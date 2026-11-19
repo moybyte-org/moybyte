@@ -2965,9 +2965,10 @@ class SystemCanvas(DeviceCanvas):
         `_backdrop_blit` probes for this method and otherwise falls back to
         expanding a palette-INDEX buffer this canvas does not have, drawing
         nothing -- a black desk with correct chrome on top (the wasm head's
-        first build shipped exactly that). The crop overflows the picture,
-        which the P4's PPA cannot do (it has no clip), so every tier keeps
-        this on the CPU kernel."""
+        first build shipped exactly that). The scale is nearest-neighbour on
+        every tier: `_cover_ppa` is a backend's way to move the same bytes
+        (the P4's banded SRAM bounce), and the CPU kernel draws them where
+        it declines."""
         gw, gh = (frame[1], frame[2]) if frame is not None else (gc.w, gc.h)
         if gw <= 0 or gh <= 0:
             return
@@ -2979,6 +2980,8 @@ class SystemCanvas(DeviceCanvas):
             gc.flush_batch()
         if self._batch_arr[0] > 4:
             self.flush_batch()
+        if self._cover_ppa(gc, frame, gw, gh, ox, oy, scale):
+            return
         if frame is None:
             self._gfx.blit565_scale(self._buf, sw, sh, int(ox), int(oy),
                                     gc._buf, gw, gh, int(scale))
@@ -2990,6 +2993,11 @@ class SystemCanvas(DeviceCanvas):
         else:
             self._gfx.blit565_scale(self._buf, sw, sh, int(ox), int(oy),
                                     frame[0], gw, gh, int(scale))
+
+    def _cover_ppa(self, gc, frame, gw, gh, ox, oy, scale):
+        """Whether a backend drew `blit_cover`'s scale off the CPU kernel,
+        with the kernel's bytes; the P4 canvas overrides it."""
+        return False
 
 
 # What a released canvas draws into: nothing at all.

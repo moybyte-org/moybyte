@@ -142,7 +142,11 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   goes through Settings → CRISP PIXELS (`moy_ppa_k_crisp`, a banded SRAM
   bounce byte-exact against the CPU kernel, #204), one choice in one C body
   for the canvas, the rotated paint route and the kernel's front
-  (`native/moy_glass/moy_present_game.c`). The triple framebuffer
+  (`native/moy_glass/moy_present_game.c`). The desk's cover (`blit_cover`,
+  a live wallpaper's frame) is nearest on every tier, so on the P4s it takes
+  the same body, which clips as the kernel clips (`moy_ppa.crisp`,
+  `P4SystemCanvas._cover_ppa`; a palette frame's visible rect is resolved
+  into 565 first). The triple framebuffer
   shipped; the double game canvas was built, measured and REVERTED (`26e1f9f` —
   the game fence was already ~free and the retention memcpy cost more); #159's
   L2 cache 128→256 KB closed the game chapter (512 KB does not boot — the

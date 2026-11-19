@@ -121,6 +121,8 @@ class P4SystemCanvas(SystemCanvas):
         # one name for two shapes is a crash waiting for the day blit_game
         # stops being fully overridden here.
         self._view_crop = None
+        # A palette cover's visible rect in 565 (_cover_ppa), pooled.
+        self._cover_crop = None
         self._q_fill = -1
         self._q_text = -1
         self._q_clears = -1
@@ -612,9 +614,41 @@ class P4SystemCanvas(SystemCanvas):
         self._comp._stamp_pending = st
         return True
 
-    # blit_cover is SystemCanvas's shared body -- CPU kernel by design: the
-    # cover-crop overflows the picture, which the PPA can't do (no clip), and
-    # it's a launcher-only backdrop, not a per-frame hot path.
+    def _cover_ppa(self, gc, frame, gw, gh, ox, oy, scale):
+        """blit_cover's scale through the crisp composite (`moy_ppa.crisp`):
+        the CPU kernel's nearest expansion into SRAM bands the PPA ships 1:1,
+        which skips the PSRAM write-allocate the kernel pays drawing straight
+        into this surface. The PPA's own scale is bilinear, and the cover is
+        the kernel's pixels on every tier. A palette frame's visible rect is
+        resolved first into a 565 scratch (the PPA's palette mode is off in
+        ESP-IDF). Fenced before it returns: the desk's chrome draws over it."""
+        ppa = self._ppa
+        if ppa is None or not hasattr(ppa, "crisp"):
+            return False
+        if frame is None:
+            src = gc._buf
+        elif frame[3] != 1:
+            src = frame[0]
+        else:
+            sx = -ox // scale if ox < 0 else 0
+            sy = -oy // scale if oy < 0 else 0
+            cw = min(gw, (self.w - ox + scale - 1) // scale) - sx
+            ch = min(gh, (self.h - oy + scale - 1) // scale) - sy
+            if cw <= 0 or ch <= 0:
+                return False
+            scr = self._cover_crop
+            if scr is None or scr.w != cw or scr.h != ch:
+                if scr is not None:
+                    scr.release()
+                scr = self._cover_crop = self.new_layer(cw, ch)
+            self._gfx.blit_indices_scale(scr._buf, cw, ch, frame[0], gw, gh,
+                                         sx, sy, cw, ch, 0, 0, 1, gc._wire,
+                                         None, -1, 0, 0, cw, ch)
+            src, gw, gh = scr._buf, cw, ch
+            ox += sx * scale
+            oy += sy * scale
+        return ppa.crisp(self._buf, self.w, self.h, int(ox), int(oy),
+                         src, gw, gh, int(scale))
 
 
 _room(P4SystemCanvas)

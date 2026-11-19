@@ -1817,6 +1817,10 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_blit_async_obj, 9, 13,
 #define CRISP_BAND_BYTES (64 * 1024)
 static uint16_t *s_band[2] = { NULL, NULL };
 static bool s_band_failed = false;
+// The bands' size and count (1: no overlap, each ship fenced before its
+// band is expanded again), set by crisp_release(bytes, count).
+static size_t s_band_bytes = CRISP_BAND_BYTES;
+static int s_band_n = 2;
 
 static void crisp_free_bands(void) {
     // An in-flight ship still READS a band: fence everything first.
@@ -1830,52 +1834,72 @@ static void crisp_free_bands(void) {
     s_band_failed = false;
 }
 
-// crisp_release(): return the bounce bands to the internal heap (crisp off).
-static mp_obj_t moy_ppa_crisp_release(void) {
+// crisp_release([bytes, count]): return the bounce bands to the internal
+// heap (crisp off); with arguments, the size (a multiple of the cache line)
+// and count (1 or 2) of the bands the next composite allocates.
+static mp_obj_t moy_ppa_crisp_release(size_t n_args, const mp_obj_t *a) {
     crisp_free_bands();
+    if (n_args == 2) {
+        mp_int_t bytes = mp_obj_get_int(a[0]), count = mp_obj_get_int(a[1]);
+        if (bytes < MOY_CACHE_LINE || (bytes & (mp_int_t)MOY_CACHE_MASK) != 0
+                || count < 1 || count > 2) {
+            mp_raise_ValueError(MP_ERROR_TEXT("crisp bands"));
+        }
+        s_band_bytes = (size_t)bytes;
+        s_band_n = (int)count;
+    }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_crisp_release_obj,
-                                 moy_ppa_crisp_release);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_crisp_release_obj, 0, 2,
+                                           moy_ppa_crisp_release);
 
-// The kernel's crisp composite (moy_glass's game composite,
-// native/moy_glass/moy_present_game.c): the whole `src` picture, `scale`
-// times, nearest-neighbour, into `dst` at (dx, dy). With `defer` it returns
+// The crisp composite: the whole `src` picture, `scale` times,
+// nearest-neighbour, into `dst` at (dx, dy), clipped to the picture as the
+// CPU kernel clips it -- the game composite (native/moy_glass/
+// moy_present_game.c) hands it a block that fits, the desk's cover
+// (P4SystemCanvas.blit_cover) one that overflows every edge. Each band is the
+// CPU kernel's own expansion of the band's rows (mg_blit565_scale at the
+// band's offset), so the bytes are the kernel's. With `defer` it returns
 // with the LAST band's DMA still in flight (the caller holds the show for
 // it, the blit_async contract); without, it fences before returning so
 // following CPU chrome can never race the DMA. 0 when it took the
-// composite; -1 on any refusal (no PPA, no SRAM bands, a block that does not
-// fit, an engine error), and the caller takes the CPU kernel, whose bytes
-// are the same.
+// composite; -1 on any refusal (no PPA, no SRAM bands, a destination off
+// the cache line, an engine error), and the caller takes the CPU kernel,
+// whose bytes are the same.
 int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint16_t *src_px,
                     int sw, int sh, int scale, bool defer) {
     if (s_srm == NULL || s_band_failed) {
         return -1;
     }
-    if (scale < 1 || sw <= 0 || sh <= 0) {
+    if (scale < 1 || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) {
         return -1;
     }
-    int out_w = sw * scale, out_h = sh * scale;
-    // Same fit gate as the bilinear path: the scaled block must land inside
-    // the picture (the PPA cannot clip); a non-fit falls to the CPU kernel.
-    if (dx < 0 || dy < 0 || dx + out_w > dw || dy + out_h > dh) {
-        return -1;
+    int x0 = dx < 0 ? 0 : dx, y0 = dy < 0 ? 0 : dy;
+    int x1 = dx + sw * scale, y1 = dy + sh * scale;
+    if (x1 > dw) {
+        x1 = dw;
     }
+    if (y1 > dh) {
+        y1 = dh;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        return 0;                               // nothing visible: the kernel draws nothing
+    }
+    int out_w = x1 - x0;
     // Each ship's out picture starts at a ROW of dst: that address and the
     // strip size must be cache-line aligned or the driver rejects the op.
     // (dw*2 == 2048 on the DSI framebuffer, so rows inherit its alignment.)
     if (((uintptr_t)dst_px & MOY_CACHE_MASK) != 0 || (((size_t)dw * 2u) & MOY_CACHE_MASK) != 0) {
         return -1;
     }
-    int band_rows = (int)(CRISP_BAND_BYTES / 2 / (size_t)out_w);
-    band_rows -= band_rows % scale;          // bands align to whole src rows
-    if (band_rows < scale) {
+    int band_rows = (int)(s_band_bytes / 2 / (size_t)out_w);
+    if (band_rows < 1) {
         return -1;
     }
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < s_band_n; i++) {
         if (s_band[i] == NULL) {
             s_band[i] = heap_caps_aligned_alloc(
-                64, CRISP_BAND_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+                64, s_band_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
             if (s_band[i] == NULL) {
                 crisp_free_bands();
                 s_band_failed = true;        // latch: don't re-probe per frame
@@ -1883,20 +1907,26 @@ int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint
             }
         }
     }
-    for (int y = 0, nb = 0; y < out_h; y += band_rows, nb++) {
-        int bh = out_h - y < band_rows ? out_h - y : band_rows;
-        uint16_t *band = s_band[nb & 1];
-        // Reuse fence: this band buffer may still feed the ship submitted two
-        // bands ago -- wait until at most ONE transaction is in flight. Giving
-        // up must NOT overwrite a band still being read, so bail to the CPU.
-        if (!ppa_wait(1)) {
+    for (int y = y0, nb = 0; y < y1; y += band_rows, nb++) {
+        int bh = y1 - y < band_rows ? y1 - y : band_rows;
+        uint16_t *band = s_band[nb % s_band_n];
+        // Reuse fence: this band buffer may still feed the ship submitted
+        // s_band_n bands ago -- wait until at most s_band_n - 1 transactions
+        // are in flight. Giving up must NOT overwrite a band still being
+        // read, so bail to the CPU.
+        if (!ppa_wait((uint32_t)(s_band_n - 1))) {
             return -1;
         }
-        mg_blit565_scale(band, CRISP_BAND_BYTES / 2, out_w, bh, 0, 0,
-                         src_px + (size_t)(y / scale) * (size_t)sw,
-                         (size_t)(bh / scale) * (size_t)sw,
-                         sw, bh / scale, scale);
-        uint16_t *strip = dst_px + (size_t)(dy + y) * (size_t)dw;
+        // The band's source rows alone: the first one may start above the
+        // band (a source row split across two bands is expanded in each).
+        int r0 = (y - dy) / scale, r1 = (y + bh - dy + scale - 1) / scale;
+        if (r1 > sh) {
+            r1 = sh;
+        }
+        mg_blit565_scale(band, s_band_bytes / 2, out_w, bh, dx - x0, dy + r0 * scale - y,
+                         src_px + (size_t)r0 * (size_t)sw, (size_t)(r1 - r0) * (size_t)sw,
+                         sw, r1 - r0, scale);
+        uint16_t *strip = dst_px + (size_t)y * (size_t)dw;
         size_t strip_len = (size_t)dw * (size_t)bh * 2u;
         ppa_srm_oper_config_t op = {
             .in = {
@@ -1914,7 +1944,7 @@ int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint
                 .buffer_size = (uint32_t)strip_len,
                 .pic_w = (uint32_t)dw,
                 .pic_h = (uint32_t)bh,
-                .block_offset_x = (uint32_t)dx,
+                .block_offset_x = (uint32_t)x0,
                 .block_offset_y = 0,
                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
             },
@@ -1949,6 +1979,26 @@ int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint
     }
     return 0;
 }
+
+// crisp(dst, dw, dh, dx, dy, src, sw, sh, scale) -> bool: moy_ppa_k_crisp,
+// fenced before it returns (the desk's cover, which the frame's chrome
+// draws over). False: the CPU kernel's (moy_gfx.blit565_scale) to draw.
+static mp_obj_t moy_ppa_crisp(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t db, sb;
+    mp_get_buffer_raise(a[0], &db, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(a[5], &sb, MP_BUFFER_READ);
+    int dw = mp_obj_get_int(a[1]), dh = mp_obj_get_int(a[2]);
+    int sw = mp_obj_get_int(a[6]), sh = mp_obj_get_int(a[7]);
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0
+            || db.len < (size_t)dw * (size_t)dh * 2u || sb.len < (size_t)sw * (size_t)sh * 2u) {
+        return mp_const_false;
+    }
+    return mp_obj_new_bool(moy_ppa_k_crisp(db.buf, dw, dh, mp_obj_get_int(a[3]),
+                                           mp_obj_get_int(a[4]), sb.buf, sw, sh,
+                                           mp_obj_get_int(a[8]), false) == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_crisp_obj, 9, 9, moy_ppa_crisp);
 
 
 // The (x, y, w, h) block of an RGB565 picture (`len` bytes, dw x dh) filled
@@ -2057,6 +2107,7 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_snap_wait), MP_ROM_PTR(&moy_ppa_snap_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_snap_stats), MP_ROM_PTR(&moy_ppa_snap_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_rotate_bounce_stats), MP_ROM_PTR(&moy_ppa_rotate_bounce_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_crisp), MP_ROM_PTR(&moy_ppa_crisp_obj) },
     { MP_ROM_QSTR(MP_QSTR_crisp_release), MP_ROM_PTR(&moy_ppa_crisp_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_sync), MP_ROM_PTR(&moy_ppa_sync_obj) },
     { MP_ROM_QSTR(MP_QSTR_wait), MP_ROM_PTR(&moy_ppa_wait_obj) },
