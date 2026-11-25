@@ -158,7 +158,8 @@ rasterizes from the same bytes the host draws from."""
 # a board that has taken an OTA boots the slot the cable flash just wrote.
 # No `before`: the CH340K is an external USB-UART and esptool's default reset
 # is reliable on it (2026-11-20: chip-id, flash-id and a full 16 MB read all
-# connected with default_reset). 921600 baud: well under the bridge's ceiling.
+# connected with default_reset). 921600 baud: under the 1.2 Mbaud the [serial]
+# block measured this bridge carrying.
 image          = "dist/elecrow_p4/moybyte_elecrow_p4.bin"
 offset         = "0x2000"
 baud           = 921600
@@ -199,12 +200,24 @@ attach_only = false
 # board's own `_ota_build.BOARD` answer.
 usb         = "1a86:7522"
 # The UART console has no flow control, as on the Waveshare: the same 4 KB
-# stdin ring (tools/patch_stdin_ring.py), and the CH343 boards' chunk and
-# window until a push on this bridge says otherwise. recv_baud stays at 921600
-# until measured.
+# stdin ring (tools/patch_stdin_ring.py) and the Waveshare's chunk.
 chunk       = 1024
+# The RAW window, three quarters of the ring as on the Waveshare. Measured
+# 2026-11-25 with a 2 MB random file at 1.2 Mbaud: 4096 (the whole ring) went
+# 10/10 on an idle desk, 2.2 s faster, and 0/10 under Brick Siege with a
+# collection forced every 200 ms, each upload ended by a window timeout; 3072
+# went 10/10 under both.
 window      = 3072
-recv_baud   = 921600
+# The UART rate a `recv` payload crosses at (the console stays at 115200).
+# Measured 2026-11-25 on this bench's CH340K (Linux ch341 driver), a 2 MB
+# random file pushed byte-exact, the store re-read for its sha256: 921600,
+# 1000000, 1090909 and 1200000 went 10/10 each on an idle desk (29.6, 27.8,
+# 27.8 and 25.8 s), and 1200000 10/10 again under the load above. The next
+# rate the CH340K's divisors make, 1333333, lost bytes in its first windows;
+# 1.5 Mbaud landed every byte count with wrong bytes, 10/10; at 2 and 3 Mbaud
+# the board never heard the sync. Past ~1 Mbaud the per-window ack, not the
+# rate, is most of a push.
+recv_baud   = 1200000
 
 [monitor]
 baud = 115200

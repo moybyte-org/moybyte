@@ -67,7 +67,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   declares `usb_reset` — and the flasher stub — the Waveshare P4 declares the
   second-generation one) for `tools/board_flash.py`; `[serial]` (the line state
   at open, `attach_only`, the `py` chunk, the `recv` window and, on the
-  Waveshare P4, the `recv_baud` its payload crosses at) for `P4Board` and
+  two UART P4s (the Waveshare and the Elecrow), the `recv_baud` its payload
+  crosses at) for `P4Board` and
   `tools/push_cart.py`. No tool restates them, and the CI matrix is one row a
   board.
 - **The frame loop is the kernel's** (`native/moy_kernel/moy_loop.c`,
