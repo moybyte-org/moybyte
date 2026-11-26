@@ -80,6 +80,7 @@ extern const moy_dev_ops_t moy_dev_http;
 extern const moy_dev_ops_t moy_dev_usb;
 extern const moy_dev_ops_t moy_dev_ble;
 extern const moy_dev_ops_t moy_dev_media;
+extern const moy_dev_ops_t moy_dev_leds;
 
 // moy_dev.c's half: the device API `name` names, its kind (> 0) or 0.
 int moy_dev_kind(const char *name, size_t n);
