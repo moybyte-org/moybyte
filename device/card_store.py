@@ -13,7 +13,9 @@ mounts, the internal flash when it does not. A card that is absent, will not
 construct, has a filesystem the build cannot read, or mounts but cannot be
 seeded all end the same way -- one line on the serial port saying which, and
 the console boots on the internal store. Nothing here formats, erases or
-writes to a card; the only writes are the store's own.
+writes to a card; the only writes are the store's own. A card that answered
+but holds nothing the store reads waits for the console's question instead
+(runtime/system/card_format.py), which formats it only on an explicit yes.
 """
 
 SD_MOUNT = "/sd"
@@ -31,6 +33,7 @@ def mount(make_card, mount_point=SD_MOUNT, tag="SD", say=print):
     try:
         card = make_card()
     except Exception as exc:  # noqa: BLE001 -- no slot, no card, a dead bus
+        _noticed(exc)
         STATUS = "no card interface: %r" % (exc,)
         say("%s: %s (%r) -- carts on internal flash"
             % (tag, _why(exc, "no card interface"), exc))
@@ -50,6 +53,15 @@ def mount(make_card, mount_point=SD_MOUNT, tag="SD", say=print):
     STATUS = "mounted"
     say("%s: card mounted at %s" % (tag, mount_point))
     return True
+
+
+def _noticed(exc):
+    try:
+        import card_format
+        import moy_sd
+    except ImportError:
+        return
+    card_format.noticed(exc, moy_sd)
 
 
 def _why(exc, otherwise="card unreadable"):
