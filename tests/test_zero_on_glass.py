@@ -2760,14 +2760,27 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
     the live socket's device channel (native/moy_net/moy_live_dev.c), so the
     board's process for the page holds the radio and its driver took the
     node's announce; the page's end gives the radio back. The device channel
-    call's round trip is the page's echo's (the same socket and task)."""
+    call's round trip is the page's echo's (the same socket and task). This
+    is the page's own service, on a board that runs none for the app: the
+    release's Moy Mesh asks `autostart`, which has the board run it (the
+    window test above), so its copy here asks no `autostart` and the board
+    starts again without it."""
     if not _lora(zero):
         pytest.skip("%s has no LoRa radio (no `lora` row)" % zero.name)
     _needs_password(zero)
+    manifest = CARTS + "/" + MESH + "/manifest.json"
     with zero.quiet() as r:
         if MESH not in r.eval("__import__('os').listdir(%r)" % CARTS):
             pytest.skip("Moy Mesh is not on %s (the Get Carts test installs it)" % zero.name)
+        m = json.loads(r.read(manifest))
+    perms = m["moybyte"]["permissions"]
+    if "autostart" in perms:
+        perms.remove("autostart")
+        with zero.repl() as r:
+            r.write(manifest, json.dumps(m).encode())
+    with zero.quiet() as r:
         before = _radio(r)
+    assert before[4] == 0, "the board's radio is held before the page opens: %r" % (before,)
     steps = sign_in(zero) + [
         {"js": "WORKER.postMessage({t: 'open', cart: %s}), 1" % json.dumps(MESH)},
         # its first run asks: the card names the radio, No focused; Open

@@ -915,7 +915,7 @@ where its checks are now. "Same" keeps its name and its checks.
 | the_board_s_clock_is_set_from_the_network | same |
 | get_carts_installs_and_reinstalls_on_the_board | same; waits for the board's install line |
 | the_page_has_the_devices_its_board_relays | same |
-| moy_mesh_holds_the_board_s_radio_from_the_page | same, a browser of its own; the radio's release read with the board not reset |
+| moy_mesh_holds_the_board_s_radio_from_the_page | same, a browser of its own; the radio's release read with the board not reset; the board's copy asks no `autostart`, so the page runs the app's service (the release's asks it, and the board then runs it) |
 | the_page_plays_a_match_against_a_console | same |
 | the_console_s_atan2_is_the_wasm_s | same |
 | zy_a_session_soak_keeps_the_board_s_ram | by hand (`MOYBYTE_ZERO_SOAK_S`); its checks over the whole suite in **zy_the_suite_keeps_the_board_s_ram** (owner, #351) |
