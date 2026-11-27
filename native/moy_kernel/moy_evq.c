@@ -665,6 +665,8 @@ uint32_t moy_evq_step(uint32_t pid) {
 }
 
 uint32_t moy_evq_wait(uint32_t pid, uint32_t ms) {
+    static volatile uint32_t gone;      // a word nothing moves: a gone queue's wait
+    bool held = moy_super_held(pid);
     MOY_SYNC_LOCK(&s_lock);
     int i = slot_of(pid);
     uint32_t n = 0, seen = 0;
@@ -674,7 +676,11 @@ uint32_t moy_evq_wait(uint32_t pid, uint32_t ms) {
         s_who[i] = moy_sync_me();
     }
     MOY_SYNC_UNLOCK(&s_lock);
-    if (i < 0 || n != 0) {
+    if (i < 0) {
+        moy_sync_wait(&gone, 0u, ms);
+        return 0;
+    }
+    if (n != 0 && !held) {
         return n;
     }
     moy_sync_wait(&s_seq[i], seen, ms);

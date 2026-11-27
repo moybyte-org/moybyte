@@ -169,7 +169,8 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (`between_apps.md` §4) are routed to every process that listens on them.
 - **The wait** (`moy_evq_wait`): a process on a task of its own blocks until
   an event is queued, it is kicked (a stop, an answer from the VM, a resume)
-  or its own nearest deadline passes. Lua's `every`/`after`/`on` are its
+  or its own nearest deadline passes; a suspended process's queued events
+  end no wait, so its task sleeps rather than spinning. Lua's `every`/`after`/`on` are its
   library on a Lua service's task (`tiers.md` §2). The Python VM's processes
   share one task, so the shell loop is their wait: a queue the VM serves is
   flagged so, and the scheduler takes its events at the frame's start
