@@ -3161,9 +3161,12 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
     no more than SOAK_PY_KEPT under the stretch's first look and no more
     than SOAK_PY_TORN of it free outside its largest run; internal free and
     its largest block not falling past SOAK_FREE_BAND and SOAK_LARGEST_BAND
-    (Z.drift: the best of the stretch's last three looks against its first,
+    (Z.drift: the best of the stretch's last three looks against its second,
     so a test whose work is still being let go is not a leak, and a figure
-    that keeps falling is), and the board answers after every look."""
+    that keeps falling is; its first look follows the reset, a fresh boot's
+    heap or one test's work after it, and a board's first session after a
+    boot leaves its largest block a granule or two lower for good, 8-18 KB on
+    the C3), and the board answers after every look."""
     assert not zero.deaf, "the board answered nothing after the look that followed %s " \
         "(its host's loop taken up again, zero_host.pump)" % zero.deaf
     looks = [(t, n, k) for t, n, k in zero.trace if k is not None]
@@ -3191,11 +3194,12 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
             assert first["py"][0] - free <= SOAK_PY_KEPT, \
                 "after %s the Python heap is %d bytes shorter than after %s" % (
                     t, first["py"][0] - free, run[0][0])
+        worked = run[1:]
         for i, what, band in ((0, "free", SOAK_FREE_BAND), (1, "largest block", SOAK_LARGEST_BAND)):
-            figures = [k["idf"][i] for _t, k in run]
+            figures = [k["idf"][i] for _t, k in worked]
             drop, past = Z.drift(figures, band)
             assert not past, "internal RAM's %s kept falling from %s on: %s" % (
-                what, run[0][0], [(t, k["idf"][i]) for t, k in run])
+                what, worked[0][0], [(t, k["idf"][i]) for t, k in worked])
 
 
 # -- given back -------------------------------------------------------------------------------
