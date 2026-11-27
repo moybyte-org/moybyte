@@ -919,7 +919,7 @@ where its checks are now. "Same" keeps its name and its checks.
 | the_page_plays_a_match_against_a_console | same |
 | the_console_s_atan2_is_the_wasm_s | same |
 | zy_a_session_soak_keeps_the_board_s_ram | by hand (`MOYBYTE_ZERO_SOAK_S`); its checks over the whole suite in **zy_the_suite_keeps_the_board_s_ram** (owner, #351) |
-| works_offline_installs_the_console_and_remove_takes_it_back | same; the boot from the board in a browser of its own |
+| works_offline_installs_the_console_and_remove_takes_it_back | same; the boot from the board in a browser of its own; on a store with no room for the add-on, the press is refused with no choice kept, and the rest skips naming both sizes |
 | zz_the_board_is_given_back | same |
 
 ---

@@ -132,6 +132,11 @@ SERVING = re.compile(r"ZERO serving (\S+)\s+\(mDNS (\S+)\)")
 MOY_TLS_IDLE_S = int(re.search(r"#define MOY_TLS_IDLE_MS (\d+)u", (
     ROOT / "native" / "moy_net" / "moy_net.h").read_text()).group(1)) / 1000
 SETUP = "ZERO SETUP  join "
+# What the store host keeps free and adds for the browser console's add-on,
+# read where it is set.
+ZH = dict((k, eval(v)) for k, v in re.findall(  # noqa: S307 -- integer products of the source
+    r"^(ADDON_FILES|SEED_RESERVE) = ([\d *]+)$",
+    (ROOT / "device" / "zero_host.py").read_text(), re.M))
 STORE = "/moy"
 CARTS = STORE + "/carts"
 MATCH_CARTS = ("Brick Siege Lua", "Brick Siege")
@@ -3118,6 +3123,19 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
         pytest.skip("Works offline is the XIAO's: an online console with an updater")
     _needs_password(zero)
     assert json.loads(_get(zero.url + "/sync")[0])["local"] == 0
+    # The room the board asks for (device/zero_offline.py, Offline.choose):
+    # the pack and its files, past what the store keeps free for its seed.
+    need = os.path.getsize(zero.pack) + ZH["ADDON_FILES"]
+    bs, blocks = zero.peek("(lambda s: (s[0], s[3]))(__import__('os').statvfs(%r))" % CARTS)
+    room = bs * blocks - ZH["SEED_RESERVE"]
+    if room < need:
+        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}] + TO_OFFLINE
+                      + [{"wait": 8000}], tmp_path / "refused")
+        assert re.search(r'ROW \\"offline', out), out[-1500:]
+        assert not zero.peek("__import__('zero_offline').chosen()"), \
+            "the board kept the choice of a console its store has no room for"
+        pytest.skip("%s's store has %d KB for the add-on's %d KB: the board refuses it, "
+                    "and keeps no choice" % (zero.name, room // 1024, need // 1024))
     log = []
     out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}] + TO_OFFLINE + [{"wait": 8000}],
                   tmp_path / "install", on_line=lambda _l: log.extend(_board_lines(zero)))
