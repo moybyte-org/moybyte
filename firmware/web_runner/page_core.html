@@ -456,6 +456,7 @@ rgba32=new Uint32Array(rgba.buffer,rgba.byteOffset,W*H);}
 fit();}
 function getA(){return fetchAssets().then(function(a){
 W=a.w;H=a.h;assCart=a.cart;
+if(a.blank!==undefined)wakeBlank(a.blank);
 if(a.audio_rate)AUDIO_RATE=a.audio_rate;
 INPUT=a.input||null;applyInputHint();
 // The framebuffer's byte order is REPORTED by the console rather than assumed
@@ -830,3 +831,33 @@ HUD.el.style.display=HUD.on?"block":"none";if(HUD.on)drawHud();e.preventDefault(
 document.addEventListener("pointerdown",ensureAudio);
 document.addEventListener("touchend",ensureAudio);  // legacy iOS only unlocks here
 document.addEventListener("keydown",ensureAudio);
+// SCREEN WAKE LOCK. The page keeps the screen on as a board's idle ladder keeps
+// its light: until its blank rung's seconds pass with no input (the assets'
+// `blank`, web_boot._blank_after), a running cart included, since a board's
+// ladder blanks over a game too; 0 is OFF, never blank. The clock starts at
+// the page's load, as a board's at its boot. A hidden page loses its lock (iOS
+// releases it on every hide), so it is asked for again when the page shows and
+// at the next input, whose gesture iOS may want. A failed ask waits for a tap,
+// a key or a pad press, never a pointer move. Only a secure context has
+// `navigator.wakeLock` (https, localhost): a board's plain-http page holds
+// none.
+var WAKE={ms:300000,at:Date.now(),lock:null,asking:false,failed:false,timer:0};
+function wakeWant(){return !document.hidden&&Date.now()-WAKE.at<WAKE.ms;}
+function wakeCheck(){clearTimeout(WAKE.timer);WAKE.timer=0;
+if(!navigator.wakeLock)return;
+if(!wakeWant()){var l=WAKE.lock;WAKE.lock=null;if(l)l.release().catch(function(){});return;}
+if(WAKE.ms<Infinity)WAKE.timer=setTimeout(wakeCheck,WAKE.at+WAKE.ms-Date.now()+50);
+if(WAKE.lock||WAKE.asking)return;
+WAKE.asking=true;
+navigator.wakeLock.request("screen").then(function(l){WAKE.asking=false;WAKE.failed=false;
+l.addEventListener("release",function(){if(WAKE.lock===l)WAKE.lock=null;});
+WAKE.lock=l;if(!wakeWant())wakeCheck();},function(){WAKE.asking=false;WAKE.failed=true;});}
+function wakeInput(press){WAKE.at=Date.now();
+if(!WAKE.lock&&!WAKE.asking&&(press||!WAKE.failed))wakeCheck();}
+function wakeBlank(s){WAKE.ms=window.__moyWakeMs||(s?s*1000:Infinity);wakeCheck();}
+window.addEventListener("pointerdown",function(){wakeInput(true);},true);
+window.addEventListener("keydown",function(){wakeInput(true);},true);
+window.addEventListener("pointermove",function(){wakeInput(false);},true);
+window.addEventListener("wheel",function(){wakeInput(false);},{capture:true,passive:true});
+document.addEventListener("visibilitychange",wakeCheck);
+wakeBlank(300);

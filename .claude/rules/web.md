@@ -112,6 +112,16 @@ nor those docs will warn you about:
   to a secure context**: Firefox's `getGamepads()` answers none over plain
   HTTP, so a board-served page may see no pad where the site (https) and
   localhost do.
+- **The page keeps the screen on as a board's idle ladder keeps its light**
+  (`page_core.html`, SCREEN WAKE LOCK): a screen wake lock from the user's
+  last input (a tap, a key, a pointer move, a pad press) until the blank
+  rung's seconds pass with none (`web_boot._blank_after`, the assets'
+  `blank`), a running cart included, since a board blanks over a game too;
+  asked for again when a hidden page shows and at the next tap after a
+  refusal. **A board's plain-http page holds no lock** (owner, 2026-11-27:
+  no silent-video fallback): `navigator.wakeLock` exists only in a secure
+  context (https, localhost), so a phone stays awake on the site and its
+  Home Screen app and not on a board's http page.
 - **The page keeps no bar of its own** (owner, 2026-11-25): what its top
   bar and the cards under the canvas did is the console's
   (`firmware/web_runner/page_link.py`, `Workstation.page`). The system menu
