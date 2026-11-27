@@ -31,8 +31,8 @@ chip changes.
   for good is made at the host's start, the heap collects every `GC_STEP`
   bytes, and a request gives back what its session cached.
   `tests/test_zero_heap.py` holds them on a host, with the board's own start
-  and loop in the free heap this board has, and the suite's soak reads both
-  heaps on the board after every round. A sync batch is the largest of the C's room: the
+  and loop in the free heap this board has, and the on-glass suite reads both
+  heaps on the board after every test (its heap trace). A sync batch is the largest of the C's room: the
   webhost reads an upload longer than its kept head into a buffer of its
   own, up to `MOY_HTTP_REQ_MAX`, and gives it back when the request ends
   (`native/moy_net/moy_webhost.c`, `HEAD_CAP`), so the room is there between
