@@ -39,8 +39,8 @@ from test_ota_signing import TEST_KEYS                  # noqa: E402
 import zero_host                                        # noqa: E402
 from tools import board_config                          # noqa: E402
 
-# What a C3's Python heap has free once its host is up (the suite's soak
-# prints the board's own; tests/test_zero_on_glass.py holds it there).
+# What a C3's Python heap has free once its host is up (the on-glass suite's
+# heap trace prints the board's own; tests/test_zero_on_glass.py holds it there).
 C3_FREE = 20 * 1024
 # What a session may leave behind. KEPT: the bytes the host holds over what
 # it held at its start (the last request's state: a folder's name, a verdict).

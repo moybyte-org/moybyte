@@ -126,14 +126,12 @@ files were not kept: see section 8).
 |---|---|---|
 | **Z1** a 12-minute soak, by design | `test_zy_a_session_soak_keeps_the_board_s_ram`, `SOAK_S` | Folded into the suite-wide drift test (section 5). A suite of about 25 page sessions is the soak, with the heap read before and after each test |
 | **Z2** a hard reset, a boot and a Wi-Fi join every time the suite needs the REPL | `Zero.repl()` ends in `restart()`. About 22 call sites, and `_heap` is one of them | `Zero.look()` and `Zero.peek()` read the same heaps with the host's loop stopped and taken up again, with no reset. Every heap read moves to them, and `restart()` stays only in tests about a reset |
-| **Z3** a fresh headless Chrome, empty profile, sign-in and console boot per scenario | `_browse` → `browsershot.mjs`, one process per call | One Chrome per module, driven over CDP across scenarios. The paired profile is kept (as `profile=` already allows), and the console stays booted and is reused. A scenario that is about a fresh browser (displacement, a second browser, a reconnect) opens a new tab or profile on purpose |
+| **Z3** every page's boot wait ran to its 120 s ceiling: `browsershot.mjs` ended it on a status the page no longer says ("this console needs a pin"), never on the pairing card it shows (A8) | `browsershot.mjs`'s `waitLive`, `_scenario`'s `boot_ms` | The boot ends at the pairing card too. One Chrome for the suite (`browsershot.mjs --serve`), paired once; a scenario about a browser that never saw the board (a first boot, a claim, a second browser, a read-back elsewhere) has one of its own. Python drives the page in steps and reads the board between them, in place of fixed waits that covered the board's side |
 | **Z4** tests that each reboot for the same reason | pmem after a reboot; an imported cart and a setting surviving a reset; the page reconnecting after a reboot | One reboot, three assertions |
 
-Every page scenario costs minutes on both Zeros alike (A3). The XIAO has
-PSRAM and the C3 has none, so the board's CPU is not the main cost. Which
-step inside a scenario takes the time (Chrome's start, the pack's first
-fetch and compile, the sign-in wait, a `waitFor` that runs to its ceiling)
-is not measured. Phase P0 measures it before Z3 is built.
+Every page scenario cost minutes on both Zeros alike (A3), and A8 splits
+one: the boot wait's ceiling was most of it. Chrome's start and the pack's
+load are under a second.
 
 ### Parallel boards
 
@@ -627,11 +625,6 @@ Each phase lands alone and keeps coverage.
   2026-11-26 and 27 kept build logs only for those boards. Their causes are
   inferred from the shared bodies they call and from the T-Deck and Guition
   P4. P0's junit history fixes this.
-- **The split of a Zero page scenario's minutes** (Chrome's start, the
-  pack's first load, sign-in, `waitFor` ceilings), and **the cost of one
-  Zero hard reset with its Wi-Fi join**. The suite logs keep only each
-  scenario's last 4,000 characters. P0 measures both before Z2 and Z3 are
-  sized.
 - **The host suite's full duration list.** Only CI's top 25 per shard was
   read (A7).
 - **The drift of the Zeros and the CoreS3 against a fresh boot.** No fresh
@@ -863,6 +856,71 @@ The slowest host tests in CI's 3.11 shards:
 | test_uitree_aot.py::test_staging_compiles_the_staged_pages_and_names_a_stale_one | 26.7 |
 | test_uitree_c_memory.py (setup) | 21.3 |
 | test_uitree_c_micropython.py (setup) | 20.4 |
+
+### A8. A Zero page scenario, split
+
+The XIAO, 2026-11-27 20:40, `browsershot.mjs`'s `TIME` lines (each phase
+and step) and the suite's reset lines:
+
+| step | s |
+|---|---|
+| Chrome's start, to its debug port | 0.1 |
+| the page's load to the pairing card (the pack from this machine's mirror: fetch 0.07, hash 0.07) | 0.7 |
+| the boot wait at the pairing card, to its ceiling | 120 |
+| the password typed, to the console live (the board's pairing) | 5.2–6.0 |
+| a reload, signed in by its key, to the console live | 4.4 |
+| a reset through esptool, the boot, the Wi-Fi join, to serving | 5.4–7.5 (the C3: 2–5) |
+| `Zero.look()`, with the suite's page left first | 1.5 |
+
+A page the suite's paired browser loads goes live in 5–10 s on the XIAO
+and 3–4 s on the C3 (Get Carts' page, 25 s on the XIAO; a full store's,
+75 s).
+
+### A9. The Zero suite's tests, before and after the fast suite
+
+Every test of `tests/test_zero_on_glass.py` at `land32` (`6d845ee2b`) and
+where its checks are now. "Same" keeps its name and its checks.
+
+| test | now |
+|---|---|
+| improv_over_the_cable_joins_a_board_with_no_network | same |
+| sync_names_the_pack_the_image_names | same |
+| the_root_and_what_a_page_load_costs_the_board | same |
+| chrome_boots_the_console | same, a browser of its own per address |
+| the_console_signs_in_and_syncs_a_cart | same, on the suite's browser |
+| a_claim_sets_the_password_and_ssh_answers_at_once | same, a browser of its own |
+| the_live_socket_answers_without_power_save | same; the RAM with the socket open read with `look` |
+| the_page_signs_in_and_asks_on_its_live_socket_alone | same, a browser of its own (the pairing in the low-water) |
+| a_pin_write_reaches_the_pin_and_comes_back | same |
+| moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board | same, a browser of its own, closed before the after-page checks |
+| moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora | same |
+| the_page_s_terminal_runs_the_board_s_shell | same; the RAM read with `look` |
+| a_closed_terminal_lets_ssh_in_while_the_page_stays | same; the live socket read after SSH ran |
+| the_fast_console_runs_through_the_secure_door | same, a browser of its own; the grace counted from its close |
+| the_page_manages_the_boards_wifi | same; a withheld Forget skips before the moves, not after them |
+| edit_and_vi_save_what_was_typed_over_ssh | same; the RAM after read with `look` |
+| a_pipe_carries_a_stream_past_its_memory_whole | same; the RAM after read with `look` |
+| find_du_and_rm_walk_a_deep_folder | same |
+| cat_of_a_64_kb_file_arrives_whole | same; the RAM after read with `look` |
+| a_second_ssh_session_ends_the_first | same |
+| a_cart_uploaded_from_the_page_reads_back_byte_exact | same; the read-back and the shelf after the removal in browsers of their own |
+| a_game_s_pmem_saves_are_back_after_a_reboot | same; the second run in a browser of its own |
+| a_full_store_refuses_a_cart_says_so_and_corrupts_nothing | same; waits for the page to say so |
+| the_update_screen_shows_what_the_channel_offers_without_installing | same; waits for the board's verdict line |
+| an_imported_cart_and_a_setting_survive_a_reset | same; the shelf after the reset in a browser of its own |
+| the_page_reconnects_after_the_board_reboots | same; waits for the socket to open again |
+| the_page_reconnects_after_the_board_s_wifi_drops | same; waits for the socket to open again |
+| a_second_browser_signing_in_displaces_the_first | same; the two pages driven in turn |
+| the_board_answers_at_its_mdns_name | same |
+| the_board_s_clock_is_set_from_the_network | same |
+| get_carts_installs_and_reinstalls_on_the_board | same; waits for the board's install line |
+| the_page_has_the_devices_its_board_relays | same |
+| moy_mesh_holds_the_board_s_radio_from_the_page | same, a browser of its own; the radio's release read with the board not reset; the board's copy asks no `autostart`, so the page runs the app's service (the release's asks it, and the board then runs it) |
+| the_page_plays_a_match_against_a_console | same |
+| the_console_s_atan2_is_the_wasm_s | same |
+| zy_a_session_soak_keeps_the_board_s_ram | by hand (`MOYBYTE_ZERO_SOAK_S`); its checks over the whole suite in **zy_the_suite_keeps_the_board_s_ram** (owner, #351) |
+| works_offline_installs_the_console_and_remove_takes_it_back | same; the boot from the board in a browser of its own; on a store with no room for the add-on, the press is refused with no choice kept, and the rest skips naming both sizes |
+| zz_the_board_is_given_back | same |
 
 ---
 
