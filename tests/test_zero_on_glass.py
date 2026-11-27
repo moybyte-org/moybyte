@@ -280,6 +280,19 @@ class Zero:
             self._browsers += 1
         return self._browser
 
+    def settle(self, quiet_s=10, most_s=300):
+        """Its serial read until no line of the board's own work after a boot
+        (an update's add-on step: "release:", "Moybyte carts:") has come for
+        `quiet_s`, within `most_s`: a board just flashed fetches its release's
+        carts first, and a suite started under that reads a busy board."""
+        t0 = last = time.monotonic()
+        busy = re.compile(r"release:|Moybyte carts:")
+        while time.monotonic() - last < quiet_s and time.monotonic() - t0 < most_s:
+            if any(busy.search(ln) for ln in _board_lines(self, 1.0)):
+                last = time.monotonic()
+        print("%s: its own work after the boot done in %.0f s" % (
+            self.name, last - t0))
+
     def trace_look(self, test):
         """The heaps (`look`) after `test`, the suite's page left first, kept
         with the resets so far: the suite's heap trace."""
@@ -360,6 +373,7 @@ def zero(request, tmp_path_factory):
                 r.write(STORE + "/system/password",
                         (ssh_service.hashed(z.password, os.urandom(16).hex()) + "\n").encode())
         z.served_at = z.url
+        z.settle()
         z.trace_look("the start")
         yield z
     finally:
@@ -560,9 +574,13 @@ class Browser:
 
 
 @contextlib.contextmanager
-def _fresh_browser(z, out, flags=""):
-    """A browser of its own for a scenario about one: one that never saw the
-    board, a second one beside the suite's."""
+def _fresh_browser(z, out, flags="", beside=False):
+    """A browser of its own for a scenario about one that never saw the
+    board. The suite's page is left first, as a board serves one browser at
+    a time and a second one signing in takes it; `beside` keeps it, for the
+    scenario about that."""
+    if not beside and z._browser is not None:
+        z._browser.leave()
     b = Browser(z, out, flags)
     try:
         yield b
@@ -2462,7 +2480,7 @@ def test_a_second_browser_signing_in_displaces_the_first(zero, mirror, ssh, tmp_
         a = page.run(first, query=query, out=tmp_path / "a", check=False)
         b = ""
         if _tagged(a, "A_LIVE"):
-            with _fresh_browser(zero, tmp_path / "b") as other:
+            with _fresh_browser(zero, tmp_path / "b", beside=True) as other:
                 b = other.run(second, query=query, check=False, timeout=900,
                               env={"MOY_UPLOAD": str(archive)})
                 a += page.run(first_told, check=False)
