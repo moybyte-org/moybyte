@@ -67,10 +67,18 @@ WHAT A PERSON DOES WITH IT, past setup:
     one and across a Wi-Fi drop (an Improv join to a network that is not
     there), a second browser displacing the first (owner, 2026-11-25);
   the mDNS name and the clock;
-  and last, a soak of all of it whose internal RAM must not keep falling.
+  and last, the heaps read after every test (Zero.look, nothing reset),
+  whose internal RAM must not keep falling: the suite is the soak (a long
+  one by hand: MOYBYTE_ZERO_SOAK_S seconds).
 The board's internal RAM is printed where a test is about it: free from
-`free` in the SSH session, and free with its largest block over the cable
-(which resets the board).
+`free` in the SSH session, and free with its largest block over the cable.
+
+ONE BROWSER. The pages run in one headless Chrome kept for the suite
+(browsershot.mjs --serve, `Browser`), paired once and loaded again for
+each scenario; a scenario about a browser that never saw the board (a
+first boot, a claim, a second browser, a read-back elsewhere) has one of
+its own. Python drives a page in steps and reads the board between them,
+so nothing waits on a guess of how long the board's side takes.
 
 THE PASSWORD. A board with one is signed into with MOYBYTE_XIAO_ZERO_PASSWORD
 or MOYBYTE_C3_ZERO_PASSWORD (without it the signed-in tests skip); a board
@@ -96,11 +104,13 @@ import gzip
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -122,6 +132,11 @@ SERVING = re.compile(r"ZERO serving (\S+)\s+\(mDNS (\S+)\)")
 MOY_TLS_IDLE_S = int(re.search(r"#define MOY_TLS_IDLE_MS (\d+)u", (
     ROOT / "native" / "moy_net" / "moy_net.h").read_text()).group(1)) / 1000
 SETUP = "ZERO SETUP  join "
+# What the store host keeps free and adds for the browser console's add-on,
+# read where it is set.
+ZH = dict((k, eval(v)) for k, v in re.findall(  # noqa: S307 -- integer products of the source
+    r"^(ADDON_FILES|SEED_RESERVE) = ([\d *]+)$",
+    (ROOT / "device" / "zero_host.py").read_text(), re.M))
 STORE = "/moy"
 CARTS = STORE + "/carts"
 MATCH_CARTS = ("Brick Siege Lua", "Brick Siege")
@@ -183,6 +198,11 @@ class Zero:
         self.before_files = {}
         self.taken, self.errors = {}, {}
         self.t0 = time.monotonic()
+        self.out = None
+        self._browser, self._browsers = None, 0
+        self.resets, self.trace = 0, []
+        self.given_back = False
+        self.deaf = []
 
     @contextlib.contextmanager
     def repl(self, then=None, clean=True):
@@ -196,49 +216,57 @@ class Zero:
         finally:
             self.restart(then)
 
-    def peek(self, expr):
-        """`expr` evaluated at the REPL with the host's loop stopped, then
-        the loop taken up again where it stood (zero_host.pump), nothing
-        reset: what runs on its own tasks (an app's service) runs on."""
+    @contextlib.contextmanager
+    def quiet(self):
+        """The raw REPL with the host's loop stopped, then the loop taken up
+        again where it stood (zero_host.pump), nothing reset: what runs on
+        its own tasks (an app's service, the live socket) runs on."""
         r = Z.Repl(self.b.ser)
         r.enter(clean=False)
         try:
-            got = r.eval(expr)
+            yield r
         finally:
             self.b.ser.write(b"import zero_host\nzero_host.pump()\x04")
             self.b.ser.flush()
             r._until(lambda b: b.endswith(b"OK"), 10, "sign of the loop taken up again")
-        return got
+
+    def peek(self, expr):
+        """`expr` evaluated with the host's loop stopped (`quiet`)."""
+        with self.quiet() as r:
+            return r.eval(expr)
 
     def look(self):
-        """A serving board's heaps between two requests, read at the REPL
-        with the host's loop stopped and then taken up again where it stood
-        (zero_host.pump), nothing reset: {"py": (free, largest free run),
-        "idf": (free, largest block, low-water), "modules": sys.modules}.
-        The low-water is each heap region's own, summed."""
-        r = Z.Repl(self.b.ser)
-        r.enter(clean=False)
-        said = r.run(LOOK)
-        self.b.ser.write(b"import zero_host\nzero_host.pump()\x04")
-        self.b.ser.flush()
-        r._until(lambda b: b.endswith(b"OK"), 10, "sign of the loop taken up again")
+        """A serving board's heaps between two requests (`quiet`):
+        {"py": (free, largest free run), "idf": (free, largest block,
+        low-water), "modules": sys.modules, "py_one": whether "py" is the
+        whole Python heap}. The low-water is each heap region's own, summed;
+        "py" is the first area of a Python heap made of more than one (the
+        XIAO's grows into PSRAM), the whole heap of a board with one (the
+        C3's)."""
+        with self.quiet() as r:
+            said = r.run(LOOK)
         gc_line = re.search(r"GC: total: (\d+), used: (\d+), free: (\d+)", said)
         run = re.search(r"max free sz: (\d+)", said)
         regions = ast.literal_eval(re.search(r"^IDF (.*)$", said, re.M).group(1))
         free, big = Z.internal_heap(regions)
+        whole = int(re.search(r"^PYALL (\d+)", said, re.M).group(1))
         return {"py": (int(gc_line.group(3)), int(run.group(1)) * 16),
                 "idf": (free, big, sum(r[3] for r in regions if r)),
-                "modules": ast.literal_eval(re.search(r"^MODS (.*)$", said, re.M).group(1))}
+                "modules": ast.literal_eval(re.search(r"^MODS (.*)$", said, re.M).group(1)),
+                "py_one": whole == int(gc_line.group(1))}
 
     def restart(self, then=None):
         """A reset through esptool, as `tools/board.py ZERO reboot` makes it,
         and the port opened again. A soft reset is no way back on the C3: the
         heap its native blocks leave cannot hold a second start."""
         self.b.close()
+        t = time.monotonic()
         run = subprocess.run([sys.executable, str(ROOT / "tools" / "board.py"), self.name,
                               "reboot", "--port", self.port],
                              capture_output=True, text=True, timeout=240, cwd=str(ROOT))
         self.b = P4Board(self.port, board_dir=str(self.dir))
+        self.resets += 1
+        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         up = [ln for ln in run.stdout.splitlines() if " is up on " in ln]
         assert run.returncode == 0 and up, "%s did not come back from its reset: %s" % (
             self.name, (run.stdout + run.stderr)[-800:])
@@ -249,10 +277,53 @@ class Zero:
             self.local = "http://" + m.group(2)
         return up[-1]
 
+    def browser(self):
+        """The suite's one browser, started at its first page or again
+        after one that ended."""
+        if self._browser is None or not self._browser.alive():
+            self._browser = Browser(self, self.out / ("browser%d" % self._browsers))
+            self._browsers += 1
+        return self._browser
+
+    def settle(self, quiet_s=10, most_s=300):
+        """Its serial read until no line of the board's own work after a boot
+        (an update's add-on step: "release:", "Moybyte carts:") has come for
+        `quiet_s`, within `most_s`: a board just flashed fetches its release's
+        carts first, and a suite started under that reads a busy board."""
+        t0 = last = time.monotonic()
+        busy = re.compile(r"release:|Moybyte carts:")
+        while time.monotonic() - last < quiet_s and time.monotonic() - t0 < most_s:
+            if any(busy.search(ln) for ln in _board_lines(self, 1.0)):
+                last = time.monotonic()
+        print("%s: its own work after the boot done in %.0f s" % (
+            self.name, last - t0))
+
+    def trace_look(self, test):
+        """The heaps (`look`) after `test`, the suite's page left first, kept
+        with the resets so far: the suite's heap trace."""
+        if self._browser is not None:
+            self._browser.leave()
+        try:
+            self.trace.append((test, self.resets, self.look()))
+        except Exception as e:  # noqa: BLE001 -- a board a test left mid-reset reads nothing
+            self.trace.append((test, self.resets, None))
+            print("%s: no look after %s: %s" % (self.name, test, e))
+        for _ in range(10):
+            try:
+                _get(self.url + "/sync", timeout=3)
+                return
+            except OSError:
+                time.sleep(1)
+        self.deaf.append(test)
+        print("%s DOES NOT ANSWER after the look that followed %s: reset" % (self.name, test))
+        self.restart()
+
     def take(self, name, value, samples=()):
         self.taken[name] = (value, list(samples))
 
     def close(self):
+        if self._browser is not None:
+            self._browser.close()
         self.b.close()
 
 
@@ -284,9 +355,10 @@ def _bench_password():
 
 
 @pytest.fixture(scope="module", params=_params())
-def zero(request):
+def zero(request, tmp_path_factory):
     name, var, d = request.param
     z = Zero(name, var, d)
+    z.out = tmp_path_factory.mktemp("browser")
     try:
         with z.repl(clean=False) as r:
             r.run("import gc\ngc.collect()")
@@ -306,14 +378,27 @@ def zero(request):
                 r.write(STORE + "/system/password",
                         (ssh_service.hashed(z.password, os.urandom(16).hex()) + "\n").encode())
         z.served_at = z.url
+        z.settle()
+        z.trace_look("the start")
         yield z
     finally:
         try:
-            with z.repl() as r:
-                _give_back(z, r)
+            if not z.given_back:
+                with z.repl() as r:
+                    _give_back(z, r)
         finally:
             _record(z)
             z.close()
+
+
+@pytest.fixture(autouse=True)
+def _heap_trace(request):
+    """After every test on a Zero, its heaps for the suite's trace
+    (Zero.trace_look), which test_zy_the_suite_keeps_the_board_s_ram reads."""
+    z = request.getfixturevalue("zero") if "zero" in request.fixturenames else None
+    yield
+    if z is not None:
+        z.trace_look(request.node.originalname)
 
 
 def _record(z):
@@ -409,48 +494,111 @@ def _scrub(text, z):
     return text.replace(z.password, "***") if z.password else text
 
 
-def _scenario(out, steps, query, boot_ms=120000):
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / "scenario.json"
-    path.write_text(json.dumps({"query": query, "boot_ms": boot_ms, "steps": steps}))
-    return path
+class Browser:
+    """One headless Chrome kept across scenarios (browsershot.mjs --serve),
+    its profile its own for as long as it runs, so a page it paired stays
+    paired. `run` loads the page where it is given a base or a query, else
+    drives the page as the last scenario left it."""
+
+    def __init__(self, z, out, flags=""):
+        self.z = z
+        out.mkdir(parents=True, exist_ok=True)
+        env = dict(os.environ, MOY_PROFILE=str(out / "profile"))
+        if flags:
+            env["MOY_CHROME_FLAGS"] = (env.get("MOY_CHROME_FLAGS", "") + " " + flags).strip()
+        self.proc = subprocess.Popen(["node", "browsershot.mjs", "--serve", str(out)],
+                                     cwd=str(RUNNER), env=env, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, bufsize=1)
+        self.lines = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def run(self, steps, base=None, query=None, boot_ms=120000, out=None, env=None,
+            on_line=None, check=True, timeout=600, quiet=False):
+        """The steps' output, scrubbed. `base` or `query` loads the page
+        first (the board's URL and the handheld page by default), `env`
+        names the files its file steps read, `on_line(line)` sees each line
+        as it comes, `check` fails the test on a failed step, `quiet`
+        prints none of it. A scenario that outlives `timeout` ends the
+        browser."""
+        batch = {"steps": steps, "env": env or {}}
+        if base is not None or query is not None:
+            batch.update(base=base or self.z.url, query=query or "?handheld=1&dev=1",
+                         boot_ms=boot_ms)
+        if out is not None:
+            batch["out"] = str(out)
+        self.proc.stdin.write(json.dumps(batch) + "\n")
+        self.proc.stdin.flush()
+        got, failed, end = [], None, time.monotonic() + timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.1, end - time.monotonic()))
+            except queue.Empty:
+                self.close()
+                break
+            if line is None:
+                break
+            m = re.match(r"BATCH END (\d+)$", line.strip())
+            if m:
+                failed = int(m.group(1))
+                got.append(line)
+                break
+            got.append(line)
+            if on_line is not None:
+                on_line(line)
+        text = _scrub("".join(got), self.z)
+        if not quiet:
+            print(text[-4000:])
+        if check:
+            assert failed is not None, "the browser did not finish:\n" + text[-3000:]
+            assert failed == 0 and "STEP FAILED" not in text, text[-3000:]
+        return text
+
+    def leave(self):
+        """The page left for a blank one: its sockets to the board closed."""
+        if self.alive():
+            self.run([{"js": "location.replace('about:blank'), 1"}, {"wait": 500}],
+                     check=False, quiet=True, timeout=30)
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.stdin.close()
+            try:
+                self.proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=10)
+
+
+@contextlib.contextmanager
+def _fresh_browser(z, out, flags="", beside=False):
+    """A browser of its own for a scenario about one that never saw the
+    board. The suite's page is left first, as a board serves one browser at
+    a time and a second one signing in takes it; `beside` keeps it, for the
+    scenario about that."""
+    if not beside and z._browser is not None:
+        z._browser.leave()
+    b = Browser(z, out, flags)
+    try:
+        yield b
+    finally:
+        b.close()
 
 
 def _browse(z, base, steps, out, query="?handheld=1&dev=1", timeout=600, boot_ms=120000,
-            env=None, profile=None, on_line=None, check=True):
-    """browsershot over `steps` against `base`: its output, scrubbed.
-    `env` adds to its environment, `profile` keeps its Chrome profile (a
-    browser that stays paired), `on_line(line)` sees each line as it comes
-    (the board's side of a step the page waits on), `check` fails the test
-    on a failed step."""
-    path = _scenario(out, steps, query, boot_ms)
-    env = dict(os.environ, MOY_BASE=base, **(env or {}))
-    if profile is not None:
-        env["MOY_PROFILE"] = str(profile)
-    lines = []
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(out)],
-                            cwd=str(RUNNER), env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True)
-    end = time.monotonic() + timeout
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if on_line is not None:
-                on_line(line)
-            if time.monotonic() > end:
-                break
-        proc.wait(timeout=max(1, end - time.monotonic()))
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=10)
-        path.unlink()
-    text = _scrub("".join(lines), z)
-    print(text[-4000:])
-    if check:
-        assert proc.returncode == 0, text[-3000:]
-        assert "STEP FAILED" not in text, text[-3000:]
-    return text
+            env=None, on_line=None, check=True):
+    """The suite's browser (`Zero.browser`) loaded at `base` with `query`
+    and driven over `steps`: its output, scrubbed (Browser.run)."""
+    return z.browser().run(steps, base=base, query=query, boot_ms=boot_ms, out=out, env=env,
+                           on_line=on_line, check=check, timeout=timeout)
 
 
 def _tagged(text, tag):
@@ -604,7 +752,8 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
     for name, base in (("ip", zero.url), ("local", zero.local)):
         if base is None:
             continue
-        out = _browse(zero, base, steps, tmp_path / name)
+        with _fresh_browser(zero, tmp_path / name) as b:
+            out = b.run(steps, base=base, query="?handheld=1&dev=1")
         boot = _tagged(out, "BOOT")
         took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
         assert len(took) == 2 and all(took), "the console booted twice: %s" % took
@@ -702,9 +851,9 @@ def test_a_claim_sets_the_password_and_ssh_answers_at_once(zero, mirror, tmp_pat
                "live: Date.now()})"},
     ] + _get_carts_steps()
     log = []
-    out = _browse(zero, zero.url, steps, tmp_path / "claim",
-                  query="?handheld=1&start=1#" + frag, boot_ms=1000,
-                  on_line=lambda _l: log.extend(_board_lines(zero)))
+    with _fresh_browser(zero, tmp_path / "claim") as b:
+        out = b.run(steps, query="?handheld=1&start=1#" + frag, boot_ms=1000,
+                    on_line=lambda _l: log.extend(_board_lines(zero)))
     took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
     times = _tagged(out, "TIMES")
     t = times["t"]
@@ -788,31 +937,14 @@ def test_the_live_socket_answers_without_power_save(zero, mirror, tmp_path):
                     "s.live.rtt.length >= %d); })" % RTT_BEATS,
          "timeout": (RTT_BEATS + 60) * 1000},
         {"js": LIVE % "RTT"},
-        {"wait": 25000},
-        {"js": LIVE % "END"},
     ]
-    path = _scenario(tmp_path / "live", steps, "?dev=1&desktop=1")
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(tmp_path / "live")],
-                            cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=zero.url),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    lines, heap, live, log = [], None, None, []
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if heap is None and 'js -> "RTT ' in line:
-                log = [ln for ln in zero.b.drain(0.5) if LIVE_LOG.search(ln)]
-                with zero.repl(clean=False) as r:
-                    r.run("import gc\ngc.collect()")
-                    heap = Z.internal_heap(r.eval("__import__('esp32').idf_heap_info(%d)"
-                                                  % Z.INTERNAL_HEAP))
-                    live = r.eval("__import__('moy_net').live_stats()")
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        path.unlink()
-    out = _scrub("".join(lines), zero)
-    print(out[-3000:])
+    out = _browse(zero, zero.url, steps, tmp_path / "live", query="?dev=1&desktop=1",
+                  check=False)
+    log = [ln for ln in zero.b.drain(0.5) if LIVE_LOG.search(ln)]
+    with zero.quiet() as r:
+        r.run("import gc\ngc.collect()")
+        heap = Z.internal_heap(r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP))
+        live = r.eval("__import__('moy_net').live_stats()")
     got = _tagged(out, "RTT")
     assert got and got["live"], "the page opened no live socket:\n" + out[-2000:]
     samples = got["live"]["rtt"]
@@ -837,38 +969,28 @@ REQS = ("window.__moyState().then(function (s) { return '%s ' + JSON.stringify("
 
 
 def _page_held(zero, tmp_path, name, query):
-    """A board just reset, the console signed in, booted, reloaded (signed in
-    by its key) and then held open: (the reload's boot in ms from the page's
-    start, the page's live figures, the board's internal (free, largest,
-    low-water since the reset, the pairing's included) and its live_stats,
-    read while the page holds it)."""
+    """A board just reset, a browser that never saw it signed in (the
+    pairing's curve on the board), booted, reloaded (signed in by its key)
+    and then held open: (the reload's boot in ms from the page's start, the
+    page's live figures, the board's internal (free, largest, low-water
+    since the reset, the pairing's included) and its live_stats, read while
+    the page holds it)."""
     zero.restart()
     steps = sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
                              {"js": "location.reload(), 1"},
                              {"waitFor": BOOTED, "timeout": 120000}, {"wait": 5000},
-                             {"js": REQS % "HELD"}, {"wait": 15000}]
-    path = _scenario(tmp_path / name, steps, query)
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(tmp_path / name)],
-                            cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=zero.url),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    lines, heap, live = [], None, None
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if heap is None and 'js -> "HELD ' in line:
-                with zero.repl(clean=False) as r:
-                    r.run("import gc\ngc.collect()")
-                    info = r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP)
-                    heap = Z.internal_heap(info) + (sum(x[3] for x in info if x),)
-                    live = r.eval("__import__('moy_net').live_stats()")
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        path.unlink()
-    out = _scrub("".join(lines), zero)
+                             {"js": REQS % "HELD"}]
+    with _fresh_browser(zero, tmp_path / name) as b:
+        out = b.run(steps, query=query, check=False)
+        held = _tagged(out, "HELD")
+        heap = live = None
+        if held:
+            with zero.quiet() as r:
+                r.run("import gc\ngc.collect()")
+                info = r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP)
+                heap = Z.internal_heap(info) + (sum(x[3] for x in info if x),)
+                live = r.eval("__import__('moy_net').live_stats()")
     took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
-    held = _tagged(out, "HELD")
     assert took and held and heap is not None, out[-3000:]
     return took[-1], held, heap, live
 
@@ -1029,15 +1151,12 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
         {"wait": 3000}, {"key": "Enter"}, {"wait": 1500},
         {"key": "Enter"}, {"wait": 500}]        # the thread open, its field edited
     steps += [{"key": c} for c in MESH_TEXT]
-    steps += [{"key": "Enter"}, {"wait": 5000}, {"js": MESH_SVC}, {"wait": 15000}]
+    steps += [{"key": "Enter"}, {"wait": 5000}, {"js": MESH_SVC}]
     held = []
-
-    def look(line):
-        if not held and 'js -> "MESH ' in line:
+    with _fresh_browser(zero, tmp_path / "mesh") as b:
+        out = b.run(steps, query="?dev=1&desktop=1")
+        if _tagged(out, "MESH"):
             held.append(_mem(zero) + (zero.peek("__import__('moycore').svc_budget()[1]"),))
-
-    out = _browse(zero, zero.url, steps, tmp_path / "mesh", query="?dev=1&desktop=1",
-                  on_line=look)
     got = _tagged(out, "MESH")
     assert got and got["svc"]["board"] == ["moymesh"], got
     assert got["devs"]["opens"] == 0, "the page opened no device of the board's: %s" % got
@@ -1228,27 +1347,15 @@ def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
                     "function (ln) { return ln.indexOf('zero-42') >= 0; }); })",
          "timeout": 30000},
         {"js": TERM % "TERM"},
-        {"wait": 25000},
     ]
-    path = _scenario(tmp_path / "term", steps, "?dev=1&desktop=1&cart=Terminal")
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(tmp_path / "term")],
-                            cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=zero.url),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    lines, heap = [], None
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if heap is None and 'js -> "TERM ' in line:
-                with zero.repl(clean=False) as r:
-                    r.run("import gc\ngc.collect()")
-                    info = r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP)
-                    heap = Z.internal_heap(info) + (sum(x[3] for x in info if x),)
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        path.unlink()
-    out = _scrub("".join(lines), zero)
+    out = _browse(zero, zero.url, steps, tmp_path / "term", query="?dev=1&desktop=1&cart=Terminal",
+                  check=False)
+    heap = None
+    if _tagged(out, "TERM"):
+        with zero.quiet() as r:
+            r.run("import gc\ngc.collect()")
+            info = r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP)
+            heap = Z.internal_heap(info) + (sum(x[3] for x in info if x),)
     got = _tagged(out, "TERM")
     assert got and any("zero-42" in ln for ln in got["term"]), out[-3000:]
     assert heap is not None, "the board's RAM was not read with the Terminal open"
@@ -1283,28 +1390,15 @@ def test_a_closed_terminal_lets_ssh_in_while_the_page_stays(zero, mirror, ssh, t
                     ".indexOf('terminal') < 0; })", "timeout": 10000},
         {"wait": 2000},
         {"js": TERM % "CLOSED"},
-        {"wait": 30000},
     ]
-    path = _scenario(tmp_path / "closed", steps, "?dev=1&desktop=1&cart=Terminal")
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(tmp_path / "closed")],
-                            cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=zero.url),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    lines, ran = [], None
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if ran is None and 'js -> "CLOSED ' in line:
-                ran = ssh.run("echo ssh-$((6*7))", timeout=60)
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        path.unlink()
-    out = _scrub("".join(lines), zero)
+    out = _browse(zero, zero.url, steps, tmp_path / "closed",
+                  query="?dev=1&desktop=1&cart=Terminal", check=False)
+    ran = ssh.run("echo ssh-$((6*7))", timeout=60) if _tagged(out, "CLOSED") else None
+    out += zero.browser().run([{"js": TERM % "STAYED"}], check=False)
     assert ran is not None, out[-3000:]
     assert ran[0] == 0 and b"ssh-42" in ran[1], (ran, out[-3000:])
-    got = _tagged(out, "CLOSED")
-    assert got and got["live"], got
+    got = _tagged(out, "STAYED")
+    assert got and got["live"], "the page's live socket after SSH ran: %s" % got
 
 
 # -- the fast console (native/moy_net/moy_net.h, HTTPS on demand) -------------------------
@@ -1354,7 +1448,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     base = "https://" + zero.url.split("//")[1]
     shell = "ln => /\\$\\s*$/.test(ln)"
     low = "ln => ln.indexOf('%s') >= 0" % FAST_TERM_LOW
-    steps = sign_in(zero) + [
+    first = sign_in(zero) + [
         {"waitFor": BOOTED, "timeout": 120000},
         {"js": "location.reload(), 1"},
         {"waitFor": BOOTED, "timeout": 120000},
@@ -1363,9 +1457,10 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
                     % (shell, low), "timeout": 60000},
         {"js": "window.__moyState().then(function (s) { return 'LOW ' + "
                "s.term.some(%s); })" % low},
-        # a face refused while the boot's burst held the heap opens once it is
-        # over: Enter asks again (on a prompt, it is a new prompt)
-        {"wait": 20000},
+    ]
+    # a face refused while the boot's burst held the heap opens once it is
+    # over: Enter asks again (on a prompt, it is a new prompt)
+    then = [
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return "
                     "s.term.filter(%s).length >= 1 && (%s)(s.term[s.term.length - 1]"
@@ -1380,33 +1475,20 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
         {"js": "'FAST ' + JSON.stringify({https: location.protocol == 'https:', "
                "boot: window.moyBoot || null})"},
         {"js": REQS % "HELD"},
-        {"wait": 15000},
     ]
-    path = _scenario(tmp_path / "fast", steps, "?dev=1&desktop=1&cart=Terminal")
-    flags = (os.environ.get("MOY_CHROME_FLAGS", "") + " --ignore-certificate-errors").strip()
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(tmp_path / "fast")],
-                            cwd=str(RUNNER),
-                            env=dict(os.environ, MOY_BASE=base, MOY_CHROME_FLAGS=flags),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    lines, held = [], None
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if held is None and 'js -> "HELD ' in line:
-                held = zero.look()["idf"]
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        path.unlink()
-    out = _scrub("".join(lines), zero)
+    held = None
+    with _fresh_browser(zero, tmp_path / "fast", "--ignore-certificate-errors") as b:
+        out = b.run(first, base=base, query="?dev=1&desktop=1&cart=Terminal", check=False)
+        refused = _tagged(out, "LOW")
+        out += b.run(([{"wait": 20000}] if refused else []) + then, check=False)
+        if _tagged(out, "HELD"):
+            held = zero.look()["idf"]
     fast, reqs = _tagged(out, "FAST"), _tagged(out, "HELD")
-    refused = _tagged(out, "LOW")
     took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
     assert fast and fast["https"] and reqs and held is not None, out[-3000:]
     # A probe of port 443 is a connection, which starts the grace again: one
-    # probe, once the grace and the browser's last connection are over.
-    time.sleep(MOY_TLS_IDLE_S + 30)
+    # probe, once the grace from the browser's end is over.
+    time.sleep(MOY_TLS_IDLE_S + 10)
     assert not _door_listens(zero), "the door did not close after its grace"
     after = zero.look()["idf"]
     zero.take("zero page reload boot fast", took[1], took[1:2])
@@ -1427,34 +1509,30 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
 # What `look` runs at the REPL: a collect, the Python heap's own account, the
 # C side's heap by region, the modules imported.
 LOOK = ("import gc, sys, micropython, esp32\ngc.collect()\nmicropython.mem_info()\n"
-        "print('IDF', esp32.idf_heap_info(%d))\nprint('MODS', sorted(sys.modules))"
-        % Z.INTERNAL_HEAP)
+        "print('IDF', esp32.idf_heap_info(%d))\nprint('MODS', sorted(sys.modules))\n"
+        "print('PYALL', gc.mem_free() + gc.mem_alloc())" % Z.INTERNAL_HEAP)
 WRONG_PASSWORD = "not-the-bench-password"
 BENCH_WIFI_PASSWORD = "bench-only-never-joined"    # saved beside a network no test joins
 
 
 def _wifi_browse(z, base, steps, out, secrets):
-    """`_browse` with the console's Settings -> Wi-Fi open first, every one of
-    `secrets` (the bench passwords) scrubbed from what it prints."""
+    """The suite's browser with the console's Settings -> Wi-Fi open first,
+    then `steps` (`base` None: the steps go on on the panel as the last
+    left it), every one of `secrets` (the bench passwords) scrubbed from
+    what it prints."""
     from test_web_zero_wifi_e2e import ENTER, _keys, _panel
     import web_e2e
-    steps = (sign_in(z) + [{"wait": 2000}] + web_e2e.menu_pick("Settings")
-             + [{"wait": 1500}] + _keys(ENTER)
-             + [_panel("p.nets.length > 0 && p.focus", 60000)] + steps)
-    path = _scenario(out, steps, "?handheld=1&dev=1")
-    try:
-        run = subprocess.run(["node", "browsershot.mjs", str(path), str(out)],
-                             cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=base),
-                             capture_output=True, text=True, timeout=900)
-    finally:
-        path.unlink()
-    text = _scrub(run.stdout + run.stderr[-500:], z)
+    if base is not None:
+        steps = (sign_in(z) + [{"wait": 2000}] + web_e2e.menu_pick("Settings")
+                 + [{"wait": 1500}] + _keys(ENTER)
+                 + [_panel("p.nets.length > 0 && p.focus", 60000)] + steps)
+    text = z.browser().run(steps, base=base, query="?handheld=1&dev=1" if base else None,
+                           out=out, check=False, timeout=900, quiet=True)
     for pw in secrets:
         if pw:
             text = text.replace(pw, "***")
     print(text[-4000:])
-    assert run.returncode == 0, text[-3000:]
-    assert "STEP FAILED" not in text, text[-3000:]
+    assert "BATCH END 0" in text and "STEP FAILED" not in text, text[-3000:]
     return text
 
 
@@ -1507,9 +1585,8 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     gone, known = ("p.known.indexOf(%s) " + c + " && !p.card" for c in ("< 0", ">= 0"))
     if others:
         x = others[0]
-        steps = (_forget_only(x)
-                 + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")]
-                 + _move(x, WRONG_PASSWORD, 2)
+        steps = _forget_only(x) + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")]
+        rest = (_move(x, WRONG_PASSWORD, 2)
                  + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
                  + _keys(ENTER) + [_panel("!p.card", 5000)]
                  + _move(x, saved[x], 1)
@@ -1530,11 +1607,14 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
             pytest.skip("%s hears its own network last: no other row the keys can forget"
                         % zero.name)
         secrets.append(BENCH_WIFI_PASSWORD)
+        rest = []
         steps = (_move(x, BENCH_WIFI_PASSWORD, 1)
                  + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
                  + _forget_only(x)
                  + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")])
     out = _wifi_browse(zero, zero.url, steps, tmp_path / "manage", secrets)
+    if rest and "FORGET withheld" not in out:
+        out += _wifi_browse(zero, None, rest, tmp_path / "manage", secrets)
     forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
     if "FORGET withheld" in out:
         if not others:
@@ -1652,12 +1732,9 @@ def _still_up(z, t):
 
 def _heap(z, label):
     """The board's internal RAM, free and its largest block, read over the
-    cable (the store host stopped, its heap collected; a reset after):
-    (free, largest) bytes."""
-    with z.repl(clean=False) as r:
-        r.run("import gc\ngc.collect()")
-        free, big = Z.internal_heap(r.eval("__import__('esp32').idf_heap_info(%d)"
-                                           % Z.INTERNAL_HEAP))
+    cable with its host's loop stopped and its heap collected (`look`, no
+    reset): (free, largest) bytes."""
+    free, big, _low = z.look()["idf"]
     print("%s %s: internal RAM free %.1f KB, largest block %.1f KB"
           % (z.name, label, free / 1024.0, big / 1024.0))
     return free, big
@@ -2027,7 +2104,8 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
         steps = sign_in(zero) + [{"wait": 3000}, {"js": EXPORT % json.dumps(folder)},
                                  {"waitFor": "!!window.__exp", "timeout": 60000},
                                  {"js": "'EXPORTED ' + window.__exp"}]
-        back = _exported(_browse(zero, zero.url, steps, tmp_path / "back"), folder)
+        with _fresh_browser(zero, tmp_path / "back") as other:
+            back = _exported(other.run(steps, query="?handheld=1&dev=1"), folder)
         apart = [n for n in content if back.get(n) != content[n]]
         assert not apart, "the page's read-back differs in %s (it holds %s)" % (
             apart, sorted(back))
@@ -2037,8 +2115,9 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
         rc, _o, err = _remove(ssh, folder)
         assert rc == 0, "rm -r of the cart's folder: %r; the folder: %r" % (
             _o + err, ssh.run("ls -l %s/%s" % (CARTS, folder)))
-        shelf = _tagged(_browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}, SHELF],
-                                tmp_path / "gone"), "SHELF")
+        with _fresh_browser(zero, tmp_path / "gone") as other:
+            shelf = _tagged(other.run(sign_in(zero) + [{"wait": 3000}, SHELF],
+                                      query="?handheld=1&dev=1"), "SHELF")
         assert shelf is not None and folder not in shelf, shelf
     finally:
         _remove(ssh, folder)
@@ -2075,8 +2154,9 @@ def test_a_game_s_pmem_saves_are_back_after_a_reboot(zero, mirror, ssh, tmp_path
         print("%s: pmem after the run %s, after the reboot %s"
               % (zero.name, first and first[:9], kept and kept[:9]))
         assert kept is not None and kept[:9] == [1] + [1000 + i for i in range(1, 9)], kept
-        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}] +
-                      _open_steps(folder, title), tmp_path / "run2")
+        with _fresh_browser(zero, tmp_path / "run2") as other:
+            out = other.run(sign_in(zero) + [{"wait": 3000}] + _open_steps(folder, title),
+                            query="?handheld=1&dev=1")
         again = _pmem(ssh, folder, tmp_path)
         print("%s: pmem after the second run %s" % (zero.name, again and again[:9]))
         assert again is not None and again[:9] == [2] + [2000 + i for i in range(1, 9)], \
@@ -2091,6 +2171,7 @@ FILL_SLACK = 4               # blocks left free: a pairing's keys and a batch's 
 # cart's own folder has the word, and the page names that folder when it
 # imports it.
 FULL_WORDS = re.compile(r"storage is full|no room|no space|out of space|not enough", re.I)
+FULL_JS = "/storage is full|no room|no space|out of space|not enough/i"
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -2114,7 +2195,9 @@ def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, 
     log = []
     try:
         steps = sign_in(zero) + _import_steps("IMPORTED", synced=False) + \
-            [{"wait": 30000}, {"js": PAGE_SAYS % "SAID"}, {"js": STATE % "STATE"},
+            [{"waitFor": "(function () { var t = (%s); return %s.test(t); })()" % (
+                PAGE_SAYS % "", FULL_JS), "timeout": 30000},
+             {"wait": 5000}, {"js": PAGE_SAYS % "SAID"}, {"js": STATE % "STATE"},
              {"shot": "full"}]
         out = _browse(zero, zero.url, steps, tmp_path / "full", check=False,
                       env={"MOY_UPLOAD": str(archive)},
@@ -2173,16 +2256,23 @@ def test_the_update_screen_shows_what_the_channel_offers_without_installing(
     nothing: the board neither downloads nor resets."""
     _needs_password(zero)
     log = []
+
+    def keep(secs=0.02):
+        log.extend(_board_lines(zero, secs))
+
+    page = zero.browser()
     steps = sign_in(zero) + [{"wait": 3000}] + TO_UPDATE + [
         {"waitFor": "window.__moyState().then(function (s) { return s.screen == 'update'; })",
-         "timeout": 20000},
-        {"wait": 20000}, {"shot": "update"}, {"js": STATE % "UPDATE"},
-        {"key": "Escape"}, {"wait": 1500}, {"key": "Escape"}, {"wait": 1500},
-        {"js": STATE % "LEFT"}, {"wait": 10000},
-    ]
-    out = _browse(zero, zero.url, steps, tmp_path / "update",
-                  on_line=lambda _l: log.extend(_board_lines(zero)))
-    log.extend(_board_lines(zero, 2.0))
+         "timeout": 20000}]
+    out = page.run(steps, query="?handheld=1&dev=1", out=tmp_path / "update",
+                   on_line=lambda _l: keep())
+    end = time.monotonic() + 30
+    while not any(OTA_VERDICT.search(ln) for ln in log) and time.monotonic() < end:
+        keep(0.5)
+    out += page.run([{"wait": 2000}, {"shot": "update"}, {"js": STATE % "UPDATE"},
+                     {"key": "Escape"}, {"wait": 1500}, {"key": "Escape"}, {"wait": 1500},
+                     {"js": STATE % "LEFT"}], on_line=lambda _l: keep())
+    keep(10.0)
     ota = [ln for ln in log if "ZERO ota" in ln]
     print("%s: the update screen %s (%s); the board said %s"
           % (zero.name, _tagged(out, "UPDATE"), tmp_path / "update" / "update.png", ota))
@@ -2225,8 +2315,8 @@ def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_p
         rc, ls, _err = ssh.run("ls %s" % CARTS)
         assert folder.encode() in ls, "the cart is gone after the reset: %r" % ls
         assert _setting(ssh, key) == value, "the setting after the reset: %r" % _setting(ssh, key)
-        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}, SHELF],
-                      tmp_path / "after")
+        with _fresh_browser(zero, tmp_path / "after") as other:
+            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF], query="?handheld=1&dev=1")
         shelf = _tagged(out, "SHELF")
         assert shelf and folder in shelf, "the page's shelf after the reset: %s" % shelf
     finally:
@@ -2261,23 +2351,33 @@ def _across(zero, ssh, tmp_path, stem, go_away):
     archive, folder, content = _bench_cart(tmp_path, stem, "Zero Bench %s" % stem.title())
     done, log = [], []
 
-    def on_line(line):
+    def keep(_l=None):
         log.extend(_board_lines(zero))
-        if '"READY"' in line and not done:
-            done.append(go_away())
 
+    page = zero.browser()
     steps = sign_in(zero) + [
         {"js": "WORKER.postMessage({t: 'open', cart: %s}), 1" % json.dumps(folder_of_title(title))},
         {"waitFor": "window.__moyState().then(function (s) { return s.cart == %s; })"
                     % json.dumps(title), "timeout": 60000},
-        {"wait": 5000}, {"js": STATE % "BEFORE"}, {"js": WATCH},
-        {"wait": 120000}, LIVE_NOW, {"wait": 15000},
+        {"wait": 5000}, {"js": STATE % "BEFORE"},
+        {"js": "window.__moyState().then(function (s) { window.__opens0 = s.live.opens; "
+               "return 1; })"},
+        {"js": WATCH},
+    ]
+    back = [
+        {"waitFor": "window.__moyState().then(function (s) { return s.live.opens > "
+                    "window.__opens0 && document.getElementById('s').textContent == 'live'; })",
+         "timeout": 120000},
+        {"wait": 5000},
         {"js": STATE % "AFTER"},
         {"js": "'WATCH ' + JSON.stringify(window.__moyWatch)"},
     ] + _import_steps("IMPORTED")
     try:
-        out = _browse(zero, zero.url, steps, tmp_path / stem, query="?dev=1&desktop=1",
-                      env={"MOY_UPLOAD": str(archive)}, on_line=on_line, check=False)
+        out = page.run(steps, query="?dev=1&desktop=1", out=tmp_path / stem, on_line=keep,
+                       check=False)
+        if '"READY"' in out:
+            done.append(go_away())
+            out += page.run(back, env={"MOY_UPLOAD": str(archive)}, on_line=keep, check=False)
         before, after = _tagged(out, "BEFORE"), _tagged(out, "AFTER")
         watch = _tagged(out, "WATCH")
         log.extend(_board_lines(zero, 2.0))
@@ -2365,40 +2465,31 @@ def test_a_second_browser_signing_in_displaces_the_first(zero, mirror, ssh, tmp_
     board back and the second page shows the card in turn."""
     archive, folder, content = _bench_cart(tmp_path, "second", "Zero Bench Second")
     query = "?dev=1&desktop=1"
-    first = sign_in(zero) + [
-        {"waitFor": LIVE_OPEN, "timeout": 120000}, {"js": STATE % "A_LIVE"},
-        {"waitFor": DISCONNECTED, "timeout": 240000},
+    first = sign_in(zero) + [{"waitFor": LIVE_OPEN, "timeout": 120000}, {"js": STATE % "A_LIVE"}]
+    first_told = [
+        {"waitFor": DISCONNECTED, "timeout": 120000},
         {"js": TOLD % "A_TOLD"}, {"js": STATE % "A_TAKEN"}, {"shot": "a_told"},
         {"wait": 15000}, {"js": STATE % "A_STILL"},
         {"js": "window.__moyState().then(function (s) { window.__opens = s.live.opens; "
                "document.getElementById('pinb').click(); return 1; })"},
         {"waitFor": "window.__moyState().then(function (s) { return s.live.opens > "
                     "window.__opens; })", "timeout": 120000},
-        {"js": STATE % "A_BACK"}, {"wait": 30000},
+        {"js": STATE % "A_BACK"},
     ]
     second = sign_in(zero) + [{"waitFor": LIVE_OPEN, "timeout": 120000},
-                              {"js": STATE % "B_LIVE"}] + _import_steps("B_SYNCED") + [
-        {"waitFor": DISCONNECTED, "timeout": 180000},
-        {"js": TOLD % "B_TOLD"}, {"shot": "b_told"},
-    ]
-    import threading
-    got = {}
-
-    def run_second():
-        got["b"] = _browse(zero, zero.url, second, tmp_path / "b", query=query, check=False,
-                           env={"MOY_UPLOAD": str(archive)}, timeout=900)
-
-    def on_line(line):
-        if '"A_LIVE ' in line and "thread" not in got:
-            got["thread"] = threading.Thread(target=run_second)
-            got["thread"].start()
-
+                              {"js": STATE % "B_LIVE"}] + _import_steps("B_SYNCED")
+    second_told = [{"waitFor": DISCONNECTED, "timeout": 120000},
+                   {"js": TOLD % "B_TOLD"}, {"shot": "b_told"}]
+    page = zero.browser()
     try:
-        a = _browse(zero, zero.url, first, tmp_path / "a", query=query, check=False,
-                    on_line=on_line, timeout=900)
-        if "thread" in got:
-            got["thread"].join(timeout=900)
-        b = got.get("b", "")
+        a = page.run(first, query=query, out=tmp_path / "a", check=False)
+        b = ""
+        if _tagged(a, "A_LIVE"):
+            with _fresh_browser(zero, tmp_path / "b", beside=True) as other:
+                b = other.run(second, query=query, check=False, timeout=900,
+                              env={"MOY_UPLOAD": str(archive)})
+                a += page.run(first_told, check=False)
+                b += other.run(second_told, check=False)
         t = {k: _tagged(a, k) for k in ("A_LIVE", "A_TOLD", "A_TAKEN", "A_STILL", "A_BACK")}
         t.update({k: _tagged(b, k) for k in ("B_LIVE", "B_SYNCED", "B_TOLD")})
         print("%s: two browsers: %s" % (zero.name, json.dumps(
@@ -2418,8 +2509,6 @@ def test_a_second_browser_signing_in_displaces_the_first(zero, mirror, ssh, tmp_
         assert t["B_TOLD"] and not _told(t["B_TOLD"]), \
             "the second page, its board taken back: %s" % _told(t["B_TOLD"])
     finally:
-        if "thread" in got:
-            got["thread"].join(timeout=900)
         _remove(ssh, folder)
 
 
@@ -2462,34 +2551,28 @@ def test_the_board_s_clock_is_set_from_the_network(zero, ssh):
 CARTS_LOG = re.compile(r"Moybyte carts|ZERO|official|Memory|Traceback|alloc", re.I)
 
 
-def _browse_logged(z, steps, out, query, peek=None):
-    """browsershot over `steps` on the board's page while the board's serial
-    is read: (the page's output, scrubbed; the board's lines CARTS_LOG keeps;
-    `_heap` read over the REPL with the page still open, once a board line
-    matches the regex `peek`, which ends the browse, else None)."""
-    path = _scenario(out, steps, query)
-    log = out / "browsershot.log"
-    lines, heap = [], None
-    with open(log, "w") as f:
-        proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(out)],
-                                cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=z.url),
-                                stdout=f, stderr=subprocess.STDOUT)
-        try:
-            end = time.monotonic() + 900
-            while proc.poll() is None and time.monotonic() < end:
-                got = [ln for ln in z.b.drain(1.0) if CARTS_LOG.search(ln)]
-                lines += got
-                if peek is not None and any(re.search(peek, ln) for ln in got):
-                    lines += [ln for ln in z.b.drain(2.0) if CARTS_LOG.search(ln)]
-                    r = Z.Repl(z.b.ser)
-                    r.enter(clean=False)
-                    heap = _carts_heap(r)
-                    break
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            path.unlink()
-    text = _scrub(log.read_text(), z)
+def _browse_logged(z, steps, out, query, peek, wait_ms):
+    """The suite's browser over `steps` on the board's page while the
+    board's serial is read: (the page's output, scrubbed; the board's lines
+    CARTS_LOG keeps; `_carts_heap` read over the REPL with the page still
+    open once a board line matches the regex `peek`, within `wait_ms` of
+    the steps' end, else None). The page is left after it."""
+    lines = []
+
+    def keep():
+        lines.extend(ln for ln in _board_lines(z, 0.2) if CARTS_LOG.search(ln))
+
+    page = z.browser()
+    text = page.run(steps, query=query, out=out, check=False, on_line=lambda _l: keep())
+    heap, end = None, time.monotonic() + wait_ms / 1000.0
+    while not any(re.search(peek, ln) for ln in lines) and time.monotonic() < end:
+        keep()
+    if any(re.search(peek, ln) for ln in lines):
+        lines += [ln for ln in z.b.drain(2.0) if CARTS_LOG.search(ln)]
+        with z.quiet() as r:
+            heap = _carts_heap(r)
+    text += page.run([{"shot": out.name}], check=False)
+    page.leave()
     return text, lines, heap
 
 
@@ -2600,10 +2683,10 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     ]
     try:
         for name, folder, keys, lands in sessions:
-            steps = sign_in(zero) + [{"wait": 15000}] + keys \
-                + [{"wait": INSTALL_WAIT_MS}, {"shot": name}]
+            steps = sign_in(zero) + [{"wait": 15000}] + keys
             _out, lines, page = _browse_logged(zero, steps, tmp_path / name, GET_CARTS,
-                                               peek=r"official: install %s " % re.escape(folder))
+                                               r"official: install %s " % re.escape(folder),
+                                               INSTALL_WAIT_MS)
             print("%s: the board's lines:\n  %s" % (name, "\n  ".join(lines)))
             if page is not None:
                 print("%s, the page open: internal %d free, %d largest, %d low-water; "
@@ -2682,14 +2765,27 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
     the live socket's device channel (native/moy_net/moy_live_dev.c), so the
     board's process for the page holds the radio and its driver took the
     node's announce; the page's end gives the radio back. The device channel
-    call's round trip is the page's echo's (the same socket and task)."""
+    call's round trip is the page's echo's (the same socket and task). This
+    is the page's own service, on a board that runs none for the app: the
+    release's Moy Mesh asks `autostart`, which has the board run it (the
+    window test above), so its copy here asks no `autostart` and the board
+    starts again without it."""
     if not _lora(zero):
         pytest.skip("%s has no LoRa radio (no `lora` row)" % zero.name)
     _needs_password(zero)
-    with zero.repl(clean=False) as r:
+    manifest = CARTS + "/" + MESH + "/manifest.json"
+    with zero.quiet() as r:
         if MESH not in r.eval("__import__('os').listdir(%r)" % CARTS):
             pytest.skip("Moy Mesh is not on %s (the Get Carts test installs it)" % zero.name)
+        m = json.loads(r.read(manifest))
+    perms = m["moybyte"]["permissions"]
+    if "autostart" in perms:
+        perms.remove("autostart")
+        with zero.repl() as r:
+            r.write(manifest, json.dumps(m).encode())
+    with zero.quiet() as r:
         before = _radio(r)
+    assert before[4] == 0, "the board's radio is held before the page opens: %r" % (before,)
     steps = sign_in(zero) + [
         {"js": "WORKER.postMessage({t: 'open', cart: %s}), 1" % json.dumps(MESH)},
         # its first run asks: the card names the radio, No focused; Open
@@ -2702,29 +2798,22 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
                     "s.devs.rows >= 1 && s.devs.down >= 3); })", "timeout": 60000},
         {"wait": 8000},
         {"js": MESH_STATE % "MESH"},
-        {"wait": 2000},
     ]
-    path = _scenario(tmp_path / "mesh", steps, "?dev=1&desktop=1")
-    proc = subprocess.Popen(["node", "browsershot.mjs", str(path), str(tmp_path / "mesh")],
-                            cwd=str(RUNNER), env=dict(os.environ, MOY_BASE=zero.url),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    lines, held = [], None
-    try:
-        for line in proc.stdout:
-            lines.append(line)
-            if held is None and 'js -> "MESH ' in line:
-                with zero.repl(clean=False) as r:
-                    held = _radio(r)
-        proc.wait(timeout=120)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        path.unlink()
-    out = _scrub("".join(lines), zero)
+    held = None
+    with _fresh_browser(zero, tmp_path / "mesh") as b:
+        out = b.run(steps, query="?dev=1&desktop=1", check=False)
+        if _tagged(out, "MESH"):
+            with zero.quiet() as r:
+                held = _radio(r)
     got = _tagged(out, "MESH")
-    time.sleep(8)                       # the board's session ends with the page's socket
-    with zero.repl(clean=False) as r:
-        after = _radio(r)
+    # the board's session ends with the page's socket
+    end = time.monotonic() + 20
+    while True:
+        with zero.quiet() as r:
+            after = _radio(r)
+        if (after[0] == 0 and after[4] == 0) or time.monotonic() > end:
+            break
+        time.sleep(2)
     print("Moy Mesh on the page: %s\nthe board before %s, while open %s, after %s"
           % (got, before, held, after))
     assert got and got["cart"] == "Moy Mesh", "Moy Mesh did not open:\n" + out[-3000:]
@@ -2901,7 +2990,9 @@ def test_the_console_s_atan2_is_the_wasm_s(tmp_path):
 # -- a session soak ---------------------------------------------------------------------------------
 
 
-# How long the soak runs, and how far the board's internal RAM may fall
+# The soak is the suite's own run (test_zy_the_suite_keeps_the_board_s_ram)
+# unless MOYBYTE_ZERO_SOAK_S asks for a long one by hand (owner, 2026-11-27,
+# #351). How long a long one runs, and how far the board's internal RAM may fall
 # across it before it is a leak: free, read in an SSH session each round
 # (the best of the last three rounds against the first, Z.drift), and the
 # largest block over the cable at the start and the end (the host stopped,
@@ -2909,7 +3000,7 @@ def test_the_console_s_atan2_is_the_wasm_s(tmp_path):
 # C3 (2026-11-25): a round's reading moves by a few KB with what the board
 # is doing as `free` runs; a leak of a sign-in or a sync is a fall that
 # keeps on round after round.
-SOAK_S = int(os.environ.get("MOYBYTE_ZERO_SOAK_S") or 12 * 60)
+SOAK_S = int(os.environ.get("MOYBYTE_ZERO_SOAK_S") or 0)
 SOAK_FREE_BAND = 6 * 1024
 SOAK_LARGEST_BAND = 8 * 1024
 # ...and the heaps as each round leaves them, read on the serving board with
@@ -2923,13 +3014,13 @@ SOAK_PY_KEPT = 2 * 1024
 SOAK_PY_TORN = 6 * 1024
 
 
+@pytest.mark.skipif(not SOAK_S, reason="MOYBYTE_ZERO_SOAK_S not set (a long soak, by hand)")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_zy_a_session_soak_keeps_the_board_s_ram(zero, mirror, ssh, tmp_path):
-    """About twelve minutes of what a person does, round after round: a new
-    browser loads the page and signs in, reloads it, syncs a cart, opens Get
-    Carts and leaves it; an SSH session runs a few commands. The board's
-    internal RAM is read each round and must not keep falling. Last in the
-    file but the give-back: it is the slow one."""
+    """MOYBYTE_ZERO_SOAK_S seconds of what a person does, round after round:
+    a new browser loads the page and signs in, reloads it, syncs a cart,
+    opens Get Carts and leaves it; an SSH session runs a few commands. The
+    board's internal RAM is read each round and must not keep falling."""
     free0, big0 = _heap(zero, "before the soak")
     looks = [zero.look()]
     archive, folder, _c = _bench_cart(tmp_path, "soak", "Zero Bench Soak")
@@ -2942,9 +3033,9 @@ def test_zy_a_session_soak_keeps_the_board_s_ram(zero, mirror, ssh, tmp_path):
         while time.monotonic() - t0 < SOAK_S or len(rounds) < 3:
             n = len(rounds) + 1
             r0 = time.monotonic()
-            out = _browse(zero, zero.url, steps, tmp_path / ("round%d" % n),
-                          env={"MOY_UPLOAD": str(archive)},
-                          on_line=lambda _l: log.extend(_board_lines(zero)))
+            with _fresh_browser(zero, tmp_path / ("round%d" % n)) as b:
+                out = b.run(steps, query="?handheld=1&dev=1", env={"MOY_UPLOAD": str(archive)},
+                            on_line=lambda _l: log.extend(_board_lines(zero)))
             assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
             _get_carts_listed(zero, out, log[-40:])
             t, free = _session(ssh, zero)
@@ -3032,6 +3123,19 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
         pytest.skip("Works offline is the XIAO's: an online console with an updater")
     _needs_password(zero)
     assert json.loads(_get(zero.url + "/sync")[0])["local"] == 0
+    # The room the board asks for (device/zero_offline.py, Offline.choose):
+    # the pack and its files, past what the store keeps free for its seed.
+    need = os.path.getsize(zero.pack) + ZH["ADDON_FILES"]
+    bs, blocks = zero.peek("(lambda s: (s[0], s[3]))(__import__('os').statvfs(%r))" % CARTS)
+    room = bs * blocks - ZH["SEED_RESERVE"]
+    if room < need:
+        out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}] + TO_OFFLINE
+                      + [{"wait": 8000}], tmp_path / "refused")
+        assert re.search(r'ROW \\"offline', out), out[-1500:]
+        assert not zero.peek("__import__('zero_offline').chosen()"), \
+            "the board kept the choice of a console its store has no room for"
+        pytest.skip("%s's store has %d KB for the add-on's %d KB: the board refuses it, "
+                    "and keeps no choice" % (zero.name, room // 1024, need // 1024))
     log = []
     out = _browse(zero, zero.url, sign_in(zero) + [{"wait": 3000}] + TO_OFFLINE + [{"wait": 8000}],
                   tmp_path / "install", on_line=lambda _l: log.extend(_board_lines(zero)))
@@ -3050,7 +3154,8 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
     assert _stop_mirror(mirror, zero), "another serve.py serves the mirror: stop it"
     steps = sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
                              {"js": "'BOOT ' + JSON.stringify({boot: window.moyBoot || null})"}]
-    out = _browse(zero, zero.url, steps, tmp_path / "offline")
+    with _fresh_browser(zero, tmp_path / "offline") as b:
+        out = b.run(steps, query="?handheld=1&dev=1")
     boot = _tagged(out, "BOOT")
     print("%s: the console from the board with no mirror: %s" % (zero.name, boot))
     assert boot and boot["boot"] and boot["boot"]["from"] == "board", boot
@@ -3058,6 +3163,61 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
                   tmp_path / "remove")
     assert re.search(r'ROW \\"offline', out), out[-1500:]
     assert _local_is(zero, 0, 60000), "the add-on stayed on the board"
+
+
+# -- the suite's heap trace -------------------------------------------------------------------
+
+
+def test_zy_the_suite_keeps_the_board_s_ram(zero):
+    """The soak's question asked of the suite itself (owner, 2026-11-27,
+    #351): the heaps `look` read after every test (nothing reset by the
+    read), the suite's page left first. Between two resets the board serves
+    what the tests ran -- pages loaded and signed in, carts synced, Get
+    Carts, terminals, SSH sessions -- and keeps nothing of it: no module
+    imported after the start (THE HEAP'S SHAPE, device/zero_host.py); on a
+    board whose Python heap is one (the C3: those rules are its), that heap
+    no more than SOAK_PY_KEPT under the stretch's first look and no more
+    than SOAK_PY_TORN of it free outside its largest run; internal free and
+    its largest block not falling past SOAK_FREE_BAND and SOAK_LARGEST_BAND
+    (Z.drift: the best of the stretch's last three looks against its second,
+    so a test whose work is still being let go is not a leak, and a figure
+    that keeps falling is; its first look follows the reset, a fresh boot's
+    heap or one test's work after it, and a board's first session after a
+    boot leaves its largest block a granule or two lower for good, 8-18 KB on
+    the C3), and the board answers after every look."""
+    assert not zero.deaf, "the board answered nothing after the look that followed %s " \
+        "(its host's loop taken up again, zero_host.pump)" % zero.deaf
+    looks = [(t, n, k) for t, n, k in zero.trace if k is not None]
+    assert looks and looks[0][0] == "the start", "no look at the start: %s" % [
+        t for t, _n, _k in zero.trace]
+    start = looks[0][2]
+    for t, n, k in looks:
+        print("%s after %s (resets %d): python free %d, largest run %d; internal free %d, "
+              "largest %d, low-water %d" % ((zero.name, t, n) + k["py"] + k["idf"]))
+    stretches = {}
+    for t, n, k in looks:
+        stretches.setdefault(n, []).append((t, k))
+    for n, run in sorted(stretches.items()):
+        first = run[0][1]
+        for t, k in run:
+            new = sorted(set(k["modules"]) - set(start["modules"]))
+            assert not new, "after %s the board holds %s: a module made for good " \
+                "mid-session" % (t, new)
+            if not k["py_one"]:
+                continue
+            free, largest = k["py"]
+            assert free - largest <= SOAK_PY_TORN, \
+                "after %s the Python heap has %d bytes free, the largest run of them %d" % (
+                    t, free, largest)
+            assert first["py"][0] - free <= SOAK_PY_KEPT, \
+                "after %s the Python heap is %d bytes shorter than after %s" % (
+                    t, first["py"][0] - free, run[0][0])
+        worked = run[1:]
+        for i, what, band in ((0, "free", SOAK_FREE_BAND), (1, "largest block", SOAK_LARGEST_BAND)):
+            figures = [k["idf"][i] for _t, k in worked]
+            drop, past = Z.drift(figures, band)
+            assert not past, "internal RAM's %s kept falling from %s on: %s" % (
+                what, worked[0][0], [(t, k["idf"][i]) for t, k in worked])
 
 
 # -- given back -------------------------------------------------------------------------------
@@ -3068,6 +3228,7 @@ def test_zz_the_board_is_given_back(zero):
     board serves where it served."""
     with zero.repl() as r:
         left = _give_back(zero, r)
+    zero.given_back = not left
     assert zero.url == zero.served_at, (zero.url, zero.served_at)
     assert not left, "the store differs from the suite's start: %s" % left
 
