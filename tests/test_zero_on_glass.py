@@ -2747,7 +2747,7 @@ def test_the_page_has_the_devices_its_board_relays(zero, mirror, tmp_path):
 MESH = "moymesh.moy"
 MESH_STATE = ("window.__moyState().then(function (s) { return '%s ' + JSON.stringify({cart: "
               "s.cart, devs: s.devs, card: s.card, error: s.cart_error, live: s.live && "
-              "{opens: s.live.opens, rtt: s.live.rtt}}); })")
+              "{opens: s.live.opens, rtt: s.live.rtt}, pins: !!(s.gpio && s.gpio.live)}); })")
 
 
 def _radio(r):
@@ -2764,7 +2764,10 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
     `lora` row, opened on the page: its service holds the board's radio over
     the live socket's device channel (native/moy_net/moy_live_dev.c), so the
     board's process for the page holds the radio and its driver took the
-    node's announce; the page's end gives the radio back. The device channel
+    node's announce; the page's end gives the radio back. The board's rows
+    open are the page's: its cart's (`devs.rows`) and, on a board that relays
+    its pins to its page (moy_live_dev.c's THE PINS), the pins row every page
+    holds while its socket is open (`gpio.live`). The device channel
     call's round trip is the page's echo's (the same socket and task). This
     is the page's own service, on a board that runs none for the app: the
     release's Moy Mesh asks `autostart`, which has the board run it (the
@@ -2818,7 +2821,10 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
           % (got, before, held, after))
     assert got and got["cart"] == "Moy Mesh", "Moy Mesh did not open:\n" + out[-3000:]
     assert got["devs"]["opens"] >= 1 and got["devs"]["rows"] >= 1, got
-    assert held is not None and held[0] == 1, "the board holds no radio row for the page"
+    rows = got["devs"]["rows"] + (1 if got.get("pins") else 0)
+    assert held is not None and held[0] == rows, \
+        "the board holds %r rows for the page's %d (its cart's and its pins row)" % (
+            held and held[0], rows)
     assert held[4] != 0, "the radio has no owner while the page holds it"
     assert held[2] > before[2], "the radio took no packet from the page (its announce)"
     assert after[0] == 0 and after[4] == 0, "the page's end left the radio held: %r" % (after,)
