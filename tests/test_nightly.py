@@ -40,6 +40,7 @@ def test_the_plan_tests_each_head_once():
 def test_main_prints_the_plan_for_the_checkout(monkeypatch, capsys):
     seen = []
     monkeypatch.setattr(nightly, "_ran", lambda head: seen.append(head) or {"CI"})
+    monkeypatch.setattr("sys.argv", ["nightly"])
     nightly.main()
     assert capsys.readouterr().out == "run=none\n"
     assert len(seen) == 1 and re.fullmatch(r"[0-9a-f]{40}", seen[0])

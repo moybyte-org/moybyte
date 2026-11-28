@@ -15,6 +15,7 @@ prints:
     tools/nightly.py             # prints run=tests|none, why on stderr
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -41,6 +42,7 @@ def _ran(head):
 
 
 def main():
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     head = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"],
                           capture_output=True, text=True, check=True).stdout.strip()
     run, why = plan(head, _ran(head))
