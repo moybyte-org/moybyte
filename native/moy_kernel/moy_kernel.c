@@ -749,7 +749,15 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
     return true;
 }
 
+#include <time.h>
+
 static void moy_kernel_reserve(void) {
+    // newlib's struct tm for this task, which its gmtime makes at the first
+    // call and keeps while the task lives: mbedTLS's certificate check
+    // (platform_util.c) and Lua's os.date call it on this task, the first of
+    // them mid-session, in the middle of the free run a session's work left.
+    time_t epoch = 0;
+    (void)gmtime(&epoch);
     if (s_resume == NULL) {
         s_resume = kernel_psram(sizeof(resume_t));
     }

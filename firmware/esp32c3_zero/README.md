@@ -33,11 +33,12 @@ chip changes.
   `tests/test_zero_heap.py` holds them on a host, with the board's own start
   and loop in the free heap this board has, and the on-glass suite reads both
   heaps on the board after every test (its heap trace). The C side's heap
-  keeps the first rule too: what ESP-IDF makes at its first use and keeps
+  keeps the first rule too: what is made at its first use and kept
   is taken at the start (the crypto engines' locks and ESP-NOW's,
   `native/moy_net/moy_wifi.c`; the console's, `native/moy_kernel/moy_kernel.c`'s
-  `app_main`), the station sends no aggregates, whose block-ack records the
-  driver makes again after every rejoin (`sdkconfig.board`), and an SSH
+  `app_main`; newlib's `struct tm` of the VM's task, `moy_kernel_reserve`),
+  the station sends no aggregates, whose block-ack records the driver makes
+  again after every rejoin (`sdkconfig.board`), and an SSH
   sign-in beside a session runs on the pair of globals the server made at
   its start (`native/moy_ssh/moy_ssh.c`, THE TAKEOVER'S PAIR). A sync batch is the largest of the C's room: the
   webhost reads an upload longer than its kept head into a buffer of its
