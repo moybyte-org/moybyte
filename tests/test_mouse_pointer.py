@@ -445,7 +445,10 @@ def test_a_window_bound_app_lays_out_in_its_window_and_scrolls_to_its_end(tmp_pa
         d.wheel(0, 1)
         d.frame(DT)
         d.frame(DT)
-    bx, by, bw, bh = ui_draw._C.api_box(ws.run.player.ui[0], "note39md/open")
+    # the list is newest first (moy_ufiles.c), so the last row is whichever
+    # note the clock's second boundary left oldest, not always note39
+    last = ws.run.player.ns["names"][-1]
+    bx, by, bw, bh = ui_draw._C.api_box(ws.run.player.ui[0], last.replace(".", "") + "/open")
     assert cy <= by and by + bh <= cy + ch, "the last note's row is not in the window"
 
 
