@@ -197,7 +197,7 @@ make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/d
 ```
 
 `master` is the tested branch: its builds go to `firmware-latest` and the stable
-update channel. Work happens on `dev`, whose builds go to
+update channel. Work happens on `dev`, whose nightly build goes to
 [`firmware-beta`](https://github.com/moybyte-org/moybyte/releases/tag/firmware-beta)
 and to boards that pick the beta channel in Settings → CHANNEL.
 

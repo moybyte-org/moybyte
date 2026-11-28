@@ -396,9 +396,11 @@ def test_the_workflows_keep_the_branches_apart():
     assert "MOYBYTE_OTA_CHANNEL: ${{ github.ref == 'refs/heads/master' " \
            "&& 'stable' || 'unstable' }}" in wf
     assert "--channel \"$CHANNEL\"" in wf
-    # Both branches build; only those two publish.
+    # Both branches build; only those two publish, dev by a dispatch alone
+    # (tests/test_beta_due.py has the nightly that makes one).
     assert "branches: [master, dev]" in wf
-    assert "github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev'" in wf
+    assert "(github.ref == 'refs/heads/master' ||" in wf
+    assert "(github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch')" in wf
     # The stamp has to reach the publish job or the manifest version is a guess.
     assert publish.OTA_STAMP in wf
     assert "path: out/*\n" in wf

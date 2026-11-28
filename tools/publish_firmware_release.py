@@ -25,7 +25,7 @@ TWO releases, one per branch/channel, and they never mix (the `release` skill,
 .claude/skills/release/SKILL.md):
 
     master -> `firmware-latest`   stable: the site's flasher + the stable OTA
-    dev    -> `firmware-beta`     beta:   the unstable OTA channel only
+    dev    -> `firmware-beta`     beta:   the unstable OTA channel, nightly
 
 The release is ROLLING and per-board: each board's asset is replaced when that
 board is rebuilt, so the T-Deck and P4 images can be from different commits.
@@ -111,7 +111,8 @@ CHANNELS = {
         "tag": "firmware-beta",
         "title": "Firmware — beta (dev)",
         "branch": "dev",
-        "blurb": "**untested** builds off `dev`, published on every push — "
+        "blurb": "**untested** builds off `dev`, published nightly when dev "
+                 "moved — "
                  "opt in from Settings → CHANNEL, and note the bootloader "
                  "rolls a bad image back on its own",
     },

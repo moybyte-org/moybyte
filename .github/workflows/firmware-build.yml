@@ -11,17 +11,27 @@ name: Firmware build
 #                      what the project site's flasher writes and what the
 #                      device's STABLE OTA channel offers. A release is worth a
 #                      build every time, so this is automatic.
-#   push to dev     -> a BETA build    -> the `firmware-beta` release + the
-#                      UNSTABLE OTA channel. Opt-in, rollback-protected, and the
-#                      whole point of having a dev branch that testers can reach.
-#   dispatch        -> whatever board you pick, from whatever ref: an unpublished
-#                      one-off .bin (only the two branches above publish).
+#   push to dev     -> a CHECK build   -> every board's image, built and
+#                      uploaded as this run's artifacts, PUBLISHED NOWHERE: the
+#                      push learns at once whether dev still builds on every
+#                      board, and the beta does not churn ~15 times a day.
+#   the nightly     -> a BETA build    -> the `firmware-beta` release + the
+#                      UNSTABLE OTA channel, once a day (owner, 2026-11-28).
+#                      The `schedule` runs on master's copy of this file (GitHub
+#                      runs every schedule on the default branch), so its only
+#                      job, `nightly`, asks tools/beta_due.py whether dev has
+#                      moved since the beta's last publish and, if it has,
+#                      dispatches this workflow ON DEV: the beta is built by
+#                      dev's own copy of this file, matrix and all.
+#   dispatch        -> whatever board you pick, from whatever ref. On dev it
+#                      publishes the beta (by hand, moved or not), on master the
+#                      stable; off any other ref, an unpublished one-off .bin.
 #
-# Path-filtered, so a docs-only push builds nothing. Every-push-builds is
-# affordable because the `concurrency` block below cancels in progress per ref:
-# a burst of ten dev pushes collapses into ONE build of the last commit. If that
-# ever stops being true (long queues, a slow runner), the smallest fix is to
-# narrow this to a `schedule:` nightly on dev and leave master on push.
+# Path-filtered, so a docs-only push builds nothing; the nightly reads the same
+# filter, so a docs-only day publishes nothing. The `concurrency` block below
+# cancels a branch's push build in progress, so a burst of dev pushes
+# collapses into ONE check of the last commit, and keeps the beta's publishes
+# in a queue of their own that no push can cancel.
 on:
   push:
     branches: [master, dev]
@@ -59,7 +69,12 @@ on:
       # there publishes nothing until a build runs after it.
       - "site/build.py"
       - "tools/publish_firmware_release.py"
+      # tools/beta_due.py reads THIS list, from dev's copy, to decide whether a
+      # night has anything to publish.
       - ".github/workflows/firmware-build.yml"
+  # Once a day at a quiet hour, off the hour that every other schedule wants.
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       board:
@@ -68,13 +83,48 @@ on:
         default: tdeck
         options: [tdeck, p4, guition_s3, xiao_zero, guition_p4, elecrow_p4, c3_zero, cores3, both]
 
+# Three groups. A push cancels the build of its branch in progress (the latest
+# commit is the one worth building). A dispatch on dev -- the nightly's or one
+# by hand -- publishes the beta, and waits behind another rather than cancel
+# it or be cancelled by a push. The schedule's own run is a minute's question
+# in a group of its own: it runs on master's ref, and must not cancel a
+# release's build.
 concurrency:
-  group: firmware-${{ github.ref }}
-  cancel-in-progress: true
+  group: firmware-${{ github.event_name == 'schedule' && 'nightly' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && 'beta' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  # The schedule's run: publish a beta if dev has moved (tools/beta_due.py),
+  # by dispatching this workflow on dev: a dispatch starts a run even when the
+  # job's own token makes it, where a push made with that token starts none.
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0       # the diff back to the beta's commit
+
+      - name: Publish the beta if dev moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          due=$(python3 tools/beta_due.py)
+          echo "$due"
+          if [ "$due" = "due=true" ]; then
+            gh workflow run firmware-build.yml --ref dev -f board=both
+            echo "dispatched the beta's build on dev"
+          fi
+
   build:
     name: ${{ matrix.board }}
+    # The schedule's run builds nothing itself: the run it dispatches does.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -444,8 +494,10 @@ jobs:
   #
   # ONE release per branch/channel, and they never mix:
   #   master -> firmware-latest  (STABLE: the site's flasher + the stable OTA)
-  #   dev    -> firmware-beta    (BETA:   the unstable OTA channel only -- the
-  #                               site keeps flashing stable, see pages.yml)
+  #   dev    -> firmware-beta    (BETA:   the unstable OTA channel and the
+  #                               site's Dev picker; a DISPATCH on dev only,
+  #                               the nightly's or one by hand -- a dev push
+  #                               is a check and publishes nothing)
   # Each carries a per-channel `latest.json` OTA manifest beside the images, so
   # the two channels are served by GitHub and a beta tester needs no host of
   # their own (`make ota-publish-unstable` stays the LAN/offline path).
@@ -455,18 +507,20 @@ jobs:
   # The official compiled carts are built here from their source, their
   # native modules taken from the board jobs' artifacts: no job needs two
   # chips' toolchains. The Pages workflow watches this workflow and
-  # republishes the site afterwards -- for master only, since dev never
-  # changes what the site serves.
+  # republishes the site after every run of it that published (pages.yml's
+  # `if` names them).
   publish:
     name: publish to ${{ github.ref == 'refs/heads/master' && 'firmware-latest' || 'firmware-beta' }}
     needs: build
     # always(): one board failing must not withhold the other's image. With
     # nothing built at all, the publish step finds no artifacts and no-ops.
     # Dispatched runs off other refs build but never publish -- an unreviewed
-    # branch must not be able to hand itself to a device.
+    # branch must not be able to hand itself to a device. A dev push is a
+    # check, and the schedule's run (on master's ref) built nothing.
     if: >-
-      always() &&
-      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
+      always() && github.event_name != 'schedule' &&
+      (github.ref == 'refs/heads/master' ||
+       (github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     permissions:
       contents: write

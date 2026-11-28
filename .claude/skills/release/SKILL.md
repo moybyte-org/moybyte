@@ -9,15 +9,23 @@ description: Cut a Moybyte firmware release or reason about branches and OTA cha
 master only after a human has tested it on the boards it touches, and nothing a
 board can run is ever pushed straight to master.
 
-**The two branches ARE the two OTA channels.** A push to `dev` builds a beta
-(channel `unstable` → the `firmware-beta` release); a push to `master` builds a
-stable (→ `firmware-latest`, which the site's flasher writes and the stable OTA
-offers). Host CI runs on both. The project site is two pages in one deploy
+**The two branches ARE the two OTA channels.** A push to `master` builds a
+stable and publishes it at once (→ `firmware-latest`, which the site's flasher
+writes and the stable OTA offers). The beta (channel `unstable` → the
+`firmware-beta` release) publishes ONCE A DAY (owner, 2026-11-28): the
+firmware workflow's nightly `schedule` asks `tools/beta_due.py` whether dev
+moved since the beta's last publish (the newest `<board>-source.json`'s commit,
+through the workflow's own path filter) and, if it did, dispatches the
+workflow on dev, which builds and publishes. A dispatch on dev publishes a
+beta by hand. A push to `dev` builds every board's image as a check and
+publishes nothing; its per-ref `cancel-in-progress` collapses a burst into one
+build of the last commit, and no push cancels a beta's publish. Host CI runs on
+both branches. The project site is two pages in one deploy
 (`.github/workflows/pages.yml`) on os.moybyte.com: master's tree at `/`,
-dev's at `/dev/`, My consoles and the console's packs at `/console/`, and a
-push to either branch rebuilds all three. Firmware
-builds are path-filtered, and the workflow's per-ref `cancel-in-progress`
-collapses a burst of dev pushes into one build of the last commit.
+dev's at `/dev/`, My consoles and the console's packs at `/console/`. Every
+deploy rebuilds all three, and one follows a push to master, every firmware
+run that published (so each nightly beta), and a push to dev only where it
+touches the site's own sources.
 
 **Each rolling release carries, per board, the flashable image, the OTA
 payload and `latest-<board>.json`, and the browser console add-on its image

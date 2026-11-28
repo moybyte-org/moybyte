@@ -499,7 +499,7 @@ ota-serve:
 	cd dist/tdeck_mainline && $(PYTHON) -m http.server $(OTA_PORT)
 
 # The two OTA channels are the two BRANCHES, and CI publishes both (a push to master
-# rolls the `firmware-latest` release, a push to dev rolls `firmware-beta`; moy_ota's
+# rolls the `firmware-latest` release, the nightly build of dev rolls `firmware-beta`; moy_ota's
 # DEFAULT_CHANNEL_URLS point at them, so a device needs no ota.json and no host of its
 # owner's). The targets below stay the LOCAL path: publishing from an uncommitted tree,
 # or serving a channel on a LAN with no internet. An /sd/update/ota.json still overrides

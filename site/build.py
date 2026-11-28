@@ -95,7 +95,7 @@ VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
     ("beta", "Dev", "firmware-beta",
-     "built from every push to dev -- newer, and not board-tested"),
+     "built nightly from dev -- newer, and not board-tested"),
 )
 
 # The sites a channel publishes BESIDE the stable one (.github/workflows/
@@ -106,7 +106,7 @@ VARIANTS = (
 # must never touch the stable site's carts.
 CHANNELS = {
     "dev": {"variant": "beta", "label": "Dev build",
-            "note": "the latest dev, built from every push; it may be broken"},
+            "note": "the latest dev, rebuilt nightly; it may be broken"},
 }
 
 # The release a channel's player lists official carts from: its variant's
