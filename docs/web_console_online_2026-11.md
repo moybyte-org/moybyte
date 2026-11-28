@@ -593,7 +593,8 @@ Settings, and join My consoles when you type that address.
   loader image's digest.
 - **The C3 has no OTA.** Its users run a stable image for a long time, so
   os.moybyte.com keeps every pack a stable release's image names. Beta's packs,
-  one per web build a `dev` push publishes, are kept for 30 days (§12).
+  one per web build a nightly beta publishes (at most one a day), are kept
+  for 30 days (§12).
 - **A worktree build** names a digest no site publishes, so its mirror is
   the developer's own (§4).
 

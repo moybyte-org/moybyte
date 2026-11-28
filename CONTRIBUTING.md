@@ -61,7 +61,7 @@ make preflight      # what CI runs, in CI's order: the gate before you push
 .venv/bin/python tools/simulate_desktop.py   # the console itself, on your PC
 ```
 
-The host side needs Python 3.10 or 3.11 (CI tests both), a C compiler and git:
+The host side needs Python 3.10 or 3.11 (CI tests 3.11, and 3.10 nightly), a C compiler and git:
 the simulator runs the boards' C library, and `make test` builds a desktop
 MicroPython. `make preflight` runs `tools/preflight.sh`, which needs Docker: it
 runs the host suite in CI's own image (ubuntu 26.04, Python 3.11,

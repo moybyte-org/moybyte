@@ -1,18 +1,33 @@
 name: CI
 
-# The host tests and the portable-subset gate on every push to master or dev and
-# every fork PR. A board is proven on glass by the board pass a change lands
-# behind (`tools/board.py pass`), never here.
+# The host tests and the portable-subset gate on every push to master (a
+# release), every fork PR, every night on dev, and on demand. A board is proven
+# on glass by the board pass a change lands behind (`tools/board.py pass`),
+# never here.
 
-# Both branches, deliberately. `dev` is the UNTESTED branch (see the `release`
-# skill, .claude/skills/release/SKILL.md), which makes it the branch that most needs the suite:
-# it is the only automated gate work gets before a human decides it is ready for
-# master. A red dev is information, not an embarrassment.
+# A push to dev runs no workflow (owner, 2026-11-28): tools/preflight.sh, the
+# same suite in CI's image, is the gate before that push. Dev gets this suite
+# from the nightly instead (firmware-build.yml's `nightly` job), which runs it
+# under Python 3.10 as well -- the floor pyproject.toml's requires-python
+# names -- and publishes the beta only when it passes. By hand:
+# `gh workflow run ci.yml --ref dev [-f py310=true]`.
 on:
   push:
-    branches: ["master", "main", "dev"]
+    branches: ["master", "main"]
   pull_request:
     branches: ["master", "main", "dev"]
+  workflow_dispatch:
+    inputs:
+      py310:
+        description: "Also run the suite under Python 3.10"
+        type: boolean
+        default: false
+  # The beta's run (firmware-build.yml) calls this as its gate.
+  workflow_call:
+    inputs:
+      py310:
+        type: boolean
+        default: false
 
 # A pull request's newer push cancels its older run; a branch push never is.
 concurrency:
@@ -32,8 +47,8 @@ jobs:
   #
   # On a pull request it runs only from a fork (owner, 2026-11-25): a branch of
   # this repository is a worker's, landed in a batch behind one preflight
-  # (tools/preflight.sh, the same suite in CI's image), and the push to dev
-  # runs the suite again over the batch.
+  # (tools/preflight.sh, the same suite in CI's image), and the nightly runs
+  # the suite again over dev.
   test:
     name: Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/4)
     if: >-
@@ -43,7 +58,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11"]
+        # 3.11 is CI's image (tools/ci_image/); 3.10 is the floor, run nightly.
+        python-version: ${{ fromJSON(inputs.py310 && '["3.10", "3.11"]' || '["3.11"]') }}
         shard: [1, 2, 3, 4]
     env:
       # Nothing in the suite needs a real display: pygame is imported lazily
@@ -149,6 +165,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          [ -n "$BASE" ] || { echo "no base to diff against (a dispatched run)"; exit 0; }
           git fetch -q --depth=1 origin "$BASE"
           .venv/bin/python tools/golden_diff.py "$BASE" || true
 

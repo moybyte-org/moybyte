@@ -26,7 +26,7 @@
 # build.sh clones and installs emsdk (~1.7 GB) the first time. master's tree
 # caches its whole .build under a key only this workflow's master tree saves,
 # and dev's tree its own: firmware-build.yml and web-e2e.yml save dev's
-# objects under `web-runner-` on a dev push, and a restore of those into
+# objects under `web-runner-` on dev's runs, and a restore of those into
 # master's tree linked dev's module table against master's modules (the
 # stable player broke so on 2026-10-22). Dev's tree borrows master's emsdk
 # through a symlink rather than caching a second copy.
@@ -52,15 +52,18 @@
 # moy_store.channelNav): a dev store format never touches the stable site's
 # carts.
 #
-# Deploys on a push to master or dev that touches the site, the console, the
-# web runner or the README -- and on demand. A failed wasm build does not stop
+# Deploys on a push to master that touches the site, the console, the web
+# runner or the README; after a firmware run that published, which on dev is
+# the nightly beta; and on demand (`gh workflow run pages.yml`). A push to dev
+# runs no workflow (owner, 2026-11-28), so dev's tree reaches /dev/ with the
+# next beta, a release, or a dispatch. A failed wasm build does not stop
 # the deploy: that page assembles with a notice in place of its player (the
 # player-check job then goes red), and the other site is unaffected.
 name: Pages
 
 on:
   push:
-    branches: [master, dev]
+    branches: [master]
     paths:
       - "site/**"
       - "runtime/**"
@@ -72,12 +75,12 @@ on:
       - "tools/pack_store.py"
       - "README.md"
       - ".github/workflows/pages.yml"
-  # A finished firmware build is new content for this site, so republish around
-  # it instead of waiting for the next unrelated site push. (Only on success,
-  # and only off master or dev -- see the job's `if`; this event fires on every
-  # conclusion and every branch.) A beta counts: both pages offer it in their
-  # picker, and one that does not republish is a picker serving a stale image
-  # under a version string that says otherwise.
+  # A finished firmware publish is new content for this site, so republish
+  # around it instead of waiting for the next unrelated site push. (Only on
+  # success, and only a run that published -- see the build job's `if`; this
+  # event fires on every conclusion, branch and trigger.) A beta counts: both
+  # pages offer it in their picker, and one that does not republish is a
+  # picker serving a stale image under a version string that says otherwise.
   workflow_run:
     workflows: ["Firmware build"]
     types: [completed]
@@ -86,22 +89,29 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time, and never cancel one midway: a half-published site is
-# worse than a slightly stale one.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   build:
-    # Every trigger except a firmware build that FAILED or ran off a branch
-    # other than master or dev (neither has anything new for these pages, and
-    # both would only burn two wasm builds).
+    # A push to master; a dispatch; and a firmware run that SUCCEEDED and
+    # PUBLISHED: a push or a dispatch on master (the stable) or a dispatch on
+    # dev (the beta, the nightly's or one by hand). The schedule's own run (on
+    # master's ref) only dispatches the beta's. A push to dev runs nothing.
     if: >-
-      github.event_name != 'workflow_run' ||
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       (github.event.workflow_run.head_branch == 'master' ||
-        github.event.workflow_run.head_branch == 'dev'))
+       ((github.event.workflow_run.head_branch == 'master' &&
+         github.event.workflow_run.event != 'schedule') ||
+        (github.event.workflow_run.head_branch == 'dev' &&
+         github.event.workflow_run.event == 'workflow_dispatch')))) &&
+      !cancelled()
+    # One build at a time, and never cancel one midway: a half-published site
+    # is worse than a slightly stale one. Every build assembles both branches'
+    # heads and both releases as they are when it runs, so the newest one
+    # waiting holds everything an older one would have. Per job, not per run:
+    # the runs that build nothing (a firmware run that published nothing)
+    # never join, so none of them can displace a waiting deploy.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -283,6 +293,10 @@ jobs:
 
   deploy:
     needs: build
+    # The deploys queue as the builds do, in the order those finished.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       pages: write

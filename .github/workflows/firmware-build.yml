@@ -11,20 +11,30 @@ name: Firmware build
 #                      what the project site's flasher writes and what the
 #                      device's STABLE OTA channel offers. A release is worth a
 #                      build every time, so this is automatic.
-#   push to dev     -> a BETA build    -> the `firmware-beta` release + the
-#                      UNSTABLE OTA channel. Opt-in, rollback-protected, and the
-#                      whole point of having a dev branch that testers can reach.
-#   dispatch        -> whatever board you pick, from whatever ref: an unpublished
-#                      one-off .bin (only the two branches above publish).
+#   push to dev     -> nothing: a push to dev runs no workflow (owner,
+#                      2026-11-28); tools/preflight.sh is the gate before it.
+#   the nightly     -> a BETA build    -> the `firmware-beta` release + the
+#                      UNSTABLE OTA channel, at most once a day (owner,
+#                      2026-11-28). The `schedule` runs on master's copy of this
+#                      file (GitHub runs every schedule on the default branch),
+#                      so its only job, `nightly`, asks tools/nightly.py what
+#                      dev's night runs and dispatches it ON DEV: this workflow
+#                      when an image would change (dev's own copy, matrix and
+#                      all), else ci.yml and web-e2e.yml alone.
+#   dispatch        -> whatever board you pick, from whatever ref. On dev it is
+#                      the beta: the host suite (ci.yml) and the browser suites
+#                      (web-e2e.yml) run beside the builds, and the publish
+#                      waits for all three. On master it publishes the stable;
+#                      off any other ref, an unpublished one-off .bin.
 #
-# Path-filtered, so a docs-only push builds nothing. Every-push-builds is
-# affordable because the `concurrency` block below cancels in progress per ref:
-# a burst of ten dev pushes collapses into ONE build of the last commit. If that
-# ever stops being true (long queues, a slow runner), the smallest fix is to
-# narrow this to a `schedule:` nightly on dev and leave master on push.
+# Path-filtered, so a docs-only push to master builds nothing; the nightly
+# reads the same filter, so a night that would change no image publishes
+# nothing. The `concurrency` block below cancels master's push build in
+# progress, so a burst collapses into ONE build of the last commit, and keeps
+# the beta's runs in a queue of their own.
 on:
   push:
-    branches: [master, dev]
+    branches: [master]
     # Every tree an image is BUILT FROM. The three obvious ones were here from
     # the start and the rest were not, which is a silent failure: a change to
     # device/ or native/ is firmware -- every board freezes device/*.py and
@@ -59,7 +69,12 @@ on:
       # there publishes nothing until a build runs after it.
       - "site/build.py"
       - "tools/publish_firmware_release.py"
+      # tools/nightly.py reads THIS list, from dev's copy, to decide whether a
+      # night has anything to publish.
       - ".github/workflows/firmware-build.yml"
+  # Once a day at a quiet hour, off the hour that every other schedule wants.
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       board:
@@ -67,14 +82,67 @@ on:
         type: choice
         default: tdeck
         options: [tdeck, p4, guition_s3, xiao_zero, guition_p4, elecrow_p4, c3_zero, cores3, both]
+      py310:
+        description: "On dev: also run the host suite under Python 3.10 (the nightly does)"
+        type: boolean
+        default: false
 
+# Three groups. A push cancels master's build in progress (the latest commit is
+# the one worth building). A dispatch on dev -- the beta, the nightly's or one
+# by hand -- waits behind another rather than cancel it. The schedule's own
+# run is a minute's question in a group of its own: it runs on master's ref,
+# and must not cancel a release's build.
 concurrency:
-  group: firmware-${{ github.ref }}
-  cancel-in-progress: true
+  group: firmware-${{ github.event_name == 'schedule' && 'nightly' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && 'beta' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
+  # The schedule's run: what dev's night runs (tools/nightly.py), dispatched
+  # on dev -- a dispatch starts a run even when the job's own token makes it,
+  # where a push made with that token starts none.
+  nightly:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0       # the diff back to the beta's commit
+
+      - name: Dispatch dev's night
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(python3 tools/nightly.py)
+          echo "$run"
+          case "$run" in
+            run=beta)
+              gh workflow run firmware-build.yml --ref dev -f board=both -f py310=true ;;
+            run=tests)
+              gh workflow run ci.yml --ref dev -f py310=true
+              gh workflow run web-e2e.yml --ref dev ;;
+          esac
+
+  # The beta's gate: the host suite and the browser suites, called on the
+  # dispatched run's own commit, beside the builds. The publish waits for both.
+  ci:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/ci.yml
+    with:
+      py310: ${{ inputs.py310 }}
+
+  web:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+    uses: ./.github/workflows/web-e2e.yml
+
   build:
     name: ${{ matrix.board }}
+    # The schedule's run builds nothing itself: the run it dispatches does.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -444,8 +512,10 @@ jobs:
   #
   # ONE release per branch/channel, and they never mix:
   #   master -> firmware-latest  (STABLE: the site's flasher + the stable OTA)
-  #   dev    -> firmware-beta    (BETA:   the unstable OTA channel only -- the
-  #                               site keeps flashing stable, see pages.yml)
+  #   dev    -> firmware-beta    (BETA:   the unstable OTA channel and the
+  #                               site's Dev picker; a DISPATCH on dev only,
+  #                               the nightly's or one by hand, behind the
+  #                               host and browser suites)
   # Each carries a per-channel `latest.json` OTA manifest beside the images, so
   # the two channels are served by GitHub and a beta tester needs no host of
   # their own (`make ota-publish-unstable` stays the LAN/offline path).
@@ -455,18 +525,22 @@ jobs:
   # The official compiled carts are built here from their source, their
   # native modules taken from the board jobs' artifacts: no job needs two
   # chips' toolchains. The Pages workflow watches this workflow and
-  # republishes the site afterwards -- for master only, since dev never
-  # changes what the site serves.
+  # republishes the site after every run of it that published (pages.yml's
+  # `if` names them).
   publish:
     name: publish to ${{ github.ref == 'refs/heads/master' && 'firmware-latest' || 'firmware-beta' }}
-    needs: build
+    needs: [build, ci, web]
     # always(): one board failing must not withhold the other's image. With
     # nothing built at all, the publish step finds no artifacts and no-ops.
     # Dispatched runs off other refs build but never publish -- an unreviewed
-    # branch must not be able to hand itself to a device.
+    # branch must not be able to hand itself to a device. The beta publishes
+    # only behind its gate (ci, web), and the schedule's run (on master's ref)
+    # built nothing.
     if: >-
-      always() &&
-      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
+      always() && github.event_name != 'schedule' &&
+      (github.ref == 'refs/heads/master' ||
+       (github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' &&
+        needs.ci.result == 'success' && needs.web.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
