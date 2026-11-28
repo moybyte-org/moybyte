@@ -53,7 +53,7 @@ def pytest_sessionstart(session):
     """The suite holds its board, and its peer, for the whole run
     (tools/board_session.py): another session's command between two of
     its checks would meet a store and an image this one did not leave."""
-    if not glass.BOARD_DIR:
+    if not glass.BOARD_DIR or session.config.option.collectonly:
         return
     held = contextlib.ExitStack()
     try:
