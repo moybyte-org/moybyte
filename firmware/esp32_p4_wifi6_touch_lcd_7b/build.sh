@@ -144,6 +144,9 @@ moybyte_patch_thread_state_tls
 #     260 bytes are 23 ms of line rate against a heap collection of up to
 #     ~95 ms. tools/patch_stdin_ring.py carries the sizing, why TCM, and why
 #     the wake.
+# DECLINED moybyte_patch_lwip_pcb_pool -- lwIP's blocks are internal here
+#    too, but in some 512 KB beside no WiFi driver, where no walk has found a
+#    pcb costing a block anything needs; the slots would hold 3 KB of it.
 moybyte_patch_stdin_ring
 
 # machine.PWM takes its LEDC channels and timers from the kernel's book,

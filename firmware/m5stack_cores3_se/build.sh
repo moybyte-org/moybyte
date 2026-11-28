@@ -108,6 +108,8 @@ moybyte_patch_mdns_psram
 # This board's card is not machine.SDCard, which hangs it by re-initialising the
 # panel's SPI host: it is native/moy_sd, which moves its runs itself.
 
+# DECLINED moybyte_patch_lwip_pcb_pool -- lwIP's blocks are PSRAM's here
+#    (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP), so a pcb splits no internal run.
 # DECLINED moybyte_patch_stdin_ring -- the 4 KB stdin ring for a UART console.
 # This board's serial is the SoC's USB-Serial/JTAG, whose ISR takes only what
 # the ring has room for while the USB host waits with the rest, so a heap

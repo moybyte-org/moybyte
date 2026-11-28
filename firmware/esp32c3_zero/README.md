@@ -38,8 +38,10 @@ chip changes.
   `native/moy_net/moy_wifi.c`, which also makes the fetch client's table
   and the updater's state, `moy_ota_reserve`; the console's,
   `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
-  the VM's task, `moy_kernel_reserve`), the station sends no aggregates,
-  whose block-ack records the driver makes again after every rejoin
+  the VM's task, `moy_kernel_reserve`),
+  lwIP's TCP control blocks are slots of the image
+  (`tools/patch_lwip_pcb_pool.py`), the station sends no aggregates, whose
+  block-ack records the driver makes again after every rejoin
   (`sdkconfig.board`), and an SSH
   sign-in beside a session runs on the pair of globals the server made at
   its start (`native/moy_ssh/moy_ssh.c`, THE TAKEOVER'S PAIR). A sync batch is the largest of the C's room: the
