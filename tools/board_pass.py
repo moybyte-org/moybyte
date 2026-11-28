@@ -1,4 +1,16 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   PassError           a pass that cannot start, in words a person can act on
+#   Row                 one board's result: its counts, times and note
+#   plan                the boards a pass runs, or why it cannot start
+#   run_board           one board, start to finish: build, flash, suite, perf
+#   suite_cmd           the one suite's pytest command
+#   glass_env           the suite's environment: its board, its pair stage's peer
+#   zero_suite          a Zero's suite and the perf record it writes
+#   pair_stage          each Zero against the T-Deck, after every board's suite
+#   perf_stage          tools/perf_pass.py after a console's suite
+#   table               the one table, a row a board
+#   main                the pass
 """A board pass in one command: build each board's image from THIS tree, flash
 it, wait for the fresh boot, run its on-glass suite, print one table.
 
@@ -15,6 +27,17 @@ It is ONE job however many boards it covers: start it in the background and
 take its one completion notice. It prints a line naming the log directory,
 then nothing until the table and its wall time, which are always its last
 lines.
+
+THE SUITE IS ONE (tests/glass): each board runs it with its id and port
+(MOYBYTE_GLASS_BOARD, MOYBYTE_GLASS_PORT), and its board.toml's
+capabilities say which checks run there (tools/board_caps.py). Every board
+runs from the first minute, the Zeros included.
+
+THE PAIR STAGE follows when a Zero and the T-Deck are both in the pass:
+once both boards' own suites have ended, tests/glass/test_pair.py runs on
+the Zero with the T-Deck as its peer (MOYBYTE_GLASS_PEER,
+MOYBYTE_GLASS_PEER_PORT) -- the page's match against it and Moy Mesh over
+LoRa -- one Zero at a time, a row of its own (`xiao_zero+tdeck`).
 
 One row a board: the commit its image was built from (`+` when the tree had
 tracked changes on top), the OTA-slot headroom the build printed, the suite's
@@ -65,16 +88,13 @@ four boards share one usb id.
 
 THE BOARD IS LEFT AT ITS LAUNCHER (`board.py desk` after the suite), the
 every board in QUIET at volume 0 (the dev channel's `vol 0`, before and after the suite).
-`--all` is the console boards. A headless board is passed only by name and
-only where it has a suite (both Zeros', tests/test_zero_on_glass.py): build,
-flash, a reset through esptool to its boot line, and its suite, nothing a
+`--all` is the console boards. A headless board is passed by name: build,
+flash, a reset through esptool to its boot line, and the suite, nothing a
 console's dev channel answers (no desk, add-on or shot). Its perf numbers
 are its suite's: the suite writes them as one record where the pass says
 (MOYBYTE_ZERO_PERF_OUT), and the pass appends it to the board's history and
-prints its block as the consoles' stage's. With the T-Deck in the same pass,
-each Zero's suite runs after the T-Deck's row, one Zero at a time, given the
-T-Deck's port (MOYBYTE_TDECK_PORT) for the match its page plays. A port
-another process holds skips its board, naming the holder.
+prints its block as the consoles' stage's. A port another process holds
+skips its board, naming the holder.
 """
 
 import argparse
@@ -118,16 +138,14 @@ LOCK_RE = re.compile(r"^== time: lock (?:(\d+)m)?([\d.]+)s$", re.M)
 FLASH_RE = re.compile(r"board flash: written in ([\d.]+)s")
 HEADROOM_RE = re.compile(r"App image: \d+ bytes of a \d+-byte \S+ slot -- "
                          r"(-?\d+) bytes headroom")
-GATE_RE = re.compile(r"""on_glass\.gate\(\s*["'](MOYBYTE_\w+_PORT)["']""")
-DIR_RE = re.compile(r"""ROOT\s*/\s*["']firmware["']\s*/\s*["'](\w+)["']""")
-# A suite of several boards names each as a row: its port variable, then its
-# board dir (tests/test_zero_on_glass.py's BOARDS).
-ROW_RE = re.compile(r"""\(\s*["'](MOYBYTE_\w+_PORT)["']\s*,\s*"""
-                    r"""ROOT\s*/\s*["']firmware["']\s*/\s*["'](\w+)["']\s*\)""")
-# The console whose port a Zero's suite takes for its match, when it is in the
-# same pass (after that console's own row), and the variable it reads.
+# The one suite every board runs, and the pair stage's module in it.
+SUITE = "tests/glass"
+PAIR = "tests/glass/test_pair.py"
+# The console a Zero's pair stage plays against, when both are in the pass.
 MATCH_CONSOLE = "tdeck"
-MATCH_VAR = "MOYBYTE_TDECK_PORT"
+# What a pass sets for the suite; a value the caller exported is not passed on.
+GLASS_ENV = ("MOYBYTE_GLASS_BOARD", "MOYBYTE_GLASS_PORT", "MOYBYTE_GLASS_PEER",
+             "MOYBYTE_GLASS_PEER_PORT")
 
 
 class PassError(RuntimeError):
@@ -191,30 +209,6 @@ def in_main_checkout(root=ROOT):
     return len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
 
 
-def suites(root=ROOT, dirs=None):
-    """{board: (suite path relative to root, the port variable it is gated
-    on)}, read from each `tests/test_*_on_glass.py`: the variable its
-    `on_glass.gate(...)` names and the board dir its session opens, or, in
-    a suite of several boards, each (variable, board dir) row it names."""
-    dirs = board.boards(root) if dirs is None else dirs
-    by_dir = {os.path.basename(d): name for name, d in dirs.items()}
-    out = {}
-    tests = os.path.join(root, "tests")
-    for f in sorted(os.listdir(tests)):
-        if not (f.startswith("test_") and f.endswith("_on_glass.py")):
-            continue
-        with open(os.path.join(tests, f)) as fh:
-            src = fh.read()
-        rows = ROW_RE.findall(src)
-        for var, bdir in rows:
-            if bdir in by_dir:
-                out[by_dir[bdir]] = ("tests/" + f, var)
-        gate, bdir = GATE_RE.search(src), DIR_RE.search(src)
-        if not rows and gate and bdir and bdir.group(1) in by_dir:
-            out[by_dir[bdir.group(1)]] = ("tests/" + f, gate.group(1))
-    return out
-
-
 def plan(a, dirs, main_checkout):
     """The boards this pass runs, in tree order; raises PassError on a
     refusal."""
@@ -232,8 +226,6 @@ def plan(a, dirs, main_checkout):
     for n in names:
         if n not in dirs:
             raise PassError("no board %r -- one of %s" % (n, ", ".join(consoles)))
-        if n not in consoles and not (n in suites(dirs=dirs) and not a.all):
-            raise PassError("%s has no on-glass suite and is never passed" % n)
     builds = not (a.skip_build or a.no_flash)
     if builds and main_checkout and not a.main:
         raise PassError(
@@ -372,9 +364,6 @@ def run_board(name, a, ctx):
         _run_board(row, a, ctx)
     except Exception as exc:  # noqa: BLE001 -- one board's crash is its row
         row.note = "pass error: %s" % (str(exc).splitlines() or [repr(exc)])[0]
-    finally:
-        if name == MATCH_CONSOLE and ctx.get("match_done") is not None:
-            ctx["match_done"].set()
     row.times["total"] = time.monotonic() - t0
     return row
 
@@ -459,13 +448,9 @@ def _run_board(row, a, ctx):
         run(verb("wait"), path)
     if name in QUIET:
         run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
-    suite, var = ctx["suites"][name]
     xml = os.path.join(logs, "%s.junit.xml" % name)
-    cmd = [sys.executable, "-m", "pytest", suite, "-q", "-p", "no:cacheprovider",
-           "--junitxml", xml]
-    if a.k:
-        cmd += ["-k", a.k]
-    env = dict(os.environ, **{var: port})
+    cmd = suite_cmd(SUITE, xml, a.k)
+    env = glass_env(name, port)
     if os.path.exists(xml):
         os.remove(xml)
     if console:
@@ -490,12 +475,26 @@ def _run_board(row, a, ctx):
     return row
 
 
+def suite_cmd(suite, xml, k=None):
+    cmd = [sys.executable, "-m", "pytest", suite, "-q", "-p", "no:cacheprovider",
+           "--junitxml", xml]
+    return cmd + (["-k", k] if k else [])
+
+
+def glass_env(name, port, peer=None, peer_port=None):
+    """The suite's environment: the board it runs on, and the pair stage's
+    peer."""
+    env = {k: v for k, v in os.environ.items() if k not in GLASS_ENV}
+    env.update(MOYBYTE_GLASS_BOARD=name, MOYBYTE_GLASS_PORT=port)
+    if peer:
+        env.update(MOYBYTE_GLASS_PEER=peer, MOYBYTE_GLASS_PEER_PORT=peer_port)
+    return env
+
+
 def zero_suite(row, a, ctx, cmd, path, env):
     """A Zero's suite, whose numbers are its perf record: written where the
     suite is told (MOYBYTE_ZERO_PERF_OUT), appended to the board's history
-    and read back into the row. With the match's console in this pass, the
-    suite runs after that console's row and holds it (one Zero at a time),
-    its port given as the variable the suite's match reads."""
+    and read back into the row."""
     out = os.path.join(ctx["logdir"], "%s.perf.json" % row.name)
     if os.path.exists(out):
         os.remove(out)
@@ -503,14 +502,7 @@ def zero_suite(row, a, ctx, cmd, path, env):
         env["MOYBYTE_ZERO_PERF_OUT"] = out
         if not a.no_flash and row.image not in ("-", "?"):
             env["MOYBYTE_ZERO_IMAGE"] = row.image
-    match = ctx.get("match_done")
-    if match is None:
-        ctx["run"](cmd, path, env=env)
-    else:
-        match.wait()
-        with ctx["match_lock"]:
-            env[MATCH_VAR] = ctx["ports"][MATCH_CONSOLE]
-            ctx["run"](cmd, path, env=env)
+    ctx["run"](cmd, path, env=env)
     if a.no_perf:
         return
     try:
@@ -521,6 +513,47 @@ def zero_suite(row, a, ctx, cmd, path, env):
             row.name, os.path.basename(path))
         return
     perf_pass.append(row.perf)
+
+
+def pair_stage(a, ctx, rows, names):
+    """tests/glass/test_pair.py on each Zero in the pass with the match's
+    console as its peer, once both boards' own suites ran: one Zero at a
+    time, a row each. Never raises."""
+    console = rows.get(MATCH_CONSOLE)
+    if console is None or console.passed is None or a.build_only:
+        return []
+    out = []
+    for n in names:
+        zero = rows.get(n)
+        if zero is None or board.is_console(ctx["dirs"][n]) or zero.passed is None:
+            continue
+        row = Row("%s+%s" % (n, MATCH_CONSOLE))
+        out.append(row)
+        path = os.path.join(ctx["logdir"], "%s.pair.log" % n)
+        row.logs.append(path)
+        ports = ctx["ports"]
+        if board.holders(ports[n]) or board.holders(ports[MATCH_CONSOLE]):
+            row.note = "port held (%s)" % os.path.basename(path)
+            continue
+        xml = os.path.join(ctx["logdir"], "%s.pair.junit.xml" % n)
+        if os.path.exists(xml):
+            os.remove(xml)
+        t = time.monotonic()
+        try:
+            ctx["run"](suite_cmd(PAIR, xml, a.k), path,
+                       env=glass_env(n, ports[n], MATCH_CONSOLE, ports[MATCH_CONSOLE]))
+            ctx["run"]([sys.executable, BOARD_PY, MATCH_CONSOLE, "desk", "--port",
+                        ports[MATCH_CONSOLE]], path)
+        except Exception as exc:  # noqa: BLE001 -- one pair's crash is its row
+            row.note = "pass error: %s" % (str(exc).splitlines() or [repr(exc)])[0]
+        row.times["suite"] = row.times["total"] = time.monotonic() - t
+        keep_junit(row.name, xml, partial=bool(a.k))
+        got = junit_counts(xml)
+        if got is None:
+            row.note = row.note or "suite did not run (%s)" % os.path.basename(path)
+        else:
+            row.passed, row.skipped, row.failed, row.failing = got
+    return out
 
 
 def perf_stage(row, a, ctx, path):
@@ -670,13 +703,8 @@ def main(argv=None, run=run_logged, dirs=None, main_checkout=None):
     os.makedirs(logdir, exist_ok=True)
     print("board pass: %s  (logs: %s)" % (", ".join(names), logdir), flush=True)
     ctx = {"dirs": dirs, "ports": ports, "run": run, "logdir": logdir,
-           "perf_lock": threading.Lock(),
-           "suites": suites(ROOT, dirs)}
+           "perf_lock": threading.Lock()}
     todo = [n for n in names if n in ports]
-    if MATCH_CONSOLE in todo and any(not board.is_console(dirs[n]) for n in todo) \
-            and not a.build_only:
-        ctx["match_done"] = threading.Event()
-        ctx["match_lock"] = threading.Lock()
     rows = {r.name: r for r in stopped}
     web = None
     if todo and not (a.skip_build or a.no_flash):
@@ -694,7 +722,7 @@ def main(argv=None, run=run_logged, dirs=None, main_checkout=None):
         with ThreadPoolExecutor(max_workers=len(todo)) as pool:
             for row in pool.map(lambda n: run_board(n, a, ctx), todo):
                 rows[row.name] = row
-    ordered = [rows[n] for n in names]
+    ordered = [rows[n] for n in names] + pair_stage(a, ctx, rows, names)
     ok = all(r.ok for r in ordered)
     wall = time.monotonic() - t0
     record(ordered, wall, web, ok)
