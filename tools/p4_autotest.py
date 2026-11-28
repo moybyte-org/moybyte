@@ -658,10 +658,6 @@ class P4Board:
             self.cmd("end", wait_for="REMOTE")
             st = self._settle(lambda s: not s.get("front") and s.get("screen") != "panel",
                               settle)
-            # A run the kernel ended by a trap or a strike leaves PSRAM (8.6 MB
-            # on a P4) to the console's next collect, which an idle desk takes
-            # within seconds and a suite's next step does not wait for.
-            self.pyexec("import gc\ngc.collect()")
             if st.get("desk") is False:
                 self.pyexec("ws.home.open_desk()")
                 self._settle(lambda s: s.get("desk"), settle)

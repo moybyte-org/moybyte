@@ -380,8 +380,7 @@ def test_a_state_whose_reply_went_missing_is_asked_again():
 def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
     """A front run's end on the windowed tier brings the desk back with the
     cart still named (its open project): leave_cart is done once the front
-    and its panel are gone, collects what the run left, and puts no desk
-    back that is there."""
+    and its panel are gone, and puts no desk back that is there."""
     b = p4_autotest.P4Board(None, ser=_ChunkedSerial([]))
     states = [{"cart": "Hello Wasm", "front": True, "screen": "desktop"},
               {"cart": "Hello Wasm", "front": None, "screen": "desk", "desk": True}]
@@ -395,5 +394,5 @@ def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
     clock = iter(range(0, 1000, 1))
     monkeypatch.setattr(p4_autotest.time, "time", lambda: next(clock) * 0.01)
     b.leave_cart()
-    assert said == ["end", "import gc\ngc.collect()"]
+    assert said == ["end"]
     assert len(asked) == 2, "it waited out its ceiling: %d states" % len(asked)
