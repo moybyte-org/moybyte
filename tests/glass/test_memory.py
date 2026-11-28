@@ -1,0 +1,428 @@
+"""The real allocator, late in the session: the heap report, a quiet
+console's collector, a Ctrl-C out of a run in front, the VM's stops and
+what a run with it down does, and the soft resets, last."""
+
+import pytest
+
+from glass import needs
+from on_glass import (STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
+                      _line_since, _said_since, push_fixture, rest_holders)
+
+
+def a_quiet_console_collects_its_garbage(board):
+    """The quiet collect (native/moy_kernel/moy_loop_board.c): a heap left
+    more than 3/4 allocated is collected in a frame that drew nothing, a
+    second after the last line and the last drawn frame, with nothing of the
+    console's asking for it. The fill is measured against the heap it ends
+    in: a fragmented heap grows an area under it, and a fill sized from the
+    heap before then leaves it half allocated, which is no premise at all.
+    The fill is 512-byte objects (a 496-byte buffer and its header), sizes
+    the allocator's run hints serve: a bigger one walks the table from the
+    first long free run, every allocation over the ones before it, and after
+    the suite's 19 MB heap 1000-byte pieces held the frame past the task
+    watchdog."""
+    import time
+    board.pyexec("import gc\n"
+                 "gc.collect()\n"
+                 "ws._qg = []\n"
+                 "for _ in range(8):\n"
+                 "    n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512\n"
+                 "    if n <= 0:\n"
+                 "        break\n"
+                 "    ws._qg.extend(bytearray(496) for _ in range(n))\n"
+                 "ws._qr = (gc.areas()[1], gc.mem_alloc())\n"
+                 "ws._qg = None", strict=True)
+    held, used = board.pyval("ws._qr", strict=True)
+    assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
+    c0 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+    time.sleep(3.0)
+    c1 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+    assert c1 > c0, "no collection in a quiet pause over a heap %d of %d bytes" % (used, held)
+
+
+def a_quiet_console_leaves_a_live_heap_alone(board):
+    """The quiet collect's retry (native/moy_kernel/moy_loop_board.c): a
+    collect that leaves the heap over its mark found it live, and the pauses
+    after it take none until the heap has allocated more -- a fresh S3
+    boot's one-area heap is 4/5 shelf, and without the retry every line and
+    keypress was followed by a whole-heap collect that freed nothing. The
+    fill is kept live, in the 512-byte objects the garbage test uses."""
+    import time
+    board.pyexec("import gc\n"
+                 "gc.collect()\n"
+                 "ws._qg = []\n"
+                 "for _ in range(8):\n"
+                 "    n = (gc.areas()[1] * 7 // 8 - gc.mem_alloc()) // 512\n"
+                 "    if n <= 0:\n"
+                 "        break\n"
+                 "    ws._qg.extend(bytearray(496) for _ in range(n))\n"
+                 "ws._qr = (gc.areas()[1], gc.mem_alloc())", strict=True)
+    try:
+        held, used = board.pyval("ws._qr", strict=True)
+        assert used * 4 > held * 3, "the fill left the heap %d of %d bytes" % (used, held)
+        time.sleep(3.0)
+        c1 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+        time.sleep(3.0)
+        c2 = board.pyval("__import__('gc').pauses()[0]", strict=True)
+        assert c2 == c1, ("%d collections in a pause over a live heap %d of %d bytes"
+                          % (c2 - c1, used, held))
+    finally:
+        board.pyexec("ws._qg = None\n__import__('gc').collect()", strict=True)
+
+
+def a_ctrl_c_ends_a_front_run(board, spec="bullet", title="Bullet Storm", clear=0,
+                              front=True):
+    """A Ctrl-C reaches the VM past a run in the kernel's front
+    (docs/history/kernel_cartpath_2026-10.md §9 decision 4): the run ends with why
+    SERIAL and the console's next upcall raises the interrupt, so the REPL
+    comes up as it does with no run in front -- which is what `board.py
+    reboot --soft` and every interrupting tool rely on. The soft reset after it
+    closes the run the console never closed, so the next VM runs the cart
+    again. `front` False: a board with no kernel front, where the console's
+    frame is the one the Ctrl-C interrupts; the same REPL, and the cart runs
+    again after the soft reset. No image carries Bullet Storm, so it is
+    pushed for the check (`push_fixture`)."""
+    import time
+    push_fixture(board, title)
+    _clear_to_console(board, clear)
+    line = board.cmd("run %s" % spec, wait_for="REMOTE run")
+    assert line is not None and "no cart match" not in line, line
+    board.drain(2.0)
+    st = board.state()
+    assert bool(st.get("front")) is front and st.get("cart") == title, st.get("screen")
+    board.ser.write(b"\r\x03")
+    # (The prompt itself ends no line: the loop's own last words are the tell.)
+    assert board.wait_line("interrupted -> REPL", timeout=5.0) is not None, \
+        "a Ctrl-C did not reach the REPL past %s in the kernel's front" % title
+    board.drain(0.5)
+    board.ser.write(b"import moy_play; print('END', 'WHY', moy_play.info()[10])\r\n")
+    why = board.wait_line("END WHY ", timeout=5.0)
+    board.ser.write(b"\x04")
+    end = time.time() + 120.0
+    while True:                            # the soft reset's VM up to its desk
+        try:
+            if board.state()["stack"]:
+                break
+        except RuntimeError:
+            pass
+        assert time.time() < end, "the console never came back after the Ctrl-C"
+    if front:
+        assert why is not None and why.split("END WHY ", 1)[1].strip() == "5", \
+            "the run did not end with why SERIAL: %r" % (why,)
+    # The soft reset closed the run the console never closed: the next VM's
+    # first Lua run opens (it was refused as "a run is already open").
+    _clear_to_console(board, clear)
+    board.cmd("run %s" % spec, wait_for="REMOTE run")
+    board.drain(2.0)
+    st = board.state()
+    try:
+        assert bool(st.get("front")) is front and not st.get("cart_error"), \
+            "%s did not run again after the soft reset: %r" % (title, st.get("cart_error"))
+    finally:
+        board.cmd("end" if st.get("front") else "py ws.spine.exit()", wait_for="REMOTE")
+        board.drain(1.5)
+
+
+KSTOP_JITTER = 64
+
+
+def _kstop_after(line):
+    """`KSTOP i/n after psram=FREE/LARGEST int=... dma=...` -> (i, free, largest)."""
+    head, rest = line.split("KSTOP ", 1)[1].split(" ", 1)
+    free, largest = rest.split("psram=", 1)[1].split(" ", 1)[0].split("/")
+    return int(head.split("/")[0]), int(free), int(largest)
+
+
+def soft_resets_leave_psram_flat(board, n=20, per_cycle=60.0):
+    """`kstop N`: N soft resets of the VM with the kernel's drivers alive
+    (native/moy_kernel/moy_kernel.h). With the VM down, PSRAM free
+    and its largest block hold flat across the cycles: whatever a VM left
+    behind would compound into a boot that runs out (the Guition S3 stranded
+    a cover's bytes and its decode scratch, 46,456 B a cycle, until the
+    teardown gave moy_alloc's registry back). The baseline is the SECOND
+    cycle: the first one's teardown still holds a 153,600 B buffer the
+    session before it left (every console, 2026-10-08), which the next VM
+    gives back. From there the largest block never shrinks (a later VM may
+    still give a block back: the Guition S3's grew 128 KB at cycle 3 and held,
+    2026-11-08) and free never falls more than KSTOP_JITTER below it (the
+    Guition S3 reads 8 B higher every fourth cycle)."""
+    import time
+    at = len(board.lines)
+    board.cmd("kstop %d" % n, wait_for="REMOTE kstop")
+    after = []
+    end = time.time() + n * per_cycle
+    while len(after) < n and time.time() < end:
+        line, at = _line_since(board, at, "KSTOP ", max(0.1, end - time.time()))
+        if line is not None and " after " in line:
+            after.append(_kstop_after(line))
+    assert len(after) == n, "only %d of %d soft resets came back" % (len(after), n)
+    free0, largest0 = after[1][1:]
+    drift = [a for a in after[1:]
+             if a[2] < largest0 or a[1] < free0 - KSTOP_JITTER]
+    assert not drift, "PSRAM (free, largest) after cycle 2 %s, then %s" % (
+        (free0, largest0), drift)
+    end = time.time() + 120.0
+    while True:                            # the last VM up to its desk
+        try:
+            if board.state()["stack"]:
+                break
+        except RuntimeError:
+            pass
+        assert time.time() < end, "the console never came back after kstop"
+
+
+def vm_stops_leave_psram_flat(board, n=20, per_cycle=60.0):
+    """`kstop N stop`: N real stops and starts of the VM with no cart
+    (docs/history/kernel_cartpath_2026-10.md section 5). Each cycle sets a route and a
+    lease on the kernel's tables before the stop and reads them back with the
+    VM down (`route=kstop lease=kstop` on the KSTOP down line); the heaps read
+    then -- the first heap area freed with the VM -- hold flat from the second
+    cycle, the largest block to the byte and free within KSTOP_JITTER. The
+    app ABI's grants (`grants=N`, native/moy_app) read the same from the
+    second cycle: each start re-registers the shipped apps onto the rows they
+    had. The first stop's console ran its autostart services, whose run
+    grants the stop leaves for the next start to end; each later cycle stops
+    at its first frame, before they start. And the clipboard, a kernel row,
+    holds what was put before the first stop."""
+    import time
+    # The clipboard is the app ABI's kernel row (native/moy_app): text put
+    # before the stops reads back after them.
+    assert board.pyexec("ws.clipboard.put_text('kept across stops')"), board.last_error
+    at = len(board.lines)
+    board.cmd("kstop %d stop" % n, wait_for="REMOTE kstop")
+    down, grants = [], []
+    end = time.time() + n * per_cycle
+    while len(down) < n and time.time() < end:
+        line, at = _line_since(board, at, "KSTOP ", max(0.1, end - time.time()))
+        if line is not None and " down " in line:
+            assert "route=kstop lease=kstop" in line, line
+            grants.append(line.split("grants=", 1)[1].split()[0])
+            down.append(_kstop_after(line.replace(" down ", " after ")))
+    assert len(down) == n, "only %d of %d stops came back" % (len(down), n)
+    assert grants[-1] not in ("-", "0") and len(set(grants[1:])) == 1, (
+        "the grant count moved across stops: %s" % grants)
+    free0, largest0 = down[min(1, n - 1)][1:]
+    drift = [a for a in down[1:]
+             if a[2] < largest0 or a[1] < free0 - KSTOP_JITTER]
+    assert not drift, "PSRAM (free, largest) down after cycle 2 %s, then %s" % (
+        (free0, largest0), drift)
+    _desk_back(board)
+    assert board.pyval("ws.clipboard.text()") == "kept across stops", board.last_error
+    return down
+
+
+def _stop_psram(line):
+    """`STOP 1/1 down psram=FREE/LARGEST ...` -> (free, largest)."""
+    free, largest = line.split("psram=", 1)[1].split(" ", 1)[0].split("/")
+    return int(free), int(largest)
+
+
+def doom_runs_with_the_vm_down(board, title="Doom", cycles=1, ctrl_c=False,
+                               hold_link=False):
+    """The kernel stops the VM for a cart whose fit check fails with the VM up
+    (the `need` policy), runs it with no VM -- `state` is the kernel's and says
+    so -- and starts the VM again when it ends: the dev channel's `end`, or a
+    Ctrl-C. `vmstop force` makes the fit read as failing where the cart fits
+    (it fits a fresh T-Deck). The return start reads its kind and every part
+    of its time from the kernel's stamps. `hold_link`: the link's radio lease
+    is held at the launch, as a match's run holds it, and the return start
+    lets it go. Returns each cycle's PSRAM (free, largest) after the stop and
+    before the load."""
+    import time
+    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
+    if title not in titles:
+        pytest.skip("%s is not in this board's store" % title)
+    line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+    assert line is not None and "force" in line, line
+    psram = []
+    try:
+        for _ in range(cycles):
+            if hold_link:
+                assert board.pyexec("ws.spine.wifi_hold('link')"), board.last_error
+            # Written raw and waited for by the stop's own line: the stop can
+            # print in the same burst as the run's echo, which `cmd` reads
+            # past.
+            at = len(board.lines)
+            board.ser.write(("run %s\r\n" % title.lower()).encode())
+            board.ser.flush()
+            line, at = _line_since(board, at, "STOP 1/1 down", 60)
+            assert line is not None, "the VM never stopped"
+            psram.append(_stop_psram(line))
+            assert _said_since(board, at, "STOP running", 60), "the run never started"
+            st = board.state()
+            assert st.get("front") is True and st.get("vm") is False, st
+            assert st["run"]["vm_down"] is True and st["run"]["stop"] == "stops", st
+            f0 = st["frames"]
+            time.sleep(2.0)
+            st = board.state()
+            assert st["frames"] > f0 and st["vm"] is False, st
+            assert st["play"]["upcalls"] == [0, 0, 0, 0, 0, 0], st
+            at = len(board.lines)
+            if ctrl_c:
+                board.ser.write(b"\x03")
+                board.ser.flush()
+            else:
+                board.cmd("end", wait_for="REMOTE end")
+            assert _said_since(board, at, "STOP 1/1 ended", 30), "the run never ended"
+            back = _desk_back(board)
+            info = board.pyval("__import__('moy_play').info()", strict=True)
+            assert info[12] is True and info[10] == (5 if ctrl_c else 2), info
+            # The first frame's stamp lands with boot_ok, a frame or two after
+            # the console first answers.
+            start = back.get("start")
+            for _ in range(10):
+                if start and start.get("first_frame") is not None:
+                    break
+                time.sleep(0.5)
+                start = board.state().get("start")
+            assert start["kind"] == "return", start
+            assert all(start[k] is not None and start[k] >= 0 for k in
+                       ("total", "vm", "imports", "workstation", "wiring",
+                        "first_frame")), start
+            # a new VM starts with nothing held; the SSH server, where one
+            # serves, takes its lease back once the console's services boot
+            assert set(back.get("wifi_held") or ()) <= set(rest_holders(board)), \
+                back.get("wifi_held")
+    finally:
+        board.cmd("vmstop need", wait_for="REMOTE vmstop")
+    return psram
+
+
+def a_run_off_the_shelf_keeps_the_vm_for_its_place(board, title="Doom"):
+    """Only the launcher comes back after a stop (native/moy_app/README.md): the same cart `vmstop force` stops the VM for from the shelf,
+    started the way Storybook's and Get Carts' PLAY start it (a workspace and
+    a run whose caller is a live Python surface), keeps the VM, and the run
+    names the reason "place"."""
+    import time
+    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
+    if title not in titles:
+        pytest.skip("%s is not in this board's store" % title)
+    line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+    assert line is not None and "force" in line, line
+    try:
+        assert board.pyexec(
+            "c = [c for c in ws.carts.all if c['title'] == %r][0]\n"
+            "ws.open_workspace(c)\n"
+            "ws.spine.play(ws.launcher_layer)" % title), board.last_error
+        st = None
+        for _ in range(20):
+            time.sleep(0.5)
+            st = board.state()
+            if st.get("run"):
+                break
+        assert st["run"]["stop"] == "place" and st["run"]["vm_down"] is False, st
+        assert st.get("vm") is not False, st
+        # A run with the VM up is the console's to end (the kernel's `end`
+        # answers only a run in its front with the VM down).
+        assert board.pyexec("ws.spine.exit()"), board.last_error
+        for _ in range(30):
+            time.sleep(0.5)
+            st = board.state()
+            if st.get("stack") == ["launcher"]:
+                break
+        assert st.get("stack") == ["launcher"], st
+    finally:
+        board.cmd("vmstop need", wait_for="REMOTE vmstop")
+
+
+def a_stuck_run_with_the_vm_down_is_ended(board):
+    """The stuck compiled fixture with the VM stopped (`vmstop force`): the
+    runaway watch ends its frame on the VM service task's run, the board says
+    so, the panel waits, and a Ctrl-C reaches a VM whose Player reads the run
+    as stuck with the VM down. Returns the board's stuck line."""
+    title = STUCK["wasm"][0]
+    line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+    assert line is not None and "force" in line, line
+    board.pyval("__import__('moy_play').watch(%d)" % STUCK_BUDGET_MS, strict=True)
+    n0 = len(board.lines)
+    ended = False
+    try:
+        line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=30)
+        assert line is not None and title in line, line
+        line, at = _line_since(board, n0, "STOP running", 60)
+        assert line is not None, "the run never started"
+        said = _line_since(board, at, "PLAY stuck:", STUCK_BUDGET_MS / 1000.0 + 10.0)[0]
+        assert said is not None and "stuck: one frame ran over 2 s" in said, said
+        # (the stop's line can share the stuck line's burst: read from it)
+        assert _said_since(board, n0, "STOP refused or raised", 10), "the stop never said it raised"
+        board.ser.write(b"\x03")
+        board.ser.flush()
+        ended = _said_since(board, n0, "STOP 1/1 ended", 30)
+        assert ended, "the run never ended"
+        _desk_back(board)
+        info = board.pyval("__import__('moy_play').info()", strict=True)
+        assert info[12] is True and info[14] is True, info
+        print("\nSTUCK down: %s" % said.strip())
+        return said
+    finally:
+        if not ended and not _said_since(board, n0, "STOP 1/1 ended", 0):
+            # a failure above left the run stopped with no VM: a Ctrl-C
+            # ends it and brings one back, or nothing after answers
+            board.ser.write(b"\x03")
+            board.ser.flush()
+            _said_since(board, n0, "STOP 1/1 ended", 30)
+            _desk_back(board)
+        board.pyval("__import__('moy_play').watch(0)", strict=True)
+        board.cmd("vmstop need", wait_for="REMOTE vmstop")
+
+
+def mem_reports_the_heap(board):
+    line = board.cmd("mem", wait_for="REMOTE mem")
+    assert line is not None and "live=" in line and "free=" in line, line
+
+
+@needs("console")
+def test_mem_reports_the_heap(board):
+    mem_reports_the_heap(board)
+
+
+@needs("console")
+def test_a_quiet_console_collects_its_garbage(board):
+    a_quiet_console_collects_its_garbage(board)
+
+
+@needs("console")
+def test_a_quiet_console_leaves_a_live_heap_alone(board):
+    a_quiet_console_leaves_a_live_heap_alone(board)
+
+
+@needs("console", "lua")
+def test_a_ctrl_c_ends_a_run_in_front_and_reaches_the_repl(board):
+    a_ctrl_c_ends_a_front_run(board, clear=_door()["clear"])
+
+
+# The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): the kernel stops the
+# VM and starts it again with no cart, the route and the lease set before each
+# stop read back after it, PSRAM flat while it is down; Doom runs with no VM
+# (its fit forced to fail), `state` says so, and its end -- the dev channel's
+# `end`, or a Ctrl-C -- brings a VM back. Each ends on a freshly started VM,
+# as the soft resets below do.
+@needs("console", "vm_stop")
+def test_vm_stops_leave_psram_flat_and_the_routes_read_back(board):
+    vm_stops_leave_psram_flat(board, n=5)
+
+
+@needs("console", "wasm", "vm_stop")
+def test_doom_runs_with_the_vm_down(board):
+    doom_runs_with_the_vm_down(board, hold_link=True)
+
+
+@needs("console", "wasm", "vm_stop")
+def test_a_ctrl_c_during_a_stopped_run_reaches_a_vm(board):
+    doom_runs_with_the_vm_down(board, ctrl_c=True)
+
+
+@needs("console", "wasm", "vm_stop")
+def test_a_run_off_the_shelf_keeps_the_vm_for_its_place(board):
+    a_run_off_the_shelf_keeps_the_vm_for_its_place(board)
+
+
+@needs("console", "wasm", "vm_stop")
+def test_a_stuck_run_with_the_vm_down_is_ended(board, stuck_carts):
+    a_stuck_run_with_the_vm_down_is_ended(board)
+
+
+# LAST in the module: twenty soft resets end on a freshly started VM.
+@needs("console")
+def test_twenty_soft_resets_leave_psram_flat(board):
+    soft_resets_leave_psram_flat(board, n=20)

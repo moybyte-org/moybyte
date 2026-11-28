@@ -136,22 +136,19 @@ PYTEST_FLAGS = $(if $(filter-out 0,$(JOBS)),-p xdist -n $(JOBS),)
 # and FAILS under CI/MOYBYTE_REQUIRE_UNIX_MP -- and a hard failure here would
 # take the whole host suite away from a machine that only ever wanted it.
 #
-# THE REDRAW SUITE RUNS ALONE, the same split CI and tools/preflight.sh make.
-# tests/test_redraw_on_change.py asserts exact repaint counts against real
-# wall-clock deadlines and the top-bar clock legitimately repaints on a minute
-# rollover, so a long shared run that straddles :00 trips an "exactly one
-# redraw" assert. Under xdist it is worse than in CI's serial run: the file's
-# tests are scattered across workers, each of which reaches them at whatever
-# point in the wall clock its queue arrives at.
+# THE SERIAL TESTS RUN ALONE, after the rest: the same split CI and
+# tools/preflight.sh make. A test marked `serial` needs the wall clock to
+# itself -- tests/test_redraw_on_change.py asserts exact repaint counts against
+# real deadlines, and the top-bar clock repaints on a minute rollover, so a
+# long shared run that straddles :00 trips an "exactly one redraw" assert.
 test:
 	@$(MAKE) --no-print-directory unix-micropython || { \
 	  echo ""; \
 	  echo "  ^^ could not refresh the desktop MicroPython. Running the suite"; \
 	  echo "     anyway -- the checks that need it say so themselves."; \
 	  echo ""; }
-	$(PYTEST_ENV) $(PYTHON) -m pytest $(PYTEST_FLAGS) \
-	  --ignore=tests/test_redraw_on_change.py
-	$(PYTEST_ENV) $(PYTHON) -m pytest tests/test_redraw_on_change.py
+	$(PYTEST_ENV) $(PYTHON) -m pytest $(PYTEST_FLAGS) -m "not serial"
+	$(PYTEST_ENV) $(PYTHON) -m pytest -q -m serial
 
 # What CI actually runs, in CI's order -- the gate before a push. `make test` is
 # the part of it that needs nothing but the venv; every step preflight adds

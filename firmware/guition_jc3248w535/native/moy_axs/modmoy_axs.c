@@ -85,8 +85,8 @@
 //     and CS rises. The same close runs when a command's parameters fail
 //     after their header went out with CS held.
 //   `fault(kind)` arms ONE of these failures for the next flush so the glass
-//   proves the recovery instead of assuming it (tests/test_guition_on_glass
-//   .py). The one case this cannot clear is a peripheral that never completes
+//   proves the recovery instead of assuming it (tests/glass/boards/
+//   test_guition_s3.py). The one case this cannot clear is a peripheral that never completes
 //   a transaction at all: spi_master's polling path waits for it unbounded,
 //   so the drain reports the feeder busy and every VM-side verb raises rather
 //   than kicking, or sending a command, over a frame the feeder still holds.

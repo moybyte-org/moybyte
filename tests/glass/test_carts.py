@@ -1,0 +1,485 @@
+"""Python and Lua carts really running: launched through the launcher and
+left by the tier's door, the pause menu's heap, the VM-free frames, a run
+in front, the Lua tree app, a Lua run folded to banded glass, the numbers a
+match's two sides must agree on, and Paint's save on leaving."""
+
+import ast
+import os
+import shutil
+import subprocess
+import time
+
+import pytest
+
+import glass
+from glass import needs, xfail_on
+from on_glass import (KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
+                      _home_desk, _in_the_room, _internal_heap, _runs_clean,
+                      a_vm_free_frame_makes_no_crossing, push_fixture)
+
+
+def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
+    """One stroke on a blank page, then home: Paint saves it, in time, and the
+    console that drew it is the one still running. A blank page is the
+    picture encoder's worst case -- every window position matches to the end
+    -- and a matcher that walked its whole window per position held the VM
+    past the task watchdog there and restarted the console. Every save the
+    drawing takes (the leave's, or the idle autosave's if it came first) is
+    timed on the board, and the file must read back as the page."""
+    _home_desk(board)
+    assert board.pyval("ws.spine.open_app(ws.app('artwork'))", strict=True)
+    board.drain(2.5)
+    try:
+        board.pyexec(
+            "import time\n"
+            "a = ws.app('artwork')\n"
+            "a._fresh_doc(a.doc.W, a.doc.H)\n"
+            "ws._paint_probe = 1\n"
+            "ws._paint_saves = []\n"
+            "def _paint_timed(*args, _save=a._art.save):\n"
+            "    t = time.ticks_ms()\n"
+            "    ok = _save(*args)\n"
+            "    ws._paint_saves.append((ok, time.ticks_diff(time.ticks_ms(), t)))\n"
+            "    return ok\n"
+            "a._art.save = _paint_timed\n"
+            "def _paint_leave():\n"
+            "    ws._paint_pix = bytes(ws.app('artwork').doc.pix)\n"
+            "    ws.home.go_home()\n"
+            "    return 1\n"
+            "def _paint_glass(px, py):\n"
+            "    w = getattr(ws.wm, 'windows', {}).get('artwork')\n"
+            "    if w is None or w.ctx is None:\n"
+            "        return a._to_glass((px, py))\n"
+            "    was = a.layout\n"
+            "    a.layout = w.ctx.artwork_layout\n"
+            "    try:\n"
+            "        gx, gy = a._to_glass((px, py))\n"
+            "    finally:\n"
+            "        a.layout = was\n"
+            "    cx, cy, _cw, _ch = w.content_rect()\n"
+            "    return (cx + gx, cy + gy)\n"
+            "ws.mark_dirty()", strict=True)
+        board.drain(1.0)
+        assert board.pyval("bytes(ws.app('artwork').doc.pix) == bytes((ws.app('artwork').doc.pix[0],))"
+                           " * len(ws.app('artwork').doc.pix)", strict=True), "the page is not blank"
+        # Where the drawing stands on the glass: a window's layout is
+        # installed only around its dispatch, so a probe between frames reads
+        # the root's and must put the window's in for the question.
+        (x0, y0), (x1, y1) = board.pyval(
+            "(lambda a, g: (g(a.doc.W // 3, a.doc.H // 2), g(2 * a.doc.W // 3, a.doc.H // 2)))"
+            "(ws.app('artwork'), ws._g['_paint_glass'])", strict=True)
+        board.swipe(x0, y0, x1, y1, frames=20)
+        board.pyval("ws._g['_paint_leave']()", timeout=60)
+        board.drain(1.0)
+        assert board.pyval("getattr(ws, '_paint_probe', 0)") == 1, (
+            "the console restarted while Paint saved")
+        saves = board.pyval("ws._paint_saves", strict=True)
+        assert saves and all(ok for ok, _ms in saves), "Paint did not save: %r" % (saves,)
+        worst = max(ms for _ok, ms in saves)
+        assert worst < budget_ms, "a save held the console %d ms" % worst
+        kind, name = board.pyval("(ws.app('artwork')._art.doc_kind(), "
+                                 "ws.app('artwork')._art.doc_name())", strict=True)
+        assert name, "the stroke was not saved under a name"
+        assert board.pyval("ws._paint_pix != bytes((ws._paint_pix[0],)) * len(ws._paint_pix)",
+                           strict=True), "the swipe drew nothing"
+        same = board.pyval(
+            "(lambda f: (lambda d: d is not None and bytes(d[2]) == ws._paint_pix)"
+            "(f.decode_image(f.load(%r, %r)[0])))(ws.app('artwork')._art._files)" % (kind, name),
+            strict=True)
+        assert same, "the saved drawing does not read back as the page"
+        board.pyval("ws.app('artwork')._art._files.delete(%r, %r) and None" % (kind, name),
+                    strict=True)
+        return worst
+    finally:
+        board.pyval("[delattr(o, k) for o, k in ((ws.app('artwork')._art, 'save'), "
+                    "(ws, '_paint_pix'), (ws, '_paint_probe'), (ws, '_paint_saves')) "
+                    "if k in o.__dict__] and None")
+        _home_desk(board)
+
+
+def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
+    """THE test the 2026-08-17 _GATE_SEQ regression bought: a staged-constant
+    deletion broke make_spr_gate -- and therefore EVERY cart start -- while
+    both boards' suites stayed green, because nothing on glass ever RAN a
+    cart. Launch through the real launcher path, assert the cart is ticking,
+    then leave by this tier's door.
+
+    `door` is a real difference between the tiers, not a preference. "quit"
+    is the kid-facing `cart_quit` flag the Player honors (the same flag the
+    cart API's quit() verb sets), and on a fullscreen tier it pops all the way
+    to the launcher, which is what those boards pin. "shell" is `ws.spine.exit()`,
+    the desk's own close: on the windowed tier a run started from a
+    projects/Settings arrangement does not pop through the flag, so those boards
+    pin the launch and the close instead. `clear` ws.spine.exit()s that many times
+    first, to shut whatever windows the tour above left open, and then enters
+    console mode (`_clear_to_console`), so the run is the fullscreen one a
+    kid starts from the home.
+    """
+    _clear_to_console(board, clear)
+    # SERVICE and REFUSED from before the launch: a cart's load -- a compiled
+    # cart's _init reading its own files -- is in them too.
+    before = board.state()["upcall_totals"][3:]
+    line = board.cmd("run %s" % spec, wait_for="REMOTE run")
+    assert line is not None and "no cart match" not in line, line
+    board.drain(2.5 if clear else 2.0)
+    st = board.state()
+    assert st.get("cart"), "the cart never started: %r" % st
+    if title is not None:
+        assert st["cart"] == title, st["cart"]
+    assert not st.get("cart_error"), st["cart_error"]
+    f0 = st["frames"]
+    board.drain(1.0)
+    assert board.state()["frames"] > f0, "the cart is not ticking"
+    if st.get("front"):
+        # The kernel drives the run (moy_play's front): the console's frame is
+        # not running to read a flag, and the kernel's `end` is the door.
+        board.cmd("end", wait_for="REMOTE end")
+    elif door == "quit":
+        board.cmd("py ws.input.cart_quit = True", wait_for="PY")
+    else:
+        board.cmd("py ws.spine.exit()", wait_for="PY")
+    board.drain(1.5)
+    st = board.state()
+    assert not st.get("cart"), "%s did not end the run: %r" % (door, st)
+    if door == "quit":
+        assert st["stack"][-1] == "launcher", st["stack"]
+
+
+# The VM-free seed games the zero-crossing check runs -- every seed the
+# census gives that verdict: Bullet Storm asks for a colour by name and
+# composites a layer every frame (col, draw_layer), Sakura Lua composites the
+# static layer whose restore rides the DMA engine, Brick Siege Lua arms the
+# radio link (multiplayer), Bench Lua draws every verb family. No image
+# carries Bullet Storm (an official cart no store is seeded with), Brick Siege
+# Lua or Bench Lua (test fixtures), which `_in_the_room` pushes for the check.
+VM_FREE_SEEDS = (("bullet", "Bullet Storm"), ("sakura lua", "Sakura Lua"),
+                 ("brick siege lua", "Brick Siege Lua"), ("bench lua", "Bench Lua"))
+
+
+@_in_the_room
+def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
+    """The cart path's second checkpoint (docs/history/kernel_cartpath_2026-10.md §6):
+    a VM-free seed game is the kernel loop's foreground -- its input, ticks,
+    chrome and present in C -- so from its launch to its exit the run's own
+    books hold NO upcall of any class (CONSOLE, APP, DRIVER, SERVICE,
+    REFUSED), with the VM up. `state` and `end` are the kernel's words while
+    it runs, so reading it and leaving it cross nothing either; the books
+    frozen at the end are read back once the console has the frame again.
+    `clear` is cart_runs_and_exits's. `front` False: a board whose
+    compositor gives the kernel no front, where the console's frame drives
+    the same Player -- its CONSOLE crossing a frame is the only one, and the
+    run is left by the shell."""
+    import time
+    _clear_to_console(board, clear)
+    line = board.cmd("run %s" % spec, wait_for="REMOTE run")
+    assert line is not None and "no cart match" not in line, line
+    board.drain(2.0)
+    ended = False
+    try:
+        st = board.state()
+        assert st.get("cart") == title, st.get("cart")
+        assert bool(st.get("front")) is front, "%s: front %r, expected %r: %r" % (
+            title, st.get("front"), front,
+            {k: st.get(k) for k in ("screen", "cart", "run", "play")})
+        # VM-free, and it keeps the VM: under the `need` policy a Lua cart has
+        # no footprint whose fit could fail, and a P4 has no stop at all
+        # (docs/history/kernel_cartpath_2026-10.md section 5).
+        run = dict(st["run"])
+        assert run.pop("fit", None) is None, st["run"]
+        assert run == {"runtime": "lua", "vm_free": True, "why": "free",
+                       "stop": KEEPS if front else NO_FRONT, "vm_down": False}, st["run"]
+        f0, t0 = st["play"]["frames"], st["play"]["ticks"]
+        for _ in range(5):
+            time.sleep(0.2)
+            st = board.state()
+            frame_up = st["upcalls"] if front else [0] + list(st["upcalls"][1:])
+            assert frame_up == [0, 0, 0, 0, 0, 0], \
+                "a frame of %s crossed into Python: %r" % (title, st["upcalls"])
+            run_up = st["play"]["upcalls"] if front else [0] + list(st["play"]["upcalls"][1:])
+            assert run_up == [0, 0, 0, 0, 0, 0], st["play"]
+        assert st["play"]["frames"] > f0, "%s is not drawing" % title
+        assert st["play"]["ticks"] > t0, "%s draws but never ticks" % title
+        if front:
+            board.cmd("end", wait_for="REMOTE end")
+        else:
+            board.leave_cart()
+        ended = True
+        board.drain(1.5)
+        info = board.pyval("__import__('moy_play').info()")
+        assert info[6] is True, "the run did not end: %r" % (info,)
+        books = list(info[5]) if front else [0] + list(info[5][1:])
+        assert books == [0, 0, 0, 0, 0, 0], \
+            "%s crossed into Python from launch to exit: %r" % (title, info[5])
+        st = board.state()
+        assert not st.get("cart") and not st.get("front"), st.get("screen")
+    finally:
+        if not ended:
+            board.cmd("end", wait_for="REMOTE")
+            board.drain(1.5)
+# A board with no kernel front for the run: no stop lever (the P4s), or a
+# present that cannot show the canvas.
+NO_FRONT = _Keeps("front|lever")
+
+
+def _psram_heap(board):
+    regs = board.pyval("__import__('esp32').idf_heap_info(0x400)", strict=True)
+    return sum(r[1] for r in regs), max(r[2] for r in regs)
+
+
+def _free_heaps(board):
+    """(internal SRAM free, PSRAM free) after a collection, so garbage a frame
+    grab left on the Python heap is not read as a cost of what is measured."""
+    board.pyval("(__import__('gc').collect(), 1)[1]", strict=True)
+    return _internal_heap(board)[0], _psram_heap(board)[0]
+
+
+# The pause menu keeps the paused frame whole in PSRAM (a 320x240 RGB565
+# layer, 153,600 bytes) so the scrim can dim it under the card, and its
+# washed copy in another; both are minted on an idle frame and kept
+# (`PauseMenu.prealloc`). What it may take: a layer an idle frame had not
+# minted yet, and the card's own widgets.
+PAUSE_PSRAM_MAX = 160 * 1024
+# What a resume may leave behind in PSRAM, against the run before the menu,
+# and the shadow blend's tables (moy_shape.c `lut_get`: 4,096 B and the
+# heap's 4-byte header), minted at a boot's first shadow and kept since
+# 94beb3d51 -- the card's own shadow, when the suite starts at this test.
+PAUSE_PSRAM_LEAK_MAX = 4096 + 4100
+
+
+def pause_menu_holds_the_heap(board, spec="star"):
+    """A running game's pause menu opens, pauses the game and closes back to
+    it, on the heap the suite already guards: internal SRAM stays at or above
+    moycore's floor and within WASM_RUN_SRAM_MAX of the run before the menu,
+    and PSRAM gives back what the card took (its layers are kept from
+    before the run, and the desk has warmed its covers before it: a walk
+    still owed runs on the first idle frames it meets, the pause's, and
+    keeps what it warmed, which is the shelf's and not the card's). Opened
+    and closed by the console's one key (`ws.system_key`, the T-Deck's Mic).
+    The dim over the paused game is the host's to check
+    (tests/test_modal_scrim.py). Returns the heap numbers,
+    {"sram": (before, during, after), "psram": (before, during, after)}."""
+    end = time.time() + 60
+    while board.pyval("ws.covers._seen", strict=True):
+        assert time.time() < end, "the desk never finished warming its covers"
+        board.drain(0.5)
+    paused = False
+    try:
+        line = board.cmd("run %s" % spec, wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(2.5)
+        st = board.state()
+        assert st.get("cart") and not st.get("cart_error"), st
+        title = st["cart"]
+        floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
+        sram0, psram0 = _free_heaps(board)
+
+        board.pyexec("ws.system_key()", strict=True)
+        paused = True
+        board.drain(1.0)
+        assert board.pyval("ws.pause.open", strict=True) is True
+        assert board.pyval("ws.run.player.pace.paused", strict=True) is True
+        sram1, psram1 = _free_heaps(board)
+
+        board.pyexec("ws.system_key()", strict=True)
+        paused = False
+        board.drain(1.0)
+        assert board.pyval("ws.pause.open", strict=True) is False
+        assert board.pyval("ws.run.player.pace.paused", strict=True) is False
+        st = board.state()
+        assert st.get("cart") == title and not st.get("cart_error"), st
+        f0 = st["frames"]
+        board.drain(1.0)
+        assert board.state()["frames"] > f0, "the game is not ticking after resume"
+        sram2, psram2 = _free_heaps(board)
+    finally:
+        if paused:
+            board.pyexec("ws.pause.close()")
+        board.leave_cart()
+        board.drain(1.0)
+    print("\nPAUSE internal SRAM free %d -> %d (open) -> %d, floor %d; "
+          "PSRAM free %d -> %d (open) -> %d"
+          % (sram0, sram1, sram2, floor, psram0, psram1, psram2))
+    assert min(sram0, sram1, sram2) >= floor, (sram0, sram1, sram2, floor)
+    assert sram0 - sram1 <= WASM_RUN_SRAM_MAX, (sram0, sram1)
+    assert psram0 - psram1 <= PAUSE_PSRAM_MAX, (psram0, psram1)
+    assert psram0 - psram2 <= PAUSE_PSRAM_LEAK_MAX, (psram0, psram2)
+    return {"sram": (sram0, sram1, sram2), "psram": (psram0, psram1, psram2)}
+
+
+# -- a Lua app on the UI tree (runtime/run/uitree.lua, native/moy_uitree) ------
+#
+# Tree Form (tests/fixtures/uitree_lua/form.moy): the layer the image freezes
+# (uitree_lua.py, tools/uitree_lua_freeze.py) lowers its page of rows, a field
+# and an action into the C engine; A on the focused Add one fires the action
+# in the engine, and its Lua handler counts the presses in pmem cell 0.
+
+TREE_FORM = "Tree Form"
+_TREE_FORM_PMEM = ("(lambda p: (p.lua.flush_pmem(), ws.run.project.pmem.cells[0])[1])"
+                   "(ws.run.player)")
+
+
+def a_lua_tree_app_runs_on_the_engine(board, presses=3):
+    """Tree Form runs from the launcher with no error, and each A it is given
+    fires Add one: pmem cell 0 counts `presses`."""
+    def press(b):
+        assert b.pyval(_TREE_FORM_PMEM, strict=True) == 0
+        for _ in range(presses):
+            b.pyval("ws.input.set_held('a', True)", strict=True)
+            b.drain(0.4)
+            b.pyval("ws.input.set_held('a', False)", strict=True)
+            b.drain(0.4)
+        assert not b.state().get("cart_error")
+        got = b.pyval(_TREE_FORM_PMEM, strict=True)
+        assert got == presses, "%d presses of Add one counted %r" % (presses, got)
+    _runs_clean(board, TREE_FORM, press)
+
+
+# A VM-free Lua run in the kernel's front on a banded panel larger than its
+# game canvas (the Guition S3, moy_glass.front): every present arms the fold
+# over the game canvas and the scratch the binder hands it. The proof, between
+# two front frames: the fold over those same arguments synthesizes the bands
+# of the composite the console's blit_game makes of the same snapshot -- 0
+# differing bytes -- and the composite one pixel off does not.
+_FRONT_FOLD_PROOF = """
+def _front_proof(shift):
+    comp = ws.comp
+    gc = ws.run.canvas
+    gw, gh = gc.w, gc.h
+    ox, oy, scale = ws.wm.play_viewport()
+    assert scale == 1, scale
+    fbw, fbh = comp.size()
+    scr = ws.sys_canvas.front_scratch(gw, gh)
+    comp.fold_fence()
+    comp.snap_fence()
+    back = comp._back
+    fb = comp._fbs[back]
+    try:
+        comp.snap_scale_fold(gc._buf, 0, scr, gw, gh, 0, gw, ox, oy, scale)
+        comp.snap_fence()
+        z = bytes(2 * fbw)
+        for y in range(fbh):
+            fb[2 * fbw * y:2 * fbw * (y + 1)] = z
+        src = memoryview(scr)
+        for y in range(gh):
+            a = 2 * ((oy + y) * fbw + ox + shift)
+            fb[a:a + 2 * gw] = src[2 * gw * y:2 * gw * (y + 1)]
+        return comp._lcd.fold_test(back)
+    finally:
+        comp.disarm_scale_fold()
+"""
+
+
+def a_lua_run_folds_to_the_glass_in_front(board, title="Brick Siege Lua", seconds=4.0):
+    """`title` runs in the kernel's front, its frames folded through the
+    flush (the fold's count climbs), and the proof above reads 0 -- and not 0
+    for the composite one pixel off. Returns the folds counted. A test
+    fixture is pushed for the check (`push_fixture`)."""
+    push_fixture(board, title)
+    line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    try:
+        board.drain(3.0)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the run did not take the front"
+        f0 = board.pyval("ws.comp.fold_count", strict=True)
+        board.drain(seconds)
+        f1 = board.pyval("ws.comp.fold_count", strict=True)
+        assert board.pyexec(_FRONT_FOLD_PROOF, strict=True)
+        bad = board.pyval("ws._g['_front_proof'](0)", timeout=120, strict=True)
+        off = board.pyval("ws._g['_front_proof'](1)", timeout=120, strict=True)
+        live = board.pyval("__import__('moy_play').front_live()", strict=True)
+    finally:
+        board.leave_cart()
+        board.drain(1.0)
+    print("\nFRONT FOLD %s: %d folds in %.0fs, proof %r, one pixel off %r"
+          % (title, f1 - f0, seconds, bad, off))
+    assert f1 - f0 > 20 * seconds, "the front's frames were not folded"
+    assert bad == 0, "the front's fold differs from its composite: %d bytes" % bad
+    assert off > 0, "the proof cannot see a one-pixel shift"
+    assert live, "the proof took the run out of the front"
+    return f1 - f0
+
+
+@needs("console")
+def test_a_cart_runs_and_exits(board):
+    cart_runs_and_exits(board, "star", title="Star Catcher", **_door())
+
+
+@needs("console", "lua")
+def test_a_lua_cart_runs_and_exits(board):
+    cart_runs_and_exits(board, "sakura lua", title="Sakura Lua", **_door())
+
+
+@needs("console")
+def test_the_pause_menu_holds_the_heap(board):
+    pause_menu_holds_the_heap(board, "star")
+
+
+@needs("console", "lua")
+@pytest.mark.parametrize("spec,title", VM_FREE_SEEDS)
+def test_a_vm_free_frame_makes_no_crossing(board, spec, title):
+    a_vm_free_frame_makes_no_crossing(board, spec, title, **_door())
+
+
+@needs("console", "lua")
+@pytest.mark.parametrize("spec,title", VM_FREE_SEEDS)
+def test_a_front_run_makes_no_crossing(board, spec, title):
+    a_front_run_makes_no_crossing(board, spec, title, clear=_door()["clear"])
+
+
+@needs("console", "lua", "uitree")
+def test_a_lua_tree_app_runs_on_the_engine(board, tree_form):
+    a_lua_tree_app_runs_on_the_engine(board)
+
+
+# Banded glass: the panel is fed by moy_flush's bands, and a small game
+# canvas folds into them.
+@needs("console", "lua", "flush")
+@xfail_on("tdeck", "cores3", reason="#351: new on the S3 handhelds, where its fold "
+          "proof's snippet raises 'lhs and rhs should be compatible'")
+def test_a_lua_run_in_front_folds_to_the_glass(board):
+    a_lua_run_folds_to_the_glass_in_front(board)
+
+
+@needs("console")
+def test_leaving_paint_saves_a_stroke(board):
+    paint_saves_a_stroke_on_leaving(board)
+
+
+ATAN2_ARGS = [(y, x) for y in (-7.5, -1.0, -0.3, 0.0, 0.2, 1.0, 3.25, 100.0)
+              for x in (-9.0, -1.0, -0.05, 0.0, 0.4, 1.0, 2.5, 1e-3)]
+ATAN2 = ("[__import__('binascii').hexlify(__import__('struct').pack('<f', "
+         "__import__('math').atan2(y, x))).decode() for (y, x) in %r]" % (ATAN2_ARGS,))
+RUN_WASM = """
+import { pathToFileURL } from "node:url";
+const { MOY_DIST: dist, MOY_CODE: code } = process.env;
+const { loadMicroPython } = await import(pathToFileURL(dist + "/micropython.mjs").href);
+const out = [];
+const mp = await loadMicroPython({ heapsize: 8 << 20, stdout: (l) => out.push(l) });
+mp.runPython(code);
+process.stdout.write(out.join("\\n") + "\\n");
+"""
+
+
+@needs("console")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_console_s_atan2_is_the_wasm_s(board, tmp_path):
+    """math.atan2 over every quadrant and both axes, as the single the VM
+    keeps, on this console and in the browser's wasm: one answer, or a Python
+    cart that steers by it parts the two sides of a match."""
+    dist = ROOT / "firmware" / "web_runner" / "dist"
+    if not (dist / "micropython.mjs").exists():
+        pytest.skip("web_runner dist/ not built")
+    deck = board.pyval(ATAN2, timeout=60, strict=True)
+    script = tmp_path / "atan2.mjs"
+    script.write_text(RUN_WASM)
+    run = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=120,
+                         env=dict(os.environ, MOY_DIST=str(dist),
+                                  MOY_CODE="print(repr(%s))" % ATAN2))
+    assert run.returncode == 0, run.stderr[-1500:]
+    wasm = ast.literal_eval(run.stdout.strip().splitlines()[-1])
+    apart = [(a, d, w) for a, d, w in zip(ATAN2_ARGS, deck, wasm) if d != w]
+    print("atan2: %d of %d agree between the %s and the wasm; apart: %s"
+          % (len(ATAN2_ARGS) - len(apart), len(ATAN2_ARGS), glass.BOARD, apart))
+    assert len(deck) == len(wasm) == len(ATAN2_ARGS)
+    assert not apart, apart

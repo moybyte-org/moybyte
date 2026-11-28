@@ -320,8 +320,10 @@ def test_a_chunked_upload_survives_the_same_noise():
 
 def test_a_rejected_chunk_names_the_chunk():
     """A corrupted upload IS the failure this was misdiagnosed as, so when it
-    does happen it has to say which chunk and what the board said."""
-    board, _ = _driver(["PY 1", "PY ok", "PY ERR SyntaxError: invalid syntax"])
+    does happen it has to say which chunk and what the board said. The chunk
+    is stored once more first, and the board refuses that too."""
+    board, _ = _driver(["PY 1", "PY ok", "PY ERR SyntaxError: invalid syntax",
+                        "PY ERR SyntaxError: invalid syntax"])
     assert board.pyexec("a = 1\nb = a + 1\n") is False
     assert "chunk 0" in board.last_error and "SyntaxError" in board.last_error
 

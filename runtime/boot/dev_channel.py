@@ -20,7 +20,7 @@ construct `DevChannel` now; the on-glass suites are the wire-compat pin.
 WHY A CHANNEL AND NOT A REPL. The console owns the loop and never returns to
 the REPL, so there is nothing to type at. The kernel's loop reads the serial
 line between frames and runs whole lines as commands, which is also what
-makes a board scriptable: `tools/p4_autotest.py` and tests/test_p4_on_glass.py
+makes a board scriptable: `tools/p4_autotest.py` and the on-glass suite (tests/glass)
 are built on exactly this shape. The reader takes bytes off the stdin ring
 from C, never a readline, so line noise costs a bounded slice of a frame; an
 over-long partial line is dropped, and so is a line that is not UTF-8; and it
@@ -698,8 +698,8 @@ def _remote_state(ws):
 
     ONE snapshot for every tier: the windowed fields (desk/order/focus/wins)
     appear when the WM has windows (`_wins`), the fullscreen back-stack when it
-    has one (`_stack`). tests/test_p4_on_glass.py is the shape's consumer of
-    record -- its assertions read these exact keys."""
+    has one (`_stack`). The on-glass suite (tests/glass) is the shape's consumer
+    of record -- its assertions read these exact keys."""
     st = {}
     try:
         st["screen"] = ws.screen

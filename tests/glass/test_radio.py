@@ -1,0 +1,207 @@
+"""The radio: an install from the carts repo, the clock from the network,
+BLE stopped and started, and the compiled tier's memory with WiFi and BLE
+up."""
+
+import time
+
+import pytest
+
+from glass import needs, check
+from on_glass import (WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, rest_holders,
+                      station_up, wasm_run)
+
+
+def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
+    """docs/os_2026-11.md P3.2's check: `pkg install` over the serial face
+    fetches moybyte-org/carts' index (its source the default, no
+    system/sources), installs `ident` through the one installer, and the
+    shelf has it; `pkg remove` takes it off again. A board with no network
+    skips."""
+    st, out = _sh(board, "pkg sources")
+    assert st == 0 and out, out
+    _sh(board, "pkg remove %s" % ident, timeout=60)
+    st, out = _sh(board, "pkg update", timeout=120)
+    if st != 0 and any("WiFi" in l or "reach" in l or "memory" in l for l in out):
+        pytest.skip("no network: %r" % out)
+    assert st == 0 and "carts" in out[-1], out
+    st, out = _sh(board, "pkg list", timeout=60)
+    assert st == 0 and any(l.split()[0] == ident for l in out), out
+    st, out = _sh(board, "pkg install -y %s" % ident, timeout=600)
+    assert st == 0 and ("%s " % ident) in out[-1] and "installed" in out[-1], out
+    print("pkg install:", out[-1])
+    folders = board.pyval("[str(c.get('path', '')).rsplit('/', 1)[-1] for c in ws.carts.all]",
+                          strict=True)
+    assert ident + ".moy" in folders, folders
+    st, out = _sh(board, "pkg list", timeout=60)
+    assert any(l.split()[:3][::2] == [ident, "installed"] for l in out), out
+    assert _sh(board, "pkg remove %s" % ident, timeout=60) == (0, [ident + " removed"])
+    if not rest_holders(board):
+        assert station_up(board) is not True, "the station outlived pkg's holds"
+
+
+def the_clock_syncs_when_the_network_comes_up(board, tz="JST-9", east=9 * 3600):
+    """docs/os_2026-11/hardware.md section 1's network time: `pkg update`
+    raises the WiFi for its fetch, NTP answers while it is up (or answered
+    earlier this power-on), and the bar shows local time in a non-UTC zone;
+    the radio goes down after. The zone the board had is put back. A board
+    with no network skips."""
+    import calendar
+    was = board.pyval("ws.system.get('tz')", strict=True)
+    try:
+        board.pyval("ws.toggles.set_time_zone(%r) or 1" % tz, strict=True)
+        st, out = _sh(board, "pkg update", timeout=120)
+        if st != 0 and any("WiFi" in l or "reach" in l or "memory" in l for l in out):
+            pytest.skip("no network: %r" % out)
+        assert st == 0, out
+        assert board.pyval("__import__('moy_net').clock_state()", strict=True) == 1
+        assert board.pyval("__import__('moybyte').clock_synced()", strict=True) is True
+        lt, bar, after = board.pyval(
+            "(tuple(__import__('wallclock').localtime()[:6]), ws.bar_layer.clock_text(),"
+            " tuple(__import__('wallclock').localtime()[:6]))", strict=True)
+        board_t = calendar.timegm(tuple(lt) + (0, 0, 0)) - east
+        assert abs(board_t - time.time()) < 120, (lt, time.gmtime())
+        # the bar may still show the minute that just ended
+        assert bar in {"%02d:%02d" % tuple(t[3:5]) for t in (lt, after)} | \
+            {"%02d:%02d" % divmod((lt[3] * 60 + lt[4] - 1) % 1440, 60)}, (bar, lt, after)
+        assert board.pyval("sorted(ws.leases.holders())", strict=True) == \
+            rest_holders(board), "the radio stayed held"
+    finally:
+        board.pyval("ws.toggles.set_time_zone(%r) or 1" % (was,), strict=True)
+        if was is None:
+            board.pyval("ws.system.delete('tz') or 1", strict=True)
+
+
+def _ble_up_and_working(board, ble, timeout=15.0):
+    """The host synced (`available`) and the machine left `off` without an
+    error: scanning, idle, a pad connected, or switched off in Settings."""
+    end = time.time() + timeout
+    while True:
+        up = board.pyval("%s.available" % ble, strict=True)
+        status = board.pyval("%s.settings_status()" % ble, strict=True)
+        if up and status[1] not in ("off", "error") and status[4] is None:
+            return status
+        assert time.time() < end, "BLE did not come up: %r" % (status,)
+        board.drain(0.5)
+
+
+def ble_stops_and_starts_again(board, cycles=3, dwell=3.0):
+    """The BLE host stops and starts again `cycles` times, working after each
+    start and still answering after each stop. A start after a stop once
+    re-made NimBLE's event pool under events that still held blocks of it, and
+    the controller's next HCI event panicked the board (task btController,
+    LoadProhibited at 0) within seconds. `stop()` answers whether it took a
+    running host down. The board leaves with BLE as it found it."""
+    ble = _ble(board)
+    was_up = board.pyval("bool(%s.available)" % ble, strict=True)
+    try:
+        if was_up:
+            assert board.pyval("%s.stop()" % ble, timeout=30, strict=True) is True
+        assert board.pyval("%s.stop()" % ble, timeout=30, strict=True) is False
+        for i in range(cycles):
+            assert board.pyval("%s.start()" % ble, timeout=30, strict=True) is True, i
+            _ble_up_and_working(board, ble)
+            board.drain(dwell)
+            assert board.pyval("%s.available" % ble, strict=True) is True, i
+            assert board.pyval("%s.stop()" % ble, timeout=30, strict=True) is True, i
+            assert board.pyval("%s.settings_status()[1]" % ble, strict=True) == "off", i
+    finally:
+        if was_up:
+            board.pyval("%s.start()" % ble, timeout=30)
+    if was_up:
+        _ble_up_and_working(board, ble)
+
+
+def wasm_load_unload_under_flush_and_wifi(board, paths, loops=200):
+    """Guard 4: load / key check / instantiate / call / unload, `loops` times
+    over, while a cart animates every frame and the WiFi radio is up -- the
+    cache sync at each load runs with the other core busy. Every pass must
+    return the same cycle count (a stale instruction cache would not)."""
+    board.cmd("py ws.spine.wifi_hold('dev')", wait_for="PY", timeout=20)
+    try:
+        board.cmd("run star", wait_for="REMOTE run")
+        board.drain(2.5)
+        assert board.state().get("cart"), "the animating cart did not start"
+        seen = {}
+
+        def _frames(b):
+            seen["f0"] = b.state()["frames"]
+
+        r = wasm_run(board, paths["hello"], "step", (20000,), loops=loops,
+                     during=_frames)
+        drew = board.state()["frames"] - seen["f0"]
+        board.leave_cart()
+        print("\nWASM %d load/unload passes under a live cart + WiFi: %d us, "
+              "load %d..%d us, %d frames drawn meanwhile"
+              % (r["loops"], r["run_us"], r["load_us"], r["load_us_max"], drew))
+        assert r["ok"], r["error"]
+        assert r["loops"] == loops and r["mismatches"] == 0, r
+        assert r["value"] == WASM_STEP_20000, r
+        assert drew > 0, "no frame drew while the loop ran"
+        return r, drew
+    finally:
+        board.cmd("py ws.spine.wifi_release('dev')", wait_for="PY", timeout=20)
+
+
+def wasm_low_water_with_radios_up(board, paths):
+    """Guard 2: with WiFi and BLE up, a run takes at most WASM_RUN_SRAM_MAX of
+    internal SRAM beyond what the idle desk already had (the heap's
+    local-minimum monitor, started before the run's thread exists) -- a
+    COMPARISON against the desk it ran on, never an absolute floor.
+
+    Returned beside it: the low-water mark against moycore's internal-SRAM
+    floor. On the S3 boards the console with both radios up already sits
+    below that floor before any wasm runs (measured on a module-free image,
+    #158), and WiFi is not meant to be on while a cart plays -- so the floor
+    comparison is a fact about the console, reported, and the run's own cost is
+    what this pins. A radio this started is stopped again: the board leaves
+    with BLE as it found it."""
+    ble_was_up = board.pyval("bool(getattr(%s, 'available', False))" % _ble(board),
+                             strict=True)
+    board.cmd("py ws.spine.wifi_hold('dev')", wait_for="PY", timeout=20)
+    try:
+        assert board.pyval("%s.start()" % _ble(board), timeout=30) is True
+        board.drain(3.0)
+        r = wasm_run(board, paths["hello"], "step", (20000,), loops=20)
+        floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
+    finally:
+        board.cmd("py ws.spine.wifi_release('dev')", wait_for="PY", timeout=20)
+        if not ble_was_up:
+            # The radio holds about 45 KB of internal RAM while it is up, and
+            # left up it cost the next TLS download its memory (2026-10-02).
+            board.pyval("%s.stop()" % _ble(board), timeout=30)
+    if not rest_holders(board):
+        assert station_up(board) is not True, "the station outlived the dev hold"
+    assert r["ok"], r["error"]
+    cost = r["sram_before"] - r["sram_min"]
+    print("\nWASM with WiFi+BLE up: internal before %d, low-water %d (run cost "
+          "%d), moycore floor %d -> %s the floor"
+          % (r["sram_before"], r["sram_min"], cost, floor,
+             "at or above" if r["sram_min"] >= floor else "BELOW"))
+    assert cost <= WASM_RUN_SRAM_MAX, (cost, r)
+    return r["sram_before"], r["sram_min"], floor
+
+
+@needs("console", "http")
+def test_pkg_installs_a_cart_from_the_carts_repo(board):
+    pkg_installs_a_cart_from_the_carts_repo(board)
+
+
+@needs("console", "http")
+def test_the_clock_syncs_when_the_network_comes_up(board):
+    the_clock_syncs_when_the_network_comes_up(board)
+
+
+@needs("console", "ble")
+@check("radio")
+def test_bluetooth_stops_and_starts_again(board):
+    ble_stops_and_starts_again(board)
+
+
+@needs("console", "wasm", "http")
+def test_load_unload_loop_under_a_live_cart_and_wifi(board, wasm):
+    wasm_load_unload_under_flush_and_wifi(board, wasm)
+
+
+@needs("console", "wasm", "http", "ble")
+def test_a_run_with_wifi_and_ble_up_costs_at_most_a_constant(board, wasm):
+    wasm_low_water_with_radios_up(board, wasm)

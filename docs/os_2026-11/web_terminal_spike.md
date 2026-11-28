@@ -213,7 +213,7 @@ for a shell. The reasoning below is what the pin decision rested on.
 
 **On a console, a pin holder can already run any code.** A pinned `POST
 /sync` writes any file of the carts root, a cart's `main.py` and manifest
-included (`tests/test_guition_on_glass.py` does it); a pinned `POST /run`
+included (`tests/glass/test_web.py`'s sync push does it); a pinned `POST /run`
 plays it (`device/moy_webhost.py`'s `_run`). "A cart with no consent record
 -- one ... brought in by hand -- never prompts and runs on its manifest as
 written" (`runtime/shell/app_perms.py`), and Python is sealed by nothing

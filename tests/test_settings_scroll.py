@@ -189,6 +189,36 @@ def test_the_windowed_page_scrolls(tmp_path):
     assert not sl.showing("wifi")
 
 
+def test_a_windowed_page_let_go_mid_swipe_rests_where_it_coasted(tmp_path):
+    """Letting go of the desk window's page mid-swipe never snaps the rows
+    back to the top (the on-glass "thrown at the start" report): the release
+    coasts on in the swipe's direction, then the rows hold where they
+    stopped. Read as the boards' suites read it: how far `state`'s focused
+    row moved up."""
+    from runtime.dev_channel import _remote_state
+    ws = _ws(tmp_path, sys_size=(2048, 1200), font_scale=2, windowed=True)
+    _force_ota_rows(ws)
+    drv = _drv(ws)
+    win = ws.wm.windows["settings"]
+    lay = win.ctx.layout
+    ox, oy = win.x + 1, win.y + 1 + win.title_h
+
+    def at():
+        return _remote_state(ws)["settings"]["focus_box"][1]
+
+    top = at()
+    x = ox + lay.cx + lay.cw // 2
+    _drag(ws, drv, x, oy + lay.cy + lay.ch * 2 // 3, -lay.ch // 2, steps=4)
+    let_go = at()
+    assert let_go < top, "the swipe moved the rows up"
+    _settle(ws, drv)
+    rest = at()
+    assert rest <= let_go, "the release snapped the rows back toward the top"
+    for _ in range(10):
+        drv.frame(_DT)
+    assert at() == rest, "the rows hold where they stopped"
+
+
 # -- the row set is memoized (P4 allocation, 2026-07-26) ------------------------
 
 def test_settings_rows_are_memoized(tmp_path):

@@ -3,7 +3,7 @@
 #   -- the REPL                   Repl (raw REPL over the Zero's port: files, eval)
 #   -- SSH                        Ssh (exec, the client's), Term (a -tt session), free_internal
 #   -- the numbers                percentile, rtt, internal_heap, drift, METRICS, zero_record
-"""The Zero suite's tools (tests/test_zero_on_glass.py), beside
+"""The Zero checks' tools (tests/glass/test_web.py), beside
 tests/on_glass.py, which is the console boards'.
 
 A Zero has no dev channel. What the suite asks it over the cable goes two

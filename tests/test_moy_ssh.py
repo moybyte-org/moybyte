@@ -108,9 +108,10 @@ def _build(out, face=()):
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory):
-    out = tmp_path_factory.mktemp("moy_ssh")
-    return out, _build(out)
+def built(tmp_path_factory, once):
+    """A folder of this worker's, and the server, built once a run."""
+    exe = once("moy_ssh", lambda: _build(tmp_path_factory.mktemp("moy_ssh_exe")))
+    return tmp_path_factory.mktemp("moy_ssh"), exe
 
 
 @pytest.fixture(scope="module")

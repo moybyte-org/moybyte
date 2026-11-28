@@ -229,3 +229,12 @@ def test_the_native_rect_gate_hands_a_big_block_to_the_canvas(tmp_path):
     script.write_text(src)
     out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
     assert "OK dma gate" in out.stdout, out.stdout + out.stderr
+
+
+def test_a_p4_layer_retains_one_frame(p4):
+    """The P4 canvas's layers are DeviceCanvas.new_layer's, a window buffer
+    among them: one persistent buffer, RETAINED_FRAMES 1 (#113)."""
+    mod, comp = p4
+    cv = mod.P4SystemCanvas(comp, font_scale=1)
+    lay = cv.new_layer(64, 32)
+    assert isinstance(lay, mod.P4SystemCanvas) and lay.RETAINED_FRAMES == 1

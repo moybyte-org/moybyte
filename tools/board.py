@@ -13,7 +13,7 @@
 """Drive an attached board by name: the on-glass loop, one command per step.
 
     tools/board.py ports                        which port is which board, who holds it
-    tools/board.py tdeck port                   its port, for MOYBYTE_TDECK_PORT=... (opens nothing)
+    tools/board.py tdeck port                   its port, for MOYBYTE_GLASS_PORT=... (opens nothing)
     tools/board.py tdeck state                  what the console is doing (--json: all of it)
     tools/board.py p4 py "ws.screen" "len(ws.carts.all)"
     tools/board.py tdeck run "Brick Siege"      start a cart; it stays running

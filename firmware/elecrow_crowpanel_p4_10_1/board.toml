@@ -220,77 +220,95 @@ unused = []
 
 [[hardware.resource]]
 name = "i2c0"
+check = "none"
+check_why = "a bus: the touch row's check reads the GT911 on it"
 class = "os"
 pins = {sda = 45, scl = 46}
 why = "the GT911 touch, behind level shifters and pulled up to LDO4's rail, and the header and codec-side devices; the kernel's I2C master is its only driver"
 
 [[hardware.resource]]
 name = "touch"
+check = "touch"
 class = "os"
 pins = {rst = 40, int = 42}
 why = "the GT911's reset and interrupt, pulled up to LDO4's rail and left undriven: the controller comes out of reset when that rail rises and the driver probes both addresses"
 
 [[hardware.resource]]
 name = "speaker"
+check = "none"
+check_why = "an I2S amplifier with no read back; this desk keeps it at volume 0"
 class = "os"
 pins = {bck = 22, ws = 21, dout = 23, pa = 30}
 why = "the I2S amplifier the vendor firmware drives directly (no codec, no master clock) and its control pin (active low), which the console's mix plays through"
 
 [[hardware.resource]]
 name = "panel"
+check = "panel"
+check_canvas = [1024, 600]
 class = "os"
 pins = {lcd_rst = 41}
 why = "the EK79007's reset; its DSI lanes are dedicated pads"
 
 [[hardware.resource]]
 name = "sdmmc0"
+check = "card"
 class = "os"
 pins = {clk = 43, cmd = 44, d0 = 39}
 why = "the TF card on a 1-bit SDMMC bus (D1 to D3 are not routed to the chip), the cart store, brought up once and never torn down"
 
 [[hardware.resource]]
 name = "uart0"
+check = "none"
+check_why = "the console's own line: every test of the suite talks over it"
 class = "os"
 pins = {tx = 37, rx = 38}
 why = "the CH340K the console, its dev channel and the flasher are reached through; both are strapping pins"
 
 [[hardware.resource]]
 name = "boot"
+check = "none"
+check_why = "the recovery button: no fixture presses it"
 class = "os"
 pins = {button = 35}
 why = "the BOOT button (the SPI_BOOT strap net), the kernel's recovery button"
 
 [[hardware.resource]]
 name = "backlight"
+check = "backlight"
 class = "class"
 api = "brightness"
 pins = {bl = 31}
 
 [[hardware.resource]]
 name = "mic"
+check = "mic"
 class = "class"
 api = "mic"
 pins = {clk = 24, din = 26}
 
 [[hardware.resource]]
 name = "c6"
+check = "radio"
 class = "class"
 api = ["http", "ble"]
 pins = {clk = 18, cmd = 19, d0 = 17, d1 = 16, d2 = 15, d3 = 14, reset = 32}
 
 [[hardware.resource]]
 name = "gpio"
+check = "lease"
 class = "lease"
 pins = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 28, 33, 47, 48, 49, 50, 51, 52, 53, 54]
 
 [[hardware.resource]]
 name = "uart1"
+check = "lease"
 class = "lease"
 bus = "gpio"
 pins = {tx = 47, rx = 48}
 
 [[hardware.resource]]
 name = "spi2"
+check = "lease"
 class = "lease"
 bus = "gpio"
 pins = {sck = 8, mosi = 6, miso = 7}

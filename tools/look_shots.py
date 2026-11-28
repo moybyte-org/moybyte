@@ -1912,7 +1912,7 @@ PART_KINDS = {"Mode": "seg", "Accent": "swatches", "Sound": "toggle", "Volume": 
 # key, so what a hint names arriving from its keyboard is the board's to show.
 TDECK_NOTE = ("the host types every key; that the T-Deck's keyboard delivers "
               "the keys these hints name is proven on glass "
-              "(tests/test_tdeck_on_glass.py) and in tests/test_tdeck_keymap.py")
+              "(tests/glass/boards/test_tdeck.py) and in tests/test_tdeck_keymap.py")
 
 # What a typed field and the Wi-Fi password prompt hold in their scenes.
 NAME_TYPED = "Moy"

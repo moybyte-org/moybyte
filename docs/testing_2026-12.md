@@ -145,7 +145,7 @@ after both boards' suites end. Multiplayer carts stay under
 
 ### Layout
 
-- One package, `+tests/glass/conftest.py` and area modules beside it:
+- One package, `tests/glass/conftest.py` and area modules beside it:
   `boot`, `panel`, `input`, `memory`, `store`, `radio`, `ota`, `services`,
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
@@ -153,10 +153,8 @@ after both boards' suites end. Multiplayer carts stay under
   drift test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
-- The per-board files (`tests/test_tdeck_on_glass.py`,
-  `tests/test_guition_on_glass.py`, `tests/test_cores3_on_glass.py`,
-  `tests/test_p4_on_glass.py`, `tests/test_guition_p4_on_glass.py`,
-  `tests/test_elecrow_p4_on_glass.py`, `tests/test_zero_on_glass.py`) go.
+- The seven per-board files (`test_<board>_on_glass.py`) are gone (P2);
+  the Zeros' became `tests/glass/test_web.py`.
 - The session names its board by id (`MOYBYTE_GLASS_BOARD=tdeck`, the
   `[board] ota` id) and port. The pass sets both.
 - Module order is declared in the conftest, not left alphabetical. The
@@ -165,7 +163,7 @@ after both boards' suites end. Multiplayer carts stay under
 
 ### Capabilities come from board.toml, not from a roster
 
-`+tools/board_caps.py` (or a function in `tools/board_config.py`, beside
+`tools/board_caps.py` (or a function in `tools/board_config.py`, beside
 `roster_only`) derives each board's capability set from what the board
 already declares:
 
@@ -206,9 +204,9 @@ IRQ, the panel is its declared geometry.
 - **Truly board-own checks.** What has no generic shape (the T-Deck's
   letter keys from the matrix and its mic field, the Guition P4's GSL3680
   and PPA, the Guition S3's failed-flush recovery) goes in
-  `+tests/glass/boards/`, one module per board id. The suite imports it
+  `tests/glass/boards/`, one module per board id. The suite imports it
   only when that board runs. Nothing else lives there.
-- **A host guard.** `+tests/test_board_caps.py` checks that every
+- **A host guard.** `tests/test_board_caps.py` checks that every
   `[[hardware.resource]]` row has a `check` or a declared `check = "none"`
   with its why. It also checks that every `@needs` name is a capability
   some board.toml can declare (a typo is a failure, not a silent skip),
@@ -219,7 +217,7 @@ IRQ, the panel is its declared geometry.
 When its board.toml lands, the board has a capability set. The pass finds
 it by its `[board] ota` id, with no suite file to write. It runs every
 shared check its capabilities admit. A resource without a check fails
-`+tests/test_board_caps.py`, so the porter writes the check or declares
+`tests/test_board_caps.py`, so the porter writes the check or declares
 none. `tests/test_board_pass.py` stops pinning one suite per console board
 and pins instead that every board.toml is a pass target with a capability
 set.
@@ -447,31 +445,33 @@ Appendix B marks each move. Most have a host test already:
 
 ### Host slow spots (A7, CI's 2026-11-27 run on dev)
 
-- `test_frame_alloc.py` builds its compiled cart in a fixture setup, every
-  run. Cache it by content hash under `.build/`, as the board fixtures will
-  be (S2).
-- `test_board_ports.py::test_a_rejected_chunk_names_the_chunk` takes
-  exactly a minute. That is a timeout running out, not work: give the
-  refusal a line to wait for.
-- `test_moy_ssh.py`'s two slow-reader tests: shorten the reader's pacing
-  so it is still slower than the writer.
-- The unix-MicroPython builds in session setups (`test_uitree_c_memory.py`,
-  `test_uitree_c_micropython.py`): one session build, shared.
-- P1 runs the host suite once with `--durations=0` and folds what a
-  duration list shows.
+- `test_frame_alloc.py`'s setup builds nothing: it IS the measurement, a
+  console booted on the boards' MicroPython and about twenty windows of
+  `WINDOW_MS` and at least `MIN_FRAMES` each, which a loaded machine
+  stretches. It stays; its length is the test's power.
+- `test_board_ports.py::test_a_rejected_chunk_names_the_chunk` took
+  exactly a minute: the driver stores a refused chunk once more, and the
+  test's script gave the resend no line, so it waited out `cmd`'s timeout.
+  The board now refuses the resend too.
+- `test_moy_ssh.py`'s megabyte transfers are bound by the host harness's
+  console tick (`native/moy_ssh/host/ssh_main.c`, `CONSOLE_TICK_US`): a
+  face's send is a hop the console task serves once a tick, 1 KB a hop.
+- The module fixtures that run the console on the boards' MicroPython
+  (`test_frame_alloc.py`, `test_uitree_c_memory.py`,
+  `test_uitree_c_micropython.py`) build nothing either; under xdist each
+  worker that drew one of their tests ran the measurement for itself. The
+  `once` fixture (`tests/conftest.py`) runs it once a run.
 
 ### CI serial against local xdist
 
-CI runs the host suite in four shards per Python version, serially inside
-each shard (`.github/workflows/ci.yml`, `tools/ci_shard.py`). Preflight runs
-it under xdist (`-n auto`). The two schedulers are how a timing pin passed
-in one and failed in the other. The plan:
+CI runs the host suite in four shards per Python version
+(`.github/workflows/ci.yml`, `tools/ci_shard.py`), each under xdist with its
+`serial` tests deselected, and the first shard runs the `serial` tests alone
+after it; `tools/preflight.sh` and `make test` schedule the same way. A test
+that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
+does). A serial CI beside an xdist preflight is how a timing pin passed in
+one and failed in the other.
 
-- The shards run under xdist too (`-p xdist -n auto`), so both places
-  schedule alike.
-- A test that needs wall-clock quiet declares a `serial` mark. Preflight
-  and CI run those alone after the rest, as CI already does for
-  `tests/test_redraw_on_change.py`.
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
 - CI's second Python version (3.10 beside the CI image's 3.11) doubles
@@ -520,7 +520,7 @@ Each phase lands alone and keeps coverage.
 
 **The guard for every phase is the test-name map.**
 
-- **The snapshot.** `+tests/glass_map.json` is written once, in P0, by a
+- **The snapshot.** `tests/glass_map.json` is written once, in P0, by a
   script that reads today's suite files with `ast`. It holds every (old
   test id, board) pair, and it is never regenerated.
 - **The targets.** Each phase fills in where each pair went:
@@ -528,7 +528,7 @@ Each phase lands alone and keeps coverage.
   - `host:<node id>`;
   - `dup:<new id>`;
   - `deleted:<why, owner, date>`.
-- **The checks.** `+tests/test_glass_map.py`, a host test, fails when:
+- **The checks.** `tests/test_glass_map.py`, a host test, fails when:
   - a pair has no target;
   - a `host:` node id does not collect;
   - a `glass:` test does not exist;
@@ -550,7 +550,7 @@ Each phase lands alone and keeps coverage.
 - Map entries: `host:` and `dup:`.
 
 **P2. Capabilities and the one suite.**
-- `+tools/board_caps.py` and `+tests/test_board_caps.py`.
+- `tools/board_caps.py` and `tests/test_board_caps.py`.
 - The `tests/glass/` package, the bodies moved, the per-board files
   deleted.
 - The pass runs `tests/glass` per board, the Zeros concurrently, and the
@@ -878,7 +878,8 @@ and 3–4 s on the C3 (Get Carts' page, 25 s on the XIAO; a full store's,
 
 ### A9. The Zero suite's tests, before and after the fast suite
 
-Every test of `tests/test_zero_on_glass.py` at `land32` (`6d845ee2b`) and
+Every test of the Zero suite at `land32` (then test_zero_on_glass.py,
+gone since P2 into `tests/glass/test_web.py`) (`6d845ee2b`) and
 where its checks are now. "Same" keeps its name and its checks.
 
 | test | now |
@@ -1166,7 +1167,7 @@ the board's toml declares the absence.
 
 (Times here are the CoreS3's, from the same pass.)
 
-### B13. The Zero suite (`tests/test_zero_on_glass.py`; times are the C3's, 2026-11-27 02:46, in seconds)
+### B13. The Zero suite (now `tests/glass/test_web.py`; times are the C3's, 2026-11-27 02:46, in seconds)
 
 | test | HW | host cover | s | verdict |
 |---|---|---|---|---|

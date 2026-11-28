@@ -1069,7 +1069,7 @@ def test_every_tier_takes_one_libm_without_fused_multiply_adds():
     FUNCTIONS): the boards' cmake and the unix and wasm ports' make name the
     same lib/libm files, and both compile them with -ffp-contract=off. The
     answers are executed in tests/test_web_lockstep_floats.py (the R32 build
-    against the wasm) and on a T-Deck by tests/test_zero_on_glass.py."""
+    against the wasm) and on every console by tests/glass/test_carts.py."""
     kernel = Path("native/moy_kernel")
     mk = (kernel / "micropython.mk").read_text()
     cmake = (kernel / "micropython.cmake").read_text()

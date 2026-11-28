@@ -110,10 +110,11 @@ def mem(loop):
 
 
 @pytest.fixture(scope="module")
-def result(tmp_path_factory):
-    info, _ = FA._run(tmp_path_factory.mktemp("uitree_c_mem"), entry="(_pre() or mem)",
-                      more="ROUNDS = %d\n" % ROUNDS + DRIVER,
-                      why="the C engine's memory on the boards' MicroPython: this is its check there")
+def result(tmp_path_factory, once):
+    info, _ = once("uitree_c_memory", lambda: FA._run(
+        tmp_path_factory.mktemp("uitree_c_mem"), entry="(_pre() or mem)",
+        more="ROUNDS = %d\n" % ROUNDS + DRIVER,
+        why="the C engine's memory on the boards' MicroPython: this is its check there"))
     print(info)
     return info
 

@@ -1,0 +1,548 @@
+"""Services and the scheduler, the kernel's leases and handles: the shell
+with the VM down, the event rings, a runaway service, Lua services and an
+app's every-tick beside Python's, an alarm, a GPIO lease and a leased
+driver, and a stale handle."""
+
+import sys
+
+import pytest
+
+import glass
+from glass import check, needs, xfail_on
+from on_glass import (ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture,
+                      radio_room)
+
+
+def an_alarm_wakes_the_screen_and_at_logs(board):
+    """docs/os_2026-11/between_apps.md section 3 on glass: `at` runs its line
+    as a process (`at`) whose output is in the OS log, and an alarm that
+    wakes (`moybyte.at`'s, made here as the registry's) lights the screen from the idle ladder's sleep, the BLANK
+    rung `power off` takes, with nothing said on the line meanwhile (any
+    serial word is input and would wake it): the log then says the alarm
+    woke it, after the job ran. Both alarms are on the wall clock as it
+    reads, synced or not."""
+    st, out = _sh(board, "at now + 4 seconds echo on-glass-at")
+    assert st == 0 and out and out[0].startswith("job "), out
+    line = board.cmd('py __import__("moybyte").WAKES.alarm(__import__("wallclock").now() + 6, '
+                     'lambda: None) and 1', wait_for="PY ")
+    assert line is not None and line.startswith("PY "), line
+    seq = board.pyval('__import__("moy_log").next()', strict=True)
+    board.cmd("power off", wait_for="REMOTE power")
+    board.drain(9.0)                       # say nothing: the alarms are the stimulus
+    try:
+        n0 = len(board.lines)
+        end = board.cmd("log info +%d" % seq, wait_for="LOG end")
+        assert end is not None, board.lines[n0:]
+        got = [l for l in board.lines[n0:] if l.startswith("LOG ")]
+        ran = [i for i, l in enumerate(got) if " at/" in l and "on-glass-at" in l]
+        woke = [i for i, l in enumerate(got) if "an alarm woke the screen" in l]
+        assert len(ran) == 2 and any(" at/" in l and "exit 0" in l for l in got), got
+        assert woke and woke[0] > ran[-1], got
+        assert board.state()["psave"][0] is False
+    finally:
+        board.cmd("power on", wait_for="REMOTE power")
+
+
+def the_shell_answers_with_the_vm_down(board, title="Doom"):
+    """docs/os_2026-11.md P3.1's check: with the VM stopped for a compiled
+    run, `ps`, `log` and `kill` answer over the serial face from the kernel
+    -- the console stopped, the run in front its own row -- the console's
+    commands say "needs the console", and `kill` of the run ends it and the
+    VM comes back."""
+    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
+    if title not in titles:
+        pytest.skip("%s is not in this board's store" % title)
+    line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+    assert line is not None and "force" in line, line
+    try:
+        at = len(board.lines)
+        board.ser.write(("run %s\r\n" % title.lower()).encode())
+        board.ser.flush()
+        line, at = _line_since(board, at, "STOP 1/1 down", 60)
+        assert line is not None, "the VM never stopped"
+        assert _said_since(board, at, "STOP running", 60), "the run never started"
+        st, ps = _sh(board, "ps")
+        rows = [r.split() for r in ps[1:]]
+        assert st == 0 and ["1", "0", "shell", "stopped", "console"] in rows, ps
+        run = [r for r in rows if r[2] == "app" and r[3] == "running"]
+        assert len(run) == 1, ps
+        pid = run[0][0]
+        st, log = _sh(board, "log %s" % run[0][4])
+        assert st == 0, log
+        st, out = _sh(board, "perm list")
+        assert st == 1 and out == ["perm: needs the console"], out
+        at = len(board.lines)
+        assert _sh(board, "kill %s" % pid, retry=False)[0] == 0
+        assert _said_since(board, at, "STOP 1/1 ended", 30), "kill did not end the run"
+        _desk_back(board)
+        st, ps = _sh(board, "ps")
+        assert ["1", "0", "shell", "running", "shell"] in [r.split()[:5] for r in ps[1:]], ps
+    finally:
+        board.cmd("vmstop need", wait_for="REMOTE vmstop")
+
+
+def the_event_rings_keep_their_records(board):
+    """The input table's event rings (native/moy_input/moy_event.h) in the
+    real C on glass: the touch source's ring is POLL and in PSRAM (no internal
+    cost), a reader that keeps up with a writer passing the ring's depth many
+    times over loses nothing, a burst past the depth drops the oldest and the
+    reader reads the gap as one LOST record, and reading allocates nothing.
+    The records are posted on the `local` source, whose latch they leave
+    alone."""
+    board.pyexec("import array, gc, moy_input as I\n"
+                 "t = ws.input\n"
+                 "s = t.source('local')\n"
+                 "dbase = s.ring()[2]\n"
+                 "ws._er = t.reader(1 << I.EV_EDGE)\n"
+                 "ws._eb = array.array('i', [0] * (I.EV_FIELDS * 64))\n"
+                 "kept = 0\n"
+                 "for f in range(40):\n"
+                 "    for i in range(24):\n"
+                 "        s.post(I.EV_EDGE, i, 0, f)\n"
+                 "    kept += t.events(ws._eb, ws._er)\n"
+                 "d0 = s.ring()[2] - dbase\n"
+                 "for i in range(100):\n"
+                 "    s.post(I.EV_EDGE, i, 0, 1)\n"
+                 "n = t.events(ws._eb, ws._er)\n"
+                 "first = (ws._eb[I.EV_KIND], ws._eb[I.EV_B], ws._eb[I.EV_FIELDS + I.EV_A])\n"
+                 "gc.collect()\n"
+                 "m0 = gc.mem_alloc()\n"
+                 "for i in range(100):\n"
+                 "    t.events(ws._eb, ws._er)\n"
+                 "m1 = gc.mem_alloc()\n"
+                 "t.reader_free(ws._er)\n"
+                 "ws._eq = (kept, d0, n, first, m1 - m0, s.ring()[2] - dbase - d0, s.ring(), "
+                 "t.source('touch').ring()[3:5], I.EV_LOST)",
+                 strict=True)
+    kept, d0, n, first, alloc, drops, ring, touch, lost = board.pyval("ws._eq", strict=True)
+    depth, _count, _drops, prov, internal, _src = ring
+    assert kept == 40 * 24 and d0 == 0, (kept, d0)
+    assert n == depth + 1 and first == (lost, 100 - depth, 100 - depth), (n, first, depth)
+    assert drops == 100 - depth, (drops, ring)
+    assert (prov, internal) == (2, False), ring
+    assert touch == (2, False), touch
+    assert alloc == 0, alloc
+
+
+def the_scheduler_stops_a_runaway_service(board):
+    """The cooperative scheduler (runtime/system/scheduler.py) over the real
+    guard (native/moy_kernel/modmoy_guard.c) on glass: a service whose
+    callback never returns is aborted by the guard's timer each time it runs,
+    each abort a strike, and the third suspends it while the desk keeps
+    drawing; its stop that never returns is killed. The limits are shortened
+    for the test and put back."""
+    import time
+    board.pyexec("import scheduler as S, sched_proc as P, sched_python as Y, moy_guard\n"
+                 "ws._sq = (Y.MOY_BG_ABORT_US, P.MOY_SERVICE_STOP_MS)\n"
+                 "Y.MOY_BG_ABORT_US = 50000\n"
+                 "P.MOY_SERVICE_STOP_MS = 100\n"
+                 "SRC = 'import moybyte\\n"
+                 "def spin():\\n    while True:\\n        pass\\n"
+                 "def moy_start():\\n    moybyte.every(200, spin)\\n"
+                 "def moy_stop():\\n    spin()\\n'\n"
+                 "ws._sa = moy_guard.stats()[1]\n"
+                 "ws._sp = S.SCHED.start({'id': 't.runaway', 'title': 'runaway', "
+                 "'src': SRC, 'permissions': []})\n"
+                 "ws._sf = ws.frame_state.frames_drawn",
+                 strict=True)
+    try:
+        time.sleep(2.5)
+        board.pyexec("import scheduler as S, moy_guard\n"
+                     "p = S.SCHED.procs[ws._sp]\n"
+                     "ws._sq2 = (p.strikes, p.state, moy_guard.can_abort())\n"
+                     "S.SCHED.stop(ws._sp)\n"
+                     "ws._sq2 = ws._sq2 + (moy_guard.stats()[1] - ws._sa, p.code, "
+                     "S.SCHED.wakes.count(ws._sp))",
+                     strict=True)
+        strikes, state, can, aborts, code, left = board.pyval("ws._sq2", strict=True)
+        assert can is True
+        assert (strikes, state) == (3, "suspended"), (strikes, state, aborts)
+        assert aborts == 4, aborts             # three in its wakes, one in its stop
+        assert (code, left) == (137, 0), (code, left)
+        line = board.cmd("state", wait_for="STATE ")
+        assert line is not None, "the desk did not answer after the aborts"
+    finally:
+        board.pyexec("import scheduler as S, sched_proc as P, sched_python as Y\n"
+                     "Y.MOY_BG_ABORT_US, P.MOY_SERVICE_STOP_MS = ws._sq\n"
+                     "S.SCHED.reset()",
+                     strict=True)
+
+
+def a_lua_service_runs_on_a_task_of_its_own(board):
+    """A Lua service on glass (native/moycore/moycore_svc.h, WHERE IT RUNS):
+    on its own task on every console board (the S3s' stack in PSRAM), its
+    timer firing there while the desk draws, and its stop reaped into exit
+    0."""
+    import time
+    board.pyexec("import scheduler as S, moycore\n"
+                 "SRC = 'n = 0\\nfunction moy_start() moybyte.every(20, "
+                 "function() n = n + 1 end) end\\n'\n"
+                 "ws._lt = moycore.svc_tasks()\n"
+                 "ws._lp = S.SCHED.start({'id': 't.lua_svc', 'title': 'lua svc', "
+                 "'runtime': 'lua', 'src': SRC, 'permissions': []})",
+                 strict=True)
+    try:
+        time.sleep(1.0)
+        tasks, pid = board.pyval("(ws._lt, ws._lp)", strict=True)
+        assert tasks is True and pid is not None, (tasks, pid)
+        state, cpu = board.pyval(           # its figures read as the accounting reads them
+            "(lambda S: S.SCHED.figures() or (lambda p: (p.state, p.cost_us))"
+            "(S.SCHED.procs[ws._lp]))(__import__('scheduler'))",
+            strict=True)
+        assert state == "background", state
+        assert cpu > 0, cpu                    # its timer ran on its task
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._lp)", strict=True)
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            state, code = board.pyval(
+                "(lambda p: (p.state, p.code))(__import__('scheduler').SCHED.procs[ws._lp])",
+                strict=True)
+            if state == "exited":
+                break
+            time.sleep(0.2)
+        assert (state, code) == ("exited", 0), (state, code)
+        assert board.cmd("state", wait_for="STATE ") is not None
+    finally:
+        board.pyexec("import scheduler as S\n"
+                     "p = S.SCHED.procs.get(ws._lp)\n"
+                     "if p is not None and p.state != 'exited':\n"
+                     "    S.SCHED.stop(ws._lp)",
+                     strict=True)
+
+
+def a_lua_service_s_timers_run_through_a_vm_stop(board, seconds=3.0):
+    """One timer scheduler on glass (native/moy_kernel/moy_evq.h, TIMERS): a
+    Lua service's `every` is the kernel's timer, run by the service's own
+    task, so through a VM stop and start (`kstop 1 stop`, as
+    `vm_stops_leave_psram_flat` makes them) it goes on firing with no VM to
+    serve it. Each tick logs its count under the service's pid (the OS log is
+    the kernel's): one state counts on, never restarted, and no gap in the
+    ticks is near the stop's length."""
+    import time
+    board.pyexec("import scheduler as S, moy_log\n"
+                 "SRC = 'n = 0\\nmoybyte.every(100, function() n = n + 1; "
+                 "moybyte.log(moybyte.INFO, \"kept \" .. n); "
+                 "if n >= 300 then moybyte.exit(0) end end)\\n'\n"
+                 "ws._kq = moy_log.next()\n"
+                 "ws._kp = S.SCHED.start({'id': 't.keep', 'title': 'keep', "
+                 "'runtime': 'lua', 'src': SRC, 'permissions': []})\n"
+                 "ws._kh = S.SCHED.procs[ws._kp].native",
+                 strict=True)
+    seq, pid, h = board.pyval("(ws._kq, ws._kp, ws._kh)", strict=True)
+    assert pid is not None and h, (pid, h)
+    time.sleep(1.0)
+    at = len(board.lines)
+    board.cmd("kstop 1 stop", wait_for="REMOTE kstop")
+    line, at = _line_since(board, at, "KSTOP ", 60)
+    while line is not None and " down " not in line:
+        line, at = _line_since(board, at, "KSTOP ", 60)
+    assert line is not None, "the VM never stopped"
+    time.sleep(seconds)
+    _desk_back(board)
+    ticks = board.pyval(
+        "[(r[1], r[4]) for r in __import__('moy_log').read(%d, 1000) "
+        "if r[3] == %d and r[4].startswith('kept ')]" % (seq, pid), strict=True)
+    board.pyexec("import scheduler as S\n"
+                 "S.SCHED.adopt(%d, 't.keep', native=%d)\n"
+                 "S.SCHED.stop(%d)" % (pid, h, pid), strict=True)
+    ns = [int(t.split()[1]) for _, t in ticks]
+    assert len(ns) > 10 * (seconds + 1), ns
+    assert ns == list(range(ns[0], ns[0] + len(ns))), ns      # one state, counting on
+    gap = max(b[0] - a[0] for a, b in zip(ticks, ticks[1:])) / 1e6
+    print("\nKEPT TIMERS %d ticks through the stop, the longest gap %.2fs" % (len(ns), gap))
+    assert gap < 1.0, "the timer stopped for %.1fs" % gap
+
+
+def a_lua_app_s_every_runs_beside_a_python_app_s(board, title="Brick Siege Lua",
+                                                 seconds=2.0):
+    """One timer scheduler on glass (native/moy_kernel/moy_evq.h, TIMERS): a
+    Lua run's `moybyte.every` (native/moycore/moycore_moybyte.h, served as
+    each of the run's frames starts, wherever the frame runs) and a Python
+    process's `every` are both rows of the kernel's table, and both go off
+    while the run plays. Brick Siege Lua is a test fixture, pushed for the
+    check (`push_fixture`)."""
+    push_fixture(board, title)
+    with radio_room(title):
+        _lua_every_beside_python(board, title, seconds)
+
+
+def _lua_every_beside_python(board, title, seconds):
+    line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    try:
+        board.drain(2.0)
+        board.pyexec("import scheduler as S, moy_evq\n"
+                     "SRC = 'import moybyte\\nn = [0]\\ndef tick():\\n    n[0] += 1\\n"
+                     "moybyte.every(30, tick)\\n'\n"
+                     "ws._ep = S.SCHED.start({'id': 't.py_every', 'title': 'py every', "
+                     "'src': SRC, 'permissions': []})\n"
+                     "ws._en = S.SCHED.procs[ws._ep].ns\n"
+                     "ws._ee = ws.run.player.lua.exec('N = 0\\nmoybyte.every(30, "
+                     "function() N = N + 1 end)', 'probe')\n"
+                     "ws._et = (moy_evq.timers(ws.run.player.pid), moy_evq.timers(ws._ep))",
+                     strict=True)
+        err, timers = board.pyval("(ws._ee, ws._et)", strict=True)
+        assert err is None and timers == (1, 1), (err, timers)
+        board.drain(seconds)
+        n_lua, n_py = board.pyval("(ws.run.player.lua.get_global('N'), ws._en['n'][0])",
+                                  strict=True)
+    finally:
+        board.pyexec("import scheduler as S\n"
+                     "p = S.SCHED.procs.get(getattr(ws, '_ep', 0))\n"
+                     "if p is not None and p.state != 'exited':\n"
+                     "    S.SCHED.stop(ws._ep)")
+        board.leave_cart()
+        board.drain(1.0)
+    print("\nONE SCHEDULER %s: Lua every %d, Python every %d in %.0fs"
+          % (title, n_lua, n_py, seconds))
+    assert n_lua >= 10 * seconds and n_py >= 10 * seconds, (n_lua, n_py)
+
+
+def lease_pin(board_dir):
+    """A pin of the board's `lease` row (board.toml [hardware]): free, so a
+    test may drive it. Never GPIO54, which MicroPython's port treats as input
+    only (a leased `Pin` there refuses OUT, `pin can only be input`)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import board_config
+    rows = board_config.hardware(str(ROOT / "firmware" / board_dir))[2]
+    return max(p for r in rows if r["class"] == "lease" for p in r["pins"] if p < 54)
+
+
+LOST_TAP = """\
+import array, gc, time, moy_input as I
+t = I.kernel()
+def burst(depth, n, period):
+    e = I.edge(PIN, depth, True)
+    r = t.reader(1 << I.EV_EDGE)
+    b = array.array('i', [0] * (I.EV_FIELDS * (n + 8)))
+    junk = [bytearray(48) for _ in range(3000)]
+    e.drive(n, period)
+    c0 = time.ticks_us()
+    junk = None
+    gc.collect()
+    gc_us = time.ticks_diff(time.ticks_us(), c0)
+    a0 = gc.mem_alloc()
+    while e.driving():
+        pass
+    a1 = gc.mem_alloc()
+    k = t.events(b, r)
+    recs = [tuple(b[i * I.EV_FIELDS:(i + 1) * I.EV_FIELDS]) for i in range(k)]
+    ring = e.ring()
+    name = t.src_name(ring[5])
+    e.close()
+    t.reader_free(r)
+    edges = [x for x in recs if x[I.EV_KIND] == I.EV_EDGE]
+    lost = sum(x[I.EV_B] for x in recs if x[I.EV_KIND] == I.EV_LOST)
+    gaps = [time.ticks_diff(y[I.EV_T], x[I.EV_T]) for x, y in zip(edges, edges[1:])]
+    lv = [x[I.EV_B] for x in edges]
+    return (len(edges), lost, ring[2], ring[3], ring[4], name, t.src_name(ring[5]), gc_us,
+            min(gaps) if gaps else 0, max(gaps) if gaps else 0,
+            all(lv[i] != lv[i + 1] for i in range(len(lv) - 1)),
+            all(x[I.EV_A] == PIN for x in edges), a1 - a0)
+"""
+
+
+def a_gpio_lease_loses_no_tap(board, board_dir):
+    """The lost-tap test (docs/os_2026-11.md phase 2 step 2) on the stand-in
+    GPIO source a lease will adopt (native/moy_input/moy_edge.h), in the real
+    C: a free pin of the board's lease row looped back on itself, its level
+    changed 400 times at 2 kHz by an esp_timer while the console's frame
+    collects its heap. A ring that covers the burst reads every edge, levels
+    alternating, each stamped ISR when the pin moved -- stamps a period
+    apart, through the collection -- with nothing lost; a ring of 32 drops
+    the oldest and reads the gap as LOST, the source counting each drop once.
+    Waiting out the drive allocates nothing, and a closed source is gone."""
+    pin = lease_pin(board_dir)
+    board.pyexec(LOST_TAP.replace("PIN", str(pin))
+                 + "ws._lt = (burst(512, 400, 500), burst(32, 400, 500))",
+                 timeout=60.0, strict=True)
+    whole, shallow = board.pyval("ws._lt", strict=True)
+    n, lost, drops, prov, internal, name, after, gc_us, lo, hi, alt, pins, alloc = whole
+    assert (n, lost, drops) == (400, 0, 0), whole
+    assert (prov, internal, name, after) == (0, True, "gpio%d" % pin, None), whole
+    assert alt and pins, whole
+    # Stamped when the pin moved, through the collection: no gap past 1500 us.
+    # The drive is an esp_timer task, so a late tick is followed by a
+    # catch-up tick; the shortest gap measures that task, not the ISR.
+    assert 0 < lo and hi <= 1500, whole
+    assert alloc == 0, whole
+    n, lost, drops = shallow[:3]
+    assert (n, lost, drops) == (32, 368, 368), shallow
+
+
+def lease_driver_pins(board_dir):
+    """(sck, mosi, miso, dc, res, cs) for the leased-driver check: the board's
+    `spi2` row's three pins, and three more of its `gpio` lease row for the
+    display's lines -- 45, 46 and 2 where the row has them (the Waveshare's
+    and the Guition's), the row's first three left over otherwise."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import board_config
+    rows = board_config.hardware(str(ROOT / "firmware" / board_dir))[2]
+    spi = next(r for r in rows if r["name"] == "spi2" and r["class"] == "lease")["pins"]
+    sck, mosi, miso = spi                  # the row's order: sck, mosi, miso
+    free = sorted(p for r in rows if r["name"] == "gpio" and r["class"] == "lease"
+                  for p in r["pins"] if p not in (sck, mosi, miso))
+    dc, res, cs = (45, 46, 2) if {45, 46, 2} <= set(free) else free[:3]
+    return sck, mosi, miso, dc, res, cs
+
+
+SSD1306 = ("lib", "micropython-lib", "micropython", "drivers", "display", "ssd1306", "ssd1306.py")
+
+LEASED_DRIVER = """\
+import moy_lease as N, moy_log, moybyte, leases
+mod = {'__name__': 'ssd1306'}
+exec(DRIVER, mod)
+pid = moy_log.spawn('t.oled')
+was = moy_log.current()
+grants = leases.LEASES.grants
+leases.LEASES.grants = None         # a process the console runs no row for
+moy_log.current(pid)
+try:
+    spi = moybyte.lease('spi2', baudrate=1000000)
+    dc, res, cs = moybyte.lease('gpioDC'), moybyte.lease('gpioRES'), moybyte.lease('gpioCS')
+    oled = mod['SSD1306_SPI'](128, 64, spi, dc, res, cs)
+    oled.fill(0)
+    oled.text('moybyte', 0, 0, 1)
+    oled.show()
+    rows = leases.LEASES.rows()
+    held = ([N.pin_state(p) & N.PIN_PERIPH for p in (SCK, MOSI)], cs.value(), N.held(N.VM),
+            [r[3] for r in rows if r[0] in ('spi2', 'gpioDC')])
+finally:
+    moy_log.current(was)
+    leases.LEASES.grants = grants
+moybyte.end(pid)
+safe = [N.pin_state(p) for p in (SCK, MOSI, MISO, DC, RES, CS)]
+try:
+    oled.show()
+    kept = 'showed'
+except OSError as e:
+    kept = e.errno
+ws._ld = (held, safe, kept, len([h for h in N.leases() if N.get(h)[0] == pid]))
+"""
+
+LEASE_CRASH = """\
+import moy_lease as N, scheduler as S, app_perms
+SRC = ('import moybyte, leases\\n'
+       'p = moybyte.lease(\\'gpioPIN\\', mode=leases.Pin.OUT, value=1)\\n'
+       'def boom():\\n    p.on()\\n    raise ValueError(\\'crash\\')\\n'
+       'moybyte.every(50, boom)\\n')
+ws._lp = S.SCHED.start({'id': 't.lease', 'title': 'lease', 'type': 'service', 'src': SRC,
+                        'runtime': 'python', 'permissions': ['lease:gpio'], 'required': []},
+                       None, app_perms.services(ws))
+ws._lc = (N.pin_state(PIN), N.sim_get(PIN),
+          len([h for h in N.leases() if N.get(h)[0] == ws._lp]))
+"""
+
+
+def a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board, board_dir):
+    """Leases on glass (docs/os_2026-11/hardware.md section 1, the lease table
+    in the real C): micropython-lib's SSD1306 driver, unchanged, on a leased
+    SPI2 and three leased pins (no panel attached: SPI has no ack), its
+    process ending with its SPI's pins driven by the peripheral and its pins
+    then read back safe from the GPIO matrix, and the driver kept past its
+    process raising EBADF; then a service holding a pin it drove high crashes
+    in its wake, and the sweep leaves that pin an input with no pull. Each
+    count is of the process's own leases: the console's may hold others (the
+    radio's row while the SSH server serves)."""
+    import time
+    mp = ROOT / "firmware" / board_dir / ".build" / "micropython"
+    src = (mp.joinpath(*SSD1306)).read_text()
+    pins = lease_driver_pins(board_dir)
+    code = LEASED_DRIVER
+    for name, pin in zip(("SCK", "MOSI", "MISO", "DC", "RES", "CS"), pins):
+        code = code.replace(name, str(pin))
+    board.pyexec("DRIVER = %r\n" % src + code, timeout=60.0, strict=True)
+    held, safe, kept, left = board.pyval("ws._ld", strict=True)
+    periph, cs, n_held, holders = held
+    assert periph == [16, 16] and cs == 1 and n_held == 4, held
+    assert holders == ["t.oled", "t.oled"], holders
+    assert safe == [1] * 6, safe                    # PIN_SAFE: an input, nothing else
+    assert kept == 9 and left == 0, (kept, left)
+    pin = lease_pin(board_dir)
+    try:
+        board.pyexec(LEASE_CRASH.replace("PIN", str(pin)), strict=True)
+        state, level, n = board.pyval("ws._lc", strict=True)
+        assert state & 2 and level == 1 and n == 1, (state, level, n)
+        time.sleep(1.0)
+        board.pyexec("import moy_lease as N, scheduler as S\n"
+                     "ws._lc = (S.SCHED.procs[ws._lp].code, N.pin_state(%d),\n"
+                     "          len([h for h in N.leases() if N.get(h)[0] == ws._lp]))" % pin,
+                     strict=True)
+        code, state, n = board.pyval("ws._lc", strict=True)
+        assert (code, state, n) == (1, 1, 0), (code, state, n)
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.reset()", strict=True)
+
+
+def stale_handle_is_refused_loudly(board):
+    """Sprint 2's gate (#224): the spine refuses a dead handle out loud, on this
+    board, and the board runs the native spine. `kstale` hands it a released, a
+    forged, a wrong-kind and a zero handle; the same refusal is then asked for
+    through a plain `py` call on the live app registry, whose answer is the
+    StaleHandle itself."""
+    line = board.cmd("kstale", wait_for="REMOTE kstale", timeout=15.0)
+    assert line is not None and "REMOTE kstale ok" in line, line
+    assert "impl=native" in line, "the console is not on the native spine: " + line
+    for name in ("released", "forged", "kind", "zero"):
+        assert "%s=stale app handle " % name in line, line
+    live = board.pyval("ws.apps.handles()[0]", strict=True)
+    forged = live ^ (1 << 12)                    # the generation moved on
+    assert board.pyval("ws.apps.title(%d)" % forged) is None
+    assert "StaleHandle" in board.last_error, board.last_error
+    assert "stale app handle %d" % forged in board.last_error, board.last_error
+    assert board.pyval("ws.apps.title(%d)" % live, strict=True)
+
+
+@needs("console", "vm_stop")
+def test_the_shell_answers_with_the_vm_down(board):
+    the_shell_answers_with_the_vm_down(board)
+
+
+@needs("console")
+def test_the_event_rings_keep_their_records(board):
+    the_event_rings_keep_their_records(board)
+
+
+@needs("console")
+def test_the_scheduler_stops_a_runaway_service(board):
+    the_scheduler_stops_a_runaway_service(board)
+
+
+@needs("console", "lua")
+def test_a_lua_service_runs_on_a_task_of_its_own(board):
+    a_lua_service_runs_on_a_task_of_its_own(board)
+
+
+@needs("console", "lua", "vm_stop")
+@xfail_on("tdeck", "cores3", reason="#351: new on the S3 handhelds, where its "
+          "probe answers OSError EBADF")
+def test_a_lua_service_s_timers_run_through_a_vm_stop(board):
+    a_lua_service_s_timers_run_through_a_vm_stop(board)
+
+
+@needs("console", "lua")
+def test_a_lua_app_s_every_runs_beside_a_python_app_s(board):
+    a_lua_app_s_every_runs_beside_a_python_app_s(board)
+
+
+@needs("console")
+def test_an_alarm_wakes_the_screen_and_at_logs(board):
+    an_alarm_wakes_the_screen_and_at_logs(board)
+
+
+@needs("console", "gpio")
+@check("lease")
+@xfail_on("cores3", reason="#351: new on the CoreS3, where its lease counts 64 of "
+          "400 taps")
+def test_a_gpio_lease_loses_no_tap(board):
+    a_gpio_lease_loses_no_tap(board, glass.BOARD_DIR.name)
+
+
+@needs("console", "lease:gpio", "lease:spi2")
+def test_a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board):
+    a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board, glass.BOARD_DIR.name)
+
+
+@needs("console")
+def test_a_stale_handle_is_refused_loudly(board):
+    stale_handle_is_refused_loudly(board)
