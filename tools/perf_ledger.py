@@ -375,7 +375,7 @@ def render(picked, until, baseline=None, protocol=perf_pass.AFTER_SUITE,
     if zeros:
         out += ["", "## The Zeros (#256)", "",
                 "Each headless Zero's numbers, taken by its on-glass suite "
-                "(tests/test_zero_on_glass.py): internal RAM idle and with "
+                "(tests/glass/test_web.py): internal RAM idle and with "
                 "the page's live socket open, the socket's echo round trip, "
                 "the Improv join over the cable, the loader's (or page's) and "
                 "/sync's serving time, and the page's boot on a reload."]

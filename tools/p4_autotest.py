@@ -25,7 +25,7 @@ script can drive every menu, option and scroll on the actual hardware and
 assert on the console's state, not on pixels.
 
 Two entry points:
-  * `P4Board` -- the reusable driver (tests/test_p4_on_glass.py builds on it).
+  * `P4Board` -- the reusable driver (the on-glass suite, tests/glass, builds on it).
   * `python tools/p4_autotest.py [--port auto]` -- a standalone tour:
     boot, open each surface, scroll Settings, report PASS/FAIL + PERF lines.
 

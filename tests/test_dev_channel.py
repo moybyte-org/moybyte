@@ -4,8 +4,8 @@ Until 2026-08-17 the channel existed three times: this module (extracted for
 the fork, which was then deleted -- zero importers), a verbatim copy inside the
 T-Deck's moy_runtime, and an older inline loop in the P4's. Both boards
 construct `DevChannel` now, so this file is the host half of the regression
-net; the on-glass halves are tests/test_p4_on_glass.py and
-tests/test_tdeck_on_glass.py, which drive the same commands over real serial.
+net; the on-glass half is the suite in tests/glass, which drives the same
+commands over real serial on every console.
 
 Everything here runs against stub objects on CPython -- the channel is
 deliberately importable with no board and no console (its device_util import

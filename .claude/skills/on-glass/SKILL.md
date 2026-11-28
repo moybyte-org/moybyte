@@ -158,14 +158,14 @@ refused without `--main`, because its `dist/` is what every other session
 flashes. It skips a board whose port is held, naming the holder, and leaves
 each board at its launcher, the T-Deck, the Waveshare and the Elecrow at volume 0. `--all` is the console
 boards; the two Zeros are passed by name (`pass xiao_zero c3_zero`: build,
-flash, a reset to the boot line, and their one suite,
-`tests/test_zero_on_glass.py`), whose numbers (internal RAM idle and with
-the live socket open, the echo's round trip, the Improv join, the page
-load) are the board's perf record, appended and printed as a console's
-stage's. With `tdeck` in the same pass each Zero's suite runs after the
-T-Deck's row, one Zero at a time, and plays a match against it from the
-page (the XIAO also exchanges Moy Mesh's direct messages with it over
-LoRa); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
+flash, a reset to the boot line, and the suite), whose numbers (internal RAM
+idle and with the live socket open, the echo's round trip, the Improv join,
+the page load) are the board's perf record, appended and printed as a
+console's stage's. Every board's suite runs at once. With `tdeck` in the
+same pass the PAIR STAGE follows every suite: `tests/glass/test_pair.py` on
+each Zero with the T-Deck its peer, one Zero at a time, a row each
+(`xiao_zero+tdeck`): a match against it from the page, and Moy Mesh's
+direct messages over LoRa (the XIAO); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
 the Improv join, which the suite otherwise skips. The
 `board-pass` agent (`.claude/agents/board-pass.md`) runs it and reports the
 table and the perf blocks.
@@ -226,19 +226,22 @@ leftovers first: `desk`, check `state`'s stack, reboot if unsure.
 
 ## The suites
 
-Each board has one, gated on its own variable, over `tests/on_glass.py`
-(`tools/board.py pass --no-flash BOARD` runs it and prints the table):
+There is one, `tests/glass`, for every board, over the harness in
+`tests/on_glass.py` (`tools/board.py pass --no-flash BOARD` runs it and
+prints the table). It runs on the board its id names, and the board's
+capabilities (`tools/board_caps.py BOARD`, read from its board.toml) choose
+the checks: a check its board lacks skips, saying which name the board.toml
+does not declare.
 
 ```bash
-MOYBYTE_TDECK_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/test_tdeck_on_glass.py
-MOYBYTE_GUITION_PORT=$(tools/board.py guition_s3 port) .venv/bin/python -m pytest tests/test_guition_on_glass.py
-MOYBYTE_P4_PORT=$(tools/board.py p4 port) .venv/bin/python -m pytest tests/test_p4_on_glass.py
-MOYBYTE_GUITION_P4_PORT=$(tools/board.py guition_p4 port) .venv/bin/python -m pytest tests/test_guition_p4_on_glass.py
-MOYBYTE_ELECROW_P4_PORT=$(tools/board.py elecrow_p4 port) .venv/bin/python -m pytest tests/test_elecrow_p4_on_glass.py
-MOYBYTE_C3_ZERO_PORT=$(tools/board.py c3_zero port) .venv/bin/python -m pytest tests/test_zero_on_glass.py
+MOYBYTE_GLASS_BOARD=tdeck MOYBYTE_GLASS_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass
+MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) .venv/bin/python -m pytest tests/glass
+# the pair stage: a Zero against a T-Deck
+MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
+  MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```
 
-The Zeros' suite reaches its board over Improv and the raw REPL (Ctrl-C
+The Zeros' checks (`tests/glass/test_web.py`) reaches its board over Improv and the raw REPL (Ctrl-C
 stops the store host; the soft reset after starts it again) and gives the
 store back at its end: what it made goes, what it changed (the networks,
 the password, the paired browsers) is written back. A board with no

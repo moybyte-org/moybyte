@@ -663,7 +663,7 @@ def test_the_wait_shows_every_drag_frame_in_order():
 
 
 def test_state_carries_the_whole_overlap_tuple():
-    """`state` is the machine-readable route (tests/test_p4_on_glass.py reads
+    """`state` is the machine-readable route (the on-glass suite reads
     it), and the only one: the P4 stages no `device_diag`, so it has no PUMP
     line to hang these on."""
     _dsi, _ppa, ctx = build()
