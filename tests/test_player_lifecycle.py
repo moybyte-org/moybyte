@@ -141,3 +141,37 @@ def test_the_exit_boundary_reports_the_sram_headroom_the_run_had(tmp_path, capsy
         ws.frame(1 / 60)
     assert ws.run.player.sram_report() is None, \
         "a Python cart inherited the previous Lua run's headroom report"
+
+
+def test_the_exit_probe_dies_in_the_exits_own_collect(tmp_path, capsys, monkeypatch):
+    """Measurement mode's MEMX probe allocates up to 8MB, and on a split heap
+    a probe no hole holds grows the heap by an area of its own size that only
+    a collect gives back: release_world probes BEFORE its one collect, so the
+    exit takes the probes back and the next run's C allocations reach the
+    PSRAM they held. The line's `free` is still read after the collect."""
+    import gc
+    import sys
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    player_diag = sys.modules[type(ws.run.player)._probe_big.__module__]
+    _open_game(ws)
+    for _ in range(5):
+        ws.frame(1 / 60)
+    events = []
+    real_collect = gc.collect
+    monkeypatch.setattr(gc, "collect", lambda *a: events.append("collect") or real_collect())
+    monkeypatch.setattr(gc, "mem_free", lambda: events.append("free") or (64 << 20),
+                        raising=False)
+    monkeypatch.setattr(player_diag, "bytearray",
+                        lambda n: events.append(n) or b"", raising=False)
+    ws.diag_live = True
+    ws.home.go_home()
+    probes = [i for i, e in enumerate(events) if isinstance(e, int)]
+    assert probes and events[probes[-1]] == 8 << 20, events
+    collects = [i for i, e in enumerate(events) if e == "collect"]
+    assert collects and collects[0] > probes[-1], (
+        "a probe was made after the exit's collect: its area stays held: %r" % events)
+    assert len(collects) == 1, "the exit collected more than once: %r" % events
+    assert "free" in events[collects[0]:], "MEMX's free was read before the collect"
+    line = [l for l in capsys.readouterr().out.splitlines() if " MEMX " in l]
+    assert len(line) == 1 and "big=8192k" in line[0], line

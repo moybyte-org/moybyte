@@ -823,12 +823,13 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001
                 pass
         if had_world:
+            big = self._probe_big()  # measurement mode: its areas die in the collect
             try:
                 import gc
                 gc.collect()       # off the play path: the run just ended
             except Exception:  # noqa: BLE001
                 pass
-            self._diag_frag()      # #66: the heap the NEXT cart inherits
+            self._diag_frag(big)   # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
