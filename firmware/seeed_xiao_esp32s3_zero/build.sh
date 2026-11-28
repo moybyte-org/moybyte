@@ -130,6 +130,9 @@ moybyte_patch_usj_improv
 # power-on (it is found by name), so both would otherwise hold internal SRAM
 # for good: the scratch as .bss, the 4 KB stack from the heap.
 moybyte_patch_mdns_psram
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board denies
 # native/moy_usbdisk, so TinyUSB's MSC class is not built.
@@ -183,8 +186,6 @@ moybyte_patch_mdns_psram
 # DECLINED moybyte_patch_sdcard_runs -- machine.SDCard in multi-block runs.
 #    This board has no card: its store is the internal flash VFS.
 #
-# DECLINED moybyte_patch_lwip_pcb_pool -- lwIP's blocks are PSRAM's here
-#    (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP), so a pcb splits no internal run.
 # DECLINED moybyte_patch_stdin_ring -- the 4 KB stdin ring for a UART console.
 #    This board speaks USB-Serial/JTAG, which backpressures: its ISR takes only
 #    what the ring has room for and the USB host waits with the rest, so a

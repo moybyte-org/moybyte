@@ -120,6 +120,9 @@ moybyte_patch_map_load
 # whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
 # P4 profile behind it.
 moybyte_patch_thread_state_tls
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: in internal .bss, where lwIP's other blocks are.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap. A
 # P4's 32 MB keeps the stock doubling; MOYBYTE_GC_GROW_MAX is the S3 boards' alone.
@@ -137,9 +140,6 @@ moybyte_patch_thread_state_tls
 # timing-tuner patch (#169); this is an ESP32-P4 and the file does not exist
 # in its build.
 
-# DECLINED moybyte_patch_lwip_pcb_pool -- lwIP's blocks are internal here
-#    too, but in some 512 KB beside no WiFi driver, where no walk has found a
-#    pcb costing a block anything needs; the slots would hold 3 KB of it.
 # DECLINED moybyte_patch_stdin_ring -- the Waveshare's 4 KB stdin ring and its
 # UART RX wake. Its serial is a UART; this board's is the SoC's
 # USB-Serial/JTAG, whose ISR takes only what the ring has room for while the

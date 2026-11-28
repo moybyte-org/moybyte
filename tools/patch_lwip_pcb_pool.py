@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lwIP's TCP control blocks are slots made with the image, not heap blocks.
+"""lwIP's TCP control blocks are fixed slots, not heap blocks made at each SYN.
 
     python3 tools/patch_lwip_pcb_pool.py <micropython checkout>
 
@@ -16,10 +16,23 @@ connection lived (a heap walk with an allocation hook, 2026-11-28).
 
 The esp32 port already wraps memp_malloc and memp_free (ports/esp32/
 lwip_patch.c) to hold the TCP pcbs to MEMP_NUM_TCP_PCB. The patch keeps that
-limit and serves it from MEMP_NUM_TCP_PCB slots of .bss instead of the heap:
-a full pool is the limit's NULL as before, after which tcp_alloc takes a
-TIME_WAIT pcb back as stock lwIP does. Every other pool goes to lwIP as it
-did.
+limit and serves it from MEMP_NUM_TCP_PCB fixed slots instead of blocks the
+heap makes at each SYN: a full pool is the limit's NULL as before, after which
+tcp_alloc takes a TIME_WAIT pcb back as stock lwIP does. Every other pool
+goes to lwIP as it did. Every board takes it (owner, 2026-11-28).
+
+The slots live where the board's lwIP blocks do. Where those are internal
+(the C3, the P4s) the slots are internal .bss. Where lwIP's blocks are
+PSRAM's (CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP, the S3s) the slots are one
+block made at the start, before app_main (a constructor), with the caps
+lwIP's own blocks take (lwipopts.h's mem_clib_calloc: PSRAM first), so they
+cost no internal RAM. Not PSRAM's .bss or no-init segment
+(EXT_RAM_BSS_ATTR, EXT_RAM_NOINIT_ATTR): ESP-IDF refuses
+CONFIG_SPIRAM_IGNORE_NOTFOUND beside either option, and without it the WiFi
+and lwIP Kconfig defaults turn to their PSRAM-only profile (static and
+cached TX buffers, no out-of-order pbufs); on the T-Deck, BLE then did not
+start beside WiFi (2026-11-28). The .bss option also moves lwIP's and the
+WiFi driver's own .bss, which the S3s declined (.claude/rules/boards.md).
 
 Applied by `moybyte_patch_lwip_pcb_pool` in tools/esp32_build_lib.sh, to
 `ports/esp32/lwip_patch.c`. All-or-nothing: every hunk must match exactly
@@ -39,12 +52,25 @@ HUNKS = (
     ('#include "lwip/memp.h"\n',
      '#include "lwip/memp.h"\n'
      '#include "lwip/sys.h"\n'
-     '#include "lwip/tcp.h"\n'),
+     '#include "lwip/tcp.h"\n'
+     '#include "esp_heap_caps.h"\n'),
     ("static unsigned active_tcp_pcbs;\n",
      "// %s (tools/patch_lwip_pcb_pool.py): the limit's\n"
-     "// MEMP_NUM_TCP_PCB pcbs are made with the image, so no connection's\n"
+     "// MEMP_NUM_TCP_PCB pcbs are fixed slots, so no connection's\n"
      "// control block is made in the heap where a session's work left it.\n"
+     "// They live where lwIP's blocks do: one block made before app_main\n"
+     "// with lwIP's own caps (lwipopts.h's mem_clib_calloc) where those are\n"
+     "// PSRAM's, internal .bss elsewhere.\n"
+     "#ifdef CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP\n"
+     "static struct tcp_pcb *moy_tcp_pcbs;\n"
+     "__attribute__((constructor)) static void moy_tcp_pcbs_make(void) {\n"
+     "    moy_tcp_pcbs = heap_caps_calloc_prefer(MEMP_NUM_TCP_PCB, sizeof(struct tcp_pcb), 2,\n"
+     "        MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL);\n"
+     "    assert(moy_tcp_pcbs != NULL);\n"
+     "}\n"
+     "#else\n"
      "static struct tcp_pcb moy_tcp_pcbs[MEMP_NUM_TCP_PCB];\n"
+     "#endif\n"
      "static u8_t moy_tcp_used[MEMP_NUM_TCP_PCB];\n" % MARKER),
     ("    if (active_tcp_pcbs >= MEMP_NUM_TCP_PCB) {\n"
      "        return NULL;\n"
