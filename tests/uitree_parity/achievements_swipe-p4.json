@@ -1,0 +1,33 @@
+{
+ "surface": "achievements",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "swipe:-80",
+  "f:20",
+  "swipe:-40",
+  "swipe:60"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "1a066b904867caa745f5c1ef80c4841cf7ce296955047afcb6189551a15eed29"
+  ],
+  [
+   "swipe:-80",
+   "eb2bfc6ac4d12ce0f7038f2fc02ac122fa34c7323f3b94bea5785103a3571877"
+  ],
+  [
+   "f:20",
+   "0e3427be003e92818d4e33495947afcb9bff97ceff57a57e21087b2424c8b4bc"
+  ],
+  [
+   "swipe:-40",
+   "9a2772941985f8abc4c587bbdd7ad0484422fcad7b0dd73f444a961964ba66ee"
+  ],
+  [
+   "swipe:60",
+   "82b593315c87e0d894063219e4e6c5d7e69870363fe47413a1bb36d67e8af07a"
+  ]
+ ]
+}

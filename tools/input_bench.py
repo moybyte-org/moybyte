@@ -597,23 +597,11 @@ def _ib_focus(tab):
     ws.mark_dirty()
 
 def _ib_picker():
-    # the sheet where the open pickers' body shows it, in the content's
-    # pixels: offset by the desk pane's body the Sprite tab draws in
+    # the sheet where the open pickers show it, in the content's pixels:
+    # offset by the desk pane's body the Sprite tab draws in
     _pl = ws.paint_layer
-    if not _pl._pop or _pl._host is None:
-        return None
-    _s = getattr(_pl, 'sheet_shown', 0)
-    if _s == 0:
-        # an image before the pickers kept it: the part inside the card's
-        # inset (the value row's, moy_ui_modal_band)
-        _c = _pl._host.box('Sprites')
-        _p = _pl._host.box('Sheet')
-        if _c is None or _p is None:
-            return None
-        _m = (18 if _pl.layout.desk else 10) * max(1, getattr(ws.sys_canvas, 'font_scale', 1))
-        _s = (max(_c[0], _p[0]), max(_c[1] + _m, _p[1]), min(_c[0] + _c[2], _p[0] + _p[2]),
-              min(_c[1] + _c[3] - _m, _p[1] + _p[3]))
-    if _s is None or _s[2] <= _s[0] or _s[3] <= _s[1]:
+    _s = _pl._pop == "pickers" and _pl.sheet_shown
+    if not _s or _s[2] <= _s[0] or _s[3] <= _s[1]:
         return None
     _d = getattr(ws, 'editor_desk', None)
     _o = _d._own_pane() if _d is not None and _d.active() else None
@@ -781,11 +769,11 @@ if _d is not None:
                 _f.write(_b)
 _a = ws.carts_root.rsplit('/', 1)[0] + '/artwork.moyimg'
 if _cp is None:
-    for _n in (_a, _a + '.bak'):
-        try:
-            _ib_os.remove(_n)
-        except OSError:
-            pass
+    try:
+        _ib_os.remove(_a)
+    except OSError:
+        pass
+    __import__('moy_store').forget_bak(_a)
 else:
     _ib_mcarts.save_copy(_cp, ws.carts_root)
 ws.carts.rescan()
@@ -1675,8 +1663,8 @@ def _ib_own(title):
         d = _ms.cart_path(ws.carts_root, _ms.cart_folder(title, _ms.BUILTIN_NS))
         if _ms._cart_version(d) == int(e[1]):
             return int(e[1])
-        for f in ('/manifest.json', '/manifest.json.bak'):
-            _ms._remove(d + f)
+        _ms._remove(d + '/manifest.json')
+        __import__('moy_store').forget_bak(d + '/manifest.json')
         _ms.seed_packed([e], ws.carts_root)
         ws.carts.apply(ws.carts.store.call(lambda: _mc.catalogue(ws.carts_root)))
         return int(e[1])
@@ -1685,7 +1673,7 @@ _ib_own('Notes')
 
 _NOTES = [(NOTES_OWN, 1.0), ("_ib_desk()", 1.0), ("@run Notes", 4.0),
           ("ws._ib_last = ws.run.player.ns['prefs'].get('last')\n"
-           "ws.run.player.ns['_open'](ws._ib_note)\nws.mark_dirty()", 2.0)]
+           "ws.run.player.tree.act('open_name', ws._ib_note)\nws.mark_dirty()", 2.0)]
 _NOTES_OUT = ("_p = ws.run.player.ns['prefs']\n"
               "(_p.set('last', ws._ib_last) if ws._ib_last is not None else _p.clear('last'))")
 
@@ -1756,18 +1744,18 @@ def surfaces():
                                                     "type_fast": ("klmnopqrst", 20)},
         teardown="ws.block_ui.blk_kbd and ws.block_ui._blk_kbd_cancel()\nws.mark_dirty()"))
     s.append(Surface("Cart info", _ed(SCRATCH + " Blocks", "cards", "settings") + [
-        ("ws.cards_layer._open_meta()\nws.mark_dirty()", 2.0)],
+        ("ws.cards_layer.run('cart_info')", 2.0)],
         inputs=("type", "type_fast", "key_steps"), text={"type": ("Hello world", 10),
                                                          "type_fast": ("Hello again", 20)},
-        teardown="ws.cards_layer.prompt and ws.cards_layer._close_prompt()"))
+        teardown="ws.cards_layer.run('cancel')"))
     s.append(Surface("New script", _ed(SCRATCH + " Blocks", "cards", "settings") + [
-        ("ws.cards_layer._open_newf()\nws.mark_dirty()", 2.0)],
+        ("ws.cards_layer.run('new_script')", 2.0)],
         inputs=("type", "type_fast"), text={"type": ("helpers", 10),
                                             "type_fast": ("more_helpers", 20)},
-        teardown="ws.cards_layer.prompt and ws.cards_layer._close_prompt()"))
+        teardown="ws.cards_layer.run('cancel')"))
     s.append(Surface("Pause card", [("_ib_desk()", 1.0), ("@run Star Catcher", 4.0),
                                     ("ws.pause.show()\nws.mark_dirty()", 1.5)],
-                     "ws.pause.sel", inputs=("key_steps", "key_20"),
+                     "ws.pause.focused()", inputs=("key_steps", "key_20"),
                      teardown="ws.pause.open and ws.pause.close()\nws.spine.exit()"))
     s.append(Surface("Music steps", _ed(SCRATCH, "music", "sound"), axis="h",
                      keys=("right", "left"), rect=LEFT_PANE,
@@ -1785,14 +1773,15 @@ def surfaces():
     s.append(Surface("Map", _ed(SCRATCH, "map", "art"), rect=RIGHT_PANE,
                      inputs=("key_steps", "key_held", "key_20", "drag", "ball_slow")))
     s.append(Surface("Notes", _NOTES, "(lambda h: h.ed.top * 100000 + h.ed.row * 1000 + "
-                     "h.ed.col if h else -1)(ws.run.player.focus_editor)",
+                     "h.ed.col if h else -1)(ws.run.player.ns.get('ed'))",
                      inputs=("fling", "drag", "key_steps", "key_held", "type", "type_fast",
                              "type_line", "ball_slow"),
                      rect=(0.4, 0.2, 0.55, 0.6), teardown=_NOTES_OUT + "\nws.spine.exit()"))
     s.append(Surface("Text console", [("_ib_desk()", 1.0),
                                       ("ws.run_script('docs', ws._ib_script)", 4.0)],
-                     "ws.script_console.top", inputs=("fling", "drag", "type", "type_fast",
-                                                       "ball_slow"),
+                     "(lambda c, r: __import__('ui_draw').text_at(c._host, 'log', r[0] + 8, r[1] + 8)[0])"
+                     "(ws.script_console, ws.script_console._surface.content_rect())",
+                     inputs=("fling", "drag", "type", "type_fast", "ball_slow"),
                      teardown="ws.spine.exit()"))
     return s
 

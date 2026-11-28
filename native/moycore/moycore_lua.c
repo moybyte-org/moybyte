@@ -20,8 +20,8 @@
 #include "moycore_lua.h"
 #include "moycore_run.h"
 #include "moycore_superset.h"
-#if MOYCORE_UI
-#include "moycore_ui.h"
+#if MOYCORE_UITREE
+#include "moycore_uitree.h"
 #endif
 #include "moycore_scene.h"
 #include "moy_codec.h"
@@ -1482,8 +1482,8 @@ int moycore_lua_open(const struct moy_app_run *app, char *err, size_t n)
     // The layer glue's two natives, captured and cleared by the prelude.
     moycore_layers_open(RUN.L, &RUN.layers, &RUN.c.con);
     moycore_superset_open(RUN.L);
-#if MOYCORE_UI
-    moycore_ui_open(RUN.L);
+#if MOYCORE_UITREE
+    moycore_uitree_open(RUN.L);
 #endif
     media_open(RUN.L);
     if (moy_app_lua_open != NULL) moy_app_lua_open(RUN.L, app);
@@ -1507,6 +1507,17 @@ int moycore_lua_open(const struct moy_app_run *app, char *err, size_t n)
 int moycore_lua_exec(const char *src, size_t len, const char *name, char *err, size_t n)
 {
     if (luaL_loadbufferx(RUN.L, src, len, name, "t") != LUA_OK
+        || lua_pcall(RUN.L, 0, 0, 0) != LUA_OK) {
+        put_err(err, n, lua_tostring(RUN.L, -1));
+        lua_pop(RUN.L, 1);
+        return -1;
+    }
+    return 0;
+}
+
+int moycore_lua_exec_from(lua_Reader read, void *ud, const char *name, char *err, size_t n)
+{
+    if (lua_load(RUN.L, read, ud, name, "t") != LUA_OK
         || lua_pcall(RUN.L, 0, 0, 0) != LUA_OK) {
         put_err(err, n, lua_tostring(RUN.L, -1));
         lua_pop(RUN.L, 1);

@@ -1,0 +1,28 @@
+{
+ "surface": "update_sd",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:a",
+  "f:3",
+  "k:b"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "c49d918a265024655c363cf0f94cc0d36baf45ba21c8094baec248842ca0e642"
+  ],
+  [
+   "k:a",
+   "c60fadf7a1c2befa53a39513d46ad872bd1ef1d1ca03ab3db788efebe80e95c9"
+  ],
+  [
+   "f:3",
+   "8a4f91d53d007ca6c615248f2888234de962ba8b2b88ed9c0d49678a3188be01"
+  ],
+  [
+   "k:b",
+   "3d79a863ace7bf0d72c4de4ba90032d4ba6a44a4808cdefd6aa3c486c9d316d5"
+  ]
+ ]
+}

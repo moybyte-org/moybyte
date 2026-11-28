@@ -3,9 +3,10 @@
 #   update_status      the one /update document
 #   ConsoleUpdate      the /update backend on a board with glass
 #   ConsoleSystem      the console's Settings and badges for the page it serves
+#   StoreSystem        the same documents kept by a host with no console (a Zero)
 #   WebHost            the Settings contract over the kernel's webhost
 #   WebHost.poll       the C poll, its events, the parked request, the update
-#   WebHost.answer_vm  the routes the VM answers: /run, /update, /official, the system root
+#   WebHost.answer_vm  the routes the VM answers: /run, /update, /official, /wifi, the system root
 #   WebHost.browsers   the paired browsers (and WebHost.forget, one or all)
 #   make_webhost       the WebHost every board injects
 """Serve the moybyte web console FROM the console, over the device's own WiFi.
@@ -21,14 +22,19 @@ console behind it:
     GET  /update    this board's FIRMWARE state (#41/#53)               [sealed]
     POST /update    ask it to update                                    [sealed]
     GET  /official  where a list, install or removal of the carts of    [sealed]
-    POST /official  its shelves stands, and asking for one (a board with
-                    no screen, `web_addon.OfficialCarts`)                [sealed]
+    POST /official  its shelves stands, and asking for one (every board:
+                    `web_addon.OfficialCarts`, `console_official`)       [sealed]
+    GET  /wifi      a Zero's network, its saved networks by name and a  [sealed]
+    POST /wifi      scan; saving, forgetting or moving to one
+                    (`zero_wifi.ZeroWifi`, a host built with `wifi`)
     GET  /console.json  the console's portable Settings and its badges  [sealed]
     POST /sync      a batch for the system root, merged into them       [sealed]
 
-The last two are a host built with `system` (`ConsoleSystem`; the Zero has
-none, so its page keeps its Settings in the tab): the board is of record, and
-which keys a page may change is `moy_sync.SYSTEM_KEYS`.
+The last two are a host built with `system`: `ConsoleSystem` on a console,
+which re-applies what changed, and `StoreSystem` on a Zero, which only keeps
+it. The board is of record either way, so a page's theme and Settings come
+back on its next load, and which keys a page may change is
+`moy_sync.SYSTEM_KEYS`.
 
 The C parks such a request until `poll()` takes it, answers it here, and hands
 the response back; one nobody answers within the kernel's window (a VM gone
@@ -67,18 +73,27 @@ import moy_sync
 
 DEFAULT_PORT = 80
 
+# The live socket's hints (a Zero's, moy_net.live_hint), None on a board
+# without the socket.
+_HINT = getattr(moy_net, "live_hint", None)
+# ...whether the request the VM answers is that page's own, and its word
+# that the store's changes being made are that page's (moy_live_store_mine).
+_ASKED = getattr(moy_net, "web_live_asked", None)
+_MINE = getattr(moy_net, "live_mine", None)
+
 # The answer a board with no updatable firmware answers /update with: 503
 # means "a board, but nothing to update", where a 404 means "not a board".
 NO_UPDATER = '{"error":"no updater"}'
 
-# An official cart's install per poll on a board with no screen: the loop's
-# other duty is serving, so a request waits at most this behind it.
+# An official cart's install per poll: the loop's other duty is serving, so
+# a request waits at most this behind it.
 OFFICIAL_SLICE_MS = 40
 
 # The kernel's events (moy_net.h's MOY_WEB_EV_*).
 EV_SHELF = 1
 EV_STOPPED = 2
 EV_PAIRED = 4
+EV_PASSWORD = 8
 
 
 def _kinds():
@@ -286,6 +301,56 @@ class ConsoleSystem:
         return applied, errors
 
 
+class StoreSystem:
+    """The system root of a host with no console (a Zero): the Settings and
+    badges a page sends, kept in the store's `system/settings` beside the
+    carts and pulled back by the next page, applied to nothing.
+
+    The file is the record and no rows outlive a request: each pull and
+    batch reads it into rows of its own and frees them before it answers.
+    Rows a host kept would be blocks made mid-session and remade as a page
+    changes them, which on a board with one small heap (the C3) are the
+    islands that split its free RAM. A host that runs app services
+    (device/zero_svc.py) hands its `rows` instead, the kernel's, made at its
+    start: the services' prefs live in them, and a page's batch and a
+    service's write then have one writer."""
+
+    def __init__(self, carts_root, rows=None):
+        self.carts_root = carts_root
+        self._rx = moy_sync.SystemReceiver()
+        self.rows = rows
+
+    def _rows(self):
+        if self.rows is not None:
+            return self.rows
+        import moy_carts
+        import moy_spine
+        root = self.carts_root
+        rows = moy_spine.Settings(lambda text: moy_carts.save_system(text, root) or True)
+        rows.adopt(moy_carts.load_system(root))
+        return rows
+
+    def _done(self, rows):
+        if rows is not self.rows:
+            rows.__del__()
+
+    def pull(self):
+        rows = self._rows()
+        try:
+            return moy_sync.system_pull(rows)
+        finally:
+            self._done(rows)
+
+    def apply(self, ops):
+        """(applied, [(index, reason)]) of one batch's ops."""
+        rows = self._rows()
+        try:
+            applied, errors, _changed = self._rx.apply(ops, rows, self.carts_root)
+        finally:
+            self._done(rows)
+        return applied, errors
+
+
 class WebHost:
     """The Settings contract (`.serving`, `.joining`, `.closing`, `.start()`,
     `.stop()`, `.url()`, `.error`) over the kernel's web-console switch
@@ -311,7 +376,8 @@ class WebHost:
                  auth=None, on_sync=None, auth_source=None,
                  on_run=None, update=None, on_stop=None, files_root=None,
                  kinds=None, dial=None, on_serving=None, on_failed=None,
-                 system=None, on_paired=None, apps_root=None, official=None):
+                 system=None, on_paired=None, apps_root=None, official=None,
+                 on_password=None, wifi=None):
         self.port = DEFAULT_PORT if port is None else port
         self.carts_root = carts_root
         self.files_root = (moy_sync.files_root(carts_root)
@@ -322,10 +388,14 @@ class WebHost:
         self.auth = auth
         self._auth_source = auth_source
         self.on_paired = on_paired
+        self.on_password = on_password
         self.on_sync = on_sync
         self.on_run = on_run
         self.update = update
         self.official = official
+        self.wifi = wifi
+        self._went = {}                  # a backend's last step did work (_stepped)
+        self._mine = False               # the official request in hand is the socket page's
         self.system = system
         self.on_stop = on_stop
         self.on_serving = on_serving
@@ -373,6 +443,8 @@ class WebHost:
         out = self.DEFER
         if self.official is not None:
             out += ("/official",)
+        if self.wifi is not None:
+            out += ("/wifi",)
         if self.system is not None:
             out += (moy_sync.SYSTEM_PULL,)
         return out
@@ -428,10 +500,14 @@ class WebHost:
 
     def source_note(self):
         """One line naming the bundle this board serves: the browser console
-        add-on cart that fits this image, or why there is none."""
+        add-on cart that fits this image, the loader of an online console
+        (moy_page.h, THE LOADER), or why there is neither."""
         stamp = baked_stamp()
         if stamp:
             return "serving the browser console add-on (%s)" % stamp
+        online = getattr(moy_net, "page_online", None)
+        if online is not None and online():
+            return "serving the online browser console's loader"
         why = getattr(moy_net, "page_why", None)
         return "serving no browser console -- %s" % (
             (why() if why is not None else None) or "this image names none")
@@ -470,6 +546,11 @@ class WebHost:
                 self.on_paired()
             except Exception as exc:     # noqa: BLE001 -- a hook is never fatal
                 print("WEBHOST on_paired:", exc)
+        if ev & EV_PASSWORD and self.on_password is not None:
+            try:
+                self.on_password()
+            except Exception as exc:     # noqa: BLE001
+                print("WEBHOST on_password:", exc)
         try:
             req = moy_net.web_take()
         except MemoryError:
@@ -483,25 +564,59 @@ class WebHost:
             try:
                 resp = self.answer_vm(req[0], req[1], req[2])
             except Exception as exc:     # noqa: BLE001 -- never fail the request
-                print("WEB ERR %s: %s" % (type(exc).__name__, exc))
+                if isinstance(exc, MemoryError):
+                    import cart_index
+                    print("WEB ERR MemoryError: %s %s at %s" % (req[0], req[1],
+                                                                cart_index.where(exc)))
+                else:
+                    print("WEB ERR %s: %s" % (type(exc).__name__, exc))
                 resp = http_response(500, '{"error":"server"}')
             moy_net.web_answer(resp or http_response(
                 404, "not found", "text/plain; charset=utf-8"))
+        # A backend that stepped changed what its route answers, and so did
+        # one that just stopped (it waits on the page, or it is done): the
+        # live socket's page is told (moy_net.live_hint, native/moy_net/
+        # moy_live.c's THE HINTS) and asks it then, not on a clock.
         u = self.update
         if u is not None:
             try:
-                if u.step():
+                if self._stepped("u", u.step()):
                     did = True
             except Exception as exc:     # noqa: BLE001 -- never break a frame
                 print("UPDATE ERR %s: %s" % (type(exc).__name__, exc))
         o = self.official
-        if o is not None and o.busy():
+        if o is not None and (o.busy() or self._went.get("o")):
+            # An install or a removal the socket's page asked for changes the
+            # store as its own sync does: no news to it (it pulls that cart
+            # itself), and hinted 's' to it when another page asked.
+            mine = self._mine and _MINE is not None
+            if mine:
+                _MINE(1)
             try:
-                if o.step(OFFICIAL_SLICE_MS):
+                if self._stepped("o", o.busy() and o.step(OFFICIAL_SLICE_MS)):
                     did = True
             except Exception as exc:     # noqa: BLE001 -- never break a frame
                 print("OFFICIAL ERR %s: %s" % (type(exc).__name__, exc))
+            finally:
+                if mine:
+                    _MINE(0)
+        w = self.wifi
+        if w is not None and (w.busy() or self._went.get("w")):
+            try:
+                if self._stepped("w", w.busy() and w.step()):
+                    did = True
+            except Exception as exc:     # noqa: BLE001 -- never break a frame
+                print("WIFI ERR %s: %s" % (type(exc).__name__, exc))
         return did
+
+    def _stepped(self, topic, went, say=None):
+        """`went` (a backend's step did work), hinted to the live socket's
+        page as `say` (default `topic`) when it did and once when it stopped."""
+        went = bool(went)
+        if (went or self._went.get(topic)) and _HINT is not None:
+            _HINT(say or topic)
+        self._went[topic] = went
+        return went
 
     service = poll
 
@@ -617,6 +732,8 @@ class WebHost:
             return self._update(target, body if method == "POST" else None)
         if path == "/official" and self.official is not None:
             return self._official(body if method == "POST" else None)
+        if path == "/wifi" and self.wifi is not None:
+            return self._wifi(body if method == "POST" else None)
         if self.system is not None:
             if path == moy_sync.SYSTEM_PULL and method == "GET":
                 return self._console(target)
@@ -672,8 +789,8 @@ class WebHost:
         return http_response(200, _json.dumps({"run": title}))
 
     def _official(self, body):
-        """The official carts' endpoint (web_addon.OfficialCarts, a board
-        with no screen); `body` is None on the GET. A POST only queues
+        """The official carts' endpoint (web_addon.OfficialCarts); `body` is
+        None on the GET. A POST only queues
         `{"action", "folder", ...}` (OfficialCarts.request); the work is the
         poll's slice, and a GET reads where it stands."""
         o = self.official
@@ -688,7 +805,26 @@ class WebHost:
         except (ValueError, AttributeError):
             return http_response(400, '{"error":"bad json"}')
         ok, msg = o.request(action, folder, sent)
+        if ok and action in ("install", "agree", "remove"):
+            self._mine = bool(_ASKED is not None and _ASKED())
         return http_response(200 if ok else 409, o.answer(ok, msg))
+
+    def _wifi(self, body):
+        """A Zero's Wi-Fi (zero_wifi.ZeroWifi); `body` is None on the GET.
+        A POST only asks, and is answered with the document; the scan and a
+        switch are the poll's slices."""
+        w = self.wifi
+        if body is None:
+            return http_response(200, w.answer())
+        try:
+            if isinstance(body, bytes):
+                body = body.decode("utf-8")
+            sent = _json.loads(body or "{}")
+            sent.get("action")
+        except (ValueError, AttributeError):
+            return http_response(400, '{"error":"bad json"}')
+        ok, msg = w.request(sent)
+        return http_response(200 if ok else 409, w.answer(ok, msg))
 
     def _update(self, target, body):
         """The firmware endpoint (#41/#53); `body` is None on the GET. Both
@@ -726,6 +862,13 @@ def _system_dir(ws):
     return ssh_service.system_dir(ws)
 
 
+def _ssh_start(ws):
+    """A claim set the password behind the VM: the SSH server serves now,
+    as `passwd` starts it."""
+    import ssh_service
+    ssh_service.start(ws)
+
+
 def make_webhost(ws, carts_root, autoconnect=None, with_sd=None, port=None):
     """The WebHost every board injects -- built once, here, so no board is
     left without the web console by a per-board injection nobody wrote.
@@ -747,7 +890,33 @@ def make_webhost(ws, carts_root, autoconnect=None, with_sd=None, port=None):
                    on_serving=lambda: ws.web.on_serving(),
                    on_failed=lambda: ws.web.on_failed(),
                    on_paired=lambda: ws.web.on_paired(),
-                   update=ConsoleUpdate(ws), system=ConsoleSystem(ws))
+                   on_password=lambda: _ssh_start(ws),
+                   update=ConsoleUpdate(ws), system=ConsoleSystem(ws),
+                   official=console_official(ws))
+
+
+def console_official(ws):
+    """`/official` on a console with glass: the page it serves lists the
+    console's shelves and asks it to install or remove a cart, which it
+    does in its own store through the install role Get Carts uses
+    (shell_servers.ShellInstall), as a Zero does (zero_host.make_official).
+    The glass parks while the web console serves, so the page's ask is the
+    store's one writer. Its own release's index is `ws.cart_own`, its add-on
+    step (`ws.addon`) holds a request back, and its password (ssh_service)
+    gates an unreviewed Python cart. None where the image has no install."""
+    try:
+        import ssh_service
+        import web_addon
+        from shell_servers import ShellInstall
+        addon = getattr(ws, "addon", None)
+        return web_addon.OfficialCarts(
+            ShellInstall(ws), lambda: getattr(ws, "cart_own", None),
+            busy=None if addon is None else addon.busy,
+            locked=lambda: ssh_service.is_set(ws),
+            unlock=lambda pw: ssh_service.is_password(ws, pw))
+    except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
+        print("official carts unavailable:", exc)
+        return None
 
 
 def dial_saved(wifi):

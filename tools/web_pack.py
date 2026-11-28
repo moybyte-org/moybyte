@@ -7,11 +7,15 @@
 #   publish_cart     the add-on cart for a page, packed beside it
 #   index_entry      its entry in the board's index
 #   official_carts   the seed carts a release publishes: all but the test fixtures
+#   shelf_files      the files beside an index its official entries name, which os.moybyte.com mirrors
 #   built_seed       a compiled seed cart built from its source, for its entry
 #   board_modules    a board build's native modules of the official compiled carts
 #   collected_modules the modules the boards of one run built, per cart
 #   official_entries every official cart as an entry of the release
-#   index_doc        the board's index: the official entries, this add-on, then every earlier add-on
+#   official_assets  the official carts' assets no index references
+#   addon_assets     the add-on carts no index references
+#   console_online   whether a board's browser console is online, its add-on its owner's choice
+#   index_doc        the board's index: the official entries, this add-on, then the earlier add-ons it keeps
 #   publish_addon    the carts, their licence and the board's index, in one folder
 """The browser console add-on and the official carts, as a release and a LAN
 mirror publish them.
@@ -22,8 +26,13 @@ not part of the firmware: every board's build writes the console as
 the image carries only the sha256 of the pack's body, the page it fits.
 
 Beside every payload, whether or not any console has the add-on installed:
-    moybyte_web-<digest>.moy.zip   the add-on cart, one per page, kept for the
-                                   images that still name it: the folder
+    moybyte_web-<digest>.moy.zip   the add-on cart, one per page, kept while
+                                   an index names it (the beta's go once none
+                                   does and the pack store no longer serves
+                                   them: addon_assets, the publisher's
+                                   prune_carts), and read by the pack store
+                                   by its name whether an index names it or
+                                   not: the folder
                                    web_console_<12 hex>.moy, holding manifest.json
                                    (moybyte.fits: the digest), the pack and its
                                    licence
@@ -36,11 +45,15 @@ Beside every payload, whether or not any console has the add-on installed:
                                    indexes reference, now and before this
                                    publish (official_assets, the publisher's
                                    prune_carts)
-    carts-<board>.json             an index in moy-spec's format (cartindex.py,
-                                   version 1): an entry per official cart of
-                                   THIS build, then one per add-on ever published
-                                   for the board, newest first, each naming
-                                   its page's digest in moybyte.fits; signed as
+    carts-<board>.json             an index in the store's format (version 1,
+                                   runtime/carts/cart_index.py): an entry per
+                                   official cart of THIS build, naming its API
+                                   level in moybyte.api, then one per add-on
+                                   published for the board, newest first, each
+                                   naming its page's digest in moybyte.fits, as
+                                   many as INDEX_BUDGET holds (index_doc; the
+                                   publisher's addon_keep drops the beta's
+                                   older than the pack store keeps); signed as
                                    a carts index is when the key is there
     moybyte_web-licence.md         the licence the entries name
 An official compiled cart carries its source alone. A release builds its
@@ -57,12 +70,12 @@ running image names. An index lists an id once, so each add-on entry's id
 carries its digest's first 12 hex (cart_id).
 
 An official entry is the seed cart of the build that published it: an app is
-Python against the shell's own API, so it belongs to its firmware, and
-`moybyte.fits` names that build's page as the add-on's does, which is how a
-console lists only its own release's (cart_index.fits_here; the digest is the
-web bundle's, which carries the shell and the seed carts). The index keeps no
-earlier build's: a console a step behind lists none of them and keeps the
-ones its image seeds. `moybyte.core` marks the ones a console never removes
+Python against the shell's own API, so its `moybyte.api` is that build's
+console API level (moy_store_base.API_LEVEL, docs/app_api_v1.md "The API
+level"). A console at that level or above lists it and can get it; one below
+lists it as needing a newer firmware (cart_index.newer_why). The add-on alone
+is gated on its page's digest, which is identity: the webhost serves only the
+page its image names. The index keeps no earlier build's official carts. `moybyte.core` marks the ones a console never removes
 (moy_seed.CORE). A test fixture (`"moybyte": {"fixture": true}`,
 gen_device_carts.is_fixture: Bench and the others the perf ledger, the
 on-glass suites and the tests run) is seeded on the host alone and is no
@@ -86,6 +99,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board_config  # noqa: E402
 import gen_device_carts  # noqa: E402
 import gen_web_blob as gwb  # noqa: E402
+from runtime.carts.cart_index import INDEX_LIMIT  # noqa: E402
+from runtime.moy_store_base import API_LEVEL, api_above, api_of  # noqa: E402
+from tools import wasm_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACK_FILE = "moybyte_web.pack"     # the build's pack beside its image, and in the cart
@@ -95,6 +111,10 @@ CART_TITLE = "Browser console"
 CART_RUNTIME = "web"
 CART_NAME = "moybyte_web-%s.moy.zip"
 INDEX_NAME = "carts-%s.json"
+# The unsigned index's ceiling: the oldest add-on entries go first to keep it
+# under it, a quarter of the limit a console reads an index whole within left
+# for the signature and the official carts a later build adds.
+INDEX_BUDGET = INDEX_LIMIT * 3 // 4
 LICENCE_NAME = "moybyte_web-licence.md"
 LICENCE_SRC = os.path.join(ROOT, "LICENSES", "FSL-1.1-MIT.md")
 LICENCE = {"spdx": "FSL-1.1-MIT", "name": "Functional Source License, Version 1.1, MIT Future License"}
@@ -104,6 +124,7 @@ SEED_NAME = "%s-%s.zip"            # cart id, the zip's first ID_HEX hex
 COVER_NAME = "%s-%s.png"
 SEED_SKIP = ("thumbs", "__pycache__")
 # A seed cart's zip or cover by its name: an id with a namespace, the digest.
+ADDON_ASSET = re.compile(r"^moybyte_web-[0-9a-f]{64}\.moy\.zip$")   # CART_NAME's
 OFFICIAL_ASSET = re.compile(r"^[a-z0-9_]+\.[A-Za-z0-9_.]+-[0-9a-f]{%d}\.(zip|png)$" % ID_HEX)
 LISTING = ("description", "genre", "tags")
 
@@ -216,7 +237,9 @@ def seed_files(src):
     return out
 
 
-BOARD_CHIPS = ("esp32s3", "esp32p4")
+# The chips a console ships on: the ones a board's AOT module is keyed for
+# (native/moy_wasm/moy_wasm_key.h), the host left out.
+BOARD_CHIPS = tuple(wasm_module.targets())
 NATIVE_ASSET = "%s--%s"            # cart id, its module's file in the cart
 NATIVE_FILE = re.compile(r"^(?P<cid>[^/]+)--(?P<file>[A-Za-z0-9_]+\.(?P<chip>%s)\.elf)$"
                          % "|".join(BOARD_CHIPS))
@@ -348,13 +371,17 @@ def _file_sha(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def seed_entry(src, digest, folder, core=(), modules=None):
-    """The official entry of the seed cart folder `src` for the page
-    `digest`, its zip and its cover written into `folder` (a name already
-    there is the same bytes, by its digest). `core` is moy_seed.CORE;
-    `modules` is collected_modules' answer, or None (built_seed)."""
+def seed_entry(src, folder, core=(), modules=None):
+    """The official entry of the seed cart folder `src`, its zip and its
+    cover written into `folder` (a name already there is the same bytes, by
+    its digest). `core` is moy_seed.CORE; `modules` is collected_modules'
+    answer, or None (built_seed). Its `moybyte.api` is this build's
+    API_LEVEL; a seed cart naming a higher one is a PageError."""
     man = _seed_manifest(src)
     cid = man["id"]
+    if api_above(api_of(man)) is not None:
+        raise PageError("%s needs API level %d and this build is at %d"
+                        % (cid, api_of(man), API_LEVEL))
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         files = seed_files(built_seed(src, os.path.join(tmp, cid + ".moy"),
@@ -376,7 +403,7 @@ def seed_entry(src, digest, folder, core=(), modules=None):
         "licence": dict(LICENCE, url=LICENCE_NAME, **licence),
         "assets": [dict(name=name, url=name, files={fn: _sized(b) for fn, b in files.items()},
                         **_sized(data))],
-        "moybyte": {"fits": digest, "core": cid in core},
+        "moybyte": {"api": API_LEVEL, "core": cid in core},
     }
     for key in LISTING:
         if man.get(key):
@@ -416,13 +443,13 @@ def official_carts(seeds=SEED_DIR):
     return out
 
 
-def official_entries(digest, folder, seeds=SEED_DIR, modules=None):
+def official_entries(folder, seeds=SEED_DIR, modules=None):
     """The official entry of every official cart under `seeds`
-    (official_carts) for the page `digest`, in folder order, their zips and
-    covers written into `folder` (which holds the licence already), a
-    compiled one's native modules `modules` (seed_entry)."""
+    (official_carts), in folder order, their zips and covers written into
+    `folder` (which holds the licence already), a compiled one's native
+    modules `modules` (seed_entry)."""
     core = board_config.core_carts()
-    return [seed_entry(os.path.join(seeds, n), digest, folder, core, modules)
+    return [seed_entry(os.path.join(seeds, n), folder, core, modules)
             for n in official_carts(seeds)]
 
 
@@ -484,42 +511,108 @@ def referenced(data):
     return out
 
 
-def official_assets(names, indexes):
-    """The official carts' zips and covers among the release asset `names`
-    that none of the `indexes` (their bytes) references: what a release can
-    delete. Raises ValueError when one of them is not an index, which keeps
-    unknown what it references."""
+def shelf_files(data):
+    """{name: its reference} of every file beside it that an official entry
+    of the index `data` (its bytes, signed or not) names -- each cart's zip,
+    its cover and its licence, each reference holding the file's size and
+    sha256. An add-on entry's cart is left out, and so is a name that is
+    not one file beside the index. {} for a document that is not an index."""
+    out = {}
+    for c in (_index_carts(data) if data else None) or ():
+        if not isinstance(c, dict) or c.get("runtime") == CART_RUNTIME:
+            continue
+        refs = [a for a in c.get("assets") or () if isinstance(a, dict)]
+        refs += [r for r in (c.get("cover"), c.get("licence")) if isinstance(r, dict)]
+        for r in refs:
+            name = r.get("url")
+            if (isinstance(name, str) and name and "/" not in name and "\\" not in name
+                    and ":" not in name and not name.startswith(".")):
+                out[name] = r
+    return out
+
+
+def _unreferenced(pattern, names, indexes):
     keep = set()
     for data in indexes:
         refs = referenced(data)
         if refs is None:
             raise ValueError("an index that is not one")
         keep |= refs
-    return sorted(n for n in names if OFFICIAL_ASSET.match(n) and n not in keep)
+    return sorted(n for n in names if pattern.match(n) and n not in keep)
 
 
-def index_doc(board, entry, earlier=None, official=()):
+def official_assets(names, indexes):
+    """The official carts' zips and covers among the release asset `names`
+    that none of the `indexes` (their bytes) references: what a release can
+    delete. Raises ValueError when one of them is not an index, which keeps
+    unknown what it references."""
+    return _unreferenced(OFFICIAL_ASSET, names, indexes)
+
+
+def addon_assets(names, indexes):
+    """The add-on carts among the release asset `names` that none of the
+    `indexes` (their bytes) references, raising as official_assets does."""
+    return _unreferenced(ADDON_ASSET, names, indexes)
+
+
+def console_online(board, root=ROOT):
+    """True where the board whose board.toml's `[board] ota` is `board`
+    declares its browser console online (`[web] console`,
+    board_config.web_console): its consoles install the add-on only where
+    their owner asks for it (zero_offline.Offline), and its loader reads the
+    pack from the pack store, which takes it from the add-on cart by the
+    cart's name (tools/pack_store.py)."""
+    firmware = os.path.join(root, "firmware")
+    for name in sorted(os.listdir(firmware)):
+        d = os.path.join(firmware, name)
+        if (os.path.exists(os.path.join(d, "board.toml"))
+                and board_config.load(d).get("board", {}).get("ota") == board):
+            return board_config.web_console(d) == "online"
+    return False
+
+
+def index_doc(board, entry, earlier=None, official=(), keep=None):
     """The bytes of `carts-<board>.json`: the `official` entries (this
-    build's official carts), the add-on `entry`, then every add-on entry of the
-    board's earlier index (`earlier`, its bytes) for another page, so a
-    console a step behind its channel still finds the add-on its image fits."""
-    carts = list(official) + [entry] + [
-        c for c in earlier_entries(earlier)
-        if c["moybyte"]["fits"] != entry["moybyte"]["fits"]]
-    doc = {"version": 1, "name": "Moybyte %s" % board,
-           "home": "https://github.com/moybyte-org/moybyte", "carts": carts}
-    return json.dumps(doc, indent=2, sort_keys=True).encode() + b"\n"
+    build's official carts), the add-on `entry` (None: no add-on entry, this
+    one or an earlier one), then the add-on entries of
+    the board's earlier index (`earlier`, its bytes) for another page, so a
+    console a step behind its channel still finds the add-on its image fits:
+    those `keep` (a predicate on an entry; None: all) answers true for, the
+    newest of them that keep the document within INDEX_BUDGET."""
+    if entry is None:
+        head, older = list(official), []
+    else:
+        head = list(official) + [entry]
+        older = [c for c in earlier_entries(earlier)
+                 if c["moybyte"]["fits"] != entry["moybyte"]["fits"]
+                 and (keep is None or keep(c))]
+
+    def doc(n):
+        d = {"version": 1, "name": "Moybyte %s" % board,
+             "home": "https://github.com/moybyte-org/moybyte", "carts": head + older[:n]}
+        return json.dumps(d, indent=2, sort_keys=True).encode() + b"\n"
+    lo, hi = 0, len(older)          # the most entries that fit: its size grows with n
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if len(doc(mid)) <= INDEX_BUDGET:
+            lo = mid
+        else:
+            hi = mid - 1
+    return doc(lo)
 
 
 def publish_addon(page, folder, board, version, key_pem=None, earlier=None,
-                  seeds=SEED_DIR, modules=None):
+                  seeds=SEED_DIR, modules=None, keep=None):
     """Everything a console installs the add-on and the official carts from,
     into `folder`: the page's cart, every official cart under `seeds`
     (None: none), a compiled one with the native modules `modules`
     (collected_modules' answer; None builds them here, built_seed), the
     licence and `carts-<board>.json` over the board's `earlier`
-    index (its bytes; None reads the one already in `folder`), signed with
-    `key_pem` when given. Returns {"cart", "index", "official"}: the add-on's
+    index (its bytes; None reads the one already in `folder`), the earlier
+    add-ons `keep` answers true for (index_doc), signed with `key_pem` when
+    given; the index of a board whose console is online (console_online)
+    names it too, for a console whose owner asks for its own copy
+    ("Works offline", zero_offline.Offline). Returns {"cart", "index", "official"}: the add-on's
     and the index's names, and the official entries' count."""
     index = INDEX_NAME % board
     path = os.path.join(folder, index)
@@ -528,9 +621,9 @@ def publish_addon(page, folder, board, version, key_pem=None, earlier=None,
             earlier = f.read()
     shutil.copyfile(LICENCE_SRC, os.path.join(folder, LICENCE_NAME))
     cart = publish_cart(page, folder)
-    official = official_entries(page[1], folder, seeds, modules) if seeds else []
-    doc = index_doc(board, index_entry(page[1], version, cart, folder), earlier,
-                    official)
+    official = official_entries(folder, seeds, modules) if seeds else []
+    entry = index_entry(page[1], version, cart, folder)
+    doc = index_doc(board, entry, earlier, official, keep)
     if key_pem:
         import ota_sign
         doc = ota_sign.sign_index(doc, key_pem)

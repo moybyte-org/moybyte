@@ -18,9 +18,14 @@
 #include "moy_ui.h"
 
 static moy_ui_depth_t s_depth;
+static uint8_t s_render = 1;            // render.scale: glass pixels a desk pixel
 
 const moy_ui_depth_t *moy_ui_depth(void) {
     return &s_depth;
+}
+
+int moy_ui_render_scale(void) {
+    return s_render;
 }
 
 static int leaf_of(const char *name) {
@@ -227,9 +232,7 @@ static void moy_ui_depth_use_w(const char *name, size_t n, int light) {
 }
 
 void moy_ui_depth_use(const char *name, size_t n, int light) {
-    moy_ui_theme_write(1);
     moy_ui_depth_use_w(name, n, light);
-    moy_ui_theme_write(0);
 }
 
 static void depth_of(moy_ui_depth_t *d, moy_theme_look_t *lk, const char *name, size_t n,
@@ -244,6 +247,7 @@ static void depth_of(moy_ui_depth_t *d, moy_theme_look_t *lk, const char *name, 
     d->key_r = (uint8_t)num(leaf(lk, "key_r"), 10);
     d->corners = (uint8_t)num(leaf(lk, "win_corners"), 15);
     d->stepped = num(leaf(lk, "render.shapes"), 0) == 1;
+    s_render = num(leaf(lk, "render.scale"), 1) == 2 ? 2 : 1;
     d->edges = (uint8_t)num(leaf(lk, "edges"), 0);
     int kind = num(leaf(lk, "shadow.kind"), 0);
     int32_t c = leaf(lk, "shadow.c");
@@ -298,6 +302,11 @@ static void depth_of(moy_ui_depth_t *d, moy_theme_look_t *lk, const char *name, 
     d->tile_fill = paint_leaf(lk, "tile_fill");
     d->tile_line_w = whole(lk, "tile_outline.w", 0);
     d->tile_line_c = leaf(lk, "tile_outline.c");
+    d->label_ink = leaf(lk, "label.ink");
+    d->label_sh_c = leaf(lk, "label.shadow.c");
+    d->label_sh_a = (int16_t)((num(leaf(lk, "label.shadow.alpha"), 100) * 255 + 50) / 100);
+    d->label_sh_dx = (int8_t)num(leaf(lk, "label.shadow.dx"), 1);
+    d->label_sh_dy = (int8_t)num(leaf(lk, "label.shadow.dy"), 1);
     d->sys_line_w = whole(lk, "bar.sys_line.w", 0);
     d->sys_line_c = leaf(lk, "bar.sys_line.c");
 }
@@ -374,6 +383,14 @@ static void open_dd(const moy_ui_sink_t *s, dd_t *d, int crossing) {
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
     d->look = s->look;
+}
+
+// A focus mark drawn where it shows: one under an empty clip (a card
+// measuring where it puts its picture) draws nothing and is not counted.
+static void count_mark(const dd_t *d) {
+    if (d->t.cx0 < d->t.cx1 && d->t.cy0 < d->t.cy1) {
+        __atomic_fetch_add(&s_marks_drawn, 1u, __ATOMIC_RELAXED);
+    }
 }
 
 static uint16_t tok(const dd_t *d, int token) {
@@ -476,19 +493,15 @@ static int header_paint(const dd_t *d, int active, moy_shape_paint_t *p) {
     }
 }
 
-int moy_ui_depth_title_ink(int active) {
-    if (!active) {
-        return MOY_UI_T_CHROME_INK_DIM;
-    }
-    return s_depth.header == MOY_UI_HEAD_FILL ? MOY_UI_T_VALUE_INK : MOY_UI_T_CHROME_INK;
-}
-
 // The frame's body in `mask`: the header with the top corners (a focused
 // `bar` header's value bar across its top rows), the sides and foot with the
 // bottom ones (the content's rect left alone: in from each side by the foot
 // under `matte`), the ring and the rule.
+static void tint(const dd_t *d, int x, int y, int w, int h, int r, uint16_t c, int alpha,
+                 const moy_shape_hole_t *hole);
+
 static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int mask,
-                       int matte) {
+                       int matte, int wash) {
     const moy_ui_depth_t *dp = &s_depth;
     int g[MOY_UI_GEOM];
     moy_ui_frame_geom(w.w, w.h, th, active, MOY_UI_UNDER_FULL, g);
@@ -527,6 +540,15 @@ static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int ma
                                     w.h - 2 - th - foot, 0};
         rrect(d, w.x, w.y + th + 1, w.w, w.h - th - 1, r, cn & (MOY_SHAPE_BL | MOY_SHAPE_BR), st,
               mask, &body, 0, 0, -1, &content);
+        if (wash) {
+            // the scrim over the body as over the content: its rect run on
+            // above the body's rows by the radius, cut back to them, so only
+            // its foot's corners round, as the body's do
+            dd_t k = rows_of(d, w.y + th + 1, w.y + w.h);
+            int wr = (cn & (MOY_SHAPE_BL | MOY_SHAPE_BR)) ? r : 0;
+            uint16_t sc = is_set(s_scrim_c) ? val(d, s_scrim_c) : moy_shape_wire(0);
+            tint(&k, w.x, w.y + th + 1 - wr, w.w, w.h - th - 1 + wr, wr, sc, s_scrim_a, &content);
+        }
     }
     if (line > 0) {
         rrect(d, w.x, w.y, w.w, w.h, r, cn, st, mask, NULL, line, hi, dp->edges == 1 ? lo : -1,
@@ -540,10 +562,11 @@ static void frame_body(const dd_t *d, moy_ui_box_t w, int th, int active, int ma
     }
 }
 
-void moy_ui_depth_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active, int matte) {
+void moy_ui_depth_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active, int matte,
+                        int wash) {
     dd_t d;
     open_dd(s, &d, 0);
-    frame_body(&d, w, th, active, MOY_SHAPE_INNER, matte);
+    frame_body(&d, w, th, active, MOY_SHAPE_INNER, matte, wash);
 }
 
 // `src`: a fill the shadow lays as it draws (moy_shape_shadow_fill), laid
@@ -561,7 +584,7 @@ static void under(const dd_t *d, moy_ui_box_t w, int th, int active, int mode,
         moy_shape_shadow_fill(src, outer, inner);
     }
     moy_shape_shadow_fill_end(&d->t);
-    frame_body(d, w, th, active, MOY_SHAPE_FRINGE, 0);
+    frame_body(d, w, th, active, MOY_SHAPE_FRINGE, 0, 0);
 }
 
 int moy_ui_frame_under(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active, int mode) {
@@ -958,7 +981,7 @@ int moy_ui_focus_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int
             }
             km_draw(&d, &ring, x, y, w, h, r, 0, f, km_ci(&d, cm, -1), 255);
             if (flags & MOY_UI_MARK_COUNT) {
-                __atomic_fetch_add(&s_marks_drawn, 1u, __ATOMIC_RELAXED);
+                count_mark(&d);
             }
         }
         return MOY_UI_OK;
@@ -975,7 +998,7 @@ int moy_ui_focus_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int
             }
         } else {
             if (!(flags & (MOY_UI_MARK_AGAIN | MOY_UI_MARK_SELECTED))) {
-                __atomic_fetch_add(&s_marks_drawn, 1u, __ATOMIC_RELAXED);
+                count_mark(&d);
             }
             tint(&d, x, y, w, h, r, c, m->plate_alpha, NULL);
         }
@@ -1011,7 +1034,7 @@ int moy_ui_focus_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int
         return MOY_UI_OK;
     }
     if (!(flags & (MOY_UI_MARK_AGAIN | MOY_UI_MARK_SELECTED))) {
-        __atomic_fetch_add(&s_marks_drawn, 1u, __ATOMIC_RELAXED);
+        count_mark(&d);
     }
     int under = both && on->mark == MOY_UI_MK_FILL ? km_ci(&d, on, -1) : -1;
     int ci = km_ci(&d, k, under);
@@ -1260,18 +1283,6 @@ int moy_ui_bar_tile(const moy_ui_sink_t *s, moy_ui_box_t b, int32_t fill) {
               dp->tile_line_w, val(&d, dp->tile_line_c), -1, NULL);
     }
     return 1;
-}
-
-int moy_ui_recs_depth(moy_ui_rec_t *r) {
-    moy_ui_rec_t v[] = {
-        {&s_depth, NULL, sizeof(s_depth)}, {s_paint, NULL, sizeof(s_paint)},
-        {&s_paints, NULL, sizeof(s_paints)}, {&s_marks, NULL, sizeof(s_marks)},
-        {NULL, (void **)&s_km, sizeof(kmarks_t)}, {&s_keycap, NULL, sizeof(s_keycap)},
-        {&s_display, NULL, sizeof(s_display)}, {&s_scrim_c, NULL, sizeof(s_scrim_c)},
-        {&s_scrim_a, NULL, sizeof(s_scrim_a)},
-    };
-    memcpy(r, v, sizeof(v));
-    return (int)(sizeof(v) / sizeof(v[0]));
 }
 
 void moy_ui_theme_pal(uint16_t out[MOY_THEME_BLOCK]) {

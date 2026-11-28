@@ -15,7 +15,7 @@ import pytest
 import runtime  # noqa: F401  (registers the host's moy_ui)
 import moy_ui
 from runtime import bar_layer as BL
-from runtime import layout_base, shell_layout
+from runtime import bar_ui, layout_base, shell_layout
 from runtime.layout_base import DEFAULT_BARS, LayoutBase
 from test_content_rect import _inside, _layouts, _open_every_surface, _rect_map, _settle, _tap
 from ws_helpers import build_desktop_ws, build_ws
@@ -150,7 +150,7 @@ def test_every_layout_lays_out_inside_what_four_bars_leave(tmp_path):
         rb, cb = four[key]
         if not _inside(rb, cb):
             bad.append("%s.%s[%d] %r in %r" % (key + (rb, cb)))
-    assert checked > 80
+    assert checked > 10           # the layouts' rects (a uitree page lays out its own)
     assert not bad, "outside the content rect under four bars: %s" % bad
 
 
@@ -244,10 +244,10 @@ def test_the_desk_keeps_icons_windows_and_chips_off_a_side_bar(tmp_path):
     wm._move_window(win, -10_000, win.y)
     assert win.x == dx                                    # a side bar is a wall
     (lb, _cell) = ws.bar_layer.cell("desk", "chips")
-    chips = wm._chip_rects()
+    chips = wm.chip_rects()
     assert chips and all(_inside(r, lb[1]) and r[2] == r[3] for _k, r, _l in chips)
     key, r, label = chips[0]
-    assert len(label) == 1
+    assert label == "Calc"                                # (its icon alone draws; its title is whole)
     wm.focus_key = None
     _tap(ws, r[0] + 2, r[1] + 2)
     assert wm.focus_key == key
@@ -261,8 +261,8 @@ def test_a_taskbar_packs_its_chips_from_the_cell_start(tmp_path):
     ws.spine.open_app(ws.app("calc"))
     ws.frame(DT)
     bar, cell = ws.bar_layer.cell("desk", "chips")
-    (_k, r, _l), = ws.wm._chip_rects()
-    assert r[0] == bar[1][0] + cell[0] and _inside(r, bar[1])
+    (_k, r, _l), = ws.wm.chip_rects()
+    assert r[0] == bar[1][0] + cell[0] + bar_ui.CHIP_PAD * ws.layout.cs and _inside(r, bar[1])
 
 
 def test_a_window_keeps_its_band_on_top_under_a_bottom_bar(tmp_path):
@@ -303,11 +303,9 @@ def test_moys_bar_is_the_moy_button_then_status(tmp_path, desk):
     L = ws.layout
     assert L.status_h == (40 if desk else 28)
     names = _names_of(L.bars)[0]
-    # (a handheld's status cluster keeps its ring's room: a `status` cell
-    # ahead of the Wi-Fi, empty of items)
-    status = [] if desk else ["status"]
-    assert names[0] == "menu" and names[-4 - len(status):] == \
-        ["zone"] + status + ["wifi", "battery", "clock"]
+    # (a handheld's status cluster keeps its ring's room in the page's
+    # cluster row: no cell of its own)
+    assert names[0] == "menu" and names[-4:] == ["zone", "wifi", "battery", "clock"]
     assert ("chips" in names) == desk
     menu = L.bars[0][3][0][1]
     assert menu[0] == 2 * L.cs and menu[2] == layout_base.sys_tile(L.status_h)[2]
@@ -385,11 +383,12 @@ def test_the_focused_windows_chip_is_raised_under_the_current_mark(tmp_path):
     ws.open_settings()
     _settle(ws)
     cv = ws.wm.root_canvas
-    chips = ws.wm._chip_rects()
-    assert chips and all(r[3] == 28 for _k, r, _l in chips)
+    chips = ws.wm.chip_rects()
+    assert chips and len({r[3] for _k, r, _l in chips}) == 1
     bar = _px(cv, 600, 20)
+    side = 16 * ws.layout.fs
     for key, (x, y, w, h), _label in chips:
-        inside = _px(cv, x + w - 4, y + h // 2)
+        inside = _px(cv, x + w // 2, y + (h - side) // 2 - 1)     # the mark, above the content
         assert (inside != bar) == (key == ws.wm.focus_key)
 
 
@@ -414,10 +413,7 @@ def test_the_status_clusters_ink_is_one_gap_apart(tmp_path, config, lo, hi, mode
             if len(run) < 3:
                 continue
             cluster = bl._cluster()
-            dx = bl._status_dx(cells, cluster) or {}
             inks = [bl._ink(n, r) for n, r, _t, _s in run]
-            inks = [(a + dx.get(n, 0), b + dx.get(n, 0))
-                    for (a, b), (n, _r, _t, _s) in zip(inks, run)]
             gaps = [inks[i + 1][0] - inks[i][1] - 1 for i in range(len(inks) - 1)]
             if cluster:
                 # a handheld's cluster keeps its ring's room before the

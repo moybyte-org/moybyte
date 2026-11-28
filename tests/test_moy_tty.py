@@ -12,7 +12,9 @@ GET /term the page asks why a socket failed; every frame sealed each way, a
 tampered or replayed one closing the socket 1008 "seal"; a dropped key
 cutting its open terminal 1008 "revoked", as a password change does and as
 its session's end does (unused past its time, its keys counting as use, or
-taken by newer sign-ins); keys in and their echo out,
+taken by newer sign-ins); another signed-in page's terminal taking the shell,
+the first closed 4001 "taken", and a request with no session taking nothing;
+keys in and their echo out,
 gathered into few frames; a resize the shell sees; Ctrl-C ending a command;
 `exit` closing the socket 1000 with its status; a page that closes freeing
 the session for the next; the face another transport holds refusing the page
@@ -22,6 +24,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -47,7 +50,8 @@ SPINE = os.path.join(NATIVE, "moy_spine")
 WEB = os.path.join(NATIVE, "moy_web")
 FILES = "sd/moybyte/files"
 
-TTY_SOURCES = ("moy_tty.c", "moy_tty_sys.c", "moy_tty_sh.c", "moy_tty_ws.c", "moy_tty_sftp.c", "host/tty_main.c")
+TTY_SOURCES = ("moy_tty.c", "moy_tty_sys.c", "moy_tty_sh.c", "moy_tty_ws.c", "moy_tty_live.c",
+               "moy_tty_sftp.c", "host/tty_main.c")
 NET_SOURCES = [os.path.join(NET, n) for n in (
     "moy_http.c", "moy_net_port.c", "moy_sync.c", "moy_sync_apply.c", "moy_webhost.c",
     "moy_ota.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_net_host.c",
@@ -57,15 +61,19 @@ NET_SOURCES.append(os.path.join(STORE, "moy_journal.c"))
 pytestmark = pytest.mark.skipif(shutil.which("cc") is None, reason="needs a C compiler")
 
 
-def _build(out):
+def _build(out, extra=(), defines=(), incs=()):
+    """The harness (tty_main) over the webhost; `extra` sources, `defines`
+    and include dirs `incs` build a variant (tests/test_live_link.py's board
+    twin)."""
     cc = shutil.which("cc")
     shell = [o for o in SH._objects(cc, str(out))
              if os.path.basename(o) not in ("sh_main.o", "board_main.o")]
-    inc = ["-I" + d for d in (TTY, NET, STORE, SPINE, WEB, SH.SH, SH.KERNEL)]
+    inc = ["-I" + d for d in (TTY, NET, STORE, SPINE, WEB, SH.SH, SH.KERNEL) + tuple(incs)]
     flags = ["-std=gnu99", "-g", "-O1", "-fsanitize=address,undefined", "-w",
-             "-D_GNU_SOURCE"] + inc
+             "-D_GNU_SOURCE"] + ["-D" + d for d in defines] + inc
     objs, procs = [], []
-    for i, src in enumerate([os.path.join(TTY, n) for n in TTY_SOURCES] + NET_SOURCES):
+    for i, src in enumerate([os.path.join(TTY, n) for n in TTY_SOURCES] + NET_SOURCES
+                            + list(extra)):
         obj = str(out / ("tty%d.o" % i))
         procs.append((src, subprocess.Popen([cc] + flags + ["-c", src, "-o", obj],
                                             stderr=subprocess.PIPE)))
@@ -87,7 +95,7 @@ def built(tmp_path_factory):
 
 
 class Host:
-    def __init__(self, exe, out, sealed=True, files=False):
+    def __init__(self, exe, out, sealed=True, files=False, page=None):
         # A short root: the webhost refuses a system folder past
         # MOY_WEB_PATH_MAX (96), which an xdist worker's tmp_path can reach.
         tree = Path(tempfile.mkdtemp(prefix="tty", dir="/tmp"))
@@ -100,16 +108,31 @@ class Host:
         self.logpath = out / "tty.log"
         self.logf = open(self.logpath, "w")
         env = dict(os.environ, MOY_SH_ROOT=str(tree), ASAN_OPTIONS="detect_leaks=0")
-        self.proc = subprocess.Popen(
-            [exe, str(self.port), str(tree / "sd" / "moybyte" / "system") if sealed else "-",
-             str(tree / "sd" / "moybyte" / "carts")]
-            + ([str(tree / "sd" / "moybyte" / "files")] if files else []),
-            stdin=subprocess.PIPE, stdout=self.logf, stderr=subprocess.STDOUT, env=env)
+        if page:                                # (body hex, whole hex): the pack it names
+            env["MOY_TTY_PAGE"] = " ".join(page)
+        self.argv = ([exe, str(self.port),
+                      str(tree / "sd" / "moybyte" / "system") if sealed else "-",
+                      str(tree / "sd" / "moybyte" / "carts")]
+                     + ([str(tree / "sd" / "moybyte" / "files")] if files else []))
+        self.env = env
+        self._start()
+
+    def _start(self):
+        at = len(self.log())
+        self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=self.logf,
+                                     stderr=subprocess.STDOUT, env=self.env)
         for _ in range(200):
-            if "listening" in self.log():
+            if "listening" in self.log()[at:]:
                 break
             time.sleep(0.05)
-        assert "listening" in self.log(), self.log()
+        assert "listening" in self.log()[at:], self.log()
+
+    def restart(self):
+        """A board reset: the process gone and started again on the same
+        port and store, its sessions forgotten and its paired keys kept."""
+        self.proc.kill()
+        self.proc.wait()
+        self._start()
 
     def log(self):
         # Its own handle: the child writes through logf's open file, whose
@@ -218,7 +241,7 @@ class WS:
         path = "/term?cols=%d&rows=%d" % (cols, rows)
         if self.sealed:
             path, _body, seq = self.page.seal("GET", path)
-            seal_client.lib().moy_sw_ws(seq)
+            seal_client.lib().moy_sw_ws(0, seq)
         elif target is not None:
             path = target
         self.c = socket.create_connection(("127.0.0.1", h.port), timeout=5)
@@ -256,7 +279,7 @@ class WS:
         if isinstance(data, str):
             data = data.encode()
         if self.sealed and op in (1, 2):
-            n = seal_client.lib().moy_sw_ws_up(seal_client.put((b"s" if op == 1 else b"k") + data))
+            n = seal_client.lib().moy_sw_ws_up(0, seal_client.put((b"s" if op == 1 else b"k") + data))
             data, op = seal_client.got(n), 2
             self.last_up = data
         self.raw(data, op)
@@ -302,7 +325,7 @@ class WS:
             if op == 2:
                 self.frames += 1
                 if self.sealed:
-                    n = seal_client.lib().moy_sw_ws_down(seal_client.put(pl))
+                    n = seal_client.lib().moy_sw_ws_down(0, seal_client.put(pl))
                     assert n >= 0, "a frame down that does not open"
                     pl = seal_client.got(n)
                 got += pl
@@ -348,7 +371,7 @@ def test_an_upgrade_with_no_session_is_refused_before_it_upgrades(host):
 
 def test_a_replayed_upgrade_is_refused(host):
     path, _b, seq = host.page.seal("GET", "/term?cols=80&rows=24")
-    seal_client.lib().moy_sw_ws(seq)
+    seal_client.lib().moy_sw_ws(0, seq)
     first = WS(host, target=path)
     assert first.status == 101
     first.close()
@@ -459,6 +482,27 @@ def test_ctrl_c_ends_a_command_and_exit_closes_with_its_status(host):
     wait_stat(host, "live", 0)
 
 
+def test_a_login_runs_the_profile_and_its_lines_come_back_to_the_next(host):
+    """A login sources /etc/profile before its first prompt, and the lines it
+    ran are $HOME/.sh_history at its end, which Up walks in the next login."""
+    system = host.tree / "sd" / "moybyte" / "system"
+    (system / "profile").write_text("echo profile-ran\n")
+    ws = WS(host)
+    assert b"profile-ran" in ws.read_until(b"$ ")
+    ws.send(b"echo kept-line\r")
+    ws.read_until(b"$ ")
+    ws.send(b"exit\r")
+    ws.read_until(b"\xff", 5.0)
+    wait_stat(host, "live", 0)
+    hist = host.tree / "sd" / "moybyte" / "files" / ".sh_history"
+    assert hist.read_text() == "echo kept-line\nexit\n"
+    again = WS(host)
+    again.read_until(b"$ ")
+    again.send(b"\x1b[A\x1b[A")
+    assert b"echo kept-line" in again.read_until(b"kept-line", 5.0)
+    again.close()
+
+
 def test_a_page_that_closes_frees_the_session_for_the_next(host):
     ws = WS(host)
     ws.read_until(b"$ ")
@@ -490,9 +534,30 @@ def test_a_face_another_transport_holds_refuses_the_page_busy(host):
     again.close()
 
 
+def test_a_command_whose_client_went_away_frees_the_face(host):
+    """`ssh host CMD` reads no terminal, so its face learns of a dropped
+    client from the transport alone: the session's end stops the running
+    command, and the next open finds the face free, not busy for good."""
+    host.say("ssh")
+    end = time.monotonic() + 5
+    while "SSH 0" not in host.log() and time.monotonic() < end:
+        time.sleep(0.05)
+    time.sleep(0.3)                     # the face is in its `sleep 30`
+    t0 = time.monotonic()
+    host.say("hangup")
+    end = time.monotonic() + 8
+    while "HANGUP" not in host.log() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert "HANGUP" in host.log() and time.monotonic() - t0 < 3.0, host.log()[-400:]
+    ws = WS(host)
+    assert b"$ " in ws.read_until(b"$ ")
+    ws.close()
+
+
 def test_neofetch_twice_in_one_session_is_whole_both_times(host):
     """The spike's 379-byte stop: a hop's held output sent in pieces the
-    loopback dropped. Both runs end at the prompt, the same length."""
+    loopback dropped. Both runs end at the prompt, the same length, Moy
+    beside the rows."""
     ws = WS(host, cols=100, rows=30)
     ws.read_until(b"$ ")
     runs = []
@@ -501,6 +566,10 @@ def test_neofetch_twice_in_one_session_is_whole_both_times(host):
         runs.append(ws.read_until(b"$ ", 5.0))
     assert all(r.endswith(b"$ ") and b"host harness" in r for r in runs), runs
     assert len(runs[0]) == len(runs[1]), runs
+    # Moy in colour beside the rows: his body left of "Board" on 100 columns
+    shown = re.sub(r"\x1b\[[0-9;]*m", "", runs[0].decode()).split("\r\n")
+    board = next(ln for ln in shown if "Board: " in ln)
+    assert board.index("Board: ") == 18 and "\u2588" in board[:15], shown
     ws.close()
 
 
@@ -560,3 +629,46 @@ def test_a_terminal_ends_when_newer_sign_ins_take_its_session(host):
     ws.read_until(b"\xff", 3.0)
     assert ws.closed == (1008, "revoked"), ws.closed
     wait_stat(host, "live", 0)
+
+
+def test_another_browser_s_terminal_takes_the_shell_and_the_first_is_told(host):
+    """The newest signed-in page has the shell: the one that held it closes
+    4001 "taken" (its page offers it back, never asks by itself), and the
+    newer one's prompt comes up once the old bridge has let go."""
+    ws = WS(host)
+    ws.read_until(b"$ ")
+    other = seal_client.Browser(host.send, name="Other on Host")
+    other.pair_token(host.token())
+    ws2 = WS(host, browser=other)
+    ws.read_until(b"\xff", 3.0)
+    assert ws.closed == (4001, "taken"), ws.closed
+    for _ in range(10):                 # the old bridge lets go at its next turn
+        got = ws2.read_until(b"$ ", 1.0)
+        if b"$ " in got:
+            break
+        assert ws2.closed == (1013, "busy"), ws2.closed
+        time.sleep(0.1)
+        ws2 = WS(host, browser=other)   # asked again, as the page does
+    assert b"$ " in got
+    ws2.close()
+
+
+def test_a_request_with_no_session_takes_no_one_s_shell(host):
+    ws = WS(host)
+    ws.read_until(b"$ ")
+    stranger = WS(host, target="/term?cols=80&rows=24")
+    assert stranger.status == 401, stranger.head
+    ws.keys(b"echo kept\r")
+    assert b"kept" in ws.read_until(b"kept\r\n", 3.0)
+    assert ws.closed is None
+    ws.close()
+
+
+def test_a_login_with_no_profile_starts_at_status_0(host):
+    """A store with no /etc/profile: the login's first `$?` is 0, not the
+    failed test that looked for the profile."""
+    ws = WS(host)
+    ws.read_until(b"$ ")
+    ws.send(b"echo st=$?\r")
+    assert b"st=0" in ws.read_until(b"st=", 5.0) + ws.read_until(b"$ ", 5.0)
+    ws.close()

@@ -33,6 +33,7 @@ CONSOLES = {
     "guition_s3": (480, 320, 0, 1, 1, 3),
     "p4": (1024, 600, 1, 2, 0, 3),
     "guition_p4": (1280, 800, 1, 2, 0, 3),
+    "elecrow_p4": (1024, 600, 1, 2, 0, 3),
 }
 # The hint each floor's head shows (native/moy_spine/strings/en.json).
 HINTS = {
@@ -40,6 +41,7 @@ HINTS = {
     "guition_s3": "Tap a choice, or type retry, safe or repl on serial.",
     "p4": "Tap a choice, or type retry, safe or repl on serial.",
     "guition_p4": "Tap a choice, or type retry, safe or repl on serial.",
+    "elecrow_p4": "Tap a choice, or type retry, safe or repl on serial.",
 }
 # What moy_recovery_view says for a fault the console crashed with three
 # boots running.
@@ -53,6 +55,7 @@ GOLDEN = {
     "guition_s3": 0xDB487BBB,
     "p4": 0xDB8A3023,
     "guition_p4": 0x2ACE65DD,
+    "elecrow_p4": 0xDB8A3023,
 }
 NONE, RETRY, SAFE, REBOOT, REPL = -1, 0, 1, 2, 3
 
@@ -112,8 +115,8 @@ def test_a_command_runs_on_screen_and_a_word_at_the_prompt_is_a_choice(built, bo
 # The crc32 of the T-Deck's and the Waveshare P4's floor with the editor open
 # on EDITED's settings file, the cursor on its second line.
 EDIT_GOLDEN = {
-    "tdeck": 0x7E83225E,
-    "p4": 0xEEE70F82,
+    "tdeck": 0x26D767C5,
+    "p4": 0x35823BA6,
 }
 EDITED = 'theme = "dusk"\n'
 
@@ -132,7 +135,7 @@ def test_the_editor_edits_system_settings_on_the_floor(built, board, tmp_path):
     png = os.environ.get("MOY_RECOVERY_PNG")
     got = render(board, steps=opened, root=str(tmp_path),
                  png=os.path.join(png, "floor_edit_%s.png" % board) if png else None)
-    assert got["screen"].splitlines()[0] == "\x1b[36medit settings\x1b[0m"
+    assert got["screen"].splitlines()[0] == "\x1b[38;2;41;173;255medit settings\x1b[0m"
     assert got["crc"] == EDIT_GOLDEN[board], "%s: %08x" % (board, got["crc"])
     path.write_text(EDITED)
     got = render(board, steps=opened + _type("volume = 3\nretry")

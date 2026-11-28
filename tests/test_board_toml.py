@@ -41,8 +41,10 @@ GUITION = ROOT / "firmware" / "guition_jc3248w535"
 ZERO = ROOT / "firmware" / "seeed_xiao_esp32s3_zero"
 C3_ZERO = ROOT / "firmware" / "esp32c3_zero"
 GUITION_P4 = ROOT / "firmware" / "guition_jc8012p4a1c"
+ELECROW_P4 = ROOT / "firmware" / "elecrow_crowpanel_p4_10_1"
 BOARDS = {"tdeck": TDECK, "p4": P4, "guition-s3": GUITION, "zero": ZERO,
-          "guition-p4": GUITION_P4, "c3-zero": C3_ZERO}
+          "guition-p4": GUITION_P4, "c3-zero": C3_ZERO,
+          "elecrow-p4": ELECROW_P4}
 
 try:                                    # 3.11+
     import tomllib as _real_toml
@@ -240,7 +242,7 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
     declared = {b: board_config.load(d).get("panel", {}).get("diagonal_in")
                 for b, d in BOARDS.items()}
     assert {b for b, v in declared.items() if v} == {
-        "guition-s3", "guition-p4", "p4"}, (
+        "guition-s3", "guition-p4", "p4", "elecrow-p4"}, (
         "the set of boards opting in to the chrome tap-target floor changed: "
         "%s. Read chrome_scale_floor's docstring before updating this."
         % sorted(b for b, v in declared.items() if v))
@@ -251,7 +253,8 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
     for name, board_dir, glass, floor in (
             ("guition-s3", GUITION, (480, 320), 2),
             ("guition-p4", GUITION_P4, (1280, 800), 1),
-            ("p4", P4, (1024, 600), 1)):
+            ("p4", P4, (1024, 600), 1),
+            ("elecrow-p4", ELECROW_P4, (1024, 600), 1)):
         diag = declared[name]
         runtime_py = (board_dir / "modules" / "moy_runtime.py").read_text(
             encoding="utf-8")
@@ -367,7 +370,7 @@ def test_the_ssh_server_comes_with_its_face_and_the_face_with_its_shell(board):
 # The WebAssembly tier ships on every console board or on none
 # (native/moy_wasm/README.md), so its engine is the one shared module
 # whose default "yes" is not enough: every board file decides it in writing.
-CONSOLE_BOARDS = ("tdeck", "p4", "guition-s3", "guition-p4")
+CONSOLE_BOARDS = ("tdeck", "p4", "guition-s3", "guition-p4", "elecrow-p4")
 
 
 def test_every_board_with_an_ota_slot_carries_its_headroom_floor():
@@ -461,17 +464,18 @@ def test_every_console_takes_the_player_and_the_zero_denies_it(board):
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
-def test_every_console_takes_the_app_abi_and_the_zero_denies_it(board):
+def test_every_console_takes_the_app_abi_and_the_c3_zero_denies_it(board):
     """native/moy_app is the app ABI's kernel half
-    (docs/history/kernel_appabi_2026-10.md): every console takes it; the Zero, which
-    runs no apps, denies it."""
+    (docs/history/kernel_appabi_2026-10.md): every console takes it, and the
+    XIAO Zero for the apps' services it runs (device/zero_svc.py, #256); the
+    C3 Zero, which runs none, denies it."""
     takes = board_config.native_takes(BOARDS[board])
     denies = board_config.native_denials(BOARDS[board])
     assert "moy_app" in takes or "moy_app" in denies, (
         "%s/board.toml neither takes nor denies moy_app" % board)
     staged = "moy_app" in board_config.native_modules(BOARDS[board], ROOT)
-    assert staged == (board in CONSOLE_BOARDS), (
-        "%s: the app ABI is on every console and only there" % board)
+    assert staged == (board in CONSOLE_BOARDS + ("zero",)), (
+        "%s: the app ABI is on every console and the XIAO, and only there" % board)
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
@@ -628,13 +632,13 @@ def test_a_generated_file_is_not_staged_with_its_old_timestamp(
 
 
 def test_the_p4_denies_exactly_its_missing_hardware():
-    """The P4's one denial: no banded flush at all -- its MIPI-DSI panel scans
+    """The P4's denials: no banded flush at all -- its MIPI-DSI panel scans
     a PSRAM framebuffer continuously, so moy_flush's feeder + bounce slots
-    would be dead code and dead SRAM. Its ES8311 audio is moy_audio's (#82). Its card takes
+    would be dead code and dead SRAM, and no SPI panel for moy_lcd. Its ES8311 audio is moy_audio's (#82). Its card takes
     moy_sd (SDMMC slot 0 under the store's card volume). The T-Deck denies
     nothing. If this changes, it should be because a board's hardware story
     changed -- update board.toml first, this pin second."""
-    assert sorted(board_config.native_denials(P4)) == ["moy_flush"]
+    assert sorted(board_config.native_denials(P4)) == ["moy_flush", "moy_lcd"]
     assert board_config.native_denials(TDECK) == {}
     # The Guition's denial is a bring-up staging decision (audio is stage 5 --
     # docs/board_ports_2026-08.md), named with its stage in board.toml; its
@@ -642,8 +646,8 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     # this pin second. The media service plays into that mix, and THE SHARES
     # give this board no MEDIA row, so it denies moy_media too. USB mass
     # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2).
-    assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_media",
-                                                             "moy_usbdisk"]
+    assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_lcd",
+                                                             "moy_media", "moy_usbdisk"]
 
 
 # -- the [flash]/[monitor] declaration (#202 Phase A) -------------------------
@@ -765,7 +769,8 @@ def test_every_target_the_makefile_suggests_exists():
 # exactly as much of as the others (it is the module STAGING checks that care
 # whether a board has a console, and they use BOARDS above).
 _DEVICE_BOARDS = {"tdeck": TDECK, "p4": P4, "guition-s3": GUITION,
-                  "zero": ZERO, "guition-p4": GUITION_P4, "c3-zero": C3_ZERO}
+                  "zero": ZERO, "guition-p4": GUITION_P4, "c3-zero": C3_ZERO,
+                  "elecrow-p4": ELECROW_P4}
 
 
 @pytest.mark.parametrize("board", sorted(_DEVICE_BOARDS))
@@ -876,23 +881,22 @@ def test_push_cart_holds_no_per_board_branch():
         assert marker not in src, "push_cart.py branches on the board: %s" % marker
 
 
-def test_the_on_glass_suites_read_the_declaration_instead_of_retyping_it():
-    """The last hand-written copies of these facts (#206). Both suites drive a
-    real board, so they are hardware-gated and CI never runs them -- which is
-    exactly why what is typed inside them rots unseen. Each hand-wrote
-    `dtr=True, rts=True` under a comment restating the measurement its
-    board.toml already carries, and neither read `attach_only` at all: the fact
-    that stops a reset stranding the handle was data with no consumer."""
-    for suite, name in (("test_tdeck_on_glass.py", "lilygo_t_deck_plus_mainline"),
-                        ("test_guition_on_glass.py", "guition_jc3248w535"),
-                        ("test_guition_p4_on_glass.py", "guition_jc8012p4a1c")):
-        src = (ROOT / "tests" / suite).read_text()
-        assert 'board_dir=ROOT / "firmware" / "%s"' % name in src, (
-            "%s no longer points P4Board at %s/board.toml" % (suite, name))
+def test_the_on_glass_suite_reads_the_declaration_instead_of_retyping_it():
+    """The last hand-written copies of these facts (#206). The suite drives a
+    real board, so it is hardware-gated and CI never runs it -- which is
+    exactly why what is typed inside it rots unseen. The per-board suites
+    each hand-wrote `dtr=True, rts=True` under a comment restating the
+    measurement its board.toml already carries, and none read `attach_only`
+    at all: the fact that stops a reset stranding the handle was data with no
+    consumer. The one suite opens the board it is named, at the board dir
+    its id resolves to, and types none of its `[serial]` block."""
+    conftest = (ROOT / "tests" / "glass" / "conftest.py").read_text()
+    assert "on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR)" in conftest
+    for f in sorted((ROOT / "tests" / "glass").rglob("*.py")) + [ROOT / "tests" / "on_glass.py"]:
+        src = f.read_text()
         for typed in ("dtr=", "rts=", "chunk="):
             assert typed not in src, (
-                "%s retypes a [serial] fact (%s) the board file states" % (
-                    suite, typed))
+                "%s retypes a [serial] fact (%s) the board file states" % (f, typed))
 
 
 def test_attach_only_is_a_fact_with_teeth():
@@ -1147,7 +1151,7 @@ def test_the_zeros_pin_allowlist_is_its_lease_row():
         assert ("#define MOY_NET_GPIO_ROUTE" in text) == (board in ("zero", "c3-zero")), board
 
 
-@pytest.mark.parametrize("board", ("p4", "guition-p4"))
+@pytest.mark.parametrize("board", ("p4", "guition-p4", "elecrow-p4"))
 def test_a_p4_readme_lists_its_free_pins_as_its_lease_row(board):
     lease = sorted(p for r in board_config.hardware(BOARDS[board])[2]
                    if r["class"] == "lease" and not r.get("bus") for p in r["pins"])

@@ -12,9 +12,13 @@ ROOT = Path(__file__).resolve().parent.parent
 _DT = 1 / 30
 
 
-def _ws(tmp_path, **kw):
+def _ws(tmp_path, ota=False, **kw):
+    """Settings open on a fresh console; `ota`: with the update rows, which
+    the page holds from its first frame."""
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"), **kw)
+    if ota:
+        _force_ota_rows(ws)
     ws.open_settings()
     return ws
 
@@ -78,12 +82,11 @@ def _settle(ws, drv, most=60):
 def test_every_row_is_reachable_by_keyboard(tmp_path):
     """Walking down reaches the page's last stop, scrolled into view, and
     walking back up reaches the first with the page back at its top."""
-    ws = _ws(tmp_path)
-    _force_ota_rows(ws)
+    ws = _ws(tmp_path, ota=True)
     drv = _drv(ws)
     sl = ws.settings_layer
     top = _band(ws)
-    assert sl._focused == "Wi-Fi"
+    assert sl._focused == "wifi"
     seen = [sl._focused]
     for _ in range(40):
         drv.press("down")
@@ -92,14 +95,14 @@ def test_every_row_is_reachable_by_keyboard(tmp_path):
         if sl._focused == seen[-1]:
             break
         seen.append(sl._focused)
-    assert "Update online" in seen, "the update rows below the fold are reached"
-    assert seen[-1] == "System log", "About's System log link is the last stop"
+    assert "update_online" in seen, "the update rows below the fold are reached"
+    assert seen[-1] == "log", "About's System log link is the last stop"
     assert _band(ws) != top, "the page scrolled to keep focus in view"
     for _ in range(len(seen) - 1):      # one more goes on to the bar
         drv.press("up")
         drv.frame(_DT)
         drv.frame(_DT)
-    assert sl._focused == "Wi-Fi"
+    assert sl._focused == "wifi"
     _settle(ws, drv)
     assert _band(ws) == top, "back at the top, the page is as it opened"
 
@@ -109,15 +112,14 @@ def test_set_msel_reads_and_moves_the_focused_row(tmp_path):
     drv = _drv(ws)
     sl = ws.settings_layer
     rows = sl._settings_rows()
-    i = [r[0] for r in rows].index("font_scale")
+    i = [r[0] for r in rows].index("volume")
     sl.set_msel = i
     drv.frame(_DT)
-    assert sl._focused == "Text size" and sl.set_msel == i
+    assert sl._focused == "volume" and sl.set_msel == i
 
 
 def test_a_drag_scrolls_the_page_and_is_no_tap(tmp_path):
-    ws = _ws(tmp_path)
-    _force_ota_rows(ws)
+    ws = _ws(tmp_path, ota=True)
     drv = _drv(ws)
     sl = ws.settings_layer
     lay = ws.layout
@@ -138,8 +140,7 @@ def test_a_fling_coasts_the_page_and_the_gate_recloses(tmp_path):
     """A drag let go at speed flings the page on (the engine's fling, every
     verbs page's): it keeps moving with no input, comes to rest, and then
     the console paints nothing more."""
-    ws = _ws(tmp_path)
-    _force_ota_rows(ws)
+    ws = _ws(tmp_path, ota=True)
     drv = _drv(ws)
     sl = ws.settings_layer
     lay = ws.layout
@@ -174,7 +175,7 @@ def test_a_tap_on_a_row_activates_it(tmp_path):
 def test_the_windowed_page_scrolls(tmp_path):
     """The same drag inside the desk's Settings WINDOW (window-local coords
     under the window's own layout)."""
-    ws = _ws(tmp_path, sys_size=(1024, 600), font_scale=2, windowed=True)
+    ws = _ws(tmp_path, sys_size=(2048, 1200), font_scale=2, windowed=True)
     _force_ota_rows(ws)
     drv = _drv(ws)
     win = ws.wm.windows["settings"]
@@ -186,6 +187,36 @@ def test_the_windowed_page_scrolls(tmp_path):
     after = hashlib.sha1(bytes(ws.sys_canvas._buf)).hexdigest()
     assert after != before
     assert not sl.showing("wifi")
+
+
+def test_a_windowed_page_let_go_mid_swipe_rests_where_it_coasted(tmp_path):
+    """Letting go of the desk window's page mid-swipe never snaps the rows
+    back to the top (the on-glass "thrown at the start" report): the release
+    coasts on in the swipe's direction, then the rows hold where they
+    stopped. Read as the boards' suites read it: how far `state`'s focused
+    row moved up."""
+    from runtime.dev_channel import _remote_state
+    ws = _ws(tmp_path, sys_size=(2048, 1200), font_scale=2, windowed=True)
+    _force_ota_rows(ws)
+    drv = _drv(ws)
+    win = ws.wm.windows["settings"]
+    lay = win.ctx.layout
+    ox, oy = win.x + 1, win.y + 1 + win.title_h
+
+    def at():
+        return _remote_state(ws)["settings"]["focus_box"][1]
+
+    top = at()
+    x = ox + lay.cx + lay.cw // 2
+    _drag(ws, drv, x, oy + lay.cy + lay.ch * 2 // 3, -lay.ch // 2, steps=4)
+    let_go = at()
+    assert let_go < top, "the swipe moved the rows up"
+    _settle(ws, drv)
+    rest = at()
+    assert rest <= let_go, "the release snapped the rows back toward the top"
+    for _ in range(10):
+        drv.frame(_DT)
+    assert at() == rest, "the rows hold where they stopped"
 
 
 # -- the row set is memoized (P4 allocation, 2026-07-26) ------------------------
@@ -244,8 +275,7 @@ def test_a_key_step_paints_once(tmp_path):
     that scrolls paints the glide's frames and rests when it lands
     (docs/history/scroll_and_text_2026-10.md §7)."""
     import moy_ui
-    ws = _ws(tmp_path)
-    _force_ota_rows(ws)
+    ws = _ws(tmp_path, ota=True)
     drv = _drv(ws)
     sl = ws.settings_layer
     lay = ws.layout
@@ -266,3 +296,37 @@ def test_a_key_step_paints_once(tmp_path):
             assert 2 <= paints <= 12, "a glide's frames, then rest: %d" % paints
             kinds.add("glide")
     assert kinds == {"still", "glide"}
+
+
+def test_the_time_zone_page_opens_on_its_zone_with_no_frame_forced(tmp_path):
+    """The Time zone picker focuses the zone in force as it opens, a row below
+    what its first frame shows: the frame that focus owes is painted on its
+    own (no key, no mark_dirty), and it scrolls that row into view."""
+    ws = _ws(tmp_path)
+    ws.toggles.set_time_zone("CET-1CEST,M3.5.0,M10.5.0/3", persist=False)
+    drv = _drv(ws)
+    ws.settings_layer.open_page("tz")
+    for _ in range(30):
+        drv.frame(_DT)
+    sl, lay = ws.settings_layer, ws.layout
+    fid = sl._sub_focused
+    assert fid and fid.startswith("CET-1CEST"), fid
+    x, y, w, h = sl._sub.box(fid)
+    assert lay.cy <= y and y + h <= lay.cy + lay.ch, ((x, y, w, h), (lay.cy, lay.ch))
+
+
+def test_in_a_desk_window_the_page_starts_under_the_title_strip(tmp_path):
+    """In a desk window the title strip is Settings' bar: its page fills the
+    window's content, no empty band reserved over its first rows."""
+    ws = _ws(tmp_path, sys_size=(1024, 600), windowed=True)
+    drv = _drv(ws)
+    for _ in range(4):
+        drv.frame(_DT)
+    win = ws.wm.windows["settings"]
+    cx, cy, cw, _ch = win.content_rect()
+    cv = ws.glass_canvas
+    band = ws.layout.cy
+    buf = bytes(cv._buf)
+    seen = {buf[2 * (y * cv.w + x):2 * (y * cv.w + x) + 2]
+            for y in range(cy, cy + band) for x in range(cx, cx + cw)}
+    assert len(seen) > 2, "the window's top %d rows are one flat fill" % band

@@ -33,9 +33,18 @@ became the thing a kid's carts actually live on. Three properties a pushed tree
 cannot have started to matter:
 
 - **The browser console is the page the image names.** The image carries
-  the digest of the bundle it was built with, and the board serves only the
-  add-on cart whose pack has that digest (`native/moy_net/moy_page.h`), so the
-  page a board serves cannot drift behind the board serving it. This board had
+  the digests of the pack it was built with, so the page a board serves
+  cannot drift behind the board serving it. Its console is online (board.toml's
+  `[web] console`, owner, 2026-11-26, as the C3 Zero's): `/` serves the loader
+  (`docs/web_console_online_2026-11.md` §3), which boots that pack from the
+  browser's cache or a mirror, and the store keeps no copy unless its owner
+  chose Works offline in the page's Settings (the board then installs the
+  add-on its image fits and serves its own pack:
+  `docs/web_console_online_2026-11.md`'s owner paragraph of 2026-11-26).
+  The add-on is nearly the whole of the store's room beside its seed carts
+  (`tools/store_image.py --check`), so an installed app or two more and the
+  row says it does not fit, with both sizes.
+  This board had
   no image, so it was the last place the drift survived — its bundle was only
   ever a copy somebody pushed.
 - **A second app slot**, so the board can be updated by anyone who is not
@@ -43,16 +52,15 @@ cannot have started to matter:
 - **One declaration of what it runs.** The module set was a `cp` list in a shell
   script — the exact thing that falls behind the code it is a list of, which had
   already happened here once (`moy_store.mjs` became an asset the worker
-  statically imports and the hand-list missed it the same day, which is a
+  imports and the hand-list missed it the same day, which is a
   console that cannot boot). `board.toml` is the declaration now, and
   `tests/test_staging_closure.py` derives this board's frozen set from it and
   asserts every import of every staged module resolves on this target — the same
   net every console board rides.
 
 `provision.sh` survives and **changed jobs**: it provisions the credentials and,
-with `--password`, the password browsers pair with, installs the browser
-console add-on and the official carts, and keeps the module push as an opt-in
-dev loop. The image carries its seed carts (the core carts, every app,
+with `--password`, the password browsers pair with, installs the official
+carts, and keeps the module push as an opt-in dev loop. The image carries its seed carts (the core carts, every app,
 five games and Pin Light) and seeds them as a console seeds its own; every other system
 cart but a test fixture is an official cart its release publishes, which the browser console
 the board serves adds and removes: its Get Carts asks the board through the
@@ -75,7 +83,17 @@ updater's verifies the server's certificate. See "Provisioning" below.
 make firmware-build-zero                             # -> dist/zero/
 make firmware-flash-zero PORT=/dev/ttyACM0           # merged image at 0x0
 make firmware-monitor-zero PORT=/dev/ttyACM0         # the only way to watch it
+tools/board.py pass xiao_zero c3_zero                # build, flash, reset, both Zeros' suite
 ```
+
+The Zeros run the one on-glass suite (`tests/glass`), their checks in
+`tests/glass/test_web.py`: Improv over the cable to a bench network
+(`MOYBYTE_BENCH_WIFI`), the browser console this board serves, the live
+socket's echo and the RAM it costs; with a T-Deck in the same pass, the
+pair stage (`tests/glass/test_pair.py`) plays a page's match against it
+and Moy Mesh over LoRa. It reaches the
+board over Improv and the raw REPL (Ctrl-C stops the store host, a soft
+reset starts it again) and gives the store back as it found it.
 
 `tools/board_flash.py` reads the offsets from this board's `board.toml`
 `[flash]` block and erases otadata first, so a board that has taken an OTA boots
@@ -99,9 +117,7 @@ erases the moved store's first blocks and says so). A table change needs a USB
 flash, and an OTA'd Zero keeps the table it was last cabled with: OTA writes
 the app slot, never the table. Run
 `./provision.sh` afterwards to put the credentials and the password back; the
-carts the image carries seed themselves on the next boot, and the cable flash
-(or the script) installs the add-on, which a board with none also fetches
-from its release once it is on a network, unless its owner removed it. A kid's browser-made
+carts the image carries seed themselves on the next boot. A kid's browser-made
 carts are not lost by this — the browser keeps its own copy in OPFS and syncs
 them back on the next visit — but anything that existed *only* here is.
 
@@ -129,7 +145,7 @@ them back on the next visit — but anything that existed *only* here is.
   headroom. The byte arithmetic that sized the store (seed carts ~820 KB, so
   ~600 KB left for a kid's own) is not its capacity: the store is littlefs on
   4 KiB blocks, a file under ~128 B inlines and every other file costs a whole
-  block, a folder two, and each seeded cart keeps its `manifest.json.bak`. The
+  block, a folder two, and each seeded cart keeps its manifest's backup (`.manifest.json.moybak`). The
   full roster's ~180 files and ~37 folders filled the 352 blocks of the
   1.375 MiB `vfs` (measured on glass 2026-10-23: the 31st cart's `mkdir` got
   ENOSPC and a kid's cart had no room), so this board's build leaves the two
@@ -149,9 +165,17 @@ them back on the next visit — but anything that existed *only* here is.
   overflow (#168); the board's headroom floor (`[image] headroom_floor_kib` in
   `board.toml`) is 0 since 2026-11-03 (owner), and the board.toml says why.
   On 2026-11-17 the browser console left the image for its add-on cart and
-  the slots became **2 MiB** (`0x200000`, at `0x20000` and `0x220000`), the
-  store the **3,968 KiB** `vfs` at `0x420000`, which holds the add-on (one
-  pack, about 1.9 MB) beside the carts; provisioning installs the add-on.
+  the slots became 2 MiB. Since 2026-11-26 (owner) they are **2,496 KiB**
+  (`0x270000`, at `0x20000` and `0x290000`), for the Lua tier the apps'
+  services run on (#256), and the store is the **3 MiB** `vfs` at
+  `0x500000`, the carts': the console is online, so neither the
+  website's install nor the cable flash puts an add-on in it, only its
+  owner's Works offline
+  (`tools/store_image.py --check` gives the room the carts take). A board flashed with an
+  older table takes the new one only by cable (OTA writes an app slot,
+  never the table, and the new image does not fit the old slot): the cable
+  flash erases the moved store, the image seeds its carts on the first
+  boot, and the browser's sync brings back the carts it holds.
   The image's roster is the core carts (`moy_seed.CORE`), every app, the
   five games (board.toml's `[roster] image`; owner, 2026-11-17) and Pin Light
   (2026-11-18), seeded as a
@@ -165,15 +189,7 @@ them back on the next visit — but anything that existed *only* here is.
   entry of a cart the page deleted goes with it. The other system carts, but the test fixtures,
   are official carts the release publishes in `carts-xiao_zero.json`, which the page this board
   serves installs (`/official`, beside moybyte-org/carts'); after an update the board brings the ones
-  it holds to the new release (`runtime/carts/web_addon.py`). The website's
-  install writes the store with the add-on in it (`tools/store_image.py`);
-  a board with none (a wiped store) installs the one its image fits from its
-  release once the image confirms itself (`zero_host.make_addon`), and one
-  that holds add-ons of other builds beside the one that fits takes them off
-  then (`AddonStep.tidy`). A removal
-  of it is recorded (`system/removed`'s console line) and holds; the root
-  then says so and links `/?console=install`, which brings it back
-  (`zero_host.way_back`). The image's headroom is in
+  it holds to the new release (`runtime/carts/web_addon.py`). The image's headroom is in
   `docs/perf/image.md`.
 - **The seed roster is in the image, COMPRESSED** (2026-08-30). This board
   carried no carts at all until then, and both forms were **built** to find out
@@ -193,9 +209,10 @@ them back on the next visit — but anything that existed *only* here is.
 - **The shared C modules are the store, the kernel's floor, the links,
   `moy_web` and the terminal (`moy_sh`, `moy_tty`, `moy_ssh`).** Every other one is denied with the hardware or the workload that
   is missing. The driver halves with no caller here are off in the board's own
-  files: wired Ethernet, WPA-Enterprise, ESP-NOW and I2S (`sdkconfig.board`,
-  `mpconfigboard.h`), because every slot byte comes off the store twice and
-  the headroom floor is not the lever.
+  files: wired Ethernet, WPA-Enterprise, the port's `espnow` module and I2S
+  (`sdkconfig.board`, `mpconfigboard.h`), because every slot byte comes off
+  the store twice and the headroom floor is not the lever. The radio's
+  ESP-NOW is the kernel's link, which the live socket relays (below).
 
 ## Provisioning (the store, not the modules)
 
@@ -203,9 +220,7 @@ them back on the next visit — but anything that existed *only* here is.
 ./provision.sh [--modules] [--no-carts] [--no-console] [--clean] [--password] [/dev/ttyACM0] [wifi.json]
 ```
 
-Default: make the directories, install the browser console add-on that fits
-the image this checkout built (`dist/zero`; `--no-console` skips it) and the
-official carts (`--no-carts` skips them), optionally write the credentials and
+Default: make the directories, install the official carts (`--no-carts` skips them), optionally write the credentials and
 (`--password`) the board's password, reboot, and print where to pair. Every
 write is checked on the board: one it refuses (a full store) stops the script,
 non-zero, with what the board said. The official carts are
@@ -234,7 +249,7 @@ keeps it.
 
 `--modules` pushes the image's own module set as plain files: a **dev loop**,
 a push is a second, a reflash is minutes. The browser console is not among
-them — it is the add-on cart that fits the image.
+them — the loader boots it from a mirror.
 
 The hazard is that MicroPython searches `/` before `.frozen`, so a pushed `.py`
 outranks the image's own copy **on every boot after it**, silently and forever,
@@ -310,9 +325,9 @@ glass.
   `rolled_back` (the bootloader gave up on it). That is the headless replacement
   for the console's notice banner, and it is why the pending marker is cleared
   at the CONFIRM rather than at the read.
-- **the page itself** — the board serves only the add-on that fits its image
-  and installs that one after the confirm (`zero_host.make_addon`), so a board
-  that updated is serving a different console the next time it is opened.
+- **the page itself** — the loader boots the pack the running image names, so
+  a board that updated is serving a different console the next time it is
+  opened.
 
 **The rollback confirm is the one piece of OTA that could not be reused.**
 `confirm_when_healthy` waits for frames on the glass, and this board paints
@@ -326,6 +341,16 @@ take back.
 The board id inside a signed manifest is **`xiao_zero`**, which is also its CI
 matrix row and the `latest-xiao_zero.json` a device asks for. Channels are the
 repo's two: `dev` → beta/`unstable`, `master` → stable.
+
+## First setup over the cable: Improv (2026-11-24)
+
+The flasher on os.moybyte.com, My consoles or any other Improv Wi-Fi client
+names this board, puts it on a network and gets its address back over the
+USB cable; `docs/web_console_online_2026-11.md` §7 is the authority. What
+is this board's: `MOY_IMPROV` in its mpconfigboard.h, the store host's
+answers in `device/zero_improv.py` (from the setup access point too, which
+a join over the cable ends without a reset), and the REPL kept as the
+recovery console, Ctrl-C included.
 
 ## First-run setup, with no cable (`zero_setup.py`, #41)
 
@@ -382,6 +407,23 @@ are kept so a board set up elsewhere still comes up at home), the name into
 `/moy/zero.json` and the password's record into `/moy/system/password`. From
 then on the name is the mDNS label and the password is how a browser pairs.
 
+## Its Wi-Fi, from its page (2026-11-25)
+
+Once it serves, the page is where its networks are managed: the console's
+own Wi-Fi panel, the bar's glyph and the Settings row are this board's
+(`firmware/web_runner/wifi_link.py` over its sealed `/wifi`,
+`device/zero_wifi.py`; both Zeros). The page lists the saved networks by
+name only (a password never leaves the board), scans by asking and polling,
+and saves or forgets one without leaving the network it is on. Choosing
+another network MOVES the board, and the page reaches it over the one it
+leaves, so the panel asks first (Cancel, Save for a new network, Move); the
+board answers, then gives the new network 15 s, saves it first in the list
+only once it has an address, and otherwise goes back to the old one for up
+to 15 s and says why there. A move that worked leaves the page with no
+board: it says where the console went (`<name>.local` on the new network),
+its card's Open goes there, and its Wi-Fi reads "moved to" that network. A board that reaches neither network walks
+every saved one and resets into setup with none.
+
 ## The sign-in gates everything (2026-11-07)
 
 The browser sign-in is the console's (`docs/os_2026-11/system.md` §3; the
@@ -391,19 +433,31 @@ it, its keys file `/moy/system/webkeys`. What is true *here*:
 - **A browser pairs with the board's password.** A console pairs by its QR
   too; this board has no screen to draw one, so a board with no password pairs
   no browser. Setup's form takes one; `provision.sh --password` sets one for a
-  board that never saw that form. Pairing runs SPAKE2+ against the stored
+  board that never saw that form; and a board set up over the cable takes
+  its first from the browser its Improv answer's claim reaches (below), and
+  a new one the same way at any time (My consoles' "Manage by cable",
+  `docs/web_console_online_2026-11.md` §7). Pairing runs SPAKE2+ against the stored
   record, so the password never crosses the network, a copy of the record
   pairs no browser, and the browser keeps a key of its own from then on.
-- **Every route but the boot files and `GET /sync` is sealed** to a paired
-  browser's session: the store's pulls and pushes, and `/gpio`
-  and `/update` on both methods — see the Pins and Updates sections for why
-  neither `GET` is free.
+- **Every route but the boot files, `GET /sync` and the live socket's probe
+  and upgrade is sealed** to a paired browser's session: the store's pulls
+  and pushes, and `/gpio` and `/update` on both methods — see the Pins and
+  Updates sections for why neither `GET` is free.
+- **The page signs in on its live socket and asks there alone**
+  (2026-11-26; `native/moy_net/moy_live.c`, THE SIGN-IN and THE REQUESTS): a
+  socket opened with no session carries the sign-in and nothing else until
+  it is sealed under the session that sign-in made, and over HTTP this
+  board refuses `POST /auth` and every sealed route 410 `{"error":"live"}`.
+  The backoff counts the socket's source as it counts a connection's.
 - **Forgetting a browser** is `passwd -r ID|all` over SSH (below), or deleting
   `/moy/system/webkeys` over the cable (every browser pairs again). Changing
   the password forgets no browser.
-- **What stays open is the console's own boot files plus `GET /sync`.** A
-  browser has to load the page before it can ask for anything, and the page has
-  to know a board is here before it knows to ask.
+- **What stays open is the console's own boot files, `GET /sync` and the
+  live socket's probe and upgrade.** A browser has to load the page before it
+  can ask for anything, the page has to know a board is here before it knows
+  to ask, and it signs in on the socket the probe names. `/sync` also names the
+  pack's two digests and whether the board serves its copy, which the page's
+  own address already names to anyone who asks for `/`.
 
 ## The terminal (2026-11-07)
 
@@ -411,14 +465,23 @@ The consoles' C shell (`native/moy_sh`), its face over a stream
 (`native/moy_tty`) and the SSH server (`native/moy_ssh`), with SFTP
 (`docs/os_2026-11/system.md` sections 3 and 4). The browser is this board's
 only screen, so the browser console's Terminal on the page it serves is the
-shell's first face (`GET /term`, sealed to a browser paired with the board's
-password); SSH is the other:
+shell's first face (the live socket's terminal channel, sealed to a browser
+paired with the board's password, `native/moy_tty/README.md`); SSH is the
+other:
 
 ```bash
-ssh moybyte-zero.local            # any user name; the board's password
-sftp moybyte-zero.local           # the files tree, the store at /moy
-scp file moybyte-zero.local:/moy/ # scp -s before OpenSSH 9.0
+ssh moybyte-zero-e55d.local            # any user name; the board's password
+sftp moybyte-zero-e55d.local           # the files tree, the store at /moy
+scp file moybyte-zero-e55d.local:/moy/ # scp -s before OpenSSH 9.0
 ```
+
+The name is the board's (`zero_host.board_name`): the one its owner gave it
+(the setup form, Improv, Settings' Name), else its own, `moybyte-zero-` and
+the last four hex digits of its access point's MAC, as its setup network is
+named, so two Zeros on one network never share one and it never changes
+across boots. The mDNS responder probes for the name before it claims it.
+The boot prints it (`ZERO ssh: serving as NAME.local`), and Improv's
+answer is its URL.
 
 - **The password is the board's one** (`/moy/system/password`): the one a
   browser pairs with, set by the setup form or `provision.sh --password`, and
@@ -428,25 +491,64 @@ scp file moybyte-zero.local:/moy/ # scp -s before OpenSSH 9.0
 - **The C built-ins only**: a WASI command needs the wasm engine, which
   this board denies (board.toml says why). `zero_shell.py` is the
   door into Python: `passwd` (its `-l` and `-r` over this board's webhost),
-  `df`, `mem` and `ps`. What only a console answers (its processes, `/proc`'s
-  and `/dev`'s rows, the other role commands, `python`) says "needs the
-  console", as a console's shell does with its VM stopped; `settings` and
-  `pkg list` are the store's C.
-- **No WiFi lease**: the station and the `moybyte-zero.local` name are up
+  `df`, `mem` and `ps`. The other role commands (`python` among them) say
+  "not served here", `settings` and `pkg list` being the store's C; what
+  only a console answers (its processes, `/proc`'s and `/dev`'s rows)
+  answers as a console's shell does with its VM stopped.
+- **No WiFi lease**: the station and the board's `.local` name are up
   while the board serves, so the server rides them
   (`runtime/system/ssh_service.py`).
 - **No frame**: what a session must do on the VM's task (the store's files,
   the door) is served by the serve loop's `zero_shell.tail()` each turn
   (`moy_tty.tail()`), about every 10 ms.
-- **No palette**: the toolkit's colours are not in this image, so `neofetch`
-  draws plain and a full-screen app's colours reach the client as its own base
-  colours.
+- **The console's palette without the toolkit**: the shell links the palette
+  alone (`native/moy_sh/moy_sh_palette.c`, 256 bytes), so `neofetch` draws Moy
+  in colour and a full-screen app's colours reach the client as the console's.
+
+## Local multiplayer (2026-11-24)
+
+The browser console this board serves plays a match with a console, or with
+the page another Zero serves, on this board's radio (`docs/netplay_v1.md`
+section 5). The page runs the cart and the match; this board runs no game.
+It keeps one sealed WebSocket from the page (`GET /live`, the live socket of
+#256, `native/moy_net/moy_live.h`), served on a task of its own, and moves
+the link channel's frames between it and its ESP-NOW unchanged. The page's
+sign-in and its sealed requests ride that socket too, and only that socket
+(`native/moy_net/moy_live.c`, THE SIGN-IN and THE REQUESTS), answered by the
+webhost in its poll, so an open page is one connection to this board.
+
+- **The radio is up while the page holds it**: a match's run brings it up
+  over the station and its end, or the socket's, takes it down. The station
+  runs with no power save from its start (`native/moy_net/moy_wifi.c`), as
+  every board's does; a board with a screen rests it only while its idle
+  ladder has the panel dark, and a Zero has no ladder. Modem sleep is what
+  held a page's frames to the router's beacons. The station stays associated, so the match plays on the
+  router's channel, where a free console finds it by its probes.
+- **The page's address on the air is this board's MAC.**
+- **Python carts play matches here as Lua carts do**: the browser's VM
+  computes floats as the consoles' does (REPR_C singles), which the netplay
+  doc makes part of the lockstep contract.
+- **One page at a time, the newest** (owner, 2026-11-25): a second signed-in
+  page's socket takes the board, and the page that held it closes 4001
+  `taken` and shows "Another browser signed in to this console, so this one
+  was disconnected" with one button that takes it back. Neither page asks by
+  itself, so two never take it from each other in turn
+  (`native/moy_net/moy_webauth.c`, `moy_wa_take`; `firmware/web_runner/worker.js`,
+  TAKEN). Sessions are several at once on every board; the live socket and
+  the web terminal are one page's.
+- What a match costs this board (internal RAM, the largest block, the
+  round trip with power save and without) is on #256.
 
 ## Pins (`native/moy_net/moy_gpio.c`, #9)
 
 The other half of "the browser is the console, this board is what a browser is
-not". A cart running in the browser calls `pin_write` / `pin_read`; the page
-batches them and POSTs to whoever served it.
+not". A cart running in the browser calls `pin_write` / `pin_read`; while
+the page's live socket is open they ride its device channel as the kind
+`pins` (`native/moy_net/moy_live.c`, THE PINS): each frame's writes leave
+right after it, and this board pushes a watched pin's level when it
+changes. With the socket shut, the page batches them and POSTs to whoever
+served it. Both are one op (`moy_gpio_op`), so the allowlist and the leases
+below are the same either way.
 
 ```
 GET  /gpio   → {"v": 1, "pins": [...]}             the allowlist
@@ -498,8 +600,13 @@ it listens.
 The driver is the T-Deck's (`moy_lora.c`), built for a radio that owns its
 bus: it brings SPI2 up at the open and frees it at the close, with no band-gap
 gate (there is no panel), and `gate_stats()` answers `None`. This board runs
-no apps, so the `moybyte.lora` face is not here and nothing posts events: the
-module is reached from the REPL, by owner number, and `recv` is polled.
+no apps, so the `moybyte.lora` face is not here. It relays the radio to the
+browser console it serves instead: the live socket's device channel
+(`native/moy_net/moy_live.c`'s header, `moy_live_dev.c`) serves the page's
+`lora` handles from the kernel's handle table under the page session's own
+process, whose event queue the driver posts to, so a Lua or compiled cart on
+the page (Moy Mesh) holds the radio through `moybyte.dev_*`. From the REPL
+the module is reached by owner number, and `recv` is polled:
 
 ```python
 import moy_lora as L
@@ -620,6 +727,11 @@ below used to hold:
   desk and with it running Brick Siege (its radio inside the band-gap gate), the
   far end both this driver and an SX1262 script written apart from it; and a
   ping-pong, the T-Deck listening between its own sends, 20 of 20.
+- **Moy Mesh talks to the T-Deck's** (2026-11-27,
+  `test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora`): the service on
+  this board and the T-Deck's on one Meshtastic setup (MediumFast, EU_868),
+  a direct message each way under the nodes' keys, each delivered, the
+  board's typed into its window on the page.
 
 **NOT verified on hardware**, and each for its own reason:
 
@@ -808,7 +920,7 @@ new image's host did not come up.
     That is the safe side to fail on if you were about to reflash — anything you
     changed in the store stays changed, and the old image is not running to
     undo it — but it means the board is off the network until it is power-cycled.
-  - **So do store surgery over HTTP, not over the cable.** The sync protocol has
+  - **So do store surgery from a paired page, not over the cable.** The sync protocol has
     a whole-cart delete, which is the one store edit this board needs:
     deleting the cart from a paired page's launcher sends it, it takes the
     journal with it, and a seed cart's removal is recorded, so the seed does
@@ -819,7 +931,7 @@ new image's host did not come up.
   interrupt `main.py`, which kills `zero_host.serve()` — the board then answers
   nothing on the network and looks dead while being perfectly healthy. Follow
   any `mpremote` with `mpremote connect <port> reset`. This is how a
-  "moybyte-zero.local refused to connect" was self-inflicted twice.
+  "the board's `.local` refused to connect" was self-inflicted twice.
 - **Getting OUT of the ROM loader is esptool's `hard_reset`** (2026-11-17),
   an RTS pulse through the USB-Serial/JTAG that boots the app with the USB
   device kept. `--after watchdog_reset`, this board's exit since its CDC days

@@ -23,8 +23,8 @@ What is read: the sink's counters (`__moyState().sink`), the pull's
 the sink's gain node: its level, its tone and its runs of silence. A failure
 prints every snapshot, so the interval that held it shows, and names the
 stall: the sink's longest wait between chunks (`lull`) beside the worker
-loop's longest frame, step, collect, send and count (`__moyState().loop`),
-each with the play time it ended at.
+loop's longest frame, step, collect, sweep, send and count
+(`__moyState().loop`), each with the play time it ended at.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_audio_stream_e2e.py
 """
@@ -182,8 +182,10 @@ def test_a_station_that_stalls_plays_silence_and_counts_it(tmp_path):
     a, b = snaps[0], snaps[-1]
     assert b["media"]["starved"] > 0, "the stall never reached the decoder: %r" % b["media"]
     assert b["out"]["silences"] >= 1 and b["out"]["silent"] > 0, b["out"]
-    # the sink itself never ran dry: the silence is what the mix sent
-    assert b["sink"]["under"] == 0 and b["sink"]["dup"] == 0 and b["sink"]["gap"] == 0, b["sink"]
+    # the sink itself never ran dry through the stall: the silence is what the mix
+    # sent (counted from the first snapshot, so a page that started slow under a
+    # loaded machine's other browsers is not the stall's)
+    assert all(b["sink"][k] == a["sink"][k] for k in ("under", "dup", "gap")), (a["sink"], b["sink"])
     assert b["out"]["sound"] > snaps[-2]["out"]["sound"], "the tone did not come back: %r" % b
 
 
@@ -207,9 +209,9 @@ def test_a_page_sink_starved_on_purpose_plays_silence_and_counts_the_underrun(tm
 # The VM heap's allocation while the station plays on behind the desk, as the
 # page meters it (?meter=1, web_boot.step_frame_json). A frame's step (the
 # console's frame, the pull, the media face's pump) keeps what the boards'
-# own frame keeps nothing of: the browser's VM boxes every float, the face's
-# status is a tuple each pump, and the key and pointer routing over the desk's
-# windows answers in objects. The worker's loop around the steps is the
+# own frame keeps nothing of: the face's status is a tuple each pump, and the
+# key and pointer routing over the desk's windows answers in objects. The
+# worker's loop around the steps is the
 # store's sweep once a second (moy_sync.StoreWatcher.sweep: every file's name
 # and stat, its bytes read only where they changed) and what its pumps hand
 # across. The bounds keep the VM's 4 MB collect threshold half a minute away.
@@ -237,3 +239,65 @@ def test_a_station_playing_on_behind_the_desk_allocates_within_its_bounds(tmp_pa
     assert frames > 5 * wall, (frames, wall)
     assert step <= STEP_ALLOC_MAX, (step, a, b)
     assert loop <= LOOP_ALLOC_MAX, (loop, a, b)
+
+
+def test_audio_off_makes_no_context_and_the_hud_says_so(tmp_path):
+    """?audio=0 on a page served over plain HTTP: no context, so the console
+    has no sink (`played` -1) and sends no samples; ?hud=1 shows the HUD from
+    the load, its lines the page's rate, the worker's report and the sound."""
+    server, base = web_e2e.serve(web_e2e.DIST, web_e2e.free_port())
+    base = base.replace("127.0.0.1", INSECURE)
+    env = {"MOY_CHROME_ARGS": json.dumps(["--host-resolver-rules=MAP %s 127.0.0.1" % INSECURE])}
+    try:
+        out, js = web_e2e.run(
+            tmp_path, "audio_off", "?desktop=1&audio=0&hud=1",
+            [{"waitFor": "/worker step/.test(document.getElementById('hud').textContent)",
+              "timeout": 15000},
+             {"js": "__moyState().then(s => JSON.stringify({actx: actx === null,"
+                    " played: s.pcm ? s.pcm.played : null,"
+                    " hud: document.getElementById('hud').textContent,"
+                    " shown: getComputedStyle(document.getElementById('hud')).display}))"}],
+            base, tmp_path / "chrome", boot_ms=40000, env=env)
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    got = json.loads(js[-1])
+    assert got["actx"] and got["played"] == -1, got
+    assert got["shown"] == "block", got
+    assert "sound off http" in got["hud"] and "steps" in got["hud"], got
+
+
+# WebKit's "interrupted": the state iOS leaves a page's context in once its
+# audio session was taken, which only a resume inside a gesture ends. The
+# page's context answers it until the page resumes it; `__resumed` counts the
+# resumes.
+INTERRUPTED = r"""(() => {
+  const AC = window.AudioContext;
+  window.__resumed = 0;
+  window.AudioContext = class extends AC {
+    constructor(o) { super(o); this.__held = true; }
+    get state() { return this.__held ? "interrupted" : super.state; }
+    resume() { window.__resumed++; this.__held = false; return super.resume(); }
+  };
+})()"""
+
+
+def test_a_context_left_interrupted_resumes_on_the_next_tap(tmp_path):
+    """The page's context reads "interrupted" from the start, and the first
+    tap on the page resumes it."""
+    server, base = web_e2e.serve(web_e2e.DIST, web_e2e.free_port())
+    read = ("Promise.resolve('CTX ' + JSON.stringify({state: actx.state, "
+            "resumed: window.__resumed}))")
+    try:
+        out, js = web_e2e.run(
+            tmp_path, "interrupted", "?dev=1&desktop=1",
+            [{"wait": 2500}, {"js": read}, {"click": [600, 300]}, {"wait": 500},
+             {"js": read}],
+            base, tmp_path / "chrome", boot_ms=40000, init=INTERRUPTED)
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    got = [json.loads(j[4:]) for j in js if isinstance(j, str) and j.startswith("CTX ")]
+    assert len(got) == 2, out[-3000:]
+    assert got[0] == {"state": "interrupted", "resumed": 0}, got
+    assert got[1]["resumed"] >= 1 and got[1]["state"] == "running", got

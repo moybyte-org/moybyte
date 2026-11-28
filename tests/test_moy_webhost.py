@@ -13,6 +13,8 @@ network reaching a file that is none of the browser's business.
 """
 
 import base64
+import gzip
+import hashlib
 import json
 import os
 from tests import journal_files as jf
@@ -72,8 +74,8 @@ def _store(tmp_path):
         "def _draw():\n    cls(7)\n")
     (root / "hop.moy" / "journal.jsonl").write_text("stray flat log\n")
     # moy_fs._write_atomic's last-known-good rotations, one per file it saves.
-    (root / "hop.moy" / "main.py.bak").write_text("def _draw():\n    cls(2)\n")
-    (root / "hop.moy" / "manifest.json.bak").write_text('{"title": "Hop"}')
+    (root / "hop.moy" / ".main.py.moybak").write_text("def _draw():\n    cls(2)\n")
+    (root / "hop.moy" / ".manifest.json.moybak").write_text('{"title": "Hop"}')
     (root / "hop.moy" / "pmem.bin").write_bytes(SAVES)
     (root / "sky.moy").mkdir()
     (root / "sky.moy" / "main.lua").write_text("function _draw() end\n")
@@ -183,11 +185,11 @@ def test_the_undo_journal_does_not_cross_the_wire(tmp_path):
 
 
 def test_the_atomic_write_backups_do_not_cross_the_wire(tmp_path):
-    """`<file>.bak` is moy_fs's crash-recovery rotation: the live file is
+    """`.<file>.moybak` is moy_fs's crash-recovery backup: the live file is
     already in the bundle, so every one of these is a second copy of content
     the browser has, on a transport whose size is the whole problem."""
     b = _pull(_store(tmp_path))
-    assert not [k for k in b if k.endswith(".bak")], sorted(b)
+    assert not [k for k in b if k.endswith(".moybak")], sorted(b)
     assert b["hop.moy/main.py"].startswith("def _draw()")
 
 
@@ -510,6 +512,21 @@ def test_the_stamp_answers_which_console_this_board_serves(tmp_path, baked):
     assert "names no browser console" in host.source_note()
 
 
+def test_an_online_console_says_it_serves_the_loader(tmp_path, baked):
+    """A board whose console is online (the C3 Zero's) keeps no add-on: its
+    boot line names the loader its root serves, never an install it cannot
+    take."""
+    baked({})
+    host = _host(tmp_path)
+    nb._serve_loader(gzip.compress(b"<!doctype html>loader"), True)
+    try:
+        note = host.source_note()
+        assert "loader" in note and "Get Carts" not in note, note
+    finally:
+        nb._serve_loader(b"", False)
+    assert "loader" not in host.source_note()
+
+
 @pytest.mark.parametrize("name", _assets())
 def test_every_allowlisted_asset_has_a_sane_content_type(tmp_path, baked, name):
     """A wrong type on `micropython.wasm` is the difference between the console
@@ -669,6 +686,24 @@ def test_a_parked_body_the_vms_heap_cannot_hold_is_busy_not_fatal(serving, monke
     monkeypatch.setattr(wh.moy_net, "web_take", take)
     got = _exchange(h, b'POST /run HTTP/1.1\r\nContent-Length: 15\r\n\r\n{"cart": "hop"}')
     assert b"200" in h_status(got) and seen == ["hop"]
+
+
+def test_an_answer_out_of_memory_says_its_route_and_frames(serving, capsys):
+    """A route that runs out of the VM's heap answers 500, and its serial
+    line names the request and where the allocation failed."""
+    class Full:
+        def busy(self):
+            return False
+
+        def answer(self, ok=None, message=None):
+            raise MemoryError("memory allocation failed, allocating 1256 bytes")
+
+    h = serving(official=Full())
+    got = _exchange(h, b"GET /official HTTP/1.1\r\nHost: x\r\n\r\n")
+    assert b"500" in h_status(got)
+    line = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("WEB ERR")]
+    assert line and line[0].startswith("WEB ERR MemoryError: GET /official at ")
+    assert "in answer" in line[0]
 
 
 class _Parking:
@@ -1632,7 +1667,7 @@ def _turn_off_by_its_button(ws):
     try:
         ws.mark_dirty()
         ws.frame(1 / 30.0)
-        x, y, w, h = ui.host.box("Turn off")
+        x, y, w, h = ui.host.box("turn_off")
         ui.handle_pointer(x + 2, y + 2, True)
         for _ in range(2):                   # the press, then its release
             ws.mark_dirty()
@@ -1645,15 +1680,13 @@ def test_the_page_always_shows_the_address_and_how_to_sign_in(tmp_path, monkeypa
     """The look's type fits the address and the sign-in's one sentence beside
     the code, so the page shows them always (docs/history/look_2026-10.md step
     33). The token stays in the code: it is a credential, never shown as text."""
-    from runtime import ui
+    from ui_said import said as saying
     ws = _mode_ws(tmp_path)
     ws.web.toggle()
-    said = []
-    real = ui.label
-    monkeypatch.setattr(ui, "label", lambda t, o=None: (said.append((t, (o or {}).get("face"))),
-                                                         real(t, o))[1])
     ws.mark_dirty()
-    ws.frame(1 / 30.0)
+    with saying() as got:
+        ws.frame(1 / 30.0)
+    said = [(e[1], e[2]) for e in got if e[0] == "label"]
     url = ws.web.url()
     host = url.replace("http://", "").split("#")[0]
     assert (host.rstrip("/"), "mono") in said
@@ -1811,7 +1844,59 @@ def test_get_sync_is_the_capability_marker(tmp_path):
     h = _host(tmp_path)
     r = h.handle_http("GET", "/sync", b"")
     assert b"200" in h_status(r)
-    assert json.loads(r.split(b"\r\n\r\n", 1)[1]) == {"sync": 1}
+    assert json.loads(r.split(b"\r\n\r\n", 1)[1]) == {
+        "sync": 1, "page": None, "pack": None, "local": 0}
+
+
+def test_get_sync_names_the_digests_the_loader_checks(tmp_path, baked):
+    """The loader (docs/web_console_online_2026-11.md §3) runs only bytes whose
+    sha256 is `pack`, the whole file the image names; `page` is the body's,
+    the pack's identity, and `local` says the board serves its own copy."""
+    path = baked({"index.html.gz": b"\x1f\x8bpage"})
+    data = open(path, "rb").read()
+    h = _host(tmp_path)
+    doc = _json(h.handle_http("GET", "/sync", b""))
+    assert doc == {"sync": 1, "page": hashlib.sha256(data[4096:]).hexdigest(),
+                   "pack": hashlib.sha256(data).hexdigest(), "local": 1}
+    os.remove(path)
+    h.handle_http("GET", "/", b"")             # the root reads the store again
+    assert _json(h.handle_http("GET", "/sync", b""))["local"] == 0
+
+
+def test_the_whole_pack_is_served_under_the_page_s_prefix(tmp_path, baked):
+    """The board's own copy, one of the loader's sources (§4): the file as
+    the add-on holds it, kept for good under the page's digest."""
+    path = baked({"index.html.gz": b"\x1f\x8bpage", "worker.js.gz": b"\x1f\x8bw"})
+    data = open(path, "rb").read()
+    tag = os.path.basename(os.path.dirname(path))[len("web_console_"):-len(".moy")]
+    r = _host(tmp_path).handle_http("GET", "/p/%s/moybyte_web.pack" % tag, b"")
+    assert b"200" in h_status(r) and "immutable" in _head(r)
+    assert "Content-Encoding" not in _head(r)
+    assert r.split(b"\r\n\r\n", 1)[1] == data
+
+
+@pytest.mark.parametrize("online", [True, False])
+def test_the_loader_is_the_root_of_a_board_whose_console_is_online(tmp_path, baked,
+                                                                    online):
+    """An online board's `/` is the loader, gzipped and asked for again each
+    time; every board serves it at /loader.html, and a board that keeps its
+    copy still sends `/` to the page's own address."""
+    baked({"index.html.gz": b"\x1f\x8bpage"})
+    gz = gzip.compress(b"<!doctype html>loader")
+    nb._serve_loader(gz, online)
+    try:
+        h = _host(tmp_path)
+        paths = ("/loader.html", "/", "/?x=1") if online else ("/loader.html",)
+        for path in paths:
+            r = h.handle_http("GET", path, b"")
+            assert b"200" in h_status(r), path
+            head = _head(r)
+            assert "Content-Encoding: gzip" in head and "no-cache" in head
+            assert r.split(b"\r\n\r\n", 1)[1] == gz
+        if not online:
+            assert b"302" in h_status(h.handle_http("GET", "/", b""))
+    finally:
+        nb._serve_loader(b"", False)
 
 
 def test_the_405_still_names_where_writes_go(tmp_path):
@@ -2124,3 +2209,79 @@ def test_the_goodbye_ends_with_the_switch_off(tmp_path):
         if h.closing or h.serving or h.joining:
             h.poll()
     assert nb.wc_state()[0] == wh.WebHost.OFF
+
+
+def test_a_backend_that_stepped_hints_the_live_socket(tmp_path, monkeypatch):
+    """A Zero's update, Wi-Fi and official carts backends that did work, or
+    just stopped, tell the live socket's page (moy_net.live_hint,
+    native/moy_net/moy_live.c's THE HINTS); a backend that does nothing
+    says nothing."""
+    said = []
+    monkeypatch.setattr(wh, "_HINT", said.append)
+
+    class Backend:
+        def __init__(self, steps):
+            self.steps = steps
+
+        def busy(self):
+            return self.steps > 0
+
+        def step(self, *_budget):
+            if self.steps <= 0:
+                return False
+            self.steps -= 1
+            return True
+
+    h = wh.WebHost(str(_store(tmp_path)))
+    h.update, h.wifi, h.official = Backend(1), Backend(1), Backend(2)
+    h.poll()
+    assert said == ["u", "o", "w"]
+    h.poll()
+    assert said[3:] == ["u", "o", "w"], "a backend that stopped says so once"
+    h.poll()
+    assert said[6:] == ["o"], "...and the official request stopped"
+    h.poll()
+    assert said[7:] == [], "one that does nothing says nothing"
+
+
+@pytest.mark.parametrize("asked_live", [True, False])
+def test_an_install_the_socket_s_page_asked_for_is_its_own_change(tmp_path, monkeypatch,
+                                                                    asked_live):
+    """An official install (or removal) asked on the live socket changes the
+    store as that page's own sync does: its steps run between live_mine(1)
+    and live_mine(0), so the socket says no 's' for it (native/moy_net/
+    moy_live.c, THE HINTS); one another page asked for runs unmarked, and
+    its changes are hinted 's' to the socket's page."""
+    marks = []
+    monkeypatch.setattr(wh, "_HINT", lambda t: None)
+    monkeypatch.setattr(wh, "_ASKED", lambda: asked_live)
+    monkeypatch.setattr(wh, "_MINE", marks.append)
+
+    class Official:
+        def __init__(self):
+            self.steps = 0
+
+        def request(self, action, folder, doc):
+            self.steps = 2
+            return True, ""
+
+        def answer(self, ok=True, msg=""):
+            return "{}"
+
+        def busy(self):
+            return self.steps > 0
+
+        def step(self, *_budget):
+            marks.append("step")
+            self.steps -= 1
+            return True
+
+    h = wh.WebHost(str(_store(tmp_path)))
+    h.official = Official()
+    h._official(b'{"action": "install", "folder": "a.moy"}')
+    h.poll()
+    h.poll()
+    if asked_live:
+        assert marks == [1, "step", 0, 1, "step", 0]
+    else:
+        assert marks == ["step", "step"]

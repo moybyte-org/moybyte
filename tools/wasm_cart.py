@@ -43,10 +43,16 @@ docs/app_api_v1.md section 7) is a WASI command built the same way from
 `src/<stem>.wat`, `.c` or `.rs` into `<stem>.wasm`, with its per-chip modules
 `aot_name(<stem>.wasm, chip)` beside it, signed alike; the cart's own `main`
 may be a Python or Lua script, which is copied as it is.
+
+A compiled app that imports the UI tree's rows (`uitree_*`) runs its `_init`
+once on the host's WAMR as it is built (`check_uitree`), and the build fails
+with the engine's first refusal when the module's pages or states were
+refused: an app is shown what its declarations got wrong at build time, not
+on its first frame. Where the host wasm binding is unavailable the check is
+skipped.
 """
 
 import argparse
-import glob
 import json
 import os
 import shutil
@@ -94,8 +100,7 @@ def assemble(src, stem="main"):
     (`moybyte/os.h`: the event descriptor and the moybyte.os imports) and,
     for a C cart that is no WASI program (an app or a game: no command or
     service, and no app whose manifest says `"wasi": true`, a WASI command
-    the Player runs, drawing with the toolkit it links: sdk/include/moybyte/
-    ui.h over `libmoyui`), clang's reactor model, so the exports it names (`_init`,
+    the Player runs), clang's reactor model, so the exports it names (`_init`,
     `_update`, `_draw`) are its loop and no `_start` or `main` is linked,
     and its memory fixed at the manifest's `memory` pages, as a cart's is,
     its `__stack_pointer` exported for moy_par's items (moy_cart.h);
@@ -126,8 +131,6 @@ def assemble(src, stem="main"):
                 mem = "%d" % (int(man.get("memory") or 1) * 65536)
                 cmd[-3:-3] = ["-mexec-model=reactor", "-Wl,--initial-memory=" + mem,
                               "-Wl,--max-memory=" + mem, "-Wl,--export=__stack_pointer"]
-            if stem == "main" and ven.get("type") == "app" and ven.get("wasi") is True:
-                cmd += ["-Wl,--gc-sections", libmoyui(sdk)]
         elif os.path.isfile(rs_src):
             rustc = shutil.which("rustc")
             if rustc is None or not rust_wasip1():
@@ -141,51 +144,6 @@ def assemble(src, stem="main"):
         subprocess.run(cmd, check=True, capture_output=True, env=env)
         with open(out, "rb") as f:
             return strip_debug(f.read())
-
-
-def libmoyui(sdk):
-    """The toolkit a WASI app links (sdk/include/moybyte/ui.h): tools/elf_cart.py's
-    UI_SOURCES built for wasm32-wasip1 with wasi-sdk at `sdk`, once per
-    content, into .build/sdk/wasm32/."""
-    import hashlib
-    import subprocess
-    from tools import elf_cart
-    clang = os.path.join(sdk, "bin", "clang")
-    ar = os.path.join(sdk, "bin", "llvm-ar")
-    flags = ["--target=wasm32-wasip1", "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"),
-             "-O2", "-ffunction-sections", "-fdata-sections", "-DMOY_PIXEL_RGB565=1"]
-    h = hashlib.sha256(repr((clang, flags)).encode())
-    heads = []
-    for d in elf_cart.UI_DIRS + [elf_cart.LIBMOY, elf_cart.SDK_INCLUDE]:
-        heads += sorted(glob.glob(os.path.join(d, "**", "*.h"), recursive=True))
-    for p in elf_cart.UI_SOURCES + heads:
-        h.update(os.path.relpath(p, ROOT).encode())
-        with open(p, "rb") as f:
-            h.update(f.read())
-    out_dir = os.path.join(ROOT, ".build", "sdk", "wasm32", "ui-" + h.hexdigest()[:16])
-    lib = os.path.join(out_dir, "libmoyui.a")
-    if os.path.exists(lib):
-        return lib
-    tmp = out_dir + ".%d.tmp" % os.getpid()
-    os.makedirs(tmp, exist_ok=True)
-    inc = ["-I", elf_cart.SDK_INCLUDE, "-I", elf_cart.LIBMOY]
-    for d in elf_cart.UI_DIRS:
-        inc += ["-I", d]
-    env = {k: v for k, v in os.environ.items() if k != "LD_PRELOAD"}
-    objs = []
-    for src in elf_cart.UI_SOURCES:
-        o = os.path.join(tmp, "ui_%s_%s.o" % (os.path.basename(os.path.dirname(src)),
-                                               os.path.basename(src)[:-2]))
-        subprocess.run([clang] + flags + inc + ["-c", src, "-o", o], check=True,
-                       capture_output=True, env=env)
-        objs.append(o)
-    subprocess.run([ar, "rcs", os.path.join(tmp, "libmoyui.a")] + objs, check=True,
-                   capture_output=True, env=env)
-    if os.path.isdir(out_dir):
-        shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        os.replace(tmp, out_dir)
-    return lib
 
 
 def strip_debug(blob):
@@ -226,6 +184,40 @@ def rust_wasip1():
     return got.returncode == 0 and os.path.isdir(got.stdout.strip())
 
 
+def check_uitree(blob, man, dst):
+    """Run a compiled app's `_init` on the host's WAMR when it imports the UI
+    tree's rows, in a copy of the cart at `dst`, and raise ValueError with the
+    engine's refusal when the face latched one. Skipped (None) where the host
+    binding is unavailable or the module is no UI tree app."""
+    if b"uitree_" not in blob:
+        return
+    try:
+        import ctypes
+        import moy_app
+        from runtime.wasm_binding import HostWasmRun
+    except ImportError:                              # pragma: no cover
+        return
+    if not HostWasmRun.available():
+        return
+    app = moy_app.App(None)
+    g = app.grant("wasm_cart.check", (), ns="wasm_cart.check", run=True)
+    buf = bytearray(320 * 240 * 2)
+    try:
+        run = HostWasmRun(buf, 320, 240, dst, man.get("main", "main.wasm"), man.get("memory", 1),
+                          app=app.run(g, ()))
+    except RuntimeError:                             # a load the host refuses is not this check's
+        return
+    try:
+        trap = run.init()
+        err = ctypes.create_string_buffer(512)
+        run._d.moy_uitree_wasm_error(None, err, len(err))
+    finally:
+        run.close()
+        app.end(g)
+    if trap or err.value:
+        raise ValueError("%s: _init %s" % (dst, trap or "the UI engine refused: " + err.value.decode("utf-8", "replace")))
+
+
 def build(src, dst, chips=(), signed=True):
     """Copy the cart at `src` to `dst`, assemble its source into its `main`
     and its service entry's, and compile a module of each per chip, signed
@@ -250,6 +242,8 @@ def build(src, dst, chips=(), signed=True):
         out[key] = os.path.join(dst, name)
         with open(out[key], "wb") as f:
             f.write(blob)
+        if key == "main":
+            check_uitree(blob, man, dst)
         if chips:
             from tools import wasm_module
             for chip in chips:

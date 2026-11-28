@@ -1,0 +1,645 @@
+-- The UI tree layer's C back end (runtime/run/uitree.lua is the layer): each
+-- page the layer builds and checks is lowered into the C engine
+-- (native/moy_uitree, through native/moycore/moycore_uitree.h's store), one
+-- node call a node and one prop call a prop, the way runtime/uitree/uitree_c.py
+-- lowers a Python app's; each frame is then one call into C, which lays the
+-- page out, draws it into the run's canvas, moves focus and draws the hints,
+-- and hands back what the user did as events: a control's writes, pulled into
+-- the layer's state, and the actions to run, queued for the layer's handlers.
+-- A handler's writes are pushed to the engine's slots before the next frame.
+-- What the engine does not draw is an error (E00), never drawn wrong. The
+-- Player loads this after the layer (runtime/run/lua_ext.py).
+
+local I = ui._in
+ui._in = nil
+local NEW = __moy_uitree
+__moy_uitree = nil
+local V, VER, DECL, ACTIONS, ACTION_ORDER = I.V, I.VER, I.DECL, I.ACTIONS, I.ACTION_ORDER
+local LABELS, KEYMAP, DERIVED, stack, R = I.LABELS, I.KEYMAP, I.DERIVED, I.stack, I.R
+local fail, q, trace, frozen, fire, fire_fn = I.fail, I.q, I.trace, I.frozen, I.fire, I.fire_fn
+local fire_placed, event = I.fire_placed, I.event
+local build_page, touched, T = I.build_page, I.touched, I.T
+local reading = I.reading
+
+-- the engine's numbers (native/moy_uitree/moy_uitree.h)
+local BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
+local EV_ACTION, EV_WRITE, EV_CELL = 1, 2, 3
+local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
+local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK = 1, 2, 4
+local E_CHECK = -6
+local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, toggle = 7, rows = 8, dialog = 9,
+                seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,
+                item = 18, split = 19, switch = 22, case = 23, table = 24, col = 25, foot = 26, popover = 30,
+                canvas = 20, tabs = 21, cards = 27, card = 28, picture = 29, row = 32, panel = 38, rule = 40, note = 41, grid = 42,
+                bubble = 43, month = 44, toast = 45, cells = 46, stepper = 47, hints = 48,
+                status = 33 }
+local BASE = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = ENUM, rowof = ROWOF, model = MODEL }
+local FIELD = { bool = BOOL, int = INT, number = NUM, text = TEXT, enum = TEXT }
+-- a prop whose value is a literal the dump prints as one (its Python repr)
+local LIT = { kind = 1, wrap = 1, face = 1, size = 1, align = 1, alone = 1, span = 1, arg = 1, grow = 1, max = 1,
+              secret = 1, commit = 1, look = 1, cur = 1, current = 1, check = 1, follow = 1, snap = 1, gutter = 1, filter = 1, dir = 1,
+              icons = 1, rule = 1, flow = 1, edit = 1 }
+local FIX = "leave it out of the page: the C engine refuses it by name"
+
+local X = nil                   -- the store, made at the first frame
+local SLOT, NAMES, TYPES = {}, {}, {}   -- a state's slot by name; the name and declaration by slot
+local AIDX, ACTS = {}, {}       -- an action's index by name; the action by index
+local LETTERS = {}              -- the letter keys the actions declare, as key codes
+local PUSHED = {}               -- each state's write count (a derive's value) as last pushed
+local LOWERED = nil             -- the page whose tree the store holds
+local KEYS = {}                 -- the keys of the lowered page's nodes: a row's node its model's name, a
+                                -- field "field", any other true
+local ROW_ACT = {}              -- a row's node's key -> the action it fires
+local DRAWS = {}                -- a canvas's node -> its draw
+local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of the list it stands in or nil, its handler label }
+local ROWS = false              -- the lowered page lists rows (whose keys are data)
+local POINTERS = {}             -- each canvas of the lowered page a pointer is routed to: { node, key, its pointer= action, in a popover or a dialog }
+local READS_OF = {}             -- a canvas's node -> the states its draw may read (reads=), a set
+local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
+local FRAMES = 0                -- the frames run
+local HELD = nil                -- the canvas a press started on, held until its release
+
+if NEW == nil then
+  fail("E00", "load", "the C engine is not in this build", "a build with native/moy_uitree's Lua face", "none", FIX)
+end
+
+-- a refusal of the engine's at `at`: a mistake the contract names, or what it does not draw yet
+local function check(r, what, at)
+  if r >= 0 then return r end
+  if r == E_CHECK then fail(X:error_code(), at, what .. ": " .. X:error()) end
+  fail("E00", at, "the C engine does not draw " .. what .. " yet (" .. X:error() .. ")", nil, nil, FIX)
+end
+
+local function sorted(t)
+  local out = {}
+  for k in pairs(t) do out[#out + 1] = k end
+  table.sort(out)
+  return out
+end
+
+-- -- declarations -----------------------------------------------------------------
+
+local function declare()
+  local names = sorted(DECL)
+  for _, name in ipairs(names) do
+    local ty = DECL[name]
+    if ty.t == "record" then    -- a slot its presence (a bool), a slot each field, named "NAME.FIELD"
+      local s = check(X:state(name, BOOL, nil), "the state " .. q(name), "load")
+      SLOT[name], NAMES[s], TYPES[s] = s, name, ty
+      for _, f in ipairs(ty.order) do
+        local ft, fname = ty.fields[f], name .. "." .. f
+        local fs = check(X:state(fname, BASE[ft.t], ft.t == "enum" and table.concat(ft.values, "\0") or nil),
+                         "the state " .. q(fname), "load")
+        SLOT[fname], NAMES[fs], TYPES[fs] = fs, fname, ft
+      end
+    elseif not BASE[ty.t] then
+      fail("E00", "load", "the C engine does not hold the state " .. q(name) .. " (" .. ty.t .. ") yet", nil, nil, FIX)
+    else
+      local vals = ty.t == "enum" and table.concat(ty.values, "\0") or nil
+      local s = check(X:state(name, BASE[ty.t], vals), "the state " .. q(name), "load")
+      SLOT[name], NAMES[s], TYPES[s] = s, name, ty
+    end
+  end
+  for _, name in ipairs(names) do
+    local ty = DECL[name]
+    if ty.t == "model" then
+      local types, key = {}, 0
+      for i, f in ipairs(ty.order) do
+        local ft = FIELD[ty.fields[f].t]
+        if not ft then
+          fail("E00", "load", "the C engine does not hold the field " .. q(f) .. " of " .. q(name) .. " yet", nil, nil, FIX)
+        end
+        types[i] = string.char(ft)
+        if f == ty.key then key = i - 1 end
+      end
+      check(X:model(SLOT[name], table.concat(ty.order, "\0"), table.concat(types), key), "the model " .. q(name), "load")
+      for i, f in ipairs(ty.order) do
+        local ft = ty.fields[f]
+        if ft.t == "enum" then
+          check(X:field_enum(SLOT[name], i - 1, table.concat(ft.values, "\0")), "the field " .. q(f) .. " of " .. q(name), "load")
+        end
+      end
+    elseif ty.t == "rowof" then
+      check(X:row_of(SLOT[name], SLOT[ty.model]), "the row_of " .. q(name), "load")
+    end
+  end
+  for _, name in ipairs(sorted(LABELS)) do
+    local t = LABELS[name]
+    local keys, words = {}, {}
+    for _, k in ipairs(sorted(t)) do keys[#keys + 1] = k; words[#words + 1] = t[k] end
+    check(X:labels(name, table.concat(keys, "\0"), table.concat(words, "\0")), "the labels " .. q(name), "load")
+  end
+  for _, name in ipairs(ACTION_ORDER) do
+    local a = ACTIONS[name]
+    local flags, letters = a.hook and A_HOOK or 0, {}
+    for _, k in ipairs(a.keys or {}) do
+      if k == "role:confirm" then flags = flags | A_ROLE_CONFIRM
+      elseif k == "role:back" then flags = flags | A_ROLE_BACK
+      elseif k:match("^%l$") then letters[#letters + 1] = k; LETTERS[#LETTERS + 1] = string.byte(k) end
+    end
+    local off = a.off == "hide" and 1 or a.off == "grey" and 2 or 0
+    -- its hint, where it names none, its label (the Python layer's Action)
+    local hint = a.hint == nil and (a.label or "") or a.hint
+    local i = check(X:action(name, a.label or "", hint, a.when, off, flags, table.concat(letters), a.icon or ""),
+                    "the action " .. q(name), a.at)
+    AIDX[name], ACTS[i] = i, a
+    if a.row then check(X:action_row(i, SLOT[a.row]), "the action " .. q(name) .. "'s row", a.at) end
+    if a.chars then
+      check(X:action_chars(i, a.chars), "the action " .. q(name) .. "'s chars", a.at)
+      for c in a.chars:gmatch(".") do LETTERS[#LETTERS + 1] = string.byte(c) end
+    end
+  end
+end
+
+-- -- state across the line ----------------------------------------------------------
+
+local function cell(ft, v)
+  if v == nil then return "" end             -- an optional field's absence: nothing in a template
+  if ft == "bool" then return v and "1" or "0" end
+  if ft == "number" then
+    local s = tostring(v + 0.0)
+    return s
+  end
+  return tostring(v)
+end
+
+-- a plain value into slot `s` of type name `t`; nil leaves it absent
+local function put(s, t, v)
+  if v == nil then X:set_absent(s)
+  elseif t == "bool" then X:set_int(s, v and 1 or 0)
+  elseif t == "int" then X:set_int(s, v)
+  elseif t == "number" then X:set_num(s, v)
+  else X:set_text(s, tostring(v)) end
+end
+
+local function push(name)
+  local s, ty = SLOT[name], DECL[name]
+  local v = V[name]
+  if ty.derived then
+    v = DERIVED[name]()
+    if PUSHED[name] == v and PUSHED[name] ~= nil then return end
+    PUSHED[name] = v
+  else
+    PUSHED[name] = VER[name] or 0
+  end
+  local t = ty.t
+  if t == "model" then
+    local out = {}
+    for _, r in ipairs(v.rows) do
+      for _, f in ipairs(ty.order) do out[#out + 1] = cell(ty.fields[f].t, r[f]) end
+    end
+    local raw = #out > 0 and table.concat(out, "\0") .. "\0" or ""
+    check(X:set_model(s, #v.rows, raw), "the model " .. q(name), "frame")
+  elseif t == "record" then
+    X:set_int(s, v ~= nil and 1 or 0)
+    for _, f in ipairs(ty.order) do put(SLOT[name .. "." .. f], ty.fields[f].t, v and v[f]) end
+  elseif v == nil and not ty.opt then put(s, t, "")
+  else put(s, t, v) end
+end
+
+-- each state whose writes moved since it was pushed, pushed; each derive whose value moved
+local function committed()
+  for name, ty in pairs(DECL) do
+    if ty.derived or PUSHED[name] ~= (VER[name] or 0) then push(name) end
+  end
+end
+
+-- a value the engine wrote into slot `s`, into the layer's state
+local function pull(s)
+  local name, ty = NAMES[s], TYPES[s]
+  local v
+  if ty.opt and X:absent(s) then v = nil
+  elseif ty.t == "bool" then v = X:get_int(s) ~= 0
+  elseif ty.t == "int" then v = X:get_int(s)
+  elseif ty.t == "rowof" then
+    v = X:get_text(s)
+    if v == "" then v = nil
+    elseif DECL[ty.model].fields[DECL[ty.model].key].t == "int" then v = math.tointeger(tonumber(v)) end
+  else v = X:get_text(s) end
+  V[name] = v
+  touched(name)
+  PUSHED[name] = VER[name]
+end
+
+-- a row's field the engine wrote (a toggle bound to .field)
+local function pull_cell(s, ri, fi)
+  local name, ty = NAMES[s], TYPES[s]
+  local f = ty.order[fi + 1]
+  local ft, raw = ty.fields[f].t, X:get_cell(s, ri, fi)
+  local v = raw
+  if ft == "bool" then v = raw == "1" elseif ft == "int" then v = math.tointeger(tonumber(raw))
+  elseif ft == "number" then v = tonumber(raw) end
+  V[name].rows[ri + 1][f] = v
+  touched(name)
+  PUSHED[name] = VER[name]
+end
+
+-- the engine's trace lines, then its events: writes pulled, actions queued
+local function drain()
+  while true do
+    local line = X:trace_next()
+    if line == nil then break end
+    local kind, name, text = line:match("^(.-)\1(.-)\1(.*)$")
+    trace(kind, name, text)
+  end
+  while true do
+    local k, a, m, r, text = X:next()
+    if k == nil then break end
+    if k == EV_WRITE then pull(a)
+    elseif k == EV_CELL then pull_cell(a, m, r)
+    elseif k == EV_ACTION then
+      local act = ACTS[a]
+      local src = text:match("^([^\2]*)")
+      local tag, arg = text:match("([\3\4])(.*)$")      -- the node's arg=: 0x03 a text, 0x04 an int
+      if tag == "\4" then arg = math.tointeger(tonumber(arg)) end
+      if arg ~= nil then
+        fire_placed(act.name, src, arg)
+      elseif m >= 0 and r >= 0 then
+        local model = V[NAMES[m]]
+        local row = model.rows[r + 1]
+        fire_placed(act.name, src, frozen(row, "row " .. q(row[model.key]) .. " of " .. q(model.name), model.ty))
+      else
+        fire_placed(act.name, src)
+      end
+    end
+  end
+end
+
+-- -- the build ----------------------------------------------------------------------
+
+local function lit(v)
+  if type(v) == "boolean" then return v and "True" or "False", true end
+  if math.type(v) == "integer" then return tostring(v), true end
+  return v, false
+end
+
+local function c_key(n)
+  local k = n.kind
+  if k == "page" then return "page" end
+  if k == "button" or k == "link" then return n.o.arg ~= nil and n.action .. "/" .. tostring(n.o.arg) or n.action end
+  if k == "item" or k == "card" then return n.action end
+  if k == "toggle" or k == "slider" or k == "field" or k == "seg" or k == "text_view" or k == "tabs" or k == "cells" then return n.a[2] end
+  if k == "rows" or k == "table" or k == "cards" or k == "hints" then return n.a[1] end
+  if k == "switch" then return "switch:" .. n.a[1] end
+  if k == "foot" then return "foot" end
+  return n.o.key or n.rkey
+end
+
+-- a kind's props in the order the Python layer gives them: `first`, then
+-- the props the node was given (by name) but those its head takes (`takes`),
+-- then its head's (`last`); a pair whose value is nil is left out
+local function pair(k, v) return { k, v } end
+local SHAPE = {
+  page = { last = function(n) return { pair("title", n.a[1]) } end },
+  group = { last = function(n) return { pair("caption", n.a[1]) } end },
+  label = { last = function(n) return { pair("text", n.a[1]) } end },
+  info = { takes = { "value" }, last = function(n) return { pair("label", n.a[1]), pair("value", n.o.value or "") } end },
+  link = { takes = { "value", "arg" }, last = function(n) return { pair("value", n.o.value or "") } end },
+  button = { takes = { "kind" }, last = function(n) return { pair("kind", n.o.kind or "normal") } end },
+  toggle = { bind = true, takes = { "label" }, last = function(n) return { pair("label", n.a[1]) } end },
+  cells = { bind = true },
+  slider = { bind = true, takes = { "label", "lo", "hi" },
+             last = function(n) return { pair("label", n.a[1]), pair("lo", n.o.lo), pair("hi", n.o.hi) } end },
+  field = { bind = true, takes = { "label", "max", "commit", "edit", "keys" },
+            last = function(n) return { pair("label", n.a[1]), pair("max", n.o.max or 32), pair("commit", n.o.commit or nil),
+                                        pair("edit", n.o.edit ~= "stop" and n.o.edit or nil),
+                                        pair("keys", n.o.keys ~= "text" and n.o.keys or nil) } end },
+  rows = { model = true },
+  bubble = { last = function(n) return { pair("text", n.a[1]) } end },
+  empty = { last = function(n) return { pair("title", n.a[1]) } end },
+  toast = { last = function(n) return { pair("text", n.a[1]) } end },
+  stepper = { last = function(n) return { pair("value", n.a[1]) } end },
+  note = { takes = { "lines", "icon" }, last = function(n) return { pair("lines", n.o.lines), pair("icon", n.o.icon or "") } end },
+  dialog = { takes = { "buttons" }, last = function(n) return { pair("title", n.a[1]) } end },
+  progress = { last = function(n) return { pair("value", n.a[1]) } end },
+  seg = { bind = true, takes = { "label", "look", "labels", "text" },
+          first = function(n) return { pair("labels", n.o.labels) } end,
+          last = function(n) return { pair("label", n.a[1]), pair("look", n.o.look or "seg"), pair("text", n.o.text) } end },
+  text_view = { bind = true, first = function(n) return { pair("field", n.field) } end },
+  menu = { last = function(n) return { pair("caption", n.a[1]) } end },
+  table = { model = true },
+  col = { last = function(n) return { pair("text", n.a[1]) } end },
+  status = { last = function(n) return { pair("text", n.a[1]) } end },
+  split = { takes = { "dir", "sizes" }, last = function(n) return { pair("dir", n.o.dir), pair("sizes", n.o.sizes) } end },
+  grid = { takes = { "cols", "rows" }, last = function(n) return { pair("cols", n.o.cols), pair("rows", n.o.rows) } end },
+  canvas = { takes = { "draw", "keys" }, last = function(n) return { pair("draw", "draw"), pair("keys", n.o.keys and "keys") } end },
+  tabs = { bind = true, takes = { "labels", "offered", "text" },
+           last = function(n) return { pair("labels", n.o.labels), pair("text", n.o.text) } end },
+  cards = { model = true },
+  hints = { model = true },
+}
+-- a prop given as a list that is one prop: its values joined, as the Python layer joins a tuple
+local JOINED = { sizes = 1 }
+
+local function lower_node(n, parent, path, model, modal)
+  local kind = KINDS[n.kind]
+  if not kind then fail("E00", n.at, "the C engine does not draw ui." .. n.kind .. " yet", nil, nil, FIX) end
+  local key = c_key(n)
+  KEYS[key] = model or n.kind == "field" and "field" or true
+  if model then ROW_ACT[key] = n.action or n.o.on end
+  local me = check(X:node(kind, key, parent), "ui." .. n.kind .. " " .. q(key), n.at)
+  local function prop(k, v)
+    if v == nil then return end
+    if type(v) == "table" and JOINED[k] then
+      local parts = {}
+      for i, x in ipairs(v) do parts[i] = tostring(x) end
+      local rep = {}
+      for i, x in ipairs(v) do rep[i] = type(x) == "string" and "'" .. x .. "'" or tostring(x) end
+      check(X:prop(me, k, table.concat(parts, " "), "(" .. table.concat(rep, ", ") .. (#v == 1 and ",)" or ")")),
+            "ui." .. n.kind .. " " .. k .. "=", n.at)
+      return
+    end
+    if type(v) == "table" then
+      for _, line in ipairs(v) do check(X:prop(me, k, tostring(line), nil), "ui." .. n.kind .. " " .. k .. "=" .. q(line), n.at) end
+      return
+    end
+    local src, islit = lit(v)
+    local rep = (islit or LIT[k] or (k == "keys" and n.kind == "field")) and (type(v) == "string" and "'" .. v .. "'" or src) or nil
+    check(X:prop(me, k, src, rep), "ui." .. n.kind .. " " .. k .. "=" .. q(src), n.at)
+  end
+  local shape = SHAPE[n.kind] or {}
+  if shape.bind then
+    check(X:prop(me, "bind", n.a[2], nil), "ui." .. n.kind .. " " .. q(n.a[2]), n.at)
+  elseif shape.model then
+    check(X:prop(me, "bind", n.a[1], nil), "ui." .. n.kind .. " " .. q(n.a[1]), n.at)
+    ROWS = true
+  end
+  if shape.first then for _, kv in ipairs(shape.first(n)) do prop(kv[1], kv[2]) end end
+  local takes = { key = true }
+  for _, k in ipairs(shape.takes or {}) do takes[k] = true end
+  for _, k in ipairs(sorted(n.o)) do
+    if not takes[k] then prop(k, n.o[k]) end
+  end
+  if n.o.offered then         -- one prop a value: its condition, the value its literal
+    for _, v in ipairs(sorted(n.o.offered)) do
+      check(X:prop(me, "offered", n.o.offered[v], v), "ui." .. n.kind .. " offered " .. q(v), n.at)
+    end
+  end
+  if shape.last then
+    local h = shape.last(n)
+    for i = 1, #h do prop(h[i][1], h[i][2]) end
+  end
+  if n.kind == "canvas" then
+    DRAWS[me] = n.o.draw
+    if n.o.keys then CANVAS_KEYS[key] = { n.o.keys, model, "keys on canvas " .. q(key) } end
+    if n.o.reads then
+      local r = {}
+      for _, name in ipairs(n.o.reads) do r[name] = true end
+      READS_OF[me] = r
+    end
+    if n.o.pointer then POINTERS[#POINTERS + 1] = { me, key, n.o.pointer, modal, model } end
+  end
+  if n.action then check(X:node_action(me, AIDX[n.action]), "ui." .. n.kind .. " " .. q(key) .. "'s action", n.at) end
+  if n.kind == "dialog" then
+    for _, b in ipairs(n.o.buttons) do check(X:node_action(me, AIDX[b]), "ui.dialog's button " .. q(b), n.at) end
+  end
+  if n.kind == "popover" and type(n.o.anchor) == "string" and not n.o.anchor:find("{", 1, true) then
+    n.anchor_key = n.o.anchor
+  end
+  local kids = n.body and n.body.kids or n.kids
+  model = shape.model and n.a[1] or model
+  modal = modal or n.kind == "popover" or n.kind == "dialog"
+  for _, k in ipairs(kids) do lower_node(k, me, path .. "/" .. key, model, modal) end
+  if n.cases then              -- rows by=: a case child a value, the row's value picking it
+    for _, v in ipairs(DECL[n.a[1]].fields[n.o.by].values) do
+      local cm = check(X:node(KINDS.case, "case:" .. v, me), "ui.rows case " .. q(v), n.at)
+      for _, k in ipairs(n.cases[v].kids) do lower_node(k, cm, path .. "/" .. v, model, modal) end
+    end
+  end
+  if n.built then
+    local rec, f = n.a[1]:match("^(.-)%.(.+)$")
+    local ty = rec and DECL[rec] and DECL[rec].t == "record" and DECL[rec].fields[f] or DECL[n.a[1]]
+    for _, v in ipairs(ty.t == "enum" and ty.values or { "true", "false" }) do
+      local c = n.built[v]
+      local cv = v == "true" and "True" or v == "false" and "False" or v
+      local cm = check(X:node(KINDS.case, "case:" .. cv, me), "ui.switch case " .. q(v), n.at)
+      for _, k in ipairs(c.kids) do lower_node(k, cm, path .. "/" .. v, model, modal) end
+    end
+  end
+end
+
+-- a popover's anchor names a node of the page (N06): the rows' keys are data, so a page with rows is not held to it
+local function anchors(n)
+  if n.anchor_key and not KEYS[n.anchor_key] and not ROWS then
+    fail("N06", n.at, "the popover " .. q(n.a[1]) .. "'s anchor " .. q(n.anchor_key) .. " names no node on the page",
+         "a node's key", q(n.anchor_key), "anchor = the key of a node the page draws")
+  end
+  for _, k in ipairs(n.kids) do anchors(k) end
+end
+
+local function lower(p)
+  KEYS, ROW_ACT, ROWS, DRAWS, POINTERS, HELD, DRAWN, READS_OF = {}, {}, false, {}, {}, nil, {}, {}
+  CANVAS_KEYS = {}
+  X:build_begin(string.format("%d %s", #stack, p.def.name):sub(1, 31))
+  lower_node(p.root, -1, p.def.name)
+  check(X:build_end(), "the page " .. q(p.def.name), p.def.at)
+  anchors(p.root)
+end
+
+-- -- the frame -----------------------------------------------------------------------
+
+local function made()
+  if X then return X end
+  X = NEW()
+  X:on_draw(function(node, x, y, w, h, m, ri)
+    local f = DRAWS[node]
+    if f then
+      local r = DRAWN[node]
+      if r then r[1], r[2], r[3], r[4], r[5] = x, y, w, h, FRAMES else DRAWN[node] = { x, y, w, h, FRAMES } end
+      local ok, err
+      reading(READS_OF[node])
+      if m >= 0 and ri >= 0 then             -- a canvas in a rows' body: handed its row
+        local model = V[NAMES[m]]
+        local row = model.rows[ri + 1]
+        ok, err = pcall(f, x, y, w, h, frozen(row, "row " .. q(row[model.key]) .. " of " .. q(model.name), model.ty))
+      else
+        ok, err = pcall(f, x, y, w, h)
+      end
+      reading(nil)
+      if not ok then error(err, 0) end
+    end
+  end)
+  declare()
+  for name in pairs(DECL) do push(name) end
+  X:open()
+  return X
+end
+
+-- The host's back (the bar's chevron, Esc, B), which the frame before offered
+-- (F_BACK): a shown dialog's first button, a shown popover's close=, the page
+-- under this one, else the app's back role
+local function back()
+  if X:dialog() >= 0 then
+    local a, key = X:back_dialog()
+    if a >= 0 then fire(ACTS[a].name, "back on dialog " .. q(key)) end
+    return
+  end
+  local a, key = X:back_popover()
+  if a ~= -2 then
+    if a >= 0 then fire(ACTS[a].name, "back on popover " .. q(key)) end
+    return
+  end
+  if #stack > 1 then fire_fn(T.pop, "back", "the bar's back") return end
+  local name = KEYMAP["role:back"]
+  if name and X:can(AIDX[name], -1) then fire(name, "role back") end
+end
+
+-- Where the last frame drew canvas KEY in the row of list MODEL (a rows list's
+-- body or a table's) under (tx, ty): its corner and the row, read-only; nil
+-- outside the list's view and its rows
+local function list_point(model, key, tx, ty)
+  local vx, vy, vw, vh = X:rect(model)
+  if vx and not (tx >= vx and tx < vx + vw and ty >= vy and ty < vy + vh) then return nil end
+  local m = V[model]
+  for _, row in ipairs(m.rows) do
+    local x, y, w, h = X:rect(tostring(row[m.key]) .. "/" .. key)
+    if x and tx >= x and tx < x + w and ty >= y and ty < y + h then
+      return x, y, frozen(row, "row " .. q(row[m.key]) .. " of " .. q(m.name), m.ty)
+    end
+  end
+end
+
+-- A canvas with pointer= is handed down, drag and up in its own coordinates,
+-- at the rect the last frame drew it at; the press that starts on it holds it
+-- until release; while a popover or a dialog is up, only a canvas in it takes
+-- a press (uitree_c.py's CEditorPage.point)
+local function pointers()
+  if #POINTERS == 0 and not HELD then return end
+  local tx, ty, tapped, held = touch()
+  local h = HELD
+  if h then
+    if tx ~= nil and held then
+      if tx ~= h.px or ty ~= h.py then
+        h.px, h.py = tx, ty
+        fire_placed(h.name, "pointer drag on canvas " .. q(h.key), event("drag", tx - h.x, ty - h.y, "touch", h.row))
+      end
+      return
+    end
+    HELD = nil
+    fire_placed(h.name, "pointer up on canvas " .. q(h.key), event("up", (tx or h.px) - h.x, (ty or h.py) - h.y, "touch", h.row))
+    return
+  end
+  if not tapped then return end
+  local up = X:dialog() >= 0 or X:popover() ~= nil
+  for _, p in ipairs(POINTERS) do
+    local x, y, row
+    if p[5] then
+      x, y, row = list_point(p[5], p[2], tx, ty)
+    else
+      local r = DRAWN[p[1]]
+      if r and r[5] == FRAMES and tx >= r[1] and tx < r[1] + r[3] and ty >= r[2] and ty < r[2] + r[4] then
+        x, y = r[1], r[2]
+      end
+    end
+    if x and (p[4] or not up) then
+      local key, name = p[2], p[3]
+      fire_placed(name, "pointer down on canvas " .. q(key), event("down", tx - x, ty - y, "touch", row))
+      if held then HELD = { key = key, name = name, x = x, y = y, px = tx, py = ty, row = row }
+      else fire_placed(name, "pointer up on canvas " .. q(key), event("up", tx - x, ty - y, "touch", row)) end
+      return
+    end
+  end
+end
+
+-- a letter an action declares, pressed where the engine gives it to that
+-- action (uit_letter: not into a focused field), and the confirm role's key
+-- where nothing is focused, as uitree_c.py's keys() fires them
+local function letters()
+  for _, code in ipairs(LETTERS) do
+    if keyp(code) then
+      local a = X:letter(code)
+      if a >= 0 then
+        local c = string.char(code)
+        if ACTS[a].takes == "char" then fire_placed(ACTS[a].name, "key " .. q(c), c)
+        else fire_placed(ACTS[a].name, "key " .. q(c)) end
+      end
+    end
+  end
+  local name = KEYMAP["role:confirm"]
+  if name and (btnp("a") or keyp(13)) and X:unfocused() and X:dialog() < 0 then
+    fire_placed(name, "role confirm")
+  end
+end
+
+-- The keys to the focused canvas's keys= (handed its row in a list's body, as
+-- its draw is), run as a handler: where it answers true it took them, and the
+-- page's frame and the actions' letters see none (uitree_c.py's _canvas_took)
+local function canvas_keys()
+  local f = R.focused
+  if not f or f == "" or not next(CANVAS_KEYS) then return false end
+  local got, rk = CANVAS_KEYS[f], nil
+  if not got then
+    local k
+    rk, k = f:match("^(.*)/([^/]*)$")
+    got = k and CANVAS_KEYS[k]
+  end
+  if not got then return false end
+  local fn, model, label, took = got[1], got[2], got[3], nil
+  if model then
+    local m = V[model]
+    for _, row in ipairs(m.rows) do
+      if tostring(row[m.key]) == rk then
+        took = I.as_handler(label, fn, frozen(row, "row " .. q(rk) .. " of " .. q(m.name), m.ty))
+      end
+    end
+  else
+    took = I.as_handler(label, fn)
+  end
+  if took ~= true then return false end
+  X:keys_taken()
+  return true
+end
+
+local ROLE_KEYS = { more = function() return btnp("y") or keyp(109) end }
+
+I.BACK.frame = function(p)
+  made()
+  if LOWERED ~= p then
+    if not p.root then build_page(p) end
+    lower(p)
+    LOWERED = p
+    if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
+  end
+  local took = canvas_keys()
+  committed()
+  pointers()
+  if not took then letters() end
+  local pf = R.pending_focus
+  if pf then
+    R.pending_focus = nil
+    if not KEYS[pf.key] and not (ROWS and pf.key:find("/", 1, true)) then
+      fail("N08", pf.at, "ui.focus(" .. q(pf.key) .. ") names no node on the page", "a node's key", q(pf.key))
+    end
+    check(X:want_focus(pf.key), "ui.focus(" .. q(pf.key) .. ")", pf.at)
+  end
+  if X:backed() then back() end
+  FRAMES = FRAMES + 1
+  local r = X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES)
+  if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
+  drain()
+  R.focused = X:focused()
+  I.SYS.focus = R.focused or ""
+  -- a role key: a row's action on the focused row that fires it, any other on the page; none
+  -- while a field's edit is open
+  local f = R.focused or ""
+  local typing = X:editing()
+  for role, pressed in pairs(ROLE_KEYS) do
+    local name = KEYMAP["role:" .. role]
+    if name and not took and not typing and pressed() then
+      local rk, nk = f:match("^(.*)/([^/]*)$")
+      local m = ACTIONS[name].takes == "row" and nk and ROW_ACT[nk] == name and V[KEYS[nk]]
+      if m then
+        for _, r in ipairs(m.rows) do
+          if tostring(r[m.key]) == rk then
+            fire(name, "key " .. role .. " on " .. q(f), frozen(r, "row " .. q(r[m.key]) .. " of " .. q(m.name), m.ty))
+          end
+        end
+      elseif ACTIONS[name].takes ~= "row" and X:can(AIDX[name], -1) then
+        fire(name, "key " .. role .. " on " .. q(p.def.name))
+      end
+    end
+  end
+end
+
+-- the store's tree as text (the dump's grammar, uitree.py's): the page the last frame drew
+function T._dump() return X and X:dump() or "" end

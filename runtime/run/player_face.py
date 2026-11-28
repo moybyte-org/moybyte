@@ -86,8 +86,8 @@ class AppFace:
         self._drew = False
 
     def bind(self, ns, cart):
-        """Give a Python app whose namespace has the `ui` verbs its frame of
-        them (`Player.ui`), and draw it on change unless it animates."""
+        """Give a Python app or script its frame (`Player.ui`), which its UI
+        tree page draws in, and draw it on change unless it animates."""
         pl = self.pl
         self._uh = _ui_draw.AppHost()
         pl.ui = [self._uh.ctx, _array("i", [0] * _UI_IN_LEN), pl.run.canvas]
@@ -95,7 +95,7 @@ class AppFace:
         # bound method every frame.
         self._masks = getattr(pl.ws.input, "button_masks", None)
         # An app on the verbs is drawn on change, as a shipped app is
-        # (docs/ui_api_2026-10.md, "Drawn on change"), unless its
+        # (docs/history/ui_api_2026-10.md, "Drawn on change"), unless its
         # manifest says it animates. One that plays sound keeps every
         # frame too: the frame is where the host and the browser pull
         # its mix (`audio_out.tick`), and a still frame pulls none.
@@ -114,6 +114,18 @@ class AppFace:
             if self._bg is not None:
                 ns["background"] = self.background
 
+    def host(self):
+        """The run's app host: what a Python cart's UI tree engine is hosted
+        on (`player_tree.CartTree`)."""
+        return self._uh
+
+    def owe(self):
+        """The run owes a frame: what its page drew is no longer what it
+        shows (a UI tree engine's damage)."""
+        if self._owe < 1:
+            self._owe = 1
+        self.pl.ws.request_frame()
+
     def ui_room(self):
         """The rect the run's `ui` frame lies in: an app's `content_rect()`,
         its surface less the host's bars, so `ui.page` lies below them on
@@ -131,8 +143,11 @@ class AppFace:
         body, whether the frame lays out on the desk's rows, whether it is a
         responsive app's (the shell's look, its faces and colours), whether
         the board's tap floor stands (`ui_draw.tap_floor`), and the font
-        scale of the canvas it draws on. A game's is its window bit
-        alone: the cart's look at scale 1."""
+        scale: the shell's where the app owns a surface of its own (the
+        system canvas, or the canvas a window lends it, which carries no
+        scale of its own), as `Player._layout_args` tells it; else the
+        canvas's. A game's is its window bit alone: the cart's look at
+        scale 1."""
         pl = self.pl
         ws = pl.ws
         f = _FACE_WINDOW if ws.windowed_chrome else 0
@@ -145,20 +160,20 @@ class AppFace:
             f |= _FACE_LOOK
         if _ui_draw.tap_floor():
             f |= _FACE_TAP
-        fs = getattr(run.canvas, "font_scale", 1)
+        fs = (ws.look.effective_font_scale() if run.app_full_canvas
+              else getattr(run.canvas, "font_scale", 1))
         return f | (fs if fs > 1 else 1) << _FACE_FS_SHIFT
 
-    def bar_ctx(self):
-        """The ui context whose `ui.bar` lends the host's bar: the Player's
+    def page_ctx(self):
+        """The ui context whose top page names the host's bar: the Player's
         for a Python app, the run's own (`ui_draw.RUN_UI`) for any other
         (a Lua or compiled app's); None for a game, before a frame, and for
-        an app linking a toolkit of its own (`own_ui`: a WASI or native
-        app), whose run the run's context (native/moy_ui/moy_ui_run.c) is
-        not: that answers for the last Lua or compiled run, which may still
-        be open."""
+        a WASI or native app, which draws its screen whole (`own_screen`):
+        the run's context (native/moy_ui/moy_ui_run.c) answers for the last
+        Lua or compiled run, which may still be open."""
         pl = self.pl
         if pl.lua is not None:
-            own = getattr(pl.lua, "own_ui", False)
+            own = getattr(pl.lua, "own_screen", False)
             return _ui_draw.RUN_UI if pl._tool and not own else None
         ui = pl.ui
         return ui[0] if ui else None
@@ -175,7 +190,7 @@ class AppFace:
         """Whether the run takes typed bytes, which the input policy puts the
         keyboard in text mode for while it holds the keys: the cart asked
         (`textmode()`, a script's console), an editor handle holds the
-        keyboard, or an app's page has a field in focus -- one rule for
+        keyboard, or an app's page has a field whose edit is open -- one rule for
         every runtime: the Python verbs' context, or the run face a Lua or
         compiled app draws through. On a T-Deck W A S D then type and press
         no direction (native/moy_input/moy_kbd.c)."""
@@ -186,7 +201,10 @@ class AppFace:
             return False
         lua = pl.lua
         if lua is not None:
-            return lua.ui_typing() if getattr(lua, "own_ui", False) else _ui_draw.run_typing()
+            return not getattr(lua, "own_screen", False) and _ui_draw.run_typing()
+        tree = pl.tree
+        if tree is not None and tree.typing():
+            return True
         ui = pl.ui
         return ui is not None and _ui_draw.app_typing(ui[0])
 
@@ -247,11 +265,19 @@ class AppFace:
         # an app on the whole surface (a desk's window, or its glass) lays out
         # on the desk's rows there; the fixed raster is the handheld's
         desk = pl.run.app_full_canvas and _layout_base.metric_class() == _layout_base.DESK
-        ed = self._note() if render and not self._bg_on else None
-        if ed is None or (self._over[2] and ed.meets(self._over)):
-            host.whole()                # nothing vouches for the page's pixels
+        tree = pl.tree
+        if tree is not None:
+            tree.input()
+            if render and not self._bg_on:
+                tree.aim(host, self._over)  # the engine plans its page's frame
+            else:
+                host.whole()
         else:
-            ed.aim(host)                # a caret's step lands as this frame's shift
+            ed = self._note() if render and not self._bg_on else None
+            if ed is None or (self._over[2] and ed.meets(self._over)):
+                host.whole()            # nothing vouches for the page's pixels
+            else:
+                ed.aim(host)            # a caret's step lands as this frame's shift
         self._over[2] = 0
         _ui_draw.say_lost(ctx)
         # On a desk the run's canvas is its window's own, which only the run
@@ -259,9 +285,10 @@ class AppFace:
         own = self.holds(cv)
         if own:
             _ui_draw.window_frame(2)
+        away = fed is not None or (tree is not None and tree.typing())
         try:
             settled = host.run(cv, ws.theme_colors, self.ui_room(), a, desk, ws.windowed_chrome,
-                               fed is not None, deaf=deaf)
+                               away, deaf=deaf)
         finally:
             if own:
                 _ui_draw.window_frame(0)
@@ -406,9 +433,9 @@ class AppFace:
     def has_page(self):
         """Whether the running app has a view of its own open, which the
         host's back steps out of before it leaves the app: a field's edit in
-        progress, a popover its last frame drew, or a page it lent `ui.bar`'s
-        way back for, on any tier (docs/app_api_v1.md section 4). False for a
-        game."""
+        progress, a popover its last frame drew, or a page with a way back
+        (a UI tree app's), on any tier (docs/app_api_v1.md section 4). False
+        for a game."""
         return self._app_back(False)
 
     def back(self):
@@ -436,7 +463,7 @@ class AppFace:
             return False
         lua = pl.lua
         if lua is not None:
-            took = lua.ui_cancel(True) if getattr(lua, "own_ui", False) else _ui_draw.run_cancel(True)
+            took = not getattr(lua, "own_screen", False) and _ui_draw.run_cancel(True)
         else:
             ui = pl.ui
             took = ui is not None and _ui_draw.app_cancel(ui[0], True)
@@ -451,11 +478,12 @@ class AppFace:
         if not pl._tool or pl.cart_error is not None:
             return False
         lua = pl.lua
-        if lua is not None:             # the run's own context, or the toolkit it links
-            if getattr(lua, "own_ui", False):
-                return lua.ui_back(take)
-            return bool(_ui_draw.run_back(take))
+        if lua is not None:             # the run's own context; a screen drawn whole takes none
+            return not getattr(lua, "own_screen", False) and bool(_ui_draw.run_back(take))
         ui = pl.ui
+        tree = pl.tree
+        if tree is not None:            # a field's edit first, as the run's context answers a Lua app's
+            return (ui is not None and _ui_draw.app_cancel(ui[0], take)) or tree.back(take)
         return ui is not None and bool(_ui_draw.app_back(ui[0], take))
 
     def animates(self):

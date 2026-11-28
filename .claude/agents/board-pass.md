@@ -7,7 +7,10 @@ effort: low
 
 You run ONE command and report what it printed. Your brief names the worktree,
 the boards (or `--all`) and any flags (`-k EXPR`, `--skip-build`, `--no-flash`,
-`--shot`, `--no-perf`).
+`--shot`, `--no-perf`). The headless Zeros (`xiao_zero`, `c3_zero`) are
+passed by name, never by `--all`; their perf block is their suite's record.
+Pass `MOYBYTE_BENCH_WIFI` through when the brief gives it (the Improv test
+skips without it), and never print the file it names.
 
 1. `tools/board.py ports` from the worktree. A board whose port another
    process holds is somebody's session: do not pass it, and say who holds it.
@@ -20,7 +23,7 @@ the boards (or `--all`) and any flags (`-k EXPR`, `--skip-build`, `--no-flash`,
 
    It is one job for all the boards: one notice, the table, each board's perf
    block and the wall time as its last lines. It builds each image, flashes it, waits for the boot, runs the
-   suite, measures the board's perf set (unless `--no-perf`) and leaves each board at its launcher (the T-Deck at volume 0). It refuses the
+   suite, measures the board's perf set (unless `--no-perf`) and leaves each board at its launcher (`tools/board_pass.py`'s QUIET boards muted). It refuses the
    main checkout; report that refusal as it is, never add `--main`.
 3. For each failing test, read its traceback from the suite log the pass
    printed (`grep -n` the test name, read that range only).
@@ -30,4 +33,4 @@ Report: the table and the perf blocks exactly as printed (name every
 the assertion or exception line. Nothing else.
 
 You change no files, commit nothing, open no port by hand, spawn no
-sub-agents. Never touch the Zero. Never print or copy the OTA signing key.
+sub-agents. Never print or copy the OTA signing key.

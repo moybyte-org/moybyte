@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install preflight preflight-web release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -72,11 +72,12 @@ check-venv:
 	@test -x $(PYTHON) || { echo "no venv at $(VENV)/ -- run: make setup"; exit 1; }
 
 VENV_TARGETS := test preflight preflight-web board-modules \
-                readme-shots site-tiles sync-issues release ota-keygen \
+                readme-shots site-tiles sync-issues release publish-beta ota-keygen \
                 ota-manifest ota-serve ota-publish-unstable \
                 ota-publish-stable ota-host ota-serve-install firmware-flash-p4 \
                 firmware-monitor-p4 firmware-flash-guition-s3 firmware-monitor-guition-s3 \
                 firmware-flash-guition-p4 firmware-monitor-guition-p4 \
+                firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 \
                 firmware-flash-zero firmware-monitor-zero \
                 firmware-flash-c3-zero firmware-monitor-c3-zero
 $(VENV_TARGETS): check-venv
@@ -135,22 +136,19 @@ PYTEST_FLAGS = $(if $(filter-out 0,$(JOBS)),-p xdist -n $(JOBS),)
 # and FAILS under CI/MOYBYTE_REQUIRE_UNIX_MP -- and a hard failure here would
 # take the whole host suite away from a machine that only ever wanted it.
 #
-# THE REDRAW SUITE RUNS ALONE, the same split CI and tools/preflight.sh make.
-# tests/test_redraw_on_change.py asserts exact repaint counts against real
-# wall-clock deadlines and the top-bar clock legitimately repaints on a minute
-# rollover, so a long shared run that straddles :00 trips an "exactly one
-# redraw" assert. Under xdist it is worse than in CI's serial run: the file's
-# tests are scattered across workers, each of which reaches them at whatever
-# point in the wall clock its queue arrives at.
+# THE SERIAL TESTS RUN ALONE, after the rest: the same split CI and
+# tools/preflight.sh make. A test marked `serial` needs the wall clock to
+# itself -- tests/test_redraw_on_change.py asserts exact repaint counts against
+# real deadlines, and the top-bar clock repaints on a minute rollover, so a
+# long shared run that straddles :00 trips an "exactly one redraw" assert.
 test:
 	@$(MAKE) --no-print-directory unix-micropython || { \
 	  echo ""; \
 	  echo "  ^^ could not refresh the desktop MicroPython. Running the suite"; \
 	  echo "     anyway -- the checks that need it say so themselves."; \
 	  echo ""; }
-	$(PYTEST_ENV) $(PYTHON) -m pytest $(PYTEST_FLAGS) \
-	  --ignore=tests/test_redraw_on_change.py
-	$(PYTEST_ENV) $(PYTHON) -m pytest tests/test_redraw_on_change.py
+	$(PYTEST_ENV) $(PYTHON) -m pytest $(PYTEST_FLAGS) -m "not serial"
+	$(PYTEST_ENV) $(PYTHON) -m pytest -q -m serial
 
 # What CI actually runs, in CI's order -- the gate before a push. `make test` is
 # the part of it that needs nothing but the venv; every step preflight adds
@@ -243,9 +241,15 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 # lock (native/moy_store/moy_vol.h, THE STORE'S LOCK), and it changes FATFS.
 UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
 	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2
+# Its floats are computed in SSE registers, at single precision as a board's
+# FPU and the browser's wasm compute them: 32-bit x86 otherwise computes them
+# on the x87 at extended precision, which rounds the same single arithmetic
+# the same way but prints some values differently (9999999.0 as itself, where
+# the wasm prints 9999996.0), and a match's world digest is printed floats.
 UNIX_MP_R32_CFLAGS := $(UNIX_MP_CFLAGS) \
 	-DMICROPY_OBJ_REPR=MICROPY_OBJ_REPR_C \
-	-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_FLOAT
+	-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_FLOAT \
+	-msse2 -mfpmath=sse
 UNIX_MP_NATIVE := native
 # Every native module that ships a Makefile fragment. moy_alloc/moy_sd have
 # none (ESP-IDF only) and are skipped by the port's own discovery anyway.
@@ -268,7 +272,7 @@ UNIX_MP_NATIVE := native
 # (docs/history/kernel_appabi_2026-10.md), moy_ui sprint 6's toolkit
 # (docs/history/kernel_toolkit_2026-10.md).
 UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store \
-    moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui
+    moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree
 UNIX_MP_INDEX ?= c
 UNIX_MP_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
@@ -284,6 +288,8 @@ unix-micropython:
 	@MOYBYTE_REQUIRE_WEB_BUNDLE=0 $(PYTHON) tools/gen_web_blob.py --quiet >/dev/null
 	@bash tools/mpy_tree.sh $(UNIX_MP_SRC) $(UNIX_MP_TAG)
 	@$(PYTHON) tools/patch_fatfs_lfn.py $(UNIX_MP_SRC)
+# A FAT file's close is final, as on every board (tools/patch_fatfs_close.py).
+	@$(PYTHON) tools/patch_fatfs_close.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
@@ -306,8 +312,9 @@ unix-micropython:
 # cost a confused half hour when moy_web landed with a `names()` verb.
 # Regenerating is ~5s and only happens when a usermod source actually changed.
 	@for b in build-moybyte build-moybyte-board; do \
-	  c=$(UNIX_MP_SRC)/ports/unix/$$b/moy_cflags; \
-	  if [ -d "$$(dirname $$c)" ] && [ "$$(cat $$c 2>/dev/null)" != "$(UNIX_MP_CFLAGS)" ]; then \
+	  c=$(UNIX_MP_SRC)/ports/unix/$$b/moy_cflags; want="$(UNIX_MP_CFLAGS)"; \
+	  if [ $$b = build-moybyte-board ]; then want="$(UNIX_MP_R32_CFLAGS)"; fi; \
+	  if [ -d "$$(dirname $$c)" ] && [ "$$(cat $$c 2>/dev/null)" != "$$want" ]; then \
 	    rm -rf $(UNIX_MP_SRC)/ports/unix/$$b; fi; \
 	  s=$(UNIX_MP_SRC)/ports/unix/$$b/moy_index_impl; \
 	  if [ -d "$$(dirname $$s)" ] && [ "$$(cat $$s 2>/dev/null || echo c)" != "$(UNIX_MP_INDEX)" ]; then \
@@ -332,7 +339,7 @@ unix-micropython:
 	    MOY_INDEX_IMPL=$(UNIX_MP_INDEX) \
 	    USER_C_MODULES=$(abspath $(UNIX_MP_USERMODS)) -j$(UNIX_MP_JOBS) && \
 	  echo "$(UNIX_MP_INDEX)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_index_impl && \
-	  echo "$(UNIX_MP_CFLAGS)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_cflags && \
+	  echo "$(UNIX_MP_R32_CFLAGS)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_cflags && \
 	  echo "...and in the boards' object model (32-bit, REPR_C, one GIL): $(UNIX_MP_R32)"; \
 	else \
 	  echo "no 32-bit C toolchain (gcc-multilib): the boards' object-model build is skipped"; \
@@ -347,9 +354,9 @@ unix-micropython:
 site:
 	$(PYTHON) site/build.py
 
-# Pull both boards' current firmware into dist/ci-firmware for the site's
-# flasher: the rolling `firmware-latest` release, falling back per board to a
-# live run artifact. Needs the `gh` CLI, authenticated.
+# Pull every board's current firmware into dist/ci-firmware for the site's
+# flasher: the rolling `firmware-latest` release (tools/release_store.py's
+# bucket, read under the `cf` and wrangler logins it names).
 site-firmware:
 	$(SYSTEM_PYTHON) tools/fetch_ci_firmware.py
 
@@ -488,12 +495,13 @@ ota-manifest:
 ota-serve:
 	cd dist/tdeck_mainline && $(PYTHON) -m http.server $(OTA_PORT)
 
-# The two OTA channels are the two BRANCHES, and CI publishes both (a push to master
-# rolls the `firmware-latest` release, a push to dev rolls `firmware-beta`; moy_ota's
-# DEFAULT_CHANNEL_URLS point at them, so a device needs no ota.json and no host of its
-# owner's). The targets below stay the LOCAL path: publishing from an uncommitted tree,
-# or serving a channel on a LAN with no internet. An /sd/update/ota.json still overrides
-# the baked defaults, which is how a device is pointed at OTA_ROOT instead of GitHub.
+# The two OTA channels are the two BRANCHES, each published as a release that
+# os.moybyte.com serves (tools/release_store.py): `make release` publishes master's to
+# `firmware-latest`, `make publish-beta` dev's to `firmware-beta` (nightly); moy_ota's
+# DEFAULT_CHANNEL_RELEASES point at them, so a device needs no ota.json and no host of
+# its owner's. The ota-* targets below are the LAN path: publishing from an uncommitted
+# tree, or serving a channel on a LAN with no internet. An /sd/update/ota.json still
+# overrides the baked defaults, which is how a device is pointed at OTA_ROOT instead.
 #
 # Publish the CURRENT working tree (uncommitted OK) as a BETA build the device can pull
 # over WiFi: build with the unstable channel stamp, then copy the image + a matching
@@ -535,15 +543,22 @@ ota-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/ota_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Cut a release: merge dev into master and bump moy_ota.FIRMWARE_VERSION (tools/
-# release.py explains the whole sequence). Work lands on `dev`, which CI publishes as
-# beta; `master` is what users get, so the merge is the release and the bump rides it.
-# It stops BEFORE pushing -- pushing master is the moment a device is offered the build.
-#   make release
-#   make release NOTES="what changed for a device owner"
-#   make release PUSH=1
+# Cut a release: merge dev into master, bump moy_ota.FIRMWARE_VERSION, tag, build every
+# board's image and publish them to `firmware-latest` (tools/release.py explains the whole
+# sequence). Work lands on `dev`, published nightly as the beta; `master` is what users
+# get, so the merge is the release and the bump rides it. Pushing to GitHub waits for PUSH=1.
+#   make release NAME=0.7
+#   make release NAME=0.7 NOTES="what changed for a device owner"
+#   make release NAME=0.7 PUSH=1        # ...and push master + the tag
+#   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
-	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push)
+	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)
+
+# The beta: every board's image built from this tree (a worktree at dev) and published
+# to `firmware-beta`, what the nightly runs. R2_LOCAL=DIR publishes into wrangler's local
+# bucket instead (tools/release_store.py).
+publish-beta:
+	$(PYTHON) tools/release_publish.py --channel unstable $(if $(R2_LOCAL),--r2-local $(R2_LOCAL))
 
 # The answer the PORT hint points at: every serial port, which board each one
 # is and which process holds it, from facts that need no port opened
@@ -650,6 +665,23 @@ firmware-monitor-guition-s3:
 	$(REQUIRE_PYSERIAL)
 	$(PYTHON) tools/board_flash.py monitor firmware/guition_jc3248w535 --port $(PORT)
 
+# M5Stack CoreS3 SE with the Faces Bottom3 and Gamepad3: the T-Deck's tier with
+# a gamepad -- build via the board dir's build.sh -> dist/cores3/, the
+# flash/monitor facts in its board.toml [flash]/[monitor].
+
+firmware-build-cores3:
+	firmware/m5stack_cores3_se/build.sh
+
+firmware-flash-cores3:
+	$(REQUIRE_PORT)
+	$(REQUIRE_ESPTOOL)
+	$(PYTHON) tools/board_flash.py flash firmware/m5stack_cores3_se --port $(PORT)
+
+firmware-monitor-cores3:
+	$(REQUIRE_PORT)
+	$(REQUIRE_PYSERIAL)
+	$(PYTHON) tools/board_flash.py monitor firmware/m5stack_cores3_se --port $(PORT)
+
 # Guition JC8012P4A1C (the 10.1" ESP32-P4 + C6): the fifth board, a VARIANT of
 # the Waveshare P4's port -- build via the board dir's build.sh ->
 # dist/guition_p4/, flashed at 0x2000 over the P4's own USB-Serial/JTAG; the
@@ -667,6 +699,24 @@ firmware-monitor-guition-p4:
 	$(REQUIRE_PORT)
 	$(REQUIRE_PYSERIAL)
 	$(PYTHON) tools/board_flash.py monitor firmware/guition_jc8012p4a1c --port $(PORT)
+
+# Elecrow CrowPanel Advance 10.1" (ESP32-P4 + C6, 1024x600): a VARIANT of the
+# Waveshare P4's port on a 16MB flash -- build via the board dir's build.sh ->
+# dist/elecrow_p4/, flashed at 0x2000 over the board's CH340K UART bridge; the
+# flash/monitor facts live in its board.toml [flash]/[monitor].
+
+firmware-build-elecrow-p4:
+	firmware/elecrow_crowpanel_p4_10_1/build.sh
+
+firmware-flash-elecrow-p4:
+	$(REQUIRE_PORT)
+	$(REQUIRE_ESPTOOL)
+	$(PYTHON) tools/board_flash.py flash firmware/elecrow_crowpanel_p4_10_1 --port $(PORT)
+
+firmware-monitor-elecrow-p4:
+	$(REQUIRE_PORT)
+	$(REQUIRE_PYSERIAL)
+	$(PYTHON) tools/board_flash.py monitor firmware/elecrow_crowpanel_p4_10_1 --port $(PORT)
 
 # Zero -- Seeed XIAO ESP32-S3 (#41), a build target since 2026-08-29. Headless,
 # so there is nothing to look at after a flash: `make firmware-monitor-zero` is

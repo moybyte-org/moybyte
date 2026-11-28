@@ -57,8 +57,10 @@ every lock is empty and nothing blocks.
 | `moy_fetch`, `moy_lora`, `usbdisk` | their request rows | a critical section (`moy_fetch.c`), the radio's timed mutex (`moy_lora.c`), a binary semaphore (`moy_usbdisk.c`); each woken by a task notification |
 | `moy_svc` (a Lua service), `moy_elf` (a compiled program's thread) | the kernel's tables through their APIs: status, notes, items, devices, leases | `moy_sync.h`'s lock, the lease lock; the VM only by a hop |
 | `moy_sh` (a shell runner), a terminal's face (SSH, serial, web) | the store, the process table, their session | the store's lock (`moy_store_lock`); the VM only by a hop |
-| `moy_pake`, the web login's key job | its one job record | atomics and a task notification (`moy_webauth.c`) |
+| `moy_pake`, the web login's key job | its one job record | atomics, its handle under a critical section, and a task notification (`moy_webauth.c`) |
+| `moy_live`, the live socket's bridge (one a page's socket) | that socket, the radio's link and ring | atomics on the socket it serves, the ring's latch (`moy_live.c`, `moy_link.c`); the VM never |
 | `moy_save`, the saver | the store, a cart's queued pmem | the store's lock and the bus gate around each record it writes (`native/moy_store/moy_save.h`); its slots' mutex; woken by a task notification |
+| `moy_sdhop`, an SPI card's hop (the S3s) | one card transfer asked on a PSRAM stack, run on its internal one | its caller's locks (the store's lock or the USB disk's hold); woken by a task notification, its caller by a binary semaphore (`native/moy_sd/moy_sd.c`) |
 
 **The VM is reached from another task through `moy_vmq.h` only**: a hop
 (`moy_vmq_hop`, the door a compiled program's file rows and a wasm row take:
@@ -80,6 +82,39 @@ that hold VM state before it sweeps.
 - The locks a module makes itself (a radio's timed lock, a runner's binary
   semaphores, the audio output's start-and-stop pair) are the guard's
   allowlist, each with its reason.
+
+## The float functions
+
+A float that a match's two sides compute must be the same bits on both
+(`docs/netplay_v1.md` §5), and a Python cart's `math` module (and float `**`)
+reaches the C library's single-precision functions, as a Lua cart's `math`
+library and `^` do (`LUA_32BITS`: its `l_mathop` names the float functions,
+linked into the same image). The C libraries part: the boards
+link newlib's, the browser's wasm musl's, the host's R32 build glibc's, and
+each rounds `sin`, `exp`, `atan2` and the rest a little differently. So every
+tier links one set in their place, the kernel's: MicroPython's own `lib/libm`
+(fdlibm's float functions by way of newlib-nano, and musl's), the files
+`micropython.mk` and `micropython.cmake` both list. The trigonometric,
+inverse trigonometric, exponential, logarithmic, power, hyperbolic, error and
+gamma functions are taken; `log2` is the math module's own, `log` times
+1/ln 2 (`MP_NEED_LOG2`, which both build files define); `sqrt`, `fmod`,
+`floor` and the other exact functions are the C library's, since IEEE
+rounding leaves them one answer.
+
+A Lua cart's numerals and `tonumber` are read alike too: newlib's `strtof`
+rounds through a double, so a numeral near a float's halfway point read a bit
+apart on a board, and the Lua VM reads numbers with its own correctly rounded
+parser on every tier (`native/moy_lua/moy_strtof.c`, wired in `luaconf.h`).
+A Python cart's numerals are MicroPython's own parser on every tier already.
+
+The set is compiled with `-ffp-contract=off`: the S3's and the P4's FPUs
+have a fused multiply-add, which rounds once where the source rounds twice,
+and the wasm has none. On a board the set is a static library of its own
+(`moy_libm`), because a usermod's sources are compiled by a target no source
+property reaches. `tests/test_web_lockstep_floats.py` holds the R32 build and
+the wasm to one answer, bit for bit, over every function and each one's
+domain and over Lua numerals that a double's rounding reads wrong, and every console's suite (`tests/glass/test_carts.py`) holds its
+`atan2` to the wasm's.
 
 ## Decisions
 

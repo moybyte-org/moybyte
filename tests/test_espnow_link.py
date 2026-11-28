@@ -16,6 +16,8 @@ two-console match run here instead of only on glass.
 
 import types
 
+import pytest
+
 from runtime import players as moy_espnow, players as netplay, players as players_mod
 
 BROADCAST = moy_espnow.BROADCAST
@@ -89,12 +91,11 @@ class _FakeRadio:
 
 
 class _FakeWlan:
-    PM_NONE = 0
-    PM_PERFORMANCE = 1
+    """The station a link reads. It refuses a power-save mode: that is the
+    idle ladder's alone (native/moy_net/moy_net.h), never a match's."""
 
     def __init__(self, mac):
         self._mac = mac
-        self._pm = self.PM_PERFORMANCE
         self.ch = 1
         self.assoc = False              # associated: pinned to the AP's channel
 
@@ -105,9 +106,8 @@ class _FakeWlan:
         return self.assoc
 
     def config(self, *a, **kw):
+        assert "pm" not in kw and a[:1] != ("pm",), "a link sets no power save"
         if kw:
-            if "pm" in kw:
-                self._pm = kw["pm"]
             if "channel" in kw:
                 if self.assoc:
                     raise OSError("the station is associated")
@@ -117,8 +117,6 @@ class _FakeWlan:
             return self.ch
         if a and a[0] == "mac":
             return self._mac
-        if a and a[0] == "pm":
-            return self._pm
         return None
 
 
@@ -200,16 +198,6 @@ def test_start_applies_the_recipe_in_the_order_that_does_not_desync_the_ring():
         assert rate_at > first_active, "the rate is only settable once active"
     assert lk.radio.cfg["rxbuf"] == moy_espnow.RXBUF == 163840
     assert BROADCAST in lk.radio.peers, "broadcast must be a peer or discovery is mute"
-
-
-def test_the_session_disables_power_save_and_stop_puts_it_back():
-    """pm=PM_NONE halves the latency tail and costs battery, so it is a session
-    lever on a handheld, never a global one."""
-    air, clock = _Air(), _Clock()
-    lk = _link(air, clock, b"\x01" * 6)
-    assert lk.wlan.config("pm") == _FakeWlan.PM_NONE
-    lk.stop()
-    assert lk.wlan.config("pm") == _FakeWlan.PM_PERFORMANCE
 
 
 def test_a_board_with_no_radio_degrades_to_an_inactive_link():
@@ -316,6 +304,31 @@ def test_the_host_names_the_tick_and_the_guest_takes_it():
         assert a.stats()["match"]["hz"] == hz
 
 
+def test_a_match_across_a_page_opens_at_the_page_s_delay():
+    """Either side of a match whose other side is a page (board "web", the
+    browser console's) opens at MOY_MATCH_PAGE_DELAY_MS rounded up to the
+    tick: its inputs cross the board's socket, which one tick does not cover.
+    Two consoles open at one tick."""
+    for page, fps, hz, delay in ((False, None, 30, 1), (True, None, 30, 2),
+                                 (True, "free", 60, 3)):
+        air, clock = _Air(), _Clock()
+        a = _link(air, clock, b"\x01" * 6, "tdeck", "Ada", lambda ws, title: True)
+        b = _link(air, clock, b"\x02" * 6, "web" if page else "guition_s3", "Bo",
+                  lambda ws, title: True)
+        a.announce("Brick Siege", 0, fps=fps)
+        b.announce("Brick Siege", 0, fps=fps)
+        clock.advance(10)
+        a.poll()
+        b.poll()
+        a.state = b.state = 1
+        wsa, wsb = _Ws(), _Ws()
+        assert a.offer(wsa, "Brick Siege")
+        b.poll(wsb)
+        for side in (a, b):
+            m = side.stats()["match"]
+            assert (m["hz"], m["delay"]) == (hz, delay), (page, side.board, m)
+
+
 def test_a_free_console_finds_a_peer_pinned_to_its_aps_channel():
     """SSH holds a console's station on its AP, and ESP-NOW is heard only on
     the channel it is sent on: the pinned console cannot move, so the free
@@ -403,6 +416,40 @@ def test_two_consoles_play_one_game_over_the_radio():
     assert ra.held("a", 1) and rb.held("a", 1)
     assert not ra.held("a", 0) and not rb.held("a", 0)
     assert ra.count() == 2 and rb.count() == 2
+
+
+def test_a_match_leaves_at_24m_and_a_beam_at_12m(monkeypatch):
+    """The kernel radio's PHY rates (docs/netplay_v1.md §4, 2026-11-27): a
+    T-Deck's 54M match frames reached a CoreS3 less often than its 24M
+    ones, in bursts both consoles stalled through. The rate goes in
+    after active(), which resets it."""
+    import sys
+    log = []
+
+    class _Link:
+        def config(self, **kw):
+            log.append(("config", kw))
+
+        def active(self, on=None):
+            log.append(("active", on))
+            return True
+
+        def add_peer(self, mac):
+            pass
+
+    fake = types.SimpleNamespace(Link=_Link, RATE_54M=0x0C, RATE_24M=0x09, RATE_12M=0x0A)
+    monkeypatch.setitem(sys.modules, "moy_net", fake)
+    lk = moy_espnow.EspNowLink(board="tdeck", name="A", ticks_ms=_Clock(),
+                               wlan=_FakeWlan(b"\x01" * 6))
+    lk.start()
+    assert (lk._rate_match, lk._rate_beam) == (0x09, 0x0A)
+    up = log.index(("active", True))
+    assert ("config", {"rate": 0x09}) in log[up:], "24M, after the activation"
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    src = open(os.path.join(root, "native", "moy_net", "modmoy_net.c")).read()
+    assert "MP_QSTR_RATE_24M), MP_ROM_INT(WIFI_PHY_RATE_24M)" in src, \
+        "the board's moy_net names the rate the link asks for"
 
 
 def test_a_dead_link_stalls_both_consoles_and_neither_runs_ahead():
@@ -866,6 +913,82 @@ def test_a_peer_that_says_goodbye_leaves_the_survivor_playing_solo():
     assert a.active
 
 
+def _pads_at_launch(seen):
+    """A launch that records what the re-run cart's _init reads: the
+    session it adopts, players(), and whether the local kid's held button
+    reaches player 0."""
+    def launch(ws, title):
+        r = ws.input.players
+        seen.append((ws.netplay, r.count(), r.held("left", 0)))
+        return True
+    return launch
+
+
+def _matched_pads(seen):
+    air, clock, a, b = _pair(_pads_at_launch(seen))
+    _see_each_other(a, b, clock)
+    wsa, wsb = _Ws(), _Ws()
+    a.offer(wsa, "Brick Siege")
+    b.poll(wsb)
+    _run(a, b, wsa, wsb, 6)
+    assert wsa.input.players.count() == 2
+    seen[:] = []
+    return air, clock, a, b, wsa, wsb
+
+
+@pytest.mark.parametrize("death", ["give_up", "bye"])
+def test_the_survivor_of_a_match_gets_its_own_pad_back(death):
+    """THE MATCH THAT NEVER ENDED (owner, T-Deck <-> CoreS3, 2026-11-27). The
+    link ended the match in C and the console dropped its view of it without
+    letting go of the view's two player slots, so the "solo" re-run fielded
+    two tanks, and a registered slot 0 that nothing fed any more stood in
+    for the local kid: every tank frozen, in that cart and every cart after
+    it, until the console restarted."""
+    seen = []
+    air, clock, a, b, wsa, wsb = _matched_pads(seen)
+    wsa.input.down = {"left"}
+    if death == "give_up":
+        air.deaf = True
+        for _ in range(netplay.GIVE_UP + 8):
+            wsa.netplay.advance(0)
+        assert wsa.netplay.dead
+        clock.advance(moy_espnow.BEACON_MS + 1)      # the beacon tick looks
+        a.poll(wsa)
+    else:
+        a._dispatch(wsa, b.mac, bytes(bytearray([netplay.PROTO, netplay.T_BYE])))
+    assert a.session is None and wsa.netplay is None
+    assert seen == [(None, 1, True)], \
+        "the re-run is one player, and its pad is the local kid's"
+    assert wsa.input.players.count() == 1
+
+
+def test_a_console_that_leaves_a_match_says_so_and_the_peer_plays_solo_at_once():
+    """Leaving the cart (the pause menu's Quit; the run's teardown closes its
+    session) used to say nothing: the peer froze until GIVE_UP stalled
+    advances had passed. The leaver says BYE, and the peer re-runs solo on
+    its next poll."""
+    seen = []
+    air, clock, a, b, wsa, wsb = _matched_pads(seen)
+    wsb.netplay.close()                    # Player.release_world
+    b.stop(wsb)                            # ...and its release_radio
+    assert wsb.input.players.count() == 1, "the leaver is one player again"
+    a.poll(wsa)
+    assert a.session is None and wsa.netplay is None, "the peer heard the BYE"
+    assert seen == [(None, 1, False)]
+
+
+def test_a_bye_naming_another_session_ends_nothing():
+    """A BYE carries its session: one from the peer's previous match, landing
+    late, does not end the one it is playing now."""
+    air, clock, a, b, wsa, wsb = _matched()
+    s = a.session
+    other = (s.session + 1) & 0xFF
+    a._dispatch(wsa, b.mac, bytes(bytearray([netplay.PROTO, netplay.T_BYE, other])))
+    assert a.session is s and wsa.netplay is not None
+    a._dispatch(wsa, b.mac, bytes(bytearray([netplay.PROTO, netplay.T_BYE, s.session])))
+    assert a.session is None
+
+
 def test_a_stranger_can_neither_play_nor_end_nor_talk_into_a_match():
     """Frames carry no signature, so the sender's address is the check: a live
     match is bound to its peer, and an input frame carrying the match's
@@ -1198,6 +1321,36 @@ def test_two_consoles_on_a_lossy_air_play_the_same_brick_siege(tmp_path, monkeyp
         ws.input.last_key = ord("x")
         ws.run.player._tick_keys(ws)
         assert ws.ns["key"]() == 0, "a key does not cross the air, so a match has none"
+
+
+def test_restarting_a_match_from_the_pause_menu_ends_it_on_both_consoles(tmp_path,
+                                                                          monkeypatch):
+    """The pause menu's Restart re-runs the cart in place, and the run used to
+    adopt the live session at its frame N with a world at frame zero, while
+    the peer played on: two worlds parted. A restart ends the match: the
+    restarting console is one player again at once, and the peer hears BYE
+    and re-runs solo at its next poll."""
+    seen = {}
+
+    def tamper(k, wss):
+        if k == 300:
+            np0, np1 = wss[0].run.player.netplay, wss[1].run.player.netplay
+            assert np0 is not None and np1 is not None and np0.frame > 50, \
+                "the premise: a match formed and advanced"
+            seen["session"] = np1.session
+            ws = wss[1]
+            ws.pause.show()
+            ws.pause.choose(ws.pause.rows.index("Restart"))
+            assert ws.cart_error is None
+            seen["restarted"] = (ws.run.player.netplay, ws.input.players.count())
+        elif k == 301:
+            seen["peer"] = wss[0].run.player.netplay
+
+    worlds, wss = _two_consoles(tmp_path, monkeypatch, "Brick Siege", 0.0, 302,
+                                tamper=tamper)
+    assert seen["restarted"] == (None, 1), "the restarting console plays solo"
+    assert seen["peer"] is None, "the peer heard BYE and re-ran solo"
+    assert wss[0].cart_error is None
 
 
 def test_a_match_plays_while_one_console_serves_ssh(tmp_path, monkeypatch):

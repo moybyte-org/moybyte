@@ -479,6 +479,15 @@ moybyte_patch_fatfs_lfn() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_lfn.py" "${MPY_DIR}" || exit 1
 }
 
+# A FAT file's close is final: a VfsFat file whose close the card refused is
+# closed all the same, so its finaliser never syncs it again into a directory
+# slot another file has taken. tools/patch_fatfs_close.py is the patch;
+# all-or-nothing, idempotent.
+moybyte_patch_fatfs_close() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_close.py" "${MPY_DIR}" || exit 1
+}
+
 moybyte_patch_slice_store() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}" || exit 1
@@ -540,6 +549,17 @@ moybyte_patch_stdin_ring() {
 moybyte_patch_usj_rx_init() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_usj_rx_init.py" "${MPY_DIR}" || exit 1
+}
+
+# The USB-Serial/JTAG console hands its bytes to Improv's frame parser before
+# the REPL sees them (native/moy_kernel/moy_improv.h): an RPC frame's type
+# byte is 0x03, Ctrl-C to the REPL. tools/patch_usj_improv.py is the patch;
+# what it adds is under MOY_IMPROV, which the board's mpconfigboard.h
+# defines. All-or-nothing, idempotent. The Zeros take it: Improv is their
+# first setup over the cable (docs/web_console_online_2026-11.md §7).
+moybyte_patch_usj_improv() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_usj_improv.py" "${MPY_DIR}" || exit 1
 }
 
 # machine.PWM takes its LEDC channels and timers from the kernel's book
@@ -630,6 +650,17 @@ moybyte_patch_gc_split_reserve() {
     }
     echo "== patched gccollect.c: split-heap growth keeps MOYBYTE_GC_SPLIT_RESERVE of the C side's heap (#66)"
   fi
+}
+
+# lwIP's TCP control blocks as MEMP_NUM_TCP_PCB fixed slots, served through
+# the port's memp wrap (ports/esp32/lwip_patch.c), instead of heap blocks
+# made at each connection's SYN wherever the heap then stands.
+# tools/patch_lwip_pcb_pool.py is the patch, why, and where the slots live
+# (one PSRAM block made at the start where lwIP's blocks are PSRAM's,
+# internal .bss elsewhere); all-or-nothing, idempotent. Every board takes it.
+moybyte_patch_lwip_pcb_pool() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_lwip_pcb_pool.py" "${MPY_DIR}" || exit 1
 }
 
 # The ESP32-P4 SILICON patch, one-shot marker-guarded like the rest -- shared
@@ -797,12 +828,66 @@ moybyte_stage_native() {
     if [ -n "${CI:-}" ] || [ "${MOYBYTE_REQUIRE_WEB_BUNDLE:-0}" = "1" ]; then
       args+=(--require)
     fi
+    # A board whose console is online ([web] console) serves the loader at
+    # its root; the loader's mirrors are the build's (gen_web_blob.py, THE
+    # MIRRORS: a CI build names os.moybyte.com, a local one this machine's
+    # serve.py first).
+    if [ "$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" web-console "${SCRIPT_DIR}")" = "online" ]; then
+      args+=(--online)
+    fi
     mkdir -p "${DIST_DIR}"
     args+=(--pack "${DIST_DIR}/moybyte_web.pack")
     moybyte_phase web-blob
     "${BUILD_PYTHON}" "${REPO_ROOT}/tools/gen_web_blob.py" "${args[@]}"
   fi
   moybyte_phase stage
+}
+
+# The console's pages compiled ahead of time for the C engine
+# (tools/uitree_compile.py --staged, runtime/uitree/uitree_aot.py) into
+# MODULES_DIR/uitree_pages.py, which freezes beside the pages it holds. Called
+# after `board_config.py stage` has staged and pruned the modules. A board
+# that does not take moy_uitree carries none, and one with no desk no desk
+# page (uitree_compile.has_desk: the shell's metric class of its glass). Where the compiler cannot run
+# (no C compiler for the host library) the image carries none, the build says
+# so in one line, and every page builds on the device; CI and
+# MOYBYTE_REQUIRE_UITREE_PAGES=1 fail the build there instead.
+# Reads BUILD_PYTHON REPO_ROOT SCRIPT_DIR MODULES_DIR.
+moybyte_stage_uitree_pages() {
+  local out="${MODULES_DIR}/uitree_pages.py" dest args=(--staged "${MODULES_DIR}" --board "${SCRIPT_DIR}") err rc=0
+  dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
+  if [ ! -d "${SCRIPT_DIR}/${dest}/moy_uitree" ]; then
+    rm -f "${out}"
+    return 0
+  fi
+  if [ -n "${CI:-}" ] || [ "${MOYBYTE_REQUIRE_UITREE_PAGES:-0}" = "1" ]; then
+    args+=(--require)
+  fi
+  err="$(mktemp)"
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/uitree_compile.py" "${args[@]}" 2>"${err}" || rc=$?
+  if [ "${rc}" -ne 0 ] && { [ "${rc}" -ne 3 ] || [ "${#args[@]}" -gt 4 ]; }; then
+    cat "${err}" >&2
+    rm -f "${err}"
+    exit 1
+  fi
+  rm -f "${err}"
+}
+
+# The UI tree API's Lua layer (runtime/run/uitree.lua and its C back end's
+# half, uitree_engine.lua) frozen deflated into MODULES_DIR/uitree_lua.py
+# (tools/uitree_lua_freeze.py), which lua_ext.uitree_source reads on a board.
+# A board that takes moycore and moy_uitree carries it, the two whose Lua face
+# (native/moycore/moycore_uitree.h) the layer lowers its pages into; any
+# other carries none. Called after `board_config.py stage`.
+# Reads BUILD_PYTHON REPO_ROOT SCRIPT_DIR MODULES_DIR.
+moybyte_stage_uitree_lua() {
+  local dest
+  dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
+  if [ -d "${SCRIPT_DIR}/${dest}/moy_uitree" ] && [ -d "${SCRIPT_DIR}/${dest}/moycore" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/uitree_lua_freeze.py" "${MODULES_DIR}"
+  else
+    rm -f "${MODULES_DIR}/uitree_lua.py"
+  fi
 }
 
 # The OTA build identity (#53): $1 is the board id inside the signed manifest

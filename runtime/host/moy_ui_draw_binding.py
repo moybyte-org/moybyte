@@ -11,7 +11,7 @@ API's verbs read. Host only.
 import ctypes as c
 
 from runtime.moy_ui_binding import (DEFAULT, FROM_STYLE, STALE, _Box, _BtnStyle,
-                                    _Button, _Cell, _FrameButton, _I, _I16x3, _Line,
+                                    _Button, _Cell, _I, _I16x3, _Line,
                                     _R4, _Row, _SPACE, _Sink, _Span, _check)
 
 
@@ -156,9 +156,8 @@ def install(m, lib, tokens):
         _check(lib.moy_ui_sink_glyph(c.byref(s), int(g), b.x, b.y, b.w, b.h, int(ci),
                                      fs_or(scale, s)))
 
-    def icons_use(f16, f24, close, maximize, minimize):
-        codes = (c.c_uint8 * 3)(int(close), int(maximize), int(minimize))
-        lib.moy_ui_icons_use(int(f16), int(f24), c.byref(codes))
+    def icons_use(f16, f24):
+        lib.moy_ui_icons_use(int(f16), int(f24))
 
     def moy_use(px, clear):
         if px is None:
@@ -170,10 +169,10 @@ def install(m, lib, tokens):
         buf = (c.c_uint8 * 256).from_buffer_copy(b[:256])
         lib.moy_ui_moy_use(c.byref(buf), int(clear))
 
-    def icon_mask(cv, font, code, x, y, ci):
+    def icon_mask(cv, font, code, x, y, ci, alpha=256):
         s = sink(cv, None)
         _check(lib.moy_ui_sink_mask(c.byref(s), int(font), int(code), int(x), int(y),
-                                    int(ci)))
+                                    int(ci), int(alpha)))
 
     def row(cv, look, rect, kind, flags, interact, label, value, glyph_, glyph_size,
             glyph_ink, value_ink, pad, pad_right, text_dy, scale, fs, colors, phase):
@@ -330,21 +329,6 @@ def install(m, lib, tokens):
         _check(lib.moy_ui_frame(c.byref(s), box_of(rect), int(title_h), sp,
                                 1 if active else 0, int(btns), int(fs)))
 
-    def frame_buttons(rect, title_h, title, btns, fs):
-        sp, keep = span_if(title)
-        out = (_FrameButton * 4)()                  # MOY_UI_FRAME_BUTTONS
-        n = lib.moy_ui_frame_buttons(box_of(rect), int(title_h), sp, int(btns), int(fs), out)
-        return tuple((b.id, b.box.x, b.box.y, b.box.w, b.box.h, b.right) for b in out[:n])
-
-    def frame_icon(rect, title_h, btns, into=None):
-        out = _Box()
-        if not lib.moy_ui_frame_icon(box_of(rect), int(title_h), int(btns), c.byref(out)):
-            return None
-        if into is not None:
-            into[0], into[1], into[2], into[3] = out.x, out.y, out.w, out.h
-            return into
-        return (out.x, out.y, out.w, out.h)
-
     def bar_part(cv, look, part, rect, on, fill=None):
         if part == 5 and fill is not None:          # MOY_UI_BARP_TILE
             return bool(lib.moy_ui_bar_tile(c.byref(sink(cv, look)), box_of(rect), int(fill)))
@@ -389,15 +373,6 @@ def install(m, lib, tokens):
         _check(lib.moy_ui_tile(c.byref(sink(cv, look)), box_of(rect), sl, gl, int(tone), int(r),
                                int(fs), int(desk)))
 
-    def unlock(cv, look, cx, y, head, name, icon, burst, fs, desk):
-        sl, gl = _icon(icon)
-        h, keep = span(head)
-        n, keep2 = span(name)
-        out = _Box()
-        _check(lib.moy_ui_unlock(c.byref(sink(cv, look)), int(cx), int(y), h, n, sl, gl,
-                                 int(burst), int(fs), int(desk), c.byref(out)))
-        return (out.x, out.y, out.w, out.h)
-
     def rec(cv, look, right, top, fs, desk):
         out = _Box()
         _check(lib.moy_ui_rec(c.byref(sink(cv, look)), int(right), int(top), int(fs), int(desk),
@@ -409,6 +384,9 @@ def install(m, lib, tokens):
 
     def modal_band(fs, desk):
         return int(lib.moy_ui_modal_band(int(fs), 1 if desk else 0))
+
+    def modal_drop(fs):
+        return int(lib.moy_ui_modal_drop(int(fs)))
 
     def modal(cv, look, rect, fs, desk):
         t, keep = span("")
@@ -527,8 +505,8 @@ def install(m, lib, tokens):
 
     for f in (row, cell, label, bar_rect, scrollbar, fill_uncovered, fade,
               button, button_x, chip, tab_rects, tab, status, hints, game_btn, game_icon_btn,
-              mini_btn, toolbar, paint, frame, frame_buttons, frame_band, frame_geom, frame_icon, bar_part,
-              scrim, scrim_alpha, tile, unlock, rec, modal, modal_band, month_h, perf,
+              mini_btn, toolbar, paint, frame, frame_band, frame_geom, bar_part,
+              scrim, scrim_alpha, tile, rec, modal, modal_band, modal_drop, month_h, perf,
               frame_under, frame_under_fill, frame_under_onto, cast, dialog, text_field, panel,
               focus, current,
               marks, mark_reach, inset, cut,

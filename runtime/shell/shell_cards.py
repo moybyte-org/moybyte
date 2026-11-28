@@ -4,7 +4,7 @@
 #   SystemMenuUI                the system menu's rows and their actions
 #   SystemMenuUI.card_rows      the home's selected card as a menu group
 #   SystemMenuUI.open_card      that group alone, hung at a card (long press, pad X)
-#   SystemMenuUI._draw_look     the rows as the look's popover card
+#   SystemMenuUI._draw_look     the rows as sysmenu_ui's popover card
 #   AboutCard                   the system menu's About: Moy, the version, the board, two rows
 """The cards the console puts up over what is running: the pause and stop
 cards (`PauseMenu`), the delete confirm (`DeleteConfirm`), the system menu
@@ -14,7 +14,6 @@ cards (`PauseMenu`), the delete confirm (`DeleteConfirm`), the system menu
 from widgets import DANGER_ICON as _DANGER_ICON
 import chrome_ops as _ch
 import ui_draw as _ui_draw
-import ui as _ui
 import layout_base as _lb
 import shell_layout as _shell_layout
 import app_perms as _perms
@@ -41,7 +40,18 @@ _LOOK_ICON = {"menu.delete_cart": "trash", "menu.home": "home",
 # The selected card's verbs (LauncherHomeLayer.card_verbs) as menu rows:
 # (the chrome's label, icon, the look's text); the star's are the string ids'.
 _CARD_ROW = {"change": ("CHANGE", "pencil", "Change"), "copy": ("DUPLICATE", "dup", "Duplicate"),
-             "send": ("SEND", "export", "Send"), "delete": ("DELETE", "trash", "Delete")}
+             "send": ("SEND", "export", "Send"),
+             "save": ("DOWNLOAD", "save", "Download"),
+             "pod": ("PLAY ON THE CONSOLE", "play", "Play on the console"),
+             "delete": ("DELETE", "trash", "Delete")}
+# The browser page's rows (`Workstation.page`): the open cart's, then the
+# system group's, as (the chrome's label, icon, the look's text).
+_PAGE_ROW = {"save": _CARD_ROW["save"],
+             "pod": _CARD_ROW["pod"],
+             "full": ("FULL SCREEN", "maximize", "Full screen"),
+             "unfull": ("LEAVE FULL SCREEN", "minimize", "Leave full screen"),
+             "add": ("ADD A FILE", "getcarts", "Add a file"),
+             "home": ("ADD TO HOME SCREEN", "maximize", "Add to Home Screen")}
 # The system group's beam row (runtime/run/link_beam.py), by the beam under
 # way: none, a send, a receive.
 _BEAM_ROW = {None: ("RECEIVE NEARBY", "wifi", "Receive nearby"),
@@ -52,6 +62,12 @@ _BEAM_ROW = {None: ("RECEIVE NEARBY", "wifi", "Receive nearby"),
 def _row(kind, sid, action=None):
     """A Popup row: (kind, the chrome's label, action, icon, the look's text)."""
     return (kind, _ui_draw.s(sid), action, _LOOK_ICON.get(sid, ""), _LOOK_TEXT[sid])
+
+
+def _page_row(key, action):
+    """A browser page's row (`_PAGE_ROW`) doing `action`."""
+    label, icon, text = _PAGE_ROW[key]
+    return ("item", label, action, icon, text)
 
 
 def _in_box(px, py, b):
@@ -87,18 +103,17 @@ class PauseMenu:
     Minimise follows Resume where the run can join the running set
     (owner, 2026-11-03; `Procs.minimise`): the game is held where it is
     and the console goes home. Options is the card's
-    second page, the console's Volume (Esc goes back). The card is a
-    popover of the public UI API's with nothing to hang from, holding a
-    `ui.menu`, drawn on the system canvas over the frozen frame; the menu's
-    keys and taps are this object's, so an action runs in the input phase,
-    and Options' slider takes the engine's.
+    second page, the console's Volume (Esc goes back). The card is
+    runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
+    drawn on the system canvas over the frozen frame; its keys and taps are
+    its engine's, and a row chosen acts at the frame's tail.
 
     A stopped run is its sibling, the stop card (GAPS 49, `stop`): the same
     card over the run's last frame washed, naming the cart and Stopped, the
     sentence (`say.crash_line`), then See why (the Code tab on the line,
     `Workstation._crash_to_code`; none for a compiled or native cart or
     one with nothing to edit), Restart, Home and Details (the error exact
-    in the code face on a `sunk` inset), its keys in its foot. A notice (a
+    in the code face). A notice (a
     compiled cart this console cannot run) is the same card with its words
     in the body face and Open Updates (a newer console's) or Home. Esc, B or
     Super leave for Home.
@@ -127,9 +142,9 @@ class PauseMenu:
     def __init__(self, ws):
         self.ws = ws
         self.open = False
-        self.sel = 0
         self.page = 0               # 0 the menu, 1 Options
-        self._host = None
+        self._host = _ui_draw.AppHost()
+        self._page = None           # pause_ui's page, made at the first open
         # The run's frame under the card, kept as the game left it and held
         # washed as the card draws over it (`ui_draw.Hold`), where the game's
         # frame is the system canvas (the handheld): each frame starts from
@@ -141,12 +156,10 @@ class PauseMenu:
         self.details = False        # ...its Details shown: the error exact
         self.rows = self.ITEMS      # the card's rows
         self.icons = self.ICONS
-
-    def _width(self, desk):
-        if self.stopped:
-            fs = self.ws.layout.fs
-            return 520 if desk else min(self.ws.sys_canvas.w - 32 * fs, 340 * fs)
-        return 300 if desk else 188 * self.ws.layout.fs
+        self._chosen = None         # the row a handler chose, taken at the frame's tail
+        self._fresh = False         # the next `put` is an open's
+        self._painting = False      # inside the card's draw (`all`)
+        self._grew = False          # ...whose band moved: it owes the next (`card_rect`)
 
     def prealloc(self):
         """Mint the layers the frame under the card is kept and held in
@@ -204,17 +217,102 @@ class PauseMenu:
     def _open(self):
         ws = self.ws
         self.open = True
-        self.sel = 0
         self.page = 0
+        self._chosen = None
+        self._fresh = True
         ws.input.spend_key()        # the key that opened it is no press of the menu's
         self._hold.drop()
         self.ws.bar_layer.drop_strips("pause")   # its bar's strip with it
         self._capture = True
-        if self._host is None:
-            self._host = _ui_draw.AppHost()
-        else:
-            self._host.reset()
+        self._host.reset()
+        if self._page is None:
+            import uitree_app
+            import pause_ui
+            self._page = uitree_app.hosted_page(pause_ui.page, self._host, self, env=self)
+            self._page.bare = True    # the held game is its ground
+        self._page.open(hook="put")
         ws.pause_touch()
+
+    def put(self, s):
+        """The card as the page shows it (pause_ui's `put` hook)."""
+        ws = self.ws
+        cart = ws.cart
+        s.title = str((cart.get("title") if cart else "") or "Game")
+        s.card = "stop" if self.stopped else ("options" if self.page else "menu")
+        if self._fresh:               # an open: its rows, the keys on the first
+            self._fresh = False
+            s.rows = [{"id": r, "icon": i} for r, i in zip(self.rows, self.icons)]
+            s.sel = self.rows[0]
+        s.details = self.details
+        desk = _desk_class()
+        s.w = (520 if desk else 288) if self.stopped else (300 if desk else 188)
+        s.back_word = "Home" if self.stopped else ("Back" if self.page else "Resume")
+        if not self.stopped:
+            s.state = "Paused"
+            cur, lo, hi = ws.settings_layer.level("volume")
+            s.vol, s.vlo, s.vhi = cur, lo, hi
+            s.vicon = "mute" if cur == lo else "volume"
+            return
+        player = ws.run.player
+        if player.notice is not None:
+            s.state = ""
+            s.sentence = str(player.notice_title or "")
+            s.words = str(player.notice or "")
+            s.error = str(player.notice_detail or "")
+            s.details = self.details and bool(player.notice_detail)
+        else:
+            s.state = "Stopped"
+            s.sentence = _ch.crash_title(ws.cart_error, player.crash_line)
+            s.words = _ui_draw.s("stop.yours" if self.SEE_WHY in self.rows else "stop.maker")
+            s.error = str(ws.cart_error or "").strip() or _ui_draw.s("chrome.no_text")
+
+    def _put(self):
+        """What the card shows moved: the page takes it."""
+        import pause_ui
+        self._page.run(pause_ui.put, action="put")
+        pause_ui.ui.commit(self._page)
+        self.ws.pause_touch()
+
+    def all(self):
+        """The page's damage: the card draws again -- as a change the WM
+        paints, or from inside the card's own draw (a band that names its
+        focused row a frame late), as the next frame that draw owes."""
+        if self._painting:
+            self._grew = True         # its body outgrew the card it was laid in
+            self.ws.request_frame()
+        else:
+            self.ws.pause_touch()
+
+    def volume(self, v):
+        """Options' slider moved."""
+        self.ws.settings_layer.set_level("volume", v)
+        self._put()
+
+    def away(self):
+        """A press outside the card: Options back to the menu, the menu
+        back to the game (at the frame's tail); the stop card stays."""
+        if self.page:
+            self.back()
+        elif not self.stopped:
+            self.chosen("Resume")
+
+    def chosen(self, row):
+        """A row the page chose: Options and Details change the card now;
+        a row that leaves it acts at the frame's tail."""
+        if row == "Options" or row == self.DETAILS:
+            self.choose(self.rows.index(row))
+            return
+        self._chosen = row
+        self.ws.defer(self._take, toast=False)
+
+    def _take(self):
+        row, self._chosen = self._chosen, None
+        if self.open and row in self.rows:
+            self.choose(self.rows.index(row))
+
+    def focused(self):
+        """The row the keys are on, None while the card is down."""
+        return self._page.s._v["sel"] if self._page is not None and self.open else None
 
     def close(self):
         """Resume: the run is given back (a stopped run's card goes Home)."""
@@ -226,16 +324,22 @@ class PauseMenu:
         self.open = False
         self._hold.unsnap(self.ws, self.ws.sys_canvas)   # the frame as the game left it
         self._hold.drop()
+        self._release()
         self.ws.bar_layer.drop_strips("pause")   # its bar's strip with it
         self.ws.run.player.pace.resume()
         self.ws.pause_touch()
+
+    def _release(self):
+        """The page lets go of what it holds: the card holds nothing while
+        it is down."""
+        if not self.open and self._page is not None:
+            self._page.forget()
 
     def back(self):
         """Esc and B: Options back to the menu, the menu back to the game."""
         if self.page:
             self.page = 0
-            self._host.reset()
-            self.ws.pause_touch()
+            self._put()
         else:
             self.close()
 
@@ -250,6 +354,7 @@ class PauseMenu:
         self.stopped = False
         self._hold.unsnap(self.ws, self.ws.sys_canvas)
         self._hold.drop()
+        self._release()
         self.ws.bar_layer.drop_strips("pause")   # its bar's strip with it
         self.ws.pause_touch()
         self.ws.mark_dirty()
@@ -263,8 +368,7 @@ class PauseMenu:
         ws = self.ws
         if row == self.DETAILS:
             self.details = not self.details
-            self._host.reset()
-            ws.pause_touch()
+            self._put()
             ws.mark_dirty()
             return
         self._shut()
@@ -306,8 +410,7 @@ class PauseMenu:
             ws.start()                   # the same cart from the top, same caller
         elif row == "Options":
             self.page = 1
-            self._host.reset()
-            ws.pause_touch()
+            self._put()
             return
         elif row == "Quit":
             self.close()
@@ -315,43 +418,11 @@ class PauseMenu:
             ws.spine.exit_to_caller()
         ws.mark_dirty()
 
-    def _unwash_strip(self, cv):
-        """The desk's PROJECTS window's hint strip names the dialog's keys
-        (`launcher_layer.modal_keys`), so it stays unwashed, as under the
-        system menu (`SystemMenuUI._scrim_bands`): its pixels back from the
-        window's buffer over the dialog's scrim, where the card is clear of
-        it."""
-        ws = self.ws
-        p = ws.menu_ui._projects()
-        blit = getattr(cv, "blit_strip_rect", None)
-        if p is None or p[1] is None or blit is None:
-            return
-        sx, sy, sw, sh = p[1]
-        card = self._host.box(self.title)
-        if card is not None and card[0] < sx + sw and sx < card[0] + card[2] \
-                and card[1] < sy + sh and sy < card[1] + card[3]:
-            return
-        win = ws.wm.windows["projects"]
-        cx, cy = win.content_rect()[:2]
-        blit(win.buf, cx, cy, sx, sy, sw, sh)
-
     def handle_input(self, i):
         if i.pressed("b") or i.pressed("stop") or getattr(i, "typed", 0) == 27:
             self.back()
             return
-        if self.page:
-            if self._host.keys(i):
-                self.ws.pause_touch()
-            return
-        n = len(self.rows)
-        if i.steps("up") and self.sel > 0:
-            self.sel -= 1
-            self.ws.pause_touch()
-        elif i.steps("down") and self.sel < n - 1:
-            self.sel += 1
-            self.ws.pause_touch()
-        elif i.pressed("a") or i.pressed("run"):
-            self.choose(self.sel)
+        self._page.keys(i)
 
     def shows_bar(self):
         """Whether the bar shows over the paused game (owner, 2026-11-05):
@@ -363,29 +434,14 @@ class PauseMenu:
 
     def at_top(self):
         """The keys are on the card's first row: up walks onto the bar."""
-        return not self.page and self.sel == 0
+        return not self.page and self.focused() == self.rows[0]
 
     def handle_pointer(self, px, py, click):
-        host = self._host
         ws = self.ws
         if click and self.shows_bar() and ws.bar_layer.handle_bar_tap("pause", px, py):
             ws.pause_touch()
             return
-        if self.page:
-            if click and not _in_box(px, py, host.box("Pause")):
-                self.back()
-            elif host.point(px, py, click, bool(getattr(ws.pointer, "down", False))):
-                ws.pause_touch()
-            return
-        if not click:
-            return
-        for j, t in enumerate(self.rows):
-            if _in_box(px, py, host.box(t)):
-                self.sel = j
-                self.choose(j)
-                return
-        if not self.stopped and not _in_box(px, py, host.box("Pause")):
-            self.close()                  # a press outside the card resumes
+        self._page.point(px, py, click)
 
     def surface(self):
         """The rect the card centres on: the paused game's window content on
@@ -426,7 +482,12 @@ class PauseMenu:
             # under this one); the card waits
             if not (hold.snapped and hold.put(ws, cv, (0, 0, cv.w, cv.h),
                                               self._washed_key(cv))):
-                _ui_draw.scrim(cv, ws.theme_colors, self.scrim_rect())
+                # the wash over the frame put back, never over the last one's
+                hold.unsnap(ws, cv)
+                if hold.snapped or ws.run.canvas is not cv:
+                    _ui_draw.scrim(cv, ws.theme_colors, self.scrim_rect())
+                    if hold.snapped:
+                        hold.keep(ws, cv, (0, 0, cv.w, cv.h), self._washed_key(cv), True)
             ws.icon_spec()
             self._bar()
             ws.menu_ui._draw_sysmenu()
@@ -497,8 +558,9 @@ class PauseMenu:
     def card_rect(self):
         """The rect the card's last draw painted, its shadow's reach with
         it, on the glass; None before it first draws. A draw that had not
-        settled lays its body out before it knows its height, down to the
-        foot of the surface it centres on."""
+        settled lays its body out before it knows its height, and one whose
+        hints moved draws them before the card fits them: down to the foot
+        of the surface it centres on."""
         box = self._host.box("Pause") if self._host is not None else None
         if box is None:
             return None
@@ -508,7 +570,7 @@ class PauseMenu:
         cv = self.ws.sys_canvas
         x0, y0 = max(0, x - r), max(0, y - r)
         x1, y1 = min(cv.w, x + w + r), min(cv.h, y + h + r)
-        if self._host.owed:
+        if self._host.owed or self._grew:
             sx, sy, sw, sh = self.surface()
             y1 = max(y1, min(cv.h, sy + sh + r))
         return (x0, y0, x1 - x0, y1 - y0)
@@ -516,79 +578,15 @@ class PauseMenu:
     def _card(self):
         ws = self.ws
         cv = ws.sys_canvas
-        host = self._host
-        desk = _desk_class()
-        if not self.page:
-            host.focus(self.rows[self.sel])
-        host.begin(cv, ws.theme_colors, self.surface(), desk)
-        _ui.popover("Pause", self._width(desk))
-        cart = ws.cart
-        _ui.icon("moy")
-        if self.stopped:
-            self._stop_body(cart)
-            _ui.popover()
-            if host.due():
-                ws.request_frame()
-            return
-        _ui.info(str((cart.get("title") if cart else "") or "Game"), "Paused")
-        if self.page:
-            sl = ws.settings_layer
-            cur, lo, hi = sl.level("volume")
-            if cur == lo:
-                _ui.icon("mute")
-            got = _ui.slider("Volume", cur, lo, hi, {"steps": True})
-            if got != cur:
-                sl.set_level("volume", got)
-            _ui.hints(("change", "Change", "back", "Back"))
-        else:
-            _ui.menu("", self.rows, self.icons)
-            _ui.hints(("back", "Resume"))
-        _ui.popover()
-        if host.due():
+        rect, desk = self.surface(), _desk_class()
+        self._host.begin(cv, ws.theme_colors, rect, desk)
+        self._painting, self._grew = True, False
+        try:
+            self._page.paint(0.0, cv, ws.theme_colors, rect, desk)
+        finally:
+            self._painting = False
+        if self._host.due():
             ws.request_frame()
-
-    def _error_lines(self):
-        """The error exact's inset: four lines on the desk, three on a
-        handheld, whose glass holds it with the card's rows."""
-        return _STOP_ERROR if _desk_class() else _STOP_ERROR_HAND
-
-    def _stop_body(self, cart):
-        """The stop card's body under its icon: the cart and its state, what
-        happened, the rows and the keys."""
-        ws = self.ws
-        player = ws.run.player
-        title = str((cart.get("title") if cart else "") or "Game")
-        if player.notice is not None:
-            _ui.info(title, "")
-            _ui.rule()
-            _ui.label(str(player.notice_title or ""), _STOP_SENTENCE)
-            if self.details and player.notice_detail:
-                _ui.label(player.notice_detail, self._error_lines())
-            else:
-                _ui.label(player.notice, _STOP_WORDS)
-        else:
-            _ui.info(title, "Stopped")
-            _ui.rule()
-            _ui.label(_ch.crash_title(ws.cart_error, ws.run.player.crash_line), _STOP_SENTENCE)
-            if self.details:
-                _ui.label(str(ws.cart_error or "").strip() or _ui_draw.s("chrome.no_text"),
-                          self._error_lines())
-            else:
-                _ui.label(_ui_draw.s("stop.yours" if self.SEE_WHY in self.rows
-                                     else "stop.maker"), _STOP_WORDS)
-        _ui.menu("", self.rows, self.icons)
-        if _desk_class() or not (self.details or self.SEE_CODE in self.rows):
-            # a handheld's glass holds the keys under three rows and the
-            # words, not under four or the error exact
-            _ui.hints(("confirm", "Choose", "back", "Home"))
-
-
-# The stop card's lines: the sentence, a notice's words, the error exact.
-_STOP_SENTENCE = {"wrap": True, "lines": 2}
-_STOP_WORDS = {"wrap": True, "lines": 4, "tone": "dim"}
-_STOP_ERROR = {"wrap": True, "lines": 4, "face": "mono", "sunk": True}
-_STOP_ERROR_HAND = {"wrap": True, "lines": 3, "face": "mono", "sunk": True}
-_WRAP = {"wrap": True, "lines": 3}
 
 
 class DeleteConfirm:
@@ -596,70 +594,85 @@ class DeleteConfirm:
     deletes one: Make's X and DEL, the desk PROJECTS window's Delete, a
     card menu's Delete and the system menu's "Delete cart". Deleting a cart
     is permanent (the Trash holds files, never carts), so the console asks
-    with the public UI API's dialog, the kind Files asks "Empty the Trash?"
-    with: "Delete <title>?", "This can't be undone.", Cancel and Delete,
-    Delete the danger button and Cancel where focus opens. The dialog dims
-    the content under the bars (D-01), centred in it.
+    in a dialog (runtime/shell/confirm_ui.py, a `uitree` page): "Delete
+    <title>?", "This can't be undone.", Cancel and Delete, focus opening on
+    Cancel. The dialog dims the content under the bars (D-01), centred in
+    it.
 
-    Its keys and taps go to the dialog's engine, which moves focus between
+    Its keys and taps go to the page's engine, which moves focus between
     the buttons and activates one; B, Esc, HOME, the console's key (the
-    T-Deck's Mic) and a press outside the card cancel. The answer is read
-    as the dialog draws, and the delete runs at the frame's tail.
+    T-Deck's Mic) and a press outside the card cancel. The answer runs at
+    the frame's tail.
 
     The same dialog asks the running set's one question (`ask_close`,
     runtime/shell/procs.py): a game that does not fit beside the ones
     running names what to close, Cancel and Close; and the Player's before
     a compiled game the VM must stop for while the music holds the Wi-Fi,
-    Cancel and Stop & play. Its line wraps, the card growing to fit.
+    Cancel and Stop & play (`verb` "stop_play").
 
-    And a cart beamed from a console nearby (`ask_close` with `kind` and
-    `no`, runtime/run/link_beam.py): "Receive <title>?", the console it
-    comes from, No and Receive; every way the dialog closes but Receive
-    answers no.
+    And a cart beamed from a console nearby (`ask_close` with `verb`
+    "receive" and `no`, runtime/run/link_beam.py): "Receive <title>?", the
+    console it comes from, No and Receive; every way the dialog closes but
+    Receive answers no.
 
     And the first run of a cart that arrived as files (`ask_lines`,
-    `Notices.ask_first`): "Open <title>?" over the install prompt's
-    lines, as Get Carts draws them (`app_perms.show`), No and Open.
+    `Notices.ask_first`): "Open <title>?" over the install prompt's lines
+    (`app_perms.rows`), No and Open.
 
     And the intents' "open with" menu (`choose`, runtime/system/intents.py):
     "Open with", the item's name over a menu of the apps that open it, each
     row its app's icon and title, the one chosen last first and focused, and
-    Cancel. The rows are stops of the dialog's engine: up and down move
-    through them, Enter or A picks, a tap on a row picks it."""
+    Cancel.
 
-    BUTTONS = ("Cancel", "Delete")
+    And what the console tells once and waits to be read (`tell`,
+    `Notices.card_trouble`): a title over its lines, and OK; every way the
+    dialog closes dismisses it."""
+
+    UNDONE = "This can't be undone."
 
     def __init__(self, ws):
         self.ws = ws
         self.open = False
         self.cart = None
         self.title = ""
+        self.verb = "delete"         # the question's verb (confirm_ui.VERBS)
         self._then = None            # what follows a delete (the open cart's: go home)
-        self._host = None
+        self._host = _ui_draw.AppHost()
+        self._page = None
         self.focused = None          # the focused button as the last frame left it
         self.line = self.UNDONE      # the line under the title
-        self.buttons = self.BUTTONS
-        self._act = None             # what the danger button does
+        self._act = None             # what the verb does
         self.rows = ()               # a choice's rows (`choose`), else ()
         self.icons = ()
         self._choice = None          # fn(i) told the row picked, None on a cancel
         self.lines = ()              # a first-run prompt's lines (`ask_lines`), else ()
-        self.kind = "danger"         # the verb button's kind
         self._no = None              # what a cancel answers (`ask_close`'s `no`)
+        self._told = False           # the lines are (line, tone) rows already (`offer`)
+        self._save = None            # a move's Save (`ask_switch`)
 
-    UNDONE = "This can't be undone."
-    CLOSE = ("Cancel", "Close")
-
-    def _arm(self):
+    def _arm(self, verb):
         ws = self.ws
+        self.verb = verb
         self.open = True
         self.focused = None
         ws.input.spend_key()         # the key that asked is no press of the dialog's
-        if self._host is None:
-            self._host = _ui_draw.AppHost()
-        else:
-            self._host.reset()
+        if self._page is None:
+            import uitree_app
+            import confirm_ui
+            self._page = uitree_app.hosted_page(confirm_ui.page, self._host, self, env=self)
+            self._page.bare = True    # the content it dims is its ground
+            self._page.band = False   # the dialog's buttons are its keys
+        self._page.open(hook="asked")
         ws.mark_dirty()
+
+    def line_rows(self):
+        """The first-run prompt's lines as (line, tone) rows; a `tell`'s and
+        an `offer`'s are their own."""
+        return self.lines if self.verb == "tell" or self._told else _perms.rows(self.lines)
+
+    def all(self):
+        """The page's damage: the frame draws again."""
+        self.ws.mark_dirty()
 
     def choose(self, title, label, rows, icons, then):
         """Ask which of `rows` (their `icons` beside them), under `label`:
@@ -673,10 +686,9 @@ class DeleteConfirm:
         self.lines = ()
         self.rows = list(rows)
         self.icons = list(icons)
-        self.buttons = ("Cancel",)
         self._then = self._act = None
         self._choice = then
-        self._arm()
+        self._arm("choose")
         return True
 
     def _drop_choice(self):
@@ -685,31 +697,56 @@ class DeleteConfirm:
         if fn is not None:
             fn(None)
 
-    def ask_close(self, title, line, then, buttons=None, kind="danger", no=None):
+    def ask_close(self, title, line, then, verb="close", no=None, lines=(), told=False):
         """Ask to close what `title` names so that what `line` says can
-        open; `then()` closes it and opens that. `buttons` (Cancel, then
-        the verb) name the answers where Close does not, `kind` is the
-        verb's button, and `no()` runs at the tail on every other answer."""
+        open; `then()` closes it and opens that. `verb` names the answer
+        where Close does not (confirm_ui.VERBS), and `no()` runs at the
+        tail on every other answer. `told`: `lines` are (line, tone) rows
+        already, not a first-run prompt's."""
         self._drop_choice()
         self._no = no
-        self.kind = kind
+        self._save = None
+        self._told = told
         self.cart = None
         self.title = title
         self.line = line
-        self.lines = ()
-        self.buttons = buttons or self.CLOSE
+        self.lines = lines
         self._then = None
         self._act = then
-        self._arm()
+        self._arm(verb)
         return True
 
-    def ask_lines(self, title, lines, then, buttons):
+    def ask_lines(self, title, lines, then):
         """Ask the install prompt's question: `title` over the prompt's
-        `lines` (`app_perms.show`), `buttons` No and the verb; `then()` on
-        the verb."""
-        self.ask_close(title, "", then, buttons)
-        self.lines = list(lines)
+        `lines` (`app_perms.rows`), No and Open; `then()` on Open."""
+        return self.ask_close(title, "", then, "open", lines=list(lines))
+
+    def tell(self, title, rows):
+        """Say `title` over `rows` ((line, tone) rows, tone plain, dim or
+        danger), and OK."""
+        return self.ask_close(title, "", None, "tell", lines=tuple(rows))
+
+    def offer(self, title, rows, then):
+        """Say `title` over `rows` (as `tell`'s), with No and Open;
+        `then()` on Open."""
+        return self.ask_close(title, "", then, "open", lines=tuple(rows), told=True)
+
+    def ask_switch(self, title, rows, then, save=None):
+        """Ask before the console moves to another Wi-Fi network: `title`
+        over `rows` (as `tell`'s), Cancel and Move, `then()` on Move; with
+        `save`, a Save between them, `save()` on it."""
+        self.ask_close(title, "", then, "switch_save" if save is not None else "switch",
+                       lines=tuple(rows), told=True)
+        self._save = save
         return True
+
+    def saved(self):
+        """A move's Save: `save()` at the tail."""
+        fn, self._save = self._save, None
+        self._act = self._no = None
+        self._done()
+        if fn is not None:
+            self.ws.defer(fn, toast=False)
 
     def ask(self, cart, then=None):
         """Ask before `cart` (a cart dict, or None for the open cart) is
@@ -721,33 +758,56 @@ class DeleteConfirm:
         name = str(target.get("title") or "").strip()
         self._drop_choice()
         self._no = None
-        self.kind = "danger"
         self.cart = cart
         self.title = "Delete %s?" % name if name else "Delete this cart?"
         self.line = self.UNDONE
         self.lines = ()
-        self.buttons = self.BUTTONS
         self._then = then
         self._act = self._delete
-        self._arm()
+        self._arm("delete")
         return True
+
+    def _done(self):
+        """The dialog is answered: it goes, and its page lets go of what it
+        holds at the frame's tail (a handler runs inside its frame)."""
+        self.open = False
+        self.ws.defer(self._release, toast=False)
+        self.ws.mark_dirty()
+
+    def _release(self):
+        if not self.open and self._page is not None:
+            self._page.forget()
 
     def cancel(self):
         """The cart stays."""
         if not self.open:
             return
-        self.open = False
         self.cart = self._then = self._act = None
+        self._done()
         self._drop_choice()
         no, self._no = self._no, None
         if no is not None:
             self.ws.defer(no, toast=False)
-        self.ws.mark_dirty()
+
+    def answer(self):
+        """The verb: it acts at the tail."""
+        act, self._act = self._act, None
+        self._no = None
+        self._done()
+        if act is not None:
+            self.ws.defer(act, toast=False)
+
+    def picked(self, i):
+        """A choice's row `i`: its `then(i)` at the tail."""
+        fn, self._choice = self._choice, None
+        self.rows = self.icons = ()
+        self._done()
+        if fn is not None:
+            self.ws.defer(lambda: fn(i), toast=False)
 
     def _delete(self):
         ws = self.ws
         cart, then = self.cart, self._then
-        self.open = False
         self.cart = self._then = None
         before = len(ws.carts.all)
         ws.carts.delete(cart)
@@ -779,18 +839,14 @@ class DeleteConfirm:
         if i.pressed("b") or i.pressed("stop") or i.pressed("home") or getattr(i, "typed", 0) == 27:
             self.cancel()
             return
-        if self._host.keys(i):
-            self.ws.mark_dirty()
+        self._page.keys(i)
 
     def handle_pointer(self, px, py, click):
-        host = self._host
-        ws = self.ws
-        card = host.box(self.title)
+        card = self._host.box(self.title)
         if click and card is not None and not _in_box(px, py, card):
             self.cancel()             # a press outside the card: the cart stays
             return
-        if host.point(px, py, click, bool(getattr(ws.pointer, "down", False))):
-            ws.mark_dirty()
+        self._page.point(px, py, click)
 
     def surface(self):
         """What the dialog dims and centres in: the content under the bars."""
@@ -803,76 +859,42 @@ class DeleteConfirm:
         ws = self.ws
         cv = ws.sys_canvas
         ws.icon_spec()                # the theme's set in the engine, as the bar has it
-        self._host.begin(cv, ws.theme_colors, self.surface(), _desk_class())
-        got = -1
-        if self.rows:
-            pick = _ui.dialog(self.title, self.buttons, "normal")
-            got = _ui.menu(self.line, self.rows, self.icons)
-        elif self.lines:
-            pick = _ui.dialog(self.title, self.buttons, "primary")
-            _perms.show(_ui, self.lines)
-        else:
-            pick = _ui.dialog(self.title, self.buttons, self.kind)
-            _ui.label(self.line, _WRAP)
-        _ui.dialog()
+        rect, desk = self.surface(), _desk_class()
+        self._host.begin(cv, ws.theme_colors, rect, desk)
+        self._page.paint(0.0, cv, ws.theme_colors, rect, desk)
         self._unwash_strip(cv)
-        self.focused = _ui.focus()
-        if got >= 0:
-            self.open = False         # the answer is in: the tail hands it over
-            fn, self._choice = self._choice, None
-            self.rows = self.icons = ()
-            if fn is not None:
-                ws.defer(lambda: fn(got), toast=False)
-        elif pick == 0:
-            self.cancel()
-        elif pick == 1:
-            self.open = False         # the answer is in: the tail acts
-            act, self._act = self._act, None
-            self._no = None
-            if act is not None:
-                ws.defer(act, toast=False)
-        elif self._host.due():
+        self.focused = self._host.focused()
+        if self.open and self._host.due():
             ws.request_frame()
 
 
 # A popover's fade, rows at the scale (native/moy_ui/moy_ui_api_int.h's FADE_H).
-_FADE_H = 10
-
-
-def _peek(rows, cut, fade, rh):
-    """The body a popover cut at `cut` shows (the engine's `pop_body` and
-    `peek_note`): the cut where it falls inside a row at least `fade` (half
-    the engine's FADE_H at the scale) under its middle -- a part taller
-    than a row `rh`, a row's middle down it --, else the deepest such cut
-    above it, so the top of a row's words always reads above the fade's
-    dense half. `rows` are (top, height, peekable)."""
-    best = 0
-    for t, h, row in rows:
-        if not row:
-            continue
-        at = t + min(h, rh) // 2 + fade
-        if at <= cut < t + h:
-            return cut
-        if best < at <= cut:
-            best = at
-    return best if 0 < best < cut else cut
-
-
 class SystemMenuUI:
-    """The ≡ system menu's rows and their actions (#52). Its drawing is the
-    look's card (`_draw_look`); About is about_ui's card. The `sysmenu` Popup, the `_about` flag,
+    """The ≡ system menu's rows and their actions (#52). Its card is
+    runtime/shell/sysmenu_ui.py's page, the `sysmenu` Popup's rows hung from
+    `_menu_cell`; About is about_ui's card. The `sysmenu` Popup, the `_about` flag,
     `reboot_hook` and `toggle_sysmenu()` stay on the Workstation (its tested
     surface); the privileged verbs (REBOOT, DELETE) are reached through it."""
 
     def __init__(self, ws):
         self.ws = ws
-        self._host = None           # the look's card: its verbs' context
+        self._host = _ui_draw.AppHost(None, self)   # a finger held on it drags its rows
+        self._page = None           # sysmenu_ui's page, made at the first draw
+        self._items = None          # the Popup's rows the page holds ...
+        self._took = None           # ... at (its row, its anchor)
+        self._tap = None            # the row a tap chose, run at the frame's tail
+        self._painting = False      # inside the card's draw (`all`)
         self._card_at = (0, 0)      # where a card's menu hangs (`open_card`)
+        self._w_kept = [None, 0, False, 0]  # _look_w's last: its rows, scale, desk, width
         self._card_proj = False     # a card's menu hangs from PROJECTS' hero
         self.about = AboutCard(ws)
         # The handheld home under the card, washed (`put_home`), and the
         # frame that put it back
         self._held = _ui_draw.Hold()
+        self._spage = None          # the popover's hint strip's page, made at its first paint
+        self._shost = None
+        self._skeys = None          # the keys its rows hold
+        self._swas = [None] * 4
         self._put_f = -1
         self._key = None            # the key `put_home` asked, on frame `_key_f`
         self._key_f = -1
@@ -882,18 +904,28 @@ class SystemMenuUI:
         The cart group is OMITTED entirely (not greyed) when it has no row."""
         rows = []
         cart = self.ws.cart
+        page = self.ws.page
         if cart is not None:
-            # headed by the cart's own title over Delete (which asks first:
-            # `DeleteConfirm`), offered only for a cart the store can delete: a
-            # built-in is the console's, so it has no group. A run restarts
-            # from the pause menu.
+            # headed by the cart's own title over its verbs: in the browser
+            # Download, and Play on the console where a console
+            # serves the page, then Delete (which asks first:
+            # `DeleteConfirm`), offered only for a cart the store can delete.
+            # A built-in with none has no group. A run restarts from the
+            # pause menu.
+            verbs = []
+            if page is not None and cart.get("path"):
+                verbs.append(_page_row("save", lambda: page.save_cart(cart)))
+                if page.served:
+                    verbs.append(_page_row("pod", lambda: page.play_on_console(cart)))
             if self._deletable(cart):
+                verbs.append(_row("item", "menu.delete_cart", self._menu_delete_cart))
+            if verbs:
                 title = cart.get("title") or ""
                 head = _row("header", "menu.cart")
                 if title:
                     head = ("header", title.upper(), None, "", title)
                 rows.append(head)
-                rows.append(_row("item", "menu.delete_cart", self._menu_delete_cart))
+                rows.extend(verbs)
                 rows.append(("sep",))
         elif self.ws.screen == "launcher" or self._projects_focused():
             # over the home, or the desk's PROJECTS window holding the focus,
@@ -928,6 +960,19 @@ class SystemMenuUI:
             label, icon, text = _BEAM_ROW.get(role, _BEAM_ROW[None])
             rows.append(("item", label, self._menu_beam, icon, text))
         rows.append(_row("item", "menu.settings", self.ws.open_settings))
+        # The browser page's: full screen where the browser has it (not in an
+        # iPhone's home-screen app, which is full screen); the page saved to
+        # the Home Screen, the true full screen, where the browser has none
+        # or is an iPhone's or an iPad's, until it runs so; and the file
+        # chooser for carts, PICO-8 carts and songs where the store writes.
+        if page is not None:
+            if page.can_fullscreen and not (page.ios and page.app):
+                rows.append(_page_row("unfull" if page.fullscreen else "full",
+                                      page.toggle_fullscreen))
+            if not page.app and (page.ios or not page.can_fullscreen):
+                rows.append(_page_row("home", lambda: page.home_screen(ws)))
+            if getattr(ws, "can_manage", True):
+                rows.append(_page_row("add", page.add_files))
         rows.append(_row("item", "menu.about", self._menu_about))
         # Sleep where the board's idle ladder can blank its light (absent on
         # a tier with none); restarting the console is last.
@@ -969,23 +1014,30 @@ class SystemMenuUI:
         rows = self.card_rows(home)
         if not rows:
             return False
+        # from the desk's PROJECTS window the menu hangs from its hero's
+        # cover, below or above it and inside the window (`_menu_cell`,
+        # `surface`), never over the cover it acts on
+        proj = self._projects() if home is self.ws.projects_layer else None
+        proj = proj is not None and proj[2] is not None
+        if proj:
+            hx, hy, hw, hh = self._projects()[2]
+            at = (hx + hw // 2, hy + hh)
+        self.open_at(rows, at, proj)
+        return True
+
+    def open_at(self, rows, at, proj=False):
+        """`rows` as a menu hung at `at` (x, y) on the glass: a card's
+        group, or a bar row's More (`ZoneLook.open_more`). `proj`: hung
+        from the desk's PROJECTS hero."""
         ws = self.ws
         m = ws.sysmenu
         m.fs = ws.look.effective_font_scale()
         m.cs = ws.layout.cs
         m.w = 0
-        # from the desk's PROJECTS window the menu hangs from its hero's
-        # cover, below or above it and inside the window (`_menu_cell`,
-        # `surface`), never over the cover it acts on
-        proj = self._projects() if home is ws.projects_layer else None
-        self._card_proj = proj is not None and proj[2] is not None
-        if self._card_proj:
-            hx, hy, hw, hh = proj[2]
-            at = (hx + hw // 2, hy + hh)
+        self._card_proj = proj
         self._card_at = at
         m.show(rows, widget="card")
         ws.popover_touch()
-        return True
 
     def _deletable(self, cart):
         """Whether the open cart is the store's to delete: a store that
@@ -1033,7 +1085,7 @@ class SystemMenuUI:
         self.ws.home.go_home()                 # safe stub when no reboot hook is wired
 
     def _draw_sysmenu(self):
-        """The popover: the menu's rows as the look's card (`_draw_look`), or
+        """The popover: the menu's rows as sysmenu_ui's card (`_draw_look`), or
         a component in the system's flat card."""
         ws = self.ws
         m = ws.sysmenu
@@ -1044,19 +1096,53 @@ class SystemMenuUI:
             return
         # A component's popover: the system's flat card, its drop inside the
         # panel's rect, the component's verbs in it; on a handheld home the
-        # hint strip says its keys
+        # hint strip says its keys (`popover_strip_ui`)
         x, y, w, h = m.panel_rect()
         cv = ws.sys_canvas
-        th = ws.theme_colors
-        desk = _desk_class()
-        drop = 2 * (1 if desk else ws.layout.fs)
-        _ui_draw.modal(cv, th, (x, y, w, h - drop), desk)
+        drop = _ui_draw.modal_drop(cv)
+        _ui_draw.modal(cv, ws.theme_colors, (x, y, w, h - drop), _desk_class())
         m.comp.draw(cv, (x, y, w, h - drop))
         strip = self.about._strip()
         if strip is not None:
-            cv.rect(strip[0], strip[1], strip[2], strip[3], th["panel"])
-            _ui.at(strip[0], strip[1], strip[2], strip[3])
-            _ui.hints(m.comp.keys())
+            self._draw_strip(cv, strip, m.comp.keys())
+
+    def _draw_strip(self, cv, rect, keys):
+        """The popover's hint strip (`popover_strip_ui.strip`) over the home's
+        in `rect`, on the panel: `keys` the component's, written to its page
+        where they are others."""
+        pg = self._spage
+        if pg is None:
+            import uitree_app
+            import popover_strip_ui
+            self._shost = _ui_draw.AppHost()
+            pg = self._spage = uitree_app.hosted_page(popover_strip_ui.strip, self._shost, self,
+                                                      env=self)
+            pg.band = False                  # it is the band
+            pg.open()
+        if keys is not self._skeys:
+            import popover_strip_ui
+            self._skeys = keys
+            pg.run(popover_strip_ui.put, action="put")
+            popover_strip_ui.ui.commit(pg)
+        th = self.ws.theme_colors
+        t = _ui_draw.UI_TARGET               # the target the frame set, given back after
+        was = self._swas
+        was[0] = t[0]                        # (one by one: a four-way unpack builds a tuple)
+        was[1] = t[1]
+        was[2] = t[2]
+        was[3] = t[3]
+        self._shost.begin(cv, th, rect, False)
+        pg.paint(0.0, cv, th, rect, True)
+        t[0] = was[0]
+        t[1] = was[1]
+        t[2] = was[2]
+        t[3] = was[3]
+
+    def strip_put(self, s):
+        """The strip's rows (popover_strip_ui's `put`): the component's keys,
+        a key and what it does each."""
+        k = self._skeys
+        s.hints = [dict(id=str(i), keys=k[i], words=k[i + 1]) for i in range(0, len(k) - 1, 2)]
 
     # -- the 2026-10 look's card (docs/history/look_2026-10.md step 25a) ----------------
 
@@ -1240,71 +1326,54 @@ class SystemMenuUI:
         return (x, y, w, h)
 
     def looked(self):
-        """The menu's rows show as the look's card: the menu is open on
+        """The menu's rows show as sysmenu_ui's card: the menu is open on
         rows, not a component."""
         m = self.ws.sysmenu
         return m.open and m.comp is None
 
     def _look_w(self, desk):
-        return 220 if desk else 150 * self.ws.layout.fs
+        """The card's width (sysmenu_ui's popover's w=), what a point's
+        anchor spans: the look's; on a desk, whose card does not grow with
+        the font scale, wider where a row's or a caption's words need it
+        beside the icon and the card's pads (ROW_PADS at the font scale).
+        Kept while the menu holds the same rows."""
+        fs = self.ws.layout.fs
+        items = self.ws.sysmenu.items
+        k = self._w_kept
+        if k[0] is not items or k[1] != fs or k[2] != desk:
+            most = 0
+            for it in items:
+                if it[0] in ("item", "header") and it[4]:
+                    most = max(most, _ui_draw.print_width(it[4], fs))
+            k[0], k[1], k[2] = items, fs, desk
+            k[3] = max(220, most + self.ROW_PADS * fs) if desk else 150 * fs
+        return k[3]
+
+    # The room a desk menu row takes beside its words, at font scale 1: its icon, the
+    # gap after it and the card's pads at each end.
+    ROW_PADS = 68
 
     def look_card(self):
-        """The look's card, (x, y, w, h), as the engine lays it out (a
-        popover hung under the system button, `_draw_look`'s rows), known
-        before it draws: what the windowed desk snapshots and paints alone.
-        tests/test_system_menu.py holds it to the card the engine draws."""
+        """The menu's card, (x, y, w, h), as the engine lays it out: what
+        the windowed desk snapshots and paints alone, known before the card
+        first draws (rows the page has not drawn are laid out under an empty
+        clip, nothing drawn: the two passes a popover's first frame takes)."""
         ws = self.ws
-        cv = ws.sys_canvas
-        desk = _desk_class()
-        fs = getattr(cv, "font_scale", 1) or 1
-        d = 1 if desk else 0
-        row = _ui_draw.metrics("row")
-        grp = _ui_draw.metrics("group")
-        vr = _ui_draw.metrics("value_row")
-        rh, gap = row[5 + d] * fs, row[7] * fs
-        cap = grp[3 + d] * fs
-        pad = vr[28 + d] * fs
-        rule = (2 * row[7] + (9 if desk else 5)) * fs
-        # the body's rows as the engine stacks them, (top, height, a row
-        # its cut may peek: a rule is not)
-        rows, body, n, ruled = [], 0, 0, False
-        for it in ws.sysmenu.items:
-            if it[0] == "header":
-                rows.append((body, cap, True))
-                body += cap + gap
-                n, ruled = 0, False
-            elif it[0] == "sep":
-                ruled = n > 0             # inside a group: its danger rows set apart
-            elif it[0] == "item":
-                if ruled:
-                    rows.append((body, rule, False))
-                    body += rule + gap
-                    n, ruled = 0, False
-                rows.append((body, rh, True))
-                body += rh + gap
-                n += 1
-        sx, sy, sw, sh = self.surface()
-        e = 4 * fs                       # the card's gap from every edge
-        x0, x1, y0, y1 = sx + e, sx + sw - e, sy + e, sy + sh - e
-        w = min(self._look_w(desk), sw - 2 * pad, x1 - x0)
-        ax, ay, aw, ah = self._menu_cell()
-        x = max(x0, min(ax, x1 - w))
-        top, foot = max(ay + ah + e, y0), min(ay - e, y1)
-        below, above = y1 - top, foot - y0
-        bh = body
-        dn = 2 * pad + bh <= below or (2 * pad + bh > above and below >= above)
-        room = below if dn else above
-        if ah == 0 and room < 2 * pad + bh <= y1 - y0:
-            # a point's card (a finger's) slides to fit whole
-            return (x, y1 - (2 * pad + bh) if dn else y0, w, 2 * pad + bh)
-        if 2 * pad + bh > room:
-            bh = max(rh, _peek(rows, room - 2 * pad, _FADE_H * fs // 2, rh))
-        h = 2 * pad + bh
-        y = top if dn else foot - h
-        return (x, y, w, h)
+        if ws.sysmenu.items is not self._items:
+            cv = ws.sys_canvas
+            asked = ws.frame_requested    # the frame it owes is its first draw's
+            cv.clip(0, 0, 0, 0)
+            try:
+                for _ in range(2):
+                    self._draw_look()
+            finally:
+                cv.clip()
+                ws.frame_requested = asked
+        box = self._host.box("System")
+        return tuple(box) if box is not None else self.surface()
 
     def panel_rect(self):
-        """The rect the open popover paints: the Popup's, or the look's card
+        """The rect the open popover paints: the Popup's, or the menu's card
         with its shadow's reach."""
         m = self.ws.sysmenu
         if not self.looked():
@@ -1324,7 +1393,7 @@ class SystemMenuUI:
         at the font scale, 8 on the desk), as far as it hangs below the bar.
         A card's menu (`open_card`) starts at its point instead, a line as
         wide as the card and centred on it, kept on the glass, and slides
-        to fit whole where the content has the room (`look_card`); from the
+        to fit whole where the content has the room (the engine's popover); from the
         desk's PROJECTS window, from its hero's cover, a rect it never
         covers."""
         ws = self.ws
@@ -1350,152 +1419,181 @@ class SystemMenuUI:
         return (x, ry + by, bw, bh)
 
     def _draw_look(self):
-        """The rows as a popover of the public UI API's hung under the system
-        button: a captioned `ui.menu` a group, each row its icon, the
-        Popup's row the focused one (its keys stay the Popup's, so an action
-        runs in the input phase)."""
+        """The rows as sysmenu_ui's card hung from the system button (or a
+        card's point): its focused row the Popup's (its keys stay the
+        Popup's, so a key's action runs in the input phase), put ahead of
+        the frame where it moved."""
         ws = self.ws
         m = ws.sysmenu
         cv = ws.sys_canvas
-        host = self._host
-        if host is None:
-            host = self._host = _ui_draw.AppHost()
-        if 0 <= m.sel < len(m.items) and m.items[m.sel][0] == "item":
-            host.focus(m.items[m.sel][4])
+        if self._page is None:
+            import uitree_app
+            import sysmenu_ui
+            self._page = uitree_app.hosted_page(sysmenu_ui.page, self._host, self, env=self)
+            self._page.bare = True      # the scrim is its ground
+            self._page.band = False     # the home's strip names its keys
         desk = _desk_class()
-        host.begin(cv, ws.theme_colors, self.surface(), desk)
-        _ui.at(*self._menu_cell())
-        _ui.popover("System", self._look_w(desk))
-        cap, texts, icons, kinds = "", [], [], []
-        for it in m.items:
-            if it[0] in ("header", "sep"):
-                # a header begins a group; a rule inside one sets its danger
-                # rows apart, a menu of their own under the group's rows
-                if texts:
-                    _ui.menu(cap, texts, icons, kinds=kinds)
-                if it[0] == "header" or texts:
-                    cap, texts, icons, kinds = (it[4] if it[0] == "header" else ""), [], [], []
-            elif it[0] == "item":
-                texts.append(it[4])
-                icons.append(it[3])
-                # Delete is a verb that destroys: the danger rows' ink
-                kinds.append("danger" if it[3] == _DANGER_ICON else "")
-        if texts:
-            _ui.menu(cap, texts, icons, kinds=kinds)
-        _ui.popover()
-        if host.due():
+        rect = self.surface()
+        self._painting = True
+        try:
+            took = (m.sel, self._menu_cell())
+            if m.items is not self._items:
+                self._items, self._took = m.items, took
+                self._host.reset()
+                self._page.open(hook="put")
+            elif took != self._took:
+                self._took = took
+                import sysmenu_ui
+                self._page.run(sysmenu_ui.put, action="put")
+                sysmenu_ui.ui.commit(self._page)
+            else:
+                took = None
+            if took is not None and m._is_selectable(m.sel):
+                self._host.focus(m.items[m.sel][4])   # ahead of the frame: its begin shows it
+            self._host.begin(cv, ws.theme_colors, rect, desk)
+            self._page.paint(0.0, cv, ws.theme_colors, rect, desk)
+        finally:
+            self._painting = False
+        if self._host.due():
             ws.request_frame()
 
-    def look_hit(self, px, py):
-        """The Popup row index a tap at (px, py) lands on in the look's card,
-        -1 inside the card on no row, None outside it."""
-        host = self._host
-        if host is None:
-            return None
+    def put(self, s):
+        """The rows as the page shows them (sysmenu_ui's `put` hook): the
+        first group's -- a danger row a rule sets apart in a menu of its
+        own --, then the next group's."""
         m = self.ws.sysmenu
-        for i, it in enumerate(m.items):
-            if it[0] == "item" and _in_box(px, py, host.box(it[4])):
-                return i
-        return -1 if _in_box(px, py, host.box("System")) else None
+        s.at = "%d %d %d %d" % self._took[1]
+        s.w = self._look_w(_desk_class())
+        caps, rows, ruled = [], [], False
+        for it in m.items:
+            if it[0] == "header":
+                caps.append(it[4])
+            elif it[0] == "sep":
+                ruled = bool(rows)        # inside the first group: its danger rows set apart
+            elif it[0] == "item":
+                grp = ("more" if len(caps) > 1 else "apart" if ruled
+                       else "danger" if it[3] == _DANGER_ICON else "first")
+                rows.append({"id": it[4], "icon": it[3], "grp": grp})
+        s.cap = caps[0] if caps else ""
+        s.more = caps[1] if len(caps) > 1 else ""
+        s.apart = any(r["grp"] == "apart" for r in rows)
+        s.rows = rows
+        if m._is_selectable(m.sel):
+            s.sel = m.items[m.sel][4]
 
-    def _draw_about(self):
-        """About: the look's card over the washed content (AboutCard)."""
-        self.about.draw()
+    def all(self):
+        """The page's damage: the card draws again -- as a change the WM
+        paints, or from inside its own draw as the next frame that draw
+        owes."""
+        if self._painting:
+            self.ws.request_frame()
+        else:
+            self.ws.popover_touch()
+
+    def pointer(self):
+        """The console's pointer, where the page's host reads whether it is
+        held."""
+        return self.ws.pointer
+
+    @property
+    def host(self):
+        """The page's host: where the last frame placed each row (`box`)."""
+        return self._host
+
+    def point(self, px, py, click):
+        """The pointer on the open menu: a press outside the card closes it;
+        any other sample is the page's, whose rows a drag scrolls and a tap
+        chooses (a row's runs at the frame's tail)."""
+        if not click:
+            if self._page is not None:
+                self._page.point(px, py, False)
+        elif _in_box(px, py, self.look_card()):
+            self._page.point(px, py, click)
+        else:
+            self.ws.sysmenu.close()
+            self.ws.popover_touch()
+
+    def chosen(self, text):
+        """A row the page's tap chose."""
+        self._tap = text
+        self.ws.defer(self._take, toast=False)
+
+    def _take(self):
+        text, self._tap = self._tap, None
+        m = self.ws.sysmenu
+        if not self.looked():
+            return
+        for i, it in enumerate(m.items):
+            if it[0] == "item" and it[4] == text:
+                m.sel = i
+                m.activate()
+                self.ws.popover_touch()
+                return
 
 
 class AboutCard:
-    """The system menu's About: a card over the washed content, hung under
-    the bar -- Moy, the wordmark, the version and the board, then Updates
-    (the updater's state; no row where there is no updater) and Licences. A
-    touch board's card has a close in its corner; Esc, B or a tap outside
-    closes it. Its words are about_ui's."""
+    """The system menu's About: about_ui's card (`about_ui.card_page`) over
+    the washed content. Esc, B or a press outside closes it."""
 
     def __init__(self, ws):
         self.ws = ws
         self.host = _ui_draw.AppHost()
-        self._words = None            # (version, board, updates) for this open
-        self._fresh = True
+        self.page = None
 
     def open(self):
+        import uitree_app
         self.host.reset()
+        self.page = uitree_app.hosted_page(_about_ui.card_page, self.host, self, env=self)
+        self.page.bare = True         # the washed content is its ground
+        self.page.open(hook="card_opened")
+
+    def words(self):
+        """(version, board, updates) as the card says them."""
         ws = self.ws
         u = ws.updater
         v = _about_ui.version_words(u, ws.toggles.ota_channel() if u is not None else None)
-        b = _about_ui.board_of()
-        from settings_layer import BOARDS
-        upd = None
+        from settings_layer import board_name
+        b = board_name()
+        upd = ""
         if u is not None:
             ready = getattr(ws.update_ui, "offered", None)
             upd = ("%s is ready" % ready) if ready else "Up to date"
-        self._words = ("Version " + v if v else None,
-                       _about_ui.board_words(BOARDS.get(b, b)) if b else None, upd)
+        return ("Version " + v if v else "", b or "", upd)
 
-    def rect(self):
-        """The card's (x, y, w) on the system canvas."""
-        ws = self.ws
-        lay = ws.layout
-        desk = _desk_class()
-        fs = lay.fs
-        w = 420 if desk else (300 if lay.cw >= 440 * fs else 248) * fs
-        top = lay.cy + (52 if desk else (16 if lay.cw >= 440 * fs else 8) * fs)
-        return (lay.cx + (lay.cw - w) // 2, top, w)
+    def updates(self):
+        self.close()
+        self.ws.open_settings()
+        self.ws.settings_layer.show_row("ota_channel")
+
+    def licences(self):
+        self.close()
+        self.ws.open_settings()
+        self.ws.settings_layer.open_page("licences")
+
+    def all(self):
+        """The page's damage: the frame draws again."""
+        self.ws.mark_dirty()
+
+    def keys(self, i):
+        if self.page is not None:
+            self.page.keys(i)
+
+    def point(self, px, py, click):
+        if self.page is not None:
+            self.page.point(px, py, click)
 
     def draw(self):
         ws = self.ws
-        cv = ws.sys_canvas
-        lay = ws.layout
-        desk = _desk_class()
-        fs = 2 if desk else lay.fs
-        if self._words is None:
+        if self.page is None:
             self.open()
-        ver, board, upd = self._words
-        x, top, w = self.rect()
-        settled = self.host.begin(cv, ws.theme_colors, (lay.cx, lay.cy, lay.cw, lay.ch), desk)
-        _ui.at(x, top - 4 * (1 if desk else lay.fs), w, 0)
-        shown = _ui.popover("About", w)
-        n = 32 * fs
-        head = n + (52 if desk else 30) + (44 if desk else 30) * (1 if desk else lay.fs)
-        r = _ui.part("About head", 0, head, {"disabled": True, "fill": "surface"})
-        if r[2]:
-            cx = r[0] + r[2] // 2
-            ws.draw_icon("moy", (cx - n // 2, r[1], n, n), ws.theme_colors["value"], cv)
-            y = r[1] + n + (14 if desk else 8 * lay.fs)
-            lh = (26 if desk else 17 * lay.fs)
-            _ui.at(r[0], y, r[2], lh + 6)
-            _ui.label("moybyte", _WORDMARK)
-            y += lh + 6
-            for line in (ver, board):
-                if line:
-                    _ui.at(r[0], y, r[2], 20 if desk else 15 * lay.fs)
-                    _ui.label(line, _CENTRE_DIM)
-                    y += 22 if desk else 15 * lay.fs
-        _ui.rule()
-        if upd is not None and _ui.link("Updates", upd):
-            self.close()
-            ws.open_settings()
-            ws.settings_layer.show_row("ota_channel")
-        if _ui.link("Licences"):
-            self.close()
-            ws.open_settings()
-            ws.settings_layer.open_page("licences")
-        if desk:
-            _ui.hints(_HINT_ABOUT)
-        _ui.popover()
-        strip = self._strip()
-        if strip is not None:
-            # the home's hint strip, which the wash leaves clear, says the card's keys
-            cv.rect(strip[0], strip[1], strip[2], strip[3], ws.theme_colors["panel"])
-            _ui.at(strip[0], strip[1], strip[2], strip[3])
-            _ui.hints(_HINT_ABOUT)
-        if _ui.input_kind() == "touch":
-            c = self.host.box("About")
-            if c is not None:
-                _ui.at(c[0] + c[2] - 34 * lay.fs, c[1] + 6 * lay.fs, 28 * lay.fs, 28 * lay.fs)
-                if _ui.tool("close", "Close"):
-                    self.close()
-        if not shown:
-            self.close()
-        if not settled:
+        lay = ws.layout
+        cv = ws.sys_canvas
+        desk = _desk_class()
+        rect = (lay.cx, lay.cy, lay.cw, lay.ch)
+        ws.icon_spec()
+        self.host.begin(cv, ws.theme_colors, rect, desk)
+        self.page.paint(0.0, cv, ws.theme_colors, rect, desk)
+        if self.host.due():
             ws.request_frame()
 
     def _strip(self):
@@ -1513,10 +1611,9 @@ class AboutCard:
     def close(self):
         ws = self.ws
         ws.about = False
-        self._words = None
+        page, self.page = self.page, None
+        if page is not None:
+            page.forget()
         ws.mark_dirty()
 
 
-_WORDMARK = {"face": "title", "align": "center"}
-_HINT_ABOUT = ("confirm", "Open", "back", "Close")
-_CENTRE_DIM = {"tone": "dim", "align": "center"}

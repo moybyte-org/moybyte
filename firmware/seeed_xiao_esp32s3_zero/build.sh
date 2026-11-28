@@ -68,6 +68,8 @@ moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the long-name buffer on the stack, for a
 # re-entrant oofatfs: the Zero runs no program on a task of its own, so its
 # FatFS stays the port's, unlocked.
+# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
+moybyte_patch_fatfs_close
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -76,6 +78,17 @@ moybyte_patch_import_cache
 # as the compiled programs' PWM handles and the backlight do
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
+
+# The console is the SoC's USB-Serial/JTAG, and Improv's setup (below) writes
+# to it while the board boots, right after a flash: it takes what arrived
+# during the bootloader instead of leaving it in the FIFO, where a close and
+# reopen turns the host's line-state request into a Ctrl-C to the boot
+# (tools/patch_usj_rx_init.py).
+moybyte_patch_usj_rx_init
+# Improv Wi-Fi's frames off the console before the REPL sees them: first
+# setup over the cable (native/moy_kernel/moy_improv.h, MOY_IMPROV in
+# mpconfigboard.h; tools/patch_usj_improv.py).
+moybyte_patch_usj_improv
 
 # DECLINED moybyte_patch_thread_state_tls -- the VM's thread state as a
 # `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
@@ -112,8 +125,14 @@ moybyte_patch_pwm_ledc_book
 # DECLINED moybyte_patch_gc_meters -- gc.pauses() feeds the PERF line and
 #    gc.areas() the dev channel's `heapcaps`; this board runs neither.
 #
-# DECLINED moybyte_patch_mdns_psram -- this board's responder runs for its
-# whole power-on (it is found by name), so the buffers would be held anyway.
+# The mDNS responder's scratch and its task's stack are PSRAM, not internal
+# SRAM (tools/patch_mdns_psram.py). This board's responder runs for its whole
+# power-on (it is found by name), so both would otherwise hold internal SRAM
+# for good: the scratch as .bss, the 4 KB stack from the heap.
+moybyte_patch_mdns_psram
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board denies
 # native/moy_usbdisk, so TinyUSB's MSC class is not built.
@@ -166,11 +185,6 @@ moybyte_patch_pwm_ledc_book
 #
 # DECLINED moybyte_patch_sdcard_runs -- machine.SDCard in multi-block runs.
 #    This board has no card: its store is the internal flash VFS.
-#
-# DECLINED moybyte_patch_usj_rx_init -- the USB-Serial/JTAG console taking
-#    what a host sent during the bootloader. Nothing writes to this board
-#    while it boots: it has no dev channel, and the tools know it by its USB
-#    serial number without opening it.
 #
 # DECLINED moybyte_patch_stdin_ring -- the 4 KB stdin ring for a UART console.
 #    This board speaks USB-Serial/JTAG, which backpressures: its ISR takes only

@@ -238,6 +238,170 @@ static int page_open_on(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int top, int he
     return 1;
 }
 
+// A carousel's motion (moy_ui_api_carousel), on its page's keep `kp` at scroll `offset`, rows
+// `rh` apart in a view `ext` long: the row its keys and taps carry to the centre, a slide (a
+// glide over moy_ui.h's SLIDE_MS) each frame takes its share of, from where the frame found it.
+// Answers the scroll; *cur the row it rests on (the last while it moves), *opened 1 where Enter
+// or a tap on the centre's tile at rest opened that row.
+#define CAR_MOVING (MOY_UI_SCROLL_DRAG | MOY_UI_SCROLL_FLING | MOY_UI_SCROLL_GLIDE)
+static int car_near(int32_t offset, int rh, int count) {
+    int32_t most = (int32_t)(count - 1) * rh;
+    int n = (int)moy_ui_fdiv((offset < most ? offset : most) + rh / 2, rh > 0 ? rh : 1);
+    return n < 0 ? 0 : n > count - 1 ? count - 1 : n;
+}
+
+static int32_t car_slide(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int32_t offset, int32_t to, int ext,
+                         int tick) {
+    int32_t off = offset;
+    moy_ui_scroll_stop(&kp->sc);
+    moy_ui_scroll_glide_to(&kp->sc, offset, to, 1, kp->rows, ext);
+    if (c->in[MOY_UI_IN_DT] <= 0) {
+        moy_ui_scroll_land(&kp->sc, &off);
+    } else if (tick) {
+        moy_ui_scroll_tick(&kp->sc, (float)c->in[MOY_UI_IN_DT], &off, kp->rows, ext);
+    }
+    return off;
+}
+
+static int32_t car_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focused, int count, int rh,
+                          int ext, int32_t offset, int32_t *cur, int *opened) {
+    moy_ui_scroll_t *sc = &kp->sc;
+    int app = c->car.app;
+    kp->car = 1;
+    if (count <= 0) {
+        kp->car_row = kp->car_set = 0;
+        kp->car_fling = 0;
+        *cur = -1;
+        return 0;
+    }
+    app = app < 0 ? 0 : app > count - 1 ? count - 1 : app;
+    if (kp->rh == 0 || ((app != kp->car_set || kp->car_set >= count) && !(sc->flags & CAR_MOVING))) {
+        // a first frame, or the app moved its current row while the row rests: it lands there
+        moy_ui_scroll_stop(sc);
+        offset = (int32_t)app * rh;
+        kp->car_row = kp->car_set = (int16_t)app;
+    }
+    int step = focused ? c->step_x : 0;
+    if (step) {
+        // a card from where the glide is going, else from the card nearest the centre
+        int32_t base = (sc->flags & MOY_UI_SCROLL_GLIDE) ? sc->target : (int32_t)car_near(offset, rh, count) * rh;
+        int i = (int)moy_ui_fdiv(base, rh > 0 ? rh : 1) + step;
+        i = i < 0 ? 0 : i > count - 1 ? count - 1 : i;
+        offset = car_slide(c, kp, offset, (int32_t)i * rh, ext, 1);
+        kp->car_row = (int16_t)i;
+    }
+    if (st & MOY_UI_ST_ACTIVATED) {
+        if (c->tap_y == INT16_MIN) {
+            *opened = 1;                // Enter: the row it rests on
+        } else {
+            // a tap: a tile under the press and the release alike
+            int i = moy_ui_api_carousel_at(c->car.g, c->car.band, offset, count, c->tap_x, c->tap_y);
+            if (i >= 0 && i == moy_ui_api_carousel_at(c->car.g, c->car.band, offset, count, c->press_x,
+                                                      c->press_y)) {
+                if (i == kp->car_set && !(sc->flags & CAR_MOVING)) {
+                    *opened = 1;
+                } else {
+                    offset = car_slide(c, kp, offset, (int32_t)i * rh, ext, 1);
+                    kp->car_row = (int16_t)i;
+                }
+            }
+        }
+    }
+    if (kp->car_fling) {
+        // a fling spent at this frame's begin: the slide to the nearest starts next frame
+        kp->car_fling = 0;
+        if (!(sc->flags & CAR_MOVING)) {
+            int n = car_near(offset, rh, count);
+            offset = car_slide(c, kp, offset, (int32_t)n * rh, ext, 0);
+            kp->car_row = (int16_t)n;
+        }
+    } else if (!(sc->flags & CAR_MOVING) && offset != (int32_t)car_near(offset, rh, count) * rh) {
+        // at rest between two cards (a drag let go): it slides to the nearest
+        int n = car_near(offset, rh, count);
+        offset = car_slide(c, kp, offset, (int32_t)n * rh, ext, 1);
+        kp->car_row = (int16_t)n;
+    }
+    if (!(sc->flags & CAR_MOVING)) {
+        kp->car_set = (int16_t)car_near(offset, rh, count);      // it settles
+        kp->car_row = kp->car_set;
+    }
+    *cur = kp->car_set;
+    return offset;
+}
+
+// A shelf's or icons' motion (moy_ui_api_cells_grid), on its page's keep `kp` at scroll `offset`:
+// the card its arrows step across the grid (a shelf's left and right a column, up and down a
+// card in it; icons' left and right a tile in its row, up and down a row), the card a tap
+// lands on, or the card the app moved its current to, each brought into view with its margin
+// at once (a fling under way stops). Answers the scroll; *cur the card the keys are on,
+// *opened 1 where Enter or a tap opened it.
+static int32_t cells_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focused, int count,
+                            int32_t offset, int32_t *cur, int *opened) {
+    const int32_t *g = c->car.g, *b = c->car.band;
+    kp->car = (uint8_t)c->car.on;
+    if (count <= 0) {
+        kp->car_row = kp->car_set = 0;
+        *cur = -1;
+        return 0;
+    }
+    int app = c->car.app;
+    app = app < 0 ? 0 : app > count - 1 ? count - 1 : app;
+    int sel = kp->car_set < count ? kp->car_set : count - 1, shown = 0;
+    if (kp->rh == 0 || app != kp->car_row) {
+        sel = app;                      // a first frame, or the app moved its current card
+        shown = 1;
+    }
+    if (focused && (c->step_x || c->step_y)) {
+        int across = (int)g[MOY_UI_CELLS_ACROSS];
+        int per = (int)(across ? g[MOY_UI_CELLS_ROWS] : g[MOY_UI_CELLS_COLS]);
+        per = per > 0 ? per : 1;
+        int a = sel / per, k = sel % per;
+        if (c->step_x) {
+            if (across) {
+                a += c->step_x;
+                a = a > 0 ? a : 0;
+            } else {
+                k += c->step_x;
+                k = k < 0 ? 0 : k > per - 1 ? per - 1 : k;
+            }
+        } else if (across) {
+            k += c->step_y;
+            k = k < 0 ? 0 : k > per - 1 ? per - 1 : k;
+        } else {
+            a += c->step_y;
+        }
+        sel = a * per + k;
+        sel = sel < 0 ? 0 : sel > count - 1 ? count - 1 : sel;
+        shown = 1;
+    }
+    if (st & MOY_UI_ST_ACTIVATED) {
+        if (c->tap_y == INT16_MIN) {
+            *opened = 1;                // Enter: the card the keys are on
+        } else {
+            // a tap: a card under the press and the release alike
+            int i = moy_ui_api_cells_at(g, b, offset, count, c->tap_x, c->tap_y);
+            if (i >= 0 && i == moy_ui_api_cells_at(g, b, offset, count, c->press_x, c->press_y)) {
+                sel = i;
+                *opened = 1;
+            }
+        }
+    }
+    if (shown) {
+        int32_t to = moy_ui_api_cells_reveal(g, b, count, sel, offset);
+        if (to != offset) {
+            moy_ui_scroll_stop(&kp->sc);
+            offset = to;
+        }
+    }
+    kp->car_set = (int16_t)sel;
+    kp->car_row = (int16_t)app;
+    *cur = sel;
+    return offset;
+}
+
+static int32_t desk_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focused, int count, int ext,
+                           int32_t offset, int32_t *cur, int *opened);
+
 void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label,
                       const uint8_t *cols, size_t cols_n, const uint8_t *cells, size_t cells_n,
                       int32_t cur, const moy_ui_over_t *o, int32_t out[2]) {
@@ -253,6 +417,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     // rows side by side (`axis` "x"): rh is a row's width along the axis,
     // ph its height (0: the view's), and the row is the part
     int xa = part && o->axis_x == 1, ph = 0;
+    int cl = c->car.on >= MOY_UI_LOOK_SHELF;        // a shelf's or icons' (moy_ui_api_cells_grid)
     if (xa) {
         rh = o->part_w > 0 ? o->part_w : mua_row_h(c);
         ph = o->part_h;
@@ -307,7 +472,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     uint32_t id = mua_id_of(c, o, label);
     int disabled = o->disabled == 1;
     moy_ui_keep_t *kp = disabled || !placed ? NULL : mua_keep(c, id, MOY_UI_KEEP_PAGE);
-    int carry = part && kp != NULL && !xa;
+    int carry = part && kp != NULL && !xa && !cl;
     if (cur >= count) {
         cur = count - 1;
     }
@@ -322,6 +487,12 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int lead = o->snap == 1 && count > 0 ? (ext - rh) / 2 : 0;
     int32_t content = o->snap == 1 && count > 0 ? (int32_t)(count - 1) * rh + ext
                                                 : (int32_t)count * rh;
+    if (cl) {
+        // a shelf's or icons' rows start their margin in, and run on as far past the last
+        lead = xa ? (int)(c->car.g[MOY_UI_CELLS_X0] - view.x) : (int)(c->car.g[MOY_UI_CELLS_Y0] - view.y);
+        content = moy_ui_api_cells_extent(c->car.g, c->car.band, c->car.app_n);
+        ext = xa ? view.w : (int)c->car.g[MOY_UI_CELLS_VIEW_H];
+    }
     if (row >= count) {
         row = count - 1;
     }
@@ -342,7 +513,17 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int flags = xa ? STOP_KEEP_LR
                    : STOP_KEEP_UD | (row <= 0 ? STOP_AT_TOP : 0)
                          | (row >= count - 1 ? STOP_AT_END : 0) | (placed ? 0 : STOP_ROWS);
+    if (c->car.on == MOY_UI_LOOK_DESK) {
+        flags = STOP_KEEP_LR;           // the desk's shelf: left and right are its
+    } else if (cl) {
+        // every arrow is the grid's; up leaves it from its top row
+        int per = (int)(xa ? c->car.g[MOY_UI_CELLS_ROWS] : c->car.g[MOY_UI_CELLS_COLS]);
+        int k = kp != NULL && kp->rh ? kp->car_set : c->car.app;
+        int top = xa ? k % (per > 0 ? per : 1) == 0 : k < per;
+        flags = STOP_KEEP_LR | STOP_KEEP_UD | (top ? STOP_AT_TOP : 0);
+    }
     int st = disabled ? 0 : mua_stop(c, id, b, flags, mua_name_of(o, label));
+    int si = !disabled && st >= 0 ? c->n_cur - 1 : -1;      // (its stop, a shelf's or icons')
     if (carry && st >= 0 && c->inst->audit_on) {
         // where its rows end is the carried rows' record's, not its own
         moy_ui_span_t nm = mua_name_of(o, label);
@@ -362,7 +543,8 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     if (kp != NULL && o->has_offset) {
         offset = o->offset;             // the app's own scroll
     }
-    if ((st & MOY_UI_ST_ACTIVATED) && count) {
+    int car = c->car.on && (xa || cl) && kp != NULL;
+    if ((st & MOY_UI_ST_ACTIVATED) && count && !car) {
         if (c->tap_y != INT16_MIN) {
             int t = xa ? c->tap_x - view.x - lead : c->tap_y - view.y;
             int r = moy_ui_fdiv(t + offset, rh > 0 ? rh : 1);
@@ -374,8 +556,40 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
             opened = row >= 0;
         }
     }
-    if (focused || (st & MOY_UI_ST_ACTIVATED)) {
+    if ((focused || (st & MOY_UI_ST_ACTIVATED)) && !car) {
         cur = row;
+    }
+    if (car && c->car.on == MOY_UI_LOOK_DESK) {
+        kp->rows = content;
+        offset = desk_motion(c, kp, st, focused, c->car.app_n, ext, offset, &cur, &opened);
+    } else if (car && cl) {
+        kp->rows = content;
+        offset = cells_motion(c, kp, st, focused, c->car.app_n, offset, &cur, &opened);
+        if (si >= 0 && c->cur[si].id == id) {
+            // up leaves it from the top row the card the keys are on now stands in
+            int per = (int)(xa ? c->car.g[MOY_UI_CELLS_ROWS] : c->car.g[MOY_UI_CELLS_COLS]);
+            int top = cur < 0 || (xa ? cur % (per > 0 ? per : 1) == 0 : cur < per);
+            c->cur[si].flags = (uint16_t)((c->cur[si].flags & ~STOP_AT_TOP) | (top ? STOP_AT_TOP : 0));
+        }
+    } else if (car) {
+        kp->rows = content;
+        offset = car_motion(c, kp, st, focused, count, rh, ext, offset, &cur, &opened);
+    }
+    if (si >= 0 && c->cur[si].id == id && (c->in[MOY_UI_IN_PTR] & MOY_UI_P_LIVE)) {
+        // the live pointer on no row or card a press would take: the table's ground
+        int px = c->in[MOY_UI_IN_X], py = c->in[MOY_UI_IN_Y], at;
+        if (car && c->car.on == MOY_UI_LOOK_DESK) {
+            at = moy_ui_api_desk_at(c->car.g, c->car.band, offset, c->car.app_n, px, py);
+        } else if (car && cl) {
+            at = moy_ui_api_cells_at(c->car.g, c->car.band, offset, c->car.app_n, px, py);
+        } else if (car) {
+            at = moy_ui_api_carousel_at(c->car.g, c->car.band, offset, count, px, py);
+        } else {
+            int t = xa ? px - view.x - lead : py - view.y;
+            int r = moy_ui_fdiv(t + offset, rh > 0 ? rh : 1);
+            at = t >= 0 && r >= 0 && r < count ? r : -1;
+        }
+        c->cur[si].bare = (uint8_t)(at < 0);
     }
     if (kp != NULL) {
         // the rows' own scroll: a step glides it to the row, where the
@@ -384,9 +598,10 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         // a step or a tap moved it, else the app did (its own keys); a
         // table's first frame (no row height drawn yet) opens on its
         // current row, wherever the app put it
-        int stepped = focused && ((xa ? c->step_x : c->step_y) || (st & MOY_UI_ST_ACTIVATED));
+        int stepped = !car && focused && ((xa ? c->step_x : c->step_y) || (st & MOY_UI_ST_ACTIVATED));
         int moved = !stepped && cur >= 0 && ((carry && cur != c->tc.cur) || kp->rh == 0);
-        int snap = o->snap == 1 && count > 0 && !o->has_offset;
+        int snap = o->snap == 1 && count > 0 && !o->has_offset && !car;
+        moved = moved && !car;
         if (cur >= 0 && (stepped || moved) && !o->has_offset) {
             int to = (kp->sc.flags & MOY_UI_SCROLL_GLIDE) ? kp->sc.target : offset;
             int was = to;
@@ -398,8 +613,8 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
                 to = (cur + 1) * rh - ext;
             }
             if (to != was && c->in[MOY_UI_IN_DT] > 0 && !moved) {
-                int32_t off = offset;   // the glide's first step is this frame's
-                moy_ui_scroll_glide_to(&kp->sc, offset, to, 0, kp->rows, ext);
+                int32_t off = offset;   // the glide's first step is this frame's (a slide, snapping)
+                moy_ui_scroll_glide_to(&kp->sc, offset, to, snap, kp->rows, ext);
                 moy_ui_scroll_tick(&kp->sc, (float)c->in[MOY_UI_IN_DT], &off, kp->rows, ext);
                 offset = off;
             } else if (to != was) {
@@ -438,7 +653,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         kp->rh = (int16_t)rh;
         kp->s0 = kp->sn = 0;
     }
-    if (!xa) {
+    if (!xa && !cl) {
         mua_rows_note(c, id, cur, view.y);
     }
     fresh = fresh && !opened_on;        // a first frame its page could not move in
@@ -745,9 +960,8 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
             // Files ends its view half a row into one); a part's table
             // draws them over its parts (mua_parts_close)
             mua_edge_fades(c, s, view, count * rh, offset, MOY_UI_DEFAULT, 1, rh);
-            if (!o->has_gen && !carry) {
-                mua_thumb(c, s, view, count * rh, offset);   // as a region's (mua_nest_close)
-            }
+            mua_thumb_track(c, kp, view, count * rh, offset);
+            mua_thumb(c, s, view, count * rh, offset);   // as a region's (mua_nest_close)
         }
         mua_clip_out(&kv);
         mua_clip_out(&k);
@@ -788,7 +1002,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         c->tp.keep = (uint8_t)keeping;
         c->tp.np = (uint8_t)(o->has_across && nc < 256 ? nc : 1);
         // (rows side by side, and rows the app scrolls itself, fade at no edge)
-        c->tp.fade = (uint8_t)(placed && !xa && !o->has_offset && pv.x0 < pv.x1 && pv.y0 < pv.y1);
+        c->tp.fade = (uint8_t)(placed && !xa && !cl && !o->has_offset && pv.x0 < pv.x1 && pv.y0 < pv.y1);
         if (xa) {
             c->tp.w = (int16_t)(ph > 0 && ph < view.h ? ph : view.h);   // a row's height
         }
@@ -858,6 +1072,13 @@ int32_t moy_ui_api_table_dist(const moy_ui_ctx_t *c) {
     return c->tp.open ? c->tp.dist : 0;
 }
 
+void moy_ui_api_table_state(moy_ui_ctx_t *c, int32_t out[3]) {
+    const moy_ui_keep_t *k = c->tp.id ? mua_keep_of(c, c->tp.id) : NULL;
+    out[0] = c->tp.id != 0 && c->focus == c->tp.id && !c->elsewhere;
+    out[1] = c->tp.off;
+    out[2] = k != NULL && (k->sc.flags & (MOY_UI_SCROLL_DRAG | MOY_UI_SCROLL_FLING | MOY_UI_SCROLL_GLIDE)) != 0;
+}
+
 // -- a field's edit ------------------------------------------------------------------
 //
 // The text a field held when focus came onto it, or as Enter last left it,
@@ -914,6 +1135,22 @@ void mua_edits_drop(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id) {
 
 #define MOY_UI_SECRET_MAX 64           // the most `*`s a secret field draws
 
+// What key `k` lands as in a name field (MOY_UI_O2_NAME) at caret byte `ca`:
+// a-z, 0-9, _ and -, a capital as its small letter, a space as -, and _ or
+// - never first; 0, refused.
+static int name_char(int k, size_t ca) {
+    if (k >= 'A' && k <= 'Z') {
+        return k + 32;
+    }
+    if (k == ' ') {
+        k = '-';
+    }
+    if ((k >= 'a' && k <= 'z') || (k >= '0' && k <= '9')) {
+        return k;
+    }
+    return (k == '_' || k == '-') && ca > 0 ? k : 0;
+}
+
 int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label,
                          uint8_t *buf, size_t cap, size_t len, const moy_ui_over_t *o) {
     o = mua_over(o);
@@ -960,30 +1197,98 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
         }
         fk->cancel = 0;
     }
+    int open = (o->flags2 & MOY_UI_O2_TYPING) != 0;
+    if (at >= 0) {
+        c->cur[at].open = (uint8_t)open;
+    }
+    if (fk != NULL && !focused) {
+        fk->edit = fk->begun = fk->opened = 0;  // focus left it: its edit ends
+        fk->cx = fk->cy = 0;
+    } else if (fk != NULL) {
+        if (open && !fk->opened) {
+            fk->edit = fk->opened = 1;      // edit="open": focus coming onto it begins its edit
+        }
+        if ((st & MOY_UI_ST_ACTIVATED) && c->tap_y != INT16_MIN) {
+            fk->edit = 1;                   // a tap or a click begins it
+        }
+        if (fk->edit && !fk->begun) {
+            fk->begun = 1;                  // an edit begins here: its caret at the end
+            fk->tail = 0;
+            if (e != NULL && len <= MOY_UI_API_UNDO) {
+                memcpy(e->buf, buf, len);
+                e->n = (uint16_t)len;
+            }
+        } else if (!fk->edit) {
+            fk->begun = 0;
+        }
+    }
     if (focused && fk != NULL && e == NULL && len <= MOY_UI_API_UNDO) {
-        e = edit_of(I, c, id, 1);           // focus came onto it: an edit begins here
+        e = edit_of(I, c, id, 1);           // focus came onto it: the text an edit gives back
         if (e != NULL) {
             memcpy(e->buf, buf, len);
             e->n = (uint16_t)len;
         }
     }
-    if ((st & MOY_UI_ST_FOCUS) && c->typed) {
+    int editing = focused && fk != NULL && fk->edit;
+    // the caret, as the bytes after it (an edit the app's own text moved under keeps that many)
+    size_t ca = fk != NULL && fk->tail <= len ? len - fk->tail : len;
+    if (editing && (fk->cx || fk->cy)) {
+        for (int i = fk->cx; i < 0 && ca > 0; i++) {
+            do {
+                ca--;                       // left: a character back
+            } while (ca > 0 && (buf[ca] & 0xC0) == 0x80);
+        }
+        for (int i = fk->cx; i > 0 && ca < len; i--) {
+            do {
+                ca++;                       // right: a character on
+            } while (ca < len && (buf[ca] & 0xC0) == 0x80);
+        }
+        ca = fk->cy < 0 ? 0 : fk->cy > 0 ? len : ca;    // up and down: a line's start and end
+        fk->cx = fk->cy = 0;
+    }
+    int name = (o->flags2 & MOY_UI_O2_NAME) != 0;
+    if (editing && c->typed) {
         int k = c->typed;
         c->typed = 0;
         for (int i = c->typed_n > 0 ? c->typed_n : 1; i > 0; i--) {
-            if (k == 8) {           // Delete: the caret is the end, nothing after it
-                while (len > 0) {
-                    len--;
-                    if ((buf[len] & 0xC0) != 0x80) {
+            if (k == 8) {           // Delete: the character before the caret
+                size_t was = ca;
+                while (ca > 0) {
+                    ca--;
+                    if ((buf[ca] & 0xC0) != 0x80) {
                         break;
                     }
                 }
+                memmove(buf + ca, buf + was, len - was);
+                len -= was - ca;
+            } else if (name) {
+                int t = name_char(k, ca);
+                if (t && len < cap) {
+                    memmove(buf + ca + 1, buf + ca, len - ca);
+                    buf[ca++] = (uint8_t)t;
+                    len++;
+                }
             } else if (k >= 32 && k < 127 && len < cap) {
-                buf[len++] = (uint8_t)k;
+                memmove(buf + ca + 1, buf + ca, len - ca);
+                buf[ca++] = (uint8_t)k;
+                len++;
             }
         }
     }
-    if ((st & MOY_UI_ST_FOCUS) && c->paste_n) {
+    if (editing && c->paste_n && name) {
+        // a name's paste: its characters alone, each as a typed one lands
+        size_t n = c->paste_n;
+        c->paste_n = 0;
+        for (size_t i = 0; i < n && len < cap; i++) {
+            int t = name_char(c->paste[i], ca);
+            if (t) {
+                memmove(buf + ca + 1, buf + ca, len - ca);
+                buf[ca++] = (uint8_t)t;
+                len++;
+            }
+        }
+    }
+    if (editing && c->paste_n) {
         // the console's paste: what the room holds, whole characters
         size_t n = c->paste_n;
         c->paste_n = 0;
@@ -993,11 +1298,19 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
                 n--;
             }
         }
-        memcpy(buf + len, c->paste, n);
+        memmove(buf + ca + n, buf + ca, len - ca);
+        memcpy(buf + ca, c->paste, n);
         len += n;
+        ca += n;
     }
-    if ((st & MOY_UI_ST_ACTIVATED) && c->tap_y == INT16_MIN) {
+    if (fk != NULL) {
+        fk->tail = (uint16_t)(len - ca);
+    }
+    if ((st & MOY_UI_ST_ACTIVATED) && c->tap_y == INT16_MIN && editing) {
         done = 1;
+        if (!open) {
+            fk->edit = fk->begun = 0;       // Enter ends the edit; an open field's goes on
+        }
     }
     if (fk != NULL) {
         if (e != NULL && done && len <= sizeof e->buf) {
@@ -1035,13 +1348,18 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     // `secret`: a `*` a character in place of the text (at most a box's worth)
     uint8_t dots[MOY_UI_SECRET_MAX];
     moy_ui_span_t t = {buf, (uint16_t)len};
+    int caret = editing && fk->edit ? (int)ca : -1;
     if (o->flags2 & MOY_UI_O2_SECRET) {
         size_t n = 0;
         for (size_t i = 0; i < len && n < sizeof dots; i++) {
+            if (i == ca && caret >= 0) {
+                caret = (int)n;
+            }
             if ((buf[i] & 0xC0) != 0x80) {
                 dots[n++] = '*';
             }
         }
+        caret = caret >= 0 && ca >= len ? (int)n : caret;
         t.p = dots;
         t.n = (uint16_t)n;
     }
@@ -1061,8 +1379,10 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
         }
         int edge = o->border >= MOY_UI_O_ROLE ? moy_ui_token(s->look, o->border - MOY_UI_O_ROLE)
                                               : -1;
-        moy_ui_field(s, fb, lb, t, o->hint, f | (disabled ? MOY_UI_F_DISABLED : 0), c->fs,
-                     c->cls, c->grp_open, c->grp_open && c->grp_first, edge);
+        // bare, placed in a rect outside a group, the box fills it as a button does
+        int fill = (o->flags2 & MOY_UI_O2_BARE) && !stacked && !c->grp_open && !caph ? MOY_UI_F_FILL : 0;
+        moy_ui_field(s, fb, lb, t, o->hint, f | fill | (disabled ? MOY_UI_F_DISABLED : 0), c->fs,
+                     c->cls, c->grp_open, c->grp_open && c->grp_first, edge, caret);
         mua_clip_out(&k);
     }
     return (int32_t)len | (done ? MOY_UI_FIELD_DONE : 0);
@@ -1080,25 +1400,41 @@ moy_ui_box_t moy_ui_api_wash_box(const moy_ui_ctx_t *c) {
     return sf;
 }
 
+void mua_dialog_gone(moy_ui_ctx_t *c) {
+    if (c->modal_from && c->dw.id != 0 && c->dlg.id == 0) {
+        c->owe = 1;
+    }
+}
+
+void mua_dims(const moy_ui_ctx_t *c) {
+    moy_ui_box_t b = moy_ui_api_wash_box(c);
+    if (b.y + b.h >= c->surface.y + c->surface.h) {
+        c->inst->dims |= MOY_UI_DIMS_DIMMED;
+    }
+}
+
 void mua_wash(const moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     moy_ui_scrim(s, moy_ui_api_wash_box(c));
 }
 
 void moy_ui_api_wash(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     c->fl.dirty = 1;                    // over the page: the next frame draws it whole
+    mua_dims(c);
     mua_wash(c, s);
 }
 
 // A dialog's card `w` wide, its title band `top` high and its foot `foot`,
-// for a body `body` high: centred on the surface, the body cut to the room
-// the surface leaves it (never under one row), its height in *bh.
+// for a body `body` high: centred on the surface above its hint band (the
+// wash's box), a pad clear of its edges (a third of one, tight), the body
+// cut to the room that leaves it (never under one row), its height in *bh.
 static moy_ui_box_t dlg_card(const moy_ui_ctx_t *c, int w, int top, int foot, int body,
                              int *bh_out) {
-    moy_ui_box_t sf = c->surface;
+    moy_ui_box_t sf = moy_ui_api_wash_box(c);
     int pad = moy_ui_modal_band(c->fs, c->cls), rh = mua_row_h(c);
+    int clear = c->dlg.tight ? pad / 3 : pad;
     int bh = body;
-    if (top + bh + foot > sf.h - 2 * pad) {
-        bh = sf.h - 2 * pad - top - foot;
+    if (top + bh + foot > sf.h - 2 * clear) {
+        bh = sf.h - 2 * clear - top - foot;
         if (bh < rh) {
             bh = rh;
         }
@@ -1120,7 +1456,7 @@ static moy_ui_box_t dlg_card(const moy_ui_ctx_t *c, int w, int top, int foot, in
 static void dlg_land(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int took) {
     moy_ui_box_t t = c->dlg.card;
     int rh = mua_row_h(c), pad = moy_ui_modal_band(c->fs, c->cls), bh;
-    int top = pad + rh + pad / 2, foot = t.y + t.h - c->dlg.foot;
+    int top = pad + rh + (c->dlg.tight ? 0 : pad / 2), foot = t.y + t.h - c->dlg.foot;
     moy_ui_box_t card = dlg_card(c, t.w, top, foot, took > 0 ? took : rh, &bh);
     mua_lend_put(c, s, card, top + bh, 0, 1);
     mua_lend_stops(c, card.y - t.y, card.y + card.h - (t.y + t.h));
@@ -1177,6 +1513,14 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     int reach = moy_ui_mark_reach(MOY_UI_ITEM_CELL) * fs;
     int foot = nb ? rh + 2 * pad + reach : pad;     // no buttons: the keys are the hint strip's
     int top = pad + rh + pad / 2;
+    // tight: a glass whose wash leaves the body under three rows at the card's pads, where
+    // the card stands a third of a pad clear of the wash's edges, its body right under the
+    // title and its buttons half a pad from the body and from the foot
+    c->dlg.tight = (uint8_t)(moy_ui_api_wash_box(c).h - 2 * pad - top - foot < 3 * rh);
+    if (c->dlg.tight) {
+        top = pad + rh;
+        foot = nb ? rh + pad + reach : foot;
+    }
     moy_ui_box_t sf = c->surface;
     int w = mua_pmetric(c, MOY_UI_M_VALUE_ROW_MODAL);
     if (w > sf.w - 2 * pad) {
@@ -1211,8 +1555,9 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
             c->owe = 1;
         }
     }
+    mua_dims(c);                            // everything under a dialog dims (D-01)
     if (o->wash != 0 && !c->fl.mute) {
-        mua_wash(c, s);                     // everything under a dialog dims (D-01)
+        mua_wash(c, s);                     // ...here, or held washed (ui_host.Hold)
     }
     if (lent) {
         mua_lend_keep(c, s);
@@ -1222,7 +1567,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     EACH_PIECE(c, mk, s, cast) {
         moy_ui_modal(s, card, title, fs, c->cls, rh);
     }
-    c->dlg.id = id;
+    c->dlg.id = c->dlg.last = id;
     c->dlg.card = card;
     // the buttons at its foot, right-aligned, recorded left to right, a
     // focus ring's reach and 4 pixels clear between them
@@ -1285,7 +1630,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     uint8_t body_stop = c->page_stop;
     c->page_stop = NO_PAGE;             // a button is no row of the body's
     int x = card.x + w - pad - total;
-    int by = card.y + h - pad - reach - rh;
+    int by = card.y + h - (foot - rh - reach) / 2 - reach - rh;    // the foot's pads shared about them
     for (int i = 0; i < nb; i++) {
         size_t at = 0;
         int k = 0;
@@ -1335,4 +1680,148 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     c->page_stop = body_stop;
     c->dlg.pick = (int8_t)pick;
     return pick;
+}
+
+// The desk carousel's shelf's motion (moy_ui_api_cells_grid under MOY_UI_LOOK_DESK), on its
+// page's keep `kp` at scroll `offset` in a view `ext` wide: the card it holds current moves at
+// once -- left and right (a held key's repeats, the wheel's notches) a card, a tap to the card
+// it lands on -- and the shelf glides to show it two cards in where the shelf has them; a drag
+// scrolls the shelf alone and a release flings it. The card the app moved its current to
+// lands at once while the shelf rests. Answers the scroll; *cur the current card, *opened 1
+// where Enter, or a tap on the current card at rest, opened it.
+static int32_t desk_rest(const int32_t *g, int32_t most, int i) {
+    int32_t to = (int32_t)(i - 2) * g[MOY_UI_CELLS_PX];
+    return to < 0 ? 0 : to > most ? most : to;
+}
+
+static int32_t desk_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focused, int count, int ext,
+                           int32_t offset, int32_t *cur, int *opened) {
+    const int32_t *g = c->car.g, *b = c->car.band;
+    moy_ui_scroll_t *sc = &kp->sc;
+    kp->car = (uint8_t)c->car.on;
+    if (count <= 0) {
+        kp->car_row = kp->car_set = 0;
+        *cur = -1;
+        return 0;
+    }
+    int32_t most = kp->rows - ext > 0 ? kp->rows - ext : 0;
+    int app = c->car.app;
+    app = app < 0 ? 0 : app > count - 1 ? count - 1 : app;
+    int sel = kp->car_set < count ? kp->car_set : count - 1, to = -1;
+    if (kp->rh == 0 || app != kp->car_row) {
+        sel = app;                      // a first frame, or the app moved its current card
+        if (!(sc->flags & CAR_MOVING)) {
+            moy_ui_scroll_stop(sc);
+            offset = desk_rest(g, most, sel);
+        }
+    }
+    int step = focused ? c->step_x : 0;
+    if (step) {
+        sel += step;
+        sel = sel < 0 ? 0 : sel > count - 1 ? count - 1 : sel;
+        to = sel;
+    }
+    if (st & MOY_UI_ST_ACTIVATED) {
+        if (c->tap_y == INT16_MIN) {
+            *opened = 1;                // Enter: the current card
+        } else {
+            // a tap: a card under the press and the release alike
+            int i = moy_ui_api_desk_at(g, b, offset, count, c->tap_x, c->tap_y);
+            if (i >= 0 && i == moy_ui_api_desk_at(g, b, offset, count, c->press_x, c->press_y)) {
+                if (i == sel && !(sc->flags & CAR_MOVING)) {
+                    *opened = 1;
+                } else {
+                    sel = i;
+                    to = i;
+                }
+            }
+        }
+    }
+    if (to >= 0) {
+        int32_t off = offset;
+        moy_ui_scroll_stop(sc);
+        moy_ui_scroll_glide_to(sc, offset, desk_rest(g, most, to), 0, kp->rows, ext);
+        if (c->in[MOY_UI_IN_DT] <= 0) {
+            moy_ui_scroll_land(sc, &off);
+        } else {
+            moy_ui_scroll_tick(sc, (float)c->in[MOY_UI_IN_DT], &off, kp->rows, ext);
+        }
+        offset = off;
+    }
+    kp->car_set = (int16_t)sel;
+    kp->car_row = (int16_t)app;
+    *cur = sel;
+    return offset;
+}
+
+void moy_ui_api_carousel(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, const int32_t b[4],
+                         const int32_t g[10], const uint8_t *cells, size_t cells_n, int32_t cur,
+                         int32_t out[5]) {
+    moy_ui_over_t o;
+    moy_ui_over_none(&o);
+    moy_ui_over_text(&o, MOY_UI_OV_ID, id);
+    int32_t part[2] = {g[1], 0}, one = 1, zero = 0, spill = g[8];
+    moy_ui_over_put(&o, MOY_UI_OV_PART, part);
+    moy_ui_over_put(&o, MOY_UI_OV_AXIS, &one);
+    moy_ui_over_put(&o, MOY_UI_OV_SNAP, &one);
+    moy_ui_over_put(&o, MOY_UI_OV_SPILL, &spill);
+    moy_ui_over_put(&o, MOY_UI_OV_MARK, &zero);         // the tiles wear the focus mark
+    moy_ui_over_put(&o, MOY_UI_OV_CURRENT, &zero);
+    moy_ui_api_at(c, b[0], b[1], b[2], b[3]);
+    c->car.on = 1;
+    c->car.app = (int16_t)cur;
+    memcpy(c->car.g, g, 10 * sizeof g[0]);
+    memcpy(c->car.band, b, sizeof c->car.band);
+    int32_t t[2] = {cur, 0};
+    moy_ui_api_table(c, s, (moy_ui_span_t){(const uint8_t *)"", 0}, (const uint8_t *)"", 1, cells, cells_n,
+                     cur, &o, t);
+    c->car.on = 0;
+    const moy_ui_keep_t *k = c->tp.id ? mua_keep_of(c, c->tp.id) : NULL;
+    out[0] = t[0];
+    out[1] = t[1];
+    out[2] = c->tp.off;
+    out[3] = k != NULL ? (k->sc.flags & CAR_MOVING) : 0;
+    out[4] = c->tp.id != 0 && c->focus == c->tp.id && !c->elsewhere;
+}
+
+void moy_ui_api_cells_grid(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
+                           const int32_t b[4], const int32_t g[MOY_UI_CELLS_G], const uint8_t *cells,
+                           size_t cells_n, int n, int32_t cur, int32_t out[5]) {
+    static const uint8_t COLS[16] = {0};
+    int across = (int)g[MOY_UI_CELLS_ACROSS];
+    int per = (int)(across ? g[MOY_UI_CELLS_ROWS] : g[MOY_UI_CELLS_COLS]);
+    per = per < 1 ? 1 : per > 16 ? 16 : per;
+    moy_ui_over_t o;
+    moy_ui_over_none(&o);
+    moy_ui_over_text(&o, MOY_UI_OV_ID, id);
+    int32_t part[2] = {across ? g[MOY_UI_CELLS_PX] : 0, across ? 0 : g[MOY_UI_CELLS_PY]};
+    int32_t zero = 0, ax = across;
+    int32_t spill = g[MOY_UI_CELLS_LOOK] == MOY_UI_LOOK_DESK  // (a desk card's lift and shadow)
+                        ? g[MOY_UI_CELLS_PX]
+                        : g[MOY_UI_CELLS_GROW] + moy_ui_mark_reach(MOY_UI_ITEM_CARD) + 2;
+    int32_t a[2] = {across ? g[MOY_UI_CELLS_Y0] - b[1] : g[MOY_UI_CELLS_X0] - b[0],
+                    across ? g[MOY_UI_CELLS_PY] : g[MOY_UI_CELLS_PX]};
+    moy_ui_over_put(&o, MOY_UI_OV_PART, part);
+    moy_ui_over_put(&o, MOY_UI_OV_AXIS, &ax);
+    moy_ui_over_put(&o, MOY_UI_OV_SNAP, &zero);
+    moy_ui_over_put(&o, MOY_UI_OV_SPILL, &spill);
+    moy_ui_over_put(&o, MOY_UI_OV_ACROSS, a);
+    moy_ui_over_put(&o, MOY_UI_OV_MARK, &zero);         // the cards wear their own focus mark
+    moy_ui_over_put(&o, MOY_UI_OV_CURRENT, &zero);
+    moy_ui_api_at(c, b[0], b[1], b[2], across ? b[3] : g[MOY_UI_CELLS_VIEW_H]);
+    c->car.on = (int8_t)g[MOY_UI_CELLS_LOOK];
+    c->car.app = (int16_t)cur;
+    c->car.app_n = (int16_t)n;
+    memcpy(c->car.g, g, sizeof c->car.g);
+    memcpy(c->car.band, b, sizeof c->car.band);
+    int32_t t[2] = {cur, 0};
+    moy_ui_api_table(c, s, (moy_ui_span_t){(const uint8_t *)"", 0}, COLS, (size_t)per, cells, cells_n,
+                     cur, &o, t);
+    c->car.on = 0;
+    const moy_ui_keep_t *k = c->tp.id ? mua_keep_of(c, c->tp.id) : NULL;
+    out[0] = t[0];
+    out[1] = t[1];
+    out[2] = c->tp.off;
+    out[3] = k != NULL ? (k->sc.flags & CAR_MOVING) : 0;
+    out[4] = c->tp.id != 0 && c->focus == c->tp.id && !c->elsewhere;
 }

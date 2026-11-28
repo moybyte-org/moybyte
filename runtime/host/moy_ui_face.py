@@ -130,18 +130,15 @@ class moy_ui_depth_t(_c.Structure):
         ("tile_line_w", _c.c_int16),
         ("tile_fill", _c.c_int32),
         ("tile_line_c", _c.c_int32),
+        ("label_ink", _c.c_int32),
+        ("label_sh_c", _c.c_int32),
+        ("label_sh_a", _c.c_int16),
+        ("label_sh_dx", _c.c_int8),
+        ("label_sh_dy", _c.c_int8),
         ("card_line", _c.c_int16),
         ("card_line_c", _c.c_int32),
         ("sys_line_w", _c.c_int16),
         ("sys_line_c", _c.c_int32),
-    ]
-
-
-class moy_ui_frame_button_t(_c.Structure):
-    _fields_ = [
-        ("box", moy_ui_box_t),
-        ("id", _c.c_uint8),
-        ("right", _c.c_uint8),
     ]
 
 
@@ -261,6 +258,7 @@ class moy_ui_over_t(_c.Structure):
         ("tag", moy_ui_span_t),
         ("focus", moy_ui_span_t),
         ("flags2", _c.c_int32),
+        ("small", _c.c_int8),
     ]
 
 
@@ -313,7 +311,7 @@ class moy_theme_mapent_t(_c.Structure):
 
 class moy_theme_look_t(_c.Structure):
     _fields_ = [
-        ("v", _c.c_int32 * 265),
+        ("v", _c.c_int32 * 266),
         ("n_paints", _c.c_uint8),
         ("n_tiles", _c.c_uint8),
         ("n_appbtn", _c.c_uint8),
@@ -356,14 +354,21 @@ SIGS = (
      c.c_int32, c.c_int32, c.c_void_p], c.c_int32),
     ("moy_ui_api_icon", [c.c_void_p, moy_ui_span_t], c.c_int),
     ("moy_ui_api_box", [c.c_void_p, moy_ui_span_t, c.c_void_p], c.c_int),
+    ("moy_ui_api_hit_box", [c.c_void_p, moy_ui_span_t, c.c_void_p], c.c_int),
+    ("moy_ui_api_over_band", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_progress", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int32,
      c.c_int32, c.c_void_p], None),
     ("moy_ui_api_list", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_char_p,
      c.c_size_t, c.c_int32, c.c_void_p], c.c_int32),
     ("moy_ui_api_part", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int, c.c_int,
      c.c_void_p, c.c_void_p], None),
+    ("moy_ui_api_measure", [c.c_void_p, c.POINTER(moy_ui_sink_t), c.c_int, moy_ui_span_t,
+     c.c_void_p, c.c_void_p], c.c_int),
+    ("moy_ui_api_space", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_dock", [c.c_void_p, c.c_int, c.c_void_p], c.c_int),
     ("moy_ui_api_part_at", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_split_at", [c.c_void_p, c.c_int, c.c_int], c.c_int),
+    ("moy_ui_api_cursor", [c.c_void_p, c.c_int, c.c_int], c.c_int),
     ("moy_ui_api_split_toward", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int, c.c_void_p],
      c.c_int),
     ("moy_ui_api_grid", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int, c.c_int,
@@ -384,6 +389,7 @@ SIGS = (
     ("moy_ui_api_offset", [c.c_void_p, c.c_int, c.c_int], c.c_int32),
     ("moy_ui_api_fades", [c.c_void_p, c.c_int], c.c_uint32),
     ("moy_ui_api_owed", [c.c_void_p, c.c_int], c.c_uint32),
+    ("moy_ui_api_dims", [c.c_void_p, c.c_int], c.c_uint32),
     ("moy_ui_api_end", [c.c_void_p, c.POINTER(moy_ui_sink_t)], None),
     ("moy_ui_api_table_dist", [c.c_void_p], c.c_int32),
     ("moy_ui_api_table_pics", [c.c_void_p, c.POINTER(moy_ui_sink_t)], None),
@@ -408,12 +414,13 @@ SIGS = (
     ("moy_ui_api_menu_danger", [c.c_void_p, c.c_uint32], None),
     ("moy_ui_api_tool", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, moy_ui_span_t,
      c.c_void_p], c.c_int),
-    ("moy_ui_api_bar_tap", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_page_title", [c.c_void_p], c.c_char_p),
     ("moy_ui_api_back", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_api_cancel", [c.c_void_p, c.c_int], c.c_int),
+    ("moy_ui_api_edit_cancel", [c.c_void_p, c.c_int], c.c_int),
     ("moy_ui_run_cancel", [c.c_int], c.c_int),
     ("moy_ui_run_back", [c.c_int], c.c_int),
-    ("moy_ui_run_bar_tap", [c.c_int], None),
+    ("moy_ui_run_page_title", [], c.c_char_p),
     ("moy_ui_api_paste", [c.c_void_p, c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
@@ -440,6 +447,7 @@ SIGS = (
     ("moy_ui_api_change_box", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_host_arm", [c.c_void_p], c.c_int),
     ("moy_ui_api_host_whole", [c.c_void_p], None),
+    ("moy_ui_api_host_stand", [c.c_void_p], None),
     ("moy_ui_api_keys_back", [c.c_void_p], None),
     ("moy_ui_api_pop_box", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_text_at", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int, c.c_void_p], c.c_int),
@@ -450,6 +458,7 @@ SIGS = (
     ("moy_ui_api_keys_taken", [c.c_void_p], c.c_int),
     ("moy_ui_api_typing", [c.c_void_p], c.c_int),
     ("moy_ui_api_edge", [c.c_void_p], c.c_int),
+    ("moy_ui_api_enter", [c.c_void_p, c.c_int], None),
     ("moy_ui_api_tap_armed", [c.c_void_p], c.c_int),
     ("moy_ui_api_at", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int], None),
     ("moy_ui_api_dup", [c.c_void_p], c.c_char_p),
@@ -545,6 +554,21 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
             return None
         return tuple(out_w)
     m.api_box = api_box
+    def api_hit_box(ctx, id):
+        p_, k_ = ctx_(ctx)
+        id_t, id_k = span0(id)
+        out_w = (c.c_int32 * 4)()
+        if not lib.moy_ui_api_hit_box(p_, id_t, out_w):
+            return None
+        return tuple(out_w)
+    m.api_hit_box = api_hit_box
+    def api_over_band(ctx):
+        p_, k_ = ctx_(ctx)
+        out_w = (c.c_int32 * 4)()
+        if not lib.moy_ui_api_over_band(p_, out_w):
+            return None
+        return tuple(out_w)
+    m.api_over_band = api_over_band
     def api_progress(ctx, cv, look, label, v, hi, o):
         p_, k_ = ctx_(ctx)
         label_t, label_k = span0(label)
@@ -567,6 +591,25 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         lib.moy_ui_api_part(p_, c.byref(sink(cv, look)), id_t, int(w), int(h), o_v, out_w)
         return tuple(out_w)
     m.api_part = api_part
+    def api_measure(ctx, cv, look, kind, text, o):
+        p_, k_ = ctx_(ctx)
+        text_t, text_k = span0(text)
+        o_v, o_k = over(o)
+        out_w = (c.c_int32 * 5)()
+        lib.moy_ui_api_measure(p_, c.byref(sink(cv, look)), int(kind), text_t, o_v, out_w)
+        return tuple(out_w)
+    m.api_measure = api_measure
+    def api_space(ctx, h):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_space(p_, int(h))
+    m.api_space = api_space
+    def api_dock(ctx, h):
+        p_, k_ = ctx_(ctx)
+        out_w = (c.c_int32 * 4)()
+        if not lib.moy_ui_api_dock(p_, int(h), out_w):
+            return None
+        return tuple(out_w)
+    m.api_dock = api_dock
     def api_part_at(ctx):
         p_, k_ = ctx_(ctx)
         out_w = (c.c_int32 * 2)()
@@ -578,6 +621,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_split_at(p_, int(x), int(y)))
     m.api_split_at = api_split_at
+    def api_cursor(ctx, x, y):
+        p_, k_ = ctx_(ctx)
+        return int(lib.moy_ui_api_cursor(p_, int(x), int(y)))
+    m.api_cursor = api_cursor
     def api_split_toward(ctx, x, y, dx, dy, out):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_split_toward(p_, int(x), int(y), int(dx), int(dy),
@@ -651,6 +698,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_owed(reset):
         return int(lib.moy_ui_api_owed(None, 1 if reset else 0))
     m.api_owed = api_owed
+    def api_dims(reset):
+        return int(lib.moy_ui_api_dims(None, 1 if reset else 0))
+    m.api_dims = api_dims
     def api_end(ctx, cv, look):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_end(p_, c.byref(sink(cv, look)))
@@ -751,10 +801,11 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         o_v, o_k = over(o)
         return bool(lib.moy_ui_api_tool(p_, c.byref(sink(cv, look)), icon_t, label_t, o_v))
     m.api_tool = api_tool
-    def api_bar_tap(ctx, i):
+    def api_page_title(ctx):
         p_, k_ = ctx_(ctx)
-        lib.moy_ui_api_bar_tap(p_, int(i))
-    m.api_bar_tap = api_bar_tap
+        r_ = lib.moy_ui_api_page_title(p_)
+        return None if r_ is None else r_.decode("utf-8", "replace")
+    m.api_page_title = api_page_title
     def api_back(ctx, take):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_back(p_, 1 if take else 0))
@@ -763,15 +814,20 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_cancel(p_, 1 if take else 0))
     m.api_cancel = api_cancel
+    def api_edit_cancel(ctx, take):
+        p_, k_ = ctx_(ctx)
+        return bool(lib.moy_ui_api_edit_cancel(p_, 1 if take else 0))
+    m.api_edit_cancel = api_edit_cancel
     def api_run_cancel(take):
         return bool(lib.moy_ui_run_cancel(1 if take else 0))
     m.api_run_cancel = api_run_cancel
     def api_run_back(take):
         return bool(lib.moy_ui_run_back(1 if take else 0))
     m.api_run_back = api_run_back
-    def api_run_bar_tap(i):
-        lib.moy_ui_run_bar_tap(int(i))
-    m.api_run_bar_tap = api_run_bar_tap
+    def api_run_page_title():
+        r_ = lib.moy_ui_run_page_title()
+        return None if r_ is None else r_.decode("utf-8", "replace")
+    m.api_run_page_title = api_run_page_title
     def api_paste(ctx, text):
         p_, k_ = ctx_(ctx)
         text_b = bytes(text)
@@ -879,6 +935,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_host_whole(p_)
     m.api_host_whole = api_host_whole
+    def api_host_stand(ctx):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_host_stand(p_)
+    m.api_host_stand = api_host_stand
     def api_keys_back(ctx):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_keys_back(p_)
@@ -923,8 +983,12 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     m.api_typing = api_typing
     def api_edge(ctx):
         p_, k_ = ctx_(ctx)
-        return bool(lib.moy_ui_api_edge(p_))
+        return int(lib.moy_ui_api_edge(p_))
     m.api_edge = api_edge
+    def api_enter(ctx, dir):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_enter(p_, int(dir))
+    m.api_enter = api_enter
     def api_tap_armed(ctx):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_tap_armed(p_))

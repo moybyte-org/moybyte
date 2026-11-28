@@ -41,7 +41,7 @@ def test_the_strip_is_drawn_by_the_frame_but_where_strip_self_says_why():
             if p.name != "bar_layer.py" and call.search(p.read_text()):
                 callers.add(p.name)
     assert callers == set(bar_layer.STRIP_SELF)
-    assert not set(bar_layer.STRIP_OF) & {"cards", "blocks", "code"}
+    assert not set(bar_layer.STRIP_OF) & {"blocks", "code"}
 
 
 def test_settings_strip_is_the_frames_and_drawn_once(tmp_path):
@@ -116,9 +116,7 @@ def test_open_and_a_single_candidate_open_with_land_in_one_app(tmp_path, kind, p
 # The surfaces that keep their own scroll, and why.
 OWN_SCROLL = {
     "editors_code.py": "the code editor's buffer, caret and scroll (refactor §8)",
-    "code_layer.py": "the code editor's view of that buffer",
     "editor_handle.py": "the cart editor handle's view of a CodeEditor buffer",
-    "about_ui.py": "About's licence page (S12, after the sprint)",
 }
 
 

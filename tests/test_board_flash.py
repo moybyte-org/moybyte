@@ -27,9 +27,10 @@ TDECK = ROOT / "firmware" / "lilygo_t_deck_plus_mainline"
 P4 = ROOT / "firmware" / "esp32_p4_wifi6_touch_lcd_7b"
 GUITION = ROOT / "firmware" / "guition_jc3248w535"
 GUITION_P4 = ROOT / "firmware" / "guition_jc8012p4a1c"
+ELECROW_P4 = ROOT / "firmware" / "elecrow_crowpanel_p4_10_1"
 WEB_RUNNER = ROOT / "firmware" / "web_runner"
 BOARDS = {"tdeck": TDECK, "p4": P4, "guition-s3": GUITION,
-          "guition-p4": GUITION_P4}
+          "guition-p4": GUITION_P4, "elecrow-p4": ELECROW_P4}
 
 SUBCOMMANDS = ("erase_region", "write_flash", "read_flash")
 
@@ -527,13 +528,14 @@ ZERO = ROOT / "firmware" / "seeed_xiao_esp32s3_zero"
 C3_ZERO = ROOT / "firmware" / "esp32c3_zero"
 
 
-@pytest.mark.parametrize("board_dir", [ZERO, C3_ZERO], ids=["zero", "c3-zero"])
-def test_a_zero_s_cable_flash_installs_the_add_on_that_fits_into_its_store(
-        monkeypatch, tmp_path, board_dir):
-    """The C3 has no OTA, so a cable flash is how its page and its official
-    carts follow its image; both Zeros speak a bare REPL, so the install goes
+@pytest.mark.parametrize("board_dir,addon", [(ZERO, False), (C3_ZERO, False)], ids=["zero", "c3-zero"])
+def test_a_zero_s_cable_flash_installs_its_add_on_and_its_carts(
+        monkeypatch, tmp_path, board_dir, addon):
+    """A cable flash is how a Zero's page and its official carts follow its
+    image (the C3 has no OTA); both speak a bare REPL, so the install goes
     over it, into the carts folder their store host serves
-    (device/zero_host.py): the add-on, then the official carts, then one
+    (device/zero_host.py): the add-on where the board keeps one (none:
+    both Zeros' consoles are online, `[web] console`), then the official carts, then one
     reset, after the board's boot is left alone: opened while it boots, a
     Zero's USB-Serial/JTAG wedged."""
     sys.path.insert(0, str(ROOT / "device"))
@@ -546,10 +548,23 @@ def test_a_zero_s_cable_flash_installs_the_add_on_that_fits_into_its_store(
     monkeypatch.setattr(board_flash, "install_carts",
                         lambda d, p, reset=True: got.append(("carts", d, p, reset)) or 0)
     rc, fake = _flash(monkeypatch, tmp_path, board_dir)
-    assert rc == 0 and got == [("boot", "/dev/fake"),
-                               ("addon", str(board_dir), "/dev/fake", False),
-                               ("carts", str(board_dir), "/dev/fake", True)]
+    want = [("boot", "/dev/fake")]
+    if addon:
+        want.append(("addon", str(board_dir), "/dev/fake", False))
+    want.append(("carts", str(board_dir), "/dev/fake", True))
+    assert rc == 0 and got == want
     assert _verbs(fake.calls)[-1] == "write_flash"
+
+
+@pytest.mark.parametrize("verb", ["addon", "carts"])
+@pytest.mark.parametrize("flag,reset", [([], True), (["--no-reset"], False)])
+def test_an_install_verb_resets_unless_told_not_to(monkeypatch, verb, flag, reset):
+    got = []
+    monkeypatch.setattr(board_flash, "install_" + verb,
+                        lambda d, p, reset=True: got.append(reset) or 0)
+    assert board_flash.main(["board_flash.py", verb, str(C3_ZERO),
+                             "--port", "/dev/fake"] + flag) == 0
+    assert got == [reset]
 
 
 def test_a_failed_write_installs_no_add_on(monkeypatch, tmp_path):
@@ -563,7 +578,7 @@ def test_a_failed_write_installs_no_add_on(monkeypatch, tmp_path):
 
 
 def test_the_console_boards_install_theirs_through_the_dev_channel():
-    for board_dir in (TDECK, P4, GUITION, GUITION_P4):
+    for board_dir in (TDECK, P4, GUITION, GUITION_P4, ELECROW_P4):
         assert "addon" not in board_config.load(board_dir)["flash"], board_dir
 
 

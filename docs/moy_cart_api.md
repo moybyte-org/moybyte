@@ -51,6 +51,13 @@ cart above it, in any language, is refused before any of its code runs, on the
 that names no level, such as the `"moybyte-cart-v1"` a cart made here carries, is a
 Moybyte cart and runs.
 
+The game verbs are moy-spec's and `format` is their level. What a cart uses of
+Moybyte's own (an app's calls, permissions and manifest fields) has its own level,
+the console API level, which the cart names as `"moybyte": {"api": N}`: none
+named is the lowest, and a console below it refuses the cart on the same notice
+and lists it in Get Carts as needing a newer firmware (`docs/app_api_v1.md` §2,
+"The API level").
+
 Three more manifest fields say what the cart is in a list (SPEC.md §3.7), and
 none of them is ever a reason to refuse it: `description` (plain text, at most
 240 bytes), `genre` (one of twelve words; any other is no genre) and `tags` (at
@@ -91,7 +98,7 @@ def _draw():                 # every frame; render here
 
 An app cart (`"type": "app"`) is the exception: it is drawn on change, its
 `_update` and `_draw` running while input or its page moves and not while it
-sits still (`docs/ui_api_2026-10.md`, "Drawn on change"), unless its
+sits still (`docs/history/ui_api_2026-10.md`, "Drawn on change"), unless its
 manifest says `"animates": true` (`docs/app_api_v1.md` §3).
 
 ## Writing a cart in Lua (#67)
@@ -727,14 +734,15 @@ input with nothing pulling it.
 
 **Through the Zero they are not instant, and you should know how much.** Your cart runs in the
 browser and the pins are on the board across the room, so a `pin_write` does
-not go down a wire — it is **queued**, and the page sends everything that piled
-up about **30 times a second**. So:
+not go down a wire — it is **queued**, and the page sends what piled up at the
+end of each frame, over the page's open line to the board (or, while that line
+is down, about **30 times a second** over plain web requests). So:
 
-* a write lands roughly **one to two frames** after you make it, plus however
-  long your WiFi takes;
-* `pin_read(n)` answers with the **last thing the board said**, which is up to
-  one of those round trips old — the first call, before any answer has come
-  back, returns `None`;
+* a write lands about **one frame** after you make it, plus however long your
+  WiFi takes;
+* `pin_read(n)` answers with the **last thing the board said**: the board tells
+  the page as soon as a pin you read changes, so it is about a frame plus the
+  WiFi old — the first call, before any answer has come back, returns `None`;
 * writing the same pin twice in one frame is fine — only the **last** value was
   ever real, and only it is sent.
 
@@ -947,6 +955,26 @@ moybyte` in Python; a Lua run holds the same `moybyte` table):
 notifications, alarms, opening with another app, picking a
 file, messages between processes and achievements. They are not moy-spec's,
 and `docs/app_api_v1.md` is their guide (§5 to §9).
+
+**The LED bar** (`moybyte.leds`, the `leds` permission) is a device of the
+console's, not a game verb: a board's RGB LEDs, such as the ten on the
+CoreS3's Faces Bottom3. `moybyte.leds` is `None` on a console without LEDs,
+and the permission's row is absent there. One process holds them at a time
+(`OSError` EBUSY to another), and they go dark when it closes them or ends,
+however it ends. A colour is `0xRRGGBB`:
+
+| verb | does |
+|---|---|
+| `count()` | the LEDs this console has |
+| `set(i, rgb)`, `fill(rgb)` | LED `i`'s colour, or every LED's, shown at once |
+| `show([rgb, ...])` | a frame, an LED a colour from the first, the rest dark |
+| `brightness(level)` | 0..255 over every colour, 255 at the first take |
+| `open()`, `close()` | take them now, or let them go dark; every verb above takes them first |
+| `holder()` | the pid holding them, 0 for none |
+
+`runtime/system/dev_leds.py` is the face. A Lua or compiled program holds
+them by handle, `dev_open("leds")` (`docs/app_api_v1.md` §10;
+`native/moy_kernel/moy_dev.h` has its keys). Pin Light (`system_carts/moybyte.pin_light.moy`) lights the bar.
 
 ## A compiled cart's Moybyte verbs
 

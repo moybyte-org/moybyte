@@ -91,6 +91,7 @@ static struct {
     bool slept;
     // the frame
     bool lit, capture, health_armed, measuring;
+    bool dark;                  // the ladder's panel dark: the station rests
     int light_top;              // the full rung's light, 1..255 (Brightness)
     uint32_t frames, drawn, started_at;
     uint32_t front_drawn;           // frames a kernel run in front drew
@@ -101,6 +102,7 @@ static struct {
     uint32_t health_loops;
     // counts
     uint32_t up_frame[MOY_UPC_CLASSES], up_last[MOY_UPC_CLASSES], up_total[MOY_UPC_CLASSES];
+    uint32_t svc_total[MOY_SVC_BITS];
     moy_idle_t idle;
     heavy_t *heavy;
     struct {
@@ -440,6 +442,7 @@ void moy_loop_init(const moy_loop_ops_t *ops, int fps_cap) {
     memset(L.up_frame, 0, sizeof(L.up_frame));
     memset(L.up_last, 0, sizeof(L.up_last));
     memset(L.up_total, 0, sizeof(L.up_total));
+    memset(L.svc_total, 0, sizeof(L.svc_total));
     if (!L.inited) {
         moy_devch_init();
         bool can_dim = L.ops->backlight != NULL;
@@ -581,6 +584,10 @@ void moy_loop_upcalls(uint32_t frame[MOY_UPC_CLASSES], uint32_t total[MOY_UPC_CL
             total[i] = L.up_total[i];
         }
     }
+}
+
+void moy_loop_service_counts(uint32_t out[MOY_SVC_BITS]) {
+    memcpy(out, L.svc_total, sizeof(L.svc_total));
 }
 
 uint32_t moy_loop_frame_at(void) {
@@ -749,7 +756,11 @@ int moy_loop_diag_take(char *hitch, char *loop, size_t cap) {
 // -- the PERF window ------------------------------------------------------------------
 
 moy_perf_values_t *moy_loop_perf_console(void) {
-    return L.heavy != NULL ? &L.heavy->perf.console : NULL;
+    if (L.heavy == NULL) {
+        return NULL;
+    }
+    L.heavy->perf.pushed = true;        // the console is writing its half
+    return &L.heavy->perf.console;
 }
 
 bool moy_loop_perf_due(void) {
@@ -770,6 +781,11 @@ bool moy_play_front_live(void);
 void moy_match_kernel_perf(void *v, uint32_t now);
 #endif
 #pragma weak moy_match_kernel_perf
+// The station's power save is the idle ladder's alone (native/moy_net/
+// moy_net.h): modem sleep while the panel is dark, none awake. Weak, so an
+// image without the kernel's WiFi driver rests nothing.
+void moy_wifi_rest(bool rest);
+#pragma weak moy_wifi_rest
 
 static void account(uint32_t elapsed) {
     if (L.heavy == NULL) {
@@ -870,6 +886,11 @@ int moy_loop_step(void) {
         moy_loop_say("Moybyte power save: %s (idle %us)", moy_idle_name(L.idle.state),
                      (unsigned)moy_idle_get(&L.idle, L.idle.state));
     }
+    bool dark = L.idle.state >= MOY_IDLE_BLANK;
+    if (dark != L.dark && moy_wifi_rest != NULL) {
+        moy_wifi_rest(dark);
+    }
+    L.dark = dark;
     mark(MOY_ST_IDLE);
     if (ops->pointer != NULL) {
         ops->pointer(now, click, io.swallow);
@@ -962,6 +983,9 @@ int moy_loop_step(void) {
         }
         if (svc) {
             L.once = 0;
+            for (int b = 0; b < MOY_SVC_BITS; b++) {
+                L.svc_total[b] += (svc >> b) & 1u;
+            }
             int r = moy_loop_service(svc);
             if (L.end) {
                 return take_end();

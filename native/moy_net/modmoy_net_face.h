@@ -28,6 +28,13 @@ static mp_obj_t face_moy_net_web_stop(size_t n_args, const mp_obj_t *argv) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_net_web_stop_obj, 0, 1, face_moy_net_web_stop);
 
+static mp_obj_t face_moy_net_web_cable(mp_obj_t a0) {
+    int on = (int)mp_obj_get_int(a0);
+    moy_web_cable(on);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_web_cable_obj, face_moy_net_web_cable);
+
 static mp_obj_t face_moy_net_web_key_drop(mp_obj_t a0) {
     const char *kid = mp_obj_str_get_str(a0);
     return mp_obj_new_int(moy_web_key_drop(kid));
@@ -100,6 +107,11 @@ static mp_obj_t face_moy_net_page_why(void) {
     return r_ ? mp_obj_new_str_from_cstr(r_) : mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_page_why_obj, face_moy_net_page_why);
+
+static mp_obj_t face_moy_net_page_online(void) {
+    return mp_obj_new_bool(moy_page_online());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_net_page_online_obj, face_moy_net_page_online);
 
 static mp_obj_t face_moy_net_page_say(mp_obj_t a0, mp_obj_t a1) {
     const char *why = mp_obj_str_get_str(a0);
@@ -209,6 +221,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
 
 #define MOY_FACE_MOY_NET_ROWS_SERVE \
     { MP_ROM_QSTR(MP_QSTR_web_stop), MP_ROM_PTR(&face_moy_net_web_stop_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_web_cable), MP_ROM_PTR(&face_moy_net_web_cable_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_key_drop), MP_ROM_PTR(&face_moy_net_web_key_drop_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_signout), MP_ROM_PTR(&face_moy_net_web_signout_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_web_poll), MP_ROM_PTR(&face_moy_net_web_poll_obj) }, \
@@ -219,6 +232,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_net_http_close_obj, face_moy_net_http_
     { MP_ROM_QSTR(MP_QSTR_page_at), MP_ROM_PTR(&face_moy_net_page_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_page_state), MP_ROM_PTR(&face_moy_net_page_state_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_page_why), MP_ROM_PTR(&face_moy_net_page_why_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_page_online), MP_ROM_PTR(&face_moy_net_page_online_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_page_say), MP_ROM_PTR(&face_moy_net_page_say_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_page_asked), MP_ROM_PTR(&face_moy_net_page_asked_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_wc_off), MP_ROM_PTR(&face_moy_net_wc_off_obj) }, \

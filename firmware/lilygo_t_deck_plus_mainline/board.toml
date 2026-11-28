@@ -69,6 +69,8 @@ keep  = [
   "carts_data.py",   # tools/gen_device_carts.py, from system_carts/
   "fonts_data.py",   # tools/make_font.py, the tier's font set
   "_ota_build.py",   # the OTA channel/version/label/board stamp (#53)
+  "uitree_pages.py", # the C engine's pages compiled ahead of time (tools/uitree_compile.py --staged)
+  "uitree_lua.py",   # the UI tree API's Lua layer, frozen as text (tools/uitree_lua_freeze.py)
 ]
 
 [modules.shared]
@@ -175,6 +177,26 @@ kind = "tier"
 why  = """
 See `wm_desk.py` above: the other half of the windowed WM, imported only by
 `wm_windowed.py`."""
+
+[[modules.shared.deny]]
+file = "wm_strip.py"
+kind = "tier"
+why  = """
+See `wm_desk.py` above: a window's title strip on the engine, imported only
+by `wm_chrome.py`."""
+
+[[modules.shared.deny]]
+file = "wm_strip_ui.py"
+kind = "tier"
+why  = """
+See `wm_desk.py` above: the strip's page, imported only by `wm_strip.py`."""
+
+[[modules.shared.deny]]
+file = "desk_ui.py"
+kind = "tier"
+why  = """
+See `wm_desk.py` above: the desk's icon column's page, imported only by
+`wm_desk.py`."""
 
 [[modules.shared.deny]]
 file = "wm_parts.py"
@@ -348,48 +370,60 @@ unused = []
 
 [[hardware.resource]]
 name = "spi2"
+check = ["panel", "card"]
+check_canvas = [320, 240]
 class = "os"
 pins = {sck = 40, mosi = 41, miso = 38, tft_dc = 11, tft_cs = 12, sd_cs = 39, radio_cs = 9}
 why = "the panel, the SD card and the LoRa radio share it; a per-op teardown hangs the board (README.md)"
 
 [[hardware.resource]]
 name = "i2c0"
+check = "own"
 class = "os"
 pins = {sda = 18, scl = 8, touch_int = 16, kbd_int = 46}
 why = "the C3 keyboard and the GT911, read once a frame by the kernel's input task (#69)"
 
 [[hardware.resource]]
 name = "trackball"
+check = "none"
+check_why = "no fixture moves the ball; the pointer check injects its fling past it"
 class = "os"
 pins = {up = 3, down = 15, left = 1, right = 2, click = 0}
 why = "the console's pointer and its button; the click is the recovery button and a strapping pin"
 
 [[hardware.resource]]
 name = "speaker"
+check = "none"
+check_why = "an I2S amplifier with no read back; this desk keeps it at volume 0"
 class = "os"
 pins = {bck = 7, ws = 5, dout = 6}
 why = "the MAX98357 amp the console's mix plays through (native/moy_audio/moy_aud_out.c)"
 
 [[hardware.resource]]
 name = "power"
+check = "none"
+check_why = "the rail every other row's check runs on"
 class = "os"
 pins = {poweron = 10}
 why = "the board's power rail: the panel, the radio, the GPS and the amp"
 
 [[hardware.resource]]
 name = "backlight"
+check = "backlight"
 class = "class"
 api = "brightness"
 pins = {bl = 42}
 
 [[hardware.resource]]
 name = "battery"
+check = "battery"
 class = "class"
 api = "battery"
 pins = {adc = 4}
 
 [[hardware.resource]]
 name = "lora"
+check = "lora"
 class = "class"
 api = "lora"
 bus = "spi2"
@@ -397,18 +431,22 @@ pins = {rst = 17, busy = 13, irq = 45}
 
 [[hardware.resource]]
 name = "uart0"
+check = "none"
+check_why = "the GPS: no fix on the bench, and nothing in the suite reads it"
 class = "class"
 api = "gps"
 pins = {tx = 43, rx = 44}
 
 [[hardware.resource]]
 name = "mic"
+check = "mic"
 class = "class"
 api = "mic"
 pins = {mclk = 48, lrck = 21, sck = 47, din = 14}
 
 [[hardware.resource]]
 name = "radio"
+check = "radio"
 class = "class"
 api = ["http", "ble"]
 pins = []
@@ -440,8 +478,8 @@ tools/board_config.py stage-native stages the copies and generates the
 .staged/micropython.cmake include list that the board's tracked
 native/micropython.cmake pulls in.
 
-This board denies NOTHING: the T-Deck drives every shared module plus its own
-native/moy_lcd, which lives in the board tree and is not staged. moy_flush is
+This board denies NOTHING: the T-Deck drives every shared module, its panel
+backend native/moy_lcd among them (one body with the CoreS3's). moy_flush is
 the odd one -- it registers no MicroPython module at all; it is the banded-
 flush engine moy_lcd and the Guition's moy_axs share, and it rides this
 declaration because this is where "which C crosses to which board" is written
@@ -498,8 +536,15 @@ the module `moy_ufiles`). Every console takes it."""
 module = "moy_ui"
 why = """
 The widget toolkit's bodies in C with style and strings as data
-(docs/history/kernel_toolkit_2026-10.md), and the module `moy_ui` runtime/toolkit/ui.py's face
+(docs/history/kernel_toolkit_2026-10.md), and the module `moy_ui` runtime/toolkit/ui_draw.py's face
 calls. Every console takes it."""
+
+[[native.shared.take]]
+module = "moy_uitree"
+why = """
+The UI engine (native/moy_uitree/moy_uitree.h): a page an app's build function
+describes, drawn from C through moy_ui's verbs. Every console takes it beside
+moy_ui."""
 
 [[native.shared.take]]
 module = "moy_kernel"
@@ -624,7 +669,7 @@ resolves to the byte-SWAPPED `PAL565_SW` -- which is exactly what
 wire order (`moy_lcd.BYTE_SWAP`)."""
 
 [[modules.device.group]]
-files = ["moybyte_sd.py"]
+files = ["moybyte_sd.py", "bus_store.py"]
 why = """
 STAGE 4 (SD). The mount lifecycle for a card that SHARES SPI2 with the panel:
 `with_sd_live` attaches through the native `moy_sd` module to the host

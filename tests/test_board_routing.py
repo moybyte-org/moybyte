@@ -48,6 +48,7 @@ def _device_backend_src():
     loop and its VM-side stages, moy_input's input stage)."""
     return "\n".join((
         runtime_text(ROOT / "modules" / "moy_runtime.py"),
+        (DEVICE / "bus_store.py").read_text(encoding="utf-8"),
         (DEVICE / "device_api.py").read_text(encoding="utf-8"),
         Path("runtime/run/cart_api.py").read_text(encoding="utf-8"),
         _staged()["device_boot.py"].read_text(encoding="utf-8"),
@@ -66,7 +67,7 @@ def _panel_src():
     machine is executed by tests/test_banded_panel.py."""
     return (
         (ROOT / "modules" / "moy_runtime.py").read_text(encoding="utf-8"),
-        (ROOT / "native" / "moy_lcd" / "modmoy_lcd.c").read_text(encoding="utf-8"),
+        ((_REPO / "native" / "moy_lcd" / "modmoy_lcd.c")).read_text(encoding="utf-8"),
     )
 
 
@@ -92,7 +93,7 @@ def test_ota_updater_wired_into_run_desktop_with_rollback_confirm():
     # bracketing the SD bus and staging onto /sd/update would be aimed at a
     # card that is not there.
     assert "ws.updater = moy_ota.OtaUpdater(ws.with_sd, update_dir=update_dir)" in runtime
-    assert "(None if self.on_sd else FLASH_UPDATE_DIR)" in runtime
+    assert "(None if self.on_sd else self._flash_update)" in runtime
     assert "ws.updater.mark_valid()" not in runtime
 
 
@@ -382,7 +383,7 @@ def test_a_stop_that_is_not_acknowledged_frees_nothing():
         "start() must refuse to re-arm over a feeder that never stopped")
     # ...and the two boards' deinit must honour the answer, which is what makes
     # their comments true: the transport may not go away under a live feeder.
-    for mod in (ROOT / "native" / "moy_lcd" / "modmoy_lcd.c",
+    for mod in ((_REPO / "native" / "moy_lcd" / "modmoy_lcd.c"),
                 Path("firmware/guition_jc3248w535/native/moy_axs/modmoy_axs.c")):
         src = mod.read_text(encoding="utf-8")
         assert "if (!moy_flush_stop()) {" in src, (
@@ -502,7 +503,7 @@ def test_sram_bounce_flush_wired():
     assert (PATCHES / "esp_lcd_tx_color_noacquire.patch").exists()
     assert "esp_lcd_tx_color_noacquire.patch" in build
     assert 'grep -q "Moybyte #66"' in build
-    _c = (ROOT / "native" / "moy_lcd" / "modmoy_lcd.c").read_text(encoding="utf-8")
+    _c = ((_REPO / "native" / "moy_lcd" / "modmoy_lcd.c")).read_text(encoding="utf-8")
     assert "MOY_LCD_BOUNCE_SLOTS" in _c
 
 
@@ -698,6 +699,21 @@ def test_the_gc_split_reserve_call_and_the_board_define_agree():
             "MOYBYTE_GC_SPLIT_RESERVE = %r" % (build, called, defined))
 
 
+def test_the_improv_call_and_the_board_define_agree():
+    """Improv's frames leave the console only where the patch routes them AND
+    the board defines MOY_IMPROV (native/moy_kernel/moy_improv.h): a call
+    without the define compiles the stock path, and a define without the call
+    builds a module whose frames never arrive. Both ways, like the reserve."""
+    for build in _esp32_builds():
+        called = _opts_in(build, "moybyte_patch_usj_improv")
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        defined = re.search(r"^#define MOY_IMPROV\s+\(1\)",
+                            hdr.read_text(encoding="utf-8"), re.M) is not None
+        assert called == defined, (
+            "%s: calls the Improv patch = %r but defines MOY_IMPROV = %r"
+            % (build, called, defined))
+
+
 def test_the_gc_grow_step_call_and_the_board_define_agree():
     """The growth-step patch caps nothing without MOYBYTE_GC_GROW_MAX, so a
     board that calls it and defines nothing is the stock doubling under a
@@ -874,7 +890,8 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
     # Under the esp_timer task where the two share a core.
     assert "#define MOY_AUDIO_PRIO (ESP_TASK_TIMER_PRIO - 1)" in tasks
     for board in ("esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4",
-                  "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4"):
+                  "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4",
+                  "elecrow_crowpanel_p4_10_1/boards/MOYBYTE_ELECROW_P4"):
         h = (Path("firmware") / board / "mpconfigboard.h").read_text(encoding="utf-8")
         assert re.search(r"#define MOY_AUDIO_CORE\s+\(0\)", h), board
     for fn in ("i2s_new_channel(", "i2s_channel_init_std_mode(",
@@ -1045,3 +1062,23 @@ def test_the_vm_going_closes_an_open_lua_run():
     body = src.split("void moy_play_vm_stop(void) {", 1)[1].split("\n}\n", 1)[0]
     assert "moycore_vm_stop();" in body
     assert "void moycore_vm_stop(void)" in (NATIVE / "moycore" / "modmoycore.c").read_text()
+
+
+def test_every_tier_takes_one_libm_without_fused_multiply_adds():
+    """The kernel's float functions (native/moy_kernel/README.md, THE FLOAT
+    FUNCTIONS): the boards' cmake and the unix and wasm ports' make name the
+    same lib/libm files, and both compile them with -ffp-contract=off. The
+    answers are executed in tests/test_web_lockstep_floats.py (the R32 build
+    against the wasm) and on every console by tests/glass/test_carts.py."""
+    kernel = Path("native/moy_kernel")
+    mk = (kernel / "micropython.mk").read_text()
+    cmake = (kernel / "micropython.cmake").read_text()
+    make_list = re.search(r"^MOY_LIBM := (.*?[^\\])$", mk, re.M | re.S).group(1)
+    cmake_list = re.search(r"^set\(MOY_LIBM (.*?)\)", cmake, re.M | re.S).group(1)
+    names = make_list.replace("\\", " ").replace(".c", "").split()
+    assert names and names == cmake_list.split()
+    assert "-ffp-contract=off" in mk.split("MOY_LIBM_O):", 1)[1].splitlines()[0]
+    assert re.search(r"target_compile_options\(moy_libm PRIVATE[^)]*-ffp-contract=off", cmake)
+    # log2 is the math module's own on every tier, not the C library's.
+    assert "INTERFACE MP_NEED_LOG2=1)" in cmake
+    assert "CFLAGS_USERMOD += -DMP_NEED_LOG2=1" in mk

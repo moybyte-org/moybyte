@@ -77,7 +77,7 @@ def test_the_window_draws_the_console_homes_design(tmp_path):
         assert grid.desk(), "the window lays out the desk home, not the handheld's"
         verbs = [v for v, _r, _k in ws.projects_layer._desk_buttons()]
         assert verbs[:2] == ["change", "copy"]
-        assert ws.bar_layer._zone_owner("projects") is ws.projects_layer
+        assert ws.bar_layer._zone_owner("projects") is ws.projects_layer.bar_zone
     finally:
         ws.wm.install_window(ws.wm.root_ctx)
 
@@ -220,25 +220,42 @@ def test_make_leads_with_change_and_keeps_every_card_verb(tmp_path, size):
 
 def test_wrapped_buttons_take_up_and_down_between_their_rows(tmp_path):
     """Where the buttons wrap, up and down move between their rows before
-    the keys go on to the tabs or back to the shelf."""
+    the keys go on to the desk's bar or back to the shelf."""
+    from runtime import host_app
     ws = _ws(tmp_path)
     win, grid = _projects(ws, (360, 534))
     _own(ws, grid)
+    _frame(ws)
+    drv = host_app.ConsoleDriver(ws)
+    home = ws.projects_layer
     ws.wm.install_window(win.ctx)
     try:
-        home = ws.projects_layer
         buttons = home._desk_buttons()
-        assert len({r[1] for _v, r, _k in buttons}) > 1, "the narrow pane wraps"
-        assert home._button_rows_apart(buttons, 0) == (None, 1)
-        assert home._button_rows_apart(buttons, 1) == (0, 2)
     finally:
         ws.wm.install_window(ws.wm.root_ctx)
+    top = buttons[0][1][1]
+    assert len({r[1] for _v, r, _k in buttons}) > 1, "the narrow pane wraps"
+
+    def key(name):
+        drv.press(name)
+        drv.frame(g._DT)
+        drv.frame(g._DT)
+    key("up")
+    assert home._button_focus == 0
+    key("down")
+    k = home._button_focus
+    assert k is not None and buttons[k][1][1] > top, (k, buttons)
+    key("up")
+    k = home._button_focus
+    assert k is not None and buttons[k][1][1] == top, (k, buttons)
+    key("up")
+    assert home._button_focus is None and ws.bar_layer.focus_where == "desk", \
+        "up past the top row goes on to the desk's bar, as any window's page edge"
 
 
-def test_delete_stands_a_groups_gap_apart(tmp_path):
-    """DEL is set apart from the verbs before it by a group's gap, wider
-    than the gap between Change and Duplicate (R5-15), and Play keeps the
-    plain gap after Duplicate."""
+def test_delete_stands_last_in_the_danger_look(tmp_path):
+    """DEL is the last of the card's buttons, in the danger look, on the
+    one row the full-size window holds, the buttons evenly apart."""
     ws = _ws(tmp_path)
     win, grid = _projects(ws)
     _own(ws, grid)
@@ -247,8 +264,7 @@ def test_delete_stands_a_groups_gap_apart(tmp_path):
         (_c, a, _k1), (_y, b, _k2), (_p, p, _k3), (_d, c, kind) = \
             ws.projects_layer._desk_buttons()
         assert kind == "danger" and a[1] == b[1] == p[1] == c[1], "one row at the full size"
-        assert p[0] - (b[0] + b[2]) == b[0] - (a[0] + a[2]) > 0
-        assert c[0] - (p[0] + p[2]) > b[0] - (a[0] + a[2])
+        assert c[0] - (p[0] + p[2]) == p[0] - (b[0] + b[2]) == b[0] - (a[0] + a[2]) > 0
     finally:
         ws.wm.install_window(ws.wm.root_ctx)
 
@@ -283,10 +299,27 @@ def test_the_card_the_shelfs_margin_cuts_shows_its_part_past_it(tmp_path, where)
     g = at(grid._geom)
     left, pitch, side = g[1][0] + g[9][4] - g[5], g[3], g[2]
     k = 1
+    from runtime import host_app
+    from test_shell_goldens import _DT
+    drv = host_app.ConsoleDriver(ws)
+    ox, oy = win.content_rect()[:2] if where == "projects" else (0, 0)
+    x0, y0 = ox + g[1][0] + g[1][2] // 2, oy + g[1][1] + g[1][3] // 2
 
     def put(s):
-        at(lambda: setattr(grid, "scroll", s))
-        _frame(ws)
+        # the shelf's offset is the engine's: a drag carries it there, held
+        # still before the let-go (no fling)
+        def frame():
+            ws.mark_dirty()
+            drv.frame(_DT)
+        d = at(lambda: grid.scroll) - s
+        drv.touch(x0, y0)
+        for x in (x0 + d // 3, x0 + 2 * d // 3) + (x0 + d,) * 5:
+            frame()
+            drv.touch_drag(x, y0)
+        frame()
+        drv.touch_up()
+        for _ in range(3):
+            frame()
         assert at(lambda: grid.scroll) == s and not grid.moving
         return at(lambda: dict(grid._visible())[k]), bytes(cv._buf)
 

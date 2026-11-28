@@ -63,6 +63,8 @@ import devices as _devices
 import moybyte as _moybyte
 from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
+from lua_ext import uitree_chunks as _uitree_chunks
+import player_tree as _tree
 
 
 # Auto-native carts (#67 spike): when the runtime HAS the native code emitter
@@ -119,7 +121,7 @@ SUPPORTED_EXTENSIONS = (
     "moybyte.net",        # #65: net.send / on_net (also permission-gated)
     "moybyte.wifi",       # #38: the injected wifi service (permission-gated)
     "moybyte.app",        # #224: a compiled app's role imports (native/moy_app/moy_app_wasm.h)
-    "moybyte.ui",         # the public UI API, a Lua cart's `ui` (native/moycore/moycore_ui.h)
+    "moybyte.uitree",     # the UI tree API, Lua (runtime/run/uitree.lua)
     "moybyte.mouse",      # a compiled cart's mouse import (native/moycore/moycore_wasm_ext.h)
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
 )
@@ -174,7 +176,7 @@ def _python_files(cart):
 
 
 from ticks import _ticks_ms, _ticks_us, _ticks_diff
-from widgets import _err_text, _in
+from widgets import _err_text, rect_in as _in
 
 from ui_draw import cart_text as _cart_text      # the app-cart boundary (§4.7)
 import ui_draw as _ui_draw
@@ -200,7 +202,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, RUNTIME_NAMES, _com
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
                         _cart_missing, _out_of_memory, _lua_err_text, _lua_cart_where,
-                        _format_newer)
+                        _format_newer, _api_newer)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 
@@ -311,6 +313,7 @@ class Player(PlayerDiag):
                                       # responsive app's, whose `ui` verbs do
         self._responsive = False      # the app defines `_layout` (Player._wants_layout)
         self.ui = None               # a Python app's frame of ui verbs: [context, input, canvas]
+        self.tree = None             # a Python app's UI tree engine (player_tree.CartTree)
         self._run_handle = 0          # the kernel Player's handle on this run, or 0
         self.app_ctx = None          # a user app's, script's or game's context: its run grant
         self._grant_perms = None     # a game's grant's permissions (_game_perms)
@@ -671,7 +674,7 @@ class Player(PlayerDiag):
         (docs/history/kernel_cartpath_2026-10.md section 5.4), whose run ended in the
         kernel with no VM to run this teardown: the leases are the kernel's
         table, which the stop keeps."""
-        # Nobody to talk to, and power save back on. UNLESS a session is already arranged for the run about to
+        # Nobody to talk to. UNLESS a session is already arranged for the run about to
         # start -- which is not a hypothetical: the way a match forms is that the
         # peer's invite arrives while this console is already playing, sets
         # ws.netplay, and re-runs the cart from frame zero. The dying run tears
@@ -732,6 +735,7 @@ class Player(PlayerDiag):
         # is the one place every exit path passes -- the tap on X,
         # quit(), a workspace swap, a crash -- so a kid's note is
         # saved by leaving, exactly as a code tab's half-typed Python is.
+        self._close_tree()
         self._release_editors()
         # A USER APP's crash-guard arming dies with its run. Any STRIKE it took
         # stands -- an exit before the heal is precisely the evidence kept.
@@ -819,12 +823,13 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001
                 pass
         if had_world:
+            big = self._probe_big()  # measurement mode: its areas die in the collect
             try:
                 import gc
                 gc.collect()       # off the play path: the run just ended
             except Exception:  # noqa: BLE001
                 pass
-            self._diag_frag()      # #66: the heap the NEXT cart inherits
+            self._diag_frag(big)   # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
@@ -872,7 +877,7 @@ class Player(PlayerDiag):
         cart = self._begin_run(ws, project, t0)
         self._log_begin(cart)
         self.verdict = _verdict(cart)
-        newer = _format_newer(cart)
+        newer = _format_newer(cart) or _api_newer(cart)
         if newer is not None:
             return self._refuse_notice(newer_notice([newer]),
                                        _ch.say_title(_ch.SAY_NEWER))
@@ -907,9 +912,8 @@ class Player(PlayerDiag):
         link = getattr(ws, "link", None)
         if net is not None and link is not None:
             # ARM the radio here and nowhere earlier. It is only up while a game
-            # that could use it is running, because disabling power save (which
-            # is what buys the latency tail) costs battery on a handheld, and a
-            # console on a shelf has nobody to talk to. Announcing the cart is
+            # that could use it is running: a console on a shelf has nobody to
+            # talk to. Announcing the cart is
             # what lets a peer recognise "we are both in the same game".
             try:
                 ws.spine.wifi_hold("link")   # the STA up, owned by the wifi service, BEFORE the radio
@@ -921,8 +925,13 @@ class Player(PlayerDiag):
                 # dev channel's `run`, a kid re-launching from the shelf --
                 # would otherwise adopt a session whose advance() can only
                 # ever stall, and the cart would never simulate again.
+                # Nor does a live one survive a restart of the run that
+                # plays it (the pause menu's or the stop card's Restart, a
+                # dev `run`): the peer cannot rejoin a world at frame zero,
+                # so the match ends, the peer hears BYE and plays on solo.
+                # A match forming re-runs with a session this run never held.
                 _np = ws.netplay
-                if _np is not None and getattr(_np, "dead", False):
+                if _np is not None and (_np is self.netplay or getattr(_np, "dead", False)):
                     link.end_match(ws)
                 if ws.netplay is None:
                     link.offer(ws, cart.get("title") or "")
@@ -1004,6 +1013,8 @@ class Player(PlayerDiag):
                         self._app_layout(*self._app_wh)
                 if ns.get("_init"):
                     ns["_init"]()
+                if self.ui is not None and _tree.wants(cart):
+                    self.tree = _tree.CartTree(self, ns)
             finally:
                 _cart_text(_was)
                 a1 = _allocated()
@@ -1035,8 +1046,9 @@ class Player(PlayerDiag):
         self.crash_line = None
         self.crash_file = None
         self.ns = ns
-        self.update = ns.get("_update")
-        self.draw = ns.get("_draw")
+        tree = self.tree
+        self.update = ns.get("_update") if tree is None else tree.update
+        self.draw = ns.get("_draw") if tree is None else tree.draw
         # Declared background (#63): the api's frame-start restore hook. Cached here so
         # tick() pays one attribute read; it early-outs when the cart declared nothing.
         self._restore_bg = ns.get("_moy_restore_bg")
@@ -1082,6 +1094,15 @@ class Player(PlayerDiag):
         self._detail = detail
         return False
 
+    def _close_tree(self):
+        """The run's UI tree engine (`player_tree.CartTree`) closed and let go."""
+        tree, self.tree = self.tree, None
+        if tree is not None:
+            try:
+                tree.close()
+            except Exception:  # noqa: BLE001 -- teardown must never raise
+                pass
+
     def _begin_run(self, ws, project, t0):
         """Reset the previous run's world and stamp this run's per-run flags.
         Returns the cart."""
@@ -1102,6 +1123,7 @@ class Player(PlayerDiag):
         self._responsive = False
         self.face.reset()
         self._end_grant()
+        self._close_tree()             # a run over a tree app's: its page goes with it
         self._release_editors()        # a RE-RUN is an exit too: flush, then drop
         self.run.view = None      # the `view(w, h)` verb is per-run (cart_quit
                                        # pattern): a cart re-declares it each start
@@ -1230,7 +1252,7 @@ class Player(PlayerDiag):
         A runtime with no such answer, or one that fails, is fixed."""
         rt = _perms.run_tier(ws, cart)
         if rt == "python":
-            return wants_layout(cart.get("src"))
+            return _tree.wants(cart) or wants_layout(cart.get("src"))
         probe = getattr((getattr(ws, "runtimes", None) or {}).get(rt), "wants_layout", None)
         if probe is None:
             return False
@@ -1285,7 +1307,10 @@ class Player(PlayerDiag):
         # when this cart declares the "network" permission, so a normal kid cart
         # gets NO `wifi` name (sandbox preserved). make_api injects `wifi` into the
         # cart namespace iff the backend it receives is non-None.
-        wifi = ws.wifi if ws.cart_has_perm("network") else None
+        # A station that is not a cart's (a Zero's, whose join moves the
+        # board from under the page serving it: `CARTS`) is never handed one.
+        wifi = ws.wifi if ws.cart_has_perm("network") and getattr(ws.wifi, "CARTS", True) \
+            else None
         if wifi is not None:
             ws.spine.wifi_hold("cart", self.pid)  # the radio lease for this run; its end lets go
         # Multiplayer message service (#65): gate net.* by the "multiplayer"
@@ -1353,8 +1378,9 @@ class Player(PlayerDiag):
                                       request=ws.take_text_request(),
                                       keep=self._keep_grant, perms=self.granted,
                                       owner=self.pid))
-            if "ui" in ns:
-                self.face.bind(ns, cart)
+            self.face.bind(ns, cart)
+            if _tree.wants(cart):
+                _tree.namespace(ns, cart)
         elif _game(cart, ws.spine):
             perms = _game_perms(cart, self.granted)
             ctx = make_run_grant(ws.app_context, cart, keep=self._keep_grant,
@@ -1382,6 +1408,8 @@ class Player(PlayerDiag):
         # declares no `sources`, and lua_ext.cart_chunks then builds the same
         # one-entry list the tiers always ran.
         pre = project.cart.get("src_before")
+        if project.cart.get("runtime") == "lua":
+            pre = _uitree_chunks(project.cart, pre)
         if pre:
             ns["_moy_pre"] = pre
         post = project.cart.get("src_after")
@@ -1823,14 +1851,14 @@ class Player(PlayerDiag):
                 # #172 hunting the shell for a regression that was never there.
                 lua = getattr(self, "lua", None)
                 if (self._tool and lua is not None and not (self.deaf or self.detached)
-                        and not getattr(lua, "own_ui", False)):
+                        and not getattr(lua, "own_screen", False)):
                     s = _RUN_STEPS              # into the run face's frame begun next
                     _steps(ws.input, s, 0)
                     _ui_draw._C.api_run_steps(s[0], s[1])
                 if self.ui is not None and lua is None:
                     self._ui_begin(ws, render)
                 elif (lua is not None and getattr(ws.input, "last_key", 0) == _ui_draw.KEY_PASTE
-                        and not getattr(lua, "own_ui", False)):
+                        and not getattr(lua, "own_screen", False)):
                     t = _ui_draw.paste_text()   # the console's Paste, into the run's next frame
                     if t:
                         _ui_draw.paste(_ui_draw.RUN_UI, t)

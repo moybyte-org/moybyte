@@ -4,7 +4,7 @@ Two local servers stand in for the two kinds of host a carts index names:
 
   * PAGES -- the carts repository's Pages site, which answers every file with
     `Access-Control-Allow-Origin: *`: index.json, the licence texts, the
-    MIRROR of each release asset (moy-spec's `moy index --mirror`), and the
+    MIRROR of each release asset (the repository's index maker names it), and the
     mirror of an external file the repository gives away itself;
   * RELEASES -- a GitHub release download and Debian's archive, neither of
     which sends a CORS header, so a page may ask and may not read.
@@ -60,11 +60,30 @@ def _lua(folder, title, colour, extra=None):
     return folder, files
 
 
+# Rock Run's cover: one red the console's tiles never draw, so its card
+# shows it or does not (_RED_PIXELS counts it on the canvas).
+def _red_cover():
+    from runtime import cover_png
+    return cover_png.encode_indexed(bytes(cover_png.SIDE * cover_png.SIDE), b"\xff\x00\x00")
+
+
+_RED_PIXELS = """(() => {
+  const c = document.getElementById('cv');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 40 && d[i + 2] < 40) n++;
+  return n;
+})()"""
+
+
 def _shelf(pages, releases):
-    """Three Lua carts: one plain (with a binary file), one needing an external
-    file from a host the page may not read, one whose mirror is corrupt."""
+    """Three Lua carts: one plain (with a binary file and a cover), one
+    needing an external file from a host the page may not read, one whose
+    mirror is corrupt."""
     lic = b"The MIT licence of the test carts.\n"
     pages.files["/carts/LICENCE.txt"] = lic
+    cover = _red_cover()
+    pages.files["/carts/rock/cover.png"] = cover
     carts = []
     data_bin = bytes((i * 37 + (i >> 8)) & 255 for i in range(70000))
     wad = bytes((i * 11 + 3) & 255 for i in range(90000))
@@ -90,6 +109,9 @@ def _shelf(pages, releases):
                                       for fn, b in files.items())}],
             "external": [],
         }
+        if cid == "rock":
+            entry["cover"] = {"url": "carts/rock/cover.png", "size": len(cover),
+                              "sha256": sha(cover), "w": 128, "h": 128}
         if ext:
             path, body = ext
             arc = tar_gz({"pkg/" + path: body})
@@ -165,6 +187,7 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
             {"note": "Get Carts opened at boot; the index came from PAGES", "wait": 4000},
             {"shot": "list"},
             {"js": "window.__moyPersist ? window.__moyPersist.mode : 'none'"},
+            {"note": "Rock Run's card draws its cover", "js": _RED_PIXELS},
             {"note": "Rock Run: the plain cart", "click": at["cards"][1]},
             {"wait": 800}, {"shot": "rock"},
             {"click": at["verb"]},
@@ -179,11 +202,11 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
             {"note": "the archive's host cannot be read: the page asks", "wait": 4000},
             {"shot": "your_copy"},
             {"js": "JSON.stringify(window.__moyPick || null)"},
-            {"js": "getComputedStyle(document.getElementById('pk')).display"},
+            {"js": "window.__moyPick ? 'block' : 'none'"},
             {"file": "$MOY_WAD", "as": "__wad"},
             {"js": "pkSend(new File([window.__wad], 'doom1.wad')), 'sent'"},
             {"wait": 6000}, {"shot": "dm_ready"},
-            {"js": "getComputedStyle(document.getElementById('pk')).display"},
+            {"js": "window.__moyPick ? 'block' : 'none'"},
             {"js": _OPFS % _FOLDERS},
             {"note": "Zap: its mirror's bytes are wrong", "key": "Escape"},
             {"wait": 800}, {"click": at["cards"][2]},
@@ -193,12 +216,13 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
             {"note": "a store from before Get Carts shipped: it is not in OPFS",
              "js": _FORGET_APP},
         ], base, profile, env={"MOY_WAD": str(tmp_path / "doom1.wad")})
-        assert len(js) == 10, "the scenario did not run to its end:\n%s" % out[-4000:]
-        assert js[9] == "gone", js[9]
-        mode, installed, after_rock, pick, card, sent, card_after, after_dm, after_zap = \
-            js[0], js[1], json.loads(js[2]), json.loads(js[3]), js[4], js[5], js[6], \
-            json.loads(js[7]), json.loads(js[8])
+        assert len(js) == 11, "the scenario did not run to its end:\n%s" % out[-4000:]
+        assert js[10] == "gone", js[10]
+        mode, red, installed, after_rock, pick, card, sent, card_after, after_dm, after_zap = \
+            js[0], js[1], js[2], json.loads(js[3]), json.loads(js[4]), js[5], js[6], js[7], \
+            json.loads(js[8]), json.loads(js[9])
         assert mode == "site", "a static host must keep its carts in the browser"
+        assert red > 1000, "Rock Run's card does not draw its cover (%d red pixels)" % red
         assert installed == "rock.moy", out[-3000:]
 
         rock = after_rock["carts"]["rock.moy"]
@@ -226,8 +250,7 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
         out2, js2 = web_e2e.run(tmp_path, "reload", "?handheld=1&dev=1", [
             {"wait": 2500},
             {"js": "pzAsk(), 'asked'"}, {"wait": 600},
-            {"js": "Array.from(document.getElementById('pzc').options)"
-                   ".map(o=>o.value).join(',')"},
+            {"js": "(window.__moyCarts || []).join(',')"},
             {"js": "window.__moyPersist ? window.__moyPersist.d : 'none'"},
         ], base, profile)
         shelf = js2[1]
@@ -296,7 +319,7 @@ def test_a_hosted_console_takes_an_external_file_from_its_mirror(tmp_path):
             {"click": at["agree"]},
             {"note": "from the mirror, asking nothing", "wait": 6000}, {"shot": "wm_ready"},
             {"js": "JSON.stringify(window.__moyPick || null)"},
-            {"js": "getComputedStyle(document.getElementById('pk')).display"},
+            {"js": "window.__moyPick ? 'block' : 'none'"},
             {"js": _OPFS % '["wm.moy"]'},
         ], base, tmp_path / "chrome")
         assert len(js) == 3, "the scenario did not run to its end:\n%s" % out[-4000:]
@@ -387,6 +410,15 @@ def test_a_board_with_a_big_store_serves_a_page_that_boots(tmp_path):
         (d / "main.lua").write_text("function _draw() cls(1) end\n" + "\n".join(lines))
     site = _console(tmp_path, "http://127.0.0.1:9/index.json")
     port = web_e2e.free_port()
+    from cart_store_fixtures import Repo
+    shelf = Repo("http://127.0.0.1:%d/shelf" % port, "A shelf on the page's origin")
+    shelf.add("kite", name="Kite", runtime="lua", modules=())
+    for url, data in shelf.routes().items():
+        path = site / url.split("/", 3)[3]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    (tmp_path / "system").mkdir(exist_ok=True)
+    (tmp_path / "system" / "sources").write_text(shelf.url("index.json") + "\n")
     p = subprocess.Popen([sys.executable, "serve.py", str(port), str(site),
                           "--carts", str(store), "--update", "glass", "--one-link"],
                          cwd=RUNNER, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -427,10 +459,12 @@ def test_a_board_with_a_big_store_serves_a_page_that_boots(tmp_path):
 
 
 def test_a_zero_s_page_asks_the_board_for_an_official_cart(tmp_path):
-    """A Zero's page: Get Carts lists the official carts of the BOARD's
-    release (serve.py's twin runs the board's own /official backend over its
-    store) and Get asks the board, which fetches from its release and writes
-    its own store; the page then has the board's copy and plays it."""
+    """A Zero's page: Get Carts lists the carts of the BOARD's shelves --
+    one the page fetches and lists itself (a shelf on this origin, which the
+    twin's network cannot reach), and the board's release, which the board
+    lists (serve.py's twin runs the board's own /official backend over its
+    store) -- and Get asks the board, which fetches from its release and
+    writes its own store; the page then has the board's copy and plays it."""
     web_e2e.require("store", "carts", "official")
     sys.path.insert(0, str(ROOT / "tests"))
     sys.path.insert(0, str(ROOT / "tools"))
@@ -455,13 +489,22 @@ def test_a_zero_s_page_asks_the_board_for_an_official_cart(tmp_path):
         shutil.copytree(ROOT / "system_carts" / (cid + ".moy"), store / (cid + ".moy"))
     site = _console(tmp_path, "http://127.0.0.1:9/index.json")
     port = web_e2e.free_port()
+    from cart_store_fixtures import Repo
+    shelf = Repo("http://127.0.0.1:%d/shelf" % port, "A shelf on the page's origin")
+    shelf.add("kite", name="Kite", runtime="lua", modules=())
+    for url, data in shelf.routes().items():
+        path = site / url.split("/", 3)[3]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    (tmp_path / "system").mkdir(exist_ok=True)
+    (tmp_path / "system" / "sources").write_text(shelf.url("index.json") + "\n")
     p = subprocess.Popen([sys.executable, "serve.py", str(port), str(site),
                           "--carts", str(store), "--update", "headless",
                           "--official", str(release)],
                          cwd=RUNNER, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     base = "http://127.0.0.1:%d" % port
     state = "__moyState().then(s => JSON.stringify({cart: s.cart, err: s.cart_error}))"
-    at = web_e2e.get_carts_taps(2)
+    at = web_e2e.get_carts_taps(3)
     try:
         for _ in range(50):
             try:
@@ -473,7 +516,8 @@ def test_a_zero_s_page_asks_the_board_for_an_official_cart(tmp_path):
             {"note": "Get Carts asks the board for its list", "wait": 4000},
             {"js": "JSON.stringify((window.__moyUpdate || {}).services || null)"},
             {"shot": "list"},
-            {"note": "Tap Only Red: on the release, not on the board", "click": at["cards"][1]},
+            {"note": "Tap Only Red, after the page's own shelf's Kite: on the release, "
+                     "not on the board", "click": at["cards"][2]},
             {"wait": 800}, {"shot": "tap_only_red"},
             {"click": at["verb"]},
             {"note": "the board installs it, then the page pulls its copy", "wait": 8000},
@@ -491,3 +535,123 @@ def test_a_zero_s_page_asks_the_board_for_an_official_cart(tmp_path):
     finally:
         p.terminate()
         p.wait(timeout=10)
+
+
+# -- the site's player and its channel's release ----------------------------------
+
+_TAG = "firmware-beta"
+
+
+def _site_release(tmp_path, pages, tamper=False):
+    """A release of Bullet Storm, an official cart no store is seeded with,
+    signed with the test key and mirrored on PAGES as os.moybyte.com mirrors
+    one (tools/pack_store.py): the mirror's index URL, the page's `own`.
+    `tamper` changes the mirrored index after it was signed."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import pack_store
+    import web_pack
+    from test_official_carts import SEEDS, _page
+    from test_pkg import _sign
+    seeds = tmp_path / "seeds"
+    shutil.copytree(SEEDS / "moybyte.bullet_storm.moy", seeds / "moybyte.bullet_storm.moy")
+    rel = tmp_path / "release"
+    rel.mkdir()
+    web_pack.publish_addon(_page(tmp_path), str(rel), "p4", 9, seeds=str(seeds))
+    idx = rel / "carts-p4.json"
+    idx.write_bytes(_sign(idx.read_bytes()))
+    (rel / pack_store.TAG_FILE).write_text(_TAG + "\n")
+    out = tmp_path / "out"
+    pack_store.build(str(out), dev=[str(rel)])
+    mirror = out / "console" / "releases" / _TAG
+    for name in os.listdir(mirror):
+        data = (mirror / name).read_bytes()
+        if tamper and name == "carts-p4.json":
+            data = data.replace(b'"name": "Bullet Storm"', b'"name": "Bullet Storn"')
+        pages.files["/console/releases/%s/%s" % (_TAG, name)] = data
+    pages.files["/empty.json"] = json.dumps(
+        {"version": 1, "name": "Empty shelf", "carts": []}).encode()
+    return pages.base + "/console/releases/%s/carts-p4.json" % _TAG
+
+
+def _site_console(tmp_path, own, pages):
+    """dist/ as the site serves its player: an indexes.json naming the
+    release (site/build.py's), and the test key in place of the release keys
+    the bundle bakes in (modules.json shadows a frozen module, as a
+    --stage-only dist's does)."""
+    from test_ota_signing import TEST_KEYS
+    site = _console(tmp_path, pages.base + "/empty.json")
+    (site / "indexes.json").write_text(json.dumps(
+        {"indexes": [pages.base + "/empty.json"], "own": own}))
+    mods = {}
+    if (DIST / "modules.json").exists():
+        mods = json.loads((DIST / "modules.json").read_text())
+        (site / "modules.json").unlink()
+    mods["release_keys.py"] = "KEYS = %r\n" % (TEST_KEYS,)
+    (site / "modules.json").write_text(json.dumps(mods))
+    return site
+
+
+_HAS_STORM = _OPFS % '["moybyte.bullet_storm.moy"]'
+
+
+def test_the_site_s_player_gets_an_official_cart_from_its_release(tmp_path):
+    """Bullet Storm is on no store's seed: the player lists it from its
+    release's mirrored index, whose signature verifies under the keys the
+    page holds, and installs it from the mirror into OPFS."""
+    web_e2e.require("store", "carts")
+    pages = web_e2e.Host(cors=True)
+    site = _site_console(tmp_path, _site_release(tmp_path, pages), pages)
+    server, base = web_e2e.serve(site, web_e2e.free_port())
+    at = web_e2e.get_carts_taps()
+    try:
+        out, js = web_e2e.run(tmp_path, "release", "?handheld=1&dev=1&cart=moybyte.get_carts.moy", [
+            {"note": "Get Carts lists the release's official carts", "wait": 4000},
+            {"shot": "list"},
+            {"note": "Bullet Storm, the shelf's one cart", "click": at["cards"][0]},
+            {"wait": 800}, {"shot": "storm"},
+            {"click": at["verb"]},
+            {"wait": 5000}, {"shot": "storm_ready"},
+            {"js": _HAS_STORM},
+        ], base, tmp_path / "chrome")
+        assert len(js) == 1, "the scenario did not run to its end:\n%s" % out[-4000:]
+        got = json.loads(js[0])
+        storm = got["carts"]["moybyte.bullet_storm.moy"]
+        assert storm and "main.lua" in storm, out[-3000:]
+        assert got["record"]["carts"]["moybyte.bullet_storm.moy"]["id"] == "moybyte.bullet_storm"
+        assert got["staging"] == []
+        assert "/console/releases/%s/carts-p4.json" % _TAG in pages.asked
+        assert [p for p in pages.asked if p.startswith("/console/releases/%s/moybyte.bullet_storm-"
+                                                       % _TAG) and p.endswith(".zip")], pages.asked
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+        pages.stop()
+
+
+def test_the_site_s_player_lists_nothing_from_a_tampered_release(tmp_path):
+    """The same release, its mirrored index changed after it was signed:
+    the page refuses it and lists none of its carts, though it came from
+    the very address the page names."""
+    web_e2e.require("store", "carts")
+    pages = web_e2e.Host(cors=True)
+    site = _site_console(tmp_path, _site_release(tmp_path, pages, tamper=True), pages)
+    server, base = web_e2e.serve(site, web_e2e.free_port())
+    at = web_e2e.get_carts_taps()
+    try:
+        out, js = web_e2e.run(tmp_path, "tampered", "?handheld=1&dev=1&cart=moybyte.get_carts.moy", [
+            {"note": "Get Carts reads the release and refuses it", "wait": 4000},
+            {"shot": "list"},
+            {"click": at["cards"][0]},
+            {"wait": 800}, {"click": at["verb"]},
+            {"wait": 3000},
+            {"js": _HAS_STORM},
+        ], base, tmp_path / "chrome")
+        assert len(js) == 1, "the scenario did not run to its end:\n%s" % out[-4000:]
+        assert "/console/releases/%s/carts-p4.json" % _TAG in pages.asked
+        got = json.loads(js[0])
+        assert got["carts"]["moybyte.bullet_storm.moy"] is None
+        assert not [p for p in pages.asked if p.endswith(".zip")], pages.asked
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+        pages.stop()

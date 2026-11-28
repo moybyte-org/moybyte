@@ -1,0 +1,43 @@
+name: Nightly
+
+# Dev's suites, once a day, as a test signal: a push to dev runs no workflow
+# (owner, 2026-11-28; tools/preflight.sh is the gate before it), and nothing
+# here publishes -- the channels publish from the owner's machine (`make
+# publish-beta`, `make release`: the `release` skill). GitHub runs every
+# schedule on the default branch's copy of its file, so the job checks out
+# dev, asks tools/nightly.py whether dev's head is untested, and dispatches
+# ci.yml (Python 3.10 and 3.11) and web-e2e.yml ON DEV: a dispatch starts a
+# run even when the job's own token makes it, where a push made with that
+# token starts none.
+on:
+  # Once a day at a quiet hour, off the hour that every other schedule wants.
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Check out dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+
+      - name: Dispatch dev's suites
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(python3 tools/nightly.py)
+          echo "$run"
+          if [ "$run" = run=tests ]; then
+            gh workflow run ci.yml --ref dev -f py310=true
+            gh workflow run web-e2e.yml --ref dev
+          fi

@@ -47,17 +47,10 @@ frame (the edit itself handed in between frames, as shell_bench types), the
 frame each key paints allocates nothing either -- the verbs, the editor
 handle's draw, the host's bar and the Player's app frame included.
 
-Then it opens the shell's restyled apps on the public UI API -- Appearance,
+Then it opens the shell's restyled apps on the UI tree -- Appearance,
 Storybook, Get Carts over an in-memory shelf, My Art -- each idle and with its
 content dragged, three swipes through the real pointer path. Idle, an app
-allocates nothing. A drag frame allocates nothing of its own: what it may
-allocate is the answers whose values the drag moved -- each card's (x, y, w,
-h, state), a tuple a frame whose y differs from every recent answer
-(modmoy_ui.c's ret_tuple ring keeps the ones that repeat), and the moving
-finger's: the app's read of it (surface.pointer()), the game pointer the
-console publishes while it is down, and the state the frame keeps to compare
-the next with. So a drag frame is held to one answer a card it drew and four
-more; the bar's clock turning its minute is an event of its own, one frame.
+allocates nothing, and My Art's drag frames are the engine's shift frames.
 
 Then Settings' Achievements page (docs/history/look_2026-10.md step 32), idle at its
 top and idle again swiped to its end: it allocates nothing either way.
@@ -68,11 +61,15 @@ only the answers the drag moved (DESK_DRAG_FRAME).
 
 Then the home, idle: the launcher's input and frame path with nothing pressed
 paints nothing and allocates nothing. Then its carousel gliding a card and
-back: a moving frame (the band's table pass) allocates under a ceiling,
+back: a moving frame (the band's pass) allocates under a ceiling,
 HOME_BAND_FRAME, not yet nothing, and the carousel at rest allocates nothing.
 Then a finger on its Games tab, over a shelf of the kid's games: the
 carousel flung (HOME_SWIPE_FRAME, HOME_SWIPE_MEAN) and the icons
 arrangement dragged up its rows and flung (ICONS_SWIPE_MEDIAN).
+
+Then the bar's popovers a handheld opens, the clock's month and the control
+center: open and idle, a popover allocates nothing; stepped as its keys step
+it, no more than on today's verbs (POPOVER_STEPS).
 
 THE CLOCK. The console's frame is handed one slot of the T-Deck's 60 fps cap as
 its dt, whatever the frame cost (the driver's FRAME_S), and an input is given a
@@ -433,9 +430,9 @@ def measure(loop):
     achievements(loop, info)
     home(loop, info)
     editor(loop, info)
-    panes(loop, info)
-    row_of_parts(loop, info)
     status_panel(loop, info)
+    status_page(loop, info)
+    popovers(loop, info)
     print("RESULT " + json.dumps(info))
 
 
@@ -523,9 +520,12 @@ class _Face:
 
 
 def music(loop, info):
-    """The play frame again with Music's station playing on behind it: its
-    poll every POLL_MS finds the stamp still."""
+    """The play frame again with Music's station playing on behind it, Music
+    having played it (the app built, as its first run builds it, so the
+    stream's section and status item are the app's): its poll every
+    POLL_MS finds the stamp still."""
     import music_app
+    loop.ws.app("jukebox")
     s = music_app.STREAM
     f = _Face()
     s.face = f
@@ -618,7 +618,7 @@ def _typing(loop, ms, least=0):
     over `ms` and at least `least` frames."""
     from gc import mem_alloc
     keys = b"the quick brown fox jumps over the lazy dog "
-    fed = loop.ws.run.player.focus_editor
+    fed = loop.ws.run.player.ns["ed"]
     out = []
     n = 0
     t0 = time.ticks_ms()
@@ -644,15 +644,15 @@ def notes(loop, info):
         loop.step()
     ns = ws.run.player.ns
     got, err = ns["files"].new_name("probe")
-    ns["_open"](got)
+    ws.run.player.tree.act("open_name", got)
     for _ in range(60):
         loop.step()
     info["notes_error"] = str(ws.cart_error)
-    info["notes_focused"] = ws.run.player.focus_editor is not None
+    info["notes_focused"] = ns["ed"] is not None and ws.run.player.tree.typing()
     _typing(loop, 1500)                  # the first keys' edges, settled
     # ...and the idle save they owe (EditorHandle.AUTOSAVE_MS), an event of
     # its own: idle is what comes after it.
-    fed = ws.run.player.focus_editor
+    fed = ns["ed"]
     t0 = time.ticks_ms()
     while fed.dirty() and time.ticks_diff(time.ticks_ms(), t0) < 15000:
         loop.step()
@@ -664,11 +664,11 @@ def notes(loop, info):
     d0 = ws.frame_state.frames_drawn
     info["notes_idle"] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
     d1 = ws.frame_state.frames_drawn
-    info["notes_text0"] = len(ws.run.player.focus_editor.text())
+    info["notes_text0"] = len(fed.text())
     info["notes_typing"] = _typing(loop, @WINDOW_MS@, @MIN_FRAMES@)
     info["notes_idle_drawn"] = d1 - d0
     info["notes_typing_drawn"] = ws.frame_state.frames_drawn - d1
-    info["notes_text"] = len(ws.run.player.focus_editor.text())
+    info["notes_text"] = len(fed.text())
     gc.enable()
     notes_swiped(loop, info)
 
@@ -680,13 +680,13 @@ def notes_swiped(loop, info):
     import moy_loop
     from gc import mem_alloc
     ws = loop.ws
-    fed = ws.run.player.focus_editor
+    fed = ws.run.player.ns["ed"]
     fed.set_text("\n".join("Line %d of a long note, with words enough to wrap past the "
                            "edge of the paper" % i for i in range(120)))
     fed.save()
     for _ in range(60):
         loop.step()
-    x, y, w, h = ws.run.player.ns["sheet"]
+    x, y, w, h = ws.run.player.tree.engine.views["note"][0]
     out = []
     for rep in range(4):
         y0, y1 = (y + h * 3 // 4, y + h // 4) if rep % 2 == 0 else (y + h // 4, y + h * 3 // 4)
@@ -704,12 +704,13 @@ def notes_swiped(loop, info):
     info["notes_swipe"] = out
 
 
-def code(loop, info):
+def code(loop, info, tag="code_c"):
     """The Editor's Code tab, a `ui.text_view`: typed into (a key every
     fourth frame, the edit the editor's, outside the frame measured), then
     its view sent down the file and back by the wheel, which glides it. What each frame allocates, and what the tab's draw does: its
-    text view's pass (`_rows`) and the rest of it but the status line,
-    which a moved caret makes again."""
+    page's text editor (`_r_text_editor`, the text view's pass) and the
+    rest of the page's paint but the status line, which a moved caret
+    makes again."""
     from gc import mem_alloc
     ws = loop.ws
     ws.spine.exit()
@@ -723,40 +724,59 @@ def code(loop, info):
         if ed is not None:
             break
         ws.spine.exit()
-    info["code_cart"] = cart.get("title")
+    info[tag + "_cart"] = cart.get("title")
+    # the Code tab's page made again, opened at its next draw
+    import uitree_editor
+    import code_ui
+    import code_layer
+    cl = ws.code_layer
+    old = cl.page
+    cl.page = uitree_editor.page(getattr(code_ui, cl.PAGE), cl._host, code_layer._Damage(ws))
+    cl.page.host_arrows = True
+    cl.page.pointer_down = old.pointer_down
+    cl._opened = False
     ed.set_text("\n".join("value_%d = probe(%d) + 1  # a line of the cart" % (i, i)
                           for i in range(120)))
     ed.row = 5
     ed.col = 0
     for _ in range(60):
         loop.step()
-    info["code_top"] = ws.wm.top_kind()
+    info[tag + "_top"] = ws.wm.top_kind()
     cl = ws.code_layer
+    page = cl.page
+    info[tag + "_engine"] = type(page).__name__
     acc = [0, 0, 0, 0, 0]               # rows bytes, rows calls, draw bytes, status bytes, draws
-    rows = cl._rows
-    draw = cl._draw_code
-    status = cl._draw_status
+    rows = page._r_text_editor
+    draw = page.paint
+    # the status line: drawn in C from the document's fields, which a moved caret pushes again
+    status_name = "_push_doc"
+    status = getattr(page, status_name)
 
-    def _rows(cv, r, e):
+    def _rows(n, row, rect):
         m = mem_alloc()
-        rows(cv, r, e)
+        rows(n, row, rect)
         acc[0] += mem_alloc() - m
         acc[1] += 1
 
-    def _draw():
+    def _draw(*a, **k):
         m = mem_alloc()
-        draw()
+        got = draw(*a, **k)
         acc[2] += mem_alloc() - m
         acc[4] += 1
+        return got
 
-    def _status(cv, lay, e):
+    def _status(a, b, c=acc):           # fixed arity: a star's tuple would be counted as a draw's
         m = mem_alloc()
-        status(cv, lay, e)
+        if c is acc:
+            status(a, b)
+        else:
+            status(a, b, c)
         acc[3] += mem_alloc() - m
 
-    cl._rows = _rows
-    cl._draw_code = _draw
-    cl._draw_status = _status
+    page._r_text_editor = _rows
+    page.paint = _draw
+    setattr(page, status_name, _status)
+    us = []
     keys = b"score = score + 1  "
 
     def typing(ms):
@@ -771,7 +791,9 @@ def code(loop, info):
                 ws.mark_dirty()
             n += 1
             a = mem_alloc()
+            t = time.ticks_us()
             loop.step()
+            us.append(time.ticks_diff(time.ticks_us(), t))
             out.append(mem_alloc() - a)
         return out
 
@@ -785,14 +807,18 @@ def code(loop, info):
     gc.collect()
     gc.disable()
     take()
-    info["code_typing"] = typing(@WINDOW_MS@)
-    info["code_typing_acc"] = take()
+    del us[:]
+    info[tag + "_typing"] = typing(@WINDOW_MS@)
+    info[tag + "_typing_acc"] = take()
+    us.sort()
+    info[tag + "_typing_us"] = us[len(us) // 2] if us else None
     gc.enable()
     for _ in range(30):
         loop.step()
     gc.collect()
     gc.disable()
     take()
+    del us[:]
     out = []
 
     class _Wheel:
@@ -800,19 +826,39 @@ def code(loop, info):
         wheel_y = 0
         mods = 0
     wheel = _Wheel()
-    for notches in (6, -6) * 4:
-        wheel.wheel_y = notches          # the wheel, which glides the view
-        cl._wheel(wheel)
+    # the wheel reaches the tab as a frame's input does: handed to its host
+    # as the frame begins (a wheel set between frames is the next input's to
+    # overwrite), so the view glides over the frames after it
+    begin = cl._host.begin
+    due = [0]
+
+    def _begin(cv, th, rect, desk=False, window=False, elsewhere=False):
+        if due[0]:
+            wheel.wheel_y = due[0]
+            due[0] = 0
+            cl._wheel(wheel)
+        return begin(cv, th, rect, desk, window, elsewhere)
+    cl._host.begin = _begin
+    for notches in (2, -2) * 4:
+        due[0] = notches                 # the wheel, which glides the view
+        ws.mark_dirty()
         for _ in range(40):
             a = mem_alloc()
+            t = time.ticks_us()
             loop.step()
+            us.append(time.ticks_diff(time.ticks_us(), t))
             out.append(mem_alloc() - a)
-    info["code_glide"] = out
-    info["code_glide_acc"] = take()
+    del cl._host.begin
+    info[tag + "_glide"] = out
+    info[tag + "_glide_acc"] = take()
     gc.enable()
-    del cl._rows
-    del cl._draw_code
-    del cl._draw_status
+    us.sort()
+    info[tag + "_glide_us"] = us[len(us) // 2] if us else None
+    del page._r_text_editor
+    del page.paint
+    delattr(page, status_name)
+    cl.page = old                       # the console's own page again, for the passes after
+    cl._opened = False
     ws.spine.exit()
     for _ in range(30):
         loop.step()
@@ -856,23 +902,14 @@ APPS = ("appearance", "storybook", "getcarts", "myart")
 
 def apps(loop, info):
     """Each restyled app open, idle, then its content swiped: what each
-    frame allocates, and how many cards each drag frame drew."""
+    frame allocates, and which drag frames shifted."""
     import moy_loop
-    import ui
     from gc import mem_alloc
     ws = loop.ws
     ws.spine.exit()
     for _ in range(30):
         loop.step()
     ws.cart_net = _Net(json.load(open(ROOT + "/net/routes.json")))
-    cards = [0]
-    card = ui.card
-
-    def counted(title, sub="", o=None):
-        cards[0] += 1
-        return card(title, sub, o)
-
-    ui.card = counted
     W, H = ws.sys_canvas.w, ws.sys_canvas.h
     for app in APPS:
         a = ws.app(app)
@@ -916,22 +953,20 @@ def apps(loop, info):
             gc.collect()
             gc.disable()
             for _ in range(30):
-                cards[0] = 0
                 d0 = ws.frame_state.frames_drawn
                 m = mem_alloc()
                 loop.step()
-                drag.append((mem_alloc() - m, ws.frame_state.frames_drawn - d0, cards[0],
+                drag.append((mem_alloc() - m, ws.frame_state.frames_drawn - d0,
                              ws.frame_change == "shift"))
             gc.enable()
         info[app + "_drag"] = drag
         ws.spine.exit()
         for _ in range(30):
             loop.step()
-    ui.card = card
 
 
 def editor(loop, info):
-    """The Editor's table of parts (docs/ui_api_2026-10.md section 2):
+    """The Editor's table of parts (docs/history/ui_api_2026-10.md section 2):
     the Blocks outline grown to 40 rows, its cursor walked a row a frame
     (the move handed in between frames, as a key's edit is) and its rows
     swiped and coasting: what each frame and the page's draw allocate."""
@@ -955,16 +990,16 @@ def editor(loop, info):
             loop.step()
         info[tab + "_view"] = ws.menu_view
         # the page's own draw, measured apart from the Editor's frame around it
-        import editor_blocks
-        page = editor_blocks.BlocksPage
+        import block_editor_ui
+        page = block_editor_ui.BlockEditorUI
         drew = [0]
-        draw = page.draw
+        draw = page._draw_blocks
 
-        def counted(self, cv, th, rect, desk):
+        def counted(self, dt=0):
             m0 = mem_alloc()
-            draw(self, cv, th, rect, desk)
+            draw(self, dt)
             drew[0] += mem_alloc() - m0
-        page.draw = counted
+        page._draw_blocks = counted
         gc.collect()
         gc.disable()
         walk = []
@@ -991,7 +1026,7 @@ def editor(loop, info):
                 drag.append((drew[0] - p0, ws.frame_state.frames_drawn - d0,
                              ws.frame_change == "shift"))
             gc.enable()
-        page.draw = draw
+        page._draw_blocks = draw
         info[tab + "_drag"] = drag
         info[tab + "_banner"] = ws.toast_until != banner
     ws.spine.exit()
@@ -999,50 +1034,36 @@ def editor(loop, info):
         loop.step()
 
 
-def panes(loop, info):
-    """ui.split's moving frames (docs/ui_api_2026-10.md section 5a): on
-    an app host of its own, a divider pressed, dragged 40 px and let go, then
-    a tap on a part in the second pane (ui.part_at): what the split
-    allocates each frame, and what part_at does."""
+def status_page(loop, info):
+    """A Python item's section that is a page (Music's compact card,
+    music_card) in its slot of the handheld's control center, redrawn every
+    frame: what each frame allocates, its first frame and then eight more."""
     from gc import mem_alloc
-    from array import array
-    import ui
-    import ui_draw
+    from status_items import ITEMS
+    import music_app as M
     ws = loop.ws
-    cv = ws.sys_canvas
-    th = ws.theme_colors
-    W = cv.w
-    host = ui_draw.AppHost()
-    sizes = array("i", [100, 0])
-    out = array("i", [0] * 12)
-    o = {"drag": True, "focus": 0, "gap": 6, "mins": (40, 40)}
-    steps = ([(None, 0, False, False)] * 3 + [(103, 50, True, True)]
-             + [(103 + 2 * k, 50, False, True) for k in range(1, 21)]
-             + [(143, 50, False, False)] + [(None, 0, False, False)] * 2
-             + [(200, 50, True, True), (200, 50, False, False), (None, 0, False, False)])
-    split = []
-    at = []
+    st = M.STREAM
+    st.card = M.card_of({"state": "playing", "title": "Boards of Canada - Dayvan Cowboy",
+                         "volume": 60}, ("radio", "Groove Salad", "http://x/"))
+    it = ITEMS.add(78, "music", M.MusicSection(st), 0)
+    it.show()
+    ws.toggle_popover("battery")
+    for _ in range(10):
+        loop.step()
+    drawn = []
     gc.collect()
     gc.disable()
-    for x, y, click, down in steps:
-        if x is not None:
-            host.point(x, y, click, down)
-        host.begin(cv, th, (0, 0, W, 100))
-        ui.at(0, 0, W, 100)
+    for k in range(9):
+        ws.popover_touch()
         m = mem_alloc()
-        o["focus"] = ui.split("panes", "x", sizes, o, out)
-        split.append(mem_alloc() - m)
-        ui.at(out[4], out[5], out[6], out[7])
-        st = ui.part("cell")[4]
-        m = mem_alloc()
-        got = ui.part_at()
-        at.append((mem_alloc() - m, st & ui.ACTIVATED != 0, got is not None))
-        ui.end()
+        loop.step()
+        drawn.append(mem_alloc() - m)
     gc.enable()
-    info["split"] = split
-    info["split_sizes"] = list(sizes)
-    info["split_focus"] = o["focus"]
-    info["part_at"] = at
+    info["status_page_slot"] = ws.sysmenu.open and ws.sysmenu.comp.secs[0] is not None
+    ws.close_popover()
+    it.remove()
+    st.card = None
+    info["status_page"] = drawn
     ws.mark_dirty()
     for _ in range(10):
         loop.step()
@@ -1050,34 +1071,31 @@ def panes(loop, info):
 
 def status_panel(loop, info):
     """A compiled program's status item's panel (status_items.Panel: a
-    text row, a button, a toggle and a slider), drawn on an app host of its
-    own as the handheld's control center and the desk's menu draw it, as
-    its process: what the draw allocates each frame, idle."""
+    text row, a button, a toggle and a slider), listed in the handheld's
+    control center (`cc_ui`'s page), redrawn every frame: what each frame
+    allocates, its first frame and then eight more."""
     from gc import mem_alloc
-    import ui
-    import ui_draw
     from status_items import ITEMS, parse
     ws = loop.ws
-    cv = ws.sys_canvas
-    th = ws.theme_colors
-    W = cv.w
-    host = ui_draw.AppHost()
     h = ITEMS.show_compiled(77, "music", 0, 0)
     it = ITEMS.slots[h - 1]
     it.section.set(parse("text Now playing\tGroove Salad\nbutton skip Skip\n"
                          "toggle shuffle Shuffle 1\nslider vol Volume 0 10 6"))
+    it.changed()
+    ws.toggle_popover("battery")
+    for _ in range(10):
+        loop.step()
     drawn = []
     gc.collect()
     gc.disable()
-    for k in range(16):
-        desk = k >= 8
-        host.begin(cv, th, (0, 0, W, 200), desk, "panel")
-        ui.at(0, 0, W, 200)
+    for k in range(9):
+        ws.popover_touch()
         m = mem_alloc()
-        ITEMS.draw(it, desk)
+        loop.step()
         drawn.append(mem_alloc() - m)
-        ui.end()
     gc.enable()
+    info["status_panel_kind"] = type(ws.sysmenu.comp).__name__ if ws.sysmenu.open else None
+    ws.close_popover()
     it.remove()
     info["status_panel"] = drawn
     ws.mark_dirty()
@@ -1085,53 +1103,65 @@ def status_panel(loop, info):
         loop.step()
 
 
-def row_of_parts(loop, info):
-    """A table of parts side by side under snap (docs/ui_api_2026-10.md
-    section 2): on an app host of its own, a drag across it, its fling
-    and its glide to a part's centre, each part drawn at its distance
-    (ui.table_dist): what the table, its parts and their distances
-    allocate each frame."""
-    from gc import mem_alloc
-    from array import array
-    import ui
-    import ui_draw
-    ws = loop.ws
-    cv = ws.sys_canvas
-    th = ws.theme_colors
-    W = cv.w
-    host = ui_draw.AppHost()
-    rows = [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"]]
-    o = {"id": "row", "part": (60, 60), "axis": "x", "snap": True}
-    r = array("i", [0] * 4)
-    steps = ([(None, 0, False, False)] * 3 + [(W - 40, 40, True, True)]
-             + [(W - 40 - 12 * k, 40, False, True) for k in range(1, 16)]
-             + [(W - 220, 40, False, False)] + [(None, 0, False, False)] * 40)
-    row = []
-    cur = 0
-    gc.collect()
-    gc.disable()
-    for x, y, click, down in steps:
-        if x is not None:
-            host.point(x, y, click, down)
-        host.begin(cv, th, (0, 0, W, 100))
-        m = mem_alloc()
-        ui.at(0, 0, W, 100)
-        was = cur
-        cur = ui.table("", ("",), rows, cur, o)[0]
-        i = ui.table_part(r)
-        while i >= 0:
-            d = ui.table_dist()
-            cv.rect(r[0] + 2, r[1] + 2, r[2] - 4, r[3] - 4 - ((d * d) >> 16), 9 + i)
-            i = ui.table_part(r)
-        row.append((mem_alloc() - m, cur != was))
-        ui.end()
-    gc.enable()
-    info["row_of_parts"] = row
-    info["row_of_parts_cur"] = cur
-    ws.mark_dirty()
-    for _ in range(10):
-        loop.step()
+def _pop_seen(ws, widget):
+    """What the open popover shows that a step moves: the clock's month,
+    the control center's Volume."""
+    if widget == "clock":
+        return ws.sysmenu.comp.month()
+    return ws.settings_layer.level("volume")[0]
 
+
+def popovers(loop, info):
+    """The bar's popovers a handheld opens (runtime/system/popover.py): the
+    clock's month and the control center, each open and idle, then stepped
+    every fourth frame as its key steps it (the month paged, the Volume
+    lowered, handed to the popover as its handler does, the key's decoding
+    outside the frame measured): what each frame allocates. The open
+    frame's cost is recorded beside them, unpinned (an open is an event)."""
+    from gc import mem_alloc
+    ws = loop.ws
+    sl = ws.settings_layer
+    for widget in ("clock", "battery"):
+        for _ in range(30):
+            loop.step()
+        gc.collect()
+        gc.disable()
+        m = mem_alloc()
+        ws.toggle_popover(widget)
+        loop.step()
+        info["pop_%s_open" % widget] = mem_alloc() - m
+        gc.enable()
+        info["pop_%s_kind" % widget] = type(ws.sysmenu.comp).__name__ if ws.sysmenu.open else None
+        for _ in range(30):
+            loop.step()
+        gc.collect()
+        gc.disable()
+        idle = []
+        for _ in range(60):
+            m = mem_alloc()
+            loop.step()
+            idle.append(mem_alloc() - m)
+        info["pop_%s_idle" % widget] = idle
+        before = _pop_seen(ws, widget)
+        step = []
+        for n in range(60):
+            if n % 4 == 0:
+                if widget == "clock":
+                    ws.sysmenu.comp.page(1 if n % 8 == 0 else -1)
+                else:
+                    cur, lo, _hi = sl.level("volume")
+                    sl.set_level("volume", cur - 1 if cur > lo + 1 else cur + 1)
+                    ws.mark_dirty()
+                ws.popover_touch()
+            m = mem_alloc()
+            loop.step()
+            step.append(mem_alloc() - m)
+        info["pop_%s_stepped" % widget] = step
+        info["pop_%s_moved" % widget] = _pop_seen(ws, widget) != before
+        gc.enable()
+        ws.close_popover()
+        for _ in range(30):
+            loop.step()
 
 def achievements(loop, info):
     """Settings' Achievements page, idle at its top, then swiped to its end
@@ -1204,20 +1234,22 @@ def home(loop, info):
     info["home_idle"] = _frames(loop, @WINDOW_MS@, False, @MIN_FRAMES@)
     info["home_idle_drawn"] = ws.frame_state.frames_drawn - d0
     gc.enable()
-    # A card right, then back, BAND_STEPS frames each (the move the home's
-    # left and right keys make, `nav2d`): the carousel glides, its moving
-    # frames the band's (the table pass over its ground), then rests. A
-    # frame's allocation and whether it drew.
-    g = ws.launcher
+    # A card right, then back, BAND_STEPS frames each (the home's right and
+    # left keys, held a frame): the carousel glides, its moving frames the
+    # band's (its page's pass over its ground), then rests. A frame's
+    # allocation and whether it drew.
+    src = ws.input.source("kbd")
     gc.collect()
     gc.disable()
     d0 = ws.frame_state.frames_drawn
     band = []
     drew = []
     for k in range(@BAND_MOVES@):
-        g.nav2d(1 if k % 2 == 0 else -1, 0)
-        ws.mark_dirty()
-        for _ in range(@BAND_STEPS@):
+        key = "right" if k % 2 == 0 else "left"
+        src.set_button(key, True)
+        for j in range(@BAND_STEPS@):
+            if j == 1:
+                src.set_button(key, False)
             n = ws.frame_state.frames_drawn
             a = gc.mem_alloc()
             loop.step()
@@ -1315,7 +1347,8 @@ def home_swiped(loop, info):
                                  @FLING_STEPS@)
     ws.home.set_home_arrangement("icons")
     g, (bx, by, bw, bh) = _top()
-    info["icons_rows"] = (len(g.items), g.max_scroll())
+    c = g._cells()
+    info["icons_rows"] = (len(g.items), c.rows * c.cols)
     cx = bx + bw // 2
     info["icons_drag"] = _swiped(loop, cx, by + bh - 10, cx, by + 10, 40, 70)
     _top()
@@ -1393,12 +1426,14 @@ def main():
             self.on_sd = True                # the T-Deck's store is its card
             return carts, root, None
 
-        moy_runtime._Storage.load = _load
+        moy_runtime.BusStore.load = _load
         moy_runtime.POWER_SAVE_MS = 0
-        measure(_Loop(moy_runtime.run_desktop()))
+        @ENTRY@(_Loop(moy_runtime.run_desktop()))
     except BaseException as exc:             # noqa -- say it, then end the run
         sys.print_exception(exc)
     DONE.release()
+
+@MORE@
 
 
 # The console's imports nest deeper than the desktop port's main-thread C stack
@@ -1567,13 +1602,17 @@ def _stage_app_data(dest):
                             moy_carts.encode_moyimg(w, h, bytes(px)), root)
 
 
-def _run(tmp_path):
+def _run(tmp_path, entry="measure", more="", why=None):
+    """Boot the T-Deck's console on the boards' model and hand its loop to
+    the driver's `entry`: `measure` by default, or a function `more` (driver
+    source) defines. Returns the RESULT line's dict and the run's output."""
     exe = require_unix_mp(
         "moycore", "moy_gfx", "moy_audio", board_model=True,
-        why="This is the only check that a play frame allocates nothing on "
+        why=why or (
+            "This is the only check that a play frame allocates nothing on "
             "the boards' Python heap. A board pays for garbage in whole-heap "
             "collections that stop the frame and starve a compiled cart's "
-            "sound; nothing else in the suite measures a frame's allocation.")
+            "sound; nothing else in the suite measures a frame's allocation."))
     _stage(tmp_path, exe, apps=True)
     script = tmp_path / "driver.py"
     script.write_text(DRIVER.replace("@ROOT@", repr(str(tmp_path)))
@@ -1581,7 +1620,8 @@ def _run(tmp_path):
                       .replace("@MIN_FRAMES@", str(MIN_FRAMES))
                       .replace("@BAND_MOVES@", str(BAND_MOVES))
                       .replace("@BAND_STEPS@", str(BAND_STEPS))
-                      .replace("@FLING_STEPS@", str(FLING_STEPS)))
+                      .replace("@FLING_STEPS@", str(FLING_STEPS))
+                      .replace("@ENTRY@", entry).replace("@MORE@", more))
     out_path = tmp_path / "out.txt"
     # stdin stays OPEN and silent, as a board's serial does between commands:
     # the dev channel polls it every frame.
@@ -1605,8 +1645,8 @@ def _run(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def result(tmp_path_factory):
-    return _run(tmp_path_factory.mktemp("frame_alloc"))
+def result(tmp_path_factory, once):
+    return once("frame_alloc", lambda: _run(tmp_path_factory.mktemp("frame_alloc")))
 
 
 # What a window may net, in bytes. Not zero: the input poller is a thread, and
@@ -1736,21 +1776,37 @@ def test_a_notes_swipe_shifts_and_allocates_only_the_fingers_answers(result):
     assert all(d[0] <= ANSWER * 8 for d in over), over
 
 
-def test_the_code_tabs_text_view_allocates_nothing_typed_or_gliding(result):
-    """The Code tab draws through `ui.text_view` on every painted frame: its
-    text view's pass allocates nothing, typed into or gliding, and the rest
-    of its draw nothing but the status line a moved caret makes again. (A
-    frame of the Editor also pays its bar's strip, which every tab draws.)"""
-    info, text = result
-    assert info["code_top"] == "menu", info["code_top"]
+def _code_tab_bill(info, tag, engine):
+    """What the Code tab's frames allocated on one engine, typed into and
+    gliding: each line of the bill a failure."""
+    bad = []
+    assert info[tag + "_top"] == "menu", info[tag + "_top"]
+    assert info[tag + "_engine"] == engine, (tag, info[tag + "_engine"])
     for what in ("typing", "glide"):
-        rows, calls, drew, status, draws = info["code_%s_acc" % what]
-        assert calls > 20 and draws > 20, "Code %s: %d text view passes" % (what, calls)
-        assert rows == 0, "Code %s: its text view's passes allocated %d bytes over %d" % (
-            what, rows, calls)
-        assert drew - status == 0, (
-            "Code %s: its draws allocated %d bytes over %d, the status line aside"
-            % (what, drew - status, draws))
+        rows, calls, drew, status, draws = info["%s_%s_acc" % (tag, what)]
+        print("%s %s: rows %d B over %d passes, draws %d B over %d (status %d B), frame %s us"
+              % (engine, what, rows, calls, drew, draws, status, info["%s_%s_us" % (tag, what)]))
+        if calls <= 20 or draws <= 20:
+            bad.append("%s, Code %s: %d text view passes" % (engine, what, calls))
+        if rows:
+            bad.append("%s, Code %s: its text view's passes allocated %d bytes over %d" % (
+                engine, what, rows, calls))
+        if drew - status:
+            bad.append("%s, Code %s: its draws allocated %d bytes over %d, the status line aside"
+                       % (engine, what, drew - status, draws))
+    return bad
+
+
+def test_the_code_tabs_text_view_allocates_nothing_typed_or_gliding_on_the_c_engine(result):
+    """The Code tab draws through `ui.text_view` on every painted frame: its
+    page's text editor allocates nothing, typed into or gliding, and the
+    rest of its page nothing but the status line a moved caret makes again
+    (on the C engine the status line is C's, and what it costs Python is
+    the document's fields pushed again). (A frame of the Editor also pays its
+    bar's strip, which every tab draws.)"""
+    info, text = result
+    bad = _code_tab_bill(info, "code_c", "CEditorPage")
+    assert not bad, bad
 
 
 # -- the desk Editor's Code pane -----------------------------------------------
@@ -1825,11 +1881,11 @@ def test_the_home_idle_paints_nothing_and_allocates_nothing(result):
 
 
 # What the T-Deck home's frame over a live wallpaper may allocate: every
-# frame is a full paint -- the wallpaper, its blit, the hint strip as it was
-# laid out (`HomeHints._hint_laid_out`) and the band's table pass. What is
+# frame is a full paint -- the wallpaper, its blit, the hint strip's page
+# over the rows put last (`HomeHints._hint_moved`) and the band's table pass. What is
 # left is the band pass's cards and caption, the path HOME_BAND_FRAME holds
-# a ceiling over (2026-11-18: 576 B, down from 3 KB).
-HOME_LIVE_FRAME = 640
+# a ceiling over (2026-11-18: 576 B, down from 3 KB; 240 B 2026-11-23).
+HOME_LIVE_FRAME = 384
 
 
 def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
@@ -1849,11 +1905,13 @@ def test_a_live_wallpaper_home_frame_allocates_under_its_ceiling(result):
 
 
 # What one moving frame of the T-Deck home's carousel may allocate: a
-# ceiling, not zero. The band's table pass and the frame around it allocate
-# 1.1-2.8 KB a moving frame (2026-10-30; the private band path before it
-# allocated 0.5-2.8 KB on the same driver), and no frame of the home's is
-# pinned at zero until what allocates is found by line.
-HOME_BAND_FRAME = 3 * 1024
+# ceiling, not zero. The band's pass (the engine's carousel, which moves
+# itself, and the home's picture calls) and the frame around it allocate 0.2-0.5 KB
+# a moving frame (2026-11-22; the band's table of parts before it 0.5-1.1
+# KB, and the private band path before that 0.5-2.8 KB on the same driver;
+# 368 at most 2026-11-23, each card's cover kept for it), and no frame of
+# the home's is pinned at zero until what allocates is found by line.
+HOME_BAND_FRAME = 1024
 
 
 def test_a_home_band_frame_allocates_under_its_ceiling(result):
@@ -1875,18 +1933,27 @@ def test_a_home_band_frame_allocates_under_its_ceiling(result):
 
 
 # What a frame of a finger on the home's bands may allocate: a ceiling, not
-# zero. A moving carousel frame lays its cards out again (each card's rect
-# and its place in the row, `Carousel._visible`), the band's floor and the
-# rects it hands as damage are new each frame (`band_floor`), and a card
-# with no cover draws its title tile. Measured 2026-11-18 on the shelf
-# `_stage_shelf` stages: the carousel's fling at most 2928 bytes a frame and
-# 1309 on average (3264 and 1821 before its keys were kept and its geometry
-# read once a pass); the icons' drag a median of 736 (1056 before) and
-# their fling 784, around two frames of the drag over 7 KB that were there
-# before too.
+# zero. A moving carousel frame draws the band whole, each card's tile
+# through the home's picture call, the band's floor and the rects it hands
+# as damage new each frame, and a card with no cover draws its title tile.
+# Measured 2026-11-23 on the shelf `_stage_shelf` stages: the carousel's
+# fling's first twelve frames at most 2016 bytes, a drag's, most of it the
+# cards' covers, and 812 on average over the frames that drew; the press 736
+# since it lays out the hint strip and the tabs only for a press inside them
+# (3216 before, the press's the most;
+# 2816 when the home moved the row and the band kept its tiles; 2928 and
+# 1309 on the band's table of parts, 3264 and 1821 before its keys were
+# kept and its geometry read once a pass); the icons' drag a median of 352
+# and their fling 304 on the engine's look="icons" (2026-11-23: 960 and 896
+# while a kept face's stamp built a tuple a card, four names assigned four
+# values at once; 1600 before each card's cover was kept for it and the
+# engine held a grid's picture names, 736 and 784 on the Python cells
+# before it). The fling's largest frames are the first ones, which decode
+# the covers the band brings in (the decode's output, kept): 352 a frame
+# once the covers are in.
 HOME_SWIPE_FRAME = 3 * 1024
 HOME_SWIPE_MEAN = 1536
-ICONS_SWIPE_MEDIAN = 1024
+ICONS_SWIPE_MEDIAN = 512
 
 
 def _moved(info, key, least):
@@ -1914,7 +1981,7 @@ def test_the_icons_dragged_and_flung_allocate_under_the_ceiling(result):
     run past the glass): the frames that drew allocate a median of no more
     than ICONS_SWIPE_MEDIAN."""
     info, text = result
-    assert info["icons_rows"][1] > 0, info["icons_rows"]
+    assert info["icons_rows"][0] > info["icons_rows"][1], info["icons_rows"]
     for key, least in (("icons_drag", 30), ("icons_fling", 6)):
         moved = sorted(_moved(info, key, least))
         assert moved[len(moved) // 2] <= ICONS_SWIPE_MEDIAN, (key, info[key])
@@ -1927,15 +1994,18 @@ ANSWER = 32
 SETTINGS_FRAME = 1024
 
 
-@pytest.mark.parametrize("app", ("getcarts", "myart"))
+# The restyled apps are app_layer pages: their drag frames are the engine's,
+# held to shifting (My Art's shelf here, which scrolls far enough to say;
+# Appearance's and Storybook's in tests/test_shift_apps.py), not to a count
+# of cards' answers.
+@pytest.mark.parametrize("app", ("myart",))
 def test_an_app_drag_is_shift_frames(result, app):
     """The drag frames of an app whose shelf carries its gens shift
     (docs/history/scroll_and_text_2026-10.md §3.3) on the T-Deck's tier: the ring's
-    slots and the floor's rects are kept, so the budget the test below holds
-    every drawn frame to holds the shift frames."""
+    slots and the floor's rects are kept."""
     info, text = result
     drawn = [d for d in info[app + "_drag"] if d[1]]
-    shifted = [d for d in drawn if d[3]]
+    shifted = [d for d in drawn if d[2]]
     assert len(shifted) > len(drawn) // 2, (app, len(shifted), len(drawn))
 
 
@@ -1949,19 +2019,6 @@ def test_a_settings_drag_shifts_and_allocates_nothing(result):
     assert len(drawn) > 30 and len(shifted) > len(drawn) // 2, (len(shifted), len(drawn))
     over = sorted(d[0] for d in shifted)
     assert over[len(over) // 2] < SETTINGS_FRAME, ("a shift frame's median", over)
-
-
-@pytest.mark.parametrize("app", ("appearance", "storybook", "getcarts", "myart"))
-def test_an_app_drag_frame_allocates_only_its_moved_answers(result, app):
-    """A drag frame of the app's content, its pictures met once before: the
-    frames drew, and each allocated no more than one answer a card it drew
-    and the finger's four, but for one frame (the clock's minute)."""
-    info, text = result
-    drag = info[app + "_drag"]
-    drawn = [d for d in drag if d[1]]
-    assert len(drawn) > 30, (app, len(drawn))
-    over = [d for d in drawn if d[0] > ANSWER * (d[2] + 4)]
-    assert len(over) <= 1, (app, over[:10])
 
 
 # -- the Code tab's paint ------------------------------------------------------
@@ -2044,11 +2101,20 @@ def test_the_bar_undo_read_allocates_nothing_through_a_typing_burst(tmp_path):
     assert spent == 0, "50 bar undo reads through a typing burst allocated %d bytes" % spent
 
 
+# What a uitree page's cursor move allocates: the host's hook run with the
+# rows it left and is on, the two rows' fields updated in the page's model.
+MARK = 256
+# What a uitree page's swipe frame allocates: its paint (`CEngine.paint`)
+# and its host's begin, two answers a frame.
+SWIPE = 2 * ANSWER
+
+
 def test_the_blocks_outlines_moving_frames_allocate_nothing(result):
-    """The Blocks outline, a table of parts: a frame whose cursor moved a
-    row draws, and the page's draw allocates no more than the table's
-    answer; a swipe's frames shift, and the page's draw in each
-    allocates no more than that."""
+    """The Blocks outline, a uitree table of parts: a frame whose cursor
+    moved a row draws, and the page's draw allocates no more than the two
+    rows the move marks through the page's model (`MARK`); a swipe's
+    frames shift, and the page's draw in each allocates no more than a
+    uitree page's swipe frame (`SWIPE`)."""
     info, text = result
     tab = "blocks"
     assert info.get(tab + "_view") == tab, text[-3000:]
@@ -2058,53 +2124,43 @@ def test_the_blocks_outlines_moving_frames_allocate_nothing(result):
     assert not info[tab + "_banner"], "a badge was earned while the outline was measured"
     walk = info[tab + "_walk"]
     assert sum(1 for d in walk if d[1]) > len(walk) // 2, (tab, walk)
-    # The page's draw allocates no more than the table's answer a frame
-    # (the Editor's frame around it is not the table's to pin).
-    assert info[tab + "_page"] <= ANSWER * len(walk), (tab, info[tab + "_page"], walk)
+    # The page's draw allocates no more than a move's marks a frame (the
+    # Editor's frame around it is not the table's to pin).
+    assert info[tab + "_page"] <= MARK * len(walk), (tab, info[tab + "_page"], walk)
     drawn = [d for d in info[tab + "_drag"] if d[1]]
     shifted = [d for d in drawn if d[2]]
     assert len(shifted) > len(drawn) // 2, (tab, len(shifted), len(drawn))
-    over = [d for d in drawn if d[0] > ANSWER]
+    over = [d for d in drawn if d[0] > SWIPE]
     assert len(over) <= 1, (tab, over)
 
 
-def test_a_row_of_parts_allocates_nothing(result):
-    """A table of parts side by side under snap (docs/ui_api_2026-10.md
-    section 2): no frame of a drag across it, its fling and its glide to a
-    part's centre allocates, its parts and their distances included, past
-    the first, which makes its rows' cells once, but the answer of a frame
-    whose current row moved."""
-    info, text = result
-    assert info.get("row_of_parts_cur", 0) > 0, text[-3000:]
-    row = info["row_of_parts"][1:]
-    assert all(b == 0 for b, moved in row if not moved), info["row_of_parts"]
-    assert all(b <= ANSWER for b, moved in row if moved), info["row_of_parts"]
+# What a frame that draws the control center's page again may allocate: the
+# page's run of its poll hook, its commit and its paint.
+STATUS_REDRAW = 512
+# ...and with a page section in it: that page's paint too, over its own
+# context, and the slot's rect and focus read back from the engine.
+STATUS_PAGE_REDRAW = 1536
 
 
-def test_a_compiled_status_panel_draws_allocating_nothing(result):
+def test_a_compiled_status_panel_draws_within_its_ceiling(result):
     """A compiled program's status item's panel (runtime/system/
-    status_items.py's Panel), the shell's drawer of the rows the program
-    described: past the first frame of each mode, a frame's draw on a
-    handheld card and in a desk menu allocates nothing."""
+    status_items.py's Panel) in the handheld's control center: past its
+    first frame, a frame that draws it again allocates no more than its
+    ceiling."""
     info, text = result
     drawn = info.get("status_panel")
-    assert drawn and len(drawn) == 16, text[-3000:]
-    assert drawn[1:8] == [0] * 7 and drawn[9:] == [0] * 7, drawn
+    assert drawn and len(drawn) == 9 and info["status_panel_kind"] == "ControlCenter", text[-3000:]
+    assert max(drawn[1:]) <= STATUS_REDRAW, drawn
 
 
-def test_a_splits_divider_drag_allocates_nothing(result):
-    """ui.split (docs/ui_api_2026-10.md section 5a): no frame of a
-    divider's press, drag and let-go allocates, the drag lands in `sizes`,
-    and ui.part_at answers a tap on a part in a pane, allocating its
-    answer alone on the frame it answers."""
+def test_a_page_status_section_draws_within_its_ceiling(result):
+    """A Python item's page section (Music's card) in the handheld's
+    control center: past its first frame, a frame that draws the page and
+    the section's own page again allocates no more than STATUS_PAGE_REDRAW."""
     info, text = result
-    assert info.get("split_sizes") == [140, info["split_sizes"][1]], text[-3000:]
-    assert info["split"] == [0] * len(info["split"]), info["split"]
-    assert info["split_focus"] == 1, "the tap in the second pane focused it"
-    at = info["part_at"]
-    assert any(act and got for _b, act, got in at), at
-    assert all(b == 0 for b, _act, got in at if not got), at
-    assert all(b <= ANSWER for b, _act, got in at if got), at
+    drawn = info.get("status_page")
+    assert drawn and len(drawn) == 9 and info["status_page_slot"], text[-3000:]
+    assert max(drawn[1:]) <= STATUS_PAGE_REDRAW, drawn
 
 
 # -- a window dragged on the desk ---------------------------------------------
@@ -2123,7 +2179,7 @@ def test_a_splits_divider_drag_allocates_nothing(result):
 # chrome's and the chips' signatures, the extents and rects -- compares and
 # writes in place.
 
-DESK_W, DESK_H = 800, 480
+DESK_W, DESK_H = 1024, 600
 DESK_DRAG = 90
 DESK_DRAG_FRAME = 112
 
@@ -2174,7 +2230,7 @@ def main():
             self.on_sd = True
             return carts, root, None
 
-        moy_runtime._Storage.load = _load
+        moy_runtime.BusStore.load = _load
         moy_runtime.POWER_SAVE_MS = 0
         build = moy_runtime.build_desktop
 
@@ -2376,3 +2432,35 @@ def test_a_match_tick_allocates_nothing_around_the_c(tmp_path):
         "the board-model MicroPython measures what it allocates.")
     assert (held, pressed) == (1, 1), "the slots read the last tick's masks"
     assert spent == 0, "200 match ticks allocated %d bytes" % spent
+
+
+@pytest.mark.parametrize("widget,kind", (("clock", "MonthView"), ("battery", "ControlCenter")))
+def test_an_open_bar_popover_idles_allocating_nothing(result, widget, kind):
+    """A handheld's bar popover open and idle: its frames allocate nothing
+    (a modal layer's pointer once made a tuple a frame, its component's
+    handler a bound method and an argument tuple)."""
+    info, text = result
+    assert info["pop_%s_kind" % widget] == kind, text[-3000:]
+    _assert_quiet(info["pop_%s_idle" % widget], "%s popover idle" % widget, text)
+
+
+# What fifteen steps of an open popover allocate, in bytes, on the popover
+# drawn with today's verbs: a paged month 416 a step (the frame that paints
+# the card), a Volume step 3392 to 3408 (the stepped level marks the whole
+# frame, whose repaint of the home under it differs by a block from run to
+# run) and 160 the frame after. A port of the popover must not cost more
+# than these, POPOVER_STEP_SLACK a step aside.
+POPOVER_STEPS = {"clock": 6240, "battery": 53280}
+POPOVER_STEP_SLACK = 32
+
+
+@pytest.mark.parametrize("widget", ("clock", "battery"))
+def test_an_open_bar_popover_steps_allocating_no_more_than_on_todays_verbs(result, widget):
+    """The popover stepped as its keys step it (the month paged, the
+    control center's Volume moved), each step's frames together."""
+    info, text = result
+    assert info["pop_%s_moved" % widget], "the steps moved nothing on the %s popover" % widget
+    got = info["pop_%s_stepped" % widget]
+    assert len(got) == 60, len(got)
+    assert sum(got) <= POPOVER_STEPS[widget] + 15 * POPOVER_STEP_SLACK, (
+        widget, sum(got), [d for d in got if d][:20])

@@ -23,6 +23,8 @@ CONSOLES = {
     "guition_jc3248w535": "MOYBYTE_GUITION_S3",
     "esp32_p4_wifi6_touch_lcd_7b": "MOYBYTE_P4",
     "guition_jc8012p4a1c": "MOYBYTE_GUITION_P4",
+    "elecrow_crowpanel_p4_10_1": "MOYBYTE_ELECROW_P4",
+    "m5stack_cores3_se": "MOYBYTE_CORES3",
 }
 
 # The port's configuration header is the one VM header a driver reads: it
@@ -111,7 +113,7 @@ INPUT_DRIVERS = ("moy_input.c", "moy_input.h", "moy_kbd.c", "moy_touchdev.c", "m
                  "moy_touch.h", "moy_drivers.h", "moy_input_task.c", "moy_hid.c", "moy_hid.h",
                  "moy_ble_task.c", "moy_ble.h", "moy_event.h", "moy_edge.c", "moy_edge.h",
                  "moy_gatt.c", "moy_gatt.h", "moy_gatt_dev.c", "moy_gatt_task.c", "moy_scan.c", "moy_scan.h",
-                 "moy_midi.c", "moy_midi.h", "moy_midi_dev.c")
+                 "moy_midi.c", "moy_midi.h", "moy_midi_dev.c", "moy_pad3.c")
 
 
 def test_every_input_source_but_the_binding_is_checked():

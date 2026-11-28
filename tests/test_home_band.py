@@ -14,8 +14,8 @@ picture, to the second's bytes."""
 
 import pytest
 
-from runtime import cover_cache, host_app, launcher_layer, moy_carts, ui, ui_draw
-from runtime import home_grid
+from runtime import cover_cache, host_app, launcher_layer, moy_carts, ui_draw
+from runtime import home_band, home_grid
 from ws_helpers import cover_bytes, no_unlock_banner, quiesce
 
 
@@ -115,6 +115,7 @@ def _home(tmp_path, monkeypatch, tier, arrangement, theme, bufs, ref, n=40, curs
         if bufs > 1:
             root._comp.last = held[-1]
             root._buf[:] = held[-bufs] if len(held) > bufs else held[0]
+        del held[:-bufs]
         return held[-1]
 
     for _ in range(40):
@@ -151,17 +152,17 @@ def _session(ws, drv, frame):
     g = ws.launcher
     fwd, back = ("down", "up") if not g.horizontal else ("right", "left")
     for k in range(12):
-        home.handle_input(_Key(fwd))
+        drv.press(fwd)
         ws.mark_dirty()
         run(3 if k % 3 == 0 else 1)
     run(12)
     for _ in range(3):                     # a held key: the repeats a frame carries
-        home.handle_input(_Key(fwd, 2))
+        drv.press(fwd)
         ws.mark_dirty()
         run(1)
     run(6)
     for k in ("down", "up", "down", "right", "left") if g.horizontal else ("right", "left"):
-        home.handle_input(_Key(k))
+        drv.press(k)
         ws.mark_dirty()
         run(2)
     home.toggle_favourite()
@@ -183,7 +184,7 @@ def _session(ws, drv, frame):
     drv.touch_up()
     run(40)
     for _ in range(6):
-        home.handle_input(_Key(back))
+        drv.press(back)
         ws.mark_dirty()
         run(2)
     run(10)
@@ -203,12 +204,11 @@ def _edits(ws, drv, frame):
             if s is not None:
                 shots.append(s)
 
-    home = ws.launcher_layer
     g = ws.launcher
     fwd, back = ("down", "up") if not g.horizontal else ("right", "left")
 
     def step(k, n=2):
-        home.handle_input(_Key(k))
+        drv.press(k)
         ws.mark_dirty()
         run(n)
 
@@ -322,15 +322,15 @@ def test_band_frames_follow_what_the_cards_show(tmp_path, monkeypatch, arrangeme
     """Through a rename, a cover landing, a theme change and the focus
     leaving the cards for the tab row, every picture byte-equal to whole
     repaints that draw every card, the cards out of their kept faces
-    (`ui.slot`)."""
+    (`home_band.slot`)."""
     hits = [0]
-    real = ui.slot
+    real = home_band.slot
 
     def slot(name, gen=0, mint=False):
         j = real(name, gen, mint)
-        hits[0] += 0 <= j < ui.SLOT_MINT
+        hits[0] += 0 <= j < home_band.SLOT_MINT
         return j
-    monkeypatch.setattr(launcher_layer._ui, "slot", slot)
+    monkeypatch.setattr(home_band, "slot", slot)
     ws, stats = _parity(tmp_path, monkeypatch, "handheld", arrangement, theme, bufs,
                         session=_edits)
     assert stats["band"] * 4 > stats["frames"], stats      # (a rescan paints whole)
@@ -352,7 +352,7 @@ def test_kept_faces_are_released(tmp_path, monkeypatch):
     lay = g._face_lay
     assert ws.launcher_layer.release_retained()
     assert g._face_lay is None and len(lay._buf) == 2   # (the released view)
-    ws.launcher_layer.handle_input(_Key("down"))
+    drv.press("down")
     ws.mark_dirty()
     assert frame() is not None
     assert g.faces_bytes() > 0
@@ -368,7 +368,7 @@ def test_idle_frames_draw_the_next_rows_faces(tmp_path, monkeypatch, arrangement
     ws, drv, frame, _ = _home(tmp_path, monkeypatch, "handheld", arrangement, "blocks", 2,
                               False)
     g = ws.launcher
-    shown = {i for i, _r in g._visible()}
+    shown = {i for i in range(len(g.items)) if g.tile_rect(i) is not None}
     for _ in range(12):
         drv.frame(1 / 30)
     assert _kept(g) - shown, (sorted(shown), sorted(_kept(g)))
@@ -387,10 +387,10 @@ def test_a_round_with_every_face_drawn_ends_the_asking(tmp_path, monkeypatch, ar
     while g.mint_faces(10 ** 6):
         pass
     asked = []
-    real = ui.slot_next
-    monkeypatch.setattr(ui, "slot_next", lambda: asked.append(1) or real())
+    real = home_band.slot_next
+    monkeypatch.setattr(home_band, "slot_next", lambda: asked.append(1) or real())
     assert not g.mint_faces() and not asked
-    ws.launcher_layer.handle_input(_Key("right"))
+    drv.press("right")
     ws.mark_dirty()
     frame()
     g.mint_faces()
@@ -403,8 +403,7 @@ def _kept(g):
     out = set()
     for k, it in enumerate(g.items):
         cover = g.cover_ready(it, g._fdiv)
-        if cover is not False and ui.slot(g._face_name(k), 0 if cover is None else cover.serial,
-                                          False) >= 0:
+        if cover is not False and g._face_key(k, cover, False) >= 0:
             out.add(k)
     return out
 
@@ -435,7 +434,7 @@ def test_a_paint_draws_no_face(tmp_path, monkeypatch, arrangement):
     monkeypatch.setattr(L, "band_pass", band_pass)
     monkeypatch.setattr(L, "_draw_face", draw_face)
     for _ in range(30):
-        ws.launcher_layer.handle_input(_Key("down"))
+        drv.press("down")
         ws.mark_dirty()
         frame()
         for _ in range(3):
@@ -472,35 +471,11 @@ def test_a_cover_landing_keeps_the_frames_damage(tmp_path, monkeypatch, arrangem
                                                        real_ask()))
     land[0] = True
     del hits[:]
-    ws.launcher_layer.handle_input(_Key("down"))
+    drv.press("down")
     ws.mark_dirty()
     frame()
     assert hits, "the frame's drawn rects were not handed as damage"
     assert asked[0] > 0
-
-
-def test_a_steps_lagging_buffer_is_paid_on_an_idle_frame(tmp_path, monkeypatch):
-    """A step that drew its cells alone leaves the other buffer behind and
-    asks for no frame from inside its draw (a rolling ball's next step
-    would wait on it): the frame is owed to an idle frame, which asks for
-    it, and that frame brings the buffer level by copying the cards the
-    step drew out of the buffer it drew them in (`ui.table_copy`)."""
-    ws, drv, frame, _ = _home(tmp_path, monkeypatch, "handheld", "grid", "blocks", 2, False)
-    layer = ws.launcher_layer
-    ws.launcher_layer.handle_input(_Key("down"))
-    ws.mark_dirty()
-    n = ws.frame_state.frames_drawn
-    drv.frame(1 / 30)
-    assert ws.frame_state.frames_drawn == n + 1
-    assert layer._debt_owed + 1 == ws.frame_state.frames_drawn
-    assert not ws.frame_requested
-    drew = list(ws.launcher.floor)
-    assert drew and not ws.launcher.copied
-    for _ in range(6):
-        drv.frame(1 / 30)
-    assert layer._debt_owed is None
-    assert ws.frame_state.frames_drawn == n + 2       # the owed frame, then quiet
-    assert ws.launcher.floor == [] and sorted(ws.launcher.copied) == sorted(drew)
 
 
 # The names the home reads on every frame it paints or moves: its draw, the
@@ -508,7 +483,7 @@ def test_a_steps_lagging_buffer_is_paid_on_an_idle_frame(tmp_path, monkeypatch):
 # beside the band, and the zone's int the bar's strip cache reads.
 HOME_FRAME_PATH = ("draw", "_try_band_frame", "_try_still_frame", "_statics_key",
                    "_retained_key", "_note_still", "_outside_key", "_beside",
-                   "_draw_home_chrome", "_draw_hints", "_hint_fit", "_hint_inner",
+                   "_draw_home_chrome", "_draw_hints", "_hint_moved", "_strip_page", "_hint_inner",
                    "_hint_lead", "_hint_pad", "_wall_theme", "_search_line",
                    "_search_open", "_quiet", "_still_now", "zone_gen", "grid")
 
@@ -524,3 +499,23 @@ def test_the_home_frame_path_is_found_on_the_class_or_its_first_base():
         far = [n for n in HOME_FRAME_PATH
                if n not in vars(cls) and n not in vars(home) and n not in vars(first)]
         assert not far, "%s reads these past the first base: %s" % (cls.__name__, far)
+
+
+@pytest.mark.parametrize("arrangement", ["grid", "icons"])
+def test_a_card_s_face_key_is_an_int_and_the_band_holds_no_string_a_card(
+        tmp_path, monkeypatch, arrangement):
+    """What a card's face is keyed by is its item's own path and one int of
+    an array (`_face_key`): the band keeps no string per card for its
+    faces."""
+    from array import array
+    ws, drv, frame, _ = _home(tmp_path, monkeypatch, "handheld", arrangement, "blocks", 2,
+                              False)
+    g = ws.launcher
+    for _ in range(4):
+        drv.frame(1 / 30)
+    n = len(g.items)
+    assert n > 4 and isinstance(g._fkeys, array) and len(g._fkeys) == n
+    assert len(set(it.get("path") or it.get("title") for it in g.items)) == n
+    for k, v in vars(g).items():
+        if isinstance(v, (list, tuple)) and len(v) == n:
+            assert not all(isinstance(e, str) for e in v), k

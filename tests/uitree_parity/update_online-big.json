@@ -1,0 +1,23 @@
+{
+ "surface": "update_online",
+ "config": "big_960x720_fs3_dark",
+ "commit": "cca7d4717",
+ "script": [
+  "k:a",
+  "k:b"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "be8f5dcedc18be33b71f5c9198a01fb368979ad4d6df175fc53142cd8d160b14"
+  ],
+  [
+   "k:a",
+   "47f20de4b859cec9f8accbff85a4bb64b6ede110e3478a45cddc027556359d9e"
+  ],
+  [
+   "k:b",
+   "0e3354bfcd14860ca6091c9a415a42119313cff04960788bfcdef92b3743b5c6"
+  ]
+ ]
+}

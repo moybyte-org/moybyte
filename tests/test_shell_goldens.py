@@ -41,8 +41,8 @@ keeps the matrix a clean product instead of a pile of special cases.
   guition_480x320_fs1_dark the Guition tier (#202): a fullscreen board whose
                            system canvas is NOT the game canvas. Zero host
                            coverage before this file; asserted only in
-                           `tests/test_guition_on_glass.py`, which skips
-                           without the board.
+                           the on-glass suite, which runs only
+                           with the board.
   guition_tapfloor_dark    the SAME Guition tier with its panel DIAGONAL
                            declared (3.5"), which is how a board opts in to
                            the #203 tap-target floor. One axis from the row
@@ -50,22 +50,27 @@ keeps the matrix a clean product instead of a pile of special cases.
                            these two rows together are the proof the mechanism
                            was built for -- the bar, the ≡ menu and the
                            Settings rows grew, and not one glyph did.
-  big_800x480_fs3_dark     font_scale 3. fs=2 renders elsewhere but is never a
+  big_960x720_fs3_dark     font_scale 3. fs=2 renders elsewhere but is never a
                            pinned reference and fs=3 never drew a shell frame
-                           at all (`ui_widgets_2026-08.md` A-m6). 800x480 is
-                           the smallest canvas that gives fs=3 room.
-  p4_1024x600_fs2_windowed the desktop tier: WindowedWM, font_scale 2 (so the
-                           fs=2 rung is pinned here rather than in a config of
-                           its own), plus the desk and a desk-with-one-window,
-                           on the P4's declared 7.0" glass: a desk, laid out
-                           on the desk's metric class (layout_base.CLASSES).
-  p4_1024x600_cs2_fs1_windowed  the P4 AS SHIPPED: the same desk at font
-                           scale 1 and chrome size 1, whose layouts run at the
-                           desk's unit of 2 (the `cs2` of every P4 row's
-                           name). One axis from the row above (font scale).
-  p4_1024x600_fs2_windowed_light  the windowed row in the light variant: the
-                           one place light chrome meets the WM's decorations.
-                           One axis from the windowed row (variant).
+                           at all (`ui_widgets_2026-08.md` A-m6). 960x720 is
+                           the smallest glass that offers fs=3: its room at
+                           the scale is the T-Deck's 320x240
+                           (layout_base.font_scales).
+  p4_1024x600_fs2_dark the P4's declared 7.0" glass at font_scale 2 (so
+                           the fs=2 rung is pinned here rather than in a
+                           config of its own): its 512x300 over the scale is
+                           under the desk's smallest glass
+                           (layout_base.DESK_MIN_WH), so it is no desk and the
+                           windowed tier the board asks for stands down to the
+                           full-screen one on the handheld's metric class.
+  p4_1024x600_cs2_fs1_windowed  the P4 AS SHIPPED: the desktop tier,
+                           WindowedWM, plus the desk and a desk-with-one-window,
+                           at font scale 1 and chrome size 1, whose layouts
+                           run at the desk's unit of 2 (the `cs2` of every P4
+                           row's name), on the desk's metric class
+                           (layout_base.CLASSES).
+  p4_1024x600_fs2_light  the fs2 row in the light variant. One axis
+                           from that row (variant).
   p4_1024x600_cs2_fs1_contrast_light  the same, under the high-contrast seed
                            `contrast` (docs/history/look_2026-10.md step 26c): black
                            on white in the light variant, 2 px outlines, a
@@ -85,13 +90,6 @@ keeps the matrix a clean product instead of a pile of special cases.
                            shipped: Atkinson, the sunflower home, the Bauhaus
                            desk and its per-app tiles. One axis (theme) from
                            each row in the light variant.
-  tdeck_320x240_fs1_parts_day, tdeck_320x240_fs1_parts_night
-                           the public UI API's parts sheet
-                           (docs/history/look_2026-10.md step 12): a system app
-                           (tests/fixtures/ui_parts/parts_app.py) drawing the
-                           Settings and Appearance targets' rows with the
-                           verbs, in the `moy` seed's Day and Night, and only
-                           those surfaces (a config's `plan`).
   tdeck_320x240_fs1_moy_menus, p4_1024x600_cs2_fs1_moy_menus
                            the system menu and the pause menu
                            (docs/history/look_2026-10.md step 25a) in the `moy` seed's
@@ -132,15 +130,13 @@ keeps the matrix a clean product instead of a pile of special cases.
                            system menu; on the T-Deck, console mode's
                            fullscreen container for each -- the calendar page,
                            Settings at the WIFI panel, Settings at VOLUME.
-  p4_1024x600_fs2_desk_popovers
-                           every desk popover at font scale 2, the scale
-                           the P4's desk can run at, over the desk with a
-                           window: the calendar (a five-week month, then a
-                           six-week one, its weeks tightened into the
-                           glass's room), Wi-Fi (the host's networks, then
-                           more than the card holds, scrolling), the
-                           battery's rows, a compiled program's status menu
-                           (four rows, then eight, scrolling) and Music's.
+  p4_1024x600_cs2_fs1_desk_popovers
+                           every desk popover over the desk with a window,
+                           each also at its fullest: the calendar (a
+                           five-week month, then a six-week one), Wi-Fi
+                           (the host's networks, then ten), the battery's
+                           rows, a compiled program's status menu (four
+                           rows, then eight) and Music's.
   tdeck_320x240_fs1_homegrid, p4_1024x600_cs2_fs1_homegrid
                            the home in its GRID arrangement (the layout's
                            `home`, docs/theme_and_shell_2026-11.md §8.10), one
@@ -162,9 +158,15 @@ Everything time-dependent is pinned rather than tolerated (the repo rule:
 dt is INJECTED, never read from a clock -- `ScrollRegion` is the precedent):
 
   * dt is the fixed `_DT`; no surface reads a clock for its own animation.
-  * `bar_layer.clock_text` is bound to a constant. The OS bar prints a live
-    HH:MM, and a minute boundary between two renders is a real flake that has
-    taken CI down before (see `test_responsive_editors._quiesce`).
+  * the wall clock is a constant: `capture` pins `wallclock`'s instant
+    (`_NOW`) for the whole config, from its console's boot on, and every
+    workstation `_build` makes has `bar_layer.clock_text` and `today` bound
+    to constants from its first frame (`_pin_clock`). The OS bar prints a
+    live HH:MM, and a minute boundary between two renders is a real flake
+    that has taken CI down before (see `test_responsive_editors._quiesce`).
+  * what a config's plan leaves in a process-wide app (Music's `STREAM`,
+    the status items) is put back as `_build` starts, so a surface hashes
+    the same whatever ran on the worker before it.
   * every transient overlay is cleared each frame (`_quiesce`): the toast, the
     confetti/egg timers, the achievements list, the system menu, About, the
     notice banner, the FPS/perf HUDs, the cursor.
@@ -257,6 +259,7 @@ REBASELINE_CMD = (
 _DT = 1.0 / 30.0          # the injected frame delta; never a clock
 _MAX_FRAMES = 6           # settle cap -- every surface settles at 2 today
 _CLOCK = "00:00"          # the pinned OS-bar clock text
+_NOW = 1791936000         # the pinned wall clock: _DATE's midnight, UTC
 _COVER_SLICE_UNBOUNDED = 10 ** 9   # ms: build every cover in its own frame
 
 # The cart whose Editor tabs are rendered: a seeded GAME with a sprite sheet
@@ -314,17 +317,6 @@ APP_CARTS = (("notes", "Notes"),)
 # so every surface before it draws the seed set alone.
 MESH_APP = str(Path(__file__).resolve().parent / "fixtures" / "apps" / "moymesh.moy")
 
-# The public UI API's fixture page (docs/ui_api_2026-10.md), the Python app's
-# (tests/test_ui_public.py holds the Lua and compiled ones to its pixels): its
-# config's one surface.
-UI_PAGE = (str(Path(__file__).resolve().parent / "fixtures" / "ui_page" / "page_py.moy"),
-           "UI Page Py")
-
-# The public UI API's parts sheet (docs/history/look_2026-10.md step 12): a system
-# app registered for the `parts` configs, its pages their surfaces.
-PARTS_APP = Path(__file__).resolve().parent / "fixtures" / "ui_parts" / "parts_app.py"
-PARTS_PAGES = ("settings", "appearance")
-
 # The WEB CONSOLE connection screen (#197) is rendered LAST, and with a fake
 # service, for two reasons that are both about not moving the other 87 hashes:
 # injecting `ws.webhost` makes the Settings row appear, and parking the glass
@@ -379,10 +371,14 @@ class _GoldenWebHost:
 _DEFAULT_BARS = [{"edge": "top", "size": 18, "left": ["menu", "chips", "zone"],
                   "right": ["close", "wifi", "battery", "clock"]}]
 
+# The inputs a T-Deck config's console declares (Workstation.use_inputs), as
+# its board does: the hints draw its keyboard's keys.
+TDECK_INPUTS = (("local", "tdeck"),)
+
 CONFIGS = {
     "tdeck_320x240_fs1_dark": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
-        diagonal_in=None, appearance=True),
+        diagonal_in=None, appearance=True, card=True),
     "tdeck_320x240_fs1_light": dict(
         sys_size=None, font_scale=1, windowed=False, variant="light",
         diagonal_in=None, appearance=True),
@@ -392,17 +388,17 @@ CONFIGS = {
     "guition_tapfloor_dark": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5),
-    "big_800x480_fs3_dark": dict(
-        sys_size=(800, 480), font_scale=3, windowed=False, variant="dark",
+    "big_960x720_fs3_dark": dict(
+        sys_size=(960, 720), font_scale=3, windowed=False, variant="dark",
         diagonal_in=None),
-    "p4_1024x600_fs2_windowed": dict(
-        sys_size=(1024, 600), font_scale=2, windowed=True, variant="dark",
+    "p4_1024x600_fs2_dark": dict(
+        sys_size=(1024, 600), font_scale=2, windowed=False, variant="dark",
         diagonal_in=7.0),
     "p4_1024x600_cs2_fs1_windowed": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
-        diagonal_in=7.0, appearance=True),
-    "p4_1024x600_fs2_windowed_light": dict(
-        sys_size=(1024, 600), font_scale=2, windowed=True, variant="light",
+        diagonal_in=7.0, appearance=True, card=True),
+    "p4_1024x600_fs2_light": dict(
+        sys_size=(1024, 600), font_scale=2, windowed=False, variant="light",
         diagonal_in=7.0),
     "p4_1024x600_cs2_fs1_contrast_light": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
@@ -447,8 +443,8 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_popovers": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="popovers"),
-    "p4_1024x600_fs2_desk_popovers": dict(
-        sys_size=(1024, 600), font_scale=2, windowed=True, variant="dark",
+    "p4_1024x600_cs2_fs1_desk_popovers": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="desk_popovers"),
     "tdeck_320x240_fs1_widget_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
@@ -510,15 +506,6 @@ CONFIGS = {
     "guition_p4_1280x800_windowed": dict(
         sys_size=(1280, 800), font_scale=1, windowed=True, variant="dark",
         diagonal_in=10.1),
-    "tdeck_320x240_fs1_parts_day": dict(
-        sys_size=None, font_scale=1, windowed=False, variant="light",
-        diagonal_in=None, theme="moy", plan="parts"),
-    "tdeck_320x240_fs1_parts_night": dict(
-        sys_size=None, font_scale=1, windowed=False, variant="dark",
-        diagonal_in=None, theme="moy", plan="parts"),
-    "tdeck_320x240_fs1_ui_page": dict(
-        sys_size=None, font_scale=1, windowed=False, variant="dark",
-        diagonal_in=None, plan="ui_page"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -533,7 +520,7 @@ _DATE = (2026, 10, 14)    # the pinned calendar day
 
 # The config test_editor_tabs_render_independently sweeps: the largest handheld,
 # where #216 showed.
-_INDEPENDENCE_CONFIG = "big_800x480_fs3_dark"
+_INDEPENDENCE_CONFIG = "big_960x720_fs3_dark"
 
 
 def _axes(cfg):
@@ -583,9 +570,13 @@ def _quiesce(ws):
         ws.about = False
     ws.notice_up = None
     ws._notice_until = 0
-    # The bar prints a live HH:MM. Bind the accessor -- pinning the clock's
-    # cache does NOT work (bar_layer reads the clock again once its hold runs
-    # out, so a sentinel only forces a recompute).
+    _pin_clock(ws)
+
+
+def _pin_clock(ws):
+    """The bar's HH:MM and day as constants. Bind the accessors -- pinning
+    the clock's cache does NOT work (bar_layer reads the clock again once its
+    hold runs out, so a sentinel only forces a recompute)."""
     ws.bar_layer.clock_text = lambda: _CLOCK
     ws.bar_layer.today = lambda: _DATE
 
@@ -643,16 +634,19 @@ def _build(cfg, carts_dir):
     music_app.STREAM._end()             # nor what Music played
     music_app.STREAM.face = None
     music_app.STREAM.stations = music_app.STATIONS
+    music_app.STREAM.section = None     # nor the last console's section and app
+    music_app.STREAM.on_change = None
+    music_app.STREAM.tick = 0           # nor how far a connecting pulse had run
     for it in ITEMS.slots:              # no app's status item outlives its config
         if it.pid:
             ITEMS._free(it)
-    if cfg.get("plan") == "ui_page":
-        host_app.moy_carts.ensure_dirs(str(carts_dir))
-        shutil.copytree(UI_PAGE[0], os.path.join(str(carts_dir), os.path.basename(UI_PAGE[0])))
     ws = host_app.build_workstation(
         str(carts_dir), sys_size=cfg["sys_size"],
         font_scale=cfg["font_scale"], windowed=cfg["windowed"],
         panel_diagonal_in=cfg["diagonal_in"])
+    _pin_clock(ws)
+    if cfg["sys_size"] is None:
+        ws.use_inputs(TDECK_INPUTS)     # the T-Deck's canvas, its keyboard's keys
     pick_layout(ws, cfg)
     theme = cfg.get("theme", ws.look.theme_name)
     if cfg.get("render", 1) != 1:
@@ -705,10 +699,6 @@ def _surface_plan(ws, cfg):
         return _widget_page_plan(ws)
     if cfg.get("plan") == "home":
         return _home_plan(ws, cfg)
-    if cfg.get("plan") == "ui_page":
-        return [("ui_page", lambda: open_cart(ws, UI_PAGE[1]))]
-    if cfg.get("plan") == "parts":
-        return _parts_plan(ws)
     if cfg.get("plan") == "menus":
         return _menus_plan(ws, cfg)
     if cfg.get("plan") == "procs":
@@ -759,10 +749,7 @@ def _surface_plan(ws, cfg):
         ws.settings_layer.open_page("licences")
 
     def licence():
-        page = ws.settings_layer.licences
-        page._parts()
-        page.entry = page._ids["MicroPython"]
-        page._focus = "MicroPython"
+        ws.settings_layer.licences.read("MicroPython")
 
     def syslog():
         # The ring as a board's first minute leaves it, on a pinned clock:
@@ -841,10 +828,10 @@ def _surface_plan(ws, cfg):
         if surface == "notes":
             # Notes with a note open: its page of tools, the note in the look
             plan.append(("app_notes_note",
-                         lambda: ws.run.player.ns["_open"](NOTES_VAULT[0][0])))
+                         lambda: ws.run.player.tree.act("open_name", NOTES_VAULT[0][0])))
             # ...and a program open: the same tools and Run
             plan.append(("app_notes_script",
-                         lambda: ws.run.player.ns["_open"](NOTES_VAULT[1][0])))
+                         lambda: ws.run.player.tree.act("open_name", NOTES_VAULT[1][0])))
 
     def park():
         if ws.webhost is None:
@@ -868,8 +855,6 @@ def _surface_plan(ws, cfg):
     plan.append(("web_console", park))
     from runtime import ui_draw
     kind = ui_draw.input_kind(), ui_draw.hint_kind()
-    if cfg.get("appearance") and not cfg["windowed"]:
-        kind = ("tdeck", "tdeck")       # the handheld rows run on the T-Deck's keys
     plan += _terminal_plan(ws, cfg)
     plan.append(("open_with", lambda: (_input_as_built(kind), _open_with(ws, home))))
     plan.append(("pick", lambda: _pick(ws, home)))
@@ -879,7 +864,27 @@ def _surface_plan(ws, cfg):
     if desktop:
         plan.append(("desk_two_windows", _two_windows(ws)))
     plan.append(("launcher_make_broken", _broken_cart(ws, cfg)))
+    if cfg.get("card"):
+        plan += [("card_" + kind, _card_trouble(ws, kind, desktop)) for kind in CARD_TROUBLE]
     return plan
+
+
+# The card's two verdicts the desk is told at boot (`Notices.card_trouble`),
+# rendered last on the rows marked `card`: the T-Deck's and the P4's as shipped.
+CARD_TROUBLE = ("errors", "format")
+
+
+def _card_trouble(ws, kind, desktop):
+    """Over the floor a boot lands on: the desk on the desktop tier, else the
+    home."""
+    def enter():
+        ws.confirm.cancel()
+        if desktop:
+            ws.home.open_desk()
+        else:
+            ws.home.go_home()
+        assert ws.notices.card_trouble(kind) and ws.confirm.open
+    return enter
 
 
 BROKEN_APP = {"title": "Boomy", "canvas": "320x240", "moybyte": {"type": "app"}}
@@ -917,7 +922,7 @@ def _two_windows(ws):
         ws.home.go_home()                     # the desk's windows close
         ws.home.open_desk()
         open_cart(ws, "Notes")
-        ws.run.player.ns["_open"](NOTES_VAULT[0][0])
+        ws.run.player.tree.act("open_name", NOTES_VAULT[0][0])
         app = ws.app("terminal")
         ws.spine.open_app(app)
         f = app.face
@@ -1007,7 +1012,7 @@ def _files_document(ws):
     ws.spine.open_app(ws.app("files"))
     app = ws.app("files")
     app._refresh_counts()
-    app.open_place(files_app.DOCUMENTS, keep="todo")
+    app.open_place(files_app.DOCUMENTS, keep="todo", show=True)
     app.level = "files"
 
 
@@ -1113,6 +1118,17 @@ def _terminal_plan(ws, cfg):
         f.submit()
         app._damage.all()
 
+    def ansi():
+        # a program's ANSI inks, 30-37 then 90-97, which the view draws in
+        # the theme's tones, never a terminal's own colours
+        f = app.face
+        f.clear_cands()
+        f.set_in_row(False)
+        f.set_line("clear; for b in 3 9; do for i in 0 1 2 3 4 5 6 7; do "
+                   "printf '\\033[%d%dmink%d ' $b $i $i; done; printf '\\033[0m\\n'; done")
+        f.submit()
+        app._damage.all()
+
     plan = [("app_terminal", open_it)]
     if cfg.get("appearance"):
         plan.append(("app_terminal_listing", typed("help")))
@@ -1125,6 +1141,7 @@ def _terminal_plan(ws, cfg):
         plan.append(("app_terminal_top", text_app("top", still=True)))
         plan.append(("app_terminal_neofetch", neofetch))
         plan.append(("app_terminal_colours", colours))
+        plan.append(("app_terminal_ansi", ansi))
     return plan
 
 
@@ -1169,10 +1186,9 @@ MESH_NODES = {
 # The window's pages over its home, as its page stack holds them, and the Lua
 # that opens each: the surfaces after the home.
 MESH_PAGES = (
-    ("app_moymesh_thread", 'stack = {{kind="home"}, {kind="thread", key="ch0"}}'),
-    ("app_moymesh_details",
-     'stack[2].pop, stack[2].pop_fresh = threads.ch0.msgs[3], 2'),
-    ("app_moymesh_radio", 'stack = {{kind="home"}, {kind="radio"}}'),
+    ("app_moymesh_thread", 'ui._fire("open", {k = "ch0"})'),
+    ("app_moymesh_details", 'ui._fire("details", {n = 3, i = "m3"})'),
+    ("app_moymesh_radio", 'ui._fire("close_details"); ui.pop(); ui._fire("radio")'),
 )
 
 
@@ -1193,7 +1209,7 @@ def _mesh_installed(ws, desktop):
         pl.ns["prefs"].set("node", MESH_NODE)
         pl.ns["prefs"].set("log", MESH_LOG)
         pl.ns["prefs"].set("nodes", MESH_NODES)
-        wall = "wall = function() return %d, 0, true end; _reload()" % MESH_NOW
+        wall = "wall = function() return %d, 0, true end; ui._fire(\"tick\")" % MESH_NOW
         assert pl.lua.exec(wall, "golden") is None
     return run
 
@@ -1201,7 +1217,7 @@ def _mesh_installed(ws, desktop):
 def _mesh_page(ws, lua):
     def run():
         pl = ws.run.player
-        assert pl.lua.exec(lua + "; fresh = true; _reload()", "golden") is None
+        assert pl.lua.exec(lua, "golden") is None
     return run
 
 
@@ -1209,10 +1225,7 @@ def _walls_page(ws):
     """The Appearance page's wallpapers (docs/history/look_2026-10.md step 20): the
     tabs over the cards, on the tab of the wallpaper in use."""
     def enter():
-        app = ws.app("appearance")
-        app.view = "walls"
-        app.tab, title = app._wall_kind(app.choices())
-        app._focus = "Wallpaper " + title
+        ws.app("appearance").open_walls()
     return enter
 
 
@@ -1224,8 +1237,7 @@ def _name_page(ws):
         ws.look.change("accent", _ui().theme_accents()[9][1])
         ws.look.tick(0.0)
         assert ws.look.theme_name == "custom"
-        app._refresh()
-        app._open_name()
+        app.open_name()
         app.name_text = "bubble"
     return enter
 
@@ -1236,14 +1248,11 @@ def _after_appearance(ws, enter):
     theme in use focused, as it opens."""
     def go():
         app = ws.app("appearance")
-        app.view = "rows"
-        app._close_name(acted=False)
         if ws.look.theme_name == "custom":
             ws.look.set_theme("moy")
             ws.carts_store.delete({"path": os.path.join(ws.carts_root,
                                                         "custom.moy")})
             ws.carts.rescan()
-            app._refresh()
         app.open()
         enter()
     return go
@@ -1363,23 +1372,17 @@ _PANEL = ("text Now playing\tGroove Salad\n"
 
 
 class _StatusSection:
-    """A status item's section as an app draws one (`moybyte.status`): what
-    plays, then two verbs, its rows the public UI verbs', their ids its
-    app's own (`ns`)."""
+    """A status item's section as an app writes one (`moybyte.status`): what
+    plays, then two verbs."""
 
     def __init__(self, ns="music"):
-        self.ids = ({"id": ns + ".pause"}, {"id": ns + ".stop"})
+        pass
 
-    def height(self, w, desk, fs):
-        from runtime import ui_draw
-        row = ui_draw.metrics("row")
-        return 3 * (row[6 if desk else 5] + row[7]) * fs
+    def panel(self):
+        return "text Dayvan Cowboy\tGroove Salad\nbutton pause Pause\nbutton stop Stop"
 
-    def draw(self, desk):
-        from runtime import ui
-        ui.info("Dayvan Cowboy", "Groove Salad")
-        ui.link("Pause", "", self.ids[0])
-        ui.link("Stop", "", self.ids[1])
+    def press(self, rid, v):
+        pass
 
 
 def _status_item(ws, state=0):
@@ -1455,7 +1458,7 @@ def _status_plan(ws, cfg):
         bl = ws.bar_layer
         items = bl.focus_items("home")
         k = [j for j, it in enumerate(items) if it[2] == "cluster"][0]
-        assert bl.focus_enter("home", "row", k=k)
+        assert bl.focus_enter("home", k=k)
 
     def cc():
         ws.bar_layer.focus_leave()
@@ -1558,9 +1561,10 @@ _MUSIC_FILES = ((("Beach trip", "/m/Beach trip.mp3", "3:41"), ("Birthday song", 
                 (("Road trip mix", "/m/r.m3u", "12 songs"), ("Sleepy time", "/m/s.m3u", "8 songs")))
 
 
-def _music(ws, now, what, page="list", tab=0, cur=None, files=None):
+def _music(ws, now, what, page="list", tab=0, cur=None, files=None, put=None):
     """Music open on `page` while the faked face answers `now` for `what`
-    (kind, name, src); the stream's wake cancelled, so the frame is still."""
+    (kind, name, src); the stream's wake cancelled, so the frame is still.
+    `put` runs last as the page's handler (a field's text, Wi-Fi off)."""
     from runtime import music_app as M
     import moybyte
     s = M.STREAM
@@ -1574,14 +1578,25 @@ def _music(ws, now, what, page="list", tab=0, cur=None, files=None):
             moybyte.cancel(s.wake)
             s.wake = None
     ws.spine.open_app(app)
-    app.tab = tab
     if files is not None:
         app.files = files
-        app.idle_owed = False
-    if cur is not None:
-        app.cur[tab] = cur
-    if page != "list":
-        app._go(page)
+        app.folder_owed = False
+
+    def show():
+        M.fill(app)
+        M.s.tab = ("radio", "files")[tab]
+        M.tab_moved()
+        if cur is not None:
+            # the cur's row focused, over the playing row opened() asked for this frame
+            setattr(M.s, ("scur", "fcur")[tab], app.rows[tab][cur]["id"])
+            M._focus_list()
+        if page == "now":
+            M.now()
+        elif page == "add":
+            M.add_open()
+        if put is not None:
+            put(M.s)
+    app.do(show)
     return app
 
 
@@ -1632,9 +1647,7 @@ def _music_plan(ws, cfg):
                ("radio", "Drone Zone", M.STATIONS[1][2]), cur=2)
 
     def nowifi():
-        app = _music(ws, None, None)
-        app._has_wifi = lambda: False
-        app.wifi = False
+        _music(ws, None, None, put=lambda s: setattr(s, "online", False))
 
     def cc():
         _music(ws, _MUSIC_RADIO, groove)
@@ -1649,14 +1662,17 @@ def _music_plan(ws, cfg):
         _music(ws, dict(_MUSIC_RADIO, paused=True), groove)
         ws.home.go_home()
 
+    def typed(url):
+        def put(s):
+            s.url = url
+            M.url_moved()
+        return put
+
     def add_https():
-        app = _music(ws, None, None, page="add")
-        app.url = "https://stream.example.org/live.mp3"
-        app.err = M._check(app.url, False)
+        _music(ws, None, None, page="add", put=typed("https://stream.example.org/live.mp3"))
 
     def add():
-        app = _music(ws, None, None, page="add")
-        app.url = "http://ice1.somafm.com/lush-128-mp3"
+        _music(ws, None, None, page="add", put=typed("http://ice1.somafm.com/lush-128-mp3"))
     return [("music_radio", lambda: _music(ws, _MUSIC_RADIO, groove, cur=3)),
             ("music_radio_connecting", connecting),
             ("music_files", lambda: _music(ws, _MUSIC_LIST, road, tab=1, cur=2,
@@ -1744,8 +1760,7 @@ def _tasks_plan(ws, cfg):
         S.SCHED.start({"id": "moybyte.weather", "title": "Weather", "permissions": [],
                        "src": "raise ValueError('no network')\n"})
         ws.procs.gen += 1
-        ws.tasks_layer.cur = 2
-        ws.tasks_layer.host.reset()
+        ws.tasks_layer.select(2)
 
     def banner():
         # A service's notification over the game in front, its banner held
@@ -1828,7 +1843,7 @@ _PANEL_FULL = _PANEL + "".join("\nbutton b%d Preset %d" % (k, k) for k in range(
 # A day of November 2026, whose six weeks the calendar's card opens at.
 _NOVEMBER = (_DATE[0], _DATE[1] + 1, _DATE[2])
 
-# More networks than a card at font scale 2 holds on the P4's glass.
+# More networks than a card holds on the P4's glass.
 _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
 
 
@@ -1904,30 +1919,6 @@ def _home_plan(ws, cfg):
             for t in HOME_TAB_IDS]
 
 
-def parts_app(ws, page):
-    """The parts sheet's app on `ws`, registered, drawing `page`."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("parts_app", str(PARTS_APP))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    app = mod.PartsApp(ws, page)
-    ws.spine.register_app(app)
-    return app
-
-
-def _parts_plan(ws):
-    """Each page of the parts sheet, its app opened fresh (its focus set)."""
-    app = parts_app(ws, PARTS_PAGES[0])
-
-    def enter(page):
-        def go():
-            app.page = page
-            app.open()
-            ws.wm.goto(app.id)
-        return go
-    return [("parts_" + p, enter(p)) for p in PARTS_PAGES]
-
-
 def _widget_page_plan(ws):
     """Console mode's container for each widget, entered from the home: the
     calendar's own page, Settings at the WIFI panel, Settings at VOLUME, and
@@ -1948,15 +1939,17 @@ def _open_get_carts(ws):
     through an in-memory transport, so its golden is the LIST a kid sees on a
     fresh console rather than the no-network notice. The store's free space is
     the one machine-dependent number on that screen, so it is pinned. The
-    check runs to its end first: its busy page settles in pixels while the
-    covers are still on their way, and the golden is the shelf."""
+    check runs to its end first, and the covers' fetches after it (the
+    snapshot serves none, so each card keeps its icon): its busy page and a
+    shelf whose covers are on their way both settle in pixels, and the
+    golden is the shelf as it stays."""
     def enter():
         ws.cart_net = MemNet({INDEX_URL: snapshot("index.json")})
         app = ws.app("getcarts")
         app._inst.free = lambda: (64 * 1048576, 4096)
         ws.spine.open_app(app)
         for _ in range(20):
-            if app.phase != "checking":
+            if app.phase != "checking" and not app._covers and not app._jobs:
                 break
             _quiesce(ws)
             ws.mark_dirty()
@@ -1989,10 +1982,6 @@ def surface_names(config_name):
         return ["page_" + w for w in WIDGETS]
     if cfg.get("plan") == "home":
         return ["launcher" if t == "games" else "launcher_" + t for t in HOME_TAB_IDS]
-    if cfg.get("plan") == "ui_page":
-        return ["ui_page"]
-    if cfg.get("plan") == "parts":
-        return ["parts_" + p for p in PARTS_PAGES]
     if cfg.get("plan") == "menus":
         return list(MENU_SURFACES)
     if cfg.get("plan") == "procs":
@@ -2030,12 +2019,14 @@ def surface_names(config_name):
         if not cfg["windowed"]:
             names.append("app_terminal_touch")
         names += ["app_terminal_edit", "app_terminal_top", "app_terminal_neofetch",
-                  "app_terminal_colours"]
+                  "app_terminal_colours", "app_terminal_ansi"]
     names += ["open_with", "pick", "app_files_document", "app_moymesh"]
     names += [name for name, _lua in MESH_PAGES]
     if cfg["windowed"] and not cfg.get("console"):
         names.append("desk_two_windows")
     names.append("launcher_make_broken")
+    if cfg.get("card"):
+        names += ["card_" + kind for kind in CARD_TROUBLE]
     return names
 
 
@@ -2049,6 +2040,16 @@ def capture(config_name, carts_dir, golden=None, moved=None):
     moved from it is written as a PNG (`pixel_goldens`) and its path added to
     `moved`."""
     cfg = CONFIGS[config_name]
+    import wallclock
+    now = wallclock._now
+    wallclock._now = lambda: _NOW
+    try:
+        return _capture(cfg, config_name, carts_dir, golden, moved)
+    finally:
+        wallclock._now = now
+
+
+def _capture(cfg, config_name, carts_dir, golden, moved):
     ws = _build(cfg, carts_dir)
     expect_bytes = ws.glass_canvas.w * ws.glass_canvas.h * 2  # RGB565
     out = {}
@@ -2155,7 +2156,6 @@ def test_every_cover_builds_in_its_own_frame_under_test():
 @pytest.mark.parametrize("config_name", sorted(CONFIGS))
 def test_shell_surfaces_match_goldens(config_name, tmp_path, request,
                                      monkeypatch):
-    from runtime import ui
     from runtime import ui_draw
     del ui_draw.primary_warnings[:]
     ui_draw._PRIMARY_WARNED.clear()
@@ -2236,7 +2236,7 @@ def test_goldens_do_not_read_the_wall_clock(tmp_path, request, monkeypatch):
         now[0] += 2 * moy_input.POINTER_LINGER_MS
         return now[0]
     monkeypatch.setattr(moy_input, "_ticks_ms", jumping)
-    name = "tdeck_320x240_fs1_ui_page"
+    name = "tdeck_320x240_fs1_moy_menus"
     got = capture(name, tmp_path / "carts")
     golden = _load_goldens()[name]
     moved = sorted(s for s in set(got) | set(golden) if got.get(s) != golden.get(s))
@@ -2361,7 +2361,7 @@ def test_tab_ladder_is_fully_covered():
     """Every real Editor tab has a golden (the sentinel PROJECTS/UNDO/REDO/PLAY
     zone entries are actions, not tabs)."""
     from runtime import editor_app
-    live = tuple(t for t, _glyph in editor_app._ZONE_TABS
+    live = tuple(t for t, _glyph in editor_app.ZONE_ITEMS
                  if t and not t.startswith("\x00"))
     assert live == TABS, (
         "the Editor tab ladder changed (%s) -- add the new tab here and "

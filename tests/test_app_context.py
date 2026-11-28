@@ -113,7 +113,34 @@ def _roles_named(cls_node, seen=None):
     return found
 
 
+def _used(mod_name, cls_name):
+    """The roles the class reaches, with those of `uitree_app.App` for an app
+    whose screen is a `uitree` page (the class `app_layer` made, or its
+    subclass), and those of the service its declaration builds over its
+    context (Paint's `ArtworkService`)."""
+    mod = __import__("runtime." + mod_name, None, None, (cls_name,))
+    from runtime import uitree_app
+    if issubclass(getattr(mod, cls_name), uitree_app.App):
+        tree = ast.parse(runtime_file(mod_name + ".py").read_text(encoding="utf-8"))
+        own = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls_name]
+        used = _roles_named(own[0]) if own else set()
+        used |= _roles_named(_class_node("uitree_app", "App"))
+    else:
+        used = _roles_named(_class_node(mod_name, cls_name))
+    entry = "%s:%s" % (mod_name, cls_name)
+    for d in APPS:
+        if d["entry"] == entry and d.get("service"):
+            used |= _roles_named(_model_node(d["service"].partition(":")[2]))
+    return used
+
+
 def _declared(mod_name, cls_name):
+    """A declared app's roles are its declaration's (`needs`, from its
+    manifest), the shell's own Settings its class's `NEEDS`."""
+    entry = "%s:%s" % (mod_name, cls_name)
+    for d in APPS:
+        if d["entry"] == entry:
+            return tuple(d["needs"])
     mod = __import__("runtime." + mod_name, None, None, (cls_name,))
     return tuple(getattr(getattr(mod, cls_name), "NEEDS", ()))
 
@@ -134,7 +161,7 @@ def test_an_app_touches_only_what_it_declares(mod, cls):
     """The forward direction. An undeclared role is an AttributeError the moment
     that line runs -- which may be a code path no test drives -- so this catches
     it statically, on every line of the class."""
-    used = _roles_named(_class_node(mod, cls))
+    used = _used(mod, cls)
     undeclared = used - set(_declared(mod, cls))
     assert not undeclared, "%s reaches undeclared role(s) %s" % (
         cls, sorted(undeclared))
@@ -146,7 +173,7 @@ def test_an_app_declares_nothing_it_does_not_use(mod, cls):
     a capability granted for nothing. Phase 7 keys `make_system_api` on exactly
     these tuples, so a stale entry becomes a real over-privilege."""
     declared = set(_declared(mod, cls))
-    unused = declared - _roles_named(_class_node(mod, cls))
+    unused = declared - _used(mod, cls)
     assert not unused, "%s declares unused role(s) %s" % (cls, sorted(unused))
 
 
@@ -155,8 +182,9 @@ def test_an_app_declares_nothing_it_does_not_use(mod, cls):
 def test_the_context_carries_only_the_declared_roles(tmp_path):
     ws = _ws(tmp_path)
     for _mod, cls in APP_TARGETS:
-        app = next(a for a in list(ws.app_layers) + [ws.settings_layer]
-                   if type(a).__name__ == cls)
+        kind = getattr(__import__("runtime." + _mod, None, None, (cls,)), cls)
+        app = next(ws.spine.built(a) for a in list(ws.app_layers) + [ws.settings_layer]
+                   if type(ws.spine.built(a)) is kind)
         ctx = app.ctx
         declared = set(_declared(_mod, cls))
         for role in _ac.ROLES:
@@ -172,7 +200,8 @@ def test_an_app_on_the_verbs_gets_a_host_that_reads_its_pointer(tmp_path):
     `handle_pointer` that names no `down` still drags its pages and tables
     (the Music lists once took every drag as a tap)."""
     ws = _ws(tmp_path)
-    apps = [a for a in ws.app_layers if getattr(type(a), "UI", False)]
+    apps = [ws.spine.built(a) for a in list(ws.app_layers)]
+    apps = [a for a in apps if getattr(type(a), "UI", False)]
     assert len(apps) >= 9
     for app in apps:
         host = app.ctx.ui
@@ -526,7 +555,7 @@ def test_files_count_is_the_kinds_item_count_not_its_listing(tmp_path):
     assert n == 3
     assert n == len(files.list("docs")[0])
     assert n == len([f for f in os.listdir(_store.file_kind_dir("docs", ws.carts_root))
-                     if not f.endswith(".bak")])   # moy_fs's crash backups, #154
+                     if not f.endswith(".moybak")])   # moy_fs's crash backups, #154
     assert files.delete("docs", "two")[1] is None
     assert files.count("docs") == (2, None)
     assert files.count("drawings") == (0, None)     # a kind nobody has written
@@ -720,7 +749,7 @@ def test_carts_images_reads_the_assets_by_name_from_a_cart_or_a_path(tmp_path):
     assert sorted(by_cart) == ["moon", "star"] and by_cart["star"] == blob
     assert carts.images(cart["path"]) == (by_cart, None)
     assert sorted(f for f in os.listdir(cart["path"] + "/" + _store.IMAGES_DIR)
-                  if not f.endswith(".bak")) == \
+                  if not f.endswith(".moybak")) == \
         ["moon" + _store.IMAGE_EXT, "star" + _store.IMAGE_EXT]
 
 
@@ -827,7 +856,7 @@ def test_the_scoped_handle_acts_on_its_granted_kind_only(tmp_path):
     assert sorted(scoped.list()[0]) == ["note", "plain"]
     ext = _kind_ext("docs")
     assert sorted(f for f in os.listdir(_store.file_kind_dir("docs", ws.carts_root))
-                  if not f.endswith(".bak")) == \
+                  if not f.endswith(".moybak")) == \
         ["note" + ext, "plain" + ext]
     for kind in ("drawings", "sprites", "music"):
         assert files.count(kind) == (0, None), kind
@@ -864,7 +893,7 @@ def test_the_scoped_handle_degrades_to_NO_STORE_rather_than_raising(tmp_path):
 # manifest; nothing called them.
 
 def test_the_ungated_verbs_answer_for_every_app_cart(tmp_path):
-    """`ui`/`theme()`/`screen()`/`content_rect()`/`bar_h()` are published with
+    """`theme()`/`screen()`/`content_rect()`/`bar_h()` are published with
     no permission at all, because they are not capabilities -- they are how an
     app draws. `content_rect` and `bar_h` exist so a cart stops hardcoding 18
     (a documented defect in several seed carts), so they have to answer where
@@ -872,7 +901,7 @@ def test_the_ungated_verbs_answer_for_every_app_cart(tmp_path):
     ws = _ws(tmp_path)
     canvas = ws.sys_canvas
     ns = _api.make_system_api(ws.app_context, {"title": "Plain"}, canvas=canvas)
-    assert ns["ui"] is not None
+    assert "ui" not in ns              # a tree cart's ui is its Player's (player_tree)
     assert ns["screen"]() is canvas
     # The grant's surface row's bar: the host strip's rows, what the shell
     # draws, whichever the strip is now.
@@ -899,7 +928,7 @@ def test_the_appearance_grant_publishes_a_working_theme_picker(tmp_path):
     ns = _api.make_system_api(ws.app_context,
                               {"title": "Skinner", "permissions": ["appearance"]})
     assert sorted(ns) == ["bar_h", "content_rect", "screen", "set_theme", "theme",
-                          "themes", "ui"]
+                          "themes"]
     # NAMES, one per installed theme -- the round trip the docstring promises,
     # since `set_theme` takes a name and falls back to DEFAULT_THEME silently on
     # anything else. Feeding the picker's own output back is the case that used

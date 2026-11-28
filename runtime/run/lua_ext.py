@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   cart_chunks                       a cart's Lua scripts as chunks
+#   uitree_chunks                     the UI tree layer ahead of a cart that declares it
 #   wants_layout                      a Lua cart's responsive opt-in
 #   -- the frame seam, once for both Lua tiers  snap_shared, sync_view, drain_audio
 #   snap_shared                       player two, the pointer and the clock into the cart
@@ -34,7 +35,8 @@ tick, and they were written once per tier down to the guard comments. See
 
 Canonical here in runtime/ like every other shared console module; the boards
 and the web runner stage it by name. Pure source and closures: it imports
-nothing, so it costs a frozen module and no runtime dependency.
+nothing at load (the UI tree layer's frozen chunks only when a cart declares
+it), so it costs a frozen module and no runtime dependency.
 """
 
 # SPEC.md 4: the cart's scripts as the (src, chunkname) pairs both Lua tiers
@@ -60,6 +62,43 @@ def cart_chunks(ns, src):
     return out
 
 
+# The UI tree API for Lua apps (runtime/run/uitree.lua): a cart that declares
+# the extension "moybyte.uitree" gets the layer and its back end as its first
+# scripts, so its own scripts find the tree's `ui` over the engine's: the back
+# end, uitree_engine.lua, lowers each page into the C engine.
+UITREE_EXT = "moybyte.uitree"
+UITREE_FILE = "uitree.lua"
+UITREE_BACK = "uitree_engine.lua"
+_uitree_src = {}
+
+
+def uitree_source(name=UITREE_FILE):
+    """One of the layer's Lua files: a board image's frozen chunk (`uitree_lua`,
+    tools/uitree_lua_freeze.py: the text raw-deflated, bytes that moycore
+    inflates as it parses), else the file's text beside this module, read
+    once."""
+    src = _uitree_src.get(name)
+    if src is None:
+        try:
+            import uitree_lua
+            src = uitree_lua.SRC[name]
+        except ImportError:
+            here = __file__.rpartition("/")[0] or "."
+            with open(here + "/" + name) as f:
+                src = f.read()
+        _uitree_src[name] = src
+    return src
+
+
+def uitree_chunks(cart, pre):
+    """`pre` (the cart's scripts before main, as (name, text)) with the layer
+    and its back end (UITREE_BACK) first when the cart declares UITREE_EXT;
+    `pre` itself otherwise."""
+    if UITREE_EXT not in (cart.get("extensions") or ()):
+        return pre
+    return [(UITREE_FILE, uitree_source()), (UITREE_BACK, uitree_source(UITREE_BACK))] + list(pre or ())
+
+
 _LAYOUT_DEFS = ("function _layout(", "_layout = function", "_layout=function")
 
 
@@ -70,7 +109,10 @@ def wants_layout(cart):
     _layout(` or `_layout = function`. A probe of the source because the
     canvas is chosen before the VM opens; the run then calls `_layout` only
     where the global is a function, as it finds `_init` (moycore's
-    `load`)."""
+    `load`). The UI tree layer defines one, so a cart that declares it is
+    responsive."""
+    if UITREE_EXT in (cart.get("extensions") or ()):
+        return True
     texts = [t for _n, t in cart.get("src_before") or ()]
     texts.append(cart.get("src") or "")
     texts += [t for _n, t in cart.get("src_after") or ()]

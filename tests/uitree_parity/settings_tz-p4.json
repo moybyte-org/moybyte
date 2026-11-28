@@ -1,0 +1,33 @@
+{
+ "surface": "settings_tz",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:a",
+  "f:2"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "77b74b64e8bc45a74eec2168195ab15b7211f1ee50881f435d0463c9a123322c"
+  ],
+  [
+   "k:down",
+   "53f7e36043031a24fac7a4f91d2b6dc4ca626112b4de9bcaefdbc82ae60696f7"
+  ],
+  [
+   "k:down",
+   "bb9c06a40936ea27d52b4762ce8a99bf2e961cd30a1214d9ab7435d433f8ab5d"
+  ],
+  [
+   "k:a",
+   "832dcd850d74e85199dd816cf87e11044a10520c23201282f0b4c83f755e683f"
+  ],
+  [
+   "f:2",
+   "832dcd850d74e85199dd816cf87e11044a10520c23201282f0b4c83f755e683f"
+  ]
+ ]
+}

@@ -179,12 +179,16 @@ enum {
     MOY_UI_FONT_UI = 0, MOY_UI_FONT_TITLE = 1, MOY_UI_FONT_MONO = 2, MOY_UI_FONT_CAPTION = 3,
     MOY_UI_FONT_KEY = 4, MOY_UI_FONT_OP = 5, MOY_UI_FONT_RESULT = 6
 };
-// Past the theme's roles, the console's own two: the tap floor's (MOY_UI_TAP)
+// Past the theme's roles, the console's own three: the tap floor's (MOY_UI_TAP)
 // body and caption faces, a bubble's words and head on a 3.5-inch glass read
 // at arm's length (the console installs them where the floor stands, from
-// the look's family: fontset.TAP_ROLES). Uninstalled, each draws in `ui`'s
-// and `caption`'s.
-enum { MOY_UI_FONT_TAP_UI = MOY_THEME_FONT_ROLES, MOY_UI_FONT_TAP_CAPTION, MOY_UI_FONT_ROLES };
+// the look's family: fontset.TAP_ROLES), and the hero face a carousel's title
+// draws in (`ui_draw.use_hero`). Uninstalled, each draws in `ui`'s, `caption`'s
+// and `title`'s.
+enum {
+    MOY_UI_FONT_TAP_UI = MOY_THEME_FONT_ROLES, MOY_UI_FONT_TAP_CAPTION, MOY_UI_FONT_HERO,
+    MOY_UI_FONT_ROLES
+};
 // Install `font` (an id moy_font_load gave, or 0 for petme128) for `role`:
 // 1, or 0 for an unknown role or font, which installs nothing.
 int moy_ui_font_use(int role, uint32_t font);
@@ -263,10 +267,10 @@ typedef struct { const uint8_t *p; uint16_t n; } moy_ui_span_t;
 // A sink: where a primitive draws, always through a canvas row (`dst`). ROW:
 // a row drawn as the shell's apps draw, in the faces and icons of the look
 // -- a canvas row of the glass, named by its CANVAS handle (moy_ui_sink_row
-// checks it), or a responsive app's run canvas (moy_ui_wasm.h). RUN: a
+// checks it), or a responsive app's run canvas (moy_ui_run.h). RUN: a
 // run's libmoy canvas lent as a row of its own, drawn as a cart's (petme128,
-// no icon masks); the RUN face saves, resets and restores its draw state
-// around the call.
+// no icon masks); the run's context saves, resets and restores its draw
+// state around the frame.
 // `fs` is the scale text draws at; `look` the look its colours resolve in;
 // `cart` 1 inside the app-cart boundary (moy_ui_cart_text); `shown` the
 // focus word its marks draw under (moy_ui_marks_active: the console's for a
@@ -282,13 +286,20 @@ typedef struct {
 } moy_ui_sink_t;
 int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look);
 // A glyph through a sink (moy_ui_glyph_draw's raster, a fill per span).
+// A palette's cells (moy_ui_api_cells): `count` of the MOY64 colours from
+// `first`, `cols` to a row, each a `side` square less `gap`; the colour `cur`
+// wears the current mark (a line of ink, one of surface within), under `ring`
+// the keys' cursor round it too; `edge` a line of the border round them all;
+// the colour `clear` (-1 none) shows as clear: transparency's grey checker
+// under a white stroke corner to corner.
+int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, int first, int count, int cols,
+                      int side, int gap, int cur, int ring, int edge, int clear);
 int moy_ui_sink_glyph(const moy_ui_sink_t *s, int g, int x, int y, int w, int h, int ci,
                       int scale);
 // The live theme's icon set for the parts the C draws (docs/history/look_2026-10.md
 // step 16): its mask files at 16 and 24 px (0 where it has none, the whole
-// set off when both are) and the glyph codes of close, maximize and
-// minimize, by MOY_UI_FB_*. runtime/toolkit/iconsets.py installs it at a look change.
-void moy_ui_icons_use(uint32_t f16, uint32_t f24, const uint8_t codes[3]);
+// set off when both are). runtime/toolkit/iconsets.py installs it at a look change.
+void moy_ui_icons_use(uint32_t f16, uint32_t f24);
 // Moy's tile (slot 0, MOY_UI_ICON_MOY), which is pixel art in every theme: 16x16
 // palette indices, `clear` the one that draws nothing; NULL takes it away.
 // runtime/toolkit/iconsets.py installs the pixel set's with the set. moy_ui_moy answers
@@ -296,10 +307,6 @@ void moy_ui_icons_use(uint32_t f16, uint32_t f24, const uint8_t codes[3]);
 #define MOY_UI_ICON_MOY 0
 void moy_ui_moy_use(const uint8_t px[256], int clear);
 const uint8_t *moy_ui_moy(int *clear);
-// Title button `id`'s icon, the set's largest mask that box `b` holds,
-// centred, in RGB565 `col`: 1 when drawn, 0 where no set is installed or
-// its font is gone (the caller draws its glyph).
-int moy_ui_icon_button(const moy_text_target_t *t, int id, moy_ui_box_t b, uint16_t col);
 #define MOY_UI_ICON_FIRST 0x21          // slot 0's byte in a mask file; slot n's is FIRST + n
 // The icon set's slot named `name` (tools/make_icons.py's order; `gear`,
 // `batt` and `edit` are aliases of settings, battery and pencil), -1 none.
@@ -314,12 +321,18 @@ uint32_t moy_ui_icon_font(int size24);
 // `slot`, the largest that `b` holds, centred, else glyph `glyph` at the
 // font scale `fs`. 1 when drawn.
 int moy_ui_icon_in(const moy_ui_sink_t *s, int slot, int glyph, moy_ui_box_t b, int ci, int fs);
+// The columns icon slot `slot` inks in a square box `box` wide, as
+// moy_ui_icon_in draws it there: 1 and *x0 up to *x1 (exclusive) from the
+// box's left, or 0 (*x0, *x1 untouched) where the live set draws it as no
+// mask (Moy, a glyph, none).
+int moy_ui_icon_ink(int slot, int box, int *x0, int *x1);
 // An icon mask through a sink (docs/history/look_2026-10.md step 16): the glyph at
 // index byte `code` of font `font` (an icon set's file, tools/make_icons.py;
 // moy_text_glyph, never decoded as text) at (x, y), the top left of its
-// square, blended in colour index `ci` at scale 1. MOY_UI_BAD for a font that
-// is not loaded or not version 2.
-int moy_ui_sink_mask(const moy_ui_sink_t *s, uint32_t font, int code, int x, int y, int ci);
+// square, blended in colour index `ci` at `alpha` (0..256) of its coverage, at
+// scale 1. MOY_UI_BAD for a font that is not loaded or not version 2.
+int moy_ui_sink_mask(const moy_ui_sink_t *s, uint32_t font, int code, int x, int y, int ci,
+                     int alpha);
 // Every primitive counts its entry: the gate's "one crossing per widget".
 void moy_ui_count_call(void);
 uint32_t moy_ui_calls(void);
@@ -355,6 +368,11 @@ typedef struct {
     uint8_t tile_r;
     int16_t tile_line_w;
     int32_t tile_fill, tile_line_c;
+    // Their labels (`label.ink`, `label.shadow`): the ink, and the shadow's
+    // look colour (MOY_THEME_NONE: none), alpha (1..255) and offset.
+    int32_t label_ink, label_sh_c;
+    int16_t label_sh_a;
+    int8_t label_sh_dx, label_sh_dy;
     // A group card's frame (`card.frame`): its width (0: the depth's own
     // rule) and look colour.
     int16_t card_line;
@@ -392,6 +410,9 @@ enum {
 // installs the default's.
 void moy_ui_depth_use(const char *name, size_t n, int light);
 const moy_ui_depth_t *moy_ui_depth(void);
+// The theme's render.scale, as moy_ui_depth_use resolved it: the glass pixels a pixel of a
+// desk laid out at its glass metrics on a half-size surface (2), else 1.
+int moy_ui_render_scale(void);
 // A shadow's size: the theme's, a smaller one (a quarter of the blur, half the
 // offset: a window being dragged), or none.
 enum { MOY_UI_UNDER_FULL = 0, MOY_UI_UNDER_SMALL = 1, MOY_UI_UNDER_NONE = 2 };
@@ -405,14 +426,8 @@ void moy_ui_frame_geom(int w, int h, int th, int active, int mode, int out[MOY_U
 // The frame's own pixels under the depth (moy_ui_frame draws it): the strip,
 // the sides and the foot inside the rounded outline, the ring, the rule; with
 // `matte`, the columns as wide as the foot inside each side as well.
-void moy_ui_depth_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active, int matte);
-// The token a title draws in under the depth's header: the value ink on a
-// focused `fill` header, the chrome ink, the dim chrome ink behind.
-int moy_ui_depth_title_ink(int active);
-// The slot the window's line icon takes left of its title (win.icon), a
-// square `th` * 20 / 44 on a side, past the back chevron where `btns` has
-// one; 0 where the frame draws no icon.
-int moy_ui_frame_icon(moy_ui_box_t w, int th, int btns, moy_ui_box_t *slot);
+void moy_ui_depth_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, int active, int matte,
+                        int wash);
 // What a window leaves to the layer under it: its shadow at `mode`'s size and
 // its outline's partly covered pixels, blended over what that layer just
 // painted (runtime/wm/wm_desk.py draws it, clipped to what it repainted).
@@ -550,7 +565,7 @@ enum {
     MOY_UI_F_ON = 1, MOY_UI_F_HOT = 2, MOY_UI_F_DISABLED = 4, MOY_UI_F_EDGE = 8,
     MOY_UI_F_BAND = 16, MOY_UI_F_EDGE_LAST = 32, MOY_UI_F_LABEL = 64, MOY_UI_F_ICON = 128,
     MOY_UI_F_GLYPH = 256, MOY_UI_F_FOCUS = 512, MOY_UI_F_LEAD = 1024, MOY_UI_F_WRAP = 2048,
-    MOY_UI_F_PART = 4096, MOY_UI_F_BAR = 8192, MOY_UI_F_PRESSED = 16384,
+    MOY_UI_F_PART = 4096, MOY_UI_F_BAR = 8192, MOY_UI_F_PRESSED = 16384, MOY_UI_F_FILL = 32768,
 };
 // A widget whose caller draws an icon image (or its own glyph) between the
 // frame and the content draws in two calls, FRAME then CONTENT; every other
@@ -638,7 +653,36 @@ typedef struct {
 // label, for a caller's own.
 int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
                   const moy_ui_button_t *k, int phase);
+// Button b's focus ring alone, where its theme's focus mark is a ring (0 where
+// it is not): its foot drawn again over the row drawn flush under it.
+int moy_ui_button_ring(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
+                       const moy_ui_button_t *k);
 int moy_ui_button_x(moy_ui_box_t b, int flags, moy_ui_span_t label, int fs);
+// The shell's bar item on box b (a cell the bar's height across): no plate;
+// its icon (F_ICON, k->icon or k->glyph), its ink centred in the box, at the
+// largest multiple of 16 the box holds; with a label as well, the icon at 16
+// units of the label's scale at the box's start and the label six units
+// after its ink; a label alone at the box's start (a clock in a cell as wide
+// as its widest time). A label is cut at the box's end with an ellipsis, and
+// beside an icon left out where not even that fits. In the chrome ink
+// (k->colors[1] where given: a status item's state; the dim chrome ink
+// disabled). A unit is the icon side's sixteenth. F_ON wears the cell's ON
+// mark on the content and three units along, one and a half across (the
+// focused window's chip), the same whatever the shell's focus word (a bar's
+// strip is kept across it); F_FOCUS the bar's pill on the content and five units
+// along, the box across: a plate under the content, then a ring two units
+// wide. bar_item_w: the width its content takes in a box `h` high, its
+// icon's ink and its label whole (a row's natural width for the item).
+int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy_ui_button_t *k);
+int moy_ui_bar_item_w(int slot, int glyph, moy_ui_span_t label, int h, int fs);
+// A stepper (ui.stepper): the bar's back and forward icons as bar items at
+// the box's ends, each in the dim chrome ink where `can` lacks its bit (1
+// back, 2 forward), and `value` centred between them in colour index `ink`;
+// F_FOCUS the bar's pill round the whole box. stepper_w: its natural width
+// in a box `h` high, the chevrons' ink and the value 12 units from each.
+int moy_ui_stepper(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t value, int flags, int can,
+                   int ink, int fs);
+int moy_ui_stepper_w(moy_ui_span_t value, int h, int fs);
 // A chip: a glyph, when it has one, REPLACES its label.
 int moy_ui_chip(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
                 const moy_ui_button_t *k, int phase);
@@ -678,43 +722,30 @@ int moy_ui_part(const char *name, size_t n);
 // -- window frames (docs/theme_and_shell_2026-11.md §3.5) ---------------------------------------
 //
 // A window's decoration in the built-in style the installed shape chooses
-// (style.json's theme.frames), with its title alignment and button order.
-// Every style draws inside one footprint, the one the WMs' damage, hit-tests
-// and content rects are built on: the window box's one-pixel ring, the
-// `title_h` strip under its top edge, and the three-pixel drop shadow right
-// of and below the box. The `window.title` and `window.button` surfaces a
-// theme names are painted in place of the style's own; the title takes
-// `window.title`'s text effect. The role sheet's `window` 9-slice replaces
-// the ring's top row and the strip, and a title button's sprite its surface
-// and glyph (docs/theme_and_shell_2026-11.md §3.6). States are MOY_THEME_S_ACTIVE /
-// _INACTIVE.
-enum { MOY_UI_FB_CLOSE = 0, MOY_UI_FB_MAX = 1, MOY_UI_FB_MIN = 2, MOY_UI_FB_BACK = 3 };
-// What a full-screen row draws in maximise's place (moy_ui_icon_button's id;
-// never a layout's).
-#define MOY_UI_FB_RESTORE 4
-// A frame's optional buttons (`btns`): a minimise, and the back chevron at
-// the head of the strip, before the icon and the title, that a window whose
-// app has opened a page of it shows (docs/history/look_2026-10.md step 27a).
-// MOY_UI_FRAME_MATTE rides the same word and is no button: the window's
-// content stands in from its sides by the foot (the game window's matte,
+// (style.json's theme.frames), or the theme's depth. Every style draws inside
+// one footprint, the one the WMs' damage, hit-tests and content rects are
+// built on: the window box's one-pixel ring, the `title_h` strip under its
+// top edge, and the three-pixel drop shadow right of and below the box. The
+// frame draws nothing on the strip but its ground (and classic's identity
+// stripe, in a colour of `title`'s): the back chevron, icon, title and
+// buttons are the window manager's strip page (runtime/wm/wm_strip_ui.py).
+// The `window.title` surface a theme names is painted in place of the
+// strip's own ground; the role sheet's `window` 9-slice replaces the ring's
+// top row and the strip (docs/theme_and_shell_2026-11.md §3.6). States are
+// MOY_THEME_S_ACTIVE / _INACTIVE.
+// `btns`: MOY_UI_FRAME_MIN and MOY_UI_FRAME_BACK are the window manager's
+// word for the strip's minimise and back chevron, which the frame does not
+// read; MOY_UI_FRAME_MATTE rides the same word: the window's content stands
+// in from its sides by the foot (the game window's matte,
 // WindowChrome._win_edge), so the body paints those columns too, as it
-// paints the foot. MOY_UI_FRAME_FULL is a full-screen window's
-// row (docs/media/look_2026-10/MAXIMISE_VARIANTS.md, V2): the strip's title
-// and buttons alone, on the ground already under them -- no ring, strip,
-// line or shadow -- and maximise drawn as restore.
+// paints the foot. MOY_UI_FRAME_WASH is no button either: the content's
+// surface is dimmed under a modal (moy_ui_api_dims), so the depth's body
+// round it, its foot and matte, is washed in the look's scrim with it; the
+// ring and the strip stay.
 #define MOY_UI_FRAME_MIN 1
 #define MOY_UI_FRAME_BACK 2
 #define MOY_UI_FRAME_MATTE 8
-#define MOY_UI_FRAME_FULL 16
-#define MOY_UI_FRAME_BUTTONS 4
-typedef struct {
-    moy_ui_box_t box;
-    uint8_t id;                     // MOY_UI_FB_*
-    uint8_t right;                  // 1: in the group right of the title
-} moy_ui_frame_button_t;
-// The strip's buttons as the frame draws them, left to right; the count.
-int moy_ui_frame_buttons(moy_ui_box_t win, int title_h, moy_ui_span_t title, int btns, int fs,
-                         moy_ui_frame_button_t out[MOY_UI_FRAME_BUTTONS]);
+#define MOY_UI_FRAME_WASH 32
 int moy_ui_frame(const moy_ui_sink_t *s, moy_ui_box_t win, int title_h, moy_ui_span_t title,
                  int active, int btns, int fs);
 // The bar's band in the frame's style (`bar`'s surface where the theme names
@@ -840,7 +871,7 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
 
 // -- the parts (moy_ui_parts.c; docs/history/look_2026-10.md step 12) --------------------------
 //
-// The rows the public UI API's verbs draw (docs/ui_api_2026-10.md): a label
+// The rows the public UI API's verbs draw (docs/history/ui_api_2026-10.md): a label
 // and, at the right, a value of one KIND -- an info's text, a link's text and
 // chevron, a cycle's text between chevrons, a segmented control's options, a
 // swatch picker's dots, a toggle's On/Off word and switch, a slider's number
@@ -866,7 +897,9 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
 // at least, a bubble takes its tap metrics and faces (MOY_UI_FONT_TAP_*).
 // MOY_UI_CARDED: on the desk, a group's card (ui.group's `card`) is a ring
 // round its rows, as the handheld's card is, not rules alone.
-enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MOY_UI_CARDED = 64 };
+// MOY_UI_ON_CARD: text lies on a group's card (a handheld's card's inks).
+enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MOY_UI_CARDED = 64,
+       MOY_UI_ON_CARD = 128 };
 #define MOY_UI_TAP_ROW 36
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's
 // editor handle holds them), so no stop holds focus.
@@ -878,18 +911,19 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 enum {
     MOY_UI_V_LABEL = 0, MOY_UI_V_INFO = 1, MOY_UI_V_LINK = 2, MOY_UI_V_CYCLE = 3,
     MOY_UI_V_SEG = 4, MOY_UI_V_SWATCH = 5, MOY_UI_V_TOGGLE = 6, MOY_UI_V_SLIDER = 7,
-    MOY_UI_V_PROGRESS = 8, MOY_UI_V_TABS = 9,
+    MOY_UI_V_PROGRESS = 8, MOY_UI_V_TABS = 9, MOY_UI_V_PICS = 10,
 };
 typedef struct {
     moy_ui_span_t label, value;     // seg: value holds the options, NUL-separated
     const uint8_t *colours;         // swatch: `n` colours, 0xRRGGBB as little-endian words
-    int16_t n, cur;                 // seg, swatch: the count and the current (-1 none);
+    int16_t n, cur;                 // seg, swatch, pics: the count and the current (-1 none);
                                     // toggle: cur is on
     int32_t v, lo, hi;              // slider; progress: v of hi done (lo 0)
     int16_t fs, desk, card;         // desk: the ground (MOY_UI_DESK | WINDOW | PANEL);
                                     // card: on a group's card
     int16_t icon_slot, icon_glyph;  // the icon before the label (-1 none)
-    int16_t steps;                  // slider: a segment per step, no number;
+    int16_t steps;                  // slider: 1 a segment per step, no number, 2 those
+                                    // segments across the row (a meter);
                                     // progress: a count, its label alone (no percent)
     int16_t kind;                   // MOY_UI_VROW_*: a danger row inks its label and icon
                                     // in the menu danger ink
@@ -900,12 +934,37 @@ typedef struct {
     moy_ui_span_t tag;              // info, link: a tag (a pill) at the value's right
     int16_t signal;                 // info, link: the signal glyph before the value, its
                                     // lit bars + 1 (0: none)
+    int16_t check;                  // link: a pick, no chevron: 1 its place blank, 2 a check
+                                    // there (the current pick)
+    int16_t two;                    // pics: its label on a line of its own over the tiles
+                                    // (moy_ui_pics_two), the row a line taller
+    moy_ui_span_t icons;            // seg: each option's icon before its word, by name,
+                                    // NUL-separated as value's (n 0: none; an empty name none)
 } moy_ui_vrow_t;
 enum { MOY_UI_VROW_PLAIN = 0, MOY_UI_VROW_DANGER = 1 };
 int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 const moy_ui_vrow_t *r);
-// What x on row box b picks: a seg's, a swatch picker's or a tab row's option (-1 none),
-// a slider's value (lo..hi), -1 for another kind.
+// The width an info, a link or a seg row (`kind`) needs to draw its label
+// and its value whole: its pads, its icon, the two texts (a seg's options,
+// `n` of them), a link's chevron, the gaps between them. A row narrower cuts
+// its label with an ellipsis.
+int moy_ui_vrow_w(const moy_ui_sink_t *s, int kind, const moy_ui_vrow_t *r);
+// The height a progress row given it draws tall at: its label and percent
+// on a line, its bar under them.
+int moy_ui_vrow_tall_h(int desk, int fs);
+// A pictures row (MOY_UI_V_PICS): `n` tiles at its right, centred down it, each a plate of
+// radius 4 units, the current one's the selection's colour and the rest surface_alt's, the
+// pictures in them the caller's. Its height, and tile i's box in row box b: side, gap and right
+// pad 48, 12 and 16 px times `fs` on the desk (`desk` holds MOY_UI_DESK), 32, 8 and 10 units on
+// a handheld; the row is 64 px times `fs` tall on the desk, 44 units on a handheld, the tiles
+// centred down its last that many (a row with its label on a line of its own is a line taller).
+int moy_ui_pics_h(int desk, int fs);
+moy_ui_box_t moy_ui_pics_tile(moy_ui_box_t b, int desk, int fs, int n, int i);
+// Whether pics row `r` in row box `b` cannot draw its label whole beside its tiles: it takes a
+// line of its own over them (`two`).
+int moy_ui_pics_two(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r);
+// What x on row box b picks: a seg's, a swatch picker's, a pictures row's or a tab row's
+// option (-1 none), a slider's value (lo..hi), -1 for another kind.
 int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const moy_ui_vrow_t *r,
                        int x);
 // A table (ui.table): its columns' x and width over box b, the picture
@@ -932,7 +991,7 @@ int moy_ui_table_geo(const moy_ui_sink_t *s, moy_ui_box_t b, const uint8_t *cols
 // icon by name (moy_ui_icon_slot, else the glyph table's; none with F_PART,
 // where the column is the app's part), with F_BAR the cursor bar (the
 // `value` token, 2 px of the scale) at the row's left, the first text
-// column cut with an ellipsis where the font has one.
+// column cut with an ellipsis ("..." in a font with none).
 int moy_ui_table_head(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_tgeo_t *g,
                       const uint8_t *cols, size_t cols_n, int fs, int desk);
 int moy_ui_table_row(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_tgeo_t *g,
@@ -942,13 +1001,23 @@ int moy_ui_table_row(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_tgeo_t
 // picture -- a lifted card's grown and raised, *content where the app draws
 // it -- and its title and `sub` centred under the picture. *gnd is the
 // colour around the picture, which moy_ui_card_end cuts its corners to;
-// `desk` takes MOY_UI_WINDOW as the page's ground does.
+// `desk` takes MOY_UI_WINDOW as the page's ground does. The labels are
+// cut to a band `lw` (at least `b.w`) wide centred on the card, to `b.w`
+// where a solid current mark inks them for its fill.
 // `tone` (MOY_UI_TONE_*) is the sub line's ink: the dim ink, else `value`
-// or the danger ink. With F_WRAP a title wider than the card breaks at its
-// last word that fits onto a second line, where the card's foot holds it.
-int moy_ui_card(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_box_t pic, moy_ui_span_t title,
-                moy_ui_span_t sub, int flags, int fs, int desk, int tone, moy_ui_box_t *content,
-                uint16_t *gnd);
+// or the danger ink. With F_WRAP a title wider than the band breaks at its
+// last word that fits onto a second line, and a sub line at its words onto
+// as many as it takes (four at most), where the card's foot holds them.
+// An icon `lead`/`lead_glyph` (-1 none) stands before the title's first line,
+// the two centred as one.
+int moy_ui_card(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_box_t pic, int lw,
+                moy_ui_span_t title, moy_ui_span_t sub, int flags, int fs, int desk, int tone,
+                int lead, int lead_glyph, moy_ui_box_t *content, uint16_t *gnd);
+// The pixels a card's label band `bw` wide adds under its picture for
+// `title` and `sub`: the lines past each one's first where F_WRAP breaks it.
+// Measures, draws nothing.
+int moy_ui_card_wrap(const moy_ui_sink_t *s, int bw, moy_ui_span_t title, moy_ui_span_t sub,
+                     int fs, int desk);
 // After the app drew into `content`: its corners cut to the card radius over
 // `gnd` and its ring, then a lifted picture's rim (F_FOCUS) round `pic`.
 int moy_ui_card_end(const moy_ui_sink_t *s, moy_ui_box_t pic, moy_ui_box_t content, int flags,
@@ -984,6 +1053,13 @@ int moy_ui_tile(const moy_ui_sink_t *s, moy_ui_box_t b, int slot, int glyph, int
 // none). *out is the card.
 int moy_ui_unlock(const moy_ui_sink_t *s, int cx, int y, moy_ui_span_t head, moy_ui_span_t name,
                   int slot, int glyph, int burst, int fs, int desk, moy_ui_box_t *out);
+// The badge banner (an achievement found, docs/theme_and_shell_2026-11.md
+// §8.6): the unlock banner's card centred on `cx` with its foot at `foot`,
+// ringed in the accent, a slanted shine crossing it `shine` (1..254) of the
+// way over (0 or 255 none), a secret's confetti `burst` as the unlock's.
+// *out is the card.
+int moy_ui_badge(const moy_ui_sink_t *s, int cx, int foot, moy_ui_span_t head, moy_ui_span_t name,
+                 int slot, int glyph, int shine, int burst, int fs, int desk, moy_ui_box_t *out);
 // The recording indicator (docs/os_2026-11/hardware.md section 1, the `mic`
 // API): a dot in `danger` ringed in `panel`, its top right corner at (right,
 // top). *out is its box.
@@ -997,16 +1073,23 @@ enum { MOY_UI_TONE_INK = 0, MOY_UI_TONE_DIM = 1, MOY_UI_TONE_VALUE = 2, MOY_UI_T
 // Text in box b from its top (ui.label's `wrap`, `lines`, `align`, `tone`
 // and `face`): in font `role`, broken at word breaks in b.w into at most
 // `lines` lines (0: one), an ellipsis after the last where the text runs on;
-// each line centred where `centre`; icon `slot` (else `glyph`; both -1 none)
+// each line centred where `centre` is 1, at b's end where 2; icon `slot` (else `glyph`; both -1 none)
 // before the first line in the text's ink, the lines beside it. A handheld's
 // lines stand a line less two pixels apart, a desk's a line. The height it
 // takes, drawn where `draw`.
 int moy_ui_text_block(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role,
                       int tone, int lines, int centre, int slot, int glyph, int fs, int desk,
                       int draw);
+// A paragraph of prose (a text view's in the ui face): `t` broken at word
+// breaks across b.w in font `role` and tone `tone` (MOY_UI_TONE_*), every
+// line of it, a line's pitch apart from b.y (text_block's pitch); where
+// `draw`, the lines that meet rows y0..y1 drawn. Its height; *pitch, where
+// not NULL, the line's pitch.
+int moy_ui_prose(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int role, int tone,
+                 int y0, int y1, int fs, int desk, int draw, int *pitch);
 // An empty page's head (ui.empty), centred across b from its top: icon `slot`
 // (else `glyph`) on a disc of `value` mixed into the ground (`surface_alt` in
-// a dark look), `title` in the title role, then `lines` (NUL-separated, `n`
+// a dark look; neither, -1 both: no disc, the title at the top), `title` in the title role, then `lines` (NUL-separated, `n`
 // bytes) in the caption role's dim ink, each centred. The height it takes,
 // to a line's pitch under the last, drawn where `draw`.
 int moy_ui_empty(const moy_ui_sink_t *s, moy_ui_box_t b, int slot, int glyph, moy_ui_span_t title,
@@ -1111,17 +1194,20 @@ int moy_ui_month(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title,
                  moy_ui_span_t days, int first, int n, int today, int chevrons, int fs, int desk,
                  moy_ui_box_t chev[2]);
 // A text field row (ui.field): its label, then the field to the row's right
-// showing the text's tail and, focused (F_FOCUS), the caret. On a group's
+// showing the text's tail and, at byte `caret` of the text (-1 none: its edit
+// is not open), the caret, the text scrolled so it shows. On a group's
 // card (`card`) the label sits where a value row's does and the field is the
 // row's value, a slider's track wide at its right; elsewhere the field takes
 // the row from the label to its right. Focused, the row wears the focus mark
 // a value row does (`first`: the card's first row) and the field the focus
 // colour's ring. An empty field shows `hint` (n 0: none) in the disabled ink.
-// Outside a group the box fills the row, its ring's room kept; its text
-// stands 8 pixels at the scale inside it. `edge`, a colour index or -1, is
+// Outside a group the box fills the row, its ring's room kept, in from
+// its sides by the row's pad, or with F_FILL (a bare field placed in a
+// rect, moy_ui_api_field) to them, as a button's are; its text stands 8
+// pixels at the scale inside it. `edge`, a colour index or -1, is
 // the box's border in place of its own (a field in error: the danger ink).
 int moy_ui_field(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t label, moy_ui_span_t text,
-                 moy_ui_span_t hint, int flags, int fs, int desk, int card, int first, int edge);
+                 moy_ui_span_t hint, int flags, int fs, int desk, int card, int first, int edge, int caret);
 // The height a field row takes outside a group (at least the stacked row's):
 // the field's box, its letters' ink with 3 pixels at the scale above and
 // below inside its ring, and room round it for its focus ring. In a group
@@ -1137,6 +1223,9 @@ int moy_ui_field_h(const moy_ui_sink_t *s, int fs, int desk);
 int moy_ui_modal(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, int fs, int desk,
                  int title_h);
 int moy_ui_modal_band(int fs, int desk);
+// How far a modal card's drop reaches below its box at the scale: the rows a
+// host that restores what the card covered adds to its rect.
+int moy_ui_modal_drop(int fs);
 // The radius of a modal card's corners at the scale: the rows it leaves at
 // the card's top and foot are the ones its rounding blends over what is under.
 int moy_ui_modal_round(int fs, int desk);
@@ -1183,16 +1272,20 @@ int moy_ui_fade(const moy_ui_sink_t *s, moy_ui_box_t b, int ci, int up, int fs, 
 // A scrolled view's thumb (owner, 2026-11-05): where rows `rows` high
 // overflow view `v`, a 2-pixel thumb in the dim ink on a track in the
 // border's, inside v's right edge, at `scroll` along it. The engine draws
-// one on a scroll region or a placed table the app gives no gen: a view
-// under a gen shifts its pixels on a shift frame, and a thumb is no row.
+// one on every scroll region, text view and placed table; on a shift or rows
+// frame that moves the view or its thumb, the track joins the floor and the
+// thumb is drawn along it again.
 int moy_ui_thumb(const moy_ui_sink_t *s, moy_ui_box_t v, int rows, int scroll, int fs,
                  int desk);
+// The track a thumb fills in view `v`: its whole height, 2 pixels of the
+// scale wide, a pixel in from the right edge.
+moy_ui_box_t moy_ui_thumb_track(moy_ui_box_t v, int fs);
 // A group's caption in band `b`.
 int moy_ui_caption(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int fs, int desk);
 // A rule across band `b` (inside the group pad), one unit thick, centred in
 // its height: what parts a menu from the rows above it in a card.
 int moy_ui_rule(const moy_ui_sink_t *s, moy_ui_box_t b, int fs, int desk);
-// The input in use (docs/ui_api_2026-10.md, "Hints"): a desk keyboard, the
+// The input in use (docs/history/ui_api_2026-10.md, "Hints"): a desk keyboard, the
 // T-Deck's keyboard, a gamepad, or touch. The console sets it from the last
 // input used, among the inputs its board declares; it starts at the desk
 // keyboard. The hints draw the keys of the hint input: the input set, until a
@@ -1210,14 +1303,15 @@ int moy_ui_hint_input(void);
 // change (left and right), tabs (the previous and the next), menu (the
 // console's key), cancel (a field being edited: its text put back), the
 // sprite tab's operations: flip, rotate, shift, clear, copy and more (its
-// more menu), the home's search, move (the four directions: a cursor, a pan)
-// and scroll (up and down).
+// more menu), the home's search, move (the four directions: a cursor, a pan),
+// scroll (up and down) and options (a card's verbs, a gamepad's X).
 // Answers the action `k` names, else -1: a key spelled out (`enter`, `Esc`)
 // names none and draws as written.
 enum { MOY_UI_ACT_CONFIRM = 0, MOY_UI_ACT_BACK, MOY_UI_ACT_CHANGE, MOY_UI_ACT_TABS,
        MOY_UI_ACT_MENU, MOY_UI_ACT_CANCEL, MOY_UI_ACT_FLIP, MOY_UI_ACT_ROTATE,
        MOY_UI_ACT_SHIFT, MOY_UI_ACT_CLEAR, MOY_UI_ACT_COPY, MOY_UI_ACT_MORE,
-       MOY_UI_ACT_SEARCH, MOY_UI_ACT_MOVE, MOY_UI_ACT_SCROLL, MOY_UI_ACTS };
+       MOY_UI_ACT_SEARCH, MOY_UI_ACT_MOVE, MOY_UI_ACT_SCROLL, MOY_UI_ACT_OPTIONS,
+       MOY_UI_ACTS };
 int moy_ui_hint_action(moy_ui_span_t k);
 // The keys input `input` does action `act` with (the hints' key spelling), or
 // "" where it has none.
@@ -1245,11 +1339,39 @@ int moy_ui_hints(const moy_ui_sink_t *s, moy_ui_box_t b, const uint8_t *items, s
 // nothing spans nothing (x0 == x1). Answers the pairs: 0 under touch.
 int moy_ui_hints_at(const moy_ui_sink_t *s, moy_ui_box_t b, const uint8_t *items, size_t len,
                     int fs, int desk, int draw, int16_t *spans, int cap);
+// A band's status words (`t`, its caption face, its ink) at its start, where its hints
+// begin: drawn when `draw`. Answers how far the hints after them move right: 0 under
+// touch, which shows no band, or for no words.
+int moy_ui_hints_status(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, int fs,
+                        int desk, int draw);
 // Text in font `font` (a run's: petme128) at (x, y), its line's top, in
 // colour `col` (the buffer's word), inside a part's crossing: `table` text
 // is the string table's (moy_str.h), else a caller's. Answers its width.
 int moy_ui_text_in(const moy_ui_sink_t *s, uint32_t font, int table, moy_ui_span_t t, int x,
                    int y, uint16_t col);
+// The bytes of `p` that go before an ellipsis in `maxw` pixels at `scale` in
+// `font`: moy_text_cut_px, and where the font has no U+2026 the prefix "..."
+// follows in that font (*ell 2); none of it (0, *ell 0) where not even the
+// ellipsis fits. moy_ui_dots(*ell) is the ellipsis' bytes: none, "…" or "...".
+size_t moy_ui_cut_text(uint32_t font, const uint8_t *p, size_t n, int maxw, int scale, int *ell);
+moy_ui_span_t moy_ui_dots(int ell);
+// The bytes of `t` a primitive draws in `maxw` pixels at `scale` in `font`:
+// with `ell` NULL the longest prefix that fits (moy_text_fit_px), else the
+// prefix an ellipsis follows where the whole does not fit (moy_ui_cut_text).
+// Under the fit tap the cut is what the next text drawn from those
+// bytes reports.
+size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell);
+// The fit tap: each text a primitive draws, as the bytes it was given (a cut
+// text's whole), their width in the font and at the scale that draw it, the
+// room the primitive fitted it to (-1: it fitted it to none), where it drew
+// (x, y, the line's top left; 0, 0 for a text cut to nothing, which draws
+// none) and how (MOY_UI_FIT_*). Text from the string table and each copy a
+// text effect draws under its text report nothing. NULL, the default and a
+// board's only value, taps nothing; a host's checks set it around a frame.
+enum { MOY_UI_FIT_WHOLE = 0, MOY_UI_FIT_ELLIPSIS = 1, MOY_UI_FIT_CUT = 2 };
+typedef void (*moy_ui_fit_fn)(void *ud, const uint8_t *p, size_t n, int x, int y, int w, int room,
+                              int how);
+void moy_ui_fit_tap(moy_ui_fit_fn fn, void *ud);
 // The look's `keycap` fields (moy_ui_depth_use reads them): look colours,
 // MOY_THEME_NONE where silent; alpha 0..255.
 typedef struct {
@@ -1277,71 +1399,15 @@ const moy_ui_display_t *moy_ui_display(void);
 int moy_ui_well(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, int fill, int fs,
                 int desk);
 
-// -- the theme as a block (a toolkit linked into a program) -------------------------
+// -- the console's fonts --------------------------------------------------------------
 //
-// What every instance reads and only the console writes -- the looks, the
-// shape and the button leaves, the depth, its marks and keycaps, the fonts
-// and icons, the keycaps' input, the text view's word table and tones, the
-// theme's block colours and role sheet -- as one block: a copy of the
-// toolkit linked into a program (a native module, a WASI one) holds none of
-// it until it installs one. A record is the state as the setters left it,
-// resolved, so a copy installs it with none of the theme packages it was
-// resolved from. Fonts and icon masks are moy_text ids, which name a font
-// only inside the image that loaded it.
-//
-// The console's setters move a generation around their writes
-// (moy_ui_theme_write: odd while one writes, even after), and a write waits
-// for the pulls copying when it begins, so a pull from another task copies
-// the records of one even generation or answers none. moy_ui_theme_pull writes the block into
-// `buf` and answers its generation where the theme is past `have`, else 0:
-// the theme has not moved, a setter was writing meanwhile (the next frame's
-// pull takes it), or `cap` is short of moy_ui_theme_size(). An instance
-// with a `pull` (moy_ui_api.h) asks it at each begin and installs what it
-// answers, so a theme change reaches its frames at the next begin, never
-// inside a frame.
-#define MOY_UI_THEME_MAGIC 0x3174756du     // "mut1"
-uint32_t moy_ui_theme_gen(void);
-size_t moy_ui_theme_size(void);
-uint32_t moy_ui_theme_pull(uint32_t have, void *buf, size_t cap);
-// A font the block names (a role's, an icon set's mask), console side: its
-// file's length, written into `buf` where `cap` holds it, while the theme
-// is at generation `gen` (no write runs while it copies, as a pull's); 0
-// for a font no slot holds or a theme that moved (the next generation's
-// pull asks again).
-uint32_t moy_ui_theme_font(uint32_t gen, uint32_t font, void *buf, size_t cap);
-// moy_font_free and moy_font_reset (moy_text.h) as a theme write: a pull or
-// a font's copy on another task is never reading the bytes they free. The
-// console frees its fonts through these.
+// moy_font_free and moy_font_reset (moy_text.h) as the toolkit's bindings
+// carry them: the console frees its fonts through these.
 int moy_ui_font_free(uint32_t font);
 void moy_ui_font_reset(void);
-// The words of the toolkit's records that hold font ids (each role's, then
-// the icon set's two masks), copy side: an install's fonts are the
-// console's ids, which a copy replaces with fonts of its own
-// (moy_ui_api.h's instance `font_pull`). Answers how many, into ids.
-#define MOY_UI_THEME_FONTS (MOY_UI_FONT_ROLES + 2)
-int moy_ui_theme_font_ids(uint32_t *ids[MOY_UI_THEME_FONTS]);
-// A block installed: MOY_UI_OK; MOY_UI_BAD for one cut short or of another
-// layout (a toolkit built otherwise), which installs nothing.
-int moy_ui_theme_put(const void *buf, size_t n);
 // The theme's block colours as a canvas row's entries 64..127 hold them
-// (moy_canvas.h, the build's wire order): what a copy's own surface row
-// takes after an install.
+// (moy_canvas.h, the build's wire order): what a run's surface row takes
+// (moy_ui_run.c).
 void moy_ui_theme_pal(uint16_t out[64]);
-// A setter of the shared state, around its writes: 1 before, 0 after; the
-// console's task alone writes, so they nest.
-void moy_ui_theme_write(int begin);
-// The block's records, each file's own: one at `p`, or the block a static
-// pointer (`heap`) holds (NULL there: none held), `n` bytes.
-typedef struct {
-    void *p;
-    void **heap;
-    uint32_t n;
-} moy_ui_rec_t;
-int moy_ui_recs_ui(moy_ui_rec_t *r);       // moy_ui.c
-int moy_ui_recs_depth(moy_ui_rec_t *r);    // moy_ui_depth.c
-int moy_ui_recs_parts(moy_ui_rec_t *r);    // moy_ui_parts.c
-int moy_ui_recs_text(moy_ui_rec_t *r);     // moy_ui_text.c
-int moy_ui_recs_tones(moy_ui_rec_t *r);    // moy_ui_api_text.c
-int moy_ui_recs_theme(moy_ui_rec_t *r);    // moy_theme.c
 
 #endif // MOY_UI_H

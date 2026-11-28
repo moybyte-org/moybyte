@@ -14,7 +14,7 @@
 #  fragments into the wasm port, structurally unlike the boards' USER_C_MODULES
 #  cmake), the runner's own authored modules (web_boot.py /
 #  web_canvas.py / gpio_link.py / update_link.py / carts_link.py / web_p8.py /
-#  media_link.py / web_vfs.py),
+#  media_link.py / page_link.py / wifi_link.py / web_vfs.py),
 #  which build.sh copies by name the way a board's tracked modules/ files
 #  simply exist -- and the p8 importer
 #  (#194), the one set of modules staged out of `tools/`: the two VENDORED files
@@ -111,7 +111,10 @@ kind = "tier"
 why  = """
 A device API's face (runtime/system/devices.py): the browser has no hardware
 of its own (docs/os_2026-11/hardware.md section 1) and its images compile no
-device driver, so `moybyte.lora` answers None there."""
+device driver, so `moybyte.lora` answers None there. A board that relays its
+radio to the page (the live socket's device channel, native/moy_net/
+moy_dev_web.c) gives the page `lora` handles, which are the kernel table's,
+not this face's."""
 
 [[modules.shared.deny]]
 file = "dev_ble.py"
@@ -144,6 +147,22 @@ why  = """
 A device API's face (runtime/system/devices.py): the browser has no hardware
 of its own (docs/os_2026-11/hardware.md section 1) and its images compile no
 device driver, so `moybyte.camera` answers None there."""
+
+[[modules.shared.deny]]
+file = "web_addon.py"
+kind = "no-consumer"
+why  = """
+The browser console add-on's step and the Zeros' /official backend: a board's
+code that installs the page this build is, imported only by a board's
+wire_links and zero_host. The pack carries the wasm, so a module nothing in it
+imports is the add-on's bytes for nothing."""
+
+[[modules.shared.deny]]
+file = "perf_line.py"
+kind = "no-consumer"
+why  = """
+The reader of a board's serial PERF line, which only the host's tools import
+(tools/p4_perf.py and its kin): no browser writes or reads one."""
 
 # -- staged under another name -----------------------------------------------
 

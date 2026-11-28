@@ -202,7 +202,7 @@ def main():
         # (p4_autotest: "left rebooted onto the desk afterwards, ready for a
         # human") and it is not cosmetic: a cart left running is state the next
         # on-glass suite does not expect, which is exactly how this tool made
-        # tests/test_tdeck_on_glass.py fail two tests that pass on their own.
+        # the T-Deck's on-glass suite fail two tests that pass on their own.
         board.pyval("__import__('moy_prof').free()", timeout=25)
         if a.cart:
             board.leave_cart(settle=0.5)

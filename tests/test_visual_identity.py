@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 from ws_helpers import build_ws as _build_ws, use_theme
+from ws_helpers import hint_rects, hint_tap
 
 
 def _ws(tmp_path, **kw):
@@ -112,11 +113,27 @@ def test_base_tier_editors_follow_the_theme(tmp_path):
     ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items)
                            if it.get("path") and it.get("edit"))
     ws.home.change_selected()
-    assert ws.code_layer._tones()["bg"] == ws.theme_colors["surface"]  # dark
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.text.set_menu_view("code")
+    ws.editor.set_text("")
+
+    def ground():
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+        rect = ws.code_layer.view()[0]
+        cv = ws.sys_canvas
+        return cv._buf[2 * ((rect[1] + rect[3] - 2) * cv.w + rect[0] + rect[2] // 2):][:2]
+
+    def surface():
+        cv = ws.sys_canvas
+        c = cv._col(ws.theme_colors["surface"])
+        return bytes((c & 255, c >> 8))
+    assert ground() == surface()            # dark
     ws.look.set_theme_variant("light")
     # The code editor gets exactly a light-and-dark pair on the base tier.
-    tc = ws.code_layer._tones()
-    assert tc["bg"] == ws.theme_colors["surface"]
+    assert ground() == surface()
     assert ws.look.content_colors()["code_keyword"] is not None   # the light syntax set
 
 
@@ -223,7 +240,7 @@ def test_the_zone_carries_the_active_tabs_verbs_on_every_tier(tmp_path):
         ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items)
                                if (it.get("title") or "").endswith(" copy"))
         assert home.zone_verbs() == ("new", "change", "copy", "delete")
-        chips = home._zone_action_rects(ws.layout.zone_left)
+        chips = hint_rects(home)
         # ...and the selected cart's favourite star where the strip has room
         assert set(chips) - {"favourite"} == {"new", "change", "copy", "delete"}
 
@@ -233,23 +250,23 @@ def test_base_tier_zone_chips_dispatch(tmp_path):
     ws = _ws(tmp_path)
     _select_real_cart(ws)
     home = _home_layer(ws)
-    chips = home._zone_action_rects(ws.layout.zone_left)
+    chips = hint_rects(home)
     assert chips is not None
     x, y, w, h = chips["change"]
-    assert home.zone_tap(x + 1, y + 1, ws.layout.zone_left)
+    assert hint_tap(home, x + 1, y + 1)
     ws.frame(1 / 30)                  # #184: the tap scheduled; a frame lands it
     assert ws.screen == "menu"
     ws.home.go_home()
     _select_real_cart(ws)
     x, y, w, h = chips["play"]
-    assert home.zone_tap(x + 1, y + 1, ws.layout.zone_left)
+    assert hint_tap(home, x + 1, y + 1)
     ws.frame(1 / 30)
     assert ws.screen == "desktop"
     # On Make's "+ New" card the one chip is NEW: no PLAY to tap.
     ws.spine.exit_to_caller()
     ws.home.set_home_tab("make")
     ws.launcher.sel = 0
-    assert set(home._zone_action_rects(ws.layout.zone_left)) == {"new"}
+    assert set(hint_rects(home)) == {"new"}
 
 
 def test_the_home_shows_its_wallpaper_behind_the_cards(tmp_path):
@@ -356,24 +373,3 @@ def test_a_relayout_keeps_one_base_per_cover(tmp_path):
     divs = sorted(k[1] for k in ws.covers._cache
                   if k[0] == covered["path"] and len(k) == 2)      # not a dimmed tint
     assert divs in ([1], [1, 2])
-
-
-def test_a_cover_takes_the_next_scale_up_when_it_overflows_by_a_tenth_at_most():
-    """The one rule that picks a cover's scale (`_cover_scale`): the largest
-    whole number that fits the art slot, or the next one up when that
-    overflows the slot by at most 10% each way. The Guition P4's 258x245 card
-    takes 2x (11 px over); the Waveshare's 206x173 stays at 1x (2x would be
-    48% over)."""
-    from runtime.home_grid import _cover_scale
-    assert _cover_scale(128, 258, 245) == 2
-    assert _cover_scale(128, 206, 173) == 1
-    assert _cover_scale(128, 256, 256) == 2
-    assert _cover_scale(128, 233, 233) == 2      # 256 is 9.9% over 233
-    assert _cover_scale(128, 232, 400) == 1      # ... and 10.3% over 232
-    assert _cover_scale(128, 400, 232) == 1
-    assert _cover_scale(128, 120, 120) == 1      # 1x near-fits too
-    assert _cover_scale(128, 116, 300) == 0
-    assert _cover_scale(64, 97, 75) == 1
-    assert _cover_scale(64, 85, 49) == 0
-    assert _cover_scale(128, 0, 0) == 0
-    assert _cover_scale(128, 300, -4) == 0

@@ -1,0 +1,78 @@
+{
+ "surface": "settings_wifi",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:down",
+  "k:a",
+  "f:2",
+  "k:down",
+  "k:a",
+  "t:abc",
+  "enter",
+  "f:2",
+  "k:down",
+  "k:down",
+  "k:a",
+  "f:2",
+  "back"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "b298b84fed1a16a47318d5ce4d9af5e72786fb49a5894e9d71c987d38d3dd656"
+  ],
+  [
+   "k:down",
+   "a10b9f8bd23a67a0a99db5ec6078bc203e301683f6d358ad7023275d0c30e072"
+  ],
+  [
+   "k:a",
+   "fed5b25d5d30e026a3ad1153b91e4ad67fb78efa515ef9e213960f27e0d73a78"
+  ],
+  [
+   "f:2",
+   "fed5b25d5d30e026a3ad1153b91e4ad67fb78efa515ef9e213960f27e0d73a78"
+  ],
+  [
+   "k:down",
+   "f70f86c00807447342b217c477710285c8318f493aa2e3728823c2b8ad13d74c"
+  ],
+  [
+   "k:a",
+   "fda30225a0778ae81f68ebd5dc80d712878f2a5348cf82328e94459f8fffb64d"
+  ],
+  [
+   "t:abc",
+   "5a07a6d81dd1d17e0da5b88f7c2116ca3dc72d2f5a7dd576c2822c51006f5e87"
+  ],
+  [
+   "enter",
+   "e274792be9ad92935b827f9d9eeb8df6ef2bf9070ca97f7009412c4f390b8169"
+  ],
+  [
+   "f:2",
+   "e274792be9ad92935b827f9d9eeb8df6ef2bf9070ca97f7009412c4f390b8169"
+  ],
+  [
+   "k:down",
+   "2444b3de8d52f60abc9bf06dde0060df943cdefa8eb5ca49677d6a906cbd5101"
+  ],
+  [
+   "k:down",
+   "c3f3f05a9b4f9ccb06deabeac461c474681160a03dbb29a5e7fa82a4b7b3e388"
+  ],
+  [
+   "k:a",
+   "efcae80394f85861b5e8e8dacaea581e7527565ec2d6c740bbfbf0042fd4a955"
+  ],
+  [
+   "f:2",
+   "efcae80394f85861b5e8e8dacaea581e7527565ec2d6c740bbfbf0042fd4a955"
+  ],
+  [
+   "back",
+   "d10d857ecb5bb5e2d1eba8639b130b5aba58545884d041336f37806af61840c0"
+  ]
+ ]
+}

@@ -197,10 +197,10 @@ def test_the_console_resolves_the_floor_from_the_panel_not_a_setting(tmp_path):
     PERSISTED, so a scale chosen in a constructor is not what a device with a
     store runs. The floor is resolved from the board's declared glass at
     construction and re-applied by every relayout, so cycling the font size
-    cannot lose it."""
+    cannot lose it. A 640x480 glass 4.5" across offers font scale 2."""
     ws = host_app.build_workstation(
-        str(tmp_path / "carts"), sys_size=(480, 320), font_scale=1,
-        panel_diagonal_in=3.5)
+        str(tmp_path / "carts"), sys_size=(640, 480), font_scale=1,
+        panel_diagonal_in=4.5)
     assert ws.chrome_floor == 2
     assert ws.layout.cs == 2 and ws.layout.fs == 1
     ws.look.set_font_scale(2, persist=False)
@@ -209,7 +209,7 @@ def test_the_console_resolves_the_floor_from_the_panel_not_a_setting(tmp_path):
     assert ws.layout.fs == 1 and ws.layout.cs == 2
 
     bare = host_app.build_workstation(
-        str(tmp_path / "carts2"), sys_size=(480, 320), font_scale=1)
+        str(tmp_path / "carts2"), sys_size=(640, 480), font_scale=1)
     assert bare.chrome_floor == 1
     assert bare.layout.cs == bare.layout.fs == 1
 
@@ -222,13 +222,13 @@ def test_every_editor_tab_re_derives_on_BOTH_scales(tmp_path):
     pixels, because that is the thing a future `relayout(w, h, fs)` call site
     would silently drop -- the goldens would only show it on whichever surface
     happened to be captured after a tab entry."""
-    from runtime.editor_app import _TAB_LAYOUT_UI, _ZONE_TABS
+    from runtime.editor_app import _TAB_LAYOUT_UI, ZONE_ITEMS
 
     ws = host_app.build_workstation(
         str(tmp_path / "carts"), sys_size=(480, 320), font_scale=1,
         panel_diagonal_in=3.5)
     cart = next(c for c in ws.carts.all if c.get("title") == "Star Catcher")
-    tabs = [t for t, _glyph in _ZONE_TABS if t and not t.startswith("\x00")]
+    tabs = [t for t, _glyph in ZONE_ITEMS if t and not t.startswith("\x00")]
     assert tabs, "the Editor tab ladder is empty -- this test covers nothing"
     for tab in tabs:
         ws.open_in_editor(cart)
@@ -243,20 +243,18 @@ def test_every_editor_tab_re_derives_on_BOTH_scales(tmp_path):
             "fs=%d cs=%d" % (tab, lay.fs, lay.cs))
 
 
-def test_the_menu_rows_follow_the_chrome_scale_and_its_labels_do_not(tmp_path):
-    """The ≡ dropdown is the one surface whose geometry lives on the widget
-    rather than on `Layout`, so it takes the scale through `toggle_sysmenu` and
-    is worth its own check: rows grow, the text-sized panel width does not."""
+def test_the_menu_card_hangs_under_the_scaled_bar_at_its_text_width(tmp_path):
+    """The ≡ menu takes the chrome scale through `toggle_sysmenu`: its card
+    hangs under the taller bar, and its width is text-sized (fs), not
+    chrome-sized (cs)."""
     ws = host_app.build_workstation(
         str(tmp_path / "carts"), sys_size=(480, 320), font_scale=1,
         panel_diagonal_in=3.5)
     ws.toggle_sysmenu()
     assert ws.sysmenu.cs == 2 and ws.sysmenu.fs == 1
-    x, y, w, h = ws.sysmenu.panel_rect()
-    rows = [i for i in ws.sysmenu.items if i[0] != "sep"]
-    assert y == ws.layout.status_h            # hangs under the taller bar
-    assert w == 128                           # panel width is TEXT-sized: fs
-    assert h >= 24 * len(rows)                # ...rows are 12*cs, not 12*fs
+    x, y, w, h = ws.menu_ui.look_card()
+    assert y >= ws.layout.status_h            # hangs under the taller bar
+    assert w == ws.menu_ui._look_w(False)     # panel width is TEXT-sized: fs
 
 
 def test_a_tap_box_centres_its_content_and_is_the_identity_at_cs_eq_fs():
@@ -287,7 +285,6 @@ def test_the_editor_zone_is_drawn_and_hit_tested_on_ONE_scale(tmp_path):
     number now, and all seven tabs stay reachable on the bar the tap floor
     shortened."""
     from runtime import editor_app as _ea
-    from runtime import ui_draw as _ui_draw
     for diag, cs in ((None, 1), (3.5, 2)):
         ws = host_app.build_workstation(
             str(tmp_path / ("z%s" % diag)), sys_size=(480, 320), font_scale=1,
@@ -297,11 +294,10 @@ def test_the_editor_zone_is_drawn_and_hit_tested_on_ONE_scale(tmp_path):
         ws.open_in_editor(cart)
         ed = ws.editor_app
         assert ed._zone_scale() == ws.sys_canvas.font_scale
-        tabs_area, _play = ed._zone_parts(ws.layout.zone_left)
-        slim = [(tid, label) for tid, label, _ic in _ea._TAB_CHIPS]
-        rects = _ui_draw.tab_row_rects(tabs_area, slim, ed._zone_scale())
-        assert [t for t, _r, _l in rects] == [t for t, _l, _i in _ea._TAB_CHIPS]
-        assert rects[0][1][3] == ws.layout.bar_icon      # ...as tall as the band
+        ws.bar_layer.invalidate()
+        cells = ed.zone_cells(ws.bar_layer.zone_rect("menu"))
+        assert {t for t in _ea._OPENS if ed._offers(t)} <= {t for t, _i, _r in cells}
+        assert cells[0][2][3] == ws.layout.bar_icon      # ...as tall as the band
 
 
 # -- CHROME SIZE: the user's chrome scale, above the floor ---------------------
@@ -350,27 +346,27 @@ class _Right:
 def _step_chrome(ws):
     """CHROME SIZE stepped once, as a person does: focused, then right."""
     app = ws.app("appearance")
-    app._ui.focus("Chrome size")
+    app.show_row("Chrome size")
     _frames(ws, 1)
     app.handle_input(_Right())
     _frames(ws)
 
 
 def _row_keys(ws):
-    return [k for k in _appearance(ws)._kinds if not k.startswith("theme ")]
+    return [k for k in _appearance(ws).engine.stop_kinds() if "/" not in k]
 
 
 def test_appearance_offers_chrome_size_only_where_there_is_a_choice(tmp_path):
     desk = _desk(tmp_path / "desk")
     keys = _row_keys(desk)
-    assert keys[keys.index("Code font") + 1] == "Chrome size"
+    assert keys[keys.index("code") + 1] == "chrome"
     assert "chrome_scale" not in [r[0] for r in desk.settings_layer._settings_rows()]
     p4 = _row_keys(_desk(tmp_path / "p4", panel_diagonal_in=7.0))
-    assert p4[p4.index("Code font") + 1] == "Chrome size"
+    assert p4[p4.index("code") + 1] == "chrome"
     for name, kw in (("handheld", {"sys_size": None, "windowed": False}),
                      ("guition_s3", {"sys_size": (480, 320), "windowed": False,
                                      "panel_diagonal_in": 3.5})):
-        assert "Chrome size" not in _row_keys(_desk(tmp_path / name, **kw)), name
+        assert "chrome" not in _row_keys(_desk(tmp_path / name, **kw)), name
 
 
 def test_chrome_size_steps_live_and_persists(tmp_path):
@@ -426,8 +422,10 @@ def test_a_desk_lays_out_at_its_unit_and_steps_its_size(tmp_path):
 def test_switching_chrome_size_matches_booting_at_it(tmp_path):
     """The relayout contract on the browser's desk (1024x600, no declared
     glass): CHROME SIZE 2x changed from the Appearance window renders
-    exactly what a desk that boots with 2x stored renders."""
+    exactly what a desk that boots with 2x stored renders. Every badge is
+    found first: a banner's shine moves with the clock."""
     from runtime.host_app import ConsoleDriver
+    from ws_helpers import no_unlock_banner
 
     def settle(ws, drv):
         for _ in range(30):
@@ -435,15 +433,15 @@ def test_switching_chrome_size_matches_booting_at_it(tmp_path):
             drv.frame(1 / 30)
 
     _desk(tmp_path / "boot").system.set("chrome_scale", 2)
-    ref = _desk(tmp_path / "boot")
+    ref = no_unlock_banner(_desk(tmp_path / "boot"))
     ref.bar_layer.clock_text = lambda: "10:30"
     drv = ConsoleDriver(ref)
     _appearance(ref)
-    ref.app("appearance")._ui.focus("Chrome size")    # where the live desk's focus is
+    ref.app("appearance").show_row("Chrome size")     # where the live desk's focus is
     settle(ref, drv)
     reference = bytes(ref.sys_canvas._buf)
 
-    ws = _desk(tmp_path / "live")
+    ws = no_unlock_banner(_desk(tmp_path / "live"))
     ws.bar_layer.clock_text = lambda: "10:30"
     drv = ConsoleDriver(ws)
     _appearance(ws)

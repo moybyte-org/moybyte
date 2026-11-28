@@ -244,6 +244,14 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due) {
 
 void moy_lockstep_close(moy_match_t *m) {
     moy_lockstep_t *s = &m->s;
+    if (s->live && s->bound) {
+        // The console lets go of a live match: the peer hears it now rather
+        // than stalling to GIVE_UP. A few copies, the air having no ack.
+        uint8_t bye[3] = {MOY_MATCH_PROTO, MOY_MATCH_T_BYE, s->session};
+        for (int i = 0; i < MOY_MATCH_BYE_SENDS; i++) {
+            broadcast(m, bye, sizeof(bye));
+        }
+    }
     tape_clear(s->mine_f);
     tape_clear(s->theirs_f);
     s->live = false;
@@ -793,6 +801,19 @@ static void bind_peer(moy_match_t *m, const uint8_t mac[6]) {
     m->s.bound = true;
 }
 
+// The delay a match opens at, once its rate is set: MOY_MATCH_PAGE_DELAY_MS
+// across a page (moy_match.h), else MOY_MATCH_DELAY.
+static void open_delay(moy_match_t *m, const uint8_t mac[6]) {
+    const moy_match_peer_t *p = peer_of(m, mac);
+    if (strcmp(m->board, MOY_MATCH_PAGE_BOARD) != 0
+            && (p == NULL || strcmp(p->board, MOY_MATCH_PAGE_BOARD) != 0)) {
+        return;
+    }
+    moy_lockstep_t *s = &m->s;
+    int d = (MOY_MATCH_PAGE_DELAY_MS * (int)s->tick_hz + 999) / 1000;
+    s->delay = d > s->delay_max ? s->delay_max : d;
+}
+
 // The live match's peer (WHO IS HEARD in moy_match.h).
 static bool from_partner(const moy_match_t *m, const uint8_t mac[6]) {
     return m->s.live && m->s.bound && memcmp(mac, m->s.peer_mac, 6) == 0;
@@ -842,6 +863,7 @@ static int host(moy_match_t *m, const moy_match_peer_t *p, bool has_seed, uint32
     moy_lockstep_begin(m, 0, seed, m->session_id, cfg_or_null(m->cfg));
     bind_peer(m, p->mac);
     moy_lockstep_rate(m, f[14]);
+    open_delay(m, p->mac);
     m->s.hold = m->hold;
     m->state = 2;
     if (relaunch) {
@@ -883,6 +905,7 @@ int moy_match_offer_seeded(moy_match_t *m, const char *cart, uint32_t now, bool 
 
 static void lost(moy_match_t *m, const char *why) {
     say(m, "Moybyte link: %s, playing solo", why);
+    m->s.bound = false;                 // the peer left or fell silent: no BYE to say
     moy_match_end(m);
     m->start_len = 0;
     if (m->cart[0]) {
@@ -1023,6 +1046,7 @@ static void on_start(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
     }
     bind_peer(m, mac);
     moy_lockstep_rate(m, hz);
+    open_delay(m, mac);
     m->state = 2;
     ask(m, cart);
 }
@@ -1132,7 +1156,8 @@ void moy_match_dispatch(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg
             if (p != NULL) {
                 p->used = false;
             }
-            if (from_partner(m, mac)) {
+            // A BYE names its session (a sender older than that sends none).
+            if (from_partner(m, mac) && (n < 3 || msg[2] == m->s.session)) {
                 lost(m, "peer left");
             }
             return;

@@ -11,6 +11,7 @@ whole, junk past the image left as free space, and room to write after."""
 
 import hashlib
 import json
+import os
 import re
 import struct
 import subprocess
@@ -37,8 +38,10 @@ BOARDS = {
     "guition_s3": ("guition_jc3248w535", 0xC60000, 0x3A0000),
     "p4": ("esp32_p4_wifi6_touch_lcd_7b", 0xD50000, (32 << 20) - 0xD50000),
     "guition_p4": ("guition_jc8012p4a1c", 0xD50000, (16 << 20) - 0xD50000),
-    "xiao_zero": ("seeed_xiao_esp32s3_zero", 0x420000, 0x3E0000),
-    "c3_zero": ("esp32c3_zero", 0x1E0000, 0x220000),
+    "elecrow_p4": ("elecrow_crowpanel_p4_10_1", 0xD50000, (16 << 20) - 0xD50000),
+    "cores3": ("m5stack_cores3_se", 0xC60000, 0x3A0000),
+    "xiao_zero": ("seeed_xiao_esp32s3_zero", 0x500000, 0x300000),
+    "c3_zero": ("esp32c3_zero", 0x1F0000, 0x210000),
 }
 SIZES = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4, 32: 5}
 TYPES = {"app": 0, "data": 1}
@@ -97,6 +100,95 @@ def test_the_store_is_where_each_board_mounts_it(name):
     offset = int(str(board_config.load(board)["flash"]["offset"]), 0)
     merged = _merged(board, offset)
     assert store_image.store_part(merged, offset) == BOARDS[name][1:]
+
+
+@pytest.mark.parametrize("name", sorted(BOARDS))
+def test_a_board_s_sources_lay_the_store_its_image_carries(name):
+    """The check reads a board's store from its partition CSV and sdkconfig
+    (`board_store`), where the install reads it from the image they build."""
+    board = _board(name)
+    offset = int(str(board_config.load(board)["flash"]["offset"]), 0)
+    assert store_image.board_store(str(board)) == store_image.store_part(_merged(board, offset), offset)
+
+
+def _wasm_pack(size):
+    import random
+    body = random.Random(size).randbytes(size)
+    return gen_web_blob.pack_bytes([("micropython.wasm.gz", body)])[0]
+
+
+def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
+    """Every board with a store is checked, and a pack whose add-on does not
+    fit one fails it."""
+    import io
+    assert sorted(os.path.basename(d) for d in store_image.board_dirs()) == sorted(b[0] for b in BOARDS.values())
+    out = io.StringIO()
+    assert store_image.check(_wasm_pack(1 << 20), out) == [], out.getvalue()
+    p4 = str(_board("guition_p4"))
+    blocks = store_image.board_store(p4)[1] // store_image.BLOCK
+    out = io.StringIO()
+    assert store_image.check(_wasm_pack((blocks + 1) * store_image.BLOCK), out) == [
+        "elecrow_crowpanel_p4_10_1", "guition_jc8012p4a1c"]
+    assert "do not fit a store of %d blocks" % blocks in out.getvalue()
+
+
+ONLINE = ("c3_zero", "xiao_zero")      # the Zeros (owner, 2026-11-23 and 2026-11-26)
+
+
+@pytest.mark.parametrize("name", ONLINE)
+def test_a_board_whose_console_is_online_gets_no_add_on(tmp_path, name):
+    """A Zero's console is online (`[web] console`): its install's store
+    holds no add-on, and the check holds its store to its first boot's
+    carts and the seed's reserve alone, whatever the pack."""
+    import io
+    c3 = _board(name)
+    assert board_config.web_console(c3) == "online"
+    assert set(board_config.web_console(_board(n)) for n in BOARDS if n not in ONLINE) == {"addon"}
+    toml = tmp_path / "board.toml"
+    toml.write_text('[web]\nconsole = "cloud"\n')
+    with pytest.raises(ValueError, match="console must be one of addon, online"):
+        board_config.web_console(tmp_path)
+    offset = int(str(board_config.load(c3)["flash"]["offset"]), 0)
+    merged = _merged(c3, offset)
+    out = store_image.install_image(merged, offset, None)
+    at, size = BOARDS[name][1:]
+    assert out[:len(merged)] == merged and len(out) - (at - offset) <= 8 * store_image.BLOCK
+    blocks, addon, both = store_image.room(str(c3), None)
+    assert blocks - both >= store_image.seed_reserve() // store_image.BLOCK
+    text = io.StringIO()
+    folder = BOARDS[name][0]
+    assert folder not in store_image.check(_wasm_pack(size + 4096), text)
+    assert "%-28s store  %d blocks, no add-on: its console is online" % (
+        folder, size // store_image.BLOCK) in text.getvalue()
+
+
+def test_the_c3_s_install_holds_its_roster_s_carts_and_no_pin_light():
+    """The C3's install writes `[roster] install` into its new store (the
+    apps and Brick Siege its image has no room for), each folder as an
+    official entry installs it, and no Pin Light (owner, 2026-11-24)."""
+    from littlefs import LittleFS
+    c3 = _board("c3_zero")
+    offset = int(str(board_config.load(c3)["flash"]["offset"]), 0)
+    merged = _merged(c3, offset)
+    carts = store_image.installs(c3)
+    out = store_image.install_image(merged, offset, None, carts)
+    at, size = BOARDS["c3_zero"][1:]
+    store = out[at - offset:]
+    fs = LittleFS(block_size=store_image.BLOCK, block_count=size // store_image.BLOCK,
+                  read_size=store_image.READ, prog_size=store_image.PROG,
+                  lookahead_size=store_image.LOOKAHEAD, cache_size=store_image.CACHE,
+                  block_cycles=store_image.CYCLES, mount=False)
+    fs.context.buffer = bytearray(store) + bytearray(b"\xff" * (size - len(store)))
+    fs.mount()
+    want = ["moybyte.%s.moy" % c for c in
+            ("brick_siege", "calc", "music", "my_art", "notes", "terminal")]
+    assert sorted(fs.listdir(store_image.CARTS)) == want
+    for folder in want:
+        src = ROOT / "system_carts" / folder / "manifest.json"
+        with fs.open("%s/%s/manifest.json" % (store_image.CARTS, folder), "rb") as f:
+            assert f.read() == src.read_bytes()
+    blocks, _addon, both = store_image.room(str(c3), None)
+    assert blocks - both >= store_image.seed_reserve() // store_image.BLOCK
 
 
 @pytest.mark.parametrize("name", sorted(BOARDS))

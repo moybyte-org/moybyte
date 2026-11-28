@@ -27,12 +27,20 @@
 //   MOY_HW_SPEAKER_BCK, _WS, _DOUT      the I2S pins (required)
 //   MOY_HW_SPEAKER_MCLK                 the master clock pin, where a codec needs one
 //   MOY_AUDIO_CODEC_ES8311              the codec on the kernel's I2C bus (moy_codec_es8311.c)
+//   MOY_AUDIO_CODEC_AW88298             the I2S amplifier on the kernel's I2C bus (moy_codec_aw88298.c)
 //   MOY_HW_SPEAKER_PA                   the amplifier's enable, driven high once the codec is up
+//   MOY_AUDIO_PA_ACTIVE_LOW             ... or low, where the amplifier's control pin is active low
 //   MOY_AUDIO_RATE                      the output rate, 22050 unless named
+//   MOY_AUDIO_I2S_NUM                   the controller, I2S_NUM_0 unless named (a PDM microphone takes I2S0)
 //   MOY_AUDIO_STEREO                    16-bit stereo at MOY_AUDIO_RATE, twice the
 //                                       mix's (moy_aud_render_st); mono otherwise
 //   MOY_AUDIO_DAC_MONO                  the codec reads one slot: both carry the mean
 //   MOY_AUDIO_CORE                      the feeder's core, 1 (the VM's) unless named
+//   MOY_AUDIO_MCLK_WHOLE                the master clock a whole division of its source:
+//                                       the rate moves to the nearest that divides
+//                                       (moy_aud_out_rate says which), for an
+//                                       amplifier whose PLL loses lock on a fractional
+//                                       divider's jitter (the CoreS3's AW88298)
 
 #include "moy_tasks.h"
 
@@ -51,6 +59,10 @@
 
 #include "driver/gpio.h"
 #include "driver/i2s_std.h"
+#if MOY_AUDIO_MCLK_WHOLE
+#include "esp_clk_tree.h"
+#include "hal/i2s_ll.h"
+#endif
 #include "esp_attr.h"
 #include "esp_task.h"
 #include "esp_timer.h"
@@ -62,9 +74,18 @@
 #if MOY_AUDIO_CODEC_ES8311
 #include "moy_codec_es8311.h"
 #endif
+#if MOY_AUDIO_CODEC_AW88298
+#include "moy_codec_aw88298.h"
+#define CODEC_PHILIPS 1
+#elif MOY_AUDIO_CODEC_ES8311
+#define CODEC_PHILIPS 1
+#endif
 
 #ifndef MOY_AUDIO_RATE
 #define MOY_AUDIO_RATE 22050
+#endif
+#ifndef MOY_AUDIO_I2S_NUM
+#define MOY_AUDIO_I2S_NUM I2S_NUM_0
 #endif
 #ifndef MOY_HW_SPEAKER_MCLK
 #define MOY_HW_SPEAKER_MCLK (-1)
@@ -136,8 +157,12 @@ int moy_aud_out_plays(void) {
     return s_task != NULL;
 }
 
+// The rate the channel runs at: MOY_AUDIO_RATE, or under MOY_AUDIO_MCLK_WHOLE
+// the one its whole divider gives (chan_whole).
+static int s_rate = MOY_AUDIO_RATE;
+
 int moy_aud_out_rate(void) {
-    return MOY_AUDIO_RATE;
+    return s_rate;
 }
 
 int moy_aud_out_channels(void) {
@@ -157,10 +182,31 @@ static bool IRAM_ATTR on_ovf(i2s_chan_handle_t h, i2s_event_data_t *e, void *ctx
     return false;
 }
 
+#if MOY_AUDIO_MCLK_WHOLE
+// The master clock as a whole division of the channel's source, its fraction
+// (and the jitter the fraction's dither puts on BCK) gone: both halves' dividers,
+// the channel already set up at MOY_AUDIO_RATE (256 fs). s_rate takes the rate
+// that division gives.
+static void chan_whole(void) {
+    uint32_t hz = 0;
+    if (esp_clk_tree_src_get_freq_hz((soc_module_clk_t)I2S_CLK_SRC_DEFAULT,
+                                     ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &hz) != ESP_OK
+        || hz == 0) {
+        return;
+    }
+    uint32_t mclk = (uint32_t)MOY_AUDIO_RATE * 256u;
+    uint32_t n = (hz + mclk / 2) / mclk;
+    i2s_dev_t *hw = I2S_LL_GET_HW(MOY_AUDIO_I2S_NUM);
+    i2s_ll_tx_set_raw_clk_div(hw, n, 0, 0, 0, 0);       // as the driver sets it: no update,
+    i2s_ll_rx_set_raw_clk_div(hw, n, 0, 0, 0, 0);       // which would wait on a stopped clock
+    s_rate = (int)((hz + 128u * n) / (256u * n));
+}
+#endif
+
 // The channel on the board's pins with a ring of `desc` x `frames`, enabled:
 // 0, or -1 with nothing left open.
 static int chan_open(int desc, int frames) {
-    i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(MOY_AUDIO_I2S_NUM, I2S_ROLE_MASTER);
     cc.dma_desc_num = desc;
     cc.dma_frame_num = frames;
     cc.auto_clear = true;       // silence, not stale DMA, on an under-run
@@ -178,14 +224,15 @@ static int chan_open(int desc, int frames) {
 #endif
     i2s_std_config_t sc = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG((uint32_t)MOY_AUDIO_RATE),
-#if MOY_AUDIO_CODEC_ES8311
+#ifdef CODEC_PHILIPS
         // Philips I2S, a mono sample on both slots: the codec's DAC reads the left.
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
                                                         SLOT_MODE),
 #else
-        // MSB-justified mono on the left slot: the MAX98357's mono input.
+        // MSB-justified, mono on the left slot (the MAX98357's mono input) or,
+        // where the board names MOY_AUDIO_STEREO, two slots for two amplifiers.
         .slot_cfg = I2S_STD_MSB_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,
-                                                    I2S_SLOT_MODE_MONO),
+                                                    SLOT_MODE),
 #endif
         .gpio_cfg = {
             .mclk = (gpio_num_t)MOY_HW_SPEAKER_MCLK,
@@ -196,12 +243,18 @@ static int chan_open(int desc, int frames) {
             .invert_flags = {.mclk_inv = false, .bclk_inv = false, .ws_inv = false},
         },
     };
-#if MOY_AUDIO_CODEC_ES8311
+#ifdef CODEC_PHILIPS
     sc.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
     sc.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
 #endif
     i2s_event_callbacks_t cbs = {.on_send_q_ovf = on_ovf};
-    if (i2s_channel_init_std_mode(s_tx, &sc) != ESP_OK
+    int ok = i2s_channel_init_std_mode(s_tx, &sc) == ESP_OK;
+#if MOY_AUDIO_MCLK_WHOLE
+    if (ok) {
+        chan_whole();
+    }
+#endif
+    if (!ok
         || i2s_channel_register_event_callback(s_tx, &cbs, NULL) != ESP_OK
         || i2s_channel_enable(s_tx) != ESP_OK) {
         i2s_del_channel(s_tx);
@@ -223,8 +276,13 @@ static int chan_open(int desc, int frames) {
     if (i2s_channel_init_std_mode(s_rx, &rc) != ESP_OK) {
         i2s_del_channel(s_rx);
         s_rx = NULL;
-    } else if (s_rx_on) {
-        i2s_channel_enable(s_rx);
+    } else {
+#if MOY_AUDIO_MCLK_WHOLE
+        chan_whole();           // the receive half's set-up wrote the shared divider again
+#endif
+        if (s_rx_on) {
+            i2s_channel_enable(s_rx);
+        }
     }
 #endif
     return 0;
@@ -375,6 +433,9 @@ int moy_aud_out_start(void) {
         s_why = "the I2S channel would not open";
         return s_state;
     }
+#if MOY_AUDIO_MCLK_WHOLE
+    moy_aud_set_rate(s_rate / OUT_UP);  // the rate the whole divider gives
+#endif
 #if MOY_AUDIO_CODEC_ES8311
     // The codec takes its clocks from the channel's MCLK, so it is set up
     // with the channel running (silence) and the amplifier still off.
@@ -387,10 +448,26 @@ int moy_aud_out_start(void) {
         return s_state;
     }
 #endif
+#if MOY_AUDIO_CODEC_AW88298
+    // The amplifier clocks from BCK, so it is set up with the channel running
+    // (silence).
+    const char *why = moy_aw88298_init(MOY_AUDIO_RATE);
+    if (why != NULL) {
+        s_why = why;
+        i2s_channel_disable(s_tx);
+        i2s_del_channel(s_tx);
+        s_tx = NULL;
+        return s_state;
+    }
+#endif
 #ifdef MOY_HW_SPEAKER_PA
     gpio_config_t pa = {.pin_bit_mask = 1ULL << MOY_HW_SPEAKER_PA, .mode = GPIO_MODE_OUTPUT};
     gpio_config(&pa);
+#ifdef MOY_AUDIO_PA_ACTIVE_LOW
+    gpio_set_level(MOY_HW_SPEAKER_PA, 0);
+#else
     gpio_set_level(MOY_HW_SPEAKER_PA, 1);
+#endif
 #endif
     s_mutex = xSemaphoreCreateMutex();
     if (s_mutex == NULL) {

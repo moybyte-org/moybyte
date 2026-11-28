@@ -6,10 +6,10 @@
 #   SettingsLayer.open_page          a page of its own over the rows (_PAGES)
 #   SettingsLayer.draw               the Settings app
 """The Settings app (#28/#39/#53): the console's AGGREGATOR, a page of rows
-in captioned groups (docs/history/look_2026-10.md step 19) drawn with the public UI
-API's verbs (`runtime/toolkit/ui.py`, docs/ui_api_2026-10.md) and nothing else: the
-engine owns focus, navigation, activation and the page's scroll; this layer
-owns what each row shows and does.
+in captioned groups (docs/history/look_2026-10.md step 19), every page of it a
+`uitree` page (runtime/system/settings_rows.py, settings_ui.py and the
+modules below): the engine owns focus, navigation, activation and the page's
+scroll; this layer owns what each row shows and does.
 
 The groups: General (Wi-Fi, the Bluetooth keyboard where a board has one,
 Appearance, Text size, Layout, Volume, Brightness and Name), Play and Developer (the SETTINGS_TOGGLES registry's ON/OFF
@@ -17,15 +17,15 @@ rows), Power (the idle ladder's rungs), Updates (the web console, the OTA
 channel and the update flows) and About (the version and its channel, the
 board, storage, battery, App permissions, Achievements, Licences and the System log). Brightness is the
 panel light's (the idle ladder's top, `IdleLadder.brightness`); Name stores
-a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, a
-toggle's warning, the last crash record, App permissions
+a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, the
+time zones, the paired browsers, the last crash record, the USB drive, App permissions
 (runtime/system/perms_ui.py), Achievements (runtime/system/achievements_ui.py),
 Licences (runtime/system/about_ui.py) and the System log
 (runtime/system/log_ui.py, `open_log`) are pages of
 their own in place of the rows, one stack over the `_PAGES` table:
 `open_page` pushes one, Settings' way back pops it; the Wi-Fi
-panel is also what the bar's wifi popover holds (`wifi_page`,
-runtime/system/popover.py).
+panel (runtime/system/wifi_ui.py) is also what the bar's wifi popover holds
+(runtime/system/popover.py).
 
 Boundary: SettingsLayer owns NO config. Every value it steps or shows is
 CART/SYSTEM state on Workstation -- ws.system (the system/settings rows),
@@ -44,17 +44,17 @@ verbs draw in is begun by the host side the console hands it
 pointer this layer is routed.
 """
 
-import ssh_service as _ssh
-import ui as _ui
+from widgets import rect_in as _rect_in
 import layout_base as _lb
 from crash_guard import clear_core_dump, core_dump, crash_available, crash_lines, last_crash
 from achievements_ui import AchievementsPage
 from about_ui import LicencesPage, version_words, board_words
 from log_ui import LogPage
 from perms_ui import PermsPage
+from settings_ui import SettingsPages
+import wifi_ui as _wifi_ui
 from layers import Layer
 from audio_session import console_volume
-import wallclock as _wc
 
 # -- settings-screen geometry: the row height console's Layout scales ---------
 _SET_ROW_H = 26
@@ -189,66 +189,29 @@ def say(label):
     return s
 
 
-# The text sizes the Text size row names, by font scale (appearance FONT_SCALES).
-_SIZES = {1: "Medium", 2: "Large", 3: "Largest"}
+# The text sizes the Text size row names, by font scale (layout_base.FONT_SCALES).
+_SIZES = {1: "Normal", 2: "Large", 3: "Larger"}
 _STABLE_BETA = ("Stable", "Beta")
 # The Home style row's words: THEME (the layout's `home`), then each of the
 # home's arrangements (appearance HOME_STYLES).
 _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
-# A board's name in About, by its OTA id (each board.toml's [board] ota):
-# the name a reader knows it by.
-BOARDS = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": "Guition 3.5″",
-          "guition_p4": "Guition P4 10″", "xiao_zero": "XIAO ESP32-S3"}
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
                 "permissions": "App permissions"}
 
-# The groups, in page order: (caption, row keys). A row of kind `idle` is
-# Power's.
-_GROUPS = (
-    ("General", ("wifi", "bluetooth", "appearance", "font_scale", "layout_theme",
-                 "home_style", "volume", "brightness", "tz", "name", "usb_drive")),
-    ("Play", ("two_player", "steady", "crisp_pixels", "show_fps")),
-    ("Power", ()),
-    ("Updates", ("webhost", "paired", "ota_channel", "update_online", "update", "update_c6")),
-    ("Developer", ("diag_live", "diag_sd", "crash")),
-)
-
-# The USB drive page's words, by the drive's state (usb_drive.STOPPED ..
-# EJECTED), and what it adds while on.
-_USB_SAYS = ("Show your memory card on a computer over the USB cable. "
-             "Games and apps stay closed while it is on.",
-             "Waiting for a computer. Plug the USB cable in.",
-             "On the computer now, as a drive.",
-             "The computer let the card go.")
-_USB_EJECT = "Eject it on the computer and it comes back here."
-_USB_SERIAL_OFF = "The serial port is off while it is on."
-_USB_SERIAL_BACK = "The serial port comes back when it is off."
-
-# The keycap hints for the focused row's kind.
-_HINT_OPEN = ("confirm", "Open", "back", "Back")
-_HINT_CHANGE = ("change", "Change", "back", "Back")
+# The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
-_HINTS = {"cycle": _HINT_CHANGE, "seg": _HINT_CHANGE, "slider": _HINT_CHANGE,
-          "field": _HINT_TYPE}
-# A toggle's: what Enter does to it, by whether it is on.
-_HINT_TOGGLE = (("confirm", "Turn on", "back", "Back"), ("confirm", "Turn off", "back", "Back"))
 
 # The level rows, by system/settings key: (lowest, highest, the value with none
 # stored). Volume is the console's level (`audio_session.console_volume`,
 # the one the boot applies and the dev channel's `vol` sets); Brightness is
 # the panel light's, which the idle ladder applies at boot and on a change.
 LEVELS = {"volume": (0, 7, 7), "brightness": (0, 7, 4)}
-_STEPPED = {"steps": True}    # a level row's slider: a segment a level, no number
 NAME_MAX = 16                 # the Name row's bytes
-_NAME_HINT = {"hint": None}   # the empty Name field shows the default name
 # The caption under the read-only Name where nothing can type (D-24's
 # interim words, `Text.can_type`).
 NAME_NO_KEYBOARD = "Pair a keyboard to change"
-WIFI_PW_MAX = 64              # a Wi-Fi password's bytes (WPA2 takes 63)
 
-_NETS = 24                    # the networks the Wi-Fi page lists
-WIFI_SCAN = "Scan again"       # the Wi-Fi popover's last row
 WIFI_LOOKING = "Looking for networks..."  # the panel's line while a scan runs
 WIFI_POLL_MS = 100            # a running scan or join, asked this often
 
@@ -264,20 +227,6 @@ def _capital(s):
     return out
 
 
-def _wrap(text, n):
-    """`text` in lines of at most `n` characters, broken at spaces."""
-    out, line = [], ""
-    for w in text.split():
-        if line and len(line) + 1 + len(w) > n:
-            out.append(line)
-            line = w
-        else:
-            line = w if not line else line + " " + w
-    if line:
-        out.append(line)
-    return out
-
-
 class SettingsLayer(Layer):
     """The Settings content Layer (system domain): the rows page, or the
     page of a panel it opened, drawn with the public UI API's verbs. Reads
@@ -286,7 +235,8 @@ class SettingsLayer(Layer):
     The bar's lent zone is the back chevron and the title where the bar
     places no X (runtime/shell/bar_layer.py draws it from `back_title`): a tap on
     the chevron is `back`, as Esc and B are, one on the title knocks on the
-    secret door (#21)."""
+    secret door (#21). In a desk window the window's title strip is its bar
+    and the page fills the window under it."""
 
     B_BACK = True
     # Its keys move its page alone; whether a page still moves is its
@@ -343,14 +293,10 @@ class SettingsLayer(Layer):
         self._host = host()           # the rows page's UI context (an AppHost)
         self._sub = host()            # a panel's, fresh each time one opens
         self._view = None             # the page drawn last
-        self._want = None             # the label focus moves to next frame
-        self._focused = None          # the focused id after the last frame
-        self._sub_focused = None      # ... and on the open panel's page
-        self._kinds = {}              # a row's label -> its verb, for the hints
-        self._on = {}                 # a toggle row's label -> whether it is on
-        self._words = {}              # a cycle's values -> the words it shows
+        self._want = None             # the row key focus moves to next frame
+        self._focused = None          # the focused row's key after the last frame
+        self._sub_focused = None      # ... and the open panel page's focused id
         self._about = ()              # About's facts, read at each visit
-        self._footer = None           # the note under the group being drawn
         # The WIFI panel (#38, spec §10): scan list -> pick -> (password) ->
         # connect/forget over the station its wifi role hands it.
         self.wifi_return = None       # the app the panel goes back to (`_wifi_back`)
@@ -373,6 +319,7 @@ class SettingsLayer(Layer):
         self.bt_sel = 0
         self.bt_msg = ""
         self._bt_state = None
+        self.bt_shown = None          # the devices the page last listed
         # Memo for _settings_rows (see there): the built tuple plus the
         # capability flags it was built from, held as separate attributes so
         # the comparison allocates NOTHING.
@@ -381,49 +328,41 @@ class SettingsLayer(Layer):
         self._rows_upd = False
         self._rows_onl = False
         self._rows_web = False
+        self._rows_off = False
         self._rows_c6 = False
         self._rows_usb = False
+        self._rows_wifi = True
+        self._rows_light = True
+        self._rows_desk = False
         self._rows_idle = None
         self._rows_lgen = -1
+        self._rows_sizes = None
         self._rows_tog = None
-        self._groups_of = None        # the rows the groups were cut from
-        self._groups = ()
         # _toggle_rows' own memo: the registry block, plus the gate answers
         # it was built from in a PREALLOCATED list compared element-wise.
         self._toggle_cache = None
         self._toggle_gates = [False] * len(SETTINGS_TOGGLES)
         # The pages open over the rows, the shown one last (`_PAGES`).
         self._stack = []
-        self._tz_words = None         # the Time zone picker's words, made at its first open
-        # Paired browsers: the web console's keys (WebHost.browsers), read at
-        # each visit and each change, never per frame.
+        # Paired browsers' row: the web console's keys (WebHost.browsers),
+        # counted at each opening of Settings and each close of their page
         self._usb_seen = -1
-        self._paired = ()
         self._paired_words = "None"
-        self._paired_fp = None
-        self._tz_fresh = False        # opened this frame: focus goes to the list
         # About's pages (docs/history/look_2026-10.md step 32): Achievements, and
         # Licences with a licence's text a page under it
-        self._ach_n = -1              # the badges the Achievements row last said
-        self._ach_t = -1              # ...of how many
         self._rect = (0, 0, 0, 0)     # the layout's content rect, as the page takes it
-        self._ach_words = ""
+        self._dt = 0.0                # the frame's dt, for a hosted page's clock
         self.achievements = AchievementsPage(
-            ws.app_context("achievements", AchievementsPage.NEEDS))
-        self.licences = LicencesPage(ws.app_context("licences", LicencesPage.NEEDS))
-        self.syslog = LogPage()
-        self.permits = PermsPage(ws.app_context("permissions", PermsPage.NEEDS))
+            ws.app_context("achievements", AchievementsPage.NEEDS), self._sub)
+        _pctx = ws.app_context("permissions", PermsPage.NEEDS + ("damage",))
+        self.licences = LicencesPage(ws.app_context("licences", LicencesPage.NEEDS), self._sub)
+        self.syslog = LogPage(self._sub, _pctx.damage, ws)
+        self.permits = PermsPage(_pctx, self._sub, _pctx.damage)
+        self.pages = SettingsPages(self, self._sub, _pctx.damage, self._drop)
+        self.wifi = _wifi_ui.WifiPage(self, self._sub, _pctx.damage)
+        import settings_rows           # it reads this module's tables: imported once they are made
+        self.rows = settings_rows.RowsPage(self, self._host)
         self.back_title = "Settings"
-        self._name = None             # the Name being typed, until it is stored
-        # The rows page's gen (docs/history/scroll_and_text_2026-10.md §3.3), moved by
-        # `_poll` when a value it shows moves: the override table the page is
-        # given, kept, its gen updated in place.
-        self._gen = 0
-        self._page_o = {"gen": 0}
-        self._vals = []               # what each row showed, in the page's order
-        self._lvl = None              # the battery level About showed
-        self._about_was = None
-        self._could_type = None
 
     def reset(self):
         """A fresh visit (ws.open_settings): focus on the first row, the page
@@ -441,6 +380,7 @@ class SettingsLayer(Layer):
         self._name_bar("Settings")
         self._about = self._read_about()
         self._read_paired()
+        self.rows.open()
 
     # -- About's pages: Achievements, Licences, the System log --------------------
 
@@ -487,6 +427,7 @@ class SettingsLayer(Layer):
         leave = _PAGES[page][2]
         if leave is not None:
             leave(self)
+        self._close_engine(page)
         self._want = _PAGES[page][4]
         self._name_bar(self.page_title() or "Settings")
         self.ws.mark_dirty()
@@ -549,7 +490,7 @@ class SettingsLayer(Layer):
         rows = self._settings_rows()
         f = self._want if self._want is not None else self._focused
         for i in range(len(rows)):
-            if say(rows[i][1]) == f:
+            if rows[i][0] == f:
                 return i
         return 0
 
@@ -557,8 +498,16 @@ class SettingsLayer(Layer):
     def set_msel(self, i):
         rows = self._settings_rows()
         if rows:
-            self._want = say(rows[i % len(rows)][1])
+            self._want = rows[i % len(rows)][0]
             self.ws.mark_dirty()
+
+    def focus_row(self, key):
+        """Put the focus on row `key` where the page has it."""
+        rows = self._settings_rows()
+        for i in range(len(rows)):
+            if rows[i][0] == key:
+                self.set_msel = i
+                return
 
     # -- BLUETOOTH KEYBOARD panel (capability-gated) ------------------------------
 
@@ -584,7 +533,9 @@ class SettingsLayer(Layer):
                 pass
         self.bt_msg = ""
         self._bt_state = None
+        self.bt_shown = None
         self._bt_refresh()
+        self.pages.open("bt")
 
     def _bt_refresh(self):
         svc = self._bt_service()
@@ -671,40 +622,8 @@ class SettingsLayer(Layer):
         return state in ("scanning", "found", "connecting", "pairing",
                          "discovering", "subscribe-retry")
 
-    def _bt_page(self):
-        """The picker: the keyboard input switch and its state, the keyboards
-        found (one taps or Enter to use), Scan and Forget."""
-        status = self._bt_refresh()
-        enabled, state, name, _preferred, _error = status
-        _ui.page("")
-        _ui.hints(("confirm", "Use", "back", "Back"))
-        _ui.group("Bluetooth keyboard")
-        if _ui.toggle("Keyboard input", bool(enabled)) != bool(enabled):
-            self._bt_action("toggle")
-        _ui.info(name or "No keyboard", state[:1].upper() + state[1:])
-        if self.bt_msg:
-            _ui.label(self.bt_msg)
-        _ui.group("Keyboards")
-        if not self.bt_devices:
-            _ui.label("Scanning..." if state == "scanning" else "No keyboards found.")
-        for k in range(min(len(self.bt_devices), _NETS)):
-            address, dev_name, rssi, preferred, connected = self.bt_devices[k]
-            _ui.icon("key")
-            value = "Online" if connected else ("Saved" if preferred else
-                                                ("%d dBm" % int(rssi) if int(rssi) > -127
-                                                 else ""))
-            if _ui.link(str(dev_name), value, {"id": "bt%d" % k}):
-                self.bt_sel = k
-                self._bt_action("connect", address)
-        _ui.group("Options")
-        if _ui.link("Scan"):
-            self._bt_action("scan")
-        if _ui.link("Forget the saved keyboard"):
-            self._bt_action("forget")
-        _ui.group()
-        f = _ui.focus()
-        if f and f.startswith("bt") and f[2:].isdigit():
-            self.bt_sel = int(f[2:])
+    def _bt_draw(self):
+        self._hosted("bt")
 
     # -- the WIFI panel (#38; spec shell_ux_v1.md §10) ----------------------------
 
@@ -745,7 +664,7 @@ class SettingsLayer(Layer):
         if self._wifi.station() is None:
             self.wifi_nets = []
             self.wifi_known = []
-            self.wifi_msg = "No Wi-Fi service."
+            self.wifi_msg = ""          # the page says No Wi-Fi device (wifi_ui.py)
             return
         self.wifi_scanning = True
         self.wifi_msg = WIFI_LOOKING
@@ -848,9 +767,37 @@ class SettingsLayer(Layer):
 
     def _wifi_connect(self, ssid, pw, locked=False):
         """Ask the service to join `ssid` and return at once: the verdict is
-        the join's to give (`_wifi_settle`), now or when the poll sees it."""
+        the join's to give (`_wifi_settle`), now or when the poll sees it.
+        A station whose join moves what this page reaches the console over
+        (a Zero's, `switch_says`) asks first, and offers to save a network
+        it has not saved instead."""
         ws = self.ws
         self.wifi_pick = None
+        w = self._wifi.station()
+        says = getattr(w, "switch_says", None) if w is not None else None
+        card = says(ssid) if says is not None else None
+        if card is not None:
+            save = None
+            if pw and ssid not in self.wifi_known:
+                save = lambda: self._wifi_save(ssid, pw)       # noqa: E731
+            ws.confirm.ask_switch(card[0], card[1], lambda: self._wifi_join(ssid, pw, locked),
+                                  save)
+            return None
+        return self._wifi_join(ssid, pw, locked)
+
+    def _wifi_save(self, ssid, pw):
+        """Save `ssid` with the station, joining nothing."""
+        w = self._wifi.station()
+        try:
+            w.save(ssid, pw)
+            self.wifi_known = list(w.known())
+            self.wifi_msg = ("Saved " + str(ssid))[:34]
+        except Exception as exc:  # noqa: BLE001
+            self.wifi_msg = ("Save failed: " + str(exc))[:34]
+        self.ws.mark_dirty()
+
+    def _wifi_join(self, ssid, pw, locked):
+        ws = self.ws
         w = self._wifi.station()
         try:
             join = getattr(w, "join", None) if w is not None else None
@@ -879,12 +826,18 @@ class SettingsLayer(Layer):
             else ("That password didn't work." if pw
                   else "Couldn't connect.")
         w = self._wifi.station()
+        card = None
         if w is not None:
             try:
                 self.wifi_known = list(w.known())
             except Exception:  # noqa: BLE001
                 pass
-        if not ok and locked and not pw:
+            says = getattr(w, "join_says", None)
+            card = says() if says is not None else None
+        if card is not None:
+            self.wifi_msg = card[0][:34]
+            ws.confirm.tell(card[0], card[1])
+        elif not ok and locked and not pw:
             self._wifi_ask(ssid)
         addon = getattr(ws, "addon", None)
         if ok and addon is not None:
@@ -910,252 +863,63 @@ class SettingsLayer(Layer):
         self.wifi_pick = None
         self.ws.mark_dirty()
 
-    def wifi_input(self, i, host, popover=False):
-        """Keys for the wifi panel held by `host`. In PASSWORD mode the
-        prompt's field takes the typed bytes (ENTER connects, BACKSPACE
-        deletes -- Settings is a taskbar app, so BACKSPACE is an ordinary
-        key, spec §9) and ESC, or B, cancels; in LIST mode the page takes
-        the keys and B backs out. True when the panel took them."""
-        if self.wifi_pick is not None:
-            host.keys(i)
-            if host.inp[5] == 27 or i.pressed("b") or i.pressed("stop"):
-                host.inp[5] = 0
-                self._wifi_cancel()
-            return True
-        if i.pressed("b") or i.pressed("stop"):
-            self._wifi_back(popover)
-            return True
-        host.keys(i)
-        return True
-
-    def wifi_page(self, popover=False, scroll=False):
-        """The wifi panel as a page of the frame begun (the rows' place, or
-        the wifi popover's rect): the connection, the networks the last scan
-        found (a lock where one needs a password), Scan again and Forget; or,
-        while a password is typed, its field and Connect. `scroll`: the
-        popover's card is shorter than its rows, and the networks scroll."""
-        ws = self.ws
-        connected, ssid, ip = (False, None, None)
-        w = self._wifi.station()
-        if w is not None:
-            try:
-                connected, ssid, ip = w.status()
-            except Exception:  # noqa: BLE001
-                pass
-        if popover:
-            self._wifi_popover(connected, ssid, scroll)
-            return
-        _ui.page("")
-        if self.wifi_pick is not None and not ws.text.can_type():
-            _ui.hints(("back", "Cancel"))     # the prompt has no field and no Connect
-        elif self.wifi_pick is not None:
-            _ui.hints(("confirm", "Connect", "back", "Cancel"))
-        else:
-            _ui.hints(("confirm", "Connect", "back", "Back"))
-        _ui.group("Wi-Fi")
-        _ui.icon("wifi" if connected else "wifi_off")
-        _ui.info("Connected" if connected else "Not connected",
-                 str(ssid) if connected and ssid else "")
-        if connected and ip:
-            _ui.info("Address", str(ip))
-        if self.wifi_msg:
-            _ui.label(self.wifi_msg)
-        _ui.group("Networks")
-        if not self.wifi_nets:
-            _ui.label("No networks found.")
-        for k in range(min(len(self.wifi_nets), _NETS)):
-            ssid_k, _sig, locked = self.wifi_nets[k]
-            _ui.icon("lock" if locked else "wifi")
-            if _ui.link(str(ssid_k)[:24], "Saved" if str(ssid_k) in self.wifi_known else "",
-                        {"id": "net%d" % k}):
-                self.wifi_sel = k
-                self._wifi_activate()
-        _ui.group("Options")
-        if _ui.link("Scan again"):
-            self._wifi_rescan()
-            ws.mark_dirty()
-        sel = self.wifi_nets[self.wifi_sel % len(self.wifi_nets)][0] if self.wifi_nets else None
-        if sel is not None and str(sel) in self.wifi_known:
-            if _ui.link("Forget", str(sel)[:16]):
-                self._wifi_forget()
-        _ui.group()
-        if self.wifi_pick is not None:
-            self._wifi_prompt()
-            return
-        f = _ui.focus()
-        if f and f.startswith("net") and f[3:].isdigit():
-            self.wifi_sel = int(f[3:])
-
     def wifi_listed(self):
         """How many of the networks the last scan found the panel lists."""
-        return min(len(self.wifi_nets), _NETS)
+        return min(len(self.wifi_nets), _wifi_ui.NETS)
 
-    def _wifi_popover(self, connected, ssid, scroll=False):
-        """The page in the bar's Wi-Fi popover: the connection on its head,
-        then the networks the last scan found as a menu (the joined one
-        checked, a lock where one needs a password) and Scan again, in a
-        scroll region over the hints where the card is shorter than them."""
-        if _lb.metric_class() == _lb.DESK:
-            _ui.hints(("confirm", "Join", "back", "Close"))
-        _ui.info("Wi-Fi", str(ssid) if connected and ssid else "Not connected")
-        names, icons = [], []
-        for k in range(self.wifi_listed()):
-            ssid_k, _sig, locked = self.wifi_nets[k]
-            names.append(str(ssid_k)[:24])
-            icons.append("check" if connected and str(ssid_k) == str(ssid)
-                         else "lock" if locked else "wifi")
-        names.append(WIFI_SCAN)
-        icons.append("search")
-        if scroll:
-            _ui.scroll("wifi.nets")
-        got = _ui.menu("Networks" if len(names) > 1 else "", names, icons)
-        if scroll:
-            _ui.scroll()
-        if self.wifi_pick is not None:
-            self._wifi_prompt()
-            return
-        if got == len(names) - 1:
-            self._wifi_rescan()
-            self.ws.mark_dirty()
-        elif got >= 0:
-            self.wifi_sel = got
-            self._wifi_activate()
-        f = _ui.focus()
-        if f in names[:-1]:
-            self.wifi_sel = names.index(f)
+    def _wifi_open(self, _pid=None):
+        self.wifi_enter()
+        self.wifi.open()
 
-    def _wifi_prompt(self):
-        """The password for the network picked, over the list: a dialog of
-        the engine's field (focused as it opens: typing goes in) and Cancel
-        and Connect side by side at its foot. Enter in the field connects."""
-        title = ("Password for " + str(self.wifi_pick))[:30]
-        if not self.ws.text.can_type():
-            # nothing in use can type: no field and no Connect a key can't
-            # fill (#239 is the on-screen keyboard)
-            if _ui.dialog(title, ("Cancel",)) == 0:
-                self._wifi_cancel()
-            else:
-                _ui.label(self.ws.no_keyboard_text)
-            _ui.dialog()
-            return
-        pick = _ui.dialog(title, ("Cancel", "Connect"))
-        text, done = _ui.field("Password", self.wifi_pw, WIFI_PW_MAX, {"id": "password"})
-        _ui.dialog()
-        self.wifi_pw = text
-        if pick == 1 or done:
-            self._wifi_connect(self.wifi_pick, text)
-        elif pick == 0:
-            self._wifi_cancel()
+    def _wifi_draw(self):
+        ws = self.ws
+        self.wifi.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                       _lb.metric_class() == _lb.DESK, self._dt)
 
-    # -- LAST CRASH page (the kernel's record, read-only) -----------------------
-
-    def _crash_page(self):
-        """The record's lines, the core dump's size with a button that
-        clears it when one is in flash, and one button back."""
-        _x, _y, w, _h = _ui.page("")
-        _ui.hints(("confirm", "Back"))
-        _ui.group("Last crash")
-        n = max(8, (w - 32) // max(1, self.ws.layout.font_w))
+    def crash_record(self):
+        """The Last crash page's lines (the kernel's record, the core dump's
+        size) and whether a core dump is in flash."""
         dump = core_dump()
-        for line in crash_lines(last_crash(), dump):
-            for part in _wrap(line, n):
-                _ui.label(part)
-        if dump and _ui.button("Clear core dump"):
-            clear_core_dump()
-            self.ws.mark_dirty()
-        if _ui.button("Back"):
-            self._drop("crash")
-        _ui.group()
+        return crash_lines(last_crash(), dump), bool(dump)
 
-    # -- the Time zone picker ---------------------------------------------------
+    def clear_dump(self):
+        clear_core_dump()
+
+    def _crash_open(self, _pid=None):
+        self.pages.open("crash")
+
+    def _crash_draw(self):
+        self._hosted("crash")
+
+    # -- the pages of settings_ui.py ------------------------------------------------
 
     def _tz_open(self, _pid=None):
-        self._tz_fresh = True
+        self.pages.open("tz")
 
     def _tz_page(self):
-        """The zones, west to east, each beside its standard offset: the one
-        in force wears the current mark, and choosing one sets it and goes
-        back."""
-        rows = self._tz_words
-        if rows is None:
-            rows = self._tz_words = [
-                (place, _wc.utc_label(_wc.parse(tz)[1]), {"id": "tz%d" % k, "current": False})
-                for k, (place, tz) in enumerate(_wc.ZONES)]
-        now = _wc.zone()
-        _ui.page("")
-        _ui.hints(("confirm", "Use", "back", "Back"))
-        _ui.group("Time zone")
-        if self._tz_fresh:
-            self._tz_fresh = False
-            for k in range(len(rows)):
-                if _wc.ZONES[k][1] == now:
-                    _ui.focus(rows[k][2]["id"])     # the page opens on it
-        got = None
-        for k in range(len(rows)):
-            place, off, o = rows[k]
-            o["current"] = _wc.ZONES[k][1] == now
-            if _ui.link(place, off, o):
-                got = k
-        _ui.group()
-        if got is not None:
-            self.ws.toggles.set_time_zone(_wc.ZONES[got][1])
-            self._drop("tz")
-
-    # -- Paired browsers ---------------------------------------------------------------
+        self._hosted("tz")
 
     def _read_paired(self):
-        """The paired browsers as the page lists them, (kid, name, seen), and
-        the row's count; the SSH host key's fingerprint beside them."""
+        """The Paired browsers row's count."""
         web = getattr(self.ws, "webhost", None)
-        rows = ()
+        n = 0
         if web is not None:
             try:
-                rows = tuple((kid, name or "A browser", _day(seen))
-                             for kid, _created, seen, name in web.browsers())
-            except Exception as exc:  # noqa: BLE001 -- a list is not worth a crash
+                n = len(web.browsers())
+            except Exception as exc:  # noqa: BLE001 -- a count is not worth a crash
                 print("SETTINGS paired browsers:", exc)
-        self._paired = rows
-        self._paired_words = str(len(rows)) if rows else "None"
-        self._paired_fp = _ssh.fingerprint(self.ws)
+        self._paired_words = str(n) if n else "None"
 
     def _paired_open(self, _pid=None):
-        self._read_paired()
-
-    def _forget(self, kid):
-        web = getattr(self.ws, "webhost", None)
-        if web is not None:
-            web.forget(kid)
-        self._read_paired()
-        self.ws.mark_dirty()
+        self.pages.open("paired")
 
     def _paired_page(self):
-        """Each browser this console paired, by its name and the day it was
-        last seen: choosing one forgets it (its key, its open sessions). Under
-        them, the SSH host key's fingerprint, for checking a first SSH
-        connection reached this console."""
-        _x, _y, w, _h = _ui.page("")
-        _ui.hints(("confirm", "Remove", "back", "Back"))
-        _ui.group("Paired browsers")
-        gone = None
-        if not self._paired:
-            _ui.label("None. Scan the code on Web console to pair one.")
-        for kid, name, seen in self._paired:
-            if _ui.link(name, "Seen " + seen, {"id": "pb" + kid}):
-                gone = kid
-        if len(self._paired) > 1 and _ui.button("Remove all", "danger"):
-            gone = "all"
-        _ui.group()
-        _ui.group("SSH host key")
-        fp = self._paired_fp
-        if fp is None:
-            _ui.label("Made at SSH's first start (set a password: passwd)")
-        else:
-            n = max(8, (w - 32) // max(1, self.ws.layout.font_w))
-            for at in range(0, len(fp), n):
-                _ui.label(fp[at:at + n])
-        _ui.group()
-        if gone is not None:
-            self._forget(gone)
+        self._hosted("paired")
+
+    def _hosted(self, name):
+        ws = self.ws
+        self.pages.draw(name, ws.sys_canvas, ws.theme_colors, self._content(),
+                        _lb.metric_class() == _lb.DESK, self._dt)
 
     # -- the USB drive page (runtime/system/usb_drive.py) ----------------------
 
@@ -1165,41 +929,10 @@ class SettingsLayer(Layer):
 
     def _usb_open(self, _pid=None):
         self._usb.drive().why = None
+        self.pages.open("usb")
 
-    def _usb_page(self):
-        """Off: what the drive does and its one button, Turn on (and why it
-        did not, where it did not). On: where the card is, how to give it
-        back, and Turn off, the page's only way out."""
-        ws = self.ws
-        d = self._usb.drive()
-        st = d.state()
-        self._usb_seen = st
-        _x, _y, w, _h = _ui.page("")
-        n = max(8, (w - 32) // max(1, ws.layout.font_w))
-        if d.on:
-            _ui.hints(("confirm", "Turn off"))
-        else:
-            _ui.hints(("confirm", "Turn on", "back", "Back"))
-        _ui.group("USB drive")
-        for line in _wrap(_USB_SAYS[st], n):
-            _ui.label(line)
-        if d.on:
-            for line in _wrap(_USB_EJECT, n):
-                _ui.label(line)
-            if d.dev_channel:
-                for line in _wrap(_USB_SERIAL_BACK, n):
-                    _ui.label(line)
-            if _ui.button("Turn off", "danger"):
-                self._usb.turn_off()
-        else:
-            if d.dev_channel:
-                for line in _wrap(_USB_SERIAL_OFF, n):
-                    _ui.label(line)
-            if d.why is not None:
-                _ui.label(d.why)
-            if _ui.button("Turn on"):
-                self._usb.turn_on()
-        _ui.group()
+    def _usb_draw(self):
+        self._hosted("usb")
 
     # -- the lent left zone (#46 zoned bar) -------------------------------------
 
@@ -1210,7 +943,7 @@ class SettingsLayer(Layer):
     def zone_tap(self, px, py, rect=None):
         """The zone past the chevron (the bar takes the chevron's tap,
         `back`), the title, knocks on the secret door (#21)."""
-        if rect is None or not _ui.rect_in(px, py, rect):
+        if rect is None or not _rect_in(px, py, rect):
             return False
         self.ws.ach_ui._tap_secret_door()
         return True
@@ -1271,25 +1004,46 @@ class SettingsLayer(Layer):
         onl = ws.online_update_available()
         web = getattr(ws, "webhost", None) is not None
         c6u = getattr(ws, "c6_updater", None) is not None
+        off = getattr(ws, "console_offline", None) is not None
         usb = self._usb.drive() is not None
         idle = getattr(ws, "idle_ladder", None)
         tog = self._toggle_rows()
+        radio = self._wifi.station() is not None
+        light = bool(ws.panel_light)
+        desk = getattr(ws.wm, "mode", None) == "desktop"
         lgen = ws.look.layout_gen
+        sizes = ws.look.font_scales()
         if (self._rows_cache is not None and lgen == self._rows_lgen
+                and sizes is self._rows_sizes
                 and bt == self._rows_bt
                 and upd == self._rows_upd and onl == self._rows_onl
-                and web == self._rows_web and c6u == self._rows_c6
-                and usb == self._rows_usb
+                and web == self._rows_web and c6u == self._rows_c6 and off == self._rows_off
+                and usb == self._rows_usb 
+                and radio == self._rows_wifi and light == self._rows_light
+                and desk == self._rows_desk
                 and tog is self._rows_tog and idle is self._rows_idle):
             return self._rows_cache
         # The registry block sits directly after NAME, which is where the
         # hand-spliced FRAMESKIP/PERF DIAG rows were.
         rows = self._SETTINGS_ROWS + tog
+        if not radio or not light:
+            # WIFI where there is a radio, BRIGHTNESS where there is a panel
+            # light (`ws.panel_light`): the browser page has neither.
+            rows = tuple(r for r in rows if (radio or r[0] != "wifi")
+                         and (light or r[0] != "brightness"))
         if ws.look.layout_choices() or ws.look.layout_theme() is not None:
             # LAYOUT (docs/theme_and_shell_2026-11.md §8.9): after FONT SIZE, and
             # only where a package's layout differs from the theme's.
             i = rows.index(("font_scale", "FONT SIZE", "font")) + 1
             rows = rows[:i] + (("layout_theme", "LAYOUT", "layout"),) + rows[i:]
+        if desk:
+            # HOME STYLE arranges the full-screen home, which the desk has not
+            # got (its Projects window draws the console home's design)
+            rows = tuple(r for r in rows if r[0] != "home_style")
+        if len(sizes) < 2:
+            # TEXT SIZE only where the glass offers more than one
+            # (`Appearance.font_scales`)
+            rows = tuple(r for r in rows if r[0] != "font_scale")
         if bt:
             # Keep network/input together. Dynamic capability gating preserves
             # the non-P4 Settings row indices.
@@ -1328,14 +1082,25 @@ class SettingsLayer(Layer):
             # frame or per Settings open. Capability-gated like the others so
             # every other board's rows and pixels stay frozen.
             rows = rows + (("update_c6", "UPGRADE C6 RADIO", "action"),)
+        if off:
+            # WORKS OFFLINE: the browser console's own copy on the board that
+            # serves this page, where that board's console is online (its
+            # owner's choice, device/zero_offline.py; the page's
+            # firmware/web_runner/offline_link.py).
+            rows = rows + (("offline", "Works offline", "action"),)
+        self._rows_off = off
         self._rows_bt = bt
         self._rows_upd = upd
         self._rows_onl = onl
         self._rows_web = web
         self._rows_c6 = c6u
         self._rows_usb = usb
+        self._rows_wifi = radio
+        self._rows_light = light
+        self._rows_desk = desk
         self._rows_idle = idle
         self._rows_lgen = lgen
+        self._rows_sizes = sizes
         self._rows_tog = tog
         self._rows_cache = rows
         return rows
@@ -1439,22 +1204,29 @@ class SettingsLayer(Layer):
             self.set_level(key, self.level(key)[0] + d)
 
     def commit_name(self):
-        """Store the Name being typed, if it changed: Enter, focus leaving the
-        field and every way out of Settings call this, so the store is written
-        once an edit, never a keystroke."""
-        got = self._name
-        if got is None:
-            return
-        self._name = None
-        if got != str(self.ws.system.get("name", "") or ""):
-            self.ws.system.set("name", got)
-            _ssh.rename(self.ws)
+        """Store the Name being typed, if it changed: every way out of
+        Settings calls this (Enter and focus leaving are the field's own), so
+        the store is written once an edit, never a keystroke."""
+        self.rows.leave()
 
     def close(self):
         """Leaving Settings, by any route: the Name being typed is stored and
         the Wi-Fi panel's radio lease ends with the visit."""
         self.commit_name()
         self._drop("wifi")
+        self.rows.close()
+        for page in _PAGES:
+            self._close_engine(page)
+
+    def _close_engine(self, page):
+        """Page `page`'s visit is over: its engine keeps its built page and
+        lets the rest go (`Engine.close`)."""
+        if page in SettingsPages.PAGES:
+            self.pages.close(page)
+        else:
+            holder = _ENGINES.get(page)
+            if holder is not None:
+                getattr(self, holder).close()
 
     def level(self, key):
         """A level row's (value, lowest, highest): the stored value, else the
@@ -1498,15 +1270,30 @@ class SettingsLayer(Layer):
         if u is not None:
             free = self._free()
             if free is not None:
-                out.append(("Storage", free))
+                out.append((self._storage_word(), free))
         return tuple(out)
 
+    def _storage_word(self):
+        """The Storage row's label, whose space it is: the board's on a page
+        a board serves, the browser's on one whose carts the browser keeps,
+        the console's own else."""
+        ws = self.ws
+        if getattr(ws, "cart_home", None) == "board":
+            return "Board storage"
+        return "Browser storage" if getattr(ws, "cart_keep", None) is not None else "Storage"
+
     def _free(self):
-        """The store's free space as About shows it, or None."""
+        """The store's free space as About shows it, or None: the store of
+        record's, so a page a board serves shows the board's as its last
+        check said (`cart_board`) and never its own memory's."""
         ws = self.ws
         try:
             keep = getattr(ws, "cart_keep", None)
-            if keep is not None:
+            if getattr(ws, "cart_home", None) == "board":
+                board = getattr(ws, "cart_board", None)
+                got = board.free() if board is not None else None
+                b = got[0] if got else None
+            elif keep is not None:
                 got = keep.free()
                 b = got[0] if got else None
             else:
@@ -1523,25 +1310,12 @@ class SettingsLayer(Layer):
             return "%d.%d MB free" % (b >> 20, ((b * 10) >> 20) % 10)
         return "%d KB free" % (b >> 10)
 
-    # -- the rows page ----------------------------------------------------------------
-
-    def _grouped(self):
-        """The groups that have rows this session: (caption, rows), memoized
-        on the rows tuple."""
-        rows = self._settings_rows()
-        if self._groups_of is rows:
-            return self._groups
-        out = []
-        for caption, keys in _GROUPS:
-            got = []
-            for r in rows:
-                if r[0] in keys or (caption == "Power" and r[2] == "idle"):
-                    got.append(r)
-            if got:
-                out.append((caption, tuple(got)))
-        self._groups = tuple(out)
-        self._groups_of = rows
-        return self._groups
+    def crash_word(self):
+        """The Last crash row's value: the record's kind, else a core dump's
+        word, else None."""
+        rec = last_crash()
+        v = str(rec.get("kind") or "?")[:8] if rec else ("Dump" if core_dump() else "None")
+        return v[:1].upper() + v[1:]
 
     def _theme_title(self):
         look = self.ws.look
@@ -1549,282 +1323,29 @@ class SettingsLayer(Layer):
         title = _capital(name.replace("_", " ").replace("-", " "))
         return title + (" Day" if look.theme_variant == "light" else " Night")
 
-    def _value(self, key, kind):
-        """What row `key` of `kind` shows this frame, read before the page is
-        drawn: the page's gen moves when one does (docs/history/scroll_and_text_2026-10.md
-        §3.3), so a frame that shifts the rows never keeps one gone stale. The
-        Name field's text is its own (None): typing draws its row."""
-        ws = self.ws
-        if kind == "wifi-net":
-            ssid = None
-            w = self._wifi.station()
-            if w is not None:
-                try:
-                    connected, ssid, _ip = w.status()
-                    ssid = ssid if connected else None
-                except Exception:  # noqa: BLE001
-                    ssid = None
-            return str(ssid)[:16] if ssid else "Off"
-        if kind == "bluetooth":
-            try:
-                enabled, state, name, _preferred, _error = \
-                    self._bt_service().settings_status()
-            except Exception:  # noqa: BLE001 -- a radio hiccup reads Off
-                enabled, state, name = False, "error", None
-            return (str(name)[:12] if name else state[:1].upper() + state[1:]) \
-                if enabled else "Off"
-        if kind == "action":
-            return self._theme_title() if key == "appearance" else ""
-        if kind == "tz":
-            return _wc.place(_wc.zone())
-        if kind == "crash":
-            rec = last_crash()
-            v = str(rec.get("kind") or "?")[:8] if rec else ("Dump" if core_dump() else "None")
-            return v[:1].upper() + v[1:]
-        if kind == "webhost":
-            return ws.web.label() if ws.web.serving() else "Off"
-        if kind == "paired":
-            return self._paired_words
-        if kind == "diag":
-            return bool(getattr(ws, key, False))
-        if kind == "font":
-            scales = ws.look.FONT_SCALES
-            fs = ws.look.font_scale
-            return scales.index(fs) if fs in scales else 0
-        if kind == "layout":
-            pick = ws.look.layout_theme()
-            vals = (None,) + tuple(ws.look.layout_choices())
-            if pick is not None and pick not in vals:
-                vals = vals + (pick,)
-            return (vals.index(pick), vals)
-        if kind == "home":
-            pick = ws.look.home_style()
-            return 0 if pick is None else ws.look.HOME_STYLES.index(pick) + 1
-        if kind == "idle":
-            lad = ws.idle_ladder
-            steps = lad.steps()
-            v = lad.value(key)
-            return steps.index(v) if v in steps else 0
-        if kind == "channel":
-            return 1 if ws.toggles.ota_channel() == "unstable" else 0
-        if kind == "level":
-            return self.level(key)
-        if kind == "name" and not ws.text.can_type():
-            return _ssh.name(ws)
-        return None
-
-    def _poll(self):
-        """Every value the rows page shows, read for this frame (`_value`),
-        and the page's gen moved where one differs from the last frame's."""
-        ws = self.ws
-        vals = self._vals
-        n = 0
-        moved = self._groups_of is not self._settings_rows()
-        for _caption, rows in self._grouped():
-            for key, _label, kind in rows:
-                v = self._value(key, kind)
-                if n < len(vals):
-                    if vals[n] != v:
-                        vals[n] = v
-                        moved = True
-                else:
-                    vals.append(v)
-                    moved = True
-                n += 1
-        lvl = ws.battery_level()
-        a = ws.ach.count()
-        t = ws.ach.total()
-        if (lvl != self._lvl or a != self._ach_n or t != self._ach_t
-                or self._about is not self._about_was
-                or ws.text.can_type() != self._could_type):
-            self._lvl = lvl
-            self._about_was = self._about
-            self._could_type = ws.text.can_type()
-            moved = True
-        if a != self._ach_n or t != self._ach_t:
-            self._ach_n = a
-            self._ach_t = t
-            self._ach_words = "%d of %d" % (a, t)
-        if moved:
-            self._gen += 1
-            self._page_o["gen"] = self._gen
-
-    def _row(self, key, label, kind, v):
-        """One row of the page, showing `v` (`_value`): its verb, and what
-        its answer does."""
-        ws = self.ws
-        s = say(label)
-        if kind == "wifi-net":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                self.open_page("wifi")
-        elif kind == "bluetooth":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                self.open_page("bt")
-        elif kind == "action":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                self._activate_settings_action(key)
-        elif kind == "crash":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                self.open_page("crash")
-        elif kind == "tz":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                self.open_page("tz")
-        elif kind == "paired":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                self.open_page("paired")
-        elif kind == "webhost":
-            self._kinds[s] = "link"
-            if _ui.link(s, v):
-                ws.web.toggle()
-        elif kind == "diag":
-            on = v
-            self._kinds[s] = "toggle"
-            self._on[s] = on
-            if _ui.toggle(s, on) != on:
-                self._toggle_diag_row(key)
-        elif kind == "font":
-            self._kinds[s] = "cycle"
-            scales = ws.look.FONT_SCALES
-            cur = v
-            words = self._words.get(scales)
-            if words is None:
-                words = self._words[scales] = [_SIZES.get(f, "%dx" % f) for f in scales]
-            got = _ui.cycle(s, words, cur)
-            if got != cur:
-                ws.look.cycle_font_scale(got - cur)
-        elif kind == "layout":
-            self._kinds[s] = "cycle"
-            cur, vals = v
-            got = _ui.cycle(s, ["Theme" if c is None else _capital(str(c)) for c in vals], cur)
-            if got != cur:
-                ws.look.cycle_layout_theme(got - cur)
-        elif kind == "home":
-            self._kinds[s] = "cycle"
-            got = _ui.cycle(s, _HOME_WORDS, v)
-            if got != v:
-                ws.look.cycle_home_style(got - v)
-        elif kind == "idle":
-            self._kinds[s] = "cycle"
-            lad = ws.idle_ladder
-            steps = lad.steps()
-            cur = v
-            words = self._words.get(steps)
-            if words is None:
-                words = self._words[steps] = [_idle_word(t) for t in steps]
-            got = _ui.cycle(s, words, cur)
-            if got != cur:
-                lad.set(key, steps[got])
-        elif kind == "channel":
-            self._kinds[s] = "seg"
-            cur = v
-            got = _ui.seg(s, _STABLE_BETA, cur)
-            if got != cur:
-                ws.toggles.cycle_channel(got - cur)
-        elif kind == "level":
-            self._kinds[s] = "slider"
-            cur, lo, hi = v
-            if key == "volume" and cur == lo:     # muted at 0
-                _ui.icon("mute")
-            got = _ui.slider(s, cur, lo, hi, _STEPPED)  # the power popover's gauge
-            if got != cur:
-                self.set_level(key, got)
-        elif kind == "name" and v is not None:
-            # nothing can type (touch alone, a gamepad): the saved name shows,
-            # read-only (`moybyte-XXXX` where none is), and the group's footer says
-            # how to change it (`_rows_page`), instead of a field no key
-            # reaches (#239 is the on-screen keyboard)
-            self._kinds.pop(s, None)
-            _ui.info(s, v)
-            self._footer = NAME_NO_KEYBOARD
-        elif kind == "name":
-            self._kinds[s] = "field"
-            cur = self._name
-            if cur is None:
-                cur = str(ws.system.get(key, "") or "")
-            if _NAME_HINT["hint"] is None:
-                _NAME_HINT["hint"] = _ssh.default_name()
-            got, done = _ui.field(s, cur, NAME_MAX, _NAME_HINT)
-            if got != cur:
-                self._name = got
-            if done:
-                self.commit_name()
-                self._leave_field()
-
     def ui_host(self):
         """The page's AppHost, whose step the console's back takes first;
         none under the Wi-Fi password prompt, a dialog `back` closes whole."""
         return None if self.wifi_pick is not None else self._input_host()
 
     def typing(self):
-        """A field on Settings has focus: the Name row, or the Wi-Fi password
-        prompt."""
+        """A field on Settings types: the Name row's open edit, or the Wi-Fi
+        password prompt."""
         if self.page == "wifi":
             return self.wifi_pick is not None
-        return self.page is None and self._kinds.get(self._focused) == "field"
+        return (self.page is None and self._focused == "name" and self.ws.text.can_type()
+                and Layer.typing(self))
 
     def cancel(self):
-        """Mic in a field: the password prompt closes; the Name gets back the
-        text it had when typing began and focus steps up off it (the
-        toolkit's cancel)."""
+        """Mic in a field: the password prompt closes; the Name's open edit
+        ends with the text it began from, focus staying on it (the toolkit's
+        cancel)."""
         if self.page == "wifi":
             if self.wifi_pick is None:
                 return False
             self._wifi_cancel()
             return True
         return Layer.cancel(self)
-
-    def _leave_field(self):
-        """Focus leaves the field for the row above it: typing ends."""
-        i = self.row_index("name")
-        if i:
-            self.set_msel = i - 1
-
-    def _rows_page(self):
-        self._poll()
-        _ui.page("", self._page_o)
-        f = _ui.focus()
-        kind = self._kinds.get(f)
-        _ui.hints(_HINT_TOGGLE[bool(self._on.get(f))] if kind == "toggle"
-                  else _HINTS.get(kind, _HINT_OPEN))
-        ws = self.ws
-        vals = self._vals
-        n = 0
-        for caption, rows in self._grouped():
-            _ui.group(caption)
-            self._footer = None
-            for key, label, kind in rows:
-                self._row(key, label, kind, vals[n])
-                n += 1
-            if self._footer is not None:
-                # a row's note under its group's card, on the page's ground
-                # in the captions' style
-                _ui.group(self._footer)
-        _ui.group("About")
-        for label, value in self._about:
-            _ui.info(label, value)
-        lvl = self._lvl
-        if lvl is not None:
-            _ui.info("Battery", "%d%%" % lvl)
-        self._kinds["App permissions"] = "link"
-        if _ui.link("App permissions"):
-            self.open_page("permissions")
-        self._kinds["Achievements"] = "link"
-        if _ui.link("Achievements", self._ach_words):
-            ws.ach_ui._secret_taps = 0
-            self.open_page("achievements")
-        self._kinds["Licences"] = "link"
-        if _ui.link("Licences"):
-            self.open_page("licences")
-        self._kinds["System log"] = "link"
-        if _ui.link("System log"):
-            self.open_page("log")
-        _ui.group()
 
     # -- the frame --------------------------------------------------------------------
 
@@ -1835,7 +1356,7 @@ class SettingsLayer(Layer):
         ws = self.ws
         view = self.page
         if view == "wifi":
-            return self.wifi_input(i, self._sub)
+            return self.wifi.keys(i)
         if view == "usb" and self._usb_on() and (
                 i.pressed("home") or i.pressed("b") or i.pressed("stop")):
             return True                   # the page holds while the drive is on
@@ -1847,7 +1368,12 @@ class SettingsLayer(Layer):
             return True
         if view == "licences" and self.licences.keys(i):
             return True
-        self._input_host().keys(i)
+        if view == "achievements" and self.achievements.keys(i):
+            return True
+        if view is None:
+            self.rows.keys(i)
+        else:
+            self._input_host().keys(i)
         return True
 
     def has_page(self):
@@ -1872,7 +1398,7 @@ class SettingsLayer(Layer):
 
     def handle_pointer(self, px, py, click):
         ws = self.ws
-        if click and ws.bar_layer.handle_bar_tap("settings", px, py):
+        if click and not ws.windowed_chrome and ws.bar_layer.handle_bar_tap("settings", px, py):
             return True
         if click:
             ws.ach_ui._secret_taps = 0
@@ -1883,25 +1409,23 @@ class SettingsLayer(Layer):
         """The Settings app: its page and the ground around it (the bar's
         band, wherever the bar sits); the frame draws the bar over them."""
         ws = self.ws
-        cv = ws.sys_canvas
-        g = ws.theme_colors["panel"]
-        x, y, w, h = self._content()
-        if y > 0:
-            cv.rect(0, 0, cv.w, y, g)
-        if y + h < cv.h:
-            cv.rect(0, y + h, cv.w, cv.h - y - h, g)
-        if x > 0:
-            cv.rect(0, y, x, h, g)
-        if x + w < cv.w:
-            cv.rect(x + w, y, cv.w - x - w, h, g)
+        self._dt = dt
+        _lb.ground_round(ws.sys_canvas, self._content(), ws.theme_colors["panel"])
         self._draw_page()
 
     def _content(self):
-        """The rect the page fills: the layout's content rect."""
-        lay = self.ws.layout
+        """The rect the page fills: the layout's content rect; in a desk
+        window the window's whole content, under its title strip."""
+        ws = self.ws
+        if ws.windowed_chrome:
+            cv = ws.sys_canvas
+            x, y, w, h = 0, 0, cv.w, cv.h
+        else:
+            lay = ws.layout
+            x, y, w, h = lay.cx, lay.cy, lay.cw, lay.ch
         r = self._rect
-        if r[0] != lay.cx or r[1] != lay.cy or r[2] != lay.cw or r[3] != lay.ch:
-            r = self._rect = (lay.cx, lay.cy, lay.cw, lay.ch)
+        if r[0] != x or r[1] != y or r[2] != w or r[3] != h:
+            r = self._rect = (x, y, w, h)
         return r
 
     def _draw_page(self):
@@ -1916,32 +1440,30 @@ class SettingsLayer(Layer):
                 self._sub.clear()
             if view is not None:
                 self._sub.reset()
+            else:
+                self._host.whole()    # the page drew over the rows' last frame
             self._view = view
         host = self._host if view is None else self._sub
         want = self._want if view is None else None
         if want is not None:
             host.focus(want)          # before the frame: its keys act on it
             self._want = None
-        if view == "log":
-            self.syslog.aim(host)
         host.begin(ws.sys_canvas, ws.theme_colors, self._content(),
                    _lb.metric_class() == _lb.DESK, ws.windowed_chrome)
         was = ws.frame_state.dirty
         ws.frame_state.dirty = False             # what the rows' answers change marks it again
         if view is None:
-            if want is not None and _ui.focus() != want:
-                _ui.focus(want)       # a page not drawn yet: from this frame on
-                ws.request_frame()    # ... and the next scrolls to it
-            self._rows_page()
-            self._focused = _ui.focus()
-            if self._kinds.get(self._focused) != "field":
-                self.commit_name()        # focus left the field
+            if want is not None:
+                self.rows.focus(want)     # a row not drawn yet: from this frame on
+            self.rows.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                           _lb.metric_class() == _lb.DESK, dt=self._dt)
+            self._focused = self.rows.focused()
         else:
             self.commit_name()
             _PAGES[view][3](self)
-            self._sub_focused = _ui.focus()
-        _ui.end()                     # the fade where the rows run on below
-        if ws.frame_state.dirty or self.page != view or host.owed or host.tap == 2:
+            self._sub_focused = host.focused()
+        host.end()                    # the fade where the rows run on below
+        if ws.frame_state.dirty or self.page != view or host.owed or host.owes() or host.tap == 2:
             ws.request_frame()        # an answer changed what the page shows
         ws.frame_state.dirty = was or ws.frame_state.dirty
 
@@ -1961,26 +1483,30 @@ class SettingsLayer(Layer):
         self.achievements.open()
 
     def _ach_draw(self):
-        self.achievements.draw(self._content())
+        self.achievements.draw(self._content(), self._dt)
 
     def _lic_open(self, _pid=None):
         self.licences.open()
 
     def _lic_draw(self):
-        self.licences.draw(self._content())
+        self.licences.draw(self._content(), self._dt)
         self._name_bar(self.page_title() or "Settings")
 
     def _log_open(self, pid=None):
         self.syslog.open(pid)
 
     def _log_draw(self):
-        self.syslog.draw(self._content())
+        ws = self.ws
+        self.syslog.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                         _lb.metric_class() == _lb.DESK, self._dt)
 
     def _perms_open(self, _pid=None):
         self.permits.open()
 
     def _perms_draw(self):
-        self.permits.draw(self._content())
+        ws = self.ws
+        self.permits.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                          _lb.metric_class() == _lb.DESK, self._dt)
 
 
 # The pages over Settings' rows: name -> (its kind, which one open of replaces;
@@ -1988,27 +1514,24 @@ class SettingsLayer(Layer):
 # back step, True where it took the back, else the back closes it).
 _L = SettingsLayer
 _PAGES = {
-    "wifi": ("wifi", _L.wifi_enter, _L.wifi_leave, _L.wifi_page, say("WIFI"), _L._wifi_step),
-    "bt": ("bt", _L._bt_open, None, _L._bt_page, say("BLUETOOTH KEYBOARD"), None),
-    "crash": ("crash", None, None, _L._crash_page, say("LAST CRASH"), None),
-    "tz": ("tz", _L._tz_open, None, _L._tz_page, say("TIME ZONE"), None),
+    "wifi": ("wifi", _L._wifi_open, _L.wifi_leave, _L._wifi_draw, "wifi", _L._wifi_step),
+    "bt": ("bt", _L._bt_open, None, _L._bt_draw, "bluetooth", None),
+    "crash": ("crash", _L._crash_open, None, _L._crash_draw, "crash", None),
+    "tz": ("tz", _L._tz_open, None, _L._tz_page, "tz", None),
     "paired": ("paired", _L._paired_open, _L._paired_close, _L._paired_page,
-               say("PAIRED BROWSERS"), None),
-    "usb": ("usb", _L._usb_open, None, _L._usb_page, say("USB DRIVE"), _L._usb_on),
-    "achievements": ("about", _L._ach_open, None, _L._ach_draw, "Achievements",
+               "paired", None),
+    "usb": ("usb", _L._usb_open, None, _L._usb_draw, "usb_drive", _L._usb_on),
+    "achievements": ("about", _L._ach_open, None, _L._ach_draw, "achievements",
                      lambda sl: sl.achievements.back()),
-    "licences": ("about", _L._lic_open, None, _L._lic_draw, "Licences",
+    "licences": ("about", _L._lic_open, None, _L._lic_draw, "licences",
                  lambda sl: sl.licences.back()),
-    "log": ("about", _L._log_open, None, _L._log_draw, "System log", None),
-    "permissions": ("about", _L._perms_open, None, _L._perms_draw, "App permissions", None),
+    "log": ("about", _L._log_open, None, _L._log_draw, "log", None),
+    "permissions": ("about", _L._perms_open, None, _L._perms_draw, "permissions", None),
 }
 del _L
-
-
-def _day(t):
-    """`t` (Unix seconds, as wallclock takes them) as the day it fell on."""
-    y, m, d = _wc.localtime(t)[:3]
-    return "%d-%02d-%02d" % (y, m, d)
+# The pages over the rows drawn by a uitree engine: name -> the attribute holding it.
+_ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
+            "permissions": "permits"}
 
 
 def board_name():
@@ -2018,7 +1541,8 @@ def board_name():
     except ImportError:
         return None
     board = getattr(moy_ota, "BOARD", None)
-    return board_words(BOARDS.get(board, str(board))) if board else None
+    names = getattr(moy_ota, "BOARD_NAMES", None) or {}
+    return board_words(names.get(board, str(board))) if board else None
 
 
 def _idle_word(secs):

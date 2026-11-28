@@ -37,10 +37,10 @@ class _Confirm:
         self.line = ""
         self.asked = []
 
-    def ask_close(self, title, line, then, buttons=None, kind="danger", no=None):
+    def ask_close(self, title, line, then, verb="close", no=None):
         self.open, self.title, self.line = True, title, line
         self._yes, self._no = then, no
-        self.asked.append((title, line, buttons, kind))
+        self.asked.append((title, line, verb))
 
     def yes(self):
         self.open = False
@@ -239,7 +239,7 @@ def test_a_cart_crosses_a_lossy_link_and_installs_byte_identical(tmp_path):
     # anything is written to the store; the waiting notice goes first.
     assert wsb.confirm.title == "Receive Pong?"
     assert wsb.confirm.line.startswith("From Ada, ") and "shelf" in wsb.confirm.line
-    assert wsb.confirm.asked[-1][2:] == (("No", "Receive"), "primary")
+    assert wsb.confirm.asked[-1][2] == "receive"
     assert ("<withdrawn>", "Receiving", "ok") in wsb.notices.said
     assert _shelf(wsb) == before and _stage(wsb) == []
     wsb.confirm.yes()
@@ -309,7 +309,7 @@ def test_a_cart_crosses_as_its_files_never_packed(tmp_path, monkeypatch):
     os.makedirs(cart["path"] + "/thumbs")
     with open(cart["path"] + "/thumbs/t.png", "wb") as f:
         f.write(b"thumb")
-    with open(cart["path"] + "/main.py.bak", "w") as f:
+    with open(cart["path"] + "/.main.py.moybak", "w") as f:
         f.write("old")
 
     def no(*k, **kw):
@@ -324,7 +324,7 @@ def test_a_cart_crosses_as_its_files_never_packed(tmp_path, monkeypatch):
     assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b))
     got = _tree(wsb.carts_root + "/local.pong.moy")
     want = _tree(cart["path"])
-    for left_out in ("thumbs/t.png", "main.py.bak"):
+    for left_out in ("thumbs/t.png", ".main.py.moybak"):
         del want[left_out]
     assert got == want and got["levels/empty.txt"] == b""
     assert wsb.notices.said[-1][:2] == ("Got Pong", "From Ada, on your shelf")
@@ -358,7 +358,7 @@ def test_a_head_naming_a_path_outside_the_cart_lands_nothing(tmp_path, monkeypat
 
 def test_a_received_path_is_checked_as_the_packer_walks():
     ok = ["main.py", "levels/one.txt", "a/b/c/d/e/f/g.txt"]
-    bad = ["", "/x", "..", "a/../b", "./a", "a\\b", "a//b", "x.bak", "thumbs/a", "journal/x",
+    bad = ["", "/x", "..", "a/../b", "./a", "a\\b", "a//b", ".x.moybak", "thumbs/a", "journal/x",
            "a/b/c/d/e/f/g/h.txt", 3, None]
     assert all(link_beam.rel_ok(r) for r in ok)
     assert not any(link_beam.rel_ok(r) for r in bad)
@@ -913,7 +913,7 @@ def test_a_file_lands_in_downloads_under_a_safe_name_and_is_never_run(tmp_path):
     ("../../system/settings", "settings"), ("..", "file"), ("...", "file"),
     (".hidden", "hidden"), ("a\\b\\c.md", "c.md"), ("tab\there\x7f.txt", "tab_here_.txt"),
     ("", "file"), ("x" * 100 + ".png", "x" * 60 + ".png"),
-    ("notes.bak", "notes.bak_"), ("a.tmp", "a.tmp_"),
+    ("notes.bak", "notes.bak"), ("a.tmp", "a.tmp_"),
 ])
 def test_a_received_name_is_made_safe(name, safe):
     assert link_beam.safe_name(name) == safe
@@ -1234,7 +1234,9 @@ def _row_center(ws, label):
     for it in ws.sysmenu.items:
         if it[0] == "item" and it[1] == label:
             box = ws.menu_ui._host.box(it[4])
-            return box[0] + box[2] // 2, box[1] + box[3] // 2
+            card = ws.menu_ui.look_card()         # what shows of it over the card's cut
+            assert box[1] < card[1] + card[3], "%r lies under the card's cut" % label
+            return box[0] + box[2] // 2, (box[1] + min(box[1] + box[3], card[1] + card[3])) // 2
     raise AssertionError("no row %r in %r" % (label, ws.sysmenu.items))
 
 
@@ -1258,6 +1260,9 @@ def test_the_shell_receives_through_its_menu_and_its_one_dialog(tmp_path):
         labels = [it[1] for it in ws.sysmenu.items if it[0] == "item"]
         assert "RECEIVE NEARBY" in labels
         assert labels.index("RECEIVE NEARBY") == labels.index("SETTINGS") - 1
+        ws.sysmenu.sel = next(i for i, it in enumerate(ws.sysmenu.items)
+                              if len(it) > 1 and it[1] == "RECEIVE NEARBY")   # the keys on it scroll it in
+        drv.frame(1 / 30)
         x, y = _row_center(ws, "RECEIVE NEARBY")
         drv.click(x, y)
         drv.frame(1 / 30)

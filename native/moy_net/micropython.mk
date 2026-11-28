@@ -18,9 +18,13 @@ SRC_USERMOD_LIB_C += $(MOY_NET_DIR)/moy_seal.c $(MOY_NET_DIR)/moy_seal_web.c $(M
 CFLAGS_USERMOD += -I$(MOY_NET_DIR)/mbedtls/include -I$(MOY_NET_DIR)/monocypher -DMBEDTLS_CONFIG_FILE='"moy_seal_mbedtls.h"'
 ifeq ($(MOY_NET_SERVE),0)
 CFLAGS_USERMOD += -DMOY_NET_SERVE=0
+# The browser's radio is its board's, over the live socket (moy_link_web.c):
+# the kernel's link (native/moy_play/moy_match_kernel.c) rides it.
+CFLAGS_USERMOD += -DMOY_NET_LINK=1 -DMOY_NET_LIVE_PAGE=1
+SRC_USERMOD_LIB_C += $(MOY_NET_DIR)/moy_link_web.c $(MOY_NET_DIR)/moy_dev_web.c $(MOY_NET_DIR)/moy_svc_web.c $(MOY_NET_DIR)/moy_svc_prefs.c
 else
 SRC_USERMOD_LIB_C += $(MOY_NET_DIR)/moy_net_port.c $(MOY_NET_DIR)/moy_wifi.c $(MOY_NET_DIR)/moy_link.c \
-    $(MOY_NET_DIR)/moy_webhost.c $(MOY_NET_DIR)/moy_webauth.c $(MOY_NET_DIR)/moy_ota.c $(MOY_NET_DIR)/moy_page.c $(MOY_NET_DIR)/moy_webconsole.c $(MOY_NET_DIR)/moy_gpio.c $(MOY_NET_DIR)/moy_dns.c \
+    $(MOY_NET_DIR)/moy_webhost.c $(MOY_NET_DIR)/moy_webauth.c $(MOY_NET_DIR)/moy_live.c $(MOY_NET_DIR)/moy_live_dev.c $(MOY_NET_DIR)/moy_live_svc.c $(MOY_NET_DIR)/moy_ota.c $(MOY_NET_DIR)/moy_page.c $(MOY_NET_DIR)/moy_webconsole.c $(MOY_NET_DIR)/moy_gpio.c $(MOY_NET_DIR)/moy_dns.c \
     $(MOY_NET_DIR)/moy_fetch.c $(MOY_NET_DIR)/moy_fetch_dev.c $(MOY_NET_DIR)/moy_aes.c $(MOY_NET_DIR)/moy_lorawan.c $(MOY_NET_DIR)/moy_lora.c \
     $(MOY_NET_DIR)/moy_lora_dev.c
 SRC_USERMOD_C += $(MOY_NET_DIR)/modmoy_http.c $(MOY_NET_DIR)/modmoy_lora.c

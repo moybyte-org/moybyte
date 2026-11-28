@@ -197,7 +197,7 @@ as a Home Assistant panel.
 make firmware-build-guition-p4                       # -> dist/guition_p4/moybyte_guition_p4.bin
 make firmware-flash-guition-p4 PORT=/dev/ttyACM4     # esptool @0x2000, otadata erased first
 make firmware-monitor-guition-p4 PORT=/dev/ttyACM4   # miniterm @115200
-MOYBYTE_GUITION_P4_PORT=/dev/ttyACM4 .venv/bin/python -m pytest tests/test_guition_p4_on_glass.py -v
+MOYBYTE_GLASS_BOARD=guition_p4 MOYBYTE_GLASS_PORT=/dev/ttyACM4 .venv/bin/python -m pytest tests/glass -v
 ```
 
 `build.sh` clones its own MicroPython v1.28.0 into `.build/`, reuses the
@@ -316,7 +316,7 @@ Free pins).
 - The console: 36 carts seeded on first boot, PPA registered, Lua runtime on,
   the desktop under `WindowedWM` at 1280×800 landscape; the first frame lands ~300ms
   after the desktop is built. **On-glass suite 18/18**
-  (`tests/test_guition_p4_on_glass.py`: state, landscape canvas on portrait glass,
+  (the board's suite then: state, landscape canvas on portrait glass,
   the rect-rotate fast path under a running game, GSL3680 up,
   PPA live, settings window, picker, a Python cart and a Lua cart run and
   exit, idle blank + wake, PERF lines, 0 underruns after the tour).

@@ -42,6 +42,7 @@ function fakeModule() {
         _moy_sw_key: (kid, key) => put(JSON.stringify({ op: "key", nb: st.nb, kid: cstr(kid), mac: cstr(key) })),
         _moy_sw_token: (tok, name) => put(JSON.stringify({ op: "token", nb: st.nb, tok: cstr(tok) })),
         _moy_sw_pake: (pw) => put(JSON.stringify({ op: "pake", nb: st.nb, pw: cstr(pw) })),
+        _moy_sw_claim: (c, pw) => put(JSON.stringify({ op: "claim", claim: cstr(c), record: "$moy2$" + cstr(pw) })),
         _moy_sw_confirm: () => put(JSON.stringify({ op: "confirm", nb: st.nb })),
         _moy_sw_done: (n) => {
             const d = JSON.parse(read(n));
@@ -94,11 +95,16 @@ function page(b, signin) {
     const self = { postMessage: (m) => posted.push(m) };
     const mp = { _module: fakeModule() };
     const store = { probeMode: async (f) => ((await f("sync")).status === 200 ? "board" : "site") };
-    const make = new Function("mp", "fetch", "self", "store", SECTION + `
-        return { signIn, sealed, pairPassword,
-                 state: () => ({ auth, authOpen, signedIn, authNeed }),
+    // no live socket here: a console board's HTTP (worker.js, THE REQUESTS)
+    const boardFetch = (method, target, body) =>
+        b.fetch(target.slice(1), body ? { method, body } : { method });
+    const make = new Function("mp", "fetch", "self", "store", "say", "boardFetch", `
+        const reqPiece = 0, LIVE_DOWN_MS = 60000, liveWs = null;
+        const liveAuthDone = () => {}, liveWait = async () => false;` + SECTION + `
+        return { signIn, sealed, pairPassword, claimPassword, takenAway,
+                 state: () => ({ auth, authOpen, signedIn, authNeed, authCable }),
                  set: (a) => { auth = Object.assign(auth, JSON.parse(JSON.stringify(a))); } };`);
-    const w = make(mp, b.fetch, self, store);
+    const w = make(mp, b.fetch, self, store, () => {}, boardFetch);
     if (signin) w.set(signin);
     w.posted = posted;
     return w;
@@ -221,6 +227,74 @@ for (const st of [404, 405, 501]) {
     const w = page(b, null);
     ok("a password pairing whose nonce keeps going says so", !(await w.pairPassword("correct horse", "x")));
     ok("...after a few hellos", b.count.hello === 3, "hellos " + b.count.hello);
+}
+{
+    const PW = Object.assign({}, HELLO, { body: Object.assign({}, HELLO.body, { pw: true }) });
+    const b = board((op, d, i) => op === "hello" ? PW
+        : op === "pake" ? (i <= 2 ? { status: 503, body: { error: "busy" } } : { status: 200, body: {} })
+        : SIGNED);
+    const w = page(b, null);
+    ok("a board busy with another pairing is asked again, and the password pairs",
+       await w.pairPassword("correct horse", "x"), JSON.stringify(b.log));
+    const wrong = board((op) => op === "hello" ? PW
+        : op === "pake" ? { status: 403, body: { error: "password" } } : SIGNED);
+    const v = page(wrong, null);
+    ok("the board's 403 \"password\" says the password did not work",
+       !(await v.pairPassword("wrong horse", "x")) && /password did not work/.test(v.state().authNeed.why));
+    const busy = board((op) => op === "hello" ? PW
+        : op === "pake" ? { status: 503, body: { error: "busy" } } : SIGNED);
+    const u = page(busy, null);
+    ok("a board that stays busy says it is busy, never that the password is wrong",
+       !(await u.pairPassword("correct horse", "x")) && /busy/.test(u.state().authNeed.why)
+       && !/password/.test(u.state().authNeed.why), JSON.stringify(u.state().authNeed));
+}
+{
+    const b = board((op) => op === "hello" ? HELLO : SIGNED);
+    const w = page(b, KEY);
+    ok("a page signs in", await w.signIn());
+    w.takenAway();
+    const before = b.log.length;
+    ok("a page another browser took signs in no more", !(await w.signIn()));
+    ok("...asks the board nothing", b.log.length === before);
+    const card = w.posted.filter((m) => m.t === "pair").pop();
+    ok("...and its card says another browser signed in, with no password to type",
+       card && card.taken && /Another browser signed in/.test(card.why) && !card.pw, JSON.stringify(card));
+}
+
+{
+    const b = board((op, d) => op === "hello" ? HELLO
+        : op === "claim" ? (d.claim === "c1" ? { status: 200, body: { ok: true } } : { status: 403, body: { error: "claim" } })
+        : SIGNED);
+    const w = page(b, null);
+    const a = await w.claimPassword("c1", "b0a4d", "kitchen-pass", "x");
+    ok("a board with no password takes the claim", a.ok, JSON.stringify(a));
+    ok("...with the record made in the browser, never the password",
+       !JSON.stringify(b.log).includes("kitchen-pass") && b.count.claim === 1);
+    const no = await w.claimPassword("c2", "", "kitchen-pass", "x");
+    ok("a claim the board does not hold says the link ran out, and how to get another",
+       !no.ok && /run out/.test(no.why) && /Manage by cable/.test(no.why), JSON.stringify(no));
+    ok("...and the hello said the board pairs over no cable", w.state().authCable === false);
+}
+{
+    const pw = Object.assign({}, HELLO, { body: Object.assign({}, HELLO.body, { pw: true, cable: true }) });
+    const b = board((op, d) => op === "hello" ? pw
+        : op === "claim" ? (d.claim === "c1" ? { status: 200, body: { ok: true } } : { status: 403, body: { error: "claimed" } })
+        : SIGNED);
+    const w = page(b, null);
+    const a = await w.claimPassword("c1", "", "kitchen-pass", "x");
+    ok("a board with a password takes the cable's claim: the board decides", a.ok && b.count.claim === 1, JSON.stringify(a));
+    ok("...and its hello says it pairs over the cable", w.state().authCable === true);
+    const no = await w.claimPassword("c2", "", "kitchen-pass", "x");
+    ok("a board with a password and no claim says how to set a new one",
+       !no.ok && /already/.test(no.why) && /Manage by cable/.test(no.why), JSON.stringify(no));
+}
+{
+    const b = board((op) => op === "hello" ? HELLO : SIGNED);
+    const w = page(b, null);
+    const a = await w.claimPassword("c1", "0therb0ard", "kitchen-pass", "x");
+    ok("another board's claim is never spent here", !a.ok && !b.count.claim, JSON.stringify(a));
+    const s = await w.claimPassword("c1", "", "short", "x");
+    ok("a password under 8 characters is refused before the board sees it", !s.ok && !b.count.claim);
 }
 
 if (fail) { console.log(fail + " failed"); process.exit(1); }

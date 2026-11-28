@@ -1,0 +1,43 @@
+{
+ "surface": "settings_rows",
+ "config": "tdeck_320x240_fs1_homegrid",
+ "commit": "b92e1c3f9",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:right",
+  "k:left",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "4f7391fac665ecfa951ece25c975821371087a2a887f36b955eff4d27376c46f"
+  ],
+  [
+   "k:down",
+   "3cc4ac2251e6602c13a633f1b3e4577815938a50d90fc9d03ac84d5cdba8b16f"
+  ],
+  [
+   "k:down",
+   "bc7df5209e71c737e21045f8860d4bb1385f0ec6929a347aa15525bc269ec0d3"
+  ],
+  [
+   "k:down",
+   "31a30b52e716eb6c1f6bd577f3fd3f4c79dcaa4a46d5c43d4558ba19314b4062"
+  ],
+  [
+   "k:right",
+   "d6798c704e2efd1661ae1b5ae7442fab3c6e67856926e0e9f03b50fb5e93c897"
+  ],
+  [
+   "k:left",
+   "31a30b52e716eb6c1f6bd577f3fd3f4c79dcaa4a46d5c43d4558ba19314b4062"
+  ],
+  [
+   "k:down",
+   "0f25f0502081b5a4f8fb8d5830855bad1f8730cff96c973e5cec0dccdba8732b"
+  ]
+ ]
+}

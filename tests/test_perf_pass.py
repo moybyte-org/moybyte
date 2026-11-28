@@ -202,6 +202,20 @@ def test_the_block_marks_worse_rows_and_counts_them():
     assert out[-1] == "  1 metric moved WORSE past its band"
 
 
+def test_the_block_says_when_the_radio_was_held_in_one_run_and_not_the_other():
+    old = rec("aaaaaaaa", **{"heap sram free": pp.metric(54, "KiB", pp.HIGHER)})
+    new = rec("bbbbbbbb", **{"heap sram free": pp.metric(14, "KiB", pp.HIGHER)})
+    old["conditions"], new["conditions"] = {"wifi_held": []}, {"wifi_held": ["ssh"]}
+    out = pp.block(new, old).splitlines()
+    assert ("  ! WiFi held by ssh while it measured, by nothing in aaaaaaaa's run: "
+            "the station's internal SRAM is in one heap and not the other") in out
+    new["conditions"] = {"wifi_held": []}
+    assert not any("WiFi held" in ln for ln in pp.block(new, old).splitlines())
+    del old["conditions"]                   # a run that did not record its holders
+    new["conditions"] = {"wifi_held": ["ssh"]}
+    assert not any("WiFi held" in ln for ln in pp.block(new, old).splitlines())
+
+
 def test_the_first_run_says_it_is_the_baseline():
     out = pp.block(rec("aaaaaaaa", x=fps(60)), None).splitlines()
     assert "this is the baseline" in out[0]

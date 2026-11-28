@@ -1,42 +1,46 @@
 # Map (grep -n a name to jump there):
 #   Stream              what plays: the media face, the status item, the poll
 #   card_of             the media card's answers from the face's
-#   Card                the media card at its densities (strip, compact, wide, full)
-#   MusicSection        the status item's section (the desk menu, the control center)
-#   MusicAppLayer       the app's pages
+#   MusicSection        the status item's section, a page (music_card: the desk menu, the control center)
 #   _scan               the music folder's songs and playlists
+#   draw_now            what plays as the canvases draw it: art, equalizer, pulse, bar
+#   build               the app's page: the library, Now playing, Add a station
+#   MusicAppLayer       the app's Layer over the page
 """Music -- the console's radio and music player (#110), a SYSTEM APP
-(docs/app_api_v1.md) drawn with the public UI API's verbs, over the media
-service's face, `moybyte.media` (runtime/system/dev_media.py). Its design is
-docs/media/music_2026-11/README.md.
+(docs/app_api_v1.md): a `uitree` page the C engine lays out and paints, over
+the media service's face, `moybyte.media` (runtime/system/dev_media.py). Its
+design is docs/media/music_2026-11/README.md.
 
   * Radio: the curated stations and the ones the person added (Add a
     station: an http:// address, or https:// where the console verifies
     it, and a name), kept in the app's prefs;
   * My music: the MP3s and the .m3u/.pls playlists in the music folder of
     the user files (`files/Music/` on the SD card);
-  * Now playing: the media card at its full density, its keys the page's
-    own (Enter plays or pauses, Q E step, W S the volume, left and right
-    seek a file SEEK_STEP seconds, M the list), a file's bar a stop a tap
-    seeks along;
+  * Now playing: the media card at its full density (the art, the title,
+    the artist and the station, LIVE or a file's bar a tap seeks along, the
+    transport, the volume meter between - and +), its keys the page's own
+    (Enter the focused button, Q E step, W S the volume, A D seek a file
+    SEEK_STEP seconds, M the list); on a handheld the strip over either
+    list's foot opens it;
   * on the desk one window: the Library's two places beside the table, the
     media card in one row across its foot.
 
 What plays is the media service's stream, the system's (the app is one of
 its clients): leaving the app keeps it playing, and Back on the desk
 minimises the window. While the service runs the app's status item is in
-the bar (`moybyte.status`); its section, the compact card, is where it is
-paused and stopped from anywhere (the desk's menu, a handheld's control
-center). What another client plays, and what a VM stop left playing, the
-card shows as well (`Stream.follow`, from the label each play() names).
-A console with no media service (the Guition S3) shows the no-audio page.
+the bar (`moybyte.status`); its section, rows of the title and the
+transport, is where it is paused and stopped from anywhere (the desk's
+menu, a handheld's control center). What another client plays, and what a
+VM stop left playing, the card shows as well (`Stream.follow`, from the
+label each play() names). A console with no media service (the Guition S3)
+shows the no-audio page.
 """
 
-import ui
-import ui_draw as _ui_draw
-from layers import AppLayer
-from layout_base import bar_rows, content_of, metric_class, DESK
-from moy_store_base import builtin_name, files_root
+import uitree as ui
+import uitree_app
+import ui_draw as _D
+import layout_base as _lb
+from moy_store_base import files_root
 import moybyte as _moybyte
 import devices as _devices
 import status_items as _status
@@ -45,8 +49,6 @@ try:
     import moy_log as _L
 except ImportError:  # pragma: no cover - an image without the kernel
     _L = None
-
-from array import array
 
 # The curated stations: name, style, address (each answers 200 with
 # audio/mpeg MP3 over plain http to the media client's request, and over
@@ -68,20 +70,10 @@ STATIONS = (
     ("Radio Swiss Jazz", "Jazz", "http://stream.srg-ssr.ch/srgssr/rsj/mp3/128"),
 )
 
-# A station's (or list's) art: a colour field, two MOY64 colours top to
-# bottom. One the table does not name takes a pair by its name.
-ART = {"Groove Salad": (58, 40), "Drone Zone": (60, 22), "Deep Space One": (61, 43),
-       "Space Station Soma": (59, 42), "Mission Control": (54, 12),
-       "Secret Agent": (56, 36)}
-ART_PAIRS = ((58, 40), (60, 22), (61, 43), (59, 42), (54, 12), (56, 36), (57, 37),
-             (52, 20), (46, 28))
-
-TABS = ("Radio", "My music")
 MUSIC_DIR = "Music"
 SONG_EXT = (".mp3",)
 LIST_EXT = (".m3u", ".pls")
 STATIONS_KEY = "stations"
-VOLUME_KEY = "volume"
 STATIONS_MAX = 24
 URL_MAX = 200
 NAME_MAX = 32
@@ -112,19 +104,9 @@ def _stem(path):
     return name[:dot] if dot > 0 else name
 
 
-def _art_of(name):
-    pair = ART.get(name)
-    if pair is None:
-        h = 0
-        for c in name:
-            h = (h * 31 + ord(c)) & 0xffff
-        pair = ART_PAIRS[h % len(ART_PAIRS)]
-    return pair
-
-
-def _clock(s):
-    s = max(0, int(s))
-    return "%d:%02d" % (s // 60, s % 60)
+def _clock(sec):
+    sec = max(0, int(sec))
+    return "%d:%02d" % (sec // 60, sec % 60)
 
 
 def _as_shell(verb):
@@ -217,8 +199,8 @@ class Stream:
         self.poll()
 
     @_as_shell
-    def seek(self, s):
-        """The file played from `s` seconds, held inside it; False for a
+    def seek(self, sec):
+        """The file played from `sec` seconds, held inside it; False for a
         stream with no length (a station) or a seek the face refuses."""
         self.stamp = None
         m = self.media()
@@ -226,7 +208,7 @@ class Stream:
         if m is None or c is None or not c["len"]:
             return False
         try:
-            ok = m.seek(max(0, min(c["len"] - 1, int(s))))
+            ok = m.seek(max(0, min(c["len"] - 1, int(sec))))
         except OSError:
             ok = False
         self.poll()
@@ -425,19 +407,19 @@ def what_of(n):
 
 def follow(nav_of=None):
     """A run of the media service the face found (dev_media.listen: any
-    client's play that started one, or the run a VM stop left playing)
+    client'st play that started one, or the run a VM stop left playing)
     shown in the bar, its section opening the app. `nav_of()` makes the nav
     role the section opens the app through, asked only when no app built
     the section."""
-    s = STREAM
-    if s.section is None and nav_of is not None:
+    st = STREAM
+    if st.section is None and nav_of is not None:
         nav = None
         try:
             nav = nav_of()
         except Exception:  # noqa: BLE001 -- a section with no head still shows the card
             nav = None
-        s.section = MusicSection(s, nav)
-    return s.follow()
+        st.section = MusicSection(st, nav)
+    return st.follow()
 
 
 def card_of(n, what, state=None):
@@ -491,390 +473,28 @@ def lines(c):
     return title, (artist + " · " if artist else "") + c["station"]
 
 
-def _fit(meta, w, c):
-    """A line too wide for `w` drops a part at its separator, never cut
-    inside one: a station keeps its name, a list its own."""
-    if " · " not in meta or ui.text_size(meta)[0] <= w:
-        return meta
-    k = meta.find(" · ")
-    return meta[k + 3:] if c["kind"] == "radio" else meta[:k]
-
-
-# -- drawing ---------------------------------------------------------------------
-
-def _canvas():
-    return _ui_draw.UI_TARGET[1]
-
-
-def paused_ink(th):
-    """The paused state's ink: the theme's `paused` content role (MOY64 50
-    in Moy Night), the dim ink where the theme names none."""
-    v = th.get("paused")
-    return v if v is not None else th["ink_dim"]
-
-
-def eq(cv, rect, c, fs, lively=True, size=12):
-    """The equalizer, the state of what plays: four bars on one baseline,
-    lively while it plays, 2 px and still while paused."""
-    x, y, w, h = rect
-    s = size * fs
-    bw = max(2 * fs, s // 4)
-    gap = max(fs, s // 8)
-    x0 = x + (w - 4 * bw - 3 * gap) // 2
-    base = y + h // 2 + s // 2
-    for k in range(4):
-        bh = (s * _EQ[k] // 10) if lively else 2 * fs
-        cv.rect(x0 + k * (bw + gap), base - bh, bw, bh, c)
-
-
-_EQ = (6, 10, 4, 8)
-
-
-def pulse(cv, rect, on, off, fs, lit=1):
-    """Connecting: three 2 px dots centred on the line, one lit, stepping."""
-    x, y, w, h = rect
-    d = 2 * fs
-    x0 = x + (w - 5 * d) // 2
-    cy = y + (h - d) // 2
-    for k in range(3):
-        cv.rect(x0 + 2 * k * d, cy, d, d, on if k == lit else off)
-
-
-def chevron(cv, x, y, h, c, fs, desk=False):
-    """The toolkit's one chevron (a value row's), right pointing, its
-    column at x, centred on a line at y `h` tall; its width."""
-    w = _ui_draw.metrics("value_row")[3 if desk else 2] * fs
-    half = w // fs - 1
-    rows = 2 * half + 1
-    y0 = y + (h - rows * fs) // 2
-    for i in range(rows):
-        o = i if i <= half else rows - 1 - i
-        cv.rect(x + o * fs, y0 + i * fs, fs, fs, c)
-    return w
-
-
-def art(cv, rect, name, fs, r=8):
-    """What plays, as art: its colour field. It carries no state."""
-    x, y, w, h = rect
-    a, b = _art_of(name)
-    cv.rrect(x, y, w, h, r * fs, (0, 0, ((0, a), (1000, b))))
-    cv.circ(x + w * 3 // 4, y + h // 3, max(3 * fs, w // 7), b)
-
-
-class Card:
-    """What plays, one component at its densities, the same lines, state
-    and transport in each: `strip` (a band over a list's foot), `compact`
-    (a card: the head over the transport), `wide` (compact in one row, the
-    desk window's foot) and `full` (Now playing). Its stops' ids are the
-    app's own (`music.*`): the control center lays every app's section in
-    one page."""
-
-    def __init__(self, cv, th, fs, desk):
-        self.cv, self.th, self.fs, self.desk = cv, th, fs, desk
-        self.c = None
-        self.acted = None           # the verb a stop activated this frame
-        self.to = 0                 # the second a tap on the file's bar seeks to
-
-    def _main(self):
-        c = self.c
-        if c["state"] == FAILED:
-            return "retry", "Try again"
-        return ("play", "Play") if c["paused"] else ("pause", "Pause")
-
-    def _button(self, rect, rid, kind, icon):
-        ui.at(*rect)
-        ui.icon(icon)
-        if ui.button("", kind, {"id": rid}):
-            self.acted = rid
-
-    def transport(self, x, y, w, h, gap, stop=True):
-        """Previous, the main button (play, pause or retry), next, and stop
-        after a double gap, on a 1:2:1 + 1 grid across `w`."""
-        n = 5 if stop else 4
-        unit = (w - (n - 1) * gap) // n
-        x += (w - n * unit - (n - 1) * gap) // 2
-        g = self._main()[0]
-        self._button((x, y, unit, h), "music.prev", "normal", "prev")
-        x += unit + gap
-        self._button((x, y, 2 * unit, h), "music.main", "primary", g)
-        x += 2 * unit + gap
-        self._button((x, y, unit, h), "music.next", "normal", "next")
-        x += unit + gap
-        if stop:
-            x += gap
-            self._button((x, y, unit, h), "music.stop", "normal", "stop")
-
-    def state_line(self, x, y, w, size=8, meta=None):
-        """The state glyph (the equalizer, or the pulse while connecting)
-        and the second line, cut at its separator where it does not fit."""
-        c, fs, th, cv = self.c, self.fs, self.th, self.cv
-        if meta is None:
-            meta = lines(c)[1]
-        lh = ui.text_size("Ag", fs)[1] + 2 * fs
-        tx = x
-        gw = size * 2 * fs
-        if c["state"] == PLAYING:
-            eq(cv, (x, y, gw, lh), th["value"] if not c["paused"] else paused_ink(th), fs,
-               not c["paused"], size)
-            tx = x + gw + 2 * fs
-        elif c["state"] == OPENING:
-            pulse(cv, (x, y, gw, lh), th["value"], paused_ink(th), fs, STREAM.tick % 3)
-            tx = x + gw + 2 * fs
-        meta = _fit(meta, x + w - tx, c)
-        ui.at(tx, y, max(1, x + w - tx), lh)
-        ui.label(meta, _DANGER if c["state"] == FAILED else _DIM)
-
-    def head(self, x, y, w, a, title_face="ui", chev=True):
-        """Art, the title, the state line, and the chevron."""
-        fs = self.fs
-        art(self.cv, (x, y, a, a), self.c["station"], fs, 6 if a < 48 * fs else 8)
-        tx = x + a + 8 * fs
-        cw = 6 * fs if chev else 0
-        tw = x + w - tx - cw - (6 * fs if chev else 0)
-        title = lines(self.c)[0]
-        lh = ui.text_size("Ag", fs)[1] + 2 * fs
-        ty = y + (a - 2 * lh) // 2
-        ui.at(tx, ty, tw, lh)
-        ui.label(title, _FACE_TITLE if title_face == "title" else _FACE_UI)
-        self.state_line(tx, ty + lh, tw)
-        if chev:
-            chevron(self.cv, x + w - cw, y, a, self.th["ink_dim"], fs, self.desk)
-
-    def compact_h(self):
-        fs = self.fs
-        return 8 * fs + 36 * fs + 6 * fs + 26 * fs + 8 * fs
-
-    def compact(self, x, y, w, head_id="music.open"):
-        """The compact card's contents in (x, y, w), its card drawn by the
-        caller: the head (one stop that opens the app) over the transport."""
-        fs = self.fs
-        p = 8 * fs
-        a = 36 * fs
-        bh = 26 * fs
-        ui.at(x + 2 * fs, y + 4 * fs, w - 4 * fs, a + 8 * fs)
-        st = ui.part(head_id, 0, 0, _HEAD)[4]
-        if st & 2:
-            self.acted = head_id
-        self.head(x + p, y + p, w - 2 * p, a)
-        self.transport(x + p, y + p + a + 6 * fs, w - 2 * p, bh, 6 * fs)
-
-    def strip(self, x, y, w, h):
-        """The strip: a band over the page's foot, the head (a stop that
-        opens Now playing) and the main button."""
-        fs, th, cv, c = self.fs, self.th, self.cv, self.c
-        cv.rect(x, y, w, h, th["surface_alt"])
-        cv.rect(x, y, w, fs, th["border"])
-        bw = 34 * fs
-        a = h - 10 * fs
-        hx, hy, hw = x + 8 * fs, y + 5 * fs, w - bw - 24 * fs
-        ui.at(x, y + fs, hw + 12 * fs, h - fs)
-        if ui.part("music.now", 0, 0, _STRIP_HEAD)[4] & 2:
-            self.acted = "music.now"
-        art(cv, (hx, hy, a, a), c["station"], fs, 4)
-        tx = hx + a + 8 * fs
-        cw = 6 * fs
-        title = lines(c)[0]
-        lh = ui.text_size("Ag", fs)[1] + fs
-        ty = y + (h - 2 * lh) // 2
-        ui.at(tx, ty, hx + hw - tx - cw - 6 * fs, lh)
-        ui.label(title, _FACE_UI)
-        self.state_line(tx, ty + lh, hx + hw - tx - cw - 6 * fs, 7)
-        chevron(cv, hx + hw - cw, y, h, th["ink_dim"], fs)
-        self._button((x + w - bw - 8 * fs, y + 6 * fs, bw, h - 12 * fs), "music.strip",
-                     "tonal", self._main()[0])
-
-    def wide(self, x, y, w, h, vol=True):
-        """The compact card in one row (the desk window's foot): the head,
-        the transport, then the volume."""
-        trans = 5 * 40 + 4 * 8
-        vol_w = 200 if vol else 0
-        bx = x + w - vol_w - (20 if vol else 0) - trans
-        self.head(x, y, bx - 12 - x, h, "title", chev=False)
-        self.transport(bx, y + (h - 34) // 2, trans, 34, 8)
-        if vol:
-            self.volume_row(x + w - vol_w, y + (h - 32) // 2, vol_w, 32)
-
-    def full(self, x, y, w, a):
-        """Now playing's head: the art, the title, the artist then the
-        station (the list, then the place), LIVE or the file's bar."""
-        fs, c = self.fs, self.c
-        art(self.cv, (x, y, a, a), c["station"], fs)
-        tx = x + a + 12 * fs
-        tw = x + w - tx
-        title, meta = lines(c)
-        k = meta.find(" · ")
-        first, second = (meta[:k], meta[k + 3:]) if k >= 0 else (meta, "")
-        ui.at(tx, y, tw, 20 * fs)
-        ui.label(title, _FACE_TITLE)
-        self.state_line(tx, y + 20 * fs, tw, meta=first)
-        if second:
-            ui.at(tx, y + 37 * fs, tw, 18 * fs)
-            ui.label(second, _DIM)
-        self.status(tx, y + 56 * fs, tw)
-
-    def status(self, x, y, w):
-        """◆ LIVE for a station; a file's bar and its time."""
-        fs, th, cv, c = self.fs, self.th, self.cv, self.c
-        if c["state"] != PLAYING:
-            return
-        if c["kind"] == "radio":
-            live = not c["paused"]
-            ink = th["value"] if live else paused_ink(th)
-            cy = y + 8 * fs
-            for i in range(7):
-                half = _DIAMOND[i]
-                cv.rect(x + (3 - half) * fs, cy - 3 * fs + i * fs, (2 * half + 1) * fs, fs, ink)
-            ui.at(x + 11 * fs, y, 60 * fs, 18 * fs)
-            ui.label("LIVE", _VALUE if live else _DIM)
-            return
-        if not c["len"]:
-            return
-        t = "%s / %s" % (_clock(c["at"]), _clock(c["len"]))
-        tw = ui.text_size(t)[0]
-        bw = w - tw - 10 * fs
-        ui.at(x, y, bw, 18 * fs)
-        if ui.part("music.seek", 0, 0, _METER_PANEL)[4] & 2:
-            at = ui.part_at()
-            if at is not None:
-                self.to = c["len"] * max(0, min(bw, at[0])) // max(1, bw)
-                self.acted = "music.seek"
-        cv.rrect(x, y + 8 * fs, bw, 4 * fs, 2 * fs, th["border"])
-        done = bw * min(c["at"], c["len"]) // c["len"]
-        if done > 0:
-            cv.rrect(x, y + 8 * fs, done, 4 * fs, 2 * fs, th["value"])
-        ui.at(x + bw + 8 * fs, y, tw + 2 * fs, 18 * fs)
-        ui.label(t, _DIM)
-
-    def volume_row(self, x, y, w, h, ground="surface"):
-        """The volume: minus, the speaker and its meter (ten steps), plus.
-        The meter is one stop, left and right its change."""
-        fs = self.fs
-        bw = 32 * fs
-        self._button((x, y, bw, h), "music.quieter", "normal", "minus")
-        self._button((x + w - bw, y, bw, h), "music.louder", "normal", "plus")
-        mx, mw = x + bw + 6 * fs, w - 2 * bw - 12 * fs
-        level = (self.c["volume"] + 5) // 10
-        ui.at(mx, y, mw, h)
-        st = ui.part("music.volume", 0, 0, _METER_PANEL if ground == "panel" else _METER)[4]
-        isz = 16 * fs
-        ui.at(mx + 6 * fs, y + (h - 18 * fs) // 2 + 2 * fs, isz + 2 * fs, 18 * fs)
-        ui.icon("volume")
-        ui.label(" ", _FACE_UI)
-        sx = mx + 6 * fs + isz + 6 * fs
-        sw = mx + mw - 6 * fs - sx
-        gap = 2 * fs
-        seg = (sw - 9 * gap) // 10
-        sh = 8 * fs
-        th = self.th
-        for i in range(10):
-            self.cv.rect(sx + i * (seg + gap), y + (h - sh) // 2, seg, sh,
-                         th["value"] if i < level else th["border"])
-        if st & 2:
-            at = ui.part_at()
-            if at is not None:
-                self.level = max(0, min(10, (at[0] - (sx - mx) + seg) // (seg + gap)))
-                self.acted = "music.volume"
-
-
-_DIAMOND = (0, 1, 2, 3, 2, 1, 0)
-_DIM = {"tone": "dim"}
-_VALUE = {"tone": "value"}
-_DANGER = {"tone": "danger"}
-_FACE_UI = {"face": "ui"}
-_FACE_TITLE = {"face": "title"}
-_HEAD = {"fill": "surface", "border": "surface", "id": "music.open"}
-_STRIP_HEAD = {"fill": "surface_alt", "border": "surface_alt"}
-_METER = {"fill": "surface", "border": "surface"}
-_METER_PANEL = {"fill": "panel", "border": "panel"}
-
-
-def act(card, stream):
-    """What the card's stop that activated this frame does; True where it
-    acted."""
-    a = card.acted
-    if a is None:
-        return False
-    if a == "music.main" or a == "music.strip":
-        stream.toggle()
-    elif a == "music.prev":
-        stream.step(-1)
-    elif a == "music.next":
-        stream.step(1)
-    elif a == "music.stop":
-        stream.stop()
-    elif a == "music.quieter":
-        stream.volume(stream.volume() - VOLUME_STEP)
-    elif a == "music.louder":
-        stream.volume(stream.volume() + VOLUME_STEP)
-    elif a == "music.volume":
-        stream.volume(card.level * 10)
-    elif a == "music.seek":
-        stream.seek(card.to)
-    else:
-        return False
-    return True
-
-
 # -- the status item's section ---------------------------------------------------
 
 class MusicSection:
-    """The status item's section (runtime/system/status_items.py): the
-    compact card, on the desk with the volume under it. Its head opens the
-    app; its buttons act there and then."""
+    """The status item's section (runtime/system/status_items.py): a page,
+    the compact card (`music_card`), on the desk with the volume under it.
+    Its head opens the app."""
 
     def __init__(self, stream, nav=None):
         self.stream = stream
         self.nav = nav
 
-    def height(self, w, desk, fs):
-        h = 8 * fs + 36 * fs + 6 * fs + 26 * fs + 8 * fs
-        if desk:
-            h += (8 + 1 + 8 + 30) * fs
-        return h
+    @property
+    def page(self):
+        return music_card.page
 
-    def draw(self, desk):
-        s = self.stream
-        if s.card is None:
-            return
-        cv = _canvas()
-        fs = _fs()
-        x, y, w, h, _st = ui.part("music.card", 0, self.height(0, desk, fs), _CARD_ROW)
-        k = Card(cv, _theme(), fs, desk)
-        k.c = s.card
-        if desk:
-            cv.rrect(x, y, w, k.compact_h(), 8 * fs, k.th["surface"], ring=k.th["border"],
-                     line=fs)
-        k.compact(x, y, w)
-        if desk:
-            p = 8 * fs
-            ry = y + k.compact_h() + p
-            cv.rect(x + p, ry, w - 2 * p, fs, k.th["border"])
-            k.volume_row(x + p, ry + p, w - 2 * p, 30 * fs)
-        if k.acted == "music.open":
-            if self.nav is not None:
-                self.nav.open_app("jukebox")
-            return
-        act(k, s)
+    def height(self, desk):
+        return music_card.H_DESK if desk else music_card.H
 
+    def open(self):
+        if self.nav is not None:
+            self.nav.open_app("jukebox")
 
-_CARD_ROW = {"disabled": True, "fill": "surface", "border": "surface", "id": "music.card"}
-
-
-def _fs():
-    return max(1, int(getattr(_canvas(), "font_scale", 1)))
-
-
-_THEME = [None]
-
-
-def _theme():
-    """The live token table: the app's context's, which the section
-    borrows (the shell draws the section as the app)."""
-    th = _THEME[0]
-    return th.colors() if th is not None else {}
-
-
-# -- the music folder -------------------------------------------------------------
 
 def _list_count(path):
     """How many songs playlist `path` names."""
@@ -932,715 +552,6 @@ def _scan(folder):
 
 
 # -- the app ------------------------------------------------------------------------
-
-class MusicAppLayer(AppLayer):
-    """The Music content Layer and app protocol (see the module docstring)."""
-
-    id = "jukebox"            # "music" is the Editor's Music tab
-    domain = "system"
-    TITLE = "Music"
-    NEEDS = ("surface", "theme", "damage", "prefs", "install", "nav")
-    PREFS_NS = "music"          # its prefs, the stations it added: portable
-    UI = True
-    MIN_W = 300
-    MIN_H = 220
-    # Back on its first page leaves the app; on the desk it minimises the
-    # window. Either way the stream plays on.
-    BACK_MINIMISES = True
-
-    def __init__(self, ctx, names):
-        self.ctx = ctx
-        self._surf = ctx.surface
-        self._theme = ctx.theme
-        self._damage = ctx.damage
-        self._prefs = ctx.prefs
-        self._install = ctx.install
-        self._nav = ctx.nav
-        self._ui = ctx.ui
-        _THEME[0] = ctx.theme
-        s = STREAM
-        s.on_change = self._moved
-        if s.section is None:
-            s.section = MusicSection(s, ctx.nav)
-        self.stream = s
-        if s.what is None:
-            s.follow()
-        self.page = "list"          # "list", "now", "add"
-        self.tab = 0
-        self.cur = [-1, -1]         # each tab's current row
-        self.files = None           # (songs, lists), None: not read; False: no SD
-        self.idle_owed = False      # the folder owes a read (open, the tab)
-        self.url = ""
-        self.name = ""
-        self.err = None
-        self.leave_asked = False
-        self.shown = False          # on screen: from a draw until close()
-        self.wifi = True
-        self._first = True          # a page or tab opened: its first draw is owed
-        self._fresh = False         # this draw is its first
-        self._r = array("i", [0] * 4)
-        self._load_stations()
-
-    # -- the app protocol ------------------------------------------------------
-
-    @staticmethod
-    def is_app(cart):
-        """The shipped Music identity cart: its title, its marker
-        permission, its folder."""
-        if (not cart or cart.get("title") != "Music"
-                or "music" not in (cart.get("permissions") or ())):
-            return False
-        path = cart.get("path")
-        if not path:
-            return int(cart.get("version", 0)) >= 1
-        return builtin_name(path) == "moybyte.music.moy"
-
-    def open(self):
-        if self.page == "add":
-            self.page = "list"
-        self.idle_owed = True
-        self.wifi = self._has_wifi()
-        self._first = True
-        self._ui.reset()
-        self._damage.all()
-
-    def relayout(self, w, h, fs, cs=None):
-        if self.shown:
-            self._damage.all()
-
-    def close(self):
-        self.shown = False
-
-    def page_title(self):
-        return {"now": "Now playing", "add": "Add a station"}.get(self.page)
-
-    def has_page(self):
-        return self.page != "list"
-
-    def back(self):
-        """Back a page (B, Esc, the bar's chevron): Add a station and Now
-        playing step back to the list. False on the list: the host leaves."""
-        if self.page == "list":
-            return False
-        self.page = "list"
-        self._first = True
-        self._damage.all()
-        return True
-
-    def cancel(self):
-        """The T-Deck's Mic in a field: Add a station cancelled."""
-        if self.page != "add":
-            return False
-        self.back()
-        return True
-
-    def _moved(self):
-        if self.shown:
-            self._damage.all()
-
-    # -- prefs and the radio's list --------------------------------------------
-
-    def _load_stations(self):
-        mine = self._prefs.get(STATIONS_KEY, None)
-        rows = list(STATIONS)
-        if isinstance(mine, list):
-            for r in mine[:STATIONS_MAX]:
-                if isinstance(r, list) and len(r) == 2 and _is_url(str(r[1])):
-                    rows.append((str(r[0])[:NAME_MAX], "Added", str(r[1])[:URL_MAX]))
-        self.stream.stations = tuple(rows)
-
-    def _add_station(self, name, url):
-        mine = self._prefs.get(STATIONS_KEY, None)
-        mine = list(mine) if isinstance(mine, list) else []
-        mine.append([name, url])
-        self._prefs.set(STATIONS_KEY, mine[-STATIONS_MAX:])
-        self._load_stations()
-
-    def _has_wifi(self):
-        """Whether the radio can reach a network: a transport, and on a
-        board a saved network to dial."""
-        net = self._install.net()
-        if net is None:
-            return True             # no transport to ask: the stream says
-        w = getattr(net, "wifi", None)
-        if w is None:
-            return True
-        try:
-            if w.status()[0]:
-                return True
-            return bool(w.known())
-        except Exception:  # noqa: BLE001 -- a radio that cannot say has none
-            return False
-
-    # -- the folder, off the draw ---------------------------------------------
-
-    def idle_step(self):
-        self.idle_owed = False
-        root = self._install.root()
-        if root is None:
-            self.files = False
-        else:
-            folder = files_root(root) + "/" + MUSIC_DIR
-            got = self._install.op(lambda: _scan(folder))
-            self.files = got if got is not None else ((), ())
-            self.stream.songs = self.files[0]
-        if self.shown:
-            self._damage.all()
-
-    def _file_rows(self):
-        f = self.files
-        if not f:
-            return ()
-        return f[1] + f[0]
-
-    # -- draw --------------------------------------------------------------------
-
-    def draw(self, dt):
-        cv = self._surf.canvas()
-        th = self._theme.colors()
-        fs = max(1, int(getattr(cv, "font_scale", 1)))
-        desk = metric_class() == DESK
-        win = bool(self._surf.windowed())
-        self.cv, self.th, self.fs, self.desk = cv, th, fs, desk
-        self.shown = True
-        self.touch = ui.input_kind() == "touch"
-        # Taken now, not cleared after: a page or tab this draw opens (Enter
-        # on Add a station) owes its first draw to the next frame.
-        self._fresh, self._first = self._first, False
-        s = self.stream
-        if s.card is None and s.what is None:
-            self._sync()
-        self._ui.begin(cv, th, (0, 0, cv.w, cv.h), desk, win)
-        ui.page("", _NAV_OFF if self.page == "now" else None)
-        cs = max(fs, int(self._surf.chrome_scale() or fs))
-        page = content_of(cv.w, cv.h, 0 if win else bar_rows(cs))
-        k = Card(cv, th, fs, desk)
-        k.c = s.card
-        self.k = k
-        if s.media() is None:
-            self._noaudio(page)
-        elif self.page == "add":
-            self._add(page)
-        elif self.page == "now" and s.card is not None:
-            self._now(page)
-        elif desk:
-            self._desk(page)
-        elif self.tab == 0 and not self.wifi:
-            self._nowifi(page)
-        else:
-            self._list(page)
-        if k.acted is not None:
-            if k.acted == "music.now":
-                self._go("now")
-            elif act(k, s):
-                self._damage.all()
-        if self.page == "now":
-            ui.focus(_NO_FOCUS)
-
-    def _sync(self):
-        """A stream the console already plays (this app's, before it was
-        opened again): its card read."""
-        m = self.stream.media()
-        if m is None:
-            return
-        try:
-            n = m.now()
-        except OSError:
-            n = None
-        if n is not None and self.stream.what is None:
-            src = n.get("src") or ""
-            kind = "radio" if _is_url(src) else ("list" if n.get("entries", 1) > 1 else "song")
-            name = n.get("station") or _stem(src)
-            for st in self.stream.stations:
-                if st[2] == src:
-                    name = st[0]
-            self.stream.what = (kind, name, src)
-            self.stream._start()
-            self.stream.poll()
-
-    def _go(self, page):
-        self.page = page
-        self._first = True
-        if page == "add":
-            self.url, self.name, self.err = "", "", None
-        self._damage.all()
-
-    def _hints(self, page, *choices):
-        """The hint strip, 8 px in from either edge: the first of `choices`
-        that fits, Back always last."""
-        if self.desk:
-            return page
-        fs = self.fs
-        items = choices[-1]
-        for c in choices:
-            if ui.hints_width(c) <= page[2] - 6 * fs:
-                items = c
-                break
-        if ui.hints_width(items) > 0:
-            band, page = ui.cut_bottom(page, 20 * fs)
-            ui.at(band[0], band[1], band[2], band[3])
-            ui.hints(items)
-        return page
-
-    def _row_h(self):
-        return _ui_draw.metrics("value_row")[17 if self.desk else 16] * self.fs
-
-    def _tabs(self, page):
-        """The two tabs, the toolkit's, the open one filled: no stop of their
-        own (Q and E, which ui.tabs takes, or a tap switch them)."""
-        fs = self.fs
-        band, page = ui.cut_top(page, self._row_h() + 12 * fs)
-        ui.at(band[0] + 8 * fs, band[1] + 6 * fs, band[2] - 16 * fs, band[3] - 12 * fs)
-        got = ui.tabs("music.tabs", TABS, self.tab, _TABS)
-        if got != self.tab and got is not None and got >= 0:
-            self._tab(got)
-        self.cv.rect(band[0], band[1] + band[3] - fs, band[2], fs, self.th["border"])
-        return (page[0], page[1] + 4 * fs, page[2], page[3] - 4 * fs)
-
-    def _tab(self, t):
-        self.tab = t
-        self._first = True
-        if t == 1 and self.files is None:
-            self.idle_owed = True
-        self._damage.all()
-
-    # -- the rows ----------------------------------------------------------------
-
-    def _station_rows(self):
-        c = self.stream.card
-        rows = [("plus", "Add a station", "", "lead")]
-        for name, style, _url in self.stream.stations:
-            rows.append(("music", name, style, _state(c, name, "radio")))
-        return rows
-
-    def _files_rows(self, desk=False):
-        c = self.stream.card
-        rows = []
-        f = self.files or ((), ())
-        for name, _path, detail in f[1]:
-            rows.append(("playlist", name, "Playlist" if desk else detail,
-                         _state(c, name, "list"), detail))
-        for name, _path, detail in f[0]:
-            rows.append(("music", name, "Song" if desk else "", _state(c, name, "song"),
-                         detail))
-        return rows
-
-    def _rows(self, rect, rows, cur, oid):
-        """`rows` (icon, name, right, state[, more]) as a table of parts in
-        `rect`, cut to whole rows: (the new current row, opened)."""
-        rh = self._row_h()
-        x, y, w, h = rect
-        shown = max(1, h // rh)
-        keys = [(r[1] + "\t" + r[2] + "\t" + (r[3] or "") + "\t"
-                 + (r[4] if self.desk and len(r) > 4 else ""),) for r in rows]
-        ui.at(x, y, w, shown * rh)
-        got = ui.table("", ("",), keys, cur, {"id": oid, "part": (0, rh), "current": False})
-        r = self._r
-        i = ui.table_part(r)
-        while i >= 0:
-            self._row(r[0], r[1], r[2], rh, rows[i])
-            i = ui.table_part(r)
-        return got
-
-    def _row(self, cx, cy, cw, rh, row):
-        """One row: its leading icon (the equalizer where it plays), its
-        name, its right column (and on the desk its length)."""
-        fs = self.fs
-        icon, name, right, st = row[0], row[1], row[2], row[3]
-        more = row[4] if self.desk and len(row) > 4 else None
-        pad = 10 if self.desk else 8 * fs
-        isz = 16 if self.desk else 16 * fs
-        ix = cx + pad
-        th, cv = self.th, self.cv
-        if st in (PLAYING, PAUSED_):
-            eq(cv, (ix, cy, isz, rh), th["value"] if st == PLAYING else paused_ink(th),
-               fs, st == PLAYING, 10)
-        elif st == OPENING:
-            pulse(cv, (ix, cy, isz, rh), th["value"], paused_ink(th), fs,
-                  self.stream.tick % 3)
-        else:
-            ui.at(ix, cy, isz + 2 * fs, rh)
-            ui.icon(icon)
-            ui.label(" ", _VALUE if st == "lead" else _FACE_UI)
-        tx = ix + isz + 8 * fs
-        rx = cx + cw - pad
-        if more is not None:
-            mw = ui.text_size(more)[0]
-            ui.at(rx - mw, cy, mw + fs, rh)
-            ui.label(more, _DIM)
-            rx -= 90
-        rw = ui.text_size(right)[0] if right else 0
-        ui.at(tx, cy, max(1, rx - rw - 8 * fs - tx), rh)
-        ui.label(name, _VALUE if st and st != "lead" else _FACE_UI)
-        if right:
-            ui.at(rx - rw, cy, rw + fs, rh)
-            ui.label(right, _DIM)
-
-    def _strip(self, page):
-        if self.k.c is None:
-            return page
-        h = 34 * self.fs
-        strip, page = ui.cut_bottom(page, h)
-        self.k.strip(strip[0], strip[1], strip[2], h)
-        return page
-
-    # -- the handheld pages --------------------------------------------------------
-
-    def _verb(self, rows, cur):
-        """The confirm hint's word: what Enter does to the current row."""
-        if 0 <= cur < len(rows):
-            st = rows[cur][3]
-            if st == "lead":
-                return "Open"
-            if st == PLAYING:
-                return "Pause"
-            if st == PAUSED_:
-                return "Play"
-        return "Play"
-
-    def _list_hints(self, verb, other):
-        if self.stream.card is not None:
-            return (("confirm", verb, "tabs", other, "more", "Player", "back", "Back"),
-                    ("confirm", verb, "more", "Player", "back", "Back"))
-        return (("confirm", verb, "tabs", other, "back", "Back"),)
-
-    def _list(self, page):
-        t = self.tab
-        if t == 0:
-            rows = self._station_rows()
-        else:
-            rows = self._files_rows()
-        cur = self.cur[t]
-        empty = t == 1 and not rows
-        if empty:
-            page = self._hints(page, ("tabs", "Radio", "back", "Back"))
-        else:
-            page = self._hints(page, *self._list_hints(self._verb(rows, cur),
-                                                       TABS[1 - t]))
-        page = self._tabs(page)
-        page = self._strip(page)
-        if empty:
-            ui.at(*self._empty_at(page))
-            if self.files is False:
-                ui.empty("folder", "No SD card",
-                         ("Put in an SD card with your songs on it.",
-                          "Radio plays without one."))
-            elif self.files is not None:
-                ui.empty("music", "No music yet",
-                         ("Put MP3 songs in the Music folder", "on the SD card."))
-            return
-        if self._fresh and cur < 0:
-            cur = self._playing_row(rows)
-        if self._fresh:
-            ui.focus("music.rows%d" % t)
-        got, opened = self._rows(page, rows, cur, "music.rows%d" % t)
-        if got != cur:
-            self.cur[t] = got
-            self._damage.all()
-        if opened and 0 <= got < len(rows):
-            self._open_row(t, got, rows)
-
-    def _playing_row(self, rows):
-        for k in range(len(rows)):
-            if rows[k][3] in (PLAYING, PAUSED_, OPENING):
-                return k
-        return 1 if len(rows) > 1 and rows[0][3] == "lead" else 0
-
-    def _open_row(self, t, i, rows):
-        """Enter (or a tap) on row `i` of tab `t`: Add a station, or play it
-        -- the one playing paused or played again."""
-        row = rows[i]
-        if row[3] == "lead":
-            self._go("add")
-            return
-        if row[3] in (PLAYING, PAUSED_):
-            self.stream.toggle()
-            return
-        if row[3] == FAILED:
-            self.stream.toggle()
-            return
-        if t == 0:
-            st = self.stream.stations[i - 1]
-            self.stream.play("radio", st[0], st[2])
-        else:
-            f = self.files
-            nl = len(f[1])
-            if i < nl:
-                self.stream.play("list", f[1][i][0], f[1][i][1])
-            else:
-                self.stream.play("song", f[0][i - nl][0], f[0][i - nl][1])
-        self._damage.all()
-
-    def _empty_at(self, page):
-        x, y, w, h = page
-        return (x, y - 4 * self.fs, w, h + 4 * self.fs)
-
-    def _now(self, page):
-        """Now playing, the card's full density on a 12 px grid. Its keys
-        are the page's own: Enter plays, pauses or tries again, Q E step,
-        W S the volume, left and right seek a file, M goes to the list,
-        Back leaves."""
-        fs, k = self.fs, self.k
-        c = self.stream.card
-        ui.bar("Now playing", (), (), True)
-        verb = k._main()[1]
-        skip = "Station" if c["kind"] == "radio" else "Song"
-        if c["len"]:
-            page = self._hints(page,
-                               ("confirm", verb, "change", "Seek", "tabs", skip, "scroll",
-                                "Volume", "more", "List", "back", "Back"),
-                               ("confirm", verb, "change", "Seek", "tabs", "Skip", "scroll",
-                                "Volume", "back", "Back"),
-                               ("confirm", verb, "change", "Seek", "scroll", "Volume",
-                                "back", "Back"),
-                               ("confirm", verb, "change", "Seek", "back", "Back"))
-        else:
-            page = self._hints(page,
-                               ("confirm", verb, "tabs", skip, "scroll", "Volume", "more",
-                                "List", "back", "Back"),
-                               ("confirm", verb, "tabs", "Skip", "scroll", "Volume", "more",
-                                "List", "back", "Back"),
-                               ("confirm", verb, "tabs", skip, "scroll", "Volume", "back",
-                                "Back"),
-                               ("confirm", verb, "scroll", "Volume", "more", "List", "back",
-                                "Back"),
-                               ("confirm", verb, "scroll", "Volume", "back", "Back"))
-        ui.focus(_NO_FOCUS)         # the page's keys are its own: no focus mark
-        x, y, w, h = page
-        g = 12 * fs
-        ix, iw = x + g, w - 2 * g
-        a = (88 if self.touch else 72) * fs
-        bh = (40 if self.touch else 36) * fs
-        vh = (32 if self.touch else 28) * fs
-        block = a + g + bh + g + vh
-        iy = y + max(g, (h - block) // 2)
-        k.full(ix, iy, iw, a)
-        top = iy + a + g
-        k.transport(ix, top, iw, bh, g)
-        k.volume_row(ix, top + bh + g, iw, vh, "panel")
-
-    def _add(self, page):
-        """Add a station on the 12 px gutter: each field's label over it,
-        its line under it, Cancel and Add at the foot. Enter goes to the
-        next field and then adds; Mic (Esc, B) cancels."""
-        fs = self.fs
-        ui.bar("Add a station", (), (), True)
-        page = self._hints(page, ("confirm", "Next", "cancel", "Cancel"))
-        x, y, w, h = page
-        g = 12 * fs
-        fx, fw = x + g, w - 2 * g
-        rh = self._row_h() + 4 * fs
-        lh = ui.text_size("Ag", fs)[1] + 2 * fs
-        cy = y + 8 * fs
-        err = self.err
-        if self._fresh:
-            ui.focus("Address")
-        nxt = None
-        for label, help_ in (("Address", err or HELP_ADDRESS), ("Name", None)):
-            ui.at(fx, cy, fw, lh)
-            ui.label(label, _CAPTION)
-            cy += lh
-            ui.at(fx, cy, fw, rh)
-            if label == "Address":
-                o = _URL_ERR if err else _URL
-                text, done = ui.field("", self.url, URL_MAX, o)
-                if text != self.url:
-                    self.url = text
-                    self.err = _check(text, False)
-                if done:
-                    nxt = "Name"
-            else:
-                text, done = ui.field("", self.name, NAME_MAX, _NAME)
-                self.name = text
-                if done:
-                    nxt = "Add"
-            cy += rh + 2 * fs
-            if help_:
-                ui.at(fx, cy, fw, 2 * lh if err else lh)
-                ui.label(help_, _ERR_LINE if err else _DIM)
-                cy += 2 * lh if err else lh
-            cy += 6 * fs
-        bw = 88 * fs
-        by = y + h - 28 * fs - g
-        ui.at(x + w - g - bw, by, bw, 28 * fs)
-        add = ui.button("Add", "primary", _ADD_OFF if self.err else _ADD)
-        ui.at(x + w - 2 * g - 2 * bw + 4 * fs, by, bw, 28 * fs)
-        if ui.button("Cancel", "normal", _CANCEL):
-            self.back()
-            return
-        if nxt == "Name":
-            ui.focus("Name")
-        elif nxt == "Add":
-            add = True
-        if add:
-            self._submit()
-
-    def _submit(self):
-        url = self.url.strip()
-        err = _check(url, True)
-        if err:
-            self.err = err
-            ui.focus("Address")
-            self._damage.all()
-            return
-        name = self.name.strip()[:NAME_MAX] or _host(url)
-        self._add_station(name, url)
-        self.cur[0] = len(self.stream.stations)
-        self.back()
-        self.stream.play("radio", name, url)
-
-    def _noaudio(self, page):
-        fs = self.fs
-        x, y, w, h = page
-        top = y + max(0, h // 2 - 90 * fs)
-        ui.at(x, top, w, y + h - top)
-        under = ui.empty("mute", "No sound on this console", ())
-        for k, line in enumerate(("This console has no speaker,",
-                                  "so it can't play music or radio.")):
-            ui.at(x, under + 2 * fs + k * 18 * fs, w, 16 * fs)
-            ui.label(line, _CENTER)
-        bw = 160 * fs
-        ui.at(x + (w - bw) // 2, under + 48 * fs, bw, 40 * fs)
-        ui.icon("home")
-        if ui.button("Back to home", "primary", _HOME):
-            self.leave_asked = True
-
-    def _nowifi(self, page):
-        fs = self.fs
-        page = self._hints(page, ("confirm", "Open", "tabs", "My music", "back", "Back"))
-        page = self._tabs(page)
-        x, y, w, h = self._empty_at(page)
-        ui.at(x, y, w, h)
-        under = ui.empty("wifi_off", "Radio needs Wi-Fi",
-                         ("Turn on Wi-Fi to listen to stations.",
-                          "Your own music plays without it."))
-        bw = 150 * fs
-        bh = self._row_h() + 4 * fs
-        by = min(under, y + h - bh - 8 * fs)
-        ui.at(x + (w - bw) // 2, by, bw, bh)
-        ui.icon("wifi")
-        if self._fresh:
-            ui.focus("Wi-Fi settings")
-        if ui.button("Wi-Fi settings", "primary", _WIFI):
-            self._install.wifi()
-
-    # -- the desk window ---------------------------------------------------------
-
-    def _desk(self, page):
-        cv, th = self.cv, self.th
-        s = self.stream
-        foot_h = 88 if self.k.c is not None else 0
-        foot, body = ui.cut_bottom(page, foot_h)
-        side, main = ui.cut_left(body, 168)
-        sx, sy, sw, sh = ui.inset(side, 6, 6)
-        ui.at(sx + 4, sy, sw, 18)
-        ui.label("Library", _CAPTION)
-        rh = self._row_h()
-        places = (("volume", "Radio", "", None), ("music", "My music", "", None))
-        ui.at(sx, sy + 20, sw, 2 * rh)
-        got, _opened = ui.table("", ("",), _PLACES, self.tab,
-                                {"id": "music.library", "part": (0, rh)})
-        r = self._r
-        i = ui.table_part(r)
-        while i >= 0:
-            self._row(r[0], r[1], r[2], rh, places[i])
-            i = ui.table_part(r)
-        if got != self.tab and got is not None and got >= 0:
-            self._tab(got)
-        cv.rect(side[0] + side[2], side[1], 1, side[3], th["border"])
-        mx, my, mw, mh = ui.inset(main, 4, 6)
-        head = 20
-        t = self.tab
-        files = t == 1
-        rows = self._files_rows(desk=True) if files else self._station_rows()
-        heads = ("Name", "Kind", "Length") if files else ("Station", "Style")
-        if self._fresh:
-            ui.focus("music.rows%d" % t)
-        body = (mx, my + head, mw, mh - head)
-        if files and not rows:
-            ui.at(*body)
-            if self.files is False:
-                ui.empty("folder", "No SD card",
-                         ("Put in an SD card with your songs on it.",
-                          "Radio plays without one."))
-            elif self.files is not None:
-                ui.empty("music", "No music yet",
-                         ("Put MP3 songs in the Music folder", "on the SD card."))
-        else:
-            cur = self.cur[t]
-            if self._fresh and cur < 0:
-                cur = self._playing_row(rows)
-            got, opened = self._rows(body, rows, cur, "music.rows%d" % t)
-            if got != cur:
-                self.cur[t] = got
-                self._damage.all()
-            if opened and 0 <= got < len(rows):
-                self._open_row(t, got, rows)
-            ui.at(mx + 10 + 16 + 8, my, 120, head)
-            ui.label(heads[0], _CAPTION)
-            rx = mx + mw - 10 - (8 if len(rows) * rh > body[3] else 0)
-            for k in range(len(heads) - 1, 0, -1):
-                text = heads[k]
-                tw = ui.text_size(text)[0]
-                ui.at(rx - tw, my, tw + 2, head)
-                ui.label(text, _CAPTION)
-                rx -= 90
-        if self.k.c is not None:
-            cv.rect(foot[0], foot[1], foot[2], 1, th["border"])
-            fx, fy, fw, fh = ui.inset(foot, 16, 12)
-            self.k.wide(fx, fy, fw, fh)
-
-    # -- input -------------------------------------------------------------------
-
-    def handle_input(self, i):
-        edge = getattr(i, "typed", 0)
-        acted = False
-        if self.page == "now" and self.stream.card is not None:
-            acted = self._now_keys(i, edge)
-        elif self.page == "list" and edge:
-            ch = chr(edge).lower() if 32 < edge < 127 else ""
-            if ch == "m" and self.stream.card is not None:
-                self._go("now")
-                acted = True
-        if self.page == "list" and i.pressed("y") and self.stream.card is not None:
-            self._go("now")
-            acted = True
-        if acted:
-            self._damage.all()
-            return True
-        if self._ui.keys(i):
-            self._damage.all()
-        return True
-
-    def _now_keys(self, i, edge):
-        s = self.stream
-        ch = chr(edge).lower() if 32 < edge < 127 else ""
-        if i.pressed("a") or edge in (10, 13):
-            s.toggle()
-        elif ch == "q":
-            s.step(-1)
-        elif ch == "e":
-            s.step(1)
-        elif i.pressed("up") or ch == "w":
-            s.volume(s.volume() + VOLUME_STEP)
-        elif i.pressed("down") or ch == "s":
-            s.volume(s.volume() - VOLUME_STEP)
-        elif (i.pressed("left") or ch == "a") and s.card["len"]:
-            s.seek(s.card["at"] - SEEK_STEP)
-        elif (i.pressed("right") or ch == "d") and s.card["len"]:
-            s.seek(s.card["at"] + SEEK_STEP)
-        elif ch == "m" or i.pressed("y"):
-            self._go("list")
-        else:
-            return False
-        return True
-
-    def handle_pointer(self, px, py, click):
-        if self._ui.point(px, py, click):
-            self._damage.all()
-        return True
-
-
 def _state(c, name, kind):
     """None, or how row `name` of `kind` stands against what plays."""
     if c is None or c["station"] != name and not (kind == "song" and c["title"] == name):
@@ -1681,18 +592,785 @@ def _host(url):
     return (rest[:k] if k > 0 else rest)[:NAME_MAX]
 
 
-_NAV_OFF = {"nav": False}
-_NO_FOCUS = "-"
-_TABS = {"nav": False, "mark": False}
-_CAPTION = {"face": "caption", "tone": "dim"}
-_CENTER = {"align": "center", "face": "ui"}
-_URL = {"hint": "http://", "id": "Address"}
-_URL_ERR = {"hint": "http://", "id": "Address", "border": "danger"}
-_NAME = {"hint": "Optional", "id": "Name"}
-_ERR_LINE = {"tone": "danger", "wrap": True, "lines": 2}
-_ADD = {"id": "Add"}
-_ADD_OFF = {"id": "Add", "disabled": True}
-_CANCEL = {"id": "Cancel"}
-_HOME = {"id": "Back to home"}
-_WIFI = {"id": "Wi-Fi settings"}
-_PLACES = (("Radio",), ("My music",))
+
+# -- the drawn pieces: what plays, as the canvases draw it -------------------------
+
+# A station's (or list's) art: a colour field, two MOY64 colours top to
+# bottom. One the table does not name takes a pair by its name.
+ART = {"Groove Salad": (58, 40), "Drone Zone": (60, 22), "Deep Space One": (61, 43),
+       "Space Station Soma": (59, 42), "Mission Control": (54, 12),
+       "Secret Agent": (56, 36)}
+ART_PAIRS = ((58, 40), (60, 22), (61, 43), (59, 42), (54, 12), (56, 36), (57, 37),
+             (52, 20), (46, 28))
+_EQ = (6, 10, 4, 8)
+_DIAMOND = (0, 1, 2, 3, 2, 1, 0)
+
+
+def _art_of(name):
+    pair = ART.get(name)
+    if pair is None:
+        h = 0
+        for ch in name:
+            h = (h * 31 + ord(ch)) & 0xffff
+        pair = ART_PAIRS[h % len(ART_PAIRS)]
+    return pair
+
+
+def paused_ink(th):
+    """The paused state's ink: the theme's `paused` content role, the dim
+    ink where the theme names none."""
+    v = th.get("paused")
+    return v if v is not None else th["chrome_ink_dim"]
+
+
+def eq(cv, x, y, w, h, c, fs, lively=True, size=12):
+    """The equalizer, the state of what plays: four bars on one baseline,
+    lively while it plays, 2 px and still while paused."""
+    sz = size * fs
+    bw = max(2 * fs, sz // 4)
+    gap = max(fs, sz // 8)
+    x0 = x + (w - 4 * bw - 3 * gap) // 2
+    base = y + h // 2 + sz // 2
+    for k in range(4):
+        bh = (sz * _EQ[k] // 10) if lively else 2 * fs
+        cv.rect(x0 + k * (bw + gap), base - bh, bw, bh, c)
+
+
+def pulse(cv, x, y, w, h, on, off, fs, lit=1):
+    """Connecting: three 2 px dots centred on the line, one lit, stepping."""
+    d = 2 * fs
+    x0 = x + (w - 5 * d) // 2
+    cy = y + (h - d) // 2
+    for k in range(3):
+        cv.rect(x0 + 2 * k * d, cy, d, d, on if k == lit else off)
+
+
+def chevron(cv, x, y, h, c, fs, desk=False):
+    """The toolkit's one chevron (a value row's), right pointing, its
+    column at x, centred on a line at y `h` tall; its width."""
+    w = _D.metrics("value_row")[3 if desk else 2] * fs
+    half = w // fs - 1
+    rows = 2 * half + 1
+    y0 = y + (h - rows * fs) // 2
+    for i in range(rows):
+        o = i if i <= half else rows - 1 - i
+        cv.rect(x + o * fs, y0 + i * fs, fs, fs, c)
+    return w
+
+
+def art(cv, x, y, w, h, name, fs, r=8):
+    """What plays, as art: its colour field. It carries no state."""
+    a, b = _art_of(name)
+    cv.rrect(x, y, w, h, r * fs, (0, 0, ((0, a), (1000, b))))
+    cv.circ(x + w * 3 // 4, y + h // 3, max(3 * fs, w // 7), b)
+
+
+_R = [0, 0, 0, 0]               # a text's box: one list, so a draw allocates nothing
+_DRAWN = {"head": [0, 0, 0, 0, 1]}  # a canvas's last rect and scale
+
+
+def _drawn(key, x, y, w, h, fs):
+    d = _DRAWN[key]
+    d[0], d[1], d[2], d[3], d[4] = x, y, w, h, fs
+
+
+def _text(cv, x, y, w, h, t, ink, role="ui"):
+    """`t` in the theme's `role` face in (x, y, w, h), cut to fit, centred
+    on its line."""
+    r = _R
+    r[0], r[1], r[2], r[3] = x, y, max(1, w), h
+    if role == "ui":
+        _D.label(cv, r, t, ink)
+        return
+    was = _D.font("ui")[0]              # a label is the UI face's: the role's for this one
+    _D.use_font("ui", _D.font(role)[0])
+    _D.label(cv, r, t, ink)
+    _D.use_font("ui", was)
+
+
+def _line_h(fs, role="ui"):
+    return _D.font(role)[2] * fs + 2 * fs
+
+
+def _fit(meta, w, c, fs):
+    """A line too wide for `w` drops a part at its separator, never cut
+    inside one: a station keeps its name, a list its own."""
+    if " · " not in meta or _D.text_width(meta, fs, "ui") <= w:
+        return meta
+    k = meta.find(" · ")
+    return meta[k + 3:] if c["kind"] == "radio" else meta[:k]
+
+
+def state_line(cv, th, c, x, y, w, fs, size=8, meta=None):
+    """The state glyph (the equalizer, or the pulse while connecting) and
+    the second line, cut at its separator where it does not fit."""
+    if meta is None:
+        meta = lines(c)[1]
+    lh = _line_h(fs)
+    tx = x
+    gw = size * 2 * fs
+    if c["state"] == PLAYING:
+        eq(cv, x, y, gw, lh, th["value"] if not c["paused"] else paused_ink(th), fs,
+           not c["paused"], size)
+        tx = x + gw + 2 * fs
+    elif c["state"] == OPENING:
+        pulse(cv, x, y, gw, lh, th["value"], paused_ink(th), fs, STREAM.tick % 3)
+        tx = x + gw + 2 * fs
+    meta = _fit(meta, x + w - tx, c, fs)
+    _text(cv, tx, y, x + w - tx, lh, meta, th["danger"] if c["state"] == FAILED else th["chrome_ink_dim"])
+
+
+def head(cv, th, c, x, y, w, a, fs, role="ui", chev=True, desk=False):
+    """The card's head: the art, the title, the state line, the chevron."""
+    art(cv, x, y, a, a, c["station"], fs, 6 if a < 48 * fs else 8)
+    tx = x + a + 8 * fs
+    cw = 6 * fs if chev else 0
+    tw = x + w - tx - cw - (6 * fs if chev else 0)
+    lh = _line_h(fs)
+    ty = y + (a - 2 * lh) // 2
+    _text(cv, tx, ty, tw, lh, lines(c)[0], th["chrome_ink"], role)
+    state_line(cv, th, c, tx, ty + lh, tw, fs)
+    if chev:
+        chevron(cv, x + w - cw, y, a, th["chrome_ink_dim"], fs, desk)
+
+
+def _fs(cv):
+    return max(1, int(getattr(cv, "font_scale", 1)))
+
+
+def draw_strip(cv, x, y, w, h):
+    """The strip over a list's foot: a band, the head (a stop that opens
+    Now playing); the main button is the page's."""
+    c = STREAM.card
+    if c is None:
+        return
+    th, fs = ui.colors(), _fs(cv)
+    cv.rect(x, y, w, fs, th["border"])
+    a = h - 10 * fs
+    hx = x + 8 * fs
+    art(cv, hx, y + 5 * fs, a, a, c["station"], fs, 4)
+    tx = hx + a + 8 * fs
+    cw = 6 * fs
+    lh = _D.font("ui")[2] * fs + fs
+    ty = y + (h - 2 * lh) // 2
+    tw = x + w - tx - cw - 6 * fs
+    _text(cv, tx, ty, tw, lh, lines(c)[0], th["chrome_ink"])
+    state_line(cv, th, c, tx, ty + lh, tw, fs, 7)
+    chevron(cv, x + w - cw - 2 * fs, y, h, th["chrome_ink_dim"], fs)
+
+
+def draw_wide(cv, x, y, w, h):
+    """The desk window's foot: the head at its title face, no chevron."""
+    c = STREAM.card
+    if c is None:
+        return
+    head(cv, ui.colors(), c, x, y, w, h, _fs(cv), "title", False)
+
+
+def draw_now(cv, x, y, w, h):
+    """Now playing's head: the art, the title, the artist then the station
+    (the list, then the place), LIVE or the file's bar."""
+    c = STREAM.card
+    if c is None:
+        return
+    th, fs = ui.colors(), _fs(cv)
+    _drawn("head", x, y, w, h, fs)
+    art(cv, x, y, h, h, c["station"], fs)
+    tx = x + h + 12 * fs
+    tw = x + w - tx
+    title, meta = lines(c)
+    k = meta.find(" · ")
+    first, second = (meta[:k], meta[k + 3:]) if k >= 0 else (meta, "")
+    _text(cv, tx, y, tw, 20 * fs, title, th["chrome_ink"], "title")
+    state_line(cv, th, c, tx, y + 20 * fs, tw, fs, meta=first)
+    if second:
+        _text(cv, tx, y + 37 * fs, tw, 18 * fs, second, th["chrome_ink_dim"])
+    sy = y + 56 * fs
+    if c["state"] != PLAYING:
+        return
+    if c["kind"] == "radio":
+        live = not c["paused"]
+        ink = th["value"] if live else paused_ink(th)
+        cy = sy + 8 * fs
+        for i in range(7):
+            half = _DIAMOND[i]
+            cv.rect(tx + (3 - half) * fs, cy - 3 * fs + i * fs, (2 * half + 1) * fs, fs, ink)
+        _text(cv, tx + 11 * fs, sy, 60 * fs, 18 * fs, "LIVE", ink if live else th["chrome_ink_dim"])
+        return
+    if not c["len"]:
+        return
+    t = s.clock
+    bw = _bar_w(tw, fs)
+    cv.rrect(tx, sy + 8 * fs, bw, 4 * fs, 2 * fs, th["border"])
+    done = bw * min(c["at"], c["len"]) // c["len"]
+    if done > 0:
+        cv.rrect(tx, sy + 8 * fs, done, 4 * fs, 2 * fs, th["value"])
+    _text(cv, tx + bw + 8 * fs, sy, tw - bw - 8 * fs, 18 * fs, t, th["chrome_ink_dim"])
+
+
+def _bar_w(tw, fs):
+    """A file's bar's width in Now playing's head, its time after it."""
+    return tw - _D.text_width(s.clock, fs, "ui") - 10 * fs
+
+
+def level(c):
+    """The volume as the meter's ten steps."""
+    return (c["volume"] + 5) // 10 if c is not None else 0
+
+
+def set_level(v):
+    """The meter moved (a tap, a drag, its keys): the volume at its step."""
+    STREAM.volume(10 * max(0, min(10, v)))
+
+
+# -- the page ---------------------------------------------------------------------
+
+# What plays, as its glyph in a row says it.
+LEAD = {PLAYING: "equalizer", PAUSED_: "pause", OPENING: "pulse", FAILED: "warn"}
+MAIN = {FAILED: ("retry", "Try again"), PAUSED_: ("play", "Play"), PLAYING: ("pause", "Pause")}
+VERB = {PLAYING: "Pause", PAUSED_: "Play", FAILED: "Play", OPENING: "Play", "lead": "Open"}
+ADD = "add"                 # the Radio list's first row, Add a station: no station's id
+
+_ROW = dict(key="id", id="", name="", right="", sort="", st="", icon="", tone="")
+s = ui.state(
+    audio=True,             # a media service to play through
+    online=True,            # ...and a network for the radio
+    view=ui.enum("radio", "files", "now", "add", "noaudio", init="radio"),   # the tabs' page, or another
+    tab=ui.enum("radio", "files", init="radio"),
+    folder=ui.enum("unread", "nosd", "empty", "some", init="unread"),
+    places=ui.model(key="id", id="", name="", icon=""),
+    here="",                # the Library place the tab shows
+    stations=ui.model(**_ROW),
+    scur=ui.row_of("stations"),
+    songs=ui.model(**_ROW),
+    fcur=ui.row_of("songs"),
+    verb="Play",            # what Enter does to the focused row
+    playing=False,          # what plays: the card's
+    main_icon="pause",
+    main_word="Pause",
+    seekable=False,         # ...a file's place
+    radio=False,            # ...a station's, whose step is Station
+    clock="",
+    vol=0,                  # the volume's meter, ten steps
+    url="",                 # Add a station's fields
+    name="",
+    err="",
+)
+ui.derive("listing", cond="view=radio || view=files")
+ui.derive("paged", cond="view=now || view=add")
+ui.labels("TABS", {"radio": "Radio", "files": "My music"})
+ui.app("Music", icon="music", back="back", min=(300, 220))
+
+
+def _lay():
+    return uitree_app.env()
+
+
+def _row(id, name, right, st, icon="music", sort=""):
+    return {"id": id, "name": name, "right": right, "sort": sort, "st": st or "",
+            "icon": LEAD.get(st, icon), "tone": "value" if st else ""}
+
+
+def fill(lay):
+    """The page's states from what plays, the stations and the folder;
+    the lists written only where they moved."""
+    st = STREAM
+    c = st.card
+    lay.gen = st.gen
+    s.audio = st.media() is not None
+    s.playing = c is not None
+    if c is not None:
+        state = FAILED if c["state"] == FAILED else PAUSED_ if c["paused"] else PLAYING
+        s.main_icon, s.main_word = MAIN[state]
+        s.seekable = bool(c["len"]) and c["state"] == PLAYING
+        s.radio = c["kind"] == "radio"
+        s.clock = "%s / %s" % (_clock(c["at"]), _clock(c["len"]))
+        s.vol = level(c)
+    elif s.view == "now":
+        s.view = s.tab
+    if not s.audio:
+        s.view = "noaudio"
+    if not s.places:
+        s.places = [{"id": "radio", "name": "Radio", "icon": "volume"},
+                    {"id": "files", "name": "My music", "icon": "music"}]
+        s.here = s.tab
+    rows = [_row(ADD, "Add a station", "", None, "plus")]
+    rows[0]["tone"] = "value"
+    for k, (name, style, _url) in enumerate(st.stations):
+        rows.append(_row("r%d" % k, name, style, _state(c, name, "radio")))
+    if rows != lay.rows[0]:
+        lay.rows[0] = rows
+        s.stations = rows
+    f = lay.files
+    s.folder = "unread" if f is None else "nosd" if f is False else "some" if f[0] or f[1] else "empty"
+    rows = []
+    desk = _lb.metric_class() == _lb.DESK      # the desk's table names each row's kind
+    if f:
+        for k, (name, _path, detail) in enumerate(f[1]):
+            rows.append(_row("l%d" % k, name, detail, _state(c, name, "list"), "playlist",
+                             "Playlist" if desk else ""))
+        for k, (name, _path, detail) in enumerate(f[0]):
+            rows.append(_row("s%d" % k, name, detail, _state(c, name, "song"), "music",
+                             "Song" if desk else ""))
+    if rows != lay.rows[1]:
+        lay.rows[1] = rows
+        s.songs = rows
+    _verb()
+
+
+def _verb():
+    """The confirm hint's word: what Enter does to the focused row."""
+    cur = s.fcur if s.tab == "files" else s.scur
+    rows = _lay().rows[1 if s.tab == "files" else 0] or ()
+    st = "lead" if cur == ADD else next((r["st"] for r in rows if r["id"] == cur), "")
+    s.verb = VERB.get(st, "Play")
+
+
+def row_moved(row):
+    _verb()
+
+
+def _playing_row(rows):
+    for r in rows:
+        if r["st"]:
+            return r["id"]
+    return rows[0]["id"] if rows else ""
+
+
+def _focus_list():
+    cur = s.fcur if s.tab == "files" else s.scur
+    if cur:
+        ui.focus(cur + "/pick")
+
+
+def opened():
+    lay = _lay()
+    lay.folder_owed = True
+    lay.wifi = lay.has_wifi()
+    s.online = lay.wifi
+    if s.view == "add":
+        s.view = s.tab
+    fill(lay)
+    s.scur = _playing_row(lay.rows[0])
+    s.fcur = _playing_row(lay.rows[1]) if lay.rows[1] else ""
+    _verb()
+    _focus_list()
+
+
+def play(id):
+    """Row `id` of either list played: Add a station opens its page, the
+    row that plays is paused or played again (tried again where it failed)."""
+    lay = _lay()
+    if id == ADD:
+        add_open()
+        return
+    rows = lay.rows[0] if id[0] == "r" else lay.rows[1]
+    row = next((r for r in rows if r["id"] == id), None)
+    if row is None:
+        return
+    if row["st"]:
+        STREAM.toggle()
+        return
+    k = int(id[1:])
+    if id[0] == "r":
+        st = STREAM.stations[k]
+        STREAM.play("radio", st[0], st[2])
+    elif id[0] == "l":
+        STREAM.play("list", lay.files[1][k][0], lay.files[1][k][1])
+    else:
+        STREAM.play("song", lay.files[0][k][0], lay.files[0][k][1])
+
+
+def pick(row):
+    play(row.id)
+
+
+def place(row):
+    s.tab = row.id
+    tab_moved()
+
+
+def tab_moved():
+    s.view = s.tab
+    s.here = s.tab
+    if s.tab == "files" and _lay().files is None:
+        _lay().folder_owed = True
+    _verb()
+
+
+def now():
+    s.view = "now"
+    ui.focus("toggle")
+
+
+def player():
+    """M: Now playing from either list, the list from Now playing."""
+    if s.view == "now":
+        back()
+    else:
+        now()
+
+
+def back():
+    s.view = s.tab
+    _focus_list()
+
+
+def add_open():
+    s.url, s.name, s.err = "", "", ""
+    s.view = "add"
+    ui.focus("url")
+
+
+def url_moved():
+    s.err = _check(s.url, False) or ""
+
+
+def to_name():
+    ui.focus("name")
+
+
+def submit():
+    url = s.url.strip()
+    err = _check(url, True)
+    if err:
+        s.err = err
+        ui.focus("url")
+        return
+    name = s.name.strip()[:NAME_MAX] or _host(url)
+    lay = _lay()
+    lay.add_station(name, url)
+    fill(lay)
+    s.scur = "r%d" % (len(STREAM.stations) - 1)
+    back()
+    STREAM.play("radio", name, url)
+
+
+def main():
+    STREAM.toggle()
+
+
+def prev():
+    STREAM.step(-1)
+
+
+def next_():
+    STREAM.step(1)
+
+
+def stop():
+    STREAM.stop()
+
+
+def louder():
+    STREAM.volume(STREAM.volume() + VOLUME_STEP)
+
+
+def quieter():
+    STREAM.volume(STREAM.volume() - VOLUME_STEP)
+
+
+def back_seek():
+    STREAM.seek(STREAM.card["at"] - SEEK_STEP)
+
+
+def ahead():
+    STREAM.seek(STREAM.card["at"] + SEEK_STEP)
+
+
+def strip_at(ev):
+    """A press on the strip's head: Now playing."""
+    if ev.kind == "down":
+        now()
+
+
+def seek_at(ev):
+    """A tap on a file's bar in Now playing's head: the second it names."""
+    c = STREAM.card
+    if c is None or not c["len"] or ev.kind != "down":
+        return
+    d = _DRAWN["head"]
+    fs = d[4]
+    tx = d[3] + 12 * fs
+    bw = _bar_w(d[2] - tx, fs)
+    if ev.y >= 56 * fs and tx <= ev.x < tx + bw:
+        STREAM.seek(c["len"] * (ev.x - tx) // max(1, bw))
+
+
+def wifi():
+    _lay().ctx.install.wifi()
+
+
+def home():
+    _lay().leave_asked = True
+
+
+ui.hook("opened", opened)
+ui.hook("tab_moved", tab_moved)
+ui.hook("row_moved", row_moved, takes="row")
+ui.hook("url_moved", url_moved)
+ui.hook("strip_at", strip_at, takes="pointer")
+ui.hook("vol_set", lambda: set_level(s.vol))
+ui.hook("seek_at", seek_at, takes="pointer")
+ui.action("pick", "Play", pick, takes="row", hint="{verb}")
+ui.action("place", "Open", place, takes="row")
+ui.action("back", "{view=add?Cancel:Back}", back, when="paged", off="hide")
+ui.action("cancel", "Cancel", back)
+ui.action("to_name", "Next", to_name)
+ui.action("add", "Add", submit, when="!err", off="grey")
+ui.action("main", "{main_word}", main, when="playing", off="hide")
+ui.action("toggle", "{main_word}", main, when="playing", off="hide")     # Now playing's, focused
+ui.action("stop", "Stop", stop, when="playing", off="hide")
+ui.action("rewind", "Seek", back_seek, keys=("role:left", "a"), when="seekable && view=now",
+          off="hide")
+ui.action("ahead", "Seek", ahead, keys=("role:right", "d"), when="seekable && view=now",
+          off="hide")
+ui.action("louder", "Volume", louder, keys=("role:up", "w"), when="playing && view=now", off="hide")
+ui.action("quieter", "Volume", quieter, keys=("role:down", "s"), when="playing && view=now",
+          off="hide")
+ui.action("player", "{view=now?List:Player}", player, keys=("m",), when="playing",
+          off="hide")
+ui.action("prev", "Previous", prev, keys=("q",), when="playing && view=now", off="hide",
+          hint="{radio?Station:Song}")
+ui.action("next", "Next", next_, keys=("e",), when="playing && view=now", off="hide",
+          hint="{radio?Station:Song}")
+ui.action("back_one", "Previous", prev, when="playing", off="hide")    # the desk card's, keyless
+ui.action("on_one", "Next", next_, when="playing", off="hide")
+ui.action("softer", "Quieter", quieter, when="playing", off="hide")
+ui.action("harder", "Louder", louder, when="playing", off="hide")
+ui.action("wifi", "Wi-Fi settings", wifi, hint="Open")
+ui.action("home", "Back to home", home)
+
+
+def _list(model, cur, shown):
+    with ui.scroll(model + "_view", shown=shown):
+        with ui.rows(model, cur=cur, changed="row_moved"):
+            ui.link("pick", "{.right}", label="{.name}", icon="{.icon}", tone="{.tone}", tag="{.sort}")
+
+
+def _radio():
+    _list("stations", "scur", "online")
+    with ui.empty("Radio needs Wi-Fi", icon="wifi_off", shown="!online",
+                  lines=["Turn on Wi-Fi to listen to stations.", "Your own music plays without it."]):
+        ui.button("wifi", "primary", icon="wifi", w=150, focus=True)
+
+
+def _files():
+    _list("songs", "fcur", "folder=some")
+    ui.empty("No SD card", icon="folder", shown="folder=nosd",
+             lines=["Put in an SD card with your songs on it.", "Radio plays without one."])
+    ui.empty("No music yet", icon="music", shown="folder=empty",
+             lines=["Put MP3 songs in the Music folder", "on the SD card."])
+
+
+def _listing():
+    """Either list: on a handheld under the tabs, the strip at its foot; on
+    the desk the Library's two places beside it, the card across its foot."""
+    ui.switch("tab", {"radio": _radio, "files": _files}, shown="!@desk")
+    with ui.split("row", sizes=(168, "1*"), shown="@desk"):
+        with ui.group(""):
+            ui.label("Library", tone="dim")
+            with ui.rows("places", current="here"):
+                ui.link("place", label="{.name}", icon="{.icon}")
+        with ui.group(""):
+            ui.info("{tab=files?Name:Station}", "{tab=files?Length:Style}")
+            ui.switch("tab", {"radio": _radio, "files": _files})
+    with ui.foot(shown="playing && @desk"):
+        with ui.row("card", gap=8):
+            ui.canvas("wide", draw_wide, grow=True, h=64)
+            ui.button("back_one", icon="prev", label="", w=40)
+            ui.button("main", "primary", icon="{main_icon}", label="", w=80)
+            ui.button("on_one", icon="next", label="", w=40)
+            ui.button("stop", icon="stop", label="", w=40)
+            ui.button("softer", icon="minus", label="", w=32)
+            ui.label("", icon="volume")
+            ui.slider("", "vol", 0, 10, look="blocks", on="vol_set")
+            ui.button("harder", icon="plus", label="", w=32)
+
+
+def _now():
+    """Now playing on a 12 px grid, its block centred: the head, the
+    transport on a 1:2:1 + 1 grid, the volume. Its keys are the page's own:
+    Enter plays, pauses or tries again, Q E step, W S the volume, A D seek
+    a file, M goes to the list."""
+    with ui.split("col", sizes=(72, 36, 28, "1*"), gap=8, pad=8):
+        ui.canvas("head", draw_now, pointer="seek_at")
+        with ui.grid(5, 1, gap=8):
+            ui.button("prev", icon="prev", label="")
+            ui.button("toggle", "primary", icon="{main_icon}", label="", span=2, focus=True)
+            ui.button("next", icon="next", label="")
+            ui.button("stop", icon="stop", label="")
+        with ui.split("row", sizes=(32, 38, "1*", 12, 32), gap=0, pad=0):
+            ui.button("quieter", icon="minus", label="")
+            ui.label("", icon="volume")
+            ui.slider("", "vol", 0, 10, look="blocks", on="vol_set")
+            ui.label("")
+            ui.button("louder", icon="plus", label="")
+        with ui.group(""):
+            pass
+
+
+def _add():
+    """Add a station on the 12 px gutter: each field's label over it, its
+    line under it, Cancel and Add at the foot."""
+    with ui.split("col", sizes=("1*", 28), gap=8, pad=8):
+        with ui.group(""):
+            ui.label("Address", face="caption", tone="dim")
+            ui.field("", "url", URL_MAX, hint="http://", on="to_name", changed="url_moved", edit="open")
+            ui.label("{err}", tone="danger", wrap="word", lines=2, shown="err")
+            ui.label(HELP_ADDRESS, tone="dim", shown="!err")
+            ui.label("Name", face="caption", tone="dim")
+            ui.field("", "name", NAME_MAX, hint="Optional", on="add", edit="open")
+        with ui.split("row", sizes=("1*", 88, 8, 88), gap=0, pad=0):
+            ui.label("")
+            ui.button("cancel")
+            ui.label("")
+            ui.button("add", "primary")
+
+
+def _no_audio():
+    ui.empty("No sound on this console", icon="mute",
+             lines=["This console has no speaker,", "so it can't play music or radio."])
+    with ui.foot(look="share"):
+        ui.button("home", "primary", icon="home")
+
+
+def build():
+    with ui.page(""):
+        ui.tabs("tab", labels="TABS", on="tab_moved", shown="listing && !@desk",
+                hint="{tab=radio?My music:Radio}")
+        ui.switch("view", {"radio": _listing, "files": _listing, "now": _now, "add": _add,
+                           "noaudio": _no_audio})
+        with ui.foot(look="band", shown="playing && listing && !@desk"):
+            with ui.row("strip", gap=0):
+                ui.canvas("strip", draw_strip, grow=True, h=34, pointer="strip_at")
+                ui.button("main", "tonal", icon="{main_icon}", label="", w=42)
+
+
+TITLES = {"now": "Now playing", "add": "Add a station"}
+
+
+class MusicAppLayer(uitree_app.app_layer("jukebox", "Music", build)):
+    """The Music Layer: the page's engine handed this layer as what its
+    handlers reach (`uitree_app.env()`), the stream's moves owing the page a
+    fill, the music folder read off the draw (`idle_step`)."""
+
+    # Back on its first page leaves the app; on the desk it minimises the
+    # window. Either way the stream plays on.
+    BACK_MINIMISES = True
+
+    def __init__(self, ctx, names=None):
+        super().__init__(ctx, names)
+        self.engine.env = self
+        self._prefs, self._install = ctx.prefs, ctx.install
+        self.files = None           # (songs, lists), None: not read; False: no SD
+        self.folder_owed = False    # the folder owes a read (an open, the tab)
+        self.shown = False          # on screen: from a draw until close()
+        self.rows = [None, None]    # each list's rows as last written
+        self.gen = -1               # the stream's gen the page last showed
+        self.wifi = True
+        self.leave_asked = False
+        st = STREAM
+        st.on_change = self._moved
+        if st.section is None:
+            st.section = MusicSection(st)
+        st.section.nav = ctx.nav    # the console's: the next one's takes its place
+        self.stream = st
+        self.load_stations()
+        if st.what is None:
+            st.follow()
+
+    def do(self, fn, *args):
+        """`fn(*args)` run as the page's handler, one commit."""
+        self.engine.run(fn, *args, action="fill")
+        ui.commit(self.engine)
+        self._damage.all()
+
+    def state(self):
+        """The page's state, this engine's values."""
+        self.engine._bind()
+        return s
+
+    def _moved(self):
+        if self.shown:
+            self._damage.all()
+
+    def close(self):
+        self.shown = False
+        super().close()
+
+    def draw(self, dt):
+        self.shown = True
+        if self.stream.gen != self.gen:
+            self.do(fill, self)
+        super().draw(dt)
+
+    def page_title(self):
+        return TITLES.get(self.state().view)
+
+    def has_page(self):
+        return self.state().view in TITLES or super().has_page()
+
+    def cancel(self):
+        """The T-Deck's Mic in a field: Add a station cancelled."""
+        if self.state().view != "add":
+            return False
+        self.do(back)
+        return True
+
+    def has_wifi(self):
+        """Whether the radio can reach a network: a transport, and on a
+        board a saved network to dial."""
+        net = self._install.net()
+        if net is None:
+            return True             # no transport to ask: the stream says
+        w = getattr(net, "wifi", None)
+        if w is None:
+            return True
+        try:
+            if w.status()[0]:
+                return True
+            return bool(w.known())
+        except Exception:  # noqa: BLE001 -- a radio that cannot say has none
+            return False
+
+    def load_stations(self):
+        mine = self._prefs.get(STATIONS_KEY, None)
+        rows = list(STATIONS)
+        if isinstance(mine, list):
+            for r in mine[:STATIONS_MAX]:
+                if isinstance(r, list) and len(r) == 2 and _is_url(str(r[1])):
+                    rows.append((str(r[0])[:NAME_MAX], "Added", str(r[1])[:URL_MAX]))
+        self.stream.stations = tuple(rows)
+
+    def add_station(self, name, url):
+        mine = self._prefs.get(STATIONS_KEY, None)
+        mine = list(mine) if isinstance(mine, list) else []
+        mine.append([name, url])
+        self._prefs.set(STATIONS_KEY, mine[-STATIONS_MAX:])
+        self.load_stations()
+
+    @property
+    def idle_owed(self):
+        return self.folder_owed or self.engine.idle_owed
+
+    def idle_step(self):
+        if not self.folder_owed:
+            self.engine.idle_step()
+            return
+        self.folder_owed = False
+        root = self._install.root()
+        if root is None:
+            self.files = False
+        else:
+            folder = files_root(root) + "/" + MUSIC_DIR
+            got = self._install.op(lambda: _scan(folder))
+            self.files = got if got is not None else ((), ())
+            self.stream.songs = self.files[0]
+        if self.shown:
+            self.do(fill, self)
+        else:
+            self.gen = -1               # the next draw fills
+
+
+import music_card  # noqa: E402 -- the section's page, which reads this module: declared at import, as every page

@@ -42,6 +42,11 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The machine's timing log (tools/timings.py) records real runs only: a test
 # that runs a timed tool writes nowhere unless it names its own log.
 os.environ["MOYBYTE_TIMINGS"] = os.devnull
+# A host run holds no board: the sessions its tools take (tools/board_session.py)
+# lock files of their own, never a board a pass on this machine is holding.
+if not os.environ.get("MOYBYTE_GLASS_BOARD"):
+    import tempfile
+    os.environ["MOYBYTE_SESSION_DIR"] = tempfile.mkdtemp(prefix="moy-sessions-")
 # ONE repo-root sys.path insert for the whole suite (2026-08-18). 83 test
 # files each carried the same four-line header for this; pytest imports
 # conftest before collecting any of them, so this is the only copy now. Test
@@ -262,16 +267,97 @@ def _console_state_fresh():
     ui_draw.console_reset()
 
 
+# What one test may grow its process's resident memory by. The suite's largest
+# grows it by under 200 MB; a test that keeps every frame it paints (a root
+# buffer is up to 2 MB, a desk paints hundreds) passes 500 MB, and a dozen
+# xdist workers holding that much is more memory than a workstation has.
+_GROWTH_MB = 320
+
+
+def _rss_kb():
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1])
+    except OSError:                     # no procfs: not measured
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _memory_bounded():
+    """A test leaves its process at most _GROWTH_MB larger than it found it."""
+    before = _rss_kb()
+    yield
+    if before is not None:
+        grown = (_rss_kb() - before) // 1024
+        if grown > _GROWTH_MB:
+            pytest.fail("the test grew its process by %d MB (at most %d): what does it "
+                        "keep?" % (grown, _GROWTH_MB), pytrace=False)
+
+
+# The on-glass suite (tests/glass) drives the board MOYBYTE_GLASS_BOARD names;
+# a host run, which names none, does not collect it.
+collect_ignore = [] if os.environ.get("MOYBYTE_GLASS_BOARD") else ["glass"]
+
+
 def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "serial: the test needs the wall clock to itself; `make test`, "
+        "tools/preflight.sh and CI run the serial tests alone after the rest")
     config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
 
 
 def pytest_runtest_setup(item):
-    """A pixel test's moved frames (`pixel_goldens`) are its last run's."""
+    """A pixel test's moved frames (`pixel_goldens`) are its last run's; a
+    test file's first test notes the canvas rows live as it begins."""
     import pixel_goldens
     pixel_goldens.clear(item.nodeid)
+    if _ROWS[0] != item.path:
+        _ROWS[0], _ROWS[1] = item.path, _canvas_rows()
+
+
+# The canvas rows a test file may leave live, garbage collected, past those
+# live as it began: its last console's few stay reachable from the module
+# globals that name it (`devices.console`, `ui_draw.UI_TARGET`, an editor
+# module's `_host`); the glass has MOY_GLASS_ROWS (256). The rows an earlier
+# file's console still holds, through a global this file never rebinds, are
+# that file's, so the count a file begins with is where it is measured from.
+CANVAS_ROWS_A_FILE_LEAVES = 64
+_ROWS = [None, None]      # the file whose first test began last, the rows live then
+
+
+def _canvas_rows():
+    """The glass's live canvas rows after a collect, None before its library
+    loads (`glass_binding`, under whichever package name imported it)."""
+    for m in list(sys.modules.values()):
+        lib = getattr(m, "_LIB", None)
+        if (type(lib) is list and lib and lib[0]
+                and (getattr(m, "__file__", None) or "").endswith("glass_binding.py")):
+            import gc
+            gc.collect()
+            return lib[0].moy_canvas_count()
+    return None
+
+
+def pytest_runtest_teardown(item, nextitem):
+    """A test file that leaves canvas rows reachable fails at its last test,
+    before the rows it kept fill the glass's table under a later file on the
+    same worker (`MemoryError: the glass's canvas table is full`)."""
+    if nextitem is not None and nextitem.path == item.path:
+        return
+    if _ROWS[0] != item.path:
+        return                  # none of its tests was set up (each skipped by its mark): it ran no console
+    n = _canvas_rows()
+    if n is None:
+        return
+    was = _ROWS[1] if _ROWS[0] == item.path and _ROWS[1] is not None else 0
+    assert n - was <= CANVAS_ROWS_A_FILE_LEAVES, (
+        "%s leaves %d canvas rows live past the %d it began with (at most %d): "
+        "a module global, a fixture or a closed app still holds a console's canvases"
+        % (item.path.name, n - was, was, CANVAS_ROWS_A_FILE_LEAVES))
 
 
 # Whether the running test is marked `first_run` (`_carts_are_made_here`).
@@ -426,3 +512,77 @@ def _processes_fresh():
     _processes_reset()
     yield
     _processes_reset()
+
+
+# -- the UI checks (#272 §2): every frame a test draws on a UI tree page ---------------------
+#
+# `ui_checks.check` runs after each frame a C engine page draws (`CEngine.paint`), with the
+# engine's fit report armed, and a finding fails the test that drew the frame. A finding is a
+# bug in the surface: fix it there.
+# MOYBYTE_UI_CHECKS=log writes the findings to MOYBYTE_UI_CHECKS_LOG instead (a triage run).
+
+_UI_FOUND = []
+
+
+def _ui_checks_install():
+    import uitree_c
+    import ui_checks
+    paint = uitree_c.CEngine.paint
+    if getattr(paint, "_checked", False):
+        return
+
+    def checked(self, dt, cv, th, content, desk):
+        x = self._x
+        if x is not None and not getattr(x, "fits_armed", False):
+            x.fits_on(True)
+            x.fits_armed = True
+        r = paint(self, dt, cv, th, content, desk)
+        if x is not None and self._x is x:
+            _UI_FOUND.extend(ui_checks.check(self, content, desk))
+        return r
+
+    checked._checked = True
+    uitree_c.CEngine.paint = checked
+
+
+@pytest.fixture(autouse=True)
+def _ui_checks(request):
+    _ui_checks_install()
+    del _UI_FOUND[:]
+    yield
+    found = sorted(set(_UI_FOUND))
+    del _UI_FOUND[:]
+    if not found:
+        return
+    if os.environ.get("MOYBYTE_UI_CHECKS") == "log":
+        with open(os.environ["MOYBYTE_UI_CHECKS_LOG"], "a") as f:
+            for line in found:
+                f.write("%s\t%s\n" % (request.node.nodeid, line))
+        return
+    pytest.fail("the UI checks found (tests/ui_checks.py):\n  " + "\n  ".join(found[:20])
+                + ("\n  ... %d more" % (len(found) - 20) if len(found) > 20 else ""), pytrace=False)
+
+
+@pytest.fixture(scope="session")
+def once(tmp_path_factory):
+    """`once(name, fn)`: `fn()`'s answer (JSON), computed by one worker of
+    this run and read by the rest. Under xdist a module's tests land on
+    several workers, and each would run a module fixture they share for
+    itself: a two-minute measurement on the boards' MicroPython, twice. With
+    no xdist it is `fn()`."""
+    import fcntl
+    import json
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        return lambda name, fn: fn()
+    shared = tmp_path_factory.getbasetemp().parent
+
+    def get(name, fn):
+        path = shared / ("once_%s.json" % name)
+        with open(shared / ("once_%s.lock" % name), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if path.exists():
+                return json.loads(path.read_text())
+            got = fn()
+            path.write_text(json.dumps(got))
+            return json.loads(path.read_text())
+    return get

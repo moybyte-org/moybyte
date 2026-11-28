@@ -82,6 +82,11 @@ def poll_online(online, autoconnect, since):
 # therefore carries the board (latest-<board>.json), and this is stamped by
 # build.sh alongside the channel.
 BOARD = "tdeck"
+# A board's name as a reader knows it (About, neofetch's Board), by its OTA id.
+BOARD_NAMES = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": "Guition 3.5″",
+               "guition_p4": "Guition P4 10″", "elecrow_p4": "Elecrow P4 10″",
+               "xiao_zero": "XIAO ESP32-S3", "c3_zero": "ESP32-C3 Zero",
+               "cores3": "M5Stack CoreS3 SE"}
 
 # Released-build identity (mirrors cart versioning). The online check offers an update
 # when the manifest is for a DIFFERENT channel than the running build (a deliberate
@@ -90,8 +95,8 @@ BOARD = "tdeck"
 #   FIRMWARE_VERSION -- monotonic build number, bumped per stable release. `make release`
 #       (tools/release.py) owns it: the merge of dev into master IS the release, so the
 #       bump rides that merge rather than whichever commit happened to land last.
-#       Unstable (beta) builds ignore it and stamp a build epoch, so every dev push reads
-#       as newer than the last for anyone on the beta channel.
+#       Unstable (beta) builds ignore it and stamp a build epoch, so every nightly beta
+#       reads as newer than the last for anyone on the beta channel.
 #   FIRMWARE_CHANNEL -- "stable" (master) or "unstable" (dev/beta). The build STAMPS this
 #       (and the version) via a generated `_ota_build` module from MOYBYTE_OTA_CHANNEL, so
 #       the committed default stays "stable" and the channel is a build choice -- clean
@@ -119,16 +124,17 @@ OWN_INDEX = "carts-%s.json"      # tools/web_pack.py's INDEX_NAME, beside the ma
 OTA_CFG_NAME = "ota.json"        # <update_dir>/ota.json -> {"channels": {"stable": url, ...}}
 
 # Where each channel lives when the card says nothing. The two branches publish
-# one rolling release each (.claude/skills/release/SKILL.md), and CI writes
-# `latest-<board>.json` beside the app image on both. An <update_dir>/ota.json
+# one rolling release each (.claude/skills/release/SKILL.md), served by
+# os.moybyte.com out of R2 (tools/release_store.py), `latest-<board>.json`
+# beside the app image on both. An <update_dir>/ota.json
 # still WINS, which is how a LAN test against `make ota-publish-unstable` +
 # `make ota-serve` overrides these. PER BOARD, because an OTA payload is an
 # app-partition image: a board handed another's writes a valid image that
 # cannot boot.
-_GH = "https://github.com/moybyte-org/moybyte/releases/download"
+_RELEASES = "https://os.moybyte.com/releases"
 DEFAULT_CHANNEL_RELEASES = {
-    "stable": _GH + "/firmware-latest",
-    "unstable": _GH + "/firmware-beta",
+    "stable": _RELEASES + "/firmware-latest",
+    "unstable": _RELEASES + "/firmware-beta",
 }
 
 
@@ -139,7 +145,7 @@ def default_manifest_url(channel, board=None):
 # -- manifest signing (the anti-MITM measure) --------------------------------
 #
 # The updater's TLS verifies no certificate (MOY_HTTPC_SIGNED,
-# native/moy_net/moy_ota.h), so anyone who can answer for github.com on the
+# native/moy_net/moy_ota.h), so anyone who can answer for os.moybyte.com on the
 # kid's network can serve any bytes they like, and the manifest's sha256 cannot
 # help when the same attacker writes the manifest. So a manifest from the BAKED
 # urls must carry a signature by a key whose public half is here: RSA-2048,
@@ -166,10 +172,6 @@ OTA_PUBLIC_KEYS = (
 )            # ((modulus_hex, exponent), ...) -- see `make ota-keygen`
 
 OTA_SCHEME = "moybyte-ota-v2"    # v2 added `board`: tools/ota_sign.canonical
-# The ASN.1 DigestInfo header for SHA-256, fixed for the algorithm.
-_SHA256_DER = b"\x30\x31\x30\x0d\x06\x09\x60\x86\x48\x01\x65" \
-              b"\x03\x04\x02\x01\x05\x00\x04\x20"
-
 # What `download_finish` returns: the bytes are in the sink, not in a file.
 SLOT_STAGED = "<slot>"
 C6_STAGED = "<c6>"
@@ -722,12 +724,17 @@ def _log(*a):
 def verify_sig(payload, sig, keys=None):
     """True when `sig` (hex) validly signs `payload` under a baked key: the
     whole PKCS#1 v1.5 block rebuilt and compared, never a padding parser. The
-    kernel's moy_ota_verify on a board; this arithmetic where there is none."""
+    kernel's moy_ota_verify on a board; rsa_check's arithmetic where there is
+    none."""
     if keys is None and moy_net is not None and hasattr(moy_net, "ota_verify"):
         return bool(sig) and moy_net.ota_verify(payload, sig)
     keys = OTA_PUBLIC_KEYS if keys is None else keys
     if not sig or not keys:
         return False
+    import hashlib
+    from rsa_check import verify_digest
+
+    return verify_digest(hashlib.sha256(payload).digest(), sig, keys)
     try:
         s = int(sig, 16)
     except (TypeError, ValueError):

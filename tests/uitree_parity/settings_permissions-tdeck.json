@@ -1,0 +1,78 @@
+{
+ "surface": "settings_permissions",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "23a5ba407",
+ "script": [
+  "k:down",
+  "k:a",
+  "k:down",
+  "k:down",
+  "k:a",
+  "k:a",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:a",
+  "k:up"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "20405eeee5022a04c23a3c18cbf9fe0c598d9dc300872d81e8e1e0b08034f07e"
+  ],
+  [
+   "k:down",
+   "a1593a16ab11f56cd654b448c13006e7ec8da186422c3f10548d9feb27407cab"
+  ],
+  [
+   "k:a",
+   "47cb1d1554dfa6390b65286aac10481a5290d651f839d592d243a02b7da0b42e"
+  ],
+  [
+   "k:down",
+   "3caec5782dd6819613e89534388fbe8c18542fa8091c140f0ef23adfd276a775"
+  ],
+  [
+   "k:down",
+   "3fcb92a7e270864801e88669b19205f782df87e35da74e3c1f90436845edc76c"
+  ],
+  [
+   "k:a",
+   "9850c8087f3181faf5c2102674ba0e7ceb51b681c8ca317b0776e90adb6f2c26"
+  ],
+  [
+   "k:a",
+   "3fcb92a7e270864801e88669b19205f782df87e35da74e3c1f90436845edc76c"
+  ],
+  [
+   "k:down",
+   "65bcc7707ccf27031cd11feff4c71597c05167daa282c190050fb9f3efcf27f7"
+  ],
+  [
+   "k:down",
+   "3d8db4e26960fcef5ec5e576047115f8e4f955677d9a728a4595f36dea3bb9e0"
+  ],
+  [
+   "k:down",
+   "c83ee0421fa5c7fe8ff99acbab74a1563fe3a26af5d7855b6bb1c670c1cfc9b8"
+  ],
+  [
+   "k:down",
+   "9a29f665aead23e0af0c68cb74a55bc75db465763e1ca4312808c85993c26775"
+  ],
+  [
+   "k:down",
+   "686d0dbe2129568e0aaddbd3309f1ecbedef270bc050afae20db9c9b2f7c6cb8"
+  ],
+  [
+   "k:a",
+   "705441c203d8a1455208fab50262d61cd883bdf43ba868a54c8ee3e942f6f195"
+  ],
+  [
+   "k:up",
+   "0e5114ce68d58321193af1914c46ebd136fc0d587dcebcd7fd72d5a51b4bb44e"
+  ]
+ ]
+}

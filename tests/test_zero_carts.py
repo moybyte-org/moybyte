@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from cart_store_fixtures import MemNet                       # noqa: E402
 from runtime import cart_index as ci, moy_carts, web_addon    # noqa: E402
-from test_official_carts import OWN, SEEDS, ZeroInst, _release  # noqa: E402
+from test_official_carts import BASE, OWN, SEEDS, ZeroInst, _release  # noqa: E402
 from test_ota_signing import TEST_KEYS                         # noqa: E402
 
 SOME = ("moybyte.files", "moybyte.harpoon_pop", "moybyte.tap_only_red", "moybyte.calc")
@@ -85,8 +85,26 @@ def _run(host):
     return n
 
 
-def test_a_check_lists_the_release_s_official_carts_once(zero):
+def test_a_check_names_the_shelves_and_fetches_nothing(zero):
+    """A check with no index answers the shelves at once: a page fetches
+    and lists them itself (carts_link.BoardCheck), so no index sits in the
+    board's heap."""
+    moy_carts.note_removed(zero.root, HARPOON)
     code, doc = _call(zero, "POST", {"action": "check"})
+    assert code == 200 and doc["ok"] is True and doc["state"] == "listed"
+    code, doc = _call(zero, "GET")
+    assert doc["state"] == "listed" and doc["shelves"] == list(ci.DEFAULT_INDEXES) + [OWN]
+    assert doc["own"] == OWN and doc["record"] == {} and doc["locked"] is False
+    assert doc["free"][0] > 0 and "carts" not in doc
+    assert zero.net.opened == [] and not zero.official.busy()
+    code, doc = _call(zero, "GET")
+    assert doc["state"] == "idle" and "shelves" not in doc, "handed over once"
+    code, doc = _call(zero, "POST", {"action": "check", "index": "https://elsewhere.example/i.json"})
+    assert code == 409 and "shelf" in doc["message"]
+
+
+def test_a_check_of_one_shelf_lists_the_release_s_official_carts_once(zero):
+    code, doc = _call(zero, "POST", {"action": "check", "index": OWN})
     assert code == 200 and doc["ok"] is True and doc["state"] == "checking"
     assert zero.net.opened == [], "the POST answers; the fetch is the poll's"
     _run(zero)
@@ -169,7 +187,7 @@ def test_a_removal_leaves_pkg_s_record_and_a_core_cart_stays(zero):
 
 
 def test_one_request_at_a_time_and_none_beside_the_release_s_own_step(zero):
-    assert _call(zero, "POST", {"action": "check"})[0] == 200
+    assert _call(zero, "POST", {"action": "check", "index": OWN})[0] == 200
     code, doc = _call(zero, "POST", {"action": "install", "folder": HARPOON})
     assert code == 409 and doc["message"].startswith("busy")
     _run(zero)
@@ -230,6 +248,7 @@ def test_a_zero_with_no_browser_console_installs_the_one_its_release_has(
     from test_web_addon import _names
     monkeypatch.setitem(sys.modules, "moy_net", nb)
     monkeypatch.setattr(ci, "INDEX_KEYS", TEST_KEYS)
+    monkeypatch.setattr(zero_host, "_PAGE", [None, 0])   # what way_back last said
     seeds = tmp_path / "seeds"
     shutil.copytree(str(SEEDS / "moybyte.files.moy"), str(seeds / "moybyte.files.moy"))
     digest, routes = _release(tmp_path, seeds=seeds)
@@ -271,6 +290,7 @@ def test_a_zero_with_no_browser_console_installs_the_one_its_release_has(
     finally:
         nb._bake({})
         nb.page_at("")
+        nb.page_say("", 0)      # the host library's root sentence, way_back's
 
 
 def test_a_boot_clears_the_stage_an_install_a_reset_cut_left(tmp_path):
@@ -343,12 +363,27 @@ class _Worker:
         self.host = host
         self.spool = spool
         self.asked = []
+        self.readable = {}              # url: bytes this page may read (CORS)
+        self.fetched = []
+        self.hint = None                # the live socket's 'o', where the board hints
+        self.went = False
 
     def tick(self):
         import base64
         jobs = self.link.poll_json()
         for j in json.loads(jobs) if jobs else ():
-            if j["op"] == "official":
+            if j["op"] == "get":
+                self.fetched.append(j["url"])
+                body = self.readable.get(j["url"])
+                with open(j["path"], "wb") as f:
+                    f.write(body or b"")
+                self.link.event_json(json.dumps({"id": j["id"], "status": 0 if body is None
+                                                 else 200}))
+                if body is not None:
+                    self.link.event_json(json.dumps({"id": j["id"], "end": 1}))
+            elif j["op"] == "drop":
+                pass
+            elif j["op"] == "official":
                 method = "GET" if j["body"] is None else "POST"
                 self.asked.append((method, j["body"]))
                 status, body = _http(self.host.handle_http(
@@ -369,8 +404,12 @@ class _Worker:
                         with open(path, "wb") as f:
                             f.write(data)
                 self.link.event_json(json.dumps({"id": j["id"], "kept": 1}))
-        if self.host.official.busy():
-            self.host.official.step(0)           # the board's poll: one slice
+        # the board's poll: one slice, and its hint on the live socket when
+        # it did work or just stopped (moy_webhost.WebHost._stepped)
+        went = self.host.official.busy() and self.host.official.step(0)
+        if (went or self.went) and self.hint is not None:
+            self.hint()
+        self.went = went
 
 
 @pytest.fixture
@@ -430,11 +469,35 @@ def test_get_carts_on_a_zero_s_page_lists_the_board_s_release(page, monkeypatch)
     assert rows == {"moybyte.files.moy": "installed", "moybyte.calc.moy": "installed",
                     HARPOON: "get", "moybyte.tap_only_red.moy": "get"}
     assert worker.asked[0] == ("POST", '{"action": "check"}')
+    assert worker.fetched == list(ci.DEFAULT_INDEXES) + [OWN], "the page fetches each shelf"
+    assert ("POST", json.dumps({"action": "check", "index": OWN})) in worker.asked, \
+        "the release's index, which no page may read, the board lists"
     assert app.free is not None and app.free[0] > 0, "the board's room, not the page's"
     assert "carts" not in ws.leases.holders(), "the page's radio is not the board's"
     _frames(ws, worker, lambda: not app._covers)
     files, = [r for r in app.rows if r["cart"]["folder"] == "moybyte.files.moy"]
-    assert app._pic(files) is not None, "a cart the board holds shows its cover"
+    assert app.thumbs.get(files["cart"]["cover"]["sha256"]), "a cart the board holds shows its cover"
+
+
+def test_a_shelf_the_page_can_read_it_lists_itself_and_the_board_fetches_none(
+        page, zero):
+    """moybyte-org/carts sends CORS: the page fetches its index and lists it
+    by the VM's rules, its states the board's store's (the page's copy and
+    the board's record), and the board never reads it; the release's index,
+    which no page may read, the board lists."""
+    ws, app, worker, proot, _landed = page
+    repo = _shelf(zero)
+    worker.readable[repo.url("index.json")] = zero.net.routes[repo.url("index.json")]
+    zero.net.opened.clear()
+    ws.spine.open_app(app)
+    _frames(ws, worker, lambda: app.phase == "list")
+    rows = dict((r["cart"]["folder"], r["state"]) for r in app.rows)
+    assert rows["moymesh.moy"] == "get" and rows["moybyte.files.moy"] == "installed"
+    assert rows[HARPOON] == "get"
+    assert repo.url("index.json") not in zero.net.opened, "the board read only its release"
+    asked = [json.loads(b) for m, b in worker.asked if m == "POST"]
+    assert {"action": "check", "index": repo.url("index.json")} not in asked
+    assert app.unreached == 0
 
 
 def test_get_on_a_zero_s_page_asks_the_board_and_brings_its_copy_over(page, zero):
@@ -458,6 +521,30 @@ def test_get_on_a_zero_s_page_asks_the_board_and_brings_its_copy_over(page, zero
     assert {"action": "agree"} in posts, "a built-in's prompt asks nothing"
 
 
+def test_a_page_whose_board_hints_asks_on_the_hint_and_not_on_a_clock(page, zero, monkeypatch):
+    """With the live socket's hints (carts_link.pushed), a request in hand
+    asks /official after its POST and then when the board says its answer
+    changed, never on a clock: the install lands on hints alone."""
+    ws, app, worker, proot, landed = page
+    carts_link = sys.modules[type(ws.cart_board).__module__]
+    monkeypatch.setattr(carts_link, "PUSHED_POLL_MS", 10 ** 9)
+    carts_link.pushed(True)
+    try:
+        worker.hint = carts_link.hint
+        ws.spine.open_app(app)
+        _frames(ws, worker, lambda: app.phase == "list")
+        i = [r["cart"]["folder"] for r in app.rows].index(HARPOON)
+        app._tap_row(i)
+        app._press("GET")
+        _frames(ws, worker, lambda: app.phase == "done")
+        assert landed == [HARPOON]
+        gets = sum(1 for m, _b in worker.asked if m == "GET")
+        posts = sum(1 for m, _b in worker.asked if m == "POST")
+        assert gets <= carts_link._PUSH["hints"] + posts, (gets, posts, carts_link._PUSH)
+    finally:
+        carts_link.pushed(False)
+
+
 def test_remove_on_a_zero_s_page_is_the_board_s_and_a_core_cart_offers_none(page, zero):
     ws, app, worker, proot, landed = page
     ws.spine.open_app(app)
@@ -477,6 +564,26 @@ def test_remove_on_a_zero_s_page_is_the_board_s_and_a_core_cart_offers_none(page
     assert rows["moybyte.calc.moy"] == "get"
 
 
+def test_a_removal_on_a_page_whose_board_hints_ends_on_its_answers(page, zero, monkeypatch):
+    """A removal the board does inside its POST (nothing steps after it, so
+    nothing is hinted) still ends on the GET that follows a POST."""
+    ws, app, worker, proot, landed = page
+    carts_link = sys.modules[type(ws.cart_board).__module__]
+    monkeypatch.setattr(carts_link, "PUSHED_POLL_MS", 10 ** 9)
+    carts_link.pushed(True)
+    try:
+        worker.hint = carts_link.hint
+        ws.spine.open_app(app)
+        _frames(ws, worker, lambda: app.phase == "list")
+        folders = [r["cart"]["folder"] for r in app.rows]
+        app._tap_row(folders.index("moybyte.calc.moy"))
+        app._remove()
+        _frames(ws, worker, lambda: app.phase == "list" and app.cur is None)
+        assert landed == ["moybyte.calc.moy"]
+    finally:
+        carts_link.pushed(False)
+
+
 def test_a_board_that_will_not_install_says_why_and_changes_nothing(page, zero):
     ws, app, worker, proot, _landed = page
     ws.spine.open_app(app)
@@ -492,7 +599,7 @@ def test_a_board_that_will_not_install_says_why_and_changes_nothing(page, zero):
 
 # -- the shelves beyond the release: moybyte-org/carts and system/sources ------
 
-SHELF = "https://moybyte-org.github.io/carts"
+SHELF = "https://os.moybyte.com/carts"
 
 
 def _shelf(zero, **kw):
@@ -518,6 +625,23 @@ def _post_run(zero, body):
     return _call(zero, "GET")[1]
 
 
+def _check(zero):
+    """Every shelf the board names listed by the board, one index a check:
+    what a page that could read none of them gets (carts_link.BoardCheck)."""
+    shelves = _post_run(zero, {"action": "check"})
+    out = dict(state="listed", carts=[], unreached=0, locked=shelves["locked"],
+               free=shelves["free"])
+    for url in shelves["shelves"]:
+        doc = _post_run(zero, {"action": "check", "index": url})
+        if doc["state"] == "error":
+            out["unreached"] += 1
+            continue
+        assert doc["state"] == "listed" and doc["locked"] == shelves["locked"]
+        out["carts"] += doc["carts"]
+        out["unreached"] += doc["unreached"]
+    return out
+
+
 def _install(zero, repo, cid, **more):
     folder = cid + ".moy"
     body = dict({"action": "install", "folder": folder, "index": repo.url("index.json"),
@@ -527,7 +651,7 @@ def _install(zero, repo, cid, **more):
 
 def test_a_check_lists_moybyte_org_carts_beside_the_release(zero):
     _shelf(zero)
-    doc = _post_run(zero, {"action": "check"})
+    doc = _check(zero)
     assert doc["state"] == "listed" and doc["unreached"] == 0
     by = dict((c["folder"], c) for c in doc["carts"])
     assert set(c + ".moy" for c in SOME) < set(by)
@@ -548,7 +672,7 @@ def test_system_sources_replace_moybyte_org_and_an_unreached_shelf_is_counted(ze
     (Path(zero.root).parent / "system" / "sources").write_text(
         other.url("index.json") + "\nhttps://gone.example/index.json\n")
     _shelf(zero)
-    doc = _post_run(zero, {"action": "check"})
+    doc = _check(zero)
     folders = [c["folder"] for c in doc["carts"]]
     assert "kite.moy" in folders and "moymesh.moy" not in folders
     assert HARPOON in folders, "its own release is always read"
@@ -564,7 +688,7 @@ def test_a_cart_from_moybyte_org_installs_once_the_page_agrees(zero):
     assert doc == dict(doc, state="done", folder="moymesh.moy", error=None)
     assert os.path.exists(zero.root + "/moymesh.moy/manifest.json")
     assert ci.load_record(zero.root)["moymesh.moy"]["index"] == repo.url("index.json")
-    doc = _post_run(zero, {"action": "check"})
+    doc = _check(zero)
     by = dict((c["folder"], c) for c in doc["carts"])
     assert by["moymesh.moy"]["state"] == "installed" and by["moymesh.moy"]["had"] == 1
 
@@ -617,7 +741,7 @@ def test_an_unreviewed_python_cart_lands_only_with_the_board_s_password(zero):
     zero.official.locked = lambda: True
     zero.official.unlock = lambda pw: pw == "hunter22"
     repo = _shelf(zero)
-    doc = _post_run(zero, {"action": "check"})
+    doc = _check(zero)
     assert doc["locked"] is True
     by = dict((c["folder"], c) for c in doc["carts"])
     assert by["snake_py.moy"]["reviewed"] is False
@@ -646,7 +770,7 @@ def test_a_version_the_index_revoked_is_refused_by_the_board(zero):
     repo = _shelf(zero)
     repo.revoke("moymesh", [1])
     zero.net.routes.update(repo.routes())
-    doc = _post_run(zero, {"action": "check"})
+    doc = _check(zero)
     by = dict((c["folder"], c) for c in doc["carts"])
     assert by["moymesh.moy"]["revoked"] == [1]
     doc = _install(zero, repo, "moymesh")
@@ -718,3 +842,113 @@ def test_a_licence_on_a_zero_s_page_is_the_board_s_fetch(page, zero):
     _frames(ws, worker, lambda: app.phase in ("licence", "failed"))
     assert app.phase == "licence" and app._lic_text.startswith("The licence for doom1.wad")
     assert any('"licence"' in (b or "") for _m, b in worker.asked)
+
+
+def test_a_console_with_glass_answers_official_and_installs_into_its_own_store(
+        zero, tmp_path):
+    """A console's webhost (moy_webhost.make_webhost) answers /official as a
+    Zero's does, over the install role its own Get Carts uses: the page it
+    serves lists the shelves and asks it to install, and the console writes
+    its own store and shelf."""
+    from runtime import host_app
+    import moy_webhost
+    ws = host_app.build_workstation(str(tmp_path / "console"))
+    ws.cart_net = zero.net
+    ws.cart_own = OWN
+    host = moy_webhost.make_webhost(ws, ws.carts_root)
+    o = host.official
+    assert isinstance(o, web_addon.OfficialCarts) and "/official" in host._defer()
+    assert o.request("check") == (True, "listed")
+    doc = json.loads(o.answer())
+    assert doc["shelves"][-1] == OWN and doc["own"] == OWN
+    root = ws.carts_root
+    if os.path.exists(root + "/" + HARPOON):
+        shutil.rmtree(root + "/" + HARPOON)
+    assert o.request("install", HARPOON, {"index": OWN, "id": "moybyte.harpoon_pop"})[0]
+    n = 0
+    while o.busy() and n < 10000:
+        o.step(1000)
+        if json.loads(o.answer())["state"] == "asking":
+            assert o.request("agree")[0]
+        n += 1
+    assert json.loads(o.answer())["state"] == "done"
+    assert os.path.exists(root + "/" + HARPOON + "/manifest.json")
+    assert any((c.get("path") or "").endswith(HARPOON) for c in ws.carts.all), \
+        "the console's shelf has it"
+
+
+# -- the release's index mirror (cart_index.index_mirror) ------------------------------
+
+MIRROR = "http://pages.invalid/console/releases/"
+
+
+@pytest.fixture
+def mirrored(zero, monkeypatch):
+    """The release's index mirrored as os.moybyte.com mirrors it, the
+    release's own address its GitHub download's (BASE stands in for both)."""
+    monkeypatch.setattr(ci, "RELEASES", BASE.rsplit("/", 2)[0] + "/")
+    monkeypatch.setattr(ci, "RELEASE_MIRROR", MIRROR)
+    mirror = ci.index_mirror(OWN)
+    assert mirror == MIRROR + "firmware-beta/carts-tdeck.json"
+    return mirror
+
+
+def test_the_board_installs_from_the_mirror_first(zero, mirrored):
+    zero.net.routes[mirrored] = zero.net.routes[OWN]
+    moy_carts.note_removed(zero.root, HARPOON)
+    _post_run(zero, {"action": "install", "folder": HARPOON})
+    assert _call(zero, "POST", {"action": "agree"})[0] == 200
+    _run(zero)
+    assert _call(zero, "GET")[1]["state"] == "done"
+    got = zero.net.opened
+    assert got[0] == mirrored and OWN not in got, "the release's index read once, mirrored"
+    assert got[1].startswith(BASE + "moybyte.harpoon_pop-"), \
+        "its asset resolved against the release"
+
+
+@pytest.mark.parametrize("mirror", ["absent", "stale", "forged"])
+def test_a_mirror_that_cannot_serve_the_entry_hands_the_read_to_the_release(
+        zero, mirrored, mirror):
+    if mirror == "stale":
+        doc = json.loads(ci.split_signed(zero.net.routes[OWN])[0][len(ci.SIG_SCHEME):])
+        doc["carts"] = [c for c in doc["carts"] if c["folder"] != HARPOON]
+        from test_pkg import _sign
+        zero.net.routes[mirrored] = _sign(json.dumps(doc).encode())
+    elif mirror == "forged":
+        zero.net.routes[mirrored] = zero.net.routes[OWN].replace(b"Harpoon", b"Harpoom")
+    moy_carts.note_removed(zero.root, HARPOON)
+    doc = _post_run(zero, {"action": "install", "folder": HARPOON})
+    assert doc["state"] == "asking" and doc["manifest"]["title"] == "Harpoon Pop"
+    assert zero.net.opened[:2] == [mirrored, OWN]
+    assert _call(zero, "POST", {"action": "cancel"})[0] == 200
+
+
+def test_a_zero_s_page_lists_its_release_from_the_mirror(page, zero, mirrored, monkeypatch):
+    """The page reads the release's index from its mirror and checks the
+    signature with the keys the board named, by rsa_check's arithmetic as a
+    page has no kernel; the board fetches nothing and lists nothing."""
+    ws, app, worker, proot, _landed = page
+    monkeypatch.setattr(ci, "_native", lambda: None)
+    worker.readable[mirrored] = zero.net.routes[OWN]
+    zero.net.opened.clear()
+    ws.spine.open_app(app)
+    _frames(ws, worker, lambda: app.phase == "list")
+    rows = dict((r["cart"]["folder"], r["state"]) for r in app.rows)
+    assert rows[HARPOON] == "get" and rows["moybyte.files.moy"] == "installed"
+    assert mirrored in worker.fetched and OWN not in worker.fetched
+    assert ("POST", json.dumps({"action": "check", "index": OWN})) not in worker.asked, \
+        "the board lists not its release"
+    assert OWN not in zero.net.opened and mirrored not in zero.net.opened
+    harpoon, = [r["cart"] for r in app.rows if r["cart"]["folder"] == HARPOON]
+    assert harpoon["index"] == OWN, "an install names the release, which the board reads"
+
+
+def test_a_page_refuses_a_mirror_whose_signature_is_not_the_release_s(
+        page, zero, mirrored, monkeypatch):
+    ws, app, worker, proot, _landed = page
+    monkeypatch.setattr(ci, "_native", lambda: None)
+    worker.readable[mirrored] = zero.net.routes[OWN].replace(b"Harpoon", b"Harpoom")
+    ws.spine.open_app(app)
+    asked = ("POST", json.dumps({"action": "check", "index": OWN}))
+    _frames(ws, worker, lambda: asked in worker.asked)   # the board is asked instead
+    assert mirrored in worker.fetched

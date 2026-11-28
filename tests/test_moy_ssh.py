@@ -14,13 +14,21 @@ alternate screen; an exec that leaves its stdin unread still sends its
 output whole; and a session's every allocation goes when it ends. The
 run (moy_ssh_run.c): `passwd -d` over SSH stops the server once its session
 ends, its tasks report parked only after it, and `passwd x` in the same
-session withdraws that stop.
+session withdraws that stop. A new connection that signs in ends the
+session served, whose terminal reads why, and is served in turn; a wrong
+password or a connection that never signs in ends nothing. While the web
+terminal holds the face, a session reads why and ends with status 1.
 """
 
+import fcntl
 import os
+import re
+import select
 import shutil
 import socket
+import struct
 import subprocess
+import termios
 import time
 
 import pytest
@@ -32,7 +40,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOD = os.path.join(ROOT, "native", "moy_ssh")
 DB = os.path.join(MOD, "dropbear")
 TTY = os.path.join(ROOT, "native", "moy_tty")
-TTY_SOURCES = ("moy_tty.c", "moy_tty_sys.c", "moy_tty_sh.c", "moy_tty_ws.c", "moy_tty_sftp.c")
+TTY_SOURCES = ("moy_tty.c", "moy_tty_sys.c", "moy_tty_sh.c", "moy_tty_ws.c", "moy_tty_live.c",
+               "moy_tty_sftp.c")
 PASSWORD = "moybyte-test"
 SALT = "00112233445566778899aabbccddeeff"
 FILES = "sd/moybyte/files"
@@ -59,7 +68,12 @@ def _cflags():
             "-D_GNU_SOURCE", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0"]
 
 
-def _build(out):
+def _build(out, face=()):
+    """The server (ssh_main), `face` the flags its face's shell (moy_tty_sh.c)
+    adds, and beside it ssh_main_plain: a board's with no
+    toolkit (the Zeros'), the console's palette its own file
+    (moy_sh_palette.c). (Their face's 12 KiB arena is a 32-bit board's:
+    dash's blocks on this 64-bit host need 14.)"""
     cc = shutil.which("cc")
     shell = [o for o in SH._objects(cc, str(out))
              if os.path.basename(o) not in ("sh_main.o", "board_main.o")]
@@ -75,21 +89,39 @@ def _build(out):
         f = list(flags)
         if "/libtomcrypt/" not in src:
             f.remove("-DLTC_SOURCE")
+        if src.endswith("moy_tty_sh.c"):
+            f += list(face)
         procs.append(subprocess.Popen([cc] + f + ["-c", src, "-o", obj]))
         objs.append(obj)
+    palette = str(out / "ssh_palette.o")
+    procs.append(subprocess.Popen([cc, "-c", os.path.join(SH.SH, "moy_sh_palette.c"),
+                                   "-o", palette]))
     assert all(p.wait() == 0 for p in procs)
+    link = [cc] + SH.CFLAGS + ["-Wl,--gc-sections", "-Wl,--wrap=moy_tty_pair", "-Wl,--wrap=send"]
     exe = str(out / "ssh_main")
-    subprocess.run([cc] + SH.CFLAGS + ["-Wl,--gc-sections", "-Wl,--wrap=moy_tty_pair",
-                                       "-Wl,--wrap=send",
-                                       "-o", exe] + objs + shell
+    subprocess.run(link + ["-o", exe] + objs + shell
+                   + [seal_binding.archive(), "-lpthread"], check=True)
+    subprocess.run(link + ["-o", exe + "_plain"] + objs + [palette]
+                   + [o for o in shell if os.path.basename(o) != "moy_ui_tables.o"]
                    + [seal_binding.archive(), "-lpthread"], check=True)
     return exe
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory):
-    out = tmp_path_factory.mktemp("moy_ssh")
-    return out, _build(out)
+def built(tmp_path_factory, once):
+    """A folder of this worker's, and the server, built once a run."""
+    exe = once("moy_ssh", lambda: _build(tmp_path_factory.mktemp("moy_ssh_exe")))
+    return tmp_path_factory.mktemp("moy_ssh"), exe
+
+
+@pytest.fixture(scope="module")
+def straight(tmp_path_factory):
+    """A server whose face shows a full-screen app straight, as a board without
+    PSRAM builds it (native/moy_tty/moy_tty_sh.c's MOY_TTY_STRAIGHT)."""
+    out = tmp_path_factory.mktemp("moy_ssh_straight")
+    h = serve(_build(out, face=["-DMOY_TTY_STRAIGHT=1"]), out / "main")
+    yield h
+    end(h)
 
 
 def serve(exe, out, store="sd/moybyte"):
@@ -107,7 +139,7 @@ def serve(exe, out, store="sd/moybyte"):
     out.mkdir(parents=True, exist_ok=True)
     log = open(out / "server.log", "w+")
     env = dict(os.environ, MOY_SH_ROOT=str(tree), ASAN_OPTIONS="detect_leaks=0")
-    server = subprocess.Popen([exe, str(port), str(system)], stdout=log,
+    server = subprocess.Popen([exe, str(port), str(system)], stdin=subprocess.PIPE, stdout=log,
                               stderr=subprocess.STDOUT, env=env)
     for _ in range(200):
         log.seek(0)
@@ -130,7 +162,27 @@ def serve(exe, out, store="sd/moybyte"):
 def end(h):
     h["server"].kill()
     h["server"].wait()
+    h["server"].stdin.close()
     h["log"].close()
+
+
+def say(h, line, answer, wait=10.0):
+    """`line` to the harness's standard input; its `answer` line, once the
+    log has it. The log is read through a handle of its own: the server
+    writes at the offset of the one it was given."""
+    def log():
+        with open(h["log"].name) as f:
+            return f.read()
+    seen = log().count(answer)
+    h["server"].stdin.write(line.encode() + b"\n")
+    h["server"].stdin.flush()
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        text = log()
+        if text.count(answer) > seen:
+            return text[text.rindex(answer):].split("\n", 1)[0]
+        time.sleep(0.05)
+    raise AssertionError("the harness never answered %r to %r" % (answer, line))
 
 
 @pytest.fixture(scope="module")
@@ -196,9 +248,10 @@ def test_a_session_that_does_not_sign_in_is_refused(harness):
 
 
 def test_a_connection_that_does_not_sign_in_is_closed_within_thirty_seconds(tmp_path):
-    """The server serves one connection at a time, so one that never signs in
-    holds SSH until Dropbear's AUTH_TIMEOUT; the port's options set it, and
-    Dropbear's own default (300 s) must not win."""
+    """The server serves one session at a time and lets one more sign in
+    beside it, so one that never signs in holds its place until Dropbear's
+    AUTH_TIMEOUT; the port's options set it, and Dropbear's own default
+    (300 s) must not win."""
     src = tmp_path / "t.c"
     src.write_text('#include "includes.h"\n')
     flags = [f for f in _cflags() if f != "-DLTC_SOURCE"]
@@ -375,6 +428,73 @@ def terminal(h, chunks):
     return out
 
 
+def sized_terminal(h, cols, rows, chunks):
+    """terminal()'s session from a terminal of `cols` x `rows` (a pty), which
+    the client's pty-req names; the session ends at its `exit`."""
+    master, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    r = subprocess.Popen(["ssh"] + options(h) + [
+        "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
+        "-tt", "moy@127.0.0.1"], env=env_of(h, PASSWORD), stdin=slave, stdout=slave,
+        stderr=slave, start_new_session=True)
+    os.close(slave)
+    out = b""
+
+    def read_for(secs):
+        nonlocal out
+        end = time.monotonic() + secs
+        while time.monotonic() < end:
+            if select.select([master], [], [], 0.05)[0]:
+                try:
+                    out += os.read(master, 65536)
+                except OSError:         # the client has gone: its pty is closed
+                    return
+    try:
+        read_for(1.0)
+        for chunk, wait in chunks:
+            os.write(master, chunk)
+            read_for(wait)
+        r.wait(timeout=20)
+        read_for(0.2)
+    finally:
+        r.kill()
+        os.close(master)
+    return out
+
+
+def beside(out):
+    """neofetch's lines with the SGR left out, and the one that says Board."""
+    shown = re.sub(r"\x1b\[[0-9;]*m", "", out.decode("utf-8", "replace")).split("\r\n")
+    return shown, next(ln for ln in shown if "Board: " in ln)
+
+
+def test_neofetch_draws_moy_in_colour_beside_the_rows_from_44_columns(harness):
+    """Moy is 15 columns, three more to the rows: from 44 columns (the
+    T-Deck's Terminal) he stands beside them, as the client's pty-req sizes
+    the face; on 43 the rows go alone."""
+    out = sized_terminal(harness, 44, 30, [(b"neofetch\r", 1.0), (b"exit\r", 0.5)])
+    shown, board = beside(out)
+    assert board.index("Board: ") == 18 and "\u2588" in board[:15], shown
+    assert b"\x1b[38;2;" in out
+    out = sized_terminal(harness, 43, 30, [(b"neofetch\r", 1.0), (b"exit\r", 0.5)])
+    shown, board = beside(out)
+    assert board.startswith("Board: "), shown
+
+
+def test_without_a_toolkit_neofetch_draws_moy_in_colour_beside_the_rows(built, tmp_path):
+    """The Zeros' build (ssh_main_plain): no toolkit, the palette its own
+    file, so Moy is drawn in the console's colours as on every console."""
+    _out, exe = built
+    h = serve(exe + "_plain", tmp_path)
+    try:
+        out = sized_terminal(h, 80, 30, [(b"neofetch\r", 1.0), (b"exit\r", 0.5)])
+    finally:
+        end(h)
+    shown, board = beside(out)
+    assert board.index("Board: ") == 18 and "\u2588" in board[:15], shown
+    assert b"\x1b[38;2;131;118;156m" in out          # his body, the palette's 13
+
+
 def test_a_terminal_session_is_the_face_s_line_discipline(harness):
     out = terminal(harness, ((b"echo hi\r", 0.4), (b"ech\x7fho abd\r", 0.4),
                              (b"sleep 5\r", 0.4), (b"\x03", 0.4), (b"exit\r", 0.3)))
@@ -488,6 +608,27 @@ def test_top_and_edit_run_on_the_alternate_screen(harness):
     assert out.count(b"\x1b[?1049l") >= 2, out
     assert b"PID" in out or b"pid" in out, out
     assert (harness["system"] / "memo").read_text() == "Xhello\n"
+    # their titles in the palette's accent (base 12), never an ANSI ink
+    assert out.count(b"\x1b[38;2;41;173;255m") >= 2, out
+    assert not re.search(rb"\x1b\[[0-9;]*\b(3[0-7]|9[0-7])m", out), out
+
+
+def test_a_straight_face_shows_its_apps_as_they_write_and_they_save(straight):
+    """Where there is no PSRAM the face keeps no grid (moy_tty_sh.c,
+    MOY_TTY_STRAIGHT): `edit`, `vi` and `top` open on the alternate screen
+    and leave it, each step's writes inside a synchronized update that ends,
+    and what is typed saves."""
+    memo = straight["system"] / "memo"
+    memo.write_text("hello\n")
+    out = terminal(straight, ((b"edit /etc/memo\r", 1.0), (b"X", 0.3), (b"\x13", 0.8),
+                              (b"\x18", 0.5), (b"vi /etc/memo\r", 1.0), (b"A!", 0.3),
+                              (b"\x1b", 0.5), (b":wq\r", 0.8), (b"top\r", 1.5), (b"q", 0.8),
+                              (b"exit\r", 0.5)))
+    assert out.count(b"\x1b[?1049h") == 3 and out.count(b"\x1b[?1049l") == 3, out
+    begun, ended_ = out.count(b"\x1b[?2026h"), out.count(b"\x1b[?2026l")
+    assert begun == ended_ and begun >= 6, out
+    assert b"Xhello" in out and b"PID" in out, out
+    assert memo.read_text() == "Xhello!\n"
 
 
 def ended(h, n, wait=10.0):
@@ -531,6 +672,171 @@ def test_every_session_gives_back_what_it_took(harness):
     s = settled(harness)
     assert int(s["heap_now"]) == held
     assert int(s["session_peak"]) > 0
+
+
+def opened(h):
+    """A `-tt` session left open: its process, stdin still the test's."""
+    p = subprocess.Popen(["ssh"] + options(h) + [
+        "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
+        "-tt", "moy@127.0.0.1"], env=env_of(h, PASSWORD), stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    time.sleep(1.5)
+    assert p.poll() is None, p.communicate()[0]
+    return p
+
+
+TAKEN = b"another session signed in; this one is closing"
+
+
+def test_a_new_sign_in_ends_the_session_served_and_tells_its_terminal_why(harness):
+    n = int(settled(harness)["ended"])
+    held = int(settled(harness)["heap_now"])
+    first = opened(harness)
+    try:
+        r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo second")
+        assert r.returncode == 0, r.stderr
+        assert b"second" in r.stdout
+        out, _ = first.communicate(timeout=10)
+    finally:
+        if first.poll() is None:
+            first.kill()
+    assert TAKEN in out, out
+    ended(harness, n + 2)
+    assert int(settled(harness)["heap_now"]) == held
+
+
+def test_a_wrong_password_or_a_silent_connection_ends_nobody(harness):
+    first = opened(harness)
+    try:
+        r = ssh(harness, "not-it", "moy@127.0.0.1", "echo second")
+        assert r.returncode == 255 and b"Permission denied" in r.stderr
+        with socket.create_connection(("127.0.0.1", harness["port"]), timeout=5) as c:
+            c.recv(64)                  # its banner: the server took it beside the first
+            time.sleep(1.0)
+        assert first.poll() is None
+        first.stdin.write(b"echo still here\r")
+        first.stdin.flush()
+        time.sleep(0.5)
+        first.stdin.write(b"exit\r")
+        first.stdin.flush()
+        out, _ = first.communicate(timeout=10)
+    finally:
+        if first.poll() is None:
+            first.kill()
+    assert b"still here" in out and TAKEN not in out, out
+
+
+def test_the_session_that_took_over_is_taken_over_in_turn(harness):
+    first = opened(harness)
+    second = opened(harness)
+    try:
+        out, _ = first.communicate(timeout=10)
+        assert TAKEN in out, out
+        r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo third")
+        assert r.returncode == 0 and b"third" in r.stdout, r.stderr
+        out, _ = second.communicate(timeout=10)
+        assert TAKEN in out, out
+    finally:
+        for p in (first, second):
+            if p.poll() is None:
+                p.kill()
+
+
+def test_a_takeover_serves_on_the_session_globals_made_at_start(harness):
+    """THE TAKEOVER'S PAIR (native/moy_ssh/moy_ssh.c): a second sign-in runs
+    on the spare pair of session globals the server made at its start, and
+    the pair it retires becomes the spare, so after each takeover the served
+    globals are one of the two kept pairs, never a pair made mid-session (on
+    a board without PSRAM that pair cut the free heap for good)."""
+    seen = set()
+    for _ in range(2):
+        n = int(settled(harness)["ended"])
+        first = opened(harness)
+        try:
+            r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo next")
+            assert r.returncode == 0, r.stderr
+            out, _ = first.communicate(timeout=10)
+        finally:
+            if first.poll() is None:
+                first.kill()
+        assert TAKEN in out, out
+        ended(harness, n + 2)
+        assert ssh(harness, PASSWORD, "moy@127.0.0.1", "true").returncode == 0
+        ended(harness, n + 3)
+        seen.add(settled(harness)["pair"])
+    assert seen == {"0", "1"}, seen
+
+
+BUSY = b"the terminal is open in a browser; close it there and try again"
+
+
+def test_a_face_the_web_terminal_holds_tells_the_ssh_client_why(harness):
+    """One face at a time (native/moy_tty/moy_tty.h): while the browser
+    console's Terminal holds it, an exec and a terminal session each read
+    why on their stderr, a terminal's line ending CR LF, and end with status
+    1, the channel closed; once the page lets it go the next session runs,
+    and the refused ones took nothing."""
+    n = int(settled(harness)["ended"])
+    held = int(settled(harness)["heap_now"])
+    assert say(harness, "web", "WEB ") == "WEB 0"
+    try:
+        r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo in")
+        assert (r.returncode, r.stdout, r.stderr) == (1, b"", BUSY + b"\n"), r
+        r = ssh(harness, PASSWORD, "-tt", "moy@127.0.0.1")
+        assert (r.returncode, r.stdout, r.stderr) == (1, b"", BUSY + b"\r\n"), r
+    finally:
+        assert say(harness, "noweb", "NOWEB") == "NOWEB"
+    r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo in")
+    assert (r.returncode, r.stdout) == (0, b"in\n"), r
+    ended(harness, n + 3)
+    assert int(settled(harness)["heap_now"]) == held
+
+
+def _spilling(h):
+    """A `-tt` session whose pipe has gone on in a file of the store
+    (native/moy_sh/moy_sh_sys.c's SPILL, past the 4 KB of memory the shell's
+    harness builds it with), its writer asleep; and the folder the spill is
+    in."""
+    files = h["system"].parent / "files"
+    (files / "z").write_bytes(b"0123456789abcde\n" * 4096)
+    pipes = h["system"] / "pipes"
+    p = opened(h)
+    p.stdin.write(b"{ cat z; sleep 30; } | wc -c\r")
+    p.stdin.flush()
+    deadline = time.time() + 10
+    while time.time() < deadline and not (pipes.is_dir() and any(pipes.iterdir())):
+        time.sleep(0.05)
+    if not (pipes.is_dir() and any(pipes.iterdir())):
+        p.kill()
+        raise AssertionError("no spill: %r" % p.communicate()[0])
+    return p, pipes
+
+
+def _gone(path, wait=10.0):
+    deadline = time.time() + wait
+    while time.time() < deadline and path.exists():
+        time.sleep(0.05)
+    return not path.exists()
+
+
+def test_a_spill_goes_when_its_session_is_closed_or_taken_over(harness):
+    n = int(settled(harness)["ended"])
+    first, pipes = _spilling(harness)
+    try:
+        r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo second")
+        assert r.returncode == 0 and b"second" in r.stdout, r.stderr
+        out, _ = first.communicate(timeout=10)
+        assert TAKEN in out, out
+    finally:
+        if first.poll() is None:
+            first.kill()
+    ended(harness, n + 2)
+    assert _gone(pipes)
+    first, pipes = _spilling(harness)
+    first.kill()
+    first.wait()
+    ended(harness, n + 3)
+    assert _gone(pipes)
 
 
 def refused(h, wait=3.0):

@@ -1,0 +1,58 @@
+{
+ "surface": "wifi_popover",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "963c1b1bd",
+ "script": [
+  "k:down",
+  "k:a",
+  "f:2",
+  "k:down",
+  "k:a",
+  "t:abc",
+  "enter",
+  "f:2",
+  "back"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "78fa5429f15a61a7ded62ea781fe8093c1a31fd1edd63788166113b31af26b94"
+  ],
+  [
+   "k:down",
+   "c91db782344fc84da418041e691862cf444ec6b24864aa7b7ffe48e3edfe7992"
+  ],
+  [
+   "k:a",
+   "5fb0da25daf5f35b030ff362c992706c5b215733d8b84165ba60f784b3b89131"
+  ],
+  [
+   "f:2",
+   "5fb0da25daf5f35b030ff362c992706c5b215733d8b84165ba60f784b3b89131"
+  ],
+  [
+   "k:down",
+   "ed16b949a2775aefaba17102779424d329700acbc121d3d06fe49e4604ff29dd"
+  ],
+  [
+   "k:a",
+   "f2e7ff0a5d3e1d0e7fb265f853351bc3fc7f3833be36cc1d2fed12697caeda62"
+  ],
+  [
+   "t:abc",
+   "ecee45741ba20c030b3fe41cace0577b4ce4d6a09ed75219c925f70be1b1b533"
+  ],
+  [
+   "enter",
+   "9573a0b9d2d772f526db176c945948e8a55e218bdd2409d87155a18625f65919"
+  ],
+  [
+   "f:2",
+   "9573a0b9d2d772f526db176c945948e8a55e218bdd2409d87155a18625f65919"
+  ],
+  [
+   "back",
+   "8b93a9888b2af82937c425449c9b31ef25f576aac863c461b7b664476063001a"
+  ]
+ ]
+}

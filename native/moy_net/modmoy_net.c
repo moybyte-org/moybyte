@@ -18,6 +18,7 @@
 #include "moy_seal.h"
 #include "moy_ota.h"
 #include "moy_page.h"
+#include "moy_route.h"
 
 #pragma weak moy_c6_version
 
@@ -243,7 +244,15 @@ static MP_DEFINE_CONST_FUN_OBJ_3(mod_wifi_remember_obj, mod_wifi_remember);
 
 #if defined(MOY_NET_LINK) && MOY_NET_LINK
 
+#ifdef ESP_PLATFORM
 #include "esp_wifi.h"
+#else
+// The ESP-IDF's wifi_phy_rate_t values the page's link forwards to its
+// board's radio (moy_link_web.c).
+#define WIFI_PHY_RATE_12M 0x0A
+#define WIFI_PHY_RATE_24M 0x09
+#define WIFI_PHY_RATE_54M 0x0C
+#endif
 #include "moy_link.h"
 
 // moy_net.Link: the radio link's face for a VM, the subset of the port's
@@ -402,6 +411,174 @@ static MP_DEFINE_CONST_DICT(link_locals, link_locals_table);
 MP_DEFINE_CONST_OBJ_TYPE(moy_net_link_type, MP_QSTR_Link, MP_TYPE_FLAG_NONE,
                          make_new, link_make_new, locals_dict, &link_locals);
 
+#if defined(MOY_NET_LIVE) && MOY_NET_LIVE
+#include "moy_live.h"
+// live_stats() -> (sessions, busy, up, down, air_out, air_in, refused,
+// echoes, live, radio, devs, dev_calls, dev_writes, dev_pushes, hints, reqs,
+// msgs_up, msgs_down, and the sockets that ended each way: page, idle, send,
+// cut, err): the
+// live socket's figures (moy_live.h), which a
+// Zero's `mem` and its bench read. The name is also what links the bridge
+// into the image: the webhost reaches it weakly.
+static mp_obj_t mod_live_stats(void) {
+    moy_live_stats_t l;
+    moy_live_stats(&l);
+    uint32_t v[23] = {l.sessions, l.busy, l.up, l.down, l.air_out, l.air_in, l.refused,
+                      l.echoes, l.live, l.radio, l.devs, l.dev_calls, l.dev_writes,
+                      l.dev_pushes, l.hints, l.reqs, l.msgs_up, l.msgs_down,
+                      l.ends[MOY_LIVE_END_PAGE], l.ends[MOY_LIVE_END_IDLE],
+                      l.ends[MOY_LIVE_END_SEND], l.ends[MOY_LIVE_END_CUT],
+                      l.ends[MOY_LIVE_END_ERR]};
+    mp_obj_t t[23];
+    for (int i = 0; i < 23; i++) {
+        t[i] = mp_obj_new_int_from_uint(v[i]);
+    }
+    return mp_obj_new_tuple(23, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_stats_obj, mod_live_stats);
+
+// live_hint(topics): the page told at the socket's next pass that what those
+// topics' routes read changed (moy_live.c, THE HINTS): 'w' /wifi, 'u'
+// /update, 'o' /official, 's' the store.
+static mp_obj_t mod_live_hint(mp_obj_t topics) {
+    moy_live_hint(mp_obj_str_get_str(topics));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_hint_obj, mod_live_hint);
+
+// live_mine(on): the store's changes made between on (1) and off (0) are the
+// live socket's page's own, no news to it (moy_live_store_mine).
+static mp_obj_t mod_live_mine(mp_obj_t on) {
+    moy_live_store_mine(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_mine_obj, mod_live_mine);
+
+// live_serve(app, on): app `app`'s service runs on this board, its page's
+// windows served over the live socket's channel 'm' (on), or no longer
+// (moy_live_svc_serve). Where the image runs services (native/moycore's
+// moycore_svc.h): the board half links with it.
+#if defined(__has_include) && __has_include("moycore_svc.h")
+#define LIVE_SERVE 1
+static mp_obj_t mod_live_serve(mp_obj_t app, mp_obj_t on) {
+    const moy_spine_kernel_t *k = moy_spine_kernel(NULL);
+    moy_svc_prefs_rows(k != NULL ? k->settings : NULL);
+    moy_live_svc_serve(mp_obj_str_get_str(app), mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_live_serve_obj, mod_live_serve);
+#endif
+#endif
+
+#if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE
+// The page's link over the live socket (moy_link_web.c), as the worker moves
+// it between frames (firmware/web_runner/web_boot.py's live_*):
+//   live_take() -> bytes          the plaintexts queued, each behind its length
+//   live_give(plaintext)          one the board sent on the link channel
+//   live_open(on)                 the socket opened or closed
+//   live_info() -> (open, held, board_up, state, err, ch, mac, sent, refused,
+//                   rx, drops, opens)
+static mp_obj_t mod_live_take(void) {
+    static uint8_t buf[8192];
+    size_t n = moy_link_web_take(buf, sizeof buf);
+    return n ? mp_obj_new_bytes(buf, n) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_take_obj, mod_live_take);
+
+static mp_obj_t mod_live_give(mp_obj_t data) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(data, &b, MP_BUFFER_READ);
+    moy_link_web_give(b.buf, b.len);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_give_obj, mod_live_give);
+
+static mp_obj_t mod_live_open(mp_obj_t on) {
+    moy_link_web_open(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_open_obj, mod_live_open);
+
+static mp_obj_t mod_live_info(void) {
+    moy_link_web_info_t i;
+    moy_link_web_info(&i);
+    mp_obj_t t[12] = {mp_obj_new_bool(i.open), mp_obj_new_bool(i.held),
+                      mp_obj_new_bool(i.board_up), mp_obj_new_bool(i.state),
+                      MP_OBJ_NEW_SMALL_INT(i.err), MP_OBJ_NEW_SMALL_INT(i.ch),
+                      mp_obj_new_bytes(i.mac, 6), mp_obj_new_int_from_uint(i.sent),
+                      mp_obj_new_int_from_uint(i.refused), mp_obj_new_int_from_uint(i.rx),
+                      mp_obj_new_int_from_uint(i.drops), mp_obj_new_int_from_uint(i.opens)};
+    return mp_obj_new_tuple(12, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_info_obj, mod_live_info);
+
+// The device channel's page half (moy_dev_web.c):
+//   live_kinds(spec)              the kinds the /live probe named
+//   live_devs() -> (kinds, rows, opens, up, down, records, events, dropped, timed,
+//                   rtt_min, rtt_max, rtt_sum, rtt_last): rtt in microseconds
+static mp_obj_t mod_live_kinds(mp_obj_t spec) {
+    size_t n;
+    const char *s = mp_obj_str_get_data(spec, &n);
+    moy_dev_web_kinds(s, n);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_kinds_obj, mod_live_kinds);
+
+static mp_obj_t mod_live_devs(void) {
+    moy_dev_web_info_t i;
+    moy_dev_web_info(&i);
+    uint32_t v[13] = {i.kinds, i.rows, i.opens, i.up, i.down, i.records, i.events, i.dropped,
+                      i.timed, i.rtt_min, i.rtt_max, i.rtt_sum, i.rtt_last};
+    mp_obj_t t[13];
+    for (int k = 0; k < 13; k++) {
+        t[k] = mp_obj_new_int_from_uint(v[k]);
+    }
+    return mp_obj_new_tuple(13, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_devs_obj, mod_live_devs);
+
+// live_served() -> str: the apps whose services run on the page's board, ','
+// between, as its 'H' said; "" while the socket is shut (moy_svc_web.c).
+static mp_obj_t mod_live_served(void) {
+    char apps[256];
+    size_t n = moy_svc_web_served(apps, sizeof apps);
+    return mp_obj_new_str(apps, n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_served_obj, mod_live_served);
+
+// live_msgs() -> (apps, up, down, dropped, rows sent, rows taken): the
+// stand-ins open, the apps' messages sent up and taken down, those dropped,
+// and their prefs rows each way (moy_svc_web.c, moy_svc_prefs.c).
+static mp_obj_t mod_live_msgs(void) {
+    uint32_t v[6];
+    moy_svc_web_stats(&v[0], &v[1], &v[2], &v[3]);
+    moy_svc_prefs_stats(&v[4], &v[5]);
+    mp_obj_t t[6];
+    for (int i = 0; i < 6; i++) {
+        t[i] = mp_obj_new_int_from_uint(v[i]);
+    }
+    return mp_obj_new_tuple(6, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_live_msgs_obj, mod_live_msgs);
+
+// live_budget(rows) -> (kib, free_kib) | None: the board's budget for its
+// apps' services, as its 'H' said, None where it names none (moy_svc_web.c).
+// `rows` is the console's Settings (moy_spine), whose rows are the page's
+// end of the served apps' prefs (moy_svc_prefs.c).
+moy_settings_t *moy_spine_settings_of(mp_obj_t o);
+
+static mp_obj_t mod_live_budget(mp_obj_t rows) {
+    moy_svc_prefs_rows(moy_spine_settings_of(rows));
+    uint32_t kib, free_kib;
+    if (!moy_svc_web_budget(&kib, &free_kib)) {
+        return mp_const_none;
+    }
+    mp_obj_t t[2] = {mp_obj_new_int_from_uint(kib), mp_obj_new_int_from_uint(free_kib)};
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_live_budget_obj, mod_live_budget);
+#endif
+
 #endif
 
 
@@ -510,11 +687,11 @@ static mp_obj_t mod_wifi_mac(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_wifi_mac_obj, mod_wifi_mac);
 
-static mp_obj_t mod_wifi_ps(size_t n_args, const mp_obj_t *args) {
-    int v = moy_wifi_ps(n_args > 0 ? (int)mp_obj_get_int(args[0]) : -1);
+static mp_obj_t mod_wifi_ps(void) {
+    int v = moy_wifi_ps();
     return v < 0 ? mp_const_none : MP_OBJ_NEW_SMALL_INT(v);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_wifi_ps_obj, 0, 1, mod_wifi_ps);
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_wifi_ps_obj, mod_wifi_ps);
 
 #endif
 
@@ -752,6 +929,19 @@ static mp_obj_t mod_web_auth(mp_obj_t system) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_web_auth_obj, mod_web_auth);
 
+// web_claim(fresh=False) -> the board's claim (32 hex digits), "" once a
+// password is set; fresh: a new one, which may replace a password.
+static mp_obj_t mod_web_claim(size_t n_args, const mp_obj_t *args) {
+    char c[33];
+    if (n_args > 0 && mp_obj_is_true(args[0])) {
+        moy_web_claim_new(c);
+    } else {
+        moy_web_claim(c);
+    }
+    return mp_obj_new_str(c, strlen(c));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_web_claim_obj, 0, 1, mod_web_claim);
+
 // web_keys() -> [(kid, created, seen, name)], the paired browsers.
 static mp_obj_t mod_web_keys(void) {
     char *b = m_new(char, 2048);
@@ -810,6 +1000,12 @@ static mp_obj_t mod_web_take(void) {
     return mp_obj_new_tuple(3, o);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_web_take_obj, mod_web_take);
+
+// web_live_asked() -> whether the request taken is the live socket's page's.
+static mp_obj_t mod_web_live_asked(void) {
+    return mp_obj_new_bool(moy_web_live_asked());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_web_live_asked_obj, mod_web_live_asked);
 
 // web_pack(root, kinds[, bytes]) -> the store under `root` as the pull's JSON
 // text, every file as bytes where `bytes` is true.
@@ -902,6 +1098,24 @@ static mp_obj_t mod_ota_verify(size_t n_args, const mp_obj_t *args) {
     return mp_obj_new_bool(ok);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_verify_obj, 2, 3, mod_ota_verify);
+
+// ota_verify_digest(digest, sig_hex, keys=None) -> whether a key signed the
+// payload whose SHA-256 is `digest`.
+static mp_obj_t mod_ota_verify_digest(size_t n_args, const mp_obj_t *args) {
+    mp_buffer_info_t d;
+    mp_get_buffer_raise(args[0], &d, MP_BUFFER_READ);
+    if (d.len != 32 || args[1] == mp_const_none || !mp_obj_is_str(args[1])) {
+        return mp_const_false;
+    }
+    moy_ota_key_t *keys = m_new(moy_ota_key_t, KEYS_MAX);
+    int nk = keys_of(n_args > 2 ? args[2] : mp_const_none, keys, KEYS_MAX);
+    size_t sn;
+    const char *s = mp_obj_str_get_data(args[1], &sn);
+    int ok = nk == 0 ? 0 : moy_ota_verify_digest(d.buf, s, sn, nk < 0 ? NULL : keys, nk);
+    m_del(moy_ota_key_t, keys, KEYS_MAX);
+    return mp_obj_new_bool(ok);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_verify_digest_obj, 2, 3, mod_ota_verify_digest);
 
 // ota_judge(text, board, require_sig, keys=None) -> None, or why it is refused.
 static mp_obj_t mod_ota_judge(size_t n_args, const mp_obj_t *args) {
@@ -1011,11 +1225,17 @@ static mp_obj_t mod_ota_c6_version(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_c6_version_obj, mod_ota_c6_version);
 
-// http_open(url, agent) -> (handle, status, content_length); OSError(errno).
-static mp_obj_t mod_http_open(mp_obj_t url, mp_obj_t agent) {
+// http_open(url, agent, start=None, n=None) -> (handle, status, content_length);
+// OSError(errno). With `start` and `n`, the `n` bytes from `start` asked for
+// (moy_httpc_open_range): 206 when the server honours it.
+static mp_obj_t mod_http_open(size_t n_args, const mp_obj_t *args) {
     int status = 0;
     uint32_t clen = 0;
-    int h = moy_httpc_open(mp_obj_str_get_str(url), mp_obj_str_get_str(agent), &status, &clen);
+    const char *url = mp_obj_str_get_str(args[0]), *agent = mp_obj_str_get_str(args[1]);
+    int h = n_args > 3 && args[2] != mp_const_none
+            ? moy_httpc_open_range(url, agent, (uint32_t)mp_obj_get_int_truncated(args[2]),
+                                   (uint32_t)mp_obj_get_int_truncated(args[3]), &status, &clen)
+            : moy_httpc_open(url, agent, &status, &clen);
     if (h < 0) {
         mp_raise_OSError(-h);
     }
@@ -1023,7 +1243,7 @@ static mp_obj_t mod_http_open(mp_obj_t url, mp_obj_t agent) {
                      mp_obj_new_int_from_uint(clen)};
     return mp_obj_new_tuple(3, o);
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(mod_http_open_obj, mod_http_open);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_http_open_obj, 2, 4, mod_http_open);
 
 static mp_obj_t mod_http_readinto(mp_obj_t h, mp_obj_t buf) {
     mp_buffer_info_t b;
@@ -1070,9 +1290,11 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_wifi_remember), MP_ROM_PTR(&mod_wifi_remember_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_start), MP_ROM_PTR(&mod_web_start_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_auth), MP_ROM_PTR(&mod_web_auth_obj)},
+    {MP_ROM_QSTR(MP_QSTR_web_claim), MP_ROM_PTR(&mod_web_claim_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_keys), MP_ROM_PTR(&mod_web_keys_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_shelf), MP_ROM_PTR(&mod_web_shelf_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_take), MP_ROM_PTR(&mod_web_take_obj)},
+    {MP_ROM_QSTR(MP_QSTR_web_live_asked), MP_ROM_PTR(&mod_web_live_asked_obj)},
     {MP_ROM_QSTR(MP_QSTR_web_pack), MP_ROM_PTR(&mod_web_pack_obj)},
     {MP_ROM_QSTR(MP_QSTR_wc_on), MP_ROM_PTR(&mod_wc_on_obj)},
     {MP_ROM_QSTR(MP_QSTR_wc_state), MP_ROM_PTR(&mod_wc_state_obj)},
@@ -1082,6 +1304,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_wc_url), MP_ROM_PTR(&mod_wc_url_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_keys), MP_ROM_PTR(&mod_ota_keys_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_verify), MP_ROM_PTR(&mod_ota_verify_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_verify_digest), MP_ROM_PTR(&mod_ota_verify_digest_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_judge), MP_ROM_PTR(&mod_ota_judge_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical), MP_ROM_PTR(&mod_ota_canonical_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_c6), MP_ROM_PTR(&mod_ota_canonical_c6_obj)},
@@ -1110,7 +1333,27 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     #if defined(MOY_NET_LINK) && MOY_NET_LINK
     {MP_ROM_QSTR(MP_QSTR_Link), MP_ROM_PTR(&moy_net_link_type)},
     {MP_ROM_QSTR(MP_QSTR_RATE_54M), MP_ROM_INT(WIFI_PHY_RATE_54M)},
+    {MP_ROM_QSTR(MP_QSTR_RATE_24M), MP_ROM_INT(WIFI_PHY_RATE_24M)},
     {MP_ROM_QSTR(MP_QSTR_RATE_12M), MP_ROM_INT(WIFI_PHY_RATE_12M)},
+    #if defined(MOY_NET_LIVE) && MOY_NET_LIVE
+    {MP_ROM_QSTR(MP_QSTR_live_stats), MP_ROM_PTR(&mod_live_stats_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_hint), MP_ROM_PTR(&mod_live_hint_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_mine), MP_ROM_PTR(&mod_live_mine_obj)},
+    #ifdef LIVE_SERVE
+    {MP_ROM_QSTR(MP_QSTR_live_serve), MP_ROM_PTR(&mod_live_serve_obj)},
+    #endif
+    #endif
+    #if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE
+    {MP_ROM_QSTR(MP_QSTR_live_take), MP_ROM_PTR(&mod_live_take_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_give), MP_ROM_PTR(&mod_live_give_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_open), MP_ROM_PTR(&mod_live_open_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_info), MP_ROM_PTR(&mod_live_info_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_kinds), MP_ROM_PTR(&mod_live_kinds_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_devs), MP_ROM_PTR(&mod_live_devs_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_served), MP_ROM_PTR(&mod_live_served_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_msgs), MP_ROM_PTR(&mod_live_msgs_obj)},
+    {MP_ROM_QSTR(MP_QSTR_live_budget), MP_ROM_PTR(&mod_live_budget_obj)},
+    #endif
     #endif
 };
 static MP_DEFINE_CONST_DICT(moy_net_globals, moy_net_globals_table);

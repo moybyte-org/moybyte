@@ -1,0 +1,53 @@
+{
+ "surface": "achievements",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "af15544f7",
+ "script": [
+  "k:right",
+  "k:a",
+  "back",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:a",
+  "back"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "d9281fc271c8129215cbcce3132a2bdc97d11be84a149c440b3afef9eb49936b"
+  ],
+  [
+   "k:right",
+   "19e0c4923ef79ee18ae8aa2e414c08370c2d4b60ae80a7fd127e3c1e23c566e1"
+  ],
+  [
+   "k:a",
+   "fe15d3a43aab77941ca6ac986323d3f6f50ef379326f34a8ed70e2dc103594da"
+  ],
+  [
+   "back",
+   "19e0c4923ef79ee18ae8aa2e414c08370c2d4b60ae80a7fd127e3c1e23c566e1"
+  ],
+  [
+   "k:down",
+   "e10a909a9de02b361e7504d3b435ac113150f071649e92e06b333c49f9bd0cea"
+  ],
+  [
+   "k:down",
+   "6e74ea2d1304ea09ade72fb7d3cc6880b0d71359d86a6cbfedbeada3c3a12856"
+  ],
+  [
+   "k:down",
+   "9d83f0c5ba9ebb62630bb65e27310cfbd8607c6726672b31d02ab15552e1bedb"
+  ],
+  [
+   "k:a",
+   "aa94a5a7cc7ea05014c80e7b7d13cf93d0bd28bd4fa55a46c17eb4b962dd7c3a"
+  ],
+  [
+   "back",
+   "6b7c454705dab1e123ad15278d7115b9a37e6d8ce2d6e55a8906329bc94b3aeb"
+  ]
+ ]
+}

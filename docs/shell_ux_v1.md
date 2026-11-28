@@ -48,6 +48,19 @@ presentation; CLAUDE.md lists the boards:
 | browser | `firmware/web_runner/` | the handheld's or the desk's arrangement, whichever fits the viewport |
 | headless | `xiao_zero` | no screen (#41) |
 
+The screen settles what a desktop board shows (`runtime/toolkit/layout_base.py`):
+its room is its glass pixels over the font scale. A room of at least 1024×600, the smallest glass the desk is designed for (the 2026-10 look's
+DESIGN.md, "The sizes"), gets windows; a smaller one gets the handheld's
+presentation, full-screen pages at that scale, as a 1024×600 glass does at
+font scale 2 (owner, 2026-11-24). Settings' Text size offers a scale only where
+the glass over the render scale and that font scale still holds the handheld's
+320×240: the T-Deck and a 480×320 glass
+offer one size and hide the row, a 1024×600 offers Normal and Large, and a
+1280×800 Larger too. The tier follows the scale live: the frame after a
+change of text size that crosses the line is drawn on the other tier, Settings
+open on its Text size row (`Workstation.place_tier`), as a boot at that scale
+draws it.
+
 No tier has its own shell logic. This is the existing host == device discipline
 plus the #39 responsive-layout discipline, extended one level up: not just "the
 same pixels reflow," but "the same *apps* present differently." A kid who learns
@@ -151,6 +164,14 @@ home), and the Editor, from Make or CHANGE, is a desk window
 keyboard — is the way back to the desk, its windows where they were. The Player tier only ever gets the
 home; its desktop story is the web view.)*
 
+*(Status 2026-11-25 — ALT+TAB: on the desk, Alt+Tab brings the window behind
+the focused one forward and Alt+Shift+Tab walks back; while Alt stays down
+each Tab walks on through the order the walk began with, a minimised window
+shown on its way, and Alt's release ends the walk
+(`ConsoleInput._alt_tab`, `WindowedWM.cycle`). Any keyboard with an Alt has
+it; a browser page has it only in its own fullscreen, whose keyboard lock
+takes the chord from the OS (§9a).)*
+
 *(Status 2026-07-31 — PLAY INTENT, #178: `run(cart)` stays one verb, but the
 windowed tier reads WHY it was called to pick the playtest window's default
 size. A **PLAY from the Editor is a dev action** — the window opens at **2× of
@@ -198,8 +219,9 @@ door — no setting, no mode:
 - **Scrolling is KINETIC** (#113, 2026-07-22): a fast release FLINGS the row,
   which coasts with friction and hard-stops at the ends; a slow or held release
   is a plain stop, and a touch mid-coast CATCHES it (that catching tap never
-  activates a card). The physics lives in the shared `ui.ScrollRegion`, so the
-  grid and the icons fling identically; a scroll, fling or step frame is the
+  activates a card). The physics lives in the engine's scroll
+  (`moy_ui_scroll_t`), so the carousel, the grid and the icons fling
+  identically; a scroll, fling or step frame is the
   band's alone (`home_band._band_frame`): the backdrop goes back under
   the band and the band draws as the engine's table of parts
   (`Launcher.band_pass`), with the hint strip where a step moved focus.
@@ -441,7 +463,7 @@ cart ever reads it. It is the `start` button (`Workstation.system_key`,
 | a BLE or USB keyboard | its GUI key tapped (the simulator's Super, Cmd or Meta): it acts on its release, and only when no other key went down while it was held, so Super leads chords (`native/moy_input/moy_input.h`'s key events, 2026-10-21) |
 | the T-Deck's keyboard | **Mic**: d0 bit 6 of the raw matrix, and in the C3's ASCII mode (which sends no byte for a bare Mic) Shift+Mic (`firmware/lilygo_t_deck_plus_mainline/README.md`); inside a text field being typed into, Mic is the field's Cancel instead (owner call 2026-10-18: K types a letter there, and Mic never types), an app's `ui.field` while it has an edit in progress (`InputPolicy.cancel`, which asks the surface holding the keys: `AppFace.cancel` for a cart, a shell app's AppHost, Settings' Name and Wi-Fi password) |
 | a gamepad | Start |
-| the browser page | a Meta tap (on a Mac Cmd is Ctrl, so there it is the page's ☰ and Esc), the page's ☰, and Esc during play (a page rarely sees Super) |
+| the browser page | a lone Alt tap, which its hints name (2026-11-25: the OS takes Super before a page sees it, and no OS or cart takes a bare Alt; `firmware/web_runner/page_core.html`), a Meta tap where the page sees one (on a Mac Cmd is Ctrl), the page's ☰, and Esc during play. In a fullscreen the page asked for (the system menu's Full screen; F11 is the console's full key), it locks Super, Esc, Alt and Tab with the Keyboard Lock API where the browser has it (Chromium), so Super reaches the console, Esc the Terminal and Alt+Tab the desk's windows; a Mac's OS keeps Cmd+Tab and its Cmd is Ctrl here |
 | touch | the bar's Moy button, where a bar shows |
 
 A tap over a fullscreen game opens the **pause menu**; anywhere else it opens the

@@ -12,7 +12,7 @@ what it uses; apps lease the rest.** Every resource is one of:
 
 | class | meaning | T-Deck examples |
 |---|---|---|
-| `os` | the OS drives it for itself | SPI2 (panel, SD **and the SX1262's CS 9, MISO 38**: `firmware/lilygo_t_deck_plus_mainline/native/moy_lcd/modmoy_lcd.c`), I2C0 (keyboard, touch), the trackball, the speaker, the power rail |
+| `os` | the OS drives it for itself | SPI2 (panel, SD **and the SX1262's CS 9, MISO 38**: `native/moy_lcd/modmoy_lcd.c`), I2C0 (keyboard, touch), the trackball, the speaker, the power rail |
 | `class` | the OS drives it and exposes a **device API** | the ES7210 mic, the LoRa radio (raw packets and LoRaWAN), the GPS on UART0, battery, brightness |
 | `lease` | handed raw to one process at a time | none on the T-Deck, whose every pad is wired; a P4's free pins |
 | `never` | present, off limits, with the reason | strapping, PSRAM and USB pins |
@@ -39,7 +39,7 @@ security model").
    the simulator stands in. In demand order: `battery`, `brightness`,
    `alarms`, `mic` (with a recording indicator in kernel chrome), `http`
    (#133), `media` (§3), `gps`, `lora`, `ble`, USB host classes (#83),
-   `midi` over any transport, `camera`. **LoRa on the T-Deck is device-API
+   `midi` over any transport, `camera`, `leds`. **LoRa on the T-Deck is device-API
    only (owner, 2026-11-03)**, its one radio being on the OS's SPI2, and the
    API offers both **raw LoRa packets** (send and receive with RSSI and SNR:
    the mesh case, since a Meshtastic-style mesh is not LoRaWAN) and
@@ -212,7 +212,7 @@ handle, the media service -- and a VM stop keeps the rows; the station's address
 table's ring source `radio`, beside BLE's host (`between_apps.md` §4). The
 faces' events are NET, LORA, BLE, USB and
 MIDI records on each driver's ring source, which a face's `on(fn)` or `on_done` wakes its process
-on. A compiled program and a Lua program hold `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera` and `media` by handle
+on. A compiled program and a Lua program hold `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media` and `leds` by handle
 through the same rows as its leases (above): an `http` handle a GET whose
 body it reads in chunks (`cfg` `url=... cap=N`, or `window=N` for a body of
 any length), a `lora` handle the radio's raw packets and LoRaWAN's join,
@@ -297,6 +297,11 @@ is its run grant's, `moy_app_grant_folder`).
   `camera` rows name the socket), so no image carries a driver and
   `moybyte.camera` is `None` on every board. The driver's module,
   `moy_camera`, is the host's stand-in alone (`runtime/host/moy_camera.py`).
+- **`leds`** (`runtime/system/dev_leds.py` over `native/moy_leds/moy_leds.h`):
+  a board's RGB LEDs, the CoreS3's Faces Bottom3 bar, through the board's
+  two weak hooks (a count and a frame shown); one holder, dark at its close
+  and its end. `moybyte.leds` is `None` on a board with none; the host's
+  stand-in is `moy_leds.sim(n)`.
 
 The host's stand-ins are `runtime/host/mic_sim.py`, `lora_sim.py` (with a
 LoRaWAN network server written apart from the C), `gatt_sim.py`,
@@ -461,7 +466,8 @@ stream is copied as it is, its channels kept; on the T-Deck it is mixed down
 to mono), and the mix pulls it as its
 **background stream** (`moy_aud_bg`, `native/moy_audio/moy_aud.h`), at a
 quarter of its level while the focused session sounds (**ducked**). On a
-board a task on core 0 below the flush priority (`MOY_MEDIA_PRIO`) reads the
+board a task on core 0 below the flush priority and above the bulk work
+beside it, the http worker's TLS among it (`MOY_MEDIA_PRIO`), reads the
 connection and decodes, on a 24 KiB PSRAM stack (a frame's decode takes 16.7
 KB) that never runs a flash operation. **A file is the C's from end to end**
 (owner, #246 review 2026-11-07: one path for the Music app, the shell's

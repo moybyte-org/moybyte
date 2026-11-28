@@ -8,6 +8,7 @@
 #   Bus                          a machine.I2C-shaped fake as the drivers' C bus
 #   KbdDriver                    the T-Deck keyboard's C driver over a Bus
 #   TouchDriver                  a touch controller's C driver over a Bus
+#   Pad3Driver                   the Faces Gamepad3's C driver over a Bus
 #   HeldPoint                    the no-news contract on its own
 #   map_point                    a raw point onto the glass
 #   HidMachine                   the BLE keyboard central's machine over a fake stack
@@ -26,8 +27,10 @@ rest are runtime/host/moy_input_face.py's, generated.
                    own names after it; HOST_NAMES is the host's prefix of it
   InputTable       the merged input every surface reads, and the masks: all
                    sixteen names. HostInputTable is the same table over
-                   HOST_NAMES, the eight a keyboard, a mouse and the browser
-                   can press; a name outside a table's names is refused
+                   HOST_NAMES, the eight the simulator's keyboard and mouse
+                   can press (the browser's is InputTable: a gamepad at the
+                   page presses all sixteen); a name outside a table's names
+                   is refused
   InputSource      one producer's held set and key, a row of kind SRC
   Pointer          a screen-space cursor: trackball-relative, touch-absolute
   pointer_state    the pointer a CART sees, one answer for every tier
@@ -127,6 +130,9 @@ _SIGS = (
     ("moy_input_set_repeat", [_P, _I32, _I32], None),
     ("moy_input_get_repeat", [_P, ctypes.POINTER(_I32), ctypes.POINTER(_I32)], None),
     ("moy_input_add_steps", [_P, _U8, _U32], _I),
+    ("moy_input_add_key_repeats", [_P, _I32, _U32], _I),
+    ("moy_input_set_own_repeat", [_P, _U32, _B], _I),
+    ("moy_input_own_repeat", [_P, _U32], _B),
     ("moy_input_repeats", [_P, _U8], _U32),
     ("moy_input_rep_word", [_P], _U32),
     ("moy_input_key_repeats", [_P, ctypes.POINTER(_I32)], _U32),
@@ -201,7 +207,7 @@ _LIB = [None]
 
 # This module's share of the host's one library (runtime/host/host_native.py).
 PART = native_build.Part("input", ("moy_input.h", "moy_event.h", "moy_htab.h", "moy_touch.h", "moy_drivers.h",
-                                   "moy_hid.h", "moy_touch.c", "moy_kbd.c", "moy_touchdev.c",
+                                   "moy_hid.h", "moy_touch.c", "moy_kbd.c", "moy_touchdev.c", "moy_pad3.c",
                                    "moy_hid.c"), (_INPUT, _SPINE), shim=_SHIM)
 
 
@@ -305,6 +311,19 @@ class InputSource:
         """The key this source holds down for typing (a key event, 0 none):
         the table repeats it into `key_repeats`, and no cart reads it."""
         _check(_lib().moy_input_set_typing(self.state._t, self.h, int(value or 0)), "typing")
+
+    @property
+    def own_repeat(self):
+        return bool(_lib().moy_input_own_repeat(self.state._t, self.h))
+
+    @own_repeat.setter
+    def own_repeat(self, value):
+        """This source's device repeats its own held keys (a browser's
+        keyboard): the merge owes its buttons and its typing level no
+        repeats, and its producer adds the device's (`add_steps`,
+        `add_key_repeats`)."""
+        _check(_lib().moy_input_set_own_repeat(self.state._t, self.h, bool(value)),
+               "own_repeat")
 
     @property
     def pointer_buttons(self):
@@ -455,6 +474,13 @@ class InputTable:
         """A producer's `n` steps on `name` this frame (the trackball's)."""
         if n > 0:
             _check(_lib().moy_input_add_steps(self._t, self._index(name), int(n)), "add_steps")
+
+    def add_key_repeats(self, ev, n):
+        """A producer's `n` repeats of key event `ev` this frame (an
+        own_repeat source's): a chord and a key that types no byte add none."""
+        if n > 0:
+            _check(_lib().moy_input_add_key_repeats(self._t, int(ev), int(n)),
+                   "add_key_repeats")
 
     @property
     def rep_word(self):
@@ -923,6 +949,13 @@ _DRV_SIGS = (
     ("moy_kbd_sizeof", [], ctypes.c_size_t),
     ("moy_kbd_raw_key", [ctypes.c_size_t, ctypes.POINTER(_U8), ctypes.POINTER(_U8),
                          ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
+    ("moy_pad3_buttons", [_U8], _U32),
+    ("moy_pad3_held", [_U8, _B], _U32),
+    ("moy_pad3_typed", [_U8, _U8, _B], _I),
+    ("moy_pad3_init", [_P, _P, _U32], None),
+    ("moy_pad3_probe", [_P, _POPS], None),
+    ("moy_pad3_pass", [_P, _POPS], None),
+    ("moy_pad3_sizeof", [], ctypes.c_size_t),
     ("moy_touchdev_init", [_PTOUCH, _U8, _U8, ctypes.POINTER(_Map), _B, ctypes.c_float, _I32],
      None),
     ("moy_touchdev_probe", [_PTOUCH, _POPS], None),
@@ -940,7 +973,7 @@ _DRV_SIGS = (
     ("moy_touch_hold", [ctypes.POINTER(_Held), _U32, ctypes.POINTER(_Pt)], None),
 )
 
-GT911, GSL3680, AXS = 1, 2, 3
+GT911, GSL3680, AXS, FT6X36 = 1, 2, 3, 4
 KBD_ADDR = 0x55
 KBD_HOLD_MS = 260
 KBD_ERR_RUN = 10
@@ -1017,6 +1050,41 @@ class KbdDriver(_Fields):
     @RAW_GAME_MODE.setter
     def RAW_GAME_MODE(self, on):
         self._s.raw_game = bool(on)
+
+
+def pad3_buttons(raw):
+    """The Faces Gamepad3's byte (active low) as the button names it holds."""
+    bits = _lib().moy_pad3_buttons(raw)
+    return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
+
+
+def pad3_held(raw, game=False):
+    """The held names of the Gamepad3's byte with Select as the shift."""
+    bits = _lib().moy_pad3_held(raw, bool(game))
+    return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
+
+
+def pad3_typed(was, raw, quiet=False):
+    """The key a change of the Gamepad3's byte types, "" for none."""
+    k = _lib().moy_pad3_typed(was, raw, bool(quiet))
+    return chr(k) if k else ""
+
+
+class Pad3Driver:
+    """The Faces Gamepad3's driver (moy_pad3.c) over `i2c`, writing `table`'s
+    "pad" source: probe() it, pass_() is one input-task pass (ungated)."""
+
+    def __init__(self, table, i2c):
+        self._s = ctypes.create_string_buffer(_lib().moy_pad3_sizeof())
+        self.bus = Bus(i2c)
+        self.source = table.source("pad")
+        _lib().moy_pad3_init(self._s, table._t, self.source.h)
+
+    def probe(self):
+        _lib().moy_pad3_probe(self._s, ctypes.byref(self.bus.ops))
+
+    def pass_(self):
+        _lib().moy_pad3_pass(self._s, ctypes.byref(self.bus.ops))
 
 
 class TouchDriver(_Fields):

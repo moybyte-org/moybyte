@@ -118,8 +118,8 @@ make firmware-monitor-guition-s3 PORT=/dev/ttyACM1
 
 The patch ladder is `build.sh`'s, each shared patch called or declined in
 writing. Internal SRAM is this board's squeeze, so the network stack's static
-data stays where ESP-IDF puts it except mDNS's scratch, which
-`moybyte_patch_mdns_psram` turns into a PSRAM block held only while the
+data stays where ESP-IDF puts it except mDNS's scratch and its task's
+stack, which `moybyte_patch_mdns_psram` puts in PSRAM, held only while the
 responder runs (`.claude/rules/boards.md` has why the IDF-wide external-.bss
 option was declined).
 
@@ -249,7 +249,7 @@ lead, not a finding (`docs/perf_native_gap_v1.md` §6).
     serial after ~5s instead of reading as "nobody is touching the screen".
   * touch mapping CALIBRATED on glass (SWAP_XY + FLIP_X, rot 0): taps land
     under the finger, corners included.
-  * `tests/test_guition_on_glass.py` re-passed **10/10** on the landscape
+  * the board's on-glass suite re-passed **10/10** on the landscape
     console (viewport seam now `(80, 40, 1)`).
   * **kinetic-scroll hiccup, measured and named** (open perf item, #202/#66
     style): a fling feels like start-stop-continue because the first
@@ -288,7 +288,7 @@ lead, not a finding (`docs/perf_native_gap_v1.md` §6).
     (see above).
   * stage 6: boots to the desktop with the seed carts on the first boot, OTA
     confirm fired (`marked app valid (slot ota_0)`), and
-    **`tests/test_guition_on_glass.py` passed** -- state shape, the
+    **the board's on-glass suite passed** -- state shape, the
     320x480-system/320x240-game viewport seam `(0, 120, 1)`, swipes through
     the real pointer feed, a Python cart (Star Catcher) and a Lua cart (Sakura
     Lua via moycore) both run and exit, idle blank + wake, mem. Per-cart fps

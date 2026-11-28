@@ -4,8 +4,10 @@
 // what it writes into.
 //
 // The ring is pure and builds on every tier (fuzz_net.c drives it); the radio
-// half compiles where a board defines MOY_NET_LINK: on-die on the S3 consoles,
-// and on the P4s through native/p4/moy_c6's esp_now_* shim over the C6.
+// half compiles where a board defines MOY_NET_LINK: on-die on the S3 consoles
+// and the Zeros, on the P4s through native/p4/moy_c6's esp_now_* shim over
+// the C6, in the browser console over its board's radio (moy_link_web.c,
+// MOY_NET_LIVE_PAGE) and in a host twin over a test's air (moy_link_host.c).
 
 #ifndef MOY_LINK_H
 #define MOY_LINK_H
@@ -104,9 +106,14 @@ typedef struct {
 } moy_link_stats_t;
 
 // Bring ESP-NOW up over the running WiFi with a ring of `rxbuf` bytes (kept
-// across a stop; resized only while the link is down). Idempotent.
+// across a stop on a board with PSRAM, given back at the stop on one
+// without; resized only while the link is down). Idempotent.
 int moy_link_start(uint32_t rxbuf);
 void moy_link_stop(void);
+// ESP-NOW brought up and down once over a just-started station, link down:
+// its lock, which ESP-IDF makes at the first esp_now_init and keeps, is made
+// with the station's lasting blocks rather than at a page's first match.
+void moy_link_prime(void);
 int moy_link_rate(int rate);
 // The radio's channel (moy_match.h's io `channel`): `set` > 0 moves a station
 // that is not associated there. The channel it is on, negated while the
@@ -114,6 +121,8 @@ int moy_link_rate(int rate);
 // the radio cannot say.
 int moy_link_channel(int set);
 int moy_link_add_peer(const uint8_t mac[6]);
+// The station's MAC, the address the link's frames leave from.
+void moy_link_mac(uint8_t mac[6]);
 int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len);
 // The longest frame this board's radio sends and takes: ESP-NOW v2's where
 // the radio is the chip's own, 250 (v1) through the Waveshare and Guition
@@ -122,6 +131,77 @@ int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len);
 uint32_t moy_link_frame_max(void);
 int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap);
 void moy_link_stats(moy_link_stats_t *s);
+
+#if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE
+// The page's link (moy_link_web.c): what the worker moves over the live
+// socket between frames.
+#define MOY_LINK_WEB_DOWN 107           // ENOTCONN: a send with no socket
+typedef struct {
+    uint8_t open, held, board_up, state;
+    int err, ch;
+    uint8_t mac[6];
+    uint32_t sent, refused, rx, drops, opens, states;
+} moy_link_web_info_t;
+// The plaintexts queued since the last take, each behind its 2-byte
+// little-endian length, into `out`: the bytes, 0 when none (or `cap` short).
+size_t moy_link_web_take(uint8_t *out, size_t cap);
+// One plaintext the board sent: the link channel's ('n' first), the
+// device channel's ('d', handed to moy_dev_web_give) or the apps' messages'
+// ('m', moy_svc_web_give).
+void moy_link_web_give(const uint8_t *p, size_t n);
+// The socket opened (1) or closed (0).
+void moy_link_web_open(int on);
+void moy_link_web_info(moy_link_web_info_t *out);
+// Room for a plaintext of `n` bytes on the queue the worker takes, any
+// channel's: where its bytes go, or NULL when the queue is full.
+uint8_t *moy_link_web_queue(size_t n);
+
+// The page's device channel (moy_dev_web.c, its header the contract): the
+// kinds the /live probe named ("name:packet:state" each, split by ';'), one
+// 'd' plaintext the board sent, the socket opened or closed, and its counts.
+typedef struct {
+    uint32_t kinds, rows, opens, up, down, records, events, dropped;
+    // a call's round trip, its queueing to the board's answer back here (the
+    // worker's frame boundaries included): how many, and their least, most,
+    // sum and last, microseconds
+    uint32_t timed, rtt_min, rtt_max, rtt_sum, rtt_last;
+} moy_dev_web_info_t;
+void moy_dev_web_kinds(const char *spec, size_t n);
+void moy_dev_web_give(const uint8_t *p, size_t n);
+void moy_dev_web_socket(int on);
+void moy_dev_web_info(moy_dev_web_info_t *out);
+// The page's half of the apps' messages (moy_svc_web.c, its header the
+// contract): one 'm' plaintext the board sent, the socket opened or closed,
+// the stand-ins' messages queued (before each take), and its counts.
+void moy_svc_web_give(const uint8_t *p, size_t n);
+void moy_svc_web_socket(int on);
+void moy_svc_web_pump(void);
+void moy_svc_web_stats(uint32_t *apps, uint32_t *up, uint32_t *down, uint32_t *dropped);
+// The apps whose services run on the board (its 'H', while the socket is
+// open), ',' between, into `out` (cap bytes): their length.
+size_t moy_svc_web_served(char *out, size_t cap);
+// The board's budget for its apps' services, as its 'H' said: 1 and the
+// KiB it gives them and the KiB free, or 0 where it sets none.
+int moy_svc_web_budget(uint32_t *kib, uint32_t *free_kib);
+#endif
+
+#if (defined(MOY_NET_LIVE) && MOY_NET_LIVE) || (defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE)
+// An app's prefs rows shared by its service on the board and its windows
+// on the page (moy_svc_prefs.c, its header the contract): the rows they are
+// (the kernel's settings rows; NULL: none cross), a session's start (the
+// board forgets what was agreed, the page scans again), the rows of `apps`
+// taken as agreed (the page, at the board's 'H'), the rows changed since
+// the last scan sent as 'P' plaintexts through `say` (0, -1 when a say
+// failed), a 'P' plaintext taken, and the rows sent and taken.
+struct moy_settings;
+void moy_svc_prefs_rows(struct moy_settings *rows);
+void moy_svc_prefs_start(int board);
+void moy_svc_prefs_baseline(const char *const *apps, int napps);
+int moy_svc_prefs_scan(const char *const *apps, int napps, uint8_t *buf, size_t cap,
+                       int (*say)(void *, uint8_t *, size_t), void *ctx);
+void moy_svc_prefs_give(const uint8_t *p, size_t n, const char *const *apps, int napps);
+void moy_svc_prefs_stats(uint32_t *sent, uint32_t *took);
+#endif
 
 #endif
 

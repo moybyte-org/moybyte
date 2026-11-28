@@ -87,139 +87,6 @@ int32_t clipboard_text(void *text, uint32_t text_cap) MOYBYTE_APP_IMPORT(clipboa
 int32_t clipboard_kind(void) MOYBYTE_APP_IMPORT(clipboard_kind);
 // clipboard.seq: clipboard
 int32_t clipboard_seq(void) MOYBYTE_APP_IMPORT(clipboard_seq);
-// ui.page
-int32_t ui_page(const char *title, uint32_t title_n, const void *o, uint32_t o_n, void *out,
-                uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_page);
-// ui.label
-int32_t ui_label(const char *text, uint32_t text_n, const void *o,
-                 uint32_t o_n) MOYBYTE_APP_IMPORT(ui_label);
-// ui.button
-int32_t ui_button(const char *label, uint32_t label_n, int32_t kind, const void *o,
-                  uint32_t o_n) MOYBYTE_APP_IMPORT(ui_button);
-// ui.toggle
-int32_t ui_toggle(const char *label, uint32_t label_n, int32_t on, const void *o,
-                  uint32_t o_n) MOYBYTE_APP_IMPORT(ui_toggle);
-// ui.slider
-int32_t ui_slider(const char *label, uint32_t label_n, int32_t v, int32_t lo, int32_t hi,
-                  const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_slider);
-// ui.list
-int32_t ui_list(const char *label, uint32_t label_n, const char *items, uint32_t items_n,
-                int32_t cur, const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_list);
-// ui.part
-int32_t ui_part(const char *id, uint32_t id_n, int32_t w, int32_t h, const void *o, uint32_t o_n,
-                void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_part);
-// ui.focus
-int32_t ui_focus(const char *id, uint32_t id_n, void *buf,
-                 uint32_t buf_cap) MOYBYTE_APP_IMPORT(ui_focus);
-// ui.keys_taken
-int32_t ui_keys_taken(void) MOYBYTE_APP_IMPORT(ui_keys_taken);
-// ui.at
-int32_t ui_at(int32_t x, int32_t y, int32_t w, int32_t h) MOYBYTE_APP_IMPORT(ui_at);
-// ui.group
-int32_t ui_group(const char *caption, uint32_t caption_n, const void *o,
-                 uint32_t o_n) MOYBYTE_APP_IMPORT(ui_group);
-// ui.info
-int32_t ui_info(const char *label, uint32_t label_n, const char *value, uint32_t value_n,
-                const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_info);
-// ui.link
-int32_t ui_link(const char *label, uint32_t label_n, const char *value, uint32_t value_n,
-                const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_link);
-// ui.cycle
-int32_t ui_cycle(const char *label, uint32_t label_n, const char *opts, uint32_t opts_n,
-                 int32_t cur, const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_cycle);
-// ui.seg
-int32_t ui_seg(const char *label, uint32_t label_n, const char *opts, uint32_t opts_n,
-               int32_t cur, const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_seg);
-// ui.swatches
-int32_t ui_swatches(const char *label, uint32_t label_n, const char *opts, uint32_t opts_n,
-                    int32_t cur, const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_swatches);
-// ui.hints
-int32_t ui_hints(const char *items, uint32_t items_n, const void *o,
-                 uint32_t o_n) MOYBYTE_APP_IMPORT(ui_hints);
-// ui.icon
-int32_t ui_icon(const char *name, uint32_t name_n, const void *o,
-                uint32_t o_n) MOYBYTE_APP_IMPORT(ui_icon);
-// ui.progress
-int32_t ui_progress(const char *label, uint32_t label_n, int32_t v, int32_t hi, const void *o,
-                    uint32_t o_n) MOYBYTE_APP_IMPORT(ui_progress);
-// ui.table
-int32_t ui_table(const char *label, uint32_t label_n, const char *cols, uint32_t cols_n,
-                 const char *cells, uint32_t cells_n, int32_t cur, const void *o, uint32_t o_n,
-                 void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_table);
-// ui.scroll
-int32_t ui_scroll(const char *id, uint32_t id_n, const void *o,
-                  uint32_t o_n) MOYBYTE_APP_IMPORT(ui_scroll);
-// ui.field
-int32_t ui_field(const char *label, uint32_t label_n, void *buf, uint32_t buf_cap, int32_t len,
-                 const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_field);
-// ui.dialog
-int32_t ui_dialog(const char *title, uint32_t title_n, const char *buttons, uint32_t buttons_n,
-                  int32_t kind, const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_dialog);
-// ui.tabs
-int32_t ui_tabs(const char *label, uint32_t label_n, const char *opts, uint32_t opts_n,
-                int32_t cur, const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_tabs);
-// ui.grid
-int32_t ui_grid(const char *id, uint32_t id_n, int32_t w, int32_t h, const void *o,
-                uint32_t o_n) MOYBYTE_APP_IMPORT(ui_grid);
-// ui.card
-int32_t ui_card(const char *title, uint32_t title_n, const char *sub, uint32_t sub_n,
-                const void *o, uint32_t o_n, void *out,
-                uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_card);
-// ui.popover
-int32_t ui_popover(const char *id, uint32_t id_n, int32_t w, const void *o,
-                   uint32_t o_n) MOYBYTE_APP_IMPORT(ui_popover);
-// ui.menu
-int32_t ui_menu(const char *label, uint32_t label_n, const char *items, uint32_t items_n,
-                const char *icons, uint32_t icons_n, const void *o,
-                uint32_t o_n) MOYBYTE_APP_IMPORT(ui_menu);
-// ui.tool
-int32_t ui_tool(const char *icon, uint32_t icon_n, const char *label, uint32_t label_n,
-                const void *o, uint32_t o_n) MOYBYTE_APP_IMPORT(ui_tool);
-// ui.bar
-int32_t ui_bar(const char *title, uint32_t title_n, const char *tools, uint32_t tools_n,
-               int32_t off) MOYBYTE_APP_IMPORT(ui_bar);
-// ui.rule
-int32_t ui_rule(void) MOYBYTE_APP_IMPORT(ui_rule);
-// ui.text_view
-int32_t ui_text_view(const char *id, uint32_t id_n, const char *lines, uint32_t lines_n,
-                     const char *opt, uint32_t opt_n, const void *o, uint32_t o_n, void *out,
-                     uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_text_view);
-// ui.table_part
-int32_t ui_table_part(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_table_part);
-// ui.part_at
-int32_t ui_part_at(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_part_at);
-// ui.split
-int32_t ui_split(const char *id, uint32_t id_n, void *sizes, uint32_t sizes_cap, const char *mins,
-                 uint32_t mins_n, const char *opt, uint32_t opt_n, void *out,
-                 uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_split);
-// ui.table_dist
-int32_t ui_table_dist(void) MOYBYTE_APP_IMPORT(ui_table_dist);
-// ui.table_floor
-int32_t ui_table_floor(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_table_floor);
-// ui.held
-int32_t ui_held(const char *id, uint32_t id_n, int32_t key) MOYBYTE_APP_IMPORT(ui_held);
-// ui.slots
-int32_t ui_slots(int32_t cap, int32_t key) MOYBYTE_APP_IMPORT(ui_slots);
-// ui.slot
-int32_t ui_slot(const char *name, uint32_t name_n, int32_t gen,
-                int32_t mint) MOYBYTE_APP_IMPORT(ui_slot);
-// ui.slot_next
-int32_t ui_slot_next(void) MOYBYTE_APP_IMPORT(ui_slot_next);
-// ui.held_last
-int32_t ui_held_last(const char *id, uint32_t id_n, int32_t key) MOYBYTE_APP_IMPORT(ui_held_last);
-// ui.held_all
-int32_t ui_held_all(void) MOYBYTE_APP_IMPORT(ui_held_all);
-// ui.empty
-int32_t ui_empty(const char *icon, uint32_t icon_n, const char *title, uint32_t title_n,
-                 const char *lines, uint32_t lines_n) MOYBYTE_APP_IMPORT(ui_empty);
-// ui.note
-int32_t ui_note(const char *icon, uint32_t icon_n, const char *lines,
-                uint32_t lines_n) MOYBYTE_APP_IMPORT(ui_note);
-// ui.bubble
-int32_t ui_bubble(const char *text, uint32_t text_n, const char *head, uint32_t head_n,
-                  const char *status, uint32_t status_n, const char *opt, uint32_t opt_n,
-                  const void *o, uint32_t o_n, void *out,
-                  uint32_t out_cap) MOYBYTE_APP_IMPORT(ui_bubble);
 // moybyte.notify: notifications
 int32_t moybyte_notify(const char *summary, uint32_t summary_n, const char *body,
                        uint32_t body_n) MOYBYTE_APP_IMPORT(moybyte_notify);
@@ -287,24 +154,24 @@ int32_t moybyte_aes_gcm_open(const void *key, uint32_t key_n, const void *sealed
 // moybyte.x25519
 int32_t moybyte_x25519(const void *secret, uint32_t secret_n, const void *peer, uint32_t peer_n,
                        void *shared, uint32_t shared_cap) MOYBYTE_APP_IMPORT(moybyte_x25519);
-// moybyte.dev_open: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_open: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_open(const char *name, uint32_t name_n, const char *cfg,
                          uint32_t cfg_n) MOYBYTE_APP_IMPORT(moybyte_dev_open);
-// moybyte.dev_close: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_close: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_close(int32_t h) MOYBYTE_APP_IMPORT(moybyte_dev_close);
-// moybyte.dev_read: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_read: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_read(int32_t h, void *data,
                          uint32_t data_cap) MOYBYTE_APP_IMPORT(moybyte_dev_read);
-// moybyte.dev_write: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_write: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_write(int32_t h, const void *data,
                           uint32_t data_n) MOYBYTE_APP_IMPORT(moybyte_dev_write);
-// moybyte.dev_xfer: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_xfer: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_xfer(int32_t h, const void *data, uint32_t data_n, void *into,
                          uint32_t into_cap) MOYBYTE_APP_IMPORT(moybyte_dev_xfer);
-// moybyte.dev_set: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_set: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_set(int32_t h, const char *cfg,
                         uint32_t cfg_n) MOYBYTE_APP_IMPORT(moybyte_dev_set);
-// moybyte.dev_get: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, pins, multiplayer
+// moybyte.dev_get: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
 int32_t moybyte_dev_get(int32_t h, const char *what,
                         uint32_t what_n) MOYBYTE_APP_IMPORT(moybyte_dev_get);
 // moybyte.ed25519_public
@@ -344,6 +211,76 @@ int32_t moybyte_aes_ccm_open(const void *key, uint32_t key_n, const void *sealed
 int32_t moybyte_name(void *name, uint32_t name_cap) MOYBYTE_APP_IMPORT(moybyte_name);
 // moybyte.clock
 int32_t moybyte_clock(int32_t local) MOYBYTE_APP_IMPORT(moybyte_clock);
+// uitree.state
+int32_t uitree_state(const char *name, uint32_t name_n, int32_t type, const char *values,
+                     uint32_t values_n) MOYBYTE_APP_IMPORT(uitree_state);
+// uitree.model
+int32_t uitree_model(int32_t slot, const char *names, uint32_t names_n, const void *types,
+                     uint32_t types_n, int32_t key) MOYBYTE_APP_IMPORT(uitree_model);
+// uitree.field_enum
+int32_t uitree_field_enum(int32_t slot, int32_t f, const char *values,
+                          uint32_t values_n) MOYBYTE_APP_IMPORT(uitree_field_enum);
+// uitree.row_of
+int32_t uitree_row_of(int32_t slot, int32_t model) MOYBYTE_APP_IMPORT(uitree_row_of);
+// uitree.labels
+int32_t uitree_labels(const char *name, uint32_t name_n, const char *keys, uint32_t keys_n,
+                      const char *words, uint32_t words_n) MOYBYTE_APP_IMPORT(uitree_labels);
+// uitree.action
+int32_t uitree_action(const char *name, uint32_t name_n, const char *label, uint32_t label_n,
+                      const char *hint, uint32_t hint_n, const char *when, uint32_t when_n,
+                      int32_t off, int32_t flags, const char *letters, uint32_t letters_n,
+                      const char *icon, uint32_t icon_n) MOYBYTE_APP_IMPORT(uitree_action);
+// uitree.action_row
+int32_t uitree_action_row(int32_t a, int32_t slot) MOYBYTE_APP_IMPORT(uitree_action_row);
+// uitree.build
+int32_t uitree_build(const char *page, uint32_t page_n) MOYBYTE_APP_IMPORT(uitree_build);
+// uitree.node
+int32_t uitree_node(int32_t kind, const char *key, uint32_t key_n,
+                    int32_t parent) MOYBYTE_APP_IMPORT(uitree_node);
+// uitree.prop
+int32_t uitree_prop(int32_t node, const char *name, uint32_t name_n, const char *src,
+                    uint32_t src_n) MOYBYTE_APP_IMPORT(uitree_prop);
+// uitree.node_action
+int32_t uitree_node_action(int32_t node, int32_t a) MOYBYTE_APP_IMPORT(uitree_node_action);
+// uitree.build_end
+int32_t uitree_build_end(void) MOYBYTE_APP_IMPORT(uitree_build_end);
+// uitree.open
+int32_t uitree_open(void) MOYBYTE_APP_IMPORT(uitree_open);
+// uitree.focus
+int32_t uitree_focus(const char *key, uint32_t key_n) MOYBYTE_APP_IMPORT(uitree_focus);
+// uitree.frame
+int32_t uitree_frame(int32_t flags) MOYBYTE_APP_IMPORT(uitree_frame);
+// uitree.next
+int32_t uitree_next(void *ev, uint32_t ev_cap) MOYBYTE_APP_IMPORT(uitree_next);
+// uitree.set_int
+int32_t uitree_set_int(int32_t slot, int32_t v) MOYBYTE_APP_IMPORT(uitree_set_int);
+// uitree.set_text
+int32_t uitree_set_text(int32_t slot, const char *s,
+                        uint32_t s_n) MOYBYTE_APP_IMPORT(uitree_set_text);
+// uitree.set_absent
+int32_t uitree_set_absent(int32_t slot) MOYBYTE_APP_IMPORT(uitree_set_absent);
+// uitree.set_model
+int32_t uitree_set_model(int32_t slot, int32_t n, const void *cells,
+                         uint32_t cells_n) MOYBYTE_APP_IMPORT(uitree_set_model);
+// uitree.get_int
+int32_t uitree_get_int(int32_t slot) MOYBYTE_APP_IMPORT(uitree_get_int);
+// uitree.get_text
+int32_t uitree_get_text(int32_t slot, void *out,
+                        uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_get_text);
+// uitree.get_cell
+int32_t uitree_get_cell(int32_t slot, int32_t row, int32_t f, void *out,
+                        uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_get_cell);
+// uitree.error
+int32_t uitree_error(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_error);
+// uitree.dump
+int32_t uitree_dump(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_dump);
+// uitree.action_chars
+int32_t uitree_action_chars(int32_t a, const char *chars,
+                            uint32_t chars_n) MOYBYTE_APP_IMPORT(uitree_action_chars);
+// uitree.arg
+int32_t uitree_arg(void *out, uint32_t out_cap) MOYBYTE_APP_IMPORT(uitree_arg);
+// uitree.draw_row
+int32_t uitree_draw_row(void) MOYBYTE_APP_IMPORT(uitree_draw_row);
 
 #ifdef __cplusplus
 }

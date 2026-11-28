@@ -363,8 +363,8 @@ hardware reaches apps only through device APIs.
 ## The serial dev channel
 
 The console answers line commands on its USB serial through the one
-`runtime/boot/dev_channel.py` every board constructs; `tests/test_tdeck_on_glass.py`
-and `tools/board.py` drive it. TX always streamed. RX takes three changes that
+`runtime/boot/dev_channel.py` every board constructs; the on-glass suite
+(`tests/glass`) and `tools/board.py` drive it. TX always streamed. RX takes three changes that
 are only sufficient TOGETHER (#201, 2026-08-16), each measured as a failure on
 its own:
 
@@ -724,7 +724,7 @@ along, the same one the P4 build reuses: **native-code-free**
 arena instead of growing it until soft reset. And one this tree adds to the
 component manager's copy of espressif/mdns, `moybyte_patch_mdns_psram`: the
 responder's scratch is a PSRAM block while it serves `<name>.local` for SSH,
-not internal .bss for the whole power-on.
+not internal .bss for the whole power-on, and its task's stack is PSRAM.
 
 ---
 
@@ -796,9 +796,11 @@ Every one of these was learned by hanging or bricking a board.
   them.** `moy_lcd.init()` parks them high *before* the bus exists, which is what
   the fork's `tdeck_board.init_board_pins` does; it is reconfiguring them
   afterwards that corrupts the shared bus and silent-hangs the next flush.
-- **80 MHz SPI is requested, not delivered.** None of MOSI(41)/SCK(40)/MISO(38)
-  are the S3's IOMUX-native FSPI pins, so everything routes through the GPIO
-  matrix, which caps a write-only LCD at ~40 MHz. The board's wiring is the wall.
+- **The panel's 80 MHz goes through the GPIO matrix, unclamped.** None of
+  MOSI(41)/SCK(40)/MISO(38) are the S3's IOMUX-native FSPI pins, so every
+  signal routes through the matrix; a write-only bus has no read timing for its
+  delay to break, and nothing clamps the clock. A panel that cannot take it
+  shows black, as the CoreS3's ILI9342C did (2026-11-27, `native/moy_lcd`).
 - **The keyboard has two modes, and every surface reads the matrix.** It is
   a separate ESP32-C3 at I2C 0x55 (its firmware is in
   `firmware/lilygo_t_deck_plus_reference/examples/Keyboard_ESP32C3`, an
@@ -817,7 +819,7 @@ Every one of these was learned by hanging or bricking a board.
   text surfaces (`moy_input.h` REPEAT; a cart's `key()` never sees a
   repeat); and every surface sees Mic, the console's key,
   which is why a text surface reads the matrix too (a field's Cancel is
-  Mic, owner call 2026-10-18, `docs/ui_api_2026-10.md`). The home takes its
+  Mic, owner call 2026-10-18, `docs/history/ui_api_2026-10.md`). The home takes its
   verb letters (C, N, Y, X, F) and Search's `/` (Sym+G, the symbol printed
   on that key) from it, and a game its `key()`. W A S D are the directions
   beside the trackball wherever letters do not type — the home, lists,
@@ -826,13 +828,13 @@ Every one of these was learned by hanging or bricking a board.
   (`cart_keys`) reads them as both. A roll of the trackball is those
   directions, and its click Enter, on every surface but a running cart, a
   canvas and a caret (`InputRouter.ball`, the "ball" input source;
-  `docs/ui_api_2026-10.md` says which); mid-roll a step across the roll's
+  `docs/history/ui_api_2026-10.md` says which); mid-roll a step across the roll's
   axis takes a firmer turn, so a roll along the home's row (the system
   button, the tabs, Wi-Fi, the battery and the clock) or the Editor's (the
   system button, the seven tabs, undo, redo, Play, the battery and the
   clock) stays on it (`InputRouter.BALL_TURN`). The hint strips stay up under a tap: they name
   the keyboard's keys until another keyboard is used
-  (`docs/ui_api_2026-10.md`, Hints). Which mode the keyboard is in is the
+  (`docs/history/ui_api_2026-10.md`, Hints). Which mode the keyboard is in is the
   input policy's (`runtime/shell/input_policy.py`): derived each frame from
   the surface holding the keys and applied on change, a menu over a text
   surface taking the keys out of text mode while it shows. A key already

@@ -12,7 +12,9 @@
 # takes (moy_lock.c), and the process table
 # (moy_proc.c, the Player's rows), and the service model's event queues,
 # supervisor and VM call queue (moy_evq.c, moy_super.c, moy_vmq.c, the module
-# `moy_evq`). A board TAKES it in
+# `moy_evq`), and Improv Wi-Fi's frames on the USB-Serial/JTAG console
+# (moy_improv.c, the module `moy_improv`, built where the board's
+# mpconfigboard.h defines MOY_IMPROV). A board TAKES it in
 # board.toml ([[native.shared.take]]), and taking it is what makes the kernel
 # own app_main.
 #
@@ -60,6 +62,8 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_notes.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_items.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_evq.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_improv.c
+    ${CMAKE_CURRENT_LIST_DIR}/modmoy_improv.c
 )
 
 target_include_directories(usermod_moy_kernel INTERFACE ${CMAKE_CURRENT_LIST_DIR})
@@ -69,5 +73,25 @@ target_compile_definitions(usermod_moy_kernel INTERFACE
 )
 
 target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler")
+
+# The float functions every tier computes alike (README.md, THE FLOAT
+# FUNCTIONS): MicroPython's lib/libm in place of newlib's, a target of its own
+# so -ffp-contract=off reaches its objects alone (a usermod's sources are
+# compiled by the micropython.elf target, which no source property reaches).
+set(MOY_LIBM math atan2f atanf asinfacosf log1pf asinhf acoshf atanhf
+    sf_sin sf_cos sf_tan kf_sin kf_cos kf_tan ef_rem_pio2 kf_rem_pio2
+    sf_erf erf_lgamma wf_lgamma wf_tgamma)
+list(TRANSFORM MOY_LIBM PREPEND ${MICROPY_DIR}/lib/libm/)
+list(TRANSFORM MOY_LIBM APPEND .c)
+add_library(moy_libm STATIC ${MOY_LIBM})
+idf_build_get_property(_moy_libm_opts COMPILE_OPTIONS GENERATOR_EXPRESSION)
+idf_build_get_property(_moy_libm_copts C_COMPILE_OPTIONS GENERATOR_EXPRESSION)
+target_compile_options(moy_libm PRIVATE
+    "${_moy_libm_opts}" ${_moy_libm_copts} -ffp-contract=off -Wno-sign-compare
+    -Wno-maybe-uninitialized)
+target_link_libraries(usermod_moy_kernel INTERFACE moy_libm)
+# log2 is the math module's own, log(x) times 1/ln 2 (micropython.mk says
+# it for the unix and webassembly ports).
+target_compile_definitions(usermod_moy_kernel INTERFACE MP_NEED_LOG2=1)
 
 target_link_libraries(usermod INTERFACE usermod_moy_kernel)

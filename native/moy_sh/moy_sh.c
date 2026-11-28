@@ -56,6 +56,66 @@ void moy_sh_hfree(void *p) {
     }
 }
 
+// A PROCESS BLOCK: a built-in's working memory, linked into its session under
+// the process that took it (the fork frame running then, NULL for the
+// session's own). A process ended before its built-in returns -- SIGPIPE, an
+// interrupt, an error, exit -- longjmps past the built-in's frees, so
+// end_process frees what the ending process still holds, and a line's end
+// frees what is left of the session's own.
+union moy_sh_pblk {
+    struct {
+        union moy_sh_pblk *next, *prev;
+        const void *owner;
+    } h;
+    long double align;                  // the strictest alignment a block may need
+};
+
+void *moy_sh_palloc(size_t n) {
+    moy_sh_t *s = moy_sh_cur;
+    union moy_sh_pblk *b = s->host.alloc(s->host.ctx, sizeof *b + n);
+    if (b == NULL) {
+        return NULL;
+    }
+    b->h.owner = s->forks;
+    b->h.prev = NULL;
+    b->h.next = s->pblocks;
+    if (s->pblocks != NULL) {
+        s->pblocks->h.prev = b;
+    }
+    s->pblocks = b;
+    return b + 1;
+}
+
+static void pblk_drop(moy_sh_t *s, union moy_sh_pblk *b) {
+    if (b->h.prev != NULL) {
+        b->h.prev->h.next = b->h.next;
+    } else {
+        s->pblocks = b->h.next;
+    }
+    if (b->h.next != NULL) {
+        b->h.next->h.prev = b->h.prev;
+    }
+    s->host.free(s->host.ctx, b);
+}
+
+void moy_sh_pfree(void *p) {
+    if (p != NULL) {
+        pblk_drop(moy_sh_cur, (union moy_sh_pblk *)p - 1);
+    }
+}
+
+// The process blocks `owner` still holds freed (every one's when `all`).
+static void pblk_end(moy_sh_t *s, const void *owner, int all) {
+    union moy_sh_pblk *b = s->pblocks;
+    while (b != NULL) {
+        union moy_sh_pblk *next = b->h.next;
+        if (all || b->h.owner == owner) {
+            pblk_drop(s, b);
+        }
+        b = next;
+    }
+}
+
 // Session `s`'s own block back to its host, from any call.
 static void sfree(moy_sh_t *s, void *p) {
     if (p != NULL) {
@@ -80,12 +140,28 @@ static void drop_answers(moy_sh_t *s) {
     }
 }
 
+// A block the arena refuses is dash's "Out of space", whose message is made
+// on dash's stack and may need a block itself: refused while it is made, the
+// error is raised bare, where checknull would report it again and recurse
+// until the C stack ran out (a board reset). A run starts and ends with none.
+static void *refused(void) {
+    moy_sh_t *s = moy_sh_cur;
+    if (s->oom && handler != NULL) {
+        exitstatus = 2;
+        exraise(EXERROR);
+    }
+    s->oom = 1;
+    return NULL;
+}
+
 void *moy_sh_malloc(size_t n) {
-    return moy_sh_arena_alloc(moy_sh_cur->arena, n);
+    void *p = moy_sh_arena_alloc(moy_sh_cur->arena, n);
+    return p != NULL ? p : refused();
 }
 
 void *moy_sh_realloc(void *p, size_t n) {
-    return moy_sh_arena_realloc(moy_sh_cur->arena, p, n);
+    void *q = moy_sh_arena_realloc(moy_sh_cur->arena, p, n);
+    return q != NULL || n == 0 ? q : refused();
 }
 
 char *moy_sh_strdup(const char *str) {
@@ -199,7 +275,6 @@ moy_sh_t *moy_sh_new(const moy_sh_host_t *host, size_t arena, const char *home,
         }
         s->nroles = nroles;
     }
-    extern int moy_sh_rolecmd(int, char **);
     for (int i = 0; i < nroles; i++) {
         s->roles[i].name = host->roles[i];
         s->roles[i].builtin = moy_sh_rolecmd;
@@ -256,6 +331,20 @@ int moy_sh_go_home(moy_sh_t *s, const char *const *dirs) {
     return at;
 }
 
+int moy_sh_set_home(moy_sh_t *s, const char *dir) {
+    struct moy_sh_globals *was = enter(s);
+    struct stat st;
+    int r = -1;
+    if (strlen(dir) < sizeof s->home && stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+        setvar("HOME", dir, 0);
+        strcpy(s->home, dir);
+        r = 0;
+    }
+    flushall();
+    leave(was);
+    return r;
+}
+
 int moy_sh_cd(moy_sh_t *s, const char *dir) {
     struct moy_sh_globals *was = enter(s);
     int r = cd_to(dir, MOY_SH_PATH_MAX) ? 0 : -1;
@@ -290,6 +379,7 @@ void moy_sh_free(moy_sh_t *s) {
         moy_sh_sys_end(s);
         leave(was == s->g ? NULL : was);
     }
+    pblk_end(s, NULL, 1);
     void (*hfree)(void *, void *) = s->host.free;
     if (s->pending != NULL) {
         hfree(s->host.ctx, s->pending);
@@ -475,6 +565,7 @@ int moy_sh_run(moy_sh_t *s, const char *text, size_t n) {
     }
     struct moy_sh_globals *was = enter(s);
     char *again = NULL;
+    s->oom = 0;
     if (s->ask_line != NULL && s->pending_n == 0) {
         // the answer to the question asked: the line that asked runs again
         size_t k = n;
@@ -586,10 +677,12 @@ int moy_sh_run(moy_sh_t *s, const char *text, size_t n) {
     flushall();
 out:
     (void)pushed;
+    pblk_end(s, NULL, 1);               // the line is over: no built-in runs
     if (!s->asked) {
         drop_answers(s);
     }
     s->status = s->exited ? s->status : exitstatus;
+    s->oom = 0;
     leave(was);
     return ret;
 }
@@ -761,6 +854,7 @@ static void __attribute__((__noreturn__)) end_process(int wstatus) {
             }
         }
         moy_sh_sys_exit(s);
+        pblk_end(s, f, 0);
         f->wstatus = wstatus;
         longjmp(f->done, 1);
     }
@@ -922,6 +1016,59 @@ static int run_script(char *path, char **argv) {
     return waitforjob(jp);
 }
 
+// Whether file `path`'s first line is `#!` naming python, directly or
+// through env: `#!/usr/bin/env python3`, `#!python`.
+static int names_python(const char *path) {
+    char line[96];
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return 0;
+    }
+    long n = read(fd, line, sizeof line - 1);
+    close(fd);
+    if (n < 2 || line[0] != '#' || line[1] != '!') {
+        return 0;
+    }
+    line[n] = 0;
+    char *p = line + 2;
+    for (int word = 0; word < 2; word++) {
+        p += strspn(p, " \t");
+        size_t len = strcspn(p, " \t\r\n");
+        char *base = p;
+        for (char *q = p; q < p + len; q++) {
+            if (*q == '/') {
+                base = q + 1;
+            }
+        }
+        size_t blen = (size_t)(p + len - base);
+        if (blen == 3 && strncmp(base, "env", 3) == 0 && word == 0) {
+            p += len;
+            continue;
+        }
+        return (blen == 6 && strncmp(base, "python", 6) == 0) ||
+               (blen == 7 && strncmp(base, "python3", 7) == 0);
+    }
+    return 0;
+}
+
+// A file run as a command: one whose `#!` names python is `python FILE
+// ARG...` (FILE as typed, or its path where PATH found it), any other a
+// shell script, as `sh FILE` runs it.
+static int run_file(char *path, char **argv) {
+    if (!names_python(path)) {
+        return run_script(path, argv);
+    }
+    int argc = 0;
+    while (argv[argc] != NULL) {
+        argc++;
+    }
+    char **py = stalloc(((size_t)argc + 2) * sizeof *py);
+    py[0] = "python";
+    py[1] = strchr(argv[0], '/') != NULL ? argv[0] : path;
+    memcpy(py + 2, argv + 1, (size_t)argc * sizeof *py);
+    return moy_sh_rolecmd(argc + 1, py);
+}
+
 struct shc {
     char *cmd;
     char **argv;
@@ -1015,7 +1162,7 @@ int moy_sh_exec(char **argv, const char *path, int idx) {
                     return r;
                 }
             } else {
-                return run_script(abs, argv);
+                return run_file(abs, argv);
             }
         }
         // `<id>/<name>`: one installed command of a cart that has several
@@ -1043,7 +1190,7 @@ int moy_sh_exec(char **argv, const char *path, int idx) {
                 }
                 continue;
             }
-            return run_script(abs, argv);
+            return run_file(abs, argv);
         }
     }
     sh_warnx("%s: not found", argv[0]);
@@ -1087,6 +1234,7 @@ int moy_sh_rolecmd(int argc, char **argv) {
 
 int moy_sh_fail(const char *fmt, ...) {
     va_list ap;
+    flushall();                         // what the command printed first goes first
     va_start(ap, fmt);
     doformat(out2, fmt, ap);
     outcslow('\n', out2);

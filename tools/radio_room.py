@@ -7,7 +7,7 @@ the guest's re-run is no HOME launch (stop `place`), a lockstep run stalls on
 the peer's inputs, and neither is the solo run a check or a measurement
 reads. `tools/board.py pass` runs every board's suite and perf stage at
 once, so every run of a multiplayer cart there -- a suite's check
-(tests/on_glass.py) or the perf stage's (tools/perf_pass.py) -- takes this
+(tests/glass) or the perf stage's (tools/perf_pass.py) -- takes this
 flock under ~/.cache/moybyte; the link stops when the run ends, and the next
 board's run finds the room quiet. A console driven by hand outside them is
 not in the lock: one left on a multiplayer cart is a peer every run of it

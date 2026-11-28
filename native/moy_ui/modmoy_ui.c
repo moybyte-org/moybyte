@@ -21,7 +21,7 @@
 #include "moy_theme.h"
 #include "moy_str.h"
 #include "moy_ui_text.h"
-#include "moy_ui_wasm.h"
+#include "moy_ui_run.h"
 
 #define NAMES_CAP (MOY_THEME_PARTS > MOY_THEME_ROLES ? MOY_THEME_PARTS : MOY_THEME_ROLES)
 
@@ -860,6 +860,9 @@ static int font_role(mp_obj_t name) {
     if (strcmp(r, "tap_caption") == 0) {
         return MOY_UI_FONT_TAP_CAPTION;
     }
+    if (strcmp(r, "hero") == 0) {
+        return MOY_UI_FONT_HERO;
+    }
     mp_raise_ValueError(MP_ERROR_TEXT("font role"));
 }
 
@@ -1049,8 +1052,8 @@ static mp_obj_t ui_text_width(size_t n_args, const mp_obj_t *args) {
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_text_width_obj, 1, 3, ui_text_width);
 
 // text_cut(s, maxw, scale=1, font=0): `s` as a box `maxw` pixels wide shows
-// it (moy_text_cut_px): whole where it fits, else cut at a codepoint with
-// the font's ellipsis after it where the font has one.
+// it (moy_ui_cut_text): whole where it fits, else cut at a codepoint with
+// the font's ellipsis after it, "..." in a font with none.
 static mp_obj_t ui_text_cut(size_t n_args, const mp_obj_t *args) {
     size_t n;
     const char *s = mp_obj_str_get_data(args[0], &n);
@@ -1058,7 +1061,7 @@ static mp_obj_t ui_text_cut(size_t n_args, const mp_obj_t *args) {
     int scale = n_args > 2 ? (int)mp_obj_get_int(args[2]) : 1;
     uint32_t font = n_args > 3 ? (uint32_t)mp_obj_get_int_truncated(args[3]) : MOY_FONT_PETME128;
     int ell = 0;
-    size_t k = moy_text_cut_px(font, (const uint8_t *)s, n, maxw < 0 ? 0 : maxw, scale, &ell);
+    size_t k = moy_ui_cut_text(font, (const uint8_t *)s, n, maxw < 0 ? 0 : maxw, scale, &ell);
     if (k == n && !ell) {
         return args[0];
     }
@@ -1066,11 +1069,27 @@ static mp_obj_t ui_text_cut(size_t n_args, const mp_obj_t *args) {
     vstr_init(&v, k + 3);
     vstr_add_strn(&v, s, k);
     if (ell) {
-        vstr_add_strn(&v, "\xe2\x80\xa6", 3);
+        vstr_add_strn(&v, (const char *)moy_ui_dots(ell).p, 3);
     }
     return mp_obj_new_str_from_vstr(&v);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_text_cut_obj, 2, 4, ui_text_cut);
+
+// bar_item_w(icon, label, h, fs): the width a bar item's content takes in a
+// box `h` high (moy_ui_bar_item_w): its icon's ink (a slot's name, "" none)
+// and its label whole.
+static mp_obj_t ui_bar_item_w(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    size_t in, ln;
+    const char *ic = mp_obj_str_get_data(a[0], &in);
+    const char *lb = mp_obj_str_get_data(a[1], &ln);
+    int slot = in ? moy_ui_icon_slot((const uint8_t *)ic, in) : -1;
+    int glyph = in ? moy_ui_icon_glyph((const uint8_t *)ic, in) : -1;
+    moy_ui_span_t sp = {(const uint8_t *)lb, (uint16_t)ln};
+    return MP_OBJ_NEW_SMALL_INT(moy_ui_bar_item_w(slot, glyph, sp, (int)mp_obj_get_int(a[2]),
+                                                  (int)mp_obj_get_int(a[3])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_bar_item_w_obj, 4, 4, ui_bar_item_w);
 
 // text_covers(s, font=0): whether `font` draws every character of `s` with
 // a glyph of its own (moy_text_covers).
@@ -1414,28 +1433,24 @@ static mp_obj_t ui_glyph(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_glyph_obj, 5, 5, ui_glyph);
 
-// icon_mask(cv, font, code, x, y, ci): the glyph at index byte `code` of icon set
-// file `font`
+// icon_mask(cv, font, code, x, y, ci, alpha=256): the glyph at index byte `code` of
+// icon set file `font`, at `alpha` (0..256) of its coverage
 static mp_obj_t ui_icon_mask(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
     moy_ui_sink_t s;
     sink_of(&s, a[0], mp_const_none);
     check(moy_ui_sink_mask(&s, (uint32_t)mp_obj_get_int_truncated(a[1]), mp_obj_get_int(a[2]),
-                           mp_obj_get_int(a[3]), mp_obj_get_int(a[4]), mp_obj_get_int(a[5])));
+                           mp_obj_get_int(a[3]), mp_obj_get_int(a[4]), mp_obj_get_int(a[5]),
+                           n_args > 6 ? mp_obj_get_int(a[6]) : 256));
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_icon_mask_obj, 6, 6, ui_icon_mask);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_icon_mask_obj, 6, 7, ui_icon_mask);
 
-// icons_use(f16, f24, close, maximize, minimize): the icon set the C parts draw
-static mp_obj_t ui_icons_use(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    uint8_t codes[3] = {(uint8_t)mp_obj_get_int(a[2]), (uint8_t)mp_obj_get_int(a[3]),
-                        (uint8_t)mp_obj_get_int(a[4])};
-    moy_ui_icons_use((uint32_t)mp_obj_get_int_truncated(a[0]),
-                     (uint32_t)mp_obj_get_int_truncated(a[1]), codes);
+// icons_use(f16, f24): the icon set the C parts draw
+static mp_obj_t ui_icons_use(mp_obj_t f16, mp_obj_t f24) {
+    moy_ui_icons_use((uint32_t)mp_obj_get_int_truncated(f16), (uint32_t)mp_obj_get_int_truncated(f24));
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_icons_use_obj, 5, 5, ui_icons_use);
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_icons_use_obj, ui_icons_use);
 
 // moy_use(px, clear): Moy's 16x16 tile of palette indices (256 bytes), its
 // clear index; px None takes it away (moy_ui_moy_use).
@@ -1786,43 +1801,6 @@ static mp_obj_t ui_frame(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_frame_obj, 8, 8, ui_frame);
 
-// frame_buttons(rect, title_h, title, btns, fs) -> ((id, x, y, w, h, right), ...)
-// left to right
-static mp_obj_t ui_frame_buttons(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    moy_ui_frame_button_t b[MOY_UI_FRAME_BUTTONS];
-    int n = moy_ui_frame_buttons(box_of(a[0]), mp_obj_get_int(a[1]), span_of(a[2]),
-                                 mp_obj_get_int(a[3]), mp_obj_get_int(a[4]), b);
-    mp_obj_t out[MOY_UI_FRAME_BUTTONS];
-    for (int i = 0; i < n; i++) {
-        mp_obj_t t[6] = {MP_OBJ_NEW_SMALL_INT(b[i].id), MP_OBJ_NEW_SMALL_INT(b[i].box.x),
-                         MP_OBJ_NEW_SMALL_INT(b[i].box.y), MP_OBJ_NEW_SMALL_INT(b[i].box.w),
-                         MP_OBJ_NEW_SMALL_INT(b[i].box.h), MP_OBJ_NEW_SMALL_INT(b[i].right)};
-        out[i] = mp_obj_new_tuple(6, t);
-    }
-    return mp_obj_new_tuple(n, out);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_frame_buttons_obj, 5, 5, ui_frame_buttons);
-
-// frame_icon(rect, title_h, btns[, out]) -> the line icon's slot (x, y, w, h),
-// or None; with `out`, a list of four, the slot is written into it and it is
-// the answer (a moving window's strip asks every frame)
-static mp_obj_t ui_frame_icon(size_t n_args, const mp_obj_t *a) {
-    moy_ui_box_t b;
-    if (!moy_ui_frame_icon(box_of(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]), &b)) {
-        return mp_const_none;
-    }
-    mp_obj_t t[4] = {MP_OBJ_NEW_SMALL_INT(b.x), MP_OBJ_NEW_SMALL_INT(b.y),
-                     MP_OBJ_NEW_SMALL_INT(b.w), MP_OBJ_NEW_SMALL_INT(b.h)};
-    if (n_args > 3 && a[3] != mp_const_none) {
-        for (int i = 0; i < 4; i++) {
-            mp_obj_subscr(a[3], MP_OBJ_NEW_SMALL_INT(i), t[i]);
-        }
-        return a[3];
-    }
-    return mp_obj_new_tuple(4, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_frame_icon_obj, 3, 4, ui_frame_icon);
 
 // bar_part(cv, look, part, rect, on[, fill]) -> whether the depth drew the
 // bar part; `fill`, a look colour, fills a desk icon's tile (BARP_TILE)
@@ -1882,23 +1860,6 @@ static mp_obj_t ui_tile(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_tile_obj, 8, 8, ui_tile);
 
-// unlock(cv, look, cx, y, head, name, icon, burst, fs, desk) -> (x, y, w, h): the
-// unlock banner
-static mp_obj_t ui_unlock(size_t n_args, const mp_obj_t *a) {
-    (void)n_args;
-    moy_ui_sink_t s;
-    sink_of(&s, a[0], a[1]);
-    moy_ui_span_t ic = span_of(a[6]);
-    moy_ui_box_t b;
-    check(moy_ui_unlock(&s, num(a[2]), num(a[3]), span_of(a[4]), span_of(a[5]),
-                        moy_ui_icon_slot(ic.p, ic.n), moy_ui_icon_glyph(ic.p, ic.n), num(a[7]),
-                        num(a[8]), num(a[9]), &b));
-    mp_obj_t t[4] = {MP_OBJ_NEW_SMALL_INT(b.x), MP_OBJ_NEW_SMALL_INT(b.y),
-                     MP_OBJ_NEW_SMALL_INT(b.w), MP_OBJ_NEW_SMALL_INT(b.h)};
-    return ret_tuple(4, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_unlock_obj, 10, 10, ui_unlock);
-
 // rec(cv, look, right, top, fs, desk) -> (x, y, w, h): the recording indicator
 static mp_obj_t ui_rec(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
@@ -1924,6 +1885,12 @@ static mp_obj_t ui_modal_band(mp_obj_t fs, mp_obj_t desk) {
     return MP_OBJ_NEW_SMALL_INT(moy_ui_modal_band(num(fs), num(desk)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_modal_band_obj, ui_modal_band);
+
+// modal_drop(fs) -> how far a modal card's drop reaches below it (moy_ui_modal_drop)
+static mp_obj_t ui_modal_drop(mp_obj_t fs) {
+    return MP_OBJ_NEW_SMALL_INT(moy_ui_modal_drop(num(fs)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_modal_drop_obj, ui_modal_drop);
 
 // modal(cv, look, rect, fs, desk): a system card, flat (moy_ui_modal)
 static mp_obj_t ui_modal(size_t n_args, const mp_obj_t *a) {
@@ -2623,7 +2590,7 @@ static void label_text(moy_ui_ctx_t *c, mp_obj_t o) {
     static const char *const tones[] = {"ink", "dim", "value", "danger"};
     static const char *const faces[] = {"ui", "title", "mono", "caption", "key", "op",
                                         "result"};
-    static const char *const centre[] = {"center"};
+    static const char *const aligns[] = {"center", "end"};
     if (!mp_obj_is_type(o, &mp_type_dict)) {
         return;
     }
@@ -2656,7 +2623,8 @@ static void label_text(moy_ui_ctx_t *c, mp_obj_t o) {
         lines = nl != MP_OBJ_NULL && mp_obj_is_true(nl) ? (int)num(nl) : 16;
     }
     int t = tone != MP_OBJ_NULL ? word_of(tone, tones, 4) : -1;
-    int al = align != MP_OBJ_NULL && word_of(align, centre, 1) == 0 ? 1
+    int an = align != MP_OBJ_NULL ? word_of(align, aligns, 2) : -1;
+    int al = an == 0 ? 1 : an == 1 ? 4
              : sunk != MP_OBJ_NULL && mp_obj_is_true(sunk) ? 3
              : inset != MP_OBJ_NULL && mp_obj_is_true(inset) ? 2 : 0;
     moy_ui_api_text(c, lines, al,
@@ -2854,90 +2822,6 @@ static mp_obj_t ui_text_tones(mp_obj_t tones) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_text_tones_obj, ui_text_tones);
 
-// api_bar(ctx, cv, look, title, tools, off) -> the tool the host's bar
-// activated (from 0), -2 its way back, -1 none
-static mp_obj_t ui_api_bar(size_t n_args, const mp_obj_t *a) {
-    moy_ui_ctx_t *c = ctx_of(a[0]);
-    moy_ui_sink_t s;
-    sink_of(&s, a[1], a[2]);
-    mp_buffer_info_t b;
-    uint8_t ob[OPTS_BUF];
-    opts_of(a[4], ob, &b);
-    // `back` apart from the bits: MOY_UI_BAR_BACK is no small int on a board.
-    uint32_t off = (uint32_t)mp_obj_get_int_truncated(a[5]);
-    if (n_args > 6 && mp_obj_is_true(a[6])) {
-        off |= MOY_UI_BAR_BACK;
-    }
-    return mp_obj_new_int(moy_ui_api_bar(c, &s, span_of(a[3]), (const uint8_t *)b.buf, b.len,
-                                         off));
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_bar_obj, 6, 7, ui_api_bar);
-
-// A lent bar as api_bar_lent answers it.
-static mp_obj_t bar_lent_tuple(const char *title, const int16_t *slots, int n, uint32_t off,
-                               const char *chip) {
-    mp_obj_t sl[MOY_UI_API_BAR];
-    for (int i = 0; i < n; i++) {
-        sl[i] = MP_OBJ_NEW_SMALL_INT(slots[i]);
-    }
-    // The host's bar asks every frame it draws, and the bar lent is the last
-    // one's as a rule: the answer it had, where it says the same, allocates
-    // nothing.
-    mp_obj_t last = MP_STATE_VM(moy_ui_bar_last);
-    if (last != MP_OBJ_NULL && gc_nbytes(MP_OBJ_TO_PTR(last)) != 0
-            && mp_obj_is_type(last, &mp_type_tuple)) {
-        mp_obj_tuple_t *lt = MP_OBJ_TO_PTR(last);
-        if (lt->len == 4 && mp_obj_is_str(lt->items[0]) && mp_obj_is_str(lt->items[3])
-                && mp_obj_is_type(lt->items[1], &mp_type_tuple)
-                && strcmp(mp_obj_str_get_str(lt->items[0]), title) == 0
-                && strcmp(mp_obj_str_get_str(lt->items[3]), chip) == 0
-                && mp_obj_get_int_truncated(lt->items[2]) == (mp_int_t)off) {
-            mp_obj_tuple_t *ls = MP_OBJ_TO_PTR(lt->items[1]);
-            int k = 0;
-            while (k < n && (size_t)k < ls->len && ls->items[k] == sl[k]) {
-                k++;
-            }
-            if (k == n && ls->len == (size_t)n) {
-                return last;
-            }
-        }
-    }
-    mp_obj_t t[4] = {mp_obj_new_str(title, strlen(title)), mp_obj_new_tuple(n, sl),
-                     mp_obj_new_int_from_uint(off), mp_obj_new_str(chip, strlen(chip))};
-    last = mp_obj_new_tuple(4, t);
-    MP_STATE_VM(moy_ui_bar_last) = last;
-    return last;
-}
-
-// api_bar_lent(ctx) -> (title, slots, off, chip) the frame drawn last lent
-// its bar, or None
-static mp_obj_t ui_api_bar_lent(mp_obj_t ctx) {
-    const char *title = NULL;
-    int16_t slots[MOY_UI_API_BAR];
-    int n = 0;
-    uint32_t off = 0;
-    if (!moy_ui_api_bar_lent(ctx_of(ctx), &title, slots, &n, &off)) {
-        return mp_const_none;
-    }
-    int at = -1;
-    return bar_lent_tuple(title, slots, n, off, moy_ui_api_bar_chip(ctx_of(ctx), &at));
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_bar_lent_obj, ui_api_bar_lent);
-
-// api_run_bar_lent() -> api_bar_lent over the running cart's own context, a
-// Lua, compiled, WASI or native app's (moy_ui_run_bar_lent)
-static mp_obj_t ui_api_run_bar_lent(void) {
-    const char *title = NULL, *chip = "";
-    int16_t slots[MOY_UI_API_BAR];
-    int n = 0;
-    uint32_t off = 0;
-    if (!moy_ui_run_bar_lent(&title, slots, &n, &off, &chip)) {
-        return mp_const_none;
-    }
-    return bar_lent_tuple(title, slots, n, off, chip);
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_bar_lent_obj, ui_api_run_bar_lent);
-
 // api_busy(ctx) -> whether the frame drawn last owes the next or a page of
 // the context flings or glides: api_owes or api_moving, in one call
 static mp_obj_t ui_api_busy(mp_obj_t ctx) {
@@ -3008,6 +2892,21 @@ static mp_obj_t ui_api_band(size_t n_args, const mp_obj_t *a) {
     return ret_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_band_obj, 1, 2, ui_api_band);
+
+// api_view(ctx) -> (y, scroll, h, w, fs) of the open page's stack, or None
+// (moy_ui_api_view)
+static mp_obj_t ui_api_view(mp_obj_t ctx) {
+    int32_t v[5];
+    if (!moy_ui_api_view(ctx_of(ctx), v)) {
+        return mp_const_none;
+    }
+    mp_obj_t t[5];
+    for (int i = 0; i < 5; i++) {
+        t[i] = mp_obj_new_int(v[i]);
+    }
+    return ret_tuple(5, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_view_obj, ui_api_view);
 
 // api_lag_note(ctx, hist, bands, f, kind): frame f's slot of the lag history
 // `hist`, writable int32 words in slots of 2 + 2 * bands, from the pass begun
@@ -3092,18 +2991,6 @@ static mp_obj_t ui_text_runs(mp_obj_t line, mp_obj_t syn) {
     return out;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_text_runs_obj, ui_text_runs);
-
-// wasm_rows() -> the public UI API's rows a compiled app imports ("ui_page", ...),
-// in the role table's order: what this image serves (moy_ui_wasm.h).
-static mp_obj_t ui_wasm_rows(void) {
-    mp_obj_t items[MOY_UI_WASM_ROWS];
-    for (int i = 0; i < MOY_UI_WASM_ROWS; i++) {
-        const char *n = moy_ui_wasm_name(i);
-        items[i] = mp_obj_new_str(n, strlen(n));
-    }
-    return mp_obj_new_tuple(MOY_UI_WASM_ROWS, items);
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(ui_wasm_rows_obj, ui_wasm_rows);
 
 static mp_obj_t ui_calls(void) {
     return mp_obj_new_int_from_uint(moy_ui_calls());
@@ -3190,10 +3077,10 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_glyph_names), MP_ROM_PTR(&ui_glyph_names_obj) },
     { MP_ROM_QSTR(MP_QSTR_glyph_id), MP_ROM_PTR(&ui_glyph_id_obj) },
     { MP_ROM_QSTR(MP_QSTR_icon_mask), MP_ROM_PTR(&ui_icon_mask_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bar_item_w), MP_ROM_PTR(&ui_bar_item_w_obj) },
     { MP_ROM_QSTR(MP_QSTR_icons_use), MP_ROM_PTR(&ui_icons_use_obj) },
     { MP_ROM_QSTR(MP_QSTR_moy_use), MP_ROM_PTR(&ui_moy_use_obj) },
     { MP_ROM_QSTR(MP_QSTR_s), MP_ROM_PTR(&ui_s_obj) },
-    { MP_ROM_QSTR(MP_QSTR_wasm_rows), MP_ROM_PTR(&ui_wasm_rows_obj) },
     MOY_FACE_MOY_UI_ROWS
     { MP_ROM_QSTR(MP_QSTR_api_begin), MP_ROM_PTR(&ui_api_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_label), MP_ROM_PTR(&ui_api_label_obj) },
@@ -3202,12 +3089,10 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_api_table), MP_ROM_PTR(&ui_api_table_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_busy), MP_ROM_PTR(&ui_api_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_table_rows), MP_ROM_PTR(&ui_api_table_rows_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_bar), MP_ROM_PTR(&ui_api_bar_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_bar_lent), MP_ROM_PTR(&ui_api_bar_lent_obj) },
-    { MP_ROM_QSTR(MP_QSTR_api_run_bar_lent), MP_ROM_PTR(&ui_api_run_bar_lent_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_focus), MP_ROM_PTR(&ui_api_focus_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_shift_drawn), MP_ROM_PTR(&ui_api_shift_drawn_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_band), MP_ROM_PTR(&ui_api_band_obj) },
+    { MP_ROM_QSTR(MP_QSTR_api_view), MP_ROM_PTR(&ui_api_view_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_lag_note), MP_ROM_PTR(&ui_api_lag_note_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_lag), MP_ROM_PTR(&ui_api_lag_obj) },
     { MP_ROM_QSTR(MP_QSTR_api_host_begin), MP_ROM_PTR(&ui_api_host_begin_obj) },
@@ -3254,17 +3139,15 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_toolbar), MP_ROM_PTR(&ui_toolbar_obj) },
     { MP_ROM_QSTR(MP_QSTR_paint), MP_ROM_PTR(&ui_paint_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame), MP_ROM_PTR(&ui_frame_obj) },
-    { MP_ROM_QSTR(MP_QSTR_frame_buttons), MP_ROM_PTR(&ui_frame_buttons_obj) },
-    { MP_ROM_QSTR(MP_QSTR_frame_icon), MP_ROM_PTR(&ui_frame_icon_obj) },
     { MP_ROM_QSTR(MP_QSTR_bar_part), MP_ROM_PTR(&ui_bar_part_obj) },
     { MP_ROM_QSTR(MP_QSTR_scrim), MP_ROM_PTR(&ui_scrim_obj) },
     { MP_ROM_QSTR(MP_QSTR_scrim_alpha), MP_ROM_PTR(&ui_scrim_alpha_obj) },
     { MP_ROM_QSTR(MP_QSTR_tile), MP_ROM_PTR(&ui_tile_obj) },
-    { MP_ROM_QSTR(MP_QSTR_unlock), MP_ROM_PTR(&ui_unlock_obj) },
     { MP_ROM_QSTR(MP_QSTR_rec), MP_ROM_PTR(&ui_rec_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal), MP_ROM_PTR(&ui_modal_obj) },
     { MP_ROM_QSTR(MP_QSTR_month_h), MP_ROM_PTR(&ui_month_h_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal_band), MP_ROM_PTR(&ui_modal_band_obj) },
+    { MP_ROM_QSTR(MP_QSTR_modal_drop), MP_ROM_PTR(&ui_modal_drop_obj) },
     { MP_ROM_QSTR(MP_QSTR_perf), MP_ROM_PTR(&ui_perf_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame_band), MP_ROM_PTR(&ui_frame_band_obj) },
     { MP_ROM_QSTR(MP_QSTR_dialog), MP_ROM_PTR(&ui_dialog_obj) },

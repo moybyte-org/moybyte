@@ -11,6 +11,7 @@ import pytest
 
 from runtime import host_app, moy_carts, ui_draw
 from ws_helpers import build_ws, shelf
+from ws_helpers import hint_rects, hint_tap
 
 
 @pytest.fixture(autouse=True)
@@ -87,8 +88,8 @@ class _Pad:
 
 def _verb_tap(ws, verb):
     layer = ws.launcher_layer
-    x, y, w, h = layer._zone_action_rects(ws.layout.zone_left)[verb]
-    return layer.zone_tap(x + w // 2, y + h // 2)
+    x, y, w, h = hint_rects(layer)[verb]
+    return hint_tap(layer, x + w // 2, y + h // 2)
 
 
 def test_make_x_asks_and_cancel_keeps_the_cart(tmp_path):
@@ -262,6 +263,7 @@ def test_the_desk_projects_windows_delete_asks(tmp_path):
         home.handle_pointer(r[0] + r[2] // 2, r[1] + r[3] // 2, True)
     finally:
         ws.wm.install_window(ws.wm.root_ctx)
+    _frames(drv)                     # (the tap's press and release frames, its verb behind them)
     c = _asked(ws, drv)
     _press(drv, "a")
     assert not c.open and _there(ws)
@@ -282,21 +284,14 @@ def test_the_hint_strip_names_the_dialogs_keys(tmp_path, monkeypatch, kind):
     keys, Choose and Cancel in the input's own keycaps, never the home's
     verbs (design review F6-02), as it names Close under the system menu;
     it names the home's verbs again once the dialog is answered."""
-    from runtime import launcher_layer
     from runtime import home_hints
     ws = build_ws(tmp_path)
     drv = _drv(ws)
     ui_draw.input_kind(kind)
     _own(ws)
-    drawn = []
-    hints = launcher_layer._ui_draw.hints
-
-    def spy(cv, th, rect, items, desk=False, draw=True, answer=True):
-        if draw:
-            # (the strip draws the line it laid out, `ui_draw.hint_line`)
-            drawn.append(tuple(items.decode().split("\0")) if type(items) is bytes
-                         else tuple(items))
-        return hints(cv, th, rect, items, desk, draw, answer)
+    def shown():
+        # (the strip's rows as its page was last put: keys and words in turn)
+        return tuple(w for r in ws.launcher_layer._hrows for w in r[1:3])
 
     def strip():
         cv = ws.glass_canvas
@@ -307,11 +302,69 @@ def test_the_hint_strip_names_the_dialogs_keys(tmp_path, monkeypatch, kind):
     ws.mark_dirty()
     _frames(drv)
     home = strip()
-    monkeypatch.setattr(launcher_layer._ui_draw, "hints", spy)
+    assert shown() != home_hints._CONFIRM_KEYS
     assert ws.confirm.ask(ws.launcher.selected())
     c = _asked(ws, drv)
-    assert drawn == [home_hints._CONFIRM_KEYS] * len(drawn) and drawn, drawn
+    assert shown() == home_hints._CONFIRM_KEYS
     assert strip() != home
     c.cancel()
     _frames(drv)
     assert strip() == home, "the home's verbs come back with the dialog gone"
+
+
+def test_a_verb_that_loses_something_is_the_danger_button(tmp_path):
+    """Delete, Close, Stop & play and Format lose something: their dialogs draw the
+    verb in the danger look (`ui.dialog(kind="danger")`, the goldens'
+    desk_close_refusal and status_vmstop pin its pixels); Receive and Open
+    lose nothing and are primary, and so are a `tell`'s OK and the Move of
+    a Wi-Fi switch (which goes back where it fails)."""
+    ws = build_ws(tmp_path)
+    drv = _drv(ws)
+    ws.confirm.ask(_own(ws))
+    _asked(ws, drv)
+    kinds = {ln.split("buttons=")[1].split(",")[-1]: "kind='danger'" in ln
+             for ln in ws.confirm._page.dump().splitlines() if " dialog " in ln}
+    assert kinds == {"delete": True, "close": True, "stop_play": True, "receive": False,
+                     "open": False, "cancel": False, "ok": False, "switch": False,
+                     "format": True}, kinds
+
+
+@pytest.mark.parametrize("sys_size", [None, (1024, 600)], ids=["tdeck", "p4"])
+@pytest.mark.parametrize("kind", ["errors", "format"])
+def test_a_card_in_trouble_is_told_once_and_ok_dismisses_it(tmp_path, sys_size, kind):
+    """The boot's card verdict (`Notices.card_trouble`): a dialog with OK over
+    the home, its title and lines the verdict's; OK (or any cancel) takes it
+    down, and the home works under it."""
+    from runtime import console_notices
+    ws = build_ws(tmp_path, sys_size=sys_size)
+    drv = _drv(ws)
+    assert ws.notices.card_trouble(None) is False and not ws.confirm.open
+    assert ws.notices.card_trouble(kind)
+    _frames(drv)
+    c = ws.confirm
+    title, rows = console_notices.CARD_TROUBLE[kind]
+    assert c.open and c.verb == "tell" and c.title == title
+    assert c.line_rows() == rows
+    assert c.focused == "OK"
+    x, y, w, h = c._host.box("OK")
+    assert 0 <= x and x + w <= ws.sys_canvas.w and y + h <= ws.sys_canvas.h
+    _press(drv, "a")
+    assert not c.open
+    ws.home.set_home_tab("apps")
+    _frames(drv)
+    assert ws.launcher.tab == "apps" and not c.open
+
+
+def test_the_card_errors_name_what_the_user_must_know():
+    """The facts the words keep: the card has errors, the console is on its
+    own memory, the carts are still on the card, copy them on a computer,
+    then reformat or try another card."""
+    from runtime import console_notices
+    title, rows = console_notices.CARD_TROUBLE["errors"]
+    words = " ".join([title] + [t for t, _tone in rows])
+    for fact in ("card has errors", "its own memory", "still on the card",
+                 "on a computer", "reformat", "another card"):
+        assert fact in words, fact
+    title, rows = console_notices.CARD_TROUBLE["format"]
+    words = " ".join([title] + [t for t, _tone in rows])
+    assert "FAT32 or exFAT" in words and "its own memory" in words

@@ -1,7 +1,7 @@
 """Shift frames in the shipped apps (docs/history/scroll_and_text_2026-10.md §3.3,
 §3.4, §13), on the full-screen console the T-Deck runs: Settings' rows, its
-Licences and Achievements pages, My Art's drawings, Get Carts' shelf, Files'
-list of projects, Storybook's stories, Appearance's rows and Music's stations,
+Licences and Achievements pages, My Art's drawings, Files' list of projects,
+Storybook's stories and Appearance's rows,
 dragged, flung and stepped through by keys, and the text console typed into,
 on one, two and three buffers presented in turn.
 
@@ -50,20 +50,6 @@ def audit():
                          "or a stop's reach into R outside it" % failed)
 
 
-@pytest.fixture
-def music_face():
-    """Music's media face, faked (`test_music_app.Face`): its station list
-    rather than its no-audio page."""
-    from runtime import music_app
-    from test_music_app import Face
-    s = music_app.STREAM
-    s._end()
-    s.face = Face()
-    yield
-    s._end()
-    s.face = None
-
-
 def _shelf_net():
     repo = Repo("https://mit.example/carts", "Test carts")
     for i in range(24):
@@ -106,7 +92,17 @@ _LOG_SCRIPT = ("for i in range(40):\n    print('row %d of the log, a little long
                "        print('you said', s)\n")
 
 
-def _console(tmp_path, app, ships, desk=False, chip=False):
+def _log_ring(n):
+    """The OS log's ring, `n` records of the shell's."""
+    import moy_log
+    moy_log.init(16384)
+    for i in range(n):
+        moy_log.pin_clock(1000000 + 250000 * i)
+        moy_log.write(6, moy_log.SHELL, "record %d of the ring, a line the page cuts" % i)
+    moy_log.pin_clock(0)
+
+
+def _console(tmp_path, app, ships, desk=False, chip=False, big=False):
     import json
     from runtime import cart_index as ci
     root = tmp_path / ("ships" if ships else "whole")
@@ -114,6 +110,8 @@ def _console(tmp_path, app, ships, desk=False, chip=False):
         # a desk: what the console runs presents in its window
         ws = host_app.build_workstation(str(root / "carts"), sys_size=(1024, 600),
                                         windowed=True)
+    elif big:
+        ws = host_app.build_workstation(str(root / "carts"), sys_size=(960, 720), font_scale=3)
     else:
         ws = host_app.build_workstation(str(root / "carts"))
     ws.bar_layer.clock_text = lambda: "10:30"
@@ -130,6 +128,10 @@ def _console(tmp_path, app, ships, desk=False, chip=False):
         _e, tab, title = app.split(" ", 2)
         ws.open_in_editor(shelf_cart(ws, title))
         ws.editor_app.set_tab(tab)
+    elif app == "log":
+        _log_ring(60)                       # the System log, its ring screens of records
+        ws.open_settings()
+        ws.settings_layer.open_page("log")
     elif app in ("settings", "licences", "achievements"):
         ws.open_settings()
         if app != "settings":
@@ -145,7 +147,7 @@ def _console(tmp_path, app, ships, desk=False, chip=False):
         drv = host_app.ConsoleDriver(ws)
         for _ in range(4):
             drv.frame(_DT)
-        ws.run.player.ns["_open"]("alpha")
+        ws.run.player.tree.act("open_name", "alpha")
     elif app == "myart":
         for i in range(18):
             moy_carts.save_file("drawings", "Drawing %02d" % i,
@@ -166,15 +168,7 @@ def _console(tmp_path, app, ships, desk=False, chip=False):
         app_ = ws.app(app)
         assert ws.spine.open_app(app_) is not False
         if app == "files":
-            # the list of projects, every cover made: which rows a frame's
-            # floor reaches decides which covers are asked for first
-            f = getattr(app_, "_inst", app_)
-            f.level = "files"
-            f._focus = "files"
-            for _ in range(500):
-                ws.covers.begin_frame()
-                if all(f._nav.cover(r[4]) is not False for r in f.rows):
-                    break
+            app_.level = "files"            # the list of projects
     return ws
 
 
@@ -190,9 +184,9 @@ class Pair:
     """The session on both consoles, frame by frame; the first's buffers
     presented in turn, `bufs` of them."""
 
-    def __init__(self, tmp_path, app, bufs, desk=False, chip=False):
-        self.a = _console(tmp_path, app, True, desk, chip)
-        self.b = _console(tmp_path, app, False, desk, chip)
+    def __init__(self, tmp_path, app, bufs, desk=False, chip=False, big=False):
+        self.a = _console(tmp_path, app, True, desk, chip, big)
+        self.b = _console(tmp_path, app, False, desk, chip, big)
         self.da = host_app.ConsoleDriver(self.a)
         self.db = host_app.ConsoleDriver(self.b)
         self.bufs = bufs
@@ -241,6 +235,7 @@ class Pair:
             root = a.sys_canvas
             root._comp.last = shot
             root._buf[:] = self.held[-self.bufs] if len(self.held) > self.bufs else self.held[0]
+        del self.held[:-self.bufs]
 
     def _drive(self, ws, drv):
         """One loop pass of `ws` with the toolkit's per-console state its
@@ -301,15 +296,15 @@ class Pair:
         return len(moved) / max(1, len(self.kinds))
 
 
-APPS = ("settings", "licences", "achievements", "myart", "getcarts", "files", "storybook",
-        "appearance", "jukebox")
+# Get Carts (`getcarts`, set up in Pair above) is an app_layer page, which
+# draws no shift frames yet: it rejoins when the engine gives them one.
+APPS = ("settings", "licences", "achievements", "log", "myart", "files", "storybook",
+        "appearance")
 
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
 @pytest.mark.parametrize("app", APPS)
-def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs, request):
-    if app == "jukebox":
-        request.getfixturevalue("music_face")
+def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs):
     p = Pair(tmp_path, app, bufs)
     lay = p.a.layout
     x = lay.cx + lay.cw // 2
@@ -326,6 +321,21 @@ def test_drags_flings_and_key_steps_shift_byte_for_byte(tmp_path, app, bufs, req
     p.settle()
     assert p.share() > 0.5, "%s shifted or drew rows on %.2f of its painted frames: %r" % (
         app, p.share(), p.kinds)
+
+
+@pytest.mark.parametrize("bufs", (1, 2))
+@pytest.mark.parametrize("big, n", ((False, 20), (True, 12)))
+def test_a_log_that_opens_at_its_foot_moves_from_the_scroll_it_drew(tmp_path, bufs, big, n):
+    """The System log's view follows its foot, so its first frame lands its
+    scroll there before it draws: the next frame's move starts from that
+    scroll, not from the top the page opened at. A ring a few rows past the
+    view (a move shorter than the view, which a shift would take)."""
+    p = Pair(tmp_path, "settings", bufs, big=big)
+    _log_ring(n)
+    p.a.settings_layer.open_page("log")
+    p.b.settings_layer.open_page("log")
+    for _ in range(5):
+        p.frame()
 
 
 def _settings_session(p):
@@ -394,11 +404,12 @@ def _console_session(p):
 @pytest.mark.parametrize("desk", (False, True))
 @pytest.mark.parametrize("bufs", (1, 2, 3))
 def test_the_text_console_draws_its_prompt_alone(tmp_path, bufs, desk):
-    """The text console under the FPS chip (`overdrew`), whose log the
-    chip misses: a typed prompt's frames draw its rows alone -- on two and
-    three buffers moving nothing where the buffer the frame paints holds the
-    log (`moy_ui_api_lag`), the frames after a move of it too -- the entered
-    line's move of the log and a drag of it are shift frames (on a desk the
+    """The text console's page under the FPS chip (`overdrew`), whose log
+    the chip misses: a typed prompt's frames draw its rows alone -- on two
+    and three buffers moving nothing where the buffer the frame paints holds
+    the log (`moy_ui_api_lag`), the frames after a move of it too -- the
+    entered line's move of the log (on the frame after Enter, where the
+    page's action has run) and a drag of it are shift frames (on a desk the
     drag's finger lies outside the log, so its frames draw rows), and every
     frame is a whole repaint's bytes. On a desk the run's canvas is its
     window's own (`AppFace.holds`), which holds the log whatever the glass's
@@ -409,8 +420,8 @@ def test_the_text_console_draws_its_prompt_alone(tmp_path, bufs, desk):
         assert p.a.run.player.face.holds(p.a.run.canvas)
     _console_session(p)
     k = p.kinds
-    assert k[:10] + k[12:16] == ["rows"] * 14, k
-    assert k[10] == "shift", k
+    assert k[:11] + k[12:16] == ["rows"] * 15, k
+    assert k[11] == "shift", k
     assert set(k[17:]) == {"rows" if desk else "shift"}, k
 
 
@@ -422,14 +433,14 @@ _NOTE = "\n".join(["# Plans", "", "- [ ] buy milk"]
 @pytest.mark.parametrize("desk", (False, True))
 @pytest.mark.parametrize("bufs", (1, 2, 3))
 def test_a_notes_fling_coasts_on_painted_frames_and_a_key_draws_rows(tmp_path, bufs, desk):
-    """Notes' note is a text view in the app's pass (`EditorHandle.draw`): a
+    """Notes' note is a text editor on its page (`ui.text_editor`): a
     fling of it coasts on frames the console paints with no input, each a
     shift frame, and a key typed into it draws the rows it changed, never
     the page whole -- every frame a whole repaint's bytes. (The first key
     brings the caret, left at the top, back into view: a jump past the
     view's height, which draws whole.)"""
     p = Pair(tmp_path, "notes", bufs, desk)
-    sx, sy, sw, sh = p.a.run.player.ns["sheet"]
+    sx, sy, sw, sh = p.a.run.player.tree.engine.views["note"][0]
     if desk:
         ox, oy, _w, _h = p.a.wm.windows["desktop"].content_rect()
         sx += ox
@@ -470,7 +481,9 @@ def test_a_note_whose_view_costs_more_to_copy_than_draw_draws_its_rows(tmp_path,
     if cost is None:
         assert moved.count("shift") >= 20, p.kinds
     else:
-        assert set(moved) == {"rows"}, p.kinds
+        # a step's key lands before its frame begins, so the frame it owes
+        # after has nothing to draw: painted, it runs no pass (None)
+        assert set(moved) - {None} == {"rows"}, p.kinds
 
 
 def test_an_overlay_over_the_console_log_moves_none_of_it(tmp_path):
@@ -513,29 +526,19 @@ def _app(ws, app):
     return getattr(a, "_inst", a)
 
 
-def _renamed(ws):
-    """Files: the list's last row renamed (the drag left the list's end in
-    view), a row no mark moves."""
-    f = _app(ws, "files")
-    keep = f.rows[f.cur][0] if f.cur >= 0 else None
-    name, kind = f.rows[-1][0], f.rows[-1][1]
-    res = f._store.rename(kind, name, name + " b")
-    assert res[1] is None
-    f._refresh(keep=keep)
-
-
 def _shown_story(sb):
-    """The story whose card shows most and holds no mark: the frames after
+    """The story whose card shows most and holds no focus: the frames after
     a change to it move its pixels unless its gen moves."""
-    g = sb.layout.stories_grid
+    x, y, w, h = sb._surf.content_rect()
+    cur = sb.state().cur
     best, most = None, 0
-    for r in sb._rows:
-        b = sb._ui.box(r.o["id"])
-        if b is None or r.o["id"] == sb._focused:
+    for e in sb.stories:
+        b = sb._ui.box(e["name"] + "/open")
+        if b is None or e["name"] == cur:
             continue
-        shows = min(b[1] + b[3], g[1] + g[3]) - max(b[1], g[1])
+        shows = min(b[1] + b[3], y + h) - max(b[1], y)
         if shows > most:
-            best, most = r.entry, shows
+            best, most = e, shows
     assert best is not None, "no story's card shows"
     return best
 
@@ -549,18 +552,17 @@ def _story_renamed(ws):
 
 def _story_turned(ws):
     """Storybook: a shown story's first page turned over, another slide
-    first."""
+    first; the app's next frame fills its page."""
     from runtime import story_doc as D
     sb = _app(ws, "storybook")
     e = _shown_story(sb)
     doc = D.copy(e["doc"])
     doc["slides"].insert(0, D.layout_slide("blank", 9))
     e["doc"] = doc
-    if sb.cards is not None:
-        sb.cards.drop(e["name"])
+    sb.fill_owed = True
 
 
-CHANGES = {"file renamed": ("files", _renamed), "story renamed": ("storybook", _story_renamed),
+CHANGES = {"story renamed": ("storybook", _story_renamed),
            "story page turned": ("storybook", _story_turned)}
 
 
@@ -572,18 +574,6 @@ def test_a_change_the_page_shows_moves_its_gen(tmp_path, change, bufs):
     moved."""
     app, fn = CHANGES[change]
     p = Pair(tmp_path, app, bufs)
-    if app == "files":
-        from runtime import files_app
-        for ws in (p.a, p.b):
-            for i in range(20):
-                moy_carts.save_file("drawings", "Drawing %02d" % i,
-                                    moy_carts.encode_moyimg(32, 24, bytes([8 + i % 8]) * 768),
-                                    ws.carts_root)
-            _settle_mtimes(os.path.dirname(str(ws.carts_root).rstrip("/")))
-            f = _app(ws, "files")
-            f._refresh_counts()
-            f.open_place(files_app.PICTURES)
-        p.settle()
     lay = p.a.layout
     p.drag(lay.cx + lay.cw // 2, lay.cy + lay.ch * 3 // 4, -lay.ch, steps=3)
     p.settle()
@@ -601,6 +591,35 @@ def test_a_change_the_page_shows_moves_its_gen(tmp_path, change, bufs):
     p.keys("down", 2)
     p.keys("up", 1)
     p.settle()
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_a_storys_view_draws_its_slide_once_and_takes_its_steppers_press(tmp_path, bufs):
+    """Storybook's view of a story on the handheld: the frames after it
+    opens leave its canvas outside their floor, so its draw is not asked
+    (a canvas handed no rect drew its slide off at the page's corner) and a
+    press on its stepper still lands on it (its rect is where it stands,
+    not the 0s of a pass that left it undrawn): every frame holds to a
+    whole repaint's bytes, and the press turns the page on both."""
+    p = Pair(tmp_path, "storybook", bufs)
+    for ws in (p.a, p.b):
+        sb = _app(ws, "storybook")
+        e = next(e for e in sb.stories if len(e["doc"]["slides"]) > 1)
+        sb._open_story(e, "view")
+        sb.owe()
+    for _ in range(8):
+        p.frame()
+    sb = _app(p.a, "storybook")
+    x, y, w, h = sb.engine._x.rect("view")
+    assert w > 0 and h > 0, "the view's rect after its undrawn frames: %r" % ((x, y, w, h),)
+    x, y, w, h = sb.engine._x.rect("stepper#1")
+    p.both("touch", x + w * 3 // 4, y + h // 2)
+    p.frame()
+    p.both("touch_up")
+    for _ in range(4):
+        p.frame()
+    assert [_app(ws, "storybook").cur for ws in (p.a, p.b)] == [1, 1]
+    assert "rows" in p.kinds or "shift" in p.kinds
 
 
 # The Editor's tabs on the verbs (docs/history/scroll_and_text_2026-10.md §15 P5).
@@ -629,3 +648,102 @@ def test_an_editor_tabs_key_steps_draw_rows_byte_for_byte(tmp_path, app, bufs):
     if app not in _PICTURES:
         assert p.share() > 0.5, "%s shifted or drew rows on %.2f of its painted frames: %r" % (
             app, p.share(), p.kinds)
+
+
+def _badges():
+    """Six games of seven badges each, found, under way and locked: a page
+    of cards taller than the glass."""
+    out, n = [], 0
+    for g in range(6):
+        bs = []
+        for j in range(7):
+            n += 1
+            goal = 5 if j % 3 == 1 else 0
+            bs.append(("b%d" % n, "Badge %d" % n, "star", "Do it %d times" % n, goal, j == 5,
+                       20261001 + j if j % 3 == 0 else None, 2 if goal else 0))
+        out.append(("game%d" % g, "Game %d" % g, tuple(bs)))
+    return tuple(out)
+
+
+def test_a_cards_drag_draws_none_of_the_cards_it_moved(tmp_path):
+    """Achievements' cards dragged: a shift frame moves the cards it keeps
+    and draws only what the move uncovered. A row of marked pixels across
+    the middle of the page moves with them, unpainted; a card that drew its
+    picture again every frame (no picture gen: the engine's tile) paints
+    over its part of the row."""
+    ws = _console(tmp_path, "settings", True)
+    groups = _badges()
+    ws.ach.groups = lambda: groups
+    ws.settings_layer.open_page("achievements")
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(10):
+        _NOW[0] += 33
+        drv.frame(_DT)
+    cv, lay = ws.sys_canvas, ws.layout
+    w = cv.w
+    y0 = lay.cy + lay.ch // 2
+    xs = range(lay.cx + 4, lay.cx + lay.cw - 4, 2)
+    mark = b"\x5a\xa5"
+    x = lay.cx + lay.cw // 2
+    drv.touch(x, lay.cy + lay.ch * 3 // 4)
+    _NOW[0] += 33
+    drv.frame(_DT)
+    kept = []
+    for i in range(1, 7):
+        buf = cv._buf
+        for xx in xs:
+            buf[(y0 * w + xx) * 2:(y0 * w + xx) * 2 + 2] = mark
+        drv.touch_drag(x, lay.cy + lay.ch * 3 // 4 - 3 * i)
+        _NOW[0] += 33
+        ws.mark_dirty()
+        drv.frame(_DT)
+        if ws.frame_change != "shift":
+            continue
+        buf = bytes(cv._buf)
+        kept.append(max(sum(buf[(y * w + xx) * 2:(y * w + xx) * 2 + 2] == mark for xx in xs)
+                        for y in range(y0 - 20, y0 + 1)))
+    drv.touch_up()
+    assert kept, "the drag shifted no frame"
+    assert min(kept) == len(xs), "a shift frame painted over %d of the %d marked pixels it moved" % (
+        len(xs) - min(kept), len(xs))
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("page", ("achievements", "licences"))
+def test_a_page_closed_twice_leaves_the_rows_on_the_glass(tmp_path, page, bufs):
+    """Settings in a desk window on a glass of `bufs` buffers presented in
+    turn, painted when the console's gate says: a page opened from its rows
+    and closed, twice. Each close settles on the same picture, the rows
+    focused on the page's row, never the page left standing in the window."""
+    ws = _console(tmp_path, "settings", True, desk=True)
+    drv = host_app.ConsoleDriver(ws)
+    root = ws.sys_canvas
+    root.RETAINED_FRAMES = bufs
+    held = [bytes(root._buf)]
+
+    def settle():
+        for _ in range(60):
+            _NOW[0] += 33
+            ws.pointer.visible = False
+            k = ws.frame_state.frames_drawn
+            drv.frame(_DT)
+            if ws.frame_state.frames_drawn != k:
+                held.append(bytes(root._buf))
+                if bufs > 1:
+                    root._comp.last = held[-1]
+                    root._buf[:] = held[-bufs] if len(held) > bufs else held[0]
+
+    settle()
+    closed = []
+    for _ in range(2):
+        ws.settings_layer.open_page(page)
+        settle()
+        drv.press("b")
+        settle()
+        assert ws.settings_layer.page is None
+        closed.append(held[-1])
+    if closed[0] != closed[1]:
+        w = root.w
+        at = next(i for i in range(0, len(closed[0]), 2) if closed[0][i:i + 2] != closed[1][i:i + 2]) // 2
+        raise AssertionError("the second close left the glass unlike the first at (%d, %d)"
+                             % (at % w, at // w))

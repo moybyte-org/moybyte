@@ -1,8 +1,17 @@
 // The webhost (moy_net.h): the console served from the board.
 //
-//   GET  /, /index.html, the bundle's assets   open: the page must load to sign in
-//   GET  /sync                                 open: {"sync":1}, "a board lives here"
-//   POST /auth                                 open: the sign-in (moy_seal.h, moy_webauth.c)
+//   GET  /, /index.html, the bundle's assets   open: the page must load to sign in;
+//        /loader.html, the whole pack          on a board whose console is online, `/`
+//                                              is the loader (moy_page.h, THE LOADER)
+//   GET  /sync                                 open: "a board lives here", with the
+//                                              digests the loader checks:
+//                                              {"sync":1,"page":<body sha256>,
+//                                              "pack":<whole sha256>,"local":0|1}
+//   POST /auth                                 open: the sign-in (moy_seal.h, moy_webauth.c),
+//                                              on the live socket where the board has one
+//   POST /tls                                  open, where the board takes the secure door:
+//                                              it opens (moy_net.h, HTTPS on demand),
+//                                              {"tls":1} while it starts, {"tls":2} up
 //   GET  /carts.json, /files.json, /apps.json  sealed: the store, streamed
 //   GET  /media                                sealed: the music folder's songs, the
 //                                              bytes a browser's Music plays (below)
@@ -16,8 +25,31 @@
 //                                              {"term":1}: the session is good and a shell is
 //                                              here (the page asks it why a socket failed,
 //                                              which a WebSocket never says)
+//   GET  /live (Upgrade: websocket)            the live socket, handed to its bridge
+//                                              (moy_live.h): sealed with the session's keys
+//                                              where it names one, else open, the page
+//                                              signing in on it (THE SIGN-IN ON THE LIVE
+//                                              SOCKET, below); without the upgrade, open,
+//                                              {"live":1,"link":0|1}
+//                                              and "kinds" where it relays any, "term":1
+//                                              where it carries the web terminal, "hints":1
+//                                              where it says what changed, "req":N where it
+//                                              takes the routes below on it (THE REQUESTS:
+//                                              N the most plaintext a frame up carries) (the
+//                                              probe: whether this board relays its radio
+//                                              to the page, the device kinds it relays,
+//                                              moy_dev_relayed's text, and its shell; such
+//                                              a board answers GET /term 404)
 //   anything in the configured `defer`         sealed, then parked for the VM (/run, /update,
 //                                              /console.json; "*": every path)
+//
+// A board that builds the live socket answers its page there alone: the
+// sign-in on the socket before it is sealed, every sealed route on it after
+// (THE REQUESTS, below: the same route, sign-in check and park, its answer
+// the same bytes in the socket's frames), and over HTTP POST /auth and every
+// sealed route are refused 410 {"error":"live"}. Its HTTP is the bundle, the
+// marker, the probe and the upgrade, and the setup form's host (below). A
+// board without the socket (the consoles) serves them all over HTTP.
 //
 // A SEALED ROUTE takes a request of a signed-in session and nothing else
 // (moy_seal.h: the session, the sequence number and the tag ride the query;
@@ -36,12 +68,15 @@
 // browser in with its device key; "token" pairs a browser with the QR's
 // single-use token; "pake" and "confirm" pair one with the console's password
 // by SPAKE2+, its curve work on a worker while this poll goes on (the request
-// is held, `afd`, and answered at a later poll). docs/os_2026-11/system.md
-// section 3 is the threat model.
+// is held, `afd` or the sign-in socket's `asi`, and answered at a later
+// poll); "claim" sets the first
+// password of a board that has none, with the claim the cable's Improv
+// carried (moy_webauth.c, THE CLAIM). docs/os_2026-11/system.md section 3 is
+// the threat model.
 //
 // THE BACKOFF (moy_webauth.c): every credential the sign-in checks -- a
 // device key, a token, a password's PAKE -- counts. A source (the peer's IPv4
-// address; 0 off a socket) has MOY_WEB_AUTH_FREE wrong ones; each past them
+// address, a connection's or a live socket's; 0 off a socket) has MOY_WEB_AUTH_FREE wrong ones; each past them
 // shuts it out for a window that starts at MOY_WEB_AUTH_WAIT_MS and doubles
 // up to MOY_WEB_AUTH_WAIT_MAX_MS. Past MOY_WEB_AUTH_FREE_ALL wrong ones from
 // anywhere, every source that has not signed in since waits the same way, so
@@ -102,6 +137,7 @@
 #pragma weak moy_gpio_pins
 #include "moy_vol.h"
 #include "moy_webauth.h"
+#include "moy_ws.h"
 
 // The bundle is the add-on cart's pack (moy_page.h); the stamp of the one this
 // image names is native/moy_web's, where the image links it.
@@ -131,6 +167,21 @@ int moy_web_term(int fd, int cols, int rows, const struct moy_wa_seal *seal);
 // What a builder here grows in: the store's call scratch.
 static const moy_htab_mem_t STORE_MEM = { moy_store_alloc, moy_store_free };
 #pragma weak moy_web_term
+// The live socket's bridge (moy_live.c), where the image builds it, with
+// the same answer.
+#include "moy_live.h"
+#pragma weak moy_web_live
+#pragma weak moy_web_live_link
+#pragma weak moy_web_live_kinds
+#pragma weak moy_web_live_term
+#pragma weak moy_live_store_mine
+#pragma weak moy_live_hint
+#pragma weak moy_web_live_req
+#pragma weak moy_live_req_take
+#pragma weak moy_live_req_say
+// The secure door (moy_tls_srv.c), where the board takes it.
+#pragma weak moy_tls_at
+#pragma weak moy_tls_open
 
 #define CHUNK_MIN 8192
 #define CHUNK_HEAD 8
@@ -159,14 +210,41 @@ static const struct {
     {"moy_store.mjs", "text/javascript; charset=utf-8"},
     {"micropython.mjs", "text/javascript; charset=utf-8"},
     {"micropython.wasm", "application/wasm"},
+    {"manifest.webmanifest", "application/manifest+json"},
+    {"icon-180.png", "image/png"},
+    {"icon-192.png", "image/png"},
+    {"icon-512.png", "image/png"},
 };
 
+// A live socket signing in (THE SIGN-IN ON THE LIVE SOCKET, below).
+#define SIGNINS 2                       // held at once
+#define SIGNIN_IN 1024                  // its frames waiting to be whole
+#define SIGNIN_IDLE_MS 5000             // a page silent this long is gone
+#define SIGNIN_HAND_MS 2000             // ...and the bridge given this long to take it
+
+enum { SI_AUTH, SI_SEALING, SI_HANDING };
+
+typedef struct {
+    int fd;                             // -1: none
+    uint8_t state;                      // SI_*
+    uint32_t peer;                      // its source, as a connection's
+    uint32_t heard, at;                 // moy_net_ms of its last frame, of its state's start
+    moy_wa_seal_t seal;                 // the session its sign-in made
+    size_t n;                           // bytes in `in`
+    uint8_t *in;                        // SIGNIN_IN, made with it
+} signin_t;
 
 typedef struct {
     int lfd;                        // the listener, -1 when none
     int cur;                        // the connection being served, -1 when none
     int pfd;                        // the parked connection, -1 when none
+    uint8_t plive;                  // ...or the parked request is the live socket's
+    uint16_t pid;                   // ...its id
+    uint32_t pgen;                  // ...and its socket's session (moy_live.h)
     int afd;                        // the connection a PAKE answers, -1 when none
+    int8_t asi;                     // ...or the sign-in socket, -1 when none
+    uint16_t aid;                   // ...and its request's id
+    signin_t si[SIGNINS];           // live sockets signing in
     uint8_t closing, taken;
     uint16_t port;
     uint32_t closing_at, parked_at, requests, events;
@@ -196,8 +274,11 @@ typedef struct {
 
 static web_t *W;
 
+struct lout;
+
 typedef struct {
-    int fd;                         // -1: into buf
+    int fd;                         // -1: into buf, or into `lv`
+    struct lout *lv;                // a live socket's request's answer (THE REQUESTS)
     char *buf;
     size_t n, cap;
     int err;
@@ -211,6 +292,8 @@ typedef struct {
     uint8_t paged;                  // the target came under the page's prefix
     uint8_t lasting;                // ...and that prefix names this image's page
 } out_t;
+
+static void lout_raw(out_t *o, const char *p, size_t n);
 
 // -- the host's state -----------------------------------------------------------
 
@@ -235,6 +318,10 @@ static int ensure(void) {
         return 0;
     }
     w->lfd = w->cur = w->pfd = w->afd = -1;
+    w->asi = -1;
+    for (int i = 0; i < SIGNINS; i++) {
+        w->si[i].fd = -1;
+    }
     W = w;
     return 1;
 }
@@ -274,6 +361,9 @@ static void config(const moy_web_cfg_t *cfg) {
     copy_list(W->kinds, sizeof(W->kinds), cfg->kinds);
     copy_list(W->defer, sizeof(W->defer), cfg->defer);
     moy_wa_config(cfg->system);
+    if (moy_tls_at != NULL) {
+        moy_tls_at(cfg->system);
+    }
     moy_page_at(W->carts);
 }
 
@@ -290,6 +380,11 @@ static void req_done(void) {
     moy_net_free(W->big);
     W->big = NULL;
     W->req = W->head;
+}
+
+// A request waits for the VM's answer: a connection's or the live socket's.
+static int parked(void) {
+    return W->pfd >= 0 || W->plive;
 }
 
 int moy_web_start(const moy_web_cfg_t *cfg) {
@@ -347,11 +442,17 @@ int moy_web_bind(uint16_t port) {
     return 0;
 }
 
+static void signin_drop(int i, int code, const char *why);
+
 static void stop_now(void) {
     moy_gpio_release();
     close_conn(&W->lfd);
     close_conn(&W->pfd);
     close_conn(&W->afd);
+    for (int i = 0; i < SIGNINS; i++) {
+        signin_drop(i, 1001, "stopped");
+    }
+    W->plive = 0;                   // the page's socket asks again
     if (W->cur < 0) {
         req_done();                 // a stop from inside a route leaves serve() its request
     }
@@ -389,6 +490,18 @@ void moy_web_token(char out[33]) {
     moy_wa_token(out);
 }
 
+void moy_web_claim(char out[33]) {
+    moy_wa_claim(out);
+}
+
+void moy_web_claim_new(char out[33]) {
+    moy_wa_claim_new(out);
+}
+
+void moy_web_cable(int on) {
+    moy_wa_cable(on);
+}
+
 size_t moy_web_keys(char *out, size_t cap) {
     return moy_wa_keys(out, cap);
 }
@@ -405,7 +518,7 @@ void moy_web_state(moy_web_state_t *out) {
     out->serving = W->lfd >= 0 && !W->closing;
     out->listening = W->lfd >= 0;
     out->closing = W->closing;
-    out->parked = W->pfd >= 0;
+    out->parked = parked();
     out->port = W->port;
     out->requests = W->requests;
     out->events = W->events;
@@ -418,6 +531,9 @@ uint32_t moy_web_events(void) {
     }
     if (moy_wa_paired()) {
         W->events |= MOY_WEB_EV_PAIRED;
+    }
+    if (moy_wa_claimed()) {
+        W->events |= MOY_WEB_EV_PASSWORD;
     }
     uint32_t e = W->events;
     W->events = 0;
@@ -497,6 +613,10 @@ static void raw(out_t *o, const void *p, size_t n) {
     if (o->err || n == 0) {
         return;
     }
+    if (o->lv != NULL) {
+        lout_raw(o, p, n);
+        return;
+    }
     if (o->fd >= 0) {
         if (moy_http_send(o->fd, p, n) != 0) {
             o->err = 1;
@@ -536,6 +656,11 @@ static void frame(out_t *o) {
                      d, n, d + n);
         start -= MOY_SEAL_HEAD;
         n += MOY_SEAL_HEAD + MOY_SEAL_TAG;
+    }
+    if (o->lv != NULL) {            // the socket's frames say where a piece ends
+        raw(o, start, n);
+        o->cn = 0;
+        return;
     }
     char head[CHUNK_HEAD + 1];
     int k = snprintf(head, sizeof(head), "%x\r\n", (unsigned)n);
@@ -645,10 +770,16 @@ static void chunked_end(out_t *o) {
         moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 1, r, NULL, 0,
                      r + MOY_SEAL_HEAD);
         memcpy(last + 4 + MOY_SEAL_HEAD + MOY_SEAL_TAG, "\r\n", 2);
-        raw(o, last, sizeof last);
+        if (o->lv != NULL) {
+            raw(o, last + 4, MOY_SEAL_HEAD + MOY_SEAL_TAG);
+        } else {
+            raw(o, last, sizeof last);
+        }
     }
     o->chunked = 0;
-    rawz(o, "0\r\n\r\n");
+    if (o->lv == NULL) {
+        rawz(o, "0\r\n\r\n");
+    }
 }
 
 // -- JSON text, as MicroPython's json.dumps writes it -----------------------------
@@ -1124,6 +1255,51 @@ static void asset(out_t *o, const char *name, const char *ctype) {
     moy_vol_gate_leave(gate);
 }
 
+// The loader (moy_page.h, THE LOADER), gzipped as the image carries it. It
+// changes with the image, so a browser asks again each time.
+static void loader(out_t *o) {
+    size_t n = 0;
+    const uint8_t *gz = moy_page_loader(&n);
+    if (gz == NULL) {
+        simple(o, 404, "text/plain; charset=utf-8", "this firmware carries no loader");
+        return;
+    }
+    char head[200];
+    int k = snprintf(head, sizeof(head),
+                     "HTTP/1.1 200 OK\r\n"
+                     "Content-Type: text/html; charset=utf-8\r\n"
+                     "Content-Length: %u\r\n"
+                     "Content-Encoding: gzip\r\n"
+                     "Cache-Control: no-cache\r\n"
+                     "Connection: close\r\n\r\n",
+                     (unsigned)n);
+    raw(o, head, (size_t)k);
+    raw(o, gz, n);
+}
+
+// GET /sync: the mode marker, and what the loader checks a pack against.
+static void sync_marker(out_t *o) {
+    static const char hex[] = "0123456789abcdef";
+    uint8_t d[2][32];
+    if (!moy_page_want(d[0]) || !moy_page_pack(d[1])) {
+        json(o, 200, "{\"sync\":1,\"page\":null,\"pack\":null,\"local\":0}");
+        return;
+    }
+    char x[2][65];
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 32; i++) {
+            x[j][2 * i] = hex[d[j][i] >> 4];
+            x[j][2 * i + 1] = hex[d[j][i] & 15];
+        }
+        x[j][64] = '\0';
+    }
+    char doc[192];
+    snprintf(doc, sizeof(doc), "{\"sync\":1,\"page\":\"%s\",\"pack\":\"%s\",\"local\":%d%s}",
+             x[0], x[1], moy_page_state() == MOY_PAGE_READY,
+             moy_tls_open != NULL ? ",\"tls\":1" : "");
+    json(o, 200, doc);
+}
+
 // The root's answer where the page is ABSENT on a board that offers the way
 // back (moy_page.h): why, and the link that asks for the console again; the
 // link followed is counted and answered with what happens next.
@@ -1207,10 +1383,19 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         .shelf = W->shelf,
         .shelf_cap = sizeof(W->shelf),
         .apps = W->has_apps ? W->apps : NULL,
+        .spend = 1,                 // the request's own buffer, opened in place
     };
     moy_sync_result_t r;
     store_gate();
+    // the live socket's own page's changes are no news to it (moy_live.c, THE HINTS)
+    int mine = moy_live_store_mine != NULL && moy_wa_holds(MOY_WA_LIVE, o->seal);
+    if (mine) {
+        moy_live_store_mine(1);
+    }
     moy_sync_apply(&s, batch.root, batch.ops, batch.ops_end, &r);
+    if (mine) {
+        moy_live_store_mine(0);
+    }
     if (r.shelf && batch.root == MOY_SYNC_CARTS) {
         W->events |= MOY_WEB_EV_SHELF;
         if (r.shelf & MOY_SYNC_SHELF_FULL) {
@@ -1399,6 +1584,7 @@ static int gated(int post, int get, const char *p, size_t pn) {
     }
     return (post && path_is(p, pn, "/sync"))
            || (get && (path_is(p, pn, "/carts.json") || path_is(p, pn, "/term")
+                       || path_is(p, pn, "/live")
                        || ((path_is(p, pn, "/files.json") || path_is(p, pn, "/media"))
                            && W->has_files)
                        || (path_is(p, pn, "/apps.json") && W->has_apps)))
@@ -1445,6 +1631,14 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     const char *q = memchr(t, '?', tn);
     size_t pn = q ? (size_t)(q - t) : tn;
     int post = path_is(m, mn, "POST"), get = path_is(m, mn, "GET");
+    // A board with the live socket signs its page in and answers its sealed
+    // routes there alone (THE SIGN-IN ON THE LIVE SOCKET): over HTTP they are
+    // gone.
+    if (moy_web_live != NULL && o->lv == NULL
+        && ((post && path_is(t, pn, "/auth")) || gated(post, get, t, pn))) {
+        json(o, 410, "{\"error\":\"live\"}");
+        return ROUTE_DONE;
+    }
     if (post && path_is(t, pn, "/auth")) {
         char doc[DOC_MAX];
         int st = moy_wa_auth(W->peer, b, bn, doc, sizeof doc);
@@ -1452,6 +1646,21 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
             return ROUTE_LATER;
         }
         json(o, st, doc);
+        return ROUTE_DONE;
+    }
+    // THE SECURE DOOR (moy_net.h, HTTPS on demand) opens for anyone: the page
+    // asks before it has a session on the https origin, and what it costs is
+    // RAM the door gives back when idle, as an http connection costs.
+    if (post && path_is(t, pn, "/tls") && moy_tls_open != NULL) {
+        int st = moy_tls_open(W->port);
+        char doc[64];
+        if (st < 0) {
+            snprintf(doc, sizeof doc, "{\"error\":\"tls\",\"errno\":%d}", -st);
+            json(o, 503, doc);
+        } else {
+            snprintf(doc, sizeof doc, "{\"tls\":%d,\"port\":%d}", st, MOY_TLS_PORT);
+            json(o, 200, doc);
+        }
         return ROUTE_DONE;
     }
     if (gated(post, get, t, pn)) {
@@ -1479,15 +1688,25 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
         return ROUTE_DONE;
     }
     if (path_is(t, pn, "/sync")) {
-        json(o, 200, "{\"sync\":1}");
+        sync_marker(o);
         return ROUTE_DONE;
     }
     if (path_is(t, pn, "/") || path_is(t, pn, "/index.html")) {
         if (o->paged) {
             asset(o, "index.html", ASSETS[0].ctype);
+        } else if (moy_page_online()) {
+            loader(o);
         } else {
             page_root(o, t, tn);
         }
+        return ROUTE_DONE;
+    }
+    if (!o->paged && path_is(t, pn, MOY_PAGE_LOADER)) {
+        loader(o);
+        return ROUTE_DONE;
+    }
+    if (path_is(t, pn, "/" MOY_PAGE_FILE)) {
+        asset(o, MOY_PAGE_FILE, "application/octet-stream");
         return ROUTE_DONE;
     }
     for (size_t i = 0; i < sizeof(ASSETS) / sizeof(ASSETS[0]); i++) {
@@ -1610,26 +1829,10 @@ static int query_int(const char *t, size_t tn, const char *name, int dflt) {
     return vn && x > 0 && x < 1000 ? x : dflt;
 }
 
-// GET /term. 1 when the socket was handed to the bridge (the caller neither
-// answers nor closes it), 0 when the request was answered here.
-static int term(out_t *o, const moy_http_req_t *r) {
-    if (moy_web_term == NULL) {
-        simple(o, 404, "text/plain; charset=utf-8", "not found");
-        return 0;
-    }
-    if (!signed_in(o, r->method, r->method_n, r->target, r->target_n, NULL, 0)) {
-        return 0;
-    }
-    size_t kn, pn = 0;
-    const char *key = header(W->req, r->head_end, "Sec-WebSocket-Key", &kn);
-    if (key == NULL) {
-        json(o, 200, "{\"term\":1}");
-        return 0;
-    }
-    if (kn == 0 || kn > 64) {
-        json(o, 400, "{\"error\":\"key\"}");
-        return 0;
-    }
+// The upgrade's answer to its key and subprotocol `proto`, which it echoes
+// when the page asks for it: 0 when sent.
+static int upgrade(out_t *o, const moy_http_req_t *r, const char *key, size_t kn,
+                   const char *proto) {
     char cat[64 + 36];
     memcpy(cat, key, kn);
     memcpy(cat + kn, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", 36);
@@ -1637,27 +1840,567 @@ static int term(out_t *o, const moy_http_req_t *r) {
     sha1(cat, kn + 36, dg);
     char acc[32];
     size_t an = moy_b64_encode(dg, 20, acc, 0);
-    const char *proto = header(W->req, r->head_end, "Sec-WebSocket-Protocol", &pn);
-    int sh = proto != NULL && pn >= 6 && strstr(proto, "moy.sh") != NULL
-             && (size_t)(strstr(proto, "moy.sh") - proto) + 6 <= pn;
+    size_t pn = 0, want = strlen(proto);
+    const char *asked = header(W->req, r->head_end, "Sec-WebSocket-Protocol", &pn);
+    const char *at = asked != NULL && pn >= want ? strstr(asked, proto) : NULL;
+    int echo = at != NULL && (size_t)(at - asked) + want <= pn;
     char head[200];
     int hn = snprintf(head, sizeof(head),
                       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-                      "Connection: Upgrade\r\nSec-WebSocket-Accept: %.*s\r\n%s\r\n",
-                      (int)an, acc, sh ? "Sec-WebSocket-Protocol: moy.sh\r\n" : "");
-    if (moy_http_send(o->fd, head, (size_t)hn) < 0) {
+                      "Connection: Upgrade\r\nSec-WebSocket-Accept: %.*s\r\n%s%s%s\r\n",
+                      (int)an, acc, echo ? "Sec-WebSocket-Protocol: " : "",
+                      echo ? proto : "", echo ? "\r\n" : "");
+    return moy_http_send(o->fd, head, (size_t)hn) < 0 ? -1 : 0;
+}
+
+static int signin_take(int fd, uint32_t peer);
+static int signin_hand(int fd, uint32_t peer, const moy_wa_seal_t *seal);
+
+// GET /term and GET /live. 1 when the socket was handed on (to its bridge,
+// or to its sign-in: the caller neither answers nor closes it), 0 when the
+// request was answered here. The live socket's probe is open, and its
+// upgrade naming no session is a page that signs in on it (THE SIGN-IN ON
+// THE LIVE SOCKET); one naming a session is sealed as /term's.
+static int stream(out_t *o, const moy_http_req_t *r, int which) {
+    // a board whose live socket carries the terminal serves no /term
+    int live_term = moy_web_live_term != NULL && moy_web_live_term();
+    int have = which == MOY_WA_TERM ? moy_web_term != NULL && !live_term : moy_web_live != NULL;
+    if (!have) {
+        simple(o, 404, "text/plain; charset=utf-8", "not found");
         return 0;
     }
-    int cols = query_int(r->target, r->target_n, "cols", 80);
-    int rows = query_int(r->target, r->target_n, "rows", 24);
-    if (moy_web_term(o->fd, cols, rows, o->seal) == 0) {
-        moy_wa_term(o->seal);
+    size_t kn, sn;
+    const char *key = header(W->req, r->head_end, "Sec-WebSocket-Key", &kn), *sv;
+    int live = which == MOY_WA_LIVE;
+    int signin = live && key != NULL && !moy_wa_open()
+                 && !moy_http_query(r->target, r->target_n, "s", 1, &sv, &sn);
+    if (!(live && key == NULL) && !signin
+        && !signed_in(o, r->method, r->method_n, r->target, r->target_n, NULL, 0)) {
+        return 0;
+    }
+    if (key == NULL) {
+        if (which == MOY_WA_TERM) {
+            json(o, 200, "{\"term\":1}");
+        } else {
+            uint8_t m[6];
+            char k[112] = "";
+            if (moy_web_live_kinds != NULL && moy_web_live_kinds(k + 10, sizeof k - 12) > 0) {
+                memcpy(k, ",\"kinds\":\"", 10);
+                strcat(k, "\"");
+            }
+            char d[232], q[24] = "";
+            const char *t = live_term ? ",\"term\":1" : "";
+            const char *h = moy_live_hint != NULL ? ",\"hints\":1" : "";
+            if (moy_web_live_req != NULL) {
+                snprintf(q, sizeof q, ",\"req\":%u", (unsigned)moy_web_live_req());
+            }
+            if (moy_web_live_link == NULL || !moy_web_live_link(m)) {
+                snprintf(d, sizeof d, "{\"live\":1,\"link\":0%s%s%s%s}", k, t, h, q);
+            } else {
+                snprintf(d, sizeof d,
+                         "{\"live\":1,\"link\":1,\"mac\":\"%02x%02x%02x%02x%02x%02x\"%s%s%s%s}",
+                         m[0], m[1], m[2], m[3], m[4], m[5], k, t, h, q);
+            }
+            json(o, 200, d);
+        }
+        return 0;
+    }
+    if (kn == 0 || kn > 64) {
+        json(o, 400, "{\"error\":\"key\"}");
+        return 0;
+    }
+    if (!signin) {
+        moy_wa_take(which, o->seal);
+    }
+    if (upgrade(o, r, key, kn, which == MOY_WA_TERM ? "moy.sh" : "moy.live") != 0) {
+        return 0;
+    }
+    int took;
+    if (signin) {
+        took = signin_take(o->fd, W->peer) == 0;
+    } else if (which == MOY_WA_TERM) {
+        int cols = query_int(r->target, r->target_n, "cols", 80);
+        int rows = query_int(r->target, r->target_n, "rows", 24);
+        took = moy_web_term(o->fd, cols, rows, o->seal) == 0;
+    } else {
+        took = moy_web_live(o->fd, o->seal, NULL, 0) == 0;
+        if (!took && o->seal != NULL && signin_hand(o->fd, W->peer, o->seal) == 0) {
+            return 1;               // the bridge takes it once its last socket ends
+        }
+    }
+    if (took) {
+        if (!signin) {
+            moy_wa_stream(which, o->seal);
+        }
         return 1;
     }
-    // the bridge serves another page: a close it can read
+    // the bridge serves another page, or has no room for one: a close it can read
     static const char busy[] = "\x88\x06\x03\xf5" "busy";
     moy_http_send(o->fd, busy, sizeof(busy) - 1);
     return 0;
+}
+
+// -- THE REQUESTS on the live socket (moy_live.c has the wire) ---------------------
+//
+// A request the page asked on its live socket is served here, in the poll,
+// as one off a connection is: the same route, its sign-in check and its
+// park for the VM. Its answer goes through the same writer into `lout`,
+// which sends it on the socket as it is written, in frames of at most
+// LIVE_PIECE bytes after their kind and id: 'A' the head (its status and
+// Content-Type) with the body's first bytes, 'D's the body's next, 'Z' its
+// last and the end, or one 'W' for an answer whose whole fits (a chunked
+// answer's framing left out). Each segment the socket sends holds a whole
+// MSS of the heap until the page acks it (lwIP's LWIP_NETIF_TX_SINGLE_PBUF),
+// so a frame is a full segment where the answer has the bytes, and a small
+// answer is one frame, never three.
+
+#define LIVE_MSS 1440                   // the boards' CONFIG_LWIP_TCP_MSS
+#define LIVE_PIECE (LIVE_MSS - MOY_WS_HEAD - 4 - MOY_SEAL_TAG)
+#define LIVE_CTYPE 64
+#define LIVE_HEAD (3 + LIVE_CTYPE)      // an 'A's or a 'W's status, type length and type
+#define LIVE_AT (MOY_WS_HEAD + 4 + LIVE_HEAD)   // where the body's bytes are staged
+
+typedef struct lout {
+    uint32_t gen;
+    uint16_t id;
+    uint8_t head;                       // the HTTP head is read: status and ctype hold it
+    uint8_t said;                       // the 'A' went
+    uint16_t status;
+    uint8_t cn;
+    char ctype[LIVE_CTYPE];
+    size_t n;                           // bytes at buf + LIVE_AT
+    uint8_t *buf;                       // LIVE_AT + LIVE_PIECE + MOY_SEAL_TAG, NULL: no memory
+} lout_t;
+
+// The staged bytes as one frame of kind `k` ('A' and 'W' with the head
+// before them).
+static int lout_say(lout_t *lv, char k) {
+    uint8_t *p = lv->buf + LIVE_AT;
+    size_t n = lv->n;
+    if (k == 'A' || k == 'W') {
+        p -= 3 + lv->cn;
+        p[0] = (uint8_t)lv->status;
+        p[1] = (uint8_t)(lv->status >> 8);
+        p[2] = lv->cn;
+        memcpy(p + 3, lv->ctype, lv->cn);
+        n += 3 + lv->cn;
+        lv->said = 1;
+    }
+    p -= 4;
+    p[0] = 'r';
+    p[1] = (uint8_t)k;
+    p[2] = (uint8_t)lv->id;
+    p[3] = (uint8_t)(lv->id >> 8);
+    lv->n = 0;
+    return moy_live_req_say(lv->gen, p, 4 + n);
+}
+
+// The body bytes the next frame holds: a whole piece, less the head's
+// bytes where it is the 'A'.
+static size_t lout_room(const lout_t *lv) {
+    return LIVE_PIECE - (lv->said ? 0 : 3u + lv->cn);
+}
+
+static void lout_open(lout_t *lv) {
+    lv->buf = moy_net_alloc(LIVE_AT + LIVE_PIECE + MOY_SEAL_TAG);
+}
+
+// The staged head, once whole: its status and type kept, and the bytes
+// after it are body.
+static int lout_ended_head(out_t *o) {
+    lout_t *lv = o->lv;
+    char *h = (char *)lv->buf + LIVE_AT;
+    size_t e = 0;
+    for (size_t i = 3; i < lv->n && !e; i++) {
+        if (memcmp(h + i - 3, "\r\n\r\n", 4) == 0) {
+            e = i + 1;
+        }
+    }
+    if (!e) {
+        return 0;
+    }
+    lv->status = (uint16_t)(e > 12 && memcmp(h, "HTTP/1.", 7) == 0 ? atoi(h + 9) : 500);
+    size_t cn = 0;
+    const char *ct = header(h, e, "Content-Type", &cn);
+    lv->cn = (uint8_t)(ct == NULL ? 0 : cn < LIVE_CTYPE ? cn : LIVE_CTYPE);
+    memcpy(lv->ctype, ct != NULL ? ct : "", lv->cn);
+    lv->head = 1;
+    memmove(h, h + e, lv->n - e);
+    lv->n -= e;
+    return 1;
+}
+
+static void lout_raw(out_t *o, const char *p, size_t n) {
+    lout_t *lv = o->lv;
+    if (lv->buf == NULL) {
+        o->err = 1;
+        return;
+    }
+    while (n > 0 && !o->err) {
+        size_t room = lv->head ? lout_room(lv) : LIVE_PIECE;
+        if (lv->n == room) {
+            if (!lv->head || lout_say(lv, lv->said ? 'D' : 'A') < 0) {
+                o->err = 1;             // no head is this long, or the socket failed
+            }
+            continue;
+        }
+        size_t take = room - lv->n;
+        take = take < n ? take : n;
+        memcpy(lv->buf + LIVE_AT + lv->n, p, take);
+        lv->n += take;
+        p += take;
+        n -= take;
+        if (!lv->head) {
+            lout_ended_head(o);
+        }
+    }
+}
+
+// The answer's end: what is staged as its last frame ('Z', or the whole
+// answer's 'W'). An answer with no head (no memory for its pieces, or a
+// head that never ended) is a 503.
+static void lout_end(out_t *o) {
+    lout_t *lv = o->lv;
+    if (lv->buf == NULL) {
+        uint8_t w[MOY_WS_HEAD + 4 + 3 + MOY_SEAL_TAG];
+        uint8_t *p = w + MOY_WS_HEAD;
+        p[0] = 'r';
+        p[1] = 'W';
+        p[2] = (uint8_t)lv->id;
+        p[3] = (uint8_t)(lv->id >> 8);
+        p[4] = 503 & 0xff;
+        p[5] = 503 >> 8;
+        p[6] = 0;
+        moy_live_req_say(lv->gen, p, 7);
+        return;
+    }
+    if (!lv->head) {
+        lv->status = 503;
+        lv->cn = 0;
+        lv->n = 0;
+    } else if (o->err && !lv->said) {
+        lv->status = 503;
+        lv->n = 0;
+    }
+    lout_say(lv, lv->said ? 'Z' : 'W');
+    moy_net_free(lv->buf);
+    lv->buf = NULL;
+}
+
+// The live socket's next request, served: 1 when there was one.
+static int serve_live(void) {
+    moy_live_req_t *q = moy_live_req_take != NULL ? moy_live_req_take() : NULL;
+    if (q == NULL) {
+        return 0;
+    }
+    W->requests++;
+    req_done();
+    W->req = W->big = (char *)q;    // its bytes are the request's until it ends
+    lout_t lv = {.gen = q->gen, .id = q->id};
+    out_t o = {.fd = -1, .lv = &lv};
+    lout_open(&lv);
+    moy_http_req_t r = {0};
+    char *sp = memchr(q->data, ' ', q->len);
+    char *lf = sp != NULL ? memchr(sp, '\n', (size_t)(q->data + q->len - sp)) : NULL;
+    if (lf == NULL) {
+        json(&o, 400, "{\"error\":\"request\"}");
+        lout_end(&o);
+        req_done();
+        return 1;
+    }
+    r.method = q->data;
+    r.method_n = (size_t)(sp - q->data);
+    r.target = sp + 1;
+    r.target_n = (size_t)(lf - sp - 1);
+    r.head_end = (size_t)(lf + 1 - W->req);
+    r.clen = (uint32_t)(q->data + q->len - (lf + 1));
+    unprefix(&o, &r.target, &r.target_n);
+    const char *qm = memchr(r.target, '?', r.target_n);
+    size_t pn = qm ? (size_t)(qm - r.target) : r.target_n;
+    // a sealed socket signed in already, and the sockets are a connection's
+    if (path_is(r.target, pn, "/auth") || path_is(r.target, pn, "/live")
+        || path_is(r.target, pn, "/term")) {
+        simple(&o, 404, "text/plain; charset=utf-8", "not found");
+        lout_end(&o);
+        req_done();
+        return 1;
+    }
+    int done = route(&o, r.method, r.method_n, r.target, r.target_n, lf + 1, r.clen);
+    if (done != ROUTE_PARKED) {
+        lout_end(&o);
+        req_done();
+        return 1;
+    }
+    moy_net_free(lv.buf);           // its answer is the VM's, at moy_web_answer
+    W->plive = 1;
+    W->pid = q->id;
+    W->pgen = q->gen;
+    W->preq = r;
+    W->pbn = o.bn;
+    W->pseal = o.sealed;
+    W->taken = 0;
+    W->parked_at = moy_net_ms();
+    return 1;
+}
+
+// -- THE SIGN-IN ON THE LIVE SOCKET (moy_live.c's header has the wire) --------------
+//
+// A page with no session opens its live socket naming none, and signs in on
+// it: until then the socket is the webhost's, served here in the poll on the
+// console's task as the sign-in always is, and carries the sign-in alone. Its
+// 'r' requests to POST /auth go to moy_wa_auth with the socket's source, so
+// the backoff counts a client as over a connection, and a PAKE is answered
+// at a later poll; any other request is answered 401 {"error":"session"},
+// its echoes are answered, and every other channel is dropped. The answer to
+// a credential that made a session is the last plaintext down; the page's
+// 'c' 'S' is its last one up, and the socket goes to the bridge sealed under
+// that session, another session's page's socket taken (moy_wa_take).
+// SIGNINS are held at once: a new one takes a free place, else its own
+// source's, else that of the other source's heard from least recently that
+// has made no session. One silent for SIGNIN_IDLE_MS, or one the bridge has
+// not taken SIGNIN_HAND_MS after its 'c' 'S', is closed.
+
+static void signin_free(int i) {
+    signin_t *s = &W->si[i];
+    moy_net_free(s->in);
+    moy_seal_wipe(s, sizeof *s);
+    s->fd = -1;
+    if (W->asi == i) {
+        W->asi = -1;                // the PAKE's answer goes nowhere
+    }
+}
+
+static void signin_drop(int i, int code, const char *why) {
+    if (W->si[i].fd < 0) {
+        return;
+    }
+    moy_ws_close(W->si[i].fd, code, why);
+    moy_http_close(W->si[i].fd);
+    signin_free(i);
+}
+
+// A sealed upgrade the bridge cannot take yet (its last socket is still
+// ending: a page that reconnects at once, or one that took another page's
+// session) waits in a free place as a signed-in socket does, SIGNIN_HAND_MS
+// at most, rather than being told busy and signing in again.
+static int signin_hand(int fd, uint32_t peer, const moy_wa_seal_t *seal) {
+    for (int i = 0; i < SIGNINS; i++) {
+        signin_t *s = &W->si[i];
+        if (s->fd < 0) {
+            s->fd = fd;
+            s->peer = peer;
+            s->seal = *seal;
+            s->n = 0;
+            s->in = NULL;
+            s->state = SI_HANDING;
+            s->heard = s->at = moy_net_ms();
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int signin_take(int fd, uint32_t peer) {
+    int pick = -1;
+    for (int i = 0; i < SIGNINS && pick < 0; i++) {
+        if (W->si[i].fd < 0) {
+            pick = i;
+        }
+    }
+    for (int i = 0; i < SIGNINS && pick < 0; i++) {
+        if (W->si[i].peer == peer && W->si[i].state != SI_HANDING) {
+            pick = i;
+        }
+    }
+    int other = -1;
+    for (int i = 0; i < SIGNINS && pick < 0; i++) {
+        signin_t *c = &W->si[i];
+        if (c->state == SI_AUTH
+            && (other < 0 || (int32_t)(c->heard - W->si[other].heard) < 0)) {
+            other = i;
+        }
+    }
+    pick = pick < 0 ? other : pick;
+    if (pick < 0) {
+        return -1;
+    }
+    signin_drop(pick, 1013, "busy");
+    signin_t *s = &W->si[pick];
+    if ((s->in = moy_net_alloc(SIGNIN_IN)) == NULL) {
+        return -1;
+    }
+    s->fd = fd;
+    s->peer = peer;
+    s->state = SI_AUTH;
+    s->heard = s->at = moy_net_ms();
+    return 0;
+}
+
+// One plaintext down, unsealed: `p` with MOY_WS_HEAD bytes free before it.
+static int signin_say(signin_t *s, char *p, size_t n) {
+    return moy_ws_out(s->fd, MOY_WS_BINARY, p, n, p - MOY_WS_HEAD);
+}
+
+// Request `id`'s answer, whole in one 'W' (moy_live.c's THE REQUESTS): its
+// status, its type (JSON) and the document.
+static void signin_answer(signin_t *s, uint16_t id, int status, const char *doc) {
+    static const char ct[] = "application/json";
+    char b[MOY_WS_HEAD + 7 + sizeof ct + DOC_MAX];
+    char *p = b + MOY_WS_HEAD;
+    size_t dn = strlen(doc);
+    p[0] = 'r';
+    p[1] = 'W';
+    p[2] = (char)id;
+    p[3] = (char)(id >> 8);
+    p[4] = (char)status;
+    p[5] = (char)(status >> 8);
+    p[6] = (char)(sizeof ct - 1);
+    memcpy(p + 7, ct, sizeof ct - 1);
+    memcpy(p + 7 + sizeof ct - 1, doc, dn);
+    signin_say(s, p, 7 + sizeof ct - 1 + dn);
+}
+
+// A request, p[0, n) past its channel's byte: one whole piece, POST /auth.
+static void signin_request(int i, const uint8_t *p, size_t n) {
+    static const char AUTH[] = "POST /auth\n";
+    const size_t an = sizeof AUTH - 1;
+    signin_t *s = &W->si[i];
+    if (n < 7 || p[0] != 'Q') {
+        return;
+    }
+    uint16_t id = (uint16_t)(p[1] | p[2] << 8);
+    uint32_t len = (uint32_t)p[3] | (uint32_t)p[4] << 8 | (uint32_t)p[5] << 16
+                   | (uint32_t)p[6] << 24;
+    const char *q = (const char *)p + 7;
+    n -= 7;
+    char doc[DOC_MAX];
+    if (len != n) {
+        signin_answer(s, id, 400, "{\"error\":\"request\"}");
+        return;
+    }
+    if (n < an || memcmp(q, AUTH, an) != 0) {
+        signin_answer(s, id, 401, "{\"error\":\"session\"}");
+        return;
+    }
+    if (W->closing) {
+        snprintf(doc, sizeof doc, "{\"error\":\"closing\",\"why\":\"%s\"}", W->why);
+        signin_answer(s, id, 503, doc);
+        return;
+    }
+    int st = moy_wa_auth(s->peer, q + an, n - an, doc, sizeof doc);
+    if (st == 0) {
+        close_conn(&W->afd);
+        W->asi = (int8_t)i;
+        W->aid = id;
+        return;
+    }
+    moy_wa_seal_t made;
+    int sealing = st == 200 && moy_wa_fresh(&made);
+    signin_answer(s, id, st, doc);
+    if (sealing) {
+        s->seal = made;
+        s->state = SI_SEALING;
+        s->at = moy_net_ms();
+    }
+    moy_seal_wipe(&made, sizeof made);
+}
+
+// One plaintext from the page.
+static void signin_message(int i, uint8_t *p, size_t n) {
+    signin_t *s = &W->si[i];
+    if (n < 2) {
+        return;
+    }
+    if (p[0] == 'c' && p[1] == 'S') {
+        if (s->state != SI_SEALING) {
+            signin_drop(i, 1008, "seal");
+            return;
+        }
+        s->state = SI_HANDING;
+        s->at = moy_net_ms();
+        moy_wa_take(MOY_WA_LIVE, &s->seal);
+        return;
+    }
+    if (s->state != SI_AUTH) {
+        return;                     // nothing goes down after the session's answer
+    }
+    if (p[0] == 'c' && p[1] == 'e' && n <= 64) {
+        char b[MOY_WS_HEAD + 64];
+        memcpy(b + MOY_WS_HEAD, p, n);
+        b[MOY_WS_HEAD + 1] = 'E';
+        signin_say(s, b + MOY_WS_HEAD, n);
+    } else if (p[0] == 'r') {
+        signin_request(i, p + 1, n - 1);
+    }
+}
+
+// What the page sent since the last poll: 1 when it sent anything.
+static int signin_read(int i) {
+    signin_t *s = &W->si[i];
+    ssize_t k = recv(s->fd, s->in + s->n, SIGNIN_IN - s->n, MSG_DONTWAIT);
+    if (k == 0 || (k < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        moy_http_close(s->fd);      // the page went
+        signin_free(i);
+        return 1;
+    }
+    if (k < 0) {
+        return 0;
+    }
+    s->n += (size_t)k;
+    s->heard = moy_net_ms();
+    size_t at = 0;
+    moy_ws_frame_t f;
+    while (s->state != SI_HANDING) {
+        int r = moy_ws_next(s->in, s->n, &at, SIGNIN_IN, &f);
+        if (r < 0) {
+            signin_drop(i, 1009, "big");
+            return 1;
+        }
+        if (r == 0) {
+            break;
+        }
+        if (f.op == MOY_WS_CLOSE) {
+            signin_drop(i, 1000, "");
+            return 1;
+        }
+        if (f.op == MOY_WS_BINARY) {
+            signin_message(i, f.p, f.n);
+            if (s->fd < 0) {
+                return 1;
+            }
+        }
+    }
+    memmove(s->in, s->in + at, s->n - at);  // after a 'c' 'S': the first sealed frames
+    s->n -= at;
+    return 1;
+}
+
+static int signin_poll(void) {
+    int did = 0;
+    for (int i = 0; i < SIGNINS; i++) {
+        signin_t *s = &W->si[i];
+        if (s->fd < 0) {
+            continue;
+        }
+        uint32_t now = moy_net_ms();
+        if (s->state == SI_HANDING) {
+            if (moy_web_live(s->fd, &s->seal, s->in, s->n) == 0) {
+                moy_wa_stream(MOY_WA_LIVE, &s->seal);
+                signin_free(i);
+                did = 1;
+            } else if (now - s->at > SIGNIN_HAND_MS) {
+                signin_drop(i, 1013, "busy");
+            }
+            continue;
+        }
+        did |= signin_read(i);
+        now = moy_net_ms();
+        if (s->fd >= 0 && (now - s->heard > SIGNIN_IDLE_MS
+                           || (s->state == SI_SEALING && now - s->at > SIGNIN_IDLE_MS))) {
+            signin_drop(i, 1001, "idle");
+        }
+    }
+    return did;
 }
 
 // -- the poll -------------------------------------------------------------------------
@@ -1714,9 +2457,11 @@ static void serve(int fd) {
     unprefix(&o, &r.target, &r.target_n);
     const char *q = memchr(r.target, '?', r.target_n);
     size_t pn = q ? (size_t)(q - r.target) : r.target_n;
-    if (!W->closing && path_is(r.method, r.method_n, "GET") && path_is(r.target, pn, "/term")) {
+    int live = path_is(r.target, pn, "/live");
+    if (!W->closing && path_is(r.method, r.method_n, "GET")
+            && (live || path_is(r.target, pn, "/term"))) {
         W->cur = fd;
-        int kept = term(&o, &r);
+        int kept = stream(&o, &r, live ? MOY_WA_LIVE : MOY_WA_TERM);
         W->cur = -1;
         req_done();
         if (!kept) {
@@ -1736,6 +2481,7 @@ static void serve(int fd) {
         req_done();
         close_conn(&W->afd);
         W->afd = fd;
+        W->asi = -1;
         return;
     }
     W->pfd = fd;                    // parked: its spans and body stay in W->req until it ends
@@ -1746,6 +2492,50 @@ static void serve(int fd) {
     W->parked_at = moy_net_ms();
 }
 
+// -- the door's browsers (moy_net.h) ----------------------------------------------
+//
+// The door's task names a port and the webhost's takes it: a slot's address
+// is written before its port, and read after it.
+
+static struct {
+    uint32_t port, ip;
+} VIA[MOY_WEB_VIA_MAX];
+
+void moy_web_via(uint16_t port, uint32_t ip) {
+    int free_at = -1;
+    for (int i = 0; i < MOY_WEB_VIA_MAX; i++) {
+        uint32_t p = __atomic_load_n(&VIA[i].port, __ATOMIC_ACQUIRE);
+        if (p == port) {
+            if (ip == 0) {
+                __atomic_store_n(&VIA[i].port, 0u, __ATOMIC_RELEASE);
+                return;
+            }
+            __atomic_store_n(&VIA[i].ip, ip, __ATOMIC_RELEASE);
+            return;
+        }
+        free_at = p == 0 && free_at < 0 ? i : free_at;
+    }
+    if (ip != 0 && port != 0 && free_at >= 0) {
+        __atomic_store_n(&VIA[free_at].ip, ip, __ATOMIC_RELEASE);
+        __atomic_store_n(&VIA[free_at].port, (uint32_t)port, __ATOMIC_RELEASE);
+    }
+}
+
+// The browser behind a connection from 127.0.0.1, where the door named one.
+static void via_take(int fd) {
+    if (((const uint8_t *)&W->peer)[0] != 127) {
+        return;
+    }
+    uint32_t port = moy_http_peer_port(fd);
+    for (int i = 0; port != 0 && i < MOY_WEB_VIA_MAX; i++) {
+        if (__atomic_load_n(&VIA[i].port, __ATOMIC_ACQUIRE) == port) {
+            W->peer = __atomic_load_n(&VIA[i].ip, __ATOMIC_ACQUIRE);
+            __atomic_store_n(&VIA[i].port, 0u, __ATOMIC_RELEASE);
+            return;
+        }
+    }
+}
+
 // The PAKE's answer, once its worker is done, to the connection held for it.
 static void later(void) {
     char doc[DOC_MAX];
@@ -1754,7 +2544,26 @@ static void later(void) {
         out_t o = {.fd = W->afd};
         json(&o, st, doc);
         close_conn(&W->afd);
+    } else if (st != 0 && W->asi >= 0) {
+        signin_answer(&W->si[W->asi], W->aid, st, doc);
+        W->asi = -1;
     }
+}
+
+static void answer_vm(out_t *o, const char *resp, size_t n);
+
+// The parked live request's answer: the VM's `resp`, or NULL for a 503.
+static void unpark_live(const char *resp, size_t n) {
+    lout_t lv = {.gen = W->pgen, .id = W->pid};
+    out_t o = {.fd = -1, .lv = &lv, .seal = W->pseal.on ? &W->pseal : NULL};
+    lout_open(&lv);
+    if (resp != NULL) {
+        answer_vm(&o, resp, n);
+    } else {
+        json(&o, 503, "{\"error\":\"busy\"}");
+    }
+    lout_end(&o);
+    W->plive = 0;
 }
 
 int moy_web_poll(void) {
@@ -1771,23 +2580,29 @@ int moy_web_poll(void) {
     if (W->lfd < 0) {
         return 0;
     }
-    if (W->pfd >= 0) {
+    int did = signin_poll();
+    if (parked()) {
         if ((uint32_t)(moy_net_ms() - W->parked_at) < MOY_WEB_DEFER_MS) {
             return 0;               // the request buffer is the parked one's
         }
-        out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
-        json(&o, 503, "{\"error\":\"busy\"}");
-        close_conn(&W->pfd);
+        if (W->plive) {
+            unpark_live(NULL, 0);
+        } else {
+            out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
+            json(&o, 503, "{\"error\":\"busy\"}");
+            close_conn(&W->pfd);
+        }
         req_done();
         W->taken = 0;
     }
-    int did = 0;
-    for (int i = 0; i < MOY_WEB_POLL_MAX && W->pfd < 0; i++) {
+    did |= serve_live();
+    for (int i = 0; i < MOY_WEB_POLL_MAX && !parked(); i++) {
         int fd = moy_http_accept(W->lfd, &W->peer);
         if (fd < 0) {
             break;
         }
         did = 1;
+        via_take(fd);
         serve(fd);
     }
     return did;
@@ -1801,7 +2616,7 @@ void moy_web_abort(void) {
 
 int moy_web_take(const char **method, size_t *method_n, const char **target,
                  size_t *target_n, const char **body, size_t *body_n) {
-    if (W == NULL || W->pfd < 0 || W->taken) {
+    if (W == NULL || !parked() || W->taken) {
         return 0;
     }
     moy_http_req_t *r = &W->preq;
@@ -1813,6 +2628,10 @@ int moy_web_take(const char **method, size_t *method_n, const char **target,
     *body_n = W->pbn;
     W->taken = 1;
     return 1;
+}
+
+int moy_web_live_asked(void) {
+    return W != NULL && parked() && W->plive;
 }
 
 // The VM's response, as it wrote it: sealed when the request was, its status
@@ -1834,12 +2653,16 @@ static void answer_vm(out_t *o, const char *resp, size_t n) {
 }
 
 void moy_web_answer(const void *resp, size_t n) {
-    if (W == NULL || W->pfd < 0) {
+    if (W == NULL || !parked()) {
         return;
     }
-    out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
-    answer_vm(&o, resp, n);
-    close_conn(&W->pfd);
+    if (W->plive) {
+        unpark_live(resp, n);
+    } else {
+        out_t o = {.fd = W->pfd, .seal = W->pseal.on ? &W->pseal : NULL};
+        answer_vm(&o, resp, n);
+        close_conn(&W->pfd);
+    }
     req_done();
     moy_seal_wipe(&W->pseal, sizeof W->pseal);
     W->taken = 0;

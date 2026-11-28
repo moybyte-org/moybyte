@@ -18,7 +18,7 @@ The look itself — the marks, the type scale, each seed's fields — is
 `docs/media/look_2026-10/`: `DESIGN.md` is the look, `THEMES.md` the theme
 model and each theme's fields, `GAPS.md` what the engine lacked, and
 `EDITOR_LAYOUT.md` the Editor's rules. The public UI verbs are
-`docs/ui_api_2026-10.md`; the app contract
+`docs/history/ui_api_2026-10.md`; the app contract
 is `docs/app_api_v1.md`; the shell's process model is `docs/shell_ux_v1.md`;
 the dirty protocol every cache here obeys is `docs/surface_model_v1.md` §3,
 and its §14.6-§14.7 state the copy and shift frames §9 relies on. Numbers
@@ -154,7 +154,7 @@ Nothing is pending the owner.
 - **Theme colours are RGB** (2026-10-15, GAPS 1). This reverses theming's
   2026-09 decline of RGB (§12.1). A cart's colour stays `& 63`.
 - **The public UI API is built as the screens need it** (owner,
-  2026-10-15; `docs/ui_api_2026-10.md`'s decisions).
+  2026-10-15; `docs/history/ui_api_2026-10.md`'s decisions).
 - **The editors' review calls** (owner, 2026-10-19): the narrow bar keeps
   its icons with a group gap between the tabs and the actions (D-02); a
   line-number gutter on by default (D-03.1); the desk's code stays 11 px
@@ -192,7 +192,7 @@ Nothing is pending the owner.
     Blocks' `line`, Day's key borders and its keycaps' border), an Off
     track or a rest track held to 1.6:1 on the plate of a focused row too,
     and the empty Name field's "Your name" in the `disabled` ink (the
-    override block's `hint`, `docs/ui_api_2026-10.md` §3).
+    override block's `hint`, `docs/history/ui_api_2026-10.md` §3).
   - D-12: no rim on any cover, Contrast's included; none had one.
   - D-14: Contrast's selected cell is a fill of the ink with inverse text
     (`value_ink`) and its selected row the 3 px frame (§1.5, owner
@@ -282,13 +282,13 @@ renders the owner chose from):
    the box, and take a caller's border in place of their own (`o.border`,
    the danger ink for a field in error).
 5. **Scrolled views** carry a 2 px thumb in the dim ink on a track in the
-   border's. The thumb is the engine's on a scroll region or
-   placed table the app gives no gen (the control center's): a view under a
-   gen moves its pixels on a shift frame (`docs/surface_model_v1.md` §14.7),
-   and a thumb moving along it is no row the move carries.
+   border's. The thumb is the engine's on every scroll region, text view and
+   placed table, under a gen or not: on a shift or rows frame that moves the
+   view or its thumb (`docs/surface_model_v1.md` §14.7) its track joins the
+   floor and the thumb is drawn along it again.
 6. **Apps put status items in the bar** (`moybyte.status`,
    `runtime/system/status_items.py`): one preallocated record an item, swept
-   with its process, its section drawn as that process. On the desk an
+   with its process, its section's rows read and pressed as that process. On the desk an
    item is a cell in the bar's right zone, its icon in its state's ink (the
    accent, the `paused` content role, the danger ink), which opens its
    menu, a popover hung from it, and wears the selected fill while that is
@@ -298,8 +298,16 @@ renders the owner chose from):
    compiled program's item (owner, 2026-11-09, on #246) is an icon in a
    state and an optional panel of rows it describes -- text, buttons, a
    toggle, a slider (`moybyte.status_show` to `status_remove`,
-   `docs/app_api_v1.md` §10) -- which the shell draws in the same menu
-   and card (`status_items.Panel`); the items themselves, a Python
+   `docs/app_api_v1.md` §10), which the shell lists in the menu and the
+   card (`status_items.Panel`, drawn by `runtime/system/cc_ui.py`'s page on
+   the UI engine). A Python program's section is either the same rows or a
+   small `uitree` page it builds with its usual API, a canvas included:
+   the menu and the card give it a slot of the height it asks, at most
+   `SECTION_H_MAX`, painted by the section's own engine and clipped to the
+   slot, whose taps and keys reach that engine as the item's process; the
+   menu's focus enters the slot and leaves it past its top or bottom stop,
+   never held there (`popover._Rows`). Music's is its compact card
+   (`runtime/apps/music_card.py`). The items themselves, a Python
    program's too, are the kernel's table (`native/moy_kernel/
    moy_status.h`), which a compiled program writes on its own task, VM or
    no VM, and the bar reads; a press reaches the program as the
@@ -308,14 +316,19 @@ renders the owner chose from):
    a Python item with no section) has no menu, and a tap on it opens its
    app, on a handheld its card's one Open row.
 7. **The handheld control center** grew from the battery's component
-   (`popover.ControlCenter`): the console's card (Volume, Brightness,
-   Wi-Fi), then each app's section as a card under its app's name, in one
-   scroll region with a thumb, its first view ending 6 px under the first
-   app's card, over a 50% scrim. The battery has no row: the bar's glyph
+   (`popover.ControlCenter`): `cc_ui`'s page, the console's group (Volume,
+   Brightness where there is a panel light, Wi-Fi where there is a radio:
+   the browser page has neither), then each app's rows in a group under its app's
+   name, the page scrolling, its first view ending 6 px under the first
+   app's group, over a 50% scrim. The battery has no row: the bar's glyph
    shows it low (the danger ink under 15%) and charging (a bolt), and
    Settings keeps its exact level.
 8. **A paused game shows the bar** on a handheld, so the cluster and the
-   control center are reachable from the pause card.
+   control center are reachable from the pause card. A popover the bar
+   opens there (the system menu, the control center) is the topmost
+   surface: it takes the keys and the taps, B and Super close it, and the
+   card stays under it, the game held (`_PauseLayer`). The bar has no zone
+   over the card, so no back chevron either (`BarLayer.draws_back`).
 9. **Stop & play.** When the VM must stop for a compiled game and the
    music's stream holds the Wi-Fi, the Player asks first: "Stop the music to play <game>?",
    Cancel (focused) and Stop & play, which stops the stream and opens the
@@ -424,8 +437,9 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
 - **`frame`**: `style`, one of `classic`, `tab`, `platinum`, `win9x`, `flat`;
   `title_align`, one of `left`, `center`, `right`; `buttons`, each of `C`
   (close), `M` (minimise), `Z` (maximise) and `T` (the title) once, a `|`
-  between them allowed. What a theme leaves out is its style's own (§3.5); a
-  value the key does not take is dropped.
+  between them allowed. What a theme leaves out is its style's own; a value
+  the key does not take is dropped. `title_align` and `buttons` are read and
+  draw nothing (§3.5).
 - **`fonts`**: role → a font file in the package, a role of
   style.json's `theme.font_roles`; a file name is 1 to 24 of
   `a-z`, `0-9`, `_`, `-`, `.`, not starting with `.`, so it never names a
@@ -575,8 +589,8 @@ API's group card and value rows, `docs/history/look_2026-10.md` step 12, whose
 primitives paint no surface); then the chrome the WMs and the bar
 draw, style.json's `theme.parts`: `window`, `window.title`, `window.button`,
 `bar`, `bar.item`, `desk`, `desk.icon`. A window's buttons are one part
-(ruled 2026-10-12, the pick that builds least: the frame style tells them
-apart, §3.5). `tests/test_theme_loader.py` holds this paragraph to the
+(ruled 2026-10-12, the pick that builds least), which nothing draws since the
+strip page took the buttons (§3.5). `tests/test_theme_loader.py` holds this paragraph to the
 tables. A part added later is additive (§2) and joins the style file as a
 kind.
 
@@ -758,36 +772,36 @@ another role than `title` hands the toolbar's text that role's ink of
 
 ### 3.5 Frame styles and window decoration
 
-Window frames are a **built-in style chosen by name**: `classic` (D1's), `tab`
-(a Haiku-style title tab as wide as its title), `platinum`, `win9x`, `flat`.
-Parameters: title alignment and a button-order string (`C|T|MZ`: close left,
-title, minimise and maximise right). The styles are our code; a theme only
-chooses. SerenityOS and xfwm4 work this way (§11). On the fullscreen tiers the
-"window" is the app's full-screen strip, so the same style draws that strip.
+Window frames are a **built-in style chosen by name**: `classic` (D1's), `tab`,
+`platinum`, `win9x`, `flat`. The styles are our code; a theme only chooses.
+SerenityOS and xfwm4 work this way (§11). A style draws a window's ring, its
+strip's ground and its shadow; what stands on the strip is every style's one
+strip page (below). A theme's title alignment and button order (`frame`'s
+`title_align` and `buttons`) are still read into the theme and draw nothing
+(K14, owner 2026-11-21: the old styles take the one strip, and replacing those
+themes is a job of its own).
 
 **As built** (`native/moy_ui/moy_ui_draw.c`'s `moy_ui_frame`, reached through
-`ui.frame` from `runtime/wm/wm_chrome.py`; 2026-10-12). `classic`
+`ui.frame` from `runtime/wm/wm_chrome.py`). `classic`
 is D1's: a one-pixel ring and the strip's bottom line in
-`shade_dark`, the hard black shadow, the app's identity stripe at the strip's
-left with the title beside it, and a square close (its glyph boxed in the
-title's ink). `flat` is the frame the WM drew in Python before D1, less the
-strip's bottom line: a ring in `chrome_ink` (`dim` when inactive), no stripe,
-the plain close glyph; `tab` keeps that ring and a red close. `win9x` lights the ring from the top
-left, sets a title bar inside a frame of `panel`, and boxes each button as
-Win95's `bevel2` with its glyph in `chrome_ink`. `platinum` centres the title,
-pinstripes the active strip in `shade_lo` either side of it, and draws small
-raised boxes with marks of their own (none for close, a square for maximise,
-two bars for minimise). `tab` draws the strip in `panel` with a raised tab as
-wide as its buttons and title. Each style has its own title alignment and
-button order (classic, win9x and flat `T|MZC`, platinum `C|T|ZM`, tab
-`C|T|MZ`), which `title_align` and `buttons` replace. A window's strip buttons
-are laid out by the same C (`ui.frame_buttons`) the fat-finger hit-test reads,
-each group resolving taps out to the window edge on its own side. The bar's
-band (`ui.frame_band`) is the style's too: `win9x` lights its top row, the
-others draw today's band, and a theme's `bar` surface replaces it. A
-`window.title` or `window.button` surface a theme names is painted in place of
-the style's own; the title takes `window.title`'s text effect; a taskbar chip
-paints `bar.item` (focused `on`, minimised `disabled`).
+`shade_dark`, the hard black shadow and the app's identity stripe at the
+strip's left. `flat` is the frame the WM drew in Python before D1, less the
+strip's bottom line: a ring in `chrome_ink` (`dim` when inactive), no stripe.
+`win9x` lights the ring from the top left and sets a title bar inside a frame
+of `panel`; `tab` keeps `flat`'s ring and raises the whole strip; `platinum`
+draws `flat`'s ring with the strip's bottom line. The strip page
+(`runtime/wm/wm_strip_ui.py`) draws on that ground the back chevron, the icon
+and the title cut with "…", then minimise, maximise and close at the right,
+each a bar item in the title's ink. The engine draws the strip into a layer
+kept for what it shows, and every frame stamps it (`runtime/wm/wm_strip.py`),
+so a drag does no page work. A full-screen window's row is the same page on
+the row's band, its maximise drawn as restore. The fat-finger hit-test reads
+the buttons from the page, each group resolving taps out to the window edge on
+its own side. The bar's band (`ui.frame_band`) is the style's too: `win9x`
+lights its top row, the others draw today's band, and a theme's `bar` surface
+replaces it. A `window.title` surface a theme names is painted in place of the
+style's strip ground (a `window.button` surface is read and drawn by nothing);
+a taskbar chip paints `bar.item` (focused `on`, minimised `disabled`).
 
 Ruled 2026-10-12, each the pick that builds least:
 - **One footprint for every style**: the window box's one-pixel ring, the
@@ -800,9 +814,6 @@ Ruled 2026-10-12, each the pick that builds least:
   within it through surfaces and sprites. **Later, if asked:** `border` (about
   1-4 px) and `title_h` as theme metrics, read by the WM on relayout; gated by
   the window-drag benches (`tools/p4_bench.py`) and the window tests.
-- **Whether the strip spans the window is the style's**, not a parameter: `tab`
-  does not, and the strip beyond its tab is `panel`, the window's own, since a
-  see-through strip would need the WM's damage to cover the desk under it.
 - **The shadow is `shade_dark`** in every style but `classic`, which keeps its
   black. It stays the footprint's three pixels in `classic` too: D1's two-pixel
   hard shadow is the surfaces' (`shadow`, §3.4), and a window's two-pixel one
@@ -811,7 +822,7 @@ Ruled 2026-10-12, each the pick that builds least:
 - **The identity stripe's colour is the title's** (ruled 2026-10-12, the pick
   that builds least): no app declares a colour, so `classic` picks one of the
   six PICO-8 accents (blue, green, orange, pink, yellow, red) by a hash of the
-  title's bytes; the stripe is `3 * fs` wide and the title moves right of it.
+  title's bytes; the stripe is `3 * fs` wide.
 - **`window`'s own surface is not read**: the ring is the style's, and a
   surface under the content would be filled and then covered every chrome draw.
 
@@ -825,7 +836,7 @@ shadow's reach).
 
 - **One sheet per theme at fixed cells** (style.json's `theme.sprite_cells`,
   in 8-pixel tiles of one 128-wide sheet): the title buttons (close, maximise,
-  minimise) per window state, and 9-slices for `window` per window state,
+  minimise) per window state, which nothing draws (§3.5), and 9-slices for `window` per window state,
   `button` per state and `desk.icon`'s tile. The fixed cells are what made
   Winamp's classic skins paintable in any paint program (§11). A part with a
   sprite draws the sprite; a part without one draws its surface — a cell left
@@ -842,22 +853,23 @@ shadow's reach).
 - **Drawn in C, in one call each** (`native/moy_ui/moy_ui_draw.c`'s
   `sprite`). A 9-slice is one C call, not nine `spr` wrapper calls: its
   8-pixel corners whole, its edges and centre tiled, scaled by the chrome
-  scale as a glyph is; a title button is its cell centred in the button's
-  box. Neither draws outside its box, slot 0 leaves what is under it, and
+  scale as a glyph is. It never draws outside its box, slot 0 leaves what is under it, and
   each slot resolves through the look's slot table, so a tinted glyph is a
   sheet in two slots and there is **no per-tint RGB bake cache**. The
   `window` 9-slice is the frame above the content — the ring's top row and
-  the title strip, in place of the style's — under the title and the
-  buttons; the ring's sides and foot and the shadow stay the style's, inside
+  the title strip, in place of the style's — under the strip page; the ring's sides and foot and the shadow stay the style's, inside
   §3.5's footprint.
 - **Icons:** a theme may ship its own icon tiles (`icons`, the pixel icon
   set's shape: eight 16-pixel tiles a row, one a slot of
   `runtime/toolkit/iconsets.py`'s `SLOTS`, colours, not roles, its clear pixel 16),
   and its look's `icons.pixel_slots` names the slots drawn from them over
-  its icon set (`Appearance.pixel_draw`). The Editor's theme mode paints
-  them: a smooth slot painted becomes a tile and is named there. The icons
+  its icon set (`Appearance.pixel_draw`). The package's maker ships them:
+  the console paints no icon (owner, 2026-11-26), and only the icons the
+  Python shell draws take them, never the C toolkit's (#269). The icons
   are the theme's alone; no sheet beside the carts overrides them
-  (2026-10-26).
+  (2026-10-26). Its look's `pointer` names the pointer family it wears
+  (`runtime/toolkit/pointers.py`); a look that names none wears its icon
+  set's.
 
 ### 3.7 Fonts
 
@@ -1060,12 +1072,12 @@ Ruled 2026-10-13 by step 3 (Tiny5 lands), each the pick that builds least:
     (its body, `_layout`, `_init`, `_update`, `_draw`; a wallpaper cart's
     frame), every role and the print font read petme128, and the shell's
     come back after. A responsive app's mode (`CART_APP`) keeps its print
-    and its colours inside while its `ui` verbs' sinks are outside. A
-    run's page on the RUN face draws as a cart's, petme128, unless its
+    and its colours inside while its UI tree's sinks are outside. A
+    run's page in the run's context draws as a cart's, petme128, unless its
     snapshot's face names the look (`moy_ui_run.h`).
     A built-in app cart (`system_carts/`, `system_api.draws_in_look`:
-    Notes) runs outside it: its page is the verbs' and its note the editor
-    handle's, both in the look's colours and faces; a copy of it is a
+    Notes) runs outside it: its page is the UI tree engine's and its note
+    the editor handle's document, both in the look's colours and faces; a copy of it is a
     kid's cart, inside the boundary.
   - **The floor is the smallest text the owner kept at 1x**: `MIN_TEXT_MM`
     is Tiny5's six rows on the 7" 1024×600 Waveshare P4 (0.89mm; that panel
@@ -1514,7 +1526,7 @@ and a game moved out so is its own window, which outlives the Editor; while
 it lasts the Editor's workspaces have no Game tab, the panes left taking its
 room, and when it closes the Game tab comes back
 (`WindowedWM.play_in_window`, the path an orphaned docked game takes back to
-its window; `editor_panes.without`).
+its window; the workspaces' `game` state, runtime/editors/editor_ui.py).
 
 **The way back** goes one level, wherever something is beneath the surface
 (owner, 2026-10-13; its shape 2026-10-18, `docs/history/look_2026-10.md` step 27a):
@@ -1558,7 +1570,23 @@ desktop OS. Every edge and corner resizes, from a zone that straddles the
 frame (`WindowChrome._rz_band`): a few of the chrome's unit inside it, and
 outside it what takes the zone to `chrome.MIN_TAP_MM` across on the panel;
 the top's lies above the frame alone, the strip being the drag's, and no zone
-reaches a bar. The pointer shows the resize a zone starts (`cursor_shape`).
+reaches a bar. The pointer shows the resize a zone starts (`cursor_shape`);
+elsewhere the page under it says its shape (`Workstation.pointer_shape`,
+`moy_ui_api_cursor`): a hand on what a press acts on, a text beam on a text
+field, else the arrow. The console draws it where it draws the pointer, in
+a pointer FAMILY (`runtime/toolkit/pointers.py`): pixel, moy, coast, luna
+and blocks, each drawing the arrow, the hand, the text beam, the four
+resizes, move and busy (an hourglass, shown on the frame that shows the
+LOADING pill) in its own style, with its hotspot on the outline's apex, at
+16 px as 1-bit art and at 32 and 48 px smooth. A family is named after the
+theme it is the default of (owner, 2026-11-26): Moy and Contrast wear moy,
+Blocks blocks, through their looks' `pointer`; a look that names none wears
+its icon set's family. Blocks' fill follows the accent picked in the Accent
+row (owner, 2026-11-26; `pointers.tint`), the browser's cursor too. Appearance's POINTER row picks another and POINTER
+SIZE takes Large, both persisted beside the chrome size. The browser's mouse
+is the page's own, so the page sets its CSS cursor to the shape
+(`web_boot._pointer_shape`), drawn from the family's own pixels
+(`web_boot._cursor_images`).
 A moving edge stops at the desk's edge and at the app's minimum
 (`_min_size`); the WM holds the press, so the content stays frozen through
 the gesture (`docs/surface_model_v1.md` §14.1) and relays out once on
@@ -1826,7 +1854,9 @@ A change that stays inside the panel -- it opened, a row moved, it closed --
 does not mark the frame dirty: the WM owes the popover's rect to each of the
 root's real buffers (`RETAINED_FRAMES`; one on a persistent root, so the
 Guition P4 pays one frame), and such a frame draws the popover's layers
-alone over the retained one, its rect the frame's damage. Before the
+alone over the retained one, its rect the frame's damage: the panel's
+rect, which holds a component's card and the rows its drop reaches below
+it at the font scale (`WindowOverlays._pop_rect`, `ui_draw.modal_drop`). Before the
 panel's first paint the pixels under it are snapshotted; a close puts them
 back into each buffer. Two snapshot slots, because a popover may open while
 the last one's restore is still owed. A frame that does repaint (a dirty
@@ -1845,10 +1875,11 @@ sizes itself again -- the Wi-Fi card to the networks a scan found -- asks
 for a frame that repaints whole at its new rect. The snapshots and the face are
 released by the fit check (§8.1) once no popover is live. A change outside the panel (a connect, a stepped
 setting, a row's action) marks the frame dirty as before. The system menu
-takes the same path; it is the look's card
-(docs/history/look_2026-10.md step 25a), whose rect -- the card and its shadow's
-reach, known before it draws (`SystemMenuUI.panel_rect`) -- a riding paint
-first restores from the snapshot, since the card's shadow blends. Its
+takes the same path; it is a `uitree` page's popover
+(`runtime/shell/sysmenu_ui.py`), whose rect -- the card the engine drew and
+its shadow's reach, before its first draw the glass it can take
+(`SystemMenuUI.panel_rect`), the card sizing itself again once drawn -- a
+riding paint first restores from the snapshot, since the card's shadow blends. Its
 scrim rides with it over a still desk with no playtest (`_pop_wash`): the
 frame it opens on snapshots what the scrim covers, renders the focused
 window as it shows once the menu holds the keys (no focus mark, ui.marks),
@@ -1886,34 +1917,37 @@ the container's business, not the component's.
 | `menu` | the system menu's rows | rows |
 | `clock` | the month calendar, today marked; left/right page months | a 7-column grid; the day cursor is display only |
 | `wifi` | the Settings WIFI panel's rows, the one implementation (owner, 2026-10-13: the `moybyte.wifi.moy` tool cart goes, `docs/history/shell_layout_2026-10.md` §13 step 6) — its radio lease is released whenever the container closes, a tap outside included | rows; picking one runs the password step in the same container |
-| `battery` | Settings' level, VOLUME and BRIGHTNESS rows, drawn by Settings — one implementation, the popover a container for it | rows |
+| `battery` | the control center's console group (`cc_ui`): VOLUME and BRIGHTNESS as Settings' levels, under the battery's line on the desk — one implementation, the popover a container for it | rows |
 
 **One container.** A component draws in a popover hung from its widget, in
 both modes (docs/history/look_2026-10.md step 33: the calendar's, power's and
 Wi-Fi's cards over the console-mode home too, the hint strip of a handheld
 home saying their keys). No component is docked in a bar (L13). No
 component is a registered app or a desk icon. The components are
-`runtime/system/popover.py`'s, each on the public UI API's verbs in the system's
+`runtime/system/popover.py`'s, each a `uitree` page in the system's
 flat card: the wifi panel is Settings' Wi-Fi page
 (`SettingsLayer.wifi_page`, its popover form the joined network and the
 networks as a menu) over the component's own UI context, the power rows are
-the battery's line over Settings' Volume and Brightness sliders, the
-calendar is `ui.month`, and the battery's level reads None on every board
+the control center's console group with the battery's line in place of
+Wi-Fi (`cc_ui`), the
+calendar is `month_ui`'s page (the engine's `ui.month`), and the battery's level reads None on every board
 today (no board measures one), its line then reading Battery. An app that
 asks for the Wi-Fi page (`Workstation.open_wifi_panel`) still gets Settings'
 page in console mode. An app's status item's menu (`popover.StatusMenu`)
-and its card in the handheld's control center draw the app's section as
-its process, a compiled program's being the shell's drawer of the rows it
-described (§1.5).
+and its group in the handheld's control center are one page of the rows its
+section or its program described, or of the slot its page section paints
+in (`cc_ui`, §1.5).
 
 **The keys reach the bar** (owner call 2026-10-26), in console mode on every
-board and the browser. Up past the top of the surface under a bar (on
-the home, the tab row's left and right: below) -- a page's first row (`ui_draw.edge_take`, the
-engine's `api_edge`), the Editor's list, outline, step, map or sprite
-grid at its top (`at_top`) -- puts focus on the bar's items
+board and the browser. Up past the top of the surface under a bar -- a
+page's first row (`ui_draw.edge_take`, the engine's `api_edge`), the
+Editor's list, outline, step or map at its top, a canvas tab's page past
+its first row (Sprites', Map's, Scene's: their own page's `api_edge`), the home's cards at theirs (`at_top`) -- puts
+focus on the bar's items
 (`BarLayer.focus_items`): the OS widgets, the back chevron, a running app's
 lent tools and the zone's targets (the Editor's tabs, undo, redo and Play,
-`zone_targets`), the Editor's landing on its open tab. Left and right walk
+the home's tabs, `zone_targets`), the Editor and the home landing on their
+open tab. Left and right walk
 them, confirm opens one as a tap on it does (a widget's popover over the
 bar, focus staying on the widget under it; a tab, the keys going down into
 it), down, back and stop come off
@@ -1921,8 +1955,13 @@ it; the focused item takes the bar's focus ring (below), and
 the hint strip under it names the bar's keys (`ui_draw.BAR_KEYS`: change,
 confirm and back, in the input's own keys). A caret keeps up for itself, so
 the Code tab and the theme mode's Config walk no focus onto the bar: their
-bar is a touch's, and the system menu's Home is their way out. The desk's
-windows keep their own ways.
+bar is a touch's, and the system menu's Home is their way out. On the desk
+(desktop mode) the keys reach the desk's bar the same two ways from the
+focused window's surface (the desk's own with no window focused): its
+items are the system button, a chip per window, the status items, Wi-Fi,
+the battery and the clock; confirm on a chip brings its window forward as
+a tap does, and down, back and stop hand the keys back to the window. A
+full-screen window covers the bar, and the keys stay its.
 
 **The bar's focus mark is the ring** (owner calls 2026-10-27 and 2026-11-05),
 in the tabs' shape whatever the theme's marks (`ui_draw.focus`'s `pill`,
@@ -1931,26 +1970,43 @@ the cell's focus keyline outside it, with no plate, so the item keeps its
 own ink -- a fill would blot a 16-pixel icon out. On the OS widgets it
 is one height, the system tile's, centred across the bar
 (`BarLayer._pill`); on a handheld the status cluster wears one ring round
-its icons; on the zone's targets it is their rect and a ring round it. The
+its icons (`BarLayer._cluster_box`, round the page's `cluster` row, which
+keeps the ring's room); on the zone's targets it is their rect and a ring
+round it. On a bar the bar page draws (`runtime/shell/bar_ui.py`: every
+top or bottom bar of the themes' shape, the desk's and the handheld's,
+whose items stand in its icon row at the chrome scale), an item that is a
+bar item (the system button, a chip, Wi-Fi, the battery, the clock, a
+status item) wears the bar
+item's own focus mark instead, drawn by the page: the theme's pill tint
+under the item and its ring, the cell's height (owner call 2026-11-21:
+the engine's one look stands where it differs from an old bar detail),
+and confirm runs the page's action for it. The
 bar's item whose popover is open (the cluster's control center, a desk
 status item's menu) wears the cell's `on` mark (§1.5); on an opaque fill
 (Contrast's) the items in it take the fill's ink.
 
 **The home's tabs and the bar's items are one row** (owner calls
-2026-10-27). Where the bar holds the tabs (the handheld's home: the T-Deck,
-the Guition S3, the browser), left and right walk the bar's items and the
-tabs in their order on the screen -- on the T-Deck the system button, Games,
-Mine, Apps, Make, the status cluster and the clock -- and stop at the row's
-ends (`BarLayer.focus_beside_tabs`, `_tabs_split`); up stays, the row being
-the top line, and down and back go to the cards from anywhere on it. The
-walk moves a focus and opens nothing: confirm opens the tab the focus is on
-and takes the keys to its cards, or opens a bar item as a tap on it does; Q
-and E open the previous and the next tab at once, and a tap opens a tab at
-once (`LauncherHomeLayer.focused_tab`). The focused tab wears the ring and
-the open one its current mark, so the two read apart; the hint strip names
-the row's keys, the bar's (`ui_draw.BAR_KEYS`). Where the tabs sit below the
-bar (`LauncherHomeLayer.tabs_in_bar` empty), the row stops at the tabs'
-ends and up goes on to the bar. A trackball roll steps on its stronger axis,
+2026-10-27). The tabs are a row the home lends the bar, the Editor's kind
+(`runtime/home/home_bar_ui.py`: a `ui.tabs` in `ui.tools(lend="bar")`,
+replayed and walked by `uitree_editor.BarZone`, drawn by `bar_layer.ZoneLook`,
+each tab with its icon: Games the play triangle, Mine a folder, Apps the grid, Make a
+page under a pencil). Up from the cards at their top lands the keys on the
+open tab (`LauncherHomeLayer.at_top`, `InputRouter.bar_open_x`), and from
+the desk pane's buttons the page's edge does; left and right walk the bar's
+items and the tabs in their order on the screen -- on the T-Deck the system
+button, Games, Mine, Apps, Make, the status cluster and the clock -- and stop
+at the row's ends; up stays, the row being the top line, and down and back
+go to the cards from anywhere on it. The walk moves the bar's focus and
+opens nothing: confirm opens the tab the focus is on and takes the keys to
+its cards, or opens a bar item as a tap on it does; Q and E open the
+previous and the next tab at once, and a tap opens a tab at once. The
+focused tab wears the bar's focus pill and the open one its current mark,
+so the two read apart; the hint strip names the bar's keys
+(`ui_draw.BAR_KEYS`). Where the zone holds every tab named (the desk) each
+is a chip; where it does not (the T-Deck), the open tab is named and the
+rest are icons. The desk's Projects window lends its band the same row; a
+window's bar takes no keys, so there up past the top goes on to the desk's
+bar, as from any window. A trackball roll steps on its stronger axis,
 and mid-roll the other axis takes `InputRouter.BALL_TURN` pulses, so a roll
 along the row that drifts a pulse or two down stays on it; a pause frees it
 (`InputRouter._ball_roll`).
@@ -2152,10 +2208,16 @@ deleted on every tier: the Make tab is the list, and COPY and DEL, which
 were the picker's, are Make's verbs. The Editor's bar carries no way to
 another project; its X is the back-stack's pop, so it lands on the home on
 the tab and card the Editor was opened from (CHANGE works from any tab). On
-the narrow bar the open tab's name goes on its chip only where the whole
-ladder still fits the zone with its icons the full gap apart
-(`EditorApp._ladder_layout`): the name goes before the icons squeeze, so
-the T-Deck's bar, beside the Moy tile and the back chevron, is icon-only.
+a handheld the bar's zone is the Editor's head row, a `uitree` page lent to
+the bar (runtime/editors/editor_ui.py, laid out by
+`uitree_editor.BarZone`): every label where the row holds them, the open
+tab on its plate; else icons with the open tab named where it fits at no
+gaps, on the theme's current mark as a pill in the mark's ink, as the home's
+bar tabs are (`EditorApp.draw_tab`); else icons alone; else the icons that
+fit beside a More whose menu holds the rest. The T-Deck's bar names the
+open tab. On the desk's full-screen row the window's title shows whole or
+not at all (its icon alone), and where the row needs the title's slot the
+zone starts after that icon (`WindowedWM._row_start`).
 
 **The home in a window.** The desk's PROJECTS opens the same component in a
 desktop-mode window (`HomeWindowLayer`, kind `projects`): on its Make tab
@@ -2246,9 +2308,10 @@ measures it on every board (`docs/history/shell_layout_2026-10.md` §13) against
 **If a board's drag frames do not fit its budget it degrades**, by this order
 and only as far as the measurement says: (1) the centre scale is reduced;
 (2) every card is at scale 1.0 while moving and the centre card scales up
-only once settled; (3) one card size with the frame and the plate. The
-verdict is a per-board constant on the WM (`HOME_MOTION`, `HOME_SCALE`),
-recorded in #66, never a theme key.
+only once settled; (3) one card size with the frame and the plate. Every
+board runs the full motion at the 2x centre, so the engine's carousel
+carries no verdict; one a board needs is recorded in #66 and lands in the
+engine's carousel, never a theme key.
 
 **The wallpaper slot.** The home draws the `home` slot's wallpaper
 (§3.9); the desk draws `desk`; a console-only
@@ -2287,10 +2350,10 @@ root context only. Nothing here invents an invalidation mechanism.
 
 | cache | keyed on | on a change |
 |---|---|---|
-| a bar's strip (`bar_layer._bar_strips`, per bar, `where` and canvas) | the look, the bar's rect, and the value of every widget it holds (the minute, the wifi kind, the zone generation; the depth for `close` moves with a navigation's invalidate) — a bar without the clock keeps its strip on the minute | the strip is re-rendered WHOLE and blitted, as today; a per-cell repaint was reviewed and declined — the whole strip is one C paint once a minute for the clock, inside the frame-allocation rule `tests/test_frame_alloc.py` holds; idle frames paint nothing |
+| a bar's strip (`bar_layer._bar_strips`, per bar, `where` and canvas) | the look, the bar's rect, and the value of every widget it holds (the minute, the wifi kind, the zone generation; the depth for `close` moves with a navigation's invalidate) — a bar without the clock keeps its strip on the minute | the strip is re-rendered whole and blitted, but for the fields drawn in a part of it (`bar_layer._KEY_PARTS`: the lent zone, the focus pill, the taskbar chips), which render that part again — the whole strip is one C paint once a minute for the clock, inside the frame-allocation rule `tests/test_frame_alloc.py` holds; idle frames paint nothing |
 | the home statics and retained stamp (`_statics_key`: size, fs, theme) | plus the content rect and the active tab | one re-stamp; a tab switch is a key change; in motion §8.10's bands paint, at rest the stamp holds |
 | the home's `_lib_cache` | the cart list and cover generation | lives across mode switches; released by the fit-check path after the parked stamps (§8.1) |
-| the taskbar chips (`wm_chrome._chip_sig`) | the chip signature, in the `chips` cell | painted by the WM over the strip, frozen on quiet frames like the window chrome; a change re-paints them and tells the compositor the bar's rect moved |
+| the taskbar chips (`wm_chrome.chips_gen`) | each chip's window, rect, label, focus and minimised state; a field of the bar strip's key | the strip draws them (its chips' part again); the WM lays the rect of the chips that moved, with their marks' reach, from the strip onto this buffer, the desk's cache and the retained buffers after it, and tells the compositor that rect moved; a frame whose chips stand lays nothing |
 | the desk backdrop drag cache (`wm_desk._BackdropLayer`) | captured per gesture from the live desk | nothing to key: the next gesture captures the relayouted desk |
 | a parked window's content stamp (`win.buf`) | the window's content, as today | kept across console mode; released oldest-first when the Player's fit check fails, re-rendered once on return |
 | `wm_chrome`'s frozen chrome and `_content_static` (`docs/surface_model_v1.md` §14.1) | theme name, variant, window rects | the re-anchor moves the rects, the freeze re-arms on the next quiet frame |
@@ -2317,6 +2380,71 @@ stays zero under every layout and in both modes: `tools/p4_bench.py`'s
 and `ws.perf.note_cost`'s `bar.strip.render` count over an idle minute is one
 (the clock's) (`runtime/shell/console_perf.py`). The carousel's motion cost is
 §8.10's and goes to #66; parked windows' memory and the off-heap census are #58's.
+
+### 8.12 UI size and Text size (owner, 2026-11-25)
+
+**The browser has one size setting, UI size; a board keeps Text size.** A
+board's canvas is its panel, so the shell's size there is the font scale
+(Text size, `Appearance.font_scales`). The browser page's canvas is its room
+in device pixels over a whole number N, shown at N device pixels a canvas
+pixel (`firmware/web_runner/page_core.html`, THE GLASS), so text, icons,
+chrome and hints grow as one; Settings' UI size picks N as a percent of the
+CSS pixel, and Text size is gone there (`Appearance.zoom_glass`). The glass
+follows the page live (`Workstation.resize_glass`): what runs keeps running,
+the windows stay, clamped into the new desk, and the desk stands wherever the
+canvas holds its 1024x600; below that the windowed tier holds console mode,
+its windows parked, and room again gives the desk back (`_hold_desk`), never
+one the user left for console mode. A game in console mode takes the largest
+whole scale that fits, every tier's `viewport`, in a letterbox of the
+theme's desktop colour (`wm.bezel`).
+
+**Auto** is the largest N whose canvas holds the desk's 1024x600. Where the
+room does not, the handheld: a window with a pointer takes the largest N whose
+canvas still holds 320x240 (a 690x560 window: N 2, a 345x280 glass), so the
+canvas fills the room to under N device pixels; a touch phone takes the phone
+rule: landscape, a canvas 240 tall at the room's aspect, portrait the 320x240
+console, each scaled to the room (fractional, as the page always did). A glass
+without the desk's room declares no panel, as the T-Deck declares none
+(`web_boot.glass_in`), so it lays out the T-Deck's class at chrome scale 1,
+and its console mode is held with the home as the floor: no back chevron, and
+back on the home does nothing, as on a handheld. Console mode the user chose
+on a glass with the desk's room keeps the way back to the desk. The page has no rows of its own
+(`.claude/rules/web.md`), so the canvas has the whole viewport; a touch
+phone held sideways gives it the full height, centred, and its side
+margins hold the touch controls, the stick left and A/B right sized to the
+margin, the keyboard summon and the burger small in the top corners; each
+margin is what a 4:3 canvas leaves, at least 104 and at most 180 CSS pixels,
+so where a 4:3 game would leave less the canvas narrows instead of a pad
+overlapping it (`room`, `padPlace`). **The choices** are the percents
+that land on whole device pixels and leave the canvas 320x240, up to 400%:
+100%, 200%, 300% at a devicePixelRatio of 1; 67%, 133%, 200% at 1.5; 50%,
+100%, 150%, 200% at 2. The choice is kept per browser.
+
+| case (CSS viewport, devicePixelRatio) | Auto | UI size offers | Text size |
+|---|---|---|---|
+| phone portrait 390x844, 3 | the 320x240 console over the width, the touch controls under it | Auto, 33%, 67%, 100% | none |
+| phone landscape 844x390, 3 | 320x240 full height between the pads, console mode | Auto, 33%..133% | none |
+| window 700x560, 1 | N 2: 350x280, the handheld | Auto, 100%, 200% | none |
+| window 900x600, 1.25 | N 3: 375x250, the handheld | Auto, 80%, 160%, 240% | none |
+| window 1100x650, 1 | 100%: 1100x650, the desk | Auto, 100%, 200% | none |
+| tablet 1024x768, 2 | 100%: 1024x734, the desk | Auto, 50%..300% | none |
+| 1080p laptop at 100%, 1 | 100%: 1920x1046 | Auto, 100%..400% | none |
+| 1080p at 125% (1536x864), 1.25 | 80% (N 1: crisp, under the OS's scale) | Auto, 80%, 160%, 240%, 320% | none |
+| 1080p at 150% (1280x720), 1.5 | 67% (N 1) | Auto, 67%, 133%, 200%, 267% | none |
+| 1440p, 1 | 200%: 1280x703 | Auto, 100%..400% | none |
+| ultrawide 3440x1440, 1 | 200%: 1720x703 | Auto, 100%..400% | none |
+| 4K at 100%, 1 | 300%: 1280x708 | Auto, 100%..400% | none |
+| 4K at 200% (1920x1080), 2 | 150%: 1280x697 | Auto, 50%..400% | none |
+| a browser zoom, a window moved between screens | the devicePixelRatio and the room move; the page replans live | | |
+| fullscreen or not | the room moves; a live resize | | |
+| T-Deck 320x240, Guition S3 320x480 | -- (no UI size) | -- | none: one scale fits |
+| Waveshare and Elecrow 1024x600 | -- | -- | Normal, Large (Large: 512x300 of room, the handheld layout at 2x) |
+| Guition P4 800x1280 | -- | -- | Normal, Large (the handheld layout either way) |
+| a Zero | its page is the browser's | | |
+
+Console and desktop mode are the user's choice and the room's, never a size.
+A desk window's game takes its window's whole scale; the Terminal's columns
+and rows follow the glass, so a larger UI size gives fewer.
 
 ## 9. Scrolling: one scroll model
 
@@ -2414,11 +2542,19 @@ input words, `MOY_UI_IN_REP` (four 8-bit direction counts) and
 frame, so the one-shot queue's zero frame between equal keys does not cap
 the rate.
 
-**One repeat, from one place.** The browser's page sends a key's down
-once, whatever the OS repeats (`e.repeat` dropped for every code); the
-host's and the browser's keyboards both reach `ConsoleDriver.key_down` and
-`key_up`, which hold the key's typing level, and the table repeats on every
-tier alike, on the frames' injected clock.
+**One repeat per key, the one its keyboard makes.** A keyboard that
+repeats nothing holds a level the table repeats: the T-Deck's matrix, a BLE
+keyboard, the simulator's keyboard (`ConsoleDriver.key_down` and `key_up`
+hold its typing level, on the frames' injected clock). The browser's
+keyboard repeats its own keys, so the table times none of them (2026-11-25):
+the page forwards each OS repeat as a `kd` with `rep`, the page's driver
+(`ConsoleDriver(ws, own_repeat=True)`) marks its source `own_repeat`
+(`moy_input_set_own_repeat`), and each repeat is one count at the next merge
+(`moy_input_add_steps`, `moy_input_add_key_repeats`), the counts every
+consumer reads. A keyup a busy page delivers late therefore repeats
+nothing; while the table timed the browser's keys, a key whose up came
+behind a long main-thread task typed itself again every period
+(`priiiiiiiintf` in a loaded preflight's Terminal).
 
 Where the level is not known the lever is `None`: the T-Deck keyboard in
 its ASCII fallback (an older keyboard firmware) types edges with no matrix,
@@ -2453,22 +2589,25 @@ default.
 | surface | scrolls through | drag/fling | key, repeat, ball steps |
 |---|---|---|---|
 | verbs-engine pages, `ui.scroll`, `ui.table` rows (Settings and its pages, Config's cards and its file list, Files, Get Carts, Storybook, My Art, Calc, Appearance) | the nest's `moy_ui_scroll_t` | the engine's drag-tap; the fling | focus moves a stop; the reveal is `glide_to` (`docs/history/scroll_and_text_2026-10.md` §7) |
-| the home's carousel, grid and icons; the PROJECTS window | `ScrollRegion` (`Launcher._scroll_region`) | as today | the selection moves; `glide_to` the card |
+| the home's handheld carousel, grid and icons | their band page's `ui.cards` (`look="carousel"`, `"shelf"`, `"icons"`): the engine's table of parts | the engine's drag-tap; the fling | the card steps; the engine reveals it |
+| the desk's carousel; the PROJECTS window | `ScrollRegion` | as today | the selection moves; `glide_to` the card |
 | the Code tab, theme Config text, the desk's made code, the text console's log | `ui.text_view` (`docs/history/scroll_and_text_2026-10.md` §5): the nest's `moy_ui_scroll_t`, in visual rows | the engine's drag-tap; the fling | the editor's `top`, moved to keep its caret in view, lands the view there in that frame (`ui_draw.text_aim`); a fling and the wheel glide |
-| Notes | `ui.text_view` (`docs/history/scroll_and_text_2026-10.md` §5), placed in its page with `ui.at` | the engine's drag-tap; the fling | the caret's row lands in view in that frame (`ui_draw.text_reveal`) |
+| Notes | its page's `ui.text_editor`, a `ui.text_view` the UI tree engine draws (`docs/history/scroll_and_text_2026-10.md` §5) | the engine's drag-tap; the fling | the caret's row lands in view in that frame (`ui_draw.text_reveal`, `player_tree.CartTree.aim`) |
 | the fields | one row in the verbs engine | -- | -- |
 | the Map's camera, the sprite pickers | `ScrollRegion` on two axes | as today | `step` |
 
-The Blocks outline and Music's steps are tables of parts
-(`docs/ui_api_2026-10.md` §2, A table of parts): the engine's region, drag, fling and
-reveal, their rows carried in C, and the page holding each table the
-region R its frames move the table inside. Config's cards are a verbs
-page (`editor_settings.SettingsPage`) whose gen makes a key step the
-engine's rows frame; its broken-manifest page (`ui.empty`) and its file
-list (a placed `ui.table`) are verbs pages too. Carts are out: a
+The Blocks outline is a table of parts
+(`docs/history/ui_api_2026-10.md` §2, A table of parts): the engine's region, drag, fling and
+reveal, its rows carried in C, and the page holding the table the
+region R its frames move the table inside. Music's steps are the same
+table on a `uitree` page (`runtime/editors/editor_music.py`), its canvas
+drawing each row. Config's cards, its
+broken-manifest page and its file list are `uitree` pages
+(`runtime/editors/editor_settings.py`) the UI tree engine scrolls. Carts are out: a
 cart's `btn`/`btnp` and its own scrolling are the cart's (surface-model L9); Notes is a
-system cart on the verbs engine whose note is a text view drawn by the
-shell's `EditorHandle`, and `docs/history/scroll_and_text_2026-10.md` §5 says what it gets.
+system cart on the UI tree engine (`runtime/run/player_tree.py`) whose note
+is its page's text editor over the shell's `EditorHandle`, and
+`docs/history/scroll_and_text_2026-10.md` §5 says what its view gets.
 
 ### 9.5 The browser
 
@@ -2600,7 +2739,7 @@ drawings the Files app owns.
 | door | path | what opens |
 |---|---|---|
 | make a game | home → Make → a project → the Editor's tabs | the Code tab is one of the cart's scripts — its main file unless another is picked (#89): highlight by runtime, parse gate on the debounce, hard exits always write (SYNTAX badge), PLAY, crash-to-code |
-| write | Launcher → Notes | the vault as a table (New note first, then each file's kind icon and its name: a note's bare, another file's with its extension), New note → a name in a dialog, one file open with Select, Copy, Cut and Paste at its foot (and Run on a `.py` or `.lua`) and undo and redo in the bar (docs/media/look_2026-10/APPS_RESTYLE.md's Notes) |
+| write | Launcher → Notes | the vault as a list (New note first, then each file's kind icon and its name: a note's bare, another file's with its extension), New note → a name in a dialog, one file open under its name and its kind in the title, with Undo, Redo, Select, Copy, Cut, Paste and Open link at its foot (and Run on a `.py` or `.lua`) and, beside them, why its last save was refused; on the desk the vault beside the open file |
 | any file | Launcher → Files → a root | routed by what it is (below) |
 
 **The Files router**, in order: a `.moy` folder opens the project Editor, never a
@@ -2668,8 +2807,8 @@ it in the handle's kind down the path Files' RUN takes. Its exit comes back
 INTO the cart that ran it -- that cart started again on the same document,
 the caret and the view's first line put back, and the cart's own caller
 restored, so Notes opened from Files still returns to the shelf. Notes' vault
-comes back on the program's row: a placed table opens on its current row. Notes shows it as a fifth tool, Run, at the
-foot and after a rule on the desk; any cart holding a handle gets the same verb.
+comes back on the program's row. Notes shows it as a tool, Run, at the
+foot; any cart holding a handle gets the same verb.
 
 ### 10.5 The board split
 

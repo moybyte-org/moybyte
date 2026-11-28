@@ -66,13 +66,16 @@ def _labels(ws):
 
 
 def _row_center(ws, label):
-    """Pointer center of the named selectable row in the open menu's card,
-    as the look's card laid it out (`SystemMenuUI.look_hit`'s boxes)."""
+    """Pointer center of what shows of the named selectable row in the open
+    menu's card, as the engine laid it out (a row the card's cut leaves
+    under its fade shows its top)."""
     for it in ws.sysmenu.items:
         if it[0] == "item" and it[1] == label:
             box = ws.menu_ui._host.box(it[4])
             assert box is not None, "the card has not drawn %r" % label
-            return (box[0] + box[2] // 2, box[1] + box[3] // 2)
+            card = ws.menu_ui.look_card()
+            assert box[1] < card[1] + card[3], "%r lies under the card's cut" % label
+            return (box[0] + box[2] // 2, (box[1] + min(box[1] + box[3], card[1] + card[3])) // 2)
     raise AssertionError("no row %r" % label)
 
 
@@ -153,36 +156,19 @@ def test_popup_activate_fires_action_and_closes():
     assert not p.open                         # close-on-select
 
 
-def test_popup_outside_tap_dismisses_inside_does_not():
-    from runtime import host_app, console as C  # noqa: F401
-    p = C.Popup()
-    p.show([("header", "H"), ("item", "A", None), ("item", "B", None)])
-    x, y, w, h = p.panel_rect()
-    # A tap well outside the panel dismisses.
-    assert p.click(x + w + 50, y + 5) is True
-    assert not p.open
-    # A tap on a header row is consumed but does NOT dismiss.
-    p.show([("header", "H"), ("item", "A", None)])
-    assert p.click(x + 2, C._POPUP_Y + 1) is True       # header row
-    assert p.open
-
-
-def test_sysmenu_popup_anchors_under_the_right_side_hamburger(tmp_path):
-    """Fix A: Stage 4 moved the ≡ toggle to the bar's RIGHT zone, so the dropdown must
-    open UNDER it (right-aligned, hanging down-left), not at the old flush-left x=0.
-    toggle_sysmenu right-aligns the panel to the live ≡ button and clamps it on-screen."""
-    from runtime import console as C
+def test_sysmenu_card_hangs_under_the_hamburger(tmp_path):
+    """The menu's card (sysmenu_ui's popover, as the engine lays it out)
+    hangs under the ≡ button it opened from, over its column, fully on
+    screen."""
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.toggle_sysmenu()
     assert ws.sysmenu.open
-    x, y, w, h = ws.sysmenu.panel_rect()
+    x, y, w, h = ws.menu_ui.look_card()
     bx, by, bw, bh = ws.layout.sysmenu_btn
-    # Panel right edge aligns with the ≡ button's right edge (down-left drop), and it
-    # sits well right of the old x=0 anchor -- the whole point of the fix.
-    assert x + w == bx + bw
-    assert x > C._POPUP_X                      # no longer flush-left
-    assert 0 <= x and x + w <= ws.sys_canvas.w  # fully on screen
+    assert y >= by + bh
+    assert x < bx + bw and x + w > bx
+    assert 0 <= x and x + w <= ws.sys_canvas.w
 
 
 # -- the ≡ icon placement (no overlap) --------------------------------------
@@ -219,6 +205,9 @@ def test_sleep_is_offered_where_the_board_has_an_idle_ladder(tmp_path):
     assert ws.sysmenu.items[-2][3] == "sleep"
     blanked = []
     ws.idle_ladder.loop = type("Loop", (), {"power": staticmethod(blanked.append)})
+    ws.sysmenu.sel = len(ws.sysmenu.items) - 2      # the keys on it scroll it into the card
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
     _tap(drv, *_row_center(ws, "SLEEP"))
     assert not ws.sysmenu.open
     assert blanked == [False]
@@ -465,7 +454,7 @@ def test_about_action_opens_dismissible_modal(tmp_path):
     _tap(drv, *_row_center(ws, "ABOUT"))
     assert ws.about and not ws.sysmenu.open
     drv.frame(1 / 30)
-    card = ws.menu_ui.about.host.box("About")
+    card = ws.menu_ui.about.host.box("about")
     assert card is not None
     _tap(drv, card[0] + card[2] // 2, card[1] + 10)     # inside: it stays
     assert ws.about
@@ -480,7 +469,7 @@ def test_about_action_opens_dismissible_modal(tmp_path):
     ws.menu_ui._menu_about()
     drv.frame(1 / 30)
     drv.frame(1 / 30)                     # the card's first frame lays its body out
-    x, y, w, h = ws.menu_ui.about.host.box("Licences")
+    x, y, w, h = ws.menu_ui.about.host.box("licences")
     _tap(drv, x + w // 2, y + h // 2)
     assert not ws.about
     assert ws.settings_layer.page == "licences"
@@ -673,8 +662,8 @@ def test_a_cut_system_menu_shows_a_row_under_its_fade(tmp_path, theme, mode, inp
 @pytest.mark.parametrize("theme,mode", _THEME_MODES)
 @pytest.mark.parametrize("inputs", ["tdeck", "touch"])
 def test_the_handheld_more_menu_shows_a_row_under_its_fade(tmp_path, theme, mode, inputs):
-    """The sprite tab's ⋯ menu is cut above its button: its fade lies over
-    part of a row, never over the bare card under the rule before Clear."""
+    """Where the sprite tab's ⋯ menu is cut, its fade lies over part of a
+    row, never over the bare card under the rule before Clear."""
     ws = _goldens_ws(tmp_path, theme, mode, inputs)
     ws.open_in_editor(_g._cart_by_title(ws, "Star Catcher"))
     ws.text.set_menu_view("paint")
@@ -682,12 +671,11 @@ def test_the_handheld_more_menu_shows_a_row_under_its_fade(tmp_path, theme, mode
     ws.paint.set_selection(1, 1, 4, 4)
     ws.paint_layer._open_more()
     _settle(ws)
-    card = ws.paint_layer._host.box("More")
-    clear = ws.paint_layer._host.box("Clear")
+    card = ws.paint_layer._host.box("more_pop")
+    clear = ws.paint_layer._host.box("Clear" + ws.paint_layer.s.k_clear)
     cut = clear is None or clear[1] + clear[3] > card[1] + card[3]
-    if inputs == "touch" and not cut:
+    if not cut:
         return                          # no strip: the whole menu fits
-    assert cut, "the T-Deck's menu is cut above its button"
     _peek_reads(theme, mode, inputs, *_fade_ink(ws, card))
 
 

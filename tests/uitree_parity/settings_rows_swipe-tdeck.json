@@ -1,0 +1,38 @@
+{
+ "surface": "settings_rows",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "4de0cd805",
+ "script": [
+  "swipe:-100",
+  "f:20",
+  "swipe:-60",
+  "swipe:80",
+  "f:10"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "eab89a95d94f0b6b34471656179d70fe92affc4d6feeb7341d447949619f1b9e"
+  ],
+  [
+   "swipe:-100",
+   "a5903812ed07c49ab48c0a9b1ee891c22a6a229cd83f55b0ae0b1ba5e99a6dde"
+  ],
+  [
+   "f:20",
+   "8d4a955a0ac2bf0410eca02ae5636c09adf9cf31aa0385cb783ec49bf180798b"
+  ],
+  [
+   "swipe:-60",
+   "e29b7cea76f31c9d50cd991dcc6ea1d5e0a0d6883febe854aa8d8e27c0734b92"
+  ],
+  [
+   "swipe:80",
+   "d36bd8058dfde37e0f0cd3f5dbf75c8c37db94d89a1f35589d0213779420042e"
+  ],
+  [
+   "f:10",
+   "e7bb5b3ede40e1c082080cfaa78a570ffa471026f55c3dab05f137d2546f6fc5"
+  ]
+ ]
+}

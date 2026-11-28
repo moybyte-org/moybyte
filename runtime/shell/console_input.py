@@ -17,7 +17,7 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 `ws.router`; the state it reads is created in console.py's `_init_state`.
 """
 
-from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT
+from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
 import ui_draw as _ui_draw
@@ -33,6 +33,7 @@ class InputRouter:
         self.ws = ws
 
     _start_down = 0               # when the console's key went down; 0: not armed
+    _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
 
     def handle_input(self):
         """The frame's keys, routed (`_route_keys`), between two looks at the
@@ -108,6 +109,8 @@ class InputRouter:
                 if not (_ui_draw.input_kind() == "tdeck" and ws.input_policy.cancel()):
                     ws.system_key()
                 return
+        if self._alt_tab(i):
+            return
         policy = ws.input_policy
         # Redraw-on-change (#44): a button PRESS edge or a typed key this frame may
         # change visible state (nav, select, screen/menu switch, an edit), so request a
@@ -611,11 +614,12 @@ class InputRouter:
 
     def bar_where(self):
         """The `where` of the bar over the fullscreen surface that holds the
-        keys -- the home, Settings, the Editor, an app -- or None: the desk,
-        a running cart, a surface with no bar."""
+        keys -- the home, Settings, the Editor, an app -- or "desk", the
+        desk's bar over its windows (none while a full-screen window covers
+        it), or None: a running cart, a surface with no bar."""
         ws = self.ws
         if ws.windowed_chrome:
-            return None
+            return "desk" if ws.wm.desk_open() and ws.wm.full_cover() < 0 else None
         if ws.pause.open and ws.pause.shows_bar():
             return "pause"
         kind = ws.wm.top_kind()
@@ -628,9 +632,8 @@ class InputRouter:
 
     def _bar_keys(self, i, pressed, edge):
         """The keys on the bar (`BarLayer.focus_keys`), and the ways onto
-        it: up from a surface at its top (its `at_top`: a home's tab row
-        below the bar, a list's first row; the handheld home's tabs walk on
-        to it sideways, `BarLayer.focus_beside_tabs`) or an up that went past the top of a page drawn
+        it: up from a surface at its top (its `at_top`: the home's cards at
+        their top, a list's first row) or an up that went past the top of a page drawn
         last frame (`edge`, this frame's `ui_draw.edge_take`). Neither under a menu, a popover or
         a dialog, which hold the keys. True where the bar took them.
         `handle_input` calls it only while the bar holds the keys or one of
@@ -657,21 +660,34 @@ class InputRouter:
         where = self.bar_where() if (edge or (pressed and i.steps("up"))) else None
         if where is None:
             return False
-        layer = ws.pause if where == "pause" else ws.content_layer()
-        if edge and where != "pause":
-            # a page's: not a canvas's or a caret's, whose own popovers draw pages
-            if not layer.ball_steps():
-                return False
-        else:
+        layer = ws.pause if where == "pause" else self._keys_layer()
+        if layer is None:
+            return False
+        # A page whose keys step its stops went past its top; a canvas's or a
+        # caret's surface, whose own popovers draw pages, says where it is at
+        # its top, its page's edge among them (its `at_top`).
+        if not (edge and where != "pause" and layer.ball_steps()):
             top = getattr(layer, "at_top", None)
             if top is None or not top():
                 return False
-        if not bl.focus_enter(where, "tabs" if where == "home" else "page",
-                              self.bar_open_x(where)) or not pressed:
+        if not bl.focus_enter(where, self.bar_open_x(where)) or not pressed:
             return False
         if where == "home":
             ws.ach_ui.konami_watch(i)
         return True
+
+    def _keys_layer(self):
+        """The surface whose top the keys go up past onto the bar: on the
+        desk the focused window's content (the desk's own, focus on none),
+        else the content layer."""
+        ws = self.ws
+        if ws.windowed_chrome:
+            kind = ws.wm.input_kind()
+            if kind == "":
+                return None             # a minimised window holds the focus
+            if kind is not None:
+                return ws.wm.content_for(kind)
+        return ws.content_layer()
 
     def _pause_bar(self):
         """The pause menu holds the keys and the bar shows over it, nothing
@@ -682,15 +698,40 @@ class InputRouter:
 
     def bar_open_x(self, where):
         """Where on `where`'s bar the keys land (an x in its bar's
-        coordinates): the Editor's open tab's chip; None, the first item."""
+        coordinates): the open tab's cell, the Editor's or the home's; None,
+        the first item."""
         ws = self.ws
-        if where != "menu":
+        if where == "menu":
+            box = ws.editor_app.tab_box(ws.editor_app.tab)
+        elif where == "home":
+            box = ws.launcher_layer.tab_box(ws.launcher.tab)
+        else:
             return None
-        box = ws.editor_app.tab_box(ws.editor_app.tab)
-        got = ws.bar_layer.cell("menu", "zone")
+        got = ws.bar_layer.cell(where, "zone")
         if box is None or got is None:
             return None
         return box[0] - got[0][1][0] + box[2] // 2
+
+    def _alt_tab(self, i):
+        """Alt+Tab and Alt+Shift+Tab walk the desk's windows (`cycle`),
+        before any layer, on every keyboard with an Alt (a board's, the
+        browser page's in a fullscreen whose keyboard lock gives it the
+        chord); Alt's release ends the walk. A press is the key event
+        turning into the chord, as THE PRESS is a byte's. True where it
+        took the frame's keys."""
+        wm = self.ws.wm
+        ev = getattr(i, "key_event", 0) or 0
+        was, self._ev = self._ev, ev
+        if not getattr(i, "mods", 0) & _ALT:
+            if getattr(wm, "walk", None) is not None:
+                wm.cycle_end()
+        if ev == was or (ev & 0xFFFF) != 9 or (ev >> _MODS_AT) & ~_SHIFT & 0xFF != _ALT:
+            return False
+        cycle = getattr(wm, "cycle", None)
+        if cycle is None or not cycle(-1 if (ev >> _MODS_AT) & _SHIFT else 1):
+            return False
+        i.spend_edges()
+        return True
 
     def _caret_step(self, i):
         """A direction pressed while a caret has the keys: `nav` it, and
@@ -703,8 +744,9 @@ class InputRouter:
         if not (dx or dy) or ws.pause.open or ws.confirm.open or ws.sysmenu.open \
                 or ws.wm.popover_takes_keys():
             return False
+        desk = ws.built_editor_desk
         if not ((ws.wm.top_is("menu") and ws.editor_app.tab in ("code", "theme_config")
-                 and ws.editor is not None)
+                 and ws.editor is not None and (desk is None or desk.caret_keys()))
                 or self.focused_cart_editor() is not None):
             return False
         self.nav(dx, dy)

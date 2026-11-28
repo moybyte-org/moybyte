@@ -848,7 +848,7 @@ seed Seed One=5.1/2 Seed Two=6.1/1
 seed warm Seed One=5.1/2 Seed Two=6.1/1
 seed bump Seed One=5.1/3 Seed Two=6.1/1
 load Seed One 3 [('speed', 9)] 1024 True [] [] None {}
-loaded ['achievements', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'native', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
+loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'native', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
 publish True
 recover True True
 journal 1 None False False
@@ -1589,17 +1589,17 @@ frame 4 0 inputs pt=10,20,1,1 word:tap pointer present hi hp landed frame:100 ta
 frame 5 0 inputs pt=10,20,0,0 pointer present hi hp landed frame:100 tail:drew feed sleep=45 up 3/0/0/0/0/0 idle 0
 frame 6 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=44 up 3/0/0/0/0/0 idle 0
 frame 7 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=43 up 3/0/0/0/0/0 idle 0
-frame 8 0 inputs pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=9_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=46.0_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 0
-frame 9 0 inputs light=48 say[Moybyte_power_save:_dim_(idle_1s)] pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
+frame 8 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
+frame 9 0 inputs light=48 say[Moybyte_power_save:_dim_(idle_1s)] pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=5/5_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=10_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=45.6_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 10 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 11 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 12 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 1
 frame 13 0 inputs say[Moybyte_power_save:_saver_(idle_2s)] pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
 frame 14 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
 frame 15 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
-frame 16 0 inputs pointer present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=8_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=42.0_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 2
-frame 17 0 inputs light=0 say[Moybyte_power_save:_blank_(idle_3s)] pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 3
-frame 18 0 inputs light=255 repaint pointer:swallow present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
+frame 16 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 2
+frame 17 0 inputs light=0 say[Moybyte_power_save:_blank_(idle_3s)] radio=rest pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 3
+frame 18 0 inputs light=255 repaint radio=awake pointer:swallow present hi hp landed frame:100 tail:drew say[PERF_cart=-_fps=4/4_net=-_tick=-_miss=-_busy=0ms_draw=-_flush=-_logic=-_render=-_chrome=-_wmr=-_wmw=-_wms=-_ppa=-_fence_ms=-_gfence_ms=-_home=-_gc=-_lock=-] say[LOOP_n=9_ms=0.0_inputs=0.0_dev=0.0_idle=0.0_pointer=0.0_present=0.0_frame=0.0_backlight=0.0_pump_tail=0.0_tail=0.0_sleep=42.0_other=0.0_max=0] feed sleep=42 up 3/0/0/0/0/0 idle 0
 frame 19 0 inputs pointer present hi hp landed frame:100 tail:drew feed sleep=42 up 3/0/0/0/0/0 idle 0
 meters inputs:20:0 dev:20:0 idle:20:0 pointer:20:0 present:20:0 frame:20:0 backlight:20:0 pump_tail:20:0 tail:20:None pace:20:0 account:20:0
 upcalls 61/0/0/0/0/0
@@ -1763,7 +1763,7 @@ print("DRIVER_DONE")
 LINKS_TRACE = """\
 parse 9 carts
 apply 7 5:bad path,6:bad path 1
-rows hop.moy/big.lua=10 hop.moy/main.py=24 hop.moy/main.py.bak=46 hop.moy/manifest.json=16 hop.moy/manifest.json.bak=38
+rows hop.moy/.main.py.moybak=46 hop.moy/.manifest.json.moybak=38 hop.moy/big.lua=10 hop.moy/main.py=24 hop.moy/manifest.json=16
 refuse (None, None) (None, None) (None, None)
 files files 1
 boot ota_1 ota_1 ('ok', '0.8 -> 0.9')
@@ -2351,6 +2351,12 @@ def roles_trace(ws):
     say("changed", t.name(), ch["tint"], ch["frame"])
     t.set_chrome_scale(ch["chrome"])
     say("chrome", t.choices()["chrome"] == ch["chrome"])
+    t.set_pointer("luna", True)
+    ch = t.choices()
+    say("pointer", ch["pointer"], ch["pointer_large"], ws.system.get("pointer"))
+    t.set_pointer("nonesuch", False)
+    ch = t.choices()
+    say("pointer back", repr(ch["pointer"]), ch["pointer_large"])
     say("edit file", t.edit_file())
     say("name", t.name_check("moy"), t.name_custom("traced"), t.name(),
         t.choices()["store"])
@@ -2363,8 +2369,8 @@ def roles_trace(ws):
 
 def roles_rows():
     """The role table's (role, verb) rows, in table order, of the roles an
-    AppContext serves: not the toolkit's, a compiled app's alone
-    (tests/test_app_ui.py compares the tiers' pictures), nor the console
+    AppContext serves: not the UI tree's, a compiled app's alone (the
+    uitree tests hold its pictures), nor the console
     calls' (tests/test_every_row.py calls those on every tier)."""
     from tools import gen_os_table
     from runtime import app_context
@@ -2422,7 +2428,7 @@ def main():
             self.on_sd = True
             return carts, root, None
 
-        moy_runtime._Storage.load = _load
+        moy_runtime.BusStore.load = _load
         moy_runtime.POWER_SAVE_MS = 0
         desk = moy_runtime.run_desktop()
         import moy_loop
@@ -2547,10 +2553,12 @@ locked False False
 find None local.trace_cart.moy Trace Cart
 free True
 engine tuple True None 2
-choices custom dark classic None True
+choices custom dark None None True
 change 0 0
 changed custom grey flat
 chrome True
+pointer luna True luna
+pointer back '' False
 edit file True
 name seed None traced True
 uncalled -

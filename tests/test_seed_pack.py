@@ -112,8 +112,8 @@ def test_the_packed_roster_is_much_smaller_than_the_plain_one():
 def test_the_zero_images_carry_the_roster_their_board_names():
     """A Zero's image carries the carts board.toml's `[roster] image` names,
     which its build passes to the generator: the XIAO's the core, every app,
-    five games and Pin Light, the C3's the core alone, and a new C3 store gets
-    Pin Light alone (2026-11-18): the rest of its room is the kid's."""
+    five games and Pin Light, the C3's the core alone, and the C3's store gets
+    the apps and Brick Siege at flash time, with no Pin Light (2026-11-24)."""
     from runtime import moy_seed
     c3 = os.path.join(os.path.dirname(ZERO), "esp32c3_zero")
     for zero in (ZERO, c3):
@@ -130,7 +130,9 @@ def test_the_zero_images_carry_the_roster_their_board_names():
     assert "moybyte.notes" in xiao and "moybyte.star_catcher" in xiao
     assert "moybyte.pin_light" in xiao
     assert board_config.roster_install(ZERO) == ()
-    assert board_config.roster_install(c3) == ("moybyte.pin_light",)
+    assert board_config.roster_install(c3) == (
+        "moybyte.terminal", "moybyte.notes", "moybyte.calc", "moybyte.music",
+        "moybyte.my_art", "moybyte.brick_siege")
 
 
 def test_no_image_nor_browser_bundle_carries_a_test_fixture():
@@ -316,7 +318,7 @@ def test_the_zeros_boot_retires_the_folders_a_console_retires(tmp_path, monkeypa
     os.makedirs(root + "/moybyte.moy_night.moy")
     assert zero_host.sweep_carts(root) == 0, "once per generation"
     import inspect
-    boot = inspect.getsource(zero_host.serve)
+    boot = inspect.getsource(zero_host.start)
     assert boot.index("sweep_carts(") < boot.index("seed_carts(")
 
 
@@ -670,3 +672,22 @@ def test_the_zeros_seed_leaves_the_add_on_its_room(tmp_path, monkeypatch):
     assert zero_host.addon_room(root) == 0
     web.page_want = lambda: None
     assert zero_host.addon_room(str(tmp_path / "empty")) == 0
+
+
+def test_a_zero_whose_console_is_online_keeps_no_room_and_fetches_no_add_on(
+        tmp_path, monkeypatch):
+    """The C3 (`[web] console = "online"`): its loader fetches the pack by
+    digest (docs/web_console_online_2026-11.md §3), so its seed keeps no room
+    for an add-on and its serving loop installs none."""
+    import types
+    zero_host = _zero_host(tmp_path, monkeypatch)
+    root = str(tmp_path / "carts")
+    os.makedirs(root)
+    web = types.ModuleType("moy_web")
+    web.stamp = lambda: "5 1900000 0123456789ab"
+    web.page_want = lambda: "ab" * 32
+    web.online = lambda: True
+    monkeypatch.setitem(sys.modules, "moy_web", web)
+    assert zero_host.console_online()
+    assert zero_host.addon_room(root) == 0
+    assert zero_host.make_addon(object()) is None

@@ -13,16 +13,18 @@ CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 
 
 def test_the_image_is_the_runners_os_pinned_by_digest():
-    host_job = CI.split("\n  test:\n")[1].split("\n  classify-hardware-impact:")[0]
+    host_job = CI.split("\n  test:\n")[1]
     assert "runs-on: ubuntu-latest" in host_job     # ubuntu-26.04, by the job logs
     assert re.search(r"^FROM ubuntu:26\.04@sha256:[0-9a-f]{64}$", DOCKERFILE, re.M)
 
 
 def test_the_images_python_is_in_cis_matrix():
-    matrix = re.search(r'python-version: \[([^\]]*)\]', CI).group(1)
-    versions = re.findall(r'"(3\.\d+)"', matrix)
+    """In the matrix every run takes, not only the nightly's (`py310`)."""
+    m = re.search(r"python-version: \$\{\{ fromJSON\(inputs\.py310 && '\[([^\]]*)\]' "
+                  r"\|\| '\[([^\]]*)\]'\) \}\}", CI)
+    nightly, every = (re.findall(r'"(3\.\d+)"', g) for g in m.groups())
     (pinned,) = set(re.findall(r"^ARG PYTHON=(3\.\d+)\.\d+$", DOCKERFILE, re.M))
-    assert pinned in versions
+    assert pinned in every and set(every) < set(nightly)
     assert "SYSTEM_PYTHON=python%s" % pinned in \
         (ROOT / "tools" / "ci_image" / "run.sh").read_text()
 
@@ -52,7 +54,7 @@ def test_preflight_fails_without_docker_rather_than_running_natively(tmp_path):
 
 def test_preflights_host_suite_steps_run_in_the_container():
     text = (ROOT / "tools" / "preflight.sh").read_text()
-    for name in ("suite (redraw excluded)", "redraw suite, alone",
+    for name in ("suite (serial excluded)", "serial suite, alone",
                  "desktop MicroPython with the native usermods",
                  "tests that name a changed document"):
         line = re.search(r'step "%s"(?:[^\n]*\\\n)*[^\n]*' % re.escape(name), text).group(0)

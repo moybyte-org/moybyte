@@ -219,7 +219,10 @@ class ConsoleDriver:
     press/hold/type_char/click/frame/rgb888 interface so the pygame + headless
     loops stay simple."""
 
-    def __init__(self, ws):
+    def __init__(self, ws, own_repeat=False):
+        """`own_repeat`: the keyboard feeding `key_down` repeats its own held
+        keys (a browser's), each repeat a `key_down(..., repeat=True)`, and
+        the table times none of them; else the table repeats what it holds."""
         self.ws = ws
         self.input = ws.input
         self.pointer = ws.pointer
@@ -237,6 +240,8 @@ class ConsoleDriver:
         self._pan = (0, 0)      # held-arrow trackball velocity (dx, dy in [-1,1])
         self._ball_click = False  # ball_click(): the trackball's click, next frame
         self._src = ws.input.source("local")    # the keys this driver types
+        self._src.own_repeat = own_repeat
+        self._reps = []         # the keyboard's own repeats: (button or None, key event)
         self._key_btn = {}      # a key held down -> the button it holds
         self._super = False     # Super is held...
         self._chord = False     # ...and another key went down meanwhile
@@ -272,12 +277,21 @@ class ConsoleDriver:
         # frame() drains one char per frame, preserving order.
         self._typed.append(code)
 
-    def key_down(self, code, mods=0):
+    def key_down(self, code, mods=0, repeat=False):
         """A desk keyboard's key went down: `code` the byte it types with
         Shift applied and Ctrl not, or a moy_input KEY_* for a key that types
         none; `mods` the modifiers held with it. It presses its DESK_KEYS or
         CART_KEYS button, types its key event, and a printable one held
-        streams to a cart (`key_hold`). F11 is `full_key`."""
+        streams to a cart (`key_hold`). F11 is `full_key`.
+
+        `repeat` is the keyboard's own repeat of the key it holds (an
+        own_repeat driver's): the next merge counts one repeat of the button
+        it holds and of the key it types, as the table counts its own, and
+        nothing presses or types again."""
+        if repeat:
+            self._reps.append((self._key_btn.get(_fold(code)),
+                               code | (mods << _mi.MODS_AT)))
+            return
         self.set_mods(mods)
         if self._super:
             self._chord = True
@@ -312,17 +326,28 @@ class ConsoleDriver:
         if 0x20 <= code <= 0x7E:
             self.key_hold(code, False)
 
-    def set_mods(self, mods):
+    def paste(self, text=""):
+        """A paste from outside the console (the browser page's clipboard):
+        the surface holding the keys types it whole where it can, else the
+        console's Paste (Ctrl+V) takes it from the console's clipboard
+        (`InputPolicy.paste`). With no text, the console's Paste alone."""
+        if not text or not self.ws.input_policy.paste(str(text)):
+            mods = self._src.mods
+            self.key_down(0x76, mods | _mi.CTRL)
+            self.key_up(0x76, mods)
+
+    def set_mods(self, mods, tap=True):
         """The modifiers a desk keyboard holds now. Super acts on its
         release, and only when no other key went down while it was held, so
-        it leads chords: its tap is `system_key`."""
+        it leads chords: its tap is `system_key`. `tap` False: they went
+        without a release (the page lost the keyboard), so Super's is none."""
         self._src.mods = mods
         if mods & _mi.SUPER:
             if not self._super:
                 self._super, self._chord = True, False
         elif self._super:
             self._super = False
-            if not self._chord:
+            if not self._chord and tap:
                 self.system_key()
 
     def media_key(self, usage):
@@ -443,11 +468,14 @@ class ConsoleDriver:
         on a text surface the typed byte 27, which its field takes; anywhere
         else the `stop` button, which is the console's back
         (`InputPolicy.back`): a menu steps back or closes, a fullscreen game
-        pauses, a surface steps back a page or is left. The host's buttons
-        are the first eight and carry no `stop`, so it calls the back the
-        router gives a board's."""
+        pauses, a surface steps back a page or is left, the keys come off
+        the shell's bar. The host's buttons are the first eight and carry no
+        `stop`, so it calls what the router does with a board's."""
         policy = self.ws.input_policy
-        if self.input.text_mode:
+        bl = self.ws.bar_layer
+        if bl.focus is not None and self.ws.modal_layer() is None and not self.ws.about:
+            bl.focus_leave()
+        elif self.input.text_mode:
             self.type_char(0x1B)
         elif (policy.takes_stop(policy.holder()) or self.ws.modal_layer() is not None
               or self.ws.about):
@@ -487,6 +515,12 @@ class ConsoleDriver:
         # repeats on the same frames on every run.
         self._clock += max(0.0, dt) * 1000.0
         self.input.begin_frame(int(self._clock))
+        if self._reps:
+            for button, ev in self._reps:
+                if button is not None:
+                    self.input.add_steps(button, 1)
+                self.input.add_key_repeats(ev, 1)
+            self._reps.clear()
         # The trackball (`pan`, `ball_click`), spent after the merge as the
         # T-Deck's is (`InputRouter.ball`): a surface's steps and Enter, a
         # caret's arrows, else the cursor's nudge and the pointer's click.

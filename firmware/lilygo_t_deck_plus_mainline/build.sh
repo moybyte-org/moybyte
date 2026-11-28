@@ -77,6 +77,8 @@ moybyte_patch_slice_store
 # FatFS's long-name buffer on the calling task's stack, which the re-entrant
 # oofatfs needs (mpconfigboard.h, tools/patch_fatfs_lfn.py).
 moybyte_patch_fatfs_lfn
+# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
+moybyte_patch_fatfs_close
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -118,6 +120,9 @@ moybyte_patch_native_code_free
 # host sent during the bootloader, instead of leaving it in the FIFO for a
 # whole boot (tools/patch_usj_rx_init.py).
 moybyte_patch_usj_rx_init
+# DECLINED moybyte_patch_usj_improv -- Improv's frames off the console: a
+# console with a screen sets its Wi-Fi on glass
+# (docs/web_console_online_2026-11.md §7).
 
 # machine.PWM takes its LEDC channels and timers from the kernel's book,
 # as the compiled programs' PWM handles and the backlight do
@@ -128,10 +133,13 @@ moybyte_patch_pwm_ledc_book
 #     MSPI setting in sdkconfig.board, not optional alongside it.
 moybyte_patch_psram_retune
 
-# The mDNS responder's scratch is PSRAM while it runs (the SSH server's
-# `<name>.local`), not internal .bss for the whole power-on
+# The mDNS responder's scratch and its task's stack are PSRAM while it runs
+# (the SSH server's `<name>.local`), not internal SRAM
 # (tools/patch_mdns_psram.py).
 moybyte_patch_mdns_psram
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board's MSC endpoint buffer
 # is one 64-byte full-speed packet (native/moy_usbdisk/moy_tusb_config.h); its
@@ -178,10 +186,13 @@ moybyte_patch_mdns_psram
 #    console blob generated into the staged copy; then the shared PYTHON
 #    modules (#161 Phase 3, board.toml [modules.*] -- runtime/ by denylist,
 #    device/ by allowlist, with the stager pruning untracked strays); then the
-#    two GENERATED modules (`keep` in board.toml names both).
+#    C engine's compiled pages, the UI tree's Lua layer and the GENERATED
+#    modules (`keep` in board.toml names them).
 # ---------------------------------------------------------------------------
 moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
+moybyte_stage_uitree_pages
+moybyte_stage_uitree_lua
 
 #    carts_data.py is built from system_carts/ so the seed + embedded-fallback
 #    carts can never drift from the host source of truth. PACKED (2026-08-30):

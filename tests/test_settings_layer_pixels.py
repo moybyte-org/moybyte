@@ -252,14 +252,14 @@ def capture(cfg, carts_dir):
         sl._draw_page()
         return _shot(ws, sl._draw_page)
 
-    from runtime.settings_layer import say
     sl._draw_page()
-    for _caption, rows in sl._grouped():
-        for key, label, _kind in rows:
-            out["row_" + key] = page(focus=say(label))
-    out["row_achievements"] = page(focus="Achievements")
+
+    at = {k: i for i, k in enumerate(sl.rows.engine.stop_kinds())}    # the page's stops, top to bottom
+    for key, _label, _kind in sorted(sl._settings_rows(), key=lambda r: at[r[0]]):
+        out["row_" + key] = page(focus=key)             # a row's node is keyed by its row key
+    out["row_achievements"] = page(focus="achievements")
     ws.wifi = _Wifi(False)
-    out["row_wifi_off"] = page(focus="Wi-Fi")
+    out["row_wifi_off"] = page(focus="wifi")
     ws.wifi = _Wifi(True)
 
     sl.open_page("wifi")
@@ -268,7 +268,7 @@ def capture(cfg, carts_dir):
     sl.wifi_known = ["MoyNet-5G-Long-Name"]
     sl.wifi_msg = "scanning..."
     for sel in range(3):
-        out["wifi_list_%d" % sel] = page(sl._sub, "net%d" % sel)
+        out["wifi_list_%d" % sel] = page(sl._sub, "net%d/join" % sel)    # a row's node: ROWKEY/NODEKEY
     sl.wifi_pick = "MoyNet-5G-Long-Name"
     sl.wifi_pw = "hunter2hunter2"
     out["wifi_password"] = page()
@@ -280,7 +280,7 @@ def capture(cfg, carts_dir):
 
     sl.open_page("bt")
     for sel in range(2):
-        out["bt_%d" % sel] = page(sl._sub, "bt%d" % sel)
+        out["bt_%d" % sel] = page(sl._sub, "bt%d/bt_use" % sel)
     sl.close_page()
 
     ws.toggles.set_time_zone("CET-1CEST,M3.5.0,M10.5.0/3", persist=False)
@@ -298,15 +298,15 @@ def capture(cfg, carts_dir):
                           lambda: True, dev_channel=True)
     ws.usb_drive = drive
     sl._draw_page()
-    out["row_usb_drive"] = page(focus=say("USB DRIVE"))
+    out["row_usb_drive"] = page(focus="usb_drive")
     sl.open_page("usb")
-    out["usb_off"] = page(sl._sub, "Turn on")
+    out["usb_off"] = page(sl._sub, "turn_on")
     drive.why = _usb.NO_CARD
-    out["usb_refused"] = page(sl._sub, "Turn on")
+    out["usb_refused"] = page(sl._sub, "turn_on")
     drive.turn_on(ws)
     for st in (_usb.WAITING, _usb.MOUNTED, _usb.EJECTED):
         drive.lever.st = st
-        out["usb_on_%d" % st] = page(sl._sub, "Turn off")
+        out["usb_on_%d" % st] = page(sl._sub, "turn_off")
     drive.turn_off(ws)
     sl.close_page()
     ws.usb_drive = None
@@ -325,8 +325,8 @@ def capture(cfg, carts_dir):
     ws.sysmenu.open = False
     ws.menu_ui._menu_about()
     for _ in range(2):              # its first frame lays its body out
-        ws.menu_ui._draw_about()
-    out["about"] = _shot(ws, lambda: ws.menu_ui._draw_about())
+        ws.menu_ui.about.draw()
+    out["about"] = _shot(ws, lambda: ws.menu_ui.about.draw())
     ws.about = False
 
     # The Achievements page (locked AND found cards, the console's and a
@@ -339,13 +339,13 @@ def capture(cfg, carts_dir):
     sl.open_page("achievements")
     out["ach_page"] = page(sl._sub)
     pg = sl.achievements
-    pg._open(pg._by_id["Badge system first_open"])
+    pg.open_badge("system first_open")
     out["ach_popover"] = page(sl._sub)
     pg.back()
-    pg._focus = "Badge moybyte.harpoon_pop high_tide"
+    pg.focus("moybyte.harpoon_pop high_tide")
     sl._draw_page()
     sl._draw_page()
-    pg._open(pg._by_id["Badge moybyte.harpoon_pop high_tide"])
+    pg.open_badge("moybyte.harpoon_pop high_tide")
     out["ach_goal"] = page(sl._sub)
     sl.close_page()
     sl.open_page("licences")
@@ -527,7 +527,7 @@ def test_the_hand_rolled_row_idiom_is_gone(tmp_path):
 
 
 def test_a_settled_settings_page_paints_nothing(tmp_path):
-    """The page's settled answer (docs/ui_api_2026-10.md §2), end to end: with
+    """The page's settled answer (docs/history/ui_api_2026-10.md §2), end to end: with
     no input the redraw gate draws no frame, a press that moves nothing draws
     one frame of the same pixels, and no frame asks for another after it."""
     from runtime import host_app
@@ -556,7 +556,7 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     changes it stands under the General group's card on the page's ground,
     in the captions' dim ink, with no divider -- not a row of the group
     (design review R5-11)."""
-    from runtime import host_app, settings_layer
+    from runtime import host_app
     cfg = dict(CONFIGS["tdeck_320x240_fs1_dark"], variant=variant)
     ws = _build(cfg, tmp_path / "carts")
     ws.system.set("name", "")
@@ -566,17 +566,16 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     # the next group's first row in view puts the note and the Name row
     # above it on the screen too
     ws.settings_layer.show_row("steady")
-    infos = []
-    ui = settings_layer._ui
-    real = ui.info
-    ui.info = lambda label, value, o=None: (infos.append((label, value)), real(label, value, o))
-    try:
-        for _ in range(3):
-            ws.mark_dirty()
-            drv.frame(_DT)
-    finally:
-        ui.info = real
-    assert ("Name", settings_layer._ssh.default_name()) in infos, infos
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(_DT)
+    import ssh_service
+    eng = ws.settings_layer.rows.engine
+    drawn = eng.stop_kinds()
+    shown = [k for k, kind in drawn.items() if kind == "info" and k.startswith("info#")]
+    assert len(shown) == 1, drawn                            # the Name row, drawn as an info row
+    assert "name" not in drawn, "the Name field drawn under touch"
+    assert eng.s.name_shown == ssh_service.default_name()   # what the info row reads
     cv = ws.sys_canvas
     buf = bytes(cv._buf)
 
@@ -584,7 +583,7 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
         # as the canvas stores it, the form `_col` answers
         return buf[2 * (y * cv.w + x)] | buf[2 * (y * cv.w + x) + 1] << 8
     dim = cv._col(ws.theme_colors["ink_dim"])
-    play = ws.settings_layer._host.box("Steady")       # the next group's first row
+    play = ws.settings_layer._host.box("steady")       # the next group's first row
     assert play is not None
     mid = cv.w // 2
     card = px(mid, play[1] + 2)

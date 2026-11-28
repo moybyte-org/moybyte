@@ -1,8 +1,8 @@
-"""The Appearance page (docs/history/look_2026-10.md step 20), drawn with the public
-UI API's verbs: the theme cards and the rows, every row changed by keys
-alone and by a tap, the wallpapers' page (tabs over cards), NAME's dialog,
-the tap floor, the scroll to the focus, a settled page painting nothing, and
-the rows' writes."""
+"""The Appearance page (docs/history/look_2026-10.md step 20), a `uitree`
+page: the theme cards and the rows, every row changed by keys alone and by
+a tap, the wallpapers' page (tabs over cards), NAME's dialog, the tap
+floor, the scroll to the focus, a settled page painting nothing, and the
+rows' writes."""
 
 import json
 from pathlib import Path
@@ -82,16 +82,55 @@ def _type(ws, app, text):
         _frame(ws, 1)
 
 
+def _id(sid):
+    """A stop's id: a row's by the words it says (`page.ROWS`), a card's
+    "KEY/ACTION", as given."""
+    return page.ROWS.get(sid, sid)
+
+
+def _kinds(app):
+    """{stop id: kind} as the last frame drew the page."""
+    return app.engine.stop_kinds()
+
+
+def _rows(app):
+    """The rows' stops in order, the cards left out."""
+    return [k for k in _kinds(app) if "/" not in k]
+
+
+def _focused(app):
+    return app.engine.focused_id()
+
+
+def _state(app, name):
+    app.engine._bind()
+    return app.engine.s._v[name]
+
+
+def _walls(app):
+    """The wallpapers' page is open over the rows."""
+    return len(app.engine.pages) > 1
+
+
 def _focus(ws, app, sid):
     """Focus stop `sid` as of the next frame."""
-    app._ui.focus(sid)
+    app.focus_to = _id(sid)
+    app.fill_owed = True
     _frame(ws)
-    assert app._focused == sid
+    assert _focused(app) == _id(sid)
+
+
+def _box(app, sid):
+    return app.page_host().box(_id(sid))
 
 
 def _tap(ws, app, sid, dx=None):
-    """A tap on stop `sid` where it drew, `dx` in from its left (else its middle)."""
-    x, y, w, h = app._ui.box(sid)
+    """A tap on stop `sid` where it shows, `dx` in from its left (else its
+    middle): focus scrolls it into the page's view first, since a press
+    takes a row only where the view shows it."""
+    _focus(ws, app, sid)
+    _frame(ws, 2)
+    x, y, w, h = _box(app, sid)
     app.handle_pointer(x + (w // 2 if dx is None else dx), y + h // 2, True)
     _frame(ws, 3)
 
@@ -122,16 +161,17 @@ EDIT_THEME = "Edit theme\u2026"           # the door to the Editor's theme mode
 
 def test_the_cards_then_the_rows_on_the_handheld_and_the_desk(tmp_path):
     small = _open(_ws(tmp_path / "s"))
-    rows = ["Mode", "Accent", "Tint", "Wallpaper", "Font", "Code font", EDIT_THEME]
-    assert [k for k in small._kinds if not k.startswith("theme ")] == rows
-    cards = [k[len("theme "):] for k in small._kinds if k.startswith("theme ")]
-    assert cards == small._themes() == ["moy", "blocks", "contrast"]
+    rows = ["Mode", "Accent", "Tint", "Wallpaper", "Font", "Code font", "Pointer", "Pointer size",
+            EDIT_THEME]
+    assert _rows(small) == [_id(r) for r in rows]
+    cards = [k.split("/")[0] for k in _kinds(small) if k.endswith("/use")]
+    assert cards == small.themes() == ["moy", "blocks", "contrast"]
     wide = _open(_ws(tmp_path / "w", **DESK))
-    assert [k for k in wide._kinds if not k.startswith("theme ")] == [
+    assert _rows(wide) == [_id(r) for r in (
         "Mode", "Accent", "Tint", "Wallpaper", "Window style", "Font", "Code font", "Chrome size",
-        EDIT_THEME]
+        "Pointer", "Pointer size", EDIT_THEME)]
     sim = _open(_ws(tmp_path / "b", sys_size=(1024, 600), windowed=True))
-    assert "Chrome size" in sim._kinds          # the simulator's desk takes two
+    assert "chrome" in _kinds(sim)              # the simulator's desk takes two
 
 
 def test_contrast_offers_no_accent_picks(tmp_path):
@@ -140,16 +180,16 @@ def test_contrast_offers_no_accent_picks(tmp_path):
     ws = _ws(tmp_path)
     ws.look.set_theme("contrast", persist=False, variant="dark")
     app = _open(ws)
-    assert "Accent" not in app._kinds and "Tint" in app._kinds
+    assert "accent" not in _kinds(app) and "tint" in _kinds(app)
     ws.look.set_theme("moy", persist=False, variant="light")
     _frame(ws)
-    assert "Accent" in app._kinds
+    assert "accent" in _kinds(app)
 
 
 def test_focus_opens_on_the_theme_in_use(tmp_path):
     ws = _ws(tmp_path)
     app = _open(ws)
-    assert app._focused == "theme " + ws.look.theme_name
+    assert _focused(app) == ws.look.theme_name + "/use"
 
 
 @pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
@@ -177,7 +217,7 @@ def test_every_row_changes_by_keys_alone(tmp_path, kw):
     _focus(ws, app, "Tint")
     _press(ws, app, "right")
     assert look.custom_look()["tint"] == ui_draw.theme_tints()[0][0]
-    if app.layout.desk:
+    if app.desk:
         _focus(ws, app, "Window style")
         _press(ws, app, "right")
         assert app.choices()["frame"] == "tab"
@@ -187,16 +227,91 @@ def test_every_row_changes_by_keys_alone(tmp_path, kw):
     look.commit()
     pkg = _custom(tmp_path)
     assert pkg["fonts"]["ui"] == "petme128"
-    if app.layout.desk:
+    if app.desk:
         assert pkg["frame"] == {"style": "tab"}
     assert not (tmp_path / "carts" / "custom.moy" / "petme128").exists()   # reserved
     _press(ws, app, "left")
     assert app.choices()["font"] == "tiny5" and ui_draw.font("ui")[0] != 0
     # THEME: the arrows move between the cards, Enter uses one.
-    names = app._themes()
-    _focus(ws, app, "theme " + names[1])
+    names = app.themes()
+    _focus(ws, app, names[1] + "/use")
     _press(ws, app, "right", "a")
     assert look.theme_name == names[2]
+
+
+def _words(app, rows):
+    return [r.word for r in _state(app, rows)]
+
+
+def _frame_px(ws):
+    """The Appearance window's title strip and the rows over it, as the
+    glass shows them: its top-left 160 x 24 and three pixels round it."""
+    win = [w for w in ws.wm.windows.values() if w.kind == "appearance"][0]
+    cv = ws.glass_canvas
+    buf = bytes(cv._buf)
+    return b"".join(buf[(y * cv.w + win.x - 3) * 2:(y * cv.w + win.x + 160) * 2]
+                    for y in range(win.y - 3, win.y + 24))
+
+
+@pytest.mark.parametrize("variant", ["light", "dark"])
+def test_window_style_names_the_themes_own_frame_and_comes_back_to_it(tmp_path, variant):
+    """A seed names no `frame`: its windows draw its look's, which WINDOW
+    STYLE calls Default, not Classic; a style picked keeps Default in the
+    cycle, and Default puts the theme's own frame back (issue 269)."""
+    ws = _ws(tmp_path, **DESK)
+    ws.look.set_theme("moy", persist=False, variant=variant)
+    app = _open(ws)
+    own = _frame_px(ws)
+    assert app.choices()["frame"] is None and app.choices()["own_frame"] is None
+    _focus(ws, app, "Window style")
+    assert _state(app, "frame") == "" and _words(app, "frames")[0] == page.OWN
+    _press(ws, app, "right")
+    assert ws.look.theme_name == "custom" and app.choices()["frame"] == "classic"
+    assert _words(app, "frames") == [page.OWN] + list(page.FRAME_NAMES)
+    assert _frame_px(ws) != own
+    _press(ws, app, "left")
+    assert app.choices()["frame"] is None and _state(app, "frame") == ""
+    assert _frame_px(ws) == own
+    ws.look.commit()
+    assert "frame" not in _custom(tmp_path)
+
+
+def test_window_style_offers_no_default_where_the_theme_names_a_style(tmp_path):
+    """night names `classic`: the row is the five styles, a pick on custom
+    included, and Classic is the way back."""
+    ws = _ws(tmp_path, **DESK)
+    use_theme(ws, "night", "dark", store=True)
+    app = _open(ws)
+    assert app.choices()["frame"] == app.choices()["own_frame"] == "classic"
+    _focus(ws, app, "Window style")
+    _press(ws, app, "right")
+    assert app.choices()["frame"] == "tab" and app.choices()["own_frame"] == "classic"
+    assert _words(app, "frames") == list(page.FRAME_NAMES)
+
+
+def test_font_comes_back_to_the_themes_own_and_keeps_a_code_font_picked(tmp_path):
+    """moy's `ui` font is its look's, no preset: FONT reads Default, a pick
+    keeps Default in the cycle, and Default puts moy's own face back, the
+    code font picked before it kept."""
+    ws = _ws(tmp_path, **DESK)
+    ws.look.set_theme("moy", persist=False, variant="dark")
+    app = _open(ws)
+    face = ui_draw.font("ui")[1:]                 # its metrics: a reload takes another id
+    assert app.choices()["font"] is None and app.choices()["own_code_font"] == "jbmono"
+    _focus(ws, app, "Code font")
+    _press(ws, app, "left")
+    assert ws.look.theme_name == "custom" and app.choices()["code_font"] == "petme128"
+    assert _words(app, "codes") == ["PetMe128", "JetBrains Mono"]
+    _focus(ws, app, "Font")
+    assert _state(app, "font") == "" and _words(app, "fonts")[0] == page.OWN
+    _press(ws, app, "right")
+    assert app.choices()["font"] == "tiny5" and app.choices()["own_font"] is None
+    assert _words(app, "fonts") == [page.OWN] + list(page.FONT_NAMES)
+    _press(ws, app, "left")
+    assert app.choices()["font"] is None and _state(app, "font") == ""
+    assert ui_draw.font("ui")[1:] == face and app.choices()["code_font"] == "petme128"
+    ws.look.commit()
+    assert _custom(tmp_path)["fonts"] == {"mono": "petme128"}
 
 
 def test_code_font_sets_the_code_tabs_face_and_font_keeps_it(tmp_path):
@@ -234,7 +349,7 @@ def test_code_font_shows_only_where_the_image_draws_a_choice(tmp_path, monkeypat
     app = _open(ws)
     _frame(ws)
     assert app.choices()["code_fonts"] == ("petme128",)
-    assert "Code font" not in app._kinds and "Font" in app._kinds
+    assert "code" not in _kinds(app) and "font" in _kinds(app)
 
 
 def test_the_moy_seed_names_jetbrains_mono_for_the_code_tab(tmp_path):
@@ -346,44 +461,34 @@ def test_the_wallpapers_page_is_tabs_over_cards_and_b_comes_back(tmp_path):
     look = ws.look
     _focus(ws, app, "Wallpaper")
     _press(ws, app, "a")
-    assert app.view == "walls" and app.tab == 1            # the one shown is a cart
-    on = app._focused
-    assert on.startswith("Wallpaper ") and app._kinds[on] == "card"
+    assert _walls(app) and _state(app, "wtab") == "carts"   # the one shown is a cart
+    on = _focused(app)
+    assert on.startswith("cart:") and _kinds(app)[on] == "card"
     _press(ws, app, "b")
-    assert app.view == "rows" and app._focused == "Wallpaper"
+    assert not _walls(app) and _focused(app) == "wallpaper"
     assert look.theme_name == "night", "b changed nothing"
     _press(ws, app, "a")
-    _focus(ws, app, "Wallpapers")
+    _focus(ws, app, "wtab")
     _press(ws, app, "left")                                 # the tabs: Pictures
-    assert app.tab == 0
-    _focus(ws, app, "Wallpaper Backdrop")
+    assert _state(app, "wtab") == "pictures"
+    _focus(ws, app, "backdrop/use_wall")
     _press(ws, app, "a")
-    assert app.view == "rows" and look.wallpaper_id is None
-    assert app._focused == "Wallpaper" and look.theme_name == "custom"
+    assert not _walls(app) and look.wallpaper_id is None
+    assert _focused(app) == "wallpaper" and look.theme_name == "custom"
 
 
 @pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
-def test_back_is_hinted_where_it_goes_back(tmp_path, monkeypatch, kw):
-    """The navigation rule (owner, 2026-10-18): a window's root hints no
-    back, its title strip's X closes it; a page in it hints Back. The
-    handheld's root hints Back, the bar's chevron that goes home."""
+def test_back_is_hinted_where_it_goes_back(tmp_path, kw):
+    """The root hints Back, the bar's chevron (a window's X) that leaves the
+    app; the wallpapers' page hints Back, which comes back to the rows."""
     ws = _ws(tmp_path, **kw)
     app = _open(ws)
-    hinted = []
-    real = page.ui.hints
-    monkeypatch.setattr(page.ui, "hints",
-                        lambda items, o=None: (hinted.append(tuple(items)),
-                                               real(items, o))[1])
     _frame(ws)
-    root = hinted[-1]
-    if kw:
-        assert "back" not in root and "Close" not in root
-    else:
-        assert root[-2:] == ("back", "Back")
+    assert app.engine.hints()[-2:] == ("back", "Back")
     _focus(ws, app, "Wallpaper")
     _press(ws, app, "a")
-    assert app.view == "walls"
-    assert hinted[-1][-2:] == ("back", "Back")
+    assert _walls(app)
+    assert app.engine.hints()[-2:] == ("back", "Back")
 
 
 @pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
@@ -392,26 +497,24 @@ def test_every_row_answers_a_tap(tmp_path, kw):
     use_theme(ws, "night", "dark", store=True)
     app = _open(ws)
     look = ws.look
-    _tap(ws, app, "Mode", dx=app._ui.box("Mode")[2] - 60)   # the Light option
+    _tap(ws, app, "Mode", dx=_box(app, "Mode")[2] - 90)    # the Day option
     assert look.theme_variant == "light"
-    _tap(ws, app, "Accent", dx=app._ui.box("Accent")[2] - 12)  # the last dot
+    _tap(ws, app, "Accent", dx=_box(app, "Accent")[2] - 12)   # the last dot
     assert look.custom_look()["accent"] == _accent(page.OFFERED[-1])
     _tap(ws, app, "Tint")
     assert look.custom_look()["tint"] == ui_draw.theme_tints()[0][0]
     _tap(ws, app, "Font")
     assert app.choices()["font"] == "petme128"
     _tap(ws, app, "Wallpaper")
-    assert app.view == "walls"
-    _tap(ws, app, "Wallpapers", dx=24)                      # the Pictures tab
-    assert app.tab == 0
-    _tap(ws, app, "Wallpaper Backdrop")
-    assert app.view == "rows" and look.wallpaper_id is None
-    app._ui.focus("theme blocks")                           # scrolled into view
-    _frame(ws)
-    _tap(ws, app, "theme blocks")
+    assert _walls(app)
+    _tap(ws, app, "wtab", dx=24)                            # the Pictures tab
+    assert _state(app, "wtab") == "pictures"
+    _tap(ws, app, "backdrop/use_wall")
+    assert not _walls(app) and look.wallpaper_id is None
+    _focus(ws, app, "blocks/use")                           # scrolled into view
+    _tap(ws, app, "blocks/use")
     assert look.theme_name == "blocks"
-    app._ui.focus(EDIT_THEME)
-    _frame(ws)
+    _focus(ws, app, EDIT_THEME)
     _tap(ws, app, EDIT_THEME)
     assert ws.editor_app.theme is not None      # the Editor's theme mode holds it
 
@@ -421,20 +524,21 @@ def test_the_tap_floor_holds_at_320x240(tmp_path):
     pixels at the chrome scale."""
     ws = _ws(tmp_path)
     app = _open(ws)
-    floor = 16 * app.layout.cs
-    for sid in app._kinds:
-        box = app._ui.box(sid)
+    floor = 16 * ws.layout.cs
+    for sid in _kinds(app):
+        box = _box(app, sid)
         if box is not None:
             assert box[3] >= floor, (sid, box)
 
 
 def test_rows_that_do_not_fit_scroll_to_the_focus(tmp_path):
-    ws = _ws(tmp_path, sys_size=(800, 480), font_scale=3)
+    ws = _ws(tmp_path, sys_size=(960, 720), font_scale=3)
+    assert ws.look.font_scale == 3
     app = _open(ws)
     _focus(ws, app, EDIT_THEME)
     _frame(ws)
-    x, y, w, h = app._ui.box(EDIT_THEME)
-    bx, by, bw, bh = app.layout.body
+    x, y, w, h = _box(app, EDIT_THEME)
+    bx, by, bw, bh = app.engine.rect
     assert by <= y and y + h <= by + bh
 
 
@@ -448,6 +552,26 @@ def test_chrome_size_steps_live_and_persists(tmp_path):
     assert ws.look.theme_name == "moy"          # not a change to the theme
     again = _ws(tmp_path, sys_size=(1024, 600), windowed=True)
     assert again.look.chrome_scale == 2 and again.layout.cs == 2
+
+
+def test_pointer_steps_through_the_families_live_and_persists(tmp_path):
+    """POINTER starts on the theme's own family and steps through the
+    families; POINTER SIZE takes Large. Each is live, persisted, and no
+    change to the theme."""
+    ws = _ws(tmp_path)
+    app = _open(ws)
+    assert _state(app, "pointer") == "" and ws.look.pointer_at(1) == ("moy", 16)
+    _focus(ws, app, "Pointer")
+    _press(ws, app, "right")
+    assert ws.look.pointer_pick == "pixel" and ws.system.get("pointer") == "pixel"
+    _press(ws, app, "right", "right", "right", "right")
+    assert ws.look.pointer_at(1) == ("blocks", 16)
+    _focus(ws, app, "Pointer size")
+    _press(ws, app, "right")
+    assert ws.look.pointer_at(1) == ("blocks", 32) and ws.system.get("pointer_large") is True
+    assert ws.look.theme_name == "moy" and _custom(tmp_path) is None
+    again = _ws(tmp_path)
+    assert again.look.pointer_at(1) == ("blocks", 32)
 
 
 def test_the_page_is_idle_once_drawn(tmp_path):
@@ -508,7 +632,7 @@ class _Config:
         return self.doc.save_config()
 
     def dirty(self):
-        return not self.doc.clean("theme_config")
+        return not self.doc.clean()
 
     def draw(self, *_a):
         self.doc.follow()
@@ -595,8 +719,8 @@ def test_the_accent_row_is_eight_distinct_swatches(tmp_path):
         ws.look.set_theme("moy", persist=False, variant=variant)
         app = _open(ws)
         side = 3 if variant == "light" else 2
-        own = page._rgb(app._own_accent(app.choices()))
-        cols = [own] + [page._rgb(a[side]) for a in app._accents]
+        own = page._rgb(app.own_accent(app.choices()))
+        cols = [own] + [page._rgb(a[side]) for a in app.accents]
         assert len(cols) == 8
         rgb = [((c >> 16) & 255, (c >> 8) & 255, c & 255) for c in cols]
         for i in range(8):
@@ -630,8 +754,8 @@ def test_a_settled_page_shows_the_wallpaper_picture_of_a_store_theme(tmp_path):
     look.tick(0.0)
     app = _open(ws)
     assert app.choices()["picture"] == "theme"
-    assert app._wall_kind(app.choices()) == (0, "Theme's picture")
-    assert [w[2] for w in app._walls(0)][:2] == ["backdrop", "theirs"]
+    assert app.wall_now() == ("pictures", "theirs")
+    assert [r["id"] for r in app.wall_rows(app.choices())[0]][:2] == ["backdrop", "theirs"]
 
 
 # -- NAME ------------------------------------------------------------------------
@@ -646,30 +770,48 @@ def _name(ws, app):
     _focus(ws, app, "Name")
     _press(ws, app, "a")
     assert app.naming and ws.input.text_mode
-    assert app._focused == "Theme name"
+    assert _focused(app) == "name"
 
 
 @pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
 def test_name_shows_on_custom_only_and_keeps_it_by_keys(tmp_path, kw):
     ws = _ws(tmp_path, **kw)
     app = _open(ws)
-    assert "Name" not in app._kinds
+    assert "name_ask" not in _kinds(app)
     _to_custom(ws, app)
     _frame(ws)
-    assert list(app._kinds)[-2:] == ["Name", EDIT_THEME]
+    assert _rows(app)[-2:] == ["name_ask", "edit"]
     _name(ws, app)
-    _type(ws, app, "BubbleGum!")                # capitals and ! are not the grammar
-    assert app.name_text == "ubbleum"
-    _type(ws, app, [8] * 7 + list("bubblegum"))
+    _type(ws, app, "Bubble Gum!")               # a capital folds, a space is a -, ! never lands
+    assert app.name_text == "bubble-gum"
+    _type(ws, app, [8] * 10 + list("bubblegum"))
     assert app.name_text == "bubblegum"
     _type(ws, app, [13])
     assert not app.naming and not ws.input.text_mode
     assert ws.look.theme_name == "bubblegum"
     _frame(ws)
-    assert "Name" not in app._kinds and app._focused == "theme bubblegum"
-    assert app._themes()[0] == "bubblegum" and "custom" not in app._themes()
+    assert "name_ask" not in _kinds(app) and _focused(app) == "bubblegum/use"
+    assert app.themes()[0] == "bubblegum" and "custom" not in app.themes()
     assert (tmp_path / "carts" / "bubblegum.moy" / "theme.json").exists()
     assert not (tmp_path / "carts" / "custom.moy").exists()
+
+
+def test_the_first_change_moves_no_window(tmp_path):
+    """The first change makes `custom` and switches to it, a relayout that
+    rebuilds every window: each stands where it stood (issue 269, Tint
+    moved the Appearance window back to where it opens)."""
+    ws = _ws(tmp_path, **DESK)
+    _open(ws)
+    wm = ws.wm
+    win = [w for w in wm.windows.values() if w.kind == "appearance"][0]
+    wm._move_window(win, 60, 120)
+    _frame(ws)
+    was = (win.x, win.y, win.w, win.h)
+    assert ws.look.change("tint", "grey") == 0
+    _frame(ws, 3)
+    assert ws.look.theme_name == "custom"
+    win = [w for w in wm.windows.values() if w.kind == "appearance"][0]
+    assert (win.x, win.y, win.w, win.h) == was
 
 
 def test_a_theme_set_elsewhere_closes_name(tmp_path):
@@ -682,7 +824,7 @@ def test_a_theme_set_elsewhere_closes_name(tmp_path):
     ws.look.set_theme("moy")
     _frame(ws)
     assert not app.naming and not ws.input.text_mode
-    assert "Name" not in app._kinds
+    assert "name_ask" not in _kinds(app)
 
 
 def test_name_refuses_with_the_reason_and_arms_replace(tmp_path):
@@ -706,6 +848,28 @@ def test_name_refuses_with_the_reason_and_arms_replace(tmp_path):
     assert ws.look.choices()["tint"] is None    # off custom: the package's own
 
 
+@pytest.mark.parametrize("kw", [{}, DESK], ids=["320x240", "desk"])
+def test_name_refuses_a_folder_the_roster_lists_no_cart_in(tmp_path, kw):
+    """A folder of the name with no manifest (what a sync a board cut short
+    leaves) is no cart the roster lists, but the rename cannot take its
+    place: NAME says a folder has the name, not that it cannot save, and the
+    folder is left as it was (issue 269)."""
+    ws = _ws(tmp_path, **kw)
+    stray = tmp_path / "carts" / "bubblegum.moy"
+    stray.mkdir(parents=True)
+    (stray / "icons.moygfx").write_bytes(b"0" * 64)
+    app = _open(ws)
+    _to_custom(ws, app)
+    _name(ws, app)
+    _type(ws, app, "bubblegum\r")
+    assert app.naming and app.why == "folder"
+    assert _state(app, "name_note") == page.NAME_WHY["folder"]
+    assert ws.look.theme_name == "custom"
+    assert sorted(p.name for p in stray.iterdir()) == ["icons.moygfx"]
+    _type(ws, app, [8] * 9 + list("bubbles\r"))
+    assert not app.naming and ws.look.theme_name == "bubbles"
+
+
 def test_b_and_cancel_back_out_of_name(tmp_path):
     ws = _ws(tmp_path, **DESK)
     app = _open(ws)
@@ -726,15 +890,17 @@ def test_a_single_mode_theme_offers_no_mode(tmp_path):
     ws = _ws(tmp_path)
     ws.look.set_theme("blocks", persist=False, variant="light")
     app = _open(ws)
-    assert app._modes("blocks") == ("Day",)
-    assert app._modes("moy") == ("Day", "Night")
-    assert app._modes("contrast") == ("Day", "Night")
-    assert "Mode" not in app._kinds and "Accent" in app._kinds
-    assert app._status(app.choices()).startswith("Blocks Day")
+    assert app.modes_of("blocks") == ("Day",)
+    assert app.modes_of("moy") == ("Day", "Night")
+    assert app.modes_of("contrast") == ("Day", "Night")
+    assert "mode" not in _kinds(app) and "accent" in _kinds(app)
+    assert app.status(app.choices()).startswith("Blocks Day")
 
 
-def test_the_desk_foots_status_column_is_the_rows_label_inset():
-    """AppearanceLayout.LABEL_X, where the desk foot's status starts, is
-    style.json's `group` `pad`: where a desk row's label starts (design
-    review R3-27)."""
-    assert page.AppearanceLayout.LABEL_X == ui_draw.metrics("group")[1]
+def test_the_desk_band_leads_with_the_theme_and_the_handheld_shows_none(tmp_path):
+    """The desk's band names the theme, its mode and where it comes from
+    before the hints; the handheld's band is the hints alone."""
+    desk = _open(_ws(tmp_path / "d", **DESK))
+    assert _state(desk, "status") == "Moy Day" + page.DOT + "built in"
+    small = _open(_ws(tmp_path / "s"))
+    assert _state(small, "status") == ""

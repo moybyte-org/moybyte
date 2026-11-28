@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 import canvas_probe as probe  # noqa: E402  (pixel-width-agnostic "it drew" probes)
 from ws_helpers import build_ws as _build_ws, use_theme  # noqa: E402
+from ws_helpers import hint_rects
 
 
 def _ws(tmp_path, **kw):
@@ -179,7 +180,7 @@ def test_launcher_bar_menu_opens_settings(tmp_path):
 # through the bar.
 
 def _make_chip(ws, verb):
-    return _center(ws.launcher_layer._zone_action_rects(ws.layout.zone_left)[verb])
+    return _center(hint_rects(ws.launcher_layer)[verb])
 
 
 def test_make_tab_copy_and_delete_through_the_bar(tmp_path):
@@ -197,6 +198,7 @@ def test_make_tab_copy_and_delete_through_the_bar(tmp_path):
     drv.frame(1 / 30)
     assert len(ws.launcher.items) == n0 + 1
     drv.click(*_make_chip(ws, "delete"))
+    drv.frame(1 / 30)                 # the strip takes the press; the tail asks
     drv.frame(1 / 30)
     assert ws.confirm.open and len(ws.launcher.items) == n0 + 1
     x, y, w, h = ws.confirm._host.box("Delete")
@@ -295,7 +297,8 @@ def test_tapping_the_wifi_icon_opens_the_settings_wifi_panel(tmp_path):
 
 def test_tapping_the_wifi_icon_on_the_desk_opens_the_panel_as_a_popover(tmp_path):
     """The same tap in desktop mode: the panel in a popover anchored at the
-    widget, no Settings window, the lease held while it is open."""
+    widget, no Settings window, the lease held while it is open and let go
+    when the widget closes it."""
     from ws_helpers import build_desktop_ws
     from runtime import host_app
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
@@ -308,6 +311,10 @@ def test_tapping_the_wifi_icon_on_the_desk_opens_the_panel_as_a_popover(tmp_path
     assert not ws.wm.top_is("settings")
     assert "settings" in ws.leases.holders()
     assert not any(c.get("path", "").endswith("wifi.moy") for c in ws.carts.all)
+    drv.click(*_center(lay.wifi_btn))
+    drv.frame(1 / 30)
+    assert not ws.sysmenu.open
+    assert ws.leases.holders() == []
 
 
 # -- cached running-cart top bar (#43): render once, blit each frame ---------
@@ -569,8 +576,7 @@ def test_zoned_bar_follows_the_home_tabs_not_its_selection(tmp_path):
         return orig_whole(cv, key, i)
     ws.bar_layer._render_cart_part = counting
     ws.bar_layer._render_cart_bar = counting_whole
-    ws.launcher.nav2d(1, 0)
-    ws.mark_dirty()
+    drv.press("right")
     for _ in range(60):
         drv.frame(1 / 30)
     assert not ws.launcher.moving and ws.launcher.sel == 1
@@ -622,7 +628,7 @@ def test_zoned_bar_editor_zone_switches_tabs_and_plays(tmp_path):
 def _ladder_center(ws, rect, target):
     """Center of the ladder icon `target` in the lent `rect`, through the
     geometry the draw and the tap share (the open tab's chip is wider)."""
-    for tab, _g, (x, y, w, h) in ws.editor_app._ladder_rects(rect):
+    for tab, _g, (x, y, w, h) in ws.editor_app.zone_cells(rect):
         if tab == target:
             return (x + w // 2, y + h // 2)
     raise AssertionError("not on the ladder: %r" % (target,))
@@ -1021,7 +1027,7 @@ def test_draw_zone_never_invoked_while_player_is_top_of_stack(tmp_path):
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     calls = []
-    for owner in (ws.launcher_layer, ws.settings_layer, ws.editor_app):
+    for owner in (ws.launcher_layer.bar_zone, ws.settings_layer, ws.editor_app.bar_zone):
         orig = owner.draw_zone
 
         def spy(cv, rect, _orig=orig, _owner=owner):
@@ -1185,11 +1191,12 @@ def test_the_editor_ladder_under_an_icon_set_is_the_looks(tmp_path, monkeypatch)
     # Day and Night take one rule: the T-Deck's one bar (no chevron, no
     # Wi-Fi, look step 30) names the open tab in either mode.
     zone = ws.bar_layer.zone_rect("menu")
-    day = (ws.editor_app._open_label(zone), ws.editor_app._ladder_layout(zone)[1])
+    def named(zone):     # the tabs the bar shows with their names
+        return [t for t, _i, r in ws.editor_app.zone_cells(zone) if r[2] > r[3]]
+    day = named(zone)
     ws.look.set_theme("moy", persist=False, variant="dark")
-    zone = ws.bar_layer.zone_rect("menu")
-    night = (ws.editor_app._open_label(zone), ws.editor_app._ladder_layout(zone)[1])
-    assert day[0] == night[0] == "Code" and day[1] >= 0 and night[1] >= 0
+    night = named(ws.bar_layer.zone_rect("menu"))
+    assert day == night == ["code"]
 
 
 def test_the_keys_stepping_on_the_bar_draw_the_pill_alone(tmp_path):

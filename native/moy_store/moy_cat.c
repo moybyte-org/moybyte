@@ -824,6 +824,15 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     const char *slash = strrchr(r->path, '/');
     e->folder = slash != NULL ? slash + 1 : r->path;
     e->folder_n = strlen(e->folder);
+    // The id is the manifest's (is_cart_id: no ':') or the folder's name, so
+    // a folder named with a ':' is no cart: ids holding one are scripts'
+    // (runtime/shell/console.py's SCRIPT_ID), and a cart never shares one.
+    if (memchr(e->folder, ':', e->folder_n) != NULL) {
+        if (note != NULL) {
+            note(ctx, "folder name", r->path, "a cart's folder name holds no ':'");
+        }
+        return 0;
+    }
 
     char *mpath = ajoin(&r->a, r->path, MANIFEST);
     if (mpath == NULL) {
@@ -1027,6 +1036,11 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     if (ar.v != NULL) {
         e->audio_ring.kind = moy_json_int(ar.v, ar.e, &e->audio_ring.value);
         e->audio_ring.json = ar;
+    }
+    moy_cat_json_t api = vfield(man, mend, "api");
+    if (api.v != NULL) {
+        e->api.kind = moy_json_int(api.v, api.e, &e->api.value);
+        e->api.json = api;
     }
     moy_cat_json_t g = vfield(man, mend, "graduated");
     e->graduated = g.v != NULL && moy_json_truthy(g.v, g.e);
@@ -1676,8 +1690,7 @@ static int skip(const char *name, size_t n, const char *main) {
         }
     }
     return strcmp(name, main) == 0 || strncmp(name, "journal", 7) == 0
-           || (n >= 4 && (memcmp(name + n - 4, ".bak", 4) == 0
-                          || memcmp(name + n - 4, ".tmp", 4) == 0));
+           || moy_fs_bak_name(name, n) || (n >= 4 && memcmp(name + n - 4, ".tmp", 4) == 0);
 }
 
 int moy_cat_copy(const char *src, const char *dst, const char *main) {

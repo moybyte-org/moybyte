@@ -186,27 +186,34 @@ def test_the_zone_is_stored_and_read_back_at_boot(tmp_path):
 
 
 def test_the_settings_row_opens_the_picker_and_a_pick_sets_the_zone(tmp_path):
-    from runtime import settings_layer
+    from runtime import host_app
     ws = build_ws(tmp_path)
     ws.open_settings()
     sl = ws.settings_layer
     i = sl.row_index("tz")
     assert sl._settings_rows()[i] == ("tz", "TIME ZONE", "tz")
-    assert sl._value("tz", "tz") == "UTC"
+    import settings_rows
+    assert settings_rows.s.tz_place == "UTC"           # the row says it
     sl.settings_adjust(1, i)
     assert sl.has_page() and sl.page == "tz"
     sl._draw_page()
     pick = [k for k, (p, _tz) in enumerate(wc.ZONES) if p == "Tokyo"][0]
-    real = settings_layer._ui.link
-    settings_layer._ui.link = lambda label, value=None, o=None: \
-        (o or {}).get("id") == "tz%d" % pick or real(label, value, o)
-    try:
+    # focus on Tokyo's row (a long list lays out the rows in view and the
+    # focused one, native/moy_uitree's draw_vrows) and A on its link
+    want = wc.ZONES[pick][1] + "/use"
+    page = sl.pages.pages["tz"]
+    page.want_focus = want              # a handler's ui.focus(KEY): lands where the row draws
+    for _ in range(2):
         sl._draw_page()
-    finally:
-        settings_layer._ui.link = real
+    assert page.focus_key == want
+    drv = host_app.ConsoleDriver(ws)
+    drv.press("a")
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
     assert not sl.has_page()
     assert wc.zone() == "JST-9" and ws.system.get("tz") == "JST-9"
-    assert sl._value("tz", "tz") == "Tokyo"
+    assert wc.place(wc.zone()) == "Tokyo"
     sl.open_page("tz")
     sl.back()
     assert not sl.has_page()
@@ -256,7 +263,7 @@ def test_tls_reads_the_floor_before_ntp_and_a_clock_set_past_it_as_set():
     later = floor + 30 * DAY                       # a clock set past the floor
     assert lib.moy_clock_cert_time(later, floor, 0) == later
     assert lib.moy_clock_future_counts(later, floor, 0) == 1
-
+    assert floor % DAY == 0 and floor <= time.time() < floor + 3 * DAY + LEAP
 
 def test_an_ntp_answer_is_trusted_only_from_the_floor_to_the_leap_past_it():
     from runtime.host import net_binding

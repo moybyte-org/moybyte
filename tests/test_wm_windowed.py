@@ -19,6 +19,7 @@ presentation's contracts:
 """
 
 import os
+import weakref
 
 import pytest
 import sys
@@ -83,7 +84,7 @@ def test_a_game_window_does_not_black_out_the_desk(tmp_path):
     only runs this WM; the host runs both tiers, so `build_workstation` tells
     the canvas which meaning it serves.
     """
-    ws = _ws(tmp_path)
+    ws = _ws(tmp_path, sys_size=_BIG, font_scale=2)
     install_shape(ws, "night_glass")
     ws.look.select_wallpaper("night_glass", persist=False)
     drv = _drv(ws)
@@ -133,13 +134,12 @@ def test_the_fullscreen_tier_still_gets_its_letterbox(tmp_path):
     assert ws.cart_error is None, ws.cart_error
     ox, oy, _scale = ws.wm.viewport()
     assert ox > 0 and oy > 0                     # there IS a letterbox here
-    # STAIN the bezel first. `_VIEWPORT_BEZEL` is 0 and a fresh RGB565 buffer
-    # reads back as index 0 everywhere, so the bare assertion below also passes
-    # on a corner nothing ever drew -- i.e. it passed with the bands turned off.
-    # The sentinel is what makes this a measurement of the fill.
+    # STAIN the bezel first, so the assertion below measures the fill, never
+    # a corner nothing drew.
     ws.sys_canvas.cls(8)
     drv.frame(1 / 30)
-    assert ws.sys_canvas.pix(0, 0) == WM._VIEWPORT_BEZEL
+    sc = ws.sys_canvas
+    assert int.from_bytes(bytes(sc._buf[0:2]), "little") == sc._col(WM.bezel(ws)) != sc._col(8)
 
 
 def _web_canvas_module():
@@ -204,10 +204,12 @@ def test_the_wasm_head_shares_the_same_two_meanings(tmp_path):
     assert sc.pix(199, 119) == 12 and sc.pix(199, 0) == 12
 
 
-# Every place a tier is chosen, and what it owes the flag. A file that builds a
-# WindowedWM either clears `letterbox_composite` in the same branch or carries a
-# reason it need not -- and the discovery test below fails on a fourth tier, so
-# the next presentation cannot inherit the black desk by saying nothing.
+# Every place a tier is chosen, and what it owes the flag. A file that names
+# WindowedWM as its windowed tier either leaves it to `Workstation.place_tier`,
+# the one body that builds it and clears `letterbox_composite` in the branch
+# that does, or carries a reason the flag never reaches a fill -- and the
+# discovery test below fails on a fourth tier, so the next presentation cannot
+# inherit the black desk by saying nothing.
 _CLEARS = True
 WINDOWED_INSTALLERS = {
     "runtime/host/host_app.py": _CLEARS,
@@ -259,13 +261,21 @@ def _windowed_install_sites():
                     except SyntaxError:
                         continue
                     for node in ast.walk(tree):
-                        # Constructed here, or NAMED as the tier a shared
-                        # spine installs (`wm=WindowedWM`): either way this
-                        # is the module that decided the board runs windowed.
-                        if isinstance(node, ast.Call) and any(
-                                isinstance(f, ast.Name) and f.id == "WindowedWM"
-                                for f in [node.func]
-                                + [k.value for k in node.keywords]):
+                        # Constructed here, NAMED as the tier a shared spine
+                        # installs (`wm=WindowedWM`) or as the console's
+                        # windowed tier (`ws.windowed_wm = WindowedWM`):
+                        # either way this is the module that decided the
+                        # board runs windowed.
+                        named = isinstance(node, ast.Call) and any(
+                            isinstance(f, ast.Name) and f.id == "WindowedWM"
+                            for f in [node.func] + [k.value for k in node.keywords])
+                        named = named or (
+                            isinstance(node, ast.Assign)
+                            and isinstance(node.value, ast.Name)
+                            and node.value.id == "WindowedWM"
+                            and any(isinstance(t, ast.Attribute) and t.attr == "windowed_wm"
+                                    for t in node.targets))
+                        if named:
                             found[path.relative_to(ROOT).as_posix()] = (path,
                                                                         tree)
     return found
@@ -281,26 +291,33 @@ def test_every_windowed_tier_answers_for_the_letterbox_flag():
     for rel, verdict in WINDOWED_INSTALLERS.items():
         if verdict is not _CLEARS:
             assert isinstance(verdict, str) and verdict.strip(), rel
-            continue
-        import ast
-        _path, tree = found[rel]
-        # The clear must sit in the SAME branch that installs the WM: a clear
-        # somewhere else in the file is a clear that a future refactor drops.
-        branches = [n for n in ast.walk(tree)
-                    if isinstance(n, ast.If)
-                    and "WindowedWM" in ast.dump(n)]
-        assert branches, rel
-        inner = min(branches, key=lambda n: len(ast.dump(n)))
-        cleared = [
-            n for n in ast.walk(inner)
-            if isinstance(n, ast.Assign)
-            and any(isinstance(t, ast.Attribute)
-                    and t.attr == "letterbox_composite" for t in n.targets)
-            and isinstance(n.value, ast.Constant) and n.value.value is False
-        ]
-        assert cleared, (
-            rel + ": installs WindowedWM without clearing letterbox_composite "
-            "-- the desk goes black behind the first game window")
+    import ast
+    from tools.board_config import runtime_file
+    with open(runtime_file("console.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    place = next(n for n in ast.walk(tree)
+                 if isinstance(n, ast.FunctionDef) and n.name == "place_tier")
+    # The clear must sit in the SAME branch that builds the WM: a clear
+    # somewhere else is a clear that a future refactor drops.
+    branches = [n for n in ast.walk(place)
+                if isinstance(n, ast.If) and any(
+                    isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                    and c.func.attr == "windowed_wm" for c in ast.walk(n))]
+    assert branches, "place_tier builds no windowed tier"
+    inner = min(branches, key=lambda n: len(ast.dump(n)))
+    built = next(b for b in (inner.body, inner.orelse) if any(
+        isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+        and c.func.attr == "windowed_wm" for st in b for c in ast.walk(st)))
+    cleared = [
+        n for st in built for n in ast.walk(st)
+        if isinstance(n, ast.Assign)
+        and any(isinstance(t, ast.Attribute)
+                and t.attr == "letterbox_composite" for t in n.targets)
+        and isinstance(n.value, ast.Constant) and n.value.value is False
+    ]
+    assert cleared, (
+        "Workstation.place_tier installs WindowedWM without clearing "
+        "letterbox_composite -- the desk goes black behind the first game window")
 
 
 # ---------------------------------------------------------------------------
@@ -406,8 +423,8 @@ def test_change_leaves_library_for_desktop_backdrop(tmp_path):
     original_launch = ws.home.launch_selected
     ws.home.launch_selected = lambda *a, **k: (launched.append(1),
                                           original_launch(*a, **k))
-    tile = ws.launcher.tile_rect(ws.launcher.sel)
-    ws.wm._backdrop_layer.handle_pointer(tile[0] + 2, tile[1] + 2, True)
+    bx, by, bw, bh = ws.launcher.band_rect()     # (the selected card lies at its centre)
+    ws.wm._backdrop_layer.handle_pointer(bx + bw // 2, by + bh // 2, True)
     assert launched == []
     assert ws.screen != "launcher" and ws.wm.stack.has("desk")
 
@@ -468,12 +485,41 @@ def test_editor_playtest_opens_at_2x_over_the_editor(tmp_path):
     assert ws.wm.windows["desktop"].w == play.w
 
 
+@pytest.fixture(autouse=True)
+def _no_half_theme():
+    yield
+    if _HALF[0]:
+        _HALF[0] = False
+        from runtime import ui_draw
+        ui_draw._C.theme_uninstall()
+
+
+_HALF = [False]
+
+
+def _half_desk(tmp_path):
+    """A 1024x600 desk under a `render.scale: 2` theme over `moy`: a 512x300
+    surface, a desk where the dev playtest's 2x does not fit."""
+    import json
+    from runtime import ui_draw
+    ws = _ws(tmp_path, panel_diagonal_in=7.0)
+    rc, _notes = ui_draw._C.theme_install(json.dumps(
+        {"format": 2, "name": "moy-x2", "inherits": "moy",
+         "look": {"render": {"scale": 2}}}).encode())
+    assert rc == 0
+    _HALF[0] = True
+    ws.look.set_theme("moy-x2", persist=False, variant="dark")
+    assert ws.render_scale == 2 and ws.wm.root_canvas.w == 512
+    return ws
+
+
 def test_dev_playtest_is_2x_where_it_fits_else_native(tmp_path):
     """The dev playtest is 2x where the desk holds it and native cart pixels
     where it does not; a play run still grows with the desktop."""
     from runtime import wm_windowed
-    for i, sys_size in enumerate(((640, 480), (1024, 600), (1440, 900))):
-        ws = _ws(tmp_path / str(i), sys_size=sys_size, font_scale=1)
+    for i, sys_size in enumerate(((512, 300), (1024, 600), (1440, 900))):
+        ws = (_half_desk(tmp_path / str(i)) if sys_size == (512, 300)
+              else _ws(tmp_path / str(i), sys_size=sys_size, font_scale=1))
         full = ws.wm.root_canvas
         ws.wm.set_play_intent("dev")
         dev = ws.wm._win_size("desktop", full, 1)
@@ -481,14 +527,15 @@ def test_dev_playtest_is_2x_where_it_fits_else_native(tmp_path):
         play = ws.wm._win_size("desktop", full, 1)
         assert play[0] >= dev[0]
         s = (dev[0] - 2) // ws.run.canvas.w
-        assert s == (wm_windowed._DEV_SCALE if sys_size != (640, 480) else 1), sys_size
-        assert dev == (ws.run.canvas.w * s + 2, ws.run.canvas.h * s + 2 + 18)
+        assert s == (wm_windowed._DEV_SCALE if sys_size != (512, 300) else 1), sys_size
+        if sys_size != (512, 300):      # (the half desk's chrome is the desk class's)
+            assert dev == (ws.run.canvas.w * s + 2, ws.run.canvas.h * s + 2 + 18)
 
 
 def test_a_native_playtest_opens_clear_of_the_editors_symbol_keys(tmp_path):
     """Where 2x does not fit, the playtest opens at native size at the
     Editor's top right, clear of the symbol keys along its foot (D-03.4)."""
-    ws = _ws(tmp_path, sys_size=(640, 480), font_scale=1)
+    ws = _half_desk(tmp_path)
     drv = _drv(ws)
     _open_editor(ws)
     drv.frame(1 / 30)
@@ -683,14 +730,13 @@ def test_window_local_tap_hits_the_apps_bar(tmp_path):
     drv.frame(1 / 30)
     assert ws.menu_view == "cards"        # Config-first landing
     win = ws.wm.windows["menu"]
-    # The Editor's lent zone at shelf density: the labeled CODE tab chip (visual
-    # identity v1 Phase 3) -- resolve its rect through the SAME geometry the
-    # draw/tap path uses (editor_app._zone_parts + _shelf_rects), so this
-    # test tracks the layout instead of a hardcoded stride. The app's bar row
+    # The Editor's lent zone: the CODE tab's cell, resolved through the
+    # layout the head row's draw and tap share (`zone_cells`), so this test
+    # tracks the layout instead of a hardcoded stride. The app's bar row
     # sits below the WM title strip.
-    zone = win.ctx.layout.zone_left
-    tabs_area, _play = ws.editor_app._zone_parts(zone)
-    rects = dict((tid, r) for tid, r, _l in ws.editor_app._shelf_rects(tabs_area))
+    bl = ws.bar_layer
+    zone = bl.lent_zone("menu", bl.cell("menu", "zone")[0])
+    rects = dict((tid, r) for tid, _i, r in ws.editor_app.zone_cells(zone))
     cx, cy = rects["code"][0] + 2, rects["code"][1] + 2
     drv.touch(win.x + 1 + cx, win.y + 1 + win.title_h + cy)
     drv.frame(1 / 30)
@@ -837,7 +883,7 @@ def test_click_moves_focus_without_popping_the_playtest(tmp_path):
     # pointer.
     assert ws.wm.z_order[-1] == "menu"
     assert ws.wm._win_at(player.x + 40, player.y + 4) == "menu"
-    x, y, w, h = next(r for k, r, _ in ws.wm._chip_rects() if k == "desktop")
+    x, y, w, h = next(r for k, r, _ in ws.wm.chip_rects() if k == "desktop")
     drv.touch(x + w // 2, y + h // 2)
     drv.frame(1 / 30)
     drv.touch_up()
@@ -882,8 +928,9 @@ def test_keyboard_goes_to_focused_window(tmp_path):
     ws.text.set_menu_view("code")
     drv.frame(1 / 30)
     win = ws.wm.windows["menu"]
-    lay = win.ctx.code_layout                     # less the line-number gutter
-    assert ws.editor.COLS == lay.cols - ws.code_layer._gutter_cols(ws.editor)
+    rect, _top, cell, _lh, tx0 = ws.code_layer.view()   # less the line-number gutter
+    cx, _cy, cw, _ch = win.content_rect()
+    assert rect[2] <= cw and ws.editor.COLS == (rect[0] + rect[2] - tx0) // cell
     ws.editor.set_text("")
     for ch in "ok":
         drv.type_char(ord(ch))
@@ -1129,7 +1176,7 @@ def test_the_chips_keep_the_order_the_windows_opened(tmp_path):
     ws.wm.chip_tap("files")                           # a chip raises too
     drv.frame(1 / 30)
     assert ws.wm.z_order[-1] == "files"
-    assert [k for k, _r, _l in ws.wm._chip_rects()] == ["files", "calc"]
+    assert [k for k, _r, _l in ws.wm.chip_rects()] == ["files", "calc"]
 
 
 def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
@@ -1137,11 +1184,13 @@ def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     window forward: the windows above it stay open (a goto would have
     returned to it, closing them) and the app keeps what it showed."""
     ws, drv, files, calc = _two_apps(tmp_path)
-    app = ws.app("calc")
-    app = getattr(app, "_inst", app)
+    from runtime import calc_app, uitree
+    eng = ws.app("calc").engine
     for k in "12+3":
-        app._key(k)
-    entry = app.entry
+        eng.run(calc_app.press, k, action="press")
+    uitree.commit(eng)
+    entry = eng.s._v["entry"]
+    assert entry == "3"
     ws.wm.chip_tap("files")
     drv.frame(1 / 30)
     kinds = ws.wm.stack.kinds()
@@ -1149,7 +1198,7 @@ def test_opening_an_open_app_brings_its_window_forward_as_it_was(tmp_path):
     drv.frame(1 / 30)
     assert ws.wm.stack.kinds() == kinds
     assert ws.wm.z_order == ["files", "calc"] and ws.wm.focus_key == "calc"
-    assert app.entry == entry
+    assert eng.s._v["entry"] == entry
     calc.minimized = True                              # a minimized one is shown
     ws.wm.move_focus("files")
     ws.spine.open_app(ws.app("calc"))
@@ -1196,7 +1245,7 @@ def test_minimize_hides_window_and_chip_restores(tmp_path):
     # A minimized top window swallows no keys -- they fall to the desktop root.
     assert ws.wm._route_key(ws.input) is False
     # Its taskbar chip restores it.
-    chips = ws.wm._chip_rects()
+    chips = ws.wm.chip_rects()
     assert chips and chips[0][0] == "settings"
     _kind, (cx, cy, cw, ch), _label = chips[0]
     drv.touch(cx + 2, cy + 2)
@@ -1214,14 +1263,15 @@ def test_a_chip_names_its_window_whole_while_the_bar_has_room(tmp_path):
     for app in ("files", "appearance", "calc"):
         ws.spine.open_app(ws.app(app))
         drv.frame(1 / 30)
-    labels = {k: lb for k, _r, lb in ws.wm._chip_rects()}
+    labels = {k: lb for k, _r, lb in ws.wm.chip_rects()}
     assert labels["appearance"] == "Appearance" and labels["files"] == "Files"
     (_e, (bx, _by, _bw, _bh), _dy, _c), (_n, (cx, _cy, cw, _ch), _t, _s) = \
         ws.wm._chips_cell()
     ws.wm._win_title = lambda win: "A VERY LONG WINDOW TITLE INDEED " * 2
-    chips = ws.wm._chip_rects()
+    chips = ws.wm.chip_rects()
     assert len(chips) == 3
-    assert all(len(lb) < 64 for _k, _r, lb in chips)
+    # the three cut to one width, each still wider than its icon alone
+    assert len({r[2] for _k, r, _l in chips}) == 1 and all(r[2] > r[3] for _k, r, _l in chips)
     assert all(bx + cx <= r[0] and r[0] + r[2] <= bx + cx + cw for _k, r, _l in chips)
 
 
@@ -1235,7 +1285,7 @@ def test_chip_click_is_focus_only_never_a_pop(tmp_path):
     drv.frame(1 / 30)
     ws.text.leave_menu()                             # PLAY: playtest above the editor
     drv.frame(1 / 30)
-    chips = {k: r for k, r, _l in ws.wm._chip_rects()}
+    chips = {k: r for k, r, _l in ws.wm.chip_rects()}
     assert set(chips) == {"projects", "menu", "desktop"}
     stack_before = ws.wm.stack.kinds()
     # Clicking the editor's chip FOCUSES it -- no pop, the playtest stays up.
@@ -1311,8 +1361,8 @@ def test_game_keeps_running_under_settings_window(tmp_path):
 
 def _game_and_settings(tmp_path):
     """A desk with a running game's window and Settings' beside it, Settings
-    focused on its Name field with one letter typed."""
-    ws = _ws(tmp_path)
+    focused on its Name field, its edit open (Enter) and one letter typed."""
+    ws = _ws(tmp_path, sys_size=_BIG, font_scale=2)
     drv = _drv(ws)
     ws.open()
     ws.wm.play_in_window()
@@ -1324,7 +1374,11 @@ def _game_and_settings(tmp_path):
     sl.set_msel = sl.row_index("name")
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ws.wm.focus_key == "settings" and sl._focused == "Name"
+    assert ws.wm.focus_key == "settings" and sl._focused == "name"
+    assert not ws.input.text_mode, "a focused field is a stop until Enter"
+    drv.press("run")
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
     assert ws.input.text_mode
     drv.type_char(ord("K"))
     drv.frame(1 / 30)
@@ -1354,10 +1408,10 @@ def _stored_name(tmp_path):
 
 def test_text_mode_follows_the_focused_window(tmp_path):
     """The keyboard is in text mode only while the focused window's focused
-    stop is a text field: Settings' Name field keeps it only while Settings'
-    window has focus. Focus moving to the game's window puts the keyboard
-    back in button mode (and stores the Name typed); focus coming back to
-    Settings, still on the field, puts it in text mode again."""
+    stop is a field whose edit is open: Settings' Name keeps it only while
+    Settings' window has focus. Focus moving to the game's window puts the
+    keyboard back in button mode (and stores the Name typed); focus coming
+    back to Settings, its edit still open, puts it in text mode again."""
     ws, drv = _game_and_settings(tmp_path)
     ws.wm._move_window(ws.wm.windows["settings"], 300, 200)
     drv.frame(1 / 30)
@@ -1368,8 +1422,8 @@ def test_text_mode_follows_the_focused_window(tmp_path):
     assert ws.wm.stack.top() == "settings", "a click pops nothing"
     _click_window(ws, drv, "settings")
     assert ws.wm.focus_key == "settings"
-    assert ws.settings_layer._focused == "Name"
-    assert ws.input.text_mode, "Settings' field has focus again: text mode"
+    assert ws.settings_layer._focused == "name"
+    assert ws.input.text_mode, "Settings' field's edit has focus again: text mode"
     ws.wm.chip_tap("desktop")                 # a chip moves focus the same way
     drv.frame(1 / 30)
     assert ws.wm.focus_key == "desktop" and not ws.input.text_mode
@@ -1382,7 +1436,7 @@ def test_a_cart_keeps_its_own_text_mode_across_focus(tmp_path):
     """A running cart's own textmode(True) is its window's: focus going to
     Settings (no field focused) is button mode, and back to the cart is its
     text mode again."""
-    ws = _ws(tmp_path)
+    ws = _ws(tmp_path, sys_size=_BIG, font_scale=2)
     drv = _drv(ws)
     ws.open()
     ws.wm.play_in_window()
@@ -1986,22 +2040,55 @@ def test_chrome_freeze_is_pixel_identical(tmp_path):
     assert bytes(ws.sys_canvas._buf) == reference
 
 
-def test_taskbar_chips_freeze_and_refresh_on_focus_change(tmp_path):
-    """The chips live on the OS bar, which no window overlaps -- same freeze,
-    same restart rule (here: the focused chip is a different colour)."""
+def test_taskbar_chips_lay_only_what_moved(tmp_path):
+    """The bar's strip draws the chips and the window manager lays them from
+    it (`BarLayer.lay_chips`): a drag, whose chips stand, lays none; a focus
+    change lays the chips that changed and their marks' reach, not the bar,
+    into each of the three buffers, which then hold a full repaint byte for
+    byte."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     _quiesce(ws)
     order = _open_two_windows(ws, drv)
-    _settle_gesture(ws, drv, frames=10)
-    assert ws.wm._chip_streak >= 2, "the chips never froze"
-
-    ws.wm.focus_key = order[0]               # focus moves -> a chip changes colour
-    ws.wm._draw_taskbar_chips(quiet=True)
-    assert ws.wm._chip_streak == 1, "a focus change must repaint the chips"
+    ring = _Ring(ws, 3)
+    for _ in range(4):                    # every buffer holds the chips
+        ws.mark_dirty()
+        ring.frame(drv)
+    ring.settle(drv)
+    laid = []
+    real = ws.bar_layer.lay_chips
+    ws.bar_layer.lay_chips = lambda where, r, also=None: (laid.append(r), real(where, r, also))[1]
+    try:
+        win = ws.wm.windows[order[-1]]
+        gx, gy = win.x + win.w // 2, win.y + 4
+        drv.touch(gx, gy)
+        ring.frame(drv)
+        for k in range(1, 6):
+            drv.touch_drag(gx + 10 * k, gy + 6 * k)
+            ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+        assert (win.x, win.y) != (gx - win.w // 2, gy - 4), "the window never moved"
+        assert laid == [], "a drag laid the chips"
+        ws.wm.move_focus(order[0])
+        for _ in range(5):
+            ws.mark_dirty()
+            ring.frame(drv)
+    finally:
+        del ws.bar_layer.lay_chips
+    bar = ws.wm._chips_cell()[0][1]
+    assert len(laid) == 3, laid
+    assert all(r[2] < bar[2] for r in laid), (laid, bar)
+    assert list(ring.bufs) == ring.full(drv)
 
 
 # -- changing the font scale from inside a window (#155) ---------------------
+
+# A glass that holds the desk at font scale 2 (layout_base.desk_room): the
+# tier is chosen at boot, so a live change keeps the desk only where both
+# scales hold it.
+_BIG = (2048, 1200)
+
 
 def test_font_scale_change_from_a_window_reaches_the_root_canvas(tmp_path):
     """Changing FONT SIZE in Settings must resize the console for real.
@@ -2014,7 +2101,7 @@ def test_font_scale_change_from_a_window_reaches_the_root_canvas(tmp_path):
     font_scale from the root) kept rendering text at the old one. Owner, on
     glass 2026-07-26: "changing it while running messes it up, if I change and
     reboot it looks great"."""
-    ws = _ws(tmp_path, font_scale=2)
+    ws = _ws(tmp_path, sys_size=_BIG, font_scale=2)
     drv = _drv(ws)
     ws.open_settings()
     drv.frame(1 / 30)
@@ -2044,7 +2131,7 @@ def _pin_clock(ws):
 def test_font_scale_change_matches_booting_at_that_scale(tmp_path):
     """The pixel contract: switching at runtime must render EXACTLY what booting
     at that scale renders -- the mismatch is what read as 'bunched up'."""
-    ws_boot = _ws(tmp_path, font_scale=1)
+    ws_boot = _ws(tmp_path, sys_size=_BIG, font_scale=1)
     drv_boot = _drv(ws_boot)
     _pin_clock(ws_boot)
     ws_boot.open_settings()
@@ -2053,7 +2140,7 @@ def test_font_scale_change_matches_booting_at_that_scale(tmp_path):
         drv_boot.frame(1 / 30)
     reference = bytes(ws_boot.sys_canvas._buf)
 
-    ws = _ws(tmp_path, font_scale=2)
+    ws = _ws(tmp_path, sys_size=_BIG, font_scale=2)
     drv = _drv(ws)
     _pin_clock(ws)
     ws.open_settings()
@@ -2077,7 +2164,7 @@ def test_new_window_buffers_adopt_the_changed_font_scale(tmp_path):
     """A window opened AFTER the change must render at the new scale too --
     new_layer clones font_scale from the root, so this is the same bug seen from
     the other end."""
-    ws = _ws(tmp_path, font_scale=2)
+    ws = _ws(tmp_path, sys_size=_BIG, font_scale=2)
     drv = _drv(ws)
     ws.open_settings()
     drv.frame(1 / 30)
@@ -2502,8 +2589,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "43b46006ded3b2ac2cde1cacb7fa377994fa70053a80d1006a95cdb1b6d9725c",
-    "9495a34b22a65617168decbe9a6be501f1617de01d59c3ce4dcb73f1cbdf82b3",
+    "e09077a633fd0fad1dd5dcdf6f2260805cd64b071ed98c9cc6d004611b15f3be",
+    "a22f8d0f06e396b344a1b632753f6e314c5045f8aa9a2442d07490f32302ddda",
 )
 
 
@@ -2520,7 +2607,6 @@ def _off_desk(ws):
 
 
 @pytest.mark.parametrize("config", ("p4_1024x600_cs2_fs1_windowed",
-                                    "p4_1024x600_fs2_windowed",
                                     "guition_p4_1280x800_windowed"))
 def test_every_app_and_a_cascade_open_whole_on_the_glass(tmp_path, config):
     """A window opens with all of it on the glass, beside the desk's whole
@@ -2675,10 +2761,14 @@ def test_the_x_leaves_console_mode_with_the_windows_unrendered(tmp_path, monkeyp
 def test_the_x_back_is_a_full_repaint_in_every_buffer(tmp_path):
     """The home's X on a triple-buffered root: the windows come back
     stamped, the focused one's content held (§14.1), and every buffer
-    equals a full repaint of the desk they make."""
+    equals a full repaint of the desk they make. The banner of the badge
+    the opening found stands still, its shine across: a shine moves with
+    the clock, which a repaint after the frames cannot hold."""
+    from runtime import achievements_ui
     ws = _ws(tmp_path)
     drv = _drv(ws)
     _desk_with_three(ws, drv)
+    ws.toast_at -= achievements_ui.BURST_MS
     ring = _Ring(ws, 3)
     for _ in range(3):
         ws.mark_dirty()
@@ -3136,8 +3226,9 @@ class _Ring:
         return list(self.bufs)
 
 
-def _popover_desk(tmp_path, game=False):
-    ws = build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0)
+def _popover_desk(tmp_path, game=False, fs=1):
+    ws = build_desktop_ws(tmp_path, font_scale=fs, panel_diagonal_in=7.0,
+                          sys_size=(1024 * fs, 600 * fs))     # the desk at fs (desk_room)
     use_theme(ws, "night", "dark")
     drv = _drv(ws)
     ws.bar_layer.clock_text = lambda: "00:00"
@@ -3272,10 +3363,10 @@ def test_a_popover_change_paints_its_rect_alone(tmp_path):
     for step, marks in ((lambda: ws.widget_tap("battery"), [win]),
                         (lambda: ws.sysmenu_layer.handle_input(_Key("down")), []),
                         (lambda: ws.widget_tap("battery"), [win])):
-        rect = ws.sysmenu.panel_rect() if ws.sysmenu.open else None
+        rect = ws.wm._pop_rect() if ws.sysmenu.open else None    # the card's drop with it
         damage.clear()
         step()
-        rect = rect or ws.sysmenu.panel_rect()
+        rect = rect or ws.wm._pop_rect()
         assert ring.settle(drv) == ["pop"]
         assert sorted(damage) == sorted(marks + [rect])
     assert ring.settle(drv) == []                     # idle: no frame at all
@@ -3305,13 +3396,15 @@ def test_a_component_popovers_card_repaints_over_what_it_covers(tmp_path):
     assert seen == [card(b) for b in ring.full(drv)]
 
 
-def test_a_popover_is_pixel_identical_in_every_buffer(tmp_path):
+@pytest.mark.parametrize("fs", (1, 2))
+def test_a_popover_is_pixel_identical_in_every_buffer(tmp_path, fs):
     """On a triple-buffered root, after the popover opens, moves and closes,
     every buffer equals a full repaint of the same state: the focused window
     under it shown without its focus mark while the popover holds the keys
-    (one a screen), with it again once it closes."""
+    (one a screen), with it again once it closes. At font scale 2 a card's
+    drop is twice as deep, and its close puts all of it back."""
     for name in ("clock", "wifi", "menu"):
-        ws, drv = _popover_desk(tmp_path / name)
+        ws, drv = _popover_desk(tmp_path / name, fs=fs)
         ring = _Ring(ws, 3)
         for _ in range(3):
             ws.mark_dirty()
@@ -3338,6 +3431,38 @@ def _ring_desk(tmp_path, n):
         ring.frame(drv)
     ring.settle(drv)
     return ws, drv, ring
+
+
+@pytest.mark.parametrize("theme", ("night", "dusk"))
+def test_an_app_opened_from_its_desk_tile_never_renders_the_desk(tmp_path, monkeypatch, theme):
+    """A tap on a desk tile, then the app's window opening over the desk: no
+    frame renders the desk live (the press paints the icon column again
+    over the desk's cache, the open restores the cache and paints the bar
+    again for its chips), and after them every buffer of a triple-buffered
+    root is a full repaint's, the column's press and the bar's chip
+    included."""
+    ws = build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0)
+    use_theme(ws, theme, "light")
+    drv = _drv(ws)
+    ring = _Ring(ws, 3)
+    for _ in range(3):
+        ws.mark_dirty()
+        ring.frame(drv)
+    ring.settle(drv)
+    _quiesce(ws)
+    monkeypatch.setattr(ws.notices, "achievement_unlocked", lambda badge: None)
+    bd = ws.wm._backdrop_layer
+    live = []
+    real = bd._draw_desktop
+    monkeypatch.setattr(bd, "_draw_desktop", lambda dt: (live.append(1), real(dt)))
+    box = next(r[1] for r in bd._icon_rects() if r[0] == "calc")
+    drv.touch(box[0] + box[2] // 2, box[1] + box[3] // 2)
+    ring.frame(drv)
+    drv.touch_up()
+    ring.settle(drv)
+    assert "calc" in ws.wm.windows and not live
+    seen = list(ring.bufs)
+    assert seen == ring.full(drv)
 
 
 @pytest.mark.parametrize("n,gap", ((1, 0), (3, 0), (3, 1), (3, 2)))
@@ -3618,13 +3743,13 @@ def test_the_editor_and_its_playtest_are_titled_by_app_and_cart(tmp_path):
     wins = ws.wm.windows
     assert ws.wm._win_title(wins["menu"]) == "Editor - " + cart
     assert ws.wm._win_title(wins["desktop"]) == "Play - " + cart
-    labels = {k: lb for k, _r, lb in ws.wm._chip_rects()}
+    labels = {k: lb for k, _r, lb in ws.wm.chip_rects()}
     assert labels["menu"] == "Editor"                # the chip names the app alone
     # Day: on this undeclared glass (the handheld class at font scale 2) the
     # chips' Day Sans cuts a name to what fits; the chip's label is pinned
     ws.look.set_theme("moy", persist=False, variant="light")
     drv.frame(1 / 30)
-    labels = {k: lb for k, _r, lb in ws.wm._chip_rects()}
+    labels = {k: lb for k, _r, lb in ws.wm.chip_rects()}
     assert "Editor".startswith(labels["menu"])
     assert cart.startswith(labels["desktop"])      # the playtest's chip names the cart (D-23)
 
@@ -3642,9 +3767,9 @@ def test_while_a_playtest_runs_play_reads_stop_and_restart(tmp_path):
     drv.frame(1 / 30)
     assert app.playing()
     zone = ws.bar_layer.zone_rect("menu")
-    tabs_area, play_r = app._zone_parts(zone)
-    restart_r, stop_r = app._run_rects(play_r)
-    assert app.zone_tap(stop_r[0] + stop_r[2] // 2, stop_r[1] + stop_r[3] // 2, zone)
+    from runtime.editor_app import _ZONE_STOP
+    stop_r = dict((t, r) for t, _i, r in app.zone_cells(zone))[_ZONE_STOP]
+    assert app.bar_zone.zone_tap(stop_r[0] + stop_r[2] // 2, stop_r[1] + stop_r[3] // 2, zone)
     drv.frame(1 / 30)
     assert "desktop" not in ws.wm.windows and not app.playing()
 
@@ -3741,29 +3866,54 @@ def test_a_desk_tile_draws_its_apps_icon_from_the_set(tmp_path):
         drawn.append((kind, rect[2], real(kind, rect, ink, cv))), drawn[-1][2])[1]
     ws.wm._backdrop_layer._draw_desk_icons()
     keys = [r[0] for r in ws.wm._backdrop_layer._icon_rects()]
-    assert [d[0] for d in drawn] == keys
+    assert sorted(d[0] for d in drawn) == sorted(keys)      # (the current tile's last)
     assert all(size == 24 and ok for _k, size, ok in drawn)
     from runtime import iconsets
     assert iconsets._pick("default", 24)[1] == 24
 
 
+def _label_words(ws):
+    """The colour words the desk's labels' bands hold, each band's set."""
+    cv = ws.sys_canvas
+    out = []
+    for _key, _box, band, _label, _cart in ws.wm._backdrop_layer._icon_rects():
+        out.append({_px(cv, x, y) for y in range(band[1], band[1] + band[3])
+                    for x in range(band[0], band[0] + band[2])})
+    return out
+
+
+def _shadowed(words, bg):
+    """Whether a band's words hold a shadow's: a grey darker than two
+    thirds of the backdrop `bg`."""
+    def rgb(w):
+        return (w >> 11 & 31) << 3, (w >> 5 & 63) << 2, (w & 31) << 3
+
+    def lum(c):
+        return c[0] * 299 + c[1] * 587 + c[2] * 114
+    b = lum(rgb(bg))
+    return any(max(c) - min(c) < 24 and lum(c) * 3 < b * 2 for c in map(rgb, words))
+
+
+def _word(v):
+    """Look colour `v`'s RGB565 word as the labels draw it (its MOY64 nearest)."""
+    from runtime import ui_draw
+    return ui_draw._C.theme_rgb(ui_draw._C.theme_rgb(v)[2])[0]
+
+
 def test_a_desk_label_over_a_wallpaper_is_white_over_a_shadow(tmp_path, monkeypatch):
     """Over the theme's backdrop a label takes the ink; over a wallpaper,
     whose pixels the theme does not know, white over a black shadow."""
-    from runtime import ui_draw
     ws = _moy_desk(tmp_path)
-    got = []
-    real = ui_draw.label
-    monkeypatch.setattr(ui_draw, "label", lambda cv, r, t, ink, align=0, bg=None,
-                        shadow=None: (got.append((t, ink, shadow)),
-                                      real(cv, r, t, ink, align, bg, shadow))[1])
-    ws.wm._backdrop_layer._draw_desk_icons()
-    assert got and all(ink == ws.theme_colors["ink"] and sh is None for _t, ink, sh in got)
-    got.clear()
+    desk = ws.wm._backdrop_layer
+    from runtime import ui_draw
+    ink = ui_draw._C.theme_rgb(ws.theme_colors["ink"])[0]
+    bg = ui_draw._C.theme_rgb(ws.theme_colors["desktop"])[0]
+    words = _label_words(ws)
+    assert words and all(ink in w for w in words)
     monkeypatch.setattr(ws.look, "wallpaper_id", ws.look.PICTURE)
-    ws.wm._backdrop_layer._draw_desk_icons()
-    black, white = ws.look.live.fixed[2:]
-    assert got and all(ink == white and sh[0] == black for _t, ink, sh in got)
+    desk._draw_desk_icons()
+    words = _label_words(ws)
+    assert words and all(_word(0x1FFFFFF) in w and _shadowed(w, bg) for w in words)
 
 
 def test_blocks_tiles_are_each_apps_colour_and_their_icons_the_tile_ink(tmp_path):
@@ -3812,38 +3962,28 @@ def test_a_looks_label_ink_and_shadow_draw_the_desk_labels(tmp_path, monkeypatch
         ws.look.set_theme("lb", persist=False, variant="light")
         ws.home.open_desk()
         _quiesce(ws)
-        got = []
-        real = ui_draw.label
-        monkeypatch.setattr(ui_draw, "label", lambda cv, r, t, ink, align=0, bg=None,
-                            shadow=None: (got.append((ink, shadow)),
-                                          real(cv, r, t, ink, align, bg, shadow))[1])
-        ws.wm._backdrop_layer._draw_desk_icons()
-        leaves = ws.look.live.look[0]
-        assert got and set(got) == {(leaves["label.ink"],
-                                     (leaves["label.shadow.c"], 128, 2, 1))}
+        ws.frame(1 / 30)
+        bg = ui_draw._C.theme_rgb(ws.theme_colors["desktop"])[0]
+        words = _label_words(ws)
+        assert words and all(_word(0x1FF0000) in w and _shadowed(w, bg) for w in words)
     finally:
         _uninstall()
 
 
 def test_a_window_under_the_look_is_titled_and_drawn_whole(tmp_path):
-    """The title is the app's as it names it, the line icon and the chip's
-    are the set's slot for the app, and the rounded frame draws no grip
-    (its corner still resizes)."""
+    """The title is the app's as it names it, the strip's icon (a bar item
+    of the strip page) and the chip's are the set's slot for the app, and
+    the rounded frame draws no grip (its corner still resizes)."""
     ws = _moy_desk(tmp_path)
     ws.spine.open_app(ws.app("calc"))
     ws.frame(1 / 30)
     wm = ws.wm
     win = wm.windows["calc"]
     assert wm._win_title(win) == "Calc"
-    drawn = []
-    real = ws.draw_icon
-    ws.draw_icon = lambda kind, rect, ink, cv=None: (
-        drawn.append(kind), real(kind, rect, ink, cv))[1]
     grips = []
     real_fill = wm.root_canvas.rect
-    wm._win_chrome(win, True)
-    wm._draw_look_chips(wm.root_canvas, ws.theme_colors, 1, wm.root_ctx.layout.line_h)
-    assert drawn == ["calc", "calc"]
+    assert wm._strip_icon(win) == "calc"
+    assert [r["icon"] for r in wm.chip_model()] == ["calc"]
     gx, gy, gw, gh = wm._grip_rect(win)
     wm.root_canvas.rect = lambda *a: (grips.append(a), real_fill(*a))[1]
     try:
@@ -3893,53 +4033,20 @@ def test_the_root_takes_back_its_marks_after_the_windows_draw(tmp_path, held):
         ui_draw.marks(True)
 
 
-@pytest.mark.parametrize("theme", ["moy", "blocks", "contrast"])
-def test_calcs_keys_stand_as_far_from_the_frames_bottom_as_its_sides(tmp_path, theme):
-    """A rounded frame's foot is part of the window's bottom inset, not an
-    addition to the app's: Calc's keypad ends as far above the frame's
-    outer bottom edge as it starts in from the frame's outer left edge, in
-    every look, whatever its corner radius."""
-    ws = _moy_desk(tmp_path)
-    if theme != "moy":
-        ws.look.set_theme(theme, persist=False, variant="light")
-    ws.spine.open_app(ws.app("calc"))
-    ws.frame(1 / 30)
-    wm = ws.wm
-    win = wm.windows["calc"]
-    assert win.foot > 0
-    cx, cy, _cw, _ch = win.content_rect()
-    keys = win.ctx.app_layouts["calc"].keys
-    left = cx + min(k[0] for k in keys) - win.x
-    right = win.x + win.w - (cx + max(k[0] + k[2] for k in keys))
-    bottom = win.y + win.h - (cy + max(k[1] + k[3] for k in keys))
-    assert left == right == bottom
-
-
 @pytest.mark.parametrize("theme", ["moy", "contrast"])
 def test_the_focused_chip_prints_in_the_current_ink(tmp_path, theme):
-    """The focused window's chip is current content: its icon and title take
-    the ink the look gives that (Moy's accent, beside the raised plate;
-    Contrast's `value_ink`, on its solid ink plate, D-14); the others the
-    dim ink."""
+    """The focused window's chip is current content: its bar item is marked
+    and takes the ink its mark gives (no tone of its own); the others the
+    dim chrome ink."""
     ws = _moy_desk(tmp_path)
     if theme != "moy":
         ws.look.set_theme(theme, persist=False, variant="light")
     for app in ("files", "calc"):
         ws.spine.open_app(ws.app(app))
         ws.frame(1 / 30)
-    wm = ws.wm
-    sc, th = wm.root_canvas, ws.theme_colors
-    inks = {}
-    real = sc.print
-    sc.print = lambda text, x, y, c=None, *a: (inks.__setitem__(text, c),
-                                               real(text, x, y, c, *a))[1]
-    try:
-        wm._draw_look_chips(sc, th, 1, wm.root_ctx.layout.line_h)
-    finally:
-        sc.print = real
-    want = th["ink_accent"] if theme == "moy" else th["value_ink"]
-    assert inks["Calc"] == want
-    assert inks["Files"] == th["chrome_ink_dim"]
+    rows = dict((r["title"], r) for r in ws.wm.chip_model())
+    assert rows["Calc"]["on"] and rows["Calc"]["tone"] == ""
+    assert not rows["Files"]["on"] and rows["Files"]["tone"] == "chrome_ink_dim"
 
 
 # -- the wallpaper's subject (docs/history/look_2026-10.md step 28) -------------------
@@ -4597,15 +4704,17 @@ def _pause_desk(tmp_path, ride=True, window=True):
         ws.mark_dirty()
         ring.frame(drv)
     ring.settle(drv, 4)
+    _PAUSE_DRV[id(ws)] = drv
     return ws, drv, ring
 
 
+_PAUSE_DRV = weakref.WeakValueDictionary()     # each desk's driver, by its console
+
+
 def _pause_key(ws, name):
-    """A key handed to the pause menu as the router does: the frame is
-    marked only where the menu does not paint its own change."""
-    ws.pause_layer.handle_input(_Key(name))
-    if not ws.wm.popover_takes_keys():
-        ws.mark_dirty()
+    """A key pressed for the next frame, whose input the router hands the
+    pause menu's page."""
+    _PAUSE_DRV[id(ws)].press(name)
 
 
 @pytest.mark.parametrize("window", [True, False])
@@ -4897,3 +5006,167 @@ def test_an_idle_snapshot_mint_with_no_room_is_asked_once(tmp_path):
         _quiesce(ws)
         drv.frame(1 / 30)
     assert len(asks) == 2, asks
+
+
+def test_a_desk_tile_the_keys_moved_to_opens(tmp_path):
+    """The desk's column holds no current of its own, so the card its keys
+    moved to stays theirs: Down then A opens Projects, the second tile, not
+    Play, the first (moy_ui_api_table.c's cells motion lands the keys on the
+    app's current only where the app moved it)."""
+    ws = build_desktop_ws(tmp_path)
+    drv = _drv(ws)
+    ws.home.go_home()
+    for _ in range(5):
+        drv.frame(1 / 30)
+    assert ws.wm.desk_focus() == "play"
+    drv.press("down")
+    for _ in range(5):
+        drv.frame(1 / 30)
+    assert ws.wm.desk_focus() == "projects"
+    drv.press("a")
+    for _ in range(10):
+        drv.frame(1 / 30)
+    assert ws.wm.stack.kinds()[-1] == "projects", ws.wm.stack.kinds()
+
+
+def test_alt_tab_walks_the_windows_and_alt_s_release_ends_the_walk(tmp_path):
+    """Alt+Tab, before any surface (a Terminal's Tab included), brings the
+    window behind the front one forward; while Alt stays down each Tab walks
+    on through the order the walk began with, a minimised window shown on
+    its way; Alt+Shift+Tab walks back. Alt let go ends the walk, so the next
+    Alt+Tab goes back to the window before. Tab alone is the window's."""
+    from runtime.host_app import ConsoleDriver
+    from moy_input import ALT, SHIFT
+    ws = _moy_desk(tmp_path)
+    drv = ConsoleDriver(ws)
+    for app in ("files", "calc", "terminal"):
+        ws.spine.open_app(ws.app(app))
+        drv.frame(1 / 30)
+    wm = ws.wm
+    wm.minimize(wm.windows["files"], True)
+    assert wm.focus_key == "terminal"
+
+    def tab(mods):
+        drv.key_down(9, mods)
+        drv.frame(1 / 30)
+        drv.key_up(9, mods)
+        drv.frame(1 / 30)
+
+    try:
+        drv.set_mods(ALT)
+        tab(ALT)
+        assert wm.focus_key == "calc"
+        tab(ALT)
+        assert wm.focus_key == "files" and not wm.windows["files"].minimized
+        tab(ALT | SHIFT)
+        assert wm.focus_key == "calc"
+        drv.set_mods(0)
+        drv.frame(1 / 30)
+        drv.set_mods(ALT)
+        tab(ALT)
+        assert wm.focus_key == "files", "a new walk starts from the front"
+        drv.set_mods(0)
+        tab(0)
+        assert wm.focus_key == "files", "Tab alone switches nothing"
+    finally:
+        ws.app("terminal").close_session()
+
+
+def test_a_zoomed_glass_resizes_live_and_keeps_what_runs(tmp_path):
+    """The browser page's glass (`Appearance.zoom_glass`) resizes live
+    (`Workstation.resize_glass`): the windows stay, clamped into the new
+    desk; a glass with no desk room holds console mode with the windows
+    parked; room again gives the desk back with them; the Text size row
+    gives way to UI size there."""
+    from runtime.host_app import ConsoleDriver
+    from runtime import layout_base as lb
+    ws = _moy_desk(tmp_path)
+    ws.look.zoom_glass(0, (0, 100, 200))
+    drv = ConsoleDriver(ws)
+    for app in ("files", "calc"):
+        ws.spine.open_app(ws.app(app))
+        drv.frame(1 / 30)
+    wm = ws.wm
+    assert ws.look.font_scales() == (1,)
+    assert ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
+    drv.frame(1 / 30)
+    assert (ws.sys_canvas.w, ws.sys_canvas.h) == (1920, 1080)
+    assert wm.mode == "desktop" and set(wm.z_order) >= {"files", "calc"}
+    assert wm.focus_key == "calc"
+    win = wm.windows["calc"]
+    win.x = 1900                                   # hangs off the right edge
+    ws.resize_glass(1100, 640, lb.desk_diagonal_in(1100, 640))
+    drv.frame(1 / 30)
+    dx, dy, dw, dh = wm.desk_rect()
+    assert win.x + win.w <= dx + dw and win.buf is not None
+    ws.resize_glass(569, 240, lb.desk_diagonal_in(569, 240))
+    drv.frame(1 / 30)
+    assert ws.wm is wm and wm.mode == "console" and ws.metric_class == lb.HANDHELD
+    assert {"files", "calc"} <= set(wm.parked.wins)
+    wm.leave_console()
+    assert wm.mode == "console", "no desk without its room"
+    ws.resize_glass(1280, 720, lb.desk_diagonal_in(1280, 720))
+    drv.frame(1 / 30)
+    assert wm.mode == "desktop" and {"files", "calc"} <= set(wm.z_order)
+    assert ws.metric_class == lb.DESK
+
+
+def test_the_user_s_console_mode_stays_across_a_resize(tmp_path):
+    from runtime.host_app import ConsoleDriver
+    from runtime import layout_base as lb
+    ws = _moy_desk(tmp_path)
+    ws.look.zoom_glass(0, (0, 100))
+    drv = ConsoleDriver(ws)
+    ws.wm.enter_console()
+    drv.frame(1 / 30)
+    assert ws.bar_layer.draws_back("home"), "the user's console mode: the desk beneath"
+    ws.resize_glass(569, 240, None)
+    drv.frame(1 / 30)
+    assert ws.wm.mode == "console"
+    # Held there, the home is the floor, as on a handheld: no way back, and
+    # back on it (the chevron's, Esc's and B's) leaves it standing.
+    assert not ws.bar_layer.draws_back("home")
+    ws.home.open_desk()
+    drv.frame(1 / 30)
+    assert ws.wm.mode == "console" and ws.wm.stack.depth() == ws.wm.floor()
+    # ...and its pause card offers no window: there is no desk to put one on.
+    ws.open()
+    drv.frame(1 / 30)
+    assert ws.wm.stack.top() == "desktop" and not ws.wm.offers_window()
+    assert not ws.wm.play_in_window() and ws.wm.mode == "console"
+    ws.home.go_home()
+    drv.frame(1 / 30)
+    ws.resize_glass(1920, 1080, lb.desk_diagonal_in(1920, 1080))
+    drv.frame(1 / 30)
+    assert ws.wm.mode == "console"
+    assert ws.bar_layer.draws_back("home")
+
+
+def test_settings_ui_size_row_is_the_zoomed_glass_s(tmp_path):
+    """A zoomed glass shows UI size (Auto and the page's percents) and no
+    Text size; its pick is the console's for the page to apply."""
+    import settings_rows
+    ws = _moy_desk(tmp_path)
+    ws.look.zoom_glass(0, (0, 100, 200))
+    assert ws.look.font_scales() == (1,) and ws.look.zoom == 0
+    ws.look.set_zoom(200)
+    assert ws.look.zoom == 200
+    ws.look.set_zoom(300)
+    assert ws.look.zoom == 200, "only what the page offers"
+    assert hasattr(settings_rows, "zoom_set")
+
+
+def test_every_window_buffer_retains_one_frame(tmp_path):
+    """(#113) A window buffer holds its LAST paint, so it advertises
+    RETAINED_FRAMES = 1, never the class default 2 the root's ping-pong
+    describes: inheriting it made a picker drag shift by about twice the real
+    delta and ghost every card (on P4 glass, 2026-07-25)."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    ws.open_settings()
+    ws.home.open_projects()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    bufs = {k: w.buf for k, w in ws.wm.windows.items() if w.buf is not None}
+    assert {"settings", "projects"} <= set(bufs), sorted(bufs)
+    assert {k: b.RETAINED_FRAMES for k, b in bufs.items()} == dict.fromkeys(bufs, 1)

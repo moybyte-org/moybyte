@@ -1,0 +1,38 @@
+{
+ "surface": "settings_licences",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:a",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "19117186ed5c4a698e43329d56b666494a31998430e5d8a5c2f54edc08561fec"
+  ],
+  [
+   "k:down",
+   "c6562869711d13e1d1aa53fb9880b58a304ec0930bec399515a2f09aad8d1b7e"
+  ],
+  [
+   "k:down",
+   "6ef969ef04c2d9eb53affd78e76ca2933b3e464a1e39615d826f1a6e53795143"
+  ],
+  [
+   "k:down",
+   "1a0d33f23a5c895b06d227f23d9783e1d439aa5d753b81a13de8e9591a12d29b"
+  ],
+  [
+   "k:a",
+   "1a0d33f23a5c895b06d227f23d9783e1d439aa5d753b81a13de8e9591a12d29b"
+  ],
+  [
+   "k:down",
+   "ac88d039e8b809ff431e14f3610a17a5bb286012db0ddaf22dc021c6bfd431db"
+  ]
+ ]
+}

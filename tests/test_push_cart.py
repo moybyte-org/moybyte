@@ -42,6 +42,7 @@ BOARD_DIRS = {
     "tdeck": os.path.join(ROOT, "firmware", "lilygo_t_deck_plus_mainline"),
     "guition_s3": os.path.join(ROOT, "firmware", "guition_jc3248w535"),
     "guition_p4": os.path.join(ROOT, "firmware", "guition_jc8012p4a1c"),
+    "elecrow_p4": os.path.join(ROOT, "firmware", "elecrow_crowpanel_p4_10_1"),
 }
 
 
@@ -621,7 +622,7 @@ def test_the_pushed_bytes_arrive_intact(tmp_path):
 
 
 def test_a_push_retires_the_stamped_backup_the_board_kept(tmp_path):
-    """moy_fs's invariant (#154): the store leaves a stamped `<file>.bak` beside
+    """moy_fs's invariant (#154): the store leaves a stamped backup beside
     everything it publishes, and it describes the file it published. A push puts
     different bytes there, so leaving that stamp behind would have the board's
     next read "recover" the kid's own last save over what was just pushed."""
@@ -632,7 +633,7 @@ def test_a_push_retires_the_stamped_backup_the_board_kept(tmp_path):
     dst = "/moy/carts/demo.moy/main.lua"
     kid = "-- the kid's own save, made on the board\n"
     dev.fs.files[dst] = kid
-    dev.fs.files[dst + ".bak"] = moy_fs._stamp_line(kid) + kid
+    dev.fs.files[moy_fs._native.bak_path(dst)] = moy_fs._stamp_line(kid) + kid
 
     assert push_cart.push_file_raw(b, src, dst, push_cart.Link(window)) is True
 
@@ -881,11 +882,12 @@ def test_a_board_that_cannot_switch_is_never_asked_to(tmp_path):
 
 
 def test_only_the_board_that_can_switch_declares_a_payload_rate():
-    """The rate is the Waveshare's alone: the other three carry their serial
-    on the SoC's USB, where a UART rate means nothing."""
+    """The rate is the UART boards' (the Waveshare's and the Elecrow's): the
+    others carry their serial on the SoC's USB, where a UART rate means
+    nothing."""
     rates = {name: push_cart.serial_cfg(name).get("recv_baud")
              for name in BOARD_DIRS}
-    assert {k for k, v in rates.items() if v} == {"p4"}
+    assert {k for k, v in rates.items() if v} == {"p4", "elecrow_p4"}
 
 
 # -- main: identity, the discovered store, and the whole walk -----------------

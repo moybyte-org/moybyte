@@ -21,7 +21,7 @@ console.py.
 from home_icons import IconHome
 from home_carousel import Carousel
 from home_grid import (Launcher, new_tile, NEW_TILE_TYPE, PSEUDO_TILE_TYPES,
-                       HOME_TABS, tab_count_title, PROJECTS_VERB_SETS)
+                       HOME_TABS, tab_count_title, PROJECTS_BUTTON_SETS)
 from project import Project
 from chrome import NAMES
 import scheduler as _scheduler
@@ -258,10 +258,9 @@ class Home:
             g = ws.projects_grid = self._home_grid(
                 "carousel", self.launcher_items(ws.carts.all, "make"))
             g.tab = "make"
-            g.verb_sets = PROJECTS_VERB_SETS   # Make's Play, its pane's rows
+            g.button_sets = PROJECTS_BUTTON_SETS   # Make's Play, its pane's rows
         else:
             self.set_home_tab("make", g)
-        ws.projects_layer._tab_focus = False
         ws.wm.activate("projects")
 
     def new_cart_and_edit(self, grid=None):
@@ -323,7 +322,7 @@ class Home:
         # The parked Editor's workspace (console mode): its window comes back
         # to it, so neither it nor the run state it holds is torn down.
         keep = ws.wm.is_parked("menu") and (
-            ws.text.editing_icons or (_editor_app is not None
+            ws.text.editing_theme or (_editor_app is not None
                                     and _editor_app.project is ws.run.project))
         if not keep:
             ws.editor = None
@@ -481,6 +480,7 @@ class Home:
         # The "+ New" card draws the live icon set's plus (iconsets.plus).
         g.icon_spec = ws.icon_spec
         g.cover_for = ws.covers.cover_for
+        g.covers = ws.covers
         g.cover_ready = ws.covers.ready_for
         g.tinted_for = ws.covers.tinted
         # The favorite-star badge on the selected card (#105).

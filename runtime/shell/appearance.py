@@ -22,8 +22,8 @@ the Appearance rows, applied once a frame (`tick`) and written once the
 changes settle or at an exit (`commit`), through Paint's mechanism (#108).
 And Edit theme… (`edit_file`, step 6 and docs/history/look_2026-10.md step 33):
 custom opened in the Editor's theme mode (runtime/editors/theme_editor.py), whose
-saves of its theme.json and its pixel tiles come through the look's writes,
-the loader installing them at the next frame. And NAME… (`name_custom`,
+saves of its theme.json come through the look's writes, the loader
+installing them at the next frame. And NAME… (`name_custom`,
 step 8): custom renamed to a name of the kid's, a package of its own in the
 THEME grid, `custom` free until the next change.
 
@@ -101,12 +101,14 @@ from theme_custom import (Custom, CUSTOM, DROP, MANIFEST, PETME128,
                           manifest, minified, name_ok, named, overlay,
                           read_look, sheet_files, wall_keys)
 from moy_store_base import cart_path
+import moy_store
 from binascii import crc32 as _crc32
 import ui_draw as _ui_draw
 import fontset as _fontset
 import shell_layout as _shell_layout
 import layout_base as _layout_base
 import iconsets as _iconsets
+import pointers as _pointers
 _ui_is_light = _ui_draw.is_light
 
 def _ui_text_w(t):
@@ -198,6 +200,14 @@ _FONTS = {}
 _FULL = [False]         # a load found the slots full and reset them
 
 
+def _style_of(f):
+    """A `frame` value's style: classic for one that names none, None for
+    no `frame` at all (DROP)."""
+    if f is DROP:
+        return None
+    return f.get("style", "classic") if type(f) is dict else "classic"
+
+
 def _keep_splash(th):
     """The next boot's first light on theme roles `th` (console.keep_splash)."""
     from console import keep_splash
@@ -243,33 +253,53 @@ class Appearance:
 
     # -- system font scale (#39) ---------------------------------------------
     #
-    # The system-UI font is settings-resizable (petme128 nearest-neighbor x1/x2/x3),
-    # persisted in system/settings and applied live.
-    # The GAME canvas keeps plain 8x8 text regardless -- scaling lives in the system
-    # canvas + the responsive Layout, so a cart is never affected.
+    # The system-UI font is settings-resizable (nearest-neighbor x1/x2/x3, each
+    # where the glass offers it: `font_scales`), persisted in system/settings and
+    # applied live. The GAME canvas keeps plain 8x8 text regardless -- scaling
+    # lives in the system canvas + the responsive Layout, so a cart is never
+    # affected.
 
-    FONT_SCALES = (1, 2, 3)
     # The home's arrangements (console_home._HOME_CLASSES), in the order the
     # Settings HOME STYLE row steps through them after THEME.
     HOME_STYLES = ("carousel", "grid", "icons")
 
     def __init__(self, ws, font_scale=1):
         self.ws = ws
-        # `font_scale` is the REQUESTED system-UI scale (persisted). It only takes
-        # visible effect on a distinct SYSTEM canvas that can render scaled text; in
-        # the degradation case (no system canvas -- e.g. the T-Deck, whose framebuf
-        # text can't scale) the effective scale is 1, so the chrome layout matches the
-        # 8px text actually drawn. The requested value is still kept + persisted, so a
+        # `font_scale` is the system-UI scale in force, one this glass offers
+        # (`font_scales`: 1 alone on the T-Deck, whose shared canvas's text does
+        # not scale). A stored request it does not offer stays stored, so a
         # bigger panel later honours it.
-        self.font_scale = max(1, int(font_scale))
+        self.font_scale = 1
+        self._scales = None             # (what they were read for, the offered scales)
+        # THE ZOOMED GLASS (the browser page's, `zoom_glass`): its UI size is
+        # the whole number the page divides its viewport by, so the shell
+        # grows as one -- icons, chrome, hints and text -- and Settings'
+        # UI size row picks it (0: Auto, the page's pick). The text draws
+        # at 1 there, and there is no Text size row. None on a glass of
+        # fixed size.
+        self.zoom = None
+        self.zooms = (0, 1)
+        offered = self.font_scales()
+        self.font_scale = max([f for f in offered if f <= max(1, int(font_scale))] or [1])
         # The text-size floor (chrome.text_scale_floor): the font scale the
         # theme's `ui` font needs on this board's glass, 1 for petme128. It
-        # lifts the effective scale, never the requested one.
+        # lifts the effective scale, never the requested one, and never past
+        # the largest scale the glass offers (`place_floor`): `_floor_asked`
+        # is what the font asks.
         self.text_floor = 1
+        self._floor_asked = 1
         # The REQUESTED chrome scale (Appearance -> CHROME SIZE, persisted), one
         # of `ws.chrome_scales` or 0 for the board's default. It lifts chrome
         # above the tap floor; it can never take it below.
         self.chrome_scale = 0
+        # The POINTER (Appearance -> POINTER and its size, persisted): a family
+        # of runtime/toolkit/pointers.py or "" for the theme's own, and Large
+        # over Normal. `pointer_at` answers what the console draws.
+        self.pointer_pick = ""
+        self.pointer_large = False
+        self._ptr = ("pixel", 16)
+        self._ptr_key = [-1, 0]         # the look_gen and scale `_ptr` was read at
+        self.pointer_fill = None        # the fill `_ptr` draws in, where not its own
         # Panel THEME (Appearance -> THEMES): the chrome token set the panels/window
         # chrome/selection accents read each draw. Default = Moy in its Day
         # mode (`DEFAULT_THEME`, `DEFAULT_VARIANT`); load_system applies the
@@ -342,7 +372,7 @@ class Appearance:
         # Config save: its buffer, with no edits, reloads on it.
         self.file_gen = 0
         self._sheet_epoch = 0           # moves with every write of a package's sheet
-        self._styles = {}               # (source, store gen) -> frame style
+        self._styles = {}               # (source, store gen) -> its own frame style
 
     # -- wallpaper discovery -------------------------------------------------
 
@@ -570,7 +600,13 @@ class Appearance:
         elif kind == "font" or kind == "code_font":
             now = self._fonts_now(c, over)
             if kind == "font" and value is None:
-                over.pop("fonts", None)
+                # the source's own, a code font picked kept
+                own = self._own_fonts(c, look)
+                if "mono" in now and now["mono"] != own.get("mono"):
+                    own["mono"] = now["mono"]
+                    over["fonts"] = own
+                else:
+                    over.pop("fonts", None)
             elif kind == "font":
                 value = dict(value)
                 if "mono" in now:
@@ -704,13 +740,19 @@ class Appearance:
         `variant`; `store`, the active theme is an installed package;
         `from`, custom's source (None off custom, or once the file as saved
         is the source); `accent` an accent's A and `tint` a tint's name,
-        each None for the theme's own; `frame`, the style its windows draw;
+        each None for the theme's own; `frame`, the FRAMES style its windows
+        draw, None for the theme's own frame (one that names none: its look's),
+        and `own_frame`, the source's own the same way;
         `font`, the FONTS preset its `ui` font is, None for a font of its
         own; `code_font`, the CODE_FONTS preset its `mono` font is, the same
-        way, and `code_fonts`, the presets this image draws; `wallpaper`, the wallpaper shown; `picture`, for the theme's
+        way, and `code_fonts`, the presets this image draws; `own_font` and
+        `own_code_font`, the source's own the same way (`_own_preset`); `wallpaper`, the wallpaper shown; `picture`, for the theme's
         picture, "mine" (Paint's, copied by a pick) or "theme" (the
         package's own); `chrome`, the chrome scale, and `chromes`, the
-        panel's choices. The page reads it when `look_gen` moves."""
+        panel's choices; `pointer`, the Pointer row's family ("" for the
+        theme's own), `own_pointer` the theme's, `pointer_large`, and
+        `has_pointer`, the console has a pointer to draw. The page reads it
+        when `look_gen` moves."""
         name = self.theme_name
         lk = (self.custom_look() or {}) if name == CUSTOM else {}
         c = self._cust if name == CUSTOM else None
@@ -718,35 +760,73 @@ class Appearance:
         if self.wallpaper_id == self.PICTURE:
             mine = c is not None and c.over.get("images", DROP) is not DROP
             pic = "mine" if mine else "theme"
+        font, code = self._font_preset(), self._code_font_preset()
         return {"theme": name, "variant": self.theme_variant,
                 "store": name not in THEME_NAMES and name != CUSTOM,
                 "from": lk.get("from"), "accent": lk.get("accent"),
                 "tint": lk.get("tint"), "frame": self._frame_style(c, lk),
-                "font": self._font_preset(), "code_font": self._code_font_preset(),
+                "own_frame": self._own_frame(c, lk),
+                "font": font, "code_font": code,
+                "own_font": self._own_preset(c, lk, "ui", font),
+                "own_code_font": self._own_preset(c, lk, "mono", code),
                 "code_fonts": self.code_fonts(), "wallpaper": self.wallpaper_id,
                 "picture": pic, "chrome": self.chrome_size(),
-                "chromes": tuple(self.ws.chrome_scales)}
+                "chromes": tuple(self.ws.chrome_scales), "pointer": self.pointer_pick,
+                "own_pointer": _pointers.theme_family(self.live.look),
+                "pointer_large": self.pointer_large,
+                "has_pointer": getattr(self.ws, "pointer", None) is not None}
 
     def _frame_style(self, c, lk):
         """The `style` of the active theme's `frame`: custom's own where a
-        change set it, else its source's, read once per source."""
-        if c is not None:
-            f = c.over.get("frame", DROP)
-            if f is DROP and "from" not in lk:
-                f = keys_of(c.theme)["frame"]
-            if f is not DROP:
-                return f.get("style", "classic") if type(f) is dict else "classic"
+        change set it, else its source's (`_own_frame`)."""
+        if c is not None and "frame" in c.over:
+            return _style_of(c.over["frame"])
+        return self._own_frame(c, lk)
+
+    def _own_frame(self, c, lk):
+        """The `style` of the source's own `frame` (custom's file as saved
+        where it has no `from`), a seed's or a package's read once per
+        source; None where it names none, so its windows draw its look's
+        frame (every seed's) and no style is in force."""
+        if c is not None and "from" not in lk:
+            return _style_of(keys_of(c.src if c.src is not None else c.theme)["frame"])
         src = lk.get("from") or self.theme_name
         key = (src, self._pkg_gen)
-        got = self._styles.get(key)
-        if got is None:
+        got = self._styles.get(key, DROP)
+        if got is DROP:
             b = self._source(src)
             if b is not None and src in THEME_NAMES:
                 b = _ui_draw.theme_custom(b, None, None)[1]
-            f = keys_of(b)["frame"] if b is not None else DROP
-            got = f.get("style", "classic") if type(f) is dict else "classic"
+            got = _style_of(keys_of(b)["frame"] if b is not None else DROP)
             self._styles = {key: got}
         return got
+
+    def _own_fonts(self, c, lk):
+        """The `fonts` custom's source names, role -> file, {} for none
+        (custom's file as saved where it has no `from`)."""
+        if "from" in lk:
+            src = self._source(lk["from"])
+            if src in THEME_NAMES:
+                return dict(_ui_draw.theme_fonts(src))
+        else:
+            src = c.src if c.src is not None else c.theme
+        f = keys_of(src)["fonts"] if src is not None else DROP
+        return dict(f) if type(f) is dict else {}
+
+    def _own_preset(self, c, lk, role, live):
+        """The preset (FONTS for `ui`, CODE_FONTS for `mono`) the source's
+        own `role` font is: `live`, the one drawn, where custom keeps the
+        source's file for the role; else the preset that file is, None for
+        a font of its own or one it leaves to its look."""
+        f = c.over.get("fonts", DROP) if c is not None else DROP
+        if type(f) is not dict:
+            return live
+        own = self._own_fonts(c, lk).get(role)
+        if f.get(role) == own:
+            return live
+        if role == "ui":
+            return {v["ui"]: k for k, v in self._FONT_VALUES.items()}.get(own)
+        return {v: k for k, v in self._CODE_FONT_VALUES.items()}.get(own)
 
     def _font_preset(self):
         """The FONTS preset the live `ui` font is, None for a font of the
@@ -960,7 +1040,9 @@ class Appearance:
         """Why `name` cannot be custom's name, else None: "grammar" (not the
         loader's name, §3), "seed", "custom", "cart" (a cart's folder has
         the stem), "taken" (an installed theme has it: NAME… replaces it
-        only when asked)."""
+        only when asked), "folder" (the store holds a folder of the stem
+        the roster lists no cart in, which the rename cannot take the place
+        of: one with no manifest, as a sync a board cut short leaves)."""
         if not name_ok(name):
             return "grammar"
         if name in THEME_NAMES:
@@ -972,6 +1054,15 @@ class Appearance:
             path = str(cart.get("path") or "").replace("\\", "/")
             if path.rsplit("/", 1)[-1] == folder:
                 return "taken" if cart.get("type") == "theme" else "cart"
+        ws = self.ws
+        store = getattr(ws, "store", None)
+        if store is not None and store.ready():
+            dest = cart_path(ws.carts_root, folder)
+            try:
+                if store.call(lambda: moy_store.exists(dest)):
+                    return "folder"
+            except Exception:  # noqa: BLE001 -- unreadable: the rename answers
+                pass
         return None
 
     def name_custom(self, name, replace=False):
@@ -1211,7 +1302,7 @@ class Appearance:
     def load_icon_sheet(self):
         """Bake the shell's IconSheet from `chrome._ICON_ART` (Stage 1): what the
         bar draws under a theme that names no icon set. A theme's own icons are
-        its pixel tiles (`pixel_draw`), edited in the Editor's theme mode."""
+        the pixel tiles its package ships (`pixel_draw`)."""
         self.set_icon_sheet(_default_icon_sheet())
 
     def pixel_image(self, kind):
@@ -1245,17 +1336,9 @@ class Appearance:
         cv.spr(img, x + (w - 16 * sc) // 2, y + (h - 16 * sc) // 2, sc)
         return True
 
-    def preview_pixels(self, sheet, flags):
-        """The Editor's theme mode shows its sheet live: `sheet` and the slot
-        flags `flags` are what the shell draws its icons from until the theme
-        is next installed (a save installs them as written)."""
-        self.pixel_sheet = sheet
-        self.pixel_slots = flags
-        self.pixels_moved()
-
     def pixels_moved(self):
-        """The pixel sheet's pixels moved under a live edit: the cached tiles
-        and every bar strip that drew them go."""
+        """The pixel sheet moved (a theme's sheets installed): the cached
+        tiles and every bar strip that drew them go."""
         self._pixel_imgs = {}
         self._pixel_gen = -1
         ws = self.ws
@@ -1265,9 +1348,9 @@ class Appearance:
             bl.invalidate()
         ws.mark_dirty()
 
-    def save_icons(self):
+    def save_theme(self):
         """The Editor's theme mode's hard commit (an exit, a window's X, going
-        home): what its tabs hold unwritten is written through the look's
+        home): what its Config holds unwritten is written through the look's
         writes (`file_write`). A no-op while no theme is open in the Editor."""
         app = getattr(self.ws, "editor_app", None)
         doc = getattr(app, "theme", None) if app is not None else None
@@ -1277,13 +1360,9 @@ class Appearance:
     # -- system font scale (#39) ---------------------------------------------
 
     def effective_font_scale(self):
-        """The scale actually applied to the system canvas + layout. It is the
-        requested font_scale ONLY when a distinct system canvas exists (one that can
-        render scaled text); in the degradation case (the T-Deck / a shared 320x240
-        canvas, whose framebuf text can't scale) it is 1, so the chrome geometry
-        always matches the 8px text actually drawn -- no mis-laid-out desktop."""
-        if self.ws.bound_sys_canvas is None:
-            return 1
+        """The scale actually applied to the system canvas + layout: the font
+        scale in force, which is always one the glass offers (`font_scales`),
+        lifted to the theme's text floor."""
         return self.font_scale if self.font_scale > self.text_floor else self.text_floor
 
     def effective_chrome_scale(self):
@@ -1334,18 +1413,100 @@ class Appearance:
         if persist:
             self.ws.system.set("chrome_scale", self.chrome_scale)
 
+    def render_scale(self):
+        """The render scale the theme's look asks (`render.scale`), which a
+        desk takes (`Workstation.set_render_scale`)."""
+        return self.live.look[0].get("render.scale", 1)
+
+    def zoom_glass(self, zoom, zooms):
+        """The glass is a page's that zooms: `zoom` the UI size chosen (0:
+        Auto), `zooms` the choices its viewport offers, Auto first (each
+        leaves the glass the handheld's smallest room)."""
+        self.zooms = tuple(zooms) or (0, 1)
+        self.zoom = zoom if zoom in self.zooms else 0
+        self.font_scale = 1
+        self._scales = None
+
+    def set_zoom(self, zoom):
+        """Settings' UI size: the choice the page applies (the frame's
+        `zoom`) and keeps for this browser, resizing the glass."""
+        if self.zoom is not None and zoom in self.zooms:
+            self.zoom = zoom
+
+    def font_scales(self):
+        """The font scales this glass offers (`layout_base.font_scales`): each
+        whose room, the panel over the render scale and the font scale, holds
+        the handheld's smallest layout; 1 alone without a distinct system
+        canvas, whose text does not scale; 1 alone on a zoomed glass, whose
+        UI size scales it (`zoom_glass`)."""
+        if self.zoom is not None:
+            return (1,)
+        ws = self.ws
+        key = (ws.bound_sys_canvas is None, ws.render_scale)
+        kept = self._scales
+        if kept is None or kept[0] != key:
+            w, h = ws.panel_wh
+            kept = self._scales = (key, (1,) if key[0] else _layout_base.font_scales(w, h, key[1]))
+        return kept[1]
+
+    def pointer_family(self):
+        """The family the pointer draws in: the Pointer row's pick, else the
+        theme's own (`pointers.theme_family`)."""
+        return self.pointer_pick or _pointers.theme_family(self.live.look)
+
+    def pointer_at(self, scale):
+        """(family, px): what the pointer draws at chrome scale `scale`, read
+        again when the look or the scale moved or a Pointer row changed. A
+        family the image holds no size of draws as the pixel family.
+        `pointer_fill` is read with it: the palette index the family's fill
+        takes from the accent picked in Appearance (`pointers.tint`; Blocks
+        only), else None, the family's own."""
+        k = self._ptr_key
+        if k[0] != self.look_gen or k[1] != scale:
+            fam = self.pointer_family()
+            px = _pointers.size(fam, scale, self.pointer_large)
+            if not px:
+                fam = "pixel"
+                px = _pointers.size(fam, scale, self.pointer_large)
+            self._ptr = (fam, px)
+            acc = None
+            if self.theme_name == CUSTOM and (self.custom_look() or {}).get("accent") is not None:
+                acc = self.ws.theme_colors["accent"]
+            self.pointer_fill = _pointers.tint(fam, acc)
+            k[0], k[1] = self.look_gen, scale
+        return self._ptr
+
+    def set_pointer(self, family, persist=True):
+        """Appearance -> POINTER: `family` one of `pointers.FAMILIES` (a
+        renamed family's old id read as its new one, `pointers.RENAMED`), or
+        "" (anything else) for the theme's own; persisted by default."""
+        family = _pointers.RENAMED.get(family, family)
+        self.pointer_pick = family if family in _pointers.FAMILIES else ""
+        self._ptr_key[0] = -1
+        if persist:
+            self.ws.system.set("pointer", self.pointer_pick)
+
+    def set_pointer_size(self, large, persist=True):
+        """Appearance -> POINTER SIZE: Large (True) or Normal; persisted by
+        default."""
+        self.pointer_large = large is True
+        self._ptr_key[0] = -1
+        if persist:
+            self.ws.system.set("pointer_large", self.pointer_large)
+
     def set_font_scale(self, scale, persist=True):
-        """Set the system-UI font scale (clamped to FONT_SCALES), relay the effective
-        scale into the system canvas + relayout the desktop, and (by default) persist
-        it. The game canvas text is always 8px; the effective scale is 1 without a
-        distinct system canvas (so the choice is remembered but only shows on a panel
-        that can render it)."""
+        """Set the system-UI font scale, relay the effective scale into the system
+        canvas + relayout the desktop, and (by default) persist it. A scale the
+        glass does not offer (`font_scales`: one stored on another glass, under
+        another render scale) is the largest it does; what is no scale at all is
+        1. The game canvas text is always 8px."""
         try:
             scale = int(scale)
         except (TypeError, ValueError):
             scale = 1
-        if scale not in self.FONT_SCALES:
-            scale = self.FONT_SCALES[0]
+        offered = self.font_scales()
+        if scale not in offered:
+            scale = max([f for f in offered if f <= scale] or [1])
         self.font_scale = scale
         target = self._font_scale_canvas()
         if target is not None:
@@ -1383,9 +1544,10 @@ class Appearance:
         return root if root is not None else ws.bound_sys_canvas
 
     def cycle_font_scale(self, d):
-        """Step the font scale by d through FONT_SCALES (Settings < / > stepper);
-        applies + persists immediately so the desktop text resizes live."""
-        scales = self.FONT_SCALES
+        """Step the font scale by d through the offered scales (`font_scales`,
+        the Settings < / > stepper); applies + persists immediately so the
+        desktop text resizes live."""
+        scales = self.font_scales()
         cur = self.font_scale if self.font_scale in scales else scales[0]
         nxt = scales[(scales.index(cur) + d) % len(scales)]
         self.set_font_scale(nxt, persist=True)
@@ -1437,7 +1599,7 @@ class Appearance:
             _keep_splash(ws.theme_colors)
         self._layouts = {}
         self._choices = None
-        ws.set_render_scale(self.live.look[0].get("render.scale", 1))
+        ws.set_render_scale(self.render_scale())
         if not self.apply_layout() and self._bars_moved \
                 and getattr(ws, "layout", None) is not None:
             ws.relayout()
@@ -1683,10 +1845,36 @@ class Appearance:
         refused, bars, _home = self._theme_layout(self.layout_theme() or self.theme_name)
         notes = ("the theme's layout was refused",) if refused else ()
         root = getattr(wm, "root_canvas", None) or ws.sys_canvas
-        return _shell_layout.resolve(
+        bars, notes = _shell_layout.resolve(
             bars, self._theme_layout(DEFAULT_THEME)[1], root.w, root.h,
             self.effective_chrome_scale(), wm.layout_catalogue(), wm.LAYOUT_EDGES,
             _ui_text_w, notes)
+        return self._radio_bars(bars), notes
+
+    def _radio_bars(self, bars):
+        """`bars` with no `wifi` widget where the console has no radio (a
+        browser page no Zero serves): the widget is not laid out at all, so no cell, no
+        glyph and no tap. (The boot's bars keep it: the radio is wired after
+        them, and the first `apply_layout` resolves with it known.)"""
+        if getattr(self.ws, "wifi", None) is not None:
+            return bars
+        out = []
+        for bar in bars:
+            out.append(bar[:2] + tuple(tuple(w for w in part if w != "wifi")
+                                       for part in bar[2:5]) + bar[5:])
+        return tuple(out)
+
+    def boot_bars(self):
+        """The default theme's bars resolved for this tier's WM: the bars a
+        console starts with, before its settings name a theme and
+        `apply_layout` resolves that theme's."""
+        ws = self.ws
+        wm = ws.wm
+        bars = self._theme_layout(DEFAULT_THEME)[1]
+        root = getattr(wm, "root_canvas", None) or ws.sys_canvas
+        return _shell_layout.resolve(
+            bars, bars, root.w, root.h, self.effective_chrome_scale(), wm.layout_catalogue(),
+            wm.LAYOUT_EDGES, _ui_text_w, ())[0]
 
     def apply_layout(self):
         """Resolve `layout()` and put the host's bars where it says
@@ -1819,10 +2007,21 @@ class Appearance:
             panel = ws.glass_canvas
             floor = text_scale_floor(panel.w, panel.h, ws.panel_diagonal_in,
                                      _ui_draw.font("ui")[3] * ws.render_scale)
-        if floor != self.text_floor:
-            self.text_floor = floor
+        self._floor_asked = floor
+        if self.place_floor():
             changed = True
         return changed
+
+    def place_floor(self):
+        """The text floor in force: what the theme's `ui` font asks, never
+        past the largest font scale the glass offers (`font_scales`), so a
+        floor lifts the scale only to a size the Text size row could pick.
+        True when it moved."""
+        floor = min(self._floor_asked, self.font_scales()[-1])
+        if floor == self.text_floor:
+            return False
+        self.text_floor = floor
+        return True
 
     def _install_sheets(self, name):
         """Load theme `name`'s sheets (docs/theme_and_shell_2026-11.md §3.6): its

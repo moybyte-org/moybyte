@@ -48,10 +48,10 @@ CACHE = os.path.join(native_build.ROOT, ".build", "host")
 
 # One flag set for every part, as an image has one: libmoy's pixel is the
 # boards' RGB565; MOY_WITH_LUA compiles libmoy's Lua binding; MOY_PLAY_HOST
-# gives the kernel's Player its sessions side by side; MOYCORE_UI the Lua
-# face of the public UI API.
+# gives the kernel's Player its sessions side by side; MOYCORE_UITREE the Lua
+# face of the UI tree engine.
 CFLAGS = native_build.BASE_CFLAGS + [
-    "-DMOY_PIXEL_RGB565=1", "-DMOY_WITH_LUA=1", "-DMOY_PLAY_HOST=1", "-DMOYCORE_UI=1",
+    "-DMOY_PIXEL_RGB565=1", "-DMOY_WITH_LUA=1", "-DMOY_PLAY_HOST=1", "-DMOYCORE_UITREE=1",
     # The web host's folders are a developer machine's: a tmp_path under a
     # long TMPDIR runs past a board's 96 bytes.
     "-DMOY_WEB_PATH_MAX=4096",
@@ -87,8 +87,8 @@ def inflater(want=None):
 def parts(verbose=False, with_inflater=None):
     """([Part], extra cflags, link flags): what the library is made of here."""
     out = [_module("runtime." + m).PART for m in (
-        "gfx_binding", "glass_binding", "lua_binding", "moy_input", "moy_lease", "moy_http", "moy_mic", "moy_lora", "moy_gatt", "moy_usb", "moy_midi", "moy_media", "moy_loop", "moy_evq",
-        "moy_play", "net_binding", "elf_binding")]
+        "gfx_binding", "glass_binding", "lua_binding", "moy_input", "moy_lease", "moy_http", "moy_mic", "moy_leds", "moy_lora", "moy_gatt", "moy_usb", "moy_midi", "moy_media", "moy_loop", "moy_evq",
+        "moy_play", "net_binding", "elf_binding", "moy_uitree_binding")]
     np = _module("runtime.native_parts")
     out += [np.part(c) for c in (np.SPINE, np.FS, np.INDEX)]
     out.append(_module("runtime.moy_play").FILES_PART)

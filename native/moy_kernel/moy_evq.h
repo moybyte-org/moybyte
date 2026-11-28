@@ -140,6 +140,10 @@ enum {
 #define MOY_EVQ_VM 0x01u            // the VM's task serves it (a Python process)
 #define MOY_EVQ_ALARMS 0x02u        // its process holds `alarms` (moy_evq_at)
 #define MOY_EVQ_NOTIFY 0x04u        // ...`notifications` (moy_notes.h)
+#define MOY_EVQ_ANY 0x08u           // a STAND-IN: its app's processes on the other end of
+                                    // the live socket (native/moy_net/moy_live_svc.c,
+                                    // moy_svc_web.c), so a send to its app reaches it
+                                    // whatever the name, under the rule
 
 #define MOY_EVQ_FD 31               // the event descriptor
 #define MOY_EVQ_VERSION 1           // the record's layout
@@ -219,7 +223,13 @@ uint32_t moy_evq_step(uint32_t pid);
 
 // Block the calling task until `pid`'s queue has an event, it is kicked, or
 // `ms` passes (0: look and return). How many events are queued then. A tier
-// with no tasks never blocks.
+// with no tasks never blocks. Nothing to take is no reason to return at once:
+// a suspended process's queued events (moy_super.h) wait for a new one, its
+// resume's kick or `ms`, and so do the events of a process waiting on its
+// console call (moy_vmq_waiting), until the answer's kick, and a queue that
+// is gone, so a task that loops on this wait never spins (a Lua service at
+// its priority starves the VM's task on its core, the VM never answers the
+// call, and the board answers nothing).
 uint32_t moy_evq_wait(uint32_t pid, uint32_t ms);
 // `pid`'s waiter woken with no event (a stop, an answer, a resume).
 void moy_evq_kick(uint32_t pid);

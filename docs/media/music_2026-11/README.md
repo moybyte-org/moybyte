@@ -11,7 +11,7 @@ stream from, before either is built:
   cluster, with the console's quick controls and then each app's card.
 
 **Every file is an engine render.** `experiments/music_mockups/music_mockups.py` draws each page
-with the public UI API's verbs (`docs/ui_api_2026-10.md`) on the
+with the public UI API's verbs (`docs/history/ui_api_2026-10.md`) on the
 shell-goldens workstation (`tests/test_shell_goldens.py`), at the board's
 real size, in Moy Night (`moy-dark_*`) and, for some scenes, Moy Day
 (`moy-light_*`). The media service's answers are faked. The status item and
@@ -109,8 +109,8 @@ the tool draws whatever the toolkit does not do yet.
     pointer has no focus to show, so its strip is "Esc Close".
   - While a text field holds the keys, no hint names a letter key. Enter is
     "Next", and the last field's Enter does the page's verb.
-- **A page whose keys are its own** (Now playing) shows no focus mark. Its
-  hints are the whole contract:
+- **A page whose keys are its own** (Now playing) opens with focus on its
+  main button, and its hints are the whole contract:
   - Enter plays, pauses or tries again.
   - Q E (L R on a pad) step the station or the song.
   - W S (up and down) set the volume.
@@ -222,12 +222,22 @@ as they are. Three things change:
 
 ## Where the build differs
 
-Build step 2 (`runtime/apps/music_app.py`, cart
-`system_carts/moybyte.music.moy`) differs from the renders in these places:
+The build (`runtime/apps/music_app.py`, cart `system_carts/moybyte.music.moy`)
+is a `uitree` page the C engine lays out, the renders' design kept (owner,
+2026-11-22: a moved surface keeps every element it showed). What plays (the
+art, the equalizer, the pulse, LIVE, a file's bar and the volume meter) is
+drawn in `ui.canvas` nodes; the rest are the engine's nodes in its look. It
+differs from the renders in these places:
 - Its process kind is `jukebox`: `music` is the Editor's Music tab.
-- A list's current row draws no fill once the focus leaves the table.
+- A row is the engine's link row: its chevron at the right end, the focus
+  its mark. The state glyph of the row that plays is the theme's icon
+  (equalizer, pause, pulse, warn), not drawn; on the desk a file's kind is a
+  tag beside its length.
 - The volume meter changes by a tap or by its − and + buttons. It takes no
   ← → of its own.
+- Now playing opens with the main button focused; Enter is the focused
+  button's. Q and E step, W S (↑ ↓) the volume, A D (← →) seek a file, M
+  goes back to the list.
 - On a pad, Y opens Now playing. L and R do not switch tabs: the input
   table has no shoulder keys.
 - Every seed names the `paused` role in both modes; a theme that does not

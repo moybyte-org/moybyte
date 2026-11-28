@@ -1,0 +1,63 @@
+{
+ "surface": "settings_permissions",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:down",
+  "k:a",
+  "k:down",
+  "k:down",
+  "k:a",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:a"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "a3beb14c1ad77b70f9d796ff2428272cd696d8915b86a2da2b5d96227367949c"
+  ],
+  [
+   "k:down",
+   "2b428cd41ca387a5916f3928f9e08ffbbc08a8c5a9c1934b624458e496ba8fea"
+  ],
+  [
+   "k:a",
+   "df3135a13a8ab157b0e8b735053e9c100e13b1804e079a6bf86d1e33ac97ac25"
+  ],
+  [
+   "k:down",
+   "bfc6bb6f32ca65ad8acb270ad29cf8b459b20a94c5cf3108cddf5fa20173a1a0"
+  ],
+  [
+   "k:down",
+   "f91380a86bf9ed9359b95febffa1a2a5512869da7e33df71fde1c477271f74d0"
+  ],
+  [
+   "k:a",
+   "c789ead6248001494224524cad504921c3db35e6851534349b991aebd6f5480b"
+  ],
+  [
+   "k:down",
+   "a0f88b0572dce089361e32e465cbee1edac12e50795f5ccd3843970800de3745"
+  ],
+  [
+   "k:down",
+   "b4b5927d7c720267ddd292fbb0ced566a4e94ecb0980ff76b8d290c15b57c467"
+  ],
+  [
+   "k:down",
+   "ebbca28c1e0b3a1b36101091f0c98972e0f4adc0a875378df30c8e565cd1131d"
+  ],
+  [
+   "k:down",
+   "82be9d070a157cc2ef7b927aedadd1e1c1de3cd6d5ce3219fc70b5852930d190"
+  ],
+  [
+   "k:a",
+   "387d0dd5b5451c40f59374ca7d53691f6d417e48591ac276b0aec7025f50e7ca"
+  ]
+ ]
+}

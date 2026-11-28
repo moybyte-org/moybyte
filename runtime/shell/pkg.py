@@ -70,7 +70,7 @@ import os
 import cart_index as _ci
 import moy_carts as _store
 from moy_store_base import _sibling_path, cart_path as _cart_path
-from moy_fs import _exists, _mkdir, _read, _remove
+import moy_store
 import app_keys as _keys
 import app_perms as _perms
 from player_fit import fit_notice as _fit_notice, board_share as _board_share
@@ -114,13 +114,14 @@ ARCHIVE_RAM_SHARE = 4         # an external archive kept in RAM below this share
 # built-ins, the C core's and the role commands'. tests/test_pkg.py holds
 # them to the C tables and to sh_roles.
 SHELL_NAMES = (
-    ".", ":", "[", "alias", "basename", "bg", "break", "cat", "cd", "chdir", "clear",
-    "command", "continue", "cp", "date", "df", "dirname", "dmesg", "echo", "edit", "eval", "exec",
-    "exit", "export", "false", "fg", "free", "getopts", "grep", "hash", "head",
-    "help", "jobs", "kill", "local", "log", "ls", "mkdir", "mv", "neofetch", "printf", "ps",
-    "pwd", "read", "readonly", "reboot", "return", "rm", "rmdir", "set", "sh",
-    "shift", "sleep", "tail", "test", "top", "touch", "trap", "true", "type", "umask",
-    "unalias", "uname", "unset", "wait", "wc",
+    ".", ":", "[", "alias", "basename", "bg", "break", "cat", "cd", "chdir", "clear", "command",
+    "continue", "cp", "cut", "date", "df", "dirname", "dmesg", "du", "echo", "edit", "eval",
+    "exec", "exit", "export", "false", "fg", "find", "free", "getopts", "grep", "hash", "head",
+    "help", "jobs", "kill", "less", "local", "log", "ls", "md5sum", "mkdir", "more", "mv",
+    "neofetch", "printf", "ps", "pwd", "read", "readonly", "reboot", "return", "rm", "rmdir",
+    "set", "sh", "sha256sum", "shift", "sleep", "sort", "tail", "tee", "test", "top", "touch",
+    "tr", "trap", "true", "type", "umask", "unalias", "uname", "uniq", "unset", "vi", "view",
+    "vim", "wait", "wc", "xxd",
     # the role commands (runtime/shell/sh_roles.py)
     "at", "ble", "cron", "http", "lease", "lora", "media", "mic", "midi", "notify",
     "passwd", "perm", "pkg", "python", "service", "settings", "snd", "usb",
@@ -176,6 +177,9 @@ def blocker(inst, cart, plan, free, runs, fit=None):
     console carries its runtime; `fit` a `fit_why` answer already made."""
     if not inst.writable() or inst.root() is None:
         return "This console has nowhere to keep carts."
+    newer = _ci.newer_why(cart)
+    if newer is not None:
+        return newer
     if not runs:
         return "This console can't play this kind of cart."
     if _ci.is_revoked(cart):
@@ -220,7 +224,7 @@ def install_check(inst, stage, folder, shelf, entry=None):
     record keeps. An InstallError when a permission it requires is one this
     console lacks, or when it is a command whose name is taken."""
     try:
-        man = json.loads(_read(stage + "/manifest.json"))
+        man = json.loads(moy_store.read(stage + "/manifest.json"))
     except (OSError, ValueError):
         man = {}
     return manifest_check(inst, man, folder, shelf, entry)
@@ -399,7 +403,7 @@ def _official_here(root, ident):
     and an add-on the board installed itself have no install record, and
     `pkg remove` takes them as Get Carts does."""
     folder = ident if ident.endswith(".moy") else ident + ".moy"
-    if _store.recorded(folder) and _exists(_cart_path(root, folder)):
+    if _store.recorded(folder) and moy_store.exists(_cart_path(root, folder)):
         return folder
     return None
 
@@ -487,7 +491,7 @@ class Pkg:
         path = self._cache_path(url)
 
         def read():
-            if not _exists(path):
+            if not moy_store.exists(path):
                 return None
             with open(path, "rb") as f:
                 return f.read()
@@ -502,7 +506,7 @@ class Pkg:
         f = []
 
         def start():
-            _mkdir(_sibling_path(self.inst.root(), CACHE_DIR))
+            moy_store.mkdir(_sibling_path(self.inst.root(), CACHE_DIR))
             f.append(open(part, "wb"))
         self.inst.op(start)
         done = False
@@ -517,7 +521,7 @@ class Pkg:
                 if done:
                     os.rename(part, path)
                 else:
-                    _remove(part)
+                    moy_store.remove(part)
             self.inst.op(end)
 
     def sources(self):
@@ -570,13 +574,13 @@ class Pkg:
             for c in carts:
                 p = _ci.plan(c, chip, fmt, ranges)
                 folder = "%s/%s" % (root, c["folder"])
-                present = _exists(folder)
+                present = moy_store.exists(folder)
                 entry = rec.get(c["folder"])
                 man = None
                 if present and (entry is None or entry.get("id") != c["id"]
                                 or _ci.is_official(c)):
                     try:
-                        man = json.loads(_read(folder + "/manifest.json"))
+                        man = json.loads(moy_store.read(folder + "/manifest.json"))
                     except (OSError, ValueError):
                         man = None
                 out.append((c, p, _ci.cart_state(c, p, entry, present, man)))

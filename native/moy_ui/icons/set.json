@@ -41,6 +41,7 @@
    "sprite": "#9be36b",
    "star_on": "#f5c542",
    "storybook": "#e2582e",
+   "sun": "#f5c542",
    "trash": "#c9d3e6",
    "trophy": "#f5c542",
    "volume": "#c9d3e6",
@@ -52,84 +53,84 @@
  "masks": {
   "coast-16": {
    "bpp": 2,
-   "bytes": 4332,
+   "bytes": 4389,
    "layer": "ink",
    "set": "coast",
    "size": 16
   },
   "coast-20": {
    "bpp": 4,
-   "bytes": 11288,
+   "bytes": 11458,
    "layer": "ink",
    "set": "coast",
    "size": 20
   },
   "coast-24": {
    "bpp": 4,
-   "bytes": 15898,
+   "bytes": 16148,
    "layer": "ink",
    "set": "coast",
    "size": 24
   },
   "default-16": {
    "bpp": 2,
-   "bytes": 5481,
+   "bytes": 5538,
    "layer": "ink",
    "set": "default",
    "size": 16
   },
   "default-20": {
    "bpp": 4,
-   "bytes": 14002,
+   "bytes": 14210,
    "layer": "ink",
    "set": "default",
    "size": 20
   },
   "default-24": {
    "bpp": 4,
-   "bytes": 19275,
+   "bytes": 19525,
    "layer": "ink",
    "set": "default",
    "size": 24
   },
   "luna-16": {
    "bpp": 2,
-   "bytes": 4455,
+   "bytes": 4512,
    "layer": "ink",
    "set": "luna",
    "size": 16
   },
   "luna-20": {
    "bpp": 4,
-   "bytes": 11539,
+   "bytes": 11709,
    "layer": "ink",
    "set": "luna",
    "size": 20
   },
   "luna-24": {
    "bpp": 4,
-   "bytes": 15926,
+   "bytes": 16176,
    "layer": "ink",
    "set": "luna",
    "size": 24
   },
   "luna.fill-16": {
    "bpp": 2,
-   "bytes": 2157,
+   "bytes": 2174,
    "layer": "fill",
    "set": "luna",
    "size": 16
   },
   "luna.fill-20": {
    "bpp": 4,
-   "bytes": 5100,
+   "bytes": 5140,
    "layer": "fill",
    "set": "luna",
    "size": 20
   },
   "luna.fill-24": {
    "bpp": 4,
-   "bytes": 6929,
+   "bytes": 6987,
    "layer": "fill",
    "set": "luna",
    "size": 24
@@ -141,6 +142,134 @@
  "pixel_only": [
   "moy"
  ],
+ "pointers": {
+  "families": [
+   "pixel",
+   "moy",
+   "coast",
+   "luna",
+   "blocks"
+  ],
+  "files": {
+   "ptr-blocks-16": {
+    "bytes": 812,
+    "family": "blocks",
+    "size": 16
+   },
+   "ptr-blocks-32": {
+    "bytes": 6410,
+    "family": "blocks",
+    "size": 32
+   },
+   "ptr-blocks-48": {
+    "bytes": 13767,
+    "family": "blocks",
+    "size": 48
+   },
+   "ptr-coast-16": {
+    "bytes": 789,
+    "family": "coast",
+    "size": 16
+   },
+   "ptr-coast-32": {
+    "bytes": 4145,
+    "family": "coast",
+    "size": 32
+   },
+   "ptr-coast-48": {
+    "bytes": 8468,
+    "family": "coast",
+    "size": 48
+   },
+   "ptr-luna-16": {
+    "bytes": 1008,
+    "family": "luna",
+    "size": 16
+   },
+   "ptr-luna-32": {
+    "bytes": 8089,
+    "family": "luna",
+    "size": 32
+   },
+   "ptr-luna-48": {
+    "bytes": 17570,
+    "family": "luna",
+    "size": 48
+   },
+   "ptr-moy-16": {
+    "bytes": 1066,
+    "family": "moy",
+    "size": 16
+   },
+   "ptr-moy-32": {
+    "bytes": 7560,
+    "family": "moy",
+    "size": 32
+   },
+   "ptr-moy-48": {
+    "bytes": 16209,
+    "family": "moy",
+    "size": 48
+   },
+   "ptr-pixel-16": {
+    "bytes": 788,
+    "family": "pixel",
+    "size": 16
+   },
+   "ptr-pixel-32": {
+    "bytes": 1839,
+    "family": "pixel",
+    "size": 32
+   },
+   "ptr-pixel-48": {
+    "bytes": 3605,
+    "family": "pixel",
+    "size": 48
+   }
+  },
+  "layers": [
+   "line",
+   "fill",
+   "accent"
+  ],
+  "shapes": [
+   "arrow",
+   "hand",
+   "text",
+   "ew",
+   "ns",
+   "nwse",
+   "nesw",
+   "move",
+   "busy"
+  ],
+  "tiers": {
+   "desktop": [
+    "ptr-blocks-32",
+    "ptr-blocks-48",
+    "ptr-coast-32",
+    "ptr-coast-48",
+    "ptr-luna-32",
+    "ptr-luna-48",
+    "ptr-moy-32",
+    "ptr-moy-48",
+    "ptr-pixel-32",
+    "ptr-pixel-48"
+   ],
+   "handheld": [
+    "ptr-blocks-16",
+    "ptr-blocks-32",
+    "ptr-coast-16",
+    "ptr-coast-32",
+    "ptr-luna-16",
+    "ptr-luna-32",
+    "ptr-moy-16",
+    "ptr-moy-32",
+    "ptr-pixel-16",
+    "ptr-pixel-32"
+   ]
+  }
+ },
  "sets": {
   "coast": [
    "ink"
@@ -272,7 +401,8 @@
   "playlist",
   "equalizer",
   "pulse",
-  "moymesh"
+  "moymesh",
+  "sun"
  ],
  "tiers": {
   "desktop": [

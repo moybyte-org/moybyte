@@ -67,10 +67,16 @@ bool moy_play_front_end(int why);
 
 // -- memory ---------------------------------------------------------------------
 
-// PSRAM; a board with none takes the default heap, one whose PSRAM is merely
-// full refuses rather than spend internal SRAM.
+// PSRAM; a board with none takes the default heap down to
+// MOY_SH_HEAP_RESERVE, one whose PSRAM is merely full refuses rather than
+// spend internal SRAM.
 static void *b_alloc(void *ctx, size_t n) {
     (void)ctx;
+#ifdef MOY_SH_HEAP_RESERVE
+    if (heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS) < n + MOY_SH_HEAP_RESERVE) {
+        return NULL;
+    }
+#endif
     return moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
 }
 
@@ -348,6 +354,7 @@ static const char *files_root(void) {
 
 typedef struct {
     moy_sh_t *s;
+    int absent;
     int argc;
     char **argv;
     int r;
@@ -357,7 +364,7 @@ static void store_role_here(void *arg) {
     store_role_t *c = arg;
     char store[MOY_SH_STORE_PATH];
     snprintf(store, sizeof store, "%s%s", files_root(), moy_sh_board_store(c->s));
-    c->r = moy_sh_store_role(c->s, store, c->argc, c->argv);
+    c->r = moy_sh_store_role(c->s, store, c->absent, c->argc, c->argv);
 }
 
 // -- the role commands served in C ------------------------------------------------
@@ -665,22 +672,33 @@ static int b_ble(moy_sh_t *s, int argc, char **argv) {
 }
 #endif
 
-// `media play SRC` names a file by the session's path, which crosses as the
-// store's (moy_sh_resolve): the console's VM has no session folder. A URL
-// crosses as it is. 0, or the errno that refused the path.
+// A role command that names a file names it by the session's path, which
+// crosses as the store's (moy_sh_resolve): the console's VM has no session
+// folder. 0, or the errno that refused the path, said.
+static int store_src(moy_sh_t *s, const char *cmd, const char *path, char *out, size_t cap) {
+    int r = moy_sh_resolve(s, path, out, cap);
+    if (r != 0) {
+        char line[160];
+        snprintf(line, sizeof line, "%s: %s: %s\n", cmd, path,
+                 r == ENOENT ? "not a file in the store" : why_of(r));
+        say(s, 2, line);
+    }
+    return r;
+}
+
+// `media play SRC`: a file crosses as the store's path, a URL as it is.
 static int media_src(moy_sh_t *s, int argc, char **argv, char *out, size_t cap) {
     if (argc != 3 || strcmp(argv[0], "media") != 0 || strcmp(argv[1], "play") != 0
         || strstr(argv[2], "://") != NULL) {
         return 0;
     }
-    int r = moy_sh_resolve(s, argv[2], out, cap);
-    if (r != 0) {
-        char line[160];
-        snprintf(line, sizeof line, "media: %s: %s\n", argv[2],
-                 r == ENOENT ? "not a file in the store" : why_of(r));
-        say(s, 2, line);
-    }
-    return r;
+    return store_src(s, "media", argv[2], out, cap);
+}
+
+// `python FILE [ARG...]` crosses as `python --file STORE FILE ARG...`: the
+// program read from the store's path, its argv[0] the name as typed.
+static bool python_file(int argc, char **argv) {
+    return argc >= 2 && strcmp(argv[0], "python") == 0 && argv[1][0] != '-';
 }
 
 // A role command is a job the console steps: `role JOB ARGV...` starts it
@@ -699,21 +717,36 @@ static int b_role(void *ctx, moy_sh_t *s, int argc, char **argv) {
     if (media_src(s, argc, argv, src, sizeof src) != 0) {
         return 1;
     }
+    bool py = python_file(argc, argv);
+    if (py && store_src(s, "python", argv[1], src, sizeof src) != 0) {
+        return 2;
+    }
     char job[2 * sizeof(uintptr_t) + 1];
     job_of(s, job, sizeof job);
-    char **all = b_alloc(NULL, ((size_t)argc + 1) * sizeof *all);
+    int n = argc + 1 + (py ? 2 : 0);
+    char **all = b_alloc(NULL, (size_t)n * sizeof *all);
     if (all == NULL) {
         return 1;
     }
     all[0] = job;
-    memcpy(all + 1, argv, (size_t)argc * sizeof *argv);
-    if (src[0]) {
+    if (py) {
+        all[1] = argv[0];
+        all[2] = "--file";
         all[3] = src;
+        memcpy(all + 4, argv + 1, (size_t)(argc - 1) * sizeof *argv);
+    } else {
+        memcpy(all + 1, argv, (size_t)argc * sizeof *argv);
+        if (src[0]) {
+            all[3] = src;
+        }
     }
-    int32_t r = door_int("role", argc + 1, all);
+    int32_t r = door_int("role", n, all);
     b_free(NULL, all);
-    if (r == DOOR_NEEDS_VM) {
-        store_role_t c = { s, argc, argv, MOY_SH_NOT_FOUND };
+    if (r == DOOR_NEEDS_VM || r == DOOR_ABSENT) {
+        // the store's commands in C (moy_sh_board.h, WITH NO VM): with the
+        // VM stopped, or where the door does not serve the command (ABSENT:
+        // on the Zero every one but passwd, device/zero_shell.py)
+        store_role_t c = { s, r == DOOR_ABSENT, argc, argv, MOY_SH_NOT_FOUND };
         moy_sh_hop(s, store_role_here, &c);
         return c.r != MOY_SH_NOT_FOUND ? c.r : code_of(r);
     }
@@ -754,29 +787,28 @@ static void text_release(void *p, size_t n) {
 // What a virtual file's text grows in: the caller frees it with b_free.
 static const moy_htab_mem_t TEXT_MEM = { text_alloc, text_release };
 
-// The log's lines of process `name` (NULL: every one), or of `pid` (>= 0).
-static void log_text(moy_sb_t *t, const char *name, int pid) {
+// The log's lines of process `name` (NULL: every one) written to `fd` a line
+// at a time, so the log takes no more than a line of memory to show.
+static void log_write(moy_sh_t *s, int fd, const char *name) {
     moy_log_cursor_t c = { 0, 0 };
     moy_log_rec_t r;
-    char text[512], head[96];
+    char text[512], line[640];
     while (moy_log_read(&c, &r, text, sizeof text)) {
         const char *who = moy_log_name(r.pid);
-        if ((pid >= 0 && (uint32_t)pid != r.pid) || (name != NULL && strstr(who, name) == NULL)) {
+        if (name != NULL && strstr(who, name) == NULL) {
             continue;
         }
         size_t len = r.len < sizeof text ? r.len : sizeof text;
-        int k = snprintf(head, sizeof head, "%lu.%03lu %s %s/%lu ",
-                         (unsigned long)(r.t_us / 1000000u),
-                         (unsigned long)(r.t_us / 1000u % 1000u), moy_log_level_name(r.level),
-                         who, (unsigned long)r.pid);
         for (size_t i = 0; i < len;) {
             size_t j = i;
             while (j < len && text[j] != '\n') {
                 j++;
             }
-            moy_sb_put(t, head, (size_t)k);
-            moy_sb_put(t, text + i, j - i);
-            moy_sb_put(t, "\n", 1);
+            int k = snprintf(line, sizeof line, "%lu.%03lu %s %s/%lu %.*s\n",
+                             (unsigned long)(r.t_us / 1000000u),
+                             (unsigned long)(r.t_us / 1000u % 1000u), moy_log_level_name(r.level),
+                             who, (unsigned long)r.pid, (int)(j - i), text + i);
+            moy_sh_fd_write(s, fd, line, k < (int)sizeof line ? (size_t)k : sizeof line - 1u);
             i = j + 1;
         }
     }
@@ -1064,12 +1096,7 @@ static void b_sleep(void *ctx, int ms) {
 static int b_log(void *ctx, moy_sh_t *s, int fd, const char *name, int follow) {
     (void)ctx;
     (void)follow;
-    moy_sb_t t = moy_sb_grown(&TEXT_MEM);
-    log_text(&t, name, -1);
-    if (t.p != NULL) {
-        moy_sh_fd_write(s, fd, t.p, t.n);
-        b_free(NULL, t.p);
-    }
+    log_write(s, fd, name);
     return 0;
 }
 
@@ -1361,7 +1388,7 @@ void moy_sh_board_runner_end(moy_sh_runner_t *r) {
         r->quit = 1;
 #ifdef MOY_ON_BOARD
         to_run(r);
-        vTaskDeleteWithCaps(r->task);
+        moy_task_delete(MOY_TASK_SH, r->task);
         vSemaphoreDelete(r->go);
         vSemaphoreDelete(r->back);
 #else
@@ -1398,6 +1425,18 @@ static int store_at(moy_sh_t *s) {
     return 0;
 }
 
+static const char *const STORE_SYSTEMS[] = {
+#define SYSTEM(p) p "/system",
+    STORES(SYSTEM)
+#undef SYSTEM
+};
+
+static const char *const STORE_HOMES[] = {
+#define HOME(p) p "/files",
+    STORES(HOME)
+#undef HOME
+};
+
 const char *moy_sh_board_store(moy_sh_t *s) {
     const char *const stores[] = {
 #define STORE(p) p,
@@ -1407,28 +1446,39 @@ const char *moy_sh_board_store(moy_sh_t *s) {
     return stores[store_at(s)];
 }
 
-int moy_sh_board_go_home(moy_sh_t *s, int keep_etc) {
-    const char *const systems[] = {
-#define SYSTEM(p) p "/system",
-        STORES(SYSTEM)
-#undef SYSTEM
-    };
-    const char *const homes[] = {
-#define HOME(p) p "/files",
-        STORES(HOME)
-#undef HOME
-    };
-    int i = store_at(s);
+// The session's home made store `i`'s files folder, /etc its system folder
+// (unless `keep_etc`); `go` takes the working folder there too: i, or -1
+// when the files folder is not there.
+static int home_in(moy_sh_t *s, int i, int keep_etc, int go) {
     if (!keep_etc) {
-        moy_sh_set_etc(s, systems[i]);
+        moy_sh_set_etc(s, STORE_SYSTEMS[i]);
     }
-    const char *dirs[] = { homes[i], NULL };
-    return moy_sh_go_home(s, dirs);
+    if (!go) {
+        return moy_sh_set_home(s, STORE_HOMES[i]) == 0 ? i : -1;
+    }
+    const char *dirs[] = { STORE_HOMES[i], NULL };
+    return moy_sh_go_home(s, dirs) >= 0 ? i : -1;
+}
+
+int moy_sh_board_go_home(moy_sh_t *s, int keep_etc) {
+    return home_in(s, store_at(s), keep_etc, 1);
 }
 
 void moy_sh_board_home_late(moy_sh_t *s, int *homed) {
-    if (!*homed && !moy_sh_board_busy(s) && strcmp(moy_sh_cwd(s), "/") == 0) {
-        *homed = moy_sh_board_go_home(s, 0) >= 0;
+    // the card's store comes first: a session homed there has nothing to wait for
+    if (*homed == 0 || moy_sh_board_busy(s)) {
+        return;
+    }
+    int i = store_at(s);
+    if (*homed >= 0 && i >= *homed) {
+        return;
+    }
+    // the working folder follows from `/` and from the home it had
+    const char *cwd = moy_sh_cwd(s);
+    int go = strcmp(cwd, "/") == 0 || (*homed > 0 && strcmp(cwd, STORE_HOMES[*homed]) == 0);
+    int at = home_in(s, i, 0, go);
+    if (at >= 0) {
+        *homed = at;
     }
 }
 
@@ -1472,7 +1522,7 @@ typedef struct {
     moy_sh_t *s;
     moy_sh_app_t *app;                  // the text app in front (moy_sh_app.h)
     moy_sh_runner_t *runner;
-    int homed;                          // the session has reached its home
+    int homed;                          // the store its home is in (moy_sh_board_home_late)
 } serial_t;
 
 static void serial_flush(serial_t *f) {
@@ -1539,8 +1589,8 @@ static int serial_app(void *ctx, moy_sh_t *s, int argc, char **argv) {
         return f->app != NULL ? 1 : MOY_SH_NOT_FOUND;
     }
     int status;
-    f->app = moy_sh_app_open(s, MOY_SH_SERIAL_COLS, MOY_SH_SERIAL_ROWS, 1, serial_run, f,
-                             argc, argv, &status);
+    f->app = moy_sh_app_open(s, MOY_SH_SERIAL_COLS, MOY_SH_SERIAL_ROWS, 1, serial_run, NULL,
+                             f, argc, argv, &status);
     return status;
 }
 
@@ -1662,7 +1712,7 @@ static serial_t *serial_new(const char **err) {
         *err = "SH error no session";
         return NULL;
     }
-    f->homed = moy_sh_board_go_home(s, 0) >= 0;
+    f->homed = moy_sh_board_go_home(s, 0);
     moy_sh_setvar(s, "TERM", "dumb");  // the channel carries lines, not a screen
     f->s = s;
     moy_sh_park(s);

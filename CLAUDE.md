@@ -22,8 +22,8 @@ for the rules.
 | touch the browser build | `firmware/web_runner/`, `docs/moycore_direction.md` | two web modes, no crossover; where a page is SERVED from decides where its carts live |
 | edit any document | `.claude/rules/docs.md` (loads with any `.md`) | `tools/check_docs.py` resolves paths and pins duplication, but cannot see a sentence go FALSE |
 | open, close or comment on an issue | the `issues` skill | `make sync-issues` after every issue mutation |
-| cut a release / push to master | the `release` skill | the merge into master IS the release; never push to master anything a board can run |
-| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight runs pytest under xdist and CI runs it serially, so a timing-sensitive pin can pass in one and fail in the other: `test_notes_typing_allocates_nothing` did, and v0.15 shipped with it red (fixed in b0d015bb). Check the CI run, not only preflight |
+| cut a release / publish a channel / push to master | the `release` skill | `make release` IS the release: it merges, tags, builds every image and publishes them to R2 (os.moybyte.com/releases/), the moment devices are offered them; never push to master anything a board can run |
+| push anything | `tools/preflight.sh` | **`make test` is not the CI job**: preflight adds the steps that compare DERIVED artifacts (the browser console's pack and the digest each image names, moy-spec's `runner/`, `ports/p8`) to their sources, in CI's order, and runs the host suite in CI's OS (ubuntu 26.04, Python 3.11: `tools/ci_image/`; `--native` runs it here). moy-spec has its own, whose wasm half runs in a PINNED emscripten container (emcc is not byte-reproducible across versions). Preflight and CI both run pytest under xdist, then the tests marked `serial` (a test that needs the wall clock to itself) alone: a serial CI beside an xdist preflight let `test_notes_typing_allocates_nothing` pass in one and fail in the other, and v0.15 shipped with it red (fixed in b0d015bb). A push to dev runs NO workflow (owner, 2026-11-28): preflight is its only gate, GitHub's nightly runs CI and the browser suites on dev when dev moved, a test signal that publishes nothing (the `release` skill), and they run on demand (`gh workflow run ci.yml --ref dev`, likewise `web-e2e.yml`), and a push to master runs them all. Read the nightly's run, and master's after a release, not only preflight |
 
 **Four rules that outrank anything below.** Host and device are ONE codebase, not
 a port — a drawing change lands in the one canvas class or the "one cart, every
@@ -59,7 +59,9 @@ a browser. **`.moy` is the only cart format** (the `.moyproj` SDK was deleted
 - `firmware/` — one dir per build target, each README the authority on its
   hardware: `lilygo_t_deck_plus_mainline/` (T-Deck, `tdeck`),
   `esp32_p4_wifi6_touch_lcd_7b/` (Waveshare P4, `p4`), `guition_jc3248w535/`
-  (`guition_s3`), `guition_jc8012p4a1c/` (10.1″ P4, `guition_p4`), the headless
+  (`guition_s3`), `guition_jc8012p4a1c/` (10.1″ P4, `guition_p4`),
+  `elecrow_crowpanel_p4_10_1/` (Elecrow 10.1″ P4, `elecrow_p4`),
+  `m5stack_cores3_se/` (M5Stack CoreS3 SE with a gamepad, `cores3`), the headless
   `seeed_xiao_esp32s3_zero/` (`xiao_zero`, #41) and its ESP32-C3 variant
   `esp32c3_zero/` (`c3_zero`), and `web_runner/`. The ids are
   each board.toml's `[board] ota`, the name every tool takes.

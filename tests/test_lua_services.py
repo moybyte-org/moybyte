@@ -788,3 +788,25 @@ def test_on_the_vm_a_board_runs_lua_status_items(tmp_path):
         "log state 0 remove 0 -8",
         "load None", "app True -7 (1, 0, 0, 0)", "panel 0 -7 -8 -8", "heard True",
         "app (1, 2, 0, 1) 0", "app 0 -8 None"], done.stdout
+
+
+@pytest.mark.parametrize("found_by", ["stop", "figures"])
+def test_a_row_whose_state_is_gone_ends_and_a_start_is_a_new_process(sched, found_by):
+    """A row whose handle the Lua tier no longer knows (its state closed
+    behind the scheduler's back) has nothing left to stop or read: the stop
+    that meets it (EBADF from moycore) and the task manager's figures read
+    each end the row, so a start of the same id is a new process, never the
+    row left `stopping` with no state under it."""
+    keeper = "moybyte.every(1000, function() end)\n"
+    pid = sched.start(_cart(keeper))
+    p = sched.procs[pid]
+    assert p.native and p.state == S.BACKGROUND
+    moycore.svc_reset()
+    if found_by == "stop":
+        assert sched.stop(pid)
+    else:
+        sched.figures()
+    assert p.state == S.EXITED and not p.native
+    again = sched.start(_cart(keeper))
+    assert again is not None and again != pid
+    assert sched.procs[again].native and sched.procs[again].state == S.BACKGROUND

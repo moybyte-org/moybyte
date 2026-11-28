@@ -1,23 +1,23 @@
-"""The delivery pipeline: CI build -> `firmware-latest` release -> the website.
+"""The delivery pipeline: a build -> the `firmware-latest` release -> the website.
 
 Two programs have to agree on one thing here. tools/publish_firmware_release.py
-flattens each board's image into a release asset (`<board>-<image>`, because
-release assets have no folders), and tools/fetch_ci_firmware.py unflattens it
+flattens each board's image into a release file (`<board>-<image>`, because
+a release is one flat folder), and tools/fetch_ci_firmware.py unflattens it
 again into the per-board tree site/build.py reads. Nothing in between checks
 that they still agree -- a rename on either side would publish a page whose
-flash buttons quietly vanish, on a workflow that only runs when someone
-dispatches it by hand.
+flash buttons quietly vanish.
 
-So this runs the whole path with a stub `gh`: stage assets the way the publisher
-would, serve them the way a release does, fetch them back, and build the site
-from the result. What is asserted at the end is the manifest the BROWSER reads.
+So this runs the whole path over the bucket as a folder (release_fixtures):
+stage files the way the publisher would, hold them the way a release does,
+fetch them back, and build the site from the result. What is asserted at the
+end is the manifest the BROWSER reads.
 """
 
+import glob
 import importlib.util
 import json
 import os
 import re
-import stat
 import sys
 
 import pytest
@@ -37,41 +37,15 @@ publish = _load("tools/publish_firmware_release.py", "_moy_publish")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import gen_web_blob as gwb  # noqa: E402
 import web_pack  # noqa: E402
+from release_fixtures import fake_store  # noqa: E402
 fetch = _load("tools/fetch_ci_firmware.py", "_moy_fetch")
 build = _load("site/build.py", "_moy_site_build")
 
-# What the publisher writes into the fake release, as the workflow would.
+# What the publisher writes into the release, as the build's environment names it.
 ENV = {
-    "GITHUB_REPOSITORY": "moybyte-org/moybyte",
     "GITHUB_SHA": "abc1234def5678000000000000000000000000ff",
-    "GITHUB_RUN_ID": "30484539277",
-    "GITHUB_RUN_NUMBER": "14",
     "GITHUB_REF_NAME": "master",
 }
-
-# A stub `gh` covering exactly the two release calls the fetcher makes. It reads
-# the "release" out of a directory named by MOY_FAKE_RELEASE.
-FAKE_GH = '''#!/usr/bin/env python3
-import json, os, shutil, sys, glob
-argv = sys.argv[1:]
-rel = os.environ["MOY_FAKE_RELEASE"]
-if argv[:2] == ["release", "view"]:
-    if not os.path.isdir(rel):
-        sys.stderr.write("release not found\\n"); sys.exit(1)
-    names = sorted(os.listdir(rel))
-    print(json.dumps({"assets": [{"name": n} for n in names]}))
-elif argv[:2] == ["release", "download"]:
-    pat = argv[argv.index("-p") + 1]
-    dest = argv[argv.index("-D") + 1]
-    os.makedirs(dest, exist_ok=True)
-    hit = glob.glob(os.path.join(rel, pat))
-    if not hit:
-        sys.stderr.write("no assets matched\\n"); sys.exit(1)
-    for src in hit:
-        shutil.copyfile(src, os.path.join(dest, os.path.basename(src)))
-else:
-    sys.stderr.write("unexpected gh call: %s\\n" % argv); sys.exit(2)
-'''
 
 
 @pytest.fixture
@@ -86,20 +60,12 @@ def released(tmp_path, monkeypatch):
                 b"IMAGE:" + board["id"].encode() + bytes(range(256)))
         (folder / "decoy.bin").write_bytes(b"\xff" * 32)
 
-    release = tmp_path / "release"
+    release = fake_store(monkeypatch, tmp_path / "bucket") / fetch.RELEASE_TAG
     release.mkdir()
     for k, v in ENV.items():
         monkeypatch.setenv(k, v)
     staged = publish.stage(build.BOARDS, str(artifacts), str(release))
     assert len(staged) == len(build.BOARDS)
-
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(FAKE_GH)
-    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setenv("MOY_FAKE_RELEASE", str(release))
     return release
 
 
@@ -117,14 +83,12 @@ def test_the_publisher_names_assets_the_fetcher_can_read(released):
         assert "%s-source.json" % board["id"] in names
     src = json.load(open(os.path.join(str(released), "tdeck-source.json")))
     assert src["commit"] == ENV["GITHUB_SHA"]
-    assert src["run_url"].endswith(ENV["GITHUB_RUN_ID"])
     assert src["built"].endswith("Z")
 
 
 def test_round_trip_to_the_page_the_browser_reads(released, tmp_path):
     out = tmp_path / "ci-firmware"
-    sys.argv =["fetch_ci_firmware.py", "--out", str(out), "--source", "release",
-                "--repo", ENV["GITHUB_REPOSITORY"]]
+    sys.argv = ["fetch_ci_firmware.py", "--out", str(out)]
     assert fetch.main() == 0
 
     # Unflattened: the per-board tree site/build.py expects.
@@ -163,24 +127,31 @@ def test_a_board_missing_from_the_release_is_left_alone(tmp_path, monkeypatch):
         monkeypatch.setenv(k, v)
     staged = publish.stage(build.BOARDS, str(artifacts), str(release))
     assert [b["id"] for b, _, _ in staged] == [only["id"]]
-    # Nothing for the other board is staged, so `gh release upload` cannot
-    # replace or remove what is already published for it.
+    # Nothing for the other board is staged, so the upload cannot replace or
+    # remove what is already published for it.
     assert not [n for n in os.listdir(str(release))
                 if n.startswith(build.BOARDS[0]["id"] + "-")]
 
 
-def test_the_workflow_publishes_what_the_fetcher_looks_for():
-    wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
-              encoding="utf-8").read()
-    assert "tools/publish_firmware_release.py" in wf
-    assert "contents: write" in wf
-    assert "pattern: moybyte-firmware-*" in wf
+def test_the_publish_collects_what_the_publisher_reads(tmp_path, monkeypatch):
+    """tools/release_publish.py's artifacts are the folders the publisher
+    reads: one per board, named by its OTA id, holding its dist/'s images
+    and the stamps beside them."""
+    import release_publish
     assert publish.TAG == fetch.RELEASE_TAG
-    pages = open(os.path.join(ROOT, ".github", "workflows", "pages.yml"),
-                 encoding="utf-8").read()
-    assert "tools/fetch_ci_firmware.py" in pages
-    # The artifact fallback still needs its read scope.
-    assert "actions: read" in pages
+    for ota, d in release_publish.board_caps.board_dirs().items():
+        assert release_publish.dist_dir(d).startswith(ROOT + os.sep), ota
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for name in ("moybyte_tdeck.bin", "moybyte_tdeck_app.bin", publish.OTA_STAMP,
+                 web_pack.PACK_FILE, "build.log"):
+        (dist / name).write_bytes(b"x")
+    monkeypatch.setattr(release_publish, "dist_dir", lambda d: str(dist) if d == "T" else "none")
+    out = tmp_path / "artifacts"
+    assert release_publish.collect({"tdeck": "T", "p4": "P"}, str(out)) == ["tdeck"]
+    assert sorted(os.listdir(str(out))) == ["moybyte-firmware-tdeck"]
+    assert sorted(os.listdir(str(out / "moybyte-firmware-tdeck"))) == sorted(
+        ["moybyte_tdeck.bin", "moybyte_tdeck_app.bin", publish.OTA_STAMP, web_pack.PACK_FILE])
 
 
 def test_every_tree_an_image_is_built_from_triggers_a_build():
@@ -259,8 +230,7 @@ def test_the_ota_manifest_describes_the_app_image_not_the_flashed_one(tmp_path):
     artifacts = _artifacts_with_ota(tmp_path)
     out = tmp_path / "release"
     out.mkdir()
-    manifest = publish.stage_ota("firmware-beta", "unstable", str(artifacts),
-                                 str(out), repo="moybyte-org/moybyte")
+    manifest = publish.stage_ota("firmware-beta", "unstable", str(artifacts), str(out))
     name = "tdeck-%s" % publish.OTA_IMAGES["tdeck"]
     assert manifest["url"].endswith("/firmware-beta/" + name)
     assert manifest["filename"] == name
@@ -332,6 +302,48 @@ def test_each_board_gets_its_own_manifest_and_payload(tmp_path):
     assert got["tdeck"]["sha256"] != got["p4"]["sha256"]
 
 
+def _matrix_rows():
+    """{matrix board: its firmware dir}, the build job's include rows."""
+    wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
+              encoding="utf-8").read()
+    return dict(re.findall(r"^\s+- board: (\S+)\n\s+dir: (\S+)", wf, re.M))
+
+
+def _app_slots(board_dir):
+    """The app partitions' subtypes of the table a board's sdkconfig names."""
+    sdk, = glob.glob(os.path.join(ROOT, board_dir, "boards", "*", "sdkconfig.board"))
+    name = re.search(r'^CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="([^"]+)"',
+                     open(sdk, encoding="utf-8").read(), re.M).group(1)
+    rows = []
+    with open(os.path.join(os.path.dirname(sdk), os.path.basename(name))) as f:
+        for line in f:
+            row = [c.strip() for c in line.split("#", 1)[0].split(",")]
+            if len(row) >= 3 and row[0]:
+                rows.append((row[1], row[2]))
+    return {sub for kind, sub in rows if kind == "app"}, ("data", "ota") in rows
+
+
+def test_every_board_ci_builds_publishes_by_its_partition_table():
+    """A board CI builds and the publisher does not name publishes nothing (a
+    warning in a log nobody reads): the CoreS3 SE and the Elecrow P4 built
+    green for weeks with no manifest, image or add-on on the release. So each
+    matrix row is in OTA_IMAGES or NO_OTA, and which one is its partition
+    table's answer: otadata and two OTA slots take a payload, anything else
+    cannot. The payload is the app image build.sh writes beside the merged
+    one board.toml's `[flash] image` names."""
+    from tools import board_config
+    rows = _matrix_rows()
+    assert rows and set(rows) == set(publish.OTA_IMAGES) | set(publish.NO_OTA)
+    assert not set(publish.OTA_IMAGES) & set(publish.NO_OTA)
+    for board, board_dir in rows.items():
+        slots, otadata = _app_slots(board_dir)
+        dual = otadata and {"ota_0", "ota_1"} <= slots
+        assert dual == (board in publish.OTA_IMAGES), (board, sorted(slots))
+        image = str(board_config.load(os.path.join(ROOT, board_dir))["flash"]["image"])
+        app = (publish.OTA_IMAGES if dual else publish.NO_OTA)[board]
+        assert app == os.path.basename(image)[:-len(".bin")] + "_app.bin", board
+
+
 def test_the_device_looks_where_ci_publishes():
     """moy_ota's baked defaults and the publisher's asset URLs are two halves of
     one contract, written in two languages and never executed together."""
@@ -339,8 +351,7 @@ def test_the_device_looks_where_ci_publishes():
     assert set(moy_ota.DEFAULT_CHANNEL_RELEASES) == set(publish.CHANNELS)
     for channel, spec in publish.CHANNELS.items():
         for board in publish.OTA_IMAGES:
-            want = publish.asset_url(spec["tag"], publish.manifest_name(board),
-                                     repo="moybyte-org/moybyte")
+            want = publish.asset_url(spec["tag"], publish.manifest_name(board))
             got = moy_ota.default_manifest_url(channel, board)
             assert got == want, (channel, board)
 
@@ -352,11 +363,11 @@ def test_the_workflows_keep_the_branches_apart():
     # itself to a device as a stable release.
     assert "MOYBYTE_OTA_CHANNEL: ${{ github.ref == 'refs/heads/master' " \
            "&& 'stable' || 'unstable' }}" in wf
-    assert "--channel \"$CHANNEL\"" in wf
-    # Both branches build; only those two publish.
-    assert "branches: [master, dev]" in wf
-    assert "github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev'" in wf
-    # The stamp has to reach the publish job or the manifest version is a guess.
+    # A push builds master alone: a push to dev runs no workflow, and no
+    # workflow publishes (the channels publish from tools/release_publish.py).
+    assert "branches: [master]" in wf
+    assert "python3 tools/publish_firmware_release.py" not in wf
+    # The stamp has to reach the artifact or a manifest's version is a guess.
     assert publish.OTA_STAMP in wf
     assert "path: out/*\n" in wf
     # EVERY board's stamp, not just the one whose dist/ lives under firmware/.
@@ -367,18 +378,12 @@ def test_the_workflows_keep_the_branches_apart():
                         ("p4", "dist/p4")):
         assert "cp %s/%s out/" % (path, publish.OTA_STAMP) in wf, board
 
-    ci = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"),
-              encoding="utf-8").read()
-    assert '"master", "main", "dev"' in ci     # the untested branch is tested
-
     pages = open(os.path.join(ROOT, ".github", "workflows", "pages.yml"),
                  encoding="utf-8").read()
     # The site is two: master's tree at the root, dev's under dev/ with its own
     # channel. Every deploy replaces the whole site, so every run builds both,
     # whichever branch triggered it.
-    assert "branches: [master, dev]" in pages
-    assert "github.event.workflow_run.head_branch == 'master'" in pages
-    assert "github.event.workflow_run.head_branch == 'dev'" in pages
+    assert "branches: [master]" in pages
     assert re.search(r"ref: master\n", pages) and re.search(r"ref: dev\n\s+path: _dev\n", pages)
     assert "python3 site/build.py --out _site " in pages
     assert "_dev/site/build.py --channel dev --out _site/dev" in pages

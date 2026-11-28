@@ -39,7 +39,10 @@ class _FakeBoard:
     def __init__(self, port, board_dir=None, attach_only=True,
                  expect_board="tdeck", state_reply="STATE {}",
                  reset_is_damage=False, store=("celeste.moy", "doom.moy"),
-                 marked=()):
+                 marked=(), at_rest=None, py=None):
+        self.at_rest = {} if at_rest is None else at_rest
+        self.py = {"py ws.frame_state.frames_drawn": "PY 5",
+                   "py boot.done": "PY True"} if py is None else py
         self.store = list(store)
         self.marked = set(marked)
         self.deleted = []
@@ -56,7 +59,13 @@ class _FakeBoard:
 
     def cmd(self, text, **kw):
         self.calls.append(("cmd", text))
+        if text in self.py:
+            return self.py[text]
         return self._state_reply if text == "state" else "REMOTE"
+
+    def state(self):
+        self.calls.append(("state",))
+        return dict(self.at_rest)
 
     def reset(self):
         if self._reset_is_damage:
@@ -122,7 +131,7 @@ def test_an_attach_only_board_is_probed_in_order_and_never_reset(monkeypatch):
         pass
     assert b is made[0]
     assert _no_shelf(b.calls) == [("drain", 0.8), ("cmd", "state"),
-                                  ("verify_board",), ("close",)]
+                                  ("verify_board",), ("cmd", "py ws.frame_state.frames_drawn"), ("cmd", "py boot.done"), ("state",), ("close",)]
     assert b.board_dir == TDECK, "the suite's own board.toml is what was read"
 
 
@@ -157,7 +166,7 @@ def test_the_reset_capable_board_is_reset_and_never_probed_for_state(monkeypatch
     with on_glass.session("/dev/ttyACM3", board_dir=P4) as b:
         b.cmd("diag 1")                     # what the P4 suite does with it
     assert b is made[0]
-    assert _no_shelf(b.calls) == [("reset",), ("verify_board",),
+    assert _no_shelf(b.calls) == [("reset",), ("verify_board",), ("cmd", "py ws.frame_state.frames_drawn"), ("cmd", "py boot.done"), ("state",),
                                   ("cmd", "diag 1"), ("close",)]
 
 
@@ -177,6 +186,26 @@ def test_a_silent_attach_only_board_raises_and_still_closes(monkeypatch):
     assert made[0].calls[-1] == ("close",), "the port leaked on a silent board"
 
 
+@pytest.mark.parametrize("kw, says", [
+    ({"py": {}}, "REMOTE"),
+    ({"py": {"py ws.frame_state.frames_drawn": "PY 0", "py boot.done": "PY True"}}, "PY 0"),
+    ({"py": {"py ws.frame_state.frames_drawn": "PY 5", "py boot.done": "PY False"}},
+     "PY False"),
+    ({"at_rest": {"desk": False}}, "not at the desk"),
+    ({"at_rest": {"desk": True, "order": ["settings"]}}, "not at the desk"),
+])
+def test_a_session_starts_only_on_a_live_console_at_its_desk(monkeypatch, kw, says):
+    """The `py` probe reaches the live console, whose frames have moved, and
+    a windowed board is at its desk with no window open, before any test;
+    a board that is not says so and the port is closed."""
+    made = _install(monkeypatch, attach_only=False, expect_board="p4", **kw)
+    with pytest.raises(AssertionError) as exc:
+        with on_glass.session("/dev/ttyACM3", board_dir=P4):
+            raise RuntimeError("a session began on a console not at its start")
+    assert says in str(exc.value)
+    assert made[0].calls[-1] == ("close",)
+
+
 def test_a_failure_inside_the_suite_still_closes_the_port(monkeypatch):
     """The fixture is module-scoped, so it holds the port for a whole suite. A
     close skipped on the failure path would make the NEXT run fail at the open,
@@ -188,19 +217,21 @@ def test_a_failure_inside_the_suite_still_closes_the_port(monkeypatch):
     assert made[0].calls[-1] == ("close",)
 
 
-def test_all_three_suites_go_through_the_shared_session():
+def test_the_suite_goes_through_the_shared_session():
     """The other half. A guard on `session()` is worth nothing if a suite
-    hand-rolls its fixture again -- which is exactly what the three of them did
-    until #206, each with its own copy of the line state and the never-reset
-    rule."""
-    for suite in ("test_p4_on_glass.py", "test_tdeck_on_glass.py",
-                  "test_guition_on_glass.py"):
-        src = (ROOT / "tests" / suite).read_text(encoding="utf-8")
-        assert "on_glass.session(" in src, (
-            "%s no longer reaches the shared session" % suite)
-        assert "P4Board(" not in src, (
+    hand-rolls its fixture again -- which is exactly what the per-board
+    suites did until #206, each with its own copy of the line state and the
+    never-reset rule. The one suite's console board is the conftest's
+    session; only the Zeros' checks, which reach a board with no dev channel
+    over its REPL, build the driver themselves (test_web.py's Zero)."""
+    glass = ROOT / "tests" / "glass"
+    assert "on_glass.session(" in (glass / "conftest.py").read_text(encoding="utf-8")
+    for f in sorted(glass.rglob("*.py")):
+        if f.name == "test_web.py":
+            continue
+        assert "P4Board(" not in f.read_text(encoding="utf-8"), (
             "%s builds the driver itself again -- the attach/reset decision "
-            "has left the one place that is guarded" % suite)
+            "has left the one place that is guarded" % f)
 
 
 def test_the_store_is_given_back_with_only_the_new_folders_removed(monkeypatch):
@@ -319,3 +350,49 @@ def test_two_lines_in_one_read_are_both_found_in_order():
                     "KSTOP 2/2 before", "KSTOP 2/2 after"]
     assert on_glass._line_since(b, at, "KSTOP ", 0.1) == (None, at)
     assert on_glass._said_since(b, 0, "MPY: soft reboot", 0)
+
+
+class _LossySerial(_ChunkedSerial):
+    """A board whose first answer to `state` never reaches the host, as a
+    reply goes missing every so often over the cable (P4Board.cmd)."""
+
+    def __init__(self):
+        super().__init__(())
+        self.asked = 0
+
+    def write(self, data):
+        if data == b"state\n":
+            self.asked += 1
+            if self.asked > 1:
+                self.reads.append(b'STATE {"stack": ["launcher"]}\n')
+        return len(data)
+
+
+def test_a_state_whose_reply_went_missing_is_asked_again():
+    """The release pass of 2026-11-27 failed a T-Deck test on one `state`
+    with no reply, the board answering the next command at once."""
+    ser = _LossySerial()
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=ser)
+    assert b.state(timeout=0.2) == {"stack": ["launcher"]}
+    assert ser.asked == 2
+
+
+def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
+    """A front run's end on the windowed tier brings the desk back with the
+    cart still named (its open project): leave_cart is done once the front
+    and its panel are gone, and puts no desk back that is there."""
+    b = p4_autotest.P4Board(None, ser=_ChunkedSerial([]))
+    states = [{"cart": "Hello Wasm", "front": True, "screen": "desktop"},
+              {"cart": "Hello Wasm", "front": None, "screen": "desk", "desk": True}]
+    said = []
+    asked = []
+    monkeypatch.setattr(b, "state", lambda timeout=None: asked.append(1) or (
+        states[0] if len(states) == 2 else states[-1]))
+    monkeypatch.setattr(b, "cmd", lambda text, **kw: said.append(text) or states.pop(0))
+    monkeypatch.setattr(b, "pyexec", lambda src, **kw: said.append(src))
+    monkeypatch.setattr(b, "drain", lambda secs: [])
+    clock = iter(range(0, 1000, 1))
+    monkeypatch.setattr(p4_autotest.time, "time", lambda: next(clock) * 0.01)
+    b.leave_cart()
+    assert said == ["end"]
+    assert len(asked) == 2, "it waited out its ceiling: %d states" % len(asked)

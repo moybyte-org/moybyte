@@ -28,12 +28,13 @@ no state of its own: the windows, stamps and rings it reads are the WM's,
 made in `WindowedWM.__init__`.
 """
 
-from wm import FullscreenStackWM, _VIEWPORT_BEZEL
+from wm import FullscreenStackWM, bezel
 from wm_parts import _Win, _overlap, _grow, _set_rect, MODE_MARK, _SHOWN
 from wm_chrome import _SHADOW
 from widgets import _Blit, _ticks_ms
 import layout_base as _layout_base
 import ui_draw as _ui_draw
+import wm_strip as _strip
 
 
 class WindowPaint:
@@ -75,6 +76,7 @@ class WindowPaint:
         for win in self.windows.values():
             self._drop_win(win)
         self.windows.clear()
+        _strip.reset()              # no strip shows: its layers go back
 
     def drop_backdrop(self):
         cache = self._backdrop
@@ -190,8 +192,9 @@ class WindowPaint:
         ~26ms PSRAM-bandwidth-bound on the P4 and no accelerator helps it; the
         union is window-sized, so the restore cost follows the WINDOW, not the
         screen). Everything outside the union is either untouched since that
-        buffer's last frame or opaquely redrawn every frame (the other windows,
-        the bar strip, the chips), so the partial restore is pixel-safe. Falls
+        buffer's last frame or opaquely redrawn every frame (the other windows;
+        the bar's chips each buffer takes as they move, `_draw_taskbar_chips`),
+        so the partial restore is pixel-safe. Falls
         back to the full copy when the canvas lacks blit_strip_rect (the web
         RecordingLayer) or via the `union` A/B knob."""
         self._restored = False
@@ -595,9 +598,15 @@ class WindowPaint:
             self._bezel_key = bkey
             self._bezel_paints = 0
         self._bezel_frame = drawn
+        ws = self.ws
+        if ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.about \
+                or self.popover_takes_keys():
+            # A card over the game washes the frame each frame: the bezel is
+            # painted under it each frame, or the wash compounds on it.
+            self._bezel_paints = 0
         if self._bezel_paints < self.retained_n():
             self._bezel_paints += 1
-            sc.cls(_VIEWPORT_BEZEL)    # letterbox fill
+            sc.cls(bezel(self.ws))    # letterbox fill
 
     # -- what a frame keys its retained pixels on ------------------------------
 
@@ -831,7 +840,7 @@ class WindowPaint:
         # gesture union. Neither is a rect of its own.
         self._hand_damage(touched)
         if cover < 0:                              # the bar is covered with the desk
-            self._draw_taskbar_chips(quiet=self.chrome_quiet or self._chips_untouched(dt))
+            self._draw_taskbar_chips()
         self._alone_note()
         if self._resize is not None:               # rubber-band resize preview
             g = self._resize
@@ -879,7 +888,8 @@ class WindowPaint:
         """The desk bar's clock over the cached desk: repainted unless the
         RETAINED_FRAMES painted frames before this one, one after another,
         each left this text in its buffer and this frame's restore laid the
-        cache over no bar."""
+        cache over no bar; never where the frame laid a bar holding this
+        text whole (`_bar_laid`)."""
         ws = self.ws
         bar = ws.bar_layer
         t = bar.clock_text()
@@ -891,13 +901,17 @@ class WindowPaint:
             for b in self.root_ctx.layout.bars:
                 if _overlap(r, b[1]):
                     over = True
+        laid = self._bar_laid
+        laid = laid[0] == f and laid[1] == t      # the desk laid this text
+        if laid:
+            over = False
         if h[0] == t and h[1] == f - 1 and not over:
             h[2] += 1
         else:
             h[0] = t
             h[2] = 1
         h[1] = f
-        if h[2] <= self.retained_n():
+        if h[2] <= self.retained_n() and not laid:
             self._outside_f = f
             bar.redraw_clock("desk")
 
@@ -908,21 +922,6 @@ class WindowPaint:
         h[0] = self.ws.bar_layer.clock_text()
         h[1] = self.ws.frame_state.frames_drawn
         h[2] = 1
-
-    def _chips_untouched(self, dt):
-        """Whether this frame left the chips' bar as the last one did: a
-        gesture's restore laid the desk away from it, and no cursor or
-        animation draws over it."""
-        r = self._restored
-        if not r or self._restored_f != self.ws.frame_state.frames_drawn:
-            return False
-        if getattr(self.ws.pointer, "visible", False) or self.ws.animating(dt, False):
-            return False
-        got = self._chips_cell()
-        if got is None:
-            return True
-        b = got[0][1]
-        return not _overlap(r, b)
 
     def _draw_under_gesture(self, win, i, rects):
         """Window `win` (z-slot `i`) under a gesture, in `rects` alone: its
@@ -1432,6 +1431,20 @@ class WindowPaint:
 
     # -- a window's content: an app's buffer, a game's frame -------------------
 
+    def _behind_moved(self, win):
+        lyr = self.ws.layer_of(win.kind)
+        return lyr is not None and lyr.moved()
+
+    def _landed(self, win):
+        """Whether a picture its page waited for landed since the window last
+        drew (`App.landed`), which it then has."""
+        lyr = self.ws.layer_of(win.kind)
+        landed = getattr(lyr, "landed", 0) if lyr is not None else 0
+        if landed == win._landed:
+            return False
+        win._landed = landed
+        return True
+
     def _draw_app_window(self, win, focused, dt):
         # Freeze the content render while THIS window is being dragged/resized
         # (#58 drag perf): its buffer can't change under a drag (no input reaches
@@ -1454,12 +1467,16 @@ class WindowPaint:
                    and self.windows.get(self._drag[0]) is win)
                   or (self._resize is not None
                       and self.windows.get(self._resize[0]) is win))
+        landed = self._landed(win)
         if moving:
             self._win_touched = True
             self._fresh(win)              # the move stamps its page
-        elif not focused and (win._look_gen != self.ws.look.look_gen or win._marked):
-            # A background window's retained buffer under an older look, or
-            # drawn while it had the focus mark.
+        elif not focused and (win._look_gen != self.ws.look.look_gen or win._marked
+                              or landed or self._behind_moved(win)):
+            # A background window's retained buffer under an older look,
+            # drawn while it had the focus mark, before a picture its page
+            # waited for landed, or behind what its content shows now
+            # (`Layer.moved`).
             win._look_gen = self.ws.look.look_gen
             self._win_touched = True
             self.prewarm(win)
@@ -1532,7 +1549,11 @@ class WindowPaint:
                 finally:
                     _ui_draw.window_frame(0)
                     self.install_window(self.root_ctx)
-                self._row_over(win, win.buf, held, kept)
+                # the row is the buffer's already where it holds the page as the
+                # last draw left it, or lags it only clear of the row
+                lag = win._lag
+                self._row_over(win, win.buf, held,
+                               kept or (held and bool(lag[4]) and self._row_clear(win, lag)))
                 win._buf_stale = False
                 if held:
                     self._own_of(win, content, held)

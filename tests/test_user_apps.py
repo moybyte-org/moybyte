@@ -40,16 +40,17 @@ DT = 1.0 / 30
 # The shipped demo app, whose source both halves of the permission test share.
 NOTES_DIR = ROOT / "system_carts" / "moybyte.notes.moy"
 NOTES_SRC = (NOTES_DIR / "main.py").read_text(encoding="utf-8")
+NOTES_EXT = json.loads((NOTES_DIR / "manifest.json").read_text(encoding="utf-8"))["extensions"]
 
 
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
 
-def _write_cart(carts_dir, name, src, perms=(), type="app", canvas="320x240"):
+def _write_cart(carts_dir, name, src, perms=(), type="app", canvas="320x240", extensions=()):
     d = Path(carts_dir) / (name + ".moy")
     d.mkdir(parents=True, exist_ok=True)
-    man = {"title": name, "canvas": canvas,
+    man = {"title": name, "canvas": canvas, "extensions": list(extensions),
            "moybyte": {"type": type, "permissions": list(perms)}}
     (d / "manifest.json").write_text(json.dumps(man))
     (d / "main.py").write_text(src)
@@ -242,9 +243,9 @@ def test_the_demo_app_saves_a_document_the_rest_of_the_console_can_read(tmp_path
     _open(ws, "Notes")
     _frames(ws)
     ns = ws.run.player.ns
-    ns["_ask"]("new")                          # New note asks a name...
+    ws.run.player.tree.act("new")              # New note asks a name...
     _frames(ws)
-    ns["_answer"]()                            # ...and Make takes the auto-name
+    ws.run.player.tree.act("make")             # ...and Make takes the auto-name
     _frames(ws)
     ed = ns["ed"]
     assert ed is not None and ws.run.player.cart_error is None, ws.run.player.cart_error
@@ -309,7 +310,8 @@ def test_without_the_permission_the_files_name_is_ABSENT(tmp_path):
     themselves have (those are a speed bump, not a sandbox; see
     `test_the_scope_is_a_speed_bump_not_a_sandbox` and system_api's docstring)."""
     carts = str(tmp_path / "carts")
-    _write_cart(carts, "Sneaky", NOTES_SRC, perms=["graphics", "input", "prefs"])
+    _write_cart(carts, "Sneaky", NOTES_SRC, perms=["graphics", "input", "prefs"],
+                extensions=NOTES_EXT)
     ws = build_ws(tmp_path)
     cart = next(c for c in ws.carts.all if c["title"] == "Sneaky")
     ws.open_workspace(cart)
@@ -342,7 +344,7 @@ def test_with_the_permission_the_same_source_runs(tmp_path):
     """The control arm: identical bytes, one manifest line back."""
     carts = str(tmp_path / "carts")
     _write_cart(carts, "Sneaky", NOTES_SRC,
-                perms=["graphics", "input", "files:documents", "prefs"])
+                perms=["graphics", "input", "files:documents", "prefs"], extensions=NOTES_EXT)
     ws = build_ws(tmp_path)
     _open(ws, "Sneaky")
     _frames(ws)
@@ -582,9 +584,9 @@ def test_a_responsive_app_cart_is_told_when_the_surface_changes(tmp_path):
     _frames(ws)
     seen = ws.run.player.ns["seen"]
     assert seen == [(800, 480, 2)]
-    ws.look.set_font_scale(3, persist=False)
+    ws.look.set_font_scale(1, persist=False)
     _frames(ws, 2)
-    assert seen[-1] == (800, 480, 3)
+    assert seen[-1] == (800, 480, 1)
     _frames(ws, 3)
     assert len(seen) == 2, "a steady frame re-ran _layout: " + repr(seen)
 
@@ -632,7 +634,7 @@ def test_the_desk_world_gives_a_responsive_cart_its_window(tmp_path):
     system one, and the cart is told the window's content size."""
     carts = str(tmp_path / "carts")
     _write_cart(carts, "Flexy", RESPONSIVE_SRC)
-    ws = build_ws(tmp_path, sys_size=(1024, 600), font_scale=2, windowed=True)
+    ws = build_ws(tmp_path, sys_size=(1024, 600), font_scale=1, windowed=True)
     ws.home.open_desk()
     assert ws.windowed_chrome is True
     cart = next(c for c in ws.carts.all if c["title"] == "Flexy")
@@ -653,14 +655,14 @@ def test_console_mode_gives_a_responsive_cart_the_whole_surface(tmp_path):
     desktop-sized surface it asked for."""
     carts = str(tmp_path / "carts")
     _write_cart(carts, "Flexy", RESPONSIVE_SRC)
-    ws = build_ws(tmp_path, sys_size=(1024, 600), font_scale=2, windowed=True)
+    ws = build_ws(tmp_path, sys_size=(1024, 600), font_scale=1, windowed=True)
     ws.home.open_library()                     # the desk's PLAY: console mode
     assert ws.windowed_chrome is False
     _open(ws, "Flexy")
     _frames(ws)
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert ws.run.app_full_canvas is True
-    assert ws.run.player.ns["seen"] == [(1024, 600, 2)]
+    assert ws.run.player.ns["seen"] == [(1024, 600, 1)]
 
 
 def test_a_declared_small_canvas_wins_over_the_responsive_probe(tmp_path):
@@ -890,7 +892,7 @@ def test_a_cart_that_arrived_as_files_is_asked_before_its_first_run(tmp_path):
     aid = app_perms.app_id(cart)
     ws.open()
     assert ws.confirm.open and ws.confirm.title == "Open Copied?"
-    assert ws.confirm.buttons == ("No", "Open")
+    assert ws.confirm.verb == "open"
     assert ws.confirm.lines == ["Keep its own settings", app_perms.TRUSTED]
     assert (ws.cart or {}).get("title") != "Copied"
     assert ws.consent.get(aid) is None
@@ -920,6 +922,24 @@ def test_a_refused_first_run_runs_nothing_and_asks_again(tmp_path):
     select_on_home(ws, "Copied")
     ws.open()
     assert ws.confirm.open and ws.confirm.title == "Open Copied?"
+
+
+@pytest.mark.first_run
+def test_editing_a_cart_that_arrived_as_files_asks_first(tmp_path):
+    """The Editor starts the cart it opens, so Edit asks as the launch
+    does, never opening on the bare refusal; Open records and edits."""
+    carts = str(tmp_path / "carts")
+    _write_cart(carts, "Copied", COPIED_SRC, perms=["prefs"])
+    ws = build_ws(tmp_path)
+    cart = select_on_home(ws, "Copied")
+    ws.open_in_editor(cart)
+    assert ws.confirm.open and ws.confirm.title == "Open Copied?"
+    assert ws.run.player.cart_error is None
+    act = ws.confirm._act
+    ws.confirm.cancel()
+    act()
+    assert ws.consent.get(app_perms.app_id(cart)) == {"perms": ["prefs"], "off": []}
+    assert ws.run.project.cart["title"] == "Copied" and ws.run.player.cart_error is None
 
 
 @pytest.mark.first_run

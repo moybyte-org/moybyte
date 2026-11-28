@@ -47,6 +47,18 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # and the keys it is signed with),
                                             # stepped in the background as a
                                             # board's poll steps it.
+    python serve.py ... --carts D --wifi W  # ...and a Zero's /wifi on top: the
+                                            # board's own backend
+                                            # (zero_wifi.ZeroWifi) over a fake
+                                            # radio whose networks W names
+                                            # ({"on": SSID, "nets": [{"ssid",
+                                            # "password", "rssi"}], "join_ms",
+                                            # "back_ms"}), its saved networks
+                                            # D/../wifi.json. While the radio
+                                            # is off the network it started
+                                            # on, every request is dropped
+                                            # unanswered: the page reached it
+                                            # over that one.
     python serve.py ... --carts D --one-link  # ...over a board's LINK: one
                                             # connection at a time, each send
                                             # held to the board's budget
@@ -60,6 +72,28 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # 404s and a system batch is
                                             # refused 400, as that firmware's
                                             # C refuses it ("bad batch").
+    python serve.py ... --carts D --loader  # ...as a board whose console is
+                                            # online: `/` is the loader
+                                            # (firmware/web_runner/loader.html)
+                                            # naming this server as its one
+                                            # mirror, and GET /sync names the
+                                            # pack's digests with `local` 0.
+                                            # The no-hardware way to boot the
+                                            # console through the loader.
+    python serve.py ... --loader --mirror URL...  # ...naming URL as its
+                                            # mirrors instead, whose origins
+                                            # are the sites its link takes
+                                            # (docs/web_console_online_2026-11.md
+                                            # §5): My consoles on a local
+                                            # tools/os_site.py serve.
+
+Every mode serves the pack of the bundle it serves (tools/gen_web_blob.py's,
+the one a board build of this tree names) at /console/<body digest>.pack with
+`Access-Control-Allow-Origin: *`, as os.moybyte.com serves the published ones
+(docs/web_console_online_2026-11.md §4): a board built here names this server
+on its LAN address (gen_web_blob.default_mirrors), so its loader reaches a
+pack no site publishes.
+
     python serve.py [port] [dir] --board HOST:PORT  # ...the bundle from
                                             # here and every other request,
                                             # bytes both ways, to a REAL C
@@ -72,6 +106,10 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # no system folder is); the sign-in
                                             # is driven here, against the
                                             # board's own C, never a copy.
+                                            # With --loader, `/` is the
+                                            # loader, and the board names
+                                            # the pack (the harness's
+                                            # MOY_TTY_PAGE).
 
 Bind the directory by PATH, never by chdir. Every build here REPLACES its output
 folder (build.sh and site/build.py both remove and recreate it), and a server
@@ -81,6 +119,7 @@ by path re-resolves per request, so a rebuild mid-session is invisible.
 """
 
 import functools
+import hashlib
 import http.server
 import json
 import os
@@ -126,6 +165,13 @@ if "--official" in args:
     del args[i:i + 2]
     if "--carts" not in sys.argv:
         raise SystemExit("--official needs --carts (it is part of the board twin)")
+wifi_file = None
+if "--wifi" in args:
+    i = args.index("--wifi")
+    wifi_file = os.path.abspath(args[i + 1])
+    del args[i:i + 2]
+    if "--carts" not in sys.argv:
+        raise SystemExit("--wifi needs --carts (it is part of the board twin)")
 no_system = "--no-system" in args
 if no_system:
     args.remove("--no-system")
@@ -136,6 +182,19 @@ if one_link:
     args.remove("--one-link")
     if "--carts" not in sys.argv:
         raise SystemExit("--one-link needs --carts (it is part of the board twin)")
+loader_twin = "--loader" in args
+if loader_twin:
+    args.remove("--loader")
+    if "--carts" not in sys.argv and "--board" not in sys.argv:
+        raise SystemExit("--loader needs --carts or --board (it is part of a board)")
+mirrors = []
+while "--mirror" in args:
+    i = args.index("--mirror")
+    mirrors.append(args[i + 1])
+    del args[i:i + 2]
+if mirrors and not loader_twin:
+    raise SystemExit("--mirror needs --loader (it names the loader's mirrors)")
+mirrors = mirrors or ["/console/"]
 board_to = None
 if "--board" in args:
     i = args.index("--board")
@@ -160,9 +219,98 @@ http.server.SimpleHTTPRequestHandler.extensions_map[".mjs"] = "text/javascript"
 http.server.SimpleHTTPRequestHandler.extensions_map[".js"] = "text/javascript"
 http.server.SimpleHTTPRequestHandler.extensions_map[".wasm"] = "application/wasm"
 
+sys.path.insert(0, os.path.join(_here, "..", "..", "tools"))
+import gen_web_blob                                     # noqa: E402
+
+_pack = {"key": None}
+
+
+def dist_pack():
+    """(pack bytes, body hex, whole hex) of the bundle served here, packed as
+    a board build packs it, or None where the bundle is incomplete; made
+    again when an asset changes."""
+    assets, missing = gen_web_blob.collect(root)
+    if missing:
+        return None
+    key = tuple((a[1], os.path.getmtime(a[1])) for a in assets)
+    if _pack["key"] != key:
+        data, body = gen_web_blob.pack(assets)
+        _pack.update(key=key, got=(data, body.hex(),
+                                   hashlib.sha256(data).hexdigest()))
+    return _pack["got"]
+
+
+def serve_pack(h, path):
+    """Answer GET /console/<body digest>.pack on handler `h`: True when the
+    path is one, answered."""
+    if not (path.startswith("/console/") and path.endswith(".pack")):
+        return False
+    got = dist_pack()
+    hit = got is not None and path == "/console/%s.pack" % got[1]
+    body = got[0] if hit else b"not found"
+    h.send_response(200 if hit else 404)
+    h.send_header("Content-Type", "application/octet-stream" if hit else "text/plain")
+    h.send_header("Content-Length", str(len(body)))
+    h.send_header("Access-Control-Allow-Origin", "*")
+    h.send_header("Cache-Control", "public, max-age=31536000, immutable" if hit
+                  else "no-store")
+    h.end_headers()
+    h.wfile.write(body)
+    return True
+
+
+def serve_loader(h, path):
+    """Answer the loader's paths on handler `h` as a board whose console is
+    online does: True when the path is one, answered."""
+    if not (loader_twin and path in ("/", "/index.html", "/loader.html")):
+        return False
+    body = gen_web_blob.loader_page(mirrors).encode()
+    h.send_response(200)
+    h.send_header("Content-Type", "text/html; charset=utf-8")
+    h.send_header("Content-Length", str(len(body)))
+    h.send_header("Cache-Control", "no-cache")
+    h.end_headers()
+    h.wfile.write(body)
+    return True
+
+
+class Static(http.server.SimpleHTTPRequestHandler):
+    """A static host, as the site's (GitHub Pages) serves: a file whose
+    build left its gzip beside it (build.sh) goes as that gzip, labelled,
+    to a browser that takes gzip -- the wasm crosses a LAN at half its size,
+    as it does from the site."""
+
+    def do_GET(self):
+        if not serve_pack(self, self.path.split("?", 1)[0]):
+            super().do_GET()
+
+    def end_headers(self):
+        # A rebuilt dist is served at the same names: a browser that kept a
+        # file by its own heuristic would pair an old wasm with a new worker.
+        if not self._headers_buffer or b"Cache-Control" not in b"".join(
+                self._headers_buffer):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+    def send_head(self):
+        path = self.translate_path(self.path)
+        gz = path + ".gz"
+        if ("gzip" not in (self.headers.get("Accept-Encoding") or "")
+                or not os.path.isfile(path) or not os.path.isfile(gz)):
+            return super().send_head()
+        f = open(gz, "rb")
+        st = os.fstat(f.fileno())
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(st.st_size))
+        self.send_header("Last-Modified", self.date_time_string(st.st_mtime))
+        self.end_headers()
+        return f
+
+
 if carts_dir is None:
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler,
-                                directory=root)
+    handler = functools.partial(Static, directory=root)
 else:
     _repo = os.path.dirname(os.path.dirname(_here))
     sys.path.insert(0, _repo)
@@ -177,31 +325,24 @@ else:
     _LINK_CHUNK = 65536
     from runtime import moy_sync                        # noqa: E402
 
-    class TwinConsole:
+    class TwinConsole(moy_webhost.StoreSystem):
         """The board's Settings, the badges among them, as a board keeps them
-        beside its carts (D/../system/settings), merged through the same
-        bodies a board's VM runs (moy_webhost.ConsoleSystem's): what a page
-        served by this twin may change is moy_sync.SYSTEM_KEYS'."""
+        beside its carts (D/../system/settings), merged through the Zero's
+        own body (moy_webhost.StoreSystem): what a page served by this twin
+        may change is moy_sync.SYSTEM_KEYS'. One request at a time."""
 
         def __init__(self, carts):
             import threading
-            from runtime import moy_carts
-            from runtime.moy_spine import Settings
-            self.carts = carts
+            super().__init__(carts)
             self.lock = threading.Lock()
-            self.rows = Settings(
-                lambda text: moy_carts.save_system(text, carts) or True)
-            self.rows.adopt(moy_carts.load_system(carts))
-            self.rx = moy_sync.SystemReceiver()
 
         def pull(self):
             with self.lock:
-                return moy_sync.system_pull(self.rows)
+                return super().pull()
 
         def apply(self, ops):
             with self.lock:
-                applied, errors, _changed = self.rx.apply(ops, self.rows, self.carts)
-            return applied, errors
+                return super().apply(ops)
 
     console = None if no_system else TwinConsole(carts_dir)
 
@@ -385,6 +526,94 @@ else:
 
     official = twin_official(official_dir, carts_dir) if official_dir else None
 
+    class TwinRadio:
+        """moy_net's wifi functions over the networks `--wifi` names: a
+        join takes `delay` seconds and comes up where the network is named
+        and its password matches; a wrong password is refused (reason 15),
+        a network not named never answers (201), as a station's would."""
+
+        def __init__(self, doc):
+            self.nets = {n["ssid"]: n for n in doc.get("nets") or ()}
+            self.delay = float(doc.get("delay", 0.8))
+            self.ssid = doc.get("on")
+            self.up = self.ssid in self.nets
+            self.want = None
+            self.at = 0.0
+            self.reason = 0
+            self.scan_at = None
+
+        def _tick(self):
+            if self.want is None or time.time() < self.at:
+                return
+            ssid, pw = self.want
+            n = self.nets.get(ssid)
+            if n is not None and (n.get("password") or "") == pw:
+                self.ssid, self.up, self.want = ssid, True, None
+            else:
+                self.reason = 15 if n is not None else 201
+
+        def wifi_status(self):
+            self._tick()
+            return (True, True, self.up, self.ssid if self.up else None,
+                    "10.0.%d.2" % (sorted(self.nets).index(self.ssid) + 1)
+                    if self.up else None, self.reason, True)
+
+        def wifi_scan(self, wait=True):
+            if self.scan_at is None:
+                self.scan_at = time.time()
+            if not wait and time.time() - self.scan_at < 0.5:
+                return None
+            self.scan_at = None
+            return [(n["ssid"].encode(), int(n.get("rssi", -60)),
+                     3 if n.get("password") else 0) for n in self.nets.values()]
+
+        def wifi_connect(self, ssid, password):
+            self.up = False
+            self.want = (ssid, password or "")
+            self.at = time.time() + self.delay
+            self.reason = 0
+
+        def wifi_disconnect(self):
+            self.up = False
+            self.want = None
+
+        def wifi_mdns(self, name):
+            return True
+
+    def twin_wifi(path, carts):
+        """`--wifi`: the board's own /wifi backend over a TwinRadio,
+        stepped in the background as a board's poll steps it; and the
+        network the page reached the twin over."""
+        import zero_wifi
+        with open(path) as f:
+            doc = json.load(f)
+        radio = TwinRadio(doc)
+        backend = zero_wifi.ZeroWifi(
+            os.path.join(os.path.dirname(carts), "wifi.json"), "moybyte-twin",
+            radio=radio, join_ms=int(doc.get("join_ms", 3000)),
+            back_ms=int(doc.get("back_ms", 3000)))
+        lock = threading.Lock()
+
+        def pump():
+            while True:
+                with lock:
+                    if backend.busy():
+                        backend.step()
+                time.sleep(0.05)
+        threading.Thread(target=pump, daemon=True).start()
+        return backend, lock, radio, doc.get("on")
+
+    wifi = twin_wifi(wifi_file, carts_dir) if wifi_file else None
+
+    def wifi_away():
+        """True while the twin's radio is off the network the page reached
+        it over: a request then reaches nothing."""
+        if wifi is None:
+            return False
+        with wifi[1]:
+            st = wifi[2].wifi_status()
+        return not (st[2] and st[3] == wifi[3])
+
     class Handler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=root, **kw)
@@ -420,17 +649,32 @@ else:
             self._send(503, b'{"error":"closing","why":"off"}')
             return True
 
+        def _away(self):
+            """Dropped unanswered while the radio is elsewhere (`--wifi`)."""
+            if not wifi_away():
+                return False
+            self.close_connection = True
+            return True
+
         def do_GET(self):
-            if self._closing():
+            if self._closing() or self._away():
                 return
             path = self.path.split("?", 1)[0]
+            if serve_pack(self, path):
+                return
             if path == "/sync":
                 # The MODE MARKER (#193): a host that answers this owns the
                 # carts, so the page keeps nothing locally. Static hosting
                 # 404s here, which is how moybyte.com gets a browser store.
                 # Open on a board too: it says a board lives here and nothing
                 # else, and the page decides its mode before it signs in.
-                self._send(200, b'{"sync":1}')
+                # As an online board, it names the digests the loader checks.
+                got = dist_pack() if loader_twin else None
+                self._send(200, json.dumps(
+                    {"sync": 1, "page": got[1], "pack": got[2], "local": 0}).encode()
+                    if got else b'{"sync":1}')
+                return
+            if serve_loader(self, path):
                 return
             if path == "/carts.json":
                 # The board's own packer, over a plain directory -- one body,
@@ -467,10 +711,14 @@ else:
                 with official[1]:
                     self._send(200, official[0].answer().encode())
                 return
+            if path == "/wifi" and wifi is not None:
+                with wifi[1]:
+                    self._send(200, wifi[0].answer().encode())
+                return
             super().do_GET()          # the boot assets: never gated
 
         def do_POST(self):
-            if self._closing():
+            if self._closing() or self._away():
                 return
             path = self.path.split("?", 1)[0]
             if path == "/update":
@@ -503,6 +751,19 @@ else:
                     ok, msg = official[0].request(doc.get("action") or "",
                                                   doc.get("folder"), doc)
                     body = official[0].answer(ok, msg).encode()
+                self._send(200 if ok else 409, body)
+                return
+            if path == "/wifi" and wifi is not None:
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    doc = json.loads(self.rfile.read(n) or b"{}")
+                    doc.get("action")
+                except (ValueError, AttributeError):
+                    self._send(400, b'{"error":"bad json"}')
+                    return
+                with wifi[1]:
+                    ok, msg = wifi[0].request(doc)
+                    body = wifi[0].answer(ok, msg).encode()
                 self._send(200 if ok else 409, body)
                 return
             if path == "/auth":
@@ -572,6 +833,9 @@ if board_to is not None:
             return path == "/" or os.path.isfile(local)
 
         def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            if serve_pack(self, path) or serve_loader(self, path):
+                return
             if self._asset():
                 super().do_GET()
             else:
@@ -626,8 +890,12 @@ with server_class(("0.0.0.0", port), handler) as srv:
         note += " + a faked /update (%s)" % update_mode
     if official_dir:
         note += " + /official from %s" % official_dir
+    if wifi_file:
+        note += " + /wifi over %s" % wifi_file
     if one_link:
         note += " over one link at a time"
+    if loader_twin:
+        note += " + the loader at /"
     if board_to:
         note += " + the board at %s:%d" % board_to
     print("serving %s at http://127.0.0.1:%d/%s" % (root, port, note))

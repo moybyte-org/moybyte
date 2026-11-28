@@ -35,12 +35,17 @@
 #     emscripten_scan_registers dependency -> NO -s ASYNCIFY (it instruments every
 #     wasm function; dropping it halves the .wasm and speeds the whole VM).
 #   - no periodic mp_js_hook (node REPL Ctrl-C plumbing; costs a call / 10 VM ops).
+#   - the boards' object model: REPR_C over wasm32's 32-bit word, single
+#     floats, so a page's Python computes a lockstep match as a board's does.
 # Port patches applied idempotently below (upstream MicroPython vs emscripten 6.x):
 #   - Makefile: two -Wno-* (new clang warnings tripping -Werror) + -Os on the
 #     LINK step (emcc defaults the JS glue to -O0 + ASSERTIONS, and the
 #     assertions abort on the port's own patterns).
 #   - library.js: mp_hal_get_interrupt_char ccall passed 1 arg to a 0-arg C
 #     function (node-only path; assertions abort).
+#   - mpconfigport.h: its double float width under #ifndef, so the variant's
+#     singles stand; proxy_c.c widens a float to the double it stores, and
+#     modtime.c's time.time() is whole seconds, an int, as on every board.
 #   - py/obj.h: an equal-length slice store moves no tail
 #     (tools/patch_slice_store.py, the VM patch every board takes).
 #   - py/map.c: a hash map grows at three quarters full
@@ -145,10 +150,46 @@ good = '"mp_hal_get_interrupt_char",\n                "number",\n               
 if bad in src:
     open(p, "w").write(src.replace(bad, good))
 PYEOF
+  # Two port lines that assume double floats (the variant's are the boards'
+  # singles): the JS proxy's float, widened to the double it stores, and
+  # time.time(), which counts whole seconds as an int as every board's does --
+  # a REPR_C float cannot hold today's Unix seconds to the minute.
+  "${PY}" - "${PORT_DIR}" <<'PYEOF'
+import sys
+port = sys.argv[1]
+for name, old, new in (
+    ("proxy_c.c", "*(double *)&out[1] = mp_obj_get_float(obj);",
+     "*(double *)&out[1] = mp_obj_get_float_to_d(obj);"),
+    ("modtime.c", "// Returns the number of seconds, as a float, since the Epoch.\n"
+     "static mp_obj_t mp_time_time_get(void) {\n"
+     "    return mp_obj_new_float((mp_float_t)mp_hal_time_ms() / 1000);",
+     "// Returns the number of whole seconds since the Epoch.\n"
+     "static mp_obj_t mp_time_time_get(void) {\n"
+     "    return mp_obj_new_int_from_ull(mp_hal_time_ms() / 1000);"),
+):
+    p = port + "/" + name
+    src = open(p).read()
+    if new in src:
+        continue
+    if src.count(old) != 1:
+        sys.exit("!! %s changed shape: the single-float patch did not apply" % name)
+    open(p, "w").write(src.replace(old, new))
+PYEOF
   # The VM patch every board takes: an equal-length slice store moves no tail.
   "${PY}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}"
   # A hash map grows at three quarters full, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}"
+  # The port's float width yields to the variant's (variant/mpconfigvariant.h:
+  # the boards' REPR_C singles). Guarded, so a port line that changed shape
+  # stops the build here, by name.
+  CFG="${PORT_DIR}/mpconfigport.h"
+  if ! grep -q 'moybyte: the variant decides' "${CFG}"; then
+    sed -i 's|^#define MICROPY_FLOAT_IMPL  *(MICROPY_FLOAT_IMPL_DOUBLE)$|#ifndef MICROPY_FLOAT_IMPL // moybyte: the variant decides\n&\n#endif|' "${CFG}"
+    grep -q 'moybyte: the variant decides' "${CFG}" || {
+      echo "!! float-width patch did not apply -- mpconfigport.h's MICROPY_FLOAT_IMPL line changed shape" >&2
+      exit 1
+    }
+  fi
 
   # The moybyte variant (canonical copy lives in variant/, re-staged every build).
   mkdir -p "${PORT_DIR}/variants/moybyte"
@@ -250,7 +291,10 @@ PYEOF
   # of the serving board's shell otherwise (moy_sh_link.h).
   # moy_media: the media service, the boards' decoder, pulled by the page's
   # mix; a URL's bytes are the page's fetch, fed by the face.
-  for m in moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_sh moy_media; do
+  # moy_uitree: the UI engine every console page draws through, as on every
+  # console board (its fragment opens moycore's Lua face too); a compiled
+  # app's pages reach it through moy_app's rows.
+  for m in moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_sh moy_media; do
     cp -r "${REPO_ROOT}/native/${m}" "${USERMODS_DIR}/${m}"
   done
 
@@ -306,7 +350,7 @@ mkdir -p "${STAGE_DIR}/modules"
 # answering rather than off the console actually binding one. A headless Zero
 # therefore had no update row at all. tests/test_staging_closure.py now derives
 # this list rather than trusting it.
-for _mod in web_boot web_canvas gpio_link update_link carts_link media_link web_p8 web_vfs; do
+for _mod in web_boot web_canvas gpio_link update_link carts_link media_link page_link wifi_link offline_link web_p8 web_vfs; do
   cp "${SCRIPT_DIR}/${_mod}.py" "${STAGE_DIR}/modules/${_mod}.py"
 done
 
@@ -352,6 +396,37 @@ cp "${SCRIPT_DIR}/shims/zlib.py" "${STAGE_DIR}/modules/zlib.py"
 # way a board's freezes into its image, so the font bytes ride the baked,
 # compressed micropython.wasm and no page fetch carries them.
 "${PY}" "${REPO_ROOT}/tools/make_font.py" module "${SCRIPT_DIR}" "${STAGE_DIR}/modules/fonts_data.py"
+
+# uitree_pages.py: the console's pages compiled ahead of time for the C engine
+# (tools/uitree_compile.py --staged, the step every console board's build
+# takes, moybyte_stage_uitree_pages). The browser shows the desk as well as the
+# handheld, so it keeps the pages only a desk opens. It keeps each blob bare
+# (--bare): the wasm is served gzipped whole, which compresses the blobs
+# together smaller than each packed alone, and its size is the add-on's. A
+# host that cannot make the compiler's library leaves the file out (every
+# page then builds in the browser), except under CI, where that is a failure.
+UITREE_ARGS=(--staged "${STAGE_DIR}/modules" --bare)
+if [ -n "${CI:-}" ] || [ "${MOYBYTE_REQUIRE_UITREE_PAGES:-0}" = "1" ]; then
+  UITREE_ARGS+=(--require)
+fi
+UITREE_RC=0
+"${PY}" "${REPO_ROOT}/tools/uitree_compile.py" "${UITREE_ARGS[@]}" || UITREE_RC=$?
+if [ "${UITREE_RC}" -ne 0 ] && { [ "${UITREE_RC}" -ne 3 ] || [ "${#UITREE_ARGS[@]}" -gt 3 ]; }; then
+  exit 1
+fi
+
+# uitree_lua.py: the UI tree API's Lua layer (tools/uitree_lua_freeze.py, the
+# step every console board's build takes, moybyte_stage_uitree_lua), which a
+# Lua app that declares `moybyte.uitree` runs ahead of its own scripts. The
+# browser's keeps it as text (--text): the gzip the wasm is served in
+# compresses it smaller than a board's small deflate window does.
+"${PY}" "${REPO_ROOT}/tools/uitree_lua_freeze.py" "${STAGE_DIR}/modules" --text
+
+# release_keys.py: the release's public signing keys (device/moy_ota.py's
+# OTA_PUBLIC_KEYS, the ones every board trusts), baked in so the site's player
+# checks the signature of the release index it lists official carts from
+# (web_boot sets them as cart_index.INDEX_KEYS).
+"${PY}" "${REPO_ROOT}/tools/ota_sign.py" keys-module "${STAGE_DIR}/modules/release_keys.py"
 
 # ---------------------------------------------------------------------------
 # 3. The cart bundle: the runner's shelf roster packed as one JSON
@@ -449,7 +524,7 @@ if [ "${STAGE_ONLY}" = "0" ]; then
 # GENERATED by web_runner/build.sh -- freezes the staged console (see stage/).
 freeze("${FROZEN_DIR}", opt=3)
 EOF
-  echo "== building MicroPython webassembly (moybyte variant + moy_lua/moy_audio/moy_gfx/moycore/moy_png/moy_wasm_web, frozen console)"
+  echo "== building MicroPython webassembly (moybyte variant + moy_lua/moy_audio/moy_gfx/moycore/moy_png/moy_uitree/moy_wasm_web, frozen console)"
   # shellcheck disable=SC1091
   source "${EMSDK_DIR}/emsdk_env.sh" >/dev/null 2>&1
   make -C "${MPY_DIR}/mpy-cross" -j"$(nproc)" >/dev/null
@@ -511,6 +586,10 @@ cp "${STAGE_DIR}/carts.json" "${STAGE_DIR}/index.html" "${DIST_DIR}/"
 sed "s|\"./moy_store.mjs\"|\"./moy_store.mjs?v=${MOY_BUILD}\"|" \
   "${SCRIPT_DIR}/worker.js" > "${DIST_DIR}/worker.js"
 cp "${SCRIPT_DIR}/moy_store.mjs" "${DIST_DIR}/"
+# The home-screen app's manifest and icons (tools/web_app.py), which the
+# page's head names: an iPhone's full screen is the page saved to its Home
+# Screen.
+"${PY}" "${REPO_ROOT}/tools/web_app.py" "${DIST_DIR}"
 # The two worker modules ship WITHOUT THEIR COMMENTS. They ride every board
 # image, and the prose in them is most of their bytes (worker.js gzips to
 # under half without it): the source is where it is read. emsdk's own terser
@@ -573,7 +652,8 @@ fi
 # per-file compare stays meaningful. It fails when the `zopfli` package is
 # missing (pyproject.toml's dev extra), and does NOT fall back to gzip.
 GZ_FILES=()
-for f in index.html worker.js moy_store.mjs micropython.mjs micropython.wasm; do
+for f in index.html worker.js moy_store.mjs micropython.mjs micropython.wasm \
+         manifest.webmanifest icon-180.png icon-192.png icon-512.png; do
   if [ -f "${DIST_DIR}/${f}" ]; then GZ_FILES+=("${DIST_DIR}/${f}"); fi
 done
 "${PY}" "${REPO_ROOT}/tools/zopfli_gz.py" --cache "${BUILD_DIR}/gz" "${GZ_FILES[@]}"

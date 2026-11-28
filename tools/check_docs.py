@@ -87,7 +87,7 @@ PATH_RE = re.compile(
 # bare `.c`/`.h` is almost always upstream MicroPython or ESP-IDF, which lives
 # in the untracked .build/ clones and cannot be resolved here.
 # Generated at build time -- real on a built tree, absent in a clean checkout.
-GENERATED_RE = re.compile(r"^(_ota_build|carts_data|app_decls|fonts_data)\.py$")
+GENERATED_RE = re.compile(r"^(_ota_build|carts_data|app_decls|fonts_data|uitree_lua)\.py$")
 
 # "deleted", "removed", "gone"... -- the vocabulary of a removal note.
 BURIED_RE = re.compile(
@@ -104,7 +104,7 @@ BARE_RE = re.compile(
 ROOTS = ("", "native", "firmware/lilygo_t_deck_plus_mainline",
          "firmware/esp32_p4_wifi6_touch_lcd_7b", "firmware/web_runner",
          "firmware/seeed_xiao_esp32s3_zero", "firmware/guition_jc3248w535",
-         "firmware/guition_jc8012p4a1c", "docs/history")
+         "firmware/guition_jc8012p4a1c", "firmware/m5stack_cores3_se", "docs/history")
 
 # Paths that are deliberately not in this repo. Each is a fact about the world,
 # not a reference we can resolve -- and each is documented where it appears.

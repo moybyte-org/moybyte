@@ -28,6 +28,16 @@ editor cores).
 import ui_draw as _ui_draw
 
 
+def _strip_tap(ws):
+    """A modal's pointer: the game pointer's tap and hold cleared, so a
+    cart under it never sees the press. A pointer with neither stays the
+    object it is: the router keeps its idle publish from frame to frame,
+    and a new tuple there would make it publish afresh every frame."""
+    gp = ws.input.game_pointer
+    if gp is not None and (gp[2] or (len(gp) > 3 and gp[3])):
+        ws.input.game_pointer = (gp[0], gp[1], False, False)
+
+
 class Layer:
     """One composited surface of the console (docs/history/shell_layers_refactor_v1.md): it
     owns its own pixels, input, state, and constants, and plugs into Workstation's
@@ -46,9 +56,10 @@ class Layer:
     The INPUT PROTOCOL is what the console's input policy asks of the surface
     that holds the keys (runtime/shell/input_policy.py), each verb defaulted
     here: `ui_host` (the AppHost its pages draw through, which answers the
-    toolkit's half: a focused field types, Mic and back cancel its edit, back
+    toolkit's half: a field's open edit types, Mic and back cancel it, back
     dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
-    page step, after the toolkit's), `close` (leaving it, by any route),
+    page step, after the toolkit's), `paste` (a paste from outside the
+    console taken whole), `close` (leaving it, by any route),
     `page_title` and `ball_steps`. `B_BACK`: its B is the host's back, as
     every app's is; a surface whose B is a button of its own leaves it
     False. `ESC_LEAVES`: Esc on its first page leaves it. `KEYS_IDLE`: a
@@ -93,16 +104,29 @@ class Layer:
         """The AppHost the surface's page draws through, or None."""
         return None
 
+    def page_host(self):
+        """The AppHost whose frame holds the surface's page: what names its
+        bar (`page_ctx`) and the field it types into (`typing`, `cancel`).
+        Its `ui_host()` by default; a uitree App answers its engine's, whose
+        Back stays the engine's own (`ui_host` is what the input policy's
+        Back steps the toolkit of)."""
+        return self.ui_host()
+
+    def page_ctx(self):
+        """The ui context whose top page names the surface's bar, or None."""
+        h = self.page_host()
+        return None if h is None else h.ctx
+
     def typing(self):
         """Whether the surface takes typed bytes: by default, a field focused
         on its page (`ui_draw.app_typing`)."""
-        h = self.ui_host()
+        h = self.page_host()
         return h is not None and _ui_draw.app_typing(h.ctx)
 
     def cancel(self):
         """The host's cancel (the T-Deck's Mic) inside the surface: True where
         it took it. By default a focused field's edit gives its draft back."""
-        h = self.ui_host()
+        h = self.page_host()
         if h is not None and _ui_draw.app_cancel(h.ctx, True):
             h.owed = True
             return True
@@ -116,6 +140,13 @@ class Layer:
 
     def has_page(self):
         """Whether a page of its own is open, which `back` steps out of."""
+        return False
+
+    def paste(self, text):
+        """A paste from outside the console (a browser page's clipboard),
+        taken whole: True where the surface typed it. By default False, and
+        the host presses the console's Paste, which a field and an editor
+        take from the clipboard."""
         return False
 
     def close(self):
@@ -307,6 +338,13 @@ class _UpdateLayer(Layer):
         self.ws.update_ui._update_pointer(px, py, click)
         return True
 
+    def back(self):
+        """Esc (`InputPolicy.back`) is its page's back, as B, on every
+        tier: back to Settings, the install dropped; past the point of no
+        return it stays (update_ui's `leave`)."""
+        self.ws.update_ui._page().role("back")
+        return True
+
 
 class _WebConsoleLayer(Layer):
     """The WEB CONSOLE connection screen (#197): the glass while wasm mode is on.
@@ -323,7 +361,10 @@ class _WebConsoleLayer(Layer):
     def draw(self, dt):
         ws = self.ws
         lay = ws.layout
-        ws.web.ui.draw((lay.cx, lay.cy, lay.cw, lay.ch))
+        ws.web.ui.draw((lay.cx, lay.cy, lay.cw, lay.ch), dt)
+
+    def close(self):
+        self.ws.web.ui.close()
 
     def handle_input(self, i):
         return self.ws.web.ui.handle_input(i)
@@ -334,13 +375,14 @@ class _WebConsoleLayer(Layer):
 
 class _MapLayer(Layer):
     """The map/tilemap editor (#32), SYSTEM-domain responsive (#39 step 3): the
-    handheld's Map page, or a desk pane's view (`map_editor_ui.py`). Tap = paint
-    one cell, drag = pan (#37); the d-pad pans the window.
+    Map page (`editor_map.py`, hosted by `map_editor_ui.MapEditorUI`), the
+    handheld's tab or a desk pane's view. Tap = paint one cell, drag = pan
+    (#37); the arrows pan the view.
 
     The frame draws the "menu" strip over it (`bar_layer.STRIP_OF`), the
     Editor's lent top-bar zone (the tab ladder + PLAY); handle_pointer routes a
-    tap through ws.bar_layer.handle_bar_tap("menu", ...) FIRST, before the map
-    click/pan."""
+    tap through ws.bar_layer.handle_bar_tap("menu", ...) FIRST, before the
+    page's."""
 
     id = "map"
     domain = "system"
@@ -351,14 +393,14 @@ class _MapLayer(Layer):
     def draw(self, dt):
         ws = self.ws
         ws.reset_canvas_state()          # game-canvas hygiene (degradation shares it)
-        ws.map_ui._draw_map()
+        ws.map_ui.draw(dt)
 
     def at_top(self):
         """Up goes on to the bar from the map's top row (InputRouter._bar_keys)."""
         return self.ws.map_ui.at_top()
 
     def handle_input(self, i):
-        self.ws.map_ui._map_input()
+        self.ws.map_ui.handle_input(i)
         return True
 
     def handle_pointer(self, px, py, click):
@@ -367,28 +409,21 @@ class _MapLayer(Layer):
         # native size, so it hit-tests the raw pointer -- no _game_xy translation.
         if click and ws.bar_layer.handle_bar_tap("menu", px, py):
             return True         # the Editor's lent zone (Stage 4) claimed the tap
-        if ws.map_ui.layout.verbs:
-            if ws.map_ui.pointer(px, py, click, ws.pointer.down):
-                ws.mark_dirty()
-        elif click:
-            ws.map_ui._map_click(px, py)
-        elif ws.pointer.down:
-            ws.map_ui._map_pan_drag(px, py)
-        else:
-            ws.map_ui._map_release(px, py)
+        ws.map_ui.handle_pointer(px, py, click)
         return True
 
 
 class _SceneLayer(Layer):
     """The scene placement editor (#85 Stage 2), SYSTEM-domain responsive (#39):
-    the handheld's Scene page, or a desk pane's world view
-    (scene_editor_ui.SceneEditorUI). Tap = place/select, drag = move an actor or
-    pan the world (the map editor's gesture grammar).
+    the Scene page (`editor_scene.py`, hosted by
+    `scene_editor_ui.SceneEditorUI`), the handheld's tab or a desk pane's
+    world view. Tap = pick or place, drag = move an actor or pan the world
+    (the map editor's gesture grammar).
 
     The frame draws the "menu" strip over it (`bar_layer.STRIP_OF`), the
     Editor's lent top-bar zone (the tab ladder + PLAY, no SAVE -- #111);
     handle_pointer routes a tap through ws.bar_layer.handle_bar_tap("menu", ...)
-    FIRST, before the placement click/pan -- the exact _MapLayer shape."""
+    FIRST, before the page's -- the exact _MapLayer shape."""
 
     id = "scene"
     domain = "system"
@@ -396,26 +431,32 @@ class _SceneLayer(Layer):
         """The trackball points at the placements."""
         return False
 
-    def ui_host(self):
-        """The handheld page's context, where its tag popover's field types."""
-        page = self.ws.scene_ui._page
-        return page.host if page is not None else None
+    def typing(self):
+        """A tag's popover types."""
+        return self.ws.scene_ui.popover()
 
-    def back(self):
-        """The tag popover closes."""
-        page = self.ws.scene_ui._page
-        if page is None or page.pop is None:
+    def cancel(self):
+        """Mic, Esc or B in a tag's popover: it closes."""
+        su = self.ws.scene_ui
+        if not su.popover():
             return False
-        page.close()
+        su.close_pop()
         return True
+
+    back = cancel
 
     def draw(self, dt):
         ws = self.ws
         ws.reset_canvas_state()          # game-canvas hygiene (degradation shares it)
-        ws.scene_ui._draw_scene()
+        ws.scene_ui.draw(dt)
+
+    def at_top(self):
+        """Up goes on to the bar from the world's top, nothing picked
+        (InputRouter._bar_keys)."""
+        return self.ws.scene_ui.at_top()
 
     def handle_input(self, i):
-        self.ws.scene_ui._scene_input()
+        self.ws.scene_ui.handle_input(i)
         return True
 
     def handle_pointer(self, px, py, click):
@@ -424,15 +465,7 @@ class _SceneLayer(Layer):
         # size, so it hit-tests the raw pointer -- no _game_xy translation.
         if click and ws.bar_layer.handle_bar_tap("menu", px, py):
             return True         # the Editor's lent zone (Stage 4) claimed the tap
-        if ws.scene_ui.layout.verbs:
-            if ws.scene_ui.pointer(px, py, click, ws.pointer.down):
-                ws.mark_dirty()
-        elif click:
-            ws.scene_ui._scene_click(px, py)
-        elif ws.pointer.down:
-            ws.scene_ui._scene_drag(px, py)
-        else:
-            ws.scene_ui._scene_release(px, py)
+        ws.scene_ui.handle_pointer(px, py, click)
         return True
 
 
@@ -495,7 +528,10 @@ class _PauseLayer(Layer):
     """The pause menu's layer (docs/history/look_2026-10.md step 25a): its card over
     the frozen game, drawn on the system canvas; it takes every key and tap
     while it shows, and clears the game pointer's tap so the held cart never
-    sees one."""
+    sees one. A popover the bar opened over it (the system menu, the control
+    center) is the topmost surface: it draws above the card (`PauseMenu._draw`)
+    and its layer, under this one, takes the keys and taps while it is open,
+    so B closes it and the card stays."""
 
     id = "pause"
     domain = "system"
@@ -509,14 +545,17 @@ class _PauseLayer(Layer):
             full(True)
 
     def handle_input(self, i):
+        if self.ws.sysmenu.open:
+            return False
         self.ws.pause.handle_input(i)
         return True
 
     def handle_pointer(self, px, py, click):
         ws = self.ws
+        if ws.sysmenu.open:
+            return False
         ws.pause.handle_pointer(px, py, click)
-        gp = ws.input.game_pointer
-        ws.input.game_pointer = (gp[0], gp[1], False, False)
+        _strip_tap(ws)
         return True
 
 
@@ -539,8 +578,7 @@ class _ConfirmLayer(Layer):
     def handle_pointer(self, px, py, click):
         ws = self.ws
         ws.confirm.handle_pointer(px, py, click)
-        gp = ws.input.game_pointer
-        ws.input.game_pointer = (gp[0], gp[1], False, False)
+        _strip_tap(ws)
         return True
 
 
@@ -571,13 +609,13 @@ class _SysMenuLayer(Layer):
         else:
             self.ws.menu_ui.draw_full(dt)   # a full frame: dim the content first
 
-    def _comp(self, fn, *args):
-        """Run a component's handler: a change inside the panel is the
-        popover's (whatever dirty mark the handler left), one outside it
-        marks the frame."""
+    def _comp(self, was, got):
+        """A component's handler ran, the frame's dirty mark `was` before
+        it, answering `got`: a change inside the panel is the popover's
+        (whatever dirty mark the handler left), one outside it marks the
+        frame. Its callers read the mark and run the handler in its
+        arguments: no bound method or argument tuple a frame."""
         ws = self.ws
-        was = ws.frame_state.dirty
-        got = fn(*args)
         if got == "global":
             ws.mark_dirty()
         elif got == "local":
@@ -589,13 +627,13 @@ class _SysMenuLayer(Layer):
         m = ws.sysmenu
         comp = m.comp
         if comp is not None and comp.typing():
-            self._comp(comp.handle_input, i)
+            self._comp(ws.frame_state.dirty, comp.handle_input(i))
         elif (i.pressed("b") or i.pressed("stop") or i.pressed("home")
               or i.last_key == 27):
             m.close()
             ws.popover_touch()
         elif comp is not None:
-            self._comp(comp.handle_input, i)
+            self._comp(ws.frame_state.dirty, comp.handle_input(i))
         elif i.steps("up"):
             m.move(-1)
             ws.popover_touch()
@@ -610,13 +648,16 @@ class _SysMenuLayer(Layer):
 
     def handle_pointer(self, px, py, click):
         ws = self.ws
-        if click:
-            m = ws.sysmenu
+        m = ws.sysmenu
+        if not click:
+            if m.comp is None:
+                ws.menu_ui.point(px, py, False)   # a finger's drag scrolls the rows
+        else:
             comp = m.comp
             if comp is not None:
                 r = m.panel_rect()
                 if px >= r[0] and py >= r[1] and px < r[0] + r[2] and py < r[1] + r[3]:
-                    self._comp(comp.click, px, py, r)
+                    self._comp(ws.frame_state.dirty, comp.click(px, py, r))
                 else:
                     m.close()             # outside dismisses
                     ws.popover_touch()
@@ -624,43 +665,33 @@ class _SysMenuLayer(Layer):
                     if c[0] <= px < c[0] + c[2] and c[1] <= py < c[1] + c[3]:
                         ws.ach_ui._tap_clock()    # the clock's egg counts the tap that closes it
             else:
-                hit = ws.menu_ui.look_hit(px, py)
-                if hit is None:
-                    m.close()             # outside dismisses
-                elif hit >= 0:
-                    m.sel = hit           # a row: move+select
-                    m.activate()
-                    ws.mark_dirty()
-                ws.popover_touch()
-        gp = ws.input.game_pointer
-        ws.input.game_pointer = (gp[0], gp[1], False, False)
+                ws.menu_ui.point(px, py, click)   # a row runs, outside dismisses
+        _strip_tap(ws)
         return True
 
 
 class _AboutLayer(Layer):
-    """About's card (shell_cards.AboutCard) over the washed content: its rows
-    take the keys and taps; Esc, B or a tap outside closes it. Modal --
-    always consumes + clears the game pointer's tap."""
+    """About's card (shell_cards.AboutCard, about_ui's page) over the washed
+    content: its rows take the keys and taps; Esc, B or a press outside
+    closes it. Modal -- always consumes + clears the game pointer's tap."""
 
     id = "about"
     domain = "system"
 
     def draw(self, dt):
         self.ws.menu_ui.scrim()
-        self.ws.menu_ui._draw_about()
+        self.ws.menu_ui.about.draw()
 
     def handle_input(self, i):
         card = self.ws.menu_ui.about
         if i.pressed("b") or i.pressed("stop"):
             card.close()
-        elif card.host.keys(i):
-            self.ws.mark_dirty()
+        else:
+            card.keys(i)
         return True
 
     def handle_pointer(self, px, py, click):
         ws = self.ws
-        if ws.menu_ui.about.host.point(px, py, click, bool(getattr(ws.pointer, "down", False))):
-            ws.mark_dirty()
-        gp = ws.input.game_pointer
-        ws.input.game_pointer = (gp[0], gp[1], False, False)
+        ws.menu_ui.about.point(px, py, click)
+        _strip_tap(ws)
         return True

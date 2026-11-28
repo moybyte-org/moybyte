@@ -1,0 +1,58 @@
+{
+ "surface": "tasks",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "bb7e2ad7b",
+ "script": [
+  "k:down",
+  "k:up",
+  "k:up",
+  "k:right",
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:a",
+  "f:2"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "33da6d94ccd9dae5e258345d5954748e1f645e1cdea9144be863fce0ea1b2d52"
+  ],
+  [
+   "k:down",
+   "41b1fed92e0a7fcd781de517199d578c7e81e48beb6a892caf3d8493c8358981"
+  ],
+  [
+   "k:up",
+   "33da6d94ccd9dae5e258345d5954748e1f645e1cdea9144be863fce0ea1b2d52"
+  ],
+  [
+   "k:up",
+   "cfd26dc757c4ba5c9a0bc72349319c8a7a80ba5e6fa0e546fdcbe3befff75ca7"
+  ],
+  [
+   "k:right",
+   "2d0e2b201e91c43a64a4e5f03292fadfbe78c548085ab2d58b0b2a48394a3481"
+  ],
+  [
+   "k:down",
+   "5e69dff0ca7d8be889639d17a9d6c249794df61a918f59e6279f25411495d219"
+  ],
+  [
+   "k:down",
+   "4e9088bfb1b92af4b06bfd456267a2db7176f886b882ea981cf2730d914875bc"
+  ],
+  [
+   "k:down",
+   "8607990c595eee2f161c197ebe426e4f4b5fbd9dc5d9e4b67866cf7676dbc2c3"
+  ],
+  [
+   "k:a",
+   "65cafe02a44a02da93eeee87f4d273407795fe1af63aa40db30909204f4061a0"
+  ],
+  [
+   "f:2",
+   "65cafe02a44a02da93eeee87f4d273407795fe1af63aa40db30909204f4061a0"
+  ]
+ ]
+}

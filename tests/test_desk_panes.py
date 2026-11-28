@@ -50,6 +50,10 @@ def _desk(path, cart, key, tab, ships, window=False):
     ws.open_in_editor(shelf_cart(ws, cart))
     drv = host_app.ConsoleDriver(ws)
     for _ in range(3):
+        # each frame drawn: the ring's other buffers hold the desk as it was
+        # before the switch below, its full-screen row among it, which a pane's
+        # frame must not paint over itself (wm_paint's buffer path)
+        ws.mark_dirty()
         drv.frame(DT)
     if window:
         # a window short of the glass: the WM asks HELD in the root's layout,
@@ -64,7 +68,7 @@ def _desk(path, cart, key, tab, ships, window=False):
     ws.editor_app.set_tab(tab)
     ws.pointer.visible = False
     if not ships:
-        d._split_frame = lambda dt, got, own: False
+        d._split_frame = lambda dt, own: False
     return ws, drv
 
 
@@ -116,6 +120,7 @@ class Pair:
             root._comp.last = shot
             root._buf[:] = (self.held[-self.bufs] if len(self.held) > self.bufs
                             else self.held[0])
+        del self.held[:-self.bufs]
 
     def both(self, verb, *args):
         getattr(self.da, verb)(*args)
@@ -183,8 +188,8 @@ def test_a_drag_in_a_pane_draws_as_a_whole_draw_does(tmp_path, surface, bufs):
 @pytest.mark.parametrize("window", (False, True), ids=("full", "window"))
 @pytest.mark.parametrize("bufs", (1, 2, 3))
 def test_a_cards_value_shows_its_undo_step_in_the_frame_that_sets_it(tmp_path, bufs, window):
-    """A card's value is set by the Settings page's own draw, an undo step
-    the Editor's strip shows: the frame the pane draws alone shows the
+    """A card's value is set as the Config page draws, an undo step the
+    Editor's strip shows: the frame the pane draws alone shows the
     strip's Undo as a whole draw does, and every value after it too."""
     p = Pair(tmp_path, "cards values", bufs, window)
     hist = p.a.run.project.config_hist
@@ -194,7 +199,7 @@ def test_a_cards_value_shows_its_undo_step_in_the_frame_that_sets_it(tmp_path, b
     p.key(mi.KEY_DOWN)
     p.key(mi.KEY_LEFT, 2)                       # the fall speed
     p.key(mi.KEY_DOWN)
-    p.key(mi.KEY_RIGHT)                         # the catcher's picture
+    p.key(13)                                   # the catcher's picture, stepped
     assert p.a.run.project.config == p.b.run.project.config
     assert p.a.run.project.config["basket"] == 1
     assert sum(p.own) >= len(p.own) // 2, p.own
@@ -218,7 +223,7 @@ def test_an_edit_in_the_blocks_pane_reaches_the_made_code(tmp_path, bufs):
     p = Pair(tmp_path, "blocks", bufs)
     p.key(mi.KEY_DOWN, 2)
     for ws in (p.a, p.b):
-        ws.block_ui.page().act("down")
+        ws.block_ui.act("down")
         ws.mark_dirty()
     p.frame()
     p.frame()

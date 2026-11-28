@@ -142,6 +142,63 @@ def test_toast_renders(tmp_path):
     assert probe.distinct_pixels_in(drv.rgb888(), 3) > 4        # not a blank frame
 
 
+def test_the_badge_banner_stands_at_the_foot_over_the_hints(tmp_path):
+    """The unlock banner is an achievement's (#270): at the foot of the
+    glass, over the hint strip where the input has keys, and down to a gap
+    over the content's foot under touch alone."""
+    from runtime import console_notices, ui_draw
+    was = ui_draw.input_kind()
+    try:
+        for kind in ("keys", "touch"):
+            ws = _ws(tmp_path / kind)
+            drv = host_app.ConsoleDriver(ws)
+            ui_draw.input_kind(kind)
+            ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+            drv.frame(1 / 30)
+            card = ws.notices._cards[console_notices.UNLOCK]
+            lay = ws.layout
+            foot = lay.cy + lay.ch - 6 * lay.fs
+            if kind == "keys":
+                foot -= ui_draw.metrics("value_row")[console_notices._VR_HINTS] * lay.fs
+            assert card is not None and card[1] + card[3] == foot, (kind, card, foot)
+            assert card[1] > ws.sys_canvas.h // 2
+    finally:
+        ui_draw.input_kind(was)
+
+
+def _count_line(ws, drv):
+    """The page's count row as a frame drawn now reads it."""
+    from ui_said import said
+    with said() as got:
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    rows = [e[1] for e in got if e[0] == "progress"]
+    assert len(rows) == 1, got
+    return rows[0]
+
+
+def test_the_count_line_says_none_some_and_all(tmp_path):
+    """The count row's words: none found, some, every one."""
+    import achievements_ui
+    ws = _ws(tmp_path)
+    drv = host_app.ConsoleDriver(ws)
+    ws.ach.seed({})
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("achievements")
+    drv.frame(1 / 30)
+    page = sl.achievements
+    assert _count_line(ws, drv) == "None found yet"
+    s = achievements_ui.s
+
+    def every():
+        s.found, s.none, s.every = s.total, False, True
+    page.page.run(every, action="every")
+    import uitree
+    uitree.commit(page.page)            # a handler's writes reach the page at its commit
+    assert _count_line(ws, drv) == "All 15 found!"
+
+
 def test_the_achievements_page_opens_from_about(tmp_path):
     """About's Achievements row says the count and opens the page, a page
     of Settings: its cards by game, the console's own first, a secret named
@@ -152,26 +209,33 @@ def test_the_achievements_page_opens_from_about(tmp_path):
     ws.ach.seed({"first_open": 20261012})
     ws.open_settings()
     sl = ws.settings_layer
-    sl._want = "Achievements"
+    sl._want = "achievements"
     ws.mark_dirty()
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    _tap(drv, sl._host.box("Achievements"))
+    _tap(drv, sl._host.box("achievements"))
     drv.frame(1 / 30)
     assert sl.page == "achievements" and sl.page_title() == "Achievements"
     drv.frame(1 / 30)
     page = sl.achievements
-    titles = {c.title for _cap, rows in page._groups for _g, _o, cards in rows for c in cards}
+    rows = page.page.s._v["badges"]
+    titles = {r._f["title"] for r in rows}
     assert "First Steps" in titles and "Secret" in titles and "Secret Coder" not in titles
-    assert [g[0] for g in page._groups] == ["Moybyte", "Harpoon Pop"]
-    assert page._head == "1 of 15 found"
-    assert sl._ach_words == "1 of 15"
-    page._focus = "Badge system first_open"
+    groups = []
+    for r in rows:
+        if r._f["group"] not in groups:
+            groups.append(r._f["group"])
+    assert groups == ["Moybyte", "Harpoon Pop"]
+    assert (page.page.s._v["found"], page.page.s._v["total"]) == (1, 15)
+    assert _count_line(ws, drv) == "1 of 15 found"
+    import settings_rows
+    assert settings_rows.s.ach_words == "1 of 15"
+    page.focus("system first_open")
     drv.frame(1 / 30)
     _press(drv, "a")
-    assert page.pop is not None and page._pop_lines[1] == "Found 12 October"
+    assert page.popover() is not None and page.popover()[3] == "Found 12 October"
     sl.back()
-    assert page.pop is None and sl.page == "achievements"
+    assert page.popover() is None and sl.page == "achievements"
     sl.back()
     assert sl.page is None
 
@@ -188,10 +252,10 @@ def test_a_goal_says_how_far(tmp_path):
     sl.open_page("achievements")
     ws.frame(1 / 30)
     page = sl.achievements
-    card = page._by_id["Badge system play_five"]
-    assert card.sub == "3 of 5" and card.goal == 5
-    page._open(card)
-    assert page._pop_lines == ("Play 5 carts", "3 of 5")
+    card = next(r._f for r in page.page.s._v["badges"] if r._f["id"] == "system play_five")
+    assert card["sub"] == "3 of 5" and card["goal"] == 5 and card["value"] == 3
+    page.open_badge("system play_five")
+    assert page.popover()[2:] == ("Play 5 carts", "3 of 5")
     ws.frame(1 / 30)
 
 
@@ -263,6 +327,7 @@ def test_eggs_do_not_block_normal_nav(tmp_path):
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     start = ws.launcher.sel
+    drv.frame(1 / 30)                        # (the home drawn: its row takes the keys)
     _press(drv, "right")                     # first key is "up", so this resets to 0
     assert ws.ach_ui._konami_pos == 0
     for _ in range(60):                      # the row glides, then settles
@@ -297,22 +362,21 @@ def test_a_settled_achievements_page_paints_nothing(tmp_path):
 def test_the_unlock_banner_over_a_game_sits_at_the_glass_top(tmp_path):
     """Over a fullscreen game, which has no bar, the banner's card stands at
     the glass's top centre; over the home, under the bar."""
-    from runtime import ui_draw
     ws = _ws(tmp_path)
     got = []
-    real = ui_draw.unlock
-    ui_draw.unlock = lambda cv, th, cx, y, *a, **k: got.append((cx, y)) or real(cv, th, cx, y, *a, **k)
+    real = ws.notices.paint_banner
+    ws.notices.paint_banner = lambda which, rect, *a: got.append(rect) or real(which, rect, *a)
     try:
         ws.ach.award("decorator")
         settle_badges(ws)
         ws.notices._draw_toast()
-        assert got[-1] == (ws.sys_canvas.w // 2, ws.layout.cy + 6)
+        assert got[-1][:3] == (0, ws.layout.cy + 6, ws.sys_canvas.w)
         ws.launcher.sel = [it.get("title") for it in ws.launcher.items].index("Star Catcher")
         ws.open()
         for _ in range(3):
             ws.frame(1 / 30)
         assert not ws.running_cart_shows_bar() and ws.wm.top_is_player()
         ws.notices._draw_toast()
-        assert got[-1] == (ws.sys_canvas.w // 2, 6)
+        assert got[-1][:3] == (0, 6, ws.sys_canvas.w)
     finally:
-        ui_draw.unlock = real
+        del ws.notices.paint_banner

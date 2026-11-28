@@ -43,10 +43,10 @@ except ImportError:  # pragma: no cover - host: the ctypes binding
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
-# PAINT surface (paint_layer.py) and the theme mode's two tabs (theme_editor.py)
+# PAINT surface (paint_layer.py) and the theme mode's Config tab (theme_editor.py)
 # are modules a start that never opens the Editor does not load.
 # Each is a Workstation property (`block_ui`, `map_ui`, `scene_ui`, `music_ui`,
-# `paint_layer`, `theme_config_layer`, `theme_sprites_layer`) that imports its
+# `paint_layer`, `theme_config_layer`) that imports its
 # module and builds the one
 # instance when something first reads it; `built(attr)` answers without
 # building. Each module stays the single source of its geometry constants; the
@@ -60,8 +60,7 @@ _LAZY_MODULES = {
     "map_editor_ui": ("MapEditorUI", "_MV_ZOOMS"),
     "scene_editor_ui": ("SceneEditorUI",),
     "music_editor_ui": ("MusicEditorUI",),
-    "paint_layer": ("PaintLayer", "_PG_X0", "_PG_Y0", "_PG_SPAN",
-                    "_SW_X0", "_SW_Y0", "_SW", "_SW_COLS"),
+    "paint_layer": ("PaintLayer",),
 }
 
 
@@ -104,10 +103,6 @@ def _build_theme_config_layer(ws):
     return _lazy_module("theme_editor").ConfigLayer(ws, NAMES)
 
 
-def _build_theme_sprites_layer(ws):
-    return _lazy_module("theme_editor").SpritesLayer(ws, NAMES)
-
-
 def _first_use(attr, build):
     """A Workstation property over `_<attr>`: built by `build(ws)` when first
     read, assignable like the attribute it replaces."""
@@ -131,6 +126,7 @@ def _first_use(attr, build):
 # (perf_sample/perf_breakdown/...) is the Workstation's, in console_perf.py (the
 # device diag's measurement contract). Same bare-or-package fallback as above.
 import iconsets as _iconsets
+import pointers as _pointers
 from perf_hud import PerfHud
 
 # The firmware-update (OTA) SCREEN's UI layer (#53): the
@@ -235,7 +231,8 @@ from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
 # tests reference as console._X are imported back here rather than
 # duplicated. NAMES is injected into the one BarLayer a Workstation builds
 # (circular-import dodge).
-from bar_layer import BarLayer, _BAR_ICON, _STATUS_H, glyph as _bar_glyph
+from bar_layer import BarLayer, _BAR_ICON, _STATUS_H
+import chrome_ops as _ch_ops
 
 # The Editor's Config tab ("Make it mine", #3/#15 -- see cards_layer.py). CART
 # STATE stays on Workstation: ws.run.project.config / ws.saves.apply; the tab's page mutates
@@ -319,12 +316,10 @@ _SYSMENU_LAYERS = ("sysmenu", "popover_over")
 NO_KEYBOARD_TEXT = "Pair a keyboard to type"
 
 import ui_draw as _ui_draw
-import ui as _uiv
 
 # The loading pill's icon by the kind of cart being opened (GAPS 51).
 _LOADING_ICON = {"game": "game", "app": "app", "tool": "app", "wallpaper": "wallpaper",
                  "theme": "palette"}
-_FLAT = {"flat": True}
 
 
 # Project (project.py): the open cart's DATA + commit_* verbs; its six data
@@ -338,6 +333,8 @@ from project import Project
 # a tool through the bar X; the #71 BACKSPACE pause is retired, do not
 # reintroduce it.
 from player import (Player, BAR_TYPES, SCRIPT_TYPE, _SIG_FPS)
+
+SCRIPT_ID = "script:%s/%s"       # a script's app id: its file kind and name (`run_script`)
 
 # The TEXT CONSOLE (text_console.py): the surface a `type: "script"` cart runs
 # on -- scrollback + prompt, drawn by the shell as the run's `_draw` so a
@@ -357,7 +354,7 @@ from editor_app import EditorApp
 # projects onto, and the MEMOIZED visible/draw stack (rebuilt only on push/pop
 # or overlay-gate change -- a static top-of-stack allocates no per-frame list).
 # ws._composite_game/game_xy/_viewport stay one-line forwards (tested surface).
-from wm import FullscreenStackWM
+from wm import FullscreenStackWM, bezel as _wm_bezel
 
 # The unified multiplayer input router (#65): PlayerRouter maps input SOURCES to
 # player SLOTS behind btn(name, player)/players(). Slot 0 is the local console
@@ -370,14 +367,13 @@ from players import PlayerRouter
 
 # The console's stateless base layer -- the MOY64 palette (NAMES), the
 # responsive Layout/CodeLayout geometry (#39), the themeable top-bar IconSheet slot map + art
-# (_ICON), the cursor sprite (CURSOR), and the small pure helpers
+# (_ICON), and the small pure helpers
 # (_clamp_scroll/_cursor_delta/_ticks_*/_err_text) -- lives in chrome.py.
 # Imported back so every bare reference below and every `console.X` a test
 # still makes resolves (`_in` is one of those: nothing here calls it). chrome.py is a leaf (it imports only editors/widgets +
 # surface geometry constants, none of which import back), so there is no cycle.
 # Same bare-or-package fallback as the surfaces above.
-from chrome import (_ticks_ms, _ticks_us, _ticks_diff, _err_text, CURSOR,
-                    RESIZE_CURSORS, NAMES, THEME_VARIANTS,
+from chrome import (_ticks_ms, _ticks_us, _ticks_diff, _err_text, NAMES, THEME_VARIANTS,
                     _CURSOR_BASE, _CURSOR_ACCEL, Layout, CodeLayout,
                     _ICON, chrome_scale_floor,
                     chrome_scale_choices, _cursor_delta,
@@ -404,7 +400,7 @@ from console_frame import FrameState
 from console_perf import PerfMeters, _ema
 from console_settings import SettingsToggles
 from console_saves import Saves
-from console_notices import Notices
+from console_notices import Notices, LOADING as _LOADING
 from console_intents import Intents
 from console_spine import Spine
 from moy_spine import AppRegistry, Returns
@@ -561,10 +557,12 @@ class Workstation:
     music_ui = _first_use("music_ui", _build_music_ui)
     paint_layer = _first_use("paint_layer", _build_paint_layer)
     theme_config_layer = _first_use("theme_config_layer", _build_theme_config_layer)
-    theme_sprites_layer = _first_use("theme_sprites_layer", _build_theme_sprites_layer)
     # The board's inputs as the hints know them (`use_inputs`): None until a
     # board declares them, and then the source names' kinds.
     input_kinds = None
+    # The windowed tier's class where the board has one (its boot names it
+    # before `place_tier`), else None: every tier stands full-screen.
+    windowed_wm = None
     # The battery's gauge (device/battery.py): None until a board that reads
     # one sets it.
     battery = None
@@ -573,6 +571,9 @@ class Workstation:
     pf_home = None                 # the home frame's split, under perf_capture (home_band)
     # A soft keyboard the board offers beside its inputs (the browser page's).
     soft_keyboard = False
+    # A panel light Brightness sets: False where there is none to set (the
+    # browser page), and the Brightness rows are not offered.
+    panel_light = True
     no_keyboard_text = NO_KEYBOARD_TEXT
 
     def __init__(self, comp, canvas, input, carts=None, sys_canvas=None,
@@ -616,16 +617,24 @@ class Workstation:
         self.panel_diagonal_in = panel_diagonal_in
         _panel = sys_canvas if sys_canvas is not None else canvas
         # The metric class the glass lays out on (layout_base.class_of): a
-        # declared glass of a desk's size is a desk, every other a handheld.
-        # One per process, as the bars are.
-        self.metric_class = _layout_base.class_of(panel_diagonal_in)
+        # declared glass of a desk's size that holds the desk at its font
+        # scale is a desk, every other a handheld. One per process, as the
+        # bars are: the boot's stored font scale settles it
+        # (`place_metric_class`) before the tier is installed over it.
+        self.panel_wh = (_panel.w, _panel.h)
+        self.metric_class = _layout_base.class_of(panel_diagonal_in, _panel.w, _panel.h,
+                                                  max(1, int(font_scale)))
         _layout_base.place_class(self.metric_class)
+        _layout_base.place_desk_glass(
+            _layout_base.class_of(panel_diagonal_in, _panel.w, _panel.h) == _layout_base.DESK)
         # The hints draw the desk keyboard's keys until the board declares its
         # inputs (`use_inputs`). One per process, as the metric class is.
         _ui_draw.input_kind("keys")
         # The glass's own canvas, and the half-size surface a `render.scale: 2`
         # desk theme draws on instead (`set_render_scale`); None at 1.
         self.glass = sys_canvas
+        self.glass_moving = False       # a resize in progress (`resize_glass`)
+        self._desk_held = False         # console mode a glass with no desk room holds
         self.render_scale = 1
         self._half = None
         self.chrome_floor = chrome_scale_floor(_panel.w, _panel.h,
@@ -682,9 +691,10 @@ class Workstation:
         # windowed_chrome is a PROPERTY (mode-aware): it is True only in the
         # windowed WM's DESKTOP mode -- see the property below the screen
         # projection.
-        # The bars start as the default's until the theme's layout resolves
-        # (Appearance.apply_layout): they are one per process, as the glass is.
-        _layout_base.place_bars(_layout_base.DEFAULT_BARS)
+        # The bars start as the default theme's on this tier until the
+        # theme's layout resolves (Appearance.apply_layout): they are one per
+        # process, as the glass is.
+        _layout_base.place_bars(self.look.boot_bars())
         self.layout = Layout(self.sys_canvas.w, self.sys_canvas.h,
                              self.look.effective_font_scale(),
                              self.look.effective_chrome_scale())
@@ -738,8 +748,10 @@ class Workstation:
         # The system clipboard (#132): the one buffer every editor writes
         # through (the code tab, a cart's editor handle), so copy in one app
         # pastes in another; the code tab's lane over a grant of its own.
-        # Console-side end-to-end -- works identically over the web
-        # transport, never touches a host OS clipboard (parity trap).
+        # Console-side end-to-end: the console reads no host's clipboard. A
+        # browser page meets it at its edge (firmware/web_runner/web_boot.py's
+        # `_paste` and `_clip_out`): the page's paste lands here, and a copy
+        # here goes on the browser's clipboard.
         self.clipboard = _moy_app.Clipboard(
             self.app_abi, self.app_abi.grant("editor", ("clipboard",)))
         # The console's Paste into an app's focused field reads it here, so
@@ -829,10 +841,20 @@ class Workstation:
         self.cart_keep = None
         self.cart_pick = None
         self.cart_home = None
-        # `cart_board`, on a page a console with no screen serves (a Zero):
-        # that console asked to install or remove its own release's official
-        # carts (firmware/web_runner/carts_link.BoardCarts), None everywhere else.
+        # `page`, the browser page around the console
+        # (firmware/web_runner/page_link.PageLink): what its rows ask the
+        # browser for (full screen, a file, a download) and the page's word
+        # back. None everywhere else.
+        self.page = None
+        # `cart_board`, on a page a console that answers /official serves:
+        # that console asked to install or remove carts in its own store
+        # (firmware/web_runner/carts_link.BoardCarts), None everywhere else.
         self.cart_board = None
+        # `console_offline`, on such a page whose console has no screen: its
+        # Works offline row, whether that console keeps its own copy of the
+        # browser console (firmware/web_runner/offline_link.ConsoleOffline).
+        # None everywhere else.
+        self.console_offline = None
         # The index this console's own release publishes beside its firmware
         # (the browser console add-on's, runtime/carts/web_addon.py), set by a
         # board (device/wire_links.py); Get Carts and `pkg` read it last.
@@ -858,7 +880,7 @@ class Workstation:
         # screen == "update" branches and from _activate_settings_action. The
         # transient screen state (_upd_phase/_upd_msg/_upd_bin/...) lives on it;
         # the queries + channel config above/below stay here.
-        self.update_ui = UpdateUI(self, NAMES, _err_text)
+        self.update_ui = UpdateUI(self, _err_text)
         # WASM MODE (#197): the pin, the paired url, the connection screen and
         # the parked flag, all on one object (web_console.py). The webhost above
         # stays a flat Workstation attribute -- the kernel loop's service upcall
@@ -1206,11 +1228,10 @@ class Workstation:
         self.cards_layer = CardsLayer(self, NAMES, _err_text)
         # The PAINT editor surface (#4/#30) over the cart sheet ("paint"). It reads
         # ws.paint / ws.sheet + dispatches SAVE/GET/PUT/CLOSE to ws. The theme mode's
-        # tabs ("theme_config", "theme_sprites") are runtime/editors/theme_editor.py's.
+        # tab ("theme_config") is runtime/editors/theme_editor.py's.
         self._paint_layer = None      # built at its first use
         self.built_editor_desk = None      # the desk Editor, at its first use on a desk
         self._theme_config_layer = None
-        self._theme_sprites_layer = None
         # The Settings app (#28/#39/#53): the aggregator screen. Owns its page of
         # rows and panels; reads ws config/system state + dispatches every
         # mutation to ws setters (it owns NO config).
@@ -1281,6 +1302,7 @@ class Workstation:
         self.confirm_layer = _ConfirmLayer(self)
         self.about_layer = _AboutLayer(self)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
+        self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
 
     def content_layer(self):
         """The active content layer, keyed by the back-stack top / menu_view (never the
@@ -1324,9 +1346,11 @@ class Workstation:
 
     def layer_of(self, key):
         """The content layer for router key `key`, None for none. The paint and
-        theme surfaces join the table at their first use."""
+        theme surfaces join the table at their first use; a declared system
+        app joins it when it is built (`Spine.built`), so an app that never
+        ran has none to draw, route to or close."""
         layer = self._content_layers.get(key)
-        if layer is None and key in ("paint", "theme_config", "theme_sprites"):
+        if layer is None and key in ("paint", "theme_config"):
             layer = self._content_layers[key] = getattr(self, key + "_layer")
         return layer
 
@@ -1363,6 +1387,172 @@ class Workstation:
         frame is doubled onto; the system canvas where the shell draws on the
         glass itself."""
         return self.glass if self.glass is not None else self.sys_canvas
+
+    def place_metric_class(self):
+        """The metric class for the font scale in force (`layout_base.class_of`
+        over the panel), the theme applied again where it moved: its faces,
+        bars and render scale are the class's. `place_tier` calls it, at the
+        boot once the stored font scale is applied and before the tier goes
+        in: the windowed tier stands only on a desk."""
+        cls = _layout_base.class_of(self.panel_diagonal_in, self.panel_wh[0], self.panel_wh[1],
+                                    self.look.effective_font_scale())
+        if cls == self.metric_class:
+            return
+        self.metric_class = cls
+        _layout_base.place_class(cls, self.render_scale)
+        self.chrome_scales = chrome_scale_choices(
+            self.panel_wh[0] // _layout_base.CLASSES[cls]["unit"], self.chrome_floor)
+        look = self.look
+        look.chrome_scale = look.valid_chrome_scale(look.chrome_scale)
+        look.set_theme(look.theme_name, persist=False)
+        self.relayout()
+
+    def desk_fits(self):
+        """Whether the windowed tier may stand here: a system canvas of its own
+        whose glass holds the desk at the font scale in force
+        (`layout_base.desk_room`), which `place_tier` asks."""
+        return (self.bound_sys_canvas is not None
+                and _layout_base.desk_room(self.panel_wh[0], self.panel_wh[1],
+                                           self.look.effective_font_scale()))
+
+    def tier_moved(self):
+        """Whether the font scale in force asks another tier than the one
+        standing: another metric class, or the windowed tier where the board
+        has one (`windowed_wm`) and the desk's fit moved (`place_tier`)."""
+        if _layout_base.class_of(self.panel_diagonal_in, self.panel_wh[0], self.panel_wh[1],
+                                 self.look.effective_font_scale()) != self.metric_class:
+            return True
+        if self.windowed_wm is None:
+            return False
+        if self.look.zoom is not None:
+            fits = self.desk_fits()
+            return (not getattr(self.wm, "has_desk", False)
+                    or (not fits and self.wm.mode != "console")
+                    or (fits and self._desk_held))
+        return self.desk_fits() != bool(getattr(self.wm, "has_desk", False))
+
+    def place_tier(self):
+        """Stand the tier the font scale in force asks for: its metric class
+        (`place_metric_class`) and, where the board has a windowed tier
+        (`windowed_wm`, the class its boot names), that tier where the desk
+        fits (`desk_fits`) and the full-screen stack elsewhere. The boot
+        calls it once the stored scale is applied; a frame calls it where a
+        relayout found the tier moved (`tier_moved`: a text size, a theme's
+        text floor), before it draws, so the frame after the change is
+        already the other tier's. The swap closes what stood above the home,
+        each surface persisted as the home key leaves it, and lands where a
+        boot at the scale lands; Settings, open where the change was made,
+        opens again on its Text size row."""
+        self.frame_state.tier_due = False
+        wm = self.wm
+        zoomed = self.look.zoom is not None
+        desk = self.windowed_wm is not None and (zoomed or self.desk_fits())
+        if desk == bool(getattr(wm, "has_desk", False)):
+            self.place_metric_class()
+            if zoomed and desk:
+                self._hold_desk()
+            return
+        sl = self.settings_layer
+        settings = wm.stack.has(sl.id)
+        glass = self.glass_canvas
+        if not desk:
+            if wm.mode == "console":
+                wm.leave_console()          # the parked windows back...
+            self.home.go_home()             # ...and closed with the rest, each persisted
+            wm.enter_console()              # the route at the home
+            wm.drop_windows()
+            self.set_render_scale(1)
+            glass.letterbox_composite = True
+            self.wm = FullscreenStackWM(self, wm.stack)
+            self.place_metric_class()
+        else:
+            if wm.stack.depth() > 1:
+                self.home.go_home()
+            self.place_metric_class()
+            # A windowed composite must NOT letterbox: `blit_game` puts a
+            # cart inside a WINDOW here, and the full-screen meaning of the
+            # same verb would paint black over the desk and every other
+            # window (DeviceCanvas.letterbox_composite).
+            glass.letterbox_composite = False
+            self.set_render_scale(self.look.render_scale())
+            self.bound_sys_canvas.letterbox_composite = False
+            self.wm = self.windowed_wm(self, wm.stack)
+            self.home.open_desk()
+        self.launcher.set_items(self.home.launcher_view_items())
+        self.relayout()
+        if zoomed and desk:
+            self._hold_desk()
+        self.mark_dirty()
+        if settings:
+            self.open_settings()
+            sl.focus_row("font_scale")
+
+    def _hold_desk(self):
+        """A zoomed glass (the page's, `Appearance.zoom`) stands the
+        windowed tier at any size: where the desk has no room
+        (`desk_fits`) it is held in console mode, its windows parked and
+        their processes running, and room again gives back the desk that
+        the glass took -- never one the user left for console mode."""
+        wm = self.wm
+        if not self.desk_fits():
+            if wm.mode != "console":
+                wm.enter_console()
+                self._desk_held = True
+        elif self._desk_held:
+            self._desk_held = False
+            if wm.mode == "console":
+                wm.leave_console()
+
+    def resize_glass(self, w, h, diagonal_in=None):
+        """The glass at `w` x `h` pixels from now on, live: a glass that is a
+        window (the browser page's; a board's never resizes), at least the
+        handheld's smallest room. One operation over the one canvas class
+        (`DeviceCanvas.resize`): the glass (a render scale's half surface
+        made again over it), the panel's facts that the metric class, the
+        floors and the tier read (`diagonal_in`: its declared glass, None
+        the handheld's, which declares none), the
+        pointer's bounds, the layouts (`relayout`), the WM's windows
+        (`fit_glass`: kept and clamped) and the tier (`place_tier`). What
+        runs keeps running. False where the size did not move."""
+        glass = self.glass
+        mw, mh = _layout_base.HANDHELD_MIN_WH
+        w, h = max(mw, int(w)), max(mh, int(h))
+        if glass is None or (glass.w, glass.h) == (w, h):
+            return False
+        self.glass_moving = True
+        try:
+            n = self.render_scale
+            if n != 1:
+                self.set_render_scale(1)
+            glass.resize(w, h)
+            self.panel_wh = (w, h)
+            self.panel_diagonal_in = diagonal_in
+            _layout_base.place_desk_glass(_layout_base.class_of(
+                self.panel_diagonal_in, w, h) == _layout_base.DESK)
+            self.chrome_floor = chrome_scale_floor(w, h, self.panel_diagonal_in)
+            self.chrome_scales = chrome_scale_choices(
+                w // _layout_base.CLASSES[self.metric_class]["unit"], self.chrome_floor)
+            self.look._scales = None
+            p = self.pointer
+            if p is not None:
+                p.w, p.h = w, h
+                p.x, p.y = min(p.x, w - 1), min(p.y, h - 1)
+            bl = getattr(self, "bar_layer", None)
+            if bl is not None:
+                bl.invalidate()
+            self.place_metric_class()
+            self.relayout()
+            fit = getattr(self.wm, "fit_glass", None)
+            if fit is not None:
+                fit()
+            if n != 1:
+                self.set_render_scale(n)
+            self.place_tier()
+        finally:
+            self.glass_moving = False
+        self.frame_state.dirty = True
+        self.mark_dirty()
+        return True
 
     def set_render_scale(self, n):
         """Draw the shell on a surface 1/`n` of the glass, doubled onto it at
@@ -1404,6 +1594,9 @@ class Workstation:
             p.x = min(p.x * was // n, root.w - 1)
             p.y = min(p.y * was // n, root.h - 1)
         _layout_base.place_class(self.metric_class, n)
+        look = self.look
+        if look.place_floor() or look.font_scale not in look.font_scales():
+            look.set_font_scale(look.font_scale, persist=False)     # its room moved
         bl = getattr(self, "bar_layer", None)
         if bl is not None:
             bl.invalidate()
@@ -1558,6 +1751,7 @@ class Workstation:
             pointer.w, pointer.h = self._half.w, self._half.h
             pointer.div = self.render_scale
         self.pointer = pointer
+        _ui_draw.POINTER[0] = pointer
         self.app_abi.bind_pointer(pointer)
 
     def surface_write(self, ox=0, oy=0):
@@ -1589,6 +1783,7 @@ class Workstation:
         self.surface_write()             # what the apps' relayouts read
         w, h, fs = self.sys_canvas.w, self.sys_canvas.h, self.look.effective_font_scale()
         cs = self.look.effective_chrome_scale()
+        _layout_base.set_scale(cs)       # what a UI spacing at 1x is multiplied by
         self.layout = Layout(w, h, fs, cs)
         self.launcher.set_layout(self.layout)
         self.relayout_code()             # editor layouts reflow too (#39 step 2)
@@ -1616,6 +1811,8 @@ class Workstation:
         _hook = getattr(self.wm, "on_relayout", None) if hasattr(self, "wm") else None
         if _hook is not None:
             _hook()
+        if self.tier_moved():
+            self.frame_state.tier_due = True        # the next frame stands it (place_tier)
 
     def relayout_code(self):
         """Rebuild the Code tab's geometry and let an open editor adopt it live (so a
@@ -1760,6 +1957,7 @@ class Workstation:
         game resumed), or `home`."""
         self.frame_state.dirty = True
         layer = self.tasks_layer
+        layer.close()
         _ck = getattr(self.wm, "close_window_kind", None)
         if _ck is not None and self.wm.desk_open():
             _ck(layer.id)
@@ -1869,6 +2067,29 @@ class Workstation:
             _ui_draw.input_kind(kinds[0][1])
             self.frame_state.dirty = True
 
+    def input_joined(self, source, kind):
+        """An input that comes and goes (a gamepad at the browser) arrived:
+        source `source` is an input of `kind` from now on, and the input in
+        use, so its focus and its keys show before its first press."""
+        kinds = dict(self.input_kinds or ())
+        kinds[source] = kind
+        self.input_kinds = kinds
+        self._news = getattr(self.input, "news", None)
+        self.input_used(source)
+
+    def input_left(self, source):
+        """Source `source` left: it holds nothing and is no input any more.
+        Were its kind the input in use, the board's first input is in use
+        again (`use_inputs`), until another one is used."""
+        kinds = self.input_kinds
+        if not kinds or source not in kinds:
+            return
+        self.input.source(source).release_all()
+        kind = kinds.pop(source)
+        if kind == _ui_draw.input_kind() and kinds:
+            _ui_draw.input_kind(next(iter(kinds.values())))
+            self.frame_state.dirty = True
+
     def input_used(self, source):
         """Input source `source` was used: the input in use becomes its kind
         (a source the board did not declare changes nothing), and a change
@@ -1884,7 +2105,6 @@ class Workstation:
                 _ui_draw.hint_kind(keys)
                 if self.bar_layer.focus is not None:
                     self.bar_layer.focus_leave()
-                self.launcher_layer._tab_focus = False
             self.frame_state.dirty = True
 
     # -- top-bar system menu (#52) -------------------------------------------
@@ -1913,11 +2133,15 @@ class Workstation:
         Super, the browser's Meta tap -- from every surface: over a fullscreen
         game it opens the pause menu, anywhere else the system menu; pressed
         again it closes the one it opened (Esc closes either and steps back).
-        Over the delete confirm it is Cancel."""
+        Over the delete confirm it is Cancel; over a popover the bar opened
+        over the pause menu it closes that popover, the game still held."""
         p = self.pause
         m = self.sysmenu
         if self.confirm.open:
             self.confirm.cancel()         # the console's key answers Cancel
+        elif p.open and m.open:
+            m.close()
+            self.popover_touch()
         elif p.open:
             p.close()
         elif m.open and m.widget == "menu":
@@ -2020,8 +2244,7 @@ class Workstation:
         if opened is not None:
             opened()                  # first: its size counts what it found (a scan)
         w, h = comp.size()
-        desk = self.metric_class == _layout_base.DESK
-        h += 2 if desk else 2 * self.layout.fs   # the card's drop
+        h += _ui_draw.modal_drop(self.sys_canvas)   # the card's drop
         w = min(max(w, _POPUP_W * m.fs), self.sys_canvas.w)
         self._place_popover(widget, w, h)
         m.show_component(comp, widget, (w, min(h, self.popover_room())))
@@ -2560,16 +2783,17 @@ class Workstation:
     def leave_every_surface(self):
         """Every surface that can hold an edit is left (`leave_surface`): each
         registered app, Settings (a Name still typed, its radio lease), the
-        run (a cart app's editor handles) and the Editor where it holds the
+        task manager (its page's visit), the run (a cart app's editor handles) and the Editor where it holds the
         run's project or the theme's icons. Going home and the hand-off to an
         update take it; each `close()` is change-gated, so a surface with
         nothing pending costs nothing."""
         for app in self.app_layers:
             self.leave_surface(app.id)
         self.leave_surface(self.settings_layer.id)
+        self.leave_surface(self.tasks_layer.id)
         self.leave_surface("desktop")
         ed = getattr(self, "editor_app", None)
-        if ed is not None and (self.text.editing_icons or ed.project is self.run.project):
+        if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
     def open(self, cart=None):
@@ -2664,6 +2888,11 @@ class Workstation:
         title = str(name)
         cut = title.rfind(".")
         cart = {"title": title[:cut] if cut > 0 else title,
+                # Its app id (consent, grant, prefs, crash strikes) is its
+                # file's, in a namespace of scripts' own: a title slug never
+                # holds a ":" and an id is `ns.name`, so a script titled like
+                # a cart never reads that cart's record.
+                "id": SCRIPT_ID % (kind, name),
                 # The FILE is the path: a script has no folder, and the loader
                 # never opens this -- it is the run's identity, and what keeps
                 # `open_workspace`'s pathless-cart guard from substituting a
@@ -2785,7 +3014,13 @@ class Workstation:
         Fullscreen where the board has no desk; in a window of its own where
         it has one -- opened from the console-mode home, console mode gives
         way to the desk first (owner, 2026-10-20), and closing that window
-        gives the glass back to the home (`editor_closed`, R5-05)."""
+        gives the glass back to the home (`editor_closed`, R5-05). A cart
+        that arrived as files is asked first (`Notices.ask_first`), as its
+        launch is: the Editor starts it."""
+        if cart is None:
+            cart = self.launcher.selected()
+        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart)):
+            return
         wm = self.wm
         back = None
         if wm.has_desk and wm.mode == "console" and self.screen == "launcher":
@@ -2864,7 +3099,7 @@ class Workstation:
 
     def _draw_loading_toast(self):
         """#184: the deferred-transition acknowledgment (GAPS 51) -- the
-        toast's pill in flat fills, painted once on the frame between a tap
+        flat toast's page (`banner_ui.loading`), painted once on the frame between a tap
         and its heavy transition, which the panel retains through the load:
         the cart's kind as an icon and what opens ("Opening Star Catcher..."),
         over the middle of the card being opened on a handheld and in the
@@ -2876,25 +3111,21 @@ class Workstation:
         title = str((cart or {}).get("title") or "").strip()
         label = ("Opening %s\u2026" % title) if title else "Opening\u2026"
         kind = _LOADING_ICON.get((cart or {}).get("type"), "play")
-        host = self._loading_host
-        if host is None:
-            host = self._loading_host = _ui_draw.AppHost()
-        host.begin(cv, self.theme_colors, (0, 0, cv.w, cv.h), desk)
         h = (30 if desk else 20 * lay.fs)
         if desk:
             bx, by, bw, bh = lay.bars[0][1] if lay.bars else (0, 0, cv.w, lay.cy)
-            _uiv.at(bx, by + (bh - h) // 2, bw, h)
+            rect = (bx, by + (bh - h) // 2, bw, h)
         else:
             r = None
             if self.screen == "launcher":
                 grid = self.launcher_layer.grid
                 r = grid.tile_rect(getattr(grid, "sel", 0))
             cy = r[1] + r[3] // 2 if r is not None else lay.cy + lay.ch // 2
-            _uiv.at(8 * lay.fs, cy - h // 2, cv.w - 16 * lay.fs, h)
+            rect = (8 * lay.fs, cy - h // 2, cv.w - 16 * lay.fs, h)
             strip = self.menu_ui.about._strip()
             if strip is not None:         # a load cannot be cancelled: no keys
                 cv.rect(strip[0], strip[1], strip[2], strip[3], self.theme_colors["panel"])
-        self._loading_rect = _uiv.toast(label, kind, _FLAT)
+        self._loading_rect = self.notices.paint_banner(_LOADING, rect, label, "", kind)
 
     def _disarm_fn(self):
         """The compositor's disarm_scale_fold, or None: probed once per
@@ -3017,7 +3248,14 @@ class Workstation:
         self.frame_requested = True
 
     def app(self, app_id):
-        """The registered system app `app_id` (app_decls.APPS), or None."""
+        """The registered system app `app_id` (app_decls.APPS), built at its
+        first ask (`Spine.built`), or None."""
+        app = self._apps_by_id.get(app_id)
+        return None if app is None else self.spine.built(app)
+
+    def registered_app(self, app_id):
+        """The registered system app `app_id` as it stands, nothing built:
+        its `AppSlot` until it first runs; None for none."""
         return self._apps_by_id.get(app_id)
 
     def mark_dirty(self):
@@ -3224,6 +3462,8 @@ class Workstation:
         # frame: it holds no gate, so this is bookkeeping, never a flush held
         # off (native/moy_app/README.md).
         fs = self.frame_state
+        if fs.tier_due:
+            self.place_tier()
         if self._services_due and fs.frames_drawn:
             self._services_due = False
             self.boot_services()
@@ -3352,6 +3592,22 @@ class Workstation:
         # host window simply retains the last frame, so an idle UI costs ~0 and the
         # device saves the SPI flush + power. A running cart / live wallpaper / active
         # overlay always reports animating, so it redraws every frame as before.
+        # A picture a card in view waits for, one a frame, before the frame
+        # paints: its damage paints it now, and the page is not quiet until
+        # every picture it shows has come (uitree_pics). The Config tab's
+        # pickers are the Editor's one page that shows pictures.
+        try:
+            for app in self.app_layers:
+                if getattr(app, "view_owed", False):
+                    app.idle_step()
+                    break
+            else:
+                if self.cards_layer.view_owed:
+                    self.cards_layer.idle_step()
+        except Exception as exc:  # noqa: BLE001 -- a picture never ends a session
+            if not self._idle_warned:
+                self._idle_warned = True
+                print("Moybyte idle work failed:", _err_text(exc))
         if not self._needs_redraw(dt):
             # Nothing to paint. Spend the frame bringing a window's buffer up
             # to the glass (the WM's `refill_step`, a copy), and warming the
@@ -3576,7 +3832,7 @@ class Workstation:
                 # composite_game bails and console mode showed the LIBRARY
                 # behind the game (owner, 2026-07-31). Painting it here, before
                 # the bracket opens, is the same pixels in the right order.
-                self.sys_canvas.cls(0)      # _VIEWPORT_BEZEL: black
+                self.sys_canvas.cls(_wm_bezel(self))      # the letterbox (wm.bezel)
                 _gc = self.run.canvas       # a draw above may have opened a run
                 _view(_ox, _oy, _sc, _gc.w, _gc.h)
                 _game_open = True
@@ -3670,22 +3926,54 @@ class Workstation:
 
     # -- desktop shell drawing (#28) -----------------------------------------
 
+    def pointer_shape(self):
+        """The pointer's shape where it stands: "busy" on the frame that shows
+        the LOADING pill (the load runs after it, `toast_owed`), a resize's
+        arrows over a window's edge or "move" while a window is dragged
+        (`wm.cursor_shape`), else what the page under it says
+        (`AppHost.cursor`: "hand" over what a press acts on, "text" over a
+        text field), else None, the arrow."""
+        if self.deferred and self.toast_owed():
+            return "busy"
+        shape = self.wm.cursor_shape()
+        if shape is None:
+            host = _ui_draw.UNDER[0]
+            p = self.pointer
+            shape = host.cursor(p.x, p.y) if host is not None and p is not None else None
+        return shape
+
     def _draw_cursor(self):
         # The pointer lives in SYSTEM-canvas space (it ranges over the panel size),
         # so the cursor draws on the system canvas, on TOP of the composited viewport
-        # (#39). Scaled with the font so it stays visible on a big panel; at scale 1
-        # / a 320x240 system canvas this is exactly today's 1x cursor on the canvas.
+        # (#39), in the look's pointer family at the size the chrome scale takes
+        # (`Appearance.pointer_at`), its hotspot on the pointer.
+        # Its stamp in this buffer goes back first, where nothing painted over it
+        # (`pointers.Under`): drawn again over itself, its blended edges would
+        # darken. Only a frame that draws it writes there: the frame disarms a
+        # board's deferred stamp for the cursor's layer only then (`frame`).
         if self.splash_until is not None:
             return                        # no cursor over the boot logo
         p = self.pointer
         if p is not None and p.visible:
-            s = self.look.font_scale
-            shape = self.wm.cursor_shape()
-            if shape is None:
-                self.sys_canvas.spr(CURSOR, p.x, p.y, s)
-            else:                         # a resize's arrows, centred on it
-                img = RESIZE_CURSORS[shape]
-                self.sys_canvas.spr(img, p.x - img.w * s // 2, p.y - img.h * s // 2, s)
+            cv = self.sys_canvas
+            under = self._ptr_under
+            under.put_back(cv)
+            fam, px = self.look.pointer_at(self.look.effective_chrome_scale())
+            shape = self.pointer_shape() or "arrow"
+            b = _pointers.box(fam, shape, p.x, p.y, px, under.box)
+            if b is not None:
+                under.keep(cv, b[0], b[1], b[2], b[3])
+                _pointers.draw(cv, fam, shape, p.x, p.y, px, self.look.pointer_fill)
+                under.drawn(cv)
+
+    def pointer_box(self):
+        """(x, y, w, h) the pointer covers on the system canvas this frame, or
+        None where it draws nothing."""
+        p = self.pointer
+        if p is None or not p.visible or self.splash_until is not None:
+            return None
+        fam, px = self.look.pointer_at(self.look.effective_chrome_scale())
+        return _pointers.box(fam, self.pointer_shape() or "arrow", p.x, p.y, px)
 
     def wifi_icon_kind(self):
         """The right-zone wifi STATUS glyph (Part 3): "wifi" when the injected wifi
@@ -3823,8 +4111,8 @@ class Workstation:
         if img is not None:
             cv.spr(img, x, y, fs)                        # 16px art upscaled by that scale
         else:
-            _bar_glyph(kind, (x, y, _BAR_ICON * fs, _BAR_ICON * fs),
-                       self.theme_colors.get("chrome_ink_dim", 6), cv, fs)
+            _ch_ops.glyph(cv, kind, (x, y, _BAR_ICON * fs, _BAR_ICON * fs),
+                          self.theme_colors.get("chrome_ink_dim", 6), fs)
 
 
 def wire_workstation_core(ws, store, carts_root, make_api, wifi,

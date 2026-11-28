@@ -8,16 +8,10 @@
 #include "moy_ui.h"
 #include "moy_theme.h"
 
-#ifdef MOY_ON_BOARD
-#define READERS_WAIT() vTaskDelay(1)
-#else
-#define READERS_WAIT() ((void)0)
-#endif
 
 #include "moy_kmem.h"
 
 #define UI_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
-#define REC_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 typedef struct {
     int32_t tok[MOY_UI_TOKENS];
@@ -142,9 +136,7 @@ static int moy_ui_look_set_w(int look, const int32_t tokens[MOY_UI_TOKENS]) {
 }
 
 int moy_ui_look_set(int look, const int32_t tokens[MOY_UI_TOKENS]) {
-    moy_ui_theme_write(1);
     int rc = moy_ui_look_set_w(look, tokens);
-    moy_ui_theme_write(0);
     return rc;
 }
 
@@ -240,9 +232,7 @@ static void moy_ui_set_disabled_w(int32_t v) {
 }
 
 void moy_ui_set_disabled(int32_t v) {
-    moy_ui_theme_write(1);
     moy_ui_set_disabled_w(v);
-    moy_ui_theme_write(0);
 }
 
 int moy_ui_disabled(void) {
@@ -257,9 +247,7 @@ static void moy_ui_set_danger_ink_w(int32_t v) {
 }
 
 void moy_ui_set_danger_ink(int32_t v) {
-    moy_ui_theme_write(1);
     moy_ui_set_danger_ink_w(v);
-    moy_ui_theme_write(0);
 }
 
 int moy_ui_danger_ink(void) {
@@ -314,9 +302,7 @@ static void moy_ui_buttons_clear_w(void) {
 }
 
 void moy_ui_buttons_clear(void) {
-    moy_ui_theme_write(1);
     moy_ui_buttons_clear_w();
-    moy_ui_theme_write(0);
 }
 
 static int moy_ui_buttons_app_w(const char *name, size_t n) {
@@ -333,9 +319,7 @@ static int moy_ui_buttons_app_w(const char *name, size_t n) {
 }
 
 int moy_ui_buttons_app(const char *name, size_t n) {
-    moy_ui_theme_write(1);
     int rc = moy_ui_buttons_app_w(name, n);
-    moy_ui_theme_write(0);
     return rc;
 }
 
@@ -369,9 +353,7 @@ static int moy_ui_buttons_set_w(const char *app, size_t n, int bkind,
 
 int moy_ui_buttons_set(const char *app, size_t n, int bkind,
                        const int32_t leaves[MOY_THEME_BTN_LEAVES]) {
-    moy_ui_theme_write(1);
     int rc = moy_ui_buttons_set_w(app, n, bkind, leaves);
-    moy_ui_theme_write(0);
     return rc;
 }
 
@@ -529,9 +511,7 @@ static int moy_ui_shape_use_w(const moy_ui_shape_t *sh) {
 }
 
 int moy_ui_shape_use(const moy_ui_shape_t *sh) {
-    moy_ui_theme_write(1);
     int rc = moy_ui_shape_use_w(sh);
-    moy_ui_theme_write(0);
     return rc;
 }
 
@@ -554,9 +534,7 @@ static int moy_ui_font_use_w(int role, uint32_t font) {
 }
 
 int moy_ui_font_use(int role, uint32_t font) {
-    moy_ui_theme_write(1);
     int rc = moy_ui_font_use_w(role, font);
-    moy_ui_theme_write(0);
     return rc;
 }
 
@@ -618,7 +596,8 @@ int64_t moy_ui_print_font(uint32_t font) {
 
 uint32_t moy_ui_font(int cart, int role, moy_font_info_t *out) {
     if (role >= MOY_THEME_FONT_ROLES && role < MOY_UI_FONT_ROLES && s_font[role] == 0) {
-        role = role == MOY_UI_FONT_TAP_UI ? MOY_UI_FONT_UI : MOY_UI_FONT_CAPTION;
+        role = role == MOY_UI_FONT_TAP_UI ? MOY_UI_FONT_UI
+               : role == MOY_UI_FONT_HERO ? MOY_UI_FONT_TITLE : MOY_UI_FONT_CAPTION;
     }
     uint32_t id = !cart && role >= 0 && role < MOY_UI_FONT_ROLES ? s_font[role]
                                                                   : MOY_FONT_PETME128;
@@ -725,18 +704,14 @@ int moy_ui_pattern_unreadable(int look, const moy_ui_shape_t *sh, uint8_t (*out)
 // -- the icon set (moy_ui.h) ---------------------------------------------------------
 
 static uint32_t s_icon_font[2];         // the 16 and 24 px masks
-static uint8_t s_icon_code[3];
 
-static void moy_ui_icons_use_w(uint32_t f16, uint32_t f24, const uint8_t codes[3]) {
+static void moy_ui_icons_use_w(uint32_t f16, uint32_t f24) {
     s_icon_font[0] = f16;
     s_icon_font[1] = f24;
-    memcpy(s_icon_code, codes, sizeof(s_icon_code));
 }
 
-void moy_ui_icons_use(uint32_t f16, uint32_t f24, const uint8_t codes[3]) {
-    moy_ui_theme_write(1);
-    moy_ui_icons_use_w(f16, f24, codes);
-    moy_ui_theme_write(0);
+void moy_ui_icons_use(uint32_t f16, uint32_t f24) {
+    moy_ui_icons_use_w(f16, f24);
 }
 
 // Moy, slot 0: pixel art in every theme, not a mask (runtime/toolkit/iconsets.py).
@@ -753,9 +728,7 @@ static void moy_ui_moy_use_w(const uint8_t px[256], int clear) {
 }
 
 void moy_ui_moy_use(const uint8_t px[256], int clear) {
-    moy_ui_theme_write(1);
     moy_ui_moy_use_w(px, clear);
-    moy_ui_theme_write(0);
 }
 
 const uint8_t *moy_ui_moy(int *clear) {
@@ -781,14 +754,14 @@ static const char *const s_icon_slots[] = {
     "trans_none", "trans_fade", "trans_swipe", "brush", "resize", "pointer", "grid",
     "volume", "loop", "trophy", "lock", "heart", "spark", "smile", "key", "secret",
     "pause", "prev", "next", "stop", "retry", "minus", "plus", "playlist",
-    "equalizer", "pulse", "moymesh",
+    "equalizer", "pulse", "moymesh", "sun",
 };
 #define ICON_SLOTS ((int)(sizeof(s_icon_slots) / sizeof(s_icon_slots[0])))
 _Static_assert(MOY_UI_ICON_FIRST + ICON_SLOTS <= MOY_FONT_INDEX,
                "a slot's byte is one of a mask file's index");
 // An alias and the slot it names, which is also the glyph table's name.
 static const char *const s_icon_alias[][2] = {
-    {"gear", "settings"}, {"batt", "battery"}, {"edit", "pencil"},
+    {"gear", "settings"}, {"batt", "battery"}, {"edit", "pencil"}, {"moon", "sleep"},
 };
 #define ICON_ALIASES ((int)(sizeof(s_icon_alias) / sizeof(s_icon_alias[0])))
 
@@ -830,225 +803,13 @@ uint32_t moy_ui_icon_font(int size24) {
     return s_icon_font[size24 ? 1 : 0];
 }
 
-int moy_ui_icon_button(const moy_text_target_t *t, int id, moy_ui_box_t b, uint16_t col) {
-    uint8_t code;
-    if (id == MOY_UI_FB_BACK) {
-        // the set's `back`, beside the three it was installed with
-        int slot = s_icon_code[0] != 0 ? moy_ui_icon_slot((const uint8_t *)"back", 4) : -1;
-        if (slot < 0) {
-            return 0;
-        }
-        code = (uint8_t)(MOY_UI_ICON_FIRST + slot);
-    } else if (id < 0 || id > 2 || s_icon_code[id] == 0) {
-        return 0;
-    } else {
-        code = s_icon_code[id];
-    }
-    int box = b.w < b.h ? b.w : b.h;
-    int k = box >= 24 && s_icon_font[1] != 0 ? 1 : 0;
-    uint32_t font = s_icon_font[k] != 0 ? s_icon_font[k] : s_icon_font[1 - k];
-    int size = font == s_icon_font[1] ? 24 : 16;
-    if (font == 0) {
-        return 0;
-    }
-    return moy_text_glyph(t, font, code, b.x + moy_ui_fdiv(b.w - size, 2),
-                          b.y + moy_ui_fdiv(b.h - size, 2), col, 1) >= 0;
-}
-
-// -- the theme as a block (moy_ui.h) ------------------------------------------------
-
-int moy_ui_recs_ui(moy_ui_rec_t *r) {
-    moy_ui_rec_t v[] = {
-        {NULL, (void **)&s_ui, sizeof(ui_t)}, {&s_disabled, NULL, sizeof(s_disabled)},
-        {&s_danger_ink, NULL, sizeof(s_danger_ink)}, {s_font, NULL, sizeof(s_font)},
-        {s_icon_font, NULL, sizeof(s_icon_font)}, {s_icon_code, NULL, sizeof(s_icon_code)},
-        {s_moy, NULL, sizeof(s_moy)}, {&s_moy_clear, NULL, sizeof(s_moy_clear)},
-    };
-    memcpy(r, v, sizeof(v));
-    return (int)(sizeof(v) / sizeof(v[0]));
-}
-
-#define THEME_RECS 32
-
-static int theme_recs(moy_ui_rec_t *r) {
-    int n = moy_ui_recs_ui(r);
-    n += moy_ui_recs_depth(r + n);
-    n += moy_ui_recs_parts(r + n);
-    n += moy_ui_recs_text(r + n);
-    n += moy_ui_recs_tones(r + n);
-    n += moy_ui_recs_theme(r + n);
-    return n;
-}
-
-// The block: magic, the layout (each record's size, hashed), its
-// generation and its record count; then each record as a word that says
-// whether it is held and its bytes, padded to a word.
-#define THEME_HEAD 4
-
-static uint32_t round4(uint32_t n) {
-    return (n + 3u) & ~3u;
-}
-
-static uint32_t theme_layout(const moy_ui_rec_t *r, int n) {
-    uint32_t h = 2166136261u;
-    for (int i = 0; i < n; i++) {
-        h = (h ^ r[i].n ^ (r[i].heap != NULL ? 0x80000000u : 0u)) * 16777619u;
-    }
-    return h;
-}
-
-static uint32_t s_gen = 2;              // even: settled; odd: a setter is writing
-static int s_writing;
-// The pulls copying the block now, from any task. A write begins by making
-// the generation odd and then waits for them, and a pull counts itself in
-// before it reads the generation, so no pull copies a record a write frees.
-static int s_readers;
-
-static int readers_in(void) {
-    __atomic_fetch_add(&s_readers, 1, __ATOMIC_SEQ_CST);
-    uint32_t g = __atomic_load_n(&s_gen, __ATOMIC_SEQ_CST);
-    if (g & 1u) {
-        __atomic_fetch_sub(&s_readers, 1, __ATOMIC_RELEASE);
-        return 0;
-    }
-    return 1;
-}
-
-static void readers_out(void) {
-    __atomic_fetch_sub(&s_readers, 1, __ATOMIC_RELEASE);
-}
-
-void moy_ui_theme_write(int begin) {
-    if (begin ? s_writing++ == 0 : --s_writing == 0) {
-        if (begin) {
-            __atomic_fetch_add(&s_gen, 1u, __ATOMIC_SEQ_CST);
-            while (__atomic_load_n(&s_readers, __ATOMIC_SEQ_CST) != 0) {
-                READERS_WAIT();
-            }
-        } else {
-            __atomic_fetch_add(&s_gen, 1u, __ATOMIC_RELEASE);
-        }
-    }
-}
-
-uint32_t moy_ui_theme_gen(void) {
-    return __atomic_load_n(&s_gen, __ATOMIC_ACQUIRE);
-}
-
-size_t moy_ui_theme_size(void) {
-    moy_ui_rec_t r[THEME_RECS];
-    int n = theme_recs(r);
-    size_t size = THEME_HEAD * sizeof(uint32_t);
-    for (int i = 0; i < n; i++) {
-        size += sizeof(uint32_t) + round4(r[i].n);
-    }
-    return size;
-}
-
-uint32_t moy_ui_theme_pull(uint32_t have, void *buf, size_t cap) {
-    uint32_t g = __atomic_load_n(&s_gen, __ATOMIC_ACQUIRE);
-    if (g == have || (g & 1u) || buf == NULL || cap < moy_ui_theme_size() || !readers_in()) {
-        return 0;
-    }
-    g = __atomic_load_n(&s_gen, __ATOMIC_RELAXED);
-    moy_ui_rec_t r[THEME_RECS];
-    int n = theme_recs(r);
-    uint32_t *w = (uint32_t *)buf;
-    w[0] = MOY_UI_THEME_MAGIC;
-    w[1] = theme_layout(r, n);
-    w[2] = g;
-    w[3] = (uint32_t)n;
-    uint8_t *at = (uint8_t *)buf + THEME_HEAD * sizeof(uint32_t);
-    for (int i = 0; i < n; i++) {
-        const void *src = r[i].heap != NULL ? *r[i].heap : r[i].p;
-        uint32_t held = src != NULL;
-        memcpy(at, &held, sizeof(held));
-        at += sizeof(held);
-        if (held) {
-            memcpy(at, src, r[i].n);
-        } else {
-            memset(at, 0, r[i].n);
-        }
-        memset(at + r[i].n, 0, round4(r[i].n) - r[i].n);
-        at += round4(r[i].n);
-    }
-    readers_out();
-    return g;
-}
-
-int moy_ui_theme_put(const void *buf, size_t size) {
-    moy_ui_rec_t r[THEME_RECS];
-    int n = theme_recs(r);
-    const uint32_t *w = (const uint32_t *)buf;
-    if (buf == NULL || size < moy_ui_theme_size() || w[0] != MOY_UI_THEME_MAGIC
-        || w[1] != theme_layout(r, n) || w[3] != (uint32_t)n) {
-        return MOY_UI_BAD;
-    }
-    moy_ui_theme_write(1);
-    int rc = MOY_UI_OK;
-    const uint8_t *at = (const uint8_t *)buf + THEME_HEAD * sizeof(uint32_t);
-    for (int i = 0; i < n; i++) {
-        uint32_t held;
-        memcpy(&held, at, sizeof(held));
-        at += sizeof(held);
-        void *dst = r[i].p;
-        if (r[i].heap != NULL) {
-            if (held && *r[i].heap == NULL) {
-                *r[i].heap = REC_ALLOC(r[i].n);
-            }
-            dst = *r[i].heap;
-            if (held && dst == NULL) {
-                rc = MOY_UI_NOMEM;
-            }
-        }
-        if (held && dst != NULL) {
-            memcpy(dst, at, r[i].n);
-        } else if (!held && r[i].heap != NULL && *r[i].heap != NULL) {
-            free(*r[i].heap);           // (the console holds none: neither does the copy)
-            *r[i].heap = NULL;
-        }
-        at += round4(r[i].n);
-    }
-    moy_ui_marks_refresh();             // the marks' `active` is this image's input's
-    moy_ui_theme_write(0);
-    return rc;
-}
-
-uint32_t moy_ui_theme_font(uint32_t gen, uint32_t font, void *buf, size_t cap) {
-    if ((gen & 1u) || !readers_in()) {
-        return 0;
-    }
-    size_t n = 0;
-    const uint8_t *src = NULL;
-    if (__atomic_load_n(&s_gen, __ATOMIC_RELAXED) == gen) {
-        src = moy_font_bytes(font, &n);
-    }
-    if (src != NULL && buf != NULL && cap >= n) {
-        memcpy(buf, src, n);
-    }
-    readers_out();
-    return src != NULL ? (uint32_t)n : 0;
-}
+// -- the console's fonts (moy_ui.h) -------------------------------------------------
 
 int moy_ui_font_free(uint32_t font) {
-    moy_ui_theme_write(1);
-    int rc = moy_font_free(font);
-    moy_ui_theme_write(0);
-    return rc;
+    return moy_font_free(font);
 }
 
 void moy_ui_font_reset(void) {
-    moy_ui_theme_write(1);
     moy_font_reset();
-    moy_ui_theme_write(0);
 }
 
-int moy_ui_theme_font_ids(uint32_t *ids[MOY_UI_THEME_FONTS]) {
-    int n = 0;
-    for (int i = 0; i < MOY_UI_FONT_ROLES; i++) {
-        ids[n++] = &s_font[i];
-    }
-    ids[n++] = &s_icon_font[0];
-    ids[n++] = &s_icon_font[1];
-    return n;
-}

@@ -47,6 +47,7 @@ enum {
     STOP_PIC = 8192,        // the app draws a picture in it (a card, a part)
     STOP_GEN = 16384,       // ...whose gen it gave
     STOP_GRID = 32768,      // a card of a grid
+    STOP_QUIET = 65536,     // mua_stop's: a press or a hover draws no mark on it (its quiet)
 };
 
 // A rect by its edges: the floor's (moy_ui_api.c's floor section).
@@ -109,6 +110,9 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind);
 // (id not 0) field id's (moy_ui_api_table.c).
 void mua_edits_drop(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id);
 moy_ui_keep_t *mua_keep_of(moy_ui_ctx_t *c, uint32_t id);
+// Whether the keys type in field stop `f` (its record `k`, or NULL): its edit is open, or it is an
+// edit="open" field whose edit opens as it draws.
+int mua_field_types(const moy_ui_stop_t *f, const moy_ui_keep_t *k);
 const moy_ui_stop_t *mua_page_of_keep(const moy_ui_stop_t *v, int n,
                                       const moy_ui_keep_t *k);
 int mua_aim(moy_ui_keep_t *k, const moy_ui_stop_t *p, int32_t to);
@@ -116,6 +120,10 @@ const moy_ui_stop_t *mua_table_of(const moy_ui_stop_t *v, int n, uint32_t id);
 int mua_same_box(moy_ui_box_t a, moy_ui_box_t b);
 int mua_ground_of(const moy_ui_ctx_t *c);
 moy_ui_keep_t *mua_page_keep(moy_ui_ctx_t *c);
+// The open top-level page's rows, where they run past its view by no more
+// than the gap a stacked row leaves under it: its view's height, so a page
+// that holds its rows neither scrolls nor draws a thumb.
+void mua_page_fit(moy_ui_ctx_t *c);
 moy_ui_box_t mua_place_row(moy_ui_ctx_t *c, int h, int *stacked, int row);
 moy_ui_box_t mua_place(moy_ui_ctx_t *c, int h, int *stacked);
 rc_t mua_rc_of(moy_ui_box_t b);
@@ -123,6 +131,9 @@ int mua_rc_cut(rc_t *a, rc_t b);
 int mua_rc_meets(rc_t a, rc_t b);
 moy_ui_box_t mua_box_of(rc_t r);
 int mua_armed(const moy_ui_ctx_t *c);
+// Where a picture in `b` draws (moy_ui_api_card_clip): the page or scroll region it stands in,
+// on a shift frame cut to the floor's rect it lies in (mua_floor_of).
+moy_ui_box_t mua_pic_clip(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_floor_holds(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_floor_meets(const moy_ui_ctx_t *c, moy_ui_box_t b);
 moy_ui_box_t mua_floor_of(const moy_ui_ctx_t *c, moy_ui_box_t b);
@@ -172,6 +183,7 @@ void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int u
                    int flags, const moy_ui_over_t *o);
 void mua_edge_fades(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t v, int rows,
                     int scroll, int ci, int head, int h);
+void mua_thumb_track(moy_ui_ctx_t *c, moy_ui_keep_t *k, moy_ui_box_t v, int rows, int scroll);
 void mua_thumb(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t v, int rows,
                int scroll);
 void mua_foot_fade(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
@@ -197,6 +209,12 @@ void mua_kept_table(moy_ui_ctx_t *c, kept_ring_t *r, const moy_ui_over_t *o, uin
 // moy_ui_api_table.c
 void mua_parts_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 void mua_wash(const moy_ui_ctx_t *c, const moy_ui_sink_t *s);
+// A frame that closed a dialog owes the next, whose begin hands its focus back to the stop the
+// dialog took it from.
+void mua_dialog_gone(moy_ui_ctx_t *c);
+// A dim over the whole surface drawn (moy_ui_api_dims): noted where it
+// runs to the surface's foot, no hint band left lit under it.
+void mua_dims(const moy_ui_ctx_t *c);
 
 // moy_ui_api_pop.c
 // A popover's or a dialog's first frame, its card drawn tall over what it

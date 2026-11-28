@@ -6,14 +6,16 @@
 #   EditorDesk.draw         ground, cards, each pane's content, headers, dividers
 #   EditorDesk._tab_pane    an Editor tab drawn in a pane through a viewport
 #   EditorDesk._game        the Run slot: the game's frame at a whole scale
-#   EditorDesk._sheet       the Sheet: two pages at 2x, a pick sets the sprite and brush
+#   EditorDesk.part         a pane of the desk's own as a page (editor_parts.PartHost)
 #   EditorDesk.handle_input  the workspace chords, then the focused pane's keys
 #   EditorDesk.handle_pointer  the row, the dividers, a pane's header and its content
 """The Editor on the desk (docs/media/look_2026-10/EDITOR_LAYOUT.md, concept
 B, and MAXIMISE_VARIANTS.md's Resize): several of its parts at once, as five
-workspaces whose dividers move (`runtime/editors/editor_panes.py` holds the
-geometry). The app's row is the band the bar lends the Editor
-(`EditorApp.draw_zone`): the workspaces, undo, redo and the Play slot.
+workspaces whose dividers move: each a page of panes
+(runtime/editors/editor_ui.py's `SPACES`, laid out by the Editor engine)
+whose bodies this layer draws. The app's row is the band the bar lends the Editor, the head
+row's desk case (runtime/editors/editor_ui.py): the workspaces, undo, redo
+and Play.
 
 A pane is a card on the Editor's ground with a 32 px header (its icon and
 name, or its tabs, then its tools); the focused one takes the keys and
@@ -21,7 +23,8 @@ wears the `value` edge along its top. An Editor tab in a pane (Settings,
 Code, Blocks, Sprite, Map, Scene, Sound) is that tab's own surface laid
 out at the pane's size with no bar, drawn through a viewport on the
 window's canvas, and its taps translated into it; the panes the desk adds
-(the Run slot, the Sheet) are drawn here. Moving focus never commits; a
+are the Run slot, drawn here, and a page each of its own (editor_part.py,
+hosted by editor_parts.PartHost). Moving focus never commits; a
 workspace switch commits the panes it leaves that are dirty, through
 `EditorApp.commit_later`, as a tab switch does.
 
@@ -31,10 +34,10 @@ grown one does, and the keys move it to the next. On a handheld the
 Editor is one tab at a time under its one bar (`EditorApp`)."""
 
 import moybuf
-import ui
+import editor_heads as Heads
 import editor_panes as P
 import editor_parts as Parts
-import editor_sound as Sound
+import view_host as _V
 import layout_base as _lb
 from layers import Layer
 from ticks import _ticks_ms, _ticks_diff
@@ -46,8 +49,7 @@ from array import array
 _OWNERS = {"cards": ("cards_layer", "layout"), "blocks": ("block_ui", "block_layout"),
            "paint": ("paint_layer", "layout"), "map": ("map_ui", "layout"),
            "scene": ("scene_ui", "layout"), "music": ("music_ui", "layout"),
-           "theme_config": ("theme_config_layer", "layout"),
-           "theme_sprites": ("theme_sprites_layer", "layout")}
+           "theme_config": ("theme_config_layer", "layout")}
 
 # The Editor's tabs (`EditorApp._offers` answers for these).
 _OPENED = ("cards", "code", "blocks", "paint", "map", "scene", "music")
@@ -55,10 +57,6 @@ _OPENED = ("cards", "code", "blocks", "paint", "map", "scene", "music")
 # The tabs whose pane layouts `warm_step` builds ahead: those `_pane_layout`
 # knows how to lay out.
 _OWNERS_OR_CODE = tuple(_OWNERS) + ("code",)
-
-# The Editor tabs whose desk pane is drawn here on the verbs over the tab's
-# editor core, not by the tab's own surface: the Sound pane.
-_ON_VERBS = ("music",)
 
 # The panes whose frames may be their own: a frame the engine plans as the
 # pane's split frame draws it alone (`_split_frame`); the Sprite pane's while
@@ -72,17 +70,18 @@ _OWN_FRAMES = ("blocks", "cards", "code", "theme_config", "map", "music", "paint
 _TEXT_PANES = ("code", "theme_config")
 
 # The Editor tabs whose surface, drawn in a pane, fills the pane's whole body
-# before anything else (Sprite, Map and Scene their `body_fill`, Code its
+# before anything else (Sprite and Map their page's ground, Scene its `body_fill`, Code its
 # ground round the text view's rows, Settings its `ui.page`): their card is
 # drawn down to the header only, its body never seen
-# (tests/test_editor_desk.py holds it).
-_FILLS_BODY = ("paint", "map", "scene", "code", "cards", "theme_config", "theme_sprites")
+# (tests/test_editor_desk.py holds it). The Sound pane's page is bare, on its
+# card.
+_FILLS_BODY = ("paint", "map", "scene", "code", "cards", "theme_config")
 
 # Which workspace shows an Editor tab, for a tab opened from elsewhere (a
 # crash's throw to Code, Files opening a sprite sheet).
 _HOME = {"cards": "settings", "code": "code", "blocks": "code", "paint": "art",
          "map": "art", "scene": "world", "music": "sound",
-         "theme_config": P.THEME, "theme_sprites": P.THEME}
+         "theme_config": P.THEME}
 
 # The tools a pane's header carries before its grow, right to left.
 _HEAD_TOOLS = {"paint": (("rotate", "Rotate\tR", "rot"), ("flip", "Flip\tF", "fliph")),
@@ -93,14 +92,19 @@ _HEAD_TOOLS = {"paint": (("rotate", "Rotate\tR", "rot"), ("flip", "Flip\tF", "fl
                          ("trash", "Delete", "scene:delete"), ("to_back", "Back", "scene:back"),
                          ("to_front", "Front", "scene:front"), ("flip", "Flip", "scene:flip"))}
 
-# The Code pane's header tools right of its file tabs, and its more menu's
-# rows: (icon, word, the Code tab's tool).
-_CODE_TOOLS = (("more", "More", "more"), ("arrow_right", "Go to definition", "goto"),
-               ("search", "Find\tCtrl+F", "find"))
+# The Code pane's more menu's rows: (icon, word, the Code tab's tool).
 _CODE_MORE = (("select", "Select", "sel"), ("copy", "Copy\tCtrl+C", "copy"),
               ("cut", "Cut\tCtrl+X", "cut"), ("paste", "Paste\tCtrl+V", "paste"),
               ("indent", "Indent\tTab", "indent"), ("outdent", "Outdent", "outdent"),
               ("linenums", "Line numbers", "gutter"), ("code", "Complete", "auto"))
+
+
+
+def _word(word, keys):
+    """A tool's word for a menu row: its key after a tab where the hints
+    name keys (a keyboard's), else the word alone."""
+    return word if keys else word.split("\t")[0]
+
 
 _TAB_PAD = 28               # a header tab's room beside its word
 _TAB_LEAD = 12              # the tabs row's lead before its first tab (the desk's group pad)
@@ -120,6 +124,16 @@ _NO_LAG = (0, 0, 0, 0)           # a split frame's target lagging nothing
 _PB_MIDDLE = 2
 
 
+class _Damage:
+    """A workspace page's word that the desk owes a frame."""
+
+    def __init__(self, ws):
+        self.ws = ws
+
+    def all(self):
+        self.ws.mark_dirty()
+
+
 class EditorDesk(Layer):
     """The desk Editor's content layer (the "menu" window's, while `active`)."""
 
@@ -132,17 +146,20 @@ class EditorDesk(Layer):
         self._focus = {}                # workspace -> the focused pane's index
         self._tabs = {}                 # pane -> its open tab's index
         self.grown = None               # the pane grown over the workspace
-        self._arr = None                # the Arrangement on show
-        self._placed = None             # its (panes, dividers)
+        self._pages = {}                # workspace -> its page (editor_ui.SPACES)
+        self._placed = None             # the one on show placed: (panes, dividers)
+        self._placed_for = (None, None, 0, True, 0, None)   # ...for (key, area, unit, game,
+                                                            # focused pane, grown pane)
         self._lay = {}                  # (tab, w, h, fs, cs) -> the pane's layout
         self._drag = None               # a divider held: (path, i, axis, at, stop, live)
         self._on_div = False            # the pointer went down on a divider: the frame's
-        self._splits = None             # (placed, [(path, axis, rect, mins, id)]): the splits
-        self._split_out = [0] * (4 * 8 + 4)
-        self._split_o = {"drag": True}
-        self._one = [0]                 # the split of one pane alone over the area
-        self._one_o = {"focus": 0}
+        self._heads = {}                # pane index -> its header's page host (`head`)
+        self._head_down = None          # the pane whose header a press went down in
+        self._head_due = False          # a header took input its next whole frame answers
+        self._code_rows = (None, ())    # the Code more menu's rows, for the hints' kind
         self._press = None              # the pane a press went down in
+        self._was_down = False          # the pointer was held at the sample before
+        self._head_over = None          # (pane index, x, y) where a mouse over a header was last
         self._last = (None, 0)          # the last press: its target, when
         self._ev = 0                    # last frame's key event
         self._shown = None              # the workspace whose panes were built
@@ -152,29 +169,27 @@ class EditorDesk(Layer):
         self._sheet_page = 0
         self._loupe = None              # (tile, x, y): a press held on the Sheet
         self._still = None
-        self._cursors = []
-        self.part_state = {}            # the verbs parts' kept state (a typed tag)
+        self.part_state = {}            # the parts' kept state (the palette's category, the
+                                        # Reference's sound and map cell) and the more menus
+        self._parts = {}                # part -> its page's host (`Parts.PAGES`)
         self._mid = None                # the middle button's last place, while held
         self._scale = 0                 # the Run slot's scale, last drawn
         self._still_at = None           # where the game stands on the surface
-        self._ref = False               # the sheet drawn is the Reference's
         self._picked = 0                # the sprite picked with no Sprite pane built
         self._was_playing = False
         self.paused = False             # the Run slot's pause: the run held, its still shown
         self._back_tab = {}             # a pane's tab before Play took it to Game
         self._fresh = 0                 # this frame's key event, where it is new
         self._tools_x = {}              # pane index -> its header tools' left edge
-        self._warm = {}                 # sig -> (Arrangement, placed) built ahead
+        self._warm = {}                 # sig -> placed, built ahead
         self._warm_for = None           # what the workspaces were warmed for
         self._warm_left = []            # ...and those still to warm
         self._warm_due = False          # a quiet frame has warming to do
         self.dt = 0
-        # The shown protocol (docs/surface_model_v1.md §14.3) while a prompt
-        # is up: whether the buffer this draw goes into holds the desk as the
-        # last draw left it (`retained`), and what the draw changed
-        # (`changed`). What the desk draws outside the pane the keys reach
-        # is a function of `_surround`, its gen `_gen` (`_split_frame`).
-        self._known = False
+        # The shown protocol (docs/surface_model_v1.md §14.3): what the
+        # buffer this draw goes into lags (`retained`), and what the draw
+        # changed (`changed`). What the desk draws outside the pane the keys
+        # reach is a function of `_surround`, its gen `_gen` (`_split_frame`).
         self._surround = None
         self._gen = 0
         self._changed = None
@@ -206,7 +221,7 @@ class EditorDesk(Layer):
 
     def theme_shown(self, on):
         """The theme mode opened (`on`) or left: its one workspace, Config
-        beside Sprites, else the workspace the cart had."""
+        alone, else the workspace the cart had."""
         if on and self.key != P.THEME:
             self._was = self.key
             self.key = P.THEME
@@ -215,7 +230,6 @@ class EditorDesk(Layer):
         else:
             return
         self.grown = None
-        self._arr = None
         self._placed = None
         self._shown = None
 
@@ -232,7 +246,7 @@ class EditorDesk(Layer):
         """The least window the workspace on show holds, at the font scale
         (as a registered app's minimum is): its panes' minimums, the gutters
         round them, the band and the window's strip."""
-        mw, mh = self.arrangement().minimum()
+        mw, mh = self.minimum()
         u = self._unit()
         fs = max(1, self.ws.look.effective_font_scale())
         g = 2 * P.GUTTER * u
@@ -254,29 +268,120 @@ class EditorDesk(Layer):
         """The workspace keys the open cart has, in the row's order."""
         return [k for k, _l, _i in self.ws.editor_app.workspaces()]
 
-    def arrangement(self):
-        """The workspace on show at the surface's size, its dividers as the
-        board remembers them for this project and size."""
-        area = self._area()
-        u = self._unit()
-        arr = self._arr
-        game = self.shows_game()
-        if (arr is not None and arr.key == self.key and arr.area == area and arr.unit == u
-                and arr.game == game):
-            return arr
-        got = self._warm.pop(self._warm_sig(self.key, area, u), None) if self._warm else None
-        if got is not None:
-            self._arr, self._placed = got
-            return got[0]
-        arr = self._new_arrangement(self.key, area, u)
-        self._arr = arr
-        self._placed = None
-        return arr
+    def _page(self, key=None):
+        """Workspace `key`'s page (editor_ui.SPACES): its panes, whose
+        bodies this desk draws (`pane_body`)."""
+        key = key or self.key
+        page = self._pages.get(key)
+        if page is None:
+            import editor_ui
+            import uitree_editor
+            page = uitree_editor.page(editor_ui.SPACES[key], self._host, _Damage(self.ws))
+            self._pages[key] = page
+        return page
 
-    def _new_arrangement(self, key, area, u):
-        arr = P.Arrangement(key, area, u, self._blocks(), self.shows_game(), self.lacks())
-        arr.restore(self._saved().get(self._mem_key(arr)))
-        return arr
+    def _sync(self, page, area, u):
+        """What the workspace's shape and starting sizes follow, written
+        into its page's state: the area (`big`, the 1024 arrangement; the
+        right column 660 at 1240x760 units and over, its Run slot 512; the
+        Sprite 330 where the area is 420 units tall, else 320) and the cart
+        (its tabs, blocks, the Game while no window holds it)."""
+        import editor_ui
+        st = editor_ui.s
+        page._bind()
+        w, h = area[2], area[3]
+        big = P.wide(w)
+        col = 660 if w >= 1240 * u and h >= 760 * u else 340
+        offers = self.ws.editor_app._offers
+        vals = (("big", big), ("by_blocks", self._blocks()), ("game", self.shows_game()),
+                ("col_w", col), ("run_h", 512 if col == 660 else 282),
+                ("art_w", 400 if big else 330 if h >= 420 * u else 320),
+                ("set_w", 360 if big else 300),
+                ("grown", self._grown_key(page)))
+        for nm, v in vals:
+            self._put(st, nm, v)
+        for tab in _OPENED:
+            self._put(st, "has_" + tab, bool(offers(tab)))
+
+    @staticmethod
+    def _put(st, nm, v):
+        if st._v[nm] != v:
+            st._v[nm] = v
+            st._ver[nm] += 1
+
+    def _grown_key(self, page):
+        g = self.grown
+        if g is None:
+            return None
+        for node, _r, _p in page.arranged[0]:
+            if self._contents(page, node) == g:
+                return node.key
+        return None
+
+    @staticmethod
+    def _contents(page, node):
+        """The contents a pane of the page shows: its tabs on offer, else
+        its one."""
+        page._bind()
+        got = page._offered(node)
+        return (node.key,) if got is None else got
+
+    def _place(self, key, area, u):
+        """Workspace `key` placed over `area`: its page synced and laid out,
+        its held sizes the board's for this project and size where they are
+        new; (panes, dividers) in reading order, each pane as (contents,
+        rect, path), each divider as (path, index, "h" | "v", rect)."""
+        page = self._page(key)
+        page.unit = u
+        mem = self._mem_key(key, area)
+        if getattr(page, "mem", None) != mem:
+            self._sync(page, area, u)
+            self._restore(page, area, mem)
+        self._sync(page, area, u)
+        page.place(area)
+        arr = page.arranged[0]
+        if arr:
+            # the pane the keys reach: the one a pane alone stands for
+            want = arr[min(self._focus.get(key, 0), len(arr) - 1)][0].key
+            if page.pane_cur != want:
+                page.pane_cur = want
+                if page.alone_pane is not None:
+                    page.place(area)
+        got = ([(self._contents(page, n), r, p) for n, r, p in page.arranged[0]],
+               list(page.arranged[1]))
+        page.desk_keys = [n.key for n, _r, _p in page.arranged[0]]
+        return got
+
+    def _restore(self, page, area, mem):
+        """The page's held sizes the board's for `mem`: every one absent,
+        then each split's sizes where it still fits the tree (a remembered
+        layout of another tree, or a hand-edited one, reads as absent)."""
+        import editor_ui
+        st = editor_ui.s
+        for nm in editor_ui.SIZES:
+            self._put(st, nm, None)
+        page.mem = mem
+        page.place(area)
+        saved = self._saved().get(mem)
+        if not isinstance(saved, list):
+            return
+        by = {}
+        for sp in page.splits.values():
+            by[sp[8]] = sp
+        got = []
+        for item in saved:
+            if not (isinstance(item, list) and len(item) == 2):
+                return
+            path, sizes = tuple(item[0]), item[1]
+            sp = by.get(path)
+            if sp is None or not isinstance(sizes, list) or len(sizes) != len(sp[1]) \
+                    or not all(isinstance(v, int) and v >= 0 for v in sizes):
+                return
+            got.append((sp[1], sizes))
+        for kids, sizes in got:
+            for k, v in zip(kids, sizes):
+                if "size" in k.l and not k.l.get("grow"):
+                    self._put(st, k.l["size"], v)
 
     def shows_game(self):
         """Whether the workspaces hold the Game tab: not while the game
@@ -293,12 +398,13 @@ class EditorDesk(Layer):
 
     def warm_step(self):
         """On a quiet frame, one workspace not on show made ready as its first
-        switch would make it -- its arrangement restored and placed, each of
-        its tab panes' layouts built at the pane's size -- so the switch only
-        draws. One a call, in the Editor window's layout context; nothing
-        once every workspace is ready for this cart and size, and nothing
-        while a pane stands alone or a divider is held. Each is taken by
-        `arrangement` once, as a fresh one would have been made."""
+        switch would make it -- its page synced, its sizes restored and
+        placed, each of its tab panes' layouts built at the pane's size -- so
+        the switch only draws. One a call, in the Editor window's layout
+        context; nothing once every workspace is ready for this cart and
+        size, and nothing while a pane stands alone or a divider is held.
+        Each is taken by `placed` once, as a fresh placement would have
+        been made."""
         if not self._warm_due or self._drag is not None:
             return
         if not self.active() or self.key not in P.KEYS:
@@ -326,42 +432,69 @@ class EditorDesk(Layer):
             sig = self._warm_sig(key, area, u)
             if key == self.key or sig in self._warm:
                 continue
-            arr = self._new_arrangement(key, area, u)
-            mw, mh = arr.minimum()
-            if area[2] < mw or area[3] < mh:
+            placed = self._place(key, area, u)
+            page = self._page(key)
+            if page.alone_pane is not None:
                 continue                      # one pane at a time here
-            placed = arr.place()
-            self._warm[sig] = (arr, placed)
+            self._warm[sig] = placed
             for pane, r, _path in placed[0]:
                 for c in pane:
                     tab = P.CONTENTS[c][2]
-                    if tab is not None and c not in _ON_VERBS and tab in _OWNERS_OR_CODE:
+                    if tab is not None and tab in _OWNERS_OR_CODE:
                         self._pane_layout(tab, self._body(r, u, pane))
             return
 
     def placed(self):
-        arr = self.arrangement()
-        if self._placed is None:
-            self._placed = arr.place()
-        return self._placed
+        """The workspace on show at the surface's size, as its page placed
+        it: (panes, dividers) (`_place`)."""
+        area = self._area()
+        u = self._unit()
+        game = self.shows_game()
+        fi = self._focus.get(self.key, 0)
+        got = self._placed
+        f = self._placed_for
+        if got is not None and f[0] == self.key and f[1] == area and f[2] == u and f[3] == game \
+                and f[4] == fi and f[5] == self.grown:
+            return got
+        warm = self._warm.pop(self._warm_sig(self.key, area, u), None) if self._warm else None
+        got = self._placed = warm if warm is not None else self._place(self.key, area, u)
+        self._placed_for = (self.key, area, u, game, fi, self.grown)
+        return got
 
-    def _mem_key(self, arr):
+    def minimum(self):
+        """The least panes area the workspace on show holds (w, h)."""
+        self.placed()
+        return self._page().minimum()
+
+    def _mem_key(self, key, area):
         cart = self.ws.cart or {}
         return "%s|%s|%dx%d%s" % (cart.get("path") or cart.get("title") or "",
-                                  arr.key, arr.area[2], arr.area[3],
-                                  "" if arr.game else "|nogame")
+                                  key, area[2], area[3],
+                                  "" if self.shows_game() else "|nogame")
 
     def _saved(self):
         got = self.ws.system.get("editor_panes", None)
         return got if isinstance(got, dict) else {}
 
     def _remember(self):
-        arr = self._arr
-        if arr is None:
+        """The held sizes of the workspace on show kept on the board, per
+        project, workspace and size: [[path, sizes], ...] a split."""
+        page = self._pages.get(self.key)
+        if page is None or not page.splits:
             return
+        self._placed = None
+        self.placed()
+        rows = sorted((sp[8], sp[2]) for sp in page.splits.values())
         got = dict(self._saved())
-        got[self._mem_key(arr)] = arr.state()
+        got[page.mem] = [[list(p), list(sz)] for p, sz in rows]
         self.ws.system.set("editor_panes", got)
+
+    def _sizes_moved(self):
+        """A held size changed in the page's hands (a divider, Ctrl+0,
+        Ctrl+Alt+arrows): placed again, remembered, drawn."""
+        self._placed = None
+        self._remember()
+        self.ws.mark_dirty()
 
     # -- workspaces and focus ---------------------------------------------------
 
@@ -393,7 +526,6 @@ class EditorDesk(Layer):
         self.key = key
         app.zone_gen += 1               # the row marks the workspace on show
         self.grown = None
-        self._arr = None
         self._placed = None
         self._shown = None
         self._land()
@@ -468,7 +600,6 @@ class EditorDesk(Layer):
                 self.key = k
                 self.ws.editor_app.zone_gen += 1
                 self.grown = None
-                self._arr = None
                 self._placed = None
                 self._shown = None
             for n, (pane, _r, _p) in enumerate(self.panes()):
@@ -484,11 +615,11 @@ class EditorDesk(Layer):
         """The pane shown over the whole panes area, or None: the grown one,
         else the focused one where the area is under the workspace's least
         size (one pane at a time)."""
-        if self.grown is not None:
-            return self.grown
-        _x, _y, w, h = self._area()
-        mw, mh = self.arrangement().minimum()
-        return self.focused()[0] if w < mw or h < mh else None
+        self.placed()
+        page = self._page()
+        if page.alone_pane is None:
+            return None
+        return self._contents(page, page.alone_pane)
 
     def grow(self, pane=None):
         """Grow a pane over the workspace, or back (Ctrl+Shift+Enter, Esc,
@@ -563,10 +694,7 @@ class EditorDesk(Layer):
     def _set_layout(self, tab, lay):
         ws = self.ws
         if tab == "code":
-            ws.code_layout = lay
-            ed = ws.editor
-            if ed is not None and lay is not None and (ed.COLS, ed.ROWS) != (lay.cols, lay.rows):
-                ed.set_view_size(lay.cols, lay.rows)
+            ws.code_layout = lay        # the editor's view size is the page's, set as it draws
             return
         name, attr = _OWNERS[tab]
         setattr(getattr(ws, name), attr, lay)
@@ -593,8 +721,23 @@ class EditorDesk(Layer):
             else:
                 ws.code_layout = old
 
+    def _surface(self, tab):
+        """What tab `tab` draws with in a pane: its content layer, the Sound
+        pane's own page for the music tab (`SoundPane`)."""
+        ws = self.ws
+        return ws.music_ui.sound if tab == "music" else ws.layer_of(tab)
+
+    def part(self, c):
+        """The host of the part pane content `c` shows (`Parts.PAGES`), made
+        at its first use."""
+        name = Parts.part_of(self, c)
+        got = self._parts.get(name)
+        if got is None:
+            got = self._parts[name] = Parts.PartHost(self, c, name)
+        return got
+
     def _tab_pane(self, tab, r, dt, own=False, moves=False):
-        layer = self.ws.layer_of(tab)
+        layer = self._surface(tab)
         if layer is None:
             return
         # the WM's word for the pane's frame (`window_frame`), which its
@@ -614,8 +757,8 @@ class EditorDesk(Layer):
 
     # -- a prompt's rows (docs/history/scroll_and_text_2026-10.md §5) -----------------------
     #
-    # While a pane's tab has a prompt up (the Blocks entry prompts, Cart info,
-    # New script) the desk under it does not change but by input that reaches
+    # While a pane's tab has a prompt up (the Blocks entry prompts) the desk
+    # under it does not change but by input that reaches
     # it, and the window's content speaks the shown protocol: a frame whose
     # input only typed into the prompt's field or moved its focus, into a
     # buffer that holds the desk as the last draw left it, draws the prompt's
@@ -623,19 +766,18 @@ class EditorDesk(Layer):
     # those rows and nothing else.
 
     def _prompt(self):
-        """(tab, its layer, pane, rect) of the pane on show whose tab has a
-        prompt up, else None."""
-        ws = self.ws
+        """(tab, its layer, pane, rect) of the Blocks pane on show while its
+        prompt is up, which takes the keys, else None."""
+        if self.ws.block_ui.blk_kbd is None:
+            return None
         alone = self.alone()
         for pane, r, _path in self.panes():
             if alone is not None:
                 if pane != alone:
                     continue
                 r = self._area()
-            tab = P.CONTENTS[self.tab_of(pane)][2]
-            layer = ws.block_ui if tab == "blocks" else ws.cards_layer if tab == "cards" else None
-            if layer is not None and layer.prompt_host() is not None:
-                return tab, layer, pane, r
+            if P.CONTENTS[self.tab_of(pane)][2] == "blocks":
+                return "blocks", self.ws.block_ui, pane, r
         return None
 
     @property
@@ -645,12 +787,11 @@ class EditorDesk(Layer):
         if self._drew_in is not None:
             ws.layout = self._drew_in
         try:
-            return self._prompt() is not None or self._own_pane() is not None
+            return self._own_pane() is not None
         finally:
             ws.layout = was
 
     def retained(self, known, x0, y0, x1, y1):
-        self._known = bool(known) and (x1 <= x0 or y1 <= y0)
         r = self._ret
         r[0] = 1 if known else 0
         r[1] = x0
@@ -664,11 +805,8 @@ class EditorDesk(Layer):
     def takes_lag(self, lag):
         """Whether this frame's draw repaints `lag` [x0, y0, x1, y1), what
         its target lags (a direct render's): a pane's own frames repaint a
-        lag inside that pane; a prompt's rows need the desk as the last
-        draw left it, which the buffer the last frame drew into does, so a
-        lag inside the pane is copied from there (`_catch_up`); a lag
-        outside the pane would draw the desk whole and leave the next buffer
-        as far behind."""
+        lag inside that pane; a lag outside the pane would draw the desk
+        whole and leave the next buffer as far behind."""
         if lag[2] <= lag[0] or lag[3] <= lag[1]:
             return True
         ws = self.ws
@@ -681,23 +819,18 @@ class EditorDesk(Layer):
             ws.layout = was
 
     def _takes(self, lag):
-        got = self._prompt()
-        if got is not None:
-            b = self._body(got[3], self._unit(), got[2])
-        else:
-            own = self._own_pane()
-            if own is None:
-                return False
-            b = own[3] if own[0] == "music" else own[4]
+        own = self._own_pane()
+        if own is None:
+            return False
+        b = own[3] if own[0] == "music" else own[4]
         return (lag[0] >= b[0] and lag[1] >= b[1] and lag[2] <= b[0] + b[2]
                 and lag[3] <= b[1] + b[3])
 
-    def _spills(self):
-        """Whether a pane header's words run past the header into the body
-        under it (a font scale over the chrome's): a pane's own rows
-        there are the header's too, so its frames draw whole."""
-        u = self._unit()
-        return ui.text_size("M")[1] * self.ws.look.effective_font_scale() > (P.HEADER - 4) * u
+    def _head_h(self, u):
+        """A pane header's height: its row (`P.HEADER` units), or where the
+        UI face's line at the font scale is taller (Large text), that line
+        and a margin, so its words never run into the body under it."""
+        return max(P.HEADER * u, _V.ui_face_line() * self.ws.look.effective_font_scale() + 4 * u)
 
     def changed(self):
         return self._changed
@@ -717,12 +850,14 @@ class EditorDesk(Layer):
     # only that pane, and nothing another pane draws changed: no edit the
     # other panes show, the made code, the sounds list) draws that pane alone
     # and names it as what it changed. A tab's pane draws its body (its
-    # header holds nothing the frame moved); the Sound pane, drawn on the
-    # desk's own verbs, its card, header and body.
+    # header holds nothing the frame moved); the Sound pane, whose header
+    # shows what its keys change, its card, header and body.
 
     def _own_pane(self):
         """(content, tab, pane, rect, body, index) of the focused pane where
         its frames may be its own, else None."""
+        if self._menu_open() or self._head_due:
+            return None                 # a header's menu over the panes, or its answer due
         pane, r, _path = self.focused()
         alone = self.alone()
         if alone is not None:
@@ -733,12 +868,22 @@ class EditorDesk(Layer):
         if c not in _OWN_FRAMES:
             return None
         tab = P.CONTENTS[c][2]
-        if c != "music" and self.ws.layer_of(tab) is None:
+        if self._surface(tab) is None:
             return None
         if c == "paint" and self.ws.layer_of(tab)._pop != "pickers":
             return None
         return (c, tab, pane, r, self._body(r, self._unit(), pane),
                 self._focus.get(self.key, 0))
+
+    def _sprite_owes(self):
+        """Whether a Sprite pane shown beside the one the keys are in owes
+        its page the next frame (its first places its focus): that frame
+        draws whole."""
+        for _n, pane, _r in self._shown_panes():
+            if self.tab_of(pane) == "paint":
+                pg = self.ws.paint_layer.page
+                return pg is not None and pg.owes
+        return False
 
     def _own_data(self, c):
         """What the frame's input may change that a pane besides `c` draws or
@@ -757,11 +902,11 @@ class EditorDesk(Layer):
                 return None
             return (id(be), be._hist.gen, be.target, bu.blk_graduated)
         if c == "music":
-            me = Sound.editor(self)
+            snd = ws.music_ui.sound
+            me = snd.editor()
             if me is None:
                 return None
-            st = Sound._state(self)
-            if st.get("rename") is not None or st.get("menu"):
+            if snd.asking():
                 return False            # a popover over the panes beside it
             return (id(me), me._hist.gen, me.view, me.sfx_idx, me.track_idx,
                     len(me.bank.sfx), len(me.bank.music), ws.music_ui.music_preview)
@@ -775,18 +920,18 @@ class EditorDesk(Layer):
             return (pe.n, pe.size, pe.sheet, pe.sheet.gen)
         return None
 
-    def _split_frame(self, dt, got, own):
+    def _split_frame(self, dt, own):
         """The frame as the split frame of the pane the keys reach, where
-        the engine plans one (`AppHost.split_frame`, docs/ui_api_2026-10.md
-        §5a): that pane drawn alone -- its prompt's rows (`got`), or its
-        body (`own`; the Sound pane its card, header and body) -- and what
+        the engine plans one (`AppHost.split_frame`, docs/history/ui_api_2026-10.md
+        §5a): that pane drawn alone -- its body (`own`; the Sound pane its
+        card, header and body) -- and what
         it changed said (`changed`). True where it drew. The desk gives the
         engine what it draws outside the pane as a gen, and None where that
         changes on its own this frame."""
         ws = self.ws
         host = self._host
         b = self._box
-        if got is None and own is None:
+        if own is None:
             host.split_frame(None, False, 0, _NO_LAG, b)
             return False
         cv = ws.sys_canvas
@@ -794,32 +939,19 @@ class EditorDesk(Layer):
         app = ws.editor_app
         ret = self._ret
         u = self._unit()
-        if got is not None:
-            tab, layer, pane, r = got
-            c = None
-            data = layer.prompt_host()
-            # the WM spoke; the prompt's rows draw alone where the buffer
-            # lags nothing (`_known`) or its lag is copied from the last
-            # frame's (`_catch_up`), and a frame that lags draws whole with
-            # its gen still the desk's, so the next may be rows
-            known = ret[0] != 0
-            lag = ret[1:]
-            still = not ws.animating(dt)
-        else:
-            c, tab, pane, r, _body, _n = own
-            layer = None
-            data = self._own_data(c)
-            known = ret[0] != 0
-            lag = ret[1:]
-            still = not (data is False or app.playing() or ws.animating(dt, False)
-                         or self._spills() or self._loupe is not None
-                         or (c == "paint" and ws.paint_layer._host.tap == 2
-                             and ws.paint_layer._host.tap_armed()))
+        c, tab, pane, r, _body, _n = own
+        data = self._own_data(c)
+        known = ret[0] != 0
+        lag = ret[1:]
+        still = not (data is False or app.playing() or ws.animating(dt, False)
+                     or self._loupe is not None
+                     or (c == "paint" and ws.paint_layer._host.tap == 2
+                         and ws.paint_layer._host.tap_armed())
+                     or (c != "paint" and self._sprite_owes()))
         key = (c, tab, self._acts, self.key, self._focus.get(self.key, 0), self.grown, pane,
                r, self.placed()[0], cv.w, cv.h, look.look_gen, look.effective_font_scale(),
                look.effective_chrome_scale(), ws.bar_layer.shown_gen("menu"), data,
-               self._flash, self.part_state.get("code more"),
-               self.part_state.get("head more"))
+               self._flash)
         if key != self._surround:
             self._surround = key
             self._gen = (self._gen + 1) & 0x3FFFFFFF
@@ -829,9 +961,8 @@ class EditorDesk(Layer):
             return False
         body = (b[0], b[1], b[2], b[3])
         x0, y0, x1, y1 = b[0], b[1], b[0] + b[2], b[1] + b[3]
-        if v == host.SPLIT_LAGS or (got is not None and not self._known
-                                    and not self._catch_up(cv, lag)):
-            # the buffer lags outside the pane (a prompt's, anywhere): the
+        if v == host.SPLIT_LAGS:
+            # the buffer lags outside the pane: the
             # frame draws whole, and what it changed is still the pane
             # alone -- everything else
             # draws as the frame before showed it -- so the buffers behind
@@ -841,35 +972,27 @@ class EditorDesk(Layer):
             if c in _TEXT_PANES and self._vouch >= 2:
                 self._moves = pane
             return False
-        if got is not None:
-            # the buffer holds the desk as the last draw left it: the
-            # prompt's frame may be its rows alone (`Hold.ok`)
-            was = host.window(2)
-            try:
-                if not self._in_pane(tab, body, layer.prompt_rows, dt):
-                    return False
-            finally:
-                host.window(was)
-            if data.floor_box(b):
-                self._changed = [body[0] + b[0], body[1] + b[1], body[0] + b[0] + b[2],
-                                 body[1] + b[1] + b[3]]
-            else:
-                self._changed = [0, 0, 0, 0]
-            return True
         if c == "music":
-            # the desk's verbs run whole (focus rests on the first pane's
-            # header), their pixels clipped to the pane
+            # its page, then the desk's verbs run whole (focus rests on the
+            # first pane's header), their pixels clipped to the pane
             th = ws.theme_colors
             self._corners(cv, th["panel"], r[0], r[1], r[2], r[3], P.RADIUS * u)
+            top = r[1] - ws.layout.cy
+            if r[1] == self._area()[1] and top > 0:
+                # the margin over it, where its header's focus ring reaches,
+                # among what the frame changed
+                cv.rect(r[0], ws.layout.cy, r[2], top, th["panel"])
+                y0 = min(y0, ws.layout.cy)
+            pb = self._body(r, u, pane)
             self._card(cv, th, r, True, u)
-            self._cursors = []
             self._clip = r
             cv.clip(*r)
             try:
-                self._frame(cv, th, self._shown_panes(), u)
+                self._draw_head(own[5], pane, r, u, dt)
             finally:
                 self._clip = None
                 cv.clip()
+            self._tab_pane(tab, pb, dt, True)
         else:
             self._tab_pane(tab, body, dt, True)
             if c == "cards" and self._own_data(c) != data:
@@ -891,20 +1014,6 @@ class EditorDesk(Layer):
         self._changed = [x0, y0, x1, y1]
         return True
 
-    def _catch_up(self, cv, lag):
-        """Copy `lag` [x0, y0, x1, y1) of the window's page, what the buffer
-        this frame paints lags, from the buffer the last frame drew into,
-        where the WM vouches that one holds the page as the last draw left
-        it (`vouched` 2 and up: a direct render's): whether it did."""
-        if self._vouch < 2 or lag[2] <= lag[0] or lag[3] <= lag[1]:
-            return False
-        vp = cv.viewport()
-        if not cv.shift_last(vp[0] + lag[0], vp[1] + lag[1], lag[2] - lag[0], lag[3] - lag[1],
-                             0, 0):
-            return False
-        cv.shift_fence()                # the rows frame draws over rows the copy wrote
-        return True
-
     def draw(self, dt):
         ws = self.ws
         self._drew_in = ws.layout
@@ -916,15 +1025,13 @@ class EditorDesk(Layer):
             self._warm_due = True
         self._changed = None
         try:
-            got = self._prompt()
-            own = self._own_pane() if got is None else None
-            if not self._split_frame(dt, got, own):
+            own = self._own_pane()
+            if not self._split_frame(dt, own):
                 self._draw(dt)
                 if own is not None and self._changed is None:
                     cv = ws.sys_canvas
                     self._changed = [0, 0, cv.w, cv.h]
         finally:
-            self._known = False
             self._ret[0] = 0
             self._vouch = 0
             self._moves = None
@@ -936,37 +1043,43 @@ class EditorDesk(Layer):
         lay = ws.layout
         u = self._unit()
         panes, divs = self.placed()
-        fi = self._focus.get(self.key, 0)
         alone = self.alone()
         self._ground(cv, th["panel"], lay, panes, divs, alone, u)
-        shown = []
-        self._cursors = []
+        shown = self._shown_panes()
         self._still_at = None
-        for n, (pane, r, path) in enumerate(panes):
-            if alone is not None:
-                if pane != alone:
-                    continue
-                r = self._area()
-            shown.append((n, pane, r))
-            c = self.tab_of(pane)
-            body = self._body(r, u, pane)
-            tab = P.CONTENTS[c][2]
-            filled = (body[1] if tab in _FILLS_BODY and c not in _ON_VERBS
-                      and ws.layer_of(tab) is not None else 0)
-            self._card(cv, th, r, n == fi, u, filled)
-            if tab is not None and c not in _ON_VERBS:
-                self._tab_pane(tab, body, dt, moves=pane == self._moves)
-            elif c == "game":
-                self._game(cv, th, body, u)
-            elif c == "maps":
-                Parts.drawn_before(self, c, cv, th, body, u)
-        self._frame(cv, th, shown, u)
+        for n, pane, r in shown:
+            self.pane_body(n, pane, r, dt)
+            cv.clip()
+        self._frame(cv, th, shown, u, dt)
         if self._loupe is not None and not ws.pointer.down:
             self._loupe = None
         if self._loupe is not None:
             self._draw_loupe(cv, th, u)
         ws.bar_layer.draw_status_strip("menu")
         self._dock()
+
+    def pane_body(self, n, pane, r, dt):
+        """Pane `n` in its rect `r`: its card, its header (where no More
+        menu of its hangs over the panes: `_frame` draws that one last),
+        then its body -- its tab's surface, the Run slot or its part's
+        page, over whatever of the header's marks reach past it."""
+        ws = self.ws
+        cv = ws.sys_canvas
+        th = ws.theme_colors
+        u = self._unit()
+        c = self.tab_of(pane)
+        body = self._body(r, u, pane)
+        tab = P.CONTENTS[c][2]
+        filled = (body[1] if tab in _FILLS_BODY and self._surface(tab) is not None else 0)
+        self._card(cv, th, r, n == self._focus.get(self.key, 0), u, filled)
+        if not self._headless(pane) and not self._head_over_panes(n):
+            self._draw_head(n, pane, r, u, dt)
+        if tab is not None:
+            self._tab_pane(tab, body, dt, moves=pane == self._moves)
+        elif c == "game":
+            self._game(cv, th, body, u)
+        elif c in Parts.PAGES:
+            self.part(c).draw(body, dt)
 
     def _ground(self, cv, col, lay, panes, divs, alone, u):
         """The Editor's ground where the cards leave it showing: the margin
@@ -1045,7 +1158,7 @@ class EditorDesk(Layer):
             dock("desktop", None)
 
     def _body(self, r, u, pane=None):
-        h = 0 if pane is not None and self._headless(pane) else P.HEADER * u
+        h = 0 if pane is not None and self._headless(pane) else self._head_h(u)
         return (r[0], r[1] + h, r[2], max(0, r[3] - h))
 
     def _card(self, cv, th, r, focused, u, filled=0):
@@ -1066,118 +1179,35 @@ class EditorDesk(Layer):
             cv.rrect(x, y, w, h, rad, th["value"])
             cv.clip()
 
-    def _frame(self, cv, th, shown, u):
-        """Every pane's header on the verbs: its icon and name, or its tabs;
-        its grow tool; the empties of the panes not built yet; the tag of a
-        divider stopped at its minimum. It runs inside the draw, after the
-        bodies, so what its answers change (a tab, a tool, Grow, a divider's
+    def _frame(self, cv, th, shown, u, dt):
+        """The dividers, a header whose More menu is open and the tag of a
+        divider stopped at its minimum, after the bodies. The dividers are
+        the workspace page's (`_draw_splits`: its C draws them into the
+        desk host's pass, which a press on one reaches, and a pane alone is
+        a split of one); each header is its pane's page (editor_head.py,
+        hosted by `editor_heads.HeadHost`) on the pane's rect, drawn here
+        where its More menu hangs over the panes, else under its body
+        (`pane_body`). What the pass answers (a divider's
         release) shows on the frame it owes (`AppHost.owed`, asked for with
-        `request_frame`): a `ws.frame_state.dirty` set here is spent by this frame's
-        own tail."""
+        `request_frame`)."""
         host = self._host
-        host.begin(cv, th, (0, 0, cv.w, cv.h), True, True,
-                   elsewhere=not self._part_focused())
-        self._loupe = None              # a Sheet's part held says where (`_sheet`)
-        if self.alone() is None:
-            self._dividers(u)
-        else:
-            # the pane alone over the panes area is a split of one, which
-            # the keys reach (`_split_frame`)
-            ui.at(*self._area())
-            ui.split("split alone", "x", self._one, self._one_o, self._split_out)
-        hh = P.HEADER * u
-        cell = 32 * u
+        host.begin(cv, th, (0, 0, cv.w, cv.h), True, True, elsewhere=True)
+        self._draw_splits(u)
+        host.end()
+        if host.owed or host.tap == 2:
+            self.ws.request_frame()     # the frame that shows what the pass answered
+        drawn = 0
+        due = False
         for n, pane, r in shown:
-            x, y, w, _h = r
-            pid = "pane %d" % n
-            if self._headless(pane):
-                self._still_tool(pid, u)
-                continue
-            c = self.tab_of(pane)
-            # The header's tools, right to left: Grow, the Game's pause and
-            # the Sound and Sounds headers' own, then the tools that fit and
-            # the more menu of the rest. The title or tabs keep left of them
-            # all; tabs that would not fit labelled are short (`_short_tabs`).
-            fixed = (cell * (1 + (c == "game")) + 4 * u
-                     + (7 * cell if c in _ON_VERBS else cell if c == "sounds" else 0))
-            short = len(pane) > 1 and self._tabs_w(pane, -1, u) > w - fixed - 8 * u
-            tools, folded = self._head_fit(pane, c, x, w, u, short)
-            tools_w = fixed + cell * (len(tools) + bool(folded))
-            if c == "code" and len(pane) == 1:
-                pass                            # its file tabs: `_code_head`
-            elif len(pane) == 1:
-                label, icon, _tab, _m = P.CONTENTS[pane[0]]
-                title = self._title(pane[0], label)
-                ui.at(x + 8 * u, y, max(0, w - 8 * u - tools_w), hh)
-                ui.icon(icon)
-                ui.label(title)
-                status = self._status(pane[0])
-                if status:
-                    sx = x + 8 * u + 28 * u + ui.text_size(title)[0] + 14 * u
-                    lh = ui.text_size(status)[1]
-                    ui.at(sx, y + (hh - lh) // 2, max(0, x + w - tools_w - sx), lh)
-                    ui.label(status, {"tone": "dim"})
-            else:
-                cur = self._tabs.get(pane, 0)
-                if short:
-                    got = self._short_tabs(pid, pane, cur, x + 4 * u, y, hh, u)
-                else:
-                    items = [P.CONTENTS[c][0] for c in pane]
-                    ui.at(x + 4 * u, y + 2 * u, max(0, w - tools_w - 8 * u), hh - 4 * u)
-                    got = ui.tabs(pid, items, cur, {"id": pid})
-                if got != cur and got is not None and got >= 0:
-                    self._tabs[pane] = got
-                    if n == self._focus.get(self.key, 0):
-                        self.focus_pane(n)
-            ui.at(x + w - cell - 2 * u, y, cell, hh)
-            if ui.tool("maximize", "Grow\tCtrl+Shift+Enter", {"id": pid + " grow"}):
-                self.grow(pane)
-            tx = x + w - cell - 2 * u
-            if folded:
-                tx -= cell
-                ui.at(tx, y, cell, hh)
-                if ui.tool("more", "More", {"id": pid + " head more"}):
-                    self.part_state["head more"] = (tx, y + hh, cell, folded)
-                    self.ws.mark_dirty()
-            if c == "game":
-                tx -= cell
-                ui.at(tx, y, cell, hh)
-                if ui.tool("sleep", "Pause", {"id": pid + " pause", "current": self.paused,
-                                              "disabled": not self.ws.editor_app.playing()}):
-                    self.pause(not self.paused)
-            for icon, word, op in tools:
-                tx -= cell
-                ui.at(tx, y, cell, hh)
-                if ui.tool(icon, word, {"id": "%s %s" % (pid, op),
-                                        "current": self._tool_on(op)}):
-                    self._head_tool(op)
-            if c == "music":
-                tx = Sound.header(self, pid, tx, y, hh, u)
-            elif c == "code" and len(pane) == 1:
-                tx = self._code_head(pid, x, y, hh, u, tx)
-            elif c == "sounds" and self.key == "sound":
-                tx = Parts.sounds_header(self, pid, tx, y, hh, u)
-            self._tools_x[n] = tx
-            if c == "game":
-                self._still_tool(pid, u)
-            if c in Parts.PARTS:
-                Parts.draw(self, c, self._body(r, u, pane), u)
-            elif c == "music":
-                Sound.draw(self, cv, th, self._body(r, u, pane), u)
-            elif c in ("sheet", "sprites", "stamps"):
-                body = self._body(r, u, pane)
-                self._ref = c == "sprites"
-                self._sheet(cv, th, body, u, pid, c == "stamps")
-                if c == "stamps":
-                    Parts.stamps_label(self, body, u)
-                elif c == "sprites":
-                    self._pick_line(body, u)
-        for r in self._cursors:
-            ui.cursor(*r)
-        if self.part_state.get("code more") is not None:
-            self._code_more(u)
-        if self.part_state.get("head more") is not None:
-            self._head_more(u)
+            if not self._headless(pane):
+                if self._head_over_panes(n):
+                    self._draw_head(n, pane, r, u, dt)      # its menu or tooltip over the panes
+                drawn |= 1 << n
+                due |= not self._heads[n]._host.still()
+        self._head_due = due
+        for n, h in self._heads.items():
+            if h.pop and not drawn >> n & 1:
+                h.close_pop()           # its pane left the workspace on show
         flash = self._flash
         if flash is not None and self._drag is not None:
             pane, why = flash
@@ -1185,64 +1215,144 @@ class EditorDesk(Layer):
                 if p == pane:
                     cv.rrect(r[0] - 2 * u, r[1] - 2 * u, r[2] + 4 * u, r[3] + 4 * u,
                              (P.RADIUS + 2) * u, None, th["value"])
-                    ui.at(r[0] + 8 * u, r[1] + r[3] - 28 * u, r[2] - 16 * u, 24 * u)
-                    ui.label(why, {"tone": "value"})
-        ui.end()
-        if host.owed or host.tap == 2:
-            self.ws.request_frame()     # the frame that shows what the pass answered
+                    _V.label(cv, (r[0] + 8 * u, r[1] + r[3] - 28 * u, r[2] - 16 * u, 24 * u),
+                             why, th["value"])
 
-    def _code_head(self, pid, x, y, hh, u, tx):
-        """The Code pane's header (EDITOR_LAYOUT.md): the cart's scripts as
-        tabs, the one shown current; find, go to definition and more."""
+    def head(self, n):
+        """The host of pane `n`'s header page, made at its first use."""
+        h = self._heads.get(n)
+        if h is None:
+            h = self._heads[n] = Heads.HeadHost(self, n)
+        return h
+
+    def _head_over_panes(self, n):
+        """Whether pane `n`'s header draws after the bodies: its More menu
+        hangs over the panes, or a mouse over it shows a tooltip there."""
+        o = self._head_over
+        return self.head(n).pop or (o is not None and o[0] == n)
+
+    def _draw_head(self, n, pane, r, u, dt):
+        """Pane `n`'s header on its rect `r`: its focus shows where the keys
+        are in it (the Sound pane's, a more menu's)."""
+        h = self.head(n)
+        if h.pane != pane and h.pop:
+            h.close_pop()
+        keys = n == self._focus.get(self.key, 0) and (h.pop or self.tab_of(pane) == "music")
+        h.draw(pane, r, self._head_vals(n, pane, r, u), keys, dt)
+
+    def _head_vals(self, n, pane, r, u):
+        """Pane `n`'s header state (editor_head.sync): its kind, its words,
+        its tabs, the tools that fit and the more menu's rest, the Game's,
+        the Code pane's and the Sound pane's own, and its measures. The
+        tools keep right of the title or tabs; tabs that would not fit
+        labelled are short (the current one labelled, the others icons)."""
         ws = self.ws
+        x, _y, w, h = r
+        c = self.tab_of(pane)
         cell = 32 * u
-        cl = ws.code_layer
-        for icon, word, op in _CODE_TOOLS:
-            tx -= cell
-            ui.at(tx, y, cell, hh)
-            on = op == "find" and bool(getattr(cl, "_find_open", False))
-            if ui.tool(icon, word, {"id": "%s code %s" % (pid, op), "current": on}):
-                if op == "more":
-                    self.part_state["code more"] = (tx, y + hh, cell)
+        fs = ws.look.effective_font_scale()
+        fixed = (cell * (1 + (c == "game")) + 4 * u
+                 + (7 * cell if c == "music" else cell if c == "sounds" else 0))
+        short = len(pane) > 1 and self._tabs_w(pane, -1, u) > w - fixed - 8 * u
+        tools, folded = self._head_fit(pane, c, x, w, u, short)
+        cur = self._tabs.get(pane, 0)
+        icon = title = status = tab = file = ""
+        tabs = shorts = files = ()
+        find = False
+        form, lead = "named", 20 * u
+        cells = fixed + cell * (len(tools) + bool(folded))
+        if c == "code" and len(pane) == 1:
+            kind = "code"
+            name = ws.text.code_file_name() or ""
+            files = tuple(ws.text.code_sources() or [name])
+            file = name if name in files else files[0]
+            find = bool(getattr(ws.code_layer, "_find_open", False))
+            cells += 3 * cell
+        elif len(pane) == 1:
+            kind = "title"
+            label, icon, _tab, _m = P.CONTENTS[c]
+            title = self._title(c, label)
+            status = self._status(c)
+            # nothing is cut: where the name and the tools do not fit, the
+            # status gives way, then the icon, then the words (the pane's
+            # icon names it, as a short pane's tabs are their icons)
+            named = 22 * u + 22 * fs + self._tw(title) + 8 * fs + cells
+            if status and named + self._tw(status) + 8 * fs > w:
+                status = ""
+            if named > w:
+                status = ""
+                if 10 * u + self._tw(title) + 8 * fs + cells <= w:
+                    form, lead = "words", 8 * u
                 else:
-                    cl.jump_anchor = (tx, y, cell, hh) if op == "goto" else None
-                    cl._run_tool(op, ws.editor)
-                ws.mark_dirty()
-        name = ws.text.code_file_name() or ""
-        names = ws.text.code_sources() or [name]
-        cur = names.index(name) if name in names else 0
-        ui.at(x + 4 * u, y + 2 * u, max(0, tx - x - 8 * u), hh - 4 * u)
-        got = ui.tabs(pid + " files", names, cur, {"id": pid + " files"})
-        if got is not None and 0 <= got < len(names) and got != cur:
-            ws.text.open_code_file(names[got])
-        return tx
+                    form = "icon"
+        elif short:
+            kind = "short"
+            shorts = tuple((str(j), P.CONTENTS[k][0], P.CONTENTS[k][1], j == cur)
+                           for j, k in enumerate(pane))
+        else:
+            kind = "tabs"
+            tabs = tuple(P.CONTENTS[k][0] for k in pane)
+            tab = str(cur)
+        self._tools_x[n] = x + w - 2 * u - cells + 4 * u
+        keys = _V.hint_kind() == "keys"
+        if self._code_rows[0] != keys:
+            self._code_rows = (keys, tuple((ic, _word(wd, keys), op) for ic, wd, op in _CODE_MORE))
+        snd = ws.music_ui.sound.head_vals(self) if c == "music" else (False, False, "", False, False)
+        return (kind, form, icon, title, status, tabs, tab, shorts,
+                tuple((ic, _word(wd, keys), op, self._tool_on(op)) for ic, wd, op in reversed(tools)),
+                tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
+                (c == "game", self.paused, ws.editor_app.playing()), files, file, find, snd,
+                c == "sounds" and self.key == "sound",
+                (cell, 1, lead, max(1, h - self._head_h(u)), min(w - 16 * u, 160 * u * fs),
+                 min(w - 16 * u, 200 * u * fs), self._code_rows[1]))
+
+    def head_act(self, head, verb, *args):
+        """What pane header `head`'s buttons ask: Grow, a tab, a tool (its
+        more menu's too), Pause, a Code file or tool, a new sound, the Sound
+        pane's tools; a more menu opened or closed."""
+        ws = self.ws
+        pane = head.pane
+        if pane is None:
+            return
+        if verb == "grow":
+            self.grow(pane)
+        elif verb == "tab":
+            j = args[0]
+            if 0 <= j < len(pane) and j != self._tabs.get(pane, 0):
+                self._tabs[pane] = j
+                if head.n == self._focus.get(self.key, 0):
+                    self.focus_pane(head.n)
+        elif verb == "tool":
+            self._head_tool(args[0])
+        elif verb == "pause":
+            self.pause(not self.paused)
+        elif verb == "file":
+            if args[0] and args[0] != ws.text.code_file_name():
+                ws.text.open_code_file(args[0])
+        elif verb == "code":
+            cl = ws.code_layer
+            cl.jump_anchor = head.rect_of("goto") if args[0] == "goto" else None
+            cl._run_tool(args[0], ws.editor)
+        elif verb == "new_sound":
+            Parts.new_sound(self)
+        elif verb == "sound":
+            ws.music_ui.sound.head_act(self, args[0])
+        ws.mark_dirty()
 
     def _tabs_w(self, pane, cur, u):
         """The width a pane's header tabs take: every one labelled, or with
-        `cur` an index, short -- that one labelled, the others icons."""
+        `cur` an index, short -- that one labelled, the others icons. A
+        tab's room scales with the font where Large text outgrows the unit,
+        as the engine draws it (moy_ui_parts.c's `tab_box`)."""
+        k = max(u, self.ws.look.effective_font_scale())
         if cur == -1:
-            return sum(ui.text_size(P.CONTENTS[k][0])[0] + _TAB_PAD * u for k in pane)
-        return (32 * u * (len(pane) - 1) + (_TAB_PAD + _TAB_LEAD) * u
-                + ui.text_size(P.CONTENTS[pane[cur]][0])[0])
+            return sum(self._tw(P.CONTENTS[c][0]) + _TAB_PAD * k for c in pane)
+        return (32 * u * (len(pane) - 1) + (_TAB_PAD + _TAB_LEAD) * k
+                + self._tw(P.CONTENTS[pane[cur]][0]))
 
-    def _short_tabs(self, pid, pane, cur, x, y, hh, u):
-        """A short pane's tabs (EDITOR_LAYOUT.md): the current one labelled,
-        the others as icons in tool cells, in the tabs' order. The tab tapped
-        or None."""
-        got = None
-        for j, k in enumerate(pane):
-            label, icon = P.CONTENTS[k][0], P.CONTENTS[k][1]
-            if j == cur:
-                tw = ui.text_size(label)[0] + (_TAB_PAD + _TAB_LEAD) * u
-                ui.at(x, y + 2 * u, tw, hh - 4 * u)
-                ui.tabs(pid, [label], 0, {"id": pid})
-                x += tw
-            else:
-                ui.at(x, y, 32 * u, hh)
-                if ui.tool(icon, label, {"id": "%s tab %s" % (pid, k)}):
-                    got = j
-                x += 32 * u
-        return got
+    def _tw(self, text):
+        """The pixels a header's `text` takes, in the UI face at the font scale."""
+        return _V.text_w(text, self.ws.look.effective_font_scale())
 
     def _head_fit(self, pane, c, x, w, u, short=False):
         """The header tools a pane shows and the ones its more menu holds:
@@ -1253,7 +1363,7 @@ class EditorDesk(Layer):
             return tools, ()
         cell = 32 * u
         if len(pane) == 1:
-            lead = 8 * u + 28 * u + ui.text_size(self._title(c, P.CONTENTS[c][0]))[0]
+            lead = 8 * u + 28 * u + self._tw(self._title(c, P.CONTENTS[c][0]))
         else:
             lead = 4 * u + self._tabs_w(pane, self._tabs.get(pane, 0) if short else -1, u)
         room = (w - lead - 2 * u - cell - 4 * u) // cell
@@ -1262,59 +1372,17 @@ class EditorDesk(Layer):
         k = max(0, room - 1)
         return tools[:k], tools[k:]
 
-    def _head_more(self, u):
-        """A pane header's more menu, hung under its tool: the tools that
-        did not fit."""
-        ws = self.ws
-        tx, ty, cell, ops = self.part_state["head more"]
-        w = 160 * u
-        ui.at(max(0, tx + cell - w), ty, w, 0)
-        if not ui.popover("head more", w):
-            self.part_state["head more"] = None
-            ui.popover()
-            ws.mark_dirty()
-            return
-        got = ui.menu("", [o[1] for o in ops], [o[0] for o in ops])
-        ui.popover()
-        if got is not None and 0 <= got < len(ops):
-            self.part_state["head more"] = None
-            self._head_tool(ops[got][2])
-            ws.mark_dirty()
+    def _head_open(self):
+        """The header whose more menu is open, or None."""
+        for h in self._heads.values():
+            if h.pop:
+                return h
+        return None
 
     def _menu_open(self):
         """Whether a header's more menu is open (it takes the keys and the
         pointer)."""
-        ps = self.part_state
-        return ps.get("code more") is not None or ps.get("head more") is not None
-
-    def _code_more(self, u):
-        """The Code pane's more menu, hung under its tool: the Code tab's other
-        tools."""
-        ws = self.ws
-        tx, ty, cell = self.part_state["code more"]
-        w = 200 * u
-        ui.at(max(0, tx + cell - w), ty, w, 0)
-        if not ui.popover("code more", w):
-            self.part_state["code more"] = None
-            ui.popover()
-            ws.mark_dirty()
-            return
-        got = ui.menu("", [m[1] for m in _CODE_MORE], [m[0] for m in _CODE_MORE])
-        ui.popover()
-        if got is not None and 0 <= got < len(_CODE_MORE):
-            self.part_state["code more"] = None
-            ws.code_layer._run_tool(_CODE_MORE[got][2], ws.editor)
-            ws.mark_dirty()
-
-    def _still_tool(self, pid, u):
-        """Play over the Run slot's still frame."""
-        if self._still is None:
-            return
-        gx, gy, gw, gh = self._still
-        d = 48 * u
-        ui.at(gx + (gw - d) // 2, gy + (gh - d) // 2, d, d)
-        if ui.tool("play", "Play\tCtrl+Enter", {"id": pid + " play"}):
-            self._play_slot()
+        return self._head_open() is not None
 
     def _play_slot(self):
         """The still frame's Play: the paused playtest goes on, else Play."""
@@ -1351,7 +1419,7 @@ class EditorDesk(Layer):
         if c == "code":
             return ws.text.code_file_name()
         if c == "music":
-            return Sound.title(self)
+            return ws.music_ui.sound.title()
         return label
 
     def _head_tool(self, op):
@@ -1363,7 +1431,7 @@ class EditorDesk(Layer):
             se = su.sceneedit
             what = op[6:]
             if what == "zoom":
-                su._cycle_zoom()
+                su.cycle_zoom()
             elif se is not None:
                 if what == "snap":
                     se.snap = not se.snap
@@ -1383,7 +1451,7 @@ class EditorDesk(Layer):
             if what == "erase":
                 mu.map_erase = not mu.map_erase
             elif what == "zoom":
-                mu._map_cycle_zoom()
+                mu.cycle_zoom()
             else:
                 mu.map_tool = what
                 mu.map_erase = False
@@ -1414,77 +1482,37 @@ class EditorDesk(Layer):
             return "made by your blocks"
         return ""
 
-    def _split_nodes(self):
-        placed = self.placed()
-        got = self._splits
-        if got is None or got[0] is not placed:
-            got = self._splits = (placed, [
-                (path, axis, rect, mins, "split %r" % (path,))
-                for path, axis, rect, mins in self.arrangement().splits()])
-        return got[1]
-
-    def _keys_path(self):
-        """The path of the pane the keys reach: a prompt's, else the
+    def _keys_pane(self):
+        """The key of the page's pane the keys reach: a prompt's, else the
         focused one."""
         got = self._prompt()
+        keys = self._page().desk_keys
         if got is not None:
-            for pane, _r, path in self.panes():
+            for n, (pane, _r, _path) in enumerate(self.panes()):
                 if pane == got[2]:
-                    return path
-        return self.focused()[2]
+                    return keys[n]
+        return keys[min(self._focus.get(self.key, 0), len(keys) - 1)]
 
-    def _dividers(self, u):
-        """The workspace's splits on the desk's verbs (`ui.split`), one a
-        node of its tree: their dividers drawn, a press on one held and its
-        line dragged, the release laying out the panes beside it
-        (`Arrangement.drag`) and a double tap putting it back. Each split's
-        focus is its child the keys reach (`_keys_path`), where that child
-        is a pane: the engine's split frame and directional moves start
-        there."""
-        ws = self.ws
-        mouse = bool(getattr(ws.pointer, "hovers", False))
-        o = self._split_o
-        o["gap"] = P.GUTTER * u
-        o["hit"] = None if mouse else (P.HANDLE_HIT[0] * u, P.HANDLE_HIT[1] * u)
-        o["handle"] = (P.HANDLE[0] * u, P.HANDLE[1] * u)
-        o["line"] = 2 * u
-        o["slop"] = 0 if mouse else P.DRAG_SLOP * u
-        out = self._split_out
-        arr = self.arrangement()
-        held = None
-        self._flash = None
-        keys = self._keys_path()
-        for path, axis, rect, mins, sid in self._split_nodes():
-            sizes = list(arr.sizes[path])
-            o["mins"] = mins
-            d = len(path)
-            o["focus"] = keys[d] if len(keys) == d + 1 and keys[:d] == path else -1
-            ui.at(*rect)
-            ui.split(sid, "x" if axis == "h" else "y", sizes, o, out)
-            n = len(sizes)
-            i, at, stop, bits = out[4 * n], out[4 * n + 1], out[4 * n + 2], out[4 * n + 3]
-            if i < 0:
-                continue
-            if bits & ui.LET_GO:
-                if bits & ui.LIVE:
-                    arr.drag(path, i, sizes[i])
-                elif self._double(("div", path, i), _ticks_ms()):
-                    arr.reset(path, i)
-                else:
-                    continue
-                self._placed = None
-                self._remember()
-                ws.mark_dirty()
-                continue
-            held = (path, i, axis, at, stop, bool(bits & ui.LIVE))
-            if held[5] and stop >= 0:
-                child = arr.node(path)[1][i + stop]
-                pane = self._first_pane(child)
-                label = P.CONTENTS[pane[0]][0]
-                mw, mh = P.pane_min(pane, u)
-                self._flash = (pane, "%s stops at its minimum, %d %s" % (
-                    label, mw if axis == "h" else mh, "wide" if axis == "h" else "tall"))
+    def _draw_splits(self, u):
+        """The workspace's dividers, its page's (`draw_splits`), on the
+        desk's verbs: drawn, a press on one held and its line dragged, the
+        release writing the sizes beside it and a double tap putting them
+        back. Each split's focus is its child pane the keys reach (the
+        engine's split frame and the pad's moves start there)."""
+        page = self._page()
+        page.mouse = bool(getattr(self.ws.pointer, "hovers", False))
+        page.pane_cur = self._keys_pane()
+        page.clock = _ticks_ms()
+        gen = page.size_gen
+        page.draw_splits()
+        held = page.div_held
         self._drag = held
+        self._flash = None
+        if page.flash is not None and held is not None:
+            pane, why = page.flash
+            self._flash = (self._contents(page, pane), why)
+        if page.size_gen != gen:
+            self._sizes_moved()
 
     def _game(self, cv, th, r, u):
         """The Run slot: the game's frame at the largest whole scale the pane
@@ -1516,89 +1544,12 @@ class EditorDesk(Layer):
             cv.tint565(dim, gc._buf, gc.w, 0, 0, gc.w, gc.h, th["panel"], 140)
             cv.blit565_resize(dim, gc.w, gc.h, gx, gy, gw, gh)
             moybuf.free(dim)
+        if not live:
+            d = 48 * u                  # Play over the still (a tap on the slot plays)
+            _V.glyph(cv, "run", (gx + (gw - d) // 2, gy + (gh - d) // 2, d, d), th["ink"], u)
         cv.clip()
         self._still = None if live else (gx, gy, gw, gh)
         self._still_at = (gx, gy, gw, gh)
-
-    def _sheet(self, cv, th, r, u, pid, stamps=False):
-        """The Sheet: two pages of the sprite sheet at 2x side by side (a page
-        16 x 8 tiles), captioned; the current sprite ringed. The pages are
-        one part (`ui.part`, in no page, so its press stays its own through a
-        drag): a press or a held slide on a tile picks it, its loupe over the
-        finger (`ui.part_at`)."""
-        ws = self.ws
-        sh = ws.sheet
-        if sh is None:
-            return
-        x, y, w, h = r
-        cols, prow = 16, 8
-        pages = max(1, sh.rows // prow)
-        s = 2 * u
-        tw = 8 * s
-        pw = cols * tw
-        ph = prow * tw
-        cap = 20 * u
-        n = max(1, min(2, (w - cap) // (pw + cap)))
-        if stamps or self._ref:
-            h -= 40 * u                     # the foot's line
-        first = min(self._sheet_page, max(0, pages - n))
-        top = y + max(0, (h - ph) // 2)
-        # the part: the pages and the gaps between them, where the pane
-        # shows them
-        x0 = x + cap
-        sw = max(0, min(n * pw + (n - 1) * cap, x + w - x0))
-        sh_ = max(0, min(ph, y + h - top))
-        ui.at(x0, top, sw, sh_)
-        bx, by, bw, bh, st = ui.part(pid + " sheet", sw, sh_)
-        loupe = None
-        if bw > 0 and st & (ui.PRESSED | ui.ACTIVATED):
-            at = ui.part_at()
-            if at is not None:
-                k = at[0] // (pw + cap)
-                ax = at[0] - k * (pw + cap)
-                if 0 <= k < n and 0 <= ax < pw and 0 <= at[1] < ph:
-                    t = ((first + k) * prow + at[1] // tw) * cols + ax // tw
-                    self._pick_tile(t, stamps)
-                    if st & ui.PRESSED:
-                        loupe = (t, bx + at[0], by + at[1])
-        if loupe is not None:
-            self._loupe = loupe
-        cur = self._cur_sprite()
-        if stamps:
-            se = ws.scene_ui.sceneedit
-            cur = se.n if se is not None else -1
-        cv.clip(x, y, w, h)
-        px = x0
-        for k in range(1, n):
-            cv.rect(x0 + k * pw + (k - 1) * cap, top, cap, sh_, th["surface"])  # a gap
-        self._sheet_rects = []          # where the pages drew: (page, rect)
-        for k in range(n):
-            pg = first + k
-            cv.print(str(pg + 1), px - cap + 6 * u, top, th["ink_dim"], 1)
-            cv.rect(px, top, pw, ph, th["surface_alt"])
-            cv.sspr(sh, 0, pg * prow * 8, cols * 8, prow * 8, px, top, pw, ph, 0)
-            t = cur - pg * prow * cols
-            if 0 <= t < prow * cols:
-                self._cursors.append((px + (t % cols) * tw, top + (t // cols) * tw, tw, tw))
-            self._sheet_rects.append((pg, (px, top, pw, ph)))
-            px += pw + cap
-        cv.clip()
-
-    def _pick_tile(self, t, stamps):
-        """Tile `t` pressed on the Sheet: the Stamps pane's brush, else the
-        sprite picked (`_pick`); the panes drawn before it this frame show
-        it on the next, which the pick asks for."""
-        ws = self.ws
-        if stamps:
-            se = ws.scene_ui.sceneedit
-            if se is None or se.n == t:
-                return
-            se.set_brush(t)
-        elif self._cur_sprite() == t:
-            return
-        else:
-            self._pick(t)
-        ws.request_frame()
 
     def _draw_loupe(self, cv, th, u):
         """The Sheet's loupe (EDITOR_LAYOUT.md): the tile under a held press
@@ -1625,21 +1576,6 @@ class EditorDesk(Layer):
         else the last picked."""
         ws = self.ws
         return ws.paint.n if ws.paint is not None else self._picked
-
-    def _pick_line(self, r, u):
-        """The Reference's Sprites foot: the call a pick puts at the Code
-        pane's caret, and Insert."""
-        ws = self.ws
-        x, y, w, h = r
-        call = "spr(%d, x, y)" % self._cur_sprite()
-        row = 30 * u
-        ui.at(x + 10 * u, y + h - row - 4 * u, w - 110 * u, row)
-        ui.label(call, {"tone": "dim"})
-        ui.at(x + w - 96 * u, y + h - row - 4 * u, 88 * u, row)
-        if ui.button("Insert", "normal", {"id": "insert call"}) and ws.editor is not None:
-            ws.history.code_burst_open()
-            ws.editor.insert_text(call)
-            ws.mark_dirty()
 
     def _pick(self, t):
         """A sprite picked on the Sheet: the Sprite pane's and the map's
@@ -1676,9 +1612,9 @@ class EditorDesk(Layer):
         if self._view_wheel(i):
             self._acts += 1
             return True
-        if self._menu_open():
-            if self._host.keys(i):
-                ws.mark_dirty()
+        h = self._head_open()
+        if h is not None:
+            h._page().keys(i)           # (its page's damage marks what the keys moved)
             self._acts += 1
             return True
         got = self._prompt()
@@ -1692,10 +1628,16 @@ class EditorDesk(Layer):
         c = self.tab_of(pane)
         tab = P.CONTENTS[c][2]
         if c == "music":
-            if Sound.keys(self, i, self._fresh):
+            snd = ws.music_ui.sound
+            if snd.asking():
+                # a popover up takes the keys (the name's field, the menu's rows)
+                if self.alone() is not None:
+                    r = self._area()
+                self._in_pane(tab, self._body(r, self._unit(), pane), snd.page_keys, i)
+            elif snd.keys(self, i, self._fresh):
                 i.spend_edges()                 # a held arrow keeps its repeats
-            elif self._host.keys(i):
-                ws.mark_dirty()
+            else:
+                self.head(self._focus.get(self.key, 0))._page().keys(i)
             return True
         if tab is not None:
             layer = ws.layer_of(tab)
@@ -1707,13 +1649,8 @@ class EditorDesk(Layer):
                 if i.last_key or self._fresh or i.any_pressed():
                     self._owe_restart(tab)     # only a key edits: the check reads the doc
                 return got
-        if c in ("sheet", "sprites"):
-            return self._sheet_keys(i)
-        if c in Parts.PARTS:
-            if Parts.keys(self, c, i):
-                i.spend_edges()
-            elif self._host.keys(i):
-                ws.mark_dirty()
+        if c in Parts.PAGES:
+            self.part(c)._page().keys(i)
             if c == "actor":
                 self._owe_restart("scene")
             return True
@@ -1769,18 +1706,20 @@ class EditorDesk(Layer):
             return False
         tab = P.CONTENTS[self.tab_of(hit[0])][2]
         if tab not in ("map", "scene"):
-            if tab is None and self.tab_of(hit[0]) in ("sheet", "sprites") and wy:
+            if tab is None and self.tab_of(hit[0]) in ("sheet", "sprites", "stamps") and wy:
                 self._sheet_page = max(0, min(3, self._sheet_page + (1 if wy > 0 else -1)))
                 ws.mark_dirty()
                 return True
-            if tab is None and wy and self.tab_of(hit[0]) == "made":
-                # the made code's text view takes the wheel where it rests
-                self._host.point(px, py, False)
-                if self._host.wheel(0, wy):
+            if tab is None and wy and self.tab_of(hit[0]) == "maps":
+                self.part("maps").map_wheel(1 if wy > 0 else -1)
+                return True
+            if tab is None and wy and self.tab_of(hit[0]) in Parts.PAGES:
+                # a part's list or text view takes the wheel where it rests
+                host = self.part(self.tab_of(hit[0]))._host
+                host.point(px, py, False)
+                if host.wheel(0, wy):
                     ws.mark_dirty()
                 return True
-            if tab is None and wy:
-                return Parts.scroll(self, self.tab_of(hit[0]), 1 if wy > 0 else -1)
             return False
         body = self._body(hit[1], self._unit())
         lx, ly = px - body[0], py - body[1]
@@ -1802,13 +1741,11 @@ class EditorDesk(Layer):
         ws.mark_dirty()
         return True
 
-    def _part_focused(self):
-        """Whether the focused pane is one drawn on the verbs, whose stops
-        take the keys."""
-        if self._menu_open():
-            return True
-        c = self.tab_of(self.focused()[0])
-        return c in Parts.PARTS or c in _ON_VERBS
+    def caret_keys(self):
+        """Whether the arrows are a caret's: off the desk's workspaces, or
+        while the focused pane is the Code tab or theme Config (another pane
+        takes its own arrows)."""
+        return not self.active() or self.tab_of(self.focused()[0]) in _TEXT_PANES
 
     def shows(self, content):
         """Whether a pane on show holds `content` as its open tab."""
@@ -1818,7 +1755,7 @@ class EditorDesk(Layer):
         """The header of the pane showing `content`, or None."""
         for _n, p, r in self._shown_panes():
             if self.tab_of(p) == content:
-                return (r[0], r[1], r[2], P.HEADER * self._unit())
+                return (r[0], r[1], r[2], self._head_h(self._unit()))
         return None
 
     def _owe_restart(self, tab):
@@ -1841,21 +1778,6 @@ class EditorDesk(Layer):
         """The console's back over the desk Editor (`InputPolicy.step`):
         a grown pane goes back."""
         return self.escape()
-
-    def _sheet_keys(self, i):
-        ws = self.ws
-        if ws.sheet is None:
-            return False
-        dx = i.steps("right") - i.steps("left")
-        dy = i.steps("down") - i.steps("up")
-        if not (dx or dy):
-            return False
-        n = max(0, min(ws.sheet.cols * ws.sheet.rows - 1, self._cur_sprite() + dx + dy * 16))
-        self._pick(n)
-        self._sheet_page = min(self._sheet_page, n // 128)
-        if n // 128 > self._sheet_page + 1:
-            self._sheet_page = n // 128 - 1
-        return True
 
     def _chord(self, code, mods):
         """The workspace keys (EDITOR_LAYOUT.md's input table): True where
@@ -1891,10 +1813,9 @@ class EditorDesk(Layer):
                 ws.wm.close_player()
             return True
         if ctrl and code == ord("0"):
-            self.arrangement().reset()
-            self._placed = None
-            self._remember()
-            ws.mark_dirty()
+            self.placed()
+            self._page().reset_sizes()
+            self._sizes_moved()
             return True
         return False
 
@@ -1909,7 +1830,7 @@ class EditorDesk(Layer):
             return True
         for name, dx, dy in _PAD_DIRS:
             if i.pressed(name):
-                # the pane that way of the splits' (`ui.split`'s focus)
+                # the pane that way, of the splits' panes (their focus)
                 b = self._box
                 f = self.focused()[1] if self.alone() is None else self._area()
                 if self._host.split_toward(f[0] + f[2] // 2, f[1] + f[3] // 2, dx, dy, b):
@@ -1937,17 +1858,15 @@ class EditorDesk(Layer):
 
     def _nudge(self, code):
         """Ctrl+Alt+arrows: the focused pane's right (left and right) or
-        bottom (up and down) divider moves 8 px."""
-        arr = self.arrangement()
-        pane, _r, path = self.focused()
-        axis = "h" if code in (_LEFT, _RIGHT) else "v"
-        step = (P.KEY_STEP * self._unit()) * (-1 if code in (_LEFT, _UP) else 1)
-        for p, i, a in arr.edges(path):
-            if a == axis:
-                arr.drag(p, i, arr.sizes[p][i] + step)
-                self._placed = None
-                self._remember()
-                self.ws.mark_dirty()
+        bottom (up and down) divider moves 8 units (its page's `nudge`)."""
+        self.placed()
+        page = self._page()
+        keys = page.desk_keys
+        page.pane_cur = keys[min(self._focus.get(self.key, 0), len(keys) - 1)]
+        gen = page.size_gen
+        page.nudge(code)
+        if page.size_gen != gen:
+            self._sizes_moved()
         return True
 
     def handle_pointer(self, px, py, click):
@@ -1960,6 +1879,7 @@ class EditorDesk(Layer):
     def _pointer(self, px, py, click):
         ws = self.ws
         down = ws.pointer.down
+        was, self._was_down = self._was_down, down
         if self._on_div:
             # a divider's press, its drag and its release are the frame's
             # (`_dividers`)
@@ -1987,32 +1907,49 @@ class EditorDesk(Layer):
                     if n != self._focus.get(self.key, 0):
                         self.focus_pane(n)
                     break
-        if self._menu_open():
-            if self._host.point(px, py, click, down):
-                ws.mark_dirty()
+        elif not down and not was and ws.pointer.hovers and self._head_open() is None:
+            over = self._head_at(px, py)    # a mouse over a header: what it rests on hovers
+            if over is not None or self._head_over is not None:
+                if over != self._head_over:
+                    self._head_due = True   # the header's pass answers it: a whole frame
+                    ws.mark_dirty()
+                self._head_over = over
+                if over is not None:
+                    self.head(over[0]).handle_pointer(px, py, False)
+                    return True
+        h = self._head_open()
+        if h is not None:
+            r = h._rect
+            if click and r is not None and not (r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]):
+                h.close_pop()           # a press off its pane closes its menu
+            else:
+                h.handle_pointer(px, py, click)     # (its page's damage marks what moved)
             return True
         p = self._press
         if p is None:
             return False
         n, pane, r = p
         u = self._unit()
-        head = 0 if self._headless(pane) else P.HEADER * u
+        head = 0 if self._headless(pane) else self._head_h(u)
         if click and py < r[1] + head and px < self._tools_x.get(n, r[0] + r[2]):
             if self._double(("head", pane), _ticks_ms()):
                 self.grow(pane)
                 return True
-        host = self._host
-        if py < r[1] + head or click is False and host.hold:
-            if host.point(px, py, click, down):
-                ws.mark_dirty()
+        if click and py < r[1] + head:
+            self._head_down = n         # its drag and release are the header's too
+        if py < r[1] + head or self._head_down == n:
+            if not down and not click:
+                self._head_down = None
+            if click or down or self._head_down is not None:
+                self._head_due = True   # the header's pass answers it: a whole frame
+            self.head(n).handle_pointer(px, py, click)
             return True
         c = self.tab_of(pane)
         body = self._body(r, u, pane)
         tab = P.CONTENTS[c][2]
         if c == "music":
-            if Sound.pointer(self, body, u, px, py, click, down) \
-                    or host.point(px, py, click, down):
-                ws.mark_dirty()
+            self._in_pane(tab, body, ws.music_ui.sound.handle_pointer, px - body[0], py - body[1], click)
+            ws.mark_dirty()
             self._in_code = True
             return True
         if tab is not None:
@@ -2031,22 +1968,23 @@ class EditorDesk(Layer):
             if click and (self.paused or not ws.editor_app.playing()):
                 self._play_slot()
             return True
-        if c in ("sprites", "stamps") and py >= body[1] + body[3] - 40 * u:
-            if host.point(px, py, click, down):     # the foot's line (Insert)
-                ws.mark_dirty()
-            return True
-        if c in ("sheet", "sprites", "stamps"):
-            if host.point(px, py, click, down):     # the Sheet's part (`_sheet`)
-                ws.mark_dirty()
-            return True
-        if c in Parts.PARTS:
-            if Parts.pointer(self, c, body, u, px, py, click, down) \
-                    or host.point(px, py, click, down):
-                ws.mark_dirty()
+        if c in Parts.PAGES:
+            self.part(c).handle_pointer(px, py, click)
+            ws.mark_dirty()
             if c == "actor":
                 self._owe_restart("scene")
             return True
         return True
+
+    def _head_at(self, px, py):
+        """(pane index, x, y) where (px, py) is on a shown pane's header,
+        else None."""
+        u = self._unit()
+        for n, pane, r in self._shown_panes():
+            if (not self._headless(pane) and r[0] <= px < r[0] + r[2]
+                    and r[1] <= py < r[1] + self._head_h(u)):
+                return (n, px, py)
+        return None
 
     def _shown_panes(self):
         alone = self.alone()
@@ -2064,8 +2002,3 @@ class EditorDesk(Layer):
             return True
         return False
 
-    @staticmethod
-    def _first_pane(node):
-        while not P.is_pane(node):
-            node = node[1][0]
-        return node

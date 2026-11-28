@@ -25,6 +25,7 @@ as a device build without the native module has none.
 
 import ctypes
 import os
+import zlib
 
 from . import native_build
 from .lua_ext import cfg_blob
@@ -48,7 +49,11 @@ _INPUT = os.path.join(_NATIVE, "moy_input")
 _AUDIO = os.path.join(_NATIVE, "moy_audio")
 _GLASS = os.path.join(_NATIVE, "moy_glass")
 _LUA = os.path.join(_NATIVE, "moy_lua", "lua")       # the vendored VM
+_LUA_OWN = os.path.join(_NATIVE, "moy_lua")           # its number reader, moy_strtof.c
 _SHIM = os.path.join(_HERE, "moyhost_lua.c")
+# A deflated chunk's widest window, as a power of two: modmoycore.c's
+# MOYCORE_Z_WINDOW, and tools/uitree_lua_freeze.py's WBITS.
+Z_WBITS = 12
 
 # The sandbox's source set, matching the boards': the unused stdlibs -- and
 # linit.c, whose luaL_openlibs references all of them -- stay out entirely, so
@@ -79,8 +84,8 @@ def _lua_names():
 
 
 # This module's share of the host's one library (runtime/host/host_native.py): the
-# Lua run, the kernel's Player and the public UI API's Lua and RUN faces
-# (native/moycore/moycore_ui.h, native/moy_ui/moy_ui_run.h).
+# Lua run, the kernel's Player, the UI tree engine's Lua face and the run's
+# context (native/moycore/moycore_uitree.h, native/moy_ui/moy_ui_run.h).
 PART = native_build.Part("lua", list(_RASTER) + [
     "moy_lua.c", "moy_cartpath.h", "moy_p8.c", "moycore_run.h", "moycore_run.c", "moycore_lua.h",
     "moycore_lua.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
@@ -93,20 +98,19 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_tick.h", "moy_tick.c", "moy_match.h", "moy_match.c", "moy_match_kernel.c",
     "moy_crash.h", "moy_chrome.h", "moy_chrome.c",
     "moy_ui.h", "moy_ui_glyph.c", "moy_ui_tables.h", "moy_ui_tables.c",
-    "moycore_ui.h", "moycore_ui_rows.h", "moy_ui.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c",
+    "moycore_uitree.h", "moycore_uitree_check.h", "moy_ui.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c",
     "moy_ui_parts.c", "moy_ui_interact.c", "moy_ui_api.h", "moy_ui_over_keys.h", "moy_ui_api_int.h", "moy_ui_api.c",
     "moy_ui_api_text.c", "moy_ui_api_kept.c", "moy_ui_api_table.c", "moy_ui_api_pop.c",
     "moy_ui_api_host.c",
     "moy_ui_text.h", "moy_ui_text.c",
-    "moy_ui_run.h", "moy_ui_run_rows.h", "moy_ui_run_face.h", "moy_ui_run.c", "moy_ui_wasm.h",
-    "moy_ui_wasm_rows.h", "moy_ui_wasm_face.h", "moy_ui_wasm.c",
+    "moy_ui_run.h", "moy_ui_run.c",
     "moy_theme.h", "moy_theme.c",
     "moy_canvas.h", "moy_str.h", "moy_str.c", "moy_str_table.h", "moy_str_table.c",
     "moy_cat.h", "moy_cat.c", "moy_load.h", "moy_arena.h", "moy_vol.h", "moy_vol.c",
     "moy_fs.h", "moy_fs.c", "moy_store_host.c", "moy_img.h",
     "moy_loop.h", "moy_idle.h", "moy_perf.h", "moy_input.h", "moy_aud.h", "moy_buf.h",
     "moy_proc.h", "moy_proc_exit.h", "moy_proc.c", "moy_app_run.h", "moycore_svc.h", "moycore_svc.c", "moycore_moybyte.h", "moycore_moybyte.c", "moy_app_lua_rows.h",
-] + _lua_names(), (_LIBMOY, _BINDING_DIR, _LUA, _HERE, _MOYCORE, _MOY_GFX, _SPINE,
+] + ["moy_strtof.c"] + _lua_names(), (_LIBMOY, _BINDING_DIR, _LUA, _LUA_OWN, _HERE, _MOYCORE, _MOY_GFX, _SPINE,
                    _PLAY, _STORE, _KERNEL, _INPUT, _AUDIO, _GLASS, _UI,
                    os.path.join(_NATIVE, "moy_app")), shim=_SHIM)
 
@@ -118,7 +122,7 @@ WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
     "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h",
     "moycore_wasm_ext.h",
-    "moy_ui_run.h", "moy_ui_run_rows.h", "moy_ui_wasm.h", "moy_ui_wasm_rows.h", "moy.h", "moy_pixel.h",
+    "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
     "moy_wasi.c", "moy_wasi.h", "moy_wasi_os_rows.h", "moy_evq.h", "moy_screen_slot.h", "moy_vmq.h", "moy_super.h", "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc_exit.h"),
     (_LIBMOY, _BINDING_DIR, _HERE, _MOYCORE, _STORE, _UI, _KERNEL,
@@ -146,6 +150,7 @@ _SIGS = (
     ("moycore_svc_tasks", [], ctypes.c_bool),
     ("moycore_svc_step", [], _U32),
     ("moycore_svc_reset", [], None),
+    ("moycore_svc_budget", [ctypes.POINTER(_U32)], _U32),
     ("hl_kernel", [_I, _P], None),
     ("hl_img_decoder", [_P], None),
     ("hl_new", [_P, _I, _I, _I, _P, _P, _P, _I], _P),
@@ -482,6 +487,15 @@ class HostLuaRun:
             return 0
         return 1
 
+    @staticmethod
+    def _chunk_text(src):
+        """A chunk's text as bytes: `src` itself, or, `src` being bytes, that
+        text raw-deflated in a window of at most 2**Z_WBITS bytes, inflated
+        whole -- a board's moycore inflates it as it parses, through a ring
+        of that size (modmoycore.c's run_chunk), and refuses a wider one as
+        this does."""
+        return src.encode("utf-8") if isinstance(src, str) else zlib.decompress(src, -Z_WBITS)
+
     def _err(self, rc, err):
         return err.value.decode("utf-8", "replace") if rc else None
 
@@ -489,7 +503,7 @@ class HostLuaRun:
         """Run a chunk that is NOT the cart -- the glue prelude. None, or the
         error text."""
         err = ctypes.create_string_buffer(256)
-        b = src.encode("utf-8") if isinstance(src, str) else bytes(src)
+        b = self._chunk_text(src)
         return self._err(self._d.hl_exec(self._r, b, len(b), name.encode(),
                                          ctypes.cast(err, _P), 256), err)
 
@@ -511,8 +525,7 @@ class HostLuaRun:
         is given and the cart defines one, then `_init`: None, or the error.
         `chunks` is [(src, chunkname), ...], SPEC.md 4's `sources`."""
         n = len(chunks)
-        bufs = [s.encode("utf-8") if isinstance(s, str) else bytes(s)
-                for s, _ in chunks]
+        bufs = [self._chunk_text(s) for s, _ in chunks]
         srcs = (_C * n)(*bufs)
         lens = (_I * n)(*[len(b) for b in bufs])
         names = (_C * n)(*[nm.encode() for _, nm in chunks])

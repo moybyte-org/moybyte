@@ -12,19 +12,53 @@ int moy_net_host_remember(int ok, const char *password, size_t password_n,
     return moy_wifi_remember(ok, password, password_n, stored, stored_n);
 }
 
+unsigned moy_net_host_txp_start(unsigned kept) {
+    return moy_wifi_txp_start(kept);
+}
+
+unsigned moy_net_host_txp_next(int reason, unsigned cur, int first, int search) {
+    return moy_wifi_txp_next(reason, cur, first, search);
+}
+
+// The per-network table as the bytes a test holds (MOY_WIFI_TXP_SLOTS slots).
+size_t moy_net_host_txp_table_size(void) {
+    return sizeof(moy_wifi_txp_slot_t) * MOY_WIFI_TXP_SLOTS;
+}
+
+unsigned moy_net_host_txp_recall(const void *t, const char *ssid) {
+    return moy_wifi_txp_recall((const moy_wifi_txp_slot_t *)t, ssid);
+}
+
+int moy_net_host_txp_learn(void *t, const char *ssid, unsigned txp) {
+    return moy_wifi_txp_learn((moy_wifi_txp_slot_t *)t, ssid, txp);
+}
+
 // -- what the image links beside the webhost, standing in for its tests ----------
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
 // What native/moy_web generates for an image (moy_web_blob.h): the host names no
-// page unless a test does (moy_page_name), and its stamp is a test's.
+// page unless a test does (moy_page_name), and its stamp, its loader and
+// whether its console is online are a test's.
 const unsigned char moy_web_named;
 const unsigned char moy_web_want[32];
+const unsigned char moy_web_pack_sha[32];
 char moy_web_stamp[64];
+unsigned char moy_web_online;
+unsigned char moy_web_loader[8192];
+unsigned int moy_web_loader_len;
 
 void moy_net_host_stamp(const char *stamp) {
     snprintf(moy_web_stamp, sizeof(moy_web_stamp), "%s", stamp ? stamp : "");
+}
+
+void moy_net_host_loader(const unsigned char *gz, size_t n, int online) {
+    n = n < sizeof(moy_web_loader) ? n : 0;
+    memcpy(moy_web_loader, gz, n);
+    moy_web_loader_len = (unsigned int)n;
+    moy_web_online = online != 0;
 }
 
 // The panel feeder's drain (native/moy_flush), counted: every store touch the

@@ -14,7 +14,8 @@ record pairs nothing), a key login after either; a token used once and
 gone after its ten minutes; a wrong token, key or password counted by the
 backoff, per address and from anywhere; a recorded login, a replayed or
 tampered request and a tampered, truncated or reordered answer refused; a
-dropped key ending its sessions; an old pin URL refused; the keys kept in
+dropped key ending its sessions; a new browser's key never taking the place
+of one signed in now; an old pin URL refused; the keys kept in
 system/webkeys across a restart and a broken file read as none; the open
 routes open and a refused request never reaching the store; /run and
 /update answered sealed by the VM; /auth's parser fuzzed; a flood of hellos
@@ -484,6 +485,154 @@ def test_with_no_password_a_browser_pairs_only_by_the_qr(tmp_path):
     assert (e.value.status, e.value.doc) == (403, {"error": "nopw"})
 
 
+def _claim(h, claim, record=None):
+    """POST /auth's claim: (status, doc)."""
+    body = {"op": "claim", "claim": claim,
+            "record": record or ssh_service.hashed(PASSWORD, "c1a1m")}
+    st, _h, b = split(h.handle_http("POST", "/auth", json.dumps(body).encode()))
+    return st, json.loads(b)
+
+
+def test_the_claim_sets_the_first_password_once_and_its_browser_pairs(tmp_path):
+    """Improv's claim (moy_webauth.c, THE CLAIM): the browser the cable sent
+    makes the record, the board takes it once, and that browser pairs by the
+    password in the same step; the record is the reference's form."""
+    h = _host(tmp_path)
+    claim = nb.web_claim()
+    assert len(claim) == 32 and nb.web_claim() == claim, "one claim a boot"
+    page = _page(h)
+    page.claim(claim, PASSWORD)
+    assert page.json("GET", "/carts.json")[0] == 200
+    rec = (tmp_path / "system" / "password").read_text()
+    assert rec.startswith("$moy2$") and rec.endswith("\n") and rec.count("\n") == 1
+    assert _page(h).hello()["pw"] is True
+    assert nb.web_claim() == "", "a board with a password has no claim"
+    _page(h).pair_password(PASSWORD)
+
+
+def test_the_claim_is_refused_twice_without_its_token_and_once_a_password_exists(tmp_path):
+    h = _host(tmp_path)
+    claim = nb.web_claim()
+    assert _claim(h, "00" * 16) == (403, {"error": "claim"})
+    assert _claim(h, "") == (403, {"error": "claim"})
+    assert _claim(h, claim, record="$moy2$1$x$00$00") == (400, {"error": "record"})
+    assert _claim(h, claim, record="no record") == (400, {"error": "record"})
+    assert _claim(h, claim) == (200, {"ok": True})
+    assert _claim(h, claim) == (403, {"error": "claimed"})          # twice
+    h2 = _host(tmp_path / "other", password=PASSWORD)
+    assert nb.web_claim() == ""
+    assert _claim(h2, claim) == (403, {"error": "claimed"})
+    assert (tmp_path / "other" / "system" / "password").read_text() == \
+        ssh_service.hashed(PASSWORD, "5a1t")
+
+
+def test_a_claim_that_sets_the_password_tells_the_vm_once(tmp_path):
+    """The claim writes the record behind the VM, so the poll after it says
+    so once (`on_password`, which starts the SSH server): a refused claim
+    and a pairing say nothing."""
+    said = []
+    h = _host(tmp_path, on_password=lambda: said.append(1))
+    claim = nb.web_claim()
+    assert _claim(h, "00" * 16)[0] == 403
+    h.poll()
+    assert said == []
+    page = _page(h)
+    page.claim(claim, PASSWORD)
+    h.poll()
+    h.poll()
+    assert said == [1]
+    _page(h).pair_password(PASSWORD)
+    h.poll()
+    assert said == [1]
+
+
+def test_a_console_s_webhost_starts_the_ssh_server_on_a_claim(tmp_path, monkeypatch):
+    """Every console's webhost (make_webhost) answers the claim's word with
+    the SSH server's start, as `passwd` starts it (the Zero's is zero_shell's)."""
+    import types
+    started = []
+    stub = types.SimpleNamespace(start=started.append, system_dir=lambda ws: str(tmp_path),
+                                 is_set=lambda ws: False, is_password=lambda ws, pw: False)
+    monkeypatch.setitem(sys.modules, "ssh_service", stub)
+    ws = types.SimpleNamespace()
+    h = wh.make_webhost(ws, str(_store(tmp_path)), port=0)
+    h.on_password()
+    assert started == [ws]
+
+
+def test_a_wrong_claim_counts_as_a_wrong_credential(tmp_path):
+    h = _host(tmp_path)
+    nb.web_claim()
+    for _ in range(FREE + 1):
+        assert _claim(h, "11" * 16)[0] == 403
+    st, d = _claim(h, nb.web_claim())
+    assert st == 429 and d["error"] == "wait"
+
+
+def test_the_claim_outlives_a_restart_until_it_is_taken(tmp_path):
+    """The link setup gave survives a reboot: the claim sits in
+    system/claim until it is used, and a board with a password drops it."""
+    h = _host(tmp_path)
+    claim = nb.web_claim()
+    assert (tmp_path / "system" / "claim").read_text() == claim + "\n"
+    nb.web_auth(None)
+    nb.web_auth(str(tmp_path / "system"))
+    assert nb.web_claim() == claim, "a reboot keeps the claim"
+    assert _claim(h, claim) == (200, {"ok": True})
+    assert not (tmp_path / "system" / "claim").exists()
+    nb.web_auth(None)
+    nb.web_auth(str(tmp_path / "system"))
+    assert nb.web_claim() == ""
+
+
+def test_the_cable_s_fresh_claim_replaces_a_password_and_signs_everyone_out(tmp_path):
+    """A claim minted on the cable's request takes a board that has a
+    password: the new record replaces it, every session ends (the old
+    browsers sign in again by their keys), and the browser that sent it
+    pairs by the new password."""
+    h = _host(tmp_path, password=PASSWORD)
+    old = _page(h)
+    old.pair_password(PASSWORD)
+    assert old.json("GET", "/carts.json")[0] == 200
+    assert nb.web_claim() == "", "a password: no claim unless the cable asks"
+    stale = nb.web_claim(True)
+    claim = nb.web_claim(True)
+    assert len(claim) == 32 and claim != stale
+    assert _claim(h, stale) == (403, {"error": "claim"}), "a newer claim drops the last"
+    page = _page(h)
+    page.claim(claim, "a new one 42")
+    assert page.json("GET", "/carts.json")[0] == 200
+    assert nb.web_signout() == 1, "the old browser's session ended with the claim"
+    old.sign_in()
+    assert old.json("GET", "/carts.json")[0] == 200, "its key is kept"
+    with pytest.raises(AssertionError):
+        _page(h).pair_password(PASSWORD)
+    _page(h).pair_password("a new one 42")
+    assert _claim(h, claim) == (403, {"error": "claimed"}), "taken once"
+
+
+def test_a_cable_claim_lasts_one_boot_and_a_password_change_drops_it(tmp_path):
+    h = _host(tmp_path, password=PASSWORD)
+    claim = nb.web_claim(True)
+    nb.web_auth(None)
+    nb.web_auth(str(tmp_path / "system"))
+    assert _claim(h, claim) == (403, {"error": "claimed"})
+    assert not (tmp_path / "system" / "claim").exists()
+    claim = nb.web_claim(True)
+    nb.web_signout()                     # passwd: the password changed another way
+    assert _claim(h, claim) == (403, {"error": "claimed"})
+
+
+def test_the_hello_says_whether_the_board_pairs_by_cable(tmp_path):
+    h = _host(tmp_path)
+    assert _page(h).hello()["cable"] is False
+    nb.web_cable(1)
+    try:
+        assert _page(h).hello()["cable"] is True
+    finally:
+        nb.web_cable(0)
+
+
 def test_a_recorded_sign_in_does_not_sign_in_again(tmp_path):
     """Every login answers a hello's fresh nonce, used once: a replay finds it
     gone (409, which counts nothing)."""
@@ -562,7 +711,7 @@ def test_the_bundle_and_the_marker_stay_open(tmp_path):
             r = h.handle_http("GET", loc[0].split(":", 1)[1].strip(), b"")
         assert status(r) == 200
         r = h.handle_http("GET", "/sync", b"")
-        assert (status(r), doc(r)) == (200, {"sync": 1})
+        assert status(r) == 200 and doc(r)["sync"] == 1 and doc(r)["local"] == 1
     finally:
         nb._bake({})
 
@@ -590,6 +739,24 @@ def test_a_dropped_key_ends_its_sessions_and_signs_in_no_more(tmp_path):
     keep.sign_in()
     assert keep.json("GET", "/carts.json")[0] == 200
     assert nb.web_key_drop("all") == 1 and nb.web_keys() == []
+
+
+def test_a_new_browser_s_key_never_takes_the_place_of_one_signed_in_now(tmp_path):
+    """Sixteen keys kept: a seventeenth browser's pairing takes the place of a
+    browser not signed in now, so a page in use is never signed out by
+    another's pairing (two browsers on one console, owner 2026-11-25)."""
+    import time
+    h = _host(tmp_path)
+    first = _paired(h)
+    time.sleep(1.1)                      # its key the least recently seen (Unix seconds)
+    for _ in range(15):
+        _paired(h)
+    assert len(nb.web_keys()) == 16
+    first.sign_in()                      # the first browser in use again
+    _paired(h)
+    assert len(nb.web_keys()) == 16
+    first.sign_in()
+    assert first.json("GET", "/carts.json")[0] == 200
 
 
 def test_the_keys_outlive_a_restart_and_a_broken_file_reads_as_none(tmp_path):
@@ -815,7 +982,6 @@ def test_settings_lists_the_paired_browsers_and_forgets_one(tmp_path, monkeypatc
     """Settings -> Paired browsers: each browser by its name and the day it
     was last seen, choosing one forgets it (its sessions end), and the SSH
     host key's fingerprint under them."""
-    from runtime import ui
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "ws" / "carts"))
     h = _host(tmp_path)
@@ -831,19 +997,21 @@ def test_settings_lists_the_paired_browsers_and_forgets_one(tmp_path, monkeypatc
     sl = ws.settings_layer
     assert sl._paired_words == "2"
     sl.open_page("paired")
-    said, links = [], []
-    real_label, real_link = ui.label, ui.link
-    monkeypatch.setattr(ui, "label", lambda t, o=None: (said.append(t), real_label(t, o))[1])
-    monkeypatch.setattr(ui, "link", lambda t, v=None, o=None: (links.append((t, v)),
-                                                               real_link(t, v, o))[1])
-    drv.frame(1 / 30.0)
+    from ui_said import said as saying
+    with saying() as got:
+        drv.frame(1 / 30.0)
+    said = [e[1] for e in got if e[0] == "label"]
+    links = [(e[1], e[2]) for e in got if e[0] == "link"]
     assert ("Test on Host", "Seen " + _day_of(nb.web_keys()[0][2])) in links
     assert any(t == "Firefox on Linux" for t, _v in links)
     assert "".join(t for t in said if t.startswith("SHA256:") or t.isalnum()) \
         .startswith("SHA256:"), said
     kid = page.keys[page.board][0]
-    sl._forget(kid)
+    import settings_ui
+    hosted = sl.pages.pages["paired"]
+    hosted.run_action(hosted.actions["forget"], (settings_ui.s.browsers.get(kid),), "test")
     assert [k[0] for k in nb.web_keys()] == [other.keys[other.board][0]]
+    sl.back()
     assert sl._paired_words == "1"
     with pytest.raises(Refused):
         page.sign_in()

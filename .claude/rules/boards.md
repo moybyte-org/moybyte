@@ -158,7 +158,14 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   driver's start then takes more internal RAM than the move freed, for as
   long as the driver is up. A component's static scratch moves to PSRAM
   by a patch that allocates it while the component runs instead
-  (`moybyte_patch_mdns_psram`, `tools/patch_mdns_psram.py`).
+  (`moybyte_patch_mdns_psram`, `tools/patch_mdns_psram.py`), or one that
+  lives for good is made in PSRAM at the start (the TCP pcb slots,
+  `tools/patch_lwip_pcb_pool.py`). The no-init option
+  (`CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY`) is no way round it:
+  ESP-IDF refuses `CONFIG_SPIRAM_IGNORE_NOTFOUND` beside either option, and
+  without it the WiFi and lwIP defaults turn to their PSRAM-only profile
+  (static and cached TX buffers, no out-of-order pbufs), under which the
+  T-Deck's BLE did not start beside WiFi (2026-11-28, `test_radio.py`).
 
 ## Hard constraints — each one hung or bricked a board
 
@@ -212,8 +219,15 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   station is the kernel's driver (`native/moy_net/moy_wifi.c`, reached through
   `device_wifi.kernel_wlan`; Python never constructs the port's `network.WLAN`),
   it outlives a soft reset, and a new VM puts it down unless the kernel's
-  ESP-NOW link rides it. The Zero is outside this: WiFi is its only I/O, and
-  it keeps the port's station for its setup access point.
+  ESP-NOW link rides it. The Zeros use the same driver through `moy_net.wifi_*`
+  (`device/zero_host.py`); WiFi is their only I/O.
+- **The station's power save is the idle ladder's alone (2026-11-24, #256)**:
+  `moy_wifi_on` starts every board's station with none, and the kernel's loop
+  rests it (modem sleep) only while the ladder has the panel dark
+  (`moy_wifi_rest`, `native/moy_net/moy_net.h`). No feature sets it: modem
+  sleep holds a frame for the station until the next beacon, and each
+  latency path that flipped it for itself (a match, the live socket) was a
+  holder fighting the others. The tests' stations refuse a `pm`.
 - **A process's devices are the kernel's handle table**
   (`native/moy_kernel/moy_dev.h`), answered on the calling program's own task:
   leases, pins (gpio, pins, uart, spi, i2c, pwm, adc), lora, mic, midi, http,
@@ -260,10 +274,14 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   the panel's and dies with `ESP_ERR_INVALID_STATE`). The store
   is `/sd/moybyte/carts` and its sibling documents `/sd/moybyte/*`; no card, a
   dead one or a filesystem the build cannot read all boot on the internal store
-  (`/moy/carts`) with one line, and `card_store.STATUS` is the verdict. FAT12/16/32
+  (`/moy/carts`) with one line, and `card_store.STATUS` is the verdict; an
+  unreadable filesystem, or a mounted card whose store then fails, also opens
+  a desk dialog that says so (`card_store.WHY`). FAT12/16/32
   and exFAT both mount (`MICROPY_FATFS_EXFAT` in `mpconfigboard.h`, the T-Deck's
-  too). The OTA directory and the BLE bond store stay internal. Never format or
-  erase a card from the console.
+  too). The OTA directory and the BLE bond store stay internal. A card that
+  answers with nothing readable gets the console's one question once the
+  desktop is up (`runtime/system/card_format.py`), and only its Format
+  formats; never format or erase a card from a tool or a test.
 - **On the S3 boards a play frame can skip the root canvas.** The #190 fold
   (`native/moy_flush/moy_fold`, shared C: the latch, the fence and both boards'
   gathers) scales a small game canvas into the panel bands on the feeder,
@@ -363,12 +381,13 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `mpconfigboard.h`). The store is
   `/sd/moybyte/carts` and its sibling documents `/sd/moybyte/*`; no card, a dead
   one or a filesystem the build cannot read all boot on the internal store with
-  one line, and `card_store.STATUS` is the verdict. An EMPTY slot surfaces as
+  one line, and `card_store.STATUS` is the verdict (the desk dialog for the last
+  two is the Guition S3's paragraph's). An EMPTY slot surfaces as
   `moy_sd.up()`'s `card_init` error, named the way a failed mount is. The
   bring-up is native/moy_sd's C from each board's board.toml card row
   (`moy_sd.h`), which the kernel's recovery floor calls with no VM.
-  The OTA directory and the BLE bond store stay internal. Never format or erase
-  a card from the console.
+  The OTA directory and the BLE bond store stay internal. Only the console's
+  question's Format formats a card (`runtime/system/card_format.py`).
 - **A compiled cart's blit565 frame skips the game canvas**
   (`p4_canvas.present_frame`): the PPA scales it from the cart's memory, or
   from the GDMA snapshot every frame takes into the run's scratch where the
@@ -407,6 +426,16 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   section; `tools/board.py guition_p4 c6 URL` is the SDIO route for a slave
   that takes an OTA).
 
+- **The Elecrow P4 is the Waveshare's tier on a 16 MB flash**
+  (`firmware/elecrow_crowpanel_p4_10_1/`, `elecrow_p4`): the same unrotated
+  1024x600 desk over the PPA, a GT911, and a UART console through a CH340K
+  (`1a86:7522`; both lines LOW at rest, resettable, so its suite resets it as
+  the Waveshare's does). It differs in its panel reset pin, a TF slot on a
+  1-bit SDMMC bus (a `sdmmc0` row with no `d1`), two I2S amplifiers and a PDM
+  microphone with no codec (`MOY_AUDIO_I2S_NUM`, `MOY_MIC_PDM`), and a C6
+  running Elecrow's factory slave, which no tool here flashes. Its README is
+  the authority and lists what is still unconfirmed.
+
 ## The Zero (headless, #41)
 
 A build target since 2026-08-29 (its board.toml records the reversal): the
@@ -425,16 +454,21 @@ stages 1–6 all absent. Its README is the authority; what bites:
   (or its `system/sources`), each refused with the sizes where its store
   has no room. Its README says which carts each Zero
   carries and how a cable flash, provisioning and an update bring the rest.
-- With no browser console add-on in its store a Zero fetches the one that
-  fits from its release (`zero_host.make_addon`, `tend_addon`), unless its
-  owner removed it (`system/removed`'s console line): its root then says so
-  and links `/?console=install`, which drops the record and fetches it
-  (`way_back`, `moy_page_say`), the page being a Zero's only face. The cable
+- Both Zeros' consoles are online (`[web] console`): the store keeps no
+  browser console add-on unless its owner chose Works offline in the page's
+  Settings (`zero_offline.Offline` behind `/official`), and then the XIAO
+  fetches the one that fits from its release after every update
+  (`zero_host.make_addon`, `tend_addon`); Remove takes it off and the loader
+  is online again. The C3, with no updater, does not offer it. The cable
   install (`tools/board_flash.py`) gives each `mpremote` call a deadline,
   because a wedged USB-Serial/JTAG never answers an open.
-- Its patch ladder is two patches, the kernel entry's `moybyte_patch_native_code_free`
-  and the VM's `moybyte_patch_slice_store` that every board takes, and every
-  other one says why not (`# DECLINED <fn>`). Do not give it the
+- Its patch ladder is the kernel entry's `moybyte_patch_native_code_free`,
+  the ones every board takes (`slice_store`, `import_cache`,
+  `pwm_ledc_book`, `lwip_pcb_pool`) and the console's two for Improv over the cable
+  (`usj_rx_init`, since a browser writes to it while it boots, and
+  `usj_improv`, which keeps Improv's frames from the REPL where
+  mpconfigboard.h defines `MOY_IMPROV`); every other one says why not
+  (`# DECLINED <fn>`). Do not give it the
   #169 retune without the 120 MHz profile; the spike suite refuses the pairing.
 - USB-Serial/JTAG since 2026-08-30: opens like the console S3s, reaches the ROM
   loader through esptool's default reset and leaves it with `hard_reset`
@@ -442,6 +476,13 @@ stages 1–6 all absent. Its README is the authority; what bites:
   and a port opened then wedged it until a replug; `machine.bootloader()`
   loops forever on this chip). Holding BOOT while plugging in is the recovery. It has no dev
   channel, so `tools/board.py` knows it by the USB serial in its board.toml.
+- **The XIAO runs apps' services** (#256, `device/zero_svc.py`): it takes
+  moycore and moy_lua whole (owner, 2026-11-26), and an installed app's Lua
+  service starts with the board, holds its devices and is the service the
+  page's window reaches over the live socket's channel 'm'. Their RAM is
+  board.toml's `[services] ram_kib` (moycore_svc.h's THE BUDGET); a service
+  past it runs in the page. The app slots grew for the Lua tier (the
+  partition CSV), so the store shrank: a table change is a cable flash.
 - A pushed `.py` SHADOWS the frozen one (`/` is searched before `.frozen`), so
   its module push is opt-in and undoable, and the board announces it at boot.
 - **The C3 Zero (`firmware/esp32c3_zero/`, `c3_zero`) is the Zero on an
@@ -451,12 +492,21 @@ stages 1–6 all absent. Its README is the authority; what bites:
   `native/moy_kernel/moy_platform.h`) serves every PSRAM placement from the
   internal heap and keeps no kernel pool, so a native block a PSRAM board
   hides costs this one internal SRAM, and a new resident task or buffer on a
-  Zero is measured there before it ships: SSH fits only with its stacks and
-  arena sized for it, SFTP refused, the webhost's upload buffer made per
-  request and the Python heap's ceiling kept clear of both (the README's SSH
-  paragraph). A block that lives for good is made at start, beside the
-  others: one made mid-session splits the free heap for good. One factory
+  Zero is measured there before it ships: SSH fits only with its stacks,
+  arena and receive window sized for it, SFTP refused, the webhost's upload buffer made per
+  request and the Python heap one block of 64 KB that never grows (the
+  README's SSH and No PSRAM paragraphs). A block that lives for good is made
+  at start, beside the others: one made mid-session splits the free heap for
+  good, in the C side's heap and in Python's alike. A module a running host
+  imports goes in `zero_host.LASTING`, and `tests/test_zero_heap.py` fails a
+  staged module that is in neither it nor the test's reasoned list, and
+  plays a page's session at the host's twin in the heap this board has. One factory
   slot and no OTA (owner, 2026-11-17): a new image goes on by cable, and the
-  flash installs the browser console add-on that fits it into the store
-  (`[flash] addon`, `tools/board_flash.py`); the website's card offers the
-  install and the app image as its update. Its README is the authority.
+  website's card offers the install and the app image as its update. Its
+  browser console is ONLINE (owner, 2026-11-23, board.toml's `[web]
+  console`): the add-on outgrew its store, so neither the install
+  (`tools/store_image.py`) nor the cable flash (`tools/board_flash.py`) puts
+  one in it, the board asks its release for none, and its root serves the
+  loader (`native/moy_net/moy_page.h`, THE LOADER), which boots the pack its
+  image names from the browser's cache or a mirror. Its README is the
+  authority.

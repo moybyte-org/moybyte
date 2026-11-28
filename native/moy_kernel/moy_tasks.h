@@ -1,6 +1,6 @@
 // moy_tasks: every task the native tier starts, in one table -- its name,
 // stack, priority, core and where its stack lives -- and the one call that
-// starts one (moy_tasks.c). The threading model, what each may touch and
+// starts one and the one that deletes it (moy_tasks.c). The threading model, what each may touch and
 // through which lock, is native/moy_kernel/README.md's.
 //
 // THE TABLE (MOY_TASKS, board only): X(id, name, stack bytes, priority, core,
@@ -29,11 +29,30 @@
 #define MOY_INPUT_TASK_STACK 3072          // a board names its own (mpconfigboard.h)
 #endif
 #define MOY_MEDIA_STACK (20u * 1024u)       // a frame's decode takes 16.7 KB of it
-#define MOY_MEDIA_PRIO 3
+// The media task decodes what the speaker plays next, a few hundred ms ahead
+// (MOY_MEDIA_PCM_FRAMES): above the bulk work beside it on core 0 (the http
+// worker's TLS, a USB disk, the C6's transmit, the mic), below the flush.
+#define MOY_MEDIA_PRIO 7
 #define MOYCORE_SVC_STACK 12288u
 #define MOYCORE_SVC_PRIO 2
+#if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+// a shell runner's on a board without PSRAM (the C3 Zero), the SSH face's
+// size there (native/moy_tty/moy_tty_sys.c, FACE_STACK): a job's runner and
+// its arena are internal SRAM (what a face used of it: #41)
+#define MOY_SH_RUN_STACK (12u * 1024u)
+#else
 #define MOY_SH_RUN_STACK (24u * 1024u)      // a shell runner's (the SSH face's task's)
-#define MOY_PAKE_STACK 8192
+#endif
+#ifndef MOY_PAKE_STACK
+#define MOY_PAKE_STACK 8192                 // a sign-in's PAKE (native/moy_net/moy_webauth.c)
+#endif
+// The card's hop on an SPI card (native/moy_sd/moy_sd.c): one transfer's
+// sdmmc and SPI driver frames, in internal SRAM.
+#define MOY_SDHOP_STACK 3072
+#ifndef MOY_LIVE_STACK
+#define MOY_LIVE_STACK 4096                 // the live socket's bridge (native/moy_net/moy_live.c)
+#endif
+#define MOY_TLS_STACK 4096                  // the secure door (native/moy_net/moy_tls_srv.c): 2.6 KB used by a full handshake
 #ifndef MOY_AUDIO_CORE
 #define MOY_AUDIO_CORE 1                    // the VM's, unless the board names one
 #endif
@@ -82,8 +101,11 @@
     X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_TASK_CALLER, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
     X(PAKE, "moy_pake", MOY_PAKE_STACK, 1, 0, 1) \
+    X(LIVE, "moy_live", MOY_LIVE_STACK, 2, 0, 0) \
+    X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
-    X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1)
+    X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1) \
+    X(SDHOP, "moy_sdhop", MOY_SDHOP_STACK, MOY_TASK_CALLER, tskNO_AFFINITY, 0)
 
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,
@@ -111,6 +133,11 @@ bool moy_task_spawn_as(moy_task_id_t id, const char *name, uint32_t stack, int p
 // The row's task over the spawner's stack (the row's size) and control block.
 TaskHandle_t moy_task_spawn_static(moy_task_id_t id, TaskFunction_t fn, void *arg,
                                    StackType_t *stack, StaticTask_t *tcb);
+// A task moy_task_spawn or moy_task_spawn_as made for the row, deleted as it
+// was made: with its caps where the spawn put its stack in PSRAM, plainly
+// where FreeRTOS owns its stack and control block (a row without PSRAM, or a
+// board without it, where a delete with caps frees them twice).
+void moy_task_delete(moy_task_id_t id, TaskHandle_t task);
 #endif
 
 #endif // MOY_TASKS_H

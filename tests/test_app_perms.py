@@ -105,7 +105,7 @@ def test_the_table_is_well_formed():
         assert kind in ("floor", "role", "api", "boot", "lease", "full_access", "marker"), grants
         assert tiers and set(tiers) <= set(P.ALL), tiers
         assert needs in (None, "wifi", "net", "gpio", "lease", "mic", "lora", "ble", "usb", "midi", "camera",
-                         "media"), needs
+                         "media", "leds"), needs
         assert (kind == "lease") == (prompt == "full") == (needs == "lease"), perm
         # a line is what can be consented to and turned off: never the floor
         # or a marker
@@ -442,9 +442,9 @@ def test_install_asks_with_the_tables_lines_and_no_has_the_focus(tmp_path):
     _get(ws, app, "radio")
     assert app.phase == "consent"
     assert app.question == ["From Test carts", "Switch the console's pins", "Keep its own settings"]
-    assert app._ui.box("No") is not None and app._ui.box("Install") is not None
+    assert app.page_host().box("No") is not None and app.page_host().box("Install") is not None
     _frames(ws, 2)
-    assert app._focused == "No"
+    assert app.engine.focus_key == "No"
     assert not (tmp_path / "carts" / "radio.moy").exists()
     app.handle_input(_In("a"))                      # a kid's A lands on No
     _frames(ws, 2)
@@ -456,7 +456,7 @@ def test_install_is_a_tap_away(tmp_path):
     repo = _repo(moybyte={"permissions": ["pins"]})
     ws, app = _store_ws(tmp_path, repo)
     _get(ws, app, "radio")
-    x, y, w, h = app._ui.box("Install")
+    x, y, w, h = app.page_host().box("Install")
     app.handle_pointer(x + w // 2, y + h // 2, True)
     _frames(ws, 1)
     app.handle_pointer(x + w // 2, y + h // 2, False)
@@ -579,10 +579,13 @@ def test_settings_lists_each_carts_permissions_and_a_switch_turns_one_off(tmp_pa
     sl.open_page("permissions")
     ws.frame(DT)
     assert sl.page_title() == "App permissions"
-    rows = {title: perms for title, _aid, perms in sl.permits.rows()}
+    import perms_ui
+    rows = {}
+    for r in perms_ui.s.grants:           # the page's model: a row per switch
+        rows[r.app] = rows.get(r.app, ()) + ((r.perm, r.line),)
     assert rows["Holder"] == (("prefs", "Keep its own settings"),
                               ("pins", "Switch the console's pins"))
-    sid = aid + " prefs"
+    sid = aid + " prefs" + "/on"           # the switch on that row
     x, y, w, h = sl._sub.box(sid)
     sl.handle_pointer(x + w // 2, y + h // 2, True)
     ws.mark_dirty()

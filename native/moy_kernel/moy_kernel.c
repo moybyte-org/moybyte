@@ -749,7 +749,15 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
     return true;
 }
 
+#include <time.h>
+
 static void moy_kernel_reserve(void) {
+    // newlib's struct tm for this task, which its gmtime makes at the first
+    // call and keeps while the task lives: mbedTLS's certificate check
+    // (platform_util.c) and Lua's os.date call it on this task, the first of
+    // them mid-session, in the middle of the free run a session's work left.
+    time_t epoch = 0;
+    (void)gmtime(&epoch);
     if (s_resume == NULL) {
         s_resume = kernel_psram(sizeof(resume_t));
     }
@@ -1176,9 +1184,12 @@ soft_reset_exit:
     moy_loop_board_vm_stop();
     moy_kernel_rest();
     moy_kernel_kstop_line("before");
-    // MOY: a soft reset ends the services on tasks of their own, whose rows
-    // no record carries to the next VM; a stop keeps them (processes.md §5).
-    if (s_stop == MOY_STOP_NONE) {
+    // MOY: a run's stop keeps the services on tasks of their own, which the
+    // console after it takes back from the resume record the stopped console
+    // wrote (processes.md §5). A soft reset ends them, and so does a kstop
+    // stop: no console wrote a record of them, so none would take them back.
+    bool keep = s_stop == MOY_STOP_RUN;
+    if (!keep) {
         if (moy_wasm_services_end != NULL) {
             moy_wasm_services_end();
         }
@@ -1187,6 +1198,9 @@ soft_reset_exit:
         }
     }
     moy_play_vm_stop();
+    if (moycore_svc_vm_stop != NULL) {
+        moycore_svc_vm_stop(keep);
+    }
     moy_glass_vm_stop();
     moy_text_vm_stop();
     moy_net_vm_stop();
@@ -1268,10 +1282,28 @@ soft_reset_exit:
     goto soft_reset;
 }
 
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
+
+// The C side's console locks, made with the boot's own blocks. ESP-IDF makes
+// each at its first use and keeps it, which was the first printf of whichever
+// task wrote first (the SSH server's, mid-session on the C3, in the middle of
+// the free run a session's work had left). The call sets the functions the
+// console already has.
+static void moy_kernel_console_locks(void) {
+    #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+    usb_serial_jtag_vfs_use_nonblocking();
+    #endif
+}
+
 void app_main(void) {
     // Hook for a board to run code at start up.
     // This defaults to initialising NVS and detecting the flash size.
     MICROPY_BOARD_STARTUP();
+
+    // MOY: the C side's console locks, made with the boot's own blocks.
+    moy_kernel_console_locks();
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

@@ -127,7 +127,7 @@ def build_ws(tmp_path, **kw):
 def build_desktop_ws(tmp_path, **kw):
     """The windowed-desktop tier (the P4 shape) the WM suites drive."""
     kw.setdefault("sys_size", (1024, 600))
-    kw.setdefault("font_scale", 2)
+    kw.setdefault("font_scale", 1)
     kw.setdefault("windowed", True)
     return host_app.build_workstation(str(tmp_path / "carts"), **kw)
 
@@ -191,6 +191,15 @@ def shelf_cart(ws, title):
     raise AssertionError("no cart titled %r on the shelf or among the shape carts" % title)
 
 
+def editor_row(ws):
+    """What the handheld Editor's head row shows in the bar's lent zone, left
+    to right: a tab's name, an action's sentinel, None for Play
+    (`EditorApp.zone_cells`)."""
+    bl = ws.bar_layer
+    zone = bl.lent_zone("menu", bl.cell("menu", "zone")[0])
+    return [t for t, _g, _r in ws.editor_app.zone_cells(zone)]
+
+
 def open_cart(ws, title):
     """Open a seeded cart by TITLE. Games, the kid's carts and apps live in
     the home's tabs; a WALLPAPER leaves them (spec shell_ux_v1.md) but stays
@@ -244,8 +253,8 @@ def quiesce(ws):
 
 def no_unlock_banner(ws):
     """Every badge already found, so nothing a test opens raises the unlock
-    banner (achievements_ui), whose card at the top of the glass would cover
-    the pixels it reads."""
+    banner (achievements_ui), whose card at the foot of the glass would
+    cover the pixels it reads, its shine moving with the clock."""
     from runtime import achievements
     settle_badges(ws)
     ws.ach.seed({a["id"]: 0 for a in achievements.SHELL})
@@ -391,21 +400,38 @@ def settings_back(ws, drv):
     drv.click(bar[1][0] + x + w // 2, bar[1][1] + y + h // 2)
 
 
-def settings_tile(ws, key, k):
-    """The middle of choice `k`'s tile on the Editor's Settings page (look
-    step 30: the cards on the verbs), where a frame draws it."""
+def settings_box(ws, key):
+    """The Config page's stop `key` (a door: "cart_info", "files"; a card:
+    its field's key and its field, "speed/v") as its last frame drew it."""
     ws.input.begin_frame()
     ws.frame(1 / 30)
-    (x, y, w, h), _k = ws.cards_layer.page()._tiles[key][k]
-    return x + w // 2, y + h // 2
+    return ws.cards_layer.page._ui.box(key)
 
 
-def settings_box(ws, label):
-    """The Settings page's row `label` (a door: Cart info, Files) as its last
-    frame drew it."""
-    ws.input.begin_frame()
-    ws.frame(1 / 30)
-    return ws.cards_layer.page().host.box(label)
+def picker_tile(ws, box, n, k):
+    """Tile `k` of the `n` of a seg of look="pictures" whose row is `box`,
+    as a box: native/moy_ui's moy_ui_pics_tile (side, gap and right pad 48,
+    12 and 16 px on the desk, 32, 8 and 10 units on a handheld)."""
+    import layout_base
+    fs = max(1, getattr(ws.sys_canvas, "font_scale", 1))
+    desk = layout_base.metric_class() == layout_base.DESK
+    side, gap, pad = (48 * fs, 12 * fs, 16 * fs) if desk else (32 * fs, 8 * fs, 10 * fs)
+    x = box[0] + box[2] - pad - n * side - (n - 1) * gap + k * (side + gap)
+    return (x, box[1] + (box[3] - side) // 2, side, side)
+
+
+def tap_box(ws, box):
+    """A tap in the middle of `box` on the Config page, its release, and
+    the frames after."""
+    cx, cy = box[0] + box[2] // 2, box[1] + box[3] // 2
+    cl = ws.cards_layer
+    ws.pointer.down = True
+    cl.handle_pointer(cx, cy, True)
+    for _ in range(3):
+        ws.pointer.down = False
+        cl.handle_pointer(cx, cy, False)
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
 
 
 def step_card(ws, d):
@@ -441,3 +467,40 @@ def seed_stories(ws, n=14):
             for f in files:
                 os.utime(os.path.join(dirpath, f), (t, t))
             os.utime(dirpath, (t, t))
+
+
+def hint_rects(layer):
+    """{verb: rect on the glass} of a home layer's hint strip, its tabs'
+    keys left out, as a frame draws it now: where a tap on the strip
+    (`hint_tap`) does each verb."""
+    ws = layer.ws
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    out = {}
+    for r in layer._hrows:
+        if r[0] not in (None, "tabs"):
+            rect = layer.hint_rect(r[0])
+            if rect is not None:
+                out[r[0]] = rect
+    return out
+
+
+def hint_tap(layer, x, y):
+    """A tap at (x, y) on a home layer's hint strip: the press, the frame
+    its strip takes it in (the verb it lands on runs behind that frame) and
+    its release. Whether the strip took it."""
+    ws = layer.ws
+    ws.pointer.down = True
+    took = layer.handle_pointer(x, y, True)
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    ws.pointer.down = False
+    layer.handle_pointer(x, y, False)
+    return took
+
+
+def paint_grid_at(pl):
+    """The Sprites tab's grid top-left in SYSTEM coords: its canvas where the
+    last frame placed it, inside the layout's margins (None before it drew)."""
+    r = pl.rect_of("grid")
+    return None if r is None else (r[0] + pl.layout.gm, r[1] + pl.layout.gmv)

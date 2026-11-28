@@ -1,0 +1,18 @@
+{
+ "surface": "update_sd_none",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "cca7d4717",
+ "script": [
+  "k:a"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "ecb11d0794a556a9331bc456f4227a2ce7bc5acc418a5d122701ca85d672b7b1"
+  ],
+  [
+   "k:a",
+   "eab89a95d94f0b6b34471656179d70fe92affc4d6feeb7341d447949619f1b9e"
+  ]
+ ]
+}

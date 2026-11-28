@@ -1,0 +1,28 @@
+{
+ "surface": "settings_permissions_seed",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "985acd23cdcd41bda2b7c4a6636f69cb926cb8112022c50d7ea41d8f33904fcd"
+  ],
+  [
+   "k:down",
+   "bc37cc72e7b9835cd111616c5223e414a5ad953ea02e75e08264ab5a7f0ff901"
+  ],
+  [
+   "k:down",
+   "dff163f4bda8011f91827681c1e74e480b02eb410f49d69717d5c16ddf86600f"
+  ],
+  [
+   "k:down",
+   "356ec406a6f71faf9cd4e3e84d31d23bf78d1bb8713048a30738c3e09a35ce33"
+  ]
+ ]
+}

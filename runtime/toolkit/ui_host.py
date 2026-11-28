@@ -44,6 +44,7 @@ _HP_MOVES = 17
 # The pointer word a tap makes (MOY_UI_IN_PTR), by AppHost.tap: none, a
 # press (live, held, its edge), its release (live), held.
 _TAP_PTR = (0, 7, 1, 3)
+_P_LIVE = 1                             # MOY_UI_P_LIVE: a pointer over the page, a hover
 _HH_HELD = 2
 # moy_ui_api_host_begin's answer (MOY_UI_HB_*)
 _HB_SETTLED = 1
@@ -58,6 +59,9 @@ _HB_FENCE = 64
 # AppHost.split_frame's gen for a frame whose surround changes on its own
 # (moy_ui_api.h's MOY_UI_SPLIT_WHOLE).
 _SPLIT_GEN_WHOLE = -0x80000000
+
+# moy_ui_api_cursor's shapes by number (MOY_UI_CURSOR_*): the arrow, the hand, the text beam.
+_CURSORS = (None, "hand", "text")
 
 
 class AppHost:
@@ -89,6 +93,8 @@ class AppHost:
         self.hold = False               # the pointer is down since the press
         self.owed = False
         self.px = self.py = -1          # where the pointer was last seen, in the app's space
+        self.over = False               # a mouse rests or moves over the page since the frame begun last
+        self._gx = self._gy = -1        # ...and where the console's pointer was then
         self.mid = False                # the middle button is held
         # What the frames before left of the page in their buffers, the
         # plan and the lag are the context's (moy_ui_api_host_begin); its
@@ -164,11 +170,24 @@ class AppHost:
         """A pointer sample in the app's coordinates; a click starts a tap.
         With `down` (the pointer held; with none, the host's surface's
         pointer says), the press stays held while it moves and is released
-        where it comes up."""
+        where it comes up. A mouse's sample with nothing held (the
+        console's pointer `hovers`) is the hover the next frame begun shows,
+        while the pointer stays where this page saw it; one that moved owes
+        that frame."""
         if down is None and self.surface is not None:
             down = bool(getattr(self.surface.pointer(), "down", False))
-        self.px = int(x)
-        self.py = int(y)
+        x = int(x)
+        y = int(y)
+        p = POINTER[0]
+        moved = x != self.px or y != self.py
+        self.px = x
+        self.py = y
+        self.over = (p is not None and bool(getattr(p, "hovers", False)) and not down
+                     and bool(getattr(p, "touched", True)))     # (one nothing moved is nowhere)
+        if self.over:
+            self._gx = p.x              # where the console's pointer was as the page saw it
+            self._gy = p.y
+            UNDER[0] = self
         if click:
             self.inp[2] = int(x)
             self.inp[3] = int(y)
@@ -176,13 +195,28 @@ class AppHost:
             self.hold = bool(down)
             return True
         if down is None or not self.hold:
-            return False
+            return self.over and moved  # what it hovers moved: a frame shows it
         self.inp[2] = int(x)
         self.inp[3] = int(y)
         if not down:
             self.hold = False
-            self.tap = 2
+            if self.tap != 1:
+                self.tap = 2            # (a press no frame took yet: it, then the release)
         return True
+
+    def cursor(self, gx, gy):
+        """The pointer's shape where the console's pointer stands at (gx, gy)
+        over this page, as the pass drawn last placed its stops: "hand" over
+        a stop a press marks, "text" over a text field, None (the arrow)
+        elsewhere or where the page saw the pointer last somewhere else."""
+        if (gx, gy) != (self._gx, self._gy):
+            return None
+        return _CURSORS[_C.api_cursor(self.ctx, self.px, self.py)]
+
+    def focused(self):
+        """The id of the stop that holds focus in the frame drawn last, None
+        with none."""
+        return _C.api_focus(self.ctx, None)
 
     def focus(self, id):
         """Move focus to `id` ahead of the next frame, so that frame's keys
@@ -202,7 +236,7 @@ class AppHost:
 
     def split_frame(self, gen, known, top, lag, out):
         """Whether the frame about to begin draws the pane the keys reach
-        alone (`moy_ui_api_split_frame`, docs/ui_api_2026-10.md §5a):
+        alone (`moy_ui_api_split_frame`, docs/history/ui_api_2026-10.md §5a):
         SPLIT_ALONE with that pane's rect below `top` (the header the
         context's own pass draws) in `out`, an array('i') of four;
         SPLIT_LAGS with it where the target lags (`lag`, x0, y0, x1, y1)
@@ -263,8 +297,8 @@ class AppHost:
     def resume(self, cv, th):
         """Point the verbs at this context again, on `cv` under theme `th`,
         beginning no frame: what its last frame left -- focus, stops, the
-        bar it lent -- stands, and a verb that only draws (`ui.cursor`) draws
-        as it did. A frame that paints a part of its page again (Paint's
+        bar it lent -- stands, and a draw under the frame's theme
+        (`ui_draw.cursor`) draws as it did. A frame that paints a part of its page again (Paint's
         stroke frame) draws through it."""
         t = UI_TARGET
         t[0] = self.ctx
@@ -273,6 +307,12 @@ class AppHost:
         t[3] = self._t3
         if self._keys:
             _KEYS_HOST[0] = self
+
+    def begun(self):
+        """Whether a pass began a frame on it in the frame being painted: a
+        second pass of that frame `resume`s, its input and its clock the
+        first pass's."""
+        return self._began == _PAINT[0]
 
     def begin(self, cv, th, rect, desk=False, window=False, elsewhere=False):
         """Begin the frame on `cv` under theme `th`, its page `rect` (in a
@@ -284,6 +324,12 @@ class AppHost:
         a = self.inp
         t = self.tap
         a[4] = _TAP_PTR[t]
+        p = POINTER[0]
+        if not t and self.over and p is not None and p.x == self._gx and p.y == self._gy:
+            a[2] = self.px              # a mouse over the page: what it rests on hovers
+            a[3] = self.py
+            a[4] = _P_LIVE
+        self.over = False
         if (self.mid or a[7] or a[8]) and self.px >= 0:
             if not a[4]:                # the wheel and the middle button act where it rests
                 a[2] = self.px
@@ -293,6 +339,14 @@ class AppHost:
         if t:
             self.tap = (3 if self.hold else 2) if t == 1 else 3 if t == 3 else 0
         return r
+
+    def end(self):
+        """End the frame `begin` (or `run`) began, after the page's last
+        row: where its rows run on below what shows, a fade at its foot;
+        over everything, the tooltip of a tool a resting pointer is over
+        (moy_ui_api_end)."""
+        t = UI_TARGET
+        _C.api_end(t[0], t[1], t[2])
 
     def run(self, cv, th, rect, a, desk=False, window=False, away=False, edge=False, tap=0,
             deaf=False):
@@ -410,6 +464,13 @@ class AppHost:
         view's columns scrolled across), so a move would be copied for
         nothing."""
         _C.api_host_whole(self.ctx)
+
+    def stand(self):
+        """The frame begun draws none of its page, which every buffer holds
+        as the last frame drew it: where no later pass of the frame draws
+        it after all, its stops, its focus and its kept state stand into the
+        next frame as though this one had drawn them."""
+        _C.api_host_stand(self.ctx)
 
     def again(self):
         """The pass changed what it had drawn before the change (a page it
@@ -539,7 +600,7 @@ class Hold:
     a frame the dialog drew over the hold alone on the glass, `note`), or
     where the frame is a window's whose target holds it as the last frame
     left it (`window_frame` 2 and up: the desk Editor's split frame of the
-    dialog's pane, docs/ui_api_2026-10.md §5a), and only on a frame
+    dialog's pane, docs/history/ui_api_2026-10.md §5a), and only on a frame
     whose dialog gave the gen it gave the last."""
 
     def __init__(self):
@@ -989,7 +1050,7 @@ from ui_draw import (
     UI_IN_LEN, UI_TARGET, _AGAIN, _APP_SHIFT, _CHANGE, _DESK, _EDGE, _ELSEWHERE,
     _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _MOVING, _ON_BAR,
     _PAINT, _PANEL, _PB_MIDDLE, _PF, _PF_WIN, _P_MIDDLE, _ROWS, _SHIFT, _TAP, _TAP_FLOOR,
-    _WHOLE, _WINDOW, KEY_PASTE,
+    _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER,
     _app_row, _drew_last, _fs, _look, _rep_dirs, paste_text, rows_drawn, ui_context,
     window_frame, within)
 from ui_scroll import PaintRing

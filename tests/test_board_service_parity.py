@@ -44,7 +44,7 @@ arguments; the boot body is the shared spine's `build_desktop`
 tier body (`device/p4_desktop.py`) first. Every link is read, and a link's
 assignment onto `ws` or argument to `wire_workstation_core` counts for THIS
 target only if the parameters it is built from were supplied down the chain:
-`ws.wm = wm(ws)` is the P4's, because only the P4 tier hands the spine a `wm`;
+`ws.windowed_wm = wm` is the P4's, because only the P4 tier hands the spine a `wm`;
 `ws.ble_keyboard = ble_keyboard` is the T-Deck's. A parameter left at its
 default, or supplied as a literal None, is the tree's way of saying a tier
 lacks the lever, and it is read that way here.
@@ -84,6 +84,8 @@ TARGETS = {
     "guition": ("firmware/guition_jc3248w535/modules/moy_runtime.py",
                 "run_desktop"),
     "guition_p4": ("firmware/guition_jc8012p4a1c/modules/moy_runtime.py",
+                   "run_desktop"),
+    "elecrow_p4": ("firmware/elecrow_crowpanel_p4_10_1/modules/moy_runtime.py",
                    "run_desktop"),
     "host": ("runtime/host/host_app.py", "build_workstation"),
     # The wasm head is the third tier and wires the same console (moycore stage
@@ -128,6 +130,9 @@ SERVICES = {
     "cart_home": "where carts are got instead, on a page a console serves",
     "cart_board": "the console with no screen serving this page, asked to install "
                   "and remove its own official carts (carts_link.BoardCarts)",
+    "console_offline": "the Works offline row on a page a console with no screen "
+                       "serves: whether that console keeps its own copy of the "
+                       "browser console (firmware/web_runner/offline_link.py)",
     "cart_own": "the index this console's own release publishes beside its "
                 "firmware, the browser console add-on's, which Get Carts reads last",
     "addon": "the step that installs the browser console add-on fitting this "
@@ -141,7 +146,8 @@ SERVICES = {
     "net": "the #65 multiplayer transport behind net.* in a cart",
     "gpio": "the #9 physical-pin backend behind pin_write/pin_read in a cart",
     "link": "the #7 ESP-NOW radio: discovery, pairing and the two-console lockstep link",
-    "wm": "the presentation tier: windowed desktop vs the fullscreen stack",
+    "windowed_wm": "the windowed tier a board names, which Workstation.place_tier "
+                   "installs where the desk fits (else the fullscreen stack)",
     "perf_capture": "per-frame timing measured without drawing the HUD",
 }
 
@@ -179,6 +185,9 @@ WIRING = {
                      "CORS between it and an archive -- so it never asks",
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
+        "console_offline": "a console with a screen keeps its own copy of the browser "
+                           "console; the choice is a headless board's, made on the page it "
+                           "serves (device/zero_offline.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -190,7 +199,7 @@ WIRING = {
                 "itself, so there is no wire to reach a peripheral over. The\n"
                 "verbs stay ABSENT rather than stubbed.",
         "link": INJECTED,
-        "wm": "the fullscreen tier (#73). Workstation.__init__ already installs "
+        "windowed_wm": "the fullscreen tier (#73). Workstation.__init__ already installs "
               "FullscreenStackWM, and wm_windowed.py is deliberately NOT staged "
               "into this build -- a 320x240 panel has no desktop to window",
         "perf_capture": INJECTED,
@@ -225,6 +234,9 @@ WIRING = {
                      "CORS between it and an archive -- so it never asks",
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
+        "console_offline": "a console with a screen keeps its own copy of the browser "
+                           "console; the choice is a headless board's, made on the page it "
+                           "serves (device/zero_offline.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -235,7 +247,7 @@ WIRING = {
         "gpio": "same as the T-Deck: this board's pins are the panel, touch and\n"
                 "the C6, and a cart runs locally. Nothing to expose.",
         "link": INJECTED,
-        "wm": INJECTED,
+        "windowed_wm": INJECTED,
         "perf_capture": INJECTED,
     },
     # The Guition P4 is the Waveshare's row: same silicon, same services,
@@ -270,6 +282,9 @@ WIRING = {
                      "CORS between it and an archive -- so it never asks",
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
+        "console_offline": "a console with a screen keeps its own copy of the browser "
+                           "console; the choice is a headless board's, made on the page it "
+                           "serves (device/zero_offline.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -279,7 +294,7 @@ WIRING = {
         "gpio": "same as the T-Deck: this board's pins are the panel, touch and\n"
                 "the C6, and a cart runs locally. Nothing to expose.",
         "link": INJECTED,
-        "wm": INJECTED,
+        "windowed_wm": INJECTED,
         "perf_capture": INJECTED,
     },
     "guition": {
@@ -313,6 +328,9 @@ WIRING = {
                      "CORS between it and an archive -- so it never asks",
         "cart_home": "a board is where carts are got",
         "cart_board": "a board installs its own carts",
+        "console_offline": "a console with a screen keeps its own copy of the browser "
+                           "console; the choice is a headless board's, made on the page it "
+                           "serves (device/zero_offline.py)",
         "cart_own": INJECTED,
         "addon": INJECTED,
         "media_net": "a board's media service reads its own files and dials its own streams (moy_media); media_net is a page's fetch",
@@ -324,7 +342,7 @@ WIRING = {
         "gpio": "same as the T-Deck: a smart display spends its pins on the\n"
                 "panel and touch.",
         "link": INJECTED,
-        "wm": "the fullscreen tier, same as the T-Deck: Workstation.__init__ "
+        "windowed_wm": "the fullscreen tier, same as the T-Deck: Workstation.__init__ "
               "already installs FullscreenStackWM, and wm_windowed.py is "
               "deliberately not staged into this build",
         "perf_capture": INJECTED,
@@ -364,6 +382,7 @@ WIRING = {
         "cart_pick": "urllib reads any host, so the simulator never asks",
         "cart_home": "the simulator is a console of its own",
         "cart_board": "the simulator is a console of its own",
+        "console_offline": "the simulator serves no page",
         "cart_own": "the simulator has no release of its own to publish an add-on beside",
         "addon": "the simulator serves no browser console",
         "media_net": "the host's media service reads its own files and URLs; media_net exists because a browser's VM cannot reach the network or its store itself",
@@ -379,7 +398,7 @@ WIRING = {
                 "slot instead (players.PlayerRouter.add_player), which is the same\n"
                 "seam a radio fills -- so a two-player cart is testable here with\n"
                 "no hardware at all",
-        "wm": INJECTED,
+        "windowed_wm": INJECTED,
         "perf_capture": "no serial PERF sampler here. On the host the timing "
                         "meters are driven by the perf HUD and the Settings "
                         "PERF DIAG toggle, which set the flag at runtime",
@@ -392,14 +411,9 @@ WIRING = {
         "carts_store": INJECTED,
         "carts_root": INJECTED,
         "can_manage": INJECTED,
-        "wifi": "a page has no radio. It wired the SIMULATOR's FakeWifi until\n"
-                "                 2026-08-30 -- four invented access points and a\n"
-                "                 192.168.1.42 -- which is a stand-in on a laptop and a LIE\n"
-                "                 on a board-served page: on the headless Zero this panel is\n"
-                "                 the only WIFI screen that board has, and it offered networks\n"
-                "                 that do not exist. Absent now, like every other capability a\n"
-                "                 tier lacks. A real one would be a bridge to the board's own\n"
-                "                 service, as gpio_link and update_link are.",
+        # The serving Zero's own station (wifi_link.BoardWifi over its /wifi),
+        # where the worker's probe answered; None on any other page.
+        "wifi": INJECTED,
         "pointer": INJECTED,
         "keyboard": "browser key events arrive through web_input as InputState, "
                     "not as a device keyboard object with a mode command",
@@ -423,8 +437,9 @@ WIRING = {
         "cart_pick": INJECTED,
         "cart_home": INJECTED,
         "cart_board": INJECTED,
+        "console_offline": INJECTED,
         "media_net": INJECTED,
-        "cart_own": "a page is the browser console; it installs no add-on",
+        "cart_own": INJECTED,
         "addon": "a page is the browser console; it installs no add-on",
         "battery": "a browser's battery is its own OS's to show",
         "reboot_hook": "a reload is the browser's reset, and the page owns it",
@@ -434,7 +449,7 @@ WIRING = {
         "link": "a wasm sandbox has no radio, and never will. The browser's "
                 "route to a second player is a controller over the page, not "
                 "ESP-NOW",
-        "wm": INJECTED,
+        "windowed_wm": INJECTED,
         "perf_capture": "no serial sampler; the page's own harness times whole "
                         "frames from outside (pageshot/browsershot)",
     },
@@ -465,6 +480,13 @@ NOT_A_SERVICE = {
                      "browser's own keyboard, so a text field can be typed "
                      "under touch there (Text.can_type). The boards "
                      "have no such keyboard and keep the class default",
+    "page": "the page around the browser console (page_link.PageLink): its asks "
+            "(full screen, a file chooser, a download) and its word. Only a page "
+            "has one; a board has no page, and its `ws.page` is None",
+    "panel_light": "a fact about the page, not a backend: a browser has no "
+                   "panel light for Brightness to set, so it offers no "
+                   "Brightness row (Settings, the control center, the "
+                   "desk's power rows). The boards keep the class default",
 }
 
 
@@ -610,7 +632,7 @@ def _resolved(target):
 def _from_dead(value, dead):
     """Is this value BUILT FROM a parameter the target never supplied -- the
     parameter itself (`ws.ble_keyboard = ble_keyboard`) or a call on it
-    (`ws.wm = wm(ws)`)? An unsupplied parameter passed as one optional
+    (`ws.svc = make(ws)`)? An unsupplied parameter passed as one optional
     argument among others (`make_webhost(..., with_sd=with_sd)`) is a lever
     the service lacks, not a service the target lacks."""
     if isinstance(value, ast.Name):
@@ -635,7 +657,7 @@ def _boot_assignments(fn, dead=frozenset()):
     every sense that matters.
 
     An assignment built from a parameter this target left unsupplied
-    (`ws.wm = wm(ws)` on a board that handed the spine no `wm`) is not this
+    (`ws.windowed_wm = wm` on a board that handed the spine no `wm`) is not this
     target's -- see _from_dead for exactly what "built from" means.
     """
     out = {}
@@ -790,7 +812,7 @@ def test_the_four_boards_wire_one_service_set():
     on that board names the lever it lacks. So the four boards' injected sets
     agree on everything the spine wires unconditionally, and disagree only
     where a row above says why."""
-    boards = ("tdeck", "p4", "guition", "guition_p4")
+    boards = ("tdeck", "p4", "guition", "guition_p4", "elecrow_p4")
     sets = {b: set(injections(b)) for b in boards}
     common = set.intersection(*sets.values())
     for svc in sorted(set.union(*sets.values()) - common):
@@ -916,6 +938,11 @@ LIFECYCLE = {
         ("link", "poll"): _LINK_POLL,
     },
 }
+
+
+# The Elecrow P4 wires the Guition P4's services, over the same shared spine.
+WIRING["elecrow_p4"] = WIRING["guition_p4"]
+LIFECYCLE["elecrow_p4"] = LIFECYCLE["guition_p4"]
 
 
 # -- extraction ---------------------------------------------------------------

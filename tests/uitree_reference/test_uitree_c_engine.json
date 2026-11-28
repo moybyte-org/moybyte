@@ -1,0 +1,582 @@
+{
+ "glass/counter/p4_1024x600_cs2_fs1_windowed": [
+  [
+   "build build page (builds 1)",
+   "state loud False -> True (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, loud'",
+   "state loud True -> False (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, quiet'",
+   "action add from link 'add' on 'Counter'",
+   "state count 0 -> 1 (in add)",
+   "drew info '{count}' -> '1'",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '1 press so far, quiet'",
+   "action reset from link 'reset' on 'Counter'",
+   "state count 1 -> 0 (in reset)",
+   "drew info '{count}' -> '0'",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, quiet'",
+   "state loud False -> True (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, loud'"
+  ],
+  [
+   [
+    "(open)",
+    "8eb5138d5d4777254ba1b868dbea8fcbaea38d9b2a4cf99a19bf554196b94924",
+    ""
+   ],
+   [
+    "k:a",
+    "caf1a45f62ae1d87200d578f57cf73ee1ba432cda1a665b635942d4079fd277d",
+    ""
+   ],
+   [
+    "k:a",
+    "8eb5138d5d4777254ba1b868dbea8fcbaea38d9b2a4cf99a19bf554196b94924",
+    ""
+   ],
+   [
+    "k:down",
+    "4a859304bd2c4aeb1119fae26c81128c6b3b330e3bef5caa36280f16452e8051",
+    ""
+   ],
+   [
+    "k:down",
+    "4a859304bd2c4aeb1119fae26c81128c6b3b330e3bef5caa36280f16452e8051",
+    ""
+   ],
+   [
+    "k:a",
+    "27b46fff3da7f33b40626ae4a313da629cd1e3de2df3401334b9958f008ddedd",
+    ""
+   ],
+   [
+    "k:down",
+    "e76cd05df90bcdd04fe7e945dc18251208701e5114b5395d39984618353399f6",
+    ""
+   ],
+   [
+    "k:a",
+    "4a859304bd2c4aeb1119fae26c81128c6b3b330e3bef5caa36280f16452e8051",
+    ""
+   ],
+   [
+    "k:up",
+    "8eb5138d5d4777254ba1b868dbea8fcbaea38d9b2a4cf99a19bf554196b94924",
+    ""
+   ],
+   [
+    "k:a",
+    "caf1a45f62ae1d87200d578f57cf73ee1ba432cda1a665b635942d4079fd277d",
+    ""
+   ]
+  ]
+ ],
+ "glass/counter/tdeck_320x240_fs1_dark": [
+  [
+   "build build page (builds 1)",
+   "state loud False -> True (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, loud'",
+   "state loud True -> False (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, quiet'",
+   "action add from link 'add' on 'Counter'",
+   "state count 0 -> 1 (in add)",
+   "drew info '{count}' -> '1'",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '1 press so far, quiet'",
+   "action reset from link 'reset' on 'Counter'",
+   "state count 1 -> 0 (in reset)",
+   "drew info '{count}' -> '0'",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, quiet'",
+   "state loud False -> True (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, loud'"
+  ],
+  [
+   [
+    "(open)",
+    "7ff4eb381f9d73e1e8742338b2ff2e23e619c85106998dae37c8336de3f0c028",
+    ""
+   ],
+   [
+    "k:a",
+    "ce8fb79330c43862e45f4dbbac8ee1073677223ed91cf12aabfa1bd16944e2b2",
+    ""
+   ],
+   [
+    "k:a",
+    "7ff4eb381f9d73e1e8742338b2ff2e23e619c85106998dae37c8336de3f0c028",
+    ""
+   ],
+   [
+    "k:down",
+    "729c8559df0d5f22c8db64c233a45e2e5f2268092c433439880e4c95428304b7",
+    ""
+   ],
+   [
+    "k:down",
+    "729c8559df0d5f22c8db64c233a45e2e5f2268092c433439880e4c95428304b7",
+    ""
+   ],
+   [
+    "k:a",
+    "7d096c5a6c7688431faee860556bf516c64faa7e3b867f5201e5d5fa411f4838",
+    ""
+   ],
+   [
+    "k:down",
+    "56679fdd122fc86d06c3bc6c90a772dba728a74bf66bb5fcbbed6eb82014ae9e",
+    ""
+   ],
+   [
+    "k:a",
+    "729c8559df0d5f22c8db64c233a45e2e5f2268092c433439880e4c95428304b7",
+    ""
+   ],
+   [
+    "k:up",
+    "7ff4eb381f9d73e1e8742338b2ff2e23e619c85106998dae37c8336de3f0c028",
+    ""
+   ],
+   [
+    "k:a",
+    "ce8fb79330c43862e45f4dbbac8ee1073677223ed91cf12aabfa1bd16944e2b2",
+    ""
+   ]
+  ]
+ ],
+ "glass/gates/p4_1024x600_cs2_fs1_windowed": [
+  [
+   "build build page (builds 1)",
+   "state open False -> True (from toggle 'open')",
+   "action add from link 'add' on 'Gates'",
+   "state n 0 -> 1 (in add)",
+   "drew label '{n} inside' -> '1 inside'",
+   "action add from link 'add' on 'Gates'",
+   "state n 1 -> 2 (in add)",
+   "drew label '{n} inside' -> '2 inside'",
+   "action take from link 'take' on 'Gates'",
+   "state n 2 -> 1 (in take)",
+   "drew label '{n} inside' -> '1 inside'",
+   "state open True -> False (from toggle 'open')"
+  ],
+  [
+   [
+    "(open)",
+    "df70e4bf2c76fddfe245af8866e6e5fa173b2bc6f46bae95aa17142e1256cb14",
+    ""
+   ],
+   [
+    "k:a",
+    "bdadc71d550d9fc3dc3d23edf091293f43cea28eaad37d0731145c32ec7d7a6d",
+    ""
+   ],
+   [
+    "k:down",
+    "10c4a42805fa0609328ed0b5e418d985a285e887daee7f5ed96b8a43bed8552d",
+    ""
+   ],
+   [
+    "k:a",
+    "5e823f588f008dc4a1be93abd37072ac9dff7433670ca0877ee9941c9e86723e",
+    ""
+   ],
+   [
+    "k:a",
+    "c1abf1dcf47266583a37b2d460a2dcc99402e148e502f5ff612be9d42a955961",
+    ""
+   ],
+   [
+    "k:down",
+    "12f0d8abb9189ddc0aabb38c619bfc0e9f8a2d7c729e11580f8b4ca7d3f64155",
+    ""
+   ],
+   [
+    "k:a",
+    "5c7e173d558331500d342fe9afab4de816643829513eeb8ef333f01d59de620e",
+    ""
+   ],
+   [
+    "k:up",
+    "5e823f588f008dc4a1be93abd37072ac9dff7433670ca0877ee9941c9e86723e",
+    ""
+   ],
+   [
+    "k:up",
+    "b23c724f95626ac372c4129af6bded3b84308bcb17fbeebdfdedc20b5f6ce209",
+    ""
+   ],
+   [
+    "k:a",
+    "110596f8e9dfb9ba806a70a8f4332ca87118873bad126f375df61a0a1c005f55",
+    ""
+   ]
+  ]
+ ],
+ "glass/gates/tdeck_320x240_fs1_dark": [
+  [
+   "build build page (builds 1)",
+   "state open False -> True (from toggle 'open')",
+   "action add from link 'add' on 'Gates'",
+   "state n 0 -> 1 (in add)",
+   "drew label '{n} inside' -> '1 inside'",
+   "action add from link 'add' on 'Gates'",
+   "state n 1 -> 2 (in add)",
+   "drew label '{n} inside' -> '2 inside'",
+   "action take from link 'take' on 'Gates'",
+   "state n 2 -> 1 (in take)",
+   "drew label '{n} inside' -> '1 inside'",
+   "state open True -> False (from toggle 'open')"
+  ],
+  [
+   [
+    "(open)",
+    "910af54491c322b474a166dddaa0a3d475c061c10cc10f46821a0359eb38b818",
+    ""
+   ],
+   [
+    "k:a",
+    "fde6dfa0a8d5dbdbb32895df78980a24edafc6490b4910263a91a237bc22b963",
+    ""
+   ],
+   [
+    "k:down",
+    "fe3f1306902e98b963de79c4119df2d7f90ca81e88999f623d6e0b7814a5e160",
+    ""
+   ],
+   [
+    "k:a",
+    "5011f2f890f2666fb86649a2add297dd9a7e5456257b01e5b4bb9c68a3697be4",
+    ""
+   ],
+   [
+    "k:a",
+    "e6a40b7ba21e1b667988ce664fbc231b68a3d1ea67242862a313524a9f62910e",
+    ""
+   ],
+   [
+    "k:down",
+    "50b88be755c02197e28e59c37f3ce69a0c11250f2414ce4dd3421b9de73c9f3a",
+    ""
+   ],
+   [
+    "k:a",
+    "661f830b16d1fb0e5d2fa02cbdbcd3c65dcedc4736df44409ba84f5a8e2f0f17",
+    ""
+   ],
+   [
+    "k:up",
+    "5011f2f890f2666fb86649a2add297dd9a7e5456257b01e5b4bb9c68a3697be4",
+    ""
+   ],
+   [
+    "k:up",
+    "926dd8108974c1b4d73c620736e09316d64260aa567401eaddd96877ff1cbcc3",
+    ""
+   ],
+   [
+    "k:a",
+    "f81a7bb859f43745a26a386caabc0631eb043fdc9b0d4b9d1acea4c909cde6b0",
+    ""
+   ]
+  ]
+ ],
+ "glass/list/p4_1024x600_cs2_fs1_windowed": [
+  [
+   "state items [3 rows] +3 -0 ~0 moved 0 (in opened)",
+   "build build page (builds 1)",
+   "state sel '' -> 'a' (focus)",
+   "action pick from link 'a/pick' on 'Shopping'",
+   "state msg '' -> 'Picked Apples' (in pick)",
+   "drew label '{msg}' -> 'Picked Apples'",
+   "state sel 'a' -> 'b' (focus)",
+   "action pick from link 'b/pick' on 'Shopping'",
+   "state msg 'Picked Apples' -> 'Picked Bread' (in pick)",
+   "drew label '{msg}' -> 'Picked Bread'",
+   "state sel 'b' -> 'c' (focus)",
+   "action pick from link 'c/pick' on 'Shopping'",
+   "state msg 'Picked Bread' -> 'Picked Cheese' (in pick)",
+   "drew label '{msg}' -> 'Picked Cheese'",
+   "state sel 'c' -> 'b' (focus)",
+   "action pick from link 'b/pick' on 'Shopping'",
+   "state msg 'Picked Cheese' -> 'Picked Bread' (in pick)",
+   "drew label '{msg}' -> 'Picked Bread'"
+  ],
+  [
+   [
+    "(open)",
+    "e88b8664c86ce05861fdc2ad0dfe04c48e2ce8f5357c5e4ef9c162a1179a7f16",
+    ""
+   ],
+   [
+    "k:a",
+    "d3882a841a3c5d12cd83b10a2797454f1bc99f7fb41a1f3700b751060378820b",
+    ""
+   ],
+   [
+    "k:down",
+    "12621ab4ed9d66c047e41921041860fdd7382959248def2c66314db6c3f74af9",
+    ""
+   ],
+   [
+    "k:a",
+    "60bf0815e5f4b32de0d61c5d3b85a91759c9d90f5a4132f21f3da7b68b001c9b",
+    ""
+   ],
+   [
+    "k:down",
+    "a11cf5d544b38cb1165bcb42d1f50b6ae09252c20fb52acaa80812b8b56db02c",
+    ""
+   ],
+   [
+    "k:a",
+    "d75d4c6b670b8602ebd9a9b95c1db9da87ee56bec27d97c903e97f1c828ecbd7",
+    ""
+   ],
+   [
+    "k:up",
+    "f6f78ac426fe4b505a39edd099fdc46c6aa61d15e2e780c51ac58d021d3282c7",
+    ""
+   ],
+   [
+    "k:a",
+    "60bf0815e5f4b32de0d61c5d3b85a91759c9d90f5a4132f21f3da7b68b001c9b",
+    ""
+   ]
+  ]
+ ],
+ "glass/list/tdeck_320x240_fs1_dark": [
+  [
+   "state items [3 rows] +3 -0 ~0 moved 0 (in opened)",
+   "build build page (builds 1)",
+   "state sel '' -> 'a' (focus)",
+   "action pick from link 'a/pick' on 'Shopping'",
+   "state msg '' -> 'Picked Apples' (in pick)",
+   "drew label '{msg}' -> 'Picked Apples'",
+   "state sel 'a' -> 'b' (focus)",
+   "action pick from link 'b/pick' on 'Shopping'",
+   "state msg 'Picked Apples' -> 'Picked Bread' (in pick)",
+   "drew label '{msg}' -> 'Picked Bread'",
+   "state sel 'b' -> 'c' (focus)",
+   "action pick from link 'c/pick' on 'Shopping'",
+   "state msg 'Picked Bread' -> 'Picked Cheese' (in pick)",
+   "drew label '{msg}' -> 'Picked Cheese'",
+   "state sel 'c' -> 'b' (focus)",
+   "action pick from link 'b/pick' on 'Shopping'",
+   "state msg 'Picked Cheese' -> 'Picked Bread' (in pick)",
+   "drew label '{msg}' -> 'Picked Bread'"
+  ],
+  [
+   [
+    "(open)",
+    "f272d03c879cd33a35584b71ee127968954959823cb41eadf11eb4100d4034a9",
+    ""
+   ],
+   [
+    "k:a",
+    "405ae924a4c8173ce5c4a3e7c70444e06e56448d0ebba231dc5e418c9f14ea73",
+    ""
+   ],
+   [
+    "k:down",
+    "f738721d934a37ca0ac0704346e55c619f7b3481caa36e16616fc34805330428",
+    ""
+   ],
+   [
+    "k:a",
+    "f38543df2b6c7c99144d5dd536c795c4c4b37a60c05d0f9c61e99b2e45f45150",
+    ""
+   ],
+   [
+    "k:down",
+    "f0dde1bd56a6f012cf8b8bcb2feb68a2b1d929506e7712fe2fa2c79ddd6b947c",
+    ""
+   ],
+   [
+    "k:a",
+    "96bee62672d1a1ca10afd174c5a57a7c6a53b0b9f4c1c45b3c7a99410431c21a",
+    ""
+   ],
+   [
+    "k:up",
+    "bb6fe762cfa0af3e124efd968fafab6e8d96cd92d51c98fc592e0830783b4632",
+    ""
+   ],
+   [
+    "k:a",
+    "f38543df2b6c7c99144d5dd536c795c4c4b37a60c05d0f9c61e99b2e45f45150",
+    ""
+   ]
+  ]
+ ],
+ "glass/pages/p4_1024x600_cs2_fs1_windowed": [
+  [
+   "build build page (builds 1)",
+   "action add from link 'add' on 'Pages'",
+   "state count 0 -> 1 (in add)",
+   "drew info '{count}' -> '1'",
+   "action add from link 'add' on 'Pages'",
+   "state count 1 -> 2 (in add)",
+   "drew info '{count}' -> '2'",
+   "action ask from link 'ask' on 'Pages'",
+   "state asking False -> True (in ask)",
+   "action keep from back on dialog 'dialog#1'",
+   "state asking True -> False (in keep)",
+   "action ask from link 'ask' on 'Pages'",
+   "state asking False -> True (in ask)",
+   "action keep from button 'keep' of dialog 'Reset the count?'",
+   "state asking True -> False (in keep)",
+   "action more from link 'more' on 'Pages'",
+   "page push page 2, opened from 'more'",
+   "build details page (builds 2)",
+   "page back page 1, focus back to 'more'",
+   "build build page (builds 3)"
+  ],
+  [
+   [
+    "(open)",
+    "260b534062f8b906c82603f46e758d0d0ebcd0545c3860d54cf936057cf30df7",
+    ""
+   ],
+   [
+    "k:a",
+    "b2333fb34a929581e43f1f5080a2b0168720fe0be0544a91424774dddf58cd22",
+    ""
+   ],
+   [
+    "k:a",
+    "756d4d4b857ae78d806d6380b56ee4e9e2da8ecf63cef6f1e44f9d5ae6ce2737",
+    ""
+   ],
+   [
+    "k:down",
+    "fdfd7b302499145aa61a380302d67c76be70cf0dc0a5c7a356db4206d3ba0c4c",
+    ""
+   ],
+   [
+    "k:a",
+    "68b6eb30749ff906a5639fe19cfad075a1d4b330b9d1ebc0d4592f20b497ea2c",
+    ""
+   ],
+   [
+    "back",
+    "fdfd7b302499145aa61a380302d67c76be70cf0dc0a5c7a356db4206d3ba0c4c",
+    ""
+   ],
+   [
+    "k:a",
+    "68b6eb30749ff906a5639fe19cfad075a1d4b330b9d1ebc0d4592f20b497ea2c",
+    ""
+   ],
+   [
+    "k:down",
+    "68b6eb30749ff906a5639fe19cfad075a1d4b330b9d1ebc0d4592f20b497ea2c",
+    ""
+   ],
+   [
+    "k:a",
+    "fdfd7b302499145aa61a380302d67c76be70cf0dc0a5c7a356db4206d3ba0c4c",
+    ""
+   ],
+   [
+    "k:down",
+    "d198679690769f2bdb67fa6947ac748aedd8954e7c82e371717fb0fb3ee59455",
+    ""
+   ],
+   [
+    "k:a",
+    "557ab3f502bdd277df25a45faea240a0165e76b6dd83fd15c5b2bc5d29ef4a97",
+    ""
+   ],
+   [
+    "back",
+    "d198679690769f2bdb67fa6947ac748aedd8954e7c82e371717fb0fb3ee59455",
+    ""
+   ]
+  ]
+ ],
+ "glass/pages/tdeck_320x240_fs1_dark": [
+  [
+   "build build page (builds 1)",
+   "action add from link 'add' on 'Pages'",
+   "state count 0 -> 1 (in add)",
+   "drew info '{count}' -> '1'",
+   "action add from link 'add' on 'Pages'",
+   "state count 1 -> 2 (in add)",
+   "drew info '{count}' -> '2'",
+   "action ask from link 'ask' on 'Pages'",
+   "state asking False -> True (in ask)",
+   "action keep from back on dialog 'dialog#1'",
+   "state asking True -> False (in keep)",
+   "action ask from link 'ask' on 'Pages'",
+   "state asking False -> True (in ask)",
+   "action keep from button 'keep' of dialog 'Reset the count?'",
+   "state asking True -> False (in keep)",
+   "action more from link 'more' on 'Pages'",
+   "page push page 2, opened from 'more'",
+   "build details page (builds 2)",
+   "page back page 1, focus back to 'more'",
+   "build build page (builds 3)"
+  ],
+  [
+   [
+    "(open)",
+    "e508966815889231255a4ff8b22d164e44de1a2742ecbfd8d2ccead66b53022c",
+    ""
+   ],
+   [
+    "k:a",
+    "24c628220c208922da84cb7abc15ce82102548a9092b6899970b7d7c466779ed",
+    ""
+   ],
+   [
+    "k:a",
+    "9689b77576f3880864917cd43b064a1732b9eae0ff3dc606ed2b772939d663c1",
+    ""
+   ],
+   [
+    "k:down",
+    "0427f4a159214b07690b615c339e753d9bddcee88ef6a7dab2c7da384b6dbfa1",
+    ""
+   ],
+   [
+    "k:a",
+    "2a3b651000b414347b6f03e7cf5c1581bc10d373bdc9ab826b0aab3f13666e33",
+    ""
+   ],
+   [
+    "back",
+    "0427f4a159214b07690b615c339e753d9bddcee88ef6a7dab2c7da384b6dbfa1",
+    ""
+   ],
+   [
+    "k:a",
+    "2a3b651000b414347b6f03e7cf5c1581bc10d373bdc9ab826b0aab3f13666e33",
+    ""
+   ],
+   [
+    "k:down",
+    "2a3b651000b414347b6f03e7cf5c1581bc10d373bdc9ab826b0aab3f13666e33",
+    ""
+   ],
+   [
+    "k:a",
+    "0427f4a159214b07690b615c339e753d9bddcee88ef6a7dab2c7da384b6dbfa1",
+    ""
+   ],
+   [
+    "k:down",
+    "8e094e2461962dbc8b8d4872e118391b94745f6882e29d4aaa270e6cfa1ff273",
+    ""
+   ],
+   [
+    "k:a",
+    "dd41c14ebfb05fa9838ed9c8fa63d3883168fa76bd6c31a75a81c8b54ca738b9",
+    ""
+   ],
+   [
+    "back",
+    "8e094e2461962dbc8b8d4872e118391b94745f6882e29d4aaa270e6cfa1ff273",
+    ""
+   ]
+  ]
+ ],
+ "long/120": "sha256:78ce7a371e2a238c5a1e84c0c4fa1ad7b78090e711cc2bfd45d792bda2ab6055",
+ "long/50": "sha256:8bceeae62c653f1979642e2b568f109f9e4e297e59950dbd4198492eb13d4e6a"
+}

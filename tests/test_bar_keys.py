@@ -15,6 +15,7 @@ import pytest
 
 from runtime import bar_layer, host_app, theme_editor, ui_draw
 from test_v04_userland import select_first_game
+from test_home_tab_row import focused_tab
 
 
 @pytest.fixture(autouse=True)
@@ -67,9 +68,9 @@ def test_the_homes_row_walks_onto_the_bar_and_opens_a_widget(tmp_path):
     ws, drv = _home(tmp_path)
     bl = ws.bar_layer
     _press(drv, "up")
-    assert ws.launcher_layer._tab_focus and bl.focus is None
+    assert focused_tab(ws) == "games", "up lands on the open tab"
     _press(drv, "left")
-    assert bl.focus == 0 and not ws.launcher_layer._tab_focus, \
+    assert bl.focus == 0 and focused_tab(ws) is None, \
         "left off the first tab is the item left of the tabs"
     _walk_to(ws, drv, "cluster")
     k = bl.focus
@@ -82,8 +83,7 @@ def test_the_homes_row_walks_onto_the_bar_and_opens_a_widget(tmp_path):
     _press(drv, "b")
     assert not ws.sysmenu.open and bl.focus is not None, "the popover closes onto the bar"
     _press(drv, "down")
-    assert bl.focus is None and not ws.launcher_layer._tab_focus, \
-        "down comes off the row to the cards"
+    assert bl.focus is None, "down comes off the row to the cards"
     assert ws.launcher.tab == "games"
 
 
@@ -166,7 +166,7 @@ def _editor_row(ws):
     bar = bl.cell("menu", "zone")[0]
     zone = bl.lent_zone("menu", bar)
     named = {}
-    for tab, _glyph, r in ws.editor_app._ladder_layout(zone)[0]:
+    for tab, _glyph, r in ws.editor_app.zone_cells(zone):
         named[r[0]] = {editor_app._ZONE_UNDO: "undo", editor_app._ZONE_REDO: "redo",
                        None: "play"}.get(tab, tab)
     return [(r[0], name or named[r[0]]) for _bi, r, name in bl.focus_items("menu")]
@@ -229,7 +229,7 @@ def test_a_menu_over_the_bar_takes_the_keys(tmp_path):
 
 
 def test_the_bar_key_carries_the_focus():
-    assert 12 in bar_layer._KEY_ALWAYS and bar_layer._KEY_N == 14
+    assert 12 in bar_layer._KEY_ALWAYS and bar_layer._KEY_N == 15
 
 
 def test_the_homes_strip_names_the_bars_keys_while_on_it(tmp_path):
@@ -243,25 +243,40 @@ def test_the_homes_strip_names_the_bars_keys_while_on_it(tmp_path):
     assert home_hints.modal_keys(ws) is None
 
 
+def _foot(ws, rows=16):
+    """The canvas's last `rows` rows, where a page's hint strip draws."""
+    cv = ws.sys_canvas
+    return bytes(cv._buf[(cv.h - rows) * cv.w * 2:])
+
+
 def test_a_pages_strip_names_the_bars_keys_while_on_it(tmp_path, monkeypatch):
-    from runtime import ui
+    """Settings' strip shows the bar's keys while the keys are on the bar
+    and its own again after, on either engine: the reference's strip read
+    where it names its items (`ui_draw._C.api_hints`), the C engine's (drawn in
+    native/moy_uitree with its own BAR row) by its pixels."""
+    from runtime import ui_draw
     seen = []
-    real = ui._C.api_hints
-    monkeypatch.setattr(ui._C, "api_hints",
+    real = ui_draw._C.api_hints
+    monkeypatch.setattr(ui_draw._C, "api_hints",
                         lambda *a: (seen.append(a[3]), real(*a))[1])
     ws, drv = _home(tmp_path)
     ws.open_settings()
     for _ in range(3):
         drv.frame(1 / 30)
-    page = seen[-1]
+    page, foot = seen[-1:], _foot(ws)
     for _ in range(4):
         _press(drv, "up")
         if ws.bar_layer.focus is not None:
             break
     drv.frame(1 / 30)
-    assert seen[-1] == ui._opts(ui_draw.BAR_KEYS) != page
+    assert ui_draw.on_bar() and _foot(ws) != foot
+    if page:
+        assert seen[-1] == ui._opts(ui_draw.BAR_KEYS) != page[0]
     _press(drv, "down")
-    assert seen[-1] == page and not ui_draw.on_bar()
+    drv.frame(1 / 30)
+    assert not ui_draw.on_bar() and _foot(ws) == foot
+    if page:
+        assert seen[-1] == page[0]
 
 
 def test_the_bars_keys_are_keys_every_input_has(tmp_path):
@@ -388,7 +403,7 @@ def test_home_from_the_editor_keeps_an_edit(tmp_path):
 
 
 def test_the_theme_modes_config_names_no_trackball_on_the_tdeck():
-    keys = theme_editor._hints_for(theme_editor.TAB_CONFIG)
+    keys = theme_editor._hints_for()
     assert "ball" not in keys and "ball_lr" not in keys
     assert keys == ("menu", "Home")
 
@@ -451,8 +466,25 @@ def test_a_bandless_bar_keeps_its_status_while_the_keys_walk(tmp_path):
                         for r in range(h))
     shown = cell()
     _press(drv, "up")
-    assert ws.launcher_layer._tab_focus
+    assert focused_tab(ws) == "games"
     assert cell() == shown, "the tab row's focus leaves the battery drawn"
     _press(drv, "left")
     assert bl.focus is not None
     assert cell() == shown, "the bar's focus leaves the battery drawn"
+
+
+def test_the_pause_bar_walks_only_what_it_draws(tmp_path):
+    """Over a paused game the bar has no zone, so no back chevron at its
+    head: the keys walk from the moy to the status, never onto an empty
+    stop."""
+    from test_system_key import _game
+    ws, drv = _game(tmp_path)
+    drv.system_key()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    bl = ws.bar_layer
+    assert ws.pause.shows_bar() and not bl.draws_back("pause")
+    assert [it[2] for it in bl.focus_items("pause")][:2] == ["menu", "cluster"]
+    _press(drv, "up")
+    _press(drv, "right")
+    assert bl.focus_item[2] == "cluster"

@@ -40,7 +40,15 @@ from notifications import NOTES as _NOTES
 from devices import MIC as _MIC
 
 
-_VIEWPORT_BEZEL = 0         # black -- the letterbox fill around a scaled game viewport
+# The letterbox around a scaled game viewport: the theme's desktop colour
+# (`bezel`), the desk's own ground, never black.
+_BEZEL_TOKEN = "desktop"
+
+
+def bezel(ws):
+    """The colour a game's letterbox fills with: the theme's desktop."""
+    tc = getattr(ws, "theme_colors", None)
+    return tc.get(_BEZEL_TOKEN, 0) if tc is not None else 0
 _VIEWPORT_IDENTITY = (0, 0, 1)   # the degradation viewport: one canvas IS the glass
 
 
@@ -51,17 +59,6 @@ class FullscreenStackWM:
     back-stack `screen` projects onto (`self.stack`, moy_spine.BackStack). One instance
     per Workstation, built in `Workstation.__init__`."""
 
-    # The home carousel's motion verdict (docs/theme_and_shell_2026-11.md §8.10),
-    # a per-board constant: a board whose drag frames do not fit its budget
-    # degrades down this order, only as far as its measurement says (#66) --
-    # "full" (the centre card scales with its distance from the centre, in
-    # motion and at rest; HOME_SCALE lowered is the order's "reduced scale"),
-    # "rest" (every card at 1.0 while the row moves, the centre scaled once
-    # settled), "one" (one card size). Every board runs "full" at 2: the
-    # handheld's 2x hero (home_grid.HOME_SCALE_HH). The desk's shelf
-    # cards keep one size, so the verdict moves only the handheld's.
-    HOME_MOTION = "full"
-    HOME_SCALE = 2.0
     # Registered apps the home's Apps tab and the desk leave out: reached
     # through Settings instead.
     HIDDEN_APPS = ("appearance", "myart")
@@ -71,7 +68,7 @@ class FullscreenStackWM:
     # the frame before. The windowed WM's shown ring is its windows' voucher.
     CONTENT_RING = True
 
-    def __init__(self, ws):
+    def __init__(self, ws, stack=None):
         self.ws = ws
         # The process back-stack (Stage 6b): launcher root -> spawned app -> Player/tool,
         # as kinds (the vocabulary the flat `screen` attribute used: "launcher" | "menu" |
@@ -82,7 +79,9 @@ class FullscreenStackWM:
         # The spine owns it; every navigation goes through `goto` here, so the WM sees
         # each change it has to rebuild for.
         kt = getattr(ws, "kernel_tables", None)
-        self.stack = kt[1] if kt is not None else BackStack()
+        # A tier swapped in live (`Workstation.place_tier`) takes the one it
+        # replaces.
+        self.stack = stack if stack is not None else kt[1] if kt is not None else BackStack()
         # Content-change generation (Stage 6c): bumped whenever the top-of-stack kind
         # actually changes, so the memoized layer stack knows to rebuild. (menu_view tab
         # switches bump it via EditorApp.tab; overlay-gate changes are caught separately
@@ -645,14 +644,15 @@ class FullscreenStackWM:
         if view is None:
             return                      # cart owns the whole canvas: nothing outside
         sx, sy, vw, vh = view
+        b = bezel(ws)
         if sy > 0:
-            sc.rect(0, 0, sc.w, sy, _VIEWPORT_BEZEL)
+            sc.rect(0, 0, sc.w, sy, b)
         if sy + vh < sc.h:
-            sc.rect(0, sy + vh, sc.w, sc.h - (sy + vh), _VIEWPORT_BEZEL)
+            sc.rect(0, sy + vh, sc.w, sc.h - (sy + vh), b)
         if sx > 0:
-            sc.rect(0, sy, sx, vh, _VIEWPORT_BEZEL)
+            sc.rect(0, sy, sx, vh, b)
         if sx + vw < sc.w:
-            sc.rect(sx + vw, sy, sc.w - (sx + vw), vh, _VIEWPORT_BEZEL)
+            sc.rect(sx + vw, sy, sc.w - (sx + vw), vh, b)
 
     def present_frame(self, cf, view):
         """Show a compiled cart's frame from its own memory (`view`, the
@@ -709,10 +709,11 @@ class FullscreenStackWM:
             self._bg_fn = getattr(sc, "blit_game", None)
         bg = self._bg_fn
         if bg is not None:
+            sc.bezel = bezel(self.ws)
             bg(gc, ox, oy, scale,
                src=self._vp_view if vp is self._vp_val else self._view_src())
             return
-        sc.cls(_VIEWPORT_BEZEL)                     # letterbox fill
+        sc.cls(bezel(self.ws))                      # letterbox fill
         gbuf = getattr(gc, "buf", None)
         sbuf = getattr(sc, "buf", None)
         if gbuf is None or sbuf is None:

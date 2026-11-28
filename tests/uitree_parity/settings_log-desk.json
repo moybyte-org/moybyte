@@ -1,0 +1,28 @@
+{
+ "surface": "settings_log",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "f91bb2c8c",
+ "script": [
+  "f:2",
+  "k:up",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "e589995c7dd019dc3310083a0fdae34a9063679a464da4721f0495e06d63c25b"
+  ],
+  [
+   "f:2",
+   "e589995c7dd019dc3310083a0fdae34a9063679a464da4721f0495e06d63c25b"
+  ],
+  [
+   "k:up",
+   "e589995c7dd019dc3310083a0fdae34a9063679a464da4721f0495e06d63c25b"
+  ],
+  [
+   "k:down",
+   "e589995c7dd019dc3310083a0fdae34a9063679a464da4721f0495e06d63c25b"
+  ]
+ ]
+}

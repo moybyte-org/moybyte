@@ -1,0 +1,48 @@
+{
+ "surface": "settings_tz",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:down",
+  "k:a",
+  "f:2",
+  "k:a",
+  "back"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "6c6314f07b35c7a276ad3407c7a660c0459121518c51e5985e88e565e7d45cdb"
+  ],
+  [
+   "k:down",
+   "4c726e7abb5d78a7b9d347b4dedc4b282e15ec795528369a0f875fceb4b75b54"
+  ],
+  [
+   "k:down",
+   "5a967de7e07b8e8656a2781697e89e3db226f34f1e8c7a484d53f274fd5e0c9d"
+  ],
+  [
+   "k:down",
+   "a9f3fe4e97eadb0ed1e9e254aa63bb9cbb24bd88d77173bec1a5d8601e58a0b6"
+  ],
+  [
+   "k:a",
+   "53395e1e15bff815c97b663d5ad57829f3a4348d2ed099c2387e0489b77bc11f"
+  ],
+  [
+   "f:2",
+   "53395e1e15bff815c97b663d5ad57829f3a4348d2ed099c2387e0489b77bc11f"
+  ],
+  [
+   "k:a",
+   "f0b6487828cc06226610275b0e4471dda612b7287d7399ffe7dcbc48b4ec17df"
+  ],
+  [
+   "back",
+   "53395e1e15bff815c97b663d5ad57829f3a4348d2ed099c2387e0489b77bc11f"
+  ]
+ ]
+}

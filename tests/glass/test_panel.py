@@ -1,0 +1,353 @@
+"""The panel and its flush: the declared glass, the draw gates, a card
+session that leaks, a DSI scan's underruns, the windowed tier's meters and a
+drag, the PPA, and the idle ladder's blank, wake and saver."""
+
+import glass
+from glass import needs, check
+from on_glass import display_underruns_are_zero, perf_diag
+
+
+def a_leaked_session_leaves_the_panel_flushing(board):
+    """The bus rule of the app ABI's sessions (native/moy_app/README.md): on the T-Deck the card shares the panel's SPI host, and the
+    gate that drains the flush is held only around one store op, never by a
+    session. A files session begun and never ended, with a store op inside it,
+    must leave the panel presenting every repaint, and the next frame ends it."""
+    import time
+    files = "ws.app('files').ctx.files"
+    assert board.pyval(files + ".begin()", strict=True) == (True, None)
+    n, err = board.pyval(files + ".count('drawings')", strict=True)
+    assert err is None and isinstance(n, int), (n, err)
+    d0 = board.pyval("ws.frame_state.frames_drawn", strict=True)
+    for _ in range(4):
+        board.pyval("ws.mark_dirty()", strict=True)
+        time.sleep(0.25)
+    d1 = board.pyval("ws.frame_state.frames_drawn", strict=True)
+    assert d1 >= d0 + 3, "the panel stopped presenting: %d -> %d" % (d0, d1)
+    assert board.pyval("ws.store.open", strict=True) == 0, "a frame left the session open"
+
+
+def draw_gates_are_installed(board, windowed=False):
+    """(#155) rect/rectb/print/pix must be the NATIVE moy_gfx callables on the
+    root system canvas -- and, on the windowed tier, on every window content
+    buffer too. Measured on P4 glass 2026-07-26: the Python wrapper cost
+    50.2us against 5.2us for the fill_rect kernel it ends in, so an un-gated
+    canvas silently pays ~10x per chrome call.
+
+    Every board installs the gates through the ONE `DeviceCanvas` body, which
+    is exactly why every board asks: the failure they catch is a staged
+    constant or a kernel signature drifting under a board nobody re-measured.
+    """
+    assert board.pyval("str(type(ws.sys_canvas.rect))") == "<class 'draw_gate'>"
+    assert board.pyval("ws.sys_canvas._gate_ctx is not None") is True
+    if windowed:
+        # `open` toggles: a window the previous test left up stays up.
+        if not (board.state().get("order") or ()):
+            board.open("settings")
+            board.drain(1.0)
+        gated = board.pyval(
+            "[(k, w.buf._gate_ctx is not None) for k, w in ws.wm.windows.items()]")
+        assert gated and all(ok for _k, ok in gated), gated
+
+
+def draw_gates_take_the_traffic(board, windowed=False):
+    """The gates must actually be drawing -- a fallback that quietly swallowed
+    every call would look installed and measure fast.
+
+    Asked on SETTINGS, not on the home screen, and that is a tier difference
+    worth naming: a fullscreen board at rest re-presents its captured launcher
+    frame as ONE blit (launcher_layer's retained stamp, #66), so a home repaint
+    there legitimately moves no gated verb at all. The first draft asked on the
+    home screen, which is a desk board's shape, and read (0, 0) on the Guition
+    S3 -- a green light on the P4s for a check that could not fail on the S3s.
+    Settings draws real chrome on every tier. On the windowed tier its page
+    draws into its window's buffer, whose gates are its own, while a theme
+    with depth draws the window's frame in C: the root alone may read no
+    fill there, so the count is the root's and every window buffer's.
+    Restored before the assert, so a failure does not leave the next test on
+    the wrong screen."""
+    bufs = "[ws.sys_canvas]" + (
+        " + [w.buf for w in ws.wm.windows.values()]" if windowed else "")
+    # Counted from before the open: a page's first frame draws whole, while a
+    # repaint of an unchanged verbs page is a rows frame that may draw nothing.
+    board.pyexec("for _c in [ws.sys_canvas]: _c.gate_counts_reset()")
+    board.open("settings")
+    board.drain(1.5)
+    fills, texts = board.pyval(
+        "[sum(c.gate_counts()[i] for c in %s) for i in (0, 1)]" % bufs)
+    board.cmd("py ws.spine.exit()", wait_for="PY")
+    board.drain(0.5)
+    assert fills > 0 and texts > 0, (fills, texts)
+
+
+def idle_blank_and_wake(board):
+    """The idle blank (shared IdleBlank + shared power verb): blank on silence,
+    wake on the next serial command, `power off` outranking its own arrival.
+
+    Retuned to a few seconds here, restored by the caller -- the shipped
+    default is 5 minutes. Silence is the actual stimulus, so the wait must send
+    nothing."""
+    board.cmd("power 3", wait_for="REMOTE power")
+    board.drain(0.3)
+    board.drain(6.0)                       # say nothing; let the timer expire
+    assert board.state()["psave"][0] is True, "the panel never blanked"
+    # ...and that state query was serial traffic, which counts as activity, so
+    # the panel is already awake again by the following frame.
+    board.drain(0.5)
+    assert board.state()["psave"][0] is False, "input did not wake the panel"
+
+    # `power off` blanks immediately. It arrives ON the serial channel, which is
+    # itself activity -- the explicit blank has to outrank that or it wakes in
+    # the same iteration (it did, before _ps_force).
+    board.cmd("power off", wait_for="REMOTE power")
+    board.drain(1.0)
+    assert board.state()["psave"][0] is True, "`power off` did not blank"
+
+
+def idle_saver_and_wake(board):
+    """The ladder's SAVER rung (the kernel's, native/moy_kernel/moy_idle.c):
+    after its seconds of silence the console shows the saver -- a cover cycle
+    fullscreen, the desk's wallpaper on a desk -- and the input that wakes it
+    is swallowed and moves the kernel epoch, so the console repaints every
+    buffer the saver held (`frame_state.frames_drawn` advances by at least the backend's
+    RETAINED_FRAMES) and comes back on the stack it left."""
+    stack = board.state()["stack"]
+    board.cmd("power blank 0", wait_for="REMOTE power")
+    board.cmd("power saver 2", wait_for="REMOTE power")
+    board.drain(4.0)                       # say nothing: silence is the stimulus
+    st = board.state()                     # read before this line's wake
+    try:
+        assert st["idle"]["state"] == 2, st["idle"]
+        board.drain(1.0)
+        after = board.state()
+        assert after["idle"]["state"] == 0, after["idle"]
+        assert after["stack"] == stack
+        retained = board.pyval("getattr(ws.sys_canvas or ws.run.canvas, "
+                               "'RETAINED_FRAMES', 1)", strict=True)
+        assert board.pyval("ws.saver is None", strict=True) is True
+        assert after["frames"] >= st["frames"] + retained, (st["frames"], after["frames"])
+    finally:
+        board.cmd("power saver 0", wait_for="REMOTE power")
+        board.cmd("power blank 300", wait_for="REMOTE power")
+
+
+def idle_timeout_restored(board):
+    """Put the shipped default back, and prove it took."""
+    board.cmd("power 300", wait_for="REMOTE power")
+    board.drain(0.5)
+    assert board.state()["psave"][0] is False
+    assert board.state()["psave"][1] == 300
+
+
+# -- the windowed tier's three PERF columns ----------------------------------
+
+_WM_METERS = ("wmr", "wmw", "wms")
+
+
+def wm_meters_answer_for_the_frame_they_measured(board, win="settings"):
+    """`wmr`/`wmw`/`wms` say what THIS sample measured, and nothing when no
+    frame measured them.
+
+    They were READ rather than taken until `c95bf89`, so the layer stopped
+    writing the moment a cart opened while the attribute kept its last desktop
+    value forever: both P4s reported `wmw=46` under every cart, identical across
+    carts whose whole frames differed by 8x, and that constant was taken for a
+    fixed window-manager tax every cart paid. Absence is spelled `-` now.
+
+    BOTH HALVES, because either one alone passes for the wrong reason. At REST
+    all three must be ABSENT -- a number there is the stale constant back. Under
+    a window DRAG all three must carry one -- absence everywhere would equally
+    satisfy a column that is simply dead, which is the hole the old assertion
+    sat in: it only ever sampled an idle desk, so it could not tell "nothing ran"
+    from "nothing works", and it read the honest `-` as a regression.
+
+    A window DRAG rather than a content scroll, because the scroll takes the
+    #155 restore skip once the cache is in both ping-pong buffers and so stops
+    writing `wmr` BY DESIGN. A moving window uncovers genuinely damaged backdrop
+    every frame, which is the comment at the skip.
+
+    Leaves the window where it found it -- these suites are one ordered tour.
+    Returns {column: the first number it carried}.
+    """
+    # These three are gated on `perf_capture`, and the line on PERF DIAG, so
+    # with diag off nothing is written and BOTH halves below would read `-` --
+    # the rest half passing for the wrong reason and the drag half failing for
+    # it. Armed here rather than inherited from suite order, and asserted so a
+    # board that cannot arm says so instead of quietly measuring nothing.
+    with perf_diag(board):
+        assert board.state()["diag"] is True, \
+            "the deep meters would not be written"
+        return _wm_meters_measured(board, win)
+
+
+def _wm_meters_measured(board, win):
+    """The rest half and the drag half, under a PERF DIAG already armed."""
+    from runtime.perf_line import parse_perf
+
+    # `open` TOGGLES, so a window the previous test left up would be closed.
+    if not (board.state().get("order") or ()):
+        board.open(win)
+        board.drain(1.5)
+
+    n0 = len(board.lines)
+    board.drain(4.0)
+    lines = board.perf_lines(n0)
+    assert lines, "no PERF lines in 4s -- is diag on?"
+    rest = parse_perf(lines[-1])
+    for name in _WM_METERS:
+        assert rest[name] is None, (
+            "%s= carries %r on an IDLE desk, where the windowed WM drew "
+            "nothing: the meter is being read rather than taken (c95bf89)"
+            % (name, rest[name]))
+
+    # The board's OWN drag verb, which exists for exactly this: it grabs the
+    # TOP window's title strip and oscillates it "so the PERF sampler reports
+    # DRAG-time fps". Hand-aiming a swipe at a window by NAME is what a tour
+    # cannot do -- the P4 suite leaves one window up and the Guition P4 suite
+    # leaves the projects window stacked over it, so the swipe landed on it and
+    # settings never moved. Oscillating also returns the window to where it
+    # started, so nothing has to be put back.
+    # 80 frames: two of its 40-frame swings, several PERF samples (one each
+    # ~2 s) at a P4's drag rate.
+    n0 = len(board.lines)
+    started = board.cmd("drag 80", wait_for="REMOTE drag ", timeout=15.0)
+    assert started and "no window open" not in started, \
+        "the drag verb declined: %r" % (started,)
+    board.drain(6.0)
+    seen = {}
+    for ln in board.perf_lines(n0):
+        got = parse_perf(ln)
+        for name in _WM_METERS:
+            if got.get(name) is not None:
+                seen.setdefault(name, got[name])
+    if not any("drag done" in ln for ln in board.lines[n0:]):
+        board.wait_line("drag done", 45)
+    board.drain(0.5)
+
+    missing = [n for n in _WM_METERS if n not in seen]
+    assert not missing, (
+        "%s never carried a number across a whole window drag (saw %r) -- "
+        "the column is dead, not merely quiet" % (missing, seen))
+    return seen
+
+
+def a_drag_touches_no_storage_and_rebuilds_no_cache(board):
+    """The two invariants this board's UI perf now rests on, asserted on the real
+    console via ws.perf.note_cost (reported in `state` as "costs").
+
+    Both were bugs found the slow way on 2026-07-26, each costing a day because
+    neither produced any signal -- they just made two frames per gesture 5x
+    slower:
+
+      * cover blob reads (58ms each on this flash, 22ms even when the file is
+        absent) landed on DRAG frames, because a cover was only loaded when its
+        card first scrolled into view. Now prefetched on idle frames, so a drag
+        must read nothing at all.
+      * the bar's strip cache rebuilt on every switch between the WM's two draw
+        destinations (root canvas via viewport / window buffer) -- 72ms of an 86ms
+        frame. Now cached per destination, so a long drag must build ~once, not
+        once per frame.
+
+    Counted on the build/read side only, so this net costs nothing when healthy."""
+    board.open("projects")
+    board.drain(16.0)                    # let the idle prefetch finish the store
+    g = board.pyval("ws.wm.windows['projects'].ctx.layout.lib_grid")
+    assert g is not None, "the projects window did not open"
+    w = board.state()["wins"]["projects"]
+    ox, oy = w[0] + 1, w[1] + 1 + w[4]
+    gx, gy, gw, gh = g
+    cy = oy + gy + gh // 2
+    board.pyexec("ws.costs.clear()")
+    f0 = board.state()["frames"]
+    for _ in range(3):
+        board.swipe(ox + gx + gw - 40, cy, ox + gx + 60, cy, 30)
+    st = board.state()
+    costs = st.get("costs") or {}
+    painted = st["frames"] - f0
+    assert painted > 60, "the drags painted only %d frames" % painted
+    assert costs.get("cover.blob.read", 0) == 0, (
+        "a drag read %d cover blobs from flash -- the idle prefetch is not "
+        "covering the store (costs=%r)" % (costs.get("cover.blob.read"), costs))
+    # A handful over ~135 frames is the healthy shape; one per frame is the bug.
+    assert costs.get("bar.strip.render", 0) <= 4, (
+        "the bar strip rebuilt %d times across %d frames (costs=%r)"
+        % (costs.get("bar.strip.render"), painted, costs))
+
+
+@needs("console")
+@check("panel")
+def test_the_panel_is_its_declared_glass(board):
+    """The system canvas is the glass the board's panel row declares
+    (`check_canvas`), over the one 320x240 game canvas; a fullscreen tier
+    whose glass is bigger places the game at the declared viewport, and a
+    desk on rotated glass is one landscape buffer the compositor turns onto
+    the portrait panel at the declared angle."""
+    w, h = glass.fact("panel", "canvas")
+    got = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h, ws.run.canvas.w, ws.run.canvas.h)",
+                      strict=True)
+    assert list(got) == [w, h, 320, 240], got
+    viewport = glass.fact("panel", "viewport")
+    if viewport:
+        assert list(board.pyval("ws.wm.viewport()", strict=True)) == viewport
+    angle = glass.fact("panel", "rotated")
+    if angle:
+        got = board.pyval("(comp.rotated, comp.angle, comp._pw, comp._ph, "
+                          "ws.sys_canvas.RETAINED_FRAMES)", strict=True)
+        assert list(got) == [True, angle, h, w, glass.fact("panel", "retained", 2)], got
+
+
+# The card shares the panel's SPI host (moy_lcd's boards): a session left
+# open must not stop the panel's flush.
+@needs("console", "lcd", "sd")
+def test_a_leaked_session_leaves_the_panel_flushing(board):
+    a_leaked_session_leaves_the_panel_flushing(board)
+
+
+@needs("console")
+def test_draw_gates_are_installed(board):
+    draw_gates_are_installed(board, windowed=glass.has("windowed"))
+
+
+@needs("console")
+def test_draw_gates_take_the_traffic(board):
+    draw_gates_take_the_traffic(board, windowed=glass.has("windowed"))
+
+
+@needs("console", "ppa")
+def test_the_ppa_composite_is_live(board):
+    """The shared P4 silicon tier (device/p4_canvas.py over native/p4/moy_ppa):
+    the game composite runs on the DMA engine, not the CPU kernel."""
+    assert board.pyval("ws.sys_canvas._ppa is not None", strict=True) is True
+
+
+@needs("console", "windowed")
+def test_the_wm_meters_answer_for_the_frame_they_measured(board):
+    wm_meters_answer_for_the_frame_they_measured(board)
+
+
+@needs("console", "windowed")
+def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
+    a_drag_touches_no_storage_and_rebuilds_no_cache(board)
+
+
+@needs("console")
+@check("backlight")
+def test_idle_screen_blank_and_wake(board):
+    """The idle blank (the backlight off and on) and its wake; then 0
+    disables the timer outright -- no blank, however long the silence -- and
+    the shipped default goes back."""
+    idle_blank_and_wake(board)
+    board.cmd("power 0", wait_for="REMOTE power")
+    board.drain(6.0)
+    line = board.cmd("power", wait_for="REMOTE power")
+    assert "asleep=False" in line, "a disabled timer still blanked: %r" % line
+    idle_timeout_restored(board)
+
+
+@needs("console")
+def test_the_saver_comes_and_its_wake_repaints(board):
+    idle_saver_and_wake(board)
+
+
+@needs("console", "dsi")
+def test_no_display_underruns(board):
+    display_underruns_are_zero(board)

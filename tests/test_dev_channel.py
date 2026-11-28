@@ -4,8 +4,8 @@ Until 2026-08-17 the channel existed three times: this module (extracted for
 the fork, which was then deleted -- zero importers), a verbatim copy inside the
 T-Deck's moy_runtime, and an older inline loop in the P4's. Both boards
 construct `DevChannel` now, so this file is the host half of the regression
-net; the on-glass halves are tests/test_p4_on_glass.py and
-tests/test_tdeck_on_glass.py, which drive the same commands over real serial.
+net; the on-glass half is the suite in tests/glass, which drives the same
+commands over real serial on every console.
 
 Everything here runs against stub objects on CPython -- the channel is
 deliberately importable with no board and no console (its device_util import
@@ -117,6 +117,43 @@ def test_state_carries_both_tiers_shapes(capsys):
     assert windowed["parked"] == []
     assert windowed["wins"]["settings"][:4] == [100, 80, 640, 400]
     assert "stack" not in windowed
+
+
+def _console_state(ch, ws, capsys):
+    capsys.readouterr()
+    ch.run(ws, "state")
+    line = [l for l in capsys.readouterr().out.splitlines() if l.startswith("STATE ")][0]
+    return json.loads(line.split("STATE ", 1)[1])
+
+
+def test_the_fullscreen_consoles_state_is_its_back_stack_and_a_live_idle_blank(
+        tmp_path, capsys):
+    """The handheld console itself, a frame drawn: `state`'s screen is the top
+    of its process back-stack, and the idle blank is armed (the boards'
+    shared five minutes, their moy_runtime.py's POWER_SAVE_MS) and awake."""
+    from runtime import host_app, idle_ladder
+    from runtime import moy_loop as L
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    host_app.ConsoleDriver(ws).frame(1 / 30)
+    L.trace_init(30, False, 1000)
+    ws.idle_ladder = idle_ladder.IdleLadder(ws, L, 300)
+    st = _console_state(DevChannel(ws, FakePointer()), ws, capsys)
+    assert isinstance(st["frames"], int) and st["frames"] > 0
+    assert st["stack"] and st["stack"][-1] == st["screen"]
+    asleep, secs = st["psave"]
+    assert asleep is False and secs > 0
+
+
+def test_diag_answers_both_ways_on_the_console(tmp_path, capsys):
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ch = DevChannel(ws, FakePointer())
+    for word, on in (("diag 1", True), ("diag 0", False)):
+        capsys.readouterr()
+        ch.run(ws, word)
+        assert capsys.readouterr().out.strip() == "REMOTE diag %s" % ("on" if on else "off")
+        assert _console_state(ch, ws, capsys)["diag"] is on
+        assert ws.perf_capture is on
 
 
 def test_state_is_one_line_json(capsys):
@@ -1438,12 +1475,12 @@ def test_moy_query_answers_the_descriptor(tmp_path, capsys):
 
 def test_moy_put_writes_a_cart_through_a_new_and_rescans(tmp_path, capsys):
     """A pushed cart lands whole in the store, every byte value included, the
-    stamped .bak beside an old copy dropped; the rescan puts it on the shelf.
+    store's stamped backup beside an old copy dropped; the rescan puts it on the shelf.
     A whole file streams in few frames, not a line a frame."""
     ws, ch, stdin = text_channel(tmp_path)
     (tmp_path / "plasma.moy").mkdir()
     (tmp_path / "plasma.moy" / "main.lua").write_bytes(b"old")
-    (tmp_path / "plasma.moy" / "main.lua.bak").write_bytes(b"stamp")
+    (tmp_path / "plasma.moy" / ".main.lua.moybak").write_bytes(b"stamp")
     big = bytes(range(256)) * 64
     stdin.data = list(put_lines("plasma.moy/main.lua", b"function _draw() end\n")
                       + put_lines("plasma.moy/data/blob.bin", big)
@@ -1452,7 +1489,7 @@ def test_moy_put_writes_a_cart_through_a_new_and_rescans(tmp_path, capsys):
     said = _said(capsys, "moy-")
     assert said == ["moy-ok"] * 5
     assert (tmp_path / "plasma.moy" / "main.lua").read_bytes() == b"function _draw() end\n"
-    assert not (tmp_path / "plasma.moy" / "main.lua.bak").exists()
+    assert not (tmp_path / "plasma.moy" / ".main.lua.moybak").exists()
     assert (tmp_path / "plasma.moy" / "data" / "blob.bin").read_bytes() == big
     assert not list(tmp_path.rglob("*.new"))
     assert ws.rescans == 1
@@ -1714,3 +1751,12 @@ def test_start_parts_split_the_kernels_stamps():
     got = start_parts("boot", (0, 430, 1300, None, None, None))
     assert got["vm"] == 430 and got["imports"] == 870
     assert got["workstation"] is None and got["total"] is None
+
+
+def test_open_wifi_opens_settings_at_its_wifi_page(capsys, tmp_path):
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    ch = DevChannel(ws, FakePointer())
+    ch.run(ws, "open wifi")
+    assert "REMOTE open wifi" in capsys.readouterr().out
+    assert ws.settings_layer.showing("wifi") is True

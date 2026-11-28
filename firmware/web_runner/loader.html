@@ -1,0 +1,214 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Moybyte</title>
+<style>
+:root{color-scheme:light dark;--g:#eceef3;--c:#fff;--t:#15161d;--d:#5f6478;--a:#4c3fd6;--e:#cfd3dc}
+@media(prefers-color-scheme:dark){:root{--g:#0f1127;--c:#181b38;--t:#eef0fb;--d:#a1a6cc;--a:#b6a8f7;--e:#33385f}}
+body{font:16px/1.4 system-ui,sans-serif;margin:16px;background:var(--g);color:var(--t)}
+#s{max-width:440px;margin:0 auto;padding:20px;border-radius:8px;background:var(--c);border:1px solid var(--e);accent-color:var(--a)}
+#s p{margin:.8em 0}#s p+p{color:var(--d)}
+#s button{font:inherit;padding:.7em 1.2em;margin:1em .6em 0 0;border-radius:4px;border:1px solid var(--e);background:var(--g);color:var(--t)}
+#s .p{background:var(--a);border-color:var(--a);color:var(--c);font-weight:600}
+</style>
+<body><div id=s>Loading the console...</div>
+<script>
+// The loader (docs/web_console_online_2026-11.md §3): the page a board's root
+// serves in place of the console. It asks the board which pack its image
+// names (GET /sync: `pack` the whole file's sha256, `page` the body's), takes
+// the first source whose bytes hash to `pack` (§4: this origin's IndexedDB,
+// the board's own copy where `local`, then the mirrors this build names), and
+// writes the pack's index.html over itself with the assets as Blob URLs
+// (self.moyAssets). A plain-http origin has no crypto.subtle, so the sha256 is
+// below, and every read is checked, the cache's too (§3, §6).
+// Opened by My consoles, it speaks the link (§5) with its opener first.
+// gen_web_blob.py substitutes the mirrors and ships this without its comment
+// lines and indentation.
+(async (MIRRORS) => {
+const S = document.getElementById("s"), T0 = performance.now(), why = [];
+const say = (t) => { S.textContent = t; }, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, "0")).join("");
+function sha256(u) {
+const K = [], H = [], W = new Int32Array(64), r = (x, n) => x >>> n | x << 32 - n;
+for (let p = 2, n = 0; n < 64; p++) {
+let q = 1;
+for (let d = 2; d * d <= p; d++) if (p % d == 0) { q = 0; break; }
+if (q) { if (n < 8) H[n] = Math.sqrt(p) % 1 * 2 ** 32 | 0; K[n++] = Math.cbrt(p) % 1 * 2 ** 32 | 0; }
+}
+const L = u.length, N = L + 72 & ~63, b = new Uint8Array(N), v = new DataView(b.buffer);
+b.set(u); b[L] = 128;
+v.setUint32(N - 8, L / 2 ** 29 | 0); v.setUint32(N - 4, L * 8 >>> 0);
+for (let o = 0; o < N; o += 64) {
+for (let i = 0; i < 64; i++) {
+if (i < 16) W[i] = v.getInt32(o + 4 * i);
+else { const x = W[i - 15], y = W[i - 2];
+W[i] = (r(x, 7) ^ r(x, 18) ^ x >>> 3) + W[i - 7] + (r(y, 17) ^ r(y, 19) ^ y >>> 10) + W[i - 16] | 0; }
+}
+let [a, c, d, e, f, g, h, k] = H;
+for (let i = 0; i < 64; i++) {
+const t = k + (r(f, 6) ^ r(f, 11) ^ r(f, 25)) + (f & g ^ ~f & h) + K[i] + W[i] | 0;
+const s = (r(a, 2) ^ r(a, 13) ^ r(a, 22)) + (a & c ^ a & d ^ c & d) | 0;
+k = h; h = g; g = f; f = e + t | 0; e = d; d = c; c = a; a = t + s | 0;
+}
+[a, c, d, e, f, g, h, k].forEach((x, i) => { H[i] = H[i] + x | 0; });
+}
+return H.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
+}
+// The pack's assets as [name, bytes], or null where its head is not the
+// page's (native/moy_net/moy_page.h, THE PACK).
+function parse(buf, page) {
+const u = new Uint8Array(buf), v = new DataView(buf), n = v.getUint32(8, 1), out = [];
+const td = new TextDecoder();
+if (td.decode(u.subarray(0, 8)) != "MOYWEB01" || v.getUint32(12, 1) != u.length
+|| hex(u.subarray(16, 48)) != page || n > 12) return null;
+for (let i = 0; i < n; i++) {
+const o = 48 + 48 * i, at = v.getUint32(o + 40, 1), len = v.getUint32(o + 44, 1);
+if (at < 4096 || at + len > u.length) return null;
+out.push([td.decode(u.subarray(o, o + 40)).split("\0")[0], u.subarray(at, at + len)]);
+}
+return out;
+}
+// This origin's packs, keyed by `pack`, and "order": the one booted last and
+// the one before it, which eviction keeps. Best effort: any failure is a miss.
+let db = null;
+try {
+db = await new Promise((ok, no) => {
+const q = indexedDB.open("moy-loader", 1);
+q.onupgradeneeded = () => q.result.createObjectStore("packs");
+q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error);
+});
+} catch (e) { }
+const tx = (mode, f) => db ? new Promise((ok, no) => {
+const t = db.transaction("packs", mode), q = f(t.objectStore("packs"));
+t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error);
+}).catch(() => null) : Promise.resolve(null);
+// A source's bytes, said as they arrive (of the total where the length is
+// theirs: a host that compressed them sends another).
+const mb = (b) => (b / 1048576).toFixed(1);
+const get = async (url) => {
+try {
+const q = await fetch(url);
+if (q.ok) {
+const n = q.headers.get("content-encoding") ? 0 : +q.headers.get("content-length") || 0, rd = q.body.getReader(), parts = [];
+let got = 0;
+for (let c = await rd.read(); !c.done; c = await rd.read()) {
+parts.push(c.value); got += c.value.length;
+say("Loading the console, " + mb(got) + (n >= got ? " of " + mb(n) : "") + " MB");
+}
+return await new Blob(parts).arrayBuffer();
+}
+why.push(url + " " + q.status);
+}
+catch (e) { why.push(url + " unreachable"); }
+return null;
+};
+// The link (§5): the window that opened this one, when it is a site this
+// build names, which is a mirror's origin. A message from anything else is
+// ignored, and none is ever evaluated: a pack is bytes checked like any
+// source's, and an unknown kind is answered as unknown. The console page
+// holds the link after the boot (self.moyLink, page_tail.js).
+const O = window.opener, SITES = [...new Set(MIRRORS.map((m) => new URL(m, location.href).origin))];
+let n = 0, handed = null;
+const tell = (m) => { m = Object.assign({ moylink: 1, id: ++n }, m); if (O) for (const o of SITES) try { O.postMessage(m, o); } catch (e) { } };
+const fail = (t) => { say(t); tell({ kind: "state", state: "failed", said: t }); };
+let s = null;
+try { s = await (await fetch("/sync", { cache: "no-store" })).json(); } catch (e) { }
+if (!s || !s.pack) {
+fail(s ? "This board's firmware names no browser console." : "This board did not answer.");
+return;
+}
+// HTTPS on demand (native/moy_net/moy_net.h): an iPhone runs a page from a
+// plain-http address with no JIT, so where the board offers TLS the loader
+// asks an iPhone or an iPad (any browser with ?fast) whether to open the
+// board's https origin, whose certificate is the board's own. "Remember my
+// choice" keeps the answer in this origin's storage (`moy.fast`: 1 go, 0
+// stay) and the card is skipped for it after; ?fast forgets it and asks
+// again (About's Fast console on iPhone row, settings_rows.py). The board
+// opens the door, then this page goes there. self.moyFast tells the console
+// page the board has the door.
+// The page's colours are the moy seed theme's, light and dark as the browser
+// prefers (native/moy_ui/themes/moy.json: desktop, surface, ink, ink_dim,
+// accent, border); the card shares them with the boot's lines (`say`).
+self.moyFast = s.tls ? 1 : 0;
+if (s.tls && location.protocol == "http:") {
+const K = "moy.fast", ask = /fast/.test(location.search);
+let fast = null;
+try { if (ask) localStorage.removeItem(K); fast = localStorage.getItem(K); } catch (e) { }
+if (fast == null && (ask || /iP(hone|ad|od)/.test(navigator.userAgent)
+|| navigator.platform == "MacIntel" && navigator.maxTouchPoints > 1)) {
+const [go, keep] = await new Promise((ok) => {
+S.innerHTML = "<big><b>Make it faster on iPhone?</b></big><p>iPhones run the console slowly on this connection. "
++ "The fast way uses a secure link to your board.<p>Safari will warn that it can't check the board's certificate. "
++ "That's expected for a console on your own Wi-Fi: tap <b>Show Details</b>, then <b>visit this website</b>. "
++ "You only do this once.<p><label><input type=checkbox> Remember my choice</label><br>"
++ "<button class=p>Make it fast</button><button>Not now</button>";
+const [b, m, n] = S.querySelectorAll("input,button");
+m.onclick = () => ok([1, b.checked]); n.onclick = () => ok([0, b.checked]);
+});
+fast = go;
+say("");
+if (keep) try { localStorage.setItem(K, go); } catch (e) { }
+}
+if (fast == 1) {
+say("Opening the secure link...");
+for (let i = 0; i < 50; i++, await wait(300)) {
+try { if ((await (await fetch("/tls", { method: "POST" })).json()).tls == 2) { location.href = "https://" + location.hostname + "/"; return; } } catch (e) { }
+}
+say("No secure link; loading here.");
+}
+}
+const want = s.pack, page = s.page;
+const linked = O && new Promise((ok) => {
+setTimeout(ok, 4000);
+addEventListener("message", (e) => {
+const m = e.data, back = (r) => e.source.postMessage(Object.assign({ moylink: 1, re: m.id }, r), e.origin);
+if (e.source != O || !SITES.includes(e.origin) || !m || m.moylink != 1 || typeof m.id != "number") return;
+if (m.kind != "pack") back({ kind: "unknown" });
+else if (handed) back({ kind: "pack", ok: false, said: "a pack was handed already" });
+else { handed = { back }; ok(m.bytes instanceof ArrayBuffer ? m.bytes : null); }
+});
+self.moyLink = SITES;
+tell({ kind: "hello", page, pack: want, local: s.local, kinds: ["hello", "pack", "state"] });
+});
+const sources = [["link", () => linked], ["cache", () => tx("readonly", (o) => o.get(want))]];
+if (s.local) sources.push(["board", () => get("/p/" + page.slice(0, 12) + "/moybyte_web.pack")]);
+for (const m of MIRRORS) sources.push([m, () => get(m + page + ".pack")]);
+for (const [from, fetchIt] of sources) {
+const t = performance.now(), buf = await fetchIt();
+if (!buf) continue;
+say("Checking the console");
+// its words paint before the hash holds the page
+await wait(30);
+const t1 = performance.now(), ok = sha256(new Uint8Array(buf)) == want, t2 = performance.now();
+const items = ok && parse(buf, page);
+if (from == "link") handed.back({ kind: "pack", ok: !!items });
+if (!items) {
+why.push(from + " had other bytes");
+if (from == "cache") await tx("readwrite", (o) => o.delete(want));
+continue;
+}
+if (from != "cache") await tx("readwrite", (o) => o.put(buf, want));
+const order = await tx("readonly", (o) => o.get("order")) || [];
+const keep = [want].concat(order.filter((d) => d != want)).slice(0, 2);
+await tx("readwrite", (o) => {
+o.put(keep, "order");
+const q = o.getAllKeys();
+q.onsuccess = () => q.result.forEach((k) => { if (k != "order" && !keep.includes(k)) o.delete(k); });
+});
+const A = {}, TYPE = { html: "text/html", js: "text/javascript", mjs: "text/javascript", wasm: "application/wasm" };
+for (const [name, bytes] of items) {
+const bare = name.replace(/\.gz$/, ""), type = TYPE[bare.split(".").pop()] || "application/octet-stream";
+let body = new Blob([bytes]);
+if (bare != name) body = await new Response(body.stream().pipeThrough(new DecompressionStream("gzip"))).blob();
+A[bare] = URL.createObjectURL(new Blob([body], { type }));
+}
+self.moyAssets = A;
+say("Starting the console");
+self.moyBoot = { from, fetch: t1 - t, hash: t2 - t1, total: performance.now() - T0 };
+const html = await (await fetch(A["index.html"])).text();
+document.open(); document.write(html); document.close();
+return;
+}
+fail("The browser console could not be loaded (" + why.join("; ") + "). This board keeps no copy of it: "
++ "connect this browser to the internet and reload, and it comes from os.moybyte.com.");
+})(@MIRRORS@).catch((e) => {
+document.getElementById("s").textContent = "The browser console could not start: " + e;
+});
+</script>

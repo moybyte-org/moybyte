@@ -7,8 +7,11 @@
 // KEY CREATED SEEN NAME" (hex, hex, Unix seconds, moy_net_time; the browser's
 // own name for itself). Read at config, written whole (through a .tmp and a
 // replace) when a browser pairs, is dropped, or was last seen an hour or more
-// before a sign-in. Its keys are secrets: the file is the owner's, as
-// system/password is, and no route serves it.
+// before a sign-in. MOY_WA_KEYS are kept: a new browser's takes a free
+// place, else that of the least recently seen browser not signed in now, so
+// one in use is never signed out by another's pairing. Its keys are
+// secrets: the file is the owner's, as system/password is, and no route
+// serves it.
 //
 // THE CHALLENGES: a hello's nonce is its source's (the peer's address), good
 // for MOY_WA_NONCE_MS and one credential from that source, right or wrong. A
@@ -22,8 +25,12 @@
 // THE SESSIONS: MOY_WA_SESSIONS, each the keys of one sign-in, ended by
 // MOY_WA_SESSION_MS unused, by a newer sign-in needing its slot (the least
 // recently used goes), by its browser's key being dropped, or, every one, by
-// the password changing. A web terminal ends with its session; its frames
-// from the page count as the session's use. A request's
+// the password changing. An upgraded stream (the web terminal, the live
+// socket: MOY_WA_TERM, MOY_WA_LIVE) ends with its session; its frames from
+// the page count as the session's use. Each is one page's at a time, and the
+// newest signed-in page to ask for it has it (owner, 2026-11-25): another
+// session's request takes it (moy_wa_take), and the page that held it is
+// told so and asks for it again only at its user's word. A request's
 // sequence number is taken once: above the highest seen, or within
 // MOY_WA_WINDOW below it and not yet taken (a page's parallel requests can
 // arrive out of order; none arrives twice).
@@ -32,9 +39,10 @@
 // nonce, a session, the QR's token, a window) comes back to life after 2^32
 // ms; a token found expired is wiped all the same.
 //
-// THE PAKE runs on a worker (a board's task with a PSRAM stack, made at the
-// first and parked between; a host's thread), so the console's task never
-// waits for the curve. Its answer goes out at a later poll (moy_wa_later).
+// THE PAKE runs on a worker (a board's task with a PSRAM stack, made by the
+// first and ended JOB_IDLE_MS after the last, so an idle board holds no
+// stack for it; a host's thread), so the console's task never waits for the
+// curve. Its answer goes out at a later poll (moy_wa_later).
 // A PAKE counts as a wrong password from its start, and its confirm clears
 // it, so a run left unconfirmed spends a guess.
 
@@ -74,14 +82,20 @@ bool moy_flush_drain(void);
 #if __has_include("moy_tty.h")
 #include "moy_tty.h"
 #else
-void moy_web_term_cut(void);
+void moy_web_term_cut(int taken);
 uint32_t moy_web_term_idle_ms(void);
 #endif
 #pragma weak moy_web_term_cut
 #pragma weak moy_web_term_idle_ms
+// The live socket's (moy_live.c), the same two.
+void moy_web_live_cut(int taken);
+uint32_t moy_web_live_idle_ms(void);
+#pragma weak moy_web_live_cut
+#pragma weak moy_web_live_idle_ms
 
 #define KEYS_FILE "/webkeys"
 #define PW_FILE "/password"
+#define CLAIM_FILE "/claim"
 #define FILE_MAX 4096
 #define SEEN_EVERY_S 3600
 #define SALT_MAX 64
@@ -139,8 +153,13 @@ typedef struct {
     sess_t ss[MOY_WA_SESSIONS];
     uint8_t token[MOY_SEAL_RAND];
     uint64_t token_at;
-    uint8_t token_on, paired, term_on;
-    uint8_t term_kid[MOY_SEAL_KID], term_sid[MOY_SEAL_SID];
+    uint8_t claim[MOY_SEAL_RAND];
+    uint8_t token_on, claim_on, paired, claimed;
+    int8_t fresh;                       // the session signed_in made last, its slot + 1
+    struct {
+        uint8_t on;
+        uint8_t kid[MOY_SEAL_KID], sid[MOY_SEAL_SID];
+    } st[MOY_WA_STREAMS];
     src_t src[MOY_WEB_AUTH_SOURCES];
     uint32_t all_fails;
     uint64_t all_last, all_until;
@@ -148,6 +167,8 @@ typedef struct {
     uintptr_t worker;
     char text[FILE_MAX];                // the keys file, read or being written
 } wa_t;
+
+static int s_cable;                     // moy_wa_cable: this board pairs over the cable
 
 static wa_t *A;
 
@@ -227,9 +248,10 @@ static int read_text(const char *leaf) {
     return n;
 }
 
-static int write_text(size_t n) {
+// A->text's n bytes as the file at `leaf`, through a .tmp and a replace.
+static int write_text(const char *leaf, size_t n) {
     char path[MOY_WEB_PATH_MAX + 16], tmp[MOY_WEB_PATH_MAX + 20];
-    path_of(path, sizeof path, KEYS_FILE);
+    path_of(path, sizeof path, leaf);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (moy_flush_drain != NULL) {
         moy_flush_drain();
@@ -256,7 +278,7 @@ static int write_text(size_t n) {
     }
     moy_vol_gate_leave(g);
     if (rc != 0) {
-        printf("WEBAUTH keys not saved: %d\n", rc);
+        printf("WEBAUTH %s not saved: %d\n", leaf + 1, rc);
     }
     return rc;
 }
@@ -279,7 +301,7 @@ static void save(void) {
                               k->name);
     }
     if (n < FILE_MAX) {
-        write_text(n);
+        write_text(KEYS_FILE, n);
     }
     moy_seal_wipe(A->text, sizeof A->text);
 }
@@ -446,6 +468,54 @@ void moy_wa_note(uint32_t peer, int ok) {
     }
 }
 
+// -- the claim's file (THE CLAIM) --------------------------------------------------------
+
+static int has_password(void) {
+    uint32_t iter;
+    char salt[SALT_MAX];
+    uint8_t w0[32], l[MOY_SEAL_POINT];
+    int has = password(&iter, salt, w0, l);
+    moy_seal_wipe(w0, sizeof w0);
+    return has;
+}
+
+static void claim_drop(void) {
+    char path[MOY_WEB_PATH_MAX + 16];
+    moy_seal_wipe(A->claim, sizeof A->claim);
+    A->claim_on = 0;
+    path_of(path, sizeof path, CLAIM_FILE);
+    moy_vol_t v;
+    const char *rest;
+    int g = moy_vol_gate_enter(path);
+    if (moy_vol_at(path, &v, &rest) == 0) {
+        moy_vol_remove(&v, rest);
+    }
+    moy_vol_gate_leave(g);
+}
+
+static void claim_mint(void) {
+    moy_seal_random(A->claim, MOY_SEAL_RAND);
+    A->claim_on = 1;
+    moy_hex_encode(A->claim, MOY_SEAL_RAND, A->text);
+    A->text[2 * MOY_SEAL_RAND] = '\n';
+    write_text(CLAIM_FILE, 2 * MOY_SEAL_RAND + 1);
+    moy_seal_wipe(A->text, sizeof A->text);
+}
+
+// A board with no password takes back the claim it kept; one with a password
+// drops it, since a claim minted to replace a password lasts one boot.
+static void claim_load(void) {
+    int n = read_text(CLAIM_FILE);
+    int ok = n >= 2 * MOY_SEAL_RAND
+             && moy_hex_decode(A->text, 2 * MOY_SEAL_RAND, A->claim, MOY_SEAL_RAND);
+    moy_seal_wipe(A->text, sizeof A->text);
+    if (ok && !has_password()) {
+        A->claim_on = 1;
+    } else if (n >= 0) {
+        claim_drop();
+    }
+}
+
 // -- configuration ----------------------------------------------------------------------
 
 int moy_wa_config(const char *system_dir) {
@@ -473,8 +543,11 @@ int moy_wa_config(const char *system_dir) {
     A->all_last = A->all_until = 0;
     moy_seal_wipe(A->token, sizeof A->token);
     A->token_on = 0;
+    moy_seal_wipe(A->claim, sizeof A->claim);
+    A->claim_on = 0;
     A->on = 1;
     load();
+    claim_load();
     return 0;
 }
 
@@ -505,11 +578,43 @@ void moy_wa_token(char out[2 * MOY_SEAL_RAND + 1]) {
     moy_hex_encode(A->token, MOY_SEAL_RAND, out);
 }
 
+void moy_wa_claim(char out[2 * MOY_SEAL_RAND + 1]) {
+    out[0] = '\0';
+    if (A == NULL || !A->on || has_password()) {
+        return;
+    }
+    if (!A->claim_on) {
+        claim_mint();
+    }
+    moy_hex_encode(A->claim, MOY_SEAL_RAND, out);
+}
+
+void moy_wa_claim_new(char out[2 * MOY_SEAL_RAND + 1]) {
+    out[0] = '\0';
+    if (A == NULL || !A->on) {
+        return;
+    }
+    claim_mint();
+    moy_hex_encode(A->claim, MOY_SEAL_RAND, out);
+}
+
+void moy_wa_cable(int on) {
+    s_cable = on != 0;
+}
+
 int moy_wa_paired(void) {
     if (A == NULL || !A->paired) {
         return 0;
     }
     A->paired = 0;
+    return 1;
+}
+
+int moy_wa_claimed(void) {
+    if (A == NULL || !A->claimed) {
+        return 0;
+    }
+    A->claimed = 0;
     return 1;
 }
 
@@ -536,25 +641,36 @@ size_t moy_wa_keys(char *out, size_t cap) {
     return n;
 }
 
-static void term_cut(void) {
-    A->term_on = 0;
-    moy_seal_wipe(A->term_sid, sizeof A->term_sid);
-    if (moy_web_term_cut != NULL) {
-        moy_web_term_cut();
+// An upgraded stream's end (`taken`: another session took it) and its
+// page's idle time (UINT32_MAX with none), where the image has the stream.
+static void stream_cut_fn(int w, int taken) {
+    if (w == MOY_WA_TERM ? moy_web_term_cut != NULL : moy_web_live_cut != NULL) {
+        (w == MOY_WA_TERM ? moy_web_term_cut : moy_web_live_cut)(taken);
     }
 }
 
-// The web terminal's session, when it is still one: its frames from the page
-// counted as its use first.
-static sess_t *term_session(void) {
+static uint32_t stream_idle(int w) {
+    if (w == MOY_WA_TERM ? moy_web_term_idle_ms == NULL : moy_web_live_idle_ms == NULL) {
+        return UINT32_MAX;
+    }
+    return (w == MOY_WA_TERM ? moy_web_term_idle_ms : moy_web_live_idle_ms)();
+}
+
+static void stream_cut(int w, int taken) {
+    A->st[w].on = 0;
+    moy_seal_wipe(A->st[w].sid, sizeof A->st[w].sid);
+    stream_cut_fn(w, taken);
+}
+
+// An upgraded stream's session, when it is still one: its frames from the
+// page counted as its use first.
+static sess_t *stream_session(int w) {
     for (int i = 0; i < MOY_WA_SESSIONS; i++) {
         sess_t *s = &A->ss[i];
-        if (s->used && memcmp(s->sid, A->term_sid, MOY_SEAL_SID) == 0) {
-            if (moy_web_term_idle_ms != NULL) {
-                uint64_t now = moy_net_ms64(), idle = moy_web_term_idle_ms();
-                if (idle < 0x80000000u && idle <= now && now - idle > s->at) {
-                    s->at = now - idle;
-                }
+        if (s->used && memcmp(s->sid, A->st[w].sid, MOY_SEAL_SID) == 0) {
+            uint64_t now = moy_net_ms64(), idle = stream_idle(w);
+            if (idle < 0x80000000u && idle <= now && now - idle > s->at) {
+                s->at = now - idle;
             }
             return s;
         }
@@ -562,11 +678,13 @@ static sess_t *term_session(void) {
     return NULL;
 }
 
-// Sessions unused past MOY_WA_SESSION_MS ended, and a web terminal whose
-// session is gone (expired, evicted, ended) cut.
+// Sessions unused past MOY_WA_SESSION_MS ended, and a stream whose session
+// is gone (expired, evicted, ended) cut.
 static void sweep_sessions(void) {
-    if (A->term_on) {
-        term_session();
+    for (int w = 0; w < MOY_WA_STREAMS; w++) {
+        if (A->st[w].on) {
+            stream_session(w);
+        }
     }
     for (int i = 0; i < MOY_WA_SESSIONS; i++) {
         sess_t *s = &A->ss[i];
@@ -574,8 +692,10 @@ static void sweep_sessions(void) {
             moy_seal_wipe(s, sizeof *s);
         }
     }
-    if (A->term_on && term_session() == NULL) {
-        term_cut();
+    for (int w = 0; w < MOY_WA_STREAMS; w++) {
+        if (A->st[w].on && stream_session(w) == NULL) {
+            stream_cut(w, 0);
+        }
     }
 }
 
@@ -587,8 +707,10 @@ static int end_sessions(const uint8_t *kid) {
             n++;
         }
     }
-    if (A->term_on && (kid == NULL || memcmp(A->term_kid, kid, MOY_SEAL_KID) == 0)) {
-        term_cut();
+    for (int w = 0; w < MOY_WA_STREAMS; w++) {
+        if (A->st[w].on && (kid == NULL || memcmp(A->st[w].kid, kid, MOY_SEAL_KID) == 0)) {
+            stream_cut(w, 0);
+        }
     }
     return n;
 }
@@ -596,6 +718,9 @@ static int end_sessions(const uint8_t *kid) {
 int moy_wa_signout(void) {
     if (A == NULL || !A->on) {
         return 0;
+    }
+    if (A->claim_on) {
+        claim_drop();
     }
     return end_sessions(NULL);
 }
@@ -629,14 +754,29 @@ int moy_wa_drop(const char *kid) {
     return gone;
 }
 
-void moy_wa_term(const moy_wa_seal_t *s) {
-    if (A == NULL) {
+int moy_wa_take(int w, const moy_wa_seal_t *s) {
+    if (A == NULL || !A->on || w < 0 || w >= MOY_WA_STREAMS || s == NULL || !s->on
+        || !A->st[w].on) {
+        return 0;
+    }
+    int taken = memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) != 0;
+    stream_cut(w, taken);
+    return taken;
+}
+
+int moy_wa_holds(int w, const moy_wa_seal_t *s) {
+    return A != NULL && w >= 0 && w < MOY_WA_STREAMS && s != NULL && s->on && A->st[w].on
+           && memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) == 0;
+}
+
+void moy_wa_stream(int w, const moy_wa_seal_t *s) {
+    if (A == NULL || w < 0 || w >= MOY_WA_STREAMS) {
         return;
     }
-    A->term_on = s != NULL && s->on;
-    if (A->term_on) {
-        memcpy(A->term_kid, s->kid, MOY_SEAL_KID);
-        memcpy(A->term_sid, s->sid, MOY_SEAL_SID);
+    A->st[w].on = s != NULL && s->on;
+    if (A->st[w].on) {
+        memcpy(A->st[w].kid, s->kid, MOY_SEAL_KID);
+        memcpy(A->st[w].sid, s->sid, MOY_SEAL_SID);
     }
 }
 
@@ -698,13 +838,29 @@ static wkey_t *key_of(const uint8_t kid[MOY_SEAL_KID]) {
     return NULL;
 }
 
-// A new browser's key, in a free place or the least recently seen one's.
+// Whether a session of `k`'s is live: a browser signed in now.
+static int key_in(const wkey_t *k) {
+    for (int i = 0; i < MOY_WA_SESSIONS; i++) {
+        if (A->ss[i].used && fresh(A->ss[i].at, MOY_WA_SESSION_MS)
+            && memcmp(A->ss[i].kid, k->kid, MOY_SEAL_KID) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// A new browser's key, in a free place, else the least recently seen one's
+// of a browser not signed in now, else the least recently seen one's.
 static wkey_t *key_new(const char *name) {
     wkey_t *best = NULL;
+    int best_in = 0;
     for (int i = 0; i < MOY_WA_KEYS; i++) {
         wkey_t *k = &A->keys[i];
-        if (best == NULL || !k->used || (best->used && k->seen < best->seen)) {
+        int in = k->used && key_in(k);
+        if (best == NULL || !k->used
+            || (best->used && (in < best_in || (in == best_in && k->seen < best->seen)))) {
             best = k;
+            best_in = in;
         }
     }
     if (best->used) {
@@ -722,7 +878,7 @@ static wkey_t *key_new(const char *name) {
 }
 
 // A slot for a new session: a free one, else the least recently used one's,
-// whose web terminal is then cut.
+// whose streams are then cut.
 static sess_t *session_new(void) {
     sweep_sessions();
     sess_t *best = NULL;
@@ -732,10 +888,16 @@ static sess_t *session_new(void) {
             best = s;
         }
     }
-    int term = A->term_on && best->used && memcmp(best->sid, A->term_sid, MOY_SEAL_SID) == 0;
+    int cut[MOY_WA_STREAMS];
+    for (int w = 0; w < MOY_WA_STREAMS; w++) {
+        cut[w] = A->st[w].on && best->used
+                 && memcmp(best->sid, A->st[w].sid, MOY_SEAL_SID) == 0;
+    }
     moy_seal_wipe(best, sizeof *best);
-    if (term) {
-        term_cut();
+    for (int w = 0; w < MOY_WA_STREAMS; w++) {
+        if (cut[w]) {
+            stream_cut(w, 0);
+        }
     }
     return best;
 }
@@ -749,6 +911,7 @@ static int signed_in(wkey_t *k, const moy_seal_hs_t *h, char *doc, size_t cap,
     memcpy(s->kid, k->kid, MOY_SEAL_KID);
     moy_seal_session(h, k->kid, k->key, &s->k);
     s->at = moy_net_ms64();
+    A->fresh = (int8_t)(s - A->ss + 1);
     uint8_t proof[MOY_SEAL_MAC];
     moy_seal_proof(h, k->kid, k->key, s->sid, proof);
     char sid[2 * MOY_SEAL_SID + 1], ph[2 * MOY_SEAL_MAC + 1];
@@ -841,10 +1004,36 @@ static void run_job(void) {
 }
 
 #if MOY_ON_BOARD
+#define JOB_IDLE_MS 10000u
+static portMUX_TYPE s_job_mux = portMUX_INITIALIZER_UNLOCKED;
+
+// The worker's handle, under the lock that orders job_start and its end.
+static uintptr_t job_worker(uintptr_t set, bool write) {
+    portENTER_CRITICAL(&s_job_mux);
+    if (write) {
+        A->worker = set;
+    }
+    uintptr_t h = A->worker;
+    portEXIT_CRITICAL(&s_job_mux);
+    return h;
+}
+
 static void job_task(void *arg) {
     (void)arg;
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(JOB_IDLE_MS)) == 0) {
+            // idle: no job runs, so the handle goes under the lock and the
+            // next job_start, which marks its job first, makes a worker
+            portENTER_CRITICAL(&s_job_mux);
+            bool ends = __atomic_load_n(&A->job.state, __ATOMIC_ACQUIRE) != JOB_RUN;
+            if (ends) {
+                A->worker = 0;
+            }
+            portEXIT_CRITICAL(&s_job_mux);
+            if (ends) {
+                moy_task_delete(MOY_TASK_PAKE, NULL);
+            }
+        }
         if (__atomic_load_n(&A->job.state, __ATOMIC_ACQUIRE) == JOB_RUN) {
             run_job();
         }
@@ -852,15 +1041,17 @@ static void job_task(void *arg) {
 }
 
 static int job_start(void) {
-    if (A->worker == 0) {
+    __atomic_store_n(&A->job.state, JOB_RUN, __ATOMIC_RELEASE);
+    uintptr_t w = job_worker(0, false);
+    if (w == 0) {
         TaskHandle_t h = NULL;
         if (!moy_task_spawn(MOY_TASK_PAKE, job_task, NULL, &h)) {
+            __atomic_store_n(&A->job.state, JOB_IDLE, __ATOMIC_RELEASE);
             return -1;
         }
-        A->worker = (uintptr_t)h;
+        w = job_worker((uintptr_t)h, true);
     }
-    __atomic_store_n(&A->job.state, JOB_RUN, __ATOMIC_RELEASE);
-    xTaskNotifyGive((TaskHandle_t)A->worker);
+    xTaskNotifyGive((TaskHandle_t)w);
     return 0;
 }
 #else
@@ -926,8 +1117,10 @@ static int hello(uint32_t peer, char *doc, size_t cap) {
     moy_hex_encode(A->id, MOY_SEAL_RAND, id);
     moy_hex_encode(c->nb, MOY_SEAL_RAND, nb);
     snprintf(doc, cap,
-             "{\"v\":1,\"id\":\"%s\",\"nb\":\"%s\",\"pw\":%s,\"salt\":\"%s\",\"iter\":%u}", id,
-             nb, pw ? "true" : "false", pw ? salt : "", pw ? (unsigned)iter : 0u);
+             "{\"v\":1,\"id\":\"%s\",\"nb\":\"%s\",\"pw\":%s,\"salt\":\"%s\",\"iter\":%u,"
+             "\"cable\":%s}",
+             id, nb, pw ? "true" : "false", pw ? salt : "", pw ? (unsigned)iter : 0u,
+             s_cable ? "true" : "false");
     return 200;
 }
 
@@ -940,11 +1133,90 @@ static int token_live(void) {
     return A->token_on;
 }
 
+// THE CLAIM (docs/os_2026-11/system.md section 3): a board's password set by
+// the browser the cable sent to it. The claim is 128 random bits that only
+// ever leave the board over the cable, in Improv's answers: the board's own
+// while it has no password (moy_wa_claim, made at the first ask), or one
+// minted on the cable's request (moy_wa_claim_new), which may REPLACE a
+// password, physical access being the owner's proof. It is kept in
+// <system>/claim, so the link setup gave survives a reboot; it goes when it
+// is taken, when the password changes another way (moy_wa_signout), when a
+// newer one is minted, and at a boot that finds a password set.
+// {"op":"claim","claim":<32 hex>,"record":<the record>}: the claim, taken
+// once, and the password's record (moy_seal.h, THE PASSWORD) the browser
+// made, which becomes system/password and ends every session (a password
+// change, moy_wa_signout). Refused 403 "claimed" when the board has a
+// password and no claim, 403 "claim" for any other claim (a wrong
+// credential to the backoff), 400 "record" for a record that does not parse,
+// which spends nothing.
+static int claim(uint32_t peer, const char *o, const char *oe, char *doc, size_t cap) {
+    uint32_t ms = wait_of(peer, 1);
+    if (ms) {
+        snprintf(doc, cap, "{\"error\":\"wait\",\"ms\":%u}", (unsigned)ms);
+        return 429;
+    }
+    if (!A->claim_on && has_password()) {
+        return refuse(doc, cap, 403, "claimed");
+    }
+    uint32_t iter;
+    char salt[SALT_MAX];
+    uint8_t w0[32], l[MOY_SEAL_POINT];
+    char rec[MOY_SEAL_PW_RECORD];
+    int rn = str_of(o, oe, "record", rec, sizeof rec);
+    int good = rn > 0 && memchr(rec, '\n', (size_t)rn) == NULL
+               && moy_seal_pw_parse(rec, (size_t)rn, &iter, salt, SALT_MAX, w0, l);
+    moy_seal_wipe(w0, sizeof w0);
+    if (!good) {
+        return refuse(doc, cap, 400, "record");
+    }
+    uint8_t c[MOY_SEAL_RAND];
+    int ok = A->claim_on && hex_of(o, oe, "claim", c, MOY_SEAL_RAND)
+             && moy_seal_eq(c, A->claim, MOY_SEAL_RAND);
+    moy_seal_wipe(c, sizeof c);
+    moy_wa_note(peer, ok);
+    if (!ok) {
+        return refuse(doc, cap, 403, "claim");
+    }
+    memcpy(A->text, rec, (size_t)rn);
+    A->text[rn] = '\n';
+    int rc = write_text(PW_FILE, (size_t)rn + 1);
+    moy_seal_wipe(A->text, sizeof A->text);
+    if (rc != 0) {
+        return refuse(doc, cap, 500, "store");
+    }
+    claim_drop();
+    end_sessions(NULL);
+    A->claimed = 1;
+    snprintf(doc, cap, "{\"ok\":true}");
+    return 200;
+}
+
 static int nonce_gone(char *doc, size_t cap) {
     return refuse(doc, cap, 409, "nonce");
 }
 
+int moy_wa_fresh(moy_wa_seal_t *out) {
+    memset(out, 0, sizeof *out);
+    if (A == NULL || A->fresh <= 0) {
+        return 0;
+    }
+    sess_t *s = &A->ss[A->fresh - 1];
+    A->fresh = 0;
+    if (!s->used) {
+        return 0;
+    }
+    out->on = 1;
+    memcpy(out->sid, s->sid, MOY_SEAL_SID);
+    memcpy(out->kc, s->k.kc, MOY_SEAL_KEY);
+    memcpy(out->kb, s->k.kb, MOY_SEAL_KEY);
+    memcpy(out->kid, s->kid, MOY_SEAL_KID);
+    return 1;
+}
+
 int moy_wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap) {
+    if (A != NULL) {
+        A->fresh = 0;
+    }
     if (A == NULL || !A->on) {
         #if MOY_ON_BOARD
         return refuse(doc, cap, 503, "auth");
@@ -963,6 +1235,9 @@ int moy_wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap
     }
     int is_hello = strcmp(op, "hello") == 0, is_key = strcmp(op, "key") == 0;
     int is_confirm = strcmp(op, "confirm") == 0;
+    if (strcmp(op, "claim") == 0) {
+        return claim(peer, o, oe, doc, cap);
+    }
     if (!is_hello && !is_key && !is_confirm && strcmp(op, "token") != 0
         && strcmp(op, "pake") != 0) {
         return refuse(doc, cap, 400, "bad auth");

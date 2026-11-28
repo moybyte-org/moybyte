@@ -14,7 +14,7 @@ the focus it moves and the surface last handed a frame of no input are the
 WM's.
 """
 
-from widgets import _in
+from widgets import rect_in as _in
 from moy_input import PB_MIDDLE as _PB_MIDDLE
 
 _DRAG_MIN = 4                         # px of travel before a press becomes a drag
@@ -178,7 +178,7 @@ class WindowRoute:
         # Taskbar chips live in the OS bar row, above every window -- and
         # under a full-screen one, which covers the bar.
         if click and self.full_cover() < 0:
-            for key, rect, _label in self._chip_rects():
+            for key, rect, _label in self.chip_rects():
                 if _in(px, py, rect):
                     self.chip_tap(key)
                     return True
@@ -230,16 +230,7 @@ class WindowRoute:
             if name is not None:
                 self._grab = 1
                 ws.mark_dirty()
-                if name == "close":
-                    self._close_window(win.kind)
-                elif name == "back":
-                    self._win_back(win)
-                elif name == "max":
-                    self.toggle_max(win)
-                elif name == "min":
-                    self.minimize(win, True)
-                    if focused:
-                        self.move_focus(None)
+                self.strip_run(win, name, focused)
                 return True
             if (win.saved is None and py < win.y + 1 + win.title_h) \
                     or self._on_row_head(win, px, py):

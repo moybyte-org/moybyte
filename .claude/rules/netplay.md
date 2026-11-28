@@ -47,7 +47,8 @@ belongs here is only what a coder must not undo:
   pair measures 1.8-2.3% at DELAY=1 while the P4 pair (whose C6-shim transport
   genuinely consumes the one-tick budget) escalates to 2 by ~6s and plays
   clean. The archived campaign's "Input latency" section carries the whole
-  measurement.
+  measurement. A match across a page opens at 50 ms rounded up to the tick
+  (`MOY_MATCH_PAGE_DELAY_MS`, 2026-11-25): its inputs cross a socket.
 - **The BLE keyboard's background scan owned most of a radio board's packet
   loss** -- interval==window was 100% radio duty, 5s on/5s off, costing the P4
   ~40% of inbound espnow at an idle desk while hiding from every blocking
@@ -85,7 +86,9 @@ belongs here is only what a coder must not undo:
 - **A restart must not stop the radio** (`Player.release_world` stops the link
   only when `ws.netplay` is None) -- a forming match re-runs the cart, and the
   dying run used to kill the session that caused the restart.
-- **Board scope: EVERY console board** (a browser still has no radio); the P4
+- **Board scope: EVERY console board, and the browser a Zero serves** on
+  its board's radio (`docs/netplay_v1.md` §5: the board relays, the page
+  plays any cart with the permission, Python or Lua); the P4
   joined on 2026-08-24. The morning of that day settled "the P4 cannot join" (the
   flag flip failed at link; ESP-Hosted's RPC carries no ESP-NOW; upstream
   esp-hosted-mcu #19 open and unshipped) -- and the rest of it un-settled the
@@ -97,7 +100,7 @@ belongs here is only what a coder must not undo:
   (2026-08-25) is the stall-rate hunt: the shim's blocking send RPC moved off
   the VM core onto a TX queue, which is what made the pair playable; the stall
   rate and the per-send cost are in that campaign record. Phase G (same day): the C6
-  image SHIPS -- CI builds and publishes it, `latest-p4.json` carries a `c6`
+  image SHIPS -- the release builds and publishes it (tools/release_publish.py), `latest-p4.json` carries a `c6`
   block under its own signature, and Settings -> UPGRADE C6 RADIO
   (`moy_ota.C6Updater` over the kernel's updater, P4-gated) streams the image
   into the slave over SDIO as it downloads with the slave self-reporting its version (MOYC6_V_VERSION). On-glass
@@ -107,7 +110,8 @@ belongs here is only what a coder must not undo:
   and REPR_C's 30-bit floats against boxed 32-bit singles diverge the worlds
   by construction -- 0/1105 world checksums agreeing before the P4 took
   `moybyte_patch_repr_c`, 1106/1106 after. Every board that can hold a link
-  runs REPR_C; a board that cannot take it cannot join a match. Found the same day, unrelated to the radio: the P4's WiFi
+  runs REPR_C, the browser's wasm with them (`tests/test_web_lockstep_floats.py`);
+  a board that cannot take it cannot join a match. Found the same day, unrelated to the radio: the P4's WiFi
   buffer set had silently never applied -- `esp_wifi_remote` renames every
   `CONFIG_ESP_WIFI_*` to `CONFIG_WIFI_RMT_*`, so upstream's own fragment asked
   with a dead name and the build carried 10/32/32/6/6 against a 65534 TCP

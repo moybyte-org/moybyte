@@ -1,14 +1,25 @@
 # os.moybyte.com (GitHub Pages): the README's claims, plus the console itself
 # running in the page. TWO sites in one deploy, and the console's folder:
 #
+# The firmware releases are folders of an R2 bucket (tools/release_store.py),
+# which the fetch steps below read under the cf and wrangler logins a runner
+# does not have: the site is assembled on one machine by tools/site_local.sh,
+# these steps in order, and deployed to Cloudflare Pages, which serves the
+# releases at /releases/ (functions/releases/), by tools/site_deploy_cf.sh.
+#
 #   /          master's tree -- the stable site
 #   /dev/      dev's tree    -- the latest dev, marked as such
 #   /console/  My consoles and the pack store (tools/os_site.py,
 #              docs/web_console_online_2026-11.md §4, §8): every pack the
 #              firmware-latest release names and firmware-beta's of the last
-#              30 days, which the boards' loaders fetch. One store serves
-#              both channels; it holds no console, so it shares the origin
-#              with the players without sharing their storage.
+#              30 days, which the boards' loaders fetch, and both releases'
+#              carts-<board>.json under releases/<tag>/ with the official
+#              carts' zips and covers beside them, which a page on a
+#              board's origin reads its console's release from and each
+#              site's player gets its channel's official carts from (a
+#              release download sends no CORS header). One store serves both
+#              channels; it holds no console, so it shares the origin with
+#              the players without sharing their storage.
 #
 # Pages publishes the WHOLE site per deploy, so every run builds both trees,
 # whichever branch triggered it: master checked out at the workspace root, dev
@@ -21,7 +32,7 @@
 # build.sh clones and installs emsdk (~1.7 GB) the first time. master's tree
 # caches its whole .build under a key only this workflow's master tree saves,
 # and dev's tree its own: firmware-build.yml and web-e2e.yml save dev's
-# objects under `web-runner-` on a dev push, and a restore of those into
+# objects under `web-runner-` on dev's runs, and a restore of those into
 # master's tree linked dev's module table against master's modules (the
 # stable player broke so on 2026-10-22). Dev's tree borrows master's emsdk
 # through a symlink rather than caching a second copy.
@@ -35,27 +46,32 @@
 # each tree's tools/fetch_ci_firmware.py pulls every board's image out of the
 # rolling `firmware-latest` AND `firmware-beta` releases -- the picker offers
 # both, and the dev site offers the beta first -- and site/build.py publishes
-# them under firmware/<variant>/. That copy is not a convenience -- GitHub
-# serves neither Actions artifacts nor release assets with CORS headers, so a
-# browser cannot fetch a firmware image from anywhere but the page's own origin
-# (tools/fetch_ci_firmware.py explains it at length). This workflow WATCHES the
-# firmware one (the `workflow_run` trigger below), so a new board build
-# republishes the site around it.
+# them under firmware/<variant>/. The dev site carries none of its own: its
+# build names the stable site's copy of each release image (--share-firmware,
+# site/build.py's place_image), and writes there the ones the stable site
+# lacks, so the deploy holds each image once. That copy is not a convenience
+# -- GitHub serves neither Actions artifacts nor release assets with CORS
+# headers, so a browser cannot fetch a firmware image from anywhere but the
+# page's own origin (tools/fetch_ci_firmware.py explains it at length).
 #
 # The two sites share one origin, so the dev page's player keeps its browser
 # storage under a directory of its own (site/build.py --channel,
 # moy_store.channelNav): a dev store format never touches the stable site's
 # carts.
 #
-# Deploys on a push to master or dev that touches the site, the console, the
-# web runner or the README -- and on demand. A failed wasm build does not stop
-# the deploy: that page assembles with a notice in place of its player (the
-# player-check job then goes red), and the other site is unaffected.
+# Runs on a push to master that touches the site, the console, the web
+# runner or the README, and on demand (`gh workflow run pages.yml`). A push to
+# dev runs no workflow (owner, 2026-11-28), and no workflow publishes a
+# release, so dev's tree reaches /dev/ with the next site deploy from this
+# machine (tools/site_local.sh, tools/site_deploy_cf.sh). A failed wasm
+# build does not stop the deploy: that page assembles with a notice in place
+# of its player (the player-check job then goes red), and the other site is
+# unaffected.
 name: Pages
 
 on:
   push:
-    branches: [master, dev]
+    branches: [master]
     paths:
       - "site/**"
       - "runtime/**"
@@ -67,36 +83,20 @@ on:
       - "tools/pack_store.py"
       - "README.md"
       - ".github/workflows/pages.yml"
-  # A finished firmware build is new content for this site, so republish around
-  # it instead of waiting for the next unrelated site push. (Only on success,
-  # and only off master or dev -- see the job's `if`; this event fires on every
-  # conclusion and every branch.) A beta counts: both pages offer it in their
-  # picker, and one that does not republish is a picker serving a stale image
-  # under a version string that says otherwise.
-  workflow_run:
-    workflows: ["Firmware build"]
-    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# One deploy at a time, and never cancel one midway: a half-published site is
-# worse than a slightly stale one.
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   build:
-    # Every trigger except a firmware build that FAILED or ran off a branch
-    # other than master or dev (neither has anything new for these pages, and
-    # both would only burn two wasm builds).
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       (github.event.workflow_run.head_branch == 'master' ||
-        github.event.workflow_run.head_branch == 'dev'))
+    # One build at a time, and never cancel one midway: a half-published site
+    # is worse than a slightly stale one. Every build assembles both branches'
+    # heads and both releases as they are when it runs, so the newest one
+    # waiting holds everything an older one would have.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -227,8 +227,9 @@ jobs:
         id: site_dev
         continue-on-error: true
         run: |
+          share=(); grep -q -- --share-firmware _dev/site/build.py && share=(--share-firmware _site)
           python3 _dev/site/build.py --channel dev --out _site/dev \
-            --firmware _dev/dist/ci-firmware
+            --firmware _dev/dist/ci-firmware "${share[@]}"
 
       - name: Drop a half-assembled dev site
         if: steps.site_dev.outcome == 'failure'
@@ -278,6 +279,10 @@ jobs:
 
   deploy:
     needs: build
+    # The deploys queue as the builds do, in the order those finished.
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       pages: write

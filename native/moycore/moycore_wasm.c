@@ -151,9 +151,15 @@ static void wmem_free(void *p)
 
 static void files_close(void);
 
+// The UI engine's store of a compiled app's pages (native/moy_uitree/moy_uitree_wasm.h),
+// where the image has the engine.
+void moy_uitree_wasm_end(void);
+#pragma weak moy_uitree_wasm_end
+
 static void wrun_free(wrun_t *r)
 {
     if (r == WR) files_close();
+    if (moy_uitree_wasm_end != NULL) moy_uitree_wasm_end();
 #if MOY_WASM
     wmem_free(r->natives);
 #endif
@@ -1061,7 +1067,41 @@ static mp_obj_t mod_frame_settle(void)
 }
 MP_DEFINE_CONST_FUN_OBJ_0(moycore_frame_settle_obj, mod_frame_settle);
 
-// The canvas a compiled app's ui rows draw on (native/moy_ui/moy_ui_wasm.h):
+#if MOYCORE_WASM && MOY_WASM
+// A compiled app's canvas draw (native/moy_uitree/moy_uitree_wasm.c): its
+// exported `_uitree_draw(node, x, y, w, h)`, called inside the frame the
+// module's own uitree_frame runs. 1 drawn, 0 the module exports none, -1 it
+// trapped: the trap stays on the module, so the call that ran the frame ends
+// in it. runtime/host/moyhost_wasm.c's is the host's twin.
+int moycore_ui_draw_call(int32_t node, int32_t x, int32_t y, int32_t w, int32_t h);
+int moycore_ui_draw_call(int32_t node, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    if (!RUN.wasm || !WR || WR->w.items) return 0;
+    wasm_module_inst_t inst = WR->w.inst;
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(inst, "_uitree_draw");
+    if (!fn || wasm_func_get_param_count(fn, inst) != 5 || wasm_func_get_result_count(fn, inst) != 0) return 0;
+    uint32_t argv[5] = {(uint32_t)node, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h};
+    return wasm_runtime_call_wasm(WR->w.env, fn, 5, argv) ? 1 : -1;
+}
+
+// A compiled app's canvas keys= (native/moy_uitree/moy_uitree_wasm.c): its
+// exported `_uitree_keys(node)`, called before the frame while that canvas
+// holds focus. 1 it took the keys, 0 it left them or exports none, -1 it
+// trapped. runtime/host/moyhost_wasm.c's is the host's twin.
+int moycore_ui_keys_call(int32_t node);
+int moycore_ui_keys_call(int32_t node)
+{
+    if (!RUN.wasm || !WR || WR->w.items) return 0;
+    wasm_module_inst_t inst = WR->w.inst;
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(inst, "_uitree_keys");
+    if (!fn || wasm_func_get_param_count(fn, inst) != 1 || wasm_func_get_result_count(fn, inst) != 1) return 0;
+    uint32_t argv[1] = {(uint32_t)node};
+    if (!wasm_runtime_call_wasm(WR->w.env, fn, 1, argv)) return -1;
+    return argv[0] != 0;
+}
+#endif
+
+// The canvas a compiled app's page draws on (native/moy_ui/moy_ui_run.h):
 // the run's draw target, an owed or kept frame on the screen written in
 // first, as libmoy's own verbs settle it before they draw. NULL with no
 // compiled run, or inside one of par's items, which reach no import.

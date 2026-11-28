@@ -41,7 +41,9 @@ cart format and its verbs.
 | **LilyGO T-Deck Plus** (ESP32-S3) | 320×240 handheld with keyboard, trackball and touch |
 | **Waveshare ESP32-P4 7B** | 7″ 1024×600 touch screen, windowed desktop |
 | **Guition JC8012P4A1C** (ESP32-P4) | 10.1″ 1280×800 touch screen, the same desktop as the Waveshare |
+| **Elecrow CrowPanel Advance 10.1″** (ESP32-P4) | 10.1″ 1024×600 touch screen, the same desktop as the Waveshare |
 | **Guition JC3248W535** (ESP32-S3) | 3.5″ 480×320 touch screen |
+| **M5Stack CoreS3 SE** (ESP32-S3) | 2″ 320×240 touch screen with the Faces Gamepad3, the T-Deck's console |
 | **Seeed XIAO ESP32-S3** | no screen: it stores carts and serves the browser console over WiFi |
 | **ESP32-C3** (4 MB, e.g. Super Mini) | the same screenless store on the smallest chip, updated by cable |
 | **PC simulator** | `tools/simulate_desktop.py`, running the same `runtime/` modules as the boards |
@@ -77,7 +79,7 @@ Tap a tile to read about it.
 <tr>
 <td width="33%" valign="top"><details><summary><img src="docs/media/features/compiled.gif" width="192" height="144" alt="A spinning wireframe cube"><br><b>Compiled carts</b></summary>C, C++ or Rust compiled to WebAssembly instead of Python or Lua. A board runs it natively for its own chip; the browser console runs it on the browser's own engine. Doom and Jet Teapot are compiled carts (moy-spec's <a href="https://github.com/moybyte-org/moy-spec">COMPILED.md</a>).</details></td>
 <td width="33%" valign="top"><details><summary><img src="docs/media/features/getcarts.gif" width="192" height="144" alt="A cartridge dropping from a cloud onto a shelf as a progress bar fills"><br><b>Get Carts</b></summary>The console's store installs carts other people publish, over WiFi on a board or in the browser, showing each cart's licence before it fetches. The catalogue is <a href="https://github.com/moybyte-org/carts">moybyte-org/carts</a>.</details></td>
-<td width="33%" valign="top"><details><summary><img src="docs/media/features/yours.gif" width="192" height="144" alt="A window's wallpaper cycling through patterns while an icon is repainted"><br><b>Make it yours</b></summary>Wallpapers — a cart can be one, running live — window themes and the system's icons are all editable on the console, from the Appearance app and its Edit theme….</details></td>
+<td width="33%" valign="top"><details><summary><img src="docs/media/features/yours.gif" width="192" height="144" alt="A window's wallpaper cycling through patterns while an icon is repainted"><br><b>Make it yours</b></summary>Wallpapers — a cart can be one, running live — and window themes are editable on the console, from the Appearance app and its Edit theme….</details></td>
 </tr>
 </table>
 
@@ -177,10 +179,9 @@ window manager and app API in this repo are outside it.
 
 ## Flash a board
 
-Without a toolchain, the [project site](https://moybyte-org.github.io/moybyte/)
+Without a toolchain, the [project site](https://os.moybyte.com/)
 flashes a board from Chrome or Edge over Web Serial, using the images from the
-[`firmware-latest`](https://github.com/moybyte-org/moybyte/releases/tag/firmware-latest)
-release.
+`firmware-latest` release (served at `https://os.moybyte.com/releases/firmware-latest/`).
 
 From source, each board's `build.sh` downloads the MicroPython and ESP-IDF it
 needs into `.build/`, so the first build is slow:
@@ -195,8 +196,7 @@ make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/d
 ```
 
 `master` is the tested branch: its builds go to `firmware-latest` and the stable
-update channel. Work happens on `dev`, whose builds go to
-[`firmware-beta`](https://github.com/moybyte-org/moybyte/releases/tag/firmware-beta)
+update channel. Work happens on `dev`, whose nightly builds go to `firmware-beta`
 and to boards that pick the beta channel in Settings → CHANNEL.
 
 Each `firmware/<board>/` directory has a README with that board's hardware

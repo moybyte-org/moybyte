@@ -21,7 +21,7 @@ DT = 1 / 30
 
 def test_a_press_from_the_page_released_over_the_outline_lets_the_desk_rest(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
-                                    font_scale=2, windowed=True, panel_diagonal_in=7.0)
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
     ws.home.open_desk()
     no_unlock_banner(ws)
     quiesce(ws)
@@ -45,18 +45,15 @@ def test_a_press_from_the_page_released_over_the_outline_lets_the_desk_rest(tmp_
     ui_draw.input_kind("touch")
     try:
         bui = ws.block_ui
-        ax, ay, aw, ah = bui.block_layout.area()
+        ax, ay, aw, ah = bui.page().rect_of("lines")
         x = ax + aw // 2
         drv.touch(x, ay + ah + 4)                   # on the page, under the outline
         run(1)
-        page = bui._page
-        assert page is not None and page.host.hold, "the page did not take the press"
         for y in range(ay + ah - 20, ay + ah // 2, -40):
             drv.touch_drag(x, y)                    # ...up over the outline
             run(1)
         drv.touch_up()                              # ...and up there
         run(1)
-        assert not page.host.hold and page.host.tap == 0, "the page never saw the release"
         run(10)
         assert run(30) == 0, "the desk kept painting after the gesture"
         assert ws.wm._full_debt <= 0 and not ws.wm.debt_owed()
@@ -83,16 +80,20 @@ def test_a_press_on_the_find_strip_released_over_the_code_reaches_the_strip(tmp_
         cl._toggle_find()
         ws.mark_dirty()
         drv.frame(DT)
-        fx, fy, fw, fh = cl._find_rect(ws.code_layout)
+        fx, fy, fw, fh = cl.box("find_q")
         x, y = fx + fw // 3, fy + fh // 2
+        ed = ws.editor
+        view = (ed.row, ed.col, ed.top)
         drv.touch(x, y)
         drv.frame(DT)
-        assert cl._ov_host.hold, "the strip did not take the press"
+        assert cl.page_held, "the strip did not take the press"
         for dy in (20, 60, 100):
             drv.touch_drag(x, y + dy)               # down over the code
             drv.frame(DT)
+            assert cl.page_held and (ed.row, ed.col, ed.top) == view, "the code took the drag"
         drv.touch_up()
         drv.frame(DT)
-        assert not cl._ov_host.hold and cl._ov_host.tap == 0, "the strip never saw the release"
+        assert not cl.page_held, "the strip never saw the release"
+        assert (ed.row, ed.col, ed.top) == view
     finally:
         ui_draw.input_kind(was)

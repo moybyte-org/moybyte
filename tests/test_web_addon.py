@@ -92,7 +92,8 @@ def board(monkeypatch):
 def _names(digest, monkeypatch):
     nb._bake({"index.html.gz": b"\x1f\x8b"})            # the library up, a stamp
     import ctypes
-    nb._lib().moy_page_name(ctypes.create_string_buffer(bytes.fromhex(digest), 32))
+    nb._lib().moy_page_name(ctypes.create_string_buffer(bytes.fromhex(digest), 32),
+                            ctypes.create_string_buffer(bytes(32), 32))
     monkeypatch.setattr(ci, "page_want", lambda: digest)
 
 
@@ -490,3 +491,173 @@ def test_a_zero_s_root_undoes_a_removal_when_its_link_is_followed(
         assert nb.page_state() == 3
     finally:
         nb.page_say("", 0)
+
+
+class Sized(Console):
+    """A console whose store has `room` bytes free in blocks of 512."""
+
+    def __init__(self, root, net, room):
+        Console.__init__(self, root, net)
+        self.room = room
+
+    def free(self):
+        return self.room, 512
+
+
+def test_a_store_with_no_room_for_the_add_on_is_not_asked_again(tmp_path, monkeypatch, board):
+    """An add-on larger than the store's free space is found out once, the
+    index fetched and the radio let go, and the store records it. The next
+    boot's step starts nothing, holds no radio and fetches nothing; the
+    screen says what it needs; and the free space reaching the record (a
+    card mounted, carts deleted) lets a start install it."""
+    pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
+    clock = [0]
+    monkeypatch.setattr(web_addon, "_now", lambda: clock[0])
+    index = BASE + "carts-tdeck.json"
+    net = MemNet(routes)
+    inst = Sized(root, net, room=1024)
+    step = web_addon.AddonStep(inst, index, absent=True)
+    assert step.short() is None, "nothing is known before an attempt"
+    assert step.start()
+    _run(step)
+    assert step.error is None and step.due is None and inst.held == 0
+    assert os.listdir(root) == [] and step.short() is not None
+    need, free = step.short()
+    assert free == 1024 and need > free
+    assert "needs" in step.short_text() and "card" in step.short_text()
+    assert not step.start(retry=True) and not step.nudge()
+    asked = list(net.opened)
+    assert inst.held == 0
+
+    boot = web_addon.AddonStep(Sized(root, net, room=1024), index, absent=True)
+    assert boot.wanted() and boot.short() == (need, 1024)
+    assert not boot.start() and boot.phase is None and boot.due is None
+    assert boot.inst.held == 0 and net.opened == asked, "a boot fetches nothing"
+
+    boot.inst.room = need - 1       # still short by a byte
+    clock[0] += web_addon.ROOM_RECHECK_MS
+    assert boot.short() == (need, need - 1)
+    boot.inst.room = need           # the room is there
+    assert boot.start(), "a person's press looks at the room again"
+    _run(boot)
+    assert boot.error is None and boot.short() is None
+    assert os.listdir(root) == [web_pack.cart_id(pages[0][1]) + ".moy"]
+    assert nb.page_state() == web_addon.STATE_READY
+
+
+class _FullInstall:
+    """An install that runs out of store part way: what a store whose free
+    count said the add-on fits answers once its blocks are gone."""
+
+    def __init__(self, cart, *_a, **_k):
+        self.cart = cart
+        self.done = self.total = 0
+        self.path = None
+        self.finished = False
+        self.error = None
+
+    def step(self, _budget=None):
+        self.finished = True
+        self.error = ci.FULL
+        return False
+
+    def cancel(self):
+        return True
+
+
+def test_an_install_that_fills_the_store_gives_the_add_on_up(tmp_path, monkeypatch, board):
+    """The store's free count says the add-on fits and its install runs out
+    of room part way (the CoreS3): the step lets the radio go at once, asks
+    for nothing again, not a minute later nor at a join, and the screen says
+    why. A store too full for the record keeps it for the boot; the next
+    boot's attempt records it, and the one after starts nothing; the free
+    space growing past what was free lets it install."""
+    pages, routes, root = _absent(tmp_path, monkeypatch, b"new")
+    clock = [0]
+    monkeypatch.setattr(web_addon, "_now", lambda: clock[0])
+    index = BASE + "carts-tdeck.json"
+    net = MemNet(routes)
+    real = ci.Install
+    monkeypatch.setattr(ci, "Install", _FullInstall)
+
+    stamp = web_addon.save_room_stamp
+
+    def unwritable(*_a):
+        raise OSError(28, "ENOSPC")
+    monkeypatch.setattr(web_addon, "save_room_stamp", unwritable)
+    inst = Sized(root, net, room=50 << 20)
+    step = web_addon.AddonStep(inst, index, absent=True)
+    assert step.start()
+    _run(step)
+    assert step.phase is None and step.due is None and inst.held == 0
+    need, free = step.short()
+    assert free == 50 << 20 and need > free
+    assert "needs" in step.short_text()
+    assert not os.path.exists(os.path.join(str(tmp_path), web_addon.ROOM_STAMP))
+    asked = list(net.opened)
+    clock[0] += web_addon.RETRY_MAX_MS
+    assert not step.poll() and not step.start(retry=True) and not step.nudge()
+    assert not step.start(), "a person's press looks at the room again: still short"
+    assert net.opened == asked and inst.held == 0
+
+    monkeypatch.setattr(web_addon, "save_room_stamp", stamp)    # room for the record now
+    boot = web_addon.AddonStep(Sized(root, net, room=50 << 20), index, absent=True)
+    assert boot.start(), "a boot whose store kept no record tries once"
+    _run(boot)
+    assert boot.short() is not None and boot.inst.held == 0
+    asked = list(net.opened)
+    again = web_addon.AddonStep(Sized(root, net, room=50 << 20), index, absent=True)
+    assert not again.start() and again.due is None and net.opened == asked
+
+    monkeypatch.setattr(ci, "Install", real)
+    again.inst.room = again.short()[0]     # a card mounted, carts deleted
+    assert again.start()
+    _run(again)
+    assert again.error is None and again.short() is None
+    assert os.listdir(root) == [web_pack.cart_id(pages[0][1]) + ".moy"]
+
+
+def test_an_online_console_s_own_copy_is_its_owner_s_choice(tmp_path, monkeypatch, board):
+    """"Works offline" (device/zero_offline.py over the step, the owner's call
+    2026-11-26): off by default, so an online console takes every add-on off
+    its store at the confirm; on, it fetches the one its image fits through
+    the release's signed index and serves its own pack; off again, the
+    folder goes and the loader is online again. A store that cannot hold it
+    is refused with the sizes, and the choice is a file of the store, so it
+    outlives an update."""
+    zh = _zero_host()
+    sys.path.insert(0, str(ROOT / "device"))
+    try:
+        import zero_offline as zo
+    finally:
+        sys.path.pop(0)
+    pages, routes, root = _shelved(tmp_path, monkeypatch, 0, b"a")
+    monkeypatch.setattr(zo, "FILE", str(tmp_path / "console_offline"))
+    monkeypatch.setattr(zh, "console_online", lambda: True)
+    inst = Console(root, MemNet(routes))
+    step = web_addon.AddonStep(inst, BASE + "carts-tdeck.json", absent=True)
+    step.keep = step.absent = zo.chosen()
+    off = zo.Offline(step, root)
+    monkeypatch.setattr(off, "_needs", lambda: 2 << 20)
+    assert not step.keep and step.tidy(), "off: the confirm takes the copy off"
+    _run(step)
+    assert os.listdir(root) == [] and nb.page_state() == web_addon.STATE_ABSENT
+    assert not moy_carts.addon_removed(root), "and records no removal"
+    monkeypatch.setattr(zh, "_free_bytes", lambda _r: zh.SEED_RESERVE + (1 << 20))
+    ok, why = off.choose(True)
+    assert not ok and why == "It needs 2.1 MB and this board has 1.0 MB free."
+    assert not zo.chosen()
+    monkeypatch.setattr(zh, "_free_bytes", lambda _r: zh.SEED_RESERVE + (8 << 20))
+    ok, _why = off.choose(True)
+    assert ok and zo.chosen() and step.busy()
+    _run(step)
+    assert step.error is None and os.listdir(root) == [_folder(pages[0])]
+    assert nb.page_state() == web_addon.STATE_READY
+    st = off.state()
+    assert st["on"] and st["installed"] and st["needs"] == 2 << 20 and not st["busy"]
+    ok, _why = off.choose(False)
+    assert ok and not zo.chosen()
+    _run(step)
+    assert os.listdir(root) == [] and nb.page_state() == web_addon.STATE_ABSENT
+    assert not off.state()["installed"]
+    assert not step.start(), "off: nothing is fetched"

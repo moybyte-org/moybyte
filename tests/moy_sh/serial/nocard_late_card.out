@@ -1,0 +1,13 @@
+> sh pwd
+SH /moy/files
+SH end 0
+> sh mkdir -p /sd/moybyte/carts /sd/moybyte/files /sd/moybyte/system
+SH end 0
+> sh echo $HOME; pwd
+SH /sd/moybyte/files
+SH /sd/moybyte/files
+SH end 0
+> sh mkdir -p .ssh; echo key > .ssh/authorized_keys; cat /sd/moybyte/system/authorized_keys
+SH key
+SH end 0
+[exit 0]

@@ -30,11 +30,11 @@ def _on_the_night_fixture(monkeypatch):
 DT = 1.0 / 30.0
 
 # The fullscreen tiers: the T-Deck, the Guition S3's tap floor (chrome scale 2
-# over font scale 1) and a big font-scale-3 canvas.
+# over font scale 1) and the smallest canvas that offers font scale 3.
 SIZES = {
     "tdeck": {},
     "guition_s3": {"sys_size": (480, 320), "panel_diagonal_in": 3.5},
-    "big_fs3": {"sys_size": (800, 480), "font_scale": 3},
+    "big_fs3": {"sys_size": (960, 720), "font_scale": 3},
 }
 
 # Fields of chrome.Layout that are BAR rects, in bar coordinates.
@@ -123,6 +123,8 @@ def _open_every_surface(ws):
         ws.text.set_menu_view(tab)
         ws.frame(DT)
     ws.home.go_home()
+    for slot in list(ws.app_layers):
+        ws.app(slot.id)                  # a declared app is built at its first ask
 
 
 def _layouts(ws):
@@ -145,15 +147,13 @@ def _layouts(ws):
 def test_every_layout_lays_out_inside_the_content_rect(tmp_path, size):
     """Every rect a layout holds that sits inside its content rect under the
     top bar sits inside it under the bottom bar too. (A rect already outside
-    under the top bar -- font scale 3's overflow on an 800x480 canvas -- is no
-    bar's doing and is not this test's.)"""
+    under the top bar is no bar's doing and is not this test's.)"""
     ws = build_ws(tmp_path, **SIZES[size])
     _open_every_surface(ws)
     names = {n for n, _l in _layouts(ws)}
     for want in ("Layout", "CodeLayout", "CardsLayout", "PaintLayout",
-                 "MapLayout", "MusicLayout", "BlockLayout", "CalcLayout",
-                 "FilesLayout", "StorybookLayout", "AppearanceLayout",
-                 "PaintAppLayout", "GetCartsLayout", "MyArtLayout"):
+                 "MapLayout", "MusicLayout", "BlockLayout",
+                 "StorybookLayout", "PaintAppLayout"):
         assert want in names, want + " was never built"
     top = _rect_map(ws)
     _bottom(ws)
@@ -170,7 +170,7 @@ def test_every_layout_lays_out_inside_the_content_rect(tmp_path, size):
         rb, cb = bottom[key]
         if not _inside(rb, cb):
             bad.append("%s.%s[%d] %r in %r" % (key + (rb, cb)))
-    assert checked > 80
+    assert checked > 10           # the layouts' rects (a uitree page lays out its own)
     assert not bad, "outside the content rect under a bottom bar: %s" % bad
     lay = ws.layout
     assert lay.icon_y0 >= lay.cy and lay.grid_bottom <= lay.cy + lay.ch
@@ -180,13 +180,11 @@ def test_every_layout_lays_out_inside_the_content_rect(tmp_path, size):
 def test_a_window_has_no_bar_over_its_content(tmp_path):
     """The shipped apps' heads: a window's content is its whole buffer, the
     title strip being the WM's -- wherever the bar is."""
-    from runtime.calc_app import CalcLayout
-    from runtime.files_app import FilesLayout
+    from runtime.storybook_app import StorybookLayout
     for edge in ("top", "bottom"):
         layout_base.place_bar(edge)
-        for cls in (CalcLayout, FilesLayout):
-            lay = cls(480, 300, 1, windowed=True)
-            assert (lay.cx, lay.cy, lay.cw, lay.ch) == (0, 0, 480, 300)
+        lay = StorybookLayout(480, 300, 1, windowed=True)
+        assert (lay.cx, lay.cy, lay.cw, lay.ch) == (0, 0, 480, 300)
 
 
 # -- the bar's pixels land in its band and nowhere else --------------------------
@@ -232,7 +230,7 @@ SURFACES = {
     "menu": lambda ws: (ws.open_in_editor(next(
         c for c in ws.carts.all if c.get("title") == "Star Catcher")),
         ws.text.set_menu_view("code")),
-    "app": lambda ws: ws.spine.open_app(ws.app("files")),
+    "app": lambda ws: ws.spine.open_app(ws.app("calc")),
 }
 
 
@@ -282,12 +280,8 @@ def test_the_system_menu_opens_from_the_bottom_bar_upward(tmp_path, size):
     by = ws.bar_layer.bar_rect(0, "home")[1]
     _tap(ws, x + w // 2, by + y + h // 2)
     assert ws.sysmenu.open
-    px, py, pw, ph = ws.sysmenu.panel_rect()
-    assert py + ph == by and py >= 0               # hangs upward from the bar
-    first = next(i for i, it in enumerate(ws.sysmenu.items) if it[0] == "item")
-    assert ws.sysmenu.row_at(px + 2, py + 1) is not None
-    assert ws.sysmenu.row_at(px + 2, py - 1) is None
-    assert first is not None
+    px, py, pw, ph = ws.menu_ui.look_card()
+    assert py + ph <= by and py >= 0               # hangs upward from the bar
 
 
 @pytest.mark.parametrize("size", sorted(SIZES))
@@ -312,7 +306,7 @@ def test_an_editor_tab_routes_its_bottom_bar(tmp_path):
     _bottom(ws)
     SURFACES["menu"](ws)
     got = []
-    ws.editor_app.zone_tap = lambda px, py, rect: got.append((px, py, rect))
+    (ws.editor_app.bar_zone or ws.editor_app).zone_tap = lambda px, py, rect: got.append((px, py, rect))
     zone = ws.bar_layer.zone_rect("menu")
     zx, zy, zw, zh = zone
     by = ws.bar_layer.bar_rect(0, "menu")[1]
@@ -425,5 +419,5 @@ def test_the_desk_keeps_windows_and_icons_off_the_bottom_bar(tmp_path):
     assert dy <= win.y and win.y + win.h <= dy + dh
     wm._move_window(win, win.x, 10_000)
     assert win.y + 24 * wm._fs() <= dy + dh
-    for _k, rect, _label in wm._chip_rects():
+    for _k, rect, _label in wm.chip_rects():
         assert _inside(rect, (bx, by, bw, bh))

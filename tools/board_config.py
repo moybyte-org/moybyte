@@ -315,6 +315,22 @@ def headroom_floor(board_dir):
     return ota, kib * 1024
 
 
+WEB_CONSOLES = ("addon", "online")
+
+
+def web_console(board_dir):
+    """Where the board's browser console comes from, `[web] console`:
+    "addon" (the default), the add-on cart in its store that its image names;
+    "online", its pack from a mirror by digest
+    (docs/web_console_online_2026-11.md), so its install and cable flash put
+    no add-on in its store."""
+    got = load(board_dir).get("web", {}).get("console", "addon")
+    if got not in WEB_CONSOLES:
+        raise ValueError('%s/board.toml: [web] console must be one of %s, got %r'
+                         % (board_dir, ", ".join(WEB_CONSOLES), got))
+    return got
+
+
 def core_carts(root=ROOT):
     """The core carts' ids, `moy_seed.CORE`, read from its source: the one
     place the set is written, which a tool reads without the store."""
@@ -351,8 +367,11 @@ def roster_only(board_dir):
 
 
 def roster_install(board_dir):
-    """The official carts a cable flash or a provisioning installs into a
-    new store beside the image's, `[roster] install` (cart ids); ()."""
+    """The official carts a board's store gets at flash time beside the
+    image's, `[roster] install` (cart ids): the website's install writes
+    them into its new store (tools/store_image.py), and a cable flash into a
+    store that lacks one whose removal it did not record
+    (tools/board_flash.py's install_carts); ()."""
     got = _roster(board_dir).get("install", [])
     if not isinstance(got, list) or not all(isinstance(s, str) for s in got):
         raise ValueError("%s/board.toml: [roster] install must be a list of cart ids"
@@ -394,7 +413,7 @@ HW_CLASSES = ("os", "class", "lease", "never")
 DEVICE_APIS = {
     "battery": "battery.py", "brightness": None, "alarms": None, "mic": None,
     "http": None, "media": None, "gps": None, "lora": None, "ble": None,
-    "usb": None, "midi": None, "camera": None,
+    "usb": None, "midi": None, "camera": None, "leds": None,
 }
 
 
@@ -932,18 +951,48 @@ INPUT_PARAMS = {
 def input_defines(board_dir):
     """board.toml [input] as (DEFINE, value) pairs, in INPUT_PARAMS order;
     an unknown key or a value that is not a whole number >= 0 is refused."""
-    got = load(board_dir).get("input", {})
+    return _param_defines(board_dir, "input", INPUT_PARAMS)
+
+
+# board.toml [net]: the network's parameters a board overrides, each a compile
+# definition every native module sees (native/moy_net/moy_ota.h has the
+# defaults).
+NET_PARAMS = {
+    "http_pool": "MOY_HTTPC_POOL",
+}
+
+
+def net_defines(board_dir):
+    """board.toml [net] as (DEFINE, value) pairs, as input_defines."""
+    return _param_defines(board_dir, "net", NET_PARAMS)
+
+
+# board.toml [services]: what the board gives the apps' services that run on
+# it (native/moycore/moycore_svc.h, THE BUDGET). A board without the table
+# sets no budget: its services are held to MOYCORE_SVC_HEAP_MAX each alone.
+SERVICES_PARAMS = {
+    "ram_kib": "MOYCORE_SVC_BUDGET_KIB",
+}
+
+
+def services_defines(board_dir):
+    """board.toml [services] as (DEFINE, value) pairs, as input_defines."""
+    return _param_defines(board_dir, "services", SERVICES_PARAMS)
+
+
+def _param_defines(board_dir, table, params):
+    got = load(board_dir).get(table, {})
     out = []
     for key in got:
-        if key not in INPUT_PARAMS:
-            raise ValueError("%s/board.toml [input] has no %r (it takes %s)"
-                             % (board_dir, key, ", ".join(INPUT_PARAMS)))
-    for key, define in INPUT_PARAMS.items():
+        if key not in params:
+            raise ValueError("%s/board.toml [%s] has no %r (it takes %s)"
+                             % (board_dir, table, key, ", ".join(params)))
+    for key, define in params.items():
         if key in got:
             v = got[key]
             if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                raise ValueError("%s/board.toml [input] %s must be a whole number >= 0"
-                                 % (board_dir, key))
+                raise ValueError("%s/board.toml [%s] %s must be a whole number >= 0"
+                                 % (board_dir, table, key))
             out.append((define, v))
     return out
 
@@ -984,7 +1033,7 @@ def stage_native(board_dir, root=ROOT, quiet=False):
              # are already built with NDEBUG. The .mk twins need no equivalent:
              # the unix and wasm ports put -DNDEBUG in their own CFLAGS.
              "target_compile_definitions(usermod INTERFACE NDEBUG)"]
-    for define, v in input_defines(board_dir):
+    for define, v in input_defines(board_dir) + net_defines(board_dir) + services_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
     for define, v in hw_defines(board_dir):
         lines.append("target_compile_definitions(usermod INTERFACE %s=%d)" % (define, v))
@@ -1227,6 +1276,9 @@ def main(argv):
     if len(argv) >= 3 and argv[1] == "native-dest":
         print(native_dest(argv[2]))
         return 0
+    if len(argv) >= 3 and argv[1] == "web-console":
+        print(web_console(argv[2]))
+        return 0
     if len(argv) >= 3 and argv[1] == "list":
         for name in sorted(staged_modules(argv[2])):
             print(name)
@@ -1264,7 +1316,7 @@ def main(argv):
     print(__doc__.strip().splitlines()[0], file=sys.stderr)
     print("usage: board_config.py stage|stage-native|list|list-native "
           "<board_dir>", file=sys.stderr)
-    print("       board_config.py native-dest|impls|headroom-floor <board_dir>",
+    print("       board_config.py native-dest|impls|headroom-floor|web-console <board_dir>",
           file=sys.stderr)
     print("       board_config.py mirror SRC DEST [--ignore PATTERN]...",
           file=sys.stderr)

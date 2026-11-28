@@ -9,6 +9,10 @@ paths:
   - "tools/publish_firmware_release.py"
   - "tools/gen_ota_manifest.py"
   - "tools/web_pack.py"
+  - "tools/release_store.py"
+  - "tools/release_publish.py"
+  - "functions/**"
+  - "wrangler.toml"
 ---
 
 <!-- Firmware updates: install machine, channels, signature policy. -->
@@ -47,22 +51,25 @@ paths:
     (`tools/publish_firmware_release.py`, `tools/gen_ota_manifest.py`, both
     through `tools/web_pack.py`) put beside the payload the cart
     `moybyte_web-<digest>.moy.zip`, its licence, and `carts-<board>.json`: an
-    index in moy-spec's format (version 1, signed as a carts index is) with
-    one entry per add-on ever published for the board, newest first. An
+    index in the store's format (version 1, signed as a carts index is) with
+    one entry per add-on published for the board, newest first (none for a
+    board whose console is online, the C3's: `web_pack.console_online`; the
+    pack store reads its cart by name). An
     index lists an id once, so an entry's id is `web_console_<12 hex of the
     digest>` and its `moybyte.fits` the whole digest; a console installs the
     entry that fits its running image, through the ordinary Install, which
     holds the cart to the index's size and sha256. That happens on both
     channels for every board, whether or not any console has the add-on, and
-    the manifest names the cart (`cart`, unsigned). **No add-on published is
-    removed** and each index keeps the entries of the one it replaces, so a
-    console a step behind its channel, rolled back or installed by hand still
-    finds its own. The official carts' zips and covers (the seed carts but the test fixtures,
-    `.claude/rules/carts.md`) are the one thing a publish deletes: every
-    changed cart adds two assets and a release holds at most 1,000, so after
-    the upload one that no index on the release references, now or before
-    this publish, goes (`publish_firmware_release.prune_carts`; a dry run
-    names them). A board whose run carries no page its image names keeps
+    the manifest names the cart (`cart`, unsigned). Each index keeps the
+    entries of the one it replaces, so a console a step behind its channel, rolled back or
+    installed by hand still finds its own, within the retention the
+    `release` skill states (`publish_firmware_release.addon_keep`,
+    `web_pack.INDEX_BUDGET`). The official carts' zips and covers (the seed carts but the test fixtures,
+    `.claude/rules/carts.md`), and the beta's old add-on carts no index
+    lists, are what a publish deletes: every changed cart adds two files,
+    so after the upload one that no index on the release references, now or
+    before this publish, goes (`publish_firmware_release.prune_carts`; a dry
+    run names them). A board whose run carries no page its image names keeps
     the manifest already published and fails the publish. On the console,
     the add-on that fits a new image is installed only AFTER that image
     confirms itself (`runtime/carts/web_addon.py`, under the radio's "update"
@@ -73,8 +80,8 @@ paths:
   - **The website's download is an INSTALL, not an update** (owner,
     2026-11-17): each board's is its merged image followed, at the internal
     store's offset, by a store holding the add-on that fits
-    (`tools/store_image.py`, which CI's firmware build runs; site/build.py's
-    `downloads`), so it erases the internal store and an SD card is not
+    (`tools/store_image.py`, which `tools/release_publish.py` runs after the
+    board builds; site/build.py's `downloads`), so it erases the internal store and an SD card is not
     touched. A board updates over the air; the C3, with no OTA, also offers
     its merged image as it is, an update that keeps its carts.
   - **`step()` returns True WHILE MORE REMAINS** (`update_ui` drives it as
@@ -124,8 +131,22 @@ paths:
     reports and then dies still carries its evidence into the boot after the
     rollback. The verdict surfaces as a notice banner and again on Settings →
     UPDATE.
-  - **Two channels, and the channel is a BUILD choice**: STABLE from master,
-    UNSTABLE/BETA from dev, stamped into a gitignored `modules/_ota_build.py` from
+  - **A release is a folder of the R2 bucket `moybyte-releases`, served at
+    `https://os.moybyte.com/releases/<folder>/<file>`** (owner, 2026-11-28,
+    when GitHub flagged the org and its release downloads went 404): the
+    site's Pages Function `functions/releases/[[path]].js` reads the bucket
+    bound in `wrangler.toml` and answers GET and HEAD with CORS, the ETag,
+    a 206 for a Range and a 304 for a matching If-None-Match.
+    `device/moy_ota.py`'s `DEFAULT_CHANNEL_RELEASES` and the recovery
+    floor's `K_RELEASES` bake it; `tools/release_store.py` is the bucket's
+    one reader and writer, and the `release` skill says who publishes what.
+    An image built before that bakes GitHub's release URL, which nothing can
+    redirect: such a console moves over by one install from the website (or
+    a card `ota.json` naming the new manifest).
+  - **Two channels, and the channel is a BUILD choice**: STABLE from master
+    (published by `make release`), UNSTABLE/BETA from dev (published nightly
+    by `make publish-beta`, from this machine: the `release` skill), stamped
+    into a gitignored `modules/_ota_build.py` from
     `MOYBYTE_OTA_CHANNEL` — clean across merges, never a per-branch source edit.
     An install is offered when the manifest's channel DIFFERS from the running one
     (a switch, including beta→stable rollback) **or** is higher WITHIN the channel.

@@ -9,6 +9,7 @@
 #include "moy_net.h"
 #include "moy_lease.h"
 #include "moy_link.h"
+#include "moy_ota.h"
 
 #if defined(MOY_NET_WIFI) && MOY_NET_WIFI
 
@@ -16,6 +17,7 @@
 #include <time.h>
 
 #include "esp_attr.h"
+#include "esp_crypto_lock.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -53,6 +55,12 @@ static volatile uint8_t s_keep;         // an address came: keep the network
 static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
 static uint32_t s_scan_ms;              // since when it is asked for, or runs
 static uint32_t s_ask_ms;               // the last ask of the driver
+static volatile uint8_t s_txp = MOY_WIFI_TXP_FULL;  // the max TX power the next attempt asks for
+static uint8_t s_txp_set = MOY_WIFI_TXP_FULL;      // the power the started driver holds, 0 unknown
+static uint8_t s_txp_lowered;           // a power below full was asked for this boot
+static volatile uint8_t s_txp_first;    // the next refusal is the first at a known power
+static volatile uint8_t s_txp_ok;       // the power the last address came at
+static volatile uint8_t s_txp_search;   // a lower power is searched for (moy_wifi_txp_next)
 
 // A scan the driver refused (a station still starting or associating) is
 // asked again every SCAN_ASK_MS until MOY_WIFI_SCAN_MS has passed.
@@ -77,6 +85,7 @@ enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 #define STALL_MS 15000u
 
 static void connect_now(void);
+static unsigned txp_recall(const char *ssid);
 static esp_netif_t *s_ap;           // the provisioning access point (moy_wifi_ap)
 
 static void schedule_retry(void) {
@@ -103,8 +112,15 @@ static void retry(void *arg) {
     connect_now();
 }
 
-// One attempt, its deadline armed; a refused ask is retried after the backoff.
+// One attempt at the power the walk asks for (moy_net.h, the station's
+// transmit power), its deadline armed; a refused ask is retried after the
+// backoff.
 static void connect_now(void) {
+    uint8_t txp = s_txp;
+    if (txp != s_txp_set && esp_wifi_set_max_tx_power((int8_t)txp) == ESP_OK) {
+        s_txp_set = txp;
+        s_txp_lowered |= txp != MOY_WIFI_TXP_FULL;
+    }
     if (esp_wifi_connect() != ESP_OK) {
         schedule_retry();
         return;
@@ -183,6 +199,7 @@ int moy_clock_server(const char *name) {
 // where the image takes moy_kernel.
 #include "moy_evq.h"
 #pragma weak moy_evq_clock
+#pragma weak moy_board_rtc_set
 
 // lwIP's SNTP client sets the clock through this (ESP-IDF's is weak): the
 // answer, Unix time, on the board's epoch, and the mark; the step told to the
@@ -198,6 +215,16 @@ void sntp_sync_time(struct timeval *tv) {
     }
     sntp_set_sync_status(SNTP_SYNC_STATUS_COMPLETED);
     s_clk.at = (int64_t)tv->tv_sec;
+    s_clk.mark = CLOCK_MARK;
+    if (moy_board_rtc_set != NULL) {
+        moy_board_rtc_set((int64_t)tv->tv_sec);
+    }
+}
+
+void moy_clock_restore(int64_t unix_s) {
+    struct timeval t = {(time_t)(unix_s - CLOCK_EPOCH), 0};
+    settimeofday(&t, NULL);
+    s_clk.at = unix_s;
     s_clk.mark = CLOCK_MARK;
 }
 
@@ -253,6 +280,14 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         portEXIT_CRITICAL(&s_latch);
         radio(false, d ? d->reason : 0);
         if (s_want) {
+            int why = d ? d->reason : 0;
+            s_txp_search |= moy_wifi_txp_garbled(why);
+            uint8_t txp = (uint8_t)moy_wifi_txp_next(why, s_txp, s_txp_first, s_txp_search);
+            s_txp_first = 0;
+            if (txp != s_txp) {
+                s_txp = txp;
+                s_backoff = 0;          // another power is a new try, not a retry
+            }
             schedule_retry();
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -264,6 +299,9 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         portEXIT_CRITICAL(&s_latch);
         s_backoff = 0;
         s_keep = 1;
+        s_txp_ok = s_txp;
+        s_txp_first = 1;
+        s_txp_search = s_txp != MOY_WIFI_TXP_FULL;
         if (s_stall && s_retry != NULL) {
             s_stall = 0;
             esp_timer_stop(s_retry);
@@ -271,6 +309,26 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         ntp_start();
         radio(true, 0);
     }
+}
+
+// THE CRYPTO ENGINES' LOCKS. ESP-IDF makes each lock of the chip's crypto
+// engines (a mutex) at its first use and keeps it for good, so the first TLS
+// handshake (the secure door's, an https fetch's) would make it wherever the
+// heap stood then, in the middle of a session's free run. Taken once here,
+// with the station's lasting blocks, each lock is made beside them.
+static void crypto_locks(void) {
+    #ifdef SOC_MPI_SUPPORTED
+    esp_crypto_mpi_lock_acquire();
+    esp_crypto_mpi_lock_release();
+    #endif
+    #if defined(SOC_SHA_SUPPORTED) || defined(SOC_AES_SUPPORTED)
+    esp_crypto_sha_aes_lock_acquire();
+    esp_crypto_sha_aes_lock_release();
+    #endif
+    #ifdef SOC_ECC_SUPPORTED
+    esp_crypto_ecc_lock_acquire();
+    esp_crypto_ecc_lock_release();
+    #endif
 }
 
 // The station's interface, its handlers and its retry timer are made once a
@@ -282,6 +340,8 @@ static int driver(void) {
     }
     esp_err_t e;
     if (s_netif == NULL) {
+        crypto_locks();
+        moy_ota_reserve();
         e = esp_netif_init();
         if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
             return e;
@@ -334,6 +394,18 @@ static void driver_end(void) {
     #endif
 }
 
+// The station's power save: none, unless the idle ladder rests it. Every
+// interactive path rides this station (the terminal, the web console, the
+// live socket, a match's radio), and modem sleep holds a frame meant for
+// the station until the next beacon it wakes for: a page's round trip to a
+// Zero measured a median of ~100 ms with it and ~9 ms without (#256).
+// ESP-IDF's default, WIFI_PS_MIN_MODEM, was never a decision here.
+static bool s_rest;
+
+static wifi_ps_type_t ps_mode(void) {
+    return s_rest ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
+}
+
 int moy_wifi_on(void) {
     int e = driver();
     if (e != ESP_OK) {
@@ -342,8 +414,23 @@ int moy_wifi_on(void) {
     e = esp_wifi_start();
     if (e == ESP_OK) {
         s_st.on = 1;
+        esp_wifi_set_ps(ps_mode());
+        #if defined(MOY_NET_LINK) && MOY_NET_LINK && !defined(MOY_HAS_PSRAM)
+        moy_link_prime();
+        #endif
+        // A driver that was never asked for less is at its own maximum, and
+        // full power asks it for nothing; after a lower ask its power is
+        // not known across a stop, and the next attempt sets it.
+        s_txp_set = s_txp_lowered ? 0u : MOY_WIFI_TXP_FULL;
     }
     return e;
+}
+
+void moy_wifi_rest(bool rest) {
+    s_rest = rest;
+    if (s_st.driver && s_st.on) {
+        esp_wifi_set_ps(ps_mode());
+    }
 }
 
 void moy_wifi_off(void) {
@@ -384,6 +471,9 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     }
     memcpy(c.sta.ssid, ssid, n);
     memcpy(c.sta.password, password, p);
+    s_txp = (uint8_t)moy_wifi_txp_start(txp_recall(ssid));
+    s_txp_first = s_txp != MOY_WIFI_TXP_FULL;
+    s_txp_search = s_txp_first;
     int busy = s_want || s_st.connected;
     s_want = 0;
     s_backoff = 0;
@@ -392,6 +482,13 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     }
     if (busy) {
         esp_wifi_disconnect();
+        // The old network's address goes now, not at its disconnect event:
+        // a caller waiting for this network to answer must not read the
+        // last one's.
+        portENTER_CRITICAL(&s_latch);
+        s_st.connected = 0;
+        s_st.ip = 0;
+        portEXIT_CRITICAL(&s_latch);
     }
     e = esp_wifi_set_config(WIFI_IF_STA, &c);
     if (e != ESP_OK) {
@@ -432,6 +529,41 @@ typedef struct {
     char pass[65];
 } kept_t;
 
+// The powers remembered per network (moy_net.h's moy_wifi_txp_slot_t), one
+// blob beside it.
+#define TXP_KEY "txp"
+
+static void txp_load(nvs_handle_t h, moy_wifi_txp_slot_t *t) {
+    size_t n = sizeof(moy_wifi_txp_slot_t) * MOY_WIFI_TXP_SLOTS;
+    if (nvs_get_blob(h, TXP_KEY, t, &n) != ESP_OK
+        || n != sizeof(moy_wifi_txp_slot_t) * MOY_WIFI_TXP_SLOTS) {
+        memset(t, 0, sizeof(moy_wifi_txp_slot_t) * MOY_WIFI_TXP_SLOTS);
+    }
+    for (int i = 0; i < MOY_WIFI_TXP_SLOTS; i++) {
+        t[i].ssid[sizeof(t[i].ssid) - 1u] = '\0';
+    }
+}
+
+static unsigned txp_recall(const char *ssid) {
+    moy_wifi_txp_slot_t t[MOY_WIFI_TXP_SLOTS];
+    nvs_handle_t h;
+    if (nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
+        return 0u;
+    }
+    txp_load(h, t);
+    nvs_close(h);
+    return moy_wifi_txp_recall(t, ssid);
+}
+
+static void txp_learn(nvs_handle_t h, const char *ssid, unsigned txp) {
+    moy_wifi_txp_slot_t t[MOY_WIFI_TXP_SLOTS];
+    txp_load(h, t);
+    if (moy_wifi_txp_learn(t, ssid, txp)) {
+        nvs_set_blob(h, TXP_KEY, t, sizeof(t));
+        nvs_commit(h);
+    }
+}
+
 static void keep_now(void) {
     s_keep = 0;
     wifi_config_t c;
@@ -452,6 +584,7 @@ static void keep_now(void) {
         nvs_set_blob(h, KEEP_KEY, &k, sizeof(k));
         nvs_commit(h);
     }
+    txp_learn(h, k.ssid, s_txp_ok);
     nvs_close(h);
 }
 
@@ -462,6 +595,10 @@ int moy_wifi_ap(const char *ssid, uint32_t *ip) {
     int e = driver();
     if (e != ESP_OK) {
         return e;
+    }
+    *ip = 0;
+    if (ssid[0] == '\0') {
+        return esp_wifi_set_mode(WIFI_MODE_STA);    // the access point ends, the station stays
     }
     if (s_ap == NULL) {
         s_ap = esp_netif_create_default_wifi_ap();
@@ -502,7 +639,8 @@ int moy_wifi_ap_mac(uint8_t mac[6]) {
 // web console as an http service, where the board takes the responder
 // (MOY_NET_MDNS: the headless Zero, found by name, and every console while
 // its SSH server serves). An empty name ends the responder: its task's
-// stack and records are internal SRAM. 0, an ESP error, or
+// control block and records are internal SRAM, and its stack too on a board
+// without moybyte_patch_mdns_psram. 0, an ESP error, or
 // ESP_ERR_NOT_SUPPORTED in an image without it.
 int moy_wifi_mdns(const char *host) {
     #if HAVE_MDNS
@@ -580,6 +718,7 @@ void moy_wifi_book(uint32_t mask) {
             moy_wifi_on();
         }
     } else if (mask == 0u) {
+        moy_httpc_pool_flush();         // moy_ota.h's THE POOL: no kept connection outlives the leases
         if (s_st.on && !kept_up()) {
             moy_wifi_off();
         }
@@ -705,12 +844,9 @@ int moy_wifi_mac(uint8_t mac[6]) {
     return e != ESP_OK ? e : esp_wifi_get_mac(WIFI_IF_STA, mac);
 }
 
-int moy_wifi_ps(int set) {
+int moy_wifi_ps(void) {
     if (!s_st.driver) {
         return -1;
-    }
-    if (set >= 0) {
-        esp_wifi_set_ps((wifi_ps_type_t)set);
     }
     wifi_ps_type_t ps;
     return esp_wifi_get_ps(&ps) == ESP_OK ? (int)ps : -1;

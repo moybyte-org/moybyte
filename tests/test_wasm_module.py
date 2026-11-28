@@ -171,3 +171,24 @@ def test_every_section_fits_the_alignment_a_mapping_starts_on(tmp_path, chip):
                        check=True, capture_output=True, cwd=str(tmp_path))
         aligns = _alloc_section_aligns(obj.read_bytes())
         assert aligns and max(aligns.values()) <= align, (name, chip, aligns)
+
+
+def test_a_compile_is_kept_by_what_makes_it(tmp_path, monkeypatch):
+    """wamrc runs once for a module, chip and compiler; the same build again
+    is the kept file, and another module's bytes compile anew."""
+    fake = tmp_path / "wamrc"
+    runs = tmp_path / "runs"
+    fake.write_text("#!/bin/sh\necho x >> %s\nwhile [ \"$1\" != -o ]; do shift; done\n"
+                    "printf 'aot:' > \"$2\"; cat \"$3\" >> \"$2\"\n" % runs)
+    fake.chmod(0o755)
+    target = dict(wm.fields("esp32s3"))["target"]
+    monkeypatch.setenv("MOYBYTE_WAMRC_%s" % target.upper(), str(fake))
+    monkeypatch.setattr(wm, "AOT_CACHE", str(tmp_path / "cache"))
+    out = tmp_path / "a.aot"
+    for wasm in (b"\0asm one", b"\0asm one", b"\0asm two"):
+        wm.build(wasm, "esp32s3", str(out), key=False, signed=False)
+        assert out.read_bytes() == b"aot:" + wasm
+    assert runs.read_text().count("x") == 2
+    monkeypatch.setattr(wm, "AOT_CACHE", "off")
+    wm.build(b"\0asm one", "esp32s3", str(out), key=False, signed=False)
+    assert runs.read_text().count("x") == 3

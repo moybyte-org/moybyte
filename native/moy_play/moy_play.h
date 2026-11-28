@@ -185,12 +185,14 @@ enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
 // that board. An S3's rows are cut from what its desk keeps free above the
 // cart's floor after a game, WiFi up (a heap trace of both S3s, #246,
 // 2026-11-04: about 1 MB on the T-Deck, about 500 KB on the Guition S3): ELF
-// and LANES on both, MEDIA on the T-Deck alone. The Guition S3 is the "one
-// running thing" tier for media (owner, 2026-11-04): it has no MEDIA row, and
+// and LANES on both, MEDIA on the T-Deck alone. The CoreS3 takes the T-Deck's
+// line: the same 8 MB and the same 320x240 desk, with a speaker. The Guition
+// S3 is the "one running thing" tier for media (owner, 2026-11-04): it has no MEDIA row, and
 // no speaker. A P4's line is what its desk keeps free with WiFi up,
 // less 3 MiB for its Python heap's next two doublings: the Guition P4's
 // rotated desk keeps about 10 MiB less than the Waveshare's, so its MEDIA and
-// ELF rows are half the Waveshare's. The image's own line is the one its mpconfigboard.h
+// ELF rows are half the Waveshare's; the Elecrow P4's desk is the Waveshare's
+// (the same unrotated 1024x600 over 32 MiB), and so is its line. The image's own line is the one its mpconfigboard.h
 // names (MOY_SHARES_BOARD); a build that names none (the host, the browser,
 // the Zero) has no shares, and nothing it takes is counted.
 #define MOY_SHARE_ABSENT 0xFFFFFFFFu
@@ -203,8 +205,10 @@ enum {
     /*  board          PROCS  MEDIA             RINGS ELF               LANES */ \
     X("tdeck",         4096,  192,              16,   256,              64)               \
     X("guition_s3",    4096,  MOY_SHARE_ABSENT, 16,   256,              64)               \
+    X("cores3",        4096,  192,              16,   256,              64)               \
     X("p4",            7168,  1024,             256,  2048,             256)              \
-    X("guition_p4",    7168,  512,              256,  1024,             256)
+    X("guition_p4",    7168,  512,              256,  1024,             256)              \
+    X("elecrow_p4",    7168,  1024,             256,  2048,             256)
 // The image's line: MOY_SHARES_BOARD, or the line `board` names when a host
 // stands in for a board (NULL: back to the image's own). 0, or -1 for a name
 // no line has (nothing changes).
@@ -292,7 +296,7 @@ typedef struct {
     int32_t x, y;               // the pointer in the cart's own coordinates
     int32_t touch;              // touch()'s flags: 1 live, 2 held, 4 the press edge
     int32_t face;               // how the run's ui frame draws: the console's
-                                // AppFace.ui_face (moy_ui_wasm.h's FACE_*)
+                                // AppFace.ui_face (moy_ui_run.h's FACE_*)
     int32_t room[4];            // an app's ui frame, its content_rect() (x, y, w, h);
                                 // w 0, a game's: the whole canvas
 } moy_play_in_t;
@@ -380,8 +384,12 @@ uint32_t moy_play_last(void);          // the last run launched, live or ended
 #define MOY_PLAY_STUCK_MAX_MS 10000u
 #define MOY_PLAY_WATCH_POLL_MS 100u
 // The watcher's poll: ends the live tick when it is past its budget; true
-// when this poll fired.
-bool moy_play_watch(uint32_t now_ms);
+// when this poll fired. It reads the clock under the lock the tick's start
+// is written under, so a tick begun while it waited is never older than now.
+bool moy_play_watch(void);
+// Whether a tick begun at `since` is past `budget` at `now_ms`: wrap-safe,
+// and a `now_ms` before `since` is never past it.
+bool moy_play_watch_over(uint32_t now_ms, uint32_t since, uint32_t budget);
 // The budget the next launch's ticks run under, in ms; 0 restores the slots'
 // rule. The tests' lever.
 void moy_play_watch_budget(uint32_t ms);

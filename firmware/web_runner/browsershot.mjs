@@ -8,25 +8,48 @@
 // this drives the shipped page itself and screenshots the canvas.
 //
 //   node browsershot.mjs scenario.json [outdir]
+//   node browsershot.mjs --serve [outdir]    scenarios on stdin, one Chrome for all
 //
+// {"choose": path} answers the file chooser the page opened (a js value,
+// "CHOOSER opened" or "CHOOSER none").
 // Same scenario vocabulary as pageshot.mjs where it makes sense --
-//   {"wait":ms} {"shot":"name"} {"click":[x,y]} {"move":[x,y]}
+//   {"wait":ms} {"shot":"name"} {"page":"name"} {"click":[x,y]} {"move":[x,y]}
 //   {"drag":[x0,y0,x1,y1,steps]} {"key":"a"} {"key":"z","mods":["ctrl"]}
+//   {"key":"v","mods":["ctrl"],"commands":["paste"]} (the browser's paste)
 //   {"key":"Meta"} (a modifier alone) {"click":[x,y],"mods":["shift"]}
 //   {"dblclick":[x,y]} (two clicks back to back, the second with Chrome's
 //                       clickCount 2, as a person's double click arrives)
 //   {"wheel":[x,y,dx,dy]} {"middle":[x0,y0,x1,y1,steps]} {"js":"..."} {"note":"..."}
+//   {"viewport":{"width","height","dpr","mobile"}}  the page's viewport moved
+//                                           (a resize, a rotation, a screen's dpr)
+//   {"js":"...","gesture":true}            the js run as a user's gesture (what
+//                                           requestFullscreen and the like need)
 //   {"file":"path|$ENVVAR","as":"__name"}   local bytes -> window.__name
 //                                           (an ArrayBuffer, for the drop paths)
 //   {"waitFor":"<js expression>","timeout":ms}   poll the expression (as
 //                                           truthy) instead of guessing how
 //                                           long it takes; `timeout` is the
 //                                           ceiling, not the wait
+//   {"press":"<css selector>"}              a real click on that element's
+//                                           centre: a user gesture, as a tap
+//   {"open":"<url>"}                        a new tab there, which the steps
+//                                           after it drive
+//   {"tab":"<url prefix>","timeout":ms}     the steps after it drive the page
+//                                           whose address starts so (a window
+//                                           the page opened, or the first
+//                                           again), once there is one
+//   {"grant":["clipboardReadWrite",...]}    the page's origin granted those
+//                                           permissions (Browser.grantPermissions:
+//                                           the clipboard's read and write)
+//   {"init":"<js>"}                         run before every document the
+//                                           driven tab loads from then on (a
+//                                           stand-in for a device API), then
+//                                           reload it
 // -- with coordinates in CANVAS pixels (the page's own 1024x600-style space);
 // they are mapped through the canvas's on-screen rect for you.
 //
 // It serves dist/ itself and launches headless Chrome, so it is one command.
-import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
@@ -35,6 +58,11 @@ import { createServer } from "node:http";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = resolve(process.env.MOY_DIST || join(HERE, "dist"));
 const CHROME = process.env.MOY_CHROME || "google-chrome";
+// Each phase's time, as `TIME <phase> <ms>` lines: Chrome's start, the boot
+// to the status line's end, each step (its index and its kind).
+const T0 = Date.now();
+let tMark = T0;
+function took(what) { const now = Date.now(); console.log("TIME " + what + " " + (now - tMark)); tMark = now; }
 
 // -- static server (mjs/wasm mime types, like serve.py) ----------------------
 const MIME = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript",
@@ -60,7 +88,7 @@ const server = createServer((req, res) => {
 const BASE = process.env.MOY_BASE || "";
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
 const PORT = server.address().port;
-const ORIGIN = BASE || `http://127.0.0.1:${PORT}`;
+let ORIGIN = BASE || `http://127.0.0.1:${PORT}`;
 
 // -- headless chrome + CDP ---------------------------------------------------
 // MOY_PROFILE pins the Chrome profile across invocations. The default name is
@@ -86,12 +114,23 @@ const EXTRA = (process.env.MOY_CHROME_FLAGS || "").split(/\s+/).filter(Boolean)
 // to report its port (every stable-site build from 2026-11-05 16:50). A Chrome
 // that exited, or would not start, is not retried.
 // Its audio is muted: a scenario that plays music never reaches the speakers.
+// Chrome dies with this process: a run killed from outside (a caller's
+// timeout sends SIGKILL, which no handler here sees) would otherwise leave it
+// running its page, and a page served by a board keeps asking that board for
+// as long as it runs. On Linux `setpriv --pdeathsig` execs Chrome (the same
+// pid, so `chrome.kill()` still reaches it) with the kernel told to kill it
+// when its parent goes.
+const PDEATH = process.platform === "linux" && existsSync("/usr/bin/setpriv");
 function launch(waitMs) {
-    const chrome = spawn(CHROME, [
+    const args = [
         "--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
         "--no-first-run", "--no-default-browser-check", "--disable-gpu",
         "--window-size=1280,800", "--hide-scrollbars", "--mute-audio", ...EXTRA, "about:blank",
-    ], { stdio: ["ignore", "ignore", "pipe"] });
+    ];
+    const chrome = PDEATH
+        ? spawn("/usr/bin/setpriv", ["--pdeathsig", "KILL", CHROME, ...args],
+                { stdio: ["ignore", "ignore", "pipe"] })
+        : spawn(CHROME, args, { stdio: ["ignore", "ignore", "pipe"] });
     const url = new Promise((ok, err) => {
         let buf = "";
         // ON TIMEOUT, SAY WHAT CHROME SAID. Without this the message is "chrome
@@ -133,6 +172,7 @@ try {
     wsUrl = await again.url;
 }
 
+took("chrome");
 let msgId = 0;
 const pending = new Map();
 const ws = new WebSocket(wsUrl);
@@ -149,28 +189,61 @@ function send(method, params = {}, sessionId = undefined) {
     });
 }
 
-const { targetId } = await send("Target.createTarget", { url: "about:blank" });
-const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+// The page the steps drive: the first tab, until a `tab` or `open` step
+// moves them to another.
+let sessionId = null;
+const sessions = new Map();
 const cdp = (method, params) => send(method, params, sessionId);
-await cdp("Page.enable");
-await cdp("Runtime.enable");
-const logs = [];
+async function attach(targetId) {
+    if (!sessions.has(targetId)) {
+        sessions.set(targetId, (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId);
+        sessionId = sessions.get(targetId);
+        await cdp("Page.enable");
+        await cdp("Runtime.enable");
+        // The page's file chooser never opens a dialog here: it is caught
+        // (CHOOSERS), and a {"choose": path} step answers it.
+        await cdp("Page.setInterceptFileChooserDialog", { enabled: true });
+    }
+    sessionId = sessions.get(targetId);
+    await send("Target.activateTarget", { targetId });
+}
+async function useTab(prefix, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        const { targetInfos } = await send("Target.getTargets");
+        const t = targetInfos.find((i) => i.type === "page" && i.url.startsWith(prefix));
+        if (t) return attach(t.targetId);
+        if (Date.now() > deadline) throw new Error("no tab at " + prefix);
+        await new Promise((ok) => setTimeout(ok, 100));
+    }
+}
+await attach((await send("Target.createTarget", { url: "about:blank" })).targetId);
+const logs = [], CHOOSERS = [];
 ws.addEventListener("message", (ev) => {
     const m = JSON.parse(ev.data);
     if (m.method === "Runtime.consoleAPICalled")
         logs.push(m.params.args.map((a) => a.value ?? a.description ?? "").join(" "));
+    if (m.method === "Page.fileChooserOpened") CHOOSERS.push(m.params);
     if (m.method === "Runtime.exceptionThrown")
         logs.push("EXCEPTION " + (m.params.exceptionDetails?.exception?.description
             || m.params.exceptionDetails?.text));
 });
 
 const argv = process.argv.slice(2);
-const scenario = JSON.parse(readFileSync(argv[0], "utf-8"));
-const outdir = resolve(argv[1] || join(HERE, "shots-browser"));
+// `--serve` keeps this Chrome and its page for scenarios read from stdin,
+// one JSON a line, each answered by its lines and `BATCH END <failed>`. A
+// scenario with a `base` or a `query` loads the page there (`base` the
+// origin from then on); one without drives the page as the last left it.
+// Its `env` names the `$NAME`s its file steps read, and `out` where its
+// shots go. stdin's end closes Chrome.
+const SERVE = argv[0] === "--serve";
+const scenario = SERVE ? null : JSON.parse(readFileSync(argv[0], "utf-8"));
+let outdir = resolve(argv[1] || join(HERE, "shots-browser"));
 mkdirSync(outdir, { recursive: true });
 
-const evaluate = async (expr) => {
-    const r = await cdp("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+const evaluate = async (expr, gesture = false) => {
+    const r = await cdp("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true,
+                                              userGesture: gesture });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + " " + (r.exceptionDetails.exception?.description || ""));
     return r.result.value;
 };
@@ -180,45 +253,65 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // The small tiers are where the on-screen controls live, and their layout (plus
 // the browser's own dynamic toolbar) is load-bearing -- a desktop-sized window
 // never exercises it.
-if (scenario.device) {
-    const d = scenario.device;
+// A desktop shape ("mobile": false) keeps the mouse.
+// A device's input: a phone's touch, which the page's controls take
+// (pointer:coarse), or none, as on a desk with no touch screen.
+async function viewport(d) {
+    const touch = d.mobile !== false;
     await cdp("Emulation.setDeviceMetricsOverride", {
-        width: d.width, height: d.height, deviceScaleFactor: d.dpr || 2,
-        mobile: d.mobile !== false,
+        width: d.width, height: d.height, deviceScaleFactor: d.dpr || 2, mobile: touch,
     });
-    await cdp("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    await cdp("Emulation.setEmitTouchEventsForMouse", { enabled: true, configuration: "mobile" });
-}
-// {"scheme":"dark"|"light"}: the browser's prefers-color-scheme, which a console
-// with no saved theme boots in (page_tail.js moyScheme).
-if (scenario.scheme) {
-    await cdp("Emulation.setEmulatedMedia", {
-        features: [{ name: "prefers-color-scheme", value: scenario.scheme }] });
+    await cdp("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
+    await cdp("Emulation.setEmitTouchEventsForMouse", { enabled: touch, configuration: "mobile" });
 }
 // READY, not a guess: `#s` is the page's own status line, mirroring every
 // {t:"status"} the worker posts (worker.js's say()) -- "live" once boot()
-// has run and the first assets landed, or the terminal "needs a pin"/crash
-// text when boot stops short of that. boot_ms stays only as the ceiling for
-// a console that never answers (or, for a pin-gated page with no ?pin=, the
-// ceiling IS the wait -- "needs a pin" already ends it well under that).
+// has run and the first assets landed, or the crash text when boot stops
+// short of that -- and a page that asks a person something (the pin card:
+// a console's pairing, a claim's password) is waiting on its steps, not
+// booting. boot_ms stays only as the ceiling for a console that never
+// answers.
 async function waitLive(timeoutMs) {
-    const terminal = new Set(["live", "console crash (see devtools)", "this console needs a pin"]);
+    const terminal = new Set(["live", "console crash (see devtools)"]);
     const deadline = Date.now() + timeoutMs;
     let status = "";
     while (Date.now() < deadline) {
         try {
-            status = (await evaluate(`(function(){var e=document.getElementById("s");
-                return e?e.textContent:"";})()`)) || "";
+            status = (await evaluate(`(function(){var e=document.getElementById("s"),
+                p=document.getElementById("pin"),s=e?e.textContent:"";
+                return p&&getComputedStyle(p).display=="flex"?"asks: "+s:s;})()`)) || "";
         } catch (e) { status = ""; }           // mid-navigation: the DOM is not there yet
-        if (terminal.has(status)) return status;
+        if (terminal.has(status) || status.startsWith("asks: ")) return status;
         await sleep(100);
     }
     return status;
 }
-await cdp("Page.navigate", { url: `${ORIGIN}/${scenario.query || ""}` });
-const bootMs = scenario.boot_ms || 6000;
-const bootStatus = await waitLive(bootMs);
-console.log("boot -> " + (bootStatus || "(still booting after " + bootMs + "ms)"));
+async function load(scenario) {
+    if (scenario.base) ORIGIN = scenario.base.replace(/\/+$/, "");
+    if (scenario.device) await viewport(scenario.device);
+    // {"ua":"..."}: the browser's user agent (an iPhone's Safari, say).
+    if (scenario.ua) await cdp("Emulation.setUserAgentOverride", { userAgent: scenario.ua });
+    // {"cpu":N}: the page's CPU N times slower (a phone's, roughly).
+    if (scenario.cpu) await cdp("Emulation.setCPUThrottlingRate", { rate: scenario.cpu });
+    // {"init":"<js>"}: run before every document from the first (a stand-in for
+    // a device's API, as the step of that name, with no reload).
+    if (scenario.init) await cdp("Page.addScriptToEvaluateOnNewDocument", { source: scenario.init });
+    // {"scheme":"dark"|"light"}: the browser's prefers-color-scheme, which a console
+    // with no saved theme boots in (page_tail.js moyScheme).
+    if (scenario.scheme) {
+        await cdp("Emulation.setEmulatedMedia", {
+            features: [{ name: "prefers-color-scheme", value: scenario.scheme }] });
+    }
+    // A scenario with no device clicks the desk at 1024x600, the glass every
+    // scenario was written for: a page sizes its glass by its room otherwise.
+    let query = scenario.query || "";
+    if (!scenario.device && !/[?&]size=/.test(query)) query += (query.includes("?") ? "&" : "?") + "size=1024x600";
+    await cdp("Page.navigate", { url: `${ORIGIN}/${query}` });
+    const bootMs = scenario.boot_ms || 6000;
+    const bootStatus = await waitLive(bootMs);
+    console.log("boot -> " + (bootStatus || "(still booting after " + bootMs + "ms)"));
+    took("boot");
+}
 
 // A {"waitFor": expr} step's general form: poll until truthy, `timeout` the
 // ceiling rather than the wait, same shape as waitLive above but over any
@@ -264,6 +357,15 @@ async function shot(name) {
     console.log(`shot ${name}: -> ${path}  ${st}`);
 }
 
+// {"page": name}: the whole viewport as the visitor sees it, the page's own
+// controls and margins included.
+async function pageShot(name) {
+    const r = await cdp("Page.captureScreenshot", { format: "png" });
+    const path = join(outdir, name + ".png");
+    writeFileSync(path, Buffer.from(r.data, "base64"));
+    console.log(`page ${name}: -> ${path}`);
+}
+
 // CDP's modifier bits, and each modifier's own key.
 const VK = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9, Delete: 46,
              ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
@@ -271,137 +373,205 @@ const VK = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9, Delete: 46,
 const MODKEY = { alt: ["Alt", "AltLeft", 18, 1], ctrl: ["Control", "ControlLeft", 17, 2],
                  meta: ["Meta", "MetaLeft", 91, 4], shift: ["Shift", "ShiftLeft", 16, 8] };
 
-let failed = 0;
-for (const step of scenario.steps || []) {
-    try {
-        if (step.note != null) console.log("--", step.note);
-        if (step.wait != null) await sleep(step.wait);
-        if (step.waitFor != null) {
-            const got = await waitForExpr(step.waitFor, step.timeout || 10000);
-            console.log("   waitFor ->", JSON.stringify(got));
-        }
-        if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
-        if (step.click) {
-            const m = (step.mods || []).reduce((a, k) => a | MODKEY[k][3], 0);
-            await mouse("mousePressed", step.click[0], step.click[1], "left", 1, m);
-            await sleep(80);
-            await mouse("mouseReleased", step.click[0], step.click[1], "left", 1, m);
-            await sleep(step.settle ?? 400);
-        }
-        if (step.dblclick) {
-            const p = await toPage(step.dblclick[0], step.dblclick[1]);
-            for (const n of [1, 2]) {
+// A `$NAME` of a file or choose step: the scenario's env, else this process's.
+const named = (name, env) => (env[name] ?? process.env[name]) || "";
+async function runSteps(steps, env = {}) {
+    let failed = 0, stepNo = 0;
+    for (const step of steps) {
+        tMark = Date.now();
+        try {
+            if (step.note != null) console.log("--", step.note);
+            if (step.wait != null) await sleep(step.wait);
+            if (step.waitFor != null) {
+                const got = await waitForExpr(step.waitFor, step.timeout || 10000);
+                console.log("   waitFor ->", JSON.stringify(got));
+            }
+            if (step.viewport) await viewport(step.viewport);
+            if (step.grant) await send("Browser.grantPermissions", { permissions: step.grant, origin: ORIGIN });
+            if (step.open) await attach((await send("Target.createTarget", { url: step.open })).targetId);
+            if (step.tab != null) await useTab(step.tab, step.timeout || 15000);
+            if (step.init) {
+                await cdp("Page.addScriptToEvaluateOnNewDocument", { source: step.init });
+                await cdp("Page.reload", {});
+                await sleep(500);
+            }
+            if (step.press) {
+                const p = await evaluate(`(function(){var e=document.querySelector(${JSON.stringify(step.press)});
+                    if(!e)return null;var r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+                if (!p) throw new Error("nothing at " + step.press);
                 for (const type of ["mousePressed", "mouseReleased"]) {
-                    await cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y,
-                        button: "left", clickCount: n, buttons: type === "mousePressed" ? 1 : 0 });
+                    await cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left",
+                                                            clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
                 }
+                await sleep(step.settle ?? 200);
             }
-            await sleep(step.settle ?? 400);
-        }
-        if (step.wheel) {
-            // {"wheel":[x,y,dx,dy]}: one wheel event, its deltas in pixels
-            // (Chrome's 100 a notch), over a canvas point.
-            const [x, y, dx, dy] = step.wheel;
-            const p = await toPage(x, y);
-            const m = (step.mods || []).reduce((a, k) => a | MODKEY[k][3], 0);
-            await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: p.x, y: p.y,
-                deltaX: dx, deltaY: dy, modifiers: m });
-            await sleep(step.settle ?? 300);
-        }
-        if (step.middle) {
-            // {"middle":[x0,y0,x1,y1,steps]}: the middle button pressed at the
-            // first point, moved to the second and released there (a click
-            // when they are the same).
-            const [x0, y0, x1, y1, n = 6] = step.middle;
-            await mouse("mousePressed", x0, y0, "middle");
-            for (let i = 1; i <= n && (x1 !== x0 || y1 !== y0); i++) {
-                const p = await toPage(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n));
-                await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", buttons: 4, ...p });
-                await sleep(40);
+            if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
+            if (step.click) {
+                const m = (step.mods || []).reduce((a, k) => a | MODKEY[k][3], 0);
+                await mouse("mousePressed", step.click[0], step.click[1], "left", 1, m);
+                await sleep(80);
+                await mouse("mouseReleased", step.click[0], step.click[1], "left", 1, m);
+                await sleep(step.settle ?? 400);
             }
-            await mouse("mouseReleased", x1, y1, "middle");
-            await sleep(step.settle ?? 300);
-        }
-        if (step.drag) {
-            const [x0, y0, x1, y1, n = 8] = step.drag;
-            await mouse("mousePressed", x0, y0);
-            for (let i = 1; i <= n; i++) {
-                await cdp("Input.dispatchMouseEvent", {
-                    type: "mouseMoved", buttons: 1,
-                    ...(await toPage(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n))),
-                });
-                await sleep(30);
+            if (step.dblclick) {
+                const p = await toPage(step.dblclick[0], step.dblclick[1]);
+                for (const n of [1, 2]) {
+                    for (const type of ["mousePressed", "mouseReleased"]) {
+                        await cdp("Input.dispatchMouseEvent", { type, x: p.x, y: p.y,
+                            button: "left", clickCount: n, buttons: type === "mousePressed" ? 1 : 0 });
+                    }
+                }
+                await sleep(step.settle ?? 400);
             }
-            await mouse("mouseReleased", x1, y1);
-            await sleep(step.settle ?? 300);
-        }
-        if (step.key != null) {
-            // CDP takes `text` only for printable chars typed alone; a NAMED
-            // key (Enter, ArrowDown, ...) or a chord goes as rawKeyDown with
-            // its virtual keycode. `mods` (["ctrl", "shift", "alt", "meta"])
-            // are pressed first and released after, as a hand does.
-            const k = String(step.key);
-            const alone = Object.keys(MODKEY).find((m) => MODKEY[m][0] === k);
-            const mods = alone ? [alone] : (step.mods || []);
-            let held = 0;
-            for (const m of mods) {
-                const [key, code, vk, bit] = MODKEY[m];
-                held |= bit;
-                await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code,
-                    windowsVirtualKeyCode: vk, modifiers: held });
+            if (step.wheel) {
+                // {"wheel":[x,y,dx,dy]}: one wheel event, its deltas in pixels
+                // (Chrome's 100 a notch), over a canvas point.
+                const [x, y, dx, dy] = step.wheel;
+                const p = await toPage(x, y);
+                const m = (step.mods || []).reduce((a, k) => a | MODKEY[k][3], 0);
+                await cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x: p.x, y: p.y,
+                    deltaX: dx, deltaY: dy, modifiers: m });
+                await sleep(step.settle ?? 300);
             }
-            const chord = held & (1 | 2 | 4);
-            if (alone) {
-                // the modifier's own down and up are all there is
-            } else if (k.length === 1 && !chord) {
-                await cdp("Input.dispatchKeyEvent", { type: "keyDown", text: k, key: k, modifiers: held });
-                await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k, modifiers: held });
-            } else {
-                const up = k.length === 1 ? k.toUpperCase() : k;
-                const code = k.length === 1 ? (/[A-Z]/.test(up) ? "Key" + up : "Digit" + up) : k;
-                const vk = k.length === 1 ? up.charCodeAt(0) : (VK[k] || 0);
-                await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: held });
-                await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: held });
+            if (step.middle) {
+                // {"middle":[x0,y0,x1,y1,steps]}: the middle button pressed at the
+                // first point, moved to the second and released there (a click
+                // when they are the same).
+                const [x0, y0, x1, y1, n = 6] = step.middle;
+                await mouse("mousePressed", x0, y0, "middle");
+                for (let i = 1; i <= n && (x1 !== x0 || y1 !== y0); i++) {
+                    const p = await toPage(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n));
+                    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", buttons: 4, ...p });
+                    await sleep(40);
+                }
+                await mouse("mouseReleased", x1, y1, "middle");
+                await sleep(step.settle ?? 300);
             }
-            for (const m of mods.slice().reverse()) {
-                const [key, code, vk, bit] = MODKEY[m];
-                held &= ~bit;
-                await cdp("Input.dispatchKeyEvent", { type: "keyUp", key, code,
-                    windowsVirtualKeyCode: vk, modifiers: held });
+            if (step.drag) {
+                const [x0, y0, x1, y1, n = 8] = step.drag;
+                await mouse("mousePressed", x0, y0);
+                for (let i = 1; i <= n; i++) {
+                    await cdp("Input.dispatchMouseEvent", {
+                        type: "mouseMoved", buttons: 1,
+                        ...(await toPage(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n))),
+                    });
+                    await sleep(30);
+                }
+                await mouse("mouseReleased", x1, y1);
+                await sleep(step.settle ?? 300);
             }
-            await sleep(150);
+            if (step.key != null) {
+                // CDP takes `text` only for printable chars typed alone; a NAMED
+                // key (Enter, ArrowDown, ...) or a chord goes as rawKeyDown with
+                // its virtual keycode. `mods` (["ctrl", "shift", "alt", "meta"])
+                // are pressed first and released after, as a hand does. A chord's
+                // `commands` (["paste"], ["copy"]) are the editing commands the
+                // browser runs on it, which CDP's key events run only when named.
+                const k = String(step.key);
+                const alone = Object.keys(MODKEY).find((m) => MODKEY[m][0] === k);
+                const mods = alone ? [alone] : (step.mods || []);
+                let held = 0;
+                for (const m of mods) {
+                    const [key, code, vk, bit] = MODKEY[m];
+                    held |= bit;
+                    await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code,
+                        windowsVirtualKeyCode: vk, modifiers: held });
+                }
+                const chord = held & (1 | 2 | 4);
+                if (alone) {
+                    // the modifier's own down and up are all there is
+                } else if (k.length === 1 && !chord) {
+                    await cdp("Input.dispatchKeyEvent", { type: "keyDown", text: k, key: k, modifiers: held });
+                    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k, modifiers: held });
+                } else {
+                    const up = k.length === 1 ? k.toUpperCase() : k;
+                    const code = k.length === 1 ? (/[A-Z]/.test(up) ? "Key" + up : "Digit" + up) : k;
+                    const vk = k.length === 1 ? up.charCodeAt(0) : (VK[k] || 0);
+                    const down = { type: "rawKeyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: held };
+                    if (step.commands) down.commands = step.commands;
+                    await cdp("Input.dispatchKeyEvent", down);
+                    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: held });
+                }
+                for (const m of mods.slice().reverse()) {
+                    const [key, code, vk, bit] = MODKEY[m];
+                    held &= ~bit;
+                    await cdp("Input.dispatchKeyEvent", { type: "keyUp", key, code,
+                        windowsVirtualKeyCode: vk, modifiers: held });
+                }
+                await sleep(150);
+            }
+            // {"file": path, "as": "__name"} -- a LOCAL file's bytes as an
+            // ArrayBuffer on window. The drop paths (#193's .moy zips, #194's
+            // PICO-8 carts) take real bytes and nothing else, and a base64 blob
+            // pasted into a scenario would be a fixture nobody could regenerate.
+            // `$NAME` resolves from the environment, so a test can point one
+            // scenario at a file it just built in a tmpdir.
+            // {"choose": path}: the file chooser the page opened, answered with
+            // the file at `path` (a "$ENV" name like "file"'s); {"choose": ""}
+            // says how many choosers opened, and answers none.
+            if (step.choose !== undefined) {
+                const p = step.choose.startsWith("$") ? named(step.choose.slice(1), env)
+                    : step.choose ? resolve(HERE, step.choose) : "";
+                const c = CHOOSERS.shift();
+                if (p && c) await cdp("DOM.setFileInputFiles", { files: [p], backendNodeId: c.backendNodeId });
+                console.log("   js ->", JSON.stringify("CHOOSER " + (c ? "opened" : "none")));
+            }
+            if (step.file) {
+                const p = step.file.startsWith("$")
+                    ? named(step.file.slice(1), env)
+                    : resolve(HERE, step.file);
+                if (!p) throw new Error("no path for " + step.file);
+                const b64 = readFileSync(p).toString("base64");
+                const as = step.as || "__file";
+                // ...and its NAME beside it, because a drop carries one and half of
+                // what the p8 import does with a file is decided by its suffix.
+                await evaluate(`window[${JSON.stringify(as)}] =`
+                    + ` Uint8Array.from(atob(${JSON.stringify(b64)}),`
+                    + ` c => c.charCodeAt(0)).buffer,`
+                    + ` window[${JSON.stringify(as + "Name")}] =`
+                    + ` ${JSON.stringify(p.split("/").pop())},`
+                    + ` "loaded ${b64.length}b64"`);
+                console.log("   file ->", p);
+            }
+            if (step.js) console.log("   js ->", JSON.stringify(await evaluate(step.js, !!step.gesture)));
+            if (step.shot) await shot(step.shot);
+            if (step.page) await pageShot(step.page);
+        } catch (e) {
+            failed++;
+            console.log("STEP FAILED", JSON.stringify(step), "\n  ", e && e.message ? e.message : e);
         }
-        // {"file": path, "as": "__name"} -- a LOCAL file's bytes as an
-        // ArrayBuffer on window. The drop paths (#193's .moy zips, #194's
-        // PICO-8 carts) take real bytes and nothing else, and a base64 blob
-        // pasted into a scenario would be a fixture nobody could regenerate.
-        // `$NAME` resolves from the environment, so a test can point one
-        // scenario at a file it just built in a tmpdir.
-        if (step.file) {
-            const p = step.file.startsWith("$")
-                ? (process.env[step.file.slice(1)] || "")
-                : resolve(HERE, step.file);
-            if (!p) throw new Error("no path for " + step.file);
-            const b64 = readFileSync(p).toString("base64");
-            const as = step.as || "__file";
-            // ...and its NAME beside it, because a drop carries one and half of
-            // what the p8 import does with a file is decided by its suffix.
-            await evaluate(`window[${JSON.stringify(as)}] =`
-                + ` Uint8Array.from(atob(${JSON.stringify(b64)}),`
-                + ` c => c.charCodeAt(0)).buffer,`
-                + ` window[${JSON.stringify(as + "Name")}] =`
-                + ` ${JSON.stringify(p.split("/").pop())},`
-                + ` "loaded ${b64.length}b64"`);
-            console.log("   file ->", p);
+        took("step " + stepNo++ + " " + Object.keys(step).join(","));
+    }
+    return failed;
+}
+function pageConsole() {
+    if (logs.length) { console.log("-- page console --"); for (const l of logs.slice(-25)) console.log("  " + l); }
+    logs.length = 0;
+}
+
+let failed = 0;
+if (!SERVE) {
+    await load(scenario);
+    failed = await runSteps(scenario.steps || []);
+    pageConsole();
+} else {
+    const { createInterface } = await import("node:readline");
+    for await (const line of createInterface({ input: process.stdin })) {
+        if (!line.trim()) continue;
+        let n = 0;
+        try {
+            const batch = JSON.parse(line);
+            if (batch.out) { outdir = resolve(batch.out); mkdirSync(outdir, { recursive: true }); }
+            if (batch.base != null || batch.query != null) await load(batch);
+            n = await runSteps(batch.steps || [], batch.env || {});
+        } catch (e) {
+            n++;
+            console.log("STEP FAILED (the scenario)", e && e.message ? e.message : e);
         }
-        if (step.js) console.log("   js ->", JSON.stringify(await evaluate(step.js)));
-        if (step.shot) await shot(step.shot);
-    } catch (e) {
-        failed++;
-        console.log("STEP FAILED", JSON.stringify(step), "\n  ", e && e.message ? e.message : e);
+        pageConsole();
+        console.log("BATCH END " + n);
     }
 }
-if (logs.length) { console.log("-- page console --"); for (const l of logs.slice(-25)) console.log("  " + l); }
 // The default profile is this run's own and goes with it; a pinned one
 // (MOY_PROFILE) is the caller's to keep.
 // Closed as a person closes it, so what the page put in its storage is on
@@ -426,4 +596,5 @@ if (!process.env.MOY_PROFILE) {
 // Exit only once stdout has drained: process.exit() with a large write still
 // pending on a pipe drops its tail, and a `js ->` line holding a framebuffer
 // then reaches the reader cut off mid-string.
+took("close");
 process.stdout.write("", () => process.exit(failed ? 1 : 0));

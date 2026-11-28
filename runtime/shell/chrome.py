@@ -15,7 +15,7 @@ that file.
 Everything here is PURE: the MOY64 palette (NAMES/color), the responsive Layout /
 CodeLayout geometry (#39), the themeable top-bar IconSheet defaults (_ICON / _ICON_ART /
 _default_icon_sheet), and the small helpers (_in / _clamp_scroll / _cursor_delta /
-_ticks_* / _err_text / _from_ascii). Nothing touches a Workstation -- these are the
+_ticks_* / _err_text). Nothing touches a Workstation -- these are the
 functions/constants shared by console.py AND the surface modules (launcher_layer
 imports Layout; every surface gets NAMES and `ui.glyph` injected). console.py imports it
 all back and re-exports under the pre-extraction `console.X` names, so every caller +
@@ -29,7 +29,7 @@ bare-or-package fallback as those modules.
 """
 
 from editors_sheet import IconSheet
-from widgets import _Blit, _in, _err_text
+from widgets import rect_in as _in, _err_text
 
 # The toolkit's face: the display type's widths go through its text path.
 import ui_draw as _ui_draw
@@ -48,65 +48,6 @@ from layout_base import CLASSES as _LB_CLASSES, class_of as _lb_class_of, bar_ro
 from layout_base import sys_tile as _sys_tile, metric as _lb_metric, bars as _lb_bars
 from ticks import _ticks_ms, _ticks_us, _ticks_diff
 
-
-def _from_ascii(rows, mapping, transparent="."):
-    h = len(rows)
-    w = max(len(r) for r in rows) if rows else 0
-    pix = []
-    for y in range(h):
-        row = rows[y]
-        for x in range(w):
-            ch = row[x] if x < len(row) else transparent
-            pix.append(-1 if ch == transparent else (mapping[ch] & 63))
-    return _Blit(w, h, pix, -1)
-
-
-# Mouse-style pointer sprite (O=black outline, F=white fill), hotspot at top-left.
-CURSOR = _from_ascii([
-    "O.......", "OO......", "OFO.....", "OFFO....", "OFFFO...", "OFFFFO..",
-    "OFFFFFO.", "OFFFFFFO", "OFFFOOO.", "OFOOFO..", "OO..OFO.", "O...OFO.", "....OO..",
-], {"O": 0, "F": 7}, ".")
-
-
-
-def _arrow_sprite(cells, w, h):
-    """A double-headed arrow from its fill cells: white, outlined black on
-    every side and corner, so it reads on a pixel of any colour."""
-    fill = set(cells)
-    pix = []
-    for y in range(h):
-        for x in range(w):
-            if (x, y) in fill:
-                pix.append(7)
-            elif any((x + i, y + j) in fill for i in (-1, 0, 1) for j in (-1, 0, 1)):
-                pix.append(0)
-            else:
-                pix.append(-1)
-    return _Blit(w, h, pix, -1)
-
-
-def _resize_cursors():
-    n = 13
-    m = n // 2
-    e = n - 2                        # the far tip's row and column
-    ew = [(x, m) for x in range(1, n - 1)]
-    for d in range(4):               # a solid head at each end
-        for j in range(-d, d + 1):
-            ew += [(1 + d, m + j), (e - d, m + j)]
-    ns = [(y, x) for x, y in ew]
-    nwse = [(i, i) for i in range(1, n - 1)]
-    for x in range(1, n - 1):
-        for y in range(1, n - 1):
-            if x + y <= 6 or x + y >= 2 * e - 4:
-                nwse.append((x, y))
-    nesw = [(n - 1 - x, y) for x, y in nwse]
-    return {k: _arrow_sprite(c, n, n)
-            for k, c in (("ew", ew), ("ns", ns), ("nwse", nwse), ("nesw", nesw))}
-
-
-# The pointer over a window's resize zone (WindowedWM.cursor_shape), hotspot at
-# its centre.
-RESIZE_CURSORS = _resize_cursors()
 
 NAMES = {
     "black": 0, "dark_blue": 1, "dark_purple": 2, "dark_green": 3, "brown": 4,
@@ -165,8 +106,8 @@ _CURSOR_ACCEL = 2
 
 # (_BASE_W/_BASE_H -- the T-Deck's canvas, every layout's default size -- come
 # from the layout_base leaf above; console.py still imports them back from here.)
-# (The letterbox/bezel fill _VIEWPORT_BEZEL (#39) moved to wm.py with the viewport
-# composite it belongs to -- FullscreenStackWM.composite_game is its only user.)
+# (The letterbox's colour, `bezel`, lives in wm.py with the viewport composite
+# it belongs to.)
 
 # The tap-target floor (#203): the smallest a bar icon may be ON GLASS, whatever
 # the font scale. A CONFIGURATION number, not a measurement -- deliberately under
@@ -204,8 +145,11 @@ def chrome_scale_floor(w, h, diagonal_in=None):
                    tab ladder or the launcher's verbs. The board.toml says what
                    would have to change before it is worth re-proposing.
       Browser      its two arrangements are those boards': the desk declares
-                   the P4's 7.0" (`web_boot.DESK_DIAGONAL_IN`), the 320x240
-                   handheld declares none, as the T-Deck.
+                   the P4's glass at the P4's density
+                   (`layout_base.desk_diagonal_in`); a glass below the
+                   desk's room, the 320x240 handheld's among them, declares
+                   none, as the T-Deck. The host simulator's desk
+                   declares the same.
 
     A floor of 3 is not reachable by any panel in the lineup; a board that
     started answering 3 is a red test in tests/test_board_toml.py."""
@@ -268,6 +212,14 @@ def text_scale_floor(w, h, diagonal_in, ascent):
         n += 1
     return max(1, n)
 
+
+
+def _bar_pack():
+    """The bars' packing: the bar page's (`bar_engine.pack`, which answers
+    `shell_layout.pack`'s for a bar the page does not place), on either
+    engine, as the page draws on either."""
+    import bar_engine
+    return bar_engine.pack
 
 class Layout(LayoutBase):
     """Responsive desktop-shell geometry (#39): the status strip, cart icon grid,
@@ -383,7 +335,7 @@ class Layout(LayoutBase):
                         if _ui_draw.font_v2(_ui_draw.font()[0]) else 5 * self.font_w)
         sys_len = _sys_tile(self.status_h)[2]
         of = _lb_bars()
-        self.bars = _shell_layout.pack(self.w, self.h, self.status_h, cs, fs,
+        self.bars = _bar_pack()(self.w, self.h, self.status_h, cs, fs,
                                        self.clock_w, _bar_text_w, of=of, sys_len=sys_len)
         self._pack_of = (of, cs, fs, sys_len)
         # {where: the packing its bar takes}, the bar layer's to fill
@@ -467,7 +419,7 @@ class Layout(LayoutBase):
         not (an app's status item came or went, `shell_layout.ITEMS`): the
         cells, the surfaces' rooms and the named rects."""
         of, cs, fs, sys_len = self._pack_of
-        self.bars = _shell_layout.pack(self.w, self.h, self.status_h, cs, fs, self.clock_w,
+        self.bars = _bar_pack()(self.w, self.h, self.status_h, cs, fs, self.clock_w,
                                        _bar_text_w, of=of, sys_len=sys_len)
         self.room = {}
         self.batt_btn = self._cell("battery")
@@ -479,7 +431,7 @@ class Layout(LayoutBase):
         the flex widgets' (`BarLayer._make_room`): the same bars in force,
         glass and scales, so every other cell is where `bars` has it."""
         of, cs, fs, sys_len = self._pack_of
-        return _shell_layout.pack(self.w, self.h, self.status_h, cs, fs, self.clock_w,
+        return _bar_pack()(self.w, self.h, self.status_h, cs, fs, self.clock_w,
                                   _bar_text_w, of=_shell_layout.without(of, names),
                                   sys_len=sys_len)
 
@@ -1075,9 +1027,10 @@ class Live:
     the same block, and `buttons` its button leaves as `ui.use_buttons`
     installs them: (app or None, kind, leaves), a paint fill its first stop's
     colour, every colour placed; `fixed` the colours no theme changes
-    (FIXED), placed in the block too."""
+    (FIXED), placed in the block too; `tones` each content role as the
+    "#RRGGBB" text a page's `tone=` takes."""
 
-    __slots__ = ("tokens", "content", "near", "block", "used", "look", "buttons", "fixed")
+    __slots__ = ("tokens", "content", "tones", "near", "block", "used", "look", "buttons", "fixed")
 
 
 # The colours no theme changes (docs/media/look_2026-10/DESIGN.md, Components:
@@ -1145,7 +1098,7 @@ def live_colors(name, variant=DEFAULT_VARIANT):
     toks = _ui_draw._C.tokens()
     roles = _ui_draw._C.theme_roles()
     rec = Live()
-    rec.tokens, rec.content, near_tok = {}, {}, {}
+    rec.tokens, rec.content, rec.tones, near_tok = {}, {}, {}, {}
     for i in range(len(roles)):
         v = placed[i]
         if i < len(toks):
@@ -1154,6 +1107,8 @@ def live_colors(name, variant=DEFAULT_VARIANT):
             near_tok[roles[i]] = bool(v) if flag else near[i]
         else:
             rec.content[roles[i]] = v
+            if row[i] >= 0:
+                rec.tones[roles[i]] = "#%06x" % (row[i] & 0xffffff)
     rec.near = near_tok
     lv = list(leaves)
     for k, i in enumerate(at):

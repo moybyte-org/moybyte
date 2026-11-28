@@ -49,15 +49,25 @@ moybyte_patch_native_code_free
 moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the Zero runs no program on a task of its
 #    own, so its FatFS stays the port's, unlocked (the XIAO's reason).
+# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
+moybyte_patch_fatfs_close
 moybyte_patch_import_cache
 # machine.PWM takes its LEDC channels and timers from the kernel's book: every
 # board that links moy_kernel takes it.
 moybyte_patch_pwm_ledc_book
+# Improv's setup over the USB-Serial/JTAG console, and the console taking what
+# a host sent while the board booted (the XIAO's reasons).
+moybyte_patch_usj_rx_init
+moybyte_patch_usj_improv
 # The split heap's growth keeps MOYBYTE_GC_SPLIT_RESERVE (mpconfigboard.h) of
 # the internal heap outside the Python heap. With no PSRAM that heap is also
 # WiFi's, lwIP's and the native tier's, and stock growth takes it to the last
 # byte: a C3 Zero in setup mode measured 17 KB left for them.
 moybyte_patch_gc_split_reserve
+# A TCP connection's control block is a slot made with the image: made at
+# its SYN, it sat for the connection's life and 2 MSL after wherever a
+# session's work had left this one heap, splitting its free run.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_thread_state_tls -- measured on the P4s for an Editor
 #    frame; this board has no frame (the XIAO's reason).
@@ -78,7 +88,10 @@ moybyte_patch_gc_split_reserve
 #    the C3 has no USB OTG for TinyUSB at all.
 # DECLINED moybyte_patch_psram_retune -- the S3's MSPI timing for PSRAM; no PSRAM.
 # DECLINED moybyte_patch_gc_grow_step -- a console's canvas and layers sharing
-#    PSRAM with the heap; headless and without PSRAM.
+#    PSRAM with the heap; headless and without PSRAM. Tried at 16 KB steps
+#    (2026-11-24) and not taken: a heap grown that slowly met
+#    MOYBYTE_GC_SPLIT_RESERVE before it held the boot's release fetch, which
+#    raised MemoryError.
 # DECLINED moybyte_patch_p4_dsi_underrun -- an ESP32-P4 silicon patch.
 # DECLINED moybyte_patch_p4_ppa_srm_mb_order -- an ESP32-P4 silicon patch.
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
@@ -93,8 +106,6 @@ moybyte_patch_gc_split_reserve
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the
 #    XIAO's reason).
 # DECLINED moybyte_patch_sdcard_runs -- no card.
-# DECLINED moybyte_patch_usj_rx_init -- nothing writes to a Zero while it boots
-#    (the XIAO's reason).
 # DECLINED moybyte_patch_stdin_ring -- USB-Serial/JTAG backpressures (the XIAO's
 #    reason).
 

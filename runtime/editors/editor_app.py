@@ -2,10 +2,10 @@
 #   EditorApp            the authoring app: a project across a tab ladder
 #   EditorApp.set_tab    switch tab, building its editor
 #   EditorApp.leave      PLAY: leave the tab, committing it
-#   EditorApp.draw_zone  the tab ladder, UNDO/REDO and PLAY
-#   EditorApp.zone_tap   hit-test the ladder and dispatch
+#   EditorApp.bar_zone   the head row lent to the bar: tabs or workspaces, UNDO/REDO, PLAY
+#   EditorApp._activate_zone_tab  what a cell of the head row asks
 #   EditorApp.save_tab   route one tab's commit to its owner
-#   EditorApp.open_theme  the theme mode: a theme package's Config and Sprites
+#   EditorApp.open_theme  the theme mode: a theme package's Config
 """The EDITOR app (Stage 3 of docs/history/shell_ux_technical_plan_v1.md).
 
 `EditorApp` is the console's authoring app: ONE app, opened on a `Project`, whose
@@ -48,21 +48,14 @@ tab's first build, so the shell's start does not load the paint/map cores.
 """
 
 from editors_code import CodeEditor
-from bar_layer import _BAR_ICON, glyph as _bar_glyph
-from code_layer import _CODE_INSET
+from bar_layer import ZoneLook
 
 
-# The Editor's lent left zone (Stage 4 of docs/history/shell_ux_technical_plan_v1.md, #46
-# zoned bar): the tab ladder + UNDO/REDO + PLAY, in the spec Section 6 order
-# (Config -> Blocks -> Code -> Sprites -> Map -> Scene -> Music -> UNDO -> REDO ->
-# PLAY), rendered as icons inside the rect the bar lends it. Each entry is
-# (tab_name_or_None_or_ACTION, icon_kind); `tab_name` is what EditorApp.tab equals
-# when that icon's destination is showing (so draw_zone can highlight it).
-# UNDO/REDO (_ZONE_UNDO/_ZONE_REDO -> ws.history.undo()/redo(), #88) are ACTIONS, not
-# destinations, so they're never highlighted; so is PLAY (None). There is no way to
-# another project on the bar: the Editor's X backs out one level, to wherever it
-# was opened from -- the home's Make tab is the one projects list
-# (docs/theme_and_shell_2026-11.md §8.10).
+# The Editor's head row -- the tabs (on the desk, the workspaces), UNDO, REDO
+# and PLAY -- is a `uitree` page (runtime/editors/editor_ui.py) lent to the
+# shell's bar, which the bar's zone replays (`EditorApp.bar_zone`); its actions
+# land here in `_activate_zone_tab` as these sentinels, a tab's name or a
+# workspace's "ws:KEY".
 #
 # SAVE is GONE (#111, owner decision 2026-07-21): autosave is the only model now --
 # an idle-typing debounce commits mid-edit, and every hard exit (PLAY, a
@@ -73,74 +66,21 @@ from code_layer import _CODE_INSET
 # that paints the destination pays, and every hard exit pays the debt first. See
 # set_tab/leave below and the exit-path call sites in console.py/wm_windowed.py.
 #
-# The narrow bar's rule, one for every theme and mode: two groups, the tabs
-# (where am I) and the actions (undo, redo, Play), parted by a group gap of at
-# least _GROUP_GAP with a hairline in it (owner, 2026-10-19, D-02). The icons
-# in a group share what the zone has left out as gaps of up to _LADDER_GAP
-# each, so they never abut; the group gap takes the rest, up to _GROUP_MAX.
-# The open tab carries its name only where the whole ladder holds it at the
-# full gap -- the name goes before the icons squeeze. On the T-Deck's 320px
-# (10 icons, the open one widened by the tab's pad, in a ~191px zone) that
-# is icon-only with 2px gaps and a 9px group gap. Each icon is the font
-# scale's, centred in a square as tall as the band: under the tap floor
-# (#203) that square is the tap target, and no shipped bar drops an item --
-# where the zone is narrower than the whole ladder at its least gaps
-# (`zone_need`), the bar gives it its status widgets' room
-# (`BarLayer._make_room`; owner, 2026-10-20: the Guition S3's Editor shows
-# every item).
-_ZONE_UNDO = "\x00undo"          # sentinel: UNDO icon -> ws.history.undo() (#88)
-_ZONE_REDO = "\x00redo"          # sentinel: REDO icon -> ws.history.redo() (#88)
+_ZONE_UNDO = "\x00undo"          # sentinel: UNDO -> ws.history.undo() (#88)
+_ZONE_REDO = "\x00redo"          # sentinel: REDO -> ws.history.redo() (#88)
 _ZONE_STOP = "\x00stop"          # sentinel: Stop, while a playtest runs (D-23)
 _ZONE_RESTART = "\x00restart"    # sentinel: Restart, beside it
-_ZONE_TABS = (
-    ("cards", "edit"),
-    ("blocks", "blocks"),
-    ("code", "code"),
-    ("paint", "paint"),
-    ("map", "map"),
-    ("scene", "scene"),     # placed-actor placement editor (#85 Stage 2)
-    ("music", "music"),
-    (_ZONE_UNDO, "undo"),   # -> ws.history.undo() (#88), dimmed with nothing to undo
-    (_ZONE_REDO, "redo"),   # -> ws.history.redo() (#88), dimmed with nothing to redo
-    (None, "run"),          # PLAY
-)
 _OPENS = ("cards", "blocks", "code", "paint", "map", "scene", "music")   # the tabs
-_LADDER_GAP = 4                 # the narrow bar's widest gap between icons, at fs 1
-_GROUP_GAP = 8                  # ...the least gap between the tabs and the actions
-_GROUP_MAX = 12                 # ...and the most
-_ZONE_TAIL = 6                  # ...and its room after Play: with the bar's gap, Play's
-                                # ink stands 10 px clear of the status icons (R4-26)
-_PILL_CLEAR = 8                 # the labelled ladder: open pill to the next tab's icon, at fs 1
-_PILL_PAD = 9                   # ...the most each pill grows on either side, room given
-_HIST_LEAD = 12                 # ...the last tab to undo
-_HIST_GAP = 8                   # ...undo to redo
-_PLAY_SLOT = 170                # the desk Editor's Play slot, Play or Restart and Stop
 
 # The tabs save_tab() can route a commit to -- and the only ones commit_later
-# will owe -- derived from the ladder rather than listed a second time. The
-# sentinels (UNDO/REDO) and PLAY (None) are actions; the theme mode's two tabs
-# commit through their ThemeDoc (runtime/editors/theme_editor.py), so they are not
-# tabs here either.
-COMMIT_TABS = tuple(t for t, _g in _ZONE_TABS
-                    if isinstance(t, str) and not t.startswith("\x00"))
-
-# The SHELF-density zone (visual identity v1 Phase 3, the Studio mockup): the seven
-# tabs as LABELED chips (icon + name) via ui.tab_row, PLAY a labeled button on the
-# right (SAVE dropped, #111). The 320x240 baseline keeps the icon ladder above.
-_TAB_CHIPS = (
-    ("cards", "Config", "edit"),
-    ("blocks", "Blocks", "blocks"),
-    ("code", "Code", "code"),
-    ("paint", "Sprites", "paint"),
-    ("map", "Map", "map"),
-    ("scene", "Scene", "scene"),
-    ("music", "Music", "music"),
-)
-
-# The slot of a theme's icon set (runtime/toolkit/iconsets.py) a ladder icon draws
-# where it differs from the IconSheet's kind: the sliders for Config (the gear
-# is Settings', owner 2026-10-19) and the face for Sprites.
-_SET_KIND = {"edit": "sliders", "paint": "sprite", "run": "play"}
+# will owe. The theme mode's tab commits through its ThemeDoc
+# (runtime/editors/theme_editor.py), so it is not a tab here.
+COMMIT_TABS = _OPENS
+# Every item the head row lends the bar on a handheld (editor_ui.py), as
+# (`_activate_zone_tab`'s name, its icon): the tabs, undo, redo and Play.
+ZONE_ITEMS = (("cards", "edit"), ("blocks", "blocks"), ("code", "code"), ("paint", "paint"),
+              ("map", "map"), ("scene", "scene"), ("music", "music"),
+              (_ZONE_UNDO, "undo"), (_ZONE_REDO, "redo"), (None, "run"))
 
 # The `ws` attribute holding each tab's layout owner -- the object whose
 # `relayout(w, h, fs, cs)` rebuilds that tab's geometry from the live canvas
@@ -155,7 +95,6 @@ _TAB_LAYOUT_UI = {
     "scene": "scene_ui",
     "music": "music_ui",
     "theme_config": "theme_config_layer",
-    "theme_sprites": "theme_sprites_layer",
 }
 # The tabs whose file a tier's run is never handed, by tier (`_tier`): an
 # edit there is one Play ignores, so the Editor offers none of them
@@ -175,8 +114,8 @@ def _tier(cart):
     return cart.get("runtime") or "python"
 
 
-# The theme mode's tabs (runtime/editors/theme_editor.py's TAB_CONFIG, TAB_SPRITES).
-THEME_TABS = ("theme_config", "theme_sprites")
+# The theme mode's tab (runtime/editors/theme_editor.py's TAB_CONFIG).
+THEME_TABS = ("theme_config",)
 
 
 def _te():
@@ -186,10 +125,15 @@ def _te():
 
 from editor_panes import WORKSPACES as _WORKSPACES, HOME_TAB as _HOME_TAB
 import moy_carts as _carts
-import iconsets as _iconsets
-import ui as _ui
 import ui_draw as _ui_draw
-_in = _ui.rect_in   # one hit-test (ui.rect_in)
+
+
+class _HeadDamage:
+    def __init__(self, ws):
+        self.ws = ws
+
+    def all(self):
+        self.ws.mark_dirty()
 
 
 class EditorApp:
@@ -202,7 +146,6 @@ class EditorApp:
     def __init__(self, ws, names=None):
         self.ws = ws
         self._NAMES = names
-        self._row_memo = None         # (inputs, the desk row's layout)
         self.project = None           # the open cart's workspace (set by open())
         # Stage 4 (#46 zoned bar): bumped whenever the active tab ACTUALLY changes --
         # the ONLY thing that varies in the Editor's lent left zone (which icon is
@@ -236,7 +179,7 @@ class EditorApp:
         self.zone_opened = False
         self.tab = "cards"            # active view -- ws.menu_view projects onto this:
                                       # "cards" | "code" | "paint" | "map" | "blocks"
-                                      # | "music" | "theme_config" | "theme_sprites"
+                                      # | "music" | "theme_config"
 
     # -- the active tab (a self-defending property, Stage 4 review fix) -----------
     #
@@ -333,7 +276,7 @@ class EditorApp:
 
     def open_theme(self, doc, back):
         """Open the Editor on a theme package (`doc`, a ThemeDoc) in place of
-        a cart: its Config tab, then Sprites, nothing a cart has. A cart's tab
+        a cart: its Config tab, nothing a cart has. A cart's tab
         the Editor held is written first. Done returns to `back`, the
         back-stack kind Edit theme… was opened from."""
         ws = self.ws
@@ -355,15 +298,12 @@ class EditorApp:
         self.theme_tab("theme_config")
 
     def theme_tab(self, tab):
-        """The theme mode's tab `tab` shown: the one left saves softly (a
-        switch is no exit), the keyboard in text mode for Config."""
+        """The theme mode's tab `tab` shown, the keyboard in text mode."""
         ws = self.ws
         doc = self.theme
         if doc is None:
             return
         ws.mark_dirty()
-        if tab != self.tab and self.tab in THEME_TABS:
-            doc.save_tab(self.tab, soft=True)
         self.tab = tab
         self.build_tab(tab)
         desk = self._desk()
@@ -374,7 +314,7 @@ class EditorApp:
         ws.bar_layer.invalidate()
 
     def close_theme(self):
-        """Done (the bar's ‹, K, Esc, B): the theme's tabs written, the Editor
+        """Done (the bar's ‹, K, Esc, B): the theme written, the Editor
         back to where Edit theme… was opened from."""
         if self.theme is None:
             return
@@ -388,7 +328,7 @@ class EditorApp:
             ws.wm.goto(ws.wm.root_kind())
 
     def _drop_theme(self):
-        """Leave the theme mode where it is open: its tabs hard-committed, the
+        """Leave the theme mode where it is open: its text hard-committed, the
         Editor's buffer and tab its own again."""
         doc = self.theme
         if doc is None:
@@ -479,7 +419,7 @@ class EditorApp:
         every pane it shows)."""
         ws = self.ws
         if view in THEME_TABS:
-            if self.theme is not None and view == "theme_config":
+            if self.theme is not None:
                 ws.editor = self.theme.ed
             return
         if view == "code":
@@ -627,450 +567,6 @@ class EditorApp:
             self.zone_gen += 1
         ws.spine.play(self)     # PLAY: run the cart, caller = the Editor (Stage 3b)
 
-    # -- the lent left zone (Stage 4, #46 zoned bar) --------------------------
-    #
-    # The Editor's tab ladder + UNDO/REDO + PLAY, shown on EVERY tab: the "menu"
-    # strip over each tab's page (the frame's `bar_layer.STRIP_OF`, or the tab's
-    # own call where `STRIP_SELF` names it), + ws.bar_layer.handle_bar_tap("menu",
-    # ...) from handle_pointer, so the bar is identical across the Editor tabs and each
-    # tab's own RUN/SAVE/CLOSE chrome was dissolved into it -- SAVE itself is GONE
-    # now (#111): every hard exit calls save_current() automatically and a tab
-    # switch owes its commit to the next frame (see set_tab/leave above), so
-    # there is no tap-driven affordance left to draw here.
-
-    def draw_zone(self, cv, rect):
-        """Draw the tab ladder + UNDO/REDO + PLAY inside the rect the bar lent us,
-        highlighting the active tab. `cv` may be the bar's offscreen cache strip
-        (#43) -- this draws the SAME pixels either way, which is what makes the
-        cached strip pixel-identical to a direct render.
-
-        The icon side + stride derive from the lent rect's HEIGHT (16*fs -- the
-        bar hands over an icon-high rect), so the ladder scales with the system
-        font (#39): at fs=1 this is byte-identical to the frozen 16px/0-gap
-        constants, at fs=2+ the icons no longer overlap. UNDO/REDO (#88) each
-        query ws.history.can_undo()/can_redo() -- an SD-backed journal read, but one
-        that only runs HERE, inside a cache-miss re-render (never per-frame)."""
-        ws = self.ws
-        th = ws.theme_colors
-        sets = ws.icon_spec() is not None
-        desk = self._desk()
-        if self.theme is not None:
-            if desk is not None:
-                _te().draw_row(self, cv, rect)
-            else:
-                _te().draw_zone(self, cv, rect)
-            return
-        if desk is not None:
-            self._draw_row(cv, th, rect, desk, sets)
-            return
-        if not self._compact(rect):
-            # SHELF density (visual identity v1 Phase 3): labeled tabs + a labeled
-            # PLAY button -- the Studio mockup's tab row, on the zoned bar (SAVE
-            # dropped, #111). Under a theme's icon set the tabs take its icons
-            # and Play is its bare glyph and label in `value`.
-            tabs_area, play_r = self._zone_parts(rect)
-            band_ink = th["ink"] if ws.bar_layer.zone_band_light("menu") else None
-            chips = self._chips()
-            draw = None
-            rects = self._shelf_rects(tabs_area)
-            if sets:
-                # The open tab's icon takes the ink its name takes on the
-                # current mark (Moy's `current.ink`), the rest the chrome's.
-                open_kind = next((k for t, _l, k in chips if t == self.tab), None)
-                draw = self._set_icon(cv, open_kind=open_kind,
-                                      open_ink=_ui_draw.current_ink(cv, th),
-                                      lead=bool(rects) and rects[0][2])
-            icon_for = getattr(ws, "icon_image_keyed", None)
-            extra = self._shelf_layout(tabs_area)[1]
-            for (tid, label, kind), (_t, r, labels_on) in zip(chips, rects):
-                _ui_draw.tab(cv, th, r, tid == self.tab, label, labels_on, band_ink,
-                             icon_for(kind) if icon_for is not None else None,
-                             icon_draw=draw, kind=kind, pad=extra)
-            hist = self._history_rects(rects)
-            if hist is not None:
-                (ux, uy, ic, _h), (rx, ry, _w, _h2) = hist
-                self._draw_history_icon(cv, "undo", ux, uy, ic, ws.history.can_undo())
-                self._draw_history_icon(cv, "redo", rx, ry, ic, ws.history.can_redo())
-            if self.playing():
-                restart_r, stop_r = self._run_rects(play_r)
-                self._bare_action(cv, restart_r, "Restart", "rotate")
-                self._bare_action(cv, stop_r, "Stop", None)
-            elif sets:
-                self._bare_play(cv, play_r)
-            else:
-                _ui_draw.button(cv, th, play_r, "PLAY", kind="primary", glyph="run",
-                           glyph_draw=_bar_glyph)
-            return
-        # The narrow bar (the Studio's T-Deck mockup): one icon a tab, the open
-        # one on the bar's current mark with its name where the bar has the
-        # room, then UNDO, REDO and PLAY.
-        label = self._open_label(rect)
-        rects = self._ladder_rects(rect)
-        cut = self._group_cut(rects)
-        if cut:
-            # The hairline between the groups, in the middle of their gap.
-            a, b = rects[cut - 1][2], rects[cut][2]
-            fs = self._zone_scale()
-            cv.rect((a[0] + a[2] + b[0]) // 2, b[1] + 3 * fs, fs, b[3] - 6 * fs,
-                    th["border"])
-        box = _BAR_ICON * self._zone_scale()
-        for tab, glyph, r in rects:
-            x, y0, w, ic = r
-            ink = None
-            if tab is not None and tab == self.tab:
-                ink = self._open_mark(cv, r)
-                if label:
-                    _ui_draw.tab(cv, th, r, False, label, True,
-                                 th["chrome_ink"] if ink is None else ink,
-                                 ws.icon_image_keyed(glyph),
-                                 icon_draw=self._set_icon(cv, ink) if sets else None,
-                                 kind=glyph)
-                    continue
-            # the icon centred in its cell, which is the tap target's square
-            x += (w - box) // 2
-            y = y0 + (ic - box) // 2
-            if tab == _ZONE_UNDO:
-                self._draw_history_icon(cv, glyph, x, y, box, ws.history.can_undo())
-            elif tab == _ZONE_REDO:
-                self._draw_history_icon(cv, glyph, x, y, box, ws.history.can_redo())
-            elif tab is None and sets:
-                # Play: the set's bare glyph in `value` (DESIGN.md, Play)
-                self._draw_play(cv, (x, y, box, box), th["value"])
-            else:
-                ws.icon(_SET_KIND.get(glyph, glyph) if sets else glyph, x, y, cv,
-                         ink=ink)
-
-    # -- the desk Editor's row (EDITOR_LAYOUT.md's frame) ---------------------
-
-    def _row_layout(self, rect, desk):
-        """The app's row while the desk Editor shows workspaces: the cart's
-        workspaces from the left, labelled, or icons with the current one
-        labelled where the row is short; undo and redo at a fixed place, a
-        hairline, then the Play slot, which never changes width.
-        ([(id, label, kind, rect, labelled)], undo rect, redo rect,
-        hairline x, Play slot). Kept for its inputs: the rect, the scale, the
-        workspace shown and the look (its fonts and metrics measure the
-        labels)."""
-        fs = self._zone_scale()
-        key = (tuple(rect), fs, desk.key, self.ws.look.look_gen,
-               tuple([w[0] for w in self.workspaces()]))
-        got = self._row_memo
-        if got is not None and got[0] == key:
-            return got[1]
-        out = self._row_layout_of(rect, desk, fs)
-        self._row_memo = (key, out)
-        return out
-
-    def _row_layout_of(self, rect, desk, fs):
-        x, y, w, h = rect
-        play_r = (x + w - _PLAY_SLOT * fs, y, _PLAY_SLOT * fs, h)
-        ic = _BAR_ICON * fs
-        cell = max(ic, min(h, 32 * fs))
-        line = play_r[0] - 6 * fs
-        redo_r = (line - 6 * fs - cell, y + (h - cell) // 2, cell, cell)
-        undo_r = (redo_r[0] - cell, redo_r[1], cell, cell)
-        area = (x, y, max(0, undo_r[0] - 12 * fs - x), h)
-        cur = "ws:" + desk.key
-        items = [("ws:" + k, label, kind) for k, label, kind in self.workspaces()]
-        got = _ui_draw.tab_row_rects(area, [(t, l) for t, l, _k in items], fs, 8 * fs)
-        out = []
-        if len(got) == len(items) and got[0][2]:
-            for (t, label, kind), (_t, r, _on) in zip(items, got):
-                out.append((t, label, kind, r, True))
-            return out, undo_r, redo_r, line, play_r
-        pad = _ui_draw.metrics("tab")[_ui_draw.TAB_PAD] * fs
-        xx = x
-        for t, label, kind in items:
-            lw = 0
-            if t == cur:
-                one = _ui_draw.tab_row_rects(area, [(t, label)], fs)
-                if one and one[0][2]:
-                    lw = one[0][1][2]
-            cw = lw or ic + 2 * pad
-            if xx + cw > area[0] + area[2]:
-                break
-            out.append((t, label, kind, (xx, y, cw, h), bool(lw)))
-            xx += cw + 4 * fs
-        return out, undo_r, redo_r, line, play_r
-
-    def _draw_row(self, cv, th, rect, desk, sets):
-        ws = self.ws
-        tabs, undo_r, redo_r, line, play_r = self._row_layout(rect, desk)
-        cur = "ws:" + desk.key
-        band_ink = th["ink"] if ws.bar_layer.zone_band_light("menu") else None
-        draw = None
-        if sets:
-            kind = next((k for t, _l, k, _r, _o in tabs if t == cur), None)
-            draw = self._set_icon(cv, open_kind=kind,
-                                  open_ink=_ui_draw.current_ink(cv, th), lead=True)
-        icon_for = getattr(ws, "icon_image_keyed", None)
-        for t, label, kind, r, on in tabs:
-            _ui_draw.tab(cv, th, r, t == cur, label, on, band_ink,
-                         icon_for(kind) if icon_for is not None else None,
-                         icon_draw=draw, kind=kind)
-        ic = _BAR_ICON * self._zone_scale()
-        can_u, can_r = ws.history.can_both()
-        for glyph, r, can in (("undo", undo_r, can_u), ("redo", redo_r, can_r)):
-            self._draw_history_icon(cv, glyph, r[0] + (r[2] - ic) // 2,
-                                    r[1] + (r[3] - ic) // 2, ic, can)
-        fs = self._zone_scale()
-        cv.rect(line, rect[1] + 8 * fs, fs, rect[3] - 16 * fs, th["border"])
-        if self.playing():
-            restart_r, stop_r = self._run_rects(play_r)
-            self._bare_action(cv, restart_r, "Restart", "rotate")
-            if self.restart_owed:
-                d = 6 * fs
-                cv.rrect(restart_r[0] + 10 * fs, restart_r[1] + 8 * fs, d, d, d // 2,
-                         th["value"])
-            self._bare_action(cv, stop_r, "Stop", None)
-        elif sets:
-            self._bare_play(cv, play_r)
-        else:
-            _ui_draw.button(cv, th, play_r, "PLAY", kind="primary", glyph="run",
-                            glyph_draw=_bar_glyph)
-
-    def _row_tap(self, px, py, rect, desk):
-        tabs, undo_r, redo_r, _line, play_r = self._row_layout(rect, desk)
-        if _in(px, py, play_r):
-            if self.playing():
-                restart_r, _stop = self._run_rects(play_r)
-                return self._activate_zone_tab(
-                    _ZONE_RESTART if _in(px, py, restart_r) else _ZONE_STOP)
-            return self._activate_zone_tab(None)
-        for t, _l, _k, r, _on in tabs:
-            if _in(px, py, r):
-                return self._activate_zone_tab(t)
-        if _in(px, py, undo_r):
-            return self._activate_zone_tab(_ZONE_UNDO)
-        if _in(px, py, redo_r):
-            return self._activate_zone_tab(_ZONE_REDO)
-        return False
-
-    def _open_mark(self, cv, r):
-        """The open tab's mark on the narrow bar, the home's bar tabs' own: the
-        theme's current mark as a pill. The ink its icon and name take, None
-        for the chrome ink."""
-        fs = self._zone_scale()
-        return _ui_draw.current(cv, self.ws.theme_colors, r, r=5 * fs, fs=fs)
-
-    def _set_icon(self, cv, ink=None, open_kind=None, open_ink=None, lead=False):
-        """A tab's icon_draw: the theme's icon set's slot for a ladder kind,
-        in `ink` (default the chrome ink), and the open tab's kind
-        `open_kind` in `open_ink` where the current mark gives one. `lead`
-        (a labelled chip, whose icon leads its name) moves the icon left by
-        the blank columns before its ink, so the ink starts at the chip's
-        pad as the name ends at it, and the pill's two pads match."""
-        ws = self.ws
-        if ink is None:
-            ink = ws.theme_colors["chrome_ink"]
-        spec = ws.icon_spec() if lead else None
-
-        def draw(kind, r):
-            c = open_ink if open_ink is not None and kind == open_kind else ink
-            slot = _SET_KIND.get(kind, kind)
-            span = _iconsets.ink_span(slot, r[2], r[3], spec) if spec is not None else None
-            if span is not None:
-                r = (r[0] - span[0], r[1], r[2], r[3])
-            return ws.draw_icon(slot, r, c, cv)
-        return draw
-
-    def _draw_play(self, cv, rect, ink):
-        """Play, the set's bare glyph, in a stroke as heavy as the tab
-        icons': a smooth set's 16 px mask draws the triangle's 2-unit stroke
-        1.33 px wide, whose diagonals antialias to a grey the tab icons'
-        verticals do not (Contrast's disabled ink is a grey), so below the
-        20 px mask it draws twice, a column apart -- a 2 px stroke (design
-        review R3-26)."""
-        ws = self.ws
-        if not ws.draw_icon("play", rect, ink, cv):
-            return False
-        spec = ws.icon_spec()
-        if spec is not None and spec[0] == "smooth" \
-                and min(rect[2], rect[3]) < _iconsets.SIZES[1]:
-            ws.draw_icon("play", (rect[0] + 1, rect[1], rect[2], rect[3]), ink, cv)
-        return True
-
-    def _bare_play(self, cv, r):
-        """The shelf's Play under a theme's icon set: the set's glyph and the
-        word, in `value`, on the band with no plate, at the right of `r`
-        (the zone's right end, D-03.3)."""
-        ws = self.ws
-        ink = ws.theme_colors["value"]
-        fs = self._zone_scale()
-        box = _BAR_ICON * fs
-        gap = 4 * fs
-        tw = _ui_draw.print_width("Play", fs)
-        x = r[0] + r[2] - box - gap - tw - 4 * fs
-        self._draw_play(cv, (x, r[1] + (r[3] - box) // 2, box, box), ink)
-        line = _ui_draw.font("ui")[2] * fs
-        cv.print("Play", x + box + gap, r[1] + (r[3] - line) // 2, ink, 1)
-
-    def _run_rects(self, play_r):
-        """Restart's and Stop's rects in Play's place while a playtest runs,
-        Stop at the zone's right end."""
-        w = play_r[2] // 2
-        return ((play_r[0], play_r[1], w, play_r[3]),
-                (play_r[0] + w, play_r[1], play_r[2] - w, play_r[3]))
-
-    def _bare_action(self, cv, r, word, slot):
-        """Restart or Stop on the shelf, as Play is drawn: the glyph and the
-        word in `value` with no plate, at the right of `r`. Stop's glyph is a
-        square, ■ (no set draws one)."""
-        ws = self.ws
-        ink = ws.theme_colors["value"]
-        fs = self._zone_scale()
-        box = _BAR_ICON * fs
-        gap = 4 * fs
-        tw = _ui_draw.print_width(word, fs)
-        x = r[0] + r[2] - box - gap - tw - 4 * fs
-        y = r[1] + (r[3] - box) // 2
-        if slot is None:
-            m = 4 * fs
-            cv.rect(x + m, y + m, box - 2 * m, box - 2 * m, ink)
-        elif not ws.draw_icon(slot, (x, y, box, box), ink, cv):
-            _bar_glyph(slot, (x, y, box, box), ink, cv)
-        line = _ui_draw.font("ui")[2] * fs
-        cv.print(word, x + box + gap, r[1] + (r[3] - line) // 2, ink, 1)
-
-    def _compact(self, rect):
-        """Whether the zone takes the narrow bar: the labeled row drops a tab,
-        or holds one in a chip narrower than the band is tall -- the square
-        the bar's chrome scale makes every tap target (#203), which the
-        narrow bar's cells are."""
-        tabs_area, _play = self._zone_parts(rect)
-        rects = self._shelf_rects(tabs_area)
-        if len(rects) < len(self._chips()):
-            return True
-        return any(r[2] < rect[3] for _t, r, _on in rects)
-
-    def zone_need(self, h):
-        """The narrowest zone, at band height `h`, whose narrow bar holds
-        the whole ladder (`_ZONE_TABS`, a cart's Code tab included) at the
-        least gaps: each icon in its band-high square, the open one widened
-        by the tab's pad, the least group gap and the tail. The bar gives a
-        zone this narrower than its status widgets' room
-        (`BarLayer._make_room`), so no shipped bar drops undo, redo or Play."""
-        if self.theme is not None:
-            return _te().zone_need(self, h)
-        ic = h if h > 0 else _BAR_ICON
-        fs = self._zone_scale()
-        pad = _ui_draw.metrics("tab")[_ui_draw.TAB_PAD] * fs
-        return len(_ZONE_TABS) * ic + 2 * pad + (_GROUP_GAP + _ZONE_TAIL) * fs
-
-    def _shelf_rects(self, tabs_area):
-        """The labelled ladder's chips, [(tab, rect, labels_on)]
-        (`_shelf_layout`; the draw and the hit test share it)."""
-        return self._shelf_layout(tabs_area)[0]
-
-    def _shelf_layout(self, tabs_area):
-        """The labelled ladder's chips and the pad each pill grew by:
-        `ui_draw.tab_row_rects` over `_chips`, spaced so the open tab's pill
-        ends _PILL_CLEAR before the next tab's icon, then each pill grown
-        alike on both sides by the room the row leaves, up to _PILL_PAD (the
-        mockup's padded tabs, D-03.3), the gaps kept."""
-        fs = self._zone_scale()
-        pad = _ui_draw.metrics("tab")[_ui_draw.TAB_PAD]
-        slim = [(tid, label) for tid, label, _ic in self._chips()]
-        gap = max(0, _PILL_CLEAR - pad) * fs
-        rects = _ui_draw.tab_row_rects(tabs_area, slim, fs, gap)
-        if len(rects) < len(slim) or not rects or not rects[0][2]:
-            return rects, 0
-        last = rects[-1][1]
-        spare = tabs_area[0] + tabs_area[2] - (last[0] + last[2])
-        extra = max(0, min(_PILL_PAD * fs, spare // (2 * len(rects))))
-        if not extra:
-            return rects, 0
-        out = []
-        x = rects[0][1][0]
-        for tid, (_x, y, w, h), on in rects:
-            out.append((tid, (x, y, w + 2 * extra, h), on))
-            x += w + 2 * extra + gap
-        return out, extra
-
-    def _history_rects(self, rects):
-        """Undo's and redo's icon rects on the labelled ladder, after its
-        last tab (the mockup's, D-03.3), or None with no tab."""
-        if not rects:
-            return None
-        fs = self._zone_scale()
-        ic = _BAR_ICON * fs
-        x, y, w, h = rects[-1][1]
-        ux = x + w + _HIST_LEAD * fs
-        uy = y + (h - ic) // 2
-        return (ux, uy, ic, ic), (ux + ic + _HIST_GAP * fs, uy, ic, ic)
-
-    def _open_label(self, rect):
-        """The open tab's name for the narrow bar, or "" when the whole ladder
-        with that tab labeled does not fit `rect` at the full gap."""
-        label = ""
-        for tid, name, _ic in self._chips():
-            if tid == self.tab:
-                label = name
-        if not label:
-            return ""
-        x, y0, w, h = rect
-        ic = h if h > 0 else _BAR_ICON
-        chip = _ui_draw.tab_row_rects((x, y0, w, ic), [(self.tab, label)],
-                                 self._zone_scale())
-        if not chip or not chip[0][2]:
-            return ""
-        n = len(self._ladder())
-        fs = self._zone_scale()
-        if _GROUP_GAP * fs + _ZONE_TAIL * fs + (n - 1) * ic + chip[0][1][2] > w:
-            return ""
-        return label
-
-    def _ladder_rects(self, rect):
-        """The narrow bar's icons, [(tab, glyph, rect)] (`_ladder_layout`)."""
-        return self._ladder_layout(rect)[0]
-
-    def _ladder_layout(self, rect):
-        """The narrow bar's icons, ([(tab, glyph, rect)], gap), as many as
-        `rect` less _ZONE_TAIL at its end holds: square, as tall as the lent
-        band, `gap` apart within a group -- the zone's spare width, less the
-        least group gap, shared out up to _LADDER_GAP each, the full gap where
-        the open tab is labeled --
-        and the group gap before the first action the rest, from _GROUP_GAP
-        up to _GROUP_MAX. The open tab's is widened by the tab's pad each
-        side, or to a labeled chip with its name (`_open_label`)."""
-        x, y0, w, h = rect
-        ic = h if h > 0 else _BAR_ICON
-        fs = self._zone_scale()
-        w -= _ZONE_TAIL * fs
-        pad = _ui_draw.metrics("tab")[_ui_draw.TAB_PAD] * fs
-        label = self._open_label(rect)
-        ladder = self._ladder()
-        n = len(ladder)
-        full = _LADDER_GAP * fs
-        least = _GROUP_GAP * fs
-        if label:
-            wide = _ui_draw.tab_row_rects((x, y0, w, ic), [(self.tab, label)], fs)[0][1][2]
-        else:
-            wide = ic + 2 * pad
-        opened = self.tab in [t for t, _g in ladder]
-        spare = w - (n - 1) * ic - (wide if opened else ic)
-        gap = max(0, min(full, (spare - least) // (n - 2))) if n > 2 else 0
-        group = max(gap, min(spare - (n - 2) * gap, _GROUP_MAX * fs))
-        out = []
-        for tab, glyph in ladder:
-            if tab == _ZONE_UNDO and out:
-                x += group - gap
-            cw = wide if tab is not None and tab == self.tab else ic
-            if x + cw > rect[0] + w:
-                break
-            out.append((tab, glyph, (x, y0, cw, ic)))
-            x += cw + gap
-        return out, gap
-
-    @staticmethod
-    def _group_cut(rects):
-        """The index of the first action in the ladder's `rects` (undo), the
-        group gap's right side, or 0 where the ladder holds no tab before it."""
-        for i, (tab, _g, _r) in enumerate(rects):
-            if tab == _ZONE_UNDO:
-                return i
-        return 0
-
     def _offers(self, tab):
         """Whether the open cart has `tab`: the one rule for what the Editor
         offers, read by the ladder, the chips, `set_tab`, the desk's panes
@@ -1119,40 +615,6 @@ class EditorApp:
                 out.append((k, label, kind))
         return out
 
-    def _ladder(self):
-        """The base-density ladder for the open cart: `_ZONE_TABS`, less the
-        tabs it has not got (`_offers`; the draw and the hit test share it)."""
-        return self._less(_ZONE_TABS)
-
-    def _chips(self):
-        """The shelf-density twin of `_ladder`."""
-        return self._less(_TAB_CHIPS)
-
-    def _less(self, tabs):
-        """`tabs` itself while the cart has every one, else a copy without
-        the ones it lacks."""
-        for t in tabs:
-            if t[0] in _OPENS and not self._offers(t[0]):
-                break
-        else:
-            return tabs
-        return tuple(t for t in tabs if t[0] not in _OPENS or self._offers(t[0]))
-
-    def _draw_history_icon(self, cv, glyph, x, y, ic, enabled):
-        """Draw the UNDO/REDO bar icon (#88), in the theme's `disabled` ink when
-        the journal has nothing to walk. `enabled` draws it like any other bar
-        icon; disabled draws the theme's icon set's in `ui_draw.disabled_ink`,
-        or, where the theme names no set, the plain _glyph bitmap in that ink --
-        an IconSheet has no 'dimmed' sprite variant, so the fallback vocabulary
-        carries the color instead."""
-        ws = self.ws
-        if enabled:
-            ws.icon(glyph, x, y, cv)
-            return
-        ink = _ui_draw.disabled_ink(ws.theme_colors)
-        if not ws.draw_icon(glyph, (x, y, ic, ic), ink, cv):
-            _bar_glyph(glyph, (x, y, ic, ic), ink, cv)
-
     def _zone_scale(self):
         """The scale the shelf zone is laid out on: the FONT scale, which is also
         what `ui.tab_row`/`ui.button` read off the canvas when they draw into it.
@@ -1168,27 +630,6 @@ class EditorApp:
         aiming at a row of them misses in."""
         return max(1, self.ws.layout.fs)
 
-    def _zone_parts(self, rect):
-        """PURE shelf-zone geometry (shared by draw_zone and zone_tap so a strip-
-        cached draw and a later tap can't desync): the labeled tab row | PLAY,
-        the button right-aligned (SAVE dropped, #111). Widths scale with the
-        font (`_zone_scale`); every part is as tall as the lent band. A zone
-        that opens its bar (a window's strip) puts its first tab's icon on the
-        Code tab's content inset, the column the code starts on (design review
-        R3-10); one after the bar's own widgets stands a gap past them."""
-        fs = self._zone_scale()
-        gap = 4 * fs
-        play_r, rest = _ui.cut_right(rect, (150 if self.playing() else 54) * fs)
-        _pad, rest = _ui.cut_right(rest, gap)
-        left = rest[0] + gap
-        ins = _CODE_INSET * fs
-        if rest[0] < ins:
-            left = ins - _ui_draw.metrics("tab")[_ui_draw.TAB_PAD] * fs
-        # undo and redo follow the tabs: the row leaves them their room
-        hist = (_HIST_LEAD + _HIST_GAP + 2 * _BAR_ICON) * fs
-        tabs_area = (left, rest[1], max(0, rest[0] + rest[2] - gap - left - hist), rest[3])
-        return tabs_area, play_r
-
     def tab_box(self, tab):
         """Where tab `tab`'s chip is on the bar, (x, y, w, h) on the system
         canvas -- what the Code tab's scripts menu hangs from -- or None
@@ -1203,94 +644,10 @@ class EditorApp:
         zone = bl.lent_zone("menu", bar)
         if zone is None:
             return None
-        bx, by = bar[1][0], bar[1][1]
-        if not self._compact(zone):
-            for tid, r, _labels_on in self._shelf_rects(self._zone_parts(zone)[0]):
-                if tid == tab:
-                    return (bx + r[0], by + r[1], r[2], r[3])
+        r = self._head().box("tab", tab, zone)
+        if r is None:
             return None
-        for tid, _glyph, r in self._ladder_layout(zone)[0]:
-            if tid == tab:
-                return (bx + r[0], by + r[1], r[2], r[3])
-        return None
-
-    def zone_targets(self, rect):
-        """The zone's targets the keys walk on the bar
-        (`BarLayer.focus_items`), in the bar coordinates of `rect`: the tabs,
-        undo and redo, and Play (Restart and Stop while a playtest runs);
-        the narrow bar's icons. Nothing on the desk, whose rows are the
-        workspaces' own."""
-        if self._desk() is not None:
-            return []
-        if self.theme is not None:
-            return _te().zone_targets(self, rect)
-        if not self._compact(rect):
-            tabs_area, play_r = self._zone_parts(rect)
-            rects = self._shelf_rects(tabs_area)
-            out = [r for _t, r, _on in rects]
-            hist = self._history_rects(rects)
-            if hist is not None:
-                out.extend(hist)
-            if self.playing():
-                out.extend(self._run_rects(play_r))
-            else:
-                out.append(play_r)
-            return out
-        return [r for _t, _g, r in self._ladder_layout(rect)[0]]
-
-    def zone_tap(self, px, py, rect):
-        """Hit-test the tab ladder + PLAY and dispatch. `rect` is the lent
-        left-zone rect BarLayer drew into, and (px, py) are in the same bar
-        coordinates (`BarLayer.handle_bar_tap` translates them). The icon
-        side + stride derive from the rect height, matching draw_zone; the shelf
-        tiers resolve against the SAME _zone_parts geometry the draw used."""
-        desk = self._desk()
-        if self.theme is not None:
-            if desk is not None:
-                return _te().row_tap(self, px, py, rect)
-            return _te().zone_tap(self, px, py, rect)
-        if desk is not None:
-            return self._row_tap(px, py, rect, desk)
-        if not self._compact(rect):
-            tabs_area, play_r = self._zone_parts(rect)
-            if _in(px, py, play_r):
-                if self.playing():
-                    restart_r, _stop = self._run_rects(play_r)
-                    return self._activate_zone_tab(
-                        _ZONE_RESTART if _in(px, py, restart_r) else _ZONE_STOP)
-                return self._activate_zone_tab(None)
-            rects = self._shelf_rects(tabs_area)
-            for tid, r, _labels_on in rects:
-                if _in(px, py, r):
-                    return self._activate_zone_tab(tid)
-            hist = self._history_rects(rects)
-            if hist is not None and rect[1] <= py < rect[1] + rect[3]:
-                # The band's full height. Undo reaches back across its lead to
-                # the last tab, the two share the gap between them, and redo
-                # reaches on as far as undo's lead, short of Play.
-                (ux, _uy, uw, _uh), (rx, _ry, rw, _rh) = hist
-                fs = self._zone_scale()
-                mid = (ux + uw + rx) // 2
-                if ux - _HIST_LEAD * fs <= px < mid:
-                    return self._activate_zone_tab(_ZONE_UNDO)
-                if mid <= px < min(rx + rw + _HIST_LEAD * fs, play_r[0]):
-                    return self._activate_zone_tab(_ZONE_REDO)
-            return False
-        rects, _gap = self._ladder_layout(rect)
-        last = len(rects) - 1
-        for i, (tab, _glyph, r) in enumerate(rects):
-            # A tap in a gap between two icons belongs to the nearer one;
-            # the ladder's two ends stay where they are drawn.
-            lo = r[0]
-            if i:
-                a = rects[i - 1][2]
-                lo = (a[0] + a[2] + r[0] + 1) // 2
-            hi = r[0] + r[2]
-            if i < last:
-                hi = (hi + rects[i + 1][2][0] + 1) // 2
-            if _in(px, py, (lo, r[1], hi - lo, r[3])):
-                return self._activate_zone_tab(tab)
-        return False
+        return (bar[1][0] + r[0], bar[1][1] + r[1], r[2], r[3])
 
     def _activate_zone_tab(self, tab):
         ws = self.ws
@@ -1334,6 +691,94 @@ class EditorApp:
             # that asked for them.
             ws.defer(ws.text.leave_menu)
         return True
+
+    # -- the head row: a `uitree` page lent to the bar (editor_ui.py) -----------
+
+    _head_zone = None    # the head row's zone (`bar_zone`), made on first ask
+    _HEAD_TAB = {"undo": _ZONE_UNDO, "redo": _ZONE_REDO, "play": None,
+                 "restart": _ZONE_RESTART, "stop": _ZONE_STOP}
+
+    @property
+    def bar_zone(self):
+        """The bar's zone: the head row's page replayed
+        (`uitree_editor.BarZone`) in the bar's look for a lent row
+        (`bar_layer.ZoneLook`), this app its host; on the desk its
+        workspaces in the tabs' place."""
+        return self._head()
+
+    def _head(self):
+        z = self._head_zone
+        if z is None:
+            import editor_ui
+            import uitree_editor
+            editor_ui._host[0] = self
+            page = uitree_editor.page(editor_ui.head, _ui_draw.AppHost(), _HeadDamage(self.ws))
+            page.open(hook="none")
+            z = self._head_zone = uitree_editor.BarZone(page, ZoneLook(self.ws, "menu"),
+                                                        host=self)
+        return z
+
+    def zone_cells(self, rect):
+        """The head row's cells in zone `rect`, as the Editor names them:
+        [(tab, icon, rect)], a tab's name, a desk workspace's "ws:KEY", an
+        action's sentinel (`_ZONE_UNDO`...), None for Play; theme mode's
+        Done its key."""
+        out = []
+        for c in self._head()._layout(rect)[0]:
+            if c[1] == "tab":
+                out.append(("ws:" + c[3] if c[2] == "space" else c[3], c[5], c[0]))
+            elif c[1] == "button":
+                out.append((self._HEAD_TAB.get(c[2], c[2]), c[5], c[0]))
+        return out
+
+    def open_zone_tab(self, name):
+        """What the head row's actions ask: a tab, a desk workspace
+        ("ws:KEY"), undo, redo, play, restart or stop."""
+        return self._activate_zone_tab(self._HEAD_TAB.get(name, name))
+
+    def head_sync(self):
+        """The console's values the head row shows, written into its state
+        (before each of its passes: a strip drawn, a tap, the bar's keys)."""
+        self._head_zone.engine.run(self._head_write)
+
+    def _head_write(self):
+        import editor_ui
+        hs = editor_ui.s
+        ws = self.ws
+        theme = self.theme is not None
+        if hs.theme != theme:
+            hs.theme = theme
+        if theme:
+            name = self.theme.name
+            if hs.theme_name != name:
+                hs.theme_name = name
+        elif self.tab in _OPENS and hs.tab != self.tab:
+            hs.tab = self.tab
+        for t in _OPENS[1:]:
+            on = self._offers(t)
+            if getattr(hs, "has_" + t) != on:
+                setattr(hs, "has_" + t, on)
+        u, r = ws.history.can_both()
+        if hs.can_undo != u:
+            hs.can_undo = u
+        if hs.can_redo != r:
+            hs.can_redo = r
+        p = bool(self.playing())
+        if hs.playing != p:
+            hs.playing = p
+        if hs.restart_owed != self.restart_owed:
+            hs.restart_owed = self.restart_owed
+        desk = self._desk()
+        if hs.desk != (desk is not None):
+            hs.desk = desk is not None
+        if desk is None:
+            return
+        if desk.key in editor_ui.KEYS and hs.space != desk.key:
+            hs.space = desk.key
+        have = [k for k, _l, _i in self.workspaces()]
+        for k in editor_ui.KEYS:
+            if getattr(hs, "has_space_" + k) != (k in have):
+                setattr(hs, "has_space_" + k, k in have)
 
     def playing(self):
         """Whether a playtest runs beside the Editor (the desk): Play then
@@ -1396,7 +841,7 @@ class EditorApp:
         (moy_carts.save_code keeps cart["src"] in step) -- an O(n) compare of a
         few KB, nothing next to the flash write it guards (#154)."""
         if tab in THEME_TABS:
-            return self.theme is None or self.theme.clean(tab)
+            return self.theme is None or self.theme.clean()
         ws = self.ws
 
         def _quiet(hist):
@@ -1483,9 +928,9 @@ class EditorApp:
 
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the
-        theme mode's icons, else the open tab, written."""
+        theme mode's text, else the open tab, written."""
         if self.theme is not None:
-            self.ws.look.save_icons()
+            self.ws.look.save_theme()
         else:
             self.save_current()
 
@@ -1503,7 +948,7 @@ class EditorApp:
         FORCED here: half-typed Python is written rather than lost (#154). Config
         persists via commit_config (no re-run -- PLAY
         runs, handled separately in leave() so a crash can't overwrite good config).
-        In the theme mode it is the ThemeDoc's commit, both tabs'."""
+        In the theme mode it is the ThemeDoc's commit."""
         self.flush_pending()
         if self.theme is not None:
             self.theme.commit()
@@ -1518,7 +963,7 @@ class EditorApp:
         it committed."""
         ws = self.ws
         if tab in THEME_TABS:
-            return self.theme is not None and self.theme.save_tab(tab)
+            return self.theme is not None and self.theme.save()
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
         if tab == "code":

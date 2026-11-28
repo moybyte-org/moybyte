@@ -18,6 +18,7 @@ from ws_helpers import build_ws as _ws
 import pytest
 from ws_helpers import boot_on_fixture, use_theme
 from tools.board_config import runtime_file
+from ws_helpers import hint_rects, hint_tap
 
 @pytest.fixture(autouse=True)
 def _on_the_night_fixture(monkeypatch):
@@ -56,9 +57,9 @@ def test_tap_schedules_the_run_behind_a_loading_paint(tmp_path):
             ws.launcher.sel = i
             break
     home = ws.launcher_layer
-    chips = home._zone_action_rects(ws.layout.zone_left)
+    chips = hint_rects(home)
     x, y, w, h = chips["play"]
-    assert home.zone_tap(x + 1, y + 1, ws.layout.zone_left)
+    assert hint_tap(home, x + 1, y + 1)
     assert ws.screen == "launcher"       # the tap only SCHEDULED the start
     assert ws.deferred                  # ...which is queued for the frame
     ws.frame(1 / 30)
@@ -205,7 +206,7 @@ def test_settings_appearance_row_opens_the_one_picker(tmp_path):
     assert ws.wm.top_kind() == "appearance"
     before = ws.look.wallpaper_id
     drv.frame(1 / 30)          # its first frame: focus opens on the theme in use
-    ws.app("appearance")._ui.focus("Wallpaper")
+    ws.app("appearance").show_row("Wallpaper")
     drv.frame(1 / 30)
     for key in ("a", "right", "a"):   # WALLPAPER's page, the next card, use it
         drv.press(key)
@@ -253,9 +254,9 @@ def test_settings_opened_over_a_cart_resumes_it(tmp_path, way):
     assert ws.screen == "desktop" and ws.run.player.ns is run
 
 
-def _settings_page(tmp_path):
+def _settings_page(tmp_path, **kw):
     from runtime import host_app
-    ws = _ws(tmp_path)
+    ws = _ws(tmp_path, **kw)
     drv = host_app.ConsoleDriver(ws)
     ws.open_settings()
     drv.frame(1 / 30)
@@ -272,15 +273,23 @@ def _focus_row(ws, drv, key):
 
 def test_settings_shows_volume_brightness_and_name(tmp_path):
     """Volume and Brightness are sliders and Name a text field, in General
-    after Text size (owner call 2026-10-17: the rows stay on the page)."""
-    ws, drv = _settings_page(tmp_path)
+    after Text size (owner call 2026-10-17: the rows stay on the page), on a
+    glass that offers more than one size (on the T-Deck the row is hidden)."""
+    ws, drv = _settings_page(tmp_path, sys_size=(640, 480))
     sl = ws.settings_layer
-    general = dict(sl._grouped())["General"]
-    keys = [r[0] for r in general]
+    from ui_said import said
+    with said() as got:
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    groups = [e[1] for e in got if e[0] == "group"]
+    assert groups.index("General") + 1 == groups.index("Play")
+    stops = sl.rows.engine.stop_kinds()             # the page's stops, top to bottom
+    keys = list(stops)
+    # General's rows, Play's first after them
     assert keys.index("font_scale") < keys.index("volume") < keys.index("brightness") \
-        < keys.index("name")
-    assert sl._kinds["Volume"] == sl._kinds["Brightness"] == "slider"
-    assert sl._kinds["Name"] == "field"
+        < keys.index("name") < keys.index("steady")
+    assert stops["volume"] == stops["brightness"] == "slider"
+    assert stops["name"] == "field"
 
 
 def test_the_volume_row_sets_the_console_level(tmp_path):
@@ -295,7 +304,7 @@ def test_the_volume_row_sets_the_console_level(tmp_path):
     try:
         ws, drv = _settings_page(tmp_path)
         _focus_row(ws, drv, "volume")
-        assert ws.settings_layer._focused == "Volume"
+        assert ws.settings_layer._focused == "volume"
         start = ws.settings_layer.level("volume")[0]
         drv.press("left")
         drv.frame(1 / 30)
@@ -314,31 +323,21 @@ def test_volume_is_a_stepped_bar_with_the_muted_icon_at_zero(tmp_path, monkeypat
     """Volume and Brightness draw as the power popover's seven-step gauge (a
     `steps` slider: no number), the theme's muted-speaker icon before Volume
     at 0 (owner, 2026-10-19: Brightness is Volume's bar)."""
-    from runtime import settings_layer as S
+    from ui_said import said
     ws, drv = _settings_page(tmp_path)
-    icons, sliders = [], {}
-    real_icon, real_slider = S._ui.icon, S._ui.slider
-
-    def icon(name, o=None):
-        icons.append((name, real_icon(name, o)))
-        return icons[-1][1]
-
-    def slider(label, v, lo, hi, o=None):
-        sliders[label] = (lo, hi, o)
-        return real_slider(label, v, lo, hi, o)
-    monkeypatch.setattr(S._ui, "icon", icon)
-    monkeypatch.setattr(S._ui, "slider", slider)
     ws.settings_layer.set_level("volume", 0)
     ws.mark_dirty()
-    drv.frame(1 / 30)
-    assert ("mute", True) in icons, "the theme's set draws the muted speaker"
-    assert sliders["Volume"] == (0, 7, {"steps": True})
-    assert sliders["Brightness"] == (0, 7, {"steps": True})
+    with said() as got:
+        drv.frame(1 / 30)
+    assert ("icon", "mute", True) in got, "the theme's set draws the muted speaker"
+    sliders = {e[1]: e[2:] for e in got if e[0] == "slider"}
+    for label in ("Volume", "Brightness"):
+        assert sliders[label] == (0, 7, True), sliders
     ws.settings_layer.set_level("volume", 4)
-    icons.clear()
     ws.mark_dirty()
-    drv.frame(1 / 30)
-    assert not any(n == "mute" for n, _ok in icons)
+    with said() as got:
+        drv.frame(1 / 30)
+    assert not any(e[:2] == ("icon", "mute") for e in got)
 
 
 def test_brightness_and_name_are_stored(tmp_path):
@@ -361,9 +360,14 @@ def test_brightness_and_name_are_stored(tmp_path):
 
 
 def _type_name(ws, drv, text):
-    """Focus the Name row and type `text` into it, a frame pair a key."""
+    """Focus the Name row, open its edit (Enter) and type `text` into it, a
+    frame pair a key."""
     _focus_row(ws, drv, "name")
-    assert ws.settings_layer._focused == "Name" and ws.input.text_mode
+    assert ws.settings_layer._focused == "name" and not ws.input.text_mode, "a field is a stop"
+    drv.press("run")
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.input.text_mode
     for ch in text:
         drv.type_char(ord(ch))
         drv.frame(1 / 30)
@@ -389,17 +393,15 @@ def test_the_name_is_stored_on_enter_not_a_keystroke_at_a_time(tmp_path):
     drv.frame(1 / 30)
     assert writes.count("name") == 1
     assert _stored_name(tmp_path) == "Kit"
-    assert ws.settings_layer._focused != "Name", "Enter is Done: focus leaves the field"
+    assert ws.settings_layer._focused != "name", "Enter is Done: focus leaves the field"
 
 
 def test_focus_leaving_the_name_field_stores_it(tmp_path):
     ws, drv = _settings_page(tmp_path)
     _type_name(ws, drv, "Rae")
     assert _stored_name(tmp_path) is None
-    drv.press("up")
-    drv.frame(1 / 30)
-    drv.frame(1 / 30)
-    assert ws.settings_layer._focused != "Name"
+    _focus_row(ws, drv, "volume")
+    assert ws.settings_layer._focused != "name"
     assert _stored_name(tmp_path) == "Rae"
     assert not ws.input.text_mode
 
@@ -504,7 +506,7 @@ def test_settings_panel_keeps_the_freed_dock_band_as_its_bottom_inset(tmp_path):
     dock's own. (The launcher grid, which DID reclaim its share, is pinned by
     test_launcher_grid_runs_to_the_canvas_floor below.)"""
     from runtime import host_app
-    for size, fs in (((480, 320), 1), ((800, 480), 3)):
+    for size, fs in (((480, 320), 1), ((960, 720), 3)):
         ws = host_app.build_workstation(str(tmp_path / ("c%dx%d" % size)),
                                         sys_size=size, font_scale=fs)
         lay = ws.layout
@@ -536,9 +538,12 @@ def test_tapping_a_cart_icon_runs_it_from_home(tmp_path):
     drv = host_app.ConsoleDriver(ws)
     real = next(i for i, it in enumerate(ws.launcher.items)
                 if it.get("path") and it.get("type") == "game")
+    ws.launcher.sel = real
+    drv.frame(1 / 30)                           # (the home's row lands on it)
     x, y, w, h = ws.launcher.tile_rect(real)
     drv.click(x + w // 2, y + h // 2)
-    drv.frame(1 / 30)
+    for _ in range(3):                          # (the release, then the deferred start)
+        drv.frame(1 / 30)
     assert ws.screen == "desktop"               # tap -> RUN
     assert ws.cart is not None and ws.cart.get("path")  # ...a real cart loaded
 
@@ -549,14 +554,15 @@ def test_the_make_tabs_new_card_starts_a_project(tmp_path):
     from runtime import host_app
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
-    r = next(r for tid, r, _on in ws.launcher_layer.tab_rects() if tid == "make")
+    r = ws.launcher_layer.tab_box("make")
     drv.click(r[0] + r[2] // 2, r[1] + r[3] // 2)
     drv.frame(1 / 30)
     assert ws.launcher.tab == "make"
     assert ws.launcher.selected().get("type") == "new"
     x, y, w, h = ws.launcher.tile_rect(0)
     drv.click(x + w // 2, y + h // 2)
-    drv.frame(1 / 30)
+    for _ in range(3):                          # (the release, then the deferred start)
+        drv.frame(1 / 30)
     assert ws.screen == "menu"                  # a new project, in the Editor
 
 
@@ -572,8 +578,7 @@ def test_play_reaches_the_tabbed_home_in_console_mode(tmp_path):
     ws.home.open_library()                           # the desk's PLAY
     drv.frame(1 / 30)
     assert ws.wm.mode == "console" and ws.screen == "launcher"
-    assert [tid for tid, _r, _on in ws.launcher_layer.tab_rects()] == [
-        "games", "mine", "apps", "make"]
+    assert all(ws.launcher_layer.tab_box(t) is not None for t in ("games", "mine", "apps", "make"))
     assert ws.launcher.tab == "games"
     assert all(c.get("type") != "app" for c in ws.launcher.items)
     ws.home.set_home_tab("apps")
@@ -851,7 +856,7 @@ def test_tool_bar_does_not_lend_a_zone_during_play(tmp_path):
     owner's draw_zone and drive the tool through several frames; none may fire."""
     ws, drv = _make_tool_ws(tmp_path)
     calls = []
-    for owner in (ws.launcher_layer, ws.settings_layer, ws.editor_app):
+    for owner in (ws.launcher_layer.bar_zone, ws.settings_layer, ws.editor_app.bar_zone):
         orig = owner.draw_zone
 
         def spy(cv, rect, _orig=orig, _owner=owner):

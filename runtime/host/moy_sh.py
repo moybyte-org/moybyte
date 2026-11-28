@@ -10,7 +10,9 @@ shell's POSIX shim, which must reach no other file, and keep their folder
 (`bltin/`). The host's one library (runtime/host/host_native.py) links the
 archive whole, so the session's board table crosses the same ROLE door, log,
 lease table and store the rest of the console's C uses: one library, one
-state.
+state. md5sum and sha256sum hash with the vendored mbedTLS
+(native/moy_net/mbedtls/README.md), compiled into the same library by
+runtime/host/seal_binding.py; the shell takes its headers under that config.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ _KERNEL = os.path.join(native_build.ROOT, "native", "moy_kernel")
 _STORE = os.path.join(native_build.ROOT, "native", "moy_store")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
 _NET = os.path.join(native_build.ROOT, "native", "moy_net")
+_MBEDTLS = os.path.join(_NET, "mbedtls", "include")
 _UI = [os.path.join(native_build.ROOT, "native", n) for n in ("moy_ui", "moy_gfx", "moy_glass")]
 _CACHE = os.path.join(native_build.ROOT, ".build", "host")
 
@@ -43,7 +46,8 @@ _COLS_BYTES = 12                        # a line's bytes a column (moy_term.h, M
 
 def _sources():
     """[(source, own flags)]: dash's under its shim, the board's side plain."""
-    shim = ["-include", os.path.join(SH, "dash_config.h"), "-I", SH, "-I", _DASH, "-I", _STORE]
+    shim = ["-include", os.path.join(SH, "dash_config.h"), "-I", SH, "-I", _DASH, "-I", _STORE,
+            "-I", _KERNEL, "-I", _MBEDTLS, "-I", _NET, '-DMBEDTLS_CONFIG_FILE="moy_seal_mbedtls.h"']
     plain = ["-I", SH, "-I", _KERNEL, "-I", _STORE, "-I", _SPINE, "-I", _NET]
     for d in _UI:
         plain += ["-I", d]
@@ -67,7 +71,8 @@ def archive(cflags=(), verbose=False):
     flags = _FLAGS + list(cflags)
     h = hashlib.sha256(" ".join(flags).encode())
     for d, pat in ((SH, "**/*.[ch]"), (_KERNEL, "*.h"), (_STORE, "*.h"),
-                     (_SPINE, "*.h")) + tuple((u, "*.h") for u in _UI):
+                     (_SPINE, "*.h"), (_NET, "*.h"),
+                     (_MBEDTLS, "**/*.h")) + tuple((u, "*.h") for u in _UI):
         for path in sorted(glob.glob(os.path.join(d, pat), recursive=True)):
             h.update(path[len(native_build.ROOT):].encode())
             with open(path, "rb") as f:
@@ -182,6 +187,9 @@ _SIGS = (
     ("moy_sh_face_size", [_P, ctypes.POINTER(ctypes.c_int32), ctypes.POINTER(ctypes.c_int32)],
      None),
     ("moy_sh_face_lines", [_P], ctypes.c_int32),
+    ("moy_sh_face_select", [_P, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32],
+     None),
+    ("moy_sh_face_selection", [_P, ctypes.POINTER(ctypes.c_int32)], _I),
     ("moy_sh_face_log_line", [_P, ctypes.c_int32, _S, _SZ], _SZ),
     ("moy_sh_face_tdeck_row", [_S, _SZ], _I),
 )
@@ -546,6 +554,18 @@ class Face:
         c, r = ctypes.c_int32(), ctypes.c_int32()
         _lib().moy_sh_face_size(self._p(), ctypes.byref(c), ctypes.byref(r))
         return c.value, r.value
+
+    def select(self, r0, c0, r1, c1):
+        """The log's cells from (r0, c0) to (r1, c1) selected; a line past
+        the log clears it."""
+        _lib().moy_sh_face_select(self._p(), int(r0), int(c0), int(r1), int(c1))
+
+    def selection(self):
+        """The selection's ends in order, (r0, c0, r1, c1), or None."""
+        v = (ctypes.c_int32 * 4)()
+        if not _lib().moy_sh_face_selection(self._p(), v):
+            return None
+        return tuple(v)
 
     def lines(self):
         L = _lib()

@@ -42,6 +42,7 @@ the spans the C returns. The rules each function keeps are moy_net.h's.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
 import threading
@@ -60,7 +61,7 @@ _STORE = os.path.join(native_build.ROOT, "native", "moy_store")
 _WEB = os.path.join(native_build.ROOT, "native", "moy_web")
 _SHIM = os.path.join(_NET, "moy_net_host.c")
 _SOURCES = ("moy_net.h", "moy_http.c", "moy_net_port.c","moy_sync.c", "moy_sync_apply.c",
-            "moy_webhost.c", "moy_seal.h", "moy_webauth.h", "moy_webauth.c", "moy_seal_web.c",
+            "moy_webhost.c", "moy_live.h", "moy_ws.h", "moy_seal.h", "moy_webauth.h", "moy_webauth.c", "moy_seal_web.c",
             "moy_ota.h", "moy_ota.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_json.h", "moy_json.c", "moy_vol.h",
             "moy_vol.c", "moy_fs.h", "moy_fs.c", "moy_arena.h",
             "moy_journal.h", "moy_journal.c", "moy_removed.h", "moy_removed.c", "moy_core.h",
@@ -91,6 +92,8 @@ _SIGS = (
     ("moy_web_signout", [], _I),
     ("moy_web_board_id", [ctypes.c_void_p], None),
     ("moy_web_token", [ctypes.c_void_p], None),
+    ("moy_web_claim", [ctypes.c_void_p], None),
+    ("moy_web_claim_new", [ctypes.c_void_p], None),
     ("moy_web_keys", [ctypes.c_void_p, _Z], _Z),
     ("moy_web_key_drop", [_P], _I),
     ("moy_seal_pw_record", [_P, _Z, _P, _Z, ctypes.c_uint32, ctypes.c_char_p, _Z], _I),
@@ -106,6 +109,7 @@ _SIGS = (
     ("moy_web_take", [ctypes.POINTER(ctypes.c_void_p), _PZ,
                       ctypes.POINTER(ctypes.c_void_p), _PZ,
                       ctypes.POINTER(ctypes.c_void_p), _PZ], _I),
+    ("moy_web_live_asked", [], _I),
     ("moy_web_answer", [ctypes.c_void_p, _Z], None),
     ("moy_web_handle", [_P, _Z, _P, _Z, ctypes.c_void_p, _Z,
                         ctypes.POINTER(ctypes.c_void_p), _PZ], _I),
@@ -114,14 +118,21 @@ _SIGS = (
     ("moy_web_stamp_text", [], _P),
     ("moy_net_free", [ctypes.c_void_p], None),
     ("moy_net_host_stamp", [_P], None),
-    ("moy_page_name", [ctypes.c_void_p], None),
+    ("moy_page_name", [ctypes.c_void_p, ctypes.c_void_p], None),
+    ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], None),
     ("moy_page_forget", [], None),
     ("moy_net_host_use_stored", [_Z, _Z], _I),
     ("moy_net_host_remember", [_I, _P, _Z, _P, _Z], _I),
+    ("moy_net_host_txp_start", [ctypes.c_uint], ctypes.c_uint),
+    ("moy_net_host_txp_next", [_I, ctypes.c_uint, _I, _I], ctypes.c_uint),
+    ("moy_net_host_txp_table_size", [], _Z),
+    ("moy_net_host_txp_recall", [ctypes.c_void_p, _P], ctypes.c_uint),
+    ("moy_net_host_txp_learn", [ctypes.c_void_p, _P, ctypes.c_uint], _I),
     ("moy_ota_keys", [], _I),
     ("moy_ota_key_hex", [_P, _Z, ctypes.c_void_p], _I),
     ("moy_ota_key", [_I], ctypes.c_void_p),
     ("moy_ota_verify", [ctypes.c_void_p, _Z, _P, _Z, ctypes.c_void_p, _I], _I),
+    ("moy_ota_verify_digest", [ctypes.c_void_p, _P, _Z, ctypes.c_void_p, _I], _I),
     ("moy_ota_admit_module", [_P, _Z, _P, _P, _I, ctypes.c_void_p, _I,
                               ctypes.POINTER(_Z)], _P),
     ("moy_ota_canonical", [_P, _Z, ctypes.c_void_p, _Z], _Z),
@@ -144,8 +155,14 @@ _SIGS = (
     ("moy_ota_c6_commit", [], _I),
     ("moy_httpc_open", [_P, _P, ctypes.POINTER(_I),
                         ctypes.POINTER(ctypes.c_uint32)], _I),
+    ("moy_httpc_open_range", [_P, _P, ctypes.c_uint32, ctypes.c_uint32,
+                              ctypes.POINTER(_I), ctypes.POINTER(ctypes.c_uint32)], _I),
     ("moy_httpc_read", [_I, ctypes.c_void_p, _Z], _I),
     ("moy_httpc_close", [_I], None),
+    ("moy_httpc_head_room", [_I], _Z),
+    ("moy_httpc_pool_count", [], ctypes.c_uint32),
+    ("moy_httpc_pool_flush", [], None),
+    ("moy_httpc_pool_reap", [], None),
     ("moy_net_vm_stop", [], None),
     ("moy_wc_on", [ctypes.c_void_p, ctypes.c_uint32], _I),
     ("moy_dns_reply", [ctypes.c_void_p, _Z, ctypes.c_uint32, ctypes.c_void_p, _Z], _Z),
@@ -432,6 +449,15 @@ def web_auth(system):
     return out.value.decode()
 
 
+def web_claim(fresh=False):
+    """The board's claim (32 hex digits), made at the first ask while the
+    board has no password; "" once it has one, or with the sign-in off.
+    `fresh`: a new one, which may replace a password (the cable's)."""
+    out = ctypes.create_string_buffer(33)
+    (_lib().moy_web_claim_new if fresh else _lib().moy_web_claim)(out)
+    return out.value.decode()
+
+
 def web_token():
     """A fresh QR token (32 hex digits; "" with the sign-in off). The host's
     alone: a board's comes inside wc_url(True)."""
@@ -495,6 +521,11 @@ def web_take():
     got = [ctypes.string_at(p[i].value, n[i].value) if n[i].value else b""
            for i in range(3)]
     return (_text(got[0]), _text(got[1]), got[2])
+
+
+def web_live_asked():
+    """Whether the request taken is the live socket's page's."""
+    return bool(_lib().moy_web_live_asked())
 
 
 def _taken(out, n):
@@ -609,6 +640,16 @@ def ota_verify(payload, sig, keys=None):
     return bool(got)
 
 
+def ota_verify_digest(digest, sig, keys=None):
+    """Whether `sig` (hex) signs the payload whose SHA-256 is `digest`."""
+    if not sig or not isinstance(sig, str) or len(digest) != 32:
+        return False
+    d, s = _bytes(digest), _bytes(sig)
+    got = _with_keys(keys, lambda arr, n: _lib().moy_ota_verify_digest(
+        d, s, len(s), arr, n))
+    return bool(got)
+
+
 def ota_admit_module(data, scheme, chip, consented, keys=None):
     """moy_ota_admit_module, every tier's admission of a compiled module
     file: (None, the module's length without its trailer) when it may load,
@@ -700,13 +741,18 @@ def ota_c6_version():
     return None if v < 0 else v
 
 
-def http_open(url, agent):
-    """(handle, status, content_length) of a GET with redirects followed;
-    OSError(errno) when it cannot be made."""
+def http_open(url, agent, start=None, n=None):
+    """(handle, status, content_length) of a GET with redirects followed, of
+    the `n` bytes from `start` when given; OSError(errno) when it cannot be
+    made."""
     status = ctypes.c_int()
     clen = ctypes.c_uint32()
-    h = _lib().moy_httpc_open(_bytes(url), _bytes(agent), ctypes.byref(status),
-                              ctypes.byref(clen))
+    if start is None:
+        h = _lib().moy_httpc_open(_bytes(url), _bytes(agent), ctypes.byref(status),
+                                  ctypes.byref(clen))
+    else:
+        h = _lib().moy_httpc_open_range(_bytes(url), _bytes(agent), int(start), int(n),
+                                        ctypes.byref(status), ctypes.byref(clen))
     if h < 0:
         raise OSError(-h, os.strerror(-h))
     return (h, status.value, clen.value)
@@ -728,6 +774,11 @@ def net_vm_stop():
 
 
 # -- the host's stand-ins for what an image links (tests only) -------------------
+
+def _http_head_room(h):
+    """The bytes handle `h`'s head buffer holds (moy_httpc_head_room)."""
+    return _lib().moy_httpc_head_room(int(h))
+
 
 def _trust(keys=None):
     """The keys ota_check trusts: `keys` ((modulus_hex, e) pairs), or the
@@ -816,10 +867,12 @@ def _bake(blobs, stamp="0 0 none", carts=None):
     d = _lib()
     d.moy_net_host_stamp(_bytes(stamp))
     if not blobs:
-        d.moy_page_name(None)
+        d.moy_page_name(None, None)
         return None
     data, want = gen_web_blob.pack_bytes(sorted(blobs.items()))
-    d.moy_page_name(ctypes.create_string_buffer(want, 32))
+    whole = hashlib.sha256(data).digest()
+    d.moy_page_name(ctypes.create_string_buffer(want, 32),
+                    ctypes.create_string_buffer(whole, 32))
     if carts is None:
         return None
     folder = os.path.join(str(carts), "web_console_%s.moy" % want.hex()[:12])
@@ -829,6 +882,12 @@ def _bake(blobs, stamp="0 0 none", carts=None):
         f.write(data)
     d.moy_page_forget()
     return path
+
+
+def _serve_loader(gz, online):
+    """Carry the loader `gz` (its gzipped bytes) the way an image does, its
+    console online or not (moy_page.h, THE LOADER)."""
+    _lib().moy_net_host_loader(gz, len(gz), 1 if online else 0)
 
 
 def _drains():

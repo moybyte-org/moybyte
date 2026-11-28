@@ -60,7 +60,7 @@ class FakeBluetoothKeyboard:
 def _ws(tmp_path):
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"),
-                                    sys_size=(1024, 600), font_scale=2,
+                                    sys_size=(1024, 600), font_scale=1,
                                     windowed=True)
     ws.keyboard = FakeBluetoothKeyboard()
     ws.open_settings()
@@ -149,11 +149,11 @@ def test_a_first_keyboard_is_picked_by_touch_alone(tmp_path):
         drv.frame(1 / 30)
         drv.frame(1 / 30)
 
-    tap(sl._host, "Bluetooth keyboard")
+    tap(sl._host, "bluetooth")
     assert sl.showing("bt") and sl.bt_msg == "Scan, then pick a keyboard."
-    tap(sl._sub, "Scan")
+    tap(sl._sub, "bt_scan")
     assert svc.calls[-1] == ("scan",)
     svc.rows, svc.state = found, "choose"       # the picker's scan heard two
-    tap(sl._sub, "bt1")
+    tap(sl._sub, "bt1/bt_use")
     assert svc.calls[-1] == ("connect", found[1][0])
     assert sl.bt_msg == "Connecting and saving..."

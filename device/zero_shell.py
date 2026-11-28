@@ -10,11 +10,15 @@ console's Python gives them:
     board has no frame: its poll loop calls `tail()` each turn
     (zero_host.serve), and between turns a hop waits.
   * THE DOOR (native/moy_sh/moy_sh_board.h, the ROLE door's row
-    MOY_SH_DOOR): `passwd`, `df`, `mem` and `ps` answered here; everything
-    else is the console's (its processes, /proc's and /dev's rows, the
-    installed and the other role commands), which this board has not got, so
-    it answers as a console with its VM stopped does (NEEDS_VM), and the
-    store's C commands (`settings`, `pkg list`) still serve.
+    MOY_SH_DOOR): `passwd`, `df`, `mem`, `ps` and, where the board runs
+    apps' services (zero_svc), `service` answered here, and
+    /proc/console's name, board and firmware (neofetch's rows). The other
+    role commands and the installed ones are not served on this board
+    (ABSENT: "not served here", "not found"), the store's C commands
+    (`settings`, `pkg list`) serving in their place; everything else is the
+    console's (its processes, /proc's and /dev's rows), which this board has
+    not got, so it answers as a console with its VM stopped does
+    (NEEDS_VM).
   * THE CONSOLE ssh_service reads: the store's carts root, the board's name,
     its webhost (the browsers `passwd -l` lists) and no WiFi lease
     (`wifi_hold` None): the station and the mDNS name are the board's, up
@@ -90,8 +94,10 @@ class Door:
             self.io.write(2, ("%s: %s\n" % (name, text)).encode())
 
     def v_role(self, job, *argv):
+        if argv and argv[0] == "service":
+            return self.service(list(argv[1:]))
         if not argv or argv[0] != "passwd":
-            return NEEDS_VM
+            return ABSENT
         import ssh_service
         try:
             return ssh_service.passwd(self, list(argv[1:]))
@@ -99,9 +105,69 @@ class Door:
             self.err("passwd", str(e))
             return 1
 
+    def v_spawn(self, *argv):
+        return ABSENT               # no installed commands
+
+    def service(self, a):
+        """`service [status] | start|stop|restart APP | policy [APP [POLICY]]`
+        over the board's apps' services (zero_svc), as the console's
+        (runtime/shell/sh_roles.py's r_service) words them."""
+        import zero_host
+        svc = zero_host.SERVICES[0]
+        if svc is None:
+            return NEEDS_VM
+        if not a or a[0] == "status":
+            for app_id, pid, state, heap, why in svc.info():
+                self.out("%d %s %s %d %s\n" % (pid, app_id, "exited" if state == 4 else "running",
+                                                heap, svc.policy(app_id)))
+            return 0
+        if a[0] == "policy" and len(a) <= 3:
+            if len(a) == 3:
+                try:
+                    svc.set_policy(a[1], a[2])
+                except ValueError as e:
+                    self.err("service", str(e))
+                    return 2
+                return 0
+            names = [a[1]] if len(a) == 2 else [n for n, _f, _m in svc.installed()]
+            for n in names:
+                self.out("%s %s\n" % (n, svc.policy(n)))
+            return 0
+        if a[0] not in ("start", "stop", "restart") or len(a) != 2:
+            self.err("service", "usage: service [status] | start|stop|restart APP"
+                                " | policy [APP [never|on-crash|always]]")
+            return 2
+        if a[0] in ("stop", "restart"):
+            svc.stop(a[1])
+        if a[0] == "start" and svc.start_by_hand(a[1]) is None:
+            self.err("service", "%s did not start: its log says why" % a[1])
+            return 1
+        if a[0] == "restart":
+            svc.restart_by_hand(a[1])
+        return 0
+
+    def v_read(self, path):
+        # /proc/console: what neofetch shows beside the shell's own rows,
+        # where this board can answer it (runtime/shell/sh_door.py's
+        # console_text on a console)
+        if path != "/proc/console":
+            return NEEDS_VM
+        import moy_ota
+        import ssh_service
+        rows = (("name", ssh_service.hostname(self.ws)),
+                ("board", moy_ota.BOARD_NAMES.get(moy_ota.BOARD, moy_ota.BOARD)),
+                ("firmware", moy_ota.FIRMWARE_LABEL or moy_ota.FIRMWARE_NAME))
+        return "".join("%s: %s\n" % (k, v) for k, v in rows if v).encode()
+
     def v_ps(self):
         used = gc.mem_alloc() if hasattr(gc, "mem_alloc") else 0
-        return "%d 0 shell running %d - zero_host\n" % (SHELL, used)
+        out = "%d 0 shell running %d - zero_host\n" % (SHELL, used)
+        import zero_host
+        svc = zero_host.SERVICES[0]
+        for app_id, pid, state, heap, _why in (svc.info() if svc is not None else ()):
+            out += "%d %d %s %s %d - service\n" % (
+                pid, SHELL, app_id, "exited" if state == 4 else "background", heap)
+        return out
 
     def v_df(self, path):
         # A path no volume holds (/sd: this board has no card slot) is
@@ -139,12 +205,22 @@ def start(carts_root, name, webhost=None):
         print("ZERO ssh: no door:", exc)
         return None
     ssh_service.boot(ws)
+    if webhost is not None:
+        webhost.on_password = lambda: _claimed(ws)
     tail()      # the face's hops are this task's from the server's first connection
     st = ssh_service.status()
     print("ZERO ssh: %s" % ("off (no SSH server in this image)" if st is None
                              else "serving as %s.local" % ssh_service.hostname(ws)
                              if st[0] else "off (no password: passwd)"))
     return ws
+
+
+def _claimed(ws):
+    """A browser's claim set the password (moy_webauth.c, THE CLAIM): the
+    server serves from now, as at a boot that finds one."""
+    import ssh_service
+    if ssh_service.start(ws):
+        print("ZERO ssh: serving as %s.local" % ssh_service.hostname(ws))
 
 
 def tail():

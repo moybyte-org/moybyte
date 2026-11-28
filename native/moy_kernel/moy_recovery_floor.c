@@ -183,7 +183,7 @@ static void k_state(const k_floor_t *k) {
 // present and required only of the baked channel. The network is the one the
 // WiFi driver keeps (moy_wifi_connect_kept).
 #define K_UPDATE_WAIT_MS 20000
-#define K_RELEASES "https://github.com/moybyte-org/moybyte/releases/download/"
+#define K_RELEASES "https://os.moybyte.com/releases/"
 
 static void k_update(const char *args) {
     while (*args == ' ') {

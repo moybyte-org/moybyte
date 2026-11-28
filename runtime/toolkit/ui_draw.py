@@ -1,11 +1,11 @@
 # Map (grep -n a name to jump there):
 #   is_light                          the theme's tool-surface presentation class
 #   wrap_words                        the text path's wrap (C); wrap_px, print_fit, text_width beside it
-#   font                              the font each role's text draws in (C); use_font, print_font, cart_text beside it
+#   font                              the font each role's text draws in (C); use_font, cart_text beside it
 #   -- interaction state              widget_state
 #   -- the style                      metrics, state_colors (C)
 #   -- the theme's shape              use_shape, paint (C)
-#   -- window frames                  frame, frame_buttons, frame_band (C)
+#   -- window frames                  frame, frame_band (C)
 #   -- depth                          use_depth, depth, frame_geom, frame_under, frame_under_fill, frame_under_onto, cast (C)
 #   -- glyphs                         glyph, glyph_id (C); s, the string table (C)
 #   -- widgets                        button, chip
@@ -14,10 +14,10 @@
 #   -- the classic game-canvas button family  game_btn, mini_btn, toolbar
 #   ui_frame                          a host begins an app's frame of runtime/toolkit/ui.py's verbs
 #   text_words                        a text view's syntax words (C); text_tones, its code tones
-#   -- the halves re-exported         ui_scroll's ScrollRegion, ui_host's AppHost and Hold, ui_cover's covers
+#   -- the halves re-exported         ui_scroll's ScrollRegion, ui_host's AppHost and Hold, ui_cover's covers, ui_font's print font
 """The toolkit's engine layer: the rect-taking widgets under the public UI API.
 
-`runtime/toolkit/ui.py` is the public UI API (docs/ui_api_2026-10.md), the verbs every
+`runtime/toolkit/ui.py` is the public UI API (docs/history/ui_api_2026-10.md), the verbs every
 app and cart draws with; this module is what lies under them and what the
 chrome keeps (§7 there): the rect-taking widgets -- buttons, rows, cells, tab
 rows, status rows, panels -- the marks (`focus`, `current`), the theme's shape, depth and
@@ -61,9 +61,10 @@ Design rules (deliberate, argued in the redesign thread):
     every state cue is a delta painted ON the rest look, resolved through the
     theme's own semantic roles, never a new literal.
 
-Min-size convention: a window-content layout may expose `MIN_W` / `MIN_H`
-constants; app registration adopts them and the windowed WM clamps resizes to
-the registered floor.
+Min-size convention: a ui tree app declares `ui.app(min=(w, h))`, and a
+window-content layout may expose `MIN_W` / `MIN_H` constants; app
+registration adopts them and the windowed WM clamps resizes to the
+registered floor.
 
 MicroPython-safe: tuples/lists/dicts, no f-strings, and no imports from the
 shell/surface graph. Glyph drawing is injected by callers that want it, keeping
@@ -109,6 +110,33 @@ def wrap_px(text, maxw, scale=1):
     return _C.wrap(text, max(1, maxw // max(1, scale)), _C.print_font())
 
 
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+          "September", "October", "November", "December")
+_MDAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_DOW = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
+
+
+def weekday(y, m, d):
+    """0 for Monday .. 6 for Sunday (Sakamoto's rule: no datetime on a board)."""
+    if m < 3:
+        y -= 1
+    return (y + y // 4 - y // 100 + y // 400 + _DOW[m - 1] + d + 6) % 7
+
+
+def month_days(y, m):
+    """The days month `m` of year `y` has."""
+    if m == 2 and y % 4 == 0 and (y % 100 != 0 or y % 400 == 0):
+        return 29
+    return _MDAYS[m - 1]
+
+
+def month_h(year, mon, fs=1, desk=False):
+    """The height a month's calendar (moy_ui_api_month) takes at font scale
+    `fs` in the desk's class or the handheld's."""
+    return _C.month_h((weekday(year, mon, 1) + month_days(year, mon) + 6) // 7, fs,
+                      1 if desk else 0)
+
+
 def print_fit(s, maxw, scale=1):
     """The longest prefix of `s` that draws in at most `maxw` pixels at
     `scale` through a canvas's `print`, cut at a codepoint."""
@@ -120,20 +148,6 @@ def print_fit(s, maxw, scale=1):
     while n > 0 and _C.text_width(s[:n], scale, _C.print_font()) > maxw:
         n -= 1
     return s[:n]
-
-
-def print_ellipsis(s, maxw, scale=1):
-    """`s` as a canvas's `print` shows it in a box `maxw` pixels wide at
-    `scale`: whole where it fits, else cut at a codepoint with the font's
-    ellipsis after it where the font has one (the toolkit's cut, the one
-    a label and a table cell take), three full stops where it has none."""
-    if type(s) is not str:
-        s = str(s)
-    got = _C.text_cut(s, maxw, scale, _C.print_font())
-    if got is s or got == s or got.endswith("\u2026"):
-        return got
-    head = print_fit(s, maxw - print_width("...", scale), scale).rstrip()
-    return head + "..." if head else got
 
 
 def text_width(s, scale=1, role=None):
@@ -174,8 +188,10 @@ def font_v2(fid):
 
 def use_hero(fid):
     """Draw the handheld home's title in font `fid` (a `font_load` id; 0:
-    the `title` role's), a face of the look's type (`fontset.ROLES`)."""
+    the `title` role's), a face of the look's type (`fontset.ROLES`): the
+    toolkit's `hero` role, a carousel's title (`ui.cards(look="carousel")`)."""
     _HERO[0] = fid
+    _C.use_font("hero", fid)
 
 
 def use_font(role, fid):
@@ -186,17 +202,6 @@ def use_font(role, fid):
     return _C.use_font(role, fid)
 
 
-def print_font(fid=None):
-    """Draw a canvas's `print` in font `fid` (0 for petme128): the font the
-    shell's own text draws in. Answers the font it replaced, or None, and
-    installs nothing, for a font that is not loaded. While a cart's code
-    runs (`cart_text`) prints are petme128's and this names the font they
-    come back to. With no `fid`, the font prints draw in now."""
-    if fid is None:
-        return _C.print_font()
-    return _C.print_font(fid)
-
-
 def print_cut(s, maxw, scale=1):
     """`print_fit`, never empty for a non-empty `s`: a box too narrow for one
     character still shows the first."""
@@ -204,14 +209,6 @@ def print_cut(s, maxw, scale=1):
         s = str(s)
     got = print_fit(s, maxw, scale)
     return got if got or not s else s[:1]
-
-
-def print_width(s, scale=1):
-    """The pixels `s` draws at `scale` through a canvas's `print` now: in the
-    print font (`print_font`)."""
-    if type(s) is not str:
-        s = str(s)
-    return _C.text_width(s, scale, _C.print_font())
 
 
 CART_OFF, CART_ON, CART_APP = 0, 1, 2      # moy_ui.h's MOY_UI_CART_*
@@ -541,8 +538,7 @@ def run_look(near, th):
     """Put `near`, the live theme's nearest MOY64 tokens, in a run's look, the
     one a game's or a fixed app's page draws in on a Lua, compiled, WASI or
     native run, and `th`, the live theme's own, in a responsive app's
-    (moy_ui.h's MOY_UI_LOOK_APP): the theme block carries both to a copy of
-    the toolkit linked into a program (moy_ui.h's moy_ui_theme_pull)."""
+    (moy_ui.h's MOY_UI_LOOK_APP)."""
     _C.look(_LOOK_RUN, _pack(near))
     _C.look(_LOOK_APP, _pack(th))
 
@@ -1348,36 +1344,30 @@ def paint(cv, th, rect, part, state=REST):
 # chooses (docs/theme_and_shell_2026-11.md §3.5): the styles are C, a theme only picks
 # one, its title alignment and its button order.
 
-FRAME_BUTTONS = ("close", "max", "min", "back")     # MOY_UI_FB_*
-FRAME_MIN, FRAME_BACK, FRAME_MATTE, FRAME_FULL = 1, 2, 8, 16   # MOY_UI_FRAME_*
+FRAME_MIN, FRAME_BACK, FRAME_MATTE, FRAME_WASH = 1, 2, 8, 32     # MOY_UI_FRAME_*
 
 
 def frame(cv, th, rect, title_h, title, active, btns, fs):
-    """Window `rect`'s frame: its ring, its `title_h` strip with `title` and
-    the strip's buttons, its drop shadow. `btns`: FRAME_MIN for a minimise
-    button, FRAME_BACK for the back chevron at the head of the strip (True:
-    a minimise), FRAME_MATTE for a content rect standing in from the
-    sides by the foot, whose columns the depth's body then paints too, and
-    FRAME_FULL for a full-screen window's row: the title and the buttons
-    alone, on what is under them, maximise drawn as restore."""
+    """Window `rect`'s frame: its ring, its `title_h` strip's ground (and a
+    classic stripe in a colour of `title`'s), its drop shadow; what lies on
+    the strip is the window manager's strip page (runtime/wm/wm_strip_ui.py).
+    `btns`: FRAME_MATTE for a content rect standing in from the sides by the
+    foot, whose columns the depth's body then paints too, FRAME_WASH for a
+    content dimmed under a modal (`dims`): the depth's body round it washed
+    in the look's scrim too (FRAME_MIN and FRAME_BACK ride the same word as
+    the window manager's, unread here)."""
     _C.frame(cv, _LOOK if th is _TH else _look(th), rect, title_h, title, active, int(btns), fs)
 
 
-def frame_buttons(rect, title_h, title, btns, fs):
-    """The strip's buttons as `frame` draws them, left to right:
-    [(name, rect, right)], `right` True for the group right of the title."""
-    return [(FRAME_BUTTONS[b[0]], (b[1], b[2], b[3], b[4]), b[5] == 1)
-            for b in _C.frame_buttons(rect, title_h, title, int(btns), fs)]
+DIMS_BEGUN, DIMS_DIMMED = 1, 2   # MOY_UI_DIMS_*
 
 
-def frame_icon(rect, title_h, btns=0, out=None):
-    """The slot (x, y, w, h) the frame leaves for the window's line icon left
-    of its title, past a back chevron `btns` asks for, or None where it draws
-    none (a frame style's frame, `win.icon` off). With `out`, a list of four,
-    the slot is written into it and it is the answer."""
-    if out is None:
-        return _C.frame_icon(rect, title_h, int(btns))
-    return _C.frame_icon(rect, title_h, int(btns), out)
+def dims(reset=False):
+    """Whether a frame of the verbs began since the bits were last reset
+    (DIMS_BEGUN), and whether one drew what dims its whole surface under
+    it to its foot, no hint band left lit there (DIMS_DIMMED): a dialog, a
+    menu that washes, `ui.wash`. `reset` zeroes them after reading."""
+    return _C.api_dims(1 if reset else 0)
 
 
 # --- depth: the theme's radii, shadow and edges (docs/history/look_2026-10.md step 6) ---
@@ -1469,14 +1459,6 @@ def tile(cv, th, rect, icon, locked=False, r=8, desk=False):
             _DESK if desk else 0)
 
 
-def unlock(cv, th, cx, y, head, name, icon, burst=0, desk=False):
-    """The unlock banner (GAPS 47), centred on `cx` from `y`: the badge's
-    tile, `head` in `value` and its `name`; a secret's with confetti
-    `burst` (1..255) of the way out from its edges. Its card's rect."""
-    return _C.unlock(cv, _LOOK if th is _TH else _look(th), cx, y, head, name, icon, burst,
-                     _fs(cv), _DESK if desk else 0)
-
-
 def rec(cv, th, right, top, desk=False):
     """The recording indicator (moy_ui_rec), its top right corner at
     (`right`, `top`). Its box."""
@@ -1489,6 +1471,12 @@ def modal(cv, th, rect, desk=False):
     a hard drop in a shade of the ground, the surface and its edge), for a
     surface that lays out its own card."""
     _C.modal(cv, _LOOK if th is _TH else _look(th), rect, _fs(cv), _DESK if desk else 0)
+
+
+def modal_drop(cv):
+    """How far `modal`'s drop reaches below its rect on `cv`: the rows a
+    popover's rect holds under its card (moy_ui_modal_drop)."""
+    return _C.modal_drop(_fs(cv))
 
 
 # perf's argument slots in its array('h') of sixteen
@@ -1681,7 +1669,7 @@ def mark_reach(item="cell"):
     return _C.mark_reach(_MARK_KIND[item])
 
 
-# -- the public UI API's host side (docs/ui_api_2026-10.md) ----------------------
+# -- the public UI API's host side (docs/history/ui_api_2026-10.md) ----------------------
 #
 # runtime/toolkit/ui.py's verbs draw into UI_TARGET: the running app's context (its
 # focus, the stops its last frame drew, each id's kept state: bytes it keeps
@@ -1698,6 +1686,13 @@ _KEY_EDGE = 16                          # ... and MOY_UI_KEY_EDGE
 _TAP = 8                                # ... and MOY_UI_TAP
 _APP_SHIFT = 8                          # moy_ui_api.h's MOY_UI_APP_SHIFT
 UI_SIZE = _C.api_size()
+
+
+def page_end():
+    """The end of the page the frame drew, after its last row: where its rows
+    run on below what shows, a fade at its foot says there is more."""
+    t = UI_TARGET
+    _C.api_end(t[0], t[1], t[2])
 
 
 _WHOLE = [None]                         # ui_frame's last whole-canvas rect
@@ -1879,6 +1874,21 @@ def ui_context():
     return bytearray(UI_SIZE)
 
 
+_PASSIVE = [None]               # the passive passes' one context (`passive_frame`)
+
+
+def passive_frame(cv, th, rect, desk):
+    """Begin a frame of a page drawn with no input and no focus (a
+    window's strip, the notices) on the one context such passes share. Its
+    begin keeps no stop, focus or kept state of a pass before it for the
+    next: a page that needs any (the bar's focus walk, a field's edit, a
+    host's buffers) holds a context of its own."""
+    ctx = _PASSIVE[0]
+    if ctx is None:
+        ctx = _PASSIVE[0] = ui_context()
+    return ui_frame(ctx, cv, th, rect=rect, desk=desk, elsewhere=True)
+
+
 def ui_frame(ctx, cv, th, rect=None, inp=None, desk=False, window=False, app=None,
              elsewhere=False, edge=False):
     """Begin context `ctx`'s frame on canvas `cv` under theme `th`: a page
@@ -1922,38 +1932,16 @@ def ui_frame(ctx, cv, th, rect=None, inp=None, desk=False, window=False, app=Non
 
 
 # The context of the running cart's own frames, a Lua, compiled, WASI or native
-# app's (native/moy_ui/moy_ui_run.c's), as `bar_lent` and `bar_tap` take it.
+# app's (native/moy_ui/moy_ui_run.c's), as `page_title` takes it.
 RUN_UI = "run"
 
 
-def bar_lent(ctx):
-    """What the app whose context is `ctx` (RUN_UI: the running cart's own)
-    lent its bar in the frame it drew last (`ui.bar`): (title, icon slots,
-    half-strength bits, back, chip), or None; `chip` the words of the tool
-    that names no icon (its slot -1), "" for none."""
-    got = _C.api_run_bar_lent() if ctx is RUN_UI else _C.api_bar_lent(ctx)
-    if got is None:
-        return None
-    last = _BAR_LENT
-    if last[0] is got:                  # the module's answer is the last one's
-        return last[1]
-    title, slots, off, chip = got
-    last[0] = got
-    last[1] = (title, slots, off & 0x3F, bool(off & 0x80000000), chip)
-    return last[1]
-
-
-_BAR_LENT = [None, None]                # the module's last answer, and ours to it
-
-
-def bar_tap(ctx, i):
-    """The host's bar activated tool `i` (-2: its way back) of the bar `ctx`
-    (RUN_UI: the running cart's own) lent; the app's next `ui.bar` answers
-    it."""
-    if ctx is RUN_UI:
-        _C.api_run_bar_tap(i)
-    else:
-        _C.api_bar_tap(ctx, i)
+def page_title(ctx):
+    """The title of the top page the app whose context is `ctx` (RUN_UI: the
+    running cart's own) opened in the frame it drew last (`ui.page`), "" for
+    none."""
+    got = _C.api_run_page_title() if ctx is RUN_UI else _C.api_page_title(ctx)
+    return got or ""
 
 
 # The console's Paste: the key Ctrl+V types (the desk's), and where the text
@@ -1961,6 +1949,13 @@ def bar_tap(ctx, i):
 # clipboard's text as UTF-8 bytes, or None where it holds none.
 KEY_PASTE = 0x16
 PASTE = [None]
+
+# The console's pointer (`ws.pointer`, set with it), or None: a hosted page
+# hovers under it while it is a mouse's (`hovers`), as a finger never does.
+POINTER = [None]
+# The host the console's pointer hovered last (`AppHost.point`), or None: its
+# page says the pointer's shape there (`AppHost.cursor`).
+UNDER = [None]
 
 
 def paste_text():
@@ -2010,11 +2005,11 @@ def run_back(take=True):
 
 def app_cancel(ctx, take=True):
     """The host's cancel -- the T-Deck's Mic -- over the frame `ctx` drew
-    last: True where its focused field has an edit in progress (its text
-    other than when focus came onto it), which the next frame gives back,
-    focus stepping off the field (up, else down), or else where a popover
-    is open, which the next frame dismisses; False where neither is, and
-    the key keeps its own meaning. `take` False only asks."""
+    last: True where its focused field's edit is open (moy_ui_api_cancel),
+    which the next frame ends, giving back the text it began from, focus
+    staying on the field, or else where a popover is open, which the next
+    frame dismisses; False where neither is, and the key keeps its own
+    meaning. `take` False only asks."""
     return _C.api_cancel(ctx, take)
 
 
@@ -2024,7 +2019,7 @@ def run_cancel(take=True):
 
 
 def app_typing(ctx):
-    """Whether the frame `ctx` drew last has a field in focus: its surface
+    """Whether the frame `ctx` drew last has a field whose edit is open: its surface
     takes typed bytes, the keyboard in text mode (runtime/shell/input_policy.py)."""
     return bool(_C.api_typing(ctx))
 
@@ -2086,6 +2081,13 @@ def on_bar(on=None):
     if on is not None:
         _ON_BAR[0] = bool(on)
     return _ON_BAR[0]
+
+
+def focus_on(ctx, id):
+    """Context `ctx`'s focus on the stop `id`, before its frame begins: a
+    page whose keys its host walks (the shell's bar) shows its focus mark
+    there."""
+    _C.api_focus(ctx, id)
 
 
 # The board's tap floor (#203): its chrome stands over its font scale on the
@@ -2205,9 +2207,11 @@ def fill_uncovered(cv, inner, outer, col):
 
 
 # -- the halves re-exported ----------------------------------------------------
-# The scrolling, the coverless cart's cover and an app's host live in modules
-# of their own; their names are this module's too. Imported here, at the foot,
+# The scrolling, the coverless cart's cover, an app's host and the print font
+# live in modules of their own; their names are this module's too. Imported here, at the foot,
 # because ui_scroll and ui_host take their share of this module's state from it.
+from ui_font import (print_face, print_font, print_size, print_symbols, print_width, face_draws,
+                     print_ellipsis)
 from ui_scroll import drag_steps, PaintRing, ScrollRegion, DragTap
 from ui_cover import initial_block, initial_cover, initial_parts
 from ui_host import (AppHost, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST, HOLD_DRAW,

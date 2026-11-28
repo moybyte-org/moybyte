@@ -8,13 +8,35 @@
 //   TERM   the terminal: writes go to the host's `out`, reads the host's `in`
 //          (end of file without one)
 //   NUL    /dev/null
-//   MEM    bytes read whole at open: a file of the tree, a /dev or /proc read
-//   FILE   bytes written, put into the tree (or the virtual file) whole when
-//          its last descriptor closes; created or truncated at open, so an
-//          open that cannot write fails there
-//   PIPE_R, PIPE_W   the two ends of a pipe buffer. Stages run one after
-//          another, so a read of an empty pipe is its end; a write past
-//          MOY_SH_PIPE_MAX or with no reader left fails with EPIPE
+//   MEM    bytes read whole at open: a /dev or /proc read
+//   READ   a file of the tree opened read-only, held open from the open to
+//          the last close and read a chunk (MOY_SH_CHUNK) at a time, so a
+//          reader of any size needs a chunk of the heap; lseek moves its
+//          offset (moy_vol_seek). Its size is the one it had at the open
+//   FILE   bytes written. Write-only into the tree they STREAM, a chunk
+//          (MOY_SH_CHUNK) at a time, into a file held open from the open to
+//          the last close, so an open that cannot write fails there: the file
+//          itself when it is new or appended to, else `.NAME.tmp` beside it,
+//          put over it at the last close, so a cut leaves the old file whole.
+//          Read-write (`<>`) and the virtual files' are put whole at the last
+//          close (MOY_SH_FILE_MAX)
+//   PIPE_R, PIPE_W   the two ends of a pipe buffer, chunks (MOY_SH_CHUNK)
+//          of the heap. Stages run one after another (moy_sh.h, THE FORK),
+//          so the buffer holds the writer's whole stream and a read of an
+//          empty pipe is its end. Past MOY_SH_PIPE_MEM (below), or past a
+//          chunk the heap refuses, the stream goes on in a file of the store
+//          (SPILL, the `.tmp` of its pipe in /etc/pipes, else /.pipes)
+//          through one chunk of the heap, and the reader reads the memory,
+//          then the file. The file and its folder go at the pipe's last
+//          close, whatever ended its ends, and the boot's first spill
+//          sweeps what a reset left (spill_sweep). A
+//          spill the store has no room for (or past MOY_SH_SPILL_MAX, so
+//          `yes | head` ends), or a chunk the heap refuses with no spill, is
+//          said once ("no room to hold N KB", "out of memory at
+//          N KB") and ends its writer as
+//          SIGPIPE would (a writer ignoring it gets EPIPE), so the reader
+//          reads what came before it; a write with no reader left fails with
+//          EPIPE
 //
 // PATHS are the shell's: absolute after the working folder is applied and
 // `.`/`..` folded. /dev and /proc are virtual (the host's vread/vlist, with
@@ -25,19 +47,55 @@
 
 #include <errno.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "moy_platform.h"
 #include "moy_sh_posix.h"
 #include "moy_sh_int.h"
 #include "moy_vol.h"
 
-enum { O_TERM = 1, O_NUL, O_MEM, O_FILE, O_PIPE_R, O_PIPE_W };
+// The bytes a pipe holds in memory before its stream spills: MOY_SH_PIPE_MAX,
+// and on a board without PSRAM what its one heap spares above
+// MOY_SH_HEAP_RESERVE (moy_sh_board.h) in a terminal session, with a
+// pipeline's next pipe filling as this one drains, so a session spills
+// before it meets the reserve. The host's harnesses build with a board's
+// (tests/test_moy_sh.py's CFLAGS), so every long pipe there spills.
+#ifndef MOY_SH_PIPE_MEM
+#if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+#define MOY_SH_PIPE_MEM (4u * 1024u)
+#else
+#define MOY_SH_PIPE_MEM MOY_SH_PIPE_MAX
+#endif
+#endif
+
+enum { O_TERM = 1, O_NUL, O_MEM, O_READ, O_FILE, O_PIPE_R, O_PIPE_W };
+
+typedef struct pipe_chunk {
+    struct pipe_chunk *next;
+    size_t len;
+    char b[MOY_SH_CHUNK];
+} pipe_chunk_t;
+
+// A pipe's stream past its memory: a file of the store held open to read and
+// write (MOY_VOL_UPDATE), and one chunk, the bytes written and not yet in
+// the file or read from it and not yet taken.
+typedef struct {
+    char *path;
+    moy_vol_file_t *f;
+    char b[MOY_SH_CHUNK];
+    size_t len, pos;            // b's bytes, and those of them taken (reading)
+    int reading;                // b holds bytes read, else bytes to write
+    uint32_t end, at;           // the file's bytes; the next read's offset
+} spill_t;
 
 typedef struct {
-    char *buf;
-    size_t len, cap, pos;
+    pipe_chunk_t *head, *tail;  // read from head at `pos`, written at tail
+    size_t pos, held;           // ... and the bytes between
     int readers, writers;
+    int over;                   // its stream ended its writer
+    spill_t *spill;             // its stream past the memory, or NULL
 } sh_pipe_t;
 
 struct moy_sh_obj {
@@ -49,14 +107,25 @@ struct moy_sh_obj {
     size_t len, cap, pos;
     char *path;                 // FILE: where its bytes go
     int vfile;                  // FILE: a virtual file (the host's vwrite)
+    moy_vol_file_t *held;       // FILE streamed, READ: the open file
+    size_t at;                  // READ: the file's offset of buf[0] (len bytes)
+    size_t size;                // READ: its size at the open
+    char *tmp;                  // ... when it is written beside `path`
+    size_t sent;                // ... its bytes gone to it
+    int failed;                 // ... the errno a chunk failed with
     sh_pipe_t *pipe;
 };
 
 struct moy_sh_dir {
     struct dirent ent;
-    char *names;                // NUL-separated, a type byte before each
+    char *names;                // each a type byte, its size (4 bytes), its name and NUL
     size_t len, cap, pos;
+    int sized;                  // the store's listing: its sizes are kept, else 0 (as stat)
+    int last_dir;               // what readdir answered last: a folder, its size
+    uint32_t last_size;
 };
+
+#define DIR_HEAD 5u             // a name's type byte and size before it
 
 // --- objects ----------------------------------------------------------------
 
@@ -70,7 +139,9 @@ static struct moy_sh_obj *obj_new(int kind) {
     return o;
 }
 
-static int buf_add(char **buf, size_t *len, size_t *cap, const void *p, size_t n, size_t max) {
+// `proc`: the buffer is a process block (a folder's names), else the host's.
+static int buf_add(char **buf, size_t *len, size_t *cap, const void *p, size_t n, size_t max,
+                   int proc) {
     if (*len + n > max) {
         return -1;
     }
@@ -79,14 +150,18 @@ static int buf_add(char **buf, size_t *len, size_t *cap, const void *p, size_t n
         while (c < *len + n) {
             c *= 2;
         }
-        char *q = moy_sh_halloc(c);
+        char *q = proc ? moy_sh_palloc(c) : moy_sh_halloc(c);
         if (q == NULL) {
             return -1;
         }
         if (*len) {
             memcpy(q, *buf, *len);
         }
-        moy_sh_hfree(*buf);
+        if (proc) {
+            moy_sh_pfree(*buf);
+        } else {
+            moy_sh_hfree(*buf);
+        }
         *buf = q;
         *cap = c;
     }
@@ -105,13 +180,20 @@ static char *dupstr(const char *p) {
 }
 
 static int store_write(const char *path, const char *p, size_t n, int append);
+static void stream_close(struct moy_sh_obj *o);
+static void read_close(struct moy_sh_obj *o);
+static void spill_drop(sh_pipe_t *p);
 
 static void obj_drop(struct moy_sh_obj *o) {
     if (o == NULL || --o->refs > 0) {
         return;
     }
     moy_sh_t *s = moy_sh_cur;
-    if (o->kind == O_FILE && o->path != NULL) {
+    if (o->held != NULL && o->kind == O_READ) {
+        read_close(o);
+    } else if (o->held != NULL) {
+        stream_close(o);
+    } else if (o->kind == O_FILE && o->path != NULL) {
         if (o->vfile) {
             if (s->host.vwrite != NULL) {
                 s->host.vwrite(s->host.ctx, o->path, o->buf, o->len);
@@ -128,12 +210,18 @@ static void obj_drop(struct moy_sh_obj *o) {
             p->writers--;
         }
         if (p->readers == 0 && p->writers == 0) {
-            moy_sh_hfree(p->buf);
+            spill_drop(p);
+            while (p->head != NULL) {
+                pipe_chunk_t *c = p->head;
+                p->head = c->next;
+                moy_sh_hfree(c);
+            }
             moy_sh_hfree(p);
         }
     }
     moy_sh_hfree(o->buf);
     moy_sh_hfree(o->path);
+    moy_sh_hfree(o->tmp);
     moy_sh_hfree(o);
 }
 
@@ -373,6 +461,98 @@ static int store_write_here(const char *path, const char *p, size_t n, int appen
     return r;
 }
 
+// A streamed FILE's three steps: its file opened and held, a chunk written,
+// and at the last close its file closed and, written beside `path`, put over
+// it (or dropped where a chunk failed).
+static int stream_open_here(struct moy_sh_obj *o) {
+    const char *at = o->tmp != NULL ? o->tmp : o->path;
+    moy_vol_t v;
+    const char *rest;
+    int entered = moy_vol_gate_enter(at);
+    int r = moy_vol_at(at, &v, &rest);
+    if (r == 0) {
+        r = moy_vol_open(&v, rest, ((o->flags & O_APPEND) ? MOY_VOL_APPEND : MOY_VOL_WRITE)
+                         | MOY_VOL_HELD, &o->held);
+    }
+    if (r != 0) {
+        o->held = NULL;
+    }
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+static int stream_put_here(struct moy_sh_obj *o, const char *p, size_t n) {
+    int entered = moy_vol_gate_enter(o->path);
+    int r = moy_vol_write(o->held, p, n);
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+static int stream_close_here(struct moy_sh_obj *o) {
+    moy_vol_t v, w;
+    const char *from, *to;
+    int entered = moy_vol_gate_enter(o->path);
+    int r = moy_vol_close(o->held);
+    o->held = NULL;
+    if (o->tmp != NULL && moy_vol_at(o->tmp, &v, &from) == 0) {
+        if (r == 0 && !o->failed && moy_vol_at(o->path, &w, &to) == 0) {
+            r = moy_vol_replace(&v, from, to);
+        }
+        if (r != 0 || o->failed) {
+            moy_vol_remove(&v, from);
+        }
+    }
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+// A READ's steps: its file opened and held, and a chunk read at `pos` into
+// its buffer (seeking first when `pos` is not where the last one ended), up
+// to the size at the open, so `cat f >> f` ends.
+static int read_open_here(struct moy_sh_obj *o) {
+    moy_vol_t v;
+    const char *rest;
+    uint32_t size = 0;
+    int entered = moy_vol_gate_enter(o->path);
+    int r = moy_vol_at(o->path, &v, &rest);
+    if (r == 0) {
+        r = moy_vol_open(&v, rest, MOY_VOL_READ | MOY_VOL_HELD, &o->held);
+        if (r != 0) {
+            o->held = NULL;
+        }
+    }
+    if (r == 0) {
+        r = moy_vol_size(o->held, &size);
+        o->size = size;
+    }
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+static int read_fill_here(struct moy_sh_obj *o) {
+    int entered = moy_vol_gate_enter(o->path);
+    int r = 0;
+    size_t got = 0, want = o->pos < o->size ? o->size - o->pos : 0;
+    if (want > MOY_SH_CHUNK) {
+        want = MOY_SH_CHUNK;
+    }
+    if (want > 0 && o->pos != o->at + o->len) {
+        r = moy_vol_seek(o->held, (uint32_t)o->pos);
+    }
+    while (r == 0 && got < want) {
+        size_t n = 0;
+        r = moy_vol_read(o->held, o->buf + got, want - got, &n);
+        if (n == 0) {
+            break;
+        }
+        got += n;
+    }
+    o->at = o->pos;
+    o->len = r == 0 ? got : 0;
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
 static int store_stat_here(const char *path, moy_vol_stat_t *st) {
     moy_vol_t v;
     const char *rest;
@@ -380,6 +560,109 @@ static int store_stat_here(const char *path, moy_vol_stat_t *st) {
     int r = moy_vol_at(path, &v, &rest);
     if (r == 0) {
         r = moy_vol_stat(&v, rest, st);
+    }
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+// A SPILL's steps: its file made (its folder first) and held, a chunk written
+// at its end or read at `at`, and the file closed, then removed with its
+// folder when no other spill is in it -- never the other way round, so a
+// card's entry is never removed under an open file. The boot's first spill
+// first removes what its folder holds (moy_vol_tmp_first): no spill is open
+// before it, so each file there is one a reset left.
+
+static int spill_first(void *ctx, const char *name, size_t len, int is_dir, uint32_t size) {
+    (void)is_dir, (void)size;
+    char *out = ctx;
+    if (len >= 48) {
+        return EINVAL;
+    }
+    memcpy(out, name, len + 1);
+    return 1;
+}
+
+static void spill_sweep(const moy_vol_t *v, const char *dir) {
+    char name[48], path[MOY_SH_PATH_MAX];
+    for (;;) {
+        name[0] = 0;
+        if (moy_vol_list(v, dir, spill_first, name) != 1 ||
+            snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path ||
+            moy_vol_remove(v, path) != 0) {
+            return;
+        }
+    }
+}
+
+static int spill_open_here(spill_t *sp) {
+    moy_vol_t v;
+    const char *rest;
+    int entered = moy_vol_gate_enter(sp->path);
+    int r = moy_vol_at(sp->path, &v, &rest);
+    if (r == 0) {
+        char dir[MOY_SH_PATH_MAX];
+        const char *slash = strrchr(rest, '/');
+        size_t n = slash != NULL ? (size_t)(slash - rest) : 0;
+        if (n > 0 && n < sizeof dir) {
+            memcpy(dir, rest, n);
+            dir[n] = 0;
+            if (moy_vol_tmp_first()) {
+                spill_sweep(&v, dir);
+            }
+            moy_vol_mkdir(&v, dir);         // there already, or the open says why not
+        }
+        r = moy_vol_open(&v, rest, MOY_VOL_UPDATE | MOY_VOL_HELD, &sp->f);
+        if (r != 0) {
+            sp->f = NULL;
+        }
+    }
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+static int spill_put_here(spill_t *sp) {
+    int entered = moy_vol_gate_enter(sp->path);
+    int r = moy_vol_seek(sp->f, sp->end);
+    if (r == 0) {
+        r = moy_vol_write(sp->f, sp->b, sp->len);
+    }
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+static int spill_get_here(spill_t *sp) {
+    int entered = moy_vol_gate_enter(sp->path);
+    size_t want = sp->end - sp->at < sizeof sp->b ? sp->end - sp->at : sizeof sp->b, got = 0;
+    int r = moy_vol_seek(sp->f, sp->at);
+    while (r == 0 && got < want) {
+        size_t n = 0;
+        r = moy_vol_read(sp->f, sp->b + got, want - got, &n);
+        if (n == 0) {
+            break;
+        }
+        got += n;
+    }
+    sp->len = r == 0 ? got : 0;
+    moy_vol_gate_leave(entered);
+    return r;
+}
+
+static int spill_drop_here(spill_t *sp) {
+    moy_vol_t v;
+    const char *rest;
+    int entered = moy_vol_gate_enter(sp->path);
+    int r = sp->f != NULL ? moy_vol_close(sp->f) : 0;
+    sp->f = NULL;
+    if (moy_vol_at(sp->path, &v, &rest) == 0) {
+        moy_vol_remove(&v, rest);
+        char dir[MOY_SH_PATH_MAX];
+        const char *slash = strrchr(rest, '/');
+        size_t n = slash != NULL ? (size_t)(slash - rest) : 0;
+        if (n > 0 && n < sizeof dir) {
+            memcpy(dir, rest, n);
+            dir[n] = 0;
+            moy_vol_remove(&v, dir);        // refused while another spill is in it
+        }
     }
     moy_vol_gate_leave(entered);
     return r;
@@ -396,10 +679,13 @@ typedef struct {
     size_t n;
     int append;
     moy_vol_stat_t *st;
+    struct moy_sh_obj *o;
+    spill_t *sp;
     int r;
 } store_call_t;
 
-enum { S_READ, S_WRITE, S_STAT };
+enum { S_READ, S_WRITE, S_STAT, S_OPEN, S_PUT, S_CLOSE, S_ROPEN, S_FILL,
+       S_SOPEN, S_SPUT, S_SGET, S_SDROP };
 
 static void store_here(void *arg) {
     store_call_t *c = arg;
@@ -409,6 +695,33 @@ static void store_here(void *arg) {
             break;
         case S_WRITE:
             c->r = store_write_here(c->path, c->p, c->n, c->append);
+            break;
+        case S_OPEN:
+            c->r = stream_open_here(c->o);
+            break;
+        case S_PUT:
+            c->r = stream_put_here(c->o, c->p, c->n);
+            break;
+        case S_CLOSE:
+            c->r = stream_close_here(c->o);
+            break;
+        case S_ROPEN:
+            c->r = read_open_here(c->o);
+            break;
+        case S_FILL:
+            c->r = read_fill_here(c->o);
+            break;
+        case S_SOPEN:
+            c->r = spill_open_here(c->sp);
+            break;
+        case S_SPUT:
+            c->r = spill_put_here(c->sp);
+            break;
+        case S_SGET:
+            c->r = spill_get_here(c->sp);
+            break;
+        case S_SDROP:
+            c->r = spill_drop_here(c->sp);
             break;
         default:
             c->r = store_stat_here(c->path, c->st);
@@ -434,6 +747,98 @@ static int store_write(const char *path, const char *p, size_t n, int append) {
 static int store_stat(const char *path, moy_vol_stat_t *st) {
     store_call_t c = { .op = S_STAT, .path = path, .st = st };
     return store_call(&c);
+}
+
+// A write-only FILE of the tree opened streamed, over `path` when it exists
+// and is not appended to.
+static int stream_open(struct moy_sh_obj *o, int exists) {
+    if (exists && !(o->flags & O_APPEND)) {
+        const char *base = strrchr(o->path, '/');
+        size_t dir = base != NULL ? (size_t)(base + 1 - o->path) : 0, n = strlen(o->path);
+        o->tmp = moy_sh_halloc(n + 6);
+        if (o->tmp == NULL) {
+            return ENOMEM;
+        }
+        memcpy(o->tmp, o->path, dir);
+        o->tmp[dir] = '.';
+        memcpy(o->tmp + dir + 1, o->path + dir, n - dir);
+        memcpy(o->tmp + n + 1, ".tmp", 5);
+    }
+    store_call_t c = { .op = S_OPEN, .o = o };
+    return store_call(&c);
+}
+
+// The chunk buffered sent to the file: 0, or the errno it failed with (and
+// every later write with it).
+static int stream_flush(struct moy_sh_obj *o, const char *p, size_t n) {
+    if (o->failed == 0 && n > 0) {
+        store_call_t c = { .op = S_PUT, .o = o, .p = p, .n = n };
+        o->failed = store_call(&c);
+        o->sent += o->failed == 0 ? n : 0;
+    }
+    return o->failed;
+}
+
+static ssize_t stream_write(struct moy_sh_obj *o, const char *p, size_t n) {
+    if (o->failed == 0 && o->len + n > MOY_SH_CHUNK) {
+        stream_flush(o, o->buf, o->len);
+        o->len = 0;
+    }
+    if (o->failed == 0 && n >= MOY_SH_CHUNK) {
+        stream_flush(o, p, n);
+    } else if (o->failed == 0 && buf_add(&o->buf, &o->len, &o->cap, p, n, MOY_SH_CHUNK, 0) != 0) {
+        o->failed = ENOMEM;
+    }
+    if (o->failed != 0) {
+        errno = o->failed;
+        return -1;
+    }
+    return (ssize_t)n;
+}
+
+static void stream_close(struct moy_sh_obj *o) {
+    stream_flush(o, o->buf, o->len);
+    o->len = 0;
+    store_call_t c = { .op = S_CLOSE, .o = o };
+    store_call(&c);
+}
+
+// A READ opened over the tree's `path`, its chunk buffer made: 0 or an errno.
+static int read_open(struct moy_sh_obj *o) {
+    o->buf = moy_sh_halloc(MOY_SH_CHUNK);
+    if (o->buf == NULL) {
+        return ENOMEM;
+    }
+    o->cap = MOY_SH_CHUNK;
+    store_call_t c = { .op = S_ROPEN, .o = o };
+    return store_call(&c);
+}
+
+// Up to `n` bytes at its offset, a chunk read when the offset is past the
+// one buffered: the count, 0 at its end, -1 with errno.
+static ssize_t read_take(struct moy_sh_obj *o, void *buf, size_t n) {
+    if (o->pos < o->at || o->pos >= o->at + o->len) {
+        store_call_t c = { .op = S_FILL, .o = o };
+        int r = store_call(&c);
+        if (r != 0) {
+            errno = r;
+            return -1;
+        }
+    }
+    size_t left = o->at + o->len > o->pos ? o->at + o->len - o->pos : 0;
+    if (n > left) {
+        n = left;
+    }
+    if (n) {
+        memcpy(buf, o->buf + (o->pos - o->at), n);
+    }
+    o->pos += n;
+    return (ssize_t)n;
+}
+
+static void read_close(struct moy_sh_obj *o) {
+    store_call_t c = { .op = S_CLOSE, .o = o };
+    store_call(&c);
 }
 
 // --- virtual files ----------------------------------------------------------
@@ -499,6 +904,233 @@ static int vlist(const char *dir, moy_sh_ent_fn fn, void *arg) {
         return ENOENT;
     }
     return s->host.vlist(s->host.ctx, dir, fn, arg);
+}
+
+// --- pipes ------------------------------------------------------------------
+
+static int spill_call(spill_t *sp, int op) {
+    store_call_t c = { .op = op, .sp = sp };
+    return store_call(&c);
+}
+
+// The spill of `p` made: 0, or ENOMEM (no chunk, no path) or the store's errno.
+// Its folder is /etc/pipes, or /.pipes where there is no /etc or no folder
+// /etc names (a tree with no store).
+static int spill_start(sh_pipe_t *p) {
+    spill_t *sp = moy_sh_halloc(sizeof *sp);
+    if (sp == NULL) {
+        return ENOMEM;
+    }
+    memset(sp, 0, sizeof *sp);
+    int r = ENOENT;
+    for (int i = moy_sh_cur->host.etc != NULL ? 0 : 1; i < 2 && r == ENOENT; i++) {
+        char abs[48], at[MOY_SH_PATH_MAX];
+        snprintf(abs, sizeof abs, "%s/%lx.tmp", i == 0 ? "/etc/pipes" : "/.pipes",
+                 (unsigned long)(uintptr_t)p);
+        const char *path = moy_sh_store_path(abs, at, sizeof at);
+        sp->path = path != NULL ? dupstr(path) : NULL;
+        if (sp->path == NULL) {
+            r = ENOMEM;
+            break;
+        }
+        r = spill_call(sp, S_SOPEN);
+        if (r != 0) {
+            moy_sh_hfree(sp->path);
+            sp->path = NULL;
+        }
+    }
+    if (r != 0) {
+        moy_sh_hfree(sp);
+        return r;
+    }
+    p->spill = sp;
+    return 0;
+}
+
+// The bytes waiting in the chunk written to the file: 0, EFBIG past
+// MOY_SH_SPILL_MAX, or the store's errno.
+static int spill_flush(spill_t *sp) {
+    if (sp->reading || sp->len == 0) {
+        return 0;
+    }
+    int r = sp->end + sp->len > MOY_SH_SPILL_MAX ? EFBIG : spill_call(sp, S_SPUT);
+    if (r == 0) {
+        sp->end += (uint32_t)sp->len;
+        sp->len = 0;
+    }
+    return r;
+}
+
+static int spill_write(spill_t *sp, const char *buf, size_t n) {
+    if (sp->reading) {                  // the bytes read and not taken are read again
+        sp->at -= (uint32_t)(sp->len - sp->pos);
+        sp->reading = 0;
+        sp->len = sp->pos = 0;
+    }
+    while (n > 0) {
+        size_t k = sizeof sp->b - sp->len < n ? sizeof sp->b - sp->len : n;
+        memcpy(sp->b + sp->len, buf, k);
+        sp->len += k;
+        buf += k;
+        n -= k;
+        if (sp->len == sizeof sp->b) {
+            int r = spill_flush(sp);
+            if (r != 0) {
+                return r;
+            }
+        }
+    }
+    return 0;
+}
+
+static ssize_t spill_read(spill_t *sp, char *buf, size_t n) {
+    if (!sp->reading) {
+        int r = spill_flush(sp);
+        if (r != 0) {
+            errno = r;
+            return -1;
+        }
+        sp->reading = 1;
+        sp->len = sp->pos = 0;
+    }
+    size_t got = 0;
+    while (got < n) {
+        if (sp->pos == sp->len) {
+            if (sp->at >= sp->end) {
+                break;
+            }
+            int r = spill_call(sp, S_SGET);
+            if (r != 0 || sp->len == 0) {
+                errno = r != 0 ? r : EIO;
+                return got > 0 ? (ssize_t)got : -1;
+            }
+            sp->pos = 0;
+            sp->at += (uint32_t)sp->len;
+        }
+        size_t k = sp->len - sp->pos < n - got ? sp->len - sp->pos : n - got;
+        memcpy(buf + got, sp->b + sp->pos, k);
+        sp->pos += k;
+        got += k;
+    }
+    return (ssize_t)got;
+}
+
+// The spill's file closed and removed, and its record freed.
+static void spill_drop(sh_pipe_t *p) {
+    spill_t *sp = p->spill;
+    if (sp != NULL) {
+        p->spill = NULL;
+        spill_call(sp, S_SDROP);
+        moy_sh_hfree(sp->path);
+        moy_sh_hfree(sp);
+    }
+}
+
+// The memory first, then the spill.
+static ssize_t pipe_read(sh_pipe_t *p, void *buf, size_t n) {
+    size_t got = 0;
+    while (got < n && p->head != NULL) {
+        pipe_chunk_t *c = p->head;
+        size_t k = c->len - p->pos < n - got ? c->len - p->pos : n - got;
+        memcpy((char *)buf + got, c->b + p->pos, k);
+        got += k;
+        p->pos += k;
+        p->held -= k;
+        if (p->pos == c->len && (c != p->tail || c->len == sizeof c->b)) {
+            p->head = c->next;
+            p->tail = p->head == NULL ? NULL : p->tail;
+            p->pos = 0;
+            moy_sh_hfree(c);
+        } else if (p->pos == c->len) {
+            break;
+        }
+    }
+    if (got < n && p->held == 0 && p->spill != NULL) {
+        ssize_t r = spill_read(p->spill, (char *)buf + got, n - got);
+        if (r < 0) {
+            return got > 0 ? (ssize_t)got : -1;
+        }
+        got += (size_t)r;
+    }
+    return (ssize_t)got;
+}
+
+// A stream the pipe cannot hold (`err`: ENOMEM, the heap refused a chunk
+// and the spill; ENOSPC or EFBIG, the store has no room for the spill; else
+// the store's other refusal), said once on the writer's stderr (the
+// terminal's when that is this pipe) and the writer ended as SIGPIPE ends it.
+static ssize_t pipe_over(sh_pipe_t *p, int err) {
+    if (!p->over) {
+        p->over = 1;
+        char msg[96];
+        spill_t *sp = p->spill;
+        size_t held = p->held + (sp != NULL ? sp->end + (sp->reading ? 0 : sp->len) : 0);
+        unsigned kb = (unsigned)((held + 1023) / 1024);
+        int n = err == ENOMEM
+                ? snprintf(msg, sizeof msg, "pipe: out of memory at %u KB; write it to a file\n", kb)
+                : err == ENOSPC || err == EFBIG
+                ? snprintf(msg, sizeof msg, "pipe: no room to hold %u KB\n", kb)
+                : snprintf(msg, sizeof msg, "pipe: %s at %u KB\n", strerror(err), kb);
+        if (n >= (int)sizeof msg) {
+            n = (int)sizeof msg - 1;
+        }
+        if (sp != NULL && !sp->reading) {
+            sp->len = 0;                // what the file refused: the reader reads up to it
+        }
+        struct moy_sh_obj *e = fd_obj(2);
+        moy_sh_t *s = moy_sh_cur;
+        if (e != NULL && !(e->kind == O_PIPE_W && e->pipe == p)) {
+            moy_sh_write(2, msg, (size_t)n);
+        } else if (!moy_sh_replaying(s)) {
+            s->host.out(s->host.ctx, 2, msg, (size_t)n);
+        }
+        moy_sh_raise(SIGPIPE);
+    }
+    errno = EPIPE;
+    return -1;
+}
+
+static ssize_t pipe_write(sh_pipe_t *p, const void *buf, size_t n) {
+    if (p->readers == 0) {
+        errno = EPIPE;
+        return -1;
+    }
+    if (p->over) {
+        return pipe_over(p, EPIPE);
+    }
+    size_t put = 0;
+    while (put < n && p->spill == NULL && p->held + n - put <= MOY_SH_PIPE_MEM) {
+        pipe_chunk_t *c = p->tail;
+        if (c == NULL || c->len == sizeof c->b) {
+            c = moy_sh_halloc(sizeof *c);
+            if (c == NULL) {
+                break;
+            }
+            c->next = NULL;
+            c->len = 0;
+            if (p->tail != NULL) {
+                p->tail->next = c;
+            } else {
+                p->head = c;
+            }
+            p->tail = c;
+        }
+        size_t k = sizeof c->b - c->len < n - put ? sizeof c->b - c->len : n - put;
+        memcpy(c->b + c->len, (const char *)buf + put, k);
+        c->len += k;
+        put += k;
+        p->held += k;
+    }
+    if (put < n) {
+        int r = p->spill == NULL ? spill_start(p) : 0;
+        if (r == 0) {
+            r = spill_write(p->spill, (const char *)buf + put, n - put);
+        }
+        if (r != 0) {
+            return pipe_over(p, r);
+        }
+    }
+    return (ssize_t)n;
 }
 
 // --- descriptors ------------------------------------------------------------
@@ -569,23 +1201,21 @@ int moy_sh_open(const char *path, int flags, ...) {
             return -1;
         }
         if (acc == O_RDONLY) {
-            char *buf = NULL;
-            size_t len = 0;
             if (!exists) {
                 errno = ENOENT;
                 return -1;
             }
-            r = store_read(p, &buf, &len);
-            if (r != 0) {
-                errno = r;
+            o = obj_new(O_READ);
+            if (o == NULL) {
+                errno = ENOMEM;
                 return -1;
             }
-            o = obj_new(O_MEM);
-            if (o == NULL) {
-                moy_sh_hfree(buf);
-            } else {
-                o->buf = buf;
-                o->len = len;
+            o->path = dupstr(p);
+            r = o->path == NULL ? ENOMEM : read_open(o);
+            if (r != 0) {
+                obj_drop(o);
+                errno = r;
+                return -1;
             }
         } else {
             if (exists && (flags & O_CREAT) && (flags & O_EXCL)) {
@@ -603,7 +1233,11 @@ int moy_sh_open(const char *path, int flags, ...) {
             }
             o->path = dupstr(p);
             o->flags = flags & (O_ACCMODE | O_APPEND);
-            if (acc == O_RDWR && exists && !(flags & O_TRUNC)) {
+            if (o->path == NULL) {
+                r = ENOMEM;
+            } else if (acc == O_WRONLY) {
+                r = stream_open(o, exists);
+            } else if (acc == O_RDWR && exists && !(flags & O_TRUNC)) {
                 // read and written whole: what was there is kept
                 r = store_read(p, &o->buf, &o->len);
                 o->cap = o->len;
@@ -647,18 +1281,10 @@ ssize_t moy_sh_read(int fd, void *buf, size_t n) {
             o->pos += n;
             return (ssize_t)n;
         }
-        case O_PIPE_R: {
-            sh_pipe_t *p = o->pipe;
-            size_t left = p->len - p->pos;
-            if (n > left) {
-                n = left;
-            }
-            if (n) {
-                memcpy(buf, p->buf + p->pos, n);
-            }
-            p->pos += n;
-            return (ssize_t)n;
-        }
+        case O_READ:
+            return read_take(o, buf, n);
+        case O_PIPE_R:
+            return pipe_read(o->pipe, buf, n);
         case O_PIPE_W:
             errno = EBADF;
             return -1;
@@ -692,27 +1318,16 @@ ssize_t moy_sh_write(int fd, const void *buf, size_t n) {
         case O_NUL:
             return (ssize_t)n;
         case O_FILE:
-            if (buf_add(&o->buf, &o->len, &o->cap, buf, n, MOY_SH_FILE_MAX) != 0) {
+            if (o->held != NULL) {
+                return stream_write(o, buf, n);
+            }
+            if (buf_add(&o->buf, &o->len, &o->cap, buf, n, MOY_SH_FILE_MAX, 0) != 0) {
                 errno = EFBIG;
                 return -1;
             }
             return (ssize_t)n;
-        case O_PIPE_W: {
-            sh_pipe_t *p = o->pipe;
-            if (p->readers == 0) {
-                errno = EPIPE;
-                return -1;
-            }
-            // a drained pipe starts over at its front
-            if (p->pos == p->len) {
-                p->pos = p->len = 0;
-            }
-            if (buf_add(&p->buf, &p->len, &p->cap, buf, n, MOY_SH_PIPE_MAX) != 0) {
-                errno = EPIPE;
-                return -1;
-            }
-            return (ssize_t)n;
-        }
+        case O_PIPE_W:
+            return pipe_write(o->pipe, buf, n);
         default:
             errno = EBADF;
             return -1;
@@ -827,11 +1442,12 @@ off_t moy_sh_lseek(int fd, off_t at, int whence) {
         errno = EBADF;
         return -1;
     }
-    if (o->kind != O_MEM && o->kind != O_FILE) {
+    if (o->kind != O_MEM && o->kind != O_FILE && o->kind != O_READ) {
         errno = ESPIPE;
         return -1;
     }
-    off_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? (off_t)o->pos : (off_t)o->len;
+    off_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? (off_t)o->pos
+                 : o->kind == O_READ ? (off_t)o->size : (off_t)(o->sent + o->len);
     if (base + at < 0) {
         errno = EINVAL;
         return -1;
@@ -918,7 +1534,8 @@ int moy_sh_fstat(int fd, struct stat *st) {
     memset(st, 0, sizeof *st);
     st->st_mode = o->kind == O_TERM || o->kind == O_NUL ? S_IFCHR | 0666 :
                   o->kind == O_PIPE_R || o->kind == O_PIPE_W ? S_IFIFO | 0600 : S_IFREG | 0644;
-    st->st_size = o->kind == O_MEM || o->kind == O_FILE ? (off_t)o->len : 0;
+    st->st_size = o->kind == O_READ ? (off_t)o->size
+                  : o->kind == O_MEM || o->kind == O_FILE ? (off_t)(o->sent + o->len) : 0;
     return 0;
 }
 
@@ -982,10 +1599,11 @@ char *moy_sh_getcwd(char *buf, size_t n) {
 
 static int dir_add(void *arg, const char *name, int is_dir, uint32_t size) {
     struct moy_sh_dir *d = arg;
-    char t = is_dir ? 'd' : 'f';
-    (void)size;
-    if (buf_add(&d->names, &d->len, &d->cap, &t, 1, MOY_SH_FILE_MAX) != 0 ||
-        buf_add(&d->names, &d->len, &d->cap, name, strlen(name) + 1, MOY_SH_FILE_MAX) != 0) {
+    char head[DIR_HEAD] = { is_dir ? 'd' : 'f' };
+    uint32_t n = d->sized && !is_dir ? size : 0;
+    memcpy(head + 1, &n, sizeof n);
+    if (buf_add(&d->names, &d->len, &d->cap, head, DIR_HEAD, MOY_SH_FILE_MAX, 1) != 0 ||
+        buf_add(&d->names, &d->len, &d->cap, name, strlen(name) + 1, MOY_SH_FILE_MAX, 1) != 0) {
         return ENOMEM;
     }
     return 0;
@@ -995,8 +1613,8 @@ static int dir_add(void *arg, const char *name, int is_dir, uint32_t size) {
 // host's, the root volume's, the mount points): each is listed once.
 static int root_add(void *arg, const char *name, int is_dir, uint32_t size) {
     struct moy_sh_dir *d = arg;
-    for (size_t i = 0; i < d->len; i += strlen(d->names + i + 1) + 2) {
-        if (strcmp(d->names + i + 1, name) == 0) {
+    for (size_t i = 0; i < d->len; i += DIR_HEAD + strlen(d->names + i + DIR_HEAD) + 1) {
+        if (strcmp(d->names + i + DIR_HEAD, name) == 0) {
             return 0;
         }
     }
@@ -1058,7 +1676,7 @@ moy_sh_DIR *moy_sh_opendir(const char *path) {
         errno = ENOTDIR;
         return NULL;
     }
-    struct moy_sh_dir *d = moy_sh_halloc(sizeof *d);
+    struct moy_sh_dir *d = moy_sh_palloc(sizeof *d);
     if (d == NULL) {
         errno = ENOMEM;
         return NULL;
@@ -1084,13 +1702,14 @@ moy_sh_DIR *moy_sh_opendir(const char *path) {
                 s->host.vlist(s->host.ctx, "/", root_add, d);
             }
         }
+        d->sized = 1;
         list_call_t c = { moy_sh_store_path(abs, sp, sizeof sp), d, 0, root };
         moy_sh_hop(s, list_here, &c);
         r = !strcmp(abs, "/") ? 0 : c.r;
     }
     if (r != 0) {
-        moy_sh_hfree(d->names);
-        moy_sh_hfree(d);
+        moy_sh_pfree(d->names);
+        moy_sh_pfree(d);
         errno = r;
         return NULL;
     }
@@ -1102,9 +1721,11 @@ struct dirent *moy_sh_readdir(moy_sh_DIR *d) {
         return NULL;
     }
     char t = d->names[d->pos];
-    const char *name = d->names + d->pos + 1;
+    memcpy(&d->last_size, d->names + d->pos + 1, sizeof d->last_size);
+    d->last_dir = t == 'd';
+    const char *name = d->names + d->pos + DIR_HEAD;
     size_t n = strlen(name);
-    d->pos += n + 2;
+    d->pos += DIR_HEAD + n + 1;
     if (n >= sizeof d->ent.d_name) {
         n = sizeof d->ent.d_name - 1;
     }
@@ -1118,10 +1739,15 @@ struct dirent *moy_sh_readdir(moy_sh_DIR *d) {
     return &d->ent;
 }
 
+void moy_sh_dir_last(const moy_sh_DIR *d, int *is_dir, uint32_t *size) {
+    *is_dir = d->last_dir;
+    *size = d->last_size;
+}
+
 int moy_sh_closedir(moy_sh_DIR *d) {
     if (d != NULL) {
-        moy_sh_hfree(d->names);
-        moy_sh_hfree(d);
+        moy_sh_pfree(d->names);
+        moy_sh_pfree(d);
     }
     return 0;
 }

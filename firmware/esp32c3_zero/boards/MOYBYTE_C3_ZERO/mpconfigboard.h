@@ -40,22 +40,31 @@
 // deflate stream, and the port's ROM level builds `deflate` read-only).
 #define MICROPY_PY_DEFLATE_COMPRESS         (1)
 
-// THE PYTHON HEAP'S FIRST AREA: 32 KB where the port's C3 default is 64. The
-// port sizes it to double once and still start WiFi; on this board the native
-// tier is the larger tenant (the sync apply, the webhost and the store are C,
-// and the Zero's Python only drives them), and the split heap grows past this
-// whenever the reserve below allows.
-#define MICROPY_GC_INITIAL_HEAP_SIZE        (32 * 1024)
+// THE PYTHON HEAP IS ONE BLOCK OF 64 KB, made when the VM's task starts and
+// never grown (the port's own C3 size, which it makes to double once): the
+// first of the blocks this board keeps for good, at the same address in
+// every boot. A split heap takes its second area whenever an import first
+// runs out, from wherever the C side's heap has a run at that moment, and
+// gives it back whenever a collect finds it empty, so its size and place
+// were the boot's luck and a 32 KB block came and went among the session's.
+// The store host's own modules and objects hold about 42 KB of it; what a
+// request has is the rest, kept in one run by device/zero_host.py's rules
+// (THE HEAP'S SHAPE), which tests/test_zero_heap.py holds.
+#define MICROPY_GC_INITIAL_HEAP_SIZE        (64 * 1024)
 
-// THE PYTHON HEAP'S CEILING (moybyte_patch_gc_split_reserve): a growth of the
-// split heap leaves this much of the internal heap outside it. On this chip
-// that heap is the only one, shared by WiFi's buffers, lwIP, the webhost's and
-// the shell's C blocks and every task stack, and stock growth takes it to the
-// last byte. What it keeps is the room the C takes while it works: an upload's
-// own buffer (up to MOY_HTTP_REQ_MAX, native/moy_net/moy_webhost.c's HEAD_CAP)
-// and an SSH session (the README's SSH paragraph), each in blocks the Python
-// heap's areas would otherwise fragment. The first area is not affected.
-#define MOYBYTE_GC_SPLIT_RESERVE            (100 * 1024)
+// The VM's task stack, made at boot and kept: 12 KB where the port's is 16,
+// near twice its high-water mark over the Zero suite's whole run on this
+// board, the console's https fetches and installs included (#276).
+#define MICROPY_TASK_STACK_SIZE             (12 * 1024)
+
+// NEVER GROWN (moybyte_patch_gc_split_reserve): a growth of the split heap
+// leaves this much of the C side's heap outside it, and no heap this chip
+// has is this large. That heap is the only one, shared by WiFi's buffers,
+// lwIP, the webhost's and the shell's C blocks and every task stack; what
+// it keeps is the room the C takes while it works: an upload's own buffer
+// (up to MOY_HTTP_REQ_MAX, native/moy_net/moy_webhost.c's HEAD_CAP), a TLS
+// handshake's record and an SSH session (the README's SSH paragraph).
+#define MOYBYTE_GC_SPLIT_RESERVE            (1024 * 1024)
 
 // The serial-only recovery floor takes SAFE after this long (the XIAO's
 // reason: the board's only interface is its USB port).
@@ -67,6 +76,24 @@
 #define MOY_NET_WIFI_OWN                    (1)
 #define MOY_NET_MDNS                        (1)
 
+// The radio link and the live socket that relays it to the page (the XIAO's
+// reason), with buffers sized for no PSRAM: the radio's receive ring and the
+// page's frames waiting to be whole (native/moy_net/moy_live.c).
+#define MOY_NET_LINK                        (1)
+#define MOY_NET_LIVE                        (1)
+#define MOY_LIVE_RING                       (2048)
+#define MOY_LIVE_IN                         (2048)
+
+// Two task stacks sized for the one internal heap (native/moy_kernel/moy_tasks.h):
+// the live socket's bridge and a sign-in's PAKE, each over its high-water
+// mark on this board with a quarter and more to spare (#276 has both).
+#define MOY_LIVE_STACK                      (3072)
+#define MOY_PAKE_STACK                      (5120)
+
+// HTTPS on demand (native/moy_net/moy_net.h): an iPhone runs the page at full
+// speed only from an https address; the door's RAM is spent while it is open.
+#define MOY_NET_HTTPS                       (1)
+
 // THE /gpio ALLOWLIST (native/moy_net/moy_gpio.c): the pins a browser's cart
 // may drive or read, by GPIO number: board.toml's `gpio` lease row, which the
 // build emits as MOY_LEASE_GPIO_PINS; this board serves the route over it. A
@@ -76,3 +103,6 @@
 //   20, 21    UART0, the REPL that recovers a wedged USB image;
 //   11-17     the in-package flash and its VDD_SPI; 18, 19 the USB.
 #define MOY_NET_GPIO_ROUTE                  (1)
+
+// Improv Wi-Fi over the USB-Serial/JTAG console (the XIAO's reason).
+#define MOY_IMPROV                          (1)

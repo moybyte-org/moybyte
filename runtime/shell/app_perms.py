@@ -58,8 +58,10 @@ lists refuses the launch with a message naming it.
 A cart in a folder with no consent record -- one that arrived as files:
 copied onto the card, over SFTP or USB, pushed by a paired browser -- is
 asked on its first run, with the install prompt's lines (`asks_first`): the
-home's launch asks (`Notices.ask_first`), a command asks in its terminal
-(`sh_door`), and until a yes every launch of it is refused (`UNASKED`). A
+home's launch, the Editor's Edit and another app's play ask
+(`Notices.ask_first`), a command and `service start` ask in their terminal
+(`sh_door`), and until a yes a launch with nobody to ask (a command run
+with `&`) is refused (`UNASKED`). A
 yes records the consent an install would. Never asked: a built-in (known by
 its seed, `builtin_name`), a cart with no folder (a script), a cart whose
 prompt would ask nothing, and a cart made on this console, whose record the
@@ -89,7 +91,7 @@ asks for `full_access` too where its native module runs (`perms_of`,
 `full_access`, consented and on, is the choice (`native_opted`)."""
 
 import moy_app as _moy_app
-from moy_store_base import builtin_name, id_in_folder, vendor
+from moy_store_base import builtin_name, id_in_folder, vendor, api_of, api_above, API_LEVEL
 
 ALL = ("python", "lua", "wasm", "elf")
 
@@ -100,7 +102,7 @@ ALL = ("python", "lua", "wasm", "elf")
 # runs with the kernel, unconfined, and the line says so. Every other board
 # says the table's line.
 _P4_FULL = "Run its own machine code. Unsigned code has full access to the console"
-FULL_ACCESS_LINES = {"p4": _P4_FULL, "guition_p4": _P4_FULL}
+FULL_ACCESS_LINES = {"p4": _P4_FULL, "guition_p4": _P4_FULL, "elecrow_p4": _P4_FULL}
 
 
 def _board():
@@ -155,6 +157,7 @@ TABLE = (
      "Play music in the background", "media", ()),
     ("media:url", "api:media", ("python", "lua", "wasm", "elf"),
      "Play radio streams from the internet", "wifi", ()),
+    ("leds", "api:leds", ("python", "lua", "wasm", "elf"), "Light the console's LEDs", "leds", ()),
     ("alarms", "api:alarms", ("python", "lua", "wasm", "elf"),
      "Wake the console at set times", None, ()),
     ("editor", "marker", ("python",), None, None, ()),
@@ -197,6 +200,9 @@ UNASKED_REFUSAL = "needs your OK - open it to say yes"
 
 # A launch of a cart whose installed version its store withdrew.
 REVOKED_REFUSAL = "was taken back by its store - remove it, or update it in Get Carts"
+
+# A run or an install of a cart that needs a console API level above this one's.
+NEWER_REFUSAL = "needs API level %d - this console has %d: update it in Settings"
 
 # A raw lease's line: full access to one of the board's resources (the
 # overview's section 4).
@@ -379,6 +385,11 @@ def leasable():
     return tuple("lease:" + o[0] for o in LEASES.offers())
 
 
+def _relayed():
+    import devices
+    return devices.RELAYED
+
+
 def _why_absent(perm, tier, have, rec):
     """Why `perm` is absent for this run, or None when it is granted."""
     r = row(perm)
@@ -393,6 +404,8 @@ def _why_absent(perm, tier, have, rec):
             return "needs"
     elif r[NEEDS] is not None and r[NEEDS] not in have:
         return "needs"
+    elif tier == "python" and r[NEEDS] in _relayed():
+        return "needs"                  # a relayed device is handles only: no face
     if rec is not None:
         if perm in rec["off"]:
             return "off"
@@ -451,8 +464,12 @@ def check(cart, rec, have):
     `granted` and `absent` split the manifest's permissions; `refusal` is
     the message naming the first `required` permission that is absent, or
     the first that no tier of the cart's serves (`_served`: a Lua or wasm
-    cart's `network`, whose door is `http`), else None."""
+    cart's `network`, whose door is `http`), else None. A cart whose `api`
+    names a console API level above this one's is refused first."""
     perms = perms_of(cart, rec if rec is not UNASKED else None)
+    newer = api_above(cart.get("api")) if cart else None
+    if newer is not None:
+        return [], list(perms), NEWER_REFUSAL % (newer, API_LEVEL)
     if rec is UNASKED:
         return [], list(perms), UNASKED_REFUSAL
     if rec is not None and rec.get("revoked"):
@@ -526,8 +543,8 @@ def absent_names(absent, rec):
 def manifest_cart(man, folder, root=None):
     """What the checks read of a cart, from its manifest `man` (a dict) and
     its `folder` name in the store `root`: id (`id_in_folder`'s, the
-    shelf's), title, runtime, type, permissions, required, native and
-    entries, as the store's cart dict carries them."""
+    shelf's), title, runtime, type, permissions, required, native, entries
+    and api, as the store's cart dict carries them."""
     ven = vendor(man)
     cid = man.get("id") if isinstance(man, dict) else None
     cid = id_in_folder(cid, (root.rstrip("/") + "/" if root else "") + folder)
@@ -540,7 +557,7 @@ def manifest_cart(man, folder, root=None):
             "permissions": perms if isinstance(perms, list) else [],
             "required": req if isinstance(req, list) else [],
             "native": chips if isinstance(chips, list) else None,
-            "entries": ven.get("entries")}
+            "entries": ven.get("entries"), "api": api_of(man)}
 
 
 def app_id(cart):
@@ -593,9 +610,12 @@ def asks_first(cart, rec):
     """True when `cart`, under its consent record `rec`, is asked before it
     runs: it has no record, it lives in a folder and is no built-in (by its
     seed, `builtin_name`), and its install prompt would ask something
-    (`prompt`)."""
+    (`prompt`). A script (`type` "script", a `.py` or `.lua` file run as it
+    is: Workstation.run_script) has no folder: its path is its file's, and
+    its manifest the console's own."""
     path = cart.get("path") if cart else None
-    if rec is not None or not path or builtin_name(path) is not None:
+    if rec is not None or not path or cart.get("type") == "script" \
+            or builtin_name(path) is not None:
         return False
     return prompt(cart) is not None
 
@@ -608,24 +628,24 @@ def made_here(ws, cart):
         consent.made(app_id(cart))
 
 
-def show(ui, lines):
-    """The install prompt's body, drawn into the dialog the public UI API
-    `ui` has open: the publisher (FROM) dim, "It can:" over the prompt's
-    permission lines, TRUSTED and UNREVIEWED in the danger tone. Get Carts'
-    install prompt and the shell's first-run one
-    (`shell_cards.DeleteConfirm`) both draw it."""
+def rows(lines):
+    """The install prompt's body as (line, tone) rows: the publisher (FROM)
+    dim, "It can:" dim over the prompt's permission lines, TRUSTED and
+    UNREVIEWED in the danger tone. Get Carts' install prompt
+    (runtime/apps/getcarts_app.py) and the shell's first-run one
+    (runtime/shell/confirm_ui.py) both say it."""
     head = FROM.split("%")[0]
-    said = False
+    out, said = [], False
     for ln in lines:
         if ln.startswith(head):
-            ui.label(ln, {"tone": "dim"})
+            out.append((ln, "dim"))
             continue
         danger = ln == TRUSTED or ln in UNREVIEWED
         if not danger and not said:
-            ui.label("It can:", {"tone": "dim"})
+            out.append(("It can:", "dim"))
             said = True
-        ui.label(ln, {"wrap": True, "lines": 3, "tone": "danger"}
-                 if danger else {"wrap": True, "lines": 2})
+        out.append((ln, "danger" if danger else "plain"))
+    return out
 
 
 def _has_service(cart):

@@ -56,16 +56,27 @@ BAR_ROWS = 18
 # themes' faces on the class, so the bar packs alike in every mode. `unit` is what every OTHER logical size of the chrome
 # (an icon, a margin, a menu row) is multiplied by on that class: the desk
 # draws the handheld's 16-pixel icons at 32. A board is a desk when its
-# declared glass is at least DESK_MIN_IN across (`class_of`).
+# declared glass is at least DESK_MIN_IN across and, at its font scale, still
+# holds the desk's smallest glass (`class_of`).
 HANDHELD = "handheld"
 DESK = "desk"
 CLASSES = {
     HANDHELD: {"unit": 1, "bar": BAR_ROWS, "row": 20, "place": 34, "title": 18,
-               "tile": 40, "tile_cell": 62, "tile_top": 12, "clock": 35},
+               "tile": 40, "tile_cell": 62, "clock": 35},
     DESK: {"unit": 2, "bar": 40, "row": 28, "place": 34, "title": 44,
-           "tile": 44, "tile_cell": 74, "tile_top": 18, "clock": 44},
+           "tile": 44, "tile_cell": 74, "clock": 44},
 }
 DESK_MIN_IN = 5.0
+# The smallest glass the desk is designed for, in glass pixels at font scale 1:
+# DESIGN.md's "The sizes" draws it at 1024x600 and 1280x800, and under it the
+# desk's panes run out of room (an 800x480 desk cut the Editor's pane labels).
+# A glass whose width and height over the font scale fall under it lays out
+# as a handheld: full-screen pages, no windows.
+DESK_MIN_WH = (1024, 600)
+# The font scales the shell draws at, and the smallest room it is designed
+# for: the handheld's, the T-Deck's 320x240 (`font_scales`).
+FONT_SCALES = (1, 2, 3)
+HANDHELD_MIN_WH = (BASE_W, BASE_H)
 # The bar heights a theme's look sets per class (`hhbar.h`, `bar.h`; the
 # 2026-10 look's THEMES.md), in place of the class's `bar` (`place_bar_h`).
 _bar_h = {}
@@ -75,12 +86,53 @@ _bar_h = {}
 RENDER_SCALES = (1, 2)
 _class = HANDHELD
 _render = 1
+_desk_glass = [False]          # the glass is a desk's at font scale 1 (`desk_glass`)
 
 
-def class_of(diagonal_in):
+# The glass a desk declares where the tier has none of its own (the browser's
+# desk, the host simulator's): the Waveshare P4's, 7 inches across 1024x600
+# (firmware/esp32_p4_wifi6_touch_lcd_7b/board.toml [panel]), the board whose
+# arrangement they run. tests/test_web_look_parity.py holds it to the board's.
+P4_GLASS_IN = 7.0
+P4_GLASS_WH = (1024, 600)
+
+
+def desk_diagonal_in(w, h):
+    """The diagonal a `w` x `h` desk glass declares on a tier without glass of
+    its own: the P4's, scaled to keep its pixel density, so the tap and text
+    floors (`chrome.chrome_scale_floor`, `chrome.text_scale_floor`) measure the
+    P4's millimetres at any window size. A fixed 7 inches would make a
+    1920x1080 window a 315-ppi panel whose chrome the tap floor doubles.
+    Exactly P4_GLASS_IN at P4_GLASS_WH."""
+    pw, ph = P4_GLASS_WH
+    return P4_GLASS_IN * ((w * w + h * h) / float(pw * pw + ph * ph)) ** 0.5
+
+
+def desk_room(w, h, fs):
+    """Whether `w` x `h` glass pixels at font scale `fs` hold the windowed
+    desk: their room over the scale is at least DESK_MIN_WH."""
+    return w // fs >= DESK_MIN_WH[0] and h // fs >= DESK_MIN_WH[1]
+
+
+def class_of(diagonal_in, w=None, h=None, fs=1):
     """The metric class of a glass `diagonal_in` inches across (None: the
-    handheld's, which is every tier that does not declare its glass)."""
-    return DESK if diagonal_in and float(diagonal_in) >= DESK_MIN_IN else HANDHELD
+    handheld's, which is every tier that does not declare its glass) and,
+    where given, `w` x `h` glass pixels at font scale `fs`: a desk's glass
+    without the desk's room at `fs` (`desk_room`) is a handheld's."""
+    if not diagonal_in or float(diagonal_in) < DESK_MIN_IN:
+        return HANDHELD
+    if w is not None and not desk_room(w, h, fs):
+        return HANDHELD
+    return DESK
+
+
+def font_scales(w, h, render=1):
+    """The font scales a glass of `w` x `h` pixels, drawn at `render`, offers:
+    each whose room (the glass over the render scale and the font scale)
+    still holds the handheld's smallest layout, HANDHELD_MIN_WH; 1 always."""
+    return tuple(f for f in FONT_SCALES
+                 if f == 1 or (w // (render * f) >= HANDHELD_MIN_WH[0]
+                               and h // (render * f) >= HANDHELD_MIN_WH[1]))
 
 
 def place_class(name, render=1):
@@ -92,6 +144,7 @@ def place_class(name, render=1):
         raise ValueError("metric class: " + str(name))
     _class = name
     _render = render if name == DESK and render in RENDER_SCALES else 1
+    _CS[0] = 0
 
 
 def place_bar_h(handheld=0, desk=0):
@@ -127,6 +180,18 @@ def metric_class():
     return _class
 
 
+def place_desk_glass(desk):
+    """Say whether the glass in force is a desk's at font scale 1: the
+    console's, once, from its panel (`class_of`)."""
+    _desk_glass[0] = bool(desk)
+
+
+def desk_glass():
+    """Whether the glass in force is a desk's at font scale 1, so a text
+    size that lays it out as a handheld has a smaller one that is the desk."""
+    return _desk_glass[0]
+
+
 def render_scale():
     """Glass pixels per system-surface pixel: 2 under a `render.scale: 2`
     desk theme, else 1."""
@@ -137,6 +202,23 @@ def unit():
     """What a logical chrome size is multiplied by on the class in force, in
     system-surface pixels: the desk's 2 halves on a doubled surface."""
     return CLASSES[_class]["unit"] // _render
+
+
+# The chrome scale in force (the console's, at every relayout); 0 until one is.
+_CS = [0]
+
+
+def set_scale(cs):
+    """Make `cs`, the console's effective chrome scale, the one `scale` answers."""
+    _CS[0] = int(cs)
+
+
+def scale(fs=1):
+    """The integer a UI spacing given at 1x is multiplied by: the chrome scale
+    in force, which is the desk's unit at chrome size 1 and a handheld's font
+    scale but under a tap floor; before a console has set one, the class's
+    unit on a desk and `fs` on a handheld."""
+    return max(int(fs), _CS[0] or (unit() if _class == DESK else 1))
 
 
 def chrome_size(cs):
@@ -298,6 +380,21 @@ def content_of(w, h, rows, of=None):
         else:
             x1 = w - t
     return (x0, y0, x1 - x0, y1 - y0)
+
+
+def ground_round(cv, rect, col):
+    """`cv` outside its content `rect` filled with `col`: the bars' band,
+    which the frame draws its bars over, shows the surface's ground where
+    no bar draws."""
+    x, y, w, h = rect
+    if y > 0:
+        cv.rect(0, 0, cv.w, y, col)
+    if y + h < cv.h:
+        cv.rect(0, y + h, cv.w, cv.h - y - h, col)
+    if x > 0:
+        cv.rect(0, y, x, h, col)
+    if x + w < cv.w:
+        cv.rect(x + w, y, cv.w - x - w, h, col)
 
 
 class LayoutBase:

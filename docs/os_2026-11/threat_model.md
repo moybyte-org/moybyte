@@ -104,23 +104,38 @@ as no password. Keys in `authorized_keys` sign in too, and
 the console's one account, a connection gets five tries, and forwarding of
 every kind is compiled out (`native/moy_ssh/port/localoptions.h`). Signing in
 is being the owner: the shell and every command, the whole files tree over
-SFTP, and `/etc`, which is `system/`. What it does not stop: one connection
-is served at a time, so a connection that never signs in holds SSH for
-`AUTH_TIMEOUT`, 30 s (`native/moy_ssh/port/localoptions.h`; Dropbear's own is
-300); and a weak password falls to guessing against a copied record, 32,768
-rounds a guess, which a GPU does fast.
+SFTP, and `/etc`, which is `system/`. One session is served at a time, and a
+new connection that signs in ends it (owner, 2026-11-25); one that does not
+sign in ends nothing. What it does not stop: a connection that never signs in
+holds the one place beside the session served for `AUTH_TIMEOUT`, 30 s
+(`native/moy_ssh/port/localoptions.h`; Dropbear's own is 300), so a second
+sign-in waits behind it; and a weak password falls to guessing against a
+copied record, 32,768 rounds a guess, which a GPU does fast.
 
 **The webhost and the sync RPC.** The web console is a Settings switch, off
 at boot (`runtime/system/web_console.py`). A browser pairs once, by the
 console's QR or by the password, and signs in with its device key from then
-on; the page may reach unsealed only the bundle and a marker, and a
+on; the page may reach unsealed only the bundle, the loader and a marker
+(`GET /sync`, which names the pack's digests), and a
 per-source backoff counts every credential (`native/moy_net/moy_webauth.c`,
 `native/moy_net/moy_seal.h`; `system.md` §3 has the protocol and its own
 "What it does not stop"). The password pairs by SPAKE2+ (RFC 9383): the board
 holds the record's w0 and L, never w1, so a copy of the record can run the
 exchange but never finish it, and the password never crosses the network.
 Its limits in short: the page itself crosses plain HTTP, so an active attacker on the LAN can serve a page that captures what is
-typed into it; a paired browser can write and run any cart, one that arrives as files
+typed into it. Where the loader boots the console
+(`docs/web_console_online_2026-11.md` §3, §6) the pack's bytes may come from
+the browser's cache, a mirror, os.moybyte.com or the My consoles window
+that opened it (the link, §5), and the loader runs only
+bytes whose sha256 is the digest the board's `/sync` names, checked on every
+read: a mirror or a cache can fail to deliver but cannot substitute, and a
+device that later answers at the board's address and wrote that origin's
+cache leaves nothing the next genuine board's loader runs. The digest itself
+crosses plain HTTP with the loader, so the active attacker above is not
+stopped by it. The link takes messages only from the window that opened the
+board's and only at a mirror's origin, evaluates none, and in its first
+version carries a pack and the console's state: what My consoles learns is
+the digests and whether the console signed in, never a cart. A paired browser can write and run any cart, one that arrives as files
 being asked on the glass at its first run (§3); the password pairs against the record's PBKDF2 cost
 (above) and the backoff. The Zero's setup network is open whenever
 no saved network answers, and on a board that already has a password its form
@@ -223,7 +238,8 @@ What holds less than a reader would assume. Each is how the code stands.
 
 - **Multiplayer and keyboards trust the air** (§5): the sender's address is
   all a match checks, and a keyboard's first pairing is Just Works.
-- **SSH is one connection at a time** (§4).
+- **SSH is one session at a time** (§4): the newest sign-in ends the one
+  before it.
 - **A runaway wasm loop** that calls no import cannot be stopped short of its
   return or a restart (`native/moy_wasm/README.md`).
 

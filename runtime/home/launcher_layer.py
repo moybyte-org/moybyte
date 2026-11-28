@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   LauncherHomeLayer           the home: wallpaper, the cells, the bar's tabs, the hints
 #   LauncherHomeLayer.draw      the home frame
+#   LauncherHomeLayer.at_top    up from the cards goes on to the bar
 #   LauncherHomeLayer.zone_gen  the int the bar's strip key reads (the zone is HomeZone's)
 #   HomeWindowLayer             the home in a desktop-mode window (PROJECTS)
 """The home (#28), extracted from Workstation (runtime/shell/console.py) as a Layer
@@ -31,8 +32,8 @@
                       Its bases, in order: `HomeHints` (home_hints.py, the
                       hint strip, which a band frame draws), `HomeDetails`
                       (home_details.py, the desk hero's details and verb
-                      buttons), `HomeZone` (home_zone.py, its tabs in the
-                      bar's zone and the tab's verbs) and `HomeSearch`
+                      buttons), `HomeZone` (home_zone.py, its tabs' row lent
+                      to the bar and the tab's verbs) and `HomeSearch`
                       (home_search.py, the search line). What a frame reads every frame stays on the
                       class or its first base.
   * `HomeWindowLayer` -- the "projects" content Layer: the SAME home in a
@@ -44,31 +45,30 @@
 Boundary (single source of truth): ws.launcher (the instance) + ws.open() (open the
 selected cart -- lifecycle, pinned) + the cart store stay on Workstation. The card
 draw needs the palette -- `NAMES` is INJECTED at construction. The rect
-hit-test is `ui.rect_in`. No circular import: this module and the home_*
+hit-test is `widgets.rect_in`. No circular import: this module and the home_*
 modules it takes its arrangements and band frame from import no console
 module (the only console touch is Launcher's lazy Layout fallback for a bare
 Launcher() that no caller ever constructs).
 
-The lent bar zone (#46): each home layer draws and taps it (`draw_zone`/`zone_tap`)
-and answers its `zone_gen` -- one int of what the zone shows, the home's tabs (the
-open one and the tab row's focus), so BarLayer's strip cache trusts one int. The
-grid's own `zone_gen` (bumped whenever its `sel` or `items` changes) is the
-grid's.
+The lent bar zone (#46): each home layer lends the bar its tabs' row
+(`HomeZone.bar_zone`), which the bar draws, taps and walks with its keys; up
+from the cards at their top goes on to it (`at_top`). Its `zone_gen`, the
+count of the open tab's moves, is the one int the bar's strip cache reads
+every frame through the row. The grid's own
+`zone_gen` (bumped whenever its `sel` or `items` changes) is the grid's.
 """
 
 
 from array import array
 
-import ui as _ui
+import home_band as _band
 import ui_draw as _ui_draw
-from moy_input import SHIFT as _SHIFT
-_in = _ui.rect_in   # one hit-test (ui.rect_in)
+from widgets import rect_in as _in   # one hit-test
 
 
 # The tick helpers feed the perf_capture-gated home-frame split (see draw below).
 from chrome import _ticks_ms, _ticks_diff
 import layout_base as _lb
-import shell_layout as _shell_layout
 from home_band import (_wall_ink, _overlaps_any, _ground_of, _dim_of, _cursor_stamp,
                        _statics_base, _Keyed, _band_key, _band_frame)
 from home_hints import HomeHints, modal_keys
@@ -76,14 +76,11 @@ from home_zone import HomeZone
 from home_details import HomeDetails
 from home_search import HomeSearch
 from layers import Layer
-from home_icons import IconHome
 from home_carousel import Carousel
-from home_grid import (HOME_SCALE_HH, HOME_TABS, PSEUDO_TILE_TYPES)
+from home_grid import PSEUDO_TILE_TYPES
 
 
-# The home layer's own words: the tab row's order, the long press, the
-# chevron's tooltip.
-_TAB_ORDER = {tid: i for i, (tid, _label) in enumerate(HOME_TABS)}
+# The home layer's own words: the long press, the chevron's tooltip.
 # A press held this long on a card without travel opens the card's verbs (a
 # phone home screen's long press), in frame milliseconds.
 LONG_PRESS_MS = 500
@@ -110,10 +107,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._NAMES = names
         self._lhover = (-1, -1)       # the last pointer sample (a release is not a move)
         self._back_tip = False        # a mouse rests on the bar's way back to the desk
+        self._tip_at = [None, None, None]   # its pill's (w, h), and the layout and look it was laid out in
         self._hold = None             # a press on a card: [index, x, y, ms held]
-        self._tab_at = None           # the tab the keys are on, on the tab row
+        self._on_open = self._band_open     # the handheld band's card opened (`Carousel.on_open`)
         self._on_bar = False          # the keys are on the home's bar (BarLayer.focus_enter)
-        self._tab_focus = False       # keys drive the tab row (up from the carousel)
         # The band frame's keys (`_band_frame`; #58/#66: a FULL home repaint
         # stacks megabytes of writes on a board): the band table's
         # (`_band_key`), the hint strip's and the caption band's (`_beside`),
@@ -123,12 +120,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._keys = array("i", [-1, -1])
         self._keyed_gen = -1          # the cover gen `_band_key` keyed the band under
         self._hk = _Keyed()
-        self._ck = _Keyed()
         self._beside_drew = []
         # what the hint strip's key was made of, and the key (`_outside_key`)
-        self._ok = [None, None, None, None, None, None, None, None, None]
+        self._ok = [None, None, None, None, None, None, None, None, None, None, None]
         self._st_parts = [None] * 16  # the statics key's parts (`_statics_key`)
-        self._zone_bump = 0           # the tab row's focus moved (the bar's zone shows it)
         # Retained WHOLE-frame cache (2026-07-27, the damage-model doctrine at
         # shelf granularity): the last full home frame, captured at the END of
         # a live paint (right after our own last pixel -- overlays/cursor draw
@@ -183,171 +178,37 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         else None."""
         return _wall_ink(self.ws)
 
-    @property
-    def _tab_focus(self):
-        return self._tab_keys
-
     def at_top(self):
-        """Up goes on to the bar from the tab row where the row is below
-        the bar (InputRouter._bar_keys); where the bar holds the tabs they
-        are one row with its items, and up stays."""
-        return bool(self._tab_keys) and not self.tabs_in_bar()
-
-    def tabs_in_bar(self):
-        """`tab_rects` where the tabs sit in the bar's row (the handheld's
-        zone), so the keys walk them and the bar's items as one row
-        (`BarLayer.focus_beside_tabs`); else []."""
-        return self.tab_rects()
-
-    def tab_enter(self, k):
-        """The keys onto the tab row at its `k`th tab (-1 the last), from
-        the bar's items beside it."""
-        self._tab_focus = True
-        ids = self._tab_ids()
-        self._tab_at = ids[k]
-        self._zone_bump += 1
-        self.ws.mark_dirty()
-
-    def _tab_ids(self):
-        """The ids of the tabs the row shows, left to right."""
-        return [t[0] for t in self.tab_rects()] or [t for t, _l in HOME_TABS]
-
-    def focused_tab(self):
-        """The tab the keys are on while the tab row has them (it opens on
-        confirm), else None."""
-        if not self._tab_keys:
-            return None
-        ids = self._tab_ids()
-        at = self._tab_at
-        return at if at in ids else self.grid.tab
-
-    def _tab_step(self, d):
-        """The tab row's focus `d` tabs along; off its ends onto the bar's
-        item beside it where the bar holds the tabs, else it stops there.
-        The open tab stays until a confirm."""
-        ids = self._tab_ids()
-        at = self.focused_tab()
-        k = ids.index(at) + d if at in ids else 0
-        if not 0 <= k < len(ids) and self.ws.bar_layer.focus_beside_tabs(d):
-            return
-        k = max(0, min(len(ids) - 1, k))
-        if ids[k] != self._tab_at:
-            self._tab_at = ids[k]
-            self._zone_bump += 1
-            self.ws.mark_dirty()
-
-    @_tab_focus.setter
-    def _tab_focus(self, on):
-        # one focus mark a screen: the tab row's takes it from the cards
-        if on != getattr(self, "_tab_keys", None):
-            self._zone_bump = getattr(self, "_zone_bump", 0) + 1
-            g = self._grid_or_none()
-            self._tab_at = g.tab if on and g is not None else None
-        self._tab_keys = on
-        if on:
-            self._btn = None
-        g = self._grid_or_none()
-        if g is not None:
-            g.tab_focus = (on or getattr(self, "_btn", None) is not None
-                           or getattr(self, "_on_bar", False))
+        """Up goes on to the bar (InputRouter._bar_keys): from the
+        handheld's carousel, the grid's and the icons' top row, and the
+        desk's shelf where its card has no buttons; from the desk pane's
+        buttons the pane's page hands the keys on (`details_owed`)."""
+        ws = self.ws
+        grid = self._grid_or_none()
+        if grid is None or self._btn is not None or getattr(ws, "search_typing", False):
+            return False
+        if self._carousel():
+            return not (grid.desk() and self._desk_buttons())
+        return grid.top_row()
 
     def bar_focus(self, on):
         """The keys go on to the home's bar (`on`) or off it: the cards let
         their focus mark go meanwhile, one mark a screen."""
-        if on != self._on_bar:
-            self._on_bar = on
-            self._zone_bump += 1
+        self._on_bar = on
         g = self._grid_or_none()
         if g is not None:
-            g.tab_focus = on or self._tab_keys or getattr(self, "_btn", None) is not None
+            g.tab_focus = on or getattr(self, "_btn", None) is not None
         self.ws.mark_dirty()
-
-    @property
-    def _button_focus(self):
-        """The desk home's button the keys are on (up from the shelf), an
-        index into `_desk_buttons`, or None: the shelf's card has them."""
-        return getattr(self, "_btn", None)
-
-    @_button_focus.setter
-    def _button_focus(self, k):
-        # one focus mark a screen: the button's takes it from the card
-        if k != getattr(self, "_btn", None):
-            self._zone_bump = getattr(self, "_zone_bump", 0) + 1
-        self._btn = k
-        if k is not None:
-            self._tab_keys = False
-        g = self._grid_or_none()
-        if g is not None:
-            g.tab_focus = (k is not None or bool(getattr(self, "_tab_keys", False))
-                           or getattr(self, "_on_bar", False))
-        self.ws.mark_dirty()
-
-    @staticmethod
-    def _button_rows_apart(buttons, k):
-        """(the button over `k`, the button under it) where the pane's
-        buttons wrap to rows, each the nearest in its row; None for none."""
-        r = buttons[k][1]
-        mid = r[0] + r[2] // 2
-        out = []
-        for above in (True, False):
-            ys = [b[1][1] for b in buttons if (b[1][1] < r[1]) == above and b[1][1] != r[1]]
-            if not ys:
-                out.append(None)
-                continue
-            y = max(ys) if above else min(ys)
-            row = [j for j, b in enumerate(buttons) if b[1][1] == y]
-            out.append(min(row, key=lambda j: abs(buttons[j][1][0] + buttons[j][1][2] // 2
-                                                   - mid)))
-        return out[0], out[1]
-
-    def _button_keys(self, i):
-        """The keys on the desk home's buttons: left and right move along
-        them, confirm presses one, up and down move between their rows where
-        they wrap, up from the first row goes on to the tabs, down from the
-        last and B back to the shelf. False where no button has them, or for another key."""
-        k = self._button_focus
-        if k is None:
-            return False
-        ws = self.ws
-        buttons = self._desk_buttons()
-        if not buttons:
-            self._button_focus = None
-            return False
-        k = min(k, len(buttons) - 1)
-        if not (i.steps("left") or i.steps("right") or i.steps("up") or i.steps("down")
-                or i.pressed("a") or i.pressed("run") or i.pressed("b")
-                or i.pressed("home")):
-            return False                     # the strip's letters still act
-        up, down = self._button_rows_apart(buttons, k)
-        if i.steps("left"):
-            self._button_focus = max(0, k - 1)
-        elif i.steps("right"):
-            self._button_focus = min(len(buttons) - 1, k + 1)
-        elif i.steps("up") and up is not None:
-            self._button_focus = up
-        elif i.steps("up"):
-            self._tab_focus = True
-        elif i.steps("down") and down is not None:
-            self._button_focus = down
-        elif i.steps("down") or (i.pressed("b") and ws.ach_ui._konami_pos == 0):
-            self._button_focus = None
-        elif i.pressed("a") or i.pressed("run"):
-            v = buttons[k][0]
-            if v != "delete":                # the confirm's Cancel comes back to DEL
-                self._button_focus = None
-            self._do_verb(v)
-        elif i.pressed("home"):
-            ws.home.home_key()
-        return True
 
     def _statics_key(self, cv):
         """Everything the home frame's STATIC chrome (wallpaper backdrop +
         Library panel fill/header/footer) is a pure function of: the shared
         base plus the wallpaper, the search field and the keys a modal's hint
-        strip names (`modal_keys`). A key change forces full paints until the
-        streak re-arms. Where the keys are -- the tab row, the bar, a card --
-        is not in it: the tabs are the bar's, which a band frame draws, the
-        hint strip names the tab row's keys under its own key (`_outside_key`)
+        strip names (`modal_keys`, the bar's left out). A key change forces
+        full paints until the streak re-arms. Where the keys are -- the bar,
+        a card -- is not in it: the tabs are the bar's, which a band frame
+        draws, the hint strip names the bar's keys under its own key
+        (`_outside_key`)
         and the selected card wears the focus as its part's gen. The base's
         six (`_statics_base`) then these, read into a kept list and made a
         tuple only where one moved from the key the band last keyed on
@@ -363,7 +224,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         v[4] = g.band_rect()
         v[5] = len(g.items)
         v[6] = look.wallpaper_id
-        v[7] = modal_keys(ws)
+        mk = modal_keys(ws)
+        v[7] = None if mk is _ui_draw.BAR_KEYS else mk
         v[8] = getattr(ws, "search_query", "")
         typing = v[9] = getattr(ws, "search_typing", False)
         v[10] = typing and ws.text.can_type()
@@ -387,9 +249,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         and item count -- the cover-cache generation, trackball hover, the
         items and the titles they carry (the list, never mutated, and the
         roster's count of titles taken in place), the settings rows'
-        generation for the favorites and the play records) and the bar's own
+        generation for the favorites and the play records), the bar's own
         pixel key (`shown_key` -- clock minute, wifi state, the look; reusing
-        it means the bar's cache discipline IS this cache's discipline).
+        it means the bar's cache discipline IS this cache's discipline) and
+        the samples and keys the hint strip's page took (`_sgen`).
         Anything that draws a pixel of the home frame and is NOT derivable
         from this tuple is a staleness bug -- the silent-cache family
         surface_model_v1.md §14.2 documents -- so additions to the home draw
@@ -397,9 +260,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         ws = self.ws
         g = self.grid
         return (self._statics_key(cv) if statics is None else statics, g.sel,
-                g._scroll, ws.covers.gen, self._lhover, g.items,
+                g.scroll, ws.covers.gen, self._lhover, g.items,
                 ws.carts.titled, ws.system.gen(), ws.bar_layer.shown_key("home"),
-                self._tab_keys, self._tab_at, self._on_bar)
+                self._on_bar, self._sgen)
 
     def _try_stamp_retained(self, cv, dt):
         """Present the retained home frame when nothing it depends on changed:
@@ -606,9 +469,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             return False
         else:
             fill = self._backdrop_fill
-        if self._search_line() is not None:
+        if self._search_line() is not None or self._shelf_fed():
             return False
-        self.grid.flat = bd is not None and bd[0] == "bg"
         steps = (bd is not None and not self._lib_unsupported
                  and not (self._carousel() and self.grid.desk()))
         return _band_frame(self, cv, dt, self.grid, self.id, fill, self.strip,
@@ -639,24 +501,27 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
 
     def _outside_key(self):
         """What the home's parts outside the band show of the selection:
-        the hint strip its verbs and its star (`_hint_groups`), or the tab
-        row's keys while the tab row has them (`_draw_hints`), the handheld
+        the hint strip its verbs and its star (`_hint_groups`), or the bar's
+        keys while the bar has them (`_draw_hints`), the handheld
         icons' caption band its cart and the day its line counts from. The
         hint strip's is made again only where what it is made of moved: the
         grid's selection or items (its `zone_gen`), its tab, the favourites
-        (the settings rows' generation), the tab row's keys and the store's
-        `can_manage`."""
+        (the settings rows' generation), the keys on the bar, the store's
+        `can_manage`, the pointer samples the strip took (`_sgen`) and the
+        input whose keys it names (a gamepad connecting changes them)."""
         g = self.grid
         ws = self.ws
         m = self._ok
         zg = g.zone_gen
         sg = ws.system.gen()
-        tk = bool(self._tab_keys)
+        tk = self._on_bar
         cm = getattr(ws, "can_manage", True)
+        pg = self._sgen
+        hk = _ui_draw.hint_kind()
         if not (m[1] == zg and m[0] is g and m[2] == g.tab and m[3] == sg and m[4] == tk
-                and m[5] == cm and m[6] is g.favorite_for):
+                and m[5] == cm and m[6] is g.favorite_for and m[9] == pg and m[10] == hk):
             it = self.favourable()
-            m[7] = (self.zone_verbs(), it is not None and ws.carts.is_favorite(it), tk)
+            m[7] = (self.zone_verbs(), it is not None and ws.carts.is_favorite(it), tk, pg, hk)
             m[0] = g
             m[1] = zg
             m[2] = g.tab
@@ -664,15 +529,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             m[4] = tk
             m[5] = cm
             m[6] = g.favorite_for
+            m[9] = pg
+            m[10] = hk
         hint = m[7]
         now = m[8]
-        if isinstance(g, IconHome) and g._cells().caption is not None:
-            sel = g.sel
-            day = g.today()
-            if now is None or now[0] is not hint or now[1] is None or now[1][0] != sel \
-                    or now[1][1] != day:
-                now = m[8] = (hint, (sel, day))
-        elif now is None or now[0] is not hint or now[1] is not None:
+        if now is None or now[0] is not hint:
             now = m[8] = (hint, None)
         return now
 
@@ -690,29 +551,19 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if now is None:
             return
         kh = self._hk.of(now[0])
-        held = _ui.held("hint", kh)
+        held = _band.held("hint", kh)
         # where the last frame's buffer holds the frame round the band and
         # the part as this frame draws them, the part is copied out of it
         cl = (getattr(cv, "copy_last", None)
-              if draw and not whole and _ui.held_last("band", self._keys[0]) else None)
+              if draw and not whole and _band.held_last("band", self._keys[0]) else None)
         if draw and (whole or not held):
             h = g.foot()[5]
             if h[2] > 0 and h[3] > 0:
-                if not (cl is not None and _ui.held_last("hint", kh)
+                if not (cl is not None and _band.held_last("hint", kh)
                         and cl(h[0], h[1], h[2], h[3])):
                     self.ws.wallpaper.restorer(cv, self._bd_now)(cv, h)
                     self._draw_home_chrome(cv)
                 drew.append(h)
-        if now[1] is not None:
-            kc = self._ck.of(now[1])
-            held = _ui.held("caption", kc)
-            if draw and (whole or not held):
-                c = g._cells()
-                r = c.caption
-                if not (cl is not None and _ui.held_last("caption", kc)
-                        and cl(r[0], r[1], r[2], r[3])):
-                    g._draw_caption_band(cv, c)
-                drew.append(r)
 
     def _name_beside(self, cv, whole):
         """`_beside` naming the parts a whole paint drew."""
@@ -775,7 +626,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         """(backdrop, selection, band) keys of the desk home's frame: what
         everything outside the selection's rect and the band is a pure
         function of (the wallpaper's `restore_key` `bd` among it), what the
-        hero and its details are, and what the shelf's band is. None off
+        hero and its details are, and what the shelf's band is (each of
+        its moving frames another: its page moves in its pass). None off
         the desk, or where the backdrop cannot be put back."""
         g = self.grid
         if bd is None or not g.desk():
@@ -784,8 +636,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         typing = getattr(ws, "search_typing", False)
         base = (bd, cv.w, cv.h, ws.layout.fs, ws.look.look_gen, g._geom(),
                 ws.look.wallpaper_id, modal_keys(ws), getattr(ws, "search_query", ""),
-                typing, typing and ws.text.can_type(), self._tab_focus, self._tab_at,
-                self._on_bar, self._back_tip)
+                typing, typing and ws.text.can_type(), self._on_bar, self._back_tip)
         items = g.items
         it = items[g.nearest()] if items else None
         rows = ws.system.gen()
@@ -793,9 +644,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         sel = g.statics_sel()
         return (base,
                 (g.tab, sel, it, it and it.get("title"), it and it.get("description"),
-                 gen, rows, self._button_focus, g.today()),
+                 gen, rows, self._dgen, g.today()),
                 (g.tab, sel, gen, self._lhover, tuple(i.get("title") for i in items),
-                 rows, g.scroll, g.moving))
+                 rows, g.scroll, g.moving and ws.frame_state.frames_drawn, g.tab_focus))
 
     def _sel_rect(self):
         """The desk home's hero and details pane with all they cast (the
@@ -821,7 +672,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         a shelf card does, `Carousel._fill_around_cards`); all of it in one
         copy where the band's goes back so (`restore_whole`)."""
         hx, hy, hs, _h = self.grid.hero_rect()
-        x0, y0, x1, y1 = r[0], r[1], r[0] + r[2], r[1] + r[3]
+        x0 = r[0]
+        y0 = r[1]
+        x1 = r[0] + r[2]
+        y1 = r[1] + r[3]
         if self.grid.restore_whole or not (x0 <= hx and y0 <= hy and hx + hs <= x1
                                            and hy + hs <= y1):
             fill(cv, r)
@@ -838,10 +692,11 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
 
     def _content_alone(self, dt):
         """Whether this frame's pixels are the home's alone: on top, nothing
-        animating, nothing drawn over it (`content_alone`)."""
+        animating (its own band page moving on its own draws in the band),
+        nothing drawn over it (`content_alone`)."""
         ws = self.ws
         wm = ws.wm
-        if ws.animating(dt):
+        if ws.animating(dt, False):
             return False
         top = getattr(wm, "top_kind", None)
         if top is not None and top() != self.id:
@@ -858,14 +713,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if bar is None:
             bar = self.ws.bar_layer.shown_gen("home")
         self.grid.resume_band_host(cv)
-        _ui.held("still", self._stk.of(parts[0]))
-        _ui.held("sel", self._slk.of(parts[1]))
-        _ui.held("shelf", self._shk.of(parts[2]))
-        _ui.held("bar", bar)
+        _band.held("still", self._stk.of(parts[0]))
+        _band.held("sel", self._slk.of(parts[1]))
+        _band.held("shelf", self._shk.of(parts[2]))
+        _band.held("bar", bar)
         now = self._outside_key()
         if now is not None:
-            _ui.held("hint", self._hk.of(now[0]))
-        return _ui.held_all()
+            _band.held("hint", self._hk.of(now[0]))
+        return _band.held_all()
 
     def _try_still_frame(self, cv, dt):
         """The desk home's frame over its still backdrop: the parts this
@@ -887,21 +742,35 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         kr = bar
         kh = self._hk.of(now[0])
         g = self.grid
+        fed = self._shelf_fed()
         g.begin_band_host(cv)
-        if not _ui.held("still", kb):
+        if not _band.held("still", kb):
             return False                 # (the buffer holds another backdrop)
+        laid = []
+        if fed:
+            # the shelf's input moves its selection in its pass: the band
+            # first, then the parts keyed on the card it made current (a
+            # backdrop that moved with it, the pane's rows, is a full paint's)
+            laid = self._lay_parts(cv, dt, False, True, True)
+            self._band_note(cv, dt)      # (under the keys of the card it made current)
+            parts = self._still_parts(cv, self._bd_now)
+            if self._stk.of(parts[0]) != kb:
+                return False
+            ks = self._slk.of(parts[1])
+            kd = self._shk.of(parts[2])
+            g.resume_band_host(cv)
         # what the buffer this frame paints lacks, and what the buffer the
         # last frame painted holds as this frame would draw it (§14.6),
         # asked before anything draws through another host
-        sel_lag = not _ui.held("sel", ks)
-        band_lag = not _ui.held("shelf", kd)
-        bar_lag = not _ui.held("bar", kr)
-        hint_lag = not _ui.held("hint", kh)
-        last = _ui.held_last("still", kb)
-        rows = last and _ui.held_last("bar", kr)
-        sel_last = last and _ui.held_last("sel", ks)
-        band_last = last and _ui.held_last("shelf", kd)
-        hint_last = last and _ui.held_last("hint", kh)
+        sel_lag = not _band.held("sel", ks)
+        band_lag = not _band.held("shelf", kd) and not fed
+        bar_lag = not _band.held("bar", kr)
+        hint_lag = not _band.held("hint", kh)
+        last = _band.held_last("still", kb)
+        rows = last and _band.held_last("bar", kr)
+        sel_last = last and _band.held_last("sel", ks)
+        band_last = last and _band.held_last("shelf", kd)
+        hint_last = last and _band.held_last("hint", kh)
         wm = ws.wm
         # A part the last frame painted as this one would is copied out of
         # its buffer (§14.6): whole rows where the bar there is this one's.
@@ -913,7 +782,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
                     break
             else:
                 bar_lag = False
-        laid = self._lay_parts(cv, dt, lay_sel, lay_band, sel_lag)
+        laid += self._lay_parts(cv, dt, lay_sel, lay_band, sel_lag)
         h = g.foot()[5]
         # the hint strip, where the buffer shows another selection's verbs:
         # copied where the last frame drew these, else drawn
@@ -924,7 +793,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             ws.wallpaper.restorer(cv, self._bd_now)(cv, h)
             self._draw_home_chrome(cv)
             wm.hand_content_damage(cv, h[0], h[1], h[2], h[3])
-        if not lay_band:
+        if not (lay_band or fed):
             self._band_note(cv, dt)      # (the buffer holds the band as it is)
         # A strip this buffer holds under this key stays, unless a part
         # above was put back over it.
@@ -939,6 +808,14 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         else:
             self._still_debt()
         return True
+
+    def _shelf_fed(self):
+        """Whether the desk carousel's shelf has input that may move its
+        selection waiting on its page's next pass (a key, a release): the
+        frame's band pass moves it before the hero and the details draw it
+        (a still frame lays the band first; the band frame and the retained
+        stamp, which draw no hero, decline the frame)."""
+        return self._carousel() and self.grid.keyed and self.grid.desk()
 
     def debt_due(self):
         """Ask, on an idle frame, for the frame a step owed (`_band_settle`)
@@ -991,7 +868,6 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             laid.append(r)
             self._fill_around_hero(cv, r, fill)
             cv.clip(r[0], r[1], r[2], r[3])
-            g._paint_details(cv)
             self._draw_details(cv)
             cv.clip()
             wm.hand_content_damage(cv, r[0], r[1], r[2], r[3])
@@ -1038,18 +914,18 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             # the scrim, no frame of the home's own (no band paint names
             # the home's parts in it)
             return
-        # The board's motion verdict (a WM constant, §12's degradation order).
-        wm = ws.wm
         carousel = self._carousel()
         if carousel:
-            self.grid.motion = getattr(wm, "HOME_MOTION", "full")
-            self.grid.scale = getattr(wm, "HOME_SCALE", HOME_SCALE_HH)
             self.grid.dim = _dim_of(ws)
+            self.details_owed()
+        if self.grid.on_open is not self._on_open:
+            self.grid.on_open = self._on_open
         self.grid.wall_ink = self._wall()
         self.grid.ground = _ground_of(ws)
-        # Kinetic fling (#113) and the glide to the centre card: advance the
-        # row BEFORE painting, and keep the redraw gate open until it rests.
-        # Both ride the partial path (its gate includes flinging).
+        # Kinetic fling (#113) and the shelf's glide: advance the row BEFORE
+        # painting, and keep the redraw gate open until it rests (the
+        # handheld's carousel moves itself in its band's pass). Both ride
+        # the partial path (its gate includes flinging).
         self.grid.anim_frame(dt)
         if self.grid.flinging:
             ws.request_frame()
@@ -1067,7 +943,8 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         # matches a full paint exactly -- pixel-wise it IS one -- so the
         # band's record stays honest.
         # (under the menu's hold the retained frame is the one before it)
-        if not ws.menu_ui.holds_home() and self._try_stamp_retained(cv, dt):
+        if (not ws.menu_ui.holds_home() and not self._shelf_fed()
+                and self._try_stamp_retained(cv, dt)):
             if self._band_note(cv, dt) == -1 and self._band_owed():
                 self._still_debt()
             parts = self._still_now(cv, dt)
@@ -1127,32 +1004,27 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         return r is not None and _in(px, py, r)
 
     def _draw_back_tip(self, cv):
-        """The chevron's tooltip, `BACK_TIP` on a plate under it: where it
-        goes, which the bare chevron does not say (owner, 2026-10-19)."""
+        """The chevron's tooltip, `BACK_TIP` in the flat toast of
+        `overlay_ui.tip` under it, its left edge the chevron's: where it
+        goes, which the bare chevron does not say (owner, 2026-10-19). The
+        pill is laid out once out of sight for its size, again when the
+        layout or the look moves."""
         ws = self.ws
         r = ws.bar_layer.back_rect("home")
         if r is None:
             return
-        th = ws.theme_colors
-        fs = ws.layout.fs
+        import console_notices as _cn
+        n = ws.notices
+        n.put_overlay(_cn.TIP, "tip", BACK_TIP)
+        at = self._tip_at
+        look = ws.look.look_gen
+        if at[0] is None or at[1] is not ws.layout or at[2] != look:
+            at[1] = ws.layout
+            at[2] = look
+            got = n.paint_overlay(_cn.TIP, cv, n.room(_cn.TIP, -2 * cv.w, 0, cv.w, cv.h))
+            at[0] = (got[2], got[3])
         u = _lb.unit()
-        pad = 6 * u
-        tw = _ui_draw.print_width(BACK_TIP, fs)
-        h = ws.layout.line_h + pad
-        x, y = r[0], ws.layout.cy + 4 * u      # under the bar
-        cv.rrect(x, y, tw + 2 * pad, h, 4 * u, th["ink"])
-        cv.print(BACK_TIP, x + pad, y + (h - ws.layout.line_h) // 2, th["surface"], 1)
-
-    def tab_rects(self):
-        """[(tab id, rect, labels_on)] of the home's tabs in the bar's zone
-        (`zone_tabs`), on the glass."""
-        got = _shell_layout.cell_of(self.ws.layout.bars, "zone")
-        if got is None:
-            return []
-        rx, ry = self.ws.layout.bars[got[0]][1][:2]
-        zx, zy, zw, zh = got[1]
-        return [(tid, (rx + r[0], ry + r[1], r[2], r[3]), True)
-                for tid, _l, r in self.zone_tabs((zx, zy, zw, zh))]
+        n.paint_overlay(_cn.TIP, cv, n.room(_cn.TIP, r[0], ws.layout.cy + 4 * u, at[0][0], at[0][1]))
 
     def _draw_home_chrome(self, cv):
         """The hint strip along the home's foot (its tabs are the bar's)."""
@@ -1194,81 +1066,39 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     def handle_input(self, i):
         ws = self.ws
         if getattr(ws, "search_typing", False):
-            return self._handle_search_typing(i)
+            return self._search_keys(i)
         ws.ach_ui.konami_watch(i)
-        if self._tab_focus:
-            # The tab row (up from the carousel): left and right move the
-            # focus along it (`_tab_step`), confirm opens the tab it is on
-            # and takes the keys to its cards, down returns to them.
-            if i.steps("left"):
-                self._tab_step(-1)
-            elif i.steps("right"):
-                self._tab_step(1)
-            if i.pressed("a") or i.pressed("run"):
-                at = self.focused_tab()
-                self._tab_focus = False
-                if at != self.grid.tab:
-                    ws.home.set_home_tab(at, self.grid)
-                ws.mark_dirty()
-            elif i.steps("down"):
-                self._tab_focus = False
-                ws.mark_dirty()
-            if i.pressed("b") and ws.ach_ui._konami_pos == 0:
-                self._tab_focus = False
-                ws.mark_dirty()
-            elif i.pressed("home"):
-                ws.home.home_key()
-            return True
-        if self._button_keys(i):
+        if self._pane_keys(i):
             return True
         if self._hint_keys(i):
             return True
-        # The carousel (§12): left/right glide by a card, a held key one
-        # motion; up takes the keys to the tab row (on the desk, to the
-        # details pane's buttons first). The grid: the arrows step its
-        # cells, and up from its top row takes them to the tabs.
         grid = self.grid
-        wy, wx = getattr(i, "wheel_y", 0), getattr(i, "wheel_x", 0)
-        if wy or wx:
-            # The wheel: the carousel glides a card a notch, the grid steps a
-            # row, Shift's wheel a column.
-            if getattr(i, "mods", 0) & _SHIFT:
-                wx, wy = wx + wy, 0
-            if self._carousel():
-                grid.nav2d(wx + wy, 0)
-            else:
-                grid.nav2d(wx, wy)
+        # The band page's keys (the carousel, §12, the grid, the icons): the
+        # arrows (a held key's repeats, the wheel's notches) step it, Enter
+        # opens its card (`_band_open`); up at the top goes on to the bar
+        # (`at_top`, the router's), on the desk's carousel to the details
+        # pane's buttons first.
+        if grid is None:
+            self._card_keys(i)
+            return True
+        desk = self._carousel() and grid.desk()
+        if grid.band_keys(i):
             ws.mark_dirty()
-        # a step is a cell (a card on the carousel): a frame's steps, a held
-        # key's repeats and a roll's, move as many
-        dx = i.steps("right") - i.steps("left")
-        if dx:
-            grid.nav2d(dx, 0)
-            ws.mark_dirty()
-        up = i.steps("up")
-        if up:
-            if self._desk_buttons():
-                self._button_focus = 0
-            elif self._carousel() or self._grid_top_row():
-                self._tab_focus = True
-            else:
-                grid.nav2d(0, -up)
-            ws.mark_dirty()
-        down = i.steps("down")
-        if down and not self._carousel():
-            grid.nav2d(0, down)
-            ws.mark_dirty()
-        if i.pressed("a") or i.pressed("run"):
-            # #184: DEFERRED -- the cart start runs behind the next painted
-            # frame (LOADING toast), never inside this input dispatch.
-            ws.defer(self._launch)           # the active tab's tap
+        if i.steps("up") and desk and self._desk_buttons():
+            self._button_focus = 0
+        self._card_keys(i)
+        return True
+
+    def _card_keys(self, i):
+        """The card's keys beside the arrows: a gamepad's X its verbs, B
+        back, Home the home key."""
+        ws = self.ws
         if i.pressed("x"):
             self.open_card_menu()            # a gamepad's X: the card's verbs
         if i.pressed("b") and ws.ach_ui._konami_pos == 0:
             self._back()                     # (a B inside the Konami code is the code's)
         elif i.pressed("home"):
             ws.home.home_key()
-        return True
 
     def favourable(self):
         """The selected card where it takes the favourite star (a cart of
@@ -1301,32 +1131,27 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
     def _launch(self):
         self.ws.home.launch_selected(self.grid)
 
+    def _band_open(self):
+        """The handheld band's card opened (Enter, a tap on the centre card
+        at rest): the active tab's tap, behind the painted frame (#184)."""
+        self.ws.defer(self._launch)
+
     def _change(self):
         self.ws.home.change_selected(self.grid)
 
     def _new(self):
         self.ws.home.new_cart_and_edit(self.grid)
 
-    def _grid_top_row(self):
-        grid = self.grid
-        if not grid.items:
-            return True
-        return grid.cell_of(grid.sel)[0] == 0
-
     def _grid_pointer(self, px, py, click):
-        """The grid and icons arrangements' pointer: a card fires the active
-        tab's tap on a clean RELEASE (ui.DragTap), so a drag never launches;
-        a mouse's cursor selects the card it moves onto."""
+        """The grid and icons arrangements' pointer, their band page's: a
+        drag scrolls the cells and a release flings them, a tap on a card
+        selects it and fires the active tab's tap (`_band_open`), so a drag
+        never launches; a mouse's cursor selects the card it moves onto."""
         ws = self.ws
         grid = self.grid
         down = ws.pointer.down
-        i = grid.pointer_frame(px, py, click, down, dt_ms=ws.frame_state.pointer_dt_ms)
-        if grid.moving:
+        if grid.band_point(px, py, click, down):
             ws.mark_dirty()
-        if i is not None:
-            grid.sel = i
-            ws.defer(self._launch)           # #184: start behind the paint
-            return True
         if click or down:
             self._lhover = (px, py)
             return True
@@ -1355,41 +1180,32 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if tip != self._back_tip:
             self._back_tip = tip
             ws.mark_dirty()
+        if not click and self._sptr and self._strip_point(px, py, False, down):
+            return True
         if click:
             self._hold = None
             if self._button_focus is not None:
                 self._button_focus = None    # a press takes the keys' mark away
             if ws.bar_layer.handle_bar_tap(self.strip, px, py):
                 return True
-            if self._search_tap(px, py) or self._hint_tap(px, py):
+            if self._search_tap(px, py) or self._strip_point(px, py, True, down):
                 return True
-            for tid, r, _on in self.tab_rects():
-                if _in(px, py, r):
-                    self._tab_focus = False
-                    ws.home.set_home_tab(tid, grid)
-                    return True
             frect = grid.favorite_rect(grid.sel)
             if frect is not None and _in(px, py, frect):
                 self.toggle_favourite()
                 return True
-            if self._carousel() and grid.desk() and self._details_tap(px, py):
-                return True
+        if self._carousel() and grid.desk() and self._pane_point(px, py, click, down):
+            return True
         if self._long_press(px, py, click, down):
             return True
         if not self._carousel():
             return self._grid_pointer(px, py, click)
-        i = grid.pointer_frame(px, py, click, down, dt_ms=ws.frame_state.pointer_dt_ms)
-        if grid.moving:
+        # the carousel's band page's pointer: a drag moves the row (the
+        # desk's shelf) and a release flings it, a tap slides a card to the
+        # centre (on the desk makes it current) or opens the current one
+        # (`_band_open`)
+        if grid.band_point(px, py, click, down):
             ws.mark_dirty()
-        if i is not None:
-            self._tab_focus = False
-            if i == grid.sel and not grid.moving:
-                # #184: the tap frame paints first; the start runs behind it.
-                ws.defer(self._launch)
-            else:
-                grid.glide_to(i)
-                ws.mark_dirty()
-            return True
         if click or down:
             self._lhover = (px, py)
         return True
@@ -1415,10 +1231,9 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if h[3] < LONG_PRESS_MS:
             return False
         self._hold = None
-        grid.pointer_frame(px, py, False, False)      # the gesture ends untapped
+        grid.band_cancel()                             # the gesture ends untapped
         if h[0] != grid.sel and 0 <= h[0] < len(grid.items):
             grid.sel = h[0]
-        self._tab_focus = False
         self.open_card_menu((h[1], h[2]))
         self.ws.mark_dirty()
         return True
@@ -1443,13 +1258,19 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
 
     # -- the lent left zone (Stage 4, #46 zoned bar) --------------------------
 
+    _zone_tab = None     # the open tab `zone_gen` last saw
+    _zone_n = 0          # ...and the count it moved
+
     @property
     def zone_gen(self):
-        """What the zone's pixels follow, as one int for the bar's strip key:
-        the open tab and the tab row's focus (`_zone_bump`). The zone draws
-        the tabs alone, so a selection moving along the row (a held key's
-        glide) leaves the bar's strip as it is."""
-        return self._zone_bump * 8 + _TAB_ORDER.get(self.grid.tab, 7)
+        """What the zone's pixels follow, as one int that only grows: a
+        count of the open tab's moves (the row's own moves are its
+        `BarZone.gen`, which the bar adds)."""
+        tab = self.grid.tab
+        if tab != self._zone_tab:
+            self._zone_tab = tab
+            self._zone_n += 1
+        return self._zone_n
 
     def _do_verb(self, verb):
         """One of the active tab's verbs on the selected card (§12's table),
@@ -1469,6 +1290,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self.toggle_favourite()
         elif verb == "send":
             ws.link.beam_send(ws, self.grid.selected())
+        elif verb == "save":
+            ws.page.save_cart(self.grid.selected())
+        elif verb == "pod":
+            ws.page.play_on_console(self.grid.selected())
         elif verb == "options":
             self.open_card_menu()
         elif verb == "window":
@@ -1553,12 +1378,11 @@ class HomeWindowLayer(LauncherHomeLayer):
         cv = ws.sys_canvas
         grid = self.grid
         th = ws.theme_colors
-        grid.motion = getattr(ws.wm, "HOME_MOTION", "full")
-        grid.scale = getattr(ws.wm, "HOME_SCALE", HOME_SCALE_HH)
         dim = _dim_of(ws)                     # the neighbours dim toward the panel
         grid.dim = None if dim is None else (th["panel"], dim[1])
         grid.wall_ink = None
         grid.anim_frame(dt)
+        self.details_owed()
         if grid.flinging:
             ws.request_frame()
         if self._try_band_frame(cv, dt):    # drag-scroll fast path (#113)

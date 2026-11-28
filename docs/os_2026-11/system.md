@@ -75,16 +75,26 @@ a trap, as SIGABRT's), and Ctrl-C reaching it at its next import.
 `python` with the terminal for its stdin is the
 interactive REPL in front of the face (below); with a pipe or a
 here-document it reads that as a REPL (an expression's value printed), and
-it runs `-c CODE`.
+it runs `-c CODE` and `FILE`, each with ARGs for its `sys.argv` and its exit
+status the program's. FILE is the session's path, crossing to the console's
+VM as the store's (`native/moy_sh/moy_sh_board.c`), and a file run as a
+command by its path whose `#!` line names `python` or `python3`, directly
+or through `env`, runs as `python FILE`; any other file runs as a shell
+script (`native/moy_sh/moy_sh.c`).
 
 **Built-ins are views of OS services: one implementation, a GUI face and a
 command face, never a second copy.** The core commands are **C built-ins**
 over the kernel's own tables and the store's C (`native/moy_store/moy_fs.h`,
-`moy_ufiles.h`): the file commands, `ps`, `kill`, `free`, `df`,
-`log`/`dmesg` (`processes.md` §9), `reboot`, `date`. Commands for **Python-side
-services** call them through the C-owned role table (`native/moy_app`, the
-ROLE door): `pkg` (§6), `perm`, `settings`, `notify`, `service`
-(`processes.md` §5), `cron`/`at` (`between_apps.md` §3), `open`/`pick`
+`moy_ufiles.h`): the file commands (`find` and `du` walking the store as `ls`
+does), the text tools (`head`, `tail`, `grep`, `wc`, `sort`, `uniq`, `cut`,
+`tr`, `tee`, `xxd`, and `md5sum` and `sha256sum` over the mbedTLS the image
+carries), `ps`, `kill`, `free`, `df`, `log`/`dmesg` (`processes.md` §9),
+`reboot`, `date`. A text tool streams its input a line or a block at a
+time; `sort`, which must hold its input whole, takes it from the session's
+heap, at most its arena's size, and says `sort: out of memory` past that.
+Commands for **Python-side services** call them through the C-owned role
+table (`native/moy_app`, the ROLE door): `pkg` (§6), `perm`, `settings`,
+`notify`, `service` (`processes.md` §5), `cron`/`at` (`between_apps.md` §3), `open`/`pick`
 (`between_apps.md` §1–§2), and the network and hardware
 commands as their services land (`wifi`, `ifconfig`, `ping`, `http`, `ble`,
 `ntp`, `pins`, `i2c`, `uart`, `lora`, `battery`, `brightness`). **While the
@@ -108,24 +118,27 @@ forms. `mic`, `lora` and `ble` are served in C over their drivers and leases
 **The line between C and the console** (owner, 2026-11-05: the terminal is
 mostly C, one implementation moved down, Python calling it). With the VM
 stopped these answer, each over the C the console itself calls: the file
-commands, `ps`, `kill` (the run in front), `free`, `log`/`dmesg`, `reboot`,
-`date`, `sleep`, `clear`, `help`, `neofetch` (the rows only the console
-knows, its name, board, firmware, display, theme and WiFi, read from the
-door's `/proc/console`, left out), `edit` and `top` (below), `settings`
+commands, the text tools, `ps`, `kill` (the run in front), `free`,
+`log`/`dmesg`, `reboot`, `date`, `sleep`, `clear`, `help`, `neofetch` (the
+rows only the console knows, its name, board, firmware, display, theme and
+WiFi, read from the door's `/proc/console`, left out), `edit` and `top` (below), `settings`
 `list`, `get`, `set` and `unset` (§5), and `pkg list` and `pkg remove` (§6),
 the last two in `native/moy_sh/moy_sh_store.c`. Everything else needs the
 console: `settings reload` (it applies the file), the other `pkg` verbs,
 `perm`, `notify`, `service`, `lease`, `python`, the device faces, the
 installed commands, `df` and the console's /proc, /dev and /bin rows.
 
-**The text apps** (`native/moy_sh/moy_sh_app.h`): `edit FILE` (#117), `top`
-and the interactive `python`, each one C implementation that every face
+**The text apps** (`native/moy_sh/moy_sh_app.h`): `edit FILE` (#117), `vi`
+(and `vim`, and read-only `view`, `less` and `more`, over the editor's buffer),
+`top` and the interactive `python`, each one C implementation that every face
 hosts the same way: the Terminal's face, the recovery console's (the same
 face) and the serial face. The command asks its face to put the app in
 front, and the app takes the face when the line's run ends. A full-screen
 app (`edit`, `top`) has a screen of its own of the face's size (the
 alternate screen: the shell's grid is untouched and back as it was when the
-app ends), which it writes as VT100, and reads keys as a terminal sends
+app ends), which it writes as VT100 (a stream face where there is no PSRAM
+takes the writes straight to its client's terminal, and the app keeps no
+screen: `native/moy_sh/moy_sh_app.h`), and reads keys as a terminal sends
 them; the face turns its input into those (a typed key its byte, the
 arrows, the trackball's and a d-pad's steps xterm's escapes, a key row's
 button its bytes), and a resize is the app's screen resized and drawn again.
@@ -159,7 +172,15 @@ frame's keys; the recovery console (§2) opens the same face from the kernel.
 There is no new drawing path, and the shell holds no pixels. A typed line is
 echoed into the grid and run; Tab completes a command's name
 (`moy_sh_complete`) or a path (`moy_sh_list`, the shell's own view of the
-files), left and right move the caret and up and down walk the history. A
+files), left and right move the caret and up and down walk the history.
+Esc is a key of the shell's and its apps' (vi leaves INSERT on it), never
+the console's back (`ESC_LEAVES` False): the Terminal is left by its
+window's X, the bar's back or the system key. A mouse's drag over the log
+selects its cells (`moy_sh_face_select`); Ctrl+Shift+C, or Ctrl+C over a
+selection, copies them to the console's clipboard, and Ctrl+C with none is
+the interrupt. A paste from outside the console (a browser page's,
+`InputPolicy.paste`) types its text whole, a line break as Enter, and a
+line whose run waits holds the rest until it ends. A
 desk has a keyboard and draws no key row. On a handheld a key row under the
 prompt holds what the input cannot type, and a completion with several
 candidates offers them there to pick: the T-Deck's holds Tab and the shell's
@@ -184,7 +205,7 @@ computes it holds the console's task, so **Ctrl-C reaches it in C**: the
 face's poll kicks the input drivers and reads the kernel input table's
 latches between merges for a key that types 0x03, the T-Deck's Mic
 (`start`) or a gamepad's B; a parked run takes the Terminal's Ctrl-C and
-the board's cancel key from the face, the console's back (B, Esc, the bar's
+the board's cancel key from the face, the console's back (B and the bar's
 chevron) from the Terminal's `back()`, which keeps the Terminal open while a
 run is parked, and the serial face's from the channel's 0x03. A role command asks the same poll between its polls through
 `moy_sh.interrupted()`, or is stopped by its session, gives back what it
@@ -197,12 +218,16 @@ serial face's output.
 **The terminal emulation**, a full-screen text app's surface: the app
 writes an ANSI/VT100 subset to its stdout and reads keys from stdin, as on
 any Unix; the C shell's emulator keeps the cell grid (`moy_term.h` lists the
-subset it reads: cursor motion, erase, SGR inks and grounds, scrolling and
-wrap), and the screen face draws that grid through `ui.text_view`, whose
-ANSI inks are the theme's tones and whose RGB inks and grounds are the
-nearest of the sixteen base colours, exactly; the half and whole blocks
+subset it reads: cursor motion, erase, SGR inks, grounds and reverse video,
+scrolling and wrap), and the screen face draws that grid through
+`ui.text_view`, whose ANSI inks are the theme's tones and whose RGB inks and
+grounds are the nearest of the sixteen base colours, exactly, a reversed
+cell filled with its ink (vi's visual selection); the half and whole blocks
 (▀ ▄ █) are fills, so a program draws pixel art two pixels a cell, as
-`neofetch` draws Moy. The keys below are what the text apps read (`moy_sh_app.h`); a
+`neofetch` draws Moy. The shell's own colours are base colours as RGB, on
+every face and board (`moy_term_base_sgr`; the typed line, a text app's
+title and `top`'s selected row in `MOY_TERM_ACCENT`), never an ANSI ink, so an SSH
+client shows the console's colours too. The keys below are what the text apps read (`moy_sh_app.h`); a
 line program's stdin from the terminal and the resize event are still a
 sketch, and the size call is built for a compiled command alone
 (`term_size(cols*, rows*)` from `moybyte.term`, 0 rows where the face has
@@ -312,7 +337,9 @@ spike the owner approved on 2026-11-06):
   that finds an SSH session's is told so. The transport is a WebSocket the
   webhost upgrades, `GET /term?cols=&rows=` (subprotocol `moy.sh`), sealed
   like every route below, handed off the console's task at once, so the
-  frame never carries it.
+  frame never carries it. A Zero's page has it on its live socket instead
+  (the `t` channel, `native/moy_tty/README.md`), and the Zero serves no
+  `/term`.
 - **Its sign-in is the page's**, the browser sign-in below: on a console a
   paired browser can already write and run any cart, so a shell adds no
   exposure. The page says in the Terminal when the board does not answer, no
@@ -354,7 +381,17 @@ host's and the wasm's the same release vendored (`native/moy_net/mbedtls/README.
   copy of the record (whoever reads the card) cannot pair a browser, though
   it can be guessed against at the record's PBKDF2 cost. With no
   password set a browser pairs by the QR alone; the Zero, with no screen,
-  sets its password in its setup form or `provision.sh --password`. A pairing
+  sets its password in its setup form, `provision.sh --password`, or by
+  its **claim** (2026-11-24): 128 random bits kept in `system/claim` until
+  used and sent only over the cable, which lets one browser send the board
+  the password's record it made in the wasm and then pair by that password
+  (`docs/web_console_online_2026-11.md` §7 is the flow, `moy_webauth.c`'s
+  THE CLAIM the rules). The cable can ask for a fresh claim at any time
+  (My consoles' "Manage by cable"), which replaces a password set before
+  and signs every browser out, as `passwd` does: physical access is the
+  owner's proof. A claim that sets the password starts the SSH server at
+  once, as `passwd` does (the webhost's `on_password`). The record crosses the network, guessable only at
+  its PBKDF2 cost; the password does not. A pairing
   mints a random 128-bit device key with an id and the browser's name, kept in
   `system/webkeys` (`/etc/webkeys`); the page keeps it per board id in its
   origin's storage.
@@ -369,9 +406,19 @@ host's and the wasm's the same release vendored (`native/moy_net/mbedtls/README.
   64. An answer is sealed records bound to its status, its last record
   marked, so a cut, reordered or replayed answer does not open. The
   Terminal's WebSocket frames are sealed each way, counted from 0, and a frame
-  that does not open closes the socket 1008 "seal".
+  that does not open closes the socket 1008 "seal"; the live socket's
+  (`GET /live`, subprotocol `moy.live`, `native/moy_net/moy_live.h`) are
+  sealed the same way, each stream with its own counts. A request a page
+  asks on its live socket (its request channel) is the same sealed request
+  inside the socket's seal, checked by the same sign-in and answered in the
+  same sealed records. A board with the live socket signs its page in on
+  it and nowhere else: a socket opened with no session carries the sign-in
+  in the clear and nothing more, and the answer that makes a session seals
+  it under that session (`moy_live.c`, THE SIGN-IN); over HTTP that board
+  refuses the sign-in and every sealed route 410. A board without it (a
+  console) signs in over `POST /auth`.
 - **Sealed routes**: the store's pulls (`GET /carts.json`, `GET
-  /files.json`, `GET /apps.json`, `GET /console.json`) and `POST /sync`, `/gpio`, `/term`, and
+  /files.json`, `GET /apps.json`, `GET /console.json`) and `POST /sync`, `/gpio`, `/term`, `/live`, and
   `/run` and `/update`, which the VM answers and the C seals. All of them read or change a person's work or the firmware, so none
   is left open; the bundle is the same bytes for everybody and the marker
   says only that a board lives here.
@@ -397,6 +444,11 @@ host's and the wasm's the same release vendored (`native/moy_net/mbedtls/README.
   use) or taken by newer sign-ins. Both show
   the SSH host key's fingerprint (`SHA256:`, OpenSSH's form) to check a first
   `ssh` against.
+- **One page's at a time**: the web terminal and a Zero's live socket are the
+  newest signed-in page's (owner, 2026-11-25). The page that held one closes
+  4001 "taken" and offers it back at its user's word, never by itself; a
+  request with no session takes nothing. Sessions themselves are several at
+  once on every board.
 - **What it does not stop**: the page itself is served over plain HTTP, so an
   attacker ACTIVE on the LAN can swap the page for one that captures a
   password typed into it or a key it reads; only HTTPS with a certificate
@@ -533,8 +585,12 @@ needs …, … free.", `cart_index.room_why`), and a version its index revoked.
 A Python cart from an index that is not reviewed lands only on a yes that
 carries the board's password (`OfficialCarts`' `agree`).
 
-**The index** is moy-spec's (its `cartindex` module, version 1), read as it is, with
-three additions read here: an entry's `depends`, a list of cart ids; the
+**The index** is Moybyte's store format, version 1 (owner, 2026-11-24):
+moybyte-org/carts writes it with its `scripts/make_index.py`, and moy-spec's `moy
+install` (its `cartindex` module) reads its common fields and no more. Its Moybyte
+fields are an entry's `runtime` beyond moy's (a theme, a Python app, the browser
+console's `web`), its `chips`, and `moybyte.api` and `moybyte.fits`; three more are
+read here: an entry's `depends`, a list of cart ids; the
 document's `revoked`, `{"<id>": [<version>, ...]}`, the versions it withdrew
 (a malformed one reads as none); and the signature. **An index is signed as OTA manifests are** (the same keys,
 RSA-2048 PKCS#1 v1.5 over SHA-256): `tools/ota_sign.py sign-index` appends
@@ -566,12 +622,18 @@ installed from it.
 comments); absent or empty, the console reads moybyte-org/carts. A legacy
 `indexes.json` reads as absent. A page served from a static host writes the
 host's `indexes.json` there at boot. A board reads its own release's index
-last (`carts-<board>.json` beside its update manifest): the browser console
+last (`carts-<board>.json` beside its update manifest, which os.moybyte.com
+mirrors for a page to read, with the official carts' files beside it:
+`cart_index.index_mirror`, `tools/pack_store.py`): the browser console
 add-on and every seed cart of that build but a test fixture as an OFFICIAL
 cart (`"moybyte": {"fixture": true}`, `docs/app_api_v1.md` §2), those no
 store is seeded with (`"seed": false`) among them, the one place
 an entry in the built-ins' namespace installs from, with
-the signature verified (`.claude/rules/carts.md`).
+the signature verified (`.claude/rules/carts.md`). The site's player reads
+its channel's release the same way, the one its `indexes.json` names as
+`own` (site/build.py: firmware-latest on `/`, firmware-beta on `/dev/`), from
+that mirror, and checks its signature under the release keys its bundle
+bakes in (`tools/ota_sign.py keys-module`), the keys every board trusts.
 
 **The verbs** (the shell's `pkg`, `runtime/shell/sh_roles.py`):
 

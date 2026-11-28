@@ -1,0 +1,58 @@
+{
+ "surface": "settings_tz",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "30d44f7de",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:up",
+  "k:a",
+  "f:2",
+  "k:a",
+  "k:up",
+  "k:up",
+  "back"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "3881ef5f3e529ac85ae6f19ea87423f43e4fd5b8593674f3862c644c5fd3ebe0"
+  ],
+  [
+   "k:down",
+   "46fd9d6e86aba07a595d5e1cccce90f6ef9b0c6904456a4b7ef07905ef38becb"
+  ],
+  [
+   "k:down",
+   "f7c7fb39b13afac003056e0a2c51733101898cdd496f78bb7498e417eea30483"
+  ],
+  [
+   "k:up",
+   "f4ad093d4c1ee224fc8542b1845c61d318302a0f2f621d09b1d49a629d28f463"
+  ],
+  [
+   "k:a",
+   "a8b316c1a91c29232454f25b20aae3edfa1b3b50b8d0c6f65753c4646ca4f8f2"
+  ],
+  [
+   "f:2",
+   "a8b316c1a91c29232454f25b20aae3edfa1b3b50b8d0c6f65753c4646ca4f8f2"
+  ],
+  [
+   "k:a",
+   "1ac45ee5e41e2da683bd18935b029d391a691e6e1ee6469cb982641771c902f6"
+  ],
+  [
+   "k:up",
+   "9f2af110d0818fd75a78b0ef8c67b5dc8acf72b61c93fe1c36ab38cc1084b8ff"
+  ],
+  [
+   "k:up",
+   "3e0e8852bfbd65f37a4db706d69df87d931694710d46d839404f2768676b21e7"
+  ],
+  [
+   "back",
+   "a8b316c1a91c29232454f25b20aae3edfa1b3b50b8d0c6f65753c4646ca4f8f2"
+  ]
+ ]
+}

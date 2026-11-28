@@ -12,7 +12,19 @@ from pathlib import Path
 import pytest
 
 from runtime import host_app
-from tests.test_ui_parts import _ratio
+
+
+def _ratio(a, b):
+    """The WCAG contrast of two RGB565 words."""
+    def lum(p):
+        out = []
+        for c in ((p >> 11) * 255 // 31, (p >> 5 & 63) * 255 // 63, (p & 31) * 255 // 31):
+            c /= 255
+            out.append(c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
 
 _DT = 1 / 30
 _FIVE = (("moy", "dark"), ("moy", "light"), ("blocks", "light"), ("contrast", "dark"),
@@ -127,8 +139,8 @@ def test_a_focused_connect_shows_its_focus_over_its_fill(tmp_path, theme):
     x0, x1 = runs[1]
     box = [(x, y) for x in range(x0 - 3, x1 + 3) for y in range(top - 3, top + 30)]
     rest = [_px(ws)(x, y) for x, y in box]
-    for _ in range(3):                               # the field, then Cancel, then Connect
-        drv.press("down") if _ == 0 else drv.press("right")
+    for _ in range(3):              # the field (its edit open: Tab leaves it), then Cancel, then Connect
+        drv.type_char(9) if _ == 0 else drv.press("right")
         drv.frame(_DT)
         drv.frame(_DT)
         if sl._sub_focused == "Connect":

@@ -19,6 +19,12 @@
 // outlive. THE P4s' card is on SDMMC slot 0, powered by LDO4, likewise
 // initialised once and kept: the host is shared with the C6's slot 1, so only
 // the card's slot is ever deinitialised, and only by a failed bring-up.
+//
+// A TRANSFER NEVER ALLOCATES: what it moves through is made at bring-up and
+// kept for the card's life, so a card op is never refused for want of memory
+// (a refused write inside a FAT close is a lost write). Callers are one at a
+// time: native/moy_store's card volume under the store's lock, and the USB
+// disk (native/moy_usbdisk) only while the store holds no card.
 
 #include "moy_kmem.h"
 
@@ -29,11 +35,14 @@
 
 #ifdef MOY_ON_BOARD
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "driver/gpio.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "moy_tasks.h"
 #include "sdmmc_cmd.h"
 #include "esp_private/sdmmc_common.h"
 #include "soc/soc_caps.h"
@@ -46,6 +55,22 @@
 #endif
 
 #define MOY_SD_KHZ 20000
+
+// A card whose MISO is the panel's D/C pad (the CoreS3's) is reached only with
+// the panel's gate held: the feeder drained and the pad turned to the card
+// (native/moy_lcd's moy_lcd_card_gate, counted, so a volume op that holds it
+// already nests). Weak: a board whose card has a pad of its own calls nothing.
+#if __has_include("moy_lcd.h")
+#include "moy_lcd.h"
+#else
+void moy_lcd_card_gate(int on);
+#endif
+#pragma weak moy_lcd_card_gate
+static void card_gate(int on) {
+    if (moy_lcd_card_gate != NULL) {
+        moy_lcd_card_gate(on);
+    }
+}
 
 // Which card the board has, from its board.toml [hardware] rows
 // (tools/board_config.py's hw_defines): `sdmmc0` an SDMMC card on slot 0; an
@@ -70,9 +95,7 @@
 
 #define MOY_SD_SECTOR 512
 // Sectors per multi-block command, so a transfer holds a shared SPI bus for
-// at most this many sectors at a time; on SDMMC also a 16 KB bounce in PSRAM,
-// taken per call and halved until PSRAM can give it. The card holds no bounce
-// between calls.
+// at most this many sectors at a time; on SDMMC also the bounce's size.
 #define MOY_SD_RUN 32
 
 #if MOY_SD_HAVE_IDF
@@ -80,14 +103,53 @@ static sdmmc_card_t *s_card = NULL;
 static sdspi_dev_handle_t s_dev = -1;
 static bool s_host_inited = false;
 static int s_mmc_slot = -1;
-// Where an SDMMC transfer's bounce comes from: PSRAM on cache-line bounds when
-// the host reaches PSRAM (the P4's), else internal DMA memory.
-static uint32_t s_bounce_caps = MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL;
+static moy_sd_stats_t s_stats;
+// An SDMMC transfer's bounce, MOY_SD_RUN sectors made at bring-up: PSRAM on
+// cache-line bounds where the host reaches PSRAM (the P4's), else internal
+// DMA memory.
+static uint8_t *s_bounce = NULL;
+
+#if defined(SD_SPI_HOST) && defined(MOY_HAS_PSRAM)
+// THE HOP. sdspi keeps each command, token and CRC it clocks out in its
+// caller's stack frame; on a stack in PSRAM (the saver's, a shell's) the SPI
+// driver takes an internal DMA block for every one of them, per transaction,
+// and with internal DMA memory short the card op fails ESP_ERR_NO_MEM. A
+// transfer asked on a PSRAM stack therefore runs on this task, whose stack is
+// internal SRAM, made at bring-up, at its caller's priority while the caller
+// waits; one asked on an internal stack (the VM's, the USB disk's) runs where
+// it is. The hop's request lives here: callers are one at a time (above).
+#define MOY_SD_HOP 1
+typedef struct {
+    uint32_t start, count;
+    uint8_t *buf;
+    int write, err;
+} hop_req_t;
+static TaskHandle_t s_hop = NULL;
+static SemaphoreHandle_t s_hop_done = NULL;
+static StaticSemaphore_t s_hop_done_buf;
+static hop_req_t s_req;
+#endif
+
+const moy_sd_stats_t *moy_sd_stats(int reset) {
+    if (reset) {
+        memset(&s_stats, 0, sizeof(s_stats));
+    }
+    #ifdef MOY_SD_HOP
+    if (s_hop != NULL) {
+        s_stats.hop_free = uxTaskGetStackHighWaterMark(s_hop) * sizeof(StackType_t);
+    }
+    #endif
+    return &s_stats;
+}
 
 void moy_sd_card_release(void) {
     if (s_card != NULL) {
         heap_caps_free(s_card);
         s_card = NULL;
+    }
+    if (s_bounce != NULL) {
+        heap_caps_free(s_bounce);
+        s_bounce = NULL;
     }
 #if SOC_SDMMC_HOST_SUPPORTED
     if (s_mmc_slot >= 0) {
@@ -116,8 +178,7 @@ static int failed(esp_err_t err, const char *step, const char **what) {
     return err;
 }
 
-// The card's state is no DMA buffer: PSRAM, so an idle card holds no internal
-// SRAM of its own.
+// The card's state is no DMA buffer: PSRAM.
 static sdmmc_card_t *card_state(void) {
     return moy_kalloc(sizeof(sdmmc_card_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
@@ -130,6 +191,56 @@ static int probe(sdmmc_host_t *host, const char **what) {
     esp_err_t err = sdmmc_card_init(host, s_card);
     return err != ESP_OK ? failed(err, "card_init", what) : ESP_OK;
 }
+
+#if defined(SD_SPI_HOST)
+// `count` sectors through sdspi as multi-block commands of up to MOY_SD_RUN
+// sectors: on a write the card's busy time is paid once per command instead
+// of once per sector, and that wait is most of what a single-block write
+// costs. sdspi moves every block through its own DMA buffer (516 bytes,
+// internal, taken at the card's first data command, at mount, and kept) and
+// copies to or from `buf` with the CPU, so `buf` goes to the card as it is,
+// through sdmmc_{read,write}_sectors_dma: the public sdmmc_read_sectors would
+// refuse a PSRAM `buf` and take a DMA block per call for it.
+static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
+    esp_err_t err = ESP_OK;
+    for (uint32_t i = 0; i < count && err == ESP_OK; i += MOY_SD_RUN) {
+        uint32_t n = count - i < MOY_SD_RUN ? count - i : MOY_SD_RUN;
+        uint8_t *at = buf + (size_t)i * MOY_SD_SECTOR;
+        size_t len = (size_t)n * MOY_SD_SECTOR;
+        err = write ? sdmmc_write_sectors_dma(s_card, at, start + i, n, len)
+                    : sdmmc_read_sectors_dma(s_card, at, start + i, n, len);
+    }
+    return err;
+}
+
+#ifdef MOY_SD_HOP
+static void hop_main(void *arg) {
+    (void)arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        s_req.err = spi_io(s_req.start, s_req.buf, s_req.count, s_req.write);
+        xSemaphoreGive(s_hop_done);
+    }
+}
+
+// The transfer on an internal stack: here when the caller's is one, else on
+// the hop.
+static int spi_io_internal(uint32_t start, uint8_t *buf, uint32_t count, int write) {
+    volatile uint8_t here = 0;
+    if (!esp_ptr_external_ram((const void *)&here)) {
+        return spi_io(start, buf, count, write);
+    }
+    s_req = (hop_req_t){.start = start, .count = count, .buf = buf, .write = write};
+    s_stats.hops++;
+    vTaskPrioritySet(s_hop, uxTaskPriorityGet(NULL));
+    xTaskNotifyGive(s_hop);
+    xSemaphoreTake(s_hop_done, portMAX_DELAY);
+    return s_req.err;
+}
+#else
+#define spi_io_internal spi_io
+#endif
+#endif
 
 #if defined(SD_SPI_HOST)
 // The card as an sdspi device on the host's bus.
@@ -174,6 +285,15 @@ static int spi_up(const char **what) {
     if (err != ESP_OK) {
         return failed(err, "init_device", what);
     }
+#ifdef MOY_SD_HOP
+    if (s_hop == NULL) {
+        s_hop_done = xSemaphoreCreateBinaryStatic(&s_hop_done_buf);
+        if (!moy_task_spawn(MOY_TASK_SDHOP, hop_main, NULL, &s_hop) || s_hop == NULL) {
+            s_hop = NULL;
+            return failed(ESP_ERR_NO_MEM, "hop", what);
+        }
+    }
+#endif
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = s_dev;
     host.max_freq_khz = MOY_SD_KHZ;
@@ -194,13 +314,22 @@ static int mmc_up(const char **what) {
     vTaskDelay(pdMS_TO_TICKS(10));
 #endif
     sdmmc_slot_config_t cfg = SDMMC_SLOT_CONFIG_DEFAULT();
-    cfg.width = 4;
     cfg.clk = (gpio_num_t)MOY_HW_SDMMC0_CLK;
     cfg.cmd = (gpio_num_t)MOY_HW_SDMMC0_CMD;
     cfg.d0 = (gpio_num_t)MOY_HW_SDMMC0_D0;
+#if defined(MOY_HW_SDMMC0_D1)
+    cfg.width = 4;
     cfg.d1 = (gpio_num_t)MOY_HW_SDMMC0_D1;
     cfg.d2 = (gpio_num_t)MOY_HW_SDMMC0_D2;
     cfg.d3 = (gpio_num_t)MOY_HW_SDMMC0_D3;
+#else
+    // A row with no d1 is a 1-bit bus: the pins D1 to D3 would use are other
+    // signals on that board.
+    cfg.width = 1;
+    cfg.d1 = GPIO_NUM_NC;
+    cfg.d2 = GPIO_NUM_NC;
+    cfg.d3 = GPIO_NUM_NC;
+#endif
     // The host is initialised here or by whoever holds another slot
     // (ESP-Hosted's).
     esp_err_t err = sdmmc_host_init();
@@ -213,8 +342,14 @@ static int mmc_up(const char **what) {
     }
     s_mmc_slot = 0;
 #if SOC_SDMMC_PSRAM_DMA_CAPABLE
-    s_bounce_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED;
+    const uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_CACHE_ALIGNED;
+#else
+    const uint32_t caps = MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL;
 #endif
+    s_bounce = heap_caps_malloc(MOY_SD_RUN * MOY_SD_SECTOR, caps);
+    if (s_bounce == NULL) {
+        return failed(ESP_ERR_NO_MEM, "bounce", what);
+    }
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.slot = 0;
     host.max_freq_khz = MOY_SD_KHZ;
@@ -226,7 +361,9 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
     *what = "";
     if (s_card == NULL) {
 #if defined(SD_SPI_HOST)
+        card_gate(1);
         int err = spi_up(what);
+        card_gate(0);
 #elif defined(SD_MMC) && SOC_SDMMC_HOST_SUPPORTED
         int err = mmc_up(what);
 #else
@@ -242,22 +379,10 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
 }
 
 // `count` sectors from or to `buf`, which may live anywhere (a PSRAM
-// bytearray, unaligned), as multi-block commands of up to MOY_SD_RUN sectors:
-// on a write the card's busy time is paid once per command instead of once
-// per sector, and that wait is most of what a single-block write costs.
-//
-// On SPI the transfer allocates nothing. sdspi moves every block through its
-// own DMA buffer (516 bytes, taken at the card's first data command, at mount)
-// and copies to or from `buf` with the CPU, so `buf` goes to the card as it
-// is, through sdmmc_{read,write}_sectors_dma: the public sdmmc_read_sectors
-// would refuse a PSRAM `buf` and take a DMA block per call for it. Internal
-// DMA memory is what WiFi and BLE run short of together: a buffer taken there
-// per call is a store read that fails with EIO under a radio's burst.
-//
-// On SDMMC a run goes through a bounce the host's DMA reaches (aligned PSRAM
-// on the P4), taken for this call and given back; when its memory cannot give
-// it the run halves, down to one sector, and with not even that the call fails
-// with ESP_ERR_NO_MEM.
+// bytearray, unaligned). On SPI through spi_io, on an internal stack. On
+// SDMMC as runs of up to MOY_SD_RUN sectors through the bounce, which the
+// host's DMA reaches (aligned PSRAM on the P4); each run is one multi-block
+// command.
 int moy_sd_card_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     if (s_card == NULL) {
         return ESP_ERR_INVALID_STATE;
@@ -265,44 +390,32 @@ int moy_sd_card_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     if (count == 0) {
         return ESP_OK;
     }
-    if (s_dev >= 0) {
-        esp_err_t err = ESP_OK;
-        for (uint32_t i = 0; i < count && err == ESP_OK; i += MOY_SD_RUN) {
-            uint32_t n = count - i < MOY_SD_RUN ? count - i : MOY_SD_RUN;
-            uint8_t *at = buf + (size_t)i * MOY_SD_SECTOR;
-            size_t len = (size_t)n * MOY_SD_SECTOR;
-            err = write ? sdmmc_write_sectors_dma(s_card, at, start + i, n, len)
-                        : sdmmc_read_sectors_dma(s_card, at, start + i, n, len);
-        }
-        return err;
-    }
-    uint32_t run = count < MOY_SD_RUN ? count : MOY_SD_RUN;
-    uint8_t *bounce = NULL;
-    while (run > 0) {
-        bounce = heap_caps_malloc((size_t)run * MOY_SD_SECTOR, s_bounce_caps);
-        if (bounce != NULL) {
-            break;
-        }
-        run /= 2;
-    }
-    if (bounce == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
+    s_stats.calls++;
+    s_stats.sectors += count;
     esp_err_t err = ESP_OK;
-    for (uint32_t i = 0; i < count && err == ESP_OK; i += run) {
-        uint32_t n = count - i < run ? count - i : run;
+#if defined(SD_SPI_HOST)
+    card_gate(1);
+    err = spi_io_internal(start, buf, count, write);
+    card_gate(0);
+#else
+    for (uint32_t i = 0; i < count && err == ESP_OK; i += MOY_SD_RUN) {
+        uint32_t n = count - i < MOY_SD_RUN ? count - i : MOY_SD_RUN;
         uint8_t *at = buf + (size_t)i * MOY_SD_SECTOR;
         if (write) {
-            memcpy(bounce, at, (size_t)n * MOY_SD_SECTOR);
-            err = sdmmc_write_sectors(s_card, bounce, start + i, n);
+            memcpy(s_bounce, at, (size_t)n * MOY_SD_SECTOR);
+            err = sdmmc_write_sectors(s_card, s_bounce, start + i, n);
         } else {
-            err = sdmmc_read_sectors(s_card, bounce, start + i, n);
+            err = sdmmc_read_sectors(s_card, s_bounce, start + i, n);
             if (err == ESP_OK) {
-                memcpy(at, bounce, (size_t)n * MOY_SD_SECTOR);
+                memcpy(at, s_bounce, (size_t)n * MOY_SD_SECTOR);
             }
         }
     }
-    heap_caps_free(bounce);
+#endif
+    if (err != ESP_OK) {
+        s_stats.errors++;
+        s_stats.nomem += err == ESP_ERR_NO_MEM;
+    }
     return err;
 }
 

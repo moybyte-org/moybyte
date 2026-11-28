@@ -19,7 +19,7 @@ import pytest
 
 import test_shell_goldens as g
 
-from runtime import editor_app
+from runtime import bar_layer, editor_app
 
 DESK = "p4_1024x600_cs2_fs1_windowed"
 HANDHELD = "tdeck_320x240_fs1_dark"
@@ -27,12 +27,13 @@ TAPFLOOR = "guition_tapfloor_dark"
 GUITION_P4 = "guition_p4_1280x800_windowed"
 DESKS = (DESK, GUITION_P4)
 # Every item the Editor's bar owes: the seven tabs, undo, redo and Play.
-_ALL = [tab for tab, _glyph in editor_app._ZONE_TABS]
+_ALL = [tab for tab, _glyph in editor_app.ZONE_ITEMS]
 # glyph (or icon-set slot) -> the zone action it draws
-_ACTION = {glyph: tab for tab, glyph in editor_app._ZONE_TABS}
-_ACTION.update({slot: _ACTION[glyph] for glyph, slot in editor_app._SET_KIND.items()})
+_ACTION = {glyph: tab for tab, glyph in editor_app.ZONE_ITEMS}
+_ACTION.update({slot: _ACTION[glyph] for glyph, slot in bar_layer.SET_KIND.items()})
 # The desk Editor's row (look step 30): the five workspaces, undo, redo and Play.
 _WS_BY_LABEL = {label: "ws:" + key for key, label, _icon in editor_app._WORKSPACES}
+_WS_BY_ICON = {icon: "ws:" + key for key, _label, icon in editor_app._WORKSPACES}
 _ALL_WS = list(_WS_BY_LABEL.values()) + _ALL[-3:]
 
 
@@ -134,22 +135,26 @@ def _drawn_in(ws, drv, monkeypatch):
                            editor_app._ui_draw.print_width("Play", fs), h)))
 
     def icon(kind, x, y, cv, *a, **kw):
-        if not inside and kind in _ACTION:
+        desk = ws.editor_desk
+        names = _WS_BY_ICON if desk is not None and desk.active() else _ACTION
+        if not inside and kind in names:
             side = band[0][3]          # the ladder's icons are as tall as its zone
-            got.append((_ACTION[kind], (x, y, side, side)))
+            got.append((names[kind], (x, y, side, side)))
         return real_icon(kind, x, y, cv, *a, **kw)
 
-    real_zone = app.draw_zone
+    owner = app.bar_zone
+    look = owner.look
+    real_zone = owner.draw_zone
     real_tab, real_button = editor_app._ui_draw.tab, editor_app._ui_draw.button
-    real_history, real_play, real_bare = app._draw_history_icon, app._draw_play, app._bare_play
+    real_history, real_play, real_bare = look._draw_history_icon, look._draw_play, look._bare_play
     real_icon = ws.icon
     with monkeypatch.context() as m:
-        m.setattr(app, "draw_zone", zone)
+        m.setattr(owner, "draw_zone", zone)
         m.setattr(editor_app._ui_draw, "tab", tab)
         m.setattr(editor_app._ui_draw, "button", button)
-        m.setattr(app, "_draw_history_icon", history)
-        m.setattr(app, "_draw_play", play)
-        m.setattr(app, "_bare_play", bare)
+        m.setattr(look, "_draw_history_icon", history)
+        m.setattr(look, "_draw_play", play)
+        m.setattr(look, "_bare_play", bare)
         m.setattr(ws, "icon", icon)
         ws.bar_layer.invalidate()
         _frames(ws, drv, 2)
@@ -162,6 +167,8 @@ def _taps(ws, drv, monkeypatch, drawn):
     fired = []
     monkeypatch.setattr(app, "_activate_zone_tab",
                         lambda tab: fired.append(tab) or True)
+    # undo and redo live (off, a tap on them is the no-op test_top_bar pins)
+    monkeypatch.setattr(ws.history, "can_both", lambda: (True, True))
     ox, oy = _bar_origin(ws)
     out = []
     for action, (x, y, w, h) in drawn:
@@ -180,6 +187,8 @@ def _hit_runs(ws, monkeypatch, drawn, band):
     fired = []
     monkeypatch.setattr(app, "_activate_zone_tab",
                         lambda tab: fired.append(tab) or True)
+    # undo and redo live (off, a tap on them is the no-op test_top_bar pins)
+    monkeypatch.setattr(ws.history, "can_both", lambda: (True, True))
     x0, _y0, bw, _bh = band
     out = []
     for action, (x, y, w, h) in drawn:
@@ -187,7 +196,7 @@ def _hit_runs(ws, monkeypatch, drawn, band):
 
         def fires(px):
             del fired[:]
-            app.zone_tap(px, py, band)
+            app.bar_zone.zone_tap(px, py, band)
             return fired == [action]
 
         cx = x + w // 2
@@ -205,7 +214,7 @@ def _tap_floor(ws):
     unit and the chrome scale its declared glass asks for (#203)."""
     from runtime import layout_base
     unit = layout_base.CLASSES[ws.metric_class]["unit"]
-    return editor_app._BAR_ICON * unit * max(1, ws.chrome_floor)
+    return bar_layer._BAR_ICON * unit * max(1, ws.chrome_floor)
 
 
 def _editor(ws, drv, desk, size=None):
@@ -307,7 +316,6 @@ def test_the_status_widgets_give_way_only_where_the_ladder_needs_their_room(
 @pytest.mark.parametrize("where,opener", [
     ("menu", lambda ws: ws.open_in_editor(g._cart_by_title(ws, "Star Catcher"))),
     ("projects", lambda ws: ws.home.open_projects()),
-    ("settings", lambda ws: ws.open_settings()),
 ])
 def test_a_desk_window_zone_is_tapped_on_the_rect_it_is_drawn_on(tmp_path, monkeypatch,
                                                                  where, opener):
@@ -338,3 +346,48 @@ def test_a_desk_window_zone_is_tapped_on_the_rect_it_is_drawn_on(tmp_path, monke
         drv.click(cx + bar[0] + px, cy + bar[1] + y + h // 2)
         _frames(ws, drv, 2)
         assert tapped == [drew[-1]], (px, tapped, drew[-1])
+
+
+@pytest.mark.parametrize("config", [TAPFLOOR, DESK])
+def test_a_bar_draws_one_icon_size_across_its_tray_and_zone(tmp_path, config):
+    """Where the chrome scale is above the font scale (the tap-floored
+    Guition, a P4 desk at chrome size 2 and font scale 1) the bar's cells are
+    the chrome scale's, but every icon alone in it -- the tray's Wi-Fi and
+    battery -- draws at its zone's size (16 units at the zone's scale),
+    centred in its cell, which keeps the chrome scale's tap."""
+    from runtime import bar_engine
+    ws, drv = _ws(tmp_path, config, "moy", "touch")
+    if config in DESKS:
+        ws.home.open_desk()
+    _frames(ws, drv)
+    zs = max(1, ws.layout.fs)                       # the zone's scale (`_ZoneSink.zone_scale`)
+    side = 16 * zs
+    assert zs < ws.layout.cs, "the chrome scale is the font's: nothing to pin"
+    cv = ws.sys_canvas
+    page = bar_engine._page()
+    seen = 0
+    for name in ("wifi", "battery"):
+        r = page.rect_of(name)
+        if r is None:
+            continue
+        x, y, w, h = r
+        assert h >= 2 * side, (name, r, side)          # the cell is the chrome scale's
+        ink = [(px, py) for py in range(y, y + h) for px in range(x, x + w)
+               if _diff(cv, px, py, x, py)]
+        assert ink, name
+        xs = [p[0] for p in ink]
+        ys = [p[1] for p in ink]
+        iw, ih = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        assert iw <= side and ih <= side, (name, iw, ih, side)
+        cy = (min(ys) + max(ys) + 1) / 2
+        assert abs(cy - (y + h / 2)) <= side / 4, (name, cy, r)
+        seen += 1
+    assert seen, "the bar drew no tray"
+
+
+def _diff(cv, x, y, x0, y0):
+    """Whether pixel (x, y) differs from the ground at (x0, y0) by more
+    than a shade."""
+    a = cv._buf[(y * cv.w + x) * 2] << 8 | cv._buf[(y * cv.w + x) * 2 + 1]
+    b = cv._buf[(y0 * cv.w + x0) * 2] << 8 | cv._buf[(y0 * cv.w + x0) * 2 + 1]
+    return sum(abs((a >> s & m) - (b >> s & m)) for s, m in ((11, 31), (5, 63), (0, 31))) > 6

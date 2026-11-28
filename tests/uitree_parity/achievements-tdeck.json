@@ -1,0 +1,53 @@
+{
+ "surface": "achievements",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "af15544f7",
+ "script": [
+  "k:right",
+  "k:a",
+  "back",
+  "k:down",
+  "k:down",
+  "k:a",
+  "back",
+  "f:2"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "477248b467b137b88501c7e268d7d06254d9ca3595c17439a7725399445487f3"
+  ],
+  [
+   "k:right",
+   "4235285ec59b26bc51a0470cd345cea8b671d51c915a8cb7826e7f6582b2eece"
+  ],
+  [
+   "k:a",
+   "300a28c31c54d3185a92072851e478753ecdb2fbf1d2077042aeb0730343ded7"
+  ],
+  [
+   "back",
+   "4235285ec59b26bc51a0470cd345cea8b671d51c915a8cb7826e7f6582b2eece"
+  ],
+  [
+   "k:down",
+   "316d180774c6b8a5872517d119a4fd72ee0fdd74e98f3c0bcddf1d9481704e09"
+  ],
+  [
+   "k:down",
+   "ae459a18cdf5679555fa75a2a68f2e546a84d1e8d44f5fbd350715ca4df0c098"
+  ],
+  [
+   "k:a",
+   "31097b7d1f0a506f0749c1504017586a8d4c517c3fb136a565f66f001869e2fc"
+  ],
+  [
+   "back",
+   "bea07e37217b3b7367903319278b28744ac204f287ac948e93c0282ec775f9ca"
+  ],
+  [
+   "f:2",
+   "bea07e37217b3b7367903319278b28744ac204f287ac948e93c0282ec775f9ca"
+  ]
+ ]
+}

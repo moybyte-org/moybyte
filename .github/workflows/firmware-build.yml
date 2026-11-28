@@ -1,30 +1,25 @@
 name: Firmware build
 
-# Build the ESP32 firmware images on GitHub's runners -- no always-on box needed.
-# The .bin images drop out as downloadable artifacts on each run, and land on a
-# rolling release per BRANCH (see the publish job).
+# Build the ESP32 firmware images on GitHub's runners: every board's image
+# from the pushed tree, as a check, and each as a downloadable artifact. A
+# release is not published from here: tools/release_publish.py publishes the
+# channels (`make release` on master, `make publish-beta` nightly on dev)
+# into the R2 bucket os.moybyte.com serves (tools/release_store.py).
 #
-# WHEN THIS RUNS -- the two branches are the two release channels (the `release`
-# skill, .claude/skills/release/SKILL.md):
+#   push to master  -> a STABLE build (MOYBYTE_OTA_CHANNEL=stable)
+#   push to dev     -> nothing: a push to dev runs no workflow (owner,
+#                      2026-11-28); tools/preflight.sh, which builds every
+#                      board's image when a change reaches firmware, is the
+#                      gate before it
+#   dispatch        -> whatever board you pick, from whatever ref (a BETA
+#                      build, unstable, off anything but master)
 #
-#   push to master  -> a STABLE build  -> the `firmware-latest` release, which is
-#                      what the project site's flasher writes and what the
-#                      device's STABLE OTA channel offers. A release is worth a
-#                      build every time, so this is automatic.
-#   push to dev     -> a BETA build    -> the `firmware-beta` release + the
-#                      UNSTABLE OTA channel. Opt-in, rollback-protected, and the
-#                      whole point of having a dev branch that testers can reach.
-#   dispatch        -> whatever board you pick, from whatever ref: an unpublished
-#                      one-off .bin (only the two branches above publish).
-#
-# Path-filtered, so a docs-only push builds nothing. Every-push-builds is
-# affordable because the `concurrency` block below cancels in progress per ref:
-# a burst of ten dev pushes collapses into ONE build of the last commit. If that
-# ever stops being true (long queues, a slow runner), the smallest fix is to
-# narrow this to a `schedule:` nightly on dev and leave master on push.
+# Path-filtered, so a docs-only push builds nothing. The `concurrency` block
+# below cancels in progress per ref, so a burst collapses into ONE build of
+# the last commit.
 on:
   push:
-    branches: [master, dev]
+    branches: [master]
     # Every tree an image is BUILT FROM. The three obvious ones were here from
     # the start and the rest were not, which is a silent failure: a change to
     # device/ or native/ is firmware -- every board freezes device/*.py and
@@ -54,11 +49,6 @@ on:
       - "tools/p8_import.py"
       - "tools/p8_lua_port.py"
       - "tools/p8_writer.py"
-      # What gets RELEASED, not what gets built: the publisher stages each
-      # board's flashable image off site/build.py's BOARDS, so a board added
-      # there publishes nothing until a build runs after it.
-      - "site/build.py"
-      - "tools/publish_firmware_release.py"
       - ".github/workflows/firmware-build.yml"
   workflow_dispatch:
     inputs:
@@ -66,7 +56,7 @@ on:
         description: "Which board(s) to build ('both' = all boards)"
         type: choice
         default: tdeck
-        options: [tdeck, p4, guition_s3, xiao_zero, guition_p4, c3_zero, both]
+        options: [tdeck, p4, guition_s3, xiao_zero, guition_p4, elecrow_p4, c3_zero, cores3, both]
 
 concurrency:
   group: firmware-${{ github.ref }}
@@ -111,12 +101,23 @@ jobs:
           - board: guition_p4
             dir: firmware/guition_jc8012p4a1c
             make_target: firmware-build-guition-p4
+          # The Elecrow CrowPanel Advance 10.1" P4: the third ESP32-P4 board, a
+          # variant of the Waveshare's port on a 16MB flash. Its own IDF clone
+          # on a runner (the desk shares the Waveshare's).
+          - board: elecrow_p4
+            dir: firmware/elecrow_crowpanel_p4_10_1
+            make_target: firmware-build-elecrow-p4
           # The C3 Zero: the Zero on an ESP32-C3, one app slot and no OTA. It
           # has no OTA manifest (publish_firmware_release.NO_OTA); its flasher
           # card offers the install and the app image, its only update.
           - board: c3_zero
             dir: firmware/esp32c3_zero
             make_target: firmware-build-c3-zero
+          # The M5Stack CoreS3 SE (2026-11-26): the T-Deck's tier with the
+          # Faces Gamepad3 for its keys.
+          - board: cores3
+            dir: firmware/m5stack_cores3_se
+            make_target: firmware-build-cores3
     # Only run the boards the dispatcher asked for. A PUSH sets no input, so a
     # branch build does every board in the matrix; a dispatch honours the
     # choice.
@@ -355,8 +356,9 @@ jobs:
 
       # The website's install of this board (tools/store_image.py): the
       # merged image, then the internal store holding the browser console
-      # add-on that fits it, as `<stem>_install.bin` beside the image, which
-      # the collect below carries. `make setup`'s venv has littlefs-python.
+      # add-on that fits it (an empty one where board.toml's `[web] console`
+      # is "online", the C3 Zero's), as `<stem>_install.bin` beside the image,
+      # which the collect below carries. `make setup`'s venv has littlefs-python.
       - name: The website's install image
         if: steps.gate.outputs.run == 'true'
         run: .venv/bin/python tools/store_image.py ${{ matrix.dir }}
@@ -369,7 +371,8 @@ jobs:
           # the repo-root dist/p4/ -- scan both (dist/ may not exist).
           find firmware dist -path '*dist/*' -name '*.bin' -print -exec cp {} out/ \; 2>/dev/null || true
           # The OTA identity build.sh stamped INTO this image (channel/version/
-          # label). It rides along so the publish job writes a manifest whose
+          # label). It rides along so a publish of the folder
+          # (tools/publish_firmware_release.py) writes a manifest whose
           # version is the one actually baked in, rather than re-deriving it a
           # job later: a beta's version is a build-time epoch, and a manifest
           # advertising a DIFFERENT number than the image carries would offer
@@ -386,7 +389,9 @@ jobs:
           cp dist/guition_s3/ota_build.json out/ 2>/dev/null || true
           cp dist/zero/ota_build.json out/ 2>/dev/null || true
           cp dist/guition_p4/ota_build.json out/ 2>/dev/null || true
+          cp dist/elecrow_p4/ota_build.json out/ 2>/dev/null || true
           cp dist/c3_zero/ota_build.json out/ 2>/dev/null || true
+          cp dist/cores3/ota_build.json out/ 2>/dev/null || true
           # The C6 slave's identity stamp (P4 job only) -- the publisher reads
           # c6.version out of it; the .bin itself rode the find above.
           cp dist/p4/c6_build.json out/ 2>/dev/null || true
@@ -402,7 +407,7 @@ jobs:
 
       # The official compiled carts' native modules for this board's chip
       # (tools/web_pack.py's board_modules), built here because this job has
-      # the chip's toolchain, unsigned because it has no key: the publish job
+      # the chip's toolchain, unsigned because it has no key: a publish
       # collects them, signs them and puts them in the published cart. A
       # failure leaves the module out and the images go on: the cart then
       # runs as wasm on this chip.
@@ -411,10 +416,8 @@ jobs:
         continue-on-error: true
         run: .venv/bin/python tools/web_pack.py modules ${{ matrix.dir }} out
 
-      # 90 days rather than the old 14. Artifacts are no longer where the
-      # website gets its images (that is the release below, which never
-      # expires), but they are still the fallback and the by-hand download, and
-      # this workflow is dispatched rarely enough that a fortnight is nothing.
+      # The folder tools/publish_firmware_release.py publishes, as a by-hand
+      # download; the releases are tools/release_publish.py's.
       - name: Upload firmware artifacts
         if: steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@v4
@@ -423,68 +426,3 @@ jobs:
           path: out/*
           if-no-files-found: error
           retention-days: 90
-
-  # Publish this run's images to a rolling release: the durable store the
-  # website's flasher and the device's OTA both read. A release costs a clone
-  # nothing, unlike committing 7.4 MB of .bin per build into a 6 MB repository.
-  #
-  # ONE release per branch/channel, and they never mix:
-  #   master -> firmware-latest  (STABLE: the site's flasher + the stable OTA)
-  #   dev    -> firmware-beta    (BETA:   the unstable OTA channel only -- the
-  #                               site keeps flashing stable, see pages.yml)
-  # Each carries a per-channel `latest.json` OTA manifest beside the images, so
-  # the two channels are served by GitHub and a beta tester needs no host of
-  # their own (`make ota-publish-unstable` stays the LAN/offline path).
-  #
-  # Per board and additive: only the boards THIS run built are replaced, so a
-  # single-board dispatch leaves the other board's published image alone.
-  # The official compiled carts are built here from their source, their
-  # native modules taken from the board jobs' artifacts: no job needs two
-  # chips' toolchains. The Pages workflow watches this workflow and
-  # republishes the site afterwards -- for master only, since dev never
-  # changes what the site serves.
-  publish:
-    name: publish to ${{ github.ref == 'refs/heads/master' && 'firmware-latest' || 'firmware-beta' }}
-    needs: build
-    # always(): one board failing must not withhold the other's image. With
-    # nothing built at all, the publish step finds no artifacts and no-ops.
-    # Dispatched runs off other refs build but never publish -- an unreviewed
-    # branch must not be able to hand itself to a device.
-    if: >-
-      always() &&
-      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Download this run's images
-        uses: actions/download-artifact@v4
-        continue-on-error: true          # nothing built -> nothing to publish
-        with:
-          path: artifacts
-          pattern: moybyte-firmware-*
-
-      # Signing the manifest is what stops a network attacker handing a board
-      # their own firmware (moy_ota's ssl does not verify certificates, and the
-      # manifest's sha256 cannot help against whoever wrote the manifest). The
-      # key lives here as a repository secret; with it unset the publish still
-      # succeeds and says so, and devices simply refuse the result.
-      - name: Signing dependencies
-        run: python3 -m pip install --quiet 'cryptography>=41'
-
-      - name: Publish to the rolling release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ github.ref == 'refs/heads/master' && 'stable' || 'unstable' }}
-          MOYBYTE_OTA_SIGNING_KEY: ${{ secrets.MOYBYTE_OTA_SIGNING_KEY }}
-        run: |
-          python3 tools/publish_firmware_release.py \
-            --artifacts artifacts --channel "$CHANNEL"

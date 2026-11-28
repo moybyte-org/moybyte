@@ -103,7 +103,7 @@ def test_the_local_store_keeps_what_the_receiving_c_takes():
     from runtime import moy_sync
 
     paths = ("a.moy/main.py", "a.moy/x/y.py", "a.moy", "../a.moy/x", "a.moy/../x",
-             "a.moy//x", "a.moy/./x", "a.moy/x.bak", "a.moy/thumbs/t.png",
+             "a.moy//x", "a.moy/./x", "a.moy/.x.moybak", "a.moy/thumbs/t.png",
              "a\\b/x", "a.moy/x\r", "a.moy/" + "x" * 300, "a.moy/~x",
              "Pictures/a/b.json", "Music/a.mp3", "doom/doomsav0.dsg", "doom/k~part")
     for root_id in ("carts", "files", "apps"):
@@ -147,7 +147,7 @@ def test_the_journal_crosses_only_into_the_local_store():
     for name in ("journal", "journal.jsonl"):
         assert moy_sync._skip(name), name
         assert not moy_sync.skip_keep_journal(name), name
-    for name in ("thumbs", "__pycache__", "main.py.bak", "main.py.tmp"):
+    for name in ("thumbs", "__pycache__", ".main.py.moybak", "main.py.tmp"):
         assert moy_sync._skip(name) and moy_sync.skip_keep_journal(name), name
     # The wire's own validator never softens: a batch aimed at a BOARD carries
     # no journal path no matter which watcher built it.
@@ -174,21 +174,22 @@ def test_an_import_stays_pending_but_a_reload_rebases():
 
 
 def test_the_store_module_reaches_every_host_that_serves_the_console():
-    """worker.js STATICALLY imports moy_store.mjs, so any host that serves the
-    console must serve it too -- a board included, where the asset list is a
-    fixed allowlist and a miss is a console that cannot boot at all."""
+    """worker.js imports moy_store.mjs by name (beside itself, or the
+    loader's Blob URL), so any host that serves the console must serve it
+    too -- a board included, where the asset list is a fixed allowlist and a
+    miss is a console that cannot boot at all."""
     import sys
     sys.path.insert(0, os.path.join(_ROOT, "tools"))
     import gen_web_blob
 
     worker = _read("firmware", "web_runner", "worker.js")
     build = _read("firmware", "web_runner", "build.sh")
-    assert 'from "./moy_store.mjs"' in worker
+    assert 'at("moy_store.mjs", "./moy_store.mjs")' in worker
     assert "moy_store.mjs" in gen_web_blob.asset_names()
     # ...built into dist/, and pre-gzipped like every other served asset.
     assert 'cp "${SCRIPT_DIR}/moy_store.mjs"' in build
     assert re.search(r"for f in .*moy_store\.mjs.*; do", build)
-    # ...and cache-busted WITH the worker: a static import specifier is a url a
+    # ...and cache-busted WITH the worker: an import specifier is a url a
     # browser caches exactly as hard as the worker's own.
     assert "moy_store.mjs?v=" in build
     assert "moy_store.mjs" in build[build.index("MOY_BUILD=\""):

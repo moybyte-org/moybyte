@@ -18,6 +18,7 @@ on-glass gates of docs/history/kernel_survival_2026-10.md section 6.9 own those.
 import hashlib
 import json
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -29,6 +30,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from ota_http import Server  # noqa: E402
 from test_ota_signing import TEST_KEYS, sign_with_test_key  # noqa: E402
 import moy_ota_health  # noqa: E402  (the health half: its thresholds and marker)
+from ui_said import said  # noqa: E402
 from runtime import net_binding as nb  # noqa: E402
 
 
@@ -525,7 +527,7 @@ def test_no_card_entry_means_the_baked_channel_url(board):
 def test_an_unusable_card_file_falls_back_to_the_baked_url(board, bad):
     (board.dir / "ota.json").write_text(bad, encoding="utf-8")
     url, from_card = board.u._manifest_source()
-    assert from_card is False and "github.com" in url
+    assert from_card is False and url == board.mod.default_manifest_url(board.mod.FIRMWARE_CHANNEL)
 
 
 def test_a_card_that_cannot_be_read_at_all_falls_back(board):
@@ -533,7 +535,7 @@ def test_a_card_that_cannot_be_read_at_all_falls_back(board):
     straight off the flasher updatable with no host of the owner's."""
     board.card.fail = OSError(5)
     url, from_card = board.u._manifest_source()
-    assert from_card is False and "github.com" in url
+    assert from_card is False and url == board.mod.default_manifest_url(board.mod.FIRMWARE_CHANNEL)
 
 
 def test_a_board_with_no_channel_of_that_name_has_no_url(board):
@@ -776,6 +778,7 @@ def test_the_consoles_carry_the_ca_bundle():
                   "guition_jc3248w535/boards/MOYBYTE_GUITION_S3",
                   "esp32_p4_wifi6_touch_lcd_7b/boards/MOYBYTE_P4",
                   "guition_jc8012p4a1c/boards/MOYBYTE_GUITION_P4",
+                  "elecrow_crowpanel_p4_10_1/boards/MOYBYTE_ELECROW_P4",
                   "seeed_xiao_esp32s3_zero/boards/MOYBYTE_ZERO"):
         lines = (ROOT / "firmware" / board / "sdkconfig.board").read_text().splitlines()
         assert "CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y" in lines, board
@@ -818,6 +821,31 @@ def test_a_location_after_githubs_huge_csp_is_still_found():
                                   "Location": srv.url("/b")}, b"")
         srv.routes["/b"] = (200, {"Content-Security-Policy": CSP}, b"ok")
         assert _get(srv.url("/a"))[2] == b"ok"
+
+
+def test_a_head_buffer_grows_only_while_a_head_needs_it():
+    """A handle's head buffer starts small and doubles for a long head: a
+    redirect's big head gives its room back before the next hop, so a board
+    with no PSRAM holds a small one beside the handshake's record buffer."""
+    first = 2048                                  # MOY_HTTPC_HEAD_FIRST
+    with Server() as srv:
+        srv.routes["/a"] = (302, {"Content-Security-Policy": CSP,
+                                  "Location": srv.url("/b")}, b"")
+        srv.routes["/b"] = (200, {}, b"ok")
+        srv.routes["/c"] = (200, {"X-Long": "y" * 6000}, b"long")
+        h, status, _clen = nb.http_open(srv.url("/a"), "t")
+        try:
+            assert status == 200 and nb._http_head_room(h) == first
+        finally:
+            nb.http_close(h)
+        h, status, _clen = nb.http_open(srv.url("/c"), "t")
+        try:
+            assert nb._http_head_room(h) == 4 * first
+            buf = bytearray(16)
+            assert buf[:nb.http_readinto(h, buf)] == b"long"
+        finally:
+            nb.http_close(h)
+        assert nb._http_head_room(h) == 0
 
 
 def test_a_relative_location_resolves_against_the_current_host():
@@ -880,6 +908,140 @@ def test_the_vm_stop_closes_what_the_vm_left_open():
                 nb.http_readinto(h, bytearray(4))
         h, _s, _c = nb.http_open(srv.url("/a"), "t")
         nb.http_close(h)
+
+
+# == THE POOL (moy_ota.h) ==========================================================
+
+@pytest.fixture
+def pool():
+    """The kernel's kept connections, none before and none left after."""
+    nb._lib().moy_httpc_pool_flush()
+    yield nb._lib()
+    nb._lib().moy_httpc_pool_flush()
+
+
+def test_a_request_asks_to_keep_the_connection(pool):
+    with Server({"/a": (200, {}, b"x")}) as srv:
+        _get(srv.url("/a"))
+        assert srv.seen[0][1]["Connection"] == "keep-alive"
+
+
+def test_fetches_to_one_host_ride_one_connection(pool):
+    with Server({"/a": (200, {}, b"first"), "/b": (200, {}, b"second")}, keep=True) as srv:
+        assert _get(srv.url("/a"))[2] == b"first"
+        assert pool.moy_httpc_pool_count() == 1
+        assert _get(srv.url("/b"))[2] == b"second"
+        assert _get(srv.url("/a"))[2] == b"first"
+        assert srv.conns == 1
+        assert pool.moy_httpc_pool_count() == 1
+
+
+def test_a_body_ends_at_its_length_on_a_kept_connection():
+    """The read stops at Content-Length rather than waiting for a close that
+    never comes (MOY_HTTPC_IO_MS would pass first)."""
+    body = bytes(range(256)) * 300
+    with Server({"/a": (200, {}, body)}, keep=True) as srv:
+        t0 = time.monotonic()
+        assert _get(srv.url("/a")) == (200, len(body), body)
+        assert time.monotonic() - t0 < 2
+    nb._lib().moy_httpc_pool_flush()
+
+
+def test_a_redirect_rides_the_kept_connection(pool):
+    with Server(keep=True) as srv:
+        srv.routes["/a"] = (302, {"Location": "/b"}, b"moved")
+        srv.routes["/b"] = (200, {}, b"there")
+        assert _get(srv.url("/a"))[2] == b"there"
+        assert srv.conns == 1
+
+
+def test_a_server_that_closes_leaves_nothing_kept(pool):
+    with Server({"/a": (200, {}, b"x")}) as srv:
+        _get(srv.url("/a"))
+        _get(srv.url("/a"))
+        assert srv.conns == 2
+        assert pool.moy_httpc_pool_count() == 0
+
+
+def test_a_body_left_unread_closes_its_connection(pool):
+    with Server({"/a": (200, {}, b"y" * 5000)}, keep=True) as srv:
+        h, _s, _c = nb.http_open(srv.url("/a"), "t")
+        nb.http_readinto(h, bytearray(10))
+        nb.http_close(h)
+        assert pool.moy_httpc_pool_count() == 0
+        _get(srv.url("/a"))
+        assert srv.conns == 2
+
+
+def test_a_kept_connection_the_server_dropped_is_made_again_silently(pool):
+    """The server reads the second request and closes with no answer: the
+    request is made again, once, on a fresh connection."""
+    with Server({"/a": (200, {}, b"again")}, keep=True, drop=True) as srv:
+        assert _get(srv.url("/a"))[2] == b"again"
+        assert _get(srv.url("/a"))[2] == b"again"
+        assert srv.conns == 2
+
+
+def test_a_kept_connection_the_server_closed_is_not_used(pool):
+    with Server({"/a": (200, {}, b"x")}, keep=True, idle=0.2) as srv:
+        _get(srv.url("/a"))
+        time.sleep(0.6)
+        assert pool.moy_httpc_pool_count() == 1
+        assert _get(srv.url("/a"))[2] == b"x"
+        assert srv.conns == 2 and len(srv.seen) == 2
+
+
+def test_the_pool_keeps_at_most_two_the_oldest_closed(pool):
+    srvs = [Server({"/a": (200, {}, b"x")}, keep=True) for _ in range(3)]
+    for srv in srvs:
+        srv.__enter__()
+    try:
+        for srv in srvs:
+            _get(srv.url("/a"))
+        assert pool.moy_httpc_pool_count() == 2
+        _get(srvs[0].url("/a"))                 # the first's was closed for the third's
+        _get(srvs[2].url("/a"))                 # the third's is still kept
+        assert [s.conns for s in srvs] == [2, 1, 1]
+    finally:
+        for srv in srvs:
+            srv.__exit__(None, None, None)
+
+
+def test_a_flush_closes_every_kept_connection(pool):
+    with Server({"/a": (200, {}, b"x")}, keep=True) as srv:
+        _get(srv.url("/a"))
+        pool.moy_httpc_pool_flush()
+        assert pool.moy_httpc_pool_count() == 0
+        _get(srv.url("/a"))
+        assert srv.conns == 2
+
+
+def test_the_pool_is_closed_by_the_last_lease_and_the_workers_end():
+    """moy_ota.h's THE POOL: the radio's book and the fetch worker flush it."""
+    net = ROOT / "native" / "moy_net"
+    wifi = (net / "moy_wifi.c").read_text()
+    at = wifi.index("void moy_wifi_book(uint32_t mask) {")
+    book = wifi[at:wifi.index("\n}\n", at)]
+    assert "} else if (mask == 0u) {\n        moy_httpc_pool_flush();" in book
+    fetch = (net / "moy_fetch.c").read_text()
+    assert "worker_ends()) {\n            moy_httpc_pool_flush();" in fetch
+
+
+
+def test_the_pool_is_a_board_fact(tmp_path):
+    """board.toml [net] http_pool is MOY_HTTPC_POOL; the C3, whose one heap is
+    internal, keeps none, and a board that says nothing takes moy_ota.h's."""
+    sys.path.insert(0, str(ROOT))
+    from tools import board_config
+    fw = ROOT / "firmware"
+    assert board_config.net_defines(fw / "esp32c3_zero") == [("MOY_HTTPC_POOL", 0)]
+    assert board_config.net_defines(fw / "lilygo_t_deck_plus_mainline") == []
+    d = tmp_path / "b"
+    d.mkdir()
+    for body in ("pool = 1\n", "http_pool = -1\n", "http_pool = true\n"):
+        (d / "board.toml").write_text('[board]\nota = "x"\n[net]\n' + body)
+        with pytest.raises(ValueError):
+            board_config.net_defines(d)
 
 
 # == the download, into the slot ==================================================
@@ -1088,10 +1250,9 @@ def _screen_over(tmp_path, board, srv, blob):
 
 
 def _dialling_screen(tmp_path, board, monkeypatch):
-    """The update screen over a board whose saved network never answers, its
-    radio lease and the labels it draws recorded."""
+    """The update screen over a board whose saved network never answers, and
+    its radio lease recorded."""
     from runtime import host_app
-    from runtime.system import update_ui
 
     fake = _fake_time(ticks=True)
     monkeypatch.setitem(sys.modules, "time", fake)
@@ -1103,11 +1264,7 @@ def _dialling_screen(tmp_path, board, monkeypatch):
     lease = []
     ws.spine.wifi_hold = lambda tag, pid=None: lease.append(("hold", tag))
     ws.spine.wifi_release = lambda tag, pid=None: lease.append(("release", tag))
-    labels = []
-    real = update_ui._ui.label
-    monkeypatch.setattr(update_ui._ui, "label",
-                        lambda text, *a, **k: (labels.append(text), real(text, *a, **k))[1])
-    return ws, ws.update_ui, dialled, lease, labels, fake
+    return ws, ws.update_ui, dialled, lease, fake
 
 
 def test_the_checking_screen_draws_while_the_link_dials_and_back_cancels(
@@ -1115,14 +1272,16 @@ def test_the_checking_screen_draws_while_the_link_dials_and_back_cancels(
     """A P4's slow association takes up to 20 s: the screen keeps drawing
     (joining WiFi, its dots stepping) instead of freezing, and B leaves it,
     dropping the dial and the radio's lease."""
-    ws, uu, dialled, lease, labels, fake = _dialling_screen(tmp_path, board, monkeypatch)
+    ws, uu, dialled, lease, fake = _dialling_screen(tmp_path, board, monkeypatch)
     uu.open_update_online()
     assert lease == [("hold", "update")]
-    for _ in range(6):
-        uu._pump_update(0.0)
-        del labels[:]
-        uu._draw_update(0.0)
-        fake.now += 3000
+    with said() as got:
+        for _ in range(6):
+            uu._pump_update(0.0)
+            del got[:]
+            uu._draw_update(0.0)
+            fake.now += 3000
+    labels = [e[1] for e in got if e[0] == "label"]
     assert uu._upd_phase == "checking" and board.u.joining and dialled == [1]
     assert any(t.startswith("joining WiFi.") for t in labels), labels
     assert board.u.check_online() is None and board.u.pending
@@ -1132,7 +1291,7 @@ def test_the_checking_screen_draws_while_the_link_dials_and_back_cancels(
 
 
 def test_the_checking_screen_gives_up_after_the_dial_budget(tmp_path, board, monkeypatch):
-    ws, uu, dialled, lease, labels, fake = _dialling_screen(tmp_path, board, monkeypatch)
+    ws, uu, dialled, lease, fake = _dialling_screen(tmp_path, board, monkeypatch)
     uu.open_update_online()
     uu._pump_update(0.0)                 # the one-frame CHECKING gate
     uu._pump_update(0.0)                 # the dial
@@ -1144,15 +1303,17 @@ def test_the_checking_screen_gives_up_after_the_dial_budget(tmp_path, board, mon
 
 def test_the_c6_check_waits_on_the_link_without_holding_the_frame(
         tmp_path, board, monkeypatch):
-    ws, uu, dialled, lease, labels, fake = _dialling_screen(tmp_path, board, monkeypatch)
+    ws, uu, dialled, lease, fake = _dialling_screen(tmp_path, board, monkeypatch)
     cu = board.mod.C6Updater(board.u)
     assert cu.check("stable") == "pending" and cu.error is None
     board.u.cancel()
     ws.c6_updater = cu
     uu.open_update_c6()
-    for _ in range(4):
-        uu._pump_update(0.0)
-        uu._draw_update(0.0)
+    with said() as got:
+        for _ in range(4):
+            uu._pump_update(0.0)
+            uu._draw_update(0.0)
+    labels = [e[1] for e in got if e[0] == "label"]
     assert uu._upd_phase == "c6_checking" and board.u.joining
     assert any(t.startswith("joining WiFi.") for t in labels), labels
 
@@ -1324,3 +1485,38 @@ def test_the_store_words_are_for_store_errors_only(board):
     assert m._store_short(OSError(28)) == m.NO_ROOM
     assert m._store_short(OSError(5)) == m.NO_WRITE
     assert m._store_short(ValueError("not an app image")) == "not an app image"
+
+
+def test_a_vm_stop_leaves_the_worker_s_and_the_media_service_s_clients():
+    """The http device API's worker and the media service fetch on tasks that
+    run on through a VM stop, each on a client slot of its own: the stop
+    closes the VM's clients and leaves theirs. A T-Deck's fetch worker wrote
+    its request into the head buffer a stop had freed under it."""
+    import ctypes
+    lib = nb._lib()
+    lib.moy_httpc_open_ex.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32,
+                                      ctypes.POINTER(ctypes.c_int),
+                                      ctypes.POINTER(ctypes.c_uint32)]
+    lib.moy_httpc_open_ex.restype = ctypes.c_int
+
+    def open_ex(url, flags):
+        status, clen = ctypes.c_int(), ctypes.c_uint32()
+        h = lib.moy_httpc_open_ex(url.encode(), b"t", flags, ctypes.byref(status),
+                                  ctypes.byref(clen))
+        assert h > 0 and status.value == 200, h
+        return h
+
+    with Server() as srv:
+        srv.routes["/a"] = (200, {}, b"ok")
+        vm, _status, _clen = nb.http_open(srv.url("/a"), "t")
+        worker = open_ex(srv.url("/a"), 0x02)     # MOY_HTTPC_WORKER
+        media = open_ex(srv.url("/a"), 0x04)      # MOY_HTTPC_MEDIA
+        try:
+            nb.net_vm_stop()
+            assert nb._http_head_room(vm) == 0, "the VM's client closed"
+            assert nb._http_head_room(worker) > 0 and nb._http_head_room(media) > 0
+            buf = bytearray(16)
+            assert buf[:nb.http_readinto(worker, buf)] == b"ok"
+        finally:
+            nb.http_close(worker)
+            nb.http_close(media)

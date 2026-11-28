@@ -12,7 +12,7 @@
 
 usage: .venv/bin/python tools/look_shots.py OUT [FILTER ...] [--step N]
                                             [--theme NAME] [--variant MODE]
-                                            [--parts] [--input PROFILE]
+                                            [--input PROFILE]
                                             [--kit] [--profiles] [--only-kit]
                                             [--audit]
 
@@ -38,10 +38,7 @@ it in the default theme (`DEFAULT`).
 FILTER keeps the scene it names, else the scenes whose name contains it
 (shell globs work too);
 `--step N` keeps the scenes step N targets. `--theme`/`--variant` render
-every kept scene in that theme instead of its own. `--parts` draws the
-handheld Settings and Appearance scenes with the public UI API's parts sheet
-(tests/fixtures/ui_parts/parts_app.py, docs/history/look_2026-10.md step 12) in
-place of the shell's screens, which have not moved onto the verbs yet.
+every kept scene in that theme instead of its own.
 
 The handheld scenes draw the T-Deck's own keys (`HANDHELD_INPUT`), the desk
 ones the desk keyboard's; `--input PROFILE` (keys, tdeck, pad, touch) draws
@@ -50,8 +47,7 @@ every scene with that input's keys, touch with no hint strip at all.
 `--kit` adds the kit's own scenes, states no mockup draws, each in the five
 theme-modes of `KIT_MODES`: Settings with Volume (at `VOLUME_REST`),
 Brightness, a toggle On and Off and the empty Name field focused; the desk
-Appearance window with a cycler, the segments and the accents focused; the
-parts sheet with each of its parts focused; the Code tab with Undo enabled
+Appearance window with a cycler, the segments and the accents focused; the Code tab with Undo enabled
 and disabled and with the caret on the longest line; the sprite editor's
 palette; the system menu and the pause menu over focused content, the
 system menu over Make, over an open cart of the kid's own and with Sleep
@@ -82,7 +78,7 @@ against the ground beside it, the focused desk chip's label, a disabled
 history icon against the enabled ink, an Off toggle against its row, a lifted
 hero's rim against its cover, a Settings caption cut at the page top, the
 Code tab's left edges against its inset and its caret against the next stem,
-the sprite tools' ink and columns, the desk Appearance foot, the desk Calc's
+the sprite tools' ink and columns, the desk Calc's
 backspace against a digit, a menu's card against its anchor and the edge of
 the glass it takes, its danger rows' words and the hint strip's ink under
 it and under the PROJECTS window's, the sprite selection's ring against the
@@ -305,10 +301,10 @@ def _achievements(config, state, focus, pop=False, scroll=False):
         sl = ws.settings_layer
         sl.open_page("achievements")
         page = sl.achievements
-        page._focus = "Badge system " + focus
+        page.focus("system " + focus)
         _settle(g, ws, 3)
         if pop:
-            page._open(page._by_id["Badge system " + focus])
+            page.open_badge("system " + focus)
     return setup
 
 
@@ -441,13 +437,12 @@ _HH = ("splash", "splash-boot", "loading", "calendar", "power", "wifi", "notice"
 _HH_CODE = ("crash-code", "code-find", "code-complete", "code-goto", "code-files")
 _HH_RUN = ("crash", "crash-compiled", "perf-hud", "perf-hud-detail")
 _HH_CARDS = ("cart-info", "new-script", "project-files")
-_HH_SET = ("web-console", "settings-fallback", "theme-door", "theme-config", "theme-sprites",
-           "theme-sprites-edited")
+_HH_SET = ("web-console", "settings-fallback", "theme-door", "theme-config")
 _S3 = ("splash-s3", "calendar-s3", "power-s3", "crash-s3", "blocks-number-s3", "web-console-s3",
        "home-grid-s3", "tool-bar-s3", "saver-s3", "recovery-s3", "home-icons-s3",
-       "home-icons-pop-s3", "home-icons-labels-s3", "theme-config-s3", "theme-sprites-s3")
+       "home-icons-pop-s3", "home-icons-labels-s3", "theme-config-s3")
 _DK = ("splash", "loading", "calendar", "power", "wifi", "web-console", "text-console",
-       "theme-editor", "fallback", "recovery", "kernel-web")
+       "fallback", "recovery", "kernel-web")
 _DK_CODE = ("crash-code", "code-find", "code-complete", "code-goto")
 _DK_CONSOLE = ("crash", "perf-hud", "home-grid", "tool-bar", "home-icons", "home-icons-pop",
                "home-icons-caption")
@@ -530,13 +525,7 @@ def _cards_prompt(which):
     def setup(g, ws):
         _tab("cards")(g, ws)
         _settle(g, ws, 2)
-        cl = ws.cards_layer
-        if which == "meta":
-            cl._open_meta()
-        elif which == "newf":
-            cl._open_newf()
-        else:
-            cl._open_files()
+        ws.cards_layer.run({"meta": "cart_info", "newf": "new_script"}.get(which, "files"))
     return setup
 
 
@@ -620,9 +609,9 @@ def _code_overlay(which):
         elif which == "complete":
             ed.lines[41] = "    s[2] = _ba"
             ed.row, ed.col = 41, len(ed.lines[41])
-            cl._open_completion(ed)
+            cl.run("complete_open")
         elif which == "goto":
-            cl._open_jump(ed)
+            cl.run("goto_open")
         else:
             cl.open_scripts()
     return setup
@@ -653,17 +642,13 @@ def _tool_cart(g, ws):
 
 # The Editor's theme mode (GAPS 56, rounds/round17.py's theme_*): the door,
 # Config on the copy just made (its caret on line 4, column 24) or on the
-# file once saved, Sprites on Home with Play already in pixels and the
-# cursor on column 6, row 3, and Home painted there in red.
-THEME_CUR = (6, 3)
-
-
+# file once saved.
 def _theme_door(g, ws):
     ws.spine.open_app(ws.app("appearance"))
     _app(ws, "appearance").show_row("Edit theme\u2026")
 
 
-def _theme(tab, copied=True, edited=False):
+def _theme(copied=True):
     def setup(g, ws):
         desk = getattr(ws.wm, "mode", None) == "desktop"
         if desk:
@@ -681,26 +666,12 @@ def _theme(tab, copied=True, edited=False):
                 ws.wm.toggle_max(win)
             dx, dy, dw, dh = ws.wm.desk_rect()
             _place(ws, "menu", dx, dy, dw, dh)
-        play = _iconsets_slot("play")
-        doc._set_tile(play, doc.seed(play))
-        doc.flags[play] = 1
-        ws.look.preview_pixels(doc.sheet, doc.flags)
-        doc.cur[:] = THEME_CUR
         ed = doc.ed
         ed.row, ed.col = (11, 31) if desk else (3, 24)
-        if edited:
-            layer = ws.theme_sprites_layer
-            layer._press(doc, THEME_CUR[0], THEME_CUR[1])
-            layer._release(doc)
-        ws.editor_app.theme_tab("theme_sprites" if tab == "sprites" else "theme_config")
+        ws.editor_app.theme_tab("theme_config")
         if desk:
             _settle(g, ws, 2)
     return setup
-
-
-def _iconsets_slot(name):
-    from runtime import iconsets
-    return iconsets.SLOT[name]
 
 
 def _arranged(arrangement, console=False):
@@ -724,12 +695,8 @@ OLD_LOOK = {
     "handheld_settings-fallback": (HANDHELD, _settings_about_at(HANDHELD)),
     "desktop_fallback": (DESK, lambda g, ws: _desk(g, ws)),
     "handheld_theme-door": (HANDHELD, _theme_door),
-    "handheld_theme-config": (HANDHELD, _theme("config")),
-    "handheld_theme-sprites": (HANDHELD, _theme("sprites")),
-    "handheld_theme-sprites-edited": (HANDHELD, _theme("sprites", edited=True)),
-    "handheld_theme-config-s3": (S3, _theme("config", copied=False)),
-    "handheld_theme-sprites-s3": (S3, _theme("sprites")),
-    "desktop_theme-editor": (DESK, _theme("sprites", copied=False, edited=True)),
+    "handheld_theme-config": (HANDHELD, _theme()),
+    "handheld_theme-config-s3": (S3, _theme(copied=False)),
     "handheld_tool-bar-s3": (S3, _tool_cart),
     "desktop_tool-bar": (CONSOLE, _tool_cart),
     "handheld_code-find": (HANDHELD, _code_overlay("find")),
@@ -1259,12 +1226,10 @@ def _notes(g, ws, state, window):
         _place(ws, "desktop", 112, 52, 900, 536)
         _settle(g, ws, 3)
     ns = ws.run.player.ns
-    if state == "list":
-        ns["cur"] = 2
-    elif state == "new":
-        ns["_ask"]("new")
+    if state == "new":
+        ws.run.player.tree.act("new")
     elif state == "edit":
-        ns["_open"]("story_ideas")
+        ws.run.player.tree.act("open_name", "story_ideas")
         _settle(g, ws, 2)
         h = ns["ed"]
         # what the targets show: an edit to undo (a box ticked and unticked)
@@ -1583,10 +1548,11 @@ def _console_home(g, ws):
 
 def _key_calc(g, ws):
     calc = _app(ws, "calc")
+    mod, eng = sys.modules[calc.BUILD[0].__module__], calc.engine
     for expr in CALC_TAPE:
-        calc._key("C")
-        for k in expr:
-            calc._key(k)
+        for k in "C" + expr:
+            eng.run(mod.press, k, action="press")
+    mod.ui.commit(eng)
 
 
 def _desk(g, ws, calc_x=648):
@@ -1846,18 +1812,6 @@ def _image(ws):
     return Image.frombytes("RGB", (cv.w, cv.h), bytes(sw), "raw", "BGR;16")
 
 
-# The scenes the parts sheet stands in for (--parts): screen -> its page.
-PARTS = {"handheld_settings": "settings", "handheld_appearance": "appearance"}
-
-
-def _parts(page):
-    def setup(g, ws):
-        app = g.parts_app(ws, page)
-        app.open()
-        ws.wm.goto(app.id)
-    return setup
-
-
 def render(g, config, theme, mode, setup, wallpaper, inputs=None):
     """(image, settled, report) for one scene on a fresh workstation, its
     hint strips drawing input profile `inputs`' keys (default: the T-Deck's
@@ -1896,8 +1850,8 @@ def render(g, config, theme, mode, setup, wallpaper, inputs=None):
         setup(g, ws)
         ws.bar_layer.invalidate()         # the probes see the bars drawn
         probe = Probe()
-        probe.install(ws)
         try:
+            probe.install(ws)
             settled = _settle(g, ws, probe=probe)
         finally:
             probe.remove()
@@ -1949,7 +1903,7 @@ KIT_INPUT = {"handheld_home_long-press": "touch", "handheld_make_long-press": "t
              "handheld_make_own_long-press": "touch",
              "handheld_home_pad-x": "pad", "desktop_home_pad-up": "pad"}
 
-# The parts sheet's and the desk Appearance's stops by the part they draw,
+# The desk Appearance's stops by the part they draw,
 # where the audit measures a part its own way (`_row_pairs`).
 PART_KINDS = {"Mode": "seg", "Accent": "swatches", "Sound": "toggle", "Volume": "slider",
               "Tint": "cycle"}
@@ -1958,7 +1912,7 @@ PART_KINDS = {"Mode": "seg", "Accent": "swatches", "Sound": "toggle", "Volume": 
 # key, so what a hint names arriving from its keyboard is the board's to show.
 TDECK_NOTE = ("the host types every key; that the T-Deck's keyboard delivers "
               "the keys these hints name is proven on glass "
-              "(tests/test_tdeck_on_glass.py) and in tests/test_tdeck_keymap.py")
+              "(tests/glass/boards/test_tdeck.py) and in tests/test_tdeck_keymap.py")
 
 # What a typed field and the Wi-Fi password prompt hold in their scenes.
 NAME_TYPED = "Moy"
@@ -1997,7 +1951,7 @@ def _settings_at(key):
         sl.set_level("volume", VOLUME_REST)
         sl.show_row(key)
         _FOCUSED[0] = lambda: sl._host.box(sl._focused) if sl._focused else None
-        _FOCUSED_KIND[0] = lambda: sl._kinds.get(sl._focused)
+        _FOCUSED_KIND[0] = lambda: sl.rows.kinds().get(sl._focused)
     return setup
 
 
@@ -2026,28 +1980,18 @@ def _desk_appearance_at(label):
         win = ws.wm.windows["appearance"]
 
         def box():
-            b = app._ui.box(app._focused) if app._focused else None
+            f = app.engine.focused_id()
+            b = app.page_host().box(f) if f else None
             if b is None:
                 return None
             cx, cy, _w, _h = win.content_rect()
             return (b[0] + cx, b[1] + cy, b[2], b[3])
+
+        def kind():
+            f = app.engine.focused_id()
+            return "swatches" if f == "accent" else app.engine.stop_kinds().get(f)
         _FOCUSED[0] = box
-        _FOCUSED_KIND[0] = lambda: (PART_KINDS.get(app._focused)
-                                    or app._kinds.get(app._focused))
-    return setup
-
-
-def _parts_at(page, stop):
-    """The parts sheet's `page` with part `stop` focused."""
-    def setup(g, ws):
-        from runtime import ui_draw
-        app = g.parts_app(ws, page)
-        app.open()
-        ws.wm.goto(app.id)
-        _settle(g, ws, 2)
-        ui_draw._C.api_focus(app.ctx, stop)
-        _FOCUSED[0] = lambda: ui_draw._C.api_box(app.ctx, stop)
-        _FOCUSED_KIND[0] = lambda: PART_KINDS.get(stop)
+        _FOCUSED_KIND[0] = kind
     return setup
 
 
@@ -2451,13 +2395,6 @@ def _kit_table():
                                 "up from the desk home's shelf: the details pane's buttons"),
     }
     out = {k: v + ("theme",) for k, v in t.items()}
-    for page, stops in (("settings", ("Wi-Fi", "Appearance", "Text size")),
-                        ("appearance", ("Sound", "Volume", "Mode", "Accent", "Tint",
-                                        "Wallpaper"))):
-        for stop in stops:
-            out["handheld_parts-%s_focus-%s" % (page, stop.lower().replace(" ", "-"))] = (
-                HANDHELD, _parts_at(page, stop),
-                "the parts sheet's %s page, %s focused" % (page, stop), "theme")
     for screen, (config, setup, what) in {
             "handheld_home": (HANDHELD, _home, "home"),
             "handheld_make": (HANDHELD, _make, "the Make tab, a project selected"),
@@ -2571,8 +2508,18 @@ class Probe:
         self.marks = max(self.marks, ui_draw.marks(None, False)[1])
 
     def install(self, ws):
-        """Wrap the verbs the probes read; `remove` puts them back."""
+        """Wrap the verbs the probes read; `remove` puts them back. A wrap
+        that fails puts back those made before it: a wrap left on a canvas
+        class keeps every canvas it saw, and fills the glass's table."""
+        try:
+            self._install(ws)
+        except BaseException:
+            self.remove()
+            raise
+
+    def _install(self, ws):
         from runtime import ui_draw, iconsets
+        from runtime import uitree_c
         self._ws = ws
         cur = self.cur
         blits = self._blits
@@ -2623,17 +2570,19 @@ class Probe:
                 return real(cv, th, part, rect, on, *a, **kw)
             return f
 
-        def hints(real):
-            def f(items, *a, **kw):
-                cur["hints"].append((None, tuple(items)))
-                return real(items, *a, **kw)
+        def paint(real):
+            def f(eng, *a, **kw):
+                out = real(eng, *a, **kw)
+                h = eng.hints()
+                if h:
+                    cur["hints"].append((None, h))
+                return out
             return f
         for mod in {ui_draw, sys.modules.get("ui_draw", ui_draw)}:
             patch(mod, "tab", tab)
             patch(mod, "bar_part", bar_part)
-        from runtime import ui as ui_api
-        for mod in {ui_api, sys.modules.get("ui", ui_api)}:
-            patch(mod, "hints", hints)
+        for mod in {uitree_c, sys.modules.get("uitree_c", uitree_c)}:
+            patch(mod.CEngine, "paint", paint)
         for mod in {iconsets, sys.modules.get("iconsets", iconsets)}:
             patch(mod, "draw", icon)
 
@@ -3066,7 +3015,7 @@ def _row_pairs(ws, img, r, pair, kind=None, view=None):
 
 def _focused_box(ws):
     """The focused stop's rect on the glass, where a kit scene says how to
-    find it (Settings', the desk Appearance window's, the parts sheet's)."""
+    find it (Settings', the desk Appearance window's)."""
     f = _FOCUSED[0]
     return f() if f is not None else None
 
@@ -3147,11 +3096,19 @@ def _chip_pairs(ws, probe, img):
     """The focused window's chip on the desk bar: its label's ink against
     its plate, as text (design review R3-06)."""
     out = []
-    for r, focused in probe.last["chips"]:
+    fs = ws.layout.fs
+    wm = ws.wm
+    # the bar page's chips (bar items): the window manager's rects, where it has windows
+    rects = getattr(wm, "chip_rects", None)
+    chips = [(r, k == wm.focus_key and not wm.windows[k].minimized)
+             for k, r, _t in (rects() if rects is not None else ())]
+    for r, focused in chips:
         if not focused or r[2] < 40:
             continue
         x, y, w, h = r
-        label = (x + 38, y + 2, max(1, w - 40), max(1, h - 4))
+        # the label: past its icon (16 units and a gap of 6), across the
+        # middle of the cell, which its ON mark covers
+        label = (x + 22 * fs, y + h // 2 - 6 * fs, max(1, w - 22 * fs), 12 * fs)
         hist = _colours(img, label, 1)
         if not hist:
             continue
@@ -3234,30 +3191,37 @@ def _code_pairs(ws, img):
     def shows(x, y, w, h):
         return card is None or not _meets(card, (x, y, w, h))
     ed = ws.editor
-    fs, x0 = lay.fs, lay.x0
     cl = ws.code_layer
-    gc = cl._gutter_cols(ed)
-    tx0 = cl._text_x0(lay, ed)
+    v = cl.view()
+    if v is None:
+        return []
+    rect, _top, cell, lh, tx0 = v
+    fs = lay.fs
+    x0 = lay.cx + 8 * fs                    # the page's text column
+    gc = (tx0 - x0) // cell
     px = img.load()
     edges = []
-    for i in range(lay.rows):
+    for i in range(rect[3] // lh):
         n = ed.top + i
-        y = oy + lay.y0 + i * lay.lh
+        y = oy + rect[1] + i * lh
         if n != ed.row and n < len(ed.lines) and ed.lines[n][:1].isalpha() \
-                and shows(ox + lay.cx, y, lay.cw, lay.lh):
+                and shows(ox + lay.cx, y, lay.cw, lh):
             if gc:
-                at = x0 + (gc - 1 - len(str(n + 1))) * lay.cell
-                e = _ink_left(px, ox + lay.cx + 1, ox + lay.cx + lay.cw, y, y + lay.lh)
+                at = x0 + (gc - 1 - len(str(n + 1))) * cell
+                e = _ink_left(px, ox + lay.cx + 1, ox + lay.cx + lay.cw, y, y + lh)
                 edges.append((e, at))
-            e = _ink_left(px, ox + tx0 - lay.cell // 2, ox + lay.cx + lay.cw, y, y + lay.lh)
+            e = _ink_left(px, ox + tx0 - cell // 2, ox + lay.cx + lay.cw, y, y + lh)
             edges.append((e, tx0))
             break
-    sx, sy, _sw, sh = lay.status_band
-    if shows(ox + sx, oy + sy, 200, sh):
+    band = cl.page.anchors.get("status_row")
+    if band is not None and shows(ox + band[0], oy + band[1], 200, band[3]):
+        sx, sy, _sw, sh = band
         edges.append((_ink_left(px, ox + sx + 1, ox + sx + 200, oy + sy + 1, oy + sy + sh), x0))
-    if getattr(lay, "sym_h", 0):
-        ky = oy + lay.sym_y + lay.sym_h // 2
-        edges.append((_ink_left(px, ox + lay.cx + 1, ox + lay.cx + lay.cw, ky, ky + 1), x0))
+    keys = cl.page.canvases.get("symbols") if cl.s.touch else None
+    if keys is not None:
+        kx, ky0, _kw, kh = keys[1]
+        ky = oy + ky0 + kh // 2
+        edges.append((_ink_left(px, ox + lay.cx + 3 * fs, ox + lay.cx + lay.cw, ky, ky + 1), x0))
     off = [abs(e - ox - want) if not (want <= e - ox <= want + fs) else 0
            for e, want in edges if e is not None]
     worst = max(off) if off else 0
@@ -3270,9 +3234,8 @@ def _caret_pairs(ws, probe, img):
     bold stroke (a glyph's foot, an underscore, may meet it). The caret is
     the text view's (native/moy_ui/moy_ui_text.c): one scale wide, in the
     column before its cell, a scale in from its glyph box's top and foot."""
-    t = getattr(ws.code_layer, "_t", None)
     ed = ws.editor
-    if ws.screen != "menu" or t is None or ed is None:
+    if ws.screen != "menu" or ed is None or ws.code_layer.view() is None:
         return []
     px = img.load()
     lay, ox, oy = _editor_origin(ws, "code_layout", ws.code_layout)
@@ -3283,8 +3246,9 @@ def _caret_pairs(ws, probe, img):
     if not (0 <= vcol <= ed.COLS and 0 <= vrow < ed.ROWS):
         return []
     fs = lay.fs
-    x = ox + cl._text_x0(lay, ed) + vcol * lay.cell - fs
-    y = oy + cl._y0(lay) + vrow * lay.lh + fs
+    rect, _top, cell, lh, tx0 = cl.view()
+    x = ox + tx0 + vcol * cell - fs
+    y = oy + rect[1] + vrow * lh + fs
     w, h = fs, lay.text_h - 2 * fs
     if x + w >= img.width:
         return []
@@ -3304,9 +3268,11 @@ def _sprite_pairs(ws, img):
     button."""
     if ws.screen != "menu" or getattr(ws, "menu_view", None) != "paint" or ws.paint is None:
         return []
-    from runtime import paint_layer, ui_draw
-    lay, ox, oy = _editor_origin(ws, "paint_layout", ws.paint_layer.layout)
-    if lay is None:
+    from runtime import ui_draw
+    pl = ws.paint_layer
+    lay, ox, oy = _editor_origin(ws, "paint_layout", pl.layout)
+    row = [pl.rect_of(t) for t in ("pen", "fill", "shape", "select", "stamp", "more")]
+    if lay is None or None in row:
         return []
     th = ws.theme_colors
     px = img.load()
@@ -3315,51 +3281,17 @@ def _sprite_pairs(ws, img):
     others.add(_index_rgb(ws, ui_draw.button_ink(th, "danger")))
     others.discard(ink)
     bad = 0
-    for tid, (x, y, w, h) in zip(paint_layer._TOOLS, lay.tool_btns):
-        if tid == "stamp" or ws.paint_layer._tool_on(ws.paint, tid):
+    for tid, (x, y, w, h) in zip(("pen", "fill", "shape", "select", "stamp", "more"), row):
+        if tid in ("stamp", pl.s.tool) or (tid == "more" and pl._pop == "more"):
             continue
         seen = {px[ox + xx, oy + yy] for yy in range(y, y + h) for xx in range(x, x + w)
                 if 0 <= ox + xx < img.width and 0 <= oy + yy < img.height}
         if ink not in seen or seen & others:
             bad += 1
-    row = lay.tool_btns
-    pitch = 24 * lay.fs
+    pitch = 24 * lay.fs + 2
     off = sum(1 for a, b in zip(row, row[1:]) if b[0] - a[0] != pitch)
     return [_measure("sprite tools off the chrome ink", bad, 0, bad == 0),
             _measure("sprite tool row off the mockup's pitch", off, 0, off == 0)]
-
-
-def _foot_pairs(ws, img):
-    """The desk Appearance window's foot (design review R3-27): its status
-    starts on the rows' label column and stands as far below the foot's
-    rule as above the frame's bottom (within the face's 3 px), no more than
-    17 px up."""
-    win = getattr(ws.wm, "windows", {}).get("appearance")
-    if win is None or getattr(win, "minimized", False) or not ws.wm.desk_open():
-        return []
-    from runtime import ui_draw
-    lay = win.ctx.app_layouts.get("appearance")
-    if lay is None or not hasattr(lay, "foot"):
-        return []
-    cx, cy, _cw, _ch = win.content_rect()
-    px = img.load()
-    bx, _by, bw, _bh = lay.body
-    _fx, fy, _fw, _fh = lay.foot
-    ground = px[cx + bx + bw // 2, cy + fy + 4]
-    rule = cy + fy
-    bottom = win.y + win.h - 1 - win.edge
-    cols = range(cx + bx, cx + bx + bw // 2)
-    rows = [y for y in range(rule + 1, bottom) if any(px[x, y] != ground for x in cols)]
-    if not rows:
-        return []
-    above, below = rows[0] - rule - 1, bottom - rows[-1] - 1
-    pad = ui_draw.metrics("group")[1] * lay.fs
-    x0 = _ink_left(px, cx + bx, cx + bx + bw // 2, rows[0], rows[-1] + 1, ground)
-    dx = (x0 - (cx + bx + pad)) if x0 is not None else bw
-    return [_measure("desk Appearance foot off the rows' column", abs(dx), 0,
-                     0 <= dx <= lay.fs),
-            _measure("desk Appearance foot gaps apart", abs(above - below), 3,
-                     abs(above - below) <= 3 and below <= 17)]
 
 
 def _caption_pairs(ws, img):
@@ -3406,9 +3338,7 @@ def _calc_pairs(ws, img):
     """The desk Calc's backspace key draws its sign as tall as a digit's
     cap less a pixel (design review R3-09)."""
     win = getattr(ws.wm, "windows", {}).get("calc")
-    app = ws.app("calc")
-    app = getattr(app, "_inst", app)
-    host = getattr(app, "_ui", None)
+    host = getattr(getattr(ws.app("calc"), "engine", None), "_ui", None)
     if win is None or getattr(win, "minimized", False) or host is None:
         return []
     cx, cy, _w, _h = win.content_rect()
@@ -3426,7 +3356,7 @@ def _calc_pairs(ws, img):
         ys = [yy for yy in range(r[1], r[1] + r[3])
               if any(_diff(px[xx, yy], plate) > 96 for xx in range(r[0], r[0] + r[2]))]
         return (max(ys) - min(ys) + 1) if ys else None
-    back, digit = ink_h("<"), ink_h("7")
+    back, digit = ink_h("key/<"), ink_h("key/7")
     if back is None or digit is None:
         return []
     return [_measure("desk backspace ink height vs digit cap", back, digit - 1,
@@ -3544,11 +3474,14 @@ def _selection_pairs(ws, img):
     if sel is None:
         return []
     lay, ox, oy = _editor_origin(ws, "paint_layout", ws.paint_layer.layout)
-    if lay is None:
+    r = ws.paint_layer.rect_of("grid")         # the grid's canvas; the grid sits inside its margins
+    pl = ws.paint_layer.layout
+    g = None if r is None else (r[0] + pl.gm, r[1] + pl.gmv)
+    if lay is None or g is None:
         return []
-    cell = lay.pg_span // ws.paint.dim
-    x0 = ox + lay.pg_x0 + sel[0] * cell
-    ys = range(oy + lay.pg_y0 + (sel[1] + 1) * cell, oy + lay.pg_y0 + sel[3] * cell)
+    cell = lay.span // ws.paint.dim
+    x0 = ox + g[0] + sel[0] * cell
+    ys = range(oy + g[1] + (sel[1] + 1) * cell, oy + g[1] + sel[3] * cell)
     if x0 < 1 or x0 >= img.width or not ys:
         return []
     border = _index_rgb(ws, ws.theme_colors["border"])
@@ -3633,33 +3566,38 @@ def _fade_bands(ws):
     pl = getattr(ws, "paint_layer", None)
     if pl is not None and getattr(pl, "_pop", None) == "more" and ws.screen == "menu" \
             and getattr(ws, "menu_view", None) == "paint":
-        from runtime import paint_layer, ui_draw
+        from runtime import paint_layer, ui_draw, editor_sprite
         keys = paint_layer._OP_KEYS.get(ui_draw.input_kind(), {})
-        labels = []
-        for oid, label, _slot in pl._more_rows(pl.layout.desk):
-            k = keys.get(oid)
-            labels.append(label + ("\t" + k if k else ""))
+        words = dict((a, w) for a, w, _i in editor_sprite.OPS)
+        words["clear"] = "Clear"
+
+        def lab(o):
+            return words[o] + ("\t" + keys[o] if o in keys else "")
+        if pl._shifts:
+            labels = [lab(o) for o in editor_sprite.SHIFTS]
+        else:
+            labels = [lab(o) for o in ("copy", "fliph", "flipv", "rot")]
+            labels += ([lab(o) for o in editor_sprite.SHIFTS] if pl.layout.desk else ["Shift"])
+            labels += ["Turn off mirror" if ws.paint.mirror else "Turn on mirror", lab("clear")]
         origin = (0, 0)
         if ws.wm.desk_open():
             win = getattr(ws.wm, "windows", {}).get(ws.wm.input_holder())
             if win is not None:
                 origin = win.content_rect()[:2]
-        out += _popover_bands(ws, "the more menu", pl._host,
-                              "Shift" if pl._shifts else "More", labels, origin)
+        out += _popover_bands(ws, "the more menu", pl._host, "more_pop", labels, origin)
     files = _app(ws, "files") if ws.app("files") is not None else None
     win = getattr(ws.wm, "windows", {}).get("files")
     shown = ws.screen == "files" or (win is not None and not getattr(win, "minimized", False)
                                      and ws.wm.desk_open())
-    host = getattr(files, "_ui", None)
+    host = files.page_host() if files is not None else None
     if shown and host is not None and getattr(files, "rows", None) and not m.open:
         # (under a menu's scrim the list is no focus, its fade washed out)
-        from runtime import ui_draw
-        got = ui_draw._C.api_table_rows(host.ctx)
-        if got is not None and len(files.rows) * got[1] > got[2][3]:
+        view, row = host.box("list"), host.box("r0/open")
+        if view is not None and row is not None and len(files.rows) * row[3] > view[3]:
             ox, oy = (win.content_rect()[:2] if win is not None and ws.wm.desk_open()
                       else (0, 0))
-            vx, vy, vw, vh = got[2]
-            out.append(("Files' rows", (ox + vx, oy + vy + vh - got[1], vw, got[1])))
+            vx, vy, vw, vh = view
+            out.append(("Files' rows", (ox + vx, oy + vy + vh - row[3], vw, row[3])))
     return out
 
 
@@ -3761,7 +3699,7 @@ def audit(ws, probe, img):
         out += _mark_pairs(ws, img, box, view, kind)
     sl = ws.settings_layer
     if ws.screen == "settings":
-        for stop, kind in sl._kinds.items():
+        for stop, kind in sl.rows.kinds().items():
             if kind == "toggle" and "fps" in stop.lower() and stop != sl._focused:
                 b = sl._host.box(stop)
                 v = _viewport(ws, b, hinted) if b is not None else None
@@ -3792,7 +3730,6 @@ def audit(ws, probe, img):
     out += _code_pairs(ws, img)
     out += [] if modal else _caret_pairs(ws, probe, img)
     out += _sprite_pairs(ws, img)
-    out += _foot_pairs(ws, img)
     out += _calc_pairs(ws, img)
     out += _menu_pairs(ws, img)
     if ws.confirm.open:
@@ -3846,7 +3783,7 @@ def pair(mockup, shot, built, scale=1):
     return out
 
 
-def run(out, filters=(), step=None, theme=None, variant=None, quiet=False, parts=False,
+def run(out, filters=(), step=None, theme=None, variant=None, quiet=False,
         inputs=None, kit=False, profiles=False, only_kit=False, audit_csv=False,
         failed=None, unheld=False):
     """Render, pair and index the kept scenes into `out`, and the kit's own
@@ -3865,7 +3802,7 @@ def run(out, filters=(), step=None, theme=None, variant=None, quiet=False, parts
     try:
         rows = []
         if not only_kit:
-            rows = _run(g, out, filters, step, theme, variant, quiet, parts, inputs,
+            rows = _run(g, out, filters, step, theme, variant, quiet, inputs,
                         audit_csv, fails, bars, unheld)
         if kit or profiles:
             rows += _run_kit(g, os.path.join(out, "kit"), filters, theme, variant, quiet,
@@ -3970,7 +3907,7 @@ def _run_kit(g, out, filters, theme, variant, quiet, kit, profiles, inputs, audi
     return rows
 
 
-def _run(g, out, filters, step, theme, variant, quiet, parts=False, inputs=None,
+def _run(g, out, filters, step, theme, variant, quiet, inputs=None,
          audit_csv=False, fails=None, bars=None, unheld=False):
     from PIL import Image
     table = _setup_table()
@@ -3987,9 +3924,6 @@ def _run(g, out, filters, step, theme, variant, quiet, parts=False, inputs=None,
     since = _AUDIT_COUNT[0]
     for name, what, want_theme, want_mode, size in scenes:
         config, _steps, wallpaper, setup, shows = table[screen_of(name)]
-        if parts and screen_of(name) in PARTS:
-            setup = _parts(PARTS[screen_of(name)])
-            shows = "the parts sheet's %s page" % PARTS[screen_of(name)]
         target_theme = theme or want_theme or DEFAULT
         mode = variant or want_mode or "dark"
         missing = []
@@ -4076,9 +4010,6 @@ def main(argv=None):
     ap.add_argument("--theme", help="render every scene in this theme")
     ap.add_argument("--variant", choices=("dark", "light"),
                     help="render every scene in this mode")
-    ap.add_argument("--parts", action="store_true",
-                    help="draw the handheld Settings and Appearance scenes "
-                    "with the parts sheet")
     ap.add_argument("--input", choices=PROFILES,
                     help="draw every scene's hints with this input's keys")
     ap.add_argument("--kit", action="store_true",
@@ -4095,7 +4026,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     failed = []
     rows = run(args.out, args.filters, args.step, args.theme, args.variant,
-               parts=args.parts, inputs=args.input, kit=args.kit, profiles=args.profiles,
+               inputs=args.input, kit=args.kit, profiles=args.profiles,
                only_kit=args.only_kit, audit_csv=args.audit, failed=failed,
                unheld=args.unheld)
     print("%d scenes, %d built -> %s" % (

@@ -22,8 +22,7 @@
 #    `[image]` names as a way out: a factory slot, no otadata, and
 #    `moy_ota.OtaUpdater.available()` False, which is how the shared update
 #    screen already reads a board it cannot update. A new image goes on by
-#    cable, and the flash installs the browser console add-on that fits it
-#    into the store (`[flash] addon`).
+#    cable; its browser console comes from a mirror (`[web]`).
 #  * SINGLE CORE, RISC-V. Every task the native tier starts is on core 0
 #    (native/moy_kernel/moy_tasks.h).
 
@@ -80,14 +79,16 @@ why = "The SSH server's Python side, which zero_shell hands its console, as on t
 
 [[modules.shared.group]]
 files = ["web_addon.py", "cart_index.py", "cart_unpack.py", "cart_files.py",
-         "app_imports.py"]
+         "app_imports.py", "rsa_check.py"]
 why = """
 The install the browser console's Get Carts asks this board for: the carts of
 its release and of moybyte-org/carts (or its system/sources), fetched over its
 own network and checked file by file before they land (web_addon.OfficialCarts
 over cart_index, as on the XIAO).
 With no OTA slot the image never runs the add-on's step, which the cable flash
-does for it."""
+does for it.
+rsa_check is the signature arithmetic where there is no kernel, which the
+board never runs (moy_net verifies) but cart_index and moy_ota name."""
 
 [[modules.shared.lazy]]
 module = "blocks"
@@ -104,14 +105,14 @@ why = "moy_webhost.make_webhost() reads a console's sign-in folder through it, i
 [modules.device]
 source   = "device"
 why = """
-The store host and its transport, and the version stamp. The Zero's own three
+The store host and its transport, and the version stamp. The Zero's own four
 modules live in device/ because both Zero boards take them."""
 packages = []
 packages_why = "No device package crosses: the store host is flat modules."
 
 [[modules.device.group]]
-files = ["zero_host.py", "zero_setup.py", "zero_shell.py"]
-why = "The Zero's store host, its first-boot setup and its terminal: both Zero boards' main.py."
+files = ["zero_host.py", "zero_setup.py", "zero_shell.py", "zero_improv.py", "zero_wifi.py"]
+why = "The Zero's store host, its first-boot setup, its first setup over the cable (Improv), its terminal and the Wi-Fi its page manages: both Zero boards' main.py."
 
 [[modules.device.group]]
 files = ["cart_net.py"]
@@ -132,18 +133,34 @@ updater's available() is False, and /update says so."""
 
 [roster]
 # The image carries only the CORE carts (moy_seed.CORE: Get Carts, Files,
-# Appearance, Achievements and the Wallpaper slot), which zero_host.seed_carts seeds as a console seeds its own
-# (present unless the kid removed one), and a new store gets nothing more
-# (owner, 2026-11-17): beside the browser console add-on the store has little
-# room above zero_host.SEED_RESERVE, and that room is the kid's. Every other
-# system cart but a test fixture is an official cart the release publishes in
-# carts-<board>.json, which the page this board serves adds and removes
-# (`/official`, beside moybyte-org/carts'). With no OTA, a cable flash brings
-# the official carts the store holds to the image's release. A cable flash or
-# a provisioning installs Pin Light into a new store (2026-11-18), the cart
-# that drives this board's pins from a browser.
+# Appearance, Achievements and the Wallpaper slot), which zero_host.seed_carts
+# seeds as a console seeds its own (present unless the kid removed one): the
+# app slot has no room for more. The store gets the apps (Terminal, Notes,
+# Calc, Music, My Art) and Brick Siege at flash time instead (owner,
+# 2026-11-24; the core-only store of 2026-11-17 kept room for the browser
+# console add-on, which this board no longer holds, `[web]`): the website's
+# install writes them into its new store (tools/store_image.py), and a cable
+# flash into a store that lacks one whose removal it did not record, under
+# the seed's rule (tools/board_flash.py's install_carts). Pin Light is not
+# among them (owner, 2026-11-24). Every other system cart but a test fixture
+# is an official cart the release publishes in carts-<board>.json, which the
+# page this board serves adds and removes (`/official`, beside
+# moybyte-org/carts'). With no OTA, a cable flash brings the official carts
+# the store holds to the image's release.
 image = "core"
-install = ["moybyte.pin_light"]
+install = [
+  "moybyte.terminal", "moybyte.notes", "moybyte.calc", "moybyte.music",
+  "moybyte.my_art", "moybyte.brick_siege",
+]
+
+[web]
+# This board's browser console pack comes from a mirror by digest
+# (docs/web_console_online_2026-11.md), not from its store (owner,
+# 2026-11-23): the add-on outgrew this store. The website's install
+# (tools/store_image.py) and the cable flash (tools/board_flash.py) put none
+# in it, and `tools/store_image.py --check` holds the store to its first
+# boot's carts and the seed's reserve instead.
+console = "online"
 
 [flash]
 # No `after`: esptool's hard_reset (an RTS pulse through the USB-Serial/JTAG)
@@ -154,9 +171,9 @@ install = ["moybyte.pin_light"]
 image  = "dist/c3_zero/moybyte_c3_zero.bin"
 offset = "0x0"
 baud   = 460800
-# The carts folder the browser console add-on that fits the flashed image is
-# installed into, over the REPL, after a cable flash (tools/board_flash.py):
-# with no OTA, a cable flash is how a new image arrives, and its page with it.
+# The carts folder: after a cable flash, tools/board_flash.py installs the
+# official carts `[roster] install` names over the REPL, and no browser
+# console add-on, as the console is online (`[web]`).
 addon  = "/moy/carts"
 
 [image]
@@ -186,11 +203,14 @@ unused = []
 
 [[hardware.resource]]
 name = "gpio"
+check = "lease"
 class = "lease"
 pins = [0, 1, 3, 4, 5, 6, 7, 10]
 
 [[hardware.resource]]
 name = "uart0"
+check = "none"
+check_why = "the UART REPL, the recovery path: the suite reaches the board over USB"
 class = "os"
 pins = {tx = 21, rx = 20}
 why = "MicroPython's UART REPL, the recovery path when USB has wedged"
@@ -215,6 +235,17 @@ why = "the in-package flash and its VDD_SPI"
 
 # ---------------------------------------------------------------------------
 
+[net]
+# The http client keeps no connection open between fetches (native/moy_net/
+# moy_ota.h's THE POOL, tools/board_config.py NET_PARAMS). A kept TLS session
+# holds its context, its keys and its socket in the one internal heap this
+# chip has, beside WiFi's buffers, an SSH session and an upload's buffer
+# (mpconfigboard.h's THE PYTHON HEAP), and an install here is a few
+# fetches.
+http_pool = 0
+
+# ---------------------------------------------------------------------------
+
 [native]
 dest = "native/.staged"
 
@@ -228,12 +259,17 @@ no card, no audio, no carts run here); each is one line below and the reasoning
 is that file's."""
 
 [[native.shared.deny]]
+module = "moy_lcd"
+why = """
+The SPI-panel backend of the S3 handhelds. This board has no panel."""
+
+[[native.shared.deny]]
 module = "moy_usbdisk"
 why = "No card: the store is the internal flash (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_play"
-why = "No carts run here: the browser plays them (the XIAO's reason)."
+why = "No carts and no game run here: the browser plays them, a match included, on this board's radio through the live socket in moy_net (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_app"
@@ -241,6 +277,10 @@ why = "No apps run here (the XIAO's reason)."
 
 [[native.shared.deny]]
 module = "moy_ui"
+why = "Nothing draws here (the XIAO's reason)."
+
+[[native.shared.deny]]
+module = "moy_uitree"
 why = "Nothing draws here (the XIAO's reason)."
 
 [[native.shared.deny]]
@@ -301,7 +341,7 @@ why = "No input device (the XIAO's reason)."
 
 [[native.shared.take]]
 module = "moy_net"
-why = "The links: the webhost, the sync RPC's batch codec and the HTTP parser this board serves through (the XIAO's reason)."
+why = "The links: the webhost, the sync RPC's batch codec, the HTTP parser this board serves through, and the live socket that relays its ESP-NOW link to the page (the XIAO's reason; README's local multiplayer for what it costs here)."
 
 [[native.shared.take]]
 module = "moy_sh"

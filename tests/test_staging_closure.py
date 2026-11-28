@@ -64,12 +64,13 @@ TDECK_MAINLINE = TDECK
 P4 = ROOT / "firmware" / "esp32_p4_wifi6_touch_lcd_7b"
 GUITION = ROOT / "firmware" / "guition_jc3248w535"
 GUITION_P4 = ROOT / "firmware" / "guition_jc8012p4a1c"
+ELECROW_P4 = ROOT / "firmware" / "elecrow_crowpanel_p4_10_1"
 ZERO = ROOT / "firmware" / "seeed_xiao_esp32s3_zero"
 C3_ZERO = ROOT / "firmware" / "esp32c3_zero"
 WEB = ROOT / "firmware" / "web_runner"
 BOARD_DIR = {"tdeck-mainline": TDECK_MAINLINE, "p4": P4,
              "guition-s3": GUITION, "zero": ZERO, "guition-p4": GUITION_P4,
-             "c3-zero": C3_ZERO}
+             "c3-zero": C3_ZERO, "elecrow-p4": ELECROW_P4}
 
 # What MicroPython itself provides. Explicit and module-level on purpose: adding
 # a name here is a visible diff that says "the port supplies this", which is a
@@ -106,7 +107,8 @@ NATIVE = {
     # every board, the Zero's too (its board.toml says why). moy_elf, the
     # native tier, stages on every console and not on the Zero. moy_usbdisk,
     # USB mass storage, is the T-Deck's and the Waveshare P4's alone (each
-    # other board.toml says why it denies it).
+    # other board.toml says why it denies it). moy_leds, the `leds` device API, stages on every
+    # board, the Zero's too; a board with no bar reports none (its hooks are weak).
     #
     # The same shared usermods, plus this board's own panel backend -- and
     # NONE of the fork's lvgl/lcd_bus family, which is the point of the port.
@@ -117,7 +119,7 @@ NATIVE = {
                        "moycore", "moy_web", "moy_flush", "moy_lcd", "moy_prof",
                        "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                        "moy_spine", "moy_kernel", "moy_play", "moy_glass", "moy_input",
-                       "moy_net", "moy_app", "moy_ui", "moy_media", "moy_sh", "moy_ssh", "moy_tty",
+                       "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
                        "moy_usbdisk"},
     # The P4 has no banded flush to feed -- DPI scans PSRAM continuously -- so
     # it denies moy_flush; moy_audio drives its ES8311 (#82). moy_sd brings its TF card up on
@@ -129,8 +131,8 @@ NATIVE = {
     "p4": {"moy_gfx", "moy_alloc", "moy_audio", "moy_lua", "moycore", "moy_web", "moy_dsi",
            "moy_ppa", "moy_c6", "moy_usb", "moy_prof", "moy_wasm", "moy_elf",
            "moy_serial", "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
-           "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_media",
-           "moy_sh", "moy_ssh", "moy_tty", "moy_usbdisk"},
+           "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media",
+           "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_usbdisk"},
     # The Guition P4 (2026-09-06): the Waveshare's set less moy_usbdisk, because the
     # P4 modules are the SILICON tier (native/p4, a second board.toml
     # source) since the day this board became their second consumer -- it
@@ -140,15 +142,15 @@ NATIVE = {
                    "moy_dsi", "moy_ppa", "moy_c6", "moy_usb", "moy_prof",
                    "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                    "moy_spine", "moy_kernel", "moy_play", "moy_sd", "moy_glass", "moy_input",
-                   "moy_net", "moy_app", "moy_ui", "moy_media", "moy_sh", "moy_ssh", "moy_tty"},
+                   "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds"},
     # The Guition denies moy_audio for now (stage 5 of its bring-up, see its
     # board.toml), and with it moy_media; moy_sd opens its TF card on SPI3; moy_axs is its board-authored QSPI panel backend,
     # and moy_flush is the engine under it.
     "guition-s3": {"moy_gfx", "moy_alloc", "moy_lua", "moycore", "moy_web",
                    "moy_flush", "moy_axs", "moy_prof", "moy_wasm", "moy_elf", "moy_serial",
                    "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
-                   "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui",
-                   "moy_sh", "moy_ssh", "moy_tty"},
+                   "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree",
+                   "moy_sh", "moy_ssh", "moy_tty", "moy_leds"},
     # The Zero is HEADLESS (#41): no panel, no touch, no frame loop, no carts
     # running on it. Besides the store, the kernel's entry (a serial-only
     # floor), moy_net, the links its webhost serves, and the terminal over SSH
@@ -158,10 +160,11 @@ NATIVE = {
     # drift behind the board serving it. Every other one is denied in its
     # board.toml, each with the hardware or the workload that is missing.
     "zero": {"moy_web", "moy_store", "moy_spine", "moy_net", "moy_kernel",
-             "moy_sh", "moy_tty", "moy_ssh"},
+             "moy_sh", "moy_tty", "moy_ssh", "moy_leds"},
     "web": {"moy_gfx", "moy_lua", "moy_audio", "moycore", "moy_png", "js",
             "jsffi", "moy_index", "moy_store", "moy_spine", "moy_glass",
-            "moy_input", "moy_net", "moy_kernel", "moy_play", "moy_app", "moy_ui"},
+            "moy_input", "moy_net", "moy_kernel", "moy_play", "moy_app", "moy_ui",
+            "moy_uitree"},
 }
 
 # A usermod that registers more than its own name: moy_kernel is the kernel's
@@ -240,10 +243,10 @@ HOST_ONLY = {
 # staged by a `cp`, so the extraction cannot see them -- but they are real, and
 # leaving them out would report every importer of them as broken.
 GENERATED = {
-    "tdeck-mainline": {"carts_data", "_ota_build", "fonts_data"},
-    "p4": {"carts_data", "_ota_build", "fonts_data"},
-    "guition-s3": {"carts_data", "_ota_build", "fonts_data"},
-    "guition-p4": {"carts_data", "_ota_build", "fonts_data"},
+    "tdeck-mainline": {"carts_data", "_ota_build", "fonts_data", "uitree_pages", "uitree_lua"},
+    "p4": {"carts_data", "_ota_build", "fonts_data", "uitree_pages", "uitree_lua"},
+    "guition-s3": {"carts_data", "_ota_build", "fonts_data", "uitree_pages", "uitree_lua"},
+    "guition-p4": {"carts_data", "_ota_build", "fonts_data", "uitree_pages", "uitree_lua"},
     # `carts_data` too since 2026-08-30, and it is a DIFFERENT file here: the
     # console boards freeze the plain `CARTS = [...]` (732 KB of source, the
     # fallback for a missing card), and this board freezes the PACKED form
@@ -253,9 +256,12 @@ GENERATED = {
     # board's headroom floor -- so a flashed Zero came up an empty console and its
     # carts arrived over a USB cable, or never.
     "zero": {"carts_data", "_ota_build"},
-    # The font set, the module every console board generates too
-    # (tools/make_font.py module, the board's `font_tier`).
-    "web": {"fonts_data"},
+    # The font set, the console's compiled pages and the UI tree's Lua layer,
+    # the modules every console board generates too (tools/make_font.py
+    # module, the board's `font_tier`; tools/uitree_compile.py --staged;
+    # tools/uitree_lua_freeze.py), and the release's public keys the site's
+    # player checks its release index with (tools/ota_sign.py keys-module).
+    "web": {"fonts_data", "uitree_pages", "uitree_lua", "release_keys"},
 }
 
 # Directory-shaped modules: a package staged wholesale rather than file by file.
@@ -272,6 +278,15 @@ PACKAGES = {"tdeck-mainline": {"moybyte"}, "p4": {"moybyte"},
 # declaration that drifts from them fails here as the Zero's own would.
 for _table in (NATIVE, HOST_ONLY, GENERATED, PACKAGES):
     _table["c3-zero"] = _table["zero"]
+# The XIAO adds the Lua tier its apps' services run on (device/zero_svc.py,
+# #256), taken whole as the consoles take it (owner, 2026-11-26).
+NATIVE["zero"] = NATIVE["zero"] | {"moycore", "moy_lua", "moy_app", "moy_gfx", "moy_glass"}
+
+# The Elecrow P4 is the Waveshare's console on a 16 MB flash
+# (firmware/elecrow_crowpanel_p4_10_1/board.toml): the same native modules and
+# the same runtime denials, so its rows ARE the Waveshare's.
+for _table in (NATIVE, HOST_ONLY, GENERATED, PACKAGES):
+    _table["elecrow-p4"] = _table["p4"]
 
 # Real, reproduced defects that are not fixed here because the FIX is a decision
 # someone has to make, not a line someone forgot. An entry is a tracked gap, not
@@ -474,7 +489,8 @@ def import_groups(src, path):
     return groups
 
 
-TARGETS = ("tdeck-mainline", "p4", "guition-s3", "zero", "web", "guition-p4", "c3-zero")
+TARGETS = ("tdeck-mainline", "p4", "guition-s3", "zero", "web", "guition-p4", "c3-zero",
+           "elecrow-p4")
 
 # The floor each target's extraction must clear -- a smoke test on the
 # EXTRACTION, not on the board: a parser that silently found nothing would
@@ -547,7 +563,8 @@ def test_no_known_gap_has_quietly_been_fixed():
         "KNOWN_GAPS entries that no longer reproduce -- delete them: %s" % stale)
 
 
-BOARDS = ("tdeck-mainline", "p4", "guition-s3", "zero", "guition-p4", "c3-zero")
+BOARDS = ("tdeck-mainline", "p4", "guition-s3", "zero", "guition-p4", "c3-zero",
+          "elecrow-p4")
 # The boards whose `[modules.shared]` is a DENYLIST. The Zero's is an
 # allowlist, on the argument its board.toml makes in full: a denylist is right
 # when the source tree's default answer is YES, and `runtime/` IS the console,
@@ -555,7 +572,7 @@ BOARDS = ("tdeck-mainline", "p4", "guition-s3", "zero", "guition-p4", "c3-zero")
 # vacuously there, so they name this tuple instead of BOARDS and the Zero gets
 # its own pair further down -- an allowlist's failure mode is the opposite one
 # and needs the opposite test.
-DENYLIST_BOARDS = ("tdeck-mainline", "p4", "guition-s3", "guition-p4")
+DENYLIST_BOARDS = ("tdeck-mainline", "p4", "guition-s3", "guition-p4", "elecrow-p4")
 
 
 @pytest.mark.parametrize("target", BOARDS)
@@ -707,6 +724,39 @@ def test_every_zero_staging_group_says_what_the_board_does_with_it():
             "the Zero declares %s lazy with no reason" % entry.get("module"))
 
 
+# The apps' services' modules (device/zero_svc.py, #256), on a Zero whose
+# image runs them (it takes moycore) and on no other.
+SERVICES_ONLY = ("zero_svc", "app_keys")
+# Works offline (device/zero_offline.py), on a Zero whose image has an
+# updater to fetch the add-on by: its partition table has a second app slot.
+UPDATER_ONLY = ("zero_offline",)
+
+
+def _updater(board):
+    import glob
+    return any("ota_1" in open(f).read()
+               for f in glob.glob(str(board / "boards" / "*" / "partitions*.csv")))
+
+
+@pytest.mark.parametrize("board", [ZERO, C3_ZERO], ids=["xiao_zero", "c3_zero"])
+def test_every_module_the_zero_makes_first_is_on_its_image(board):
+    """zero_host.serve imports LASTING before anything else allocates, so a
+    page session's heap keeps one free run; a name the image does not carry
+    is skipped without a word, and its namespace lands among the boot's
+    garbage again."""
+    tree = ast.parse((ROOT / "device" / "zero_host.py").read_text())
+    lasting = [ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+               and [t.id for t in n.targets if isinstance(t, ast.Name)] == ["LASTING"]]
+    assert lasting and lasting[0], "zero_host names no LASTING modules"
+    staged = set(board_config.staged_modules(board, ROOT))
+    services = "moycore" in board_config.native_modules(board, ROOT)
+    updater = _updater(board)
+    missing = [n for n in lasting[0] if n + ".py" not in staged
+               and (services or n not in SERVICES_ONLY)
+               and (updater or n not in UPDATER_ONLY)]
+    assert not missing, "%s does not stage %s" % (board.name, missing)
+
+
 def test_the_zero_stages_the_sync_stack_and_nothing_that_draws():
     """The board's whole identity, as an invariant.
 
@@ -753,7 +803,7 @@ def test_the_two_boards_differ_by_exactly_the_presentation_tier():
     tdeck = set(board_config.denials(TDECK))
     p4 = set(board_config.denials(P4))
     assert tdeck - p4 == {"wm_windowed.py", "wm_desk.py", "wm_chrome.py", "wm_parts.py", "wm_route.py", "wm_paint.py", "wm_overlays.py",
-                         "editor_desk.py"}, (
+                         "wm_strip.py", "wm_strip_ui.py", "desk_ui.py", "editor_desk.py"}, (
         "the S3 denies these and the P4 does not: %s" % sorted(tdeck - p4))
     assert p4 - tdeck == set(), (
         "the P4 denies modules the S3 stages: %s" % sorted(p4 - tdeck))
@@ -859,7 +909,8 @@ def test_the_native_tripwire_agrees_with_the_native_declaration():
     for target, board_dir in (("tdeck-mainline", TDECK_MAINLINE), ("p4", P4),
                               ("guition-s3", GUITION),
                               ("guition-p4", GUITION_P4), ("zero", ZERO),
-                              ("c3-zero", C3_ZERO)):
+                              ("c3-zero", C3_ZERO),
+                              ("elecrow-p4", ELECROW_P4)):
         shared = set(board_config.native_modules(board_dir, ROOT))
         authored = {p.name for p in (board_dir / "native").iterdir()
                     if p.is_dir() and not p.name.startswith(".")

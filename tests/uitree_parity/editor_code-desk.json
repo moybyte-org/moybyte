@@ -1,0 +1,136 @@
+{
+ "surface": "editor_code",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "da328c772",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:right",
+  "k:right",
+  "t:x",
+  "enter",
+  "t:\u0006",
+  "t:spr",
+  "enter",
+  "t:\u0006",
+  "t:\u0007",
+  "t:dr",
+  "enter",
+  "k:down",
+  "t:sp",
+  "t:\u0005",
+  "enter",
+  "t:\u001a",
+  "t:\u001a",
+  "k:up"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "4549999d665872f1c0f7c924ce297ebc028fcb00d3e6ca7299dc2df556a85383"
+  ],
+  [
+   "k:down",
+   "cb48c0f2f19d512040418c9e66fa8989fabf1b9c6af47fab05e55312b7b3cb97"
+  ],
+  [
+   "k:down",
+   "684a0066b065133abbd84e02cf8871546c9dc9b429350ac75a891baf0232a772"
+  ],
+  [
+   "k:right",
+   "e6be5ee4e4c93fc7e8b811f688bdd0db6bc2f790c405721ecf0cb3f2286a63dd"
+  ],
+  [
+   "k:right",
+   "0f6179c1efed159b80861d0e8af7d82730a8c4c734da76329a12a1d33815c792"
+  ],
+  [
+   "t:x",
+   "4b7cfc2c746a31d2fa6e224aa4f2da5e5b6bb64514f21b1c3bfc57999c37f805"
+  ],
+  [
+   "enter",
+   "7838cc68a4236697cebfef37d27a6fef2f014110ac52d7127ec846ae8b334b5d"
+  ],
+  [
+   "t:\u0006",
+   "c1c8b4a9193d0a6a29dafaf45ece2844a0a2bbd167024effa8a34924bb2c81cd"
+  ],
+  [
+   "t:spr",
+   "34482cd8bd5e303744c401959ba7854c9205ef932acca031812f6be09c256346"
+  ],
+  [
+   "enter",
+   "ab5755f8f9ed8696291d389db171dff2ff44ffd8e125860a5f98921a16480f51"
+  ],
+  [
+   "t:\u0006",
+   "c7b0a80c9de5dc1fd815b732c4e25f293231fb7b9cad4a45dab0e8568681ea6b"
+  ],
+  [
+   "t:\u0007",
+   "f06d13b434201c05c90b891675f8eaf3e59923e892a609eb036244fa4fb83930"
+  ],
+  [
+   "t:dr",
+   "f5a7854367bb51c820bd797c5badef95113360ba1e272ce156c144cb3c1c182b"
+  ],
+  [
+   "enter",
+   "b5eb5ce948e9a3065f677b56962de51ec4bec3c9a93fc1a5cba44d328b3380c8"
+  ],
+  [
+   "k:down",
+   "c9abc6e17212dde43356e3f71bfa2e2aa82cd40470cab54c030e047a2ccadaaf"
+  ],
+  [
+   "t:sp",
+   "6b3c4d79c89b48af50177bc0ac8acdde83fc4e43782712381a8166a4a81319a9"
+  ],
+  [
+   "t:\u0005",
+   "a1f269427888786b0ecb1f81927c0a6bb1e9ce6a9624c6ffac9fab4423923ad3"
+  ],
+  [
+   "enter",
+   "15de1e03939574668e3fee2473d81a0f7c035213399dfa063a8a59e64c611d60"
+  ],
+  [
+   "t:\u001a",
+   "c9abc6e17212dde43356e3f71bfa2e2aa82cd40470cab54c030e047a2ccadaaf"
+  ],
+  [
+   "t:\u001a",
+   "0f6179c1efed159b80861d0e8af7d82730a8c4c734da76329a12a1d33815c792"
+  ],
+  [
+   "k:up",
+   "a0b18945682c3143655ca9493a752b3828d31297476b525a5a6306f1f0b9afc9"
+  ]
+ ],
+ "states": [
+  "9a76021a7296 L1:1 sel=None find=False/'' over=none err=None tab=code",
+  "9a76021a7296 L2:1 sel=None find=False/'' over=none err=None tab=code",
+  "9a76021a7296 L3:1 sel=None find=False/'' over=none err=None tab=code",
+  "9a76021a7296 L3:2 sel=None find=False/'' over=none err=None tab=code",
+  "9a76021a7296 L3:3 sel=None find=False/'' over=none err=None tab=code",
+  "b3e3c492b1e6 L3:4 sel=None find=False/'' over=none err=None tab=code",
+  "87d10c09caca L4:1 sel=None find=False/'' over=none err=None tab=code",
+  "87d10c09caca L4:1 sel=None find=True/'' over=none err=None tab=code",
+  "87d10c09caca L11:25 sel=(10, 24, 10, 27) find=True/'spr' over=none err=None tab=code",
+  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=True/'spr' over=none err=None tab=code",
+  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=none err=None tab=code",
+  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=goto err=None tab=code",
+  "87d10c09caca L12:71 sel=(11, 70, 11, 73) find=False/'spr' over=goto err=None tab=code",
+  "87d10c09caca L101:1 sel=None find=False/'spr' over=none err=None tab=code",
+  "87d10c09caca L102:1 sel=None find=False/'spr' over=none err=None tab=code",
+  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=none err=None tab=code",
+  "57e1b7ad9ce4 L102:3 sel=None find=False/'spr' over=complete err=None tab=code",
+  "5eebd2957eca L102:4 sel=None find=False/'spr' over=none err=None tab=code",
+  "87d10c09caca L102:1 sel=None find=False/'spr' over=none err=None tab=code",
+  "9a76021a7296 L3:3 sel=None find=False/'spr' over=none err=None tab=code",
+  "9a76021a7296 L2:3 sel=None find=False/'spr' over=none err=None tab=code"
+ ]
+}

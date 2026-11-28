@@ -16,6 +16,7 @@
 
 #include "moy_platform.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -65,11 +66,15 @@ typedef struct {
     const char *loc;        // Location's value, trimmed; NULL when none
     size_t loc_n;
     size_t head_end;        // the byte past the blank line
+    uint8_t keep;           // the connection outlives the response (below)
 } moy_http_resp_t;
 
 // A response head off the first `n` bytes of `buf`: MOY_HTTP_OK with `r`
 // filled, or MOY_HTTP_PARTIAL until the "\r\n\r\n" arrives. Header names
-// match without regard to ASCII case.
+// match without regard to ASCII case. `keep` is 1 when the server keeps the
+// connection open after this body and the body's end is known: a Connection
+// header names keep-alive and none names close, a Content-Length reads, and
+// there is no Transfer-Encoding (moy_ota.h's THE POOL).
 int moy_http_resp_parse(const char *buf, size_t n, moy_http_resp_t *r);
 
 // -- the listener and the platform (moy_net_port.c) -----------------------------
@@ -84,6 +89,8 @@ int moy_http_listen(uint16_t port);
 // One pending connection, blocking with the two timeouts above, or -1.
 // `*peer` is its IPv4 address (network order), 0 where there is none.
 int moy_http_accept(int lfd, uint32_t *peer);
+// The port a connection's peer sends from (host order), 0 where none reads.
+uint16_t moy_http_peer_port(int fd);
 // Read one request off `fd` into `buf`: its head and as much of its body as
 // Content-Length names, up to `cap` bytes. MOY_HTTP_OK and `*got`, or
 // MOY_HTTP_BAD when no head arrived.
@@ -144,6 +151,12 @@ int moy_clock_state(int64_t *at);
 // The server the next sync asks: NULL or "" for MOY_CLOCK_SERVER. 0, or -1
 // for a name longer than MOY_CLOCK_SERVER_MAX.
 int moy_clock_server(const char *name);
+// A board with a battery-kept clock chip (the CoreS3's BM8563): its time,
+// Unix seconds, taken at boot as an answer, so the clock reads synced until
+// a power-on finds it behind; and every NTP answer handed back to the chip
+// through the board's moy_board_rtc_set (weak: a board without a chip has none).
+void moy_clock_restore(int64_t unix_s);
+void moy_board_rtc_set(int64_t unix_s);
 // What a certificate's dates are read against (moy_net_port.c). `floor` is
 // the newest of the image's build day and the newest start date of a
 // certificate this board has seen verify, which a board keeps across power-off;
@@ -159,7 +172,8 @@ int moy_clock_server(const char *name);
 #define MOY_CLOCK_LEAP_MAX (400LL * 86400)
 int64_t moy_clock_cert_time(int64_t now, int64_t floor, int64_t answer);
 int moy_clock_future_counts(int64_t now, int64_t floor, int64_t answer);
-// The Unix time of 00:00 UTC on the day this file was compiled.
+// The Unix time of 00:00 UTC on the day before the one this file was compiled on
+// (its local date), so it is never ahead of the UTC clock at build time.
 int64_t moy_clock_build_day(void);
 // The Unix time of a UTC date and time, the month 1 to 12.
 int64_t moy_clock_civil(int year, int month, int day, int hour, int min, int sec);
@@ -257,6 +271,7 @@ typedef struct {
     char *shelf;                    // NULL: the folders are not noted
     size_t shelf_cap;
     const char *apps;               // NULL: no apps root
+    int spend;                      // the batch's bytes are the caller's to overwrite
 } moy_sync_store_t;
 
 typedef struct {
@@ -282,6 +297,14 @@ int moy_sync_path(const char *p, size_t n, int history);
 // Apply the ops array at [ops, ops_end) into `root` of `s`, one op at a time:
 // a bad op is refused with its reason and never aborts the batch. A system
 // root has no store here: each of its ops is refused "no such store".
+// With `spend` an op's text is decoded where it lies in the batch (a decoded
+// string and a decoded base64 are never longer than their source), so a part
+// costs its request's buffer and no second block; without, in a block of the
+// store's, and the batch is left as it came.
+// A batch whose writes its store's volume has no room for (moy_vol_room, less
+// MOY_SYNC_ROOM_KEEP) is refused whole before any of it is written, each
+// writing op with "OSError: [Errno 28]"; its removals still apply.
+#define MOY_SYNC_ROOM_KEEP (16u * 1024u)
 void moy_sync_apply(const moy_sync_store_t *s, int root, const char *ops,
                     const char *ops_end, moy_sync_result_t *res);
 
@@ -327,6 +350,7 @@ enum {
     MOY_WEB_EV_SHELF = 1,           // a batch changed the shelf: rescan
     MOY_WEB_EV_STOPPED = 2,         // the listener closed (the goodbye ran out)
     MOY_WEB_EV_PAIRED = 4,          // a browser paired: the QR's token is spent
+    MOY_WEB_EV_PASSWORD = 8,        // a claim set the password: the SSH server starts
 };
 
 typedef struct {
@@ -373,13 +397,19 @@ size_t moy_web_shelf(char *out, size_t cap);
 
 // The sign-in's state, kept in `system` (moy_webauth.h): the sign-in set up
 // over that folder (it need not serve), the board's id and a fresh QR token
-// (32 hex digits, "" while the sign-in is off), the paired browsers ("KID
+// (32 hex digits, "" while the sign-in is off), the board's claim (the
+// same, "" too once a password is set: moy_webauth.c, THE CLAIM) or a fresh
+// one that may replace a password (the cable's), whether the board pairs
+// over the cable (the hello's "cable"), the paired browsers ("KID
 // CREATED SEEN NAME" a line) and dropping one ("all": every one). A password
 // changed or removed signs every browser out: its sessions end and a web
 // terminal is cut, its key kept (moy_web_signout: how many sessions went).
 int moy_web_auth(const char *system);
 void moy_web_board_id(char out[33]);
 void moy_web_token(char out[33]);
+void moy_web_claim(char out[33]);
+void moy_web_claim_new(char out[33]);
+void moy_web_cable(int on);
 size_t moy_web_keys(char *out, size_t cap);
 int moy_web_key_drop(const char *kid);
 int moy_web_signout(void);
@@ -387,10 +417,23 @@ int moy_web_signout(void);
 // The parked request: 1 and its spans (good until moy_web_answer), or 0.
 int moy_web_take(const char **method, size_t *method_n, const char **target,
                  size_t *target_n, const char **body, size_t *body_n);
+// 1 while the parked request taken is the live socket's page's (moy_live.c,
+// THE REQUESTS), 0 for one off a connection or with none.
+int moy_web_live_asked(void);
 // Answer the parked request with a complete response and close it.
 void moy_web_answer(const void *resp, size_t n);
 // Close the connection a poll was serving when the VM's store raised under it.
 void moy_web_abort(void);
+
+// THE DOOR'S BROWSERS (moy_tls_srv.c): a connection the secure door joins to
+// the webhost comes from 127.0.0.1, so before it connects the door names the
+// browser behind it by its own end's port, and the webhost takes that
+// browser's address as the connection's source (the sign-in's backoff counts
+// per browser, not once for every browser behind the door). An address of 0
+// forgets the port. Only a connection from 127.0.0.1 is looked up, and each
+// name is taken once.
+#define MOY_WEB_VIA_MAX 4
+void moy_web_via(uint16_t port, uint32_t ip);
 
 // Bind the configured host on `port` (a configure-only moy_web_start first):
 // 0, or the errno the bind failed with. A listener already on `port` stays.
@@ -416,6 +459,40 @@ int moy_web_pack(const char *root, const char *kinds, int bytes, char **out,
 
 // The image's bundle: "<count> <bytes> <digest>", or NULL with none baked.
 const char *moy_web_stamp_text(void);
+
+// -- HTTPS on demand (moy_tls_srv.c) --------------------------------------------
+//
+// An iPhone runs a page that came from a plain-http address with no JIT, so
+// the console offers its page over TLS too, on demand: `POST /tls` (open, as
+// the page asks before it signs in on the new origin) opens the door on
+// MOY_TLS_PORT, making the board's self-signed certificate the first time
+// (kept in the system folder as MOY_TLS_CERT and MOY_TLS_KEY), and the door
+// closes itself MOY_TLS_IDLE_MS after its last connection ends. Behind it is
+// the webhost itself, over loopback: every route, seal and socket as over
+// http. An image takes it where its board defines MOY_NET_HTTPS; elsewhere
+// the route answers 404 and GET /sync names no "tls".
+#define MOY_TLS_PORT 443
+#define MOY_TLS_CONNS 2             // connections at once (the live socket, a request); past them the backlog waits
+#define MOY_TLS_IDLE_MS 120000u      // a page at the pairing prompt holds no connection
+#define MOY_TLS_CERT "/tls.der"
+#define MOY_TLS_KEY "/tls.key"
+#define MOY_TLS_STARTING 1
+#define MOY_TLS_UP 2
+
+// The system folder the certificate is kept in.
+void moy_tls_at(const char *system);
+// Open the door in front of the webhost on `back`: MOY_TLS_UP, MOY_TLS_STARTING
+// (ask again), or -errno.
+int moy_tls_open(uint16_t back);
+// Whether the heap is too short for a Terminal behind the door: a session
+// (its shell's stack, its buffers, about 25 KB on the C3) on top of the
+// door's sessions and the page's burst through it took the C3's internal
+// heap from about 50 KB to under 3 KB (2026-11-26), so the page's Terminal
+// opens over https only above these, and says why it does not
+// (moy_tty_live.c; the page's http address has the Terminal as ever).
+#define MOY_TLS_TERM_FREE (56u * 1024u)
+#define MOY_TLS_TERM_BLOCK (16u * 1024u)
+int moy_tls_low(void);
 
 // -- the web-console switch (moy_webconsole.c) --------------------------------------
 //
@@ -499,6 +576,13 @@ int moy_gpio_sense(int pin);
 void moy_gpio_reset(int pin);
 // Every pin lease the page holds dropped (the webhost's stop).
 void moy_gpio_release(void);
+// One pin op of the page's, under the same allowlist and leases (each of
+// /gpio's ops; the live socket's pins relay, moy_live_dev.c): `pin` driven to
+// `level` where `out`, else read: 0 or the level read, else a MOY_GPIO_E*.
+#define MOY_GPIO_EPIN (-1)              // not on the board's allowlist
+#define MOY_GPIO_EBUSY (-2)             // another process holds it
+#define MOY_GPIO_EIO (-3)               // not driven, or not read
+int moy_gpio_op(int pin, int out, int level);
 
 #define MOY_DNS_PORT 53
 #define MOY_DNS_QUERY_MAX 512          // RFC 1035's UDP size; a real query is ~40 bytes
@@ -551,6 +635,121 @@ static inline int moy_wifi_remember(int ok, const char *password,
     }
     return stored == NULL || stored_n != password_n
            || memcmp(password, stored, password_n) != 0;
+}
+
+// -- the station's transmit power ----------------------------------------------
+
+// The power a join asks the radio for, in esp_wifi_set_max_tx_power's quarter
+// dBm. Full power is the first try; a board whose antenna is mismatched (the
+// ESP32-C3 SuperMini's) garbles its own frames there and the access point
+// never answers its authentication, so a join refused that way is retried a
+// step lower, down to the floor and round again to full. The power that got
+// an address is remembered per network (moy_wifi_txp_learn) and a later join
+// starts there; a join that fails at a remembered lower power walks back up
+// to full first, so a remembered power is never a trap.
+#define MOY_WIFI_TXP_FULL 80u       // 20 dBm
+#define MOY_WIFI_TXP_MID 60u        // 15 dBm
+#define MOY_WIFI_TXP_FLOOR 34u      // 8.5 dBm
+
+// A refusal a garbled handshake gives: the access point never answered the
+// authentication (2) or the 4-way handshake ran out (15, 204, 205). A wrong
+// password gives 15 and 204 too; the walk costs it a round of attempts and
+// remembers nothing, since only an address is learned.
+static inline int moy_wifi_txp_garbled(int reason) {
+    return reason == 2 || reason == 15 || reason == 204 || reason == 205;
+}
+
+// A refusal a weak link gives: a garbled one, or a lost beacon (200) or a
+// network the scan did not find (201).
+static inline int moy_wifi_txp_weak(int reason) {
+    return moy_wifi_txp_garbled(reason) || reason == 200 || reason == 201;
+}
+
+// The power a join starts at: the one remembered for the network, else full.
+static inline unsigned moy_wifi_txp_start(unsigned kept) {
+    return kept != 0u ? kept : MOY_WIFI_TXP_FULL;
+}
+
+// The power the next attempt asks for, after one at `cur` was refused with
+// `reason`. `first`: the attempt was the first at a power that was known to
+// work (the remembered one, or the one that held the address just lost).
+// `search`: this network has needed less than full power, or this join met a
+// garbled refusal. Full power steps down only on a garbled refusal, or on any
+// weak one while searching (a mismatched antenna at full power also loses
+// the network's probe answers, 201): a board that never needed less stays at
+// full, since a network out of reach at full is out of reach lower too. Below
+// full, a weak refusal at a known power goes back to full, and any other
+// steps down, the floor wrapping to full.
+static inline unsigned moy_wifi_txp_next(int reason, unsigned cur, int first,
+                                         int search) {
+    if (cur >= MOY_WIFI_TXP_FULL) {
+        int step = moy_wifi_txp_garbled(reason) || (search && moy_wifi_txp_weak(reason));
+        return step ? MOY_WIFI_TXP_MID : MOY_WIFI_TXP_FULL;
+    }
+    if (!moy_wifi_txp_weak(reason)) {
+        return cur;
+    }
+    if (first || cur <= MOY_WIFI_TXP_FLOOR) {
+        return MOY_WIFI_TXP_FULL;
+    }
+    return cur > MOY_WIFI_TXP_MID ? MOY_WIFI_TXP_MID : MOY_WIFI_TXP_FLOOR;
+}
+
+// The powers remembered per network, most recent first, kept as one NVS blob
+// (moy_wifi.c). A network that works at full power has no slot.
+#define MOY_WIFI_TXP_SLOTS 4
+
+typedef struct {
+    char ssid[33];
+    uint8_t txp;
+} moy_wifi_txp_slot_t;
+
+static inline unsigned moy_wifi_txp_recall(const moy_wifi_txp_slot_t *t,
+                                           const char *ssid) {
+    for (int i = 0; i < MOY_WIFI_TXP_SLOTS; i++) {
+        if (t[i].txp != 0u && strncmp(t[i].ssid, ssid, sizeof(t[i].ssid)) == 0) {
+            return t[i].txp;
+        }
+    }
+    return 0u;
+}
+
+// Remember that `ssid` got an address at `txp`: its slot moves to the front,
+// or leaves the table at full power. 1 when the table changed.
+static inline int moy_wifi_txp_learn(moy_wifi_txp_slot_t *t, const char *ssid,
+                                     unsigned txp) {
+    size_t n = strlen(ssid);
+    if (n == 0u || n >= sizeof(t[0].ssid)) {
+        return 0;
+    }
+    int at = MOY_WIFI_TXP_SLOTS - 1;
+    for (int i = 0; i < MOY_WIFI_TXP_SLOTS; i++) {
+        if (t[i].txp != 0u && strcmp(t[i].ssid, ssid) == 0) {
+            at = i;
+            break;
+        }
+    }
+    int had = t[at].txp != 0u && strcmp(t[at].ssid, ssid) == 0;
+    if (txp >= MOY_WIFI_TXP_FULL) {
+        if (!had) {
+            return 0;
+        }
+        for (int i = at; i + 1 < MOY_WIFI_TXP_SLOTS; i++) {
+            t[i] = t[i + 1];
+        }
+        memset(&t[MOY_WIFI_TXP_SLOTS - 1], 0, sizeof(t[0]));
+        return 1;
+    }
+    if (had && at == 0 && t[0].txp == txp) {
+        return 0;
+    }
+    for (int i = at; i > 0; i--) {
+        t[i] = t[i - 1];
+    }
+    memset(&t[0], 0, sizeof(t[0]));
+    memcpy(t[0].ssid, ssid, n);
+    t[0].txp = (uint8_t)txp;
+    return 1;
 }
 
 // -- the WiFi driver (a board that defines MOY_NET_WIFI) -------------------------
@@ -613,7 +812,7 @@ void moy_wifi_state(moy_wifi_state_t *out);
 int moy_wifi_connect_kept(void);
 void moy_wifi_forget_kept(const char *ssid);
 // The provisioning access point beside the station (open; its address in
-// `*ip`), its MAC, and the mDNS name the board answers to (an empty name
+// `*ip`; an empty `ssid` ends it and keeps the station), its MAC, and the mDNS name the board answers to (an empty name
 // ends the responder and gives back its task): 0 or an ESP error.
 int moy_wifi_ap(const char *ssid, uint32_t *ip);
 int moy_wifi_ap_mac(uint8_t mac[6]);
@@ -628,7 +827,11 @@ int moy_wifi_mdns(const char *host);
 int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max);
 int moy_wifi_scan(moy_wifi_ap_t *out, int max);
 int moy_wifi_mac(uint8_t mac[6]);
-// The power-save mode, set first when `set` is 0 or more; -1 before the driver.
-int moy_wifi_ps(int set);
+// The station's power-save mode (wifi_ps_type_t), -1 before the driver. It is
+// none from the station's start (moy_wifi_on) and modem sleep while the idle
+// ladder rests it: moy_wifi_rest, which the kernel's loop alone calls, as its
+// panel goes dark and wakes (native/moy_kernel/moy_loop.c). No feature sets it.
+int moy_wifi_ps(void);
+void moy_wifi_rest(bool rest);
 
 #endif // MOY_NET_H

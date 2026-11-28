@@ -31,7 +31,7 @@ from runtime import glass_binding  # noqa: E402
 from moy_ui_face import (  # noqa: E402,F401
     moy_theme_layout_t, moy_ui_box_t as _Box, moy_ui_btn_style_t as _BtnStyle,
     moy_ui_button_t as _Button, moy_ui_cell_t as _Cell, moy_ui_depth_t as _Depth,
-    moy_ui_frame_button_t as _FrameButton, moy_ui_lines_t as _Lines, moy_ui_shape_t, moy_ui_over_t as _Over,
+    moy_ui_lines_t as _Lines, moy_ui_shape_t, moy_ui_over_t as _Over,
     moy_ui_row_t as _Row, moy_ui_sink_t as _Sink, moy_ui_span_t as _Span, moy_ui_surface_t as _Surface)
 from moy_gfx_face import moy_text_line_t as _Line  # noqa: E402,F401
 
@@ -118,8 +118,8 @@ _SIGS = (
 
 
 # moy_ui_api.h's MOY_UI_TXO_LEN and MOY_UI_TXO_DEFAULTS (tests/test_text_view.py pins both).
-_TXO_LEN = 19
-_TXO_DEFAULTS = (0, 0, 4, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1)
+_TXO_LEN = 21
+_TXO_DEFAULTS = (0, 0, 4, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0)
 
 
 _I16 = c.c_int16
@@ -131,8 +131,8 @@ DEFAULT, FROM_STYLE = -32768, -2
 _DRAW_SIGS = (
     ("moy_ui_sink_row", [c.POINTER(_Sink), c.c_uint32, _I], _I),
     ("moy_ui_sink_glyph", [c.POINTER(_Sink), _I, _I, _I, _I, _I, _I, _I], _I),
-    ("moy_ui_sink_mask", [c.POINTER(_Sink), c.c_uint32, _I, _I, _I, _I], _I),
-    ("moy_ui_icons_use", [c.c_uint32, c.c_uint32, c.POINTER(c.c_uint8 * 3)], None),
+    ("moy_ui_sink_mask", [c.POINTER(_Sink), c.c_uint32, _I, _I, _I, _I, _I], _I),
+    ("moy_ui_icons_use", [c.c_uint32, c.c_uint32], None),
     ("moy_ui_moy_use", [c.c_void_p, _I], None),
     ("moy_ui_calls", [], c.c_uint32),
     ("moy_ui_row", [c.POINTER(_Sink), _Box, _I, _I, _I, c.POINTER(_Row), _I], _I),
@@ -148,6 +148,7 @@ _DRAW_SIGS = (
                      _I], _I),
     ("moy_ui_button", [c.POINTER(_Sink), _Box, _I, _I, _I, c.POINTER(_Button), _I], _I),
     ("moy_ui_button_x", [_Box, _I, _Span, _I], _I),
+    ("moy_ui_bar_item_w", [_I, _I, _Span, _I, _I], _I),
     ("moy_ui_chip", [c.POINTER(_Sink), _Box, _I, _I, _I, c.POINTER(_Button), _I], _I),
     ("moy_ui_tab_rects", [_Box, c.c_char_p, _Z, _I, _I, _I, c.POINTER(_Box),
                           c.POINTER(_I)], _I),
@@ -159,26 +160,24 @@ _DRAW_SIGS = (
     ("moy_ui_input", [], _I),
     ("moy_ui_set_hint_input", [_I], None),
     ("moy_ui_hint_input", [], _I),
+    ("moy_ui_hint_keys", [_I, _I], c.c_char_p),
     ("moy_ui_game_btn", [c.POINTER(_Sink), _Box, _Span, _I, _I], _I),
     ("moy_ui_game_icon_btn", [c.POINTER(_Sink), _Box, _I, _Span, _I, _I, _I], _I),
     ("moy_ui_mini_btn", [c.POINTER(_Sink), _Box, _Span, _I, _I, _I], _I),
     ("moy_ui_toolbar", [c.POINTER(_Sink), _Box, c.POINTER(_I)], _I),
     ("moy_ui_paint", [c.POINTER(_Sink), _Box, _I, _I, c.POINTER(_I)], _I),
     ("moy_ui_frame", [c.POINTER(_Sink), _Box, _I, _Span, _I, _I, _I], _I),
-    ("moy_ui_frame_buttons", [_Box, _I, _Span, _I, _I, c.POINTER(_FrameButton)], _I),
     ("moy_ui_frame_band", [c.POINTER(_Sink), _Box, _I], _I),
-    ("moy_ui_frame_icon", [_Box, _I, _I, c.POINTER(_Box)], _I),
     ("moy_ui_bar_part", [c.POINTER(_Sink), _I, _Box, _I], _I),
     ("moy_ui_bar_tile", [c.POINTER(_Sink), _Box, c.c_int32], _I),
     ("moy_ui_scrim", [c.POINTER(_Sink), _Box], _I),
     ("moy_ui_scrim_alpha", [_I], _I),
     ("moy_ui_scrim_io", [c.POINTER(_Sink), _Box, c.c_void_p, c.c_void_p, c.c_size_t], _I),
     ("moy_ui_tile", [c.POINTER(_Sink), _Box, _I, _I, _I, _I, _I, _I], _I),
-    ("moy_ui_unlock", [c.POINTER(_Sink), _I, _I, _Span, _Span, _I, _I, _I, _I, _I,
-                       c.POINTER(_Box)], _I),
     ("moy_ui_rec", [c.POINTER(_Sink), _I, _I, _I, _I, c.POINTER(_Box)], _I),
     ("moy_ui_month_h", [_I, _I, _I], _I),
     ("moy_ui_modal_band", [_I, _I], _I),
+    ("moy_ui_modal_drop", [_I], _I),
     ("moy_ui_modal", [c.POINTER(_Sink), _Box, _Span, _I, _I, _I], _I),
     ("moy_ui_perf", [c.POINTER(_Sink), _I, _I, _I, c.POINTER(c.c_int16), _I, _I, _Span, _I,
                      _I, _I, c.POINTER(_Box)], _I),
@@ -230,14 +229,7 @@ _DRAW_SIGS = (
     ("moy_ui_inst_size", [], c.c_size_t),
     ("moy_ui_inst_init", [c.c_void_p], None),
     ("moy_ui_inst_free", [c.c_void_p], None),
-    ("moy_ui_inst_pull", [c.c_void_p, c.c_void_p, c.c_void_p, c.c_size_t, c.c_void_p], None),
-    ("moy_ui_theme_gen", [], c.c_uint32),
-    ("moy_ui_theme_size", [], c.c_size_t),
-    ("moy_ui_theme_pull", [c.c_uint32, c.c_void_p, c.c_size_t], c.c_uint32),
-    ("moy_ui_theme_put", [c.c_void_p, c.c_size_t], _I),
     ("moy_ui_theme_pal", [c.c_void_p], None),
-    ("moy_ui_theme_font", [c.c_uint32, c.c_uint32, c.c_void_p, c.c_size_t], c.c_uint32),
-    ("moy_ui_theme_font_ids", [c.c_void_p], _I),
     ("moy_ui_sink_marks", [c.c_void_p], _I),
     ("moy_ui_over_block", [c.c_void_p, c.c_char_p, c.c_size_t], _I),
     ("moy_ui_api_begin", [c.c_void_p, c.c_void_p, _Box, _I, _I], _I),
@@ -248,6 +240,7 @@ _DRAW_SIGS = (
                           c.c_int32, c.c_void_p, c.c_void_p], None),
     ("moy_ui_api_shift_drawn", [c.c_void_p, c.POINTER(_I)], _I),
     ("moy_ui_api_band", [c.c_void_p, c.c_void_p], _I),
+    ("moy_ui_api_view", [c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_card_clip", [c.c_void_p, c.c_void_p], _I),
     ("moy_ui_api_lag_note", [c.c_void_p, c.c_void_p, _I, _I, _I, _I], None),
     ("moy_ui_api_lag", [c.c_void_p, _I, _I, _I, _I, c.c_void_p, _I], _I),
@@ -261,13 +254,6 @@ _DRAW_SIGS = (
     ("moy_ui_text_words_reset", [], None),
     ("moy_ui_text_runs", [c.c_char_p, c.c_size_t, _I, c.c_void_p, _I], _I),
     ("moy_ui_api_table_rows", [c.c_void_p, c.c_void_p], _I),
-    ("moy_ui_api_bar", [c.c_void_p, c.POINTER(_Sink), _Span, c.c_char_p, _Z, c.c_uint32],
-     c.c_int32),
-    ("moy_ui_api_bar_lent", [c.c_void_p, c.POINTER(c.c_char_p), c.POINTER(c.c_int16),
-                             c.POINTER(_I), c.POINTER(c.c_uint32)], _I),
-    ("moy_ui_run_bar_lent", [c.POINTER(c.c_char_p), c.POINTER(c.c_int16), c.POINTER(_I),
-                             c.POINTER(c.c_uint32), c.POINTER(c.c_char_p)], _I),
-    ("moy_ui_api_bar_chip", [c.c_void_p, c.POINTER(_I)], c.c_char_p),
     ("moy_ui_api_focus", [c.c_void_p, _Span, c.c_char_p, c.c_size_t], _I),
     ("moy_ui_over_size", [], c.c_size_t),
 )

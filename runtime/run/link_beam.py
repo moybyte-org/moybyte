@@ -99,7 +99,6 @@ DEPTH = 6                         # folders under a cart's, as the store's packe
 ARRIVALS = "Downloads"            # where a received file lands, under files/
 NAME_MAX = 64
 ROW = "Receive nearby"            # the system menu's row (shell_cards._BEAM_ROW)
-_ANSWERS = ("No", "Receive")
 
 # What a failed beam says, by its why: (title, line) for the sender and the
 # receiver, {t} the item's title and {p} the other console, each cut short
@@ -171,16 +170,16 @@ def about(ms):
 
 def safe_name(name):
     """A received file's name as it may land: its last part only, no control
-    or reserved characters, no leading dot (nothing hidden, no `..`), no
-    suffix the store hides as its own (`.bak`, `.tmp`), at most NAME_MAX
-    characters with its extension kept."""
+    or reserved characters, no leading dot (nothing hidden, no `..`, no store
+    backup), no `.tmp` the store stages in, at most NAME_MAX characters with
+    its extension kept."""
     n = str(name or "")
     n = n[max(n.rfind("/"), n.rfind("\\")) + 1:]
     out = ""
     for c in n:
         out += "_" if ord(c) < 32 or ord(c) == 127 or c in '<>:"|?*' else c
     out = out.strip().lstrip(".").strip()
-    if out.endswith(".bak") or out.endswith(".tmp"):
+    if out.endswith(".tmp"):
         out += "_"
     if len(out) > NAME_MAX:
         dot = out.rfind(".")
@@ -771,7 +770,7 @@ class Beam:
                    "first runs." % (peer, size_text(size))
         else:
             line = "From %s, %s. It goes in %s." % (peer, size_text(size), ARRIVALS)
-        confirm.ask_close(self.asked, line, self._yes, _ANSWERS, kind="primary", no=self._no)
+        confirm.ask_close(self.asked, line, self._yes, "receive", no=self._no)
 
     def _yes(self):
         self.answer = True

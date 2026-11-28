@@ -18,7 +18,7 @@ own board-dir README and in the sections below.
 | board | class | why |
 |---|---|---|
 | **M5Stack CoreS3** | handheld tier, 320×240 | the 320×240 player-tier candidate (#213). The M5Stack Core2 port (#222) was shelved on 2026-11-01 as too slow; its branch `core2` is parked as the base for the CoreS3 port. |
-| **Guition JC8012P4A1C (P4 + C6)** | desktop tier, 10.1" | **PORTED 2026-09-06** (`firmware/guition_jc8012p4a1c/`, its README is the authority; on-glass suite `tests/test_guition_p4_on_glass.py`). The entry below was written before the port and its architectural call held: the glass IS portrait-native (JD9365 + GSL3680, as predicted), the P4's DSI scans continuously, and the console first ran PORTRAIT at 800×1280; the owner then chose LANDSCAPE the same morning, and the bill this row priced was paid as designed: the kernel's C `moy_glass.RotatedCompositor` paints a persistent landscape buffer and the PPA rotates it onto the glass — the whole frame per chrome paint, one rect per quiet game frame, with per-buffer stale-rect bookkeeping (the README carries the measured costs). What the port CHANGED in the tree is the point: the P4-silicon modules became the shared `native/p4/` tier (a second `[native.<name>]` source in board.toml), the DSI compositors went to the kernel (`native/moy_glass/`) and the PPA system canvas to `device/p4_canvas.py`, and the board authors no C. Two risks named below resolved at bring-up: the C6 IS ESP-Hosted over SDIO on the Waveshare's exact pins (BLE scanning on the first boot, WiFi see the README), and the schematic exists (Guition's demo zip, `5-Schematic/`). Original entry: the format test for a larger desktop tier. Same architecture class as the shipped P4 port — P4 + C6-over-SDIO + MIPI-DSI touch — so the software is a **variant port**. **The panel is the problem, and it is architectural.** This glass is 800×1280, **portrait-native** (JD9365 + GSL3680 Silead touch; the model number encodes the portrait resolution), and the P4's DSI **scans the framebuffer continuously** — there is no per-frame flush to fold a rotation into, which is the trick that saved the Guition S3 at 320×480. Landscape on portrait glass therefore costs either rotate-at-draw (scattered-stride writes, kills blit perf) or a full-frame PPA rotate per painted frame (~2MB, PSRAM-bandwidth-bound, 30-40ms class) — which kills the drag path and the quiet-frame model outright. **A landscape-native panel is a hard requirement for any shipping desktop board**; almost the entire cheap 8"/10.1" MIPI catalogue is portrait tablet glass, Waveshare's own P4 HMI family included. So port this board as a **size/legibility testbed**, not as a tier. |
+| **Guition JC8012P4A1C (P4 + C6)** | desktop tier, 10.1" | **PORTED 2026-09-06** (`firmware/guition_jc8012p4a1c/`, its README is the authority; it runs the one on-glass suite, `tests/glass`). The entry below was written before the port and its architectural call held: the glass IS portrait-native (JD9365 + GSL3680, as predicted), the P4's DSI scans continuously, and the console first ran PORTRAIT at 800×1280; the owner then chose LANDSCAPE the same morning, and the bill this row priced was paid as designed: the kernel's C `moy_glass.RotatedCompositor` paints a persistent landscape buffer and the PPA rotates it onto the glass — the whole frame per chrome paint, one rect per quiet game frame, with per-buffer stale-rect bookkeeping (the README carries the measured costs). What the port CHANGED in the tree is the point: the P4-silicon modules became the shared `native/p4/` tier (a second `[native.<name>]` source in board.toml), the DSI compositors went to the kernel (`native/moy_glass/`) and the PPA system canvas to `device/p4_canvas.py`, and the board authors no C. Two risks named below resolved at bring-up: the C6 IS ESP-Hosted over SDIO on the Waveshare's exact pins (BLE scanning on the first boot, WiFi see the README), and the schematic exists (Guition's demo zip, `5-Schematic/`). Original entry: the format test for a larger desktop tier. Same architecture class as the shipped P4 port — P4 + C6-over-SDIO + MIPI-DSI touch — so the software is a **variant port**. **The panel is the problem, and it is architectural.** This glass is 800×1280, **portrait-native** (JD9365 + GSL3680 Silead touch; the model number encodes the portrait resolution), and the P4's DSI **scans the framebuffer continuously** — there is no per-frame flush to fold a rotation into, which is the trick that saved the Guition S3 at 320×480. Landscape on portrait glass therefore costs either rotate-at-draw (scattered-stride writes, kills blit perf) or a full-frame PPA rotate per painted frame (~2MB, PSRAM-bandwidth-bound, 30-40ms class) — which kills the drag path and the quiet-frame model outright. **A landscape-native panel is a hard requirement for any shipping desktop board**; almost the entire cheap 8"/10.1" MIPI catalogue is portrait tablet glass, Waveshare's own P4 HMI family included. So port this board as a **size/legibility testbed**, not as a tier. |
 
 ## What a port costs today (re-stated 2026-08-29)
 
@@ -34,7 +34,7 @@ own board-dir README and in the sections below.
 | Makefile targets | two lines, pattern rules over the board list | `[flash]`/`[monitor]` in board.toml |
 | CI legs + cache keys | one include-row per board | derived from the board list |
 | test tables (NATIVE/HOST_ONLY/WIRING…) | one row per board | deliberate tripwires — keep |
-| on-glass suite | cheap since the shared DevChannel | every board gets one at stage 6 |
+| on-glass suite | none: one suite, `tests/glass` | the board's capabilities, read from its board.toml, choose its checks |
 
 ## The phases
 
@@ -240,9 +240,13 @@ the board's I2S pins (and a codec, `MOY_AUDIO_CODEC_*`) in `mpconfigboard.h`
 → `DevChannel` (+ board extras via its `extra`/`env` hooks) → `Desktop.run`,
 which binds the board's input hardware into the kernel's input stage and
 hands the console to the kernel's loop (`native/moy_kernel/moy_loop.c`). Exit criteria, all three: the desktop on glass;
-`make test` green; **the board's on-glass suite exists and passes**. OTA
-needs no extra step: the board id is in board.toml and the manifest publisher
-follows the CI matrix row.
+`make test` green; **the board's on-glass suite exists and passes**. To
+publish, the board's `[board] ota` id goes in three lists beside its CI
+matrix row: `tools/publish_firmware_release.py`'s `OTA_IMAGES` (its app
+image; `NO_OTA` where its partition table has one app slot),
+`tools/fetch_ci_firmware.py`'s `BOARDS` and `site/build.py`'s `BOARDS` (the
+flasher card). `tests/test_firmware_release.py` and `tests/test_site_flash.py`
+fail on a matrix row missing from any of them.
 
 **TAKE THESE, DO NOT COPY THEM** (2026-08-28, #206 — the third port paid for
 each of these by copying, and a fourth would pay again):
@@ -258,8 +262,15 @@ each of these by copying, and a fourth would pay again):
   board and prints `-` for what it cannot measure. Do not add a board-shaped
   variant: three of them existed under one name, and the odd one out was
   silently unreadable by `tools/p4_perf.py` for as long as it existed.
-- **The on-glass suite** is `tests/on_glass.py`'s `gate()` + `session()` + its
-  checks; the suite supplies coordinates and the board's own tests. Reset vs
+- **The on-glass suite** is ONE, `tests/glass`, and a board writes no suite
+  file: its board.toml's capabilities (`tools/board_caps.py BOARD`) choose
+  which checks run there, each hardware row names the check that covers it
+  (`check`, with the facts that check reads: a panel's canvas, an LED
+  count), and a check only this board can make goes in
+  `tests/glass/boards/test_<id>.py` under `check = "own"`. Its numbers (a
+  cart's fps floor, the idle baseline) are `tests/glass/floors/<id>.py`, and
+  `tests/glass_map.json` maps every check to where it runs.
+  `tests/test_board_caps.py` fails a driven row with no check. Reset vs
   attach comes from `board.toml`'s `[serial]`, never from a choice written into
   the suite — opening a SoC-USB board with both lines low chip-resets it, and
   every read afterwards returns nothing forever, which reads exactly like a
@@ -279,7 +290,8 @@ each of these by copying, and a fourth would pay again):
   fixed 320×240 composited 1:1. First fullscreen-tier board where system
   canvas ≠ game canvas — the seam the P4 runs windowed, run fullscreen.
   **It carried**: the existing `SystemCanvas` + `wm.composite_game`, zero new
-  shared code, pinned by `tests/test_guition_on_glass.py`. What did NOT carry
+  shared code, pinned on glass by the panel check its panel row names
+  (`tests/glass/test_panel.py`). What did NOT carry
   is chrome legibility at this PPI — a font_scale 2 build was made and
   REVERTED same-day on owner verdict (2026-08-19); the real fix is a PPI floor
   on bar icons and menu rows, independent of font scale, deferred in #202.

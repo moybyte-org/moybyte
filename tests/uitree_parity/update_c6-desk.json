@@ -1,0 +1,18 @@
+{
+ "surface": "update_c6",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "d46d59298",
+ "script": [
+  "k:b"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "cfd786fa71d820751a520c3bd13076e2143423406612e0b733a66b39a2e34625"
+  ],
+  [
+   "k:b",
+   "3d79a863ace7bf0d72c4de4ba90032d4ba6a44a4808cdefd6aa3c486c9d316d5"
+  ]
+ ]
+}

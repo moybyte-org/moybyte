@@ -50,8 +50,9 @@ device = [
   "esptool>=4.13,<5",
   "pyserial>=3.5",     # serial monitor + tools/p4_autotest.py (on-glass tests)
 ]
-# A page in headless Chrome (tools/web.py shot). Not in `make setup`: no test
-# needs it, and it drives the SYSTEM Chrome (`channel="chrome"`), so it
+# A page in headless Chrome (tools/web.py shot, and the loading-card suite
+# tests/test_web_load_progress_e2e.py, whose CI job installs it). Not in
+# `make setup`; it drives the SYSTEM Chrome (`channel="chrome"`), so it
 # downloads no browser -- never `playwright install`.
 web = [
   "playwright>=1.40",
@@ -93,3 +94,8 @@ testpaths = ["tests"]
 # `make test` additionally sets PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 -- the blanket
 # version of this, which needs no updating when a new stale plugin shows up.
 addopts = "-p no:launch_testing -p no:launch_ros"
+# A full suite makes gigabytes of tmp_path folders: a passing test's goes when
+# it ends, a failing test's stays for reading, and the runs past the last two
+# go when a new one starts.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 2

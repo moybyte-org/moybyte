@@ -169,7 +169,9 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (`between_apps.md` §4) are routed to every process that listens on them.
 - **The wait** (`moy_evq_wait`): a process on a task of its own blocks until
   an event is queued, it is kicked (a stop, an answer from the VM, a resume)
-  or its own nearest deadline passes. Lua's `every`/`after`/`on` are its
+  or its own nearest deadline passes; the queued events of a suspended
+  process, or of one waiting on its console call's answer, end no wait, so
+  its task sleeps rather than spinning. Lua's `every`/`after`/`on` are its
   library on a Lua service's task (`tiers.md` §2). The Python VM's processes
   share one task, so the shell loop is their wait: a queue the VM serves is
   flagged so, and the scheduler takes its events at the frame's start
@@ -378,14 +380,16 @@ build, and Remove forgets the record.
 **A cart that arrived as files is asked on its first run (owner,
 2026-11-09).** One copied onto the card, over SFTP or USB, or pushed by a
 paired browser has no record, and its first launch from the home shows the
-install prompt's lines, "Open <title>?" (`Notices.ask_first`); a
-command asks in its terminal (`sh_door`): where its session asks questions
-(`moy_sh_ask`), at the prompt, and the next line typed answers and runs its
-line again, so no run waits on the terminal. Open records the consent an
-install would; No runs nothing and records nothing, so the next launch
-asks again; and until a yes every other way in (a service's start, the
-Editor, another app's play) is refused by name (`app_perms.UNASKED`), its
-unsigned modules with it. Never asked: a built-in (known by its seed), a
+install prompt's lines, "Open <title>?" (`Notices.ask_first`), as do the
+Editor's Edit (the Editor starts the cart) and another app's play; a
+command and `service start` ask in their terminal (`sh_door`): where its
+session asks questions (`moy_sh_ask`), at the prompt, and the next line
+typed answers and runs its line again, so no run waits on the terminal.
+Open records the consent an install would; No runs nothing and records
+nothing, so the next launch asks again; and until a yes a way in with
+nobody to ask (a command run with `&`) is refused by
+name (`app_perms.UNASKED`), its unsigned modules with it, and a service
+with no record never autostarts. Never asked: a built-in (known by its seed), a
 script (no folder), a cart whose prompt would say nothing, and a cart made
 on the console: making one, or copying one that is not waiting to be asked,
 writes a record consenting to its manifest as written (`Consent.made`),
@@ -811,7 +815,8 @@ queued for the console, whose next frame takes it into the list and puts
 the banner up (`NOTES.drain`). Every notification's id, the console's own
 posts' too, comes from that queue's one counter.
 
-- **The banner** is the unlock banner's card (`moy_ui_unlock`): the posting
+- **The banner** is the unlock banner's card (a `ui.toast` with `sub=`,
+  `runtime/shell/banner_ui.py`): the posting
   app's title over the summary, on the icon's tile, at the top centre, under
   the bar where there is one and at the glass's top over a fullscreen game.
   It stays up `BANNER_MS` (5 s) at urgency 1 and `CRITICAL_MS` (10 s) at 2,
@@ -933,8 +938,11 @@ start runs it again.
   banner's head, the console's own "You found a badge!" (a secret's "You
   found a secret!") or the game's name ("Harpoon Pop: badge found!", a
   secret's "...: secret found!"), its body the badge's title and its icon
-  the badge's. The console shows the process's banner as the unlock banner:
-  its card, a secret's burst, the beep and the kernel's toast copy; the
+  the badge's. The console shows the process's banner as the unlock banner,
+  an achievement's rather than a notice's (#270): its card at the foot of
+  the glass (over a handheld's hint strip where the input has keys) ringed
+  in the accent, a shine crossing it as it comes, a secret's burst, the
+  beep and the kernel's toast copy; it goes by itself, and the
   notification stays in the task manager's list.
 - **The task manager** lists it as a service, with its CPU and memory, and
   can stop it.

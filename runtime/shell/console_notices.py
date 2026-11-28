@@ -1,11 +1,13 @@
 # Map (grep -n a name to jump there):
 #   Notices                     the achievements process's start, the notice banner, the unlock banner
 #   Notices._draw_note          the notification banner (notifications.py) and its input
+#   Notices.paint_banner        a banner's page (banner_ui) placed and painted
 """What the console SAYS on its own: the achievements process's start and
 its unlock banner (deadline + beep), the timed system notice and the
 firmware-update verdict that rides it, the banners -- the notice, the unlock
-and an app's notification (runtime/system/notifications.py), each
-native/moy_ui's `moy_ui_unlock` -- and the notification's input. The
+and an app's notification (runtime/system/notifications.py), each a page of
+`banner_ui.banner`, and the loading toast `banner_ui.loading` -- and the
+notification's input. The
 console's `ws.notices`; the deadlines it arms are the flat kernel fields
 `animating` and both WMs read. The cards the console puts up over what is
 running are runtime/shell/shell_cards.py's; the intents' hooks are
@@ -26,15 +28,52 @@ import achievements_ui as _ach_ui
 import achievements as _ach
 
 
-# The two questions a notice asks: stop the music, open a cart.
-_STOP_PLAY = ("Cancel", "Stop & play")
+# The banners' pages (`Notices.paint_banner`) and the overlays' (`paint_overlay`):
+# each its own, so each keeps its words.
+UNLOCK, NOTICE, NOTE, LOADING, TIP, SAVER = 0, 1, 2, 3, 4, 5
+_PAGES = 6
+# The value_row metric of the handheld's hint band (MOY_UI_M_VALUE_ROW_HINTS),
+# which the badge banner stands over.
+_VR_HINTS = 16
+
+
+# A notice's kind and its tile's icon: "ok" a check, "busy" work going on
+# (the Music app's opening one), any other a warning.
+NOTICE_ICONS = {"ok": "check", "busy": "pulse"}
+
+
+def notice_icon(kind):
+    """The icon on the tile of a notice of `kind`."""
+    return NOTICE_ICONS.get(kind, "warn")
+
+
 STOP_POLL_MS = 50               # how often Stop & play looks for the music's end
 STOP_QUIET_MS = 3000            # and how long it waits for it
-_OPEN = ("No", "Open")
+
+# The card's trouble on the desk (`Notices.card_trouble`): a title, and its
+# lines as (line, tone) rows.
+CARD_TROUBLE = {
+    "errors": ("Your card has errors", (
+        ("Moybyte is using its own memory for now. Your carts are still on the card.", "plain"),
+        ("Copy what you need from the card on a computer, then reformat it or try "
+         "another card.", "dim"))),
+    "format": ("This card can't be read", (
+        ("Moybyte is using its own memory for now.", "plain"),
+        ("Reformat the card as FAT32 or exFAT on a computer.", "dim"))),
+}
 
 
 def _in_box(px, py, b):
     return b is not None and b[0] <= px < b[0] + b[2] and b[1] <= py < b[1] + b[3]
+
+
+def _put(st, name, v):
+    """State `st`'s `name` written where it is another value: whether it moved."""
+    if st._v[name] == v:
+        return False
+    st._v[name] = v
+    st._ver[name] += 1
+    return True
 
 
 def _desk_class():
@@ -45,6 +84,10 @@ class Notices:
 
     def __init__(self, ws):
         self.ws = ws
+        self._pages = [None] * _PAGES   # the banners' and the overlays' pages (`_page`)
+        self._was = [0, 0, 0, 0]        # the toolkit's target, given back after a paint
+        self._rects = [None] * _PAGES   # each page's room, kept while it stands
+        self._cards = [None] * _PAGES   # ...and its toast's rect, kept while its words do
 
     def load_achievements(self):
         """(Re)start the achievements process (runtime/system/achievements.py,
@@ -108,13 +151,15 @@ class Notices:
         For things the MACHINE did on its own -- the achievement toast next door
         is for things the kid did. It expires on a timer with no input, because a
         notice that needs dismissing is a modal, and a modal in front of a kid who
-        just wanted to play is worse than the message is worth."""
+        just wanted to play is worse than the message is worth. `kind` names
+        its tile (`notice_icon`): "busy" is work going on, which its sayer
+        says again while it goes on and takes down (`withdraw`) when done."""
         ws = self.ws
         ws.notice_up = (str(title), str(sub), kind)
         ws._notice_until = _ticks_ms() + int(ms)
         ws.frame_state.dirty = True
         # The kernel's copy, which a run it drives draws over its frames.
-        _ch._moy_play().chrome_notice(ws.notice_up[0], ws.notice_up[1], kind == "ok",
+        _ch._moy_play().chrome_notice(ws.notice_up[0], ws.notice_up[1], notice_icon(kind),
                                       ws._notice_until)
 
     def withdraw(self, title):
@@ -127,7 +172,7 @@ class Notices:
         ws.notice_up = None
         ws._notice_until = _ticks_ms()
         ws.frame_state.dirty = True
-        _ch._moy_play().chrome_notice(up[0], up[1], up[2] == "ok", ws._notice_until)
+        _ch._moy_play().chrome_notice(up[0], up[1], notice_icon(up[2]), ws._notice_until)
 
     def notice_active(self, now=None):
         ws = self.ws
@@ -157,10 +202,118 @@ class Notices:
             self.notice(_ui_draw.s("notice.undone"), _ui_draw.s("notice.still_on") % u.version_label(), "warn")
         return True
 
+    def card_trouble(self, kind):
+        """Say on the desk, once a boot, why the console is on its internal
+        store while a card is in the slot (the boot's `card_trouble`,
+        runtime/boot/boot_carts.py): "errors", a card that mounted and whose
+        store failed; "format", a filesystem this build cannot read. None
+        (no card, or a card that works) says nothing. A dialog with OK, not
+        the timed notice: what to do with the card takes longer to read than
+        a notice stays up. True when it said something."""
+        words = CARD_TROUBLE.get(kind)
+        if words is None:
+            return False
+        return self.ws.confirm.tell(words[0], words[1])
+
+    def room(self, which, x, y, w, h):
+        """Page `which`'s room (x, y, w, h), the tuple kept while it stands:
+        a frame under a banner or an overlay allocates nothing."""
+        r = self._rects[which]
+        if r is None or r[0] != x or r[1] != y or r[2] != w or r[3] != h:
+            r = self._rects[which] = (x, y, w, h)
+            self._cards[which] = None
+        return r
+
+    def _page(self, which):
+        """Page `which`, made at its first paint: a banner's (`banner_ui`) or
+        an overlay's (`overlay_ui`), bare, with no keys (none is a stop)."""
+        pg = self._pages[which]
+        if pg is None:
+            import uitree_editor
+            if which <= LOADING:
+                import banner_ui as m
+                build = m.loading if which == LOADING else m.badge if which == UNLOCK else m.banner
+            else:
+                import overlay_ui as m
+                build = m.tip if which == TIP else m.saver
+            pg = uitree_editor.page(build, None, None)
+            pg._damage = m.NoDamage()
+            pg.bare = True
+            pg.band = False
+            self._pages[which] = pg
+        pg._bind()
+        return pg
+
+    def _paint(self, pg, cv, th, rect):
+        """Page `pg` painted on `cv` in `rect`, in theme colours `th`, the
+        toolkit's target given back after it."""
+        desk = _desk_class()
+        t = _ui_draw.UI_TARGET
+        was = self._was
+        was[0] = t[0]                   # (one by one: a four-way unpack builds a tuple)
+        was[1] = t[1]
+        was[2] = t[2]
+        was[3] = t[3]
+        try:
+            _ui_draw.passive_frame(cv, th, rect, desk)
+            pg.paint(0, cv, th, rect, desk)
+        finally:
+            t[0] = was[0]
+            t[1] = was[1]
+            t[2] = was[2]
+            t[3] = was[3]
+
+    def put_overlay(self, which, name, v):
+        """Overlay `which`'s word `name` (of `overlay_ui.s`) written where it
+        is another value."""
+        import overlay_ui
+        pg = self._page(which)          # (made first: a page made binds its state anew)
+        if _put(overlay_ui.s, name, v):
+            pg.committed()
+            self._cards[which] = None
+
+    def paint_overlay(self, which, cv, rect, th=None):
+        """Overlay `which` (TIP, SAVER: `overlay_ui`'s pages, their words
+        `put_overlay`'s) painted on `cv` in `rect` in theme colours `th` (the
+        theme's where None). Its toast's rect where it has one (TIP's), else
+        None."""
+        pg = self._page(which)
+        self._paint(pg, cv, th if th is not None else self.ws.theme_colors, rect)
+        if which != TIP:
+            return None
+        card = self._cards[which]
+        if card is None:
+            card = self._cards[which] = pg.rect_of("tip")
+        return card
+
+    def paint_banner(self, which, rect, head, sub="", icon="", burst=0, secret=False):
+        """Banner `which` (NOTICE, NOTE: `banner_ui.banner`; UNLOCK:
+        `banner_ui.badge`, a `secret`'s with its confetti; LOADING:
+        `banner_ui.loading`) painted on the system canvas in `rect`, its
+        words written where they are others: a banner's card at the top
+        centre of `rect`, the badge's at its foot, the loading pill filling
+        it. Its card's rect, or None where it drew none."""
+        import banner_ui
+        pg = self._page(which)
+        st = banner_ui.s
+        moved = _put(st, "head", head)
+        moved = _put(st, "sub", sub) or moved
+        moved = _put(st, "icon", icon) or moved
+        moved = _put(st, "burst", burst) or moved
+        moved = _put(st, "secret", secret) or moved
+        if moved:
+            pg.committed()
+            self._cards[which] = None
+        self._paint(pg, self.ws.sys_canvas, self.ws.theme_colors, rect)
+        card = self._cards[which]
+        if card is None:                # the page's toast, by its key
+            card = self._cards[which] = pg.rect_of("secret" if secret else "banner")
+        return card
+
     def _draw_notice(self):
         """The system notice: the unlock banner's card at the top centre of
-        the content, its tile a check (a warning's, the warning sign), the
-        title in `value` over the line under it. The card's rect."""
+        the content, its tile its kind's icon (`notice_icon`), the title in
+        `value` over the line under it. The card's rect."""
         ws = self.ws
         notice = ws.notice_up
         if notice is None:      # expired between the frame's check and its draw
@@ -168,31 +321,44 @@ class Notices:
         cv = ws.sys_canvas
         lay = ws.layout
         title, sub, kind = notice
-        desk = _desk_class()
-        return _ui_draw.unlock(cv, ws.theme_colors, cv.w // 2, lay.cy + (12 if desk else 6 * lay.fs),
-                        title, sub or "", "check" if kind == "ok" else "warn", 0, desk)
+        top = lay.cy + (12 if _desk_class() else 6 * lay.fs)
+        return self.paint_banner(NOTICE, self.room(NOTICE, 0, top, cv.w, cv.h - top), title, sub or "",
+                                 notice_icon(kind))
 
     def _draw_toast(self):
-        """The unlock banner over whatever is up (`ach.toast`), at the top
-        centre of the glass: under the bar where there is one, at the glass's
-        top over a fullscreen game. A secret's bursts confetti from its
-        edges (achievements_ui names the heads and the burst)."""
+        """The badge banner over whatever is up (`ach.toast`), at the foot of
+        the glass, where the top is busier: over the hint strip on a
+        handheld whose input has keys, at the glass's foot over a fullscreen
+        game. Its shine crosses it as it comes, and a secret's bursts
+        confetti from its edges (achievements_ui names the heads and the
+        entrance's span)."""
         ws = self.ws
         t = ws.ach.toast
         if t is None:
             return
         cv = ws.sys_canvas
+        top = self._note_top()
+        el = _ticks_diff(_ticks_ms(), ws.toast_at)
+        burst = 255 if el >= _ach_ui.BURST_MS else max(1, el * 255 // _ach_ui.BURST_MS)
+        self.paint_banner(UNLOCK, self.room(UNLOCK, 0, top, cv.w, self._toast_foot() - top), t[0], t[1],
+                          t[2], burst, bool(t[3]))
+
+    def _toast_foot(self):
+        """Where the badge banner's foot stands: a gap over the content's
+        foot (the glass's over a fullscreen game), and on a handheld whose
+        input has keys over its hint strip too."""
+        ws = self.ws
         lay = ws.layout
         desk = _desk_class()
+        gap = 12 if desk else 6 * lay.fs
         wm = ws.wm
-        game = (wm.top_is_player() and getattr(wm, "mode", None) != "desktop"
-                and not ws.running_cart_shows_bar())
-        top = (8 if desk else 6 * lay.fs) if game else lay.cy + (12 if desk else 6 * lay.fs)
-        burst = 0
-        if t[3]:
-            el = _ticks_diff(_ticks_ms(), ws.toast_at)
-            burst = 255 if el >= _ach_ui.BURST_MS else max(1, el * 255 // _ach_ui.BURST_MS)
-        _ui_draw.unlock(cv, ws.theme_colors, cv.w // 2, top, t[0], t[1], t[2], burst, desk)
+        if (wm.top_is_player() and getattr(wm, "mode", None) != "desktop"
+                and not ws.running_cart_shows_bar()):
+            return ws.sys_canvas.h - gap
+        foot = lay.cy + lay.ch - gap
+        if not desk and _ui_draw.hint_kind() != "touch":
+            foot -= _ui_draw.metrics("value_row")[_VR_HINTS] * lay.fs
+        return foot
 
     # -- notifications (docs/os_2026-11/processes.md §7) ----------------------
 
@@ -254,7 +420,7 @@ class Notices:
             self._open_when_quiet(media, cart)
         ws.confirm.ask_close("Stop the music to play %s?" % title,
                                "%s needs the music's memory. You can start the music "
-                               "again after." % title, then, _STOP_PLAY)
+                               "again after." % title, then, "stop_play")
 
     def _open_when_quiet(self, media, cart, waited=None):
         """`cart` opened once the media service's run has ended (a frame or
@@ -290,7 +456,7 @@ class Notices:
         def allow():
             consent.record(aid, perms)
             then()
-        ws.confirm.ask_lines("Open %s?" % title, _perms.prompt(cart), allow, _OPEN)
+        ws.confirm.ask_lines("Open %s?" % title, _perms.prompt(cart), allow)
         return True
 
     def open_status_menu(self, item):
@@ -412,8 +578,8 @@ class Notices:
         return None
 
     def _note_top(self):
-        """The banner's top: under the bar where there is one, at the
-        glass's top over a fullscreen game (the unlock banner's)."""
+        """A banner's top: under the bar where there is one, at the
+        glass's top over a fullscreen game."""
         ws = self.ws
         lay = ws.layout
         desk = _desk_class()
@@ -430,8 +596,9 @@ class Notices:
         if n is None:
             return
         cv = ws.sys_canvas
-        ws._note_rect = _ui_draw.unlock(cv, ws.theme_colors, cv.w // 2, self._note_top(),
-                                          n.app, n.summary, n.icon, 0, _desk_class())
+        top = self._note_top()
+        ws._note_rect = self.paint_banner(NOTE, self.room(NOTE, 0, top, cv.w, cv.h - top), n.app, n.summary,
+                                          n.icon)
 
     def _draw_rec(self):
         """The recording indicator while a process holds the microphone

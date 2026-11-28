@@ -1,6 +1,9 @@
 name: Web console E2E
 
-# The HOSTED CONSOLE, in a real browser, on every push that can break it.
+# The HOSTED CONSOLE, in a real browser, on every push to master and fork PR
+# that can break it, every night on dev (nightly.yml, a test signal), and on
+# demand (`gh workflow run web-e2e.yml --ref dev`). A push to dev runs no
+# workflow (owner, 2026-11-28).
 #
 # These suites drive the wasm head the way a visitor to moybyte.com does --
 # real headless Chrome, the shipped page, the real launcher UI:
@@ -42,6 +45,14 @@ name: Web console E2E
 #                                  socket; the site's runs the shell in the
 #                                  wasm and its WASI commands on the page's
 #                                  engine (dist_site/, built below).
+#   tests/test_web_glass_e2e.py   the canvas sized to the page and following it
+#                                  live; a phone's controls never overlapping.
+#   tests/test_web_takeover_e2e.py two browsers on one board: the newer takes
+#                                  the live socket and the terminal, the older
+#                                  says so and takes them back on a click.
+#   tests/test_web_live_e2e.py     a board-served page plays a console's match
+#                                  on its board's radio, over the live socket
+#                                  (the twin's radio is a UDP air).
 #   tests/test_web_audio_stream_e2e.py  a live station plays a minute on each
 #                                  sink with every sample once, a stall
 #                                  starves into silence, a held main thread
@@ -55,6 +66,19 @@ name: Web console E2E
 #   tests/test_web_look_parity.py  the console's frames in both arrangements
 #                                  are the host's in the board's, pixel for
 #                                  pixel, under every seed theme.
+#   tests/test_web_page_rows_e2e.py  the page's top bar as the console's rows:
+#                                  Full screen, Add a file, Download and Play
+#                                  on the console, chosen from the system menu.
+#   tests/test_web_zero_wifi_e2e.py  a Zero's Wi-Fi from its page, on the
+#                                  board twin: save, forget, a failed move
+#                                  and a successful one.
+#   tests/test_web_live_dev_e2e.py  a board's devices relayed to its page over
+#                                  the live socket (a cart's LoRa on the twin).
+#   tests/test_web_load_progress_e2e.py  the page says how its boot goes, on a
+#                                       throttled link, on the console's screen.
+#   tests/test_web_site_embed_e2e.py  the project site's one embedded
+#                                  console at a phone's width and a desk's,
+#                                  and its compact Expand.
 #   tests/test_web_first_run_e2e.py  what an embedding page asks of a
 #                                  first run (its scheme, ?start, ?edit), a
 #                                  saved theme winning over it, and Esc over a
@@ -63,9 +87,28 @@ name: Web console E2E
 #                                  Sprite tab's keys, Shift+Tab, Super and
 #                                  F11, the wheel, and the Code tab's drag,
 #                                  word, Shift+click and middle autoscroll.
+#   tests/test_web_gamepad_e2e.py  #254: a stand-in Gamepad API pad alone
+#                                  drives the handheld (home, tabs, an app, a
+#                                  game and its pause card) and the desk.
 #   tests/test_web_update_e2e.py   updating the board that serves the page:
 #                                  its strip and panel, for a headless board
 #                                  and for one with glass.
+#   tests/test_web_loader.py       the loader (docs/web_console_online_2026-11.md
+#                                  §3): serve.py's loader twin, an online
+#                                  board, boots the console from its mirror,
+#                                  then from the origin's cache.
+#   tests/test_web_link_e2e.py     the link (§5) across two origins: My
+#                                  consoles offline hands a board its
+#                                  console, which signs in and syncs.
+#   tests/test_web_setup_e2e.py    first setup (§7): My consoles sets a board
+#                                  up over Improv, opens it, and the board
+#                                  takes its first password by its claim;
+#                                  a console added by hand by its address.
+#   tests/test_web_pointer_e2e.py  the page's CSS cursor is the console's
+#                                  pointer family, drawn from its own pixels,
+#                                  with the shape's keyword behind it.
+#   tests/test_web_wake_lock_e2e.py  the page holds a screen wake lock while
+#                                  the board's idle ladder keeps its light.
 #
 # Every suite gated on MOYBYTE_WEB_E2E is named in the drive step below
 # (tests/test_preflight_web_filter.py), which is how first_run and
@@ -90,27 +133,34 @@ name: Web console E2E
 # there without either dropping the filter -- a wasm build on every docs push --
 # or re-deriving the changed paths by hand. pages.yml already expresses exactly
 # this shape. Its wasm cache is firmware-build.yml's, not pages.yml's master
-# tree's: a dev push saves dev's objects here, which master's tree must not
+# tree's: dev's runs save dev's objects here, which master's tree must not
 # restore.
 on:
   push:
-    branches: [master, dev]
+    branches: [master]
     paths:
       - "firmware/web_runner/**"   # the page, the worker, the build, serve.py
       - "runtime/**"               # the console the wasm head IS
       - "device/**"                # serve.py --carts runs the REAL moy_webhost
       - "system_carts/**"          # the twin's seeded shelf
       - "tests/test_web_*"
+      - "site/build.py"            # the site's embedded console
       - "tests/web_e2e.py"
       - "tests/cart_store_fixtures.py"  # the store suite builds its carts with it
       - "tests/fixtures/**"         # the p8 cart the drop suite imports, the wasm carts
       - "tests/test_moy_tty.py"     # the terminal suite's board: its harness
+      - "tests/test_live_link.py"   # the live suite's air
+      - "tests/test_espnow_link.py" # ...and its console
       - "tests/tier_frame.py"       # the tier cart's golden, shared with the host
       - "tests/crypto_vectors.py"   # the WASI crypto program's lines, shared with the host
       - "native/**"                 # the C the browser build compiles, its engine included
       - "ports/jet/**"              # the Jet carts the wasm suite builds
       - "tools/jet_cart.py"
       - "tools/zopfli_gz.py"
+      - "tools/gen_web_blob.py"     # the loader page serve.py's loader twin serves
+      - "tools/os_site.py"          # My consoles, which the link suite serves
+      - "tools/pack_store.py"
+      - "site/os/**"
       - "tools/wasm_cart.py"
       - "tools/p8_import.py"        # the vendored converter the wasm freezes
       - "tools/p8_lua_port.py"      # ...the vendored PORTER, frozen beside it
@@ -124,16 +174,23 @@ on:
       - "device/**"
       - "system_carts/**"
       - "tests/test_web_*"
+      - "site/build.py"            # the site's embedded console
       - "tests/web_e2e.py"
       - "tests/cart_store_fixtures.py"
       - "tests/fixtures/**"
       - "tests/test_moy_tty.py"
+      - "tests/test_live_link.py"
+      - "tests/test_espnow_link.py"
       - "tests/tier_frame.py"
       - "tests/crypto_vectors.py"
       - "native/**"
       - "ports/jet/**"
       - "tools/jet_cart.py"
       - "tools/zopfli_gz.py"
+      - "tools/gen_web_blob.py"     # the loader page serve.py's loader twin serves
+      - "tools/os_site.py"          # My consoles, which the link suite serves
+      - "tools/pack_store.py"
+      - "site/os/**"
       - "tools/wasm_cart.py"
       - "tools/p8_import.py"
       - "tools/p8_lua_port.py"
@@ -150,6 +207,10 @@ concurrency:
 jobs:
   browser:
     name: The console in real Chrome
+    # A pull request from a fork only, as ci.yml's suite (owner, 2026-11-25).
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -203,7 +264,11 @@ jobs:
           fi
 
       - name: Install package
-        run: make setup
+        run: |
+          make setup
+          # Playwright drives the system Chrome for the loading-card suite
+          # (tests/test_web_load_progress_e2e.py); it downloads no browser.
+          .venv/bin/python -m pip install -q -e '.[web]'
 
       # firmware-build.yml's cache: emsdk + the micropython clone, ~1.8 GB,
       # keyed on the build script and the pin file that pin them.
@@ -254,11 +319,20 @@ jobs:
           .venv/bin/python -m pytest -p xdist -n 4 -rs --junitxml=web-e2e.xml \
             tests/test_web_sync_e2e.py tests/test_web_persist_e2e.py \
             tests/test_web_board_system_e2e.py tests/test_web_term_e2e.py \
+            tests/test_web_live_e2e.py tests/test_web_takeover_e2e.py \
+            tests/test_web_glass_e2e.py \
             tests/test_web_p8_e2e.py tests/test_web_update_e2e.py \
             tests/test_web_store_e2e.py tests/test_web_wasm_e2e.py \
             tests/test_web_music_e2e.py tests/test_web_first_run_e2e.py \
             tests/test_web_audio_stream_e2e.py \
-            tests/test_web_desk_input_e2e.py \
+            tests/test_web_desk_input_e2e.py tests/test_web_gamepad_e2e.py \
+            tests/test_web_loader.py \
+            tests/test_web_link_e2e.py tests/test_web_setup_e2e.py \
+            tests/test_web_page_rows_e2e.py tests/test_web_zero_wifi_e2e.py \
+            tests/test_web_live_dev_e2e.py \
+            tests/test_web_load_progress_e2e.py \
+            tests/test_web_site_embed_e2e.py tests/test_web_pointer_e2e.py \
+            tests/test_web_wake_lock_e2e.py \
             tests/test_web_fonts.py tests/test_web_look_parity.py \
             tests/test_editor_ladder_icons.py
 

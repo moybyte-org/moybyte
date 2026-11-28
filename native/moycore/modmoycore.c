@@ -60,9 +60,9 @@
 // -- helpers -----------------------------------------------------------------
 
 // The kernel's Player, where the image has it (weak: moycore stands alone).
+#include "moy_json.h"
 #if __has_include("moy_play.h")
 #include "moy_play.h"
-#include "moy_json.h"
 #else
 bool moy_play_lock_seed(uint32_t *seed);
 #endif
@@ -558,13 +558,66 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_run_begin_obj, 15, 15, mod_run_be
 // that opens with ESC, as every binary one does, fails with Lua's own load
 // error (moycore_lua_exec). runtime/host/moyhost_lua.c's hl_exec is the host's
 // twin of this call.
+//
+// A `bytes` src is that text raw-deflated, with a window of at most
+// MOYCORE_Z_WINDOW bytes (tools/uitree_lua_freeze.py's): Lua's parser takes
+// it as it inflates, a piece at a time, so the text is never whole in RAM and
+// is held to the same "t" as any other. runtime/host/lua_binding.py's
+// _chunk_text is the host's twin.
+#if MICROPY_PY_DEFLATE
+#include "lib/uzlib/uzlib.h"
+#define MOYCORE_Z_WINDOW 4096
+typedef struct {
+    uzlib_uncomp_t d;
+    int st;
+    unsigned char piece[512];
+    unsigned char window[MOYCORE_Z_WINDOW];
+} zchunk_t;
+
+static const char *zchunk_read(lua_State *L, void *ud, size_t *size)
+{
+    zchunk_t *z = ud;
+    *size = 0;
+    while (*size == 0 && z->st == UZLIB_OK) {
+        z->d.dest_start = z->d.dest = z->piece;
+        z->d.dest_limit = z->piece + sizeof z->piece;
+        z->st = uzlib_uncompress(&z->d);
+        if (z->st < 0 || z->d.eof) {
+            luaL_error(L, "a deflated chunk that does not inflate");
+        }
+        *size = (size_t)(z->d.dest - z->piece);
+    }
+    return *size ? (const char *)z->piece : NULL;
+}
+#endif
+
 static mp_obj_t run_chunk(mp_obj_t src_obj, mp_obj_t name_obj)
 {
     size_t srclen = 0;
     const char *src = mp_obj_str_get_data(src_obj, &srclen);
     const char *name = mp_obj_str_get_str(name_obj);
     char err[192];
-    if (moycore_lua_exec(src, srclen, name, err, sizeof(err)) != 0) {
+    int rc;
+    if (mp_obj_is_type(src_obj, &mp_type_bytes)) {
+        #if MICROPY_PY_DEFLATE
+        zchunk_t *z = m_new_maybe(zchunk_t, 1);
+        if (z == NULL) {
+            return mp_obj_new_str("moycore: no memory to inflate a chunk", 37);
+        }
+        uzlib_uncompress_init(&z->d, z->window, sizeof z->window);
+        z->d.source = (const unsigned char *)src;
+        z->d.source_limit = (const unsigned char *)src + srclen;
+        z->d.source_read_cb = NULL;
+        z->st = UZLIB_OK;
+        rc = moycore_lua_exec_from(zchunk_read, z, name, err, sizeof(err));
+        m_del(zchunk_t, z, 1);
+        #else
+        return mp_obj_new_str("moycore: no inflater", 20);
+        #endif
+    } else {
+        rc = moycore_lua_exec(src, srclen, name, err, sizeof(err));
+    }
+    if (rc != 0) {
         return mp_obj_new_str(err, strlen(err));
     }
     return mp_const_none;
@@ -1112,14 +1165,9 @@ int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n)
 #endif
 }
 
-// The kernel's stop (native/moy_kernel): nonzero while the VM goes for a VM
-// stop rather than a soft reset. Weak, for an image without the stop.
-#include "moy_kernel.h"
-#pragma weak moy_kernel_stop_pending
-
 // The VM is going (native/moy_kernel's soft reset, a VM stop's included): a
-// run still open closes with it, while its objects are still the VM's; the
-// Lua services run on through a VM stop and end with a soft reset.
+// run still open closes with it, while its objects are still the VM's. The
+// Lua services are the kernel's to end (moycore_svc_vm_stop).
 void moycore_vm_stop(void)
 {
     for (int i = 0; i < MOYCORE_RUNS; i++) {
@@ -1128,7 +1176,6 @@ void moycore_vm_stop(void)
         moycore_run_use(r);
         moycore_close_c();
     }
-    moycore_svc_vm_stop(moy_kernel_stop_pending != NULL && moy_kernel_stop_pending() != 0);
     MP_STATE_VM(moycore_keep) = MP_OBJ_NULL;    // the list is the heap going
 }
 
@@ -1347,6 +1394,9 @@ static MP_DEFINE_CONST_FUN_OBJ_0(mod_pool_check_obj, mod_pool_check);
 //                                  app: its app's run, moy_app's `run()`)
 //   svc_info(h) -> (state, exit, heap, cpu_us, strikes, why, wakes, mail), None when stale
 //   svc_tasks() -> bool   svc_step() -> ms to the next deadline   svc_reset()
+//   svc_budget() -> (budget, held)   the board's budget for every service's
+//                                 state (None where it sets none) and the
+//                                 bytes they hold now (moycore_svc.h, THE BUDGET)
 
 static void svc_check(int rc)
 {
@@ -1442,6 +1492,18 @@ static mp_obj_t mod_svc_reset(void)
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_reset_obj, mod_svc_reset);
 
+static mp_obj_t mod_svc_budget(void)
+{
+    uint32_t held;
+    uint32_t budget = moycore_svc_budget(&held);
+    mp_obj_t t[2] = {
+        budget ? mp_obj_new_int_from_uint(budget) : mp_const_none,
+        mp_obj_new_int_from_uint(held),
+    };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_svc_budget_obj, mod_svc_budget);
+
 static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),    MP_OBJ_NEW_QSTR(MP_QSTR_moycore) },
     { MP_ROM_QSTR(MP_QSTR_run_begin),   MP_ROM_PTR(&mod_run_begin_obj) },
@@ -1503,6 +1565,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_svc_tasks),   MP_ROM_PTR(&mod_svc_tasks_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_step),    MP_ROM_PTR(&mod_svc_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_reset),   MP_ROM_PTR(&mod_svc_reset_obj) },
+    { MP_ROM_QSTR(MP_QSTR_svc_budget),  MP_ROM_PTR(&mod_svc_budget_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_sram_floor), MP_ROM_PTR(&mod_set_sram_floor_obj) },
     { MP_ROM_QSTR(MP_QSTR_alloc_stats), MP_ROM_PTR(&mod_alloc_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_report), MP_ROM_PTR(&mod_sram_report_obj) },

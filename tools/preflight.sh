@@ -10,7 +10,7 @@
 #   tools/preflight.sh --native # the host suite on this machine's OS, not CI's
 #
 # The host suite -- the desktop MicroPython it drives, the main suite and the
-# redraw suite -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
+# serial tests -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
 # (tools/ci_image/run.sh, which says how). This machine's older glibc and
 # OpenSSH passed what the runner's failed: C23's const-preserving bsearch and
 # strchr (9546bd7bd) and the current ssh-copy-id (2f6278bb7). With no Docker
@@ -170,9 +170,10 @@ web_touched() {
     case "${f}" in
       firmware/web_runner/*|runtime/*|device/*|system_carts/*|native/*|ports/jet/*) return 0 ;;
       tests/test_web_*|tests/web_e2e.py|tests/cart_store_fixtures.py) return 0 ;;
-      tests/fixtures/*|tests/test_moy_tty.py|tests/tier_frame.py|tests/crypto_vectors.py) return 0 ;;
-      tools/jet_cart.py|tools/zopfli_gz.py|tools/wasm_cart.py) return 0 ;;
+      tests/fixtures/*|tests/test_moy_tty.py|tests/test_live_link.py|tests/test_espnow_link.py|tests/tier_frame.py|tests/crypto_vectors.py) return 0 ;;
+      tools/jet_cart.py|tools/zopfli_gz.py|tools/gen_web_blob.py|tools/wasm_cart.py) return 0 ;;
       tools/p8_import.py|tools/p8_lua_port.py|tools/p8_writer.py) return 0 ;;
+      tools/os_site.py|tools/pack_store.py|site/os/*|site/build.py) return 0 ;;
       .github/workflows/web-e2e.yml) return 0 ;;
     esac
   done <<< "$(changed)"
@@ -216,8 +217,8 @@ firmware_touched() {
       firmware/*|runtime/*|system_carts/*|device/*|native/*|patches/*) return 0 ;;
       tools/esp32_build_lib.sh|tools/board_config.py|tools/gen_web_blob.py) return 0 ;;
       tools/zopfli_gz.py|tools/gen_device_carts.py|tools/p8_import.py) return 0 ;;
-      tools/p8_lua_port.py|tools/p8_writer.py|site/build.py) return 0 ;;
-      tools/publish_firmware_release.py|.github/workflows/firmware-build.yml) return 0 ;;
+      tools/p8_lua_port.py|tools/p8_writer.py) return 0 ;;
+      .github/workflows/firmware-build.yml) return 0 ;;
     esac
   done <<< "$(changed)"
   return 1
@@ -267,6 +268,11 @@ fi
 # inflater's part (runtime/host/host_native.py): NO_INFLATER builds them so here.
 NO_INFLATER=(env MOYHOST_NO_INFLATER=1)
 step "browser console builds"                       "${NO_INFLATER[@]}" firmware/web_runner/build.sh
+# Its add-on lives in every board's store, and CI's firmware job writes each
+# board's install (tools/store_image.py) only after the images build: the
+# check reads each store from the board's partition table, so a bundle that
+# outgrows one fails here, image or not.
+step "the browser console add-on fits every board's store" "${PY}" tools/store_image.py --check
 [ "${NATIVE}" = "1" ] || step "the CI image and its venv" "${IN[@]}" true
 step "desktop MicroPython with the native usermods" "${IN[@]}" make unix-micropython
 step "docs agree with the tree"                     "${PY}" tools/check_docs.py
@@ -276,9 +282,9 @@ step "wasi-sdk for the compiled showcase cart and the WASI commands" "${PY}" too
 # CI's cached step too: the pinned wamrc the AOT checks compile with, fetched
 # and hash-checked when absent.
 step "the pinned wamrc for the AOT checks"          "${PY}" tools/wasm_module.py compilers
-step "suite (redraw excluded)" \
-  "${PYTEST[@]}" -p xdist -n auto -q --ignore=tests/test_redraw_on_change.py
-step "redraw suite, alone"     "${IN[@]}" "${PY}" -m pytest -q tests/test_redraw_on_change.py
+step "suite (serial excluded)" \
+  "${PYTEST[@]}" -p xdist -n auto -q -m "not serial"
+step "serial suite, alone"     "${PYTEST[@]}" -q -m serial
 step "headless tour (fresh save dir)" \
   "${PY}" tools/simulate_desktop.py --demo --strict \
     --gif "${TOUR_DIR}/demo.gif" --save-dir "${TOUR_DIR}/projects"

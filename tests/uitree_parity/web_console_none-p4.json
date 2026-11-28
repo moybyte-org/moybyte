@@ -1,0 +1,23 @@
+{
+ "surface": "web_console_none",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "fe33deaea",
+ "script": [
+  "f:2",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "d68fcf686b2699653d69126f5f2efce7d9103c3ea40a67d9b9516f9a9a7f4e54"
+  ],
+  [
+   "f:2",
+   "d68fcf686b2699653d69126f5f2efce7d9103c3ea40a67d9b9516f9a9a7f4e54"
+  ],
+  [
+   "k:down",
+   "d68fcf686b2699653d69126f5f2efce7d9103c3ea40a67d9b9516f9a9a7f4e54"
+  ]
+ ]
+}

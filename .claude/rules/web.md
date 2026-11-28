@@ -5,6 +5,8 @@ paths:
   - "runtime/**/web_*.py"
   - "device/moy_web*.py"
   - "tools/*web*.py"
+  - "site/os/**"
+  - "tools/os_site.py"
 ---
 
 <!-- The wasm console, the sync RPC, and the two web modes. -->
@@ -22,19 +24,34 @@ nor those docs will warn you about:
   565 system canvas** — `wallpaper._backdrop_blit` probes for it and otherwise
   expands a palette-INDEX buffer that does not exist, drawing nothing: a black
   desk with correct chrome on top, which is exactly what the first build did.
-- **A board serves the bundle from the browser console ADD-ON CART, and only
-  the one its image names** (2026-11-17; `native/moy_net/moy_page.h` is the
-  authority). Every board's build packs the bundle (`moybyte_web.pack`,
-  `tools/gen_web_blob.py --pack`) and bakes into the image only the sha256 of
-  the pack's body; the release publishes the cart beside the payload
-  (`.claude/rules/ota.md`). EVERY BOARD HAS IT BY DEFAULT (owner,
-  2026-11-17): the website's install writes it into the board's internal
+- **A board serves the bundle from the browser console ADD-ON CART, or
+  boots it through the LOADER, and only the pack its image names**
+  (2026-11-17; `native/moy_net/moy_page.h` is the authority). Every board's
+  build packs the bundle (`moybyte_web.pack`, `tools/gen_web_blob.py
+  --pack`) and bakes into the image two sha256s of the pack, its body's
+  (its identity) and the whole file's, and the loader page
+  (`firmware/web_runner/loader.html`); the release publishes the cart beside
+  the payload (`.claude/rules/ota.md`). A board whose board.toml declares its
+  console online (`[web] console`: the C3 Zero's since 2026-11-23, whose
+  store the add-on outgrew, and the XIAO Zero's since 2026-11-26) keeps no
+  add-on unless its owner chose Works offline in the page's Settings
+  (`zero_offline.Offline`, `firmware/web_runner/offline_link.py`), and its `/` is the loader;
+  every board's `/loader.html` is too. `docs/web_console_online_2026-11.md`
+  §3 and §4 are how it picks a source; what bites is that it runs nothing
+  whose sha256 is not the whole-file digest `GET /sync` names, a read from
+  its own cache included, and that a worktree image's mirror is this
+  machine's `serve.py`, which must be serving that tree's dist/ while a
+  browser opens the board. EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
+  (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
   both stores), and `runtime/carts/web_addon.py`'s
   step installs the one that fits after an update and wherever there is
   none -- once a network is saved, never during a game, backing off on
-  failure -- unless its owner removed it: any removal of it (Get Carts, the
+  failure -- unless its owner removed it, and where the pack does not fit
+  the store's free space (the Elecrow with no card in its TF slot) it finds
+  that out once, records it (`system/addon_room`), keeps the radio down and
+  asks again only when the room is there: any removal of it (Get Carts, the
   shelf, `pkg remove`, a page's delete) records the console as one line of
   `system/removed` (`moy_seed.ADDON_LINE`, `native/moy_store/moy_removed.c`),
   which installing one from Get Carts drops. Where the one that fits is
@@ -46,7 +63,10 @@ nor those docs will warn you about:
   firmware version alone. Changing a web build means
   `firmware/web_runner/build.sh`, then rebuild, reflash and install the add-on
   that fits (`tools/board.py BOARD addon`). The pack sits in the store beside
-  the carts, so its size is the store's to pay. For that reason the page, the two worker
+  the carts, so its size is the store's to pay: `tools/store_image.py --check`
+  (preflight, after the browser console builds) holds it to every board's
+  store, and a headless board's to its first boot's carts and the seed's
+  reserve too. For that reason the page, the two worker
   modules and the VM's loader ship without their comments (build.sh re-prints
   their scripts with emsdk's terser, nothing renamed or compressed): read
   `page_core.html`, `page_tail.js`, `worker.js` and `moy_store.mjs` in the
@@ -64,9 +84,11 @@ nor those docs will warn you about:
 - **The browser draws what its boards draw: each arrangement on its board's
   metric class, in the theme's fonts and icon set** (owner, 2026-10-20: the
   browser and the boards never diverge). The handheld 320x240 declares no
-  glass, as the T-Deck declares none; the 1024x600 desk declares the P4's
-  (`web_boot.DESK_DIAGONAL_IN`), so it lays out on the desk's metrics as that
-  board does. `build.sh` generates `fonts_data` (`tools/make_font.py module`)
+  glass, as the T-Deck declares none, and so does any page glass below the
+  desk's room (a phone, a small window: `web_boot.glass_in`); the desk declares
+  the P4's at the P4's pixel density at any page size
+  (`layout_base.desk_diagonal_in`), so it lays
+  out on the desk's metrics and tap floor as that board does. `build.sh` generates `fonts_data` (`tools/make_font.py module`)
   for board.toml's `font_tier` -- both tiers -- and freezes it into the wasm,
   faces and icon masks together, so they ride the compressed
   `micropython.wasm` in the add-on's pack.
@@ -77,6 +99,63 @@ nor those docs will warn you about:
   pixel for pixel; `tests/test_web_fonts.py` names the face a seed theme lost.
   A web-only tweak to what the console draws (web_boot) is a divergence that
   test reports: the page's own chrome is the only look the browser owns.
+- **A gamepad held at the browser is a board's pad** (#254): the page polls
+  the Gamepad API once a frame (`page_tail.js`, `GP_BTN`: the standard
+  mapping by place, bottom A and right B) and holds buttons of its own
+  source, `gamepad`, which joins the console's inputs as the `pad` kind
+  while one is connected (`web_boot._gamepad`, `Workstation.input_joined`),
+  so its focus and its hints show from the moment it connects. So the
+  browser's table is the boards' sixteen-name `InputTable`, never the
+  simulator's eight: X, Y, Select and Start reach the shell as a board's
+  do, and the shoulders type Q and E, the T-Deck's L and R (none while a
+  field takes text or a game owns the keys). **A browser shows a pad only
+  to a secure context**: Firefox's `getGamepads()` answers none over plain
+  HTTP, so a board-served page may see no pad where the site (https) and
+  localhost do.
+- **The page keeps the screen on as a board's idle ladder keeps its light**
+  (`page_core.html`, SCREEN WAKE LOCK): a screen wake lock from the user's
+  last input (a tap, a key, a pointer move, a pad press) until the blank
+  rung's seconds pass with none (`web_boot._blank_after`, the assets'
+  `blank`), a running cart included, since a board blanks over a game too;
+  asked for again when a hidden page shows and at the next tap after a
+  refusal. **A board's plain-http page holds no lock** (owner, 2026-11-27:
+  no silent-video fallback): `navigator.wakeLock` exists only in a secure
+  context (https, localhost), so a phone stays awake on the site and its
+  Home Screen app and not on a board's http page.
+- **The page keeps no bar of its own** (owner, 2026-11-25): what its top
+  bar and the cards under the canvas did is the console's
+  (`firmware/web_runner/page_link.py`, `Workstation.page`). The system menu
+  holds Full screen (where the browser has it) and Add a file, a cart's menu
+  Download and, on a page a console serves, Play on the console; Settings'
+  Carts row says where the page keeps them; an import's report, a lost link
+  and a sign-in wait are the console's cards and notices. A row ASKS and the
+  frame carries the ask to the page (`ask`, the worker's `{t:"ask"}`); a
+  browser grants full screen and its file chooser only inside a user's
+  gesture, so the page does those while the tap that chose the row is
+  still active, else arms them for the next pointerup or keydown and the
+  console says to tap. What stays HTML is the loader's progress, the
+  pairing card before the console boots and a crash's text.
+- **An iPhone's full screen is the page saved to its Home Screen** (owner,
+  2026-11-25/26): its Safari has no element full screen, and where an
+  iPhone's or an iPad's browser has one it keeps its domain strip and Close
+  over the page's top, so there, and wherever the browser has none, the
+  system menu offers Add to Home Screen, whose card has the steps, beside
+  any Full screen, until the page runs as the app (`navigator.standalone`,
+  `display-mode`), which shows neither. That strip is why the page's own
+  controls keep out of the top corners (the burger and the keyboard summon
+  sit at the bottom of a landscape phone's margins) and why an iPhone's
+  element full screen takes a 50-pixel top inset (`html.iosfs`). The manifest and Moy's icons are `tools/web_app.py`'s,
+  written beside the page by both builds and named in the webhost's ASSETS
+  table, so a board serves them too; the page's head carries iOS's tags and
+  `viewport-fit=cover`, and its layout keeps out of the safe-area insets
+  (`room()` reads them back from the body's padding). No service worker:
+  iOS makes a standalone app of a plain-http page on the LAN without one.
+  What bites: the app's storage is not Safari's, so it pairs with a board
+  once more, by the password, because a code scanned with the camera
+  opens Safari, not the app; and a board's page saved at a number breaks
+  when its lease moves, so the card says to save it from the board's
+  .local name. The page never zooms: no pinch, no double tap, and the play
+  surfaces take every touch (no selection or callout).
 - **The emscripten is PINNED: `EMSDK_VERSION` in build.sh, held by
   `tools/emsdk_tree.sh` on every full build** (a tree at the pin is a silent
   no-op, another version is moved to it, one that cannot be had fails the
@@ -85,12 +164,28 @@ nor those docs will warn you about:
   made two machines' bundles differ. The pin is the version moy-spec's preflight builds
   its player in; bump the two together. A move shares its emsdk with every
   worktree (`tools/worktree.py` links it).
-- **`worker.js` STATICALLY imports `moy_store.mjs`**, so it must be in
-  the webhost's ASSETS table (`native/moy_net/moy_webhost.c`): a board that
-  does not serve it serves a console that cannot boot.
-- **TWO WEB MODES, TOTAL, NO CROSSOVER.** Where a page is SERVED from decides
-  where its carts live — a board-served page edits the BOARD's store, a page on
-  a static host keeps them in the browser. **The mode is decided ONCE at boot,
+- **`worker.js` imports `micropython.mjs` and `moy_store.mjs` BY NAME**:
+  from the loader's Blob URLs (init's `assets`, the wasm's URL too) where a
+  loader booted the page, else beside itself, and it resolves its own
+  requests against the page's address (init's `base`), because a Blob URL
+  resolves no relative name. Both must be in the webhost's ASSETS table
+  (`native/moy_net/moy_webhost.c`), which is also what the pack holds: a
+  board that does not serve one serves a console that cannot boot.
+- **THE LINK between the windows** (`docs/web_console_online_2026-11.md`
+  §5): My consoles (`site/os/`, os.moybyte.com, built by
+  `tools/os_site.py`) opens a board's origin in a window and hands its
+  loader the pack by `postMessage`. What bites: the loader's listener dies
+  with `document.open`, so `page_tail.js` takes it over from
+  `window.moyLink`; the board's end hears only its OPENER at a MIRROR's
+  origin, so a site that speaks the link must be one of the build's
+  mirrors (serve.py `--loader --mirror`); a `Cross-Origin-Opener-Policy` on
+  either page takes the opener, and the link with it; and the site runs no
+  console, so it is in neither web mode. `tests/test_web_link_e2e.py`
+  drives both ends across two origins.
+- **TWO WEB MODES, TOTAL, NO CROSSOVER.** The ORIGIN a page runs under,
+  never the host its bytes came from, says where its carts live — a page on a
+  board's origin edits the BOARD's store (the loader's too, whatever source
+  its pack came from), a page on a static host keeps them in the browser. **The mode is decided ONCE at boot,
   BEFORE the VFS is seeded, because it decides what the VFS is seeded FROM.**
   `GET /sync` is the marker a board serves, and a GET miss falls through to an
   EMPTY-batch POST — because a board running firmware older than that marker
@@ -107,9 +202,12 @@ nor those docs will warn you about:
   exports to a list that only shrinks, every string it holds to a filed word
   (no file, folder or suffix) and its patterns to the channel's one (the
   audit: `docs/moycore_direction.md` §3).
-- **The substrate is OPFS, not IndexedDB**: the ops ARE file writes at paths, so a
-  cart folder stays a cart folder. No OPFS (private window, blocked site data,
-  `file://`) runs in memory and **the page says so**; a quota failure requeues, and
+- **The substrate is OPFS's shape**: the ops ARE file writes at paths, so a
+  cart folder stays a cart folder. OPFS is a secure context's, so a page on
+  plain http (a dev server on the LAN) keeps the same folders in IndexedDB
+  through OPFS's calls (`moy_store.idbNav`, `pageNav`); a page with neither
+  (blocked site data, `file://`) runs in memory and **the page says so**,
+  once, as a notice that times out; a quota failure requeues, and
   after three gives up ONCE and says that too. A returning browser's shelf is
   OPFS's, never the bundle's -- except the bundle's SYSTEM carts, which reach
   it as a board's built-ins reach its SD (#47), decided in the VM
@@ -120,9 +218,12 @@ nor those docs will warn you about:
   before a system cart shipped would ever see it; without the second, an app
   kept from an older console runs its old manifest on the new one (Notes'
   `files:docs` after the folders took their names: no `files`, a NameError).
-- **A channel's site keeps its own storage.** The stable site (`/moybyte/`)
-  and the dev site (`/moybyte/dev/`, both from `.github/workflows/pages.yml`)
-  share the origin moybyte-org.github.io, so they share its OPFS.
+- **A channel's site keeps its own storage.** The stable site (`/`) and the
+  dev site (`/dev/`, both from `.github/workflows/pages.yml`) share the
+  origin os.moybyte.com, so they share its OPFS. So does My consoles
+  (`/console/`), which runs no console and touches none of it: its storage
+  is its own names (`moy.consoles`, the `moy-packs` and `moy-app-*`
+  caches) and a service worker scoped to `/console/`.
   `site/build.py --channel dev` stamps page_tail.js's `MOY_CHANNEL` into the
   dev player, and the worker opens every store through `moy_store.channelNav`,
   which roots it under `channel-dev/`, so a dev store format never touches the
@@ -130,7 +231,7 @@ nor those docs will warn you about:
   `navigator` (`tests/test_site_channel.py` holds the call sites), and a player
   the build cannot stamp is not published at all.
 - **What an embedding page can ask of the console, all read at boot and absent
-  from a plain visit** (the project site's hero passes the first three):
+  from a plain visit** (the project site's hero passes them):
   `?scheme=dark|light` (else the browser's `prefers-color-scheme`) is the
   theme VARIANT of a first run, handed to `console.wire_workstation_core(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
@@ -139,8 +240,11 @@ nor those docs will warn you about:
   (`web_boot.start_edit`, without the First Steps badge) from whatever the
   browser's store holds, so a visitor's edits are kept, and on the desk as a
   window unless this browser left it full screen; `&play=1` presses its Play,
-  which on the desk runs the cart in the Editor's Game pane (the site's
-  Desktop tab passes it, its Handheld tab does not). The framed player posts
+  which on the desk runs the cart in the Editor's Game pane; `&only=desk`
+  applies them only where the console lands on the desk, so in console mode
+  (a phone) the visit lands on the home (the site's one embedded console
+  passes all four and lays itself out from its frame, the desk's aspect on
+  a wide page and the handheld's 4:3 on a phone, with no tiers to pick). The framed player posts
   `{moyChrome}` and, at its first painted frame, `{moyLive}`.
   `tests/test_web_first_run_e2e.py` drives them. The hero's two stills (Night,
   Day) are CAPTURED by `site/build.py` from the player it ships, through
@@ -156,8 +260,9 @@ nor those docs will warn you about:
   byte-identical to what it always was.
 - **THE SIGN-IN GATES EVERYTHING** (owner call), reversing the earlier
   read-half-open design: handing any device on the WiFi a child's whole cart
-  store for the asking was the thing being fixed. Only the boot assets and `GET
-  /sync` are open, by necessity. Since 2026-11-07 the gate is a paired
+  store for the asking was the thing being fixed. Only the boot assets, `GET
+  /sync` and, on a board with the live socket, its probe and upgrade are
+  open, by necessity. Since 2026-11-07 the gate is a paired
   browser's device key and a sealed session (`docs/os_2026-11/system.md` §3,
   the protocol `native/moy_net/moy_seal.h`): a request names its session and
   sequence number on the query, so the request parser (`moy_http_parse`) keeps
@@ -182,7 +287,8 @@ nor those docs will warn you about:
   because a torn `system/settings` boots the console on its defaults. **On a
   board the root is the VM's, never the C's**: the page seeds from `GET
   /console.json` and pushes `{"v": 2, "root": "system"}` batches, which the C
-  parks (its seal checked) for `moy_webhost.ConsoleSystem`; the board is of record
+  parks (its seal checked) for `moy_webhost.ConsoleSystem` (a Zero's
+  `StoreSystem` keeps them and applies nothing); the board is of record
   and takes a page's change KEY BY KEY (`moy_sync.SYSTEM_KEYS`: an unknown key
   is LOCAL, so the consent records are never taken; the update channel is
   never sent and never taken, and the badges row crosses whole, the later
@@ -197,36 +303,61 @@ nor those docs will warn you about:
   bites is that `Root.site` is False, so the worker's `initStore` and
   `web_boot._build_watchers` both skip it in site mode, where the keeper owns
   OPFS `apps/`.
-- **Get Carts installs in a page that keeps its own carts (#124), and in no
-  other; a page a board with no screen serves ASKS that board.**
-  In site mode `carts_link.py` gives the console the page's fetch
-  (`ws.cart_net`), an OPFS keeper (`ws.cart_keep`) and the page's file picker
-  (`ws.cart_pick`); a board-served page gets `ws.cart_home` instead and the app
-  says the board gets its own carts -- the two-writer rule again, and the sync
-  wire could not carry a module anyway. A Zero's page also gets `ws.cart_board`
-  (`carts_link.BoardCarts`, which boot binds when the worker's probe of the
-  sealed `/official` answered, `web_boot.official_enable`): Get Carts lists the
-  carts of the board's indexes (its `system/sources`, else moybyte-org/carts,
-  and its own release's) and a licence, Get or Remove asks the board
-  (`runtime/carts/web_addon.py`'s `OfficialCarts`, a slice per poll like
-  `/update`), which fetches and writes its own store, the page answering the
-  install prompt over the manifest the board checked; once
-  it has, the worker pulls the board's carts again and replaces the page's
-  copy of that one folder in one turn of its thread, and the watcher adopts
-  it, so nothing the board wrote travels back as an edit. A board with glass
-  answers no `/official`: its own Get Carts installs. What bites:
+- **Get Carts installs in a page that keeps its own carts (#124); a page a
+  board serves ASKS that board, which installs into its own store (owner,
+  2026-11-24).** In site mode `carts_link.py` gives the console the page's
+  fetch (`ws.cart_net`), an OPFS keeper (`ws.cart_keep`) and the page's file
+  picker (`ws.cart_pick`). A board-served page gets `ws.cart_home`, and
+  `ws.cart_board` (`carts_link.BoardCarts`) where the worker's probe of the
+  sealed `/official` answered (`web_boot.official_enable`) -- keyed on that
+  answer, never on the board's kind: every board's webhost answers it (a
+  Zero's `zero_host.make_official`, a console's
+  `moy_webhost.console_official`, both `runtime/carts/web_addon.py`'s
+  `OfficialCarts`), and the console's glass is parked while its web console
+  serves, so the board is its store's one writer. Get Carts lists the carts
+  of the board's indexes (its `system/sources`, else moybyte-org/carts, and
+  its own release's): the board names them and the page fetches and reads
+  each by the VM's rules (`carts_link.BoardCheck`): its release's from the
+  mirror os.moybyte.com keeps of it (`cart_index.index_mirror`), checked
+  with the keys the board names, and the board lists one the page cannot
+  read or check. A licence, Get or Remove asks the board (a slice per poll
+  like `/update`), which reads the one entry as its index streams
+  (`cart_index.EntryRead`, so no index is ever whole in a board's heap) and
+  fetches and writes its own store,
+  the page answering the install prompt over the manifest the board
+  checked; once it has, the worker pulls the board's carts again and
+  replaces the page's copy of that one folder in one turn of its thread,
+  and the watcher adopts it, so nothing the board wrote travels back as an
+  edit. Only a board that answers no `/official` (an older image) leaves the
+  page saying the board gets its own carts. A console's on-screen Get Carts
+  installs as it always has. What bites:
   - **Nothing may wait for the network inside a step.** The VM has no
     ASYNCIFY and the worker delivers bytes only between frames, so every fetch
     is a `cart_index` job that gives the frame back; a Python loop waiting for
     `ready` is a hung tab. A body goes into a spool file in the VFS -- the
     page's memory -- and never through the 16 MB heap.
-  - **A page cannot read a release download or Debian's archive** (neither
-    sends a CORS header). It reads an asset's `mirror`, and an external
-    file's, on the carts repository's Pages site first (moy-spec's
-    cartindex.py). An external file it can read from neither is the player's
-    own copy, chosen through a REAL page control (the card under the canvas):
-    a browser opens its file dialog only from a click on one, never from a tap
-    the console relays a frame later.
+  - **A page cannot read a GitHub release download or Debian's archive**
+    (neither sends a CORS header). It reads an asset's `mirror`, and an
+    external file's, beside its carts repository's index first
+    (moybyte-org/carts' scripts/make_index.py names them; that shelf is
+    served at os.moybyte.com/carts/, copied in by `tools/site_local.sh`),
+    and a firmware release's `carts-<board>.json` where the site keeps it
+    with the official carts' files beside it (`tools/pack_store.py`), which
+    is the release's only when its signature verifies. The firmware release
+    itself (os.moybyte.com/releases/, `.claude/rules/ota.md`) sends CORS
+    and answers ranges, so the copy is a static one of what a page could
+    read there.
+  - **The site's player lists its channel's release** (owner, 2026-11-25):
+    its `indexes.json` (site/build.py) names the mirrored P4 index of
+    firmware-latest on `/` and of firmware-beta on `/dev/` as `own`, and the
+    page takes it as the release's, its official carts listed and installed
+    from the mirror, only when its signature verifies under the release keys
+    the bundle bakes in (`release_keys`, `tools/ota_sign.py keys-module`,
+    the keys every board trusts) -- never for the address it was read from. An external file it can read from neither is the player's
+    own copy, chosen in the browser's file chooser, which a browser opens
+    only inside a user's gesture: the page opens it at once while the tap
+    that asked is still active (`navigator.userActivation`), else at the
+    player's next tap or key (page_core.html, THE ASKS).
   - **The sweep cannot persist an install**: the wire carries text and covers,
     never a module or a WAD. The keeper writes the folder and the record into
     OPFS behind one marker file (`moy_store.commitInstall`), boot rolls an
@@ -235,8 +366,9 @@ nor those docs will warn you about:
     shipping it. `store_test.mjs` interrupts an update at every change it
     makes.
   - **The shelves are the serving host's**: an `indexes.json` beside the page
-    replaces the defaults, read once at boot and written as the console's
-    `system/sources`.
+    is read once at boot; its `indexes` replace the defaults, written as the
+    console's `system/sources`, and its `own` names the release index
+    (`ws.cart_own`, web_boot.site_sources).
   - **A page keeps no compiled module**, so a release asset is read by RANGE
     (`ranges` on the page's transport, `cart_unpack._Ranged`): the zip's
     directory, then the runs of members it keeps -- a cart's modules are most
@@ -303,8 +435,7 @@ nor those docs will warn you about:
     the step leaves the frame's samples as four numbers at `pcm_addr()`
     (`web_boot._PCM`) and returns "" unless it painted, the pull and the
     media face's feed reuse their buffers, and the page's reader finds a
-    segment's growth by reading it, not by a stat. The browser's VM boxes
-    every float, which a board's does not. `?meter=1` counts the heap's
+    segment's growth by reading it, not by a stat. `?meter=1` counts the heap's
     allocation each frame (`__moyState().alloc`), and
     `tests/test_web_audio_stream_e2e.py` holds a station's frames and the
     loop around them to a stated bound.
@@ -341,6 +472,18 @@ nor those docs will warn you about:
   the unsynced-work warning, because board mode keeps no local store. First
   reason wins, so an update nobody needs warning about cannot later be
   re-reported as a loss.
+- **A page a Zero serves manages that board's Wi-Fi** (2026-11-25): its
+  `ws.wifi` is the board's (`wifi_link.BoardWifi` over the sealed `/wifi`,
+  `device/zero_wifi.py`), probed before boot, so the bar, the Settings row and
+  the one Wi-Fi panel are the board's; anywhere else the page has none (#324).
+  What bites: a join MOVES the board off the network the page reaches it
+  over, so Settings asks first (`switch_says`), and from the board's answer
+  the worker holds the sync's give-up through the board's two windows
+  (worker.js, `wifiMove`); the board found again settles it, and silence to
+  the end is a move that worked, said as EXPECTED with an Open to
+  `<name>.local`, never as a loss. A cart is never handed this station
+  (`CARTS`). `serve.py --wifi` is the twin, and
+  `tests/test_web_zero_wifi_e2e.py` drives it.
 - **The console's HTTP server is the kernel's** (`native/moy_net/moy_webhost.c`
   over `moy_http.c` and `moy_net_port.c`): a non-blocking listener polled at the
   frame tail with no Python, one-shot serving, the bundle, the pulls and the
@@ -362,6 +505,44 @@ nor those docs will warn you about:
   events → InputState/Pointer, which the sync RPC speaks). The recording-tier
   surface machinery in `wm_windowed` and the kernel's surface table were
   deleted on 2026-10-27 (`docs/surface_model_v1.md` §16).
+- **The live socket is a Zero's page's, and the worker's to move** (#256,
+  `native/moy_net/moy_live.h`): one sealed WebSocket to `GET /live` (seal
+  slot 1; seq 0 on a socket that signed in on itself), multiplexed by its frames' first byte, served
+  on the board's own task. Its terminal channel ('t') is the page's
+  Terminal (`native/moy_tty/moy_tty_live.c`): a Zero serves no `GET /term`,
+  which the consoles' pages keep (seal slot 0). Its request channel
+  (`moy_live.c`, THE REQUESTS) carries the page's sealed requests, the
+  pulls, syncs, songs and probes, to the webhost's own routes and answers
+  them there: each request is sealed as a sealed route's inside the
+  socket's seal, so the board serves the page ONE connection (an https page
+  holds one TLS connection's RAM, the reason: owner, 2026-11-26). The
+  sign-in rides it too (`moy_live.c`, THE SIGN-IN): a page with no session
+  opens the socket in the clear, signs in on it, and seals it under the
+  session that made, and nothing else is served before. Such a board
+  refuses `POST /auth` and every sealed route over HTTP (410); its HTTP is
+  the bundle, the marker, the open probe and the upgrade, and the setup
+  form's host. `worker.js`'s `boardFetch` and `authPost` are the one
+  wrapper: the socket where the probe names `req`, HTTP on a board without
+  the socket (the consoles). Its control channel's hints
+  (`moy_live.c`, THE HINTS) say when what the page reads from those routes
+  changed (the store, `/wifi`, `/update`, `/official`), and while the socket
+  is open the worker asks them on a hint, never on its clocks. Its first channel relays the board's ESP-NOW, so
+  the page's link (`moy_link_web.c`, the kernel's Match over it) plays a
+  console's match, a Python cart's as a Lua one's: the wasm computes floats
+  as the boards' do (REPR_C over 32-bit words, single precision,
+  `variant/mpconfigvariant.h`), which the lockstep contract requires
+  (`docs/netplay_v1.md` §5). So a count, an address or a time the page and
+  the VM exchange rides an integer, never a float, which keeps 22 bits:
+  `web_boot._PCM` is 64-bit integers, and `time.time()` is whole seconds
+  as on a board. Its device channel ('d') relays the board's device APIs
+  that have a relay list (`native/moy_kernel/moy_dev_kinds.h`, THE RELAY;
+  lora): the probe names them, and the page's handles of them are remote
+  rows of its handle table (`moy_dev_web.c`) that never wait on the socket,
+  served on the board under the page session's own process, which its end
+  sweeps. A Python program holds faces, not handles, so a relayed device is
+  absent to it (`app_perms._why_absent`). The worker moves its bytes between
+  frames (`liveStep`, `web_boot.live_*`), never inside a step, and reopens a
+  dropped socket itself; a console board builds no bridge and 404s the probe.
 - **WASM MODE IS A SWITCH, NOT A SESSION** (owner call): no heartbeat, no presence
   detection, no timeout. While WEB CONSOLE is ON the glass PARKS on a connection
   screen — which is how the two-writer collision is **designed out rather than
@@ -406,8 +587,12 @@ nor those docs will warn you about:
   forgotten here. `ports/celeste.moy` is gitignored on BOTH repos (CC BY-NC-SA)
   — never commit or ship it.
 - **The BROWSER imports p8 carts too (#194), by running those same files, and
-  the imported cart RUNS.** A dropped `.p8`/`.p8.png` is converted in the wasm
-  VM: `build.sh` stages `tools/p8_import.py`, `tools/p8_lua_port.py` (both
+  the imported cart RUNS.** A dropped or chosen `.p8`/`.p8.png` is converted
+  in a wasm VM of its own, a second worker that ends with the cart
+  (`worker.js`, THE CONVERTER: a conversion takes an iPhone minutes), while the
+  console goes on drawing and its notice says the stage; then the console's
+  card shows the compatibility report, its Open playing the cart
+  (`page_link.py`'s `offer`): `build.sh` stages `tools/p8_import.py`, `tools/p8_lua_port.py` (both
   hash-pinned) and `tools/p8_writer.py` into the frozen set, plus `shims/zlib.py`,
   four lines over MicroPython's `deflate`. **The browser could skip the inflate
   entirely** (`createImageBitmap` + `getImageData`, then read the low bits in JS)
@@ -431,7 +616,7 @@ nor those docs will warn you about:
   injected from out here**. `tests/test_p8_micropython.py` is the lane that found
   them and `tests/test_p8_import_vendor.py` scans a re-vendored file for the six
   statically. **Memory is the other tier fact**: a real BBS cart needs several
-  times the fixture's MicroPython heap to import; the browser gives the VM 16MB,
+  times the fixture's MicroPython heap to import; the browser gives the converter's VM 16MB to start,
   and that import is the bar a device leg has to clear.
 - **Trust zepto8 for p8 semantics, not the wiki**: the pattern-length rule is the
   first non-looping channel, and all-looping means the SLOWEST channel — the
@@ -450,14 +635,21 @@ nor those docs will warn you about:
   by a depth that did not count them, drained a live stream faster than real
   time until the decoder starved (the owner's stutter on the P4-served desk,
   2026-11-10). The pull tops the sink's depth up by COUNT (`_RunnerPump`:
-  samples sent against the sink's `played`); a dry sink plays silence and
+  samples sent against the sink's `played`), a station or a song deeper
+  than a game's sounds (`_AUDIO_MEDIA_TARGET`, from its first chunk): the
+  frames that start one are the console's heaviest, and a slow machine
+  outlasted the game's depth over them; a dry sink plays silence and
   counts it (`__moyState().sink`: `under`, `dry`, `gap`, `dup`, `over`),
   and its longest wait between chunks (`lull`) stands beside the worker
-  loop's longest frame, step, collect, send and count (`__moyState().loop`),
-  each with the play time it ended at, so an underrun names the side that
-  stalled; `tests/test_web_audio_stream_e2e.py` plays a live station a
-  minute on both sinks. The loop's own collect waits for a stream to end
-  (`worker.js`, IDLE_QUIET_FRAMES): what a playing frame allocates the VM's
-  threshold collects, and a pause the worker added would come out of the
-  sink's lead.
+  loop's longest frame, step, collect, sweep, send and count
+  (`__moyState().loop`), each with the play time it ended at, so an
+  underrun names the side that stalled; `tests/test_web_audio_stream_e2e.py`
+  plays a live station a minute on both sinks. The loop's own collect waits
+  for a stream to end (`worker.js`, IDLE_QUIET_FRAMES): what a playing frame
+  allocates the VM's threshold collects, and a pause the worker added would
+  come out of the sink's lead. Two URL flags take it apart on a phone, where
+  there is no console to read: `?audio=0` makes no context (no sink, no
+  samples sent), and `?hud=1` shows the HUD from the load (the page's rate,
+  the worker's step report, the sink, http or https, and the page sink's
+  calls a second and cost).
 

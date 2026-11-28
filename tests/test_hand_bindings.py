@@ -35,6 +35,8 @@ HAND_WRITTEN = {
     "moy_play": "object types (Tick, Match) and the Player's per-frame rows, "
                 "the hot path the generator leaves by hand",
     "moy_sh": "object types (Screen, Job, Face) over the C shell's state",
+    "moy_uitree": "an object type (Engine) over the UI engine's store; its frame takes "
+                  "the toolkit's context and sink from moy_ui's C",
     "moy_ui": "the toolkit's engine rows, buffer-heavy and on the frame path; "
               "its engine verbs are generated (`api`, tools/gen_os/ui.py)",
     "moy_guard": "runs a Python callback under the scheduler's slice and stops it "
@@ -62,6 +64,8 @@ HAND_WRITTEN = {
                "only",
     "moy_web": "answers the baked console's assets as memoryviews over the "
                "image; board only",
+    "moy_improv": "Improv's frames off the USB-Serial/JTAG console's ISR, a ring "
+                  "the receive path fills; board only (MOY_IMPROV)",
     "moy_prof": "starts a timer ISR's sampler and answers its tables; board only; "
                 "every name is a `hand` row of its face",
     # -- devices and streams, not yet converted -------------------------------
@@ -88,11 +92,14 @@ HAND_WRITTEN = {
                "converted",
     "moy_tty": "two rows over moy_tty.h; board only; not yet converted",
     "moy_usbdisk": "three rows over moy_usbdisk.h; board only; not yet converted",
+    "moy_lcd": "the S3 handhelds' SPI panel driver (the T-Deck's, the CoreS3's): "
+               "ESP-IDF calls over pixel buffers; board only",
     # -- a board's own driver, outside native/ --------------------------------
     "moy_axs": "the Guition S3's panel and touch driver, in its board dir with "
                "no face.json: ESP-IDF calls over pixel buffers",
-    "moy_lcd": "the T-Deck's panel driver, in its board dir with no face.json: "
-               "ESP-IDF calls over pixel buffers",
+    "moy_cores3": "the CoreS3 SE's own chips (power manager, IO expander, clock, "
+                  "LED bar), in its board dir with no face.json: I2C register "
+                  "sequences",
 }
 
 REG = re.compile(r"^\s*MP_REGISTER_MODULE\(MP_QSTR_(\w+),", re.M)

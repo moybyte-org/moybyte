@@ -13,7 +13,7 @@
 """Drive an attached board by name: the on-glass loop, one command per step.
 
     tools/board.py ports                        which port is which board, who holds it
-    tools/board.py tdeck port                   its port, for MOYBYTE_TDECK_PORT=... (opens nothing)
+    tools/board.py tdeck port                   its port, for MOYBYTE_GLASS_PORT=... (opens nothing)
     tools/board.py tdeck state                  what the console is doing (--json: all of it)
     tools/board.py p4 py "ws.screen" "len(ws.carts.all)"
     tools/board.py tdeck run "Brick Siege"      start a cart; it stays running
@@ -49,7 +49,7 @@
                                                 the last fresh run
                                                 (tools/perf_pass.py)
 
-The board is its `[board] ota` id (p4, tdeck, guition_s3, guition_p4,
+The board is its `[board] ota` id (p4, tdeck, guition_s3, guition_p4, elecrow_p4,
 xiao_zero), the same name `--board` takes everywhere else. Everything goes
 through `tools/p4_autotest.py`'s `P4Board`, which opens each port with the
 line state its board.toml `[serial]` block declares.
@@ -100,6 +100,7 @@ if (__name__ == "__main__" and os.path.exists(os.path.join(_VENV, "bin", "python
              [os.path.join(_VENV, "bin", "python"), os.path.abspath(__file__)]
              + sys.argv[1:])
 
+import board_session                                               # noqa: E402
 import p4_autotest as pa                                           # noqa: E402
 from p4_autotest import P4Board                                    # noqa: E402
 
@@ -895,11 +896,42 @@ def esptool_reset(name, dirs, port):
         raise BoardError("esptool could not reach %s on %s" % (name, port))
 
 
+# A Zero has no dev channel to answer `state`: its boot is over at the line its
+# store host prints once it serves, on a network (device/zero_host.py) or from
+# its setup access point (device/zero_setup.py).
+ZERO_UP = ("ZERO serving ", "ZERO SETUP  join ")
+
+
+def wait_for_zero(name, dirs, port, timeout=WAIT_S, b=None):
+    """Read a just-reset Zero's log until its boot is over, on `b` when the
+    reset was sent through it; returns that line."""
+    end = time.time() + timeout
+    seen = []
+    own = b is None
+    b = P4Board(port, board_dir=dirs[name]) if own else b
+    try:
+        while time.time() < end:
+            for line in b.drain(0.5):
+                seen.append(line)
+                if any(n in line for n in ZERO_UP):
+                    print("%s is up on %s: %s" % (name, port, line.strip()))
+                    return line
+    finally:
+        if own:
+            b.close()
+    raise BoardError("%s did not end its boot within %.0fs (its last line: %s)"
+                     % (name, timeout, seen[-1].strip() if seen else "none"))
+
+
 def cmd_reboot(name, dirs, a):
     port = stable(a.port or resolve(name, dirs)[0])
     if not a.force:
         refuse_if_held(port)
     decl = pa.declared_serial(dirs[name])
+    if not is_console(dirs[name]) and not a.soft:
+        esptool_reset(name, dirs, port)
+        wait_for_zero(name, dirs, port, a.timeout)
+        return 0
     if a.soft:
         # Ctrl-C to reach >>>, then Ctrl-D: a soft reset re-runs main.py without
         # re-enumerating USB. Sent before >>> appears, the Ctrl-D is swallowed.
@@ -908,6 +940,9 @@ def cmd_reboot(name, dirs, a):
             b.ser.write(b"\r\x03")
             b.wait_line(">>>", timeout=3.0)
             b.ser.write(b"\x04")
+            if not is_console(dirs[name]):
+                wait_for_zero(name, dirs, port, a.timeout, b=b)
+                return 0
             b.drain(1.0)
         finally:
             b.close()
@@ -1203,67 +1238,80 @@ def main(argv=None):
         if a.verb is None:
             raise BoardError("which verb? `tools/board.py %s -h` lists them"
                              % a.board)
-        if a.verb == "push":
-            port = a.port or resolve(a.board, dirs)[0]
-            if not a.force:
-                refuse_if_held(port)
-            import push_cart
-            argv2 = [a.cart, "--board", a.board, "--port", port]
-            for f in a.only or ():
-                argv2 += ["--only", f]
-            if a.dest:
-                argv2 += ["--dest", a.dest]
-            if a.no_rescan:
-                argv2.append("--no-rescan")
-            return push_cart.main(argv2)
-        if a.verb == "addon":
-            port = a.port or resolve(a.board, dirs)[0]
-            if not a.force:
-                refuse_if_held(port)
-            import push_cart
-            import tempfile
-            with tempfile.TemporaryDirectory() as tmp:
-                import board_flash
-                folder = board_flash.addon_folder(dirs[a.board], tmp)
-                print("pushing %s" % os.path.basename(folder))
-                return push_cart.main([folder, "--board", a.board, "--port", port])
-        if a.verb == "refresh-wasm":
-            port = a.port or resolve(a.board, dirs)[0]
-            if not a.force:
-                refuse_if_held(port)
-            import refresh_wasm
-            paths = a.paths or list(refresh_wasm.DEFAULT_PATHS)
-            done, total = refresh_wasm.refresh(a.board, port, paths,
-                                               verbose=a.verbose)
-            return 0 if done == total else 1
         if a.verb == "port":
             port = stable(a.port or resolve(a.board, dirs)[0])
             held = holders(port)
             print(port)
             for pid, cmd in held:
                 print("held by pid %d: %s" % (pid, cmd[:110]), file=sys.stderr)
-            return 1 if held else 0
-        if a.verb == "flash":
-            return cmd_flash(a.board, dirs, a)
-        if a.verb == "reboot":
-            return cmd_reboot(a.board, dirs, a)
-        if a.verb == "wait":
-            wait_for_desk(a.board, dirs, a.port, a.timeout)
-            return 0
-        if not is_console(dirs[a.board]):
-            raise BoardError("%s has no dev channel: `ports`, `flash` and "
-                             "`reboot` are what apply" % a.board)
-        if a.verb == "c6":
-            return cmd_c6(a.board, dirs, a)
-        b = attach(a.board, dirs, a.port, a.force,
-                   log=(lambda s: print("  | " + s)) if a.verbose else None)
+            session = board_session.holder(a.board)
+            if session is not None:
+                print("in a session: %s" % board_session.describe(session),
+                      file=sys.stderr)
+            return 1 if held or session is not None else 0
         try:
-            return ON_THE_CONSOLE[a.verb](b, a)
-        finally:
-            b.close()
+            with board_session.take(a.board):
+                return run_verb(a, dirs)
+        except board_session.BoardSessionHeld as exc:
+            raise BoardError(str(exc)) from None
     except BoardError as exc:
         print(exc, file=sys.stderr)
         return 2
+
+
+def run_verb(a, dirs):
+    """One verb on `a.board`, inside the board's session."""
+    if a.verb == "push":
+        port = a.port or resolve(a.board, dirs)[0]
+        if not a.force:
+            refuse_if_held(port)
+        import push_cart
+        argv2 = [a.cart, "--board", a.board, "--port", port]
+        for f in a.only or ():
+            argv2 += ["--only", f]
+        if a.dest:
+            argv2 += ["--dest", a.dest]
+        if a.no_rescan:
+            argv2.append("--no-rescan")
+        return push_cart.main(argv2)
+    if a.verb == "addon":
+        port = a.port or resolve(a.board, dirs)[0]
+        if not a.force:
+            refuse_if_held(port)
+        import push_cart
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            import board_flash
+            folder = board_flash.addon_folder(dirs[a.board], tmp)
+            print("pushing %s" % os.path.basename(folder))
+            return push_cart.main([folder, "--board", a.board, "--port", port])
+    if a.verb == "refresh-wasm":
+        port = a.port or resolve(a.board, dirs)[0]
+        if not a.force:
+            refuse_if_held(port)
+        import refresh_wasm
+        paths = a.paths or list(refresh_wasm.DEFAULT_PATHS)
+        done, total = refresh_wasm.refresh(a.board, port, paths,
+                                           verbose=a.verbose)
+        return 0 if done == total else 1
+    if a.verb == "flash":
+        return cmd_flash(a.board, dirs, a)
+    if a.verb == "reboot":
+        return cmd_reboot(a.board, dirs, a)
+    if a.verb == "wait":
+        wait_for_desk(a.board, dirs, a.port, a.timeout)
+        return 0
+    if not is_console(dirs[a.board]):
+        raise BoardError("%s has no dev channel: `ports`, `flash` and "
+                         "`reboot` are what apply" % a.board)
+    if a.verb == "c6":
+        return cmd_c6(a.board, dirs, a)
+    b = attach(a.board, dirs, a.port, a.force,
+               log=(lambda s: print("  | " + s)) if a.verbose else None)
+    try:
+        return ON_THE_CONSOLE[a.verb](b, a)
+    finally:
+        b.close()
 
 
 if __name__ == "__main__":

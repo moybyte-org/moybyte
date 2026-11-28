@@ -126,6 +126,8 @@ moybyte_patch_slice_store
 # FatFS's long-name buffer on the calling task's stack, which the re-entrant
 # oofatfs needs (mpconfigboard.h, tools/patch_fatfs_lfn.py).
 moybyte_patch_fatfs_lfn
+# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
+moybyte_patch_fatfs_close
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -136,6 +138,9 @@ moybyte_patch_map_load
 # whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
 # P4 profile behind it.
 moybyte_patch_thread_state_tls
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: in internal .bss, where lwIP's other blocks are.
+moybyte_patch_lwip_pcb_pool
 
 # 2f) A 4 KB stdin ring, in TCM, and a UART RX ISR that wakes the reader: this
 #     board's serial is the CH343's UART, with no flow control, and the stock
@@ -149,6 +154,9 @@ moybyte_patch_stdin_ring
 # (tools/patch_pwm_ledc_book.py).
 moybyte_patch_pwm_ledc_book
 
+# DECLINED moybyte_patch_usj_improv -- Improv's frames off the USB-Serial/JTAG
+# console: a console with a screen sets its Wi-Fi on glass
+# (docs/web_console_online_2026-11.md §7).
 # DECLINED moybyte_patch_usj_rx_init -- the USB-Serial/JTAG console's start.
 # This board's console is the CH343's UART, whose ISR is installed with the
 # port and takes every byte as it arrives.
@@ -197,6 +205,8 @@ moybyte_patch_tinyusb_msc_psram
 # ---------------------------------------------------------------------------
 moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
+moybyte_stage_uitree_pages
+moybyte_stage_uitree_lua
 
 #    carts_data.py is built from system_carts/ so the seed + embedded-fallback
 #    carts can never drift from the host source of truth. PACKED (2026-08-30):

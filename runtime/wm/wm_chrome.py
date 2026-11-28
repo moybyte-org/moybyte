@@ -9,7 +9,7 @@
 #   WindowChrome._cast_onto            the shadows a window behind takes
 #   WindowChrome._strip_button_hit     the strip's and the corner's fat-finger hit
 #   WindowChrome._grip_hit_rect        the resize grip's touch target
-#   WindowChrome._chip_rects           the taskbar chips in the bar
+#   WindowChrome.chip_rects           the taskbar chips in the bar
 #   WindowChrome._draw_taskbar_chips   the desk bar's window chips
 """The windowed WM's CHROME: the per-window title strip (title + min/max/X),
 border, drop shadow and resize grip, the fat-finger resolution of the strip
@@ -22,9 +22,10 @@ own.
 from chrome import NAMES, MIN_TAP_MM   # not palette: chrome is the device-safe home
 import layout_base as _layout_base
 import ui_draw as _ui_draw
-from bar_layer import glyph as _bar_glyph
 import iconsets as _iconsets
 from wm_parts import _set_rect
+import wm_strip as _strip
+import wm_strip_ui as _strip_ui
 
 # The frame itself (ring, strip, title, buttons, shadow) is the theme's frame
 # style, drawn in C (ui.frame); the letterbox bezel keeps the shadow's black.
@@ -51,7 +52,7 @@ _SEP_DOT, _SEP_ASCII = " \u00b7 ", " - "
 _SEPS = (_SEP_DOT, _SEP_ASCII)
 _PLAY = "Play"
 
-# The title icon of a window no app cart draws (`_win_icon`).
+# The glyph of a window whose icon the icon set lacks (`_strip_icon`).
 _ICON_GLYPHS = {"menu": "code", "projects": "projects", "settings": "gear",
                 "update": "get", "desktop": "run", "tasks": "run"}
 # ...and the slot of an icon set (runtime/toolkit/iconsets.py) each draws.
@@ -60,9 +61,6 @@ _ICON_SLOTS = {"menu": "code", "projects": "projects", "settings": "settings",
 # `win.header`'s `fill` (style.json's theme.look enum: plain, fill, bar, grad),
 # whose focused header is the `value` colour and its title and icon `value_ink`.
 _HEAD_FILL = 1
-# A look chip's room beside its label: the 12-pixel margin, the 18-pixel icon
-# and 8 to the label, 24 after it (the 2026-10 look's desk bar).
-_CHIP_PAD = 18 + 8 + 24
 
 
 def _title_sep():
@@ -107,6 +105,8 @@ class WindowChrome:
             self._full_chrome(win, focused, quiet)
             return
         btns = self._win_btns(win)
+        if win.dimmed:
+            btns |= _ui_draw.FRAME_WASH
         title = self._win_title(win)
         look = self.ws.look.look_gen
         fs = self._fs()
@@ -143,12 +143,76 @@ class WindowChrome:
         # (_win_edge): the frame's body paints that matte, as it does the foot.
         matte = _ui_draw.FRAME_MATTE if win.edge > self._frame_edge() else 0
         rect = _set_rect(win._frame_rect, win.x, win.y, win.w, win.h)
-        _ui_draw.frame(self.root_canvas, self.ws.theme_colors, rect,
-                  win.title_h, title, focused, int(btns) | matte, fs)
-        slot = _ui_draw.frame_icon(rect, win.title_h, btns, win._icon_rect)
-        if slot is not None:
-            self._win_icon(win, slot, focused)
+        th = self.ws.theme_colors
+        word = int(btns) | matte
+        cv = self.root_canvas
+        _ui_draw.frame(cv, th, rect, win.title_h, title, focused, word, fs)
+        _strip.stamp(cv, th, win.x, win.y, win.w, win.h, win.title_h, title, focused, word, fs,
+                     self._strip_unit(fs), self._strip_icon(win), self._strip_tone(focused),
+                     bool(btns & _ui_draw.FRAME_BACK), look, self._win_radius(win))
         self._win_grip(win, focused)
+
+    def _strip_unit(self, fs):
+        """The strip page's unit: the chrome's unit at the window's font
+        scale (2 on a desk at chrome size 1, the font scale on a handheld)."""
+        return _layout_base.unit() * _layout_base.chrome_size(fs)
+
+    def _strip_icon(self, win):
+        """The icon a window's strip and its chip show: its icon set slot,
+        else its kind's glyph."""
+        icon = self._icon_slot(win)
+        return icon if icon in _iconsets.SLOT else _ICON_GLYPHS.get(win.kind, "app")
+
+    def _strip_tone(self, focused):
+        """The strip's ink as a role: the title's ink on the focused
+        window's strip (the depth's on a filled header, `value_ink`), the
+        dimmed chrome ink behind."""
+        if not focused:
+            return "chrome_ink_dim"
+        if _ui_draw.depth()[12]:
+            return "value_ink" if self.ws.look.live.look[0].get("win.header") == _HEAD_FILL \
+                else "chrome_ink"
+        return "title_ink"
+
+    def _strip_args(self, win):
+        """The strip's rect and what it shows, for `wm_strip`."""
+        btns = self._win_btns(win)
+        return (_set_rect(win._strip_rect, win.x + 1, win.y + 1, win.w - 2, win.title_h),
+                self._strip_unit(self._fs()), self._win_title(win), self._strip_icon(win),
+                self._strip_tone(win.kind == self.focus_key), bool(btns & _ui_draw.FRAME_BACK),
+                self._win_radius(win))
+
+    def strip_run(self, win, name, focused):
+        """Strip button `name` of `win`, tapped: a framed window's runs its
+        strip page's action (`wm_strip_ui`, which calls `_strip_do`); a
+        full-screen row's runs at once."""
+        if win.saved is not None:
+            self._strip_do(win, name, focused)
+            return
+        self._strip_at = (win, focused)
+        _strip_ui.TAP[0] = self._strip_tapped
+        try:
+            _strip.fire(name)
+        finally:
+            self._strip_at = None
+            _strip_ui.TAP[0] = None
+
+    def _strip_tapped(self, name):
+        at = self._strip_at
+        if at is not None:
+            self._strip_do(at[0], name, at[1])
+
+    def _strip_do(self, win, name, focused):
+        if name == "close":
+            self._close_window(win.kind)
+        elif name == "back":
+            self._win_back(win)
+        elif name == "max":
+            self.toggle_max(win)
+        elif name == "min":
+            self.minimize(win, True)
+            if focused:
+                self.move_focus(None)
 
     def _is_game(self, win):
         """Whether `win` is a game's window: the player's, running a game.
@@ -183,24 +247,39 @@ class WindowChrome:
 
     def _paint_row(self, win, cv, title=None):
         """A full-screen row's head and controls on `cv` (the glass's
-        coordinates): the back chevron where its app has a page open, the
-        window's icon and title, then minimise, restore and close at the
-        right, drawn by the frame as on every strip (`FRAME_FULL`)."""
+        coordinates): the strip page (`wm_strip_ui`) on the row, as on every
+        window's strip -- the back chevron where its app has a page open, the
+        window's icon and title, then minimise, restore and close -- in the
+        band's ink over the band's ground, which is under it already."""
         self.ws.icon_spec()               # the look's icon set, for the buttons
-        btns = self._win_btns(win) | _ui_draw.FRAME_FULL
-        rect = self._row_rect(win)
         if title is None:
             title = self._full_title(win)
-        _ui_draw.frame(cv, self.ws.theme_colors, rect, win.title_h,
-                       title, True, btns, self._fs())
-        slot = _ui_draw.frame_icon(rect, win.title_h, btns)
-        if slot is not None:
-            self._win_icon(win, slot, True, cv, row=True)
+        win._row_t = title
+        a = self._row_args(win)
+        _strip.draw(cv, self.ws.theme_colors, a[0], a[1], title, a[3], a[4], a[5], 0, True)
+
+    def _row_args(self, win):
+        """A full-screen row's strip-page rect and what it shows, as
+        `_strip_args` answers a framed window's: the row's band (no ring),
+        the title it last showed, the band's ink, no
+        corner columns."""
+        r = self._row_rect(win)
+        return (_set_rect(win._strip_rect, r[0], r[1], r[2], r[3]),
+                self._strip_unit(self._fs()), win._row_t, self._strip_icon(win),
+                "chrome_ink",
+                bool(self._win_btns(win) & _ui_draw.FRAME_BACK), 0)
+
+    def _row_head(self, win):
+        """A full-screen row's icon and title cell (the strip page's head)."""
+        a = self._row_args(win)
+        return _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
 
     def _full_title(self, win):
         """A full-screen row's title: the Editor's names its cart alone
-        (EDITOR_LAYOUT.md's frame), cut to the title slot where the app's band
-        follows it."""
+        (EDITOR_LAYOUT.md's frame). Where the app's band follows it, the
+        title shows whole in the title slot or not at all, the head its icon
+        alone, as it is where the band's row needs the slot
+        (`WindowedWM._row_tight`)."""
         t = self._win_title(win)
         doc = self._theme_doc(win)
         if doc is not None:
@@ -211,39 +290,13 @@ class WindowChrome:
                 t = str(cart)
         if win.kind == "desktop" or win.row:
             return t
-        rect = self._row_rect(win)
-        btns = self._win_btns(win) | _ui_draw.FRAME_FULL
-        x = _ui_draw.frame_icon(rect, win.title_h, btns)
+        if self._row_tight(win):
+            return ""
         n = _layout_base.chrome_size(self._fs()) * 8 // _layout_base.render_scale()
-        x = (x[0] + x[2] + n + 2) if x is not None else win.x + 2 * n
+        x = self._row_head(win)[0] + win.title_h // 2 + n + 2   # past the head's icon
         room = self._full_slot(win) - n - x
         fid = _ui_draw.font("title")[0]
-        return _ui_draw._C.text_cut(t, max(0, room), self._fs(), fid)
-
-    def _win_icon(self, win, slot, focused, cv=None, row=False):
-        """The window's icon in the slot its frame leaves left of the title:
-        its kind's icon of the theme's icon set where the set draws one (a
-        shell app's by its id), else its app cart's icon at the largest whole
-        scale that fits, else its glyph, in the title's ink (on a full-screen
-        `row`, the band's)."""
-        ws = self.ws
-        sc = self.root_canvas if cv is None else cv
-        x, y, w, h = slot
-        role = "chrome_ink" if focused else "chrome_ink_dim"
-        if focused and not row and _ui_draw.depth()[12] \
-                and ws.look.live.look[0].get("win.header") == _HEAD_FILL:
-            role = "value_ink"            # on the `value` header (moy_ui_depth_title_ink)
-        ink = ws.theme_colors[role]
-        if ws.draw_icon(self._icon_slot(win), slot, ink, sc):
-            return
-        img = self._win_icon_img(win)
-        if img is not None:
-            iw = getattr(img, "w", 16) or 16
-            s = max(1, w // iw)
-            sc.spr(img, x + (w - iw * s) // 2, y + (h - iw * s) // 2, s)
-            return
-        if not ws.draw_icon("app", slot, ink, sc):
-            _bar_glyph(_ICON_GLYPHS.get(win.kind, "app"), slot, ink, sc)
+        return t if _ui_draw._C.text_cut(t, max(0, room), self._fs(), fid) == t else ""
 
     def _theme_doc(self, win):
         """The theme the Editor's window holds in its theme mode, or None."""
@@ -487,9 +540,9 @@ class WindowChrome:
             t = str((ws.cart.get("title") if ws.cart else "") or "GAME")
             if getattr(self, "play_intent", None) == "dev":
                 return _PLAY + _title_sep() + t       # a playtest from the Editor
-            lent = ws.bar_layer.lent("tool") if ws.run.app_window_canvas else None
-            if lent is not None and lent[0]:
-                return t + _title_sep() + lent[0]     # the page an app lent ("Notes · Story ideas")
+            named = ws.bar_layer.page_named("tool") if ws.run.app_window_canvas else ""
+            if named:
+                return t + _title_sep() + named       # the page an app names ("Notes · Story ideas")
             return t
         named = self._page_named(win)
         if named:
@@ -499,12 +552,9 @@ class WindowChrome:
             base = _TITLES.get(win.kind)
             if base is None:
                 base = win.kind.upper()
-        app = ws.app(win.kind)
-        host = getattr(app, "_ui", None) if getattr(app, "UI", False) else None
-        if host is not None:
-            lent = _ui_draw.bar_lent(host.ctx)
-            if lent is not None and lent[0] and lent[0] != base:
-                return base + _title_sep() + lent[0]   # the document it lent ("Paint · Garden")
+        t = getattr(ws.app(win.kind), "bar_title", None)
+        if t and t != base:
+            return base + _title_sep() + t     # the document its bar names ("Paint · Garden")
         doc = self._theme_doc(win)
         if doc is not None:
             return THEME_TITLE + _title_sep() + doc.name     # "Theme · custom"
@@ -529,7 +579,7 @@ class WindowChrome:
                 return t[:at]                     # an app's chip names the app
             if at > 0 and win.kind == "desktop":
                 return t[at + len(sep):]          # a playtest's chip names the cart
-            if at > 0 and (win.kind == "menu" or self.ws.app(win.kind) is not None):
+            if at > 0 and (win.kind == "menu" or self.ws.registered_app(win.kind) is not None):
                 return t[:at]                     # the Editor's, an app's: the app
         return t
 
@@ -552,11 +602,10 @@ class WindowChrome:
         if win.saved is not None:
             if self._is_game(win):
                 return []
-            return _ui_draw.frame_buttons(self._row_rect(win), win.title_h, "",
-                                          self._win_btns(win) | _ui_draw.FRAME_FULL,
-                                          self._fs())
-        return _ui_draw.frame_buttons((win.x, win.y, win.w, win.h), win.title_h,
-                                      self._win_title(win), self._win_btns(win), self._fs())
+            a = self._row_args(win)
+            return _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [], True)
+        a = self._strip_args(win)
+        return _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [])
 
     def _win_back(self, win):
         """The window's back -- its chevron, and Esc and B while it holds the
@@ -732,9 +781,9 @@ class WindowChrome:
         self._cell_memo = (bars, got)
         return got
 
-    def _chips_same(self, m, side):
+    def _chips_same(self, m):
         """Whether the open windows and their chip titles are memo `m`'s,
-        compared in place (`_chip_rects`)."""
+        compared in place (`chip_rects`)."""
         kinds, titles = m[0], m[1]
         j = 0
         for k in self._kinds:
@@ -743,19 +792,17 @@ class WindowChrome:
                 continue
             if j >= len(kinds) or kinds[j] != k:
                 return False
-            t = self._win_title(win) if side else self._chip_title(win)
+            t = self._chip_title(win)
             if titles[j] != t:
                 return False
             j += 1
         return j == len(kinds)
 
-    def _chip_rects(self):
-        """One chip per open window, in the `chips` widget's cell: across a
-        top or bottom bar a labelled chip each, packed from the cell's start
-        in a left slot, its end in a right one, and centred on the bar in the
-        centre slot (today's taskbar); down a side bar a square chip each
-        with the label's first letter. They stop short of the cell's end.
-        Returns [(kind, rect, label)] in the order the windows opened (the
+    def chip_rects(self):
+        """One chip per open window where the bar page places it in the
+        `chips` widget's cell: across a top or bottom bar a labelled chip
+        each, down a side bar its icon alone; a chip the cell cannot hold
+        is left out. Returns [(kind, rect, label)] in the order the windows opened (the
         back-stack's, never the z-order, so a chip never moves when the focus
         does), on the root canvas; deterministic, so draw + hit-test share it
         without stored state. The answer is kept while the windows, their
@@ -765,107 +812,112 @@ class WindowChrome:
         got = self._chips_cell()
         if got is None:
             return []
-        (edge, (bx, by, bw, bh), _dy, _cells), (_n, (cx, cy, cw, ch), _t, slot) = got
         lay = self.root_ctx.layout
         fs = lay.fs
-        side = edge == "left" or edge == "right"
         m = self._chip_memo
         if (m is not None and m[2] is got and m[3] == fs and m[4] == lay.cs
-                and self._chips_same(m, side)):
+                and self._chips_same(m)):
             return m[5]
-        return self._chips_made(got, lay, fs, side)
+        return self._chips_made(got, lay, fs)
 
-    def _chips_made(self, got, lay, fs, side):
-        """`_chip_rects`' answer made again (its comprehensions' cells are
+    def chip_model(self):
+        """The bar page's `wins` (bar_ui): a row per open window in the order
+        they opened -- its kind, its chip title, its icon, whether it holds
+        the focus (its chip marked) and its ink: a minimised window's the
+        chrome ink, another's the dim chrome ink, the focused one's its
+        mark's. The list is kept while all of that stands, compared in
+        place, so the page's state is written only on a change."""
+        k = self._wins_keys
+        i = 0
+        same = True
+        for kind in self._kinds:
+            win = self.windows.get(kind)
+            if win is None:
+                continue
+            on = kind == self.focus_key and not win.minimized
+            t = self._chip_title(win)
+            if i + 4 > len(k):
+                k.extend((None, None, None, None))
+                same = False
+            if k[i] != kind or k[i + 1] != t or k[i + 2] != on or k[i + 3] != win.minimized:
+                k[i], k[i + 1], k[i + 2], k[i + 3] = kind, t, on, win.minimized
+                same = False
+            i += 4
+        if i != len(k):
+            del k[i:]
+            same = False
+        if same:
+            return self._wins_rows
+        rows = []
+        for j in range(0, i, 4):
+            win = self.windows[k[j]]
+            icon = self._icon_slot(win)
+            if icon not in _iconsets.SLOT:
+                icon = _ICON_GLYPHS.get(win.kind, "app")
+            rows.append({"k": k[j], "title": k[j + 1], "icon": icon, "on": k[j + 2],
+                         "tone": "" if k[j + 2] else "chrome_ink" if k[j + 3] else "chrome_ink_dim"})
+        self._wins_rows = rows
+        return rows
+
+    def _chips_made(self, got, lay, fs):
+        """`chip_rects`' answer made again (its comprehensions' cells are
         made on every call of the function that holds them, so they live
-        here, where only a change runs)."""
-        (edge, (bx, by, bw, bh), _dy, _cells), (_n, (cx, cy, cw, ch), _t, slot) = got
+        here, where only a change runs): the bar page's
+        (`BarLayer.page_chip_rects`)."""
         kinds = tuple(k for k in self._kinds if k in self.windows)
         if not kinds:
             return []
-        if side:
-            titles = tuple(self._win_title(self.windows[k]) for k in kinds)
-        else:
-            titles = tuple(self._chip_title(self.windows[k]) for k in kinds)
+        titles = tuple(self._chip_title(self.windows[k]) for k in kinds)
         out = []
         self._chip_memo = (kinds, titles, got, fs, lay.cs, out)
-        if side:
-            side = 16 * lay.cs
-            x = bx + (bw - side) // 2
-            y = by + cy
-            end = by + cy + ch - 4 * fs
-            for k, t in zip(kinds, titles):
-                if y + side > end:
-                    break                              # out of bar space -- stop
-                out.append((k, (x, y, side, side), t[:1]))
-                y += side + 2 * fs
-            return out
-        pad = _CHIP_PAD                    # the look's: icon slot and margins
-        gap = 6
-        room = cw - 4 * fs - (len(titles) - 1) * gap
-        cap = max(len(t) for t in titles)
-        while True:
-            labels = [t[:cap] for t in titles]
-            widths = [_ui_draw.text_width(lb, fs, "ui") + pad for lb in labels]
-            if sum(widths) <= room or cap <= 4:
-                break
-            cap -= 1                     # shorten the longest titles first
-        total = sum(widths) + (len(widths) - 1) * gap
-        if slot == 1:
-            x = max(cx, (bw - total) // 2)
-        elif slot == 2:
-            x = max(cx, cx + cw - total)
-        else:
-            x = cx
-        x += bx
-        h = min(bh * 28 // 40, bh - 8)
-        y = by + (bh - h) // 2
-        end = bx + cx + cw - 4 * fs
-        for i, k in enumerate(kinds):
-            if x + widths[i] > end:
-                break                                  # out of bar space -- stop
-            out.append((k, (x, y, widths[i], h), labels[i]))
-            x += widths[i] + gap
+        paged = self.ws.bar_layer.page_chip_rects(got[0], [])
+        for k, r in paged or ():
+            out.append((k, r, titles[kinds.index(k)]))
         return out
 
-    def _draw_taskbar_chips(self, quiet=False):
-        # Frozen on quiet frames like the window chrome (#155): the chips live on
-        # the OS bar, which no window ever overlaps, so once painted into both
-        # ping-pong buffers they stay correct until something changes them. Any
-        # disturbance (desk repaint, drag, cursor, animation) makes `quiet` False
-        # and restarts the streak, so both buffers refresh before skipping again.
-        sc = self.root_canvas
-        fs = self._fs()
-        th = self.ws.theme_colors
-        sig = self._chips_gen()
-        if sig != self._chip_sig:
-            # New chip pixels on the OS bar: the compositor's strip carries them.
-            self._outside_f = self.ws.frame_state.frames_drawn
-            got = self._chips_cell()
-            if got is not None:
-                bx, by, bw, bh = got[0][1]
-                self.ws.bar_layer.strip_moved(sc, bx, by, bw, bh)
-        if not quiet or sig != self._chip_sig:
-            self._chip_sig = sig
-            self._chip_streak = 0
-        elif self._chip_streak >= self.retained_n():
+    def _draw_taskbar_chips(self):
+        """The chips that moved, laid onto the desk's bar in this buffer and
+        the RETAINED_FRAMES after it (`_chip_streak`), from the bar's strip
+        (`BarLayer.lay_chips`): the bar's one draw paints them, so a rect laid
+        over a bar drawn whole is byte for byte that bar. The desk's cache
+        takes them in the frame they move, so a restore that lays it brings
+        them along; a frame whose chips stand lays nothing."""
+        g = self.chips_gen()
+        d = self._chip_dirty
+        if d[2] <= d[0]:
             return
+        bar = self.ws.bar_layer
+        r = (d[0], d[1], d[2] - d[0], d[3] - d[1])
+        if g != self._chip_sig:
+            self._chip_sig = g
+            self._chip_streak = 0
+            self._outside_f = self.ws.frame_state.frames_drawn
+            cache = self._backdrop if self._backdrop_valid else None
+            if cache is not None and not hasattr(cache, "blit_strip_rect"):
+                cache = None
+                self._backdrop_layer.owe_bar()    # (its bar laid whole at its next restore)
+            if not bar.lay_chips("desk", r, cache) and cache is not None:
+                self._backdrop_layer.owe_bar()
+        elif self._chip_streak >= self.retained_n():
+            d[0] = d[1] = d[2] = d[3] = 0
+            return
+        else:
+            bar.lay_chips("desk", r)
         self._chip_streak += 1
-        # The chips blend (their labels' and plates' edges) over the bar's
-        # band, which the bar painted once: its ground goes down again first
-        # in the root's bar, so a chip repaint is a full repaint's pixels.
-        self.ws.bar_layer.repaint_cell("desk", "chips")
-        line_h = self.root_ctx.layout.line_h
-        self._draw_look_chips(sc, th, fs, line_h)
 
-    def _chips_gen(self):
+    def chips_gen(self):
         """A count that moves whenever the chips' pixels would: each chip's
         window, rect and label, whether it has the focus and whether its
-        window is minimised, compared in place in one kept list."""
+        window is minimised, compared in place in one kept list. What moved
+        joins `_chip_dirty` (root coordinates, x0 y0 x1 y1): each chip that
+        changed where it was and where it is, with its marks' reach
+        (`BarLayer.chip_reach`), the whole bar where the chips came or went.
+        The bar's strips key their chips on it (`bar_layer._KEY_CHIPS`)."""
         k = self._chip_keys
-        chips = self._chip_rects()
+        chips = self.chip_rects()
         moved = len(k) != 5 * len(chips)
         if moved:
+            self._chip_damage(None)
             k[:] = [None] * (5 * len(chips))
         i = 0
         for key, r, lb in chips:
@@ -873,6 +925,9 @@ class WindowChrome:
             mini = self.windows[key].minimized
             if (k[i] != key or k[i + 1] != r or k[i + 2] != lb or k[i + 3] != foc
                     or k[i + 4] != mini):
+                if k[i + 1] is not None:
+                    self._chip_damage(k[i + 1])
+                self._chip_damage(r)
                 k[i] = key
                 k[i + 1] = r
                 k[i + 2] = lb
@@ -884,30 +939,28 @@ class WindowChrome:
             self._chip_gen += 1
         return self._chip_gen
 
-    def _draw_look_chips(self, sc, th, fs, line_h):
-        """The taskbar chips as the look's tabs (docs/history/look_2026-10.md step 14):
-        the window's icon (in `_win_icon`'s order) then its title, the
-        focused window's chip raised under the current mark, another open
-        window's in the dim ink. The focused chip's content takes the ink the
-        look gives current content (Moy's accent), the plate's second cue. A
-        minimized window's chip keeps the chrome's ink."""
-        current = _ui_draw.current_ink(sc, th) or th["chrome_ink"]
-        for key, (x, y, w, h), label in self._chip_rects():
-            win = self.windows[key]
-            focused = key == self.focus_key and not win.minimized
-            _ui_draw.bar_part(sc, th, _ui_draw.BAR_CHIP, (x, y, w, h), focused)
-            ink = (current if focused else
-                   th["chrome_ink"] if win.minimized else th["chrome_ink_dim"])
-            slot = (x + 12, y + (h - 18) // 2, 18, 18)
-            if not self.ws.draw_icon(self._icon_slot(win), slot, ink, sc):
-                img = self._win_icon_img(win)
-                if img is not None:
-                    iw = getattr(img, "w", 16) or 16
-                    s = max(1, 18 // iw)
-                    sc.spr(img, slot[0] + (18 - iw * s) // 2, slot[1] + (18 - iw * s) // 2, s)
-                else:
-                    _bar_glyph(_ICON_GLYPHS.get(win.kind, "app"), slot, ink, sc)
-            sc.print(label, x + 38, y + (h - line_h) // 2, ink, 1)
+    def _chip_damage(self, r):
+        """Chip rect `r` (root coordinates) and its marks' reach joined to
+        `_chip_dirty`; None: the whole bar that holds the chips."""
+        got = self._chips_cell()
+        if got is None:
+            return
+        bar = got[0]
+        bx, by, bw, bh = bar[1]
+        if r is None:
+            x, y, w, h = bx, by, bw, bh
+        else:
+            x, y, w, h = self.ws.bar_layer.chip_reach(bar, (r[0] - bx, r[1] - by, r[2], r[3]))
+            x += bx
+            y += by
+        d = self._chip_dirty
+        if d[2] <= d[0]:
+            d[0], d[1], d[2], d[3] = x, y, x + w, y + h
+        else:
+            d[0] = min(d[0], x)
+            d[1] = min(d[1], y)
+            d[2] = max(d[2], x + w)
+            d[3] = max(d[3], y + h)
 
     def chip_tap(self, key):
         """Taskbar chip click -- pure FOCUS verbs, never a pop: restore a

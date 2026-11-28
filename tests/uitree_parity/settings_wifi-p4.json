@@ -1,0 +1,33 @@
+{
+ "surface": "settings_wifi",
+ "config": "p4_1024x600_cs2_fs1_windowed",
+ "commit": "fe33deaea",
+ "script": [
+  "k:down",
+  "k:a",
+  "f:2",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "f06018f251b95bfba91bbc171259374ff2062a215614f403d2e74954c4dbf2f6"
+  ],
+  [
+   "k:down",
+   "43fccf37f2f27ffe49a3760512cac46926d9acf98807850e54ab2cce2e706aad"
+  ],
+  [
+   "k:a",
+   "b46c87afc25adb2c7dd6c9120843a0c5d388ff1e16bccce43b8605d6ca8971ec"
+  ],
+  [
+   "f:2",
+   "b46c87afc25adb2c7dd6c9120843a0c5d388ff1e16bccce43b8605d6ca8971ec"
+  ],
+  [
+   "k:down",
+   "52292a9c1bbb12fcea5d3cbb065580e1a1fab45fc308451b16cbdb41c9deed9f"
+  ]
+ ]
+}

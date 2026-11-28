@@ -1,10 +1,10 @@
 """The old look's last surfaces in the 2026-10 look (docs/history/look_2026-10.md
 step 33, GAPS 49-54): the stop card's rows by the run's kind, the month from
-a date, a dialog's captioned fields and its Enter, the flat toast and card,
-the loading pill, the bar widgets' popovers, the saver and the text console.
+a date, the flat card, the loading pill, the bar widgets' popovers, the saver
+and the text console.
 """
 
-from runtime import ui, ui_draw
+from runtime import ui_draw
 from ws_helpers import build_ws, build_ws_with_cart, no_unlock_banner
 
 DT = 1 / 30
@@ -93,12 +93,12 @@ def test_a_fresh_run_puts_a_stop_card_down(tmp_path):
 # -- the month (GAPS 53) ---------------------------------------------------------------
 
 def test_the_month_from_a_date():
-    assert ui.weekday(2026, 10, 1) == 3            # a Thursday
-    assert ui.weekday(2024, 2, 29) == 3
-    assert ui.month_days(2024, 2) == 29 and ui.month_days(2026, 2) == 28
-    assert ui.month_days(2026, 10) == 31
+    assert ui_draw.weekday(2026, 10, 1) == 3            # a Thursday
+    assert ui_draw.weekday(2024, 2, 29) == 3
+    assert ui_draw.month_days(2024, 2) == 29 and ui_draw.month_days(2026, 2) == 28
+    assert ui_draw.month_days(2026, 10) == 31
     # five weeks for October 2026, six for a month that starts on a Sunday
-    assert ui.month_h(2026, 3, 1, False) > ui.month_h(2026, 10, 1, False)
+    assert ui_draw.month_h(2026, 3, 1, False) > ui_draw.month_h(2026, 10, 1, False)
 
 
 def test_the_calendar_popover_pages_and_marks_today(tmp_path):
@@ -147,91 +147,11 @@ def test_the_power_popovers_sliders_change_the_volume(tmp_path):
     assert sl.level("volume")[0] == 4
 
 
-# -- a dialog's fields (GAPS 52) --------------------------------------------------------
-
-class _Page:
-    def __init__(self):
-        self.host = ui_draw.AppHost()
-        self.texts = ["Sky Run", ""]
-        self.done = False
-        self.pick = -1
-
-    def frame(self, cv, th, buttons=("Cancel", "Save")):
-        self.host.begin(cv, th, (0, 0, cv.w, cv.h))
-        self.pick = ui.dialog("Cart info", buttons)
-        for i, label in enumerate(("Title", "Made by")):
-            got, enter = ui.field(label, self.texts[i], 24, {"id": label})
-            self.texts[i] = got
-            self.done = self.done or enter
-        ui.dialog()
-
-
-def _typed(page, key):
-    a = page.host.inp
-    a[5] = key
-
-
-def test_a_dialogs_fields_are_captioned_the_first_focused_and_enter_its_last_button(tmp_path):
+def test_a_flat_card_touches_nothing_past_its_drop(tmp_path):
+    """The flat card: no soft shadow blends over what is under it -- a card
+    paints its rect and its 2 px drop."""
     ws = build_ws(tmp_path)
     cv, th = ws.sys_canvas, ws.theme_colors
-    page = _Page()
-    for _ in range(2):
-        page.frame(cv, th)
-    title, made = page.host.box("Title"), page.host.box("Made by")
-    assert title[1] + title[3] <= made[1]          # a field under the one before
-    # each stop holds its caption over its box: taller than a bare field row
-    assert title[3] >= 2 * ui_draw.metrics("value_row")[30] - 4
-    _typed(page, ord("!"))                         # the first field holds focus
-    page.frame(cv, th)
-    assert page.texts[0] == "Sky Run!"
-    _typed(page, 9)                                # Tab: the next field
-    page.frame(cv, th)
-    _typed(page, ord("A"))
-    page.frame(cv, th)
-    assert page.texts == ["Sky Run!", "A"]
-    _typed(page, 13)                               # Enter: the dialog's last button
-    page.frame(cv, th)
-    assert page.pick == 1
-
-
-def test_a_dialog_with_no_buttons_hands_enter_to_its_field(tmp_path):
-    ws = build_ws(tmp_path)
-    cv, th = ws.sys_canvas, ws.theme_colors
-    page = _Page()
-    for _ in range(2):
-        page.frame(cv, th, ())
-    assert page.host.box("Cancel") is None
-    _typed(page, 13)
-    page.frame(cv, th, ())
-    assert page.done and page.pick == -1
-
-
-# -- flat fills ---------------------------------------------------------------------
-
-def _pixels(cv, r):
-    x, y, w, h = r
-    b = cv._buf
-    return [bytes(b[2 * (yy * cv.w + x):2 * (yy * cv.w + x + w)]) for yy in range(y, y + h)]
-
-
-def test_a_flat_toast_and_a_card_touch_nothing_past_their_drop(tmp_path):
-    """GAPS 51 and the flat card: no soft shadow blends over what is under
-    them -- a toast's pill paints its own rect, a card its rect and its 2 px
-    drop."""
-    ws = build_ws(tmp_path)
-    cv, th = ws.sys_canvas, ws.theme_colors
-    cv.rect(0, 0, cv.w, cv.h, th["panel"])
-    before = bytes(cv._buf)
-    host = ui_draw.AppHost()
-    host.begin(cv, th, (0, 0, cv.w, cv.h))
-    ui.at(20, 60, cv.w - 40, 40)
-    x, y, w, h = ui.toast("Opening Sky Run…", "game", {"flat": True})
-    after = bytes(cv._buf)
-    for yy in range(cv.h):
-        for xx in (x - 3, x + w + 2):
-            if 0 <= xx < cv.w and not (y <= yy < y + h):
-                o = 2 * (yy * cv.w + xx)
-                assert after[o:o + 2] == before[o:o + 2]
     cv.rect(0, 0, cv.w, cv.h, th["panel"])
     before = bytes(cv._buf)
     ui_draw.modal(cv, th, (40, 40, 200, 100))
@@ -248,13 +168,13 @@ def test_the_loading_pill_says_what_opens_over_its_card(tmp_path, monkeypatch):
     ws = no_unlock_banner(build_ws(tmp_path))
     _frames(ws)
     sel = ws.launcher.selected()
+    import console_notices
     said = []
-    real = ui.toast
-    monkeypatch.setattr(ui, "toast", lambda t, k="check", o=None: (said.append((t, k, o)),
-                                                                   real(t, k, o))[1])
+    real = ws.notices.paint_banner
+    monkeypatch.setattr(ws.notices, "paint_banner", lambda *a: (said.append(a), real(*a))[1])
     ws._draw_loading_toast()
-    text, kind, o = said[-1]
-    assert text == "Opening %s…" % sel["title"] and o == {"flat": True}
+    which, _rect, text, _sub, _kind = said[-1]
+    assert which == console_notices.LOADING and text == "Opening %s…" % sel["title"]
     grid = ws.launcher_layer.grid
     card = grid.tile_rect(grid.sel)
     x, y, w, h = ws._loading_rect
@@ -282,8 +202,7 @@ def test_the_text_console_marks_the_answer_and_says_when_the_script_ended(tmp_pa
     con.start("first")
     con.write("Hello\n")
     con.ask("Name? ")
-    con.ed.set_text("Ada")
-    con.submit()
+    con.submit("Ada")
     assert con.text().splitlines()[-1] == "Name? Ada"      # read without its mark
     raw = con._buf[(con._start + con.count() - 1) % con._cap]
     assert raw == "Name? " + text_console._ANSWER + "Ada"
@@ -302,7 +221,7 @@ def test_the_dialog_caps_say_real_tdeck_keys():
     from tools.board_config import runtime_file
     for name in ("cards_layer.py", "block_editor_ui.py", "popover.py", "text_console.py",
                  "web_console_ui.py", "code_layer.py", "console_notices.py",
-                 "shell_cards.py"):
+                 "shell_cards.py", "pause_ui.py", "confirm_ui.py", "sysmenu_ui.py"):
         src = runtime_file(name).read_text()
         for word in ('"Tab"', '"Esc"', '"Ctrl', '"Mic"', '"K"'):
             assert word not in src, "%s spells %s: name the action" % (name, word)
@@ -340,11 +259,16 @@ def test_a_tool_carts_bar_is_the_compact_band_on_the_glass(tmp_path):
     names = [c[0] for c in ws.bar_layer._packed("tool")[0][3]]
     assert "menu" in names and "zone" in names and "clock" in names and "battery" in names
     assert "wifi" not in names and "close" not in names
-    # drawn on the system canvas, in the letterbox above the game too
+    # drawn on the system canvas, in the letterbox above the game too: its
+    # tile, chevron, title and clock stand out of the letterbox's colour
+    # (which a theme may give the bar's ground too: Moy's panel is its desktop)
     from runtime import host_app
     cv = ws.sys_canvas
     px = memoryview(cv._buf).cast("H")
-    assert px[(band[1] + 2) * cv.w + band[0] + band[2] // 2] != px[(band[1] + 2) * cv.w + 2]
+    margin = px[(band[1] + 2) * cv.w + 2]
+    drawn = sum(1 for y in range(band[1], oy) for x in range(band[0], band[0] + band[2])
+                if px[y * cv.w + x] != margin)
+    assert drawn > 100, drawn
     # the chevron exits, tapped on the glass
     bx, by, bw, bh = ws.bar_layer.back_rect("tool")
     drv = host_app.ConsoleDriver(ws)

@@ -8,8 +8,10 @@ them), whose pack the webhost serves (native/moy_net/moy_page.h); and on a
 Zero the official carts, which its release publishes in the same index.
 
 The firmware names the page it serves (moy_web.page_want), and its release
-publishes, beside its manifest, a signed index listing every add-on it ever
-published, each naming the page it fits (`moybyte.fits`). Every board gets
+publishes, beside its manifest, a signed index listing the add-ons it
+published, newest first (on the beta those of the last 30 days, within the
+index's budget: tools/web_pack.py), each naming the page it fits
+(`moybyte.fits`). Every board gets
 the one that fits it through the ordinary install (cart_index.Install: every
 file checked against the signed index before the folder moves into place):
 from Get Carts like any cart, or by this module's step (`AddonStep`). The
@@ -47,6 +49,20 @@ doubling to RETRY_MAX_MS (`due`, which the console's frame polls; a Zero's
 serving loop asks again itself). A boot's confirm starts it, a WiFi join
 (`nudge`) and the update screen's exit start it again.
 
+A STORE TOO SMALL FOR THE ADD-ON is found out once, and not a failure: the
+index names the pack's size, and where it does not fit the store's free space
+(`inst.free()`, the cart index's `need_bytes` and `room_why`) the step records
+the page digest and the bytes it needs in `system/addon_room`, lets the radio
+go and ends with no back-off. An install that runs out of store part way
+(the free count said it fits) is the same finding, recorded as needing more
+than is free once its files are gone; a store too full for the record keeps
+it for the boot. From then on `short` answers it before anything
+else: a boot's or a join's start holds no radio, fetches no index and waits for
+the free space to reach the record, which a mounted card or deleted carts do
+(`short` reads the space again when the screen opens, on a person's press and
+every few seconds while the screen asks). The console's screen says what the
+add-on needs (`short_text`) and offers no Update meanwhile.
+
 WITH `carts` (the XIAO Zero, which updates over the air) the same step
 brings the OFFICIAL carts the store holds to the release: every official
 entry of the index (cart_index.parse_index, the console's own index with its
@@ -61,10 +77,11 @@ folder (the page digest the image names), so a cut one resumes and a store
 already there asks nothing. A console board's image carries every seed cart
 and seeds them itself, so its step is the add-on's alone.
 
-A ZERO'S PAGE asks for the rest (`OfficialCarts`, the webhost's sealed
-`/official`): the browser console it serves lists the carts of the indexes
-the board reads (its `system/sources`, else moybyte-org/carts, and its own
-release's) and asks the board to install or remove one, and the board
+A BOARD'S PAGE asks for the rest (`OfficialCarts`, the webhost's sealed
+`/official`, on a Zero and a console with glass alike): the browser console
+it serves lists the carts of the indexes the board reads (its
+`system/sources`, else moybyte-org/carts, and its own release's) and asks
+the board to install or remove one, and the board
 fetches over its own network and writes its own store -- the board stays
 the one writer of its carts, as with `/update`.
 
@@ -131,6 +148,8 @@ def _now():
     return _ci._ticks_ms()
 
 
+ROOM_STAMP = "system/addon_room"     # beside the carts folder: the page this store had no room for, and what it needs
+ROOM_RECHECK_MS = 5000               # `short` reads the store's free space again no sooner than this
 OFFICIAL_STAMP = "system/official"   # beside the carts folder: the page the official carts are at
 
 
@@ -144,6 +163,20 @@ def official_stamp(root):
 def save_official_stamp(root, want):
     _mkdir(_sibling_path(root, "system"))
     _write_atomic(_sibling_path(root, OFFICIAL_STAMP), want + "\n")
+
+
+def room_stamp(root):
+    """(page digest, bytes) of the add-on a step found no room for, or None."""
+    try:
+        want, need = _read(_sibling_path(root, ROOM_STAMP)).split()
+        return want, int(need)
+    except (OSError, ValueError):
+        return None
+
+
+def save_room_stamp(root, want, need):
+    _mkdir(_sibling_path(root, "system"))
+    _write_atomic(_sibling_path(root, ROOM_STAMP), "%s %d\n" % (want, need))
 
 
 def official_behind(root, carts):
@@ -180,10 +213,16 @@ class AddonStep:
         self.index = index
         self.carts = carts
         self.absent = absent
+        self.keep = True              # False: no add-on wanted, every one taken off (`drop`)
         self._queue = []
         self._addon = False
         self._stamp = False           # the official stamp, once read (False: unread)
-        self._fitless = False         # the release lists no add-on for this image
+        self._fitless = False         # asking again changes nothing: the release lists
+        #                               no add-on for this image, or the store has no room
+        self._addon_short = False     # this attempt found the add-on does not fit
+        self._room = False            # `short`'s answer (False: unread)
+        self._rec = None              # (page digest, bytes): this boot's record of no room
+        self._room_at = 0
         self.phase = None
         self.error = None
         self.wake = None              # called when a step starts: tick me each frame
@@ -208,6 +247,7 @@ class AddonStep:
         if again or not self._pointed:
             self._pointed = True
             self._removed = None
+            self._room = False
             point(self.inst.root())
 
     def removed(self):
@@ -230,6 +270,8 @@ class AddonStep:
         return self.nudge()
 
     def _addon_wanted(self):
+        if not self.keep:
+            return False
         state = page_state()
         if state == STATE_STALE:
             return True
@@ -242,6 +284,44 @@ class AddonStep:
         self.point()
         return self._addon_wanted() or self._behind()
 
+    def short(self):
+        """(bytes needed, bytes free) while the add-on this image names is
+        recorded as not fitting the store's free space, else None: the first
+        attempt that found no room wrote the record (`system/addon_room`, the
+        page digest and the bytes), and the step starts nothing, holds no
+        radio and asks no index again until the free space reaches it, which
+        a mounted card or deleted carts do. Read again at a `point(again=True)`,
+        a `nudge` or a person's start, and otherwise no more often than
+        ROOM_RECHECK_MS."""
+        now = _now()
+        if self._room is not False and _ci._ticks_diff(now, self._room_at) < ROOM_RECHECK_MS:
+            return self._room
+        self._room_at = now
+        self._room = self._short()
+        return self._room
+
+    def _short(self):
+        want = _ci.page_want()
+        if not want or not self._addon_wanted():
+            return None
+        root = self.inst.root()
+        rec = self.inst.op(lambda: room_stamp(root))
+        if rec is None or rec[0] != want:
+            rec = self._rec               # a store too full to hold the record either
+        free = self._ask("free")
+        if rec is None or rec[0] != want or free is None or free[0] >= rec[1]:
+            return None
+        return rec[1], free[0]
+
+    def short_text(self):
+        """`short` as one line for the screen, or None."""
+        got = self.short()
+        if got is None:
+            return None
+        return ("The browser console needs %s and this console has %s free. "
+                "Free some space or insert a card." % (_ci.size_text(got[0]),
+                                                       _ci.size_text(got[1]) if got[1] > 0 else "nothing"))
+
     def tidy(self):
         """The image has confirmed itself (call it no sooner): once a boot,
         where the add-on that fits it is installed (the page READY), every
@@ -252,9 +332,9 @@ class AddonStep:
         self._tidied = True
         want = _ci.page_want()
         self.point()
-        if not want or page_state() != STATE_READY:
+        if self.keep and (not want or page_state() != STATE_READY):
             return False
-        keep = PREFIX + want[:12] + ".moy"
+        keep = PREFIX + want[:12] + ".moy" if self.keep else None
         root = self.inst.root()
         stale = [f for f in self._addons(root) if f != keep]
         if not stale:
@@ -268,6 +348,21 @@ class AddonStep:
         if self.wake is not None:
             self.wake()
         return True
+
+    def drop(self, keep=False):
+        """The console's own copy wanted (`keep`) or not: not, every add-on
+        folder is taken off the shelf by the step's clean phase (no removal
+        recorded: the page is then the loader's, online), as a tidy takes
+        the ones that do not fit. True while that runs (`tick` it)."""
+        self.keep = keep
+        self.absent = keep
+        self._room = False
+        if keep:
+            return self.nudge()
+        if self.phase is not None and self.phase != "clean":
+            self.stop()
+        self._tidied = False
+        return self.tidy()
 
     def _addons(self, root):
         """The add-on folders under `root`: from the shelf the boot scanned
@@ -306,6 +401,7 @@ class AddonStep:
         self._ended = None
         self._wait = RETRY_MS
         self._fitless = False
+        self._room = False
         self.due = None
         return self.start()
 
@@ -341,6 +437,11 @@ class AddonStep:
             return False
         if self._ask("configured") is False or not self.wanted():
             return False
+        if not retry:
+            self._room = False          # a person's press or a boot looks again
+        addon = self._addon_wanted() and self.short() is None
+        if not addon and not self._behind():
+            return False                # the add-on has no room, the carts nothing to do
         if self._ask("playing"):
             self._put_off(RETRY_MS)
             return False
@@ -355,7 +456,7 @@ class AddonStep:
         if not self._held:
             self._held = True
             self.inst.hold()
-        self._addon = self._addon_wanted()
+        self._addon = addon
         _ci._log("release: bringing %s to this firmware"
                  % ("the browser console add-on" if self._addon else "the official carts"))
         if self.wake is not None:
@@ -419,6 +520,7 @@ class AddonStep:
         data, self._fetch = self._fetch.data, None
         carts = _ci.fitting(_ci.parse_index(data, self._url, self._url))
         self._queue = []
+        self._addon_short = False
         if self._addon:
             fits = [c for c in carts if c.get("runtime") == "web"]
             if not fits:
@@ -427,13 +529,75 @@ class AddonStep:
                 # minute for nothing.
                 self._fitless = True
                 return self._end("no browser console for this firmware")
-            self._keep = fits[0]["folder"]
-            self._queue.append(fits[0])
+            short = self._fits_room(fits[0])
+            if short is None:
+                self._keep = fits[0]["folder"]
+                self._queue.append(fits[0])
+            else:
+                self._addon = False
         if self.carts:
             root = self.inst.root()
             self._queue += self.inst.op(lambda: official_behind(root, carts))
+        if self._addon_short and not self._queue:
+            return self._end(None, short=True)
         self.phase = "install"
         return self._next_job()
+
+    def _fits_room(self, cart):
+        """None when `cart`, the add-on, fits the store's free space (or the
+        store cannot say), else (bytes needed, bytes free), recorded
+        in the store: nothing asks for the add-on again until the room is
+        there (`short`)."""
+        free = self._ask("free")
+        if free is None:
+            return None
+        chip, fmt = self.inst.chip()
+        ranges = bool(getattr(self.inst.net(), "ranges", False))
+        need = _ci.need_bytes(_ci.plan(cart, chip, fmt, ranges), free[1])
+        if _ci.room_why(need, free[0]) is None:
+            return None
+        self._no_room(need, free[0])
+        return need, free[0]
+
+    def _no_room(self, need, free):
+        """The add-on found not to fit: `need` bytes where `free` are free
+        (None where the store cannot say). Nothing asks for it again this
+        boot, and the record (`system/addon_room`, else this boot's own where
+        the store cannot hold even that) keeps every start from fetching it
+        until the free space reaches `need` or the release names another
+        page (`short`)."""
+        self._fitless = True
+        self._addon_short = True
+        self._addon = False
+        want = _ci.page_want()
+        if want:
+            self._rec = (want, need)
+            root = self.inst.root()
+            try:
+                self.inst.op(lambda: save_room_stamp(root, want, need))
+            except OSError as exc:
+                _ci._log("release: the add-on's room record was not written: %s" % exc)
+        if free is not None:
+            self._room, self._room_at = (need, free), _now()
+
+    def _full(self, job):
+        """The add-on's install ran out of store part way, though the free
+        space said it fits (a store's free count is not what it can write,
+        or something else wrote meanwhile): the same finding as a short
+        store, its need at least a block more than is free now that the
+        install took its files away. False where the store cannot say what
+        it has free: the attempt then ends on the install's error, and
+        nothing tries again before a boot, a join or a person's press."""
+        free = self._ask("free")
+        chip, fmt = self.inst.chip()
+        ranges = bool(getattr(self.inst.net(), "ranges", False))
+        block = free[1] if free is not None else 1
+        need = _ci.need_bytes(_ci.plan(job.cart, chip, fmt, ranges), block)
+        if free is None:
+            self._no_room(need, None)
+            return False
+        self._no_room(max(need, free[0] + block), free[0])
+        return True
 
     def _next_job(self):
         """The next cart of the queue's install started: False when none is
@@ -453,6 +617,9 @@ class AddonStep:
             return True
         self._job = None
         if not job.path:
+            if (self._addon and job.cart.get("runtime") == "web" and job.error == _ci.FULL
+                    and self._full(job)):
+                return self._next_job()
             return self._end(job.error or "stopped")
         if job.cart.get("runtime") != "web":
             self.inst.rescan(job.path)
@@ -468,7 +635,7 @@ class AddonStep:
                 self.inst.op(lambda: save_official_stamp(root, want))
                 self._stamp = want
         if not self._addon:
-            return self._end(None)
+            return self._end(None, short=self._addon_short)
         old = [f for f in installed(root, self.inst.op) if f != self._keep]
         self._gone = self._removals(root, old)
         self.phase = "clean"
@@ -489,17 +656,23 @@ class AddonStep:
             return self._end(None)
         for f in swept:
             self.inst.rescan(f)
+        if not self.keep:
+            self.point(again=True)      # no copy left: the page is the loader's
         self.phase = None
         return False
 
-    def _end(self, error):
+    def _end(self, error, short=False):
         self.phase = None
         self.error = error
         if error is None:
             self._ended = None
             self._wait = RETRY_MS
-            _ci._log("release: this firmware's browser console add-on and official "
-                     "carts are installed")
+            if short:
+                _ci._log("release: the browser console add-on does not fit the "
+                         "store's free space: not fetched until there is room")
+            else:
+                _ci._log("release: this firmware's browser console add-on and official "
+                         "carts are installed")
         else:
             if self._ended is not None:
                 self._wait = min(self._wait * 2, RETRY_MAX_MS)
@@ -515,41 +688,14 @@ class AddonStep:
         return False
 
 
-def listing(c, state=None, had=None):
-    """Index entry `c` as a page lists it: what its row and page show and
-    what its install takes in the store, without the asset urls and digests
-    only the board's install reads; with `state` (cart_index.cart_state's
-    word, as the board's own store has it) and `had` (the version its record
-    holds)."""
-    out = {}
-    for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
-                "tags", "memory", "depends", "index", "shelf", "external", "revoked"):
-        if key in c:
-            out[key] = c[key]
-    lic = c.get("licence") or {}
-    out["licence"] = dict((k, lic[k]) for k in ("spdx", "name") if k in lic)
-    out["official"] = _ci.is_official(c)
-    out["reviewed"] = _ci.is_reviewed(c)
-    out["core"] = bool((c.get("moybyte") or {}).get("core"))
-    out["assets"] = [{"size": a["size"],
-                      "files": dict((fn, {"size": m["size"]}) for fn, m in a["files"].items())}
-                     for a in c["assets"]]
-    cover = c.get("cover")
-    if cover is not None:
-        out["cover"] = {"size": cover["size"], "sha256": cover["sha256"]}
-    if state is not None:
-        out["state"] = state
-        out["had"] = had
-    return out
-
-
 ASK_MS = 600000                 # an install prompt no page answers is cancelled after this
 WRONG_PASSWORD = "That isn't the console's password."
 
 
 class OfficialCarts:
-    """`/official`'s backend on a board with no screen (the Zero): the carts
-    of the indexes this board browses (cart_index.load_indexes: its
+    """`/official`'s backend on every board (a Zero's zero_host.make_official,
+    a console's moy_webhost.console_official): the carts of the indexes
+    this board browses (cart_index.load_indexes: its
     `system/sources`, else moybyte-org/carts, and its own release's index,
     `index`, a url or a callable answering one), listed for the page it
     serves and installed or removed when that page asks. The route keeps the
@@ -558,18 +704,31 @@ class OfficialCarts:
     zero_host.ZeroUpdate updates its firmware: a POST queues and answers at
     once (`request`), a GET reads where it stands (`answer`).
 
-      check    every index fetched (its signature checked, as a console's
-               Get Carts reads it) and its entries that fit this image
-               listed (`listing`) but the browser console add-on, which
-               the board keeps itself (AddonStep), each with where it stands in this store,
-               with the store's room, the indexes not reached and whether
-               this board has a password (`locked`):
-               "listed", handed to the next GET once, then "idle"
+      check    the shelves this board reads, answered at once with no
+               fetch (`shelves`): their urls, its own release's (`own`), the
+               keys it checks an index's signature with (`keys`,
+               cart_index.index_keys), its install record (`record`), its
+               chip, format and ranged reads (`chip`, `fmt`, `ranges`), the
+               store's room (`free`) and whether it has a password
+               (`locked`). The page fetches each index and lists it by the
+               VM's own rules (carts_link.BoardCheck), the board's heap
+               holding none of it; its own release's from the mirror
+               (cart_index.index_mirror), checked with `keys`.
+               With `index`, one of those shelves the page cannot read
+               itself: that index fetched (its signature checked, as a
+               console's Get Carts reads it) and its entries that fit this
+               image listed (cart_index.listing) but the browser console add-on,
+               which the board keeps itself (AddonStep), each with where it
+               stands in this store, with the store's room, whether it was
+               reached and `locked`. Either is "listed", handed to the next
+               GET once, then "idle"
       licence  the licence of the external file `path` of the entry
-               `folder` (and `id`) of the index `index` fetched and checked:
+               `folder` (and `id`) of the index `index`, read as `install`
+               reads it:
                "listed" with its `text`, likewise
-      install  that index fetched again and the entry installed through
-               cart_index.Install (its saves and an edited config carried,
+      install  that index's entry read as the index streams
+               (cart_index.EntryRead; the release's from its mirror first,
+               then the release) and installed through cart_index.Install (its saves and an edited config carried,
                the external files the page `accepted` the licence of), once
                the store has room for it: the checked build's manifest is
                handed to the page ("asking", `manifest`) for the install
@@ -584,6 +743,10 @@ class OfficialCarts:
                holds, and its folder taken off: "done"; a core cart, or one
                nothing installed, is refused
       cancel   an install stopped while it can be
+      offline  `{"on": bool}`: the browser console's own copy in the store
+               or not, where the board's console is online and `offline`
+               (zero_offline.Offline) makes it a choice; the GET's "offline"
+               says where that stands
 
     `index` names one of the indexes the board browses; none is its own
     release's. A version an index revoked is refused (cart_index.REVOKED),
@@ -594,13 +757,15 @@ class OfficialCarts:
 
     Everything a request makes -- the indexes, the list, the install's
     buffers -- is made for it and let go when it ends, so an idle board
-    holds none of it. `busy()` (the release's own AddonStep) holds a request
+    holds none of it. An install holds one entry of its index, never the
+    index, and its buffers are sized to the heap it finds (install_chunk). `busy()` (the release's own AddonStep) holds a request
     back: two installs never write one store. `sources(root, own)` answers
     the indexes (cart_index.load_indexes)."""
 
     def __init__(self, inst, index, busy=None, reserve=0, sources=None, locked=None,
-                 unlock=None):
+                 unlock=None, offline=None):
         self.inst = inst
+        self.offline = offline        # the console's own copy, where it is a choice (`Offline`)
         self.locked = locked          # () -> whether this board has a password
         self.unlock = unlock          # (password) -> whether it is this board's
         self.index = index
@@ -614,6 +779,7 @@ class OfficialCarts:
         self._listed = None
         self._phase = None
         self._urls = None
+        self._from = None
         self._want = None
         self._fetch = None
         self._found = None
@@ -646,6 +812,8 @@ class OfficialCarts:
             return self._cancel()
         if action == "agree":
             return self._agree(doc.get("password"))
+        if action == "offline" and self.offline is not None:
+            return self.offline.choose(bool(doc.get("on")))
         if action not in ("check", "licence", "install", "remove"):
             return False, "action must be check, licence, install, agree, remove or cancel"
         if self.busy():
@@ -674,8 +842,14 @@ class OfficialCarts:
             self._gone = self._removal(root, folder)
             return True, "queued"
         urls = self._indexes()
+        if action == "check" and doc.get("index") is None:
+            self._listed = self._shelves(root, urls)
+            self.state = "listed"
+            return True, "listed"
         if action == "check":
-            self._urls = urls
+            if doc["index"] not in urls:
+                return False, "it isn't on a shelf this console reads"
+            self._urls = [doc["index"]]
         else:
             url = doc.get("index") or self._own()
             if not url or url not in urls:
@@ -688,6 +862,8 @@ class OfficialCarts:
             if action == "licence" and not isinstance(path, str):
                 return False, "no external file named"
             self._urls = [url]
+            mirror = _ci.index_mirror(url) if url == self._own() else None
+            self._from = [mirror, None] if mirror else [None]
             self._want = (doc.get("id"), tuple(accepted), path,
                           "It isn't in this console's release." if url == self._own()
                           else "It isn't on that shelf.")
@@ -699,6 +875,18 @@ class OfficialCarts:
             self._held = True
             self.inst.hold()
         return True, "queued"
+
+    def _shelves(self, root, urls):
+        """The `shelves` document a check answers with (the class's
+        docstring): what a page needs to list this board's shelves itself."""
+        chip, fmt = self.inst.chip()
+        return json.dumps({
+            "shelves": urls, "own": self._own(), "keys": _ci.index_keys(),
+            "record": self.inst.op(lambda: _ci.load_record(root)),
+            "chip": chip, "fmt": fmt,
+            "ranges": bool(getattr(self.inst.net(), "ranges", False)),
+            "free": self.inst.op(lambda: _room(root, self.reserve)),
+            "locked": self._locked()})
 
     def _cancel(self):
         job = self._job
@@ -748,6 +936,8 @@ class OfficialCarts:
         if ok is not None:
             doc["ok"] = ok
             doc["message"] = message
+        if self.offline is not None:
+            doc["offline"] = self.offline.state()
         text = json.dumps(doc)
         listed = self._listed
         if listed is not None and ok is None:
@@ -771,9 +961,12 @@ class OfficialCarts:
             if self._phase is None:
                 return False
             return getattr(self, "_" + self._phase)(budget_ms)
-        except MemoryError:
+        except MemoryError as exc:
+            _ci._log("official: %s in %s" % (exc, self._phase))
             return self._end(_ci.NO_MEMORY)
         except Exception as exc:  # noqa: BLE001 -- a request never takes the host down
+            _ci._log("official: %s in %s" % (getattr(exc, "detail", None) or repr(exc),
+                                              self._phase))
             return self._end(getattr(exc, "text", None) or repr(exc))
 
     def _online(self, _budget):
@@ -789,8 +982,10 @@ class OfficialCarts:
         self._phase = "index"
         return True
 
-    def _index(self, _budget):
+    def _index(self, budget):
         """The next index fetched and read, a fetch's step a poll."""
+        if self.action != "check":
+            return self._entry(budget)
         if self._fetch is None:
             if not self._urls:
                 return self._indexed()
@@ -813,17 +1008,40 @@ class OfficialCarts:
             _ci._log(exc.detail)
             return True
         data = None
-        if self.action == "check":
-            self._found.append(self._listings(got))
+        self._found.append(self._listings(got))
+        return True
+
+    def _entry(self, budget):
+        """The entry asked for read as its index streams, from the release's
+        mirror first where it has one: a mirror that cannot be read, or
+        does not list the entry, hands the read to the release."""
+        if self._fetch is None and not self._urls:
+            return self._indexed()
+        url = self._urls[0]
+        if self._fetch is None:
+            self._fetch = _ci.EntryRead(self.inst.net(), url, self.folder, self._want[0],
+                                        self._own(), self._from[0])
+        try:
+            if self._fetch.step(budget):
+                return True
+            got = [c for c in _ci.fitting(self._fetch.carts) if c["runtime"] != "web"]
+        except _ci.InstallError as exc:
+            self._fetch = None
+            if len(self._from) == 1:
+                raise
+            _ci._log("official: %s; the release instead" % exc.detail)
+            self._from.pop(0)
             return True
-        want = self._want[0]
-        for c in got:
-            if c["folder"] == self.folder and (want is None or c["id"] == want):
-                self._found.append(c)
+        self._fetch = None
+        if not got and len(self._from) > 1:
+            self._from.pop(0)
+            return True
+        self._found.extend(got)
+        self._urls.pop(0)
         return True
 
     def _listings(self, carts):
-        """`carts` as the page lists them (`listing`), each with where it
+        """`carts` as the page lists them (cart_index.listing), each with where it
         stands in this store: one JSON text, so the index's entries go."""
         root = self.inst.root()
         chip, fmt = self.inst.chip()
@@ -844,7 +1062,7 @@ class OfficialCarts:
                         man = json.loads(_read(folder + "/manifest.json"))
                     except (OSError, ValueError):
                         man = None
-                out.append(json.dumps(listing(c, _ci.cart_state(c, p, entry, present, man),
+                out.append(json.dumps(_ci.listing(c, _ci.cart_state(c, p, entry, present, man),
                                               entry.get("version") if entry else None)))
             return out
         return ", ".join(self.inst.op(_scan))
@@ -875,6 +1093,8 @@ class OfficialCarts:
             return self._end(missing)
         if not _ci.runs_on(cart, _ci.RUNTIMES):
             return self._end("This console can't play this kind of cart.")
+        if _ci.newer_why(cart) is not None:
+            return self._end(_ci.newer_why(cart))
         if _ci.is_revoked(cart):
             return self._end(_ci.REVOKED)
         if self.action == "licence":
@@ -896,8 +1116,9 @@ class OfficialCarts:
                                room[0])
             if why is not None:
                 return self._end(why)
+        read, chunk = install_chunk()
         self._job = _ci.Install(cart, p, self.inst.net(), root, self.inst.op, accepted,
-                                archive=keep, ask=_manifest_of)
+                                chunk=chunk, read=read, archive=keep, ask=_manifest_of)
         self._phase = "install"
         return True
 
@@ -949,7 +1170,9 @@ class OfficialCarts:
 
     def _end(self, error):
         self._phase = None
-        self._fetch = None
+        if self._fetch is not None:
+            self._fetch.close()
+            self._fetch = None
         self._found = None
         self._urls = None
         self._job = None
@@ -965,6 +1188,26 @@ class OfficialCarts:
 
 
 ARCHIVE_RAM_SHARE = 4           # an external archive kept in RAM below this share of the free heap
+
+
+# An install's buffers on a heap that cannot hold cart_index's own
+# (READ_CHUNK, WRITE_CHUNK) eight times over: a C3 Zero's, whose Python heap is
+# smaller than one WRITE_CHUNK.
+SMALL_CHUNK = 4096
+
+
+def install_chunk():
+    """(read, write): the buffer sizes an install takes on the heap free
+    now, cart_index's own where it holds them eight times over, else
+    SMALL_CHUNK each."""
+    try:
+        import gc
+        free = gc.mem_free()
+    except (ImportError, AttributeError):
+        return _ci.READ_CHUNK, _ci.WRITE_CHUNK
+    if free >= 8 * (_ci.READ_CHUNK + _ci.WRITE_CHUNK):
+        return _ci.READ_CHUNK, _ci.WRITE_CHUNK
+    return SMALL_CHUNK, SMALL_CHUNK
 
 
 def _archive_keep(p):

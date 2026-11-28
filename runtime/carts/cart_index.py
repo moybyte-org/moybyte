@@ -2,7 +2,7 @@
 #   InstallError                a failure: the kid's text and serial's detail
 #   -- references               is_url, resolve, plain_name, mirror_ok
 #   -- the sources              parse_sources, sources_text, load_indexes, save_sources
-#   -- the signature            split_signed, check_signature
+#   -- the signature            split_signed, check_signature, index_keys, index_mirror
 #   -- the index                check_cart, cover_ref, parse_index (_read_listing, _revocations); is_reviewed, is_revoked, publisher
 #   -- depends                  needs
 #   -- what this console takes  plan, need_bytes
@@ -10,6 +10,7 @@
 #   -- fetching                 Worker, Fetch, Reach, FileCheck, index_fetch, cover_fetch
 #   Worker                      a transport with the http worker: documents whole, downloads streamed
 #   Fetch                       one small document, whole
+#   EntryRead                   one cart's entry of an index, read as it streams (_Scan)
 #   Reach                       which of a cart's URLs this console can read
 #   FileCheck                   a file the player supplied, held to the index
 #   -- the streaming install    a download checked as it streams (_Fetched)
@@ -20,8 +21,9 @@
 """cart_index -- the console's `moy install`: carts other people publish,
 browsed and installed over WiFi with no PC involved (#124).
 
-THE FORMAT IS moy-spec's (cartindex.py, index version 1), read as it is. A
-carts repository lists its carts in one index.json: id, name, version, licence,
+THE FORMAT IS the store's, index version 1: moybyte-org/carts writes it (its
+scripts/make_index.py), and moy-spec's `moy install` (cartindex.py) reads its
+common fields. A carts repository lists its carts in one index.json: id, name, version, licence,
 the release assets with every file's size and sha256, and any file a cart needs
 that is not in its release (an external file: Doom's WAD), with where to fetch
 it and under what licence. moybyte-org/carts is the first (DEFAULT_INDEXES).
@@ -62,7 +64,9 @@ What it does differently, because a console is not a PC:
     §6) and nothing runs, or the browser console add-on ("runtime": "web"),
     whose pack only the webhost reads and only when its head names the page
     this image names (native/moy_net/moy_page.h); an index lists one of those
-    a page and a console lists only the one that fits it (`fitting`). A
+    a page and a console lists only the one that fits it (`fitting`); every
+    other entry lists, and one whose `moybyte.api` names a console API level
+    above this console's says it needs a newer firmware (`newer_why`). A
     board's TLS checks the server's certificate,
     but a server is not proof of what it serves; what lands is sandboxed,
     signed or validated data -- and Python carts (`runs_on`), which share
@@ -98,14 +102,16 @@ AN INDEX MAY BE SIGNED as OTA manifests are (device/moy_ota.py's keys, RSA-2048
 PKCS#1 v1.5 over SHA-256): `tools/ota_sign.py sign-index` appends
 `, "sig": "<hex>"}` in place of the document's closing brace, and the signature
 covers SIG_SCHEME and the document as it was before. A signed index whose
-signature does not verify is refused, wherever this console can verify (the
-kernel's `moy_net.ota_verify` on a board, its host twin on CPython); the
-browser has no verifier and needs none, its fetch checking the server's
-certificate. An unsigned index is read. A signature
-verifies against the image's keys (INDEX_KEYS, else device/moy_ota.py's) or
-moybyte-org/carts' review keys (REVIEW_KEYS), and an index signed by either
-is REVIEWED; in the browser, which cannot verify, moybyte-org/carts'
-index (DEFAULT_INDEXES) is, its fetch having checked GitHub's certificate.
+signature does not verify is refused, wherever this console can verify: the
+kernel's `moy_net.ota_verify` on a board, its host twin on CPython, and
+rsa_check's arithmetic in a page that holds keys -- the ones the board that
+serves it names (carts_link.BoardCheck), or the release keys the site's
+player bakes in (INDEX_KEYS, which web_boot sets). An unsigned index is
+read. A signature verifies against the image's keys (INDEX_KEYS, else
+device/moy_ota.py's) or moybyte-org/carts' review keys (REVIEW_KEYS), and an
+index signed by either is REVIEWED; in a page that holds no keys, which
+cannot verify, moybyte-org/carts' index (DEFAULT_INDEXES) is, its fetch
+having checked os.moybyte.com's certificate.
 
 An entry's `depends` (a list of cart ids, optional) names the carts it needs
 on the console first; `needs` resolves them over the indexes.
@@ -143,7 +149,7 @@ without `ranges` makes.
 A transport with `cors` set (the browser's) can read only what a server lets
 another origin read. A GitHub release download is not that, so it reads an
 asset's `mirror` -- the same bytes beside the index on the repository's Pages
-site (moy-spec's cartindex.py says how a repository publishes one) -- before
+site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
 its release `url`; every other console reads the release first and falls back
 to the mirror. An external file's mirror is on that site too, so such a
 console reads it like any other; one it can read from neither the mirror nor
@@ -176,7 +182,7 @@ except ImportError:  # pragma: no cover
 
 from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
-                            builtin_ns, cart_path)
+                            builtin_ns, cart_path, api_above, api_text)
 from moy_fs import _exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps
 import moy_carts as _store
 import cart_files as _cart_files
@@ -190,7 +196,7 @@ import moy_store as _shelf
 
 INDEX_VERSION = 1
 DEFAULT_INDEXES = (
-    "https://moybyte-org.github.io/carts/index.json",
+    "https://os.moybyte.com/carts/index.json",
 )
 SOURCES_NAME = "system/sources"
 RECORD_NAME = "installed.json"
@@ -239,6 +245,7 @@ TEXT_LIMIT = 65536            # a licence text, likewise
 # TLS connect, a 64 KB flush to flash -- which is what the screen waits on.
 READ_CHUNK = 16384
 WRITE_CHUNK = 65536
+MIN_CHUNK = 1024                # the least either becomes on a fragmented heap (chunk_buffer)
 STEP_MS = 120
 
 # The most one unit of the pipeline reads from the network at once: a zip
@@ -280,6 +287,29 @@ def _log(*a):
         print("Moybyte carts:", *a)
     except Exception:  # noqa: BLE001 -- a log line never stops an install
         pass
+
+
+def where(exc):
+    """The frames `exc` was raised through, innermost last, one line: what a
+    MemoryError's log names, so the allocation that failed is on serial."""
+    if _io is None:
+        return "?"
+    out = _io.StringIO()
+    try:
+        if hasattr(sys, "print_exception"):
+            sys.print_exception(exc, out)
+        else:
+            import traceback
+            traceback.print_exception(type(exc), exc, exc.__traceback__, file=out)
+    except Exception:  # noqa: BLE001 -- a log line never stops an install
+        return "?"
+    lines = [ln.strip() for ln in out.getvalue().splitlines()]
+    text = " | ".join(ln for ln in lines if ln.startswith("File "))
+    try:
+        import gc
+        return "%s; %d bytes of heap free" % (text, gc.mem_free())
+    except (ImportError, AttributeError):
+        return text
 
 
 class InstallError(Exception):
@@ -466,7 +496,7 @@ def check_cart(c, official=False):
     if not plain_name(folder) or not folder.endswith(".moy") \
             or builtin_ns(folder) != official:
         return "folder %r" % folder
-    if builtin_ns(c["id"]) != official or folder != c["id"] + ".moy":
+    if builtin_ns(c["id"]) != official or folder != c["id"] + ".moy" or ":" in c["id"]:
         return "id %r" % c["id"]
     named = plain_path if official else plain_name
     lic = c.get("licence")
@@ -541,7 +571,7 @@ def _revocations(index, url):
     return out
 
 
-def parse_index(data, url, own=None, revoked=None):
+def parse_index(data, url, own=None, revoked=None, keys=None):
     """The carts in an index document, each stamped with the index it came
     from (`index`), that index's name (`shelf`), whether it is reviewed
     (`reviewed`) and the versions of it the index withdrew (`revoked`, when
@@ -554,16 +584,46 @@ def parse_index(data, url, own=None, revoked=None):
     `own` is the index this console's release publishes (load_indexes). Read
     from there with its signature verified, an entry in the built-ins'
     namespace is OFFICIAL (stamped `official`): a seed cart of this release
-    (tools/web_pack.py), which installs as the image's seed would."""
+    (tools/web_pack.py), which installs as the image's seed would. `keys` are
+    the ones a page checks the signature against (check_signature).
+
+    EntryRead reads one entry of an index as it streams, by these rules."""
+    out = []
+    for _ in parse_steps(data, url, out, own, revoked, keys):
+        pass
+    return out
+
+
+def parse_steps(data, url, out, own=None, revoked=None, keys=None, budget_ms=None):
+    """parse_index's work as a generator, its carts appended to `out`: it
+    yields after the signature, after the JSON, and in the entries each time
+    `budget_ms` has passed (None: not there), so a frame holds a piece of an
+    index rather than all of it (Get Carts' check)."""
     if isinstance(data, str):
         data = data.encode()
-    signed = check_signature(data, url)
-    trusted = own is not None and url == own and signed is True
-    reviewed = signed is True or (signed is None and url in DEFAULT_INDEXES)
+    signed = check_signature(data, url, keys)
+    yield
     try:
         index = json.loads(data.decode())
     except (ValueError, UnicodeError) as exc:
         raise InstallError(UNREACHABLE, "%s is not JSON: %s" % (url, exc))
+    yield
+    yield from _entry_steps(index, url, own, signed, revoked, out, budget_ms)
+
+
+def _entries(index, url, own, signed, revoked=None):
+    """parse_index's carts of the document `index` (its `carts` and the
+    members beside them), its signature's verdict `signed`."""
+    out = []
+    for _ in _entry_steps(index, url, own, signed, revoked, out, None):
+        pass
+    return out
+
+
+def _entry_steps(index, url, own, signed, revoked, out, budget_ms):
+    """_entries' work into `out`, yielding each time `budget_ms` has passed."""
+    trusted = own is not None and url == own and signed is True
+    reviewed = signed is True or (signed is None and url in DEFAULT_INDEXES)
     if not isinstance(index, dict) or index.get("version") != INDEX_VERSION:
         raise InstallError(UNREACHABLE, "%s is not a version %d index"
                            % (url, INDEX_VERSION))
@@ -573,8 +633,11 @@ def parse_index(data, url, own=None, revoked=None):
     gone = _revocations(index, url)
     if revoked is not None:
         revoked[url] = gone
-    out = []
+    t = _ticks_ms()
     for c in index.get("carts") or ():
+        if budget_ms is not None and _ticks_diff(_ticks_ms(), t) >= budget_ms:
+            yield
+            t = _ticks_ms()
         official = trusted and isinstance(c, dict) and builtin_ns(c.get("id"))
         why = check_cart(c, official)
         if why is not None:
@@ -615,7 +678,6 @@ def parse_index(data, url, own=None, revoked=None):
         if gone.get(c["id"]):
             c["revoked"] = list(gone[c["id"]])
         out.append(c)
-    return out
 
 
 # -- the sources ------------------------------------------------------------------
@@ -662,22 +724,44 @@ def page_want():
 
 
 def fits_here(c, want=None):
-    """Whether this console can use index entry `c`: one that names no page
-    (`moybyte.fits`) and is no "web" cart, else only where it fits the page
-    this image names -- the browser console add-on, and an official entry,
-    which is its release's and so its image's (the page digest names the
-    build that published it)."""
-    fits = (c.get("moybyte") or {}).get("fits")
-    if c.get("runtime") != "web" and not fits:
+    """Whether this console lists index entry `c`: every entry but a "web"
+    one, the browser console add-on, which lists only where it is the page
+    this image names (`moybyte.fits`, the bundle's digest: identity, since the
+    webhost serves only that page). Whether a listed cart runs here is its API
+    level's question (`newer_why`)."""
+    if c.get("runtime") != "web":
         return True
     want = page_want() if want is None else want
-    return bool(want) and fits == want
+    return bool(want) and (c.get("moybyte") or {}).get("fits") == want
 
 
 def fitting(carts, want=None):
-    """parse_index's `carts` this console can use (fits_here)."""
+    """parse_index's `carts` this console lists (fits_here)."""
     want = page_want() if want is None else want
     return [c for c in carts if fits_here(c, want)]
+
+
+def addon_unfit(carts, want=None):
+    """Whether parse_index's `carts` hold a browser console add-on and none
+    for the page this image names: an image its release did not publish.
+    False where the image names no page (the host, the site's player)."""
+    want = page_want() if want is None else want
+    web = [c for c in carts if c.get("runtime") == "web"]
+    return bool(want) and bool(web) and not any(fits_here(c, want) for c in web)
+
+
+def api_level(c):
+    """The console API level index entry `c` needs (`moybyte.api`), raw: None
+    when it names none, which is the lowest."""
+    m = c.get("moybyte")
+    return m.get("api") if isinstance(m, dict) else None
+
+
+def newer_why(c):
+    """Why index entry `c` waits for a newer firmware (its API level is above
+    this console's: moy_store_base.API_LEVEL), or None."""
+    level = api_above(api_level(c))
+    return None if level is None else api_text(level)
 
 
 def runs_on(c, have):
@@ -719,35 +803,90 @@ def split_signed(data):
     return SIG_SCHEME + data[:at] + b"}", sig.decode()
 
 
-def _verifier():
+def _native():
+    """The kernel's moy_net (a board) or its ctypes twin (the host), None in
+    the browser."""
     try:
         import moy_net
+        return moy_net
     except ImportError:
         try:
-            from runtime import net_binding as moy_net
+            from runtime import net_binding
+            return net_binding
         except ImportError:  # the browser: its fetch checks the certificate
             return None
-    return getattr(moy_net, "ota_verify", None)
 
 
-def check_signature(data, url):
-    """True for an index whose signature verifies (the image's keys, or the
-    review keys), False for an unsigned one, None for a signed one where
-    nothing can verify it (the browser). An InstallError for a signature that
-    does not verify."""
-    got = split_signed(data)
-    if got is None:
-        return False
-    verify = _verifier()
-    if verify is None:
+def _verify_digest(digest, sig, url, keys=None):
+    """check_signature's verdict over the SHA-256 `digest` of what a
+    signature covers: True, an InstallError for one that does not verify,
+    None where nothing can verify it. The kernel verifies where there is one
+    (the image's keys, or INDEX_KEYS); where there is none (a page),
+    rsa_check's arithmetic checks `keys` -- the keys a console's /official
+    answer names (index_keys) -- else INDEX_KEYS, the release keys the
+    site's player bakes in; REVIEW_KEYS besides either."""
+    net = _native()
+    verify = getattr(net, "ota_verify_digest", None)
+    if verify is not None:
+        ok = verify(digest, sig) if INDEX_KEYS is None else verify(digest, sig, INDEX_KEYS)
+        if not ok and REVIEW_KEYS:
+            ok = verify(digest, sig, REVIEW_KEYS)
+    elif keys or INDEX_KEYS:
+        from rsa_check import verify_digest
+        ok = verify_digest(digest, sig, tuple(keys or INDEX_KEYS) + REVIEW_KEYS)
+    else:
         return None
-    ok = verify(got[0], got[1]) if INDEX_KEYS is None \
-        else verify(got[0], got[1], INDEX_KEYS)
-    if not ok and REVIEW_KEYS:
-        ok = verify(got[0], got[1], REVIEW_KEYS)
     if not ok:
         raise InstallError(BAD_SIGNATURE, "%s: its signature does not verify" % url)
     return True
+
+
+def check_signature(data, url, keys=None):
+    """True for an index whose signature verifies (the image's keys, or the
+    review keys, or `keys` in a page: _verify_digest), False for an unsigned
+    one, None for a signed one where nothing can verify it (a page with no
+    `keys` and no INDEX_KEYS). An InstallError for a signature that does not
+    verify."""
+    got = split_signed(data)
+    if got is None:
+        return False
+    return _verify_digest(hashlib.sha256(got[0]).digest(), got[1], url, keys)
+
+
+def index_keys():
+    """The keys this console verifies an index against, as
+    ((modulus_hex, exponent), ...): INDEX_KEYS, else the image's (the
+    kernel's moy_ota_keys, all RSA-2048 with exponent 65537); None where
+    there is no kernel. A console's /official answer names them, so the page
+    it serves checks a mirrored index as the console would."""
+    if INDEX_KEYS is not None:
+        return INDEX_KEYS
+    keys = getattr(_native(), "ota_keys", None)
+    if keys is None:
+        return None
+    return tuple((_hex(k), 65537) for k in keys())
+
+
+# A release's own index (moy_ota.OtaUpdater.own_index) where os.moybyte.com
+# serves the release (out of R2, functions/releases/), and the copy the site
+# keeps of it beside the pack store, a static file (tools/pack_store.py writes
+# it). The two hold the same signed bytes.
+RELEASES = "https://os.moybyte.com/releases/"
+RELEASE_MIRROR = "https://os.moybyte.com/console/releases/"
+
+
+def index_mirror(url):
+    """Where os.moybyte.com mirrors the release index `url`, or None for an
+    index it does not mirror. A page reads its console's release from there,
+    and a console reads it there first; the signature is what makes the copy
+    the release's, wherever it was read (parse_index)."""
+    if not isinstance(url, str) or not url.startswith(RELEASES):
+        return None
+    rest = url[len(RELEASES):]
+    parts = rest.split("/")
+    if len(parts) != 2 or not all(plain_name(p) for p in parts):
+        return None
+    return RELEASE_MIRROR + rest
 
 
 # -- depends ----------------------------------------------------------------------
@@ -876,6 +1015,19 @@ def plan(cart, chip=None, fmt=None, ranges=False):
             "store_bytes": store, "download_bytes": down}
 
 
+def chunk_buffer(size):
+    """An install's read or write buffer of `size` bytes, or, where a
+    fragmented heap cannot place that, of half as many, down to MIN_CHUNK:
+    a buffer's size sets an install's pace, never whether it runs."""
+    while True:
+        try:
+            return bytearray(size)
+        except MemoryError:
+            if size <= MIN_CHUNK:
+                raise
+            size = max(size // 2, MIN_CHUNK)
+
+
 def size_text(n):
     """A size the way the screens say it: whole KB below a megabyte, one
     decimal above. Integer arithmetic, so every tier prints the same."""
@@ -993,6 +1145,37 @@ def cart_state(cart, p, entry, present, manifest=None):
             and manifest.get("runtime", "python") == cart["runtime"]:
         return "update"
     return "taken"
+
+
+def listing(c, state=None, had=None):
+    """Index entry `c` as a page lists it: what its row and page show and
+    what its install takes in the store, without the asset urls and digests
+    only the board's install reads; with `state` (cart_index.cart_state's
+    word, as the board's own store has it) and `had` (the version its record
+    holds). Its `moybyte.api` stays, so the page says when it needs a newer
+    firmware."""
+    out = {}
+    for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
+                "tags", "memory", "depends", "index", "shelf", "external", "revoked"):
+        if key in c:
+            out[key] = c[key]
+    lic = c.get("licence") or {}
+    out["licence"] = dict((k, lic[k]) for k in ("spdx", "name") if k in lic)
+    out["official"] = is_official(c)
+    out["reviewed"] = is_reviewed(c)
+    out["core"] = bool((c.get("moybyte") or {}).get("core"))
+    if api_level(c) is not None:
+        out["moybyte"] = {"api": api_level(c)}
+    out["assets"] = [{"size": a["size"],
+                      "files": dict((fn, {"size": m["size"]}) for fn, m in a["files"].items())}
+                     for a in c["assets"]]
+    cover = c.get("cover")
+    if cover is not None:
+        out["cover"] = {"size": cover["size"], "sha256": cover["sha256"]}
+    if state is not None:
+        out["state"] = state
+        out["had"] = had
+    return out
 
 
 def _moy_carts():
@@ -1300,7 +1483,7 @@ class Fetch:
                 if len(self._out) > self.limit:
                     raise InstallError(MISMATCH, "%s is larger than %d bytes"
                                        % (self.url, self.limit))
-        except InstallError:
+        except Exception:         # a MemoryError too: the response is the transport's to give back
             self.close()
             raise
         self.close()
@@ -1327,6 +1510,444 @@ class Fetch:
 
 def index_fetch(net, url):
     return Fetch(net, url, INDEX_LIMIT)
+
+
+# EntryRead's knobs: the most of one entry (or of a member beside the carts)
+# held at once, the piece an index is read in, and the end of the document
+# kept back from the digest until the end shows whether it is the `sig`
+# member (a 4096-bit key's 1024 hex digits and the closing brace fit).
+ENTRY_MAX = 16384
+INDEX_READ = 1024
+_SIG_HOLD = 1100
+_TOP = (b"version", b"name", b"revoked")
+_SKIPPED = -2                 # a capture's length once its entry names another folder
+_LAYOUT = b" \t\r"            # the blanks a newline's indentation is made of
+# The members of an entry an install reads (check_cart, plan, Install, the
+# fit, API and licence checks, the cover): EntryRead captures no other, so
+# what an entry's parse costs is what its install needs, whatever its
+# description or build record weigh.
+INSTALL_KEEPS = (b"id", b"name", b"version", b"folder", b"runtime", b"depends",
+                 b"licence", b"cover", b"assets", b"external", b"moybyte")
+
+
+def _member_str(b, n, key):
+    """The raw bytes of the string member `key` of the object `b[:n]` opens
+    (its own members, not a nested object's), or None where the object does
+    not hold it whole in those bytes."""
+    depth = 0
+    i = 0
+    want_key = False
+    last = None
+    while i < n:
+        c = b[i]
+        if c == 34:                               # "
+            j = i + 1
+            while j < n and b[j] != 34:
+                j += 2 if b[j] == 92 else 1
+            if j >= n:
+                return None
+            if depth == 1:
+                s = bytes(memoryview(b)[i + 1:j])
+                if want_key:
+                    last = s
+                    want_key = False
+                elif last == key:
+                    return s
+            i = j + 1
+            continue
+        if c == 123 or c == 91:                   # { [
+            depth += 1
+            if depth == 1:
+                want_key = True
+        elif c == 125 or c == 93:                 # } ]
+            depth -= 1
+            if depth < 1:
+                return None
+        elif c == 44 and depth == 1:              # ,
+            want_key = True
+            last = None
+        i += 1
+    return None
+
+
+def _wants(folder, ident):
+    """_Scan's `tag` and `want` for the entry of `folder` (and id `ident`,
+    when given): only an entry whose bytes hold the tag is parsed at all."""
+    def want(c):
+        return isinstance(c, dict) and c.get("folder") == folder \
+            and (ident is None or c.get("id") == ident)
+    return b'"' + folder.encode() + b'"', want
+
+
+class _Scan:
+    """An index document fed a piece at a time (`feed`), never held whole:
+    the members beside its carts kept (_TOP), each entry of its `carts` read
+    into one buffer reused entry after entry, without its lines'
+    indentation and with only its members `keep` names (all when None),
+    and parsed in place only when it holds `tag` and then kept when
+    `want(entry)` says so (`found`); an entry whose own `folder` is
+    another cart's is dropped once it fills the buffer. The bytes its
+    signature covers are hashed as they pass, all but the last _SIG_HOLD,
+    which `finish` reads for the `sig` member (split_signed)."""
+
+    def __init__(self, tag, want, keep=None):
+        self.tag = tag
+        self.want = want
+        self.keep = keep
+        self.h = hashlib.sha256(SIG_SCHEME)
+        self.hold = (bytearray(_SIG_HOLD), bytearray(_SIG_HOLD))
+        self.held = 0             # bytes of hold[0] not yet hashed: the document's end
+        self.size = 0
+        self.depth = 0
+        self.opened = False
+        self.in_str = False
+        self.esc = False
+        self.expect_key = False
+        self.key = None
+        self.what = None          # what `cap` holds: "key", "value" or "entry"
+        self.cap = bytearray(INDEX_READ)
+        self.cn = 0               # its length; -1 past ENTRY_MAX
+        self.hit = False          # the entry being read holds `tag`
+        self.blank = False        # the capture is inside a newline's indentation
+        self.ek = 0               # in an entry read with `keep`: 1 while a member's key is due, 2 inside it
+        self.mark = 0             # the capture's length before that member
+        self.kept = 0             # the entry's members captured
+        self.drop = False         # the member being read is not one `keep` names
+        self.carts_next = False
+        self.in_carts = False
+        self.sig = False
+        self.top = {}
+        self.found = []
+        self.big = 0              # entries past ENTRY_MAX, never read
+
+    def feed(self, b):
+        n = len(b)
+        self.size += n
+        a, other = self.hold
+        held = self.held
+        mb = memoryview(b)
+        if n >= _SIG_HOLD:
+            self.h.update(memoryview(a)[:held])
+            self.h.update(mb[:n - _SIG_HOLD])
+            memoryview(a)[:_SIG_HOLD] = mb[n - _SIG_HOLD:]
+            self.held = _SIG_HOLD
+        else:
+            over = held + n - _SIG_HOLD
+            if over > 0:
+                self.h.update(memoryview(a)[:over])
+            else:
+                over = 0
+            keep = held - over
+            mo = memoryview(other)
+            mo[:keep] = memoryview(a)[over:held]
+            mo[keep:keep + n] = mb
+            self.hold = (other, a)
+            self.held = keep + n
+        self._scan(b)
+
+    def _take(self, b, start, end):
+        """`b[start:end]` onto the capture, which notes whether the entry
+        now holds the tag (across the seam with what it held too). A line's
+        indentation is never held: a raw newline is never inside a JSON
+        string, so a newline and the blanks after it are layout."""
+        cn = self.cn
+        if cn < 0 or end <= start or self.drop:
+            return
+        cap = self.cap
+        if self.what == "entry" and not self.hit:
+            t = len(self.tag)
+            if b.find(self.tag, start, end) >= 0:
+                self.hit = True
+            elif cn:
+                lo = cn - t + 1 if cn > t else 0
+                seam = bytes(memoryview(cap)[lo:cn]) + b[start:min(end, start + t - 1)]
+                self.hit = self.tag in seam
+        seg = b[start:end]
+        if self.blank:
+            seg = seg.lstrip(_LAYOUT)
+            self.blank = not seg
+        if b"\n" in seg:
+            parts = seg.split(b"\n")
+            seg = parts[0] + b"".join([p.lstrip(_LAYOUT) for p in parts[1:]])
+            self.blank = not parts[-1].lstrip(_LAYOUT)
+            parts = None
+        k = len(seg)
+        if cn + k > ENTRY_MAX:
+            self.cn = -1
+            return
+        if cn + k > len(cap):
+            # an entry that names another folder is never parsed, so it is
+            # never held past the buffer it filled
+            if self.what == "entry":
+                named = _member_str(cap, cn, b"folder")
+                if named is not None and b'"' + named + b'"' != self.tag:
+                    self.cn = _SKIPPED
+                    return
+            grown = bytearray(cn + k + INDEX_READ)
+            memoryview(grown)[:cn] = memoryview(cap)[:cn]
+            self.cap = cap = grown
+        memoryview(cap)[cn:cn + k] = seg
+        self.cn = cn + k
+
+    def _begin(self, what):
+        self.what = what
+        self.cn = 0
+        self.hit = False
+        self.blank = False
+        self.ek = 1 if what == "entry" and self.keep is not None else 0
+        self.kept = 0
+        self.drop = False
+
+    def _member(self):
+        """The entry's member whose key the capture now ends with: kept when
+        `keep` names it, else taken back off with its comma and its value
+        never captured."""
+        cn = self.cn
+        if cn < 0:
+            return
+        at = self.mark + (1 if self.kept else 0)
+        if bytes(memoryview(self.cap)[at + 1:cn - 1]) in self.keep:
+            self.kept += 1
+        else:
+            self.cn = self.mark
+            self.drop = True
+
+    def _end(self, read=True):
+        """The capture's bytes (None past ENTRY_MAX, or unless `read`), ended."""
+        cn = self.cn
+        self.what = None
+        self.cn = 0
+        self.ek = 0
+        self.drop = False
+        return None if cn < 0 or not read else bytes(memoryview(self.cap)[:cn])
+
+    def _scan(self, b):
+        i = 0
+        n = len(b)
+        start = 0                 # where the capture's bytes begin in `b`
+        while i < n:
+            if self.in_str:
+                if self.esc:
+                    self.esc = False
+                    i += 1
+                    continue
+                q = b.find(b'"', i)
+                e = b.find(b"\\", i)
+                if e >= 0 and (q < 0 or e < q):
+                    self.esc = True
+                    i = e + 1
+                    continue
+                if q < 0:
+                    break
+                self.in_str = False
+                if self.what == "key":
+                    self._take(b, start, q)
+                    self.key = self._end()
+                    self.expect_key = False
+                    if self.key == b"sig":
+                        self.sig = True
+                elif self.ek == 2:
+                    self._take(b, start, q + 1)
+                    start = q + 1
+                    self.ek = 0
+                    self._member()
+                i = q + 1
+                continue
+            c = b[i]
+            d = self.depth
+            if c == 34:                               # "
+                self.in_str = True
+                if d == 1 and self.expect_key:
+                    self._begin("key")
+                    start = i + 1
+                elif d == 3 and self.ek == 1:
+                    self._take(b, start, i)
+                    self.mark = self.cn
+                    if self.kept:
+                        self._take(b",", 0, 1)
+                    start = i
+                    self.ek = 2
+            elif c == 123 or c == 91:                 # { [
+                d += 1
+                self.depth = d
+                if d == 1:
+                    if c != 123 or self.opened:
+                        raise InstallError(UNREACHABLE, "not one JSON object")
+                    self.opened = True
+                    self.expect_key = True
+                elif d == 2 and self.carts_next:
+                    self.carts_next = False
+                    self.in_carts = c == 91
+                elif d == 3 and self.in_carts and c == 123:
+                    self._begin("entry")
+                    start = i
+            elif c == 125 or c == 93:                 # } ]
+                if d == 3 and self.what == "entry":
+                    self._take(b, start, i)
+                    self.drop = False
+                    self._take(b, i, i + 1)
+                    self._entry()
+                elif d == 2 and self.in_carts:
+                    self.in_carts = False
+                elif d == 1 and self.what == "value":
+                    self._take(b, start, i)
+                    self._value()
+                elif d < 1:
+                    raise InstallError(UNREACHABLE, "a bracket that closes nothing")
+                self.depth = d - 1
+            elif c == 44 and d == 1:                  # ,
+                if self.what == "value":
+                    self._take(b, start, i)
+                    self._value()
+                self.expect_key = True
+            elif c == 44 and d == 3 and self.what == "entry" and self.keep is not None:
+                self._take(b, start, i)
+                self.drop = False
+                self.ek = 1
+                start = i + 1
+            elif c == 58 and d == 1:                  # :
+                if self.key in _TOP:
+                    self._begin("value")
+                    start = i + 1
+                elif self.key == b"carts":
+                    self.carts_next = True
+            i += 1
+        if self.what is not None:
+            self._take(b, start, n)
+
+    def _entry(self):
+        if self.cn == -1:
+            self.big += 1
+        if self.cn < 0 or not self.hit:
+            self._end(False)
+            return
+        # parsed where it was captured, never copied: the buffer's tail is
+        # blanked, which a JSON document may end with
+        cap, cn = self.cap, self.cn
+        self._end(False)
+        for i in range(cn, len(cap)):
+            cap[i] = 32
+        try:
+            c = json.loads(cap)
+        except (ValueError, UnicodeError):
+            return
+        if self.want(c):
+            self.found.append(c)
+
+    def _value(self):
+        key = self.key.decode()
+        raw = self._end()
+        if raw is None:
+            raise InstallError(UNREACHABLE, "its %s member is larger than %d bytes"
+                               % (key, ENTRY_MAX))
+        self.top[key] = raw
+
+    def finish(self, url, keys=None):
+        """(the document parse_index's checks read -- the kept members, the
+        entries kept as its `carts` -- and its signature's verdict)."""
+        if not self.opened or self.depth or self.in_str:
+            raise InstallError(UNREACHABLE, "%s is not JSON: it ends early" % url)
+        self.cap = None
+        signed = False
+        tail = bytes(memoryview(self.hold[0])[:self.held])
+        self.hold = None
+        got = split_signed(tail)
+        if got is not None:
+            self.h.update(got[0][len(SIG_SCHEME):])
+            signed = _verify_digest(self.h.digest(), got[1], url, keys)
+        index = {"carts": self.found}
+        for key, raw in self.top.items():
+            try:
+                index[key] = json.loads(raw.decode())
+            except (ValueError, UnicodeError) as exc:
+                raise InstallError(UNREACHABLE, "%s: its %s is not JSON: %s"
+                                   % (url, key, exc))
+        if self.sig:
+            index["sig"] = True
+        if self.big:
+            _log("%s: %d entries larger than %d bytes not read" % (url, self.big, ENTRY_MAX))
+        return index, signed
+
+
+class EntryRead:
+    """One cart's entry of the index `url` -- the entry of `folder` (and id
+    `ident`) -- read as the index streams, so no console holds a whole
+    index: a piece at a time (INDEX_READ), each entry on its own, with only
+    the members an install reads (INSTALL_KEEPS), and parsed only when it
+    names the folder, the signature checked over a digest of what it covers
+    (_Scan). `step(budget_ms)` is True while it reads, and
+    raises an InstallError as parse_index would; then `carts` holds what
+    parse_index answers for that one entry, those members and its stamps
+    alone (none, or more when an index lists the folder twice). `read_from` is where the bytes come from when
+    it is not `url` (the index's mirror, index_mirror): the entries are
+    stamped with `url` all the same, their assets resolved against it."""
+
+    def __init__(self, net, url, folder, ident=None, own=None, read_from=None):
+        self.net = net
+        self.url = url
+        self.own = own
+        self.src = read_from or url
+        self.carts = None
+        tag, want = _wants(folder, ident)
+        self._scan = _Scan(tag, want, INSTALL_KEEPS)
+        self._buf = bytearray(INDEX_READ)
+        try:
+            self._resp = _request(net, self.src)
+        except Exception as exc:  # noqa: BLE001 -- every transport error is "unreachable"
+            raise InstallError(net_text(net, UNREACHABLE), "%s: %s" % (self.src, exc))
+
+    def step(self, budget_ms=STEP_MS):
+        resp = self._resp
+        if resp is None:
+            return False
+        t = _ticks_ms()
+        try:
+            if resp.status is None and hasattr(resp, "poll"):
+                try:
+                    resp.poll()
+                except Exception as exc:  # noqa: BLE001 -- no response is "unreachable"
+                    raise InstallError(net_text(self.net, UNREACHABLE), "%s: %s"
+                                       % (self.src, exc))
+            if resp.status is None:
+                return True
+            if resp.status != 200:
+                raise InstallError(UNREACHABLE, "%s: HTTP %d" % (self.src, resp.status))
+            ready = getattr(resp, "ready", None)
+            mv = memoryview(self._buf)
+            while True:
+                if ready is not None and not ready(1):
+                    return True
+                if _ticks_diff(_ticks_ms(), t) > budget_ms:
+                    return True
+                try:
+                    n = resp.readinto(mv)
+                except Exception as exc:  # noqa: BLE001
+                    raise InstallError(net_text(self.net, STOPPED), "%s: %s"
+                                       % (self.src, exc))
+                if not n:
+                    break
+                self._scan.feed(bytes(mv[:n]))
+                if self._scan.size > INDEX_LIMIT:
+                    raise InstallError(MISMATCH, "%s is larger than %d bytes"
+                                       % (self.src, INDEX_LIMIT))
+        except Exception:         # a MemoryError too: the response is the transport's to give back
+            self.close()
+            raise
+        self.close()
+        scan, self._scan = self._scan, None
+        index, signed = scan.finish(self.src)
+        scan = None
+        self.carts = _entries(index, self.url, self.own, signed)
+        return False
+
+    def close(self):
+        resp, self._resp = self._resp, None
+        self._buf = None
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def cover_fetch(net, cart):
@@ -1598,7 +2219,8 @@ class Install:
     comes, whether or not anybody is still stepping it."""
 
     def __init__(self, cart, p, net, root, session, accepted=(), chunk=None,
-                 step_ms=None, archive="ram", supplied=None, keep=None, ask=None):
+                 step_ms=None, archive="ram", supplied=None, keep=None, ask=None,
+                 read=None):
         self.cart = cart
         self.ask = ask
         self.asking = None
@@ -1634,7 +2256,7 @@ class Install:
         self.t_net = 0
         self.t_store = 0
         self.t_all = 0
-        self.scratch = bytearray(READ_CHUNK)
+        self.scratch = chunk_buffer(READ_CHUNK if read is None else read)
         self.scratch_mv = memoryview(self.scratch)
         self.sink = _Sink(self, WRITE_CHUNK if chunk is None else chunk)
         self.written = {}
@@ -1693,6 +2315,7 @@ class Install:
             while True:
                 if self._reader is None:
                     if self._opening is None and not self._next():
+                        self._drop_buffers()
                         if self.cart.get("runtime") == "python" \
                                 and not is_official(self.cart):
                             self.in_store(self._imports_check)
@@ -1747,8 +2370,8 @@ class Install:
         if isinstance(exc, InstallError):
             self._fail(exc.text, exc.detail)
         elif isinstance(exc, MemoryError):
-            self._fail(NO_MEMORY, "out of memory at %d of %d bytes"
-                       % (self.done, self.total))
+            self._fail(NO_MEMORY, "out of memory at %d of %d bytes, in %s"
+                       % (self.done, self.total, where(exc)))
         elif isinstance(exc, OSError):
             self._fail(FULL if _store.store_full(exc) else NO_WRITE,
                        "%s: %s" % (self.folder, exc))
@@ -1898,6 +2521,13 @@ class Install:
                 self._reader = _TarGzReader(self, self._src, item)
             self._opening = None
             return True
+
+    def _drop_buffers(self):
+        """The download's buffers given back once its last file is in: the
+        checks, the install prompt and the landing after it parse a manifest
+        and the record, which a C3's heap has room for only without them."""
+        self.scratch = self.scratch_mv = None
+        self.sink.drop()
 
     def _end_source(self):
         if self._src is not None:

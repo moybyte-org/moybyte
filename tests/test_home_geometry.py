@@ -2,12 +2,15 @@
 the shell the goldens build (`tests/test_shell_goldens.py`'s configs and
 pinning)."""
 
+from array import array
+
 import pytest
 
 import test_shell_goldens as g
 from runtime import ui_draw
 from runtime import launcher_layer
 from runtime import home_grid
+from runtime import home_carousel
 
 THEMES = [("moy", "dark"), ("moy", "light"), ("blocks", "light"), ("blocks", "dark"),
           ("contrast", "dark"), ("contrast", "light")]
@@ -60,27 +63,27 @@ def test_the_hero_mark_lies_under_the_bar(tmp_path, monkeypatch, theme, mode):
     """The centre card's focus mark lies wholly on the content, under the
     bar, never clipped at the bar's line: the hero's rim or ring row is
     drawn (R2-01)."""
+    marks = []
+    real = home_carousel.Carousel._band_picture
+
+    def picture(self, node, pic, r):
+        # the engine's carousel lifted this tile (r[8] bit 1): the box the
+        # mark drew it in
+        if r is not None and r[8] & 1:
+            marks.append(tuple(r[:4]))
+        return real(self, node, pic, r)
+
+    monkeypatch.setattr(home_carousel.Carousel, "_band_picture", picture)
     ws = _ws(tmp_path, HANDHELD, theme, mode)
     _home(ws)
-    _frame(ws, 1)
-    marks = []
-    real = launcher_layer._ui_draw.focus
-
-    def focus(cv, th, rect, item="cell", r=0, after=False, fs=None, ring=False, selected=False):
-        got = real(cv, th, rect, item, r, after, fs, ring, selected)
-        if item == "card" and not after:
-            marks.append((tuple(rect), tuple(got[1])))
-        return got
-
-    monkeypatch.setattr(launcher_layer._ui_draw, "focus", focus)
-    _frame(ws, 1)
+    _frame(ws, 2)
     assert marks, "the hero drew no focus mark"
     band_top = ws.launcher.band_rect()[1]
     reach = ui_draw.mark_reach("card")
-    for at, box in marks:
-        # the mark's outer edge: the ring's outline, or the lift's rim one
-        # pixel round its grown box
-        top = min(at[1] - reach, box[1] - 1)
+    for box in marks:
+        # the mark's outer edge: the ring's outline round the card, or the
+        # lift's rim one pixel round it
+        top = min(box[1] - reach, box[1] - 1)
         assert top >= band_top, ("%s %s: the hero's mark starts at y %d, over "
                                  "the bar's line at %d" % (theme, mode, top, band_top))
 
@@ -157,10 +160,20 @@ def test_a_focused_cover_fills_its_mark(tmp_path, monkeypatch, config, theme, mo
     """The selected card's cover fills the box its focus mark draws in, so
     a lift's rim hugs the cover with no plate between (R3-05): the mark
     keeps the card's side and the cover its clean scale."""
+    boxes, covers = [], []
+    real_pic = home_carousel.Carousel._band_picture
+
+    def picture(self, node, pic, r):
+        # the handheld's carousel is the engine's: the box its lifted tile's mark drew
+        if r is not None and r[8] & 1 and tuple(r[:4]) not in boxes:
+            boxes.append(tuple(r[:4]))
+        return real_pic(self, node, pic, r)
+
+    monkeypatch.setattr(home_carousel.Carousel, "_band_picture", picture)
     ws = _ws(tmp_path, config, theme, mode)
     _home(ws)
     _frame(ws, 2)
-    boxes, covers = [], []
+    del boxes[:]
     real_focus = launcher_layer._ui_draw.focus
 
     def focus(cv, th, rect, item="cell", r=0, after=False, **kw):
@@ -230,22 +243,15 @@ def test_one_focus_mark_under_the_pause_menu(tmp_path):
 
 
 @pytest.mark.parametrize("theme,mode", [("moy", "light"), ("contrast", "dark")])
-def test_the_desk_homes_play_draws_the_icon_sets_play(tmp_path, monkeypatch, theme, mode):
-    """The details pane's Play takes the icon set's play, as the dock, Files,
-    the pause menu and the Editor do (R2-18)."""
+def test_the_desk_homes_play_wears_the_play_icon(tmp_path, theme, mode):
+    """The details pane's Play wears the icon `play`, which the engine
+    draws from the theme's icon set, as the dock, Files, the pause menu and
+    the Editor do (R2-18)."""
     ws = _ws(tmp_path, CONSOLE, theme, mode)
     _home(ws)
     _frame(ws, 2)
-    kinds = []
-    real = ws.draw_icon
-
-    def draw_icon(kind, rect, ink, cv=None):
-        kinds.append(kind)
-        return real(kind, rect, ink, cv)
-
-    monkeypatch.setattr(ws, "draw_icon", draw_icon)
-    _frame(ws, 1)
-    assert "play" in kinds, "the details pane's Play drew the pixel triangle"
+    page = ws.launcher_layer._dpage.dump()
+    assert "label='{l0}' = 'Play'  icon='{i0}' = 'play'" in page, page
 
 
 class _Rec:
@@ -292,25 +298,37 @@ def test_the_desk_shelf_marks_its_selected_card_under_every_input(tmp_path, monk
     keeps its card mark under touch and while the pane's buttons hold the
     focus, as under the keys (design review R4-09); only the keys' focus
     counts as a focus mark."""
+    got = None
+    real = home_carousel.Carousel._band_picture
+
+    def picture(self, node, pic, r):
+        # the engine's shelf hands its picture the lift's flag (r[8] bit 1)
+        if got is not None and r is not None and r[8] & 1:
+            got.append(r[0])
+        return real(self, node, pic, r)
+    monkeypatch.setattr(home_carousel.Carousel, "_band_picture", picture)
     ws = _ws(tmp_path, CONSOLE, theme, mode)
     _home(ws)
     _frame(ws, 2)
     home = ws.launcher_layer
-    real = launcher_layer._ui_draw.focus
+
+    def above(cv, r):
+        """The glass's rows just over a card's rest box: the lift or the
+        ring a mark draws there, else the ground alone."""
+        return [bytes(cv._buf[2 * (y * cv.w + r[0]):2 * (y * cv.w + r[0] + r[2])])
+                for y in range(r[1] - 3, r[1])]
 
     def marked():
-        """The x of the one shelf card that wears the card mark."""
+        """The x of the one shelf card that wears a card mark, drawn."""
+        nonlocal got
         got = []
-
-        def focus(cv, th, rect, item="cell", r=0, after=False, **kw):
-            if item == "card" and not after and rect[0] >= 0 and rect[2] < 200:
-                got.append(rect[0])
-            return real(cv, th, rect, item, r, after, **kw)
-        monkeypatch.setattr(launcher_layer._ui_draw, "focus", focus)
         ws.mark_dirty()
         _frame(ws, 1)
-        monkeypatch.setattr(launcher_layer._ui_draw, "focus", real)
         assert len(set(got)) == 1, "one card wears the mark: %s" % got
+        grid = ws.launcher
+        cv = ws.glass_canvas
+        sel, other = grid.tile_rect(grid.sel), grid.tile_rect(grid.sel + 1)
+        assert above(cv, sel) != above(cv, other), "the mark draws nothing"
         return got[0]
     keys = marked()
     ws.use_inputs([("local", "touch")])
@@ -405,32 +423,24 @@ def test_the_star_stands_clear_of_its_chip():
         assert abs(min(ys) - (side - 1 - max(ys))) <= 1
 
 
-def test_the_desk_facts_stand_on_the_buttons_columns(tmp_path, monkeypatch):
-    """The details pane's facts, Played, Last and By, start on the left
-    edges of the buttons under them (design review R4-31)."""
+def test_the_desk_facts_name_played_last_and_by(tmp_path):
+    """The details pane's facts, Played, Last and By, in that order, each
+    its value under it."""
     ws = _ws(tmp_path, CONSOLE, "moy", "dark")
     _home(ws)
     y, m, d = g._DATE
     sel = ws.launcher.selected()
     ws.system.set("plays", {sel["path"]: [12, y * 10000 + m * 100 + d]})
     _frame(ws, 2)
-    printed = {}
-    for kind in {type(ws.sys_canvas), type(ws.glass_canvas)}:
-        real = kind.print_scaled
-
-        def print_scaled(cv, text, x, *a, _real=real, **kw):
-            printed.setdefault(str(text), x)
-            return _real(cv, text, x, *a, **kw)
-        monkeypatch.setattr(kind, "print_scaled", print_scaled)
-    _frame(ws, 1)
-    xs = [r[0] for _v, r, _k in ws.launcher_layer._desk_buttons()]
-    facts = [printed.get(k) for k in ("Played", "Last", "By")]
-    assert facts == xs[:3], (facts, xs)
+    page = ws.launcher_layer._dpage.dump()
+    for k, (key, value) in enumerate((("Played", "12 times"), ("Last", "Today"), ("By", "Moybyte"))):
+        assert "text='{fk%d}' = '%s'" % (k, key) in page, page
+        assert "text='{fv%d}' = '%s'" % (k, value) in page, page
 
 
 def test_the_narrow_editor_bar_keeps_play_clear_of_the_status(tmp_path):
     """The handheld Editor's bar: Play's icon ends 6 pixels before its zone
-    does, so with the bar's gap its ink stands 10 clear of Wi-Fi's (design
+    does (the end run's room, `uitree_editor.BarZone.END`), so with the bar's gap its ink stands 10 clear of Wi-Fi's (design
     review R4-26)."""
     ws = _ws(tmp_path, HANDHELD, "moy", "dark")
     ws.open_in_editor(g._cart_by_title(ws, "Star Catcher"))
@@ -438,8 +448,7 @@ def test_the_narrow_editor_bar_keeps_play_clear_of_the_status(tmp_path):
     _frame(ws, 2)
     app = ws.editor_app
     zone = ws.bar_layer.zone_rect("menu")
-    assert app._compact(zone)
-    rects = app._ladder_rects(zone)
+    rects = app.zone_cells(zone)
     play = rects[-1][2]
     assert rects[-1][0] is None, "Play ends the ladder"
     assert zone[0] + zone[2] - (play[0] + play[2]) >= 6 * ws.layout.fs
@@ -453,7 +462,7 @@ def test_the_shelf_keeps_one_gap_under_the_details_at_any_window_size(tmp_path, 
     included, and the height the window has spare goes under the shelf
     (design review R5-08). The narrow size is one whose height holds Make's
     four buttons wrapped (Play the third, 2026-10-31); a shorter window
-    splits what it has (`_geom_desk_at`)."""
+    splits what it has (`Carousel._geom_desk`)."""
     ws = _ws(tmp_path, DESK, theme, mode)
     ui_draw.input_kind("keys")
     ws.home.open_desk()
@@ -482,21 +491,54 @@ def test_the_shelf_keeps_one_gap_under_the_details_at_any_window_size(tmp_path, 
     assert gaps[0] == gaps[1] == home_grid.SHELF_GAP, gaps
 
 
-def test_wrapped_desk_buttons_take_one_width_and_keep_the_danger_apart():
-    """Where the details pane's buttons wrap they take the widest one's
-    width, and Delete starting a row stands a group's gap under the row
-    above, the row form of its gap beside the others (design review F6-03);
-    on one row each keeps its own width."""
-    verbs = ("change", "copy", "delete")
-    one = home_grid.desk_button_layout(verbs, 1000, 1, 1)
-    assert [b[2] for b in one] == [0, 0, 0] and len({b[3] for b in one}) > 1
-    assert all(b[5] == 0 for b in one)
-    stack = home_grid.desk_button_layout(verbs, 220, 1, 1)
-    assert [b[2] for b in stack] == [0, 1, 2]
-    assert len({b[3] for b in stack}) == 1, "one width a stack"
-    assert [b[5] for b in stack] == [0, 0, home_grid.DESK_ROW_GAP]
-    assert home_grid.desk_button_span(220, 1, 1, 42) == \
-        2 * (42 + home_grid.DESK_ROW_GAP) + home_grid.DESK_ROW_GAP
+def test_wrapped_desk_buttons_stand_in_the_room_the_engine_keeps(tmp_path):
+    """In a PROJECTS window too narrow for a Make card's buttons on one row,
+    the engine's desk geometry keeps the pane room for the rows they wrap
+    to (moy_ui_api_carousel_desk's BROWS), and the buttons the page lays
+    there stand inside the pane, apart, none over the shelf's caption."""
+    ws = _ws(tmp_path, DESK, "moy", "light")
+    ui_draw.input_kind("keys")
+    ws.home.open_desk()
+    ws.home.open_projects()
+    _frame(ws)
+    win = ws.wm.windows["projects"]
+    ws.wm.resize_window(win, 480, 534)
+    grid = ws.projects_grid
+    grid.sel = next(i for i, it in enumerate(grid.items) if it.get("path"))
+    _frame(ws)
+    ws.wm.install_window(win.ctx)
+    try:
+        dk = grid._geom()[9]
+        dx, dw, dy, pane, bh, kept = dk[1], dk[2], dk[6], dk[5][5], dk[5][4], dk[8]
+        rects = [r for _v, r, _k in ws.projects_layer._desk_buttons()]
+        cap = grid.band_rect()[1]
+    finally:
+        ws.wm.install_window(ws.wm.root_ctx)
+    assert len(rects) >= 3 and all(r[2] for r in rects), rects
+    rows = sorted({r[1] for r in rects})
+    assert len(rows) > 1 and kept >= (len(rows) - 1) * bh, (rows, kept)
+    for k, r in enumerate(rects):
+        assert dx <= r[0] and r[0] + r[2] <= dx + dw, (r, dx, dw)
+        assert dy <= r[1] and r[1] + r[3] <= min(dy + pane, cap), (r, dy, pane, cap)
+        assert all(not _overlap(r, o) for o in rects[k + 1:]), rects
+
+
+def test_the_desk_geometry_refuses_a_button_set_it_cannot_take(tmp_path):
+    """The desk pane's button sets are typed: a kind that is no button
+    kind, or more buttons than a set holds, is a ValueError."""
+    ws = _ws(tmp_path, DESK, "moy", "light")
+    _frame(ws)
+    page = ws.launcher._band_page()
+    q, out = array("i", [0, 40, 1024, 520]), array("i", [0] * 25)
+    page.carousel_desk(q, 1, True, home_grid.PROJECTS_BUTTON_SETS, out)
+    assert out[2] > 0
+    for bad in (((("Play", "bogus"),),), ((("A", "normal"),) * 5,)):
+        with pytest.raises(ValueError):
+            page.carousel_desk(q, 1, True, bad, out)
+
+
+def _overlap(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
 def test_the_desk_title_cuts_with_an_ellipsis(tmp_path):

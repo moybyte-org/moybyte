@@ -7,7 +7,7 @@ description: Drive an attached Moybyte board -- find its port, check who holds i
 
 One command per step: `tools/board.py BOARD VERB`. BOARD is the board.toml
 `[board] ota` id: `tdeck`, `guition_s3` (both ESP32-S3), `p4` (Waveshare, the
-only CH343), `guition_p4`, and the headless `xiao_zero` and `c3_zero` — read from the tree,
+only CH343), `guition_p4`, `elecrow_p4` (a CH340K UART like the Waveshare's, resettable), and the headless `xiao_zero` and `c3_zero` — read from the tree,
 so a new board is drivable the day its board.toml lands. Do not write a pyserial
 script: each board opens with its own, opposite line state, and `P4Board`
 (`tools/p4_autotest.py`), which every verb goes through, is what gets it right.
@@ -32,6 +32,22 @@ each unclaimed, unheld port once.
 another agent's measurement. Every verb refuses it and names the pid; a second
 reader splits the replies and both sides fail ("multiple access on port" on one,
 "no STATE reply" on the other). `--force` is for your own stale process only.
+
+**A board belongs to one session at a time** (`tools/board_session.py`).
+A pass, a `tests/glass` run and each `tools/board.py` verb hold their boards
+for their whole life (an flock on `~/.cache/moybyte/board-<board>.lock`
+that names its holder), and what they start runs inside it; any other
+session is refused, naming the holder's pid, command and checkout, the way a
+held port is, and `tools/board.py BOARD port` says so too. It frees itself
+when its process exits. A port alone said only who had the tty open at that
+moment, so a second worker once flashed its own image between another's
+runs (2026-11-26) and two drove one T-Deck at once (2026-11-28). A refusal
+is someone else's session: wait for it, or work on another board.
+
+**A new partition table formats the store**, Wi-Fi included. Provision the
+bench network from `MOYBYTE_BENCH_WIFI` (a `wifi.json`, kept outside the tree;
+the Zero suite's Improv test joins with it), never by reading a password out
+of this machine's network manager or printing one.
 
 ## The loop
 
@@ -62,8 +78,17 @@ frames go on; Ctrl-C sends the channel's 0x03, which stops it. `--timeout`
 (60 s) bounds each line; `--also REGEX` prints the board's other lines that
 match as they come (`--also HITCH` with `diag 1`: a line's worst frames). It works with the VM stopped too (an S3 running a
 cart without one), where a console command answers "needs the console".
-Never set or remove a board's SSH password with it (`passwd`): the console's
-is the owner's.
+A test may set or change a board's SSH password (`passwd`; owner,
+2026-11-07); the hand-back names which board was left with which.
+
+**`py`** evaluates each expression in a fresh scope, so a name one `py`
+defines is gone by the next: a wrapper installed in one call that calls an
+original saved in an earlier one raises on every frame until a reset. State
+that spans calls goes on `ws`, or through `--exec`, whose `ws._g` namespace
+persists. MicroPython takes no attribute on a function (`AttributeError`)
+and drops one set on a closure without a word, so a `fn._wrapped` re-arm
+guard never sticks; an instance's `__dict__` is read-only (`setdefault` or
+an item store raises `TypeError`), so set an attribute with `setattr`.
 
 `perf` ends its cart and puts diag and uncap back, `push` changes only the
 store and `remove` undoes it (`pkg.removed`: the record, the folder, the files
@@ -133,8 +158,18 @@ a pass that flashes installs the add-on that fits (`tools/board.py BOARD
 addon`). Run it
 from a worktree (`tools/worktree.py new NAME`): in the main checkout a build is
 refused without `--main`, because its `dist/` is what every other session
-flashes. It skips a board whose port is held, naming the holder, never touches
-the Zero, and leaves each board at its launcher, the T-Deck at volume 0. The
+flashes. It skips a board whose port is held, naming the holder, and leaves
+each board at its launcher, the T-Deck, the Waveshare and the Elecrow at volume 0. `--all` is the console
+boards; the two Zeros are passed by name (`pass xiao_zero c3_zero`: build,
+flash, a reset to the boot line, and the suite), whose numbers (internal RAM
+idle and with the live socket open, the echo's round trip, the Improv join,
+the page load) are the board's perf record, appended and printed as a
+console's stage's. Every board's suite runs at once. With `tdeck` in the
+same pass the PAIR STAGE follows every suite: `tests/glass/test_pair.py` on
+each Zero with the T-Deck its peer, one Zero at a time, a row each
+(`xiao_zero+tdeck`): a match against it from the page, and Moy Mesh's
+direct messages over LoRa (the XIAO); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
+the Improv join, which the suite otherwise skips. The
 `board-pass` agent (`.claude/agents/board-pass.md`) runs it and reports the
 table and the perf blocks.
 
@@ -194,17 +229,29 @@ leftovers first: `desk`, check `state`'s stack, reboot if unsure.
 
 ## The suites
 
-Each board has one, gated on its own variable, over `tests/on_glass.py`
-(`tools/board.py pass --no-flash BOARD` runs it and prints the table):
+There is one, `tests/glass`, for every board, over the harness in
+`tests/on_glass.py` (`tools/board.py pass --no-flash BOARD` runs it and
+prints the table). It runs on the board its id names, and the board's
+capabilities (`tools/board_caps.py BOARD`, read from its board.toml) choose
+the checks: a check its board lacks skips, saying which name the board.toml
+does not declare.
 
 ```bash
-MOYBYTE_TDECK_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/test_tdeck_on_glass.py
-MOYBYTE_GUITION_PORT=$(tools/board.py guition_s3 port) .venv/bin/python -m pytest tests/test_guition_on_glass.py
-MOYBYTE_P4_PORT=$(tools/board.py p4 port) .venv/bin/python -m pytest tests/test_p4_on_glass.py
-MOYBYTE_GUITION_P4_PORT=$(tools/board.py guition_p4 port) .venv/bin/python -m pytest tests/test_guition_p4_on_glass.py
+MOYBYTE_GLASS_BOARD=tdeck MOYBYTE_GLASS_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass
+MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) .venv/bin/python -m pytest tests/glass
+# the pair stage: a Zero against a T-Deck
+MOYBYTE_GLASS_BOARD=xiao_zero MOYBYTE_GLASS_PORT=... MOYBYTE_GLASS_PEER=tdeck \
+  MOYBYTE_GLASS_PEER_PORT=$(tools/board.py tdeck port) .venv/bin/python -m pytest tests/glass/test_pair.py
 ```
 
-The Waveshare's suite resets its board at the start; the attach-only boards
+The Zeros' checks (`tests/glass/test_web.py`) reaches its board over Improv and the raw REPL (Ctrl-C
+stops the store host; the soft reset after starts it again) and gives the
+store back at its end: what it made goes, what it changed (the networks,
+the password, the paired browsers) is written back. A board with no
+password gets a bench one for the run; one with a password is signed into
+with `MOYBYTE_XIAO_ZERO_PASSWORD` / `MOYBYTE_C3_ZERO_PASSWORD`.
+
+The Waveshare's and the Elecrow's suites reset their boards at the start; the attach-only boards
 are attached to as they are, so their desk must be clean. Every suite gives the
 store back when its session closes: each folder that was not there when it
 opened goes, the way `remove` takes one, and a push marks the folder it makes

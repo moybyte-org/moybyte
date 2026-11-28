@@ -1,0 +1,48 @@
+name: PR base
+
+# A pull request's head must contain its base branch's current tip
+# (tools/pr_base_check.sh). A branch cut from an old dev fails the rest of CI
+# for changes it never made, and its red reads like a bug in the PR.
+#
+# Pull requests only: a push to dev runs no workflow (owner, 2026-11-28), and
+# GitHub sends a PR no event when its base branch moves, so the check reads the
+# base as it is at the PR's own last event (opened, pushed, reopened, edited).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  base-is-merged:
+    name: Branch contains its base's tip
+    # A pull request from a fork only (owner, 2026-11-25), as ci.yml's suite:
+    # a branch of this repository is a worker's, merged with dev's tip when
+    # it lands.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: pr-base-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      # The BASE branch's tree, so the script is the base's (a branch that is
+      # behind may predate it), with full history so both commits are here.
+      - name: Check out the base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+
+      # refs/pull/N/head holds a fork's head too; the merge ref would not
+      # exist for a PR that conflicts with its base.
+      - name: Fetch the PR's head
+        run: git fetch -q --no-tags origin "+refs/pull/${{ github.event.pull_request.number }}/head:refs/remotes/pr/head"
+
+      - name: Check the branch contains the base's tip
+        env:
+          BRANCH: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: tools/pr_base_check.sh "$BRANCH" "$(git rev-parse "origin/$BRANCH")" "$HEAD_SHA"
+

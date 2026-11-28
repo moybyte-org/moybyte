@@ -1,0 +1,506 @@
+{
+ "bar": [
+  [
+   "line",
+   317
+  ],
+  [
+   "tab",
+   [
+    0,
+    0,
+    44,
+    20
+   ],
+   true,
+   "One"
+  ],
+  [
+   "tab",
+   [
+    49,
+    0,
+    44,
+    20
+   ],
+   false,
+   "Two"
+  ],
+  [
+   "icon",
+   [
+    321,
+    0,
+    20,
+    20
+   ],
+   "undo",
+   false,
+   false
+  ],
+  [
+   "word",
+   [
+    346,
+    0,
+    48,
+    20
+   ],
+   "Play",
+   false
+  ],
+  [
+   "line",
+   77
+  ],
+  [
+   "tab",
+   [
+    0,
+    0,
+    44,
+    20
+   ],
+   true,
+   "One"
+  ],
+  [
+   "tab",
+   [
+    49,
+    0,
+    20,
+    20
+   ],
+   false,
+   "code"
+  ],
+  [
+   "icon",
+   [
+    81,
+    0,
+    20,
+    20
+   ],
+   "undo",
+   false,
+   false
+  ],
+  [
+   "word",
+   [
+    106,
+    0,
+    48,
+    20
+   ],
+   "Play",
+   false
+  ],
+  [
+   "line",
+   50
+  ],
+  [
+   "tab",
+   [
+    0,
+    0,
+    44,
+    20
+   ],
+   true,
+   "One"
+  ],
+  [
+   "icon",
+   [
+    54,
+    0,
+    20,
+    20
+   ],
+   "more",
+   true,
+   false
+  ],
+  [
+   "line",
+   317
+  ],
+  [
+   "tab",
+   [
+    0,
+    0,
+    44,
+    20
+   ],
+   true,
+   "One"
+  ],
+  [
+   "tab",
+   [
+    49,
+    0,
+    44,
+    20
+   ],
+   false,
+   "Two"
+  ],
+  [
+   "icon",
+   [
+    321,
+    0,
+    20,
+    20
+   ],
+   "undo",
+   false,
+   false
+  ],
+  [
+   "word",
+   [
+    346,
+    0,
+    48,
+    20
+   ],
+   "Stop",
+   false
+  ],
+  104
+ ],
+ "conf/across": [
+  [
+   "build build page (builds 1)",
+   "action bump from button 'bump' on ''",
+   "state n 0 -> 1 (in bump)",
+   "drew status 'Line {n} \u00b7 {mode} \u00b7 all fine \u00b7 the last field' -> 'Line 1 \u00b7 words \u00b7 all fine \u00b7 the last field'",
+   "drew label '{n} bumps' -> '1 bumps'",
+   "drew status '{n} bumped' -> '1 bumped'",
+   "action bump from button 'bump' on ''",
+   "state n 1 -> 2 (in bump)",
+   "drew status 'Line {n} \u00b7 {mode} \u00b7 all fine \u00b7 the last field' -> 'Line 2 \u00b7 words \u00b7 all fine \u00b7 the last field'",
+   "drew label '{n} bumps' -> '2 bumps'",
+   "drew status '{n} bumped' -> '2 bumped'",
+   "action bump from button 'bump' on ''",
+   "state n 2 -> 3 (in bump)",
+   "drew status 'Line {n} \u00b7 {mode} \u00b7 all fine \u00b7 the last field' -> 'Line 3 \u00b7 words \u00b7 all fine \u00b7 the last field'",
+   "drew label '{n} bumps' -> '3 bumps'",
+   "drew status '{n} bumped' -> '3 bumped'"
+  ],
+  [
+   "c603dfa395fbdc20d97c12cd8de591bd8274888026d6f346616906a606aec29f",
+   "3ea7ac83667216f3a49f127c76074307c833bf2902d7002525b5a55b798af7fa",
+   "37d39763104480048def47818a01aff1153aa3bf8cab2aee1bca529fb7746428",
+   "37adb9bcd462d722a33966d763189b0308d945d457ac350ec28ac5282789d208",
+   "37adb9bcd462d722a33966d763189b0308d945d457ac350ec28ac5282789d208",
+   "3cb1c10e491833ed373d510818b74d4cf979a5559f50edf736ccf7ad0d6f5e05",
+   "3cb1c10e491833ed373d510818b74d4cf979a5559f50edf736ccf7ad0d6f5e05",
+   "4ce02097a3862891edc5e277e961cc1cc37510d5205ffe1839bed01806e22788"
+  ]
+ ],
+ "conf/across_bar": [
+  [
+   "build build page (builds 1)",
+   "action bump from button 'bump' on ''",
+   "state n 0 -> 1 (in bump)",
+   "state cw 40 -> 52 (in bump)",
+   "state sg 6 -> 9 (in bump)",
+   "action flip from button 'flip' on ''",
+   "state n 1 -> 2 (in flip)",
+   "state cw 52 -> 64 (in flip)",
+   "state sg 9 -> 12 (in flip)",
+   "action bump from button 'bump' on ''",
+   "state n 2 -> 3 (in bump)",
+   "state cw 64 -> 76 (in bump)",
+   "state sg 12 -> 15 (in bump)"
+  ],
+  [
+   "f17a0bb006639f07200bfab29239f5d80fb4cb2b38512934e7c7d094526b1a54",
+   "d95dc256f976eec45bfa93960a438696d39a727f56f218174138d3477a748395",
+   "2c7908b6083f21cba951e5d20d81c15b978d51678a0b0571a05026322a528793",
+   "5c1532986d748bb59aef9304181246d2ffdba7a885fcaa9f89bf84ed21d20fd9",
+   "003f484dd4a4848225b342614965affcec704824d93dda922d266d3caa47e653",
+   "4b361e8235665637324678cd90e08fbb46c6320cf67424e3ea17ed4a932509ca",
+   "3a929f947a105b3f765293b80ce9fe5c1b0f50b94ba3c9f2345de53f8952c049"
+  ]
+ ],
+ "conf/bar_look": [
+  [
+   "build build page (builds 1)",
+   "action menu from button 'menu' on ''",
+   "state open False -> True (in menu)",
+   "state wicon 'wifi' -> 'wifi_off' (in menu)",
+   "action tick from button 'tick' on ''",
+   "state clock '9:41' -> '10:41' (in tick)",
+   "state cw 40 -> 52 (in tick)",
+   "drew button '{clock}' -> '10:41'",
+   "action battery from button 'battery' on ''",
+   "state clock '10:41' -> '9:41' (in battery)",
+   "state cw 52 -> 40 (in battery)"
+  ],
+  [
+   "40da6816607a4fb11cb38f89a89ba8e0180732ca78bc56851f6c41a7d63bc14f",
+   "c929ffc905744279e9a6ede974ab1da2d968248d2a3c361117fb757f76c5e75b",
+   "23808a5f43ada0bfe1eea949985f257f00258a2e252ce66a2aa55cbfab2b75a3",
+   "daf27e4d1745172a2c01b3a776d861d5d1af73207527465efae0d659b6049bc2",
+   "312931cd8340676112ad066b67927201dbdddff0085d3c12e6475a625d7219d9",
+   "036b9b365b4f6e63a7ebaa41f1c0e56da73a81952a51a59cbaa139ec62fb9212",
+   "036b9b365b4f6e63a7ebaa41f1c0e56da73a81952a51a59cbaa139ec62fb9212",
+   "411256c34afacd8a974d2b6c7a5bf17ecf26f133663ea4a900977406b27925cf",
+   "63df7ffdcd9c1884b015b8a54f09607863c06265015bf8a162c07da299d866b1"
+  ]
+ ],
+ "conf/counter": [
+  [
+   "build build page (builds 1)",
+   "state loud False -> True (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, loud'",
+   "state loud True -> False (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '0 presses so far, quiet'",
+   "action add from link 'add' on 'Counter'",
+   "state count 0 -> 1 (in add)",
+   "drew info '{count}' -> '1'",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '1 press so far, quiet'",
+   "action add from link 'add' on 'Counter'",
+   "state count 1 -> 2 (in add)",
+   "drew info '{count}' -> '2'",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '2 presses so far, quiet'",
+   "state loud False -> True (from toggle 'loud')",
+   "drew label '{count|plural press,presses} so far, {loud?loud:quiet}' -> '2 presses so far, loud'"
+  ],
+  [
+   "e7a8f40b740ce45193b00216a6ed921365a178539415d33383161eeebfd13ed8",
+   "300a3d99ef8a2a3169a82f90859cadedd238329b3c0790d4a3d66398b54e6011",
+   "e7a8f40b740ce45193b00216a6ed921365a178539415d33383161eeebfd13ed8",
+   "7503dd4dd18ba993f495cad4deda7939c0d12e4d7a38b8782cea33410d322b1e",
+   "7503dd4dd18ba993f495cad4deda7939c0d12e4d7a38b8782cea33410d322b1e",
+   "7503dd4dd18ba993f495cad4deda7939c0d12e4d7a38b8782cea33410d322b1e",
+   "942cbf75ff18ba87ab76e33ce9835d1e0ad522975759e4f19bbf2a2454bbaceb",
+   "942cbf75ff18ba87ab76e33ce9835d1e0ad522975759e4f19bbf2a2454bbaceb",
+   "e1d10efd99f215687863f6e73bd7f3ae313bd7f856ceca083ca87b3adf5840d9",
+   "c2c17c624740131d30004695ca49cafd3cbf5fa349619e63ba114f0b172f5fc1"
+  ]
+ ],
+ "conf/gates": [
+  [
+   "build build page (builds 1)",
+   "state open False -> True (from toggle 'open')",
+   "action add from link 'add' on 'Gates'",
+   "state n 0 -> 1 (in add)",
+   "drew label '{n} inside' -> '1 inside'",
+   "action add from link 'add' on 'Gates'",
+   "state n 1 -> 2 (in add)",
+   "drew label '{n} inside' -> '2 inside'",
+   "action take from link 'take' on 'Gates'",
+   "state n 2 -> 1 (in take)",
+   "drew label '{n} inside' -> '1 inside'",
+   "state open True -> False (from toggle 'open')"
+  ],
+  [
+   "0df17b41debe0cfd513f3a1cc0655f9247737d61b4e94169db7b863f1bec520f",
+   "3ffca0a2f498e5f85aef3a4df29567f50e5bc3b3fb2ca2b64047910b183a734a",
+   "5c133c5c08f1a51b734963d9e0a29e3e139cc334f2631462526a448f0af8b712",
+   "5c133c5c08f1a51b734963d9e0a29e3e139cc334f2631462526a448f0af8b712",
+   "b1636fd7c8c15c564a8712da190d8075966ccbdff1f7aa693869143cd4e92237",
+   "9eab9b5df226f88f92b730cb8d7a51a622fc85a8152e4939fb705425710d1845",
+   "9eab9b5df226f88f92b730cb8d7a51a622fc85a8152e4939fb705425710d1845",
+   "b1636fd7c8c15c564a8712da190d8075966ccbdff1f7aa693869143cd4e92237",
+   "83d7045d0aed9fd2ac1eec24c6f4efd609e50e2cc984a6ecf19031759cdc4b28",
+   "6f2991bd177b2470c1fae41cf8b9b732c11abbebe932c78c9d4b79b762170664"
+  ]
+ ],
+ "conf/grid": [
+  [
+   "build build page (builds 1)",
+   "action zero from button 'zero' on 'Grid'",
+   "state n 0 -> 1 (in zero)",
+   "action seven from button 'seven' on 'Grid'",
+   "state wide True -> False (in seven)",
+   "action seven from button 'seven' on 'Grid'",
+   "state wide False -> True (in seven)"
+  ],
+  [
+   "d6bf04c7ce4719b5868c96c4ee435f13079bf4ee40383f4a4f7707e250a8af76",
+   "61c942683443d32568c5739214c098d1f8e2e699a993016662b6d949e69bcfd9",
+   "6806011e605142b9c837c7675452dbd46a7526e8b315f027024a5ac26e8afcaa",
+   "4237caa9a7467e2199cac735f2dd21b8cecce85ae3a2e2dbf35783b8745aa706",
+   "408e3e349191a645d052ef517ebe21a422f5dc9ea60ce83cc7623c14bcfb3a92",
+   "4a02128376d3236fada42b1577c6879174718a871e86dd865b69f4929b21e2f4",
+   "cd61ef6da5f3e40f76980c4fbf5434bb12effa5923a072a45e4df6e0b04db29e",
+   "79b6d1b9ae899589240d9861ca03aae47bc3d600ba7d4ebfadd290dc4b581a8a",
+   "79b6d1b9ae899589240d9861ca03aae47bc3d600ba7d4ebfadd290dc4b581a8a"
+  ]
+ ],
+ "conf/list": [
+  [
+   "state items [3 rows] +3 -0 ~0 moved 0 (in opened)",
+   "build build page (builds 1)",
+   "state sel '' -> 'a' (focus)",
+   "action pick from link 'a/pick' on 'Shopping'",
+   "state msg '' -> 'Picked Apples' (in pick)",
+   "drew label '{msg}' -> 'Picked Apples'",
+   "state sel 'a' -> 'b' (focus)",
+   "action pick from link 'b/pick' on 'Shopping'",
+   "state msg 'Picked Apples' -> 'Picked Bread' (in pick)",
+   "drew label '{msg}' -> 'Picked Bread'",
+   "state sel 'b' -> 'c' (focus)",
+   "action pick from link 'c/pick' on 'Shopping'",
+   "state msg 'Picked Bread' -> 'Picked Cheese' (in pick)",
+   "drew label '{msg}' -> 'Picked Cheese'",
+   "state sel 'c' -> 'b' (focus)",
+   "action pick from link 'b/pick' on 'Shopping'",
+   "state msg 'Picked Cheese' -> 'Picked Bread' (in pick)"
+  ],
+  [
+   "b9759dc082d3367d79adf8bd9b54a0222be95fdbebff579a08b4b6c2f96df7b3",
+   "b9759dc082d3367d79adf8bd9b54a0222be95fdbebff579a08b4b6c2f96df7b3",
+   "a857eefee06236bfdf41b1442d98e03db38d31c7683aaef294fcdf34a16013c0",
+   "a857eefee06236bfdf41b1442d98e03db38d31c7683aaef294fcdf34a16013c0",
+   "8c8ffe0991a1fa0f589d58a675915578c15a666b8e0dfc576e5ea661e361af28",
+   "8c8ffe0991a1fa0f589d58a675915578c15a666b8e0dfc576e5ea661e361af28",
+   "9bc8abf8f21555b932445259ff45b08c33462ea29266a84ecf63c34039a2736d",
+   "9bc8abf8f21555b932445259ff45b08c33462ea29266a84ecf63c34039a2736d"
+  ]
+ ],
+ "conf/model_row": [
+  [
+   "state wins [2 rows] +2 -0 ~0 moved 0 (in opened)",
+   "build build page (builds 1)",
+   "action add from button 'add' on ''",
+   "state n 2 -> 4 (in add)",
+   "state wins [4 rows] +2 -0 ~2 moved 0 (in add)",
+   "action add from button 'add' on ''",
+   "state n 4 -> 6 (in add)",
+   "state wins [6 rows] +2 -0 ~0 moved 0 (in add)",
+   "action chip from button 'w0/chip' on ''",
+   "state wins [6 rows] +0 -0 ~2 moved 0 (in chip)",
+   "action chip from button 'w1/chip' on ''",
+   "state wins [6 rows] +0 -0 ~2 moved 0 (in chip)",
+   "action chip from button 'w0/chip' on ''",
+   "state wins [6 rows] +0 -0 ~2 moved 0 (in chip)"
+  ],
+  [
+   "cd488ebd42b03ca544d4d1db3581bc95dbb9f54856ea18195cf1c4892af6f8c9",
+   "9de48047bf4bc80652590bdc3f1fd7cb306e155c03b800d3ce444ac81e1e8092",
+   "ff7724f568685bff30359b5a6a8b19f57464f4aa8b5e03d3a6acef537808c6d9",
+   "94266894a3cc908cd1519c656c8f192c6fdbbfe61a94001cda59eeb926abeb6f",
+   "dc7858ba46c1f5b74f3c5d0c6d0c5a854bfd2158dcc1d39bd718c1eea2f2a4b8",
+   "9e6bf78ab91b442c18e3cc2d26e17d0c08b57e1b3bcd3eddda514086ecd5dd8e",
+   "9e6bf78ab91b442c18e3cc2d26e17d0c08b57e1b3bcd3eddda514086ecd5dd8e",
+   "dc7858ba46c1f5b74f3c5d0c6d0c5a854bfd2158dcc1d39bd718c1eea2f2a4b8",
+   "dc7858ba46c1f5b74f3c5d0c6d0c5a854bfd2158dcc1d39bd718c1eea2f2a4b8"
+  ]
+ ],
+ "conf/pages": [
+  [
+   "build build page (builds 1)",
+   "action add from link 'add' on 'Pages'",
+   "state count 0 -> 1 (in add)",
+   "drew info '{count}' -> '1'",
+   "action add from link 'add' on 'Pages'",
+   "state count 1 -> 2 (in add)",
+   "drew info '{count}' -> '2'",
+   "action ask from link 'ask' on 'Pages'",
+   "state asking False -> True (in ask)",
+   "action keep from back on dialog 'dialog#1'",
+   "state asking True -> False (in keep)",
+   "action more from link 'more' on 'Pages'",
+   "page push page 2, opened from 'more'",
+   "build details page (builds 2)",
+   "page back page 1, focus back to 'more'",
+   "build build page (builds 3)"
+  ],
+  [
+   "8f636fcad9aaac886d911d187bcb334fc9de10b8e1796659611f35a693461a79",
+   "8f636fcad9aaac886d911d187bcb334fc9de10b8e1796659611f35a693461a79",
+   "241ed1238b6db3763c8e5101d01d10b71fc6b5de8af5e149dc4986929bd0f1cd",
+   "038db80e48733d3090dc8dd5664b24014e6ddefa47348a0191e4072305fd52e1",
+   "038db80e48733d3090dc8dd5664b24014e6ddefa47348a0191e4072305fd52e1",
+   "66961a8c83fb7fd9a7dc015a2e613f0777bd15ad0040737c5278499e838ccaea",
+   "f4d729985034cce6314ba685cabfd6d27e33894f33bf8a39906d24eb4e53487b",
+   "d7ba4645118ed33ddc36291354cab5e53ab3fb1f6c66b140a3823ab9cc1e1a6b",
+   "3df7cd8b21639a7997880383d0275f9d22a157be2a4477e5344b659a856bb198",
+   "93b6fbc78d3d0933901956774e36d8b8c1daccf74395208b7d896ea6f46fac77",
+   "033c70db21603bd4cc4460b8e511ef8dff8286ff351f68aca16ff75903f0ac6c",
+   "b9a683f64f38c3addf7574fe21e13209f725dee4001a4715a304ec927f5b9757"
+  ]
+ ],
+ "conf/placed": [
+  [
+   "build build page (builds 1)",
+   "action bump from button 'bump' on ''",
+   "state n 0 -> 1 (in bump)",
+   "state marked False -> True (in bump)",
+   "drew status 'Line {n} \u00b7 {mode} \u00b7 all fine \u00b7 the last field' -> 'Line 1 \u00b7 words \u00b7 all fine \u00b7 the last field'",
+   "action flip from button 'flip' on ''",
+   "state mode 'words' -> 'rows' (in flip)",
+   "drew status 'Line {n} \u00b7 {mode} \u00b7 all fine \u00b7 the last field' -> 'Line 1 \u00b7 rows \u00b7 all fine \u00b7 the last field'",
+   "action look from button 'look' on ''",
+   "state n 1 -> 2 (in look)",
+   "state marked True -> False (in look)",
+   "drew status 'Line {n} \u00b7 {mode} \u00b7 all fine \u00b7 the last field' -> 'Line 2 \u00b7 rows \u00b7 all fine \u00b7 the last field'"
+  ],
+  [
+   "1e60917b72047b3e9285b4aad59ddef1fc1ca315b29701fdc2a52f3992b1aee0",
+   "061f897f45a3887d3384985b452ae4998e503037b75455551591a8d8dfca57b0",
+   "8f982cac53e0849720e23c8f955da37c51ea1c767fc7fe623c3f0c267a3c3ee9",
+   "92a8257285fa6de518951a3bd3da79034eccbd101f8d7d97bd0ae1de85b6beef",
+   "8d192a6d55be612d9def677fc34b34efc3c3708ae1b11e885ca09c0b54a12e18",
+   "685538349da2184c3d1924ebc92cc949c2c933a6164668b97580605ee4e177b9",
+   "2d48229964fd4ca8a281f13af311468e1f74b218f6e5f8d9b26a4749b892ca13",
+   "426abd8170063c1af4979249339e5b3d494f6f8c6e06b86334c3099ed3a3435b",
+   "885eb9f416ebc98928afba063800de777fcf494b5662b198dee50829a5107ebb"
+  ]
+ ],
+ "conf/text_editor": [
+  [
+   "build build page (builds 1)",
+   "drew status 'Ln {code.line}, Col {code.col} \u00b7 {code.lines} lines \u00b7 {issue?1 issue:No issues}' -> 'Ln 2, Col 1 \u00b7 37 lines \u00b7 No issues'",
+   "drew status 'Ln {code.line}, Col {code.col} \u00b7 {code.lines} lines \u00b7 {issue?1 issue:No issues}' -> 'Ln 3, Col 1 \u00b7 37 lines \u00b7 No issues'",
+   "drew status 'Ln {code.line}, Col {code.col} \u00b7 {code.lines} lines \u00b7 {issue?1 issue:No issues}' -> 'Ln 4, Col 1 \u00b7 37 lines \u00b7 No issues'",
+   "action gutter from button 'gutter' on ''",
+   "state gutter_on True -> False (in gutter)",
+   "drew status 'Ln {code.line}, Col {code.col} \u00b7 {code.lines} lines \u00b7 {issue?1 issue:No issues}' -> 'Ln 5, Col 1 \u00b7 37 lines \u00b7 No issues'",
+   "action gutter from button 'gutter' on ''",
+   "state gutter_on False -> True (in gutter)",
+   "drew status 'Ln {code.line}, Col {code.col} \u00b7 {code.lines} lines \u00b7 {issue?1 issue:No issues}' -> 'Ln 4, Col 1 \u00b7 37 lines \u00b7 No issues'"
+  ],
+  [
+   "be8cc7d2d731b6513bcf35094d898fd5d547ecceb3a42391a5c14f8c52c7a89d",
+   "aa9e36d100a8124223985b19e5d547fead0b50ab39f29b47f74fe472c0cb998b",
+   "d8811731c49ff3f47fabfad7fd8b42640af7b4ecc14c529984e1f9d8e9dfe2d5",
+   "6f95292de122618fdd4748c092fcbac7de948d3af189e17dce1fb0c72b96c49a",
+   "6f95292de122618fdd4748c092fcbac7de948d3af189e17dce1fb0c72b96c49a",
+   "57b5acf4d03092982e09002968355b25d8e6052e918c3a3e46a2e644aadfae53",
+   "57b5acf4d03092982e09002968355b25d8e6052e918c3a3e46a2e644aadfae53",
+   "6f95292de122618fdd4748c092fcbac7de948d3af189e17dce1fb0c72b96c49a"
+  ]
+ ],
+ "settings_rows": [
+  "2af3c209c16438e7a470695798d428a562cd15dc65e4570e4758c6c98b75feeb",
+  "5be50600975109d7640978f8f758fb366d429f525f7b05f46f45da983d1583b4",
+  "f5516e2f9c0392fdad3d368fcaf1763db3227d674290bb665cdbd22c1ec4ea5e",
+  "e1a1b49a141c58051faaa02c089fd9aee75eb564a2d0d2ac31c5f077e84067dd",
+  "f5516e2f9c0392fdad3d368fcaf1763db3227d674290bb665cdbd22c1ec4ea5e",
+  "f97df44998a6dc42bd050412af8746dcaab3e500f19a8313cadd8ad45bda91a6",
+  "01aa8ec7b6f66e0dfaa6fe52ab0421e2f8113a2b93d0fcd5df47ced3824adc0a",
+  "2db73cd5d74c6c7eb1750dae12bd3aa3a6be3f6c5372da920d9b6ba589c865fe",
+  "01aa8ec7b6f66e0dfaa6fe52ab0421e2f8113a2b93d0fcd5df47ced3824adc0a",
+  "f97df44998a6dc42bd050412af8746dcaab3e500f19a8313cadd8ad45bda91a6",
+  "e8ed1c4f802eb3c1a6ed6deb76fd5085c4650cb19b32d8165e3df9795e28b39a",
+  "039c9a01f14958a5d542672a25ffc77cd2022a6da8e98d9aeb1835410647eb1d",
+  "7971a48807b770185e7d9cd8bcafdd6e5065b7dd670913e5f2ef245129c32512",
+  "039c9a01f14958a5d542672a25ffc77cd2022a6da8e98d9aeb1835410647eb1d",
+  "e8ed1c4f802eb3c1a6ed6deb76fd5085c4650cb19b32d8165e3df9795e28b39a",
+  "f97df44998a6dc42bd050412af8746dcaab3e500f19a8313cadd8ad45bda91a6"
+ ],
+ "settings_shift_median": 432
+}

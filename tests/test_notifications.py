@@ -273,8 +273,8 @@ def test_the_task_manager_lists_them_and_opens_one(tmp_path):
     drv.frame(_DT)
     layer = ws.tasks_layer
     assert ws.screen == "tasks" and N.NOTES.up() is None
-    assert layer.tab == tasks_ui.NOTES_TAB and layer.notes[layer.note_cur].id == nid
-    n = layer.notes[layer.note_cur]
+    tab, n = layer.current()
+    assert tab == "notes" and n.id == nid
     assert tasks_ui.note_verbs(n) == ["Open", "Reply", "Clear"]
     layer._do("Reply", n)
     drv.frame(_DT)
@@ -290,7 +290,6 @@ def test_clear_takes_one_from_the_list(tmp_path):
     b = _post_as(pid, "two", urgency=N.LOW)
     ws.open_tasks()
     layer = ws.tasks_layer
-    layer.tab = tasks_ui.NOTES_TAB
     drv.frame(_DT)
     assert [n.id for n in layer.notes] == [b, a]
     layer._do("Clear", layer.notes[0])
@@ -307,7 +306,7 @@ def test_the_kernel_draws_the_banner_over_a_run_it_drives(tmp_path):
     w, h = cv.w, cv.h
     pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
     now = 2000000
-    moy_play.chrome_notice("", "", True, now)
+    moy_play.chrome_notice("", "", "check", now)
     moy_play.chrome_toast_arm("", "", "", False, now)
     moy_play.chrome_note("Mesh", "Ana", "heart", now + 5000)
     raw = (ctypes.c_uint16 * (w * h))()
@@ -361,6 +360,7 @@ def test_the_keys_start_on_the_list(tmp_path):
     ws.open_tasks()
     drv.frame(_DT)
     layer = ws.tasks_layer
-    assert layer.tab == tasks_ui.NOTES_TAB and layer.notes[layer.note_cur].id == b
+    tab, n = layer.current()
+    assert tab == "notes" and n.id == b
     _key(drv, "down")
-    assert layer.notes[layer.note_cur].id == a
+    assert layer.current()[1].id == a

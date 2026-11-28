@@ -68,20 +68,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         ib = None if inp is None else _buf(inp)
         return bool(lib.moy_ui_api_begin(p, ib, box_of(rect), int(flags), int(fs)))
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     def api_table(ctx, cv, look, label, cols, cells, cur, o):
         p, _k = _ctx(ctx)
         s = sink(cv, look)
@@ -92,15 +78,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         lib.moy_ui_api_table(p, c.byref(s), t, cb, len(cb), eb, len(eb), int(cur), ov, out)
         return int(out[0]), bool(out[1])
 
-
-
-
-
-
-
-
-
-
     def _span0(text):
         t, keep = span(text)
         if not t.n:
@@ -108,75 +85,9 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
             t = _Span(c.addressof(keep), 0)
         return t, keep
 
-
-
-
-
-
-
-
-
-
-    def api_bar(ctx, cv, look, title, tools, off, back=False):
-        p, _k = _ctx(ctx)
-        s = sink(cv, look)
-        t, keep = span(title)
-        if not t.n:
-            keep = c.create_string_buffer(b"", 1)
-            t = _Span(c.addressof(keep), 0)
-        b = bytes(tools)
-        off = (int(off) | (0x80000000 if back else 0)) & 0xFFFFFFFF
-        return int(lib.moy_ui_api_bar(p, c.byref(s), t, b, len(b), off))
-
-    def api_bar_lent(ctx):
-        p, _k = _ctx(ctx)
-        title = c.c_char_p()
-        slots = (c.c_int16 * 6)()
-        n = _I()
-        off = c.c_uint32()
-        if not lib.moy_ui_api_bar_lent(p, c.byref(title), slots, c.byref(n), c.byref(off)):
-            return None
-        at = _I()
-        chip = lib.moy_ui_api_bar_chip(p, c.byref(at))
-        return ((title.value or b"").decode("utf-8", "replace"),
-                tuple(slots[i] for i in range(n.value)), off.value,
-                (chip or b"").decode("utf-8", "replace"))
-
-
-
-
-
-
-
-    def api_run_bar_lent():
-        title = c.c_char_p()
-        slots = (c.c_int16 * 6)()
-        n = _I()
-        off = c.c_uint32()
-        chip = c.c_char_p()
-        if not lib.moy_ui_run_bar_lent(c.byref(title), slots, c.byref(n), c.byref(off),
-                                       c.byref(chip)):
-            return None
-        return ((title.value or b"").decode("utf-8", "replace"),
-                tuple(slots[i] for i in range(n.value)), off.value,
-                (chip.value or b"").decode("utf-8", "replace"))
-
-
-
-
-
-
-
-
-
     def api_busy(ctx):
         p, _k = _ctx(ctx)
         return bool(lib.moy_ui_api_owes(p) or lib.moy_ui_api_moving(p))
-
-
-
-
-
 
     def api_shift_drawn(ctx):
         p, _k = _ctx(ctx)
@@ -191,7 +102,10 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
             return None
         return tuple(v) if r is None else r
 
-
+    def api_view(ctx):
+        p, _k = _ctx(ctx)
+        v = (c.c_int32 * 5)()
+        return tuple(v) if lib.moy_ui_api_view(p, v) else None
 
     def api_lag_note(ctx, hist, bands, f, kind):
         p, _k = _ctx(ctx)
@@ -212,35 +126,11 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
                                              (c.c_int32 * len(pf)).from_buffer(pf),
                                              (c.c_int32 * len(hp)).from_buffer(hp)))
 
-
-
-
-
     def api_card_clip(ctx, r):
         p, _k = _ctx(ctx)
         v = (c.c_int32 * 4).from_buffer(r)
         lib.moy_ui_api_card_clip(p, c.addressof(v))
         return r
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     def api_table_rows(ctx):
         p, _k = _ctx(ctx)
@@ -248,9 +138,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         if not lib.moy_ui_api_table_rows(p, v):
             return None
         return (v[0], v[1], (v[2], v[3], v[4], v[5]), v[6], v[7])
-
-
-
 
     def api_split(ctx, cv, look, id_, sizes, n, mins, opt, out):
         p, _k = _ctx(ctx)
@@ -270,8 +157,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         return int(lib.moy_ui_api_split_frame(p, v[0], v[1], v[2], v[3],
                                               c.addressof(v) + 16,
                                               (c.c_int32 * 4).from_buffer(out)))
-
-
 
     def api_focus(ctx, id_=None):
         p, _k = _ctx(ctx)
@@ -334,9 +219,6 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
             return into
         return (out[0], out[1])
 
-
-
-
     def api_text_reveal(ctx, id_, lines, line, col):
         p, _k = _ctx(ctx)
         t, keep = span(id_)
@@ -377,14 +259,40 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
     for f in (api_text_view, api_text_reveal, text_tones, text_words, text_runs, api_native):
         setattr(m, f.__name__, f)
 
-    for f in (api_begin, api_table, api_busy, api_shift_drawn, api_band, api_lag_note, api_lag,
-              api_host_begin, api_card_clip, api_table_rows, api_split, api_split_frame, api_bar,
-              api_bar_lent, api_run_bar_lent, api_focus):
+    for f in (api_begin, api_table, api_busy, api_shift_drawn, api_band, api_view, api_lag_note, api_lag,
+              api_host_begin, api_card_clip, api_table_rows, api_split, api_split_frame, api_focus):
         setattr(m, f.__name__, f)
     moy_ui_face.install(m, lib, _ctx, sink, _span0, _over, box_of)
     m.calls = lambda: lib.moy_ui_calls()
+    said_fn = c.CFUNCTYPE(None, c.c_int, c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t, c.c_int)
+    lib.moy_ui_api_said.argtypes, lib.moy_ui_api_said.restype = [said_fn], None
+    held = [None]
+
+    def said_tap(fn):
+        """A host test's tap on the verbs that put words on the page (moy_ui_api_said):
+        fn(verb, a, b, role) per call, the texts decoded (b None where the verb has one);
+        None takes the tap off."""
+        if fn is None:
+            held[0] = None
+            lib.moy_ui_api_said(said_fn())
+            return
+        held[0] = said_fn(lambda v, a, an, b, bn, r: fn(
+            v, c.string_at(a, an).decode("utf-8") if an else "",
+            c.string_at(b, bn).decode("utf-8") if b else None, r))
+        lib.moy_ui_api_said(held[0])
+    m.said_tap = said_tap
     m.glyph_names = lambda: glyphs
     m.glyph_id = glyph_id
+
+    def bar_item_w(icon, label, h, fs):
+        """The width a bar item's content takes in a box `h` high: its icon's
+        ink (an icon set slot's name, "" none) and its label whole."""
+        ib = _b(icon or "")
+        sp, keep = span(label or "")
+        return lib.moy_ui_bar_item_w(lib.moy_ui_icon_slot(ib, len(ib)) if ib else -1,
+                                     lib.moy_ui_icon_glyph(ib, len(ib)) if ib else -1,
+                                     sp, int(h), int(fs))
+    m.bar_item_w = bar_item_w
     m.icon_mask = icon_mask
     m.icons_use = icons_use
     m.moy_use = moy_use
@@ -534,7 +442,7 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         s = lib.moy_theme_installed()
         return None if s is None else s.decode()
 
-    _TAP_FONTS = ("tap", "tap_caption")
+    _TAP_FONTS = ("tap", "tap_caption", "hero")
     font_roles = _names(lib, "moy_theme_font_roles",
                         c.c_int.in_dll(lib, "moy_theme_n_font_roles").value)
 
@@ -761,7 +669,7 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         return tuple(out[:6])
 
     def font_role(role):
-        if role in _TAP_FONTS:          # moy_ui.h's MOY_UI_FONT_TAP_*, past the theme's
+        if role in _TAP_FONTS:          # moy_ui.h's MOY_UI_FONT_TAP_* and _HERO, past the theme's
             return len(font_roles) + _TAP_FONTS.index(role)
         if role not in font_roles:
             raise ValueError("font role")

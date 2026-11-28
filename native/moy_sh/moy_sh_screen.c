@@ -57,7 +57,7 @@ struct moy_sh_screen {
     moy_sh_app_t *app;                  // the text app in front (moy_sh_app.h)
     int ctrl;                           // the input types control keys
     moy_sh_runner_t *runner;
-    int homed;                          // the session has reached its home
+    int homed;                          // the store its home is in (moy_sh_board_home_late)
     int ended, result;                  // a parked run's end, not yet taken
     uint32_t started;                   // the run's start, for its budget
     int over;                           // the run outlived its budget
@@ -145,7 +145,7 @@ static int screen_app(void *ctx, moy_sh_t *s, int argc, char **argv) {
     }
     int cols, rows, status;
     moy_term_size(f->t, &cols, &rows);
-    f->app = moy_sh_app_open(s, cols, rows, f->ctrl, run_line, f, argc, argv, &status);
+    f->app = moy_sh_app_open(s, cols, rows, f->ctrl, run_line, NULL, f, argc, argv, &status);
     return status;
 }
 
@@ -190,7 +190,7 @@ moy_sh_screen_t *moy_sh_screen_new(int cols, int rows, const char *root) {
         h.free(NULL, f);
         return NULL;
     }
-    f->homed = moy_sh_board_go_home(f->s, 0) >= 0;
+    f->homed = moy_sh_board_go_home(f->s, 0);
     return f;
 }
 

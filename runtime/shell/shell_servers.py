@@ -106,6 +106,12 @@ class ThemeServer:
         """CHROME SIZE: live and persisted; not a change to the theme."""
         self.__ws.look.set_chrome_scale(scale)
 
+    def set_pointer(self, g, family, large):
+        """POINTER and its size: a family ("" the theme's own) and Large,
+        live and persisted; not a change to the theme."""
+        self.__ws.look.set_pointer(family)
+        self.__ws.look.set_pointer_size(large)
+
     def edit_file(self, g):
         """Edit theme…: the active theme in the Editor's theme mode
         (`Appearance.edit_file`). True when it opened."""
@@ -345,8 +351,15 @@ class NavServer:
 
     def play(self, g, cart):
         """Open `cart` as a workspace and RUN it, returning to the calling
-        grant's app on exit (home when the grant is no registered app)."""
+        grant's app on exit (home when the grant is no registered app). A
+        cart a registered app claims opens that app, as the launcher's tap
+        does (`Workstation.open`): its folder's main.py is the stub an older
+        console runs."""
         ws = self.__ws
+        for app in ws.app_layers:
+            if app.is_app(cart):
+                return self._go(g, "Wants to open " + str(cart.get("title")),
+                                lambda: bool(ws.spine.open_app(app, cart)))
         caller = ws.app(ws.app_abi.grant_id(g))
         if caller is None:
             caller = ws.launcher_layer
@@ -505,8 +518,9 @@ class InstallServer:
         return self.__ws.cart_home
 
     def board(self, g):
-        """The console with no screen that serves this page, asked to install
-        and remove its own official carts (`BoardCarts`), or None."""
+        """The console that serves this page, where it answers /official:
+        asked to install and remove carts in its own store (`BoardCarts`),
+        or None."""
         return self.__ws.cart_board
 
     def keep(self, g):

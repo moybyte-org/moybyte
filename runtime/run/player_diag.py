@@ -1,6 +1,7 @@
 # Map (grep -n a name to jump there):
 #   PlayerDiag             the Player's diagnostics: its exit lines, the SRAM report, the run diag
 #   PlayerDiag.sram_report the internal-SRAM headroom the cart run had
+#   PlayerDiag._probe_big  the largest block the heap gives, probed before the exit's collect
 #   PlayerDiag._diag_frag  the heap the next cart inherits (MEMX)
 #   _heap_stats            (free, alloc) of the MicroPython heap
 """The Player's diagnostics (#66, #210, #211): the lines a run prints at its
@@ -116,30 +117,23 @@ class PlayerDiag:
         except Exception:  # noqa: BLE001 -- a diag never blocks an exit
             pass
 
-    def _diag_frag(self, tag="MEMX"):
-        """One line per cart exit: the largest allocatable block and total free
-        on the heap the next cart inherits -- #66's repeat-run fragmentation as
-        a number instead of a feel. MicroPython's GC does not compact, so freed
-        bytes pile into holes and the largest CONTIGUOUS run -- what a layer or
-        the p8 machine's 64KB must fit -- shrinks over a session even while
-        total free does not. Emitted after release_world's collect, so it reads
-        the compact-as-it-gets state, and carries `exit=` (the run counter) so
-        the series over repeated opens IS the degradation curve.
+    def _probe_big(self):
+        """The largest block the heap gives, PROBED (#66 line 1125 prescribes
+        it: `mem_free()` reads high on these ports, folding in a potential
+        PSRAM split, so only a probe that allocates is honest), or None
+        outside measurement mode. Probed by DOUBLING from 16KB up to the 8MB
+        cap, stopping at the first refusal: the answer is a x2 bucket, which
+        is what MEMX is read for (does the p8 machine's 64KB still fit, does
+        a layer), and at most ONE probe fails -- a failing probe IS a collect
+        (the allocator collects and retries before it raises).
 
-        The block is PROBED, which #66 line 1125 prescribes for a reason:
-        `mem_free()` reads high on these ports (it folds in a potential PSRAM
-        split), so only a probe that actually allocates is honest. Probed by
-        DOUBLING from 16KB up to the 8MB cap, stopping at the first refusal:
-        the answer is a x2 bucket, which is what the line is read for (does
-        the p8 machine's 64KB still fit, does a layer) -- and at most ONE
-        probe fails. That matters because a failing probe IS a collect (the
-        allocator collects and retries before it raises): the binary search
-        this replaced failed about twelve times per exit, 5.1 seconds of MEMX
-        on a Guition P4 whose collect costs 430ms (2026-09-09). Runs after
-        release_world's own collect, so it takes none of its own. Off unless
-        measurement mode is on, like every line here."""
+        release_world probes BEFORE its collect, which takes the probes back:
+        on a split heap a probe that fits no hole grows the heap by an area
+        of its own size, and only a collect gives a dead area back -- until
+        then the next run's C allocations (a compiled cart's linear memory,
+        its pool) cannot reach it."""
         if not self._diag_enabled():
-            return
+            return None
         try:
             import gc
             free = gc.mem_free()
@@ -153,6 +147,25 @@ class PlayerDiag:
                     break
                 big = n
                 n *= 2
+            return big
+        except Exception:  # noqa: BLE001 -- a diag never blocks an exit
+            return None
+
+    def _diag_frag(self, big, tag="MEMX"):
+        """One line per cart exit: `big`, the largest block `_probe_big` got,
+        and the total free on the heap the next cart inherits -- #66's
+        repeat-run fragmentation as a number instead of a feel. MicroPython's
+        GC does not compact, so freed bytes pile into holes and the largest
+        CONTIGUOUS run -- what a layer or the p8 machine's 64KB must fit --
+        shrinks over a session even while total free does not. Emitted after
+        release_world's collect, so `free` reads the compact-as-it-gets state,
+        and carries `exit=` (the run counter) so the series over repeated
+        opens IS the degradation curve. None outside measurement mode."""
+        if big is None:
+            return
+        try:
+            import gc
+            free = gc.mem_free()
             # The internal-SRAM pool the p8 machine, the flush bounce and the
             # framebuffers compete in -- regions under 1MB. Device only; -1 off it.
             int_free = int_big = -1

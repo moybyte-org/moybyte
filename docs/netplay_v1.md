@@ -1,6 +1,6 @@
 # Netplay v1 — the two-console lockstep contract
 
-**Status: SHIPPED and BINDING (last amended 2026-11-18).** Two kids open the
+**Status: SHIPPED and BINDING (last amended 2026-11-24).** Two kids open the
 same cart on their own consoles; the boards hear each other over ESP-NOW inside
 a second and simulate one game on two screens from a shared 30 or 60 Hz tape of button
 masks. Being in the same room is the pairing ceremony.
@@ -12,6 +12,11 @@ four bugs the desk found that host tests could not, the input-latency hunt);
 regression, the stall-rate hunt, the slave-image pipeline). Those are the
 RECORD; this file BINDS — the rules a change must not break, each with its date
 and the measurement that settled it. Trackers **#65**, **#7**, **#99**.
+
+**Pairing by sitting on the same cart is to be replaced by a choice**
+(owner, 2026-11-27): a two-player cart opens on a Players sheet, and a match
+forms only from a host's lobby that a guest joins. The design and its
+phases are `docs/netplay_lobby_2026-12.md`; the order of work is **#350**.
 
 ## 1. The bodies
 
@@ -25,7 +30,8 @@ session's player slots, the cart it asks the console to open.
 `runtime/run/player.py` adopts a session, feeds it and lets go; a Lua run's
 lockstep frame is the kernel Player's (`moy_play_lockstep`). The same link
 beams a cart from one console to another (§7); `runtime/run/link_beam.py` is
-the console's half of that.
+the console's half of that. The browser a Zero serves runs the same link over
+its board's radio (§5).
 
 ## 2. Lockstep: what crosses the air, and when a console may simulate
 
@@ -60,7 +66,8 @@ side waits on a frame the other has scrolled past. Two boards ran to frame ~150
 and froze solid with packets flowing both ways (2026-08-22) before that field
 existed.
 
-**Input delay is ADAPTIVE: it opens at one tick (33 ms at 30 Hz), rises under
+**Input delay is ADAPTIVE: it opens at one tick (33 ms at 30 Hz; a match
+across a page higher, below), rises under
 stall pressure (2026-08-25) and comes back down when the peer has a tick to
 spare (2026-11-06).** Delay is each console's private sampling lead over its
 own tape, needs no agreement on the wire, and may differ between the sides — a
@@ -88,6 +95,16 @@ reported through this console's window was at least a tick plus 8 ms
 (`MOY_MATCH_LOWER_GUARD_MS`), and two windows have passed since its last change
 (`MOY_MATCH_LOWER_HOLD`), so a match that escalated on a burst of loss returns
 to one tick once the air clears instead of keeping the higher delay for good.
+
+**A match across a page opens at 50 ms of delay** (2026-11-25, #256),
+rounded up to the tick: two at 30 Hz, three at 60 (`MOY_MATCH_PAGE_DELAY_MS`).
+Both sides do it, the page by its own board name and a console by its peer's
+(`web`, which the browser console announces: `MOY_MATCH_PAGE_BOARD`), since
+each side's inputs cross the board's socket, whose jitter one tick does not
+cover. The escalation cannot be left to find it: the first window and the
+first after a step are grace, so a match of a few windows ends before a raise
+lands. The way down still applies, so a page on a quiet link comes back to
+one tick.
 
 **A cart paced 60 or "free" ticks at 60 Hz in a match when both consoles hold
 it** (owner, 2026-11-06: "i dont want a higher delay"), so one tick of delay is
@@ -253,9 +270,31 @@ picked the dead session back up and never simulated again (on glass: a survivor
 stuck at frame 2874, stalls past 6856, the link reporting no match; 2026-08-27,
 `387a68c`). **`Player.start` refuses to adopt a session that has declared itself
 dead**, for the re-runs the link never hears about (Editor PLAY, the dev `run`,
-a shelf tap) — which frees that run to form a NEW match. **T_BYE is receive-only
-today** — nothing sends one, so that half rests on `tests/test_espnow_link.py`,
-the protocol's host pin.
+a shelf tap) — which frees that run to form a NEW match. **Nor does it adopt a
+live session its own run already plays** (2026-11-27): a restart in place
+(the pause menu's or the stop card's Restart, the dev `run`) ends the match,
+since the peer's world cannot go back to frame zero with it, and the peer
+hears BYE (below) and re-runs solo. A match forming re-runs with a session
+the run never held, so it is adopted as before.
+
+**A console that leaves says so** (2026-11-27). Closing a live, bound session
+(the run's teardown: the pause menu's Quit, a `leave`, a stopped link) sends
+T_BYE naming the session, `MOY_MATCH_BYE_SENDS` times since the air has no
+ack, and the peer runs the exit above at its next poll instead of freezing
+for `MOY_MATCH_GIVE_UP` stalled retries, seconds of a held screen. A
+BYE naming another session is dropped; a sender older than the field sends
+none and is taken. The give-up stays the exit for a console that vanishes
+without a word: a reboot, a dropped socket, a paused run.
+
+**The match's player slots go with it** (2026-11-27). A session registers
+both of its players' slots on the console's router, and a registered slot
+wins at its index, the local kid's slot 0 included. The link drops its view
+of a session the C side ended and gives those slots back
+(`LockstepSession.release`) before the solo re-run starts. Dropping the
+view alone left a "solo" Brick Siege fielding two frozen tanks, in that
+cart and every cart after it until the console restarted, which is how a
+match that had ended looked like one that never did (owner, T-Deck and
+CoreS3).
 
 **A stopped link asks nothing of the next run** (2026-11-06). The kernel's tail
 polls the link in C and the console syncs the cart it asks for in the Python
@@ -303,17 +342,24 @@ either field, and the kernel's loop writes both from its own match
   frame 0 showing a tank nobody drove.
 - **The tuning recipe is ORDER-SENSITIVE and the ack LIES.** `rxbuf=32768` goes
   in BEFORE `active(True)` — reconfiguring the ring live desyncs it until a full
-  activation cycle — and `RATE_54M` after. At the 526-byte default, 64 of 200
+  activation cycle — and the PHY rate after. At the 526-byte default, 64 of 200
   messages arrived while `send(sync=True)` answered True for every one.
+- **A match sends at 24M** (2026-11-27, on glass). A bench of 26-byte
+  frames of varied bytes, the size of a match's inputs, from a T-Deck to a
+  CoreS3 delivered 89–90% at 54M against 99–100% at 24M and 97% at 12M; the
+  other way every rate delivered all but a frame or two. In a Brick Siege
+  match at 54M the T-Deck's losses came in bursts, and both consoles
+  stalled together through them. `players.MATCH_RATE` names it, and
+  `BEAM_RATE` the beam's 12M below.
 - **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
   (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
   Waveshare P4 by content: a given full frame arrives nearly every time or
   never, whatever the number of sends, and the same frames all arrive at 12M
-  and at 6M. A match never notices (its frames are small, and each carries
-  the inputs the last one did), but a beam resends the same bytes: a report
+  and at 6M. A match's frame carries the inputs the last one did, so a lost
+  one costs a stall at worst, but a beam resends the same bytes: a report
   whose bitmap was all ones never bound its sender, and a chunk of the wrong
   bytes would stall a file for good. `EspNowLink.phy` gives the radio
-  `RATE_12M` while a beam holds it and the match's `RATE_54M` back when a
+  `RATE_12M` while a beam holds it and the match's `RATE_24M` back when a
   game takes it; at a beam's pace the air time of 12M is not what bounds it.
 - **The receive ring is the kernel's** (`native/moy_net/moy_link.c`, since
   2026-10-07). The port's modespnow committed a record in three ring puts while
@@ -340,12 +386,23 @@ printing `0.21666668` on the T-Deck against `0.216666668` on the P4. The S3s run
 REPR_C's 30-bit truncated floats, the P4 ran REPR_A's boxed singles — one
 arithmetic at two precisions, which chaos amplifies into flipped branches in
 seconds. The P4 took `moybyte_patch_repr_c` and the probe re-read **1106 of 1106
-bit-identical**. Every board that can hold a link runs REPR_C; one that cannot
-take it cannot join a match.
+bit-identical**. Every board that can hold a link runs REPR_C, and so does the
+browser's wasm (`firmware/web_runner/variant/mpconfigvariant.h`: 32-bit words,
+REPR_C, single floats), so a page plays a console's Python cart;
+`tests/test_web_lockstep_floats.py` runs each two-player seed cart in the wasm
+and in the host's board-model MicroPython and holds every frame's world to
+agree. A board that cannot take it cannot join a match. The C libraries'
+float functions part too (a T-Deck's `atan2(1.0, 2.5)` was a bit away from
+the wasm's), so every tier computes `math` with the kernel's one set
+(`native/moy_kernel/README.md`, THE FLOAT FUNCTIONS). So do their number
+parsers: a T-Deck read Lua numerals near a float's halfway point a bit away
+from the wasm (2026-11-25), so the Lua VM reads every numeral with
+one parser of its own (`native/moy_lua/moy_strtof.c`).
 
-**Board scope is three consoles**: the T-Deck, the Guition S3 and the
-Waveshare P4. The browser has no radio and is out, and the Guition P4's C6 runs
-Guition's factory slave with no ESP-NOW shim, so its link comes up inactive (its
+**Board scope is three consoles and the browser a Zero serves**: the
+T-Deck, the Guition S3, the Waveshare P4, and the page either Zero serves,
+which plays on its board's radio (below). The Guition P4's C6 runs Guition's
+factory slave with no ESP-NOW shim, so its link comes up inactive (its
 README). The S3 pair talks to its own silicon. The Waveshare P4 has none of its
 own and reaches the C6 over ESP-Hosted 2.12.12's custom RPC through
 `native/p4/moy_c6` — seventeen
@@ -356,6 +413,24 @@ before the radio, because the C6's radio starts with the host's WLAN. Its send
 began as a synchronous RPC costing **10.2 ms blocked on the VM core per send**
 against ~60 µs on an S3; a 12-deep TX queue plus sender task took that to **20
 µs**, and the pair to 0.7–2.8% at 29.6 ticks/s.
+
+**The browser a Zero serves plays on its board's radio** (owner,
+2026-11-24). The page runs the cart and the match as a console does: its
+link is the kernel's `moy_match` over `native/moy_net/moy_link_web.c`, and
+its frames ride the live socket's link channel (`native/moy_net/moy_live.h`,
+#256) to the board, which sends them on its ESP-NOW and returns what it
+hears, unchanged; the board runs no game. The page's address on the air is
+its board's MAC, and its channel the board's station's, always pinned (a
+Zero serves its page on that channel), so a free console finds it by the
+probes above. The socket is served on a task of the board's own and moved
+between the page's frames, so neither side's frame waits on it. A socket
+that drops takes the board's radio down with it; the page reopens it and
+says so, and the match waits meanwhile, as it does for a lost input. A
+page whose frames stop (a tab the browser throttles in the background) is
+a peer whose inputs stop: the other side stalls, and the page says the
+match waited once its frames run again. It plays a Python cart's match as
+a Lua one's: its VM computes floats as a board's (the paragraph above). What
+the C3 Zero can afford of it is its README's.
 
 ## 6. One cart API — over the radio, or over a second keyboard
 

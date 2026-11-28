@@ -97,6 +97,29 @@ def test_going_home_with_paint_never_opened_writes_nothing(tmp_path):
     assert not ws.ach.has("system", "first_paint")     # a save's award
 
 
+def test_a_tap_on_the_rail_takes_a_colour_and_on_the_one_in_use_opens_the_colours(tmp_path):
+    from runtime import ui_draw
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = _open_paint(ws)
+    driver = host_app.ConsoleDriver(ws)
+
+    def tap(key, dx, dy):
+        x, y = ui_draw._C.api_box(ws._app_hosts["artwork"].ctx, key)[:2]
+        driver.touch(x + dx, y + dy)
+        for _ in range(2):
+            ws.mark_dirty()
+            driver.frame(1 / 30)
+        driver.touch_up()
+        for _ in range(2):
+            ws.mark_dirty()
+            driver.frame(1 / 30)
+
+    tap("rail_c", 18, 30)              # the second column, third row of the sixteen
+    assert app.color == 5 and app.pop is None
+    tap("use_c", 10, 10)
+    assert app.pop == "colours"
+
+
 def test_touch_stroke_undo_redo_and_shared_save(tmp_path):
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
@@ -190,7 +213,7 @@ def test_artwork_capability_is_not_in_the_regular_cart_api(tmp_path):
 
 def test_a_desks_drawing_is_1024x600_and_a_window_resize_never_resamples_it(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"),
-                                    sys_size=(1024, 600), font_scale=2,
+                                    sys_size=(1024, 600), font_scale=1,
                                     windowed=True, panel_diagonal_in=7.0)
     ws.home.open_desk()
     app = _open_paint(ws)
@@ -676,8 +699,11 @@ def test_the_arrows_move_the_cursor_and_a_draws_there(tmp_path):
 def test_more_offers_put_in_a_game_only_for_a_game_size_drawing(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     app = _open_paint(ws)
-    verbs = [r[0] for r in app._more_rows() if r != "-"]
-    assert verbs == ["new", "open", "wallpaper", "game", "show"]
+    # More's rows past New drawing, Open..., Use as wallpaper and Show: Put in a game
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    assert app.shown["game_ok"]
+    assert not (app.shown["story_ok"] or app.shown["copy_ok"] or app.shown["viewing"])
     app.doc.put(1, 1, 8)
     app._mark_changed()
     app._verb("game")
@@ -709,9 +735,11 @@ def test_a_handheld_views_a_desks_drawing_and_never_decodes_it_whole(tmp_path):
     _type(ws, "z", "z")
     bmp, k = v.window()
     assert k == 1 and bmp.w <= 320 and v._src[1:3] == (1024, 600)
-    # its More keeps the verbs a viewer has
-    verbs = [r[0] for r in app._more_rows() if r != "-"]
-    assert verbs == ["open", "wallpaper", "story", "show"]
+    # its More keeps the verbs a viewer has: Open..., Use as wallpaper, Put in a story, Show
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    assert app.shown["viewing"] and app.shown["story_ok"]
+    assert not (app.shown["game_ok"] or app.shown["copy_ok"])
     assert app.doc_title() == "Garden"
 
 
@@ -743,6 +771,33 @@ def test_put_in_a_story_adds_a_last_page_and_its_undo_takes_it_out(tmp_path):
     assert storybook_app.story_list(ws.artwork.ctx.carts, files)[0]["slides"] == n + 1
     undo()
     assert storybook_app.story_list(ws.artwork.ctx.carts, files)[0]["slides"] == n
+
+
+def test_put_in_a_story_is_a_page_of_the_stories_whose_card_adds_the_drawing(tmp_path):
+    """Paint's Put in a story: the stories as cards on a page over the
+    drawing; Enter on one adds it as a last slide, which the toast says."""
+    from runtime import storybook_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ws.pointer.visible = False
+    ws.app("storybook")._new_story()
+    app = _open_paint(ws)
+    app.doc.put(2, 2, 8)
+    app._mark_changed()
+    assert app._save()
+    app._verb("story")
+    assert app.page == "story" and app.story.stories
+    n = app.story.stories[0]["slides"]
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    drv.press("a")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert app.page is None and app.story is None
+    assert app.toast is not None and app.toast[0].startswith("Added as slide %d of " % (n + 1))
+    files = ws.artwork.ctx.files
+    assert storybook_app.story_list(ws.artwork.ctx.carts, files)[0]["slides"] == n + 1
 
 
 def test_the_desk_window_is_titled_with_the_drawing(tmp_path):
@@ -794,18 +849,63 @@ def test_a_tap_on_the_handheld_bars_zoom_chip_steps_the_zoom(tmp_path):
         ws.mark_dirty()
         ws.frame(1 / 30)
     bl = ws.bar_layer
-    edge, rect, _dy, _cells = bl._packed("app")[0]
+    bar = bl._packed("app")[0]
+    rect = bar[1]
     box = (0, 0, rect[2], rect[3])
-    end = bl._title_end("app", bl.lent_zone("app", bl._packed("app")[0]), box, False)
-    chip = [h for h, _i, _off, name, _r in bl._lent_rects("app", end, box, False)
-            if name == bl.lent("app")[4]]
-    assert chip
+    chip = ws.bar_layer._zone_owner("app").box("zoom", zone=bl._row_zone("app", bl.lent_zone("app", bar), box, False))
+    assert chip, "the zoom in the row the page lends the bar"
     was = app.zoom
-    x, y, w, h = chip[0]
+    x, y, w, h = chip
     assert bl.handle_bar_tap("app", rect[0] + x + w // 2, rect[1] + y + h // 2)
     ws.mark_dirty()
     ws.frame(1 / 30)
     assert app.zoom != was
+
+
+def test_the_row_paint_lends_the_bar_stands_after_its_title_and_takes_its_taps(tmp_path):
+    """The handheld's row (`ui.tools("bar", lend="bar")`): undo, redo and
+    the zoom after the bar's "Paint", undo and redo on where the history
+    has a step; a tap on one runs it once, a tap on one that is off runs
+    nothing."""
+    from runtime.uitree_editor import LC_ON
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    app = _open_paint(ws)
+    driver = host_app.ConsoleDriver(ws)
+    x, y = app._spec()[:2]
+    driver.touch(x + 10, y + 8)
+    driver.frame(1 / 30)
+    driver.touch_drag(x + 26, y + 8)
+    driver.frame(1 / 30)
+    driver.touch_up()
+    driver.frame(1 / 30)
+    for _ in range(3):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    bl = ws.bar_layer
+    bar = bl._packed("app")[0]
+    rect = bar[1]
+    box = (0, 0, rect[2], rect[3])
+    zone = bl.lent_zone("app", bar)
+    assert bl._title("app") == "Paint"
+    row = bl._row_zone("app", zone, box, False)
+    assert row[0] > bl._title_end("app", zone, box, False), "the row after the title"
+    cells = {c[2]: c for c in ws.bar_layer._zone_owner("app")._layout(row)[0]}
+    assert sorted(cells) == ["redo", "undo", "zoom"]
+    assert cells["undo"][7] & LC_ON and not cells["redo"][7] & LC_ON
+
+    def tap(key):
+        r = cells[key][0]
+        assert bl.handle_bar_tap("app", rect[0] + r[0] + r[2] // 2, rect[1] + r[1] + r[3] // 2)
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+
+    drawn = bytes(app.doc.pix)
+    tap("redo")
+    assert bytes(app.doc.pix) == drawn, "redo is off: the tap runs nothing"
+    tap("undo")
+    assert bytes(app.doc.pix) != drawn and not app.doc.history, "one undo"
+    tap("undo")
+    assert app.doc.future, "undo is off: the redo step stays"
 
 
 def _stroke_glass(tmp_path, monkeypatch, desk, stroke_frames, tool, shape=1, bufs=1,
@@ -822,7 +922,7 @@ def _stroke_glass(tmp_path, monkeypatch, desk, stroke_frames, tool, shape=1, buf
         monkeypatch.setattr(paint_draw, "_loop", None)
     if desk:
         ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
-                                        font_scale=2, windowed=True, panel_diagonal_in=7.0)
+                                        font_scale=1, windowed=True, panel_diagonal_in=7.0)
         ws.home.open_desk()
     else:
         ws = host_app.build_workstation(str(tmp_path / "carts"))
@@ -842,6 +942,7 @@ def _stroke_glass(tmp_path, monkeypatch, desk, stroke_frames, tool, shape=1, buf
             held.append(bytes(root._buf))
             root._comp.last = held[-1]
             root._buf[:] = held[-bufs] if len(held) >= bufs else held[0]
+            del held[:-bufs]
     # chosen: frames enough that every buffer holds the page
     for _ in range(3 + (bufs if chosen else 0)):
         ws.mark_dirty()
@@ -1040,9 +1141,8 @@ def test_paints_frame_path_is_found_on_the_class_or_its_first_base():
     cls = paint_app.PaintAppLayer
     assert cls.__bases__[0] is paint_draw.PaintDraw
     assert not [n for n in ("draw", "retained", "changed") if n not in vars(cls)]
-    for name in ("_canvas", "_stroke_frame", "_view", "_drawing", "_tools", "_rail",
-                 "_show", "_view_page", "_game_page", "_story_page", "_draw_toast",
-                 "_desk_row", "_desk_panel", "_desk_foot", "_lend"):
+    for name in ("_draw_view", "_stroke_frame", "_view", "_drawing", "_look", "_show",
+                 "_send_page", "_name_bar", "_lead", "_pop_at", "_look_h", "_drip_colour"):
         assert name in vars(cls) or name in vars(paint_draw.PaintDraw), name
 
 

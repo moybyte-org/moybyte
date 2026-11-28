@@ -99,6 +99,7 @@ def test_every_frame_makes_exactly_three_console_upcalls_and_no_other(loop):
 def test_a_service_is_called_up_only_while_it_is_live(loop):
     frame(1000)
     assert loop.service_bits == []
+    n0 = L.service_counts()
     L.services(L.SVC_WEB)
     loop.keep = L.SVC_WEB
     frame(1050)
@@ -110,6 +111,8 @@ def test_a_service_is_called_up_only_while_it_is_live(loop):
     frame(1200)
     assert loop.service_bits == [L.SVC_WEB] * 3
     assert L.upcalls()[0] == (3, 0, 0, 0, 0, 0)
+    # Each crossing is counted under the bits it carried.
+    assert [b - a for a, b in zip(n0, L.service_counts())] == [3, 0, 0, 0, 0, 0, 0]
 
 
 def test_a_dev_line_is_one_more_console_upcall_on_the_frame_it_lands(loop):
@@ -308,6 +311,17 @@ def test_the_touch_that_wakes_a_saver_or_a_dark_panel_is_swallowed():
         assert state == 0
         assert "pointer:swallow" in log and "repaint" in log, (rung, log)
         L.unregister()
+
+
+def test_the_station_rests_only_while_the_ladder_has_the_panel_dark():
+    """Power save is the idle ladder's alone (native/moy_net/moy_net.h): modem
+    sleep from the blank rung until the input that wakes it, none otherwise;
+    the dim and saver rungs keep the station awake."""
+    ladder(dim=1, saver=2, blank=3)
+    radio = [(t, tok) for t, _s, log in walk(1000, 5500, active_at=(5500,))
+             for tok in log.split() if tok.startswith("radio=")]
+    assert radio == [(4000, "radio=rest"), (5500, "radio=awake")]
+    L.unregister()
 
 
 def test_a_tap_on_a_dimmed_screen_is_a_tap():
@@ -597,6 +611,36 @@ def test_the_sample_carries_the_consoles_half_and_its_own(loop):
     assert v["cart"] == "Star_Catcher"
     assert v["draw"] == 4.0 and v["tick"] == (30.0, 1.0)
     assert v["fps"][0] > 0
+
+
+def test_no_sample_closes_between_the_consoles_ask_and_the_kernels_count(loop):
+    """`net=-` in a live match (T-Deck and CoreS3, 2026-11-27, about one
+    sample in six): the console asks perf_due() inside its frame, the kernel
+    counts the period after the frame's tail, and a period that ended
+    between the two was written without the console's half -- `net` and
+    `lock` are cleared at each line, so they read absent. The kernel waits
+    for the half, a grace at most."""
+    L.capture(True)
+    pushed = []
+
+    def frame_and_ask(dt):
+        if L.perf_due():
+            L.perf_cart("Brick Siege")
+            L.perf("net", 29)
+            pushed.append(1)
+        L.trace_advance(30000)          # the frame's own work, after the ask
+        loop.drawn += 1
+        return loop.drawn
+
+    loop.frame = frame_and_ask
+    L.unregister()
+    L.register(loop.handle_input, loop.handle_pointer, loop.frame, loop.words, loop.service)
+    logs = []
+    for i in range(120):
+        logs.append(frame(1000 + 47 * i)[1])
+    lines = [t for log in logs for t in log.split() if t.startswith("say[PERF")]
+    assert len(lines) >= 2, logs
+    assert all("net=29" in t for t in lines), lines
 
 
 # -- HITCH and LOOP -----------------------------------------------------------------------

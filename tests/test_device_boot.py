@@ -260,7 +260,7 @@ def test_a_splash_that_never_composed_still_shows_the_logo():
 def _raises_session(fn):
     """The T-Deck's `with_sd_live` against an empty slot: the mount itself is
     what fails, before fn() is ever reached."""
-    return fn()
+    raise OSError("no card")
 
 
 def test_the_carts_load_through_the_boards_storage_session(capsys):
@@ -332,6 +332,30 @@ def test_a_cardless_board_keeps_a_writable_store_on_internal_flash(capsys):
     assert "Moybyte loaded 1 carts from flash" in out
     assert "using built-in carts" not in out, \
         "the embedded read-only floor is for when BOTH stores are gone"
+    assert boot.card_trouble is None, "an empty slot is said nowhere but the wire"
+
+
+def test_a_mounted_card_whose_store_fails_is_said_on_the_desk(capsys):
+    """The card mounted (the session ran the scan) and its store raised: the
+    console boots on internal flash and the desk is told (`card_trouble`)."""
+    boot, _, _ = _boot()
+    store = FakeStore(dead_root="/sd/moybyte/carts")
+
+    carts, root = boot.load_carts(store, [{"title": "s"}], session=lambda fn: fn(),
+                                  root="/sd/moybyte/carts", media="SD",
+                                  fallback_root="/moy/carts")
+
+    assert root == "/moy/carts" and boot.card_trouble == "errors"
+    assert "Moybyte SD carts unavailable: no card" in capsys.readouterr().out
+
+
+def test_an_internal_store_that_fails_is_no_card_trouble():
+    """With no second store the root is the internal one: its failure reaches
+    the read-only floor, and says nothing about a card."""
+    boot, _, _ = _boot()
+    boot.load_carts(FakeStore(raise_on="ensure_dirs"), [{"title": "s"}],
+                    root="/moy/carts", media="flash")
+    assert boot.card_trouble is None
 
 
 def test_the_fallback_store_runs_without_the_boards_session():
@@ -556,9 +580,11 @@ def _calls_on(fn, receiver):
 
 GUITION = ROOT / "firmware" / "guition_jc3248w535" / "modules"
 GUITION_P4 = ROOT / "firmware" / "guition_jc8012p4a1c" / "modules"
+ELECROW_P4 = ROOT / "firmware" / "elecrow_crowpanel_p4_10_1" / "modules"
 BOARDS = {"tdeck": TDECK / "moy_runtime.py", "p4": P4 / "moy_runtime.py",
           "guition": GUITION / "moy_runtime.py",
-          "guition_p4": GUITION_P4 / "moy_runtime.py"}
+          "guition_p4": GUITION_P4 / "moy_runtime.py",
+          "elecrow_p4": ELECROW_P4 / "moy_runtime.py"}
 SPINE = ROOT / "device" / "desktop_spine.py"
 
 
@@ -674,10 +700,11 @@ def test_the_spine_imports_no_board_module():
     # cart step the spine takes (boot_carts.py), whose store is an argument.
     # `ui_draw` (the string table's reader), `crash_guard` is a runtime leaf, and `moy_kernel` is the kernel's binding
     # (native/moy_kernel), guarded the same way: absent, the first frame
-    # proves nothing to nobody.
+    # proves nothing to nobody. `card_format` is a runtime leaf too: the
+    # question about an unreadable card, which its board's mount found.
     allowed = {"console", "runtime", "chrome", "ticks", "moycore_glue",
                "device_util", "perf_line", "time", "gc", "boot_carts",
-               "crash_guard", "moy_kernel", "ui_draw"}
+               "crash_guard", "moy_kernel", "ui_draw", "card_format"}
     seen = set()
     for name in ("device_boot.py", "boot_carts.py"):
         src = runtime_file(name).read_text(encoding="utf-8")
@@ -713,6 +740,7 @@ PERF_BOARDS = {
     "p4": (P4, True),
     "guition": (ROOT / "firmware" / "guition_jc3248w535" / "modules", False),
     "guition_p4": (GUITION_P4, True),
+    "elecrow_p4": (ELECROW_P4, True),
 }
 
 # The console meters + loop accumulators one sample was taken from, per board,
@@ -1077,3 +1105,11 @@ def test_bring_addon_moves_the_fitting_console_once(tmp_path):
     assert moy_seed.bring_addon(str(flash), str(card), want)
     assert not folder.exists() and (got / "moybyte_web.pack").read_bytes() == pack
     assert not moy_seed.bring_addon(str(flash), str(card), None), "an image naming no page"
+
+
+def test_a_fresh_boot_tells_the_desk_what_the_card_store_did():
+    """The boot's `card_trouble` reaches the desk beside the OTA verdict, on
+    a fresh boot only: a return start is the same boot's VM back."""
+    src = SPINE.read_text(encoding="utf-8")
+    tail = src.split("report_update(ws, lambda m: log(\"OTA\", m))", 1)[1]
+    assert tail.lstrip().startswith("ws.notices.card_trouble(boot.card_trouble)")

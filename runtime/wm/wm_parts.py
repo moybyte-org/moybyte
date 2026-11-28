@@ -95,6 +95,7 @@ class _Win:
         self.minimized = False        # hidden; lives on as a taskbar chip
         self.proc = None              # the running set's Proc it shows, if any
         self.held = False             # a docked playtest's run held while hidden
+        self.scales = None            # (font, chrome) scale it was built at (`_scales`)
         self.saved = None             # full screen: the rect a restore puts
                                       # back (x, y, w, h); None while restored
         self._content = None          # content_rect's last answer
@@ -108,6 +109,8 @@ class _Win:
                                       # Play in a window: never docked, and
                                       # no Editor's playtest (it outlives one)
         self.corner = 0               # full screen: where its controls start
+        self.dimmed = False           # its content's surface dims under a modal
+                                      # (`WindowedWM.install_window`)
         self.row = 0                  # full screen: the rows the WM's row takes
                                       # above the content (0 where the app's
                                       # own band is the row)
@@ -118,6 +121,7 @@ class _Win:
                                       # (_content_static) may reuse it
         self._look_gen = -1           # the look buf's content was drawn under
         self._marked = False          # buf was drawn focused: it holds a focus mark
+        self._landed = 0              # its layer's pictures landed when buf was drawn behind
         # While buf is stale: [x0, y0, x1, y1, known], the part of it the
         # content changed since buf last held its page (known 0: unknown).
         self._lag = [0, 0, 0, 0, 0]
@@ -132,7 +136,8 @@ class _Win:
         self._chrome_gen = 0
         self._frame_rect = [0, 0, 0, 0]   # (x, y, w, h) handed to the frame's draw
         self._shown = [0, 0, 0, 0]        # `_shown_rect`'s answer, kept
-        self._icon_rect = [0, 0, 0, 0]    # the strip's icon slot, kept
+        self._strip_rect = [0, 0, 0, 0]   # the strip the strip page is drawn on, kept
+        self._row_t = ""                 # the title a full-screen row last showed
 
     def full(self):
         """Whether the window is full screen (maximised, docs/media/look_2026-10/

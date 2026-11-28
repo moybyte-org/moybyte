@@ -1,0 +1,28 @@
+{
+ "surface": "settings_permissions_seed",
+ "config": "tdeck_320x240_fs1_dark",
+ "commit": "23a5ba407",
+ "script": [
+  "k:down",
+  "k:down",
+  "k:down"
+ ],
+ "frames": [
+  [
+   "(open)",
+   "5878b5673787269f3ba06cd3b02b845ff79a92ec504107215321ad67628379de"
+  ],
+  [
+   "k:down",
+   "5b329bf92e1712dd62b47868ba9ea6376e046c84de3eae986a8b3a0bdee989b6"
+  ],
+  [
+   "k:down",
+   "25a5c9139adbd8eabadb618d52d2e2e9b326fb9634f38b0144144ba18f32e5f0"
+  ],
+  [
+   "k:down",
+   "a36d7c9f5c1d2968342345d9480ad2544160544c9fc04962ae6a75d534995236"
+  ]
+ ]
+}

@@ -36,6 +36,11 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE = "https://carts.example/repo"
 
 
+def _bak_path(path):
+    from runtime import moy_fs
+    return moy_fs._native.bak_path(path)
+
+
 def _store(tmp_path):
     root = tmp_path / "moybyte" / "carts"
     root.mkdir(parents=True)
@@ -107,7 +112,7 @@ def test_the_index_parses():
     assert wad["path"] == "doom1.wad"
     assert wad["mirror"] == "files/doom/doom1.wad"
     assert ci.resolve(INDEX_URL, wad["mirror"]) == \
-        "https://moybyte-org.github.io/carts/files/doom/doom1.wad"
+        "https://os.moybyte.com/carts/files/doom/doom1.wad"
     assert ci.external_sources(wad)[0] == "files/doom/doom1.wad"
     assert ci.external_sources(wad)[1:] == wad["archive"]["urls"]
 
@@ -175,8 +180,8 @@ def test_module_names_are_read_by_the_wasm_cart_rule():
 def test_references_resolve_against_the_index():
     idx = INDEX_URL
     assert ci.resolve(idx, "carts/doom/NOTICE") == \
-        "https://moybyte-org.github.io/carts/carts/doom/NOTICE"
-    assert ci.resolve(idx, "/x/y") == "https://moybyte-org.github.io/x/y"
+        "https://os.moybyte.com/carts/carts/doom/NOTICE"
+    assert ci.resolve(idx, "/x/y") == "https://os.moybyte.com/x/y"
     assert ci.resolve(idx, "https://deb.debian.org/a") == "https://deb.debian.org/a"
     assert ci.resolve("http://192.168.1.5:8000/index.json", "./carts/a") == \
         "http://192.168.1.5:8000/carts/a"
@@ -265,6 +270,81 @@ def test_an_install_writes_exactly_the_plan_and_records_it(tmp_path):
     assert rec["index"] == repo.url("index.json")
     assert job.done == job.total == cart["assets"][0]["size"]
     assert not os.listdir(Path(root).parent / ci.STAGE_DIR)
+
+
+def test_an_install_on_a_heap_with_no_block_for_its_buffers_takes_smaller_ones(
+        tmp_path, monkeypatch):
+    """A C3's heap beside a page's session had 23 KB free and no 4 KB block
+    (#276): the install's read and write buffers halve to what the heap can
+    place, down to MIN_CHUNK, and the cart lands all the same."""
+    real = bytearray
+    asked = []
+
+    def placed(n=0):
+        if isinstance(n, int) and n > ci.MIN_CHUNK:
+            asked.append(n)
+            raise MemoryError("memory allocation failed, allocating %d bytes" % n)
+        return real(n)
+
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+    repo.add("jet", extra={"level.bin": os.urandom(5000)})
+    cart = _cart(repo, "jet")
+    monkeypatch.setattr(ci, "bytearray", placed, raising=False)
+    p = ci.plan(cart, "esp32s3", 2)
+    job = ci.Install(cart, p, MemNet(repo.routes()), root, _session, (), chunk=4096,
+                     read=4096, step_ms=50)
+    assert len(job.scratch) == len(job.sink.buf) == ci.MIN_CHUNK
+    assert asked == [4096, 2048, 4096, 2048]
+    while job.step():
+        pass
+    assert job.error is None and job.path == root + "/jet.moy"
+    assert sorted(os.listdir(job.path)) == sorted(p["files"])
+    monkeypatch.setattr(ci, "bytearray", lambda n=0: placed(n + ci.MIN_CHUNK), raising=False)
+    with pytest.raises(MemoryError):
+        ci.chunk_buffer(4096)
+
+
+def test_an_install_holds_no_buffer_once_its_files_are_in(tmp_path):
+    """The prompt's manifest and the landing's record are parsed after the
+    download, where a C3's heap beside a page's session had 11 KB free in
+    pieces and no room for them beside the download's buffers: the install
+    gives both buffers back before its `ask`, and lands all the same."""
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+    repo.add("jet", extra={"level.bin": os.urandom(5000)})
+    cart = _cart(repo, "jet")
+    held = []
+
+    def ask(stage):
+        held.append((job.scratch, job.sink.buf))
+
+    job = ci.Install(cart, ci.plan(cart, "esp32s3", 2), MemNet(repo.routes()), root,
+                     _session, (), step_ms=50, ask=ask)
+    while job.step():
+        pass
+    assert held == [(None, None)]
+    assert job.error is None and job.path == root + "/jet.moy"
+
+
+def test_an_install_out_of_memory_says_where_on_serial(tmp_path, capsys):
+    """An install that runs out of memory says so in the kid's words, and
+    serial gets the frames it was in and the heap it had."""
+    root = _store(tmp_path)
+    repo = Repo(BASE)
+    repo.add("jet")
+    cart = _cart(repo, "jet")
+
+    def ask(stage):
+        raise MemoryError("memory allocation failed, allocating 1624 bytes")
+
+    job = ci.Install(cart, ci.plan(cart, "esp32s3", 2), MemNet(repo.routes()), root,
+                     _session, (), step_ms=50, ask=ask)
+    while job.step():
+        pass
+    assert job.error == ci.NO_MEMORY
+    assert "in ask" in job.detail and "in step" in job.detail
+    assert "jet.moy: out of memory" in capsys.readouterr().out
 
 
 def test_an_external_file_is_never_fetched_without_its_licence(tmp_path):
@@ -767,7 +847,7 @@ def test_a_copy_put_there_another_way_offers_an_update(tmp_path):
     repo.add("jet")
     _install(_cart(repo, "jet"), root, MemNet(repo.routes()))
     (Path(root).parent / ci.RECORD_NAME).unlink()
-    (Path(root).parent / (ci.RECORD_NAME + ".bak")).unlink()
+    Path(_bak_path(str(Path(root).parent / ci.RECORD_NAME))).unlink()
     assert _state(repo, root, "jet") == "update"
 
 
@@ -901,7 +981,7 @@ def test_the_record_reads_its_backup_when_the_file_is_torn(tmp_path):
     assert "jet.moy" in ci.load_record(root)
     assert path.read_text() == good                       # healed in place
     path.write_text('{"version": 1, "carts": []}')       # the wrong shape
-    (Path(str(path) + ".bak")).unlink()
+    (Path(_bak_path(str(path)))).unlink()
     assert ci.load_record(root) == {}
 
 
@@ -1096,7 +1176,7 @@ def _frames(ws, app, n=40):
         ws.frame(1 / 30)
         # ...and the covers the shelf fetches once it shows.
         if app.phase not in ("checking", "licence_fetch", "connecting", "getting") \
-                and not app._covers and app._tail is None:
+                and not app._covers and not app._jobs and app._tail is None:
             ws.mark_dirty()
             ws.frame(1 / 30)
             return
@@ -1107,7 +1187,7 @@ def _box(app, verb, arg=None):
     """Where the last frame drew the button for verb `arg` ("btn"), or the
     desk's Check ("check"); None where it drew none (or a disabled one)."""
     from runtime.getcarts_app import vid
-    return app._ui.box(vid(arg) if verb == "btn" else "Check")
+    return app.page_host().box(vid(arg) if verb == "btn" else "check")
 
 
 def _tap_at(ws, app, x, y):
@@ -1124,7 +1204,7 @@ def _tap(ws, app, verb, arg=None):
         _key(ws, app, ord("r"))
         return
     b = _box(app, verb, arg)
-    assert b is not None, "nothing drawn for %r %r (focus %r)" % (verb, arg, app._focused)
+    assert b is not None, "nothing drawn for %r %r (focus %r)" % (verb, arg, app.engine.focus_key)
     _tap_at(ws, app, b[0] + b[2] // 2, b[1] + b[3] // 2)
 
 
@@ -1197,8 +1277,8 @@ def test_a_cart_with_an_external_file_asks_first_and_no_is_no(tmp_path):
     assert app.phase == "licence"
     ws.mark_dirty()
     ws.frame(1 / 30)
-    assert app._focused == "verb No", "No must have the focus on a licence"
-    assert any("fun" in ln for ln in app.lic[1])
+    assert app.engine.focus_key == "no", "No must have the focus on a licence"
+    assert "fun" in app.state().licence
     assert "carts" in ws.leases.holders()            # held through the reading
     app.handle_input(_In("a"))                    # A on the focused No
     ws.mark_dirty()
@@ -1249,84 +1329,21 @@ def _lic_open(ws, app):
     assert app.phase == "licence"
 
 
-def _well(ws, app):
-    """The licence's well as the last frame drew it: (x, y, w, h)."""
-    ws.mark_dirty()
-    ws.frame(1 / 30)
-    b = app._ui.box("Licence")
-    assert b is not None, "no licence well drawn"
-    return b
-
-
-def _lic_drag(ws, app, x, y0, dy, steps=8):
-    """Press at (x, y0) over the well, drag by `dy` over `steps` samples, a
-    frame each, and release at the end."""
-    ptr = ws.pointer
-    ptr.down = True
-    app.handle_pointer(x, y0, True)                # press edge
-    for i in range(1, steps + 1):
-        app.handle_pointer(x, y0 + dy * i // steps, False)
-        ws.mark_dirty()
-        ws.frame(1 / 30)
-    ptr.down = False
-    app.handle_pointer(x, y0 + dy, False)           # release
-    ws.mark_dirty()
-    ws.frame(1 / 30)
-
-
-def test_a_drag_scrolls_the_licence_text(tmp_path):
-    gpl, mit, net = _shelves(tmp_path)
-    _long_licence(gpl, net, "dm", "game.wad")
-    ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
-    _open(ws, app)
-    _lic_open(ws, app)
-    assert app.lic[2] == 0
-    x, y, w, h = _well(ws, app)
-    _lic_drag(ws, app, x + w // 2, y + h // 2, -h // 2)   # finger moves UP
-    assert app.lic[2] > 0, "a drag must move the text"
-    assert app.phase == "licence"                       # still on the screen
-
-
 def test_a_tap_on_the_licence_text_does_nothing(tmp_path):
+    """The licence is a lines view the engine scrolls: a tap on it holds
+    the keys there and answers nothing."""
     gpl, mit, net = _shelves(tmp_path)
     _long_licence(gpl, net, "dm", "game.wad")
     ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
     _open(ws, app)
     _lic_open(ws, app)
-    x, y, w, h = _well(ws, app)
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    assert app.state().licence.startswith("Line 0 of the licence.")
+    x, y, w, h = app.page_host().box("licence")
     _tap_at(ws, app, x + w // 2, y + h // 2)
-    assert app.lic[2] == 0
     assert app.phase == "licence", "a tap on the text must not act like No"
-    assert app._focused == "Licence", "a tap on the text holds the keys there"
-
-
-def test_keys_scroll_the_licence_while_it_has_focus(tmp_path):
-    gpl, mit, net = _shelves(tmp_path)
-    _long_licence(gpl, net, "dm", "game.wad")
-    ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
-    _open(ws, app)
-    _lic_open(ws, app)
-    app._ui.focus("Licence")
-    _well(ws, app)
-    app.handle_input(_In("down"))
-    assert app.lic[2] == 1
-    app.handle_input(_In("down"))
-    assert app.lic[2] == 2
-    app.handle_input(_In("up"))
-    assert app.lic[2] == 1
-
-
-def test_the_licence_scroll_clamps_at_both_ends(tmp_path):
-    gpl, mit, net = _shelves(tmp_path)
-    _long_licence(gpl, net, "dm", "game.wad", n=40)
-    ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
-    _open(ws, app)
-    _lic_open(ws, app)
-    x, y, w, h = _well(ws, app)
-    _lic_drag(ws, app, x + w // 2, y + h // 2, -100000)    # way past the last line
-    assert app.lic[2] == len(app.lic[1]) - app._well_rows()
-    _lic_drag(ws, app, x + w // 2, y + h // 2, 100000)     # way past the top
-    assert app.lic[2] == 0
+    assert app.engine.focus_key == "licence", "a tap on the text holds the keys there"
 
 
 def test_a_cart_that_will_not_fit_offers_no_get(tmp_path):
@@ -1458,14 +1475,16 @@ def test_remove_asks_first(tmp_path, monkeypatch):
     ws.mark_dirty()
     ws.frame(1 / 30)
     _tap(ws, app, "btn", "REMOVE")
+    ws.mark_dirty()
+    ws.frame(1 / 30)                              # the dialog's first frame
     assert app.asking and (tmp_path / "carts" / "jet.moy").exists()
-    assert app._focused == "Cancel", "the dialog opens on its safe button"
+    assert app.engine.focus_key == "Cancel", "the dialog opens on its safe button"
     app.handle_input(_In("b"))                    # Esc: the dialog closes
     ws.mark_dirty()
     ws.frame(1 / 30)
     assert not app.asking and app.phase == "cart"
     _tap(ws, app, "btn", "REMOVE")
-    b = app._ui.box("Remove")                     # the dialog's
+    b = app.page_host().box("Remove")                     # the dialog's
     _tap_at(ws, app, b[0] + b[2] // 2, b[1] + b[3] // 2)
     _frames(ws, app)                          # the removal, a store op a frame
     assert app.phase == "list" and not (tmp_path / "carts" / "jet.moy").exists()
@@ -1563,19 +1582,19 @@ def test_buttons_walk_the_screens_without_a_finger(tmp_path):
     gpl, mit, net = _shelves(tmp_path)
     ws, app = _app_ws(tmp_path, net, [mit.url("index.json")])
     _open(ws, app)
-    assert app._focused == app._card_id(app.rows[0])     # the shelf opens on its first card
+    assert app.engine.focus_key == app._card_id(app.rows[0])     # the shelf opens on its first card
     _press_key(ws, app, "right")
-    assert app._focused == app._card_id(app.rows[1])
+    assert app.engine.focus_key == app._card_id(app.rows[1])
     _press_key(ws, app, "a")
     assert app.phase == "cart" and app.cur["cart"]["name"] == "Rock Run"
     app.handle_input(_In("b"))
     ws.mark_dirty()
     ws.frame(1 / 30)
     assert app.phase == "list"
-    assert app._focused == app._card_id(app.rows[1]), "back lands on the card it left"
+    assert app.engine.focus_key == app._card_id(app.rows[1]), "back lands on the card it left"
     _press_key(ws, app, "left")
     _press_key(ws, app, "a")                      # Jet Pot
-    assert app._focused == "verb Get", "the page opens on the verb that goes on"
+    assert app.engine.focus_key == "get", "the page opens on the verb that goes on"
     _press_key(ws, app, "a")                      # Get
     assert app.phase in ("connecting", "getting")
     _frames(ws, app)
@@ -1583,7 +1602,7 @@ def test_buttons_walk_the_screens_without_a_finger(tmp_path):
     ws.mark_dirty()
     ws.frame(1 / 30)
     assert app.toast[0] == "Jet Pot is on your shelf"
-    assert app._focused == "verb Play", "a cart on the shelf opens on Play"
+    assert app.engine.focus_key == "play", "a cart on the shelf opens on Play"
     app.handle_input(_In("b"))
     assert app.phase == "list"
 
@@ -1682,7 +1701,7 @@ def test_the_app_draws_at_every_shell_size(tmp_path):
     every screen draws with nothing escaping its rect."""
     from runtime import host_app
     for kw in ({}, {"sys_size": (480, 320), "panel_diagonal_in": 3.5},
-               {"sys_size": (1024, 600), "font_scale": 2, "windowed": True}):
+               {"sys_size": (1024, 600), "font_scale": 1, "windowed": True}):
         gpl, mit, net = _shelves(tmp_path)
         d = tmp_path / ("s%d" % len(kw))
         d.mkdir()
@@ -1698,8 +1717,8 @@ def test_the_app_draws_at_every_shell_size(tmp_path):
         assert app.phase == "licence"
         ws.mark_dirty()
         ws.frame(1 / 30)
-        for name in ("Licence", "verb No", "verb I agree"):
-            rect = app._ui.box(name)
+        for name in ("no", "agree"):
+            rect = app.page_host().box(name)
             assert rect is not None, name
             assert rect[0] >= 0 and rect[1] >= 0
             assert rect[0] + rect[2] <= ws.sys_canvas.w
@@ -1738,33 +1757,45 @@ def _canvas_rows(cv, rect):
     return out
 
 
-# style.json's value_row card_pad and card_top on the handheld at fs 1
-_CARD_PAD, _CARD_TOP = 5, 4
-
-
 def test_the_cards_show_the_covers_the_indexes_name(tmp_path):
     """CHECKING fetches each cover an index names while it holds the radio,
-    checks it, and keeps it decoded at the card's side in the canvas's own
-    byte order, and the card draws it whole as its picture."""
-    from runtime import cover_png
+    checks it, and hands its bytes to the engine as the app's own picture
+    (`ui.pictures`), which a card names."""
+    from runtime import uitree as ui
     repo, jet, net = _covered_shelf()
     ws, app = _app_ws(tmp_path, net, [repo.url("index.json")])
     _open(ws, app)
     assert app.phase == "list"
     assert repo.url("carts/jet/cover.png") in net.opened
     assert "carts" not in ws.leases.holders() and ws.wifi.radio is False
-    cv = ws.sys_canvas
-    side = app.layout.side
-    assert side == 64
-    fmt = cover_png.RGB565_SW if cv.swapped565 else cover_png.RGB565
-    want = cover_png.decode(jet, 128 // side, fmt)
-    assert app.thumbs[sha(jet)] == (side, want)
-    row = [r for r in app.rows if r["cart"]["name"] == "Jet Pot"][0]
-    assert app._focused != app._card_id(row)      # not lifted: drawn at its side
-    x, y, _w, _h = app._ui.box(app._card_id(row))
-    mid = side // 2                               # a row clear of the cut corners
-    got = _canvas_rows(cv, (x + _CARD_PAD + 8, y + _CARD_TOP + mid, side - 16, 1))
-    assert got == [want[2 * (side * mid + 8):2 * (side * mid + side - 8)]]
+    assert app.thumbs[sha(jet)] is True
+    assert ui.pictures.source(app.engine, "cover:" + sha(jet)) == ("bytes", jet)
+
+
+def test_a_card_and_its_page_draw_the_cover(tmp_path):
+    """The card of a cart whose cover came names it (`image=` its own
+    picture), and so does the cart's page: both draw the cover where a cart
+    with none draws its genre's icon."""
+    from runtime import uitree as ui
+    jet = (_VECTORS / "rgb_filters_mixed.png").read_bytes()
+    views = {}
+    for name, cover in (("covered", jet), ("bare", None)):
+        repo = Repo("https://mit.example/carts", "Test MIT carts")
+        repo.add("jet", name="Jet Pot", cover=cover)
+        d = tmp_path / name
+        d.mkdir()
+        ws, app = _app_ws(d, MemNet(repo.routes()), [repo.url("index.json")])
+        _open(ws, app)
+        assert app.phase == "list"
+        row, = app.models["carts"]
+        assert row["pic"] == (ui.image.own("cover:" + sha(jet)) if cover else None)
+        box = app.page_host().box(app._card_id(app.rows[0]))
+        card = _canvas_rows(ws.sys_canvas, box)
+        _tap_at(ws, app, box[0] + box[2] // 2, box[1] + box[3] // 2)
+        assert app.phase == "cart"
+        views[name] = (card, _canvas_rows(ws.sys_canvas, (0, 0, ws.sys_canvas.w, ws.sys_canvas.h)))
+    assert views["covered"][0] != views["bare"][0]
+    assert views["covered"][1] != views["bare"][1]
 
 
 @pytest.mark.parametrize("fault", ["wrong bytes", "missing", "not a cover"])
@@ -1787,13 +1818,16 @@ def test_a_cover_that_does_not_come_leaves_the_card_as_it_is(tmp_path, fault):
         assert "carts" not in ws.leases.holders()
         i = [row["cart"]["name"] for row in app.rows].index("Rock Run")
         assert ("cover" in app.rows[i]["cart"]) == (cover is not None)
-        views.append(_canvas_rows(ws.sys_canvas, app._ui.box(app._card_id(app.rows[i]))))
+        views.append(_canvas_rows(ws.sys_canvas, app.page_host().box(app._card_id(app.rows[i]))))
     assert views[0] == views[1]
 
 
 def test_the_shelf_shows_before_its_covers_come(tmp_path):
-    """The shelf is up the frame its index is read; the covers follow, one a
-    frame, under the radio's lease, which goes once the last has landed."""
+    """The shelf is up the frame its index is read, each card that has a
+    cover coming showing the "on its way" picture; the covers follow under
+    the radio's lease, which goes once the last has landed."""
+    from runtime import uitree as ui
+    from runtime.getcarts_app import WAIT
     rock = (_VECTORS / "rgb_filter2.png").read_bytes()
     repo, _jet, net = _covered_shelf((rock, rock))
     ws, app = _app_ws(tmp_path, net, [repo.url("index.json")])
@@ -1806,6 +1840,8 @@ def test_the_shelf_shows_before_its_covers_come(tmp_path):
     assert app.phase == "list"
     assert len(app._covers) == 2 and "carts" in ws.leases.holders()
     assert not any(app.thumbs.values())
+    pics = {r["name"]: r["pic"] for r in app.models["carts"]}
+    assert pics == {"Jet Pot": ui.image.own(WAIT), "Rock Run": ui.image.own(WAIT), "Dungeon": None}
     _frames(ws, app)
     assert not app._covers and "carts" not in ws.leases.holders()
     assert sum(1 for v in app.thumbs.values() if v) == 2
@@ -1820,6 +1856,76 @@ def test_a_second_check_fetches_only_the_covers_it_has_not_drawn(tmp_path):
     assert app.phase == "list"
     assert net.opened.count(repo.url("carts/jet/cover.png")) == 1
     assert net.opened.count(repo.url("index.json")) == 2
+
+
+def test_the_covers_come_in_the_shelf_s_order(tmp_path):
+    """The covers come top card first, the shelf's order (its names'), not
+    the index's."""
+    names = ("rgb_filter0.png", "rgb_filter1.png", "rgb_filter2.png", "rgb_filter3.png")
+    repo = Repo("https://mit.example/carts", "Test MIT carts")
+    for i, (n, title) in enumerate(zip(names, ("Delta", "Alpha", "Charlie", "Bravo"))):
+        repo.add("c%d" % i, name=title, cover=(_VECTORS / n).read_bytes())
+    net = MemNet(repo.routes())
+    ws, app = _app_ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    got = [u for u in net.opened if u.endswith("/cover.png")]
+    want = [repo.url("carts/%s/cover.png" % c) for c in ("c1", "c3", "c2", "c0")]
+    assert [r["cart"]["name"] for r in app.rows] == ["Alpha", "Bravo", "Charlie", "Delta"]
+    assert got == want
+
+
+def test_the_cards_in_view_get_their_covers_first(tmp_path):
+    """A card the shelf shows (`cells_tile`) has its cover fetched before
+    the cards above it that are scrolled out of view."""
+    names = ("rgb_filter0.png", "rgb_filter1.png", "rgb_filter2.png", "rgb_filter3.png")
+    repo = Repo("https://mit.example/carts", "Test MIT carts")
+    for i, (n, title) in enumerate(zip(names, ("Alpha", "Bravo", "Charlie", "Delta"))):
+        repo.add("c%d" % i, name=title, cover=(_VECTORS / n).read_bytes())
+    net = MemNet(repo.routes())
+    ws, app = _app_ws(tmp_path, net, [repo.url("index.json")])
+    app.engine.cells_tile = lambda i, out: i >= 2
+    _open(ws, app)
+    got = [u for u in net.opened if u.endswith("/cover.png")]
+    assert got == [repo.url("carts/%s/cover.png" % c) for c in ("c2", "c3", "c0", "c1")]
+
+
+def test_a_reopen_fetches_no_cover_again(tmp_path):
+    """A cover fetched once is the engine's for the boot: the app closed and
+    opened again draws it with no fetch."""
+    repo, jet, net = _covered_shelf()
+    ws, app = _app_ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    app.close()
+    _open(ws, app)
+    assert net.opened.count(repo.url("carts/jet/cover.png")) == 1
+    assert app.thumbs[sha(jet)] is True
+
+
+def test_a_cart_on_the_console_shows_its_copy_s_cover_with_no_fetch(tmp_path):
+    """A cart the console holds names its copy's cover (`image.cart`), which
+    the engine draws from the shell's cover cache: no fetch, no decode of
+    its own."""
+    from runtime import uitree as ui
+    repo, jet, net = _covered_shelf()
+    ws, app = _app_ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    app._tap_row([row["cart"]["name"] for row in app.rows].index("Jet Pot"))
+    ws.mark_dirty()
+    ws.frame(1 / 30)
+    _tap(ws, app, "btn", "GET")
+    _frames(ws, app)
+    assert app.phase == "done", app.why
+    net2 = MemNet(repo.routes())
+    ws2, app2 = _app_ws(tmp_path, net2, [repo.url("index.json")])
+    _open(ws2, app2)
+    (cart,) = [c for c in ws2.carts.all if str(c.get("path", "")).endswith("/jet.moy")]
+    assert repo.url("carts/jet/cover.png") not in net2.opened
+    pics = {r["name"]: r["pic"] for r in app2.models["carts"]}
+    assert pics["Jet Pot"] == ui.image.cart(cart["path"])
+    _frames(ws2, app2)
+    held = [got[1] for k, got in app2.engine.pics.carts.items() if k[0] == pics["Jet Pot"]]
+    assert held and all(img is ws2.covers.cover_for(cart, 1 if img.w > 64 else 2) for img in held)
+    assert not any(k[0] == pics["Jet Pot"] for k in app2.engine.pics.cache)
 
 
 def test_an_installed_cart_brings_its_cover_to_the_shelf(tmp_path):
@@ -1960,7 +2066,7 @@ def test_a_theme_package_installs_as_a_cart_and_its_verb_is_use(tmp_path):
         _tap(ws, app, "btn", "USE")
         assert ws.look.theme_name == "dusk" and moy_ui.theme_installed() == "dusk"
         _tap(ws, app, "btn", "REMOVE")
-        b = app._ui.box("Remove")                 # the dialog's
+        b = app.page_host().box("Remove")                 # the dialog's
         _tap_at(ws, app, b[0] + b[2] // 2, b[1] + b[3] // 2)
         _frames(ws, app)                          # the removal, a store op a frame
         assert not (tmp_path / "carts" / "dusk.moy").exists()

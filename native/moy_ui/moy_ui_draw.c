@@ -44,15 +44,29 @@ static int t_w(const tfont_t *f, const uint8_t *p, size_t n, int scale) {
     return moy_text_width(f->id, p, n, scale);
 }
 
-static int t_fit(const tfont_t *f, moy_ui_span_t t, int maxw, int scale) {
-    return (int)moy_text_fit_px(f->id, t.p, t.n, maxw, scale);
+// The text a primitive draws for `t` in `maxw`: all of it where it fits,
+// else the longest prefix with an ellipsis after it, the two put together in
+// `buf` (moy_ui_fit, moy_ui_dots). The cut a label
+// longer than `buf` takes is bare.
+#define T_CUT 160
+static moy_ui_span_t t_cut(const tfont_t *f, moy_ui_span_t t, int maxw, int scale, uint8_t *buf) {
+    int ell = 0;
+    size_t k = moy_ui_fit(f->id, t, maxw, scale, &ell);
+    moy_ui_span_t r = {t.p, (uint16_t)k};
+    if (ell && k + 3 <= T_CUT) {
+        memcpy(buf, t.p, k);
+        memcpy(buf + k, moy_ui_dots(ell).p, 3);
+        r.p = buf;
+        r.n = (uint16_t)(k + 3);
+    }
+    return r;
 }
 
 // -- the sink --------------------------------------------------------------------
 //
 // Both sinks are a canvas row by the time a primitive draws: ROW's is the
-// glass's (moy_ui_sink.c), RUN's a row a compiled run's canvas lends
-// (moy_ui_wasm.c).
+// glass's (moy_ui_sink.c), RUN's a row a run's canvas lends
+// (moy_ui_run.c).
 
 typedef struct {
     moy_canvas_row_t *row;
@@ -154,11 +168,86 @@ static uint8_t source_of(int table) {
     return table ? MOY_TEXT_TABLE : MOY_TEXT_PY;
 }
 
+// -- the fit tap (moy_ui.h) ------------------------------------------------------------
+//
+// moy_ui_fit notes the cut it made; the text drawn next from those bytes
+// reports it, and any other text reports itself whole, fitted to no room.
+// `mute` holds the copies a text effect draws under its text.
+
+static struct {
+    moy_ui_fit_fn fn;
+    void *ud;
+    const uint8_t *p;
+    size_t n, kept;
+    int w, room, how;
+    int mute;
+} fit;
+
+void moy_ui_fit_tap(moy_ui_fit_fn fn, void *ud) {
+    fit.fn = fn;
+    fit.ud = ud;
+    fit.p = NULL;
+    fit.mute = 0;
+}
+
+size_t moy_ui_cut_text(uint32_t font, const uint8_t *p, size_t n, int maxw, int scale, int *ell) {
+    size_t k = moy_text_cut_px(font, p, n, maxw, scale, ell);
+    if (k == n || *ell) {
+        return k;
+    }
+    int room = maxw - moy_text_width(font, (const uint8_t *)"...", 3, scale);
+    if (room < 0) {
+        return 0;               // not even the dots fit: none of it
+    }
+    size_t j = moy_text_fit_px(font, p, n, room, scale);
+    while (j > 0 && p[j - 1] == ' ') {
+        j--;
+    }
+    *ell = 2;
+    return j;
+}
+
+moy_ui_span_t moy_ui_dots(int ell) {
+    moy_ui_span_t r = {(const uint8_t *)(ell == 2 ? "..." : "\xe2\x80\xa6"), (uint16_t)(ell ? 3 : 0)};
+    return r;
+}
+
+size_t moy_ui_fit(uint32_t font, moy_ui_span_t t, int maxw, int scale, int *ell) {
+    size_t k = ell != NULL ? moy_ui_cut_text(font, t.p, t.n, maxw, scale, ell)
+                           : moy_text_fit_px(font, t.p, t.n, maxw, scale);
+    if (fit.fn != NULL && t.n) {
+        int how = ell != NULL && *ell ? MOY_UI_FIT_ELLIPSIS : k < t.n ? MOY_UI_FIT_CUT : MOY_UI_FIT_WHOLE;
+        int w = moy_text_width(font, t.p, t.n, scale);
+        if (k == 0) {
+            fit.p = NULL;   // nothing of it draws: told now
+            fit.fn(fit.ud, t.p, t.n, 0, 0, w, maxw, how);
+        } else {
+            fit.p = t.p, fit.n = t.n, fit.kept = k, fit.w = w, fit.room = maxw, fit.how = how;
+        }
+    }
+    return k;
+}
+
+static void fit_told(const uint8_t *s, size_t n, uint32_t font, int scale, int x, int y) {
+    if (fit.mute || n == 0) {
+        return;
+    }
+    if (fit.p == s && fit.kept == n) {
+        fit.p = NULL;
+        fit.fn(fit.ud, s, fit.n, x, y, fit.w, fit.room, fit.how);
+    } else {
+        fit.fn(fit.ud, s, n, x, y, moy_text_width(font, s, n, scale), -1, MOY_UI_FIT_WHOLE);
+    }
+}
+
 static void text_col(draw_t *d, int table, const uint8_t *s, size_t n, int x, int y,
                      uint16_t col, const moy_text_paint_t *p) {
     moy_text_paint(&d->t, d->f.id, source_of(table), s, n, x, y, col, d->tfs, MOY_TEXT_LEFT, -1,
                    p);
     d->row->st[MOY_ST_N_TEXT]++;
+    if (fit.fn != NULL && !table) {
+        fit_told(s, n, d->f.id, d->tfs, x, y);
+    }
 }
 
 static void text_paint(draw_t *d, const uint8_t *s, size_t n, int x, int y, int ci,
@@ -188,12 +277,14 @@ static void text_at(draw_t *d, const uint8_t *s, size_t n, int x, int y, int ci)
 static void text(draw_t *d, const uint8_t *s, size_t n, int x, int y, int ci) {
     x += d->pdx;
     y += d->pdy;
+    fit.mute++;
     if (d->fx == MOY_THEME_FX_SHADOW) {
         text_at(d, s, n, x + 1, y + 1, d->fx_c);
     } else if (d->fx == MOY_THEME_FX_EMBOSS) {
         text_at(d, s, n, x - 1, y - 1, d->fx_c);
         text_at(d, s, n, x + 1, y + 1, ci);
     }
+    fit.mute--;
     text_at(d, s, n, x, y, ci);
 }
 
@@ -352,6 +443,63 @@ int moy_ui_sink_glyph(const moy_ui_sink_t *s, int g, int x, int y, int w, int h,
     return MOY_UI_OK;
 }
 
+// A clear colour's cell at (x, y), `t` across: the grey checker in squares of `q`, its first
+// light, then the white stroke from its top right corner to its bottom left.
+static void clear_cell(draw_t *d, int x, int y, int t, int q) {
+    int dark = moy_theme_fixed(MOY_THEME_FIXED_DARK), white = moy_theme_fixed(MOY_THEME_FIXED_WHITE);
+    fill(d, x, y, t, t, moy_theme_fixed(MOY_THEME_FIXED_LIGHT));
+    for (int j = 0; j * q < t; j++) {
+        for (int i = (j & 1) ? 0 : 1; i * q < t; i += 2) {
+            int w = t - i * q < q ? t - i * q : q, h = t - j * q < q ? t - j * q : q;
+            fill(d, x + i * q, y + j * q, w, h, dark);
+        }
+    }
+    for (int k = 0; k < t; k++) {
+        fill(d, x + t - 1 - k, y + k, 1, 1, white);
+    }
+}
+
+int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, int first, int count, int cols,
+                      int side, int gap, int cur, int ring, int edge, int clear) {
+    draw_t d;
+    open_draw(s, &d);
+    int t = side - gap;
+    if (cols < 1 || t < 1) {
+        return MOY_UI_OK;
+    }
+    int rows = (count + cols - 1) / cols;
+    int fs = s->fs > 0 ? s->fs : 1, q = t / 4 > 3 * fs ? t / 4 : 3 * fs;
+    for (int i = 0; i < count; i++) {
+        int cx = x + (i % cols) * side, cy = y + (i / cols) * side;
+        if (first + i == clear) {
+            clear_cell(&d, cx, cy, t, q);
+        } else {
+            fill(&d, cx, cy, t, t, (first + i) & 63);
+        }
+    }
+    int sf = moy_ui_token(d.look, MOY_UI_T_SURFACE);
+    if (edge) {
+        rectb(&d, x - gap / 2, y - gap / 2, cols * side, rows * side,
+              moy_ui_token(d.look, MOY_UI_T_BORDER));
+    }
+    int i = cur - first;
+    if (i < 0 || i >= count) {
+        return MOY_UI_OK;
+    }
+    int cx = x + (i % cols) * side, cy = y + (i / cols) * side;
+    // the current mark: a line of ink, one of surface within, never a palette colour
+    rectb(&d, cx, cy, t, t, moy_ui_token(d.look, MOY_UI_T_INK));
+    rectb(&d, cx + 1, cy + 1, t - 2, t - 2, sf);
+    if (ring) {
+        // the keys' cursor (ui_draw.cursor): a dark keyline, surface, the accent ring, surface
+        rectb(&d, cx - 1, cy - 1, t + 2, t + 2, 0);
+        rectb(&d, cx - 2, cy - 2, t + 4, t + 4, sf);
+        rings(&d, cx - 4, cy - 4, t + 8, t + 8, moy_ui_token(d.look, MOY_UI_T_ACCENT), 2);
+        rectb(&d, cx - 5, cy - 5, t + 10, t + 10, sf);
+    }
+    return MOY_UI_OK;
+}
+
 int moy_ui_fdiv(int a, int b) {
     int q = a / b, r = a % b;
     return (r != 0 && ((r < 0) != (b < 0))) ? q - 1 : q;
@@ -498,19 +646,23 @@ int moy_ui_row(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int 
     int ty = y + (r->text_dy == MOY_UI_DEFAULT ? moy_ui_fdiv(h - d.f.line * ts, 2)
                                                : r->text_dy);
     if (r->value.p != NULL) {
-        size_t vn = (size_t)t_fit(&d.f, r->value, right - tx, ts);
+        uint8_t vb[T_CUT];
+        moy_ui_span_t vt = t_cut(&d.f, r->value, right - tx, ts, vb);
+        size_t vn = vt.n;
         if (vn) {
-            int vw = t_w(&d.f, r->value.p, vn, ts);
-            text_over(&d, r->value.p, vn, right - vw, ty,
+            int vw = t_w(&d.f, vt.p, vn, ts);
+            text_over(&d, vt.p, vn, right - vw, ty,
                       r->value_ink == MOY_UI_FROM_STYLE ? ink : r->value_ink, on,
                       span_box(right - vw, right, b, ring));
             right -= vw + metric(MOY_UI_K_ROW, MOY_UI_M_ROW_GAP) * d.f.w * ts;
         }
     }
     if (r->label.n) {
-        size_t ln = (size_t)t_fit(&d.f, r->label, right - tx, ts);
+        uint8_t lb[T_CUT];
+        moy_ui_span_t lt = t_cut(&d.f, r->label, right - tx, ts, lb);
+        size_t ln = lt.n;
         if (ln) {
-            text_over(&d, r->label.p, ln, tx, ty, ink, on, span_box(tx, right, b, ring));
+            text_over(&d, lt.p, ln, tx, ty, ink, on, span_box(tx, right, b, ring));
         }
     }
     return MOY_UI_OK;
@@ -556,9 +708,11 @@ int moy_ui_cell(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int
                 }
                 cap_ink = bi;
             }
-            size_t ln = (size_t)t_fit(&d.f, k->label, w - 2 * pad, fs);
+            uint8_t lb[T_CUT];
+            moy_ui_span_t lt = t_cut(&d.f, k->label, w - 2 * pad, fs, lb);
+            size_t ln = lt.n;
             if (ln) {
-                int lw = t_w(&d.f, k->label.p, ln, fs);
+                int lw = t_w(&d.f, lt.p, ln, fs);
                 int lx;
                 if (k->text_dx != MOY_UI_DEFAULT) {
                     lx = x + k->text_dx;
@@ -569,7 +723,7 @@ int moy_ui_cell(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int
                 }
                 int ly = k->text_dy != MOY_UI_DEFAULT ? y + k->text_dy
                                                       : cap_y + moy_ui_fdiv(cap - d.f.line * fs, 2);
-                text(&d, k->label.p, ln, lx, ly, cap_ink);
+                text(&d, lt.p, ln, lx, ly, cap_ink);
             }
         }
         if (edge >= 0 && n > 0 && !(flags & MOY_UI_F_EDGE_LAST)) {
@@ -613,7 +767,9 @@ int moy_ui_label_paint(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t t, 
                        int align, const moy_ui_label_paint_t *lp) {
     draw_t d;
     open_draw(s, &d);
-    size_t n = (size_t)t_fit(&d.f, t, b.w, d.tfs);
+    uint8_t tb[T_CUT];
+    t = t_cut(&d.f, t, b.w, d.tfs, tb);
+    size_t n = t.n;
     int w = t_w(&d.f, t.p, n, d.tfs);
     int x = b.x;
     if (align == MOY_TEXT_CENTER) {
@@ -865,8 +1021,10 @@ int moy_ui_button_x(moy_ui_box_t b, int flags, moy_ui_span_t label, int fs) {
     int iw = button_iw(flags, fs);
     int pad = metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_PAD) * fs;
     tfont_t f = role_font(moy_ui_cart_ui(), MOY_UI_FONT_UI);
-    int ln = t_fit(&f, label, b.w - 2 * pad - iw, fs);
-    return b.x + button_off(b, iw, t_w(&f, label.p, (size_t)ln, fs), fs);
+    int ell = 0;
+    size_t ln = moy_ui_cut_text(f.id, label.p, label.n, b.w - 2 * pad - iw, fs, &ell);
+    int lw = !ln && (flags & MOY_UI_F_ICON) ? 0 : t_w(&f, label.p, ln, fs) + (ell ? t_w(&f, moy_ui_dots(ell).p, 3, fs) : 0);
+    return b.x + button_off(b, iw, lw, fs);
 }
 
 // A button's body: the field and its rings in the kind's shape (moy_ui_button_style): square with no radius
@@ -933,15 +1091,40 @@ static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs,
 
 // The face a button's label draws in: the `key` or `op` role's where the
 // kind's font leaf names one (moy_ui_button_style), a font is installed for
-// it and it draws every character of the label; else the ui role's.
-static void label_font(draw_t *d, const moy_ui_btn_style_t *bs, moy_ui_span_t label) {
+// it and it draws every character of the label, and the label fits the `w`
+// it has or the ui role's face does not draw it all; else the ui role's.
+static void label_font(draw_t *d, const moy_ui_btn_style_t *bs, moy_ui_span_t label, int w, int fs) {
     if (d->run || bs->font < 0) {
         return;
     }
     tfont_t f = role_font(d->cart, bs->font == 0 ? MOY_UI_FONT_KEY : MOY_UI_FONT_OP);
-    if (f.id != MOY_FONT_PETME128 && moy_text_covers(f.id, label.p, label.n)) {
+    if (f.id != MOY_FONT_PETME128 && moy_text_covers(f.id, label.p, label.n)
+        && (t_w(&f, label.p, label.n, fs) <= w || !moy_text_covers(d->f.id, label.p, label.n))) {
         d->f = f;
     }
+}
+
+int moy_ui_button_ring(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
+                       const moy_ui_button_t *k) {
+    const moy_ui_marks_t *m = moy_ui_marks();
+    if (!(flags & MOY_UI_F_FOCUS) || !m->active
+        || moy_ui_mark_of(MOY_UI_ITEM_CELL, MOY_UI_MS_FOCUS)->mark != MOY_UI_MK_RING) {
+        return 0;
+    }
+    draw_t d;
+    open_draw(s, &d);
+    int w = b.w, h = b.h;
+    int state = moy_ui_state_of(mark_flags(flags & ~MOY_UI_F_HOT), interact);
+    moy_ui_btn_style_t bs;
+    moy_ui_button_style(d.look, kind, state, k->app, &bs);
+    int shaped = (bs.shape != BTN_SQUARE && bs.r > 0) || bs.shape == BTN_CIRCLE || bs.bevel > 0;
+    int br = !shaped ? 0 : bs.shape == BTN_CIRCLE ? (w < h ? w : h) / 2 : bs.r;
+    int danger = kind == MOY_UI_K_BUTTON_DANGER;
+    int mi = !danger ? -1 : k->colors[1] != MOY_UI_FROM_STYLE ? k->colors[1] : bs.c[1];
+    moy_ui_focus_in(s, b, MOY_UI_ITEM_CELL, br,
+                    ((flags & MOY_UI_F_ON) ? MOY_UI_MARK_BOTH : 0) | (danger ? MOY_UI_MARK_DANGER : 0),
+                    k->fs, NULL, &mi, 0);
+    return 1;
 }
 
 int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int interact,
@@ -1000,7 +1183,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
         return MOY_UI_OK;
     }
     use_part(&d, kind, state, fs);
-    label_font(&d, &bs, k->label);
+    label_font(&d, &bs, k->label, w - 2 * metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_PAD) * fs, fs);
     int icon = k->icon, gl = k->glyph;
     if (bs.check > 0 && (flags & MOY_UI_F_ON) && !(flags & (MOY_UI_F_ICON | MOY_UI_F_GLYPH))
         && k->label.n) {
@@ -1012,8 +1195,16 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     }
     int iw = button_iw(flags, fs);
     int pad = metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_PAD) * fs;
-    int ln = t_fit(&d.f, k->label, w - 2 * pad - iw, fs);
-    int tx = x + button_off(b, iw, t_w(&d.f, k->label.p, (size_t)ln, fs), fs);
+    uint8_t lb[T_CUT];
+    // beside an icon, a label that keeps no character is dropped: the icon stands alone
+    int ell = 0;
+    moy_ui_span_t lt = {k->label.p, 0};
+    if (!(flags & MOY_UI_F_ICON) || (icon < 0 && gl < 0)
+        || moy_ui_cut_text(d.f.id, k->label.p, k->label.n, w - 2 * pad - iw, fs, &ell) > 0) {
+        lt = t_cut(&d.f, k->label, w - 2 * pad - iw, fs, lb);
+    }
+    int ln = lt.n;
+    int tx = x + button_off(b, iw, t_w(&d.f, lt.p, (size_t)ln, fs), fs);
     if (!(flags & MOY_UI_F_ICON) && (flags & MOY_UI_F_GLYPH) && gl >= 0) {
         glyph(&d, gl, tx, y, metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_GLYPH) * fs, h, ink, d.tfs);
     }
@@ -1032,16 +1223,152 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
         moy_ui_icon_in(s, icon, gl, ib, ink, fs);
     }
     if (ln) {
-        int lw = t_w(&d.f, k->label.p, (size_t)ln, fs);
+        int lw = t_w(&d.f, lt.p, (size_t)ln, fs);
         int i0, i1;
         if (!iw && metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_ALIGN) == MOY_TEXT_CENTER
-            && moy_text_ink(d.f.id, k->label.p, (size_t)ln, fs, &i0, &i1)) {
+            && moy_text_ink(d.f.id, lt.p, (size_t)ln, fs, &i0, &i1)) {
             // a centred label centres by its ink, not its advance: a symbol
             // key's `(` or `;` sits on the key's middle
             tx += moy_ui_fdiv(lw - i0 - i1, 2);
         }
-        text_over(&d, k->label.p, (size_t)ln, tx + iw, y + moy_ui_fdiv(h - d.f.line * fs, 2), ink,
+        text_over(&d, lt.p, (size_t)ln, tx + iw, y + moy_ui_fdiv(h - d.f.line * fs, 2), ink,
                   on, span_box(tx + iw, tx + iw + lw, b, ring));
+    }
+    return MOY_UI_OK;
+}
+
+// A bar item's icon side in a box `h` high: with a label, the label's 16 units
+// at its scale; alone, the largest multiple of 16 the box's height holds.
+static int bar_side(int labelled, int h, int fs) {
+    return labelled ? 16 * fs : h >= 16 ? h / 16 * 16 : 16;
+}
+
+int moy_ui_bar_item_w(int slot, int glyph, moy_ui_span_t label, int h, int fs) {
+    int icon = slot >= 0 || glyph >= 0;
+    tfont_t f = role_font(0, MOY_UI_FONT_UI);
+    int lw = label.n ? t_w(&f, label.p, label.n, fs) : 0;
+    if (!icon) {
+        return lw;
+    }
+    int side = bar_side(label.n > 0, h, fs), x0 = 0, x1 = side;
+    moy_ui_icon_ink(slot, side, &x0, &x1);
+    return x1 - x0 + (label.n ? 6 * (side / 16) + lw : 0);
+}
+
+// A stepper's gap between a chevron's ink and its value, at the scale.
+#define STEP_GAP 12
+
+static void step_icons(int *slot, int *glyph) {
+    slot[0] = moy_ui_icon_slot((const uint8_t *)"back", 4);
+    glyph[0] = moy_ui_icon_glyph((const uint8_t *)"back", 4);
+    slot[1] = moy_ui_icon_slot((const uint8_t *)"forward", 7);
+    glyph[1] = moy_ui_icon_glyph((const uint8_t *)"forward", 7);
+}
+
+int moy_ui_stepper_w(moy_ui_span_t value, int h, int fs) {
+    int slot[2], glyph[2];
+    step_icons(slot, glyph);
+    tfont_t f = role_font(0, MOY_UI_FONT_UI);
+    moy_ui_span_t none = {NULL, 0};
+    return moy_ui_bar_item_w(slot[0], glyph[0], none, h, fs) +
+           moy_ui_bar_item_w(slot[1], glyph[1], none, h, fs) +
+           (value.n ? t_w(&f, value.p, value.n, fs) : 0) + 2 * STEP_GAP * fs;
+}
+
+int moy_ui_stepper(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t value, int flags, int can,
+                   int ink, int fs) {
+    int slot[2], glyph[2];
+    step_icons(slot, glyph);
+    moy_ui_span_t none = {NULL, 0};
+    int aw[2] = {moy_ui_bar_item_w(slot[0], glyph[0], none, b.h, fs),
+                 moy_ui_bar_item_w(slot[1], glyph[1], none, b.h, fs)};
+    int side = bar_side(0, b.h, fs), u = side / 16, mi = -1;
+    moy_ui_box_t pill = {(int16_t)(b.x - 5 * u), b.y, (int16_t)(b.w + 10 * u), b.h};
+    if (flags & MOY_UI_F_FOCUS) {
+        moy_ui_focus(s, pill, MOY_UI_ITEM_CELL, 5 * fs, MOY_UI_MARK_PILL, u, NULL, &mi);
+    }
+    for (int i = 0; i < 2; i++) {
+        moy_ui_button_t bt = {none, (int16_t)glyph[i], (int16_t)fs,
+                              {MOY_UI_FROM_STYLE, (int16_t)(mi >= 0 ? mi : MOY_UI_FROM_STYLE),
+                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i]};
+        moy_ui_box_t ab = {(int16_t)(i ? b.x + b.w - aw[1] : b.x), b.y, (int16_t)aw[i], b.h};
+        moy_ui_bar_item(s, ab, MOY_UI_F_ICON | ((can >> i) & 1 ? 0 : MOY_UI_F_DISABLED), &bt);
+    }
+    moy_ui_box_t vb = {(int16_t)(b.x + aw[0]), b.y, (int16_t)(b.w - aw[0] - aw[1]), b.h};
+    if (vb.w > 0 && value.n) {
+        moy_ui_label(s, vb, value, mi >= 0 ? mi : ink, MOY_TEXT_CENTER);
+    }
+    if (flags & MOY_UI_F_FOCUS) {
+        moy_ui_focus(s, pill, MOY_UI_ITEM_CELL, 5 * fs, MOY_UI_MARK_PILL | MOY_UI_MARK_AFTER, u,
+                     NULL, &mi);
+    }
+    return MOY_UI_OK;
+}
+
+// A bar item's ON mark: its plate BAR_MARK_X units out from the content along x and
+// BAR_MARK_Y half units across.
+#define BAR_MARK_X 3
+#define BAR_MARK_Y 3
+
+int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy_ui_button_t *k) {
+    draw_t d;
+    open_draw(s, &d);
+    int fs = k->fs;
+    int ink = k->colors[1] != MOY_UI_FROM_STYLE ? k->colors[1]
+                                                : moy_ui_token(d.look, MOY_UI_T_CHROME_INK);
+    if (flags & MOY_UI_F_DISABLED) {
+        ink = moy_ui_token(d.look, MOY_UI_T_CHROME_INK_DIM);
+    }
+    int icon = (flags & MOY_UI_F_ICON) && (k->icon >= 0 || k->glyph >= 0);
+    int labelled = icon && k->label.n;
+    int side = bar_side(labelled, b.h, fs), u = side / 16;
+    int x0 = 0, x1 = side;
+    if (icon) {
+        moy_ui_icon_ink(k->icon, side, &x0, &x1);
+    }
+    int iw = icon ? x1 - x0 : 0, gap = labelled ? 6 * u : 0;
+    // the label cut at the box's end with an ellipsis; beside an icon, none where not a
+    // character of it fits
+    int ell = 0, room = b.w - iw - gap;
+    size_t ln = k->label.n && (!icon || labelled) && room > 0
+                    && (!icon || moy_ui_cut_text(d.f.id, k->label.p, k->label.n, room, fs, &ell) > 0)
+                    ? moy_ui_fit(d.f.id, k->label, room, fs, &ell)
+                    : 0;
+    if (icon && !ln) {
+        ell = 0;
+    }
+    int lw = ln || ell ? t_w(&d.f, k->label.p, ln, fs) + (ell ? t_w(&d.f, moy_ui_dots(ell).p, 3, fs) : 0) : 0;
+    if (icon && lw > room) {
+        ln = 0, ell = 0, lw = 0;
+    }
+    int cw = icon ? iw + (lw ? gap + lw : 0) : lw;
+    int cx = icon && !lw ? b.x + moy_ui_fdiv(b.w - iw, 2) : b.x;
+    int iy = b.y + moy_ui_fdiv(b.h - side, 2);
+    int mi = -1;
+    if (flags & MOY_UI_F_ON) {
+        moy_ui_box_t m = {(int16_t)(cx - BAR_MARK_X * u), (int16_t)(iy - BAR_MARK_Y * u / 2),
+                          (int16_t)(cw + 2 * BAR_MARK_X * u), (int16_t)(side + BAR_MARK_Y * u)};
+        moy_ui_current(s, m, MOY_UI_ITEM_CELL, 5 * fs, 0, fs, &mi);
+        ink = mi >= 0 ? mi : ink;
+    }
+    moy_ui_box_t pill = {(int16_t)(cx - 5 * u), b.y, (int16_t)(cw + 10 * u), b.h};
+    if (flags & MOY_UI_F_FOCUS) {
+        moy_ui_focus(s, pill, MOY_UI_ITEM_CELL, 5 * fs, MOY_UI_MARK_PILL, u, NULL, &mi);
+    }
+    if (icon) {
+        moy_ui_box_t ib = {(int16_t)(cx - x0), (int16_t)iy, (int16_t)side, (int16_t)side};
+        moy_ui_icon_in(s, k->icon, k->glyph, ib, ink, fs);
+    }
+    if (lw) {
+        int tx = icon ? cx + iw + gap : cx, ty = b.y + moy_ui_fdiv(b.h - d.f.line * fs, 2);
+        text(&d, k->label.p, ln, tx, ty, ink);
+        if (ell) {
+            text(&d, moy_ui_dots(ell).p, 3, tx + t_w(&d.f, k->label.p, ln, fs), ty, ink);
+        }
+    }
+    if (flags & MOY_UI_F_FOCUS) {
+        moy_ui_focus(s, pill, MOY_UI_ITEM_CELL, 5 * fs, MOY_UI_MARK_PILL | MOY_UI_MARK_AFTER, u,
+                     NULL, &mi);
     }
     return MOY_UI_OK;
 }
@@ -1076,8 +1403,10 @@ int moy_ui_chip(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int
         }
         return MOY_UI_OK;
     }
-    int ln = t_fit(&d.f, k->label, w - metric(MOY_UI_K_CHIP, MOY_UI_M_CHIP_CLIP), fs);
-    int lw = t_w(&d.f, k->label.p, (size_t)ln, fs);
+    uint8_t lb[T_CUT];
+    moy_ui_span_t lt = t_cut(&d.f, k->label, w - metric(MOY_UI_K_CHIP, MOY_UI_M_CHIP_CLIP), fs, lb);
+    int ln = lt.n;
+    int lw = t_w(&d.f, lt.p, (size_t)ln, fs);
     int minx = metric(MOY_UI_K_CHIP, MOY_UI_M_CHIP_MIN_X);
     int align = metric(MOY_UI_K_CHIP, MOY_UI_M_CHIP_ALIGN);
     int ox;
@@ -1096,7 +1425,7 @@ int moy_ui_chip(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, int
     if (oy < miny) {
         oy = miny;
     }
-    text(&d, k->label.p, (size_t)ln, x + ox, y + oy, ink);
+    text(&d, lt.p, (size_t)ln, x + ox, y + oy, ink);
     return MOY_UI_OK;
 }
 
@@ -1443,11 +1772,12 @@ int moy_ui_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int part, int state, in
 //
 // Classic is D1's frame (docs/theme_and_shell_2026-11.md §1.1): a one-pixel ring and
 // the strip's bottom line in shade_dark, a hard black shadow, the strip with
-// the app's identity stripe at its left and the title beside it, and a square
-// close. The other styles draw in the same footprint (moy_ui.h).
+// the app's identity stripe at its left. The other styles draw in the same
+// footprint (moy_ui.h). What lies on the strip -- the back chevron, the icon,
+// the title and the buttons -- is the window manager's strip page
+// (runtime/wm/wm_strip_ui.py), the same on every style.
 
 #define FRAME_BLACK 0               // MOY64 black: classic's shadow
-#define FRAME_RED 8                 // MOY64 red: tab's close glyph
 
 // The identity stripe's colours, the PICO-8 accents: a title picks one by a
 // hash of its bytes, so a window keeps its colour across frames and boots.
@@ -1459,243 +1789,6 @@ static int stripe_of(moy_ui_span_t t) {
         h = (h ^ t.p[i]) * 16777619u;
     }
     return k_stripe[h % 6u];
-}
-
-// The stripe's width at font scale fs: classic only.
-static int stripe_w(int style, int fs) {
-    return style == MOY_THEME_FRAME_CLASSIC ? 3 * fs : 0;
-}
-
-// Each style's own title alignment and button order (style.json's
-// theme.frame_buttons letters: C close, M minimise, Z maximise, T the title).
-static const uint8_t k_frame_align[MOY_THEME_FRAMES] = {
-    MOY_THEME_ALIGN_LEFT, MOY_THEME_ALIGN_LEFT, MOY_THEME_ALIGN_CENTER, MOY_THEME_ALIGN_LEFT,
-    MOY_THEME_ALIGN_LEFT,
-};
-static const char *const k_frame_order[MOY_THEME_FRAMES] = {"TMZC", "CTMZ", "CTZM", "TMZC",
-                                                            "TMZC"};
-
-typedef struct {
-    int style, align, fs, th;
-    int n;
-    moy_ui_frame_button_t b[MOY_UI_FRAME_BUTTONS];
-    int maxc;                       // the title's room, in cells of its font
-    int tn, tw;                     // the title's bytes drawn, and their width
-    int tx, ty;
-    int16_t tab_w;                  // tab: the tab's width from the ring
-} frame_lay_t;
-
-static int fb_id(uint8_t letter) {
-    return letter == 'C'   ? MOY_UI_FB_CLOSE
-           : letter == 'Z' ? MOY_UI_FB_MAX
-           : letter == 'B' ? MOY_UI_FB_BACK
-                           : MOY_UI_FB_MIN;
-}
-
-// A button box's size and the gap between two, per style.
-static void frame_box(int style, int fs, int th, int *bw, int *bh, int *gap) {
-    if (style == MOY_THEME_FRAME_PLATINUM) {
-        *bw = *bh = 11 * fs;
-        *gap = 4 * fs;
-    } else if (style == MOY_THEME_FRAME_WIN9X) {
-        *bw = 16 * fs;
-        *bh = 14 * fs;
-        *gap = 2 * fs;
-    } else {
-        *bw = *bh = 16 * fs;
-        *gap = 2 * fs;
-    }
-    (void)th;
-}
-
-// The depth's window parts (docs/history/look_2026-10.md step 13), in proportion to
-// the 44-row header the look is drawn at: the title 16 in, after the line
-// icon's 20-pixel slot and a 10-pixel gap where win.icon is on; minimize,
-// maximize and close as 28-pixel title buttons on a 34-pixel pitch, close's
-// centre 24 in from the frame's inner edge (win.controls `close`: close
-// alone; the ricing sets lay out as `three`). The back chevron is a title
-// button at the head, centred where the icon would be, and the icon and the
-// title move a pitch right past it.
-static int depth_px(int th, int v) {
-    int p = moy_ui_fdiv(v * th + 22, 44);
-    return p > 1 ? p : 1;
-}
-
-// Where the head of the strip starts: the icon's left edge with no back.
-static int depth_head_x(moy_ui_box_t w, int th) {
-    const moy_ui_depth_t *dp = moy_ui_depth();
-    return w.x + (dp->line >= 4 ? dp->line + depth_px(th, 10) : depth_px(th, 16));
-}
-
-static int depth_lead_x(moy_ui_box_t w, int th, int btns) {
-    return depth_head_x(w, th) + (btns & MOY_UI_FRAME_BACK ? depth_px(th, 34) : 0);
-}
-
-static int depth_title_x(moy_ui_box_t w, int th, int btns) {
-    int x = depth_lead_x(w, th, btns);
-    return moy_ui_depth()->icon ? x + depth_px(th, 20) + depth_px(th, 10) : x;
-}
-
-int moy_ui_frame_icon(moy_ui_box_t w, int th, int btns, moy_ui_box_t *slot) {
-    const moy_ui_depth_t *dp = moy_ui_depth();
-    if (!dp->frames || !dp->icon) {
-        return 0;
-    }
-    int n = depth_px(th, 20);
-    int x = depth_lead_x(w, th, btns);
-    *slot = (moy_ui_box_t){(int16_t)x, (int16_t)(w.y + moy_ui_fdiv(th + 1 - n, 2)), (int16_t)n,
-                           (int16_t)n};
-    return 1;
-}
-
-static void frame_layout_depth(moy_ui_box_t w, int th, moy_ui_span_t title, int btns, int fs,
-                               int cart, frame_lay_t *L) {
-    const moy_ui_depth_t *dp = moy_ui_depth();
-    L->style = MOY_THEME_FRAME_FLAT;
-    L->align = dp->align == 1 ? MOY_THEME_ALIGN_CENTER : MOY_THEME_ALIGN_LEFT;
-    L->fs = fs;
-    L->th = th;
-    L->tab_w = 0;
-    int b = depth_px(th, 28), pitch = depth_px(th, 34);
-    int cx = w.x + w.w - dp->line - depth_px(th, 24);
-    int by = w.y + moy_ui_fdiv(th + 1 - b, 2);
-    uint8_t ids[3];
-    int n = 0;
-    if (dp->controls != MOY_UI_CTL_CLOSE) {
-        if (btns & MOY_UI_FRAME_MIN) {
-            ids[n++] = MOY_UI_FB_MIN;
-        }
-        ids[n++] = MOY_UI_FB_MAX;
-    }
-    ids[n++] = MOY_UI_FB_CLOSE;
-    int lead = 0;
-    if (btns & MOY_UI_FRAME_BACK) {
-        int c = depth_head_x(w, th) + depth_px(th, 10);
-        L->b[lead++] = (moy_ui_frame_button_t){
-            {(int16_t)(c - b / 2), (int16_t)by, (int16_t)b, (int16_t)b}, MOY_UI_FB_BACK, 0};
-    }
-    L->n = lead + n;
-    for (int i = 0; i < n; i++) {
-        int c = cx - (n - 1 - i) * pitch;
-        L->b[lead + i] = (moy_ui_frame_button_t){
-            {(int16_t)(c - b / 2), (int16_t)by, (int16_t)b, (int16_t)b}, ids[i], 1};
-    }
-    tfont_t f = role_font(cart, MOY_UI_FONT_TITLE);
-    int x0 = depth_title_x(w, th, btns);
-    int limit = L->b[lead].box.x - depth_px(th, 8);
-    L->maxc = limit - x0 > 0 ? moy_ui_fdiv(limit - x0, f.w * fs) : 0;
-    L->tn = t_fit(&f, title, limit - x0, fs);
-    L->tw = t_w(&f, title.p, (size_t)L->tn, fs);
-    int tx = x0;
-    if (L->align == MOY_THEME_ALIGN_CENTER) {
-        tx = w.x + moy_ui_fdiv(w.w - L->tw, 2);
-        tx = tx > limit - L->tw ? limit - L->tw : tx;
-        tx = tx < x0 ? x0 : tx;
-    }
-    L->tx = tx;
-    L->ty = w.y + 1 + moy_ui_fdiv(th - f.line * fs, 2);
-}
-
-static void frame_layout(const moy_ui_shape_t *sh, moy_ui_box_t w, int th, moy_ui_span_t title,
-                         int btns, int fs, int cart, frame_lay_t *L) {
-    if (moy_ui_depth()->frames) {
-        frame_layout_depth(w, th, title, btns, fs, cart, L);
-        return;
-    }
-    int style = sh != NULL && sh->frame[0] ? sh->frame[0] - 1 : MOY_THEME_FRAME_CLASSIC;
-    L->style = style;
-    L->align = sh != NULL && sh->frame[1] ? sh->frame[1] - 1 : k_frame_align[style];
-    L->fs = fs;
-    L->th = th;
-    const char *order = sh != NULL && sh->frame[2] ? (const char *)&sh->frame[2]
-                                                   : k_frame_order[style];
-    int bw, bh, gap;
-    frame_box(style, fs, th, &bw, &bh, &gap);
-    int margin = style == MOY_THEME_FRAME_PLATINUM ? 1 + 6 * fs
-                 : style == MOY_THEME_FRAME_WIN9X  ? 4
-                                                   : 2;
-    int by = style == MOY_THEME_FRAME_WIN9X ? w.y + 2 + moy_ui_fdiv(th - 2 - bh, 2)
-                                            : w.y + 1 + moy_ui_fdiv(th - bh, 2);
-    // the letters each side of the title, the back chevron first of all
-    uint8_t left[MOY_UI_FRAME_BUTTONS], right[3];
-    int nl = 0, nr = 0, side = 0;
-    int back = (btns & MOY_UI_FRAME_BACK) != 0;
-    if (back) {
-        left[nl++] = 'B';
-    }
-    for (int i = 0; i < 4; i++) {
-        uint8_t c = (uint8_t)order[i];
-        if (c == 'T') {
-            side = 1;
-        } else if (c != 'M' || (btns & MOY_UI_FRAME_MIN)) {
-            if (side) {
-                right[nr++] = c;
-            } else {
-                left[nl++] = c;
-            }
-        }
-    }
-    int lw = nl ? nl * bw + (nl - 1) * gap : 0;
-    int rw = nr ? nr * bw + (nr - 1) * gap : 0;
-    tfont_t f = role_font(cart, MOY_UI_FONT_TITLE);
-    int cell = f.w * fs;
-    int lx = w.x + margin + (back ? stripe_w(style, fs) : 0);    // the left group, past the stripe
-    int x0 = (nl ? lx + lw : w.x + stripe_w(style, fs)) + 4 * fs;
-    int rx;                          // the right group's left edge
-    if (style == MOY_THEME_FRAME_TAB) {
-        int room = w.x + w.w - margin - (nr ? rw + 4 * fs : 0) - x0;
-        L->maxc = room > 0 ? moy_ui_fdiv(room, cell) : 0;
-        L->tn = t_fit(&f, title, room, fs);
-        L->tw = t_w(&f, title.p, (size_t)L->tn, fs);
-        rx = x0 + L->tw + 4 * fs;
-        int end = nr ? rx + rw + margin : rx;
-        L->tab_w = (int16_t)(end - (w.x + 1));
-        L->tx = x0;
-    } else {
-        rx = w.x + w.w - margin - rw;
-        int limit = nr ? rx : w.x + w.w;
-        L->maxc = limit - x0 > 0 ? moy_ui_fdiv(limit - x0, cell) : 0;
-        L->tn = t_fit(&f, title, limit - x0, fs);
-        L->tw = t_w(&f, title.p, (size_t)L->tn, fs);
-        int tw = L->tw;
-        int tx = x0;
-        if (L->align == MOY_THEME_ALIGN_CENTER) {
-            tx = w.x + moy_ui_fdiv(w.w - tw, 2);
-        } else if (L->align == MOY_THEME_ALIGN_RIGHT) {
-            tx = limit - 4 * fs - tw;
-        }
-        tx = tx > limit - tw ? limit - tw : tx;
-        L->tx = tx < x0 ? x0 : tx;
-        L->tab_w = 0;
-    }
-    L->ty = w.y + 1 + moy_ui_fdiv(th - f.line * fs, 2);
-    L->n = 0;
-    int x = lx;
-    for (int i = 0; i < nl; i++, x += bw + gap) {
-        L->b[L->n++] = (moy_ui_frame_button_t){
-            {(int16_t)x, (int16_t)by, (int16_t)bw, (int16_t)bh}, (uint8_t)fb_id(left[i]), 0};
-    }
-    x = rx;
-    for (int i = 0; i < nr; i++, x += bw + gap) {
-        L->b[L->n++] = (moy_ui_frame_button_t){
-            {(int16_t)x, (int16_t)by, (int16_t)bw, (int16_t)bh}, (uint8_t)fb_id(right[i]), 1};
-    }
-}
-
-int moy_ui_frame_buttons(moy_ui_box_t win, int title_h, moy_ui_span_t title, int btns, int fs,
-                         moy_ui_frame_button_t out[MOY_UI_FRAME_BUTTONS]) {
-    frame_lay_t L;
-    frame_layout(moy_ui_shape(), win, title_h, title, btns, fs, moy_ui_cart_ui(), &L);
-    for (int i = 0; i < L.n; i++) {
-        out[i] = L.b[i];
-    }
-    return L.n;
-}
-
-static const char *const k_fb_glyph[5] = {"close", "app", "minus", "arr_l", "restore"};
-
-static int fb_glyph(int id) {
-    return moy_ui_glyph_id(k_fb_glyph[id], strlen(k_fb_glyph[id]));
 }
 
 // A style's own surface for a part, painted unless the theme names one.
@@ -1718,27 +1811,21 @@ int moy_ui_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, moy_ui_span_t t
                  int btns, int fs) {
     draw_t d;
     open_draw(s, &d);
-    frame_lay_t L;
-    frame_layout(d.sh, w, th, title, btns, fs, d.cart, &L);
+    int style = moy_ui_depth()->frames ? MOY_THEME_FRAME_FLAT
+                : d.sh != NULL && d.sh->frame[0] ? d.sh->frame[0] - 1
+                                                 : MOY_THEME_FRAME_CLASSIC;
     int st = active ? MOY_THEME_S_ACTIVE : MOY_THEME_S_INACTIVE;
     int look = d.look;
-    int edge = L.style == MOY_THEME_FRAME_CLASSIC
+    int edge = style == MOY_THEME_FRAME_CLASSIC
                    ? moy_ui_token(look, MOY_UI_T_SHADE_DARK)
                    : moy_ui_token(look, active ? MOY_UI_T_CHROME_INK : MOY_UI_T_DIM);
     int t_bg = active ? MOY_UI_T_TITLE_ACTIVE : MOY_UI_T_TITLE_INACTIVE;
     int bg = moy_ui_token(look, t_bg);
-    int full = (btns & MOY_UI_FRAME_FULL) != 0;    // on the band: the band's ink
-    int fg = moy_ui_token(look, full ? (active ? MOY_UI_T_CHROME_INK : MOY_UI_T_CHROME_INK_DIM)
-                                : moy_ui_depth()->frames
-                                    ? moy_ui_depth_title_ink(active)
-                                    : active ? MOY_UI_T_TITLE_INK : MOY_UI_T_CHROME_INK_DIM);
-    int dark = L.style == MOY_THEME_FRAME_CLASSIC ? FRAME_BLACK
+    int dark = style == MOY_THEME_FRAME_CLASSIC ? FRAME_BLACK
                                                   : moy_ui_token(look, MOY_UI_T_SHADE_DARK);
     moy_ui_box_t strip = {(int16_t)(w.x + 1), (int16_t)(w.y + 1), (int16_t)(w.w - 2), (int16_t)th};
     int depth = moy_ui_depth()->frames;
-    if (full) {
-        // a full-screen row: the title and the buttons on the ground under them
-    } else if (!depth) {
+    if (!depth) {
         fill(&d, w.x + 3, w.y + w.h, w.w, 3, dark);
         fill(&d, w.x + w.w, w.y + 3, 3, w.h, dark);
     }
@@ -1747,14 +1834,14 @@ int moy_ui_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, moy_ui_span_t t
     // under the window; the ring's sides and foot and the shadow stay the
     // style's.
     int top = moy_theme_sheet_cell(MOY_THEME_P_WINDOW, st, 0);
-    if (full) {
-    } else if (depth) {
+    if (depth) {
         // the theme's depth: a rounded frame, its shadow and fringe the desk's
-        moy_ui_depth_frame(s, w, th, active, (btns & MOY_UI_FRAME_MATTE) != 0);
+        moy_ui_depth_frame(s, w, th, active, (btns & MOY_UI_FRAME_MATTE) != 0,
+                           (btns & MOY_UI_FRAME_WASH) != 0);
     } else if (top >= 0) {
         int y0 = w.y + th + 1, sides = w.h - th - 2;
-        int lc = L.style == MOY_THEME_FRAME_WIN9X ? moy_ui_token(look, MOY_UI_T_SHADE_HI) : edge;
-        int rc = L.style == MOY_THEME_FRAME_WIN9X ? dark : edge;
+        int lc = style == MOY_THEME_FRAME_WIN9X ? moy_ui_token(look, MOY_UI_T_SHADE_HI) : edge;
+        int rc = style == MOY_THEME_FRAME_WIN9X ? dark : edge;
         if (sides > 0) {
             fill(&d, w.x, y0, 1, sides, lc);
             fill(&d, w.x + w.w - 1, y0, 1, sides, rc);
@@ -1762,7 +1849,7 @@ int moy_ui_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, moy_ui_span_t t
         fill(&d, w.x, w.y + w.h - 1, w.w, 1, rc);
         moy_ui_box_t head = {w.x, w.y, w.w, (int16_t)(th + 1)};
         sprite(&d, head, top, fs);
-    } else if (L.style == MOY_THEME_FRAME_WIN9X) {
+    } else if (style == MOY_THEME_FRAME_WIN9X) {
         int hi = moy_ui_token(look, MOY_UI_T_SHADE_HI);
         int panel = moy_ui_token(look, MOY_UI_T_PANEL);
         fill(&d, w.x, w.y, w.w - 1, 1, hi);
@@ -1777,93 +1864,19 @@ int moy_ui_frame(const moy_ui_sink_t *s, moy_ui_box_t w, int th, moy_ui_span_t t
         }
     } else {
         rectb(&d, w.x, w.y, w.w, w.h, edge);
-        if (L.style == MOY_THEME_FRAME_TAB) {
-            fill(&d, strip.x, strip.y, strip.w, strip.h, moy_ui_token(look, MOY_UI_T_PANEL));
-            moy_ui_box_t tab = {strip.x, strip.y, L.tab_w, strip.h};
+        if (style == MOY_THEME_FRAME_TAB) {
+            // the tab: the whole strip, raised
             moy_ui_surface_t own = surf_of(MOY_UI_EDGE_RAISED, MOY_UI_FILL_SOLID, t_bg, t_bg, -1);
-            own_surface(&d, tab, MOY_THEME_P_WINDOW_TITLE, st, &own);
+            own_surface(&d, strip, MOY_THEME_P_WINDOW_TITLE, st, &own);
         } else if (!surface(&d, strip, MOY_THEME_P_WINDOW_TITLE, st, bg, edge)) {
             fill(&d, strip.x, strip.y, strip.w, strip.h, bg);
         }
-        if (L.style == MOY_THEME_FRAME_PLATINUM && active) {
-            // the pinstripes either side of the title, cleared round it and the boxes
-            moy_ui_box_t pin = {(int16_t)(w.x + 1 + 2 * fs), (int16_t)(w.y + 1 + 3 * fs),
-                                (int16_t)(w.w - 2 - 4 * fs), (int16_t)(th - 6 * fs)};
-            moy_ui_surface_t ps =
-                surf_of(MOY_UI_EDGE_FLAT, MOY_UI_FILL_PINSTRIPE, MOY_UI_T_SHADE_LO, t_bg, -1);
-            d.row->st[MOY_ST_N_FILL] +=
-                moy_ui_paint_surface(&d.t, d.row->pal, d.cart, look, pin, &ps, -1, -1, 0);
-            if (L.tn > 0) {
-                fill(&d, L.tx - 4 * fs, pin.y, L.tw + 2 * 4 * fs, pin.h, bg);
-            }
-            for (int i = 0; i < L.n; i++) {
-                moy_ui_box_t b = L.b[i].box;
-                fill(&d, b.x - 2 * fs, pin.y, b.w + 4 * fs, pin.h, bg);
-            }
-        }
-        if (L.style != MOY_THEME_FRAME_FLAT) {
+        if (style != MOY_THEME_FRAME_FLAT) {
             fill(&d, strip.x, w.y + th, strip.w, 1, edge);
         }
-        if (L.style == MOY_THEME_FRAME_CLASSIC) {
-            fill(&d, strip.x, strip.y, stripe_w(L.style, fs), th - 1, stripe_of(title));
+        if (style == MOY_THEME_FRAME_CLASSIC) {
+            fill(&d, strip.x, strip.y, 3 * fs, th - 1, stripe_of(title));
         }
-    }
-    if (L.maxc > 0) {
-        use_part(&d, MOY_THEME_P_WINDOW_TITLE, st, fs);
-        use_font(&d, MOY_UI_FONT_TITLE);
-        text(&d, title.p, (size_t)L.tn, L.tx, L.ty, fg);
-        d.fx = 0;
-    }
-    for (int i = 0; i < L.n; i++) {
-        moy_ui_box_t b = L.b[i].box;
-        int id = L.b[i].id;
-        int ink = fg;
-        // what the button shows: a full-screen row's maximise is restore
-        int face = full && id == MOY_UI_FB_MAX ? MOY_UI_FB_RESTORE : id;
-        // the role sheet's title buttons are close, maximise and minimise
-        if (id != MOY_UI_FB_BACK && face == id
-            && sprite(&d, b, moy_theme_sheet_cell(MOY_THEME_P_WINDOW_BUTTON, st, id), fs)) {
-            continue;
-        }
-        if (depth || full) {
-            if (!active && moy_ui_disabled() >= 0) {
-                ink = moy_ui_disabled();    // a window behind: its controls dimmed
-            }
-            if (!moy_ui_icon_button(&d.t, face, b, d.row->pal[moy_ui_pidx(d.cart, ink)])) {
-                glyph(&d, fb_glyph(face), b.x, b.y, b.w, b.h, ink, d.tfs);
-            }
-            continue;
-        }
-        if (L.style == MOY_THEME_FRAME_WIN9X) {
-            moy_ui_surface_t own =
-                surf_of(MOY_UI_EDGE_BEVEL2, MOY_UI_FILL_SOLID, MOY_UI_T_PANEL, MOY_UI_T_PANEL, -1);
-            own_surface(&d, b, MOY_THEME_P_WINDOW_BUTTON, st, &own);
-            ink = moy_ui_token(look, MOY_UI_T_CHROME_INK);
-        } else if (L.style == MOY_THEME_FRAME_PLATINUM) {
-            moy_ui_surface_t own =
-                surf_of(active ? MOY_UI_EDGE_RAISED : MOY_UI_EDGE_FLAT, MOY_UI_FILL_SOLID, t_bg,
-                        t_bg, active ? MOY_UI_T_CHROME_INK : MOY_UI_T_DIM);
-            own_surface(&d, b, MOY_THEME_P_WINDOW_BUTTON, st, &own);
-            int m = 3 * fs;
-            if (id == MOY_UI_FB_MAX) {
-                rectb(&d, b.x + m, b.y + m, b.w - 2 * m - fs, b.h - 2 * m - fs, edge);
-            } else if (id == MOY_UI_FB_MIN) {
-                fill(&d, b.x + m, b.y + m + fs, b.w - 2 * m, fs, edge);
-                fill(&d, b.x + m, b.y + b.h - m - 2 * fs, b.w - 2 * m, fs, edge);
-            } else if (id == MOY_UI_FB_BACK) {
-                glyph(&d, fb_glyph(id), b.x, b.y, b.w, b.h, edge, d.tfs);
-            }
-            continue;
-        } else {
-            surface(&d, b, MOY_THEME_P_WINDOW_BUTTON, st, bg, edge);
-            if (id == MOY_UI_FB_CLOSE && L.style == MOY_THEME_FRAME_CLASSIC) {
-                int m = 2 * fs;
-                rectb(&d, b.x + m, b.y + m, b.w - 2 * m, b.h - 2 * m, fg);
-            } else if (id == MOY_UI_FB_CLOSE && L.style != MOY_THEME_FRAME_FLAT) {
-                ink = FRAME_RED;
-            }
-        }
-        glyph(&d, fb_glyph(id), b.x, b.y, b.w, b.h, ink, d.tfs);
     }
     return MOY_UI_OK;
 }

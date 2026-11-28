@@ -20,7 +20,7 @@ construct `DevChannel` now; the on-glass suites are the wire-compat pin.
 WHY A CHANNEL AND NOT A REPL. The console owns the loop and never returns to
 the REPL, so there is nothing to type at. The kernel's loop reads the serial
 line between frames and runs whole lines as commands, which is also what
-makes a board scriptable: `tools/p4_autotest.py` and tests/test_p4_on_glass.py
+makes a board scriptable: `tools/p4_autotest.py` and the on-glass suite (tests/glass)
 are built on exactly this shape. The reader takes bytes off the stdin ring
 from C, never a readline, so line noise costs a bounded slice of a frame; an
 over-long partial line is dropped, and so is a line that is not UTF-8; and it
@@ -698,8 +698,8 @@ def _remote_state(ws):
 
     ONE snapshot for every tier: the windowed fields (desk/order/focus/wins)
     appear when the WM has windows (`_wins`), the fullscreen back-stack when it
-    has one (`_stack`). tests/test_p4_on_glass.py is the shape's consumer of
-    record -- its assertions read these exact keys."""
+    has one (`_stack`). The on-glass suite (tests/glass) is the shape's consumer
+    of record -- its assertions read these exact keys."""
     st = {}
     try:
         st["screen"] = ws.screen
@@ -870,7 +870,7 @@ def _remote_state(ws):
     except Exception as exc:  # noqa: BLE001
         st["stages_err"] = str(exc)
     try:
-        app = ws.app("appearance")
+        app = ws.registered_app("appearance")     # its claim, nothing built
         cart = None
         for c in ws.carts.all:
             if c.get("title") == "Appearance":
@@ -1786,13 +1786,14 @@ class DevChannel:
             if err.startswith("store full") and say is not None:
                 say("CAN'T ADD CART", "the store is full", "warn")
             return
-        for gone in (dst, dst + ".bak"):
-            # The stamped .bak describes the bytes it sat beside (moy_fs, #154);
-            # left behind, it would "recover" them over what just arrived.
-            try:
-                os.remove(gone)
-            except OSError:
-                pass
+        try:
+            os.remove(dst)
+        except OSError:
+            pass
+        # The store's stamped backup describes the bytes it sat beside (moy_fs,
+        # #154); left behind, it would "recover" them over what just arrived.
+        import moy_store
+        moy_store.forget_bak(dst)
         os.rename(dst + ".new", dst)
         self._pushed.add(rel.split("/")[0])
         print("moy-ok")
@@ -1988,7 +1989,7 @@ class DevChannel:
                 return
             if what == "wifi" and hasattr(ws, "open_settings"):
                 ws.open_settings()
-                ws.settings_layer.open_wifi()
+                ws.settings_layer.open_page("wifi")
                 print("REMOTE open wifi")
                 return
             fn = {"settings": getattr(ws, "open_settings", None),

@@ -54,12 +54,15 @@ from array import array
 
 import console
 import host_api
+import layout_base
 import moy_carts
 import moy_catalogue
+import page_link
 import web_canvas
 import web_input
 import web_vfs
-from input import InputState
+from idle_ladder import ROWS as _IDLE_ROWS
+from moy_input import InputTable
 from audio_session import PcmPump
 
 _S = {}          # the runner singletons: ws / canvas / driver / sink
@@ -84,15 +87,25 @@ def audio_rate(hz):
 # (wasm GC pause, phone jank) and the lag of the sink's count, shallow enough
 # that a game sfx mixed into the stream isn't noticeably late.
 _AUDIO_TARGET = 0.12
-_AUDIO_MAX_STEP = 0.20      # bound one frame's top-up render (seconds)
+# The depth while the media service holds a stream (a station, a song), from
+# its first chunk on: the frames that start one are the console's heaviest
+# (the player's window and the bar's chip paint, the store's sweep of what it
+# saved, the decoder's first frames), and a slow machine stalls over them,
+# and now and then mid-stream, longer than _AUDIO_TARGET holds. Music is late
+# by nothing anyone hears; a game's sounds keep _AUDIO_TARGET. Within what a
+# 48 kHz context's decoded ring holds (moy_media.h, MOY_MEDIA_PCM_FRAMES), so
+# the first chunk never pulls the decoder dry.
+_AUDIO_MEDIA_TARGET = 0.25
+_AUDIO_MAX_STEP = 0.25      # bound one frame's top-up render (seconds)
 
 
 class _RunnerPump(PcmPump):
     """The page's pull of the kernel's mix, by count: the page's sink reports
     the samples it has played (`played`, step_frame_json's), the pull knows
     the ones it sent, and tick() renders what tops the difference up to
-    _AUDIO_TARGET, so the stream is taken at the sink's own rate, a late
-    frame eats depth and never the stream. Every sample rendered is sent, in
+    _AUDIO_TARGET (_AUDIO_MEDIA_TARGET while a station or a song plays),
+    so the stream is taken at the sink's own rate, a late frame eats depth
+    and never the stream. Every sample rendered is sent, in
     order (`at` counts them), so the sink can tell an underrun from a gap.
     With no sink (`played` < 0) it renders rate*dt and sends nothing.
     Nothing is rendered while nothing sounds; the first chunk after that is
@@ -115,6 +128,7 @@ class _RunnerPump(PcmPump):
         self.at = 0                 # the samples take() handed over: the first's index
         self.starts = False         # and whether they start a stream
         self._target = int(out * _AUDIO_TARGET)
+        self._media = int(out * _AUDIO_MEDIA_TARGET)
         self._cap = int(out * _AUDIO_MAX_STEP)
         self._buf = bytearray(self._cap * 2 + 64)
         self._mv = memoryview(self._buf)
@@ -125,7 +139,8 @@ class _RunnerPump(PcmPump):
             self.idle = True
             return
         if self.played >= 0:
-            n = self._target - (self.sent + self.n - self.played)
+            lead = self._media if _media_open() else self._target
+            n = lead - (self.sent + self.n - self.played)
             if n > self._cap:
                 n = self._cap
         else:
@@ -242,21 +257,15 @@ def _make_api(*a, **kw):
 # driver's "local" source; its on-screen gamepad, the "pad" source its holds
 # name (web_input.PAD_SOURCE); and on a coarse-pointer page (a phone, a tablet)
 # touch first, in use from boot, since a finger is what such a page is used
-# with; a fine pointer is a mouse, no finger, as on the host.
+# with; a fine pointer is a mouse, no finger, as on the host. A gamepad held
+# at the page joins them while one is connected (`_gamepad`).
 WEB_INPUTS = (("local", "keys"), ("pad", "pad"))
 WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"), ("pad", "pad"))
 
-# The glass the desktop arrangement is: the Waveshare P4's 7-inch 1024x600
-# panel (firmware/esp32_p4_wifi6_touch_lcd_7b/board.toml [panel]), the board
-# whose arrangement it runs, so the desk lays out on the desk's metrics, faces
-# and icon sizes as that board's does (`layout_base.class_of`). The handheld
-# arrangement declares none, as the T-Deck declares none.
-# tests/test_web_look_parity.py holds the number to the board's.
-DESK_DIAGONAL_IN = 7.0
-
 
 def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
-         windowed=False, font_scale=0, hud=True, coarse=False, scheme=None):
+         windowed=False, font_scale=0, hud=True, coarse=False, scheme=None,
+         zoom=None, zooms=(0, 1)):
     """Build the shared Workstation over the RGB565 canvas + the VFS store.
     The page/harness wrote the cart bundle into `carts_root` before calling.
 
@@ -276,6 +285,9 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         canvas for the desk and its app windows, plus a separate 320x240 game
         canvas that `blit_game` composites into a window (integer-scaled through
         the same C kernel). Boots onto the desk with project management on.
+        `zoom` (not None) makes its glass the page's that zooms: the UI size
+        chosen (0: Auto) and `zooms` the choices (`Appearance.zoom_glass`),
+        set before the stored settings apply, so the page's size stands.
     """
     # GC POLICY (surface model Phase B, the gate-0 finding): the port hardcodes
     # gc_alloc_threshold to 16KB, so EVERY painted frame schedules a FULL
@@ -308,7 +320,9 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         # same way, for the same reason).
         width = max(320, int(width))
         height = max(240, int(height))
-    inp = InputState()
+    # The boards' table, all sixteen names: a gamepad held at the page
+    # presses what a board's does (web_input.BUTTON_NAMES).
+    inp = InputTable()
     if not font_scale:
         # 1x on BOTH tiers (owner call): at 1024x600 the 2x system font ate the
         # desktop's density for no legibility win on a real monitor. The page can
@@ -325,7 +339,9 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         game = web_canvas.WebSystemCanvas(web_canvas.compositor(320, 240))
         ws = console.Workstation(host_api._NullComp(), game, inp, carts,
                                  sys_canvas=sysc, font_scale=font_scale,
-                                 panel_diagonal_in=DESK_DIAGONAL_IN)
+                                 panel_diagonal_in=glass_in(width, height))
+        if zoom is not None:
+            ws.look.zoom_glass(int(zoom), tuple(zooms))
     else:
         sysc = game = web_canvas.make_canvas(320, 240, font_scale=font_scale)
         ws = console.Workstation(host_api._NullComp(), game, inp, carts)
@@ -348,7 +364,10 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # The board-agnostic service wiring, in the one canonical order (host + both
     # boards + this runner).
     #
-    # NO WIFI SERVICE, and that is the honest answer rather than a missing one.
+    # THE WIFI SERVICE is the serving Zero's own, where the worker's probe of
+    # its sealed /wifi answered (`wifi_enable`, wifi_link.BoardWifi): the
+    # panel, the bar's glyph and the Settings row are that board's. Anywhere
+    # else there is NONE, and that is the honest answer rather than a missing one.
     # This wired host_api's FakeWifi until 2026-08-30 -- the SIMULATOR's stand-in,
     # whose whole job is to invent four access points ("Home WiFi", "Coffee
     # Shop", "Neighbor 5G", "Library Guest") and a 192.168.1.42 so the desktop's
@@ -363,7 +382,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # board's own service (as gpio_link and update_link are), not a fake.
     console.wire_workstation_core(
         ws, moy_carts, carts_root, _make_api,
-        None,
+        _S.get("wifi"),
         audio_out=_RunnerPump(), runtimes=runtimes, can_manage=True,
         pointer=console.Pointer(sysc.w, sysc.h), inp=inp, first_variant=scheme)
     # AUTHORING IS ON, BOTH TIERS (owner call): the browser build is the whole
@@ -384,6 +403,10 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     ws.cart_pick = seams[2]
     ws.cart_home = seams[3]
     ws.cart_board = seams[4]
+    if seams[4] is not None and _S.get("offline"):
+        from offline_link import ConsoleOffline
+        ws.console_offline = ConsoleOffline(seams[4], ws)
+    ws.cart_own = _S.get("cart_own") if seams[0] is not None else None
     ws.media_net = _media_net(ws, _S.get("store_mode"), carts_root)
     # The Moybyte shell's achievements are gamification for the kid console,
     # which the console page is, as on a board; they are no part of the
@@ -401,24 +424,14 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # real trackball-style pan on a system surface re-shows it, a mouse/touch
     # place() keeps it hidden as always.
     ws.pointer.visible = False
-    if windowed and ws.bound_sys_canvas is not None:
-        # A windowed composite must NOT letterbox. `blit_game` means two things
-        # -- fill everything outside the game rect black (this canvas IS the
-        # glass, the handheld tier below) versus put a cart inside a WINDOW --
-        # and the shared `DeviceCanvas.blit_game` defaults to the first. Left
-        # set, the desk, its icon column, the OS bar and every other window go
-        # black behind the first game window opened. This build shipped exactly
-        # that until 2026-08-15; see DeviceCanvas.letterbox_composite. The tier
-        # is chosen HERE, so this is where the canvas is told which meaning it
-        # serves -- the same line, in the same place, as
-        # host_app.build_workstation.
-        ws.bound_sys_canvas.letterbox_composite = False
+    if windowed:
         # Installed LAST so it anchors its root context -- and its per-window
-        # content buffers, via root.new_layer -- to the system canvas. Two
-        # worlds (#105): boot onto the desk.
+        # content buffers, via root.new_layer -- to the system canvas, where
+        # the desk fits (Workstation.place_tier). Two worlds (#105): boot onto
+        # the desk.
         from wm_windowed import WindowedWM
-        ws.wm = WindowedWM(ws)
-        ws.home.open_desk()
+        ws.windowed_wm = WindowedWM
+        ws.place_tier()
     # HUD (perf_hud.PerfHud): the bottom-right FPS chip draws onto the GAME
     # canvas, so on the handheld tier -- where the system canvas IS the game
     # canvas -- it lands inside the cart's own 320x240 raster and ships in the
@@ -438,9 +451,13 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     if not hud:
         ws.show_fps = False
         ws.perf_hud = False
-    driver = host_api.ConsoleDriver(ws)
+    driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
     ws.use_inputs(WEB_TOUCH_INPUTS if coarse else WEB_INPUTS)
     ws.soft_keyboard = True     # the page's ⌨ summons the browser's keyboard
+    ws.panel_light = False      # no light to set: Brightness is not offered
+    # The page around the console: its asks and its word (page_link.py). A
+    # page a console serves plays a cart on that console's glass too.
+    ws.page = page_link.PageLink(served=_S.get("store_mode") == "board", play=open_cart)
     _S["ws"] = ws
     # The pin backend, if the worker's probe found one. Stashed by gpio_enable
     # (which runs BEFORE this, since the probe is answered while the console is
@@ -510,12 +527,15 @@ def _cart_seams(ws, mode, root):
     this page is connected its glass is parked, so the two never install side
     by side. The page fetches nothing and the app says where carts come from
     ("board"; `update_enable` learns whether that console has a screen); one
-    with no screen that answered the /official probe (`official_enable`)
-    installs carts when this page asks (`carts_link.BoardCarts`).
+    that answered the /official probe (`official_enable`) installs carts
+    when this page asks (`carts_link.BoardCarts`).
     SITE: the page's own store, so the page's fetch is the network and OPFS
     keeps what lands (`carts_link`). NONE (no OPFS): the same network, and an
     install lives in this tab like every other edit here, which the page
-    already says out loud."""
+    already says out loud. Both check a signed index under the release keys
+    the bundle bakes in (`release_keys`, cart_index.INDEX_KEYS) and list
+    the official carts of the release indexes.json names (`ws.cart_own`,
+    set by `boot`)."""
     if mode == "board":
         board = None
         link = _worker_link(ws, mode) if _S.get("official") else None
@@ -526,6 +546,12 @@ def _cart_seams(ws, mode, root):
     link = _worker_link(ws, mode)
     if link is None:
         return None, None, None, None, None
+    import cart_index
+    try:
+        import release_keys
+        cart_index.INDEX_KEYS = tuple(release_keys.KEYS) or None
+    except ImportError:              # a bundle staged without them
+        pass
     import carts_link
     keep = carts_link.WebCartKeep(link) if mode == "site" else None
     return carts_link.WebCartNet(link), keep, link.pick, None, None
@@ -671,10 +697,17 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
     alike. It was the handheld 320x240 tier, which made the full-size product
     the thing you had to know a url parameter to see.
       ?handheld=1  the 320x240 console (the phone-shaped one)
-      ?size=WxH    override the desk's panel size (1024x600)
+      ?size=WxH    the glass's size (1024x600); the page passes its own,
+                   live, unless its address names one, which stays fixed
+      ?zoom=N&zooms=0,N,..  the glass zooms: the UI size chosen (0: Auto)
+                   and the choices, as percents (`Appearance.zoom_glass`)
       ?cart=NAME   that cart; a bundle of one cart names it without asking
       ?desktop=1   the desk even with a cart named
+      ?console=1   start in console mode (the desk's PLAY), the windows' tier
       ?meter=1     the VM heap's allocation counted each frame (`_METER`)
+      ?linkcheck=1 the match's world check armed on the board's radio link
+                   (`live_pump`), as the dev channel's `link check on` arms
+                   a console's
     A single ?cart=<name> still implies handheld: that url is the one-cart
     player (moy export / the gallery), where a desk around one game is chrome
     nobody asked for. The served carts are the bundle's
@@ -683,6 +716,7 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
     q = json.loads(query_json)
     if q.get("meter"):
         _METER[0] = 1
+    _S["linkcheck"] = bool(q.get("linkcheck"))
     names = moy_sync.served_carts()
     if names is None:
         names = json.loads(moy_sync.folders_json(carts_root))
@@ -695,11 +729,16 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
         wh = size.split("x")
         if len(wh) == 2 and wh[0].isdigit() and wh[1].isdigit():
             w, h = int(wh[0]), int(wh[1])
-        boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme)
+        zoom = q.get("zoom")
+        zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit())
+        boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme,
+             zoom=int(zoom) if zoom is not None and zoom.isdigit() else None,
+             zooms=zooms or (0, 1))
     else:
         boot(carts_root, cart=cart, coarse=coarse, scheme=scheme)
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
-                        desktop, cart, len(names))
+                        desktop, cart, len(names), bool(q.get("console")),
+                        q.get("only") == "desk")
     return ""
 
 
@@ -707,11 +746,17 @@ def page_start():
     """What a page's address starts the console on (after `page_boot`):
     ?edit=<cart>[&tab=code|paint|map|...][&play=1] opens that cart in the
     Editor (`start_edit`), where a plain visit lands on the home, and with
-    play=1 presses its Play; a desk with a cart named opens it; and the
+    play=1 presses its Play; with &only=desk it does so only where the
+    console lands on the desk, and in console mode (a phone) the visit lands
+    on the home; a desk with a cart named opens it; and the
     one-cart player of a bundle of one cart is a kiosk -- the exit gesture
     restarts the game instead of dropping into the shell, because the game
-    IS the page."""
-    edit, tab, play, desktop, cart, served = _S.pop("page_start")
+    IS the page. ?console=1 starts the desk in console mode (its PLAY)."""
+    edit, tab, play, desktop, cart, served, cons, only_desk = _S.pop("page_start")
+    if cons and getattr(_S["ws"].wm, "mode", None) == "desktop":
+        _S["ws"].wm.enter_console()
+    if only_desk and getattr(_S["ws"].wm, "mode", None) != "desktop":
+        edit = None
     if edit:
         start_edit(edit, tab or None, play)
     if desktop and cart:
@@ -912,17 +957,27 @@ def drop_kind(name, head_json):
     return "p8" if p8_writer.looks_like_png(bytes(json.loads(head_json))) else "archive"
 
 
+def p8_target_json(name, root):
+    """Where a PICO-8 cart dropped as `name` lands in the store `root`, by
+    the store's import rule (moy_carts.import_base, import_target):
+    {"out": its path, "dir": its folder}. Asked once the cart converted,
+    so two drops never take one folder."""
+    out_dir = moy_carts.import_target(root, moy_carts.import_base(name))
+    return json.dumps({"out": out_dir, "dir": out_dir.rsplit("/", 1)[-1]})
+
+
 def import_p8_json(path, name, root):
     """Convert a dropped PICO-8 cart at `path` into a `.moy` folder (#194) in
-    the store `root`, named by the store's import rule
-    (moy_carts.import_base): web_p8's report, with the folder as `dir`.
+    the store `root`, on the console's own thread (worker.js, THE CONVERTER,
+    where a worker can start no worker of its own): web_p8's report, with
+    the folder as `dir`.
 
     Lazily imported so the console boots without the converter in RAM: a session
     that never drops a cart never pays for it."""
     import web_p8
-    out_dir = moy_carts.import_target(root, moy_carts.import_base(name))
-    r = json.loads(web_p8.import_p8_json(path, name, out_dir))
-    r["dir"] = out_dir.rsplit("/", 1)[-1]
+    t = json.loads(p8_target_json(name, root))
+    r = json.loads(web_p8.import_p8_json(path, name, t["out"]))
+    r["dir"] = t["dir"]
     return json.dumps(r)
 
 
@@ -988,6 +1043,7 @@ def assets_json():
         "cart": _cart_title(),
         "audio_rate": _audio_rate(),
         "input": web_input.effective_input_kinds(ws),
+        "blank": _blank_after(),
         # BYTE ORDER of the RGB565 framebuffer, reported rather than assumed.
         # device_canvas picks its palette table from the PANEL it is talking to:
         # canonical little-endian for the P4's DSI scan-out, byte-swapped for the
@@ -998,6 +1054,16 @@ def assets_json():
         # if the probe ever changes.
         "swap": 0 if _wire_is_canonical() else 1,
     })
+
+
+def _blank_after():
+    """Seconds of no input after which the idle ladder turns a board's light
+    off (its blank rung's default, `idle_ladder.ROWS`), 0 for never: how long
+    the page holds its screen wake lock after the last input."""
+    for key, _rung, _label, secs in _IDLE_ROWS:
+        if key == "idle_blank":
+            return secs
+    return 0
 
 
 def _wire_is_canonical():
@@ -1062,7 +1128,9 @@ def _step(dt, played):
     Returns "" when the console skipped the redraw (#44 dirty gate: nothing
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
-    whether it painted, the cart title and the input hint. `played` is the
+    whether it painted, the cart title and the input hint, and where a copy
+    changed the console's clipboard its text (`clip`), which a frame that
+    did not paint carries too (its `paint` 0). `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
 
@@ -1082,6 +1150,7 @@ def _step(dt, played):
     _feed_events()
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
+    clip = _clip_out()
     pcm = _PCM
     pcm[0] = 0
     if au is not None:
@@ -1096,20 +1165,115 @@ def _step(dt, played):
             pcm[1] = au.at
             pcm[2] = 1 if au.starts else 0
             pcm[3] = _pcm_buf(au)
-    if not painted:
+    zoom = ws.look.zoom
+    moved = zoom != _ZOOM[0]
+    _ZOOM[0] = zoom
+    page = ws.page
+    asks = page.drain() if page is not None else None
+    shape = _pointer_shape(ws)
+    fam = ws.look.pointer_at(1)[0]
+    large, fill = ws.look.pointer_large, ws.look.pointer_fill
+    turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
+              or fill != _SHAPE[3])
+    _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
+    if clip is None and asks is None and not moved and not painted and not turned:
         return ""
-    return json.dumps({
-        "paint": 1,
-        "cart": _cart_title(),
-        "input": web_input.effective_input_kinds(ws),
-    })
+    cv = _S.get("canvas") or ws.sys_canvas
+    out = {"paint": 1 if painted else 0, "cart": _cart_title(),
+           "input": web_input.effective_input_kinds(ws), "w": cv.w, "h": cv.h}
+    if clip is not None:
+        out["clip"] = clip
+    if asks is not None:
+        out["ask"] = asks
+    if zoom is not None:
+        out["zoom"] = zoom
+    if turned:
+        out["cursor"] = shape or "arrow"
+        out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
+    return json.dumps(out)
+
+
+# The pointer's shape the page shows (`cursor` in a frame's JSON where it,
+# the family, its size or its fill turned) and the family it wears: the browser's mouse is the
+# page's own cursor, not one the console draws, so the console's shape
+# (`Workstation.pointer_shape`) is the CSS one, drawn from the family's own
+# pixels (`cimg`).
+_SHAPE = [None, None, False, None]
+# (family, large, shape, fill) -> `cimg`: [key, ratio, [w, h, hx, hy, rgba
+# base64] at 1x and at the ratio], made once a shape is first shown in a
+# family and the fill the accent gives it (`Appearance.pointer_fill`).
+_CIMG = {}
+_CIMG_CV = []                         # the scratch canvas they are drawn on
+
+
+def _cursor_images(name, large, shape, fill=None):
+    """The CSS cursor of `shape` in family `name` (its fill palette index
+    `fill` where the accent gives one): its pixels at the 1x size (16 px,
+    Large 32) and at the high-density one (32, Large 48), which the page
+    turns into PNGs once and caches by `key`."""
+    import binascii
+    import pointers
+    k = (name, large, shape, fill)
+    got = _CIMG.get(k)
+    if got is None:
+        if not _CIMG_CV:
+            _CIMG_CV.append(web_canvas.WebSystemCanvas(web_canvas.compositor(80, 80)))
+        sizes = (32, 48) if large else (16, 32)
+        imgs = []
+        for px in sizes:
+            im = pointers.image(_CIMG_CV[0], name, shape, px, fill)
+            if im is None:
+                return None
+            w, h, hx, hy, rgba = im
+            imgs.append([w, h, hx, hy, binascii.b2a_base64(rgba).decode().strip()])
+        got = _CIMG[k] = ["%s/%d/%s/%s" % (name, large, shape, "" if fill is None else fill),
+                          sizes[1] / sizes[0], imgs]
+    return got
+
+
+def _pointer_shape(ws):
+    p = ws.pointer
+    if p is None or not getattr(p, "hovers", False):
+        return None
+    return ws.pointer_shape()
+
+
+# The UI size of the last frame (`zoom` in every frame's JSON on a zoomed
+# glass, 0: Auto): Settings' UI size row's, which the page keeps per browser
+# and divides its viewport by. A frame where it moved is sent painted or not;
+# every frame names it, since the page keeps only the newest frame.
+_ZOOM = [None]
+
+
+def glass(w, h, zoom, zooms):
+    """The page's viewport changed (a resize, a rotation, a UI size the page
+    took from a frame): the glass at `w` x `h` (`Workstation.resize_glass`,
+    the diagonal `glass_in` declares), `zoom` the UI size chosen (0: Auto)
+    and `zooms` the choices this viewport offers Settings' UI size row."""
+    ws = _S["ws"]
+    _ZOOM[0] = int(zoom)
+    ws.look.zoom_glass(int(zoom), tuple(int(z) for z in zooms))
+    ws.resize_glass(int(w), int(h), glass_in(int(w), int(h)))
+
+
+def glass_in(w, h):
+    """The diagonal a `w` x `h` page glass declares: where it holds the
+    desk's room (`layout_base.desk_room`), the P4's glass at the P4's pixel
+    density (`layout_base.desk_diagonal_in`), so it lays out on the desk's
+    metrics and tap floor as that board does at any page size; below it
+    none, as the T-Deck declares none, so a phone and a small window lay
+    out the handheld at its chrome scale."""
+    if layout_base.desk_room(w, h, 1):
+        return layout_base.desk_diagonal_in(w, h)
+    return None
 
 
 # This frame's samples, as step_frame_json leaves them for the worker: their
 # count (0: none), the first's index in the stream, 1 where they start one,
-# and the heap address they wait at (_RunnerPump._buf). Doubles, so a count
-# of samples past 2**31 reads true.
-_PCM = array("d", (0, 0, 0, 0))
+# and the heap address they wait at (_RunnerPump._buf). 64-bit integers, so a
+# count of samples past 2**31 reads true and none passes through the VM's
+# single-precision float.
+_PCM = array("q", (0, 0, 0, 0))
 
 
 def pcm_addr():
@@ -1126,12 +1290,33 @@ def _pcm_buf(au):
     return a
 
 
+def _wifi_panel(ws):
+    """The Wi-Fi panel as a harness drives it: the networks listed, the
+    saved ones, its line, the focused stop, whether a join runs, and the
+    console's question or card over it (its verb and title)."""
+    sl = getattr(ws, "settings_layer", None)
+    if sl is None:
+        return None
+    c = ws.confirm
+    return {"nets": [n[0] for n in sl.wifi_nets], "known": list(sl.wifi_known),
+            "msg": sl.wifi_msg, "focus": sl._sub_focused, "pick": sl.wifi_pick,
+            "joining": sl.wifi_joining is not None,
+            "card": [c.verb, c.title] if c.open else None}
+
+
 def _edit_state(ws):
     """What a key in the Editor changed, for a harness that types into it:
     the open tab, the sprite's pixels as hex, the code's first lines and
-    whether it holds a selection, and whether the system menu shows."""
+    whether it holds a selection, and whether the system menu shows, with
+    its rows' words (`menu`) and the highlighted one's place among them
+    (`menu_at`)."""
+    m = ws.sysmenu
     out = {"tab": getattr(ws, "menu_view", None),
-           "sysmenu": bool(getattr(ws.sysmenu, "open", False))}
+           "sysmenu": bool(getattr(m, "open", False))}
+    if out["sysmenu"]:
+        rows = [r for r in m.items if r[0] == "item"]
+        out["menu"] = [r[4] if len(r) > 4 else str(r[1]) for r in rows]
+        out["menu_at"] = sum(1 for r in m.items[:m.sel] if r[0] == "item")
     pe, sheet = getattr(ws, "paint", None), getattr(ws, "sheet", None)
     if pe is not None and sheet is not None:
         ox, oy = sheet.tile_origin(pe.n)
@@ -1145,24 +1330,43 @@ def _edit_state(ws):
         out["selected"] = ed.selected_text()[:60] if ed.has_selection() else ""
         out["top"] = ed.top
         out["caret"] = [ed.row, ed.col]
-        lay = getattr(ws, "code_layout", None)
-        if lay is not None and out["tab"] == "code":
+        page = getattr(ws.code_layer, "page", None) if out["tab"] == "code" else None
+        view = page.views.get("code") if page is not None else None
+        if view is not None:
             out["autoscroll"] = ws.code_layer.autoscrolling()
             # where the text lies on the glass: x of column 0, y of the top
-            # row. On the desk the Code tab lays out in its pane's body
-            # (EditorDesk.laid_out), the pane in the Editor window's content.
+            # row, a cell, a line, as the page last drew its text view. On
+            # the desk the page draws in its pane's body (EditorDesk.laid_out),
+            # the pane in the Editor window's content.
+            rect, _top, cell, lh, x0 = view[:5]
             ox = oy = 0
             desk = getattr(ws, "built_editor_desk", None)
             got = desk.laid_out("code") if desk is not None else None
             if got is not None:
-                (ox, oy, _w, _h), lay = got
+                ox, oy = got[0][:2]
                 win = getattr(getattr(ws, "wm", None), "windows", {}).get("menu")
                 if win is not None:
                     cx, cy = win.content_rect()[:2]
                     ox, oy = ox + cx, oy + cy
-            out["grid"] = [ox + ws.code_layer._text_x0(lay, ed), oy + lay.y0,
-                           lay.cell, lay.lh]
+            out["grid"] = [ox + x0, oy + rect[1], cell, lh]
     return out
+
+
+def _input_state(ws):
+    """Which input the console follows, for a harness that drives it with a
+    gamepad: the input in use and the one the hints draw the keys of
+    (`ui_draw.INPUTS`), the sources declared, the desk's focused tile, the
+    home's tab and selected card, and the pause card's rows and the one
+    focused while it is up."""
+    import ui_draw
+    p = ws.pause
+    desk = getattr(ws.wm, "desk_focus", None)
+    return {"desk_focus": desk() if desk is not None else None,
+            "kind": ui_draw.input_kind(), "hints": ui_draw.hint_kind(),
+            "sources": sorted(ws.input_kinds or ()),
+            "home_sel": getattr(ws.launcher, "sel", None),
+            "home_tab": getattr(ws.launcher, "tab", None),
+            "pause": list(p.rows) if p.open else None, "pause_sel": p.focused()}
 
 
 def state_json():
@@ -1178,17 +1382,45 @@ def state_json():
     one is on its way), the Terminal's grid as lines (`term`, None before
     it first opens), the media stream's `now()` (`media`, None with no run)
     and how its last run ended (`media_last`, dev_media.last), the heap's
-    allocation where the page meters it (`alloc`, step_frame_json's), for a
-    harness driving the page
-    (`window.__moyState()`)."""
+    allocation where the page meters it (`alloc`, step_frame_json's), the
+    buttons held (`held`), the page's word (`page`: full screen, where it
+    keeps the carts, whether a console serves it, whether its browser has
+    full screen, whether it runs as a home-screen app, its host), the card
+    up (`card`: its verb, title and lines; None), the notice up
+    (`notice_up`: title, sub, kind; None), the glass's metric class,
+    chrome scale, top bar thickness in glass pixels and the back-stack's
+    floor and depth (`glass`), the desk keyboard's
+    typing level (`typing`), and the radio link's stats (`link_stats`, EspNowLink.stats: the match's
+    frame, checkpoints and desync; None with no link), the relayed devices'
+    channel (`devs`, `_live_devs`), for a harness
+    driving the page (`window.__moyState()`), and the Wi-Fi panel's
+    (`wifi_panel`, `_wifi_panel`)."""
     import dev_channel
     st = dev_channel._remote_state(_S["ws"])
     st["ach"] = sorted(_S["ws"].ach.doc().get("system", {}).get("found", {}))
     st["system"] = json.loads(_S["ws"].system.dump() or "{}")
     st["show_fps"] = bool(_S["ws"].show_fps)
+    inp = _S["ws"].input
+    st["held"] = [n for n in web_input.BUTTON_NAMES if inp.held(n)]
+    st["typing"] = inp.source("local").typing
     st["sync"] = {"acked": _S.get("sync_acked", 0),
                   "busy": any(w.busy() for w in _watchers())}
     st["edit"] = _edit_state(_S["ws"])
+    pg = _S["ws"].page
+    st["page"] = None if pg is None else {"fs": pg.fullscreen, "kept": pg.kept,
+                                          "served": pg.served, "canfs": pg.can_fullscreen,
+                                          "app": pg.app, "host": pg.host}
+    cf = _S["ws"].confirm
+    st["card"] = {"verb": cf.verb, "title": cf.title,
+                  "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None
+    st["input"] = _input_state(_S["ws"])
+    st["wifi_panel"] = _wifi_panel(_S["ws"])
+    ws = _S["ws"]
+    st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None
+                       and ws.notices.notice_active() else None)
+    st["glass"] = {"cls": ws.metric_class, "cs": ws.look.effective_chrome_scale(),
+                   "bar": ws.layout.status_h * ws.render_scale,
+                   "floor": ws.wm.floor(), "depth": ws.wm.stack.depth()}
     term = getattr(_S["ws"].app("terminal"), "face", None)
     st["term"] = term.lines() if term is not None else None
     try:
@@ -1216,7 +1448,43 @@ def state_json():
         flush()
     img = getattr(run, "pmem_img", None)
     st["pmem"] = list(img)[:32] if img is not None else None
+    lk = getattr(_S["ws"], "link", None)
+    st["link_stats"] = lk.stats() if lk is not None else None
+    st["devs"] = _live_devs()
+    g = _S.get("gpio")
+    st["gpio"] = {"live": g.live, "rt": g.rt} if g is not None else None
+    st["svc"] = _services()
     return json.dumps(st)
+
+
+def _services():
+    """The apps' services as this page sees them (#256): those its board
+    runs (its live socket's 'H'), its budget for them, those running here
+    by name, the channel's counts and the served apps' prefs rows here."""
+    import scheduler
+    here = [p.name for p in scheduler.SCHED.procs.values()
+            if p.kind == scheduler.SERVICE and p.state not in (scheduler.EXITED,)]
+    import moy_net
+    msgs = moy_net.live_msgs() if hasattr(moy_net, "live_msgs") else None
+    rows = {}
+    system = getattr(_S.get("ws"), "system", None)
+    for k in (system.keys() if system is not None else ()):
+        if any(k.startswith(a + "_") for a in scheduler.ON_BOARD):
+            rows[k] = system.get(k, None)
+    return {"board": list(scheduler.ON_BOARD), "here": here, "msgs": msgs,
+            "budget": scheduler.BOARD_BUDGET, "said": list(scheduler.SAID), "rows": rows}
+
+
+def _live_devs():
+    """The live socket's device channel on this page (moy_dev_web.c's
+    counts), None where its board relays no kind."""
+    import devices
+    if not devices.RELAYED:
+        return None
+    import moy_net
+    v = moy_net.live_devs()
+    return dict(zip(("kinds", "rows", "opens", "up", "down", "records", "events", "dropped",
+                     "timed", "rtt_min_us", "rtt_max_us", "rtt_sum_us", "rtt_last_us"), v))
 
 
 def _apply(events):
@@ -1226,7 +1494,48 @@ def _apply(events):
         on_press=d.press, on_pan=d.pan, on_key=d.type_char,
         on_esc=d.escape, on_hold=d.hold, on_key_hold=d.key_hold,
         on_super=d.system_key, on_full=d.full_key, on_key_down=d.key_down,
-        on_key_up=d.key_up, on_mods=d.set_mods, on_wheel=d.wheel, on_middle=d.middle)
+        on_key_up=d.key_up, on_mods=d.set_mods, on_wheel=d.wheel, on_middle=d.middle,
+        on_gamepad=_gamepad, on_paste=_paste, on_glass=glass,
+        on_page=lambda ev: _S["ws"].page.heard(_S["ws"], ev))
+
+
+# The console's clipboard as the page last heard of it: its seq (moy_app.h's
+# clip_seq) at the last copy the page was sent, or the last paste it sent.
+_CLIP = [None]
+
+
+def _paste(text):
+    """The page's clipboard pasted: the console takes it
+    (`ConsoleDriver.paste`), and the page's clipboard holds it already."""
+    _S["driver"].paste(text)
+    _CLIP[0] = _S["ws"].clipboard.seq()
+
+
+def _clip_out():
+    """The console's clipboard's text where a copy changed it since the
+    page last heard (None where none did): the page puts it on the
+    browser's clipboard."""
+    clip = _S["ws"].clipboard
+    seq = clip.seq()
+    if seq == _CLIP[0]:
+        return None
+    first = _CLIP[0] is None
+    _CLIP[0] = seq
+    if first or clip.kind() != "text":
+        return None
+    return clip.text()
+
+
+def _gamepad(on):
+    """A gamepad held at the page connected (`on`), or the last one left:
+    its source joins the console's inputs as the `pad` kind, the input in use
+    from then on so the focus and the pad's keys show at once, and leaves
+    them with nothing held."""
+    ws = _S["ws"]
+    if on:
+        ws.input_joined(web_input.GAMEPAD_SOURCE, "pad")
+    else:
+        ws.input_left(web_input.GAMEPAD_SOURCE)
 
 
 def store_mode(mode=None, seeded=None):
@@ -1254,22 +1563,32 @@ def store_mode(mode=None, seeded=None):
 
 
 def site_sources(carts_root, doc_json):
-    """The shelves whoever serves a site-mode page chose (its indexes.json:
-    {"indexes": [url, ...]}) as the console's `system/sources`
-    (cart_index.save_sources), a board's twin. A page a board serves browses
-    the board's own, and a page with none the console's default shelves.
-    Called after `store_mode` and before `boot`."""
+    """The shelves whoever serves a site-mode page chose, its indexes.json:
+    `indexes`, [url, ...], as the console's `system/sources`
+    (cart_index.save_sources), a board's twin; and `own`, the release index
+    whose official carts the page lists (`ws.cart_own`: site/build.py names
+    its channel's release on os.moybyte.com). Each is optional. The index
+    at `own` lists official carts only when its signature verifies under
+    the release keys the bundle bakes in (`_cart_seams`), so a host that
+    names another index gets no official cart for it. A page a board serves
+    browses the board's own, and a page with no indexes.json the console's
+    default shelves and no release. Called after `store_mode` and before
+    `boot`."""
     if _S.get("store_mode") == "board":
         return ""
     try:
         doc = json.loads(doc_json)
     except ValueError:
         return ""
-    urls = doc.get("indexes") if isinstance(doc, dict) else None
-    if not isinstance(urls, list):
+    if not isinstance(doc, dict):
         return ""
     import cart_index
-    cart_index.save_sources(carts_root, [u for u in urls if isinstance(u, str)])
+    own = doc.get("own")
+    if cart_index.is_url(own):
+        _S["cart_own"] = own
+    urls = doc.get("indexes")
+    if isinstance(urls, list):
+        cart_index.save_sources(carts_root, [u for u in urls if isinstance(u, str)])
     return ""
 
 
@@ -1425,12 +1744,66 @@ def update_enable(status_json):
     return ""
 
 
-def official_enable():
-    """The serving console answered the /official probe: it has no screen
-    and installs carts when this page asks. Called before
+def wifi_enable(doc_json):
+    """The serving board answered the /wifi probe: its Wi-Fi is the
+    console's (wifi_link.BoardWifi). Before `boot`, which wires it as the
+    console's station, so the bar lays its glyph out from the first frame."""
+    try:
+        doc = json.loads(doc_json)
+    except Exception:                # noqa: BLE001 -- a garbled probe answer
+        return ""
+    if not isinstance(doc, dict) or "connected" not in doc:
+        return ""
+    try:
+        from wifi_link import BoardWifi
+        _S["wifi"] = BoardWifi(doc)
+    except Exception as exc:         # noqa: BLE001 -- never block a boot
+        print("wifi unavailable:", exc)
+    return ""
+
+
+def wifi_poll_json():
+    """The next request for the worker to POST to /wifi, or ""."""
+    w = _S.get("wifi")
+    return w.take_json() if w is not None else ""
+
+
+def wifi_wants_poll():
+    """True when the worker should GET /wifi now."""
+    w = _S.get("wifi")
+    return bool(w is not None and w.wants_poll())
+
+
+def wifi_ack_json(ok, text=""):
+    """Settle the request or poll in flight with the board's document;
+    what the worker must know back (BoardWifi.ack), or ""."""
+    w = _S.get("wifi")
+    if w is None:
+        return ""
+    out = w.ack(bool(ok), text or "")
+    _S["ws"].mark_dirty()
+    return out
+
+
+def wifi_moved(ssid):
+    """The worker waited out a move the board never came back from: it is
+    on `ssid` (BoardWifi.moved)."""
+    w = _S.get("wifi")
+    if w is not None:
+        w.moved(str(ssid))
+        _S["ws"].mark_dirty()
+    return ""
+
+
+def official_enable(offline=False):
+    """The serving console answered the /official probe: it installs
+    carts when this page asks, and with `offline` its console is online and
+    its own copy is its owner's choice (Settings' Works offline,
+    offline_link.ConsoleOffline). Called before
     `boot`, which hands Get Carts the asking (`_cart_seams`), so the app
     never opens on a page that says the console gets its own."""
     _S["official"] = True
+    _S["offline"] = bool(offline)
     return ""
 
 
@@ -1569,6 +1942,236 @@ def term_state(state, n=0):
         _S["term_rest"] = b""
         sh.link_state(int(state), int(n))
     return ""
+
+
+# -- the live socket: the radio link and the relayed devices -----------------------
+#
+# A page served by a board that relays a device kind (GET /live's "kinds")
+# holds its handles as remote rows (live_kinds), their calls and the board's
+# pushes moved by the same feed and pump as the link's.
+#
+# A page served by a board that relays its radio (a Zero: GET /live answers
+# {"link":1}, native/moy_net/moy_live.c) has a link as a console board does:
+# `ws.link` is players.EspNowLink over the kernel's Match, whose radio is the
+# page's half of the link channel (native/moy_net/moy_link_web.c), so a
+# match here is a console's match, its inputs riding the socket to the board
+# and its radio. The worker owns the socket: what the board sent goes into
+# the link before each frame (live_feed), so the frame's match finds it, and
+# after the frame live_pump runs the link's poll (its beacon, a START or a
+# BYE) and hands back what it queued. Nothing here waits on the socket.
+
+_LIVE_GAP_MS = 250                      # a frame gap a live match says it waited through
+
+
+class _LiveWlan:
+    """The station `EspNowLink` reads, which is the page's board's: its MAC
+    (the /live probe's) is the page's address on the air, and its channel
+    pinned (the 'H' state; 0 before the socket first opens)."""
+
+    def __init__(self, mac):
+        self.mac = mac
+
+    def active(self, on=None):
+        return True
+
+    def isconnected(self):
+        return True
+
+    def config(self, *a, **kw):
+        if kw or not a:
+            return None
+        if a[0] == "mac":
+            return self.mac
+        if a[0] == "channel":
+            import moy_net
+            return abs(moy_net.live_info()[5])
+        return 0
+
+
+def live_hints(on):
+    """Whether the board's live socket is open and says when its routes'
+    answers change (native/moy_net/moy_live.c, THE HINTS): Get Carts' board
+    requests ask on its hint rather than on their clock."""
+    import carts_link
+    carts_link.pushed(on)
+    return ""
+
+
+def official_hint():
+    """The board said its /official answer changed."""
+    import carts_link
+    carts_link.hint()
+    return ""
+
+
+def store_pulled():
+    """The worker brought the served store over the VFS because the board
+    said it changed (its hint 's': an SSH session's edit, another page's
+    sync): the shelf reads it again and every watcher adopts it
+    as its baseline, as a reload does, with no cart restarted."""
+    _rescan()
+    for w in _watchers():
+        w.rebase()
+    return True
+
+
+def live_kinds(spec):
+    """The board relays device kinds on the live socket (the /live probe's
+    "kinds", native/moy_kernel/moy_dev_kinds.h's THE RELAY): their handles
+    become the kernel table's remote rows here (native/moy_net/
+    moy_dev_web.c), and the console has the device APIs they name
+    (devices.RELAYED), as a console board with the device has."""
+    try:
+        import moy_net
+        import devices
+        if not hasattr(moy_net, "live_kinds"):
+            return ""
+        # "pins" is the pin verbs' (gpio_link.py, THE PINS), not a device API
+        kinds = [k for k in spec.split(";") if k]
+        _S["pins_live"] = "pins" in kinds
+        kinds = [k for k in kinds if k != "pins"]
+        moy_net.live_kinds(";".join(kinds))
+        devices.RELAYED = tuple(k.split(":")[0] for k in kinds)
+    except Exception as exc:         # noqa: BLE001 -- never block a boot
+        print("live kinds unavailable:", exc)
+    return ""
+
+
+def live_enable(mac):
+    """The board answered the /live probe: the socket is this page's. Where
+    it relays its radio, with its address (`mac`, hex; "" where not), the
+    console gains a link, as a console board wires one
+    (device/wire_links.py), before the address's cart starts."""
+    ws = _S.get("ws")
+    if ws is None:
+        return ""
+    try:
+        import binascii
+        import moy_net
+        if not hasattr(moy_net, "live_take"):
+            return ""
+        if mac:
+            from players import EspNowLink, launch_cart
+            ws.link = EspNowLink(board="web", name="Browser",
+                                 wlan=_LiveWlan(binascii.unhexlify(mac)), launch=launch_cart)
+            ws.net = ws.link.net
+        _S["live"] = {"open": False, "said": None, "hidden": False, "gap": False,
+                      "check": _S.get("linkcheck", False)}
+        # The served apps' prefs rows are the console's Settings before the
+        # first frame the socket brings: a socket opened while the console
+        # booted hands its session's first rows ('P') to the first feed,
+        # ahead of any pump, and a row given with no rows bound is lost.
+        if hasattr(moy_net, "live_budget"):
+            moy_net.live_budget(ws.system)
+    except Exception as exc:         # noqa: BLE001 -- never block a boot
+        print("live link unavailable:", exc)
+    return ""
+
+
+def _live_say(ws, key):
+    notice = getattr(getattr(ws, "notices", None), "notice", None)
+    if notice is None:
+        return
+    try:
+        import ui_draw as _ud
+        notice(_ud.s("notice." + key), _ud.s("notice." + key + "_why"), "warn")
+    except Exception as exc:         # noqa: BLE001 -- a notice must never kill a frame
+        print("live notice failed:", exc)
+
+
+def live_state(open_, why=""):
+    """The socket opened (1) or closed (0). A drop during a match is said on
+    the screen, and so is its return: the match waits meanwhile, as it does
+    for a lost input. A game that holds the radio with no match formed has
+    nothing waiting, and the page's status already says it reconnects."""
+    st = _S.get("live")
+    ws = _S.get("ws")
+    if st is None or ws is None:
+        return ""
+    import moy_net
+    on = bool(int(open_))
+    moy_net.live_open(on)
+    if on != st["open"]:
+        print("[live] socket %s%s" % ("open" if on else "closed", (": " + why) if why else ""))
+        if not on:
+            st["match"] = bool(moy_net.live_info()[1]) and getattr(ws, "netplay", None) is not None
+            if st["match"]:
+                _live_say(ws, "link_lost")
+        elif st.get("match"):
+            st["match"] = False
+            _live_say(ws, "link_back")
+    st["open"] = on
+    g = _S.get("gpio")
+    if g is not None:
+        g.live_open(on and _S.get("pins_live", False))
+    return ""
+
+
+def live_feed(b64):
+    """Plaintexts of the link and device channels the board sent, each
+    behind its 2-byte length, base64 as the worker carries them, into the
+    link, but the pins row's, which are the pin verbs' (gpio_link.py)."""
+    if _S.get("live") is None:
+        return ""
+    import binascii
+    import moy_net
+    data = binascii.a2b_base64(b64)
+    g = _S.get("gpio")
+    at = 0
+    while at + 2 <= len(data):
+        n = data[at] | data[at + 1] << 8
+        pl = data[at + 2:at + 2 + n]
+        if g is not None and n >= 3 and pl[0] == 0x64 and pl[2] == g.ROW:
+            g.live_in(pl)
+        else:
+            moy_net.live_give(pl)
+        at += 2 + n
+    return ""
+
+
+def live_pump(gap_ms=0, hidden=0):
+    """Between frames: the link's poll, then what it and the pin verbs
+    queued for the board, base64 (each plaintext behind its length), or "". `gap_ms` is the time
+    since the frame before, `hidden` whether the page's tab is hidden: a
+    live match that waited through a gap says so once it moves again."""
+    st = _S.get("live")
+    ws = _S.get("ws")
+    if st is None or ws is None:
+        return ""
+    lk = getattr(ws, "link", None)
+    if lk is not None:
+        lk.poll()
+        if st["check"] and lk.active:
+            lk.check_worlds(True)
+            st["check"] = False
+    if getattr(ws, "netplay", None) is not None:
+        if int(hidden):
+            st["hidden"] = True
+        if int(gap_ms) > _LIVE_GAP_MS and st["hidden"]:
+            st["gap"] = True
+        if st["gap"] and not int(hidden):
+            st["gap"] = st["hidden"] = False
+            _live_say(ws, "match_waited")
+    else:
+        st["gap"] = st["hidden"] = False
+    import moy_net
+    out = moy_net.live_take() or b""
+    served = moy_net.live_served() if hasattr(moy_net, "live_served") else ""
+    budget = moy_net.live_budget(ws.system) if hasattr(moy_net, "live_budget") else None
+    if served != st.get("served", "") or budget != st.get("budget"):
+        # The board's 'H': the apps whose services run there and the RAM it
+        # gives its services (#256).
+        st["served"], st["budget"] = served, budget
+        import scheduler
+        scheduler.on_board(served.split(",") if served else (), budget=budget)
+    g = _S.get("gpio")
+    if g is not None:
+        for pl in g.take_live():
+            out += bytes([len(pl) & 255, len(pl) >> 8]) + pl
+    if not out:
+        return ""
+    import binascii
+    return binascii.b2a_base64(out).decode().strip()
 
 
 def idle_collect():

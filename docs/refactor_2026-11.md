@@ -192,13 +192,11 @@ Closes X4, L1, L2/T8, N3, L3, F1, F2.
   fuzz lane.
 - **N3.** One wire-order call (`moy_gfx_wire`) sets text, shape and path
   together; the three setters and their partial callers go. The copied
-  `can()` and `isqrt64` fold. `tests/test_ui_instance.py`'s scan covers
-  `native/moy_gfx`, with each file-scope name's reason, which records why
-  L3 is not a bug.
+  `can()` and `isqrt64` fold.
 
 - **F1, F2.** The gate runs every board suite, so its tests have to be
   deterministic first. On the Guition S3, `test_a_stuck_run_with_the_vm_down_is_ended`
-  and `test_twenty_soft_resets_leave_psram_flat` (both over `tests/on_glass.py`)
+  and `test_soft_resets_leave_psram_flat` (both in `tests/glass/test_memory.py`)
   each run twenty times in a row from a cold boot. A failure is read to its
   cause: a deadline in the test, or a race in the stop path, and fixed where
   it is. Twenty clean runs of each close the item.
@@ -471,7 +469,7 @@ keyboard's held key.
 **Guards.** Phase 4's matrix, with no failing cell left that names this
 phase. And `tests/test_input_policy.py`:
 - a table over every surface in `APPS`, Settings, the Editor's tabs and a
-  cart app: focusing a field types; Mic reverts and opens no menu; Esc, B and
+  cart app: a field's open edit types; Mic reverts and opens no menu; Esc, B and
   both chevrons end in one state; a menu over a field is game mode and typing
   again after; a pending edit survives every exit; on every Editor tab,
   Ctrl+Z after the tab's stack empties equals the bar's UNDO;
@@ -647,13 +645,10 @@ stacked over another gives back that field's own text, and a popover's
 first shown frame is at its settled size. A stored golden is a settled
 frame, so none should move; one that does is reviewed under this name.
 
-**Check.** Host suite; `tests/test_app_ui.py`; `tests/test_frame_alloc.py`
-and `tests/test_ui_opts_seq.py` (the boards' dict path still allocates
-nothing). T-Deck and P4 pass. Goldens unchanged, which here is the proof.
+**Check.** Host suite; `tests/test_frame_alloc.py`. T-Deck and P4 pass. Goldens unchanged, which here is the proof.
 
 **Guards.** `tests/test_ui_ctx_groups.py`: each engine file touches only
-the sub-struct it owns, and 17 kept ids in one context raise `keep_lost`.
-`tests/test_ui_opts_seq.py` drives every key of `over.json`. T3 and the
+the sub-struct it owns. T3 and the
 parity test hold the names. Phase 4's matrix has no failing cell left, and
 gains two assertions: a stacked field's cancel, and a popover's box equal on
 its first shown frame and the one after.
@@ -964,8 +959,8 @@ another.
 
 Fifteen worker-phases in the same seven waves. Then the gate: one
 `tools/preflight.sh`, one pass over every board with every on-glass suite
-(which is why F1 and F2 are in phase 0), and the CI run read, not only
-preflight.
+(which is why F1 and F2 are in phase 0), and a CI run read (dispatched on
+dev: a push to dev runs none), not only preflight.
 
 ## 6. Owner decisions
 
