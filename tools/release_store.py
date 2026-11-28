@@ -40,9 +40,11 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUCKET = "moybyte-releases"
@@ -53,6 +55,11 @@ PAGE = 1000                      # objects a listing asks for at once
 SEED_BATCH = 20                  # files a seed puts between two progress lines
 # What wrangler says of a key the bucket does not hold (R2's NoSuchKey).
 MISSING = ("does not exist", "nosuchkey", "not found")
+# The bucket's API answers a request now and then with a 5xx ("503: Service
+# Unavailable"), which a publish of a few hundred objects meets: such a
+# command is run again after each of these waits (seconds) before it fails.
+TRANSIENT = re.compile(r"\b5\d\d: |service unavailable|internal error", re.I)
+RETRY_WAITS = (2, 5, 15)
 
 
 class StoreError(Exception):
@@ -94,6 +101,14 @@ class Release:
             cmd = ["npx", "-y", WRANGLER, "r2", "object", args[0],
                    self.bucket + "/" + args[1]] + args[2:] + ["--remote"]
         p = subprocess.run(cmd, capture_output=True, env=env)
+        for wait in () if self.local else RETRY_WAITS:
+            if p.returncode == 0 or not TRANSIENT.search(
+                    (p.stderr + p.stdout).decode(errors="replace")):
+                break
+            print("%s %s %s: the bucket answered 5xx, again in %ds"
+                  % (cmd[0], args[0], args[1] if len(args) > 1 else "", wait), flush=True)
+            time.sleep(wait)
+            p = subprocess.run(cmd, capture_output=True, env=env)
         if check and p.returncode != 0:
             raise StoreError("%s %s: %s" % (cmd[0], args[0],
                                             (p.stderr or p.stdout).decode(errors="replace").strip()))
