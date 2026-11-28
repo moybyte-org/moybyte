@@ -273,20 +273,25 @@ def fetch(tag, dest, local=None):
     with open(os.path.join(dest, TAG_FILE), "w") as f:
         f.write(tag + "\n")
 
-    def get(name):
-        if not store.download(name, os.path.join(dest, name), listed[name][1]):
-            raise StoreError("%s/%s is listed and cannot be read" % (tag, name))
-    names = [n for n in listed if n.startswith("carts-") and n.endswith(".json")]
-    for name in names:
-        get(name)
-    want = {n for n in listed if web_pack.ADDON_ASSET.match(n)}
-    for name in names:
-        with open(os.path.join(dest, name), "rb") as f:
-            index = f.read()
-        want |= set(web_pack.shelf_files(index))
-    for name in sorted(want):
-        if name in listed and not os.path.exists(os.path.join(dest, name)):
-            get(name)
+    def get(names, refs=None):
+        missing = release_store.fetch_all(store, [
+            (n, os.path.join(dest, n), listed[n][1], listed[n][0],
+             ((refs or {}).get(n) or {}).get("sha256")) for n in names])
+        if missing:
+            raise StoreError("%s: listed and cannot be read: %s" % (tag, ", ".join(missing)))
+    names = sorted(n for n in listed if n.startswith("carts-") and n.endswith(".json"))
+    try:
+        get(names)
+        want = {n for n in listed if web_pack.ADDON_ASSET.match(n)}
+        refs = {}
+        for name in names:
+            with open(os.path.join(dest, name), "rb") as f:
+                refs.update(web_pack.shelf_files(f.read()))
+        want |= set(refs)
+        get(sorted(n for n in want if n in listed and not os.path.exists(os.path.join(dest, n))),
+            refs)
+    except release_store.StoreError as exc:
+        raise StoreError(str(exc))
 
 
 def main(argv=None):
