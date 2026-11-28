@@ -63,9 +63,10 @@
 # runner or the README, and on demand (`gh workflow run pages.yml`). A push to
 # dev runs no workflow (owner, 2026-11-28), and no workflow publishes a
 # release, so dev's tree reaches /dev/ with the next site deploy from this
-# machine (tools/site_local.sh, tools/site_deploy_cf.sh). A failed wasm build does not stop
-# the deploy: that page assembles with a notice in place of its player (the
-# player-check job then goes red), and the other site is unaffected.
+# machine (tools/site_local.sh, tools/site_deploy_cf.sh). A failed wasm
+# build does not stop the deploy: that page assembles with a notice in place
+# of its player (the player-check job then goes red), and the other site is
+# unaffected.
 name: Pages
 
 on:
