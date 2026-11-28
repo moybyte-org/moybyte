@@ -447,31 +447,33 @@ Appendix B marks each move. Most have a host test already:
 
 ### Host slow spots (A7, CI's 2026-11-27 run on dev)
 
-- `test_frame_alloc.py` builds its compiled cart in a fixture setup, every
-  run. Cache it by content hash under `.build/`, as the board fixtures will
-  be (S2).
-- `test_board_ports.py::test_a_rejected_chunk_names_the_chunk` takes
-  exactly a minute. That is a timeout running out, not work: give the
-  refusal a line to wait for.
-- `test_moy_ssh.py`'s two slow-reader tests: shorten the reader's pacing
-  so it is still slower than the writer.
-- The unix-MicroPython builds in session setups (`test_uitree_c_memory.py`,
-  `test_uitree_c_micropython.py`): one session build, shared.
-- P1 runs the host suite once with `--durations=0` and folds what a
-  duration list shows.
+- `test_frame_alloc.py`'s setup builds nothing: it IS the measurement, a
+  console booted on the boards' MicroPython and about twenty windows of
+  `WINDOW_MS` and at least `MIN_FRAMES` each, which a loaded machine
+  stretches. It stays; its length is the test's power.
+- `test_board_ports.py::test_a_rejected_chunk_names_the_chunk` took
+  exactly a minute: the driver stores a refused chunk once more, and the
+  test's script gave the resend no line, so it waited out `cmd`'s timeout.
+  The board now refuses the resend too.
+- `test_moy_ssh.py`'s megabyte transfers are bound by the host harness's
+  console tick (`native/moy_ssh/host/ssh_main.c`, `CONSOLE_TICK_US`): a
+  face's send is a hop the console task serves once a tick, 1 KB a hop.
+- The module fixtures that run the console on the boards' MicroPython
+  (`test_frame_alloc.py`, `test_uitree_c_memory.py`,
+  `test_uitree_c_micropython.py`) build nothing either; under xdist each
+  worker that drew one of their tests ran the measurement for itself. The
+  `once` fixture (`tests/conftest.py`) runs it once a run.
 
 ### CI serial against local xdist
 
-CI runs the host suite in four shards per Python version, serially inside
-each shard (`.github/workflows/ci.yml`, `tools/ci_shard.py`). Preflight runs
-it under xdist (`-n auto`). The two schedulers are how a timing pin passed
-in one and failed in the other. The plan:
+CI runs the host suite in four shards per Python version
+(`.github/workflows/ci.yml`, `tools/ci_shard.py`), each under xdist with its
+`serial` tests deselected, and the first shard runs the `serial` tests alone
+after it; `tools/preflight.sh` and `make test` schedule the same way. A test
+that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
+does). A serial CI beside an xdist preflight is how a timing pin passed in
+one and failed in the other.
 
-- The shards run under xdist too (`-p xdist -n auto`), so both places
-  schedule alike.
-- A test that needs wall-clock quiet declares a `serial` mark. Preflight
-  and CI run those alone after the rest, as CI already does for
-  `tests/test_redraw_on_change.py`.
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
 - CI's second Python version (3.10 beside the CI image's 3.11) doubles
