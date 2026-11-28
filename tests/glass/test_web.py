@@ -2918,17 +2918,26 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
 # -- the suite's heap trace -------------------------------------------------------------------
 
 
-# How far a stretch's largest internal block may fall in the suite's trace.
-# Nothing the board keeps is made mid-session (the C3 README's No PSRAM
-# paragraph), so the block falls only by what a look right after a test
-# finds still live where the test's work left the run: the control blocks
-# of the connections it closed, which lwIP keeps for 2 MSL (10 s on the C3),
-# and a sign-in's PAKE worker, ended 10 s after its last. One such block can
-# halve the run for those seconds (a heap walk after the second-SSH test,
-# 2026-11-28), which the drift's best of three looks carries; across two
-# suite runs that day no stretch fell past 6 KB. A leak keeps memory, which
-# the free figure holds to SOAK_FREE_BAND.
-SUITE_LARGEST_BAND = 20 * 1024
+# How far a stretch's largest internal block may fall in the suite's trace,
+# in the figure's own steps: ESP-IDF's heap reports its largest free block
+# rounded down to the allocator's size class, sixteen to a power of two in a
+# region of up to 256 KB (tlsf_fit_size: 2 KB at the C3's 62 KB, 8 KB at the
+# XIAO's 152 KB). Nothing the board keeps is made mid-session (the C3
+# README's No PSRAM paragraph; a connection's control block is a slot of the
+# image), so what a look right after a test still finds live is a sign-in's
+# PAKE worker, ended 10 s after its last, which the drift's best of three
+# looks carries. A block kept in the middle of the run halves it; one kept
+# at its edge moves the figure a step at most. On a C3 diagnostic image
+# whose walks named every block made after the boot (two full runs,
+# 2026-11-28) no stretch's figure fell at all, so the band is one step,
+# which a block kept in the run's middle passes many times over. A leak
+# keeps memory, which the free figure holds to SOAK_FREE_BAND.
+SUITE_LARGEST_STEPS = 1
+
+
+def _largest_band(figure):
+    """SUITE_LARGEST_STEPS of the largest-block figure's steps at `figure`."""
+    return SUITE_LARGEST_STEPS * (1 << (figure.bit_length() - 1)) // 16 if figure > 0 else 0
 
 
 @needs("headless")
@@ -2942,7 +2951,7 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
     board whose Python heap is one (the C3: those rules are its), that heap
     no more than SOAK_PY_KEPT under the stretch's first look and no more
     than SOAK_PY_TORN of it free outside its largest run; internal free and
-    its largest block not falling past SOAK_FREE_BAND and SUITE_LARGEST_BAND
+    its largest block not falling past SOAK_FREE_BAND and SUITE_LARGEST_STEPS
     (Z.drift: the best of the stretch's last three looks against its second,
     so a test whose work is still being let go is not a leak, and a figure
     that keeps falling is; its first look follows the reset, a fresh boot's
@@ -2976,8 +2985,11 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
                 "after %s the Python heap is %d bytes shorter than after %s" % (
                     t, first["py"][0] - free, run[0][0])
         worked = run[1:]
-        for i, what, band in ((0, "free", SOAK_FREE_BAND), (1, "largest block", SUITE_LARGEST_BAND)):
+        for i, what in ((0, "free"), (1, "largest block")):
             figures = [k["idf"][i] for _t, k in worked]
+            if not figures:
+                continue
+            band = SOAK_FREE_BAND if i == 0 else _largest_band(figures[0])
             drop, past = Z.drift(figures, band)
             assert not past, "internal RAM's %s kept falling from %s on: %s" % (
                 what, worked[0][0], [(t, k["idf"][i]) for t, k in worked])
