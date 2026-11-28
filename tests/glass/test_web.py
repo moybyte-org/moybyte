@@ -2006,102 +2006,35 @@ def _pmem(ssh, folder, tmp):
     return moy_carts.load_pmem(str(d))
 
 
-class _Reboot:
-    """One reset for the three checks about one (docs/testing_2026-12.md,
-    Z4): each part's result, or the error it raised, which its own check
-    raises again."""
-
-    def __init__(self):
-        self.got, self.err = {}, {}
-
-    def part(self, name, fn):
-        try:
-            self.got[name] = fn()
-        except Exception as e:  # noqa: BLE001 -- the check that owns the part raises it
-            self.err[name] = e
-
-    def __getitem__(self, name):
-        if name in self.err:
-            raise self.err[name]
-        return self.got[name]
-
-
-@pytest.fixture(scope="module")
-def rebooted(zero, mirror, ssh, tmp_path_factory):
-    """Before the reset: a game run on the page writes its pmem cells and a
-    cart is imported on the page. The reset comes under an open page with a
-    game running (_across), a setting changed over SSH (the store's own
-    `settings`) just before it. After it: the cells, the cart and the setting
-    on the board, then one page opened after it, which lists the cart on its
-    shelf and runs the game again (its count of runs goes on from its cells)."""
-    tmp = tmp_path_factory.mktemp("reboot")
-    key, value = SETTING
-    saves = _bench_cart(tmp, "saves", SAVES_TITLE, main=SAVES_LUA, lua=True)
-    keep = _bench_cart(tmp, "keep", "Zero Bench Keep")
-    had = _setting(ssh, key)
-    r = _Reboot()
-    r.keep = keep[1]
-
-    def first_run():
-        steps = sign_in(zero) + _import_steps("IMPORTED") + _open_steps(saves[1], SAVES_TITLE) + \
-            [{"js": STATE % "RAN"}]
-        out = _browse(zero, zero.url, steps, tmp / "run1", env={"MOY_UPLOAD": str(saves[0])})
-        return _tagged(out, "RAN"), _pmem(ssh, saves[1], tmp)
-
-    def kept_before():
-        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED"),
-                      tmp / "in", env={"MOY_UPLOAD": str(keep[0])})
-        return _tagged(out, "IMPORTED") or "", out[-1500:]
-
-    def reset():
-        # the setting is changed last before the reset: a page that signs
-        # in writes its own settings to the board (as _across's does)
-        rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
-        r.got["set"] = (rc, err)
-        return zero.restart()
-
-    def after():
-        kept = _pmem(ssh, saves[1], tmp)
-        _rc, ls, _err = ssh.run("ls %s" % CARTS)
-        setting = _setting(ssh, key)
-        with _fresh_browser(zero, tmp / "after") as other:
-            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF] + _open_steps(saves[1], SAVES_TITLE),
-                            query="?handheld=1&dev=1")
-        return {"pmem": kept, "ls": ls, "setting": setting, "shelf": _tagged(out, "SHELF"),
-                "again": _pmem(ssh, saves[1], tmp)}
-
-    try:
-        r.part("first", first_run)
-        r.part("before", kept_before)
-        r.part("across", lambda: _across(zero, ssh, tmp, "reboot", reset))
-        r.part("after", after)
-        yield r
-    finally:
-        _remove(ssh, saves[1])
-        _remove(ssh, keep[1])
-        ssh.run("settings unset %s" % key if had is None
-                else "settings set %s %s" % (key, json.dumps(had)))
-
-
-SAVES_TITLE = "Zero Bench Saves"
-
-
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_a_game_s_pmem_saves_are_back_after_a_reboot(rebooted):
+def test_a_game_s_pmem_saves_are_back_after_a_reboot(zero, mirror, ssh, tmp_path):
     """A game run on the page writes its pmem cells; the board keeps them
     across a reboot, and the game run again on a new page reads them back
-    (its count of runs goes on from them). The reboot is `rebooted`'s."""
-    ran, first = rebooted["first"]
-    assert ran and ran["cart"] == SAVES_TITLE and not ran["error"], ran
-    got = rebooted["after"]
-    print("pmem after the run %s, after the reboot %s, after the second run %s"
-          % (first and first[:9], got["pmem"] and got["pmem"][:9],
-             got["again"] and got["again"][:9]))
-    assert got["pmem"] is not None and got["pmem"][:9] == [1] + [1000 + i for i in range(1, 9)], \
-        got["pmem"]
-    assert got["again"] is not None and got["again"][:9] == [2] + [2000 + i for i in range(1, 9)], \
-        "the game did not read its cells back: %s" % (got["again"] and got["again"][:9])
+    (its count of runs goes on from them)."""
+    title = "Zero Bench Saves"
+    archive, folder, _c = _bench_cart(tmp_path, "saves", title, main=SAVES_LUA, lua=True)
+    try:
+        steps = sign_in(zero) + _import_steps("IMPORTED") + _open_steps(folder, title) + \
+            [{"js": STATE % "RAN"}]
+        out = _browse(zero, zero.url, steps, tmp_path / "run1", env={"MOY_UPLOAD": str(archive)})
+        ran = _tagged(out, "RAN")
+        assert ran and ran["cart"] == title and not ran["error"], ran
+        first = _pmem(ssh, folder, tmp_path)
+        zero.restart()
+        kept = _pmem(ssh, folder, tmp_path)
+        print("%s: pmem after the run %s, after the reboot %s"
+              % (zero.name, first and first[:9], kept and kept[:9]))
+        assert kept is not None and kept[:9] == [1] + [1000 + i for i in range(1, 9)], kept
+        with _fresh_browser(zero, tmp_path / "run2") as other:
+            out = other.run(sign_in(zero) + [{"wait": 3000}] + _open_steps(folder, title),
+                            query="?handheld=1&dev=1")
+        again = _pmem(ssh, folder, tmp_path)
+        print("%s: pmem after the second run %s" % (zero.name, again and again[:9]))
+        assert again is not None and again[:9] == [2] + [2000 + i for i in range(1, 9)], \
+            "the game did not read its cells back: %s" % (again and again[:9])
+    finally:
+        _remove(ssh, folder)
 
 
 FILL = STORE + "/zbench_fill.bin"
@@ -2238,21 +2171,33 @@ def _setting(ssh, key):
 
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_an_imported_cart_and_a_setting_survive_a_reset(rebooted):
+def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_path):
     """A cart imported on the page and a setting changed (over SSH, the
     store's own `settings`) are both there after a reset: on the board, and
     the cart on the shelf of a page opened after it. A Zero's page keeps its
     own Settings in the browser: the board has no VM to serve them
-    (/console.json, moy_webhost.c's SYSTEM_PULL). The reset is `rebooted`'s."""
-    folder = rebooted.keep
-    imported, tail = rebooted["before"]
-    assert folder in imported, tail
-    rc, err = rebooted["set"]
-    assert rc == 0, err
-    got = rebooted["after"]
-    assert folder.encode() in got["ls"], "the cart is gone after the reset: %r" % got["ls"]
-    assert got["setting"] == SETTING[1], "the setting after the reset: %r" % got["setting"]
-    assert got["shelf"] and folder in got["shelf"], "the page's shelf after the reset: %s" % got["shelf"]
+    (/console.json, moy_webhost.c's SYSTEM_PULL)."""
+    key, value = SETTING
+    archive, folder, _c = _bench_cart(tmp_path, "keep", "Zero Bench Keep")
+    had = _setting(ssh, key)
+    try:
+        out = _browse(zero, zero.url, sign_in(zero) + _import_steps("IMPORTED"),
+                      tmp_path / "in", env={"MOY_UPLOAD": str(archive)})
+        assert folder in (_tagged(out, "IMPORTED") or ""), out[-1500:]
+        rc, _o, err = ssh.run("settings set %s %s" % (key, json.dumps(value)))
+        assert rc == 0, err
+        zero.restart()
+        rc, ls, _err = ssh.run("ls %s" % CARTS)
+        assert folder.encode() in ls, "the cart is gone after the reset: %r" % ls
+        assert _setting(ssh, key) == value, "the setting after the reset: %r" % _setting(ssh, key)
+        with _fresh_browser(zero, tmp_path / "after") as other:
+            out = other.run(sign_in(zero) + [{"wait": 3000}, SHELF], query="?handheld=1&dev=1")
+        shelf = _tagged(out, "SHELF")
+        assert shelf and folder in shelf, "the page's shelf after the reset: %s" % shelf
+    finally:
+        _remove(ssh, folder)
+        ssh.run("settings unset %s" % key if had is None
+                else "settings set %s %s" % (key, json.dumps(had)))
 
 
 # What the page did while its board went away: `#s` as it changed, and an
@@ -2329,9 +2274,9 @@ def _across(zero, ssh, tmp_path, stem, go_away):
 
 @needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_the_page_reconnects_after_the_board_reboots(rebooted):
-    """The board resets under an open page (_across, `rebooted`'s reset)."""
-    rebooted["across"]
+def test_the_page_reconnects_after_the_board_reboots(zero, mirror, ssh, tmp_path):
+    """The board resets under an open page (_across)."""
+    _across(zero, ssh, tmp_path, "reboot", zero.restart)
 
 
 # A network no bench has: an Improv join to it drops the board's station
