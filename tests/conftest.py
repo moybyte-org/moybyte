@@ -551,3 +551,28 @@ def _ui_checks(request):
         return
     pytest.fail("the UI checks found (tests/ui_checks.py):\n  " + "\n  ".join(found[:20])
                 + ("\n  ... %d more" % (len(found) - 20) if len(found) > 20 else ""), pytrace=False)
+
+
+@pytest.fixture(scope="session")
+def once(tmp_path_factory):
+    """`once(name, fn)`: `fn()`'s answer (JSON), computed by one worker of
+    this run and read by the rest. Under xdist a module's tests land on
+    several workers, and each would run a module fixture they share for
+    itself: a two-minute measurement on the boards' MicroPython, twice. With
+    no xdist it is `fn()`."""
+    import fcntl
+    import json
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        return lambda name, fn: fn()
+    shared = tmp_path_factory.getbasetemp().parent
+
+    def get(name, fn):
+        path = shared / ("once_%s.json" % name)
+        with open(shared / ("once_%s.lock" % name), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if path.exists():
+                return json.loads(path.read_text())
+            got = fn()
+            path.write_text(json.dumps(got))
+            return json.loads(path.read_text())
+    return get
