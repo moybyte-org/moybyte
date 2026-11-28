@@ -12,7 +12,7 @@ import time
 import pytest
 
 import glass
-from glass import needs, xfail_on
+from glass import needs
 from on_glass import (KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
@@ -339,7 +339,11 @@ def a_lua_tree_app_runs_on_the_engine(board, presses=3):
 # over the game canvas and the scratch the binder hands it. The proof, between
 # two front frames: the fold over those same arguments synthesizes the bands
 # of the composite the console's blit_game makes of the same snapshot -- 0
-# differing bytes -- and the composite one pixel off does not.
+# differing bytes -- and the composite one pixel off does not. A board whose
+# system canvas is the game's (the S3 handhelds' one 320x240 canvas) has no
+# such fold: a run in front draws the system canvas and the front presents
+# it as it is (`front_bind`, device/desktop_spine.py), and a cart declaring a
+# smaller canvas runs on the console's frames, folded by blit_game.
 _FRONT_FOLD_PROOF = """
 def _front_proof(shift):
     comp = ws.comp
@@ -435,9 +439,9 @@ def test_a_lua_tree_app_runs_on_the_engine(board, tree_form):
 # Banded glass: the panel is fed by moy_flush's bands, and a small game
 # canvas folds into them.
 @needs("console", "lua", "flush")
-@xfail_on("tdeck", "cores3", reason="#351: new on the S3 handhelds, where its fold "
-          "proof's snippet raises 'lhs and rhs should be compatible'")
 def test_a_lua_run_in_front_folds_to_the_glass(board):
+    if glass.fact("panel", "canvas") == [320, 240]:
+        pytest.skip("the system canvas is the game's: a run in front presents it unfolded")
     a_lua_run_folds_to_the_glass_in_front(board)
 
 
