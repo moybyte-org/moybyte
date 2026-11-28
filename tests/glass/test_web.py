@@ -2918,6 +2918,21 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
 # -- the suite's heap trace -------------------------------------------------------------------
 
 
+# How far a stretch's largest internal block may fall in the suite's trace.
+# What is not a leak moves it (measured on the C3, 2026-11-28; free flat
+# within 1 KB all the while): a board's first session of a kind after a boot
+# leaves it a granule or two lower for good, and that session may come at
+# any test of a stretch (the first SSH session, 8 KB: 81920 to 73728 on a
+# fresh board; the first pages, 4-12 KB), and a look right after a test finds
+# the control blocks of the connections it closed, which lwIP keeps for 2 MSL
+# (10 s on the C3), splitting it by another 4 KB (69632 at once, 73728 12 s
+# later). The stretch that takes the suite's first SSH session fell 8, 12 and
+# 16 KB across three passes (2026-11-27/28), every other stretch 4 KB at
+# most: the band is the worst of them and one more granule of those blocks.
+# A leak keeps memory, which the free figure holds to SOAK_FREE_BAND.
+SUITE_LARGEST_BAND = 20 * 1024
+
+
 @needs("headless")
 def test_zy_the_suite_keeps_the_board_s_ram(zero):
     """The soak's question asked of the suite itself (owner, 2026-11-27,
@@ -2929,13 +2944,12 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
     board whose Python heap is one (the C3: those rules are its), that heap
     no more than SOAK_PY_KEPT under the stretch's first look and no more
     than SOAK_PY_TORN of it free outside its largest run; internal free and
-    its largest block not falling past SOAK_FREE_BAND and SOAK_LARGEST_BAND
+    its largest block not falling past SOAK_FREE_BAND and SUITE_LARGEST_BAND
     (Z.drift: the best of the stretch's last three looks against its second,
     so a test whose work is still being let go is not a leak, and a figure
     that keeps falling is; its first look follows the reset, a fresh boot's
-    heap or one test's work after it, and a board's first session after a
-    boot leaves its largest block a granule or two lower for good, 8-18 KB on
-    the C3), and the board answers after every look."""
+    heap or one test's work after it), and the board answers after every
+    look."""
     assert not zero.deaf, "the board answered nothing after the look that followed %s " \
         "(its host's loop taken up again, zero_host.pump)" % zero.deaf
     looks = [(t, n, k) for t, n, k in zero.trace if k is not None]
@@ -2964,7 +2978,7 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
                 "after %s the Python heap is %d bytes shorter than after %s" % (
                     t, first["py"][0] - free, run[0][0])
         worked = run[1:]
-        for i, what, band in ((0, "free", SOAK_FREE_BAND), (1, "largest block", SOAK_LARGEST_BAND)):
+        for i, what, band in ((0, "free", SOAK_FREE_BAND), (1, "largest block", SUITE_LARGEST_BAND)):
             figures = [k["idf"][i] for _t, k in worked]
             drop, past = Z.drift(figures, band)
             assert not past, "internal RAM's %s kept falling from %s on: %s" % (
