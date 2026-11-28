@@ -102,8 +102,10 @@ flash, a reset through esptool to its boot line, and the suite, nothing a
 console's dev channel answers (no desk, add-on or shot). Its perf numbers
 are its suite's: the suite writes them as one record where the pass says
 (MOYBYTE_ZERO_PERF_OUT), and the pass appends it to the board's history and
-prints its block as the consoles' stage's. A port another process holds
-skips its board, naming the holder.
+prints its block as the consoles' stage's. The pass holds each board's
+session from the start to its table (tools/board_session.py); a board in
+another session, or whose port another process holds, is skipped, naming
+the holder.
 """
 
 import argparse
@@ -125,6 +127,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
+import board_session                                               # noqa: E402
 import board                                                       # noqa: E402
 import gen_web_blob                                                # noqa: E402
 import perf_ledger                                                 # noqa: E402
@@ -708,10 +711,19 @@ def default_logdir():
                                          time.strftime("%Y%m%d-%H%M%S")))
 
 
-def resolve_ports(names, dirs):
-    """{board: port} and the rows of boards that cannot be reached."""
+def resolve_ports(names, dirs, sessions):
+    """{board: port} and the rows of boards that cannot be reached. Each
+    board reached is held in `sessions` (an ExitStack) for the whole pass."""
     ports, stopped = {}, []
     for n in names:
+        try:
+            sessions.enter_context(board_session.take(
+                n, "tools/board.py pass %s" % " ".join(names)))
+        except board_session.BoardSessionHeld as exc:
+            row = Row(n)
+            row.note = "in a session: %s" % board_session.describe(exc.holder)
+            stopped.append(row)
+            continue
         try:
             p = board.stable(board.resolve(n, dirs)[0])
         except board.BoardError as exc:
@@ -755,10 +767,15 @@ def main(argv=None, run=run_logged, dirs=None, main_checkout=None):
     except PassError as exc:
         print(exc, file=sys.stderr)
         return 2
+    with contextlib.ExitStack() as sessions:
+        return _run(a, names, dirs, run, sessions, t0)
+
+
+def _run(a, names, dirs, run, sessions, t0):
     if a.build_only:
         ports, stopped = {n: None for n in names}, []
     else:
-        ports, stopped = resolve_ports(names, dirs)
+        ports, stopped = resolve_ports(names, dirs, sessions)
     logdir = a.logs or default_logdir()
     os.makedirs(logdir, exist_ok=True)
     print("board pass: %s  (logs: %s)" % (", ".join(names), logdir), flush=True)

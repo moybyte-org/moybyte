@@ -852,6 +852,16 @@ def parser():
 
 def main(argv=None):
     a = parser().parse_args(argv)
+    import board_session
+    try:
+        with board_session.take(a.board):
+            return _main(a)
+    except board_session.BoardSessionHeld as exc:
+        print("perf: %s" % exc, file=sys.stderr)
+        return 2
+
+
+def _main(a):
     import board
     import board_pass
     import p4_perf

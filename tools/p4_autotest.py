@@ -401,6 +401,10 @@ class P4Board:
             self.ser = ser
             self._init_reader(chunk or decl["chunk"])
             return
+        if self.expect_board:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import board_session
+            board_session.refuse_if_other(self.expect_board)
         if port in (None, "auto"):
             port = find_port(board_dir or P4_BOARD_DIR, log=self.log)
         if serial is None:

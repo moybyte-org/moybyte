@@ -42,6 +42,11 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The machine's timing log (tools/timings.py) records real runs only: a test
 # that runs a timed tool writes nowhere unless it names its own log.
 os.environ["MOYBYTE_TIMINGS"] = os.devnull
+# A host run holds no board: the sessions its tools take (tools/board_session.py)
+# lock files of their own, never a board a pass on this machine is holding.
+if not os.environ.get("MOYBYTE_GLASS_BOARD"):
+    import tempfile
+    os.environ["MOYBYTE_SESSION_DIR"] = tempfile.mkdtemp(prefix="moy-sessions-")
 # ONE repo-root sys.path insert for the whole suite (2026-08-18). 83 test
 # files each carried the same four-line header for this; pytest imports
 # conftest before collecting any of them, so this is the only copy now. Test

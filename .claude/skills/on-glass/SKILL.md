@@ -33,13 +33,16 @@ another agent's measurement. Every verb refuses it and names the pid; a second
 reader splits the replies and both sides fail ("multiple access on port" on one,
 "no STATE reply" on the other). `--force` is for your own stale process only.
 
-**A board belongs to one worker for a whole phase.** The machine lock
-(`flock ~/.cache/moybyte-<board>.lock`) is taken per command, so a second
-worker waiting on it flashes its own image between the first's runs, and the
-first's next suite meets a store and an image it did not leave (2026-11-26: a
-trace image's heap lines broke another worker's suite, and a bench password
-it set gated two tests). Give each worker its own board, or queue the second
-until the first has reported.
+**A board belongs to one session at a time** (`tools/board_session.py`).
+A pass, a `tests/glass` run and each `tools/board.py` verb hold their boards
+for their whole life (an flock on `~/.cache/moybyte/board-<board>.lock`
+that names its holder), and what they start runs inside it; any other
+session is refused, naming the holder's pid, command and checkout, the way a
+held port is, and `tools/board.py BOARD port` says so too. It frees itself
+when its process exits. A port alone said only who had the tty open at that
+moment, so a second worker once flashed its own image between another's
+runs (2026-11-26) and two drove one T-Deck at once (2026-11-28). A refusal
+is someone else's session: wait for it, or work on another board.
 
 **A new partition table formats the store**, Wi-Fi included. Provision the
 bench network from `MOYBYTE_BENCH_WIFI` (a `wifi.json`, kept outside the tree;

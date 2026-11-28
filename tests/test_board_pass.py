@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import board                                                    # noqa: E402
 import board_pass                                               # noqa: E402
+import board_session                                            # noqa: E402
 import perf_pass                                                # noqa: E402
 
 DIRS = board.boards()
@@ -522,6 +523,43 @@ def test_a_held_port_skips_its_board_and_names_the_holder(bench, monkeypatch,
     assert run_pass(bench, steps, "tdeck", "p4") == 1
     assert "port held by pid 4242" in capsys.readouterr().out
     assert not [c for c, _e in steps.cmds if "p4" in c[2:3]]
+
+
+def test_a_board_in_another_session_is_skipped_and_its_holder_named(
+        bench, capsys):
+    import subprocess
+    other = subprocess.Popen(
+        [sys.executable, "-c", "import sys, time; sys.path.insert(0, %r)\n"
+         "import board_session\n"
+         "with board_session.take('p4', 'a worker on p4'):\n"
+         "    print('held', flush=True); time.sleep(60)"
+         % os.path.join(ROOT, "tools")],
+        stdout=subprocess.PIPE, text=True,
+        env={k: v for k, v in os.environ.items()
+             if k != board_session.ENV})
+    try:
+        assert other.stdout.readline().strip() == "held"
+        steps = FakeSteps()
+        assert run_pass(bench, steps, "tdeck", "p4") == 1
+        out = capsys.readouterr().out
+        assert "in a session: pid %d, a worker on p4" % other.pid in out
+        assert not [c for c, _e in steps.cmds if "p4" in c[2:3]]
+        assert [c for c, _e in steps.cmds if c[2:3] == ["tdeck"]]
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_what_a_pass_starts_runs_inside_its_boards_sessions(bench):
+    seen = []
+
+    class Inside(FakeSteps):
+        def __call__(self, cmd, log, env=None):
+            seen.append((env or os.environ).get(board_session.ENV, ""))
+            return super().__call__(cmd, log, env)
+    run_pass(bench, Inside(), "tdeck")
+    assert seen and all("tdeck=" in s for s in seen)
+    assert board_session.ENV not in os.environ
 
 
 def test_a_suite_that_never_ran_says_so(bench, capsys):

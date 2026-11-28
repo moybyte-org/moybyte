@@ -8,8 +8,11 @@ the radios have not spent), the radios and the OTA checks after, the VM's
 stops and resets late, and the perf line last. Inside a module, file order.
 """
 
+import contextlib
+
 import pytest
 
+import board_session   # tools/, on the path on_glass puts it on
 import glass
 import on_glass
 
@@ -44,6 +47,29 @@ def pytest_ignore_collect(collection_path, config):
     if p.name == "test_pair.py" and p.parent.name == "glass":
         return not glass.PEER
     return None
+
+
+def pytest_sessionstart(session):
+    """The suite holds its board, and its peer, for the whole run
+    (tools/board_session.py): another session's command between two of
+    its checks would meet a store and an image this one did not leave."""
+    if not glass.BOARD_DIR:
+        return
+    held = contextlib.ExitStack()
+    try:
+        for name in filter(None, (glass.BOARD, glass.PEER)):
+            held.enter_context(board_session.take(
+                name, "pytest tests/glass on %s" % glass.BOARD))
+    except board_session.BoardSessionHeld as exc:
+        held.close()
+        pytest.exit(str(exc), returncode=3)
+    session.config._glass_sessions = held
+
+
+def pytest_sessionfinish(session):
+    held = getattr(session.config, "_glass_sessions", None)
+    if held is not None:
+        held.close()
 
 
 def _unmet(item, marker, caps):
