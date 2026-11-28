@@ -18,7 +18,7 @@ void uit_mfree(void *p);
 
 // A refusal's words: the prose on the host, whose checker prints it; on a
 // board (UIT_TERSE) the names involved alone, the code (the error's number,
-// the spec's `uit_error_code`) saying what kind of mistake it is.
+// the contract's, `uit_error_code`) saying what kind of mistake it is.
 #ifdef UIT_TERSE
 #define UIT_MSG(prose, terse) terse
 #else
@@ -312,7 +312,7 @@ typedef struct {
 
 struct uit {
     char *err;                  // the last failure's words: UIT_ERR bytes, made at the first
-    char code[4];               // the spec's code of a UIT_E_CHECK error
+    char code[4];               // the contract's code of a UIT_E_CHECK error
     int ccur;                   // while a prop compiles: its list's current= slot, or -1
     uit_buf_t pool;
     uit_slot_t *slots;
@@ -474,7 +474,7 @@ extern const char *const uit_kind_names[UIT_KINDS];
 int uit_grow(void **p, int *cap, int need, size_t size);
 #define UIT_GROW(e, arr, n, cap) uit_grow((void **)&(e)->arr, &(e)->cap, (e)->n + 1, sizeof(*(e)->arr))
 int uit_fail(uit_t *e, int code, const char *fmt, ...);
-// A mistake the spec names: UIT_E_CHECK, its code kept for uit_error_code.
+// A mistake the contract names: UIT_E_CHECK, its code kept for uit_error_code.
 int uit_check_fail(uit_t *e, const char *code, const char *fmt, ...);
 const char *uit_str(const uit_t *e, uint16_t off);
 // `n` bytes of `s` in the pool, NUL after: the offset of the same bytes where the declarations or

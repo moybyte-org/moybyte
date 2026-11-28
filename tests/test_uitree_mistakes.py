@@ -1,6 +1,6 @@
 """One mistake per error code both layers raise, made once in Python and once
 in Lua: each layer's checker reports that code at the mistake's line, in the
-spec's one-line message (`error[CODE] FILE:LINE: WHAT; fix: FIX ...`, §25.1).
+one-line message (`error[CODE] FILE:LINE: WHAT; fix: FIX ...`, docs/app_api_v1.md §3).
 
 The Lua halves are tests/test_uitree_lua.py's CASES (one per code the Lua
 layer raises); the Python halves are PY below. SHARED is every code of the

@@ -111,7 +111,7 @@ def test_a_command_outside_a_handler_is_a10():
 
 
 def test_input_is_a_system_value_of_four_words():
-    """@input (spec r3 §14): the input in use, an enum of the toolkit's
+    """@input: the input in use, an enum of the toolkit's
     words, read by templates and conditions; an engine's replay sets it."""
     ui.state(on=False)
     t, get = ui._ref("@input", ui.Ctx(), ("t", 1))
@@ -137,7 +137,7 @@ def test_input_is_a_system_value_of_four_words():
 
 
 def test_the_retired_names_are_n04_with_their_replacement():
-    """§7.9: each retired verb, prop and system value names what replaced it."""
+    """Each retired verb, prop and system value names what replaced it."""
     ui.state(on=False)
     ui.action("go", "Go", nothing)
     assert _code(lambda: ui.text("x")) == "N04"
@@ -155,7 +155,7 @@ def test_the_retired_names_are_n04_with_their_replacement():
 
 
 def test_keys_take_letters_chords_and_roles_and_one_name_is_one_thing():
-    """§13.2: a letter is a key; §5.1: a state and an action of one name is
+    """A letter is a key; a state and an action of one name is
     U02; an action's icon is a name, never a template (I02)."""
     ui.state(go_word="", n=0)
     ui.action("mark", "Mark", nothing, keys=("m", "ctrl+m", "role:left"), icon="check")
@@ -186,7 +186,7 @@ def test_the_display_kinds_check_their_props():
 
 
 def test_the_app_declaration_names_its_title_and_fields_once():
-    """§19.1: one `ui.app(...)` at the top level; an unknown field or a
+    """One `ui.app(...)` at the top level; an unknown field or a
     second declaration is D01, a malformed size D02; an app hosted with no
     declaration and no title is D04, and back= names an action."""
     import uitree_app

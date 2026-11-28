@@ -824,14 +824,14 @@ Python and once in Lua.
 | H01 | a hook where an action belongs (a button, link, tool, item, card, a dialog's `buttons=`) | `ui.action(NAME, "Label", fn)` |
 | H03 | a hook with a label, an icon, keys or `when=` | an action, if a person sees it |
 | I02 | an action's `icon=` is a template | a site's `icon="{...}"`, or a name |
-| K01 | an app names a shell role (`home`, `full`, `system`) | a role of the app's (§13.1) |
+| K01 | an app names a shell role (`home`, `full`, `system`) | a role of the app's (§4) |
 | K02 | two actions on one key live together in one unit, or an app action beside a unit action | one key, one action |
 | K03 | a bad key: a chord other than `ctrl+LETTER`, an unknown role | `keys=["ctrl+f", "role:search"]` |
 | L03 | two shown lenders on one site | lend to two sites |
 | N01 | an unknown kind or prop, a bad prop value, a missing required prop (`progress` with no `max=`; a `derive` with neither or both of `cond=` and `text=`), a wrong count of arguments, a function given where its result belongs or the reverse | the near name the message offers |
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
 | N03 | a node or declaration where it may not stand (a `tools` in a `group`, a node after the page's `scroll` outside the `foot`, a label table declared on a unit) | move it: the message names where it may stand |
-| N04 | a retired name (§7.9), with its replacement | the replacement |
+| N04 | a retired name, with its replacement | the replacement |
 | N06 | an anchor naming no node, a part the node lacks, or a tab its enum lacks | `anchor="msgs.cur"` |
 | N07 | `split`: no weight, or a bare `0`; `panes`: not exactly one child grows | `sizes=[112, "1*"]` |
 | N08 | `focus(KEY)` names no node, or more than one, in the handler's unit | a key the unit's nodes have |
@@ -858,7 +858,7 @@ Python and once in Lua.
 | S11 | a `row_of` naming no model | `ui.row_of("nets")` after `nets=ui.model(...)` |
 | S12 | a `doc` with an unknown `lang` | `lang="python"` |
 | S13 | a declaration whose initial value has no type: `None` or `nil`, a list, a function | `ui.opt(0)` for a value that may be absent |
-| T01 | template syntax (§3.1) | the message shows the column; `\:` for a colon in a branch |
+| T01 | template syntax (§3, The model) | the message shows the column; `\:` for a colon in a branch |
 | T02 | a name, field, system value or label table that does not exist, with the near one | the near name |
 | T03 | a name of the wrong type at a site | the message names the type the site takes |
 | T04 | exhaustiveness: a label table, a switch, rows by kind, a `tabs` or `seg` table | a case or label per value, or `_` |

@@ -1,4 +1,4 @@
--- The UI tree API for Lua apps (docs: the UI API specification, revision 3):
+-- The UI tree API for Lua apps (docs/app_api_v1.md §3):
 -- an app declares typed state, label tables, derives, named actions and hooks
 -- at its top level, and registers each page as a build function that
 -- describes nodes and reads no state. Templates and conditions are compiled
@@ -2350,7 +2350,7 @@ local function finish(n, path)
   for i, k in ipairs(n.kids) do
     local key = ident(k)
     if not key then
-      key = k.kind .. "#" .. (i - 1)        -- a node with no key: its kind and place (§7)
+      key = k.kind .. "#" .. (i - 1)        -- a node with no key: its kind and place
     elseif seen[key] then
       fail("N02", k.at, "two nodes keyed " .. q(key) .. " under " .. q(path), "one node per key",
            "a second " .. k.kind .. " (the first at " .. seen[key] .. ")", "a key of its own: { key = \"...\" }")

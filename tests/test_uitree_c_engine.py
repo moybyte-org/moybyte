@@ -132,7 +132,7 @@ def details():
 
 
 def test_a_pushed_page_opens_on_its_own_focus_node(tmp_path):
-    """Spec §9: a fresh page's first frame lands focus on its focus= node,
+    """A fresh page's first frame lands focus on its focus= node,
     the pushed page's own, whatever the page under it drew."""
     import uitree_app
     import uitree_c
