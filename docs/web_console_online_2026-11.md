@@ -77,8 +77,8 @@ later sync their files.
   older than that (`publish_firmware_release.prune_carts`). A board installs the one that
   fits through the ordinary install, every file checked against the signed
   index (`runtime/carts/web_addon.py`'s `AddonStep`; on a Zero
-  `device/zero_host.py`). Those assets are GitHub release downloads, which
-  carry no CORS header, so no page can fetch them.
+  `device/zero_host.py`). Those files are the release's, at
+  os.moybyte.com/releases/ (`.claude/rules/ota.md`).
 - **My consoles and the link are built** (phase 2, §11): the source is
   `site/os/`, and `tools/os_site.py build` writes os.moybyte.com's
   `/console/` folder, My consoles beside the pack store's packs (§4); the
@@ -92,10 +92,12 @@ later sync their files.
   managed over the same cable at any time ("Manage by cable", §7): its
   Wi-Fi, its name and a new password. My consoles also adds a console by
   hand by its address, which its first open verifies.
-- **os.moybyte.com is GitHub Pages** (owner, 2026-11-24): one deploy
-  (`.github/workflows/pages.yml`) on every `dev` and `master` push holds
-  the project site at `/`, the dev site at `/dev/` and `/console/`.
-  moybyte-org.github.io/moybyte/ redirects there.
+- **os.moybyte.com is Cloudflare Pages** (owner, 2026-11-28; GitHub Pages
+  from 2026-11-24 until GitHub flagged the org): one deploy, assembled on
+  one machine (`tools/site_local.sh`) and sent by `tools/site_deploy_cf.sh`,
+  holds the project site at `/`, the dev site at `/dev/`, `/console/`,
+  Get Carts' shelf at `/carts/`, and the firmware releases at `/releases/`,
+  a Pages Function over the R2 bucket that holds them.
 - **The project site** (`site/build.py`) hosts the site's own player (a `--site` build,
   `dist_site`, which is not the boards' pack) and the flasher
   (`site/flash.js`, esptool-js over Web Serial). The flasher writes each
@@ -827,10 +829,10 @@ Tests:
   IP or `.local` (it saves both and opens the IP, §2); and the loader's 4 s
   wait for an opener, if a phone's site answers slower.
 
-**Hosting: GitHub Pages** (owner, 2026-11-24). `pages.yml` fetches
-firmware-latest and firmware-beta (`tools/pack_store.py fetch`), runs
-`tools/os_site.py build _site`, and deploys `/console/` with the rest of the
-site; `tools/pack_store.py check https://os.moybyte.com` with both
+**Hosting: Cloudflare Pages** (owner, 2026-11-28). `tools/site_local.sh`
+fetches firmware-latest and firmware-beta out of the release bucket
+(`tools/pack_store.py fetch`), runs `tools/os_site.py build _site`, and
+`tools/site_deploy_cf.sh` deploys `/console/` with the rest of the site; `tools/pack_store.py check https://os.moybyte.com` with both
 releases' indexes says whether the deploy holds every pack they name, and
 `tools/os_site.py serve` serves a built site on `localhost` as Pages
 serves it. What Pages sets for us:

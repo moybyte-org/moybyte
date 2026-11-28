@@ -599,7 +599,7 @@ def test_a_board_that_will_not_install_says_why_and_changes_nothing(page, zero):
 
 # -- the shelves beyond the release: moybyte-org/carts and system/sources ------
 
-SHELF = "https://moybyte-org.github.io/carts"
+SHELF = "https://os.moybyte.com/carts"
 
 
 def _shelf(zero, **kw):

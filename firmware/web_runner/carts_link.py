@@ -417,8 +417,8 @@ class BoardCheck:
     with no fetch), and this page fetches each index itself and lists it by
     the VM's own rules (cart_index.parse_index, fitting, plan, cart_state
     and listing), so the index never sits in the board's
-    heap. The console's own release index, a GitHub release download that
-    sends no CORS header, is read from its mirror on os.moybyte.com
+    heap. The console's own release index is read from the copy
+    os.moybyte.com keeps of it beside the pack store
     (cart_index.index_mirror) and is the release's when its signature
     verifies under the keys the console named (`keys`), as the console
     would check it. An index this page cannot read or check the console is

@@ -112,7 +112,7 @@ def test_the_index_parses():
     assert wad["path"] == "doom1.wad"
     assert wad["mirror"] == "files/doom/doom1.wad"
     assert ci.resolve(INDEX_URL, wad["mirror"]) == \
-        "https://moybyte-org.github.io/carts/files/doom/doom1.wad"
+        "https://os.moybyte.com/carts/files/doom/doom1.wad"
     assert ci.external_sources(wad)[0] == "files/doom/doom1.wad"
     assert ci.external_sources(wad)[1:] == wad["archive"]["urls"]
 
@@ -180,8 +180,8 @@ def test_module_names_are_read_by_the_wasm_cart_rule():
 def test_references_resolve_against_the_index():
     idx = INDEX_URL
     assert ci.resolve(idx, "carts/doom/NOTICE") == \
-        "https://moybyte-org.github.io/carts/carts/doom/NOTICE"
-    assert ci.resolve(idx, "/x/y") == "https://moybyte-org.github.io/x/y"
+        "https://os.moybyte.com/carts/carts/doom/NOTICE"
+    assert ci.resolve(idx, "/x/y") == "https://os.moybyte.com/x/y"
     assert ci.resolve(idx, "https://deb.debian.org/a") == "https://deb.debian.org/a"
     assert ci.resolve("http://192.168.1.5:8000/index.json", "./carts/a") == \
         "http://192.168.1.5:8000/carts/a"

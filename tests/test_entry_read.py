@@ -249,7 +249,7 @@ def test_rsa_check_is_the_kernel_s_verdict():
 
 def test_the_release_index_is_mirrored_on_os_moybyte_com():
     import moy_ota
-    rel = moy_ota._GH + "/firmware-latest/carts-c3_zero.json"
+    rel = moy_ota._RELEASES + "/firmware-latest/carts-c3_zero.json"
     assert rel.startswith(ci.RELEASES)
     assert ci.index_mirror(rel) == "https://os.moybyte.com/console/releases/" \
         "firmware-latest/carts-c3_zero.json"

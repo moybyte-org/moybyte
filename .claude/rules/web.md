@@ -336,13 +336,17 @@ nor those docs will warn you about:
     is a `cart_index` job that gives the frame back; a Python loop waiting for
     `ready` is a hung tab. A body goes into a spool file in the VFS -- the
     page's memory -- and never through the 16 MB heap.
-  - **A page cannot read a release download or Debian's archive** (neither
-    sends a CORS header). It reads an asset's `mirror`, and an external
-    file's, on the carts repository's Pages site first (moybyte-org/carts'
-    scripts/make_index.py names them), and a firmware release's
-    `carts-<board>.json` where the Pages deploy mirrors it with the official
-    carts' files beside it (`tools/pack_store.py`), which is the release's
-    only when its signature verifies.
+  - **A page cannot read a GitHub release download or Debian's archive**
+    (neither sends a CORS header). It reads an asset's `mirror`, and an
+    external file's, beside its carts repository's index first
+    (moybyte-org/carts' scripts/make_index.py names them; that shelf is
+    served at os.moybyte.com/carts/, copied in by `tools/site_local.sh`),
+    and a firmware release's `carts-<board>.json` where the site keeps it
+    with the official carts' files beside it (`tools/pack_store.py`), which
+    is the release's only when its signature verifies. The firmware release
+    itself (os.moybyte.com/releases/, `.claude/rules/ota.md`) sends CORS
+    and answers ranges, so the copy is a static one of what a page could
+    read there.
   - **The site's player lists its channel's release** (owner, 2026-11-25):
     its `indexes.json` (site/build.py) names the mirrored P4 index of
     firmware-latest on `/` and of firmware-beta on `/dev/` as `own`, and the

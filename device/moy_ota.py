@@ -124,16 +124,17 @@ OWN_INDEX = "carts-%s.json"      # tools/web_pack.py's INDEX_NAME, beside the ma
 OTA_CFG_NAME = "ota.json"        # <update_dir>/ota.json -> {"channels": {"stable": url, ...}}
 
 # Where each channel lives when the card says nothing. The two branches publish
-# one rolling release each (.claude/skills/release/SKILL.md), and CI writes
-# `latest-<board>.json` beside the app image on both. An <update_dir>/ota.json
+# one rolling release each (.claude/skills/release/SKILL.md), served by
+# os.moybyte.com out of R2 (tools/release_store.py), `latest-<board>.json`
+# beside the app image on both. An <update_dir>/ota.json
 # still WINS, which is how a LAN test against `make ota-publish-unstable` +
 # `make ota-serve` overrides these. PER BOARD, because an OTA payload is an
 # app-partition image: a board handed another's writes a valid image that
 # cannot boot.
-_GH = "https://github.com/moybyte-org/moybyte/releases/download"
+_RELEASES = "https://os.moybyte.com/releases"
 DEFAULT_CHANNEL_RELEASES = {
-    "stable": _GH + "/firmware-latest",
-    "unstable": _GH + "/firmware-beta",
+    "stable": _RELEASES + "/firmware-latest",
+    "unstable": _RELEASES + "/firmware-beta",
 }
 
 
@@ -144,7 +145,7 @@ def default_manifest_url(channel, board=None):
 # -- manifest signing (the anti-MITM measure) --------------------------------
 #
 # The updater's TLS verifies no certificate (MOY_HTTPC_SIGNED,
-# native/moy_net/moy_ota.h), so anyone who can answer for github.com on the
+# native/moy_net/moy_ota.h), so anyone who can answer for os.moybyte.com on the
 # kid's network can serve any bytes they like, and the manifest's sha256 cannot
 # help when the same attacker writes the manifest. So a manifest from the BAKED
 # urls must carry a signature by a key whose public half is here: RSA-2048,

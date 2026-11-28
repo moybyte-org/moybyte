@@ -527,7 +527,7 @@ def test_no_card_entry_means_the_baked_channel_url(board):
 def test_an_unusable_card_file_falls_back_to_the_baked_url(board, bad):
     (board.dir / "ota.json").write_text(bad, encoding="utf-8")
     url, from_card = board.u._manifest_source()
-    assert from_card is False and "github.com" in url
+    assert from_card is False and url == board.mod.default_manifest_url(board.mod.FIRMWARE_CHANNEL)
 
 
 def test_a_card_that_cannot_be_read_at_all_falls_back(board):
@@ -535,7 +535,7 @@ def test_a_card_that_cannot_be_read_at_all_falls_back(board):
     straight off the flasher updatable with no host of the owner's."""
     board.card.fail = OSError(5)
     url, from_card = board.u._manifest_source()
-    assert from_card is False and "github.com" in url
+    assert from_card is False and url == board.mod.default_manifest_url(board.mod.FIRMWARE_CHANNEL)
 
 
 def test_a_board_with_no_channel_of_that_name_has_no_url(board):

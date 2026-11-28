@@ -126,8 +126,9 @@ chip changes.
   sizes before anything is fetched. Those fetches are https, and its image
   carries a CA bundle of its own (`boards/MOYBYTE_C3_ZERO/ca_roots.pem`)
   where the XIAO takes ESP-IDF's common one: the roots the hosts it fetches
-  from chain to (the release's index and assets on GitHub, moybyte-org/carts
-  on GitHub Pages, the site's mirror), with a backup per CA family. An https
+  from chain to (os.moybyte.com, behind Cloudflare: the release's index and
+  files, Get Carts' shelf and the site's mirror; GitHub, where a carts
+  repository's releases are), with a backup per CA family. An https
   host outside those families fails its handshake; its root goes in that
   file. A handshake needs one block for the 16 KB record a server may send
   whole, beside the page's live socket and the WiFi driver's receive
