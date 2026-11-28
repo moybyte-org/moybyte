@@ -520,7 +520,7 @@ Each phase lands alone and keeps coverage.
 
 **The guard for every phase is the test-name map.**
 
-- **The snapshot.** `+tests/glass_map.json` is written once, in P0, by a
+- **The snapshot.** `tests/glass_map.json` is written once, in P0, by a
   script that reads today's suite files with `ast`. It holds every (old
   test id, board) pair, and it is never regenerated.
 - **The targets.** Each phase fills in where each pair went:
@@ -528,7 +528,7 @@ Each phase lands alone and keeps coverage.
   - `host:<node id>`;
   - `dup:<new id>`;
   - `deleted:<why, owner, date>`.
-- **The checks.** `+tests/test_glass_map.py`, a host test, fails when:
+- **The checks.** `tests/test_glass_map.py`, a host test, fails when:
   - a pair has no target;
   - a `host:` node id does not collect;
   - a `glass:` test does not exist;
