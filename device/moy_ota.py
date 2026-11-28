@@ -101,14 +101,14 @@ BOARD_NAMES = {"tdeck": "T-Deck Plus", "p4": "Waveshare P4 7″", "guition_s3": 
 #       (and the version) via a generated `_ota_build` module from MOYBYTE_OTA_CHANNEL, so
 #       the committed default stays "stable" and the channel is a build choice -- clean
 #       across merges, not a per-branch source edit.
-FIRMWARE_VERSION = 21            # v21: the M5Stack CoreS3 SE and Elecrow's 10.1-inch P4 join as consoles; a Zero serves the whole console to a phone and is set up over its cable; every system app runs on the one UI engine; matches are steadier; updates, the flasher and Get Carts come from os.moybyte.com; the C3 Zero's memory no longer drifts
+FIRMWARE_VERSION = 22            # v22: the browser player fits a page that embeds it, and the flasher names the C3 Zero's release
 #   FIRMWARE_NAME -- what a HUMAN calls this release ("0.6"), and the only version anyone
 #       outside the code ever reads: the update screen, the manifest label, the git tag.
 #       Deliberately separate from FIRMWARE_VERSION above, which exists solely so the
 #       device can order two builds with `>` -- it is signed as an int, and betas stamp a
 #       build epoch into it, so it can never carry a dotted name. `make release NAME=0.7`
 #       sets this; MAJOR.MINOR, with a third component only when a release is purely a fix.
-FIRMWARE_NAME = "0.21"
+FIRMWARE_NAME = "0.21.1"
 FIRMWARE_CHANNEL = "stable"
 FIRMWARE_LABEL = None
 try:
