@@ -8,7 +8,8 @@
 #   /          this checkout's tree, the stable site (run it from master's)
 #   /dev/      the dev tree's, DIR (default: _dev in this checkout, made with
 #              `git worktree add` at origin/dev when absent; --pull moves it
-#              to origin/dev first)
+#              to origin/dev first); its flasher names the images under
+#              /firmware/, which holds each release image once
 #   /console/  My consoles and the packs, by this tree's tools/os_site.py
 #              when it has one, else the dev tree's
 #   /_headers  site/_headers: the response headers the site depends on
@@ -116,8 +117,9 @@ cp "${DEV}/firmware/web_runner/browsershot.mjs" "${SHOT}"
 cp "${SHOT_KEEP}" "${SHOT}"
 
 step "the dev site"
+share=(); grep -q -- --share-firmware "${DEV}/site/build.py" && share=(--share-firmware "${OUT}")
 (cd "${STABLE}" && "${PY}" "${DEV}/site/build.py" --channel dev --out "${OUT}/dev" \
-   --firmware "${DEV}/dist/ci-firmware") \
+   --firmware "${DEV}/dist/ci-firmware" "${share[@]}") \
   || { rm -rf "${OUT:?}/dev"; MISSING+=("/dev/ (the dev tree's site/build.py failed)"); }
 
 step "My consoles and the packs"
