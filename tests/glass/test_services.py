@@ -8,7 +8,7 @@ import sys
 import pytest
 
 import glass
-from glass import check, needs, xfail_on
+from glass import check, needs
 from on_glass import (ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture,
                       radio_room)
 
@@ -210,19 +210,22 @@ def a_lua_service_runs_on_a_task_of_its_own(board):
                      strict=True)
 
 
-def a_lua_service_s_timers_run_through_a_vm_stop(board, seconds=3.0):
+def a_lua_service_s_timers_run_through_a_vm_stop(board, title, seconds=3.0):
     """One timer scheduler on glass (native/moy_kernel/moy_evq.h, TIMERS): a
     Lua service's `every` is the kernel's timer, run by the service's own
-    task, so through a VM stop and start (`kstop 1 stop`, as
-    `vm_stops_leave_psram_flat` makes them) it goes on firing with no VM to
+    task, so through a run's VM stop (`vmstop force` and the compiled cart
+    `title`, native/moy_play/moy_play_stop.c) it goes on firing with no VM to
     serve it. Each tick logs its count under the service's pid (the OS log is
     the kernel's): one state counts on, never restarted, and no gap in the
-    ticks is near the stop's length."""
+    ticks is near the stop's length. The service has no cart, so the resume
+    record does not name it and the console after the stop adopts it here.
+    Only a run's stop keeps such a service: a kstop stop or a soft reset ends
+    it (moy_kernel.c), since no console wrote a record of it."""
     import time
     board.pyexec("import scheduler as S, moy_log\n"
                  "SRC = 'n = 0\\nmoybyte.every(100, function() n = n + 1; "
                  "moybyte.log(moybyte.INFO, \"kept \" .. n); "
-                 "if n >= 300 then moybyte.exit(0) end end)\\n'\n"
+                 "if n >= 1200 then moybyte.exit(0) end end)\\n'\n"
                  "ws._kq = moy_log.next()\n"
                  "ws._kp = S.SCHED.start({'id': 't.keep', 'title': 'keep', "
                  "'runtime': 'lua', 'src': SRC, 'permissions': []})\n"
@@ -231,16 +234,26 @@ def a_lua_service_s_timers_run_through_a_vm_stop(board, seconds=3.0):
     seq, pid, h = board.pyval("(ws._kq, ws._kp, ws._kh)", strict=True)
     assert pid is not None and h, (pid, h)
     time.sleep(1.0)
-    at = len(board.lines)
-    board.cmd("kstop 1 stop", wait_for="REMOTE kstop")
-    line, at = _line_since(board, at, "KSTOP ", 60)
-    while line is not None and " down " not in line:
-        line, at = _line_since(board, at, "KSTOP ", 60)
-    assert line is not None, "the VM never stopped"
-    time.sleep(seconds)
-    _desk_back(board)
+    line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
+    assert line is not None and "force" in line, line
+    try:
+        # Written raw and waited for by the stop's own line: the stop can
+        # print in the same burst as the run's echo, which `cmd` reads past.
+        at = len(board.lines)
+        board.ser.write(("run %s\r\n" % title.lower()).encode())
+        board.ser.flush()
+        line, at = _line_since(board, at, "STOP 1/1 down", 60)
+        assert line is not None, "the VM never stopped"
+        assert _said_since(board, at, "STOP running", 60), "the run never started"
+        time.sleep(seconds)
+        at = len(board.lines)
+        board.cmd("end", wait_for="REMOTE end")
+        assert _said_since(board, at, "STOP 1/1 ended", 30), "the run never ended"
+        _desk_back(board)
+    finally:
+        board.cmd("vmstop need", wait_for="REMOTE vmstop")
     ticks = board.pyval(
-        "[(r[1], r[4]) for r in __import__('moy_log').read(%d, 1000) "
+        "[(r[1], r[4]) for r in __import__('moy_log').read(%d, 2000) "
         "if r[3] == %d and r[4].startswith('kept ')]" % (seq, pid), strict=True)
     board.pyexec("import scheduler as S\n"
                  "S.SCHED.adopt(%d, 't.keep', native=%d)\n"
@@ -346,19 +359,24 @@ def a_gpio_lease_loses_no_tap(board, board_dir):
     """The lost-tap test (docs/os_2026-11.md phase 2 step 2) on the stand-in
     GPIO source a lease will adopt (native/moy_input/moy_edge.h), in the real
     C: a free pin of the board's lease row looped back on itself, its level
-    changed 400 times at 2 kHz by an esp_timer while the console's frame
-    collects its heap. A ring that covers the burst reads every edge, levels
-    alternating, each stamped ISR when the pin moved -- stamps a period
-    apart, through the collection -- with nothing lost; a ring of 32 drops
-    the oldest and reads the gap as LOST, the source counting each drop once.
-    Waiting out the drive allocates nothing, and a closed source is gone."""
+    changed at 2 kHz by an esp_timer while the console's frame collects its
+    heap, 400 times or as many as the board's ISR ring holds at most
+    (`EV_ISR_DEPTH_MAX`, board.toml [input] isr_ring_max: 64 on an S3 by
+    default, its internal RAM's). A ring that covers the burst reads every
+    edge, levels alternating, each stamped ISR when the pin moved -- stamps a
+    period apart, through the collection -- with nothing lost; a ring of 32
+    drops the oldest and reads the gap as LOST, the source counting each drop
+    once. Waiting out the drive allocates nothing, and a closed source is
+    gone."""
     pin = lease_pin(board_dir)
+    cap = board.pyval("__import__('moy_input').EV_ISR_DEPTH_MAX", strict=True)
+    edges = min(400, cap)
     board.pyexec(LOST_TAP.replace("PIN", str(pin))
-                 + "ws._lt = (burst(512, 400, 500), burst(32, 400, 500))",
+                 + "ws._lt = (burst(512, %d, 500), burst(32, %d, 500))" % (edges, edges),
                  timeout=60.0, strict=True)
     whole, shallow = board.pyval("ws._lt", strict=True)
     n, lost, drops, prov, internal, name, after, gc_us, lo, hi, alt, pins, alloc = whole
-    assert (n, lost, drops) == (400, 0, 0), whole
+    assert (n, lost, drops) == (edges, 0, 0), whole
     assert (prov, internal, name, after) == (0, True, "gpio%d" % pin, None), whole
     assert alt and pins, whole
     # Stamped when the pin moved, through the collection: no gap past 1500 us.
@@ -367,7 +385,7 @@ def a_gpio_lease_loses_no_tap(board, board_dir):
     assert 0 < lo and hi <= 1500, whole
     assert alloc == 0, whole
     n, lost, drops = shallow[:3]
-    assert (n, lost, drops) == (32, 368, 368), shallow
+    assert (n, lost, drops) == (32, edges - 32, edges - 32), shallow
 
 
 def lease_driver_pins(board_dir):
@@ -513,11 +531,9 @@ def test_a_lua_service_runs_on_a_task_of_its_own(board):
     a_lua_service_runs_on_a_task_of_its_own(board)
 
 
-@needs("console", "lua", "vm_stop")
-@xfail_on("tdeck", "cores3", reason="#351: new on the S3 handhelds, where its "
-          "probe answers OSError EBADF")
-def test_a_lua_service_s_timers_run_through_a_vm_stop(board):
-    a_lua_service_s_timers_run_through_a_vm_stop(board)
+@needs("console", "lua", "vm_stop", "wasm")
+def test_a_lua_service_s_timers_run_through_a_vm_stop(board, wasm_carts):
+    a_lua_service_s_timers_run_through_a_vm_stop(board, wasm_carts["hello"])
 
 
 @needs("console", "lua")
@@ -532,8 +548,6 @@ def test_an_alarm_wakes_the_screen_and_at_logs(board):
 
 @needs("console", "gpio")
 @check("lease")
-@xfail_on("cores3", reason="#351: new on the CoreS3, where its lease counts 64 of "
-          "400 taps")
 def test_a_gpio_lease_loses_no_tap(board):
     a_gpio_lease_loses_no_tap(board, glass.BOARD_DIR.name)
 

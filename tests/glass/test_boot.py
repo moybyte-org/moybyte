@@ -6,7 +6,7 @@ face and the radio at rest."""
 import pytest
 
 import glass
-from glass import needs, check, xfail_on
+from glass import needs, check
 from on_glass import ROOT, _ble, _internal_heap, _sh, rest_holders, station_up
 
 
@@ -253,8 +253,6 @@ def wasm_idle_cost_is_bounded(board, baseline, ble_at_boot):
 # (floors/<id>.py, with how it was measured); a board with none cannot make
 # the check until one is measured on a module-free image.
 @needs("console", "wasm")
-@xfail_on("cores3", reason="#351: no idle baseline measured on this board yet "
-          "(a module-free image, fresh boots: floors/cores3.py)")
 def test_the_wasm_engine_costs_the_idle_desk_at_most_a_constant(board):
     baseline = glass.floor("WASM_IDLE_BASELINE")
     if baseline is None:

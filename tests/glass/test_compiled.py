@@ -24,7 +24,7 @@ import time
 import pytest
 
 import glass
-from glass import needs, xfail_on
+from glass import needs
 from on_glass import (APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _desk_back, _door, _push_folder,
@@ -218,6 +218,15 @@ def _push_one_shot(board, board_dir, local, dest):
 # -- WASI commands in the shell (native/moy_wasm/moy_wasi.h) ---------------------------
 
 
+def _where(board):
+    """The serial session's folder, its HOME and the store the shell names:
+    what a compiled command's files are resolved against (its roots are the
+    store's), for a failure to say."""
+    return "session: %r, carts root %r" % (
+        _sh(board, "pwd; echo $HOME")[1],
+        board.pyval("str(ws.carts_root)", timeout=20))
+
+
 def wasi_commands_run(board, board_dir):
     """WASI commands (native/moy_wasm/moy_wasi.h) through the serial face's
     shell: wasi-sdk's cat and Rust's wasm32-wasip1 hello, each built unchanged
@@ -245,7 +254,7 @@ def wasi_commands_run(board, board_dir):
 
     def runs(line, want):
         got = _sh(board, line, timeout=60)
-        assert got == want, "%s -> %r" % (line, got)
+        assert got == want, "%s -> %r (%s)" % (line, got, _where(board))
 
     runs("cd; mkdir -p Documents; cd Documents; printf 'one\\ntwo\\n' > wasi.txt; wasi.cat/cat wasi.txt", (0, ["one", "two"]))
     runs("wasi.probe/probe args a b | wasi.cat/cat", (0, ["0=probe", "1=args", "2=a", "3=b"]))
@@ -325,7 +334,7 @@ def elf_commands_run(board, board_dir):
 
     def runs(line, want):
         got = _sh(board, line, timeout=60)
-        assert got == want, "%s -> %r" % (line, got)
+        assert got == want, "%s -> %r (%s)" % (line, got, _where(board))
 
     runs("elf.hello/hello on glass", (0, ["hello from a native module on glass"]))
     load = board.pyval("__import__('moy_elf').load()", strict=True)
@@ -2352,15 +2361,11 @@ def test_a_doom_sized_file_is_skipped_when_current_and_sent_when_not(board):
 
 
 @needs("console", "wasm")
-@xfail_on("cores3", reason="#351: new on the CoreS3, where the WASI cat of a "
-          "file it wrote answers 'Capabilities insufficient'")
 def test_wasi_commands_run_in_the_shell(board):
     wasi_commands_run(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf")
-@xfail_on("cores3", reason="#351: new on the CoreS3, where the ELF cat of a "
-          "file it wrote answers 'Permission denied'")
 def test_elf_commands_run_in_the_shell(board):
     elf_commands_run(board, glass.BOARD_DIR)
 
