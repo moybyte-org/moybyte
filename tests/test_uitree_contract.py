@@ -212,6 +212,45 @@ def test_the_table_is_whole():
     assert '"designed"' not in json.dumps(TABLE)
 
 
+def retired_dead_ends(table):
+    """Each retired name whose replacement names what the table has not: a
+    `prop=` no kind it names has (an action's where it names an action; its
+    own kind's, else any, where it names none), a `takes="X"` that is no
+    `takes=` value, a kind "on a KIND" or "a KIND node" names that is none."""
+    kinds = table["kinds"]
+    node = set(table["common_props"]) | set(table["child_props"])
+    action = set(table["action_props"]) | set(table["hook_props"])
+    every = node | action | {p for d in kinds.values() for p in d["props"]}
+    out = []
+    for sec, names in table["retired"].items():
+        for name, why in names.items():
+            own = name.partition("@")[2]
+            named = [w for w in re.findall(r"\w+", why) if w in kinds]
+            scope = {p for k in named for p in kinds[k]["props"]} | node if named else set()
+            if "action" in why or own == "action":
+                scope |= action
+            if not scope:
+                scope = set(kinds[own]["props"]) | node if own in kinds else every
+            for p in re.findall(r"(\w+)=", why):
+                if p not in scope:
+                    out.append("%s %s: %s= is no prop there" % (sec, name, p))
+            for t in re.findall(r'takes="(\w+)"', why):
+                if t not in table["takes"]:
+                    out.append("%s %s: takes=%r is no takes= value" % (sec, name, t))
+            for k in re.findall(r"\bon an? (\w+)|\ban? (\w+) node\b", why):
+                k = "".join(k)
+                if k not in kinds:
+                    out.append("%s %s: %s is no kind" % (sec, name, k))
+    return out
+
+
+def test_a_retired_name_points_at_a_name_the_table_has():
+    assert retired_dead_ends(TABLE) == []
+    dead = json.loads(json.dumps(TABLE))
+    dead["retired"]["props"].update({"lit": "marked= (on a tool)", "below@scroll": "new="})
+    assert retired_dead_ends(dead) == ["props lit: tool is no kind", "props below@scroll: new= is no prop there"]
+
+
 def test_the_python_layer_holds_to_the_table():
     _held("python", python_facts())
 

@@ -659,13 +659,13 @@ static const uit_skind_t UIT_SKINDS[] = {
 // a retired prop (NAME, or NAME@KIND for one kind's) and what replaces it
 static const char *const UIT_SRETIRED[][2] = {
     {"disabled", "when= on the action with off=\"grey\""},
-    {"lit", "marked= (on a tool)"},
+    {"lit", "marked= (on a button)"},
     {"keyname@item", "the action's keys="},
     {"key@action", "keys=[...]"},
     {"does@action", "hint="},
-    {"fixed@split", "weights in sizes"},
-    {"paint@cards", "an image field"},
-    {"below@scroll", "new="},
+    {"fixed@split", "weights in sizes="},
+    {"paint@cards", "an image field and the card's image="},
+    {"below@scroll", "follow="},
     {"ink", "tone="},
     {"tools@app", "a tools node"},
     {"mkind@item", "kind="},
