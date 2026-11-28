@@ -2100,6 +2100,27 @@ def test_a_cart_with_no_module_for_this_chip_runs_on_the_interpreter(tmp_path):
         world.close()
 
 
+def test_a_module_of_a_stale_format_runs_on_the_interpreter(tmp_path):
+    """A module for this chip under a compiled-code format the engine has
+    moved past is named for that format, so this console never finds it:
+    the cart plays on the interpreter, interp_cause "missing", and the stale
+    file stays in the folder."""
+    cart, main = _compiled(tmp_path, chips=())
+    stale = _glue_aot(cart, "esp32s3", "0")
+    with open(stale, "wb") as f:
+        f.write(b"aot")
+    world = _wasm_world("esp32s3")
+    try:
+        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        run = world.mod.WasmRun(ws, make_ns(), None)
+        assert run.interp and run.interp_cause == "missing"
+        opens = [c for c in world.core.calls if c[0] == "wasm_open"]
+        assert len(opens) == 1 and opens[0][1] == main and opens[0][8] is True
+        assert os.path.isfile(stale)
+    finally:
+        world.close()
+
+
 def _browser_world():
     """The browser's engine (native/moy_wasm_web): `moy_wasm` with no
     compiled-module tier, CHIP and FORMAT None."""

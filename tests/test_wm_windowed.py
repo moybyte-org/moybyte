@@ -5154,3 +5154,19 @@ def test_settings_ui_size_row_is_the_zoomed_glass_s(tmp_path):
     ws.look.set_zoom(300)
     assert ws.look.zoom == 200, "only what the page offers"
     assert hasattr(settings_rows, "zoom_set")
+
+
+def test_every_window_buffer_retains_one_frame(tmp_path):
+    """(#113) A window buffer holds its LAST paint, so it advertises
+    RETAINED_FRAMES = 1, never the class default 2 the root's ping-pong
+    describes: inheriting it made a picker drag shift by about twice the real
+    delta and ghost every card (on P4 glass, 2026-07-25)."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    ws.open_settings()
+    ws.home.open_projects()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    bufs = {k: w.buf for k, w in ws.wm.windows.items() if w.buf is not None}
+    assert {"settings", "projects"} <= set(bufs), sorted(bufs)
+    assert {k: b.RETAINED_FRAMES for k, b in bufs.items()} == dict.fromkeys(bufs, 1)
