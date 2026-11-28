@@ -213,6 +213,7 @@ def bench(tmp_path, monkeypatch):
     monkeypatch.setenv("MOYBYTE_LOCK_DIR", str(tmp_path / "locks"))
     monkeypatch.setenv("MOYBYTE_TIMINGS", str(tmp_path / "timings.csv"))
     monkeypatch.setenv("MOYBYTE_PERF_DIR", str(tmp_path / "perf"))
+    monkeypatch.setenv("MOYBYTE_JUNIT_DIR", str(tmp_path / "junit"))
     image = tmp_path / "image.bin"
     image.write_bytes(b"\0")
     monkeypatch.setattr(board_pass, "image_path", lambda d: str(image))
@@ -491,6 +492,16 @@ def test_headroom_is_the_last_one_the_build_printed(tmp_path):
                    "-- 1536000 bytes headroom (1500 KB)\n")
     assert board_pass.headroom_of(str(log)) == "1500 KB"
     assert board_pass.headroom_of(str(tmp_path / "none.log")) == "-"
+
+
+def test_each_suite_s_junit_is_kept_by_board_and_a_k_run_is_marked(bench):
+    run_pass(bench, FakeSteps(), "tdeck", "p4", "--no-perf")
+    run_pass(bench, FakeSteps(), "tdeck", "--no-perf", "-k", "ok")
+    kept = {b: sorted(os.listdir(bench / "junit" / b)) for b in ("tdeck", "p4")}
+    assert len(kept["tdeck"]) == 2 and len(kept["p4"]) == 1, kept
+    assert [n.endswith("_k.xml") for n in kept["tdeck"]].count(True) == 1
+    xml = bench / "junit" / "p4" / kept["p4"][0]
+    assert board_pass.junit_counts(str(xml))[0] == 3
 
 
 def test_junit_counts_errors_as_failures(tmp_path):

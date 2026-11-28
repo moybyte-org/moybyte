@@ -22,8 +22,10 @@ passed/skipped/failed counts, where its time went (the build's wait for the
 configure lock, build, flash, boot to the desk, suite, the board's total) and the
 failing tests by name. Under the table, each board's perf block, then the
 pass's wall time; every time is also appended to the machine's timing log
-(tools/timings.py, tool `pass`). Every step's full output goes to a log file
-under one directory, whose path is printed.
+(tools/timings.py, tool `pass`), and each suite's junit XML, its per-test
+times, is kept in `~/.cache/moybyte/junit/<board>/` (MOYBYTE_JUNIT_DIR
+overrides). Every step's full output goes to a log file under one directory,
+whose path is printed.
 
 THE PERF STAGE runs after each board's suite unless `--no-perf` says not to
 (tools/perf_pass.py: the desk idle, the heap, a window drag on a windowed
@@ -318,6 +320,29 @@ def headroom_of(log):
     return "%d KB" % (int(hits[-1]) // 1024) if hits else "-"
 
 
+def junit_dir():
+    return os.environ.get("MOYBYTE_JUNIT_DIR") or os.path.join(
+        os.path.expanduser("~"), ".cache", "moybyte", "junit")
+
+
+def keep_junit(name, xml, partial=False, when=None):
+    """Copy a suite's junit XML into the machine's history,
+    `<junit dir>/<board>/<date>_<checkout>_<rev>[_k].xml`, so per-test times
+    outlive the pass's log directory (docs/testing_2026-12.md, P0). A run
+    filtered by `-k` is marked `_k`. Returns the copy's path, or None."""
+    if not os.path.isfile(xml):
+        return None
+    checkout, rev = timings.checkout_and_rev()
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(when))
+    d = os.path.join(junit_dir(), name)
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, "%s_%s_%s%s.xml" % (stamp, checkout, rev,
+                                            "_k" if partial else ""))
+    with open(xml, "rb") as src, open(out, "wb") as dst:
+        dst.write(src.read())
+    return out
+
+
 def junit_counts(path):
     """(passed, skipped, failed, [failing test names]) from pytest's junit
     XML, or None when there is none (the run never got that far)."""
@@ -448,6 +473,7 @@ def _run_board(row, a, ctx):
     else:
         zero_suite(row, a, ctx, cmd, path, env)
     row.times["suite"] = time.monotonic() - t
+    keep_junit(name, xml, partial=bool(a.k))
     got = junit_counts(xml)
     if got is None:
         stop("suite did not run", path)
