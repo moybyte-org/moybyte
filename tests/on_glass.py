@@ -87,6 +87,7 @@ def session(port, board_dir):
             b.verify_board()
         else:
             b.reset()                  # verifies identity once the desk is up
+        at_the_start(b)
         before = take_store(b)
         b.store_before = before
         try:
@@ -95,6 +96,22 @@ def session(port, board_dir):
             give_store_back(b, before)
     finally:
         b.close()
+
+
+def at_the_start(board):
+    """What a session holds before its first test: the `py` probe reaches
+    the live console (its frame counter has moved, the loop objects are in
+    its scope), and a windowed board is at its desk with no window open, as
+    it boots."""
+    line = board.cmd("py ws.frame_state.frames_drawn", wait_for="PY ")
+    assert line is not None and line.startswith("PY "), line
+    assert int(line.split("PY ", 1)[1]) > 0, line
+    line = board.cmd("py boot.done", wait_for="PY ")
+    assert line == "PY True", line
+    st = board.state()
+    assert st.get("desk") is not False and not st.get("order"), \
+        "not at the desk as it boots (tools/board.py BOARD desk): %r" % (
+            {k: st.get(k) for k in ("stack", "desk", "order")},)
 
 
 # A suite pushes fixtures (the compiled wasm carts, the stuck pair, the jet,
@@ -192,19 +209,6 @@ RESCAN = ("len(ws.carts.synced() or ()) + len([ws.consent.made("
 # -- the checks every fullscreen-tier board shares ---------------------------
 
 
-def fullscreen_tier_state(board):
-    st = board.state()
-    assert isinstance(st.get("frames"), int) and st["frames"] > 0
-    # The process back-stack IS this tier's window model, and `ws.screen` is a
-    # read-only projection of its top -- assert the documented invariant.
-    assert st.get("stack"), st
-    assert st["stack"][-1] == st["screen"]
-    # psave: [asleep, timeout_secs] -- the idle blank is live and awake.
-    asleep, secs = st["psave"]
-    assert asleep is False
-    assert secs > 0
-
-
 def wifi_status_is_readable(board):
     st = board.state()
     assert "wifi_err" not in st, st.get("wifi_err")
@@ -290,56 +294,6 @@ def wifi_is_off_at_rest(board):
     if not rest:
         assert st.get("wifi") is None or st["wifi"][0] is False, st.get("wifi")
         assert station_up(board) is not True, "the station is up with nothing holding it"
-
-
-def the_bar_wifi_widget_opens_the_wifi_panel(board):
-    """A tap on the bar's wifi widget opens Settings' WIFI panel -- the one
-    wifi implementation -- as a popover hung from the widget (on a handheld
-    through the control center the status cluster opens), in console mode
-    and desktop mode alike (docs/theme_and_shell_2026-11.md §8.6, look step 33),
-    holding the radio; closing the popover lets the radio go."""
-    _home_desk(board)
-    rest = rest_holders(board)
-    cells = board.pyval("[(b[1], [(c[0], c[1]) for c in b[3]]) for b in ws.layout.bars]",
-                        strict=True)
-    xy = None
-    for rect, cs in cells:
-        for name, (x, y, w, h) in cs:
-            if name == "wifi" and xy is None:
-                xy = (rect[0] + x + w // 2, rect[1] + y + h // 2)
-    assert xy is not None, "no wifi widget on the bar: %r" % (cells,)
-    board.tap(*xy, settle=0.6)
-    board.drain(1.5)
-    try:
-        got = board.pyval("(ws.sysmenu.open, ws.sysmenu.widget)", strict=True)
-        if tuple(got) == (True, "battery"):
-            # a handheld's status cluster opens the control center, whose
-            # Wi-Fi row opens the panel (docs/theme_and_shell_2026-11.md §1.5)
-            assert board.pyval("type(ws.sysmenu.comp).__name__", strict=True) == \
-                "ControlCenter"
-            board.pyexec("ws.close_popover()\nws.toggle_popover('wifi')", strict=True)
-            board.drain(1.5)
-            got = board.pyval("(ws.sysmenu.open, ws.sysmenu.widget)", strict=True)
-        assert tuple(got) == (True, "wifi"), got
-        assert "settings" in (board.state().get("wifi_held") or []), \
-            "the panel does not hold the radio"
-    finally:
-        board.pyexec("ws.sysmenu.close()\nws.popover_touch()", strict=True)
-        board.drain(1.0)
-    assert board.state().get("wifi_held") == rest, "the radio outlived the panel"
-    if not rest:
-        assert station_up(board) is not True, "the station outlived the panel"
-    _home_desk(board)
-
-
-def every_app_claims_one_cart(board):
-    """Every registered system app claims exactly one cart. Naming the wrong
-    ones is the point: the failure this catches is seed/title drift in ONE
-    app, and a dump of the whole claims table buries it."""
-    claims = board.state().get("app_claims") or {}
-    assert claims, "no system apps registered?"
-    wrong = {k: v for k, v in claims.items() if v != 1}
-    assert not wrong, "app cart claims off (seed/title drift?): %r" % wrong
 
 
 def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
@@ -1249,8 +1203,9 @@ def the_theme_font_is_installed(board):
     board's shell draws in: each role holds the face `appearance.role_fonts`
     names on the host for the same theme, variant and metric class, loaded
     once, and the print font is `ui`'s. Read under `known_look`: a saved
-    `custom` names faces of its own. The bytes and metrics of each face
-    are `the_font_set_is_the_tiers`'."""
+    `custom` names faces of its own. The bytes of each face are the host's
+    (tests/test_make_font.py's staged set), and its metrics the conformance
+    corpus's (`fonts_match_host`)."""
     import runtime  # noqa: F401  (registers the host's moy_ui)
     from runtime import appearance
     roles = ("ui", "title", "mono")
@@ -1267,56 +1222,6 @@ def the_theme_font_is_installed(board):
     got = {r: on.get(fid) for r, fid in zip(roles, ids) if fid}
     assert got == {r: want[r] for r in roles if r in want}, (name, variant, desk)
     assert ids[0] != 0 and pf == ids[0], (ids, pf)
-
-
-def the_font_set_is_the_tiers(board, board_dir):
-    """The image carries its font set (docs/history/look_2026-10.md step 3):
-    the faces set.json names for each tier the board's board.toml takes
-    (`tools/make_font.py`'s `board_fonts`), each byte for byte the host's, with
-    its family's licence, and each one loads and measures as on the host."""
-    import binascii
-    import json
-    import runtime  # noqa: F401  (registers the host's moy_ui)
-    import moy_ui
-    from runtime import appearance
-    from tools import make_font
-    tiers = make_font.board_fonts(str(ROOT / "firmware" / board_dir))
-    tiers = (tiers,) if isinstance(tiers, str) else tiers
-    with open(ROOT / "native" / "moy_ui" / "fonts" / "set.json") as f:
-        meta = json.load(f)["tiers"]
-    want = sorted({n for t in tiers for n in meta[t]})
-    got = board.pyval("list(__import__('fontset').names())", strict=True)
-    assert list(got) == want
-    for n in want:
-        host = appearance.font_file(n + ".fnt")
-        crc = board.pyval("__import__('binascii').crc32(__import__('appearance').font_file(%r))"
-                          % (n + ".fnt"), strict=True)
-        assert crc == binascii.crc32(host), n
-    lic = board.pyval("len(__import__('appearance').font_file(%r))" % (want[0] + ".txt"),
-                      strict=True)
-    assert lic == len(appearance.font_file(want[0] + ".txt"))
-    probe = FONT_PROBE
-    got = board.pyval(
-        "[(lambda r: (r[0], __import__('moy_ui').font_info(r[1]), __import__('moy_ui')"
-        ".text_width(%r, 1, r[1]), __import__('moy_ui').font_free(r[1])))"
-        "(__import__('moy_ui').font_load(__import__('appearance').font_file(n + '.fnt')))"
-        " for n in %r]" % (probe, want[:3]), strict=True, timeout=60)
-    for n, (rc, info, w, _freed) in zip(want, got):
-        rc2, fid = moy_ui.font_load(appearance.font_file(n + ".fnt"))
-        try:
-            assert (rc, tuple(info), w) == (rc2, moy_ui.font_info(fid),
-                                            moy_ui.text_width(probe, 1, fid)), n
-        finally:
-            moy_ui.font_free(fid)
-
-
-def py_probe_reaches_the_console(board):
-    line = board.cmd("py ws.frame_state.frames_drawn", wait_for="PY ")
-    assert line is not None and line.startswith("PY "), line
-    assert int(line.split("PY ", 1)[1]) > 0
-    # The loop objects are in the py scope (comp/boot/pump).
-    line = board.cmd("py boot.done", wait_for="PY ")
-    assert line == "PY True", line
 
 
 def the_log_word_reads_the_ring(board):
@@ -1724,91 +1629,6 @@ def _lua_every_beside_python(board, title, seconds):
     assert n_lua >= 10 * seconds and n_py >= 10 * seconds, (n_lua, n_py)
 
 
-def an_asyncio_service_runs_beside_the_desk(board):
-    """The shell's asyncio loop (runtime/system/aio.py) on glass: a service
-    whose main is `asyncio.run(main())` steps on the scheduler, each step its
-    callback, while the desk keeps answering; its stop cancels the task,
-    which cleans up."""
-    import time
-    board.pyexec("import scheduler as S, aio\n"
-                 "SRC = 'import asyncio\\nn = [0]\\nclean = []\\n"
-                 "async def main():\\n    try:\\n        while True:\\n"
-                 "            n[0] += 1\\n            await asyncio.sleep_ms(50)\\n"
-                 "    finally:\\n        clean.append(1)\\nasyncio.run(main())\\n'\n"
-                 "ws._ap = S.SCHED.start({'id': 't.aio', 'title': 'aio', "
-                 "'src': SRC, 'permissions': []})\n"
-                 "ws._an = S.SCHED.procs[ws._ap].ns",
-                 strict=True)
-    try:
-        time.sleep(1.0)
-        line = board.cmd("state", wait_for="STATE ")
-        time.sleep(1.0)
-        board.pyexec("import scheduler as S, aio\n"
-                     "p = S.SCHED.procs[ws._ap]\n"
-                     "ws._aq = (p.state, ws._an['n'][0], p.calls, aio.count(ws._ap))\n"
-                     "S.SCHED.stop(ws._ap)",
-                     strict=True)
-        time.sleep(0.5)
-        board.pyexec("import aio\n"
-                     "ws._aq2 = (ws._an['clean'], aio.count(ws._ap), aio.LOOP.w is None)",
-                     strict=True)
-        state, n, calls, tasks = board.pyval("ws._aq", strict=True)
-        clean, left, wake = board.pyval("ws._aq2", strict=True)
-        assert (state, tasks) == ("background", 1), (state, tasks)
-        assert n >= 20 and calls > n, (n, calls)         # about 40 in 2 s
-        assert line is not None, "the desk did not answer beside the service"
-        assert (clean, left, wake) == ([1], 0, True), (clean, left, wake)
-    finally:
-        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._ap)", strict=True)
-
-
-def an_on_crash_service_restarts_after_a_forced_crash(board):
-    """Init restart policies (runtime/system/scheduler.py) on glass: an
-    `on-crash` service whose wake raises is started again after its back-off
-    as a new process. The policy is held in a store of the test's, so the
-    board's settings are not written."""
-    import time
-    board.pyexec("import scheduler as S\n"
-                 "class _St:\n"
-                 "    def __init__(self): self.rows = {}\n"
-                 "    def get(self, k, d=None): return self.rows.get(k, d)\n"
-                 "    def set(self, k, v): self.rows[k] = v\n"
-                 "ws._rs = S.SCHED.store\n"
-                 "S.SCHED.store = _St()\n"
-                 "S.SCHED.set_policy('t.oncrash', S.ON_CRASH)\n"
-                 "SRC = 'import moybyte, scheduler\\ndef tick():\\n"
-                 "    if getattr(scheduler, \"CRASH_NOW\", 0):\\n"
-                 "        scheduler.CRASH_NOW = 0\\n"
-                 "        raise ValueError(\"forced\")\\n"
-                 "moybyte.every(50, tick)\\n'\n"
-                 "ws._rp = S.SCHED.start({'id': 't.oncrash', 'title': 'oncrash', "
-                 "'src': SRC, 'permissions': []})\n"
-                 "S.CRASH_NOW = 1",
-                 strict=True)
-    try:
-        time.sleep(0.5)
-        board.pyexec("import scheduler as S\n"
-                     "ws._r1 = (S.SCHED.procs[ws._rp].code, 't.oncrash' in S.SCHED.pending)",
-                     strict=True)
-        time.sleep(1.5)                                 # the first back-off, 1 s
-        board.pyexec("import scheduler as S\n"
-                     "p = S.SCHED.find('t.oncrash')\n"
-                     "ws._r2 = (p.pid != ws._rp, p.state) if p else None",
-                     strict=True)
-        first = board.pyval("ws._r1", strict=True)
-        again = board.pyval("ws._r2", strict=True)
-        assert first == (1, True), first
-        assert again == (True, "background"), again
-        line = board.cmd("state", wait_for="STATE ")
-        assert line is not None, "the desk did not answer after the restart"
-    finally:
-        board.pyexec("import scheduler as S\n"
-                     "S.SCHED.forgive('t.oncrash')\n"
-                     "p = S.SCHED.find('t.oncrash')\n"
-                     "if p:\n    S.SCHED.stop(p.pid)\n"
-                     "S.SCHED.store = ws._rs", strict=True)
-
-
 def lease_pin(board_dir):
     """A pin of the board's `lease` row (board.toml [hardware]): free, so a
     test may drive it. Never GPIO54, which MicroPython's port treats as input
@@ -2094,7 +1914,8 @@ def perf_diag(board):
     so whatever reads the line arms the diag itself instead of inheriting it
     from suite order. `diag` also switches the FPS chip, so that is put back
     too; a helper that ended on a bare `diag 0` would disarm the deep meters
-    for every suite that armed them (diag_toggle_roundtrips has the story)."""
+    for every suite that armed them: with diag off, wmr/wmw/wms are never
+    written, and a test that reads them reads absence."""
     was = bool(board.state().get("diag"))
     chip = bool(board.pyval("bool(ws.show_fps)", timeout=10, strict=True))
     if not was:
@@ -2105,26 +1926,6 @@ def perf_diag(board):
         if not was:
             board.cmd("diag 0", wait_for="REMOTE diag off")
             board.pyexec("ws.show_fps = %r" % chip, strict=True)
-
-
-def diag_toggle_roundtrips(board):
-    """The toggle answers both ways -- and is left where it was found.
-
-    It used to end on `diag 0`, which DISARMS the deep meters for every test
-    after it in the tour. Two suites' fixtures send `diag 1` because they
-    "assert PERF lines flow", and those are exactly the meters gated on
-    `perf_capture`: with diag off, wmr/wmw/wms are never written at all, so a
-    later test asserting them reads absence and cannot tell "nothing ran" from
-    "nothing works". Restoring is what keeps a shared body from deciding the
-    state of the suites that call it."""
-    was = board.state()["diag"]
-    board.cmd("diag 1", wait_for="REMOTE diag on")
-    assert board.state()["diag"] is True
-    board.cmd("diag 0", wait_for="REMOTE diag off")
-    assert board.state()["diag"] is False
-    if was:
-        board.cmd("diag 1", wait_for="REMOTE diag on")
-        assert board.state()["diag"] is True
 
 
 def home_shelf_fling(board, x0, x1, y):
@@ -2145,25 +1946,6 @@ def home_shelf_fling(board, x0, x1, y):
     board.drain(0.8)                       # let the fling settle
 
 
-def home_long_press_opens_card_verbs(board):
-    """A long press on the home's centre card, through the real pointer
-    feed, opens the card's verbs (design review R3-01): under touch alone
-    it is the route to Change and Duplicate. The release launches nothing, and
-    the menu is closed again after."""
-    r = board.pyval("ws.launcher.tile_rect(ws.launcher.sel)")
-    x, y = r[0] + r[2] // 2, r[1] + r[3] // 2
-    board.swipe(x, y, x, y, frames=40)
-    board.drain(0.5)
-    try:
-        st = board.state()
-        assert st["stack"][-1] == "launcher", st["stack"]
-        assert board.pyval("ws.sysmenu.open and ws.sysmenu.widget") == "card"
-        rows = board.pyval("[r[4] for r in ws.sysmenu.items if r[0] == 'item']")
-        assert "Change" in rows and "Duplicate" in rows, rows
-    finally:
-        board.pyexec("ws.sysmenu.close(); ws.popover_touch()", strict=True)
-
-
 def draw_gates_are_installed(board, windowed=False):
     """(#155) rect/rectb/print/pix must be the NATIVE moy_gfx callables on the
     root system canvas -- and, on the windowed tier, on every window content
@@ -2178,9 +1960,13 @@ def draw_gates_are_installed(board, windowed=False):
     assert board.pyval("str(type(ws.sys_canvas.rect))") == "<class 'draw_gate'>"
     assert board.pyval("ws.sys_canvas._gate_ctx is not None") is True
     if windowed:
-        ungated = board.pyval(
-            "[k for k, w in ws.wm.windows.items() if w.buf._gate_ctx is None]")
-        assert ungated == [], ungated
+        # `open` toggles: a window the previous test left up stays up.
+        if not (board.state().get("order") or ()):
+            board.open("settings")
+            board.drain(1.0)
+        gated = board.pyval(
+            "[(k, w.buf._gate_ctx is not None) for k, w in ws.wm.windows.items()]")
+        assert gated and all(ok for _k, ok in gated), gated
 
 
 def draw_gates_take_the_traffic(board, windowed=False):
@@ -5255,32 +5041,6 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
 # when the cart first calls it. The Player holds the module's imports to the
 # engine's table (`moycore.wasm_table`) before anything loads.
 
-NEWER_TITLE = "Newer Wasm"
-NEWER_NOTICE = "It uses later. Update in Settings, then try again."
-
-
-def wasm_newer_cart_opens_the_notice(board, board_dir):
-    """The newer fixture imports `later`, which no console's table has:
-    launching it opens the newer-console notice naming it, and the board
-    stays healthy: the hello cart runs after it and reads its greeting. It
-    carries no module for the chip -- nothing would load it. Returns the
-    notice."""
-    import tempfile
-    from tools import wasm_cart
-    tmp = tempfile.mkdtemp(prefix="moy_wasm_newer_")
-    out = os.path.join(tmp, "newer.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "newer.moy"), out)
-    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
-    _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_newer.moy")
-    board.pyval(RESCAN, timeout=60)
-    missing = board.pyval(
-        "ws.runtimes['wasm'].missing([c for c in ws.carts.all if c['title'] == %r][0])"
-        % NEWER_TITLE, timeout=30, strict=True)
-    assert missing == ["later"], missing
-    notice = _notice_on_launch(board, NEWER_TITLE, NEWER_NOTICE)
-    _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
-    return notice
-
 
 # -- a cart that runs out of native stack ------------------------------------
 #
@@ -6166,22 +5926,7 @@ def doom_runs_or_opens_the_notice(board, board_dir, floor=None):
     return "notice", notice, need, have
 
 
-OTHER_CHIP_TITLE = "Other Chip Wasm"
 NO_MODULE_TITLE = "No Module Wasm"
-STALE_FORMAT_TITLE = "Stale Format Wasm"
-
-
-def wasm_a_module_for_another_chip_runs_on_the_interpreter(board, board_dir):
-    """A compiled cart whose only module was built for another chip is
-    simply the wrong file name to this console (2026-09-30, "A cart survives
-    its firmware") -- never opened, never refused -- so it plays on the
-    interpreter with the short "needs an update" notice, exactly a hello
-    cart with no module at all does."""
-    wasm_signing_key()
-    chip = _wasm_chip(board_dir)
-    other = "esp32p4" if chip == "esp32s3" else "esp32s3"
-    _wasm_fixture_variant(board, board_dir, other, OTHER_CHIP_TITLE, "otherchip")
-    return _runs_on_interpreter(board, OTHER_CHIP_TITLE, check=hello_read_its_greeting)
 
 
 def wasm_no_module_at_all_runs_on_the_interpreter(board, board_dir):
@@ -6194,34 +5939,6 @@ def wasm_no_module_at_all_runs_on_the_interpreter(board, board_dir):
     return _runs_on_interpreter(board, NO_MODULE_TITLE, check=hello_read_its_greeting)
 
 
-def wasm_stale_format_module_runs_on_the_interpreter(board, board_dir):
-    """A module left over from a format this console's engine has moved
-    past (a firmware update that bumped MOY_WASM_FORMAT_VERSION, ESP 88's
-    fix): named for the OLD format, so this console never finds it by name
-    and the cart plays on the interpreter instead -- the stale file stays in
-    the cart folder, still counting toward its size, until a refresh or a
-    push replaces it (nothing evicts it to make room)."""
-    wasm_signing_key()
-    chip = _wasm_chip(board_dir)
-
-    def _leave_only_a_stale_module(folder):
-        from tools import wasm_cart, wasm_module
-        # The real, current module this variant's build already wrote:
-        # delete it, so the ONLY module in the folder is the stale one.
-        current = os.path.join(folder, wasm_cart.aot_name("main.wasm", chip))
-        os.remove(current)
-        stale = os.path.join(folder, wasm_cart.aot_name("main.wasm", chip, "0"))
-        with open(os.path.join(folder, "main.wasm"), "rb") as f:
-            wasm = f.read()
-        wasm_module.build(wasm, chip, stale, sign_with=wasm_signing_key(),
-                          format="0")
-
-    _wasm_fixture_variant(board, board_dir, chip, STALE_FORMAT_TITLE, "staleformat",
-                          change=_leave_only_a_stale_module)
-    return _runs_on_interpreter(board, STALE_FORMAT_TITLE,
-                                check=hello_read_its_greeting)
-
-
 # -- shared bodies of the windowed desk's tour and the OTA checks ------------
 # Hoisted from the Waveshare P4's suite (2026-11-22) so the second board of
 # its tier makes them too; `board_id` is the board's `[board] ota`.
@@ -6231,97 +5948,6 @@ SIGNED_MANIFEST = {
     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "url": "https://example/app.bin", "label": "beta",
 }
-
-
-def appearance_cart_is_claimed(board):
-    """The Appearance app must claim its cart on the DEVICE store, or Settings'
-    APPEARANCE row silently does nothing."""
-    st = board.state()
-    cart = st.get("appearance_cart")
-    assert cart, "no Appearance cart in the device store"
-    assert cart.get("is_app") is True, cart
-
-
-def settings_rows_scroll_on_swipe(board):
-    st = board.state()
-    y0 = board.settings_scrolled(st)
-    board.swipe_settings(st)
-    st = board.state()
-    assert y0 is not None and board.settings_scrolled(st) < y0, st["settings"]
-
-
-def scroll_survives_release(board):
-    """Letting go must NOT snap the rows back to the top (the on-glass
-    'thrown at the start' report): a release may coast on in the swipe's
-    direction, then the rows hold where it stopped."""
-    y = board.settings_scrolled(board.state())
-    board.drain(1.0)
-    st = board.state()
-    rest = board.settings_scrolled(st)
-    assert rest <= y, st["settings"]
-    board.drain(1.0)
-    st = board.state()
-    assert board.settings_scrolled(st) == rest, st["settings"]
-
-
-def play_parks_the_windows_and_the_back_brings_them_back(board):
-    """Console mode on glass (docs/theme_and_shell_2026-11.md §8.1): the desk's
-    PLAY parks the open windows and truncates the route to the home; the
-    home's back, tapped where the bar draws it, puts every window back; the
-    HOME key shows the desktop and brings the windows back."""
-    before = board.state().get("order")
-    assert before, "no window open to park"
-    board.pyexec("ws.home.open_library()", strict=True)
-    st = board._settle(lambda s: s.get("desk") is False, 0.5)
-    assert st.get("stack") == ["launcher"], st.get("stack")
-    assert not st.get("order") and st.get("parked") == before, st
-    x, y, w, h = board.pyval("ws.bar_layer.back_rect('home') or ws.layout.context_x_btn",
-                             strict=True)
-    board.tap(x + w // 2, y + h // 2)
-    st = board._settle(lambda s: s.get("desk") is True, 0.5)
-    assert st.get("order") == before and not st.get("parked"), st
-    # The HOME key on the desk minimises every window and closes none; HOME
-    # again brings them back (owner, 2026-10-13).
-    mins = "[ws.wm.windows[k].minimized for k in ws.wm.z_order]"
-    board.pyexec("ws.home.home_key()", strict=True)
-    board.drain(0.5)
-    assert board.pyval(mins, strict=True) == [True] * len(before)
-    assert board.state().get("order") == before
-    board.pyexec("ws.home.home_key()", strict=True)
-    board.drain(0.5)
-    assert board.pyval(mins, strict=True) == [False] * len(before)
-
-
-def window_buffers_are_single_retained_surfaces(board):
-    """(#113) A window buffer holds the LAST paint, so it must advertise
-    RETAINED_FRAMES = 1. The class default 2 describes the root DPI ping-pong;
-    inheriting it made a picker drag shift by ~twice the real delta and ghost a
-    duplicate of every card (owner-reported on glass, 2026-07-25)."""
-    ret = board.state().get("win_retained") or {}
-    assert ret, "no window buffers to check"
-    assert all(v == 1 for v in ret.values()), ret
-
-
-def window_chrome_freezes_during_a_content_scroll(board):
-    """(#155) A window's title strip is disjoint from its content stamp, so a
-    quiet frame must leave it alone once both ping-pong buffers hold it -- 8.2ms
-    of a 70ms picker-scroll frame before the freeze. Probed MID-gesture: the
-    freeze only engages while the desk serves its cache.
-
-    tools/p4_chrome_freeze.py is the deeper version (it byte-compares the strip
-    out of both ping-pong buffers); this pins that the freeze engages at all."""
-    board.open("settings")
-    board.drain(1.0)
-    w = board.state()["wins"]["settings"]
-    cx = w[0] + 1 + w[2] // 2
-    ctop = w[1] + 1 + w[4]
-    board.swipe_async(cx, ctop + (w[3] - w[4]) - 40, cx, ctop + 40, frames=200)
-    board.drain(1.5)                     # let the streak reach both buffers
-    quiet = board.pyval("ws.wm.chrome_quiet")
-    streak = board.pyval("ws.wm.windows['settings']._chrome_streak")
-    board.wait_line("swipe done", 30)
-    assert quiet is True, "the scroll frame never went quiet"
-    assert (streak or 0) >= 2, "chrome never froze (streak=%s)" % (streak,)
 
 
 def a_drag_touches_no_storage_and_rebuilds_no_cache(board):

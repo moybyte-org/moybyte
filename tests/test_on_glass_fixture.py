@@ -39,7 +39,10 @@ class _FakeBoard:
     def __init__(self, port, board_dir=None, attach_only=True,
                  expect_board="tdeck", state_reply="STATE {}",
                  reset_is_damage=False, store=("celeste.moy", "doom.moy"),
-                 marked=()):
+                 marked=(), at_rest=None, py=None):
+        self.at_rest = {} if at_rest is None else at_rest
+        self.py = {"py ws.frame_state.frames_drawn": "PY 5",
+                   "py boot.done": "PY True"} if py is None else py
         self.store = list(store)
         self.marked = set(marked)
         self.deleted = []
@@ -56,7 +59,13 @@ class _FakeBoard:
 
     def cmd(self, text, **kw):
         self.calls.append(("cmd", text))
+        if text in self.py:
+            return self.py[text]
         return self._state_reply if text == "state" else "REMOTE"
+
+    def state(self):
+        self.calls.append(("state",))
+        return dict(self.at_rest)
 
     def reset(self):
         if self._reset_is_damage:
@@ -122,7 +131,7 @@ def test_an_attach_only_board_is_probed_in_order_and_never_reset(monkeypatch):
         pass
     assert b is made[0]
     assert _no_shelf(b.calls) == [("drain", 0.8), ("cmd", "state"),
-                                  ("verify_board",), ("close",)]
+                                  ("verify_board",), ("cmd", "py ws.frame_state.frames_drawn"), ("cmd", "py boot.done"), ("state",), ("close",)]
     assert b.board_dir == TDECK, "the suite's own board.toml is what was read"
 
 
@@ -157,7 +166,7 @@ def test_the_reset_capable_board_is_reset_and_never_probed_for_state(monkeypatch
     with on_glass.session("/dev/ttyACM3", board_dir=P4) as b:
         b.cmd("diag 1")                     # what the P4 suite does with it
     assert b is made[0]
-    assert _no_shelf(b.calls) == [("reset",), ("verify_board",),
+    assert _no_shelf(b.calls) == [("reset",), ("verify_board",), ("cmd", "py ws.frame_state.frames_drawn"), ("cmd", "py boot.done"), ("state",),
                                   ("cmd", "diag 1"), ("close",)]
 
 
@@ -175,6 +184,26 @@ def test_a_silent_attach_only_board_raises_and_still_closes(monkeypatch):
     assert "/dev/ttyACM1" in str(exc.value)
     assert "it does not reset" in str(exc.value)
     assert made[0].calls[-1] == ("close",), "the port leaked on a silent board"
+
+
+@pytest.mark.parametrize("kw, says", [
+    ({"py": {}}, "REMOTE"),
+    ({"py": {"py ws.frame_state.frames_drawn": "PY 0", "py boot.done": "PY True"}}, "PY 0"),
+    ({"py": {"py ws.frame_state.frames_drawn": "PY 5", "py boot.done": "PY False"}},
+     "PY False"),
+    ({"at_rest": {"desk": False}}, "not at the desk"),
+    ({"at_rest": {"desk": True, "order": ["settings"]}}, "not at the desk"),
+])
+def test_a_session_starts_only_on_a_live_console_at_its_desk(monkeypatch, kw, says):
+    """The `py` probe reaches the live console, whose frames have moved, and
+    a windowed board is at its desk with no window open, before any test;
+    a board that is not says so and the port is closed."""
+    made = _install(monkeypatch, attach_only=False, expect_board="p4", **kw)
+    with pytest.raises(AssertionError) as exc:
+        with on_glass.session("/dev/ttyACM3", board_dir=P4):
+            raise RuntimeError("a session began on a console not at its start")
+    assert says in str(exc.value)
+    assert made[0].calls[-1] == ("close",)
 
 
 def test_a_failure_inside_the_suite_still_closes_the_port(monkeypatch):

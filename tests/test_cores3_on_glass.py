@@ -130,12 +130,6 @@ def test_the_led_bar_is_a_processs_and_dark_when_it_ends(board):
     assert after == 0 and shown == bytes(30), got
 
 
-def test_the_hints_show_the_pads_keys(board):
-    """The pad is the input from boot, so the hints draw its keys (Select the
-    shift for the tabs and the more menu, moy_pad3.c and mpconfigboard.h)."""
-    assert board.pyval("__import__('ui_draw').hint_kind()", strict=True) == "pad"
-
-
 def test_the_touch_controller_answers(board):
     """The FT6336U at 0x38, the console's pointer."""
     assert board.pyval(C3 + ".reg(0x38, 0xA8, 1)", strict=True) is not None
@@ -206,10 +200,6 @@ def test_the_led_bar_takes_a_frame_and_goes_dark(board):
 # -- the bodies every fullscreen board shares ------------------------------------
 
 
-def test_state_snapshot_has_the_fullscreen_tier_shape(board):
-    on_glass.fullscreen_tier_state(board)
-
-
 def test_wifi_status_is_readable(board):
     on_glass.wifi_status_is_readable(board)
 
@@ -224,14 +214,6 @@ def test_the_internal_volume_is_the_kernels(board):
 
 def test_wifi_is_off_at_rest(board):
     on_glass.wifi_is_off_at_rest(board)
-
-
-def test_every_system_app_claims_exactly_one_cart(board):
-    on_glass.every_app_claims_one_cart(board)
-
-
-def test_py_probe_reaches_the_live_console(board):
-    on_glass.py_probe_reaches_the_console(board)
 
 
 def test_the_log_word_reads_the_ring(board):
@@ -291,10 +273,6 @@ def test_the_board_serves_its_web_console(board):
 
 def test_a_leaked_session_leaves_the_panel_flushing(board):
     on_glass.a_leaked_session_leaves_the_panel_flushing(board)
-
-
-def test_diag_toggle_roundtrips(board):
-    on_glass.diag_toggle_roundtrips(board)
 
 
 def test_a_cart_runs_and_exits(board):

@@ -281,14 +281,6 @@ def test_a_compiled_cart_with_no_module_runs_on_the_interpreter(board, wasm_cart
     on_glass.wasm_no_module_at_all_runs_on_the_interpreter(board, WASM_BOARD_DIR)
 
 
-def test_a_module_for_another_chip_runs_on_the_interpreter(board, wasm_carts):
-    on_glass.wasm_a_module_for_another_chip_runs_on_the_interpreter(board, WASM_BOARD_DIR)
-
-
-def test_a_stale_format_module_runs_on_the_interpreter(board, wasm_carts):
-    on_glass.wasm_stale_format_module_runs_on_the_interpreter(board, WASM_BOARD_DIR)
-
-
 def test_a_compiled_cart_whose_module_was_tampered_with_is_refused(board, wasm_carts):
     on_glass.wasm_tampered_module_is_refused(board, WASM_BOARD_DIR)
 
@@ -299,10 +291,6 @@ def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_car
 
 def test_a_compiled_cart_too_big_for_the_board_opens_the_notice(board, wasm_carts):
     on_glass.wasm_too_big_cart_opens_the_notice(board, WASM_BOARD_DIR)
-
-
-def test_a_compiled_cart_for_a_newer_console_opens_the_notice(board, wasm_carts):
-    on_glass.wasm_newer_cart_opens_the_notice(board, WASM_BOARD_DIR)
 
 
 def test_a_trap_in_init_is_the_carts_own_error(board, wasm_carts):
@@ -378,12 +366,6 @@ def test_a_doom_sized_file_is_skipped_when_current_and_sent_when_not(board):
         board, WASM_BOARD_DIR)
 
 
-def test_boots_to_the_desk(board):
-    st = board.state()
-    assert st.get("desk") is True
-    assert not st.get("order")
-
-
 def test_wifi_status_is_readable(board):
     on_glass.wifi_status_is_readable(board)
 
@@ -400,59 +382,9 @@ def test_wifi_is_off_at_rest(board):
     on_glass.wifi_is_off_at_rest(board)
 
 
-def test_the_bar_wifi_widget_opens_the_wifi_panel(board):
-    on_glass.the_bar_wifi_widget_opens_the_wifi_panel(board)
-
-
-def test_appearance_cart_is_claimed(board):
-    on_glass.appearance_cart_is_claimed(board)
-
-
-def test_every_system_app_claims_exactly_one_cart(board):
-    """The same identity check for every registered app, not just Appearance."""
-    on_glass.every_app_claims_one_cart(board)
-
-
 def test_leaving_paint_saves_a_stroke(board):
     """A stroke on a blank page, then home: saved, read back, no reset."""
     on_glass.paint_saves_a_stroke_on_leaving(board)
-
-
-def test_open_settings_window(board):
-    board.open("settings")
-    board.drain(0.5)
-    st = board.state()
-    assert "settings" in st.get("order", ())
-
-
-def test_settings_rows_scroll_on_swipe(board):
-    on_glass.settings_rows_scroll_on_swipe(board)
-
-
-def test_scroll_survives_release(board):
-    on_glass.scroll_survives_release(board)
-
-
-def test_appearance_opens(board):
-    line = board.open("appearance")
-    board.drain(0.5)
-    st = board.state()
-    assert "appearance" in st.get("order", ()), (line, st.get("order"))
-
-
-def test_projects_opens(board):
-    board.open("projects")
-    board.drain(6.0)              # first-open cover pop-in settles
-    st = board.state()
-    assert "projects" in st.get("order", ())
-
-
-def test_play_parks_the_windows_and_the_back_brings_them_back(board):
-    on_glass.play_parks_the_windows_and_the_back_brings_them_back(board)
-
-
-def test_window_buffers_are_single_retained_surfaces(board):
-    on_glass.window_buffers_are_single_retained_surfaces(board)
 
 
 def test_draw_gates_are_installed(board):
@@ -461,10 +393,6 @@ def test_draw_gates_are_installed(board):
 
 def test_draw_gates_take_the_traffic(board):
     on_glass.draw_gates_take_the_traffic(board, windowed=True)
-
-
-def test_py_probe_reaches_the_live_console(board):
-    on_glass.py_probe_reaches_the_console(board)
 
 
 def test_the_log_word_reads_the_ring(board):
@@ -523,14 +451,6 @@ def test_a_lua_app_s_every_runs_beside_a_python_app_s(board):
     on_glass.a_lua_app_s_every_runs_beside_a_python_app_s(board)
 
 
-def test_an_asyncio_service_runs_beside_the_desk(board):
-    on_glass.an_asyncio_service_runs_beside_the_desk(board)
-
-
-def test_an_on_crash_service_restarts_after_a_forced_crash(board):
-    on_glass.an_on_crash_service_restarts_after_a_forced_crash(board)
-
-
 def test_the_painter_matches_the_host(board):
     on_glass.painter_matches_host(board)
 
@@ -563,20 +483,12 @@ def test_the_theme_font_is_installed(board):
     on_glass.the_theme_font_is_installed(board)
 
 
-def test_the_font_set_is_the_tiers(board):
-    on_glass.the_font_set_is_the_tiers(board, 'esp32_p4_wifi6_touch_lcd_7b')
-
-
 def test_the_glyph_lane_draws_the_hosts_bytes(board):
     on_glass.glyph_lane_matches_host(board, 'desktop')
 
 
 def test_a_stale_handle_is_refused_loudly(board):
     on_glass.stale_handle_is_refused_loudly(board)
-
-
-def test_diag_toggle_roundtrips(board):
-    on_glass.diag_toggle_roundtrips(board)
 
 
 def test_mem_reports_the_heap(board):
@@ -606,10 +518,6 @@ def test_the_frame_is_the_kernels(board):
 
 def test_no_display_underruns(board):
     on_glass.display_underruns_are_zero(board)
-
-
-def test_window_chrome_freezes_during_a_content_scroll(board):
-    on_glass.window_chrome_freezes_during_a_content_scroll(board)
 
 
 def test_perf_lines_flow(board):

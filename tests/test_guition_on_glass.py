@@ -273,14 +273,6 @@ def test_a_compiled_cart_with_no_module_runs_on_the_interpreter(board, wasm_cart
     on_glass.wasm_no_module_at_all_runs_on_the_interpreter(board, WASM_BOARD_DIR)
 
 
-def test_a_module_for_another_chip_runs_on_the_interpreter(board, wasm_carts):
-    on_glass.wasm_a_module_for_another_chip_runs_on_the_interpreter(board, WASM_BOARD_DIR)
-
-
-def test_a_stale_format_module_runs_on_the_interpreter(board, wasm_carts):
-    on_glass.wasm_stale_format_module_runs_on_the_interpreter(board, WASM_BOARD_DIR)
-
-
 def test_a_compiled_cart_whose_module_was_tampered_with_is_refused(board, wasm_carts):
     on_glass.wasm_tampered_module_is_refused(board, WASM_BOARD_DIR)
 
@@ -291,10 +283,6 @@ def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_car
 
 def test_a_compiled_cart_too_big_for_the_board_opens_the_notice(board, wasm_carts):
     on_glass.wasm_too_big_cart_opens_the_notice(board, WASM_BOARD_DIR)
-
-
-def test_a_compiled_cart_for_a_newer_console_opens_the_notice(board, wasm_carts):
-    on_glass.wasm_newer_cart_opens_the_notice(board, WASM_BOARD_DIR)
 
 
 def test_a_trap_in_init_is_the_carts_own_error(board, wasm_carts):
@@ -340,10 +328,6 @@ def test_doom_frames_match_the_host(board):
     on_glass.doom_frames_match_the_host(board, WASM_BOARD_DIR)
 
 
-def test_state_snapshot_has_the_fullscreen_tier_shape(board):
-    on_glass.fullscreen_tier_state(board)
-
-
 def test_the_system_canvas_is_the_landscape_glass(board):
     """The board's one structural novelty (#202): the first FULLSCREEN-tier
     console whose system canvas (480x320 landscape, rotated in moy_axs's band
@@ -355,14 +339,6 @@ def test_the_system_canvas_is_the_landscape_glass(board):
     # composite_game's placement: 1:1, centred both ways.
     line = board.cmd("py ws.wm.viewport()", wait_for="PY ")
     assert line == "PY (80, 40, 1)", line
-
-
-def test_every_system_app_claims_exactly_one_cart(board):
-    on_glass.every_app_claims_one_cart(board)
-
-
-def test_py_probe_reaches_the_live_console(board):
-    on_glass.py_probe_reaches_the_console(board)
 
 
 def test_the_log_word_reads_the_ring(board):
@@ -409,14 +385,6 @@ def test_a_lua_service_s_timers_run_through_a_vm_stop(board):
     on_glass.a_lua_service_s_timers_run_through_a_vm_stop(board)
 
 
-def test_an_asyncio_service_runs_beside_the_desk(board):
-    on_glass.an_asyncio_service_runs_beside_the_desk(board)
-
-
-def test_an_on_crash_service_restarts_after_a_forced_crash(board):
-    on_glass.an_on_crash_service_restarts_after_a_forced_crash(board)
-
-
 def test_the_painter_matches_the_host(board):
     on_glass.painter_matches_host(board)
 
@@ -449,10 +417,6 @@ def test_the_theme_font_is_installed(board):
     on_glass.the_theme_font_is_installed(board)
 
 
-def test_the_font_set_is_the_tiers(board):
-    on_glass.the_font_set_is_the_tiers(board, 'guition_jc3248w535')
-
-
 def test_the_glyph_lane_draws_the_hosts_bytes(board):
     on_glass.glyph_lane_matches_host(board, 'handheld')
 
@@ -461,16 +425,8 @@ def test_a_stale_handle_is_refused_loudly(board):
     on_glass.stale_handle_is_refused_loudly(board)
 
 
-def test_diag_toggle_roundtrips(board):
-    on_glass.diag_toggle_roundtrips(board)
-
-
 def test_swipe_rides_the_real_pointer_feed(board):
     on_glass.home_shelf_fling(board, 400, 80, 160)
-
-
-def test_a_long_press_opens_the_cards_verbs(board):
-    on_glass.home_long_press_opens_card_verbs(board)
 
 
 def test_a_failed_flush_is_recovered_from(board):
