@@ -64,6 +64,11 @@ typedef struct {
     char *keys;                 // the connection's authorized keys, or NULL
     size_t keys_n;
     int set_up;
+    // the session globals a second connection takes (THE TAKEOVER'S PAIR),
+    // and the two pairs' sessions as moy_ssh_globals made them
+    struct sshsession *spare_ses;
+    struct serversession *spare_svr;
+    struct sshsession *kept[2];
 } moy_state_t;
 
 static moy_state_t *g;
@@ -163,11 +168,16 @@ int moy_ssh_globals(void) {
     g->lfd = g->next.fd = -1;
     moy_ssh_g_ses = moy_ssh_calloc(1, sizeof(struct sshsession));
     moy_ssh_g_svr_ses = moy_ssh_calloc(1, sizeof(struct serversession));
+    g->spare_ses = moy_ssh_calloc(1, sizeof(struct sshsession));
+    g->spare_svr = moy_ssh_calloc(1, sizeof(struct serversession));
+    g->kept[0] = moy_ssh_g_ses;
+    g->kept[1] = g->spare_ses;
     moy_ssh_g_opts = moy_ssh_calloc(1, sizeof(runopts));
     moy_ssh_g_svr_opts = moy_ssh_calloc(1, sizeof(svr_runopts));
     moy_ssh_g_ciphers = moy_ssh_calloc(TAB_SIZE, sizeof(struct ltc_cipher_descriptor));
     moy_ssh_g_hashes = moy_ssh_calloc(TAB_SIZE, sizeof(struct ltc_hash_descriptor));
-    return moy_ssh_algos() == 0 && g && moy_ssh_g_ses && moy_ssh_g_svr_ses && moy_ssh_g_opts && moy_ssh_g_svr_opts
+    return moy_ssh_algos() == 0 && g && moy_ssh_g_ses && moy_ssh_g_svr_ses && g->spare_ses
+           && g->spare_svr && moy_ssh_g_opts && moy_ssh_g_svr_opts
            && moy_ssh_g_ciphers && moy_ssh_g_hashes ? 0 : -1;
 }
 
@@ -559,14 +569,34 @@ static void as_next(int on) {
     }
 }
 
+// THE TAKEOVER'S PAIR: a second connection's session globals are the spare
+// pair moy_ssh_globals makes beside the served session's, and a takeover
+// retires the served pair to the spare. Both pairs are made with the
+// server's own state and kept: a pair made for the second connection came
+// from wherever the session's work left the heap and outlived it as the
+// globals, cutting a no-PSRAM board's free run for good (the C3's heap
+// trace, 2026-11-28).
+static void spare_take(next_t *n) {
+    n->sess = g->spare_ses;
+    n->svr = g->spare_svr;
+    g->spare_ses = NULL;
+    g->spare_svr = NULL;
+    memset(n->sess, 0, sizeof *n->sess);
+    memset(n->svr, 0, sizeof *n->svr);
+}
+
+static void spare_give(struct sshsession *sess, struct serversession *svr) {
+    g->spare_ses = sess;
+    g->spare_svr = svr;
+}
+
 // The second connection gone (its session's cleanup ran, or never began).
 static void next_end(void) {
     next_t *n = &g->next;
     m_malloc_free_epoch(3u - g->epoch, 1);
     close(n->fd);
     n->fd = -1;
-    moy_ssh_free(n->sess);
-    moy_ssh_free(n->svr);
+    spare_give(n->sess, n->svr);
     n->sess = NULL;
     n->svr = NULL;
     s_stats.ended++;
@@ -605,9 +635,8 @@ static void next_begin(void) {
         return;
     }
     moy_tty_hop(conf_here, &c);
-    n->sess = moy_ssh_calloc(1, sizeof(struct sshsession));
-    n->svr = moy_ssh_calloc(1, sizeof(struct serversession));
-    if (c.hash[0] == 0 || n->sess == NULL || n->svr == NULL) {
+    spare_take(n);
+    if (c.hash[0] == 0) {
         moy_ssh_free(c.keys);
         n->fd = fd;
         next_end();
@@ -747,8 +776,7 @@ int moy_ssh_serve_one(int lfd, int wait_ms) {
         if (nx->fd < 0) {
             break;
         }
-        moy_ssh_free(moy_ssh_g_ses);
-        moy_ssh_free(moy_ssh_g_svr_ses);
+        spare_give(moy_ssh_g_ses, moy_ssh_g_svr_ses);
         moy_ssh_g_ses = nx->sess;
         moy_ssh_g_svr_ses = nx->svr;
         nx->sess = NULL;
@@ -773,6 +801,7 @@ void moy_ssh_stats(moy_ssh_stats_t *out) {
         memset(out, 0, sizeof *out);
     } else {
         *out = s_stats;
+        out->pair = moy_ssh_g_ses == g->kept[0] ? 0 : moy_ssh_g_ses == g->kept[1] ? 1 : -1;
     }
     moy_tty_stats_t t;
     moy_tty_stats(&t);

@@ -742,6 +742,31 @@ def test_the_session_that_took_over_is_taken_over_in_turn(harness):
                 p.kill()
 
 
+def test_a_takeover_serves_on_the_session_globals_made_at_start(harness):
+    """THE TAKEOVER'S PAIR (native/moy_ssh/moy_ssh.c): a second sign-in runs
+    on the spare pair of session globals the server made at its start, and
+    the pair it retires becomes the spare, so after each takeover the served
+    globals are one of the two kept pairs, never a pair made mid-session (on
+    a board without PSRAM that pair cut the free heap for good)."""
+    seen = set()
+    for _ in range(2):
+        n = int(settled(harness)["ended"])
+        first = opened(harness)
+        try:
+            r = ssh(harness, PASSWORD, "moy@127.0.0.1", "echo next")
+            assert r.returncode == 0, r.stderr
+            out, _ = first.communicate(timeout=10)
+        finally:
+            if first.poll() is None:
+                first.kill()
+        assert TAKEN in out, out
+        ended(harness, n + 2)
+        assert ssh(harness, PASSWORD, "moy@127.0.0.1", "true").returncode == 0
+        ended(harness, n + 3)
+        seen.add(settled(harness)["pair"])
+    assert seen == {"0", "1"}, seen
+
+
 BUSY = b"the terminal is open in a browser; close it there and try again"
 
 

@@ -2919,17 +2919,15 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
 
 
 # How far a stretch's largest internal block may fall in the suite's trace.
-# What is not a leak moves it (measured on the C3, 2026-11-28; free flat
-# within 1 KB all the while): a board's first session of a kind after a boot
-# leaves it a granule or two lower for good, and that session may come at
-# any test of a stretch (the first SSH session, 8 KB: 81920 to 73728 on a
-# fresh board; the first pages, 4-12 KB), and a look right after a test finds
-# the control blocks of the connections it closed, which lwIP keeps for 2 MSL
-# (10 s on the C3), splitting it by another 4 KB (69632 at once, 73728 12 s
-# later). The stretch that takes the suite's first SSH session fell 8, 12 and
-# 16 KB across three passes (2026-11-27/28), every other stretch 4 KB at
-# most: the band is the worst of them and one more granule of those blocks.
-# A leak keeps memory, which the free figure holds to SOAK_FREE_BAND.
+# Nothing the board keeps is made mid-session (the C3 README's No PSRAM
+# paragraph), so the block falls only by what a look right after a test
+# finds still live where the test's work left the run: the control blocks
+# of the connections it closed, which lwIP keeps for 2 MSL (10 s on the C3),
+# and a sign-in's PAKE worker, ended 10 s after its last. One such block can
+# halve the run for those seconds (a heap walk after the second-SSH test,
+# 2026-11-28), which the drift's best of three looks carries; across two
+# suite runs that day no stretch fell past 6 KB. A leak keeps memory, which
+# the free figure holds to SOAK_FREE_BAND.
 SUITE_LARGEST_BAND = 20 * 1024
 
 
