@@ -206,8 +206,10 @@ def _wm_meters_measured(board, win):
     # leaves the projects window stacked over it, so the swipe landed on it and
     # settings never moved. Oscillating also returns the window to where it
     # started, so nothing has to be put back.
+    # 80 frames: two of its 40-frame swings, several PERF samples (one each
+    # ~2 s) at a P4's drag rate.
     n0 = len(board.lines)
-    started = board.cmd("drag 160", wait_for="REMOTE drag ", timeout=15.0)
+    started = board.cmd("drag 80", wait_for="REMOTE drag ", timeout=15.0)
     assert started and "no window open" not in started, \
         "the drag verb declined: %r" % (started,)
     board.drain(6.0)
@@ -217,7 +219,8 @@ def _wm_meters_measured(board, win):
         for name in _WM_METERS:
             if got.get(name) is not None:
                 seen.setdefault(name, got[name])
-    board.wait_line("drag done", 45)
+    if not any("drag done" in ln for ln in board.lines[n0:]):
+        board.wait_line("drag done", 45)
     board.drain(0.5)
 
     missing = [n for n in _WM_METERS if n not in seen]
