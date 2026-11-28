@@ -67,7 +67,11 @@ Every Dropbear allocation is PSRAM and counted (`moy_ssh_stats`). Dropbear's
 large globals (`ses`, `svr_ses`, `opts`, `svr_opts`), libtomcrypt's
 descriptor tables and the algorithm lists (which a session writes) are PSRAM
 too, taken at the first `start` (`moy_ssh_globals`): each global's name is
-the object a pointer points at (`port/moy_ssh_port.h`). The run keeps one
+the object a pointer points at (`port/moy_ssh_port.h`). A second pair of
+`ses` and `svr_ses` is taken with them, the one a connection signing in
+beside a session runs on; a takeover retires the served pair to the spare
+(`moy_ssh.c`, THE TAKEOVER'S PAIR), so no session's globals are made
+mid-session. The run keeps one
 pointer of internal SRAM, the server's state one more. A session's shell and
 its arena are the face's (`native/moy_tty/README.md`, Memory); `stats()`'s
 `arena_peak` reports it.
