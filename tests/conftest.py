@@ -293,6 +293,9 @@ def _memory_bounded():
 
 def pytest_configure(config):
     config.addinivalue_line(
+        "markers", "serial: the test needs the wall clock to itself; `make test`, "
+        "tools/preflight.sh and CI run the serial tests alone after the rest")
+    config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
 

@@ -52,7 +52,7 @@ def test_preflight_fails_without_docker_rather_than_running_natively(tmp_path):
 
 def test_preflights_host_suite_steps_run_in_the_container():
     text = (ROOT / "tools" / "preflight.sh").read_text()
-    for name in ("suite (redraw excluded)", "redraw suite, alone",
+    for name in ("suite (serial excluded)", "serial suite, alone",
                  "desktop MicroPython with the native usermods",
                  "tests that name a changed document"):
         line = re.search(r'step "%s"(?:[^\n]*\\\n)*[^\n]*' % re.escape(name), text).group(0)
