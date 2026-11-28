@@ -4,7 +4,7 @@
 #   Engine._r_text_editor  the text editor's options and its document's view
 #   text_view              a text view drawn on its packed options (text_options)
 #   lent_place             a lent row's cells placed
-#   Page                   a page on the Editor's kinds hosted by a surface on today's verbs
+#   Page                   a page on the Editor's kinds a console surface hosts in its own frame
 #   page                   that page on the C engine
 #   BarZone                the page's row lent to the shell's bar (lend="bar")
 #   BarZone.draw_zone      the lent row drawn into the bar's zone

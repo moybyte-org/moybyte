@@ -143,10 +143,10 @@ def test_two_engines_over_one_module_each_hold_their_own_state():
 
 
 def test_the_display_kinds_draw_and_letters_and_arrows_fire_their_actions(tmp_path):
-    """§7.2's kinds draw through the toolkit (a face, word wrap, a divider, a
+    """The display kinds draw through the toolkit (a face, word wrap, a divider, a
     note, a lines view, a count, a grid's pads); a letter in `keys=` fires its
     action, and an arrow whose role an action answers fires it, focus staying
-    where it is (§13)."""
+    where it is (docs/app_api_v1.md §4)."""
     import uitree_kinds as K
     cls = K.layer()
     seen = {}
@@ -167,7 +167,7 @@ def test_the_display_kinds_draw_and_letters_and_arrows_fire_their_actions(tmp_pa
 
 
 def test_a_lines_view_that_follows_opens_at_its_foot_and_scrolls_a_new_line_in(tmp_path):
-    """§7.2 text_view follow=True: the first frame already shows the last
+    """text_view follow=True: the first frame already shows the last
     line (the view is aimed before it draws), and a line that arrives moves
     the view by one line, the rest of it unchanged (its thumb, at the right
     edge, moves along its track)."""
@@ -208,7 +208,7 @@ def _split(tmp_path, config, script=("f:2",)):
 
 
 def test_a_canvas_that_is_a_splits_cell_draws_into_that_cell(tmp_path):
-    """§7 split: each kid is a cell; a canvas there is handed its cell's
+    """split: each kid is a cell; a canvas there is handed its cell's
     rect, not a row stacked at the page's top."""
     K, fs, _eng = _split(tmp_path, "tdeck_320x240_fs1_dark")
     x, y, w, h = K.DRAWN[-1]

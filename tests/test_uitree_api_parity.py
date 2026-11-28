@@ -230,7 +230,7 @@ def test_compiled_a_canvas_takes_the_keys_while_it_holds_focus():
 
 
 @pytest.mark.parametrize("kind, name, src, says", [
-    ("canvas", "text", "True", "no prop 'text'"),           # a name the spec only designs
+    ("canvas", "text", "True", "no prop 'text'"),           # a name only designed, never built
     ("rule", "label", "x", "no prop 'label'"),              # a head name on a kind whose head it is not
     ("canvas", "caption", "x", "no prop 'caption'"),
 ])

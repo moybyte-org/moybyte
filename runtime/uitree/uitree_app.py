@@ -7,14 +7,14 @@
 #   App                   a registered app whose screen is a build
 #   env                   what the host handed the engine running this handler
 #   app_layer             the class a manifest names, made from a build
-#   Page                  a build hosted by a surface still drawn with today's verbs
+#   Page                  a build a console surface hosts in its own frame
 #   hosted_page           a hosted page on the C engine
 """The UI tree engine's Python half and the app protocol over it: `Engine`
 is what the C engine (`uitree_c.CEngine`) runs in Python -- the state, a
 handler's run and commit, the page's open and close, the roles and the
 edges. `App` is a registered app whose screen is a build (`app_layer` makes
-the class a manifest names); `Page` is a build hosted by a surface still
-drawn with today's verbs. Both are made on the C engine."""
+the class a manifest names); `Page` is a build a console surface hosts in
+its own frame. Both are made on the C engine."""
 
 import moy_ui as _C
 import ui_font as _ui_font
@@ -345,7 +345,7 @@ class Engine(S.Builder):
     # -- input --------------------------------------------------------------
 
     def _arrow_roles(self, i):
-        """An arrow whose role an action answers (§13.1: left, right, up,
+        """An arrow whose role an action answers (docs/app_api_v1.md §4: left, right, up,
         down) fires that action on its press and on each repeat while the
         action is on, and the toolkit never sees it: the app owns the
         arrow, focus stays. While the action is off the arrow moves focus;
@@ -526,7 +526,7 @@ def env():
 def app_layer(id, title, build, engine=None):
     """The AppLayer class of an app whose screen is `build` (the module's
     root page): what its manifest's `entry` names. Its title is the
-    module's `ui.app(...)` declaration's (§19.1), else `title`. `engine=` is
+    module's `ui.app(...)` declaration's, else `title`. `engine=` is
     the replay when the build uses the Editor's kinds
     (`uitree_editor.Engine`)."""
     if not callable(build):
@@ -551,7 +551,7 @@ def app_layer(id, title, build, engine=None):
 
 
 class Page(Engine):
-    """A `uitree` page hosted by a surface still drawn with today's verbs
+    """A `uitree` page a console surface hosts in its own frame
     (the bridge): the surface begins the frame on its own host and routes
     the keys to it; `paint` draws the page into its content rect."""
 
@@ -572,7 +572,7 @@ def _engine_class(page, editor=False):
 
 
 def hosted_page(build, host, damage, files=None, close=None, gen=False, env=None):
-    """A `uitree` page hosted by a surface still drawn with today's verbs
+    """A `uitree` page a console surface hosts in its own frame
     (`Page`), on the C engine."""
     return _engine_class(True)(build, host, damage, files=files, close=close, gen=gen, env=env)
 

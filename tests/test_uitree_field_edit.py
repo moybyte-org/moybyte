@@ -1,4 +1,4 @@
-"""A field's edit and its two words (docs/app_api_v1.md §7.3, owner
+"""A field's edit and its two words (docs/app_api_v1.md §4, owner
 2026-11-24): a focused field is a stop until Enter, A, a tap or a click
 opens its edit; `edit="open"` opens it as focus comes onto the field and keeps
 it open past Enter (a page that exists for typing), and `keys="number"` names the on-screen

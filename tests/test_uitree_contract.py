@@ -1,6 +1,6 @@
 """Both UI tree layers against one table: `native/moy_uitree/contract.json`
 (every error code, node kind and prop, `takes=` value, role, retired name, app
-field and verb of the UI API spec, revision 4).
+field and verb of the UI API, docs/app_api_v1.md §3).
 
 Each layer's facts (the codes its source raises, the kinds and props it
 accepts, its `takes=` values and roles) are compared with the table, and every
@@ -190,7 +190,7 @@ def _held(lang, facts):
     gone = sorted(set(known) - set(got))
     assert not new and not gone, (
         "the %s layer moved against the contract table.\nNew (fix the layer, or list it in "
-        "tests/uitree_contract/known.json with the spec's ruling):\n  %s\nGone (drop the line from known.json):\n  %s"
+        "tests/uitree_contract/known.json with why it holds):\n  %s\nGone (drop the line from known.json):\n  %s"
         % (lang, "\n  ".join(new) or "(none)", "\n  ".join(gone) or "(none)"))
 
 
@@ -208,7 +208,7 @@ def test_the_table_is_whole():
             assert p not in TABLE["retired"]["props"], (k, p)
     for k in TABLE["retired"]["kinds"]:
         assert k not in TABLE["kinds"]
-    # every entry is built: a name the spec only designs waits outside the table (it is add-only)
+    # every entry is built: a name only designed waits outside the table (it is add-only)
     assert '"designed"' not in json.dumps(TABLE)
 
 

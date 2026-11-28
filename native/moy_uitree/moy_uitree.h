@@ -28,7 +28,7 @@ enum {
     UIT_E_KIND = -3,        // a kind or prop this engine does not draw
     UIT_E_NOMEM = -4,
     UIT_E_ARG = -5,         // a handle out of range, a value of the wrong type
-    UIT_E_CHECK = -6,       // a mistake the spec names, its code `uit_error_code`
+    UIT_E_CHECK = -6,       // a mistake the contract names, its code `uit_error_code`
     UIT_E_BLOB = -7,        // a compiled page this engine does not read (`uit_load`)
 };
 
@@ -99,7 +99,7 @@ void uit_free(uit_t *e);
 void uit_close(uit_t *e);
 // The last error's text (a refused name, a source and where it stopped).
 const char *uit_error(const uit_t *e);
-// The spec's code of the last error when it was UIT_E_CHECK ("T02"), else "".
+// The contract's code of the last error when it was UIT_E_CHECK ("T02"), else "".
 const char *uit_error_code(const uit_t *e);
 
 // -- the API's prop check: moy_uitree_check.h ----------------------------------

@@ -130,11 +130,11 @@ _LIT_ONLY = {"seg": ("values", "words", "model", "labels"), "text_view": ("name"
 _TYPED = "typed in field "
 _DOC = "#doc"               # a document's model: its state's name and this
 LOWERED = "lowered"         # an engine's root once its page is in the store: the Python tree is gone
-E_CHECK = -6                # UIT_E_CHECK: a mistake the spec names, its code `error_code()`
+E_CHECK = -6                # UIT_E_CHECK: a mistake the contract names, its code `error_code()`
 E_GAP = -3                  # UIT_E_KIND: what this engine does not draw yet
 # The build mode of the engines made after it is set. "direct": the build's
 # calls keep each template's and condition's source and C compiles it at
-# lowering, raising the spec's codes (T01-T05, C01-C02) from its compiler.
+# lowering, raising the contract's codes (T01-T05, C01-C02) from its compiler.
 # "checked": `uitree.Builder` compiles and checks them first, as the
 # host's checker does.
 BUILD = "direct"
@@ -321,7 +321,7 @@ class CEngine(Engine):
         return r
 
     def _fail(self, r, what, where):
-        """A refusal of C's: a mistake the spec names (UIError, its code), or
+        """A refusal of C's: a mistake the contract names (UIError, its code), or
         what this engine does not draw yet (EngineGap)."""
         if r == E_CHECK:
             code = self._x.error_code()
@@ -1435,7 +1435,7 @@ class CEngine(Engine):
 
 
 class CPage(CEngine, Page):
-    """`uitree_app.Page` (a page a surface on today's verbs hosts) with the
+    """`uitree_app.Page` (a page a console surface hosts in its own frame) with the
     frame in C."""
 
     def __init__(self, build, host, damage, files=None, close=None, gen=False, env=None):

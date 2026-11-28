@@ -15,7 +15,7 @@ enum { UIT_VC_ANY = 0, UIT_VC_TEXT, UIT_VC_INT, UIT_VC_BOOL, UIT_VC_LIST, UIT_VC
 #define UIT_VC_APP 0x10
 // NULL where kind `kind` takes prop `prop` with a value of class `vc`
 // (UIT_VC_ANY: not checked) whose text is `word` (NULL: not a text); `prop`
-// "" checks the kind alone. Else the spec's code ("N01" no such kind or prop,
+// "" checks the kind alone. Else the contract's code ("N01" no such kind or prop,
 // a word not the prop's, a value of a class its type does not take, a text
 // that is no template given to an int; "N04" a retired prop; "N09" the
 // shell's own name in an app; "T03" an int prop given another class), with
