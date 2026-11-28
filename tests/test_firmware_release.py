@@ -46,6 +46,7 @@ ENV = {
     "GITHUB_SHA": "abc1234def5678000000000000000000000000ff",
     "GITHUB_REF_NAME": "master",
 }
+LABEL = "0.21.1"
 
 
 @pytest.fixture
@@ -59,6 +60,9 @@ def released(tmp_path, monkeypatch):
             (folder / name).write_bytes(
                 b"IMAGE:" + board["id"].encode() + bytes(range(256)))
         (folder / "decoy.bin").write_bytes(b"\xff" * 32)
+        # The build's stamp (build.sh's ota_build.json), which names its release.
+        (folder / publish.OTA_STAMP).write_text(json.dumps(
+            {"channel": "stable", "version": 21, "label": LABEL, "board": board["id"]}))
 
     release = fake_store(monkeypatch, tmp_path / "bucket") / fetch.RELEASE_TAG
     release.mkdir()
@@ -112,6 +116,25 @@ def test_round_trip_to_the_page_the_browser_reads(released, tmp_path):
         assert entry["size"] == os.path.getsize(str(site / entry["url"]))
     html = open(str(site / "index.html"), encoding="utf-8").read()
     assert ENV["GITHUB_SHA"][:7] in html          # the page names its build
+
+
+def test_every_card_names_its_release_the_c3_with_no_manifest_too(released, tmp_path):
+    """The flasher's picker names each build by its release ("Latest -- 0.21.1"):
+    the OTA manifest's label where the board has one, and source.json's, which
+    the publisher writes from the build's stamp, on the C3, which has none."""
+    out = tmp_path / "ci-firmware"
+    sys.argv = ["fetch_ci_firmware.py", "--out", str(out)]
+    assert fetch.main() == 0
+    assert not (out / "c3_zero" / "manifest.json").exists()
+    assert json.load(open(str(out / "c3_zero" / "source.json")))["label"] == LABEL
+    site = tmp_path / "_site"
+    sys.argv = ["build.py", "--out", str(site), "--no-player", "--firmware", str(out)]
+    build.main()
+    manifest = json.load(open(str(site / "firmware" / "manifest.json")))
+    c3 = next(b for b in manifest["boards"] if b["id"] == "c3_zero")
+    assert [b["version"] for b in c3["builds"]] == [LABEL, LABEL]
+    html = open(str(site / "index.html"), encoding="utf-8").read()
+    assert "Latest &mdash; %s" % LABEL in html
 
 
 def test_a_board_missing_from_the_release_is_left_alone(tmp_path, monkeypatch):

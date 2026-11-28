@@ -74,8 +74,11 @@ canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
 /* Presentation scale: the OS renders at its DESIGN resolution (320x240 /
    1024x600); fit() uses the whole available viewport while the browser keeps
    nearest-neighbour sampling. Desktop users have real keyboard/pointer input,
-   so the touch controls do not consume a permanent 120px-tall band there. */
-canvas{image-rendering:pixelated;background:#000;border:0;
+   so the touch controls do not consume a permanent 120px-tall band there.
+   The canvas takes the keyboard (tabindex, focused at boot) and is the whole
+   console, so it wears no focus ring: Chrome's is a 1px #101010 line around
+   it, which a frame the canvas fills shows along its edges. */
+canvas{image-rendering:pixelated;background:#000;border:0;outline:0;
 width:min(96vw,112vh);height:auto;max-width:100%;touch-action:none;cursor:default}
 /* Control sizes scale with the viewport (min(px, vw)): full desktop-tablet size when the
    width allows, proportionally smaller on narrow phones -- adding the ⌨ button made the
@@ -390,9 +393,10 @@ if(Math.floor(dw/m)>=1024&&Math.floor(dh/m)>=600&&m>best)best=m;}
 pl={n:best,w:Math.floor(dw/best),h:Math.floor(dh/best)};}}
 pl.zoom=z;pl.zooms=[0].concat(offers).join(",");return pl;}
 // The console's boot query: its glass, UI size and the sizes it offers. An
-// address that names its ?size= keeps that glass, fixed, scaled to the room.
+// address that names its ?size= keeps that glass, fixed, scaled to the room,
+// and a ?handheld=1 that names none is the 320x240 console.
 function glassSearch(){var pl=glassPlan(),q=location.search;GLASS.n=pl.n;
-if(/[?&]size=/.test(q))return q;
+if(HANDHELD||/[?&]size=/.test(q))return q;
 return q+(q?"&":"?")+"size="+pl.w+"x"+pl.h+"&zoom="+pl.zoom+"&zooms="+pl.zooms;}
 function glassCheck(){if(!GLASS.live||!WORKER)return;var pl=glassPlan();GLASS.n=pl.n;
 if(pl.w!==W||pl.h!==H||pl.zoom!==GLASS.zoom||pl.zooms!==GLASS.zooms){

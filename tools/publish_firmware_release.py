@@ -36,7 +36,7 @@ and each image carries its own provenance beside it:
       tdeck-moybyte_tdeck_install.bin  <- the website's install: the image,
                                           then a store holding the browser
                                           console (tools/store_image.py)
-      tdeck-source.json          <- commit, run, date for THAT image
+      tdeck-source.json          <- commit, run, date, label for THAT image
       p4-moybyte_p4_install.bin
       p4-source.json
       c3_zero-moybyte_c3_zero.bin  <- the C3's update: its app, carts kept
@@ -264,6 +264,11 @@ def stage(boards, artifacts, workdir):
                        or _git("rev-parse", "--abbrev-ref", "HEAD")),
             "built": now.isoformat().replace("+00:00", "Z"),
         }
+        # The build's human name ("0.21", "beta 2026-11-28 10:25"), which a
+        # board with no OTA manifest (the C3) has nowhere else to carry.
+        label = read_stamp(artifacts, board["id"]).get("label")
+        if label:
+            source["label"] = label
         with open(os.path.join(workdir, "%s-source.json" % board["id"]),
                   "w", encoding="utf-8") as f:
             json.dump(source, f, indent=2, sort_keys=True)

@@ -103,11 +103,11 @@ def _glass_in():
     return ns["glass_in"]
 
 
-def test_the_desk_arrangement_declares_its_glass_to_the_workstation():
+def test_a_glass_of_its_own_declares_itself_to_the_workstation():
     src = (WEB / "web_boot.py").read_text()
     assert "panel_diagonal_in=glass_in(width, height)" in src
     assert "ws.resize_glass(int(w), int(h), glass_in(int(w), int(h)))" in src
-    assert src.count("panel_diagonal_in=") == 1, "only the desk declares a glass"
+    assert src.count("panel_diagonal_in=") == 1, "one Workstation declares the glass"
 
 
 @pytest.mark.parametrize("wh", [(320, 240), (345, 280), (450, 300), (569, 240), (1023, 600),

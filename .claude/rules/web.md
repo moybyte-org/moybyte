@@ -236,7 +236,12 @@ nor those docs will warn you about:
   theme VARIANT of a first run, handed to `console.wire_workstation_core(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
   Settings choice always wins and booting on the scheme saves nothing; `?start=1`
-  skips the play button; `?edit=<cart>&tab=code` opens that cart in the Editor
+  skips the play button; `?demo=1` keeps a storage-less page's "This tab keeps
+  nothing" off the screen on arrival (`pzMode` in `page_tail.js`), leaving it to
+  Settings' Carts row (In this tab only), while a page that stops keeping later
+  still says so; `?handheld=1&size=WxH` is the full-screen tier on that glass,
+  the Guition S3's arrangement (`web_boot.boot`: 480x320 fills a 3:2 frame),
+  never the desk, where `?handheld=1` alone is the 320x240 console; `?edit=<cart>&tab=code` opens that cart in the Editor
   (`web_boot.start_edit`, without the First Steps badge) from whatever the
   browser's store holds, so a visitor's edits are kept, and on the desk as a
   window unless this browser left it full screen; `&play=1` presses its Play,

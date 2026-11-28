@@ -304,8 +304,9 @@ async function load(scenario) {
     }
     // A scenario with no device clicks the desk at 1024x600, the glass every
     // scenario was written for: a page sizes its glass by its room otherwise.
+    // A handheld's is 320x240 unless its query names one.
     let query = scenario.query || "";
-    if (!scenario.device && !/[?&]size=/.test(query)) query += (query.includes("?") ? "&" : "?") + "size=1024x600";
+    if (!scenario.device && !/[?&](size|handheld)=/.test(query)) query += (query.includes("?") ? "&" : "?") + "size=1024x600";
     await cdp("Page.navigate", { url: `${ORIGIN}/${query}` });
     const bootMs = scenario.boot_ms || 6000;
     const bootStatus = await waitLive(bootMs);
