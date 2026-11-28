@@ -29,13 +29,15 @@ on master's copy) asks `tools/nightly.py` whether a dispatched `ci.yml` has
 tested dev's head, and if none has, dispatches `ci.yml` (Python 3.10 and
 3.11) and `web-e2e.yml` on dev: a test signal, read it before a release.
 Every workflow takes a dispatch (`gh workflow run ci.yml --ref dev`). The project site is two pages in one
-deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which reads
-the images and packs out of the bucket) and deployed to Cloudflare Pages
+deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which lists
+the bucket with `cf` and reads the images and packs from
+os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
 (`tools/site_deploy_cf.sh`): master's tree at `/`, dev's at `/dev/`, My
 consoles and the console's packs at `/console/`, moybyte-org/carts' shelf
 at `/carts/`. Publishing takes the `cf` CLI's login (it lists the bucket)
-and wrangler's (`wrangler login` or `CLOUDFLARE_API_TOKEN`: it reads, writes
-and deletes objects), and `MOYBYTE_OTA_SIGNING_KEY` to sign.
+and wrangler's (`wrangler login` or `CLOUDFLARE_API_TOKEN`: it writes and
+deletes objects), and `MOYBYTE_OTA_SIGNING_KEY` to sign; every read of the
+bucket is an HTTPS GET of its public address (`tools/release_store.py`).
 
 **Each rolling release carries, per board, the flashable image, the OTA
 payload and `latest-<board>.json`, and the browser console add-on its image

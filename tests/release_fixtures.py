@@ -22,10 +22,16 @@ class FolderRelease:
                     os.path.getmtime(os.path.join(self.dir, n)))
                 for n in os.listdir(self.dir)}
 
-    def download(self, name, path, when=None):
+    local = None
+
+    def download(self, name, path, when=None, size=None, sha256=None):
         src = os.path.join(self.dir, name)
         if not os.path.exists(src):
             return False
+        with open(src, "rb") as f:
+            wrong = release_store._mismatch(f.read(), size, sha256)
+        if wrong:
+            raise release_store.StoreError("%s/%s %s" % (self.tag, name, wrong))
         shutil.copyfile(src, path)
         if when is not None:
             os.utime(path, (when, when))

@@ -25,8 +25,10 @@
 #              index.html with a 200 for every missing path)
 #
 # The firmware images and the packs come from the rolling releases
-# (firmware-latest, firmware-beta) in the R2 bucket, under the logins
-# tools/release_store.py names, or in wrangler's local one in STATE
+# (firmware-latest, firmware-beta) in the R2 bucket, each folder listed by
+# the cf CLI under its login and its files read from
+# os.moybyte.com/releases/ over HTTPS, eight at once
+# (tools/release_store.py), or from wrangler's local bucket in STATE
 # (--r2-local). Each step that the workflow lets fail
 # (continue-on-error) fails the same way here: a wasm build that breaks
 # leaves its page with a notice in place of its player, a dev site or a
@@ -50,7 +52,7 @@ while [ $# -gt 0 ]; do
     --pull) PULL=1; shift ;;
     --carts) CARTS="$2"; shift 2 ;;
     --r2-local) R2=(--r2-local "$(realpath -m "$2")"); shift 2 ;;
-    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "!! unknown argument: $1" >&2; exit 2 ;;
   esac
 done

@@ -455,3 +455,18 @@ def test_a_beta_board_is_named_beta_in_the_notes(tmp_path, monkeypatch):
             assert board["beta"] in body
         else:
             assert "%s (beta)" % publish.label(board) not in body
+
+
+def test_an_image_its_manifest_does_not_hash_is_refused(released, tmp_path):
+    """The fetch holds an image to the sha256 its board's manifest names,
+    and refuses the release when the bucket's copy is another file."""
+    import hashlib
+    name = "tdeck-%s" % build.downloads(build.BOARDS[0])[0][1]
+    good = hashlib.sha256((released / name).read_bytes()).hexdigest()
+    manifest = released / "latest-tdeck.json"
+    manifest.write_text(json.dumps({"filename": name, "sha256": good}))
+    sys.argv = ["fetch_ci_firmware.py", "--out", str(tmp_path / "ok"), "--board", "tdeck"]
+    assert fetch.main() == 0
+    manifest.write_text(json.dumps({"filename": name, "sha256": "0" * 64}))
+    sys.argv = ["fetch_ci_firmware.py", "--out", str(tmp_path / "bad"), "--board", "tdeck"]
+    assert fetch.main() == 1

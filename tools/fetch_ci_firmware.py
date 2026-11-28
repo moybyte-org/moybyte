@@ -26,7 +26,8 @@ on the site states its own.
     python3 tools/fetch_ci_firmware.py --release firmware-beta --out /tmp/fw
     python3 tools/fetch_ci_firmware.py --r2-local DIR   # wrangler's local bucket
 
-Reading the bucket takes the logins tools/release_store.py names. A board with
+Listing the bucket takes the `cf` login tools/release_store.py names; the files
+are read from os.moybyte.com over HTTPS, eight at once. A board with
 no image is NOT an error -- "nothing published for this board yet" is an
 ordinary outcome the site renders as such.
 """
@@ -61,8 +62,9 @@ def board_dir(out_dir, board):
     return dest
 
 
-def fetch_release(store, board, listed, out_dir):
-    """Take one board's images out of a release. -> source or None.
+def fetch_release(store, boards, listed, out_dir):
+    """Take the boards' images out of a release. -> {board: source} for each
+    board the release holds an image of.
 
     A release folder is flat, so its files are named `<board>-<image>` and
     `<board>-source.json` (tools/publish_firmware_release.py); this puts the
@@ -71,33 +73,56 @@ def fetch_release(store, board, listed, out_dir):
     "beta 2026-08-20 10:25"), which the site's build picker names its options
     with: the manifest's `label`, and source.json's for a board that
     publishes no manifest (the C3).
+
+    The small files come first, all boards' at once, so the images after
+    them are held to the sha256 a manifest names (release_store.fetch_all);
+    every file is held to its listed size.
     """
-    prefix = board + "-"
-    if not [n for n in listed if n.startswith(prefix) and n.endswith(".bin")]:
-        return None
-    dest = board_dir(out_dir, board)
-    source = {}
-    for name in sorted(listed):
-        if name.startswith(prefix):
-            plain = name[len(prefix):]
-        elif name == "latest-%s.json" % board:
-            plain = "manifest.json"
-        else:
+    plans = {}
+    for board in boards:
+        prefix = board + "-"
+        if not [n for n in listed if n.startswith(prefix) and n.endswith(".bin")]:
             continue
-        path = os.path.join(dest, plain)
-        if not store.download(name, path):
-            raise release_store.StoreError("%s is listed and cannot be read" % name)
-        if plain == "source.json":
-            try:
-                with open(path, encoding="utf-8") as f:
-                    source = json.load(f)
-            except ValueError:
-                source = {}
-    files = sorted(n for n in os.listdir(dest) if n.endswith(".bin"))
-    print("%-6s %s (%s, %s) -> %s" %
-          (board, store.tag, (source.get("commit") or "?")[:8],
-           (source.get("built") or "")[:10], ", ".join(files)))
-    return source or {"board": board}
+        dest = board_dir(out_dir, board)
+        files = {}
+        for name in sorted(listed):
+            if name.startswith(prefix):
+                files[name] = os.path.join(dest, name[len(prefix):])
+            elif name == "latest-%s.json" % board:
+                files[name] = os.path.join(dest, "manifest.json")
+        plans[board] = (dest, files)
+
+    paths = {n: p for _d, files in plans.values() for n, p in files.items()}
+
+    def wants(names, sha=None):
+        return [(n, paths[n], None, listed[n][0], (sha or {}).get(n)) for n in names]
+    missing = release_store.fetch_all(store, wants([n for n in paths if n.endswith(".json")]))
+    sha = {}
+    for board, (dest, files) in plans.items():
+        try:
+            with open(os.path.join(dest, "manifest.json"), encoding="utf-8") as f:
+                m = json.load(f)
+            sha[m["filename"]] = m["sha256"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    missing += release_store.fetch_all(
+        store, wants([n for n in paths if not n.endswith(".json")], sha))
+    if missing:
+        raise release_store.StoreError("listed and cannot be read: %s" % ", ".join(missing))
+    got = {}
+    for board, (dest, _files) in plans.items():
+        source = {}
+        try:
+            with open(os.path.join(dest, "source.json"), encoding="utf-8") as f:
+                source = json.load(f)
+        except (OSError, ValueError):
+            source = {}
+        files = sorted(n for n in os.listdir(dest) if n.endswith(".bin"))
+        print("%-6s %s (%s, %s) -> %s" %
+              (board, store.tag, (source.get("commit") or "?")[:8],
+               (source.get("built") or "")[:10], ", ".join(files)))
+        got[board] = source or {"board": board}
+    return got
 
 
 def main():
@@ -122,11 +147,11 @@ def main():
         listed = store.listing()
         if not listed:
             print("nothing in the `%s` release" % args.release)
+        got = fetch_release(store, boards, listed, out)
         for board in boards:
-            if fetch_release(store, board, listed, out) is None:
+            if board not in got:
                 print("%-6s nothing published" % board)
-            else:
-                found += 1
+        found = len(got)
     except release_store.StoreError as exc:
         print("!! %s" % exc, file=sys.stderr)
         return 1

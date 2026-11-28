@@ -10,12 +10,17 @@ folder; the site's firmware (tools/fetch_ci_firmware.py) and the pack store
 Two ways in, one interface (Release):
 
   the bucket    listed by the `cf` CLI under its owner's login (`cf auth
-                login`, R2 scopes), and read, written and deleted by
-                `wrangler r2 object ... --remote` under wrangler's
-                (`wrangler login`, or CLOUDFLARE_API_TOKEN in the
-                environment). cf sends an object's key with its slashes
-                percent-encoded, which the R2 API says it must not be;
-                wrangler sends them as they are.
+                login`, R2 scopes): one call a folder, as no public address
+                lists one. Read over plain HTTPS from where os.moybyte.com
+                serves it (BASE), PARALLEL files at once (`fetch_all`),
+                each written whole or not at all, held to its size and,
+                where an index or manifest names it, its sha256, and fetched
+                again (FETCH_WAITS) when an answer fails or disagrees.
+                Written and deleted by `wrangler r2 object ... --remote`
+                under wrangler's login (`wrangler login`, or
+                CLOUDFLARE_API_TOKEN in the environment). cf sends an
+                object's key with its slashes percent-encoded, which the R2
+                API says it must not be; wrangler sends them as they are.
   a local one   wrangler's simulation of the bucket in a state folder
                 (`--r2-local DIR`, or $MOYBYTE_R2_LOCAL), through
                 tools/r2_local.mjs, which `wrangler pages dev --persist-to
@@ -45,6 +50,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUCKET = "moybyte-releases"
@@ -60,6 +68,11 @@ MISSING = ("does not exist", "nosuchkey", "not found")
 # command is run again after each of these waits (seconds) before it fails.
 TRANSIENT = re.compile(r"\b5\d\d: |service unavailable|internal error", re.I)
 RETRY_WAITS = (2, 5, 15)
+# The HTTPS reads: how many at once, the waits (seconds) before each fetch
+# again, and the agent they name (os.moybyte.com refuses Python's default).
+PARALLEL = 8
+FETCH_WAITS = (1, 3, 8)
+AGENT = "moybyte-release-store"
 
 
 class StoreError(Exception):
@@ -132,25 +145,53 @@ class Release:
         return {o["key"][len(prefix):]: (o["size"], _when(o["last_modified"]))
                 for o in got if o["key"].startswith(prefix)}
 
-    def download(self, name, path, when=None):
+    def download(self, name, path, when=None, size=None, sha256=None):
         """The object `name` into `path`, dated `when` (a timestamp) when
-        given. -> False when there is no such object."""
+        given, and held to `size` and `sha256` when given. -> False when
+        there is no such object."""
         if self.local:
             p = self._run(["get", self._key(name), path], check=False)
             if p.returncode == 3:
                 return False
             if p.returncode != 0:
                 raise StoreError("r2_local get %s: %s" % (name, p.stderr.decode(errors="replace")))
-        else:
-            p = self._run(["get", self._key(name), "--file", path], check=False)
-            if p.returncode != 0:
-                said = (p.stderr + p.stdout).decode(errors="replace")
-                if any(w in said.lower() for w in MISSING):
-                    return False
-                raise StoreError("wrangler get %s: %s" % (name, said.strip()))
+            with open(path, "rb") as f:
+                wrong = _mismatch(f.read(), size, sha256)
+            if wrong:
+                raise StoreError("%s/%s %s" % (self.tag, name, wrong))
+        elif not self._fetch(name, path, size, sha256):
+            return False
         if when is not None:
             os.utime(path, (when, when))
         return True
+
+    def _fetch(self, name, path, size, sha256):
+        """`name` over HTTPS into `path` (whole, through a `.part`), again
+        after each of FETCH_WAITS while it fails. -> False on a 404."""
+        req = urllib.request.Request(url(self.tag, name), headers={"User-Agent": AGENT})
+        said = ""
+        for wait in FETCH_WAITS + (None,):
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    data = r.read()
+                said = _mismatch(data, size, sha256)
+                if not said:
+                    with open(path + ".part", "wb") as f:
+                        f.write(data)
+                    os.replace(path + ".part", path)
+                    return True
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return False
+                if e.code < 500 and e.code != 429:
+                    raise StoreError("GET %s: %s" % (req.full_url, e))
+                said = str(e)
+            except (urllib.error.URLError, OSError) as e:
+                said = str(e)
+            if wait is None:
+                break
+            time.sleep(wait)
+        raise StoreError("GET %s: %s" % (req.full_url, said))
 
     def read(self, name):
         """The bytes of the object `name`, or None."""
@@ -180,6 +221,39 @@ class Release:
             return
         for name in names:
             self._run(["delete", self._key(name)])
+
+
+def _mismatch(data, size, sha256):
+    """What is wrong with `data` against the `size` and `sha256` it should
+    have (either may be None), or ""."""
+    if size is not None and len(data) != size:
+        return "is %d bytes, not %d" % (len(data), size)
+    if sha256 and hashlib.sha256(data).hexdigest() != sha256:
+        return "does not hash to %s" % sha256[:12]
+    return ""
+
+
+def fetch_all(store, wants, parallel=PARALLEL):
+    """Every (name, path, when, size, sha256) of `wants` through
+    `store.download`, `parallel` at once (one at a time from a local
+    bucket). -> the names the store does not hold. Raises the first
+    StoreError once every fetch has ended."""
+    wants = list(wants)
+    if getattr(store, "local", None):
+        parallel = 1
+    with ThreadPoolExecutor(max(1, min(parallel, len(wants) or 1))) as pool:
+        jobs = [(w[0], pool.submit(store.download, w[0], w[1], w[2],
+                                   size=w[3], sha256=w[4])) for w in wants]
+    absent, failed = [], None
+    for name, job in jobs:
+        try:
+            if not job.result():
+                absent.append(name)
+        except StoreError as exc:
+            failed = failed or exc
+    if failed:
+        raise failed
+    return sorted(absent)
 
 
 def upload_order(names):
