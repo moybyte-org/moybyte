@@ -1313,8 +1313,9 @@ typedef struct {
     uint32_t carry_n;
 } ota_t;
 
-// The updater's state is kernel memory, made at its first use; every entry
-// answers a failure when it cannot be made.
+// The updater's state is kernel memory, made by moy_ota_reserve at the
+// station's first start (or at its first use where nothing reserved it);
+// every entry answers a failure when it cannot be made.
 static ota_t *s_up;
 #define s_u (*s_up)
 
@@ -1323,6 +1324,11 @@ static int ota_ready(void) {
         s_up = moy_net_alloc(sizeof(ota_t));
     }
     return s_up != NULL;
+}
+
+void moy_ota_reserve(void) {
+    moy_httpc_init();
+    (void)ota_ready();
 }
 
 void moy_ota_state(moy_ota_state_t *out) {

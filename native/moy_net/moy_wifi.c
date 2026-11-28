@@ -341,6 +341,7 @@ static int driver(void) {
     esp_err_t e;
     if (s_netif == NULL) {
         crypto_locks();
+        moy_ota_reserve();
         e = esp_netif_init();
         if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
             return e;
