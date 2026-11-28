@@ -188,9 +188,11 @@ CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
 #
 # BLE is by far the most expensive thing on this board's internal SRAM --
 # measured over the dev channel, activating it costs ~51.7KB total / ~21.8KB
-# out of the main region, more than running a cart does, while WiFi costs
-# ~144 B because TRY_ALLOCATE_WIFI_LWIP puts its buffers in PSRAM. The squeeze
-# is BLE, not "BLE + WiFi"; that is the number to attack if you go hunting.
+# out of the main region, more than running a cart does. WiFi is not free
+# either: TRY_ALLOCATE_WIFI_LWIP puts its buffers in PSRAM, but the station's
+# start still takes internal SRAM of its own (`heapcaps` around a
+# `ws.spine.wifi_hold`), held for as long as anything holds the radio -- at
+# rest too, while an SSH password keeps the server serving.
 # Right-sized as below, cart + WiFi + BLE all up coexist -- with roughly 18KB
 # of main-region headroom left, which is enough and not much: a feature wanting
 # another 20KB in that state does not have it.
