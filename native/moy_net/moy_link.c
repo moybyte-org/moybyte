@@ -62,6 +62,17 @@ int moy_link_start(uint32_t rxbuf) {
     return ESP_OK;
 }
 
+void moy_link_prime(void) {
+    static bool primed;
+    if (primed || s_up) {
+        return;
+    }
+    primed = true;
+    if (esp_now_init() == ESP_OK) {
+        esp_now_deinit();
+    }
+}
+
 void moy_link_stop(void) {
     if (!s_up) {
         return;
