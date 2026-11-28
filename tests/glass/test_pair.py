@@ -73,94 +73,6 @@ def _mesh_on_zero(zero, prefs):
     _until("the Zero's service holds the radio", lambda: _svc_look(zero)[3], 60, every=5)
 
 
-@needs("headless", "lora")
-@peer_needs("console", "lora")
-@check("lora")
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora(zero, mirror, tmp_path):
-    """The XIAO's Moy Mesh (its service on the board, its window in the page)
-    and the T-Deck's are two nodes of one mesh, over the two boards' LoRa
-    radios: the Zero's service takes the T-Deck's setup, the T-Deck asks for
-    its key, and a direct message goes each way under the nodes' keys, each
-    delivered (acknowledged by the other node). The T-Deck's message is sent
-    by its window's own call to its service; the Zero's is typed into the
-    page's window, in the direct thread the T-Deck's message opened. Direct
-    messages, so nothing is shown on the channel to the mesh's other nodes."""
-    _needs_password(zero)
-    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
-    pushed = "Moy Mesh" not in shelf
-    if pushed:
-        _partner("push", str(MESH_CART))
-    try:
-        _talk_over_lora(zero, tmp_path)
-    finally:
-        _partner("desk")
-        if pushed:
-            _partner("remove", MESH_CART.name)
-
-
-def _talk_over_lora(zero, tmp_path):
-    _partner("run", "Moy Mesh")
-    setup = {k: _tdeck_mesh(k) for k in MESH_SETUP}
-    tdeck = _tdeck_mesh("node")
-    assert tdeck, "the T-Deck's service names its node"
-    tag = os.urandom(2).hex()
-    to_zero, to_tdeck = "tdeck-to-zero-" + tag, "zero-to-tdeck-" + tag
-    _mesh_on_zero(zero, {k: v for k, v in setup.items() if v is not None})
-    got = zero.peek(MESH_ROWS % ((MESH_SETUP + ("node",)),))
-    me = got.pop("node")
-    assert all(got[k] == setup[k] for k in MESH_SETUP if setup[k] is not None), (got, setup)
-    print("moymesh: the T-Deck is %s, the Zero %s, on %s" % (tdeck, me, setup))
-
-    # the T-Deck asks the Zero for its key, which sends the Zero its own
-    _tdeck_lua("moybyte.send(ME, 'act', 'ask', %r)" % me)
-    _until("the T-Deck holds the Zero's key",
-           lambda: ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key"), 60)
-    _until("the Zero holds the T-Deck's key",
-           lambda: ((zero.peek(MESH_ROWS % (("nodes",),))["nodes"] or {}).get(tdeck) or {})
-           .get("key"), 60, every=5)
-
-    # T-Deck -> Zero: a direct message, delivered
-    _tdeck_lua("moybyte.send(ME, 'send', %r, %r)" % (to_zero, me))
-    sent = _until("the Zero acknowledged the T-Deck's message",
-                  lambda: (lambda m: m if m and m.get("state") in ("delivered", "failed") else None)(
-                      _dm(_tdeck_mesh("log"), to_zero, me)), 90)
-    assert sent["state"] == "delivered", sent
-    heard = _dm(zero.peek(MESH_ROWS % (("log",),))["log"], to_zero, tdeck)
-    assert heard and heard["from"] == tdeck, "the Zero's service kept it: %s" % heard
-    print("moymesh: the T-Deck sent %s; the Zero heard %s" % (sent, heard))
-
-    # Zero -> T-Deck: typed into the page's window, in the thread that opened
-    has = ("window.__moyState().then(function (s) { var l = s.svc && s.svc.rows && "
-           "s.svc.rows.moymesh_log; return !!(l && l.some(function (m) { return m.text == %s"
-           " && m.state == 'delivered'; })); })" % json.dumps(to_tdeck))
-    steps = sign_in(zero) + [
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.svc && "
-                    "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
-        {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
-        {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
-        {"key": "Enter"},
-        {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
-         "timeout": 60000},
-        # home: the channel, then the direct thread the T-Deck's message opened
-        {"wait": 3000}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
-        {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
-    steps += [{"key": c} for c in to_tdeck]
-    steps += [{"key": "Enter"}, {"waitFor": has, "timeout": 90000}, {"shot": "mesh"},
-              {"js": MESH_SVC}]
-    out = _browse(zero, zero.url, steps, tmp_path / "lora", query="?dev=1&desktop=1")
-    page = _tagged(out, "MESH")
-    assert page and page["devs"]["opens"] == 0, page
-    mine = _dm(page["svc"]["rows"].get("moymesh_log"), to_tdeck, tdeck)
-    assert mine and mine["state"] == "delivered", mine
-    got = _until("the T-Deck kept the Zero's message",
-                 lambda: _dm(_tdeck_mesh("log"), to_tdeck, me), 30)
-    assert got["from"] == me, got
-    print("moymesh: the Zero's page sent %s; the T-Deck heard %s" % (mine, got))
-
-
 def _console(board, port, *args, timeout=180):
     run = subprocess.run([sys.executable, str(ROOT / "tools" / "board.py"), board]
                          + list(args) + ["--port", port],
@@ -254,3 +166,93 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
     assert pm["desync"] is None and dm["desync"] is None, (pm, dm)
     assert live["drops"] == formed["live"]["drops"], "the live socket dropped in the match"
     assert not page["notice"], "a notice over the match: %s" % (page["notice"],)
+
+
+# Last: a direct message the radio does not deliver can leave the Zero's REPL
+# deaf, and a match after it would fail on that, not on itself.
+@needs("headless", "lora")
+@peer_needs("console", "lora")
+@check("lora")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora(zero, mirror, tmp_path):
+    """The XIAO's Moy Mesh (its service on the board, its window in the page)
+    and the T-Deck's are two nodes of one mesh, over the two boards' LoRa
+    radios: the Zero's service takes the T-Deck's setup, the T-Deck asks for
+    its key, and a direct message goes each way under the nodes' keys, each
+    delivered (acknowledged by the other node). The T-Deck's message is sent
+    by its window's own call to its service; the Zero's is typed into the
+    page's window, in the direct thread the T-Deck's message opened. Direct
+    messages, so nothing is shown on the channel to the mesh's other nodes."""
+    _needs_password(zero)
+    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
+    pushed = "Moy Mesh" not in shelf
+    if pushed:
+        _partner("push", str(MESH_CART))
+    try:
+        _talk_over_lora(zero, tmp_path)
+    finally:
+        _partner("desk")
+        if pushed:
+            _partner("remove", MESH_CART.name)
+
+
+def _talk_over_lora(zero, tmp_path):
+    _partner("run", "Moy Mesh")
+    setup = {k: _tdeck_mesh(k) for k in MESH_SETUP}
+    tdeck = _tdeck_mesh("node")
+    assert tdeck, "the T-Deck's service names its node"
+    tag = os.urandom(2).hex()
+    to_zero, to_tdeck = "tdeck-to-zero-" + tag, "zero-to-tdeck-" + tag
+    _mesh_on_zero(zero, {k: v for k, v in setup.items() if v is not None})
+    got = zero.peek(MESH_ROWS % ((MESH_SETUP + ("node",)),))
+    me = got.pop("node")
+    assert all(got[k] == setup[k] for k in MESH_SETUP if setup[k] is not None), (got, setup)
+    print("moymesh: the T-Deck is %s, the Zero %s, on %s" % (tdeck, me, setup))
+
+    # the T-Deck asks the Zero for its key, which sends the Zero its own
+    _tdeck_lua("moybyte.send(ME, 'act', 'ask', %r)" % me)
+    _until("the T-Deck holds the Zero's key",
+           lambda: ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key"), 60)
+    _until("the Zero holds the T-Deck's key",
+           lambda: ((zero.peek(MESH_ROWS % (("nodes",),))["nodes"] or {}).get(tdeck) or {})
+           .get("key"), 60, every=5)
+
+    # T-Deck -> Zero: a direct message, delivered
+    _tdeck_lua("moybyte.send(ME, 'send', %r, %r)" % (to_zero, me))
+    sent = _until("the Zero acknowledged the T-Deck's message",
+                  lambda: (lambda m: m if m and m.get("state") in ("delivered", "failed") else None)(
+                      _dm(_tdeck_mesh("log"), to_zero, me)), 90)
+    assert sent["state"] == "delivered", sent
+    heard = _dm(zero.peek(MESH_ROWS % (("log",),))["log"], to_zero, tdeck)
+    assert heard and heard["from"] == tdeck, "the Zero's service kept it: %s" % heard
+    print("moymesh: the T-Deck sent %s; the Zero heard %s" % (sent, heard))
+
+    # Zero -> T-Deck: typed into the page's window, in the thread that opened
+    has = ("window.__moyState().then(function (s) { var l = s.svc && s.svc.rows && "
+           "s.svc.rows.moymesh_log; return !!(l && l.some(function (m) { return m.text == %s"
+           " && m.state == 'delivered'; })); })" % json.dumps(to_tdeck))
+    steps = sign_in(zero) + [
+        {"waitFor": "window.__moyState().then(function (s) { return !!(s.svc && "
+                    "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
+        {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
+        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
+                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
+        {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
+        {"key": "Enter"},
+        {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
+         "timeout": 60000},
+        # home: the channel, then the direct thread the T-Deck's message opened
+        {"wait": 3000}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
+        {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
+    steps += [{"key": c} for c in to_tdeck]
+    steps += [{"key": "Enter"}, {"waitFor": has, "timeout": 90000}, {"shot": "mesh"},
+              {"js": MESH_SVC}]
+    out = _browse(zero, zero.url, steps, tmp_path / "lora", query="?dev=1&desktop=1")
+    page = _tagged(out, "MESH")
+    assert page and page["devs"]["opens"] == 0, page
+    mine = _dm(page["svc"]["rows"].get("moymesh_log"), to_tdeck, tdeck)
+    assert mine and mine["state"] == "delivered", mine
+    got = _until("the T-Deck kept the Zero's message",
+                 lambda: _dm(_tdeck_mesh("log"), to_tdeck, me), 30)
+    assert got["from"] == me, got
+    print("moymesh: the Zero's page sent %s; the T-Deck heard %s" % (mine, got))

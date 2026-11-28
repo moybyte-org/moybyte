@@ -190,9 +190,16 @@ class Zero:
     def repl(self, then=None, clean=True):
         """The raw REPL, the store host stopped (`clean`: on an empty heap,
         tests/zero_glass.py's Repl.enter), then the board reset to its boot
-        line; `then` the line that ends it (default: serving)."""
+        line; `then` the line that ends it (default: serving). A REPL that
+        does not answer is reset through esptool once and entered again, so
+        a check that left the board deaf still gets its store back."""
         r = Z.Repl(self.b.ser)
-        r.enter(clean=clean)
+        try:
+            r.enter(clean=clean)
+        except Z.ReplError:
+            self.restart()
+            r = Z.Repl(self.b.ser)
+            r.enter(clean=clean)
         try:
             yield r
         finally:
