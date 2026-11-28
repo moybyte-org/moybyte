@@ -8,17 +8,21 @@
 #   --branch   the deployment's branch: the project's production branch
 #              (master) publishes the site, any other a preview (default: master)
 #
-# Two ways in, the same deployment either way:
+# The site's Functions (functions/: releases/ serves the R2 bucket bound in
+# wrangler.toml) deploy only with wrangler, which bundles them and applies
+# that binding, so a tree that has them deploys with wrangler. Two ways in:
 #
-#   cf (default)  the Cloudflare CLI's login (`cf auth login`). `cf` asks for
+#   cf            the Cloudflare CLI's login (`cf auth login`). `cf` asks for
 #                 the project's short-lived upload token, wrangler's
 #                 `pages project upload` sends the files under it (hashed,
 #                 only those Pages does not hold yet; retried with a fresh
 #                 token, since a token can expire mid-upload), and `cf` makes
 #                 the deployment from the manifest it wrote, with _headers.
-#   --wrangler    `wrangler pages deploy`, signed in by CLOUDFLARE_API_TOKEN
-#                 and CLOUDFLARE_ACCOUNT_ID from the environment (a token with
-#                 Pages: Edit). Taken also when `cf` is absent or signed out.
+#   --wrangler    `wrangler pages deploy` from this checkout (its functions/
+#                 and wrangler.toml), signed in by `wrangler login` or by
+#                 CLOUDFLARE_API_TOKEN (a token with Pages: Edit) and
+#                 CLOUDFLARE_ACCOUNT_ID from the environment. Taken also when
+#                 the tree has functions/, or `cf` is absent or signed out.
 #
 # Neither the token nor the account id is ever printed. The project must
 # exist (the script says how to make it); this makes nothing but a deployment.
@@ -35,7 +39,7 @@ while [ $# -gt 0 ]; do
     --project) PROJECT="$2"; shift 2 ;;
     --branch) BRANCH="$2"; shift 2 ;;
     --wrangler) MODE=wrangler; shift ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "!! unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -52,6 +56,10 @@ OVER=$(find "${DIR}" -type f -size +25M -printf '%P ')
 COMMIT=$(git -C "${ROOT}" rev-parse HEAD)
 MESSAGE=$(git -C "${ROOT}" log -1 --format=%s | cut -c1-300)
 
+if [ "${MODE}" = cf ] && [ -d "${ROOT}/functions" ]; then
+  echo "== functions/ here: deploying with wrangler, which carries them"
+  MODE=wrangler
+fi
 if [ "${MODE}" = cf ]; then
   if ! command -v cf >/dev/null || ! cf auth whoami 2>/dev/null | grep -q '"authenticated": *true'; then
     echo "!! cf is not installed or not signed in: deploying with wrangler and CLOUDFLARE_API_TOKEN"
@@ -60,8 +68,11 @@ if [ "${MODE}" = cf ]; then
 fi
 
 if [ "${MODE}" = wrangler ]; then
-  [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || die "CLOUDFLARE_API_TOKEN is not set"
-  [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || die "CLOUDFLARE_ACCOUNT_ID is not set"
+  if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+    "${WRANGLER[@]}" whoami 2>/dev/null | grep -q "You are logged in" \
+      || die "wrangler is not signed in: wrangler login, or set CLOUDFLARE_API_TOKEN"
+  fi
+  cd "${ROOT}"
   exec "${WRANGLER[@]}" pages deploy "${DIR}" --project-name "${PROJECT}" \
     --branch "${BRANCH}" --commit-hash "${COMMIT}" --commit-message "${MESSAGE}"
 fi
