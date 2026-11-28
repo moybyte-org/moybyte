@@ -152,10 +152,10 @@ def test_ota_verification_is_fast_enough(board):
 @needs("console")
 def test_the_ota_updater_is_live_on_this_board(board):
     """The updater's staging directory is the card's on a fullscreen tier
-    whose store is the card, the internal volume's otherwise; an S3 the
+    whose store is the card, the internal volume's otherwise; a board the
     session attaches to printed its mark_valid before the session opened."""
     on_card = board.pyval("ws.carts_root", strict=True).startswith("/sd/")
-    ota_updater_is_live(board, glass.BOARD, saw_boot=glass.has("esp32p4"),
+    ota_updater_is_live(board, glass.BOARD, saw_boot=glass.has("resettable"),
                         update_dir="/sd/update" if on_card and glass.has("fullscreen")
                         else "/moy/update")
 

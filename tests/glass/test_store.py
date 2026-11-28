@@ -53,11 +53,19 @@ def cart_store_follows_the_card(board):
     pins the pairing, and the board's `card_store.STATUS` names the verdict."""
     status = board.pyval("__import__('card_store').STATUS")
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
-    if status == "mounted":
+    update = "/moy/update"
+    if status is None:
+        # No mount verdict to read: the T-Deck mounts its card per session
+        # (moybyte_sd, on the panel's SPI host), and its store is the card's
+        # when a session worked, the update directory with it.
+        assert root in ("/sd/moybyte/carts", "/moy/carts"), root
+        if root.startswith("/sd/"):
+            update = "/sd/update"
+    elif status == "mounted":
         assert root == "/sd/moybyte/carts", (status, root)
     else:
         assert root == "/moy/carts", (status, root)
-    assert board.pyval("ws.updater.update_dir") == "/moy/update"
+    assert board.pyval("ws.updater.update_dir") == update
     assert board.pyval("len(ws.carts.all)") > 0, "the store shows no carts"
 
 

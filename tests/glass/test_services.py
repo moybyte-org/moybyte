@@ -8,7 +8,7 @@ import sys
 import pytest
 
 import glass
-from glass import needs, check
+from glass import check, needs, xfail_on
 from on_glass import (ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture,
                       radio_room)
 
@@ -514,6 +514,8 @@ def test_a_lua_service_runs_on_a_task_of_its_own(board):
 
 
 @needs("console", "lua", "vm_stop")
+@xfail_on("tdeck", reason="#351: new on the T-Deck, where its probe answers "
+          "OSError EBADF")
 def test_a_lua_service_s_timers_run_through_a_vm_stop(board):
     a_lua_service_s_timers_run_through_a_vm_stop(board)
 

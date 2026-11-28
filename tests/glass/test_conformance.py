@@ -2,8 +2,6 @@
 the picker kernel, the last-frame shifts, fonts, layouts, themes and the
 glyph lane, each a corpus the host's frame is the reference for."""
 
-import os
-
 import glass
 from glass import needs
 from on_glass import (FONT_PROBE, GLYPH_CASES, PAINTER_SCENES, SPRITE_FIXTURE, SPRITE_SCENES,
@@ -386,8 +384,7 @@ def glyph_lane_matches_host(board, tier, n=24):
     import moy_ui
     from runtime import appearance
     from runtime.host_canvas import make_system_canvas
-    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           "native", "moy_ui", "fonts", "set.json")) as f:
+    with open(glass.ROOT / "native" / "moy_ui" / "fonts" / "set.json") as f:
         names = [n + ".fnt" for n in json.load(f)["tiers"][tier][:3]]
     cases = GLYPH_CASES.replace("@SEED@", "11").replace("@N@", str(n))
     swapped = board.pyval("__import__('device_canvas').WIRE_SWAPPED", strict=True)

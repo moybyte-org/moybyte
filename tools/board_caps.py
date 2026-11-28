@@ -25,10 +25,12 @@ The names, and where each comes from:
                                   table or a console tier
     roster_cut                    `[roster] image` other than "all"
     attach_only, resettable       `[serial] attach_only`
-    vm_stop                       the board's `MOY_VM_STOP` define, the
-                                  kernel's lever that stops the VM for a run
-                                  (native/moy_play/moy_play_stop.c); a board
-                                  without it keeps the VM: ABSENCE
+    vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines
+                                  (DEFINES): the kernel's VM stop for a run
+                                  (native/moy_play/moy_play_stop.c), a wasm
+                                  cart's timed lanes
+                                  (native/moy_wasm/moy_wasm_session.h); a
+                                  board without one: ABSENCE
 
 A row's `check` names the generic check that covers it, with the facts the
 check needs as `check_<fact>` keys (a canvas size, a count). `check = "own"`
@@ -75,6 +77,9 @@ CHECKS = {
 }
 
 FACT_PREFIX = "check_"
+
+# The capabilities a board's mpconfigboard.h define gives (set and not 0).
+DEFINES = {"vm_stop": "MOY_VM_STOP", "timed_lanes": "MOY_WASM_TIMED_LANES"}
 
 
 def _checks_of(row):
@@ -149,8 +154,8 @@ def caps(board_dir):
     if board_config.roster_only(board_dir):
         out.add("roster_cut")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")
-    if _define(board_dir, "MOY_VM_STOP") not in (None, "0"):
-        out.add("vm_stop")
+    out.update(cap for cap, name in DEFINES.items()
+               if _define(board_dir, name) not in (None, "0"))
     return frozenset(out)
 
 

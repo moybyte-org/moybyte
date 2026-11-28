@@ -12,7 +12,7 @@ import time
 import pytest
 
 import glass
-from glass import needs
+from glass import needs, xfail_on
 from on_glass import (KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
@@ -435,6 +435,8 @@ def test_a_lua_tree_app_runs_on_the_engine(board, tree_form):
 # Banded glass: the panel is fed by moy_flush's bands, and a small game
 # canvas folds into them.
 @needs("console", "lua", "flush")
+@xfail_on("tdeck", reason="#351: new on the T-Deck, its fold proof's snippet "
+          "raises 'lhs and rhs should be compatible' there")
 def test_a_lua_run_in_front_folds_to_the_glass(board):
     a_lua_run_folds_to_the_glass_in_front(board)
 

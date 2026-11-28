@@ -2280,7 +2280,7 @@ def test_a_compiled_cart_out_of_native_stack_traps_with_its_numbers(board, wasm_
     wasm_deep_recursion_traps_with_its_numbers(board, glass.BOARD_DIR)
 
 
-@needs("console", "wasm")
+@needs("console", "wasm", "timed_lanes")
 @pytest.mark.parametrize("runaway", (False, True))
 @pytest.mark.parametrize("tier", ("aot", "interp"))
 def test_a_cart_s_timed_lanes_run_and_a_runaway_is_struck(board, lanes_carts, tier, runaway):
