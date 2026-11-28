@@ -120,6 +120,7 @@ class FakeSteps:
         self.suite_at = {}              # board -> (start, end) of its suite
         self.perf_s = 0.0
         self.suite_s = 0.0
+        self.ran = {}                   # board -> the seconds its junit says its suite took
         self.perf_live = self.perf_peak = 0
         self.live = {}
         self.peak = {}
@@ -195,8 +196,8 @@ class FakeSteps:
             cases += ['<testcase classname="t" name="%s"><failure message="x"/>'
                       '</testcase>' % n for n in failing]
             with open(xml, "w") as f:
-                f.write("<testsuites><testsuite>%s</testsuite></testsuites>"
-                        % "".join(cases))
+                f.write('<testsuites><testsuite time="%s">%s</testsuite></testsuites>'
+                        % (self.ran.get(name, 1.0), "".join(cases)))
         return 0
 
 
@@ -560,6 +561,24 @@ def test_what_a_pass_starts_runs_inside_its_boards_sessions(bench):
     run_pass(bench, Inside(), "tdeck")
     assert seen and all("tdeck=" in s for s in seen)
     assert board_session.ENV not in os.environ
+
+
+def test_a_suite_past_its_target_is_flagged_and_one_within_it_is_not(bench, capsys):
+    steps = FakeSteps()
+    steps.ran = {"tdeck": 16 * 60 + 9.0, "p4": 9 * 60.0}
+    assert run_pass(bench, steps, "tdeck", "p4") == 0
+    out = capsys.readouterr().out
+    rows = {ln.split()[0]: ln for ln in out.splitlines() if ln.split()[:1] in (["tdeck"], ["p4"])}
+    assert "!" in rows["tdeck"] and "!" not in rows["p4"], out
+    assert "tdeck: its suite ran 16m09s, past its target 9m" in out, out
+    assert "p4: its suite ran" not in out
+
+
+def test_a_k_run_is_never_held_to_the_target(bench, capsys):
+    steps = FakeSteps()
+    steps.ran = {"tdeck": 3600.0}
+    run_pass(bench, steps, "tdeck", "-k", "wasm")
+    assert "past its target" not in capsys.readouterr().out
 
 
 def test_a_suite_that_never_ran_says_so(bench, capsys):

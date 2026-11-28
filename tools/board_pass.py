@@ -52,7 +52,8 @@ One row a board: the commit its image was built from (`+` when the tree had
 tracked changes on top), the OTA-slot headroom the build printed, the suite's
 passed/skipped/failed counts, where its time went (the build's wait for the
 configure lock, build, flash, boot to the desk, suite, the board's total) and the
-failing tests by name. Under the table, each board's perf block, then the
+failing tests by name; a suite past its target (SUITE_TARGET_S) has a `!` and
+a line under the table. Under the table, each board's perf block, then the
 pass's wall time; every time is also appended to the machine's timing log
 (tools/timings.py, tool `pass`), and each suite's junit XML, its per-test
 times, is kept in `~/.cache/moybyte/junit/<board>/` (MOYBYTE_JUNIT_DIR
@@ -188,6 +189,8 @@ class Row:
         self.perf_note = ""
         # Seconds per step, None for a step the board did not take.
         self.times = dict.fromkeys(STEPS)
+        # The seconds pytest's whole run of the suite took, None for a -k one.
+        self.ran = None
 
     def suite_log(self):
         """The log of the step that stopped the row or ran its suite: the
@@ -205,9 +208,12 @@ class Row:
         def t(v):
             return "-" if v is None else timings.dur(v)
         why = self.note or ", ".join(self.failing)
+        over = SUITE_TARGET_S.get(self.name) and self.ran is not None \
+            and self.ran > SUITE_TARGET_S[self.name]
         return ([self.name, self.image, self.headroom, n(self.passed),
                  n(self.skipped), n(self.failed)]
-                + [t(self.times[k]) for k in STEPS] + [why])
+                + [t(self.times[k]) + ("!" if k == "suite" and over else "") for k in STEPS]
+                + [why])
 
 
 # -- what a pass covers --------------------------------------------------------
@@ -351,6 +357,35 @@ def keep_junit(name, xml, partial=False, when=None):
     return out
 
 
+# Each board's suite target, the minutes of pytest's own run (its perf and
+# drift checks in it; the build, flash and boot out): docs/testing_2026-12.md
+# section 7. A suite past its target is flagged under the table, a report as
+# tools/timings.py's slow flag is.
+SUITE_TARGET_S = {"tdeck": 9 * 60, "guition_s3": 9 * 60, "cores3": 8 * 60,
+                  "guition_p4": 11 * 60, "p4": 11 * 60, "elecrow_p4": 12 * 60,
+                  "xiao_zero": 8 * 60, "c3_zero": 15 * 60}
+
+
+def junit_seconds(path):
+    """The seconds pytest's run took by its junit XML, None with none."""
+    try:
+        suites = list(ET.parse(path).getroot().iter("testsuite"))
+    except (OSError, ET.ParseError):
+        return None
+    return sum(float(x.get("time") or 0) for x in suites) if suites else None
+
+
+def past_target(rows):
+    """The lines that name each whole suite (no -k) past its target."""
+    out = []
+    for r in rows:
+        want = SUITE_TARGET_S.get(r.name)
+        if want and r.ran is not None and r.ran > want:
+            out.append("%s: its suite ran %s, past its target %s (docs/testing_2026-12.md "
+                       "section 7)" % (r.name, timings.dur(r.ran), timings.dur(want)))
+    return out
+
+
 def junit_counts(path):
     """(passed, skipped, failed, [failing test names]) from pytest's junit
     XML, or None when there is none (the run never got that far)."""
@@ -475,6 +510,8 @@ def _run_board(row, a, ctx):
         zero_suite(row, a, ctx, cmd, path, env)
     row.times["suite"] = time.monotonic() - t
     keep_junit(name, xml, partial=bool(a.k))
+    if not a.k:
+        row.ran = junit_seconds(xml)
     got = junit_counts(xml)
     if got is None:
         stop("suite did not run", path)
@@ -807,6 +844,8 @@ def _run(a, names, dirs, run, sessions, t0):
     wall = time.monotonic() - t0
     record(ordered, wall, web, ok)
     print(table(ordered))
+    for line in past_target(ordered):
+        print(line)
     for r in ordered:
         if (r.note or r.failed) and r.logs:
             print("%s: %s" % (r.name, r.suite_log()))
