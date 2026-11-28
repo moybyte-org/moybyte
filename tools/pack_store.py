@@ -13,8 +13,9 @@ digest never changes, and the loader keeps what it read under it.
 
 Its packs are those of the rolling releases' add-on carts
 (`moybyte_web-<body digest>.moy.zip`, tools/web_pack.py), the carts the
-boards install, read by their names, so a board whose console is online
-(the C3 Zero's), whose index names no add-on, finds its pack too: every one
+boards install, read by their names, so an image no index names finds its
+pack too (an online console's, the C3 Zero's, published before
+2026-11-26, when its index began naming its add-on): every one
 of the stable release's, and the beta release's published in the last
 DEV_DAYS days (§12: a dev board older than that updates its firmware). Each
 is checked against its name's digest, and against its entry where an index

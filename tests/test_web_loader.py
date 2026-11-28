@@ -158,9 +158,10 @@ def test_the_store_holds_every_stable_pack_and_the_recent_dev_ones(tmp_path):
 
 
 def test_the_store_holds_the_pack_of_a_cart_no_index_names(tmp_path):
-    """An online console's index names no add-on (the C3 Zero's), so the
-    store reads a release's add-on carts by their names: its pack is served,
-    checked against the digest its name carries."""
+    """An online console's image published before its index named its add-on
+    (2026-11-26) is named by no index, so the store reads a release's add-on
+    carts by their names: its pack is served, checked against the digest its
+    name carries."""
     data, digest, _cart = _published(str(tmp_path / "beta"), [("index.html", b"c")])
     os.remove(os.path.join(str(tmp_path / "beta"), "carts-c3_zero.json"))
     out = str(tmp_path / "store")
