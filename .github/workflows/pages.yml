@@ -40,12 +40,15 @@
 # each tree's tools/fetch_ci_firmware.py pulls every board's image out of the
 # rolling `firmware-latest` AND `firmware-beta` releases -- the picker offers
 # both, and the dev site offers the beta first -- and site/build.py publishes
-# them under firmware/<variant>/. That copy is not a convenience -- GitHub
-# serves neither Actions artifacts nor release assets with CORS headers, so a
-# browser cannot fetch a firmware image from anywhere but the page's own origin
-# (tools/fetch_ci_firmware.py explains it at length). This workflow WATCHES the
-# firmware one (the `workflow_run` trigger below), so a new board build
-# republishes the site around it.
+# them under firmware/<variant>/. The dev site carries none of its own: its
+# build names the stable site's copy of each release image (--share-firmware,
+# site/build.py's place_image), and writes there the ones the stable site
+# lacks, so the deploy holds each image once. That copy is not a convenience
+# -- GitHub serves neither Actions artifacts nor release assets with CORS
+# headers, so a browser cannot fetch a firmware image from anywhere but the
+# page's own origin (tools/fetch_ci_firmware.py explains it at length). This
+# workflow WATCHES the firmware one (the `workflow_run` trigger below), so a
+# new board build republishes the site around it.
 #
 # The two sites share one origin, so the dev page's player keeps its browser
 # storage under a directory of its own (site/build.py --channel,
@@ -232,8 +235,9 @@ jobs:
         id: site_dev
         continue-on-error: true
         run: |
+          share=(); grep -q -- --share-firmware _dev/site/build.py && share=(--share-firmware _site)
           python3 _dev/site/build.py --channel dev --out _site/dev \
-            --firmware _dev/dist/ci-firmware
+            --firmware _dev/dist/ci-firmware "${share[@]}"
 
       - name: Drop a half-assembled dev site
         if: steps.site_dev.outcome == 'failure'

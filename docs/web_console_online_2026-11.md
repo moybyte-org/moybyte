@@ -303,8 +303,10 @@ with `Access-Control-Allow-Origin: *`, which is all the loader needs, and
 its digest and asks for it only when its cache has none. Every `dev` and
 `master` push publishes, in the same Pages deploy as the project site,
 the pack of every add-on cart on the two rolling releases, the assets the
-boards install from, read by their names, since the C3's index names none
-(`pages.yml`, "Assemble My consoles and the console's packs").
+boards install from, read by their names, not only the ones an index names:
+a C3 Zero's image (an online console's) published before
+2026-11-26, when its index began naming its add-on (ad20c1112), is named by
+none (`pages.yml`, "Assemble My consoles and the console's packs").
 `tools/pack_store.py` is the store: `fetch` takes a release's indexes and
 add-on carts, `build` writes `console/<body digest>.pack`, keeping every
 pack of the stable release's and the beta's of the last 30 days (§12), each
