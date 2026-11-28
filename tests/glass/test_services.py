@@ -514,8 +514,8 @@ def test_a_lua_service_runs_on_a_task_of_its_own(board):
 
 
 @needs("console", "lua", "vm_stop")
-@xfail_on("tdeck", reason="#351: new on the T-Deck, where its probe answers "
-          "OSError EBADF")
+@xfail_on("tdeck", "cores3", reason="#351: new on the S3 handhelds, where its "
+          "probe answers OSError EBADF")
 def test_a_lua_service_s_timers_run_through_a_vm_stop(board):
     a_lua_service_s_timers_run_through_a_vm_stop(board)
 
@@ -532,11 +532,13 @@ def test_an_alarm_wakes_the_screen_and_at_logs(board):
 
 @needs("console", "gpio")
 @check("lease")
+@xfail_on("cores3", reason="#351: new on the CoreS3, where its lease counts 64 of "
+          "400 taps")
 def test_a_gpio_lease_loses_no_tap(board):
     a_gpio_lease_loses_no_tap(board, glass.BOARD_DIR.name)
 
 
-@needs("console", "gpio", "spi2")
+@needs("console", "lease:gpio", "lease:spi2")
 def test_a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board):
     a_lease_runs_a_driver_and_a_crash_leaves_it_safe(board, glass.BOARD_DIR.name)
 

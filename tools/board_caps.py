@@ -19,6 +19,8 @@ The names, and where each comes from:
     spi2, gpio, radio, ...        each `[[hardware.resource]]` row the OS or a
                                   class drives or leases (a `never` row is pads
                                   nothing touches), by its name
+    lease:<row>                   each row a process may lease (`class =
+                                  "lease"`), by its name
     http, ble, battery, ...       each device API a `class` row serves
     check:<name>                  each generic check a row names (`check`)
     web_addon, web_online         `[web] console`, on a board with a `[web]`
@@ -147,6 +149,8 @@ def caps(board_dir):
         if r["class"] == "never":
             continue
         out.add(r["name"])
+        if r["class"] == "lease":
+            out.add("lease:" + r["name"])
         out.update(r["api"])
         out.update("check:" + c for c in _checks_of(r) if c not in ("none",))
     if "web" in cfg or "console" in out:

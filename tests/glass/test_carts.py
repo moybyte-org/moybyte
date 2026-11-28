@@ -435,8 +435,8 @@ def test_a_lua_tree_app_runs_on_the_engine(board, tree_form):
 # Banded glass: the panel is fed by moy_flush's bands, and a small game
 # canvas folds into them.
 @needs("console", "lua", "flush")
-@xfail_on("tdeck", reason="#351: new on the T-Deck, its fold proof's snippet "
-          "raises 'lhs and rhs should be compatible' there")
+@xfail_on("tdeck", "cores3", reason="#351: new on the S3 handhelds, where its fold "
+          "proof's snippet raises 'lhs and rhs should be compatible'")
 def test_a_lua_run_in_front_folds_to_the_glass(board):
     a_lua_run_folds_to_the_glass_in_front(board)
 

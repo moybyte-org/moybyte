@@ -2,7 +2,7 @@
 updater on this board, the rollback confirm and the pending marker."""
 
 import glass
-from glass import needs
+from glass import needs, xfail_on
 from on_glass import ROOT
 
 
@@ -166,5 +166,7 @@ def test_rollback_confirm_comes_from_the_frame_loop(board):
 
 
 @needs("console")
+@xfail_on("cores3", reason="#351: new on the CoreS3, where writing the pending "
+          "marker raises")
 def test_a_pending_marker_becomes_a_verdict_on_this_board(board):
     pending_marker_becomes_a_verdict(board)

@@ -136,6 +136,8 @@ def test_the_sets_are_what_the_tomls_say():
             "gpio", "check:lease"} <= c["p4"]
     assert "vm_stop" not in c["p4"] and "fullscreen" not in c["p4"]
     assert "timed_lanes" in c["p4"] and "timed_lanes" not in c["tdeck"]
+    # the CoreS3's spi2 is the panel's bus, the Waveshare's a lease
+    assert "lease:spi2" in c["p4"] and "spi2" in c["cores3"] and "lease:spi2" not in c["cores3"]
     for z in ("xiao_zero", "c3_zero"):
         assert {"headless", "web_online", "roster_cut"} <= c[z]
         assert not c[z] & {"console", "wasm", "play"}, c[z] & {"console", "wasm", "play"}
