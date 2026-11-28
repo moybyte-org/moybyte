@@ -331,6 +331,20 @@ int moy_sh_go_home(moy_sh_t *s, const char *const *dirs) {
     return at;
 }
 
+int moy_sh_set_home(moy_sh_t *s, const char *dir) {
+    struct moy_sh_globals *was = enter(s);
+    struct stat st;
+    int r = -1;
+    if (strlen(dir) < sizeof s->home && stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) {
+        setvar("HOME", dir, 0);
+        strcpy(s->home, dir);
+        r = 0;
+    }
+    flushall();
+    leave(was);
+    return r;
+}
+
 int moy_sh_cd(moy_sh_t *s, const char *dir) {
     struct moy_sh_globals *was = enter(s);
     int r = cd_to(dir, MOY_SH_PATH_MAX) ? 0 : -1;
