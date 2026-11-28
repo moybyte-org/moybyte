@@ -390,9 +390,10 @@ if(Math.floor(dw/m)>=1024&&Math.floor(dh/m)>=600&&m>best)best=m;}
 pl={n:best,w:Math.floor(dw/best),h:Math.floor(dh/best)};}}
 pl.zoom=z;pl.zooms=[0].concat(offers).join(",");return pl;}
 // The console's boot query: its glass, UI size and the sizes it offers. An
-// address that names its ?size= keeps that glass, fixed, scaled to the room.
+// address that names its ?size= keeps that glass, fixed, scaled to the room,
+// and a ?handheld=1 that names none is the 320x240 console.
 function glassSearch(){var pl=glassPlan(),q=location.search;GLASS.n=pl.n;
-if(/[?&]size=/.test(q))return q;
+if(HANDHELD||/[?&]size=/.test(q))return q;
 return q+(q?"&":"?")+"size="+pl.w+"x"+pl.h+"&zoom="+pl.zoom+"&zooms="+pl.zooms;}
 function glassCheck(){if(!GLASS.live||!WORKER)return;var pl=glassPlan();GLASS.n=pl.n;
 if(pl.w!==W||pl.h!==H||pl.zoom!==GLASS.zoom||pl.zooms!==GLASS.zooms){
