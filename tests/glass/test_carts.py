@@ -13,7 +13,7 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import (KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
+from on_glass import (cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
 
@@ -266,8 +266,7 @@ def pause_menu_holds_the_heap(board, spec="star"):
     try:
         line = board.cmd("run %s" % spec, wait_for="REMOTE run")
         assert line is not None and "no cart match" not in line, line
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") and not st.get("cart_error"), st
         title = st["cart"]
         floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
@@ -295,7 +294,6 @@ def pause_menu_holds_the_heap(board, spec="star"):
         if paused:
             board.pyexec("ws.pause.close()")
         board.leave_cart()
-        board.drain(1.0)
     print("\nPAUSE internal SRAM free %d -> %d (open) -> %d, floor %d; "
           "PSRAM free %d -> %d (open) -> %d"
           % (sram0, sram1, sram2, floor, psram0, psram1, psram2))
@@ -394,7 +392,6 @@ def a_lua_run_folds_to_the_glass_in_front(board, title="Brick Siege Lua", second
         live = board.pyval("__import__('moy_play').front_live()", strict=True)
     finally:
         board.leave_cart()
-        board.drain(1.0)
     print("\nFRONT FOLD %s: %d folds in %.0fs, proof %r, one pixel off %r"
           % (title, f1 - f0, seconds, bad, off))
     assert f1 - f0 > 20 * seconds, "the front's frames were not folded"

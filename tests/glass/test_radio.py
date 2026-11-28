@@ -7,7 +7,7 @@ import time
 import pytest
 
 from glass import needs, check
-from on_glass import (WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, rest_holders,
+from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, rest_holders,
                       station_up, wasm_run)
 
 
@@ -119,8 +119,7 @@ def wasm_load_unload_under_flush_and_wifi(board, paths, loops=200):
     board.cmd("py ws.spine.wifi_hold('dev')", wait_for="PY", timeout=20)
     try:
         board.cmd("run star", wait_for="REMOTE run")
-        board.drain(2.5)
-        assert board.state().get("cart"), "the animating cart did not start"
+        assert cart_up(board).get("cart"), "the animating cart did not start"
         seen = {}
 
         def _frames(b):

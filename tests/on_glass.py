@@ -184,6 +184,30 @@ RESCAN = ("len(ws.carts.synced() or ()) + len([ws.consent.made("
           "__import__('app_perms').app_id(c)) for c in ws.carts.all])")
 
 
+def cart_up(board, title=None, frames=30, most=2.5):
+    """`state` once the run `run` started has said how it went: its error or
+    its notice, or `frames` frames drawn (its Player's where the kernel runs
+    it, else the console's) with `title` (any cart when None) in front; at
+    `most` seconds, as it then is. A launch's own first frames are where an
+    init's trap or a fit's notice shows, so this is the wait a fixed drain
+    once stood in for."""
+    import time
+    end = time.time() + most
+    f0 = None
+    while True:
+        st = board.state()
+        if st.get("cart_error") or st.get("notice") or time.time() >= end:
+            return st
+        if st.get("cart") and (title is None or st["cart"] == title):
+            n = (st.get("play") or {}).get("frames")
+            if n is None:
+                f0 = st.get("frames", 0) if f0 is None else f0
+                n = st.get("frames", 0) - f0
+            if n >= frames:
+                return st
+        board.drain(0.1)
+
+
 def rest_holders(board):
     """The radio's holders on a console at rest: none, but `ssh` while its
     SSH server serves (a password set on the board,
@@ -1095,8 +1119,7 @@ def _runs_clean(board, title, check=None):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == title, st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         assert not st.get("notice"), st["notice"]
@@ -1104,7 +1127,6 @@ def _runs_clean(board, title, check=None):
             check(board)
     finally:
         board.leave_cart()
-        board.drain(1.0)
 
 
 # -- the runaway watch (native/moy_play/moy_play.h, #212's rider) ----------------

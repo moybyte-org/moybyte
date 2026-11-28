@@ -25,7 +25,7 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import (APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
+from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _desk_back, _door, _push_folder,
                       _runs_clean, _said_since, _sh, _wasm_chip,
@@ -183,10 +183,8 @@ def wasm_lua_after_wasm_keeps_its_sram(board, paths):
     a warm one."""
     def lua_run():
         board.cmd("run sakura lua", wait_for="REMOTE run")
-        board.drain(2.5)
-        assert board.state().get("cart"), "the Lua cart did not start"
+        assert cart_up(board).get("cart"), "the Lua cart did not start"
         board.leave_cart()
-        board.drain(1.0)
         return board.state()["sram"]
 
     control = lua_run()
@@ -661,8 +659,7 @@ def wasm_app_reaches_its_roles(board, root):
     line = board.cmd("run %s" % APP_ROLES[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == APP_ROLES[1], st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         assert not st.get("notice"), st["notice"]
@@ -672,7 +669,6 @@ def wasm_app_reaches_its_roles(board, root):
             (play, services_since(board, svc0))
     finally:
         board.leave_cart()
-        board.drain(1.0)
     # The run's frames were the kernel's: its end healed the crash guard.
     strikes = board.pyval("ws.app_guard.strikes(ws.spine.app_cart_id(next(c for c in ws.carts.all "
                           "if c['title'] == %r)))" % APP_ROLES[1], strict=True)
@@ -686,12 +682,10 @@ def wasm_app_reaches_its_roles(board, root):
     line = board.cmd("run %s" % APP_SHORT[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        err = board.state().get("cart_error") or ""
+        err = cart_up(board).get("cart_error") or ""
         assert "moybyte.app.prefs_get" in err, err
     finally:
         board.leave_cart()
-        board.drain(1.0)
     census = board.pyval("__import__('moy_play').census(%r)"
                          % (root + "/wasm_app_shell.moy"), strict=True)
     assert list(census) == ["wasm", False, "import moybyte.app.theme_set_variant"], census
@@ -743,8 +737,7 @@ def _wasm_app_draws_the_toolkit(board, root):
     line = board.cmd("run %s" % APP_TREE[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == APP_TREE[1], st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         play = st.get("play")
@@ -758,7 +751,6 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert not board.state().get("cart_error")
     finally:
         board.leave_cart()
-        board.drain(1.0)
     census = board.pyval("__import__('moy_play').census(%r)" % (root + "/wasm_app_tree.moy"),
                          strict=True)
     assert list(census) == ["wasm", True, "free"], census
@@ -782,8 +774,7 @@ def _wasm_cart_fps(board, title, seconds, check):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == title, st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         assert not st.get("notice"), st["notice"]
@@ -798,7 +789,6 @@ def _wasm_cart_fps(board, title, seconds, check):
         samples = [g["fps"] for g in got if g.get("cart") == slug]
     finally:
         board.leave_cart()
-        board.drain(1.0)
     assert len(samples) >= 3, "too few PERF samples under %s: %r" % (title, got)
     drawn = sorted(s[0] for s in samples[1:])
     median = drawn[len(drawn) // 2]
@@ -854,13 +844,13 @@ def jet_fps(board, seconds=10.0):
     return fps, ms
 
 
-def jet_holds_its_floor(board, board_dir, floor, **config):
+def jet_holds_its_floor(board, board_dir, floor, seconds=10.0, **config):
     """The showcase in the mode `config` names presents at or above this
-    board's pinned floor, uncapped. The cart stays installed, with the
-    config.json it ships with."""
+    board's pinned floor, uncapped, its median over `seconds`. The cart
+    stays installed, with the config.json it ships with."""
     jet_push(board, board_dir, **config)
     try:
-        fps, _ms = jet_fps(board)
+        fps, _ms = jet_fps(board, seconds)
     finally:
         jet_push(board, board_dir)
     assert fps >= floor, "%s (%s) drew %s fps uncapped, under the floor %s" % (
@@ -896,11 +886,9 @@ def _wasm_run_error(board, title):
     """Run `title` from the launcher and return the Player's cart_error."""
     board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
     try:
-        board.drain(2.0)
-        return board.state().get("cart_error") or ""
+        return cart_up(board).get("cart_error") or ""
     finally:
         board.leave_cart()
-        board.drain(1.0)
 
 
 def wasm_read_of_a_folder_reads_nothing(board, board_dir):
@@ -1082,8 +1070,7 @@ def _notice_on_launch(board, title, text=None):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.0)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == title, st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         notice = st.get("notice") or ""
@@ -1095,7 +1082,6 @@ def _notice_on_launch(board, title, text=None):
         return notice
     finally:
         board.leave_cart()
-        board.drain(1.0)
 
 
 def a_stuck_run_is_ended(board, runtime):
@@ -1121,7 +1107,6 @@ def a_stuck_run_is_ended(board, runtime):
             print("\nSTUCK %s: %r" % (runtime, err))
         finally:
             board.leave_cart()
-            board.drain(1.0)
     finally:
         board.pyval("__import__('moy_play').watch(0)", strict=True)
     _runs_clean(board, "Sakura Lua")
@@ -1169,7 +1154,6 @@ def timed_lanes_run(board, tier, runaway):
         return lanes
     finally:
         board.leave_cart()
-        board.drain(1.0)
 
 
 INTERP_NOTICE_TITLE = "RUNNING SLOWLY"
@@ -1199,8 +1183,7 @@ def _runs_on_interpreter(board, title, check=None, cause="missing"):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == title, st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         assert not st.get("notice"), st["notice"]
@@ -1213,7 +1196,6 @@ def _runs_on_interpreter(board, title, check=None, cause="missing"):
         return notice
     finally:
         board.leave_cart()
-        board.drain(1.0)
 
 
 def wasm_par_matches_items_in_order(board, lanes=1, seconds=5.0):
@@ -1734,7 +1716,6 @@ def compiled_frames_go_to_the_glass_from_the_cart(board, title, fmt,
         bad = board.pyval("ws._g['_ff_proof']()", timeout=120, strict=True)
     finally:
         board.leave_cart()
-        board.drain(1.0)
         board.pyexec("ws.show_fps = %r\nws.front_bind = ws._g['_bind_was']"
                      % bool(fps_was))
     print("\nFRAME FOLD %s: folded %d of %d flushes' folds in %.0fs, snap %r -> %r, "
@@ -1833,7 +1814,6 @@ def p4_compiled_frames_go_to_the_glass_from_the_cart(board, title, glass,
                                    timeout=120, strict=True)
     finally:
         board.leave_cart()
-        board.drain(1.0)
         board.pyexec("ws.show_fps = %r" % bool(fps_was))
     print("\nP4 FRAMES %s: %d snapshots over %d frames in %.0fs, snap %r -> %r, "
           "glass %r, settle %r" % (title, snaps1[0] - snaps0[0], f1 - f0,
@@ -2035,7 +2015,6 @@ def a_compiled_run_shows_its_frames_in_front(board, title, kind, seconds=4.0):
         live = board.pyval("__import__('moy_play').front_live()", strict=True)
     finally:
         board.leave_cart()
-        board.drain(1.0)
     print("\nFRONT FRAMES %s (%s): %d shown over %d frames in %.0fs, proof %r, "
           "one pixel off %r, settle %r" % (title, kind, s1[0] - s0[0], f1 - f0, seconds,
                                            bad, off, settled))
@@ -2058,8 +2037,7 @@ def p4_palette_frames_keep_the_blit(board, title, seconds=2.0):
     line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
     assert line is not None and "no cart match" not in line, line
     try:
-        board.drain(2.5)
-        st = board.state()
+        st = cart_up(board)
         assert st.get("cart") == title and not st.get("cart_error"), st
         assert board.pyval("ws.run.cart_frame is not None", strict=True) is True
         crc = ("__import__('binascii').crc32(ws.run.canvas._buf)")
@@ -2071,7 +2049,6 @@ def p4_palette_frames_keep_the_blit(board, title, seconds=2.0):
         assert board.pyval("ws.run.cart_frame.fmt", strict=True) == 0
     finally:
         board.leave_cart()
-        board.drain(1.0)
     assert snaps1[:2] == snaps0[:2], "a palette frame was snapshotted"
     assert crc1 != crc0, "the blit did not write the canvas"
 
@@ -2314,23 +2291,25 @@ def test_a_frame_that_never_ends_is_ended(board, stuck_carts, runtime):
 # in Phong, at half and at full width; the floors are the board's.
 
 
-def _jet(board, name, **config):
+def _jet(board, name, seconds=10.0, **config):
     floor = glass.floor(name)
     if floor is None:
         jet_push(board, glass.BOARD_DIR, **config)
         try:
-            fps, _ms = jet_fps(board)
+            fps, _ms = jet_fps(board, seconds)
         finally:
             jet_push(board, glass.BOARD_DIR)
         print("\nJet %r: %s fps (%s has no %s)" % (config, fps, glass.BOARD, name))
         assert fps > 0, "Jet drew nothing"
         return
-    jet_holds_its_floor(board, glass.BOARD_DIR, floor, **config)
+    jet_holds_its_floor(board, glass.BOARD_DIR, floor, seconds, **config)
 
 
+# The full width is the showcase's number (docs/testing_2026-12.md S4); half
+# width is a check that the mode runs, on a short window.
 @needs("console", "wasm")
 def test_the_jet_showcase_holds_its_floor_at_half_width(board):
-    _jet(board, "JET_HALF_FPS_FLOOR", width="half", shading="phong")
+    _jet(board, "JET_HALF_FPS_FLOOR", seconds=7.0, width="half", shading="phong")
 
 
 @needs("console", "wasm")

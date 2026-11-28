@@ -5,7 +5,7 @@ what a run with it down does, and the soft resets, last."""
 import pytest
 
 from glass import needs
-from on_glass import (STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
+from on_glass import (cart_up, STUCK, STUCK_BUDGET_MS, _clear_to_console, _desk_back, _door,
                       _line_since, _said_since, push_fixture, rest_holders)
 
 
@@ -87,8 +87,7 @@ def a_ctrl_c_ends_a_front_run(board, spec="bullet", title="Bullet Storm", clear=
     _clear_to_console(board, clear)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.0)
-    st = board.state()
+    st = cart_up(board)
     assert bool(st.get("front")) is front and st.get("cart") == title, st.get("screen")
     board.ser.write(b"\r\x03")
     # (The prompt itself ends no line: the loop's own last words are the tell.)
@@ -113,8 +112,7 @@ def a_ctrl_c_ends_a_front_run(board, spec="bullet", title="Bullet Storm", clear=
     # first Lua run opens (it was refused as "a run is already open").
     _clear_to_console(board, clear)
     board.cmd("run %s" % spec, wait_for="REMOTE run")
-    board.drain(2.0)
-    st = board.state()
+    st = cart_up(board)
     try:
         assert bool(st.get("front")) is front and not st.get("cart_error"), \
             "%s did not run again after the soft reset: %r" % (title, st.get("cart_error"))
