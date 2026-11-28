@@ -82,7 +82,8 @@ unknown protocol is compared with nothing.
 THE COMPARISON. Each metric beside the newest earlier record at a DIFFERENT
 commit under the SAME protocol (a rerun of the same image compares with what
 came before it; with no such record the block says so and flags nothing), with
-its change in %. A change is flagged past the metric's noise band: the larger of
+its change in %, and a line when the radio's holders differ between the
+two (`radio_change`: a station up is internal SRAM). A change is flagged past the metric's noise band: the larger of
 the unit's default (DEFAULT_BAND) and three times the samples' relative median
 absolute deviation in either run, and only when it also moves by more than the
 unit's absolute floor (MIN_MOVE), so a 3 ms frame cannot flag on a 10%
@@ -378,6 +379,21 @@ def compare(rec, prev):
     return rows
 
 
+def radio_change(rec, prev):
+    """(this run's WiFi holders, the previous run's), each a phrase, when
+    the two differ, else None: a station up holds internal SRAM of its own
+    (an SSH password keeps one up at rest), so a heap row moved by it is
+    the board's state, not the image. None too when either run did not
+    record its holders."""
+    if prev is None:
+        return None
+    a = (rec.get("conditions") or {}).get("wifi_held")
+    b = (prev.get("conditions") or {}).get("wifi_held")
+    if a is None or b is None or sorted(a) == sorted(b):
+        return None
+    return tuple(", ".join(sorted(x)) or "nothing" for x in (a, b))
+
+
 def _num(v, unit):
     if v is None:
         return "-"
@@ -419,6 +435,11 @@ def block(rec, prev):
                       + "  " + r[-1]).rstrip())
     for name, why in sorted((rec.get("errors") or {}).items()):
         lines.append("  ! %s: %s" % (name, why))
+    held = radio_change(rec, prev)
+    if held is not None:
+        lines.append("  ! WiFi held by %s while it measured, by %s in %s's run: "
+                     "the station's internal SRAM is in one heap and not the other"
+                     % (held[0], held[1], prev.get("commit", "?")))
     if flagged:
         lines.append("  %d metric%s moved WORSE past %s band"
                      % (flagged, "" if flagged == 1 else "s",
