@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a Moybyte firmware release or reason about branches and OTA channels -- what dev and master mean, what a push to each builds, and how `make release` merges, names, bumps and tags. Use before merging into master, pushing master, or touching FIRMWARE_VERSION.
+description: Cut a Moybyte firmware release or reason about branches and OTA channels -- what dev and master mean, where each channel is published (R2, served at os.moybyte.com/releases/), and how `make release` merges, names, bumps, tags and publishes. Use before merging into master, publishing a channel, pushing master, or touching FIRMWARE_VERSION.
 ---
 
 # Branches, channels, releases
@@ -9,26 +9,33 @@ description: Cut a Moybyte firmware release or reason about branches and OTA cha
 master only after a human has tested it on the boards it touches, and nothing a
 board can run is ever pushed straight to master.
 
-**The two branches ARE the two OTA channels.** A push to `master` (a release)
-runs every workflow at once: host CI, the browser suites, the firmware build
-and its publish to `firmware-latest` (which the site's flasher writes and the
-stable OTA offers), and the site. **A push to `dev` runs no workflow** (owner,
-2026-11-28): `tools/preflight.sh` is its gate. Dev gets one night a day: the
-firmware workflow's `schedule` (on master's copy of the file) asks
-`tools/nightly.py` what dev's night runs and dispatches it on dev. When dev
-moved a file an image is built from since the beta's last publish (the newest
-`<board>-source.json`'s commit, through the workflow's own path filter), that
-is the firmware workflow, whose run calls `ci.yml` (Python 3.10 and 3.11) and
-`web-e2e.yml` as its gate and publishes the beta (channel `unstable` → the
-`firmware-beta` release) only when they and the builds pass; when dev moved
-anything else, `ci.yml` and `web-e2e.yml` alone; and nothing for a head a
-dispatched run already tested. Every workflow takes a dispatch
-(`gh workflow run ci.yml --ref dev`), and a dispatch of the firmware workflow
-on dev is a beta by hand, behind the same gate. The project site is two pages
-in one deploy (`.github/workflows/pages.yml`) on os.moybyte.com: master's tree
-at `/`, dev's at `/dev/`, My consoles and the console's packs at `/console/`.
-Every deploy rebuilds all three, after a push to master, a firmware run that
-published (so each beta) or a dispatch.
+**The two branches ARE the two OTA channels, and a release is a folder of
+the R2 bucket `moybyte-releases`** (owner, 2026-11-28: GitHub flagged the
+org, so releases moved off GitHub), served at
+`https://os.moybyte.com/releases/<folder>/<file>` by the site's Pages
+Function (`functions/releases/[[path]].js`, the bucket bound in
+`wrangler.toml`; `tools/release_store.py` reads and writes it). `dev` is
+published as the beta (channel `unstable` → `firmware-beta/`), nightly, by
+`make publish-beta` in a worktree at dev; `master` as the stable
+(→ `firmware-latest/`, which the site's flasher writes and the stable OTA
+offers) by `make release`. Both build every board's image on this machine
+(`tools/release_publish.py`: preflight's firmware lane, the P4's C6, each
+install image, the native modules, the publish). **Nothing on GitHub
+publishes** (owner, 2026-11-28: GitHub holds no Cloudflare token). A push to
+`master` (a release) runs every workflow as a check: host CI, the browser
+suites, the firmware build. **A push to `dev` runs no workflow**:
+`tools/preflight.sh` is its gate. Once a day `nightly.yml` (its schedule runs
+on master's copy) asks `tools/nightly.py` whether a dispatched `ci.yml` has
+tested dev's head, and if none has, dispatches `ci.yml` (Python 3.10 and
+3.11) and `web-e2e.yml` on dev: a test signal, read it before a release.
+Every workflow takes a dispatch (`gh workflow run ci.yml --ref dev`). The project site is two pages in one
+deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which reads
+the images and packs out of the bucket) and deployed to Cloudflare Pages
+(`tools/site_deploy_cf.sh`): master's tree at `/`, dev's at `/dev/`, My
+consoles and the console's packs at `/console/`, moybyte-org/carts' shelf
+at `/carts/`. Publishing takes the `cf` CLI's login (it lists the bucket)
+and wrangler's (`wrangler login` or `CLOUDFLARE_API_TOKEN`: it reads, writes
+and deletes objects), and `MOYBYTE_OTA_SIGNING_KEY` to sign.
 
 **Each rolling release carries, per board, the flashable image, the OTA
 payload and `latest-<board>.json`, and the browser console add-on its image
@@ -47,24 +54,31 @@ release references now or referenced before the publish, and on the beta an
 add-on cart no index references now that is older than those 30 days; the
 stable release keeps every add-on cart. A board whose
 artifacts carry no page its image names is refused (its published manifest
-stays) and the publish job fails. `make ota-publish-unstable` and
+stays) and the publish fails. The indexes and the manifests are uploaded
+last, so none names a file the release does not hold yet; `notes.md` beside
+them says what each board's image is. `make ota-publish-unstable` and
 `tools/gen_ota_manifest.py` write the same add-on beside a LAN mirror's
 payload.
 
-**The merge into master IS the release**:
+**The merge into master IS the release, and `make release` publishes it**:
 
 ```bash
-make release NAME=0.7                 # merge dev -> master, name it, bump, commit, tag; stops
+make release NAME=0.7                 # merge dev -> master, name it, bump, commit, tag, publish
 make release NAME=0.7 NOTES="..."     # ...with why, beside the constant
 make release NAME=0.7 PUSH=1          # ...and push master + the tag
+make release NAME=0.7 NO_PUBLISH=1    # cut and tag only; tools/release_publish.py --channel stable publishes
 ```
 
-`tools/release.py` checks the tree is clean and both branches are level with
-origin, runs `tools/preflight.sh`, merges `--no-ff dev`, bumps
+`tools/release.py` checks the tree is clean and neither branch is behind
+origin (an unreachable origin is compared at its last fetch), merges
+`--no-ff dev`, runs `tools/preflight.sh --no-firmware` on the merge, bumps
 `FIRMWARE_VERSION` and sets `FIRMWARE_NAME`, commits `release: v<NAME>`, tags
-`v<NAME>`, and stops, printing the push command. Pushing master is the moment a
-device somewhere is offered the build, so it stays a separate, deliberate
-keystroke.
+`v<NAME>`, then builds every board's image from the tagged tree and publishes
+them to `firmware-latest/`: that publish is the moment a device somewhere is
+offered the build. The site's flasher takes the new images at the next site
+deploy. Pushing master and the tag to GitHub is the source's, not the
+release's: PUSH=1 does it, and while origin is unreachable it waits, master
+then running ahead of origin until it is pushed.
 
 **Master can carry commits dev lacks** (a fix made there, a Pages change),
 and then the merge conflicts and `tools/release.py` stops mid-merge. v0.15
@@ -73,15 +87,15 @@ newer form: the resolution was dev's side of each file, after which the
 merged tree must equal dev's but for `device/moy_ota.py`. Check that with
 `git diff dev` before finishing. Cut from a worktree on master
 (`tools/worktree.py new rel`, then check out master there), never in the
-shared checkout. After the push, watch the CI run on master: preflight is
-not the whole of it (CLAUDE.md, "push anything").
+shared checkout: the images build there. After a push, watch the CI run on
+master: preflight is not the whole of it (CLAUDE.md, "push anything").
 
 **`NAME` is the release** (`MAJOR.MINOR`; a third component only for a pure fix
 release): the tag, the manifest `label`, the string on the kid's update screen.
 `FIRMWARE_VERSION` is an opaque monotonic counter the device compares with `>`
 — signed as an int, and betas stamp a build epoch into it, labelled
 `beta <date>`. **Never bump it by hand**: a hand bump desynchronises the stamp
-CI reads back out of the artifact. Re-cutting a name already tagged is refused,
+the publisher reads back out of the build (`ota_build.json`). Re-cutting a name already tagged is refused,
 which is the prompt to pick a fix release.
 
 The OTA install machine, the signature policy and the channel stamp are

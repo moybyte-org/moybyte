@@ -311,10 +311,7 @@ def test_an_unsigned_manifest_from_the_card_still_works(device):
 
 # -- the publisher -----------------------------------------------------------
 
-def test_the_workflow_hands_the_key_to_the_publisher():
-    wf = (ROOT / ".github" / "workflows" / "firmware-build.yml").read_text()
-    assert "MOYBYTE_OTA_SIGNING_KEY: ${{ secrets.MOYBYTE_OTA_SIGNING_KEY }}" in wf
-    assert "cryptography" in wf                     # signing needs it installed
+def test_the_publisher_reads_the_key_from_its_variable():
     assert ota_sign.ENV_KEY == "MOYBYTE_OTA_SIGNING_KEY"
 
 

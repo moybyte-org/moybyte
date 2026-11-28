@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install preflight preflight-web release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install preflight preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -72,7 +72,7 @@ check-venv:
 	@test -x $(PYTHON) || { echo "no venv at $(VENV)/ -- run: make setup"; exit 1; }
 
 VENV_TARGETS := test preflight preflight-web board-modules \
-                readme-shots site-tiles sync-issues release ota-keygen \
+                readme-shots site-tiles sync-issues release publish-beta ota-keygen \
                 ota-manifest ota-serve ota-publish-unstable \
                 ota-publish-stable ota-host ota-serve-install firmware-flash-p4 \
                 firmware-monitor-p4 firmware-flash-guition-s3 firmware-monitor-guition-s3 \
@@ -354,9 +354,9 @@ unix-micropython:
 site:
 	$(PYTHON) site/build.py
 
-# Pull both boards' current firmware into dist/ci-firmware for the site's
-# flasher: the rolling `firmware-latest` release, falling back per board to a
-# live run artifact. Needs the `gh` CLI, authenticated.
+# Pull every board's current firmware into dist/ci-firmware for the site's
+# flasher: the rolling `firmware-latest` release (tools/release_store.py's
+# bucket, read under the `cf` and wrangler logins it names).
 site-firmware:
 	$(SYSTEM_PYTHON) tools/fetch_ci_firmware.py
 
@@ -495,12 +495,13 @@ ota-manifest:
 ota-serve:
 	cd dist/tdeck_mainline && $(PYTHON) -m http.server $(OTA_PORT)
 
-# The two OTA channels are the two BRANCHES, and CI publishes both (a push to master
-# rolls the `firmware-latest` release, the nightly build of dev rolls `firmware-beta`; moy_ota's
-# DEFAULT_CHANNEL_URLS point at them, so a device needs no ota.json and no host of its
-# owner's). The targets below stay the LOCAL path: publishing from an uncommitted tree,
-# or serving a channel on a LAN with no internet. An /sd/update/ota.json still overrides
-# the baked defaults, which is how a device is pointed at OTA_ROOT instead of GitHub.
+# The two OTA channels are the two BRANCHES, each published as a release that
+# os.moybyte.com serves (tools/release_store.py): `make release` publishes master's to
+# `firmware-latest`, `make publish-beta` dev's to `firmware-beta` (nightly); moy_ota's
+# DEFAULT_CHANNEL_RELEASES point at them, so a device needs no ota.json and no host of
+# its owner's. The ota-* targets below are the LAN path: publishing from an uncommitted
+# tree, or serving a channel on a LAN with no internet. An /sd/update/ota.json still
+# overrides the baked defaults, which is how a device is pointed at OTA_ROOT instead.
 #
 # Publish the CURRENT working tree (uncommitted OK) as a BETA build the device can pull
 # over WiFi: build with the unstable channel stamp, then copy the image + a matching
@@ -542,15 +543,22 @@ ota-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/ota_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Cut a release: merge dev into master and bump moy_ota.FIRMWARE_VERSION (tools/
-# release.py explains the whole sequence). Work lands on `dev`, which CI publishes as
-# beta; `master` is what users get, so the merge is the release and the bump rides it.
-# It stops BEFORE pushing -- pushing master is the moment a device is offered the build.
-#   make release
-#   make release NOTES="what changed for a device owner"
-#   make release PUSH=1
+# Cut a release: merge dev into master, bump moy_ota.FIRMWARE_VERSION, tag, build every
+# board's image and publish them to `firmware-latest` (tools/release.py explains the whole
+# sequence). Work lands on `dev`, published nightly as the beta; `master` is what users
+# get, so the merge is the release and the bump rides it. Pushing to GitHub waits for PUSH=1.
+#   make release NAME=0.7
+#   make release NAME=0.7 NOTES="what changed for a device owner"
+#   make release NAME=0.7 PUSH=1        # ...and push master + the tag
+#   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
-	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push)
+	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)
+
+# The beta: every board's image built from this tree (a worktree at dev) and published
+# to `firmware-beta`, what the nightly runs. R2_LOCAL=DIR publishes into wrangler's local
+# bucket instead (tools/release_store.py).
+publish-beta:
+	$(PYTHON) tools/release_publish.py --channel unstable $(if $(R2_LOCAL),--r2-local $(R2_LOCAL))
 
 # The answer the PORT hint points at: every serial port, which board each one
 # is and which process holds it, from facts that need no port opened

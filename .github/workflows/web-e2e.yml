@@ -1,9 +1,9 @@
 name: Web console E2E
 
 # The HOSTED CONSOLE, in a real browser, on every push to master and fork PR
-# that can break it, every night on dev (firmware-build.yml's `nightly`: it
-# gates the beta), and on demand (`gh workflow run web-e2e.yml --ref dev`). A
-# push to dev runs no workflow (owner, 2026-11-28).
+# that can break it, every night on dev (nightly.yml, a test signal), and on
+# demand (`gh workflow run web-e2e.yml --ref dev`). A push to dev runs no
+# workflow (owner, 2026-11-28).
 #
 # These suites drive the wasm head the way a visitor to moybyte.com does --
 # real headless Chrome, the shipped page, the real launcher UI:
@@ -197,15 +197,11 @@ on:
       - "tools/p8_writer.py"
       - ".github/workflows/web-e2e.yml"
   workflow_dispatch:
-  # The beta's run (firmware-build.yml) calls this as its gate.
-  workflow_call:
 
 # A burst of pushes collapses into one run of the last commit -- the wasm build
 # is the expensive half and re-proving an overwritten tree buys nothing.
-# Called, `github.workflow` is the caller's, so the beta's gate is a group of
-# its own that no dispatch of this workflow cancels.
 concurrency:
-  group: web-e2e-${{ github.workflow }}-${{ github.ref }}
+  group: web-e2e-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

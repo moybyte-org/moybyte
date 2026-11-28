@@ -7,9 +7,9 @@ name: CI
 
 # A push to dev runs no workflow (owner, 2026-11-28): tools/preflight.sh, the
 # same suite in CI's image, is the gate before that push. Dev gets this suite
-# from the nightly instead (firmware-build.yml's `nightly` job), which runs it
-# under Python 3.10 as well -- the floor pyproject.toml's requires-python
-# names -- and publishes the beta only when it passes. By hand:
+# from the nightly instead (nightly.yml), which runs it under Python 3.10 as
+# well -- the floor pyproject.toml's requires-python names -- as a test
+# signal: nothing on GitHub publishes. By hand:
 # `gh workflow run ci.yml --ref dev [-f py310=true]`.
 on:
   push:
@@ -20,12 +20,6 @@ on:
     inputs:
       py310:
         description: "Also run the suite under Python 3.10"
-        type: boolean
-        default: false
-  # The beta's run (firmware-build.yml) calls this as its gate.
-  workflow_call:
-    inputs:
-      py310:
         type: boolean
         default: false
 

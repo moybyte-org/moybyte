@@ -396,7 +396,7 @@ def test_the_zero_is_reset_into_the_loader_and_out_of_it():
 
 
 def test_the_fetcher_and_the_workflow_agree_on_artifact_names():
-    """The site can only publish what CI uploaded under the name it looks for."""
+    """The site can only publish what a build collected under the name it looks for."""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     try:
         import fetch_ci_firmware as fetch
@@ -405,7 +405,6 @@ def test_the_fetcher_and_the_workflow_agree_on_artifact_names():
     wf = open(os.path.join(ROOT, ".github", "workflows", "firmware-build.yml"),
               encoding="utf-8").read()
     assert "name: moybyte-firmware-${{ matrix.board }}" in wf
-    assert fetch.ARTIFACT % "tdeck" == "moybyte-firmware-tdeck"
     assert set(fetch.BOARDS) == {b["id"] for b in build.BOARDS}
     # Every board of the matrix has a card on the site, and vice versa -- except
     # for the ones named below. The matrix is include-rows since #202 Phase A

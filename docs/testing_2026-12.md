@@ -476,7 +476,7 @@ one and failed in the other.
   frame counters already allow.
 - CI's second Python version (3.10, the floor `pyproject.toml`'s
   `requires-python` names, beside the CI image's 3.11) runs only in dev's
-  nightly (owner, 2026-11-28); master's push, a dispatch and a PR run 3.11.
+  nightly (`.github/workflows/nightly.yml`, owner, 2026-11-28); master's push, a dispatch and a PR run 3.11.
 
 ## 7. Targets and the order of work
 

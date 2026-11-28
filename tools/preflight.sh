@@ -217,8 +217,8 @@ firmware_touched() {
       firmware/*|runtime/*|system_carts/*|device/*|native/*|patches/*) return 0 ;;
       tools/esp32_build_lib.sh|tools/board_config.py|tools/gen_web_blob.py) return 0 ;;
       tools/zopfli_gz.py|tools/gen_device_carts.py|tools/p8_import.py) return 0 ;;
-      tools/p8_lua_port.py|tools/p8_writer.py|site/build.py) return 0 ;;
-      tools/publish_firmware_release.py|.github/workflows/firmware-build.yml) return 0 ;;
+      tools/p8_lua_port.py|tools/p8_writer.py) return 0 ;;
+      .github/workflows/firmware-build.yml) return 0 ;;
     esac
   done <<< "$(changed)"
   return 1

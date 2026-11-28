@@ -1,6 +1,12 @@
 # os.moybyte.com (GitHub Pages): the README's claims, plus the console itself
 # running in the page. TWO sites in one deploy, and the console's folder:
 #
+# The firmware releases are folders of an R2 bucket (tools/release_store.py),
+# which the fetch steps below read under the cf and wrangler logins a runner
+# does not have: the site is assembled on one machine by tools/site_local.sh,
+# these steps in order, and deployed to Cloudflare Pages, which serves the
+# releases at /releases/ (functions/releases/), by tools/site_deploy_cf.sh.
+#
 #   /          master's tree -- the stable site
 #   /dev/      dev's tree    -- the latest dev, marked as such
 #   /console/  My consoles and the pack store (tools/os_site.py,
@@ -40,23 +46,24 @@
 # each tree's tools/fetch_ci_firmware.py pulls every board's image out of the
 # rolling `firmware-latest` AND `firmware-beta` releases -- the picker offers
 # both, and the dev site offers the beta first -- and site/build.py publishes
-# them under firmware/<variant>/. That copy is not a convenience -- GitHub
-# serves neither Actions artifacts nor release assets with CORS headers, so a
-# browser cannot fetch a firmware image from anywhere but the page's own origin
-# (tools/fetch_ci_firmware.py explains it at length). This workflow WATCHES the
-# firmware one (the `workflow_run` trigger below), so a new board build
-# republishes the site around it.
+# them under firmware/<variant>/. The dev site carries none of its own: its
+# build names the stable site's copy of each release image (--share-firmware,
+# site/build.py's place_image), and writes there the ones the stable site
+# lacks, so the deploy holds each image once. That copy is not a convenience
+# -- GitHub serves neither Actions artifacts nor release assets with CORS
+# headers, so a browser cannot fetch a firmware image from anywhere but the
+# page's own origin (tools/fetch_ci_firmware.py explains it at length).
 #
 # The two sites share one origin, so the dev page's player keeps its browser
 # storage under a directory of its own (site/build.py --channel,
 # moy_store.channelNav): a dev store format never touches the stable site's
 # carts.
 #
-# Deploys on a push to master that touches the site, the console, the web
-# runner or the README; after a firmware run that published, which on dev is
-# the nightly beta; and on demand (`gh workflow run pages.yml`). A push to dev
-# runs no workflow (owner, 2026-11-28), so dev's tree reaches /dev/ with the
-# next beta, a release, or a dispatch. A failed wasm build does not stop
+# Runs on a push to master that touches the site, the console, the web
+# runner or the README, and on demand (`gh workflow run pages.yml`). A push to
+# dev runs no workflow (owner, 2026-11-28), and no workflow publishes a
+# release, so dev's tree reaches /dev/ with the next site deploy from this
+# machine (tools/site_local.sh, tools/site_deploy_cf.sh). A failed wasm build does not stop
 # the deploy: that page assembles with a notice in place of its player (the
 # player-check job then goes red), and the other site is unaffected.
 name: Pages
@@ -75,15 +82,6 @@ on:
       - "tools/pack_store.py"
       - "README.md"
       - ".github/workflows/pages.yml"
-  # A finished firmware publish is new content for this site, so republish
-  # around it instead of waiting for the next unrelated site push. (Only on
-  # success, and only a run that published -- see the build job's `if`; this
-  # event fires on every conclusion, branch and trigger.) A beta counts: both
-  # pages offer it in their picker, and one that does not republish is a
-  # picker serving a stale image under a version string that says otherwise.
-  workflow_run:
-    workflows: ["Firmware build"]
-    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -91,24 +89,10 @@ permissions:
 
 jobs:
   build:
-    # A push to master; a dispatch; and a firmware run that SUCCEEDED and
-    # PUBLISHED: a push or a dispatch on master (the stable) or a dispatch on
-    # dev (the beta, the nightly's or one by hand). The schedule's own run (on
-    # master's ref) only dispatches the beta's. A push to dev runs nothing.
-    if: >-
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       ((github.event.workflow_run.head_branch == 'master' &&
-         github.event.workflow_run.event != 'schedule') ||
-        (github.event.workflow_run.head_branch == 'dev' &&
-         github.event.workflow_run.event == 'workflow_dispatch')))) &&
-      !cancelled()
     # One build at a time, and never cancel one midway: a half-published site
     # is worse than a slightly stale one. Every build assembles both branches'
     # heads and both releases as they are when it runs, so the newest one
-    # waiting holds everything an older one would have. Per job, not per run:
-    # the runs that build nothing (a firmware run that published nothing)
-    # never join, so none of them can displace a waiting deploy.
+    # waiting holds everything an older one would have.
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -242,8 +226,9 @@ jobs:
         id: site_dev
         continue-on-error: true
         run: |
+          share=(); grep -q -- --share-firmware _dev/site/build.py && share=(--share-firmware _site)
           python3 _dev/site/build.py --channel dev --out _site/dev \
-            --firmware _dev/dist/ci-firmware
+            --firmware _dev/dist/ci-firmware "${share[@]}"
 
       - name: Drop a half-assembled dev site
         if: steps.site_dev.outcome == 'failure'

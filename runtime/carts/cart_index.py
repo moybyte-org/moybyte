@@ -111,7 +111,7 @@ read. A signature verifies against the image's keys (INDEX_KEYS, else
 device/moy_ota.py's) or moybyte-org/carts' review keys (REVIEW_KEYS), and an
 index signed by either is REVIEWED; in a page that holds no keys, which
 cannot verify, moybyte-org/carts' index (DEFAULT_INDEXES) is, its fetch
-having checked GitHub's certificate.
+having checked os.moybyte.com's certificate.
 
 An entry's `depends` (a list of cart ids, optional) names the carts it needs
 on the console first; `needs` resolves them over the indexes.
@@ -196,7 +196,7 @@ import moy_store as _shelf
 
 INDEX_VERSION = 1
 DEFAULT_INDEXES = (
-    "https://moybyte-org.github.io/carts/index.json",
+    "https://os.moybyte.com/carts/index.json",
 )
 SOURCES_NAME = "system/sources"
 RECORD_NAME = "installed.json"
@@ -867,10 +867,11 @@ def index_keys():
     return tuple((_hex(k), 65537) for k in keys())
 
 
-# A release's own index (moy_ota.OtaUpdater.own_index) as GitHub serves it,
-# which sends no CORS header, and where os.moybyte.com mirrors it, which does
-# (tools/pack_store.py writes the mirror). The two hold the same signed bytes.
-RELEASES = "https://github.com/moybyte-org/moybyte/releases/download/"
+# A release's own index (moy_ota.OtaUpdater.own_index) where os.moybyte.com
+# serves the release (out of R2, functions/releases/), and the copy the site
+# keeps of it beside the pack store, a static file (tools/pack_store.py writes
+# it). The two hold the same signed bytes.
+RELEASES = "https://os.moybyte.com/releases/"
 RELEASE_MIRROR = "https://os.moybyte.com/console/releases/"
 
 
