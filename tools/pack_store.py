@@ -223,7 +223,8 @@ def mirror_release(src, console):
 
 def _read(where):
     if "://" in where:
-        with urllib.request.urlopen(where, timeout=30) as r:
+        req = urllib.request.Request(where, headers={"User-Agent": release_store.AGENT})
+        with urllib.request.urlopen(req, timeout=30) as r:
             return r.read()
     with open(where, "rb") as f:
         return f.read()
@@ -237,7 +238,8 @@ def check(base, indexes, origin=CHECK_ORIGIN):
     problems = []
     for digest in digests:
         url = base.rstrip("/") + "/console/%s.pack" % digest
-        req = urllib.request.Request(url, headers={"Origin": origin})
+        req = urllib.request.Request(url, headers={"Origin": origin,
+                                                   "User-Agent": release_store.AGENT})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 allow = r.headers.get("Access-Control-Allow-Origin")

@@ -245,6 +245,28 @@ def test_the_deploy_check_passes_against_serve_py_and_names_what_is_missing(tmp_
     assert len(problems) == 1 and "ab" * 32 in problems[0], problems
 
 
+def test_the_deploy_check_names_the_release_store_s_agent(monkeypatch):
+    """os.moybyte.com refuses urllib's default User-Agent: the check reads
+    an index URL and each pack under the agent release_store names."""
+    import io
+    import release_store
+    index = json.dumps({"version": 1, "carts": [{
+        "id": web_pack.cart_id("ab" * 32), "runtime": web_pack.CART_RUNTIME,
+        "assets": [{"name": "x", "url": "x"}], "moybyte": {"fits": "ab" * 32}}]})
+    asked = []
+
+    def urlopen(req, timeout=None):
+        asked.append((req.full_url, req.get_header("User-agent")))
+        if req.full_url.endswith(".json"):
+            return io.BytesIO(index.encode())
+        raise OSError("offline")
+    monkeypatch.setattr(pack_store.urllib.request, "urlopen", urlopen)
+    pack_store.check("https://site.invalid", ["https://site.invalid/carts-p4.json"])
+    assert asked == [("https://site.invalid/carts-p4.json", release_store.AGENT),
+                     ("https://site.invalid/console/%s.pack" % ("ab" * 32),
+                      release_store.AGENT)]
+
+
 @pytest.mark.skipif(not os.environ.get("MOYBYTE_WEB_E2E"),
                     reason="MOYBYTE_WEB_E2E not set (spawns headless Chrome)")
 def test_chrome_boots_the_console_through_the_loader(tmp_path):
