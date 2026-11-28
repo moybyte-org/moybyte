@@ -464,7 +464,7 @@ Appendix B marks each move. Most have a host test already:
 
 ### CI serial against local xdist
 
-CI runs the host suite in four shards per Python version
+CI runs the host suite in two shards per Python version
 (`.github/workflows/ci.yml`, `tools/ci_shard.py`), each under xdist with its
 `serial` tests deselected, and the first shard runs the `serial` tests alone
 after it; `tools/preflight.sh` and `make test` schedule the same way. A test

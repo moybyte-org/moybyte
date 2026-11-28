@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The suite runs as four shards a Python version, each under xdist with its
+  # The suite runs as two shards a Python version, each under xdist with its
   # `serial` tests deselected, and the first shard runs those alone after it:
   # tools/preflight.sh schedules the same way, so a pin on time passes or
   # fails in both places alike (a serial CI beside an xdist preflight is how
@@ -50,7 +50,7 @@ jobs:
   # (tools/preflight.sh, the same suite in CI's image), and the nightly runs
   # the suite again over dev.
   test:
-    name: Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/4)
+    name: Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/2)
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository
@@ -60,7 +60,7 @@ jobs:
       matrix:
         # 3.11 is CI's image (tools/ci_image/); 3.10 is the floor, run nightly.
         python-version: ${{ fromJSON(inputs.py310 && '["3.10", "3.11"]' || '["3.11"]') }}
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     env:
       # Nothing in the suite needs a real display: pygame is imported lazily
       # everywhere (moybyte_sim/pygame_backend.PygameBackend.__init__,
@@ -152,10 +152,10 @@ jobs:
       # --durations names the slowest tests in the log. The suite's runtime is
       # the thing nobody measures until it is already the reason to skip it.
       # Each shard's files, its serial tests left for the step below.
-      - name: Run test suite, shard ${{ matrix.shard }} of 4
+      - name: Run test suite, shard ${{ matrix.shard }} of 2
         run: |
           .venv/bin/python -m pytest -p xdist -n auto --durations=25 -m "not serial" \
-            $(.venv/bin/python tools/ci_shard.py 4 ${{ matrix.shard }})
+            $(.venv/bin/python tools/ci_shard.py 2 ${{ matrix.shard }})
 
       # A pixel golden that moved left its frames under .build/goldens
       # (tests/pixel_goldens.py): render the same tests at the base, write
