@@ -695,9 +695,7 @@ def main():
         # once no index names it (prune_carts), so an image rolled back to or
         # installed by hand still finds the one it names. The indexes and the
         # manifests go last, so none names a file the release does not hold yet.
-        files = [os.path.join(workdir, n) for n in
-                 sorted(os.listdir(workdir), key=lambda n: (n.endswith(".json") and n.startswith(
-                     ("carts-", "latest-")), n.startswith("latest-"), n))]
+        files = [os.path.join(workdir, n) for n in release_store.upload_order(os.listdir(workdir))]
         store.put(files)
         print("uploaded to %s: %s" % (tag, ", ".join(os.path.basename(f) for f in files)))
         prune_carts(store, workdir, names or [], before, channel=channel)

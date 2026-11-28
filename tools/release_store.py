@@ -25,10 +25,19 @@ Two ways in, one interface (Release):
 
     tools/release_store.py ls TAG [--r2-local DIR]    a folder's objects
     tools/release_store.py get TAG NAME OUT [--r2-local DIR]
+    tools/release_store.py seed TAG --dir DL [--repo OWNER/REPO] [--r2-local DIR]
+
+`seed` copies a GitHub release into the folder of its tag, unchanged: every
+asset, downloaded by the `gh` login into DL and checked against the digest
+GitHub lists, and the release's body as `notes.md`. It uploads only what the
+folder lacks at its size, so a run cut short resumes, and refuses a folder
+holding a name the release does not. It is how the bucket took GitHub's
+releases when GitHub flagged the org (2026-11-28).
 """
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -41,6 +50,7 @@ BASE = "https://os.moybyte.com/releases/"
 WRANGLER = "wrangler@4.160.1"
 ENV_LOCAL = "MOYBYTE_R2_LOCAL"
 PAGE = 1000                      # objects a listing asks for at once
+SEED_BATCH = 20                  # files a seed puts between two progress lines
 # What wrangler says of a key the bucket does not hold (R2's NoSuchKey).
 MISSING = ("does not exist", "nosuchkey", "not found")
 
@@ -157,6 +167,86 @@ class Release:
             self._run(["delete", self._key(name)])
 
 
+def upload_order(names):
+    """`names` in the order a folder takes them: the indexes and then the
+    manifests last, so none names a file the folder does not hold yet."""
+    return sorted(names, key=lambda n: (n.endswith(".json") and n.startswith(("carts-", "latest-")),
+                                        n.startswith("latest-"), n))
+
+
+def _gh_release(tag, repo):
+    """{name: (size, sha256 hex or None)} of a GitHub release's assets, and
+    its body."""
+    p = subprocess.run(["gh", "release", "view", tag, "-R", repo, "--json", "assets,body"],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise StoreError("gh release view %s: %s" % (tag, p.stderr.strip()))
+    got = json.loads(p.stdout)
+    assets = {}
+    for a in got["assets"]:
+        digest = a.get("digest") or ""
+        assets[a["name"]] = (a["size"], digest[len("sha256:"):] if digest.startswith("sha256:") else None)
+    return assets, got.get("body") or ""
+
+
+def _gh_download(tag, repo, out):
+    p = subprocess.run(["gh", "release", "download", tag, "-R", repo, "-D", out,
+                        "--skip-existing"], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise StoreError("gh release download %s: %s" % (tag, p.stderr.strip()))
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def seed(store, repo, out, log=print):
+    """GitHub's release `store.tag` of `repo` into `store`, unchanged, by way
+    of the folder `out`. -> {name: size} the folder must now hold."""
+    assets, body = _gh_release(store.tag, repo)
+    if not assets:
+        raise StoreError("%s on %s has no assets" % (store.tag, repo))
+    if "notes.md" in assets:
+        raise StoreError("%s has an asset named notes.md, where its body goes" % store.tag)
+    os.makedirs(out, exist_ok=True)
+    _gh_download(store.tag, repo, out)
+    for name, (size, digest) in sorted(assets.items()):
+        path = os.path.join(out, name)
+        if not os.path.isfile(path) or os.path.getsize(path) != size:
+            raise StoreError("%s downloaded as %s bytes, listed as %d" % (
+                name, os.path.getsize(path) if os.path.isfile(path) else "no", size))
+        if digest and _sha256(path) != digest:
+            raise StoreError("%s does not hash to the digest GitHub lists" % name)
+    notes = os.path.join(out, "notes.md")
+    with open(notes, "w", encoding="utf-8") as f:
+        f.write(body if body.endswith("\n") or not body else body + "\n")
+    want = {n: s for n, (s, _d) in assets.items()}
+    want["notes.md"] = os.path.getsize(notes)
+    held = store.listing()
+    stray = sorted(set(held) - set(want))
+    if stray:
+        raise StoreError("%s already holds what the release does not: %s" % (
+            store.tag, ", ".join(stray[:10])))
+    todo = upload_order(n for n in want if held.get(n, (None,))[0] != want[n])
+    log("%s: %d of %d files to upload, %d already held" % (
+        store.tag, len(todo), len(want), len(want) - len(todo)))
+    for i in range(0, len(todo), SEED_BATCH):
+        batch = todo[i:i + SEED_BATCH]
+        store.put([os.path.join(out, n) for n in batch])
+        log("  put %d/%d" % (i + len(batch), len(todo)))
+    held = {n: size for n, (size, _when) in store.listing().items()}
+    if held != want:
+        wrong = sorted(n for n in set(held) | set(want) if held.get(n) != want.get(n))
+        raise StoreError("%s does not hold the release after the upload: %s" % (
+            store.tag, ", ".join(wrong[:10])))
+    log("%s holds the release's %d assets and notes.md" % (store.tag, len(assets)))
+    return want
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -166,7 +256,11 @@ def main(argv=None):
     get.add_argument("tag")
     get.add_argument("name")
     get.add_argument("out")
-    for p in (ls, get):
+    sd = sub.add_parser("seed", help="a GitHub release's assets and notes into its folder")
+    sd.add_argument("tag")
+    sd.add_argument("--repo", default="moybyte-org/moybyte", help="the GitHub repository")
+    sd.add_argument("--dir", required=True, help="where the assets download (kept, so a rerun resumes)")
+    for p in (ls, get, sd):
         p.add_argument("--r2-local", metavar="DIR", help="wrangler's local bucket in DIR")
     args = ap.parse_args(argv)
     store = Release(args.tag, args.r2_local)
@@ -175,6 +269,8 @@ def main(argv=None):
             for name, (size, when) in sorted(store.listing().items()):
                 print("%10d  %s  %s" % (size, datetime.datetime.fromtimestamp(
                     when, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M"), name))
+        elif args.cmd == "seed":
+            seed(store, args.repo, args.dir)
         elif not store.download(args.name, args.out):
             print("no %s in %s" % (args.name, args.tag), file=sys.stderr)
             return 1
