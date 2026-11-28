@@ -1052,7 +1052,7 @@ function show() {
   if (old) old.parentNode.removeChild(old);
   var f = document.createElement("iframe");
   f.setAttribute("title", "The Moybyte console");
-  f.setAttribute("allow", "autoplay");
+  f.setAttribute("allow", "autoplay; screen-wake-lock");
   f.setAttribute("allowfullscreen", "");
   f.src = "player/index.html" + startQuery();
   stage.appendChild(f);

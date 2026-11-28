@@ -364,8 +364,8 @@ if(x<-GP_DZ)now.left=1;if(x>GP_DZ)now.right=1;if(y<-GP_DZ)now.up=1;if(y>GP_DZ)no
 if(!any&&!gpOn)return;
 if(any&&!gpOn){gpOn=true;send({type:"gamepad",on:true});}
 for(n in gpHeld)if(!now[n]){delete gpHeld[n];send({type:"hold",name:n,down:false,src:"gamepad"});}
-for(n in now)if(!gpHeld[n]){gpHeld[n]=1;send({type:"hold",name:n,down:true,src:"gamepad"});}
-for(k in keys)if(!gpKeys[k])send({type:"key",code:GP_KEY[k],src:"gamepad"});
+for(n in now)if(!gpHeld[n]){gpHeld[n]=1;wakeInput(true);send({type:"hold",name:n,down:true,src:"gamepad"});}
+for(k in keys)if(!gpKeys[k]){wakeInput(true);send({type:"key",code:GP_KEY[k],src:"gamepad"});}
 gpKeys=keys;
 if(!any){gpOn=false;send({type:"gamepad",on:false});}}
 var panWas=false;

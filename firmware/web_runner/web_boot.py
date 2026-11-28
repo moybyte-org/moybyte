@@ -61,6 +61,7 @@ import page_link
 import web_canvas
 import web_input
 import web_vfs
+from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump
 
@@ -1042,6 +1043,7 @@ def assets_json():
         "cart": _cart_title(),
         "audio_rate": _audio_rate(),
         "input": web_input.effective_input_kinds(ws),
+        "blank": _blank_after(),
         # BYTE ORDER of the RGB565 framebuffer, reported rather than assumed.
         # device_canvas picks its palette table from the PANEL it is talking to:
         # canonical little-endian for the P4's DSI scan-out, byte-swapped for the
@@ -1052,6 +1054,16 @@ def assets_json():
         # if the probe ever changes.
         "swap": 0 if _wire_is_canonical() else 1,
     })
+
+
+def _blank_after():
+    """Seconds of no input after which the idle ladder turns a board's light
+    off (its blank rung's default, `idle_ladder.ROWS`), 0 for never: how long
+    the page holds its screen wake lock after the last input."""
+    for key, _rung, _label, secs in _IDLE_ROWS:
+        if key == "idle_blank":
+            return secs
+    return 0
 
 
 def _wire_is_canonical():
