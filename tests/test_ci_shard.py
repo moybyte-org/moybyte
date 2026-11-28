@@ -35,11 +35,18 @@ def test_every_test_file_lands_in_exactly_one_shard():
 
 
 def test_the_suite_has_no_test_file_the_shards_cannot_see():
+    """Every host test file is a shard's; the one nested tree is the
+    on-glass suite (tests/glass), which drives a board and which a host run
+    does not collect (tests/conftest.py's collect_ignore)."""
+    glass = os.path.join(ROOT, "tests", "glass") + os.sep
     nested = [p for p in glob.glob(os.path.join(ROOT, "tests", "**", "test_*.py"),
                                    recursive=True)
-              if os.path.dirname(p) != os.path.join(ROOT, "tests")]
+              if os.path.dirname(p) != os.path.join(ROOT, "tests")
+              and not p.startswith(glass)]
     nested += glob.glob(os.path.join(ROOT, "tests", "**", "*_test.py"), recursive=True)
     assert nested == []
+    conftest = open(os.path.join(ROOT, "tests", "conftest.py"), encoding="utf-8").read()
+    assert 'else ["glass"]' in conftest
 
 
 def test_the_workflow_runs_every_shard_under_xdist_and_the_serial_tests_alone():

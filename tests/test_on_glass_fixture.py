@@ -217,19 +217,21 @@ def test_a_failure_inside_the_suite_still_closes_the_port(monkeypatch):
     assert made[0].calls[-1] == ("close",)
 
 
-def test_all_three_suites_go_through_the_shared_session():
+def test_the_suite_goes_through_the_shared_session():
     """The other half. A guard on `session()` is worth nothing if a suite
-    hand-rolls its fixture again -- which is exactly what the three of them did
-    until #206, each with its own copy of the line state and the never-reset
-    rule."""
-    for suite in ("test_p4_on_glass.py", "test_tdeck_on_glass.py",
-                  "test_guition_on_glass.py"):
-        src = (ROOT / "tests" / suite).read_text(encoding="utf-8")
-        assert "on_glass.session(" in src, (
-            "%s no longer reaches the shared session" % suite)
-        assert "P4Board(" not in src, (
+    hand-rolls its fixture again -- which is exactly what the per-board
+    suites did until #206, each with its own copy of the line state and the
+    never-reset rule. The one suite's console board is the conftest's
+    session; only the Zeros' checks, which reach a board with no dev channel
+    over its REPL, build the driver themselves (test_web.py's Zero)."""
+    glass = ROOT / "tests" / "glass"
+    assert "on_glass.session(" in (glass / "conftest.py").read_text(encoding="utf-8")
+    for f in sorted(glass.rglob("*.py")):
+        if f.name == "test_web.py":
+            continue
+        assert "P4Board(" not in f.read_text(encoding="utf-8"), (
             "%s builds the driver itself again -- the attach/reset decision "
-            "has left the one place that is guarded" % suite)
+            "has left the one place that is guarded" % f)
 
 
 def test_the_store_is_given_back_with_only_the_new_folders_removed(monkeypatch):

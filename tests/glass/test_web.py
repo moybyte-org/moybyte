@@ -1,9 +1,26 @@
-"""The two Zeros on the board: the XIAO (`xiao_zero`) and the C3 (`c3_zero`),
-one suite parametrised by board, each gated on its own port variable.
+# Map (grep -n a name to jump there):
+#   Zero                              one Zero for the module: its port, its store, its numbers
+#   Browser                           one headless Chrome kept for the suite
+#   -- setup over the cable           Improv
+#   -- the browser console            the loader, the pack, the sign-in
+#   -- the claim: setup's password    the claim and SSH at once
+#   -- the live socket                its echo, its requests, a pin, Moy Mesh's window
+#   -- the fast console               the secure door
+#   -- the board's Wi-Fi from its page  the page's networks
+#   -- the terminal over SSH          edit, vi, pipes, deep folders
+#   -- files and saves through the page  an upload, pmem, a full store
+#   -- updates                        the update screen
+#   -- across a reboot                a cart, a setting, the page reconnecting
+#   -- Get Carts                      installs and reinstalls, the devices
+#   -- works offline                  the add-on the page installs
+#   -- the suite's heap trace         the heaps after every test
+#   -- the consoles' web console      the add-on, the served page, sync
+"""The browser console, the live socket and SSH: the Zeros' suite (the XIAO,
+`xiao_zero`, and the C3, `c3_zero`), and the consoles' web console.
 
-    tools/board.py pass xiao_zero c3_zero       build, flash, reboot, this suite
-    MOYBYTE_C3_ZERO_PORT=$(tools/board.py c3_zero port) \\
-        .venv/bin/python -m pytest tests/test_zero_on_glass.py -s
+    tools/board.py pass xiao_zero c3_zero       build, flash, reboot, the suite
+    MOYBYTE_GLASS_BOARD=c3_zero MOYBYTE_GLASS_PORT=$(tools/board.py c3_zero port) \\
+        .venv/bin/python -m pytest tests/glass -s
 
 A Zero has no dev channel: the suite asks it over the cable through Improv
 and the raw REPL (tests/zero_glass.py), and over the network through its
@@ -25,7 +42,8 @@ pages, which headless Chrome boots (firmware/web_runner/browsershot.mjs).
   live.rtt`, one beat a second), bounded where power save (about 100 ms a
   round trip) cannot pass, and the board's internal RAM while the page holds
   the socket. The page signs in and asks every sealed route on it, and over
-  HTTP the board refuses them 410.
+  HTTP the board refuses them 410 (the host's route table,
+  tests/test_live_requests.py).
 
   GET CARTS. The page's Get Carts, driven by its keys, has the board
   install an official cart it lacks, remove the flash's Calc and get it
@@ -36,18 +54,8 @@ pages, which headless Chrome boots (firmware/web_runner/browsershot.mjs).
   open, and its internal heap after each is the idle one's within
   HEAP_SPREAD.
 
-  A MATCH, where a console is on its port: the T-Deck on MOYBYTE_TDECK_PORT
-  (the pass gives the T-Deck's port when it is in the same pass, after the
-  T-Deck's own row), or the board MOYBYTE_MATCH_BOARD names (its id, `cores3`)
-  on MOYBYTE_MATCH_PORT: the page plays a Lua cart's and a Python cart's
-  match against it, the world check armed on both sides (the page's
-  `?linkcheck=1`, the console's `link check on`), and both report
-  checkpoints and no desync, the page's live socket never dropping and no
-  notice of the link on its screen. The console's math.atan2 is probed
-  against the wasm's too. And MOY MESH OVER LORA, on
-  the XIAO with a T-Deck: its service on the board takes the T-Deck's Moy
-  Mesh setup, and a direct message goes each way between the two radios, the
-  XIAO's typed into its window on the page, each acknowledged by the other node.
+  A MATCH against a console and MOY MESH OVER LORA with a T-Deck are the
+  pair stage's (test_pair.py).
 
 THE CLAIM. The password removed, the board serves no SSH; the cable's
 fresh claim opens the console on its URL, the page sets the password and
@@ -117,15 +125,12 @@ import urllib.request
 
 import pytest
 
-import on_glass
+import glass
+from glass import needs, check
 import web_e2e
 import zero_glass as Z
-from on_glass import ROOT
+from on_glass import ROOT, web_console_add_on_fits_the_image
 
-BOARDS = (
-    ("MOYBYTE_XIAO_ZERO_PORT", ROOT / "firmware" / "seeed_xiao_esp32s3_zero"),
-    ("MOYBYTE_C3_ZERO_PORT", ROOT / "firmware" / "esp32c3_zero"),
-)
 RUNNER = ROOT / "firmware" / "web_runner"
 SERVING = re.compile(r"ZERO serving (\S+)\s+\(mDNS (\S+)\)")
 # The secure door's grace (native/moy_net/moy_net.h), read where it is set.
@@ -153,29 +158,6 @@ import board_config  # noqa: E402
 import gen_web_blob  # noqa: E402
 from p4_autotest import P4Board  # noqa: E402
 
-MATCH_BOARD = os.environ.get("MOYBYTE_MATCH_BOARD") or "tdeck"
-MATCH_PORT = os.environ.get("MOYBYTE_MATCH_PORT") or (
-    os.environ.get("MOYBYTE_TDECK_PORT") if MATCH_BOARD == "tdeck" else None)
-needs_partner = pytest.mark.skipif(not MATCH_PORT, reason="neither MOYBYTE_TDECK_PORT nor "
-                                   "MOYBYTE_MATCH_PORT set (the console a page plays a "
-                                   "match against)")
-TDECK_PORT = os.environ.get("MOYBYTE_TDECK_PORT")
-needs_tdeck = pytest.mark.skipif(not TDECK_PORT, reason="MOYBYTE_TDECK_PORT not set "
-                                 "(the T-Deck whose Moy Mesh meets the XIAO's over LoRa)")
-
-
-def _ota(board_dir):
-    return board_config.load(board_dir)["board"]["ota"]
-
-
-def _params():
-    out = []
-    for var, d in BOARDS:
-        name = _ota(d)
-        _port, gate = on_glass.gate(var, name)
-        out.append(pytest.param((name, var, d), id=name, marks=gate))
-    return out
-
 
 # -- the board ------------------------------------------------------------------
 
@@ -184,9 +166,9 @@ class Zero:
     """One Zero for the module: its port held open, what the store held at
     the start, the numbers taken."""
 
-    def __init__(self, name, var, board_dir):
+    def __init__(self, name, port, board_dir):
         self.name, self.dir = name, board_dir
-        self.port = os.environ[var]
+        self.port = port
         cfg = board_config.load(board_dir)
         self.online = cfg.get("web", {}).get("console") == "online"
         self.pack = ROOT / os.path.dirname(cfg["flash"]["image"]) / "moybyte_web.pack"
@@ -354,10 +336,10 @@ def _bench_password():
     return "zero-bench-%s" % os.urandom(4).hex()
 
 
-@pytest.fixture(scope="module", params=_params())
-def zero(request, tmp_path_factory):
-    name, var, d = request.param
-    z = Zero(name, var, d)
+@pytest.fixture(scope="module")
+def zero(tmp_path_factory):
+    """The suite's Zero (MOYBYTE_GLASS_BOARD), held for the module."""
+    z = Zero(glass.BOARD, glass.PORT, glass.BOARD_DIR)
     z.out = tmp_path_factory.mktemp("browser")
     try:
         with z.repl(clean=False) as r:
@@ -652,6 +634,7 @@ def _bench_network():
     return None
 
 
+@needs("headless")
 @pytest.mark.skipif(not os.environ.get("MOYBYTE_BENCH_WIFI"),
                     reason="MOYBYTE_BENCH_WIFI not set (a wifi.json of the bench network)")
 def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
@@ -695,6 +678,7 @@ def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
 # -- the browser console ------------------------------------------------------------
 
 
+@needs("headless")
 def test_sync_names_the_pack_the_image_names(zero):
     """GET /sync carries both digests of the pack this build wrote beside
     the image; `local` says whether the board serves its copy: a Zero, whose
@@ -710,6 +694,7 @@ def test_sync_names_the_pack_the_image_names(zero):
     assert doc == want
 
 
+@needs("headless")
 def test_the_root_and_what_a_page_load_costs_the_board(zero):
     """`/` is gzipped: on an online board the loader, never cached, naming
     this machine's serve.py first; on the XIAO the console's page. The board
@@ -736,6 +721,7 @@ BOOTED = "window.__moyState().then(function (s) { return s && s.stack ? " \
          "Math.round(performance.now()) : 0; })"
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_chrome_boots_the_console(zero, mirror, tmp_path):
     """Signed in, the console boots in Chrome, then again on a reload: on an
@@ -765,6 +751,7 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
             assert boot and boot["boot"] and boot["boot"]["from"] == "cache", boot
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     """Booted, the console pairs with the password, makes a cart through the
@@ -824,6 +811,7 @@ CLAIM_WATCH = """(function () {
 })()"""
 
 
+@needs("headless")
 def test_a_claim_sets_the_password_and_ssh_answers_at_once(zero, mirror, tmp_path):
     """With no password the board serves no SSH. The cable's fresh claim
     (Improv's 0xF0) opens the console on the URL it answers, whose prompt
@@ -926,6 +914,7 @@ LIVE = ("window.__moyState().then(function (s) { return '%s ' + JSON.stringify("
         "link: s.link}); })")
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_live_socket_answers_without_power_save(zero, mirror, tmp_path):
     """The page's echo over its live socket, a beat a second: the median is
@@ -995,30 +984,18 @@ def _page_held(zero, tmp_path, name, query):
     return took[-1], held, heap, live
 
 
-def _refused(url, method):
-    """The status a request in the clear gets over HTTP."""
-    req = urllib.request.Request(url, data=b"{}" if method == "POST" else None, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read()
-
-
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_page_signs_in_and_asks_on_its_live_socket_alone(zero, mirror, tmp_path):
     """The page signs in on its live socket and asks every sealed route
     there -- its boot's pulls and probes and every one after
     (native/moy_net/moy_live.c, THE SIGN-IN and THE REQUESTS) -- so the board
-    serves the page one connection, and over HTTP it refuses the sign-in and
-    every sealed route 410. From a reset board: the page's boot, its
+    serves the page one connection. From a reset board: the page's boot, its
     internal RAM with the page held open, and the requests the board took
-    on the socket."""
+    on the socket. That over HTTP the sign-in and every sealed route answer
+    410 is the route table's, the host's to check
+    (tests/test_live_requests.py)."""
     _needs_password(zero)
-    for method, path in (("POST", "/auth"), ("GET", "/carts.json"), ("POST", "/sync"),
-                         ("GET", "/wifi")):
-        status, body = _refused(zero.url + path, method)
-        assert (status, json.loads(body)) == (410, {"error": "live"}), (path, status, body)
     boot, held, heap, live = _page_held(zero, tmp_path, "socket", "?dev=1&desktop=1")
     zero.take("zero page boot socket", boot, [boot])
     zero.take("zero internal free held socket", heap[0] / 1024.0)
@@ -1036,6 +1013,8 @@ PINS_STATE = ("window.__moyState().then(function (s) { return 'PINS ' + JSON.str
 PIN_PRESSES = 24
 
 
+@needs("headless")
+@check("lease")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_pin_write_reaches_the_pin_and_comes_back(zero, mirror, tmp_path):
     """Pin Light on the page, its A pressed again and again: each press is a
@@ -1100,6 +1079,8 @@ def _svc_look(zero):
     return zero.peek(SVC_LOOK)
 
 
+@needs("headless", "lua")
+@check("lora")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mirror, tmp_path):
     """Moy Mesh's service runs on the XIAO (device/zero_svc.py, #256): up at
@@ -1112,8 +1093,6 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
     service's own record; a second node's reception is the T-Deck's test
     below."""
     _needs_password(zero)
-    if zero.name != "xiao_zero":
-        pytest.skip("%s takes no Lua tier" % zero.name)
     with zero.repl(clean=False) as r:
         dst = CARTS + "/moymesh.moy"
         r.mkdirs(dst)
@@ -1182,24 +1161,6 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
     assert MESH_TEXT in texts, "the window's message reached the service: %s" % log
 
 
-# Moy Mesh's setup, the prefs both nodes must share to hear each other
-# (mesh.lua's setup: the region, the modem preset, the slot, the hop limit and
-# the channels), read off the T-Deck and given to the Zero's service.
-MESH_SETUP = ("region", "preset", "slot", "hops", "channels")
-MESH_ROWS = ("(lambda s: dict((k, s.rows.get('moymesh_' + k, None)) for k in %r) "
-             "if s else None)(__import__('zero_host').SERVICES[0])")
-TDECK_MESH = "ws.run.player.ns['prefs'].get(%r)"
-
-
-def _tdeck_mesh(key):
-    return _tdeck_py(TDECK_MESH % key)
-
-
-def _tdeck_lua(src):
-    err = _tdeck_py("ws.run.player.lua.exec(%r, 'test')" % src)
-    assert err is None, "the T-Deck's window: %s" % err
-
-
 def _until(what, probe, secs, every=3.0):
     """`probe()` until it answers truthy, for `secs`: its answer."""
     end = time.monotonic() + secs
@@ -1220,118 +1181,11 @@ def _dm(log, text, peer):
     return None
 
 
-def _mesh_on_zero(zero, prefs):
-    """Moy Mesh into the Zero's store, asking for `autostart`, its prefs
-    `prefs`; the board reset, until its service holds the radio."""
-    with zero.repl(clean=False) as r:
-        dst = CARTS + "/moymesh.moy"
-        r.mkdirs(dst)
-        for f in sorted(os.listdir(MESH_CART)):
-            data = (MESH_CART / f).read_bytes()
-            if f == "manifest.json":
-                m = json.loads(data)
-                if "autostart" not in m["moybyte"]["permissions"]:
-                    m["moybyte"]["permissions"].append("autostart")
-                data = json.dumps(m).encode()
-            r.write(dst + "/" + f, data)
-        rows = {"moymesh_" + k: v for k, v in prefs.items()}
-        r.run("import json, moy_docs as D\ns = D.load_system(%r)\ns.update(json.loads(%r))\n"
-              "D.save_system(s, %r)" % (CARTS, json.dumps(rows), CARTS))
-    _until("the Zero's service holds the radio", lambda: _svc_look(zero)[3], 60, every=5)
-
-
-@needs_tdeck
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora(zero, mirror, tmp_path):
-    """The XIAO's Moy Mesh (its service on the board, its window in the page)
-    and the T-Deck's are two nodes of one mesh, over the two boards' LoRa
-    radios: the Zero's service takes the T-Deck's setup, the T-Deck asks for
-    its key, and a direct message goes each way under the nodes' keys, each
-    delivered (acknowledged by the other node). The T-Deck's message is sent
-    by its window's own call to its service; the Zero's is typed into the
-    page's window, in the direct thread the T-Deck's message opened. Direct
-    messages, so nothing is shown on the channel to the mesh's other nodes."""
-    _needs_password(zero)
-    if zero.name != "xiao_zero":
-        pytest.skip("%s has no LoRa radio" % zero.name)
-    shelf = _tdeck_py("[c.get('title') for c in ws.carts.all]")
-    pushed = "Moy Mesh" not in shelf
-    if pushed:
-        _tdeck("push", str(MESH_CART))
-    try:
-        _talk_over_lora(zero, tmp_path)
-    finally:
-        _tdeck("desk")
-        if pushed:
-            _tdeck("remove", MESH_CART.name)
-
-
-def _talk_over_lora(zero, tmp_path):
-    _tdeck("run", "Moy Mesh")
-    setup = {k: _tdeck_mesh(k) for k in MESH_SETUP}
-    tdeck = _tdeck_mesh("node")
-    assert tdeck, "the T-Deck's service names its node"
-    tag = os.urandom(2).hex()
-    to_zero, to_tdeck = "tdeck-to-zero-" + tag, "zero-to-tdeck-" + tag
-    _mesh_on_zero(zero, {k: v for k, v in setup.items() if v is not None})
-    got = zero.peek(MESH_ROWS % ((MESH_SETUP + ("node",)),))
-    me = got.pop("node")
-    assert all(got[k] == setup[k] for k in MESH_SETUP if setup[k] is not None), (got, setup)
-    print("moymesh: the T-Deck is %s, the Zero %s, on %s" % (tdeck, me, setup))
-
-    # the T-Deck asks the Zero for its key, which sends the Zero its own
-    _tdeck_lua("moybyte.send(ME, 'act', 'ask', %r)" % me)
-    _until("the T-Deck holds the Zero's key",
-           lambda: ((_tdeck_mesh("nodes") or {}).get(me) or {}).get("key"), 60)
-    _until("the Zero holds the T-Deck's key",
-           lambda: ((zero.peek(MESH_ROWS % (("nodes",),))["nodes"] or {}).get(tdeck) or {})
-           .get("key"), 60, every=5)
-
-    # T-Deck -> Zero: a direct message, delivered
-    _tdeck_lua("moybyte.send(ME, 'send', %r, %r)" % (to_zero, me))
-    sent = _until("the Zero acknowledged the T-Deck's message",
-                  lambda: (lambda m: m if m and m.get("state") in ("delivered", "failed") else None)(
-                      _dm(_tdeck_mesh("log"), to_zero, me)), 90)
-    assert sent["state"] == "delivered", sent
-    heard = _dm(zero.peek(MESH_ROWS % (("log",),))["log"], to_zero, tdeck)
-    assert heard and heard["from"] == tdeck, "the Zero's service kept it: %s" % heard
-    print("moymesh: the T-Deck sent %s; the Zero heard %s" % (sent, heard))
-
-    # Zero -> T-Deck: typed into the page's window, in the thread that opened
-    has = ("window.__moyState().then(function (s) { var l = s.svc && s.svc.rows && "
-           "s.svc.rows.moymesh_log; return !!(l && l.some(function (m) { return m.text == %s"
-           " && m.state == 'delivered'; })); })" % json.dumps(to_tdeck))
-    steps = sign_in(zero) + [
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.svc && "
-                    "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
-        {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
-        {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
-        {"key": "Enter"},
-        {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
-         "timeout": 60000},
-        # home: the channel, then the direct thread the T-Deck's message opened
-        {"wait": 3000}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
-        {"wait": 1500}, {"key": "Enter"}, {"wait": 500}]
-    steps += [{"key": c} for c in to_tdeck]
-    steps += [{"key": "Enter"}, {"waitFor": has, "timeout": 90000}, {"shot": "mesh"},
-              {"js": MESH_SVC}]
-    out = _browse(zero, zero.url, steps, tmp_path / "lora", query="?dev=1&desktop=1")
-    page = _tagged(out, "MESH")
-    assert page and page["devs"]["opens"] == 0, page
-    mine = _dm(page["svc"]["rows"].get("moymesh_log"), to_tdeck, tdeck)
-    assert mine and mine["state"] == "delivered", mine
-    got = _until("the T-Deck kept the Zero's message",
-                 lambda: _dm(_tdeck_mesh("log"), to_tdeck, me), 30)
-    assert got["from"] == me, got
-    print("moymesh: the Zero's page sent %s; the T-Deck heard %s" % (mine, got))
-
-
 TERM = ("window.__moyState().then(function (s) { return '%s ' + JSON.stringify("
         "{term: s.term, live: s.live && {opens: s.live.opens, drops: s.live.drops}}); })")
 
 
+@needs("headless")
 def test_the_page_s_terminal_runs_the_board_s_shell(zero, mirror, tmp_path):
     """The page's Terminal runs the board's shell (on a Zero, over its live
     socket's terminal channel: native/moy_tty/moy_tty_live.c), and the
@@ -1376,6 +1230,7 @@ CLOSE_TERMINAL = (
     "}); })")
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_closed_terminal_lets_ssh_in_while_the_page_stays(zero, mirror, ssh, tmp_path):
     """The page's Terminal closed and the page left open: the board's face
@@ -1431,6 +1286,7 @@ def _door_listens(zero):
 FAST_TERM_LOW = "Not enough memory for the Terminal over the fast console"
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     """On a board with the secure door, the console over https: from a reset
@@ -1564,6 +1420,7 @@ def _forget_only(ssid):
     return _focus(ssid=ssid) + _focus("forget") + [{"wait": 400}, {"js": press}, {"wait": 400}]
 
 
+@needs("headless")
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
     forgotten and saved (nothing dropped), never the one the board is on;
@@ -1765,6 +1622,7 @@ EDITS = (
 )
 
 
+@needs("headless")
 def test_edit_and_vi_save_what_was_typed_over_ssh(zero, ssh):
     """`edit` and `vi` over SSH, each on a new file and on a ~20 KB one:
     text typed in, saved, the editor quit, and the file holds what was
@@ -1804,6 +1662,7 @@ def test_edit_and_vi_save_what_was_typed_over_ssh(zero, ssh):
     assert not failed, "\n".join(failed)
 
 
+@needs("headless")
 def test_a_pipe_carries_a_stream_past_its_memory_whole(zero, ssh):
     """`cat ... | wc -c` counts a stream whole under the pipe's memory and
     past it, where the stream goes on in a file of the store that goes at
@@ -1840,6 +1699,7 @@ DEEP = 10            # folders, one inside the next
 PER_LEVEL = 3        # files in each
 
 
+@needs("headless")
 def test_find_du_and_rm_walk_a_deep_folder(zero, ssh):
     """A folder ten deep with three files in each, and at the bottom a file
     with a user's own `.bak` beside it, a file like any other:
@@ -1872,6 +1732,7 @@ def test_find_du_and_rm_walk_a_deep_folder(zero, ssh):
           % (zero.name, DEEP * PER_LEVEL, DEEP, free0, free1))
 
 
+@needs("headless")
 def test_cat_of_a_64_kb_file_arrives_whole(zero, ssh):
     """64 KB of bytes over an exec arrive as they are, and 64 KB of text
     reaches a terminal session to its last line, which stays up."""
@@ -1904,6 +1765,7 @@ def test_cat_of_a_64_kb_file_arrives_whole(zero, ssh):
 SSH_TAKEN = b"another session signed in; this one is closing"
 
 
+@needs("headless")
 def test_a_second_ssh_session_ends_the_first(zero, ssh, tmp_path):
     """Owner, 2026-11-25: one session at a time, the newest. A wrong
     password and a connection that never signs in (held past the server's
@@ -2085,6 +1947,7 @@ def _exported(out, folder):
             if n.startswith(folder + "/") and not n.endswith("/")}
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, tmp_path):
     """A `.moy` archive picked in the page's import (a cover of random
@@ -2135,6 +1998,7 @@ def _pmem(ssh, folder, tmp):
     return moy_carts.load_pmem(str(d))
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_game_s_pmem_saves_are_back_after_a_reboot(zero, mirror, ssh, tmp_path):
     """A game run on the page writes its pmem cells; the board keeps them
@@ -2174,6 +2038,7 @@ FULL_WORDS = re.compile(r"storage is full|no room|no space|out of space|not enou
 FULL_JS = "/storage is full|no room|no space|out of space|not enough/i"
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_full_store_refuses_a_cart_says_so_and_corrupts_nothing(zero, mirror, tmp_path):
     """The store filled by a bench file to a few blocks, a cart imported on
@@ -2247,6 +2112,7 @@ OTA_VERDICT = re.compile(r"ZERO ota: (up to date|.* available|no build published
 OTA_INSTALLS = re.compile(r"ZERO ota: (downloading|writing|installed|rebooting|image already)")
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_update_screen_shows_what_the_channel_offers_without_installing(
         zero, mirror, tmp_path):
@@ -2295,6 +2161,7 @@ def _setting(ssh, key):
     return json.loads(out) if rc == 0 and out.strip() else None
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_path):
     """A cart imported on the page and a setting changed (over SSH, the
@@ -2397,6 +2264,7 @@ def _across(zero, ssh, tmp_path, stem, go_away):
         _remove(ssh, folder)
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_page_reconnects_after_the_board_reboots(zero, mirror, ssh, tmp_path):
     """The board resets under an open page (_across)."""
@@ -2409,6 +2277,7 @@ def test_the_page_reconnects_after_the_board_reboots(zero, mirror, ssh, tmp_path
 NOWHERE = ("moy-bench-nowhere", "nowhere-at-all")
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_page_reconnects_after_the_board_s_wifi_drops(zero, mirror, ssh, tmp_path):
     """The board's Wi-Fi drops under an open page and comes back, the board
@@ -2456,6 +2325,7 @@ def _told(got):
     return None if got == want else "it shows %s, not %s" % (got, want)
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_a_second_browser_signing_in_displaces_the_first(zero, mirror, ssh, tmp_path):
     """Two browsers on one board (owner, 2026-11-25): the second pairs and
@@ -2515,6 +2385,7 @@ def test_a_second_browser_signing_in_displaces_the_first(zero, mirror, ssh, tmp_
 # -- the network: the name and the clock ---------------------------------------------------------
 
 
+@needs("headless")
 def test_the_board_answers_at_its_mdns_name(zero):
     """The `.local` name the board's boot line gives resolves on this
     machine's network to the address it serves at, and `/sync` answers
@@ -2534,6 +2405,7 @@ def test_the_board_answers_at_its_mdns_name(zero):
 CLOCK_SKEW_S = 10
 
 
+@needs("headless")
 def test_the_board_s_clock_is_set_from_the_network(zero, ssh):
     """`date` on the board is this machine's UTC to a few seconds: its clock
     was set over the network."""
@@ -2651,6 +2523,7 @@ def _carts_heap(r, folder=None):
     return free, big, sum(h[3] for h in regions), py, run, there
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
     """The page's Get Carts asks the board to install an official cart that
@@ -2725,6 +2598,7 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
                     r.write(p, data)
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_page_has_the_devices_its_board_relays(zero, mirror, tmp_path):
     """The page's live socket names the device kinds the board relays
@@ -2758,6 +2632,8 @@ def _radio(r):
     return tuple(live[10:14]) + (r.eval("__import__('moy_lora').owner()"),)
 
 
+@needs("headless")
+@check("lora")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
     """Moy Mesh, which the Get Carts test above installed on a board with a
@@ -2835,37 +2711,7 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
               % (med, p90))
 
 
-# -- a match against a console --------------------------------------------------------------
-
-
-def _console(board, port, *args, timeout=180):
-    run = subprocess.run([sys.executable, str(ROOT / "tools" / "board.py"), board]
-                         + list(args) + ["--port", port],
-                         capture_output=True, text=True, timeout=timeout, cwd=str(ROOT))
-    assert run.returncode == 0, "board.py %s %s: %s" % (board,
-        " ".join(args), (run.stdout + run.stderr)[-1500:])
-    return run.stdout
-
-
-def _console_py(board, port, expr, timeout=60):
-    out = _console(board, port, "py", expr, "--timeout", str(timeout), timeout=timeout + 60)
-    return ast.literal_eval(out.strip().splitlines()[-1].split(" -> ", 1)[1])
-
-
-def _partner(*args, timeout=180):
-    return _console(MATCH_BOARD, MATCH_PORT, *args, timeout=timeout)
-
-
-def _partner_py(expr, timeout=60):
-    return _console_py(MATCH_BOARD, MATCH_PORT, expr, timeout)
-
-
-def _tdeck(*args, timeout=180):
-    return _console("tdeck", TDECK_PORT, *args, timeout=timeout)
-
-
-def _tdeck_py(expr, timeout=60):
-    return _console_py("tdeck", TDECK_PORT, expr, timeout)
+# -- the system carts, by title (the pair stage's match takes them) -------------------
 
 
 def _folder_of(title):
@@ -2874,117 +2720,6 @@ def _folder_of(title):
             if json.load(f).get("title") == title:
                 return d
     raise AssertionError("no system cart titled %r" % title)
-
-
-@pytest.fixture(scope="module")
-def match_carts(zero):
-    """The match's carts on both sides, each pushed where it is not there,
-    and taken back after (the Zero's by the module's give-back)."""
-    _needs_password(zero)
-    pushed = []
-    with zero.repl() as r:
-        for title in MATCH_CARTS:
-            src = _folder_of(title)
-            if CARTS + "/" + src.name not in zero.before_tree:
-                r.put_folder(str(src), CARTS + "/" + src.name)
-    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
-    for title in MATCH_CARTS:
-        if title not in shelf:
-            _partner("push", str(_folder_of(title)))
-            pushed.append(_folder_of(title).name)
-    try:
-        yield
-    finally:
-        _partner("desk")
-        for folder in pushed:
-            _partner("remove", folder)
-
-
-@needs_partner
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-@pytest.mark.parametrize("cart", MATCH_CARTS)
-def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, cart, tmp_path):
-    """The console runs the cart with the world check armed; the page the
-    board serves opens the same cart with it armed too; the match forms,
-    plays its frames for MATCH_HOLD_S more, and neither side finds its
-    checkpoints apart. The page's live socket stays up all the while, and
-    the page shows no notice of its link."""
-    _needs_password(zero)
-    _partner("run", cart)
-    try:
-        _partner("tail", "1", "--send", "link check on", "--grep", "REMOTE")
-        state = ("window.__moyState().then(function (s) { return '%s ' + JSON.stringify("
-                 "{link: s.link, cart: s.cart, stats: s.link_stats, notice: s.notice_up, "
-                 "live: s.live && {opens: s.live.opens, drops: s.live.drops, "
-                 "rtt: s.live.rtt}}); })")
-        steps = sign_in(zero) + [
-            {"waitFor": "window.__moyState().then(function (s) { return !!(s.link && "
-                        "s.link[2] && s.link[3] > 600); })", "timeout": 120000},
-            {"js": state % "FORMED"},
-            {"wait": MATCH_HOLD_S * 1000},
-            {"js": state % "PLAYED"},
-        ]
-        query = "?dev=1&desktop=1&linkcheck=1&cart=" + cart.replace(" ", "%20")
-        out = _browse(zero, zero.url, steps, tmp_path / "match", query=query)
-        formed, page = _tagged(out, "FORMED"), _tagged(out, "PLAYED")
-        deck = _partner_py("ws.link.stats()")
-    finally:
-        _partner("leave")
-    pm, dm = (page or {}).get("stats", {}).get("match"), deck.get("match")
-    print("%s %s against %s: page %s | %s %s" % (zero.name, cart, MATCH_BOARD, pm,
-                                                 MATCH_BOARD, dm))
-    assert page and page["link"][2] and pm, "the match formed on the page:\n" + out[-2000:]
-    assert dm, "the match formed on the %s: %s" % (MATCH_BOARD, deck)
-    live, rtt = page["live"], page["live"]["rtt"]
-    if rtt:
-        med, p90 = Z.rtt(rtt)
-        zero.take("zero live rtt median in a match", med, rtt)
-        print("the live socket in the match: opens %d, drops %d, echo median %.1f ms, "
-              "p90 %.1f ms" % (live["opens"], live["drops"], med, p90))
-    assert page["stats"]["world_check"] and deck["world_check"], "both armed the world check"
-    assert pm["checks"] >= 10 and dm["checks"] >= 10, (pm, dm)
-    assert pm["desync"] is None and dm["desync"] is None, (pm, dm)
-    assert live["drops"] == formed["live"]["drops"], "the live socket dropped in the match"
-    assert not page["notice"], "a notice over the match: %s" % (page["notice"],)
-
-
-ATAN2_ARGS = [(y, x) for y in (-7.5, -1.0, -0.3, 0.0, 0.2, 1.0, 3.25, 100.0)
-              for x in (-9.0, -1.0, -0.05, 0.0, 0.4, 1.0, 2.5, 1e-3)]
-ATAN2 = ("[__import__('binascii').hexlify(__import__('struct').pack('<f', "
-         "__import__('math').atan2(y, x))).decode() for (y, x) in %r]" % (ATAN2_ARGS,))
-RUN_WASM = """
-import { pathToFileURL } from "node:url";
-const { MOY_DIST: dist, MOY_CODE: code } = process.env;
-const { loadMicroPython } = await import(pathToFileURL(dist + "/micropython.mjs").href);
-const out = [];
-const mp = await loadMicroPython({ heapsize: 8 << 20, stdout: (l) => out.push(l) });
-mp.runPython(code);
-process.stdout.write(out.join("\\n") + "\\n");
-"""
-
-
-@needs_partner
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_the_console_s_atan2_is_the_wasm_s(tmp_path):
-    """math.atan2 over every quadrant and both axes, as the single the VM
-    keeps, on the match's console and in the browser's wasm: one answer, or a Python
-    cart that steers by it parts the two sides of a match."""
-    dist = RUNNER / "dist"
-    if not (dist / "micropython.mjs").exists():
-        pytest.skip("web_runner dist/ not built")
-    deck = _partner_py(ATAN2)
-    script = tmp_path / "atan2.mjs"
-    script.write_text(RUN_WASM)
-    run = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=120,
-                         env=dict(os.environ, MOY_DIST=str(dist),
-                                  MOY_CODE="print(repr(%s))" % ATAN2))
-    assert run.returncode == 0, run.stderr[-1500:]
-    wasm = ast.literal_eval(run.stdout.strip().splitlines()[-1])
-    apart = [(a, d, w) for a, d, w in zip(ATAN2_ARGS, deck, wasm) if d != w]
-    print("atan2: %d of %d agree between the %s and the wasm; apart: %s"
-          % (len(ATAN2_ARGS) - len(apart), len(ATAN2_ARGS), MATCH_BOARD, apart))
-    assert len(deck) == len(wasm) == len(ATAN2_ARGS)
-    assert not apart, apart
 
 
 # -- a session soak ---------------------------------------------------------------------------------
@@ -3014,6 +2749,7 @@ SOAK_PY_KEPT = 2 * 1024
 SOAK_PY_TORN = 6 * 1024
 
 
+@needs("headless")
 @pytest.mark.skipif(not SOAK_S, reason="MOYBYTE_ZERO_SOAK_S not set (a long soak, by hand)")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_zy_a_session_soak_keeps_the_board_s_ram(zero, mirror, ssh, tmp_path):
@@ -3107,6 +2843,7 @@ def _local_is(zero, want, ms=OFFLINE_MS):
     return False
 
 
+@needs("headless")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirror, tmp_path):
     """On a board whose console is online and which has an updater (the
@@ -3168,6 +2905,7 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
 # -- the suite's heap trace -------------------------------------------------------------------
 
 
+@needs("headless")
 def test_zy_the_suite_keeps_the_board_s_ram(zero):
     """The soak's question asked of the suite itself (owner, 2026-11-27,
     #351): the heaps `look` read after every test (nothing reset by the
@@ -3223,6 +2961,7 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
 # -- given back -------------------------------------------------------------------------------
 
 
+@needs("headless")
 def test_zz_the_board_is_given_back(zero):
     """What the suite made goes, what it changed is written back, and the
     board serves where it served."""
@@ -3232,3 +2971,149 @@ def test_zz_the_board_is_given_back(zero):
     assert zero.url == zero.served_at, (zero.url, zero.served_at)
     assert not left, "the store differs from the suite's start: %s" % left
 
+
+# -- the consoles' web console ---------------------------------------------------
+
+
+@needs("console")
+def test_the_web_console_add_on_fits_this_image(board):
+    web_console_add_on_fits_the_image(board)
+
+
+@needs("console", "http")
+def test_the_board_serves_its_web_console(board):
+    """`web` serves the browser console from this board over the network it
+    joined: the page answers a GET from this machine, then the service goes
+    off again as the console was found."""
+    import urllib.request
+    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
+        pytest.skip("no browser console add-on that fits this image on the board")
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    assert line is not None and "http" in line, line
+    url = line.split()[1]
+    base = url.split("#")[0].split("?")[0]
+    try:
+        with urllib.request.urlopen(base, timeout=20) as r:
+            body = r.read(4096)
+            assert r.status == 200, r.status
+        assert b"<" in body, body[:80]
+    finally:
+        board.pyval("ws.webhost.serving and ws.web.toggle() or 1", timeout=20)
+
+
+def _skip_unparked(board, why):
+    """Skip this test -- but not with the glass left PARKED.
+
+    `web` parks the console on the connection screen before anyone knows
+    whether the batch will land, and both of this test's early exits are taken
+    after that. A bare skip therefore ended the session with a console that
+    draws nothing, and the suite shares ONE board in file order: every later
+    test read an idle board, and `test_perf_line_is_the_one_format` failed with
+    "no PERF lines in 5s" -- a real failure, of the previous test's tidying.
+    The finally at the bottom does this for the paths that reach it."""
+    board.cmd("py ws.web.stop(); print('WEBOFF')",
+              wait_for="WEBOFF", timeout=8.0)
+    # A push that reached the board leaves its handler rescanning the store,
+    # and on this board's TF card that is a minute during which nothing
+    # answers. Skip only once the console is answering again, or the next
+    # test reads a board that looks dead.
+    board.cmd("state", wait_for="STATE ", timeout=120.0)
+    pytest.skip(why)
+
+
+@needs("console", "http")
+def test_sync_push_writes_the_store_and_the_shelf_follows(board):
+    """The 3.4 sync RPC against the REAL board: bring the webhost up, POST a
+    batch from this machine over the LAN, and read the result back over
+    serial -- the file on the TF card, the cart on the LIVE home's tabs (the
+    shelf rescan, with no reboot anywhere), then a dc batch that removes it
+    again. Skips rather than fails when the bench has no shared network:
+    everything up to the HTTP hop is the other tests' job.
+
+    Runs LAST-ish on purpose: it flips WiFi + the webhost on, and puts both
+    back the way it found them."""
+    import json as _json
+    import urllib.request
+
+    line = board.cmd("web", wait_for="WEB ", timeout=30.0)
+    if line is None or "http://" not in line:
+        _skip_unparked(board,
+                       "webhost did not come up (no wifi on this bench): %r"
+                       % line)
+    # Since #197 the `web` line is the PAIRED url -- the pin rides ?pin= and
+    # every write batch must carry it (a bare batch is the 403 the pin exists
+    # to give). The glass is parked on the connection screen while this runs.
+    paired = "http://" + line.split("http://", 1)[1].split()[0].rstrip("/")
+    pin = paired.split("pin=", 1)[1].split("&")[0] if "pin=" in paired else None
+    url = paired.split("?", 1)[0].rstrip("/")
+    try:
+        batch = _json.dumps({"v": 1, "pin": pin, "ops": [
+            {"p": "pytest_sync.moy/manifest.json",
+             "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
+            {"p": "pytest_sync.moy/main.py",
+             "t": "def _draw():\n    cls(11)\n"},
+        ]}).encode()
+        r = urllib.request.urlopen(urllib.request.Request(
+            url + "/sync", data=batch,
+            headers={"Content-Type": "application/json"}), timeout=15)
+        doc = _json.loads(r.read())
+    except OSError as exc:
+        _skip_unparked(board,
+                       "board url unreachable from this machine: %s" % exc)
+    try:
+        assert doc == {"ok": 2, "err": []}, doc
+        if pin:
+            # The gate itself, on glass: the same batch without the pin.
+            import urllib.error
+            try:
+                urllib.request.urlopen(urllib.request.Request(
+                    url + "/sync",
+                    data=_json.dumps({"v": 1, "ops": []}).encode(),
+                    headers={"Content-Type": "application/json"}), timeout=15)
+                assert False, "a pinless batch was accepted"
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 403, exc.code
+            # ...and the READ half is gated too since 2026-08-25: this board's
+            # store is a child's work, and it used to be there for the asking
+            # to anything on the same WiFi. The boot assets stay open, because
+            # the page is what asks for the pin.
+            for path in ("/carts.json", "/files.json"):
+                try:
+                    urllib.request.urlopen(url + path, timeout=20)
+                    assert False, "%s answered without a pin" % path
+                except urllib.error.HTTPError as exc:
+                    assert exc.code == 403, (path, exc.code)
+            r = urllib.request.urlopen(url + "/carts.json?pin=" + pin,
+                                       timeout=60)
+            assert "pytest_sync.moy/main.py" in _json.loads(r.read())
+            r = urllib.request.urlopen(url + "/sync", timeout=15)
+            assert _json.loads(r.read())["sync"] == 1, \
+                "the capability marker must stay open, or no page finds a board"
+        board.drain(0.5)
+        line = board.cmd(
+            "py print('SYNCED=' + repr(any((c.get('path') or '')"
+            ".endswith('pytest_sync.moy') for c in ws.home.runnable_items())))",
+            wait_for="SYNCED=", timeout=8.0)
+        assert line is not None and "SYNCED=True" in line, line
+        # ...and the dc op takes it back off the card AND the shelf.
+        batch = _json.dumps({"v": 1, "pin": pin,
+                             "ops": [{"p": "pytest_sync.moy",
+                                      "dc": 1}]}).encode()
+        r = urllib.request.urlopen(urllib.request.Request(
+            url + "/sync", data=batch,
+            headers={"Content-Type": "application/json"}), timeout=15)
+        assert _json.loads(r.read())["ok"] == 1
+        board.drain(0.5)
+        line = board.cmd(
+            "py import os; print('GONE=' + repr("
+            "any((c.get('path') or '').endswith('pytest_sync.moy') "
+            "for c in ws.home.runnable_items()) is False "
+            "and 'pytest_sync.moy' not in os.listdir(ws.carts_root)))",
+            wait_for="GONE=", timeout=8.0)
+        assert line is not None and "GONE=True" in line, line
+    finally:
+        # Leave the board as found: unpark the glass and stop the host.
+        # stop_web_console, not toggle -- a toggle would START a host that
+        # died under the parked screen (the reason the verb exists).
+        board.cmd("py ws.web.stop(); print('WEBOFF')",
+                  wait_for="WEBOFF", timeout=8.0)

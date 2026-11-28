@@ -291,6 +291,11 @@ def _memory_bounded():
                         "keep?" % (grown, _GROWTH_MB), pytrace=False)
 
 
+# The on-glass suite (tests/glass) drives the board MOYBYTE_GLASS_BOARD names;
+# a host run, which names none, does not collect it.
+collect_ignore = [] if os.environ.get("MOYBYTE_GLASS_BOARD") else ["glass"]
+
+
 def pytest_configure(config):
     config.addinivalue_line(
         "markers", "serial: the test needs the wall clock to itself; `make test`, "

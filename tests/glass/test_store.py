@@ -1,0 +1,209 @@
+"""Flash and the store on real media: the card as the cart store, a card
+transfer's memory, and a commit to internal flash under a running cart."""
+
+import pytest
+
+import glass
+from glass import needs, check
+from on_glass import display_underruns_are_zero
+
+
+def internal_flash_commits_under_a_cart(board, title="Star Catcher", n=10):
+    """Ten commits to the kernel's internal volume under a running cart
+    (docs/history/kernel_survival_2026-10.md section 6.9): a flash write turns the
+    cache off on both cores, so the panel feeder pauses for it (moy_kvfs.c
+    waits the frame in flight out first) -- on a banded panel the feeder's
+    timeouts and errors stay where they were; on a DSI panel the scan-out
+    never underruns. Returns the longest commit, ms."""
+    import time
+    st0 = board.state()
+    pump0 = st0.get("pump")
+    board.cmd("run %s" % title, wait_for="REMOTE run")
+    board.drain(3.0)
+    longest = 0
+    try:
+        for i in range(n):
+            t = board.pyval(
+                "(lambda t0: (open('/kv_commit.bin','wb').write(bytes(4096)), "
+                "__import__('time').ticks_diff(__import__('time').ticks_ms(), t0))[1])"
+                "(__import__('time').ticks_ms())", strict=True)
+            longest = max(longest, t)
+            board.drain(0.2)
+        assert board.state()["cart"] is not None, "the cart did not survive the commits"
+        pump1 = board.state().get("pump")
+        if pump0 is not None:
+            # (pump, idle, idle_n, feed, bands, blocked, timeouts, errs, stopfails)
+            assert pump1[6] == pump0[6] and pump1[7] == pump0[7], (pump0, pump1)
+        else:
+            display_underruns_are_zero(board)
+    finally:
+        board.pyval("__import__('os').remove('/kv_commit.bin')")
+        board.leave_cart()
+        time.sleep(0.5)
+    return longest
+
+
+def cart_store_follows_the_card(board):
+    """One store per boot, and it is the card's when the card mounted: a board
+    that says `mounted` keeps its carts and the system documents beside them on
+    the card, and one that does not (no card, or a filesystem its build cannot
+    read) runs on its internal flash -- never a mix, never the read-only floor.
+    The update directory is the device's own and stays internal either way.
+    Which of the two this run is depends on what is in the slot, so the test
+    pins the pairing, and the board's `card_store.STATUS` names the verdict."""
+    status = board.pyval("__import__('card_store').STATUS")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    if status == "mounted":
+        assert root == "/sd/moybyte/carts", (status, root)
+    else:
+        assert root == "/moy/carts", (status, root)
+    assert board.pyval("ws.updater.update_dir") == "/moy/update"
+    assert board.pyval("len(ws.carts.all)") > 0, "the store shows no carts"
+
+
+_SD_SQUEEZE = r"""
+def _sd_squeeze(caps):
+    import esp32, moy_alloc
+    def largest():
+        return max(r[2] for r in esp32.idf_heap_info(caps))
+    held = []
+    for _ in range(256):
+        big = largest()
+        if big < 512:
+            break
+        try:
+            held.append(moy_alloc.alloc(max(big - 128, 64), caps))
+        except MemoryError:
+            try:                # a block the request's header overflows
+                held.append(moy_alloc.alloc(big // 2, caps))
+            except MemoryError:
+                break
+    return held, largest()
+
+def _sd_release(held):
+    import moy_alloc
+    for v in held:
+        moy_alloc.free(v)
+
+def _sd_io(caps):
+    import moy_sd, os
+    path = '/sd/moybyte/.sd_squeeze'
+    data = bytes(range(256)) * 12
+    ref = bytearray(16 * 512)
+    buf = bytearray(16 * 512)
+    moy_sd.read(64, ref, 16)
+    out = {'read': None, 'write': None}
+    held, out['left'] = _sd_squeeze(caps)
+    try:
+        try:
+            moy_sd.read(64, buf, 16)
+            out['read'] = 'same' if buf == ref else 'differs'
+        except OSError as e:
+            out['read'] = str(e)
+        try:
+            with open(path, 'wb') as f:
+                f.write(data)
+            out['write'] = 'ok'
+        except OSError as e:
+            out['write'] = str(e)
+    finally:
+        _sd_release(held)
+    try:
+        with open(path, 'rb') as f:
+            out['back'] = f.read() == data
+        os.remove(path)
+    except OSError as e:
+        out['back'] = str(e)
+    return out
+
+def _sd_saves(caps):
+    import moy_sd, moy_store, os
+    path = '/sd/moybyte/.sd_squeeze.pmem'
+    moy_store.save_wait()
+    before = moy_store.save_stats()[1], moy_sd.stats()
+    held, left = _sd_squeeze(caps)
+    try:
+        for i in range(3):
+            moy_store.pmem_save(path, list(range(i, i + 256)))
+            moy_store.save_wait()
+    finally:
+        _sd_release(held)
+    back = moy_store.pmem_read(path) == list(range(2, 258))
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    after = moy_store.save_stats()[1], moy_sd.stats()
+    return {'left': left, 'refused': after[0] - before[0],
+            'errors': after[1][2] - before[1][2], 'back': back,
+            'hops': after[1][4] - before[1][4], 'hop_free': after[1][5]}
+
+ws._g['_sd_io'] = _sd_io
+ws._g['_sd_saves'] = _sd_saves
+"""
+
+# MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL: what an S3's SPI card would take.
+SD_INTERNAL_DMA = 0x808
+# MALLOC_CAP_SPIRAM: where a P4's SDMMC bounce lives.
+SD_PSRAM = 0x400
+
+
+def sd_card_io_allocates_nothing(board, caps, saves=True):
+    """A card transfer takes no memory of its own (native/moy_sd/moy_sd.c's
+    header): with every block of `caps` taken (the largest left under one
+    sector), a 16-sector multi-block read returns the card's bytes, a store
+    file is written and reads back, and (`saves`) the saver's records --
+    written on its own task, whose stack is PSRAM -- land with no write
+    refused. `caps` is the memory the board's transfer would otherwise take:
+    internal DMA on an S3's SPI card, where a per-call buffer failed a cart's
+    module read with EIO under a radio's burst, and every saver write once it
+    ran short; PSRAM on a P4's SDMMC, whose bounce was taken per call. What
+    an S3's saver lost was a few bytes a command, under what the squeeze
+    can reach (moy_alloc's registry nodes are internal SRAM too), so there
+    its transfers are also held to the hop, the internal stack sdspi's
+    command bytes stay on, with headroom left on it. A P4
+    checks no saves: the store's file and record buffers are PSRAM
+    (moy_store_alloc), so with PSRAM gone the saver's open is refused before
+    the card sees a sector. The squeeze is moy_alloc's, freed before each
+    check returns."""
+    if not board.pyval("__import__('moy_sd').sector_count()", strict=True):
+        pytest.skip("no card in the slot")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    if not root.startswith("/sd"):
+        pytest.skip("the card's volume did not mount (the store is %s)" % root)
+    board.pyexec(_SD_SQUEEZE, strict=True)
+    got = board.pyval("(getattr(ws, 'with_sd', None) or (lambda fn: fn()))"
+                      "(lambda: ws._g['_sd_io'](%d))" % caps, timeout=30, strict=True)
+    assert got["left"] < 512, ("the squeeze left a sector's worth: no power", got)
+    assert got["read"] == "same", got
+    assert got["write"] == "ok" and got["back"] is True, got
+    if not saves:
+        return got, None
+    saves = board.pyval("ws._g['_sd_saves'](%d)" % caps, timeout=30, strict=True)
+    assert saves["left"] < 512, ("the squeeze left a sector's worth: no power", saves)
+    assert saves["refused"] == 0 and saves["errors"] == 0 and saves["back"], saves
+    if caps == SD_INTERNAL_DMA:
+        assert saves["hops"] > 0 and saves["hop_free"] >= 512, saves
+    return got, saves
+
+
+@needs("console", "sd")
+@check("card")
+def test_the_cart_store_is_the_card_when_one_mounted(board):
+    cart_store_follows_the_card(board)
+
+
+# A card transfer's buffers: an S3's DMA takes internal SRAM, a P4's PSRAM
+# (whose card saves are not this check's).
+@needs("console", "sd")
+def test_a_card_transfer_takes_no_memory_of_its_own(board):
+    if glass.has("esp32p4"):
+        sd_card_io_allocates_nothing(board, SD_PSRAM, saves=False)
+    else:
+        sd_card_io_allocates_nothing(board, SD_INTERNAL_DMA)
+
+
+@needs("console")
+def test_internal_flash_commits_under_a_running_cart(board):
+    ms = internal_flash_commits_under_a_cart(board)
+    print("\nlongest internal-flash commit under a cart: %d ms" % ms)

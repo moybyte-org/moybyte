@@ -370,48 +370,60 @@ unused = []
 
 [[hardware.resource]]
 name = "spi2"
+check = ["panel", "card"]
+check_canvas = [320, 240]
 class = "os"
 pins = {sck = 40, mosi = 41, miso = 38, tft_dc = 11, tft_cs = 12, sd_cs = 39, radio_cs = 9}
 why = "the panel, the SD card and the LoRa radio share it; a per-op teardown hangs the board (README.md)"
 
 [[hardware.resource]]
 name = "i2c0"
+check = "own"
 class = "os"
 pins = {sda = 18, scl = 8, touch_int = 16, kbd_int = 46}
 why = "the C3 keyboard and the GT911, read once a frame by the kernel's input task (#69)"
 
 [[hardware.resource]]
 name = "trackball"
+check = "none"
+check_why = "no fixture moves the ball; the pointer check injects its fling past it"
 class = "os"
 pins = {up = 3, down = 15, left = 1, right = 2, click = 0}
 why = "the console's pointer and its button; the click is the recovery button and a strapping pin"
 
 [[hardware.resource]]
 name = "speaker"
+check = "none"
+check_why = "an I2S amplifier with no read back; this desk keeps it at volume 0"
 class = "os"
 pins = {bck = 7, ws = 5, dout = 6}
 why = "the MAX98357 amp the console's mix plays through (native/moy_audio/moy_aud_out.c)"
 
 [[hardware.resource]]
 name = "power"
+check = "none"
+check_why = "the rail every other row's check runs on"
 class = "os"
 pins = {poweron = 10}
 why = "the board's power rail: the panel, the radio, the GPS and the amp"
 
 [[hardware.resource]]
 name = "backlight"
+check = "backlight"
 class = "class"
 api = "brightness"
 pins = {bl = 42}
 
 [[hardware.resource]]
 name = "battery"
+check = "battery"
 class = "class"
 api = "battery"
 pins = {adc = 4}
 
 [[hardware.resource]]
 name = "lora"
+check = "lora"
 class = "class"
 api = "lora"
 bus = "spi2"
@@ -419,18 +431,22 @@ pins = {rst = 17, busy = 13, irq = 45}
 
 [[hardware.resource]]
 name = "uart0"
+check = "none"
+check_why = "the GPS: no fix on the bench, and nothing in the suite reads it"
 class = "class"
 api = "gps"
 pins = {tx = 43, rx = 44}
 
 [[hardware.resource]]
 name = "mic"
+check = "mic"
 class = "class"
 api = "mic"
 pins = {mclk = 48, lrck = 21, sck = 47, din = 14}
 
 [[hardware.resource]]
 name = "radio"
+check = "radio"
 class = "class"
 api = ["http", "ble"]
 pins = []

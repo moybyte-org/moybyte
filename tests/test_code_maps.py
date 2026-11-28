@@ -1,7 +1,7 @@
 """A big module opens with a map, and the map names what is there.
 
 Every module over MAP_BYTES under runtime/, device/ and tools/ (and
-tests/on_glass.py), but the generated ones, carries a comment block above its docstring:
+tests/on_glass.py and the on-glass suite's, tests/glass), but the generated ones, carries a comment block above its docstring:
 
     # Map (grep -n a name to jump there):
     #   Workstation              the console: canvases, the process stack, ...
@@ -44,7 +44,11 @@ def big_modules():
                 if (f.endswith(".py") and rel not in VENDORED and not generated(rel)
                         and os.path.getsize(os.path.join(ROOT, rel)) > MAP_BYTES):
                     out.append(rel)
-    return out + ["tests/on_glass.py"]
+    glass = sorted(os.path.relpath(os.path.join(base, f), ROOT)
+                   for base, _d, files in os.walk(os.path.join(ROOT, "tests", "glass"))
+                   for f in files if f.endswith(".py")
+                   and os.path.getsize(os.path.join(base, f)) > MAP_BYTES)
+    return out + ["tests/on_glass.py"] + glass
 
 
 def read_map(lines):

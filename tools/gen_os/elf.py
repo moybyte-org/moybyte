@@ -447,7 +447,7 @@ def gen_wild_h(table):
     kind, and which argument is a buffer's count."""
     o = [HEAD,
          "// Every row whose arguments the kernel checks or looks up, for the wild",
-         "// fixture's sweep (tests/on_glass.py, elf_umode_isolates): its ordinal,",
+         "// fixture's sweep (tests/glass/test_compiled.py, elf_umode_isolates): its ordinal,",
          "// its name, each argument's kind and, for a buffer, the index of the",
          "// argument that counts it (-1: its type's size).", "",
          "#ifndef WILD_ROWS_H", "#define WILD_ROWS_H", "",
