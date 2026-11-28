@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "moy_super.h"
+#include "moy_vmq.h"
 #include "moy_sync.h"
 
 // The kernel's frame (moy_loop.h's jobs): weak, for an image or a harness
@@ -666,7 +667,7 @@ uint32_t moy_evq_step(uint32_t pid) {
 
 uint32_t moy_evq_wait(uint32_t pid, uint32_t ms) {
     static volatile uint32_t gone;      // a word nothing moves: a gone queue's wait
-    bool held = moy_super_held(pid);
+    bool held = moy_super_held(pid) || moy_vmq_waiting(pid);
     MOY_SYNC_LOCK(&s_lock);
     int i = slot_of(pid);
     uint32_t n = 0, seen = 0;

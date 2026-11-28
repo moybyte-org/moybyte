@@ -6,8 +6,10 @@ compiled program's rest (moy_wasi.c's evq_rest) loop on it. A suspended
 process's queued events are not its to take (moy_super.h): a wait that
 answered them at once made that loop spin, at the service's priority on the
 VM's core, and the XIAO Zero then answered nothing at all, its raw REPL and
-its pages alike, until a reset. A queue that is gone under its task's loop
-spun the same way. Built here with the host's threads (MOY_THREADS), whose
+its pages alike, until a reset. A service waiting on its console call's
+answer takes none of its events either, and its spin starved the very task
+that answers the call. A queue that is gone under its task's loop spun the
+same way. Built here with the host's threads (MOY_THREADS), whose
 wait blocks as a board's task does.
 """
 import ctypes
@@ -49,7 +51,11 @@ def k(tmp_path_factory):
             ("moy_super_charge", [U, U, ctypes.c_bool], ctypes.c_int),
             ("moy_super_held", [U], ctypes.c_bool),
             ("moy_super_resume", [U], ctypes.c_bool),
-            ("moy_super_reset", [], None)):
+            ("moy_super_reset", [], None),
+            ("moy_vmq_post", [U, B, B, Z, ctypes.POINTER(U)], ctypes.c_int),
+            ("moy_vmq_answer", [U, B, Z], ctypes.c_int),
+            ("moy_vmq_waiting", [U], ctypes.c_bool),
+            ("moy_vmq_reset", [], None)):
         f = getattr(lib, fn)
         f.argtypes = args
         f.restype = res
@@ -60,11 +66,13 @@ def k(tmp_path_factory):
 def q(k):
     k.moy_evq_reset()
     k.moy_super_reset()
+    k.moy_vmq_reset()
     assert k.moy_evq_open(PID, b"mesh", None, 0) == 0
     assert k.moy_evq_listen(PID, b"tick", True) == 0
     yield k
     k.moy_evq_reset()
     k.moy_super_reset()
+    k.moy_vmq_reset()
 
 
 def _post(k):
@@ -132,3 +140,57 @@ def test_a_gone_queue_s_wait_blocks_its_time(q):
     assert q.moy_evq_close(PID) == 0
     n, ms = _timed(q)
     assert n == 0 and ms >= WAIT_MS * 0.8, (n, ms)
+
+
+def _call(k):
+    ticket = ctypes.c_uint32()
+    assert k.moy_vmq_post(PID, b"moybyte.key_shared", b"[]", 2, ctypes.byref(ticket)) == 0
+    assert k.moy_vmq_waiting(PID)
+    return ticket.value
+
+
+def test_a_process_waiting_on_its_call_does_not_end_its_wait_on_queued_events(q):
+    """The XIAO's deaf REPL beside a T-Deck (2026-11-28): a direct message
+    made Moy Mesh's service ask for its key (a console call) with the radio's
+    next packets queued behind it, and its task spun until a reset."""
+    _call(q)
+    _post(q)
+    n, ms = _timed(q)
+    assert n == 1 and ms >= WAIT_MS * 0.8, (n, ms)
+
+
+def test_the_answer_ends_the_wait_of_a_process_waiting_on_its_call(q):
+    ticket = _call(q)
+    _post(q)
+
+    def answer():
+        time.sleep(0.03)
+        assert q.moy_vmq_answer(ticket, b"1", 1) == 0
+
+    threading.Thread(target=answer).start()
+    n, ms = _timed(q, ms=2000)
+    assert n == 1 and ms < 1000, (n, ms)
+    assert not q.moy_vmq_waiting(PID)
+    n, ms = _timed(q)
+    assert n == 1 and ms < WAIT_MS / 2, "answered: its event is its to take (%r)" % ms
+
+
+def test_a_new_event_still_ends_the_wait_of_a_process_waiting_on_its_call(q):
+    _call(q)
+
+    def post():
+        time.sleep(0.03)
+        _post(q)
+
+    threading.Thread(target=post).start()
+    n, ms = _timed(q, ms=2000)
+    assert n == 1 and ms < 1000, (n, ms)
+
+
+def test_another_process_s_call_is_not_this_one_s_wait(q):
+    ticket = ctypes.c_uint32()
+    assert q.moy_vmq_post(PID + 1, b"moybyte.clock", b"[]", 2, ctypes.byref(ticket)) == 0
+    assert not q.moy_vmq_waiting(PID)
+    _post(q)
+    n, ms = _timed(q)
+    assert n == 1 and ms < WAIT_MS / 2, (n, ms)

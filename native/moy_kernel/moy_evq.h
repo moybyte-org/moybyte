@@ -225,9 +225,11 @@ uint32_t moy_evq_step(uint32_t pid);
 // `ms` passes (0: look and return). How many events are queued then. A tier
 // with no tasks never blocks. Nothing to take is no reason to return at once:
 // a suspended process's queued events (moy_super.h) wait for a new one, its
-// resume's kick or `ms`, and so does a queue that is gone, so a task that
-// loops on this wait never spins (a Lua service at its priority starves the
-// VM's task on its core, and the board answers nothing).
+// resume's kick or `ms`, and so do the events of a process waiting on its
+// console call (moy_vmq_waiting), until the answer's kick, and a queue that
+// is gone, so a task that loops on this wait never spins (a Lua service at
+// its priority starves the VM's task on its core, the VM never answers the
+// call, and the board answers nothing).
 uint32_t moy_evq_wait(uint32_t pid, uint32_t ms);
 // `pid`'s waiter woken with no event (a stop, an answer, a resume).
 void moy_evq_kick(uint32_t pid);
