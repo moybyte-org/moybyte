@@ -652,8 +652,12 @@ class P4Board:
             # frame is not running to take `ws.spine.exit()`. The kernel's `end`
             # closes it the way the hold does; a windowed tier gets its desk
             # back.
+            # Its end is the front's: on the windowed tier the desk comes back
+            # with the cart still its open project (`state`'s `cart`), so the
+            # wait is for the front and the panel to go, not the cart.
             self.cmd("end", wait_for="REMOTE")
-            st = self._settle(lambda s: not s.get("cart"), settle)
+            st = self._settle(lambda s: not s.get("front") and s.get("screen") != "panel",
+                              settle)
             if st.get("desk") is False:
                 self.pyexec("ws.home.open_desk()")
                 self._settle(lambda s: s.get("desk"), settle)
