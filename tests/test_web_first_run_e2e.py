@@ -14,6 +14,10 @@
   * `?handheld=1&size=480x320`: the full-screen tier on a 3:2 glass, as the
     Guition S3 runs it, which fills a 3:2 frame; `?handheld=1` alone stays the
     320x240 console (the query parsing is tests/test_web_page_boot.py's).
+  * framed as moybyte.com frames it (`?start=1&demo=1&size=1024x600` in a box
+    of fractional CSS size), the canvas covers the frame edge to edge, and
+    the frame's outermost rows and columns are the console's own pixels: no
+    focus ring, page ground or seam of the host page shows along an edge.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_first_run_e2e.py
 
@@ -240,3 +244,55 @@ def test_a_sized_handheld_fills_its_frame(tmp_path, base, query, glass):
         assert abs(st["w"] - st["iw"]) <= 1 and abs(st["h"] - st["ih"]) <= 1, st
     else:
         assert st["h"] >= st["ih"] - 1 and st["w"] < st["iw"] - 20, ("pillarboxed", st)
+
+
+# moybyte.com's box for the player, in CSS pixels: fractional, as its layout is.
+EMBED_BOX = (1202.8, 704.8)
+EMBED = ("(() => { const d = document.createElement('div');"
+         " d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff';"
+         " const f = document.createElement('iframe'); f.id = 'frm';"
+         " f.style.cssText = 'position:absolute;left:40px;top:30px;width:%spx;height:%spx;"
+         "border:0;display:block';"
+         " f.src = '/?start=1&demo=1&scheme=%s&size=1024x600';"
+         " d.appendChild(f); document.body.appendChild(d); return 'framed'; })()")
+# The frame's box and viewport, the canvas's rect in it, and the colours of
+# the canvas's two outermost rows and columns on each side (a scaled canvas
+# pixel lands on one screen line or two).
+EDGES = """(() => { const f = document.getElementById('frm'), w = f.contentWindow,
+  c = w.document.getElementById('cv'), x = c.getContext('2d'), b = c.getBoundingClientRect(),
+  r = f.getBoundingClientRect(), W = c.width, H = c.height;
+  const hex = (d) => { const s = new Set();
+    for (let i = 0; i < d.length; i += 4) s.add((d[i] << 16 | d[i + 1] << 8 | d[i + 2]).toString(16));
+    return [...s]; };
+  return 'EDGES ' + JSON.stringify({frame: [r.left, r.top, r.width, r.height],
+    iw: w.innerWidth, ih: w.innerHeight, cv: [b.left, b.top, b.right, b.bottom],
+    top: hex(x.getImageData(0, 0, W, 2).data), bottom: hex(x.getImageData(0, H - 2, W, 2).data),
+    left: hex(x.getImageData(0, 0, 2, H).data), right: hex(x.getImageData(W - 2, 0, 2, H).data)});
+})()"""
+
+
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+def test_an_embedded_player_fills_its_frame_edge_to_edge(tmp_path, base, scheme):
+    from PIL import Image
+    steps = [{"js": EMBED % (EMBED_BOX + (scheme,))},
+             {"waitFor": "(() => { const w = document.getElementById('frm').contentWindow;"
+                         " return w.GLASS !== undefined && w.document.getElementById('s')"
+                         ".textContent === 'live'; })()", "timeout": 30000},
+             {"wait": 1500}, {"js": EDGES}, {"page": "embed"}]
+    _out, js = web_e2e.run(tmp_path, "embed", "?start=1&demo=1", steps, base,
+                           tmp_path / "chrome", scheme=scheme, boot_ms=30000,
+                           device={"width": 1300, "height": 780, "dpr": 1, "mobile": False})
+    st = _tagged(js, "EDGES")
+    left, top, right, bottom = st["cv"]
+    assert left <= 0 and top <= 0 and right >= st["iw"] and bottom >= st["ih"], st
+    shot = Image.open(tmp_path / "shots_embed" / "embed.png").convert("RGB")
+    x0, y0 = round(st["frame"][0]), round(st["frame"][1])
+    x1, y1 = x0 + st["iw"] - 1, y0 + st["ih"] - 1
+    lines = {"top": [(x, y0) for x in range(x0, x1 + 1)],
+             "bottom": [(x, y1) for x in range(x0, x1 + 1)],
+             "left": [(x0, y) for y in range(y0, y1 + 1)],
+             "right": [(x1, y) for y in range(y0, y1 + 1)]}
+    for edge, at in lines.items():
+        own = set(st[edge])
+        stray = {"%x" % (r << 16 | g << 8 | b) for r, g, b in map(shot.getpixel, at)} - own
+        assert not stray, (edge, sorted(stray), st["frame"], st["iw"], st["ih"])

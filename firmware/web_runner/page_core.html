@@ -74,8 +74,11 @@ canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
 /* Presentation scale: the OS renders at its DESIGN resolution (320x240 /
    1024x600); fit() uses the whole available viewport while the browser keeps
    nearest-neighbour sampling. Desktop users have real keyboard/pointer input,
-   so the touch controls do not consume a permanent 120px-tall band there. */
-canvas{image-rendering:pixelated;background:#000;border:0;
+   so the touch controls do not consume a permanent 120px-tall band there.
+   The canvas takes the keyboard (tabindex, focused at boot) and is the whole
+   console, so it wears no focus ring: Chrome's is a 1px #101010 line around
+   it, which a frame the canvas fills shows along its edges. */
+canvas{image-rendering:pixelated;background:#000;border:0;outline:0;
 width:min(96vw,112vh);height:auto;max-width:100%;touch-action:none;cursor:default}
 /* Control sizes scale with the viewport (min(px, vw)): full desktop-tablet size when the
    width allows, proportionally smaller on narrow phones -- adding the ⌨ button made the
