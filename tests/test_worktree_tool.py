@@ -290,3 +290,29 @@ def test_new_starts_at_the_furthest_dev_and_tracks_nothing(repo, tmp_path):
     r = subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{upstream}"],
                        cwd=wt, capture_output=True, text=True)
     assert r.returncode != 0
+
+
+def test_furthest_prints_the_remote_dev_that_contains_the_others(repo, tmp_path,
+                                                                  capsys):
+    """`furthest dev` is the ref the other tools take their base from."""
+    for name in ("origin", "gitlab"):
+        remote = tmp_path / (name + ".git")
+        git(repo, "clone", "-q", "--bare", str(repo), str(remote))
+        git(repo, "remote", "add", name, str(remote))
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(tmp_path / "gitlab.git"), str(other))
+    commit(other, "LANDED", "x\n", "landed elsewhere")
+    git(other, "push", "-q", "origin", "dev")
+    assert worktree.main(["furthest", "dev"], start=str(repo)) == 0
+    assert capsys.readouterr().out.strip() == "gitlab/dev"
+    assert worktree.main(["furthest", "nope"], start=str(repo)) == 2
+
+
+@pytest.mark.parametrize("script", ["tools/preflight.sh", "tools/site_local.sh"])
+def test_the_tools_read_dev_through_furthest(script):
+    """Routing: a tool that takes dev as a base reads it the way `new` does,
+    never as one remote's copy, which can go stale."""
+    with open(os.path.join(ROOT, script)) as f:
+        src = f.read()
+    assert "worktree.py\" furthest" in src or "worktree.py furthest" in src
+    assert "origin/dev" not in src and "origin dev" not in src
