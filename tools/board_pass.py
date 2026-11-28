@@ -8,6 +8,7 @@
 #   glass_env           the suite's environment: its board, its pair stage's peer
 #   zero_suite          a Zero's suite and the perf record it writes
 #   pair_stage          each Zero against the T-Deck, after every board's suite
+#   serve_mirror        this machine's browser console mirror, for the Zeros' suites
 #   perf_stage          tools/perf_pass.py after a console's suite
 #   table               the one table, a row a board
 #   main                the pass
@@ -38,6 +39,14 @@ once both boards' own suites have ended, tests/glass/test_pair.py runs on
 the Zero with the T-Deck as its peer (MOYBYTE_GLASS_PEER,
 MOYBYTE_GLASS_PEER_PORT) -- the page's match against it and Moy Mesh over
 LoRa -- one Zero at a time, a row of its own (`xiao_zero+tdeck`).
+
+THE MIRROR IS THE PASS'S: with a Zero in it, this tree's
+firmware/web_runner/serve.py serves the mirror on this machine that every
+image names (tools/gen_web_blob.py, THE MIRRORS) from before the first suite
+to after the pair stage. The Zeros' suites run at once and each loads its
+pages' console from it, so a mirror one suite started and stopped at its end
+would go from under the other's (the XIAO's Moy Mesh check, 2026-11-28: "the
+pack ... unreachable", minutes after the C3's suite ended).
 
 One row a board: the commit its image was built from (`+` when the tree had
 tracked changes on top), the OTA-slot headroom the build printed, the suite's
@@ -98,11 +107,13 @@ skips its board, naming the holder.
 """
 
 import argparse
+import contextlib
 import json
 import os
 import random
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import threading
@@ -115,6 +126,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import board                                                       # noqa: E402
+import gen_web_blob                                                # noqa: E402
 import perf_ledger                                                 # noqa: E402
 import perf_pass                                                   # noqa: E402
 import timings                                                     # noqa: E402
@@ -124,6 +136,7 @@ PERF_PY = os.path.join(HERE, "perf_pass.py")
 # Every image names the digest of this tree's browser console bundle, so a
 # pass that builds images builds the bundle first.
 WEB_BUILD = os.path.join(ROOT, "firmware", "web_runner", "build.sh")
+WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
 # Boards whose speaker stays silent on this desk.
 QUIET = ("tdeck", "p4", "elecrow_p4", "cores3")
 # What a build that lost the component cache's index.lock prints, CMake's
@@ -556,6 +569,53 @@ def pair_stage(a, ctx, rows, names):
     return out
 
 
+def mirror_port():
+    """The port of the mirror on this machine the tree's images name, or None
+    where they name none (gen_web_blob.default_mirrors)."""
+    here = "http://%s:" % gen_web_blob.lan_address()
+    for m in gen_web_blob.default_mirrors():
+        if m.startswith(here):
+            return int(m[len(here):].split("/", 1)[0])
+    return None
+
+
+def _answers(port):
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def serve_mirror(log):
+    """This tree's serve.py on the mirror's port (mirror_port) for as long as
+    the context lasts, its output in `log`. Nothing is started where the
+    images name no mirror here or a server already answers on its port (the
+    suites' `mirror` fixture says whether that one serves this tree's
+    pack)."""
+    port = mirror_port()
+    if port is None or _answers(port):
+        yield None
+        return
+    with open(log, "a") as out:
+        proc = subprocess.Popen([sys.executable, "serve.py", str(port), "dist"],
+                                cwd=WEB_RUNNER, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        end = time.monotonic() + 10
+        while not _answers(port) and proc.poll() is None and time.monotonic() < end:
+            time.sleep(0.1)
+        yield proc
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=10)
+
+
 def perf_stage(row, a, ctx, path):
     """tools/perf_pass.py on the board the suite just ran on, its record
     read back into the row. Never stops the row: no record is a note."""
@@ -718,11 +778,14 @@ def main(argv=None, run=run_logged, dirs=None, main_checkout=None):
                 rows[n].note = "web build failed (web.build.log)"
                 rows[n].logs.append(web_log)
             todo = []
-    if todo:
-        with ThreadPoolExecutor(max_workers=len(todo)) as pool:
-            for row in pool.map(lambda n: run_board(n, a, ctx), todo):
-                rows[row.name] = row
-    ordered = [rows[n] for n in names] + pair_stage(a, ctx, rows, names)
+    zeros = [n for n in todo if not board.is_console(dirs[n])]
+    with (serve_mirror(os.path.join(logdir, "mirror.log")) if zeros and not a.build_only
+          else contextlib.nullcontext()):
+        if todo:
+            with ThreadPoolExecutor(max_workers=len(todo)) as pool:
+                for row in pool.map(lambda n: run_board(n, a, ctx), todo):
+                    rows[row.name] = row
+        ordered = [rows[n] for n in names] + pair_stage(a, ctx, rows, names)
     ok = all(r.ok for r in ordered)
     wall = time.monotonic() - t0
     record(ordered, wall, web, ok)

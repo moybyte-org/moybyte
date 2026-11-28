@@ -121,6 +121,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -429,8 +430,9 @@ def mirror(zero):
     """For an online board, this worktree's serve.py on the port of the
     mirror on this machine the image names (gen_web_blob's DEV_PORT, unless
     the build was given MOYBYTE_WEB_MIRRORS), or the one already there when
-    it serves this pack. Yields what it started (None: nothing), which a
-    test may stop (`_stop_mirror`)."""
+    it serves this pack: a board pass serves it for both Zeros' suites
+    (tools/board_pass.py, THE MIRROR IS THE PASS'S). Yields what it started
+    (None: nothing)."""
     if not zero.online:
         yield None
         return
@@ -468,15 +470,14 @@ def mirror(zero):
             server.wait(timeout=10)
 
 
-def _stop_mirror(server, zero):
-    """The mirror on this machine stopped for the rest of the module: True,
-    or False where another serve.py serves it, which this suite cannot stop."""
-    if server is None:
-        return not zero.online
-    if server.poll() is None:
-        server.terminate()
-        server.wait(timeout=10)
-    return True
+def _offline_flags(zero):
+    """Chrome flags for a browser that reaches the board alone: every other
+    host, this machine's mirror and the site's included, goes through a
+    proxy that answers nothing. The mirror itself stays up, as the other
+    Zero's suite may be loading its pages from it (tools/board_pass.py, THE
+    MIRROR IS THE PASS'S)."""
+    return "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=%s" % (
+        urllib.parse.urlsplit(zero.url).hostname)
 
 
 def _scrub(text, z):
@@ -2866,8 +2867,8 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
     worktree's image finds none of, so the one its build made goes in over
     the cable as `tools/board.py BOARD addon` puts it (the download is the
     step's own, tests/test_web_addon.py). Through the restart the choice
-    holds, the board serves its own pack, and with this machine's mirror
-    stopped a fresh browser boots the console from the board. Pressed again,
+    holds, the board serves its own pack, and a fresh browser that reaches
+    the board alone (`_offline_flags`) boots the console from it. Pressed again,
     the add-on goes and `/sync` says so."""
     if not zero.online or zero.name != "xiao_zero":
         pytest.skip("Works offline is the XIAO's: an online console with an updater")
@@ -2901,10 +2902,9 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
         assert r.eval("__import__('zero_offline').chosen()"), "the board kept the choice"
         r.put_folder(folder, CARTS + "/" + os.path.basename(folder))
     assert _local_is(zero, 1, 120000), "the board never served its own copy"
-    assert _stop_mirror(mirror, zero), "another serve.py serves the mirror: stop it"
     steps = sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
                              {"js": "'BOOT ' + JSON.stringify({boot: window.moyBoot || null})"}]
-    with _fresh_browser(zero, tmp_path / "offline") as b:
+    with _fresh_browser(zero, tmp_path / "offline", flags=_offline_flags(zero)) as b:
         out = b.run(steps, query="?handheld=1&dev=1")
     boot = _tagged(out, "BOOT")
     print("%s: the console from the board with no mirror: %s" % (zero.name, boot))

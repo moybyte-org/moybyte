@@ -6,6 +6,7 @@ records them, writes the junit XML a suite would, and holds a build long
 enough to see what overlaps. The board dirs and suites are the tree's own.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -213,7 +214,19 @@ def bench(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "resolve", lambda n, dirs: ("/dev/fake-" + n, "t"))
     monkeypatch.setattr(board, "stable", lambda p: p)
     monkeypatch.setattr(board, "holders", lambda p: [])
+    MIRROR.clear()
+
+    @contextlib.contextmanager
+    def mirror(log):
+        MIRROR.append([time.monotonic()])
+        yield None
+        MIRROR[-1].append(time.monotonic())
+    monkeypatch.setattr(board_pass, "serve_mirror", mirror)
     return tmp_path
+
+
+# The bench's mirror: [up, down] for each the pass served.
+MIRROR = []
 
 
 def run_pass(bench, steps, *argv):
@@ -322,6 +335,34 @@ def test_the_pair_stage_runs_each_zero_against_the_tdeck_after_every_suite(bench
     assert last_suite <= a0 and a1 <= b0
     out = capsys.readouterr().out
     assert "xiao_zero+tdeck" in out and "c3_zero+tdeck" in out
+
+
+def test_the_mirror_is_the_pass_s_from_before_every_suite_to_after_the_pair_stage(bench):
+    """The Zeros' suites run at once and load their pages' console from
+    the one mirror on this machine, so the pass serves it around them all:
+    one up before the first suite starts, down after the last pair ends."""
+    steps = FakeSteps()
+    steps.suite_s = 0.1
+    assert run_pass(bench, steps, "tdeck", "xiao_zero", "c3_zero") == 0
+    (t0, t1), = MIRROR
+    spans = list(steps.suite_at.values())
+    assert len(spans) == 5 and t0 <= min(a for a, _b in spans)
+    assert max(b for _a, b in spans) <= t1
+
+
+def test_a_pass_without_a_zero_serves_no_mirror(bench):
+    assert run_pass(bench, FakeSteps(), "tdeck", "--no-perf") == 0
+    assert run_pass(bench, FakeSteps(), "xiao_zero", "--build-only") == 0
+    assert MIRROR == []
+
+
+def test_the_mirror_s_port_is_the_one_the_images_name(monkeypatch):
+    monkeypatch.setattr(board_pass.gen_web_blob, "lan_address", lambda: "10.0.0.5")
+    monkeypatch.setenv("MOYBYTE_WEB_MIRRORS", "http://10.0.0.5:9000/console/ "
+                       "https://os.moybyte.com/console/")
+    assert board_pass.mirror_port() == 9000
+    monkeypatch.setenv("MOYBYTE_WEB_MIRRORS", "https://os.moybyte.com/console/")
+    assert board_pass.mirror_port() is None
 
 
 def test_zeros_without_the_tdeck_take_no_pair_stage(bench, monkeypatch):

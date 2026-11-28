@@ -229,7 +229,7 @@ which its loader fetches from that tree's `firmware/web_runner/serve.py` on
 this machine's LAN address (`tools/gen_web_blob.py`, THE MIRRORS): run it
 while a browser opens the board. `tools/board.py pass c3_zero` builds,
 flashes and runs the on-glass suite (`tests/glass`, its Zero checks in
-`tests/glass/test_web.py`), which
-serves that pack and boots the console in headless Chrome. The
+`tests/glass/test_web.py`), serving that pack for the pass (the suite
+serves it when run alone) and booting the console in headless Chrome. The
 build fails when the image outgrows the factory slot (the #168 guard reads the
 slot from this board's CSV). A flash that changes the table formats the store.
