@@ -168,8 +168,8 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
     assert not page["notice"], "a notice over the match: %s" % (page["notice"],)
 
 
-# Last: a direct message the radio does not deliver can leave the Zero's REPL
-# deaf, and a match after it would fail on that, not on itself.
+# Last: it leaves Moy Mesh's service holding the Zero's radio (asked to
+# `autostart`) until the module's give-back, which no match is played beside.
 @needs("headless", "lora")
 @peer_needs("console", "lora")
 @check("lora")
