@@ -2,7 +2,7 @@
 updater on this board, the rollback confirm and the pending marker."""
 
 import glass
-from glass import needs, xfail_on
+from glass import needs
 from on_glass import ROOT
 
 
@@ -96,18 +96,20 @@ def rollback_confirm_comes_from_the_frame_loop(board):
 def pending_marker_becomes_a_verdict(board):
     """The marker round trip against the real filesystem, without a 3MB install.
 
-    What is device-specific here is exactly what a host test cannot reach: this
-    board's card has a bus of its own, so `with_sd` is a plain call-through, and
-    the marker lands on the internal VFS whatever the store is -- the same path
-    that has to hold a rollback's evidence across a reboot.
+    What is device-specific here is exactly what a host test cannot reach: the
+    marker lands in the updater's `update_dir` -- the card's /sd/update on a
+    fullscreen tier whose store is the card, the internal volume's /moy/update
+    otherwise -- the same path that has to hold a rollback's evidence across a
+    reboot, written through the updater's `with_sd` (the card shares the
+    panel's bus on the S3 handhelds; a plain call-through elsewhere).
 
     The mkdirs are not scaffolding, they are the firmware's own step:
-    `update_dir` does NOT exist on a board whose VFS has never taken an OTA, nor
-    does its parent `/moy` when the store is the card, and `finish()` creates
-    every level before its first write. This test writes the marker directly,
-    so it has to do the same -- without it the test passes only on a board that
-    happens to have the directories already, and fails on any freshly-flashed
-    one (a cable flash that moves the store formats the VFS).
+    `update_dir` does NOT exist on a store that has never taken an OTA (a card
+    the console formatted, an internal volume a cable flash formatted, with no
+    /moy yet when the store is the card), and `finish()` creates every level
+    before its first write. This test writes the marker directly, so it has to
+    do the same -- without it the test passes only on a board that happens to
+    have the directories already.
 
     AND IT HAS TO BE ITS OWN SHORT COMMAND, not a line of the snippet below.
     `pyexec` uploads a multi-line snippet in chunks; `cmd` sends one line. A
@@ -120,14 +122,19 @@ def pending_marker_becomes_a_verdict(board):
     present mkdir raises EEXIST immediately, never stalls, and the upload is
     clean. Any device call that blocks on flash belongs outside a chunked
     upload for the same reason."""
-    for d in ("/moy", "/moy/update"):     # the path test_the_ota_updater_is_live_on_this_board pins
-        board.cmd("py (lambda: (__import__('os').mkdir(%r), 1)[1])()" % d,
-                  wait_for="PY", timeout=20)     # EEXIST if it is already there
+    update_dir = board.pyval("ws.updater.update_dir", strict=True)
+    path = ""
+    for part in update_dir.strip("/").split("/"):
+        path += "/" + part
+        board.cmd("py (lambda: (ws.updater._with_sd(lambda: __import__('os').mkdir(%r)), "
+                  "1)[1])()" % path, wait_for="PY", timeout=20)   # EEXIST if it is there
     assert board.pyexec(
         "import json\n"
-        "f = open(ws.updater._pending_path(), 'w')\n"
-        "f.write(json.dumps({'slot': 'nowhere', 'label': 'v99'}))\n"
-        "f.close()\n"
+        "def _w():\n"
+        "    f = open(ws.updater._pending_path(), 'w')\n"
+        "    f.write(json.dumps({'slot': 'nowhere', 'label': 'v99'}))\n"
+        "    f.close()\n"
+        "ws.updater._with_sd(_w)\n"
         "V = ws.updater.boot_check()\n"), \
         "the device raised while writing the pending marker"
     verdict = board.pyval("eval('V', ws._g)")
@@ -166,7 +173,5 @@ def test_rollback_confirm_comes_from_the_frame_loop(board):
 
 
 @needs("console")
-@xfail_on("cores3", reason="#351: new on the CoreS3, where writing the pending "
-          "marker raises")
 def test_a_pending_marker_becomes_a_verdict_on_this_board(board):
     pending_marker_becomes_a_verdict(board)
