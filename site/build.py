@@ -691,8 +691,8 @@ def publish_image(board, folder, out, variant, vlabel, shared=None):
             return {}                        # a corrupt sidecar is not fatal
 
     source = sidecar("source.json")
-    # The OTA manifest, when the fetch came from a release: the only place the
-    # human version string lives.
+    # The OTA manifest, when the fetch came from a release: the build's human
+    # version string, which source.json carries too.
     ota = sidecar("manifest.json")
     # Variant in the PATH, so two channels' images can sit side by side under
     # the same board without one overwriting the other.
@@ -731,7 +731,7 @@ def publish_image(board, folder, out, variant, vlabel, shared=None):
             "built": source.get("built", ""),
             # What the DEVICE will call this once it is running -- the same
             # string the update screen shows, so the page and the board agree.
-            "version": ota.get("label") or "",
+            "version": ota.get("label") or source.get("label") or "",
         })
     return records
 

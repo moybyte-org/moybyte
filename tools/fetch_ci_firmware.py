@@ -12,7 +12,7 @@ folder of the bucket. The output is the tree site/build.py reads:
 
     dist/ci-firmware/<variant>/
       tdeck/moybyte_tdeck_install.bin          <- the install (tools/store_image.py)
-      tdeck/source.json                        <- commit, branch, date
+      tdeck/source.json                        <- commit, branch, date, label
       tdeck/manifest.json                      <- the OTA manifest (its version)
       p4/moybyte_p4_install.bin
       p4/source.json
@@ -67,9 +67,10 @@ def fetch_release(store, board, listed, out_dir):
     A release folder is flat, so its files are named `<board>-<image>` and
     `<board>-source.json` (tools/publish_firmware_release.py); this puts the
     per-board layout back, with the board's OTA manifest, `latest-<board>.json`,
-    as manifest.json: the only place the build's human VERSION is written
-    ("0.10", "beta 2026-08-20 10:25"), which the site's build picker names its
-    options with.
+    as manifest.json. Both name the build's human VERSION ("0.10",
+    "beta 2026-08-20 10:25"), which the site's build picker names its options
+    with: the manifest's `label`, and source.json's for a board that
+    publishes no manifest (the C3).
     """
     prefix = board + "-"
     if not [n for n in listed if n.startswith(prefix) and n.endswith(".bin")]:
