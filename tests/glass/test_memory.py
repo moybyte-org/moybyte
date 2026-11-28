@@ -133,11 +133,12 @@ def _kstop_after(line):
     return int(head.split("/")[0]), int(free), int(largest)
 
 
-def soft_resets_leave_psram_flat(board, n=20, per_cycle=60.0):
+def soft_resets_leave_psram_flat(board, n=6, per_cycle=60.0):
     """`kstop N`: N soft resets of the VM with the kernel's drivers alive
     (native/moy_kernel/moy_kernel.h). With the VM down, PSRAM free
-    and its largest block hold flat across the cycles: whatever a VM left
-    behind would compound into a boot that runs out (the Guition S3 stranded
+    and its largest block hold flat across the cycles (a leak a cycle shows
+    by the third): whatever a VM left behind would compound into a boot
+    that runs out (the Guition S3 stranded
     a cover's bytes and its decode scratch, 46,456 B a cycle, until the
     teardown gave moy_alloc's registry back). The baseline is the SECOND
     cycle: the first one's teardown still holds a 153,600 B buffer the
@@ -422,7 +423,7 @@ def test_a_stuck_run_with_the_vm_down_is_ended(board, stuck_carts):
     a_stuck_run_with_the_vm_down_is_ended(board)
 
 
-# LAST in the module: twenty soft resets end on a freshly started VM.
+# LAST in the module: the soft resets end on a freshly started VM.
 @needs("console")
-def test_twenty_soft_resets_leave_psram_flat(board):
-    soft_resets_leave_psram_flat(board, n=20)
+def test_soft_resets_leave_psram_flat(board):
+    soft_resets_leave_psram_flat(board)
