@@ -23,7 +23,8 @@ and Google Chrome). Build the player first, or there is nothing to embed:
     firmware/web_runner/build.sh --stage-only   # dev (fast, ships modules.json)
 
 The page also FLASHES a board over USB (site/flash.js, esptool-js over Web
-Serial). The images it writes are CI builds pulled down beforehand:
+Serial). The images it writes are the releases' (tools/release_store.py),
+pulled down beforehand:
 
     python3 tools/fetch_ci_firmware.py --release firmware-latest \
         --out dist/ci-firmware/stable      # -> stable/<board>/
@@ -86,16 +87,14 @@ FIRMWARE_SRC = os.path.join(ROOT, "dist", "ci-firmware")
 sys.path.insert(0, ROOT)
 
 # Which builds the flasher offers, in the order the picker shows them. Each is a
-# separate GitHub release that tools/fetch_ci_firmware.py pulls with --release
-# into its own subtree of FIRMWARE_SRC, because a browser CANNOT fetch a release
-# asset (no CORS headers) -- every image the page can flash has to be baked into
+# separate release that tools/fetch_ci_firmware.py pulls with --release into its
+# own subtree of FIRMWARE_SRC, and every image the page can flash is baked into
 # the site. That is also why this list stays short: each variant costs its own
-# copy of every board's image, ~13MB a variant across four boards.
+# copy of every board's image.
 #
-# Older VERSIONS are deliberately not baked. They live as assets on their `v*`
-# tag, and the page reaches them the only way CORS allows: the visitor downloads
-# the .bin and hands it back through the file picker (site/flash.js), which
-# flashes it with the same offset and parameters as a baked one.
+# Older versions are not baked: a visitor hands one back through the file
+# picker (site/flash.js), which flashes it with the same offset and parameters
+# as a baked one.
 VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
@@ -116,8 +115,8 @@ CHANNELS = {
 
 # The release a channel's player lists official carts from: its variant's
 # release (VARIANTS), the one its boards' OTA channel serves, read from the
-# mirror tools/pack_store.py keeps of it on this site (cart_index.RELEASE_MIRROR;
-# a page cannot read a release download). Every board's index lists the same
+# copy tools/pack_store.py keeps of it on this site, a static file
+# (cart_index.RELEASE_MIRROR). Every board's index lists the same
 # official carts, each one asset on every board's release (tools/web_pack.py),
 # and differs only in its browser console add-ons, which fit a board's page and
 # never this one (cart_index.fitting); the P4's is the one read. The page lists
@@ -1753,7 +1752,7 @@ def main():
                     help="build the hero without its two stills of the console "
                          "(they are captured with node and Chrome)")
     ap.add_argument("--firmware", default=FIRMWARE_SRC,
-                    help="CI firmware folder for the flasher "
+                    help="the releases' firmware folder for the flasher "
                          "(tools/fetch_ci_firmware.py's output)")
     ap.add_argument("--share-firmware", metavar="SITE",
                     help="publish the images into SITE/firmware/, the site this "

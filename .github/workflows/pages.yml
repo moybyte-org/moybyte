@@ -1,6 +1,12 @@
 # os.moybyte.com (GitHub Pages): the README's claims, plus the console itself
 # running in the page. TWO sites in one deploy, and the console's folder:
 #
+# The firmware releases are folders of an R2 bucket (tools/release_store.py),
+# which the fetch steps below read under the cf and wrangler logins a runner
+# does not have: the site is assembled on one machine by tools/site_local.sh,
+# these steps in order, and deployed to Cloudflare Pages, which serves the
+# releases at /releases/ (functions/releases/), by tools/site_deploy_cf.sh.
+#
 #   /          master's tree -- the stable site
 #   /dev/      dev's tree    -- the latest dev, marked as such
 #   /console/  My consoles and the pack store (tools/os_site.py,
