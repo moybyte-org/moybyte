@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
-"""Whether the nightly beta has anything to publish: has dev moved?
+"""What dev's nightly runs: the beta, the tests alone, or nothing.
 
-The beta (`firmware-beta`) publishes once a day, not on every push to dev
-(owner, 2026-11-28): firmware-build.yml's `nightly` job runs this over a
-checkout of dev and, when it prints `due=true`, dispatches the workflow on
-dev, which builds and publishes. Dev has moved when a file an image is built
-from differs between dev's head and the commit the beta last published:
+A push to dev runs no workflow (owner, 2026-11-28). Once a day
+firmware-build.yml's `nightly` job runs this over a checkout of dev and acts
+on the line it prints (`plan`):
 
-  * that commit is the `commit` of the newest `<board>-source.json` on the
-    release (tools/publish_firmware_release.py's `stage` writes one beside
-    each board's image), so a board that failed its last build does not make
-    every night publish again;
+  run=beta   dev moved a file an image is built from since the beta's last
+             publish: dispatch firmware-build.yml on dev, whose run calls
+             the host suite (ci.yml, under 3.10 too) and the browser suites
+             (web-e2e.yml) and publishes `firmware-beta` only when they and
+             the builds pass;
+  run=tests  dev moved, but no image would change: dispatch ci.yml and
+             web-e2e.yml on dev;
+  run=none   dev's head is the beta's commit, or a dispatched run already
+             tested it (a red beta waits for the next commit or a dispatch
+             by hand rather than repeat every night).
+
+"Moved" for the beta (`due`):
+
+  * the beta's commit is the `commit` of the newest `<board>-source.json` on
+    the release (tools/publish_firmware_release.py's `stage` writes one
+    beside each board's image), so a board that failed its last build does
+    not make every night publish again;
   * "a file an image is built from" is the firmware workflow's own push
-    filter (`push_paths`), the one list of those trees, so a docs-only day
-    publishes nothing, as a docs-only push builds nothing;
+    filter (`push_paths`), the one list of those trees;
   * a release with no stamp, or a commit dev's history no longer holds,
     counts as moved.
 
-    tools/beta_due.py            # prints due=true|false, the reason on stderr
+    tools/nightly.py             # prints run=beta|tests|none, why on stderr
 """
 
 import argparse
@@ -85,9 +95,33 @@ def due(head, last, changed, globs):
                                             if len(hits) > 5 else ""))
 
 
+def plan(head, last, changed, globs, ran):
+    """(run, why): "beta", "tests" or "none". `ran` is the workflow names of
+    the dispatched runs on dev at `head` (CI, Firmware build, ...)."""
+    yes, why = due(head, last, changed, globs)
+    if yes:
+        if "Firmware build" in ran:
+            return "none", "the beta's run of %s already ran" % head[:9]
+        return "beta", why
+    if last == head:
+        return "none", why
+    if ran & {"CI", "Firmware build"}:
+        return "none", "%s; a dispatched run already tested %s" % (why, head[:9])
+    return "tests", why
+
+
+def _ran(head):
+    """The names of the workflows a dispatch ran on dev at `head`."""
+    p = subprocess.run(["gh", "run", "list", "--branch", "dev", "--event",
+                        "workflow_dispatch", "--limit", "100",
+                        "--json", "headSha,workflowName"],
+                       capture_output=True, text=True, check=True)
+    return {r["workflowName"] for r in json.loads(p.stdout) if r["headSha"] == head}
+
+
 def _stamps(release):
     """Every `<board>-source.json` on the release; none if it has none."""
-    with tempfile.TemporaryDirectory(prefix="beta-due-") as d:
+    with tempfile.TemporaryDirectory(prefix="nightly-") as d:
         p = subprocess.run(["gh", "release", "download", release,
                             "-p", "*-source.json", "-D", d],
                            capture_output=True, text=True)
@@ -119,11 +153,10 @@ def main():
         changed = _git("diff", "--name-only", last, head).stdout.splitlines()
     with open(WORKFLOW, encoding="utf-8") as f:
         globs = push_paths(f.read())
-    yes, why = due(head, last, changed, globs)
+    run, why = plan(head, last, changed, globs, _ran(head))
     print(why, file=sys.stderr)
-    print("due=%s" % ("true" if yes else "false"))
+    print("run=%s" % run)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

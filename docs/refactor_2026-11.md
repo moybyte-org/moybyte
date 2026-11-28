@@ -959,8 +959,8 @@ another.
 
 Fifteen worker-phases in the same seven waves. Then the gate: one
 `tools/preflight.sh`, one pass over every board with every on-glass suite
-(which is why F1 and F2 are in phase 0), and the CI run read, not only
-preflight.
+(which is why F1 and F2 are in phase 0), and a CI run read (dispatched on
+dev: a push to dev runs none), not only preflight.
 
 ## 6. Owner decisions
 

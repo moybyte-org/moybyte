@@ -81,7 +81,7 @@ script across every compositor verb** through the host's ctypes binding AND thro
 independently COMPILED rasters meet. It used to point at a hand-built binary
 nothing produced, so it passed on one machine and silently SKIPPED in CI.
 **`make unix-micropython`** builds it (~15s cold, <1s warm, **no cache** — a
-cache miss that skips the check is the bug), CI runs it every push, and a
+cache miss that skips the check is the bug), every CI run builds it, and a
 missing binary WARNS locally and FAILS under `CI`/`MOYBYTE_REQUIRE_UNIX_MP`.
 The same binary carries `moycore` and `moy_audio`. On the strength of it,
 `tests/test_device_canvas_parity.py` shed its ~400-line Python transcription of

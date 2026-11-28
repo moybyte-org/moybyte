@@ -396,11 +396,11 @@ def test_the_workflows_keep_the_branches_apart():
     assert "MOYBYTE_OTA_CHANNEL: ${{ github.ref == 'refs/heads/master' " \
            "&& 'stable' || 'unstable' }}" in wf
     assert "--channel \"$CHANNEL\"" in wf
-    # Both branches build; only those two publish, dev by a dispatch alone
-    # (tests/test_beta_due.py has the nightly that makes one).
-    assert "branches: [master, dev]" in wf
+    # Only those two branches publish: master on its push, dev by a dispatch
+    # alone (tests/test_nightly.py has the nightly that makes one).
+    assert "branches: [master]" in wf
     assert "(github.ref == 'refs/heads/master' ||" in wf
-    assert "(github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch')" in wf
+    assert "(github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' &&" in wf
     # The stamp has to reach the publish job or the manifest version is a guess.
     assert publish.OTA_STAMP in wf
     assert "path: out/*\n" in wf
@@ -414,14 +414,14 @@ def test_the_workflows_keep_the_branches_apart():
 
     ci = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"),
               encoding="utf-8").read()
-    assert '"master", "main", "dev"' in ci     # the untested branch is tested
+    assert "workflow_call:" in ci              # the beta's gate: dev is tested
 
     pages = open(os.path.join(ROOT, ".github", "workflows", "pages.yml"),
                  encoding="utf-8").read()
     # The site is two: master's tree at the root, dev's under dev/ with its own
     # channel. Every deploy replaces the whole site, so every run builds both,
     # whichever branch triggered it.
-    assert "branches: [master, dev]" in pages
+    assert "branches: [master]" in pages
     assert "github.event.workflow_run.head_branch == 'master'" in pages
     assert "github.event.workflow_run.head_branch == 'dev'" in pages
     assert re.search(r"ref: master\n", pages) and re.search(r"ref: dev\n\s+path: _dev\n", pages)

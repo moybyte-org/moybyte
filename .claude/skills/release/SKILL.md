@@ -9,23 +9,26 @@ description: Cut a Moybyte firmware release or reason about branches and OTA cha
 master only after a human has tested it on the boards it touches, and nothing a
 board can run is ever pushed straight to master.
 
-**The two branches ARE the two OTA channels.** A push to `master` builds a
-stable and publishes it at once (→ `firmware-latest`, which the site's flasher
-writes and the stable OTA offers). The beta (channel `unstable` → the
-`firmware-beta` release) publishes ONCE A DAY (owner, 2026-11-28): the
-firmware workflow's nightly `schedule` asks `tools/beta_due.py` whether dev
-moved since the beta's last publish (the newest `<board>-source.json`'s commit,
-through the workflow's own path filter) and, if it did, dispatches the
-workflow on dev, which builds and publishes. A dispatch on dev publishes a
-beta by hand. A push to `dev` builds every board's image as a check and
-publishes nothing; its per-ref `cancel-in-progress` collapses a burst into one
-build of the last commit, and no push cancels a beta's publish. Host CI runs on
-both branches. The project site is two pages in one deploy
-(`.github/workflows/pages.yml`) on os.moybyte.com: master's tree at `/`,
-dev's at `/dev/`, My consoles and the console's packs at `/console/`. Every
-deploy rebuilds all three, and one follows a push to master, every firmware
-run that published (so each nightly beta), and a push to dev only where it
-touches the site's own sources.
+**The two branches ARE the two OTA channels.** A push to `master` (a release)
+runs every workflow at once: host CI, the browser suites, the firmware build
+and its publish to `firmware-latest` (which the site's flasher writes and the
+stable OTA offers), and the site. **A push to `dev` runs no workflow** (owner,
+2026-11-28): `tools/preflight.sh` is its gate. Dev gets one night a day: the
+firmware workflow's `schedule` (on master's copy of the file) asks
+`tools/nightly.py` what dev's night runs and dispatches it on dev. When dev
+moved a file an image is built from since the beta's last publish (the newest
+`<board>-source.json`'s commit, through the workflow's own path filter), that
+is the firmware workflow, whose run calls `ci.yml` (Python 3.10 and 3.11) and
+`web-e2e.yml` as its gate and publishes the beta (channel `unstable` → the
+`firmware-beta` release) only when they and the builds pass; when dev moved
+anything else, `ci.yml` and `web-e2e.yml` alone; and nothing for a head a
+dispatched run already tested. Every workflow takes a dispatch
+(`gh workflow run ci.yml --ref dev`), and a dispatch of the firmware workflow
+on dev is a beta by hand, behind the same gate. The project site is two pages
+in one deploy (`.github/workflows/pages.yml`) on os.moybyte.com: master's tree
+at `/`, dev's at `/dev/`, My consoles and the console's packs at `/console/`.
+Every deploy rebuilds all three, after a push to master, a firmware run that
+published (so each beta) or a dispatch.
 
 **Each rolling release carries, per board, the flashable image, the OTA
 payload and `latest-<board>.json`, and the browser console add-on its image

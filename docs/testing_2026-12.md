@@ -13,7 +13,7 @@ points at them. The phases' progress is #351.
   subsets. The pass runs the whole suite on every board, every time.
 - **Logic moves to the host.** A shell flow, a menu, a layout, the Editor
   or a settings walk is a host test, where the pixel goldens and the input
-  tests already run on every push. A board keeps what needs the hardware:
+  tests already run in preflight and in CI. A board keeps what needs the hardware:
   panel and flush, input devices, audio, card and store, Wi-Fi and radio,
   OTA, boot, memory on the real allocator, timing, each cart tier really
   running (Python, Lua, compiled), and a match between two boards.
@@ -474,9 +474,9 @@ in one and failed in the other. The plan:
   `tests/test_redraw_on_change.py`.
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
-- CI's second Python version (3.10 beside the CI image's 3.11) doubles
-  CI's work. Whether a host tool user still needs 3.10 is the owner's call;
-  the plan does not depend on it.
+- CI's second Python version (3.10, the floor `pyproject.toml`'s
+  `requires-python` names, beside the CI image's 3.11) runs only in dev's
+  nightly (owner, 2026-11-28); master's push, a dispatch and a PR run 3.11.
 
 ## 7. Targets and the order of work
 

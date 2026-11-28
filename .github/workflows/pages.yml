@@ -26,7 +26,7 @@
 # build.sh clones and installs emsdk (~1.7 GB) the first time. master's tree
 # caches its whole .build under a key only this workflow's master tree saves,
 # and dev's tree its own: firmware-build.yml and web-e2e.yml save dev's
-# objects under `web-runner-` on a dev push, and a restore of those into
+# objects under `web-runner-` on dev's runs, and a restore of those into
 # master's tree linked dev's module table against master's modules (the
 # stable player broke so on 2026-10-22). Dev's tree borrows master's emsdk
 # through a symlink rather than caching a second copy.
@@ -53,17 +53,17 @@
 # carts.
 #
 # Deploys on a push to master that touches the site, the console, the web
-# runner or the README; on a push to dev that touches the site's own sources
-# (the `gate` job's SITE) -- dev's console reaches /dev/ with the nightly beta,
-# whose publish redeploys (owner, 2026-11-28); after a firmware run that
-# published; and on demand. A failed wasm build does not stop
+# runner or the README; after a firmware run that published, which on dev is
+# the nightly beta; and on demand (`gh workflow run pages.yml`). A push to dev
+# runs no workflow (owner, 2026-11-28), so dev's tree reaches /dev/ with the
+# next beta, a release, or a dispatch. A failed wasm build does not stop
 # the deploy: that page assembles with a notice in place of its player (the
 # player-check job then goes red), and the other site is unaffected.
 name: Pages
 
 on:
   push:
-    branches: [master, dev]
+    branches: [master]
     paths:
       - "site/**"
       - "runtime/**"
@@ -90,48 +90,14 @@ permissions:
   contents: read
 
 jobs:
-  # Whether a push to dev touched the site's own sources: what the page is
-  # built from apart from the console. The rest of the push filter is the
-  # console and the carts, which the firmware build's filter names too, so
-  # dev's changes to them reach /dev/ with the nightly beta's publish.
-  gate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
-    outputs:
-      site: ${{ steps.gate.outputs.site }}
-    steps:
-      - name: Did the push touch the site's sources?
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          SITE: '^(site/|tools/(fetch_ci_firmware|os_site|pack_store)\.py$|README\.md$|\.github/workflows/pages\.yml$)'
-        # A compare that fails (a new branch, a forced push GitHub cannot
-        # diff) deploys: a needless deploy beats a site left behind.
-        run: |
-          if files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" \
-                       --jq '.files[].filename'); then
-            hits=$(printf '%s\n' "$files" | grep -E "$SITE" || true)
-          else
-            hits="(the compare failed)"
-          fi
-          if [ -n "$hits" ]; then echo "site=true" >> "$GITHUB_OUTPUT"; else echo "site=false" >> "$GITHUB_OUTPUT"; fi
-          echo "the site's sources this push touched: ${hits:-none}"
-
   build:
-    # A push to master; a push to dev that touched the site's sources; a
-    # dispatch; and a firmware run that SUCCEEDED and PUBLISHED: a push or a
-    # dispatch on master (the stable) or a dispatch on dev (the beta, the
-    # nightly's or one by hand). A dev push's firmware run is a check, and
-    # the schedule's own run (on master's ref) only dispatches the beta's.
-    needs: gate
+    # A push to master; a dispatch; and a firmware run that SUCCEEDED and
+    # PUBLISHED: a push or a dispatch on master (the stable) or a dispatch on
+    # dev (the beta, the nightly's or one by hand). The schedule's own run (on
+    # master's ref) only dispatches the beta's. A push to dev runs nothing.
     if: >-
-      ((github.event_name == 'push' &&
-       (github.ref == 'refs/heads/master' || needs.gate.outputs.site == 'true')) ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
        ((github.event.workflow_run.head_branch == 'master' &&
          github.event.workflow_run.event != 'schedule') ||
         (github.event.workflow_run.head_branch == 'dev' &&
@@ -141,8 +107,8 @@ jobs:
     # is worse than a slightly stale one. Every build assembles both branches'
     # heads and both releases as they are when it runs, so the newest one
     # waiting holds everything an older one would have. Per job, not per run:
-    # the runs that build nothing (most firmware runs, most dev pushes) never
-    # join, so none of them can displace a waiting deploy.
+    # the runs that build nothing (a firmware run that published nothing)
+    # never join, so none of them can displace a waiting deploy.
     concurrency:
       group: pages
       cancel-in-progress: false

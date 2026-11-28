@@ -130,7 +130,8 @@ paths:
     UPDATE.
   - **Two channels, and the channel is a BUILD choice**: STABLE from master
     (published on its push), UNSTABLE/BETA from dev (published nightly when dev
-    moved, or by a dispatch on dev: the `release` skill), stamped into a gitignored `modules/_ota_build.py` from
+    moved, or by a dispatch on dev, behind the host and browser suites: the
+    `release` skill), stamped into a gitignored `modules/_ota_build.py` from
     `MOYBYTE_OTA_CHANNEL` — clean across merges, never a per-branch source edit.
     An install is offered when the manifest's channel DIFFERS from the running one
     (a switch, including beta→stable rollback) **or** is higher WITHIN the channel.

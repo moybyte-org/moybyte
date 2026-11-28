@@ -19,10 +19,12 @@ def test_the_image_is_the_runners_os_pinned_by_digest():
 
 
 def test_the_images_python_is_in_cis_matrix():
-    matrix = re.search(r'python-version: \[([^\]]*)\]', CI).group(1)
-    versions = re.findall(r'"(3\.\d+)"', matrix)
+    """In the matrix every run takes, not only the nightly's (`py310`)."""
+    m = re.search(r"python-version: \$\{\{ fromJSON\(inputs\.py310 && '\[([^\]]*)\]' "
+                  r"\|\| '\[([^\]]*)\]'\) \}\}", CI)
+    nightly, every = (re.findall(r'"(3\.\d+)"', g) for g in m.groups())
     (pinned,) = set(re.findall(r"^ARG PYTHON=(3\.\d+)\.\d+$", DOCKERFILE, re.M))
-    assert pinned in versions
+    assert pinned in every and set(every) < set(nightly)
     assert "SYSTEM_PYTHON=python%s" % pinned in \
         (ROOT / "tools" / "ci_image" / "run.sh").read_text()
 
