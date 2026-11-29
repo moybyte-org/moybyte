@@ -91,12 +91,12 @@ def uitree_table(text=None):
     and a hook take, the verbs, queries, takes= values, roles, off= words,
     app fields and system values, every error code and reserved code, and
     the retired names. Its prose
-    (what a code means and its fix, a section, a retired name's replacement)
+    (what a code means and its fix, a retired name's replacement)
     is left out."""
     c = json.loads(_read(UITREE) if text is None else text)
     kinds = {}
     for k, d in c["kinds"].items():
-        kinds[k] = {x: (True if x == "made_by" else v) for x, v in d.items() if x not in ("section", "heads", "about")}
+        kinds[k] = {x: (True if x == "made_by" else v) for x, v in d.items() if x not in ("heads", "about")}
     return {
         "kinds": kinds,
         "common_props": c["common_props"], "child_props": sorted(c["child_props"]),

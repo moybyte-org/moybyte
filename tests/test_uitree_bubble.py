@@ -1,7 +1,7 @@
 """`ui.bubble` and `ui.rows(..., by=)` on the C engine (native/moy_uitree's
 draw_bubble and uit_row_body), from both fronts: each row draws the case its
 enum field names, a bubble is a stop whose press fires its on= with the row,
-and by='s mistakes are the spec's codes (§10.4)."""
+and by='s mistakes are the contract's codes."""
 import os
 import sys
 

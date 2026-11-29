@@ -1053,10 +1053,7 @@ class Scheduler:
                 _log(ERR, pid, "its grant: %s" % e)
             p.held = LUA_SVC_NEED if native else 0
             if native:
-                self._rows(ends)
-                if not p.native and p.state != EXITED:
-                    _log(ERR, pid, "taken back: its tier has no such service")
-                    self._exit(p, EXIT_CRASHED)
+                self._rows(ends)            # one the tier has no state for ends there
             elif not self.compiled.row(p, ends):
                 continue
             if p.state != EXITED:

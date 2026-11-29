@@ -10,7 +10,7 @@
 #   tools/preflight.sh --native # the host suite on this machine's OS, not CI's
 #
 # The host suite -- the desktop MicroPython it drives, the main suite and the
-# redraw suite -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
+# serial tests -- runs in CI's OS: an ubuntu 26.04 container with Python 3.11
 # (tools/ci_image/run.sh, which says how). This machine's older glibc and
 # OpenSSH passed what the runner's failed: C23's const-preserving bsearch and
 # strchr (9546bd7bd) and the current ssh-copy-id (2f6278bb7). With no Docker
@@ -217,8 +217,8 @@ firmware_touched() {
       firmware/*|runtime/*|system_carts/*|device/*|native/*|patches/*) return 0 ;;
       tools/esp32_build_lib.sh|tools/board_config.py|tools/gen_web_blob.py) return 0 ;;
       tools/zopfli_gz.py|tools/gen_device_carts.py|tools/p8_import.py) return 0 ;;
-      tools/p8_lua_port.py|tools/p8_writer.py|site/build.py) return 0 ;;
-      tools/publish_firmware_release.py|.github/workflows/firmware-build.yml) return 0 ;;
+      tools/p8_lua_port.py|tools/p8_writer.py) return 0 ;;
+      .github/workflows/firmware-build.yml) return 0 ;;
     esac
   done <<< "$(changed)"
   return 1
@@ -282,9 +282,9 @@ step "wasi-sdk for the compiled showcase cart and the WASI commands" "${PY}" too
 # CI's cached step too: the pinned wamrc the AOT checks compile with, fetched
 # and hash-checked when absent.
 step "the pinned wamrc for the AOT checks"          "${PY}" tools/wasm_module.py compilers
-step "suite (redraw excluded)" \
-  "${PYTEST[@]}" -p xdist -n auto -q --ignore=tests/test_redraw_on_change.py
-step "redraw suite, alone"     "${IN[@]}" "${PY}" -m pytest -q tests/test_redraw_on_change.py
+step "suite (serial excluded)" \
+  "${PYTEST[@]}" -p xdist -n auto -q -m "not serial"
+step "serial suite, alone"     "${PYTEST[@]}" -q -m serial
 step "headless tour (fresh save dir)" \
   "${PY}" tools/simulate_desktop.py --demo --strict \
     --gif "${TOUR_DIR}/demo.gif" --save-dir "${TOUR_DIR}/projects"

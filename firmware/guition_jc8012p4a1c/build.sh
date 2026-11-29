@@ -120,6 +120,9 @@ moybyte_patch_map_load
 # whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
 # P4 profile behind it.
 moybyte_patch_thread_state_tls
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: in internal .bss, where lwIP's other blocks are.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap. A
 # P4's 32 MB keeps the stock doubling; MOYBYTE_GC_GROW_MAX is the S3 boards' alone.

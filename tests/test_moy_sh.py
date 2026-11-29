@@ -546,9 +546,12 @@ def _seed_home(root, name):
     """A `home_` script's tree holds a console's store on its card, a
     `nocard_` script's on the internal flash (/moy): its carts and its files
     folder, where the session starts (moy_sh_board_go_home). A `late_`
-    script's card holds no store yet: the session starts before it does."""
+    script's card holds no store yet, and its internal flash an empty carts
+    folder and no files folder, as a CoreS3's does: the session starts before
+    the card's store is there."""
     if name.startswith("late_"):
         (root / "sd").mkdir()
+        (root / "moy" / "carts").mkdir(parents=True)
     store = ("sd/moybyte" if name.startswith("home_")
              else "moy" if name.startswith("nocard_") else None)
     for sub in ("carts", "files") if store else ():

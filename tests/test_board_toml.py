@@ -881,24 +881,22 @@ def test_push_cart_holds_no_per_board_branch():
         assert marker not in src, "push_cart.py branches on the board: %s" % marker
 
 
-def test_the_on_glass_suites_read_the_declaration_instead_of_retyping_it():
-    """The last hand-written copies of these facts (#206). Both suites drive a
-    real board, so they are hardware-gated and CI never runs them -- which is
-    exactly why what is typed inside them rots unseen. Each hand-wrote
-    `dtr=True, rts=True` under a comment restating the measurement its
-    board.toml already carries, and neither read `attach_only` at all: the fact
-    that stops a reset stranding the handle was data with no consumer."""
-    for suite, name in (("test_tdeck_on_glass.py", "lilygo_t_deck_plus_mainline"),
-                        ("test_guition_on_glass.py", "guition_jc3248w535"),
-                        ("test_guition_p4_on_glass.py", "guition_jc8012p4a1c"),
-                        ("test_elecrow_p4_on_glass.py", "elecrow_crowpanel_p4_10_1")):
-        src = (ROOT / "tests" / suite).read_text()
-        assert 'board_dir=ROOT / "firmware" / "%s"' % name in src, (
-            "%s no longer points P4Board at %s/board.toml" % (suite, name))
+def test_the_on_glass_suite_reads_the_declaration_instead_of_retyping_it():
+    """The last hand-written copies of these facts (#206). The suite drives a
+    real board, so it is hardware-gated and CI never runs it -- which is
+    exactly why what is typed inside it rots unseen. The per-board suites
+    each hand-wrote `dtr=True, rts=True` under a comment restating the
+    measurement its board.toml already carries, and none read `attach_only`
+    at all: the fact that stops a reset stranding the handle was data with no
+    consumer. The one suite opens the board it is named, at the board dir
+    its id resolves to, and types none of its `[serial]` block."""
+    conftest = (ROOT / "tests" / "glass" / "conftest.py").read_text()
+    assert "on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR)" in conftest
+    for f in sorted((ROOT / "tests" / "glass").rglob("*.py")) + [ROOT / "tests" / "on_glass.py"]:
+        src = f.read_text()
         for typed in ("dtr=", "rts=", "chunk="):
             assert typed not in src, (
-                "%s retypes a [serial] fact (%s) the board file states" % (
-                    suite, typed))
+                "%s retypes a [serial] fact (%s) the board file states" % (f, typed))
 
 
 def test_attach_only_is_a_fact_with_teeth():

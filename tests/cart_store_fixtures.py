@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "carts"
-INDEX_URL = "https://moybyte-org.github.io/carts/index.json"
+INDEX_URL = "https://os.moybyte.com/carts/index.json"
 _TIME = (1980, 1, 1, 0, 0, 0)
 
 

@@ -113,12 +113,25 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=12
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=12
 
-# A CLOSED CONNECTION'S BLOCK GOES BACK IN SECONDS: lwIP keeps a closed TCP
-# connection's control block (208 bytes of this one heap) for twice the
-# maximum segment lifetime, two minutes at ESP-IDF's 60 s. A page's visit
-# closes a dozen, each made while that visit's larger buffers were live, so
-# for those two minutes they sat in the middle of the heap's free run. 5 s
-# is far past any segment's life on the networks this board serves.
+# NO TRANSMIT AGGREGATION: the driver makes a block-ack session's record
+# (120 bytes) each time the station's traffic to its access point starts
+# one, keeps it until the station leaves, and makes it again after every
+# rejoin, from the wifi task, wherever the heap then stands: the first came
+# in the middle of a page's session and the rejoin's behind a page
+# reconnecting, and each cut the free run it landed in for good (a heap walk
+# with an allocation hook named the driver's ampdu request, 2026-11-28).
+# What this board sends is a page's answers, a sync and a terminal, which
+# single frames carry; it still takes the access point's aggregates.
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+
+# A CLOSED CONNECTION'S SLOT GOES BACK IN SECONDS: lwIP keeps a closed TCP
+# connection's control block for twice the maximum segment lifetime, two
+# minutes at ESP-IDF's 60 s, and a page's visit closes a dozen. The blocks
+# are the image's slots, as many as CONFIG_LWIP_MAX_ACTIVE_TCP
+# (tools/patch_lwip_pcb_pool.py), which a full pool takes back from
+# TIME_WAIT oldest first; at 5 s, far past any segment's life on the
+# networks this board serves, a visit's closed connections hold none of
+# them by the next.
 CONFIG_LWIP_TCP_MSL=5000
 
 # SOCKETS FOR THE SECURE DOOR: an https connection is three sockets (the

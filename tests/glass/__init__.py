@@ -1,0 +1,92 @@
+"""The one on-glass suite: every board, every check its board.toml admits
+(docs/testing_2026-12.md section 4).
+
+    MOYBYTE_GLASS_BOARD=tdeck MOYBYTE_GLASS_PORT=$(tools/board.py tdeck port) \\
+        .venv/bin/python -m pytest tests/glass
+
+`tools/board.py pass` sets both for each board. The board is named by its
+`[board] ota` id, and its capability set is `tools/board_caps.py`'s, read
+from its board.toml: a check says what it needs (`needs`) and the conftest
+skips it where the set lacks a name, saying which. A board's own hardware
+that has no generic shape is `boards/test_<id>.py`, collected only for that
+board. The per-board numbers the checks hold a board to are
+`floors/<id>.py`.
+
+The pair stage runs `test_pair.py` alone, on a board with a second one
+beside it (MOYBYTE_GLASS_PEER, its id, and MOYBYTE_GLASS_PEER_PORT): a
+check of both says what the peer needs too (`peer_needs`).
+
+A check that fails on a board that never ran it before lands as a strict
+xfail naming its issue (`xfail_on`), never as a skip.
+"""
+
+import importlib
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import board_caps  # noqa: E402
+
+BOARD = os.environ.get("MOYBYTE_GLASS_BOARD") or None
+PORT = os.environ.get("MOYBYTE_GLASS_PORT") or None
+PEER = os.environ.get("MOYBYTE_GLASS_PEER") or None
+PEER_PORT = os.environ.get("MOYBYTE_GLASS_PEER_PORT") or None
+
+DIRS = board_caps.board_dirs()
+BOARD_DIR = Path(DIRS[BOARD]) if BOARD in DIRS else None
+PEER_DIR = Path(DIRS[PEER]) if PEER in DIRS else None
+CAPS = board_caps.caps(BOARD_DIR) if BOARD_DIR else frozenset()
+PEER_CAPS = board_caps.caps(PEER_DIR) if PEER_DIR else frozenset()
+FACTS = board_caps.facts(BOARD_DIR) if BOARD_DIR else {}
+
+
+def needs(*names):
+    """The check runs where the board's set holds every name."""
+    return pytest.mark.needs(*names)
+
+
+def peer_needs(*names):
+    """A pair check runs where the peer's set holds every name too."""
+    return pytest.mark.peer_needs(*names)
+
+
+def check(name):
+    """The check is the generic one a `[[hardware.resource]]` row names
+    (`check = "<name>"`): it runs on every board with such a row."""
+    return pytest.mark.check(name)
+
+
+def xfail_on(*boards, reason):
+    """A check that fails on `boards`, which never ran it before: a strict
+    xfail there, `reason` naming its issue. It passes there the day the
+    failure is fixed, and then the strict xfail fails, which is the cue to
+    drop the board from the list."""
+    return pytest.mark.xfail_on(*boards, reason=reason)
+
+
+def has(name):
+    return name in CAPS
+
+
+def fact(check_name, name, default=None):
+    """A fact the board's row gives its check (`check_<name>` beside
+    `check = "<check_name>"`)."""
+    return FACTS.get(check_name, {}).get(name, default)
+
+
+def floor(name, default=None):
+    """The board's number `name` from `floors/<id>.py`, or `default` where
+    the board has none."""
+    if not BOARD:
+        return default
+    try:
+        mod = importlib.import_module("glass.floors." + BOARD)
+    except ModuleNotFoundError:
+        return default
+    return getattr(mod, name, default)

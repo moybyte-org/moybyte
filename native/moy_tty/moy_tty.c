@@ -965,6 +965,16 @@ int moy_tty_open(int via, const char *cmd, int pty, int cols, int rows, void (*s
     }
     moy_tty_state_t *t = moy_tty_state();
     moy_tty_t *old = __atomic_load_n(&t->face, __ATOMIC_ACQUIRE);
+    // A face its own transport has reaped has exited and is closing its end
+    // of the pair (finish: the drain waits for the transport's close), so a
+    // reopen at once (a Terminal asked again on `exit`) waits for that,
+    // rather than finding the face still there and starting none.
+    for (int ms = 0; old != NULL && old->via == via && old->reaped
+                     && !__atomic_load_n(&old->done, __ATOMIC_ACQUIRE)
+                     && ms < DRAIN_MS + 1000;
+         ms += 10) {
+        moy_tty_nap(10);
+    }
     if (old != NULL) {
         // a face whose end its own transport has not yet taken is still its
         if (!__atomic_load_n(&old->done, __ATOMIC_ACQUIRE) || (old->via == via && !old->reaped)) {

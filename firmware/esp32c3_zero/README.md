@@ -31,8 +31,20 @@ chip changes.
   for good is made at the host's start, the heap collects every `GC_STEP`
   bytes, and a request gives back what its session cached.
   `tests/test_zero_heap.py` holds them on a host, with the board's own start
-  and loop in the free heap this board has, and the suite's soak reads both
-  heaps on the board after every round. A sync batch is the largest of the C's room: the
+  and loop in the free heap this board has, and the on-glass suite reads both
+  heaps on the board after every test (its heap trace). The C side's heap
+  keeps the first rule too: what is made at its first use and kept
+  is taken at the start (the crypto engines' locks and ESP-NOW's,
+  `native/moy_net/moy_wifi.c`, which also makes the fetch client's table
+  and the updater's state, `moy_ota_reserve`; the console's,
+  `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
+  the VM's task, `moy_kernel_reserve`),
+  lwIP's TCP control blocks are slots of the image, in internal .bss here
+  (`tools/patch_lwip_pcb_pool.py`, which every board takes), the station sends no aggregates, whose
+  block-ack records the driver makes again after every rejoin
+  (`sdkconfig.board`), and an SSH
+  sign-in beside a session runs on the pair of globals the server made at
+  its start (`native/moy_ssh/moy_ssh.c`, THE TAKEOVER'S PAIR). A sync batch is the largest of the C's room: the
   webhost reads an upload longer than its kept head into a buffer of its
   own, up to `MOY_HTTP_REQ_MAX`, and gives it back when the request ends
   (`native/moy_net/moy_webhost.c`, `HEAD_CAP`), so the room is there between
@@ -126,8 +138,9 @@ chip changes.
   sizes before anything is fetched. Those fetches are https, and its image
   carries a CA bundle of its own (`boards/MOYBYTE_C3_ZERO/ca_roots.pem`)
   where the XIAO takes ESP-IDF's common one: the roots the hosts it fetches
-  from chain to (the release's index and assets on GitHub, moybyte-org/carts
-  on GitHub Pages, the site's mirror), with a backup per CA family. An https
+  from chain to (os.moybyte.com, behind Cloudflare: the release's index and
+  files, Get Carts' shelf and the site's mirror; GitHub, where a carts
+  repository's releases are), with a backup per CA family. An https
   host outside those families fails its handshake; its root goes in that
   file. A handshake needs one block for the 16 KB record a server may send
   whole, beside the page's live socket and the WiFi driver's receive
@@ -228,7 +241,8 @@ the browser console its image names is that tree's own (`firmware/web_runner/`),
 which its loader fetches from that tree's `firmware/web_runner/serve.py` on
 this machine's LAN address (`tools/gen_web_blob.py`, THE MIRRORS): run it
 while a browser opens the board. `tools/board.py pass c3_zero` builds,
-flashes and runs both Zeros' suite, `tests/test_zero_on_glass.py`, which
-serves that pack and boots the console in headless Chrome. The
+flashes and runs the on-glass suite (`tests/glass`, its Zero checks in
+`tests/glass/test_web.py`), serving that pack for the pass (the suite
+serves it when run alone) and booting the console in headless Chrome. The
 build fails when the image outgrows the factory slot (the #168 guard reads the
 slot from this board's CSV). A flash that changes the table formats the store.

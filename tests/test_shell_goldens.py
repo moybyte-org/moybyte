@@ -41,8 +41,8 @@ keeps the matrix a clean product instead of a pile of special cases.
   guition_480x320_fs1_dark the Guition tier (#202): a fullscreen board whose
                            system canvas is NOT the game canvas. Zero host
                            coverage before this file; asserted only in
-                           `tests/test_guition_on_glass.py`, which skips
-                           without the board.
+                           the on-glass suite, which runs only
+                           with the board.
   guition_tapfloor_dark    the SAME Guition tier with its panel DIAGONAL
                            declared (3.5"), which is how a board opts in to
                            the #203 tap-target floor. One axis from the row

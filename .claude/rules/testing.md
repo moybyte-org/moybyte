@@ -26,8 +26,9 @@ paths:
 - **The hosted console has a CI net, and its skips have TEETH.**
   The `tests/test_web_*_e2e.py` suites (sync, persist, p8, update, store, wasm) are
   the only checks that drive the wasm head in real headless Chrome; all are
-  gated on `MOYBYTE_WEB_E2E` and are run by `.github/workflows/web-e2e.yml` (path-filtered,
-  sharing firmware-build.yml's wasm cache). Prerequisites resolve through
+  gated on `MOYBYTE_WEB_E2E` and are run by `.github/workflows/web-e2e.yml` (on
+  master's push and a fork PR, path-filtered; every night on dev
+  (`nightly.yml`), a test signal; on demand; sharing firmware-build.yml's wasm cache). Prerequisites resolve through
   `tests/web_e2e.py`, which warns and skips on a bench but FAILS under
   `CI`/`MOYBYTE_REQUIRE_WEB_E2E` — same doctrine as `MOYBYTE_REQUIRE_UNIX_MP`.
   A skip is the right answer to a missing emsdk build on a laptop and the wrong
@@ -72,24 +73,29 @@ paths:
   line state at open is per board and opposite (`.claude/rules/boards.md`), and
   the `on-glass` skill has the procedures.
 
-- **On-glass testing — every console board has a suite** (#156), gated on its
-  own variable and sharing one session in file order, leaving the board where
-  it found it: `tests/test_p4_on_glass.py` (`MOYBYTE_P4_PORT`),
-  `tests/test_tdeck_on_glass.py` (`MOYBYTE_TDECK_PORT`),
-  `tests/test_guition_on_glass.py` (`MOYBYTE_GUITION_PORT`),
-  `tests/test_guition_p4_on_glass.py` (`MOYBYTE_GUITION_P4_PORT`),
-  `tests/test_elecrow_p4_on_glass.py` (`MOYBYTE_ELECROW_P4_PORT`), over
-  `P4Board` and the shared `tests/on_glass.py` fixture, which RESETS the
-  Waveshare and Elecrow P4s (external UART bridges) and ATTACHES to the others
-  as they are. `tools/board.py pass`
-  builds, flashes and runs them in one command, and finds each board's suite
-  and variable in these files (`on_glass.gate(...)` and the board dir its
-  session opens); `tests/test_board_pass.py` pins one suite per console board
-  and the two Zeros' one (`tests/test_zero_on_glass.py`, parametrised by
-  board, `MOYBYTE_XIAO_ZERO_PORT` and `MOYBYTE_C3_ZERO_PORT`: Improv over
-  the cable, the browser console, the live socket, Get Carts' installs and
-  the heap after each, a match against a T-Deck, Moy Mesh over LoRa with a
-  T-Deck, the numbers as a perf record), which a pass takes by name.
+- **On-glass testing is ONE suite, `tests/glass`, for every board**
+  (`docs/testing_2026-12.md` §4). It runs on the board `MOYBYTE_GLASS_BOARD`
+  names (its `[board] ota` id) at `MOYBYTE_GLASS_PORT`, sharing one session
+  in the conftest's module ORDER, leaving the board where it found it; a host
+  run names none and does not collect it (`tests/conftest.py`). A check says
+  what it needs (`@glass.needs("wasm")`, `@glass.check("touch")`), and the
+  board's capability set (`tools/board_caps.py`, read from its board.toml)
+  decides: an unmet name SKIPS with "board.toml declares no `x`", so a typo
+  fails `tests/test_board_caps.py` instead of skipping everywhere. A
+  board's own hardware is `tests/glass/boards/test_<id>.py`, its numbers
+  `tests/glass/floors/<id>.py`, and every check is mapped in
+  `tests/glass_map.json` (`tests/test_glass_map.py` fails a `glass:` target
+  whose needs the board lacks). The session (`on_glass.session`, over
+  `P4Board`) RESETS the Waveshare and Elecrow P4s (external UART bridges)
+  and ATTACHES to the others as they are. `tools/board.py pass` runs the
+  suite on every board at once, the Zeros too (their checks are
+  `tests/glass/test_web.py`: Improv over the cable, the browser console, the
+  live socket, Get Carts' installs and the heap after each, the numbers as a
+  perf record), then the pair stage (`tests/glass/test_pair.py`: a Zero's
+  page plays a match against a T-Deck, and Moy Mesh over LoRa with it).
+  - **A check new to a board that fails there lands as a strict xfail**
+    (`@glass.xfail_on("cores3", reason="#N: ...")`), naming its issue: never a
+    skip, which would hide the day it starts to pass.
   - **A gesture test that fails on a board you have been driving is a DIRTY
     DESK before it is a regression.** The suites assume the launcher they were
     written against; a leftover menu or a scrolled shelf makes a fling land on
@@ -107,18 +113,17 @@ paths:
     (`tools/prof_sample.py` does it in a `finally`), and so does anything
     driven by hand. Give a reboot its whole boot before attaching — a suite
     started early errors every test with "did not answer `state`".
-  - **A check every board can make belongs in `on_glass.py`, and then EVERY
-    board makes it.** The suites keep their own `def test_*` so a failure names
-    its board, but the body is shared, and which boards call it is coverage,
-    not taste. Audited 2026-09-09: the draw gates, the web console, the
-    Lua-tier cart run, the `py` probe, the diag toggle, the heap report and the
-    display underruns were each pinned on ONE board and silently unpinned on
-    the others. A tier difference is an ARGUMENT to the shared body, never a
-    second copy: `cart_runs_and_exits(door=…)` names the door a tier leaves by
-    (the fullscreen boards pin the kid-facing `cart_quit` flag; the desk boards
-    pin `ws.spine.exit()`, because a run started from a desk window does not
-    pop through the flag), and `draw_gates_are_installed(windowed=…)` adds the
-    window-buffer half only where windows exist.
+  - **A check every board can make is written once, and then EVERY board
+    makes it.** Which boards run it is the capability set's, never a roster:
+    audited 2026-09-09, the draw gates, the web console, the Lua-tier cart
+    run, the `py` probe, the diag toggle, the heap report and the display
+    underruns were each pinned on ONE board and silently unpinned on the
+    others. A tier difference is read from the set inside the one check,
+    never a second copy: a cart run leaves by the door its tier has (the
+    fullscreen boards pin the kid-facing `cart_quit` flag; the desk boards pin
+    `ws.spine.exit()`, because a run started from a desk window does not pop
+    through the flag), and the draw gates' window-buffer half runs only where
+    the set says `windowed`.
   - **The dev channel is ONE class** (`runtime/boot/dev_channel.py`) with one
     vocabulary, and `DevChannel.run` is the list of record: every word the
     boards answer to is a branch in it, from `state`/`tap`/`swipe` through the

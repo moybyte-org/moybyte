@@ -216,8 +216,8 @@ headroom_floor_kib = 0
 
 [serial]
 # Read by tools/push_cart.py. THE LINE STATE AT OPEN IS BOARD-SPECIFIC AND
-# LOAD-BEARING -- the same facts tests/test_p4_on_glass.py and
-# tests/test_tdeck_on_glass.py encode by hand, as data instead.
+# LOAD-BEARING -- the facts the on-glass suites once typed by hand, as data
+# instead (tests/test_board_toml.py holds the suite to reading them).
 #
 # The CH343 is an EXTERNAL USB-UART with the esptool auto-reset circuit on
 # DTR/RTS. The REST state is both LOW, so a reset is explicit (an RTS pulse)
@@ -290,48 +290,60 @@ unused = []
 
 [[hardware.resource]]
 name = "i2c0"
+check = "touch"
 class = "os"
 pins = {sda = 7, scl = 8}
 why = "the GT911 touch, the ES8311 and the ES7210 share it; the kernel's I2C master is its only driver"
 
 [[hardware.resource]]
 name = "speaker"
+check = "none"
+check_why = "the ES8311's mix: this desk keeps it at volume 0, and no check reads the codec back"
 class = "os"
 pins = {mclk = 13, bck = 12, ws = 10, dout = 9, pa = 53}
 why = "the ES8311 codec and its amp, which the console's mix plays through"
 
 [[hardware.resource]]
 name = "panel"
+check = "panel"
+check_canvas = [1024, 600]
 class = "os"
 pins = {lcd_rst = 33}
 why = "the EK79007's reset; its DSI lanes are dedicated pads"
 
 [[hardware.resource]]
 name = "sdmmc0"
+check = "card"
 class = "os"
 pins = {clk = 43, cmd = 44, d0 = 39, d1 = 40, d2 = 41, d3 = 42}
 why = "the TF card, the cart store, brought up once and never torn down"
 
 [[hardware.resource]]
 name = "uart0"
+check = "none"
+check_why = "the console's own line: every test of the suite talks over it"
 class = "os"
 pins = {tx = 37, rx = 38}
 why = "the CH343 the console, its dev channel and the flasher are reached through; both are strapping pins"
 
 [[hardware.resource]]
 name = "boot"
+check = "none"
+check_why = "the recovery button: no fixture presses it"
 class = "os"
 pins = {button = 35}
 why = "the BOOT button, the kernel's recovery button and a strapping pin"
 
 [[hardware.resource]]
 name = "backlight"
+check = "backlight"
 class = "class"
 api = "brightness"
 pins = {bl = 32}
 
 [[hardware.resource]]
 name = "mic"
+check = "mic"
 class = "class"
 api = "mic"
 bus = "i2c0"
@@ -339,35 +351,43 @@ pins = {din = 11}
 
 [[hardware.resource]]
 name = "c6"
+check = "radio"
 class = "class"
 api = ["http", "ble"]
 pins = {clk = 18, cmd = 19, d0 = 14, d1 = 15, d2 = 16, d3 = 17, reset = 54}
 
 [[hardware.resource]]
 name = "camera"
+check = "none"
+check_why = "no camera is fitted on the bench"
 class = "class"
 api = "camera"
 pins = []
 
 [[hardware.resource]]
 name = "usb_host"
+check = "none"
+check_why = "no device sits on the USB host port on the bench"
 class = "class"
 api = "usb"
 pins = []
 
 [[hardware.resource]]
 name = "gpio"
+check = "lease"
 class = "lease"
 pins = [0, 1, 2, 3, 4, 5, 6, 20, 21, 22, 23, 28, 29, 30, 31, 45, 46, 47, 48, 49, 50, 51, 52]
 
 [[hardware.resource]]
 name = "uart1"
+check = "lease"
 class = "lease"
 bus = "gpio"
 pins = {tx = 47, rx = 48}
 
 [[hardware.resource]]
 name = "spi2"
+check = "lease"
 class = "lease"
 bus = "gpio"
 pins = {sck = 49, mosi = 50, miso = 51}

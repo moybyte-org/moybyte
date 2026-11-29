@@ -1,0 +1,12 @@
+# os.moybyte.com, the Cloudflare Pages project: the site tools/site_local.sh
+# assembles into _site, and functions/, whose releases/ route serves the
+# firmware releases out of the R2 bucket bound here as RELEASES
+# (tools/release_store.py writes it). `wrangler pages dev` and
+# `wrangler pages deploy` (tools/site_deploy_cf.sh) both read this file.
+name = "moybyte-os"
+pages_build_output_dir = "_site"
+compatibility_date = "2026-11-01"
+
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "moybyte-releases"

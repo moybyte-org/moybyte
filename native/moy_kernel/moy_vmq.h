@@ -66,6 +66,10 @@ int moy_vmq_post(uint32_t pid, const char *name, const char *args, size_t n, uin
 int moy_vmq_result(uint32_t ticket, char **ans, size_t *n);
 // What process `pid` left waiting, dropped (its end).
 void moy_vmq_drop(uint32_t pid);
+// Whether process `pid` has a call posted and not answered yet. A process
+// waiting on its call takes none of its events until the answer
+// (moy_evq_wait).
+bool moy_vmq_waiting(uint32_t pid);
 
 // The VM's task: the hops posted run, in order. How many calls wait for an
 // answer.

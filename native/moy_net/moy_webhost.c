@@ -1854,6 +1854,7 @@ static int upgrade(out_t *o, const moy_http_req_t *r, const char *key, size_t kn
 }
 
 static int signin_take(int fd, uint32_t peer);
+static int signin_hand(int fd, uint32_t peer, const moy_wa_seal_t *seal);
 
 // GET /term and GET /live. 1 when the socket was handed on (to its bridge,
 // or to its sign-in: the caller neither answers nor closes it), 0 when the
@@ -1923,6 +1924,9 @@ static int stream(out_t *o, const moy_http_req_t *r, int which) {
         took = moy_web_term(o->fd, cols, rows, o->seal) == 0;
     } else {
         took = moy_web_live(o->fd, o->seal, NULL, 0) == 0;
+        if (!took && o->seal != NULL && signin_hand(o->fd, W->peer, o->seal) == 0) {
+            return 1;               // the bridge takes it once its last socket ends
+        }
     }
     if (took) {
         if (!signin) {
@@ -2173,6 +2177,27 @@ static void signin_drop(int i, int code, const char *why) {
     moy_ws_close(W->si[i].fd, code, why);
     moy_http_close(W->si[i].fd);
     signin_free(i);
+}
+
+// A sealed upgrade the bridge cannot take yet (its last socket is still
+// ending: a page that reconnects at once, or one that took another page's
+// session) waits in a free place as a signed-in socket does, SIGNIN_HAND_MS
+// at most, rather than being told busy and signing in again.
+static int signin_hand(int fd, uint32_t peer, const moy_wa_seal_t *seal) {
+    for (int i = 0; i < SIGNINS; i++) {
+        signin_t *s = &W->si[i];
+        if (s->fd < 0) {
+            s->fd = fd;
+            s->peer = peer;
+            s->seal = *seal;
+            s->n = 0;
+            s->in = NULL;
+            s->state = SI_HANDING;
+            s->heard = s->at = moy_net_ms();
+            return 0;
+        }
+    }
+    return -1;
 }
 
 static int signin_take(int fd, uint32_t peer) {

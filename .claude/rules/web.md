@@ -112,6 +112,16 @@ nor those docs will warn you about:
   to a secure context**: Firefox's `getGamepads()` answers none over plain
   HTTP, so a board-served page may see no pad where the site (https) and
   localhost do.
+- **The page keeps the screen on as a board's idle ladder keeps its light**
+  (`page_core.html`, SCREEN WAKE LOCK): a screen wake lock from the user's
+  last input (a tap, a key, a pointer move, a pad press) until the blank
+  rung's seconds pass with none (`web_boot._blank_after`, the assets'
+  `blank`), a running cart included, since a board blanks over a game too;
+  asked for again when a hidden page shows and at the next tap after a
+  refusal. **A board's plain-http page holds no lock** (owner, 2026-11-27:
+  no silent-video fallback): `navigator.wakeLock` exists only in a secure
+  context (https, localhost), so a phone stays awake on the site and its
+  Home Screen app and not on a board's http page.
 - **The page keeps no bar of its own** (owner, 2026-11-25): what its top
   bar and the cards under the canvas did is the console's
   (`firmware/web_runner/page_link.py`, `Workstation.page`). The system menu
@@ -226,7 +236,12 @@ nor those docs will warn you about:
   theme VARIANT of a first run, handed to `console.wire_workstation_core(
   first_variant=)` -- the absent-row default of `load_system`, so a saved
   Settings choice always wins and booting on the scheme saves nothing; `?start=1`
-  skips the play button; `?edit=<cart>&tab=code` opens that cart in the Editor
+  skips the play button; `?demo=1` keeps a storage-less page's "This tab keeps
+  nothing" off the screen on arrival (`pzMode` in `page_tail.js`), leaving it to
+  Settings' Carts row (In this tab only), while a page that stops keeping later
+  still says so; `?handheld=1&size=WxH` is the full-screen tier on that glass,
+  the Guition S3's arrangement (`web_boot.boot`: 480x320 fills a 3:2 frame),
+  never the desk, where `?handheld=1` alone is the 320x240 console; `?edit=<cart>&tab=code` opens that cart in the Editor
   (`web_boot.start_edit`, without the First Steps badge) from whatever the
   browser's store holds, so a visitor's edits are kept, and on the desk as a
   window unless this browser left it full screen; `&play=1` presses its Play,
@@ -326,13 +341,17 @@ nor those docs will warn you about:
     is a `cart_index` job that gives the frame back; a Python loop waiting for
     `ready` is a hung tab. A body goes into a spool file in the VFS -- the
     page's memory -- and never through the 16 MB heap.
-  - **A page cannot read a release download or Debian's archive** (neither
-    sends a CORS header). It reads an asset's `mirror`, and an external
-    file's, on the carts repository's Pages site first (moybyte-org/carts'
-    scripts/make_index.py names them), and a firmware release's
-    `carts-<board>.json` where the Pages deploy mirrors it with the official
-    carts' files beside it (`tools/pack_store.py`), which is the release's
-    only when its signature verifies.
+  - **A page cannot read a GitHub release download or Debian's archive**
+    (neither sends a CORS header). It reads an asset's `mirror`, and an
+    external file's, beside its carts repository's index first
+    (moybyte-org/carts' scripts/make_index.py names them; that shelf is
+    served at os.moybyte.com/carts/, copied in by `tools/site_local.sh`),
+    and a firmware release's `carts-<board>.json` where the site keeps it
+    with the official carts' files beside it (`tools/pack_store.py`), which
+    is the release's only when its signature verifies. The firmware release
+    itself (os.moybyte.com/releases/, `.claude/rules/ota.md`) sends CORS
+    and answers ranges, so the copy is a static one of what a page could
+    read there.
   - **The site's player lists its channel's release** (owner, 2026-11-25):
     its `indexes.json` (site/build.py) names the mirrored P4 index of
     firmware-latest on `/` and of firmware-beta on `/dev/` as `own`, and the

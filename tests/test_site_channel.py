@@ -8,10 +8,12 @@ without a player rather than with one that writes the stable site's carts.
 """
 
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 
 import pytest
@@ -161,3 +163,44 @@ def test_the_built_page_carries_the_line_too():
     reformatted the line would ship a dev site with no player."""
     html = open(os.path.join(RUNNER, "dist", "index.html"), encoding="utf-8").read()
     assert html.count(build.CHANNEL_LINE) == 1
+
+
+def test_the_dev_site_names_the_stable_site_s_images(tmp_path, monkeypatch):
+    """--share-firmware: the dev site under the stable one carries no image of
+    its own. One the stable site holds byte for byte is named there, one it
+    lacks (a board only dev's BOARDS has) is written there, and one it holds
+    with other bytes (a release read at another moment) stays the dev site's."""
+    monkeypatch.setattr(build, "PLAYER_SRC", _player(str(tmp_path)))
+    src = _firmware(str(tmp_path))
+    site = str(tmp_path / "_site")
+    monkeypatch.setattr(sys, "argv", ["build.py", "--out", site, "--no-stills",
+                                      "--firmware", src])
+    build.main()
+    tdeck, p4 = (os.path.join(site, "firmware", "beta", b) for b in ("tdeck", "p4"))
+    shutil.rmtree(tdeck)
+    stale = os.path.join(p4, min(n for n in os.listdir(p4) if not n.endswith(".gz")))
+    with open(stale, "ab") as f:
+        f.write(b"another moment")
+    dev = os.path.join(site, "dev")
+    monkeypatch.setattr(sys, "argv", ["build.py", "--out", dev, "--no-stills", "--channel", "dev",
+                                      "--firmware", src, "--share-firmware", site])
+    build.main()
+    records = [b for board in json.load(open(os.path.join(dev, "firmware", "manifest.json")))["boards"]
+               for b in board["builds"]]
+    assert records
+    for b in records:
+        for url in (b["url"], b["gz"]):
+            path = os.path.normpath(os.path.join(dev, url))
+            assert os.path.isfile(path), url
+        with open(os.path.normpath(os.path.join(dev, b["url"])), "rb") as f:
+            assert hashlib.sha256(f.read()).hexdigest() == b["sha256"]
+        mine = b["id"] == "p4" and b["variant"] == "beta" and b["file"] == os.path.basename(stale)
+        assert b["url"].startswith("firmware/" if mine else "../firmware/"), b["url"]
+    assert os.listdir(tdeck)
+    kept = [os.path.relpath(os.path.join(d, n), dev) for d, _, ns in os.walk(os.path.join(dev, "firmware"))
+            for n in ns]
+    stale_rel = os.path.relpath(stale, site)
+    assert sorted(kept) == sorted([os.path.join("firmware", "manifest.json"), stale_rel,
+                                   stale_rel + ".gz"])
+    page = open(os.path.join(dev, "index.html"), encoding="utf-8").read()
+    assert 'href="../firmware/beta/tdeck/' in page

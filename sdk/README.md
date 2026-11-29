@@ -210,10 +210,10 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
   building the same bytes). `system_carts/moybyte.sakura_c.moy` is one.
   **Decision (owner, 2026-11-19): each board's firmware build, which has its
   chip's toolchain, builds the native modules for its chip**
-  (`web_pack.py modules`, `board_modules`), unsigned; the publish job builds
-  main.wasm, collects the modules from the run's artifacts, signs them and
-  puts them in the one published cart, so no job needs two chips'
-  toolchains. A chip whose boards built no module this run has none in the
+  (`web_pack.py modules`, `board_modules`), unsigned; the publish
+  (`tools/publish_firmware_release.py`) builds main.wasm, collects the
+  modules from the boards' artifacts, signs them and puts them in the one
+  published cart, so no build needs two chips' toolchains. A chip whose boards built no module this run has none in the
   cart, and its consoles run the wasm one.
 
 ## The C library

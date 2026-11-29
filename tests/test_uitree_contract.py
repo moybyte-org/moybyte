@@ -1,6 +1,6 @@
 """Both UI tree layers against one table: `native/moy_uitree/contract.json`
 (every error code, node kind and prop, `takes=` value, role, retired name, app
-field and verb of the UI API spec, revision 4).
+field and verb of the UI API, docs/app_api_v1.md §3).
 
 Each layer's facts (the codes its source raises, the kinds and props it
 accepts, its `takes=` values and roles) are compared with the table, and every
@@ -190,7 +190,7 @@ def _held(lang, facts):
     gone = sorted(set(known) - set(got))
     assert not new and not gone, (
         "the %s layer moved against the contract table.\nNew (fix the layer, or list it in "
-        "tests/uitree_contract/known.json with the spec's ruling):\n  %s\nGone (drop the line from known.json):\n  %s"
+        "tests/uitree_contract/known.json with why it holds):\n  %s\nGone (drop the line from known.json):\n  %s"
         % (lang, "\n  ".join(new) or "(none)", "\n  ".join(gone) or "(none)"))
 
 
@@ -208,8 +208,47 @@ def test_the_table_is_whole():
             assert p not in TABLE["retired"]["props"], (k, p)
     for k in TABLE["retired"]["kinds"]:
         assert k not in TABLE["kinds"]
-    # every entry is built: a name the spec only designs waits outside the table (it is add-only)
+    # every entry is built: a name only designed waits outside the table (it is add-only)
     assert '"designed"' not in json.dumps(TABLE)
+
+
+def retired_dead_ends(table):
+    """Each retired name whose replacement names what the table has not: a
+    `prop=` no kind it names has (an action's where it names an action; its
+    own kind's, else any, where it names none), a `takes="X"` that is no
+    `takes=` value, a kind "on a KIND" or "a KIND node" names that is none."""
+    kinds = table["kinds"]
+    node = set(table["common_props"]) | set(table["child_props"])
+    action = set(table["action_props"]) | set(table["hook_props"])
+    every = node | action | {p for d in kinds.values() for p in d["props"]}
+    out = []
+    for sec, names in table["retired"].items():
+        for name, why in names.items():
+            own = name.partition("@")[2]
+            named = [w for w in re.findall(r"\w+", why) if w in kinds]
+            scope = {p for k in named for p in kinds[k]["props"]} | node if named else set()
+            if "action" in why or own == "action":
+                scope |= action
+            if not scope:
+                scope = set(kinds[own]["props"]) | node if own in kinds else every
+            for p in re.findall(r"(\w+)=", why):
+                if p not in scope:
+                    out.append("%s %s: %s= is no prop there" % (sec, name, p))
+            for t in re.findall(r'takes="(\w+)"', why):
+                if t not in table["takes"]:
+                    out.append("%s %s: takes=%r is no takes= value" % (sec, name, t))
+            for k in re.findall(r"\bon an? (\w+)|\ban? (\w+) node\b", why):
+                k = "".join(k)
+                if k not in kinds:
+                    out.append("%s %s: %s is no kind" % (sec, name, k))
+    return out
+
+
+def test_a_retired_name_points_at_a_name_the_table_has():
+    assert retired_dead_ends(TABLE) == []
+    dead = json.loads(json.dumps(TABLE))
+    dead["retired"]["props"].update({"lit": "marked= (on a tool)", "below@scroll": "new="})
+    assert retired_dead_ends(dead) == ["props lit: tool is no kind", "props below@scroll: new= is no prop there"]
 
 
 def test_the_python_layer_holds_to_the_table():

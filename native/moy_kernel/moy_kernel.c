@@ -749,7 +749,15 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
     return true;
 }
 
+#include <time.h>
+
 static void moy_kernel_reserve(void) {
+    // newlib's struct tm for this task, which its gmtime makes at the first
+    // call and keeps while the task lives: mbedTLS's certificate check
+    // (platform_util.c) and Lua's os.date call it on this task, the first of
+    // them mid-session, in the middle of the free run a session's work left.
+    time_t epoch = 0;
+    (void)gmtime(&epoch);
     if (s_resume == NULL) {
         s_resume = kernel_psram(sizeof(resume_t));
     }
@@ -1274,10 +1282,28 @@ soft_reset_exit:
     goto soft_reset;
 }
 
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag_vfs.h"
+#endif
+
+// The C side's console locks, made with the boot's own blocks. ESP-IDF makes
+// each at its first use and keeps it, which was the first printf of whichever
+// task wrote first (the SSH server's, mid-session on the C3, in the middle of
+// the free run a session's work had left). The call sets the functions the
+// console already has.
+static void moy_kernel_console_locks(void) {
+    #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+    usb_serial_jtag_vfs_use_nonblocking();
+    #endif
+}
+
 void app_main(void) {
     // Hook for a board to run code at start up.
     // This defaults to initialising NVS and detecting the flash size.
     MICROPY_BOARD_STARTUP();
+
+    // MOY: the C side's console locks, made with the boot's own blocks.
+    moy_kernel_console_locks();
 
     // MOY: the OS log's ring, before the intake writes the crash into it and
     // before the VM's first heap area (moy_log.h).

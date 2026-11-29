@@ -652,6 +652,17 @@ moybyte_patch_gc_split_reserve() {
   fi
 }
 
+# lwIP's TCP control blocks as MEMP_NUM_TCP_PCB fixed slots, served through
+# the port's memp wrap (ports/esp32/lwip_patch.c), instead of heap blocks
+# made at each connection's SYN wherever the heap then stands.
+# tools/patch_lwip_pcb_pool.py is the patch, why, and where the slots live
+# (one PSRAM block made at the start where lwIP's blocks are PSRAM's,
+# internal .bss elsewhere); all-or-nothing, idempotent. Every board takes it.
+moybyte_patch_lwip_pcb_pool() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_lwip_pcb_pool.py" "${MPY_DIR}" || exit 1
+}
+
 # The ESP32-P4 SILICON patch, one-shot marker-guarded like the rest -- shared
 # by every P4 board since 2026-09-06 (it was the Waveshare's own `patches/`
 # until the Guition P4 became its second consumer):

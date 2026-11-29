@@ -113,7 +113,7 @@ and the wasm has none. On a board the set is a static library of its own
 (`moy_libm`), because a usermod's sources are compiled by a target no source
 property reaches. `tests/test_web_lockstep_floats.py` holds the R32 build and
 the wasm to one answer, bit for bit, over every function and each one's
-domain and over Lua numerals that a double's rounding reads wrong, and the Zeros' suite (`tests/test_zero_on_glass.py`) holds a T-Deck's
+domain and over Lua numerals that a double's rounding reads wrong, and every console's suite (`tests/glass/test_carts.py`) holds its
 `atan2` to the wasm's.
 
 ## Decisions

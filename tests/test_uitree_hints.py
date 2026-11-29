@@ -1,4 +1,4 @@
-"""`ui.hints`: a model's rows as keycap hints along a row (§7.2), no stop; a
+"""`ui.hints`: a model's rows as keycap hints along a row, no stop; a
 press on one fires on= with its row; the rows tail= holds stand at the row's
 end, and where the rest run into them the rows drop= holds go first."""
 

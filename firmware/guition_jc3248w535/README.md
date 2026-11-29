@@ -249,7 +249,7 @@ lead, not a finding (`docs/perf_native_gap_v1.md` §6).
     serial after ~5s instead of reading as "nobody is touching the screen".
   * touch mapping CALIBRATED on glass (SWAP_XY + FLIP_X, rot 0): taps land
     under the finger, corners included.
-  * `tests/test_guition_on_glass.py` re-passed **10/10** on the landscape
+  * the board's on-glass suite re-passed **10/10** on the landscape
     console (viewport seam now `(80, 40, 1)`).
   * **kinetic-scroll hiccup, measured and named** (open perf item, #202/#66
     style): a fling feels like start-stop-continue because the first
@@ -288,7 +288,7 @@ lead, not a finding (`docs/perf_native_gap_v1.md` §6).
     (see above).
   * stage 6: boots to the desktop with the seed carts on the first boot, OTA
     confirm fired (`marked app valid (slot ota_0)`), and
-    **`tests/test_guition_on_glass.py` passed** -- state shape, the
+    **the board's on-glass suite passed** -- state shape, the
     320x480-system/320x240-game viewport seam `(0, 120, 1)`, swipes through
     the real pointer feed, a Python cart (Star Catcher) and a Lua cart (Sakura
     Lua via moycore) both run and exit, idle blank + wake, mem. Per-cart fps

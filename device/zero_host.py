@@ -1411,7 +1411,7 @@ def pump():
     the REPL (which is how provision.sh and mpremote get the board back),
     and `pump()` there takes the loop up again on the heap as it stood,
     which is how the on-glass suite reads a serving board's heap between
-    two rounds (tests/test_zero_on_glass.py's `look`)."""
+    two rounds (tests/glass/test_web.py's `look`)."""
     turn = _TURN[0]
     while turn is not None:
         turn()

@@ -341,6 +341,7 @@ static int driver(void) {
     esp_err_t e;
     if (s_netif == NULL) {
         crypto_locks();
+        moy_ota_reserve();
         e = esp_netif_init();
         if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
             return e;
@@ -414,6 +415,9 @@ int moy_wifi_on(void) {
     if (e == ESP_OK) {
         s_st.on = 1;
         esp_wifi_set_ps(ps_mode());
+        #if defined(MOY_NET_LINK) && MOY_NET_LINK && !defined(MOY_HAS_PSRAM)
+        moy_link_prime();
+        #endif
         // A driver that was never asked for less is at its own maximum, and
         // full power asks it for nothing; after a lower ask its power is
         // not known across a stop, and the next attempt sets it.

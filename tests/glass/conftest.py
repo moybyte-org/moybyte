@@ -1,0 +1,182 @@
+"""The one suite's session: the board it runs on, what that board's set
+admits, the order the modules take the board in (tests/glass/__init__.py).
+
+The modules share one board in ORDER: the boot's own lines first, while the
+desk is as it booted (the engine's idle cost is read there), the compiled
+tier before anything brings a radio up (its guards need an internal heap
+the radios have not spent), the radios and the OTA checks after, the VM's
+stops and resets late, and the perf line last. Inside a module, file order.
+"""
+
+import contextlib
+
+import pytest
+
+import board_session   # tools/, on the path on_glass puts it on
+import glass
+import on_glass
+
+ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
+         "services", "store", "web", "radio", "ota", "boards", "memory",
+         "perf", "pair")
+
+
+def _area(item):
+    path = item.path
+    if path.parent.name == "boards":
+        return "boards"
+    return path.stem[len("test_"):]
+
+
+def pytest_configure(config):
+    for line in ("needs(*names): the capabilities the check needs (tools/board_caps.py)",
+                 "peer_needs(*names): what a pair check needs of the peer board",
+                 "check(name): the generic check a [[hardware.resource]] row names",
+                 "xfail_on(*boards, reason): a strict xfail on boards new to the check"):
+        config.addinivalue_line("markers", line)
+
+
+def pytest_ignore_collect(collection_path, config):
+    """A board's own module only for that board; the pair module only in the
+    pair stage (a peer named)."""
+    p = collection_path
+    if p.suffix != ".py" or not p.name.startswith("test_"):
+        return None
+    if p.parent.name == "boards" and p.parent.parent.name == "glass":
+        return p.stem != "test_" + str(glass.BOARD)
+    if p.name == "test_pair.py" and p.parent.name == "glass":
+        return not glass.PEER
+    return None
+
+
+def pytest_sessionstart(session):
+    """The suite holds its board, and its peer, for the whole run
+    (tools/board_session.py): another session's command between two of
+    its checks would meet a store and an image this one did not leave."""
+    if not glass.BOARD_DIR or session.config.option.collectonly:
+        return
+    held = contextlib.ExitStack()
+    try:
+        for name in filter(None, (glass.BOARD, glass.PEER)):
+            held.enter_context(board_session.take(
+                name, "pytest tests/glass on %s" % glass.BOARD))
+    except board_session.BoardSessionHeld as exc:
+        held.close()
+        pytest.exit(str(exc), returncode=3)
+    session.config._glass_sessions = held
+
+
+def pytest_sessionfinish(session):
+    held = getattr(session.config, "_glass_sessions", None)
+    if held is not None:
+        held.close()
+
+
+def _unmet(item, marker, caps):
+    out = []
+    for m in item.iter_markers(marker):
+        out += [n for n in m.args if n not in caps]
+    return out
+
+
+def pytest_collection_modifyitems(config, items):
+    if not glass.BOARD_DIR:
+        skip = pytest.mark.skip(
+            reason="MOYBYTE_GLASS_BOARD names no board (%r): the [board] ota id "
+                   "of the board this suite runs on" % glass.BOARD)
+        for item in items:
+            item.add_marker(skip)
+        return
+    for item in items:
+        unmet = _unmet(item, "needs", glass.CAPS)
+        unmet += ["check:" + m.args[0] for m in item.iter_markers("check")
+                  if "check:" + m.args[0] not in glass.CAPS]
+        if unmet:
+            item.add_marker(pytest.mark.skip(
+                reason="%s's board.toml declares no %s"
+                       % (glass.BOARD, ", ".join("`%s`" % n for n in unmet))))
+            continue
+        if list(item.iter_markers("peer_needs")):
+            if not glass.PEER_DIR:
+                item.add_marker(pytest.mark.skip(reason="no peer board (MOYBYTE_GLASS_PEER)"))
+                continue
+            unmet = _unmet(item, "peer_needs", glass.PEER_CAPS)
+            if unmet:
+                item.add_marker(pytest.mark.skip(
+                    reason="the peer %s's board.toml declares no %s"
+                           % (glass.PEER, ", ".join("`%s`" % n for n in unmet))))
+                continue
+        for m in item.iter_markers("xfail_on"):
+            if glass.BOARD in m.args:
+                item.add_marker(pytest.mark.xfail(strict=True, reason=m.kwargs["reason"]))
+    rank = {a: i for i, a in enumerate(ORDER)}
+    items.sort(key=lambda it: rank.get(_area(it), len(ORDER)))
+
+
+# -- the console board ----------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def caps():
+    return glass.CAPS
+
+
+@pytest.fixture(scope="session")
+def board():
+    """The console board, held open for the suite (`on_glass.session`). A
+    P4 runs it under PERF DIAG; a resettable one is left freshly booted on
+    its desk, an attach-only one with the diag off."""
+    p4 = glass.has("esp32p4")
+    with on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR) as b:
+        if p4:
+            b.cmd("diag 1")
+        yield b
+        if p4 and glass.has("resettable"):
+            b.ser.write(b"\r\x03")
+            b.drain(0.5)
+            b.ser.write(b"\x04")
+            b.drain(1.0)
+        elif p4:
+            b.cmd("diag 0")
+
+
+STORE_ROOM = glass.floor("STORE_ROOM_BLOCKS")
+
+
+def _push_scope(fixture_name, config):
+    """A board whose store is small gives it back between checks
+    (`store_room`), so what a check pushes is pushed again by the next one
+    that reads it: those fixtures are the test's there, the session's
+    elsewhere."""
+    return "function" if STORE_ROOM else "session"
+
+
+@pytest.fixture(autouse=True)
+def store_room(request):
+    if STORE_ROOM and "board" in request.fixturenames:
+        on_glass.store_room(request.getfixturevalue("board"), STORE_ROOM)
+
+
+@pytest.fixture(scope=_push_scope)
+def wasm(board):
+    return on_glass.wasm_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
+def wasm_carts(board):
+    return on_glass.wasm_carts_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
+def stuck_carts(board):
+    on_glass.stuck_carts_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
+def tree_form(board):
+    on_glass.tree_form_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
+def lanes_carts(board):
+    on_glass.lanes_carts_push(board, glass.BOARD_DIR)

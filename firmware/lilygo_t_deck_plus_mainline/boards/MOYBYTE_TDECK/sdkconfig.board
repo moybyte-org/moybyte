@@ -309,7 +309,7 @@ CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 # because enabling it also selects GDMA_CTRL_FUNC_IN_IRAM. Checked against the
 # hazard the WiFi block below is careful about: with WLAN active the board
 # still has 79KB internal free / 38KB largest block, scan() answers, and
-# tests/test_tdeck_on_glass.py is 15/15.
+# the board's on-glass suite was 15/15.
 #
 # This is NOT the ~32KB WiFi IRAM block declined above -- it is a quarter of
 # that for a measured win, so that decline's reasoning does not reach it.

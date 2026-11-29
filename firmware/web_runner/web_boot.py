@@ -61,6 +61,7 @@ import page_link
 import web_canvas
 import web_input
 import web_vfs
+from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump
 
@@ -279,7 +280,9 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     both are now the SAME arrangement their hardware twin uses:
       windowed=False -- the HANDHELD tier, i.e. the T-Deck's: ONE canvas, the
         system canvas IS the game canvas at 320x240, so composite_game is a
-        no-op and the cart owns every pixel.
+        no-op and the cart owns every pixel. Any other `width` x `height` is
+        the Guition S3's: the full-screen tier on a glass of that size, with
+        the 320x240 game canvas composited into it.
       windowed=True  -- the DESKTOP tier (#73/#105), i.e. the P4's: a big system
         canvas for the desk and its app windows, plus a separate 320x240 game
         canvas that `blit_game` composites into a window (integer-scaled through
@@ -313,12 +316,11 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     if _S.get("store_mode") == "board" and "system" in (_S.get("seeded") or ()):
         _rebase_system(carts_root)
     carts = moy_catalogue.catalogue(carts_root)
-    if windowed:
-        # The system canvas is never smaller than the 320x240 game canvas it
-        # composites in as a viewport (host_app.build_workstation clamps the
-        # same way, for the same reason).
-        width = max(320, int(width))
-        height = max(240, int(height))
+    # The system canvas is never smaller than the 320x240 game canvas it
+    # composites in as a viewport (host_app.build_workstation clamps the same
+    # way, for the same reason).
+    width = max(320, int(width))
+    height = max(240, int(height))
     # The boards' table, all sixteen names: a gamepad held at the page
     # presses what a board's does (web_input.BUTTON_NAMES).
     inp = InputTable()
@@ -327,13 +329,15 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         # desktop's density for no legibility win on a real monitor. The page can
         # still pass an explicit scale.
         font_scale = 1
-    if windowed:
-        # The P4's arrangement exactly: a big system canvas, a real 320x240 game
-        # canvas beside it, and blit_game compositing one into the other through
-        # the C kernel. The old recording tier could not do this -- it had no
-        # pixels to composite, so a cart's commands shipped with a ["view", ...]
-        # placement bracket (#175) for the page to honour, and a genuine
-        # rasterizer here was unaffordable at ~85ms/frame interpreted.
+    if windowed or (width, height) != (320, 240):
+        # The P4's arrangement exactly (windowed), or the Guition S3's (the
+        # full-screen tier on a bigger glass): a system canvas of its own, a
+        # real 320x240 game canvas beside it, and blit_game compositing one
+        # into the other through the C kernel. The old recording tier could
+        # not do this -- it had no pixels to composite, so a cart's commands
+        # shipped with a ["view", ...] placement bracket (#175) for the page to
+        # honour, and a genuine rasterizer here was unaffordable at
+        # ~85ms/frame interpreted.
         sysc = web_canvas.make_canvas(width, height, font_scale=font_scale)
         game = web_canvas.WebSystemCanvas(web_canvas.compositor(320, 240))
         ws = console.Workstation(host_api._NullComp(), game, inp, carts,
@@ -695,7 +699,9 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
     call 2026-08-14) -- on moybyte.com and on a board serving its own console
     alike. It was the handheld 320x240 tier, which made the full-size product
     the thing you had to know a url parameter to see.
-      ?handheld=1  the 320x240 console (the phone-shaped one)
+      ?handheld=1  the 320x240 console (the phone-shaped one); with
+                   ?size=WxH, the full-screen tier on that glass, as the
+                   Guition S3 runs it at 480x320 (`boot`), never the desk
       ?size=WxH    the glass's size (1024x600); the page passes its own,
                    live, unless its address names one, which stays fixed
       ?zoom=N&zooms=0,N,..  the glass zooms: the UI size chosen (0: Auto)
@@ -722,19 +728,19 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
     cart = q.get("cart") or (names[0] if len(names) == 1 else None)
     desktop = not q.get("handheld") and bool(q.get("desktop") or not cart)
     scheme = scheme if scheme in ("dark", "light") else None
+    wh = (q.get("size") or "").split("x")
+    size = (int(wh[0]), int(wh[1])) if (len(wh) == 2 and wh[0].isdigit()
+                                        and wh[1].isdigit()) else None
     if desktop:
-        w, h = 1024, 600
-        size = q.get("size") or ""
-        wh = size.split("x")
-        if len(wh) == 2 and wh[0].isdigit() and wh[1].isdigit():
-            w, h = int(wh[0]), int(wh[1])
+        w, h = size or (1024, 600)
         zoom = q.get("zoom")
         zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit())
         boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme,
              zoom=int(zoom) if zoom is not None and zoom.isdigit() else None,
              zooms=zooms or (0, 1))
     else:
-        boot(carts_root, cart=cart, coarse=coarse, scheme=scheme)
+        w, h = size if q.get("handheld") and size else (320, 240)
+        boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme)
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")
@@ -1042,6 +1048,7 @@ def assets_json():
         "cart": _cart_title(),
         "audio_rate": _audio_rate(),
         "input": web_input.effective_input_kinds(ws),
+        "blank": _blank_after(),
         # BYTE ORDER of the RGB565 framebuffer, reported rather than assumed.
         # device_canvas picks its palette table from the PANEL it is talking to:
         # canonical little-endian for the P4's DSI scan-out, byte-swapped for the
@@ -1052,6 +1059,16 @@ def assets_json():
         # if the probe ever changes.
         "swap": 0 if _wire_is_canonical() else 1,
     })
+
+
+def _blank_after():
+    """Seconds of no input after which the idle ladder turns a board's light
+    off (its blank rung's default, `idle_ladder.ROWS`), 0 for never: how long
+    the page holds its screen wake lock after the last input."""
+    for key, _rung, _label, secs in _IDLE_ROWS:
+        if key == "idle_blank":
+            return secs
+    return 0
 
 
 def _wire_is_canonical():

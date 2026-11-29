@@ -127,6 +127,9 @@ moybyte_patch_map_load
 # whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
 # P4 profile behind it.
 moybyte_patch_thread_state_tls
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: in internal .bss, where lwIP's other blocks are.
+moybyte_patch_lwip_pcb_pool
 
 # 2f) A 4 KB stdin ring, in TCM, and a UART RX ISR that wakes the reader: this
 #     board's serial is the CH343's UART, with no flow control, and the stock

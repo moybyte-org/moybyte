@@ -262,6 +262,11 @@ typedef struct {
 
 void moy_ota_state(moy_ota_state_t *out);
 const char *moy_ota_error(void);
+// The client table (moy_httpc_init) and the updater's state, each kept once
+// made, made now: the station's first start calls it, so neither is made at
+// a session's first fetch or update check, where that session's work left
+// the heap.
+void moy_ota_reserve(void);
 
 // Fetch and judge a manifest (moy_ota_judge) under the trusted keys: OK and
 // its text (a kernel buffer, freed with moy_net_free), ABSENT, or ERR.

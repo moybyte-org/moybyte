@@ -100,7 +100,7 @@ belongs here is only what a coder must not undo:
   (2026-08-25) is the stall-rate hunt: the shim's blocking send RPC moved off
   the VM core onto a TX queue, which is what made the pair playable; the stall
   rate and the per-send cost are in that campaign record. Phase G (same day): the C6
-  image SHIPS -- CI builds and publishes it, `latest-p4.json` carries a `c6`
+  image SHIPS -- the release builds and publishes it (tools/release_publish.py), `latest-p4.json` carries a `c6`
   block under its own signature, and Settings -> UPGRADE C6 RADIO
   (`moy_ota.C6Updater` over the kernel's updater, P4-gated) streams the image
   into the slave over SDIO as it downloads with the slave self-reporting its version (MOYC6_V_VERSION). On-glass

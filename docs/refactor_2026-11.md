@@ -196,7 +196,7 @@ Closes X4, L1, L2/T8, N3, L3, F1, F2.
 
 - **F1, F2.** The gate runs every board suite, so its tests have to be
   deterministic first. On the Guition S3, `test_a_stuck_run_with_the_vm_down_is_ended`
-  and `test_twenty_soft_resets_leave_psram_flat` (both over `tests/on_glass.py`)
+  and `test_soft_resets_leave_psram_flat` (both in `tests/glass/test_memory.py`)
   each run twenty times in a row from a cold boot. A failure is read to its
   cause: a deadline in the test, or a race in the stop path, and fixed where
   it is. Twenty clean runs of each close the item.
@@ -959,8 +959,8 @@ another.
 
 Fifteen worker-phases in the same seven waves. Then the gate: one
 `tools/preflight.sh`, one pass over every board with every on-glass suite
-(which is why F1 and F2 are in phase 0), and the CI run read, not only
-preflight.
+(which is why F1 and F2 are in phase 0), and a CI run read (dispatched on
+dev: a push to dev runs none), not only preflight.
 
 ## 6. Owner decisions
 

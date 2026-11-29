@@ -25,7 +25,7 @@ script can drive every menu, option and scroll on the actual hardware and
 assert on the console's state, not on pixels.
 
 Two entry points:
-  * `P4Board` -- the reusable driver (tests/test_p4_on_glass.py builds on it).
+  * `P4Board` -- the reusable driver (the on-glass suite, tests/glass, builds on it).
   * `python tools/p4_autotest.py [--port auto]` -- a standalone tour:
     boot, open each surface, scroll Settings, report PASS/FAIL + PERF lines.
 
@@ -401,6 +401,10 @@ class P4Board:
             self.ser = ser
             self._init_reader(chunk or decl["chunk"])
             return
+        if self.expect_board:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import board_session
+            board_session.refuse_if_other(self.expect_board)
         if port in (None, "auto"):
             port = find_port(board_dir or P4_BOARD_DIR, log=self.log)
         if serial is None:
@@ -648,8 +652,12 @@ class P4Board:
             # frame is not running to take `ws.spine.exit()`. The kernel's `end`
             # closes it the way the hold does; a windowed tier gets its desk
             # back.
+            # Its end is the front's: on the windowed tier the desk comes back
+            # with the cart still its open project (`state`'s `cart`), so the
+            # wait is for the front and the panel to go, not the cart.
             self.cmd("end", wait_for="REMOTE")
-            st = self._settle(lambda s: not s.get("cart"), settle)
+            st = self._settle(lambda s: not s.get("front") and s.get("screen") != "panel",
+                              settle)
             if st.get("desk") is False:
                 self.pyexec("ws.home.open_desk()")
                 self._settle(lambda s: s.get("desk"), settle)

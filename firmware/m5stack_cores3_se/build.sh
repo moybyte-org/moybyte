@@ -61,6 +61,9 @@ moybyte_patch_native_code_free
 moybyte_patch_usj_rx_init
 moybyte_patch_pwm_ledc_book
 moybyte_patch_mdns_psram
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.
+moybyte_patch_lwip_pcb_pool
 
 
 # The T-Deck's declines, for the T-Deck's reasons (the same chip and the same

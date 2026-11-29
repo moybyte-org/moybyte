@@ -75,14 +75,16 @@ def test_a_commit_missing_from_the_clone_is_an_error_not_a_verdict(repo):
     assert res.returncode == 2
 
 
-def test_the_workflow_runs_the_script_on_every_pr_and_rechecks_on_a_base_push():
+def test_the_workflow_runs_the_script_on_every_pr_and_on_nothing_else():
     with open(WORKFLOW) as f:
         wf = f.read()
     assert "pull_request:" in wf and "tools/pr_base_check.sh" in wf
     # the check reads the base's tip when it runs, so a re-run sees a moved base
     assert 'git rev-parse "origin/$BRANCH"' in wf
     assert "fetch-depth: 0" in wf
-    assert "gh run rerun" in wf and "--workflow pr-base.yml" in wf
+    # a push to dev runs no workflow (owner, 2026-11-28)
+    on = wf.split("\non:\n", 1)[1].split("\njobs:", 1)[0]
+    assert "push:" not in on
 
 
 @pytest.mark.parametrize("rel", ["CONTRIBUTING.md",

@@ -12,9 +12,9 @@ Build: `make firmware-build-elecrow-p4` (`dist/elecrow_p4/`). Flash:
 
 ## On glass
 
-`tests/test_elecrow_p4_on_glass.py` (gated on `MOYBYTE_ELECROW_P4_PORT`) is the
-board's suite over the shared `tests/on_glass.py`, and `tools/board.py pass
-elecrow_p4` builds, flashes and runs it with the perf stage. The CH340K bridge
+`tools/board.py pass elecrow_p4` builds, flashes and runs the on-glass
+suite (`tests/glass`) with the perf stage; the floors it holds this board
+to are `tests/glass/floors/elecrow_p4.py`. The CH340K bridge
 survives a reset, so the suite resets the board at open (its `[serial]` block
 declares no `attach_only`) and leaves it freshly booted on the desk.
 

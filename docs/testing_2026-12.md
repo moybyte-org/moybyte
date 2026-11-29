@@ -13,7 +13,7 @@ points at them. The phases' progress is #351.
   subsets. The pass runs the whole suite on every board, every time.
 - **Logic moves to the host.** A shell flow, a menu, a layout, the Editor
   or a settings walk is a host test, where the pixel goldens and the input
-  tests already run on every push. A board keeps what needs the hardware:
+  tests already run in preflight and in CI. A board keeps what needs the hardware:
   panel and flush, input devices, audio, card and store, Wi-Fi and radio,
   OTA, boot, memory on the real allocator, timing, each cart tier really
   running (Python, Lua, compiled), and a match between two boards.
@@ -126,14 +126,12 @@ files were not kept: see section 8).
 |---|---|---|
 | **Z1** a 12-minute soak, by design | `test_zy_a_session_soak_keeps_the_board_s_ram`, `SOAK_S` | Folded into the suite-wide drift test (section 5). A suite of about 25 page sessions is the soak, with the heap read before and after each test |
 | **Z2** a hard reset, a boot and a Wi-Fi join every time the suite needs the REPL | `Zero.repl()` ends in `restart()`. About 22 call sites, and `_heap` is one of them | `Zero.look()` and `Zero.peek()` read the same heaps with the host's loop stopped and taken up again, with no reset. Every heap read moves to them, and `restart()` stays only in tests about a reset |
-| **Z3** a fresh headless Chrome, empty profile, sign-in and console boot per scenario | `_browse` → `browsershot.mjs`, one process per call | One Chrome per module, driven over CDP across scenarios. The paired profile is kept (as `profile=` already allows), and the console stays booted and is reused. A scenario that is about a fresh browser (displacement, a second browser, a reconnect) opens a new tab or profile on purpose |
+| **Z3** every page's boot wait ran to its 120 s ceiling: `browsershot.mjs` ended it on a status the page no longer says ("this console needs a pin"), never on the pairing card it shows (A8) | `browsershot.mjs`'s `waitLive`, `_scenario`'s `boot_ms` | The boot ends at the pairing card too. One Chrome for the suite (`browsershot.mjs --serve`), paired once; a scenario about a browser that never saw the board (a first boot, a claim, a second browser, a read-back elsewhere) has one of its own. Python drives the page in steps and reads the board between them, in place of fixed waits that covered the board's side |
 | **Z4** tests that each reboot for the same reason | pmem after a reboot; an imported cart and a setting surviving a reset; the page reconnecting after a reboot | One reboot, three assertions |
 
-Every page scenario costs minutes on both Zeros alike (A3). The XIAO has
-PSRAM and the C3 has none, so the board's CPU is not the main cost. Which
-step inside a scenario takes the time (Chrome's start, the pack's first
-fetch and compile, the sign-in wait, a `waitFor` that runs to its ceiling)
-is not measured. Phase P0 measures it before Z3 is built.
+Every page scenario cost minutes on both Zeros alike (A3), and A8 splits
+one: the boot wait's ceiling was most of it. Chrome's start and the pack's
+load are under a second.
 
 ### Parallel boards
 
@@ -147,7 +145,7 @@ after both boards' suites end. Multiplayer carts stay under
 
 ### Layout
 
-- One package, `+tests/glass/conftest.py` and area modules beside it:
+- One package, `tests/glass/conftest.py` and area modules beside it:
   `boot`, `panel`, `input`, `memory`, `store`, `radio`, `ota`, `services`,
   `carts` (the Python and Lua runs, with their perf), `compiled`,
   `conformance`, `web` (the browser console, live socket and SSH: the
@@ -155,10 +153,8 @@ after both boards' suites end. Multiplayer carts stay under
   drift test) and `pair`.
 - The bodies in `tests/on_glass.py` move into those modules. A check is
   written once, where it runs. There is no body file beside a call file.
-- The per-board files (`tests/test_tdeck_on_glass.py`,
-  `tests/test_guition_on_glass.py`, `tests/test_cores3_on_glass.py`,
-  `tests/test_p4_on_glass.py`, `tests/test_guition_p4_on_glass.py`,
-  `tests/test_elecrow_p4_on_glass.py`, `tests/test_zero_on_glass.py`) go.
+- The seven per-board files (`test_<board>_on_glass.py`) are gone (P2);
+  the Zeros' became `tests/glass/test_web.py`.
 - The session names its board by id (`MOYBYTE_GLASS_BOARD=tdeck`, the
   `[board] ota` id) and port. The pass sets both.
 - Module order is declared in the conftest, not left alphabetical. The
@@ -167,7 +163,7 @@ after both boards' suites end. Multiplayer carts stay under
 
 ### Capabilities come from board.toml, not from a roster
 
-`+tools/board_caps.py` (or a function in `tools/board_config.py`, beside
+`tools/board_caps.py` (or a function in `tools/board_config.py`, beside
 `roster_only`) derives each board's capability set from what the board
 already declares:
 
@@ -208,9 +204,9 @@ IRQ, the panel is its declared geometry.
 - **Truly board-own checks.** What has no generic shape (the T-Deck's
   letter keys from the matrix and its mic field, the Guition P4's GSL3680
   and PPA, the Guition S3's failed-flush recovery) goes in
-  `+tests/glass/boards/`, one module per board id. The suite imports it
+  `tests/glass/boards/`, one module per board id. The suite imports it
   only when that board runs. Nothing else lives there.
-- **A host guard.** `+tests/test_board_caps.py` checks that every
+- **A host guard.** `tests/test_board_caps.py` checks that every
   `[[hardware.resource]]` row has a `check` or a declared `check = "none"`
   with its why. It also checks that every `@needs` name is a capability
   some board.toml can declare (a typo is a failure, not a silent skip),
@@ -221,7 +217,7 @@ IRQ, the panel is its declared geometry.
 When its board.toml lands, the board has a capability set. The pass finds
 it by its `[board] ota` id, with no suite file to write. It runs every
 shared check its capabilities admit. A resource without a check fails
-`+tests/test_board_caps.py`, so the porter writes the check or declares
+`tests/test_board_caps.py`, so the porter writes the check or declares
 none. `tests/test_board_pass.py` stops pinning one suite per console board
 and pins instead that every board.toml is a pass target with a capability
 set.
@@ -449,36 +445,38 @@ Appendix B marks each move. Most have a host test already:
 
 ### Host slow spots (A7, CI's 2026-11-27 run on dev)
 
-- `test_frame_alloc.py` builds its compiled cart in a fixture setup, every
-  run. Cache it by content hash under `.build/`, as the board fixtures will
-  be (S2).
-- `test_board_ports.py::test_a_rejected_chunk_names_the_chunk` takes
-  exactly a minute. That is a timeout running out, not work: give the
-  refusal a line to wait for.
-- `test_moy_ssh.py`'s two slow-reader tests: shorten the reader's pacing
-  so it is still slower than the writer.
-- The unix-MicroPython builds in session setups (`test_uitree_c_memory.py`,
-  `test_uitree_c_micropython.py`): one session build, shared.
-- P1 runs the host suite once with `--durations=0` and folds what a
-  duration list shows.
+- `test_frame_alloc.py`'s setup builds nothing: it IS the measurement, a
+  console booted on the boards' MicroPython and about twenty windows of
+  `WINDOW_MS` and at least `MIN_FRAMES` each, which a loaded machine
+  stretches. It stays; its length is the test's power.
+- `test_board_ports.py::test_a_rejected_chunk_names_the_chunk` took
+  exactly a minute: the driver stores a refused chunk once more, and the
+  test's script gave the resend no line, so it waited out `cmd`'s timeout.
+  The board now refuses the resend too.
+- `test_moy_ssh.py`'s megabyte transfers are bound by the host harness's
+  console tick (`native/moy_ssh/host/ssh_main.c`, `CONSOLE_TICK_US`): a
+  face's send is a hop the console task serves once a tick, 1 KB a hop.
+- The module fixtures that run the console on the boards' MicroPython
+  (`test_frame_alloc.py`, `test_uitree_c_memory.py`,
+  `test_uitree_c_micropython.py`) build nothing either; under xdist each
+  worker that drew one of their tests ran the measurement for itself. The
+  `once` fixture (`tests/conftest.py`) runs it once a run.
 
 ### CI serial against local xdist
 
-CI runs the host suite in four shards per Python version, serially inside
-each shard (`.github/workflows/ci.yml`, `tools/ci_shard.py`). Preflight runs
-it under xdist (`-n auto`). The two schedulers are how a timing pin passed
-in one and failed in the other. The plan:
+CI runs the host suite in two shards per Python version
+(`.github/workflows/ci.yml`, `tools/ci_shard.py`), each under xdist with its
+`serial` tests deselected, and the first shard runs the `serial` tests alone
+after it; `tools/preflight.sh` and `make test` schedule the same way. A test
+that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
+does). A serial CI beside an xdist preflight is how a timing pin passed in
+one and failed in the other.
 
-- The shards run under xdist too (`-p xdist -n auto`), so both places
-  schedule alike.
-- A test that needs wall-clock quiet declares a `serial` mark. Preflight
-  and CI run those alone after the rest, as CI already does for
-  `tests/test_redraw_on_change.py`.
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
-- CI's second Python version (3.10 beside the CI image's 3.11) doubles
-  CI's work. Whether a host tool user still needs 3.10 is the owner's call;
-  the plan does not depend on it.
+- CI's second Python version (3.10, the floor `pyproject.toml`'s
+  `requires-python` names, beside the CI image's 3.11) runs only in dev's
+  nightly (`.github/workflows/nightly.yml`, owner, 2026-11-28); master's push, a dispatch and a PR run 3.11.
 
 ## 7. Targets and the order of work
 
@@ -522,7 +520,7 @@ Each phase lands alone and keeps coverage.
 
 **The guard for every phase is the test-name map.**
 
-- **The snapshot.** `+tests/glass_map.json` is written once, in P0, by a
+- **The snapshot.** `tests/glass_map.json` is written once, in P0, by a
   script that reads today's suite files with `ast`. It holds every (old
   test id, board) pair, and it is never regenerated.
 - **The targets.** Each phase fills in where each pair went:
@@ -530,7 +528,7 @@ Each phase lands alone and keeps coverage.
   - `host:<node id>`;
   - `dup:<new id>`;
   - `deleted:<why, owner, date>`.
-- **The checks.** `+tests/test_glass_map.py`, a host test, fails when:
+- **The checks.** `tests/test_glass_map.py`, a host test, fails when:
   - a pair has no target;
   - a `host:` node id does not collect;
   - a `glass:` test does not exist;
@@ -552,7 +550,7 @@ Each phase lands alone and keeps coverage.
 - Map entries: `host:` and `dup:`.
 
 **P2. Capabilities and the one suite.**
-- `+tools/board_caps.py` and `+tests/test_board_caps.py`.
+- `tools/board_caps.py` and `tests/test_board_caps.py`.
 - The `tests/glass/` package, the bodies moved, the per-board files
   deleted.
 - The pass runs `tests/glass` per board, the Zeros concurrently, and the
@@ -627,11 +625,6 @@ Each phase lands alone and keeps coverage.
   2026-11-26 and 27 kept build logs only for those boards. Their causes are
   inferred from the shared bodies they call and from the T-Deck and Guition
   P4. P0's junit history fixes this.
-- **The split of a Zero page scenario's minutes** (Chrome's start, the
-  pack's first load, sign-in, `waitFor` ceilings), and **the cost of one
-  Zero hard reset with its Wi-Fi join**. The suite logs keep only each
-  scenario's last 4,000 characters. P0 measures both before Z2 and Z3 are
-  sized.
 - **The host suite's full duration list.** Only CI's top 25 per shard was
   read (A7).
 - **The drift of the Zeros and the CoreS3 against a fresh boot.** No fresh
@@ -863,6 +856,72 @@ The slowest host tests in CI's 3.11 shards:
 | test_uitree_aot.py::test_staging_compiles_the_staged_pages_and_names_a_stale_one | 26.7 |
 | test_uitree_c_memory.py (setup) | 21.3 |
 | test_uitree_c_micropython.py (setup) | 20.4 |
+
+### A8. A Zero page scenario, split
+
+The XIAO, 2026-11-27 20:40, `browsershot.mjs`'s `TIME` lines (each phase
+and step) and the suite's reset lines:
+
+| step | s |
+|---|---|
+| Chrome's start, to its debug port | 0.1 |
+| the page's load to the pairing card (the pack from this machine's mirror: fetch 0.07, hash 0.07) | 0.7 |
+| the boot wait at the pairing card, to its ceiling | 120 |
+| the password typed, to the console live (the board's pairing) | 5.2–6.0 |
+| a reload, signed in by its key, to the console live | 4.4 |
+| a reset through esptool, the boot, the Wi-Fi join, to serving | 5.4–7.5 (the C3: 2–5) |
+| `Zero.look()`, with the suite's page left first | 1.5 |
+
+A page the suite's paired browser loads goes live in 5–10 s on the XIAO
+and 3–4 s on the C3 (Get Carts' page, 25 s on the XIAO; a full store's,
+75 s).
+
+### A9. The Zero suite's tests, before and after the fast suite
+
+Every test of the Zero suite at `land32` (then test_zero_on_glass.py,
+gone since P2 into `tests/glass/test_web.py`) (`6d845ee2b`) and
+where its checks are now. "Same" keeps its name and its checks.
+
+| test | now |
+|---|---|
+| improv_over_the_cable_joins_a_board_with_no_network | same |
+| sync_names_the_pack_the_image_names | same |
+| the_root_and_what_a_page_load_costs_the_board | same |
+| chrome_boots_the_console | same, a browser of its own per address |
+| the_console_signs_in_and_syncs_a_cart | same, on the suite's browser |
+| a_claim_sets_the_password_and_ssh_answers_at_once | same, a browser of its own |
+| the_live_socket_answers_without_power_save | same; the RAM with the socket open read with `look` |
+| the_page_signs_in_and_asks_on_its_live_socket_alone | same, a browser of its own (the pairing in the low-water) |
+| a_pin_write_reaches_the_pin_and_comes_back | same |
+| moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board | same, a browser of its own, closed before the after-page checks |
+| moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora | same |
+| the_page_s_terminal_runs_the_board_s_shell | same; the RAM read with `look` |
+| a_closed_terminal_lets_ssh_in_while_the_page_stays | same; the live socket read after SSH ran |
+| the_fast_console_runs_through_the_secure_door | same, a browser of its own; the grace counted from its close |
+| the_page_manages_the_boards_wifi | same; a withheld Forget skips before the moves, not after them |
+| edit_and_vi_save_what_was_typed_over_ssh | same; the RAM after read with `look` |
+| a_pipe_carries_a_stream_past_its_memory_whole | same; the RAM after read with `look` |
+| find_du_and_rm_walk_a_deep_folder | same |
+| cat_of_a_64_kb_file_arrives_whole | same; the RAM after read with `look` |
+| a_second_ssh_session_ends_the_first | same |
+| a_cart_uploaded_from_the_page_reads_back_byte_exact | same; the read-back and the shelf after the removal in browsers of their own |
+| a_game_s_pmem_saves_are_back_after_a_reboot | same; the second run in a browser of its own |
+| a_full_store_refuses_a_cart_says_so_and_corrupts_nothing | same; waits for the page to say so |
+| the_update_screen_shows_what_the_channel_offers_without_installing | same; waits for the board's verdict line |
+| an_imported_cart_and_a_setting_survive_a_reset | same; the shelf after the reset in a browser of its own |
+| the_page_reconnects_after_the_board_reboots | same; waits for the socket to open again |
+| the_page_reconnects_after_the_board_s_wifi_drops | same; waits for the socket to open again |
+| a_second_browser_signing_in_displaces_the_first | same; the two pages driven in turn |
+| the_board_answers_at_its_mdns_name | same |
+| the_board_s_clock_is_set_from_the_network | same |
+| get_carts_installs_and_reinstalls_on_the_board | same; waits for the board's install line |
+| the_page_has_the_devices_its_board_relays | same |
+| moy_mesh_holds_the_board_s_radio_from_the_page | same, a browser of its own; the radio's release read with the board not reset; the board's copy asks no `autostart`, so the page runs the app's service (the release's asks it, and the board then runs it) |
+| the_page_plays_a_match_against_a_console | same |
+| the_console_s_atan2_is_the_wasm_s | same |
+| zy_a_session_soak_keeps_the_board_s_ram | by hand (`MOYBYTE_ZERO_SOAK_S`); its checks over the whole suite in **zy_the_suite_keeps_the_board_s_ram** (owner, #351) |
+| works_offline_installs_the_console_and_remove_takes_it_back | same; the boot from the board in a browser of its own; on a store with no room for the add-on, the press is refused with no choice kept, and the rest skips naming both sizes |
+| zz_the_board_is_given_back | same |
 
 ---
 
@@ -1108,7 +1167,7 @@ the board's toml declares the absence.
 
 (Times here are the CoreS3's, from the same pass.)
 
-### B13. The Zero suite (`tests/test_zero_on_glass.py`; times are the C3's, 2026-11-27 02:46, in seconds)
+### B13. The Zero suite (now `tests/glass/test_web.py`; times are the C3's, 2026-11-27 02:46, in seconds)
 
 | test | HW | host cover | s | verdict |
 |---|---|---|---|---|

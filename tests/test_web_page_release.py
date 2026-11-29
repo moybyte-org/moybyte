@@ -11,8 +11,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import stat
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -24,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import gen_ota_manifest as gom                                    # noqa: E402
 import gen_web_blob as gwb                                        # noqa: E402
+from release_fixtures import fake_store                           # noqa: E402
 import web_pack                                                   # noqa: E402
 
 
@@ -36,7 +35,6 @@ def _load(path, name):
 
 
 publish = _load("tools/publish_firmware_release.py", "_moy_publish_pages")
-REPO = "moybyte-org/moybyte"
 
 
 def _pack(folder, seed):
@@ -144,7 +142,7 @@ def test_a_release_its_manifests_its_images_and_its_carts_agree(tmp_path, channe
     out = tmp_path / "release"
     out.mkdir()
     tag = publish.CHANNELS[channel]["tag"]
-    got = publish.stage_ota_all(tag, channel, str(artifacts), str(out), repo=REPO)
+    got = publish.stage_ota_all(tag, channel, str(artifacts), str(out))
     assert set(got) == set(publish.OTA_IMAGES)
     carts = [n for n in os.listdir(str(out)) if n.endswith(".moy.zip")]
     assert len(carts) == 1                  # one bundle, one cart, any number of boards
@@ -158,9 +156,9 @@ def test_a_release_its_manifests_its_images_and_its_carts_agree(tmp_path, channe
         assert "page" not in m
         on_disk = json.loads((out / publish.manifest_name(board)).read_text())
         assert on_disk["cart"] == m["cart"]
-        index_url = publish.asset_url(tag, web_pack.INDEX_NAME % board, repo=REPO)
+        index_url = publish.asset_url(tag, web_pack.INDEX_NAME % board)
         url, fits = _addon(out, board, index_url, digest)
-        assert url == publish.asset_url(tag, m["cart"], repo=REPO)
+        assert url == publish.asset_url(tag, m["cart"])
         assert url.rsplit("/", 1)[0] == m["url"].rsplit("/", 1)[0]
         assert fits == [digest]
 
@@ -176,7 +174,7 @@ def test_a_board_with_no_ota_gets_its_add_on_and_no_manifest(tmp_path):
     out = tmp_path / "release"
     out.mkdir()
     tag = publish.CHANNELS["unstable"]["tag"]
-    got = publish.stage_ota_all(tag, "unstable", str(artifacts), str(out), repo=REPO)
+    got = publish.stage_ota_all(tag, "unstable", str(artifacts), str(out))
     assert board not in got
     assert not (out / publish.manifest_name(board)).exists()
     assert web_pack.console_online(board)
@@ -204,59 +202,16 @@ def test_a_board_whose_image_names_a_page_it_has_not_got_is_refused(
     assert not (out / publish.manifest_name("tdeck")).exists()
 
 
-FAKE_GH = '''#!/usr/bin/env python3
-import datetime, glob, json, os, shutil, sys
-argv = sys.argv[1:]
-rel = os.environ["MOY_FAKE_RELEASE"]
-if argv[:2] == ["release", "view"]:
-    if not os.path.isdir(rel):
-        sys.exit(1)
-    def when(n):
-        t = datetime.datetime.fromtimestamp(os.path.getmtime(os.path.join(rel, n)),
-                                            datetime.timezone.utc)
-        return t.strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(json.dumps({"assets": [{"name": n, "createdAt": when(n)}
-                                 for n in sorted(os.listdir(rel))]}))
-elif argv[:2] == ["release", "create"]:
-    os.makedirs(rel)
-elif argv[:2] == ["release", "upload"]:
-    for f in argv[3:]:
-        if not f.startswith("--"):
-            shutil.copyfile(f, os.path.join(rel, os.path.basename(f)))
-elif argv[:2] == ["release", "edit"]:
-    pass
-elif argv[:2] == ["release", "delete-asset"] and "--yes" in argv:
-    os.remove(os.path.join(rel, argv[3]))
-elif argv[:2] == ["release", "download"]:
-    hit = glob.glob(os.path.join(rel, argv[argv.index("-p") + 1]))
-    if not hit:
-        sys.exit(1)
-    dest = argv[argv.index("-D") + 1]
-    for src in hit:
-        shutil.copyfile(src, os.path.join(dest, os.path.basename(src)))
-else:
-    sys.stderr.write("unexpected gh call: %s\\n" % argv); sys.exit(2)
-'''
-
-
-def _fake_gh(tmp_path, monkeypatch):
-    """`gh` on PATH as FAKE_GH, over a release in a folder: -> the folder."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    gh = bin_dir / "gh"
-    gh.write_text(FAKE_GH)
-    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
-    release = tmp_path / "release"
-    monkeypatch.setenv("MOY_FAKE_RELEASE", str(release))
-    return release
+def _fake_store(tmp_path, monkeypatch, tag="firmware-beta"):
+    """The release bucket as a folder (release_fixtures): -> the release's."""
+    return fake_store(monkeypatch, tmp_path / "bucket") / tag
 
 
 def test_every_add_on_published_stays_in_the_index(tmp_path, monkeypatch):
     """Three publishes, two consoles: both carts stay on the release, and
     the board's index lists each once, newest first, so a console a step
     behind its channel still finds the one its image fits."""
-    release = _fake_gh(tmp_path, monkeypatch)
+    release = _fake_store(tmp_path, monkeypatch)
 
     digests = []
     for n, seed in enumerate((1, 2, 2)):
@@ -281,7 +236,7 @@ def test_the_beta_index_keeps_the_add_ons_the_pack_store_serves(tmp_path, monkey
     and keeps a younger one, which a console a step behind still installs.
     The old cart, which no index names now, goes too; the stable channel
     keeps every entry."""
-    release = _fake_gh(tmp_path, monkeypatch)
+    release = _fake_store(tmp_path, monkeypatch)
     digests = []
     for n in range(3):
         artifacts = tmp_path / ("artifacts%d" % n)
@@ -311,7 +266,7 @@ def test_the_beta_deletes_the_old_add_ons_no_index_names(tmp_path, monkeypatch, 
     and the release published longer ago than pack_store.DEV_DAYS is
     deleted; one an index still names (a board this run did not build) or
     a younger one stays. The stable release deletes no add-on cart."""
-    release = _fake_gh(tmp_path, monkeypatch)
+    release = _fake_store(tmp_path, monkeypatch, publish.CHANNELS[channel]["tag"])
     old = publish.pack_store.DEV_DAYS + 1
 
     def run(n, seeds):
@@ -377,7 +332,7 @@ def test_a_publish_deletes_the_official_carts_no_index_needs(tmp_path, monkeypat
     index on the release references, now or before this publish, and
     deletes the rest; the add-on carts all stay, and a dry run says what
     it would delete and deletes nothing."""
-    release = _fake_gh(tmp_path, monkeypatch)
+    release = _fake_store(tmp_path, monkeypatch)
     run = [0]
     real = web_pack.seed_files
 
@@ -504,8 +459,8 @@ def test_a_signed_release_signs_the_index(tmp_path, monkeypatch):
 def test_a_refused_page_fails_the_publish(tmp_path, monkeypatch):
     artifacts = tmp_path / "artifacts"
     _artifacts(artifacts, "tdeck", pack=False)
-    # nothing published to read back: the release is never asked
-    monkeypatch.setattr(publish, "gh", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", ""))
+    # nothing published to read back: an empty bucket
+    fake_store(monkeypatch, tmp_path / "bucket")
     monkeypatch.setattr(sys, "argv", ["publish", "--artifacts", str(artifacts),
                                       "--channel", "unstable", "--dry-run"])
     assert publish.main() == 1
@@ -572,7 +527,7 @@ def test_a_release_carries_the_module_each_chip_s_board_built(tmp_path, monkeypa
     out = tmp_path / "release"
     out.mkdir()
     assert set(publish.stage_ota_all("firmware-beta", "unstable", str(artifacts),
-                                     str(out), repo=REPO)) == set(boards)
+                                     str(out))) == set(boards)
     urls = set()
     for board in boards:
         entry, files = _sakura(out, board)
@@ -598,7 +553,7 @@ def test_a_chip_whose_board_built_no_module_has_none(tmp_path, monkeypatch, _no_
     _module(artifacts, "tdeck", "esp32s3")
     out = tmp_path / "release"
     out.mkdir()
-    publish.stage_ota_all("firmware-beta", "unstable", str(artifacts), str(out), repo=REPO)
+    publish.stage_ota_all("firmware-beta", "unstable", str(artifacts), str(out))
     assert "native %s: main.esp32s3.elf" % SAKURA in capsys.readouterr().out
     for board in ("tdeck", "p4"):
         _entry, files = _sakura(out, board)
@@ -612,7 +567,7 @@ def test_a_run_with_no_modules_publishes_the_wasm_cart_alone(tmp_path, _no_aot):
     _artifacts(artifacts, "tdeck")
     out = tmp_path / "release"
     out.mkdir()
-    publish.stage_ota_all("firmware-beta", "unstable", str(artifacts), str(out), repo=REPO)
+    publish.stage_ota_all("firmware-beta", "unstable", str(artifacts), str(out))
     _entry, files = _sakura(out, "tdeck")
     assert json.loads(files["manifest.json"])["moybyte"]["native"] == []
     assert not [n for n in files if n.endswith(".elf")]

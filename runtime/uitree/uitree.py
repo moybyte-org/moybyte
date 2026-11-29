@@ -143,7 +143,7 @@ class UIError(Exception):
         super().__init__(self.text())
 
     def text(self):
-        """The spec's one line: error[CODE] WHERE: WHAT; fix: FIX (expected E, found F)."""
+        """The error's one line (docs/app_api_v1.md §3): error[CODE] WHERE: WHAT; fix: FIX (expected E, found F)."""
         out = "error[%s] %s:%s: %s" % (self.code, self.where[0], self.where[1], self.what)
         if self.fix is not None:
             out += "; fix: " + self.fix
@@ -970,7 +970,7 @@ class Decl:
         self.labels = {}
         self.works = {}
         self.posts = []
-        self.app = None         # its `ui.app(...)` declaration (§19.1), where it is an app
+        self.app = None         # its `ui.app(...)` declaration, where it is an app
 
 
 _DECLS = {}             # module name -> its Decl, made by its ui.state(...)
@@ -1082,7 +1082,7 @@ def _st():
 
 
 class AppDecl:
-    """An app's `ui.app(...)` (§19.1): its title (a template over the state),
+    """An app's `ui.app(...)`: its title (a template over the state),
     and the fields the console reads to place and name it."""
 
     def __init__(self, title, g, fields, where):
@@ -1112,7 +1112,7 @@ def _frac(v):
 
 
 def app(title, **fields):
-    """The app's declaration (§19.1), once, at the top level: its title (a
+    """The app's declaration, once, at the top level: its title (a
     template over the state: the bar's zone, the strip, the chip), `icon=`,
     `size=` (w, h: desk units or a fraction of the glass, "7/8"), `min=`
     (w, h), `back=` ("pages", or an action run where no page is left to
@@ -1165,12 +1165,12 @@ DOC_FIELDS = {"line": INT, "col": INT, "lines": INT, "sel": INT, "match": INT, "
 # field indexes of a document's row, a compiled page's among them, are this order's.
 DOC_ORDER = tuple(sorted(DOC_FIELDS))
 
-# @input: the input in use now, as the toolkit names it (spec r3 §14 leaves
-# the spelling open, F-23): keys (a keyboard), tdeck (the T-Deck's), pad, touch
+# @input: the input in use now, as the toolkit names it: keys (a keyboard),
+# tdeck (the T-Deck's), pad, touch
 INPUTS = ("keys", "tdeck", "pad", "touch")
 SYS = {"desk": BOOL, "handheld": BOOL, "wide": BOOL, "tall": BOOL, "current": BOOL,
        "focus": TEXT, "touch": BOOL, "input": Enum(INPUTS, "keys")}
-# §7.9: retired system values, each with its replacement (N04)
+# retired system values, each with its replacement (N04; the contract's retired.system_values)
 SYS_RETIRED = {"symbols": "the engine's glyph fallback: write the symbol", "w": "a size class: @wide, @desk",
                "h": "a size class: @tall, @handheld", "fs": "a size class: @desk, @handheld"}
 
@@ -1759,20 +1759,20 @@ def _params(fn):
     return len(ps)
 
 
-# EXT-3. The letters, chords and roles an action answers to (§13): a
+# EXT-3. The letters, chords and roles an action answers to (docs/app_api_v1.md §4): a
 # chord is "ctrl+<letter>" (a desk keyboard's), a role is one of ROLES,
 # which the engine maps to each board's key (the T-Deck's has no Ctrl).
 # `confirm` is a confirm that no focused node takes; `back` is the page's
-# back once no overlay or pushed page takes it (spec §13.3, an app's back=).
+# back once no overlay or pushed page takes it (docs/app_api_v1.md §4, an app's back=).
 ROLES = ("search", "goto", "complete", "undo", "redo", "play", "more", "tools", "confirm", "back",
          "left", "right", "up", "down")
 ARROWS = ("left", "right", "up", "down")
-# §7.9: an action's retired props, each with its replacement
+# an action's retired props, each with its replacement (the contract's retired.props)
 RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}
 
 
 def _letter(k):
-    """A single letter: an accelerator where a board has letters (§13.2)."""
+    """A single letter: an accelerator where a board has letters."""
     return len(k) == 1 and k.isalpha()
 
 
@@ -2335,7 +2335,7 @@ def group(caption="", **p):
 
 
 def label(text, **p):
-    """A row of text (§7.2): `face=` a type role, `size="fit"` shrinks it to
+    """A row of text: `face=` a type role, `size="fit"` shrinks it to
     its width, `size="text"` makes its cell in a placed row its text's
     width (and its icon's where it shows one), `wrap="word"` breaks it at word breaks (at most `lines=`
     lines, then an ellipsis), `align=`, `tone=`, `icon=` before it;
@@ -2349,17 +2349,17 @@ def label(text, **p):
 
 
 def rule(**p):
-    """A divider across the page (§7.2)."""
+    """A divider across the page."""
     return _node("rule", None, p, _caller())
 
 
 def note(lines, icon="", **p):
-    """A note on the page, no stop: `icon` and `lines`' paragraphs (§7.2)."""
+    """A note on the page, no stop: `icon` and `lines`' paragraphs."""
     return _node("note", None, dict(p, lines=lines, icon=icon), _caller())
 
 
 def text_view(name, **p):
-    """A read-only lines view (§7.2) of a text state (its lines) or a model
+    """A read-only lines view of a text state (its lines) or a model
     of lines (each row's first text field that is not its key): `wrap=`
     "cut" or "word", `follow=True` keeps a view at its foot there as lines
     arrive, `syntax=` a terminal's colours ("sgr") or a source's, `gutter=True`
@@ -2641,7 +2641,7 @@ def col(text, **p):
 def rows(model_name, cases=None, **p):
     """Rows of a model: with `with`, one body every row draws; with by=, an
     enum field of the rows and `cases`, a function a value ("_" the rest),
-    each row drawing its value's (§10.4)."""
+    each row drawing its value's."""
     where = _caller()
     by = p.get("by")
     if by is None:
@@ -2699,14 +2699,14 @@ def bubble(text, **p):
 
 
 def month(**p):
-    """A month's calendar (§7.2): `year` and `month` (1-12) ints, `today`
+    """A month's calendar: `year` and `month` (1-12) ints, `today`
     the day marked (0 none); on the desk and under touch its head's
     chevrons fire `prev` and `next`. Not a stop."""
     return _node("month", None, p, _caller())
 
 
 def stepper(value, prev, next, **p):
-    """A value between two chevrons (§7.3), "‹ 2 / 5 ›": `value` a
+    """A value between two chevrons, "‹ 2 / 5 ›": `value` a
     template, the back chevron firing action `prev` and the forward one
     `next`, each greyed while its action is off (its when=). Focused, left
     and right step it and activation steps forward; a tap steps the half it
@@ -2717,7 +2717,7 @@ def stepper(value, prev, next, **p):
 
 
 def hints(model_name, **p):
-    """Keycap hints along a row (§7.2), one a row of model `model_name`:
+    """Keycap hints along a row, one a row of model `model_name`:
     `keys` its keys (an action -- confirm, back, tabs, search... -- drawn
     as the input's own keys, or keys spelled out) and `label` what they do,
     templates of the row; the rows `tail` holds stand at the row's end, the
@@ -2753,7 +2753,7 @@ def cards(model_name, **p):
 
 
 def toast(text, **p):
-    """A toast (§7.2): `text` and its `icon` ("check" where it has none) in
+    """A toast: `text` and its `icon` ("check" where it has none) in
     a pill over the foot of the page's body, above its docked foot; no stop.
     It draws over what the page drew before it: declare it after them.
     look="flat" draws the pill in flat fills, filling the page's room. With
@@ -2773,7 +2773,7 @@ def toast(text, **p):
 
 
 def cells(name, **p):
-    """A palette's colours as square cells (§7.3), a stop bound to int state
+    """A palette's colours as square cells, a stop bound to int state
     `name`, the current colour: `count` of them from `first`, `cols` to a
     row, each a `side` square (desk units) less `gap`, `edge=True` a border
     round them; in a split's cell, as tall as it holds their rows at most,
@@ -3585,14 +3585,14 @@ class _Refused(Node):
             b.stack.pop()
 
 
-# the props a declaration takes, checked before the call (§5.1); a node
+# the props a declaration takes, checked before the call; a node
 # kind's are its SCHEMA's
 DECL_PROPS = {"action": ("takes", "when", "off", "hint", "row", "chars", "keys", "icon", "unit", "push")}
 
 
 def _strict(fn, k, props):
-    """A prop the call does not take: N04 with its replacement where §7.9
-    retired it (an action's `key=`), else N01 naming the ones it takes."""
+    """A prop the call does not take: N04 with its replacement where the
+    contract retired it (an action's `key=`), else N01 naming the ones it takes."""
     for x in k:
         if x not in props:
             if fn.__name__ == "action" and x in RETIRED_ACTION:

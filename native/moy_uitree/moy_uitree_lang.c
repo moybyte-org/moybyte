@@ -1,4 +1,4 @@
-// Templates and conditions (the spec's §3): compiled from their source at the
+// Templates and conditions (docs/app_api_v1.md §3, The model): compiled from their source at the
 // call that names them, against the declared slots and the list's model;
 // evaluated by the walk. The reference's compiler (runtime/uitree/uitree.py's
 // `tmpl`, `cond`) is the specification; a form it takes and this one does not
@@ -108,7 +108,7 @@ static int field_type(const uit_t *e, int model, int f)
 }
 
 static const char *const SYS_NAMES[] = {"", "desk", "handheld", "wide", "tall", "touch"};
-// every system value the spec names, and the retired ones (N04)
+// every system value the contract names, and the retired ones (N04)
 static const char *const SYS_ALL[] = {"desk", "handheld", "wide", "tall", "current", "focus", "touch", "input"};
 static const char *const SYS_RETIRED[] = {"symbols", "w", "h", "fs"};
 static const char *const INPUT_NAMES[] = {"keys", "tdeck", "pad", "touch"};
@@ -589,8 +589,8 @@ static int map_check(uit_t *e, const ref_t *r, int table, const char *name)
     return 0;
 }
 
-// `fmt`'s one printf spec: the reference keys what it formats on the spec's
-// last letter, and Python's `%` refuses anything but one conversion. The
+// `fmt`'s one printf spec: the reference keys what it formats on the printf
+// spec's last letter, and Python's `%` refuses anything but one conversion. The
 // conversion this engine prints with is the one parsed (`*conv`).
 static int fmt_check(uit_t *e, const char *a, size_t an, int type, char *conv)
 {

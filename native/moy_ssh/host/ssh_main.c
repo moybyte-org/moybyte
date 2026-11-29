@@ -311,6 +311,13 @@ int __wrap_moy_tty_pair(int fds[2]) {
 
 // -- the tasks ----------------------------------------------------------------------
 
+// The console's task serves a face's hop (a send on the session's socket)
+// once a tick: a board's frame loop does at its frame rate, and the host's
+// ticks faster so the suite's megabyte transfers take a second, not fifteen.
+// A hop still waits for the next tick, so the face's sends cross tasks as on
+// a board.
+#define CONSOLE_TICK_US 2000
+
 static void *console(void *arg) {
     (void)arg;
     console_tid = pthread_self();
@@ -323,7 +330,7 @@ static void *console(void *arg) {
     fflush(stdout);
     for (;;) {
         moy_tty_tail();
-        usleep(16000);
+        usleep(CONSOLE_TICK_US);
     }
     return NULL;
 }
@@ -385,9 +392,10 @@ int main(int argc, char **argv) {
             listening = s.listening;
             parked = now_parked;
             printf("STATS ended=%u sessions=%u signed_in=%u refused=%u heap_now=%zu heap_peak=%zu "
-                   "session_peak=%zu to_shell_ms=%u arena_peak=%zu listening=%d parked=%d face_sends=%u\n",
+                   "session_peak=%zu to_shell_ms=%u arena_peak=%zu pair=%d listening=%d parked=%d "
+                   "face_sends=%u\n",
                    s.ended, s.sessions, s.signed_in, s.refused, s.heap_now, s.heap_peak,
-                   s.session_peak, s.handshake_ms, s.arena_peak, s.listening, parked,
+                   s.session_peak, s.handshake_ms, s.arena_peak, s.pair, s.listening, parked,
                    s_face_sends);
             fflush(stdout);
         }

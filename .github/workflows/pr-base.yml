@@ -4,21 +4,19 @@ name: PR base
 # (tools/pr_base_check.sh). A branch cut from an old dev fails the rest of CI
 # for changes it never made, and its red reads like a bug in the PR.
 #
-# GitHub sends a PR no event when its base branch moves, so a push to a base
-# branch re-runs the check of every open PR into it: the re-run checks out the
-# base as it is then, and the PR's check turns red the moment it falls behind.
+# Pull requests only: a push to dev runs no workflow (owner, 2026-11-28), and
+# GitHub sends a PR no event when its base branch moves, so the check reads the
+# base as it is at the PR's own last event (opened, pushed, reopened, edited).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-  push:
-    branches: ["dev", "master"]
 
 jobs:
   base-is-merged:
     name: Branch contains its base's tip
     # A pull request from a fork only (owner, 2026-11-25), as ci.yml's suite:
     # a branch of this repository is a worker's, merged with dev's tip when
-    # it lands, so dev's every push turned its check red for nothing.
+    # it lands.
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name != github.repository
@@ -48,31 +46,3 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: tools/pr_base_check.sh "$BRANCH" "$(git rev-parse "origin/$BRANCH")" "$HEAD_SHA"
 
-  recheck-open-prs:
-    name: Re-run the base check of open PRs
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      pull-requests: read
-    steps:
-      - name: Re-run each open PR's latest base check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          gh pr list --base "$BRANCH" --state open --json number,headRefOid,isCrossRepository \
-            --jq '.[] | select(.isCrossRepository) | "\(.number) \(.headRefOid)"' |
-          while read -r pr sha; do
-            run="$(gh run list --workflow pr-base.yml --event pull_request \
-                     --commit "$sha" --limit 1 --json databaseId \
-                     --jq '.[0].databaseId // empty')"
-            if [ -z "$run" ]; then
-              echo "#$pr: no base check to re-run"
-            elif gh run rerun "$run"; then
-              echo "#$pr: re-ran run $run"
-            else
-              echo "#$pr: run $run did not re-run (still running?)"
-            fi
-          done

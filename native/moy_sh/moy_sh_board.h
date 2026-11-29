@@ -95,12 +95,16 @@ const char *moy_sh_board_store(moy_sh_t *s);
 
 // A new session settled in the store: /etc its system folder (unless
 // `keep_etc`: the SSH face's is the server's own), its home and working
-// folder the user's files folder, else `/` as it began: the store's index, or
-// -1 when its files folder is not there.
+// folder the user's files folder, else `/` as it began: the store's place in
+// moy_sh_board_store's order (0 the card's), or -1 when its files folder is
+// not there.
 int moy_sh_board_go_home(moy_sh_t *s, int keep_etc);
-// A face's session made before the store was there (a card that mounts after
-// the session began) goes home at the first line that finds it, while it is
-// still at `/`. `*homed`: the face's word, set once it has.
+// A face's session made before its store was there (a card that mounts, or
+// answers, after the session began) takes the store's home at the first line
+// that finds it, wherever the session is: its working folder goes there too
+// from `/` or from the home it had, and stays put anywhere else. `*homed`:
+// the face's word, what moy_sh_board_go_home answered and then the store the
+// home moved to.
 void moy_sh_board_home_late(moy_sh_t *s, int *homed);
 
 // The board's table into `h`, the face's terminal (`out`, `poll`, `ctx`) in it.
