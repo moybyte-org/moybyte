@@ -231,6 +231,36 @@ def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(t
         assert _glass(ws) == shown, "Ctrl+%s waited for the next key to show" % letter.upper()
 
 
+def test_notes_selects_all_on_ctrl_a_and_undoes_on_ctrl_z(tmp_path, path):
+    """GitLab #1: Notes' Ctrl+C and Ctrl+X take a selection, which no key
+    made but Shift and the arrows (a mouse's drag selects in Select mode
+    alone): Ctrl+A selects the note, as in the Code tab, and Undo and Redo
+    answer Ctrl+Z and Ctrl+Y, the keys every app gives them."""
+    from runtime import moy_carts
+    from ws_helpers import select_on_home
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "clip", "abc", ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    ws.run.player.tree.act("open_name", "clip")
+    kb.frame(3)
+    ed = ws.run.player.ns["ed"]
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(ord("c"), mi.CTRL)
+    assert ws.clipboard.text() == "abc", "Ctrl+A selected the note"
+    kb.tap(ord("x"), mi.CTRL)
+    assert ed.text() == ""
+    kb.tap(ord("v"), mi.CTRL)
+    kb.tap(ord("v"), mi.CTRL)
+    assert ed.text() == "abcabc"
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.text() == "abc", "Ctrl+Z undid the edit"
+    kb.tap(ord("y"), mi.CTRL)
+    assert ed.text() == "abcabc", "Ctrl+Y redid it"
+
+
 def test_super_tapped_opens_the_system_menu_and_a_super_chord_does_not(tmp_path, path):
     ws = build_ws(tmp_path)
     kb = Keyboard(ws, path)
