@@ -303,8 +303,10 @@ def _no_store():
 
 
 def _no_notes():
-    ui.link("new", icon="new")
-    ui.empty("No notes yet", icon="notes", lines=["A note can be a list, a story,", "a plan or a little program."])
+    # the verb under the words, the page's first part: on the desk its words
+    # stand level with the note pane's "Pick a note"
+    with ui.empty("No notes yet", icon="notes", lines=["A note can be a list, a story,", "a plan or a little program."]):
+        ui.button("new", "primary", icon="new", w="{@desk?180:124}", focus=True)
 
 
 def _pick():
