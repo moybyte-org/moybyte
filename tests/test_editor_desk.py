@@ -359,9 +359,10 @@ def test_a_mouse_over_a_header_tool_shows_its_word_over_the_body(desk):
 def test_a_greyed_tool_names_itself_under_a_resting_mouse(desk):
     """The Sprite pane's Stamp is greyed until a Copy fills the clip
     (`when="clip"`): no stop, so a press passes it by. A mouse resting on
-    it still shows its tooltip, as on the tools beside it; off it the
-    tooltip goes, as a whole repaint shows. After More's Copy it takes the
-    press."""
+    it still shows its tooltip, as on the tools beside it, and the tooltip
+    says what it waits for; off it the tooltip goes, as a whole repaint
+    shows. After More's Copy it takes the press, and its tooltip is its
+    word alone."""
     from array import array
     ws, drv = desk
     quiesce(no_unlock_banner(ws))                # (opening the cart's badge banner down)
@@ -389,6 +390,22 @@ def test_a_greyed_tool_names_itself_under_a_resting_mouse(desk):
         for _ in range(3):
             drv.frame(DT)
 
+    _x, ty, _w, th = pl.rect_of("stamp")
+    y0, y1 = body[1] + ty + th, body[1] + ty + th + 40
+    cv = ws.glass_canvas
+
+    def tip_w(xy):
+        """The width of what a mouse resting at `xy` draws under the tool
+        row, against the same frame with the mouse off the row."""
+        rest(blank)
+        base = bytes(cv.to_rgb888())
+        rest(xy)
+        got = bytes(cv.to_rgb888())
+        xs = [x for y in range(y0, y1) for x in range(cv.w)
+              if got[3 * (y * cv.w + x):3 * (y * cv.w + x) + 3]
+              != base[3 * (y * cv.w + x):3 * (y * cv.w + x) + 3]]
+        return max(xs) - min(xs) + 1 if xs else 0
+
     click("pen")                                 # the pane's mouse is its own from its first press
     assert ws.paint.tool == ws.paint.PEN and not ws.paint.has_clip
     gx, gy, gw, gh = pl.rect_of("grid")
@@ -400,6 +417,7 @@ def test_a_greyed_tool_names_itself_under_a_resting_mouse(desk):
     assert ws.paint.tool == ws.paint.PEN, "greyed, it takes no press"
     assert not rest(blank), "off it, none"
     assert _shows_what_a_whole_repaint_shows(ws, drv), "its tooltip leaves nothing behind"
+    greyed = tip_w(at("stamp"))
     pl.act("more")
     for _ in range(3):
         drv.frame(DT)
@@ -407,6 +425,8 @@ def test_a_greyed_tool_names_itself_under_a_resting_mouse(desk):
     for _ in range(3):
         drv.frame(DT)
     assert ws.paint.has_clip
+    worded = tip_w(at("stamp"))
+    assert 0 < worded < greyed, "greyed, it says what it waits for"
     click("stamp")
     assert ws.paint.tool == ws.paint.STAMP
 
