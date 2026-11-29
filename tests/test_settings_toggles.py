@@ -268,10 +268,10 @@ def test_the_row_block_follows_the_gate_without_a_manual_bust(tmp_path):
     the OLD rows until something else invalidated the cache."""
     ws = build_ws(tmp_path)
     before = ws.settings_layer._settings_rows()
-    assert "two_player" not in [r[0] for r in before]
-    ws.ble_keyboard = _FakeSecondKeyboard()
+    assert "crisp_pixels" not in [r[0] for r in before]
+    ws.sys_canvas.set_crisp_scale = lambda on: None
     after = ws.settings_layer._settings_rows()
-    assert "two_player" in [r[0] for r in after]
+    assert "crisp_pixels" in [r[0] for r in after]
     # ...and it settles: an unchanged gate returns the SAME tuple, which is
     # what the ~15-calls-per-frame memo exists for.
     assert ws.settings_layer._settings_rows() is after
@@ -317,15 +317,12 @@ def test_the_serial_word_reports_what_the_console_reached(tmp_path, capsys):
     assert ws.steady is True
 
 
-def test_a_setter_that_cannot_work_still_reports_honestly(tmp_path):
-    """The pinned behaviour the gate must not tidy away: LOCAL 2P reports OFF
-    whatever it is told when there is no second keyboard. The gate hides the
-    row; the SETTER is what keeps a stale system/settings key from claiming two
-    players nothing can drive."""
+def test_two_player_setting_is_gone_after_the_players_sheet(tmp_path):
+    """#350 §7 decision 3: Settings -> 2 PLAYERS is removed; the Players sheet
+    asks per run so a console-wide toggle never leaks to the next cart."""
     ws = build_ws(tmp_path)
-    assert ws.toggles.second_keyboard() is None
-    ws.toggles.set_two_player(True, persist=False)
-    assert ws.two_player is False
+    assert not hasattr(ws.toggles, "set_two_player")
+    assert all(t[0] != "two_player" for t in SETTINGS_TOGGLES)
 
 
 # -- persistence and the boot round trip --------------------------------------

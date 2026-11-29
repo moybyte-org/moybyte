@@ -544,7 +544,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         window's, while no menu or confirm holds the keys (one a screen)."""
         return (self.windows.get(self.focus_key) is win
                 and not self.popover_takes_keys()
-                and not self.ws.confirm.open)
+                and not self.ws.confirm.open
+                and not self.ws.play_sheet.open)
 
     def _marks_for(self, win):
         """Whether `win`'s content shows its focus mark now: the shell's
@@ -2029,6 +2030,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         m = ws.sysmenu
         return (m.open and m.comp is None and self._pop_cur is not None
                 and not ws.about and not ws.pause.open and not ws.confirm.open
+                and not ws.play_sheet.open
                 and self._pop_rides())
 
     def _pop_n(self):
@@ -2050,7 +2052,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         renders it again over the snapshot (`_wash_focus`)."""
         ws = self.ws
         m = ws.sysmenu
-        if ws.about or ws.confirm.open:
+        if ws.about or ws.confirm.open or ws.play_sheet.open:
             return False
         win = self.windows.get(self.focus_key) if self.focus_key is not None else None
         if ws.pause.open:

@@ -54,7 +54,7 @@ def test_brick_siege_lua_runs_under_the_real_player(tmp_path):
     for i, c in enumerate(ws.launcher.items):
         if c["title"] == "Brick Siege Lua":
             ws.launcher.sel = i
-            ws.open()
+            ws.open(plan="solo")
             break
     else:
         raise AssertionError("Brick Siege Lua is not on the shelf")

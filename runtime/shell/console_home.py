@@ -133,7 +133,7 @@ class Home:
         if pick is None:
             return None
         self.select_cart(items[pick])
-        ws.open()
+        ws.open(plan="solo")
         # Return something TRUTHY whenever a launch actually happened, so a
         # caller (moy_webhost's /run) can tell "nothing matched" (None, above)
         # from "launched a cart whose title is empty" -- a titleless cart used to

@@ -582,6 +582,27 @@ class _ConfirmLayer(Layer):
         return True
 
 
+class _PlaySheetLayer(Layer):
+    """The Players sheet / lobby overlay (`play_sheet.PlaySheet`): its card
+    over the dimmed screen, taking every key and tap while open."""
+
+    id = "play_sheet"
+    domain = "system"
+
+    def draw(self, dt):
+        self.ws.play_sheet.draw()
+
+    def handle_input(self, i):
+        self.ws.play_sheet.handle_input(i)
+        return True
+
+    def handle_pointer(self, px, py, click):
+        ws = self.ws
+        ws.play_sheet.handle_pointer(px, py, click)
+        _strip_tap(ws)
+        return True
+
+
 class _SysMenuLayer(Layer):
     """The popover layer (#52, docs/theme_and_shell_2026-11.md §8.6): the ONE modal
     panel a bar widget opens -- the system menu's rows, or a component. Rows:

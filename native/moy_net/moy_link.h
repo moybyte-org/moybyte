@@ -12,6 +12,7 @@
 #ifndef MOY_LINK_H
 #define MOY_LINK_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -130,6 +131,9 @@ int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len);
 // its slave image carries v2.
 uint32_t moy_link_frame_max(void);
 int moy_link_recv(uint8_t mac[6], uint8_t *data, uint32_t cap);
+// The RSSI (dBm) of the frame `moy_link_recv` last returned, when the radio
+// reported one; false otherwise (absence, never 0).
+bool moy_link_last_rssi(int8_t *out);
 void moy_link_stats(moy_link_stats_t *s);
 
 #if defined(MOY_NET_LIVE_PAGE) && MOY_NET_LIVE_PAGE

@@ -207,6 +207,7 @@ from front import FRONT as _FRONT
 _MEDIA = [None]
 from procs import Procs, Run
 from shell_cards import SystemMenuUI, PauseMenu, DeleteConfirm
+from play_sheet import PlaySheet, needs_sheet as _needs_play_sheet
 
 # The Easter eggs (#21): the 3 hidden eggs and their trigger state. The
 # badges are the achievements process's (`ach`, its link); starting it and the
@@ -224,7 +225,7 @@ from achievements import Link as _AchLink
 from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
                     _MapLayer, _MusicLayer, _SceneLayer, _PerfLayer,
                     _SysMenuLayer, _AboutLayer, _WebConsoleLayer,
-                    _PauseLayer, _ConfirmLayer)
+                    _PauseLayer, _ConfirmLayer, _PlaySheetLayer)
 
 # The unified top bar surface (#46 -- see bar_layer.py). bar_layer.py is the
 # SINGLE SOURCE of the bar geometry constants (_STATUS_H, _BAR_*); the ones
@@ -311,6 +312,7 @@ from launcher_layer import LauncherHomeLayer, HomeWindowLayer
 # the system menu's own, and a desk popover frame's that paints it alone.
 _PAUSE_LAYERS = ("pause", "popover_over")
 _CONFIRM_LAYERS = ("confirm",)
+_PLAY_SHEET_LAYERS = ("play_sheet",)
 _SYSMENU_LAYERS = ("sysmenu", "popover_over")
 # What a text field says where the input in use cannot type (`can_type`).
 NO_KEYBOARD_TEXT = "Pair a keyboard to type"
@@ -1181,6 +1183,9 @@ class Workstation:
         # holders (ui_draw.Hold, `held_layer`)
         self.held_pages = [None, None, None, None]
         self.confirm = DeleteConfirm(self)   # the question before a cart is deleted
+        self.play_sheet = PlaySheet(self)    # #350: the Players sheet before a 2P cart starts
+        self.last_input_src = None
+        self.same_screen_armed = None
         self._marks_held = False      # a modal turned the focus marks off
         # Reboot hook: the device injects a callable (machine.reset via the OTA
         # updater); None on the host -> the Reboot row is a safe no-op (go_home).
@@ -1300,6 +1305,7 @@ class Workstation:
         self.sysmenu_layer = _SysMenuLayer(self)
         self.pause_layer = _PauseLayer(self)
         self.confirm_layer = _ConfirmLayer(self)
+        self.play_sheet_layer = _PlaySheetLayer(self)
         self.about_layer = _AboutLayer(self)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
@@ -1928,6 +1934,8 @@ class Workstation:
             self.pause.close()
         if self.confirm.open:
             self.confirm.cancel()
+        if self.play_sheet.open:
+            self.play_sheet.cancel()
         self.frame_state.dirty = True
         layer = self.tasks_layer
         note = _NOTES.up()
@@ -2096,6 +2104,8 @@ class Workstation:
         repaints. A key's input is the hints' too; a touch keeps theirs, and
         takes the keys off the bar and the home's tab row, as it shows no
         focus: the strips then name the surface's own keys."""
+        if source and source != "dev":
+            self.last_input_src = source
         kinds = self.input_kinds
         kind = kinds.get(source) if kinds is not None else None
         if kind is not None and kind != _ui_draw.input_kind():
@@ -2124,6 +2134,8 @@ class Workstation:
             return _PAUSE_LAYERS
         if self.confirm.open:
             return _CONFIRM_LAYERS
+        if self.play_sheet.open:
+            return _PLAY_SHEET_LAYERS
         if self.sysmenu.open:
             return _SYSMENU_LAYERS
         return None
@@ -2138,7 +2150,9 @@ class Workstation:
         p = self.pause
         m = self.sysmenu
         if self.confirm.open:
-            self.confirm.cancel()         # the console's key answers Cancel
+            self.confirm.cancel()
+        elif self.play_sheet.open:
+            self.play_sheet.cancel()         # the console's key answers Cancel
         elif p.open and m.open:
             m.close()
             self.popover_touch()
@@ -2332,14 +2346,14 @@ class Workstation:
     # channel config (update_available/online_update_available/ota_channel/
     # cycle_channel) stay here.
 
-    def start(self):
+    def start(self, plan=None, chooser=None):
         # The cart-run body moved to Player.start (Stage 2, player.py); this stays as
         # the tested ws. entry point (tools + apply/run_code/leave_menu/open call it)
         # -- run() is the caller-recording wrapper around it (see below).
         if self.covers.diet:
             self.covers.diet_release()     # RAM-tight tier: the shelf's caches are
                                            # dead weight (and GC-pause fuel) mid-play
-        return self.run.player.start(self.run.project)
+        return self.run.player.start(self.run.project, plan=plan, chooser=chooser)
 
     # -- open-cart workspace forwards (Stage 1, project.py) -------------------
     #
@@ -2603,7 +2617,7 @@ class Workstation:
             px, py = sx, sy
         return self.bar_layer.handle_bar_tap("tool", px, py)
 
-    def open_workspace(self, cart=None):
+    def open_workspace(self, cart=None, plan=None, chooser=None):
         # Build a fresh Project for `cart` (default: the launcher selection) + start it,
         # shared by open() [RUN, from a launcher tap, uses the launcher selection] and
         # open_in_editor() [EDIT, from the project-picker, which passes the PICKED cart].
@@ -2688,7 +2702,7 @@ class Workstation:
         self.input.cart_quit = False  # clear any prior cart's quit() flag so it can't
                                       # immediately pop the freshly opened cart (make_api)
         self.menu_view = "cards"
-        self.start()
+        self.start(plan=plan, chooser=chooser)
         # First Steps, and Cart Explorer's distinct carts: keyed by the
         # cart's path or title, the identity the launcher uses.
         self.ach.played(self.cart.get("path") or self.cart.get("title"))
@@ -2796,7 +2810,7 @@ class Workstation:
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
-    def open(self, cart=None):
+    def open(self, cart=None, plan=None, chooser=None):
         # RUN landing (spec shell_ux_v1.md Section 2): build the workspace + run the
         # cart (`cart`, else the home's selected one) on the desktop, recording the
         # launcher home as the caller so QUIT pops home. Open to the desktop even if
@@ -2830,7 +2844,12 @@ class Workstation:
             return
         # A cart that arrived as files is asked for its permissions first
         # (app_perms.asks_first): Open records them and opens it again.
-        if self.notices.ask_first(selected, lambda: self.open(selected)):
+        if self.notices.ask_first(selected, lambda: self.open(selected, plan=plan, chooser=chooser)):
+            return
+        # #350: a two-player cart opens on the Players sheet instead of its
+        # first frame; backing out leaves nothing started.
+        if plan is None and self.netplay is None and _needs_play_sheet(selected):
+            self.play_sheet.ask(selected, lambda p, ch: self.open(selected, plan=p, chooser=ch))
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the
@@ -2842,7 +2861,7 @@ class Workstation:
         self.home_launch = True
         self.run.player.declined = False
         try:
-            self.open_workspace(selected)
+            self.open_workspace(selected, plan=plan, chooser=chooser)
         finally:
             self.home_launch = False
         if self.run.player.declined:
@@ -3494,6 +3513,8 @@ class Workstation:
         lk = self.link
         if lk is not None and getattr(lk, "_m", None) is not None:
             lk.sync(self)             # the session the link formed, the cart it asked for
+        if self.play_sheet.open:
+            self.play_sheet.tick()
         if dt > 0:
             fs.since_draw += dt
             # The loop tick in ms for the input phase (which runs BEFORE frame()
@@ -3569,6 +3590,7 @@ class Workstation:
         run = self.run
         player = run.player
         if (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
+                and not self.play_sheet.open
                 and not procs.front_minimised()):
             if not player.frame_plan(dt):
                 player.tick(dt, render=False)

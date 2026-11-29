@@ -30,7 +30,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))          # p4_autotest.P4Board
 
-from radio_room import radio_room  # noqa: E402 -- tools/ is on sys.path above
 
 
 @contextlib.contextmanager
@@ -622,15 +621,14 @@ def _door():
 
 
 def _in_the_room(check):
-    """`check(board, spec, title, ...)` run inside `radio_room(title)`, the
-    cart pushed first where no image carries it (`push_fixture`)."""
+    """`check(board, spec, title, ...)`: push the fixture first where no image
+    carries it (`push_fixture`)."""
     import functools
 
     @functools.wraps(check)
     def run(board, spec, title, *args, **kw):
         push_fixture(board, title)
-        with radio_room(title):
-            return check(board, spec, title, *args, **kw)
+        return check(board, spec, title, *args, **kw)
     return run
 
 

@@ -89,13 +89,15 @@ def _match(clock, a, b):
     """A and B in a live match on Brick Siege, A hosting: A's session."""
     for lk in (a, b):
         lk.start()
-        lk.announce("Brick Siege", 0)
-    clock.advance(10)
-    a.poll()
-    b.poll()
-    a.state = b.state = 1
     wsa, wsb = _Ws(), _Ws()
-    a.offer(wsa, "Brick Siege")
+    assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
+    clock.advance(10)
+    b.poll(wsb)
+    p = b.sessions_for("moybyte.brick_siege", "Brick Siege")[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    a.poll(wsa)
+    b.poll(wsb)
+    assert a.lobby_start(wsa)
     b.poll(wsb)
     assert wsa.netplay is not None and a.state == 2
     return wsa.netplay

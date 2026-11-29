@@ -104,13 +104,6 @@ _SET_ROW_H = 26
 # there would buy a boot-time convenience at a per-frame price.
 
 
-def _gate_second_keyboard(ws):
-    """LOCAL 2P needs a SECOND keyboard -- see SettingsToggles.second_keyboard: on
-    the touch-only boards the paired Bluetooth keyboard IS ws.keyboard, so
-    handing it to player two leaves player one with nothing to press."""
-    return ws.toggles.second_keyboard() is not None
-
-
 def _gate_crisp_scale(ws):
     """CRISP PIXELS exists only where the hardware scaler is fixed bilinear
     (the P4's PPA, the one such tier); every other composite is nearest
@@ -119,13 +112,6 @@ def _gate_crisp_scale(ws):
 
 
 SETTINGS_TOGGLES = (
-    # 2 PLAYERS (#65 Phase 1): hand a PAIRED BLUETOOTH KEYBOARD to player two,
-    # so two kids play one console on two real keyboards with no radio between
-    # consoles. Gated to a board that has a SECOND keyboard (the T-Deck, whose
-    # BLE one sits alongside its physical C3). Default OFF: somebody playing
-    # alone with a Bluetooth keyboard wants to be player one, not player two.
-    ("two_player", "2 PLAYERS", False, "set_two_player",
-     _gate_second_keyboard, None),
     # STEADY (#217): the tick model's one knob. A GAME's logic always runs at
     # its declared rate; its draw runs on an integer divisor the Player picks
     # from what draw frames cost. ON, the divisor is re-decided once every

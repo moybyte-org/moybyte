@@ -6,11 +6,22 @@ channel's (DevChannel._recv, DevChannel._moy_put).
 """
 
 
+def _find_cart(ws, name):
+    """Find a cart dict on `ws` by exact or case-insensitive title/id, or the
+    currently open cart when `name` is empty."""
+    if not name:
+        return getattr(ws, "cart", None)
+    want = name.strip().lower()
+    for it in getattr(getattr(ws, "carts", None), "all", ()) or ():
+        if str(it.get("title") or "").lower() == want or str(it.get("id") or "").lower() == want:
+            return it
+    return None
+
+
 def link(chan, ws, parts, line):
-    # `link` alone reports; `link on|off` arms the radio by hand, which
-    # is what a two-board bench needs -- the Player only arms it for a
-    # cart that declares the multiplayer permission. Like the Player's, the
-    # arm holds the radio's "link" row, which the off lets go.
+    # `link` alone reports; `link on|off` arms the radio by hand;
+    # `link host [cart]`, `link look [cart]`, `link join [name]`, `link start`,
+    # `link back`, `link leave`, `link pause [on|off]` drive the #350 lobby.
     lk = getattr(ws, "link", None)
     if lk is None:
         print("REMOTE link: no radio on this board")
@@ -28,6 +39,59 @@ def link(chan, ws, parts, line):
         lk.check_worlds(parts[2] == "on")
     elif action == "cart" and len(parts) > 2:
         lk.announce(" ".join(parts[2:]), 1)
+    elif action == "look":
+        ws.spine.wifi_hold("link")
+        name = " ".join(parts[2:]) if len(parts) > 2 else ""
+        it = _find_cart(ws, name)
+        lk.looking((it.get("title") if it else name) or "", fps=it.get("fps") if it else None)
+    elif action == "host":
+        ws.spine.wifi_hold("link")
+        name = " ".join(parts[2:]) if len(parts) > 2 else ""
+        it = _find_cart(ws, name)
+        title = (it.get("title") if it else name) or ""
+        lk.lobby_host(ws, title,
+                      cart_id=(it.get("id") if it else "") or "",
+                      version=int((it.get("version") if it else 0) or 0),
+                      fps=it.get("fps") if it else None)
+    elif action == "join":
+        ws.spine.wifi_hold("link")
+        want = (" ".join(parts[2:]) if len(parts) > 2 else "").strip().lower()
+        sessions = lk.sessions_for()
+        pick = None
+        for p in sessions:
+            if p.proto != 4 or (p.want and p.have >= p.want):
+                continue
+            if not want or want in (p.name or "").lower() or want in (p.cart or "").lower():
+                pick = p
+                break
+        if pick is not None:
+            it = _find_cart(ws, pick.cart)
+            lk.lobby_join(pick.mac, pick.lobby_id, pick.cart,
+                          cart_id=pick.cart_id, version=pick.cart_version,
+                          host_ch=pick.ch, fps=it.get("fps") if it else None)
+        else:
+            print("REMOTE link join: no matching host")
+    elif action == "start":
+        if lk.lobby_start(ws):
+            title = lk.cart
+            it = _find_cart(ws, title)
+            if it is not None:
+                ws.open(it, plan="nearby")
+            elif getattr(ws, "cart", None) is not None:
+                ws.start(plan="nearby")
+        else:
+            print("REMOTE link start: not ready")
+    elif action == "back":
+        lk.lobby_back(ws)
+        ws.play_sheet.reopen_lobby(ws, lk.cart, "")
+    elif action == "leave":
+        lk.lobby_leave(ws)
+        if ws.play_sheet.open:
+            ws.play_sheet.close()
+    elif action == "pause":
+        np = getattr(ws, "netplay", None)
+        if np is not None:
+            np.pause(not (len(parts) > 2 and parts[2] == "off"))
     import json
     print("LINK %s" % json.dumps(lk.stats()))
 

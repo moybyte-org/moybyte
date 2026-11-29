@@ -68,12 +68,14 @@ class Console:
     def _run(self):
         P, lk, ws = self.P, self.link, self.ws
         lk.start()
-        lk.announce(self.cart, 1)
+        lk.lobby_host(ws, self.cart, cart_id="", version=1)
         rng = random.Random(5)
         while self.alive:
             lk.poll(ws)
-            if ws.netplay is None and lk.peers:
-                lk.offer(ws, self.cart)
+            if ws.netplay is None:
+                lob = lk.lobby_info()
+                if lob is not None and lob.has_guest and lob.guest_ready:
+                    lk.lobby_start(ws)
             np = ws.netplay
             if np is not None:
                 ws.input.down = {b for b in ("left", "right", "a") if rng.random() < 0.3}

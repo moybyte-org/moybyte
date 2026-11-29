@@ -498,7 +498,7 @@ class EditorApp:
 
     # -- PLAY: commit the tab, then run the cart (spec Section 2/Section 6) ---------
 
-    def leave(self, restart=False):
+    def leave(self, restart=False, plan=None, chooser=None):
         """PLAY (spec Section 6): leave the current tab by RUNNING the cart. Commits/
         applies the tab's freshest edit, (re)starts the cart, and hands it to the
         Player -- recording SELF (the Editor) as the run caller (Stage 3b), so the
@@ -509,6 +509,11 @@ class EditorApp:
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
+        if plan is None and ws.netplay is None and ws.cart is not None:
+            ps = getattr(ws, "play_sheet", None)
+            if ps is not None and ps.needs_sheet(ws.cart):
+                ps.ask(ws.cart, lambda p, ch: self.leave(restart=restart, plan=p, chooser=ch))
+                return
         ws.mark_dirty()             # back to the desktop repaints (#44)
         if self.tab == "music":
             ws.music_ui._stop_music_preview()   # don't let a preview leak into the cart resume
@@ -531,7 +536,7 @@ class EditorApp:
         # stale "crashed" panel and _update/_draw would stay None forever.
         if self.tab == "code" and ws.editor is not None and ws.cart is not None:
             ws.cart["src"] = ws.editor.text()
-            ws.start()
+            ws.start(plan=plan, chooser=chooser)
         elif self.tab == "blocks":
             ws.block_ui.on_leave()
             # save_current() above just recompiled + committed cart["src"] (save_blocks);
@@ -539,7 +544,7 @@ class EditorApp:
             # code editor does. (A refused save -- protected/graduated -- leaves src at
             # its last good state, so this re-runs THAT.)
             if ws.cart is not None:
-                ws.start()
+                ws.start(plan=plan, chooser=chooser)
         elif self.tab == "scene":
             # Scenes are consumed ONCE at _init (#85 Variant A) -- a resumed cart
             # would never re-read scene(), so PLAY from the scene tab re-starts:
@@ -547,19 +552,19 @@ class EditorApp:
             # live-syncs each gesture into ws.run.project.scenes; Player.start copies them
             # for the run). Mirrors the blocks tab's re-run-on-leave.
             if ws.cart is not None:
-                ws.start()
+                ws.start(plan=plan, chooser=chooser)
         elif self.tab == "cards":
             # PLAY on Config = the old GO (fix B retired that button): re-run the cart
             # with the freshly-tuned config AND persist config.json. Config binds at
             # _start (make_api), so a re-start is what makes card edits take effect;
             # _save_config commits them (mirrors ws.saves.apply()). Only persist on a clean
             # start so a crash doesn't overwrite config with a half-applied edit.
-            if ws.cart is not None and ws.start():
+            if ws.cart is not None and ws.start(plan=plan, chooser=chooser):
                 ws.saves.save_config()
         project = ws.run.project
         if ws.cart is not None and self.tab not in ("code", "blocks", "scene", "cards") \
-                and (restart or owed or project.play_world()):
-            ws.start()              # Restart: from the start, whatever the tab
+                and (restart or owed or plan is not None or project.play_world()):
+            ws.start(plan=plan, chooser=chooser)              # Restart: from the start, whatever the tab
         else:
             project.play_world()     # E-02: the Editor's map and scenes, where edited
         if self.restart_owed:

@@ -56,7 +56,7 @@ def test_every_lua_seed_cart_really_runs_on_moycore(tmp_path):
     assert len(titles) >= 3, "no lua seeds to check -- the roster moved"
     for title in titles:
         select_on_home(ws, title)
-        ws.open()                       # the real launch path, so the project
+        ws.open(plan="solo")            # the real launch path, so the project
         assert ws.run.player.cart_error is None, title   # (and its sheet) is live
         assert type(ws.run.player.lua).__name__ == "MoycoreRun", \
             "%s fell back off moycore" % title

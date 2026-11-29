@@ -422,8 +422,8 @@ consoles): the lockstep session has two slots.
   built), and the adoption guards for re-runs in place go with the re-runs.
 - `runtime/run/players.py`: `EspNowLink.offer`, `candidate`,
   `launch_cart`'s re-run in place; `announce` becomes the beacon's state.
-- `tools/radio_room.py` and its uses in `tests/on_glass.py` and
-  `tools/perf_pass.py`: a solo run of a multiplayer seed meets nobody.
+- The radio-room bench lock (`radio_room` in `tests/on_glass.py` and
+  `tools/perf_pass.py`): a solo run of a multiplayer seed meets nobody.
 - Settings → 2 PLAYERS: `console_settings.set_two_player`, the `two_player`
   row in `runtime/system/settings_rows.py` and
   `runtime/system/settings_layer.py`, and its key in
@@ -438,14 +438,14 @@ consoles): the lockstep session has two slots.
   (`native/p4/moy_c6/espnow_shim_proto.h`).
 - `runtime/run/players.py`: the lobby's Python face on `EspNowLink`, beside
   the beam's.
-- `+runtime/shell/play_sheet.py`: the Players sheet, Nearby, both lobbies and
-  the end card, as toolkit pages. The invitation's question beside the
+- `runtime/shell/play_sheet.py`: the Players sheet, Nearby, both lobbies and
+  the end card, as toolkit pages (`runtime/shell/play_sheet_ui.py`). The invitation's question beside the
   beam's in `runtime/shell/shell_cards.py`, with PLAY NEARBY in the system
-  group. `runtime/shell/pause_ui.py`: RESTART MATCH (host), BACK TO LOBBY,
+  group. `runtime/shell/shell_cards.py` (`PauseMenu`): RESTART MATCH (host), BACK TO LOBBY,
   QUIT in a match.
 - `runtime/boot/devch_links.py`: dev verbs for a bench to drive the flow
-  without hands (`link host`, `link join NAME`, `link start`, and a `run`
-  that names its players), so a board pass can play a real match.
+  without hands (`link host`, `link look`, `link join NAME`, `link start`,
+  `link back`, `link leave`, `link pause`), so a board pass can play a real match.
 - The manifest's `moybyte.players` read where the launch decides to run.
 - Docs moved at each phase: `docs/netplay_v1.md` (§2's pairing, §3's exit,
   §4's re-run, §6), `docs/moy_cart_api.md` (Multiplayer's two ways),
@@ -454,15 +454,11 @@ consoles): the lockstep session has two slots.
 **The phases.** Each lands alone and leaves the console playable.
 
 - **A. The choice replaces forming.** The sheet with all three rows; 1 PLAYER
-  arms no radio; SAME SCREEN by the chooser rule; NEARBY CONSOLE arms the
-  radio and forms as today, but only between consoles that both chose it;
-  Settings → 2 PLAYERS and `tools/radio_room.py` go. The owner's bug (a
-  match that re-formed after a restart) ends here. Pins:
-  `+tests/test_play_sheet.py` (rows, greying per board, keys and touch, the
+  arms no radio; SAME SCREEN by the chooser rule; NEARBY CONSOLE opens Nearby;
+  Settings → 2 PLAYERS and the radio-room bench lock removed. Pins:
+  `tests/test_play_sheet.py` (rows, greying per board, keys and touch, the
   remembered row), `tests/test_local_two_player.py` (the chooser is player
-  one), `tests/test_espnow_link.py` (a 1 Player run never brings the radio
-  up; two NEARBY runs still match), the sheet's pixel goldens at 320×240 and
-  on a touch desk.
+  one), `tests/test_espnow_link.py` (a 1 Player run never brings the radio up).
 - **B. The lobby on the wire.** Protocol 4 in C: presence and session
   beacons, JOIN / ROSTER / READY / LEAVE / CLOSE / BACK, START bound to a
   lobby, RSSI, the paused bit; the same-cart pairing deleted. Pins:
@@ -471,9 +467,9 @@ consoles): the lockstep session has two slots.
   dropped; a protocol-3 beacon listed and never answered; a pause stalls
   without a give-up and silence still ends it).
 - **C. The screens over it.** Nearby, both lobbies, the pause menu's rows,
-  the end card, the dev verbs. Pins: `+tests/test_play_sheet.py` grown to the
+  the end card, the dev verbs. Pins: `tests/test_play_sheet.py` grown to the
   whole flow on two host consoles; an on-glass hosted match between two
-  boards in `tests/on_glass.py` driven by the dev verbs; goldens.
+  boards driven by the dev verbs.
 - **D. Invitations.** INVITE and the OS question, the flood rules shared with
   beaming's, BUSY in a match, presence from the always-on radio service.
   Needs #350 phase 1 (the service) and 2b (beaming's question). Pins: the
@@ -488,22 +484,14 @@ consoles): the lockstep session has two slots.
   invitation to a Zero with no page declined. Pins:
   `tests/test_web_link_e2e.py` and `tests/test_live_link.py`.
 
-## 7. Open decisions for the owner
+## 7. Settled owner decisions (2026-11-29)
 
-1. **A Download Play cart stays on the shelf, or goes after the match.**
-   Recommended: it stays, as a beamed cart does (one way in, with its
-   first-run ask), and the shelf's remove takes it away. A temporary copy
-   would be a second install path to keep honest.
-2. **Whether an idle console can be invited.** An invitation needs an
-   address, so a console must say it is there while it does nothing
-   (presence, §3.2). Recommended: visible by default while the radio
-   service runs, with Settings → Nearby: Hidden; the flood rules and BLOCK
-   already bound what visibility costs. The other way, only consoles with a
-   Nearby screen open can be invited, which is close to joining.
-3. **Settings → 2 PLAYERS goes.** Recommended: remove it; the sheet asks per
-   run, so a console-wide switch only lets a forgotten setting hand player
-   two to the next cart.
-4. **RESTART in a match.** Recommended: the host's RESTART MATCH restarts
-   both consoles from frame zero, and a guest has no restart (BACK TO LOBBY
-   is the guest's way back). The other way, any restart ends the match as
-   it does today, and the rematch is BACK TO LOBBY then START.
+1. **A Download Play cart stays on the shelf.** Same install path as a beamed
+   cart (with its first-run ask), and the shelf's remove takes it away.
+2. **An idle console is visible by default while the radio service runs**, with
+   `Settings → Nearby: Hidden`; flood rules and `BLOCK` bound visibility.
+3. **Settings → 2 PLAYERS is removed.** The Players sheet asks per run.
+4. **RESTART in a match:** the host's PauseMenu has `Restart Match`, which
+   restarts both consoles from frame zero with a new session inside the same
+   lobby (guest sees `"<host> restarted the match"`), while a guest has only
+   `Back to Lobby` (no restart).

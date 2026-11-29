@@ -1480,7 +1480,7 @@ def _open_cart_map(tmp_path, cart_name):
             break
     assert sel is not None, "cart %r not seeded" % cart_name
     ws.launcher.sel = sel
-    ws.open()
+    ws.open(plan="solo")
     ws.text.open_map()
     assert ws.menu_view == "map" and ws.map_ui.mapedit is not None
     drv = host_app.ConsoleDriver(ws)

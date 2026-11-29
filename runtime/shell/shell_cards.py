@@ -128,6 +128,12 @@ class PauseMenu:
 
     ITEMS = ("Resume", "Restart", "Options", "Quit")
     ICONS = ("play", "rotate", "settings", "close")
+    RESTART_MATCH = "Restart Match"
+    BACK_LOBBY = "Back to Lobby"
+    HOST_MATCH_ITEMS = ("Resume", RESTART_MATCH, BACK_LOBBY, "Options", "Quit")
+    HOST_MATCH_ICONS = ("play", "rotate", "wifi", "settings", "close")
+    GUEST_MATCH_ITEMS = ("Resume", BACK_LOBBY, "Options", "Quit")
+    GUEST_MATCH_ICONS = ("play", "wifi", "settings", "close")
     MINIMISE = "Minimise"
     HAND_ITEMS = ("Resume", MINIMISE, "Restart", "Options", "Quit")
     HAND_ICONS = ("play", "minimize", "rotate", "settings", "close")
@@ -182,6 +188,16 @@ class PauseMenu:
             return
         ws.run.player.pace.pause()
         self.stopped = False
+        np = getattr(ws, "netplay", None)
+        if np is not None:
+            if hasattr(np, "pause"):
+                np.pause(True)
+            if getattr(np, "index", 0) == 0:
+                self.rows, self.icons = self.HOST_MATCH_ITEMS, self.HOST_MATCH_ICONS
+            else:
+                self.rows, self.icons = self.GUEST_MATCH_ITEMS, self.GUEST_MATCH_ICONS
+            self._open()
+            return
         offers = getattr(ws.wm, "offers_window", None)
         if offers is not None and offers():
             self.rows, self.icons = self.DESK_ITEMS, self.DESK_ICONS
@@ -326,6 +342,9 @@ class PauseMenu:
         self._hold.drop()
         self._release()
         self.ws.bar_layer.drop_strips("pause")   # its bar's strip with it
+        np = getattr(self.ws, "netplay", None)
+        if np is not None and hasattr(np, "pause"):
+            np.pause(False)
         self.ws.run.player.pace.resume()
         self.ws.pause_touch()
 
@@ -404,6 +423,21 @@ class PauseMenu:
             self._shut()                  # the run stays held: it joins the running set
             if not ws.procs.minimise():
                 ws.run.player.pace.resume()
+        elif row == self.RESTART_MATCH:
+            self._shut()
+            ws.run.player.pace.resume()
+            lk = getattr(ws, "link", None)
+            if lk is not None and lk.lobby_start(ws):
+                ws.reset_canvas_state()
+                ws.start(plan="nearby")
+        elif row == self.BACK_LOBBY:
+            self._shut()
+            ws.run.player.pace.resume()
+            lk = getattr(ws, "link", None)
+            title = str((ws.cart or {}).get("title") or "")
+            if lk is not None:
+                lk.lobby_back(ws)
+            ws.play_sheet.reopen_lobby(ws, title, "")
         elif row == "Restart":
             self.close()
             ws.reset_canvas_state()
@@ -413,7 +447,16 @@ class PauseMenu:
             self._put()
             return
         elif row == "Quit":
-            self.close()
+            np = getattr(ws, "netplay", None)
+            lk = getattr(ws, "link", None)
+            if np is not None:
+                self._shut()
+                ws.run.player.pace.resume()
+                np.close()               # sends BYE before tearing down
+                if lk is not None:
+                    lk.lobby_leave(ws)
+            else:
+                self.close()
             ws.reset_canvas_state()
             ws.spine.exit_to_caller()
         ws.mark_dirty()
@@ -1155,7 +1198,7 @@ class SystemMenuUI:
         ws = self.ws
         m = ws.sysmenu
         return (m.open and (m.comp is None or getattr(m.comp, "SCRIM", None) is not None)) \
-            or ws.about or ws.pause.open or ws.confirm.open
+            or ws.about or ws.pause.open or ws.confirm.open or ws.play_sheet.open
 
     def draw_full(self, dt):
         """The menu on a frame of the whole glass: the scrim, then the card.

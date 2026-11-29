@@ -458,22 +458,31 @@ def _console(air, clock):
 
 
 def _meet(sides, pages, clock):
-    """Every side on the cart until each hears the others, then the first
-    offers and the match forms on both."""
-    for lk, _ws in sides:
-        lk.announce(CART, 0)
+    """First side hosts a lobby, second joins, host starts, and the match
+    forms on both."""
+    (la, wa), (lb, wb) = sides
+    assert la.lobby_host(wa, CART, cart_id="moybyte.brick_siege", version=1)
+    lb.looking(CART)
     for _ in range(100):
         clock.advance(300)
-        for lk, ws in sides:
-            lk.poll(ws)
+        la.poll(wa)
+        lb.poll(wb)
         _settle(pages)
-        if all(len(lk.peers) for lk, _ws in sides):
+        if lb.sessions_for("", CART):
             break
-    assert all(len(lk.peers) for lk, _ws in sides), "the sides hear each other"
-    for lk, _ws in sides:
-        lk.state = 1
-    (la, wa), (lb, wb) = sides
-    la.offer(wa, CART)
+    found = lb.sessions_for("", CART)
+    assert found, "the guest sees the host's lobby"
+    p = found[0]
+    assert lb.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    for _ in range(100):
+        _settle(pages, 5)
+        clock.advance(50)
+        la.poll(wa)
+        lb.poll(wb)
+        lob = la.lobby_info()
+        if lob is not None and lob.has_guest and lob.guest_ready:
+            break
+    assert la.lobby_start(wa), "host started the match"
     for _ in range(200):
         _settle(pages, 5)
         clock.advance(5)

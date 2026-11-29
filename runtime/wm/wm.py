@@ -372,6 +372,8 @@ class FullscreenStackWM:
             sig |= 512
         if ws.confirm.open:
             sig |= 1024
+        if ws.play_sheet.open:
+            sig |= 8192
         if ws.about:
             sig |= 128
         if _MIC[0]:
@@ -430,6 +432,8 @@ class FullscreenStackWM:
             overlays.append(ws.about_layer)
         if sig & 1024:
             overlays.append(ws.confirm_layer)
+        if sig & 8192:
+            overlays.append(ws.play_sheet_layer)
         if sig & 256:
             overlays.append(ws.notice_layer)
         if sig & 2048:

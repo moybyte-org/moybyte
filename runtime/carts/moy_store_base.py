@@ -244,7 +244,7 @@ VENDOR_KEY = "moybyte"
 VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles", "receives",
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "glass", "pictures", "animates", "native", "audio_ring",
-                 "entries", "wasi", "fixture", "seed", "api", "service_kib")
+                 "entries", "wasi", "fixture", "seed", "api", "service_kib", "players")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -256,7 +256,7 @@ API_LEVEL = 1
 # The API is frozen from the first public release; until then the level stays
 # and the fingerprint is re-pinned freely.
 API_FROZEN = False
-# API fingerprint: level 1 sha256 762bedf684caa9e0c3261cde40bbb2f348688f3e7cd682a72add9615f87be6ab
+# API fingerprint: level 1 sha256 bfcee99289f5fb4986e082bfcba015113b84d32d060c90c9d398646912a273f3
 API_LOWEST = 1
 
 

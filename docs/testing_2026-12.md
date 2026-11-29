@@ -103,10 +103,8 @@ files were not kept: see section 8).
   XIAO's, then the C3's, end to end (`zero_suite` waits on the T-Deck's
   row and holds one lock for both Zeros). That chain is longer than any
   console's suite, and every pass wall in A1 is bounded by the C3's suite.
-- **The perf stage runs one board at a time**, because two consoles in one
-  two-player cart form a match. `tools/radio_room.py` already serialises
-  every run of a multiplayer cart, the perf stage's included, so the
-  stage-wide serialisation is a second lock over the same hazard.
+- **The perf stage runs solo** (2026-11-29, #350): solo launches of two-player
+  carts arm no radio, so concurrent boards never auto-pair during perf runs.
 
 ### The consoles (T-Deck, Guition P4 measured; the others share the bodies)
 
@@ -138,8 +136,8 @@ load are under a second.
 Every board, the Zeros included, runs its suite from the first minute,
 concurrently. The things that need two boards (the Zero's page against a
 console, and a match between two consoles) run as one **pair stage**
-after both boards' suites end. Multiplayer carts stay under
-`tools/radio_room.py`'s lock. Nothing else serialises.
+after both boards' suites end. Solo runs of multiplayer carts arm no radio
+(#350), so nothing else serialises.
 
 ## 4. One suite, every board
 
