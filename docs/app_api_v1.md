@@ -545,7 +545,8 @@ their spans.
 
 **A placed page** gives each region a rect by the engine's one layout rule:
 a container gives each shown child its rect, fixed rows their height and
-the fills sharing the rest, a text editor whole lines. A `rows` list
+the fills sharing the rest, a text editor whole lines; a one-line label
+lies centred down its rect, level with its row's buttons. A `rows` list
 standing in a placed stack (no `scroll` round it) is a fill that scrolls
 its rows, as a table is; with `dir="col"` its rows' cells stand down the
 stack instead, as `dir="row"` stands them along a placed row: a button its

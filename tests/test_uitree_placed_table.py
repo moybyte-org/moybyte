@@ -1,8 +1,9 @@
 """The placed layout's table, grid, label and rule (native/moy_uitree's
 `place_at`, `draw_table`, `natural`): a table fills its stack and its
 canvas child draws each row in view, told its row; a grid takes its w= and
-h= at the top of its cell; a size="text" label is as wide as its text; a
-rule is its line; a popover hung from a node narrower than it hangs under
+h= at the top of its cell; a size="text" label is as wide as its text,
+and a one-line label lies centred down its row between the chevrons beside
+it; a rule is its line; a popover hung from a node narrower than it hangs under
 that node, w= wide, inside the page; an empty fills its stack and drops its
 disc where it would run past it."""
 import ast
@@ -228,3 +229,46 @@ def test_a_size_text_label_draws_as_measured_and_an_icon_alone_draws(tmp_path):
         assert a[2:] == b[2:] and c[2:] == d[2:], (a, b, c, d)
         assert _row_pixels(cv, a) == _row_pixels(cv, b), config
         assert _row_pixels(cv, c) != _row_pixels(cv, d), config
+
+
+def _ink(cv, r):
+    """The top and bottom rows inside rect `r` that hold a pixel off its
+    ground (its most common colour)."""
+    from collections import Counter
+    b = bytes(cv._buf)
+    x, y, w, h = r
+    rows = [[b[((y + j) * cv.w + x + i) * 2:((y + j) * cv.w + x + i) * 2 + 2] for i in range(w)]
+            for j in range(h)]
+    ground = Counter(p for row in rows for p in row).most_common(1)[0][0]
+    ink = [y + j for j, row in enumerate(rows) if any(p != ground for p in row)]
+    return (ink[0], ink[-1]) if ink else None
+
+
+def test_a_value_between_two_chevrons_stands_centred_down_its_row(tmp_path):
+    """A one-line label placed in a row's cell (the Sound pane header's
+    speed, the sprite's number between Previous and Next) lies centred down
+    the row, as its chevrons do: a size="text", a dim and a centred label
+    laid their text from the cell's top once, high in a taller row. Its
+    ink's middle is the chevrons' to a pixel, and it stands where a plain
+    label stands, on the handheld and at Large text."""
+    import uitree_c
+    import uitree_placed_between as F
+    from runtime import host_app
+    for n, config in enumerate(({}, dict(sys_size=(960, 720), font_scale=3))):
+        ws = host_app.build_workstation(str(tmp_path / ("carts%d" % n)), **config)
+        ws.pointer.visible = False
+        app = P.host(ws, F.layer(uitree_c.CEditorEngine))
+        drv = host_app.ConsoleDriver(ws)
+        for _ in range(3):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+        e, cv = app.engine, ws.sys_canvas
+        words = {}
+        for k in "abcd":
+            row, back, fwd = e.rect_of(k), e.rect_of("prev_" + k), e.rect_of("next_" + k)
+            x0 = back[0] + back[2]
+            chevrons, ink = _ink(cv, back), _ink(cv, (x0, row[1], fwd[0] - x0, row[3]))
+            assert chevrons == _ink(cv, fwd) and ink, (config, k, chevrons, ink)
+            assert abs(sum(ink) - sum(chevrons)) <= 2, (config, k, chevrons, ink)
+            words[k] = (ink[0] - row[1], ink[1] - row[1])
+        assert words["a"] == words["b"] == words["c"] == words["d"], (config, words)
