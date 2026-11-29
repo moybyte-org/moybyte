@@ -363,8 +363,8 @@ hardware reaches apps only through device APIs.
 ## The serial dev channel
 
 The console answers line commands on its USB serial through the one
-`runtime/boot/dev_channel.py` every board constructs; `tests/test_tdeck_on_glass.py`
-and `tools/board.py` drive it. TX always streamed. RX takes three changes that
+`runtime/boot/dev_channel.py` every board constructs; the on-glass suite
+(`tests/glass`) and `tools/board.py` drive it. TX always streamed. RX takes three changes that
 are only sufficient TOGETHER (#201, 2026-08-16), each measured as a failure on
 its own:
 

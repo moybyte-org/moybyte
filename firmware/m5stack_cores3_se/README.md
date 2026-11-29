@@ -95,9 +95,11 @@ its holder ends.
 
 ## On glass
 
-`tests/test_cores3_on_glass.py` (gated on `MOYBYTE_CORES3_PORT`) over the
-shared `tests/on_glass.py`; `tools/board.py pass cores3` builds, flashes and
-runs it with the perf stage. The USB is the SoC's USB-Serial/JTAG, so the
+Its checks on glass are the suite's (`tests/glass`, chosen by
+`tools/board_caps.py cores3`) and its own hardware's
+(`tests/glass/boards/test_cores3.py`: the AXP2101, the clock chip, the
+amplifier, the LED bar); `tools/board.py pass cores3` runs them with the
+perf stage. The USB is the SoC's USB-Serial/JTAG, so the
 suite attaches (`[serial] attach_only`) and the flash enters the ROM loader
 over USB on its own (`[flash] before = "usb_reset"`).
 

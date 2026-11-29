@@ -42,6 +42,11 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The machine's timing log (tools/timings.py) records real runs only: a test
 # that runs a timed tool writes nowhere unless it names its own log.
 os.environ["MOYBYTE_TIMINGS"] = os.devnull
+# A host run holds no board: the sessions its tools take (tools/board_session.py)
+# lock files of their own, never a board a pass on this machine is holding.
+if not os.environ.get("MOYBYTE_GLASS_BOARD"):
+    import tempfile
+    os.environ["MOYBYTE_SESSION_DIR"] = tempfile.mkdtemp(prefix="moy-sessions-")
 # ONE repo-root sys.path insert for the whole suite (2026-08-18). 83 test
 # files each carried the same four-line header for this; pytest imports
 # conftest before collecting any of them, so this is the only copy now. Test
@@ -291,7 +296,15 @@ def _memory_bounded():
                         "keep?" % (grown, _GROWTH_MB), pytrace=False)
 
 
+# The on-glass suite (tests/glass) drives the board MOYBYTE_GLASS_BOARD names;
+# a host run, which names none, does not collect it.
+collect_ignore = [] if os.environ.get("MOYBYTE_GLASS_BOARD") else ["glass"]
+
+
 def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "serial: the test needs the wall clock to itself; `make test`, "
+        "tools/preflight.sh and CI run the serial tests alone after the rest")
     config.addinivalue_line(
         "markers", "first_run: the test's carts are asked before their first run "
         "(app_perms.asks_first), as a cart that arrived as files is")
@@ -548,3 +561,28 @@ def _ui_checks(request):
         return
     pytest.fail("the UI checks found (tests/ui_checks.py):\n  " + "\n  ".join(found[:20])
                 + ("\n  ... %d more" % (len(found) - 20) if len(found) > 20 else ""), pytrace=False)
+
+
+@pytest.fixture(scope="session")
+def once(tmp_path_factory):
+    """`once(name, fn)`: `fn()`'s answer (JSON), computed by one worker of
+    this run and read by the rest. Under xdist a module's tests land on
+    several workers, and each would run a module fixture they share for
+    itself: a two-minute measurement on the boards' MicroPython, twice. With
+    no xdist it is `fn()`."""
+    import fcntl
+    import json
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        return lambda name, fn: fn()
+    shared = tmp_path_factory.getbasetemp().parent
+
+    def get(name, fn):
+        path = shared / ("once_%s.json" % name)
+        with open(shared / ("once_%s.lock" % name), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if path.exists():
+                return json.loads(path.read_text())
+            got = fn()
+            path.write_text(json.dumps(got))
+            return json.loads(path.read_text())
+    return get

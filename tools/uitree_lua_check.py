@@ -3,7 +3,7 @@
 
     .venv/bin/python tools/uitree_lua_check.py [--snapshot] CART_DIR ...
 
-Two halves, the spec's checker for Lua (its section 23):
+Two halves:
 
 1. The run. The app's scripts run once, in a host Lua built from the
    console's own (native/moy_lua/lua, LUA_32BITS) with the debug library the

@@ -2,29 +2,35 @@
 """Cut a release: merge `dev` into `master` and bump the firmware version.
 
 The two branches are the two OTA channels (the `release` skill,
-.claude/skills/release/SKILL.md). `dev` is where work lands and where CI publishes beta images from;
-`master` is what users get -- the site's flasher and the stable OTA channel both
-read the release that a master build publishes. The merge IS the release event,
-so the version bump belongs to it and not to the commit that happened to be
-last on dev.
+.claude/skills/release/SKILL.md). `dev` is where work lands and where the
+nightly beta is built from; `master` is what users get -- the site's flasher
+and the stable OTA channel both read the release this publishes. The merge IS
+the release event, so the version bump belongs to it and not to the commit
+that happened to be last on dev.
 
-    make release NAME=0.7         # merge dev -> master, name it, bump, commit, tag
+    make release NAME=0.7         # merge dev -> master, name it, bump, commit, tag, publish
     make release NAME=0.7 NOTES="..."   # ... and record why, beside the constant
     make release NAME=0.7 PUSH=1        # ... and push (master + the tag)
 
 What it does, in order, stopping at the first thing that looks wrong:
 
-    1. clean tree, and `dev` and `master` both level with origin
-    2. CI's host lane (`tools/preflight.sh`) -- the gate the release is
-       entitled to, and the one that catches a stale derived artifact
-    3. checkout master, `merge --no-ff dev`
+    1. clean tree, and `dev` and `master` not behind origin (origin may be
+       unreachable: the branches are then compared with the last fetch)
+    2. checkout master, `merge --no-ff dev`
+    3. CI's host lane (`tools/preflight.sh --no-firmware`) on the merge --
+       the gate the release is entitled to, and the one that catches a stale
+       derived artifact; the images build in step 5, from the bumped tree
     4. FIRMWARE_VERSION N -> N+1 in moy_ota.py, with NOTES as its comment,
-       and FIRMWARE_NAME set to NAME when one is given
-    5. commit "release: v<NAME>" + tag "v<NAME>"
-    6. print the push command -- it does NOT push unless asked
+       and FIRMWARE_NAME set to NAME when one is given; commit
+       "release: v<NAME>" + tag "v<NAME>"
+    5. publish: every board's image built and published to the stable
+       release (tools/release_publish.py --channel stable), which is the
+       moment a device somewhere is offered this build
+    6. push master and the tag, only when asked (PUSH=1): GitHub holds the
+       source, not the release, so the push can wait for a reachable origin
 
-Step 6 is deliberate. Pushing master is the moment a device somewhere is
-offered this build, so it is a separate keystroke, taken knowingly.
+Run it from a worktree on master (tools/worktree.py new rel): the images
+build there.
 
 Two numbers, and only one of them is for people. FIRMWARE_VERSION is a
 monotonic int the device compares with `>` -- it is signed as an int, and betas
@@ -123,7 +129,8 @@ def preconditions(skip_tests):
     if git("status", "--porcelain"):
         raise Stop("the working tree has changes -- commit or stash them first "
                    "(a release must be exactly what is on the branch)")
-    git("fetch", "origin", capture=True)
+    if subprocess.run(("git", "fetch", "origin"), cwd=ROOT, capture_output=True).returncode:
+        print("note: origin is unreachable -- the branches are compared with its last fetch")
     for branch in (DEV, MAIN):
         if not git("rev-parse", "--verify", "--quiet", branch, check=False):
             raise Stop("no local `%s` branch" % branch)
@@ -137,8 +144,8 @@ def preconditions(skip_tests):
             raise Stop("%s is %s commit(s) behind %s -- pull first"
                        % (branch, behind, remote))
         if branch == MAIN and int(ahead):
-            raise Stop("%s is %s commit(s) ahead of origin -- push or reset "
-                       "before cutting a release" % (branch, ahead))
+            print("note: %s is %s commit(s) ahead of origin -- an earlier release "
+                  "not pushed yet; PUSH=1 pushes them with this one" % (branch, ahead))
     pending = git("rev-list", "--count", "%s..%s" % (MAIN, DEV))
     if pending == "0":
         raise Stop("%s has nothing %s does not -- nothing to release"
@@ -165,15 +172,27 @@ def gate(skip_tests):
     if skip_tests:
         print("SKIPPING the release gate (--no-tests)")
         return
-    print("running CI's host lane on the merged tree (tools/preflight.sh) ...")
-    p = subprocess.run([os.path.join(ROOT, "tools", "preflight.sh")], cwd=ROOT)
+    print("running CI's host lane on the merged tree (tools/preflight.sh --no-firmware) ...")
+    p = subprocess.run([os.path.join(ROOT, "tools", "preflight.sh"), "--no-firmware"], cwd=ROOT)
     if p.returncode != 0:
         raise Stop("preflight failed ON THE MERGE -- that is the release gate. "
                    "The merge commit is still there so you can look at it; "
                    "`git reset --hard origin/master` undoes it")
 
 
-def cut(name, notes, push, skip_tests):
+def publish():
+    """Step 5: every board's image from the released tree, published to the
+    stable release."""
+    print("building every board's image and publishing the stable release ...")
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "release_publish.py"),
+                        "--channel", "stable"], cwd=ROOT)
+    if p.returncode != 0:
+        raise Stop("the publish failed -- the release is cut and tagged but not "
+                   "published; once it is fixed, `tools/release_publish.py "
+                   "--channel stable` publishes it")
+
+
+def cut(name, notes, push, skip_tests, skip_publish=False):
     started = git("rev-parse", "--abbrev-ref", "HEAD")
     if name is not None and not NAME_SHAPE.match(name):
         raise Stop("NAME must be MAJOR.MINOR or MAJOR.MINOR.PATCH (got %r) -- it "
@@ -222,17 +241,21 @@ def cut(name, notes, push, skip_tests):
         raise
 
     print("\n%s cut on %s (was on %s) -- build %d" % (tag, MAIN, started, version))
+    if skip_publish:
+        print("NOT published (--no-publish): `tools/release_publish.py --channel "
+              "stable` publishes it")
+    else:
+        publish()
+        print("published to firmware-latest: the stable OTA offers %s now; "
+              "tools/site_local.sh and tools/site_deploy_cf.sh put it on the "
+              "site's flasher" % tag)
     if push:
         git("push", "origin", MAIN, capture=False)
         git("push", "origin", tag, capture=False)
-        print("pushed -- CI builds the stable images and publishes "
-              "firmware-latest + the site")
+        print("pushed %s and %s" % (MAIN, tag))
         return 0
-    print("\nNothing has been pushed. When you are ready:\n\n"
-          "    git push origin %s %s\n\n"
-          "That is what publishes it: CI builds both boards, replaces the\n"
-          "`firmware-latest` release the site's flasher and the stable OTA\n"
-          "channel read, and republishes the page." % (MAIN, tag))
+    print("\nNothing has been pushed. When origin is reachable:\n\n"
+          "    git push origin %s %s\n" % (MAIN, tag))
     return 0
 
 
@@ -250,9 +273,12 @@ def main(argv=None):
                     help="push master + the tag when it all worked")
     ap.add_argument("--no-tests", action="store_true",
                     help="skip `tools/preflight.sh` (you have just run it)")
+    ap.add_argument("--no-publish", action="store_true",
+                    default=bool(os.environ.get("NO_PUBLISH")),
+                    help="cut and tag, and build and publish nothing")
     args = ap.parse_args(argv)
     try:
-        return cut(args.name, args.notes, args.push, args.no_tests)
+        return cut(args.name, args.notes, args.push, args.no_tests, args.no_publish)
     except Stop as exc:
         print("\nrelease stopped: %s" % exc, file=sys.stderr)
         return 1

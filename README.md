@@ -181,8 +181,7 @@ window manager and app API in this repo are outside it.
 
 Without a toolchain, the [project site](https://os.moybyte.com/)
 flashes a board from Chrome or Edge over Web Serial, using the images from the
-[`firmware-latest`](https://github.com/moybyte-org/moybyte/releases/tag/firmware-latest)
-release.
+`firmware-latest` release (served at `https://os.moybyte.com/releases/firmware-latest/`).
 
 From source, each board's `build.sh` downloads the MicroPython and ESP-IDF it
 needs into `.build/`, so the first build is slow:
@@ -197,8 +196,7 @@ make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/d
 ```
 
 `master` is the tested branch: its builds go to `firmware-latest` and the stable
-update channel. Work happens on `dev`, whose builds go to
-[`firmware-beta`](https://github.com/moybyte-org/moybyte/releases/tag/firmware-beta)
+update channel. Work happens on `dev`, whose nightly builds go to `firmware-beta`
 and to boards that pick the beta channel in Settings → CHANNEL.
 
 Each `firmware/<board>/` directory has a README with that board's hardware

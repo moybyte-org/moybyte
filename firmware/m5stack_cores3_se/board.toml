@@ -281,24 +281,30 @@ unused = [15, 16, 38, 39, 40, 41, 42, 45, 46, 47, 48]
 
 [[hardware.resource]]
 name = "spi2"
+check = ["panel", "card"]
+check_canvas = [320, 240]
 class = "os"
 pins = {sck = 36, mosi = 37, miso = 35, tft_cs = 3, sd_cs = 4}
 why = "the panel and the TF card share it, the panel's D/C on the MISO pad (native/moy_lcd's D/C ON MISO); a per-op teardown hangs the board (README.md)"
 
 [[hardware.resource]]
 name = "i2c0"
+check = "own"
 class = "os"
 pins = {sda = 12, scl = 11, sys_int = 21, pad_int = 10}
 why = "the internal bus: the AXP2101, the AW9523, the FT6336U, the AW88298, the ES7210, the BM8563, and the Faces Gamepad3 over the M-Bus (its IRQ on G10); the AW9523's INTN on G21"
 
 [[hardware.resource]]
 name = "speaker"
+check = "own"
 class = "os"
 pins = {bck = 34, ws = 33, dout = 13, mclk = 0}
 why = "the AW88298 amplifier the console's mix plays through; MCLK clocks the ES7210 beside it (native/moy_audio/moy_aud_out.c)"
 
 [[hardware.resource]]
 name = "bar"
+check = "leds"
+check_count = 10
 class = "class"
 api = "leds"
 pins = {data = 5}
@@ -306,30 +312,35 @@ why = "the Faces Bottom3's ten SK6812s, dark at boot, an app's through the leds 
 
 [[hardware.resource]]
 name = "backlight"
+check = ["backlight", "own"]
 class = "class"
 api = "brightness"
 pins = []
 
 [[hardware.resource]]
 name = "battery"
+check = ["battery", "own"]
 class = "class"
 api = "battery"
 pins = []
 
 [[hardware.resource]]
 name = "mic"
+check = "mic"
 class = "class"
 api = "mic"
 pins = {din = 14}
 
 [[hardware.resource]]
 name = "radio"
+check = "radio"
 class = "class"
 api = ["http", "ble"]
 pins = []
 
 [[hardware.resource]]
 name = "gpio"
+check = "lease"
 class = "lease"
 pins = [1, 2, 6, 7, 8, 9, 17, 18, 43, 44]
 why = "the Grove ports A (G1/G2), B (G8/G9) and C (G18/G17) and the M-Bus's free pads, handed to one process"

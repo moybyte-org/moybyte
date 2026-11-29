@@ -62,6 +62,7 @@ typedef struct {
     size_t session_peak;        // the high-water of the last session alone
     uint32_t handshake_ms;      // accept to the shell's start, last session
     size_t arena_peak;          // the most of a shell's arena a session used
+    int pair;                   // which kept pair the served globals are (0, 1; -1: neither)
     int listening;
 } moy_ssh_stats_t;
 

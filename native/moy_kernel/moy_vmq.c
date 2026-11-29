@@ -184,6 +184,16 @@ void moy_vmq_drop(uint32_t pid) {
     }
 }
 
+bool moy_vmq_waiting(uint32_t pid) {
+    bool waiting = false;
+    MOY_SYNC_LOCK(&s_lock);
+    for (uint32_t i = 0; i < MOY_VMQ_SLOTS && !waiting; i++) {
+        waiting = s_slot[i].kind == CALL && s_slot[i].pid == pid;
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
+    return waiting;
+}
+
 uint32_t moy_vmq_serve(void) {
     uint32_t calls = 0;
     for (;;) {

@@ -160,6 +160,10 @@ moy_sh_t *moy_sh_new(const moy_sh_host_t *host, size_t arena, const char *home,
 #define MOY_SH_HOME_MAX 96
 int moy_sh_go_home(moy_sh_t *s, const char *const *dirs);
 
+// `dir` (a folder) made the session's home, its working folder untouched: 0,
+// or -1 when it is not one (the home stays as it was).
+int moy_sh_set_home(moy_sh_t *s, const char *dir);
+
 // The session's working folder made `dir` (a folder of its tree, its home
 // untouched): 0, or -1 when it is not one (the session stays where it was).
 int moy_sh_cd(moy_sh_t *s, const char *dir);

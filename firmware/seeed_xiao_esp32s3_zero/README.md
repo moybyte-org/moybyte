@@ -86,10 +86,12 @@ make firmware-monitor-zero PORT=/dev/ttyACM0         # the only way to watch it
 tools/board.py pass xiao_zero c3_zero                # build, flash, reset, both Zeros' suite
 ```
 
-`tests/test_zero_on_glass.py` is both Zeros' on-glass suite: Improv over
-the cable to a bench network (`MOYBYTE_BENCH_WIFI`), the browser console
-this board serves, the live socket's echo and the RAM it costs, and, with
-a T-Deck on `MOYBYTE_TDECK_PORT`, a page's match against it. It reaches the
+The Zeros run the one on-glass suite (`tests/glass`), their checks in
+`tests/glass/test_web.py`: Improv over the cable to a bench network
+(`MOYBYTE_BENCH_WIFI`), the browser console this board serves, the live
+socket's echo and the RAM it costs; with a T-Deck in the same pass, the
+pair stage (`tests/glass/test_pair.py`) plays a page's match against it
+and Moy Mesh over LoRa. It reaches the
 board over Improv and the raw REPL (Ctrl-C stops the store host, a soft
 reset starts it again) and gives the store back as it found it.
 

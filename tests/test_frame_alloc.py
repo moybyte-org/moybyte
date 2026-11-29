@@ -1645,8 +1645,8 @@ def _run(tmp_path, entry="measure", more="", why=None):
 
 
 @pytest.fixture(scope="module")
-def result(tmp_path_factory):
-    return _run(tmp_path_factory.mktemp("frame_alloc"))
+def result(tmp_path_factory, once):
+    return once("frame_alloc", lambda: _run(tmp_path_factory.mktemp("frame_alloc")))
 
 
 # What a window may net, in bytes. Not zero: the input poller is a thread, and

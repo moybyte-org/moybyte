@@ -297,7 +297,8 @@ def test_tapping_the_wifi_icon_opens_the_settings_wifi_panel(tmp_path):
 
 def test_tapping_the_wifi_icon_on_the_desk_opens_the_panel_as_a_popover(tmp_path):
     """The same tap in desktop mode: the panel in a popover anchored at the
-    widget, no Settings window, the lease held while it is open."""
+    widget, no Settings window, the lease held while it is open and let go
+    when the widget closes it."""
     from ws_helpers import build_desktop_ws
     from runtime import host_app
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
@@ -310,6 +311,10 @@ def test_tapping_the_wifi_icon_on_the_desk_opens_the_panel_as_a_popover(tmp_path
     assert not ws.wm.top_is("settings")
     assert "settings" in ws.leases.holders()
     assert not any(c.get("path", "").endswith("wifi.moy") for c in ws.carts.all)
+    drv.click(*_center(lay.wifi_btn))
+    drv.frame(1 / 30)
+    assert not ws.sysmenu.open
+    assert ws.leases.holders() == []
 
 
 # -- cached running-cart top bar (#43): render once, blit each frame ---------

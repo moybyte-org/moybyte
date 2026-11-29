@@ -38,6 +38,7 @@ LUA_SVC_NEED = 40 << 10         # a Lua service at its start: its stack and its 
 SVC_EXITED = 4                  # moycore_svc.h's MOYCORE_SVC_EXITED
 SVC_STOP_WAIT_MS = 2500         # MOYCORE_SVC_STOP_MS (TERM to KILL) and a margin
 EINVAL = 22
+EBADF = 9
 
 
 def _sleep_ms(ms):
@@ -160,7 +161,7 @@ class LuaServices:
         svc = runtime()
         got = svc.svc_info(p.native)
         if got is None:
-            p.native = 0
+            self._gone(p)
             return False
         state, code, heap, cpu_us = got[0], got[1], got[2], got[3]
         why = got[5]
@@ -182,9 +183,24 @@ class LuaServices:
 
     def stop(self, p):
         """Lua service `p`'s TERM, handed to its state; its end is the
-        poll's."""
-        runtime().svc_stop(p.native)
+        poll's, or now where its state is gone."""
+        try:
+            runtime().svc_stop(p.native)
+        except OSError as e:
+            if not e.args or e.args[0] != EBADF:
+                raise
+            self._gone(p)
+            return
         self.sched.poll()
+
+    def _gone(self, p):
+        """Lua service `p`, whose handle the tier no longer knows (its
+        state closed past the scheduler): its row ended, as a crash, so no
+        stop or start meets a row with no state under it."""
+        p.native = 0
+        if p.state != EXITED:
+            _log(ERR, p.pid, "its state is gone")
+            self.sched._exit(p, EXIT_CRASHED)
 
     def reset(self):
         """Every Lua service ended (a test's teardown). A stepped state is

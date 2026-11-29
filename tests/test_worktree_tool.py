@@ -176,6 +176,37 @@ def test_rm_reads_dev_as_the_remote_branch_when_there_is_one(repo, capsys):
     assert "branch wt deleted" in capsys.readouterr().out
 
 
+def test_rm_reads_dev_as_the_local_branch_when_a_remote_is_stale(repo, capsys):
+    """A remote nobody pushes any more trails the local dev: work landed on
+    the local dev is landed."""
+    remote = repo.parent / "stale.git"
+    git(repo.parent, "init", "-q", "--bare", str(remote))
+    git(repo, "remote", "add", "origin", str(remote))
+    git(repo, "push", "-q", "origin", "dev")
+    new(repo)
+    commit(wt_path(repo), "new.txt", "work\n", "work")
+    git(repo, "merge", "-q", "--ff-only", "wt")
+    assert rm(repo) == 0
+    assert "branch wt deleted" in capsys.readouterr().out
+
+
+def test_rm_counts_a_tree_at_a_release_on_master_as_landed(repo, capsys):
+    git(repo, "checkout", "-q", "-b", "master")
+    release = commit(repo, "VERSION", "1\n", "release 1")
+    git(repo, "checkout", "-q", "dev")
+    new(repo, "wt", "--from", release)
+    assert rm(repo) == 0
+    assert "branch wt deleted" in capsys.readouterr().out
+
+
+def test_rm_names_dev_and_master_for_work_on_neither(repo, capsys):
+    git(repo, "branch", "master")
+    new(repo)
+    commit(wt_path(repo), "new.txt", "work\n", "work")
+    assert rm(repo) == 2
+    assert "1 commit(s) not on dev or master" in capsys.readouterr().err
+
+
 def test_prune_removes_landed_worktrees_and_keeps_the_rest(repo, capsys):
     for name in ("landed", "changed", "ahead"):
         new(repo, name)
@@ -240,14 +271,17 @@ def test_prune_keeps_a_worktree_with_untracked_files(repo, capsys):
     assert os.path.isdir(wt_path(repo, "notes"))
 
 
-def test_new_starts_at_the_remote_dev_and_tracks_nothing(repo, tmp_path):
-    """A worker starts at what has landed, not at a main checkout's dev that
-    trails it, and its branch never pushes to dev by default."""
-    remote = tmp_path / "remote.git"
-    git(repo, "clone", "-q", "--bare", str(repo), str(remote))
-    git(repo, "remote", "add", "origin", str(remote))
+def test_new_starts_at_the_furthest_dev_and_tracks_nothing(repo, tmp_path):
+    """A worker starts at what has landed: of the main checkout's dev and the
+    remotes', the one that contains the others, whichever remote that is.
+    Its branch never pushes to dev by default."""
+    for name in ("origin", "gitlab"):
+        remote = tmp_path / (name + ".git")
+        git(repo, "clone", "-q", "--bare", str(repo), str(remote))
+        git(repo, "remote", "add", name, str(remote))
+    git(repo, "fetch", "-q", "origin")
     other = tmp_path / "other"
-    git(tmp_path, "clone", "-q", str(remote), str(other))
+    git(tmp_path, "clone", "-q", str(tmp_path / "gitlab.git"), str(other))
     landed = commit(other, "LANDED", "x\n", "landed elsewhere")
     git(other, "push", "-q", "origin", "dev")
     assert new(repo) == 0

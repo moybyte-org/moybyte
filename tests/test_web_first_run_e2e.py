@@ -8,6 +8,16 @@
   * `?edit=<cart>&tab=code` boots into the Editor on that cart's Code tab, where
     a plain visit boots to the home; it opens the cart the browser's store holds,
     so a visitor's edits are kept, never re-seeded over.
+  * `?demo=1`: a page that keeps nothing past its tab does not toast it on
+    arrival; Settings' Carts row still says In this tab only, and a page that
+    stops keeping later toasts it as any page does.
+  * `?handheld=1&size=480x320`: the full-screen tier on a 3:2 glass, as the
+    Guition S3 runs it, which fills a 3:2 frame; `?handheld=1` alone stays the
+    320x240 console (the query parsing is tests/test_web_page_boot.py's).
+  * framed as moybyte.com frames it (`?start=1&demo=1&size=1024x600` in a box
+    of fractional CSS size), the canvas covers the frame edge to edge, and
+    the frame's outermost rows and columns are the console's own pixels: no
+    focus ring, page ground or seam of the host page shows along an edge.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_first_run_e2e.py
 
@@ -173,3 +183,116 @@ def test_an_unknown_cart_leaves_the_home(tmp_path, base):
     got, out = _load(tmp_path, base, tmp_path / "chrome", "&edit=nothing.here&tab=code",
                      "dark", "unknown")
     assert got["tab"] != "code", out[-2000:]
+
+
+# A page with no storage, at the page's seam: the worker's first account of
+# where the carts went reads "none" (worker.js seedRoot, with no OPFS), and
+# the site store's later accounts never come.
+NO_STORE = """(() => {
+  let attach;
+  Object.defineProperty(window, "__moyAttach", {configurable: true,
+    set(f) { attach = f; },
+    get() { return function (w) { attach(w); const h = w.onmessage; let said = false;
+      w.onmessage = function (e) { let d = e.data;
+        if (d && d.t === "persist" && d.mode === "site") {
+          if (said) return;
+          said = true;
+          d = {t: "persist", mode: "none", s: "This tab keeps nothing"};
+        }
+        return h.call(w, {data: d}); }; }; }});
+})();"""
+NOTICE = ("window.__moyState().then(s => '%s ' + JSON.stringify("
+          "{notice: s.notice_up, kept: s.page && s.page.kept, mode: PZMODE}))")
+FRAME = {"width": 600, "height": 400, "dpr": 2, "mobile": False}
+COVER = ("window.__moyState().then(s => { const b = cv.getBoundingClientRect(); "
+         "return 'COVER ' + JSON.stringify({W: W, H: H, w: b.width, h: b.height, "
+         "iw: innerWidth, ih: innerHeight, glass: s.glass}); })")
+
+
+def _tagged(js, tag):
+    return next(json.loads(j[len(tag) + 1:]) for j in js if j.startswith(tag + " "))
+
+
+@pytest.mark.parametrize("demo", [False, True], ids=["plain", "demo"])
+def test_a_demo_keeps_the_arrival_warning_to_its_settings_row(tmp_path, base, demo):
+    query = "?start=1" + ("&demo=1" if demo else "")
+    steps = [{"wait": 3000}, {"js": NOTICE % "ARRIVED"},
+             {"js": "pzMode('none', 'this browser stopped saving'), 'stopped'"},
+             {"wait": 400}, {"js": NOTICE % "STOPPED"}]
+    _out, js = web_e2e.run(tmp_path, "demo", query, steps, base, tmp_path / "chrome",
+                           boot_ms=30000, init=NO_STORE)
+    arrived, stopped = _tagged(js, "ARRIVED"), _tagged(js, "STOPPED")
+    assert arrived["mode"] == "none" and arrived["kept"] == "In this tab only", arrived
+    if demo:
+        assert arrived["notice"] is None, arrived
+    else:
+        assert arrived["notice"][0] == "This tab keeps nothing", arrived
+    assert stopped["notice"][0] == "this browser stopped saving", stopped
+
+
+@pytest.mark.parametrize("query,glass", [("?start=1&handheld=1&size=480x320", (480, 320)),
+                                         ("?start=1&handheld=1", (320, 240))],
+                         ids=["3:2", "4:3"])
+def test_a_sized_handheld_fills_its_frame(tmp_path, base, query, glass):
+    _out, js = web_e2e.run(tmp_path, "held", query, [{"wait": 3000}, {"js": COVER}], base,
+                           tmp_path / "chrome", device=FRAME, boot_ms=30000)
+    st = _tagged(js, "COVER")
+    assert (st["W"], st["H"]) == glass, st
+    assert st["glass"]["cls"] == "handheld", st
+    if glass == (480, 320):
+        # The 3:2 glass fills the 3:2 frame edge to edge.
+        assert abs(st["w"] - st["iw"]) <= 1 and abs(st["h"] - st["ih"]) <= 1, st
+    else:
+        assert st["h"] >= st["ih"] - 1 and st["w"] < st["iw"] - 20, ("pillarboxed", st)
+
+
+# moybyte.com's box for the player, in CSS pixels: fractional, as its layout is.
+EMBED_BOX = (1202.8, 704.8)
+EMBED = ("(() => { const d = document.createElement('div');"
+         " d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff';"
+         " const f = document.createElement('iframe'); f.id = 'frm';"
+         " f.style.cssText = 'position:absolute;left:40px;top:30px;width:%spx;height:%spx;"
+         "border:0;display:block';"
+         " f.src = '/?start=1&demo=1&scheme=%s&size=1024x600';"
+         " d.appendChild(f); document.body.appendChild(d); return 'framed'; })()")
+# The frame's box and viewport, the canvas's rect in it, and the colours of
+# the canvas's two outermost rows and columns on each side (a scaled canvas
+# pixel lands on one screen line or two).
+EDGES = """(() => { const f = document.getElementById('frm'), w = f.contentWindow,
+  c = w.document.getElementById('cv'), x = c.getContext('2d'), b = c.getBoundingClientRect(),
+  r = f.getBoundingClientRect(), W = c.width, H = c.height;
+  const hex = (d) => { const s = new Set();
+    for (let i = 0; i < d.length; i += 4) s.add((d[i] << 16 | d[i + 1] << 8 | d[i + 2]).toString(16));
+    return [...s]; };
+  return 'EDGES ' + JSON.stringify({frame: [r.left, r.top, r.width, r.height],
+    iw: w.innerWidth, ih: w.innerHeight, cv: [b.left, b.top, b.right, b.bottom],
+    top: hex(x.getImageData(0, 0, W, 2).data), bottom: hex(x.getImageData(0, H - 2, W, 2).data),
+    left: hex(x.getImageData(0, 0, 2, H).data), right: hex(x.getImageData(W - 2, 0, 2, H).data)});
+})()"""
+
+
+@pytest.mark.parametrize("scheme", ["dark", "light"])
+def test_an_embedded_player_fills_its_frame_edge_to_edge(tmp_path, base, scheme):
+    from PIL import Image
+    steps = [{"js": EMBED % (EMBED_BOX + (scheme,))},
+             {"waitFor": "(() => { const w = document.getElementById('frm').contentWindow;"
+                         " return w.GLASS !== undefined && w.document.getElementById('s')"
+                         ".textContent === 'live'; })()", "timeout": 30000},
+             {"wait": 1500}, {"js": EDGES}, {"page": "embed"}]
+    _out, js = web_e2e.run(tmp_path, "embed", "?start=1&demo=1", steps, base,
+                           tmp_path / "chrome", scheme=scheme, boot_ms=30000,
+                           device={"width": 1300, "height": 780, "dpr": 1, "mobile": False})
+    st = _tagged(js, "EDGES")
+    left, top, right, bottom = st["cv"]
+    assert left <= 0 and top <= 0 and right >= st["iw"] and bottom >= st["ih"], st
+    shot = Image.open(tmp_path / "shots_embed" / "embed.png").convert("RGB")
+    x0, y0 = round(st["frame"][0]), round(st["frame"][1])
+    x1, y1 = x0 + st["iw"] - 1, y0 + st["ih"] - 1
+    lines = {"top": [(x, y0) for x in range(x0, x1 + 1)],
+             "bottom": [(x, y1) for x in range(x0, x1 + 1)],
+             "left": [(x0, y) for y in range(y0, y1 + 1)],
+             "right": [(x1, y) for y in range(y0, y1 + 1)]}
+    for edge, at in lines.items():
+        own = set(st[edge])
+        stray = {"%x" % (r << 16 | g << 8 | b) for r, g, b in map(shot.getpixel, at)} - own
+        assert not stray, (edge, sorted(stray), st["frame"], st["iw"], st["ih"])

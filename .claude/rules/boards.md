@@ -158,7 +158,14 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   driver's start then takes more internal RAM than the move freed, for as
   long as the driver is up. A component's static scratch moves to PSRAM
   by a patch that allocates it while the component runs instead
-  (`moybyte_patch_mdns_psram`, `tools/patch_mdns_psram.py`).
+  (`moybyte_patch_mdns_psram`, `tools/patch_mdns_psram.py`), or one that
+  lives for good is made in PSRAM at the start (the TCP pcb slots,
+  `tools/patch_lwip_pcb_pool.py`). The no-init option
+  (`CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY`) is no way round it:
+  ESP-IDF refuses `CONFIG_SPIRAM_IGNORE_NOTFOUND` beside either option, and
+  without it the WiFi and lwIP defaults turn to their PSRAM-only profile
+  (static and cached TX buffers, no out-of-order pbufs), under which the
+  T-Deck's BLE did not start beside WiFi (2026-11-28, `test_radio.py`).
 
 ## Hard constraints — each one hung or bricked a board
 
@@ -460,7 +467,7 @@ stages 1–6 all absent. Its README is the authority; what bites:
   because a wedged USB-Serial/JTAG never answers an open.
 - Its patch ladder is the kernel entry's `moybyte_patch_native_code_free`,
   the ones every board takes (`slice_store`, `import_cache`,
-  `pwm_ledc_book`) and the console's two for Improv over the cable
+  `pwm_ledc_book`, `lwip_pcb_pool`) and the console's two for Improv over the cable
   (`usj_rx_init`, since a browser writes to it while it boots, and
   `usj_improv`, which keeps Improv's frames from the REPL where
   mpconfigboard.h defines `MOY_IMPROV`); every other one says why not

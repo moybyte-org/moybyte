@@ -63,7 +63,7 @@ if NEW == nil then
   fail("E00", "load", "the C engine is not in this build", "a build with native/moy_uitree's Lua face", "none", FIX)
 end
 
--- a refusal of the engine's at `at`: a mistake the spec names, or what it does not draw yet
+-- a refusal of the engine's at `at`: a mistake the contract names, or what it does not draw yet
 local function check(r, what, at)
   if r >= 0 then return r end
   if r == E_CHECK then fail(X:error_code(), at, what .. ": " .. X:error()) end

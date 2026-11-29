@@ -450,17 +450,21 @@ unused = [10, 11, 12, 13, 14, 15, 16, 17, 18, 47, 48]
 
 [[hardware.resource]]
 name = "gpio"
+check = "lease"
 class = "lease"
 pins = [1, 2, 4, 5, 6, 21]
 
 [[hardware.resource]]
 name = "lora"
+check = "lora"
 class = "class"
 api = "lora"
 pins = {sck = 7, miso = 8, mosi = 9, cs = 41, rst = 42, busy = 40, irq = 39, rxen = 38}
 
 [[hardware.resource]]
 name = "uart0"
+check = "none"
+check_why = "the UART REPL, the recovery path: the suite reaches the board over USB"
 class = "os"
 pins = {tx = 43, rx = 44}
 why = "D6/D7: MicroPython's REPL, the recovery path"

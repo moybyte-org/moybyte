@@ -1,6 +1,6 @@
 {
- "spec": "ui_api_spec_2026-11.md revision 4",
- "about": "The UI API's contract as data: every error code (§25.2), node kind and prop (§7), takes= value (§5.4), role (§13.1), retired name (§7.9), app field (§19.1) and system value (§14). Both reference layers are tested against it (tests/test_uitree_contract.py). Every entry is built; a layer's gaps are known.json's.",
+ "doc": "docs/app_api_v1.md §3",
+ "about": "The UI API's contract as data: every error code, node kind and prop, takes= value, role, retired name, app field and system value, which docs/app_api_v1.md §3 describes (its freeze list tools/gen_uitree_schema.py writes from this table). Both reference layers are tested against it (tests/test_uitree_contract.py). Every entry is built; a layer's gaps are known.json's.",
  "types": {
   "tpl": "a template",
   "cond": "a condition",
@@ -31,8 +31,8 @@
   }
  },
  "child_props": {
-  "span": "a grid's child (§7.6)",
-  "grow": "a row's child (§7.1)"
+  "span": "a grid's child",
+  "grow": "a row's child"
  },
  "codes": {
   "A01": {
@@ -332,7 +332,7 @@
    ],
    "meaning": "an app names a shell role (`home`, `full`, `system`)",
    "fix": {
-    "python": "a role of the app's (§13.1)",
+    "python": "a role of the app's (§4)",
     "lua": "as Python",
     "c": "as Python"
    },
@@ -415,7 +415,7 @@
     "build",
     "read"
    ],
-   "meaning": "a retired name (§7.9), with its replacement",
+   "meaning": "a retired name, with its replacement",
    "fix": {
     "python": "the replacement",
     "lua": "as Python",
@@ -752,7 +752,7 @@
    "stage": [
     "build"
    ],
-   "meaning": "template syntax (§3.1)",
+   "meaning": "template syntax (§3, The model)",
    "fix": {
     "python": "the message shows the column; `\\:` for a colon in a branch",
     "lua": "as Python",
@@ -1067,7 +1067,6 @@
     "c": "name"
    },
    "level": 1,
-   "section": "7.1",
    "props": {
     "title": {
      "type": "tpl",
@@ -1091,7 +1090,6 @@
   "group": {
    "head": "tpl",
    "level": 1,
-   "section": "7.1",
    "props": {
     "close": {
      "type": "action|hook",
@@ -1110,13 +1108,11 @@
   "panel": {
    "head": "key",
    "level": 1,
-   "section": "7.1",
    "props": {}
   },
   "row": {
    "head": "key",
    "level": 1,
-   "section": "7.1",
    "props": {
     "close": {
      "type": "action|hook",
@@ -1144,7 +1140,6 @@
   "scroll": {
    "head": "key",
    "level": 1,
-   "section": "7.1",
    "props": {
     "follow": {
      "type": "bool",
@@ -1159,7 +1154,6 @@
   "foot": {
    "head": null,
    "level": 1,
-   "section": "7.1",
    "props": {
     "look": {
      "type": "word:end,share,band",
@@ -1170,20 +1164,17 @@
   "switch": {
    "head": "state",
    "level": 1,
-   "section": "7.1",
    "props": {}
   },
   "case": {
    "head": "lit",
    "level": 1,
-   "section": "7.1",
    "props": {},
    "made_by": "switch: a case per value, made by ui.switch (and rows by=), never called"
   },
   "tools": {
    "head": "key",
    "level": 2,
-   "section": "7.1",
    "props": {
     "lend": {
      "type": "name",
@@ -1195,14 +1186,12 @@
   "lent": {
    "head": "name",
    "level": 2,
-   "section": "7.1",
    "owner": "shell",
    "props": {}
   },
   "label": {
    "head": "tpl",
    "level": 1,
-   "section": "7.2",
    "props": {
     "tone": {
      "type": "tpl",
@@ -1245,13 +1234,11 @@
   "rule": {
    "head": null,
    "level": 1,
-   "section": "7.2",
    "props": {}
   },
   "info": {
    "head": "tpl",
    "level": 1,
-   "section": "7.2",
    "props": {
     "value": {
      "type": "tpl",
@@ -1278,13 +1265,11 @@
   "status": {
    "head": "tpl",
    "level": 2,
-   "section": "7.2",
    "props": {}
   },
   "note": {
    "head": null,
    "level": 1,
-   "section": "7.2",
    "props": {
     "icon": {
      "type": "tpl",
@@ -1299,7 +1284,6 @@
   "empty": {
    "head": "tpl",
    "level": 1,
-   "section": "7.2",
    "props": {
     "icon": {
      "type": "tpl",
@@ -1314,7 +1298,6 @@
   "bubble": {
    "head": "tpl",
    "level": 1,
-   "section": "7.2",
    "props": {
     "side": {
      "type": "tpl",
@@ -1357,7 +1340,6 @@
   "toast": {
    "head": "tpl",
    "level": 2,
-   "section": "7.2",
    "props": {
     "icon": {
      "type": "tpl",
@@ -1384,7 +1366,6 @@
   "stepper": {
    "head": "tpl",
    "level": 2,
-   "section": "7.3",
    "props": {
     "value": {
      "type": "tpl",
@@ -1411,7 +1392,6 @@
   "picture": {
    "head": "state",
    "level": 2,
-   "section": "7.2",
    "props": {
     "side": {
      "type": "int",
@@ -1438,7 +1418,6 @@
   "progress": {
    "head": "state",
    "level": 2,
-   "section": "7.2",
    "props": {
     "max": {
      "type": "int",
@@ -1457,7 +1436,6 @@
   "text_view": {
    "head": "state",
    "level": 2,
-   "section": "7.2",
    "props": {
     "wrap": {
      "type": "word:cut,word",
@@ -1488,7 +1466,6 @@
   "month": {
    "head": null,
    "level": 2,
-   "section": "7.2",
    "props": {
     "year": {
      "type": "int",
@@ -1515,7 +1492,6 @@
   "button": {
    "head": "action",
    "level": 1,
-   "section": "7.3",
    "props": {
     "kind": {
      "type": "word:normal,primary,danger,tonal,bar",
@@ -1566,7 +1542,6 @@
   "link": {
    "head": "action",
    "level": 1,
-   "section": "7.3",
    "props": {
     "label": {
      "type": "tpl",
@@ -1617,7 +1592,6 @@
   "toggle": {
    "head": "state",
    "level": 1,
-   "section": "7.3",
    "props": {
     "on": {
      "type": "action|hook",
@@ -1648,7 +1622,6 @@
   "slider": {
    "head": "state",
    "level": 1,
-   "section": "7.3",
    "props": {
     "on": {
      "type": "action|hook",
@@ -1691,7 +1664,6 @@
   "field": {
    "head": "state",
    "level": 1,
-   "section": "7.3",
    "props": {
     "on": {
      "type": "action|hook",
@@ -1750,7 +1722,6 @@
   "seg": {
    "head": "state",
    "level": 2,
-   "section": "7.3",
    "props": {
     "label": {
      "type": "tpl",
@@ -1785,7 +1756,6 @@
   "tabs": {
    "head": "state",
    "level": 2,
-   "section": "7.3",
    "props": {
     "labels": {
      "type": "table",
@@ -1820,7 +1790,6 @@
   "cells": {
    "head": "state",
    "level": 2,
-   "section": "7.3",
    "props": {
     "clear": {
      "type": "int",
@@ -1867,7 +1836,6 @@
   "rows": {
    "head": "model",
    "level": 1,
-   "section": "7.4",
    "props": {
     "cur": {
      "type": "name",
@@ -1910,7 +1878,6 @@
   "cards": {
    "head": "model",
    "level": 2,
-   "section": "7.4",
    "props": {
     "cur": {
      "type": "name",
@@ -1972,7 +1939,6 @@
   "card": {
    "head": "action",
    "level": 2,
-   "section": "7.4",
    "props": {
     "label": {
      "type": "tpl",
@@ -2012,7 +1978,6 @@
   "table": {
    "head": "model",
    "level": 2,
-   "section": "7.4",
    "props": {
     "cols": {
      "type": "list",
@@ -2051,13 +2016,11 @@
   "col": {
    "head": "tpl",
    "level": 2,
-   "section": "7.4",
    "props": {}
   },
   "dialog": {
    "head": "tpl",
    "level": 1,
-   "section": "7.5",
    "props": {
     "buttons": {
      "type": "list:action",
@@ -2080,7 +2043,6 @@
   "popover": {
    "head": "key",
    "level": 1,
-   "section": "7.5",
    "props": {
     "anchor": {
      "type": "tpl",
@@ -2107,14 +2069,12 @@
   "menu": {
    "head": "tpl",
    "level": 2,
-   "section": "7.5",
    "props": {},
    "head_optional": true
   },
   "item": {
    "head": "action",
    "level": 2,
-   "section": "7.5",
    "props": {
     "icon": {
      "type": "tpl",
@@ -2133,7 +2093,6 @@
   "split": {
    "head": null,
    "level": 1,
-   "section": "7.6",
    "props": {
     "dir": {
      "type": "word:row,col",
@@ -2164,7 +2123,6 @@
   "grid": {
    "head": null,
    "level": 1,
-   "section": "7.6",
    "props": {
     "cols": {
      "type": "int",
@@ -2195,7 +2153,6 @@
   "panes": {
    "head": "key",
    "level": 2,
-   "section": "7.6",
    "props": {
     "dir": {
      "type": "word:row,col",
@@ -2234,7 +2191,6 @@
   "pane": {
    "head": "key",
    "level": 2,
-   "section": "7.6",
    "props": {
     "title": {
      "type": "tpl",
@@ -2281,7 +2237,6 @@
   "slot": {
    "head": "name",
    "level": 2,
-   "section": "7.6",
    "owner": "shell",
    "props": {
     "min": {
@@ -2293,7 +2248,6 @@
   "text_editor": {
    "head": "state",
    "level": 2,
-   "section": "7.7",
    "props": {
     "find": {
      "type": "name",
@@ -2320,7 +2274,6 @@
   "canvas": {
    "head": "key",
    "level": 1,
-   "section": "7.7",
    "props": {
     "draw": {
      "type": "fn",
@@ -2367,7 +2320,6 @@
   "hints": {
    "head": "model",
    "level": 2,
-   "section": "7.2",
    "props": {
     "keys": {
      "type": "tpl",
@@ -2508,13 +2460,13 @@
   },
   "props": {
    "disabled": "when= on the action with off=\"grey\"",
-   "lit": "marked= (on a tool)",
+   "lit": "marked= (on a button)",
    "keyname@item": "the action's keys=",
    "key@action": "keys=[...]",
    "does@action": "hint=",
-   "fixed@split": "weights in sizes",
-   "paint@cards": "an image field",
-   "below@scroll": "new=",
+   "fixed@split": "weights in sizes=",
+   "paint@cards": "an image field and the card's image=",
+   "below@scroll": "follow=",
    "ink": "tone=",
    "tools@app": "a tools node",
    "mkind@item": "kind="

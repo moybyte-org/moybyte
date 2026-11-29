@@ -12,7 +12,8 @@ site cannot drift from the system's own look.
     python3 site/build.py --out /tmp/x     # somewhere else
     python3 site/build.py --no-player      # skip the ~1.6 MB player copy
     python3 site/build.py --no-stills      # skip capturing the hero's stills
-    python3 site/build.py --channel dev --out _site/dev   # the dev site
+    python3 site/build.py --channel dev --out _site/dev --share-firmware _site
+                                           # the dev site, its images the stable's
 
 The hero shows a still of the running console until the visitor clicks it, and
 the build captures that still from the player it ships (capture_stills: node 22
@@ -22,7 +23,8 @@ and Google Chrome). Build the player first, or there is nothing to embed:
     firmware/web_runner/build.sh --stage-only   # dev (fast, ships modules.json)
 
 The page also FLASHES a board over USB (site/flash.js, esptool-js over Web
-Serial). The images it writes are CI builds pulled down beforehand:
+Serial). The images it writes are the releases' (tools/release_store.py),
+pulled down beforehand:
 
     python3 tools/fetch_ci_firmware.py --release firmware-latest \
         --out dist/ci-firmware/stable      # -> stable/<board>/
@@ -31,6 +33,10 @@ Serial). The images it writes are CI builds pulled down beforehand:
 
 A single flat dist/ci-firmware/<board>/ is still read, as `stable`. With no
 images present, the flash section simply says there is no current build.
+
+`--share-firmware SITE` publishes the images into SITE/firmware/ (place_image)
+instead of this site's own folder: the dev site under the stable one names the
+stable site's copy of each release image, so a deploy carries each once.
 
 Everything under _site/ is generated. Edit this file, not the output.
 """
@@ -81,21 +87,19 @@ FIRMWARE_SRC = os.path.join(ROOT, "dist", "ci-firmware")
 sys.path.insert(0, ROOT)
 
 # Which builds the flasher offers, in the order the picker shows them. Each is a
-# separate GitHub release that tools/fetch_ci_firmware.py pulls with --release
-# into its own subtree of FIRMWARE_SRC, because a browser CANNOT fetch a release
-# asset (no CORS headers) -- every image the page can flash has to be baked into
+# separate release that tools/fetch_ci_firmware.py pulls with --release into its
+# own subtree of FIRMWARE_SRC, and every image the page can flash is baked into
 # the site. That is also why this list stays short: each variant costs its own
-# copy of every board's image, ~13MB a variant across four boards.
+# copy of every board's image.
 #
-# Older VERSIONS are deliberately not baked. They live as assets on their `v*`
-# tag, and the page reaches them the only way CORS allows: the visitor downloads
-# the .bin and hands it back through the file picker (site/flash.js), which
-# flashes it with the same offset and parameters as a baked one.
+# Older versions are not baked: a visitor hands one back through the file
+# picker (site/flash.js), which flashes it with the same offset and parameters
+# as a baked one.
 VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
     ("beta", "Dev", "firmware-beta",
-     "built from every push to dev -- newer, and not board-tested"),
+     "built nightly from dev -- newer, and not board-tested"),
 )
 
 # The sites a channel publishes BESIDE the stable one (.github/workflows/
@@ -106,13 +110,13 @@ VARIANTS = (
 # must never touch the stable site's carts.
 CHANNELS = {
     "dev": {"variant": "beta", "label": "Dev build",
-            "note": "the latest dev, built from every push; it may be broken"},
+            "note": "the latest dev, rebuilt nightly; it may be broken"},
 }
 
 # The release a channel's player lists official carts from: its variant's
 # release (VARIANTS), the one its boards' OTA channel serves, read from the
-# mirror tools/pack_store.py keeps of it on this site (cart_index.RELEASE_MIRROR;
-# a page cannot read a release download). Every board's index lists the same
+# copy tools/pack_store.py keeps of it on this site, a static file
+# (cart_index.RELEASE_MIRROR). Every board's index lists the same
 # official carts, each one asset on every board's release (tools/web_pack.py),
 # and differs only in its browser console add-ons, which fit a board's page and
 # never this one (cart_index.fitting); the P4's is the one read. The page lists
@@ -640,8 +644,31 @@ def moy_mark(pal, scale=3, size=None, bg=None):
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
 
-def publish_image(board, folder, out, variant, vlabel):
-    """Copy one board's downloads for one variant into the site. -> [record].
+def place_image(blob, rel, out, shared=None):
+    """Write the image `blob` and its gzip at `rel` under `out` and return the
+    url the page names it by, relative to the page. With `shared` (the site
+    this one is published under), the image goes there instead: one `shared`
+    already holds byte for byte is named where it is, one it lacks is written
+    there, and only one it holds with other bytes (a release read at another
+    moment) is written under `out`."""
+    held = None
+    if shared is not None and os.path.exists(os.path.join(shared, rel)):
+        with open(os.path.join(shared, rel), "rb") as f:
+            held = f.read() == blob
+    path = os.path.join(shared if shared is not None and held is not False else out, rel)
+    if not held:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(blob)
+    if not os.path.exists(path + ".gz"):
+        with gzip.open(path + ".gz", "wb", compresslevel=9) as f:
+            f.write(blob)
+    return os.path.relpath(path, out).replace(os.sep, "/")
+
+
+def publish_image(board, folder, out, variant, vlabel, shared=None):
+    """Copy one board's downloads for one variant into the site (place_image:
+    `shared` is the site whose images it names). -> [record].
 
     A record is what site/flash.js reads to flash it: where the file is (and
     its gzip, which the page fetches and inflates: an install is mostly
@@ -664,21 +691,16 @@ def publish_image(board, folder, out, variant, vlabel):
             return {}                        # a corrupt sidecar is not fatal
 
     source = sidecar("source.json")
-    # The OTA manifest, when the fetch came from a release: the only place the
-    # human version string lives.
+    # The OTA manifest, when the fetch came from a release: the build's human
+    # version string, which source.json carries too.
     ota = sidecar("manifest.json")
     # Variant in the PATH, so two channels' images can sit side by side under
     # the same board without one overwriting the other.
-    dest = os.path.join(out, "firmware", variant, board["id"])
-    os.makedirs(dest, exist_ok=True)
     records = []
     for kind, name in found:
         blob = open(os.path.join(folder, name), "rb").read()
-        with open(os.path.join(dest, name), "wb") as f:
-            f.write(blob)
-        with gzip.open(os.path.join(dest, name + ".gz"), "wb", compresslevel=9) as f:
-            f.write(blob)
-        url = "firmware/%s/%s/%s" % (variant, board["id"], name)
+        url = place_image(blob, os.path.join("firmware", variant, board["id"], name),
+                          out, shared)
         records.append({
             "id": board["id"],
             "label": board["label"],
@@ -709,13 +731,14 @@ def publish_image(board, folder, out, variant, vlabel):
             "built": source.get("built", ""),
             # What the DEVICE will call this once it is running -- the same
             # string the update screen shows, so the page and the board agree.
-            "version": ota.get("label") or "",
+            "version": ota.get("label") or source.get("label") or "",
         })
     return records
 
 
-def firmware(src, out, prefer=None):
-    """Publish every available build of every board, and describe them.
+def firmware(src, out, prefer=None, shared=None):
+    """Publish every available build of every board, and describe them
+    (`shared`: publish_image's).
 
     `src` is tools/fetch_ci_firmware.py's output. Two layouts are accepted:
 
@@ -740,12 +763,13 @@ def firmware(src, out, prefer=None):
             folder = os.path.join(src, variant, board["id"])
             if not os.path.isdir(folder):
                 continue
-            builds += publish_image(board, folder, out, variant, vlabel)
+            builds += publish_image(board, folder, out, variant, vlabel, shared)
         if not builds:
             # The pre-picker layout: no variant subtrees, board folders at the top.
             folder = os.path.join(src, board["id"])
             if os.path.isdir(folder):
-                builds += publish_image(board, folder, out, VARIANTS[0][0], VARIANTS[0][1])
+                builds += publish_image(board, folder, out, VARIANTS[0][0], VARIANTS[0][1],
+                                        shared)
         builds.sort(key=lambda b: (b["variant"] != prefer, b["kind"] != "install"))
         cards.append(dict(board, builds=builds, fw=builds[0] if builds else None))
     return cards
@@ -1052,7 +1076,7 @@ function show() {
   if (old) old.parentNode.removeChild(old);
   var f = document.createElement("iframe");
   f.setAttribute("title", "The Moybyte console");
-  f.setAttribute("allow", "autoplay");
+  f.setAttribute("allow", "autoplay; screen-wake-lock");
   f.setAttribute("allowfullscreen", "");
   f.src = "player/index.html" + startQuery();
   stage.appendChild(f);
@@ -1728,8 +1752,12 @@ def main():
                     help="build the hero without its two stills of the console "
                          "(they are captured with node and Chrome)")
     ap.add_argument("--firmware", default=FIRMWARE_SRC,
-                    help="CI firmware folder for the flasher "
+                    help="the releases' firmware folder for the flasher "
                          "(tools/fetch_ci_firmware.py's output)")
+    ap.add_argument("--share-firmware", metavar="SITE",
+                    help="publish the images into SITE/firmware/, the site this "
+                         "one is published under, and name them there "
+                         "(place_image)")
     args = ap.parse_args()
 
     out = os.path.abspath(args.out)
@@ -1761,12 +1789,14 @@ def main():
     # that writes them, and a manifest that says what each one is. All three
     # only ship when there is at least one image to flash.
     cards = firmware(os.path.abspath(args.firmware), out,
-                     prefer=CHANNELS[args.channel]["variant"] if args.channel else None)
+                     prefer=CHANNELS[args.channel]["variant"] if args.channel else None,
+                     shared=os.path.abspath(args.share_firmware) if args.share_firmware else None)
     # One manifest entry per BOARD, carrying every build the picker offers.
     # The default build's fields stay at the top level so a reader that
     # predates the picker still finds what it expects.
     published = [dict(c["fw"], builds=c["builds"]) for c in cards if c["fw"]]
     if published:
+        os.makedirs(os.path.join(out, "firmware"), exist_ok=True)
         with open(os.path.join(out, "firmware", "manifest.json"),
                   "w", encoding="utf-8") as f:
             json.dump({"boards": published}, f, indent=2, sort_keys=True)

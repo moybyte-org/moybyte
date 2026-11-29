@@ -172,3 +172,73 @@ def test_never_drops_the_row_and_a_bad_policy_is_refused(sched):
         sched.set_policy("t.svc", "sometimes")
     sched.store.rows[S.RESTART_KEY] = {"t.svc": "sometimes"}   # by hand: absent
     assert sched.policy("t.svc") == S.NEVER
+
+
+# -- on the desktop MicroPython, both builds ----------------------------------
+
+VM_SCRIPT = r'''
+import sys
+sys.path[:0] = [@TREE@]
+import time
+import moy_input as I
+import moybyte
+import scheduler as S
+moybyte.bind(I.HostInputTable())
+S.MOY_RESTART_BACKOFF_MS = 4
+
+class St:
+    def __init__(self):
+        self.rows = {}
+    def get(self, k, d=None):
+        return self.rows.get(k, d)
+    def set(self, k, v):
+        self.rows[k] = v
+
+s = S.SCHED
+s.store = St()
+s.set_policy("t.oncrash", S.ON_CRASH)
+SRC = """
+import moybyte, scheduler
+def tick():
+    if getattr(scheduler, "CRASH_NOW", 0):
+        scheduler.CRASH_NOW = 0
+        raise ValueError("forced")
+moybyte.every(5, tick)
+"""
+first = s.start({"id": "t.oncrash", "title": "oncrash", "src": SRC, "permissions": []})
+S.CRASH_NOW = 1
+for _ in range(20):
+    time.sleep_ms(1)
+    s.tick(0)
+    if s.procs[first].code is not None:
+        break
+print("FIRST", s.procs[first].code, "t.oncrash" in s.pending)
+t0 = time.ticks_ms()
+while time.ticks_diff(time.ticks_ms(), t0) < 60:
+    time.sleep_ms(1)
+    s.tick(0)
+p = s.find("t.oncrash")
+print("AGAIN", p is not None and p.pid != first, p.state if p else None)
+'''
+
+
+def test_on_crash_restarts_a_forced_crash_on_micropython(tmp_path):
+    """The policy on the boards' Python: an `on-crash` service whose wake
+    raises is started again after its back-off as a new process, which runs
+    on in the background."""
+    import subprocess
+    from unix_mp import find_unix_mp, require_unix_mp, runtime_tree
+    exe = require_unix_mp("moy_input", "moy_log", why="the restart policy on MicroPython")
+    exes = [("desktop", exe)]
+    board = find_unix_mp("moy_input", "moy_log", board_model=True)
+    if board is not None:
+        exes.append(("board", board))
+    for tag, x in exes:
+        script = tmp_path / ("restart_%s.py" % tag)
+        script.write_text(VM_SCRIPT.replace("@TREE@", repr(runtime_tree())))
+        done = subprocess.run([str(x), str(script)], capture_output=True, text=True,
+                              timeout=120)
+        out = done.stdout
+        assert done.returncode == 0, (tag, out + done.stderr)
+        assert "FIRST 1 True\n" in out, (tag, out)
+        assert "AGAIN True background\n" in out, (tag, out)

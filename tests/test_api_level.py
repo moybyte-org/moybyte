@@ -141,7 +141,6 @@ def test_the_ui_tree_contracts_prose_moves_nothing():
         d["about"] = "other words"
         d["codes"]["A01"]["meaning"] = "other words"
         d["codes"]["A01"]["fix"]["python"] = "other words"
-        d["kinds"]["label"]["section"] = "9.9"
         d["retired"]["props"]["ink"] = "other words"
     assert _uitree_moved(prose) == api_level.fingerprint()
 

@@ -10,10 +10,9 @@ What each fixture holds the two layers to:
 - the same pixels in the page's content, the bar and the hints band left out
   (`test_the_same_content`), and on the whole glass (`test_the_same_glass`);
 - the reference's trace and dump verbatim (`test_lua_trace_is_the_references`,
-  `test_lua_dump_is_the_references`): the reference is the Python layer (spec
-  §22), its output kept in NAME/trace.txt and NAME/dump.txt.
+  `test_lua_dump_is_the_references`): the reference is the Python layer, its output kept in NAME/trace.txt and NAME/dump.txt.
 
-A check that does not hold today is in KNOWN with the spec's ruling; it runs
+A check that does not hold today is in KNOWN with why; it runs
 as a strict xfail, so it fails the day it holds and its line must go.
 """
 import functools
@@ -31,25 +30,25 @@ SMALL, DESK = C.CONFIGS
 # the rows of the glass outside the page's content: the bar, the hints band
 CHROME = {SMALL: ((0, 28), (220, 240))}
 
-# (check, fixture, layer or config): why it does not hold, and who the spec sides with
+# (check, fixture, layer or config): why it does not hold, and which layer is right
 LUA_SCALE = ("the Lua half is an app cart, and an app cart's desk window (every tier's, tests/test_app_layout.py) "
              "is the player's window, its canvas at the shell's font scale, 1 on the desk (ui_face), and its content "
-             "rect 22 px narrower, where the Python half is a system app's window at the desk's scale 2; the "
-             "spec's sizes scale with the text scale (§15): the spec sides with Python; the console's app "
+             "rect 22 px narrower, where the Python half is a system app's window at the desk's scale 2; a "
+             "size scales with the text scale, as Python's does; the console's app "
              "window, not the engine (open)")
 # The trace lines the two layers still spell apart, each an open item or a
 # Python gap: the Lua trace is held to the reference with these taken out.
 TRACE_OPEN = (
-    # §24.1's `build` names what was built and counts its builds: Python names the page
+    # the trace's `build` names what was built and counts its builds: Python names the page
     # function and counts builds of the app, Lua names the page and counts its own (open);
     # `open` and a hook's `action` are host py+lua, and Python writes neither
     (re.compile(r"^(build|open) "), None),
     (re.compile(r"^action opened from "), None),
-    # §24.1's engine write is `(in engine: ...)`; Python writes `(focus)`
+    # the trace's engine write is `(in engine: ...)`; Python writes `(focus)`
     (re.compile(r" \(focus\)$"), " (in engine: focus)"),
     # a control's write: `(from toggle ...)` or `(in toggle ...)`, not spelled (open)
     (re.compile(r" \(from (toggle|slider|field) "), r" (in \1 "),
-    # a row_of no row has: Python writes '', Lua (empty) (§24.1 has `(empty)` for a record; open)
+    # a row_of no row has: Python writes '', Lua (empty) (a record's is `(empty)`; open)
     (re.compile(r"^(state \S+ )\(empty\)( -> )"), r"\1''\2"),
 )
 
@@ -66,8 +65,8 @@ def trace_open(lines):
             out.append(line)
     return out
 LUA_DUMP = ("the dump's grammar is open (F-30); Lua keys nodes by kind (`info`), Python by kind and "
-            "number (`info#0`, §7); Lua prints the head and the props' sources, Python each bound "
-            "prop's value now (§24.2's example is Python's)")
+            "number (`info#0`); Lua prints the head and the props' sources, Python each bound "
+            "prop's value now")
 KNOWN = {
     ("dump", "counter", None): LUA_DUMP, ("dump", "list", None): LUA_DUMP,
     ("dump", "pages", None): LUA_DUMP, ("dump", "gates", None): LUA_DUMP, ("dump", "kinds", None): LUA_DUMP,

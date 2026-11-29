@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """The test files of one CI shard: `.github/workflows/ci.yml`'s test job runs
-the suite as N shards a Python version, each serially, and asks this which
-files are its own.
+the suite as N shards a Python version, each under xdist as tools/preflight.sh
+runs it, and asks this which files are its own.
 
     tools/ci_shard.py N K            shard K of N (1-based): its files, one line
     tools/ci_shard.py N --table      every shard's files and seconds
     tools/ci_shard.py --weigh LOG    weights from a serial run's --durations=0
                                      output, as JSON for WEIGHTS
 
-Every `tests/test_*.py` lands in exactly one shard, except EXCLUDED, which
-the workflow runs on its own (`tests/test_ci_shard.py` pins both). A file is
+Every `tests/test_*.py` lands in exactly one shard (`tests/test_ci_shard.py`
+pins it); a shard deselects its `serial` tests, which the first shard runs
+alone after it. A file is
 weighed by the seconds WEIGHTS records for it, measured from one serial run
 of the whole suite (setup, call and teardown summed per file); a file not
 there weighs the median. The files go, heaviest first, to the lightest shard
 so far, so a shard's wall time is its weight sum plus the job's setup. A
 weight drifts as tests change; re-weigh when the shards' times in CI spread:
 
-    .venv/bin/python -m pytest -q --durations=0 \\
-        --ignore=tests/test_redraw_on_change.py > /tmp/serial.log
+    .venv/bin/python -m pytest -q --durations=0 -m "not serial" > /tmp/serial.log
     tools/ci_shard.py --weigh /tmp/serial.log > tools/ci_shard_weights.json
 """
 
@@ -32,16 +32,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WEIGHTS = os.path.join(HERE, "ci_shard_weights.json")
-# Asserts exact repaint counts against the wall clock: CI runs it alone.
-EXCLUDED = ("tests/test_redraw_on_change.py",)
 DURATION_RE = re.compile(r"^\s*([\d.]+)s\s+(?:setup|call|teardown)\s+(tests/[^:\s]+\.py)::")
 
 
 def test_files(root=ROOT):
-    """Every test file the suite collects, but EXCLUDED, repo-relative."""
-    found = sorted(os.path.relpath(p, root).replace(os.sep, "/")
-                   for p in glob.glob(os.path.join(root, "tests", "test_*.py")))
-    return [f for f in found if f not in EXCLUDED]
+    """Every test file the suite collects, repo-relative."""
+    return sorted(os.path.relpath(p, root).replace(os.sep, "/")
+                  for p in glob.glob(os.path.join(root, "tests", "test_*.py")))
 
 
 def load_weights(path=WEIGHTS):

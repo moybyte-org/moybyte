@@ -1425,6 +1425,18 @@ static int store_at(moy_sh_t *s) {
     return 0;
 }
 
+static const char *const STORE_SYSTEMS[] = {
+#define SYSTEM(p) p "/system",
+    STORES(SYSTEM)
+#undef SYSTEM
+};
+
+static const char *const STORE_HOMES[] = {
+#define HOME(p) p "/files",
+    STORES(HOME)
+#undef HOME
+};
+
 const char *moy_sh_board_store(moy_sh_t *s) {
     const char *const stores[] = {
 #define STORE(p) p,
@@ -1434,28 +1446,39 @@ const char *moy_sh_board_store(moy_sh_t *s) {
     return stores[store_at(s)];
 }
 
-int moy_sh_board_go_home(moy_sh_t *s, int keep_etc) {
-    const char *const systems[] = {
-#define SYSTEM(p) p "/system",
-        STORES(SYSTEM)
-#undef SYSTEM
-    };
-    const char *const homes[] = {
-#define HOME(p) p "/files",
-        STORES(HOME)
-#undef HOME
-    };
-    int i = store_at(s);
+// The session's home made store `i`'s files folder, /etc its system folder
+// (unless `keep_etc`); `go` takes the working folder there too: i, or -1
+// when the files folder is not there.
+static int home_in(moy_sh_t *s, int i, int keep_etc, int go) {
     if (!keep_etc) {
-        moy_sh_set_etc(s, systems[i]);
+        moy_sh_set_etc(s, STORE_SYSTEMS[i]);
     }
-    const char *dirs[] = { homes[i], NULL };
-    return moy_sh_go_home(s, dirs);
+    if (!go) {
+        return moy_sh_set_home(s, STORE_HOMES[i]) == 0 ? i : -1;
+    }
+    const char *dirs[] = { STORE_HOMES[i], NULL };
+    return moy_sh_go_home(s, dirs) >= 0 ? i : -1;
+}
+
+int moy_sh_board_go_home(moy_sh_t *s, int keep_etc) {
+    return home_in(s, store_at(s), keep_etc, 1);
 }
 
 void moy_sh_board_home_late(moy_sh_t *s, int *homed) {
-    if (!*homed && !moy_sh_board_busy(s) && strcmp(moy_sh_cwd(s), "/") == 0) {
-        *homed = moy_sh_board_go_home(s, 0) >= 0;
+    // the card's store comes first: a session homed there has nothing to wait for
+    if (*homed == 0 || moy_sh_board_busy(s)) {
+        return;
+    }
+    int i = store_at(s);
+    if (*homed >= 0 && i >= *homed) {
+        return;
+    }
+    // the working folder follows from `/` and from the home it had
+    const char *cwd = moy_sh_cwd(s);
+    int go = strcmp(cwd, "/") == 0 || (*homed > 0 && strcmp(cwd, STORE_HOMES[*homed]) == 0);
+    int at = home_in(s, i, 0, go);
+    if (at >= 0) {
+        *homed = at;
     }
 }
 
@@ -1499,7 +1522,7 @@ typedef struct {
     moy_sh_t *s;
     moy_sh_app_t *app;                  // the text app in front (moy_sh_app.h)
     moy_sh_runner_t *runner;
-    int homed;                          // the session has reached its home
+    int homed;                          // the store its home is in (moy_sh_board_home_late)
 } serial_t;
 
 static void serial_flush(serial_t *f) {
@@ -1689,7 +1712,7 @@ static serial_t *serial_new(const char **err) {
         *err = "SH error no session";
         return NULL;
     }
-    f->homed = moy_sh_board_go_home(s, 0) >= 0;
+    f->homed = moy_sh_board_go_home(s, 0);
     moy_sh_setvar(s, "TERM", "dumb");  // the channel carries lines, not a screen
     f->s = s;
     moy_sh_park(s);

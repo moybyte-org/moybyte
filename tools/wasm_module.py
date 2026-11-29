@@ -400,6 +400,44 @@ def compiler(target, fetch=True):
 # -- building -------------------------------------------------------------------
 
 
+# wamrc's output, kept by what makes it (the compiler file, its flags, the
+# module's bytes): the on-glass suite builds the same fixtures again and
+# again, and a big module (Jet Teapot) costs tens of seconds a compile.
+AOT_CACHE = os.environ.get("MOYBYTE_AOT_CACHE") or os.path.join(ROOT, ".build", "wasm_aot")
+AOT_CACHE_KEEP = 64
+
+
+def _aot_cached(wamrc, flags, src):
+    """The cache path of this compile, or None when the cache is off
+    (MOYBYTE_AOT_CACHE=off) or the compiler cannot be read."""
+    if AOT_CACHE == "off":
+        return None
+    try:
+        st = os.stat(wamrc)
+    except OSError:
+        return None
+    h = hashlib.sha256()
+    h.update(json.dumps([os.path.realpath(wamrc), st.st_size, st.st_mtime_ns, flags]).encode())
+    h.update(src)
+    return os.path.join(AOT_CACHE, h.hexdigest() + ".aot")
+
+
+def _aot_keep(out, cached):
+    """`out` into the cache, written whole before it is named, and the
+    oldest entries past AOT_CACHE_KEEP removed. Never fails a build."""
+    try:
+        os.makedirs(AOT_CACHE, exist_ok=True)
+        tmp = "%s.%d.tmp" % (cached, os.getpid())
+        shutil.copyfile(out, tmp)
+        os.replace(tmp, cached)
+        kept = sorted((e for e in os.scandir(AOT_CACHE) if e.name.endswith(".aot")),
+                      key=lambda e: e.stat().st_mtime)
+        for e in kept[:-AOT_CACHE_KEEP]:
+            os.unlink(e.path)
+    except OSError:
+        pass
+
+
 def build(wasm, chip, out, key=True, format=None, override=None, sign_with=None,
           signed=True):
     """Compile `wasm` (bytes) for `chip` into `out`, signed with `sign_with`
@@ -421,18 +459,25 @@ def build(wasm, chip, out, key=True, format=None, override=None, sign_with=None,
     target = dict(fields(chip, override))["target"]
     text = key_text(wasm, chip, format, override)
     src = with_custom_section(wasm, KEY_SECTION, text.encode()) if key else wasm
-    with tempfile.TemporaryDirectory() as tmp:
-        wpath = os.path.join(tmp, "in.wasm")
-        with open(wpath, "wb") as f:
-            f.write(src)
-        cmd = [compiler(target)] + wamrc_flags(chip, override)
-        if key:
-            cmd.append("--emit-custom-sections=%s" % KEY_SECTION)
-        cmd += ["-o", out, wpath]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.isfile(out):
-            raise ToolError("wamrc failed (%s):\n%s%s"
-                            % (" ".join(cmd), r.stdout, r.stderr))
+    wamrc = compiler(target)
+    flags = wamrc_flags(chip, override)
+    if key:
+        flags.append("--emit-custom-sections=%s" % KEY_SECTION)
+    cached = _aot_cached(wamrc, flags, src)
+    if cached is not None and os.path.isfile(cached):
+        shutil.copyfile(cached, out)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            wpath = os.path.join(tmp, "in.wasm")
+            with open(wpath, "wb") as f:
+                f.write(src)
+            cmd = [wamrc] + flags + ["-o", out, wpath]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0 or not os.path.isfile(out):
+                raise ToolError("wamrc failed (%s):\n%s%s"
+                                % (" ".join(cmd), r.stdout, r.stderr))
+        if cached is not None:
+            _aot_keep(out, cached)
     if pem is not None:
         with open(out, "rb") as f:
             module = f.read()

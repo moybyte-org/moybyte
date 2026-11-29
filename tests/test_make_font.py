@@ -152,3 +152,37 @@ def test_the_browser_module_carries_both_classes_faces_and_icon_sets():
     _faces, tiers = make_font.faces()
     assert sorted(ns["FACES"]) == sorted(set(tiers["handheld"]) | set(tiers["desktop"]))
     assert ns["TIER"] == ("handheld", "desktop") and "system_icons.moygfx" in ns["ICONS"]
+
+
+def _staged_font_boards():
+    """The board dirs whose build stages a `fonts_data` (tools/make_font.py
+    module), the browser's included."""
+    fw = os.path.join(ROOT, "firmware")
+    return sorted(d for d in os.listdir(fw)
+                  if os.path.isfile(os.path.join(fw, d, "build.sh"))
+                  and "make_font.py\" module" in open(os.path.join(fw, d, "build.sh")).read())
+
+
+@pytest.mark.parametrize("board", _staged_font_boards())
+def test_each_image_stages_the_font_set_of_its_tiers(board, monkeypatch):
+    """What an image freezes as `fonts_data` is the faces set.json names for
+    each tier its board.toml takes, byte for byte the host's, with each
+    family's licence, and `fontset` serves exactly those (the boards' suites
+    once read this off the glass)."""
+    from runtime import fontset
+    fonts = os.path.join(ROOT, "native", "moy_ui", "fonts")
+    tiers = make_font.board_fonts(os.path.join(ROOT, "firmware", board))
+    tiers = (tiers,) if isinstance(tiers, str) else tiers
+    with open(os.path.join(fonts, "set.json")) as f:
+        meta = json.load(f)["tiers"]
+    want = sorted({n for t in tiers for n in meta[t]})
+    data = type(sys)("fonts_data")
+    exec(compile(make_font.render_module(make_font.board_fonts(
+        os.path.join(ROOT, "firmware", board))), "fonts_data", "exec"), data.__dict__)
+    monkeypatch.setattr(fontset, "_data", data)
+    assert list(fontset.names()) == want
+    for n in want:
+        with open(os.path.join(fonts, n + ".fnt"), "rb") as f:
+            assert fontset.file(n + ".fnt") == f.read(), n
+        with open(os.path.join(fonts, n.split("-")[0] + ".txt"), "rb") as f:
+            assert fontset.file(n + ".txt") == f.read(), n

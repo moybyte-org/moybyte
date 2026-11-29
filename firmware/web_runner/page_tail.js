@@ -245,11 +245,14 @@ var PZMODE=null;
 // What the console says of the page's carts: a notice (page_link.py).
 function pzSay(s,warn){send({type:"page",say:[s,"",warn?"bad":"ok"]});}
 // Where the page keeps the carts: Settings' Carts row, in a word; a page
-// that keeps nothing past this tab says so as it starts.
-var KEPT={site:"In this browser",board:"On the console",none:"In this tab only"};
-function pzMode(mode,s){PZMODE=mode;window.__moyKept=s;
+// that keeps nothing past this tab says so as it starts, but for an embedded
+// demo (?demo=1), whose visitor reads it on that row alone; one that stops
+// keeping later says so either way.
+var KEPT={site:"In this browser",board:"On the console",none:"In this tab only"},
+DEMO=/[?&]demo=1/.test(location.search);
+function pzMode(mode,s){var start=PZMODE===null;PZMODE=mode;window.__moyKept=s;
 send({type:"page",kept:KEPT[mode]||""});
-if(mode==="none")send({type:"page",say:[s,"Your work is lost when it closes.","bad"]});pzAsk();}
+if(mode==="none"&&!(DEMO&&start))send({type:"page",say:[s,"Your work is lost when it closes.","bad"]});pzAsk();}
 function pzAsk(){if(WORKER)WORKER.postMessage({t:"carts"});}
 // The worker decided this page keeps its carts HERE, in OPFS -- which the
 // browser may evict under disk pressure unless the origin is asked to be made
@@ -364,8 +367,8 @@ if(x<-GP_DZ)now.left=1;if(x>GP_DZ)now.right=1;if(y<-GP_DZ)now.up=1;if(y>GP_DZ)no
 if(!any&&!gpOn)return;
 if(any&&!gpOn){gpOn=true;send({type:"gamepad",on:true});}
 for(n in gpHeld)if(!now[n]){delete gpHeld[n];send({type:"hold",name:n,down:false,src:"gamepad"});}
-for(n in now)if(!gpHeld[n]){gpHeld[n]=1;send({type:"hold",name:n,down:true,src:"gamepad"});}
-for(k in keys)if(!gpKeys[k])send({type:"key",code:GP_KEY[k],src:"gamepad"});
+for(n in now)if(!gpHeld[n]){gpHeld[n]=1;wakeInput(true);send({type:"hold",name:n,down:true,src:"gamepad"});}
+for(k in keys)if(!gpKeys[k]){wakeInput(true);send({type:"key",code:GP_KEY[k],src:"gamepad"});}
 gpKeys=keys;
 if(!any){gpOn=false;send({type:"gamepad",on:false});}}
 var panWas=false;

@@ -464,7 +464,7 @@ MROW_SCRIPT = ["k:a", "k:a", "k:right", "k:a", "k:right", "k:a", "k:left", "k:a"
 
 
 @pytest.fixture(scope="module")
-def result(tmp_path_factory):
+def result(tmp_path_factory, once):
     placed = (Path(__file__).resolve().parent / "uitree_fixtures" / "uitree_placed.py").read_text()
     bar_row = (Path(__file__).resolve().parent / "uitree_fixtures" / "uitree_bar_row.py").read_text()
     te = (Path(__file__).resolve().parent / "uitree_fixtures" / "uitree_text_editor.py").read_text()
@@ -486,8 +486,9 @@ def result(tmp_path_factory):
             + "PICS_SRC = %r\nOPENER_SRC = %r\nOPENED_SRC = %r\n" % (pics, OPENER, OPENED)
             + "CAROUSEL_SRC = %r\n" % car
             + "SETTINGS_KEYS = %r\nSETTINGS_RUNS = %r\n" % (SETTINGS_KEYS, SETTINGS_RUNS))
-    info, text = FA._run(tmp_path_factory.mktemp("uitree_c"), entry="conf", more=more,
-                         why="the C engine runs on the boards' MicroPython: this is its check there")
+    info, text = once("uitree_c_micropython", lambda: FA._run(
+        tmp_path_factory.mktemp("uitree_c"), entry="conf", more=more,
+        why="the C engine runs on the boards' MicroPython: this is its check there"))
     return info, text
 
 

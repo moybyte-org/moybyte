@@ -1,0 +1,17 @@
+# Cloudflare Pages' response headers for os.moybyte.com (tools/site_local.sh
+# copies this file to the assembled site's root; GitHub Pages ignores it).
+#
+# Every file carries Access-Control-Allow-Origin: *, as GitHub Pages sends it:
+# the loader on a board's origin reads its pack from /console/<digest>.pack,
+# and a page on a board's origin reads its release's indexes and official
+# carts from /console/releases/ (tools/pack_store.py). No rule here may send
+# Cross-Origin-Opener-Policy: it would leave the window My consoles opens on a
+# board with no opener, and THE LINK with it (.claude/rules/web.md).
+#
+# A pack is named by its digest and never changes, so it is kept a year.
+# Every other file takes Pages' default (revalidated by its ETag).
+/*
+  Access-Control-Allow-Origin: *
+
+/console/*.pack
+  Cache-Control: public, max-age=31536000, immutable

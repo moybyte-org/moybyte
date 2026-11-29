@@ -11,10 +11,16 @@ frames are skipped in frame()), so it's the witness for "did the UI redraw".
 import hashlib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 
 from runtime import host_app  # noqa: E402
 from ws_helpers import settle_badges  # noqa: E402
+
+# Exact repaint counts against the wall clock, whose minute rollover the
+# bar's clock repaints on: the file runs alone.
+pytestmark = pytest.mark.serial
 
 DT = 1.0 / 30
 

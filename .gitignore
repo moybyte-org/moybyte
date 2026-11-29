@@ -58,6 +58,12 @@ firmware/web_runner/.build
 
 # Generated website (site/build.py assembles it from the canonical sources)
 _site/
+# The dev tree tools/site_local.sh assembles /dev/ from (a git worktree)
+/_dev/
+# What the cf CLI (its account id) and wrangler (its local state) keep
+# in the directory they run in
+.cloudflare/
+.wrangler/
 
 # Screenshot harness output (pageshot.mjs / browsershot.mjs)
 firmware/web_runner/shots/

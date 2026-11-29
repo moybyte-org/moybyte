@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Cloudflare Pages answers a missing path with this page and a 404
+     (tools/site_local.sh copies it to the site's root). Without a root
+     404.html Pages serves the site's index.html with a 200 for every missing
+     path, and the player's probe of `sync` (moy_store.probeMode) then takes
+     the site for a board and asks to pair. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found - Moybyte</title>
+<style>
+  body { margin: 0; padding: 64px 16px; font: 17px/1.5 system-ui, sans-serif;
+         background: #eceef4; color: #15171f; text-align: center; }
+  a { color: #4b3fd6; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0b0e16; color: #e7e9f1; }
+    a { color: #a99cff; }
+  }
+</style>
+</head>
+<body>
+<h1>Not here</h1>
+<p>Nothing is published at this address. <a href="/">Moybyte's site</a></p>
+</body>
+</html>

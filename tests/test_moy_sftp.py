@@ -32,9 +32,9 @@ STORE = "sd/moybyte"
 
 
 @pytest.fixture(scope="module")
-def h(tmp_path_factory):
+def h(tmp_path_factory, once):
     out = tmp_path_factory.mktemp("moy_sftp")
-    exe = SSH._build(out)
+    exe = once("moy_ssh", lambda: SSH._build(tmp_path_factory.mktemp("moy_ssh_exe")))
     h = SSH.serve(exe, out / "main")
     pub = (h["key"].parent / "id_ed25519.pub").read_text()
     (h["system"] / "authorized_keys").write_text(pub)

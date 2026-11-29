@@ -137,6 +137,9 @@ moybyte_patch_psram_retune
 # (the SSH server's `<name>.local`), not internal SRAM
 # (tools/patch_mdns_psram.py).
 moybyte_patch_mdns_psram
+# A TCP connection's control block is a fixed slot, not a heap block made at
+# its SYN: one PSRAM block made before app_main, beside lwIP's other blocks.
+moybyte_patch_lwip_pcb_pool
 
 # DECLINED moybyte_patch_tinyusb_msc_psram -- this board's MSC endpoint buffer
 # is one 64-byte full-speed packet (native/moy_usbdisk/moy_tusb_config.h); its

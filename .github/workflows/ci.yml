@@ -1,18 +1,27 @@
 name: CI
 
-# The host tests and the portable-subset gate on every push to master or dev and
-# every fork PR. A board is proven on glass by the board pass a change lands
-# behind (`tools/board.py pass`), never here.
+# The host tests and the portable-subset gate on every push to master (a
+# release), every fork PR, every night on dev, and on demand. A board is proven
+# on glass by the board pass a change lands behind (`tools/board.py pass`),
+# never here.
 
-# Both branches, deliberately. `dev` is the UNTESTED branch (see the `release`
-# skill, .claude/skills/release/SKILL.md), which makes it the branch that most needs the suite:
-# it is the only automated gate work gets before a human decides it is ready for
-# master. A red dev is information, not an embarrassment.
+# A push to dev runs no workflow (owner, 2026-11-28): tools/preflight.sh, the
+# same suite in CI's image, is the gate before that push. Dev gets this suite
+# from the nightly instead (nightly.yml), which runs it under Python 3.10 as
+# well -- the floor pyproject.toml's requires-python names -- as a test
+# signal: nothing on GitHub publishes. By hand:
+# `gh workflow run ci.yml --ref dev [-f py310=true]`.
 on:
   push:
-    branches: ["master", "main", "dev"]
+    branches: ["master", "main"]
   pull_request:
     branches: ["master", "main", "dev"]
+  workflow_dispatch:
+    inputs:
+      py310:
+        description: "Also run the suite under Python 3.10"
+        type: boolean
+        default: false
 
 # A pull request's newer push cancels its older run; a branch push never is.
 concurrency:
@@ -20,19 +29,22 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The suite runs as four shards a Python version, each SERIALLY: no xdist
-  # here, on purpose -- a serial run is what catches a timing-sensitive pin
-  # that passes under preflight's xdist. tools/ci_shard.py deals the test
-  # files out by their recorded weights (tools/ci_shard_weights.json), and
-  # tests/test_ci_shard.py pins that every file lands in exactly one shard
-  # and that the matrix and the call below agree.
+  # The suite runs as two shards a Python version, each under xdist with its
+  # `serial` tests deselected, and the first shard runs those alone after it:
+  # tools/preflight.sh schedules the same way, so a pin on time passes or
+  # fails in both places alike (a serial CI beside an xdist preflight is how
+  # one passed in one and failed in the other, docs/testing_2026-12.md).
+  # tools/ci_shard.py deals the test files out by their recorded weights
+  # (tools/ci_shard_weights.json), and tests/test_ci_shard.py pins that every
+  # file lands in exactly one shard and that the matrix and the calls below
+  # agree.
   #
   # On a pull request it runs only from a fork (owner, 2026-11-25): a branch of
   # this repository is a worker's, landed in a batch behind one preflight
-  # (tools/preflight.sh, the same suite in CI's image), and the push to dev
-  # runs the suite again over the batch.
+  # (tools/preflight.sh, the same suite in CI's image), and the nightly runs
+  # the suite again over dev.
   test:
-    name: Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/4)
+    name: Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/2)
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository
@@ -40,8 +52,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11"]
-        shard: [1, 2, 3, 4]
+        # 3.11 is CI's image (tools/ci_image/); 3.10 is the floor, run nightly.
+        python-version: ${{ fromJSON(inputs.py310 && '["3.10", "3.11"]' || '["3.11"]') }}
+        shard: [1, 2]
     env:
       # Nothing in the suite needs a real display: pygame is imported lazily
       # everywhere (moybyte_sim/pygame_backend.PygameBackend.__init__,
@@ -130,24 +143,13 @@ jobs:
       - name: Build the desktop MicroPython with the native usermods
         run: make unix-micropython
 
-      # tests/test_redraw_on_change.py asserts exact/zero redraw counts against
-      # real wall-clock deadlines (Workstation._frames_drawn), but the top bar
-      # clock legitimately repaints on a real minute rollover -- so when this
-      # file's tests land inside a long multi-file pytest run there's a small
-      # chance the run straddles :00 and trips an "exactly one redraw" assert.
-      # It has never been observed to fail standalone (a whole-file run is
-      # under 2s, so the rollover window is tiny) -- only inside a full-suite
-      # run that takes long enough in wall-clock time to cross a boundary.
-      # Isolating it removes the shared-run timing risk instead of chasing a
-      # rerun-on-failure workaround. See the repo's redraw-test-wallclock-flake
-      # note for the observed history.
       # --durations names the slowest tests in the log. The suite's runtime is
       # the thing nobody measures until it is already the reason to skip it.
-      # Each shard's files (the redraw file is in none of them).
-      - name: Run test suite, shard ${{ matrix.shard }} of 4
+      # Each shard's files, its serial tests left for the step below.
+      - name: Run test suite, shard ${{ matrix.shard }} of 2
         run: |
-          .venv/bin/python -m pytest --durations=25 \
-            $(.venv/bin/python tools/ci_shard.py 4 ${{ matrix.shard }})
+          .venv/bin/python -m pytest -p xdist -n auto --durations=25 -m "not serial" \
+            $(.venv/bin/python tools/ci_shard.py 2 ${{ matrix.shard }})
 
       # A pixel golden that moved left its frames under .build/goldens
       # (tests/pixel_goldens.py): render the same tests at the base, write
@@ -157,6 +159,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          [ -n "$BASE" ] || { echo "no base to diff against (a dispatched run)"; exit 0; }
           git fetch -q --depth=1 origin "$BASE"
           .venv/bin/python tools/golden_diff.py "$BASE" || true
 
@@ -170,9 +173,11 @@ jobs:
             .build/golden_diff/
           if-no-files-found: ignore
 
-      - name: Run redraw-on-change tests in isolation
+      # The tests marked `serial` (tests/test_redraw_on_change.py's exact
+      # repaint counts against the wall clock among them), alone.
+      - name: Run the serial tests alone
         if: matrix.shard == 1
-        run: .venv/bin/python -m pytest tests/test_redraw_on_change.py
+        run: .venv/bin/python -m pytest -m serial
 
       # The console itself, headless: boot the launcher, run a cart, exit. This
       # is what the .moyproj SDK's example steps used to stand in for.
