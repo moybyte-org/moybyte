@@ -1070,6 +1070,12 @@ class CEngine(Engine):
             self.q = []
             for act, args, src in q:
                 self.run_action(act, args, src)
+            # The actions ran after the pass drew, so what they changed (a
+            # chord's select all, a key's cut) is the next frame's to show.
+            # The console paints that frame with no input (`ui_draw.again_take`);
+            # the host's damage below is marked inside this frame's draw, which
+            # a frame gate spends as the frame ends.
+            _D._AGAIN[0] = True
         if q or r & 0xffff:
             S.commit(self)          # a two-way control's write with no hook moves a derive too
         if self.decl.works:

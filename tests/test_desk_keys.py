@@ -204,6 +204,33 @@ def test_ctrl_a_selects_all_and_a_chord_types_nothing(tmp_path, path):
     assert ed.has_selection()
 
 
+def _glass(ws):
+    return bytes(ws.glass_canvas.to_rgb888())
+
+
+def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(tmp_path, path):
+    """GitLab #1: Ctrl+A, Ctrl+X and Ctrl+V are the page's actions, which
+    run after the frame their key reached drew; on a console with nothing
+    moving (no badge's toast) nothing else asked for the frame after, so
+    the glass showed each chord only at the next key. Each shows with no key
+    after it: the glass is what a frame drawn afresh draws."""
+    from ws_helpers import no_unlock_banner, quiesce
+    ws, kb, ed = _code(tmp_path, path, "abc def\nghi jkl")
+    ed.row, ed.col = 0, 0
+    ed.sel = None
+    no_unlock_banner(ws)
+    quiesce(ws)
+    ws.mark_dirty()
+    kb.frame(10)
+    for letter, lines in (("a", ["abc def", "ghi jkl"]), ("x", [""]), ("v", ["abc def", "ghi jkl"])):
+        kb.tap(ord(letter), mi.CTRL)
+        assert ed.lines == lines and ed.has_selection() == (letter == "a"), letter
+        shown = _glass(ws)
+        ws.mark_dirty()
+        kb.frame()
+        assert _glass(ws) == shown, "Ctrl+%s waited for the next key to show" % letter.upper()
+
+
 def test_super_tapped_opens_the_system_menu_and_a_super_chord_does_not(tmp_path, path):
     ws = build_ws(tmp_path)
     kb = Keyboard(ws, path)
