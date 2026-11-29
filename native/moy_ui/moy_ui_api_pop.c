@@ -1131,13 +1131,23 @@ int moy_ui_api_tool(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t icon,
         moy_ui_tool_draw(s, b, slot, glyph, word, fl, mua_interact(st), c->fs, mua_ground_of(c));
         mua_clip_out(&k);
     }
-    tip_set(c, b, st, label);
+    tip_set(c, b, disabled ? mua_grey_hover(c, b) : st, label);    // greyed, it still names itself
     return (st & MOY_UI_ST_ACTIVATED) != 0;
 }
 
 void moy_ui_api_tip(moy_ui_ctx_t *c, const moy_ui_over_t *o, moy_ui_span_t label) {
     o = mua_over(o);
-    if (o->id.p == NULL || c->n_cur == 0 || label.n == 0) {
+    if (o->id.p == NULL || label.n == 0) {
+        return;
+    }
+    if (o->disabled == 1) {
+        // a greyed button is no stop: the one drawn last (moy_ui_api_button)
+        if (c->grey_at.w > 0 && c->grey_id == mua_id_of(c, o, label)) {
+            tip_set(c, c->grey_at, MOY_UI_ST_HOVER, label);
+        }
+        return;
+    }
+    if (c->n_cur == 0) {
         return;
     }
     const moy_ui_stop_t *t = &c->cur[c->n_cur - 1];

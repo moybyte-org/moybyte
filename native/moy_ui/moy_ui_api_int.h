@@ -157,6 +157,7 @@ int mua_in_dialog(const moy_ui_ctx_t *c);
 void mua_sig_mix(moy_ui_ctx_t *c, const void *p, size_t n);
 void mua_sig_int(moy_ui_ctx_t *c, int32_t v);
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name);
+int mua_grey_hover(const moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_pic_note(moy_ui_ctx_t *c, const moy_ui_over_t *o, int pic);
 void mua_pic_redraw(moy_ui_ctx_t *c, moy_ui_box_t r);
 int mua_interact(int st);

@@ -356,6 +356,61 @@ def test_a_mouse_over_a_header_tool_shows_its_word_over_the_body(desk):
     assert under() != tipped, "it drew over the body"
 
 
+def test_a_greyed_tool_names_itself_under_a_resting_mouse(desk):
+    """The Sprite pane's Stamp is greyed until a Copy fills the clip
+    (`when="clip"`): no stop, so a press passes it by. A mouse resting on
+    it still shows its tooltip, as on the tools beside it; off it the
+    tooltip goes, as a whole repaint shows. After More's Copy it takes the
+    press."""
+    from array import array
+    ws, drv = desk
+    quiesce(no_unlock_banner(ws))                # (opening the cart's badge banner down)
+    d = ws.editor_desk
+    d.switch("art")
+    for _ in range(3):
+        drv.frame(DT)
+    pl = ws.paint_layer
+    pane, r, _path = d.focused()
+    assert d.tab_of(pane) == "paint"
+    body = d._body(r, d._unit(), pane)
+
+    def at(key):
+        x, y, w, h = pl.rect_of(key)
+        return body[0] + x + w // 2, body[1] + y + h // 2
+
+    def rest(xy):
+        drv.hover(*xy)
+        for _ in range(3):
+            drv.frame(DT)
+        return pl._host.popped(array("i", [0] * 4))
+
+    def click(key):
+        drv.click(*at(key))
+        for _ in range(3):
+            drv.frame(DT)
+
+    click("pen")                                 # the pane's mouse is its own from its first press
+    assert ws.paint.tool == ws.paint.PEN and not ws.paint.has_clip
+    gx, gy, gw, gh = pl.rect_of("grid")
+    blank = (body[0] + gx + gw // 2, body[1] + gy + gh // 2)
+    assert not rest(blank), "a canvas wears no tooltip"
+    assert rest(at("select")), "a live tool's tooltip"
+    assert rest(at("stamp")), "a greyed tool names itself too"
+    click("stamp")
+    assert ws.paint.tool == ws.paint.PEN, "greyed, it takes no press"
+    assert not rest(blank), "off it, none"
+    assert _shows_what_a_whole_repaint_shows(ws, drv), "its tooltip leaves nothing behind"
+    pl.act("more")
+    for _ in range(3):
+        drv.frame(DT)
+    pl.run("copy")
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.paint.has_clip
+    click("stamp")
+    assert ws.paint.tool == ws.paint.STAMP
+
+
 @pytest.mark.parametrize("fast", (False, True), ids=("press-then-release", "one-frame-click"))
 def test_a_header_tools_tap_shows_with_no_input_after_it(desk, fast):
     """The panes' headers are their pages, drawn after the panes' bodies: a
