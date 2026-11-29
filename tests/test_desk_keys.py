@@ -208,14 +208,32 @@ def _glass(ws):
     return bytes(ws.glass_canvas.to_rgb888())
 
 
-def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(tmp_path, path):
+def _code_pane(tmp_path, path, text):
+    """The desk Editor's Code pane over `text`: (ws, kb, ed)."""
+    from ws_helpers import install_shape
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+    ws.open_in_editor(install_shape(ws, "sky_run"))
+    kb = Keyboard(ws, path)
+    kb.frame(2)
+    kb.tap(ord("2"), mi.CTRL)                   # the Code workspace
+    d = ws.editor_desk
+    d.focus_pane([pane for pane, _r, _p in d.panes()].index(("code",)))
+    ed = ws.editor
+    ed.set_text(text)
+    kb.frame(2)
+    return ws, kb, ed
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(tmp_path, path, desk):
     """GitLab #1: Ctrl+A, Ctrl+X and Ctrl+V are the page's actions, which
     run after the frame their key reached drew; on a console with nothing
     moving (no badge's toast) nothing else asked for the frame after, so
     the glass showed each chord only at the next key. Each shows with no key
     after it: the glass is what a frame drawn afresh draws."""
     from ws_helpers import no_unlock_banner, quiesce
-    ws, kb, ed = _code(tmp_path, path, "abc def\nghi jkl")
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "abc def\nghi jkl")
     ed.row, ed.col = 0, 0
     ed.sel = None
     no_unlock_banner(ws)
