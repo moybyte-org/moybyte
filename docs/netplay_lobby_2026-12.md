@@ -495,3 +495,11 @@ consoles): the lockstep session has two slots.
    restarts both consoles from frame zero with a new session inside the same
    lobby (guest sees `"<host> restarted the match"`), while a guest has only
    `Back to Lobby` (no restart).
+5. **In-game title menu → fullscreen OS Multiplayer Lobby (2026-11-29):** a
+   two-player game launches straight into its own menu (no OS popup blocking
+   launch); choosing **Single Player** plays solo with the radio off, and
+   choosing **Multiplayer** calls `moybyte.lobby()` to open the fullscreen OS
+   Multiplayer Lobby (`This console` Same Screen + `Nearby consoles` Host/Join,
+   leading to fullscreen Host/Guest/Match Ended pages). `PauseMenu → Multiplayer`
+   opens the same fullscreen screen as a fallback for carts without their own
+   title menu.

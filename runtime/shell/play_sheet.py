@@ -220,21 +220,31 @@ def _row_view(rows):
 
 
 class PlaySheet:
-    """The Players sheet, Nearby list, Host/Guest lobbies and End card
-    (`ws.play_sheet`), hosted over the dimmed screen using `uitree_app.hosted_page`."""
+    """The fullscreen OS Multiplayer Lobby (`ws.play_sheet`), hosted using
+    `uitree_app.hosted_page` over the full 320x240 handheld glass or desktop
+    content area."""
 
     def __init__(self, ws):
         self.ws = ws
         self.open = False
-        self.card = "players"   # "players" | "nearby" | "host" | "guest" | "end"
+        self.card = "multiplayer"   # "multiplayer" | "host" | "guest" | "end" | "players"
         self.cart = None
         self.title = ""
         self.sub = ""
         self.note = ""
+        self.rows_head = ""
+        self.same_live = False
+        self.same_sub = ""
+        self.p1_label = ""
+        self.p1_val = ""
+        self.p2_label = ""
+        self.p2_val = ""
+        self.p2_icon = "wifi"
         self.rows = []
-        self.sel = SOLO
-        self._then = None       # fn(plan, chooser) called at frame tail on pick
+        self.sel = ""
+        self._then = None       # fn(plan, chooser) called at frame tail on pick (ask())
         self._chooser = None
+        self._from_game = False # True when opened from inside a running game (moybyte.lobby / Pause)
         self._peers = {}        # "join:<hex>" -> Peer snapshot
         self._snap = None       # last rendered snapshot tuple (for redraw-on-change)
         self._host = _ui_draw.AppHost()
@@ -278,7 +288,7 @@ class PlaySheet:
         rows.append(_row(
             SAME, "2 Players · Same screen",
             sub="" if ss_live else ss_why,
-            icon="key", tone="" if ss_live else "dim", live=ss_live,
+            icon="game", tone="" if ss_live else "dim", live=ss_live,
         ))
         return rows
 
@@ -287,14 +297,15 @@ class PlaySheet:
             import uitree_app
             import play_sheet_ui
             self._page = uitree_app.hosted_page(play_sheet_ui.page, self._host, self, env=self)
-            self._page.bare = True
+            self._page.bare = False
 
-    def _show(self, card, title, sub, rows, sel=None, note=""):
+    def _show(self, card, title, sub, rows, sel=None, note="", rows_head=""):
         ws = self.ws
         self.card = card
         self.title = title
         self.sub = sub
         self.note = note
+        self.rows_head = rows_head
         self.rows = rows
         ids = [r["id"] for r in rows]
         if sel in ids:
@@ -309,6 +320,7 @@ class PlaySheet:
         self._ensure_page()
         if not was_open:
             ws.input.spend_key()
+            self._host.reset()
             self._page.open(hook="put")
         else:
             import play_sheet_ui
@@ -317,14 +329,17 @@ class PlaySheet:
         ws.mark_dirty()
 
     def _snapshot(self):
-        return (self.card, self.title, self.sub, self.note,
+        return (self.card, self.title, self.sub, self.note, self.rows_head,
+                self.same_live, self.same_sub,
+                self.p1_label, self.p1_val, self.p2_label, self.p2_val, self.p2_icon,
                 tuple((r["id"], r["label"], r["value"], r["sub"], r["tone"], r["signal"], r["live"])
                       for r in self.rows))
 
     def ask(self, cart, then):
-        """Open the Players sheet for `cart`. `then(plan, chooser)` runs at the
+        """Open the Players screen for `cart`. `then(plan, chooser)` runs at the
         frame's tail when a live row is chosen; backing out calls nothing."""
         self.cart = cart
+        self._from_game = False
         title = str((cart or {}).get("title") or "Game")
         rows = self.build_rows(cart)
         remembered = self._last.get(self._key(cart))
@@ -332,49 +347,83 @@ class PlaySheet:
         sel = remembered if remembered in live_ids else SOLO
         self._then = then
         self._chooser = None
-        self._show("players", title, "Players", rows, sel=sel)
+        self._show("players", title, "Players", rows, sel=sel, rows_head="Players")
         return True
 
-    def _build_nearby(self, note=""):
-        link = getattr(self.ws, "link", None)
-        title, cid, ver, _fps = self._cart_meta()
-        rows = [_row("host", "Host a game", icon="wifi", live=True)]
-        self._peers = {}
-        sessions = link.sessions_for(cid, title) if link is not None and hasattr(link, "sessions_for") else []
-        for p in sessions:
-            rid = "join:" + p.mac.hex()
-            self._peers[rid] = p
-            name = p.name or p.board or "Console"
-            sig = _rssi_bars(p.rssi)
-            if p.proto == 3:
-                rows.append(_row(rid, name, value="needs an update",
-                                 icon="warn", tone="dim", live=False, signal=sig))
-            elif p.want and p.have >= p.want:
-                rows.append(_row(rid, name, value="%d/%d full" % (p.have, p.want),
-                                 icon="wifi", tone="dim", live=False, signal=sig))
-            else:
-                vnote = ("Version %d" % p.cart_version) if (ver and p.cart_version and p.cart_version != ver) else ""
-                val = "%d/%d" % (p.have or 1, p.want or 2)
-                rows.append(_row(rid, name, value=val, sub=vnote,
-                                 icon="wifi", live=True, signal=sig))
-        if not sessions:
-            rows.append(_row("scan", "Looking for games nearby…", icon="search",
-                             tone="dim", live=False))
-        return title, "Nearby", note, rows
+    def open_lobby(self, cart=None):
+        """Open the fullscreen OS Multiplayer Lobby from inside a running game
+        (`moybyte.lobby()` or `PauseMenu -> Multiplayer`)."""
+        ws = self.ws
+        target = cart if cart is not None else getattr(ws, "cart", None)
+        if target is None or self.open:
+            return False
+        self.cart = target
+        self._then = None
+        self._chooser = None
+        self._from_game = True
+        self._clear_notice(ws)
+        if getattr(ws, "pause", None) is not None and ws.pause.open:
+            ws.pause._shut()
+        ws.run.player.pace.pause()
+        self._enter_multiplayer()
+        return True
 
-    def _enter_nearby(self, note=""):
+    def _build_multiplayer(self, note=""):
+        ws = self.ws
+        link = getattr(ws, "link", None)
+        title, cid, ver, _fps = self._cart_meta()
+        ss_live, ss_why, _pair = same_screen_sources(ws)
+        self.same_live = ss_live
+        self.same_sub = "" if ss_live else ss_why
+        nb_shown, nb_live, nb_why = nearby_info(ws, self.cart)
+        rows = []
+        self._peers = {}
+        if nb_shown:
+            if not nb_live:
+                rows.append(_row("nb_off", nb_why or "No radio on this console",
+                                 icon="wifi_off", tone="dim", live=False))
+            else:
+                rows.append(_row("host", "Host a game", icon="plus", live=True))
+                sessions = link.sessions_for(cid, title) if link is not None and hasattr(link, "sessions_for") else []
+                for p in sessions:
+                    rid = "join:" + p.mac.hex()
+                    self._peers[rid] = p
+                    name = p.name or p.board or "Console"
+                    sig = _rssi_bars(p.rssi)
+                    if p.proto == 3:
+                        rows.append(_row(rid, name, value="needs an update",
+                                         icon="warn", tone="dim", live=False, signal=sig))
+                    elif p.want and p.have >= p.want:
+                        rows.append(_row(rid, name, value="%d/%d full" % (p.have, p.want),
+                                         icon="wifi", tone="dim", live=False, signal=sig))
+                    else:
+                        vnote = ("Version %d" % p.cart_version) if (ver and p.cart_version and p.cart_version != ver) else ""
+                        val = "%d/%d" % (p.have or 1, p.want or 2)
+                        rows.append(_row(rid, name, value=val, sub=vnote,
+                                         icon="wifi", live=True, signal=sig))
+                if not sessions:
+                    rows.append(_row("scan", "Looking for games nearby…", icon="search",
+                                     tone="dim", live=False))
+        return title, "Multiplayer", note, rows, ("Nearby consoles" if rows else "")
+
+    def _enter_multiplayer(self, note=""):
         ws = self.ws
         link = getattr(ws, "link", None)
         title, _cid, _ver, fps = self._cart_meta()
-        if link is not None:
+        nb_shown, nb_live, _why = nearby_info(ws, self.cart)
+        if nb_shown and nb_live and link is not None:
             ws.spine.wifi_hold("link")
             if hasattr(link, "looking"):
                 link.looking(title, fps=fps)
             else:
                 link.start()
                 link.announce(title, 1, fps=fps)
-        t, sub, nt, rows = self._build_nearby(note)
-        self._show("nearby", t, sub, rows, sel="host", note=nt)
+        t, sub, nt, rows, head = self._build_multiplayer(note)
+        self._show("multiplayer", t, sub, rows, sel="host" if (nb_shown and nb_live) else "",
+                   note=nt, rows_head=head)
+
+    def _enter_nearby(self, note=""):
+        self._enter_multiplayer(note=note)
 
     def _build_host(self, note=""):
         link = getattr(self.ws, "link", None)
@@ -385,18 +434,18 @@ class PlaySheet:
         g_ready = bool(lob and lob.guest_ready)
         g_name = (lob.guest_name or "Guest") if lob else ""
         nt = note or (lob.note if lob and lob.note else "")
+        self.p1_label = "1 · " + me
+        self.p1_val = "host"
+        self.p2_label = "2 · " + (g_name if has_g else "waiting…")
+        self.p2_val = ("ready" if g_ready else "joining…") if has_g else ""
+        self.p2_icon = ("check" if g_ready else "pulse") if has_g else "wifi"
         rows = [
-            _row("s1", "1 · " + me, value="host", icon="play", tone="dim", live=False),
-            _row("s2", "2 · " + (g_name if has_g else "waiting…"),
-                 value=("ready" if g_ready else "joining…") if has_g else "",
-                 icon=("check" if g_ready else "clock") if has_g else "wifi",
-                 tone="" if has_g else "dim", live=False),
-            _row("start", "Start",
+            _row("start", "Start game",
                  icon="run", tone="" if (has_g and g_ready) else "dim",
                  live=bool(has_g and g_ready)),
             _row("cancel", "Cancel", icon="close", live=True),
         ]
-        return title, "Hosting", nt, rows
+        return title, "Hosting", nt, rows, "Lobby"
 
     def _enter_host(self, note="", already_hosting=False):
         ws = self.ws
@@ -405,8 +454,9 @@ class PlaySheet:
         if link is not None and not already_hosting:
             ws.spine.wifi_hold("link")
             link.lobby_host(ws, title, cart_id=cid, version=ver, size=0, fps=fps)
-        t, sub, nt, rows = self._build_host(note)
-        self._show("host", t, sub, rows, sel="start" if rows[2]["live"] else "cancel", note=nt)
+        t, sub, nt, rows, head = self._build_host(note)
+        self._show("host", t, sub, rows, sel="start" if rows[0]["live"] else "cancel",
+                   note=nt, rows_head=head)
 
     def _build_guest(self, note=""):
         link = getattr(self.ws, "link", None)
@@ -416,13 +466,13 @@ class PlaySheet:
         host_name = (lob.host_name or "Host") if lob else "Host"
         joined = bool(lob and lob.joined)
         nt = note or (lob.note if lob and lob.note else ("Waiting for %s to start…" % host_name))
-        rows = [
-            _row("s1", "1 · " + host_name, value="host", icon="play", tone="dim", live=False),
-            _row("s2", "2 · " + me, value="ready" if joined else "joining…",
-                 icon="check" if joined else "clock", tone="dim", live=False),
-            _row("leave", "Leave", icon="close", live=True),
-        ]
-        return title, "Lobby", nt, rows
+        self.p1_label = "1 · " + host_name
+        self.p1_val = "host"
+        self.p2_label = "2 · " + me
+        self.p2_val = "ready" if joined else "joining…"
+        self.p2_icon = "check" if joined else "pulse"
+        rows = [_row("leave", "Leave", icon="close", live=True)]
+        return title, "Lobby", nt, rows, "Lobby"
 
     def _enter_guest(self, peer=None, note=""):
         ws = self.ws
@@ -434,8 +484,8 @@ class PlaySheet:
                             cart_id=peer.cart_id or cid,
                             version=peer.cart_version or ver,
                             host_ch=peer.ch, fps=fps)
-        t, sub, nt, rows = self._build_guest(note)
-        self._show("guest", t, sub, rows, sel="leave", note=nt)
+        t, sub, nt, rows, head = self._build_guest(note)
+        self._show("guest", t, sub, rows, sel="leave", note=nt, rows_head=head)
 
     def _clear_notice(self, ws):
         if getattr(ws, "notice_up", None) is not None:
@@ -447,6 +497,8 @@ class PlaySheet:
         self._clear_notice(ws)
         if getattr(ws, "pause", None) is not None and ws.pause.open:
             ws.pause._shut()
+        ws.run.player.pace.pause()
+        self._from_game = True
         if self.cart is None and getattr(ws, "cart", None) is not None:
             self.cart = ws.cart
         if title:
@@ -458,13 +510,16 @@ class PlaySheet:
         elif lob is not None and lob.role == 2 and not lob.closed:
             self._enter_guest(peer=None, note=why)
         else:
-            self._enter_nearby(note=why)
+            self._enter_multiplayer(note=why)
 
     def open_end(self, ws, title="", why=""):
-        """Open the End card when the partner left (BYE) or went silent (GIVE_UP)."""
+        """Open the fullscreen Match Ended screen when the partner left (BYE)
+        or went silent (GIVE_UP)."""
         self._clear_notice(ws)
         if getattr(ws, "pause", None) is not None and ws.pause.open:
             ws.pause._shut()
+        ws.run.player.pace.pause()
+        self._from_game = True
         if self.cart is None and getattr(ws, "cart", None) is not None:
             self.cart = ws.cart
         t = title or self._cart_meta()[0]
@@ -473,35 +528,39 @@ class PlaySheet:
             _row("lobby", "Back to lobby", icon="wifi", live=True),
             _row("quit", "Quit", icon="close", live=True),
         ]
-        self._show("end", t, "Ended", rows, sel="solo", note=why or "Match ended")
+        self._show("end", t, "Match ended", rows, sel="solo",
+                   note=why or "Match ended", rows_head="What next")
 
     def tick(self):
-        """Refresh Nearby / Host / Guest cards when peer or lobby state changes."""
-        if not self.open or self.card not in ("nearby", "host", "guest"):
+        """Refresh Multiplayer / Host / Guest pages when controllers, peers, or
+        lobby state change."""
+        if not self.open or self.card not in ("multiplayer", "host", "guest"):
             return
         ws = self.ws
         link = getattr(ws, "link", None)
-        if link is None:
-            return
         if self.card == "guest":
+            if link is None:
+                return
             lob = link.lobby_info() if hasattr(link, "lobby_info") else None
             if lob is None or lob.closed:
                 why = lob.note if lob and lob.note else "Lobby closed"
                 link.lobby_leave(ws)
-                self._enter_nearby(note=why)
+                self._enter_multiplayer(note=why)
                 return
-            t, sub, nt, rows = self._build_guest()
+            t, sub, nt, rows, head = self._build_guest()
         elif self.card == "host":
-            t, sub, nt, rows = self._build_host()
+            if link is None:
+                return
+            t, sub, nt, rows, head = self._build_host()
         else:
-            t, sub, nt, rows = self._build_nearby(self.note)
-        self.title, self.sub, self.note, self.rows = t, sub, nt, rows
+            t, sub, nt, rows, head = self._build_multiplayer(self.note)
+        self.title, self.sub, self.note, self.rows, self.rows_head = t, sub, nt, rows, head
         snap = self._snapshot()
         if snap != self._snap:
             self._snap = snap
             cur = self._page.s._v["sel"] if self._page is not None else self.sel
             ids = [r["id"] for r in rows]
-            if self.card == "host" and rows[2]["live"] and cur == "cancel":
+            if self.card == "host" and rows[0]["live"] and cur == "cancel":
                 self.sel = "start"
             elif cur in ids:
                 self.sel = cur
@@ -519,8 +578,14 @@ class PlaySheet:
         s.title = self.title
         s.sub = self.sub
         s.note = self.note
-        desk = _desk_class()
-        s.w = 340 if desk else 256
+        s.rows_head = self.rows_head
+        s.same_tone = "" if self.same_live else "dim"
+        s.same_sub = self.same_sub
+        s.p1_label = self.p1_label
+        s.p1_val = self.p1_val
+        s.p2_label = self.p2_label
+        s.p2_val = self.p2_val
+        s.p2_icon = self.p2_icon
         if self._fresh:
             self._fresh = False
             s.rows = _row_view(self.rows)
@@ -530,12 +595,16 @@ class PlaySheet:
         self.ws.mark_dirty()
 
     def close(self):
-        """Close the sheet without changing radio or lobby state (e.g. a guest
+        """Close the lobby without changing radio or lobby state (e.g. a guest
         whose match just launched from START)."""
         if not self.open:
             return
         self._then = None
+        was_game = self._from_game
+        self._from_game = False
         self._done()
+        if was_game:
+            self.ws.run.player.pace.resume()
 
     def _done(self):
         self.open = False
@@ -563,42 +632,65 @@ class PlaySheet:
             link = getattr(self.ws, "link", None)
             if link is not None and hasattr(link, "lobby_leave"):
                 link.lobby_leave(self.ws)
-            self._enter_nearby()
+            self._enter_multiplayer()
             return
         if self.card == "guest":
             link = getattr(self.ws, "link", None)
             if link is not None and hasattr(link, "lobby_leave"):
                 link.lobby_leave(self.ws)
-            self._enter_nearby()
+            self._enter_multiplayer()
             return
-        if self.card == "nearby":
+        if self.card == "multiplayer":
             self._drop_radio()
             if self._then is not None and self.cart is not None:
                 rows = self.build_rows(self.cart)
-                self._show("players", self._cart_meta()[0], "Players", rows, sel=NEARBY)
+                self._show("players", self._cart_meta()[0], "Players", rows,
+                           sel=NEARBY, rows_head="Players")
                 return
+            was_game = self._from_game
+            self._from_game = False
             self.cart = None
             self._done()
+            if was_game:
+                self.ws.run.player.pace.resume()
             return
         if self.card == "end":
             self.chosen("quit")
             return
         self._then = None
         self.cart = None
+        self._from_game = False
         self._done()
 
     def chosen(self, row_id):
-        """Handle activation of a row across all five PlaySheet cards."""
+        """Handle activation of a row across all fullscreen Multiplayer pages."""
+        ws = self.ws
+        if self.card == "multiplayer" and row_id == SAME:
+            if not self.same_live:
+                return
+            chooser = getattr(ws, "last_input_src", None)
+            then, self._then = self._then, None
+            was_game = self._from_game
+            self._from_game = False
+            self._drop_radio()
+            self._done()
+            if was_game:
+                ws.run.player.pace.resume()
+            if then is not None:
+                ws.defer(lambda: then(SAME, chooser), toast=False)
+            else:
+                ws.defer(lambda: (ws.reset_canvas_state(),
+                                  ws.start(plan=SAME, chooser=chooser)), toast=False)
+            return
         row = next((r for r in self.rows if r["id"] == row_id), None)
         if row is None or not row["live"]:
             return
-        ws = self.ws
         if self.card == "players":
             self.sel = row_id
             self._last[self._key(self.cart)] = row_id
             self._chooser = getattr(ws, "last_input_src", None)
             if row_id == NEARBY:
-                self._enter_nearby()
+                self._enter_multiplayer()
                 return
             then, self._then = self._then, None
             chooser = self._chooser
@@ -607,7 +699,7 @@ class PlaySheet:
             if then is not None:
                 ws.defer(lambda: then(row_id, chooser), toast=False)
             return
-        if self.card == "nearby":
+        if self.card == "multiplayer":
             if row_id == "host":
                 self._enter_host()
                 return
@@ -625,10 +717,16 @@ class PlaySheet:
                     return
                 then, self._then = self._then, None
                 chooser = self._chooser
+                was_game = self._from_game
+                self._from_game = False
                 cart = self.cart
                 self._done()
+                if was_game:
+                    ws.run.player.pace.resume()
                 if then is not None:
                     ws.defer(lambda: then(NEARBY, chooser), toast=False)
+                elif was_game or ws.cart is not None:
+                    ws.defer(lambda: (ws.reset_canvas_state(), ws.start(plan=NEARBY)), toast=False)
                 elif cart is not None:
                     ws.defer(lambda: ws.open(cart, plan=NEARBY), toast=False)
                 else:
@@ -639,9 +737,13 @@ class PlaySheet:
                 self.cancel()
             return
         if self.card == "end":
+            was_game = self._from_game
             if row_id == "solo":
+                self._from_game = False
                 self._drop_radio()
                 self._done()
+                if was_game:
+                    ws.run.player.pace.resume()
                 ws.defer(lambda: (ws.reset_canvas_state(), ws.start(plan=SOLO)), toast=False)
             elif row_id == "lobby":
                 link = getattr(ws, "link", None)
@@ -651,10 +753,13 @@ class PlaySheet:
                 else:
                     if link is not None and hasattr(link, "lobby_leave"):
                         link.lobby_leave(ws)
-                    self._enter_nearby()
+                    self._enter_multiplayer()
             elif row_id == "quit":
+                self._from_game = False
                 self._drop_radio()
                 self._done()
+                if was_game:
+                    ws.run.player.pace.resume()
                 ws.defer(lambda: (ws.reset_canvas_state(), ws.spine.exit_to_caller()), toast=False)
 
     def handle_input(self, i):
@@ -665,14 +770,14 @@ class PlaySheet:
         self._page.keys(i)
 
     def handle_pointer(self, px, py, click):
-        card = self._host.box("Players")
-        if click and card is not None and not _in_box(px, py, card):
-            self.cancel()
-            return
         self._page.point(px, py, click)
 
     def surface(self):
-        lay = self.ws.layout
+        ws = self.ws
+        if not _desk_class():
+            cv = ws.sys_canvas
+            return (0, 0, cv.w, cv.h)
+        lay = ws.layout
         return (lay.cx, lay.cy, lay.cw, lay.ch)
 
     def draw(self):
@@ -684,5 +789,6 @@ class PlaySheet:
         rect, desk = self.surface(), _desk_class()
         self._host.begin(cv, ws.theme_colors, rect, desk)
         self._page.paint(0.0, cv, ws.theme_colors, rect, desk)
+        self._host.end()
         if self.open and self._host.due():
             ws.request_frame()

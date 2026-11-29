@@ -509,11 +509,6 @@ class EditorApp:
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
-        if plan is None and ws.netplay is None and ws.cart is not None:
-            ps = getattr(ws, "play_sheet", None)
-            if ps is not None and ps.needs_sheet(ws.cart):
-                ps.ask(ws.cart, lambda p, ch: self.leave(restart=restart, plan=p, chooser=ch))
-                return
         ws.mark_dirty()             # back to the desktop repaints (#44)
         if self.tab == "music":
             ws.music_ui._stop_music_preview()   # don't let a preview leak into the cart resume

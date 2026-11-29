@@ -129,33 +129,40 @@ def test_players_sheet_rows_and_greying_per_board(tmp_path):
     assert ws.play_sheet.build_rows(mp)[2]["live"] is False
 
 
-def test_grey_row_ignores_press_and_cancel_starts_nothing(tmp_path):
+def test_grey_row_ignores_press_and_cancel_returns_to_game(tmp_path):
     carts = tmp_path / "carts"
     _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
     ws = host_app.build_workstation(str(carts))
     ws.link = None
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
 
+    # Opening a 2P game launches straight into the game with no OS popup.
     ws.open(mp)
-    assert ws.play_sheet.open is True
-    assert ws.screen == "launcher"
-    assert ws.cart is None
+    assert ws.play_sheet.open is False
+    assert ws.screen == "desktop"
+    assert ws.cart["title"] == "Brick Two"
 
-    # Activating a grey row keeps the sheet open and launches nothing.
-    ws.play_sheet.chosen(ps.NEARBY)
+    # Calling moybyte.lobby() opens the fullscreen OS Multiplayer Lobby.
+    assert ws.play_sheet.open_lobby() is True
+    assert ws.play_sheet.open is True
+    assert ws.play_sheet.card == "multiplayer"
+    assert ws.play_sheet.same_live is False
+
+    # Activating a grey row (Same Screen without 2nd controller, or nb_off) keeps lobby open.
+    ws.play_sheet.chosen(ps.SAME)
+    ws.play_sheet.chosen("nb_off")
     _drain(ws)
     assert ws.play_sheet.open is True
-    assert ws.cart is None
 
-    # Backing out closes the sheet and never starts the cart.
+    # Backing out closes the OS lobby and returns cleanly to the running game.
     ws.play_sheet.cancel()
     _drain(ws)
     assert ws.play_sheet.open is False
-    assert ws.screen == "launcher"
-    assert ws.cart is None
+    assert ws.screen == "desktop"
+    assert ws.ns["P"] == 1
 
 
-def test_one_player_never_arms_radio_and_nearby_does_only_when_chosen(tmp_path):
+def test_direct_launch_never_arms_radio_and_lobby_arms_only_when_opened(tmp_path):
     carts = tmp_path / "carts"
     _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
     _make_cart(carts, "party.moy", "Party Pack", perms=("graphics", "multiplayer"), players=1)
@@ -165,45 +172,33 @@ def test_one_player_never_arms_radio_and_nearby_does_only_when_chosen(tmp_path):
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
     party = next(c for c in ws.carts.all if c["title"] == "Party Pack")
 
-    # players: 1 skips the sheet and never arms lockstep radio.
+    # players: 1 never arms lockstep radio and Pause offers no Multiplayer row.
     ws.open(party)
     assert ws.play_sheet.open is False
     assert ws.screen == "desktop"
     assert link.started == 0 and link.offered == []
+    ws.pause.show()
+    assert "Multiplayer" not in ws.pause.rows
+    ws.pause.close()
     ws.spine.exit_to_caller()
 
-    # Interactive launch of 2P opens the sheet; picking 1 Player arms no radio.
+    # Launching a 2P game directly never arms radio; Pause offers Multiplayer.
     ws.open(mp)
-    assert ws.play_sheet.open is True
-    ws.play_sheet.chosen(ps.SOLO)
-    _drain(ws)
+    assert ws.play_sheet.open is False
     assert ws.screen == "desktop"
     assert ws.ns["P"] == 1
     assert link.started == 0 and link.offered == []
-    ws.spine.exit_to_caller()
 
-    # Picking Nearby opens the Nearby screen, arms the radio, and remembers Nearby.
-    ws.open(mp)
-    assert ws.play_sheet.sel == ps.SOLO
-    ws.play_sheet.chosen(ps.NEARBY)
-    _drain(ws)
-    assert ws.play_sheet.open is True and ws.play_sheet.card == "nearby"
+    # Opening Multiplayer from Pause opens the fullscreen OS Multiplayer screen and arms radio.
+    ws.pause.show()
+    assert "Multiplayer" in ws.pause.rows
+    ws.pause.choose(ws.pause.rows.index("Multiplayer"))
+    assert ws.play_sheet.open is True and ws.play_sheet.card == "multiplayer"
     assert link.started == 1
-    # Backing out of Nearby returns to Players and drops the radio.
-    ws.play_sheet.cancel()
-    assert ws.play_sheet.open is True and ws.play_sheet.card == "players"
-    assert ws.play_sheet.sel == ps.NEARBY
+
+    # Backing out drops the radio and resumes the game.
     ws.play_sheet.cancel()
     assert ws.play_sheet.open is False
-
-    # Next open remembers Nearby while live, and falls back to Solo if grey.
-    ws.open(mp)
-    assert ws.play_sheet.sel == ps.NEARBY
-    ws.play_sheet.cancel()
-    ws.link = None
-    ws.open(mp)
-    assert ws.play_sheet.sel == ps.SOLO
-    ws.play_sheet.cancel()
 
 
 def test_same_screen_runs_two_players_with_chooser_as_p0_and_clears_on_exit(tmp_path):
@@ -219,55 +214,76 @@ def test_same_screen_runs_two_players_with_chooser_as_p0_and_clears_on_exit(tmp_
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
 
     ws.open(mp)
+    assert ws.ns["P"] == 1
+    ws.play_sheet.open_lobby()
+    assert ws.play_sheet.same_live is True
     ws.last_input_src = "ble"          # BLE keyboard chose SAME SCREEN
     ws.play_sheet.chosen(ps.SAME)
     _drain(ws)
+    assert ws.play_sheet.open is False
     assert ws.screen == "desktop"
     assert ws.ns["P"] == 2
     assert ble.src.player == 0 and kbd.player == 1
-    assert link.started == 0, "SAME SCREEN arms no radio"
 
     # Exiting clears the per-run player assignment.
     ws.spine.exit_to_caller()
     assert ble.src.player == 0 and kbd.player == 0
 
 
-def test_editor_play_and_launch_named(tmp_path):
-    carts = tmp_path / "carts"
-    _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
-    ws = host_app.build_workstation(str(carts))
+def test_editor_play_and_in_game_title_menu_opens_os_lobby(tmp_path):
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
     link = _FakeLink()
     ws.link = link
-    mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
+    bs = next(c for c in ws.carts.all if c["title"] == "Brick Siege")
 
-    # Dev/web launch_named runs solo directly without blocking on the sheet.
-    assert ws.home.launch_named("Brick Two") == "Brick Two"
-    assert ws.play_sheet.open is False
-    assert ws.screen == "desktop"
-    assert link.started == 0
-    ws.spine.exit_to_caller()
-
-    # Editor PLAY opens the Players sheet before running.
-    ws.open_in_editor(mp)
+    # Editor PLAY launches straight into the game with no OS popup.
+    ws.open_in_editor(bs)
     assert ws.screen == "menu"
     assert link.started == 0
     ws.editor_app.leave()
-    assert ws.play_sheet.open is True
-    assert ws.screen == "menu"
-    ws.play_sheet.chosen(ps.SOLO)
-    _drain(ws)
+    assert ws.play_sheet.open is False
     assert ws.screen == "desktop"
     assert link.started == 0
 
+    # Brick Siege opens on its in-game title menu (menu=1: PRESS START).
+    assert ws.ns["menu"] == 1
+    # Press A -> mode choice (menu=2: SINGLE PLAYER / MULTIPLAYER).
+    ws.input.set_held("a", True)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    ws.input.set_held("a", False)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    assert ws.ns["menu"] == 2 and ws.ns["menu_sel"] == 0
 
-def test_players_sheet_draws_on_handheld_and_desk(tmp_path):
+    # Down -> MULTIPLAYER, A -> calls moybyte.lobby() -> fullscreen OS Multiplayer Lobby!
+    ws.input.set_held("down", True)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    ws.input.set_held("down", False)
+    ws.input.set_held("a", True)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    ws.input.set_held("a", False)
+    assert ws.play_sheet.open is True and ws.play_sheet.card == "multiplayer"
+    assert link.started == 1
+
+    # Cancel returns cleanly to Brick Siege's mode choice menu.
+    ws.play_sheet.cancel()
+    _drain(ws)
+    assert ws.play_sheet.open is False
+    assert ws.ns["menu"] == 2
+
+
+def test_fullscreen_lobby_draws_on_handheld_and_desk(tmp_path):
     carts = tmp_path / "carts"
     _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
     ws = host_app.build_workstation(str(carts))
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
     ws.open(mp)
+    ws.play_sheet.open_lobby()
     assert ws.play_sheet.open is True
-    # Paint a frame to prove the uitree page compiles and renders cleanly.
+    # Paint a frame to prove the fullscreen uitree page compiles and renders cleanly.
     ws.frame(0.016)
     assert ws.play_sheet.open is True
     ws.play_sheet.cancel()
@@ -309,13 +325,13 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     cart_a = next(c for c in a.carts.all if c["title"] == "Brick Siege")
     cart_b = next(c for c in b.carts.all if c["title"] == "Brick Siege")
 
-    # Both open Brick Siege -> Players sheet -> Nearby.
+    # Both open Brick Siege directly, then open the fullscreen OS Multiplayer Lobby.
     a.open(cart_a)
     b.open(cart_b)
-    assert a.play_sheet.card == "players" and b.play_sheet.card == "players"
-    a.play_sheet.chosen(ps.NEARBY)
-    b.play_sheet.chosen(ps.NEARBY)
-    assert a.play_sheet.card == "nearby" and b.play_sheet.card == "nearby"
+    assert a.play_sheet.open is False and b.play_sheet.open is False
+    a.play_sheet.open_lobby()
+    b.play_sheet.open_lobby()
+    assert a.play_sheet.card == "multiplayer" and b.play_sheet.card == "multiplayer"
     assert any(r["id"] == "scan" for r in b.play_sheet.rows)
 
     # Host picks "Host a game": Start is grey until guest joins.
@@ -335,15 +351,16 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     assert b.play_sheet.card == "guest"
     _step_both(clock, a, b)
     assert next(r for r in a.play_sheet.rows if r["id"] == "start")["live"] is True
-    assert "Bo" in next(r for r in a.play_sheet.rows if r["id"] == "s2")["label"]
+    assert "Bo" in a.play_sheet.p2_label
 
-    # Host taps Start -> both consoles launch Brick Siege in lockstep!
+    # Host taps Start -> both consoles launch Brick Siege in lockstep (menu skipped)!
     a.play_sheet.chosen("start")
     _step_both(clock, a, b)
     _step_both(clock, a, b)
     assert a.play_sheet.open is False and b.play_sheet.open is False
     assert a.netplay is not None and b.netplay is not None
     assert a.netplay.index == 0 and b.netplay.index == 1
+    assert a.ns["menu"] == 0 and b.ns["menu"] == 0
 
     # Host opens PauseMenu -> local_paused=True, peer sees peer_paused=True.
     a.pause.show()
@@ -353,7 +370,7 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     a.pause.close()
     assert a.netplay.local_paused is False
 
-    # Guest chooses Back to Lobby -> BOTH return to their lobby cards, slots intact!
+    # Guest chooses Back to Lobby -> BOTH return to their lobby pages, slots intact!
     b.pause.show()
     assert "Restart" not in b.pause.rows and "Restart Match" not in b.pause.rows
     b.pause.choose(b.pause.rows.index("Back to Lobby"))
@@ -362,7 +379,7 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     assert a.play_sheet.open is True and a.play_sheet.card == "host"
     assert next(r for r in a.play_sheet.rows if r["id"] == "start")["live"] is True
 
-    # Host starts again -> Guest quits from PauseMenu -> Host gets End card!
+    # Host starts again -> Guest quits from PauseMenu -> Host gets End screen!
     a.play_sheet.chosen("start")
     _step_both(clock, a, b)
     _step_both(clock, a, b)
@@ -375,7 +392,7 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     assert a.play_sheet.open is True and a.play_sheet.card == "end"
     assert "Bo left" in a.play_sheet.note
 
-    # Host picks Play solo on End card -> runs solo with players() == 1, no radio.
+    # Host picks Play solo on End screen -> runs solo with players() == 1, no radio.
     a.play_sheet.chosen("solo")
     _step_both(clock, a, b)
     assert a.play_sheet.open is False
@@ -389,7 +406,7 @@ def test_nearby_signal_omitted_when_none_and_proto3_row_is_grey(tmp_path):
     air, clock, a, b = _two_linked_ws(tmp_path, rssi=None)
     cart_a = next(c for c in a.carts.all if c["title"] == "Brick Siege")
     a.open(cart_a)
-    a.play_sheet.chosen(ps.NEARBY)
+    a.play_sheet.open_lobby()
     old = bytes([P.PROTO_OLD, P.T_BEACON, 1]) + b"OldBox|tdeck|Brick Siege|30|1"
     full = (bytes([P.PROTO, P.T_BEACON, 3])
             + b"FullBox|tdeck|Brick Siege|30|1|moybyte.brick_siege|1|00001234|2/2|0")

@@ -152,3 +152,5 @@ function moybyte.key_public(...) end
 function moybyte.key_shared(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
+--- moybyte.lobby(): the row moybyte.lobby
+function moybyte.lobby(...) end

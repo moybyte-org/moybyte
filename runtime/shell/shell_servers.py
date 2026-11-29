@@ -829,6 +829,9 @@ class ConsoleCalls:
         t = _moybyte.clock(bool(local))
         return _DOOR_ABSENT if t is None else t
 
+    def lobby(self, g):
+        return int(bool(self._as(g, _moybyte.lobby)))
+
     def item_read(self, g, h, cap):
         it = _moybyte._ITEMS.get(self.__ws.procs.pid_of(g), {}).get(h)
         if it is None:
@@ -943,6 +946,7 @@ DOOR_ARGS = {
     "moybyte.status_panel": "io",
     "moybyte.name": "i",
     "moybyte.clock": "i",
+    "moybyte.lobby": "",
 }
 # END GENERATED
 

@@ -261,6 +261,7 @@ def test_harpoon_pop_harpoon_pops_and_splits(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
+    ns["menu"] = 0
     ns["bubbles"][:] = [[160.0, 120.0, 0.0, 0.0, 2]]     # one size-2 bubble, centred
     hu = ns["hunters"][0]
     hu[ns["H_X"]] = 160.0 - ns["PW"] / 2                 # player directly under it
@@ -311,6 +312,7 @@ def test_harpoon_pop_contact_costs_a_life(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
+    ns["menu"] = 0
     hu = ns["hunters"][0]
     hu[ns["H_LIVES"]] = 3
     hu[ns["H_INV"]] = 0.0

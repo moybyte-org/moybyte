@@ -1183,7 +1183,8 @@ class Workstation:
         # holders (ui_draw.Hold, `held_layer`)
         self.held_pages = [None, None, None, None]
         self.confirm = DeleteConfirm(self)   # the question before a cart is deleted
-        self.play_sheet = PlaySheet(self)    # #350: the Players sheet before a 2P cart starts
+        self.play_sheet = PlaySheet(self)    # #350: fullscreen OS Multiplayer Lobby
+        _moybyte.WAKES.lobby = self.play_sheet.open_lobby
         self.last_input_src = None
         self.same_screen_armed = None
         self._marks_held = False      # a modal turned the focus marks off
@@ -2845,11 +2846,6 @@ class Workstation:
         # A cart that arrived as files is asked for its permissions first
         # (app_perms.asks_first): Open records them and opens it again.
         if self.notices.ask_first(selected, lambda: self.open(selected, plan=plan, chooser=chooser)):
-            return
-        # #350: a two-player cart opens on the Players sheet instead of its
-        # first frame; backing out leaves nothing started.
-        if plan is None and self.netplay is None and _needs_play_sheet(selected):
-            self.play_sheet.ask(selected, lambda p, ch: self.open(selected, plan=p, chooser=ch))
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the

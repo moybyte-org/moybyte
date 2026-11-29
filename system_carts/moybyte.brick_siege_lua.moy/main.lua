@@ -241,6 +241,8 @@ function _init()
     state_t = 0.0
     t = 0.0
     shake = 0.0
+    menu = (n >= 2 or cfg("autoplay", 0) ~= 0) and 0 or 1
+    menu_sel = 0
     spawn_q = _wave_size()
     spawn_t = 0.5
     -- seed a couple of enemies immediately so the field isn't empty on frame 1
@@ -516,6 +518,52 @@ end
 
 function _update(dt)
     t = t + dt
+    if menu ~= 0 then
+        if cfg("autoplay", 0) ~= 0 or players() >= 2 then
+            menu = 0
+            return
+        end
+        local tp = touch and touch() or nil
+        local tapped = tp ~= nil and tp[3]
+        if menu == 1 then
+            if btnp("a") or btnp("run") or tapped then
+                sfx(1)
+                menu = 2
+                menu_sel = 0
+            end
+            return
+        end
+        if btnp("up") or btnp("down") then
+            menu_sel = 1 - menu_sel
+            sfx(0)
+        elseif btnp("b") then
+            menu = 1
+            return
+        elseif tapped and tp[1] >= 52 and tp[1] <= 268 then
+            if tp[2] >= 116 and tp[2] < 140 then
+                menu_sel = 0
+                sfx(1)
+                menu = 0
+                return
+            elseif tp[2] >= 140 and tp[2] < 166 then
+                menu_sel = 1
+                sfx(1)
+                if moybyte and moybyte.lobby then
+                    moybyte.lobby()
+                end
+                return
+            end
+        end
+        if btnp("a") or btnp("run") then
+            sfx(1)
+            if menu_sel == 0 then
+                menu = 0
+            elseif moybyte and moybyte.lobby then
+                moybyte.lobby()
+            end
+        end
+        return
+    end
     if shake > 0.0 then
         shake = math.max(0.0, shake - dt * 14.0)
     end
@@ -779,7 +827,32 @@ function _draw()
     rect(hx, 160, 10, 8, base_alive and 11 or 8)
 
     -- banners
-    if state == 1 then
+    if menu ~= 0 then
+        rect(52, 56, 216, 124, 0)
+        rect(52, 56, 216, 2, 10)
+        rect(52, 178, 216, 2, 10)
+        rect(52, 56, 2, 124, 10)
+        rect(266, 56, 2, 124, 10)
+        spr(TANK_SET[1][1], 66, 70, 0, 2)
+        spr(TANK_SET[2][1], 238, 70, 0, 2)
+        print("BRICK SIEGE", 116, 74, 10)
+        if menu == 1 then
+            print("DEFEND THE EAGLE", 96, 98, 6)
+            if trunc(t * 2.5) % 2 == 0 then
+                print("PRESS START", 116, 136, 7)
+            end
+        else
+            if menu_sel == 0 then
+                rect(68, 118, 184, 20, 1)
+            else
+                rect(68, 142, 184, 20, 1)
+            end
+            local p0 = menu_sel == 0 and "> SINGLE PLAYER" or "  SINGLE PLAYER"
+            local p1 = menu_sel == 1 and "> MULTIPLAYER" or "  MULTIPLAYER"
+            print(p0, 92, 124, menu_sel == 0 and 10 or 7)
+            print(p1, 92, 148, menu_sel == 1 and 10 or 7)
+        end
+    elseif state == 1 then
         print("WAVE CLEAR!", FIELD // 2 - 44, FIELD // 2 - 4, 10)
     elseif state == 2 then
         print("GAME OVER", FIELD // 2 - 36, FIELD // 2 - 4, 8)

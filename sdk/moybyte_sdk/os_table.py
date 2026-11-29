@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 135
+VERSION = 136
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -46,6 +46,7 @@ WASM_APP = {
     'moybyte_hmac_sha256': (),
     'moybyte_item_read': (),
     'moybyte_item_write': (),
+    'moybyte_lobby': (),
     'moybyte_log': (),
     'moybyte_name': (),
     'moybyte_notify': ('notifications',),
@@ -148,6 +149,7 @@ WASM_OS = {
     'hmac_sha256': (),
     'item_read': (),
     'item_write': (),
+    'lobby': (),
     'log': (),
     'name': (),
     'nav_open_app': ('launch', 'front'),
@@ -306,6 +308,7 @@ ELF = {
     132: ('moy_game_write', ()),
     133: ('moy_game_erase', ()),
     134: ('moy_game_list', ()),
+    135: ('moy_lobby', ()),
 }
 
 # the ordinals of the retired rows, which no module built now calls
@@ -352,6 +355,7 @@ PY = {
     'moybyte.key_shared': (),
     'moybyte.lease': ('lease',),
     'moybyte.leds': ('leds',),
+    'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.lora': ('lora',),
     'moybyte.media': ('media', 'media:url'),
@@ -428,6 +432,7 @@ LUA = {
     'moybyte.key_make': (),
     'moybyte.key_public': (),
     'moybyte.key_shared': (),
+    'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.name': (),
     'moybyte.notify': ('notifications',),
