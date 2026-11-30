@@ -2075,3 +2075,32 @@ def test_a_paste_that_scrolls_the_columns_shows_without_another_key(desk):
     _tap(drv, ord("v"), 1)
     assert ed.left > 0 and ed.lines[3].endswith(ed.clipboard)
     assert _shows_what_a_whole_repaint_shows(ws, drv)
+
+
+def test_the_run_slots_pause_button_shows_pause_while_it_runs_and_play_while_held(desk):
+    """The Run slot's toggle names what it does: the pause icon over a
+    running game (the goldens hold it), the run icon over a held one."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("2"), 1)
+    _play(drv)
+    h = d.head(1)
+    ws.pointer.visible = False
+    settle_badges(ws)
+
+    def button():
+        ws.mark_dirty()
+        for _ in range(3):
+            drv.frame(DT)
+        bx, by, bw, bh = h.rect_of("pause") or h.box("pause")
+        px = _glass(ws)
+        w = ws.glass_canvas.w
+        return [px[(y * w + bx) * 3:(y * w + bx + bw) * 3] for y in range(by, by + bh)]
+
+    running = button()
+    d.pause(True)
+    held = button()
+    assert held != running                       # another icon...
+    assert held[3][9:12] == running[3][9:12]     # ...on the same ground: no mark stands in for it
+    d.pause(False)
+    assert button() == running
