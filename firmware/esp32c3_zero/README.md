@@ -224,7 +224,9 @@ chip changes.
   driver steps the power down by itself after such a refusal and remembers,
   per network, the power that got an address, so a board pays the search once
   (`native/moy_net/moy_net.h`, the station's transmit power). A board whose
-  antenna is fine joins at full power as any other does.
+  antenna is fine joins at full power as any other does. A board that joined
+  lower sends its radio link's frames at 1 Mbps, the only rate a console
+  heard from one (`docs/netplay_v1.md` §4).
 
 ## Free pins
 

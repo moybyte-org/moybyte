@@ -115,6 +115,8 @@ void moy_link_stop(void);
 // its lock, which ESP-IDF makes at the first esp_now_init and keeps, is made
 // with the station's lasting blocks rather than at a page's first match.
 void moy_link_prime(void);
+// The PHY rate the link's frames leave at; a station whose join lowered its
+// power keeps 1 Mbps (moy_link.c).
 int moy_link_rate(int rate);
 // The radio's channel (moy_match.h's io `channel`): `set` > 0 moves a station
 // that is not associated there. The channel it is on, negated while the

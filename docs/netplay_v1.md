@@ -341,7 +341,11 @@ either field, and the kernel's loop writes both from its own match
   other way every rate delivered all but a frame or two. In a Brick Siege
   match at 54M the T-Deck's losses came in bursts, and both consoles
   stalled together through them. `players.MATCH_RATE` names it, and
-  `BEAM_RATE` the beam's 12M below.
+  `BEAM_RATE` the beam's 12M below. **A station whose join lowered its
+  transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
+  `moy_link_rate`): a C3 Super Mini joined at 15 dBm, whose 24M and 12M
+  frames a T-Deck on its channel all but never heard while its 1M frames
+  arrived, so the page its relay serves could not be heard by a console.
 - **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
   (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
   Waveshare P4 by content: a given full frame arrives nearly every time or

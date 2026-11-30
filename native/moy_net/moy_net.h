@@ -833,5 +833,10 @@ int moy_wifi_mac(uint8_t mac[6]);
 // panel goes dark and wakes (native/moy_kernel/moy_loop.c). No feature sets it.
 int moy_wifi_ps(void);
 void moy_wifi_rest(bool rest);
+// Whether a join this boot asked the radio for less than full power (the
+// station's transmit power, above): an antenna that garbles its own frames at
+// full power, whose ESP-NOW the link then sends at the radio's 1 Mbps
+// (moy_link_rate).
+bool moy_wifi_txp_lowered(void);
 
 #endif // MOY_NET_H

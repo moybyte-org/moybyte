@@ -844,6 +844,10 @@ int moy_wifi_mac(uint8_t mac[6]) {
     return e != ESP_OK ? e : esp_wifi_get_mac(WIFI_IF_STA, mac);
 }
 
+bool moy_wifi_txp_lowered(void) {
+    return s_txp_lowered != 0;
+}
+
 int moy_wifi_ps(void) {
     if (!s_st.driver) {
         return -1;
