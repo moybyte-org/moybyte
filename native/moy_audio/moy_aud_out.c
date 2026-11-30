@@ -116,13 +116,18 @@ static i2s_chan_handle_t s_tx;
 
 // The microphone's receive half, where it shares the speaker's clocks (a
 // P4's ES7210: only DIN of its own, native/moy_audio/moy_mic.h): the channel
-// opens full duplex, its receive half enabled while the mic is held. A swap
-// remakes both under s_rx_lock, which a read holds.
+// opens full duplex, its receive half set up at the mic's first enable (its
+// stereo DMA ring is internal SRAM a console that never hears its mic would
+// keep) and enabled while the mic is held. A swap remakes both under
+// s_rx_lock, which a read holds.
 #if defined(MOY_API_MIC) && defined(MOY_HW_MIC_DIN) && !defined(MOY_HW_MIC_SCK)
 #define AUD_DUPLEX 1
 static i2s_chan_handle_t s_rx;
 static SemaphoreHandle_t s_rx_lock;
 static volatile int s_rx_on;
+static int s_rx_ready;                  // the receive half's mode and ring are set up
+static i2s_std_config_t s_rx_cfg;       // ... from this, the speaker's clocks
+static int rx_ready(void);
 #endif
 static TaskHandle_t s_task;
 static SemaphoreHandle_t s_mutex;
@@ -267,28 +272,39 @@ static int chan_open(int desc, int frames) {
     }
 #ifdef AUD_DUPLEX
     // The receive half on the same clocks, both slots: the ES7210's MIC1 and
-    // MIC2.
-    i2s_std_config_t rc = sc;
-    rc.slot_cfg = (i2s_std_slot_config_t)I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+    // MIC2. A mic held across a swap sets it up again now.
+    s_rx_cfg = sc;
+    s_rx_cfg.slot_cfg = (i2s_std_slot_config_t)I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
         I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
-    rc.gpio_cfg.dout = I2S_GPIO_UNUSED;
-    rc.gpio_cfg.din = (gpio_num_t)MOY_HW_MIC_DIN;
-    if (i2s_channel_init_std_mode(s_rx, &rc) != ESP_OK) {
-        i2s_del_channel(s_rx);
-        s_rx = NULL;
-    } else {
-#if MOY_AUDIO_MCLK_WHOLE
-        chan_whole();           // the receive half's set-up wrote the shared divider again
-#endif
-        if (s_rx_on) {
-            i2s_channel_enable(s_rx);
-        }
+    s_rx_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
+    s_rx_cfg.gpio_cfg.din = (gpio_num_t)MOY_HW_MIC_DIN;
+    s_rx_ready = 0;
+    if (s_rx_on && (rx_ready() != 0 || i2s_channel_enable(s_rx) != ESP_OK)) {
+        s_rx_on = 0;
     }
 #endif
     return 0;
 }
 
 #ifdef AUD_DUPLEX
+// The receive half's mode and DMA ring, once a channel's life, after the
+// speaker's half is running: the order its clocks were proven in.
+static int rx_ready(void) {
+    if (s_rx == NULL) {
+        return -1;
+    }
+    if (!s_rx_ready) {
+        if (i2s_channel_init_std_mode(s_rx, &s_rx_cfg) != ESP_OK) {
+            return -1;
+        }
+#if MOY_AUDIO_MCLK_WHOLE
+        chan_whole();           // the receive half's set-up wrote the shared divider again
+#endif
+        s_rx_ready = 1;
+    }
+    return 0;
+}
+
 static void rx_drop(void) {
     if (s_rx != NULL) {
         if (s_rx_on) {
@@ -296,6 +312,7 @@ static void rx_drop(void) {
         }
         i2s_del_channel(s_rx);
         s_rx = NULL;
+        s_rx_ready = 0;
     }
 }
 #endif
@@ -334,7 +351,7 @@ int moy_aud_out_rx_enable(int on) {
     if (s_rx == NULL) {
         rc = on ? -1 : 0;
     } else if (on && !s_rx_on) {
-        rc = i2s_channel_enable(s_rx) == ESP_OK ? 0 : -1;
+        rc = rx_ready() == 0 && i2s_channel_enable(s_rx) == ESP_OK ? 0 : -1;
     } else if (!on && s_rx_on) {
         i2s_channel_disable(s_rx);
     }
