@@ -302,3 +302,15 @@ def test_a_crash_leaves_no_error_on_the_next_cart_opened(tmp_path):
     assert ws.code_err is None and ws.code_err_row is None
     assert ws.crash_popup is None
     assert not ws.pause.open
+
+
+def test_going_home_from_a_stopped_run_takes_its_stop_card(tmp_path):
+    # The desk's close (`ws.spine.exit()`, the bar's X) from a run that
+    # stopped: home, with no stop card left over it to take the next taps.
+    ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n    boom()\n")
+    ws.frame(1 / 30)
+    ws.frame(1 / 30)
+    assert ws.cart_error and ws.pause.open and ws.pause.stopped
+    ws.spine.exit()
+    ws.frame(1 / 30)
+    assert not ws.pause.open
