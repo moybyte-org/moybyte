@@ -3,7 +3,7 @@
 // high-speed one, run at full speed at most: moy_usb.h's THE BUS).
 //
 // TWO TASKS, made at the start: the library's daemon, which runs the bus
-// (enumeration, the root port's power, a hub's ports), and this file's
+// (enumeration, the root port's power, an external hub), and this file's
 // client, which takes each new device and lets each gone one go. A new
 // device's configuration is walked: a HID device's every HID interface (up
 // to IFS), else its first CDC-ACM or USB-MIDI interface, and their

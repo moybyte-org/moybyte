@@ -64,8 +64,8 @@ moybyte_patch_p4_ppa_trans_context
 #     why).
 moybyte_patch_p4_clk_switch
 
-#     The USB host's bus at full speed at most, so a hub serves a keyboard
-#     and a mouse's receiver (the lib says why).
+#     The USB host's bus at full speed at most: no split transaction behind
+#     a hub (the lib says why).
 moybyte_patch_p4_usb_fsls_only
 
 # 2b) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel

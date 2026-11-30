@@ -788,9 +788,10 @@ moybyte_patch_p4_clk_switch() {
 # full- or low-speed keyboard or mouse receiver behind a high-speed hub is
 # never reached. The patch has the controller enumerate at full speed at most
 # (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
-# soft reset in a port's recovery): any hub then comes up at full speed and
-# serves them. No device the console drives (HID, CDC-ACM, USB-MIDI) needs
-# more (native/p4/moy_usb/moy_usb.h, THE BUS).
+# soft reset in a port's recovery): a hub then comes up at full speed, where
+# no split transaction is needed. No device the console drives (HID, CDC-ACM,
+# USB-MIDI) needs more; what a hub's devices do on glass is
+# native/p4/moy_usb/moy_usb.h's THE BUS.
 moybyte_patch_p4_usb_fsls_only() {
   local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
   if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then

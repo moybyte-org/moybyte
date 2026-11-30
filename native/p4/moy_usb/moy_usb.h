@@ -24,7 +24,7 @@
 // BLE keyboard's are, its pointer the console's pointer with its three
 // buttons and its wheel, its media keys MEDIA records. A composite receiver's
 // keyboard and mouse are two interfaces and two streams; every keyboard and
-// mouse on the bus (a hub's too) drive the one source. The kernel's frame
+// mouse on the bus drive the one source. The kernel's frame
 // takes it (modmoy_input.c, moy_usb_hidin). A process holding the API still
 // gets every report; the console types them too.
 //
@@ -37,7 +37,13 @@
 // THE BUS runs full speed at most (the P4's patched host,
 // patches/p4_usb_host_fsls_only.patch): its OTG controller has no split
 // transactions, so a full-speed keyboard behind a high-speed hub would never
-// be reached; a hub on a full-speed root is one any hub serves.
+// be reached. ESP-IDF's external hub driver takes a hub itself (no client
+// sees it), and its devices come to this driver as any device does. On the
+// Guition P4 (2026-11-30) a powered USB 3.0 hub, the LC-Power LC-HUB-U3-4-C,
+// enumerated at full speed and every one of its four ports failed the first
+// descriptor read, each reported low speed, a full-speed keyboard's too: what
+// works there is one device on the port, a composite receiver's interfaces
+// all read.
 //
 // The machine and the host's stand-in are this file's moy_usb.c; the board's
 // class drivers over ESP-IDF's USB Host Library are moy_usb_host.c, started at
@@ -53,7 +59,7 @@
 
 #include "moy_hid.h"
 
-#define MOY_USB_DEVS 8                 // a hub is one
+#define MOY_USB_DEVS 8
 #define MOY_USB_HIDS 12                 // HID interfaces whose maps the console keeps
 #define MOY_USB_NAME 24
 #define MOY_USB_REPORT 64               // a HID report kept
