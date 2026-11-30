@@ -188,11 +188,10 @@ class PauseMenu:
             return
         ws.run.player.pace.pause()
         self.stopped = False
-        np = getattr(ws, "netplay", None)
+        np = ws.netplay
         if np is not None:
-            if hasattr(np, "pause"):
-                np.pause(True)
-            if getattr(np, "index", 0) == 0:
+            np.pause(True)
+            if np.index == 0:
                 self.rows, self.icons = self.HOST_MATCH_ITEMS, self.HOST_MATCH_ICONS
             else:
                 self.rows, self.icons = self.GUEST_MATCH_ITEMS, self.GUEST_MATCH_ICONS
@@ -363,9 +362,8 @@ class PauseMenu:
         self._hold.drop()
         self._release()
         self.ws.bar_layer.drop_strips("pause")   # its bar's strip with it
-        np = getattr(self.ws, "netplay", None)
-        if np is not None and hasattr(np, "pause"):
-            np.pause(False)
+        if self.ws.netplay is not None:
+            self.ws.netplay.pause(False)
         self.ws.run.player.pace.resume()
         self.ws.pause_touch()
 
@@ -447,17 +445,14 @@ class PauseMenu:
         elif row == self.RESTART_MATCH:
             self._shut()
             ws.run.player.pace.resume()
-            lk = getattr(ws, "link", None)
-            if lk is not None and lk.lobby_start(ws):
+            if ws.link.lobby_start(ws):
                 ws.reset_canvas_state()
                 ws.start(plan="nearby")
         elif row == self.BACK_LOBBY:
             self._shut()
             ws.run.player.pace.resume()
-            lk = getattr(ws, "link", None)
             title = str((ws.cart or {}).get("title") or "")
-            if lk is not None:
-                lk.lobby_back(ws)
+            ws.link.lobby_back(ws)
             ws.play_sheet.reopen_lobby(ws, title, "")
         elif row == "Restart":
             self.close()
@@ -468,14 +463,12 @@ class PauseMenu:
             self._put()
             return
         elif row == "Quit":
-            np = getattr(ws, "netplay", None)
-            lk = getattr(ws, "link", None)
+            np = ws.netplay
             if np is not None:
                 self._shut()
                 ws.run.player.pace.resume()
                 np.close()               # sends BYE before tearing down
-                if lk is not None:
-                    lk.lobby_leave(ws)
+                ws.link.lobby_leave(ws)
             else:
                 self.close()
             ws.reset_canvas_state()

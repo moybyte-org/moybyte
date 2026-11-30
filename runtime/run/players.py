@@ -736,6 +736,13 @@ class _RadioIo:
         return fn() if callable(fn) else fn
 
 
+def _ble():
+    """The BLE stack's handle, None on a tier without one (the browser's)."""
+    import moy_input
+    ble = getattr(moy_input, "ble", None)
+    return ble() if ble is not None else None
+
+
 class EspNowLink:
     """The console's half of the radio link: the radio's bring-up and
     teardown, the session's slots and the actions the C link leaves.
@@ -869,9 +876,8 @@ class EspNowLink:
         if self._ble_paused:
             return False
         try:
-            import moy_input as _mi
-            ble = _mi.ble() if hasattr(_mi, "ble") else None
-            if ble is None or not hasattr(ble, "status") or not hasattr(ble, "stop"):
+            ble = _ble()
+            if ble is None:
                 return False
             st = ble.status()[0]
             if st in ("connected", "off", "disabled"):
@@ -888,9 +894,8 @@ class EspNowLink:
             return
         self._ble_paused = False
         try:
-            import moy_input as _mi
-            ble = _mi.ble() if hasattr(_mi, "ble") else None
-            if ble is not None and hasattr(ble, "start"):
+            ble = _ble()
+            if ble is not None:
                 ble.start()
         except Exception:  # noqa: BLE001
             pass
