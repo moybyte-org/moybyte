@@ -246,22 +246,42 @@ def test_a_page_sink_starved_on_purpose_plays_silence_and_counts_the_underrun(tm
 # store's sweep once a second (moy_sync.StoreWatcher.sweep: every file's name
 # and stat, its bytes read only where they changed) and what its pumps hand
 # across. The bounds keep the VM's 4 MB collect threshold half a minute away.
+# The face's pump (dev_media._pump, about 150 B) wakes every PUMP_MS and at
+# most once a frame, so below 20 fps every frame carries one: the step bound
+# holds down to the 5 fps the test asks for.
 STEP_ALLOC_MAX = 768            # bytes a frame
 LOOP_ALLOC_MAX = 160 * 1024     # bytes a second
 
+# The metered window opens once the console's start-up work is over, which
+# lasts a number of frames, not of seconds: the desk's quiet frames warm one
+# cover each (CoverCache.prefetch_tick, a cover's base about 33 KB) and mint
+# the retained buffers (Workstation.frame's idle branch). At 40 fps that is
+# done within a second of the station playing; at 5 fps it ran on into a
+# window opened three seconds in, and a few of its frames among a hundred of
+# half a kilobyte lifted the mean past the bound. Settled: two seconds of at
+# least ten frames whose steps allocated STEP_ALLOC_MAX a frame or less.
+SETTLED = r"""__moyState().then(s => {
+  const w = window.__settled || (window.__settled = []), a = s.alloc, t = performance.now();
+  w.push([t, a.frames, a.step]);
+  while (w.length > 1 && t - w[1][0] >= 2000) w.shift();
+  const frames = a.frames - w[0][1];
+  return t - w[0][0] >= 2000 && frames >= 10 && a.step - w[0][2] <= frames * %d;
+})""" % STEP_ALLOC_MAX
+
 
 def test_a_station_playing_on_behind_the_desk_allocates_within_its_bounds(tmp_path):
-    """Twenty seconds of the station playing behind a still desk, metered:
-    the frames' steps allocate at most STEP_ALLOC_MAX each and the loop
-    around them LOOP_ALLOC_MAX a second."""
+    """Twenty seconds of the station playing behind a still desk, metered
+    once the console has SETTLED: the frames' steps allocate at most
+    STEP_ALLOC_MAX each and the loop around them LOOP_ALLOC_MAX a second."""
     snap = ("__moyState().then(s => 'SNAP ' + JSON.stringify({t: performance.now() / 1000,"
-            " alloc: s.alloc, media: s.media, sink: s.sink}))")
+            " alloc: s.alloc, media: s.media, media_last: s.media_last, sink: s.sink}))")
     steps = lambda station: [                                   # noqa: E731
-        {"wait": 3000}, {"js": snap}, {"wait": 20000}, {"js": snap}]
+        {"waitFor": SETTLED, "timeout": 60000}, {"js": snap}, {"wait": 20000}, {"js": snap}]
     out, snaps = _run(tmp_path, "alloc", steps, False, "?dev=1&desktop=1&meter=1")
     assert len(snaps) == 2, out[-3000:]
     a, b = snaps[0]["alloc"], snaps[1]["alloc"]
-    assert snaps[1]["media"]["state"] == "playing", snaps[1]["media"]
+    assert (snaps[1]["media"] or {}).get("state") == "playing", \
+        (snaps[1]["media"], snaps[1]["media_last"], snaps[1]["sink"])
     wall = snaps[1]["t"] - snaps[0]["t"]
     frames = b["frames"] - a["frames"]
     step = (b["step"] - a["step"]) / max(frames, 1)
