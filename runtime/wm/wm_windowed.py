@@ -1416,14 +1416,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 return i
         return -1
 
-    def _full_slot(self, win):
+    def _full_slot(self, win, head=None):
         """Where a full-screen row's title slot ends (EDITOR_LAYOUT.md's
         frame: 144 pixels from the icon at 1024 wide, 112 narrower), past a
-        back chevron the row shows."""
+        back chevron the row shows; `head` the row's head where the caller
+        has it (`_row_head`)."""
         r = _layout_base.render_scale()
         n = _layout_base.chrome_size(self._fs())
         slot = (144 if win.w * r >= 1024 else 112) * n // r
-        return self._row_head(win)[0] + slot
+        return (self._row_head(win) if head is None else head)[0] + slot
 
     def _row_rect(self, win):
         """The band a full-screen row's strip page is drawn on: the row's
@@ -1435,13 +1436,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         controls."""
         return win.corner - _layout_base.chrome_size(self._fs()) * 16 // _layout_base.render_scale()
 
-    def _row_tight(self, win):
+    def _row_tight(self, win, head=None):
         """Whether the row `win`'s app lends its band, as icons, needs more
         than the room from the title slot to the corner's controls: the
         title then gives way, the head its icon alone, and the zone starts
         after it (`_row_start`)."""
         need = self.ws.bar_layer.row_need(win.kind)
-        return need > 0 and need > self._row_end(win) - self._full_slot(win)
+        return need > 0 and need > self._row_end(win) - self._full_slot(win, head)
 
     def _row_start(self, win):
         """Where a full-screen row's band zone starts: the title slot's end,

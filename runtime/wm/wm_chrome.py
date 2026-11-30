@@ -298,21 +298,22 @@ class WindowChrome:
         title shows whole in the title slot or not at all, the head its icon
         alone, as it is where the band's row needs the slot
         (`WindowedWM._row_tight`)."""
-        t = self._win_title(win)
         doc = self._theme_doc(win)
+        cart = self.ws.cart.get("title") if win.kind == "menu" and self.ws.cart else None
         if doc is not None:
             t = doc.name                        # the theme mode names its theme alone
-        elif win.kind == "menu":
-            cart = self.ws.cart.get("title") if self.ws.cart else None
-            if cart:
-                t = str(cart)
+        elif cart:
+            t = str(cart)
+        else:
+            t = self._win_title(win)
         if win.kind == "desktop" or win.row:
             return t
-        if self._row_tight(win):
+        head = self._row_head(win)              # placed once: a placement is a layout pass
+        if self._row_tight(win, head):
             return ""
         n = _layout_base.chrome_size(self._fs()) * 8 // _layout_base.render_scale()
-        x = self._row_head(win)[0] + win.title_h // 2 + n + 2   # past the head's icon
-        room = self._full_slot(win) - n - x
+        x = head[0] + win.title_h // 2 + n + 2   # past the head's icon
+        room = self._full_slot(win, head) - n - x
         fid = _ui_draw.font("title")[0]
         return t if _ui_draw._C.text_cut(t, max(0, room), self._fs(), fid) == t else ""
 

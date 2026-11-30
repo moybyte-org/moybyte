@@ -64,13 +64,16 @@ class WindowRoute:
 
     def _keys_idle(self, i, content):
         """Whether the frame's keys hold nothing -- no button held or
-        pressed, no key, repeat, wheel, pointer button or modifier -- and
-        `content` was handed such a frame the last time it was handed one: a
-        KEYS_IDLE surface does nothing with a second (`Layer.KEYS_IDLE`)."""
+        pressed, no key or key event (F6 types no byte), repeat, wheel,
+        middle button or modifier (a press of the pointer's own is its
+        `handle_pointer`'s: a finger's drag is no key) -- and `content` was
+        handed such a frame the last time it was handed one: a KEYS_IDLE
+        surface does nothing with a second (`Layer.KEYS_IDLE`)."""
         if (i.any_held() or i.any_pressed() or i.last_key or getattr(i, "typed", 0)
+                or getattr(i, "key_event", 0)
                 or getattr(i, "key_repeats", 0) or getattr(i, "rep_word", 0)
                 or getattr(i, "wheel_x", 0) or getattr(i, "wheel_y", 0)
-                or getattr(i, "pointer_buttons", 0) or getattr(i, "mods", 0)):
+                or getattr(i, "pointer_buttons", 0) & _PB_MIDDLE or getattr(i, "mods", 0)):
             self._idle_keys = None
             return False
         if self._idle_keys is content:

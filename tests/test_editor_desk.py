@@ -1486,6 +1486,42 @@ def test_a_drag_in_the_code_pane_draws_the_pane_alone(desk):
     assert got == [list(pane)] * len(got)
 
 
+def test_a_drag_in_the_code_pane_hands_its_keys_nothing_and_still_coasts(desk):
+    """A finger's drag in the focused Code pane is no key: after its first
+    frame the Editor's keys are handed nothing (`KEYS_IDLE`), its frames
+    still scroll the code, and its release coasts on to rest with no input;
+    the next key reaches the pane again."""
+    ws, drv = desk
+    d, pane = _code_ready(ws, drv)
+    ws.editor.set_text("\n".join("v%d = %d" % (n, n) for n in range(300)))
+    ws.mark_dirty()
+    drv.frame(DT)
+    handed = []
+    real = ws.code_layer.handle_input
+
+    def counted(i):
+        handed.append(ws.frame_state.frames_drawn)
+        return real(i)
+    ws.code_layer.handle_input = counted
+    x, y = (pane[0] + pane[2]) // 2, (pane[1] + pane[3]) * 3 // 4
+    drv.touch(x, y)
+    drv.frame(DT)
+    del handed[:]
+    for n in range(1, 9):
+        drv.touch_drag(x, y - 24 * n)
+        drv.frame(DT)
+    assert len(handed) <= 1 and ws.editor.top > 0
+    top = ws.editor.top
+    drv.touch_up()
+    for _ in range(40):
+        drv.frame(DT)
+    assert ws.editor.top > top                  # its release coasted on
+    assert d.KEYS_IDLE
+    del handed[:]
+    _tap(drv, ord("a"))
+    assert handed and ws.editor.lines[ws.editor.row].count("a")
+
+
 def test_a_grown_code_pane_draws_its_key_frames_alone(desk):
     """A pane grown over the workspace is a split of one (the workspace
     page's `draw_splits`), which names it as the pane the keys reach: a key
@@ -1528,6 +1564,91 @@ def test_a_key_in_the_code_pane_draws_straight_to_the_glass(desk):
     drv.frame(DT)
     assert d.changed() == [0, 0, ws.sys_canvas.w, ws.sys_canvas.h]
     assert bytes(ws.glass_canvas._buf) == shown
+
+
+def test_the_wheel_across_pans_the_code_panes_columns_in_its_text_view(desk):
+    """The wheel across, and Shift's wheel, pan the Code pane's columns
+    through its text view (MOY_UI_TXO_PAN): three a notch, no further than
+    the longest line's end, the caret where it was; each such frame draws
+    the glass a whole draw of the Editor draws."""
+    from runtime import moy_input as mi
+    ws, drv = desk
+    d, _pane = _code_ready(ws, drv)
+    ed = ws.editor
+    ed.set_text("\n".join(("w%d = " % i) + "x" * (150 + i) for i in range(60)))
+    ed.row = ed.col = 0
+    ws.mark_dirty()
+    drv.frame(DT)
+    panned = []
+    ed.scroll = lambda *a: panned.append(a)     # the editor's own pan is no part of it
+    want = 0
+    for wx, wy, mods in ((1, 0, 0), (0, 1, mi.SHIFT), (2, 0, 0), (-1, 0, 0), (60, 0, 0), (1, 0, 0)):
+        drv.wheel(wx, wy, mods)
+        drv.frame(DT)
+        drv.set_mods(0)
+        if wx == 60:
+            assert 12 < ed.left < 180           # the longest line's end, short of 60 notches
+            end = want = ed.left
+        else:
+            want = max(0, want + 3 * (wx + wy)) if wx != 1 or want < 12 else end
+            assert ed.left == want
+        assert (ed.row, ed.col) == (0, 0)
+        shown = bytes(ws.glass_canvas._buf)
+        d._surround = None                      # the next frame draws whole
+        ws.mark_dirty()
+        drv.frame(DT)
+        assert bytes(ws.glass_canvas._buf) == shown, (wx, wy, mods)
+    assert want > 3 and panned == []
+
+
+def test_the_focused_panes_geometry_is_found_once_and_follows_what_moves_it(desk):
+    """The focused pane's own-frames geometry (`_own_pane`), which the desk
+    and the WM ask several times a frame, is placed and found once while
+    nothing it reads moves: a key frame of the Code pane places nothing and
+    finds it no more. Focus, the pane's tab and a relayout each move it
+    without a frame between."""
+    ws, drv = desk
+    d, pane = _code_ready(ws, drv)
+    _tap(drv, ord("a"))
+    places = [0]
+    place = d._place
+
+    def counted_place(*a):
+        places[0] += 1
+        return place(*a)
+    d._place = counted_place
+    found = d._own_for
+    for code in b"bc":
+        drv.key_down(code)
+        drv.frame(DT)
+        assert d.changed() == list(pane)
+        drv.key_up(code)
+        drv.frame(DT)
+    assert places[0] == 0 and d._own_for is found
+    own = d._own_pane()
+    assert own[0] == "code" and own[4] == (pane[0], pane[1], pane[2] - pane[0], pane[3] - pane[1])
+    from runtime import editor_desk as ED
+    was = d._focus[d.key]
+    side = next(n for n, (p, _r, _x) in enumerate(d.panes()) if len(p) > 1)
+    d.focus_pane(side)
+    tabs = d.panes()[side][0]
+    for t in range(len(tabs)):
+        d._tabs[tabs] = t                       # the pane on each of its tabs
+        got = d._own_geom()
+        assert (got[0] if got else None) == (tabs[t] if tabs[t] in ED._OWN_FRAMES else None)
+    d._tabs[tabs] = 0
+    d.focus_pane(was)
+    assert d._own_pane() == own
+    win = ws.wm.windows["menu"]
+    ws.wm.resize_window(win, win.buf.w - 40, win.buf.h)    # a relayout: a new layout object
+    d._drew_in = win.ctx.layout
+    lay = ws.layout
+    ws.layout = win.ctx.layout
+    try:
+        grown = d._own_pane()
+    finally:
+        ws.layout = lay
+    assert grown[3][2] == own[3][2] - 40
 
 
 def _desk_at(path):

@@ -819,6 +819,12 @@ static mp_obj_t ui_api_text_aim(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_api_text_aim_obj, 4, 4, ui_api_text_aim);
 
+static mp_obj_t ui_api_text_left(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    return mp_obj_new_int(moy_ui_api_text_left(c, span0_of(a1)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_text_left_obj, ui_api_text_left);
+
 static mp_obj_t ui_api_keep(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     moy_ui_ctx_t *c = ctx_of(a[0]);
@@ -979,6 +985,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_text_at), MP_ROM_PTR(&ui_api_text_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_text_cover), MP_ROM_PTR(&ui_api_text_cover_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_text_aim), MP_ROM_PTR(&ui_api_text_aim_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_text_left), MP_ROM_PTR(&ui_api_text_left_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_keep), MP_ROM_PTR(&ui_api_keep_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_audit), MP_ROM_PTR(&ui_api_audit_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_keys_taken), MP_ROM_PTR(&ui_api_keys_taken_obj) }, \

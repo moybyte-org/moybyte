@@ -1688,6 +1688,19 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             moved = 1;
         }
     }
+    // The wheel across (Shift's, which turns it across) pans the columns of
+    // the text view under the pointer where that view pans, at its pass; a
+    // pan moves every row, so the frame draws whole.
+    int wx = in[MOY_UI_IN_WHEEL_X] + ((in[MOY_UI_IN_MODS] & MOY_UI_MOD_SHIFT) ? in[MOY_UI_IN_WHEEL_Y] : 0);
+    if (live && wx) {
+        int pg = mua_page_at(v, n, x, y);
+        moy_ui_tview_t *tw = pg >= 0 ? moy_ui_text_view_of(c->inst, c, v[pg].id, 0) : NULL;
+        if (tw != NULL && tw->pan) {
+            tw->wheel_x += wx;
+            c->host.again = 1;
+            moved = 1;
+        }
+    }
     // The middle button held drags the page it went down on by its travel.
     if (live && (p & MOY_UI_P_MIDDLE)) {
         if (!c->mid_page) {

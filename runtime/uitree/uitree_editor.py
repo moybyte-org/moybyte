@@ -83,8 +83,8 @@ def fit(start, mins, total):
 # `text_options` makes and a frame writes in place.
 TXO_WRAP, TXO_SYNTAX, TXO_GUTTER, TXO_CARET = 1, 2, 4, 5
 TXO_SEL, TXO_ERR, TXO_FIND_CI, TXO_LEFT, TXO_MARK, TXO_GEN, TXO_TOP = 7, 11, 12, 13, 14, 15, 16
-TXO_FONT, TXO_PAPER = 17, 18
-TXO_LEN = 21
+TXO_FONT, TXO_PAPER, TXO_PAN = 17, 18, 21
+TXO_LEN = 22
 _SYNTAXES = ("plain", "python", "lua", "json", "sgr", "markdown")
 
 
@@ -134,7 +134,8 @@ class Engine(uitree_app.Engine):
         self.rects = {}        # node key -> (x, y, w, h): where a pass of the layout placed it (`rect_of`)
         self.rects_at = {}     # node key -> the pass that placed it (a dict kept, never cleared: no
         self._rect_pass = 0    # allocation a frame where the same nodes are placed again)
-        self.views = {}        # text editor key -> [rect, top drawn, cell, line h, x0, rows]
+        self.views = {}        # text editor key -> [rect, top drawn, cell, line h, x0, rows,
+                               # the columns cut off at the left as drawn]
         self._tv = {}          # text editor key -> (its packed options, its answer, its id pair)
         self._mono = [None, 0, 0, 0]    # look epoch, scale: the mono cell and line pitch
         self.split_out = array("i", [0] * (4 * 16 + 4))
@@ -329,10 +330,11 @@ class Engine(uitree_app.Engine):
         if tv is None or tv[3] is not doc.lang or tv[4] != doc.wrap:
             # made again where the document was adopted in another syntax or wrap
             o = text_options(_SYN[doc.lang], doc.wrap, True)
+            o[TXO_PAN] = 1                  # the wheel across pans its columns (`ed.left`)
             tv = self._tv[key] = (o, array("i", [0, 0]), (n, None), doc.lang, doc.wrap)
             v = self.views.get(key)
             if v is None:
-                v = self.views[key] = [[x, y, w, h], -1, cell, lh, 0, 1]
+                v = self.views[key] = [[x, y, w, h], -1, cell, lh, 0, 1, 0]
         else:
             v = self.views[key]
         o = tv[0]
@@ -392,6 +394,11 @@ class Engine(uitree_app.Engine):
         o[TXO_TOP] = ed.top if v[1] != ed.top and not doc.wrap else -1
         text_view(key, x, y, w, h, ed.lines, o, err, q or None, into)
         ed.top = into[0]
+        if not doc.wrap:
+            left = _C.api_text_left(_ud.UI_TARGET[0], key)
+            if left >= 0:
+                ed.left = left          # the wheel across panned it in the pass
+        v[6] = ed.left
         if into[1] > 0:
             lh = h // into[1]
         v[1] = ed.top
@@ -428,13 +435,14 @@ class Engine(uitree_app.Engine):
 
     def _into_doc(self, ek, ch, shift):
         doc = self.s._v[ek]
-        before = doc.summary()
+        before = doc.summary() if S.TRACING else None   # (a board keeps no trace: no line made)
         if ch == 9 and shift:
             got = doc.outdent()
         else:
             got = doc.key(ch)
         if got:
             self.s._ver[ek] += 1
+        if got and S.TRACING:
             tag = "(typed in text_editor %r)" % ek
             if self.trace and self.trace[-1].endswith(tag):
                 first = self.trace.pop().split(" -> ")[0].split("state   %s " % ek)[-1].strip()

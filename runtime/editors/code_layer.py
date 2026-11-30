@@ -597,6 +597,8 @@ class CodeLayer(Layer):
         host.begin(cv, ws.theme_colors, r, desk)
         self.page.paint(dt, cv, ws.theme_colors, r, desk)
         host.end()
+        if v is not None:
+            self._left = v[6]            # the columns the view drew (the wheel pans them there)
         b = self._pop
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
@@ -635,7 +637,7 @@ class CodeLayer(Layer):
             ws.mark_dirty()                # an autoscroll moves the code on its own
         self._wheel(i)
         k = i.typed
-        s = self.s
+        s = self._ui_mod.s                 # the page's state, this tab's values in it (`_ctx`)
         if k == 9 and s.over == "complete":
             self.run("complete_cur")      # Tab takes the completion, as Enter does
             ws.mark_dirty()
@@ -654,13 +656,13 @@ class CodeLayer(Layer):
         # a held key types again at the input table's repeat (a count beside
         # the frame, never a second edge): text keys only, never into a popover
         n = getattr(ws.input, "key_repeats", 0)
-        if n and self.s.over == "none":
+        if n and s.over == "none":
             r = ws.input.repeat_key
             if r in (8, 9, 10, 13, 127) or 32 <= r < 127:
                 shift = bool(getattr(ws.input, "mods", 0) & _SHIFT)
                 for _ in range(n):
-                    if self.s.finding and r != 13:
-                        self.s.find_q = self.s.find_q[:-1] if r == 8 else self.s.find_q + chr(r)
+                    if s.finding and r != 13:
+                        s.find_q = s.find_q[:-1] if r == 8 else s.find_q + chr(r)
                         self.run("find_live")
                     else:
                         self.page.type_byte(r, shift)
@@ -688,22 +690,19 @@ class CodeLayer(Layer):
 
     def _wheel(self, i):
         """The wheel scrolls the code three lines a notch, wherever over the
-        tab the pointer rests, and glides; Shift's, or a wheel across, moves
-        the editor's columns."""
+        tab the pointer rests, and glides; Shift's, or a wheel across, pans
+        its columns: both the text view's, at its pass (MOY_UI_TXO_PAN)."""
         wx = getattr(i, "wheel_x", 0)
         wy = getattr(i, "wheel_y", 0)
         if not (wx or wy):
             return
-        ed = self.ws.editor
         if getattr(i, "mods", 0) & _SHIFT:
             wx, wy = wx + wy, 0
-        if wx and ed is not None:
-            ed.scroll(0, 3 * wx)
         v = self.page.views.get("code")
-        if wy and v is not None:
+        if v is not None:
             r = v[0]
             self._host.point(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
-            self._host.wheel(0, wy)
+            self._host.wheel(wx, wy)
         self.ws.mark_dirty()
 
     def stop_autoscroll(self):
