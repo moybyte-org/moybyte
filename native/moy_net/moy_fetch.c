@@ -1,5 +1,6 @@
 // moy_fetch: the `http` device API's driver (moy_fetch.h).
 
+#include "moy_cold.h"
 #include "moy_tasks.h"
 
 #include "moy_platform.h"

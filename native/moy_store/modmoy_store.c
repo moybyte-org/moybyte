@@ -16,6 +16,7 @@
 // call opened, frees its scratch and lets go of the lock before it goes on. Scratch and the marker cache are PSRAM on a board,
 // malloc elsewhere, never the gc heap.
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 
 #include <string.h>

@@ -1,5 +1,6 @@
 // The card volume's read cache: see moy_cache.h.
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_cache.h"

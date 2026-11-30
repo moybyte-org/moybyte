@@ -11,6 +11,7 @@
 // exception goes on. `root` is the carts folder, absolute; every verb takes it
 // last, defaulting to CARTS_DIR.
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "py/mperrno.h"

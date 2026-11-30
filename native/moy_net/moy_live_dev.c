@@ -31,6 +31,7 @@
 // holds the pins ("web") and their leases are /gpio's, and the socket's end
 // leaves them driven, as a page gone from /gpio does.
 
+#include "moy_cold.h"
 #include "moy_link.h"            // the board's MOY_NET_LIVE and MOY_NET_LINK
 #include "moy_live.h"
 #include "moy_dev_kinds.h"       // MOY_DEV_RELAYS, MOY_DEV_PINS

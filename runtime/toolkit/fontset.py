@@ -100,7 +100,8 @@ def file(name):
     if ext == ".txt":
         fam = stem.split("-")[0]
         if _data is not None:
-            return _data.LICENCES.get(fam)
+            head = _data.LICENCES.get(fam)
+            return None if head is None else head + _data.LICENCE_TAIL
         stem = fam
     if _data is not None:
         return _data.FACES[stem]

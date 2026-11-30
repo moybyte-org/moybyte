@@ -122,6 +122,7 @@
 // T-Deck the card shares the panel's SPI host, and an SD transaction against
 // a band in flight is the documented Cache/MMU panic.
 
+#include "moy_cold.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>

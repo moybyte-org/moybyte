@@ -18,6 +18,7 @@
 // the first file to land in a cart folder drops the folder's line
 // (native/moy_store/moy_removed.h).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

@@ -1,6 +1,7 @@
 // The sync RPC's wire envelope (moy_net.h): one body for the webhost that
 // applies a batch and the browser that sends one.
 
+#include "moy_cold.h"
 #include <string.h>
 #include <strings.h>
 

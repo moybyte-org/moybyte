@@ -2,6 +2,7 @@
 // the port compiles a usermod into the elf and into main, and a file whose
 // content is a board define must define nothing else.
 
+#include "moy_cold.h"
 #include "moy_kmem.h"
 
 #include <string.h>

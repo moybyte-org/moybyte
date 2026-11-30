@@ -1,5 +1,6 @@
 // moy_lorawan: the OS-side LoRaWAN MAC (moy_lorawan.h).
 
+#include "moy_cold.h"
 #include "moy_lorawan.h"
 
 #include <string.h>

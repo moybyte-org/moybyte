@@ -3,6 +3,7 @@
 // (moy_fetch.h), with the process's "http" hold on the radio's book
 // (moy_lease.h's THE RADIO) for the handle's life.
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_dev.h"

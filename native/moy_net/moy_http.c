@@ -1,6 +1,7 @@
 // The HTTP core's pure half: the request head parser and the response head
 // (moy_net.h).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

@@ -1,5 +1,6 @@
 // The shelf's record and its removal: moy_shelf.h has the contract.
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

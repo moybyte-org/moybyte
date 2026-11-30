@@ -1,5 +1,6 @@
 // moy_aes: AES-128 encryption and AES-CMAC (moy_aes.h).
 
+#include "moy_cold.h"
 #include "moy_aes.h"
 
 #include <string.h>

@@ -35,6 +35,7 @@
 // only a write makes it an output, and a read never reconfigures it, so
 // reading a lit LED leaves it lit. Inputs are pulled up.
 
+#include "moy_cold.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

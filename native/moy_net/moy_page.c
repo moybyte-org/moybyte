@@ -1,5 +1,6 @@
 // The browser console's page, kept in the add-on cart: moy_page.h says what.
 
+#include "moy_cold.h"
 #include "moy_page.h"
 
 #include <errno.h>

@@ -1,6 +1,7 @@
 // The store's crash-safe write (moy_fs.h has the contract; runtime/carts/moy_fs.py's
 // header has the story every branch below follows).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

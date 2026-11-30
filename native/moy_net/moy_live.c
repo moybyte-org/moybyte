@@ -182,6 +182,7 @@
 // goes down with the socket, so a page that comes back says 'U' again; a
 // match on it waits meanwhile, as a missing input does.
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 #include "moy_link.h"
 #include "moy_live.h"

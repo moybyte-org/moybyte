@@ -1,5 +1,6 @@
 // THE PMEM LOG (moy_plog.h has the format and the rules).
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_fs.h"

@@ -1,6 +1,7 @@
 // The catalogue (moy_cat.h has the contract; runtime/carts/moy_carts.py's
 // `entry` and `load` document what a cart reads as).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
