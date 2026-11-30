@@ -65,9 +65,9 @@ def _music(hh):
 def _cell(mu, page, col, p):
     """The middle of the roll's cell of page column `col` and note `p`, in
     system coordinates."""
-    rx, ry, _rw, _rh = page.rect_of("roll")
-    x, y = mu.grid.cell(col, p)
-    return (rx + x, ry + y)
+    rx, ry, _rw, _rh = page.rect_of("grid")
+    row, x, y = mu.grid.cell(col, p)
+    return (rx + x, ry + row * mu.grid.at[1] + y)
 
 
 def _heard(ws):
@@ -94,7 +94,7 @@ def test_a_tap_on_the_roll_puts_the_note_there_and_a_second_takes_it_off(hh):
     ws, drv, mu, page = _music(hh)
     me = mu.musicedit
     heard = _heard(ws)
-    low = mu.grid.at[6]
+    low = mu.grid.at[5]
     p = low + 3
     me.cur_sfx().steps[0][0] = low + 7
     drv.click(*_cell(mu, page, 0, p))
@@ -113,9 +113,9 @@ def test_a_tap_past_the_sounds_end_adds_the_steps_to_there(hh):
     ws, drv, mu, page = _music(hh)
     me = mu.musicedit
     n = me.step_count()
-    cols = mu.grid.at[5]
+    cols = mu.grid.at[4]
     assert n + 2 <= cols, "the roll's page shows past the sound's end"
-    p = mu.grid.at[6] + 5
+    p = mu.grid.at[5] + 5
     drv.click(*_cell(mu, page, n + 1, p))
     drv.frame(DT)
     assert me.step_count() == n + 2 and me.step == n + 1
@@ -125,7 +125,7 @@ def test_a_tap_past_the_sounds_end_adds_the_steps_to_there(hh):
 def test_a_sound_past_the_rolls_page_pages_from_the_foot(hh):
     ws, drv, mu, page = _music(hh)
     me = mu.musicedit
-    cols = mu.grid.at[5]
+    cols = mu.grid.at[4]
     while me.step_count() <= cols:
         me.add_step()
     me.select_cursor(0)
@@ -135,7 +135,7 @@ def test_a_sound_past_the_rolls_page_pages_from_the_foot(hh):
     assert mu.s.paged
     x, y, w, h = page.rect_of("stepper#4")       # the foot's pager, its forward half
     _tap(drv, (x + w // 2, y, w - w // 2, h))
-    assert me.step == cols and mu.grid.at[4] == cols
+    assert me.step == cols and mu.grid.at[3] == cols
 
 
 def test_a_finger_drag_scrolls_the_slots(hh):

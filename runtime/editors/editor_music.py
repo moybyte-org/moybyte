@@ -2,8 +2,8 @@
 (docs/media/look_2026-10/EDITOR_LAYOUT.md's `music` pictures): Sound and
 Song as tabs, the sound or the song being edited between its chevrons (a
 sound by its number and its name, moy-spec's optional `name`), its speed,
-whose popover holds a slider, a sound's steps as the note grid (a canvas
-the host hands `note_grid.NoteGrid`), a song's slots as a table whose
+whose popover holds a slider, a sound's steps as the note grid
+(`note_grid.NoteGrid`'s rows as a table, a canvas drawing each), a song's slots as a table whose
 canvas draws each row (its number and its slot's sound), the edit pad, and
 the foot's Hear (Pause while it sounds), Loop and the count (the step's
 note and the steps, on a sound past the grid's page a stepper of its
@@ -23,7 +23,8 @@ import uitree_app
 s = ui.state(
     none=False, song=False, view=ui.enum("sound", "song", init="sound"),
     name="", speed=1, pad_w=126, pop=False, playing=False, looping=False, count="",
-    vol_word="", lower_ok=True, higher_ok=True, paged=False,
+    vol_word="", lower_ok=True, higher_ok=True, paged=False, grid_rh=12,
+    grid=ui.model(key="k", k="", sig=""), grid_at=ui.row_of("grid"),
     steps=ui.model(key="k", k="", a="", b="", c="", lit=0),
     at=ui.row_of("steps"),
 )
@@ -51,9 +52,14 @@ def sync(vals):
     """The host's values: (no bank, the song view, the name, the speed,
     the preview playing, the loop, the count, the rows, the cursor's row,
     the pad's width in pixels, the step's volume, whether the pad's lower
-    and higher can, whether the sound runs past the grid's page)."""
+    and higher can, whether the sound runs past the grid's page, the
+    grid's rows, the cursor's note's row and the rows' height)."""
     (s.none, s.song, s.name, s.speed, s.playing, s.looping, s.count, rows, at, s.pad_w,
-     s.vol_word, s.lower_ok, s.higher_ok, s.paged) = vals
+     s.vol_word, s.lower_ok, s.higher_ok, s.paged, grid, grid_at, s.grid_rh) = vals
+    if s.grid != grid:
+        s.grid = grid
+    if s.grid_at != grid_at:
+        s.grid_at = grid_at
     v = "song" if s.song else "sound"
     if s.view != v:
         s.view = v
@@ -84,8 +90,8 @@ def set_speed():
     uitree_app.env().set_speed(s.speed)
 
 
-def roll(ev):
-    uitree_app.env().roll_pointer(ev.kind, ev.x, ev.y)
+def grid_press(ev):
+    uitree_app.env().grid_pointer(ev.kind, int(ev.row.k), ev.x, ev.y)
 
 
 def speed():
@@ -98,7 +104,7 @@ ui.hook("sync", sync, takes="arg")
 ui.hook("view_moved", view)
 ui.hook("picked", picked, takes="row")
 ui.hook("set_speed", set_speed)
-ui.hook("roll", roll, takes="pointer")
+ui.hook("grid_press", grid_press, takes="pointer")
 ui.action("pop_close", "Close", closed)
 ui.action("speed_open", "Speed", speed)
 ui.action("prev", "Previous", lambda: _do("prev"))
@@ -117,8 +123,8 @@ def _draw_row(cv, x, y, w, h, row):
     uitree_app.env().draw_row(cv, int(row.k), x, y, w, h)
 
 
-def _draw_roll(cv, x, y, w, h):
-    uitree_app.env().draw_roll(cv, x, y, w, h)
+def _draw_grid_row(cv, x, y, w, h, row):
+    uitree_app.env().draw_grid_row(cv, int(row.k), x, y, w, h)
 
 
 def music_page():
@@ -129,7 +135,8 @@ def music_page():
             ui.stepper("{name}", "prev", "next")
             ui.button("speed_open", label="Speed {speed}", kind="bar", marked="pop")
         with ui.row("body", grow=True, shown="!none"):
-            ui.canvas("roll", _draw_roll, pointer="roll", mark=False, shown="!song")
+            with ui.table("grid", cur="grid_at", row="{grid_rh}", shown="!song"):
+                ui.canvas("note_row", _draw_grid_row, pointer="grid_press", mark=False)
             with ui.table("steps", cur="at", row=17, changed="picked", shown="song"):
                 ui.canvas("step", _draw_row)
             with ui.grid(2, 6, w="{pad_w}", h=152, gap=6):

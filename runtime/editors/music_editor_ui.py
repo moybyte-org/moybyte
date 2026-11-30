@@ -2,7 +2,7 @@
 #   MusicLayout        the Music tab's content rect
 #   MusicEditorUI      the music editor's UI: hosts the handheld page, the keys, the preview
 #   MusicEditorUI.draw_row  a row of the slots table: its number and its slot's sound
-#   MusicEditorUI.draw_roll the Sound view's note grid (note_grid.NoteGrid) in the page's canvas
+#   MusicEditorUI.draw_grid_row  a row of the Sound view's note grid (note_grid.NoteGrid), the page's table
 #   MusicEditorUI.act  a verb of the page on the core
 #   SoundPane          the desk Editor's Sound pane: hosts its page, its header tools and keys
 #   SoundPane.draw_graph  the pitch graph, each step's wave and the volume ladder
@@ -100,6 +100,7 @@ class MusicEditorUI:
         self._rows = ([], None)       # (the rows, what they were made from)
         self._sound = None            # the desk's Sound pane, made at its first use
         self.grid = NoteGrid(self.hear_note)   # the Sound view's note grid
+        self._grid_wh = None          # the grid's table size its rows were made for
         sc = ws.sys_canvas
         self.layout = MusicLayout(sc.w, sc.h, getattr(sc, "font_scale", 1))
 
@@ -191,13 +192,15 @@ class MusicEditorUI:
         it moved."""
         me = self.musicedit
         if me is None:
-            vals = (True, False, "", 1, False, False, "", [], "", 0, "", False, False, False)
+            vals = (True, False, "", 1, False, False, "", [], "", 0, "", False, False, False,
+                    [], "", 12)
         else:
             song = me.view == me.SONG_VIEW
             obj = me.cur_track() if song else me.cur_sfx()
             n = me.slot_count() if song else me.step_count()
             name = "Song %d" % me.track_idx if song else sound_name(me.bank, me.sfx_idx)
             paged = False
+            grid, grid_at, rh = [], "", 12
             if song:
                 count = "%d slot%s" % (n, "" if n == 1 else "s")
                 lower, higher = me.slot_ends()
@@ -206,7 +209,8 @@ class MusicEditorUI:
                 st = me.cur_step()
                 p = st[0] if st is not None else -1
                 lower, higher = p > 0, 0 <= p < me.PITCH_MAX
-                cols = self._roll_cols(me)
+                grid, grid_at, rh = self._grid_rows(me)
+                cols = self.grid.at[4]
                 paged = n > cols
                 if paged:
                     first = (me.step // cols) * cols
@@ -217,20 +221,35 @@ class MusicEditorUI:
                 rows, at, vol = [], "", str(st[2]) if st is not None else ""
             vals = (False, song, name, int(obj.speed) if obj is not None else 1,
                     self.music_preview is not None, bool(obj is not None and obj.loop),
-                    count, rows, at, self._pad_w(), vol, lower, higher, paged)
+                    count, rows, at, self._pad_w(), vol, lower, higher, paged, grid, grid_at, rh)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
 
     # -- the note grid -----------------------------------------------------------------
 
+    def _grid_rect(self):
+        """The grid's table size as the last frame laid it out, else the
+        body's room beside the pad (its first frame, which a second follows)."""
+        r = self.page.rect_of("grid") if self.page is not None else None
+        if r is not None:
+            return r[2], r[3]
+        lay = self.layout
+        return max(1, lay.cw - self._pad_w() - 6), max(1, lay.ch - 60)
+
+    def _grid_rows(self, me):
+        """The grid's rows for the page's table, the cursor's note's row (the
+        table's current) and the rows' height."""
+        w, h = self._grid_rect()
+        self._grid_wh = (w, h)
+        rows = self.grid.rows(me, w, h, max(1, getattr(self.ws.sys_canvas, "font_scale", 1)))
+        return rows, str(self.grid.cursor_row(me)), self.grid.at[1]
+
     def _roll_cols(self, me):
-        """The note grid's steps a page, from its canvas as the last frame
+        """The note grid's steps a page, from its table as the last frame
         laid it out."""
-        r = self.page.rect_of("roll") if self.page is not None else None
-        if r is None:
-            return max(1, me.step_count())
-        return NoteGrid.cols(r[2], r[3], max(1, getattr(self.ws.sys_canvas, "font_scale", 1)))
+        w, h = self._grid_rect()
+        return NoteGrid.cols(w, h, max(1, getattr(self.ws.sys_canvas, "font_scale", 1)))
 
     def hear_note(self, p):
         """The note `p` sounds, a short tone on the cart's session."""
@@ -239,21 +258,18 @@ class MusicEditorUI:
             au.focus()
             au.beep(note_to_freq(p), 0.2)
 
-    def roll_pointer(self, kind, x, y):
-        """A press on the note grid's canvas, in its coordinates: the grid's."""
+    def grid_pointer(self, kind, row, x, y):
+        """A press on row `row` of the note grid's table, in that row's
+        coordinates: the grid's."""
         me = self.musicedit
-        if me is not None and me.view == me.SFX_VIEW and self.grid.pointer(me, kind, x, y):
+        if me is not None and me.view == me.SFX_VIEW and self.grid.pointer(me, kind, row, x, y):
             self.ws.mark_dirty()
 
-    def draw_roll(self, cv, x, y, w, h):
-        """The Sound view's note grid in the page's canvas."""
+    def draw_grid_row(self, cv, i, x, y, w, h):
+        """Row `i` of the Sound view's note grid in its part of the table."""
         me = self.musicedit
-        if me is None or me.view != me.SFX_VIEW:
-            self.grid.at = None
-            return
-        cols = self.grid.draw(cv, self.ws.theme_colors, me, x, y, w, h)
-        if cols and self._shown is not None and self._shown[13] != (me.step_count() > cols):
-            self.ws.request_frame()           # the foot's pager, from this layout, next frame
+        if me is not None and me.view == me.SFX_VIEW:
+            self.grid.draw_row(cv, self.ws.theme_colors, me, i, x, y, w, h)
 
     def _pad_w(self):
         """The pad's width: two 61 px buttons on a 320 px tab, the widest
@@ -292,7 +308,7 @@ class MusicEditorUI:
             self._stop_music_preview()
 
     def act(self, verb):
-        """A verb of the page: "prev", "next", "hear", "loop", the roll's
+        """A verb of the page: "prev", "next", "hear", "loop", the grid's
         pager's ("page-", "page+") or a pad's ("lower", "higher", "wave",
         "vol", "rest", "add", "dup", "del", "copy", "paste", "up", "down")."""
         me = self.musicedit
@@ -383,7 +399,7 @@ class MusicEditorUI:
     # -- input -------------------------------------------------------------------
 
     def at_top(self):
-        """The cursor on the first slot, or the roll's on its highest note,
+        """The cursor on the first slot, or the grid's on its highest note,
         and no popover open: an up goes on to the bar (InputRouter._bar_keys)."""
         me = self.musicedit
         if me is None or self.popped():
@@ -394,7 +410,7 @@ class MusicEditorUI:
 
     def _music_input(self):
         """The page's popover takes the keys while it is open (B closes it);
-        otherwise on the roll the arrows move its cursor (left and right the
+        otherwise on the grid the arrows move its cursor (left and right the
         step, up and down the note) and A puts the step's note there or takes
         it off, on the slots up/down move the cursor, left/right change its
         sound and A plays it or pauses; X plays or pauses, B leaves (#50).
@@ -458,8 +474,11 @@ class MusicEditorUI:
         self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not self.s.pop)
         pg.paint(0, cv, ws.theme_colors, r, desk)
         self._host.end()
-        if not self._host.still():
-            ws.request_frame()
+        g = pg.rect_of("grid")
+        if not self._host.still() or (g is not None and (g[2], g[3]) != self._grid_wh
+                                      and self.musicedit is not None
+                                      and self.musicedit.view == MusicEditor.SFX_VIEW):
+            ws.request_frame()                # (the grid's rows, made for the size it now has)
 
     def draw_row(self, cv, i, x, y, w, h):
         """Row `i` of the slots table in its part: its number (dim but on
