@@ -270,9 +270,27 @@ class WindowChrome:
                 bool(self._win_btns(win) & _ui_draw.FRAME_BACK), 0)
 
     def _row_head(self, win):
-        """A full-screen row's icon and title cell (the strip page's head)."""
+        """A full-screen row's icon and title cell (the strip page's head),
+        placed again only where what places it moved: a placement is a
+        layout pass, and a full-screen row asks for it several times a
+        frame (`_full_title`)."""
         a = self._row_args(win)
-        return _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+        r = a[0]
+        k = win._head_keys
+        g = self.ws.look.look_gen
+        if (k[0] != r[0] or k[1] != r[1] or k[2] != r[2] or k[3] != r[3] or k[4] != a[1]
+                or k[5] != a[2] or k[6] != a[3] or k[7] != a[5] or k[8] != g):
+            k[0] = r[0]
+            k[1] = r[1]
+            k[2] = r[2]
+            k[3] = r[3]
+            k[4] = a[1]
+            k[5] = a[2]
+            k[6] = a[3]
+            k[7] = a[5]
+            k[8] = g
+            win._head = _strip.head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+        return win._head
 
     def _full_title(self, win):
         """A full-screen row's title: the Editor's names its cart alone

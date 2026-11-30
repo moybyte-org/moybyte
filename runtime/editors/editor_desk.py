@@ -1773,7 +1773,11 @@ class EditorDesk(Layer):
         a pane waits for the next Play. Sprite, sound and flag edits reach
         the running game at once (the sheet, bank and flags are shared)."""
         app = self.ws.editor_app
-        if tab in ("map", "scene", "code") and not app._tab_is_clean(tab):
+        if tab not in ("map", "scene", "code"):
+            return
+        if (tab in app.start_owed or tab == "map") and (app.restart_owed or not app.playing()):
+            return                      # owed already: a held key's frames read no doc
+        if not app._tab_is_clean(tab):
             app.owe_restart(tab)
 
     def escape(self):

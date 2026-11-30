@@ -138,6 +138,10 @@ class _Win:
         self._shown = [0, 0, 0, 0]        # `_shown_rect`'s answer, kept
         self._strip_rect = [0, 0, 0, 0]   # the strip the strip page is drawn on, kept
         self._row_t = ""                 # the title a full-screen row last showed
+        # the row's head cell last placed (`_row_head`) and what placed it:
+        # x, y, w, h, unit, title, icon, back, look gen
+        self._head_keys = [None] * 9
+        self._head = None
 
     def full(self):
         """Whether the window is full screen (maximised, docs/media/look_2026-10/
