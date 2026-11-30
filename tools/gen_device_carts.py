@@ -393,6 +393,8 @@ def build_carts(system_carts_dir, fixtures=False):
             cart["pictures"] = vendor(man)["pictures"]
         if "input" in man:                # #42 Thread 3 input-kind hint, optional
             cart["input"] = man["input"]
+        if man.get("extensions"):         # the extensions it requires (SPEC.md 10)
+            cart["extensions"] = man["extensions"]
         cart["cfg"] = vendor(man).get("config", {})
         cart["edit"] = vendor(man).get("edit", [])
         carts.append(cart)

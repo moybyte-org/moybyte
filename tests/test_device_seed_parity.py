@@ -241,6 +241,26 @@ def test_embedded_carry_canvas_and_permissions_for_seed_builtins():
         assert "permissions" in cart, cart["title"] + " missing permissions"
 
 
+def test_a_device_seeded_cart_loads_as_its_folder_does(tmp_path):
+    """host == device for the CART: a seed the device writes from its
+    embedded entry loads to the cart its system_carts/ folder loads to, every
+    field but where it lives. A field the entry or the writer drops is a cart
+    that runs on the host and fails on every board: Notes lost its
+    `extensions`, so a board ran it with no `ui`."""
+    from runtime import moy_carts
+
+    carts = _carts_by_title()
+    root = str(tmp_path / "carts")
+    moy_carts.ensure_dirs(root)
+    moy_carts.seed_builtins(list(carts.values()), root)
+    for title in carts:
+        folder = moy_carts.load(str(SYSTEM_CARTS / (TITLE_TO_FOLDER[title] + ".moy")))
+        seeded = moy_carts.load(root + "/moybyte." + moy_carts.slug(title) + ".moy")
+        apart = sorted(k for k in set(folder) | set(seeded)
+                       if k not in ("path", "h") and folder.get(k) != seeded.get(k))
+        assert not apart, "%s seeds differently: %s" % (title, apart)
+
+
 # -- the refactor invariants: codegen, no inline duplication ----------------
 
 def test_moy_runtime_imports_generated_carts_with_no_inline_duplication():

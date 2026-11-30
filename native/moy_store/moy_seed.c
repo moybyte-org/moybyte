@@ -393,6 +393,11 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
         moy_sb_str(b, ", \"input\": ");
         sb_canon(b, f.v, f.e);
     }
+    f = get(c, ce, "extensions");           // the extensions it requires (SPEC.md 10)
+    if (truthy(f)) {
+        moy_sb_str(b, ", \"extensions\": ");
+        sb_canon(b, f.v, f.e);
+    }
     static const char *const listing[] = { "description", "genre", "tags" };
     for (size_t i = 0; i < 3u; i++) {                  // SPEC.md 3.7 list fields
         f = get(c, ce, listing[i]);
