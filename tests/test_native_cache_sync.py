@@ -1,0 +1,109 @@
+"""Every cache sync our C makes on a P4 runs under ESP-IDF's cache sync lock
+(esp_cache_msync's, which esp_cache_sync_ops_enter_critical_section takes).
+
+The P4's cache has ONE sync engine (CACHE_SYNC_MAP/ADDR/SIZE/CTRL) for both
+cores, and ESP-IDF drives it from either one, ISRs included. A ROM or LL sync
+that skips the lock can meet the other core's halfway and run with its map and
+size; an invalidate then drops every dirty line of the L1 D-cache, the stacks'
+with them. The ELF loader's whole-cache syncs did, on every module load, and
+the P4 panicked in its U-mode sweep (native/moy_elf/patches/moybyte.patch,
+fix 6). esp_cache_msync is the door; a raw call is allowed only inside the lock.
+
+What a P4 compiles is what is checked: each source the C preprocessor runs
+with the P4's switches (its includes left out), so a call in a branch for
+another chip is not one, and comments are gone. ROUTING, so a grep is right."""
+
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DIRS = ("native", "device", "firmware")
+SYNC = re.compile(r"\b(Cache_(?:WriteBack|Invalidate|Clean|Sync)\w*"
+                  r"|cache_ll_\w*(?:writeback|invalidate|clean)\w*"
+                  r"|cache_hal_(?:writeback|invalidate)\w*)\s*\(")
+ENTER = "esp_cache_sync_ops_enter_critical_section"
+EXIT = "esp_cache_sync_ops_exit_critical_section"
+WORD = re.compile(r"\b(%s|%s)\s*\(|%s" % (ENTER, EXIT, SYNC.pattern))
+P4 = ("CONFIG_IDF_TARGET_ESP32P4=1", "CONFIG_SPIRAM=1", "CONFIG_ELF_LOADER_LOAD_PSRAM=1",
+      "SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE=1", "SOC_CACHE_WRITEBACK_SUPPORTED=1",
+      "SOC_CACHE_FREEZE_SUPPORTED=1", "MOY_ON_BOARD=1", "MOY_OS_UMODE=1",
+      "ESP_IDF_VERSION_VAL(a,b,c)=(((a)<<16)|((b)<<8)|(c))",
+      "ESP_IDF_VERSION=ESP_IDF_VERSION_VAL(5,5,6)")
+INCLUDE = re.compile(r"^\s*#\s*include\b.*$", re.M)
+
+CC = shutil.which("cc") or shutil.which("gcc")
+pytestmark = pytest.mark.skipif(CC is None, reason="no C preprocessor (cc) on this host")
+
+
+def p4_text(source):
+    """`source` as a P4 build preprocesses it, without its includes."""
+    r = subprocess.run([CC, "-E", "-P", "-undef", "-nostdinc", "-x", "c", "-"]
+                       + ["-D" + d for d in P4],
+                       input=INCLUDE.sub("", source), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def unlocked(text):
+    """The sync calls in `text` made outside the lock."""
+    held, bad = False, []
+    for m in WORD.finditer(text):
+        if m.group(1) == ENTER:
+            held = True
+        elif m.group(1) == EXIT:
+            held = False
+        elif not held:
+            bad.append(m.group(2))
+    return bad
+
+
+def _sources():
+    for top in DIRS:
+        for d, subdirs, files in os.walk(os.path.join(ROOT, top)):
+            subdirs[:] = [s for s in subdirs if not s.startswith(".")]
+            for name in files:
+                if name.endswith((".c", ".h", ".cpp")):
+                    path = os.path.join(d, name)
+                    with open(path, encoding="utf-8", errors="replace") as f:
+                        text = f.read()
+                    if SYNC.search(text):
+                        yield os.path.relpath(path, ROOT), text
+
+
+def test_every_cache_sync_a_p4_compiles_runs_under_the_sync_lock():
+    seen = {}
+    for rel, text in _sources():
+        compiled = p4_text(text)
+        seen[rel] = len(SYNC.findall(compiled))
+        assert not unlocked(compiled), "%s syncs the cache outside ESP-IDF's lock: %s" \
+            % (rel, unlocked(compiled))
+    # the loader's flush is in the scan, and a P4 compiles its sync
+    assert seen.get("native/moy_elf/elf_loader/src/esp_elf_adapter.c"), seen
+
+
+def test_the_check_sees_an_unlocked_sync_and_a_branch_no_p4_compiles():
+    flush = """
+    #include "esp32p4/rom/cache.h"
+    #if CONFIG_IDF_TARGET_ESP32S31
+        Cache_WriteBack_All(CACHE_MAP_L1_DCACHE);
+    #elif CONFIG_IDF_TARGET_ESP32P4
+        Cache_WriteBack_All(CACHE_MAP_L1_DCACHE | CACHE_MAP_L2_CACHE);
+        spi_flash_disable_interrupts_caches_and_other_cpu();
+        Cache_Invalidate_All(CACHE_MAP_L1_ICACHE_MASK);  /* Cache_Clean_All( */
+        spi_flash_enable_interrupts_caches_and_other_cpu();
+    #endif
+    """
+    assert unlocked(p4_text(flush)) == ["Cache_WriteBack_All", "Cache_Invalidate_All"]
+    locked = """
+    #if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+        esp_cache_sync_ops_enter_critical_section();
+        cache_ll_l1_invalidate_icache_addr(CACHE_LL_ID_ALL, begin, end - begin);
+        esp_cache_sync_ops_exit_critical_section();
+    #endif
+        cache_hal_writeback_addr(a, n);
+    """
+    assert unlocked(p4_text(locked)) == ["cache_hal_writeback_addr"]

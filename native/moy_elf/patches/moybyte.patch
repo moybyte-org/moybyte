@@ -18,6 +18,16 @@ S3 (the elf_loader spike, 2026-11-07, branch elfspike):
    validation and both relocators skip it: ld leaves unused .rela.dyn slots
    as NONE at offset 0, which is in no loaded section on the S3, and the
    load failed with -EINVAL (the SDK's libc modules, 2026-11-08).
+6. On the P4 the loaded code is written back and the I-caches invalidated
+   over the module's own range, each under ESP-IDF's cache sync lock
+   (esp_cache_msync, esp_cache_sync_ops_enter_critical_section), and the
+   segment load's own writeback of the whole L1 D-cache goes. The cache has
+   one sync engine for both cores; the loader's unlocked whole-cache syncs
+   met an ISR's ranged one on the other core (the SD host's descriptors),
+   which then ran with the loader's map and size and dropped every dirty
+   line, a stack's return address with them: core 0 jumped into its ISR
+   stack and panicked on an illegal instruction (the P4's U-mode sweep,
+   2026-11-28 and 2026-11-30).
 
 diff -ru a/src/arch/esp_elf_riscv.c b/src/arch/esp_elf_riscv.c
 --- a/src/arch/esp_elf_riscv.c	1980-01-01 00:00:00.000000000 +0100
@@ -70,10 +80,84 @@ diff -ru a/src/arch/esp_elf_xtensa.c b/src/arch/esp_elf_xtensa.c
  #ifdef CONFIG_ELF_LOADER_CACHE_OFFSET
          *where = elf_remap_text(elf, val);
  #else
+diff -ru a/src/esp_elf_adapter.c b/src/esp_elf_adapter.c
+--- a/src/esp_elf_adapter.c	1980-01-01 00:00:00.000000000 +0100
++++ b/src/esp_elf_adapter.c	2026-11-30 21:00:00.000000000 +0100
+@@ -17,7 +17,9 @@
+ #include "esp32s31/rom/cache.h"
+ #include "soc/cache_reg.h"
+ #elif CONFIG_IDF_TARGET_ESP32P4
+-#include "esp32p4/rom/cache.h"
++#include "esp_cache.h"
++#include "esp_private/esp_cache_private.h"
++#include "hal/cache_ll.h"
+ #endif
+ #include "private/elf_platform.h"
+ 
+@@ -129,7 +131,9 @@
+  *
+  * @note ESP32-S3 on ESP-IDF >= 5.2 writes back the loaded .text range through
+  *       D-cache and invalidates the corresponding I-cache range with
+- *       esp_cache_msync(). Other supported targets keep the full-cache path.
++ *       esp_cache_msync(); ESP32-P4 does the same over its segment,
++ *       invalidating the I-caches alone. Other supported targets keep the
++ *       full-cache path.
+  */
+ #ifdef CONFIG_ELF_LOADER_LOAD_PSRAM
+ int IRAM_ATTR esp_elf_arch_flush(esp_elf_t *elf)
+@@ -174,15 +178,28 @@
+     spi_flash_enable_interrupts_caches_and_other_cpu();
+     REG_CLR_BIT(CACHE_L1_ICACHE_CTRL_REG, CACHE_L1_ICACHE_SHUT_IBUS1);
+ #elif CONFIG_IDF_TARGET_ESP32P4
+-    /* ESP32-P4: the ROM functions take a cache map. The generic declaration
+-     * below has no argument, which leaves the map undefined, so the code
+-     * written to PSRAM is not reliably written back from the L1 D-cache and
+-     * L2 cache and the I-cache is not invalidated (Instruction access fault
+-     * when the ELF first runs). */
+-    Cache_WriteBack_All(CACHE_MAP_L1_DCACHE | CACHE_MAP_L2_CACHE);
+-    spi_flash_disable_interrupts_caches_and_other_cpu();
+-    Cache_Invalidate_All(CACHE_MAP_L1_ICACHE_MASK);
+-    spi_flash_enable_interrupts_caches_and_other_cpu();
++    /* ESP32-P4: the cache has one sync engine (CACHE_SYNC_MAP/ADDR/SIZE/CTRL)
++     * for both cores, and ESP-IDF drives it from either one, ISRs included
++     * (esp_cache_msync), under one lock. A sync that skips the lock can meet
++     * another core's halfway and run with its map and size: an invalidate
++     * then drops every dirty line of the L1 D-cache, the stacks' included.
++     * So the loaded code is written back and the I-caches invalidated over
++     * its own range only, each under that lock. */
++    const uintptr_t addr = (uintptr_t)elf->psegment;
++    const size_t size = elf->segment_size;
++    if (addr && size) {
++        if (esp_cache_msync((void *)addr, size,
++                            ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED) != ESP_OK) {
++            return -EIO;
++        }
++        const uintptr_t line = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
++        const uintptr_t begin = addr & ~(line - 1);
++        const uintptr_t end = ELF_ALIGN(addr + size, line);
++        esp_cache_sync_ops_enter_critical_section();
++        cache_ll_l1_invalidate_icache_addr(CACHE_LL_ID_ALL, begin, end - begin);
++        esp_cache_sync_ops_exit_critical_section();
++        __asm__ volatile ("fence.i" ::: "memory");
++    }
+ #else
+     extern void Cache_WriteBack_All(void);
+     Cache_WriteBack_All();
 diff -ru a/src/esp_elf.c b/src/esp_elf.c
 --- a/src/esp_elf.c	1980-01-01 00:00:00.000000000 +0100
 +++ b/src/esp_elf.c	2026-11-08 08:31:04.039957886 +0100
-@@ -110,7 +110,7 @@
+@@ -18,10 +18,6 @@
+ #include "esp_elf.h"
+ #include "soc/soc_caps.h"
+ 
+-#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+-#include "hal/cache_ll.h"
+-#endif
+-
+ #include "private/elf_platform.h"
+ #include "private/elf_lifecycle.h"
+ #include "private/elf_validate.h"
+@@ -110,7 +106,7 @@
      }
      /* Ensure the file length fits both the allocator and the signed read length. */
      if (!esp_elf_file_size_valid(size)) {
@@ -82,7 +166,7 @@ diff -ru a/src/esp_elf.c b/src/esp_elf.c
          errno = EFBIG;
          goto errout_lseek_end;
      }
-@@ -123,7 +123,7 @@
+@@ -123,7 +119,7 @@
  
      pbuf = esp_elf_malloc(size, false);
      if (!pbuf) {
@@ -91,7 +175,7 @@ diff -ru a/src/esp_elf.c b/src/esp_elf.c
          goto errout_lseek_end;
      }
  
-@@ -331,7 +331,12 @@
+@@ -331,7 +327,12 @@
  
                  elf->sec[ELF_SEC_TEXT].v_addr  = shdr[i].addr;
                  text_size = shdr[i].size;
@@ -105,6 +189,18 @@ diff -ru a/src/esp_elf.c b/src/esp_elf.c
                  elf->sec[ELF_SEC_TEXT].offset  = shdr[i].offset;
  
                  ESP_LOGD(TAG, ".text   offset is 0x%lx size is 0x%x",
+@@ -717,9 +718,8 @@
+ 
+     esp_elf_free(phdr);
+ 
+-#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+-    cache_ll_writeback_all(CACHE_LL_LEVEL_INT_MEM, CACHE_TYPE_DATA, CACHE_LL_ID_ALL);
+-#endif
++    /* No cache sync here: esp_elf_arch_flush writes the segment back once it
++     * is relocated, over its own range and under ESP-IDF's sync lock. */
+ 
+     elf->entry = esp_elf_is_entryless_shared_object(ehdr) ? NULL :
+                  (void *)(elf->psegment + (ehdr->entry - vaddr_s));
 diff -ru a/src/esp_elf_validate.c b/src/esp_elf_validate.c
 --- a/src/esp_elf_validate.c	1980-01-01 00:00:00.000000000 +0100
 +++ b/src/esp_elf_validate.c	2026-11-08 08:34:36.581933440 +0100
