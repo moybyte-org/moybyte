@@ -140,12 +140,18 @@ def _game(cart, spine):
 
 def _game_perms(cart, granted):
     """The permissions a game's grant is made from: the prefs role's alone,
-    and a compiled game declaring the app extension its own beside it, for
-    its imports from that (`_wasm_ext_game`)."""
+    a Lua game's granted device permissions (so a multiplayer cart can open a
+    `net` port through `moybyte.dev_open` without gaining any app role), and a
+    compiled game declaring the app extension its own beside it, for its
+    imports from that (`_wasm_ext_game`)."""
     perms = ("prefs",)
+    own = granted if granted is not None else (cart.get("permissions") or ())
     if cart.get("runtime") == "wasm" and APP_EXT in (cart.get("extensions") or ()):
-        own = granted if granted is not None else (cart.get("permissions") or ())
         perms = tuple(p for p in own if p != "prefs") + perms
+    elif cart.get("runtime") == "lua" and own:
+        devs = tuple(p for p in own if str(p).split(":")[0] in DEVICE_PERMS)
+        if devs:
+            perms = devs + perms
     return perms
 
 
@@ -188,7 +194,7 @@ from player_pace import Pace
 # USER APPS (#181, ui_refactor_2026-08 Phase 7): the permission-keyed filter over
 # AppContext, plus the responsive opt-in probe. A leaf like the rest of what this
 # file imports -- it holds no Workstation, only the context FACTORY it is handed.
-from system_api import draws_in_look, make_run_grant, make_system_api, wants_layout
+from system_api import DEVICE_PERMS, draws_in_look, make_run_grant, make_system_api, wants_layout
 import moy_app as _moy_app              # the grant policy (native/moy_app)
 import app_perms as _perms
 

@@ -48,7 +48,7 @@ FIXTURES = {"moybyte.bench", "moybyte.bench_lua", "moybyte.brick_siege_lua",
             "moybyte.sakura"}
 # The official carts no store is seeded with (owner, 2026-11-18): the release
 # lists them, and a console gets them from there alone.
-UNSEEDED = {"moybyte.bullet_storm", "moybyte.sakura_c"}
+UNSEEDED = {"moybyte.bullet_storm", "moybyte.moy_party_pack", "moybyte.sakura_c"}
 
 
 def _official():
