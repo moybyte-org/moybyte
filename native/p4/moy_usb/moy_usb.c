@@ -1,5 +1,6 @@
 // moy_usb: the `usb` device API's machine and the host's stand-in (moy_usb.h).
 
+#include "moy_platform.h"  // first: it sets the host's POSIX clock
 #include "moy_usb.h"
 
 #include <stdlib.h>
@@ -11,6 +12,11 @@
 
 #if defined(MOY_ON_BOARD)
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+#if defined(MOY_ON_BOARD)
 static moy_drv_lock_t s_lock = portMUX_INITIALIZER_UNLOCKED;
 #else
 static moy_drv_lock_t s_lock;
@@ -45,8 +51,10 @@ typedef struct {
     uint32_t src;
     volatile uint32_t mice;
     uint32_t stats[MOY_USB_STATS];
+    volatile int64_t pend_us;           // the first report the frame has yet to take
 } console_t;
 static console_t *C;
+static void arrived(void);
 static int s_console;                   // the console's input is wanted
 
 static const moy_usb_ops_t *sim_ops(void);
@@ -462,6 +470,85 @@ uint32_t moy_usb_hidin_stat(int which) {
     return C != NULL && which >= 0 && which < MOY_USB_STATS ? C->stats[which] : 0;
 }
 
+void moy_usb_hidin_stats_clear(void) {
+    if (C != NULL) {
+        memset(C->stats, 0, sizeof(C->stats));
+    }
+}
+
+// A report applied: the wait the frame's take ends starts now, unless one
+// is already waiting.
+static void arrived(void) {
+    if (C->pend_us == 0) {
+        C->pend_us = moy_now_us();
+    }
+}
+
+void moy_usb_hidin_taken(void) {
+    int64_t at = C != NULL ? C->pend_us : 0;
+    if (at == 0) {
+        return;
+    }
+    C->pend_us = 0;
+    uint32_t lag = (uint32_t)(moy_now_us() - at);
+    C->stats[7]++;
+    C->stats[8] += lag;
+    if (lag > C->stats[9]) {
+        C->stats[9] = lag;
+    }
+}
+
+#if defined(MOY_ON_BOARD)
+// The bench's mouse: `n` motions of `dx` and back at `hz`, each applied as a
+// report is, from a periodic esp_timer (the FreeRTOS tick is 10 ms, too
+// coarse for a mouse's rate). A motion while the last run is live is refused.
+static struct {
+    esp_timer_handle_t t;
+    uint32_t left, i;
+    int32_t dx;
+} s_bench;
+
+static void bench_tick(void *arg) {
+    (void)arg;
+    if (C == NULL || s_bench.left == 0) {
+        esp_timer_stop(s_bench.t);
+        if (C != NULL && C->mice > 0) {
+            C->mice--;
+        }
+        return;
+    }
+    s_bench.left--;
+    moy_hidin_mouse(&C->in, 0, s_bench.i++ & 1 ? -s_bench.dx : s_bench.dx, 0, 0, 0);
+    arrived();
+    C->stats[1]++;
+}
+
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
+    if (C == NULL || hz == 0 || hz > 1000 || n == 0) {
+        return -MOY_USB_EINVAL;
+    }
+    if (s_bench.t == NULL) {
+        const esp_timer_create_args_t a = {.callback = bench_tick, .name = "usb_bench"};
+        if (esp_timer_create(&a, &s_bench.t) != ESP_OK) {
+            return -MOY_USB_ENODEV;
+        }
+    }
+    if (esp_timer_is_active(s_bench.t)) {
+        return -MOY_USB_EBUSY;
+    }
+    s_bench.left = n;
+    s_bench.i = 0;
+    s_bench.dx = dx;
+    C->mice++;                          // a pointer while it runs
+    return esp_timer_start_periodic(s_bench.t, 1000000u / hz) == ESP_OK ? 0 : -MOY_USB_ENODEV;
+}
+#else
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
+    (void)hz, (void)n, (void)dx;
+    return -MOY_USB_ENODEV;
+}
+#endif
+
 static int hid_at(uint8_t addr, uint8_t iface) {
     for (int i = 0; i < MOY_USB_HIDS; i++) {
         if (C->hid[i].addr == addr && C->hid[i].iface == iface) {
@@ -523,6 +610,7 @@ void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) 
         moy_hidrep_in_t in;
         if (moy_hidrep_decode(&C->hid[i].map, d, n, &in)) {
             moy_hidin_apply(&C->in, tag_of(addr, iface), &in);
+            arrived();
             uint32_t *st = C->stats;
             st[0] += (in.has & MOY_HIDREP_HAS_KEYS) != 0;
             st[1] += (in.has & MOY_HIDREP_HAS_MOUSE) != 0;

@@ -414,5 +414,18 @@ def test_the_console_counts_what_it_took(con):
     _plug(1, (0, KBD, KEYBOARD))
     N.sim_hid_in(2, 0, bytes((0x02, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00)))
     N.sim_hid_in(1, 0, b"\x00\x00\x04\x05\x00\x00\x00\x00")
-    keys, ptr, cons, buttons, wheel, held, mapped = N.stats()
+    keys, ptr, cons, buttons, wheel, held, mapped = N.stats()[:7]
     assert (keys, ptr, buttons, wheel, held) == (1, 1, 0x02, 2, 2) and mapped >= 2
+
+
+def test_the_wait_from_a_report_to_the_frames_take_is_measured(con):
+    import time
+    _plug(1, (0, KBD, KEYBOARD))
+    N.stats_clear()
+    N.sim_hid_in(1, 0, b"\x00\x00\x04\x00\x00\x00\x00\x00")
+    N.sim_hid_in(1, 0, bytes(8))                  # the wait runs from the first
+    time.sleep(0.005)
+    N.hidin_taken()
+    N.hidin_taken()                               # nothing new: no wait
+    frames, total, longest = N.stats()[7:10]
+    assert frames == 1 and total == longest and longest >= 5000

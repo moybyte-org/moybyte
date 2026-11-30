@@ -2043,7 +2043,11 @@ static MP_DEFINE_CONST_FUN_OBJ_0(input_ball_coast_obj, input_ball_coast);
 moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
 uint32_t moy_usb_hidin_mice(void);
+void moy_usb_hidin_taken(void);
 #pragma weak moy_usb_hidin
+#pragma weak moy_usb_hidin_source
+#pragma weak moy_usb_hidin_mice
+#pragma weak moy_usb_hidin_taken
 
 static void loop_inputs_down(uint32_t now, bool *active) {
     moy_input_t *t = moy_input_kernel();
@@ -2089,6 +2093,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
         uint32_t src = moy_usb_hidin_source();
         moy_hidin_frame(usb, t, src);
         hid_pointer(usb, moy_usb_hidin_mice() > 0, t, src, p, now);
+        moy_usb_hidin_taken();
     }
     if (o[LOOP_TOUCH] != MP_OBJ_NULL) {
         input_touch_obj_t *tc = MP_OBJ_TO_PTR(o[LOOP_TOUCH]);

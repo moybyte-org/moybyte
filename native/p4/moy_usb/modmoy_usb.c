@@ -5,7 +5,8 @@
 //
 //   open(owner) close(owner) sweep(owner) owner() present() source() count()
 //   console(on) -> 0 | -errno  console_on() mice()
-//   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (7 counts)
+//   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (10 counts)
+//   stats_clear()  bench(hz, n, dx)
 //   device(i) -> (addr, cls, kind, iface_class, vid, pid, name) | None
 //   report(owner, addr, buf) -> n  serial(owner, addr, baud)
 //   write(owner, addr, buf)  read(owner, addr, buf) -> n
@@ -54,6 +55,17 @@ static mp_obj_t usb_stats(void) {
     return mp_obj_new_tuple(MOY_USB_STATS, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(usb_stats_obj, usb_stats);
+
+static mp_obj_t usb_stats_clear(void) {
+    moy_usb_hidin_stats_clear();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(usb_stats_clear_obj, usb_stats_clear);
+
+static mp_obj_t usb_bench(mp_obj_t hz, mp_obj_t n, mp_obj_t dx) {
+    return rc(moy_usb_bench(u32(hz), u32(n), (int32_t)mp_obj_get_int(dx)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(usb_bench_obj, usb_bench);
 
 static mp_obj_t usb_port_resume(void) {
     moy_usb_resume();
@@ -185,6 +197,8 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_port_resume), MP_ROM_PTR(&usb_port_resume_obj) },
     { MP_ROM_QSTR(MP_QSTR_trace), MP_ROM_PTR(&usb_trace_obj) },
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&usb_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stats_clear), MP_ROM_PTR(&usb_stats_clear_obj) },
+    { MP_ROM_QSTR(MP_QSTR_bench), MP_ROM_PTR(&usb_bench_obj) },
     { MP_ROM_QSTR(MP_QSTR_device), MP_ROM_PTR(&usb_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_report), MP_ROM_PTR(&usb_report_obj) },
     { MP_ROM_QSTR(MP_QSTR_serial), MP_ROM_PTR(&usb_serial_obj) },

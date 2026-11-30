@@ -141,12 +141,20 @@ int moy_usb_console_on(void);
 moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
 uint32_t moy_usb_hidin_mice(void);
-// What the console's input has taken since its start: 0 key reports, 1
-// pointer reports, 2 consumer reports, 3 the pointer buttons seen (a mask),
-// 4 wheel notches either way, 5 keys held across key reports, 6 streams
-// mapped (a replug maps again).
-#define MOY_USB_STATS 7
+// What the console's input has taken since its start (or the last clear): 0
+// key reports, 1 pointer reports, 2 consumer reports, 3 the pointer buttons
+// seen (a mask), 4 wheel notches either way, 5 keys held across key reports,
+// 6 streams mapped (a replug maps again), and the WAIT a report sat applied
+// before the frame took it: 7 the frames that took one, 8 their waits'
+// sum and 9 the longest, in microseconds.
+#define MOY_USB_STATS 10
 uint32_t moy_usb_hidin_stat(int which);
+void moy_usb_hidin_stats_clear(void);
+// The kernel's frame took the input (modmoy_input.c): a wait ends.
+void moy_usb_hidin_taken(void);
+// The bench's mouse (a board's): `n` motions of `dx` and back at `hz`, each
+// applied as a report is; -EBUSY while the last run is live.
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx);
 // The drive's turn at the port: -EBUSY while a process holds the API, else
 // the host stopped (0); and the host back when the drive is done.
 int moy_usb_yield(void);
