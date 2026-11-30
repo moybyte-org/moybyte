@@ -77,6 +77,7 @@ class AudioSession:
         self._na = na = native()
         self._pushed = None
         self._rev = -1
+        self._clips = {}    # {file: pcm} the kernel holds for this session
         if na is not None:
             for s in _LIVE:
                 if s.owner == owner:
@@ -100,6 +101,15 @@ class AudioSession:
         self.ok = self._na.bank(self.h, json.dumps(b.to_dict()))
         self._pushed = b
         self._rev = b.rev
+        # SPEC.md 8.4: the kernel keeps each clip file by name across banks,
+        # so only a file it lacks, or whose PCM changed, crosses again.
+        for name, pcm in b.clips().items():
+            if self._clips.get(name) is not pcm:
+                try:
+                    self._na.clip(self.h, name, pcm)
+                except MemoryError:     # no room: that clip stays silent
+                    continue
+                self._clips[name] = pcm
 
     def _sync(self):
         b = self.bank

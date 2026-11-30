@@ -155,6 +155,26 @@ static void jp_note(jp_t *j, moy_note *n)
     n->eff   = (uint8_t)((int)f[3] & 7);
 }
 
+/* A clip's file name by SPEC.md 8.4's rule -- at most MOY_A_CLIP_NAME bytes
+ * of a-z 0-9 _ -, ending ".pcm" -- copied into `out`, or "" when it breaks it
+ * (the entry is then a clip that stays silent). */
+static void clip_name(const char *k, int len, char out[MOY_A_CLIP_NAME + 1])
+{
+    int i;
+    out[0] = 0;
+    if (!k || len < 5 || len > MOY_A_CLIP_NAME
+        || strncmp(k + len - 4, ".pcm", 4))
+        return;
+    for (i = 0; i < len - 4; i++) {
+        char c = k[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+              || c == '_' || c == '-'))
+            return;
+    }
+    memcpy(out, k, (size_t)len);
+    out[len] = 0;
+}
+
 static void jp_sfx(jp_t *j, moy_sfx_def *s)
 {
     memset(s, 0, sizeof *s);
@@ -176,6 +196,16 @@ static void jp_sfx(jp_t *j, moy_sfx_def *s)
             s->loop_start = (uint8_t)jp_num(j);
         } else if (jp_key_is(k, klen, "name")) {
             jp_skip(j);                 /* SPEC.md 8.1: a label, never playback */
+        } else if (jp_key_is(k, klen, "clip")) {
+            s->is_clip = 1;             /* SPEC.md 8.4 */
+            jp_ws(j);
+            if (*j->p == '"') {
+                int vlen;
+                const char *v = jp_key(j, &vlen);
+                clip_name(v, vlen, s->clip);
+            } else {
+                jp_skip(j);
+            }
         } else if (jp_key_is(k, klen, "steps")) {
             if (!jp_lit(j, '[')) { j->err = 1; return; }
             jp_ws(j);
@@ -329,6 +359,38 @@ int moy_bank_parse(moy_bank *b, const char *json)
     if (!j.err && !jp_lit(&j, '}')) j.err = 1;
     if (j.err) memset(b, 0, sizeof *b);
     return j.err;
+}
+
+int moy_bank_clip(moy_bank *b, const char *name, const int16_t *pcm,
+                  uint32_t frames)
+{
+    int i, took = 0;
+    if (!name || !*name) return 0;
+    if (frames > MOY_A_CLIP_FRAMES) frames = MOY_A_CLIP_FRAMES;
+    for (i = 0; i < b->nsfx; i++) {
+        moy_sfx_def *s = &b->sfx[i];
+        if (s->is_clip && !strcmp(s->clip, name)) {
+            s->pcm = frames ? pcm : NULL;
+            s->frames = pcm ? frames : 0;
+            took++;
+        }
+    }
+    return took;
+}
+
+int moy_bank_clips(const moy_bank *b, const char **out, int cap)
+{
+    int i, k, n = 0;
+    for (i = 0; i < b->nsfx; i++) {
+        const moy_sfx_def *s = &b->sfx[i];
+        if (!s->is_clip || !s->clip[0]) continue;
+        for (k = 0; k < n; k++)
+            if (!strcmp(out[k], s->clip)) break;
+        if (k < n) continue;
+        if (n >= cap || n >= MOY_A_CLIP_FILES) break;
+        out[n++] = s->clip;
+    }
+    return n;
 }
 
 /* ---------------------------------------------------------- the synth --- */
@@ -578,6 +640,7 @@ static void voice_start(moy_voice *v, const moy_sfx_def *s, uint8_t owner)
     v->dphase = v->dphase2 = 0.0f;
     v->cyc = 0;
     v->amp = 0.0f;
+    v->cpos = 0;
     /* The noise filter state (nfrom/nto) deliberately survives, like the
      * slide origin: PICO-8 keeps its per-channel noise walk running. */
     if (!v->rng) v->rng = 0x2F9E2B1u;
@@ -587,6 +650,37 @@ static void voice_stop(moy_voice *v)
 {
     v->owner = 0;
     v->s = NULL;
+}
+
+/* A clip's next sample (SPEC.md 8.4): its frames at MOY_A_CLIP_RATE, stepped
+ * at that over the output's rate and interpolated linearly, full scale
+ * landing at 0.5 -- the triangle family's peak at volume 7 (8.3). The same
+ * 1.5 ms slew as a note brings it in, so a clip that opens off zero does not
+ * click. Its end stops the voice, or starts it over when it loops. */
+static float clip_sample(moy_voice *v, float dt)
+{
+    const moy_sfx_def *s = v->s;
+    uint32_t i, step;
+    float a, b, w;
+    if (!s->pcm || !s->frames) { voice_stop(v); return 0.0f; }
+    i = v->cpos >> 16;
+    if (i >= s->frames) {
+        if (!s->loop) { voice_stop(v); return 0.0f; }
+        v->cpos &= 0xFFFFu;
+        i = 0;
+    }
+    a = (float)s->pcm[i];
+    b = i + 1 < s->frames ? (float)s->pcm[i + 1]
+                          : (s->loop ? (float)s->pcm[0] : 0.0f);
+    w = (a + (b - a) * (float)(v->cpos & 0xFFFFu) * (1.0f / 65536.0f))
+        * (0.5f / 32768.0f);
+    step = (uint32_t)((float)MOY_A_CLIP_RATE * 65536.0f * dt + 0.5f);
+    v->cpos += step;
+    if (v->amp < 1.0f) {
+        v->amp += dt / 0.0015f;
+        if (v->amp > 1.0f) v->amp = 1.0f;
+    }
+    return w * v->amp;
 }
 
 /* The current step's frequency and amplitude at time t into the step --
@@ -608,6 +702,7 @@ static float voice_sample(moy_voice *v, float dt, float rate)
     int buzz, noiz, detune;
     float dt2;                          /* the detune partner's freq ratio */
 
+    if (s && s->is_clip) return clip_sample(v, dt);
     if (!s || !s->nsteps) return 0.0f;
     buzz = MOY_A_F_BUZZ(s->filters);
     noiz = MOY_A_F_NOIZ(s->filters);

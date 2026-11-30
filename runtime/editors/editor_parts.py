@@ -18,6 +18,7 @@ list and Song. A change is the core's own (its undo step), synced to the
 running game as the tab's is."""
 
 import editor_sound as Sound
+import clip_record
 import blocks as B
 import view_host as _V
 
@@ -58,9 +59,31 @@ def _music(desk):
     return mu, mu.musicedit
 
 
+_WAVES = {}                 # a clip's pcm -> (its bars' count, its levels)
+
+
+def _clip_sketch(cv, th, s, x, y, w, h, u):
+    """A clip's tile (SPEC.md 8.4): its waveform as bars, the levels worked
+    out once a recording and bar count; a clip without its file a flat line."""
+    if s.pcm is None:
+        cv.rect(x, y + h // 2, w, 1 * u, th["border"])
+        return
+    n = max(4, w // (3 * u))
+    got = _WAVES.get(id(s.pcm))
+    if got is None or got[0] is not s.pcm or got[1] != n:
+        if len(_WAVES) > 16:
+            _WAVES.clear()
+        got = (s.pcm, n, clip_record.waveform(s.pcm, n))
+        _WAVES[id(s.pcm)] = got
+    clip_record.draw_bars(cv, x, y, w, h, got[2], n, th["value"], th["border"], 1 * u)
+
+
 def _sketch(cv, th, s, x, y, w, h, u):
     """A sound's sketch: a bar a step at its pitch in its first wave's ink,
-    a rest none."""
+    a rest none; a clip, its waveform."""
+    if getattr(s, "clip", None) is not None:
+        _clip_sketch(cv, th, s, x, y, w, h, u)
+        return
     steps = s.steps
     heard = [st[0] for st in steps if st[0] >= 0 and st[2]]
     if not heard:

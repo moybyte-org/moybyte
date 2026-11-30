@@ -687,11 +687,35 @@ def save_flags(cart, flags):
     cart["flags"] = text
 
 
-def save_sounds(cart, bank_dict):
+# SPEC.md 8.4: a clip file beside sounds.json, read whole up to this (2 s of
+# 16-bit frames at 11,025 Hz, and a byte over so a longer file still reads).
+CLIP_MAX_BYTES = 2 * 22050 + 2
+
+
+def read_clip(cart, name):
+    """A clip file of the cart (SPEC.md 8.4): its bytes, cut to 2 seconds, or
+    None when the cart lacks it."""
+    if not name or "/" in name:
+        return None
+    try:
+        data = _read_bytes(cart["path"] + "/" + name, 1 << 20)
+    except OSError:
+        return None
+    return None if data is None else bytes(data[:CLIP_MAX_BYTES - 2])
+
+
+def save_sounds(cart, bank_dict, clips=None):
     """Persist a cart's sound bank (AudioBank.to_dict()) to sounds.json (#16),
     atomically so an interrupted write can't truncate the real file. `bank_dict` is
-    plain JSON-able data ({"sfx": [...], "music": [...]})."""
-    _write_atomic(cart["path"] + "/sounds.json", json.dumps(bank_dict))
+    plain JSON-able data ({"sfx": [...], "music": [...]}). `clips` is {file: pcm}
+    of the clip files to write first (SPEC.md 8.4). A clip file the bank no
+    longer names stays, so an undo that brings its entry back plays it, and
+    the next recording reuses its name (AudioBank.free_clip)."""
+    path = cart["path"]
+    for name, pcm in (clips or {}).items():
+        if name and "/" not in name:
+            _write_bytes(path + "/" + name, pcm)
+    _write_atomic(path + "/sounds.json", json.dumps(bank_dict))
     cart["sounds"] = bank_dict
 
 

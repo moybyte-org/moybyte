@@ -69,6 +69,17 @@ static mp_obj_t mod_bank(mp_obj_t h, mp_obj_t text) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_bank_obj, mod_bank);
 
+// clip(h, name, pcm): a clip file of the session's cart (SPEC.md 8.4), signed
+// 16-bit little-endian mono at 11,025 Hz, kept under `name` (moy_aud_clip).
+static mp_obj_t mod_clip(mp_obj_t h, mp_obj_t name, mp_obj_t pcm) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(pcm, &bi, MP_BUFFER_READ);
+    check(moy_aud_clip(h_of(h), mp_obj_str_get_str(name), (const int16_t *)bi.buf,
+                       bi.len / 2u));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mod_clip_obj, mod_clip);
+
 static mp_obj_t mod_focus(mp_obj_t h) {
     check(moy_aud_focus(h_of(h)));
     return mp_const_none;
@@ -393,6 +404,7 @@ static const mp_rom_map_elem_t moy_audio_globals_table[] = {
     // sessions
     { MP_ROM_QSTR(MP_QSTR_open),         MP_ROM_PTR(&mod_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_bank),         MP_ROM_PTR(&mod_bank_obj) },
+    { MP_ROM_QSTR(MP_QSTR_clip),         MP_ROM_PTR(&mod_clip_obj) },
     { MP_ROM_QSTR(MP_QSTR_focus),        MP_ROM_PTR(&mod_focus_obj) },
     { MP_ROM_QSTR(MP_QSTR_focused),      MP_ROM_PTR(&mod_focused_obj) },
     { MP_ROM_QSTR(MP_QSTR_close),        MP_ROM_PTR(&mod_close_obj) },

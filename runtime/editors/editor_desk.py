@@ -37,6 +37,7 @@ import moybuf
 import editor_heads as Heads
 import editor_panes as P
 import editor_parts as Parts
+import clip_record
 import view_host as _V
 import layout_base as _lb
 from layers import Layer
@@ -1369,7 +1370,8 @@ class EditorDesk(Layer):
                 tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
                 (c == "game", self.paused, ws.editor_app.playing(), self.reloads), files, file,
                 find, snd,
-                c == "sounds" and self.key == "sound",
+                (c == "sounds" and self.key == "sound",
+                 c == "sounds" and self.key == "sound" and clip_record.can_record()),
                 (cell, 1, lead, max(1, h - self._head_h(u)), min(w - 16 * u, 160 * u * fs),
                  min(w - 16 * u, 200 * u * fs), self._code_rows[1]))
 
@@ -1404,6 +1406,8 @@ class EditorDesk(Layer):
             cl._run_tool(args[0], ws.editor)
         elif verb == "new_sound":
             Parts.new_sound(self)
+        elif verb == "record":
+            ws.music_ui.sound.open_record(self)
         elif verb == "sound":
             ws.music_ui.sound.head_act(self, args[0])
         ws.mark_dirty()

@@ -266,6 +266,9 @@ class ProjectStore:
         ws = self.ws
         data = self.cart.get("sounds") if self.cart else None
         bank = AudioBank.from_dict(data) if data else AudioBank.default()
+        if data and self.cart.get("path"):
+            store = ws.carts_store
+            bank.read_clips(lambda name: store.read_clip(self.cart, name))
         if ws.run.audio is not None:
             ws.run.audio.close()
         ws.run.audio = AudioSession(bank, ws.run.player.owner)
@@ -621,7 +624,13 @@ class ProjectStore:
         me = ws.music_ui.musicedit
         if not (me and self.cart and self.cart.get("path") and ws.can_manage):
             return
-        bank_dict = me.bank.to_dict()
+        bank = me.bank
+        bank_dict = bank.to_dict()
+        held = bank.clips()
+        clips = dict((n, held[n]) for n in bank.unsaved if n in held)
+
+        def save():
+            ws.carts_store.save_sounds(self.cart, bank_dict, clips)
+            bank.unsaved.clear()
         self._commit_asset("sounds", "sounds.json", json.dumps(bank_dict),
-                           lambda: ws.carts_store.save_sounds(self.cart, bank_dict),
-                           self._music_history(), clean=me)
+                           save, self._music_history(), clean=me)

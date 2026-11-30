@@ -892,6 +892,22 @@ Since #170 the model is PICO-8-parity:
   (`runtime/run/audio.py`) keeps it through a load and a save, so the Music tab
   writes back the name it read, though it has no field to edit one yet.
 
+- An SFX may be a **clip**, a recorded sound the cart carries (SPEC.md §8.4):
+  `{"clip": "clip_00.pcm"}` names a file beside `sounds.json`, raw signed
+  16-bit little-endian mono PCM at 11,025 Hz, at most 2 seconds, at most 8
+  files a cart. `sfx(n)` plays it on one of the four channels like any other
+  sound, so a music row and the Rules "sound" tile reach it with no new verb;
+  `loop` repeats it, and `reverb`/`dampen` apply. A host that cannot play one,
+  or a missing file, is silence. The desk Editor's Sounds list records one
+  from the microphone where the console has one (`runtime/editors/clip_record.py`). The choices, and whose they are (#8,
+  2026-12-01): that a recording travels inside its cart, with no consent rule,
+  is the owner's; the rest is the implementer's — a clip is a bank entry
+  rather than a pack or a verb, one fixed format with no header, 11,025 Hz
+  (half the synth's rate, a whole fraction of the boards' 44,100 and 22,050 Hz
+  microphones), the 2-second and 8-file caps, no pitch, the four synth
+  channels rather than the kernel's separate sample voice (so every libmoy
+  host plays clips, with music's channel rules), and no format level raised.
+
 - A note with `vol` `0` but a real pitch is a **keyed rest**: silent, but still
   the note a following slide glides *from*. Only pitch `−1` leaves that origin
   untouched. (PICO-8 works this way, so ported slides land right.)
