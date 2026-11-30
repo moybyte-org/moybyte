@@ -379,9 +379,14 @@ class PlaySheet:
         rows = []
         self._peers = {}
         if nb_shown:
+            link_err = getattr(link, "error", None) if link is not None else None
             if not nb_live:
                 rows.append(_row("nb_off", nb_why or "No radio on this console",
                                  icon="wifi_off", tone="dim", live=False))
+            elif link_err and not getattr(link, "active", False):
+                rows.append(_row("nb_off", "Radio couldn't start",
+                                 sub="Low memory — close other tasks" if str(link_err) == "257" else str(link_err),
+                                 icon="warn", tone="dim", live=False))
             else:
                 rows.append(_row("host", "Host a game", icon="plus", live=True))
                 sessions = link.sessions_for(cid, title) if link is not None and hasattr(link, "sessions_for") else []

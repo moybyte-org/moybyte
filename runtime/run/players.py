@@ -831,6 +831,7 @@ class EspNowLink:
     _game = False                       # the game in front holds the radio
     _beaming = False                    # ...and a beam (link_beam.Beam)
     _beam = None
+    _ble_paused = False                 # idle BLE paused to free internal SRAM for Wi-Fi
     _rate_match = None                  # the PHY rates the radio offers: a match's
     _rate_beam = None                   # ...and a beam's (`phy`)
 
@@ -862,46 +863,83 @@ class EspNowLink:
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte espnow rate:", exc)
 
+    def _pause_idle_ble(self):
+        """If NimBLE is running with no connected device, stop it to reclaim
+        ~50 KB of internal SRAM for Wi-Fi / ESP-NOW on S3 boards (CoreS3)."""
+        if self._ble_paused:
+            return False
+        try:
+            import moy_input as _mi
+            ble = _mi.ble() if hasattr(_mi, "ble") else None
+            if ble is None or not hasattr(ble, "status") or not hasattr(ble, "stop"):
+                return False
+            st = ble.status()[0]
+            if st in ("connected", "off", "disabled"):
+                return False
+            if ble.stop():
+                self._ble_paused = True
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+    def _resume_idle_ble(self):
+        if not self._ble_paused:
+            return
+        self._ble_paused = False
+        try:
+            import moy_input as _mi
+            ble = _mi.ble() if hasattr(_mi, "ble") else None
+            if ble is not None and hasattr(ble, "start"):
+                ble.start()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _up(self):
         if self.active:
             return True
-        try:
-            if self.wlan is None:
-                from device_wifi import kernel_wlan
-                self.wlan = kernel_wlan()
-            # Every start: the radio lease stops the interface between matches.
-            self.wlan.active(True)
-            self.mac = self.wlan.config("mac")
-            kernel = self.radio is None
-            if kernel:
-                import moy_net
-                self.radio = moy_net.Link()
-                self._rate_match = getattr(moy_net, MATCH_RATE, None)
-                self._rate_beam = getattr(moy_net, BEAM_RATE, None)
-            if self._rate is None or self._game:
-                self._rate = self._rate_match
+        for attempt in range(2):
             try:
-                self.radio.config(rxbuf=RXBUF)      # BEFORE active(), never after
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte espnow rxbuf:", exc)
-            self.radio.active(True)
-            if self._rate is not None:
-                try:
-                    self.radio.config(rate=self._rate)
-                except Exception as exc:  # noqa: BLE001
-                    print("Moybyte espnow rate:", exc)
-            if self._m is None:
-                import random
-                ent = random.getrandbits(30) | 1
+                if self.wlan is None:
+                    from device_wifi import kernel_wlan
+                    self.wlan = kernel_wlan()
+                # Every start: the radio lease stops the interface between matches.
+                self.wlan.active(True)
+                self.mac = self.wlan.config("mac")
+                kernel = self.radio is None
                 if kernel:
-                    self._m = _mp.Match(None, self.name, self.board, ent)
-                else:
-                    self._m = _mp.Match(_RadioIo(self), self.name, self.board, ent)
-            self._m.start(self.mac)
-            self.error = None
-        except Exception as exc:  # noqa: BLE001 -- no radio -> no link, not a dead console
-            self.error = str(exc)
-            print("Moybyte espnow unavailable:", exc)
+                    import moy_net
+                    self.radio = moy_net.Link()
+                    self._rate_match = getattr(moy_net, MATCH_RATE, None)
+                    self._rate_beam = getattr(moy_net, BEAM_RATE, None)
+                if self._rate is None or self._game:
+                    self._rate = self._rate_match
+                try:
+                    self.radio.config(rxbuf=RXBUF)      # BEFORE active(), never after
+                except Exception as exc:  # noqa: BLE001
+                    print("Moybyte espnow rxbuf:", exc)
+                self.radio.active(True)
+                if self._rate is not None:
+                    try:
+                        self.radio.config(rate=self._rate)
+                    except Exception as exc:  # noqa: BLE001
+                        print("Moybyte espnow rate:", exc)
+                if self._m is None:
+                    import random
+                    ent = random.getrandbits(30) | 1
+                    if kernel:
+                        self._m = _mp.Match(None, self.name, self.board, ent)
+                    else:
+                        self._m = _mp.Match(_RadioIo(self), self.name, self.board, ent)
+                self._m.start(self.mac)
+                self.error = None
+                break
+            except Exception as exc:  # noqa: BLE001 -- no radio -> no link, not a dead console
+                self.error = str(exc)
+                if attempt == 0 and self._pause_idle_ble():
+                    continue
+                print("Moybyte espnow unavailable:", exc)
+                break
         return self.active
 
     def _cycle_radio(self):
@@ -943,6 +981,7 @@ class EspNowLink:
                 pass
         if self._m is not None:
             self._m.stop()
+        self._resume_idle_ble()
 
     def broadcast(self, payload):
         return self.active and self._m.broadcast(payload)

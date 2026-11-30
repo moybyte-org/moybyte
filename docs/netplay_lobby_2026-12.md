@@ -500,6 +500,6 @@ consoles): the lockstep session has two slots.
    launch); choosing **Single Player** plays solo with the radio off, and
    choosing **Multiplayer** calls `moybyte.lobby()` to open the fullscreen OS
    Multiplayer Lobby (`This console` Same Screen + `Nearby consoles` Host/Join,
-   leading to fullscreen Host/Guest/Match Ended pages). `PauseMenu → Multiplayer`
-   opens the same fullscreen screen as a fallback for carts without their own
-   title menu.
+   leading to fullscreen Host/Guest/Match Ended pages). Match `PauseMenu` keeps
+   only match actions (no `Options` row — the bar's control center already holds
+   volume/Wi-Fi).

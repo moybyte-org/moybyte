@@ -182,23 +182,31 @@ def test_direct_launch_never_arms_radio_and_lobby_arms_only_when_opened(tmp_path
     ws.pause.close()
     ws.spine.exit_to_caller()
 
-    # Launching a 2P game directly never arms radio; Pause offers Multiplayer.
+    # Launching a 2P game directly never arms radio; Pause stays compact (no Multiplayer row).
     ws.open(mp)
     assert ws.play_sheet.open is False
     assert ws.screen == "desktop"
     assert ws.ns["P"] == 1
     assert link.started == 0 and link.offered == []
 
-    # Opening Multiplayer from Pause opens the fullscreen OS Multiplayer screen and arms radio.
     ws.pause.show()
-    assert "Multiplayer" in ws.pause.rows
-    ws.pause.choose(ws.pause.rows.index("Multiplayer"))
+    assert "Multiplayer" not in ws.pause.rows
+    ws.pause.close()
+
+    # Opening the fullscreen OS Multiplayer Lobby arms radio; backing out drops it.
+    assert ws.play_sheet.open_lobby() is True
     assert ws.play_sheet.open is True and ws.play_sheet.card == "multiplayer"
     assert link.started == 1
-
-    # Backing out drops the radio and resumes the game.
     ws.play_sheet.cancel()
     assert ws.play_sheet.open is False
+
+    # If the radio fails to start (e.g. ESP_ERR_NO_MEM 257), never pretend to scan.
+    link.error = "257"
+    link.active = False
+    ws.play_sheet.open_lobby()
+    assert any(r["id"] == "nb_off" and "Radio couldn't start" in r["label"]
+               for r in ws.play_sheet.rows)
+    ws.play_sheet.cancel()
 
 
 def test_same_screen_runs_two_players_with_chooser_as_p0_and_clears_on_exit(tmp_path):

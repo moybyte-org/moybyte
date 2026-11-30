@@ -128,13 +128,12 @@ class PauseMenu:
 
     ITEMS = ("Resume", "Restart", "Options", "Quit")
     ICONS = ("play", "rotate", "settings", "close")
-    MULTIPLAYER = "Multiplayer"
     RESTART_MATCH = "Restart Match"
     BACK_LOBBY = "Back to Lobby"
-    HOST_MATCH_ITEMS = ("Resume", RESTART_MATCH, BACK_LOBBY, "Options", "Quit")
-    HOST_MATCH_ICONS = ("play", "rotate", "wifi", "settings", "close")
-    GUEST_MATCH_ITEMS = ("Resume", BACK_LOBBY, "Options", "Quit")
-    GUEST_MATCH_ICONS = ("play", "wifi", "settings", "close")
+    HOST_MATCH_ITEMS = ("Resume", RESTART_MATCH, BACK_LOBBY, "Quit")
+    HOST_MATCH_ICONS = ("play", "rotate", "wifi", "close")
+    GUEST_MATCH_ITEMS = ("Resume", BACK_LOBBY, "Quit")
+    GUEST_MATCH_ICONS = ("play", "wifi", "close")
     MINIMISE = "Minimise"
     HAND_ITEMS = ("Resume", MINIMISE, "Restart", "Options", "Quit")
     HAND_ICONS = ("play", "minimize", "rotate", "settings", "close")
@@ -201,17 +200,11 @@ class PauseMenu:
             return
         offers = getattr(ws.wm, "offers_window", None)
         if offers is not None and offers():
-            rows, icons = self.DESK_ITEMS, self.DESK_ICONS
+            self.rows, self.icons = self.DESK_ITEMS, self.DESK_ICONS
         elif ws.procs.handheld() and ws.procs._detachable():
-            rows, icons = self.HAND_ITEMS, self.HAND_ICONS
+            self.rows, self.icons = self.HAND_ITEMS, self.HAND_ICONS
         else:
-            rows, icons = self.ITEMS, self.ICONS
-        ps = getattr(ws, "play_sheet", None)
-        if (ps is not None and ws.cart is not None and ps.needs_sheet(ws.cart)
-                and not getattr(ws, "same_screen_armed", False)):
-            rows = (rows[0], self.MULTIPLAYER) + rows[1:]
-            icons = (icons[0], "wifi") + icons[1:]
-        self.rows, self.icons = rows, icons
+            self.rows, self.icons = self.ITEMS, self.ICONS
         self._open()
 
     def stop(self):
@@ -422,10 +415,6 @@ class PauseMenu:
             return
         if row == "Resume":
             self.close()
-            return
-        if row == self.MULTIPLAYER:
-            self._shut()
-            ws.play_sheet.open_lobby()
             return
         if row == self.WINDOW:
             self.close()

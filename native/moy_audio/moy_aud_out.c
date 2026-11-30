@@ -123,6 +123,7 @@ static i2s_chan_handle_t s_tx;
 static i2s_chan_handle_t s_rx;
 static SemaphoreHandle_t s_rx_lock;
 static volatile int s_rx_on;
+static volatile int s_rx_want;
 #endif
 static TaskHandle_t s_task;
 static SemaphoreHandle_t s_mutex;
@@ -211,10 +212,18 @@ static int chan_open(int desc, int frames) {
     cc.dma_frame_num = frames;
     cc.auto_clear = true;       // silence, not stale DMA, on an under-run
 #ifdef AUD_DUPLEX
-    if (i2s_new_channel(&cc, &s_tx, &s_rx) != ESP_OK) {
-        s_tx = NULL;
+    if (s_rx_want) {
+        if (i2s_new_channel(&cc, &s_tx, &s_rx) != ESP_OK) {
+            s_tx = NULL;
+            s_rx = NULL;
+            return -1;
+        }
+    } else {
         s_rx = NULL;
-        return -1;
+        if (i2s_new_channel(&cc, &s_tx, NULL) != ESP_OK) {
+            s_tx = NULL;
+            return -1;
+        }
     }
 #else
     if (i2s_new_channel(&cc, &s_tx, NULL) != ESP_OK) {
@@ -260,28 +269,33 @@ static int chan_open(int desc, int frames) {
         i2s_del_channel(s_tx);
         s_tx = NULL;
 #ifdef AUD_DUPLEX
-        i2s_del_channel(s_rx);
-        s_rx = NULL;
+        if (s_rx != NULL) {
+            i2s_del_channel(s_rx);
+            s_rx = NULL;
+        }
 #endif
         return -1;
     }
 #ifdef AUD_DUPLEX
-    // The receive half on the same clocks, both slots: the ES7210's MIC1 and
-    // MIC2.
-    i2s_std_config_t rc = sc;
-    rc.slot_cfg = (i2s_std_slot_config_t)I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
-        I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
-    rc.gpio_cfg.dout = I2S_GPIO_UNUSED;
-    rc.gpio_cfg.din = (gpio_num_t)MOY_HW_MIC_DIN;
-    if (i2s_channel_init_std_mode(s_rx, &rc) != ESP_OK) {
-        i2s_del_channel(s_rx);
-        s_rx = NULL;
-    } else {
+    if (s_rx != NULL) {
+        // The receive half on the same clocks, both slots: the ES7210's MIC1 and
+        // MIC2. Opened only while a mic consumer holds it so idle playback
+        // never pins a 12 KB stereo RX DMA ring in internal SRAM.
+        i2s_std_config_t rc = sc;
+        rc.slot_cfg = (i2s_std_slot_config_t)I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+            I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+        rc.gpio_cfg.dout = I2S_GPIO_UNUSED;
+        rc.gpio_cfg.din = (gpio_num_t)MOY_HW_MIC_DIN;
+        if (i2s_channel_init_std_mode(s_rx, &rc) != ESP_OK) {
+            i2s_del_channel(s_rx);
+            s_rx = NULL;
+        } else {
 #if MOY_AUDIO_MCLK_WHOLE
-        chan_whole();           // the receive half's set-up wrote the shared divider again
+            chan_whole();           // the receive half's set-up wrote the shared divider again
 #endif
-        if (s_rx_on) {
-            i2s_channel_enable(s_rx);
+            if (i2s_channel_enable(s_rx) == ESP_OK) {
+                s_rx_on = 1;
+            }
         }
     }
 #endif
@@ -294,6 +308,7 @@ static void rx_drop(void) {
         if (s_rx_on) {
             i2s_channel_disable(s_rx);
         }
+        s_rx_on = 0;
         i2s_del_channel(s_rx);
         s_rx = NULL;
     }
@@ -329,16 +344,20 @@ int moy_aud_out_rx_enable(int on) {
     if (s_rx_lock == NULL) {
         return -1;
     }
-    xSemaphoreTake(s_rx_lock, portMAX_DELAY);
-    int rc = 0;
-    if (s_rx == NULL) {
-        rc = on ? -1 : 0;
-    } else if (on && !s_rx_on) {
-        rc = i2s_channel_enable(s_rx) == ESP_OK ? 0 : -1;
-    } else if (!on && s_rx_on) {
-        i2s_channel_disable(s_rx);
+    int want = on ? 1 : 0;
+    s_rx_want = want;
+    // Wait briefly for the feeder task to swap between TX-only and full duplex.
+    for (int i = 0; i < 60 && s_running; i++) {
+        xSemaphoreTake(s_rx_lock, portMAX_DELAY);
+        int ok = want ? (s_rx != NULL && s_rx_on) : (s_rx == NULL && !s_rx_on);
+        xSemaphoreGive(s_rx_lock);
+        if (ok) {
+            return 0;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
     }
-    s_rx_on = on && rc == 0;
+    xSemaphoreTake(s_rx_lock, portMAX_DELAY);
+    int rc = want ? ((s_rx != NULL && s_rx_on) ? 0 : -1) : 0;
     xSemaphoreGive(s_rx_lock);
     return rc;
 #else
@@ -373,7 +392,11 @@ static void feeder(void *arg) {
     int16_t block[OUT_SAMPLES];     // on the task's stack: nothing static until a start
     uint32_t ovf_seen = s_ovf;
     while (s_running) {
+#ifdef AUD_DUPLEX
+        if (s_shallow_want != s_shallow || s_rx_want != (s_rx != NULL)) {
+#else
         if (s_shallow_want != s_shallow) {
+#endif
             chan_swap();
             if (!s_running) {
                 break;
