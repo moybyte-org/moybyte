@@ -306,6 +306,8 @@ class Home:
         ws = self.ws
         ws.frame_state.dirty = True             # screen change repaints (#44)
         ws.close_popover()
+        if ws.play_sheet.open:
+            ws.play_sheet.cancel()
         # The launcher root ends every return path: an app-to-app return that
         # outlived its journey here would drag an unrelated later exit into
         # Files. `_go_home_or_back` pops the slot BEFORE calling this.

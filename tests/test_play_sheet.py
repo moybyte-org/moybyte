@@ -450,3 +450,18 @@ def test_dev_channel_link_lobby_verbs_drive_a_match(tmp_path):
     dl.link(None, a, ["link", "leave"], "link leave")
     _step_both(clock, a, b)
     assert a.link.lobby_info() is None
+
+
+def test_go_home_cancels_open_play_sheet(tmp_path):
+    """Leaving a cart via go_home() while the fullscreen lobby is open must
+    tear down the lobby and drop its radio lease so it never lingers over
+    the launcher or the next cart opened."""
+    air, clock, a, _b = _two_linked_ws(tmp_path)
+    cart_a = next(c for c in a.carts.all if c["title"] == "Brick Siege")
+    a.open(cart_a)
+    a.play_sheet.open_lobby()
+    assert a.play_sheet.open is True
+    assert a.link.active is True
+    a.home.go_home()
+    assert a.play_sheet.open is False
+    assert a.link.active is False
