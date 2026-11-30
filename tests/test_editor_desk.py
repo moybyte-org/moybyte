@@ -1113,6 +1113,49 @@ def test_the_sounds_list_adds_a_sound_and_plays_one(desk):
     assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
 
 
+def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
+    """#8: Record in the Sounds list takes the microphone (the host's
+    stand-in), a take becomes a clip of the bank (SPEC.md 8.4) that sfx(n)
+    plays, the list draws it as a waveform, and the save writes its file."""
+    import os
+    from runtime.host import mic_sim
+    mic_sim.install(44100)
+    try:
+        ws, drv, d, me, snd = _sound(desk)
+        ws.mark_dirty()
+        drv.frame(DT)
+        bx, by, bw, bh = d.head(0).rect_of("record")
+        _click(drv, bx + bw // 2, by + bh // 2)
+        assert snd.asking() and snd.recorder is not None
+        _press_sound(drv, d, snd, "rec_go")
+        assert snd.recorder.on, snd.rec_error
+        for _ in range(8):
+            mic_sim.tone(440, 1470, 12000)
+            drv.frame(DT)
+        assert snd.recorder.levels and snd.s.rec_at > 0
+        _press_sound(drv, d, snd, "rec_go")         # stop
+        assert not snd.recorder.on and snd.rec_take
+        n = len(me.bank.sfx)
+        _press_sound(drv, d, snd, "rec_keep")
+    finally:
+        mic_sim.remove()
+    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
+    clip = me.bank.sfx[n]
+    assert clip.clip == "clip_00.pcm" and 0 < len(clip.pcm) <= 2 * 22050
+    assert not snd.asking() and snd.recorder is None
+    au = ws.run.audio
+    au.sfx(n)
+    assert au.is_active()
+    drv.frame(DT)
+    ws.saves.save_sounds()
+    path = ws.cart["path"]
+    with open(os.path.join(path, "clip_00.pcm"), "rb") as f:
+        assert f.read() == clip.pcm
+    import json
+    with open(os.path.join(path, "sounds.json")) as f:
+        assert json.load(f)["sfx"][n]["clip"] == "clip_00.pcm"
+
+
 def test_the_song_pane_edits_the_songs_slots_and_plays_it(desk):
     """Owner report 2026-10-31: the desk had no way to edit or play a song --
     its Song pane was a row of track numbers. It is the song

@@ -3067,6 +3067,7 @@ class Workstation:
         that home, on the tab and the card it was opened from -- unless a
         window the desk did not have then is open on it now (a playtest
         included), which keeps the kid on the desk (owner, 2026-10-20)."""
+        self.music_ui.release_mic()
         back, self._editor_from = self._editor_from, None
         wm = self.wm
         if back is None or not wm.desk_open():

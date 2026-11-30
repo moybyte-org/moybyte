@@ -898,7 +898,8 @@ Since #170 the model is PICO-8-parity:
   files a cart. `sfx(n)` plays it on one of the four channels like any other
   sound, so a music row and the Rules "sound" tile reach it with no new verb;
   `loop` repeats it, and `reverb`/`dampen` apply. A host that cannot play one,
-  or a missing file, is silence. The choices, and whose they are (#8,
+  or a missing file, is silence. The desk Editor's Sounds list records one
+  from the microphone where the console has one (`runtime/editors/clip_record.py`). The choices, and whose they are (#8,
   2026-12-01): that a recording travels inside its cart, with no consent rule,
   is the owner's; the rest is the implementer's — a clip is a bank entry
   rather than a pack or a verb, one fixed format with no header, 11,025 Hz

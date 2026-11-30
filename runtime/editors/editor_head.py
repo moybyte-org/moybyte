@@ -7,7 +7,8 @@ the words, the pane's icon naming it (`form`); the tools its
 content carries and the more menu of those that did not fit; the Game's
 auto-reload and Pause; the Code pane's file tabs, Find, Go to definition and its more
 menu; the Sound pane's play, speed, loop, rename and, where no Sounds list
-shows, its sounds menu; the Sounds list's new sound; and Grow.
+shows, its sounds menu; the Sounds list's Record (where there is a microphone) and new sound;
+and Grow.
 
 The page stands on the whole pane, the header its top row and the body's
 room left to the pane's own page under it (`below`), so a more menu hangs
@@ -27,7 +28,7 @@ s = ui.state(
     game=False, paused=False, playing=False, reloading=False,
     files=ui.model(key="k", k=""), file=ui.row_of("files"), finding=False,
     code_rows=ui.model(key="k", k="", icon="", label=""),
-    sound=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False,
+    sound=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False, recs=False,
     pop=ui.enum("none", "more", "code", init="none"),
     cell=32, pad=2, lead=20, below=0, more_w=160, code_w=200,
 )
@@ -53,7 +54,7 @@ def sync(vals):
         s.file = file
     s.finding = find
     s.sound, s.sounding, s.speed, s.looping, s.sounds_menu = sound
-    s.adds = new_sound
+    s.adds, s.recs = new_sound
     s.cell, s.pad, s.lead, s.below, s.more_w, s.code_w, code_rows = measures
     s.code_rows = [dict(k=op, icon=ic, label=label) for ic, label, op in code_rows]
 
@@ -115,6 +116,7 @@ ui.action("goto", "Go to definition", lambda: _act("code", "goto"))
 ui.action("code_more", "More", _code_more)
 ui.action("code_row", "Use", _code_row, takes="row")
 ui.action("new_sound", "New sound", lambda: _act("new_sound"))
+ui.action("record", "Record a sound", lambda: _act("record"))
 ui.action("sounds", "Sounds", lambda: _act("sound", "menu"))
 ui.action("rename", "Rename", lambda: _act("sound", "rename"))
 ui.action("loop", "Loop", lambda: _act("sound", "loop"))
@@ -150,6 +152,7 @@ def head_page():
             ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound")
             ui.button("play", icon="{sounding?pause:run}", kind="bar", alone=True, w="{cell}", marked="sounding",
                       shown="sound")
+            ui.button("record", icon="pulse", kind="bar", alone=True, w="{cell}", shown="recs")
             ui.button("new_sound", icon="new", kind="bar", alone=True, w="{cell}", shown="adds")
             with ui.rows("tools", dir="row"):
                 ui.button("tool", label="{.label}", icon="{.icon}", kind="bar", alone=True, w="{cell}",

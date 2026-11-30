@@ -17,6 +17,7 @@ desk's (`SoundPane.keys`)."""
 import uitree as ui
 import uitree_app
 from audio import SFX_NAME_MAX
+import clip_record
 
 # The brush's order (EDITOR_LAYOUT.md's pictures), as wave ids
 # (`audio.WAVE_*`): square, triangle, saw, pulse, organ, noise, phaser, tilted.
@@ -49,9 +50,11 @@ s = ui.state(
     waves=ui.model(key="k", k="", rgb=0),
     brush=ui.row_of("waves"),
     word="", oct="", span="", paged=False, roomy=False, tight=False, graph_h=0,
-    asking=ui.enum("none", "name", "menu", init="none"),
+    asking=ui.enum("none", "name", "menu", "rec", init="none"),
+    rec_hang="", rec_w=360, rec_said="",
     f_name="", name_at="", name_w=300, menu_at="", menu_w=220,
     sounds=ui.model(key="k", k="", label="", icon=""),
+    **clip_record.FIELDS
 )
 
 
@@ -93,7 +96,20 @@ def menu_open(arg):
     s.asking = "menu"
 
 
+def rec_open(arg):
+    """The recorder popover, from the host: (where it hangs, its width)."""
+    s.rec_hang, s.rec_w = arg
+    s.asking = "rec"
+
+
+def rec_sync(vals):
+    """The recorder's values (RecordHost.rec_vals) and what it says."""
+    (s.rec_on, s.rec_have, s.rec_at, s.rec_hearing), s.rec_said = vals
+
+
 def close():
+    if s.asking == "rec":
+        uitree_app.env().rec_close()
     s.asking = "none"
 
 
@@ -122,6 +138,10 @@ def _do(op):
 ui.hook("sync", sync, takes="arg")
 ui.hook("rename_open", rename_open, takes="arg")
 ui.hook("menu_open", menu_open, takes="arg")
+ui.hook("rec_open", rec_open, takes="arg")
+ui.hook("rec_sync", rec_sync, takes="arg")
+for _a in clip_record.ACTIONS:
+    ui.action(*_a)
 ui.hook("brushed", brushed)
 ui.hook("graph", graph, takes="pointer")
 ui.action("close", "Close", close)
@@ -133,6 +153,10 @@ ui.action("page_down", "Earlier steps", lambda: _do("page-"))
 ui.action("page_up", "Later steps", lambda: _do("page+"))
 for _i, _w, _op in OPS:
     ui.action(_op, _w, (lambda v: lambda: _do(v))(_op))
+
+
+def _draw_rec(cv, x, y, w, h):
+    uitree_app.env().draw_rec(cv, x, y, w, h)
 
 
 def _draw_graph(cv, x, y, w, h):
@@ -178,6 +202,9 @@ def sound_page():
         with ui.popover("sound_menu", at="{menu_at}", w="{menu_w}", close="close", shown="asking=menu"):
             with ui.rows("sounds"):
                 ui.link("pick", label="{.label}", icon="{.icon}")
+        with ui.popover("sound_rec", at="{rec_hang}", w="{rec_w}", close="close", shown="asking=rec"):
+            clip_record.place(ui, _draw_rec, cell=48)
+            ui.label("{rec_said}", tone="dim")
 
 
 DESK_PAGES = (sound_page,)
