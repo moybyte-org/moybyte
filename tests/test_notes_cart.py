@@ -608,6 +608,47 @@ def test_the_desk_shows_the_vault_beside_the_note(tmp_path):
     assert ws.run.player.face.host().box("story/open") is not None, "the vault stays"
 
 
+def _ink_runs(drv, x0, x1, y0, y1):
+    """The runs of rows y0..y1 of the glass holding a pixel off the ground
+    (the most common colour) between x0 and x1, top first: (first, last)."""
+    from collections import Counter
+    rgb, w = bytes(drv.rgb888()), drv.ws.glass_canvas.w
+    rows = [[rgb[(y * w + x) * 3:(y * w + x) * 3 + 3] for x in range(x0, x1)] for y in range(y0, y1)]
+    ground = Counter(p for row in rows for p in row).most_common(1)[0][0]
+    runs = []
+    for y, row in zip(range(y0, y1), rows):
+        if any(p != ground for p in row):
+            if runs and runs[-1][1] == y - 1:
+                runs[-1][1] = y
+            else:
+                runs.append([y, y])
+    return [tuple(r) for r in runs]
+
+
+def test_on_the_desk_an_empty_vaults_words_stand_level_with_pick_a_note(tmp_path):
+    """Issue #1: on the desk an empty vault's "No notes yet" stood a row
+    under the note pane's "Pick a note", under its New note link. The verb
+    is the empty's own control, under its words, so both empties are their
+    pane's first part: their discs stand on the same rows, and their
+    titles (other letters) to a pixel."""
+    ws = build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0)
+    ns, drv = _open(ws)
+    for n in list(ns["names"]):
+        moy_carts.delete_file("docs", n, ws.carts_root)
+    _act(ws, drv, "opened")
+    assert _s(ws)["view"] == "empty"
+    cx, cy, cw, ch = ws.wm.windows["desktop"].content_rect()
+    new = _box(ws, "new")
+    vault = _ink_runs(drv, cx + 16, cx + 260, cy, cy + ch * 2 // 3)
+    note = _ink_runs(drv, cx + cw - 400, cx + cw - 200, cy, cy + ch * 2 // 3)
+    assert len(vault) >= 2 and len(note) >= 2, (vault, note)
+    assert vault[0] == note[0], (vault, note)                    # the disc
+    assert abs(vault[1][0] - note[1][0]) <= 1, (vault, note)     # the title's caps, to a pixel
+    assert cy + new[1] > vault[1][1], "the verb stands under the words"
+    _tap(drv, new)
+    assert _s(ws)["asking"] == "new"
+
+
 def test_new_note_over_an_open_note_takes_the_keys_and_its_buttons_work(tmp_path):
     """Owner report 2026-10-31: New note tapped while a note was open left the
     keyboard on the note, so the name was typed into the note."""

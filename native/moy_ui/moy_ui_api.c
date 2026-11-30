@@ -3534,11 +3534,14 @@ void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t tex
             }
             return;
         }
+        // a one-line label centred down its row: a stacked one's (`rh`), or
+        // the box it is placed at (a placed row's cell, between its controls)
         moy_ui_box_t b = rb;
         b.x = m.x;
         b.w = m.w;
-        if (rh > h) {
-            b.y = (int16_t)(b.y + (rh - h) / 2);
+        int row = !stacked && p.lines <= 1 ? rb.h : rh;
+        if (row > h) {
+            b.y = (int16_t)(b.y + (row - h) / 2);
             b.h = (int16_t)h;
         }
         EACH_ROW(c, k, s, p.card ? rb : b, stacked, c->page) {
