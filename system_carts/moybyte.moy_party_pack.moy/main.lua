@@ -1142,12 +1142,6 @@ local function draw_hurdle()
   local lane_h = math.min(44, math.floor(172 / n))
   local top_y = 26
 
-  for y = top_y, top_y + n * lane_h - 4, 4 do
-    local alt = (math.floor(y / 4) % 2)
-    rect(TRACK_LEN + 8, y, 4, 4, alt == 0 and 7 or 0)
-    rect(TRACK_LEN + 12, y, 4, 4, alt == 0 and 0 or 7)
-  end
-
   for i = 1, #hurdle_runners do
     local r = hurdle_runners[i]
     local ly = top_y + (i - 1) * lane_h
@@ -1160,6 +1154,20 @@ local function draw_hurdle()
       rect(hx - 1, ground - 9, 3, 9, 7)
       rect(hx - 2, ground - 9, 5, 3, 8)
     end
+  end
+
+  -- Checkered finish line across all lanes
+  for y = top_y, top_y + n * lane_h - 4, 4 do
+    local alt = (math.floor(y / 4) % 2)
+    rect(TRACK_LEN + 8, y, 4, 4, alt == 0 and 7 or 0)
+    rect(TRACK_LEN + 12, y, 4, 4, alt == 0 and 0 or 7)
+  end
+
+  -- Draw runners on top of lanes and finish line
+  for i = 1, #hurdle_runners do
+    local r = hurdle_runners[i]
+    local ly = top_y + (i - 1) * lane_h
+    local ground = ly + lane_h - 6
     local ry = ground - 5 - math.floor(r.y * 0.45)
     local col = (r.stun > 0 and (math.floor(now_t * 16) % 2 == 0)) and 8 or r.p.color
     draw_moy(math.floor(r.x), ry, col, r.y > 2, false)

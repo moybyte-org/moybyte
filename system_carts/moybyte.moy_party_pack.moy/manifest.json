@@ -28,7 +28,8 @@
       "graphics",
       "input",
       "audio",
-      "multiplayer"
+      "multiplayer",
+      "prefs"
     ]
   }
 }
