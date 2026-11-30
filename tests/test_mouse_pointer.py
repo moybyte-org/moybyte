@@ -506,8 +506,9 @@ def test_the_desks_tiles_are_a_hand_and_its_ground_the_arrow(tmp_path):
 def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_path):
     """A hover marks only inside the icon column's rect: a mouse crossing the
     desk's ground paints no column and restores no desk (a whole-desk restore
-    under every motion held a moving mouse at a fraction of the frame rate),
-    and one that enters or leaves the column paints it."""
+    under every motion held a moving mouse at a fraction of the frame rate)
+    once a paint saw it hover, and one that enters or leaves the column
+    paints it. The arrow stays the arrow on the ground throughout."""
     from runtime import host_app
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
@@ -524,8 +525,13 @@ def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_p
             painted += ws.wm._desk_painted
         return desk._fed - fed, painted
 
-    sweep([(w // 2, h // 2)] * 4)                  # every buffer holds the desk
+    # the first hover a paint has not seen paints the column once: that pass
+    # places the arrow over its table's ground
+    assert sweep([(w // 2, h // 2)] * 4)[0] >= 1
+    assert ws.pointer_shape() is None
+    sweep([(w // 2 - 9 * i, h // 2) for i in range(1, 4)])   # every buffer takes it
     assert sweep([(w // 2 + 9 * i, h // 2) for i in range(1, 9)]) == (0, 0)
+    assert ws.pointer_shape() is None
     assert sweep([(54, 154)])[0] >= 1              # onto a tile: its mark shows
     assert sweep([(w // 2, h // 2)])[0] >= 1       # off the column: the mark goes
     for _ in range(30):                            # the mark's fade settles

@@ -113,6 +113,8 @@ class _BackdropLayer(Layer):
         self._fed = 0
         self._fed_drawn = 0           # the `_fed` the cache's column was painted at
         self._near = False            # the pointer was over the column's rect when seen last
+        self._hover_drawn = False     # the column's last paint saw a mouse's hover
+        self._ground = False          # the pointer hovers the desk's ground, seen there
         self._mark = False            # the column could show its focus mark as it drew
         self._bar_owed = False        # the windows' chips moved since the cache's bar
         self._bar_stop = None         # the desk bar's stop the keys were on as it drew
@@ -672,6 +674,7 @@ class _BackdropLayer(Layer):
         was[3] = t[3]
         try:
             host.whole()
+            self._hover_drawn = host.over     # this pass places the pointer's shape
             host.begin(cv, th, rect, desk, False, self.wm.focus_key is not None)
             self._gcv = cv
             desk_ui.OPEN[0] = self._open_fn
@@ -731,7 +734,11 @@ class _BackdropLayer(Layer):
         """The desk's keys (no window holds them): the column page's, its
         tiles stepped and opened by its cards."""
         h = self._host
-        if h is not None and h.keys(i):
+        if h is None:
+            return True
+        if self._ground:
+            h.owed = False                # the move's, over the ground (handle_pointer)
+        if h.keys(i):
             self._fed += 1
             self.ws.mark_dirty()
         return True
@@ -744,13 +751,16 @@ class _BackdropLayer(Layer):
         if h is None:
             return True
         # A hover marks only inside the column's rect: a mouse that crosses
-        # the desk's ground, there and before, owes the column no paint (and
-        # the desk no whole restore under it).
+        # the desk's ground, there and before, owes the column no paint once
+        # a paint saw it hover (which placed the arrow over its table's
+        # ground), nor the desk a restore under it, nor the frame after that
+        # paint its pass owes for the move (`handle_input`).
         r = self._column_rect()
         near = r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]
         down = self.ws.pointer.down
-        if h.point(px, py, click, down) and (click or down or near or self._near):
+        self._ground = not (click or down or near or self._near) and self._hover_drawn
+        self._near = near
+        if h.point(px, py, click, down) and not self._ground:
             self._fed += 1
             self.ws.mark_dirty()
-        self._near = near
         return True
