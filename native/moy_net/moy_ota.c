@@ -1,6 +1,7 @@
 // The updater and its client (moy_ota.h). Pure C over the platform's
 // connection and slot (moy_net_port.c): no board test in this file.
 
+#include "moy_cold.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>

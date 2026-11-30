@@ -38,7 +38,10 @@ Who runs where, and what each may touch. The platform layer every module
 builds on is three headers: `moy_platform.h` (what a build is for, the
 monotonic clock, the mutex), `moy_kmem.h` (every allocation, its placement in
 its flags) and `moy_tasks.h` (every task the native tier starts, one table);
-`tests/test_native_platform.py` holds our C to them.
+`tests/test_native_platform.py` holds our C to them. A fourth sets a level:
+`moy_cold.h`, the first include of a unit that waits on a card, a flash or a
+network (native/moy_store's and native/moy_net's), builds it at -Os on a
+board, where the images build -O2 (`tests/test_native_cold.py` holds the set).
 
 **The tasks** are `moy_tasks.h`'s table, plus MicroPython's `mp_task` (the
 VM: `moy_kernel.c` starts it on the core the port names, core 1 on the

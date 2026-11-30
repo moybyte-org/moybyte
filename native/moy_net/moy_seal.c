@@ -1,5 +1,6 @@
 // moy_seal: moy_seal.h is the authority (the protocol, its labels and nonces).
 
+#include "moy_cold.h"
 #include "moy_platform.h"        // first: a host's getentropy is POSIX's
 #include "moy_kmem.h"
 

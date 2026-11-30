@@ -8,6 +8,8 @@
 // The pure halves (moy_http.c, moy_webhost.c) call these and never test a
 // platform themselves.
 
+#include "moy_cold.h"
+
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
 #define MOY_NET_POSIX 1
 #ifndef _DEFAULT_SOURCE

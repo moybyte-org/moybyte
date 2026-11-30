@@ -11,6 +11,7 @@
 //   count(owner) -> n   source() -> src   run()   present()   reset()
 //   QUEUED RUNNING DONE FAILED STREAM, CAP_MAX, ETLS, ECERT
 
+#include "moy_cold.h"
 #include "py/runtime.h"
 
 #include "moy_fetch.h"

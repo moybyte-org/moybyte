@@ -1,5 +1,6 @@
 // A cart as it travels (moy_pack.h has the contract).
 
+#include "moy_cold.h"
 #include <string.h>
 
 #include "moy_arena.h"

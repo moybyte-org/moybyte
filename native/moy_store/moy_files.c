@@ -1,5 +1,6 @@
 // A compiled cart's written files (moy_files.h has the rules).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

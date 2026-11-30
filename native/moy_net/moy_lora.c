@@ -1,5 +1,6 @@
 // moy_lora: the `lora` device API's driver (moy_lora.h).
 
+#include "moy_cold.h"
 #include "moy_tasks.h"
 
 #include "moy_platform.h"

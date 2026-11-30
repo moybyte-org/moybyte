@@ -1,6 +1,7 @@
 // The seed (moy_seed.h has the contract; runtime/carts/moy_seed.py's seed_builtins
 // documents its rules).
 
+#include "moy_cold.h"
 #include <stdio.h>
 #include <string.h>
 

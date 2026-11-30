@@ -17,6 +17,7 @@
 // The cache is the T-Deck's (dev 638661e), in C under every board's card:
 // moy_cache.h, with its zero runs over the mounted volume's clusters.
 
+#include "moy_cold.h"
 #include "moy_kmem.h"
 
 #include <stdlib.h>

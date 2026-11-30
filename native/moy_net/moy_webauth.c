@@ -46,6 +46,7 @@
 // A PAKE counts as a wrong password from its start, and its confirm clears
 // it, so a run left unconfirmed spends a guess.
 
+#include "moy_cold.h"
 #include "moy_tasks.h"
 
 #include "moy_platform.h"

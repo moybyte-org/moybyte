@@ -1,5 +1,6 @@
 // The user-files layer (moy_ufiles.h has the contract).
 
+#include "moy_cold.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

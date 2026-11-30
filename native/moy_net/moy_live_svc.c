@@ -22,6 +22,7 @@
 // apps' prefs rows cross too ('P', moy_svc_prefs.c), each pass ahead of the
 // messages, where the image runs the services.
 
+#include "moy_cold.h"
 #include "moy_link.h"            // the board's MOY_NET_LIVE and MOY_NET_LINK
 #include "moy_live.h"
 

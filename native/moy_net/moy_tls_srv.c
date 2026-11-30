@@ -24,6 +24,7 @@
 // exception for it survives a reboot. It is made, read and written on the
 // webhost's task, which owns the store; the door's task never touches a file.
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 #include "moy_kmem.h"
 #include "moy_net.h"

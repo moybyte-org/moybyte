@@ -23,6 +23,7 @@
 // it is forgotten whole: the board then sends every row again, the page
 // takes its rows as agreed again.
 
+#include "moy_cold.h"
 #include "moy_platform.h"       // first: the clock, under the port's -std=c99 too
 
 #include "moy_link.h"           // the board's MOY_NET_LIVE

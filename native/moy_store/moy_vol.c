@@ -1,5 +1,6 @@
 // The volume seam's three backends (moy_vol.h has the contract).
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 
 #include <stdbool.h>

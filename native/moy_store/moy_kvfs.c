@@ -23,6 +23,7 @@
 // through VfsLfs2 (tests/test_store_on_vfs.py). An image with no littlefs, or
 // neither medium (the browser's), compiles this file to nothing.
 
+#include "moy_cold.h"
 #include "py/mpconfig.h"
 #if MICROPY_VFS_LFS2
 #if defined(__has_include) && __has_include("esp_partition.h")

@@ -1,5 +1,6 @@
 // The moyimg-v1 decoder (moy_img.h has the contract).
 
+#include "moy_cold.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>

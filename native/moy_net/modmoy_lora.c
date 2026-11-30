@@ -14,6 +14,7 @@
 //   sim(on)   sim_sent() -> (bytes, freq, sf, bw, sync, iq, preamble) | None
 //   sim_air(buf, freq, sf, bw, sync, rssi, snr) -> bool   reset()
 
+#include "moy_cold.h"
 #include "moy_platform.h"
 
 #include "py/runtime.h"
