@@ -299,6 +299,7 @@ class _PlayerWindowLayer(Layer):
 
     def draw(self, dt):
         wm = self.wm
+        wm._dock_quiet()
         if wm.ws.procs.list:
             # The running set's games under the front, bottom to top: each
             # window its last frame owes (none overlaps another here).

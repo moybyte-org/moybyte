@@ -240,12 +240,25 @@ def test_typing_beside_a_docked_playtest_draws_the_code_pane_alone(tmp_path, buf
     a = p.a
     assert a.editor_app.playing() and a.wm.windows["desktop"].docked is not None
     assert a.wm.input_kind() == "menu"
+    root = a.wm.root_canvas
+    host = a.wm.windows["menu"]
+    stamps = []
+    blit = root.blit_strip
+
+    def counted(src, x, y, *rest):
+        stamps.append(src is host.buf)
+        return blit(src, x, y, *rest)
+
+    root.blit_strip = counted
     del p.own[:]
     for ch in "score":
         p.key(ord(ch))
     p.key(mi.KEY_DOWN, 3)
     assert "score" in a.editor.text()
     assert sum(p.own) >= len(p.own) // 2, p.own
+    # the Editor, focused under the game docked in it, draws on the glass
+    # itself: no frame copies its whole window (`WindowPaint._dock_host`)
+    assert sum(stamps) <= 1, stamps
 
 
 @pytest.mark.parametrize("bufs", (1, 2))

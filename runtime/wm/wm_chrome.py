@@ -478,7 +478,8 @@ class WindowChrome:
         """The windows above z-slot `i` cast their shadows and outline
         fringes over what window `i` has just painted -- its whole frame when
         its chrome drew this frame, else its content rect, and of that only
-        rect `within` where given -- bottom to top. Window `i` painted those
+        rect `within` where given -- bottom to top; a full-screen window and
+        one docked in a slot (`dock`, part of its host) cast none. Window `i` painted those
         pixels afresh, so each blend lands once; what it left alone keeps the
         casts it took when it was painted."""
         order = self.z_order
@@ -511,7 +512,8 @@ class WindowChrome:
             for j in range(i + 1, n):
                 k = order[j]
                 up = self.windows.get(k)
-                if up is None or up.minimized or up.saved is not None:
+                if (up is None or up.minimized or up.saved is not None
+                        or up.docked is not None):
                     continue
                 rect = self._shown_rect(up)
                 ex = self._pad_extent(up, rect[0], rect[1], rect[2], rect[3])

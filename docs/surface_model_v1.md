@@ -790,8 +790,9 @@ frame paints holds the page but for the changes of all but the oldest, and:
   for is seeded by stamping the window buffer into it, when that buffer's
   own lag is known. A content that speaks the protocol renders straight
   into the root on every frame that changes its page (a key's, a press's,
-  not only a gesture's) where the chrome is quiet, its window on top and
-  the ring vouches for that buffer; a full-screen row over it is painted
+  not only a gesture's) where the chrome is quiet, its window on top (a
+  window docked in its slot, the desk Editor's playtest, counts as part of
+  it: `WindowPaint._dock_host`) and the ring vouches for that buffer; a full-screen row over it is painted
   again only where the lag or the draw reached the row;
 - **the window buffer direct render left behind keeps the content's
   changes as its lag**, which the first frame after the release repaints
