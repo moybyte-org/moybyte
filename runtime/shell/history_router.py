@@ -553,7 +553,8 @@ class HistoryRouter:
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
         # the "Code Wizard" achievement toast. A failed store write still
         # surfaces via cart_error, as it must.
-        ws.run.project.commit_code(src, quiet=True)   # persists + journals; clears ed.dirty
+        if ws.run.project.commit_code(src, quiet=True):   # persists + journals; clears ed.dirty
+            ws.editor_app.code_committed()
 
     def _autosave_tab(self):
         """The idle commit for a tab that is not code: hand it to the Editor's own
@@ -592,8 +593,8 @@ class HistoryRouter:
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
-        if not self.ws.wm.top_is("menu"):
-            return                        # the Editor is no longer the surface
+        if self.ws.wm.input_kind() != "menu":
+            return                        # the Editor no longer holds the keys
         doc = self._theme()
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses

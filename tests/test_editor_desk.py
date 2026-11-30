@@ -1610,6 +1610,102 @@ def _play(drv):
         drv.frame(DT)
 
 
+def _beside_the_game(ws, drv):
+    """Code with its playtest docked beside it, the keys on the Code pane."""
+    _tap(drv, ord("2"), 1)                       # Code: the Code pane focused
+    _play(drv)
+    assert ws.editor_app.playing() and ws.wm.input_kind() == "desktop"
+    d = ws.editor_desk
+    ws.wm.move_focus("menu")
+    for n, pane, _r in d._shown_panes():
+        if "code" in pane:
+            d.focus_pane(n)
+    drv.frame(DT)
+    assert ws.wm.input_kind() == "menu"
+    for n, pane, _r in d._shown_panes():
+        if "game" in pane:
+            return d.head(n)
+    raise AssertionError("no Game pane")
+
+
+def _starts(ws):
+    n = [0]
+    start = ws.start
+
+    def counted(*a, **k):
+        n[0] += 1
+        return start(*a, **k)
+    ws.start = counted
+    return n
+
+
+def _typed_and_idle(ws, drv, text):
+    from runtime.ticks import _ticks_ms
+    for ch in text:
+        _tap(drv, ord(ch))
+    assert ws.history.edit_ms is not None         # the typing armed the idle commit
+    ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
+    for _ in range(3):
+        drv.frame(DT)
+
+
+def test_auto_reload_runs_the_playtest_again_on_a_commit_and_keeps_the_keys(desk):
+    """The Game pane's auto-reload: the idle commit beside the playtest
+    runs it again from its start on the code just committed, and the keys
+    stay in the Editor; it is kept on the board for every project."""
+    ws, drv = desk
+    head = _beside_the_game(ws, drv)
+    d = ws.editor_desk
+    assert not d.reloads
+    d.head_act(head, "reload")
+    drv.frame(DT)
+    assert d.reloads and ws.system.get("editor_reload") is True
+    assert head._page() is not None
+    starts = _starts(ws)
+    ws.editor.goto_row(0, 0)
+    _typed_and_idle(ws, drv, "# hi\r")
+    assert not ws.editor.dirty                    # committed beside the game
+    assert "# hi" in ws.cart["src"]
+    assert starts[0] == 1                         # ...and the playtest ran again
+    assert ws.editor_app.playing() and ws.wm.windows["desktop"].docked is not None
+    assert ws.wm.input_kind() == "menu"
+    was = ws.editor.text().count("x")
+    _tap(drv, ord("x"))
+    assert ws.editor.text().count("x") == was + 1  # the keys still type there
+    d.head_act(head, "reload")
+    assert not d.reloads and ws.system.get("editor_reload") is False
+
+
+def test_a_commit_beside_the_playtest_with_auto_reload_off_leaves_it_running(desk):
+    """With auto-reload off the idle commit still lands while the Editor
+    holds the keys beside the playtest, and the game runs on."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    assert not ws.editor_desk.reloads
+    starts = _starts(ws)
+    ws.editor.goto_row(0, 0)
+    _typed_and_idle(ws, drv, "# hi\r")
+    assert not ws.editor.dirty and "# hi" in ws.cart["src"]
+    assert starts[0] == 0
+    assert ws.editor_app.playing() and ws.wm.input_kind() == "menu"
+
+
+def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
+    """The idle commit is the Editor's while it holds the keys: a game
+    beside it that has them leaves the edit waiting."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    ws.editor.goto_row(0, 0)
+    for ch in "# hi\r":
+        _tap(drv, ord(ch))
+    assert ws.editor.dirty
+    from runtime.ticks import _ticks_ms
+    ws.wm.move_focus("desktop")
+    ws.history.edit_ms = _ticks_ms() - ws.history.edit_debounce_ms - 1
+    drv.frame(DT)
+    assert ws.editor.dirty
+
+
 def test_the_playtest_runs_on_its_own_map_and_scenes(desk):
     ws, drv = desk
     _tap(drv, ord("4"), 1)                       # World: the Scene beside the Run slot
@@ -2118,3 +2214,4 @@ def test_the_code_panes_more_menu_duplicates_the_line(desk):
     n, first = len(ed.lines), ed.lines[0]
     ws.code_layer._run_tool(op, ed)
     assert len(ed.lines) == n + 1 and ed.lines[:2] == [first, first]
+

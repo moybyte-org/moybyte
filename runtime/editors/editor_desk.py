@@ -179,6 +179,8 @@ class EditorDesk(Layer):
         self._picked = 0                # the sprite picked with no Sprite pane built
         self._was_playing = False
         self.paused = False             # the Run slot's pause: the run held, its still shown
+        # the Game pane's auto-reload: a code commit runs the playtest again
+        self.reloads = bool(ws.system.get("editor_reload", False))
         self._back_tab = {}             # a pane's tab before Play took it to Game
         self._fresh = 0                 # this frame's key event, where it is new
         self._tools_x = {}              # pane index -> its header tools' left edge
@@ -1261,7 +1263,7 @@ class EditorDesk(Layer):
         c = self.tab_of(pane)
         cell = 32 * u
         fs = ws.look.effective_font_scale()
-        fixed = (cell * (1 + (c == "game")) + 4 * u
+        fixed = (cell * (1 + 2 * (c == "game")) + 4 * u
                  + (7 * cell if c == "music" else cell if c == "sounds" else 0))
         short = len(pane) > 1 and self._tabs_w(pane, -1, u) > w - fixed - 8 * u
         tools, folded = self._head_fit(pane, c, x, w, u, short)
@@ -1311,7 +1313,8 @@ class EditorDesk(Layer):
         return (kind, form, icon, title, status, tabs, tab, shorts,
                 tuple((ic, _word(wd, keys), op, self._tool_on(op)) for ic, wd, op in reversed(tools)),
                 tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
-                (c == "game", self.paused, ws.editor_app.playing()), files, file, find, snd,
+                (c == "game", self.paused, ws.editor_app.playing(), self.reloads), files, file,
+                find, snd,
                 c == "sounds" and self.key == "sound",
                 (cell, 1, lead, max(1, h - self._head_h(u)), min(w - 16 * u, 160 * u * fs),
                  min(w - 16 * u, 200 * u * fs), self._code_rows[1]))
@@ -1336,6 +1339,8 @@ class EditorDesk(Layer):
             self._head_tool(args[0])
         elif verb == "pause":
             self.pause(not self.paused)
+        elif verb == "reload":
+            self.reload(not self.reloads)
         elif verb == "file":
             if args[0] and args[0] != ws.text.code_file_name():
                 ws.text.open_code_file(args[0])
@@ -1401,10 +1406,17 @@ class EditorDesk(Layer):
         else:
             self.ws.defer(self.ws.text.leave_menu)
 
-    def pause(self, on):
+    def reload(self, on):
+        """The Game pane's auto-reload on or off, kept on the board for
+        every project (`EditorApp.code_committed`)."""
+        self.reloads = bool(on)
+        self.ws.system.set("editor_reload", self.reloads)
+
+    def pause(self, on, keys=True):
         """The Run slot's pause: the playtest's window hides with its run
         held (`WindowedWM.dock`) and the slot shows its last frame, dimmed
-        under Play; off, the run goes on where it stood and takes the keys."""
+        under Play; off, the run goes on where it stood and takes the keys
+        (`keys` False: they stay where they are)."""
         ws = self.ws
         on = bool(on) and ws.editor_app.playing()
         if on == self.paused:
@@ -1418,7 +1430,7 @@ class EditorDesk(Layer):
             if win is not None:
                 win.held = False            # the restore lands on the run, not its menu
             ws.run.player.pace.resume()
-            if "desktop" in ws.wm.windows:
+            if keys and "desktop" in ws.wm.windows:
                 ws.wm.move_focus("desktop")
         ws.mark_dirty()
 

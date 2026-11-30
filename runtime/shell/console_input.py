@@ -151,7 +151,8 @@ class InputRouter:
                     # it pressed was a popover's change the WM paints alone
                     # (`popover_touch`) -- a bar widget opening its popover.
                     ws._press_owed = True
-        # Undo journal (Stage 7): activity in an EDITOR TAB (re)arms the idle
+        # Undo journal (Stage 7): activity in an EDITOR TAB that holds the keys
+        # (a playtest beside it or not) (re)arms the idle
         # autosave-commit debounce -- frame() fires the durable commit once the kid
         # stops for _edit_debounce_ms, so the store write lands in a gap. Marked
         # here (before routing) so it tracks the last keystroke regardless of who
@@ -161,7 +162,7 @@ class InputRouter:
         # mid-stroke.
         if ((i.last_key or pressed)
                 and (ws.editor_app.tab in COMMIT_TABS or ws.editor_app.tab in THEME_TABS)
-                and ws.wm.top_is("menu")):
+                and ws.wm.input_kind() == "menu"):
             ws.history.edit_ms = _ticks_ms()
         # Ctrl+Z and Ctrl+Y are the bar's UNDO and REDO on every Editor tab:
         # its own steps, then the journal's (`history_router`).
@@ -341,7 +342,7 @@ class InputRouter:
         ws.history.pointer_down = p.down
         if (click or p.down) and (ws.editor_app.tab in COMMIT_TABS
                                   or ws.editor_app.tab in THEME_TABS) \
-                and ws.wm.top_is("menu"):
+                and ws.wm.input_kind() == "menu":
             ws.history.edit_ms = _ticks_ms()
         # THE APP BAR CONTRACT, input half (docs/app_api_v1.md): a tap in a
         # REGISTERED app's bar band belongs to the bar, and the router routes it

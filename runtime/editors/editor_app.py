@@ -498,14 +498,16 @@ class EditorApp:
 
     # -- PLAY: commit the tab, then run the cart (spec Section 2/Section 6) ---------
 
-    def leave(self, restart=False):
+    def leave(self, restart=False, keys=True):
         """PLAY (spec Section 6): leave the current tab by RUNNING the cart. Commits/
         applies the tab's freshest edit, (re)starts the cart, and hands it to the
         Player -- recording SELF (the Editor) as the run caller (Stage 3b), so the
         cart's exit (the pause menu's Quit, quit()) returns to the
         Editor on THIS tab (spec Section 2's launch-and-return), not to the home root.
         This is the deliberate navigation-semantics change: today's implicit run-on-
-        close returned to the launcher; PLAY returns to the Editor."""
+        close returned to the launcher; PLAY returns to the Editor. `keys`
+        False: a playtest already running beside the Editor runs again with
+        the keys left where they are (`reload`)."""
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
@@ -565,7 +567,7 @@ class EditorApp:
         if self.restart_owed:
             self.restart_owed = False
             self.zone_gen += 1
-        ws.spine.play(self)     # PLAY: run the cart, caller = the Editor (Stage 3b)
+        ws.spine.play(self, keys)   # PLAY: run the cart, caller = the Editor (Stage 3b)
 
     def _offers(self, tab):
         """Whether the open cart has `tab`: the one rule for what the Editor
@@ -809,6 +811,25 @@ class EditorApp:
         if desk is not None and desk.paused:
             desk.pause(False)
         self.leave(restart=True)
+
+    def code_committed(self):
+        """A code commit that passed the compile check (the idle autosave):
+        with the Run slot's auto-reload on, the playtest beside the Editor
+        runs again on it (`reload`)."""
+        desk = self._desk()
+        if desk is not None and desk.reloads and self.playing():
+            self.ws.defer(self.reload)
+
+    def reload(self):
+        """Auto-reload: the playtest runs again from its start on the code
+        just committed, a paused Run slot going on with it, and the keys
+        stay in the Editor."""
+        if not self.playing():
+            return
+        desk = self.ws.built_editor_desk
+        if desk is not None and desk.paused:
+            desk.pause(False, keys=False)
+        self.leave(restart=True, keys=False)
 
     def _tab_is_clean(self, tab):
         """True when `tab` PROVABLY has nothing to persist, so save_tab can
