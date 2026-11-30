@@ -380,11 +380,22 @@ def build_set(quiet=False):
     return files
 
 
+def _common_tail(texts):
+    """The longest ending every text in `texts` shares: the licence body the
+    families' OFL texts repeat after their own copyright lines."""
+    n = 0
+    shortest = min(len(t) for t in texts)
+    while n < shortest and len({t[len(t) - 1 - n] for t in texts}) == 1:
+        n += 1
+    return texts[0][len(texts[0]) - n:]
+
+
 def render_module(tier):
     """A freezable fonts_data.py: the faces of tier `tier` (or of each tier a
     tuple names, for an image that lays out on more than one class) and their
     licences as bytes literals, which a frozen module keeps in flash, and its
-    icon sets' files."""
+    icon sets' files. A family's licence is its LICENCES head and the
+    LICENCE_TAIL every family's shares (the OFL's text, once)."""
     tiers = (tier,) if isinstance(tier, str) else tuple(tier)
     meta = json.load(open(os.path.join(OUT, "set.json")))
     names = sorted({n for t in tiers for n in meta["tiers"][t]})
@@ -396,9 +407,12 @@ def render_module(tier):
     for n in names:
         out.append("    %r: %r," % (n, open(os.path.join(OUT, n + ".fnt"), "rb").read()))
     out.append("}")
+    texts = {f: open(os.path.join(OUT, f + ".txt"), "rb").read() for f in fams}
+    tail = _common_tail(list(texts.values())) if len(texts) > 1 else b""
+    out.append("LICENCE_TAIL = %r" % (tail,))
     out.append("LICENCES = {")
     for f in fams:
-        out.append("    %r: %r," % (f, open(os.path.join(OUT, f + ".txt"), "rb").read()))
+        out.append("    %r: %r," % (f, texts[f][:len(texts[f]) - len(tail)]))
     out.append("}")
     sys.path.insert(0, HERE)
     import make_icons
