@@ -928,7 +928,9 @@ class EditorDesk(Layer):
         card, header and body) -- and what
         it changed said (`changed`). True where it drew. The desk gives the
         engine what it draws outside the pane as a gen, and None where that
-        changes on its own this frame."""
+        changes on its own this frame: a Run slot that draws the live game
+        itself (`_slot_live`), or anything animating but the playtest docked
+        over that slot, which its own window draws."""
         ws = self.ws
         host = self._host
         b = self._box
@@ -937,14 +939,13 @@ class EditorDesk(Layer):
             return False
         cv = ws.sys_canvas
         look = ws.look
-        app = ws.editor_app
         ret = self._ret
         u = self._unit()
         c, tab, pane, r, _body, _n = own
         data = self._own_data(c)
         known = ret[0] != 0
         lag = ret[1:]
-        still = not (data is False or app.playing() or ws.animating(dt, False)
+        still = not (data is False or self._slot_live() or ws.animating(dt, False, False)
                      or self._loupe is not None
                      or (c == "paint" and ws.paint_layer._host.tap == 2
                          and ws.paint_layer._host.tap_armed())
@@ -952,7 +953,7 @@ class EditorDesk(Layer):
         key = (c, tab, self._acts, self.key, self._focus.get(self.key, 0), self.grown, pane,
                r, self.placed()[0], cv.w, cv.h, look.look_gen, look.effective_font_scale(),
                look.effective_chrome_scale(), ws.bar_layer.shown_gen("menu"), data,
-               self._flash)
+               self._flash, self.paused, ws.editor_app.playing())
         if key != self._surround:
             self._surround = key
             self._gen = (self._gen + 1) & 0x3FFFFFFF
@@ -1112,6 +1113,14 @@ class EditorDesk(Layer):
         """The Settings workspace's game has no header: the game at 2x
         where the pane holds it (EDITOR_LAYOUT.md)."""
         return self.key == "settings" and pane == ("game",)
+
+    def _slot_live(self):
+        """Whether the Run slot draws the playtest's live frame itself: a
+        game runs, not held, with no window of its own docked over the slot
+        (`_dock`), so the slot's pixels change on their own."""
+        ws = self.ws
+        return (ws.editor_app.playing() and not self.paused
+                and not ws.wm.docked("desktop"))
 
     def _dock(self):
         """The playtest stands in the Run slot or the Game tab, at the

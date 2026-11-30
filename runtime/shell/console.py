@@ -3278,11 +3278,13 @@ class Workstation:
             return None
         return (p.x, p.y, bool(p.visible), bool(p.down), bool(p.click))
 
-    def animating(self, dt, pages=True):
+    def animating(self, dt, pages=True, docked=True):
         """True when SOMETHING on screen changes every frame on its own, so the UI
         must keep redrawing even without input (`pages` False: but a verbs
         page moving on its own, which changes nothing outside its content --
-        the windowed WM's word for a frame whose only change is a window's):
+        the windowed WM's word for a frame whose only change is a window's;
+        `docked` False: but a game docked in a window's slot, which draws in
+        its own window over it -- the desk Editor's word for its Run slot):
           - a running cart (games animate -> unchanged full-redraw behaviour),
           - a live wallpaper on the home/settings backdrop (its _update advances it),
           - the achievement toast / Konami confetti / Easter-egg popup while active.
@@ -3303,7 +3305,7 @@ class Workstation:
         # (The Player's own fields: ws.run.player.update/_draw are property forwards to
         # exactly these.) An app on the verbs draws on change.
         if kind == "desktop" and player.cart_error is None and not self.pause.open \
-                and not player.pace.paused and (
+                and not player.pace.paused and (docked or not self.wm.docked("desktop")) and (
                     player.update is not None or player.draw is not None) \
                 and (pages or not player.face.on_change) and player.face.animates():
             return True
@@ -3311,7 +3313,7 @@ class Workstation:
         # another window sits above it on the stack (Settings over a game, the
         # editor beside a playtest). Called, never looked up: a getattr of a
         # method makes a bound method each frame.
-        if self.wm.keeps_animating(dt, pages):
+        if self.wm.keeps_animating(dt, pages, docked):
             return True
         # A music-editor preview must keep ticking the mixer + redrawing the PLAY/STOP
         # button (and clearing the flag when the effect ends) without input (#50).

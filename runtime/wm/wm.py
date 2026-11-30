@@ -191,9 +191,14 @@ class FullscreenStackWM:
         frame now would pay it; never here."""
         return False
 
-    def keeps_animating(self, dt, pages=True):
+    def keeps_animating(self, dt, pages=True, docked=True):
         """True while a window keeps frames flowing that the stack top would
         not; no windows here."""
+        return False
+
+    def docked(self, kind):
+        """Whether window `kind` stands docked in a window's slot
+        (`WindowedWM.dock`); no windows here."""
         return False
 
     def gesture_live(self):

@@ -9,6 +9,8 @@ frame whole on one buffer; every presented picture of the first is held to
 the second's bytes, and the share of its key frames that were the pane's
 alone is held above a floor (a mechanism that quietly never engages fails)."""
 
+import random
+
 import pytest
 
 from runtime import host_app
@@ -37,7 +39,8 @@ SURFACES = {"blocks": ("Coin Quest", "code", "blocks"),
             "cards pictures": ("Space Desktop", "settings", "cards"),
             "cards values": ("Star Catcher", "settings", "cards"),
             "music": ("Sky Run", "sound", "music"),
-            "map": ("Sky Run", "art", "map")}
+            "map": ("Sky Run", "art", "map"),
+            "code": ("Star Catcher", "code", "code")}
 
 
 def _desk(path, cart, key, tab, ships, window=False):
@@ -73,16 +76,35 @@ def _desk(path, cart, key, tab, ships, window=False):
 
 
 class Pair:
-    def __init__(self, tmp_path, surface, bufs, window=False):
+    def __init__(self, tmp_path, surface, bufs, window=False, play=False):
         cart, key, tab = SURFACES[surface]
         self.a, self.da = _desk(tmp_path / "a", cart, key, tab, True, window)
         self.b, self.db = _desk(tmp_path / "b", cart, key, tab, False, window)
         self.d = self.a.editor_desk
         self.bufs = bufs
+        self.n = 0
         root = self.a.wm.root_canvas
         root.RETAINED_FRAMES = bufs
         self.held = [bytes(root._buf)]
         self.own = []                   # each painted frame: the pane's alone
+        if play:
+            # the playtest docked in the Run slot, the keys back on the pane
+            self.both("set_mods", 1)
+            self.frame(check=False)
+            self.both("key_down", 13, 1)    # Ctrl+Enter: Play
+            self.frame(check=False)
+            self.both("key_up", 13, 1)
+            self.both("set_mods", 0)
+            for _ in range(4):
+                self.frame(check=False)
+            for ws in (self.a, self.b):
+                ws.wm.move_focus("menu")
+                d = ws.editor_desk
+                was, ws.layout = ws.layout, d._drew_in
+                for n, pane, _r in d._shown_panes():
+                    if tab in pane:
+                        d.focus_pane(n)
+                ws.layout = was
         for _ in range(6):
             self.frame(check=False)
         for ws in (self.a, self.b):
@@ -97,7 +119,10 @@ class Pair:
         _NOW[0] += 33
         a, b = self.a, self.b
         n = a.frame_state.frames_drawn
+        self.n += 1
+        random.seed(self.n)             # a playtest's frame: the same on both
         self.da.frame(DT)
+        random.seed(self.n)
         self.db.frame(DT)
         if a.frame_state.frames_drawn == n:
             return
@@ -202,6 +227,24 @@ def test_a_cards_value_shows_its_undo_step_in_the_frame_that_sets_it(tmp_path, b
     p.key(13)                                   # the catcher's picture, stepped
     assert p.a.run.project.config == p.b.run.project.config
     assert p.a.run.project.config["basket"] == 1
+    assert sum(p.own) >= len(p.own) // 2, p.own
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+def test_typing_beside_a_docked_playtest_draws_the_code_pane_alone(tmp_path, bufs):
+    """The playtest docked in the Run slot is a window of its own over the
+    slot, so a key typed in the Code pane beside it draws that pane alone,
+    and the glass, the game's window and its edges among it, is a whole
+    draw's."""
+    p = Pair(tmp_path, "code", bufs, play=True)
+    a = p.a
+    assert a.editor_app.playing() and a.wm.windows["desktop"].docked is not None
+    assert a.wm.input_kind() == "menu"
+    del p.own[:]
+    for ch in "score":
+        p.key(ord(ch))
+    p.key(mi.KEY_DOWN, 3)
+    assert "score" in a.editor.text()
     assert sum(p.own) >= len(p.own) // 2, p.own
 
 
