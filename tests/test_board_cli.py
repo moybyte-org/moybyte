@@ -565,7 +565,7 @@ def test_every_seed_cart_with_a_title_menu_is_pressed_past():
     for folder in sorted(Path("system_carts").glob("*.moy")):
         src = "".join(p.read_text(encoding="utf-8")
                       for p in folder.glob("main.*"))
-        if "lobby()" in src:
+        if "moybyte.lobby()" in src:
             menus.add(json.loads((folder / "manifest.json").read_text())["title"])
     assert menus and menus == set(p4_perf.TITLE_START), menus
 

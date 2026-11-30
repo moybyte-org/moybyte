@@ -51,11 +51,11 @@ LINES = ["The console kept crashing.", "Last: fault in mp_task", "app: paint",
 # The crc32 of each console's settled first screen for LINES and its hint, the
 # shell at its home (the prompt `files $`), the words in the framebuffer's order.
 GOLDEN = {
-    "tdeck": 0x8ECDF440,
-    "guition_s3": 0xDB487BBB,
-    "p4": 0xDB8A3023,
-    "guition_p4": 0x2ACE65DD,
-    "elecrow_p4": 0xDB8A3023,
+    "tdeck": 0xCC2536FD,
+    "guition_s3": 0xE2EB9378,
+    "p4": 0x5E02C492,
+    "guition_p4": 0x77130E47,
+    "elecrow_p4": 0x5E02C492,
 }
 NONE, RETRY, SAFE, REBOOT, REPL = -1, 0, 1, 2, 3
 

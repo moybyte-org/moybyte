@@ -89,14 +89,17 @@ over the kernel's own tables and the store's C (`native/moy_store/moy_fs.h`,
 does), the text tools (`head`, `tail`, `grep`, `wc`, `sort`, `uniq`, `cut`,
 `tr`, `tee`, `xxd`, and `md5sum` and `sha256sum` over the mbedTLS the image
 carries), `ps`, `kill`, `free`, `df`, `log`/`dmesg` (`processes.md` §9),
-`reboot`, `date`. A text tool streams its input a line or a block at a
+`reboot`, `date`, `uptime`, `hostname`, and the network's `ifconfig`,
+`nslookup` and `ping` over the kernel's station and lwIP
+(`native/moy_net/moy_net.h`), which hold the radio under the `sh` tag while
+they run and wait for the link a bounded time. A text tool streams its input a line or a block at a
 time; `sort`, which must hold its input whole, takes it from the session's
 heap, at most its arena's size, and says `sort: out of memory` past that.
 Commands for **Python-side services** call them through the C-owned role
 table (`native/moy_app`, the ROLE door): `pkg` (§6), `perm`, `settings`,
 `notify`, `service` (`processes.md` §5), `cron`/`at` (`between_apps.md` §3), `open`/`pick`
 (`between_apps.md` §1–§2), and the network and hardware
-commands as their services land (`wifi`, `ifconfig`, `ping`, `http`, `ble`,
+commands as their services land (`http`, `ble`,
 `ntp`, `pins`, `i2c`, `uart`, `lora`, `battery`, `brightness`). **While the
 VM is stopped** a command that needs a shell-served row is refused with
 "needs the console", the answer the ROLE door already gives
@@ -108,7 +111,9 @@ everything the console knows (its processes, /proc and /dev through
 `runtime/system/devfs.py`, the installed and role commands, `df`) crosses the
 ROLE door on the shell's own row to `runtime/shell/sh_door.py`, so with the VM
 stopped `ps` shows the console stopped and the run in front. The role commands
-served today are `perm`, `notify`, `service`, `lease`, `python`, `cron`, `at` and the device
+served today are `perm`, `notify`, `service`, `lease`, `python`, `cron`, `at`, `wifi`
+(the WiFi service Settings' panel uses, one store of saved networks; on a
+Zero the page's Wi-Fi panel's backend, `device/zero_shell.py`'s door) and the device
 faces `http`, `usb`, `midi`, `media` and `snd`, each a face of its service's
 one implementation run as the shell (pid 1), giving back what it took before
 it ends, a media stream excepted; `runtime/shell/sh_roles.py` lists their
@@ -119,13 +124,15 @@ forms. `mic`, `lora` and `ble` are served in C over their drivers and leases
 mostly C, one implementation moved down, Python calling it). With the VM
 stopped these answer, each over the C the console itself calls: the file
 commands, the text tools, `ps`, `kill` (the run in front), `free`,
-`log`/`dmesg`, `reboot`, `date`, `sleep`, `clear`, `help`, `neofetch` (the
+`log`/`dmesg`, `reboot`, `date`, `uptime`, `ifconfig`, `nslookup`, `ping`,
+`sleep`, `clear`, `help`, `neofetch` (the
 rows only the console knows, its name, board, firmware, display, theme and
 WiFi, read from the door's `/proc/console`, left out), `edit` and `top` (below), `settings`
 `list`, `get`, `set` and `unset` (§5), and `pkg list` and `pkg remove` (§6),
 the last two in `native/moy_sh/moy_sh_store.c`. Everything else needs the
-console: `settings reload` (it applies the file), the other `pkg` verbs,
-`perm`, `notify`, `service`, `lease`, `python`, the device faces, the
+console: `hostname` (the console's name, Settings' Name, read from
+`/proc/console`), `settings reload` (it applies the file), the other `pkg` verbs,
+`perm`, `notify`, `service`, `lease`, `python`, `wifi`, the device faces, the
 installed commands, `df` and the console's /proc, /dev and /bin rows.
 
 **The text apps** (`native/moy_sh/moy_sh_app.h`): `edit FILE` (#117), `vi`

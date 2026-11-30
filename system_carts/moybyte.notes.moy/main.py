@@ -220,6 +220,10 @@ def select():
     s.selecting = ed.selecting()
 
 
+def select_all():
+    s.note.select_all()
+
+
 def copy():
     s.note.copy()
 
@@ -265,9 +269,10 @@ ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), 
 ui.action("make", "Make", make)
 ui.action("rename_it", "Rename", make)
 ui.action("cancel", "Cancel", cancel)
-ui.action("undo", "Undo", undo, hint="")
-ui.action("redo", "Redo", redo, hint="")
+ui.action("undo", "Undo", undo, keys=("ctrl+z",), hint="")
+ui.action("redo", "Redo", redo, keys=("ctrl+y",), hint="")
 ui.action("select", "Select", select, hint="")
+ui.action("select_all", "Select all", select_all, keys=("ctrl+a",), hint="")
 ui.action("copy", "Copy", copy, keys=("ctrl+c",), hint="")
 ui.action("cut", "Cut", cut, keys=("ctrl+x",), hint="")
 ui.action("paste", "Paste", paste, keys=("ctrl+v",), hint="")
@@ -303,8 +308,10 @@ def _no_store():
 
 
 def _no_notes():
-    ui.link("new", icon="new")
-    ui.empty("No notes yet", icon="notes", lines=["A note can be a list, a story,", "a plan or a little program."])
+    # the verb under the words, the page's first part: on the desk its words
+    # stand level with the note pane's "Pick a note"
+    with ui.empty("No notes yet", icon="notes", lines=["A note can be a list, a story,", "a plan or a little program."]):
+        ui.button("new", "primary", icon="new", w="{@desk?180:124}", focus=True)
 
 
 def _pick():

@@ -399,6 +399,15 @@ static mp_obj_t link_stats(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(link_stats_obj, link_stats);
 
+// The radio's channel (moy_link_channel): optional `set` > 0 moves an
+// unassociated station there. Returns the channel (negated while associated;
+// 0 when unknown).
+static mp_obj_t link_channel(size_t n_args, const mp_obj_t *args) {
+    int set = n_args > 1 ? (int)mp_obj_get_int(args[1]) : 0;
+    return mp_obj_new_int(moy_link_channel(set));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(link_channel_obj, 1, 2, link_channel);
+
 static const mp_rom_map_elem_t link_locals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_config), MP_ROM_PTR(&link_config_obj)},
     {MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&link_active_obj)},
@@ -406,6 +415,7 @@ static const mp_rom_map_elem_t link_locals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&link_send_obj)},
     {MP_ROM_QSTR(MP_QSTR_irecv), MP_ROM_PTR(&link_irecv_obj)},
     {MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&link_stats_obj)},
+    {MP_ROM_QSTR(MP_QSTR_channel), MP_ROM_PTR(&link_channel_obj)},
 };
 static MP_DEFINE_CONST_DICT(link_locals, link_locals_table);
 

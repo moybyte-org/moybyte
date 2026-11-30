@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# os.moybyte.com assembled on this machine, step for step as
-# .github/workflows/pages.yml assembles it, into one folder that any static
+# os.moybyte.com assembled on this machine into one folder that any static
 # host serves (tools/site_deploy_cf.sh sends it to Cloudflare Pages):
 #
 #   tools/site_local.sh [--dev DIR] [--out DIR] [--pull] [--carts DIR] [--r2-local STATE]

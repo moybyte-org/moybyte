@@ -58,9 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # The site's console runs the Terminal's shell in the page (build.sh --site);
 # a tree built without it serves the boards' bundle, whose Terminal says it
-# has no shell. A Pages run that a firmware run triggers runs master's
-# pages.yml (a workflow_run runs the default branch's file), whose build step
-# may predate --site, so under CI this tree builds its own site bundle
+# has no shell. Under CI (`CI` set) this tree builds its own site bundle
 # (site_player) rather than publish the boards'.
 SITE_PLAYER = os.path.join(ROOT, "firmware", "web_runner", "dist_site")
 BOARD_PLAYER = os.path.join(ROOT, "firmware", "web_runner", "dist")
@@ -102,8 +100,8 @@ VARIANTS = (
      "built nightly from dev -- newer, and not board-tested"),
 )
 
-# The sites a channel publishes BESIDE the stable one (.github/workflows/
-# pages.yml builds dev's tree into _site/dev/). Such a page says what it is in a
+# The sites a channel publishes BESIDE the stable one (tools/site_local.sh
+# builds dev's tree into its dev/ folder). Such a page says what it is in a
 # banner, keeps search engines out, offers its own firmware variant first, and
 # its player keeps every store under the channel's own OPFS directory
 # (moy_store.channelNav): the two sites share an origin, and a dev store format

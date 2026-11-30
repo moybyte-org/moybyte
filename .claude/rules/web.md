@@ -219,7 +219,7 @@ nor those docs will warn you about:
   kept from an older console runs its old manifest on the new one (Notes'
   `files:docs` after the folders took their names: no `files`, a NameError).
 - **A channel's site keeps its own storage.** The stable site (`/`) and the
-  dev site (`/dev/`, both from `.github/workflows/pages.yml`) share the
+  dev site (`/dev/`, both from `tools/site_local.sh`) share the
   origin os.moybyte.com, so they share its OPFS. So does My consoles
   (`/console/`), which runs no console and touches none of it: its storage
   is its own names (`moy.consoles`, the `moy-packs` and `moy-app-*`
@@ -253,7 +253,7 @@ nor those docs will warn you about:
   `{moyChrome}` and, at its first painted frame, `{moyLive}`.
   `tests/test_web_first_run_e2e.py` drives them. The hero's two stills (Night,
   Day) are CAPTURED by `site/build.py` from the player it ships, through
-  `browsershot.mjs` (node 22 + Chrome, which pages.yml installs), on a frame
+  `browsershot.mjs` (node 22 + Chrome), on a frame
   whose game is not mid catch-flash: a capture that fails fails the build. The
   site's scheme is one attribute, `<html data-scheme>` (the visitor's switch in
   the top bar, else the system's), which the page's colours, the still and the

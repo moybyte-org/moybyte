@@ -3,11 +3,14 @@ boards' own suites (tools/board_pass.py). The Zero is the suite's board
 (MOYBYTE_GLASS_BOARD), the console its peer (MOYBYTE_GLASS_PEER,
 MOYBYTE_GLASS_PEER_PORT), driven through tools/board.py.
 
-  A MATCH. The console runs a Lua cart's and a Python cart's match with the
-  world check armed (`link check on`), the page the Zero serves opens the
-  same cart with it armed too (`?linkcheck=1`); the match forms, plays
-  MATCH_HOLD_S more, both report checkpoints and no desync, the page's live
-  socket never drops and no notice of the link shows on its screen.
+  A MATCH. The console hosts a Lua cart's and a Python cart's lobby with the
+  world check armed (`link check on`, `link host`), the page the Zero serves
+  opens the same cart with it armed too (`?linkcheck=1`) and joins it as a
+  person does (#350's lobby): past the title to its Multiplayer row, then the
+  console's game on the Multiplayer screen. The console starts once its guest
+  is ready; the match plays MATCH_HOLD_S more, both report checkpoints and
+  no desync, the page's live socket never drops and no notice of the link
+  shows on its screen.
 
   MOY MESH OVER LORA. The Zero's service on the board takes the console's
   Moy Mesh setup, and a direct message goes each way between the two
@@ -21,6 +24,8 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -119,40 +124,99 @@ def match_carts(zero):
             _partner("remove", folder)
 
 
+# The page's way into a console's lobby from a cart's title menu: the title,
+# its Multiplayer row (the second; moybyte.lobby()), then, once the host's
+# game is listed under Host a game, that row. Enter is the run button and the
+# arrows the d-pad on every surface (runtime/run/host_api.py's DESK_KEYS).
+TO_LOBBY = [{"key": "Enter"}, {"wait": 800}, {"key": "ArrowDown"}, {"wait": 500},
+            {"key": "Enter"}, {"wait": 1500}]
+# A host's lobby on the page's link: a peer whose state is 3, hosting.
+HOST_LISTED = ("window.__moyState().then(function (s) { var l = s.link_stats; "
+               "return !!(l && l.peers && l.peers.some(function (p) { "
+               "return p[3] == 3; })); })")
+# How long the console waits for its guest, and how often it looks.
+JOIN_S, LOOK_S = 150, 2.0
+
+
+def _start_when_ready(out, stop):
+    """The console's half of the lobby, beside the page's browser: it looks
+    at its lobby until the page has joined and is ready, then starts the
+    match (`link start`). `out` gets the lobby it last saw and what the
+    start said."""
+    end = time.monotonic() + JOIN_S
+    out["looks"] = looks = []
+    while not stop.is_set() and time.monotonic() < end:
+        st = _partner_py("(lambda s: (s['channel'], s['rx'], s['peers'], s['lobby']))"
+                         "(ws.link.stats())")
+        lob = out["lobby"] = st[3]
+        looks.append(st[:3])
+        if lob and lob.get("has_guest") and lob.get("guest_ready"):
+            out["start"] = _partner("tail", "3", "--send", "link start",
+                                    "--grep", "LINK|REMOTE")
+            return
+        stop.wait(LOOK_S)
+
+
 @needs("headless")
 @peer_needs("console", "lua")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 @pytest.mark.parametrize("cart", MATCH_CARTS)
 def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, cart, tmp_path):
-    """The console runs the cart with the world check armed; the page the
-    board serves opens the same cart with it armed too; the match forms,
-    plays its frames for MATCH_HOLD_S more, and neither side finds its
+    """The console hosts the cart's lobby with the world check armed; the
+    page the board serves opens the same cart with it armed too and joins
+    that lobby through the cart's Multiplayer row; the console starts, the
+    match plays its frames for MATCH_HOLD_S more, and neither side finds its
     checkpoints apart. The page's live socket stays up all the while, and
     the page shows no notice of its link."""
     _needs_password(zero)
-    _partner("run", cart)
+    _partner("tail", "1", "--send", "link check on", "--grep", "LINK|REMOTE")
+    _partner("tail", "2", "--send", "link host " + cart, "--grep", "LINK|REMOTE")
+    host = _partner_py("ws.link.stats()['lobby']")
+    assert host and host["role"] == "host", "the %s hosts %s: %s" % (glass.PEER, cart, host)
+    seen, stop = {}, threading.Event()
+    starter = threading.Thread(target=_start_when_ready, args=(seen, stop), daemon=True)
     try:
-        _partner("tail", "1", "--send", "link check on", "--grep", "REMOTE")
         state = ("window.__moyState().then(function (s) { return '%s ' + JSON.stringify("
                  "{link: s.link, cart: s.cart, stats: s.link_stats, notice: s.notice_up, "
                  "live: s.live && {opens: s.live.opens, drops: s.live.drops, "
                  "rtt: s.live.rtt}}); })")
         steps = sign_in(zero) + [
+            {"waitFor": "window.__moyState().then(function (s) { return !!s.cart; })",
+             "timeout": 120000},
+            {"wait": 2000},
+        ] + TO_LOBBY + [
+            {"waitFor": HOST_LISTED, "timeout": 60000},
+            {"wait": 1500}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
+            {"js": state % "JOINED"},
             {"waitFor": "window.__moyState().then(function (s) { return !!(s.link && "
-                        "s.link[2] && s.link[3] > 600); })", "timeout": 120000},
+                        "s.link[2] && s.link[3] > 600); })", "timeout": 180000},
             {"js": state % "FORMED"},
             {"wait": MATCH_HOLD_S * 1000},
             {"js": state % "PLAYED"},
         ]
         query = "?dev=1&desktop=1&linkcheck=1&cart=" + cart.replace(" ", "%20")
-        out = _browse(zero, zero.url, steps, tmp_path / "match", query=query)
-        formed, page = _tagged(out, "FORMED"), _tagged(out, "PLAYED")
+        starter.start()
+        out = _browse(zero, zero.url, steps, tmp_path / "match", query=query, check=False)
+        stop.set()
+        starter.join(timeout=JOIN_S + 120)
+        (tmp_path / "match.log").write_text(out)
+        with zero.quiet() as r:
+            # The relay's frames: sent for the page, heard for it, refused.
+            air = r.eval("__import__('moy_net').live_stats()[4:7]")
+        joined, formed, page = (_tagged(out, t) for t in ("JOINED", "FORMED", "PLAYED"))
         deck = _partner_py("ws.link.stats()")
     finally:
+        stop.set()
+        _partner("tail", "1", "--send", "link leave", "--grep", "LINK|REMOTE")
         _partner("leave")
     pm, dm = (page or {}).get("stats", {}).get("match"), deck.get("match")
     print("%s %s against %s: page %s | %s %s" % (zero.name, cart, glass.PEER, pm,
                                                  glass.PEER, dm))
+    assert "start" in seen, ("the page joined the %s's lobby: %s; its channel, rx and "
+                             "peers %s; the page's %s; the board's frames out, in and "
+                             "refused %s (%s)" % (
+        glass.PEER, seen.get("lobby"), seen.get("looks"), joined and joined.get("stats"),
+        air, tmp_path / "match.log"))
     assert page and page["link"][2] and pm, "the match formed on the page:\n" + out[-2000:]
     assert dm, "the match formed on the %s: %s" % (glass.PEER, deck)
     live, rtt = page["live"], page["live"]["rtt"]

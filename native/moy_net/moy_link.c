@@ -115,7 +115,16 @@ void moy_link_stop(void) {
     heap_caps_free(buf);
 }
 
+bool moy_wifi_txp_lowered(void);   // the WiFi driver's (moy_net.h)
+
+// The PHY rate a frame leaves at, but on a station whose join lowered its
+// power (moy_wifi_txp_lowered: a Super Mini's mismatched antenna), whose
+// frames above 1 Mbps its peers do not hear: that one sends at 1 Mbps,
+// whatever a match or a beam asks (docs/netplay_v1.md §4).
 int moy_link_rate(int rate) {
+    if (moy_wifi_txp_lowered()) {
+        rate = WIFI_PHY_RATE_1M_L;
+    }
     return esp_wifi_config_espnow_rate(WIFI_IF_STA, (wifi_phy_rate_t)rate);
 }
 

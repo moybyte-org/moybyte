@@ -212,13 +212,21 @@ chip changes.
 - The UART0 REPL (TX GPIO21, RX GPIO20) stays on as the recovery console for
   an image whose USB has wedged.
 - On a Super Mini the LED is GPIO8 (active LOW), a strapping pin.
+- **Button Mode** (`device/zero_button.py`, whose header is the protocol):
+  three taps of `BOOT` (GPIO9) within 1.5 s stop the store host or the setup
+  access point and make the board a one-button wireless controller on the
+  console link's port 42, its LED (GPIO8) blinking what the host says. A 5 s
+  hold of `BOOT`, or `RST`, restarts the store host. The XIAO has the same
+  mode on its own pins.
 - **A Super Mini's antenna is mismatched on many boards**: at full transmit
   power the access point never answers its authentication, and a join fails
   with reason 2 (`AUTH_EXPIRE`) where a lower power joins. The kernel's WiFi
   driver steps the power down by itself after such a refusal and remembers,
   per network, the power that got an address, so a board pays the search once
   (`native/moy_net/moy_net.h`, the station's transmit power). A board whose
-  antenna is fine joins at full power as any other does.
+  antenna is fine joins at full power as any other does. A board that joined
+  lower sends its radio link's frames at 1 Mbps, the only rate a console
+  heard from one (`docs/netplay_v1.md` §4).
 
 ## Free pins
 

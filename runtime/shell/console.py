@@ -233,6 +233,7 @@ from layers import (_LegacyLayer, _PlayerLayer, _BlocksLayer, _UpdateLayer,
 # duplicated. NAMES is injected into the one BarLayer a Workstation builds
 # (circular-import dodge).
 from bar_layer import BarLayer, _BAR_ICON, _STATUS_H
+from status_items import ITEMS as _ITEMS
 import chrome_ops as _ch_ops
 
 # The Editor's Config tab ("Make it mine", #3/#15 -- see cards_layer.py). CART
@@ -1097,6 +1098,9 @@ class Workstation:
         # a buffer the backend retains may still hold the kernel's picture.
         self._kepoch = _glass.kernel_epoch()
         self._kframes = 0
+        # The status items' generation the last painted frame showed: an item
+        # that moved since (`status_items`) is the bar's and an open menu's.
+        self._status_seen = _ITEMS.gen
         self._idle_warned = False     # the idle branch's backstop has spoken once
         # Unified top bar (Stage 1): bar_img_cache memoises tile_image(slot) per
         # kind so the SAME _SheetSprite is reused every frame -- on the device that
@@ -3400,6 +3404,13 @@ class Workstation:
         if self._damage_take():
             # The app ABI's damage flags (native/moy_app): an app's `all` or
             # `again`, folded into the one dirty flag here.
+            self.frame_state.dirty = True
+        g = _ITEMS.gen
+        if g != self._status_seen:
+            # A status item moved -- its process's `changed()` or `show()`, or
+            # a compiled program's row from its own task -- with no input: the
+            # bar's icon and an open menu's card show it.
+            self._status_seen = g
             self.frame_state.dirty = True
         if self.frame_state.dirty:
             return True

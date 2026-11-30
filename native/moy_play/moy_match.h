@@ -213,8 +213,8 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_BEACON_MS 400
 // THE CHANNEL: ESP-NOW is heard only on the channel it is sent on, and a
 // station associated to an AP is pinned to the AP's. A console whose station
-// is free sits on HOME_CH; with no peer on its cart heard and no beam bound,
-// every PROBE_EVERY-th beacon tick it visits the next channel of the probe
+// is free sits on HOME_CH; with no peer on its cart heard, no beam bound and
+// no guest joined to the lobby it hosts, every PROBE_EVERY-th beacon tick it visits the next channel of the probe
 // list for one tick, and a pinned peer heard there is followed to its
 // channel for as long as it is heard. A pinned console never moves; a live match never tunes.
 // A beacon says the channel its sender rests on, home while it probes, and a

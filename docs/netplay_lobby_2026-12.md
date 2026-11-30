@@ -267,10 +267,13 @@ protocol 4 the beacon says what the console is doing, and forms nothing:
   carries it; the page gets it from its board, §4), and a peer row keeps a
   smoothed reading the screens draw as bars. A link that gives none leaves
   the reading None.
-- **Channels** follow `docs/netplay_v1.md` §2 unchanged: a host's lobby
-  rests on its channel (home, or its AP's when pinned), a looking console
-  walks the probe list, and a joined guest rests where its host is heard, as
-  a bound beam does.
+- **Channels** follow `docs/netplay_v1.md` §2: a host's lobby rests on its
+  channel (home, or its AP's when pinned), a looking console walks the probe
+  list, and a joined guest rests where its host is heard, as a bound beam
+  does. A free host with no guest yet probes as any free console does, and
+  follows a pinned peer it hears, so a guest pinned to its AP's channel (a
+  page a Zero serves) finds the game; once its guest has joined it holds its
+  channel.
 
 ### 3.3 The lobby's frames
 

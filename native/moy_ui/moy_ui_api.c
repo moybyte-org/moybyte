@@ -1183,6 +1183,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->cut_on = 0;
     c->tip_at.w = 0;
     c->tip_shown = 0;
+    c->grey_at.w = 0;
     c->way_on = 0;
     c->page_title[0] = 0;
     c->kf.k = 0;                        // (a host's begin says what its canvas keeps)
@@ -2733,6 +2734,18 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
     return st;
 }
 
+// A greyed control's hover: it is no stop (no focus, no press), but a
+// mouse resting over its box b hovers it as a stop's would, where the
+// input reaches it (not under a dialog it is outside): MOY_UI_ST_HOVER,
+// which earns it its tooltip and nothing else.
+int mua_grey_hover(const moy_ui_ctx_t *c, moy_ui_box_t b) {
+    int p = c->in[MOY_UI_IN_PTR];
+    if ((c->modal && !mua_in_dialog(c)) || !(p & MOY_UI_P_LIVE) || (p & MOY_UI_P_HELD)) {
+        return 0;
+    }
+    return mua_inside(b, c->in[MOY_UI_IN_X], c->in[MOY_UI_IN_Y]) ? MOY_UI_ST_HOVER : 0;
+}
+
 // The stop just recorded is a card or a part: with `gen` the app says what
 // it shows there is a function of it. `pic`: the app draws the picture (a
 // card with no tile of the engine's, a part), which a shift frame's floor
@@ -3521,11 +3534,14 @@ void moy_ui_api_label(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t tex
             }
             return;
         }
+        // a one-line label centred down its row: a stacked one's (`rh`), or
+        // the box it is placed at (a placed row's cell, between its controls)
         moy_ui_box_t b = rb;
         b.x = m.x;
         b.w = m.w;
-        if (rh > h) {
-            b.y = (int16_t)(b.y + (rh - h) / 2);
+        int row = !stacked && p.lines <= 1 ? rb.h : rh;
+        if (row > h) {
+            b.y = (int16_t)(b.y + (row - h) / 2);
             b.h = (int16_t)h;
         }
         EACH_ROW(c, k, s, p.card ? rb : b, stacked, c->page) {
@@ -3656,6 +3672,12 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int st = disabled ? 0 : mua_stop(c, mua_id_of(c, o, label), b, 0, mua_name_of(o, label));
     if (st < 0) {
         st = 0;
+    }
+    if (disabled) {
+        // greyed, no stop: where a resting mouse is over it, its tooltip
+        // (moy_ui_api_tip) hangs from its box
+        c->grey_at = mua_grey_hover(c, b) ? b : (moy_ui_box_t){0, 0, 0, 0};
+        c->grey_id = mua_id_of(c, o, label);
     }
     clip_t k;
     mua_band_mark(c, rb, stacked, 0);   // no row's mark: a button marks itself (its ring, its plate)

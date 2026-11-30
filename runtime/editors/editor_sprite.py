@@ -179,7 +179,9 @@ def _tools():
     ui.button("fill", kind="bar", alone=True, w="{pitch}", marked="tool=fill")
     ui.button("shape", icon="{shape_icon}", kind="bar", alone=True, w="{pitch}", marked="tool=shape")
     ui.button("select", kind="bar", alone=True, w="{pitch}", marked="tool=select")
-    ui.button("stamp", icon="stamp", kind="bar", alone=True, w="{pitch}", marked="tool=stamp")
+    # greyed until a Copy fills the clip, its tooltip says so
+    ui.button("stamp", icon="stamp", label="{clip?Stamp:Stamp (copy first)}", kind="bar", alone=True,
+              w="{pitch}", marked="tool=stamp")
     ui.button("more", kind="bar", alone=True, w="{pitch}", marked="pop=more")
 
 

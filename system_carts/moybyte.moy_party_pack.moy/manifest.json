@@ -1,0 +1,38 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Moy Party Pack",
+  "id": "moybyte.moy_party_pack",
+  "runtime": "lua",
+  "main": "main.lua",
+  "fps": 30,
+  "canvas": "320x240",
+  "input": [
+    "buttons",
+    "touch"
+  ],
+  "description": "Wireless party games for up to 8 players: Quiz Buzzer & Scoreboard, Quick-Draw Reaction, and Moy Hurdle Sprint over ESP-NOW with consoles, browsers, and Zero Button Mode.",
+  "genre": "arcade",
+  "tags": [
+    "party",
+    "multiplayer"
+  ],
+  "moybyte": {
+    "type": "game",
+    "system": true,
+    "seed": false,
+    "order": 175,
+    "targets": [
+      "host",
+      "device",
+      "web"
+    ],
+    "permissions": [
+      "graphics",
+      "input",
+      "audio",
+      "multiplayer",
+      "prefs"
+    ]
+  }
+}

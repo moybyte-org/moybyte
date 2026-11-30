@@ -1243,7 +1243,7 @@ def way_back(addon):
 LASTING = ("moy_carts", "cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
-           "zero_svc", "app_keys", "zero_offline")
+           "zero_svc", "app_keys", "zero_offline", "zero_button")
 # The built-in modules those import inside a function. One costs no code,
 # but its first import takes a slot of sys.modules, and that table grows by
 # a block made wherever the heap then stands.
@@ -1294,6 +1294,8 @@ def start():
     # station's, and a base station keeps listening while nobody has set the
     # network up.
     services = SERVICES[0] = make_services()
+    import zero_button
+    button = zero_button.make_trigger()
     ip = connect(hostname=name)
     if ip is None:
         # NO WAY IN: host the setup AP instead of printing and giving up. A
@@ -1304,8 +1306,13 @@ def start():
         import zero_setup
         if services is not None:
             services.boot()
+        def _setup_turn():
+            if services is not None:
+                services.turn()
+            if button is not None and button.poll():
+                zero_button.enter(None)
         ip = zero_setup.run(WIFI_STORE, ZERO_STORE, SYSTEM_DIR, improv=improv,
-                            turn=services.turn if services is not None else None)
+                            turn=_setup_turn)
         if ip is None:
             return None
         me = identity()
@@ -1366,6 +1373,8 @@ def start():
     def turn():
         # The console boards poll between frames; this board HAS no frames, so
         # its loop is this and a short sleep.
+        if button is not None and button.poll():
+            zero_button.enter(host)
         host.poll()
         if services is not None:
             services.turn()

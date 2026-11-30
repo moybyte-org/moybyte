@@ -199,11 +199,21 @@ class _Journal:
 
 
 class _Damage:
+    """The page's damage: the frame draws again. The page runs a key's
+    action (a chord's select all, a cut, a paste) after its pass drew, so
+    that damage is marked inside the frame's draw, where the dirty flag is
+    the frame gate's to clear as the frame ends: there it asks for the next
+    frame instead (`request_frame`)."""
+
     def __init__(self, ws):
         self.ws = ws
+        self.painting = False       # inside the page's paint (CodeLayer.draw)
 
     def all(self):
-        self.ws.mark_dirty()
+        if self.painting:
+            self.ws.request_frame()
+        else:
+            self.ws.mark_dirty()
 
 
 # a tool of the touch row (and the desk pane's `_CODE_MORE`) -> its action
@@ -238,7 +248,8 @@ class CodeLayer(Layer):
         self._ui_mod = code_ui
         code_ui._ws[0] = ws
         self._host = _ui_draw.AppHost()
-        self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, _Damage(ws))
+        self._damage = _Damage(ws)
+        self.page = uitree_editor.page(getattr(code_ui, self.PAGE), self._host, self._damage)
         self.page.host_arrows = True
         self.page.pointer_down = lambda: bool(ws.pointer.down)
         self._journal = _Journal(self)
@@ -595,7 +606,11 @@ class CodeLayer(Layer):
         # band, whose strip the bar draws over it, is never the last frame's
         self.page.ground = None if desk else (0, 0, cv.w, cv.h)
         host.begin(cv, ws.theme_colors, r, desk)
-        self.page.paint(dt, cv, ws.theme_colors, r, desk)
+        self._damage.painting = True
+        try:
+            self.page.paint(dt, cv, ws.theme_colors, r, desk)
+        finally:
+            self._damage.painting = False
         host.end()
         if v is not None:
             self._left = v[6]            # the columns the view drew (the wheel pans them there)

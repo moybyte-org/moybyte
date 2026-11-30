@@ -545,7 +545,8 @@ their spans.
 
 **A placed page** gives each region a rect by the engine's one layout rule:
 a container gives each shown child its rect, fixed rows their height and
-the fills sharing the rest, a text editor whole lines. A `rows` list
+the fills sharing the rest, a text editor whole lines; a one-line label
+lies centred down its rect, level with its row's buttons. A `rows` list
 standing in a placed stack (no `scroll` round it) is a fill that scrolls
 its rows, as a table is; with `dir="col"` its rows' cells stand down the
 stack instead, as `dir="row"` stands them along a placed row: a button its
@@ -560,10 +561,13 @@ and its pages are placed; `split` and `grid` place their cells on any page.
   never under the page's), and `w=` keeps its text that wide at most (a
   measure of prose); `text_view(..., look="well")` lays its prose on a well,
   and `gutter=True` numbers its lines in a gutter before them.
-- `button(..., kind="bar")` alone is a flat icon, narrower than a button's,
-  the largest its row holds (in the shell's bar every icon alone draws at
-  its zone's size, 16 units at the page's scale, centred in its cell), and
-  a button's `kind=` may be a template;
+- A button `alone=` with an icon draws the icon alone, and its label (else
+  its action's word) is the tooltip a mouse resting on it shows on the
+  desk, greyed (`off="grey"`) or not. `button(..., kind="bar")` alone is a
+  flat icon, narrower than a button's, the largest its row holds (in the
+  shell's bar every icon alone draws at its zone's size, 16 units at the
+  page's scale, centred in its cell), and a button's `kind=` may be a
+  template;
   `look="hero"` is the page's lead verb (the desk home's), half again a
   row's height with twice the pads, on a flowing page. On the desk a
   popover anchored at a button or a link hangs under it.
@@ -1183,7 +1187,9 @@ settings namespaced under your app's `id`, saved as it is written; `None`
 (Lua `nil`) for a key never set. Your app and its service share them. Games
 hold the same `prefs` (owner, 2026-11-18, #261) and ask for no permission:
 a game's run's grant carries the prefs role alone, under the game's `id`, so a game
-that becomes an app keeps its rows; a compiled game imports them from
+that becomes an app keeps its rows, and beside it a Lua game's granted device
+permissions, which its handles answer under (Devices by handle, §10) as a
+Python game's device faces answer under its run's; a compiled game imports them from
 `"moybyte.prefs"` (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
 **A cart's own files** need no permission either: any cart, app or game,
@@ -1884,7 +1890,7 @@ holds no grant. Its scenes, paint images and mouse are Moybyte's other
 extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
 **Devices by handle.** A compiled program (a compiled app or game, a WASI program,
-a native module) and a Lua program (an app or a service) hold a lease or a
+a native module) and a Lua program (an app, a game or a service) hold a lease or a
 device API by a handle where a Python program holds an object (`native/moy_kernel/moy_dev.h` is the authority
 on the leases' names, keys and answers, `runtime/system/dev_handles.py` on
 the device APIs'). `dev_open(name, cfg)` answers the handle:
