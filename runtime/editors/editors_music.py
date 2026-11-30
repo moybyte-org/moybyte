@@ -612,6 +612,30 @@ class MusicEditor(OpHistoryMixin):
         self.dirty = True
         self._clamp()
 
+    def add_clip(self, pcm, name=None):
+        """A recording as a new sound (SPEC.md 8.4): a clip SFX APPENDED (the
+        duplicate_sfx rule) under the bank's next free clip file, its PCM
+        marked for the next save, and selected. False where the bank is full
+        or already names its eight clip files."""
+        bank = self.bank
+        if len(bank.sfx) >= _ME_BANK_MAX or len(bank.clip_files()) >= 8:
+            return False
+        s = self._new_sfx()
+        if s is None:
+            return False
+        s.steps = []
+        s.clip = bank.free_clip()
+        s.pcm = pcm
+        s.name = name
+        bank.sfx.append(s)
+        bank.unsaved.add(s.clip)
+        self.sfx_idx = len(bank.sfx) - 1
+        self.step = 0
+        self.dirty = True
+        bank.touch()
+        self._clamp()
+        return True
+
     def duplicate_track(self):
         """Duplicate the WHOLE current SONG (track: pattern/speed/loop) into a
         fresh bank slot APPENDED at the end, and select the copy. Mirrors

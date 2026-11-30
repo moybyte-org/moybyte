@@ -217,3 +217,83 @@ def test_a_hush_is_measured_by_where_the_last_loud_chunk_ended():
     st = na.stats()
     hush_at, loud_at = st[10], st[11]
     assert loud_at <= hush_at              # nothing audible after the hush
+
+
+# -- clips (SPEC.md 8.4): an SFX that is a recording the cart carries --------
+
+def _square(frames, amp=20000):
+    return b"".join(int(amp if (i // 4) % 2 else -amp).to_bytes(2, "little", signed=True)
+                    for i in range(frames))
+
+
+def _clip_bank(loop=False):
+    return AudioBank.from_dict({"sfx": [{"clip": "clip_00.pcm", "loop": loop},
+                                        {"steps": [[57, 0, 7]]}],
+                                "music": [{"pattern": [0]}]})
+
+
+def test_a_clip_plays_from_sfx_once_its_file_is_given():
+    a = _open(_clip_bank())
+    na.focus(a)
+    na.sfx(a, 0)
+    assert not any(_render(200))                    # no file yet: silence
+    na.clip(a, "clip_00.pcm", _square(1100))        # 0.1 s at 11,025 Hz
+    na.sfx(a, 0)
+    assert any(_render(400))                        # 0.05 s at 8000 Hz
+    _render(600)
+    assert not any(_render(100))                    # it ended with its frames
+    assert na.active(a) == 0
+
+
+def test_a_clip_survives_a_bank_swap_and_a_music_row_plays_it():
+    a = _open(_clip_bank())
+    na.focus(a)
+    na.clip(a, "clip_00.pcm", _square(1100))
+    na.bank(a, json.dumps(_clip_bank(loop=True).to_dict()))
+    na.music(a, 0)
+    _render(2000)
+    assert any(_render(400))                        # looping, past its 0.1 s
+    na.music_stop(a)
+
+
+def test_a_session_holds_eight_clip_files():
+    names = ["c%d.pcm" % i for i in range(9)]
+    bank = AudioBank.from_dict({"sfx": [{"clip": n} for n in names[:8]]})
+    a = _open(bank)
+    for n in names[:8]:
+        na.clip(a, n, _square(10))
+    with pytest.raises(MemoryError):
+        na.clip(a, names[8], _square(10))
+    na.bank(a, json.dumps(AudioBank.from_dict({"sfx": [{"clip": names[8]}]}).to_dict()))
+    na.clip(a, names[8], _square(10))               # a file the bank dropped gives way
+
+
+def test_the_session_pushes_a_clip_once_and_again_when_it_changes():
+    from audio_session import AudioSession
+    bank = _clip_bank()
+    pcm = _square(1100)
+    bank.sfx[0].pcm = pcm
+    s = AudioSession(bank, "cart4")
+    try:
+        assert s._clips == {"clip_00.pcm": pcm}
+        s.sfx(0)
+        assert any(_render(400))
+        new = _square(1100, 1000)
+        bank.sfx[0].pcm = new
+        bank.touch()
+        assert s._clips["clip_00.pcm"] is new
+    finally:
+        s.close()
+
+
+def test_the_model_reads_writes_and_names_clips():
+    bank = AudioBank.from_dict({"sfx": [{"clip": "clip_00.pcm", "name": "roar"},
+                                        {"clip": "Bad.pcm"}, {"clip": 3},
+                                        {"steps": [[57, 0, 7]]}]})
+    assert [s.clip for s in bank.sfx] == ["clip_00.pcm", "", "", None]
+    assert bank.to_dict()["sfx"][0] == {"clip": "clip_00.pcm", "loop": False, "name": "roar"}
+    assert "steps" in bank.to_dict()["sfx"][3]
+    assert bank.clip_files() == ["clip_00.pcm"]
+    assert bank.free_clip() == "clip_01.pcm"
+    bank.read_clips(lambda n: b"\x01\x00")
+    assert bank.clips() == {"clip_00.pcm": b"\x01\x00"}

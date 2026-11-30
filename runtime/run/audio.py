@@ -124,6 +124,27 @@ def _clampi(v, lo, hi):
 # non-string.
 SFX_NAME_MAX = 24
 
+# SPEC.md 8.4: an SFX may be a CLIP, a recording the cart carries as a file
+# beside sounds.json -- raw signed 16-bit little-endian mono at CLIP_RATE.
+CLIP_RATE = 11025
+CLIP_FRAMES = 22050         # at most 2 seconds play
+CLIP_FILES = 8              # clip files a cart carries
+CLIP_NAME_MAX = 24          # bytes in the file's name
+
+
+def clip_name_ok(name):
+    """Is `name` a clip file name SPEC.md 8.4 allows: at most 24 bytes of
+    a-z 0-9 _ -, ending .pcm?"""
+    if not isinstance(name, str) or not name.endswith(".pcm"):
+        return False
+    stem = name[:-4]
+    if not stem or len(name) > CLIP_NAME_MAX:
+        return False
+    for c in stem:
+        if not ("a" <= c <= "z" or "0" <= c <= "9" or c in "_-"):
+            return False
+    return True
+
 class SFX:
     """A short sound effect: a list of [pitch, wave, vol] (or [pitch, wave, vol,
     eff]) steps at `speed` steps/second. Plain data; round-trips through
@@ -132,7 +153,7 @@ class SFX:
     pre-#170 banks stay byte-identical on disk."""
 
     def __init__(self, steps=None, speed=8, loop=False, loop_start=0,
-                 filters=0, name=None):
+                 filters=0, name=None, clip=None, pcm=None):
         # normalize each step to a [pitch, wave, vol(, eff)] list of ints
         self.steps = [self._norm(s) for s in (steps or [])]
         # FRACTIONAL speeds are legal, exactly as libmoy declares them
@@ -165,6 +186,13 @@ class SFX:
         # The label (SPEC.md 8.1): None = unnamed, "" is a name like any other.
         # The Music editor has no field for it yet; the bank carries it.
         self.name = name[:SFX_NAME_MAX] if isinstance(name, str) else None
+        # A clip (SPEC.md 8.4): the file it names ("" when the name breaks the
+        # rule: a silent clip), and its PCM once the cart's file is read
+        # (AudioBank.read_clips) or recorded. None: a synth SFX.
+        if clip is not None:
+            clip = clip if clip_name_ok(clip) else ""
+        self.clip = clip
+        self.pcm = pcm
 
     @staticmethod
     def _norm(s):
@@ -177,7 +205,17 @@ class SFX:
             step.append(_clampi(eff, 0, 7))
         return step
 
+    def is_clip(self):
+        return self.clip is not None
+
     def to_dict(self):
+        if self.clip is not None:
+            d = {"clip": self.clip, "loop": self.loop}
+            if self.filters:
+                d["filters"] = self.filters
+            if self.name is not None:
+                d["name"] = self.name
+            return d
         d = {"speed": self.speed, "loop": self.loop,
              "steps": [list(s) for s in self.steps]}
         if self.loop_start:
@@ -191,8 +229,12 @@ class SFX:
     @classmethod
     def from_dict(cls, d):
         d = d or {}
+        clip = d.get("clip")
+        if "clip" in d and not isinstance(clip, str):
+            clip = ""
         return cls(d.get("steps"), d.get("speed", 8), d.get("loop", False),
-                   d.get("loop_start", 0), d.get("filters", 0), d.get("name"))
+                   d.get("loop_start", 0), d.get("filters", 0), d.get("name"),
+                   clip)
 
 
 class MusicTrack:
@@ -256,6 +298,9 @@ class AudioBank:
         # and never reach the Python session at all.
         self.rev = 0
         self.sessions = []
+        # Clip files recorded since the last save (SPEC.md 8.4): the save
+        # writes these beside sounds.json.
+        self.unsaved = set()
 
     def touch(self):
         """Mark the bank edited (see `rev`), and push it to every session
@@ -263,6 +308,47 @@ class AudioBank:
         self.rev += 1
         for s in self.sessions:
             s._sync()
+
+    def clip_files(self):
+        """The distinct clip files the bank names, first-named first, at most
+        CLIP_FILES (SPEC.md 8.4; libmoy's moy_bank_clips)."""
+        out = []
+        for s in self.sfx:
+            if s.clip and s.clip not in out:
+                if len(out) >= CLIP_FILES:
+                    break
+                out.append(s.clip)
+        return out
+
+    def clips(self):
+        """{file: pcm} of the clips the bank holds the PCM of."""
+        out = {}
+        names = self.clip_files()
+        for s in self.sfx:
+            if s.clip in names and s.pcm is not None and s.clip not in out:
+                out[s.clip] = s.pcm
+        return out
+
+    def read_clips(self, read):
+        """Fill each clip's PCM from `read(file)` (bytes, or None when the cart
+        lacks it: that clip stays silent)."""
+        got = {}
+        for name in self.clip_files():
+            try:
+                got[name] = read(name)
+            except OSError:
+                got[name] = None
+        for s in self.sfx:
+            if s.clip in got:
+                s.pcm = got[s.clip]
+
+    def free_clip(self):
+        """A clip file name no SFX names yet: clip_00.pcm, clip_01.pcm, ..."""
+        used = set(s.clip for s in self.sfx if s.clip)
+        n = 0
+        while "clip_%02d.pcm" % n in used:
+            n += 1
+        return "clip_%02d.pcm" % n
 
     def get_sfx(self, n):
         if 0 <= n < len(self.sfx):

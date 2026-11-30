@@ -58,6 +58,13 @@ enum {
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n);
 // Replace the session's bank. Its voices and music stop.
 int moy_aud_bank(uint32_t s, const char *bank_json, size_t n);
+// A clip file of the session's cart (SPEC.md 8.4): `frames` signed 16-bit
+// frames at MOY_A_CLIP_RATE, copied, kept under `name` and attached to this
+// bank and every one the session parses after, until the same name comes
+// again or the session closes. Past MOY_A_CLIP_FRAMES only 2 s are kept. At
+// most MOY_A_CLIP_FILES names: past that FULL, unless one is no longer in the
+// bank, whose slot it takes.
+int moy_aud_clip(uint32_t s, const char *name, const int16_t *pcm, size_t frames);
 // Make `s` the audible session; 0 focuses none. The first focus of a live
 // session starts the board's output (moy_aud_out_start), never earlier.
 int moy_aud_focus(uint32_t s);
