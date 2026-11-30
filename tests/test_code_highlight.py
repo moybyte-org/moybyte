@@ -246,3 +246,24 @@ def test_the_syntax_colours_are_the_themes_code_roles(tmp_path):
     ws.frame(1 / 30)
 
 
+
+
+def test_a_crash_leaves_no_error_on_the_next_cart_opened(tmp_path):
+    # A cart that stopped, its See why taken, then another cart opened in the
+    # Editor: the second opens on its own code, with none of the first's error
+    # mark, popover or stop card (the owner's Notes crash, then their cart).
+    from runtime import moy_carts
+    ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n    boom()\n", title="Broke")
+    moy_carts.create("Mine", str(tmp_path / "carts"), src="def _draw():\n    cls(1)\n")
+    ws.frame(1 / 30)
+    assert ws.cart_error and ws.crash_to_code()
+    assert ws.code_err is not None and ws.crash_popup is not None
+    ws.pause.stop()                        # a stop card the run left up
+    ws.carts.rescan()
+    mine = next(c for c in ws.carts.all if c.get("title") == "Mine")
+    ws.open_in_editor(mine)
+    ws.frame(1 / 30)
+    assert ws.cart.get("title") == "Mine" and ws.cart_error is None
+    assert ws.code_err is None and ws.code_err_row is None
+    assert ws.crash_popup is None
+    assert not ws.pause.open
