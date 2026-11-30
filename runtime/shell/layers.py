@@ -63,8 +63,9 @@ class Layer:
     `page_title` and `ball_steps`. `B_BACK`: its B is the host's back, as
     every app's is; a surface whose B is a button of its own leaves it
     False. `ESC_LEAVES`: Esc on its first page leaves it. `KEYS_IDLE`: a
-    frame of no input after another does nothing in its `handle_input`
-    (which answers True to it), so a window's route hands it none
+    frame of no key input after another (a finger's drag is its
+    `handle_pointer`'s) does nothing in its `handle_input` (which answers
+    True to it), so a window's route hands it none
     (`WindowRoute._keys_idle`); a surface whose `handle_input` also asks
     whether its page is still moving leaves it False.
 

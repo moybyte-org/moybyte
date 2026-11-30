@@ -1486,6 +1486,42 @@ def test_a_drag_in_the_code_pane_draws_the_pane_alone(desk):
     assert got == [list(pane)] * len(got)
 
 
+def test_a_drag_in_the_code_pane_hands_its_keys_nothing_and_still_coasts(desk):
+    """A finger's drag in the focused Code pane is no key: after its first
+    frame the Editor's keys are handed nothing (`KEYS_IDLE`), its frames
+    still scroll the code, and its release coasts on to rest with no input;
+    the next key reaches the pane again."""
+    ws, drv = desk
+    d, pane = _code_ready(ws, drv)
+    ws.editor.set_text("\n".join("v%d = %d" % (n, n) for n in range(300)))
+    ws.mark_dirty()
+    drv.frame(DT)
+    handed = []
+    real = ws.code_layer.handle_input
+
+    def counted(i):
+        handed.append(ws.frame_state.frames_drawn)
+        return real(i)
+    ws.code_layer.handle_input = counted
+    x, y = (pane[0] + pane[2]) // 2, (pane[1] + pane[3]) * 3 // 4
+    drv.touch(x, y)
+    drv.frame(DT)
+    del handed[:]
+    for n in range(1, 9):
+        drv.touch_drag(x, y - 24 * n)
+        drv.frame(DT)
+    assert len(handed) <= 1 and ws.editor.top > 0
+    top = ws.editor.top
+    drv.touch_up()
+    for _ in range(40):
+        drv.frame(DT)
+    assert ws.editor.top > top                  # its release coasted on
+    assert d.KEYS_IDLE
+    del handed[:]
+    _tap(drv, ord("a"))
+    assert handed and ws.editor.lines[ws.editor.row].count("a")
+
+
 def test_a_grown_code_pane_draws_its_key_frames_alone(desk):
     """A pane grown over the workspace is a split of one (the workspace
     page's `draw_splits`), which names it as the pane the keys reach: a key

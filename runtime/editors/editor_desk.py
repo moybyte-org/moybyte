@@ -797,6 +797,28 @@ class EditorDesk(Layer):
         return None
 
     @property
+    def KEYS_IDLE(self):
+        """A frame of no input after another does nothing here
+        (`Layer.KEYS_IDLE`) while the keys reach a Code pane, whose view
+        coasts and glides on its draw alone: not while its autoscroll runs
+        (each frame's input marks it), the middle button pans a view, or a
+        header's menu or a prompt holds the keys."""
+        ws = self.ws
+        if self._mid is not None or ws.block_ui.blk_kbd is not None or self._menu_open():
+            return False
+        was = ws.layout
+        if self._drew_in is not None:
+            ws.layout = self._drew_in
+        try:
+            own = self._own_geom()
+        finally:
+            ws.layout = was
+        if own is None or own[0] not in _TEXT_PANES:
+            return False
+        layer = ws.layer_of(own[1])
+        return layer is not None and not layer.autoscrolling()
+
+    @property
     def HELD(self):
         ws = self.ws
         was = ws.layout
