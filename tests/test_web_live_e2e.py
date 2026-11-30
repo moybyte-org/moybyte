@@ -120,9 +120,17 @@ def test_a_page_a_zero_serves_plays_a_console(cart, loader, live_exe, tmp_path, 
           "cart: s.cart, notice: s.notice, stats: s.link_stats, live: s.live && "
           "{opens: s.live.opens, drops: s.live.drops, up: s.live.up, down: s.live.down}}))")
     try:
+        # The page joins the console's lobby as a kid does: the game's title
+        # (Enter), its MULTIPLAYER row (down, Enter) opens the Multiplayer
+        # screen, and the console's game, the row under Host a game once its
+        # beacon is heard, is joined (down, Enter); the console then starts.
+        keys = [{"key": "Enter"}, {"wait": 500}, {"key": "ArrowDown"}, {"wait": 300},
+                {"key": "Enter"}, {"wait": 3000}, {"key": "ArrowDown"}, {"wait": 300},
+                {"key": "Enter"}]
         steps = [{"waitFor": "window.__moyState().then(s => s.cart === %r)" % cart,
                   "timeout": 30000},
-                 {"js": st % "OPEN"},
+                 {"wait": 1000},
+                 {"js": st % "OPEN"}] + keys + [
                  {"waitFor": "window.__moyState().then(s => s.link && s.link[2])",
                   "timeout": 30000},
                  {"wait": 4000},
