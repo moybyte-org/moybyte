@@ -119,9 +119,8 @@ def _until(page, win, cond, timeout=3.0):
     return False
 
 
-def test_a_window_s_message_reaches_its_service_and_the_answer_comes_back(board, page_so,
-                                                                          tmp_path):
-    lib = L._page_lib(page_so, "p", str(tmp_path))
+def test_a_window_s_message_reaches_its_service_and_the_answer_comes_back(board, page_so):
+    lib = L._page_lib(page_so, "p")
     win = Window(lib)
     page = L.Page(board, lib, True).open()
     assert _until(page, win, lambda g: ("system", "board", [1]) in g), win.got
@@ -140,9 +139,8 @@ def test_a_window_s_message_reaches_its_service_and_the_answer_comes_back(board,
         time.sleep(0.05)
 
 
-def test_a_dropped_socket_is_said_and_a_send_meanwhile_reaches_nobody(board, page_so,
-                                                                      tmp_path):
-    lib = L._page_lib(page_so, "q", str(tmp_path))
+def test_a_dropped_socket_is_said_and_a_send_meanwhile_reaches_nobody(board, page_so):
+    lib = L._page_lib(page_so, "q")
     win = Window(lib)
     page = L.Page(board, lib, True).open()
     assert _until(page, win, lambda g: ("system", "board", [1]) in g), win.got

@@ -37,6 +37,7 @@ from test_install_heap import _repo                     # noqa: E402
 from test_ota_signing import TEST_KEYS                  # noqa: E402
 
 import zero_host                                        # noqa: E402
+from net_ports import free_port                         # noqa: E402
 from tools import board_config                          # noqa: E402
 
 # What a C3's Python heap has free once its host is up (the on-glass suite's
@@ -209,9 +210,7 @@ class Twin:
         _Shelf.routes = dict((u[len(base):], d) for u, d in repo.routes().items())
         threading.Thread(target=self.web.serve_forever, daemon=True).start()
         self.shelf = repo.url("index.json")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = free_port()
         conf = tmp_path / "twin.json"
         conf.write_text(json.dumps({
             "port": self.port, "keys": TEST_KEYS, "free": free, "step": step,

@@ -7,9 +7,9 @@
 #
 #   /          this checkout's tree, the stable site (run it from master's)
 #   /dev/      the dev tree's, DIR (default: _dev in this checkout, made with
-#              `git worktree add` at origin/dev when absent; --pull moves it
-#              to origin/dev first); its flasher names the images under
-#              /firmware/, which holds each release image once
+#              `git worktree add` at dev when absent; --pull moves it to dev
+#              first); its flasher names the images under /firmware/, which
+#              holds each release image once
 #   /console/  My consoles and the packs, by this tree's tools/os_site.py
 #              when it has one, else the dev tree's
 #   /carts/    moybyte-org/carts' shelf, Get Carts' default index
@@ -23,6 +23,10 @@
 #   /404.html  site/404.html: Cloudflare Pages answers a missing path with it
 #              and a 404, as GitHub Pages does (without one, Pages serves
 #              index.html with a 200 for every missing path)
+#
+# dev and master are each the furthest of the local branch and every
+# remote's (`tools/worktree.py furthest`, which fetches them first): no
+# remote is trusted to be current.
 #
 # The firmware images and the packs come from the rolling releases
 # (firmware-latest, firmware-beta) in the R2 bucket, each folder listed by
@@ -52,7 +56,7 @@ while [ $# -gt 0 ]; do
     --pull) PULL=1; shift ;;
     --carts) CARTS="$2"; shift 2 ;;
     --r2-local) R2=(--r2-local "$(realpath -m "$2")"); shift 2 ;;
-    -h|--help) sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "!! unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -70,19 +74,20 @@ command -v node >/dev/null || die "node (22) is not on PATH: the hero's stills n
 command -v google-chrome >/dev/null || die "google-chrome is not on PATH: the hero's stills need it"
 
 # The dev tree: one this script made (or was pointed at), never this checkout.
+furthest() { python3 "${STABLE}/tools/worktree.py" furthest "$1"; }
 if [ ! -e "${DEV}/.git" ]; then
-  note "dev tree: git worktree add ${DEV} at origin/dev"
-  git -C "${STABLE}" fetch -q origin dev || die "cannot fetch origin/dev"
-  git -C "${STABLE}" worktree add -q --detach "${DEV}" origin/dev || die "cannot make ${DEV}"
+  REF="$(furthest dev)" || die "cannot read dev"
+  note "dev tree: git worktree add ${DEV} at ${REF}"
+  git -C "${STABLE}" worktree add -q --detach "${DEV}" "${REF}" || die "cannot make ${DEV}"
 elif [ "${PULL}" = 1 ]; then
   [ -z "$(git -C "${DEV}" status --porcelain --untracked-files=no)" ] \
     || die "${DEV} has local changes: --pull would drop them"
-  git -C "${DEV}" fetch -q origin dev && git -C "${DEV}" checkout -q --detach origin/dev \
-    || die "cannot move ${DEV} to origin/dev"
+  REF="$(furthest dev)" && git -C "${DEV}" checkout -q --detach "${REF}" \
+    || die "cannot move ${DEV} to dev"
 fi
-git -C "${STABLE}" fetch -q origin master 2>/dev/null
-[ "$(git -C "${STABLE}" rev-parse HEAD)" = "$(git -C "${STABLE}" rev-parse origin/master 2>/dev/null)" ] \
-  || echo "!! ${STABLE} is not at origin/master: the stable site is its tree as it stands"
+MASTER="$(furthest master 2>/dev/null)"
+[ -n "${MASTER}" ] && [ "$(git -C "${STABLE}" rev-parse HEAD)" = "$(git -C "${STABLE}" rev-parse "${MASTER}")" ] \
+  || echo "!! ${STABLE} is not at master (${MASTER:-none}): the stable site is its tree as it stands"
 note "stable: $(git -C "${STABLE}" log -1 --format='%h %cs %s' | cut -c1-90)"
 note "dev:    $(git -C "${DEV}" log -1 --format='%h %cs %s' | cut -c1-90)"
 

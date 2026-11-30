@@ -329,6 +329,26 @@ def test_enter_keeps_what_it_confirmed(tmp_path, runtime):
     assert _name(ws) == "Srbija1"
 
 
+@pytest.mark.parametrize("runtime", ["lua", "python"])
+def test_an_enter_typed_behind_the_keys_ends_the_edit_after_them(tmp_path, runtime):
+    """A desk keyboard's keys reach the console a byte a frame, so on a page
+    whose frames are slow the keys typed in one of them wait in the driver's
+    queue. Enter's own press waits behind them: it ended the edit with the
+    keys still queued, and they landed in nothing (a station's address typed
+    into Music lost its tail on a loaded machine)."""
+    ws, drv = _open(tmp_path, "Field App", LUA_APP if runtime == "lua" else PY_APP, runtime)
+    _edit(drv)
+    for ch in "abcdef":
+        drv.key_down(ord(ch))
+        drv.key_up(ord(ch))
+    drv.key_down(0x0D)
+    drv.key_up(0x0D)
+    for _ in range(12):
+        drv.frame(DT)
+    assert _name(ws) == "abcdef"
+    assert not ws.input.text_mode, "and the Enter ended the edit"
+
+
 def _stop(ws):
     """One frame of a board's input with a keyboard's Esc (`stop`) pressed,
     through the console's router."""

@@ -230,6 +230,9 @@ class ConsoleDriver:
         self._held_ext = set()  # buttons held via hold() -- press cleanup must not
                                 # release them
         self._typed = []        # queued typed chars; frame() feeds ONE per frame
+        self._fed = 0           # the typed chars frame() has fed
+        self._later = []        # (chars fed first, key, button): a text-mode key's
+                                # press behind the chars typed before it
         self._key_held = 0      # physically held printable key (khold latch): in
                                 # game mode it streams as last_key every frame,
                                 # the web twin of the device raw-matrix hold
@@ -303,8 +306,14 @@ class ConsoleDriver:
             button = CART_KEYS.get(_fold(typed))
         if button is not None and self._key_btn.get(_fold(code)) != button:
             self._key_btn[_fold(code)] = button
-            self.hold(button, True)
-            self._pending.append(button)    # a tap shorter than a frame still presses
+            if self._typed and getattr(self.input, "text_mode", False):
+                # The chars typed before it still wait, a frame each: its
+                # press waits for them, or an Enter ends the edit they type
+                # into before they land.
+                self._later.append((self._fed + len(self._typed), _fold(code), button))
+            else:
+                self.hold(button, True)
+                self._pending.append(button)    # a tap shorter than a frame still presses
         if _mi.KEY_LEFT <= code <= _mi.KEY_DOWN and not mods & _CHORD:
             return                      # an arrow alone is the d-pad; a chord's an event
         if code == _KEY_F11 and not mods:
@@ -490,6 +499,11 @@ class ConsoleDriver:
         return ws.frame_state.frames_drawn
 
     def frame(self, dt):
+        while self._later and self._later[0][0] <= self._fed:
+            _at, key, button = self._later.pop(0)
+            self._pending.append(button)
+            if self._key_btn.get(key) == button:     # still down: it holds
+                self.hold(button, True)
         for name in self._pending:
             self.input.set_held(name, True)
         # One queued byte per frame, written before the merge publishes its
@@ -506,6 +520,7 @@ class ConsoleDriver:
             if (self._typed[0] != self._key_prev
                     or not getattr(self.input, "text_mode", False)):
                 nxt = self._typed.pop(0)
+                self._fed += 1
         if (nxt == 0 and self._key_held
                 and not getattr(self.input, "text_mode", False)):
             nxt = self._key_held     # game mode: a held key streams every frame

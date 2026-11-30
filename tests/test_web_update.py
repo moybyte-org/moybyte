@@ -208,18 +208,9 @@ def _parked(ws, host):
     screen -- the state every request in this section arrives in, and the one
     that made a browser-driven install impossible: the update screen is not up,
     so nothing would have advanced it."""
-    import socket
-    for attempt in range(5):            # a free port can be taken before the bind
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        host.port = s.getsockname()[1]
-        s.close()
-        try:
-            host.start(ip="127.0.0.1")
-            break
-        except OSError:
-            if attempt == 4:
-                raise
+    from net_ports import free_port
+    host.port = free_port()
+    host.start(ip="127.0.0.1")
     assert host.serving
     ws.webhost = host
     ws.web.park()

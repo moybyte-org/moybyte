@@ -34,6 +34,7 @@ import time
 import pytest
 
 import test_moy_sh as SH
+from net_ports import free_port
 from runtime.host import seal_binding
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -133,9 +134,7 @@ def serve(exe, out, store="sd/moybyte"):
     system.mkdir(parents=True)
     for sub in ("carts", "files"):
         (tree / store / sub).mkdir(parents=True)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     out.mkdir(parents=True, exist_ok=True)
     log = open(out / "server.log", "w+")
     env = dict(os.environ, MOY_SH_ROOT=str(tree), ASAN_OPTIONS="detect_leaks=0")

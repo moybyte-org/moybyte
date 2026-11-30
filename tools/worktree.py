@@ -4,6 +4,7 @@
     tools/worktree.py new NAME [--from dev]   .claude/worktrees/NAME on branch NAME
     tools/worktree.py rm NAME [--force]       remove it and its build trees
     tools/worktree.py prune [--dry-run]       remove every worktree whose work is landed
+    tools/worktree.py furthest BRANCH         print the ref BRANCH names (below)
 
 `new` gives the worktree, beside the checkout git makes:
 
@@ -33,7 +34,9 @@ one that fails keeps its last fetch), and the one that contains all the
 others is it. No remote is trusted to be current (a worktree pushes dev
 without moving the main checkout's dev; a remote can stop being pushed);
 when they have diverged, the local branch is it. `new` starts at dev read
-that way.
+that way, and `furthest` prints the ref so read (`gitlab/dev`, or `dev`) for
+the tools that take a base from it: tools/preflight.sh diffs against it,
+tools/site_local.sh builds the site's /dev/ from it.
 
 `rm` refuses a worktree with uncommitted changes to tracked files, or with
 commits landed on neither `--into` (default dev) nor master, each read as
@@ -275,6 +278,14 @@ def furthest(main, branch, fetched=False):
     return branch if branch in refs else (refs[0] if refs else None)
 
 
+def cmd_furthest(a, main):
+    ref = furthest(main, a.branch)
+    if not ref:
+        raise WorktreeError("no branch %s, local or on a remote" % a.branch)
+    print(ref)
+    return 0
+
+
 def landings(main, into):
     """The refs a commit counts as landed on: `into` and master, each read
     by `furthest`, fetched together."""
@@ -445,6 +456,8 @@ def parser():
     p.add_argument("--min-age", type=int, default=120, metavar="MIN",
                    help="keep a tree made fewer than MIN minutes ago: a "
                         "worker between commands holds no process (120)")
+    p = sub.add_parser("furthest", help="print the furthest copy of a branch")
+    p.add_argument("branch")
     return ap
 
 
@@ -456,7 +469,8 @@ def main(argv=None, start=HERE):
         return 2
     try:
         m = main_checkout(start)
-        return {"new": cmd_new, "rm": cmd_rm, "prune": cmd_prune}[a.cmd](a, m)
+        return {"new": cmd_new, "rm": cmd_rm, "prune": cmd_prune,
+                "furthest": cmd_furthest}[a.cmd](a, m)
     except WorktreeError as exc:
         print(exc, file=sys.stderr)
         return 2

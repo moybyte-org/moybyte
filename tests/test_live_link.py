@@ -18,6 +18,7 @@ echo, and a channel the board does not serve passed over.
 """
 import base64
 import ctypes
+import itertools
 import json
 import os
 import random
@@ -65,10 +66,23 @@ def page_so(tmp_path_factory):
     return so
 
 
-def _page_lib(so, name, tmp):
-    path = os.path.join(tmp, name + ".so")
+_COPIES = itertools.count()
+
+
+def page_copy(so, name):
+    """A page's own copy of the library `so`, loaded: its state is static, so
+    each page needs one the process has not loaded before. The copy stays
+    beside `so` for the session, because a test's tmp_path is deleted once it
+    passes, and a copy made where a deleted one was can take its inode back,
+    which dlopen reads as the library it already holds: the second run of a
+    test got the first run's page, its radio hold already said."""
+    path = os.path.join(os.path.dirname(so), "%s.%d.so" % (name, next(_COPIES)))
     shutil.copy(so, path)
-    d = ctypes.CDLL(path)
+    return ctypes.CDLL(path)
+
+
+def _page_lib(so, name):
+    d = page_copy(so, name)
     U32, Z, I, B = ctypes.c_uint32, ctypes.c_size_t, ctypes.c_int, ctypes.c_char_p
     for fn, args, res in (("moy_link_start", [U32], I), ("moy_link_stop", [], None),
                           ("moy_link_rate", [I], I), ("moy_link_channel", [I], I),
@@ -527,8 +541,8 @@ def two_pages(twin_exe, page_so, tmp_path, monkeypatch, air):
     (tmp_path / "b").mkdir()
     ha = _twin(twin_exe, tmp_path / "a", monkeypatch, air, MAC_A, sealed=True)
     hb = _twin(twin_exe, tmp_path / "b", monkeypatch, air, MAC_B, sealed=False)
-    pa = Page(ha, _page_lib(page_so, "a", str(tmp_path)), True).open()
-    pb = Page(hb, _page_lib(page_so, "b", str(tmp_path)), False).open()
+    pa = Page(ha, _page_lib(page_so, "a"), True).open()
+    pb = Page(hb, _page_lib(page_so, "b"), False).open()
     yield ha, hb, pa, pb, air
     ha.end()
     hb.end()
@@ -583,7 +597,7 @@ def test_two_pages_play_one_match_through_two_boards(two_pages):
 def test_a_page_plays_a_console(twin_exe, page_so, tmp_path, monkeypatch, air):
     ha = _twin(twin_exe, tmp_path, monkeypatch, air, MAC_A, sealed=True)
     try:
-        pa = Page(ha, _page_lib(page_so, "a", str(tmp_path)), True).open()
+        pa = Page(ha, _page_lib(page_so, "a"), True).open()
         clock = E._Clock()
         la, lc = _page_link(pa, clock, "A"), _console(air, clock)
         sides = [(la, E._Ws()), (lc, E._Ws())]
@@ -652,7 +666,7 @@ def test_a_link_held_before_the_socket_opens_brings_the_radio_up_when_it_does(
     socket is open: the hold is kept and said when the socket opens."""
     ha = _twin(twin_exe, tmp_path, monkeypatch, air, MAC_A, sealed=True)
     try:
-        lib = _page_lib(page_so, "early", str(tmp_path))
+        lib = _page_lib(page_so, "early")
         assert lib.moy_link_start(0) == 0, "a hold with no socket yet is taken"
         assert not PageRadio(lib).send(BCAST, b"x"), "and a send before it opens refused"
         page = Page(ha, lib, True).open()

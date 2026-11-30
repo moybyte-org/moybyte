@@ -8,7 +8,6 @@ runs MicroPython's own asyncio under the real guard on the desktop
 MicroPython, both builds, and holds an idle asyncio service's tick to no
 allocation."""
 
-import socket
 import subprocess
 import time
 
@@ -17,6 +16,7 @@ import pytest
 from runtime import aio, moybyte, os_log, scheduler as S
 from runtime import sched_python as Y
 from runtime import moy_log as L
+from net_ports import free_port
 from test_scheduler import Guard, _clear
 from unix_mp import find_unix_mp, require_unix_mp, runtime_tree
 
@@ -227,14 +227,6 @@ asyncio.run(main())
     assert p.state == S.EXITED and p.code == 4
 
 
-def _free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 STREAM = '''
 import asyncio
 got = []
@@ -258,7 +250,7 @@ asyncio.run(main())
 
 
 def test_a_stream_over_a_socket_waits_on_the_poller(sched):
-    pid = sched.start(_cart(STREAM.replace("PORT", str(_free_port()))))
+    pid = sched.start(_cart(STREAM.replace("PORT", str(free_port()))))
     p = sched.procs[pid]
     ns = p.ns
     for _ in range(200):
@@ -400,7 +392,7 @@ def test_on_micropythons_asyncio_under_the_real_guard(tmp_path):
     if board is not None:
         exes.append(("board", board))
     for tag, x in exes:
-        stream = STREAM.replace("PORT", str(_free_port()))
+        stream = STREAM.replace("PORT", str(free_port()))
         script = tmp_path / ("aio_%s.py" % tag)
         script.write_text(VM_SCRIPT.replace("@TREE@", repr(runtime_tree()))
                           .replace("@STREAM@", repr(stream)))
