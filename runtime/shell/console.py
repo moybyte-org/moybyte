@@ -1314,6 +1314,8 @@ class Workstation:
         self.about_layer = _AboutLayer(self)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
+        self._ptr_drawn = [[0, 0, 0, 0] for _ in range(3)]  # its last stamps' boxes
+        self._ptr_i = 0
 
     def content_layer(self):
         """The active content layer, keyed by the back-stack top / menu_view (never the
@@ -3853,9 +3855,7 @@ class Workstation:
                     if _dsf is not None:
                         _dsf()
                     self._draw_tool_band()
-            if _fold_live and (layer is not self.cursor_layer
-                               or (self.pointer is not None
-                                   and self.pointer.visible)):
+            if _fold_live and (layer is not self.cursor_layer or self.pointer_owes()):
                 _dsf = self._disarm_fn()
                 if _dsf is not None:
                     _dsf()
@@ -3985,15 +3985,21 @@ class Workstation:
         # (`Appearance.pointer_at`), its hotspot on the pointer.
         # Its stamp in this buffer goes back first, where nothing painted over it
         # (`pointers.Under`): drawn again over itself, its blended edges would
-        # darken. Only a frame that draws it writes there: the frame disarms a
-        # board's deferred stamp for the cursor's layer only then (`frame`).
+        # darken. Only a frame that draws it or puts it back writes there:
+        # the frame disarms a board's deferred stamp for the cursor's layer
+        # only then (`frame`, `pointer_owes`).
+        # A hidden cursor still puts its last stamp back in each buffer a
+        # frame draws, or it would stay where it hid.
         if self.splash_until is not None:
             return                        # no cursor over the boot logo
         p = self.pointer
+        cv = self.sys_canvas
+        under = self._ptr_under
+        under.put_back(cv)
+        d = self._ptr_drawn[self._ptr_i]
+        self._ptr_i = (self._ptr_i + 1) % len(self._ptr_drawn)
+        d[2] = 0
         if p is not None and p.visible:
-            cv = self.sys_canvas
-            under = self._ptr_under
-            under.put_back(cv)
             fam, px = self.look.pointer_at(self.look.effective_chrome_scale())
             shape = self.pointer_shape() or "arrow"
             b = _pointers.box(fam, shape, p.x, p.y, px, under.box)
@@ -4001,6 +4007,31 @@ class Workstation:
                 under.keep(cv, b[0], b[1], b[2], b[3])
                 _pointers.draw(cv, fam, shape, p.x, p.y, px, self.look.pointer_fill)
                 under.drawn(cv)
+                d[0], d[1], d[2], d[3] = b[0], b[1], b[2], b[3]
+
+    def pointer_owes(self):
+        """Whether the cursor changes pixels this frame: it is visible, or a
+        stamp of the last frames is still to go back (`note_pointer`)."""
+        p = self.pointer
+        if p is not None and p.visible:
+            return True
+        for d in self._ptr_drawn:
+            if d[2]:
+                return True
+        return False
+
+    def note_pointer(self, nd):
+        """Hand `nd` (a compositor's `note_damage`) the boxes the cursor
+        changes this frame: where it draws now, where it is visible, and
+        where the last frames drew it, whose stamps the buffers put back
+        (each retained buffer its own, so the last three cover every
+        buffer's)."""
+        b = self.pointer_box()
+        if b is not None:
+            nd(b[0], b[1], b[2], b[3])
+        for d in self._ptr_drawn:
+            if d[2]:
+                nd(d[0], d[1], d[2], d[3])
 
     def pointer_box(self):
         """(x, y, w, h) the pointer covers on the system canvas this frame, or

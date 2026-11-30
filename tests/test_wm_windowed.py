@@ -2542,6 +2542,18 @@ def test_moving_cursor_leaves_no_trail_on_the_desk(tmp_path):
                 stale += sum(1 for a, c in zip(b, snap(bx)) if a != c)
     assert stale == 0, "stale cursor pixels remained on skipped desk frames"
     assert restored == 0, "a cursor's motion restored the desk"
+    gone = {x: snap(x) for x in (800,)}
+    p.x = 400                                      # a clean desk at 800 to compare
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    clean = snap(800)
+    p.x = 800
+    drv.frame(1 / 30)
+    p.visible = False                              # it hides where it stands
+    for _ in range(4):
+        ws.frame_state.dirty = True
+        drv.frame(1 / 30)
+    assert snap(800) == clean and gone[800] != clean, "the hidden cursor stayed"
 
 
 def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(tmp_path):
