@@ -163,6 +163,41 @@ def test_runtime_crash_marks_offending_line_when_editor_opens(tmp_path):
     assert ws.editor.row == 2
 
 
+def test_an_update_without_dt_marks_its_def_line(tmp_path):
+    # The console calls _update(dt): one defined without it raises calling
+    # it, before any of its lines runs, so no traceback frame names a line.
+    # The error names the def and says how the console calls it.
+    src = "x = 0\n\ndef _update():\n    pass\n\ndef _draw():\n    cls(0)\n"
+    ws = _make_ws_with_cart(tmp_path, src)
+    ws.frame(1 / 30)
+    assert ws.cart_error and "_update(dt)" in ws.cart_error
+    assert ws.run.player.crash_line == 3
+    ws.text.set_menu_view("code")
+    ws.screen = "menu"
+    assert ws.code_err_row == 2
+
+
+def test_an_init_with_a_parameter_marks_its_def_line(tmp_path):
+    src = "def _init(n):\n    pass\n\ndef _draw():\n    cls(0)\n"
+    ws = _make_ws_with_cart(tmp_path, src)
+    ws.frame(1 / 30)
+    assert ws.cart_error and "_init()" in ws.cart_error
+    assert ws.run.player.crash_line == 1
+
+
+def test_an_unbound_global_marks_its_line(tmp_path):
+    # The owner's paddle: a global `+=`d in a function that does not declare
+    # it (tests/fixtures/cart_errors/unbound.moy; the native emitter's half is
+    # tests/test_native_cart_errors.py).
+    from pathlib import Path
+    src = (Path(__file__).parent / "fixtures" / "cart_errors" / "unbound.moy"
+           / "main.py").read_text()
+    ws = _make_ws_with_cart(tmp_path, src)
+    ws.frame(1 / 30)
+    assert ws.cart_error and "ballx" in ws.cart_error
+    assert ws.run.player.crash_line == 7
+
+
 def test_clean_cart_has_no_crash_line(tmp_path):
     ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(3)\n")
     ws.frame(1 / 30)

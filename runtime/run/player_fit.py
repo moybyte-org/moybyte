@@ -106,6 +106,35 @@ def _exc_cart_line(exc, fname="<cart>"):
     return getattr(exc, "lineno", None)            # SyntaxError caught at compile
 
 
+# How the console calls each hook: what a hook's own TypeError is told, which
+# MicroPython words without the hook's name ("function takes 0 positional
+# arguments but 1 were given").
+HOOK_CALLS = {"_update": "_update(dt)", "_draw": "_draw()", "_init": "_init()",
+              "_layout": "_layout(w, h, fs)"}
+
+
+def _hook_where(text, hook, src):
+    """An error raised calling `hook` itself, before any of its body ran (a
+    `_update` defined without `dt`, a hook that is not a function): the
+    1-based line that defines it in `src` (a top-level `def hook` or
+    `hook =`), or None, and the error text naming how the console calls it
+    when the error is the call's TypeError."""
+    if text.startswith("TypeError") and hook in HOOK_CALLS:
+        text = text + "; the console calls " + HOOK_CALLS[hook]
+    n = 0
+    for ln in (src or "").split("\n"):
+        n += 1
+        if ln.startswith("def " + hook):
+            rest = ln[4 + len(hook):].lstrip()
+            if rest.startswith("("):
+                return n, text
+        elif ln.startswith(hook):
+            rest = ln[len(hook):].lstrip()
+            if rest.startswith("=") and not rest.startswith("=="):
+                return n, text
+    return None, text
+
+
 # The cart runtimes a manifest may name besides the console's own Python, and
 # how the runtime-missing panel says each. A build carries a runtime when
 # `ws.runtimes` maps its name to a factory; an absent key is the panel.

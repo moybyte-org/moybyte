@@ -198,7 +198,7 @@ import app_perms as _perms
 from editor_handle import EditorHandle
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
-from player_fit import (_nativize, _verdict, _exc_cart_line, RUNTIME_NAMES, _compiled,
+from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
                         _cart_missing, _out_of_memory, _lua_err_text, _lua_cart_where,
@@ -278,6 +278,8 @@ class Player(PlayerDiag):
         self.crash_file = None        # WHICH of the cart's scripts that line is in
                                       # (SPEC.md 4), or None for main/no crash
         self._app_drawn = False       # the user app's run painted a frame (its heal)
+        self._hook = None             # the Python cart hook being called: an error
+                                      # its call raises names the line defining it
         self._cart_start_ms = 0       # _ticks_ms when the running cart last start()ed
         self.verdict = None           # the run's (runtime, vm_free, why): _verdict
         self.front = False           # the run is the kernel loop's foreground
@@ -596,6 +598,17 @@ class Player(PlayerDiag):
         if tell:
             self._app_wh = (w, h, fs)
         return True
+
+    def _python_crash_line(self, exc, src):
+        """The kid's line a Python cart's error names: its traceback's
+        deepest cart frame, else, for an error raised calling a hook itself
+        (`_update` without `dt`), the line defining that hook, whose name
+        `cart_error` then says how the console calls."""
+        hook, self._hook = self._hook, None
+        line = self._map_crash_line(_exc_cart_line(exc))
+        if line is None and hook is not None:
+            line, self.cart_error = _hook_where(self.cart_error, hook, src)
+        return line
 
     def _map_crash_line(self, line):
         """Map a crash line reported against the NATIVIZED source back to the
@@ -1006,6 +1019,7 @@ class Player(PlayerDiag):
             t5 = _ticks_ms()
             _was = _cart_text(self._boundary)
             a0 = _allocated()
+            self._hook = None
             try:
                 exec(code, ns)
                 t_exec = _ticks_diff(_ticks_ms(), t5)
@@ -1017,9 +1031,12 @@ class Player(PlayerDiag):
                     self._app_layout = ns.get("_layout")
                     if self._app_layout is not None:
                         self._app_wh = self._layout_args()
+                        self._hook = "_layout"
                         self._app_layout(*self._app_wh)
                 if ns.get("_init"):
+                    self._hook = "_init"
                     ns["_init"]()
+                self._hook = None
                 if self.ui is not None and _tree.wants(cart):
                     self.tree = _tree.CartTree(self, ns)
             finally:
@@ -1035,8 +1052,8 @@ class Player(PlayerDiag):
             # exception whose __str__ itself raises would otherwise escape here and
             # become the exact silent device hang the panel exists to prevent.
             self.cart_error = _err_text(exc)
+            self.crash_line = self._python_crash_line(exc, src)
             self._crashed(exc, self.cart_error)
-            self.crash_line = self._map_crash_line(_exc_cart_line(exc))
             self.crash_file = None      # the python tier runs main and nothing else
             h1 = _hs()
             self.ns = ns
@@ -1586,7 +1603,9 @@ class Player(PlayerDiag):
                 lua.draw_next = draw and i == n
             if upd is not None:
                 t0 = _ticks_us()
+                self._hook = "_update"
                 upd(dt)
+                self._hook = None
                 us = _ticks_diff(_ticks_us(), t0)
                 self.us_upd += us
                 cost = us / 1000000.0
@@ -1900,7 +1919,9 @@ class Player(PlayerDiag):
                     self._run_ticks(1, self._loop_dt(dt), render)
                 _tm = _ticks_us()
                 if render and self.draw:
+                    self._hook = "_draw"
                     self.draw()
+                    self._hook = None
                     if self.ui is not None and getattr(self, "lua", None) is None:
                         self._ui_close()
                 _cart_text(_was)
@@ -2065,6 +2086,8 @@ class Player(PlayerDiag):
         # mark the line on EDIT (#24): a Lua cart's line comes from the
         # error text's `cart:N:` position (#67 Phase 5); a Python cart's
         # from the traceback, mapped back through the nativize insert.
+        if self.lua is not None:
+            self._hook = None
         if self.lua is not None and _compiled(ws.cart):
             # A trap: the run already cleared its canvas, and there is no
             # source line to mark (native/moy_wasm/README.md).
@@ -2076,7 +2099,7 @@ class Player(PlayerDiag):
                 self.cart_error, ws.cart)
         else:
             self.cart_error = _err_text(exc)
-            self.crash_line = self._map_crash_line(_exc_cart_line(exc))
+            self.crash_line = self._python_crash_line(exc, ws.cart.get("src"))
             self.crash_file = None
         self._crashed(exc if self.lua is None else None, self.cart_error)
         self._app_drawn = False     # a run that stopped keeps its strike
