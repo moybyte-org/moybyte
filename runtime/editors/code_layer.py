@@ -209,8 +209,7 @@ class _Damage:
 # a tool of the touch row (and the desk pane's `_CODE_MORE`) -> its action
 _TOOL_ACTION = {"sel": "select_mode", "copy": "copy", "cut": "cut", "paste": "paste",
                 "find": "find", "indent": "indent", "outdent": "outdent", "gutter": "gutter",
-                "auto": "complete_open", "goto": "goto_open", "undo": "undo", "redo": "redo",
-                "dup": "duplicate"}
+                "auto": "complete_open", "goto": "goto_open", "undo": "undo", "redo": "redo"}
 
 
 class CodeLayer(Layer):
@@ -409,9 +408,10 @@ class CodeLayer(Layer):
         self.run("find")
 
     def _run_tool(self, name, ed):
-        """A tool of the touch row or the desk pane's menu, by its name."""
+        """A tool of the touch row or the desk pane's menu, by its name (a
+        menu row with no tool of the row its action's own name)."""
         if ed is not None:
-            self.run(_TOOL_ACTION[name])
+            self.run(_TOOL_ACTION.get(name, name))
 
     def open_scripts(self):
         """The scripts menu (the bar's Code tab tapped again); a second tap

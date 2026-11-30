@@ -2104,3 +2104,17 @@ def test_the_run_slots_pause_button_shows_pause_while_it_runs_and_play_while_hel
     assert held[3][9:12] == running[3][9:12]     # ...on the same ground: no mark stands in for it
     d.pause(False)
     assert button() == running
+
+
+def test_the_code_panes_more_menu_duplicates_the_line(desk):
+    """The Code pane's More menu has Duplicate line (Ctrl+D's), whose row
+    runs the Code tab's action."""
+    ws, drv = desk
+    _code_ready(ws, drv)
+    from runtime import editor_desk
+    op = next(o for _i, w, o in editor_desk._CODE_MORE if w.startswith("Duplicate"))
+    ed = ws.editor
+    ed.goto_row(0, 0)
+    n, first = len(ed.lines), ed.lines[0]
+    ws.code_layer._run_tool(op, ed)
+    assert len(ed.lines) == n + 1 and ed.lines[:2] == [first, first]
