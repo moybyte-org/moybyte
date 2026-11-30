@@ -4,9 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "device"))
-sys.path.insert(0, str(ROOT / "runtime" / "system"))
 sys.path.insert(0, str(ROOT))
 
+from runtime import host_app  # noqa: E402, F401 -- aliases bare runtime modules (ticks)
 import zero_button as zb  # noqa: E402
 
 

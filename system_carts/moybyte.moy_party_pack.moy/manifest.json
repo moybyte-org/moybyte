@@ -12,12 +12,15 @@
     "touch"
   ],
   "description": "Wireless party games for up to 8 players: Quiz Buzzer & Scoreboard, Quick-Draw Reaction, and Moy Hurdle Sprint over ESP-NOW with consoles, browsers, and Zero Button Mode.",
-  "genre": "party",
+  "genre": "arcade",
+  "tags": [
+    "party",
+    "multiplayer"
+  ],
   "moybyte": {
     "type": "game",
     "system": true,
     "seed": false,
-    "players": 1,
     "order": 175,
     "targets": [
       "host",

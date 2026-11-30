@@ -22,9 +22,11 @@ if native_build.cc() is None:
 import vm_free_census as census  # noqa: E402
 from runtime import moy_play  # noqa: E402
 
-# The seed carts the Player runs with no VM. Every other seed is Python.
+# The seed carts the Player runs with no VM.
 SEED_FREE = {"moybyte.bench_lua.moy", "moybyte.brick_siege_lua.moy",
              "moybyte.bullet_storm.moy", "moybyte.sakura_lua.moy"}
+# Lua seed carts whose permissions (e.g. prefs + net device handles) keep the VM.
+SEED_LUA_VM = {"moybyte.moy_party_pack.moy"}
 # The seed carts that carry their source alone, which the census leaves out
 # until a build: the compiled ones (the release builds them, tools/web_pack.py).
 SEED_UNBUILT = {"moybyte.sakura_c.moy"}
@@ -49,6 +51,8 @@ def test_every_seed_cart_has_its_verdict():
     for name, rt, free, why in rows:
         if name in SEED_FREE:
             assert (rt, free, why) == ("lua", True, "free"), name
+        elif name in SEED_LUA_VM:
+            assert (rt, free, why) == ("lua", False, "permission"), name
         else:
             assert (rt, free, why) == ("python", False, "runtime"), name
 
