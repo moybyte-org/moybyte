@@ -1167,6 +1167,41 @@ def tree_form_push(board, board_dir):
     board.pyval(RESCAN, timeout=60)
 
 
+# The cart-error fixtures (tests/fixtures/cart_errors/): each Python cart
+# stops in its first frames, and the error it stops with, and the line the
+# Editor jumps to, are what the host gives for the same source.
+CART_ERRORS = (
+    ("unbound.moy", "Err Unbound", "local variable referenced before assignment", 7),
+    ("no_dt.moy", "Err No Dt", "_update(dt)", 6),
+)
+
+
+def cart_errors_push(board, board_dir):
+    """The cart-error fixtures into the store, rescanned."""
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    for folder, _title, _words, _line in CART_ERRORS:
+        _push_folder(board, board_dir, str(ROOT / "tests" / "fixtures" / "cart_errors" / folder),
+                     root + "/err_" + folder)
+    board.pyval(RESCAN, timeout=60)
+
+
+def a_cart_error_names_its_line(board, title, words, line):
+    """`title` stops with an error carrying `words` on the line the Editor
+    marks, and the console that ran it is the one still answering: an
+    exception in a cart ends the cart, never the board."""
+    reply = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
+    assert reply is not None and "no cart match" not in reply, reply
+    try:
+        st = cart_up(board)
+        assert st.get("cart") == title, st
+        assert words in (st.get("cart_error") or ""), st.get("cart_error")
+        assert board.pyval("ws.run.player.crash_line", strict=True) == line
+        board.drain(1.0)
+        assert board.state().get("cart_error") == st["cart_error"], "the console went"
+    finally:
+        board.leave_cart()
+
+
 def lanes_carts_push(board, board_dir):
     """The four lanes carts into the store, rescanned."""
     import json

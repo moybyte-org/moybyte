@@ -358,6 +358,25 @@ def seeded(root, folders):
     _SEEDED[_root_key(root)] = frozenset(folders)
 
 
+# The built-ins this boot's seed wrote over an older copy (`rewrote`, which
+# moy_catalogue.seed and the host's seed call): new code, which the console
+# hands a fresh three strikes (`Spine.forgive_reseeded`).
+_REWROTE = set()
+
+
+def rewrote(folders):
+    """Record that the seed wrote `folders` (cart folder names) over an older
+    copy of each."""
+    _REWROTE.update(folders)
+
+
+def take_rewritten():
+    """The cart folders the seed rewrote since the last call, once."""
+    out = sorted(_REWROTE)
+    _REWROTE.clear()
+    return out
+
+
 def builtin_ns(name):
     """True when `name` (a folder or an id) is in the built-ins' namespace,
     which only the firmware's seed writes: an install, a made cart and an

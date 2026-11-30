@@ -158,6 +158,11 @@ def store_room(request):
 
 
 @pytest.fixture(scope=_push_scope)
+def cart_errors(board):
+    on_glass.cart_errors_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
 def wasm(board):
     return on_glass.wasm_push(board, glass.BOARD_DIR)
 

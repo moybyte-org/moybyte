@@ -92,7 +92,7 @@ import moy_carts
 import moy_journal
 from moy_index import Index, ROOTS, StaleHandle  # noqa: F401 (re-exported)
 from moy_store_base import cart_path, USER_NS, USER_NS_KEY  # noqa: F401
-from moy_store_base import BUILTIN_NS, cart_folder, seeded
+from moy_store_base import BUILTIN_NS, cart_folder, seeded, rewrote
 
 CARTS_DIR = moy_carts.CARTS_DIR
 ensure_dirs = moy_carts.ensure_dirs
@@ -152,6 +152,7 @@ def seed(seed, root, shelf, progress=None):
     wrote = moy_carts.seed_any(seed, root, present, progress)
     if not wrote:
         return shelf
+    rewrote(name for name in wrote if name in present)
     known = set(f.lower() for f in present)
     for name in wrote:
         if name not in present and name.lower() in known:

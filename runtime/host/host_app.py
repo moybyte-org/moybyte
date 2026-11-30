@@ -193,7 +193,9 @@ def _seed_system_carts(carts_dir):
                                       if n in names])
     _store_base.seeded(carts_dir, names)
     if names:
-        moy_carts.seed_folders(SYSTEM_CARTS, carts_dir, record=False)
+        had = set(os.listdir(carts_dir))
+        wrote = moy_carts.seed_folders(SYSTEM_CARTS, carts_dir, record=False)["wrote"]
+        _store_base.rewrote(set(p.split("/", 1)[0] for p in wrote) & had)
 
 
 def _bind_media_keys(table):

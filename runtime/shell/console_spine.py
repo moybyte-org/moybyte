@@ -30,6 +30,7 @@ from ui_draw import AppHost
 from layers import Layer
 from achievements import is_proc as _is_ach_proc
 import moy_app as _moy_app
+import moy_store_base as _store_base
 from app_slot import AppSlot
 
 # The radio's holders: a process's tags, each held under its pid, and the
@@ -130,6 +131,19 @@ class Spine:
             return False
         return ws.wallpaper_guard.forgive(ws.look.wp_id_for(cart))
 
+    def forgive_reseeded(self):
+        """Clear the crash strikes of every built-in the boot's seed rewrote
+        (`moy_store_base.take_rewritten`), in both roles: a newer version of a
+        built-in is new code, as a kid's commit is (`forgive_app`), and a
+        built-in the console itself broke (Notes seeded without its
+        `extensions`) comes back with the firmware that fixes it. A cart with
+        nothing on it writes nothing."""
+        ws = self.ws
+        for name in _store_base.take_rewritten():
+            cid = name[:-4] if name.endswith(".moy") else name
+            ws.app_guard.forgive(cid)
+            ws.wallpaper_guard.forgive(cid)
+
     def load_system(self):
         """Read the system settings (`self.prefs`) and APPLY them -- the font
         scale, the theme (which brings its wallpaper, D6) and every persisted
@@ -141,6 +155,7 @@ class Spine:
         loading never re-writes what it just read."""
         ws = self.ws
         ws.prefs.load()
+        self.forgive_reseeded()
         # System font scale (#39): apply the persisted choice (1/2/3) so the desktop
         # boots at the saved text size. look.set_font_scale relays it into the system
         # canvas + relayouts; persist=False so loading doesn't re-write the store.

@@ -2669,6 +2669,10 @@ class Workstation:
         self.editor = None
         self.code_file = None         # a new cart opens on ITS main file, never on
                                       # the name the last one was left showing
+        self.code_err = None          # ...and with none of the last one's error:
+        self.code_err_row = None      # its mark, its See why popover and the stop
+        self.crash_popup = None       # card its run left go with that run
+        self.pause.dismiss()
         self.paint = None
         for _ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
             _ui = self.built(_ui)        # one never built is fresh already

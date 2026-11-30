@@ -45,6 +45,8 @@ moybyte_setup_idf esp32c3 \
 # ---------------------------------------------------------------------------
 # The kernel's entry (MICROPY_ESP_IDF_ENTRY) and the VM service it runs.
 moybyte_patch_native_code_free
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 # An equal-length slice store moves no tail: every board takes it.
 moybyte_patch_slice_store
 # DECLINED moybyte_patch_fatfs_lfn -- the Zero runs no program on a task of its
