@@ -17,7 +17,9 @@
 #include "esp32s31/rom/cache.h"
 #include "soc/cache_reg.h"
 #elif CONFIG_IDF_TARGET_ESP32P4
-#include "esp32p4/rom/cache.h"
+#include "esp_cache.h"
+#include "esp_private/esp_cache_private.h"
+#include "hal/cache_ll.h"
 #endif
 #include "private/elf_platform.h"
 
@@ -129,7 +131,9 @@ uintptr_t elf_remap_text(esp_elf_t *elf, uintptr_t sym)
  *
  * @note ESP32-S3 on ESP-IDF >= 5.2 writes back the loaded .text range through
  *       D-cache and invalidates the corresponding I-cache range with
- *       esp_cache_msync(). Other supported targets keep the full-cache path.
+ *       esp_cache_msync(); ESP32-P4 does the same over its segment,
+ *       invalidating the I-caches alone. Other supported targets keep the
+ *       full-cache path.
  */
 #ifdef CONFIG_ELF_LOADER_LOAD_PSRAM
 int IRAM_ATTR esp_elf_arch_flush(esp_elf_t *elf)
@@ -174,15 +178,28 @@ int IRAM_ATTR esp_elf_arch_flush(esp_elf_t *elf)
     spi_flash_enable_interrupts_caches_and_other_cpu();
     REG_CLR_BIT(CACHE_L1_ICACHE_CTRL_REG, CACHE_L1_ICACHE_SHUT_IBUS1);
 #elif CONFIG_IDF_TARGET_ESP32P4
-    /* ESP32-P4: the ROM functions take a cache map. The generic declaration
-     * below has no argument, which leaves the map undefined, so the code
-     * written to PSRAM is not reliably written back from the L1 D-cache and
-     * L2 cache and the I-cache is not invalidated (Instruction access fault
-     * when the ELF first runs). */
-    Cache_WriteBack_All(CACHE_MAP_L1_DCACHE | CACHE_MAP_L2_CACHE);
-    spi_flash_disable_interrupts_caches_and_other_cpu();
-    Cache_Invalidate_All(CACHE_MAP_L1_ICACHE_MASK);
-    spi_flash_enable_interrupts_caches_and_other_cpu();
+    /* ESP32-P4: the cache has one sync engine (CACHE_SYNC_MAP/ADDR/SIZE/CTRL)
+     * for both cores, and ESP-IDF drives it from either one, ISRs included
+     * (esp_cache_msync), under one lock. A sync that skips the lock can meet
+     * another core's halfway and run with its map and size: an invalidate
+     * then drops every dirty line of the L1 D-cache, the stacks' included.
+     * So the loaded code is written back and the I-caches invalidated over
+     * its own range only, each under that lock. */
+    const uintptr_t addr = (uintptr_t)elf->psegment;
+    const size_t size = elf->segment_size;
+    if (addr && size) {
+        if (esp_cache_msync((void *)addr, size,
+                            ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED) != ESP_OK) {
+            return -EIO;
+        }
+        const uintptr_t line = CONFIG_CACHE_L1_CACHE_LINE_SIZE;
+        const uintptr_t begin = addr & ~(line - 1);
+        const uintptr_t end = ELF_ALIGN(addr + size, line);
+        esp_cache_sync_ops_enter_critical_section();
+        cache_ll_l1_invalidate_icache_addr(CACHE_LL_ID_ALL, begin, end - begin);
+        esp_cache_sync_ops_exit_critical_section();
+        __asm__ volatile ("fence.i" ::: "memory");
+    }
 #else
     extern void Cache_WriteBack_All(void);
     Cache_WriteBack_All();
