@@ -2513,11 +2513,11 @@ def test_a_shelf_tap_marks_dirty_inside_the_projects_window(tmp_path):
 
 
 def test_moving_cursor_leaves_no_trail_on_the_desk(tmp_path):
-    """The backdrop streak-skip (#155) assumed nothing above the desk needed
-    erasing. A VISIBLE cursor is drawn over the desk every painted frame, so
-    from the third consecutive moving frame on, skipping the restore baked a
-    trail of stale cursor sprites into the retained buffer. The skip now
-    yields to any drawn-pointer-state change while a cursor is visible."""
+    """A VISIBLE cursor is drawn over the desk every painted frame, and the
+    backdrop's streak-skip (#155) restores nothing under it: the cursor puts
+    back what lay under its last stamp in each retained buffer itself, so no
+    stale sprite stays behind -- and a moving mouse never pays a whole-desk
+    restore."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     p = ws.pointer
@@ -2531,13 +2531,29 @@ def test_moving_cursor_leaves_no_trail_on_the_desk(tmp_path):
     drv.frame(1 / 30)
     base = {x: snap(x) for x in (500, 560, 620)}   # clean desk, cursor far away
     stale = 0
-    for x in (500, 560, 620, 680, 740, 800):       # sweep across bare desk
+    restored = 0
+    for i, x in enumerate((500, 560, 620, 680, 740, 800)):     # sweep across bare desk
         p.x, p.y = x, 330
         drv.frame(1 / 30)
+        if i >= ws.wm.retained_n():                # every buffer took the desk's cache
+            restored += ws.wm._desk_painted
         for bx, b in base.items():
             if abs(bx - x) >= 50:                  # away from the live cursor
                 stale += sum(1 for a, c in zip(b, snap(bx)) if a != c)
     assert stale == 0, "stale cursor pixels remained on skipped desk frames"
+    assert restored == 0, "a cursor's motion restored the desk"
+    gone = {x: snap(x) for x in (800,)}
+    p.x = 400                                      # a clean desk at 800 to compare
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    clean = snap(800)
+    p.x = 800
+    drv.frame(1 / 30)
+    p.visible = False                              # it hides where it stands
+    for _ in range(4):
+        ws.frame_state.dirty = True
+        drv.frame(1 / 30)
+    assert snap(800) == clean and gone[800] != clean, "the hidden cursor stayed"
 
 
 def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(tmp_path):

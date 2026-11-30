@@ -499,8 +499,8 @@ void moy_usb_hidin_taken(void) {
 }
 
 #if defined(MOY_ON_BOARD)
-// The bench's mouse: `n` motions of `dx` and back at `hz`, each applied as a
-// report is, from a periodic esp_timer (the FreeRTOS tick is 10 ms, too
+// The bench's mouse: `n` motions at `hz`, 64 of `dx` then 64 back, each
+// applied as a report is, from a periodic esp_timer (the FreeRTOS tick is 10 ms, too
 // coarse for a mouse's rate). A motion while the last run is live is refused.
 static struct {
     esp_timer_handle_t t;
@@ -518,7 +518,7 @@ static void bench_tick(void *arg) {
         return;
     }
     s_bench.left--;
-    moy_hidin_mouse(&C->in, 0, s_bench.i++ & 1 ? -s_bench.dx : s_bench.dx, 0, 0, 0);
+    moy_hidin_mouse(&C->in, 0, (s_bench.i++ / 64) & 1 ? -s_bench.dx : s_bench.dx, 0, 0, 0);
     arrived();
     C->stats[1]++;
 }

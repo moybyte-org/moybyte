@@ -152,8 +152,8 @@ uint32_t moy_usb_hidin_stat(int which);
 void moy_usb_hidin_stats_clear(void);
 // The kernel's frame took the input (modmoy_input.c): a wait ends.
 void moy_usb_hidin_taken(void);
-// The bench's mouse (a board's): `n` motions of `dx` and back at `hz`, each
-// applied as a report is; -EBUSY while the last run is live.
+// The bench's mouse (a board's): `n` motions at `hz`, 64 of `dx` then 64
+// back, each applied as a report is; -EBUSY while the last run is live.
 int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx);
 // The drive's turn at the port: -EBUSY while a process holds the API, else
 // the host stopped (0); and the host back when the drive is done.
