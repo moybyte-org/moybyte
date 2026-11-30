@@ -111,6 +111,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_stdin_ring -- USB-Serial/JTAG backpressures (the XIAO's
 #    reason).
 
+# DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
+# speed. This board is an ESP32-C3, with no USB host.
+
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared]) with the web
 #    blob generated INTO the staged copy, the shared Python modules (board.toml

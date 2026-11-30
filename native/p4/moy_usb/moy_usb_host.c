@@ -1,15 +1,27 @@
 // moy_usb's class drivers over ESP-IDF's USB Host Library (moy_usb.h): the
 // board half, on the OTG port the host library takes by default (a P4's
-// high-speed one).
+// high-speed one, run at full speed at most: moy_usb.h's THE BUS).
 //
-// TWO TASKS, made at the first open: the library's daemon, which runs the
-// bus (enumeration, the root port's power), and this file's client, which
-// takes each new device -- its descriptors walked for the first HID, CDC-ACM
-// or USB-MIDI interface, the interfaces claimed, a HID boot device put in its
-// boot protocol, an IN transfer kept submitted on its IN endpoint -- and
-// lets each gone one go: its endpoints halted and flushed, and once no
-// transfer of it is in flight, its transfers freed, its interfaces released
-// and the device closed. Every transfer callback runs on the client task.
+// TWO TASKS, made at the start: the library's daemon, which runs the bus
+// (enumeration, the root port's power, a hub's ports), and this file's
+// client, which takes each new device and lets each gone one go. A new
+// device's configuration is walked: a HID device's every HID interface (up
+// to IFS), else its first CDC-ACM or USB-MIDI interface, and their
+// endpoints; the interfaces are claimed. Each HID interface's report map is
+// read (GET_DESCRIPTOR), and an interface whose map the console reads
+// (moy_usb_on_hid) is put in its report protocol, a keyboard's reports only
+// on change (SET_IDLE 0); a boot keyboard or mouse whose map is not read goes
+// to its boot protocol and is read through the boot layout. An IN transfer
+// is kept submitted on each interface's IN endpoint. A gone device's
+// endpoints are halted and flushed, and once none of its transfers is in
+// flight they are freed, its interfaces released and the device closed.
+// Every transfer callback runs on the client task, and so does the
+// enumeration's control traffic, which pumps the client's events while it
+// waits.
+//
+// THE STOP (the drive's turn at the port, moy_usb_yield): the client closes
+// every device and deregisters, the daemon frees what the library holds and
+// uninstalls it, and both tasks end; a start installs it all again.
 //
 // The state is one PSRAM allocation; the tasks' stacks are the RTOS's.
 
@@ -28,20 +40,38 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "usb/usb_host.h"
 
 #define IN_BYTES 512
 #define OUT_BYTES 512
+#define MAP_BYTES 1024                  // a report map read whole, at most
+#define IFS 3                           // HID interfaces of one device driven
+#define CTL_TICKS 50                    // a control transfer's wait, in 10 ms steps
+
+struct dev;
 
 typedef struct {
+    struct dev *d;
+    uint8_t num, sub, proto;
+    uint8_t ep;
+    uint16_t mps, map_len;
+    usb_transfer_t *in;
+} hidif_t;
+
+typedef struct dev {
     usb_device_handle_t h;
     uint8_t used, addr, cls, closing;
-    uint8_t ifs[2], nif, comm_if;
+    uint8_t ifs[IFS], nif, comm_if;
     uint8_t ep_in, ep_out;
     uint16_t mps_in;
+    hidif_t hid[IFS];
+    uint8_t nhid;
     usb_transfer_t *in, *out, *ctl;
     volatile uint8_t inflight, out_busy;
+    volatile uint8_t ctl_done, ctl_lost;
+    volatile int ctl_status, ctl_n;
 } dev_t;
 
 typedef struct {
@@ -49,6 +79,8 @@ typedef struct {
     dev_t dev[MOY_USB_DEVS];
     uint8_t pending[MOY_USB_DEVS];      // addresses the client has yet to take
     uint8_t npending;
+    volatile uint8_t stopping, client_gone;
+    SemaphoreHandle_t done;             // the daemon uninstalled the library
 } host_t;
 
 static host_t *H;
@@ -64,18 +96,34 @@ static dev_t *by_addr(uint8_t addr) {
 
 // -- transfers ---------------------------------------------------------------------
 
+static int resubmit(dev_t *d, usb_transfer_t *x) {
+    if (!d->closing && (x->status == USB_TRANSFER_STATUS_COMPLETED
+                        || x->status == USB_TRANSFER_STATUS_TIMED_OUT)) {
+        if (usb_host_transfer_submit(x) == ESP_OK) {
+            d->inflight++;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void in_cb(usb_transfer_t *x) {
     dev_t *d = x->context;
     d->inflight--;
     if (x->status == USB_TRANSFER_STATUS_COMPLETED && x->actual_num_bytes > 0) {
         moy_usb_on_in(d->addr, x->data_buffer, (size_t)x->actual_num_bytes);
     }
-    if (!d->closing && (x->status == USB_TRANSFER_STATUS_COMPLETED
-                        || x->status == USB_TRANSFER_STATUS_TIMED_OUT)) {
-        if (usb_host_transfer_submit(x) == ESP_OK) {
-            d->inflight++;
-        }
+    resubmit(d, x);
+}
+
+static void hid_in_cb(usb_transfer_t *x) {
+    hidif_t *f = x->context;
+    dev_t *d = f->d;
+    d->inflight--;
+    if (x->status == USB_TRANSFER_STATUS_COMPLETED && x->actual_num_bytes > 0) {
+        moy_usb_on_hid_in(d->addr, f->num, x->data_buffer, (size_t)x->actual_num_bytes);
     }
+    resubmit(d, x);
 }
 
 static void out_cb(usb_transfer_t *x) {
@@ -88,24 +136,25 @@ static void out_cb(usb_transfer_t *x) {
 static void ctl_cb(usb_transfer_t *x) {
     dev_t *d = x->context;
     d->inflight--;
+    d->ctl_status = x->status;
+    d->ctl_n = x->actual_num_bytes;
+    d->ctl_done = 1;
 }
 
-// A class request to interface `iface` (bmRequestType 0x21), its data `d`.
-static int ctl(dev_t *d, uint8_t req, uint16_t value, uint8_t iface, const uint8_t *data,
-               uint16_t n) {
-    if (d->ctl == NULL || d->closing) {
+// A control request (`type` its bmRequestType) set up and submitted on the
+// device's control transfer: 0, or a negative errno.
+static int ctl_submit(dev_t *d, uint8_t type, uint8_t req, uint16_t value, uint16_t index,
+                      const uint8_t *data, uint16_t n) {
+    if (d->ctl == NULL || d->closing || d->ctl_lost || n > MAP_BYTES) {
         return -MOY_USB_ENODEV;
     }
-    for (int tries = 0; d->inflight && tries < 50 && d->ctl->status == 0; tries++) {
-        vTaskDelay(1);
-    }
     usb_setup_packet_t *s = (usb_setup_packet_t *)d->ctl->data_buffer;
-    s->bmRequestType = 0x21;
+    s->bmRequestType = type;
     s->bRequest = req;
     s->wValue = value;
-    s->wIndex = iface;
+    s->wIndex = index;
     s->wLength = n;
-    if (n) {
+    if (n && !(type & 0x80)) {
         memcpy(d->ctl->data_buffer + sizeof(usb_setup_packet_t), data, n);
     }
     d->ctl->num_bytes = (int)(sizeof(usb_setup_packet_t) + n);
@@ -113,12 +162,50 @@ static int ctl(dev_t *d, uint8_t req, uint16_t value, uint8_t iface, const uint8
     d->ctl->bEndpointAddress = 0;
     d->ctl->callback = ctl_cb;
     d->ctl->context = d;
+    d->ctl_done = 0;
     d->inflight++;
     if (usb_host_transfer_submit_control(H->client, d->ctl) != ESP_OK) {
         d->inflight--;
         return -MOY_USB_EIO;
     }
     return 0;
+}
+
+// A class request to interface `iface` (bmRequestType 0x21) from another
+// task (a serial line's), waited for by polling.
+static int ctl(dev_t *d, uint8_t req, uint16_t value, uint8_t iface, const uint8_t *data,
+               uint16_t n) {
+    for (int tries = 0; d->inflight && !d->ctl_done && tries < 50; tries++) {
+        vTaskDelay(1);
+    }
+    return ctl_submit(d, 0x21, req, value, iface, data, n);
+}
+
+// A control request on the client task, its outcome waited for by pumping
+// the client's events: the bytes an IN request answered (copied to `out`),
+// 0 for an OUT one, or a negative errno.
+static int ctl_sync(dev_t *d, uint8_t type, uint8_t req, uint16_t value, uint16_t index,
+                    uint8_t *out, uint16_t n) {
+    int rc = ctl_submit(d, type, req, value, index, out, n);
+    if (rc != 0) {
+        return rc;
+    }
+    for (int i = 0; i < CTL_TICKS && !d->ctl_done; i++) {
+        usb_host_client_handle_events(H->client, pdMS_TO_TICKS(10));
+    }
+    if (!d->ctl_done) {
+        d->ctl_lost = 1;                // still in flight: never reused
+        return -MOY_USB_EIO;
+    }
+    if (d->ctl_status != USB_TRANSFER_STATUS_COMPLETED) {
+        return -MOY_USB_EIO;
+    }
+    int got = d->ctl_n - (int)sizeof(usb_setup_packet_t);
+    got = got < 0 ? 0 : got > n ? n : got;
+    if ((type & 0x80) && out != NULL) {
+        memcpy(out, d->ctl->data_buffer + sizeof(usb_setup_packet_t), (size_t)got);
+    }
+    return got;
 }
 
 // -- a new device --------------------------------------------------------------------
@@ -134,6 +221,118 @@ static void name_of(const usb_str_desc_t *s, char *out) {
         out[k++] = c >= 32 && c < 127 ? (char)c : '?';
     }
     out[k] = 0;
+}
+
+// The configuration walked: a HID device's HID interfaces, else the first
+// interface of a class the OS drives, and their endpoints. Returns the first
+// HID interface's boot kind.
+static uint8_t walk(dev_t *d, const usb_config_desc_t *cd, moy_usb_dev_t *info) {
+    const uint8_t *p = (const uint8_t *)cd, *end = p + cd->wTotalLength;
+    int cur = -1;
+    hidif_t *hf = NULL;
+    uint8_t kind = MOY_USB_KIND_NONE;
+    while (p + 2 <= end && p[0] >= 2 && p + p[0] <= end) {
+        if (p[1] == USB_B_DESCRIPTOR_TYPE_INTERFACE && p[0] >= 9) {
+            const usb_intf_desc_t *it = (const usb_intf_desc_t *)p;
+            cur = -1;
+            hf = NULL;
+            if (it->bAlternateSetting == 0) {
+                int c = it->bInterfaceClass, sub = it->bInterfaceSubClass;
+                if (info->iface_class == 0xff) {
+                    info->iface_class = (uint8_t)c;
+                }
+                int want = c == 3 ? MOY_USB_HID
+                         : c == 0x0a ? MOY_USB_CDC
+                         : c == 1 && sub == 3 ? MOY_USB_MIDI : 0;
+                if (c == 2 && d->cls == 0) {
+                    d->comm_if = it->bInterfaceNumber;
+                }
+                if (want == MOY_USB_HID && (d->cls == 0 || d->cls == MOY_USB_HID) && d->nhid < IFS) {
+                    d->cls = MOY_USB_HID;
+                    hf = &d->hid[d->nhid++];
+                    hf->d = d;
+                    hf->num = it->bInterfaceNumber;
+                    hf->sub = (uint8_t)sub;
+                    hf->proto = it->bInterfaceProtocol;
+                    d->ifs[d->nif++] = hf->num;
+                    if (kind == MOY_USB_KIND_NONE && sub == 1) {
+                        kind = hf->proto == 1 ? MOY_USB_KIND_KEYBOARD
+                             : hf->proto == 2 ? MOY_USB_KIND_MOUSE : MOY_USB_KIND_NONE;
+                    }
+                } else if (want && want != MOY_USB_HID && (d->cls == 0 || d->cls == want)
+                           && d->nif < 2) {
+                    d->cls = (uint8_t)want;
+                    cur = it->bInterfaceNumber;
+                    d->ifs[d->nif++] = (uint8_t)cur;
+                }
+            }
+        } else if (p[1] == 0x21 && p[0] >= 9 && hf != NULL && p[6] == 0x22) {
+            hf->map_len = (uint16_t)(p[7] | p[8] << 8);     // HID: the report map's length
+        } else if (p[1] == USB_B_DESCRIPTOR_TYPE_ENDPOINT && p[0] >= 7) {
+            const usb_ep_desc_t *ep = (const usb_ep_desc_t *)p;
+            int type = ep->bmAttributes & 3;
+            int is_in = (ep->bEndpointAddress & 0x80) != 0;
+            if (hf != NULL) {
+                if (is_in && type == 3 && hf->ep == 0) {
+                    hf->ep = ep->bEndpointAddress;
+                    hf->mps = ep->wMaxPacketSize & 0x7ff;
+                }
+            } else if (cur >= 0) {
+                if (is_in && d->ep_in == 0 && (type == 2 || type == 3)) {
+                    d->ep_in = ep->bEndpointAddress;
+                    d->mps_in = ep->wMaxPacketSize & 0x7ff;
+                } else if (!is_in && d->ep_out == 0 && type == 2) {
+                    d->ep_out = ep->bEndpointAddress;
+                }
+            }
+        }
+        p += p[0];
+    }
+    return kind;
+}
+
+static void submit_in(dev_t *d, usb_transfer_t **x, uint8_t ep, int n, usb_transfer_cb_t cb,
+                      void *ctx) {
+    if (usb_host_transfer_alloc((size_t)n, 0, x) != ESP_OK) {
+        *x = NULL;
+        return;
+    }
+    (*x)->num_bytes = n;
+    (*x)->device_handle = d->h;
+    (*x)->bEndpointAddress = ep;
+    (*x)->callback = cb;
+    (*x)->context = ctx;
+    d->inflight++;
+    if (usb_host_transfer_submit(*x) != ESP_OK) {
+        d->inflight--;
+    }
+}
+
+// A HID interface's protocol chosen (THE BUS's header above) and its IN
+// transfer started.
+static void hid_up(dev_t *d, hidif_t *f, uint8_t *buf) {
+    uint8_t has = 0;
+    if (f->map_len > 0 && f->map_len <= MAP_BYTES) {
+        int got = ctl_sync(d, 0x81, 0x06, 0x2200, f->num, buf, f->map_len);  // GET_DESCRIPTOR: report
+        if (got > 0) {
+            has = moy_usb_on_hid(d->addr, f->num, MOY_USB_KIND_NONE, buf, (size_t)got);
+        }
+    }
+    uint8_t kind = f->sub != 1 ? MOY_USB_KIND_NONE
+                 : f->proto == 1 ? MOY_USB_KIND_KEYBOARD
+                 : f->proto == 2 ? MOY_USB_KIND_MOUSE : MOY_USB_KIND_NONE;
+    if (has != 0 && kind != MOY_USB_KIND_NONE) {
+        ctl_sync(d, 0x21, 0x0b, 1, f->num, NULL, 0);        // SET_PROTOCOL: report
+    } else if (has == 0 && kind != MOY_USB_KIND_NONE) {
+        ctl_sync(d, 0x21, 0x0b, 0, f->num, NULL, 0);        // SET_PROTOCOL: boot
+        has = moy_usb_on_hid(d->addr, f->num, kind, NULL, 0);
+    }
+    if (has & MOY_HIDREP_HAS_KEYS) {
+        ctl_sync(d, 0x21, 0x0a, 0, f->num, NULL, 0);        // SET_IDLE: on change only
+    }
+    if (f->ep != 0 && f->mps != 0) {
+        submit_in(d, &f->in, f->ep, f->mps, hid_in_cb, f);
+    }
 }
 
 static void take(uint8_t addr) {
@@ -167,53 +366,7 @@ static void take(uint8_t addr) {
         name_of(di.str_desc_product, info.name);
     }
     if (usb_host_get_active_config_descriptor(d->h, &cd) == ESP_OK) {
-        // the first interface of a class the OS drives, and its endpoints
-        const uint8_t *p = (const uint8_t *)cd, *end = p + cd->wTotalLength;
-        int cur = -1, cur_cls = 0, cur_sub = 0, cur_proto = 0;
-        while (p + 2 <= end && p[0] >= 2) {
-            if (p[1] == USB_B_DESCRIPTOR_TYPE_INTERFACE && p[0] >= 9) {
-                const usb_intf_desc_t *it = (const usb_intf_desc_t *)p;
-                cur = -1;
-                if (it->bAlternateSetting == 0) {
-                    cur_cls = it->bInterfaceClass;
-                    cur_sub = it->bInterfaceSubClass;
-                    cur_proto = it->bInterfaceProtocol;
-                    if (info.iface_class == 0xff) {
-                        info.iface_class = (uint8_t)cur_cls;
-                    }
-                    int want = cur_cls == 3 ? MOY_USB_HID
-                             : cur_cls == 0x0a ? MOY_USB_CDC
-                             : cur_cls == 1 && cur_sub == 3 ? MOY_USB_MIDI : 0;
-                    if (cur_cls == 2 && d->cls == 0) {
-                        d->comm_if = it->bInterfaceNumber;
-                    }
-                    if (want && (d->cls == 0 || d->cls == want) && d->nif < 2) {
-                        if (d->cls == 0) {
-                            d->cls = (uint8_t)want;
-                            if (want == MOY_USB_HID && cur_sub == 1) {
-                                info.kind = cur_proto == 1 ? MOY_USB_KIND_KEYBOARD
-                                          : cur_proto == 2 ? MOY_USB_KIND_MOUSE : 0;
-                            }
-                        }
-                        if (want == d->cls) {
-                            cur = it->bInterfaceNumber;
-                            d->ifs[d->nif++] = (uint8_t)cur;
-                        }
-                    }
-                }
-            } else if (p[1] == USB_B_DESCRIPTOR_TYPE_ENDPOINT && p[0] >= 7 && cur >= 0) {
-                const usb_ep_desc_t *ep = (const usb_ep_desc_t *)p;
-                int type = ep->bmAttributes & 3;
-                int is_in = (ep->bEndpointAddress & 0x80) != 0;
-                if (is_in && d->ep_in == 0 && (type == 2 || type == 3)) {
-                    d->ep_in = ep->bEndpointAddress;
-                    d->mps_in = ep->wMaxPacketSize & 0x7ff;
-                } else if (!is_in && d->ep_out == 0 && type == 2) {
-                    d->ep_out = ep->bEndpointAddress;
-                }
-            }
-            p += p[0];
-        }
+        info.kind = walk(d, cd, &info);
     }
     info.cls = d->cls;
     for (int i = 0; i < d->nif; i++) {
@@ -222,45 +375,48 @@ static void take(uint8_t addr) {
     if (d->cls == MOY_USB_CDC && d->comm_if != d->ifs[0]) {
         usb_host_interface_claim(H->client, d->h, d->comm_if, 0);
     }
-    usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + 64, 0, &d->ctl);
-    if (d->cls == MOY_USB_HID && info.kind != 0) {
-        ctl(d, 0x0b, 0, d->ifs[0], NULL, 0);        // SET_PROTOCOL: boot
-    }
-    if (d->ep_in != 0 && d->mps_in != 0) {
-        int n = d->cls == MOY_USB_HID ? d->mps_in : IN_BYTES - IN_BYTES % d->mps_in;
-        if (usb_host_transfer_alloc((size_t)n, 0, &d->in) == ESP_OK) {
-            d->in->num_bytes = n;
-            d->in->device_handle = d->h;
-            d->in->bEndpointAddress = d->ep_in;
-            d->in->callback = in_cb;
-            d->in->context = d;
-            d->inflight++;
-            if (usb_host_transfer_submit(d->in) != ESP_OK) {
-                d->inflight--;
-            }
+    usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + MAP_BYTES, 0, &d->ctl);
+    moy_usb_on_attach(&info);
+    if (d->cls == MOY_USB_HID) {
+        uint8_t *buf = heap_caps_malloc(MAP_BYTES, MALLOC_CAP_SPIRAM);
+        for (int i = 0; i < d->nhid && buf != NULL; i++) {
+            hid_up(d, &d->hid[i], buf);
         }
+        heap_caps_free(buf);
+    } else if (d->ep_in != 0 && d->mps_in != 0) {
+        submit_in(d, &d->in, d->ep_in, IN_BYTES - IN_BYTES % d->mps_in, in_cb, d);
     }
     if (d->ep_out != 0) {
         usb_host_transfer_alloc(OUT_BYTES, 0, &d->out);
     }
-    moy_usb_on_attach(&info);
 }
 
 // A gone device: its endpoints stopped; the client task lets it go once
 // nothing of it is in flight.
+static void halt(usb_device_handle_t h, uint8_t ep) {
+    if (ep != 0) {
+        usb_host_endpoint_halt(h, ep);
+        usb_host_endpoint_flush(h, ep);
+    }
+}
+
+static void let_go(dev_t *d) {
+    if (!d->used || d->closing) {
+        return;
+    }
+    d->closing = 1;
+    halt(d->h, d->ep_in);
+    halt(d->h, d->ep_out);
+    for (int k = 0; k < d->nhid; k++) {
+        halt(d->h, d->hid[k].ep);
+    }
+    moy_usb_on_detach(d->addr);
+}
+
 static void gone(usb_device_handle_t h) {
     for (int i = 0; i < MOY_USB_DEVS; i++) {
-        dev_t *d = &H->dev[i];
-        if (d->used && d->h == h && !d->closing) {
-            d->closing = 1;
-            uint8_t eps[2] = {d->ep_in, d->ep_out};
-            for (int k = 0; k < 2; k++) {
-                if (eps[k]) {
-                    usb_host_endpoint_halt(h, eps[k]);
-                    usb_host_endpoint_flush(h, eps[k]);
-                }
-            }
-            moy_usb_on_detach(d->addr);
+        if (H->dev[i].used && H->dev[i].h == h) {
+            let_go(&H->dev[i]);
         }
     }
 }
@@ -271,8 +427,11 @@ static void reap(void) {
         if (!d->used || !d->closing || d->inflight) {
             continue;
         }
-        usb_transfer_t *xs[3] = {d->in, d->out, d->ctl};
-        for (int k = 0; k < 3; k++) {
+        usb_transfer_t *xs[3 + IFS] = {d->in, d->out, d->ctl};
+        for (int k = 0; k < d->nhid; k++) {
+            xs[3 + k] = d->hid[k].in;
+        }
+        for (int k = 0; k < 3 + IFS; k++) {
             if (xs[k] != NULL) {
                 usb_host_transfer_free(xs[k]);
             }
@@ -299,33 +458,67 @@ static void client_cb(const usb_host_client_event_msg_t *m, void *arg) {
     }
 }
 
+static int any_used(void) {
+    for (int i = 0; i < MOY_USB_DEVS; i++) {
+        if (H->dev[i].used) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void client_task(void *arg) {
     (void)arg;
-    for (;;) {
+    while (!H->stopping) {
         usb_host_client_handle_events(H->client, pdMS_TO_TICKS(50));
-        while (H->npending) {
+        while (H->npending && !H->stopping) {
             uint8_t a = H->pending[--H->npending];
             take(a);
         }
         reap();
     }
+    // the stop: every device let go, then this client
+    for (int i = 0; i < MOY_USB_DEVS; i++) {
+        let_go(&H->dev[i]);
+    }
+    for (int tries = 0; any_used() && tries < 100; tries++) {
+        usb_host_client_handle_events(H->client, pdMS_TO_TICKS(10));
+        reap();
+    }
+    usb_host_client_deregister(H->client);
+    H->client_gone = 1;
+    vTaskDelete(NULL);
 }
 
 static void daemon_task(void *arg) {
     (void)arg;
+    int freeing = 0;
     for (;;) {
-        uint32_t flags;
-        usb_host_lib_handle_events(portMAX_DELAY, &flags);
-        if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
+        uint32_t flags = 0;
+        usb_host_lib_handle_events(pdMS_TO_TICKS(50), &flags);
+        if (H->stopping && H->client_gone) {
+            if (!freeing) {
+                freeing = 1;
+                if (usb_host_device_free_all() == ESP_OK) {
+                    break;
+                }
+            } else if (flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE) {
+                break;
+            }
+        } else if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
             usb_host_device_free_all();
         }
     }
+    usb_host_uninstall();
+    SemaphoreHandle_t done = H->done;
+    xSemaphoreGive(done);
+    vTaskDelete(NULL);
 }
 
 // -- the ops -------------------------------------------------------------------------
 
 // USB mass storage on the same port (native/moy_usbdisk), where the image
-// has it: each refuses while the other holds the port.
+// has it: the host does not start while it runs.
 #if __has_include("moy_usbdisk.h")
 #include "moy_usbdisk.h"
 #else
@@ -348,8 +541,12 @@ static int op_start(void) {
     if (h == NULL) {
         return -MOY_USB_ENODEV;
     }
+    h->done = xSemaphoreCreateBinary();
     usb_host_config_t hc = {.skip_phy_setup = false, .intr_flags = ESP_INTR_FLAG_LEVEL1};
-    if (usb_host_install(&hc) != ESP_OK) {
+    if (h->done == NULL || usb_host_install(&hc) != ESP_OK) {
+        if (h->done != NULL) {
+            vSemaphoreDelete(h->done);
+        }
         heap_caps_free(h);
         return -MOY_USB_ENODEV;
     }
@@ -365,6 +562,19 @@ static int op_start(void) {
     }
     xTaskCreatePinnedToCore(client_task, "usb_cli", 4096, NULL, 5, NULL, 0);
     return 0;
+}
+
+static void op_stop(void) {
+    if (H == NULL) {
+        return;
+    }
+    H->stopping = 1;
+    if (xSemaphoreTake(H->done, pdMS_TO_TICKS(3000)) != pdTRUE) {
+        return;                         // the library would not let go: it stays
+    }
+    vSemaphoreDelete(H->done);
+    heap_caps_free(H);
+    H = NULL;
 }
 
 static int op_line(uint8_t addr, uint32_t baud) {
@@ -405,7 +615,7 @@ static int op_send(uint8_t addr, const uint8_t *data, size_t n) {
     return 0;
 }
 
-static const moy_usb_ops_t s_ops = {op_start, op_line, op_send};
+static const moy_usb_ops_t s_ops = {op_start, op_stop, op_line, op_send};
 
 const moy_usb_ops_t *moy_usb_board_ops(void) {
     return &s_ops;

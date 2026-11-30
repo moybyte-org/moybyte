@@ -66,6 +66,10 @@ moybyte_patch_p4_ppa_trans_context
 #     why).
 moybyte_patch_p4_clk_switch
 
+# DECLINED moybyte_patch_p4_usb_fsls_only -- the USB host's bus speed. This
+# board's high-speed USB host is not routed (README: its Type-C J16 is a
+# device port), so no USB host runs on it.
+
 # 2c) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd

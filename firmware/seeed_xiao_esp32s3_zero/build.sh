@@ -177,6 +177,9 @@ moybyte_patch_lwip_pcb_pool
 #    PPA's transaction elements. This board has no PPA.
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. This board is an ESP32-S3.
+
+# DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
+# speed. This board is an ESP32-S3, with no USB host.
 #
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 #    component is the P4's radio (a C6 slave over SDIO); this board's WiFi is

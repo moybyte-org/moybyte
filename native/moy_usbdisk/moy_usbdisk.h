@@ -18,9 +18,12 @@
 //                          USB-Serial/JTAG before anything prints. The BOOT
 //                          button reaches the ROM loader either way.
 //   ESP32-P4 (the Waveshare) the high-speed OTG port (the UTMI PHY), which the
-//                          `usb` device API's host also drives
-//                          (native/p4/moy_usb): each refuses while the other
-//                          holds the port. The dev channel (the CH343) stays.
+//                          USB host also drives (native/p4/moy_usb): the drive
+//                          refuses while a process holds the `usb` API, and
+//                          otherwise stops the host (the console's USB
+//                          keyboards and mice pause) until it stops itself;
+//                          the API refuses while the drive is on. The dev
+//                          channel (the CH343) stays.
 //
 // The driver's own task gives the port back with no VM: WAIT_US with no
 // computer configuring it (never, or unplugged before it was), or EJECTED_US
@@ -45,8 +48,8 @@ enum {
     MOY_USBDISK_EJECTED,            // the computer ejected it
 };
 
-// Start: 0, or an errno (EBUSY: the card is not held, or the port's host is
-// up; ENODEV: no card; EIO: the stack did not start).
+// Start: 0, or an errno (EBUSY: the card is not held, or a process holds the
+// port's `usb` host; ENODEV: no card; EIO: the stack did not start).
 int moy_usbdisk_start(void);
 void moy_usbdisk_stop(void);
 int moy_usbdisk_state(void);

@@ -272,3 +272,9 @@ CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n
 # the audio the ring played during the write was lost. Its callbacks must be
 # in IRAM (moy_aud_out.c's on_ovf).
 CONFIG_I2S_ISR_IRAM_SAFE=y
+
+# The USB host (native/p4/moy_usb) takes a hub on its port: a keyboard and a
+# mouse's receiver together, behind one hub. Its bus runs full speed at most
+# (patches/p4_usb_host_fsls_only.patch), so the hub serves full- and low-speed
+# devices without the split transactions this OTG controller lacks.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y

@@ -269,15 +269,21 @@ is its run grant's, `moy_app_grant_folder`).
 - **`usb`** (`native/p4/moy_usb/moy_usb.h`, #83, the P4 boards: their
   `usb_host` row): the USB Host Library on the high-speed OTG port, which
   MicroPython's TinyUSB device no longer takes (`MICROPY_HW_ENABLE_USBDEV`
-  0), started at the first open with its two tasks. Each device enumerates
-  into a table (address, class, VID, PID, product name); the OS drives the
-  first HID interface (a boot keyboard or mouse put in its boot protocol;
+  0), started at boot for the console's own input (`moy_usb_console`) or
+  at the first open, with its two tasks. Each device enumerates into a
+  table (address, class, VID, PID, product name); the OS drives every HID
+  interface of a device (its report map read, `native/moy_input/moy_hidrep.h`;
   each report kept and announced), CDC-ACM serial (line coding, DTR and
   RTS, bytes both ways) and USB-MIDI (its event packets, which `midi`
-  decodes), and lists any other device by its class. The console's own
-  keyboard and mouse over USB (#83's routing into the input table) are not
-  built: a report reaches only the API's holder. The S3s have no OTG host
-  port (their USB pads are the USB-Serial/JTAG) and no `usb`.
+  decodes), and lists any other device by its class, a hub among them.
+  Every keyboard and mouse on the bus is also the console's own input
+  (the kernel table's `usbhid` source, the BLE keyboard's key events, the
+  pointer with its buttons and wheel, media keys), the holder or not
+  (`moy_usb.h`, THE CONSOLE'S OWN INPUT). The bus runs at full speed at
+  most, so any hub serves a keyboard and a mouse's receiver (THE BUS).
+  The S3s have no OTG host port (their USB pads are the USB-Serial/JTAG)
+  and no `usb`; neither has the Elecrow P4, whose high-speed port is not
+  routed to a host connector.
 - **`midi`** (`native/moy_input/moy_midi.h`): ports on three transports,
   each message a MIDI record (status, two data bytes, the port). A UART
   port is a leased UART row (the P4s' `uart1`; `lease:uart1` beside
@@ -588,8 +594,9 @@ included: Play/Pause, Play and Pause, Scan Next and Previous while the list
 plays, Volume Increment and Decrement by 10; with no run a key does nothing and starts
 none. A BLE keyboard's two-byte
 Consumer Control report posts them (`native/moy_input/moy_hid.h`), and so do
-the host simulator's media keys; the T-Deck's keyboard, the P4s' USB host
-(a process's `usb` device, not console input) and the browser post none.
+the host simulator's media keys, and so does a USB keyboard's or
+receiver's consumer report on the P4s' USB host; the T-Deck's keyboard and
+the browser post none.
 **Permissions:** `media` for a file or the console's own library;
 `media:url` and `http` for a URL (a `play(url)` without `http` would be a
 fetch of any URL by an app that never asked for the network). **Through an

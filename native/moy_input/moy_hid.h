@@ -53,6 +53,7 @@
 #include <stdint.h>
 
 #include "moy_drivers.h"
+#include "moy_hidrep.h"
 
 #define MOY_HID_DEVICES 8
 #define MOY_HID_CHRS 16
@@ -130,13 +131,64 @@ typedef struct {
 
 typedef struct {
     uint16_t handle;            // its input characteristic's value handle
-    uint8_t mods;
-    uint8_t keys[6];
-    uint8_t nkeys;
     bool mouse;                 // a Boot Mouse Input: buttons and deltas
     bool media;                 // a Report beside a boot keyboard: consumer reports alone
-    uint16_t usage;             // the consumer usage it holds down, 0 none
 } moy_hid_report_t;
+
+// THE INPUT A HID DEVICE HOLDS, whatever carries it (this machine's BLE
+// keyboard, the USB host's devices in native/p4/moy_usb): what its reports
+// held down and moved, written by the transport's task under `lock` and
+// taken by the frame into a source of the table. Each report stream is a
+// slot named by the transport's tag (a characteristic's handle; a USB
+// device's address and interface), so two keyboards' keys, or a composite
+// receiver's keyboard and mouse, never undo each other's. A key that goes
+// down and up between two frames is kept for one; Caps Lock toggles on its
+// make; the GUI key is Super, whose tap is `start` (THE KEYMAP above).
+#define MOY_HIDIN_SLOTS 8
+
+typedef struct {
+    uint16_t tag;               // 0: free
+    uint8_t mods;
+    uint8_t keys[MOY_HIDREP_KEYS];
+    uint8_t nkeys;
+    uint16_t usage;             // the consumer usage it holds down, 0 none
+} moy_hidin_slot_t;
+
+typedef struct {
+    moy_drv_lock_t lock;
+    moy_hidin_slot_t slot[MOY_HIDIN_SLOTS];
+    uint8_t pend_usage[32];     // makes seen since the last frame, a bitmap
+    uint8_t pend_mods;
+    uint16_t pend_media[MOY_HID_MEDIA_Q];  // consumer usages that went down or up
+    uint8_t pend_down;          // bit i: pend_media[i] went down
+    uint8_t npend_media;
+    bool caps;
+    bool level_idle;
+    bool gui_seen;              // a GUI key was down since the last frame
+    bool gui_chord;             // another key went down while it was held
+    int32_t mdx, mdy;           // the pointer's motion since the frame took it
+    int32_t mwheel, mpan;       // and its notches: away from the user, right
+    uint8_t mbuttons;           // bit i: button i+1
+    uint8_t ptr_held;           // MOY_INPUT_PB_* at the frame's last apply
+} moy_hidin_t;
+
+void moy_hidin_init(moy_hidin_t *s);
+// A report's keys (`tag`'s slot, taken if new), consumer usage and pointer.
+void moy_hidin_keys(moy_hidin_t *s, uint16_t tag, uint8_t mods, const uint8_t *keys, uint8_t n);
+void moy_hidin_consumer(moy_hidin_t *s, uint16_t tag, uint16_t usage);
+void moy_hidin_mouse(moy_hidin_t *s, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel,
+                     int32_t pan);
+// A decoded report (moy_hidrep.h): whichever of the three it carried.
+void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in);
+// `tag`'s stream gone: its keys let go and its media key up.
+void moy_hidin_drop(moy_hidin_t *s, uint16_t tag);
+// Every slot and everything pending let go, and the source's level with them.
+void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src);
+// The frame: the keys and media keys since the last frame into the source.
+void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src);
+// The pointer's motion, notches and buttons since the last take.
+void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *wheel,
+                          int32_t *pan, uint8_t *buttons);
 
 struct moy_hid {
     const moy_hid_ops_t *ops;
@@ -181,24 +233,15 @@ struct moy_hid {
     uint8_t sub_retries;
     bool encrypted;
     uint16_t interval;          // the connection interval, 1.25 ms units
-    // the reports: written by the stack's task, applied by the frame
+    // the reports: subscribed by the machine, applied into `in` by the stack's
+    // task, taken by the frame; `lock` guards the subscriptions and the devices
     moy_drv_lock_t lock;
     moy_hid_report_t reports[MOY_HID_INPUTS];
     uint8_t nreports;
-    uint8_t pend_usage[32];     // makes seen since the last frame, a bitmap
-    uint8_t pend_mods;
-    uint16_t pend_media[MOY_HID_MEDIA_Q];  // consumer usages that went down or up
-    uint8_t pend_down;          // bit i: pend_media[i] went down
-    uint8_t npend_media;
-    bool caps;
-    bool level_idle;
+    moy_hidin_t in;
     uint32_t notify_count;
     bool has_mouse;             // a mouse report is subscribed
-    int32_t mdx, mdy;           // its motion since the frame took it
-    uint8_t mbuttons;
     int8_t want_player;         // -1: nobody asked
-    bool gui_seen;              // a GUI key was down since the last frame
-    bool gui_chord;             // another key went down while it was held
 };
 
 // -- the pure parts, for both the machine and the host's tests --

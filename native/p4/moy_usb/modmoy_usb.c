@@ -4,11 +4,13 @@
 // raises.
 //
 //   open(owner) close(owner) sweep(owner) owner() present() source() count()
+//   console(on) -> 0 | -errno  console_on() mice()
 //   device(i) -> (addr, cls, kind, iface_class, vid, pid, name) | None
 //   report(owner, addr, buf) -> n  serial(owner, addr, baud)
 //   write(owner, addr, buf)  read(owner, addr, buf) -> n
 //   sim(on) sim_attach(addr, cls, kind, vid, pid, name) sim_detach(addr)
 //   sim_in(addr, buf) sim_out(addr) -> (bytes, baud) reset()
+//   sim_hid(addr, iface, kind, map) -> what the console reads  sim_hid_in(addr, iface, buf)
 
 #include <string.h>
 
@@ -38,6 +40,9 @@ NONE(owner, mp_obj_new_int_from_uint(moy_usb_owner()))
 NONE(present, mp_obj_new_bool(moy_usb_present()))
 NONE(source, mp_obj_new_int_from_uint(moy_usb_source()))
 NONE(count, mp_obj_new_int_from_uint(moy_usb_count()))
+ONE(console, rc(moy_usb_console(mp_obj_is_true(a))))
+NONE(console_on, mp_obj_new_bool(moy_usb_console_on()))
+NONE(mice, mp_obj_new_int_from_uint(moy_usb_hidin_mice()))
 
 static mp_obj_t usb_device(mp_obj_t i) {
     moy_usb_dev_t d;
@@ -106,6 +111,23 @@ static mp_obj_t usb_sim_in(mp_obj_t addr, mp_obj_t buf) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(usb_sim_in_obj, usb_sim_in);
 
+static mp_obj_t usb_sim_hid(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(a[3], &b, MP_BUFFER_READ);
+    return MP_OBJ_NEW_SMALL_INT(moy_usb_sim_hid((uint8_t)u32(a[0]), (uint8_t)u32(a[1]),
+                                                (uint8_t)u32(a[2]), b.buf, b.len));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(usb_sim_hid_obj, 4, 4, usb_sim_hid);
+
+static mp_obj_t usb_sim_hid_in(mp_obj_t addr, mp_obj_t iface, mp_obj_t buf) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(buf, &b, MP_BUFFER_READ);
+    moy_usb_sim_hid_in((uint8_t)u32(addr), (uint8_t)u32(iface), b.buf, b.len);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(usb_sim_hid_in_obj, usb_sim_hid_in);
+
 static mp_obj_t usb_sim_out(mp_obj_t addr) {
     uint8_t buf[512];
     uint32_t baud = 0;
@@ -133,6 +155,9 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_present), MP_ROM_PTR(&usb_present_obj) },
     { MP_ROM_QSTR(MP_QSTR_source), MP_ROM_PTR(&usb_source_obj) },
     { MP_ROM_QSTR(MP_QSTR_count), MP_ROM_PTR(&usb_count_obj) },
+    { MP_ROM_QSTR(MP_QSTR_console), MP_ROM_PTR(&usb_console_obj) },
+    { MP_ROM_QSTR(MP_QSTR_console_on), MP_ROM_PTR(&usb_console_on_obj) },
+    { MP_ROM_QSTR(MP_QSTR_mice), MP_ROM_PTR(&usb_mice_obj) },
     { MP_ROM_QSTR(MP_QSTR_device), MP_ROM_PTR(&usb_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_report), MP_ROM_PTR(&usb_report_obj) },
     { MP_ROM_QSTR(MP_QSTR_serial), MP_ROM_PTR(&usb_serial_obj) },
@@ -143,6 +168,8 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sim_detach), MP_ROM_PTR(&usb_sim_detach_obj) },
     { MP_ROM_QSTR(MP_QSTR_sim_in), MP_ROM_PTR(&usb_sim_in_obj) },
     { MP_ROM_QSTR(MP_QSTR_sim_out), MP_ROM_PTR(&usb_sim_out_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sim_hid), MP_ROM_PTR(&usb_sim_hid_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sim_hid_in), MP_ROM_PTR(&usb_sim_hid_in_obj) },
     { MP_ROM_QSTR(MP_QSTR_reset), MP_ROM_PTR(&usb_reset_obj) },
     { MP_ROM_QSTR(MP_QSTR_HID), MP_ROM_INT(MOY_USB_HID) },
     { MP_ROM_QSTR(MP_QSTR_CDC), MP_ROM_INT(MOY_USB_CDC) },

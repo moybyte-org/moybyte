@@ -295,6 +295,7 @@ static void copy_name(char *dst, const char *src) {
 void moy_hid_init(moy_hid_t *h, const moy_hid_ops_t *ops, moy_input_t *table, uint32_t src) {
     memset(h, 0, sizeof(*h));
     MOY_DRV_LOCK_INIT(&h->lock);
+    moy_hidin_init(&h->in);
     h->ops = ops;
     h->table = table;
     h->src = src;
@@ -339,15 +340,8 @@ static int remember(moy_hid_t *h, const moy_hid_addr_t *addr, const char *name, 
 static void clear_reports(moy_hid_t *h) {
     MOY_DRV_LOCK(&h->lock);
     h->nreports = 0;
-    memset(h->pend_usage, 0, sizeof(h->pend_usage));
-    h->pend_mods = 0;
-    h->npend_media = 0;
-    h->pend_down = 0;
-    h->level_idle = false;
     MOY_DRV_UNLOCK(&h->lock);
-    moy_input_release(h->table, h->src);
-    moy_input_set_key(h->table, h->src, 0);
-    moy_input_set_typing(h->table, h->src, 0);
+    moy_hidin_clear(&h->in, h->table, h->src);
 }
 
 static void reset_connection(moy_hid_t *h) {
@@ -365,9 +359,6 @@ static void reset_connection(moy_hid_t *h) {
     h->encrypted = false;
     h->interval = 0;
     h->has_mouse = false;
-    h->mbuttons = 0;
-    h->mdx = 0;
-    h->mdy = 0;
     clear_reports(h);
 }
 
@@ -917,75 +908,34 @@ void moy_hid_on_write_done(moy_hid_t *h, uint16_t conn, uint16_t handle, int sta
     }
 }
 
-// A consumer usage that went down or up, under the report latch, for the
-// next frame to post; a change past MOY_HID_MEDIA_Q in one frame is dropped.
-static void media_change(moy_hid_t *h, uint16_t usage, bool down) {
-    if (h->npend_media < MOY_HID_MEDIA_Q) {
-        h->pend_down = (uint8_t)((h->pend_down & ~(1u << h->npend_media))
-                                 | ((down ? 1u : 0u) << h->npend_media));
-        h->pend_media[h->npend_media++] = usage;
-    }
-}
-
 void moy_hid_on_notify(moy_hid_t *h, uint16_t conn, uint16_t handle, const uint8_t *r, size_t n) {
     // A report is input only on an encrypted link: a device that takes the
     // picked keyboard's address has no bond to encrypt it with.
     if (conn != h->conn || !h->encrypted) {
         return;
     }
-    uint8_t mods, keys[6], nkeys;
     MOY_DRV_LOCK(&h->lock);
-    moy_hid_report_t *rep = NULL;
+    int kind = -1;                      // 0 keys, 1 media, 2 mouse
     for (uint8_t i = 0; i < h->nreports; i++) {
         if (h->reports[i].handle == handle) {
-            rep = &h->reports[i];
+            kind = h->reports[i].mouse ? 2 : h->reports[i].media ? 1 : 0;
         }
     }
-    if (rep != NULL && rep->mouse) {
+    if (kind >= 0) {
         h->notify_count++;
-        if (n >= 3) {
-            h->mbuttons = r[0];
-            h->mdx += (int8_t)r[1];
-            h->mdy += (int8_t)r[2];
-        }
-    } else if (rep != NULL) {
-        h->notify_count++;
-        uint16_t cu;
-        if (!rep->media && moy_hid_decode(r, n, &mods, keys, &nkeys)) {
-            for (uint8_t i = 0; i < nkeys; i++) {
-                bool held = false;
-                for (uint8_t j = 0; j < rep->nkeys; j++) {
-                    held = held || rep->keys[j] == keys[i];
-                }
-                if (!held) {
-                    // A make that may break before the next frame: kept for one.
-                    h->pend_usage[keys[i] >> 3] |= (uint8_t)(1u << (keys[i] & 7));
-                    h->pend_mods |= mods;
-                    if ((mods | rep->mods) & MOD_GUI) {
-                        h->gui_chord = true;        // Super leads a chord
-                    }
-                    if (keys[i] == 0x39) {      // Caps Lock's make
-                        h->caps = !h->caps;
-                    }
-                }
-            }
-            if (mods & MOD_GUI) {
-                h->gui_seen = true;
-            }
-            rep->mods = mods;
-            memcpy(rep->keys, keys, sizeof(keys));
-            rep->nkeys = nkeys;
-        } else if (moy_hid_consumer(r, n, &cu) && cu != rep->usage) {
-            if (rep->usage != 0) {
-                media_change(h, rep->usage, false);
-            }
-            if (cu != 0) {
-                media_change(h, cu, true);
-            }
-            rep->usage = cu;
-        }
     }
     MOY_DRV_UNLOCK(&h->lock);
+    uint8_t mods, keys[6], nkeys;
+    uint16_t cu;
+    if (kind == 2) {
+        if (n >= 3) {
+            moy_hidin_mouse(&h->in, r[0], (int8_t)r[1], (int8_t)r[2], n >= 4 ? (int8_t)r[3] : 0, 0);
+        }
+    } else if (kind == 0 && moy_hid_decode(r, n, &mods, keys, &nkeys)) {
+        moy_hidin_keys(&h->in, handle, mods, keys, nkeys);
+    } else if (kind >= 0 && moy_hid_consumer(r, n, &cu)) {
+        moy_hidin_consumer(&h->in, handle, cu);
+    }
 }
 
 void moy_hid_on_conn_update(moy_hid_t *h, uint16_t conn, uint16_t interval, int status) {
@@ -1028,15 +978,9 @@ static void sync_player(moy_hid_t *h) {
 }
 
 bool moy_hid_take_mouse(moy_hid_t *h, int32_t *dx, int32_t *dy, uint8_t *buttons) {
-    MOY_DRV_LOCK(&h->lock);
-    bool has = h->has_mouse && h->state == MOY_HID_READY;
-    *dx = h->mdx;
-    *dy = h->mdy;
-    *buttons = h->mbuttons;
-    h->mdx = 0;
-    h->mdy = 0;
-    MOY_DRV_UNLOCK(&h->lock);
-    return has;
+    int32_t wheel, pan;
+    moy_hidin_take_mouse(&h->in, dx, dy, &wheel, &pan, buttons);
+    return h->has_mouse && h->state == MOY_HID_READY;
 }
 
 void moy_hid_set_player(moy_hid_t *h, int8_t slot) {
@@ -1044,63 +988,213 @@ void moy_hid_set_player(moy_hid_t *h, int8_t slot) {
     sync_player(h);
 }
 
-static void post_media(moy_hid_t *h, const uint16_t *usage, uint8_t n, uint8_t down) {
-    for (uint8_t i = 0; i < n; i++) {
-        moy_input_post(h->table, h->src, MOY_EV_MEDIA, usage[i], 0, (down >> i) & 1u);
+void moy_hid_frame(moy_hid_t *h) {
+    sync_player(h);
+    moy_hidin_frame(&h->in, h->table, h->src);
+}
+
+// -- the input a HID device holds (moy_hidin_t) ---------------------------------------
+
+void moy_hidin_init(moy_hidin_t *s) {
+    memset(s, 0, sizeof(*s));
+    MOY_DRV_LOCK_INIT(&s->lock);
+}
+
+// `tag`'s slot, taken if it has none (NULL: every slot is taken). Under the lock.
+static moy_hidin_slot_t *slot_of(moy_hidin_t *s, uint16_t tag, bool take) {
+    moy_hidin_slot_t *free_ = NULL;
+    for (int i = 0; i < MOY_HIDIN_SLOTS; i++) {
+        if (s->slot[i].tag == tag) {
+            return &s->slot[i];
+        }
+        if (free_ == NULL && s->slot[i].tag == 0) {
+            free_ = &s->slot[i];
+        }
+    }
+    if (!take || free_ == NULL || tag == 0) {
+        return NULL;
+    }
+    memset(free_, 0, sizeof(*free_));
+    free_->tag = tag;
+    return free_;
+}
+
+// A consumer usage that went down or up, under the lock, for the next frame
+// to post; a change past MOY_HID_MEDIA_Q in one frame is dropped.
+static void media_change(moy_hidin_t *s, uint16_t usage, bool down) {
+    if (s->npend_media < MOY_HID_MEDIA_Q) {
+        s->pend_down = (uint8_t)((s->pend_down & ~(1u << s->npend_media))
+                                 | ((down ? 1u : 0u) << s->npend_media));
+        s->pend_media[s->npend_media++] = usage;
     }
 }
 
-void moy_hid_frame(moy_hid_t *h) {
-    sync_player(h);
+void moy_hidin_keys(moy_hidin_t *s, uint16_t tag, uint8_t mods, const uint8_t *keys, uint8_t n) {
+    n = n < MOY_HIDREP_KEYS ? n : MOY_HIDREP_KEYS;
+    MOY_DRV_LOCK(&s->lock);
+    moy_hidin_slot_t *rep = slot_of(s, tag, true);
+    if (rep != NULL) {
+        for (uint8_t i = 0; i < n; i++) {
+            bool held = false;
+            for (uint8_t j = 0; j < rep->nkeys; j++) {
+                held = held || rep->keys[j] == keys[i];
+            }
+            if (!held) {
+                // A make that may break before the next frame: kept for one.
+                s->pend_usage[keys[i] >> 3] |= (uint8_t)(1u << (keys[i] & 7));
+                s->pend_mods |= mods;
+                if ((mods | rep->mods) & MOD_GUI) {
+                    s->gui_chord = true;        // Super leads a chord
+                }
+                if (keys[i] == 0x39) {          // Caps Lock's make
+                    s->caps = !s->caps;
+                }
+            }
+        }
+        if (mods & MOD_GUI) {
+            s->gui_seen = true;
+        }
+        rep->mods = mods;
+        memcpy(rep->keys, keys, n);
+        rep->nkeys = n;
+    }
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_consumer(moy_hidin_t *s, uint16_t tag, uint16_t usage) {
+    MOY_DRV_LOCK(&s->lock);
+    moy_hidin_slot_t *rep = slot_of(s, tag, true);
+    if (rep != NULL && usage != rep->usage) {
+        if (rep->usage != 0) {
+            media_change(s, rep->usage, false);
+        }
+        if (usage != 0) {
+            media_change(s, usage, true);
+        }
+        rep->usage = usage;
+    }
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_mouse(moy_hidin_t *s, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel,
+                     int32_t pan) {
+    MOY_DRV_LOCK(&s->lock);
+    s->mbuttons = buttons;
+    s->mdx += dx;
+    s->mdy += dy;
+    s->mwheel += wheel;
+    s->mpan += pan;
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in) {
+    if (in->has & MOY_HIDREP_HAS_KEYS) {
+        moy_hidin_keys(s, tag, in->mods, in->keys, in->nkeys);
+    }
+    if (in->has & MOY_HIDREP_HAS_CONSUMER) {
+        moy_hidin_consumer(s, tag, in->usage);
+    }
+    if (in->has & MOY_HIDREP_HAS_MOUSE) {
+        moy_hidin_mouse(s, in->buttons, in->dx, in->dy, in->wheel, in->pan);
+    }
+}
+
+void moy_hidin_drop(moy_hidin_t *s, uint16_t tag) {
+    MOY_DRV_LOCK(&s->lock);
+    moy_hidin_slot_t *rep = slot_of(s, tag, false);
+    if (rep != NULL) {
+        if (rep->usage != 0) {
+            media_change(s, rep->usage, false);
+        }
+        memset(rep, 0, sizeof(*rep));
+        s->mbuttons = 0;                // a pointer's buttons go up with it
+    }
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
+    MOY_DRV_LOCK(&s->lock);
+    memset(s->slot, 0, sizeof(s->slot));
+    memset(s->pend_usage, 0, sizeof(s->pend_usage));
+    s->pend_mods = 0;
+    s->npend_media = 0;
+    s->pend_down = 0;
+    s->level_idle = false;
+    s->mdx = s->mdy = s->mwheel = s->mpan = 0;
+    s->mbuttons = 0;
+    MOY_DRV_UNLOCK(&s->lock);
+    moy_input_release(table, src);
+    moy_input_set_key(table, src, 0);
+    moy_input_set_typing(table, src, 0);
+}
+
+void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *wheel,
+                          int32_t *pan, uint8_t *buttons) {
+    MOY_DRV_LOCK(&s->lock);
+    *dx = s->mdx;
+    *dy = s->mdy;
+    *wheel = s->mwheel;
+    *pan = s->mpan;
+    *buttons = s->mbuttons;
+    s->mdx = s->mdy = s->mwheel = s->mpan = 0;
+    MOY_DRV_UNLOCK(&s->lock);
+}
+
+static void post_media(moy_input_t *table, uint32_t src, const uint16_t *usage, uint8_t n,
+                       uint8_t down) {
+    for (uint8_t i = 0; i < n; i++) {
+        moy_input_post(table, src, MOY_EV_MEDIA, usage[i], 0, (down >> i) & 1u);
+    }
+}
+
+void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src) {
     uint8_t usage[32];
     uint8_t mods = 0;
     bool any = false;
-    MOY_DRV_LOCK(&h->lock);
-    bool pending = h->pend_mods != 0 || h->gui_seen;
+    MOY_DRV_LOCK(&s->lock);
+    bool pending = s->pend_mods != 0 || s->gui_seen;
     for (int i = 0; i < 32 && !pending; i++) {
-        pending = h->pend_usage[i] != 0;
+        pending = s->pend_usage[i] != 0;
     }
     bool held = false;
-    for (uint8_t i = 0; i < h->nreports && !held; i++) {
-        held = h->reports[i].nkeys || h->reports[i].mods;
+    for (int i = 0; i < MOY_HIDIN_SLOTS && !held; i++) {
+        held = s->slot[i].nkeys || s->slot[i].mods;
     }
     uint16_t media[MOY_HID_MEDIA_Q];
-    uint8_t nmedia = h->npend_media, mdown = h->pend_down;
-    memcpy(media, h->pend_media, nmedia * sizeof(media[0]));
-    h->npend_media = 0;
-    if (h->level_idle && !pending && !held) {
-        MOY_DRV_UNLOCK(&h->lock);
-        post_media(h, media, nmedia, mdown);
+    uint8_t nmedia = s->npend_media, mdown = s->pend_down;
+    memcpy(media, s->pend_media, nmedia * sizeof(media[0]));
+    s->npend_media = 0;
+    if (s->level_idle && !pending && !held) {
+        MOY_DRV_UNLOCK(&s->lock);
+        post_media(table, src, media, nmedia, mdown);
         return;
     }
-    memcpy(usage, h->pend_usage, sizeof(usage));
-    mods = h->pend_mods;
-    for (uint8_t i = 0; i < h->nreports; i++) {
-        mods |= h->reports[i].mods;
-        for (uint8_t j = 0; j < h->reports[i].nkeys; j++) {
-            uint8_t u = h->reports[i].keys[j];
+    memcpy(usage, s->pend_usage, sizeof(usage));
+    mods = s->pend_mods;
+    uint8_t level = 0;
+    for (int i = 0; i < MOY_HIDIN_SLOTS; i++) {
+        mods |= s->slot[i].mods;
+        level |= s->slot[i].mods;
+        for (uint8_t j = 0; j < s->slot[i].nkeys; j++) {
+            uint8_t u = s->slot[i].keys[j];
             usage[u >> 3] |= (uint8_t)(1u << (u & 7));
         }
     }
-    memset(h->pend_usage, 0, sizeof(h->pend_usage));
-    h->pend_mods = 0;
-    bool caps = h->caps;
-    uint8_t level = 0;
-    for (uint8_t i = 0; i < h->nreports; i++) {
-        level |= h->reports[i].mods;
-    }
+    memset(s->pend_usage, 0, sizeof(s->pend_usage));
+    s->pend_mods = 0;
+    bool caps = s->caps;
     // Super's tap: released with no other key gone down while it was held.
     bool tap = false;
-    if ((h->gui_seen || (level & MOD_GUI)) && !(level & MOD_GUI)) {
-        tap = !h->gui_chord;
-        h->gui_chord = false;
+    if ((s->gui_seen || (level & MOD_GUI)) && !(level & MOD_GUI)) {
+        tap = !s->gui_chord;
+        s->gui_chord = false;
     }
-    h->gui_seen = (level & MOD_GUI) != 0;
-    MOY_DRV_UNLOCK(&h->lock);
-    post_media(h, media, nmedia, mdown);
+    s->gui_seen = (level & MOD_GUI) != 0;
+    MOY_DRV_UNLOCK(&s->lock);
+    post_media(table, src, media, nmedia, mdown);
 
-    bool text = moy_input_text_mode(h->table);
-    bool cart = moy_input_cart_keys(h->table);
+    bool text = moy_input_text_mode(table);
+    bool cart = moy_input_cart_keys(table);
     uint32_t buttons = 0;
     int32_t key = 0;
     // Ascending usage: the first one that types a byte is the held key, like
@@ -1124,11 +1218,11 @@ void moy_hid_frame(moy_hid_t *h) {
     if (tap) {
         buttons |= B_START;             // Super: the system menu, or the pause menu
     }
-    moy_input_set_mods(h->table, h->src, mods_of(level));
-    moy_input_set_mask(h->table, h->src, buttons & ((1u << moy_input_nbuttons(h->table)) - 1u));
-    moy_input_set_key(h->table, h->src, key);
-    moy_input_set_typing(h->table, h->src, key);    // the held key repeats as typing
-    h->level_idle = !any && !mods && !tap;
+    moy_input_set_mods(table, src, mods_of(level));
+    moy_input_set_mask(table, src, buttons & ((1u << moy_input_nbuttons(table)) - 1u));
+    moy_input_set_key(table, src, key);
+    moy_input_set_typing(table, src, key);  // the held key repeats as typing
+    s->level_idle = !any && !mods && !tap;
 }
 
 size_t moy_hid_sizeof(void) {
@@ -1153,7 +1247,7 @@ int32_t moy_hid_int(const moy_hid_t *h, int which) {
         case 3: return (int32_t)h->notify_count;
         case 4: return h->ndev;
         case 5: return h->available;
-        case 6: return h->caps;
+        case 6: return h->in.caps;
         case 7: return h->interval;
         default: return -1;
     }

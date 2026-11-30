@@ -46,6 +46,19 @@ _SIGS = (
     ("moy_usb_sim_in", [_U8, _B, ctypes.c_size_t], None),
     ("moy_usb_sim_out", [_U8, _P, ctypes.c_size_t, ctypes.POINTER(_U32)], _I),
     ("moy_usb_reset", [], None),
+    ("moy_usb_console", [_I], _I),
+    ("moy_usb_console_on", [], _I),
+    ("moy_usb_hidin_mice", [], _U32),
+    ("moy_usb_hidin_source", [], _U32),
+    ("moy_usb_hidin", [], _P),
+    ("moy_usb_yield", [], _I),
+    ("moy_usb_resume", [], None),
+    ("moy_input_kernel", [], _P),
+    ("moy_hidin_frame", [_P, _P, _U32], None),
+    ("moy_hidin_take_mouse", [_P] + [ctypes.POINTER(ctypes.c_int32)] * 4
+     + [ctypes.POINTER(_U8)], None),
+    ("moy_usb_sim_hid", [_U8, _U8, _U8, _B, ctypes.c_size_t], _U8),
+    ("moy_usb_sim_hid_in", [_U8, _U8, _B, ctypes.c_size_t], None),
 )
 
 _LIB = [None]
@@ -98,6 +111,54 @@ def count():
     return _lib().moy_usb_count()
 
 
+def console(on):
+    return _lib().moy_usb_console(1 if on else 0)
+
+
+def console_on():
+    return bool(_lib().moy_usb_console_on())
+
+
+def mice():
+    return _lib().moy_usb_hidin_mice()
+
+
+# -- the host's alone: what the kernel's frame does with the console's input
+# on a board (native/moy_input/modmoy_input.c's loop stage) --
+
+def hidin_source():
+    return _lib().moy_usb_hidin_source()
+
+
+def port_yield():
+    """The drive's turn at the port (native/moy_usbdisk calls it in C)."""
+    return _lib().moy_usb_yield()
+
+
+def port_resume():
+    _lib().moy_usb_resume()
+
+
+def hidin_frame():
+    """The console's USB keys since the last frame into its source."""
+    lib = _lib()
+    p = lib.moy_usb_hidin()
+    if p:
+        lib.moy_hidin_frame(p, lib.moy_input_kernel(), lib.moy_usb_hidin_source())
+
+
+def hidin_mouse():
+    """(dx, dy, wheel, pan, buttons) since the last take, or None while off."""
+    lib = _lib()
+    p = lib.moy_usb_hidin()
+    if not p:
+        return None
+    v = [ctypes.c_int32() for _ in range(4)]
+    b = _U8()
+    lib.moy_hidin_take_mouse(p, *[ctypes.byref(x) for x in v], ctypes.byref(b))
+    return tuple(x.value for x in v) + (b.value,)
+
+
 def device(i):
     d = _Dev()
     if _lib().moy_usb_device(i, ctypes.byref(d)) != 0:
@@ -139,6 +200,16 @@ def sim_detach(addr):
 def sim_in(addr, buf):
     b = bytes(buf)
     _lib().moy_usb_sim_in(addr, b, len(b))
+
+
+def sim_hid(addr, iface, kind, map_):
+    b = bytes(map_)
+    return _lib().moy_usb_sim_hid(addr, iface, kind, b, len(b))
+
+
+def sim_hid_in(addr, iface, buf):
+    b = bytes(buf)
+    _lib().moy_usb_sim_hid_in(addr, iface, b, len(b))
 
 
 def sim_out(addr):
