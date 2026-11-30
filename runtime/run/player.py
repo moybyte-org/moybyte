@@ -214,6 +214,17 @@ from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 _CODE_CACHE = {}
 
 
+def _free_native_code():
+    """Give the esp32 port's exec arena back (#66): every native blob, which
+    only a code object no one runs may hold. False where a build has no
+    reclaim (the host, a bench build)."""
+    try:
+        import moy_gfx
+        return moy_gfx.native_code_free_all()
+    except Exception:  # noqa: BLE001 -- host / bench builds: no reclaim
+        return False
+
+
 # A `"fps": "free"` game's longest single tick, seconds: two 30Hz periods and a
 # bit. Longer gaps are stalls, and a stall slows time rather than jumping it
 # (the tick model's rule for paced carts, kept for the unpaced ones).
@@ -1510,21 +1521,25 @@ class Player(PlayerDiag):
             # arena grows until the set is empty again, and an emitter that
             # runs out falls back to bytecode as above.
             procs = getattr(self.ws, "procs", None)
-            if procs is None or not procs.list:
+            alone = procs is None or not procs.list
+            if alone:
                 _CODE_CACHE.clear()
-                try:
-                    import moy_gfx
-                    moy_gfx.native_code_free_all()
-                except Exception:  # noqa: BLE001 -- host / bench builds: no reclaim
-                    pass
+                _free_native_code()
             nsrc, ins = _nativize(src)
             ns["micropython"] = _micropython   # the decorator's global, no import line
             try:
                 code = compile(nsrc, "<cart>", "exec")
                 self._native_ins = ins
             except Exception as exc:  # noqa: BLE001 -- emitter limitation -> bytecode path
+                # The functions compiled before the refusal hold arena blobs no
+                # code object keeps: give them back, and say the cart fell back
+                # (a MemoryError names the bytes the emitter asked for).
                 self._native_fail = _err_text(exc)
                 code = None
+                if alone:
+                    _free_native_code()
+                print("Moybyte native fallback: %s runs as bytecode: %s"
+                      % (project.cart.get("title") or _ckey, self._native_fail))
         t_compile_native = _ticks_diff(_ticks_ms(), t3)
         return code, t_compile_native, _ckey, _csig
 
