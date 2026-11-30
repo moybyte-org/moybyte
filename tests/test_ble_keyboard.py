@@ -745,4 +745,6 @@ def test_the_frame_half_polls_before_the_merge():
     merge, or the table answers a frame late."""
     stage = (ROOT / "native" / "moy_input" / "modmoy_input.c").read_text()
     body = stage[stage.index("void moy_input_loop_inputs("):]
-    assert body.index("moy_hid_frame(b->h);") < body.index("moy_input_begin_frame(t, now);")
+    merge = body.index("moy_input_begin_frame(t, now);")
+    assert body.index("moy_hid_frame(h);") < merge
+    assert body.index("moy_hidin_frame(usb, t, src);") < merge     # the USB host's, likewise

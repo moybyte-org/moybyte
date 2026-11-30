@@ -384,8 +384,9 @@ board's panel is MIPI-DSI under native/p4's moy_dsi, with no SPI panel bus."""
 [[native.shared.deny]]
 module = "moy_usbdisk"
 why = """
-USB mass storage wants the high-speed OTG port, and which connector, if any,
-reaches it on this unit is not known (README's USB row). The USB-C is the
+USB mass storage runs on the high-speed OTG port, the USB3 connector
+(README's USB row), which this board drives as its USB host; the drive has
+not been taken beside it here (#10). The console's USB-C is the
 USB-Serial/JTAG on full-speed PHY 0; moving the OTG controller there puts
 USB-Serial/JTAG on PHY 1, whose pad 27 is the panel's reset, so that route
 is not taken."""

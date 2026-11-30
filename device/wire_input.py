@@ -3,7 +3,8 @@ in one place for every console board (docs/history/kernel_survival_2026-10.md se
 2 item 1).
 
 `build_desktop` (device/desktop_spine.py) calls `wire_pointer` behind the
-splash and `start_keyboards` once the presentation tier is up; a board whose
+splash and `start_keyboards` once the presentation tier is up (a board with
+a USB host starts its USB keyboards and mice there too); a board whose
 keyboard is a BLE HID one (the P4 desk, the Guition S3) builds its input state
 with `ble_keyboard_input`. The table is the kernel's (`moy_input.kernel()`),
 the one its drivers write. What is a board's own hardware -- the T-Deck's
@@ -69,3 +70,23 @@ def start_keyboards(ws, keyboard, ble_keyboard, _census):
         # start(). Failure is touch-only, never a boot failure.
         keyboard.start()
         _census("keyboard")
+    start_usb_input(ws, _census)
+
+
+def start_usb_input(ws, _census):
+    """The console's own USB keyboards and mice (#10): the board's USB host
+    (native/p4/moy_usb) started with no holder, its HID reports the kernel
+    table's "usbhid" source, which the kernel's frame takes. `ws.usb_input`
+    is the driver module, or None where the image has no USB host -- the
+    lever ABSENT, never off. A host that does not start (the USB drive has
+    the port) starts when the drive lets it go."""
+    ws.usb_input = None
+    try:
+        import moy_usb
+    except ImportError:
+        return
+    if not moy_usb.present():
+        return
+    ws.usb_input = moy_usb
+    moy_usb.console(True)
+    _census("usb input")

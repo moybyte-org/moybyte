@@ -353,7 +353,11 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   runs with the external memory cache suspended, an IRAM function of its own:
   inlined into flash-resident `esp_clk_init` it cache-faulted at the first
   boot step of a Guition P4 image, silently, every boot (2026-11-17), and the
-  build refuses an image where it is inlined again. Each is in `patches/`, and each
+  build refuses an image where it is inlined again.
+  `p4_usb_host_fsls_only.patch` (`moybyte_patch_p4_usb_fsls_only`, the two
+  boards with a USB host) runs the high-speed OTG host at full speed at most:
+  the controller has no split transactions, so a keyboard behind a
+  high-speed hub is never reached. Each is in `patches/`, and each
   patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards

@@ -259,3 +259,9 @@ CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n
 # the audio the ring played during the write was lost. Its callbacks must be
 # in IRAM (moy_aud_out.c's on_ovf).
 CONFIG_I2S_ISR_IRAM_SAFE=y
+
+# The USB host (native/p4/moy_usb) takes an external hub on its port, its
+# bus at full speed at most (patches/p4_usb_host_fsls_only.patch), where no
+# split transaction is needed; what a hub's devices do on glass is
+# moy_usb.h's THE BUS.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y

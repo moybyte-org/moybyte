@@ -1,8 +1,9 @@
 // moy_usb: the `usb` device API's driver (docs/os_2026-11/hardware.md section
 // 1, #83): the USB host on a board's OTG port, for one process at a time.
 //
-// THE CLASSES the OS drives: HID (a boot keyboard or mouse in its boot
-// protocol, any other HID in its report protocol: each report as it comes),
+// THE CLASSES the OS drives: HID (every HID interface of a device, each in
+// its report protocol with its report map read, or a boot keyboard or mouse
+// whose map cannot be read in its boot protocol: each report as it comes),
 // CDC-ACM serial (line coding, bytes both ways) and USB-MIDI (the class's
 // 4-byte event packets both ways; a device's packets also reach the `midi`
 // API's port on it, native/moy_input/moy_midi.h's moy_midi_usb_in). Another device is listed, its class named,
@@ -15,11 +16,40 @@
 // the ring source "usb" (moy_input.h): `id` the event (MOY_USB_EV_*), `a` the
 // device's address, `b` a length or a status (0, or a negative errno).
 //
+// THE CONSOLE'S OWN INPUT (#10). With it on (moy_usb_console, at boot) the
+// host runs with no holder, and every HID interface whose report map
+// (native/moy_input/moy_hidrep.h) or boot layout carries keys, a pointer or
+// media keys writes the kernel table's "usbhid" source through one
+// moy_hidin_t (native/moy_input/moy_hid.h): its keys are the key events a
+// BLE keyboard's are, its pointer the console's pointer with its three
+// buttons and its wheel, its media keys MEDIA records. A composite receiver's
+// keyboard and mouse are two interfaces and two streams; every keyboard and
+// mouse on the bus drive the one source. The kernel's frame
+// takes it (modmoy_input.c, moy_usb_hidin). A process holding the API still
+// gets every report; the console types them too.
+//
+// THE PORT is shared with USB mass storage (native/moy_usbdisk), which runs
+// the OTG controller as a device: while a process holds the API the drive
+// refuses; a drive that starts stops the host (moy_usb_yield: the console's
+// USB input pauses, every device detaches) and the host comes back when it
+// stops (moy_usb_resume). While the drive is on, the API refuses.
+//
+// THE BUS runs full speed at most (the P4's patched host,
+// patches/p4_usb_host_fsls_only.patch): its OTG controller has no split
+// transactions, so a full-speed keyboard behind a high-speed hub would never
+// be reached. ESP-IDF's external hub driver takes a hub itself (no client
+// sees it), and its devices come to this driver as any device does. On the
+// Guition P4 (2026-11-30) a powered USB 3.0 hub, the LC-Power LC-HUB-U3-4-C,
+// enumerated at full speed and every one of its four ports failed the first
+// descriptor read, each reported low speed, a full-speed keyboard's too: what
+// works there is one device on the port, a composite receiver's interfaces
+// all read.
+//
 // The machine and the host's stand-in are this file's moy_usb.c; the board's
 // class drivers over ESP-IDF's USB Host Library are moy_usb_host.c, started at
-// the first open (the host library's tasks and the table's one PSRAM
-// allocation), present where the board's [hardware] table names the `usb`
-// API (MOY_API_USB).
+// the first open or the console's start (the host library's tasks and the
+// table's one PSRAM allocation), present where the board's [hardware] table
+// names the `usb` API (MOY_API_USB).
 
 #ifndef MOY_USB_H
 #define MOY_USB_H
@@ -27,7 +57,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_USB_DEVS 4
+#include "moy_hid.h"
+
+#define MOY_USB_DEVS 8
+#define MOY_USB_HIDS 12                 // HID interfaces whose maps the console keeps
 #define MOY_USB_NAME 24
 #define MOY_USB_REPORT 64               // a HID report kept
 #define MOY_USB_RX 1024                 // a serial or MIDI device's bytes kept
@@ -73,6 +106,7 @@ typedef struct {
 // negative errno; its outcome comes back through moy_usb_on_*.
 typedef struct {
     int (*start)(void);                 // the host up: 0, or -ENODEV
+    void (*stop)(void);                 // the host down, every device let go
     int (*line)(uint8_t addr, uint32_t baud);   // a serial device's line coding
     int (*send)(uint8_t addr, const uint8_t *d, size_t n);
 } moy_usb_ops_t;
@@ -97,11 +131,47 @@ int moy_usb_write(uint32_t owner, uint8_t addr, const uint8_t *d, size_t n);
 int moy_usb_read(uint32_t owner, uint8_t addr, uint8_t *out, size_t cap);
 uint32_t moy_usb_source(void);
 
+// -- the console's own input --
+// On: the host started with no holder (0, -ENODEV, -EBUSY while the drive is
+// on, when it starts as the drive stops). Off: the source let go.
+int moy_usb_console(int on);
+int moy_usb_console_on(void);
+// The input the console takes each frame (NULL while it is off), its source
+// in the kernel's table, and how many of its streams are a pointer.
+moy_hidin_t *moy_usb_hidin(void);
+uint32_t moy_usb_hidin_source(void);
+uint32_t moy_usb_hidin_mice(void);
+// What the console's input has taken since its start (or the last clear): 0
+// key reports, 1 pointer reports, 2 consumer reports, 3 the pointer buttons
+// seen (a mask), 4 wheel notches either way, 5 keys held across key reports,
+// 6 streams mapped (a replug maps again), and the WAIT a report sat applied
+// before the frame took it: 7 the frames that took one, 8 their waits'
+// sum and 9 the longest, in microseconds.
+#define MOY_USB_STATS 10
+uint32_t moy_usb_hidin_stat(int which);
+void moy_usb_hidin_stats_clear(void);
+// The kernel's frame took the input (modmoy_input.c): a wait ends.
+void moy_usb_hidin_taken(void);
+// The bench's mouse (a board's): `n` motions of `dx` and back at `hz`, each
+// applied as a report is; -EBUSY while the last run is live.
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx);
+// The drive's turn at the port: -EBUSY while a process holds the API, else
+// the host stopped (0); and the host back when the drive is done.
+int moy_usb_yield(void);
+void moy_usb_resume(void);
+
 // -- what the bus reports (the class drivers' completions) --
 void moy_usb_on_attach(const moy_usb_dev_t *d);
 void moy_usb_on_detach(uint8_t addr);
 void moy_usb_on_in(uint8_t addr, const uint8_t *d, size_t n);
 void moy_usb_on_sent(uint8_t addr, int err);
+// A HID interface `iface` of the device at `addr`: its report map, or (n 0)
+// its boot layout, MOY_USB_KIND_KEYBOARD or _MOUSE. What the console reads
+// from it (MOY_HIDREP_HAS_*), 0 for none: a map with nothing the console
+// reads is an interface left to the holder.
+uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t *map, size_t n);
+// A report on that interface: the console's input, then the holder's.
+void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n);
 
 // -- the host's stand-in: devices on the bus --
 void moy_usb_sim(int on);
@@ -109,9 +179,16 @@ int moy_usb_sim_attach(uint8_t addr, uint8_t cls, uint8_t kind, uint16_t vid, ui
                        const char *name);
 void moy_usb_sim_detach(uint8_t addr);
 void moy_usb_sim_in(uint8_t addr, const uint8_t *d, size_t n);
+uint8_t moy_usb_sim_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t *map, size_t n);
+void moy_usb_sim_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n);
 // What the console sent a stand-in device, its length; its line's baud.
 int moy_usb_sim_out(uint8_t addr, uint8_t *out, size_t cap, uint32_t *baud);
 void moy_usb_reset(void);
+
+// ESP-IDF's USB host log (its HUB, USBH, ENUM, HCD, EXT_HUB and EXT_PORT
+// tags, and the class drivers' own "moy_usb") at `level`, an esp_log level:
+// the bench's eye on an enumeration.
+void moy_usb_trace(int level);
 
 // The host port's stack is up (moy_usb_host.c).
 int moy_usb_host_up(void);

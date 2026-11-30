@@ -782,6 +782,24 @@ moybyte_patch_p4_clk_switch() {
   fi
 }
 
+# The ESP32-P4 USB host speed patch (the P4 boards with a USB host,
+# marker-guarded like the ones above). The P4's high-speed OTG controller has
+# no split transactions (ESP-IDF's DWC_OTG notes: OTG_SINGLE_POINT), so a
+# full- or low-speed keyboard or mouse receiver behind a high-speed hub is
+# never reached. The patch has the controller enumerate at full speed at most
+# (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
+# soft reset in a port's recovery): a hub then comes up at full speed, where
+# no split transaction is needed. No device the console drives (HID, CDC-ACM,
+# USB-MIDI) needs more; what a hub's devices do on glass is
+# native/p4/moy_usb/moy_usb.h's THE BUS.
+moybyte_patch_p4_usb_fsls_only() {
+  local f="${IDF_DIR}/components/hal/include/hal/usb_dwc_hal.h"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: a high-speed controller enumerates at full speed" "${f}"; then
+    echo "== applying P4 USB host full-speed-at-most patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_fsls_only.patch"
+  fi
+}
+
 # PSRAM temperature retune, un-gated by flash vendor (#169). REQUIRED by the
 # 120MHz octal MSPI profile, not optional beside it: IDF only starts the retune
 # for verified flash vendor IDs (0xC8/0x20) and otherwise returns

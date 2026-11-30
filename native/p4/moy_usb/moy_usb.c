@@ -1,5 +1,6 @@
 // moy_usb: the `usb` device API's machine and the host's stand-in (moy_usb.h).
 
+#include "moy_platform.h"  // first: it sets the host's POSIX clock
 #include "moy_usb.h"
 
 #include <stdlib.h>
@@ -11,6 +12,11 @@
 
 #if defined(MOY_ON_BOARD)
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
+#if defined(MOY_ON_BOARD)
 static moy_drv_lock_t s_lock = portMUX_INITIALIZER_UNLOCKED;
 #else
 static moy_drv_lock_t s_lock;
@@ -33,10 +39,32 @@ typedef struct {
 } usb_t;
 static usb_t *U;
 
+// The console's own input (moy_usb.h): the HID interfaces' maps and the one
+// input they write, taken at the console's start (a board's PSRAM). The maps
+// are written and read on the class drivers' task alone.
+typedef struct {
+    moy_hidin_t in;
+    struct {
+        uint8_t addr, iface, has;       // addr 0: free
+        moy_hidrep_map_t map;
+    } hid[MOY_USB_HIDS];
+    uint32_t src;
+    volatile uint32_t mice;
+    uint32_t stats[MOY_USB_STATS];
+    volatile int64_t pend_us;           // the first report the frame has yet to take
+} console_t;
+static console_t *C;
+static void arrived(void);
+static int s_console;                   // the console's input is wanted
+
 static const moy_usb_ops_t *sim_ops(void);
 
 __attribute__((weak)) const moy_usb_ops_t *moy_usb_board_ops(void) {
     return NULL;
+}
+
+__attribute__((weak)) void moy_usb_trace(int level) {
+    (void)level;
 }
 
 static const moy_usb_ops_t *ops(void) {
@@ -70,15 +98,34 @@ static int find(uint8_t addr) {
     return -1;
 }
 
+static void *zalloc(size_t n) {
+    #if defined(MOY_ON_BOARD)
+    return heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM);
+    #else
+    return calloc(1, n);
+    #endif
+}
+
 static int alloc(void) {
     if (U == NULL) {
-        #if defined(MOY_ON_BOARD)
-        U = heap_caps_calloc(1, sizeof(*U), MALLOC_CAP_SPIRAM);
-        #else
-        U = calloc(1, sizeof(*U));
-        #endif
+        U = zalloc(sizeof(*U));
     }
     return U != NULL;
+}
+
+// The host up, once (the holder's open and the console's start share it).
+static int up(void) {
+    if (!alloc()) {
+        return -MOY_USB_ENODEV;
+    }
+    if (!U->started) {
+        int rc = ops()->start();
+        if (rc != 0) {
+            return rc;
+        }
+        U->started = 1;
+    }
+    return 0;
 }
 
 static int open_(uint32_t owner) {
@@ -106,12 +153,9 @@ static int open_(uint32_t owner) {
             U->src = src;
         }
     }
-    if (!U->started) {
-        int rc = ops()->start();
-        if (rc != 0) {
-            return rc;
-        }
-        U->started = 1;
+    int rc = up();
+    if (rc != 0) {
+        return rc;
     }
     MOY_DRV_LOCK(&s_lock);
     for (int i = 0; i < MOY_USB_DEVS; i++) {
@@ -296,7 +340,10 @@ void moy_usb_on_attach(const moy_usb_dev_t *d) {
     }
 }
 
+static void hid_drop(uint8_t addr);
+
 void moy_usb_on_detach(uint8_t addr) {
+    hid_drop(addr);
     if (U == NULL) {
         return;
     }
@@ -354,6 +401,263 @@ void moy_usb_on_sent(uint8_t addr, int err) {
     }
 }
 
+// -- the console's own input -----------------------------------------------------------
+
+static int console_up(void) {
+    moy_input_t *t = moy_input_kernel();
+    if (t == NULL) {
+        return -MOY_USB_ENODEV;
+    }
+    if (C == NULL) {
+        C = zalloc(sizeof(*C));
+        if (C == NULL) {
+            return -MOY_USB_ENODEV;
+        }
+        moy_hidin_init(&C->in);
+    }
+    char was[8];
+    if (C->src != 0 && (moy_input_source_name(t, C->src, was, sizeof(was)) != MOY_INPUT_OK
+                        || strcmp(was, "usbhid") != 0)) {
+        C->src = 0;                     // the table it was opened on is gone
+    }
+    if (C->src == 0) {
+        uint32_t h;
+        if (moy_input_source(t, "usbhid", 0, &h) != MOY_INPUT_OK) {
+            return -MOY_USB_ENODEV;
+        }
+        moy_input_source_events(t, h, MOY_EV_FIFO, MOY_EV_DEPTH);
+        C->src = h;
+    }
+    return 0;
+}
+
+int moy_usb_console(int on) {
+    if (!moy_usb_present()) {
+        return -MOY_USB_ENODEV;
+    }
+    if (!on) {
+        s_console = 0;
+        if (C != NULL && C->src != 0) {
+            moy_hidin_clear(&C->in, moy_input_kernel(), C->src);
+        }
+        return 0;
+    }
+    int rc = console_up();
+    if (rc != 0) {
+        return rc;
+    }
+    s_console = 1;
+    return up();
+}
+
+int moy_usb_console_on(void) {
+    return s_console && U != NULL && U->started;
+}
+
+moy_hidin_t *moy_usb_hidin(void) {
+    return s_console && C != NULL && C->src != 0 ? &C->in : NULL;
+}
+
+uint32_t moy_usb_hidin_source(void) {
+    return C != NULL ? C->src : 0;
+}
+
+uint32_t moy_usb_hidin_mice(void) {
+    return C != NULL ? C->mice : 0;
+}
+
+uint32_t moy_usb_hidin_stat(int which) {
+    return C != NULL && which >= 0 && which < MOY_USB_STATS ? C->stats[which] : 0;
+}
+
+void moy_usb_hidin_stats_clear(void) {
+    if (C != NULL) {
+        memset(C->stats, 0, sizeof(C->stats));
+    }
+}
+
+// A report applied: the wait the frame's take ends starts now, unless one
+// is already waiting.
+static void arrived(void) {
+    if (C->pend_us == 0) {
+        C->pend_us = moy_now_us();
+    }
+}
+
+void moy_usb_hidin_taken(void) {
+    int64_t at = C != NULL ? C->pend_us : 0;
+    if (at == 0) {
+        return;
+    }
+    C->pend_us = 0;
+    uint32_t lag = (uint32_t)(moy_now_us() - at);
+    C->stats[7]++;
+    C->stats[8] += lag;
+    if (lag > C->stats[9]) {
+        C->stats[9] = lag;
+    }
+}
+
+#if defined(MOY_ON_BOARD)
+// The bench's mouse: `n` motions of `dx` and back at `hz`, each applied as a
+// report is, from a periodic esp_timer (the FreeRTOS tick is 10 ms, too
+// coarse for a mouse's rate). A motion while the last run is live is refused.
+static struct {
+    esp_timer_handle_t t;
+    uint32_t left, i;
+    int32_t dx;
+} s_bench;
+
+static void bench_tick(void *arg) {
+    (void)arg;
+    if (C == NULL || s_bench.left == 0) {
+        esp_timer_stop(s_bench.t);
+        if (C != NULL && C->mice > 0) {
+            C->mice--;
+        }
+        return;
+    }
+    s_bench.left--;
+    moy_hidin_mouse(&C->in, 0, s_bench.i++ & 1 ? -s_bench.dx : s_bench.dx, 0, 0, 0);
+    arrived();
+    C->stats[1]++;
+}
+
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
+    if (C == NULL || hz == 0 || hz > 1000 || n == 0) {
+        return -MOY_USB_EINVAL;
+    }
+    if (s_bench.t == NULL) {
+        const esp_timer_create_args_t a = {.callback = bench_tick, .name = "usb_bench"};
+        if (esp_timer_create(&a, &s_bench.t) != ESP_OK) {
+            return -MOY_USB_ENODEV;
+        }
+    }
+    if (esp_timer_is_active(s_bench.t)) {
+        return -MOY_USB_EBUSY;
+    }
+    s_bench.left = n;
+    s_bench.i = 0;
+    s_bench.dx = dx;
+    C->mice++;                          // a pointer while it runs
+    return esp_timer_start_periodic(s_bench.t, 1000000u / hz) == ESP_OK ? 0 : -MOY_USB_ENODEV;
+}
+#else
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
+    (void)hz, (void)n, (void)dx;
+    return -MOY_USB_ENODEV;
+}
+#endif
+
+static int hid_at(uint8_t addr, uint8_t iface) {
+    for (int i = 0; i < MOY_USB_HIDS; i++) {
+        if (C->hid[i].addr == addr && C->hid[i].iface == iface) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static uint16_t tag_of(uint8_t addr, uint8_t iface) {
+    return (uint16_t)((uint16_t)addr << 8 | iface);
+}
+
+static void count_mice(void) {
+    uint32_t n = 0;
+    for (int i = 0; i < MOY_USB_HIDS; i++) {
+        n += C->hid[i].addr != 0 && (C->hid[i].has & MOY_HIDREP_HAS_MOUSE);
+    }
+    C->mice = n;
+}
+
+uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t *map, size_t n) {
+    if (C == NULL || addr == 0) {
+        return 0;
+    }
+    int i = hid_at(addr, iface);
+    if (i < 0) {
+        i = hid_at(0, 0);
+    }
+    if (i < 0) {
+        return 0;                       // every stream is taken
+    }
+    moy_hidrep_map_t *m = &C->hid[i].map;
+    if (n > 0) {
+        if (moy_hidrep_parse(map, n, m) < 0) {
+            m->has = 0;
+        }
+    } else if (kind == MOY_USB_KIND_KEYBOARD || kind == MOY_USB_KIND_MOUSE) {
+        moy_hidrep_boot(m, kind == MOY_USB_KIND_KEYBOARD ? MOY_HIDREP_HAS_KEYS : MOY_HIDREP_HAS_MOUSE);
+    } else {
+        m->has = 0;
+    }
+    if (m->has == 0) {
+        C->hid[i].addr = 0;
+        C->hid[i].iface = 0;
+        return 0;
+    }
+    C->hid[i].addr = addr;
+    C->hid[i].iface = iface;
+    C->hid[i].has = m->has;
+    C->stats[6]++;
+    count_mice();
+    return m->has;
+}
+
+void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) {
+    int i = C != NULL && addr != 0 ? hid_at(addr, iface) : -1;
+    if (i >= 0 && s_console) {
+        moy_hidrep_in_t in;
+        if (moy_hidrep_decode(&C->hid[i].map, d, n, &in)) {
+            moy_hidin_apply(&C->in, tag_of(addr, iface), &in);
+            arrived();
+            uint32_t *st = C->stats;
+            st[0] += (in.has & MOY_HIDREP_HAS_KEYS) != 0;
+            st[1] += (in.has & MOY_HIDREP_HAS_MOUSE) != 0;
+            st[2] += (in.has & MOY_HIDREP_HAS_CONSUMER) != 0;
+            st[3] |= in.buttons;
+            st[4] += (uint32_t)(in.wheel < 0 ? -in.wheel : in.wheel);
+            st[5] += in.nkeys;
+        }
+    }
+    moy_usb_on_in(addr, d, n);
+}
+
+static void hid_drop(uint8_t addr) {
+    if (C == NULL) {
+        return;
+    }
+    for (int i = 0; i < MOY_USB_HIDS; i++) {
+        if (C->hid[i].addr == addr && addr != 0) {
+            moy_hidin_drop(&C->in, tag_of(addr, C->hid[i].iface));
+            C->hid[i].addr = 0;
+            C->hid[i].iface = 0;
+        }
+    }
+    count_mice();
+}
+
+// -- the drive's turn at the port --------------------------------------------------------
+
+int moy_usb_yield(void) {
+    if (s_owner != 0) {
+        return -MOY_USB_EBUSY;
+    }
+    if (U != NULL && U->started) {
+        if (ops()->stop != NULL) {
+            ops()->stop();
+        }
+        U->started = 0;
+    }
+    return 0;
+}
+
+void moy_usb_resume(void) {
+    if (s_console) {
+        up();
+    }
+}
+
 // -- the host's stand-in ---------------------------------------------------------------
 // Devices a test declares: what the console sends one is kept, and a line's
 // baud; each op completes before it returns.
@@ -402,7 +706,18 @@ static int sim_send(uint8_t addr, const uint8_t *d, size_t n) {
     return 0;
 }
 
-static const moy_usb_ops_t s_sim_ops = {sim_start, sim_line, sim_send};
+// The bus gone: every stand-in device detaches.
+static void sim_stop(void) {
+    for (int i = 0; i < MOY_USB_DEVS; i++) {
+        if (s_sim[i].addr != 0) {
+            uint8_t a = s_sim[i].addr;
+            s_sim[i].addr = 0;
+            moy_usb_on_detach(a);
+        }
+    }
+}
+
+static const moy_usb_ops_t s_sim_ops = {sim_start, sim_stop, sim_line, sim_send};
 
 static const moy_usb_ops_t *sim_ops(void) {
     return &s_sim_ops;
@@ -445,6 +760,16 @@ void moy_usb_sim_in(uint8_t addr, const uint8_t *d, size_t n) {
     moy_usb_on_in(addr, d, n);
 }
 
+uint8_t moy_usb_sim_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t *map, size_t n) {
+    return sim_at(addr) >= 0 ? moy_usb_on_hid(addr, iface, kind, map, n) : 0;
+}
+
+void moy_usb_sim_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) {
+    if (sim_at(addr) >= 0) {
+        moy_usb_on_hid_in(addr, iface, d, n);
+    }
+}
+
 int moy_usb_sim_out(uint8_t addr, uint8_t *out, size_t cap, uint32_t *baud) {
     int i = sim_at(addr);
     if (i < 0) {
@@ -464,7 +789,7 @@ static int sim_none(void) {
 }
 
 static const moy_usb_ops_t *sim_ops(void) {
-    static const moy_usb_ops_t none = {sim_none, NULL, NULL};
+    static const moy_usb_ops_t none = {sim_none, NULL, NULL, NULL};
     return &none;
 }
 
@@ -486,6 +811,15 @@ void moy_usb_sim_in(uint8_t addr, const uint8_t *d, size_t n) {
     (void)addr, (void)d, (void)n;
 }
 
+uint8_t moy_usb_sim_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t *map, size_t n) {
+    (void)addr, (void)iface, (void)kind, (void)map, (void)n;
+    return 0;
+}
+
+void moy_usb_sim_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) {
+    (void)addr, (void)iface, (void)d, (void)n;
+}
+
 int moy_usb_sim_out(uint8_t addr, uint8_t *out, size_t cap, uint32_t *baud) {
     (void)addr, (void)out, (void)cap, (void)baud;
     return -MOY_USB_ENODEV;
@@ -495,6 +829,14 @@ int moy_usb_sim_out(uint8_t addr, uint8_t *out, size_t cap, uint32_t *baud) {
 
 void moy_usb_reset(void) {
     s_owner = 0;
+    s_console = 0;
+    if (C != NULL) {
+        memset(C->hid, 0, sizeof(C->hid));
+        memset(C->stats, 0, sizeof(C->stats));
+        C->mice = 0;
+        moy_hidin_init(&C->in);
+        C->src = 0;
+    }
     #if !defined(MOY_ON_BOARD)
     memset(s_sim, 0, sizeof(s_sim));
     #endif

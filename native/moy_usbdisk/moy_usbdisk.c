@@ -59,7 +59,8 @@
 #define EJECTED_US (10 * 1000000LL)
 
 // The store's hold (native/moy_store/moy_card.c), and the `usb` host on the
-// same port where the image has one (native/p4/moy_usb).
+// same port where the image has one (native/p4/moy_usb): it stops for the
+// drive (refusing while a process holds it) and starts again after.
 #if __has_include("moy_vol.h")
 #include "moy_vol.h"
 #else
@@ -69,9 +70,17 @@ int moy_store_card_held(void);
 #if __has_include("moy_usb.h")
 #include "moy_usb.h"
 #else
-int moy_usb_host_up(void);
+int moy_usb_yield(void);
+void moy_usb_resume(void);
 #endif
-#pragma weak moy_usb_host_up
+#pragma weak moy_usb_yield
+#pragma weak moy_usb_resume
+
+static void host_back(void) {
+    if (moy_usb_resume != NULL) {
+        moy_usb_resume();
+    }
+}
 
 static volatile int s_on;           // the stack is up
 static volatile int s_run;          // the task goes on
@@ -390,6 +399,7 @@ static void task(void *arg) {
     vTaskDelay(pdMS_TO_TICKS(100));         // the computer sees it go before USJ comes
     phy_down();
     s_on = 0;
+    host_back();
     xSemaphoreGive(s_done);
     vTaskDelete(NULL);
 }
@@ -398,6 +408,8 @@ int moy_usbdisk_on(void) {
     return s_on;
 }
 
+static int start_(void);
+
 int moy_usbdisk_start(void) {
     if (s_on) {
         return 0;
@@ -405,9 +417,17 @@ int moy_usbdisk_start(void) {
     if (moy_store_card_held == NULL || !moy_store_card_held()) {
         return MP_EBUSY;
     }
-    if (moy_usb_host_up != NULL && moy_usb_host_up()) {
+    if (moy_usb_yield != NULL && moy_usb_yield() != 0) {
         return MP_EBUSY;
     }
+    int rc = start_();
+    if (rc != 0) {
+        host_back();
+    }
+    return rc;
+}
+
+static int start_(void) {
     s_sectors = moy_sd_card_sectors();
     if (s_sectors == 0) {
         return MP_ENODEV;

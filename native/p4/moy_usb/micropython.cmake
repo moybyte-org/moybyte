@@ -21,3 +21,11 @@ target_include_directories(usermod_moy_usb INTERFACE
 )
 
 target_link_libraries(usermod INTERFACE usermod_moy_usb)
+
+# A bench build for an enumeration's every step (MOYBYTE_USB_DEBUG=1 in the
+# build's environment): ESP-IDF's USB host component compiled with its DEBUG
+# log lines, which moy_usb.trace(4) then turns on.
+if(DEFINED ENV{MOYBYTE_USB_DEBUG} AND COMMAND idf_component_get_property)
+    idf_component_get_property(moy_usb_idf_lib usb COMPONENT_LIB)
+    target_compile_definitions(${moy_usb_idf_lib} PRIVATE LOG_LOCAL_LEVEL=4)
+endif()
