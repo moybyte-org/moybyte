@@ -1566,6 +1566,41 @@ def test_a_key_in_the_code_pane_draws_straight_to_the_glass(desk):
     assert bytes(ws.glass_canvas._buf) == shown
 
 
+def test_the_wheel_across_pans_the_code_panes_columns_in_its_text_view(desk):
+    """The wheel across, and Shift's wheel, pan the Code pane's columns
+    through its text view (MOY_UI_TXO_PAN): three a notch, no further than
+    the longest line's end, the caret where it was; each such frame draws
+    the glass a whole draw of the Editor draws."""
+    from runtime import moy_input as mi
+    ws, drv = desk
+    d, _pane = _code_ready(ws, drv)
+    ed = ws.editor
+    ed.set_text("\n".join(("w%d = " % i) + "x" * (150 + i) for i in range(60)))
+    ed.row = ed.col = 0
+    ws.mark_dirty()
+    drv.frame(DT)
+    panned = []
+    ed.scroll = lambda *a: panned.append(a)     # the editor's own pan is no part of it
+    want = 0
+    for wx, wy, mods in ((1, 0, 0), (0, 1, mi.SHIFT), (2, 0, 0), (-1, 0, 0), (60, 0, 0), (1, 0, 0)):
+        drv.wheel(wx, wy, mods)
+        drv.frame(DT)
+        drv.set_mods(0)
+        if wx == 60:
+            assert 12 < ed.left < 180           # the longest line's end, short of 60 notches
+            end = want = ed.left
+        else:
+            want = max(0, want + 3 * (wx + wy)) if wx != 1 or want < 12 else end
+            assert ed.left == want
+        assert (ed.row, ed.col) == (0, 0)
+        shown = bytes(ws.glass_canvas._buf)
+        d._surround = None                      # the next frame draws whole
+        ws.mark_dirty()
+        drv.frame(DT)
+        assert bytes(ws.glass_canvas._buf) == shown, (wx, wy, mods)
+    assert want > 3 and panned == []
+
+
 def test_the_focused_panes_geometry_is_found_once_and_follows_what_moves_it(desk):
     """The focused pane's own-frames geometry (`_own_pane`), which the desk
     and the WM ask several times a frame, is placed and found once while

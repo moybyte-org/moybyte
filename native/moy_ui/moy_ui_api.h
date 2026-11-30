@@ -48,7 +48,8 @@
 // (moy_input.h's MOY_INPUT_MOD_*: Shift+Tab steps back), and the wheel's
 // notches this frame, across and down (positive right and down): a notch
 // down glides the page under the pointer MOY_UI_WHEEL_ROWS rows. No page
-// scrolls across, so Shift's wheel, which turns it across, scrolls none.
+// scrolls across, so Shift's wheel, which turns it across, scrolls none: it
+// pans the columns of a text view that pans (MOY_UI_TXO_PAN).
 // Then the loop's tick in ms, the clock the scrolling nests' motion runs on
 // (moy_ui.h's moy_ui_scroll_t): the host's injected dt, never a clock read;
 // 0, no clock, lands every glide at once and flings nothing. Then the
@@ -135,6 +136,7 @@ typedef struct {
 #define MOY_UI_KEYREP(byte, n) ((int32_t)(byte) | ((int32_t)(n) << 16))
 #define MOY_UI_MOD_SHIFT 2
 #define MOY_UI_WHEEL_ROWS 3
+#define MOY_UI_WHEEL_COLS 3
 // MIDDLE: the pointer's middle button is held (a mouse's), which drags the
 // page under it by its travel.
 enum { MOY_UI_P_LIVE = 1, MOY_UI_P_HELD = 2, MOY_UI_P_EDGE = 4, MOY_UI_P_MIDDLE = 8 };
@@ -939,7 +941,7 @@ enum {
     MOY_UI_TXO_SEL_R0, MOY_UI_TXO_SEL_C0, MOY_UI_TXO_SEL_R1, MOY_UI_TXO_SEL_C1,
     MOY_UI_TXO_ERR_LINE, MOY_UI_TXO_FIND_CI, MOY_UI_TXO_LEFT, MOY_UI_TXO_MARK,
     MOY_UI_TXO_GEN, MOY_UI_TXO_TOP, MOY_UI_TXO_FONT, MOY_UI_TXO_PAPER, MOY_UI_TXO_FACE,
-    MOY_UI_TXO_KEYS, MOY_UI_TXO_LEN
+    MOY_UI_TXO_KEYS, MOY_UI_TXO_PAN, MOY_UI_TXO_LEN
 };
 // MOY_UI_TXO_FACE's: the mono face's cells (the default), or prose in the ui
 // face -- each line a paragraph broken at word breaks across the view, its
@@ -953,9 +955,14 @@ enum { MOY_UI_TXF_MONO = 0, MOY_UI_TXF_UI = 1 };
 // ring): Up and Down scroll it a line while it has rows that way, then step
 // focus on as a list's ends do; PgUp and PgDn scroll it a page less a line,
 // where it is focused or, focus on no such view, it is the first drawn.
+// MOY_UI_TXO_PAN 1: the wheel across over the view (Shift's wheel, which
+// turns it across) pans its columns MOY_UI_WHEEL_COLS a notch from `left`,
+// as far as its longest line shows its end, and that frame draws the view
+// whole; the caller holds its columns and reads them back after the frame
+// (moy_ui_api_text_left). A view that does not pan takes no wheel across.
 // The options' defaults, in MOY_UI_TXO_* order: what a face that takes
 // fewer of them fills the rest with.
-#define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0}
+#define MOY_UI_TXO_DEFAULTS {0, 0, MOY_UI_SYN_SGR, 0, 0, -1, -1, -1, 0, -1, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0}
 // Answers 0, or MOY_UI_API_DEEP.
 int32_t moy_ui_api_text_view(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
                              const moy_ui_lines_t *L, const int32_t *opt,
@@ -973,6 +980,9 @@ int moy_ui_api_text_at(const moy_ui_ctx_t *c, moy_ui_span_t id, int px, int py,
 // did not move: a view new to the context, a wrapped one, one held by a
 // finger, or one already there (its pass aims it: a glide).
 int moy_ui_api_text_aim(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t line, int32_t lines);
+// The columns view `id` cut off at the left as its last pass drew them (a
+// MOY_UI_TXO_PAN view's wheel moves them), -1 where it never drew.
+int32_t moy_ui_api_text_left(const moy_ui_ctx_t *c, moy_ui_span_t id);
 // Before a frame begins: view `id`, showing `L`, moves only as far as its
 // rows need to show line `line`'s row that holds column `col` (a caret's),
 // or with `col` -1 shows that line first, its wrapped rows counted as its

@@ -453,6 +453,7 @@ SIGS = (
     ("moy_ui_api_text_at", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int, c.c_void_p], c.c_int),
     ("moy_ui_api_text_cover", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int], None),
     ("moy_ui_api_text_aim", [c.c_void_p, moy_ui_span_t, c.c_int32, c.c_int32], c.c_int),
+    ("moy_ui_api_text_left", [c.c_void_p, moy_ui_span_t], c.c_int32),
     ("moy_ui_api_keep", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int], c.c_int),
     ("moy_ui_api_audit", [c.c_void_p, c.c_int], c.c_uint32),
     ("moy_ui_api_keys_taken", [c.c_void_p], c.c_int),
@@ -965,6 +966,11 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         id_t, id_k = span0(id)
         return bool(lib.moy_ui_api_text_aim(p_, id_t, int(line), int(lines)))
     m.api_text_aim = api_text_aim
+    def api_text_left(ctx, id):
+        p_, k_ = ctx_(ctx)
+        id_t, id_k = span0(id)
+        return int(lib.moy_ui_api_text_left(p_, id_t))
+    m.api_text_left = api_text_left
     def api_keep(ctx, cv, look, id, h):
         p_, k_ = ctx_(ctx)
         id_t, id_k = span0(id)

@@ -119,6 +119,7 @@
       {"api": "text_at", "out": {"out": 2}, "ret": "if"},
       {"api": "text_cover"},
       {"api": "text_aim", "ret": "bool"},
+      {"api": "text_left"},
       {"api": "text_reveal", "hand": true},
       {"api": "card_clip", "hand": true},
       {"api": "keep"},

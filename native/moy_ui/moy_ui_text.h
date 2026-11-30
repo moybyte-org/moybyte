@@ -148,6 +148,8 @@ typedef struct {
     int32_t at_cols, sgr;           // the columns a row holds and the syntax's SGR, last pass
     int32_t over0, over1;
     int32_t x, y, w, h, lh, cell, tx, left, off, rows;
+    int32_t pan, wheel_x;           // it pans (MOY_UI_TXO_PAN, not wrapped), and the wheel
+                                    // across's notches its next pass pans by
     int32_t line[MOY_UI_TEXT_ROWS], ca[MOY_UI_TEXT_ROWS], cb[MOY_UI_TEXT_ROWS];
     moy_ui_text_t t;
 } moy_ui_tview_t;

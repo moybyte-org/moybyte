@@ -597,6 +597,8 @@ class CodeLayer(Layer):
         host.begin(cv, ws.theme_colors, r, desk)
         self.page.paint(dt, cv, ws.theme_colors, r, desk)
         host.end()
+        if v is not None:
+            self._left = v[6]            # the columns the view drew (the wheel pans them there)
         b = self._pop
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
@@ -688,22 +690,19 @@ class CodeLayer(Layer):
 
     def _wheel(self, i):
         """The wheel scrolls the code three lines a notch, wherever over the
-        tab the pointer rests, and glides; Shift's, or a wheel across, moves
-        the editor's columns."""
+        tab the pointer rests, and glides; Shift's, or a wheel across, pans
+        its columns: both the text view's, at its pass (MOY_UI_TXO_PAN)."""
         wx = getattr(i, "wheel_x", 0)
         wy = getattr(i, "wheel_y", 0)
         if not (wx or wy):
             return
-        ed = self.ws.editor
         if getattr(i, "mods", 0) & _SHIFT:
             wx, wy = wx + wy, 0
-        if wx and ed is not None:
-            ed.scroll(0, 3 * wx)
         v = self.page.views.get("code")
-        if wy and v is not None:
+        if v is not None:
             r = v[0]
             self._host.point(r[0] + r[2] // 2, r[1] + r[3] // 2, False)
-            self._host.wheel(0, wy)
+            self._host.wheel(wx, wy)
         self.ws.mark_dirty()
 
     def stop_autoscroll(self):
