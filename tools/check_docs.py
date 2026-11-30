@@ -300,6 +300,10 @@ DUP_BUDGET = {
     # they share the vendoring rules deliberately.
     ("native/moy_audio/libmoy/UPSTREAM.md",
      "native/moy_gfx/libmoy/UPSTREAM.md"): 21,
+    # The code lives on GitHub and GitLab, and each forge shows a contributor
+    # only its own template, so each carries the whole checklist.
+    (".github/pull_request_template.md",
+     ".gitlab/merge_request_templates/Default.md"): 71,
 }
 DUP_FLOOR = 4
 DUP_EXEMPT_DIRS = ("LICENSES/",)

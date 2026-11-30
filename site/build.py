@@ -295,7 +295,7 @@ BOARDS = [
                   "myself (hold <b>BOOT</b>, tap <b>RST</b>, release BOOT). Try "
                   "this if connecting fails.",
         "cli": "make firmware-flash-guition-p4 PORT=/dev/ttyACM0",
-        "beta": "Fast games make the whole panel blink for a frame (#220), and "
+        "beta": "Fast games make the whole panel blink for a frame, and "
                 "WiFi doesn't work on this board yet.",
     },
     {
@@ -726,8 +726,6 @@ def publish_image(board, folder, out, variant, vlabel, shared=None):
             # Provenance: the page states which build it is about to write, so
             # "the latest build" is checkable rather than a claim.
             "commit": source.get("commit", ""),
-            "run_url": source.get("run_url", ""),
-            "run_number": source.get("run_number"),
             "built": source.get("built", ""),
             # What the DEVICE will call this once it is running -- the same
             # string the update screen shows, so the page and the board agree.
@@ -813,7 +811,7 @@ STATUS = [
     ("ok", "In the browser", "nothing to install"),
 ]
 
-REPO = "https://github.com/moybyte-org/moybyte"
+SPEC = "https://spec.moybyte.com/"
 
 
 def flash_cards(cards):
@@ -826,9 +824,7 @@ def flash_cards(cards):
                  ' <span class="beta">beta</span>' if c.get("beta") else "",
                  c["chip"])]
         if c.get("beta"):
-            li.append('<p class="betanote"><b>Beta:</b> %s</p>'
-                      % re.sub(r"#(\d+)", r'<a href="%s/issues/\1">#\1</a>' % REPO,
-                               c["beta"]))
+            li.append('<p class="betanote"><b>Beta:</b> %s</p>' % c["beta"])
         if not fw:
             li.append('<p class="fwmeta">no published build</p>'
                       '<p>CI has not left a live image for this board &mdash; the '
@@ -854,13 +850,8 @@ def flash_cards(cards):
         # those in JS would mean handing innerHTML strings to the page.
         for i, b in enumerate(builds):
             bits = ["Built " + when(b["built"])]
-            if b["run_url"]:
-                bits.append('<a href="%s">run%s</a>'
-                            % (b["run_url"],
-                               " #%s" % b["run_number"] if b["run_number"] else ""))
             if b["commit"]:
-                bits.append('<a href="%s/commit/%s">%s</a>'
-                            % (REPO, b["commit"], b["commit"][:7]))
+                bits.append("<code>%s</code>" % b["commit"][:7])
             bits.append("%s &rarr; 0x%x" % (size_mb(b["size"]), b["offset"]))
             li.append('<p class="fwmeta" data-variant="%s"%s>%s</p>'
                       % (b["pick"], "" if i == 0 else " hidden",
@@ -877,14 +868,13 @@ def flash_cards(cards):
                   '<button class="btn pri go" type="button">Flash this board</button>'
                   '%s</p>' % dls)
         # An older VERSION is not baked into the site (CORS -- see VARIANTS), so
-        # the way back to one is: download it from its tag, then hand the file
-        # over here. Same offset, same parameters, same flasher.
+        # the way back to one is a file the person has: same offset, same
+        # parameters, same flasher.
         li.append('<details class="older"><summary>Flash a different version'
-                  '</summary><p>Every release keeps its images: pick a version '
-                  'from <a href="%s/releases">the releases</a>, download this '
-                  'board\'s <code>%s-*.bin</code>, then choose it here.</p>'
+                  '</summary><p>Have this board\'s <code>%s-*.bin</code> from '
+                  'another version? Choose it here.</p>'
                   '<label class="file"><input type="file" accept=".bin"></label>'
-                  '</details>' % (REPO, c["id"]))
+                  '</details>' % c["id"])
         if c["manual"]:
             li.append('<label class="erase manual"><input type="checkbox">'
                       '<span>%s</span></label>' % c["manual"])
@@ -922,7 +912,7 @@ def channel_banner(channel):
     if name:
         bits.append("after %s" % name)
     if commit:
-        bits.append('<a href="%s/commit/%s">%s</a>' % (REPO, commit, commit[:7]))
+        bits.append("<code>%s</code>" % commit[:7])
     if stamp:
         bits.append(when(stamp))
     return ('<div class="chbar" role="note"><div class="wrap">'
@@ -1278,18 +1268,16 @@ def site_nav(pal, home="", here=None):
     return ('<nav><div class="wrap">\n'
             '  <a class="brand px" href="%s#top"><img class="moy" src="%s" alt="">moy<em>byte</em></a>\n'
             '  <span class="sp"></span>\n%s\n'
-            '  <a class="l" href="%s">GitHub &#8599;</a>\n'
+            '  <a class="l" href="%s">Spec &#8599;</a>\n'
             '  <button class="scheme" id="scheme" type="button" hidden></button>\n'
-            '</div></nav>' % (home, moy_mark(pal), links, REPO))
+            '</div></nav>' % (home, moy_mark(pal), links, SPEC))
 
 
 SITE_FOOTER = """  <footer>
-    <a href="https://github.com/moybyte-org/moybyte">Source</a> &middot;
-    <a href="https://github.com/moybyte-org/moy-spec">The cartridge spec (moy core 0.4)</a> &middot;
-    <a href="https://github.com/moybyte-org/moybyte/blob/master/docs/moy_cart_api.md">Cart API</a> &middot;
-    <a href="https://github.com/moybyte-org/moy-spec">Compiled carts</a> &middot;
-    <a href="https://github.com/moybyte-org/carts">Get Carts</a> &middot;
-    <a href="https://github.com/moybyte-org/moybyte/issues">Issues</a>
+    <a href="https://spec.moybyte.com/spec.html">The cartridge spec (moy core 0.4)</a> &middot;
+    <a href="https://spec.moybyte.com/guide.html">Making a cart</a> &middot;
+    <a href="https://spec.moybyte.com/compiled.html">Compiled carts</a> &middot;
+    <a href="https://os.moybyte.com/carts/">Get Carts</a>
     <br><br>
     Source-available (FSL-1.1-MIT): free to run, modify, teach with, and to make
     and sell carts. Selling hardware built on Moybyte needs a commercial licence;
@@ -1530,8 +1518,7 @@ body.noscroll{overflow:hidden}
         the browser below.</p>
       <div class="btns">
         <button class="btn pri" id="go" type="button">Try it in the browser &#9656;</button>
-        <a class="btn" href="https://github.com/moybyte-org/moybyte">Source</a>
-        <a class="btn" href="https://github.com/moybyte-org/moy-spec">The cart spec</a>
+        <a class="btn" href="https://spec.moybyte.com/spec.html">The cart spec</a>
       </div>
     </div>
     <aside>
