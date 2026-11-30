@@ -212,6 +212,16 @@ chip changes.
 - The UART0 REPL (TX GPIO21, RX GPIO20) stays on as the recovery console for
   an image whose USB has wedged.
 - On a Super Mini the LED is GPIO8 (active LOW), a strapping pin.
+- **Button Mode (`device/zero_button.py`):** triple-tapping `BOOT` (GPIO9 on
+  `c3_zero`, GPIO0 on `xiao_zero`) within 1.5 s blinks the LED three times,
+  stops the store host or setup AP, and switches the radio to ESP-NOW Button
+  Mode on `T_PORT` port 42 (magic `MP`). It sweeps Wi-Fi channels 1–13
+  broadcasting `MPJ` hello packets until a host (such as Moy Party Pack)
+  answers, then locks to the host's channel and protocol, sends debounced
+  `MPB` press/release events, and drives the LED (GPIO8 on `c3_zero`, GPIO21 on
+  `xiao_zero`) from host `MPC` commands (off, solid, strobe, ping). Holding
+  `BOOT` for 5 s (or pressing `RST`) reboots back into the normal Zero store
+  host.
 - **A Super Mini's antenna is mismatched on many boards**: at full transmit
   power the access point never answers its authentication, and a join fails
   with reason 2 (`AUTH_EXPIRE`) where a lower power joins. The kernel's WiFi
