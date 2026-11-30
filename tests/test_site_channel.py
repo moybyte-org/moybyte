@@ -116,8 +116,8 @@ def test_the_dev_page_says_what_it_is(tmp_path, monkeypatch):
         os.path.join(ROOT, "device", "moy_ota.py"), encoding="utf-8").read(), re.M).group(1)
     assert "after %s" % name in bar
     commit = build.provenance()[1]
-    if commit:                         # a checkout with git: the commit is linked
-        assert "/commit/%s\">%s</a>" % (commit, commit[:7]) in bar
+    if commit:                         # a checkout with git: the commit is named
+        assert "<code>%s</code>" % commit[:7] in bar
 
 
 def test_the_dev_flasher_offers_the_beta_first(tmp_path, monkeypatch):
