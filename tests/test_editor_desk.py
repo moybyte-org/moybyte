@@ -1706,6 +1706,38 @@ def test_a_commit_waits_while_the_playtest_holds_the_keys(desk):
     assert ws.editor.dirty
 
 
+def test_an_undo_walk_beside_the_playtest_rebuilds_the_code_it_types_in(desk):
+    """An undo that walks the journal beside the playtest gives the Code
+    pane, which holds the keys, an editor over the restored code, the
+    caret where it stood."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    ed = ws.editor
+    base = ed.text()
+    for tag in ("# v1\n", "# v2\n"):
+        ed.set_text(base + tag)
+        ed.dirty = True
+        assert ws.saves.save_code() is True
+    ed.goto_row(3, 0)
+    assert ws.history.undo() is True
+    assert ws.editor is not None and ws.editor is not ed
+    assert ws.editor.text() == base + "# v1\n" and ws.editor.row == 3
+    assert ws.editor_app.playing() and ws.wm.input_kind() == "menu"
+    was = ws.editor.text().count("x")
+    _tap(drv, ord("x"))
+    assert ws.editor.text().count("x") == was + 1
+
+
+def test_a_project_file_opened_beside_the_playtest_returns_to_the_editor(desk):
+    """The Editor that opens one of its project's files holds the keys
+    beside its playtest, so the text app's run returns to it."""
+    ws, drv = desk
+    _beside_the_game(ws, drv)
+    assert ws.wm.top_kind() == "desktop"
+    assert ws.open_project_file(ws.run.project.cart, "main.py")
+    assert ws.returns.caller() == "menu"
+
+
 def test_the_playtest_runs_on_its_own_map_and_scenes(desk):
     ws, drv = desk
     _tap(drv, ord("4"), 1)                       # World: the Scene beside the Run slot

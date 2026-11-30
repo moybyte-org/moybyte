@@ -1672,8 +1672,9 @@ class Workstation:
                               str(name), mode)
         # Back to whoever asked, not home: Files opened this, so its X returns
         # to the shelf the person was standing on, and the Editor's Config tab
-        # (step 5's Files) gets back the tab it left.
-        caller = (self.editor_app if self.wm.top_is("menu")
+        # (step 5's Files) gets back the tab it left, a playtest beside it
+        # or not (the Editor holds the keys, not the stack's top).
+        caller = (self.editor_app if self.wm.input_kind() == "menu"
                   else self._apps_by_id.get(self.wm.top_kind()))
         if not self.open_workspace(cart):
             self._text_request = None

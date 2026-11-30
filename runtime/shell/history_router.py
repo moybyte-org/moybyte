@@ -516,8 +516,9 @@ class HistoryRouter:
         ws.music_ui.reset()
         ws.block_ui.reset()
         view = ws.menu_view
-        if ws.wm.top_is("menu") and view in ("code", "paint", "map", "scene",
-                                             "blocks", "music"):
+        # the Editor holds the keys (a playtest beside it is the stack's top)
+        if ws.wm.input_kind() == "menu" and view in ("code", "paint", "map", "scene",
+                                                     "blocks", "music"):
             ws.text.set_menu_view(view)     # rebuild the active editor from fresh data
             if caret is not None and ws.editor is not None:
                 ws.editor.goto_row(caret[0], caret[1])
