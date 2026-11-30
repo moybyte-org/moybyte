@@ -205,8 +205,10 @@ and the clock, so the open tab's name never moves them. No ‹
 - **Scene:** a coin selected, its name, its place on a second line, its
   props (Tag, Flip, Front, Back, Remove); `_stamp` shows the stamp tool's
   palette and the stamp's tag.
-- **Music:** Sound and Song, ‹ 2 tune ›, the steps, the pad; the foot's
-  Hear (a `normal` button, so the bar's Play stays the one Play) and Loop.
+- **Music:** Sound and Song, ‹ 2 tune ›, a sound's steps as a piano roll
+  (a song's slots as a table), the pad; the foot's Hear (a `normal`
+  button, so the bar's Play stays the one Play; Pause while it sounds) and
+  Loop.
 
 ## New parts and glyphs
 

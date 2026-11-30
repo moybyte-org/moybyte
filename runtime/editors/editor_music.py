@@ -2,23 +2,28 @@
 (docs/media/look_2026-10/EDITOR_LAYOUT.md's `music` pictures): Sound and
 Song as tabs, the sound or the song being edited between its chevrons (a
 sound by its number and its name, moy-spec's optional `name`), its speed,
-whose popover holds a slider, the steps (a song's slots) as a table whose
-canvas draws each row -- its number, its step (or its slot's sound) and a
-step's volume meter -- the edit pad, and the foot's Hear, Loop and the step
-count.
+whose popover holds a slider, a sound's steps as the note grid (a canvas
+the host hands `note_grid.NoteGrid`), a song's slots as a table whose
+canvas draws each row (its number and its slot's sound), the edit pad, and
+the foot's Hear (Pause while it sounds), Loop and the count (the step's
+note and the steps, on a sound past the grid's page a stepper of its
+pages).
 
 `MusicEditorUI` (music_editor_ui.py) is the host, which the handlers and
 the rows' draw reach through `uitree_app.env()`: it writes the core's
 state into the page's (`sync`), draws the table's rows (`draw_row`) and
 does what the handlers ask over the core (`MusicEditor`), every edit its
-undo step. The keys are the host's (up and down the cursor, left and right
-its value, A hears it) but while the popover is open."""
+undo step. The keys are the host's but while the popover is open: on the
+grid the arrows move its cursor and A puts the note there or takes it off,
+on the slots up and down the cursor, left and right its sound and A hears
+it; X hears or pauses."""
 import uitree as ui
 import uitree_app
 
 s = ui.state(
     none=False, song=False, view=ui.enum("sound", "song", init="sound"),
     name="", speed=1, pad_w=126, pop=False, playing=False, looping=False, count="",
+    vol_word="", lower_ok=True, higher_ok=True, paged=False,
     steps=ui.model(key="k", k="", a="", b="", c="", lit=0),
     at=ui.row_of("steps"),
 )
@@ -30,7 +35,7 @@ PAD = (
     ("lower", "{song?Sfx:Note}", "{song?back:arrow_down}", "", "normal"),
     ("higher", "{song?Sfx:Note}", "{song?forward:arrow_up}", "", "normal"),
     ("wave", "Wave", "rotate", "!song", "normal"),
-    ("vol", "Vol", "volume", "!song", "normal"),
+    ("vol", "Vol {vol_word}", "volume", "!song", "normal"),
     ("rest", "Rest", "mute", "!song", "normal"),
     ("add", "Add", "new", "", "normal"),
     ("dup", "Dup", "dup", "", "normal"),
@@ -45,8 +50,10 @@ PAD = (
 def sync(vals):
     """The host's values: (no bank, the song view, the name, the speed,
     the preview playing, the loop, the count, the rows, the cursor's row,
-    the pad's width in pixels)."""
-    (s.none, s.song, s.name, s.speed, s.playing, s.looping, s.count, rows, at, s.pad_w) = vals
+    the pad's width in pixels, the step's volume, whether the pad's lower
+    and higher can, whether the sound runs past the grid's page)."""
+    (s.none, s.song, s.name, s.speed, s.playing, s.looping, s.count, rows, at, s.pad_w,
+     s.vol_word, s.lower_ok, s.higher_ok, s.paged) = vals
     v = "song" if s.song else "sound"
     if s.view != v:
         s.view = v
@@ -77,6 +84,10 @@ def set_speed():
     uitree_app.env().set_speed(s.speed)
 
 
+def roll(ev):
+    uitree_app.env().roll_pointer(ev.kind, ev.x, ev.y)
+
+
 def speed():
     s.pop = not s.pop
     if s.pop:
@@ -87,18 +98,27 @@ ui.hook("sync", sync, takes="arg")
 ui.hook("view_moved", view)
 ui.hook("picked", picked, takes="row")
 ui.hook("set_speed", set_speed)
+ui.hook("roll", roll, takes="pointer")
 ui.action("pop_close", "Close", closed)
 ui.action("speed_open", "Speed", speed)
 ui.action("prev", "Previous", lambda: _do("prev"))
 ui.action("next", "Next", lambda: _do("next"))
-ui.action("hear", "Hear", lambda: _do("hear"))
+ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
 ui.action("loop", "Loop", lambda: _do("loop"))
+ui.action("page_prev", "Earlier steps", lambda: _do("page-"))
+ui.action("page_next", "Later steps", lambda: _do("page+"))
+_WHEN = {"lower": "lower_ok", "higher": "higher_ok"}
 for _a, _w, _i, _sh, _k in PAD:
-    ui.action(_a, _a[:1].upper() + _a[1:], (lambda v: lambda: _do(v))(_a))
+    ui.action(_a, _a[:1].upper() + _a[1:], (lambda v: lambda: _do(v))(_a), when=_WHEN.get(_a),
+              off="grey" if _a in _WHEN else None)
 
 
 def _draw_row(cv, x, y, w, h, row):
     uitree_app.env().draw_row(cv, int(row.k), x, y, w, h)
+
+
+def _draw_roll(cv, x, y, w, h):
+    uitree_app.env().draw_roll(cv, x, y, w, h)
 
 
 def music_page():
@@ -109,7 +129,8 @@ def music_page():
             ui.stepper("{name}", "prev", "next")
             ui.button("speed_open", label="Speed {speed}", kind="bar", marked="pop")
         with ui.row("body", grow=True, shown="!none"):
-            with ui.table("steps", cur="at", row=17, changed="picked"):
+            ui.canvas("roll", _draw_roll, pointer="roll", mark=False, shown="!song")
+            with ui.table("steps", cur="at", row=17, changed="picked", shown="song"):
                 ui.canvas("step", _draw_row)
             with ui.grid(2, 6, w="{pad_w}", h=152, gap=6):
                 for a, word, icon, shown, kind in PAD:
@@ -119,8 +140,10 @@ def music_page():
                         ui.button(a, label=word, icon=icon, kind=kind)
         ui.rule(shown="!none")
         with ui.row("foot", pad=4, shown="!none"):
-            ui.button("hear", label="{playing?Stop:Hear}", icon="{playing?close:music}", marked="playing")
+            ui.button("hear", label="{playing?Pause:Hear}", icon="{playing?pause:music}", marked="playing")
             ui.button("loop", label="Loop", icon="loop", marked="looping")
-            ui.label("{count}", tone="dim", align="end")
+            ui.label("{count}", tone="dim", align="end", shown="!paged")
+            ui.row("foot_gap", grow=True, shown="paged")
+            ui.stepper("{count}", "page_prev", "page_next", tone="dim", shown="paged")
         with ui.popover("speed_pop", anchor="speed_open", w=180, close="pop_close", shown="pop"):
             ui.slider("Speed", "speed", 1, 30, on="set_speed", focus="pop")

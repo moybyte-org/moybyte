@@ -95,9 +95,9 @@ def _slot_sound(row):
 
 def song_do(desk, op):
     """One of the Song's verbs on the core (each edit an undo step): the
-    slot's sound back or forward, add or delete a slot, the next or
-    previous song, play or stop. An edit is the song's, so it puts the core
-    in the song view."""
+    slot's sound back or forward, add a slot of the picked sound or delete
+    one, the next or previous song, play the slot's sound or pause it. An
+    edit is the song's, so it puts the core in the song view."""
     mu, me = _music(desk)
     if me is None:
         return
@@ -400,13 +400,15 @@ class PartHost(PageHost):
     def _sync_song(self):
         mu, me = _music(self.desk)
         if me is None:
-            return (False, "", False, False, False, True)
+            return (False, "", False, False, False, True, False, False)
         t = me.cur_track()
         pat = t.pattern if t is not None else ()
         tracks = len(me.bank.music)
         line = "Song %d of %d" % (me.track_idx + 1, tracks) if tracks > 1 else "One sound a slot"
-        playing = mu.music_preview is not None and mu.music_preview[0] == "song"
-        return (True, line, len(pat) > 1, playing, tracks > 1, self.ws.look.effective_font_scale() < 2)
+        playing = mu.music_preview is not None and mu.music_preview[0] == "slot"
+        lower, higher = me.slot_ends()
+        return (True, line, len(pat) > 1, playing, tracks > 1, self.ws.look.effective_font_scale() < 2,
+                lower, higher)
 
     def _sync_maps(self):
         if self.ws.run.project.tilemap is None:
@@ -553,14 +555,15 @@ class PartHost(PageHost):
         _V.label(cv, (x + 10 * u, y, w - cell - 70 * u, h), Sound.row_label(me, n), ink)
         _sketch(cv, th, me.bank.sfx[n], x + w - cell - 56 * u, y + 6 * u, 44 * u, h - 12 * u, u)
         tr = (x + w - cell, y + (h - cell) // 2, cell, cell)
-        tink = th["ink"]
+        tink, icon = th["ink"], "run"
         if mu.music_preview == ("sfx", n):
             got = _V.current(cv, th, tr, 4 * u, item="cell")
             tink = got if got is not None else tink
+            icon = "pause"
         g = 18 * u
         gr = (tr[0] + (cell - g) // 2, tr[1] + (cell - g) // 2, g, g)
-        if not self.ws.draw_icon("run", gr, tink, cv):
-            _V.glyph(cv, "run", gr, tink)
+        if not self.ws.draw_icon(icon, gr, tink, cv):
+            _V.glyph(cv, icon, gr, tink)
 
     def snd_pointer(self, kind, x, y, k):
         """A tap on a row picks it; on a sound's play tool, plays it or
