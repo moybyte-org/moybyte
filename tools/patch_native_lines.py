@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   -- the hunks        each file's stock text and its replacement, in order
+#   _stock              a file as the checkout's git HEAD has it
+#   apply               write every patched file, all or nothing
+#   main                the command line
 """A native function raises where bytecode raises, and names its line.
 
     python3 tools/patch_native_lines.py <micropython checkout>
@@ -76,6 +81,7 @@ OLD_FILES = ("py/emitnative.c", "py/compile.c", "py/nativeglue.h", "py/nativeglu
 
 _MSG = "local variable referenced before assignment"
 
+# -- the hunks: (file, name, the stock text, its replacement)
 HUNKS = [
     ("py/emitnative.c", "macros",
      "#define NEED_GLOBAL_EXC_HANDLER(emit) ((emit)->scope->exc_stack_size > 0 \\\n"
