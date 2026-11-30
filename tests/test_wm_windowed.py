@@ -4720,22 +4720,24 @@ def _pause_key(ws, name):
 @pytest.mark.parametrize("window", [True, False])
 def test_the_pause_menu_rides_over_its_paused_playtest(tmp_path, window):
     """Over a playtest paused in its window, or a desk play paused full
-    screen: the open, each move and the Options page are the popover's
-    frames alone, the close puts the snapshot back under the resumed game's
-    quiet frames, and after each step every buffer holds the bytes the
-    whole-repaint path leaves."""
+    screen: the open, each move and the Options page (full screen, where
+    the card has one) are the popover's frames alone, the close puts the
+    snapshot back under the resumed game's quiet frames, and after each
+    step every buffer holds the bytes the whole-repaint path leaves."""
     ws, drv, ring = _pause_desk(tmp_path / "ride", window=window)
     ref, rdrv, rring = _pause_desk(tmp_path / "ref", ride=False, window=window)
     copies = []
     real = ws.sys_canvas.copy_last
     ws.sys_canvas.copy_last = lambda *r: copies.append(r) or real(*r)
-    # full screen the card has Play in a window, one more row above Options
-    down = 2 if window else 3
+    # in a window the desk's bar is there and the card has no Options; full
+    # screen it has Play in a window and Options, three rows down
+    options = () if window else (
+        lambda w: _pause_key(w, "a"),                  # Options: a card of its own size
+        lambda w: _pause_key(w, "b"))                  # back to the menu
     steps = ((lambda w: w.pause.show(),)
-             + (lambda w: _pause_key(w, "down"),) * down
-             + (lambda w: _pause_key(w, "a"),          # Options: a card of its own size
-                lambda w: _pause_key(w, "b"),          # back to the menu
-                lambda w: _pause_key(w, "up"),
+             + (lambda w: _pause_key(w, "down"),) * (2 if window else 3)
+             + options
+             + (lambda w: _pause_key(w, "up"),
                 lambda w: w.mark_dirty(),  # a whole frame under it...
                 lambda w: _pause_key(w, "down")))      # ...and the next move still rides
     whole = len(steps) - 2

@@ -1025,8 +1025,7 @@
     "web_console": "8610c0df320955f76f7bbdcd6172c7081b757a91996296ceb0680f2278dfcb4d"
   },
   "tdeck_320x240_fs1_moy_menus": {
-    "pause": "3688e6d88ee605d14db54eb7a60932402f648d5c0eecd71f4fd01d29d5ad9bb7",
-    "pause_options": "a73e8a6c3f1747ab42014c2bd51912023967911a695d906a3d54448cfe916019",
+    "pause": "96061800e2b6e043e387b57f9632e1759110d75a1519e43403b742374018a1f8",
     "sysmenu": "c9ca4fa3bb14aadf378e6759a3a76e0a28ac37d10fe811679449ae8e432ad806"
   },
   "tdeck_320x240_fs1_moy_night": {
@@ -1093,7 +1092,7 @@
     "status_cc": "b4d3247f81b9cd363e63bc9b42ca23a620069203deebb9af83f08964de3acb21",
     "status_cc_panel": "c70c996e3892caf78579d4e8ae51c9289e69696d0e2371ae865b8544755403c1",
     "status_cc_scrolled": "7c3ea1f301672523e38914f0c9737f29595a0b5ca8ce16ed08ee5c7b0524d07c",
-    "status_paused_bar": "d971f5d2162053648da5ce419dbe58aadaa52e065c7f4b2fab48cb0de15cfd8e",
+    "status_paused_bar": "77b19105d5e1e3e18bb51852672ffb2c0242a9b4e7c2ce50994f62fa984055f0",
     "status_vmstop": "c71187b24cebc9f52c45822c57a1e82e1dd7945604cc76d1391d9f967477480c"
   },
   "tdeck_320x240_fs1_tasks": {

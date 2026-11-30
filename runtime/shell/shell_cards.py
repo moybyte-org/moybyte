@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   PauseMenu                   the card over a held game: Resume, Options, Quit
+#   PauseMenu                   the card over a held game: Resume, Restart, Quit
 #   DeleteConfirm               "Delete <title>?" before any cart is deleted
 #   SystemMenuUI                the system menu's rows and their actions
 #   SystemMenuUI.card_rows      the home's selected card as a menu group
@@ -94,7 +94,7 @@ class PauseMenu:
     """The pause menu (docs/history/look_2026-10.md step 25a): over a fullscreen game
     Super holds the run (`Pace.pause`: no tick, no draw, its clock and its
     music held) and a card centred on the glass names the game and offers
-    Resume, Restart, Options and Quit; Esc, B or Super again resumes, and
+    Resume, Restart and Quit; Esc, B or Super again resumes, and
     the cart's next frame comes as if no time passed. On a board with a
     desk, in both modes, over a game full screen or docked in the Editor's
     Run slot, Play in a window follows Resume (owner, 2026-10-31): the run
@@ -102,8 +102,11 @@ class PauseMenu:
     a game already in a window there is no such row. On a handheld
     Minimise follows Resume where the run can join the running set
     (owner, 2026-11-03; `Procs.minimise`): the game is held where it is
-    and the console goes home. Options is the card's
-    second page, the console's Volume (Esc goes back). The card is
+    and the console goes home. The console's settings are the bar's, which
+    shows over the paused game (`shows_bar`; owner, 2026-11-30): its system
+    menu and control center (Volume). The desk shows no bar over a paused
+    game, so its card keeps Options, a second page with the console's Volume
+    (Esc goes back). The card is
     runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
     drawn on the system canvas over the frozen frame; its keys and taps are
     its engine's, and a row chosen acts at the frame's tail.
@@ -126,8 +129,8 @@ class PauseMenu:
     words were, and chosen again, the words come back. A compiled cart that ships
     `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
 
-    ITEMS = ("Resume", "Restart", "Options", "Quit")
-    ICONS = ("play", "rotate", "settings", "close")
+    ITEMS = ("Resume", "Restart", "Quit")
+    ICONS = ("play", "rotate", "close")
     RESTART_MATCH = "Restart Match"
     BACK_LOBBY = "Back to Lobby"
     HOST_MATCH_ITEMS = ("Resume", RESTART_MATCH, BACK_LOBBY, "Quit")
@@ -135,9 +138,10 @@ class PauseMenu:
     GUEST_MATCH_ITEMS = ("Resume", BACK_LOBBY, "Quit")
     GUEST_MATCH_ICONS = ("play", "wifi", "close")
     MINIMISE = "Minimise"
-    HAND_ITEMS = ("Resume", MINIMISE, "Restart", "Options", "Quit")
-    HAND_ICONS = ("play", "minimize", "rotate", "settings", "close")
+    HAND_ITEMS = ("Resume", MINIMISE, "Restart", "Quit")
+    HAND_ICONS = ("play", "minimize", "rotate", "close")
     WINDOW = "Play in a window"
+    # Options only here: the desk shows no bar over a paused game (`shows_bar`)
     DESK_ITEMS = ("Resume", WINDOW, "Restart", "Options", "Quit")
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
