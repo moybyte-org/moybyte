@@ -516,8 +516,9 @@ class HistoryRouter:
         ws.music_ui.reset()
         ws.block_ui.reset()
         view = ws.menu_view
-        if ws.wm.top_is("menu") and view in ("code", "paint", "map", "scene",
-                                             "blocks", "music"):
+        # the Editor holds the keys (a playtest beside it is the stack's top)
+        if ws.wm.input_kind() == "menu" and view in ("code", "paint", "map", "scene",
+                                                     "blocks", "music"):
             ws.text.set_menu_view(view)     # rebuild the active editor from fresh data
             if caret is not None and ws.editor is not None:
                 ws.editor.goto_row(caret[0], caret[1])
@@ -553,7 +554,8 @@ class HistoryRouter:
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
         # the "Code Wizard" achievement toast. A failed store write still
         # surfaces via cart_error, as it must.
-        ws.run.project.commit_code(src, quiet=True)   # persists + journals; clears ed.dirty
+        if ws.run.project.commit_code(src, quiet=True):   # persists + journals; clears ed.dirty
+            ws.editor_app.code_committed()
 
     def _autosave_tab(self):
         """The idle commit for a tab that is not code: hand it to the Editor's own
@@ -592,8 +594,8 @@ class HistoryRouter:
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
-        if not self.ws.wm.top_is("menu"):
-            return                        # the Editor is no longer the surface
+        if self.ws.wm.input_kind() != "menu":
+            return                        # the Editor no longer holds the keys
         doc = self._theme()
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses

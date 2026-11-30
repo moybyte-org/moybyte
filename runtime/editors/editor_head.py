@@ -5,7 +5,7 @@ labelled: the current one labelled, the others their icons); where the
 name and the tools do not fit, the status gives way, then the icon, then
 the words, the pane's icon naming it (`form`); the tools its
 content carries and the more menu of those that did not fit; the Game's
-Pause; the Code pane's file tabs, Find, Go to definition and its more
+auto-reload and Pause; the Code pane's file tabs, Find, Go to definition and its more
 menu; the Sound pane's play, speed, loop, rename and, where no Sounds list
 shows, its sounds menu; the Sounds list's new sound; and Grow.
 
@@ -24,7 +24,7 @@ s = ui.state(
     shorts=ui.model(key="k", k="", label="", icon="", cur=False),
     tools=ui.model(key="k", k="", icon="", label="", on=False),
     folded=ui.model(key="k", k="", icon="", label=""), folds=False,
-    game=False, paused=False, playing=False,
+    game=False, paused=False, playing=False, reloading=False,
     files=ui.model(key="k", k=""), file=ui.row_of("files"), finding=False,
     code_rows=ui.model(key="k", k="", icon="", label=""),
     sound=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False,
@@ -47,7 +47,7 @@ def sync(vals):
     s.tools = [dict(k=op, icon=ic, label=label, on=on) for ic, label, op, on in tools]
     s.folded = [dict(k=op, icon=ic, label=label) for ic, label, op in folded]
     s.folds = bool(folded)
-    s.game, s.paused, s.playing = game
+    s.game, s.paused, s.playing, s.reloading = game
     s.files = [dict(k=f) for f in files]
     if s.file != file:
         s.file = file
@@ -109,6 +109,7 @@ ui.action("tool", "Use", lambda row: _act("tool", row.k), takes="row")
 ui.action("short", "Show", lambda row: _act("tab", int(row.k)), takes="row")
 ui.action("short_on", "Shown", lambda row: _act("tab", int(row.k)), takes="row")
 ui.action("pause", "{paused?Resume:Pause}", lambda: _act("pause"), when="playing", off="grey")
+ui.action("reload", "{reloading?Auto-reload is on:Auto-reload}", lambda: _act("reload"))
 ui.action("find", "Find", lambda: _act("code", "find"))
 ui.action("goto", "Go to definition", lambda: _act("code", "goto"))
 ui.action("code_more", "More", _code_more)
@@ -157,6 +158,8 @@ def head_page():
             ui.button("goto", icon="arrow_right", kind="bar", alone=True, w="{cell}", shown="kind=code")
             ui.button("code_more", icon="more", kind="bar", alone=True, w="{cell}", marked="pop=code",
                       shown="kind=code")
+            ui.button("reload", icon="retry", kind="bar", alone=True, w="{cell}", marked="reloading",
+                      shown="game")
             ui.button("pause", icon="{paused?run:pause}", kind="bar", alone=True, w="{cell}", shown="game")
             ui.button("more", icon="more", kind="bar", alone=True, w="{cell}", marked="pop=more", shown="folds")
             ui.button("grow", icon="maximize", kind="bar", alone=True, w="{cell}")

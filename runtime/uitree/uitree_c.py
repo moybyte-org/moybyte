@@ -1744,8 +1744,10 @@ class CEditorEngine(CEngine, _ed.Engine):
 
     def _chord(self, ch):
         """A typed byte an action's chord names (`uitree_editor.Engine._keys`):
-        the action, ahead of the document; a bare letter is the document's."""
-        if not ch:
+        the action, ahead of the document; a bare letter is the document's.
+        A chord's byte is a Ctrl+letter's, 1 to 26 (`_chord_byte`), so any
+        other byte reads no action's keys."""
+        if not ch or ch > 26:
             return False
         hit = key = None
         for a in self._acts:

@@ -91,9 +91,12 @@ holds and the picture shows the parts.
 - **Focus on a row or card** is Moy's: the 4 px `accent` edge over a
   0.12 (Day) or 0.14 (Night) `accent` plate.
 - **The Run slot** shows the game at a whole scale under a "Game" header
-  reading the scale, with pause and grow (grow takes it to 2× over the
-  workspace). No game ticks while none runs: the slot holds a still
-  frame, dimmed under a Play glyph. Its keys reach the game while it is
+  reading the scale, with auto-reload, pause and grow (grow takes it to
+  2× over the workspace). Auto-reload, kept on the board for every
+  project, runs the playtest again from its start on each code commit
+  that passes the compile check, the keys staying in the Editor. No game
+  ticks while none runs: the slot holds a still frame, dimmed under a
+  Play glyph. Its keys reach the game while it is
   focused; the console key there opens the pause menu in the slot.
 - **Every touch target is 32 px or more on the desk, and its hit area is
   the control as drawn** (a field, a chip, a button, the add-block pill),

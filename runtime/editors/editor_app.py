@@ -498,14 +498,16 @@ class EditorApp:
 
     # -- PLAY: commit the tab, then run the cart (spec Section 2/Section 6) ---------
 
-    def leave(self, restart=False, plan=None, chooser=None):
+    def leave(self, restart=False, keys=True):
         """PLAY (spec Section 6): leave the current tab by RUNNING the cart. Commits/
         applies the tab's freshest edit, (re)starts the cart, and hands it to the
         Player -- recording SELF (the Editor) as the run caller (Stage 3b), so the
         cart's exit (the pause menu's Quit, quit()) returns to the
         Editor on THIS tab (spec Section 2's launch-and-return), not to the home root.
         This is the deliberate navigation-semantics change: today's implicit run-on-
-        close returned to the launcher; PLAY returns to the Editor."""
+        close returned to the launcher; PLAY returns to the Editor. `keys`
+        False: a playtest already running beside the Editor runs again with
+        the keys left where they are (`reload`)."""
         if self.theme is not None:
             return                   # the theme mode runs nothing
         ws = self.ws
@@ -531,7 +533,7 @@ class EditorApp:
         # stale "crashed" panel and _update/_draw would stay None forever.
         if self.tab == "code" and ws.editor is not None and ws.cart is not None:
             ws.cart["src"] = ws.editor.text()
-            ws.start(plan=plan, chooser=chooser)
+            ws.start()
         elif self.tab == "blocks":
             ws.block_ui.on_leave()
             # save_current() above just recompiled + committed cart["src"] (save_blocks);
@@ -539,7 +541,7 @@ class EditorApp:
             # code editor does. (A refused save -- protected/graduated -- leaves src at
             # its last good state, so this re-runs THAT.)
             if ws.cart is not None:
-                ws.start(plan=plan, chooser=chooser)
+                ws.start()
         elif self.tab == "scene":
             # Scenes are consumed ONCE at _init (#85 Variant A) -- a resumed cart
             # would never re-read scene(), so PLAY from the scene tab re-starts:
@@ -547,25 +549,25 @@ class EditorApp:
             # live-syncs each gesture into ws.run.project.scenes; Player.start copies them
             # for the run). Mirrors the blocks tab's re-run-on-leave.
             if ws.cart is not None:
-                ws.start(plan=plan, chooser=chooser)
+                ws.start()
         elif self.tab == "cards":
             # PLAY on Config = the old GO (fix B retired that button): re-run the cart
             # with the freshly-tuned config AND persist config.json. Config binds at
             # _start (make_api), so a re-start is what makes card edits take effect;
             # _save_config commits them (mirrors ws.saves.apply()). Only persist on a clean
             # start so a crash doesn't overwrite config with a half-applied edit.
-            if ws.cart is not None and ws.start(plan=plan, chooser=chooser):
+            if ws.cart is not None and ws.start():
                 ws.saves.save_config()
         project = ws.run.project
         if ws.cart is not None and self.tab not in ("code", "blocks", "scene", "cards") \
-                and (restart or owed or plan is not None or project.play_world()):
-            ws.start(plan=plan, chooser=chooser)              # Restart: from the start, whatever the tab
+                and (restart or owed or project.play_world()):
+            ws.start()              # Restart: from the start, whatever the tab
         else:
             project.play_world()     # E-02: the Editor's map and scenes, where edited
         if self.restart_owed:
             self.restart_owed = False
             self.zone_gen += 1
-        ws.spine.play(self)     # PLAY: run the cart, caller = the Editor (Stage 3b)
+        ws.spine.play(self, keys)   # PLAY: run the cart, caller = the Editor (Stage 3b)
 
     def _offers(self, tab):
         """Whether the open cart has `tab`: the one rule for what the Editor
@@ -809,6 +811,25 @@ class EditorApp:
         if desk is not None and desk.paused:
             desk.pause(False)
         self.leave(restart=True)
+
+    def code_committed(self):
+        """A code commit that passed the compile check (the idle autosave):
+        with the Run slot's auto-reload on, the playtest beside the Editor
+        runs again on it (`reload`)."""
+        desk = self._desk()
+        if desk is not None and desk.reloads and self.playing():
+            self.ws.defer(self.reload)
+
+    def reload(self):
+        """Auto-reload: the playtest runs again from its start on the code
+        just committed, a paused Run slot going on with it, and the keys
+        stay in the Editor."""
+        if not self.playing():
+            return
+        desk = self.ws.built_editor_desk
+        if desk is not None and desk.paused:
+            desk.pause(False, keys=False)
+        self.leave(restart=True, keys=False)
 
     def _tab_is_clean(self, tab):
         """True when `tab` PROVABLY has nothing to persist, so save_tab can

@@ -363,7 +363,8 @@ Two guarantees, stated as UX law:
 - **Save is never required — there is no SAVE.** No "unsaved changes" state, no save
   prompt on exit, no SAVE button anywhere (#111): edits persist continuously — a
   an idle autosave debounce on every tab -- armed by typing on the code tab and by
-  touch on the drawn ones -- plus hard commits on every hard exit (PLAY,
+  touch on the drawn ones, and landing while the Editor holds the keys, a
+  playtest running beside it or not -- plus hard commits on every hard exit (PLAY,
   a window/context-X close, a workspace swap, going home, and the reboot into a new
   firmware image), and a tab switch's commit paid by the frame that paints the
   destination. A
