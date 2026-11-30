@@ -4,10 +4,13 @@ Two designs for the Editor, neither of them built yet:
 - **The full Music editor**: the Editor's Music tab for authors, with the
   engine's four channels, an effect column and loop editing (#47; tracker
   #13).
-- **Editor Junior**: the Editor's mode for young children on the P4s'
-  1024×600 desk. A cart enters it through its manifest's
-  `"moybyte": {"editor": "junior"}`. It has picture tabs (Rules, Paint, Map
-  and Music), the live game beside them, and Moy.
+- **Editor Junior**: the Editor's mode for young children, on the P4s'
+  1024×600 desk and in the browser console. A cart enters it through its
+  manifest's `"moybyte": {"editor": "junior"}`. It has picture tabs (Rules,
+  Paint, Map and Music), the live game beside them, and Moy.
+
+Both were revised after an adversarial UX review on 2026-12-01; each of its
+findings is drawn below or answered here.
 
 **Every file is an engine render.** `experiments/editor_mockups/editor_mockups.py`
 opens the real Editor on Star Catcher, rendered the way the Music player's
@@ -26,6 +29,19 @@ Each 320×240 render has an `@3x` twin.
 The Music mockups (`docs/media/music_2026-11/`) drew with the immediate UI
 verbs. Those verbs left every tier in 476472989, so this tool draws with the
 parts the UI tree's engine draws with, over the glass after the frame settles.
+
+## Owner decisions (2026-12-01)
+
+- **Kids play on a console and make in the browser.** "Kids are supposed to
+  just play on a player style console, they use browser to make." The kids
+  desk on the T-Deck and the CoreS3 shows Play, not Make. Making happens in
+  the browser console, where Junior runs at its full 1024×600 size. Junior's
+  hosts are the P4s and the browser console.
+- **A child's recorded voice may travel inside a cart.** "Local share is in
+  person", so sharing a cart with a recording in it needs no consent step.
+- **Recording is in now** ("Id still like recording added now"). Junior's
+  Sounds keep their Record tile, and the full editor's Sounds list offers
+  Record too.
 
 ## The full Music editor
 
@@ -70,14 +86,29 @@ parts the UI tree's engine draws with, over the glass after the frame settles.
 
 The owner's layout (2026-11-30): the sounds are picked at the top, all the
 notes are below, and every note is edited where it plays.
+- **Colour means channel, and nothing else.** A lane, its slots, its notes
+  and a shared sound's chip wear the channel's ink. A wave is told apart by
+  its glyph (on its swatch and in the sounds list), and a sound drawn alone
+  is in neutral ink.
 - **The arrangement, at the top.** It has four lanes, one a channel, each
-  numbered in its channel's ink. A slot a row of the song, and a slot's
-  picture is its sound's notes in that ink. The ruler numbers the rows. The
-  song's loop is a line under the ruler, and the rows the grid below shows
-  are on the value plate.
-- **Sounds, on the left.** Each row shows the sound's number, its name, its
-  notes' picture in its wave's ink, and how many slots play it ("7×"). A
-  sound only the game plays says "game".
+  numbered in its channel's ink. A slot is a row of the song, and its
+  picture is its sound's notes in that ink. The ruler numbers the rows from
+  1. A bracket under the ruler marks the rows the grid below shows. The
+  song's loop is written where the ruler ends, "back to 1" by the loop
+  mark, in the accent, so it no longer reads like the bracket.
+  - **Lane 4 carries the game's mark.** Music claims channels from the top
+    and `sfx()` gets the ones it leaves, so lane 4 is the one the game's
+    sounds share.
+  - **"+ row"** is a dashed column after the last row.
+  - **Assigning a sound to a slot**: drag it from Sounds onto the slot, or
+    click the slot and then the sound (`music_desk-empty`).
+  - **The slot menu** (right-click, long-press, or holding ↵ on a T-Deck):
+    Copy, Paste, Make a copy, Delete. Shift-click or a drag selects several
+    slots of a lane, and the menu acts on all of them (`music_desk-menu`).
+- **Sounds, on the left.** Each row shows the sound's number from 1, its
+  name, its wave's glyph, its notes' picture, and how many slots play it
+  ("7×"). A sound only the game plays carries the game's mark. A recorded
+  clip shows its waveform. **New sound** and **Record** sit at the foot.
 - **The grid, at the bottom.** It is one note grid across the rows the
   ruler marks, a column a step, each row's span ruled and named.
   - The selected slot's channel is solid and the other channels are ghosts
@@ -87,25 +118,44 @@ notes are below, and every note is edited where it plays.
     is drawn solid, since editing one edits them all.
   - The grid is `note_grid.NoteGrid` (branch `musicgrid`), drawn here as it
     draws. It is placed over the song's rows instead of a sound's page.
-- **The step's row, over the grid.** It holds the wave brush, the volume,
-  and the effects as chips with their marks. The Vol and FX lanes under the
-  grid show every step's volume and effect, as a piano roll's velocity lane
-  does.
-- **A shared sound says so.** The pane's head names the sound and how many
-  slots play it, and offers **Make a copy**, which gives this slot a sound
-  of its own.
+- **The step's row, over the grid.** It starts with the slot's sound and how
+  many slots play it ("Lead ×7", in the channel's ink), then the wave brush,
+  the volume, and the effects as chips with their marks. The Vol and FX
+  lanes under the grid show every step's volume and effect, as a piano
+  roll's velocity lane does.
+- **A shared sound, on every board.**
+  - The pane's head names the sound and how many slots play it, and offers
+    **Make a copy**, which gives this slot a sound of its own.
+  - The first edit of a shared sound asks once: "Lead plays in 7 slots",
+    **All 7** or **Just this one** (`music_desk-ask`,
+    `music_handheld-ask`). The answer stands for that sound; Make a copy
+    stays in the head and the slot menu.
+  - A copy is named after its source ("Lead 2"). It is selected, scrolled
+    into view in Sounds, and flashed there and on its slot
+    (`music_desk-copied`).
 - **A sound alone.** Picking a sound that no slot plays (the game's Jump,
-  Coin or Wind) dims the lanes and puts that sound's steps in the grid, in
-  its wave's ink. This is what remains of today's separate Sound view. Its
-  head has the sound's speed, Hear, and **Into a slot**.
+  Coin or Wind) dims the lanes and puts that sound's steps in the grid. Its
+  head has the sound's **Rate** (a sound's steps a second; the song's pace is
+  its **Tempo**, rows a second), Hear, and **Into a slot**. A game sound the
+  song leaves no channel says where: "No channel at rows 4–7"
+  (`music_desk-sound`).
 - **Loops.** A looping sound carries its loop over its steps: an accent
   bar from the loop's start to its end, and a handle at the start that is
   a focus stop of its own (← → move it, Enter turns the loop off). After
   the end, the grid shows the looped steps again as ghosts ("then again").
+- **Under touch** (`music_desk-touch`), the grid zooms to the selected
+  slot's row, with cells a finger can hit, and the volume and effect of the
+  touched step are set from the step's row alone. The Vol and FX lanes,
+  the focus rings and the hints are not drawn.
 - **The T-Deck (320×240).**
-  - The arrangement is one lane of slot chips beside its channel's number.
+  - The arrangement is one lane of slot chips beside its channel's number,
+    and "row 5/12" says where the slot is in the song.
+  - The step's row is the sound and its count, its note, its wave, its
+    volume and its effect.
   - The grid is one page: the slot's 8 steps over an octave.
-  - The step's row is its note, its wave, its volume and its effect.
+  - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab": W and S
+    step the lanes, and Q and E step the Editor's tabs as they do on every
+    other tab (`music_handheld-song` is on lane 2).
   - A sound alone puts the sounds in a row of chips in place of the lane.
   - On a loop, the step's row becomes the loop's row ("Loops from step 5",
     with the value row's chevron). Its strip reads "← → Start, ↵ Loop off,
@@ -123,93 +173,167 @@ notes are below, and every note is edited where it plays.
   velocity lane. No mode switch is needed to set an effect.
 - Reuse is the trackers' strength (LSDJ's phrases, PICO-8's SFX numbers in
   a pattern), so a slot shares its sound by default. The design says so
-  ("N slots play it", the linked slots' edges) and offers a copy, instead
-  of silently changing other slots.
+  ("Lead ×7", the linked slots' edges), asks once on the first edit, and
+  offers a copy, instead of silently changing other slots.
 - PICO-8's loop start and end are numbers in a header. Here the loop is a
   bar over the steps it repeats, and what repeats is drawn.
-- Colour means channel in the song (a lane, its slots, its notes). A wave
-  keeps its colour on its swatch, in the sounds list and on a sound drawn
-  alone.
 
 **Where the model decides** (`runtime/run/audio.py`, `docs/moy_cart_api.md`):
 - A row lasts one tick of the song's clock (`speed` rows a second, or its
   `row_secs`), and a slot's sound plays at its own speed within that. The
-  mock's sounds hold exactly the 8 steps a row hears. The build veils the
-  steps a row cuts off, as `NoteGrid` veils the steps past a sound's end.
+  editor's words for the two are Tempo and Rate. The mock's sounds hold
+  exactly the 8 steps a row hears. The build veils the steps a row cuts
+  off, as `NoteGrid` veils the steps past a sound's end.
 - A song loops whole (`loop`). PICO-8's loop-start flag would need a track
   `loop_start`, which is a SPEC change in moy-spec, so the mock draws only
   the loop the model has.
 - Music claims channels from the top, and `sfx()` gets the channels it
-  leaves free. A song that fills all four lanes leaves the game none. The
-  build can say so on the fourth lane.
+  leaves free. A song that fills all four lanes leaves the game none, which
+  is what lane 4's mark and the game sound's warning say.
+- A recorded clip is a sound of the cart's bank like the others: `sfx(n)`
+  plays it (#8).
 
 ## Editor Junior
 
 The approved layout (2026-11-30) is drawn in the theme:
 - The full-screen Editor's strip keeps the cart's title and the window's
-  buttons, without the workspace row.
+  buttons, without the workspace row. Between them sit the grown-ups' two
+  controls: **Aa** (words) and **Peek code**.
 - A 112 px rail holds four 88 px picture tabs (the open one on the
-  selection plate) and Undo at its foot.
+  selection plate), then Undo and Redo at its foot.
 - The 548 px work area is between the rail and the game.
-- The live game is at 320×240 in a frame on the right, with Play under it
-  as the primary button.
-- Moy is in the corner, with a bubble whose hint is pictures only.
+- The live game is at 320×240 in a frame on the right. Under it are the
+  keys' state and **Play**, in the theme's green `play` ink.
+- Moy is in the corner, with a bubble whose hint is pictures only and whose
+  finger is a hand, not a mouse cursor.
 
-Junior is touch-first, so it wears no focus rings and no hint strip (the
-grammar's "under touch").
+### The make-and-test loop
 
-- **Rules.** A strip a rule, read left to right: a "when" tile, an arrow,
-  the action tiles, and a dashed + slot. The tiles are 72 px, each in its
+- **The frame runs the cart as edited**, on the level the Map has open.
+  Tapping a level's thumbnail makes the frame play that level
+  (`junior_map` plays level 2).
+- **An edit restarts the current level from its start.** The frame shows
+  the restart mark with the level's dots for a moment (`junior_map-undo`).
+- **Keys go to the game once it is tapped or clicked.** The frame and the
+  pill under it turn the play ink and say "game has the keys"
+  (`junior_rules`). Until then the pill says "tap the game to play it". A
+  tap anywhere in the editor, or Esc, gives the keys back.
+- **Play** is the game full screen from this level: its face is the play
+  sign, the full-screen mark and the level's dots.
+
+### Keys and the pad
+
+Junior is touch-first, but it honours a keyboard and a gamepad. Focus rings
+and a hint strip appear after a key or pad press and go at the next touch
+(`junior_rules-keys`). The focus order:
+1. the rail, top to bottom (the tabs, Undo, Redo);
+2. the page's rows, top to bottom (Rules: whose rules, then each strip tile
+   by tile with its + last, then "+ rule"; Paint: the tools and the mirror,
+   the sprite, the swatches; Map: the level pages, the page; Music: the
+   chords and Hear, the beats, the drums, the instruments);
+3. the tray (Paint's things, Map's stamps);
+4. the game, then Play.
+
+← → move within a row, ↑ ↓ between rows, ↵ (the pad's A) picks and Esc (B)
+goes back.
+
+### The tabs
+
+- **Rules.** The page says whose rules these are: a tab a thing of the
+  cart (the blob, the coin, the level itself), the open one wide with its
+  rules' mark (with words on, "Blob's rules"). A strip a rule, read left to
+  right: a "when" tile, an arrow, the action tiles, and a dashed +. A
+  "+ rule" strip sits under the last rule. The tiles are 60 px, each in its
   kind's tint:
   - when: yellow;
   - move: blue;
   - sound: pink;
   - look: purple;
-  - world: green.
+  - world: green (the level, and the score).
 
-  A number tile shows its count as dots. The fourth rule is "touch the goal
-  → next level". A tray of six tiles sits under the strips.
-  `junior_rules-number` shows the 1–10 dot picker open from the 3.
-- **Paint.** Pencil, bucket, eraser and mirror at 80 px. The sprite is
-  8×8 at 36 px a pixel, with 12 MOY64 swatches beside it and the cart's six
-  things in a tray.
+  The blob is never an action tile: a rule on the blob's page acts on the
+  blob. The blob's starter rules:
+  - ← → held → walk that way (one rule for both directions, speed 2);
+  - ↑ pressed → jump 3;
+  - the blob touches a coin → the coin sound, score +1, the coin goes;
+  - the blob touches the flag → next level;
+  - the blob touches spikes → the level again.
+
+  A contact trigger is the blob touching the thing. The score is "+1" on
+  the game's coin counter. The level's page holds "level starts → music
+  on" (`junior_rules-words`). A number tile shows its count as dots.
+- **When a rule fires.** A held-key trigger fires every frame the key is
+  held, so walking is continuous. A pressed-key trigger fires once a press.
+  A contact trigger fires once as the touch begins. "Level starts" fires
+  each time the level starts or restarts. A strip's actions run left to
+  right in the same frame.
+- **The picker** (`junior_rules-picker`). Tapping a + opens a panel under
+  that strip, its notch at the +. It offers only the tiles legal there: a
+  strip's + offers actions, and a trigger's slot or "+ rule" offers
+  triggers. Its bin removes the tile it was opened from, or from a +, the
+  rule (Undo brings it back). The picker is where tiles come from, so Rules
+  has no tray.
+- **The number picker** (`junior_rules-number`) hangs under the edited
+  strip, so the strip and its trigger stay in view. It shows the number big
+  and ten cells of dots in two rows of five, each 64 px.
+- **Paint.** Pencil, bucket and eraser at 80 px, the eraser last as on Map,
+  and the mirror apart as a switch that shows on or off; on, its line runs
+  down the sprite. The sprite is 8×8 at 36 px a pixel, with 12 MOY64
+  swatches beside it and the cart's six things in a tray.
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
-  a dashed fourth. The page is a 32 px grid, and the stamp tray holds
-  ground, grass, coin, spikes, goal, start flag and eraser.
+  a dashed fourth whose picture is what a new level comes with: ground, the
+  blob at its start and the flag. The flag is the level's goal; the start
+  is where the blob is placed. The page is a 32 px grid, and the stamp tray
+  holds brick, grass, coin, spikes, flag, blob and the eraser.
 - **Music, as chords** (owner, 2026-11-30: "they should use chords for
   music, that should be simpler and sounds better").
   - Four chord tiles in one key, each in its own hue wherever it shows:
-    C, F, G and Am (I, IV, V, vi), with Am picked.
-  - An 8-beat strip, a chord a beat; the beat under the finger is
-    underlined.
-  - A drum row under it: none, boom (big dot) or tap (small dot).
-  - Three instruments (piano, game, flute) and the drums' on tile.
+    C, F, G and Am (I, IV, V, vi), with Am picked. A touched chord
+    sounds.
+  - **Hear** beside them plays the song; while it plays, the playhead's
+    mark and ring move along the beats.
+  - An 8-beat strip, a chord a beat, and a drum row under it: none, boom
+    (big dot) or tap (small dot).
+  - Three instruments (piano, game, flute) and the drums' switch.
+  - The song starts through the level's "level starts → music on" rule.
 - **Sounds.** A rule's sound tile opens the picker (`junior_sounds`). It
-  holds eight ready sounds as picture tiles that play when touched (jump,
-  coin, star, hit, door, drum, love, flag), and the microphone's tile. The
-  recordings sit in a row under them.
-  - `junior_sounds-nomic` shows the microphone's tile veiled and struck
-    through.
+  holds eight ready sounds as picture tiles that play when touched, the
+  microphone's Record tile, and the cart's recordings in a row under them.
+  - Record is greyed only on a host without a microphone
+    (`junior_sounds-nomic`).
   - `junior_record` shows recording: the record button turned stop, the
     level as the voice comes in, the 2-second bar running out, and "REC".
     Hear, Keep and Again stay dim until the recording stops.
+- **Undo and Redo.** Undo jumps to the tab its change was on and flashes
+  what came back (`junior_map-undo`: a coin, after Undo from the Music
+  tab). Redo sits under it, dim when there is nothing to redo.
+- **Words.** With **Aa** on, every tile has its word under it
+  (`junior_rules-words`). With it off, tapping and holding a tile shows its
+  word (`junior_paint`: "mirror: on").
+- **A grown-up's way to the code.**
+  - **Peek code** (`junior_peek`) shows the cart's code read only, with the
+    `if` the picked strip compiled to lit.
+  - Its **grow tile** opens the cart in the full Editor.
+  - In the full Editor, a band offers **Back to Junior** while Junior can
+    still read every line. Once it cannot, the band says why and offers the
+    line (`junior_grown`).
 
 ### How Junior's music maps onto the engine
 
+Junior's song leaves the game two channels.
 - A beat is 4 steps, so the 8-beat strip is one 32-step sound a voice
   (`_ME_STEPS_MAX`).
-- **The chord is one channel.** It plays the chord's notes as a group of
-  four steps (root, third, fifth, octave) with effect 6, the fast
-  arpeggio, which "cycles the step's group of four" (libmoy). That is the
-  chiptune chord: a whole triad on one voice.
-- **The bass is a second channel**: triangle, the chord's root an octave
-  down, one note a beat.
-- **The drums are a third channel**: noise. A boom is a low pitch at
+- **The chord voice is one channel, with the bass folded in.** It plays a
+  group of four steps, the root an octave down then the root, third and
+  fifth, with effect 6, the fast arpeggio, which "cycles the step's group of
+  four" (libmoy). That is the chiptune chord, its bass note included, on
+  one voice.
+- **The drums are a second channel**: noise. A boom is a low pitch at
   volume 7 with the drop effect; a tap is a high, short note.
-- **The song** is one track of one row, `[chord, bass, drums, -1]`,
-  looping. Music claims channels 3 to 1, which leaves channel 0 to the
-  game's `sfx()`. Block triads on three channels plus drums would leave the
-  game no channel for its coin and jump sounds.
+- **The song** is one track of one row, `[chord, drums, -1, -1]`, looping.
+  Music claims channels 3 and 2, which leaves channels 1 and 0 to the
+  game's `sfx()`, so the coin and the jump can sound together over the
+  music.
 - **An instrument tile** sets the chord voice's wave: piano is organ (5),
   game is square (0), flute is triangle (1).
 - These are ordinary sounds and an ordinary track in the cart's bank, so
@@ -219,21 +343,19 @@ grammar's "under touch").
 
 - **A ready sound** is a seed SFX that the picker copies into the cart's
   bank when picked: an ordinary sound that the full editor can change.
-- **Recording.** `moybyte.mic` (`runtime/system/dev_mic.py`) answers PCM16
-  mono at `rate()` from its first `read`. It needs the `mic` permission,
-  allows one holder at a time (`EBUSY` otherwise), and the shell shows the
-  recording indicator while it is held.
-  - Each P4 has a `mic` resource in its board.toml, as do the T-Deck and the
-    CoreS3. The Guition S3 and the two Zero boards have none.
-  - Junior runs on the P4s only, so its tile goes grey there when another
-    process holds the microphone or the image has no audio.
-- **Playing a clip.** The audio engine already has a sample voice
+- **A recording** is a sound of the cart's bank like the rest: `sfx(n)`
+  plays it, and the full editor's Sounds list shows it as its waveform
+  (#8).
+- **The microphone.** `moybyte.mic` (`runtime/system/dev_mic.py`) answers
+  PCM16 mono at `rate()` from its first `read`. It needs the `mic`
+  permission, allows one holder at a time (`EBUSY` otherwise), and the shell
+  shows the recording indicator while it is held. Each P4 has a `mic`
+  resource in its board.toml, as do the T-Deck and the CoreS3; the Guition
+  S3 and the two Zero boards have none.
+- **Playing a clip.** The audio engine has a sample voice
   (`native/moy_audio/moy_aud.h`: `moy_aud_sample_load`, `_play` and
   `_free`; 32 clips, four sample channels a session beside the synth's
-  four). No cart verb reaches it, and a cart has no place for a clip. That
-  is #8: clips in numbered slots and a verb to play one. It is a cart API
-  change, so it goes to moy-spec. Until #8 lands, a recorded tile has
-  nothing to play from.
+  four), which is what a recorded sound plays on.
 
 ### What did not survive contact with the theme
 
@@ -247,41 +369,50 @@ grammar's "under touch").
   - on Moy Night, a dark tint of the kind's hue with the hue as its edge;
   - on Moy Day, a pastel with a deep edge.
 - **Big pictures.** The icon set's masks stop at 24 px, so the rail's and
-  tools' icons are those masks grown 2× (Play's 3×), nearest. The tiles'
-  pictures (blob, coin, brick, goal, spikes, flag, drum, mic) are 8×8 pixel
-  art the tool draws, the same pictures the live game shows. The build
-  needs picture art at tile size; the toolkit has no picture-tile part.
-- **Play.** The primary button's fill is the same lavender as the selected
-  tab, so the open tab and Play read alike. A kid's Play may want the play
-  ink (`play`, MOY64 green) instead.
+  tools' icons are those masks grown 2× (Play's sign too), nearest, and the
+  number picker's numeral is the font grown 5×. The tiles' pictures (blob,
+  coin, brick, flag, spikes, drum, mic, sprout) are 8×8 pixel art the tool
+  draws, the same pictures the live game shows. The icon set has no hand,
+  so Moy's hand is pixel art too.
 - **The game** is the spec's 320×240, not the concepts' 400×300.
-- **Undo** has no Redo beside it.
 - **Music** is chords, not the note grid (the owner's change).
 
 ## Toolkit and shell changes the build must make
 
 - **A picture tile part:** a tile in a kind's tint with a picture at 48 to
-  64 px, and the icon set or a sprite sheet at that size.
+  64 px, and the icon set or a sprite sheet at that size, with a hand.
 - **A full-screen window that keeps the shell bar**, if Junior is to have
   it.
 - **The note grid placed over a song's rows**, with ghost notes and the
-  rows' spans. `NoteGrid` today takes a sound's page.
-- **The slot picture** (a sound's notes in a lane's ink) and the loop's bar
-  and handle, both drawn by the tool.
-- **A cart verb for a recorded clip, and storage for clips** (#8).
+  rows' spans, and zoomed to one row under touch. `NoteGrid` today takes a
+  sound's page.
+- **The slot picture** (a sound's notes in a lane's ink), the loop's bar
+  and handle, and a clip's waveform, all drawn by the tool.
 
 ## The files
 
 | file | what it shows |
 |---|---|
 | `today_*.png` | today's Music tab: the handheld Sound view (the note grid) and Song view, the desk's Sound workspace and its Song pane grown |
-| `*_music_desk-song` | the song: four lanes of slots over the song-wide grid, slot 5's Lead selected, its six other slots linked, "Shared: 7 slots play it", Make a copy |
+| `*_music_desk-song` | the song: four lanes over the song-wide grid, row 5's Lead selected and its six other slots linked, "Lead ×7", Make a copy, "back to 1" and "+ row" |
 | `moy-dark_music_desk-song-bass` | the same rows with the Bass lane's slot selected: the bass solid, the lead and the arpeggio ghosts |
-| `moy-dark_music_desk-sound` | Jump, a sound only the game plays, alone: the lanes dimmed, its steps in its wave's ink, Into a slot |
+| `moy-dark_music_desk-ask` | the once-only ask on the first edit of a shared sound: All 7 or Just this one |
+| `moy-dark_music_desk-copied` | after Make a copy: "Lead 2" selected and flashed in Sounds and on its slot, its own sound |
+| `moy-dark_music_desk-menu` | three slots of lane 1 selected and the slot menu open |
+| `moy-dark_music_desk-empty` | an empty song: one row, a sound dragged from Sounds onto lane 1's slot |
+| `moy-dark_music_desk-touch` | under touch: the grid zoomed to the slot's row, no Vol and FX lanes |
+| `moy-dark_music_desk-sound` | Jump, a sound only the game plays, alone in neutral ink, warning that the song leaves it no channel at rows 4–7 |
 | `*_music_desk-loop` | Wind, a looping sound: the loop's bar from step 5 with its handle focused, then the looped steps again |
-| `*_music_handheld-song` | the T-Deck: one lane's slot chips, the step's row, one page of the grid with the other lanes' ghosts |
+| `*_music_handheld-song` | the T-Deck on lane 2: the lane's slot chips and "row 5/12", the step's row, one page of the grid, the lane's keys in the hints |
+| `moy-dark_music_handheld-ask` | the once-only ask on the T-Deck |
 | `moy-dark_music_handheld-sound`, `moy-dark_music_handheld-loop` | a sound alone on the T-Deck, and its loop's row focused |
-| `*_junior_rules`, `moy-dark_junior_rules-number` | Junior's Rules, and the 1–10 picker |
-| `moy-dark_junior_paint`, `moy-dark_junior_map` | Paint and Map |
-| `*_junior_music` | Music as chords: four chords, eight beats, the drum row, three instruments |
-| `moy-dark_junior_sounds`, `moy-dark_junior_sounds-nomic`, `moy-dark_junior_record` | the sound picker with the microphone, without one, and recording |
+| `*_junior_rules` | the blob's rules, the game with the keys, Play from level 1 |
+| `moy-dark_junior_rules-picker` | a strip's + open: the legal actions and the bin |
+| `moy-dark_junior_rules-number` | the number picker under the jump strip |
+| `moy-dark_junior_rules-keys` | after a key press: the focus ring on the jump tile and the hint strip |
+| `moy-dark_junior_rules-words` | Aa on: the level's rules page with "level starts → music on" |
+| `moy-dark_junior_peek`, `moy-dark_junior_grown` | Peek code with the coin rule's `if` lit and the grow tile; the full Editor saying why Back to Junior is off |
+| `moy-dark_junior_paint` | Paint with the mirror on, held to show its word |
+| `moy-dark_junior_map`, `moy-dark_junior_map-undo` | Map on level 2, the frame playing it; Undo landing on Map, the coin flashed and the level restarted |
+| `*_junior_music` | Music as chords: Am sounding, Hear on with its playhead, the drum row, three instruments |
+| `moy-dark_junior_sounds`, `moy-dark_junior_sounds-nomic`, `moy-dark_junior_record` | the sound picker with Record, on a host without a microphone, and recording |
