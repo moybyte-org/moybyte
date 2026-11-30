@@ -597,7 +597,9 @@ class CodeLayer(Layer):
         if host.popped(b) and b[2] > 0 and b[3] > 0:
             pad = _POP_PAD * max(1, getattr(cv, "font_scale", 1))
             _ui_draw.text_cover(host, "code", b[1] - pad, b[1] + b[3] + pad)
-        if not host.still():
+        if not host.still() or (ed is not None and ed.left != self._left):
+            # (an action the paint ran -- a paste, a completion -- scrolled
+            # the columns: the next frame draws whole)
             ws.request_frame()
         if self._mouse.armed and v is not None:
             s = ws.look.effective_font_scale()

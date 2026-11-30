@@ -2055,3 +2055,23 @@ def test_a_press_on_the_editor_ends_its_stopped_game_and_takes_the_keys(desk):
     ed.goto_row(0, 5)
     _tap(drv, ord(")"))
     assert ed.lines[0] == "x = ()"
+
+
+def test_a_paste_that_scrolls_the_columns_shows_without_another_key(desk):
+    """Ctrl+V past the Code pane's right edge scrolls its columns inside the
+    frame's paint (the action runs there): the frames after it show the
+    pasted line as a whole repaint does, with no key to wake them."""
+    ws, drv = desk
+    _d, _pane_r = _code_ready(ws, drv)
+    ed = ws.editor
+    ed.lines[3] = "y = " + "a" * (ed.COLS - 8)
+    ed.goto_row(3, len(ed.lines[3]))
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    ed.clipboard = "bcdefghijk" * 3
+    if ed.clip is not None:
+        ed.clip.put_text(ed.clipboard)
+    _tap(drv, ord("v"), 1)
+    assert ed.left > 0 and ed.lines[3].endswith(ed.clipboard)
+    assert _shows_what_a_whole_repaint_shows(ws, drv)
