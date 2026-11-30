@@ -1467,6 +1467,18 @@ class CEditorEngine(CEngine, _ed.Engine):
         self._te_drawn = {}         # each text editor's key -> the frame that drew it last
         self._framed = False        # the last frame drew the page's panes itself (no host placed them)
 
+    def open(self, arg=None, hook="opened"):
+        """A visit (`CEngine.open`) begins on a fresh context, whose text
+        views scroll from their first line: each view's top as last drawn is
+        forgotten, so its first frame lands on its document's (the editor's
+        `top`). A Code tab built again over a reloaded buffer (an undo's
+        journal walk) keeps the line it showed."""
+        CEngine.open(self, arg, hook)
+        for k in self.views:
+            v = self.views[k]
+            if v is not None:
+                v[1] = -1
+
     def paint(self, dt, cv, th, content, desk):
         g, x = self.ground, self._made()
         if g is None:

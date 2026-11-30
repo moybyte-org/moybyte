@@ -500,13 +500,17 @@ class HistoryRouter:
         ws.cart_error = None
         ws.run.player.crash_line = None
         ws.crash_popup = None        # the popup is transient -- any walk ends it
-        # Keep the kid's place in the code: the rebuild below resets the fresh
-        # CodeEditor's caret to the top, which read as "undo threw me to the
-        # start of the file" (owner report 2026-07-23). goto_row clamps, so a
-        # shrunken restore lands on the nearest surviving line.
+        # Keep the kid's place in the code, the caret and the lines in view:
+        # the rebuild below resets the fresh CodeEditor's caret and view to
+        # the top, which read as "undo threw me to the start of the file"
+        # (owner report 2026-07-23). The view is the old one's, not one
+        # scrolled afresh to the caret: the fresh editor's window is the
+        # tab's layout, not the desk pane's. goto_row clamps, so a shrunken
+        # restore lands on the nearest surviving line.
         caret = None
         if ws.menu_view == "code" and ws.editor is not None:
-            caret = (ws.editor.row, ws.editor.col)
+            ed = ws.editor
+            caret = (ed.row, ed.col, ed.top, ed.left)
         # Drop the editor cores + rebuild the ACTIVE tab's over the fresh data, then
         # re-run so a running cart / a subsequent PLAY uses the restored source/art.
         ws.editor = None
@@ -521,7 +525,9 @@ class HistoryRouter:
                                                      "blocks", "music"):
             ws.text.set_menu_view(view)     # rebuild the active editor from fresh data
             if caret is not None and ws.editor is not None:
-                ws.editor.goto_row(caret[0], caret[1])
+                ed = ws.editor
+                ed.top, ed.left = caret[2], caret[3]
+                ed.goto_row(caret[0], caret[1])
             if view == "code":
                 # Re-check the restored text (owner 2026-07-23): a marker only
                 # retires when the code actually parses again.

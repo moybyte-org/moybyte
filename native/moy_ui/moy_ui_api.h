@@ -794,6 +794,11 @@ typedef struct {
     // its words, drawn over the page at ui.end.
     moy_ui_box_t tip_at;
     char tip[MOY_UI_API_TIP];
+    // The greyed button drawn last, which is no stop: its box where a
+    // resting pointer is over it (w 0: none) and its id, which
+    // moy_ui_api_tip reads in place of a stop's.
+    moy_ui_box_t grey_at;
+    uint32_t grey_id;
     // The way back the frame drawn last offers a front that takes the
     // host's back through the toolkit (moy_ui_api_way), and whether the
     // host took it since (moy_ui_api_way_taken answers it once).
@@ -1596,13 +1601,15 @@ int moy_ui_api_page_again(moy_ui_ctx_t *c);
 // by its size, at half strength where o->disabled. `label` is its word,
 // its text after a tab the key it answers to: on the handheld the word
 // stands under the icon; on the desk it is the tooltip, with the key, that a
-// resting pointer shows under the tool (drawn at ui.end). Answers true the
-// frame it is activated.
+// resting pointer shows under the tool (drawn at ui.end), greyed or not.
+// Answers true the frame it is activated.
 int moy_ui_api_tool(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t icon,
                     moy_ui_span_t label, const moy_ui_over_t *o);
 // The stop drawn last, where it is the stop of o's id, wears `label` as a
 // tool's tooltip (drawn at ui.end) while a resting pointer is over it on the
-// desk: a button drawn as its icon alone keeps its word this way.
+// desk: a button drawn as its icon alone keeps its word this way. A greyed
+// button (o->disabled), which is no stop, wears it the same way where it is
+// the button drawn last.
 void moy_ui_api_tip(moy_ui_ctx_t *c, const moy_ui_over_t *o, moy_ui_span_t label);
 // An empty status band filling box b: drawn through the pass's floor, as a
 // row's cells are, where a direct moy_ui_status would paint over the pixels a

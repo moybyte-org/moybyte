@@ -23,6 +23,14 @@ console's Python gives them:
     its webhost (the browsers `passwd -l` lists) and no WiFi lease
     (`wifi_hold` None): the station and the mDNS name are the board's, up
     while it serves its webhost.
+  * WIFI: the door answers `wifi` too, over the page's Wi-Fi panel's backend
+    (zero_wifi.ZeroWifi, the webhost's `wifi`), one store of saved networks:
+    `wifi [status]`, `scan` (asked, then stepped while the webhost's poll runs
+    it) and `list`; `join` moves the board as the panel's does, its way back
+    included, and asks first (-y says yes), since the session reaches the
+    board over the network it leaves and ends with the move; `forget` refuses
+    the network in use, which the next boot would not find (with no other
+    saved, the board starts its setup).
 
 The password is the board's one (system/password): the one a browser pairs
 with, set by the setup form or `provision.sh --password`, and changed with
@@ -45,6 +53,8 @@ except ImportError:  # an image without the kernel or the face
 SH_DOOR = 0x7368                # native/moy_sh/moy_sh_board.h's MOY_SH_DOOR
 ABSENT = -8
 NEEDS_VM = -9                   # MOY_SH_DOOR_NEEDS_VM: the console's to answer
+RUNNING = -100                  # a role command goes on: the session steps it again
+NOT_RUN, INTERRUPTED = 126, 130     # moy_proc_exit.h: asked a question; Ctrl-C
 SHELL = 1
 
 
@@ -75,6 +85,7 @@ class Door:
     def __init__(self, ws, io=None):
         self.ws = ws
         self.io = io if io is not None else _io()
+        self.jobs = {}          # a session's waiting role command: job -> generator
 
     def __call__(self, grant, row, args):
         if row != SH_DOOR:
@@ -94,6 +105,10 @@ class Door:
             self.io.write(2, ("%s: %s\n" % (name, text)).encode())
 
     def v_role(self, job, *argv):
+        if argv and argv[0] == "wifi":
+            self.v_stop(job)
+            self.jobs[job] = self._wifi(*argv[1:])
+            return self.v_step(job)
         if argv and argv[0] == "service":
             return self.service(list(argv[1:]))
         if not argv or argv[0] != "passwd":
@@ -188,6 +203,107 @@ class Door:
 
     def v_rescan(self, *names):
         # no shelf: the webhost reads the carts folder at every request
+        return 0
+
+    # A role command is a generator (runtime/shell/sh_door.py's protocol):
+    # `role JOB ...` starts it, each `step JOB` a turn of the poll loop later
+    # runs it to its next `yield`, and `stop JOB` (Ctrl-C) closes it. A job
+    # this door does not hold is the console's (NEEDS_VM).
+
+    def v_step(self, job):
+        gen = self.jobs.get(job)
+        if gen is None:
+            return NEEDS_VM
+        try:
+            next(gen)
+            return RUNNING
+        except StopIteration as e:
+            r = e.value
+        except Exception as e:  # noqa: BLE001 -- a role's failure is its exit
+            self.err("wifi", str(e))
+            r = 1
+        del self.jobs[job]
+        return r
+
+    def v_stop(self, job):
+        gen = self.jobs.pop(job, None)
+        if gen is None:
+            return NEEDS_VM
+        gen.close()
+        return INTERRUPTED
+
+    def _wifi(self, verb="status", *a):
+        w = getattr(self.ws.webhost, "wifi", None)
+        yes = a[:1] == ("-y",)
+        if yes:
+            a = a[1:]
+        n = {"status": 0, "scan": 0, "list": 0, "forget": 1, "join": 2}.get(verb)
+        if n is None or len(a) > n or (n and not a) or (yes and n != 2):
+            self.err("usage", "wifi [status] | scan | list | join [-y] SSID [PASSWORD]"
+                     " | forget SSID")
+            return 2
+        if w is None:
+            self.err("wifi", "this board has none")
+            return 1
+        up, on, ip, _ = w.link()        # `on` None while down
+        if verb == "status":
+            self.out("connected to %s (%s)\n" % (on, ip) if up else "not connected\n")
+            return 0
+        saved = []
+        for net in w.saved():
+            saved.append(net["ssid"])
+        if verb == "list":
+            for ssid in saved:
+                self.out("%-6s  %s\n" % ("in use" if ssid == on else "", ssid))
+            return 0
+        if verb == "scan":
+            # bounded by ZeroWifi's own SCAN_MS: the webhost's poll steps a
+            # busy ZeroWifi every turn (moy_webhost.WebHost.poll), and a scan
+            # that has not ended by then ends with what it found
+            sid = w.scan_id
+            w.request({"action": "scan"})
+            while w.scan_id == sid:
+                yield
+            on = w.link()[1]
+            for ssid, sig, locked in w.nets:
+                self.out("%3d%%  %-6s  %-6s  %s\n" % (
+                    sig, "locked" if locked else "open",
+                    "in use" if ssid == on else "saved" if ssid in saved else "", ssid))
+            return 0
+        if a[0] == on:
+            if verb == "forget":
+                self.err("wifi", "%s is the network in use: join another first" % on)
+                return 1
+            self.out("already on %s\n" % on)
+            return 0
+        if verb == "forget":
+            ok, msg = w.request({"action": "forget", "ssid": a[0]})
+            if not ok:
+                self.err("wifi", "%s: %s" % (a[0], msg))
+            return 0 if ok else 1
+        if up and not yes:
+            # moy_sh.h's question: the answer typed to it in this line's
+            # earlier run, else None once asked (the line runs again with the
+            # answer); a session that asks nothing (a stream face) says how
+            # to say yes
+            try:
+                said = self.io.answer()
+                if said is None:
+                    self.io.ask("Leave %s for %s? [y/N] " % (on, a[0]), False)
+                    return NOT_RUN
+            except (AttributeError, OSError):
+                self.err("wifi", "it asks first: -y says yes")
+                return 1
+            if said.strip().lower() not in ("y", "yes"):
+                return 1
+        ok, msg = w.request({"action": "join", "ssid": a[0],
+                             "password": a[1] if len(a) > 1 else None})
+        if not ok:
+            self.err("wifi", msg)
+            return 1
+        self.out("moving to %s: the board is %s.local there%s\n"
+                 % (a[0], w.name, ", or back on %s if %s does not answer in %d s"
+                    % (on, a[0], w.join_ms // 1000) if up else ""))
         return 0
 
 

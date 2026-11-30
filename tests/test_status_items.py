@@ -359,6 +359,48 @@ def test_a_page_section_draws_in_its_slot_and_its_taps_run_as_its_process(tmp_pa
     assert moy_log.current() != 42, "the shell's again after"
 
 
+def test_a_page_section_s_changed_hook_runs_as_its_process(tmp_path):
+    """`item.changed()` with the card open runs the page's `changed` hook,
+    as Music's card has for its volume and track, as the item's process."""
+    P, it = _page_item()
+    ws = build_ws(tmp_path)
+    ws.widget_tap("battery")
+    for _ in range(2):
+        ws.frame(1 / 30)
+    del P.RAN[:]
+    it.changed()
+    ws.popover_touch()          # the tap that changed it draws the card again
+    for _ in range(2):
+        ws.frame(1 / 30)
+    assert P.RAN == [("changed", 42)]
+    assert moy_log.current() != 42, "the shell's again after"
+
+
+def test_a_status_change_with_no_input_draws_a_frame(tmp_path):
+    """An item that moves on its own (a track ending, a pause from another
+    client) draws the next frame: an open card runs its `changed` hook and
+    paints, and with the menu closed the bar's icon follows."""
+    P, it = _page_item()
+    ws = build_ws(tmp_path)
+    for _ in range(3):
+        ws.frame(1 / 30)
+    f0 = ws.frame_state.frames_drawn
+    ws.frame(1 / 30)
+    assert ws.frame_state.frames_drawn == f0, "a still desk draws nothing"
+    it.show(PAUSED)
+    ws.frame(1 / 30)
+    assert ws.frame_state.frames_drawn == f0 + 1, "the bar's icon follows"
+    ws.widget_tap("battery")
+    for _ in range(3):
+        ws.frame(1 / 30)
+    del P.RAN[:]
+    f0 = ws.frame_state.frames_drawn
+    it.changed()
+    ws.frame(1 / 30)
+    assert ws.frame_state.frames_drawn == f0 + 1
+    assert P.RAN == [("changed", 42)], "the open card ran its hook"
+
+
 def test_the_control_center_s_focus_enters_a_page_section_and_leaves_it(tmp_path):
     """Down from Wi-Fi lands on the section's top stop, Enter acts there as
     its process, and up from its top stop goes back to Wi-Fi: the slot never

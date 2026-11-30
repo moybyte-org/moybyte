@@ -444,6 +444,9 @@ def _processes_reset():
         if m is not None:
             gate = getattr(m, "LEASES", m)
             gate.grants = None
+    D = sys.modules.get("runtime.devices")
+    if D is not None:
+        D.MIC[0] = D.MEDIA[0] = 0   # the microphone's and the media stream's holders
     F = sys.modules.get("runtime.front")
     if F is not None:
         F.FRONT.bind(None, None)
@@ -501,7 +504,11 @@ def _processes_fresh():
     the next console's first layout placed the bar's cells around a status
     item it did not have; a badge the shell sent as a test ended was served
     in the next test's console, whose banner took a tap meant for the page. Each test starts, and leaves, the shell current,
-    the gates unbound (the front's among them, `front.FRONT`), no
+    the gates unbound (the front's among them, `front.FRONT`), no holder of the
+    microphone or the media stream (`devices.MIC`, `devices.MEDIA`, which the
+    recording indicator and the media service read: a test whose process
+    still held the microphone when its VM stopped drew the indicator into
+    every later golden on the worker), no
     notification, no status item, no event queue and no achievements process, as a fresh VM has them before its
     console boots. The scheduler is one per VM too: a `Scheduler` built over
     the shared wakes takes their hooks (a badge's goal read from ITS rows, so

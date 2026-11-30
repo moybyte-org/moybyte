@@ -205,6 +205,81 @@ def test_ctrl_a_selects_all_and_a_chord_types_nothing(tmp_path, path):
     assert ed.has_selection()
 
 
+def _glass(ws):
+    return bytes(ws.glass_canvas.to_rgb888())
+
+
+def _code_pane(tmp_path, path, text):
+    """The desk Editor's Code pane over `text`: (ws, kb, ed)."""
+    from ws_helpers import install_shape
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+    ws.open_in_editor(install_shape(ws, "sky_run"))
+    kb = Keyboard(ws, path)
+    kb.frame(2)
+    kb.tap(ord("2"), mi.CTRL)                   # the Code workspace
+    d = ws.editor_desk
+    d.focus_pane([pane for pane, _r, _p in d.panes()].index(("code",)))
+    ed = ws.editor
+    ed.set_text(text)
+    kb.frame(2)
+    return ws, kb, ed
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_the_code_tabs_clipboard_chords_show_on_the_glass_at_their_first_press(tmp_path, path, desk):
+    """GitLab #1: Ctrl+A, Ctrl+X and Ctrl+V are the page's actions, which
+    run after the frame their key reached drew; on a console with nothing
+    moving (no badge's toast) nothing else asked for the frame after, so
+    the glass showed each chord only at the next key. Each shows with no key
+    after it: the glass is what a frame drawn afresh draws."""
+    from ws_helpers import no_unlock_banner, quiesce
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "abc def\nghi jkl")
+    ed.row, ed.col = 0, 0
+    ed.sel = None
+    no_unlock_banner(ws)
+    quiesce(ws)
+    ws.mark_dirty()
+    kb.frame(10)
+    for letter, lines in (("a", ["abc def", "ghi jkl"]), ("x", [""]), ("v", ["abc def", "ghi jkl"])):
+        kb.tap(ord(letter), mi.CTRL)
+        assert ed.lines == lines and ed.has_selection() == (letter == "a"), letter
+        shown = _glass(ws)
+        ws.mark_dirty()
+        kb.frame()
+        assert _glass(ws) == shown, "Ctrl+%s waited for the next key to show" % letter.upper()
+
+
+def test_notes_selects_all_on_ctrl_a_and_undoes_on_ctrl_z(tmp_path, path):
+    """GitLab #1: Notes' Ctrl+C and Ctrl+X take a selection, which no key
+    made but Shift and the arrows (a mouse's drag selects in Select mode
+    alone): Ctrl+A selects the note, as in the Code tab, and Undo and Redo
+    answer Ctrl+Z and Ctrl+Y, the keys every app gives them."""
+    from runtime import moy_carts
+    from ws_helpers import select_on_home
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "clip", "abc", ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    ws.run.player.tree.act("open_name", "clip")
+    kb.frame(3)
+    ed = ws.run.player.ns["ed"]
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(ord("c"), mi.CTRL)
+    assert ws.clipboard.text() == "abc", "Ctrl+A selected the note"
+    kb.tap(ord("x"), mi.CTRL)
+    assert ed.text() == ""
+    kb.tap(ord("v"), mi.CTRL)
+    kb.tap(ord("v"), mi.CTRL)
+    assert ed.text() == "abcabc"
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.text() == "abc", "Ctrl+Z undid the edit"
+    kb.tap(ord("y"), mi.CTRL)
+    assert ed.text() == "abcabc", "Ctrl+Y redid it"
+
+
 def test_super_tapped_opens_the_system_menu_and_a_super_chord_does_not(tmp_path, path):
     ws = build_ws(tmp_path)
     kb = Keyboard(ws, path)
