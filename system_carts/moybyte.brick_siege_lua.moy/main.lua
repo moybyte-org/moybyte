@@ -839,7 +839,7 @@ function _draw()
         if menu == 1 then
             print("DEFEND THE EAGLE", 96, 98, 6)
             if trunc(t * 2.5) % 2 == 0 then
-                print("PRESS START", 116, 136, 7)
+                print("PRESS A TO PLAY", 100, 136, 7)
             end
         else
             if menu_sel == 0 then

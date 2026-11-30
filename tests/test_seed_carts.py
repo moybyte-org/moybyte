@@ -324,6 +324,25 @@ def test_harpoon_pop_contact_costs_a_life(tmp_path):
     ws.frame(1 / 30)
     assert hu[ns["H_LIVES"]] == 2, "touching a bubble must cost a life"
 
+    # Losing the last life stays on Game Over past the 1.6s countdown instead
+    # of falling through into empty bouncing bubbles, and A restarts cleanly.
+    hu[ns["H_LIVES"]] = 1
+    hu[ns["H_INV"]] = 0.0
+    hu[ns["H_DEAD"]] = 0.0
+    ns["bubbles"][:] = [[hu[ns["H_X"]] + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1]]
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    assert ns["over"] > 0.0
+    for _ in range(90):
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
+    assert ns["over"] > 0.0, "Game Over must stay up until a button is pressed"
+    ws.input.set_held("a", True)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    ws.input.set_held("a", False)
+    assert ns["over"] == 0.0 and ns["menu"] == 1
+
 
 def test_harpoon_pop_high_score_persists(tmp_path):
     # The best score rides pmem(0), so it survives a restart of the cart.

@@ -353,6 +353,9 @@ def _update(dt):
                 or (touch() is not None and touch()[2])
                 or (over <= 0.0 and cfg("autoplay", 0))):
             _init()
+            return
+        if over <= 0.0:
+            over = 0.01       # stay on Game Over until a player presses a button
         return
     if clear_t > 0.0:
         clear_t -= dt
@@ -524,7 +527,7 @@ def _draw():
         if menu == 1:
             print("POP EVERY BUBBLE", 96, 102, col("light_grey"), 1)
             if int(blink * 2.5) % 2 == 0:
-                print("PRESS START", 116, 138, col("white"), 1)
+                print("PRESS A TO PLAY", 100, 138, col("white"), 1)
         else:
             if menu_sel == 0:
                 rect(68, 118, 184, 20, col("dark_blue"))
@@ -542,3 +545,5 @@ def _draw():
         print("GAME OVER", W // 2 - 36, H // 2 - 12, col("red"))
         print("SCORE " + str(score), W // 2 - 40, H // 2 + 2, col("white"))
         print("BEST " + str(best), W // 2 - 32, H // 2 + 14, col("yellow"))
+        if int(blink * 2.5) % 2 == 0:
+            print("PRESS A TO RETRY", W // 2 - 64, H // 2 + 30, col("light_grey"))

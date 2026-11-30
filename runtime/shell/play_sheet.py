@@ -327,6 +327,7 @@ class PlaySheet:
             self._page.run(play_sheet_ui.put, action="put")
             play_sheet_ui.ui.commit(self._page)
         ws.mark_dirty()
+        ws.request_frame()
 
     def _snapshot(self):
         return (self.card, self.title, self.sub, self.note, self.rows_head,
@@ -577,6 +578,7 @@ class PlaySheet:
             self._page.run(play_sheet_ui.put, action="put")
             play_sheet_ui.ui.commit(self._page)
             ws.mark_dirty()
+        ws.request_frame()
 
     def put(self, s):
         s.card = self.card
@@ -615,6 +617,7 @@ class PlaySheet:
         self.open = False
         self.ws.defer(self._release, toast=False)
         self.ws.mark_dirty()
+        self.ws.request_frame()
 
     def _release(self):
         if not self.open and self._page is not None:

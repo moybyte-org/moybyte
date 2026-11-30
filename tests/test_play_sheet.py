@@ -274,6 +274,7 @@ def test_editor_play_and_in_game_title_menu_opens_os_lobby(tmp_path):
     ws.frame(1 / 30)
     ws.input.set_held("a", False)
     assert ws.play_sheet.open is True and ws.play_sheet.card == "multiplayer"
+    assert ws.frame_state.dirty is True
     assert link.started == 1
 
     # Cancel returns cleanly to Brick Siege's mode choice menu.

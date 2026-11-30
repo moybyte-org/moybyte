@@ -668,7 +668,7 @@ def _draw():
         if menu == 1:
             print("DEFEND THE EAGLE", 96, 98, col("light_grey"), 1)
             if int(t * 2.5) % 2 == 0:
-                print("PRESS START", 116, 136, col("white"), 1)
+                print("PRESS A TO PLAY", 100, 136, col("white"), 1)
         else:
             if menu_sel == 0:
                 rect(68, 118, 184, 20, col("dark_blue"))
