@@ -296,6 +296,27 @@ class PauseMenu:
         elif not self.stopped:
             self.chosen("Resume")
 
+    def off_game(self, px, py):
+        """Whether a press at (px, py) lands off the held game's window on
+        the windowed desk (another window, the desk): that press is theirs,
+        the card's run left as `step_aside` leaves it."""
+        wm = self.ws.wm
+        if getattr(wm, "mode", None) != "desktop":
+            return False
+        win = wm.windows.get("desktop")
+        if win is None or win.minimized or win.saved is not None:
+            return False
+        return not (win.x <= px < win.x + win.w and win.y <= py < win.y + win.h)
+
+    def step_aside(self):
+        """A press on another window: a paused game resumes beside it, as a
+        playtest runs beside the Editor typed in; a stopped run ends, as
+        its card's Home ends it."""
+        if self.stopped:
+            self.choose_row(self.HOME)
+        else:
+            self.close()
+
     def chosen(self, row):
         """A row the page chose: Options and Details change the card now;
         a row that leaves it acts at the frame's tail."""

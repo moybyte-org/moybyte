@@ -528,7 +528,9 @@ class _PauseLayer(Layer):
     """The pause menu's layer (docs/history/look_2026-10.md step 25a): its card over
     the frozen game, drawn on the system canvas; it takes every key and tap
     while it shows, and clears the game pointer's tap so the held cart never
-    sees one. A popover the bar opened over it (the system menu, the control
+    sees one, but for a press off the game's window on the windowed desk,
+    which leaves the card (`PauseMenu.step_aside`) and reaches the window
+    under it. A popover the bar opened over it (the system menu, the control
     center) is the topmost surface: it draws above the card (`PauseMenu._draw`)
     and its layer, under this one, takes the keys and taps while it is open,
     so B closes it and the card stays."""
@@ -554,6 +556,9 @@ class _PauseLayer(Layer):
         ws = self.ws
         if ws.sysmenu.open:
             return False
+        if click and ws.pause.off_game(px, py):
+            ws.pause.step_aside()
+            return False              # the press is the window's under it
         ws.pause.handle_pointer(px, py, click)
         _strip_tap(ws)
         return True

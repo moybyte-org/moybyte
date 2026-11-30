@@ -481,6 +481,10 @@ back first), whose maximise is the way back to full screen. Over a game
 already in a window the menu has no such row, and a handheld never offers it;
 a handheld's menu has **Minimise** there instead (owner, 2026-11-03): the
 game is held where it is in the running set and the console goes home.
+On the desk the card is its game window's: a press off that window (the
+Editor beside a docked or windowed game, the desk) resumes a paused game,
+ends a stopped one as its Home does, and reaches the window under it, which
+takes the keys (`PauseMenu.step_aside`).
 
 The key acts when it comes up. **Held** for half a second (`START_HOLD_MS`) on
 any board it opens the **task manager** instead (owner, 2026-11-03;

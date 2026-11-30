@@ -1987,3 +1987,71 @@ def test_a_pane_headers_name_is_never_cut_at_large_text(tmp_path, fs):
             need = words + 8 * fs + (22 * fs if v[1] != "words" else 0)
             assert lead[0] + lead[2] + need <= left, (key, n, v[1], v[3], lead, need, left)
     assert forms - {"named"}, forms         # some header gave way at this size
+
+
+def _playing_then_code(ws, drv, d):
+    """Play from the Code workspace, the game in the Run slot; the Code
+    pane's text rect."""
+    _tap(drv, ord("2"), 1)                       # Code
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.focus_key == "desktop"
+    return _pane(d, "code")
+
+
+def test_the_editor_takes_the_keys_and_arrows_while_its_game_runs(desk):
+    """A press on the Code pane beside the running game moves the keys to
+    the Editor: a letter types and an arrow moves the caret, the game
+    running on."""
+    ws, drv = desk
+    d = ws.editor_desk
+    x, y, w, h = _playing_then_code(ws, drv, d)
+    _click(drv, x + 20, y + h - 60)
+    assert ws.wm.focus_key == "menu" and ws.wm.stack.top() == "desktop"
+    ed = ws.editor
+    row, col = ed.row, ed.col
+    _tap(drv, ord("q"))
+    assert ed.lines[row][col] == "q" and ed.col == col + 1
+    _tap(drv, 0x110)                             # Left
+    assert ed.col == col
+    assert ws.run.player.cart_error is None and not ws.pause.open
+
+
+def test_a_press_on_the_editor_resumes_its_paused_game_and_takes_the_keys(desk):
+    """The pause card over the game in the Run slot holds its window, not
+    the desk: a press on the Code pane resumes the game beside it and the
+    keys go to the Editor."""
+    ws, drv = desk
+    d = ws.editor_desk
+    x, y, w, h = _playing_then_code(ws, drv, d)
+    ws.pause.show()
+    drv.frame(DT)
+    assert ws.pause.open and ws.run.player.pace.paused
+    _click(drv, x + 20, y + h - 60)
+    assert not ws.pause.open and not ws.run.player.pace.paused
+    assert ws.wm.focus_key == "menu"
+    ed = ws.editor
+    row, col = ed.row, ed.col
+    _tap(drv, ord("q"))
+    assert ed.lines[row][col] == "q"
+
+
+def test_a_press_on_the_editor_ends_its_stopped_game_and_takes_the_keys(desk):
+    """A run that stopped holds its stop card: a press on the Code pane
+    ends it, as the card's Home does, and the keys go to the Editor, so the
+    line that broke it can be fixed."""
+    ws, drv = desk
+    d = ws.editor_desk
+    _tap(drv, ord("2"), 1)
+    ws.editor.lines[0] = "x = ("
+    ws.editor.dirty = True
+    x, y, w, h = _playing_then_code(ws, drv, d)
+    assert ws.pause.open and ws.pause.stopped
+    _click(drv, x + 20, y + h - 60)
+    assert not ws.pause.open and "desktop" not in ws.wm.windows
+    assert ws.wm.focus_key == "menu"
+    ed = ws.editor
+    ed.goto_row(0, 5)
+    _tap(drv, ord(")"))
+    assert ed.lines[0] == "x = ()"

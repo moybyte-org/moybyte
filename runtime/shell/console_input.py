@@ -446,7 +446,7 @@ class InputRouter:
         # Shift held extends the selection, as SELECT mode does.
         select = True if getattr(ws.input, "mods", 0) & _SHIFT else None
         view = ws.editor_app.tab
-        if (ws.wm.top_is("menu") and view in ("code", "theme_config")    # Stage 6d
+        if (ws.wm.input_kind() == "menu" and view in ("code", "theme_config")
                 and ws.editor is not None):
             cl = ws.code_layer if view == "code" else ws.theme_config_layer
             cl.stop_autoscroll()
@@ -745,7 +745,7 @@ class InputRouter:
                 or ws.wm.popover_takes_keys():
             return False
         desk = ws.built_editor_desk
-        if not ((ws.wm.top_is("menu") and ws.editor_app.tab in ("code", "theme_config")
+        if not ((ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")
                  and ws.editor is not None and (desk is None or desk.caret_keys()))
                 or self.focused_cart_editor() is not None):
             return False
