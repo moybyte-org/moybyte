@@ -180,7 +180,8 @@ class Recorder:
 
     def pcm(self):
         """The take as the bank keeps it: the quiet before and after it cut,
-        its peak raised to 90% of full scale; bytes, or None for silence."""
+        its peak raised toward 90% of full scale, but by at most 8 times, so a
+        quiet room stays a quiet hiss; bytes, or None for silence."""
         a = self.frames
         peak = 0
         for v in a:
@@ -196,7 +197,7 @@ class Recorder:
             lo += 1
         while hi > lo and -floor < a[hi - 1] < floor:
             hi -= 1
-        gain = 29491 * 256 // peak        # 0.9 of full scale, in 8.8
+        gain = min(29491 * 256 // peak, 8 * 256)    # toward 0.9 of full scale, in 8.8
         out = array("h", bytes(2 * (hi - lo)))
         for i in range(lo, hi):
             out[i - lo] = a[i] * gain >> 8
@@ -219,24 +220,24 @@ def _do(op):
 # The recorder's actions, (name, label, handler): the page module placing
 # it declares each (`for a in clip_record.ACTIONS: ui.action(*a)`), since a
 # page's actions are declared by its own module.
-ACTIONS = (("rec_go", "{rec_on?Stop:Record}", lambda: _do("go")),
+ACTIONS = (("rec_go", "Record", lambda: _do("go")),
            ("rec_hear", "{rec_hearing?Pause:Hear}", lambda: _do("hear")),
            ("rec_keep", "Keep", lambda: _do("keep")),
            ("rec_again", "Again", lambda: _do("again")))
 
 
-def place(ui, draw, cell="{cell}"):
+def place(ui, draw):
     """The recorder's controls, placed where the page builds them. `draw` is
     the page module's own function for the bars' canvas (a page's canvases
     draw by its module's names), which calls `env().draw_rec`."""
-    with ui.row("rec_take", pad=6, gap=8):
-        ui.button("rec_go", icon="{rec_on?stop:pulse}", kind="danger", alone=True, w=cell)
-        ui.canvas("rec_bars", draw, h="{rec_bars_h}", grow=True)
+    ui.canvas("rec_bars", draw, h="{rec_bars_h}")
     ui.progress("rec_at", max=100)
     with ui.row("rec_do", pad=6, gap=8):
-        ui.button("rec_hear", icon="{rec_hearing?pause:run}", alone=True, grow=True)
-        ui.button("rec_keep", icon="check", alone=True, grow=True)
-        ui.button("rec_again", icon="retry", alone=True, grow=True)
+        ui.button("rec_go", label="{rec_on?Stop:Record}", icon="{rec_on?stop:pulse}", kind="danger",
+                  grow=True)
+        ui.button("rec_hear", icon="{rec_hearing?pause:run}", alone=True)
+        ui.button("rec_keep", icon="check", alone=True)
+        ui.button("rec_again", icon="retry", alone=True)
 
 
 class RecordHost:

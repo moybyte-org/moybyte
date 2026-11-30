@@ -1124,6 +1124,9 @@ def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
         ws, drv, d, me, snd = _sound(desk)
         ws.mark_dirty()
         drv.frame(DT)
+        snd.open_menu(d)                            # where no Sounds list shows, the menu's last row
+        assert snd.s.sounds[-1].label == "Record a sound"
+        snd.run("close")
         bx, by, bw, bh = d.head(0).rect_of("record")
         _click(drv, bx + bw // 2, by + bh // 2)
         assert snd.asking() and snd.recorder is not None

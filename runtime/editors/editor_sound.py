@@ -203,7 +203,7 @@ def sound_page():
             with ui.rows("sounds"):
                 ui.link("pick", label="{.label}", icon="{.icon}")
         with ui.popover("sound_rec", at="{rec_hang}", w="{rec_w}", close="close", shown="asking=rec"):
-            clip_record.place(ui, _draw_rec, cell=48)
+            clip_record.place(ui, _draw_rec)
             ui.label("{rec_said}", tone="dim")
 
 

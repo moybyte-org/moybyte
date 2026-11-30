@@ -574,6 +574,7 @@ class SoundPane(clip_record.RecordHost):
         self._u = 1
         self._lw = None             # the graph's names' column, 24 px at the text scale (`geometry`)
         self._heard = 0             # the take playing on the sample voice, its clip handle
+        self._wave = (None, ())     # the current clip's pcm and its bars, as worked out
 
     def _page(self):
         if self.page is None:
@@ -825,11 +826,14 @@ class SoundPane(clip_record.RecordHost):
         self.ws.mark_dirty()
 
     def pick_sound(self, k):
-        """A row of the sounds menu: that sound, or a new one past the last."""
+        """A row of the sounds menu: that sound, a new one past the last, or
+        (-1) the recorder."""
         me = self._sfx()
         if me is None:
             return
-        if k >= len(me.bank.sfx):
+        if k < 0:
+            self.open_record(self.ws.editor_desk)
+        elif k >= len(me.bank.sfx):
             me.select_sfx(len(me.bank.sfx) - me.sfx_idx)
         else:
             me.sfx_idx = k
@@ -892,12 +896,22 @@ class SoundPane(clip_record.RecordHost):
         """Two octaves from `low`, a row a semitone (the sharps shaded, each C
         ruled and named), a column a step: its note as a capped bar in its
         wave's ink, the selected step's column on the value plate and its note
-        named over it; each step's wave under it; the volume ladder."""
+        named over it; each step's wave under it; the volume ladder. A clip
+        (SPEC.md 8.4) has no notes: its waveform across the graph."""
         me = self.mu.musicedit
         if me is None:
             return
         th = self.ws.theme_colors
         u = self._u
+        s = me.cur_sfx()
+        if s is not None and getattr(s, "clip", None) is not None:
+            if s.pcm is not None:
+                n = clip_record.BARS
+                if self._wave[0] is not s.pcm:
+                    self._wave = (s.pcm, clip_record.waveform(s.pcm, n))
+                clip_record.draw_bars(cv, x + 8 * u, y + 8 * u, w - 16 * u, h - 16 * u,
+                                      self._wave[1], n, th["value"], th["border"], 3 * u)
+            return
         self._lw = 24 * max(u, getattr(cv, "font_scale", 1))
         g = geometry(x, y, w, h, u, self._lw)
         s = me.cur_sfx()
@@ -1067,7 +1081,7 @@ class SoundPane(clip_record.RecordHost):
 
     def open_menu(self, desk):
         """Where no Sounds list shows (800 x 480): the bank as a menu from
-        the pane's title."""
+        the pane's title, Record last where there is a microphone."""
         me = self.editor()
         if me is None or desk.header_rect("music") is None:
             return
@@ -1075,6 +1089,8 @@ class SoundPane(clip_record.RecordHost):
         n = len(me.bank.sfx)
         rows = [dict(k=str(k), label=editor_sound.row_label(me, k), icon="music") for k in range(n)]
         rows.append(dict(k=str(n), label="New sound", icon="new"))
+        if clip_record.can_record():
+            rows.append(dict(k="-1", label="Record a sound", icon="pulse"))
         self.run("menu_open", (rows, "%d 0 %d 0" % (8 * u, 220 * u), 220 * u))
 
     def keys(self, desk, i, ev):
