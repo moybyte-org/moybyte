@@ -140,7 +140,11 @@ class _RunnerPump(PcmPump):
             return
         if self.played >= 0:
             lead = self._media if _media_open() else self._target
-            n = lead - (self.sent + self.n - self.played)
+            # a sink plays no more than it was sent: a count past that (the
+            # worker's, moved on through a wait the sink ran dry in) tops up
+            # one depth, which the decoder's ring holds
+            played = self.played if self.played < self.sent else self.sent
+            n = lead - (self.sent + self.n - played)
             if n > self._cap:
                 n = self._cap
         else:

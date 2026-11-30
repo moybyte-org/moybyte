@@ -291,12 +291,29 @@ let keep = null, sitePartial = false;
 let running = false, inbox = [];
 // The audio sink (page_core.html, THE SINK): null before the page names it,
 // "page", or the worklet's port; `played` its count of samples played, -1
-// with no sink, which the console's pull tops its depth up from.
-let sink = null, sinkStats = null, played = -1, sinkRate = 0;
+// with no sink, and `heardAt` when that count arrived.
+let sink = null, sinkStats = null, played = -1, sinkRate = 0, heardAt = 0;
+// What the console's pull tops its depth up from: the count as of now, the
+// last one heard moved on at the sink's rate for the time since it arrived.
+// A count is late whenever the thread that sends it (the audio thread's
+// port, the page's frame) is held up, and the sink plays on meanwhile: read
+// as it was, it says the sink still holds what it has played, the pull
+// renders nothing, and a count late by the depth empties it. Moved on from
+// when it ARRIVED, it is never ahead of a sink that plays. A sink that
+// stops (a suspended context, a hidden page's frames) is taken to play on
+// for SINK_AGE_MAX_MS at most, which the worklet's ring (1<<16 samples)
+// holds on top of the depth.
+const SINK_AGE_MAX_MS = 250;
+function playedNow() {
+    if (played < 0 || !sinkRate || !heardAt) return played;
+    const age = Math.min(performance.now() - heardAt, SINK_AGE_MAX_MS);
+    return played + Math.floor(age * sinkRate / 1000);
+}
 function sinkSet(port, rate) {
     sink = port || "page";
     sinkRate = +rate || 0;
     played = 0;
+    heardAt = 0;
     if (port) port.onmessage = (e) => { sinkHeard(e.data); };
 }
 function sinkHeard(s) {
@@ -305,6 +322,7 @@ function sinkHeard(s) {
     waitFrom.heard = now;
     sinkStats = s;
     played = s.played;
+    heardAt = now;
 }
 // The loop's longest waits since the stream that plays began (its `fresh`
 // chunk), for `__moyState().loop`, each in ms with the sink's play time in s
@@ -313,10 +331,19 @@ function sinkHeard(s) {
 // triggers lands in it), `gc` the loop's own collect, `sweep` the store's
 // sweep (syncPump), `ship` between two chunks sent to the sink, `heard`
 // between two of the sink's counts arriving.
-// Set against the sink's `lull` they say which side a stall was on.
+// Set against the sink's `lull` they say which side a stall was on. And the
+// HOLDS: every `frame` or `heard` wait of HOLD_MS or more, half the media
+// depth (web_boot._AUDIO_MEDIA_TARGET), counted (`holds`) and summed in ms
+// (`held`): this thread, or the one that sends the sink's count, held up
+// long enough to empty most of the sink, which no pull can make up for.
 let LOOP = null;
 const waitFrom = { frame: 0, ship: 0, heard: 0 };
+const HOLD_MS = 125;
 function longest(k, ms) {
+    if (ms >= HOLD_MS && (k === "frame" || k === "heard")) {
+        LOOP.holds++;
+        LOOP.held += Math.round(ms);
+    }
     if (ms <= LOOP[k]) return;
     LOOP[k] = Math.round(ms);
     LOOP[k + "At"] = sinkRate ? Math.round(Math.max(0, played) * 1000 / sinkRate) / 1000 : 0;
@@ -338,7 +365,8 @@ function shipPCM() {
     new Uint8Array(b.buffer).set(heap.subarray(pa, pa + 2 * n));
     const c = { p: b, at: at, fresh: fresh }, now = performance.now();
     if (fresh) LOOP = { frame: 0, frameAt: 0, step: 0, stepAt: 0, gc: 0, gcAt: 0,
-                          sweep: 0, sweepAt: 0, ship: 0, shipAt: 0, heard: 0, heardAt: 0 };
+                          sweep: 0, sweepAt: 0, ship: 0, shipAt: 0, heard: 0, heardAt: 0,
+                          holds: 0, held: 0 };
     else if (LOOP) longest("ship", now - waitFrom.ship);
     waitFrom.ship = now;
     if (sink === "page") self.postMessage(Object.assign({ t: "pcm" }, c), [b.buffer]);
@@ -3482,7 +3510,7 @@ function loop() {
         }
         liveIn();
         const _t0 = performance.now();
-        let s = step(dt, played);
+        let s = step(dt, playedNow());
         const _d = performance.now() - _t0;
         // WORKER-SIDE PERF: the page's `recv` fps says the worker is behind but
         // not WHY. Track step cost + the worst offender's payload so the HUD
