@@ -1097,8 +1097,8 @@
     "status_vmstop": [4, 5]
   },
   "tdeck_320x240_fs1_tasks": {
-    "note_banner": [6, 11],
-    "rec_indicator": [3, 8],
+    "note_banner": [11, 14],
+    "rec_indicator": [8, 11],
     "tasks_crashed_service": [9, 24],
     "tasks_empty": [8, 15],
     "tasks_notes": [10, 16],

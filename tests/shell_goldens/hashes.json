@@ -85,20 +85,20 @@
     "music_noaudio": "ac720f9c5060d375515107417eb04d44dbad592fa0f7ffea6cd016d8c3bcc77b"
   },
   "guition_480x320_fs1_tasks": {
-    "note_banner": "abe53b65142126ec91e5720ae21a1887f2d6c9e239af0f759720dd4aa18b01a8",
-    "rec_indicator": "71763bcfb9bf768a17f58d66bd4212379f3aeda25c9d500edc875372fabfd61f",
+    "note_banner": "697c2e3fb1b1ac3fdbc2ac89c5ca9b462b2a21806c5021ae43ad3dd1dee6acad",
+    "rec_indicator": "af21abc28e6295bb6464304c90eff23c88f3e2cc8680b19083b0b947066cfc8c",
     "tasks_crashed_service": "46f73f6d3d73f2a87421f9f6dac7138ab9e4ed23691b92f7b009d0572053949e",
     "tasks_empty": "9135a481de705617e8d69be3006b18308c111c97684308689c1bf6513fcd753e",
     "tasks_notes": "09cdb392c27fb3b8807b2ed89096b7460987c6269882fbba1d4d6e7999ef5720",
     "tasks_two_games": "80895838790b372a4736c6b48e9ee3b3f46657190de8d873fcb9479e71493294"
   },
   "guition_p4_1280x800_tasks": {
-    "note_banner": "f6d484f2ad7a8715ef7a54c2d7a3b6d837009f41e49f77209fbe2b91caaaad06",
-    "rec_indicator": "f95db190ed7d9c4c3f56274bae64dbd89b0a47d2dcb3c7885dba52e1fe2b8355",
-    "tasks_crashed_service": "7b11a22ed569366a156436ef7a2f38a1b9e6208f42f6c0711b8dc9dc7a88f2ca",
+    "note_banner": "8acd9ff3fd8ce3061055f84e91fe10ef5eec7d1bd475615a97d46f1ef3e3a97f",
+    "rec_indicator": "673be0190f8deaa55b2ec1e6c849105e6a69eb52100c402d47020fc36f5bce31",
+    "tasks_crashed_service": "069a437484b5366f5a0008e0ca39dc80e0d0b7ff0d825e45ae10eee3d5dda593",
     "tasks_empty": "c9bf3023cf0022256810f2a35a5055170e3e2e3b5cf018b0509cae6ab2475dae",
-    "tasks_notes": "a641c09362ef02bb91f61cb910b2978b4f9981cc750133c7ad3672184ceee496",
-    "tasks_two_games": "1eb013251d5dce8d3f7050a4a9ec999ddffc00e1d592cc0ffb0df08d7f9da564"
+    "tasks_notes": "f86d6ddfc605ef74b4e50d1ec964e590c6e20418348d04903c8cd7dc936e6b06",
+    "tasks_two_games": "8deb56e44267c7bf82396a0991945bee57ae707c1647e101822c57fdf0c108ab"
   },
   "guition_p4_1280x800_windowed": {
     "about": "3ac2d1501b1e01d0c08364d2d80a051ee0bf2d6711e9037decdb4df4fcd81795",
@@ -493,8 +493,8 @@
     "popover_wifi": "55f82950ad856f3798081e3a27d75ceb6be32c84513a5f592e5cbac51ba4b490"
   },
   "p4_1024x600_cs2_fs1_procs": {
-    "desk_close_refusal": "9bb4e5e87d8c78e9401dd1bd943277c50310987aedf3dc393767f70fbe4189ad",
-    "desk_two_games": "e00b473b65fc2dd83bffc7b0137f983837c9c7051cccc13c1c2a6227aed8add7"
+    "desk_close_refusal": "f33968058b51a94693c7460e0412f936aacdd18ca38ccf799e2b2c4cca5bdd62",
+    "desk_two_games": "a267458af645d93a1cc5f117ca175e6583defda4e3ab405bfe6cdf937ba75e36"
   },
   "p4_1024x600_cs2_fs1_status": {
     "status_desk_bar": "a6de799644bea7d3795dab9fff693784b3b549ec10d8208d4ee0c06dd97a619b",
@@ -502,12 +502,12 @@
     "status_desk_panel": "df0cbbf71995d1ee02fd1f309dcf96e779d49c9f5bd5b5789cd2e63a2a29c8cd"
   },
   "p4_1024x600_cs2_fs1_tasks": {
-    "note_banner": "47c8307d3831e82993ecf172d72da7264cf17b675a41f6280f6649fa372c4969",
-    "rec_indicator": "bbe7e628a250464a43927afbbc64b00c36091d27ce4b6cb2242e3d02453e4bba",
-    "tasks_crashed_service": "cd2a4898f0442d96aaf164c10994a31f79ba64e2b1662069d8389a25f0c957f9",
+    "note_banner": "c0c85e9f93b32027d50fd09f0c1f24b5516030b6eac4f5af93c9cd85012e7008",
+    "rec_indicator": "e268d7618580c49e65eff48f27a44c07b10cf151570cd2034c225ff1a0670c37",
+    "tasks_crashed_service": "5c7735019e539b702211e3c5aa182fb1efa5178a84650950a7c8cf5b9ed1cd7d",
     "tasks_empty": "1b3a24e092758b6b4304d41dd2843df2f364eaeb6f319aca6b7dbeb4c0631d84",
-    "tasks_notes": "f13f2b2351c05a7d6f18944522faae9a2c91f98aad98576ede044bf20c322820",
-    "tasks_two_games": "87bce8e38785a49b1c72bf14d88b902cd9f480f9b5218662f650eef6f3922fe8"
+    "tasks_notes": "c7f3bed61848de5c9ef9afe2aefa3bb8260b88ae93bdc9532693e5fbf4bdf8da",
+    "tasks_two_games": "c9a18550c6f64fc8f6ae246ebd8f1e41fd259aa59f557b023d7716f512e25eb5"
   },
   "p4_1024x600_cs2_fs1_twobars": {
     "about": "64793de83ca43311fd3e3c65855d99ea37b037f349b126b1180079547054e428",
@@ -1097,8 +1097,8 @@
     "status_vmstop": "c71187b24cebc9f52c45822c57a1e82e1dd7945604cc76d1391d9f967477480c"
   },
   "tdeck_320x240_fs1_tasks": {
-    "note_banner": "10606f0dda83bc1a383c82c9c05752c4e09864ad064756b21f6d74f1a9cd8e63",
-    "rec_indicator": "30b75d6cb8f1ab8234e03d3a2090da2c2eebe18f08770825b9a73d5c680e269b",
+    "note_banner": "3159283eec9475589f6af692fc16cbb1f386a3bdf60aefbf93c8399cd4517273",
+    "rec_indicator": "bfa81c52838ae132d4c19b9f5d98c908ef7127607911ca967af2fd9a3008997c",
     "tasks_crashed_service": "24ff54a1c0f057f1bba306bfcbebc2cdec3c6c4c8249aba971f940c10c500c0f",
     "tasks_empty": "8d810363be0c45b63314ffa87e0303c619a6ef0187802376c0f68ccb0a0d3e8a",
     "tasks_notes": "5e69dff0ca7d8be889639d17a9d6c249794df61a918f59e6279f25411495d219",
