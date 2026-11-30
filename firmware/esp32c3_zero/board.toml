@@ -219,7 +219,7 @@ why = "MicroPython's UART REPL, the recovery path when USB has wedged"
 name = "strap"
 class = "never"
 pins = [2, 8, 9]
-why = "strapping: 9 is BOOT, 8 the Super Mini's LED and ROM log gate, 2 must idle high"
+why = "strapping: 9 is BOOT and 8 the Super Mini's LED and ROM log gate, both Button Mode's (device/zero_button.py); 2 must idle high"
 
 [[hardware.resource]]
 name = "usb"

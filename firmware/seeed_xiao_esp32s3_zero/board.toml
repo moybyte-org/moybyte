@@ -474,7 +474,7 @@ why = "D6/D7: MicroPython's REPL, the recovery path"
 name = "strap"
 class = "never"
 pins = [0, 3, 45, 46]
-why = "strapping: boot mode, VDD_SPI, and 3 (D2) the JTAG source"
+why = "strapping: boot mode (0, BOOT, Button Mode's button: device/zero_button.py), VDD_SPI, and 3 (D2) the JTAG source"
 
 [[hardware.resource]]
 name = "usb"

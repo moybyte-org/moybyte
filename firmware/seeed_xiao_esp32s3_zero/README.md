@@ -539,6 +539,17 @@ webhost in its poll, so an open page is one connection to this board.
 - What a match costs this board (internal RAM, the largest block, the
   round trip with power save and without) is on #256.
 
+## Button Mode (`device/zero_button.py`)
+
+Three taps of `BOOT` (GPIO0) within 1.5 s turn the board into a one-button
+wireless controller, as on the C3 Zero: the store host stops, which ends the
+page's socket and drops the pin leases it held, and the radio speaks the
+console link's port 42 (the module's header has the frames), the user LED
+(GPIO21) showing what the host asks. GPIO21 is on the pin allowlist below,
+so a service that leased it holds a pin Button Mode drives; Button Mode runs
+until a 5 s hold of `BOOT` or `RST`, and its end is a reset, which returns
+every lease.
+
 ## Pins (`native/moy_net/moy_gpio.c`, #9)
 
 The other half of "the browser is the console, this board is what a browser is
