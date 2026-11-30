@@ -32,7 +32,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -41,6 +40,8 @@ import urllib.request
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from net_ports import free_port  # noqa: F401 -- each suite's serve.py port
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "firmware" / "web_runner"
@@ -182,19 +183,6 @@ def warm_host_library():
     from runtime import host_native
     host_native.build()
     _WARM[0] = True
-
-
-def free_port():
-    """A port nothing is listening on, for the serve.py each suite starts.
-
-    Racy by nature (the socket is closed before the server binds it), which is
-    why it asks the kernel for an ephemeral one rather than picking a constant:
-    two suites running under xdist must not collide on a fixed port."""
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 class Host:
