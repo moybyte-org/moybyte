@@ -38,6 +38,7 @@
 #if defined(USB_ON_BOARD) && defined(MOY_API_USB)
 
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
@@ -84,6 +85,7 @@ typedef struct {
 } host_t;
 
 static host_t *H;
+static const char *TAG = "moy_usb";
 
 static dev_t *by_addr(uint8_t addr) {
     for (int i = 0; i < MOY_USB_DEVS; i++) {
@@ -330,6 +332,8 @@ static void hid_up(dev_t *d, hidif_t *f, uint8_t *buf) {
     if (has & MOY_HIDREP_HAS_KEYS) {
         ctl_sync(d, 0x21, 0x0a, 0, f->num, NULL, 0);        // SET_IDLE: on change only
     }
+    ESP_LOGI(TAG, "dev %d if %d sub %d proto %d map %d: reads %d, ep %02x", d->addr, f->num,
+             f->sub, f->proto, f->map_len, has, f->ep);
     if (f->ep != 0 && f->mps != 0) {
         submit_in(d, &f->in, f->ep, f->mps, hid_in_cb, f);
     }
@@ -347,6 +351,7 @@ static void take(uint8_t addr) {
     }
     memset(d, 0, sizeof(*d));
     if (usb_host_device_open(H->client, addr, &d->h) != ESP_OK) {
+        ESP_LOGW(TAG, "dev %d: open failed", addr);
         return;
     }
     d->used = 1;
@@ -362,13 +367,17 @@ static void take(uint8_t addr) {
         info.vid = dd->idVendor;
         info.pid = dd->idProduct;
     }
+    int speed = -1;
     if (usb_host_device_info(d->h, &di) == ESP_OK) {
         name_of(di.str_desc_product, info.name);
+        speed = di.speed;
     }
     if (usb_host_get_active_config_descriptor(d->h, &cd) == ESP_OK) {
         info.kind = walk(d, cd, &info);
     }
     info.cls = d->cls;
+    ESP_LOGI(TAG, "dev %d %04x:%04x speed %d (0 low, 1 full) class %d, %d HID interfaces", addr,
+             info.vid, info.pid, speed, info.cls, d->nhid);
     for (int i = 0; i < d->nif; i++) {
         usb_host_interface_claim(H->client, d->h, d->ifs[i], 0);
     }
@@ -450,6 +459,7 @@ static void reap(void) {
 static void client_cb(const usb_host_client_event_msg_t *m, void *arg) {
     (void)arg;
     if (m->event == USB_HOST_CLIENT_EVENT_NEW_DEV) {
+        ESP_LOGI(TAG, "new device at %d", m->new_dev.address);
         if (H->npending < MOY_USB_DEVS) {
             H->pending[H->npending++] = m->new_dev.address;
         }
@@ -490,23 +500,33 @@ static void client_task(void *arg) {
     vTaskDelete(NULL);
 }
 
+// The stop's order: the root port powered down first, while every layer of
+// the library is up to take the disconnection its interrupt raises (an
+// uninstall with the port still live took that interrupt after the hub
+// driver was gone: a load fault in root_port_callback), its events handled,
+// then every device freed and the library uninstalled.
 static void daemon_task(void *arg) {
     (void)arg;
-    int freeing = 0;
+    int step = 0;
+    TickType_t since = 0;
     for (;;) {
         uint32_t flags = 0;
-        usb_host_lib_handle_events(pdMS_TO_TICKS(50), &flags);
-        if (H->stopping && H->client_gone) {
-            if (!freeing) {
-                freeing = 1;
-                if (usb_host_device_free_all() == ESP_OK) {
-                    break;
-                }
-            } else if (flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE) {
+        usb_host_lib_handle_events(pdMS_TO_TICKS(20), &flags);
+        if (!(H->stopping && H->client_gone)) {
+            if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
+                usb_host_device_free_all();
+            }
+        } else if (step == 0) {
+            usb_host_lib_set_root_port_power(false);
+            since = xTaskGetTickCount();
+            step = 1;
+        } else if (step == 1 && xTaskGetTickCount() - since > pdMS_TO_TICKS(200)) {
+            if (usb_host_device_free_all() == ESP_OK) {
                 break;
             }
-        } else if (flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
-            usb_host_device_free_all();
+            step = 2;
+        } else if (step == 2 && (flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE)) {
+            break;
         }
     }
     usb_host_uninstall();
@@ -616,6 +636,14 @@ static int op_send(uint8_t addr, const uint8_t *data, size_t n) {
 }
 
 static const moy_usb_ops_t s_ops = {op_start, op_stop, op_line, op_send};
+
+void moy_usb_trace(int level) {
+    static const char *const tags[] = {"HUB", "USBH", "ENUM", "HCD DWC", "USB HOST", "EXT_PORT",
+                                       "EXT_HUB", "usb_phy", "moy_usb"};
+    for (size_t i = 0; i < sizeof(tags) / sizeof(tags[0]); i++) {
+        esp_log_level_set(tags[i], (esp_log_level_t)level);
+    }
+}
 
 const moy_usb_ops_t *moy_usb_board_ops(void) {
     return &s_ops;

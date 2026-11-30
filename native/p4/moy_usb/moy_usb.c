@@ -44,6 +44,7 @@ typedef struct {
     } hid[MOY_USB_HIDS];
     uint32_t src;
     volatile uint32_t mice;
+    uint32_t stats[MOY_USB_STATS];
 } console_t;
 static console_t *C;
 static int s_console;                   // the console's input is wanted
@@ -52,6 +53,10 @@ static const moy_usb_ops_t *sim_ops(void);
 
 __attribute__((weak)) const moy_usb_ops_t *moy_usb_board_ops(void) {
     return NULL;
+}
+
+__attribute__((weak)) void moy_usb_trace(int level) {
+    (void)level;
 }
 
 static const moy_usb_ops_t *ops(void) {
@@ -453,6 +458,10 @@ uint32_t moy_usb_hidin_mice(void) {
     return C != NULL ? C->mice : 0;
 }
 
+uint32_t moy_usb_hidin_stat(int which) {
+    return C != NULL && which >= 0 && which < MOY_USB_STATS ? C->stats[which] : 0;
+}
+
 static int hid_at(uint8_t addr, uint8_t iface) {
     for (int i = 0; i < MOY_USB_HIDS; i++) {
         if (C->hid[i].addr == addr && C->hid[i].iface == iface) {
@@ -503,6 +512,7 @@ uint8_t moy_usb_on_hid(uint8_t addr, uint8_t iface, uint8_t kind, const uint8_t 
     C->hid[i].addr = addr;
     C->hid[i].iface = iface;
     C->hid[i].has = m->has;
+    C->stats[6]++;
     count_mice();
     return m->has;
 }
@@ -513,6 +523,13 @@ void moy_usb_on_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n) 
         moy_hidrep_in_t in;
         if (moy_hidrep_decode(&C->hid[i].map, d, n, &in)) {
             moy_hidin_apply(&C->in, tag_of(addr, iface), &in);
+            uint32_t *st = C->stats;
+            st[0] += (in.has & MOY_HIDREP_HAS_KEYS) != 0;
+            st[1] += (in.has & MOY_HIDREP_HAS_MOUSE) != 0;
+            st[2] += (in.has & MOY_HIDREP_HAS_CONSUMER) != 0;
+            st[3] |= in.buttons;
+            st[4] += (uint32_t)(in.wheel < 0 ? -in.wheel : in.wheel);
+            st[5] += in.nkeys;
         }
     }
     moy_usb_on_in(addr, d, n);
@@ -727,6 +744,7 @@ void moy_usb_reset(void) {
     s_console = 0;
     if (C != NULL) {
         memset(C->hid, 0, sizeof(C->hid));
+        memset(C->stats, 0, sizeof(C->stats));
         C->mice = 0;
         moy_hidin_init(&C->in);
         C->src = 0;

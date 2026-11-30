@@ -407,3 +407,12 @@ def test_the_boot_starts_the_console_input_where_the_image_has_a_usb_host(monkey
     finally:
         N.console(False)
         usb_sim.remove()
+
+
+def test_the_console_counts_what_it_took(con):
+    _plug(2, (0, MOUSE_KIND, MOUSE))
+    _plug(1, (0, KBD, KEYBOARD))
+    N.sim_hid_in(2, 0, bytes((0x02, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00)))
+    N.sim_hid_in(1, 0, b"\x00\x00\x04\x05\x00\x00\x00\x00")
+    keys, ptr, cons, buttons, wheel, held, mapped = N.stats()
+    assert (keys, ptr, buttons, wheel, held) == (1, 1, 0x02, 2, 2) and mapped >= 2

@@ -49,6 +49,7 @@ _SIGS = (
     ("moy_usb_console", [_I], _I),
     ("moy_usb_console_on", [], _I),
     ("moy_usb_hidin_mice", [], _U32),
+    ("moy_usb_hidin_stat", [_I], _U32),
     ("moy_usb_hidin_source", [], _U32),
     ("moy_usb_hidin", [], _P),
     ("moy_usb_yield", [], _I),
@@ -123,11 +124,19 @@ def mice():
     return _lib().moy_usb_hidin_mice()
 
 
+def stats():
+    return tuple(_lib().moy_usb_hidin_stat(i) for i in range(7))
+
+
 # -- the host's alone: what the kernel's frame does with the console's input
 # on a board (native/moy_input/modmoy_input.c's loop stage) --
 
 def hidin_source():
     return _lib().moy_usb_hidin_source()
+
+
+def trace(level):
+    """ESP-IDF's USB host log level: the host has none."""
 
 
 def port_yield():

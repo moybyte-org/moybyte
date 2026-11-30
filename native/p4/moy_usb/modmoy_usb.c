@@ -5,6 +5,7 @@
 //
 //   open(owner) close(owner) sweep(owner) owner() present() source() count()
 //   console(on) -> 0 | -errno  console_on() mice()
+//   port_yield() -> 0 | -errno  port_resume()  trace(level)  stats() -> (7 counts)
 //   device(i) -> (addr, cls, kind, iface_class, vid, pid, name) | None
 //   report(owner, addr, buf) -> n  serial(owner, addr, baud)
 //   write(owner, addr, buf)  read(owner, addr, buf) -> n
@@ -43,6 +44,28 @@ NONE(count, mp_obj_new_int_from_uint(moy_usb_count()))
 ONE(console, rc(moy_usb_console(mp_obj_is_true(a))))
 NONE(console_on, mp_obj_new_bool(moy_usb_console_on()))
 NONE(mice, mp_obj_new_int_from_uint(moy_usb_hidin_mice()))
+NONE(port_yield, rc(moy_usb_yield()))
+
+static mp_obj_t usb_stats(void) {
+    mp_obj_t t[MOY_USB_STATS];
+    for (int i = 0; i < MOY_USB_STATS; i++) {
+        t[i] = mp_obj_new_int_from_uint(moy_usb_hidin_stat(i));
+    }
+    return mp_obj_new_tuple(MOY_USB_STATS, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(usb_stats_obj, usb_stats);
+
+static mp_obj_t usb_port_resume(void) {
+    moy_usb_resume();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(usb_port_resume_obj, usb_port_resume);
+
+static mp_obj_t usb_trace(mp_obj_t level) {
+    moy_usb_trace((int)mp_obj_get_int(level));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(usb_trace_obj, usb_trace);
 
 static mp_obj_t usb_device(mp_obj_t i) {
     moy_usb_dev_t d;
@@ -158,6 +181,10 @@ static const mp_rom_map_elem_t usb_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_console), MP_ROM_PTR(&usb_console_obj) },
     { MP_ROM_QSTR(MP_QSTR_console_on), MP_ROM_PTR(&usb_console_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_mice), MP_ROM_PTR(&usb_mice_obj) },
+    { MP_ROM_QSTR(MP_QSTR_port_yield), MP_ROM_PTR(&usb_port_yield_obj) },
+    { MP_ROM_QSTR(MP_QSTR_port_resume), MP_ROM_PTR(&usb_port_resume_obj) },
+    { MP_ROM_QSTR(MP_QSTR_trace), MP_ROM_PTR(&usb_trace_obj) },
+    { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&usb_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_device), MP_ROM_PTR(&usb_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_report), MP_ROM_PTR(&usb_report_obj) },
     { MP_ROM_QSTR(MP_QSTR_serial), MP_ROM_PTR(&usb_serial_obj) },

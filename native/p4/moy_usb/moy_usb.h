@@ -135,6 +135,12 @@ int moy_usb_console_on(void);
 moy_hidin_t *moy_usb_hidin(void);
 uint32_t moy_usb_hidin_source(void);
 uint32_t moy_usb_hidin_mice(void);
+// What the console's input has taken since its start: 0 key reports, 1
+// pointer reports, 2 consumer reports, 3 the pointer buttons seen (a mask),
+// 4 wheel notches either way, 5 keys held across key reports, 6 streams
+// mapped (a replug maps again).
+#define MOY_USB_STATS 7
+uint32_t moy_usb_hidin_stat(int which);
 // The drive's turn at the port: -EBUSY while a process holds the API, else
 // the host stopped (0); and the host back when the drive is done.
 int moy_usb_yield(void);
@@ -164,6 +170,11 @@ void moy_usb_sim_hid_in(uint8_t addr, uint8_t iface, const uint8_t *d, size_t n)
 // What the console sent a stand-in device, its length; its line's baud.
 int moy_usb_sim_out(uint8_t addr, uint8_t *out, size_t cap, uint32_t *baud);
 void moy_usb_reset(void);
+
+// ESP-IDF's USB host log (its HUB, USBH, ENUM, HCD, EXT_HUB and EXT_PORT
+// tags, and the class drivers' own "moy_usb") at `level`, an esp_log level:
+// the bench's eye on an enumeration.
+void moy_usb_trace(int level);
 
 // The host port's stack is up (moy_usb_host.c).
 int moy_usb_host_up(void);
