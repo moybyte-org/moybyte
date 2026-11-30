@@ -1,7 +1,8 @@
 # Map (grep -n a name to jump there):
 #   MusicLayout        the Music tab's content rect
 #   MusicEditorUI      the music editor's UI: hosts the handheld page, the keys, the preview
-#   MusicEditorUI.draw_row  a row of the steps table: its number, its step or slot, its meter
+#   MusicEditorUI.draw_row  a row of the slots table: its number and its slot's sound
+#   MusicEditorUI.draw_roll the Sound view's note grid (note_grid.NoteGrid) in the page's canvas
 #   MusicEditorUI.act  a verb of the page on the core
 #   SoundPane          the desk Editor's Sound pane: hosts its page, its header tools and keys
 #   SoundPane.draw_graph  the pitch graph, each step's wave and the volume ladder
@@ -21,7 +22,7 @@ active editor). Ctrl+Z/Ctrl+Y walk the editor's undo (`_music_input`)."""
 from array import array
 
 from editors_music import MusicEditor
-from audio import MusicTrack, SFX
+from audio import MusicTrack, SFX, note_to_freq
 import ui_draw as _ui_draw
 import ui_font as _ui_font
 import layout_base as _layout_base
@@ -30,24 +31,9 @@ import uitree_editor
 import editor_music      # declared at import, never inside another page's handler
 import editor_sound
 from editor_sound import PAGE, SPAN, LEVELS
+from note_grid import NoteGrid, note_name
 
-NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-WAVES = ("SQR", "TRI", "SAW", "NOI", "PLS", "ORG", "TLT", "PHA")
-ROW = 17                         # a step's row (the table's row=)
-# A step's volume: seven bars, the lit ones first (`fill_rects(_METER, n)`).
-_METER = array("h", [v for k in range(7) for v in (k * 9, 0, 7, ROW - 10, 0)])
 _NUMS = tuple("%02d" % i for i in range(1, 257))
-_DIGITS = tuple(str(i) for i in range(16))
-_NOTE_NAMES = {}
-
-
-def note_name(pitch):
-    if pitch is None or pitch < 0:
-        return "--"
-    n = _NOTE_NAMES.get(pitch)
-    if n is None:
-        n = _NOTE_NAMES[pitch] = NOTE_NAMES[pitch % 12] + str(pitch // 12)
-    return n
 
 
 def sound_name(bank, n):
@@ -113,6 +99,7 @@ class MusicEditorUI:
         self._shown = None            # what `_sync` wrote last
         self._rows = ([], None)       # (the rows, what they were made from)
         self._sound = None            # the desk's Sound pane, made at its first use
+        self.grid = NoteGrid(self.hear_note)   # the Sound view's note grid
         sc = ws.sys_canvas
         self.layout = MusicLayout(sc.w, sc.h, getattr(sc, "font_scale", 1))
 
@@ -179,30 +166,23 @@ class MusicEditorUI:
         call this (pre-existing asymmetry, preserved as-is)."""
         self.musicedit = None
         self.music_preview = None
+        self.grid.reset()
         if self._sound is not None:
             self._sound.reset()
 
     # -- the page's state ------------------------------------------------------------
 
-    def _steps(self, me, song):
-        """The table's rows, made again only where a step (a slot) changed:
-        each its index, its note, wave and volume (a slot: its word) and
-        its meter's lit bars."""
-        src = me.cur_track().pattern if song else me.cur_sfx().steps
+    def _slots(self, me):
+        """The slots table's rows, made again only where a slot changed:
+        each its index and its sound's word."""
+        src = me.cur_track().pattern
         rows, made = self._rows
-        key = (song, id(me.bank), [list(v) if isinstance(v, list) else v for v in src],
-               [getattr(x, "name", None) for x in me.bank.sfx] if song else None)
+        key = (id(me.bank), [list(v) if isinstance(v, list) else v for v in src],
+               [getattr(x, "name", None) for x in me.bank.sfx])
         if key == made:
             return rows
-        rows = []
-        for i in range(len(src)):
-            v = src[i]
-            if song:
-                rows.append(dict(k=str(i), a=_slot_word(me.bank, v), b="", c="", lit=0))
-            else:
-                rows.append(dict(k=str(i), a=note_name(v[0]) if v[0] >= 0 else "..",
-                                 b=WAVES[v[1] & 7], c=_DIGITS[v[2] & 15],
-                                 lit=max(0, min(7, v[2]))))
+        rows = [dict(k=str(i), a=_slot_word(me.bank, src[i]), b="", c="", lit=0)
+                for i in range(len(src))]
         self._rows = (rows, key)
         return rows
 
@@ -211,20 +191,69 @@ class MusicEditorUI:
         it moved."""
         me = self.musicedit
         if me is None:
-            vals = (True, False, "", 1, False, False, "", [], "", 0)
+            vals = (True, False, "", 1, False, False, "", [], "", 0, "", False, False, False)
         else:
             song = me.view == me.SONG_VIEW
             obj = me.cur_track() if song else me.cur_sfx()
             n = me.slot_count() if song else me.step_count()
             name = "Song %d" % me.track_idx if song else sound_name(me.bank, me.sfx_idx)
-            cur = me.slot if song else me.step
+            paged = False
+            if song:
+                count = "%d slot%s" % (n, "" if n == 1 else "s")
+                lower, higher = me.slot_ends()
+                rows, at, vol = self._slots(me), str(me.slot) if n else "", ""
+            else:
+                st = me.cur_step()
+                p = st[0] if st is not None else -1
+                lower, higher = p > 0, 0 <= p < me.PITCH_MAX
+                cols = self._roll_cols(me)
+                paged = n > cols
+                if paged:
+                    first = (me.step // cols) * cols
+                    count = "%d–%d of %d" % (first + 1, min(n, first + cols), n)
+                else:
+                    count = "%s  %d step%s" % (note_name(p) if p >= 0 else "Rest", n,
+                                               "" if n == 1 else "s")
+                rows, at, vol = [], "", str(st[2]) if st is not None else ""
             vals = (False, song, name, int(obj.speed) if obj is not None else 1,
                     self.music_preview is not None, bool(obj is not None and obj.loop),
-                    "%d %s" % (n, ("slot" if song else "step") + ("" if n == 1 else "s")),
-                    self._steps(me, song), str(cur) if n else "", self._pad_w())
+                    count, rows, at, self._pad_w(), vol, lower, higher, paged)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
+
+    # -- the note grid -----------------------------------------------------------------
+
+    def _roll_cols(self, me):
+        """The note grid's steps a page, from its canvas as the last frame
+        laid it out."""
+        r = self.page.rect_of("roll") if self.page is not None else None
+        if r is None:
+            return max(1, me.step_count())
+        return NoteGrid.cols(r[2], r[3], max(1, getattr(self.ws.sys_canvas, "font_scale", 1)))
+
+    def hear_note(self, p):
+        """The note `p` sounds, a short tone on the cart's session."""
+        au = self.ws.run.audio
+        if au is not None and p >= 0:
+            au.focus()
+            au.beep(note_to_freq(p), 0.2)
+
+    def roll_pointer(self, kind, x, y):
+        """A press on the note grid's canvas, in its coordinates: the grid's."""
+        me = self.musicedit
+        if me is not None and me.view == me.SFX_VIEW and self.grid.pointer(me, kind, x, y):
+            self.ws.mark_dirty()
+
+    def draw_roll(self, cv, x, y, w, h):
+        """The Sound view's note grid in the page's canvas."""
+        me = self.musicedit
+        if me is None or me.view != me.SFX_VIEW:
+            self.grid.at = None
+            return
+        cols = self.grid.draw(cv, self.ws.theme_colors, me, x, y, w, h)
+        if cols and self._shown is not None and self._shown[13] != (me.step_count() > cols):
+            self.ws.request_frame()           # the foot's pager, from this layout, next frame
 
     def _pad_w(self):
         """The pad's width: two 61 px buttons on a 320 px tab, the widest
@@ -263,9 +292,9 @@ class MusicEditorUI:
             self._stop_music_preview()
 
     def act(self, verb):
-        """A verb of the page: "prev", "next", "hear", "loop" or a pad's
-        ("lower", "higher", "wave", "vol", "rest", "add", "dup", "del",
-        "copy", "paste", "up", "down")."""
+        """A verb of the page: "prev", "next", "hear", "loop", the roll's
+        pager's ("page-", "page+") or a pad's ("lower", "higher", "wave",
+        "vol", "rest", "add", "dup", "del", "copy", "paste", "up", "down")."""
         me = self.musicedit
         if me is None:
             return
@@ -280,6 +309,11 @@ class MusicEditorUI:
                 self._play_music_preview()
         elif verb == "loop":
             me.toggle_loop()
+        elif verb in ("page-", "page+"):
+            cols = self._roll_cols(me)
+            to = (me.step // cols + (1 if verb == "page+" else -1)) * cols
+            if 0 <= to < me.step_count():
+                me.select_cursor(to)
         elif verb in ("lower", "higher"):
             d = -1 if verb == "lower" else 1
             (me.nudge_slot if song else me.nudge_pitch)(d)
@@ -349,18 +383,22 @@ class MusicEditorUI:
     # -- input -------------------------------------------------------------------
 
     def at_top(self):
-        """The cursor on the first step or slot and no popover open: an up
-        goes on to the bar (InputRouter._bar_keys)."""
+        """The cursor on the first slot, or the roll's on its highest note,
+        and no popover open: an up goes on to the bar (InputRouter._bar_keys)."""
         me = self.musicedit
         if me is None or self.popped():
             return False
-        return (me.step if me.view == MusicEditor.SFX_VIEW else me.slot) <= 0
+        if me.view == MusicEditor.SFX_VIEW:
+            return self.grid.at_top(me)
+        return me.slot <= 0
 
     def _music_input(self):
         """The page's popover takes the keys while it is open (B closes it);
-        otherwise up/down move the step/slot cursor, left/right change the
-        value under it (pitch / SFX-id), A plays/stops the preview, B leaves
-        (#50). Called from the Music layer's handle_input."""
+        otherwise on the roll the arrows move its cursor (left and right the
+        step, up and down the note) and A puts the step's note there or takes
+        it off, on the slots up/down move the cursor, left/right change its
+        sound and A plays it or pauses; X plays or pauses, B leaves (#50).
+        Called from the Music layer's handle_input."""
         ws = self.ws
         i = ws.input
         me = self.musicedit
@@ -374,20 +412,27 @@ class MusicEditorUI:
             self.page.keys(i)
             return
         if me is not None:
+            song = me.view == MusicEditor.SONG_VIEW
             if i.steps("up"):
-                me.move_cursor(-1)
+                me.move_cursor(-1) if song else self.grid.move(me, 1)
                 changed = True
             if i.steps("down"):
-                me.move_cursor(1)
+                me.move_cursor(1) if song else self.grid.move(me, -1)
                 changed = True
-            song = me.view == MusicEditor.SONG_VIEW
             if i.steps("left"):
-                (me.nudge_slot if song else me.nudge_pitch)(-1)
+                me.nudge_slot(-1) if song else me.move_cursor(-1)
                 changed = True
             if i.steps("right"):
-                (me.nudge_slot if song else me.nudge_pitch)(1)
+                me.nudge_slot(1) if song else me.move_cursor(1)
                 changed = True
+            hear = i.pressed("x")
             if i.pressed("a"):
+                if song:
+                    hear = True
+                else:
+                    self.grid.toggle(me)
+                    changed = True
+            if hear:
                 if self.music_preview is not None:
                     self._stop_music_preview()
                 else:
@@ -417,35 +462,20 @@ class MusicEditorUI:
             ws.request_frame()
 
     def draw_row(self, cv, i, x, y, w, h):
-        """Row `i` of the steps table in its part: its number (dim but on
-        the cursor's row), a step's note, wave and volume and its meter, or
-        a slot's sound, in the mono face."""
+        """Row `i` of the slots table in its part: its number (dim but on
+        the cursor's row) and its slot's sound, in the mono face."""
         me = self.musicedit
         rows = self._rows[0]
-        if me is None or not 0 <= i < len(rows):
+        if me is None or me.view != me.SONG_VIEW or not 0 <= i < len(rows):
             return
         th = self.ws.theme_colors
-        row = rows[i]
-        song = me.view == me.SONG_VIEW
-        cur = me.slot if song else me.step
-        ink, dim = th["ink"], th["ink_dim"]
+        ink = th["ink"]
         fs = max(1, getattr(cv, "font_scale", 1))
         was = _ui_font.print_face("mono")
         lab = _ui_draw.label
         lab(cv, (x + 10 * fs, y, 20 * fs, h), _NUMS[i] if i < 256 else str(i + 1),
-            ink if i == cur else dim)
-        if song:
-            lab(cv, (x + 34 * fs, y, max(0, w - 34 * fs), h), row["a"], ink)
-        else:
-            lab(cv, (x + 34 * fs, y, 30 * fs, h), row["a"], ink)
-            lab(cv, (x + 66 * fs, y, 30 * fs, h), row["b"], dim)
-            lab(cv, (x + 98 * fs, y, 12 * fs, h), row["c"], ink)
-            lit = row["lit"]
-            mx, my = x + 112 * fs, y + (h - (ROW - 10) * fs) // 2
-            if lit < 7:
-                cv.fill_rects(_METER, -1, mx, my, th["surface_alt"])
-            if lit:
-                cv.fill_rects(_METER, lit, mx, my, th["value"])
+            ink if i == me.slot else th["ink_dim"])
+        lab(cv, (x + 34 * fs, y, max(0, w - 34 * fs), h), rows[i]["a"], ink)
         _ui_font.print_font(was)
 
 
@@ -805,10 +835,9 @@ class SoundPane:
         if hit == "graph":
             k = (gy + gh - 1 - y) // g["semi"]
             p = self.low(me) + max(0, min(SPAN - 1, k))
-            if stp[0] != p:
-                me.set_pitch(p)
-                if stp[2] == 0:
-                    me.nudge_vol(5)
+            if stp[0] != p or stp[2] == 0:
+                me.place_note(p)
+                self.mu.hear_note(p)
         elif hit == "waves":
             if kind == "down":
                 self.set_wave(self.brush)
