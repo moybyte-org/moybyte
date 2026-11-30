@@ -3,8 +3,8 @@
 worker and the pack store (docs/web_console_online_2026-11.md §2's flow 2,
 §4, §5, §8).
 
-os.moybyte.com is GitHub Pages (owner, 2026-11-24), and this is one folder
-of the site .github/workflows/pages.yml assembles, beside the project site
+os.moybyte.com is Cloudflare Pages, and this is one folder of the site
+tools/site_local.sh assembles, beside the project site
 (site/build.py's flasher and player): /console/. My consoles and the packs
 share it, so the address the images name as their mirror
 (gen_web_blob.SITE_MIRROR) is the page's own folder and its service
@@ -16,8 +16,8 @@ flasher's too, which site/build.py copies beside it. The page wears the
 project site's look: its top bar, footer, stylesheet, scheme switch and font
 are site/build.py's (SITE_CSS, site_nav, SITE_FOOTER, scheme_script), taken
 from the tree that builds it: a restyle of the site moves My consoles too, a
-page never mixes two trees' looks, and pages.yml builds it with master's
-tools once master has them, so it wears the stable site's. It runs no
+page never mixes two trees' looks, and tools/site_local.sh builds it with
+the stable tree's tools, so it wears the stable site's. It runs no
 console and holds no carts: it hands a window on a board's origin the bytes
 of a pack, and that window's console keeps its carts on the board (§10,
 `.claude/rules/web.md`'s two modes). What a build writes into OUT/console/ (replaced):

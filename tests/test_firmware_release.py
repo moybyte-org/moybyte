@@ -401,17 +401,13 @@ def test_the_workflows_keep_the_branches_apart():
                         ("p4", "dist/p4")):
         assert "cp %s/%s out/" % (path, publish.OTA_STAMP) in wf, board
 
-    pages = open(os.path.join(ROOT, ".github", "workflows", "pages.yml"),
-                 encoding="utf-8").read()
-    # The site is two: master's tree at the root, dev's under dev/ with its own
-    # channel. Every deploy replaces the whole site, so every run builds both,
-    # whichever branch triggered it.
-    assert "branches: [master]" in pages
-    assert re.search(r"ref: master\n", pages) and re.search(r"ref: dev\n\s+path: _dev\n", pages)
-    assert "python3 site/build.py --out _site " in pages
-    assert "_dev/site/build.py --channel dev --out _site/dev" in pages
-    assert pages.index("python3 site/build.py --out _site ") < \
-        pages.index("_dev/site/build.py --channel dev"), "master's build replaces _site whole"
+    site = open(os.path.join(ROOT, "tools", "site_local.sh"), encoding="utf-8").read()
+    # The site is two: this tree at the root, dev's under dev/ with its own
+    # channel. Every deploy replaces the whole site, so every run builds both.
+    assert '"${PY}" site/build.py --out "${OUT}"' in site
+    assert '"${DEV}/site/build.py" --channel dev --out "${OUT}/dev"' in site
+    assert site.index('site/build.py --out "${OUT}"') < \
+        site.index('"${DEV}/site/build.py" --channel dev'), "the stable build replaces the folder whole"
 
 
 # -- the notes name every board, and name them in Markdown --------------------

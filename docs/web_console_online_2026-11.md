@@ -308,7 +308,7 @@ the pack of every add-on cart on the two rolling releases, the assets the
 boards install from, read by their names, not only the ones an index names:
 a C3 Zero's image (an online console's) published before
 2026-11-26, when its index began naming its add-on (ad20c1112), is named by
-none (`pages.yml`, "Assemble My consoles and the console's packs").
+none (`tools/site_local.sh` assembles My consoles and the console's packs).
 `tools/pack_store.py` is the store: `fetch` takes a release's indexes and
 add-on carts, `build` writes `console/<body digest>.pack`, keeping every
 pack of the stable release's and the beta's of the last 30 days (§12), each
