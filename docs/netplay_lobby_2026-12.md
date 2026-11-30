@@ -220,8 +220,9 @@ lockstep world restarts on both consoles or on neither.
   (`MOY_MATCH_ACT_LAUNCH`, `docs/netplay_v1.md` §3), so the solo run the
   screen opened over is not the match's world.
 - **Other moy hosts.** A cart reaches the call through `import moybyte` (Lua:
-  `moybyte.lobby`), which a host without it lacks: Brick Siege and Harpoon
-  Pop guard the import, and their MULTIPLAYER row does nothing there.
+  `moybyte.lobby`), which a host without it lacks: Brick Siege guards the
+  import, and its MULTIPLAYER row does nothing there (Harpoon Pop already
+  needs `moybyte` for its badges).
 - Brick Siege and Harpoon Pop keep their one-tank-per-player code: a run
   that starts with `players()` 2 (Same screen, or a match's launch) skips
   the title menu.
