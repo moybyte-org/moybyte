@@ -854,7 +854,6 @@ SYSTEM_KEYS = {
     "chrome_scale": (LOCAL, None),
     "pointer_large": (LOCAL, None),
     "crisp_pixels": (LOCAL, None),
-    "two_player": (LOCAL, None),
     "diag_live": (LOCAL, None),
     "diag_sd": (LOCAL, None),
     "app_guard": (LOCAL, None),

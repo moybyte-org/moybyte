@@ -48,6 +48,7 @@
     X(hmac_sha256, "(*~*~*~)i") \
     X(item_read, "(i*~)i") \
     X(item_write, "(i*~)i") \
+    X(lobby, "()i") \
     X(log, "(i*~)i") \
     X(name, "(*~)i") \
     X(nav_open_app, "(*~)i") \
@@ -468,6 +469,10 @@ static int32_t w_os_name(wasm_exec_env_t e, uint8_t *name, uint32_t name_cap) {
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {
     const os_arg_t a[1] = { OS_I(local) };
     return os_role(e, MOY_T_MOYBYTE_CLOCK, OS_HERE, a, 1, NULL, 0);
+}
+
+static int32_t w_os_lobby(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.lobby", NULL, 0);
 }
 
 #endif // MOY_WASI_OS_BODIES

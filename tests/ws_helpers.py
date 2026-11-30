@@ -200,18 +200,18 @@ def editor_row(ws):
     return [t for t, _g, _r in ws.editor_app.zone_cells(zone)]
 
 
-def open_cart(ws, title):
+def open_cart(ws, title, plan="solo"):
     """Open a seeded cart by TITLE. Games, the kid's carts and apps live in
     the home's tabs; a WALLPAPER leaves them (spec shell_ux_v1.md) but stays
     a real editable cart in the store, so fall back to opening it by
     reference (as ws.open() does). A missing title is an AssertionError,
     never a silent open of whatever the launcher had selected."""
     if select_on_home(ws, title) is not None:
-        ws.open()
+        ws.open(plan=plan)
         return
     cart = next((c for c in ws.carts.all if c["title"] == title), None)
     assert cart is not None, "seed cart not found: " + title
-    ws.open_workspace(cart)
+    ws.open_workspace(cart, plan=plan)
     ws.spine.play(ws.launcher_layer)
 
 

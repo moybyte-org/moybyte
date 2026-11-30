@@ -37,7 +37,13 @@ static int k_channel(void *ctx, int set) {
     return moy_link_channel(set);
 }
 
-static const moy_match_io_t K_IO = {k_send, k_recv, k_add_peer, NULL, k_channel, NULL, NULL};
+static bool k_last_rssi(void *ctx, int8_t *out) {
+    (void)ctx;
+    return moy_link_last_rssi(out);
+}
+
+static const moy_match_io_t K_IO = {k_send, k_recv, k_add_peer, NULL, k_channel, NULL, NULL,
+                                    k_last_rssi};
 #define K_HAS_LINK 1
 #endif
 

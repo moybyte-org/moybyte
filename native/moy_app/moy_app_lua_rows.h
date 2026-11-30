@@ -99,5 +99,6 @@ enum {
     X("key_public") \
     X("key_shared") \
     X("clock") \
+    X("lobby") \
 
 #endif // MOY_APP_LUA_ROWS_H

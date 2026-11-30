@@ -115,7 +115,16 @@ class moy_match_peer_t(_c.Structure):
         ("name", _c.c_char * 24),
         ("board", _c.c_char * 16),
         ("cart", _c.c_char * 121),
+        ("cart_id", _c.c_char * 48),
+        ("cart_version", _c.c_uint32),
+        ("lobby_id", _c.c_uint32),
+        ("cart_size", _c.c_uint32),
+        ("have", _c.c_uint8),
+        ("want", _c.c_uint8),
         ("state", _c.c_uint8),
+        ("proto", _c.c_uint8),
+        ("rssi", _c.c_int8),
+        ("has_rssi", _c.c_bool),
         ("seen", _c.c_uint32),
         ("used", _c.c_bool),
         ("hz", _c.c_uint8),
@@ -206,6 +215,10 @@ class moy_lockstep_t(_c.Structure):
         ("slew_ms", _c.c_int32),
         ("peer_mac", _c.c_uint8 * 6),
         ("bound", _c.c_bool),
+        ("local_paused", _c.c_bool),
+        ("peer_paused", _c.c_bool),
+        ("peer_heard_at", _c.c_uint32),
+        ("lobby_id", _c.c_uint32),
     ]
 
 
@@ -233,6 +246,30 @@ class moy_match_port_t(_c.Structure):
     ]
 
 
+class moy_lobby_t(_c.Structure):
+    _fields_ = [
+        ("role", _c.c_uint8),
+        ("id", _c.c_uint32),
+        ("host_mac", _c.c_uint8 * 6),
+        ("guest_mac", _c.c_uint8 * 6),
+        ("has_guest", _c.c_bool),
+        ("guest_ready", _c.c_bool),
+        ("joined", _c.c_bool),
+        ("host_saw_ready", _c.c_bool),
+        ("closed", _c.c_bool),
+        ("full", _c.c_bool),
+        ("host_ch", _c.c_uint8),
+        ("guest_hz", _c.c_uint8),
+        ("host_name", _c.c_char * 24),
+        ("guest_name", _c.c_char * 24),
+        ("cart_id", _c.c_char * 48),
+        ("cart_version", _c.c_uint32),
+        ("cart_size", _c.c_uint32),
+        ("heard_at", _c.c_uint32),
+        ("note", _c.c_char * 48),
+    ]
+
+
 class moy_match_io_t(_c.Structure):
     _fields_ = [
         ("send", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.POINTER(_c.c_uint8), _c.POINTER(_c.c_uint8), _c.c_size_t)),
@@ -242,6 +279,7 @@ class moy_match_io_t(_c.Structure):
         ("channel", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_int)),
         ("say", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_char_p)),
         ("ctx", _c.c_void_p),
+        ("last_rssi", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.POINTER(_c.c_int8))),
     ]
 
 
@@ -281,7 +319,9 @@ class moy_match_t(_c.Structure):
         ("ports", moy_match_port_t * 8),
         ("act", _c.c_uint8),
         ("act_cart", _c.c_char * 121),
+        ("act_why", _c.c_char * 48),
         ("error", _c.c_char * 48),
+        ("lobby", moy_lobby_t),
         ("world_check", _c.c_bool),
         ("rate", _c.c_uint8),
         ("hold", _c.c_bool),

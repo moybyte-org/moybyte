@@ -187,6 +187,7 @@ _CALLS = {
     "moybyte.key_public": _moybyte.key_public,
     "moybyte.key_shared": _moybyte.key_shared,
     "moybyte.clock": _moybyte.clock,
+    "moybyte.lobby": _moybyte.lobby,
 }
 # END GENERATED
 

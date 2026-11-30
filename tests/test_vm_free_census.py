@@ -161,7 +161,7 @@ def test_every_run_reports_the_census_verdict_for_its_cart(tmp_path):
     seen = 0
     for i, cart in games:
         ws.launcher.sel = i
-        ws.open()
+        ws.open(plan="solo")
         want = moy_play.census(cart["path"])
         run = _remote_state(ws)["run"]
         # Where the Player has the run, its stop verdict too: no seed game

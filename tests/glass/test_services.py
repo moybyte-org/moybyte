@@ -9,8 +9,7 @@ import pytest
 
 import glass
 from glass import check, needs
-from on_glass import (ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture,
-                      radio_room)
+from on_glass import ROOT, _desk_back, _line_since, _said_since, _sh, push_fixture
 
 
 def an_alarm_wakes_the_screen_and_at_logs(board):
@@ -275,8 +274,7 @@ def a_lua_app_s_every_runs_beside_a_python_app_s(board, title="Brick Siege Lua",
     while the run plays. Brick Siege Lua is a test fixture, pushed for the
     check (`push_fixture`)."""
     push_fixture(board, title)
-    with radio_room(title):
-        _lua_every_beside_python(board, title, seconds)
+    _lua_every_beside_python(board, title, seconds)
 
 
 def _lua_every_beside_python(board, title, seconds):

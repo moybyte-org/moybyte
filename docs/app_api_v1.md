@@ -202,6 +202,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | field | is | more in |
 |---|---|---|
 | `type` | `game` (the default), `app`, `service` or `command` | §3, §7, §10 |
+| `players` | most players the cart plays (default 2 for multiplayer games, else 1; `1` skips the Players sheet) | `docs/netplay_lobby_2026-12.md` §2 |
 | `permissions` | what the app may reach: §6's names | §6 |
 | `required` | permissions it cannot run without: absent, its launch is refused by name | §6 |
 | `animates` | `true`: draw every frame (a clock, a meter); an app draws on change otherwise | §3 |
@@ -1768,6 +1769,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.key_public` | none | `moybyte.key_public` | `moybyte.key_public` |  |  |
 | `moybyte.key_shared` | none | `moybyte.key_shared` | `moybyte.key_shared` |  |  |
 | `moybyte.clock` | none | `moybyte.clock` | `moybyte.clock` | `moybyte_clock`, `moybyte.os.clock` | `moy_clock` |
+| `moybyte.lobby` | none | `moybyte.lobby` | `moybyte.lobby` | `moybyte_lobby`, `moybyte.os.lobby` | `moy_lobby` |
 <!-- END GENERATED -->
 
 Reading the table: the Python column names a shipped app's `ctx` role first

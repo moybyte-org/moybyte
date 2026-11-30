@@ -133,7 +133,7 @@ class Home:
         if pick is None:
             return None
         self.select_cart(items[pick])
-        ws.open()
+        ws.open(plan="solo")
         # Return something TRUTHY whenever a launch actually happened, so a
         # caller (moy_webhost's /run) can tell "nothing matched" (None, above)
         # from "launched a cart whose title is empty" -- a titleless cart used to
@@ -306,6 +306,8 @@ class Home:
         ws = self.ws
         ws.frame_state.dirty = True             # screen change repaints (#44)
         ws.close_popover()
+        if ws.play_sheet.open:
+            ws.play_sheet.cancel()
         # The launcher root ends every return path: an app-to-app return that
         # outlived its journey here would drag an unrelated later exit into
         # Files. `_go_home_or_back` pops the slot BEFORE calling this.

@@ -106,13 +106,78 @@ static mp_obj_t mt_rate(mp_obj_t self, mp_obj_t hz) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_rate_obj, mt_rate);
 
-static mp_obj_t mt_offer(size_t n, const mp_obj_t *a) {
-    bool has = n > 3 && a[3] != mp_const_none;
-    return mp_obj_new_bool(moy_match_offer_seeded(
-        M(a[0]), mp_obj_str_get_str(a[1]), now_of(a[2]), has,
-        has ? (uint32_t)mp_obj_get_int_truncated(a[3]) : 0u));
+static mp_obj_t mt_lobby_host(size_t n, const mp_obj_t *a) {
+    (void)n;
+    return mp_obj_new_bool(moy_match_lobby_host(
+        M(a[0]), mp_obj_str_get_str(a[1]), mp_obj_str_get_str(a[2]),
+        (uint32_t)mp_obj_get_int_truncated(a[3]),
+        (uint32_t)mp_obj_get_int_truncated(a[4]), now_of(a[5])));
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_offer_obj, 3, 4, mt_offer);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_host_obj, 6, 6, mt_lobby_host);
+
+static mp_obj_t mt_lobby_join(size_t n, const mp_obj_t *a) {
+    (void)n;
+    mp_buffer_info_t mac;
+    mp_get_buffer_raise(a[1], &mac, MP_BUFFER_READ);
+    uint8_t m6[6] = {0};
+    memcpy(m6, mac.buf, mac.len < 6 ? mac.len : 6);
+    return mp_obj_new_bool(moy_match_lobby_join(
+        M(a[0]), m6, (uint32_t)mp_obj_get_int_truncated(a[2]),
+        mp_obj_str_get_str(a[3]), mp_obj_str_get_str(a[4]),
+        (uint32_t)mp_obj_get_int_truncated(a[5]),
+        (uint8_t)mp_obj_get_int(a[6]), now_of(a[7])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_join_obj, 8, 8, mt_lobby_join);
+
+static mp_obj_t mt_lobby_ready(mp_obj_t self, mp_obj_t ready) {
+    moy_match_lobby_ready(M(self), mp_obj_is_true(ready));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mt_lobby_ready_obj, mt_lobby_ready);
+
+static mp_obj_t mt_lobby_start(size_t n, const mp_obj_t *a) {
+    bool has = n > 2 && a[2] != mp_const_none;
+    return mp_obj_new_bool(moy_match_lobby_start(
+        M(a[0]), now_of(a[1]), has,
+        has ? (uint32_t)mp_obj_get_int_truncated(a[2]) : 0u));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_start_obj, 2, 3, mt_lobby_start);
+
+static mp_obj_t mt_lobby_back(mp_obj_t self) {
+    moy_match_lobby_back(M(self));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_back_obj, mt_lobby_back);
+
+static mp_obj_t mt_lobby_leave(mp_obj_t self) {
+    moy_match_lobby_leave(M(self));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_leave_obj, mt_lobby_leave);
+
+static mp_obj_t mt_lobby_info(mp_obj_t self) {
+    const moy_lobby_t *l = &M(self)->lobby;
+    if (l->role == MOY_LOBBY_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t t[15] = {
+        MP_OBJ_NEW_SMALL_INT(l->role), mp_obj_new_int_from_uint(l->id),
+        mp_obj_new_bytes(l->host_mac, 6), mp_obj_new_bytes(l->guest_mac, 6),
+        mp_obj_new_bool(l->has_guest), mp_obj_new_bool(l->guest_ready),
+        mp_obj_new_bool(l->joined), mp_obj_new_bool(l->closed),
+        mp_obj_new_bool(l->full), str_of(l->host_name), str_of(l->guest_name),
+        str_of(l->note), str_of(l->cart_id),
+        mp_obj_new_int_from_uint(l->cart_version), MP_OBJ_NEW_SMALL_INT(l->host_ch),
+    };
+    return mp_obj_new_tuple(15, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_info_obj, mt_lobby_info);
+
+static mp_obj_t mt_pause(mp_obj_t self, mp_obj_t on) {
+    moy_lockstep_pause(M(self), mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mt_pause_obj, mt_pause);
 
 static mp_obj_t mt_poll(mp_obj_t self, mp_obj_t now) {
     return MP_OBJ_NEW_SMALL_INT(moy_match_poll(M(self), now_of(now)));
@@ -220,21 +285,28 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mt_ports_open_obj, mt_ports_open);
 
 static mp_obj_t mt_action(mp_obj_t self) {
     char cart[MOY_MATCH_CART + 1];
-    return moy_match_action(M(self), cart, sizeof(cart)) ? str_of(cart) : mp_const_none;
+    char why[48];
+    int a = moy_match_action_why(M(self), cart, sizeof(cart), why, sizeof(why));
+    if (a == MOY_MATCH_ACT_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = {MP_OBJ_NEW_SMALL_INT(a), str_of(cart), str_of(why)};
+    return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_action_obj, mt_action);
 
 static mp_obj_t mt_dispatch(size_t n, const mp_obj_t *a) {
-    (void)n;
     mp_buffer_info_t mac, msg;
     mp_get_buffer_raise(a[1], &mac, MP_BUFFER_READ);
     mp_get_buffer_raise(a[2], &msg, MP_BUFFER_READ);
     uint8_t m6[6] = {0};
     memcpy(m6, mac.buf, mac.len < 6 ? mac.len : 6);
-    moy_match_dispatch(M(a[0]), m6, msg.buf, msg.len, now_of(a[3]));
+    bool has_rssi = n > 4 && a[4] != mp_const_none;
+    int8_t rssi = has_rssi ? (int8_t)mp_obj_get_int(a[4]) : 0;
+    moy_match_dispatch_rssi(M(a[0]), m6, msg.buf, msg.len, now_of(a[3]), has_rssi, rssi);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_dispatch_obj, 4, 4, mt_dispatch);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_dispatch_obj, 4, 5, mt_dispatch);
 
 static mp_obj_t mt_beam_send(size_t n, const mp_obj_t *a) {
     return MP_OBJ_NEW_SMALL_INT(moy_match_beam_send(M(a[0]), mp_obj_str_get_str(a[1]),
@@ -312,11 +384,17 @@ static mp_obj_t mt_beam_info(mp_obj_t self) {
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_beam_info_obj, mt_beam_info);
 
 static mp_obj_t peer_tuple(const moy_match_peer_t *p) {
-    mp_obj_t t[6] = {
+    mp_obj_t t[15] = {
         mp_obj_new_bytes(p->mac, 6), str_of(p->name), str_of(p->board), str_of(p->cart),
         MP_OBJ_NEW_SMALL_INT(p->state), mp_obj_new_int_from_uint(p->seen),
+        str_of(p->cart_id), mp_obj_new_int_from_uint(p->cart_version),
+        mp_obj_new_int_from_uint(p->lobby_id), mp_obj_new_int_from_uint(p->cart_size),
+        MP_OBJ_NEW_SMALL_INT(p->have), MP_OBJ_NEW_SMALL_INT(p->want),
+        MP_OBJ_NEW_SMALL_INT(p->proto),
+        p->has_rssi ? MP_OBJ_NEW_SMALL_INT(p->rssi) : mp_const_none,
+        MP_OBJ_NEW_SMALL_INT(p->ch),
     };
-    return mp_obj_new_tuple(6, t);
+    return mp_obj_new_tuple(15, t);
 }
 
 static mp_obj_t mt_peers(mp_obj_t self) {
@@ -331,13 +409,6 @@ static mp_obj_t mt_peers(mp_obj_t self) {
     return out;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_peers_obj, mt_peers);
-
-static mp_obj_t mt_candidate(mp_obj_t self, mp_obj_t cart, mp_obj_t now) {
-    const moy_match_peer_t *p = moy_match_candidate(M(self), mp_obj_str_get_str(cart),
-                                                    now_of(now));
-    return p == NULL ? mp_const_none : peer_tuple(p);
-}
-static MP_DEFINE_CONST_FUN_OBJ_3(mt_candidate_obj, mt_candidate);
 
 static mp_obj_t mt_begin(size_t n, const mp_obj_t *a) {
     (void)n;
@@ -480,6 +551,10 @@ static void match_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR_packets_out: dest[0] = mp_obj_new_int_from_uint(s->packets_out); return;
         case MP_QSTR_waiting: dest[0] = mp_obj_new_bool(s->waiting); return;
         case MP_QSTR_dead: dest[0] = mp_obj_new_bool(s->dead); return;
+        case MP_QSTR_local_paused: dest[0] = mp_obj_new_bool(s->local_paused); return;
+        case MP_QSTR_peer_paused: dest[0] = mp_obj_new_bool(s->peer_paused); return;
+        case MP_QSTR_lobby_role: dest[0] = MP_OBJ_NEW_SMALL_INT(m->lobby.role); return;
+        case MP_QSTR_lobby_id: dest[0] = mp_obj_new_int_from_uint(m->lobby.id); return;
         case MP_QSTR_last_peer_frame: dest[0] = mp_obj_new_int(s->last_peer_frame); return;
         case MP_QSTR_peer_need: dest[0] = mp_obj_new_int(s->peer_need); return;
         case MP_QSTR_frame_seed: dest[0] = mp_obj_new_int_from_uint(s->frame_seed); return;
@@ -511,7 +586,14 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_config), MP_ROM_PTR(&mt_set_config_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_rate), MP_ROM_PTR(&mt_set_rate_obj) },
     { MP_ROM_QSTR(MP_QSTR_rate), MP_ROM_PTR(&mt_rate_obj) },
-    { MP_ROM_QSTR(MP_QSTR_offer), MP_ROM_PTR(&mt_offer_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_host), MP_ROM_PTR(&mt_lobby_host_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_join), MP_ROM_PTR(&mt_lobby_join_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_ready), MP_ROM_PTR(&mt_lobby_ready_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_start), MP_ROM_PTR(&mt_lobby_start_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_back), MP_ROM_PTR(&mt_lobby_back_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_leave), MP_ROM_PTR(&mt_lobby_leave_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_info), MP_ROM_PTR(&mt_lobby_info_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pause), MP_ROM_PTR(&mt_pause_obj) },
     { MP_ROM_QSTR(MP_QSTR_poll), MP_ROM_PTR(&mt_poll_obj) },
     { MP_ROM_QSTR(MP_QSTR_drain), MP_ROM_PTR(&mt_drain_obj) },
     { MP_ROM_QSTR(MP_QSTR_end), MP_ROM_PTR(&mt_end_obj) },
@@ -530,7 +612,6 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_action), MP_ROM_PTR(&mt_action_obj) },
     { MP_ROM_QSTR(MP_QSTR_dispatch), MP_ROM_PTR(&mt_dispatch_obj) },
     { MP_ROM_QSTR(MP_QSTR_peers), MP_ROM_PTR(&mt_peers_obj) },
-    { MP_ROM_QSTR(MP_QSTR_candidate), MP_ROM_PTR(&mt_candidate_obj) },
     { MP_ROM_QSTR(MP_QSTR_begin), MP_ROM_PTR(&mt_begin_obj) },
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&mt_close_obj) },
     { MP_ROM_QSTR(MP_QSTR_pending), MP_ROM_PTR(&mt_pending_obj) },

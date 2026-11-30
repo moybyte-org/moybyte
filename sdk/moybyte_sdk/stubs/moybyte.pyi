@@ -132,3 +132,6 @@ def key_shared(*args: Any, **kwargs: Any) -> Any:
 
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
+
+def lobby(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.lobby(): the row moybyte.lobby"""

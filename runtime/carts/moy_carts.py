@@ -1009,7 +1009,7 @@ def _copy_cart_files(src, dst, main):
 # points and whether it draws every frame. A seed cart's own fields (`system`,
 # `order`, `targets`, `app`) do not follow a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
-              "entries", "animates")
+              "entries", "animates", "players")
 
 
 def _kept(cart):

@@ -151,6 +151,8 @@ class InputPolicy:
             ws.pause.back()
         elif ws.confirm.open:
             ws.confirm.cancel()
+        elif ws.play_sheet.open:
+            ws.play_sheet.cancel()
         elif ws.sysmenu.open:
             ws.sysmenu.close()
             ws.popover_touch()

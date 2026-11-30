@@ -234,7 +234,7 @@ def _mp_cart(carts_dir, title, src):
 
 def _run_cart(ws, title):
     select_on_home(ws, title)
-    ws.open()
+    ws.open(plan="solo")
 
 
 def test_end_to_end_net_delivery_gated_by_permission(tmp_path):
