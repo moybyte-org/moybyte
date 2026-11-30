@@ -1,9 +1,10 @@
 # Issue taxonomy — labels & the readiness ladder
 
-This is the label scheme for `moybyte-org/moybyte` issues. The goal is to tell **at a
+This is the label scheme for `moybyte-group/moybyte`'s GitLab issues (and was for the
+GitHub ones, frozen in `docs/history/github_issues_2026-11-28/`). The goal is to tell **at a
 glance what can be worked on**: every open issue carries one or more **area** labels
 (what part of the system it touches) and one **maturity** label (how far along it is).
-GitHub's label filters are the source of truth; `make sync-issues` renders a convenience
+GitLab's label filters are the source of truth; `make sync-issues` renders a convenience
 dashboard at `docs/issues/STATUS.md` (gitignored, generated — never hand-edit it).
 
 Labels are applied on four orthogonal axes plus a `tracker` marker.
@@ -82,7 +83,7 @@ their own markers and aren't build tasks, so they stay unlabelled on this axis.
 `build:host` vs `maturity:host` are independent: `maturity` says the host
 implementation *exists and runs*; `build:host` says it *can be built here* (a
 `maturity:idea` feature can still be `build:host` if the reference lives in `runtime/`).
-Filter what you can pick up today with `gh issue list --label build:host`. Colors:
+Filter what you can pick up today with `glab issue list --label build:host`. Colors:
 `build:host` `0e8a16` (green), `build:host-partial` `dbab09` (amber), `build:device`
 `b60205` (red).
 
@@ -99,16 +100,17 @@ closeable work. Read a tracker for current state; don't try to finish it.
 Each subsystem has a `tracker` **umbrella issue** whose body carries the current
 status, a maturity rung, and a **"known gaps / wishlist"** checklist — so a gap can
 be recorded even when no standalone issue exists yet (e.g. "the map editor has no
-layers"). Concrete work items are **GitHub native sub-issues** of the
-umbrella (parent shows a live progress checklist; each child links back to its
-parent). A child has exactly **one** parent — pick the primary area; any secondary
-area stays a plain `area:*` label, so the dashboard still lists it under both.
+layers"). Concrete work items are **linked items** of the umbrella (its body's
+checklist names each one; each links back to its umbrella). A child has exactly
+**one** umbrella — pick the primary area; any secondary area stays a plain `area:*`
+label, so the dashboard still lists it under both.
 
-Current umbrellas: Authoring & editors (#88) → Sprite-Paint (#90) / Map (#91) /
-Music (#92) / Blocks (#93) / Config (#94); Carts (#95); Audio (#97); Input (#98);
-Multiplayer (#99); AI (#102); Tooling (#103); Launcher (#105); Charm (#140); plus
-the pre-existing P4 (#58). Perf (#66/#77) stays a cross-cutting axis, not a
-task-parent.
+The GitHub issues' umbrellas, by their GitHub numbers (frozen in the archive):
+Authoring & editors (88) → Sprite-Paint (90) / Map (91) / Music (92) / Blocks (93) /
+Config (94); Carts (95); Audio (97); Input (98); Multiplayer (99); AI (102); Tooling
+(103); Launcher (105); Charm (140); plus the P4 (58). Perf (66/77) is a cross-cutting
+axis, not a task-parent. A subsystem's tracker on GitLab is a new issue that names
+the GitHub one it continues.
 
 To add a new subsystem tracker: open an issue titled `[tracker] <name> — …`, label it
 `tracker` + its `area:*` + a `maturity:*`, give it a status + gaps body, and nest the
@@ -116,23 +118,20 @@ related issues under it as sub-issues.
 
 ## How the dashboard is generated
 
-`tools/sync_issues.py` (run via `make sync-issues`, needs the `gh` CLI, authed) mirrors
+`tools/sync_issues.py` (run via `make sync-issues`, needs the `glab` CLI, authed) mirrors
 every issue into `docs/issues/` and derives `STATUS.md` purely from these labels —
 grouped by area, sorted by maturity, with "Ready to work", **"Buildable on host"**, and
 "Living trackers" roll-ups. Every row carries an inline `build:*` marker (🟢/🟡/🔴), and
 the "Buildable on host" section lists just the 🟢/🟡 issues (host-first) — the
-pick-up-today view for a host-only box. Because it's generated from GitHub, it can't
+pick-up-today view for a host-only box. Because it's generated from GitLab, it can't
 drift. **Re-run `make sync-issues` after any label change** (the mirror is gitignored, so
 a fresh checkout rebuilds it).
 
 ## Housekeeping
 
-- Colors are APPLIED (2026-07-14, via `gh label edit --color`): `area:*` all
+- The colours (2026-07-14, on GitHub's labels): `area:*` all
   `1d76db` (blue); `maturity:*` a green gradient idea→hardened (`c2e0c6` →
   `9fd6a5` → `6cc370` → `3fb950` → `1a7f37` → `0d5424`); `status:blocked`
   `d93f0b`, `status:pending-decision` `f0871f`, `status:pending-testing`
-  `fbca04`; `tracker` `6f42c1` (purple). A new `area:*`/rung should follow the
-  same scheme (`gh label create --color ...`).
-- Superseded loose labels (`enhancement`, `input`, `runtime`, `sharing`, `ai`,
-  `blocked`, `pending decision`, `pending testing`) were replaced by the axes above and
-  can be deleted in the GitHub label UI once you're happy with the new scheme.
+  `fbca04`; `tracker` `6f42c1` (purple). A label made on GitLab takes its colour
+  from this list (`glab label create --name area:editor --color '#1d76db'`).

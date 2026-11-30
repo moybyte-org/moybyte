@@ -13,7 +13,7 @@ paths:
   session redoing dead work. A status claim ("still needs on-hardware
   verification", "pending next flash") is true for a week and then lies, and a
   doc that lies is worse than a silent one because the reader acts on it. Status
-  goes in a GitHub issue, which has state. On 2026-08-15 CLAUDE.md said OTA
+  goes in an issue, which has state. On 2026-08-15 CLAUDE.md said OTA
   "Still NEEDS ON-HARDWARE VERIFICATION" directly above the paragraph recording
   the chain passing on glass on both boards, and an agent told the owner their
   T-Deck might need a migration flash it had taken two weeks earlier.
