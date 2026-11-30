@@ -239,12 +239,13 @@ freeze it whole because they all construct an InputState. This board never
 does -- its inputs arrive as HTTP requests."""
 
 [[modules.device.group]]
-files = ["zero_host.py", "zero_setup.py", "zero_shell.py", "zero_improv.py", "zero_wifi.py"]
+files = ["zero_host.py", "zero_setup.py", "zero_shell.py", "zero_improv.py", "zero_wifi.py", "zero_button.py"]
 why = """
-The Zero's own five: the store host main.py serves, its first-boot setup
-access point, its first setup over the cable (Improv), its terminal and the
-Wi-Fi its page manages. They are in device/ because both Zero boards
-take them (this one and firmware/esp32c3_zero/), and nothing else does."""
+The Zero's own six: the store host main.py serves, its first-boot setup
+access point, its first setup over the cable (Improv), its terminal, the
+Wi-Fi its page manages, and Button Mode (BOOT triple-tap ESP-NOW buzzer).
+They are in device/ because both Zero boards take them (this one and
+firmware/esp32c3_zero/), and nothing else does."""
 
 [[modules.device.group]]
 files = ["cart_net.py"]
