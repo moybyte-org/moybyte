@@ -79,6 +79,27 @@ DEFAULT_ROSTER = [
     "Letter Blitz", "Star Catcher",
 ]
 
+# The carts that open on a title menu (#350's lobby), and the buttons that
+# start a one-player game from it: the title, then its first row. A run is
+# measured in play, the workload the ledger has recorded since before they
+# had one.
+TITLE_START = {
+    "Brick Siege": ("a", "a"),
+    "Brick Siege Lua": ("a", "a"),
+    "Harpoon Pop": ("a", "a"),
+}
+
+# A press held this long reaches a frame on the slowest board's desk.
+PRESS_S = 0.3
+
+
+def press(board, button):
+    """One press of a cart button, through an input source of its own."""
+    for held in (True, False):
+        board.pyexec("ws.input.source('perf').set_button(%r, %s)" % (button, held),
+                     strict=True)
+        board.drain(PRESS_S)
+
 
 # The window the drawn-frame counter is read across: PERF's own period, so a
 # median over these is the same statistic as one over PERF samples.
@@ -112,6 +133,8 @@ def measure(board, title, secs, log, diag=False):
         return None
     # The title the console matched, which is what its PERF lines name.
     running = line.split("REMOTE run ", 1)[-1].strip() or title
+    for button in TITLE_START.get(running, ()):
+        press(board, button)
     # Discard the first seconds: a cart's opening frames build sprite caches
     # and touch cold flash, which is real but is not what it runs at.
     board.drain(4.0)
