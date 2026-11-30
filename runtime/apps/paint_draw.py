@@ -147,7 +147,7 @@ class PaintDraw:
         vx, vy, vw, vh = self.layout.view
         if not (vx <= gx < vx + vw and vy <= gy < vy + vh):
             return None
-        return (gx, gy, max(2, s * self._quarters() // 4))
+        return (gx, gy, max(2, s * self._scale() // UNIT))
 
     def _cursor_shown(self):
         """The ring cursor: the keys', so not under touch, under a popover,
@@ -219,8 +219,9 @@ class PaintDraw:
             cv.rebake(d.image, dirty[0], dirty[1], dirty[2], dirty[3])
             x, y, w, h, sx, sy, sw, sh, q = spec
             dx, dy, dw, dh = dirty
-            _grow(c, x + (dx - sx) * q // 4 - 1, y + (dy - sy) * q // 4 - 1,
-                  x + ((dx + dw - sx) * q + 3) // 4 + 1, y + ((dy + dh - sy) * q + 3) // 4 + 1)
+            _grow(c, x + (dx - sx) * q // UNIT - 1, y + (dy - sy) * q // UNIT - 1,
+                  x + ((dx + dw - sx) * q + UNIT - 1) // UNIT + 1,
+                  y + ((dy + dh - sy) * q + UNIT - 1) // UNIT + 1)
         pv = self._pv
         _grow(c, pv[0], pv[1], pv[2], pv[3])
         a, b = self._shape0, self._shape1
@@ -462,8 +463,8 @@ class PaintDraw:
     def _status(self):
         """The desk foot's sentence: the tool, its size, the zoom, the save."""
         dot = _dot()
-        q = self._quarters()
-        z = ("Fit, " + _zoom_word(q)) if self.zoom == FIT else _zoom_word(q)
+        q = self._scale()
+        z = ("Fit, " + _scale_word(q)) if self.zoom == FIT else _scale_word(q)
         state = "saved" if not self._unsaved else "changed"
         if not self._art.editable():
             state = "only to look at"
@@ -559,4 +560,4 @@ class PaintDraw:
 
 
 # paint_app's tools, zooms and helpers, imported last (see above).
-from paint_app import FIT, PICK, TOOLS, _RING, _grow, _zoom_word
+from paint_app import FIT, PICK, TOOLS, UNIT, _RING, _grow, _scale_word, _zoom_word

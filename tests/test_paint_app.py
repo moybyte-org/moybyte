@@ -130,7 +130,7 @@ def test_touch_stroke_undo_redo_and_shared_save(tmp_path):
     # A short continuous stroke through the same pointer path as a host mouse
     # and a device touch, where the view shows the drawing at 1x.
     x, y, w, h, sx, sy, sw, sh, q = app._spec()
-    assert q == 4, "Paint opens at 1x on a handheld"
+    assert q == 64, "Paint opens at 1x on a handheld"
     x0, y0 = x + 10, y + 8
     driver.touch(x0, y0)
     driver.frame(1 / 30)
@@ -222,7 +222,7 @@ def test_a_desks_drawing_is_1024x600_and_a_window_resize_never_resamples_it(tmp_
     lay = win.ctx.artwork_layout
     assert (app.doc.W, app.doc.H) == (1024, 600)
     assert lay.desk
-    assert app._quarters() == 2, "Fit shows the desk's drawing at a half in a window"
+    _fits_whole_and_largest(app)
     assert app.sizes() == (2, 4, 8, 16)
 
     before = bytes(app.doc.pix)
@@ -671,14 +671,47 @@ def test_the_tool_keys_pick_tools_and_a_repeat_on_shape_moves_its_shape_on(tmp_p
     assert app.back() and app.pop is None
 
 
+def _fits_whole_and_largest(app):
+    """Fit: the largest scale that shows the whole drawing, which the view
+    centres, the view's room on its long side all taken."""
+    from runtime.paint_app import UNIT
+    u = app._scale()
+    d = app.doc
+    vx, vy, vw, vh = app.layout.view
+    assert d.W * u // UNIT <= vw and d.H * u // UNIT <= vh
+    assert d.W * (u + 1) // UNIT > vw or d.H * (u + 1) // UNIT > vh
+    x, y, w, h = app._spec()[:4]
+    assert (w, h) == (d.W * u // UNIT, d.H * u // UNIT)
+    assert abs((x - vx) - (vx + vw - x - w)) <= 1 and abs((y - vy) - (vy + vh - y - h)) <= 1
+
+
 def test_z_cycles_1x_2x_4x_and_fit_and_fit_is_the_largest_that_shows_it_whole(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     app = _open_paint(ws)
-    seen = [app._quarters()]
+    seen = [app.zoom]
     for _ in range(4):
         _type(ws, "z")
-        seen.append(app._quarters())
-    assert seen == [4, 8, 16, 2, 4], "a 320x240 drawing in the T-Deck's view fits at a half"
+        seen.append(app.zoom)
+        if app.zoom == 0:
+            _fits_whole_and_largest(app)
+    assert seen == [4, 8, 16, 0, 4]
+
+
+def test_fit_fills_a_desk_window_with_its_drawing(tmp_path):
+    """The owner's report: Fit in a desk window showed the drawing at a
+    quarter, bars all round; it is the largest scale that shows it whole,
+    in any window size."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"),
+                                    sys_size=(1024, 600), font_scale=1,
+                                    windowed=True, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+    app = _open_paint(ws)
+    win = ws.wm.windows["artwork"]
+    for w, h in ((820, 520), (1000, 560), (560, 420)):
+        ws.wm.resize_window(win, w, h)
+        ws.frame(1 / 30)
+        assert app.zoom == 0
+        _fits_whole_and_largest(app)
 
 
 def test_the_arrows_move_the_cursor_and_a_draws_there(tmp_path):

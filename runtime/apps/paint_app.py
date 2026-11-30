@@ -72,6 +72,7 @@ SIZES_DESK = (2, 4, 8, 16)
 SIZES_GAME = (1, 2, 4)
 # The zooms, as quarters of a pixel a drawing pixel takes: 1/4, 1/2, 1, 2, 4.
 FIT = 0
+UNIT = 64                                # the view's scale, in 64ths of a pixel a drawing pixel takes
 ZOOM_EDIT = (4, 8, 16, FIT)              # Z on a drawing one draws on
 ZOOM_VIEW = (FIT, 2, 4, 8)               # Z on a desk's drawing a handheld views
 ZOOM_SEG = (FIT, 4, 8, 16)               # the desk's segments: Fit, 1x, 2x, 4x
@@ -87,6 +88,13 @@ def _zoom_word(q):
     if q == 2:
         return "½" if _ui_font.print_symbols() else "1/2"
     return "%d%s" % (q // 4, "×" if _ui_font.print_symbols() else "x")
+
+
+def _scale_word(u):
+    """A scale in UNITs as the foot says it: a zoom's word, else a percent."""
+    if u % (UNIT // 4) == 0 and u // (UNIT // 4) in (1, 2) or u % UNIT == 0:
+        return _zoom_word(u // (UNIT // 4))
+    return "%d%%" % (u * 100 // UNIT)
 
 
 # -- the page ---------------------------------------------------------------------
@@ -227,7 +235,7 @@ def fill(lay):
     _set(lay, "zoom_cur", str(ZOOM_SEG.index(lay.zoom) if lay.zoom in ZOOM_SEG else 0))
     _set(lay, "lends", not lay.layout.desk and lay.page is None)
     _set(lay, "zoom_word", _zoom_word(v.quarters()) if v is not None else
-         _zoom_word(lay._quarters()) if d is not None else "")
+         _scale_word(lay._scale()) if d is not None else "")
     _set(lay, "can_undo", d is not None and v is None and bool(d.history))
     _set(lay, "can_redo", d is not None and v is None and bool(d.future))
     art = lay._art
@@ -643,7 +651,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         self.shape_fill = False
         self.color = names["blue"]
         self.size_i = 1
-        self.zoom = 4                 # quarters, FIT the largest of 1x, 1/2, 1/4 that fits
+        self.zoom = 4                 # quarters, FIT the largest scale that shows it whole
         self.pan = [0, 0]             # the view's top left, in drawing pixels
         self.cur = [0, 0]             # the cursor, in drawing pixels
         self.mark = None              # where the last mark was made
@@ -939,32 +947,29 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
 
     # -- the view ---------------------------------------------------------------
 
-    def _quarters(self):
-        """The zoom in quarters: Fit is the largest of 1x, 1/2 and 1/4 that
-        shows the whole drawing."""
+    def _scale(self):
+        """The view's scale in UNITs: the zoom's, and at Fit the largest
+        that shows the whole drawing, which the view centres."""
         if self.zoom != FIT:
-            return self.zoom
+            return self.zoom * (UNIT // 4)
         d = self.doc
         vw, vh = self.layout.view[2], self.layout.view[3]
-        for q in (4, 2, 1):
-            if d.W * q // 4 <= vw and d.H * q // 4 <= vh:
-                return q
-        return 1
+        return max(1, min(vw * UNIT // d.W, vh * UNIT // d.H))
 
     def _spec(self):
         """[x, y, w, h, sx, sy, sw, sh, q]: where the drawing's (sx, sy, sw,
-        sh) part stands on the glass at q quarters a pixel. One list, filled
+        sh) part stands on the glass at q UNITs a pixel. One list, filled
         afresh each call (a frame asks several times and keeps nothing)."""
         d = self.doc
-        q = self._quarters()
+        q = self._scale()
         v = self.layout.view
         vx = v[0]
         vy = v[1]
         vw = v[2]
         vh = v[3]
         o = self._spec_l
-        dw = d.W * q // 4
-        dh = d.H * q // 4
+        dw = d.W * q // UNIT
+        dh = d.H * q // UNIT
         if dw <= vw:
             o[0] = vx + (vw - dw) // 2
             o[4] = 0
@@ -972,12 +977,12 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             o[2] = dw
             self.pan[0] = 0
         else:
-            sw = vw * 4 // q
+            sw = vw * UNIT // q
             self.pan[0] = max(0, min(self.pan[0], d.W - sw))
             o[0] = vx
             o[4] = self.pan[0]
             o[6] = sw
-            o[2] = sw * q // 4
+            o[2] = sw * q // UNIT
         if dh <= vh:
             o[1] = vy + (vh - dh) // 2
             o[5] = 0
@@ -985,20 +990,20 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             o[3] = dh
             self.pan[1] = 0
         else:
-            sh = vh * 4 // q
+            sh = vh * UNIT // q
             self.pan[1] = max(0, min(self.pan[1], d.H - sh))
             o[1] = vy
             o[5] = self.pan[1]
             o[7] = sh
-            o[3] = sh * q // 4
+            o[3] = sh * q // UNIT
         o[8] = q
         return o
 
     def _centre(self, p):
-        q = self._quarters()
+        q = self._scale()
         vw, vh = self.layout.view[2], self.layout.view[3]
-        self.pan[0] = p[0] - vw * 2 // q
-        self.pan[1] = p[1] - vh * 2 // q
+        self.pan[0] = p[0] - vw * (UNIT // 2) // q
+        self.pan[1] = p[1] - vh * (UNIT // 2) // q
 
     def _follow(self):
         """Keep the cursor in the view, a sixteenth of it from the edge."""
@@ -1016,8 +1021,8 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
 
     def _to_doc(self, px, py, clamp=False):
         x, y, w, h, sx, sy, sw, sh, q = self._spec()
-        dx = sx + (px - x) * 4 // q
-        dy = sy + (py - y) * 4 // q
+        dx = sx + (px - x) * UNIT // q
+        dy = sy + (py - y) * UNIT // q
         d = self.doc
         if clamp:
             return (max(0, min(d.W - 1, dx)), max(0, min(d.H - 1, dy)))
@@ -1029,7 +1034,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
 
     def _to_glass(self, p):
         x, y, w, h, sx, sy, sw, sh, q = self._spec()
-        return (x + (p[0] - sx) * q // 4, y + (p[1] - sy) * q // 4)
+        return (x + (p[0] - sx) * q // UNIT, y + (p[1] - sy) * q // UNIT)
 
     def _zoom_to(self, z):
         mid = self._view_middle()
@@ -1111,12 +1116,12 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             return True
         if moved:
             if self._space or self.tool == MOVE:
-                q = self._quarters()
-                n = max(1, 16 * 4 // q)
+                q = self._scale()
+                n = max(1, 16 * UNIT // q)
                 self.pan[0] += dx * n
                 self.pan[1] += dy * n
             else:
-                n = 1 if self._held <= 24 else max(1, 4 * 4 // self._quarters())
+                n = 1 if self._held <= 24 else max(1, 4 * UNIT // self._scale())
                 d = self.doc
                 self.cur[0] = max(0, min(d.W - 1, self.cur[0] + dx * n))
                 self.cur[1] = max(0, min(d.H - 1, self.cur[1] + dy * n))
@@ -1293,9 +1298,9 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if not self._down:
             return False
         if self._panning is not None:
-            q = self._quarters()
-            self.pan[0] -= (px - self._panning[0]) * 4 // q
-            self.pan[1] -= (py - self._panning[1]) * 4 // q
+            q = self._scale()
+            self.pan[0] -= (px - self._panning[0]) * UNIT // q
+            self.pan[1] -= (py - self._panning[1]) * UNIT // q
             self._panning = (px, py)
             self._damage.all()
         else:
