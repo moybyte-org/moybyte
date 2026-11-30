@@ -191,3 +191,62 @@ def test_a_cart_the_guard_turned_off_is_marked_on_make_and_one_it_forgave_is_not
     ws.spine.forgive_app(boomy)
     ws.home.set_home_tab("make")
     assert not ws.launcher.is_broken(card)
+
+
+def test_a_built_in_the_seed_rewrote_gets_a_fresh_three_strikes(tmp_path):
+    # Notes struck out on a console whose seed broke it (it lost its
+    # `extensions`): the firmware with the newer Notes reseeds it, and the
+    # newer Notes runs. A cart the seed left alone keeps its strikes.
+    import json
+    ws = build_ws(tmp_path)
+    notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+    ws.system.set("app_guard", {"strikes": {"moybyte.notes": 3, "local.other": 3},
+                                "open": None})
+    assert ws.app_guard.disabled("moybyte.notes")
+    man = Path(notes["path"]) / "manifest.json"
+    m = json.loads(man.read_text())
+    m["version"] -= 1                      # the older copy a board holds
+    man.write_text(json.dumps(m))
+    ws = build_ws(tmp_path)
+    assert not ws.app_guard.disabled("moybyte.notes")
+    assert ws.app_guard.disabled("local.other")
+    notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+    ws.open(notes)
+    ws.frame(1 / 30)
+    assert ws.cart_error is None
+
+
+def test_an_app_left_after_a_quiet_open_keeps_no_strike(tmp_path):
+    # An app drawn on change paints its first frame and waits for input: on
+    # a board Notes drew fewer than the guard's HEAL_FRAMES before it was
+    # closed, each such open kept a strike, and the third turned it off. One
+    # drawn frame and a clean exit is a run that works.
+    ws = build_ws(tmp_path)
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(ws.app_guard.STRIKES + 1):
+        notes = next(c for c in ws.carts.all if c["title"] == "Notes")
+        ws.open(notes)
+        drv.frame(1 / 30)
+        assert ws.cart_error is None
+        ws.spine.exit()
+        drv.frame(1 / 30)
+    assert ws.app_guard.strikes("moybyte.notes") == 0
+
+
+def test_an_app_that_stops_keeps_its_strike_when_left(tmp_path):
+    import json
+    d = tmp_path / "carts" / "boomy.moy"
+    d.mkdir(parents=True)
+    (d / "manifest.json").write_text(json.dumps(
+        {"title": "Boomy", "canvas": "320x240", "moybyte": {"type": "app"}}))
+    (d / "main.py").write_text("n = 0\ndef _draw():\n    global n\n    n += 1\n"
+                               "    cls(0)\n    if n == 2:\n        boom()\n")
+    ws = build_ws(tmp_path)
+    boomy = next(c for c in ws.carts.all if c["title"] == "Boomy")
+    ws.open(boomy)
+    for _ in range(3):
+        ws.frame(1 / 30)
+    assert ws.cart_error and "boom" in ws.cart_error
+    ws.cart_error = None                   # the stop card's Home clears it first
+    ws.spine.exit()
+    assert ws.app_guard.strikes(ws.spine.app_cart_id(boomy)) == 1

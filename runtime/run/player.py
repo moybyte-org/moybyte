@@ -277,6 +277,7 @@ class Player(PlayerDiag):
         self.crash_line = None        # 1-based cart line of the last runtime crash (#24)
         self.crash_file = None        # WHICH of the cart's scripts that line is in
                                       # (SPEC.md 4), or None for main/no crash
+        self._app_drawn = False       # the user app's run painted a frame (its heal)
         self._cart_start_ms = 0       # _ticks_ms when the running cart last start()ed
         self.verdict = None           # the run's (runtime, vm_free, why): _verdict
         self.front = False           # the run is the kernel loop's foreground
@@ -737,8 +738,12 @@ class Player(PlayerDiag):
         # saved by leaving, exactly as a code tab's half-typed Python is.
         self._close_tree()
         self._release_editors()
-        # A USER APP's crash-guard arming dies with its run. Any STRIKE it took
-        # stands -- an exit before the heal is precisely the evidence kept.
+        # A USER APP's crash-guard arming dies with its run. A STRIKE it took
+        # stands when the run stopped on an error or drew nothing -- the
+        # evidence kept; one that drew and was left with no error works, and
+        # heals: an app drawn on change paints its first frames and then waits
+        # for input, and a strike kept for every open that drew fewer than
+        # HEAL_FRAMES turned Notes off on its third quiet open.
         self._app_layout = None
         self._app_wh = None
         self.face.reset()
@@ -746,6 +751,8 @@ class Player(PlayerDiag):
         if self._app_id is not None:
             self._app_id = None
             self._heal_front_run()
+            if self._app_drawn and self.cart_error is None:
+                self.ws.app_guard.heal()
             self.ws.app_guard.release()
         self._end_grant()
         # Nor may its SOUND. The device mixer is a global the cart only ever
@@ -1214,6 +1221,7 @@ class Player(PlayerDiag):
             # EDIT/CODE -- so "this app is broken" and "here is how you fix it"
             # are the same screen.
             self._app_id = ws.spine.app_cart_id(cart)
+            self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
             if not ws.app_guard.arm(self._app_id):
                 self._app_id = None
@@ -1933,6 +1941,7 @@ class Player(PlayerDiag):
                 # to the cart's render slice would put a flash hitch in DRAWBRK
                 # under the cart's name.
                 if render and self._app_id is not None:
+                    self._app_drawn = True
                     ws.app_guard.frame()
             except Exception as exc:  # noqa: BLE001
                 _cart_text(_was)
@@ -2070,6 +2079,7 @@ class Player(PlayerDiag):
             self.crash_line = self._map_crash_line(_exc_cart_line(exc))
             self.crash_file = None
         self._crashed(exc if self.lua is None else None, self.cart_error)
+        self._app_drawn = False     # a run that stopped keeps its strike
         self.update = None
         self.draw = None
         self.pace.disarm()  # the crash panel is a console screen
