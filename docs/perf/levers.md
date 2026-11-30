@@ -79,7 +79,7 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | `background()` | a declared backdrop the engine repaints before `_draw`: the no-`cls` idiom as a verb | `d0219623c` 2026-07-07 (#63) | `runtime/run/cart_api.py`; the habits in `docs/moy_cart_api.md` "Make it fast" |
 | Pal-state variant cache | `pal()` states are content-keyed and sprite variants are cached per image, so a tint does not rebake every frame | `dbe6e053c` 2026-07-07 (#63/#72) | `device/device_canvas.py` |
 | Layer pool | layer buffers are pooled per owner and reclaimed when the cart exits | `e56323dac` 2026-07-07 (#63) | `device/device_canvas.py` |
-| Auto-native carts | the loader compiles every cart def with `@micropython.native`, with a probe, a fallback and the crash-line remap | `f9dac8379` 2026-07-07 (#67) | `runtime/run/player.py` |
+| Auto-native carts | the loader compiles every cart def with `@micropython.native`, with a probe, a fallback and the crash-line remap; native code checks its locals are bound and names its lines, at a stored line a statement, a branch a local read and an nlr push a call (`tools/patch_native_lines.py`) | `f9dac8379` 2026-07-07 (#67) | `runtime/run/player.py` |
 | Live-set diet | carts slim to metadata and icon, rehydrate on open, re-slim on switch | `2fa69f801` 2026-07-08 (#66) | `runtime/shell/cart_manager.py` |
 | External memory at 120 MHz | octal flash and PSRAM at 120 MHz on the S3 boards, with the temperature retune | `21158ebd6` 2026-07-09 (#66, #169) | each S3 board's `sdkconfig.board` |
 | `-O3` raster kernels | `moy_gfx`'s kernels built at `-O3` (S3: a win; P4: null, kept) | `0580fad56` 2026-07-10 (#77) | `native/moy_gfx/libmoy_kernels.c` |

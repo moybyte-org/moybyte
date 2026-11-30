@@ -488,6 +488,17 @@ moybyte_patch_fatfs_close() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_close.py" "${MPY_DIR}" || exit 1
 }
 
+# A native function raises where bytecode raises, and names its line: a cart
+# function that reads an unbound local (a global it forgot to declare) raises
+# NameError instead of faulting the board on a NULL object, and an error in
+# one names its line on the console's error panel as the host does.
+# tools/patch_native_lines.py is the patch and its cost; all-or-nothing,
+# idempotent.
+moybyte_patch_native_lines() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_native_lines.py" "${MPY_DIR}" || exit 1
+}
+
 moybyte_patch_slice_store() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}" || exit 1

@@ -86,6 +86,8 @@ moybyte_patch_gc_grow_step
 
 # 2b) Un-static esp_native_code_free_all (#66) -- shared with both siblings.
 moybyte_patch_native_code_free
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 
 # The console is the SoC's USB-Serial/JTAG: it takes, when it starts, what a
 # host sent during the bootloader, instead of leaving it in the FIFO for a

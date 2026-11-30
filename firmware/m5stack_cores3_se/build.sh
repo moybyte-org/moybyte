@@ -58,6 +58,8 @@ if [ -f "${ESP_LCD_SPI_C}" ] && ! grep -q "Moybyte #66" "${ESP_LCD_SPI_C}"; then
 fi
 
 moybyte_patch_native_code_free
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 moybyte_patch_usj_rx_init
 moybyte_patch_pwm_ledc_book
 moybyte_patch_mdns_psram

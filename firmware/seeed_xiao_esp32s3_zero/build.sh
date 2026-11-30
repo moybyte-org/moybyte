@@ -61,6 +61,8 @@ moybyte_setup_idf esp32s3 \
 # moy_kernel, the entry here as on every board) frees the native-code arena in
 # its teardown, which links against the port's function.
 moybyte_patch_native_code_free
+# A cart's native function raises where bytecode raises, and names its line.
+moybyte_patch_native_lines
 #
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.

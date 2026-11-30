@@ -293,6 +293,9 @@ unix-micropython:
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
+# A native function raises where bytecode raises and names its line, as on
+# every board (tools/patch_native_lines.py).
+	@$(PYTHON) tools/patch_native_lines.py $(UNIX_MP_SRC)
 # Separate from the clone on purpose (the web runner's build.sh learned the
 # same lesson): a checkout can exist WITHOUT its submodules if a previous run
 # died between the two, and a guarded init could never repair that. It is also

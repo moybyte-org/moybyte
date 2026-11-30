@@ -668,6 +668,12 @@
   {"test": "tests/glass/test_input.py::test_the_touch_controller_answers", "board": "guition_p4", "target": "glass:tests/glass/test_input.py::test_the_touch_controller_answers"},
   {"test": "tests/glass/test_input.py::test_the_touch_controller_answers", "board": "elecrow_p4", "target": "glass:tests/glass/test_input.py::test_the_touch_controller_answers"},
   {"test": "tests/glass/test_input.py::test_the_battery_reads_in_range", "board": "tdeck", "target": "glass:tests/glass/test_input.py::test_the_battery_reads_in_range"},
-  {"test": "tests/glass/test_input.py::test_the_battery_reads_in_range", "board": "cores3", "target": "glass:tests/glass/test_input.py::test_the_battery_reads_in_range"}
+  {"test": "tests/glass/test_input.py::test_the_battery_reads_in_range", "board": "cores3", "target": "glass:tests/glass/test_input.py::test_the_battery_reads_in_range"},
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"}
  ]
 }

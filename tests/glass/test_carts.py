@@ -13,7 +13,7 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import (cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
+from on_glass import (a_cart_error_names_its_line, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
 
@@ -440,6 +440,12 @@ def test_a_lua_run_in_front_folds_to_the_glass(board):
     if glass.fact("panel", "canvas") == [320, 240]:
         pytest.skip("the system canvas is the game's: a run in front presents it unfolded")
     a_lua_run_folds_to_the_glass_in_front(board)
+
+
+@needs("console")
+@pytest.mark.parametrize("title,words,line", [e[1:] for e in CART_ERRORS])
+def test_a_cart_error_names_its_line(board, cart_errors, title, words, line):
+    a_cart_error_names_its_line(board, title, words, line)
 
 
 @needs("console")
