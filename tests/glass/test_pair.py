@@ -144,9 +144,12 @@ def _start_when_ready(out, stop):
     match (`link start`). `out` gets the lobby it last saw and what the
     start said."""
     end = time.monotonic() + JOIN_S
+    out["looks"] = looks = []
     while not stop.is_set() and time.monotonic() < end:
-        lob = _partner_py("ws.link.stats()['lobby']")
-        out["lobby"] = lob
+        st = _partner_py("(lambda s: (s['channel'], s['rx'], s['peers'], s['lobby']))"
+                         "(ws.link.stats())")
+        lob = out["lobby"] = st[3]
+        looks.append(st[:3])
         if lob and lob.get("has_guest") and lob.get("guest_ready"):
             out["start"] = _partner("tail", "3", "--send", "link start",
                                     "--grep", "LINK|REMOTE")
@@ -197,6 +200,9 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
         stop.set()
         starter.join(timeout=JOIN_S + 120)
         (tmp_path / "match.log").write_text(out)
+        with zero.quiet() as r:
+            # The relay's frames: sent for the page, heard for it, refused.
+            air = r.eval("__import__('moy_net').live_stats()[4:7]")
         joined, formed, page = (_tagged(out, t) for t in ("JOINED", "FORMED", "PLAYED"))
         deck = _partner_py("ws.link.stats()")
     finally:
@@ -206,8 +212,11 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
     pm, dm = (page or {}).get("stats", {}).get("match"), deck.get("match")
     print("%s %s against %s: page %s | %s %s" % (zero.name, cart, glass.PEER, pm,
                                                  glass.PEER, dm))
-    assert "start" in seen, "the page joined the %s's lobby: %s; the page's %s (%s)" % (
-        glass.PEER, seen.get("lobby"), joined and joined.get("stats"), tmp_path / "match.log")
+    assert "start" in seen, ("the page joined the %s's lobby: %s; its channel, rx and "
+                             "peers %s; the page's %s; the board's frames out, in and "
+                             "refused %s (%s)" % (
+        glass.PEER, seen.get("lobby"), seen.get("looks"), joined and joined.get("stats"),
+        air, tmp_path / "match.log"))
     assert page and page["link"][2] and pm, "the match formed on the page:\n" + out[-2000:]
     assert dm, "the match formed on the %s: %s" % (glass.PEER, deck)
     live, rtt = page["live"], page["live"]["rtt"]
