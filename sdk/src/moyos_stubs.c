@@ -1352,3 +1352,13 @@ int moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst, size_
     return ((moy_os_fn_moy_game_list *)__moy_os->fn[134])(prefix, n, index, dst, cap);
 }
 #endif
+
+#if MOY_OS_ROW(135)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_lobby(void);
+MOY_OS_USED(135);
+int32_t moy_lobby(void)
+{
+    return ((moy_os_fn_moy_lobby *)__moy_os->fn[135])();
+}
+#endif

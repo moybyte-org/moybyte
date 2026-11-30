@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   PauseMenu                   the card over a held game: Resume, Options, Quit
+#   PauseMenu                   the card over a held game: Resume, Restart, Quit
 #   DeleteConfirm               "Delete <title>?" before any cart is deleted
 #   SystemMenuUI                the system menu's rows and their actions
 #   SystemMenuUI.card_rows      the home's selected card as a menu group
@@ -94,7 +94,7 @@ class PauseMenu:
     """The pause menu (docs/history/look_2026-10.md step 25a): over a fullscreen game
     Super holds the run (`Pace.pause`: no tick, no draw, its clock and its
     music held) and a card centred on the glass names the game and offers
-    Resume, Restart, Options and Quit; Esc, B or Super again resumes, and
+    Resume, Restart and Quit; Esc, B or Super again resumes, and
     the cart's next frame comes as if no time passed. On a board with a
     desk, in both modes, over a game full screen or docked in the Editor's
     Run slot, Play in a window follows Resume (owner, 2026-10-31): the run
@@ -102,8 +102,11 @@ class PauseMenu:
     a game already in a window there is no such row. On a handheld
     Minimise follows Resume where the run can join the running set
     (owner, 2026-11-03; `Procs.minimise`): the game is held where it is
-    and the console goes home. Options is the card's
-    second page, the console's Volume (Esc goes back). The card is
+    and the console goes home. The console's settings are the bar's, which
+    shows over the paused game (`shows_bar`; owner, 2026-11-30): its system
+    menu and control center (Volume). The desk shows no bar over a paused
+    game, so its card keeps Options, a second page with the console's Volume
+    (Esc goes back). The card is
     runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
     drawn on the system canvas over the frozen frame; its keys and taps are
     its engine's, and a row chosen acts at the frame's tail.
@@ -126,12 +129,19 @@ class PauseMenu:
     words were, and chosen again, the words come back. A compiled cart that ships
     `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
 
-    ITEMS = ("Resume", "Restart", "Options", "Quit")
-    ICONS = ("play", "rotate", "settings", "close")
+    ITEMS = ("Resume", "Restart", "Quit")
+    ICONS = ("play", "rotate", "close")
+    RESTART_MATCH = "Restart Match"
+    BACK_LOBBY = "Back to Lobby"
+    HOST_MATCH_ITEMS = ("Resume", RESTART_MATCH, BACK_LOBBY, "Quit")
+    HOST_MATCH_ICONS = ("play", "rotate", "wifi", "close")
+    GUEST_MATCH_ITEMS = ("Resume", BACK_LOBBY, "Quit")
+    GUEST_MATCH_ICONS = ("play", "wifi", "close")
     MINIMISE = "Minimise"
-    HAND_ITEMS = ("Resume", MINIMISE, "Restart", "Options", "Quit")
-    HAND_ICONS = ("play", "minimize", "rotate", "settings", "close")
+    HAND_ITEMS = ("Resume", MINIMISE, "Restart", "Quit")
+    HAND_ICONS = ("play", "minimize", "rotate", "close")
     WINDOW = "Play in a window"
+    # Options only here: the desk shows no bar over a paused game (`shows_bar`)
     DESK_ITEMS = ("Resume", WINDOW, "Restart", "Options", "Quit")
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
@@ -182,6 +192,15 @@ class PauseMenu:
             return
         ws.run.player.pace.pause()
         self.stopped = False
+        np = ws.netplay
+        if np is not None:
+            np.pause(True)
+            if np.index == 0:
+                self.rows, self.icons = self.HOST_MATCH_ITEMS, self.HOST_MATCH_ICONS
+            else:
+                self.rows, self.icons = self.GUEST_MATCH_ITEMS, self.GUEST_MATCH_ICONS
+            self._open()
+            return
         offers = getattr(ws.wm, "offers_window", None)
         if offers is not None and offers():
             self.rows, self.icons = self.DESK_ITEMS, self.DESK_ICONS
@@ -347,6 +366,8 @@ class PauseMenu:
         self._hold.drop()
         self._release()
         self.ws.bar_layer.drop_strips("pause")   # its bar's strip with it
+        if self.ws.netplay is not None:
+            self.ws.netplay.pause(False)
         self.ws.run.player.pace.resume()
         self.ws.pause_touch()
 
@@ -425,6 +446,18 @@ class PauseMenu:
             self._shut()                  # the run stays held: it joins the running set
             if not ws.procs.minimise():
                 ws.run.player.pace.resume()
+        elif row == self.RESTART_MATCH:
+            self._shut()
+            ws.run.player.pace.resume()
+            if ws.link.lobby_start(ws):
+                ws.reset_canvas_state()
+                ws.start(plan="nearby")
+        elif row == self.BACK_LOBBY:
+            self._shut()
+            ws.run.player.pace.resume()
+            title = str((ws.cart or {}).get("title") or "")
+            ws.link.lobby_back(ws)
+            ws.play_sheet.reopen_lobby(ws, title, "")
         elif row == "Restart":
             self.close()
             ws.reset_canvas_state()
@@ -434,7 +467,14 @@ class PauseMenu:
             self._put()
             return
         elif row == "Quit":
-            self.close()
+            np = ws.netplay
+            if np is not None:
+                self._shut()
+                ws.run.player.pace.resume()
+                np.close()               # sends BYE before tearing down
+                ws.link.lobby_leave(ws)
+            else:
+                self.close()
             ws.reset_canvas_state()
             ws.spine.exit_to_caller()
         ws.mark_dirty()
@@ -1176,7 +1216,7 @@ class SystemMenuUI:
         ws = self.ws
         m = ws.sysmenu
         return (m.open and (m.comp is None or getattr(m.comp, "SCRIM", None) is not None)) \
-            or ws.about or ws.pause.open or ws.confirm.open
+            or ws.about or ws.pause.open or ws.confirm.open or ws.play_sheet.open
 
     def draw_full(self, dt):
         """The menu on a frame of the whole glass: the scrim, then the card.

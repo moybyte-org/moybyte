@@ -88,7 +88,7 @@ def _step(a, b, wire, frames=1):
 
 def _input_packet(session, newest, waiting, masks):
     return bytes([netplay.PROTO, netplay.T_INPUT, session, newest & 0xFF, newest >> 8,
-                  waiting & 0xFF, waiting >> 8] + [0] * 10 + [255, 255, 0, 0, 0] + list(masks))
+                  waiting & 0xFF, waiting >> 8] + [0] * 10 + [255, 255, 0, 0, 0, 0] + list(masks))
 
 
 def test_the_tape_reads_a_stale_slot_as_absent_not_as_old_input():

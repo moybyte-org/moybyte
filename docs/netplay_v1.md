@@ -1,9 +1,13 @@
 # Netplay v1 — the two-console lockstep contract
 
-**Status: SHIPPED and BINDING (last amended 2026-11-24).** Two kids open the
-same cart on their own consoles; the boards hear each other over ESP-NOW inside
-a second and simulate one game on two screens from a shared 30 or 60 Hz tape of button
-masks. Being in the same room is the pairing ceremony.
+**Status: SHIPPED and BINDING (last amended 2026-11-29).** A two-player cart
+starts as a one-player run with no radio, and its own menu opens the console's
+Multiplayer screen (`moybyte.lobby()`, `runtime/shell/play_sheet.py`): Same
+Screen shares one console across two controllers, and Nearby opens a lobby over
+ESP-NOW where one console hosts, another joins, and the host starts the match
+from frame zero (`docs/netplay_lobby_2026-12.md`, **#350**).
+Once started, the two boards simulate one game on two screens from a shared 30
+or 60 Hz tape of button masks.
 
 **The campaigns are archived.** `docs/history/espnow_multiplayer_2026-08.md` is
 the S3 transport ledger (the 26× that sat in a rate default, the RTT floor, the
@@ -11,12 +15,7 @@ four bugs the desk found that host tests could not, the input-latency hunt);
 `docs/history/espnow_p4_2026-08.md` is the C6-shim track (phases A–G, the BLE
 regression, the stall-rate hunt, the slave-image pipeline). Those are the
 RECORD; this file BINDS — the rules a change must not break, each with its date
-and the measurement that settled it. Trackers **#65**, **#7**, **#99**.
-
-**Pairing by sitting on the same cart is to be replaced by a choice**
-(owner, 2026-11-27): a two-player cart opens on a Players sheet, and a match
-forms only from a host's lobby that a guest joins. The design and its
-phases are `docs/netplay_lobby_2026-12.md`; the order of work is **#350**.
+and the measurement that settled it. Trackers **#65**, **#7**, **#99**, **#350**.
 
 ## 1. The bodies
 
@@ -209,15 +208,19 @@ invites, while a hand-sent unicast to the same MAC in that session was fine
 back. The invite re-sends until the guest's first input frame lands; one dropped
 START used to deadlock both consoles for good.
 
-**A match hears only its peer** (2026-11-09). Frames are neither signed nor
-encrypted, so the sender's MAC is the one check (`moy_match.h`, WHO IS HEARD):
+**A match hears only its peer, and forms only from a lobby** (2026-11-09,
+protocol 4 lobby 2026-11-29). Frames are neither signed nor encrypted, so the
+sender's MAC and the lobby id are the check (`moy_match.h`, WHO IS HEARD):
 a live match is bound to its peer's address, and an input frame, a BYE or a
 `net` message from any other console is dropped; outside a match a `net`
-message is taken from a console heard beaconing this cart. A START is taken
-only from a console heard beaconing and only for the cart this console sits
-on, so it re-runs that cart and opens nothing else. A console that takes the
-peer's address can still do all of it: the check narrows who, it does not
-authenticate.
+message is taken from a console heard beaconing this cart. A START or ROSTER is
+taken only from the host whose lobby this console joined and only with that
+lobby's id (`MOY_MATCH_PROTO = 4`); sitting on the same cart never auto-pairs,
+and protocol-3 beacons are listed in Nearby as `"needs an update"` and never
+answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
+resends every beacon tick while paused): the peer stalls without counting toward
+`MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
+paused flag and triggers give-up normally.
 
 **Ports: the link is a device any process opens** (owner, 2026-11-09,
 recorded on #246). Like a socket, the link belongs to no one game: the
@@ -257,58 +260,46 @@ down. A process holds
 four ports and the console `MOY_MATCH_PORTS` (8); the process's end closes
 what it left open.
 
-## 3. Nothing waits forever — every death has one exit
+## 3. Nothing waits forever — every exit is explicit
 
-A frozen screen with no explanation is what this removes. Every way a match can
-end funnels through **one exit in `native/moy_play/moy_match.c`** (`lost`) —
-print, end the session (the console's `ws.netplay` is a view of it and goes
-with it), and ask the console to re-run the cart solo. Its callers are the fall-behind death, a host whose invite is never
-answered, and an inbound T_BYE. Clearing only the link's reference left
-`ws.netplay` pointing at a corpse, and the re-run re-entered `Player.start`,
-whose adoption of `ws.netplay` is how a match forms at all — so the "solo" game
-picked the dead session back up and never simulated again (on glass: a survivor
-stuck at frame 2874, stalls past 6856, the link reporting no match; 2026-08-27,
-`387a68c`). **`Player.start` refuses to adopt a session that has declared itself
-dead**, for the re-runs the link never hears about (Editor PLAY, the dev `run`,
-a shelf tap) — which frees that run to form a NEW match. **Nor does it adopt a
-live session its own run already plays** (2026-11-27): a restart in place
-(the pause menu's or the stop card's Restart, the dev `run`) ends the match,
-since the peer's world cannot go back to frame zero with it, and the peer
-hears BYE (below) and re-runs solo. A match forming re-runs with a session
-the run never held, so it is adopted as before.
+A frozen screen with no explanation is what this removes. Every match end
+funnels through explicit actions in `native/moy_play/moy_match.c`:
+
+- **`MOY_MATCH_ACT_END` (BYE or GIVE_UP):** ends the session, clears
+  `ws.netplay` and releases its player slots, and opens the End card
+  (`Play solo`, `Back to lobby`, `Quit`) naming who left or went silent.
+- **`MOY_MATCH_ACT_LOBBY` (`Back to Lobby` or unanswered START):** ends the
+  lockstep session without sending `BYE` and returns both consoles to their
+  lobby with slots intact (or returns the host to an open lobby if START went
+  unanswered after `MOY_MATCH_START_TRIES`).
+- **`MOY_MATCH_ACT_LAUNCH` (START or Host `Restart Match`):** opens or restarts
+  the cart from frame zero with the new session id and seed inside the same
+  lobby; guests have no restart row in `PauseMenu` (owner, 2026-11-29).
+
+**`Player.start` refuses to adopt a session that has declared itself dead** or
+a live session its own run already plays, while preserving a freshly created
+session on `ws.netplay` (a host `Restart Match` or guest `START`) across
+`release_world`.
 
 **A console that leaves says so** (2026-11-27). Closing a live, bound session
-(the run's teardown: the pause menu's Quit, a `leave`, a stopped link) sends
-T_BYE naming the session, `MOY_MATCH_BYE_SENDS` times since the air has no
-ack, and the peer runs the exit above at its next poll instead of freezing
-for `MOY_MATCH_GIVE_UP` stalled retries, seconds of a held screen. A
-BYE naming another session is dropped; a sender older than the field sends
-none and is taken. The give-up stays the exit for a console that vanishes
-without a word: a reboot, a dropped socket, a paused run.
+(the pause menu's Quit, a `leave`, a stopped link) sends T_BYE naming the
+session, `MOY_MATCH_BYE_SENDS` times since the air has no ack, and the peer
+opens the End card on its next poll instead of waiting for `MOY_MATCH_GIVE_UP`
+stalled retries. A BYE naming another session is dropped.
 
 **The match's player slots go with it** (2026-11-27). A session registers
 both of its players' slots on the console's router, and a registered slot
 wins at its index, the local kid's slot 0 included. The link drops its view
 of a session the C side ended and gives those slots back
-(`LockstepSession.release`) before the solo re-run starts. Dropping the
-view alone left a "solo" Brick Siege fielding two frozen tanks, in that
-cart and every cart after it until the console restarted, which is how a
-match that had ended looked like one that never did (owner, T-Deck and
-CoreS3).
+(`LockstepSession.release`) before any End card or lobby return runs.
 
-**A stopped link asks nothing of the next run** (2026-11-06). The kernel's tail
-polls the link in C and the console syncs the cart it asks for in the Python
-frame's tail, which a front run never reaches: a START or a give-up landing in
-that gap leaves the request pending, and a run ended there stops the link with
-it. `moy_match_stop` drops it. Kept, the next multiplayer start's `offer()`
-synced it and re-ran the cart from inside `Player.start`, whose runtime then
-found the nested run's open ("moycore: a run is already open").
+**A stopped link asks nothing of the next run** (2026-11-06). `moy_match_stop`
+clears any pending action and lobby state so a request that landed in the
+kernel tail before stop never fires into the next run.
 
-**Two consoles on one bench pair the same way two kids do.** A board pass runs
-every suite at once, so the on-glass checks of a multiplayer seed take one
-machine-wide room (`tests/on_glass.py`'s `radio_room`): two boards in Brick
-Siege Lua together formed a match, whose guest re-run reads stop `place` and
-whose lockstep stalls on the peer.
+**Solo runs arm no radio** (2026-11-29). A bench running two-player seed carts
+in solo mode meets nobody, so a board pass needs no lock between boards; a hosted match on a bench is driven explicitly through the
+`link host|look|join|start|back|leave` dev verbs (`runtime/boot/devch_links.py`).
 
 **The PERF line names a match eating frames** (`13c3d9e`, 2026-08-27):
 `net=<ticks/s>` on both emitters, right after `fps=`, because for a linked game
@@ -444,19 +435,14 @@ global had to be renamed `players` → `tanks`: a list under that name shadows t
 verb, so the cart indexed its own roster where it meant to count pads. Touch and
 mouse are refused for a match's duration: only buttons cross the air.
 
-**LOCAL 2P is that same API with no radio** (#65 Phase 1). Settings → **2
-PLAYERS** hands a paired Bluetooth keyboard the second slot, so two kids share
-one screen on two real keyboards. The mechanism is #26's source model — a source
-carries a player, two of them disagreeing IS multiplayer — so `players()`
-answers 2 with no transport, session or netcode. Capability-gated on
-`ws.toggles.second_keyboard()`, non-None only where the board owns a keyboard already
-(the T-Deck); on a touch-only board the Bluetooth keyboard IS `ws.keyboard`, so
-handing it to player two leaves player one with nothing. Two honesty rules, both
-pinned: the setting **refuses** where it cannot work rather than reporting ON,
-and a **disconnected** keyboard gives its slot back, the slot being an intent
-re-resolved every poll — a latched one leaves a cart fielding a character nobody
-can move. **Dividing the T-Deck's built-in keyboard between two kids shipped and
-was pulled inside a day** (owner, 2026-08-22): it worked, and that thumb
+**LOCAL 2P (Same Screen) is that same API with no radio** (#65 Phase 1; #350).
+Picking Same screen on the Multiplayer screen assigns player 0 to whichever button source chose it and
+player 1 to the other connected button source (e.g. a paired Bluetooth keyboard
+on a T-Deck, or two controllers on a host/browser) for that run only, and
+returns every source to player 0 on exit. There is no console-wide setting
+(owner, 2026-11-29): the screen asks per run and greys Same screen with a
+reason when fewer than two button sources are connected. **Dividing the T-Deck's built-in keyboard between two kids shipped
+and was pulled inside a day** (owner, 2026-08-22): it worked, and that thumb
 keyboard is five centimetres wide.
 
 ## 7. Beaming a file (2026-11-18, #7; streamed 2026-11-19)

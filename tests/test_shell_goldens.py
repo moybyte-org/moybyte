@@ -1261,6 +1261,8 @@ def _after_appearance(ws, enter):
 # The game the pause menu holds, and the frames it plays first.
 _PAUSE_CART, _PAUSE_FRAMES = "Star Catcher", 30
 MENU_SURFACES = ("sysmenu", "pause", "pause_options")
+# Options is the desk's card's alone: a handheld's bar shows over its game.
+HAND_MENU_SURFACES = ("sysmenu", "pause")
 # The badges the About surfaces show found, with the targets' two days.
 # The System log page's ring: (t_us, level, process, text), levels syslog's.
 GOLDEN_LOG = (
@@ -1316,7 +1318,8 @@ def _menus_plan(ws, cfg):
                 ws.pause.choose(ws.pause.rows.index("Options"))
         return enter
 
-    return [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
+    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
+    return plan if cfg["windowed"] else plan[:2]
 
 
 PROCS_SURFACES = ("desk_two_games", "desk_close_refusal")
@@ -1983,7 +1986,7 @@ def surface_names(config_name):
     if cfg.get("plan") == "home":
         return ["launcher" if t == "games" else "launcher_" + t for t in HOME_TAB_IDS]
     if cfg.get("plan") == "menus":
-        return list(MENU_SURFACES)
+        return list(MENU_SURFACES if cfg["windowed"] else HAND_MENU_SURFACES)
     if cfg.get("plan") == "procs":
         return list(PROCS_SURFACES)
     if cfg.get("plan") == "tasks":

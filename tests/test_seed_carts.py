@@ -261,6 +261,7 @@ def test_harpoon_pop_harpoon_pops_and_splits(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
+    ns["menu"] = 0
     ns["bubbles"][:] = [[160.0, 120.0, 0.0, 0.0, 2]]     # one size-2 bubble, centred
     hu = ns["hunters"][0]
     hu[ns["H_X"]] = 160.0 - ns["PW"] / 2                 # player directly under it
@@ -311,6 +312,7 @@ def test_harpoon_pop_contact_costs_a_life(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Harpoon Pop")
     ns = ws.ns
+    ns["menu"] = 0
     hu = ns["hunters"][0]
     hu[ns["H_LIVES"]] = 3
     hu[ns["H_INV"]] = 0.0
@@ -321,6 +323,25 @@ def test_harpoon_pop_contact_costs_a_life(tmp_path):
     ws.input.begin_frame()
     ws.frame(1 / 30)
     assert hu[ns["H_LIVES"]] == 2, "touching a bubble must cost a life"
+
+    # Losing the last life stays on Game Over past the 1.6s countdown instead
+    # of falling through into empty bouncing bubbles, and A restarts cleanly.
+    hu[ns["H_LIVES"]] = 1
+    hu[ns["H_INV"]] = 0.0
+    hu[ns["H_DEAD"]] = 0.0
+    ns["bubbles"][:] = [[hu[ns["H_X"]] + ns["PW"] / 2, ns["PLAYER_TOP"] + 2, 0.0, 10.0, 1]]
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    assert ns["over"] > 0.0
+    for _ in range(90):
+        ws.input.begin_frame()
+        ws.frame(1 / 30)
+    assert ns["over"] > 0.0, "Game Over must stay up until a button is pressed"
+    ws.input.set_held("a", True)
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    ws.input.set_held("a", False)
+    assert ns["over"] == 0.0 and ns["menu"] == 1
 
 
 def test_harpoon_pop_high_score_persists(tmp_path):

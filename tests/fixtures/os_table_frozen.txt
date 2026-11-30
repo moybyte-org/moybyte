@@ -138,3 +138,4 @@
 132 moy_game_write | int moy_game_write(const char *path, size_t n, const void *data, size_t len)
 133 moy_game_erase | int moy_game_erase(const char *path, size_t n)
 134 moy_game_list | int moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst, size_t cap)
+135 moy_lobby | int32_t moy_lobby(void)

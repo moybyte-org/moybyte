@@ -27,7 +27,7 @@ from settings_layer import (SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
-PLAY = ("two_player", "steady", "crisp_pixels", "show_fps")
+PLAY = ("steady", "crisp_pixels", "show_fps")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)

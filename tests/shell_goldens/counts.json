@@ -1025,8 +1025,7 @@
     "web_console": [295, 8]
   },
   "tdeck_320x240_fs1_moy_menus": {
-    "pause": [10, 15],
-    "pause_options": [13, 6],
+    "pause": [10, 13],
     "sysmenu": [3, 12]
   },
   "tdeck_320x240_fs1_moy_night": {
@@ -1093,12 +1092,12 @@
     "status_cc": [48, 21],
     "status_cc_panel": [54, 23],
     "status_cc_scrolled": [37, 20],
-    "status_paused_bar": [8, 15],
+    "status_paused_bar": [8, 13],
     "status_vmstop": [4, 5]
   },
   "tdeck_320x240_fs1_tasks": {
-    "note_banner": [6, 11],
-    "rec_indicator": [3, 8],
+    "note_banner": [11, 14],
+    "rec_indicator": [8, 11],
     "tasks_crashed_service": [9, 24],
     "tasks_empty": [8, 15],
     "tasks_notes": [10, 16],

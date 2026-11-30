@@ -1,7 +1,7 @@
 """The Workstation's SETTINGS verbs: the `SETTINGS_TOGGLES` setters
-(`set_diag_live`/`set_diag_sd`/`set_steady`/`set_two_player`/`set_crisp_pixels`/
+(`set_diag_live`/`set_diag_sd`/`set_steady`/`set_crisp_pixels`/
 `set_show_fps`) over the one `_set_toggle` tail, the
-second-keyboard probe local 2P rides on, the time zone and the OTA channel
+second-keyboard probe same-screen 2P rides on, the time zone and the OTA channel
 choice. The
 console's `ws.toggles`: each verb writes the flat mirror, marks the repaint and
 persists through `prefs`. What the settings MEAN at boot (`load_system`'s
@@ -70,41 +70,15 @@ class SettingsToggles:
 
         A board qualifies only when it has a SECOND keyboard: the T-Deck's
         paired Bluetooth one, alongside the physical C3 keyboard it already
-        has. On the touch-only boards a BLE keyboard IS `ws.keyboard` -- the
-        only one there is -- so handing it to player two would leave player one
-        with nothing to press."""
+        has (or the CoreS3's Gamepad face beside a BLE keyboard). On the
+        touch-only boards a BLE keyboard IS `ws.keyboard` -- the only one
+        there is -- so handing it to player two would leave player one with
+        nothing to press."""
         ws = self.ws
         ble = getattr(ws, "ble_keyboard", None)
         if ble is None or ble is ws.keyboard:
             return None
         return ble if getattr(ble, "set_player", None) is not None else None
-
-    def set_two_player(self, on, persist=True):
-        """Flip LOCAL 2P (Settings -> 2 PLAYERS) and persist it.
-
-        Two kids, two real keyboards, one screen, and no radio between consoles.
-        The whole mechanism is that the second keyboard's input SOURCE carries a
-        player: a source with a player IS a player (#26), so `players()` reports
-        2 and every cart that offers a 2P mode finds it -- no transport, no
-        session, no netcode.
-
-        A board with no second keyboard reports OFF whatever it is told. Saying
-        otherwise would be the frozen-meter bug in another costume: the console
-        would claim two players while nothing on it could produce the second
-        one's buttons. (The keyboard slot stays honest at the other end too --
-        an UNCONNECTED Bluetooth keyboard does not hold the slot, or the cart
-        would field a character nobody could move.)"""
-        on = bool(on)
-        kb = self.second_keyboard()
-        if kb is None:
-            on = False
-        else:
-            try:
-                kb.set_player(1 if on else 0)
-            except Exception as exc:  # noqa: BLE001 -- a keyboard hiccup is not a crash
-                print("Moybyte 2 players failed:", exc)
-                on = False
-        self._set_toggle("two_player", on, persist)
 
     def set_crisp_pixels(self, on, persist=True):
         """Flip the CRISP PIXELS composite (Settings row, capability-gated) and

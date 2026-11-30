@@ -812,12 +812,20 @@ class Player(PlayerDiag):
         # The match dies with the run: drop the session's player slots so the
         # console is back to one local player the moment the cart is gone.
         if self.netplay is not None:
-            try:
-                self.netplay.close()
-            except Exception:  # noqa: BLE001 -- teardown must never block an exit
-                pass
+            same = self.ws.netplay is self.netplay
+            if same:
+                try:
+                    self.netplay.close()
+                except Exception:  # noqa: BLE001 -- teardown must never block an exit
+                    pass
+                self.ws.netplay = None
             self.netplay = None
-            self.ws.netplay = None
+        ps = getattr(self.ws, "play_sheet", None)
+        if ps is not None:
+            try:
+                ps.clear_same_screen()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             self.ws.input.netplay_live = False
             self.ws.input.match_clock = None
@@ -880,12 +888,17 @@ class Player(PlayerDiag):
             "upd=%d render=%d audio=%d" % (upd_ms, render_ms, audio_ms),
         )
 
-    def start(self, project):
+    def start(self, project, plan=None, chooser=None):
         """Start (or re-run) `project`'s cart under make_api. Resets the canvas draw
         state, stamps the cart clock, gates `wifi` by the manifest permission, execs
         the source, and captures _update/_draw. Any exception becomes cart_error/
         crash_line (returned False) so the caller opens to the desktop and frame()
-        paints the on-canvas panel instead of hanging. Returns True iff it started."""
+        paints the on-canvas panel instead of hanging. Returns True iff it started.
+
+        `plan` (#350): `"solo"` (or None) arms no lockstep radio; `"same"` binds
+        the chooser's input source as player 0 and the second connected source as
+        player 1 for this run only; `"nearby"` arms the radio and forms a match
+        only with another console that also chose nearby."""
         ws = self.ws
         self._run_seq += 1
         t0 = _ticks_ms()
@@ -924,37 +937,34 @@ class Player(PlayerDiag):
                 return True
         t_reclaim, t_audio = self._prepare_world(ws, project, cart, t0)
         wifi, net, gpio, console = self._grant_services(ws, project, cart)
-        # #65 Phase 2: a linked two-console match. THIS is the moment a solo run
-        # becomes one -- before the seed is drawn and before _init runs, so both
-        # consoles' rnd() start from the same place. The guest side has already
-        # been handed a session by its radio (link._on_start), so it just finds
-        # ws.netplay set; the host side offers here and becomes player 0.
+        # #350: per-run same-screen assignment (the chooser is player 0, the
+        # other connected button source is player 1); always cleared first so a
+        # prior run never leaks into this one.
+        ps = getattr(ws, "play_sheet", None)
+        if ps is not None:
+            try:
+                ps.clear_same_screen()
+                if plan == "same":
+                    ps.apply_same_screen(chooser)
+            except Exception:  # noqa: BLE001
+                pass
+        # #65 Phase 2 / #350 Phase A: a linked two-console match forms ONLY
+        # when the player chose NEARBY CONSOLE (or adopted an incoming START
+        # session on ws.netplay). A 1-Player or Same-Screen run arms NO radio
+        # and never re-pairs on restart.
         link = getattr(ws, "link", None)
-        if net is not None and link is not None:
-            # ARM the radio here and nowhere earlier. It is only up while a game
-            # that could use it is running: a console on a shelf has nobody to
-            # talk to. Announcing the cart is
-            # what lets a peer recognise "we are both in the same game".
+        _np = ws.netplay
+        if _np is not None and (_np is self.netplay or getattr(_np, "dead", False)):
+            if link is not None:
+                link.end_match(ws)
+            else:
+                ws.netplay = None
+            _np = None
+        if net is not None and link is not None and (plan == "nearby" or _np is not None):
             try:
                 ws.spine.wifi_hold("link")   # the STA up, owned by the wifi service, BEFORE the radio
                 link.start()
                 link.announce(cart.get("title") or "", 1, fps=cart.get("fps"))
-                # A DEAD match never survives into the next run (#65). The
-                # link's own give-up paths clear it as they re-run the cart,
-                # but a re-run arriving from anywhere else -- Editor PLAY, the
-                # dev channel's `run`, a kid re-launching from the shelf --
-                # would otherwise adopt a session whose advance() can only
-                # ever stall, and the cart would never simulate again.
-                # Nor does a live one survive a restart of the run that
-                # plays it (the pause menu's or the stop card's Restart, a
-                # dev `run`): the peer cannot rejoin a world at frame zero,
-                # so the match ends, the peer hears BYE and plays on solo.
-                # A match forming re-runs with a session this run never held.
-                _np = ws.netplay
-                if _np is not None and (_np is self.netplay or getattr(_np, "dead", False)):
-                    link.end_match(ws)
-                if ws.netplay is None:
-                    link.offer(ws, cart.get("title") or "")
             except Exception as exc:  # noqa: BLE001 -- a radio must never block a cart
                 print("Moybyte link failed:", exc)
         # Gated on the same permission: an unlinked console leaves this None and

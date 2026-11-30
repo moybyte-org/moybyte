@@ -114,7 +114,6 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 
-from radio_room import radio_room  # noqa: E402 -- HERE is on sys.path above
 
 FORMAT = 1
 
@@ -678,8 +677,7 @@ class Stage:
                 b.drain(1.0)
 
     def cart(self, title, label=None, samples=PERF_SAMPLES):
-        with radio_room(title):
-            self._cart(title, label, samples)
+        self._cart(title, label, samples)
 
     def _cart(self, title, label, n):
         import p4_perf

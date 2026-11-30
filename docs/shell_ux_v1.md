@@ -472,8 +472,11 @@ A tap over a fullscreen game opens the **pause menu**; anywhere else it opens th
 the one it opened, and **Esc** closes either and steps back (Options to the pause
 menu, the pause menu to the game). The pause menu holds the run — no tick, no draw,
 its `time()` and its music stopped where they are — and offers Resume, Restart (the
-same cart from the top, the same caller), Options (the console's Volume) and Quit
-(return to caller); Resume gives the cart its next frame as if no time passed.
+same cart from the top, the same caller) and Quit (return to caller); Resume gives
+the cart its next frame as if no time passed. The console's settings are the bar's,
+which shows over the paused game: its system menu's Settings and the control
+center's Volume (owner, 2026-11-30). The desk shows no bar over a paused game, so
+there the menu keeps Options, the console's Volume.
 On a board with a desk, in console mode and on the desk alike, the menu over a
 game full screen, or docked in the Editor's Run slot, has **Play in a window**
 after Resume (owner, 2026-10-31): the run goes on where it stood in a desk

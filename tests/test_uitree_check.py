@@ -30,6 +30,7 @@ PORTED = (
     "about_ui",
     "confirm_ui",
     "pause_ui",
+    "play_sheet_ui",
     "sysmenu_ui",
     "uitree_popover_at",
     "uitree_repeats",

@@ -117,8 +117,8 @@ def _console(tmp_path, monkeypatch, bufs, ref, windowed, force=True):
 
 
 def _cards(ws, frame):
-    """The pause card over a running game moved along, Options and back,
-    resumed; then the stop card over a run that crashed, moved along."""
+    """The pause card over a running game moved along, resumed; then the
+    stop card over a run that crashed, moved along."""
     open_cart(ws, "Stripes")
     frame(6)
     ws.pause.show()
@@ -126,10 +126,6 @@ def _cards(ws, frame):
     for n in ("down", "down", "up"):
         ws.pause.handle_input(_Key(n))
         frame(2)
-    ws.pause.choose(2)                  # Options: a smaller card over the frame
-    frame(3)
-    ws.pause.back()
-    frame(3)
     ws.pause.close()
     frame(4)
     ws.cart_error = "boom"

@@ -695,7 +695,7 @@ class InputRouter:
         else over them: the bar's keys are the pause menu's to share."""
         ws = self.ws
         return (ws.pause.open and ws.pause.shows_bar() and not ws.sysmenu.open
-                and not ws.confirm.open)
+                and not ws.confirm.open and not ws.play_sheet.open)
 
     def bar_open_x(self, where):
         """Where on `where`'s bar the keys land (an x in its bar's
@@ -745,8 +745,8 @@ class InputRouter:
             # Ctrl+Alt+arrows move the desk Editor's dividers; Ctrl+Left and
             # Right are the caret's word steps, the Code tab's chords
             return False
-        if not (dx or dy) or ws.pause.open or ws.confirm.open or ws.sysmenu.open \
-                or ws.wm.popover_takes_keys():
+        if not (dx or dy) or ws.pause.open or ws.confirm.open or ws.play_sheet.open \
+                or ws.sysmenu.open or ws.wm.popover_takes_keys():
             return False
         desk = ws.built_editor_desk
         if not ((ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")

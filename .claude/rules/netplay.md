@@ -80,12 +80,19 @@ belongs here is only what a coder must not undo:
   never runs. Do not let a beam start beside a match, and do not give a
   bound beam's tick a question for the radio: on the Waveshare P4 each is a
   round trip to the C6 on the link the chunks arrive by (§7).
-- **Nothing waits forever.** An unanswered invite and a match that falls too far
-  behind both give up and re-run the cart solo; a frozen screen with no
-  explanation is the one outcome designed out.
+- **Nothing waits forever, and pairing is an explicit lobby** (protocol 4,
+  2026-11-29, #350). Sitting on the same cart never auto-pairs: a two-player
+  cart runs solo with no radio until its own menu opens the console's
+  Multiplayer screen (`moybyte.lobby()`, `runtime/shell/play_sheet.py`), and a
+  match forms only when one console hosts a lobby and another joins it. `BYE` and
+  `GIVE_UP` open the End card (`Play solo` / `Back to lobby` / `Quit`),
+  `Back to Lobby` returns both consoles with slots intact, and Host's
+  `Restart Match` restarts both from frame zero inside the same lobby (guests
+  have no restart). Pausing sends `MOY_MATCH_IN_PAUSED` so the peer stalls
+  without triggering give-up, while silence past `PEER_TTL_MS` still gives up.
 - **A restart must not stop the radio** (`Player.release_world` stops the link
-  only when `ws.netplay` is None) -- a forming match re-runs the cart, and the
-  dying run used to kill the session that caused the restart.
+  only when `ws.netplay` is None, and never closes a newer session already
+  placed on `ws.netplay` by a host `Restart Match` or incoming `START`).
 - **Board scope: EVERY console board, and the browser a Zero serves** on
   its board's radio (`docs/netplay_v1.md` §5: the board relays, the page
   plays any cart with the permission, Python or Lua); the P4
@@ -118,19 +125,13 @@ belongs here is only what a coder must not undo:
   window (the S3 commit's "half the set is worse than none" state, 0890249).
   The P4's sdkconfig.board now states the set in the RMT namespace, with the
   prose; numbers in #58.
-- **LOCAL 2P is the same cart API with no radio at all** (#65 Phase 1): Settings
-  -> **2 PLAYERS** gives a paired Bluetooth keyboard the second player slot, so
-  two kids share one screen using two real keyboards. Capability-gated on
-  `ws.toggles.second_keyboard()`, which is non-None only where a board ALREADY has a
-  keyboard of its own (the T-Deck); elsewhere the Bluetooth one is `ws.keyboard`
-  and reassigning it would strand player one. The mechanism is entirely #26's: a
-  source carries a player, two disagreeing IS multiplayer. Two honesty rules fell
-  out and both are pinned -- the setting REFUSES where it cannot work, and a
-  DISCONNECTED keyboard releases its slot rather than leaving a cart with a
-  character nobody drives. **Dividing the T-Deck's built-in keyboard between two
-  kids was built and REVERTED the same day (owner call, 2026-08-22): that thumb
-  keyboard is far too small for two people, and the second keyboard is the
-  answer.**
+- **LOCAL 2P (Same Screen) is the same cart API with no radio at all** (#65
+  Phase 1, #350): choosing Same screen on the Multiplayer screen assigns player
+  0 to the chooser's button source and player 1 to the other connected button
+  source for that run only, with no console-wide setting. Capability-gated on two distinct button sources
+  (e.g. a T-Deck's built-in keyboard plus a connected BLE keyboard); greyed
+  with a reason otherwise. **Dividing the T-Deck's built-in keyboard between
+  two kids was built and REVERTED the same day (owner call, 2026-08-22).**
 - **`system_carts/moybyte.brick_siege.moy` and `moybyte.harpoon_pop.moy` are two-player**, and
   read `btn(name, i)` without learning where the second pad came from -- the
   point of one API. The Lua twin is ported in step (its parity test compares

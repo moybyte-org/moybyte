@@ -757,6 +757,7 @@ def _port(port):
 _IO_CB = dict(_Io._fields_)
 _SEND, _RECV, _ADD = _IO_CB["send"], _IO_CB["recv"], _IO_CB["add_peer"]
 _RECOVER, _CHANNEL, _SAY = _IO_CB["recover"], _IO_CB["channel"], _IO_CB["say"]
+_LAST_RSSI = _IO_CB["last_rssi"]
 
 
 _MSIGS = (
@@ -767,8 +768,15 @@ _MSIGS = (
     ("moy_match_stop", [ctypes.c_void_p], None),
     ("moy_match_announce", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int], None),
     ("moy_match_set_config", [ctypes.c_void_p, ctypes.c_char_p], None),
-    ("moy_match_offer_seeded", [ctypes.c_void_p, ctypes.c_char_p, _U32, _B, _U32],
-     ctypes.c_int),
+    ("moy_match_lobby_host", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                              _U32, _U32, _U32], ctypes.c_int),
+    ("moy_match_lobby_join", [ctypes.c_void_p, ctypes.c_char_p, _U32, ctypes.c_char_p,
+                              ctypes.c_char_p, _U32, _U8, _U32], ctypes.c_int),
+    ("moy_match_lobby_ready", [ctypes.c_void_p, _B], None),
+    ("moy_match_lobby_start", [ctypes.c_void_p, _U32, _B, _U32], ctypes.c_int),
+    ("moy_match_lobby_back", [ctypes.c_void_p], None),
+    ("moy_match_lobby_leave", [ctypes.c_void_p], None),
+    ("moy_lockstep_pause", [ctypes.c_void_p, _B], None),
     ("moy_match_poll", [ctypes.c_void_p, _U32], ctypes.c_int),
     ("moy_match_drain_input", [ctypes.c_void_p, _U32, ctypes.c_int], ctypes.c_int),
     ("moy_match_end", [ctypes.c_void_p], None),
@@ -776,6 +784,8 @@ _MSIGS = (
     ("moy_match_send_msg", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_take_msg", [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_action", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
+    ("moy_match_action_why", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                              ctypes.c_char_p, ctypes.c_size_t], ctypes.c_int),
     ("moy_match_port_open", [ctypes.c_void_p, _U16, ctypes.c_int], ctypes.c_int),
     ("moy_match_port_close", [ctypes.c_void_p, _U16], ctypes.c_int),
     ("moy_match_port_send", [ctypes.c_void_p, _U16, ctypes.c_char_p, ctypes.c_size_t, _U32],
@@ -789,7 +799,8 @@ _MSIGS = (
     ("moy_match_ports_open", [ctypes.c_void_p], ctypes.c_int),
     ("moy_match_dispatch", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
                             ctypes.c_size_t, _U32], None),
-    ("moy_match_candidate", [ctypes.c_void_p, ctypes.c_char_p, _U32], ctypes.c_void_p),
+    ("moy_match_dispatch_rssi", [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                                 ctypes.c_size_t, _U32, _B, ctypes.c_int8], None),
     ("moy_lockstep_begin", [ctypes.c_void_p, ctypes.c_int, _U32, _U8, ctypes.c_char_p],
      ctypes.c_int),
     ("moy_lockstep_close", [ctypes.c_void_p], None),
@@ -868,11 +879,24 @@ class Match:
         self._io_obj = io
         self._io = _Io(_SEND(self._send), _RECV(self._recv), _ADD(self._add),
                        _RECOVER(self._recover), _CHANNEL(self._channel), _SAY(self._say),
-                       None)
+                       None, _LAST_RSSI(self._last_rssi))
         self._p = ctypes.cast(ctypes.byref(self._m), ctypes.c_void_p)
         d.moy_match_init(self._p, ctypes.cast(ctypes.byref(self._io), ctypes.c_void_p),
                          str(name).encode(), str(board).encode(),
                          int(entropy) & 0xFFFFFFFF)
+
+    def _last_rssi(self, _ctx, out):
+        fn = getattr(self._io_obj, "last_rssi", None)
+        if fn is None:
+            return False
+        try:
+            v = fn()
+        except Exception:  # noqa: BLE001
+            return False
+        if v is None:
+            return False
+        out[0] = max(-128, min(127, int(v)))
+        return True
 
     # -- the transport's trampolines --
     def _send(self, _ctx, mac, data, n):
@@ -937,6 +961,10 @@ class Match:
             return getattr(m, name).decode("utf-8", "replace")
         if name == "mac":
             return bytes(m.mac)
+        if name == "lobby_role":
+            return m.lobby.role
+        if name == "lobby_id":
+            return m.lobby.id
         s = m.s
         if name == "config":
             c = s.config.decode("utf-8", "replace")
@@ -1008,10 +1036,46 @@ class Match:
     def set_config(self, cfg):
         self._d.moy_match_set_config(self._p, None if cfg is None else cfg.encode())
 
-    def offer(self, cart, now, seed=None):
-        return bool(self._d.moy_match_offer_seeded(
-            self._p, (cart or "").encode(), int(now) & 0xFFFFFFFF, seed is not None,
+    def lobby_host(self, title, cart_id, version, size, now):
+        return bool(self._d.moy_match_lobby_host(
+            self._p, (title or "").encode(), (cart_id or "").encode(),
+            int(version) & 0xFFFFFFFF, int(size) & 0xFFFFFFFF, int(now) & 0xFFFFFFFF))
+
+    def lobby_join(self, host_mac, lobby_id, title, cart_id, version, host_ch, now):
+        return bool(self._d.moy_match_lobby_join(
+            self._p, bytes(host_mac)[:6].ljust(6, b"\0"), int(lobby_id) & 0xFFFFFFFF,
+            (title or "").encode(), (cart_id or "").encode(),
+            int(version) & 0xFFFFFFFF, int(host_ch) & 0xFF, int(now) & 0xFFFFFFFF))
+
+    def lobby_ready(self, ready):
+        self._d.moy_match_lobby_ready(self._p, bool(ready))
+
+    def lobby_start(self, now, seed=None):
+        return bool(self._d.moy_match_lobby_start(
+            self._p, int(now) & 0xFFFFFFFF, seed is not None,
             0 if seed is None else int(seed) & 0xFFFFFFFF))
+
+    def lobby_back(self):
+        self._d.moy_match_lobby_back(self._p)
+
+    def lobby_leave(self):
+        self._d.moy_match_lobby_leave(self._p)
+
+    def lobby_info(self):
+        l = self._m.lobby
+        if l.role == 0:
+            return None
+        return (l.role, l.id, bytes(l.host_mac), bytes(l.guest_mac),
+                bool(l.has_guest), bool(l.guest_ready), bool(l.joined),
+                bool(l.closed), bool(l.full),
+                l.host_name.decode("utf-8", "replace"),
+                l.guest_name.decode("utf-8", "replace"),
+                l.note.decode("utf-8", "replace"),
+                l.cart_id.decode("utf-8", "replace"),
+                l.cart_version, l.host_ch)
+
+    def pause(self, on):
+        self._d.moy_lockstep_pause(self._p, bool(on))
 
     def poll(self, now):
         return self._d.moy_match_poll(self._p, int(now) & 0xFFFFFFFF)
@@ -1074,13 +1138,17 @@ class Match:
 
     def action(self):
         buf = ctypes.create_string_buffer(_M_CART)
-        a = self._d.moy_match_action(self._p, buf, _M_CART)
-        return buf.value.decode("utf-8", "replace") if a else None
+        why = ctypes.create_string_buffer(48)
+        a = self._d.moy_match_action_why(self._p, buf, _M_CART, why, 48)
+        if not a:
+            return None
+        return (a, buf.value.decode("utf-8", "replace"), why.value.decode("utf-8", "replace"))
 
-    def dispatch(self, mac, msg, now):
+    def dispatch(self, mac, msg, now, rssi=None):
         msg = bytes(msg)
-        self._d.moy_match_dispatch(self._p, bytes(mac)[:6], msg, len(msg),
-                                   int(now) & 0xFFFFFFFF)
+        self._d.moy_match_dispatch_rssi(
+            self._p, bytes(mac)[:6], msg, len(msg), int(now) & 0xFFFFFFFF,
+            rssi is not None, 0 if rssi is None else max(-128, min(127, int(rssi))))
 
     # -- beaming a file (moy_match.h, BEAMING A FILE) --
     def beam_send(self, title, what, size, now):
@@ -1129,22 +1197,18 @@ class Match:
                 i.resent, i.refused, i.rate, i.ram)
 
     def peers(self):
-        """[(mac, name, board, cart, state, seen)] of every peer row."""
+        """[(mac, name, board, cart, state, seen, cart_id, cart_version,
+        lobby_id, cart_size, have, want, proto, rssi, ch)] of every peer row."""
         out = []
         for p in self._m.peers:
             if p.used:
                 out.append((bytes(p.mac), p.name.decode("utf-8", "replace"),
                             p.board.decode("utf-8", "replace"),
-                            p.cart.decode("utf-8", "replace"), p.state, p.seen))
+                            p.cart.decode("utf-8", "replace"), p.state, p.seen,
+                            p.cart_id.decode("utf-8", "replace"), p.cart_version,
+                            p.lobby_id, p.cart_size, p.have, p.want, p.proto,
+                            int(p.rssi) if p.has_rssi else None, p.ch))
         return out
-
-    def candidate(self, cart, now):
-        r = self._d.moy_match_candidate(self._p, (cart or "").encode(), int(now) & 0xFFFFFFFF)
-        if not r:
-            return None
-        p = _Peer.from_address(r)
-        return (bytes(p.mac), p.name.decode(), p.board.decode(), p.cart.decode(),
-                p.state, p.seen)
 
     def begin(self, index, seed, session, cfg):
         return self._d.moy_lockstep_begin(self._p, int(index), int(seed) & 0xFFFFFFFF,

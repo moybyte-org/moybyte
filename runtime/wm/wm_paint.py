@@ -599,7 +599,7 @@ class WindowPaint:
             self._bezel_paints = 0
         self._bezel_frame = drawn
         ws = self.ws
-        if ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.about \
+        if ws.sysmenu.open or ws.pause.open or ws.confirm.open or ws.play_sheet.open or ws.about \
                 or self.popover_takes_keys():
             # A card over the game washes the frame each frame: the bezel is
             # painted under it each frame, or the wash compounds on it.

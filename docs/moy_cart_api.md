@@ -623,17 +623,20 @@ There is **one** multiplayer API and the way the extra players arrive (a second 
 gamepad, a phone over the web view, another Moybyte over the radio) is just a backend —
 your cart never knows the difference.
 
-**Two ways to get a second player today**, and your cart is written the same for both:
+**Two ways to get a second player today**, and your cart is written the same for both.
+A two-player game starts as a one-player game and offers the second player from its
+own menu: its Multiplayer row calls `moybyte.lobby()` (a Moybyte call,
+`docs/app_api_v1.md`), which opens the console's Multiplayer screen over the paused
+game (`docs/netplay_lobby_2026-12.md`):
 
-- **One console, two kids.** Pair a Bluetooth keyboard to a console that already
-  has its own (a T-Deck), then Settings → **2 PLAYERS**: the built-in keyboard is
-  player one and the Bluetooth one is player two, on one screen. Nothing else
+- **One console, two kids.** Same screen, where a second controller is connected
+  (a Bluetooth keyboard beside a T-Deck's own, two gamepads): whoever chose it is
+  player one and the other controller player two, for that run. Nothing else
   changes — `players()` just becomes `2`.
-- **Two consoles, one game.** Both kids open the *same* game with the
-  `"multiplayer"` permission, and the consoles find each other over the radio and
-  play together, each on their own screen. There is nothing to set up: being in
-  the same room is the whole handshake. The game restarts when your friend joins,
-  because both consoles have to start from the same first frame.
+- **Two consoles, one game.** Both consoles need the game and its
+  `"multiplayer"` permission. One kid hosts from the Multiplayer screen, the
+  other joins from the list of consoles nearby, and the host starts: both
+  consoles run the game from the same first frame, each on its own screen.
 
 > **Writing a game that works two-console:** always read `btn(name, 0)` and
 > `btn(name, 1)` with an explicit player number, never bare `btn(name)`, for

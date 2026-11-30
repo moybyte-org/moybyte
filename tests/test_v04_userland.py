@@ -649,6 +649,7 @@ def test_brick_siege_brick_crumbles_steel_stops(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_cart(ws, "Brick Siege")
     ns = ws.ns
+    ns["menu"] = 0                              # past the title menu, into play
     TS = ns["TS"]
     tm = ws.run.project.play_map                # the run's own map (E-02)
     # find a brick and a steel cell in the loaded field
@@ -1480,7 +1481,7 @@ def _open_cart_map(tmp_path, cart_name):
             break
     assert sel is not None, "cart %r not seeded" % cart_name
     ws.launcher.sel = sel
-    ws.open()
+    ws.open(plan="solo")
     ws.text.open_map()
     assert ws.menu_view == "map" and ws.map_ui.mapedit is not None
     drv = host_app.ConsoleDriver(ws)
