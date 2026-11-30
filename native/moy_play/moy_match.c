@@ -1776,8 +1776,10 @@ static bool nearby_scans(const moy_match_t *m) {
 // The beacon tick's channel (MOY_MATCH_HOME_CH): read where the radio is;
 // a free station follows its joined lobby's host, else goes where a pinned
 // peer was heard, else stays where its beam's peer was last heard, else home,
-// else probes the other channels. A hosting console holds its channel and
-// never probes away; a live match never tunes. While Nearby is open (state 1,
+// else probes the other channels. A hosting console probes as a free one
+// does until a guest has joined, so it finds a guest pinned elsewhere (a page
+// a Zero serves sits on its router's channel), then holds its channel; a
+// live match never tunes. While Nearby is open (state 1,
 // no lobby) or a beam listens, probe at BEAM_PROBE_MS (150 ms).
 static void tune(moy_match_t *m, uint32_t now) {
     m->tuned_at = now;
@@ -1798,7 +1800,7 @@ static void tune(moy_match_t *m, uint32_t now) {
         return;
     }
     int want = 0;
-    bool kin = m->lobby.role == MOY_LOBBY_HOST;
+    bool kin = m->lobby.role == MOY_LOBBY_HOST && m->lobby.has_guest;
     if (m->lobby.role == MOY_LOBBY_GUEST && !m->lobby.closed) {
         kin = true;
         if (m->lobby.host_ch != 0) {

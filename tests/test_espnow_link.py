@@ -393,6 +393,47 @@ def test_a_free_console_finds_a_peer_pinned_to_its_aps_channel():
     assert b.wlan.ch == 6, "the free one followed it"
 
 
+def test_a_free_host_finds_a_guest_pinned_to_its_aps_channel():
+    """The other way round, which is a page a Zero serves joining a
+    console's game: the guest's station is on its AP's channel and cannot
+    move, the free host's sits at home. A host with no guest yet probes as a
+    free console does, hears the pinned guest's beacon and goes to its
+    channel, where the guest finds the game, joins, and the match forms with
+    the guest's station still associated. Once its guest has joined, a host
+    holds its channel."""
+    air, clock, a, b = _pair(lambda ws, title: True)
+    b.wlan.ch, b.wlan.assoc = 6, True        # the guest's station is on its AP
+    wsa, wsb = _Ws(), _Ws()
+    assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
+    b.looking("Brick Siege")
+    for _ in range(120):
+        clock.advance(160)
+        a.poll(wsa)
+        b.poll(wsb)
+        found = b.sessions_for("moybyte.brick_siege", "Brick Siege")
+        if found and found[0].ch == 6:       # a beacon sent mid-probe names home
+            break
+    assert found and found[0].ch == 6, "the pinned guest found the free host on its channel"
+    p = found[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    for _ in range(20):
+        clock.advance(50)
+        a.poll(wsa)
+        b.poll(wsb)
+        if a.lobby_info().has_guest:
+            break
+    assert a.lobby_info().has_guest
+    for _ in range(20):                      # a host with its guest never probes away
+        clock.advance(400)
+        a.poll(wsa)
+        b.poll(wsb)
+        assert a.wlan.ch == 6
+    assert a.lobby_start(wsa)
+    b.poll(wsb)
+    assert a.session is not None and b.session is not None, "the match formed"
+    assert b.wlan.ch == 6 and b.wlan.assoc, "the pinned station never moved"
+
+
 def test_two_free_consoles_meet_at_home_and_a_match_never_tunes():
     air, clock, a, b = _pair(lambda ws, title: True)
     b.wlan.ch = 9                            # a station's scan left it elsewhere
