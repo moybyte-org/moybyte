@@ -220,6 +220,10 @@ def select():
     s.selecting = ed.selecting()
 
 
+def select_all():
+    s.note.select_all()
+
+
 def copy():
     s.note.copy()
 
@@ -265,9 +269,10 @@ ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), 
 ui.action("make", "Make", make)
 ui.action("rename_it", "Rename", make)
 ui.action("cancel", "Cancel", cancel)
-ui.action("undo", "Undo", undo, hint="")
-ui.action("redo", "Redo", redo, hint="")
+ui.action("undo", "Undo", undo, keys=("ctrl+z",), hint="")
+ui.action("redo", "Redo", redo, keys=("ctrl+y",), hint="")
 ui.action("select", "Select", select, hint="")
+ui.action("select_all", "Select all", select_all, keys=("ctrl+a",), hint="")
 ui.action("copy", "Copy", copy, keys=("ctrl+c",), hint="")
 ui.action("cut", "Cut", cut, keys=("ctrl+x",), hint="")
 ui.action("paste", "Paste", paste, keys=("ctrl+v",), hint="")
