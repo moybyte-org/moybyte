@@ -138,7 +138,7 @@ local function draw_arcade_btn(x, y, w, h, label, body_c, hi_c, dark_c, fg, sel,
 end
 
 local function apply_moy_pal(c)
-  pal(12, c); pal(1, SHADE[c] or 1); pal(15, HILITE[c] or 7); pal(14, CHEEK[c] or 14)
+  pal(12, c); pal(1, SHADE[c] or 1); pal(6, HILITE[c] or 7); pal(15, HILITE[c] or 7); pal(14, CHEEK[c] or 14)
 end
 
 local function draw_moy_hero(x, y, size, c, happy, hat, flip)
