@@ -1183,7 +1183,9 @@ settings namespaced under your app's `id`, saved as it is written; `None`
 (Lua `nil`) for a key never set. Your app and its service share them. Games
 hold the same `prefs` (owner, 2026-11-18, #261) and ask for no permission:
 a game's run's grant carries the prefs role alone, under the game's `id`, so a game
-that becomes an app keeps its rows; a compiled game imports them from
+that becomes an app keeps its rows, and beside it a Lua game's granted device
+permissions, which its handles answer under (Devices by handle, §10) as a
+Python game's device faces answer under its run's; a compiled game imports them from
 `"moybyte.prefs"` (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
 **A cart's own files** need no permission either: any cart, app or game,
@@ -1884,7 +1886,7 @@ holds no grant. Its scenes, paint images and mouse are Moybyte's other
 extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
 **Devices by handle.** A compiled program (a compiled app or game, a WASI program,
-a native module) and a Lua program (an app or a service) hold a lease or a
+a native module) and a Lua program (an app, a game or a service) hold a lease or a
 device API by a handle where a Python program holds an object (`native/moy_kernel/moy_dev.h` is the authority
 on the leases' names, keys and answers, `runtime/system/dev_handles.py` on
 the device APIs'). `dev_open(name, cfg)` answers the handle:

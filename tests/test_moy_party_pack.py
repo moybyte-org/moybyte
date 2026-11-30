@@ -186,3 +186,16 @@ def test_party_pack_host_and_handheld_guest_across_modes(tmp_path):
         _tick(ws_g, clock, 1, dt_ms=40)
     assert ws_h.run.player.cart_error is None
     assert ws_g.run.player.cart_error is None
+
+
+def test_a_lua_game_holds_only_the_device_permissions_it_was_granted():
+    """A game's grant is prefs and, for a Lua game, the device permissions
+    among those the owner granted (the trust ladder): the manifest asking is
+    not enough, and no role comes with them."""
+    from runtime import player
+    lua = {"runtime": "lua", "permissions": ["graphics", "multiplayer", "leds"]}
+    assert player._game_perms(lua, ("graphics", "multiplayer")) == ("multiplayer", "prefs")
+    assert player._game_perms(lua, ("graphics",)) == ("prefs",)
+    assert player._game_perms(lua, ()) == ("prefs",)
+    py = {"runtime": "python", "permissions": ["multiplayer"]}
+    assert player._game_perms(py, ("multiplayer",)) == ("prefs",)
