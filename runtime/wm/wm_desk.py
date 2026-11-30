@@ -112,6 +112,7 @@ class _BackdropLayer(Layer):
         self._open_fn = self._tile_open   # (bound once: a frame allocates none)
         self._fed = 0
         self._fed_drawn = 0           # the `_fed` the cache's column was painted at
+        self._near = False            # the pointer was over the column's rect when seen last
         self._mark = False            # the column could show its focus mark as it drew
         self._bar_owed = False        # the windows' chips moved since the cache's bar
         self._bar_stop = None         # the desk bar's stop the keys were on as it drew
@@ -245,23 +246,16 @@ class _BackdropLayer(Layer):
             # DRAG still restores every frame: there the window moves, so the
             # backdrop it uncovers is genuinely damaged.
             if wm._drag is None and wm._resize is None:
-                # A VISIBLE cursor whose drawn state changed forces the restore:
-                # the cursor sprite from the last paint is baked into the
-                # retained buffer, and skipping here left a trail of stale
-                # cursors across the desk (measured on the host: from the third
-                # consecutive moving frame on). Finger gestures keep the #155
-                # skip -- the cursor is hidden there, nothing to erase.
+                # A moving cursor restores nothing here: it puts back what lay
+                # under its last stamp in each buffer itself (`pointers.Under`),
+                # so a mouse's motion costs its own box, not the whole desk.
                 tile = self.ws.bar_layer.tile_on()
                 if tile != wm._tile_shown:
                     # a popover opened or closed over a bar item it selects:
                     # every buffer takes the item as it now stands
                     wm._tile_shown = tile
                     wm._desk_streak = 0
-                ptr = self.ws.ptr_state()
-                last = self.ws.last_ptr
-                cursor_live = ((ptr is not None and ptr[2])
-                               or (last is not None and last[2]))
-                if not (cursor_live and ptr != last) and not col \
+                if not col \
                         and wm._desk_streak >= wm.retained_n() and not wm._scrim_up():
                     wm._desk_painted = False   # untouched: windows may skip too
                     wm._damage_rects = ()      # the desk changed nowhere
@@ -747,7 +741,16 @@ class _BackdropLayer(Layer):
             self.ws.bar_layer.handle_bar_tap("desk", px, py)
             return True
         h = self._host
-        if h is not None and h.point(px, py, click, self.ws.pointer.down):
+        if h is None:
+            return True
+        # A hover marks only inside the column's rect: a mouse that crosses
+        # the desk's ground, there and before, owes the column no paint (and
+        # the desk no whole restore under it).
+        r = self._column_rect()
+        near = r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]
+        down = self.ws.pointer.down
+        if h.point(px, py, click, down) and (click or down or near or self._near):
             self._fed += 1
             self.ws.mark_dirty()
+        self._near = near
         return True
