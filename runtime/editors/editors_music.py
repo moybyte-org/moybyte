@@ -89,9 +89,11 @@ class MusicEditor(OpHistoryMixin):
                         can author new effects), and nudge_speed sets playback speed.
 
       view == "song" -- the looping PHRASE: a row of SLOTS, each an SFX id. The
-                        cursor picks a slot; set_slot / nudge_slot point it at an SFX,
-                        add_slot/del_slot grow/shrink the phrase, nudge_speed sets the
-                        phrase tempo. select_track walks the bank's music tracks.
+                        cursor picks a slot; set_slot / nudge_slot point it at an SFX
+                        (which becomes the picked sound, `sfx_idx`), add_slot
+                        grows the phrase by the picked sound, del_slot shrinks
+                        it, nudge_speed sets the phrase tempo. select_track
+                        walks the bank's music tracks.
 
     The bank is guaranteed non-empty on construction (a default SFX + track are
     created if missing) so the grid is never blank. `dirty` tracks unsaved edits so
@@ -111,8 +113,8 @@ class MusicEditor(OpHistoryMixin):
                     the copy -- appended because bank indices are cross-referenced
                     ids (song slots + cart sfx(n)/music(n) calls), so a mid-bank
                     insert would retarget every later reference (the per-item
-                    "duplicate" -- a new step/slot seeded from the current one --
-                    already exists as add_step/add_slot).
+                    "duplicate" -- a new step seeded from the current one --
+                    already exists as add_step).
 
       reorder    -- `move_step`/`move_slot` swap the cursor item with its neighbor
                     (d = +-1) and move the cursor along with it; a no-op at either
@@ -135,6 +137,8 @@ class MusicEditor(OpHistoryMixin):
 
     SFX_VIEW = "sfx"
     SONG_VIEW = "song"
+    PITCH_MAX = _ME_PITCH_MAX
+    STEPS_MAX = _ME_STEPS_MAX
 
     def __init__(self, bank, sfx_factory=None, track_factory=None):
         # `bank` is an audio.AudioBank. The factories build a fresh SFX / MusicTrack
@@ -301,6 +305,26 @@ class MusicEditor(OpHistoryMixin):
         st[0] = _ME_REST if pitch < 0 else _me_clamp(int(pitch), _ME_PITCH_MIN, _ME_PITCH_MAX)
         self._commit_op()
 
+    def place_note(self, pitch, vol=5, at=None):
+        """Put a note at `pitch` on the current step, or on step `at`, one
+        undo step: a step `at` past the sound's end grows it by rests to
+        there (up to _ME_STEPS_MAX), and a rest or a silent step takes `vol`
+        too, so the placed note is heard."""
+        s = self.cur_sfx()
+        if s is None or (at is not None and not 0 <= at < _ME_STEPS_MAX):
+            return
+        self._push_undo()
+        if at is not None:
+            last = s.steps[-1] if s.steps else [_ME_REST, _ME_WAVE_MIN, _ME_VOL_MAX - 1]
+            while len(s.steps) <= at:
+                s.steps.append([_ME_REST, last[1], last[2]])
+            self.step = at
+        st = self.cur_step()
+        st[0] = _me_clamp(int(pitch), _ME_PITCH_MIN, _ME_PITCH_MAX)
+        if st[2] <= _ME_VOL_MIN:
+            st[2] = _me_clamp(int(vol), _ME_VOL_MIN + 1, _ME_VOL_MAX)
+        self._commit_op()
+
     def toggle_rest(self, default_pitch=57):
         """Toggle the current step between a rest and a real note. Leaving a rest
         restores `default_pitch` (A4=57 by default) so the kid hears something."""
@@ -446,6 +470,7 @@ class MusicEditor(OpHistoryMixin):
         cur = _me_row_id(t.pattern[self.slot])
         self._write_slot(t, self.slot, _me_clamp(cur + d, 0, hi))
         self._commit_op()
+        self._picked(_me_row_id(t.pattern[self.slot]))
 
     def set_slot(self, sfx_id):
         """Set the current phrase slot to a specific SFX id (clamped to the bank)."""
@@ -456,16 +481,35 @@ class MusicEditor(OpHistoryMixin):
         hi = max(0, len(self.bank.sfx) - 1)
         self._write_slot(t, self.slot, _me_clamp(int(sfx_id), 0, hi))
         self._commit_op()
+        self._picked(_me_row_id(t.pattern[self.slot]))
+
+    def _picked(self, sfx_id):
+        """A slot set to `sfx_id`: that sound is the one picked, the sound
+        view's and the next `add_slot`'s."""
+        if sfx_id != self.sfx_idx and 0 <= sfx_id < len(self.bank.sfx):
+            self.sfx_idx = sfx_id
+            self.step = 0
+
+    def slot_ends(self):
+        """Whether the current slot's sound can go back and forward: the
+        first sound has none before it, the last none after it."""
+        v = self.cur_slot_value()
+        if v is None:
+            return (False, False)
+        return (v > 0, v < len(self.bank.sfx) - 1)
 
     def add_slot(self):
-        """Append a phrase slot (copying the current slot's row) and move to it."""
+        """A phrase slot after the cursor playing the picked sound (`sfx_idx`,
+        the sound view's, or the last one a slot was set to), and move to it.
+        A multi-channel row's slot is a row as wide, its other channels silent."""
         t = self.cur_track()
         if t is None or len(t.pattern) >= _ME_PATTERN_MAX:
             return
         self._push_undo()
-        val = t.pattern[self.slot] if 0 <= self.slot < len(t.pattern) else 0
-        if isinstance(val, list):
-            val = list(val)              # never alias a multi-channel row
+        val = _me_clamp(self.sfx_idx, 0, max(0, len(self.bank.sfx) - 1))
+        row = t.pattern[self.slot] if 0 <= self.slot < len(t.pattern) else None
+        if isinstance(row, list) and len(row) > 1:
+            val = [val] + [-1] * (len(row) - 1)
         t.pattern.insert(self.slot + 1, val)
         rs = getattr(t, "row_secs", None)
         if rs and self.slot < len(rs):   # keep per-row durations aligned (#170)

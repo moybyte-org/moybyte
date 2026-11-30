@@ -1118,7 +1118,7 @@ def test_the_song_pane_edits_the_songs_slots_and_plays_it(desk):
     its Song pane was a row of track numbers. It is the song
     (EDITOR_LAYOUT.md's Sound workspace): its slots, a tap on one edits the
     song there, its sound steps back and forward, a slot is added and
-    deleted, and the song plays and stops."""
+    deleted, and the slot's sound plays and pauses."""
     ws, drv, d, me, snd = _sound(desk)
     pat = me.cur_track().pattern
     n = len(pat)
@@ -1147,13 +1147,46 @@ def test_the_song_pane_edits_the_songs_slots_and_plays_it(desk):
     press("slot_del")
     assert len(pat) == n
     press("song_play")
-    assert ws.music_ui.music_preview == ("song", me.track_idx)
+    assert ws.music_ui.music_preview == ("slot", me.cur_slot_value()), "the slot's sound plays"
     press("song_play")
     assert ws.music_ui.music_preview is None
     me.undo()                                    # the delete
     me.undo()                                    # the sound's step
     pat = me.cur_track().pattern
     assert len(pat) == n + 1 and pat[1] == was, "each edit is an undo step"
+
+
+def test_the_song_panes_add_takes_the_picked_sound_and_its_arrows_stop_at_the_ends(desk):
+    """GitLab #2: the Song's + adds the sound picked in the Sounds list, its
+    play turns to pause while the sound plays, and its sound arrows are off
+    on the first and last sound."""
+    from runtime import editor_part
+    ws, drv, d, me, snd = _sound(desk)
+    while len(me.bank.sfx) < 3:
+        me.select_sfx(len(me.bank.sfx) - me.sfx_idx)
+    part = d.part("song")
+
+    def press(id):
+        bx, by, bw, bh = part.rect_of(id)
+        _click(drv, bx + bw // 2, by + bh // 2)
+
+    def state():
+        part.page._bind()
+        return editor_part.s
+
+    me.sfx_idx = 2                               # picked in the Sounds list
+    press("slot_add")
+    assert me.view == me.SONG_VIEW and me.cur_slot_value() == 2
+    assert (state().slot_lo, state().slot_hi) == (True, False)
+    press("slot_next")
+    assert me.cur_slot_value() == 2, "the arrow past the last sound is off"
+    me.set_slot(0)
+    drv.frame(DT)
+    assert (state().slot_lo, state().slot_hi) == (False, True)
+    press("song_play")
+    assert state().playing and ws.music_ui.music_preview == ("slot", 0)
+    press("song_play")
+    assert not state().playing
 
 
 def test_a_settled_sound_pane_paints_nothing_with_its_name_popover_open(desk):

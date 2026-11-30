@@ -40,7 +40,7 @@ s = ui.state(
     cats_fold=False,
     items=ui.model(key="k", k=""), item=ui.row_of("items"), note="",
     # the sounds (the Sound workspace's list, the Reference's) and the song
-    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), song_line="", del_ok=False, playing=False, many_songs=False,
+    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), song_line="", del_ok=False, slot_lo=False, slot_hi=False, playing=False, many_songs=False,
     # the Reference's map and log
     has_map=False, errs=ui.model(key="k", k="", label=""), err=ui.row_of("errs"),
 )
@@ -100,10 +100,11 @@ def _sounds_sync(vals):
 
 
 def _song_sync(vals):
-    """A bank, the song's line, whether a slot can go, a song plays,
-    whether the cart has more than one song, and whether the line has room
-    beside the tools (else it is a row over them)."""
-    s.bank, s.song_line, s.del_ok, s.playing, s.many_songs, s.roomy = vals
+    """A bank, the song's line, whether a slot can go, the slot's sound
+    plays, whether the cart has more than one song, whether the line has
+    room beside the tools (else it is a row over them), and whether the
+    slot's sound can go back and forward (not past the first and last)."""
+    s.bank, s.song_line, s.del_ok, s.playing, s.many_songs, s.roomy, s.slot_lo, s.slot_hi = vals
 
 
 def _maps_sync(vals):
@@ -261,10 +262,11 @@ ui.action("goto", "Go to", _err, takes="row")
 SONG_TOOLS = (("song_prev", "Previous song", "back", "song-"), ("song_next", "Next song", "forward", "song+"),
               ("slot_prev", "Previous sound", "back", "slot-"), ("slot_next", "Next sound", "forward", "slot+"),
               ("slot_add", "Add slot", "new", "add"), ("slot_del", "Delete slot", "del", "del"))
+_SONG_WHEN = {"del": "del_ok", "slot-": "slot_lo", "slot+": "slot_hi"}
 for _a, _w, _i, _op in SONG_TOOLS:
     ui.action(_a, _w, (lambda v: lambda: _act("song", v))(_op), icon=_i,
-              when="del_ok" if _op == "del" else None, off="grey" if _op == "del" else None)
-ui.action("song_play", "Play", lambda: _act("song", "play"), icon="run")
+              when=_SONG_WHEN.get(_op), off="grey" if _op in _SONG_WHEN else None)
+ui.action("song_play", "{playing?Pause:Play}", lambda: _act("song", "play"), icon="run")
 
 
 def _none():
@@ -357,7 +359,7 @@ def _song():
         for a, _w, icon, op in SONG_TOOLS:
             ui.button(a, icon=icon, kind="bar", alone=True, w=32,
                       shown="many_songs" if op in ("song-", "song+") else None)
-        ui.button("song_play", icon="run", kind="bar", alone=True, w=32, marked="playing")
+        ui.button("song_play", icon="{playing?pause:run}", kind="bar", alone=True, w=32, marked="playing")
     ui.canvas("slots", _draw_slots, keys=slots_keys, pointer="slots_press", mark=False, shown="bank",
               hint="Edit")
 

@@ -120,7 +120,7 @@ ui.action("rename", "Rename", lambda: _act("sound", "rename"))
 ui.action("loop", "Loop", lambda: _act("sound", "loop"))
 ui.action("slower", "Slower", lambda: _act("sound", "slower"))
 ui.action("faster", "Faster", lambda: _act("sound", "faster"))
-ui.action("play", "Play", lambda: _act("sound", "play"))
+ui.action("play", "{sounding?Pause:Play}", lambda: _act("sound", "play"))
 
 
 def _nothing(cv, x, y, w, h):
@@ -148,7 +148,8 @@ def head_page():
             ui.button("slower", icon="back", kind="bar", alone=True, w="{cell}", shown="sound")
             ui.label("{speed}", size="text", shown="sound")
             ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound")
-            ui.button("play", icon="run", kind="bar", alone=True, w="{cell}", marked="sounding", shown="sound")
+            ui.button("play", icon="{sounding?pause:run}", kind="bar", alone=True, w="{cell}", marked="sounding",
+                      shown="sound")
             ui.button("new_sound", icon="new", kind="bar", alone=True, w="{cell}", shown="adds")
             with ui.rows("tools", dir="row"):
                 ui.button("tool", label="{.label}", icon="{.icon}", kind="bar", alone=True, w="{cell}",

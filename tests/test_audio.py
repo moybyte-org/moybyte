@@ -542,6 +542,66 @@ def test_music_editor_song_view_edits():
     assert me.slot_count() == 1            # a track always keeps one slot
 
 
+def test_music_editor_add_slot_adds_the_picked_sound():
+    """GitLab #2: a song's + adds the sound picked (the sound view's, or the
+    last one a slot was set to), not a copy of the slot under the cursor."""
+    me, b = _music_editor()
+    while len(b.sfx) < 3:
+        b.sfx.append(audio.SFX())
+    me.toggle_view()
+    me.set_slot(0)
+    me.sfx_idx = 2                         # picked in the sound view (or the desk's list)
+    me.add_slot()
+    assert me.slot == 1 and me.cur_slot_value() == 2
+    me.set_slot(1)                         # a slot set to a sound picks it
+    assert me.sfx_idx == 1
+    n = me.slot_count()
+    me.add_slot()
+    assert me.cur_slot_value() == 1 and me.slot_count() == n + 1
+    me.undo()
+    assert me.slot_count() == n, "an add is one undo step"
+
+
+def test_music_editor_add_slot_keeps_a_multichannel_rows_width():
+    me, b = _music_editor()
+    me.toggle_view()
+    me.cur_track().pattern = [[0, 1, -1]]
+    me.slot = 0
+    me.add_slot()
+    assert me.cur_track().pattern[1] == [me.sfx_idx, -1, -1]
+
+
+def test_music_editor_slot_ends_stop_at_the_first_and_last_sound():
+    me, b = _music_editor()
+    while len(b.sfx) < 3:
+        b.sfx.append(audio.SFX())
+    me.toggle_view()
+    me.set_slot(0)
+    assert me.slot_ends() == (False, True)
+    me.set_slot(1)
+    assert me.slot_ends() == (True, True)
+    me.set_slot(2)
+    assert me.slot_ends() == (True, False)
+
+
+def test_music_editor_place_note_is_one_step_and_grows_the_sound():
+    me, b = _music_editor()
+    s = me.cur_sfx()
+    s.steps = [[-1, 2, 0]]
+    me.step = 0
+    me.place_note(60)
+    assert s.steps[0] == [60, 2, 5], "a silent rest takes a volume"
+    me.undo()
+    assert s.steps[0] == [-1, 2, 0], "a placed note is one undo step"
+    me.place_note(64, at=3)
+    assert len(s.steps) == 4 and me.step == 3
+    assert s.steps[3][0] == 64 and [st[0] for st in s.steps[1:3]] == [-1, -1]
+    me.undo()
+    assert len(s.steps) == 1
+    me.place_note(64, at=me.STEPS_MAX)
+    assert len(s.steps) == 1, "no step past the most a sound holds"
+
+
 def test_music_editor_speed_and_loop_target_active_view():
     me, b = _music_editor()
     sfx_spd = me.cur_sfx().speed
@@ -950,9 +1010,9 @@ def test_music_editor_view_toggle_and_song_path_on_console(tmp_path):
     v0 = me.cur_slot_value()
     mu.act("higher")
     assert me.cur_slot_value() == min(v0 + 1, len(me.bank.sfx) - 1)
-    # The foot's Hear plays the song, and stops it.
+    # The foot's Play plays the selected slot's sound (GitLab #2), and pauses it.
     mu.act("hear")
-    assert ws.music_ui.music_preview == ("song", me.track_idx)
+    assert ws.music_ui.music_preview == ("slot", me.cur_slot_value())
     mu.act("hear")
     assert ws.music_ui.music_preview is None
 

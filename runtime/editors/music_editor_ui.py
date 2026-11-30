@@ -306,8 +306,8 @@ class MusicEditorUI:
     # -- preview ---------------------------------------------------------------
 
     def _play_music_preview(self):
-        """Preview what the cursor is on: in the SFX view play the current SFX, in
-        the SONG view play the current phrase (looping). Plays on the cart's own
+        """Preview what the cursor is on: in the SFX view the current SFX, in
+        the SONG view the selected slot's sound. Plays on the cart's own
         session, focused so it is the one heard, on every tier. The frame loop
         ticks the mixer + redraws while a preview is up."""
         ws = self.ws
@@ -318,8 +318,11 @@ class MusicEditorUI:
         au.focus()
         au.sound_stop()                          # cut any prior preview first
         if me.view == MusicEditor.SONG_VIEW:
-            au.music(me.track_idx, True)
-            self.music_preview = ("song", me.track_idx)
+            sid = me.cur_slot_value()
+            if sid is None or not 0 <= sid < len(me.bank.sfx):
+                return
+            au.sfx(sid)
+            self.music_preview = ("slot", sid)
         else:
             au.sfx(me.sfx_idx)
             self.music_preview = ("sfx", me.sfx_idx)
