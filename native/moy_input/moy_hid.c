@@ -158,6 +158,9 @@ static uint8_t mods_of(uint8_t m) {
                      | ((m & 4) ? MOY_INPUT_MOD_ALT : 0) | ((m & 8) ? MOY_INPUT_MOD_SUPER : 0));
 }
 
+// The report's modifier bits a chord holds: Ctrl, Alt and GUI, either side.
+#define CHORD_BITS 0xDDu
+
 int32_t moy_hid_event(uint8_t usage, uint8_t mods, bool caps) {
     bool shift = (mods & 0x22) != 0;
     int32_t k;
@@ -167,6 +170,12 @@ int32_t moy_hid_event(uint8_t usage, uint8_t mods, bool caps) {
         k = shift ? shift_of(usage) : "1234567890"[usage - 0x1E];
     } else if (usage >= 0x3A && usage <= 0x45) {
         k = MOY_INPUT_KEY_F1 + (usage - 0x3A);
+    } else if (usage >= 0x4F && usage <= 0x52) {
+        // An arrow alone is the d-pad (`direct_button`); with Ctrl, Alt or
+        // Super held it is a chord's key event, as the host's and the page's.
+        static const int32_t arrows[4] = {MOY_INPUT_KEY_RIGHT, MOY_INPUT_KEY_LEFT,
+                                          MOY_INPUT_KEY_DOWN, MOY_INPUT_KEY_UP};
+        k = (mods & CHORD_BITS) ? arrows[usage - 0x4F] : 0;
     } else {
         k = shift ? shift_of(usage) : 0;
         k = k ? k : plain_of(usage);
@@ -1101,7 +1110,9 @@ void moy_hid_frame(moy_hid_t *h) {
             continue;
         }
         any = true;
-        buttons |= direct_button((uint8_t)u);
+        if (!(u >= 0x4F && u <= 0x52 && (mods & CHORD_BITS))) {
+            buttons |= direct_button((uint8_t)u);   // a chord's arrow is its key event alone
+        }
         int32_t k = moy_hid_event((uint8_t)u, mods, caps);
         if (!text) {
             buttons |= moy_hid_buttons_for_key(moy_input_typed(k), cart);

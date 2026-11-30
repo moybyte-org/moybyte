@@ -95,8 +95,9 @@ _HEAD_TOOLS = {"paint": (("rotate", "Rotate\tR", "rot"), ("flip", "Flip\tF", "fl
 # The Code pane's more menu's rows: (icon, word, the Code tab's tool).
 _CODE_MORE = (("select", "Select", "sel"), ("copy", "Copy\tCtrl+C", "copy"),
               ("cut", "Cut\tCtrl+X", "cut"), ("paste", "Paste\tCtrl+V", "paste"),
+              ("dup", "Duplicate line\tCtrl+D", "dup"),
               ("indent", "Indent\tTab", "indent"), ("outdent", "Outdent", "outdent"),
-              ("linenums", "Line numbers", "gutter"), ("code", "Complete", "auto"))
+              ("linenums", "Line numbers", "gutter"), ("code", "Complete\tCtrl+Space", "auto"))
 
 
 

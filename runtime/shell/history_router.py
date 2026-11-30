@@ -55,8 +55,9 @@ serves is unreachable outside the Editor. Nothing here should grow an app case
 ## The typing burst lives here, not on `CodeEditor`
 
 A code burst opens on the first edit and closes -- recording ONE net-diff op --
-on the three edges the spec names: the autosave debounce, an Enter, and an undo
-press. It is state about KEYBOARD INPUT rather than about the document, which is
+on the autosave debounce, an undo press, and the edges the document draws
+(`uitree_doc.DocBuf._open`: a word's end, Enter, a caret moved between edits,
+and each paste, cut or line verb whole). It is state about KEYBOARD INPUT rather than about the document, which is
 why it never went onto the editor core; it sat on the kernel beside the input
 handler until this landing, and now it sits with the router that consumes it.
 
@@ -203,8 +204,8 @@ class HistoryRouter:
         """Close the live code burst into ONE op = the net text diff since it
         began. A no-op when nothing is pending or the burst net-cancelled back to
         its start (typed then fully backspaced). Called on the burst edges: the
-        autosave debounce (commit_code), an Enter (code_layer), and an undo press
-        (below)."""
+        autosave debounce (commit_code), the document's (`DocBuf._open`), and
+        an undo press (below)."""
         before = self._code_burst_before
         self._code_burst_before = None
         hist = self.code_op_history()

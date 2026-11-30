@@ -654,7 +654,7 @@ class DocView:
     selection are the document's, so a verb that moves them is a write too."""
 
     VERBS = ("set_text", "insert", "go", "place", "select", "find", "undo", "redo", "complete",
-             "indent", "outdent", "copy", "cut", "paste", "select_all")
+             "indent", "outdent", "copy", "cut", "paste", "duplicate", "select_all")
 
     def __init__(self, st, name):
         object.__setattr__(self, "_s", st)

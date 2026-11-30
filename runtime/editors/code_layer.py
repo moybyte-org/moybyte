@@ -43,7 +43,9 @@ from widgets import rect_in as _in   # one hit-test
 
 def _desk():
     return _lb.metric_class() == _lb.DESK
-from moy_input import PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT
+from moy_input import (PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT,
+                       SUPER as _SUPER, MODS_AT as _MODS_AT, KEY_LEFT as _KEY_LEFT,
+                       KEY_RIGHT as _KEY_RIGHT)
 from editors_code import TextMouse
 from ticks import _ticks_ms
 
@@ -207,7 +209,8 @@ class _Damage:
 # a tool of the touch row (and the desk pane's `_CODE_MORE`) -> its action
 _TOOL_ACTION = {"sel": "select_mode", "copy": "copy", "cut": "cut", "paste": "paste",
                 "find": "find", "indent": "indent", "outdent": "outdent", "gutter": "gutter",
-                "auto": "complete_open", "goto": "goto_open", "undo": "undo", "redo": "redo"}
+                "auto": "complete_open", "goto": "goto_open", "undo": "undo", "redo": "redo",
+                "dup": "duplicate"}
 
 
 class CodeLayer(Layer):
@@ -250,6 +253,7 @@ class CodeLayer(Layer):
         self._sel_drag = False        # a select-mode drag is in progress this gesture
         self._px = self._py = 0       # the pointer as handle_pointer last saw it
         self.page_held = False        # a press on the page's parts holds to its release
+        self._ev = 0                  # the key event the last input held (its chords' edge)
         self.run("fresh")
 
     # -- what the page's handlers ask of the host --------------------------------
@@ -619,6 +623,12 @@ class CodeLayer(Layer):
             ws.crash_popup = None          # Esc closes See why's popover
             ws.mark_dirty()
             return True
+        ev = getattr(i, "key_event", 0) or 0
+        fresh = ev != self._ev
+        self._ev = ev
+        if fresh and ev and self._chord(ev):
+            ws.mark_dirty()
+            return True
         if i.last_key or i.any_pressed():
             self._mouse.stop()             # any key ends a latched autoscroll
         if self._mouse.armed:
@@ -626,6 +636,10 @@ class CodeLayer(Layer):
         self._wheel(i)
         k = i.typed
         s = self.s
+        if k == 9 and s.over == "complete":
+            self.run("complete_cur")      # Tab takes the completion, as Enter does
+            ws.mark_dirty()
+            return True
         if (s.finding and k and s.over == "none" and self.page.focus_key != "find_q"
                 and (k in (8, 13) or 32 <= k < 127)):
             # the find strip has the keyboard while it is open, whatever was
@@ -651,6 +665,26 @@ class CodeLayer(Layer):
                     else:
                         self.page.type_byte(r, shift)
         return True
+
+    def _chord(self, ev):
+        """A desk keyboard's chords that type no byte (Ctrl's letters are
+        the page's actions' keys): Ctrl+Space completes, Ctrl+Left/Right
+        step the caret a word, Shift extending the selection. True where one
+        acted."""
+        code, mods = ev & 0xFFFF, ev >> _MODS_AT
+        if not mods & _CTRL or mods & (_ALT | _SUPER):
+            return False
+        ed = self.ws.editor
+        if code == 0x20:
+            if self.s.over != "none":
+                return False
+            self.run("complete_open")
+            return True
+        if code in (_KEY_LEFT, _KEY_RIGHT) and ed is not None:
+            self._mouse.stop()
+            ed.move_word(-1 if code == _KEY_LEFT else 1, True if mods & _SHIFT else None)
+            return True
+        return False
 
     def _wheel(self, i):
         """The wheel scrolls the code three lines a notch, wherever over the

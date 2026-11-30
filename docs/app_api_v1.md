@@ -744,8 +744,9 @@ A state that holds `ui.doc(text, lang)` (`lang` one of `plain`, `python`,
 selection, undo and view. `ui.text_editor(name)` shows it and takes typed
 keys into it with no app code. A handler changes it through its verbs
 (`set_text`, `insert`, `go(line, col)`, `place`, `select`, `select_all`,
-`find`, `undo`, `redo`, `copy`, `cut`, `paste`, `indent`, `outdent`,
-`complete`) and reads `text`, `lines`, `line`, `col`, `sel`, `word`,
+`find`, `undo`, `redo`, `copy`, `cut` (the caret's line where nothing is
+selected), `paste`, `duplicate` (the line or the selection's lines again
+below), `indent`, `outdent`, `complete`) and reads `text`, `lines`, `line`, `col`, `sel`, `word`,
 `edits`; a template shows `{note.line}`, `{note.can_undo}` and the rest of
 its fields. A document is Python's (Lua has no `ui.doc`).
 

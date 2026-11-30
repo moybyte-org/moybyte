@@ -66,6 +66,7 @@ class CodeEditor:
         # refusal). None (unit tests, embedding) keeps the local-only
         # behavior exactly.
         self.clipboard = ""
+        self._line_clip = None   # the clipboard's text where `cut_line` put it
         self.clip = clip
         self._clip_lost = None
         self.set_text(src)
@@ -413,6 +414,90 @@ class CodeEditor:
         self._write_through()
         return self.delete_selection()
 
+    def cut_line(self):
+        """Cut the caret's line whole, its end of line with it, a paste with
+        nothing selected putting it back as a line above the caret's.
+        Returns True iff the text changed."""
+        if self.read_only:
+            return False
+        r = self.row
+        self.clipboard = self.lines[r] + "\n"
+        self._line_clip = self.clipboard
+        self._write_through()
+        if len(self.lines) > 1:
+            del self.lines[r]
+            self.row = min(r, len(self.lines) - 1)
+        else:
+            self.lines[0] = ""
+        self._clamp_col()
+        self.sel = None
+        self.dirty = True
+        self._scroll()
+        return True
+
+    def duplicate_lines(self):
+        """The caret's line, or every line the selection touches, again
+        below it, the caret and the selection moved onto the copy. Returns
+        True iff the text changed."""
+        if self.read_only:
+            return False
+        r0, r1 = self._block_rows()
+        n = r1 - r0 + 1
+        self.lines[r1 + 1:r1 + 1] = self.lines[r0:r1 + 1]
+        self.row += n
+        if self.sel is not None:
+            self.sel = (self.sel[0] + n, self.sel[1])
+        self.dirty = True
+        self._scroll()
+        return True
+
+    def word_end(self, dc):
+        """The column a word step lands on from the caret along its line
+        (`dc` < 0 back, else on): past the spaces, then past a run of word
+        characters or of other characters; None at the line's end, which
+        steps onto the next line."""
+        ln = self.lines[self.row]
+        c = self.col
+        if dc < 0:
+            if c == 0:
+                return None
+            while c > 0 and ln[c - 1] == " ":
+                c -= 1
+            w = c > 0 and _is_word_char(ln[c - 1])
+            while c > 0 and ln[c - 1] != " " and _is_word_char(ln[c - 1]) == w:
+                c -= 1
+            return c
+        n = len(ln)
+        if c >= n:
+            return None
+        while c < n and ln[c] == " ":
+            c += 1
+        w = c < n and _is_word_char(ln[c])
+        while c < n and ln[c] != " " and _is_word_char(ln[c]) == w:
+            c += 1
+        return c
+
+    def move_word(self, dc, select=None):
+        """The caret a word along its line (Ctrl+Left/Right), onto the next
+        or the previous line at a line's end; `select` as `move`'s."""
+        if select is None:
+            select = self.select_sticky
+        if select:
+            self.begin_select()
+        else:
+            self.sel = None
+        c = self.word_end(dc)
+        if c is None:
+            if dc < 0 and self.row > 0:
+                self.row -= 1
+                self.col = len(self.lines[self.row])
+            elif dc > 0 and self.row < len(self.lines) - 1:
+                self.row += 1
+                self.col = 0
+        else:
+            self.col = c
+        self._scroll()
+
     def _write_through(self):
         """The copy into the system lane (#132), or, refused as too long,
         the lane's seq at the refusal."""
@@ -449,6 +534,17 @@ class CodeEditor:
         text = self.paste_text()
         if not text:
             return self.delete_selection()   # empty clipboard: paste still drops a selection
+        if text == self._line_clip and not self.has_selection():
+            # a line `cut_line` took goes back whole, above the caret's line
+            col = self.col
+            self.lines[self.row:self.row] = text[:-1].split("\n")
+            self.row += text.count("\n")
+            self.col = col
+            self._clamp_col()
+            self.sel = None
+            self.dirty = True
+            self._scroll()
+            return True
         self.delete_selection()
         self.insert_text(text)
         return True

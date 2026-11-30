@@ -144,6 +144,14 @@ def complete(row):
     ui.focus("code")
 
 
+def complete_cur():
+    """Tab in the completion: the row its cursor is on, as Enter takes it."""
+    if s.over == "complete" and s.cand:
+        s.code.complete(s.cand)
+    s.over = "none"
+    ui.focus("code")
+
+
 def _goto_rows():
     q = s.goto_q.lower()
     rows = [d for d in _all_defs if q in d["name"].lower()]
@@ -250,6 +258,10 @@ def cut():
 
 def paste():
     s.code.paste()
+
+
+def duplicate():
+    s.code.duplicate()
 
 
 def tools():
@@ -360,6 +372,7 @@ ui.action("case", "Match case", case, hint="")
 ui.action("complete_open", "Complete", complete_open, keys=("ctrl+e",), when="full", off="hide",
           hint="")
 ui.action("complete", "Insert", complete, takes="row", row="cand", off="hide")
+ui.hook("complete_cur", complete_cur)
 ui.action("goto_open", "Go to", goto_open, keys=("ctrl+g",), when="full", off="hide", hint="")
 ui.hook("goto_filter", goto_filter)
 ui.action("goto", "Go", goto, takes="row", row="def_at", off="hide")
@@ -372,6 +385,7 @@ ui.action("select_all", "Select all", select_all, keys=("ctrl+a",), hint="")
 ui.action("copy", "Copy", copy, keys=("ctrl+c",), hint="")
 ui.action("cut", "Cut", cut, keys=("ctrl+x",), hint="")
 ui.action("paste", "Paste", paste, keys=("ctrl+v",), hint="")
+ui.action("duplicate", "Duplicate line", duplicate, keys=("ctrl+d",), hint="")
 ui.action("tools", "Tools", tools, hint="")
 ui.action("select_mode", "Select", select_mode, hint="")
 ui.action("indent", "Indent", indent, hint="")

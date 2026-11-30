@@ -739,8 +739,11 @@ class InputRouter:
         ws = self.ws
         dx = i.steps("right") - i.steps("left")
         dy = i.steps("down") - i.steps("up")
-        if (getattr(i, "mods", 0) & (_CTRL | _ALT)) == _CTRL | _ALT:
-            return False              # Ctrl+Alt+arrows move the desk Editor's dividers
+        mods = getattr(i, "mods", 0)
+        if mods & _CTRL and (mods & _ALT or dx):
+            # Ctrl+Alt+arrows move the desk Editor's dividers; Ctrl+Left and
+            # Right are the caret's word steps, the Code tab's chords
+            return False
         if not (dx or dy) or ws.pause.open or ws.confirm.open or ws.sysmenu.open \
                 or ws.wm.popover_takes_keys():
             return False

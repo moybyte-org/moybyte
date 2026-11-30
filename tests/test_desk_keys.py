@@ -22,7 +22,8 @@ PATHS = ("host", "browser", "ble")
 
 # HID usages for the codes these tests type, and the modifier byte's bits.
 _USAGE = {mi.KEY_LEFT: 0x50, mi.KEY_RIGHT: 0x4F, mi.KEY_DOWN: 0x51, mi.KEY_UP: 0x52,
-          0x0D: 0x28, 0x1B: 0x29, 0x08: 0x2A, 0x09: 0x2B, 0x7F: 0x4C, ord("."): 0x37}
+          0x0D: 0x28, 0x1B: 0x29, 0x08: 0x2A, 0x09: 0x2B, 0x7F: 0x4C, ord("."): 0x37,
+          ord(" "): 0x2C}
 _USAGE.update({ord("a") + i: 0x04 + i for i in range(26)})
 _USAGE.update({ord(c): 0x1E + i for i, c in enumerate("1234567890")})
 _USAGE.update({mi.KEY_F1 + i: 0x3A + i for i in range(12)})
@@ -260,6 +261,94 @@ def test_the_arrows_step_the_codes_caret_and_shift_selects(tmp_path, path):
     assert ed.selected_text() == "bc"
     kb.tap(mi.KEY_DOWN)
     assert ed.row == 1 and not ed.has_selection()
+
+
+def test_ctrl_left_and_right_step_a_word_and_ctrl_shift_selects_one(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "spr(0, x_pos)\nnext")
+    ed.row, ed.col = 0, 0
+    ed.sel = None
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert ed.col == 3 and not ed.has_selection()    # past "spr"
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert ed.col == 4                               # past "("
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL | mi.SHIFT)
+    assert ed.selected_text() == " x_pos"
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert (ed.row, ed.col) == (1, 0)                # a line's end steps onto the next
+    kb.tap(mi.KEY_LEFT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 13)
+    kb.tap(mi.KEY_LEFT, mi.CTRL | mi.SHIFT)
+    assert ed.selected_text() == ")"
+    assert ed.lines == ["spr(0, x_pos)", "next"]
+
+
+def test_ctrl_x_with_nothing_selected_cuts_the_line_and_ctrl_v_puts_it_back(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "a = 1\nb = 2\nc = 3")
+    ed.row, ed.col = 1, 2
+    ed.sel = None
+    kb.tap(ord("x"), mi.CTRL)
+    assert ed.lines == ["a = 1", "c = 3"] and ed.row == 1
+    ed.row, ed.col = 0, 3
+    kb.tap(ord("v"), mi.CTRL)
+    assert ed.lines == ["b = 2", "a = 1", "c = 3"] and (ed.row, ed.col) == (1, 3)
+
+
+def test_ctrl_d_duplicates_the_line(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "x = 1\ny = 2")
+    ed.row, ed.col = 0, 2
+    ed.sel = None
+    kb.tap(ord("d"), mi.CTRL)
+    assert ed.lines == ["x = 1", "x = 1", "y = 2"] and (ed.row, ed.col) == (1, 2)
+
+
+def test_ctrl_space_completes_and_enter_tab_or_esc_end_it(tmp_path, path):
+    ws, kb, ed = _code(tmp_path, path, "zorbix = 1\nzo")
+    s = ws.code_layer.s
+    for key, want in ((0x0D, "zorbix"), (0x09, "zorbix"), (0x1B, "zo")):
+        ed.lines[1] = "zo"
+        ed.row, ed.col = 1, 2
+        ed.sel = None
+        kb.tap(ord(" "), mi.CTRL)
+        assert s.over == "complete" and ed.lines[1] == "zo", key
+        kb.frame()
+        kb.tap(key)
+        assert s.over == "none" and ed.lines[1] == want, key
+
+
+def _undo_steps(kb, ed, n):
+    seen = [ed.text()]
+    for _ in range(n):
+        kb.tap(ord("z"), mi.CTRL)
+        seen.append(ed.text())
+    return seen
+
+
+def test_undo_takes_back_a_word_a_paste_or_a_cut_at_a_time(tmp_path, path):
+    """An undo step is what an editor's user expects: a typed word with
+    the space after it, a paste, a cut and a run typed after the caret
+    moved each go back alone."""
+    ws, kb, ed = _code(tmp_path, path, "")
+    for ch in "ab cd":
+        kb.tap(ord(ch))
+    ed.clipboard = "XY"
+    if ed.clip is not None:
+        ed.clip.put_text("XY")
+    kb.tap(ord("v"), mi.CTRL)
+    kb.tap(ord("e"))
+    kb.tap(mi.KEY_LEFT)
+    kb.tap(mi.KEY_LEFT)
+    kb.tap(ord("q"))
+    assert ed.text() == "ab cdXqYe"
+    assert _undo_steps(kb, ed, 5) == ["ab cdXqYe", "ab cdXYe", "ab cdXY", "ab cd", "ab ", ""]
+    ed.set_text("one\ntwo")
+    ed.row, ed.col = 0, 3
+    kb.tap(ord("k"))
+    kb.tap(ord("x"), mi.CTRL)                        # the line, nothing selected
+    assert ed.text() == "two"
+    assert _undo_steps(kb, ed, 2) == ["two", "onek\ntwo", "one\ntwo"]
 
 
 def test_delete_takes_the_character_after_the_caret_and_backspace_the_one_before(

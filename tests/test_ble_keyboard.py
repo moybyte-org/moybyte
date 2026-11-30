@@ -266,12 +266,19 @@ def test_a_key_event_carries_its_modifiers(report, event, typed):
     assert table.mods == event >> mi.MODS_AT
 
 
-def test_an_arrow_with_ctrl_held_reads_both():
+def test_an_arrow_with_ctrl_held_is_a_chords_key_event_not_the_d_pad():
+    """As the host's and the page's: an arrow alone is the d-pad, one with
+    Ctrl, Alt or Super held is its key event (the Code tab's word steps,
+    the desk Editor's dividers)."""
     table, _stack, m = _machine(cart=False)
     _ready(m)
     m.notify(3, 3, b"\x01\x00\x50\x00\x00\x00\x00\x00")      # Ctrl+Left
     _frame(m, table)
-    assert table.pressed("left") and table.mods == mi.CTRL
+    assert not table.pressed("left") and table.mods == mi.CTRL
+    assert table.key_event == mi.event(mi.KEY_LEFT, mi.CTRL)
+    m.notify(3, 3, b"\x02\x00\x50\x00\x00\x00\x00\x00")      # Shift+Left
+    _frame(m, table)
+    assert table.pressed("left") and table.key_event == 0
 
 
 def test_make_and_break_between_frames_preserves_one_press_then_release():
