@@ -11,7 +11,7 @@ import uitree as ui
 import uitree_app
 
 s = ui.state(
-    card=ui.enum("multiplayer", "host", "guest", "end", "players", init="multiplayer"),
+    card=ui.enum("multiplayer", "host", "guest", "end", init="multiplayer"),
     title="",
     sub="",
     note="",

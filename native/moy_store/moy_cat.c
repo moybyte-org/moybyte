@@ -1042,11 +1042,6 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
         e->api.kind = moy_json_int(api.v, api.e, &e->api.value);
         e->api.json = api;
     }
-    moy_cat_json_t pl = vfield(man, mend, "players");
-    if (pl.v != NULL) {
-        e->players.kind = moy_json_int(pl.v, pl.e, &e->players.value);
-        e->players.json = pl;
-    }
     moy_cat_json_t g = vfield(man, mend, "graduated");
     e->graduated = g.v != NULL && moy_json_truthy(g.v, g.e);
     moy_cat_json_t gl = vfield(man, mend, "glass");

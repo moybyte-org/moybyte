@@ -1,23 +1,17 @@
 # Map (grep -n a name to jump there):
-#   cart_players          manifest `moybyte.players` (default 2 for multiplayer games, else 1)
-#   needs_sheet           whether launching `cart` asks the Players sheet first
 #   same_screen_sources   the two connected button sources for SAME SCREEN, or None + reason
 #   apply_same_screen     assign player 0 to the chooser and player 1 to the other source
 #   clear_same_screen     return every source assigned for a run back to player 0
-#   PlaySheet             the Players sheet overlay hosted over the dimmed screen
-"""The Players sheet before a two-player cart starts (#350 Phase A,
-docs/netplay_lobby_2026-12.md §1.1, §2, §5).
+#   PlaySheet             the Multiplayer screen over the paused run (`moybyte.lobby()`)
+"""The Multiplayer screen (#350, docs/netplay_lobby_2026-12.md §1): a
+two-player cart's own menu opens it over its paused run (`moybyte.lobby()`),
+and it offers what the console can do for a second player.
 
-A two-player cart opens on this sheet instead of its first frame, from the
-shelf, a card's PLAY and Editor PLAY alike. Nothing of the cart starts until a
-live row is chosen; backing out returns to where it was launched.
-
-  1 PLAYER                    always live; runs with players() == 1, no radio
-  2 PLAYERS · NEARBY CONSOLE  absent without `multiplayer` perm; grey when the
-                              link cannot come up; else arms radio & matches
-  2 PLAYERS · SAME SCREEN     live when a second button source is connected;
-                              the source that chose it is player 1 and the
-                              other is player 2, for that run only
+  Same screen        live when a second button source is connected; the
+                     source that chose it is player 1 and the other player 2,
+                     for that run only
+  Host a game        absent without the cart's `multiplayer` permission;
+  games nearby       grey when the link cannot come up; else the lobby
 """
 
 import layout_base as _lb
@@ -28,29 +22,6 @@ NEARBY = "nearby"
 SAME = "same"
 
 _POINTER_KINDS = ("touch", "mouse", "pointer")
-
-
-def cart_players(cart):
-    """The most players `cart` plays (`moybyte.players`, docs/netplay_lobby_2026-12.md §2).
-
-    Absent: 2 for a game cart declaring `multiplayer`, else 1. An explicit
-    positive int (including `players: 1` on a cart that uses `multiplayer` for
-    `dev_open("net")` ports alone) always wins."""
-    if not isinstance(cart, dict):
-        return 1
-    p = cart.get("players")
-    if type(p) is int and p >= 1:
-        return p
-    perms = cart.get("permissions") or ()
-    ctype = cart.get("type") or "game"
-    if "multiplayer" in perms and ctype == "game":
-        return 2
-    return 1
-
-
-def needs_sheet(cart):
-    """True when launching `cart` interactively should show the Players sheet."""
-    return cart_players(cart) >= 2
 
 
 def _has_multiplayer(cart):
@@ -227,7 +198,7 @@ class PlaySheet:
     def __init__(self, ws):
         self.ws = ws
         self.open = False
-        self.card = "multiplayer"   # "multiplayer" | "host" | "guest" | "end" | "players"
+        self.card = "multiplayer"   # "multiplayer" | "host" | "guest" | "end"
         self.cart = None
         self.title = ""
         self.sub = ""
@@ -242,23 +213,12 @@ class PlaySheet:
         self.p2_icon = "wifi"
         self.rows = []
         self.sel = ""
-        self._then = None       # fn(plan, chooser) called at frame tail on pick (ask())
-        self._chooser = None
         self._from_game = False # True when opened from inside a running game (moybyte.lobby / Pause)
         self._peers = {}        # "join:<hex>" -> Peer snapshot
         self._snap = None       # last rendered snapshot tuple (for redraw-on-change)
         self._host = _ui_draw.AppHost()
         self._page = None
-        self._last = {}         # cart_key -> last chosen row id
         self._fresh = False
-
-    def _key(self, cart):
-        if not isinstance(cart, dict):
-            return ""
-        return cart.get("id") or cart.get("path") or cart.get("title") or ""
-
-    def needs_sheet(self, cart):
-        return needs_sheet(cart)
 
     def apply_same_screen(self, chooser=None):
         return apply_same_screen(self.ws, chooser)
@@ -272,25 +232,6 @@ class PlaySheet:
                 str(c.get("id") or ""),
                 int(c.get("version") or 0),
                 c.get("fps"))
-
-    def build_rows(self, cart):
-        """The Players sheet's rows for `cart`, with live/grey state."""
-        ws = self.ws
-        rows = [_row(SOLO, "1 Player", icon="run", live=True)]
-        nb_shown, nb_live, nb_why = nearby_info(ws, cart)
-        if nb_shown:
-            rows.append(_row(
-                NEARBY, "2 Players · Nearby console",
-                sub="" if nb_live else nb_why,
-                icon="wifi", tone="" if nb_live else "dim", live=nb_live,
-            ))
-        ss_live, ss_why, _pair = same_screen_sources(ws)
-        rows.append(_row(
-            SAME, "2 Players · Same screen",
-            sub="" if ss_live else ss_why,
-            icon="game", tone="" if ss_live else "dim", live=ss_live,
-        ))
-        return rows
 
     def _ensure_page(self):
         if self._page is None:
@@ -336,34 +277,20 @@ class PlaySheet:
                 tuple((r["id"], r["label"], r["value"], r["sub"], r["tone"], r["signal"], r["live"])
                       for r in self.rows))
 
-    def ask(self, cart, then):
-        """Open the Players screen for `cart`. `then(plan, chooser)` runs at the
-        frame's tail when a live row is chosen; backing out calls nothing."""
-        self.cart = cart
-        self._from_game = False
-        title = str((cart or {}).get("title") or "Game")
-        rows = self.build_rows(cart)
-        remembered = self._last.get(self._key(cart))
-        live_ids = [r["id"] for r in rows if r["live"]]
-        sel = remembered if remembered in live_ids else SOLO
-        self._then = then
-        self._chooser = None
-        self._show("players", title, "Players", rows, sel=sel, rows_head="Players")
-        return True
-
     def open_lobby(self, cart=None):
-        """Open the fullscreen OS Multiplayer Lobby from inside a running game
-        (`moybyte.lobby()` or `PauseMenu -> Multiplayer`)."""
+        """Open the Multiplayer screen over the running game
+        (`moybyte.lobby()`): True where it is open, False with no game (an
+        app's call, a program's)."""
         ws = self.ws
-        target = cart if cart is not None else getattr(ws, "cart", None)
-        if target is None or self.open:
+        if self.open:
+            return True
+        target = cart if cart is not None else ws.cart
+        if target is None or (target.get("type") or "game") != "game":
             return False
         self.cart = target
-        self._then = None
-        self._chooser = None
         self._from_game = True
         self._clear_notice(ws)
-        if getattr(ws, "pause", None) is not None and ws.pause.open:
+        if ws.pause.open:
             ws.pause._shut()
         ws.run.player.pace.pause()
         self._enter_multiplayer()
@@ -606,7 +533,6 @@ class PlaySheet:
         whose match just launched from START)."""
         if not self.open:
             return
-        self._then = None
         was_game = self._from_game
         self._from_game = False
         self._done()
@@ -650,11 +576,6 @@ class PlaySheet:
             return
         if self.card == "multiplayer":
             self._drop_radio()
-            if self._then is not None and self.cart is not None:
-                rows = self.build_rows(self.cart)
-                self._show("players", self._cart_meta()[0], "Players", rows,
-                           sel=NEARBY, rows_head="Players")
-                return
             was_game = self._from_game
             self._from_game = False
             self.cart = None
@@ -665,7 +586,6 @@ class PlaySheet:
         if self.card == "end":
             self.chosen("quit")
             return
-        self._then = None
         self.cart = None
         self._from_game = False
         self._done()
@@ -677,35 +597,17 @@ class PlaySheet:
             if not self.same_live:
                 return
             chooser = getattr(ws, "last_input_src", None)
-            then, self._then = self._then, None
             was_game = self._from_game
             self._from_game = False
             self._drop_radio()
             self._done()
             if was_game:
                 ws.run.player.pace.resume()
-            if then is not None:
-                ws.defer(lambda: then(SAME, chooser), toast=False)
-            else:
-                ws.defer(lambda: (ws.reset_canvas_state(),
-                                  ws.start(plan=SAME, chooser=chooser)), toast=False)
+            ws.defer(lambda: (ws.reset_canvas_state(),
+                              ws.start(plan=SAME, chooser=chooser)), toast=False)
             return
         row = next((r for r in self.rows if r["id"] == row_id), None)
         if row is None or not row["live"]:
-            return
-        if self.card == "players":
-            self.sel = row_id
-            self._last[self._key(self.cart)] = row_id
-            self._chooser = getattr(ws, "last_input_src", None)
-            if row_id == NEARBY:
-                self._enter_multiplayer()
-                return
-            then, self._then = self._then, None
-            chooser = self._chooser
-            self.cart = None
-            self._done()
-            if then is not None:
-                ws.defer(lambda: then(row_id, chooser), toast=False)
             return
         if self.card == "multiplayer":
             if row_id == "host":
@@ -723,17 +625,13 @@ class PlaySheet:
                 link = getattr(ws, "link", None)
                 if link is None or not link.lobby_start(ws):
                     return
-                then, self._then = self._then, None
-                chooser = self._chooser
                 was_game = self._from_game
                 self._from_game = False
                 cart = self.cart
                 self._done()
                 if was_game:
                     ws.run.player.pace.resume()
-                if then is not None:
-                    ws.defer(lambda: then(NEARBY, chooser), toast=False)
-                elif was_game or ws.cart is not None:
+                if was_game or ws.cart is not None:
                     ws.defer(lambda: (ws.reset_canvas_state(), ws.start(plan=NEARBY)), toast=False)
                 elif cart is not None:
                     ws.defer(lambda: ws.open(cart, plan=NEARBY), toast=False)

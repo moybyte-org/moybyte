@@ -29,31 +29,31 @@ the T-Deck's 320×240 and the keys, and the touch desks. On keys: up/down
 move the focus, Enter or A takes the row, Esc or B goes back one screen. On
 touch: a row is a full-width tap target and back is the bar's back.
 
-### 1.1 The Players sheet
+### 1.1 The Multiplayer screen
 
-A cart that plays two (§2) opens on this sheet instead of its first frame,
-from the shelf, a card's PLAY and Editor PLAY alike. The cart has not
-started: backing out returns to where it was launched, and nothing ran.
+A two-player cart (§2) starts as a one-player run, with no radio, on its
+own title menu (§7.5). Its MULTIPLAYER row calls `moybyte.lobby()`, which
+pauses the run and opens the console's Multiplayer screen over it:
 
 ```
- BRICK SIEGE
- > 1 PLAYER
-   2 PLAYERS · NEARBY CONSOLE
-   2 PLAYERS · SAME SCREEN          (grey)
+ BRICK SIEGE · MULTIPLAYER
+ This console
+ > SAME SCREEN                      (grey)
      Connect a second keyboard or gamepad
+ Nearby consoles
+   HOST A GAME
+   Ana's T-Deck              ▂▄▆
 ```
 
-- The focus opens on the row chosen last time for this cart while that row
-  is live, else on 1 PLAYER. One press on a live row goes on; nothing else
-  asks.
 - A grey row keeps its focus and shows why under it, and takes no press:
   SAME SCREEN when no second input is connected (§5 says what counts per
   board); NEARBY CONSOLE when this console's link cannot come up (the
   Guition P4's C6 without its shim, a failed bring-up: the rule §7's SEND
   follows) or a beam is under way.
-- NEARBY CONSOLE is absent, not grey, for a cart that does not ask for
+- Nearby is absent, not grey, for a cart that does not ask for
   `multiplayer`: that is the cart's property, not the board's.
-- 1 PLAYER runs the cart with `players()` 1 and arms no radio.
+- Backing out of the screen resumes the run where it was paused, still
+  one player.
 
 ### 1.2 Nearby: host, or join a game nearby
 
@@ -204,44 +204,27 @@ QUIT. It is a screen that says why and waits for its person, which
 explanation stays designed out. A guest's pause menu has no RESTART: a
 lockstep world restarts on both consoles or on neither.
 
-## 2. Who owns what: the sheet is the OS's
+## 2. Who owns what: the screen is the OS's, the door is the cart's
 
-**The menu is an OS sheet the console shows before the cart starts. A cart
-asks for it with a Moybyte-side manifest field, not a verb.**
+**The Multiplayer screen is the OS's; the cart opens it with `moybyte.lobby()`**
+(owner, 2026-11-29, §7.5), a Moybyte call in the `moybyte` module
+(`native/os_calls.json`, `docs/app_api_v1.md`), not a moy-spec verb.
 
 - **One cart API.** A cart sees `players()` and `btn(name, i)` and never
   learns where pad two came from (`docs/netplay_v1.md` §6). Hosting,
-  joining, invitations, signal and Download Play are where pad two comes
-  from. A cart-drawn menu would make every one of them a cart verb, in the
-  public table Python and Lua must agree on verbatim (`docs/moy_cart_api.md`,
-  SPEC.md in moy-spec), for every moy host to implement or stub, and every
-  two-player cart would draw its own lobby.
+  joining, invitations, signal and Download Play are the screen's, so no
+  cart draws a lobby and none of it enters the public verb table Python and
+  Lua must agree on verbatim (`docs/moy_cart_api.md`, SPEC.md in moy-spec).
 - **Frame zero.** Lockstep needs both worlds to start from the same first
-  frame. A sheet before the cart starts gives that for free: no world exists
-  until START. A menu inside the cart means the world is already running
-  when the match forms, which is the re-run-in-place `docs/netplay_v1.md`
-  §3 and §4 spend paragraphs guarding.
-- **Every tier at once.** Python, Lua and compiled carts get the same sheet,
-  and so does the page a Zero serves; a cart-drawn menu is written per cart.
-
-**The field: `moybyte.players`**, the most players the cart plays. It is
-read by the console only, so it needs no moy-spec change: SPEC.md §3.1 has
-every host ignore a manifest field it does not know, and a Moybyte feature
-goes in a Moybyte-side field (CLAUDE.md, where a piece belongs). SPEC.md's
-input section asks that local multiplayer degrade cleanly and never be a
-thing a cart must declare; the field keeps that, because it refuses no
-console and the cart still asks `players()` at run time.
-
-- Absent, it is 2 for a cart that asks for `multiplayer` and 1 otherwise, so
-  every two-player cart today gets the sheet with no edit.
-- 1: no sheet. 2 or more: the sheet, with NEARBY CONSOLE only where the cart
-  asks for `multiplayer`, which stays the gate on the radio and on `net`.
-- Brick Siege and Harpoon Pop keep their one-tank-per-player code: the sheet
-  decides what `players()` answers before `_init` runs.
-
-A cart-drawn menu, or a verb to ask for a match from inside a running cart,
-would be a moy-spec change (a new verb in SPEC.md, `moy-api.lua` and the
-conformance suite); this design needs neither.
+  frame: START launches the cart again on both consoles from frame zero
+  (`MOY_MATCH_ACT_LAUNCH`, `docs/netplay_v1.md` §3), so the solo run the
+  screen opened over is not the match's world.
+- **Other moy hosts.** A cart reaches the call through `import moybyte` (Lua:
+  `moybyte.lobby`), which a host without it lacks: Brick Siege and Harpoon
+  Pop guard the import, and their MULTIPLAYER row does nothing there.
+- Brick Siege and Harpoon Pop keep their one-tank-per-player code: a run
+  that starts with `players()` 2 (Same screen, or a match's launch) skips
+  the title menu.
 
 ## 3. The wire
 
@@ -438,15 +421,16 @@ consoles): the lockstep session has two slots.
   (`native/p4/moy_c6/espnow_shim_proto.h`).
 - `runtime/run/players.py`: the lobby's Python face on `EspNowLink`, beside
   the beam's.
-- `runtime/shell/play_sheet.py`: the Players sheet, Nearby, both lobbies and
-  the end card, as toolkit pages (`runtime/shell/play_sheet_ui.py`). The invitation's question beside the
+- `runtime/shell/play_sheet.py`: the Multiplayer screen, Nearby, both lobbies
+  and the end card, as toolkit pages (`runtime/shell/play_sheet_ui.py`). The invitation's question beside the
   beam's in `runtime/shell/shell_cards.py`, with PLAY NEARBY in the system
   group. `runtime/shell/shell_cards.py` (`PauseMenu`): RESTART MATCH (host), BACK TO LOBBY,
   QUIT in a match.
 - `runtime/boot/devch_links.py`: dev verbs for a bench to drive the flow
   without hands (`link host`, `link look`, `link join NAME`, `link start`,
   `link back`, `link leave`, `link pause`), so a board pass can play a real match.
-- The manifest's `moybyte.players` read where the launch decides to run.
+- `moybyte.lobby()` (`native/os_calls.json`): a cart's own menu opens the
+  Multiplayer screen over its paused run.
 - Docs moved at each phase: `docs/netplay_v1.md` (§2's pairing, §3's exit,
   §4's re-run, §6), `docs/moy_cart_api.md` (Multiplayer's two ways),
   `.claude/rules/netplay.md`.
@@ -490,7 +474,7 @@ consoles): the lockstep session has two slots.
    cart (with its first-run ask), and the shelf's remove takes it away.
 2. **An idle console is visible by default while the radio service runs**, with
    `Settings → Nearby: Hidden`; flood rules and `BLOCK` bound visibility.
-3. **Settings → 2 PLAYERS is removed.** The Players sheet asks per run.
+3. **Settings → 2 PLAYERS is removed.** The Multiplayer screen asks per run.
 4. **RESTART in a match:** the host's PauseMenu has `Restart Match`, which
    restarts both consoles from frame zero with a new session inside the same
    lobby (guest sees `"<host> restarted the match"`), while a guest has only
@@ -501,5 +485,4 @@ consoles): the lockstep session has two slots.
    choosing **Multiplayer** calls `moybyte.lobby()` to open the fullscreen OS
    Multiplayer Lobby (`This console` Same Screen + `Nearby consoles` Host/Join,
    leading to fullscreen Host/Guest/Match Ended pages). Match `PauseMenu` keeps
-   only match actions (no `Options` row — the bar's control center already holds
-   volume/Wi-Fi).
+   only match actions: no `Options` row.

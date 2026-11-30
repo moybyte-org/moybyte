@@ -207,7 +207,7 @@ from front import FRONT as _FRONT
 _MEDIA = [None]
 from procs import Procs, Run
 from shell_cards import SystemMenuUI, PauseMenu, DeleteConfirm
-from play_sheet import PlaySheet, needs_sheet as _needs_play_sheet
+from play_sheet import PlaySheet
 
 # The Easter eggs (#21): the 3 hidden eggs and their trigger state. The
 # badges are the achievements process's (`ach`, its link); starting it and the

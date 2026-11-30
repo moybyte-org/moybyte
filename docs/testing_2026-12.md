@@ -578,8 +578,8 @@ Each phase lands alone and keeps coverage.
 - `+tools/perf_accept.py` lands with this phase.
 
 **P6. The match.**
-- A two-console pair stage: two consoles on one multiplayer cart, under the
-  radio room, with the world check armed on both sides as the Zero's page
+- A two-console pair stage: two consoles in one hosted match, driven by the
+  dev channel's `link host|join|start` verbs, with the world check armed on both sides as the Zero's page
   match already does. It runs Python and Lua carts.
 - It records ticks per second and the lock's stall, a report for five
   passes and then a gate.

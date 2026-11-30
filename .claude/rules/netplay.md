@@ -82,8 +82,9 @@ belongs here is only what a coder must not undo:
   round trip to the C6 on the link the chunks arrive by (§7).
 - **Nothing waits forever, and pairing is an explicit lobby** (protocol 4,
   2026-11-29, #350). Sitting on the same cart never auto-pairs: a two-player
-  cart opens on the Players sheet (`runtime/shell/play_sheet.py`), and a match
-  forms only when one console hosts a lobby and another joins it. `BYE` and
+  cart runs solo with no radio until its own menu opens the console's
+  Multiplayer screen (`moybyte.lobby()`, `runtime/shell/play_sheet.py`), and a
+  match forms only when one console hosts a lobby and another joins it. `BYE` and
   `GIVE_UP` open the End card (`Play solo` / `Back to lobby` / `Quit`),
   `Back to Lobby` returns both consoles with slots intact, and Host's
   `Restart Match` restarts both from frame zero inside the same lobby (guests
@@ -125,10 +126,9 @@ belongs here is only what a coder must not undo:
   The P4's sdkconfig.board now states the set in the RMT namespace, with the
   prose; numbers in #58.
 - **LOCAL 2P (Same Screen) is the same cart API with no radio at all** (#65
-  Phase 1, moved to the Players sheet on 2026-11-29, #350): choosing
-  `2 Players · Same screen` assigns player 0 to the chooser's button source and
-  player 1 to the other connected button source for that run only (`Settings →
-  2 PLAYERS` was removed). Capability-gated on two distinct button sources
+  Phase 1, #350): choosing Same screen on the Multiplayer screen assigns player
+  0 to the chooser's button source and player 1 to the other connected button
+  source for that run only, with no console-wide setting. Capability-gated on two distinct button sources
   (e.g. a T-Deck's built-in keyboard plus a connected BLE keyboard); greyed
   with a reason otherwise. **Dividing the T-Deck's built-in keyboard between
   two kids was built and REVERTED the same day (owner call, 2026-08-22).**

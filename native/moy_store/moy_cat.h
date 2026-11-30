@@ -82,7 +82,6 @@ typedef struct {
     moy_cat_int_t version, memory;
     moy_cat_int_t audio_ring;   // moybyte.audio_ring: the render-ahead ring's depth
     moy_cat_int_t api;          // moybyte.api: the console API level the cart needs
-    moy_cat_int_t players;      // moybyte.players: max players for the Players sheet (#350)
     int graduated;
     int glass;                  // a per-glass wallpaper: moybyte.glass is JSON true
     int animates;               // an app drawn every frame: moybyte.animates is JSON true

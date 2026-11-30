@@ -1,10 +1,11 @@
 # Netplay v1 — the two-console lockstep contract
 
 **Status: SHIPPED and BINDING (last amended 2026-11-29).** A two-player cart
-opens on the Players sheet (`runtime/shell/play_sheet.py`): 1 Player arms no
-radio, Same Screen shares one console across two controllers, and Nearby Console
-opens a lobby over ESP-NOW where one console hosts, another joins, and the host
-starts the match from frame zero (`docs/netplay_lobby_2026-12.md`, **#350**).
+starts as a one-player run with no radio, and its own menu opens the console's
+Multiplayer screen (`moybyte.lobby()`, `runtime/shell/play_sheet.py`): Same
+Screen shares one console across two controllers, and Nearby opens a lobby over
+ESP-NOW where one console hosts, another joins, and the host starts the match
+from frame zero (`docs/netplay_lobby_2026-12.md`, **#350**).
 Once started, the two boards simulate one game on two screens from a shared 30
 or 60 Hz tape of button masks.
 
@@ -297,8 +298,7 @@ clears any pending action and lobby state so a request that landed in the
 kernel tail before stop never fires into the next run.
 
 **Solo runs arm no radio** (2026-11-29). A bench running two-player seed carts
-in solo mode meets nobody (the old radio-room bench lock was removed with
-auto-pairing); a hosted match on a bench is driven explicitly through the
+in solo mode meets nobody, so a board pass needs no lock between boards; a hosted match on a bench is driven explicitly through the
 `link host|look|join|start|back|leave` dev verbs (`runtime/boot/devch_links.py`).
 
 **The PERF line names a match eating frames** (`13c3d9e`, 2026-08-27):
@@ -435,15 +435,13 @@ global had to be renamed `players` → `tanks`: a list under that name shadows t
 verb, so the cart indexed its own roster where it meant to count pads. Touch and
 mouse are refused for a match's duration: only buttons cross the air.
 
-**LOCAL 2P (Same Screen) is that same API with no radio** (#65 Phase 1, moved
-to the Players sheet on 2026-11-29, #350). Picking `2 Players · Same screen` on
-the Players sheet assigns player 0 to whichever button source chose it and
+**LOCAL 2P (Same Screen) is that same API with no radio** (#65 Phase 1; #350).
+Picking Same screen on the Multiplayer screen assigns player 0 to whichever button source chose it and
 player 1 to the other connected button source (e.g. a paired Bluetooth keyboard
 on a T-Deck, or two controllers on a host/browser) for that run only, and
-returns every source to player 0 on exit. The global `Settings → 2 PLAYERS`
-toggle was removed on 2026-11-29 (owner decision): the sheet asks per run and
-greys `Same screen` with a reason when fewer than two button sources are
-connected. **Dividing the T-Deck's built-in keyboard between two kids shipped
+returns every source to player 0 on exit. There is no console-wide setting
+(owner, 2026-11-29): the screen asks per run and greys Same screen with a
+reason when fewer than two button sources are connected. **Dividing the T-Deck's built-in keyboard between two kids shipped
 and was pulled inside a day** (owner, 2026-08-22): it worked, and that thumb
 keyboard is five centimetres wide.
 

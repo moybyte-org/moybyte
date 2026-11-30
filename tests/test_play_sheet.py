@@ -1,17 +1,13 @@
-"""The Players sheet and choice-before-start (#350 Phase A,
-docs/netplay_lobby_2026-12.md §1.1, §2, §5, §6).
+"""The Multiplayer screen a two-player cart's menu opens (#350,
+docs/netplay_lobby_2026-12.md §1, §5, §6).
 
 Pinned:
-  * manifest `moybyte.players` (default 2 for multiplayer games, 1 otherwise,
-    explicit `players: 1` skips the sheet and arms no lockstep radio while
-    still granting `multiplayer` for `dev_open("net")`);
-  * sheet rows, greying per board (no radio, beaming, no second controller),
-    grey rows keep focus and ignore presses;
-  * remembered row per cart (live row restored, grey falls back to 1 Player);
-  * backing out leaves nothing started;
-  * 1 Player arms no radio; Same Screen binds chooser=P0/other=P1 for that run
-    only; Nearby arms the radio and forms only between consoles that both chose
-    it (a restart does not re-form).
+  * a two-player cart launches straight into its own run, one player, no radio;
+  * the screen's rows and their greying per board (no radio, a radio that could
+    not start, no second controller), a grey row ignoring its press;
+  * backing out resumes the run, still one player;
+  * Same Screen binds chooser=P0/other=P1 for that run only; Nearby arms the
+    radio only while the screen is open, and a match forms only from a lobby.
 """
 
 import json
@@ -24,12 +20,10 @@ from runtime import moy_input as _mi
 from tests.test_local_two_player import _FakeBle
 
 
-def _make_cart(root, folder, title, perms=(), players=None, ctype="game"):
+def _make_cart(root, folder, title, perms=(), ctype="game"):
     d = Path(root) / folder
     d.mkdir(parents=True, exist_ok=True)
     moy = {"type": ctype, "permissions": list(perms)}
-    if players is not None:
-        moy["players"] = players
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "version": 1, "title": title,
         "id": "local." + folder.replace(".moy", ""),
@@ -77,56 +71,55 @@ class _FakeLink:
         pass
 
 
-def test_manifest_players_field_and_defaults(tmp_path):
-    carts = tmp_path / "carts"
-    _make_cart(carts, "solo.moy", "Solo Game", perms=("graphics",))
-    _make_cart(carts, "mp.moy", "Two Player", perms=("graphics", "multiplayer"))
-    _make_cart(carts, "party.moy", "Party Pack", perms=("graphics", "multiplayer"), players=1)
-    _make_cart(carts, "local2p.moy", "Couch Duel", perms=("graphics",), players=2)
-    _make_cart(carts, "netapp.moy", "Net App", perms=("multiplayer",), ctype="app")
-
-    ws = host_app.build_workstation(str(carts))
-    by_title = {c["title"]: c for c in ws.carts.all}
-    assert ps.cart_players(by_title["Solo Game"]) == 1 and not ps.needs_sheet(by_title["Solo Game"])
-    assert ps.cart_players(by_title["Two Player"]) == 2 and ps.needs_sheet(by_title["Two Player"])
-    assert ps.cart_players(by_title["Party Pack"]) == 1 and not ps.needs_sheet(by_title["Party Pack"])
-    assert ps.cart_players(by_title["Couch Duel"]) == 2 and ps.needs_sheet(by_title["Couch Duel"])
-    assert ps.cart_players(by_title["Net App"]) == 1 and not ps.needs_sheet(by_title["Net App"])
-
-
-def test_players_sheet_rows_and_greying_per_board(tmp_path):
+def test_multiplayer_screen_rows_and_greying_per_board(tmp_path):
     carts = tmp_path / "carts"
     _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
-    _make_cart(carts, "couch.moy", "Couch Only", perms=("graphics",), players=2)
+    _make_cart(carts, "couch.moy", "Couch Only", perms=("graphics",))
     ws = host_app.build_workstation(str(carts))
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
     couch = next(c for c in ws.carts.all if c["title"] == "Couch Only")
+    sheet = ws.play_sheet
 
-    # Without multiplayer perm, NEARBY CONSOLE is absent (not grey).
-    rows = ws.play_sheet.build_rows(couch)
-    assert [r["id"] for r in rows] == [ps.SOLO, ps.SAME]
-    assert rows[0]["live"] is True
-    assert rows[1]["live"] is False and rows[1]["tone"] == "dim" and rows[1]["sub"]
+    def ids(cart):
+        sheet.open_lobby(cart)
+        got = [r["id"] for r in sheet.rows]
+        sheet.cancel()
+        _drain(ws)
+        return got
 
-    # With multiplayer perm and no link, NEARBY is shown grey with reason.
+    # Without the multiplayer permission Nearby is absent, not grey.
+    ws.open(couch)
+    assert ids(couch) == []
+    # ...and Same screen is grey with its reason, with no second controller.
+    assert not sheet.same_live and sheet.same_sub
+    ws.spine.exit_to_caller()
+
+    # With the permission and no link, Nearby is a grey row with its reason.
+    ws.open(mp)
     ws.link = None
-    rows = ws.play_sheet.build_rows(mp)
-    assert [r["id"] for r in rows] == [ps.SOLO, ps.NEARBY, ps.SAME]
-    assert rows[1]["live"] is False and rows[1]["tone"] == "dim" and rows[1]["sub"]
+    sheet.open_lobby(mp)
+    assert [(r["id"], r["live"]) for r in sheet.rows] == [("nb_off", False)]
+    sheet.cancel()
+    _drain(ws)
 
-    # With a live link, NEARBY is live; while beaming, NEARBY is grey.
+    # With a live link, Host a game is live; while beaming, Nearby is grey.
     ws.link = _FakeLink()
-    assert ws.play_sheet.build_rows(mp)[1]["live"] is True
+    assert ids(mp)[0] == "host"
     ws.link._beaming = True
-    assert ws.play_sheet.build_rows(mp)[1]["live"] is False
+    assert ids(mp) == ["nb_off"]
 
-    # With a connected second keyboard, SAME SCREEN is live.
+    # With a connected second keyboard, Same screen is live.
     ble = _FakeBle(ws.input, connected=True)
     ws.keyboard = types.SimpleNamespace(src=ws.input.source("kbd"))
     ws.ble_keyboard = ble
-    assert ws.play_sheet.build_rows(mp)[2]["live"] is True
+    sheet.open_lobby(mp)
+    assert sheet.same_live
+    sheet.cancel()
+    _drain(ws)
     ble.state = "idle"
-    assert ws.play_sheet.build_rows(mp)[2]["live"] is False
+    sheet.open_lobby(mp)
+    assert not sheet.same_live
+    sheet.cancel()
 
 
 def test_grey_row_ignores_press_and_cancel_returns_to_game(tmp_path):
@@ -165,22 +158,10 @@ def test_grey_row_ignores_press_and_cancel_returns_to_game(tmp_path):
 def test_direct_launch_never_arms_radio_and_lobby_arms_only_when_opened(tmp_path):
     carts = tmp_path / "carts"
     _make_cart(carts, "mp.moy", "Brick Two", perms=("graphics", "multiplayer"))
-    _make_cart(carts, "party.moy", "Party Pack", perms=("graphics", "multiplayer"), players=1)
     ws = host_app.build_workstation(str(carts))
     link = _FakeLink()
     ws.link = link
     mp = next(c for c in ws.carts.all if c["title"] == "Brick Two")
-    party = next(c for c in ws.carts.all if c["title"] == "Party Pack")
-
-    # players: 1 never arms lockstep radio and Pause offers no Multiplayer row.
-    ws.open(party)
-    assert ws.play_sheet.open is False
-    assert ws.screen == "desktop"
-    assert link.started == 0 and link.offered == []
-    ws.pause.show()
-    assert "Multiplayer" not in ws.pause.rows
-    ws.pause.close()
-    ws.spine.exit_to_caller()
 
     # Launching a 2P game directly never arms radio; Pause stays compact (no Multiplayer row).
     ws.open(mp)
