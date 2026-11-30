@@ -424,6 +424,17 @@ def test_the_vms_end_lets_its_devices_and_leases_go_and_keeps_a_c_services():
         mic_sim.remove()
 
 
+def test_each_test_starts_with_no_holder_of_the_microphone_or_the_media_stream():
+    """The test above ends with its second process holding the microphone,
+    which its VM's stop does not take from `devices.MIC` (the VM's Python half
+    is this process): conftest's reset gives each test a fresh VM's holders,
+    or the recording indicator draws into every later golden on the worker."""
+    from conftest import _processes_reset
+    from runtime import devices
+    devices.MIC[0], devices.MEDIA[0] = 7, 8
+    _processes_reset()
+    assert devices.MIC[0] == devices.MEDIA[0] == 0
+
 VM_SOFT_RESET = """
 import sys
 sys.path.insert(0, @TREE@)
