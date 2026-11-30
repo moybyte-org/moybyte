@@ -10,9 +10,9 @@ Two designs for the Editor, neither of them built yet:
   and Music), the live game beside them, and Moy.
 
 **Every file is an engine render.** `experiments/editor_mockups/editor_mockups.py`
-opens the real Editor on Star Catcher on the shell-goldens workstation
-(`tests/test_shell_goldens.py`), at the board's real size, in Moy Night
-(`moy-dark_*`) and, for some scenes, Moy Day (`moy-light_*`). The desk's
+opens the real Editor on Star Catcher, rendered the way the Music player's
+mockups are (`docs/media/music_2026-11/README.md`: workstation, sizes, themes
+and file names). The desk's
 Editor is full screen and the handheld's is on its Music tab. The tool then
 draws the page under the Editor's head with the toolkit's parts: `ui_draw`'s
 buttons, chips, labels and hints, the theme's icon set, its fonts and its
@@ -21,7 +21,7 @@ the Editor as it is, nothing drawn over it, rendered by look_shots'
 renderer (`tools/look_shots.py`) from branch `musicgrid` at 6f6227ab0.
 
 To draw them again, run `.venv/bin/python experiments/editor_mockups/editor_mockups.py OUT [FILTER ...]`.
-A 320×240 file also has an `@3x` copy, scaled nearest.
+Each 320×240 render has an `@3x` twin.
 
 The Music mockups (`docs/media/music_2026-11/`) drew with the immediate UI
 verbs. Those verbs left every tier in 476472989, so this tool draws with the
