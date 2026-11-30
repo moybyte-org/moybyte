@@ -428,13 +428,14 @@ class Engine(uitree_app.Engine):
 
     def _into_doc(self, ek, ch, shift):
         doc = self.s._v[ek]
-        before = doc.summary()
+        before = doc.summary() if S.TRACING else None   # (a board keeps no trace: no line made)
         if ch == 9 and shift:
             got = doc.outdent()
         else:
             got = doc.key(ch)
         if got:
             self.s._ver[ek] += 1
+        if got and S.TRACING:
             tag = "(typed in text_editor %r)" % ek
             if self.trace and self.trace[-1].endswith(tag):
                 first = self.trace.pop().split(" -> ")[0].split("state   %s " % ek)[-1].strip()

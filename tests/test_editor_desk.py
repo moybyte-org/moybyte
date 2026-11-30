@@ -1530,6 +1530,56 @@ def test_a_key_in_the_code_pane_draws_straight_to_the_glass(desk):
     assert bytes(ws.glass_canvas._buf) == shown
 
 
+def test_the_focused_panes_geometry_is_found_once_and_follows_what_moves_it(desk):
+    """The focused pane's own-frames geometry (`_own_pane`), which the desk
+    and the WM ask several times a frame, is placed and found once while
+    nothing it reads moves: a key frame of the Code pane places nothing and
+    finds it no more. Focus, the pane's tab and a relayout each move it
+    without a frame between."""
+    ws, drv = desk
+    d, pane = _code_ready(ws, drv)
+    _tap(drv, ord("a"))
+    places = [0]
+    place = d._place
+
+    def counted_place(*a):
+        places[0] += 1
+        return place(*a)
+    d._place = counted_place
+    found = d._own_for
+    for code in b"bc":
+        drv.key_down(code)
+        drv.frame(DT)
+        assert d.changed() == list(pane)
+        drv.key_up(code)
+        drv.frame(DT)
+    assert places[0] == 0 and d._own_for is found
+    own = d._own_pane()
+    assert own[0] == "code" and own[4] == (pane[0], pane[1], pane[2] - pane[0], pane[3] - pane[1])
+    from runtime import editor_desk as ED
+    was = d._focus[d.key]
+    side = next(n for n, (p, _r, _x) in enumerate(d.panes()) if len(p) > 1)
+    d.focus_pane(side)
+    tabs = d.panes()[side][0]
+    for t in range(len(tabs)):
+        d._tabs[tabs] = t                       # the pane on each of its tabs
+        got = d._own_geom()
+        assert (got[0] if got else None) == (tabs[t] if tabs[t] in ED._OWN_FRAMES else None)
+    d._tabs[tabs] = 0
+    d.focus_pane(was)
+    assert d._own_pane() == own
+    win = ws.wm.windows["menu"]
+    ws.wm.resize_window(win, win.buf.w - 40, win.buf.h)    # a relayout: a new layout object
+    d._drew_in = win.ctx.layout
+    lay = ws.layout
+    ws.layout = win.ctx.layout
+    try:
+        grown = d._own_pane()
+    finally:
+        ws.layout = lay
+    assert grown[3][2] == own[3][2] - 40
+
+
 def _desk_at(path):
     ws = host_app.build_workstation(str(path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True)

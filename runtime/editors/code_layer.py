@@ -635,7 +635,7 @@ class CodeLayer(Layer):
             ws.mark_dirty()                # an autoscroll moves the code on its own
         self._wheel(i)
         k = i.typed
-        s = self.s
+        s = self._ui_mod.s                 # the page's state, this tab's values in it (`_ctx`)
         if k == 9 and s.over == "complete":
             self.run("complete_cur")      # Tab takes the completion, as Enter does
             ws.mark_dirty()
@@ -654,13 +654,13 @@ class CodeLayer(Layer):
         # a held key types again at the input table's repeat (a count beside
         # the frame, never a second edge): text keys only, never into a popover
         n = getattr(ws.input, "key_repeats", 0)
-        if n and self.s.over == "none":
+        if n and s.over == "none":
             r = ws.input.repeat_key
             if r in (8, 9, 10, 13, 127) or 32 <= r < 127:
                 shift = bool(getattr(ws.input, "mods", 0) & _SHIFT)
                 for _ in range(n):
-                    if self.s.finding and r != 13:
-                        self.s.find_q = self.s.find_q[:-1] if r == 8 else self.s.find_q + chr(r)
+                    if s.finding and r != 13:
+                        s.find_q = s.find_q[:-1] if r == 8 else s.find_q + chr(r)
                         self.run("find_live")
                     else:
                         self.page.type_byte(r, shift)

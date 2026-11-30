@@ -149,8 +149,11 @@ class EditorDesk(Layer):
         self.grown = None               # the pane grown over the workspace
         self._pages = {}                # workspace -> its page (editor_ui.SPACES)
         self._placed = None             # the one on show placed: (panes, dividers)
-        self._placed_for = (None, None, 0, True, 0, None)   # ...for (key, area, unit, game,
-                                                            # focused pane, grown pane)
+        self._placed_for = (None,) * 11   # ...for (the layout's content rect, the font scale,
+                                        # key, focused pane, grown pane, game, the render scale
+                                        # and the class's unit)
+        self._own_for = (None, 0, 0, -1, None)   # `_own_geom`'s last: (placed, focused pane,
+                                        # its tab, look gen, the answer)
         self._lay = {}                  # (tab, w, h, fs, cs) -> the pane's layout
         self._drag = None               # a divider held: (path, i, axis, at, stop, live)
         self._on_div = False            # the pointer went down on a divider: the frame's
@@ -449,19 +452,29 @@ class EditorDesk(Layer):
 
     def placed(self):
         """The workspace on show at the surface's size, as its page placed
-        it: (panes, dividers) (`_place`)."""
-        area = self._area()
-        u = self._unit()
-        game = self.shows_game()
-        fi = self._focus.get(self.key, 0)
+        it: (panes, dividers) (`_place`). Kept while the layout's content
+        rect, the scales the desk unit is made of (`_unit`), the workspace,
+        the game's room, focus and the grown pane are the ones it was placed
+        for: the desk asks it many times a frame, so the check reads those
+        and makes nothing."""
+        ws = self.ws
+        lay = ws.layout
+        fs = ws.look.effective_font_scale()
+        key = self.key
+        fi = self._focus.get(key, 0)
         got = self._placed
         f = self._placed_for
-        if got is not None and f[0] == self.key and f[1] == area and f[2] == u and f[3] == game \
-                and f[4] == fi and f[5] == self.grown:
+        if got is not None and f[0] == lay.cx and f[1] == lay.cy and f[2] == lay.cw \
+                and f[3] == lay.ch and f[4] == fs and f[5] == key and f[6] == fi \
+                and f[7] == self.grown and f[8] == self.shows_game() \
+                and f[9] == _lb.render_scale() and f[10] == _lb.unit():
             return got
-        warm = self._warm.pop(self._warm_sig(self.key, area, u), None) if self._warm else None
-        got = self._placed = warm if warm is not None else self._place(self.key, area, u)
-        self._placed_for = (self.key, area, u, game, fi, self.grown)
+        area = self._area()
+        u = self._unit()
+        warm = self._warm.pop(self._warm_sig(key, area, u), None) if self._warm else None
+        got = self._placed = warm if warm is not None else self._place(key, area, u)
+        self._placed_for = (lay.cx, lay.cy, lay.cw, lay.ch, fs, key, fi, self.grown,
+                            self.shows_game(), _lb.render_scale(), _lb.unit())
         return got
 
     def minimum(self):
@@ -861,22 +874,41 @@ class EditorDesk(Layer):
         its frames may be its own, else None."""
         if self._menu_open() or self._head_due:
             return None                 # a header's menu over the panes, or its answer due
-        pane, r, _path = self.focused()
-        alone = self.alone()
-        if alone is not None:
-            if pane != alone:
-                return None
-            r = self._area()
-        c = self.tab_of(pane)
-        if c not in _OWN_FRAMES:
+        got = self._own_geom()
+        if got is None:
             return None
-        tab = P.CONTENTS[c][2]
+        c, tab = got[0], got[1]
         if self._surface(tab) is None:
             return None
         if c == "paint" and self.ws.layer_of(tab)._pop != "pickers":
             return None
-        return (c, tab, pane, r, self._body(r, self._unit(), pane),
-                self._focus.get(self.key, 0))
+        return got
+
+    def _own_geom(self):
+        """The focused pane's (content, tab, pane, rect, body, index) where
+        its content may have frames of its own, else None: kept while the
+        placement (`placed`), focus, the pane's tab and the look (its
+        header's height) are the ones it was found for, as the desk and the
+        WM ask it several times a frame."""
+        placed = self.placed()
+        fi = self._focus.get(self.key, 0)
+        panes = placed[0]
+        pane, r, _path = panes[min(fi, len(panes) - 1)]
+        ti = self._tabs.get(pane, 0)
+        gen = self.ws.look.look_gen
+        k = self._own_for
+        if k[0] is placed and k[1] == fi and k[2] == ti and k[3] == gen:
+            return k[4]
+        got = None
+        alone = self.alone()
+        if alone is None or pane == alone:
+            if alone is not None:
+                r = self._area()
+            c = self.tab_of(pane)
+            if c in _OWN_FRAMES:
+                got = (c, P.CONTENTS[c][2], pane, r, self._body(r, self._unit(), pane), fi)
+        self._own_for = (placed, fi, ti, gen, got)
+        return got
 
     def _sprite_owes(self):
         """Whether a Sprite pane shown beside the one the keys are in owes
