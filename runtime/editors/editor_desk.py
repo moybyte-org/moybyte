@@ -179,6 +179,8 @@ class EditorDesk(Layer):
         self._picked = 0                # the sprite picked with no Sprite pane built
         self._was_playing = False
         self.paused = False             # the Run slot's pause: the run held, its still shown
+        # the Game pane's auto-reload: a code commit runs the playtest again
+        self.reloads = bool(ws.system.get("editor_reload", False))
         self._back_tab = {}             # a pane's tab before Play took it to Game
         self._fresh = 0                 # this frame's key event, where it is new
         self._tools_x = {}              # pane index -> its header tools' left edge
@@ -928,7 +930,9 @@ class EditorDesk(Layer):
         card, header and body) -- and what
         it changed said (`changed`). True where it drew. The desk gives the
         engine what it draws outside the pane as a gen, and None where that
-        changes on its own this frame."""
+        changes on its own this frame: a Run slot that draws the live game
+        itself (`_slot_live`), or anything animating but the playtest docked
+        over that slot, which its own window draws."""
         ws = self.ws
         host = self._host
         b = self._box
@@ -937,14 +941,13 @@ class EditorDesk(Layer):
             return False
         cv = ws.sys_canvas
         look = ws.look
-        app = ws.editor_app
         ret = self._ret
         u = self._unit()
         c, tab, pane, r, _body, _n = own
         data = self._own_data(c)
         known = ret[0] != 0
         lag = ret[1:]
-        still = not (data is False or app.playing() or ws.animating(dt, False)
+        still = not (data is False or self._slot_live() or ws.animating(dt, False, False)
                      or self._loupe is not None
                      or (c == "paint" and ws.paint_layer._host.tap == 2
                          and ws.paint_layer._host.tap_armed())
@@ -952,7 +955,7 @@ class EditorDesk(Layer):
         key = (c, tab, self._acts, self.key, self._focus.get(self.key, 0), self.grown, pane,
                r, self.placed()[0], cv.w, cv.h, look.look_gen, look.effective_font_scale(),
                look.effective_chrome_scale(), ws.bar_layer.shown_gen("menu"), data,
-               self._flash)
+               self._flash, self.paused, ws.editor_app.playing())
         if key != self._surround:
             self._surround = key
             self._gen = (self._gen + 1) & 0x3FFFFFFF
@@ -1113,6 +1116,14 @@ class EditorDesk(Layer):
         where the pane holds it (EDITOR_LAYOUT.md)."""
         return self.key == "settings" and pane == ("game",)
 
+    def _slot_live(self):
+        """Whether the Run slot draws the playtest's live frame itself: a
+        game runs, not held, with no window of its own docked over the slot
+        (`_dock`), so the slot's pixels change on their own."""
+        ws = self.ws
+        return (ws.editor_app.playing() and not self.paused
+                and not ws.wm.docked("desktop"))
+
     def _dock(self):
         """The playtest stands in the Run slot or the Game tab, at the
         slot's whole scale (`WindowedWM.dock`): Play selects the workspace's
@@ -1252,7 +1263,7 @@ class EditorDesk(Layer):
         c = self.tab_of(pane)
         cell = 32 * u
         fs = ws.look.effective_font_scale()
-        fixed = (cell * (1 + (c == "game")) + 4 * u
+        fixed = (cell * (1 + 2 * (c == "game")) + 4 * u
                  + (7 * cell if c == "music" else cell if c == "sounds" else 0))
         short = len(pane) > 1 and self._tabs_w(pane, -1, u) > w - fixed - 8 * u
         tools, folded = self._head_fit(pane, c, x, w, u, short)
@@ -1302,7 +1313,8 @@ class EditorDesk(Layer):
         return (kind, form, icon, title, status, tabs, tab, shorts,
                 tuple((ic, _word(wd, keys), op, self._tool_on(op)) for ic, wd, op in reversed(tools)),
                 tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
-                (c == "game", self.paused, ws.editor_app.playing()), files, file, find, snd,
+                (c == "game", self.paused, ws.editor_app.playing(), self.reloads), files, file,
+                find, snd,
                 c == "sounds" and self.key == "sound",
                 (cell, 1, lead, max(1, h - self._head_h(u)), min(w - 16 * u, 160 * u * fs),
                  min(w - 16 * u, 200 * u * fs), self._code_rows[1]))
@@ -1327,6 +1339,8 @@ class EditorDesk(Layer):
             self._head_tool(args[0])
         elif verb == "pause":
             self.pause(not self.paused)
+        elif verb == "reload":
+            self.reload(not self.reloads)
         elif verb == "file":
             if args[0] and args[0] != ws.text.code_file_name():
                 ws.text.open_code_file(args[0])
@@ -1392,10 +1406,17 @@ class EditorDesk(Layer):
         else:
             self.ws.defer(self.ws.text.leave_menu)
 
-    def pause(self, on):
+    def reload(self, on):
+        """The Game pane's auto-reload on or off, kept on the board for
+        every project (`EditorApp.code_committed`)."""
+        self.reloads = bool(on)
+        self.ws.system.set("editor_reload", self.reloads)
+
+    def pause(self, on, keys=True):
         """The Run slot's pause: the playtest's window hides with its run
         held (`WindowedWM.dock`) and the slot shows its last frame, dimmed
-        under Play; off, the run goes on where it stood and takes the keys."""
+        under Play; off, the run goes on where it stood and takes the keys
+        (`keys` False: they stay where they are)."""
         ws = self.ws
         on = bool(on) and ws.editor_app.playing()
         if on == self.paused:
@@ -1409,7 +1430,7 @@ class EditorDesk(Layer):
             if win is not None:
                 win.held = False            # the restore lands on the run, not its menu
             ws.run.player.pace.resume()
-            if "desktop" in ws.wm.windows:
+            if keys and "desktop" in ws.wm.windows:
                 ws.wm.move_focus("desktop")
         ws.mark_dirty()
 
@@ -1764,7 +1785,11 @@ class EditorDesk(Layer):
         a pane waits for the next Play. Sprite, sound and flag edits reach
         the running game at once (the sheet, bank and flags are shared)."""
         app = self.ws.editor_app
-        if tab in ("map", "scene", "code") and not app._tab_is_clean(tab):
+        if tab not in ("map", "scene", "code"):
+            return
+        if (tab in app.start_owed or tab == "map") and (app.restart_owed or not app.playing()):
+            return                      # owed already: a held key's frames read no doc
+        if not app._tab_is_clean(tab):
             app.owe_restart(tab)
 
     def escape(self):

@@ -221,14 +221,16 @@ class Spine:
                                       persist=False)
         ws.frame_state.dirty = True
 
-    def play(self, caller):
+    def play(self, caller, keys=True):
         """Show the front run's cart on the desktop, recording `caller` so the exit
         gesture knows where to return (spec Section 2's run/return -- a stack discipline,
         not a blocking call, since the frame loop can't block). The cart itself is started
         by the explicit _start() at each call site (open/apply/run_code/_leave_menu);
         play() makes the desktop layer active + records the caller. The launcher home root
         is one caller (pop == go_home); the Editor is the second (Stage 3), so PLAY
-        returns to the same tab -- proving the Player is caller-agnostic."""
+        returns to the same tab -- proving the Player is caller-agnostic.
+        `keys` False: a run already on the stack stays where it is, the
+        keys with whoever holds them (the Editor's auto-reload)."""
         ws = self.ws
         if ws.run.player.cart_error is not None and ws.web.parked and ws.crash_to_code():
             return                     # a parked console goes home; else the stop card
@@ -244,7 +246,8 @@ class Spine:
         # action (small, beside the code), a desk/Library run is play (as big as
         # fits). Stamped BEFORE the push that creates the window.
         ws.wm.set_play_intent("dev" if kind == EDITOR else "play")
-        ws.wm.goto("desktop")        # Stage 6e: push the Player process onto the back-stack
+        if keys or not ws.wm.stack.has("desktop"):
+            ws.wm.goto("desktop")    # Stage 6e: push the Player process onto the back-stack
 
     def _caller_kind(self, caller):
         """The kind a run started by `caller` records: the Editor's for the

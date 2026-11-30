@@ -333,6 +333,40 @@ def test_a_window_bound_app_cart_full_screen_is_an_app_window(tmp_path):
     assert not win.full() and win.row == 0
 
 
+def test_a_full_screen_rows_head_is_placed_again_where_what_places_it_moves(tmp_path,
+                                                                           monkeypatch):
+    """The row's head cell is kept between frames (`_row_head`): asked
+    again with nothing moved it is not placed again, and a title or a look
+    that moved places it again -- the cell a fresh placement gives."""
+    from runtime import wm_chrome
+    ws = _desk(tmp_path)
+    open_cart(ws, "Notes")
+    _frames(ws)
+    wm = ws.wm
+    win = wm.windows["desktop"]
+    wm.toggle_max(win)
+    _frames(ws)
+    head = wm_chrome._strip.head
+    placed = []
+
+    def counted(*a):
+        placed.append(a[2])
+        return head(*a)
+    monkeypatch.setattr(wm_chrome._strip, "head", counted)
+
+    def fresh():
+        a = wm._row_args(win)
+        return head(a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+
+    first = wm._row_head(win)
+    assert wm._row_head(win) == first == fresh() and len(placed) <= 1
+    n = len(placed)
+    win._row_t = "Another title"
+    assert wm._row_head(win) == fresh() and placed[n:] == ["Another title"]
+    ws.look.look_gen += 1
+    assert wm._row_head(win) == fresh() and len(placed) == n + 2
+
+
 def test_a_window_bound_app_cart_shown_again_goes_on_with_no_pause_menu(tmp_path):
     """Minimised, an app cart's run is minimised as a game's is -- not
     held -- and shown again it goes on, with no pause menu

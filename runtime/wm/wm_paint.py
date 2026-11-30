@@ -729,15 +729,56 @@ class WindowPaint:
                     return True
         return False
 
+    def _dock_host(self):
+        """The focused window, where the top of the z-order is a window
+        docked in it (`dock`, the desk Editor's playtest over its Run
+        slot) and stands right above it; else None. The docked window
+        draws whole on every frame, inside that host's content rect and
+        after it, so the frame takes the pair as one window: the host as
+        the top (`_top_win`), the docked window's frames its content's."""
+        order = self.z_order
+        n = len(order)
+        if (n > 1 and order[-2] == self.focus_key
+                and self.windows[order[-1]].docked is not None):
+            return self.windows[order[-2]]
+        return None
+
+    def _dock_quiet(self):
+        """A quiet frame's shown ring entry (`_PlayerWindowLayer`, which
+        draws the game alone): where that game is docked in the focused
+        window, the buffer the frame paints holds that window's page as the
+        frame before left it, changed nowhere, so the ring vouches for it
+        where it vouched for the frame before."""
+        host = self._dock_host()
+        if host is None:
+            return
+        f = self.ws.frame_state.frames_drawn
+        e = self._shown[(f - 1) % (_SHOWN + 1)]
+        own = self._own
+        own[0] = own[1] = own[2] = own[3] = 0
+        own[4] = 1
+        self._shown_note(host, f, e[0] == f - 1 and e[1] is host, False)
+
+    def _top_win(self):
+        """The window this frame treats as on top: the focused host of a
+        docked window (`_dock_host`), else the top of the z-order."""
+        h = self._dock_host()
+        if h is not None:
+            return h
+        order = self.z_order
+        return self.windows[order[-1]] if order else None
+
     def _frame_is_quiet(self, dt):
         """True when nothing GLOBAL invalidated the retained ping-pong pixels
         this frame: the desk backdrop did not repaint under the windows, no
         window is being dragged or resized, nothing is animating but a verbs
         page moving on its own (`ws.ui_moving`, which changes its window's
-        content alone), and no cursor stamp needs erasing. Shared by the
+        content alone) or a game docked in the focused window (`_dock_host`),
+        and no cursor stamp needs erasing. Shared by the
         window-skip and the chrome freeze."""
         if (self._desk_painted or self._drag is not None
-                or self._resize is not None or self.ws.animating(dt, False)
+                or self._resize is not None
+                or self.ws.animating(dt, False, self._dock_host() is None)
                 or self._scrim_up()):
             return False
         p = self.ws.pointer
@@ -767,6 +808,7 @@ class WindowPaint:
         below = self._below
         below[0] = below[1] = below[2] = below[3] = 0
         top = self.windows[self.z_order[-1]] if n else None
+        over = self._top_win()            # None from it up: a docked window over it
         for i in range(n):
             key = self.z_order[i]
             win = self.windows[key]
@@ -780,9 +822,11 @@ class WindowPaint:
             self._chrome_drew = False
             self._part[4] = 0
             ext = None
-            if win is not top and not self._under_hit:
+            if win is over:
+                over = None
+            elif over is not None and not self._under_hit:
                 ext = self._win_extent(win)
-                if _overlap(ext, top.content_rect()):
+                if _overlap(ext, over.content_rect()):
                     self._under_hit = True    # the top window's retained pixels are hit
             # A window drawn under this one this frame may have drawn over its
             # strip and border, which a quiet frame's chrome would leave: its
@@ -793,7 +837,7 @@ class WindowPaint:
                 self.chrome_quiet = not (
                     ext[0] < below[2] and below[0] < ext[0] + ext[2]
                     and ext[1] < below[3] and below[1] < ext[1] + ext[3])
-            if win is not top:
+            if over is not None:
                 if ext is None:
                     ext = self._win_extent(win)
                 if below[2] > below[0]:
@@ -1061,15 +1105,14 @@ class WindowPaint:
 
     def _shown_ok(self, win):
         """Whether, this frame, `win`'s content rect on the root is written by
-        that window alone: it is on top and focused, nothing under it drew
+        that window alone: it is on top (`_top_win`) and focused, nothing under it drew
         into it, and nothing above it draws -- no overlay, popover, scrim or
         cursor, the chrome quiet (no drag, resize or desk repaint)."""
         if not self.chrome_quiet or self._under_hit:
             return False
         if (self.cache_sig & ~2) != 0 or self._pop_live() or self.popover_owed():
             return False
-        order = self.z_order
-        return bool(order) and order[-1] == self.focus_key and self.windows.get(order[-1]) is win
+        return win is self._top_win() and self.windows.get(self.focus_key) is win
 
     def _shown_chain(self, win, f, c):
         """Whether the root buffer frame `f` paints holds `win`'s page but
@@ -1498,7 +1541,7 @@ class WindowPaint:
             if (self.chrome_quiet
                     and (speaks or self._content_gesture or self._content_flinging()
                          or held and self._held_direct(win, content))
-                    and self.z_order and self.windows.get(self.z_order[-1]) is win):
+                    and self._top_win() is win):
                 if speaks and self._still_shown(win):
                     # Nothing changed the page and this buffer holds it.
                     own = self._own

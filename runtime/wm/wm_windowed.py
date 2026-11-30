@@ -1462,6 +1462,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return None
         return (self._row_start(win), self._row_end(win))
 
+    def docked(self, kind):
+        """Whether window `kind` stands docked in a window's slot (`dock`)."""
+        win = self.windows.get(kind)
+        return win is not None and win.docked is not None
+
     def dock(self, kind, rect):
         """Stand window `kind` in `rect` (glass coordinates) with no frame and
         no strip, above the window it docks in: the desk Editor's Run slot
@@ -1913,7 +1918,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         return self.mode == "desktop" and (self._content_gesture
                                            or self._content_flinging())
 
-    def keeps_animating(self, dt, pages=True):
+    def keeps_animating(self, dt, pages=True, docked=True):
         """Console hook (the #44 redraw gate): keep frames flowing while a RUNNING
         cart's window is open anywhere on the desktop -- not just while it's the
         stack top -- so a game visibly keeps playing under Settings / beside a
@@ -1938,23 +1943,31 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         top. Unlike the gesture leg, re-rendering here is CORRECT: a live
         wallpaper's desk pixels really do change every frame, which is exactly
         the case the backdrop cache is not for. `pages` False: an app on the
-        verbs (drawn on change) changes its own window's content alone."""
+        verbs (drawn on change) changes its own window's content alone.
+        `docked` False: a window docked in another's slot (the desk Editor's
+        playtest) is left out, as it draws in its own window over that slot."""
         ws = self.ws
         if self.mode == "desktop" and ws.wallpaper.is_animating(dt):
             return True                 # a parked desk's wallpaper is not drawn
         if ws.procs.list:
             return True                 # a running set's game steps every frame
         for k in self.windows:
+            if not docked and self.windows[k].docked is not None:
+                continue
             lyr = ws.layer_of(k)
             if lyr is not None and lyr.moved():
                 return True             # a window's surface moved on its own
         order = self.z_order
         for i in range(max(self.full_cover(), 0), len(order)):
             win = self.windows[order[i]]
+            if not docked and win.docked is not None:
+                continue
             lyr = ws.layer_of(order[i])
             if (lyr is not None and not win.minimized
                     and getattr(lyr, "landed", 0) != win._landed):
                 return True             # a picture landed in a window the glass shows
+        if not docked and self.docked("desktop"):
+            return False
         return (self.stack.has("desktop") and ws.cart_error is None
                 and not ws.run.player.pace.paused
                 and (ws.run.player.update is not None or ws.run.player.draw is not None)
