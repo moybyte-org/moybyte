@@ -7,6 +7,7 @@
  * channel-claiming rules -- by doing three things:
  *
  *   1. moy_bank_parse(&bank, sounds_json_text)     once, at cart load
+ *      moy_bank_clip(&bank, name, pcm, frames)     per clip file (8.4)
  *   2. moy_audio_init(&audio, &bank, sample_rate)  once, when audio opens
  *   3. moy_audio_render(&audio, buf, nframes)      from the audio callback
  *
@@ -42,6 +43,12 @@ extern "C" {
 #define MOY_A_ROWS_MAX   64     /* pattern rows per track */
 #define MOY_A_CHANNELS   4      /* SPEC.md 8: fixed */
 
+/* SPEC.md 8.4: a clip -- an SFX that is a recording the cart carries. */
+#define MOY_A_CLIP_RATE    11025    /* Hz, the file's and so the clip's */
+#define MOY_A_CLIP_FRAMES  22050    /* at most 2 seconds */
+#define MOY_A_CLIP_FILES   8        /* clip files a cart may carry */
+#define MOY_A_CLIP_NAME    24       /* bytes in a clip's file name */
+
 /* SPEC.md 8.1: the atom. pitch -1 is a rest; 57 = A4 = 440 Hz. */
 typedef struct {
     int8_t  pitch;              /* 0..95, or -1 */
@@ -68,6 +75,13 @@ typedef struct {
     uint8_t  nsteps;
     uint8_t  filters;           /* PICO-8's filter byte; 0 = dry */
     moy_note steps[MOY_A_STEPS_MAX];
+    /* A clip (SPEC.md 8.4): `is_clip` set, `clip` the file it names ("" when
+     * the name broke 8.4's rule), and the frames the HOST attached with
+     * moy_bank_clip -- NULL plays silence. */
+    uint8_t  is_clip;
+    char     clip[MOY_A_CLIP_NAME + 1];
+    const int16_t *pcm;
+    uint32_t frames;
 } moy_sfx_def;
 
 typedef struct {
@@ -134,6 +148,7 @@ typedef struct {
                                  * note that made it has ended */
     int      fxtail;            /* frames of tail still owed */
     moy_biquad damp1, damp2;
+    uint32_t cpos;              /* a clip's position, frames in 16.16 */
 } moy_voice;
 
 typedef struct {
@@ -156,6 +171,22 @@ typedef struct {
  * above. NULL or empty text is a valid silent bank, not an error -- carts
  * without sound exist. */
 int moy_bank_parse(moy_bank *b, const char *json);
+
+/* SPEC.md 8.4: attach `frames` frames of a clip file's PCM (native-endian
+ * signed 16-bit at MOY_A_CLIP_RATE, so a little-endian host may point at the
+ * file's bytes once they are 2-aligned) to every SFX of `b` naming `name`.
+ * The host owns the memory and keeps it alive while `b` plays; past
+ * MOY_A_CLIP_FRAMES only the first 2 seconds play. Returns how many entries
+ * took it -- 0 when none names it. moy_bank_parse leaves every clip
+ * unattached, so a host attaches its clips after each parse. */
+int moy_bank_clip(moy_bank *b, const char *name, const int16_t *pcm,
+                  uint32_t frames);
+
+/* The distinct clip files `b` names, in first-named order, up to `cap` of
+ * them into `out` (pointers into the bank): what a host loads. Returns how
+ * many, at most MOY_A_CLIP_FILES -- 8.4's cap, so the ninth file on stays
+ * silent wherever a host loads through this. */
+int moy_bank_clips(const moy_bank *b, const char **out, int cap);
 
 void moy_audio_init(moy_audio *a, const moy_bank *bank, int sample_rate);
 
