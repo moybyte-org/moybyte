@@ -9,20 +9,21 @@
 // are defined here alone: the console's pad calls them.
 //
 // WHILE THE KERNEL'S FRONT PLAYS BESIDE IT (native/moy_play's front). The
-// console arms the pad when it binds the front with the pad standing still
-// beside the game (moy_tpad_arm). The front's frame then hands the pad its
-// fingers before the game reads them (moy_tpad_front): a press on the stick,
-// A or B is the pad's to its release and presses the "tpad" source's
-// buttons, as the console's pad does; a press on pause is the console's
-// (MOY_TPAD_BACK: the console's frame takes it and opens the pause card).
-// The compositor's present then draws what changed beside the game from the
-// pad's FACES (moy_tpad_paint): the stick's ground without its knob, the
-// knob dim and lit (a mask), and A and B dim and lit, which the console
-// draws with its toolkit and captures out of its own canvas
-// (moy_tpad_fill, moy_tpad_face), so the front's pixels are the console's.
-// A changed control is drawn into as many presents as the compositor keeps
-// buffers, the console pad's retained rule. When the front gives the frame
-// back the console takes the pad's holds (moy_tpad_back) and paints it again.
+// console arms the pad, with the holds standing on it, when it binds the
+// front with the pad painted still beside the game (moy_tpad_hand). The
+// front's frame then hands the pad its fingers before the game reads them
+// (moy_tpad_front): a press on the stick, A or B is the pad's to its
+// release and presses the "tpad" source's buttons, as the console's pad
+// does; a press on pause is the console's (MOY_TPAD_BACK: the console's
+// frame takes it and opens the pause card). The compositor's present then
+// draws what changed beside the game from the pad's FACES (moy_tpad_paint):
+// the stick's ground without its knob, the knob dim and lit, and A
+// and B dim and lit, which the console draws with its toolkit and captures
+// out of its own canvas (moy_tpad_face), so the front's pixels are the
+// console's. A changed control is drawn into as many presents as the
+// compositor keeps buffers, the console pad's retained rule. When the front
+// gives the frame back the console takes the holds (moy_tpad_hand) and
+// paints the pad again.
 
 #ifndef MOY_TPAD_H
 #define MOY_TPAD_H
@@ -76,27 +77,27 @@ enum { MOY_TPAD_S_KX, MOY_TPAD_S_KY, MOY_TPAD_S_DIRS, MOY_TPAD_S_MAG, MOY_TPAD_S
        MOY_TPAD_STICK_OUT };
 
 // The faces: the stick's ground (its square, no knob), the knob dim and lit
-// (its square and a mask), B and A dim and lit (their squares).
+// (its square, drawn over a ground of one colour no knob pixel has, which
+// its corner keeps), B and A dim and lit (their squares).
 enum {
     MOY_TPAD_F_GROUND, MOY_TPAD_F_KNOB, MOY_TPAD_F_KNOB_HOT,
     MOY_TPAD_F_B, MOY_TPAD_F_B_HOT, MOY_TPAD_F_A, MOY_TPAD_F_A_HOT,
     MOY_TPAD_FACES
 };
 
-// moy_tpad_back's words (int32): what holds each control (the primary
-// finger's control, then each control's contact id), where each holding
-// contact was, the stick's press origin, the knob, its directions, magnitude
-// and angle, and the lifts owed to the next merge (1 A, 2 B).
-enum {
-    MOY_TPAD_K_GRAB = 0,
-    MOY_TPAD_K_SEC = 1,                     // + control, 1..4
-    MOY_TPAD_K_SX = MOY_TPAD_K_SEC + 4,     // + control - 1
-    MOY_TPAD_K_SY = MOY_TPAD_K_SX + 4,
-    MOY_TPAD_K_OX = MOY_TPAD_K_SY + 4,
-    MOY_TPAD_K_OY, MOY_TPAD_K_KX, MOY_TPAD_K_KY, MOY_TPAD_K_DIRS, MOY_TPAD_K_MAG,
-    MOY_TPAD_K_ANGLE, MOY_TPAD_K_OWE,
-    MOY_TPAD_KEPT
-};
+// The holds the console and the front hand each other (moy_tpad_hand), as
+// MOY_TPAD_KEPT int32 words: the control the primary finger holds, each
+// control's contact id (stick, A, B, pause), where each holding contact
+// was, the stick's press origin, the knob, its directions, magnitude and
+// angle. The console arms none while it owes a lift to the next merge (a
+// press and its release inside one), and in front a lift always follows
+// the merge that read its press.
+typedef struct {
+    int32_t grab;
+    int32_t sec[4], sx[4], sy[4];
+    int32_t ox, oy, kx, ky, dirs, mag, angle;
+} moy_tpad_hold_t;
+#define MOY_TPAD_KEPT 20
 
 // moy_tpad_front's answers.
 enum { MOY_TPAD_BACK = -1, MOY_TPAD_GAME = 0, MOY_TPAD_MINE = 1 };
@@ -114,23 +115,22 @@ int moy_tpad_geo(const uint8_t *geo, size_t n);
 // The control a press at glass (x, y) lands on, MOY_TPAD_NONE for none.
 int moy_tpad_at(int32_t x, int32_t y);
 // The knob `dx`, `dy` from the press's origin: MOY_TPAD_STICK_OUT int16
-// words into `out`. 0, or -1 for a short buffer.
+// words into `out` (2-aligned). 0, or -1 for a short or odd buffer.
 int moy_tpad_stick(int32_t dx, int32_t dy, uint8_t *out, size_t n);
-// Face `face`'s square of an RGB565 canvas buffer (`stride` pixels a row,
-// glass (x, y) at buffer (x + dx, y + dy)) filled with `v`: the ground a
-// knob face is drawn over, 0 and then 0xffff, its mask the pixels both
-// draws agree on. 0, or -1 where the square is not inside the buffer.
-int moy_tpad_fill(int face, uint8_t *buf, size_t n, int stride, int dx, int dy, int v);
-// ...and taken from the buffer as face `face`: a knob face's first take
-// (`second` 0) is its pixels, its second its mask. 0, or -1 as moy_tpad_fill.
-int moy_tpad_face(int face, int second, uint8_t *buf, size_t n, int stride, int dx, int dy);
-// The front may take the pad's fingers and draw it (`on`): 1 armed, 0 not --
-// no full pad laid out, or a face missing. Either way nothing is held.
-int moy_tpad_arm(int on);
-// The front's holds into `out` (MOY_TPAD_KEPT int32 words), and the pad
-// disarmed and holding nothing: 1 when it was armed (its glass may show
-// what the front drew), else 0. -1 for a short buffer.
-int moy_tpad_back(uint8_t *out, size_t n);
+// Face `face` and an RGB565 canvas buffer (`stride` pixels a row, glass (x,
+// y) at buffer (x + dx, y + dy)): op 0 and 1 fill the face's square with
+// 0x0000 and 0xffff, the grounds a knob face is drawn over; op 2 takes the
+// square as the face, and answers 1 where its centre is its corner's colour
+// (a knob drawn over a ground its own colour). 0, or -1 where the square is
+// not inside the buffer.
+int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy);
+// The holds handed over (`kept`, MOY_TPAD_KEPT int32 words). `arm` 1: the
+// front takes the pad's fingers, holding what `kept` says, and draws it --
+// 1, or 0 where it cannot (no full pad laid out, a face missing), and then
+// it holds nothing. `arm` 0: the front's holds into `kept`, and the pad
+// disarmed holding nothing -- 1 when it was armed (its glass may show what
+// the front drew), else 0.
+int moy_tpad_hand(int arm, uint8_t *kept, size_t n);
 
 // -- the front's ------------------------------------------------------------------
 

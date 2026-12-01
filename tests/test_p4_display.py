@@ -1172,7 +1172,8 @@ def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
     """The kernel's front draws the touch pad's changes beside the game
     (moy_tpad.h) and names them with note_beside: clear of the game they keep
     the frame quiet -- the game direct, each rect rotated from the paint
-    buffer -- and one over the game is damage, which paints the game."""
+    buffer -- and a frame that cannot keep it quiet (one over the game)
+    rotates the whole paint buffer, the game painted into it."""
     from runtime import glass_binding as gb
 
     def beside(comp, x, y, w, h):
@@ -1195,7 +1196,7 @@ def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
         painted = game(comp, quiet=True)
         beside(comp, 700, 300, 120, 120)               # over the game's 100..740
         comp.flush()
-        assert painted == [1] and len(ppa.direct) == 2, "over the game it is damage"
+        assert painted == [1] and len(ppa.direct) == 2, "over the game: the whole buffer"
 
 
 def test_damage_is_clipped_and_an_empty_rect_is_nothing():

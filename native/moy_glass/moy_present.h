@@ -273,9 +273,10 @@ void moy_rot_init(moy_rot_t *r, const moy_rot_ops_t *ops, int pw, int ph, int an
                   bool async, bool bounce);
 void moy_rot_set_angle(moy_rot_t *r, int angle);
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h);
-// A rect the frame wrote beside the game (the touch pad the kernel's front
-// draws, native/moy_input/moy_tpad.h): one clear of the game rides a quiet
-// game frame, rotated from the paint buffer; else it is damage.
+// A rect the frame wrote beside the game, inside the paint buffer (the
+// touch pad the kernel's front draws, native/moy_input/moy_tpad.h): clear
+// of the game they ride a quiet game frame, rotated from the paint buffer;
+// a frame that is not one rotates the whole buffer, which holds them.
 void moy_rot_note_beside(moy_rot_t *r, int x, int y, int w, int h);
 void moy_rot_set_strips(moy_rot_t *r, const moy_rect_t *rects, int n);
 void moy_rot_strip_moved(moy_rot_t *r, int x, int y, int w, int h);

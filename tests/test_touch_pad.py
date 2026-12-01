@@ -134,8 +134,13 @@ def test_a_key_hides_it_and_a_touch_brings_it_back(tmp_path):
     drv.touch_up()
     _frames(ws, drv, 2)
     assert tp.on and tp.shows()
-    _stick(ws, drv, tp.ring, 0, n=2)
-    assert ws.wm.play_viewport() is None, "the console keeps the frame a finger holds the pad in"
+    _stick(ws, drv, tp.ring // 2, 0, n=0)
+    drv.touch_drag(tp.cx + tp.ring, tp.cy)
+    drv.frame(DT)
+    assert ws.wm.play_viewport() is None, "a knob moving is painted by the console"
+    _frames(ws, drv, 4)
+    assert tp.holding() and tp.still() and ws.wm.play_viewport() is not None, \
+        "a hold standing in every buffer goes to the kernel's front with the game"
     drv.touch_up()
     _frames(ws, drv, 4)
     assert tp.still() and ws.wm.play_viewport() is not None, \
@@ -636,3 +641,68 @@ def test_the_front_lets_go_and_pause_is_the_consoles(tmp_path):
         if mp.front_live():
             mp.front_end(mp.END_MENU)
         mp.front_ops(None, 0, 0)
+
+
+def test_a_hold_the_console_made_goes_to_the_front_with_the_game(tmp_path):
+    """A finger already on the stick when the front takes the game (a hold
+    from before a resume, or from the run's first frames): the front takes
+    the hold with the pad (TouchPad.arm_front), so the direction stays held
+    and the release, which only the front sees, lets it go."""
+    ws, inp, gc, mp = _front_beside_pad(tmp_path)
+    tp = ws.tpad
+    try:
+        still = _pad_px(gc, tp)
+        # the console's hold, as its own frames left it
+        tp.grab = T.G_STICK
+        tp._ox, tp._oy = tp.cx, tp.cy
+        tp._stick(tp.ring, 0)
+        tp._moved -= 10                 # painted into every buffer since
+        assert tp.holding() and tp.still() and tp.arm_front(), \
+            "a hold the console painted goes to the front"
+        finger = inp.source("glass")
+        finger.point(tp.cx + tp.ring, tp.cy, True)
+        inp.begin_frame()
+        assert mp.front_frame(9000, 33333) == 1
+        inp.begin_frame()
+        assert inp.held("right"), "the front keeps the console's hold"
+        finger.point(tp.cx + tp.ring, tp.cy, False)
+        inp.begin_frame()
+        assert mp.front_frame(9033, 33333) == 1
+        inp.begin_frame()
+        assert not inp.held("right") and _pad_px(gc, tp) == still, \
+            "its release in front lets it go and draws the knob home"
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
+def test_the_pads_numbers_are_moy_tpads():
+    """The controls, the direction bits and the faces the Python pad names
+    are native/moy_input/moy_tpad.h's, which the front reads them by."""
+    import re
+    with open(os.path.join(ROOT, "native", "moy_input", "moy_tpad.h")) as f:
+        h = f.read()
+
+    def enum(first):
+        body = h[h.index(first):]
+        body = body[:body.index("}")]
+        out, v = {}, -1
+        for name, val in re.findall(r"(MOY_TPAD_\w+)(?:\s*=\s*(\d+))?", body):
+            v = int(val) if val else v + 1
+            out[name] = v
+        return out
+
+    g = enum("MOY_TPAD_NONE")
+    assert (T.G_NONE, T.G_STICK, T.G_A, T.G_B, T.G_PAUSE) == (
+        g["MOY_TPAD_NONE"], g["MOY_TPAD_STICK"], g["MOY_TPAD_A"], g["MOY_TPAD_B"],
+        g["MOY_TPAD_PAUSE"])
+    d = enum("MOY_TPAD_LEFT")
+    assert (T.D_LEFT, T.D_RIGHT, T.D_UP, T.D_DOWN) == (
+        d["MOY_TPAD_LEFT"], d["MOY_TPAD_RIGHT"], d["MOY_TPAD_UP"], d["MOY_TPAD_DOWN"])
+    f = enum("MOY_TPAD_F_GROUND")
+    assert (T.F_GROUND, T.F_KNOB, T.F_KNOB + 1, T.F_B, T.F_B + 1, T.F_A, T.F_A + 1) == (
+        f["MOY_TPAD_F_GROUND"], f["MOY_TPAD_F_KNOB"], f["MOY_TPAD_F_KNOB_HOT"],
+        f["MOY_TPAD_F_B"], f["MOY_TPAD_F_B_HOT"], f["MOY_TPAD_F_A"], f["MOY_TPAD_F_A_HOT"])
+    s = enum("MOY_TPAD_S_KX")
+    assert s["MOY_TPAD_STICK_OUT"] == 5

@@ -8,6 +8,10 @@
 #include <math.h>
 #include <string.h>
 
+// A pad's few controls a frame and its faces' few hundred pixels: built
+// for size, which the P4 images are short of, not speed.
+#pragma GCC optimize("Os")
+
 // The buttons the pad presses: bit i of a mask is MOY_INPUT_NAMES[i].
 enum { BTN_LEFT = 0, BTN_RIGHT = 1, BTN_UP = 2, BTN_DOWN = 3, BTN_A = 4, BTN_B = 5 };
 
@@ -21,22 +25,24 @@ static const uint8_t DIRS[4][2] = {
 
 static struct {
     int16_t g[MOY_TPAD_GEO];
-    // the faces, one block: each face's pixels, and the knobs' masks
-    uint8_t *block;
+    uint8_t *block;                     // the faces, one block
     size_t cap;
     uint16_t *face[MOY_TPAD_FACES];
-    uint8_t *mask[2];                   // the dim knob's, the lit one's
     uint32_t faced;                     // the faces taken since the geometry
     bool armed;
-    // the front's hold (touch_pad.py's grab, _sec, _sx, _sy, _ox, _oy, ...)
-    uint8_t grab;
-    uint32_t sec[MOY_TPAD_CONTROLS];
-    int32_t sx[MOY_TPAD_CONTROLS], sy[MOY_TPAD_CONTROLS];
-    int32_t ox, oy;
-    int16_t kx, ky, mag, angle;
-    uint8_t dirs, owe;
+    moy_tpad_hold_t h;                  // the front's holds (touch_pad.py's grab, _sec, ...)
     uint8_t paints[MOY_TPAD_CONTROLS];  // presents since the control changed
 } P;
+
+_Static_assert(sizeof(moy_tpad_hold_t) == MOY_TPAD_KEPT * 4, "the holds' words");
+
+// A contact a control holds: the pad's, never the game's.
+#define OURS(f) ((uint8_t)(((f) | MOY_INPUT_C_OUT) & ~MOY_INPUT_C_EDGE))
+
+// Control g's holding contact, and where it was (g 1..4).
+#define SEC(g) P.h.sec[(g) - 1]
+#define SX(g) P.h.sx[(g) - 1]
+#define SY(g) P.h.sy[(g) - 1]
 
 // -- where it stands --------------------------------------------------------------
 
@@ -70,11 +76,7 @@ static void face_sq(int f, int *x, int *y, int *s) {
 }
 
 static void hold_clear(void) {
-    P.grab = MOY_TPAD_NONE;
-    memset(P.sec, 0, sizeof(P.sec));
-    P.kx = P.ky = P.mag = 0;
-    P.dirs = 0;
-    P.owe = 0;
+    memset(&P.h, 0, sizeof(P.h));
     memset(P.paints, NOT_OWED, sizeof(P.paints));
 }
 
@@ -100,10 +102,6 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
         off[f] = need;
         need += (size_t)s * (size_t)s * 2u;
     }
-    int x, y, k;
-    face_sq(MOY_TPAD_F_KNOB, &x, &y, &k);
-    size_t moff = need;
-    need += 2u * (size_t)k * (size_t)k;
     if (need > P.cap) {
         moy_kfree(P.block);
         P.cap = 0;
@@ -116,8 +114,6 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     for (int f = 0; f < MOY_TPAD_FACES; f++) {
         P.face[f] = (uint16_t *)(void *)(P.block + off[f]);
     }
-    P.mask[0] = P.block + moff;
-    P.mask[1] = P.mask[0] + (size_t)k * (size_t)k;
     return 0;
 }
 
@@ -186,12 +182,10 @@ static void stick_of(int32_t dx, int32_t dy, int16_t *o) {
 }
 
 int moy_tpad_stick(int32_t dx, int32_t dy, uint8_t *out, size_t n) {
-    int16_t o[MOY_TPAD_STICK_OUT];
-    if (n < sizeof(o)) {
+    if (n < MOY_TPAD_STICK_OUT * sizeof(int16_t) || ((uintptr_t)out & 1u)) {
         return -1;
     }
-    stick_of(dx, dy, o);
-    memcpy(out, o, sizeof(o));
+    stick_of(dx, dy, (int16_t *)(void *)out);
     return 0;
 }
 
@@ -210,84 +204,45 @@ static uint16_t *in_buf(int f, uint8_t *buf, size_t n, int stride, int dx, int d
     return (uint16_t *)(void *)buf + (size_t)y * (size_t)stride + (size_t)x;
 }
 
-int moy_tpad_fill(int face, uint8_t *buf, size_t n, int stride, int dx, int dy, int v) {
+int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy) {
     int s;
-    if (face < 0 || face >= MOY_TPAD_FACES) {
-        return -1;
-    }
-    uint16_t *p = in_buf(face, buf, n, stride, dx, dy, &s);
-    if (p == NULL) {
-        return -1;
-    }
-    for (int r = 0; r < s; r++, p += stride) {
-        for (int i = 0; i < s; i++) {
-            p[i] = (uint16_t)v;
-        }
-    }
-    return 0;
-}
-
-int moy_tpad_face(int face, int second, uint8_t *buf, size_t n, int stride, int dx, int dy) {
-    int s;
-    if (face < 0 || face >= MOY_TPAD_FACES) {
-        return -1;
-    }
-    const uint16_t *p = in_buf(face, buf, n, stride, dx, dy, &s);
+    uint16_t *p = face < 0 || face >= MOY_TPAD_FACES ? NULL
+                  : in_buf(face, buf, n, stride, dx, dy, &s);
     if (p == NULL) {
         return -1;
     }
     uint16_t *f = P.face[face];
-    bool knob = face == MOY_TPAD_F_KNOB || face == MOY_TPAD_F_KNOB_HOT;
-    if (knob && second) {
-        // the mask: what both draws agree on is the knob, the ground differs
-        uint8_t *m = P.mask[face == MOY_TPAD_F_KNOB_HOT];
-        for (int r = 0; r < s; r++, p += stride) {
-            for (int i = 0; i < s; i++) {
-                *m++ = f[r * s + i] == p[i];
+    for (int r = 0; r < s; r++, p += stride, f += s) {
+        for (int i = 0; i < s; i++) {
+            if (op < 2) {
+                p[i] = op ? 0xffffu : 0u;
+            } else {
+                f[i] = p[i];
             }
         }
-        P.faced |= 1u << face;
+    }
+    if (op < 2) {
         return 0;
     }
-    for (int r = 0; r < s; r++, p += stride) {
-        memcpy(f + (size_t)r * (size_t)s, p, (size_t)s * 2u);
-    }
-    if (!knob) {
-        P.faced |= 1u << face;
-    }
-    return 0;
+    P.faced |= 1u << face;
+    f = P.face[face];
+    return f[(s / 2) * s + s / 2] == f[0];
 }
 
-int moy_tpad_arm(int on) {
-    hold_clear();
-    P.armed = on && P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL] && P.faced == FACES_ALL;
-    return P.armed ? 1 : 0;
-}
-
-int moy_tpad_back(uint8_t *out, size_t n) {
-    int32_t k[MOY_TPAD_KEPT];
-    if (n < sizeof(k)) {
+int moy_tpad_hand(int arm, uint8_t *kept, size_t n) {
+    if (n < sizeof(P.h)) {
         return -1;
     }
-    k[MOY_TPAD_K_GRAB] = P.grab;
-    for (int g = 1; g < MOY_TPAD_CONTROLS; g++) {
-        k[MOY_TPAD_K_SEC + g - 1] = (int32_t)P.sec[g];
-        k[MOY_TPAD_K_SX + g - 1] = P.sx[g];
-        k[MOY_TPAD_K_SY + g - 1] = P.sy[g];
+    int was = P.armed;
+    if (!arm) {
+        memcpy(kept, &P.h, sizeof(P.h));
     }
-    k[MOY_TPAD_K_OX] = P.ox;
-    k[MOY_TPAD_K_OY] = P.oy;
-    k[MOY_TPAD_K_KX] = P.kx;
-    k[MOY_TPAD_K_KY] = P.ky;
-    k[MOY_TPAD_K_DIRS] = P.dirs;
-    k[MOY_TPAD_K_MAG] = P.mag;
-    k[MOY_TPAD_K_ANGLE] = P.angle;
-    k[MOY_TPAD_K_OWE] = P.owe;
-    memcpy(out, k, sizeof(k));
-    int was = P.armed ? 1 : 0;
-    P.armed = false;
     hold_clear();
-    return was;
+    P.armed = arm && P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL] && P.faced == FACES_ALL;
+    if (P.armed) {
+        memcpy(&P.h, kept, sizeof(P.h));
+    }
+    return arm ? P.armed : was;
 }
 
 // -- the front's fingers ------------------------------------------------------------
@@ -301,11 +256,11 @@ static void changed(int g) {
 }
 
 static void hold_dirs(moy_input_t *t, uint32_t h, int bits) {
-    int old = P.dirs;
+    int old = P.h.dirs;
     if (bits == old) {
         return;
     }
-    P.dirs = (uint8_t)bits;
+    P.h.dirs = bits;
     for (int i = 0; i < 4; i++) {
         if ((bits ^ old) & DIRS[i][0]) {
             set(t, h, DIRS[i][1], (bits & DIRS[i][0]) != 0);
@@ -316,43 +271,29 @@ static void hold_dirs(moy_input_t *t, uint32_t h, int bits) {
 static void stick_to(moy_input_t *t, uint32_t h, int32_t dx, int32_t dy) {
     int16_t o[MOY_TPAD_STICK_OUT];
     stick_of(dx, dy, o);
-    if (o[MOY_TPAD_S_KX] == P.kx && o[MOY_TPAD_S_KY] == P.ky) {
+    if (o[MOY_TPAD_S_KX] == P.h.kx && o[MOY_TPAD_S_KY] == P.h.ky) {
         return;
     }
-    P.kx = o[MOY_TPAD_S_KX];
-    P.ky = o[MOY_TPAD_S_KY];
+    P.h.kx = o[MOY_TPAD_S_KX];
+    P.h.ky = o[MOY_TPAD_S_KY];
     changed(MOY_TPAD_STICK);
-    P.mag = o[MOY_TPAD_S_MAG];
+    P.h.mag = o[MOY_TPAD_S_MAG];
     if (o[MOY_TPAD_S_ANGLE] >= 0) {
-        P.angle = o[MOY_TPAD_S_ANGLE];
+        P.h.angle = o[MOY_TPAD_S_ANGLE];
     }
     hold_dirs(t, h, o[MOY_TPAD_S_DIRS]);
-}
-
-// A or B comes up, or, pressed and lifted between two merges, at the next
-// frame, so the game reads its press (touch_pad.py's _lift).
-static void lift(moy_input_t *t, uint32_t h, int button, uint8_t bit) {
-    uint32_t held = 0, pressed = 0;
-    moy_input_masks(t, MOY_INPUT_UNION, &held, &pressed);
-    if (held & (1u << button)) {
-        set(t, h, button, false);
-    } else {
-        P.owe |= bit;
-    }
 }
 
 static void grip(moy_input_t *t, uint32_t h, int g, int32_t x, int32_t y, bool held) {
     if (held) {
         return;
     }
-    if (g == MOY_TPAD_A) {
-        set(t, h, BTN_A, true);
-    } else if (g == MOY_TPAD_B) {
-        set(t, h, BTN_B, true);
+    if (g == MOY_TPAD_A || g == MOY_TPAD_B) {
+        set(t, h, g == MOY_TPAD_A ? BTN_A : BTN_B, true);
     } else if (g == MOY_TPAD_STICK) {
-        P.ox = x;
-        P.oy = y;
-        P.kx = P.ky = 0;
+        P.h.ox = x;
+        P.h.oy = y;
+        P.h.kx = P.h.ky = 0;
     }
 }
 
@@ -362,10 +303,8 @@ static void letgo(moy_input_t *t, uint32_t h, int g, bool held) {
     }
     if (g == MOY_TPAD_STICK) {
         stick_to(t, h, 0, 0);
-    } else if (g == MOY_TPAD_A) {
-        lift(t, h, BTN_A, 1);
-    } else if (g == MOY_TPAD_B) {
-        lift(t, h, BTN_B, 2);
+    } else if (g == MOY_TPAD_A || g == MOY_TPAD_B) {
+        set(t, h, g == MOY_TPAD_A ? BTN_A : BTN_B, false);
     }
 }
 
@@ -375,19 +314,10 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
     if (!P.armed || moy_input_source(t, "tpad", 0, &h) != MOY_INPUT_OK) {
         return MOY_TPAD_GAME;
     }
-    if (P.owe) {
-        if (P.owe & 1) {
-            set(t, h, BTN_A, false);
-        }
-        if (P.owe & 2) {
-            set(t, h, BTN_B, false);
-        }
-        P.owe = 0;
-    }
     // The other fingers first (touch_pad.py's `others`): a control a contact
     // holds follows it, and lets go when it lifts.
     for (int g = MOY_TPAD_STICK; g < MOY_TPAD_CONTROLS; g++) {
-        uint32_t cid = P.sec[g];
+        uint32_t cid = (uint32_t)SEC(g);
         if (cid == 0) {
             continue;
         }
@@ -396,15 +326,16 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
             i++;
         }
         if (i == nc) {
-            P.sec[g] = 0;
+            SEC(g) = 0;
             changed(g);
-            letgo(t, h, g, P.grab == g);
+            letgo(t, h, g, P.h.grab == g);
             continue;
         }
-        P.sx[g] = c[i].x;
-        P.sy[g] = c[i].y;
-        if (g == MOY_TPAD_STICK && P.grab != MOY_TPAD_STICK) {
-            stick_to(t, h, c[i].x - P.ox, c[i].y - P.oy);
+        SX(g) = c[i].x;
+        SY(g) = c[i].y;
+        c[i].flags = OURS(c[i].flags);
+        if (g == MOY_TPAD_STICK && P.h.grab != MOY_TPAD_STICK) {
+            stick_to(t, h, c[i].x - P.h.ox, c[i].y - P.h.oy);
         }
     }
     for (uint8_t i = 0; i < nc; i++) {
@@ -416,29 +347,22 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
         if (g == MOY_TPAD_PAUSE) {
             return MOY_TPAD_BACK;
         }
-        if (g == MOY_TPAD_NONE || P.sec[g] || (g == MOY_TPAD_STICK && P.grab == MOY_TPAD_STICK)) {
+        if (g == MOY_TPAD_NONE || SEC(g) || (g == MOY_TPAD_STICK && P.h.grab == MOY_TPAD_STICK)) {
             continue;
         }
-        P.sec[g] = c[i].id;
-        P.sx[g] = c[i].x;
-        P.sy[g] = c[i].y;
-        grip(t, h, g, c[i].x, c[i].y, P.grab == g);
+        SEC(g) = (int32_t)c[i].id;
+        SX(g) = c[i].x;
+        SY(g) = c[i].y;
+        c[i].flags = OURS(c[i].flags);
+        grip(t, h, g, c[i].x, c[i].y, P.h.grab == g);
         changed(g);
-    }
-    // ...each the pad's, never the game's.
-    for (uint8_t i = 0; i < nc; i++) {
-        for (int g = MOY_TPAD_STICK; g < MOY_TPAD_CONTROLS; g++) {
-            if (P.sec[g] != 0 && P.sec[g] == c[i].id) {
-                c[i].flags = (uint8_t)((c[i].flags | MOY_INPUT_C_OUT) & ~MOY_INPUT_C_EDGE);
-            }
-        }
     }
     // The primary finger (touch_pad.py's `take`): a press on a control is the
     // pad's, and every frame of it to its release.
     if (!p->any) {
         return MOY_TPAD_GAME;
     }
-    int g = P.grab;
+    int g = P.h.grab;
     if (g == MOY_TPAD_NONE) {
         if (!p->edge) {
             return MOY_TPAD_GAME;
@@ -450,45 +374,43 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
         if (g == MOY_TPAD_NONE) {
             return MOY_TPAD_GAME;
         }
-        P.grab = (uint8_t)g;
-        grip(t, h, g, p->x, p->y, P.sec[g] != 0);
+        P.h.grab = g;
+        grip(t, h, g, p->x, p->y, SEC(g) != 0);
         changed(g);
         return MOY_TPAD_MINE;
     }
     if (p->down) {
-        if (g == MOY_TPAD_STICK && !P.sec[MOY_TPAD_STICK]) {
-            stick_to(t, h, p->x - P.ox, p->y - P.oy);
+        if (g == MOY_TPAD_STICK && !SEC(MOY_TPAD_STICK)) {
+            stick_to(t, h, p->x - P.h.ox, p->y - P.h.oy);
         }
         return MOY_TPAD_MINE;
     }
-    P.grab = MOY_TPAD_NONE;
+    P.h.grab = MOY_TPAD_NONE;
     changed(g);
-    letgo(t, h, g, P.sec[g] != 0);
+    letgo(t, h, g, SEC(g) != 0);
     return MOY_TPAD_MINE;
 }
 
 // -- the front's pixels ---------------------------------------------------------------
 
 static bool lit(int g) {
-    return P.grab == g || P.sec[g] != 0;
+    return P.h.grab == g || SEC(g) != 0;
 }
 
-// Face `f` (a square of side `s`) at glass (x, y), through `mask` where given.
-static bool put(uint16_t *fb, int stride, int rows, int f, const uint8_t *mask, int x, int y) {
+// Face `f` (a square of side `s`) at glass (x, y); a `keyed` one (a knob)
+// leaves the pixels its corner's colour, the ground it was drawn over.
+static bool put(uint16_t *fb, int stride, int rows, int f, bool keyed, int x, int y) {
     int fx, fy, s;
     face_sq(f, &fx, &fy, &s);
     if (x < 0 || y < 0 || x + s > stride || y + s > rows) {
         return false;
     }
     const uint16_t *src = P.face[f];
+    uint16_t key = src[0];
     uint16_t *dst = fb + (size_t)y * (size_t)stride + (size_t)x;
     for (int r = 0; r < s; r++, dst += stride, src += s) {
-        if (mask == NULL) {
-            memcpy(dst, src, (size_t)s * 2u);
-            continue;
-        }
         for (int i = 0; i < s; i++) {
-            if (*mask++) {
+            if (!keyed || src[i] != key) {
                 dst[i] = src[i];
             }
         }
@@ -510,18 +432,18 @@ int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, moy_tpad_rect_
         int x, y, s;
         if (c == MOY_TPAD_STICK) {
             face_sq(MOY_TPAD_F_GROUND, &x, &y, &s);
-            if (!put(fb, stride, rows, MOY_TPAD_F_GROUND, NULL, x, y)) {
+            if (!put(fb, stride, rows, MOY_TPAD_F_GROUND, false, x, y)) {
                 continue;
             }
             int k = g[MOY_TPAD_G_KNOB];
             bool hot = lit(MOY_TPAD_STICK);
-            put(fb, stride, rows, hot ? MOY_TPAD_F_KNOB_HOT : MOY_TPAD_F_KNOB, P.mask[hot],
-                g[MOY_TPAD_G_CX] + P.kx - k, g[MOY_TPAD_G_CY] + P.ky - k);
+            put(fb, stride, rows, hot ? MOY_TPAD_F_KNOB_HOT : MOY_TPAD_F_KNOB, true,
+                g[MOY_TPAD_G_CX] + P.h.kx - k, g[MOY_TPAD_G_CY] + P.h.ky - k);
         } else {
             int f = c == MOY_TPAD_A ? (lit(c) ? MOY_TPAD_F_A_HOT : MOY_TPAD_F_A)
                                     : (lit(c) ? MOY_TPAD_F_B_HOT : MOY_TPAD_F_B);
             face_sq(f, &x, &y, &s);
-            if (!put(fb, stride, rows, f, NULL, x, y)) {
+            if (!put(fb, stride, rows, f, false, x, y)) {
                 continue;
             }
         }

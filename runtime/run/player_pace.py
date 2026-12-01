@@ -213,20 +213,24 @@ class Pace:
         take = getattr(_moy_play, "front", None)
         if bind is None or take is None:
             return False
+        tp = getattr(ws, "tpad", None)
         try:
             if not bind():
+                pl._front_want = True
+                return False
+            # the touch pad standing still beside it: the front takes its
+            # fingers, a finger's hold with them, and draws it
+            # (native/moy_input/moy_tpad.h); a hold it cannot take is the
+            # console's to its release
+            if tp is not None and not tp.arm_front() and tp.holding():
                 pl._front_want = True
                 return False
             took = bool(take(pl._run_handle))
         except Exception as exc:  # noqa: BLE001 -- the console's frame still runs it
             print("PLAY front:", exc)
-            return False
-        if took:
-            # the touch pad standing still beside it: the front takes its
-            # fingers and draws it (native/moy_input/moy_tpad.h)
-            tp = getattr(ws, "tpad", None)
-            if tp is not None:
-                tp.arm_front()
+            took = False
+        if not took and tp is not None:
+            tp.arm_front(False)
         return took
 
     def front_again(self):

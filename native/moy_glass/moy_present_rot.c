@@ -205,12 +205,9 @@ void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h) {
 }
 
 void moy_rot_note_beside(moy_rot_t *r, int x, int y, int w, int h) {
-    moy_rect_t d;
-    if (r->nbeside < MOY_ROT_BESIDE && clip_rect(r, x, y, w, h, &d)) {
-        r->beside[r->nbeside++] = d;
-        return;
+    if (r->nbeside < MOY_ROT_BESIDE) {
+        r->beside[r->nbeside++] = (moy_rect_t){ (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h };
     }
-    moy_rot_note_damage(r, x, y, w, h);
 }
 
 static bool meets(const moy_rect_t *a, const moy_rect_t *b) {
@@ -458,9 +455,7 @@ void moy_rot_flush(moy_rot_t *r) {
     int ndamage = r->ndamage;
     memcpy(damage, r->damage, sizeof(damage));
     r->ndamage = 0;
-    moy_rect_t beside[MOY_ROT_BESIDE];
     int nbeside = r->nbeside;
-    memcpy(beside, r->beside, sizeof(beside));
     r->nbeside = 0;
     bool stamp = r->has_stamp;
     r->has_stamp = false;
@@ -500,28 +495,21 @@ void moy_rot_flush(moy_rot_t *r) {
         grect.h = (int16_t)((g->frame ? g->bh : g->sh) * g->scale);
         bool clear = true;
         for (int i = 0; i < nbeside; i++) {
-            clear = clear && !meets(&beside[i], &grect);
+            clear = clear && !meets(&r->beside[i], &grect);
         }
         if (ndamage == 0 && !stamp && clear && o->quiet(o->ctx)) {
             rects[0] = grect;
             nrects = 1;
             for (int i = 0; i < nbeside; i++) {
-                rects[nrects++] = beside[i];
+                rects[nrects++] = r->beside[i];
             }
-            nbeside = 0;
             direct_game = g->direct;
         } else {
             o->paint(o->ctx);           // the paint buffer needs it too
             painted = true;
         }
     }
-    for (int i = 0; i < nbeside; i++) {
-        // not a quiet game frame: what was written beside it is damage
-        if (ndamage < MOY_ROT_DAMAGE) {
-            damage[ndamage++] = beside[i];
-        }
-    }
-    if (nrects < 0 && ndamage > 0) {
+    if (nrects < 0 && ndamage > 0 && nbeside == 0) {
         moy_rot_t tmp;
         tmp.w = r->w;
         tmp.h = r->h;
