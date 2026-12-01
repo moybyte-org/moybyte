@@ -110,7 +110,7 @@ def test_a_goal_under_way_says_its_count(tmp_path):
 def test_every_badge_is_reached_and_a_secret_is_named_secret_until_found(tmp_path):
     ws, drv, sl, pg = _page(tmp_path)
     seen = _walk(drv, sl, pg)
-    assert len(seen) == 15 and all(p is not None and p[0] == f for f, p in seen.items())
+    assert len(seen) == 16 and all(p is not None and p[0] == f for f, p in seen.items())
     secret = [p for p in seen.values() if p[1] == "Secret"]
     assert secret and all(p[2:] == ("Keep exploring", "Not found yet") for p in secret)
     assert sl.page == "achievements"
