@@ -747,6 +747,36 @@ def test_closing_the_editor_ends_the_run_it_started_for_play(desk):
     assert ws.run.player.pid is None and L.current() == L.SHELL
 
 
+def test_a_desk_game_is_heard_whatever_holds_the_keys(desk):
+    """Only Editor Junior's docked game plays on muted while the editor
+    holds the keys (`InputPolicy.heard`): the full Editor's playtest, and a
+    game in a window of its own, are heard beside a focused Editor (owner,
+    2026-12-01: "when windowed the sound stops playing")."""
+    from runtime import audio_session
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv = desk
+    _tap(drv, ord("2"), 1)
+    _tap(drv, 13, 1)
+    for _ in range(4):
+        drv.frame(DT)
+    game = ws.wm.windows["desktop"]
+    assert game.docked and na.focused() == ws.run.audio.h
+    ws.wm.move_focus("menu")                     # the Editor worked in beside its playtest
+    drv.frame(DT)
+    assert ws.wm.focus_key == "menu" and na.focused() == ws.run.audio.h
+    ws.wm.move_focus("desktop")
+    ws.system_key()
+    ws.pause.choose(ws.pause.rows.index(ws.pause.WINDOW))
+    for _ in range(3):
+        drv.frame(DT)
+    assert game.own and game.docked is None
+    ws.wm.move_focus("menu")                     # a window of its own, behind the Editor
+    drv.frame(DT)
+    assert ws.wm.focus_key == "menu" and na.focused() == ws.run.audio.h
+
+
 def test_closing_the_editor_keeps_a_game_moved_to_a_window(desk):
     """The pause card's Play in a window takes the docked playtest out of
     the Run slot into a window of its own, its run going on; that window

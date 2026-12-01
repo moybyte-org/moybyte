@@ -27,14 +27,16 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
-- SOUND (`sound`): the front run is heard while the keys are its. On the
-  desk, a game whose window does not hold them plays on muted -- the
-  playtest beside the Editor while the Editor is worked in, a game window
-  behind another -- and is heard again once focus comes back to it
-  (owner, 2026-12-01: "game needs to be muted while it's not in focus").
-  The kernel plays one session (runtime/run/audio_session.py), so muting
-  is taking the mix from the run's; a surface that plays a sound of its
-  own focuses its own session and hands back with `sound(again=True)`.
+- SOUND (`sound`): the front run is heard, but for Editor Junior's live
+  game: docked in Junior's frame, it plays on muted while the editor
+  beside it holds the keys, and is heard again once a tap gives them to
+  it (owner, 2026-12-01: "game needs to be muted while it's not in
+  focus"). A game in a window of its own, or the full Editor's playtest,
+  is heard whatever holds the keys (owner, 2026-12-01: "when windowed the
+  sound stops playing"). The kernel plays one session
+  (runtime/run/audio_session.py), so muting is taking the mix from the
+  run's; a surface that plays a sound of its own focuses its own session
+  and hands back with `sound(again=True)`.
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
   where it can (the Terminal), else the host presses the console's Paste.
@@ -131,14 +133,18 @@ class InputPolicy:
     # -- whose sound is heard ------------------------------------------------------
 
     def heard(self):
-        """Whether the front run is heard: on the desk while its window
-        holds the keys; with no window of its own (console mode, a run the
-        desk has no window for yet) always."""
-        wm = self.ws.wm
-        if wm.mode == "console":
+        """Whether the front run is heard: always, but for Editor Junior's
+        live game docked in its frame while its window does not hold the
+        keys."""
+        ws = self.ws
+        wm = ws.wm
+        if wm.mode == "console" or wm.focus_key == _FRONT:
+            return True
+        ed = getattr(ws, "editor_app", None)
+        if ed is None or not ed.junior:
             return True
         wins = getattr(wm, "windows", None)
-        return wins is None or _FRONT not in wins or wm.focus_key == _FRONT
+        return wins is None or _FRONT not in wins or wins[_FRONT].docked is None
 
     def sound(self, again=False):
         """The front run's session given the mix or taken from it as `heard`

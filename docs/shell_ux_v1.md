@@ -459,10 +459,11 @@ in Junior's frame with no pause card (`EditorApp.junior_full_back`), and Play
 says "Esc to go back" as it opens (`JUNIOR_BACK_HINT`, by the input in use).
 Every other game keeps the console's key and its pause menu.
 
-A game is heard while it holds the keys (owner, 2026-12-01). On the desk, a
-game whose window does not hold them plays on muted, the Editor's playtest
-while the Editor is worked in included, and is heard again once focus comes
-back to it (`InputPolicy.sound`, runtime/shell/input_policy.py).
+A game is heard whatever holds the keys, but for Editor Junior's live game:
+docked in Junior's frame, it plays on muted while the editor beside it holds
+them, and is heard again once a tap gives them to it (owner, 2026-12-01). A
+game in a desk window of its own, and the full Editor's playtest, are heard
+beside any focused window (`InputPolicy.sound`, runtime/shell/input_policy.py).
 
 ### 9a. The console key (owner call, 2026-10-18)
 
