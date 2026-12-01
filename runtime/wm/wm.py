@@ -38,6 +38,7 @@ from moy_spine import BackStack, STAYED
 from shell_layout import WIDGETS as _LAYOUT_WIDGETS
 from notifications import NOTES as _NOTES
 from devices import MIC as _MIC
+import touch_pad as _tpad
 
 
 # The letterbox around a scaled game viewport: the theme's desktop colour
@@ -539,7 +540,22 @@ class FullscreenStackWM:
         for a cart-declared view, which the console composes."""
         if self._view_src() is not None:
             return None
-        return FullscreenStackWM.viewport(self)
+        vp = FullscreenStackWM.viewport(self)
+        return None if self._pad_takes(vp) else vp
+
+    def _pad_takes(self, vp):
+        """Whether the touch pad stands beside the full-screen game at
+        viewport `vp`: the console keeps the run's frame, which draws it and
+        takes its presses (touch_pad.py)."""
+        ws = self.ws
+        tp = ws.tpad
+        if not tp.on:
+            return False
+        gc = ws.run.canvas
+        sc = ws.sys_canvas
+        ox, oy, scale = vp
+        return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                        gc.w * scale, gc.h * scale)
 
     def game_xy(self, px, py):
         """Map a SYSTEM-canvas point (where the pointer lives) into GAME-canvas
@@ -685,8 +701,30 @@ class FullscreenStackWM:
             return pf(cf, view, gc, 0, 0, 1, None)
         vp = self.viewport()
         ox, oy, scale = vp
-        return pf(cf, view, gc, ox, oy, scale,
+        took = pf(cf, view, gc, ox, oy, scale,
                   self._vp_view if vp is self._vp_val else self._view_src())
+        if took:
+            self._pad(sc, gc, ox, oy, scale)
+        return took
+
+    def _pad(self, sc, gc, ox, oy, scale):
+        """The touch pad in the bands beside the full-screen game
+        (touch_pad.py). This tier's composite fills the bands every frame,
+        so the pad paints after it every frame it shows."""
+        tp = self.ws.tpad
+        if not tp.on:
+            return
+        view = self._view_src()
+        if view is not None:
+            gw = view[2]
+            gh = view[3]
+        else:
+            gw = gc.w
+            gh = gc.h
+        tp.under_painted()
+        if tp.place(_tpad.BESIDE, bezel(self.ws), 0, 0, sc.w, sc.h, ox, oy,
+                    gw * scale, gh * scale):
+            tp.paint(sc)
 
     def composite_game(self):
         """Blit the fixed 320x240 GAME canvas into the SYSTEM canvas as a
@@ -725,8 +763,10 @@ class FullscreenStackWM:
             sc.bezel = bezel(self.ws)
             bg(gc, ox, oy, scale,
                src=self._vp_view if vp is self._vp_val else self._view_src())
+            self._pad(sc, gc, ox, oy, scale)
             return
         sc.cls(bezel(self.ws))                      # letterbox fill
+        self._pad(sc, gc, ox, oy, scale)
         gbuf = getattr(gc, "buf", None)
         sbuf = getattr(sc, "buf", None)
         if gbuf is None or sbuf is None:

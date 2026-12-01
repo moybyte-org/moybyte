@@ -515,8 +515,11 @@ like any other, so it builds no way out for itself; `quit()` stays a cart verb
 
 A fullscreen game hides the bar and with it the Moy button, so a board whose only
 input is touch has no console key during play. A touch-only exit gesture was
-DECLINED by the owner (`firmware/guition_jc3248w535/README.md`): the way out there is
-a paired keyboard's GUI key; tools and apps keep the bar's back.
+DECLINED by the owner (`firmware/guition_jc3248w535/README.md`); a visible button
+is the way out instead (owner, 2026-12-01): on a console played by touch the
+touch pad stands beside the game, a stick, A, B and a pause button that opens
+the pause card the console key opens (`runtime/shell/touch_pad.py`). A paired
+keyboard's GUI key still works; tools and apps keep the bar's back.
 
 ---
 

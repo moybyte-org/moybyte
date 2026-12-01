@@ -74,6 +74,9 @@ GAME_W, GAME_H = 320, 240
 HOLD_MS = 450                   # a press held this long shows its tile's word
 FLASH_MS = 900                  # what Undo brought back, lit
 RESTART_MS = 1500               # the pill says the level restarted
+PILL_H = 34                     # the keys' pill under the game
+PAD_H = 96                      # the touch pad's row in the pill's place (touch_pad.py)
+PLAY_H, PLAY_MIN = 70, 56       # Play under them; under the pad as low as the rect holds it
 
 # The rail: (tab, its glyph, its word).
 TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
@@ -739,7 +742,7 @@ class Junior:
         ww = cx - 12 * u - wx
         wy, wh = y0 + 12 * u, H - 24 * u
         if full:
-            self._game(cv, th, cx, y0 + 18 * u, u)
+            self._game(cv, th, cx, y0 + 18 * u, wy + wh, u)
         else:
             self._play_tile(cv, th, cx, y0 + 18 * u, u)
         if self.peeking:
@@ -792,9 +795,10 @@ class Junior:
 
     # -- the game --------------------------------------------------------------------
 
-    def _game(self, cv, th, gx, gy, u):
+    def _game(self, cv, th, gx, gy, floor, u):
         """The live game at 320x240 in a frame that wears the play ink while
-        the game has the keys; the keys' pill and Play under it."""
+        the game has the keys; under it the keys' pill, or the touch pad
+        where the column holds it above `floor`, and Play."""
         ws = self.ws
         keys = ws.wm.input_holder() == "desktop"
         play = th.get("play", th["value"])
@@ -805,9 +809,22 @@ class Junior:
         self.desk._game(cv, th, (gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u), u)
         g = self._game_r = (gx, gy, GAME_W * u, GAME_H * u)
         self._target(g, ("game",))
-        # the pill: where the keys are, or that an edit restarted the level
+        # the pill: where the keys are, or that an edit restarted the level;
+        # on a touch console, where the column holds it with Play under it,
+        # the touch pad in its place (Q9)
         px, py = gx - 4 * u, gy + (GAME_H + 10) * u
-        pw, ph = (GAME_W + 8) * u, 34 * u
+        pw, ph = (GAME_W + 8) * u, PILL_H * u
+        left = floor - py - (PAD_H + 10) * u
+        ox, oy = self.desk._origin()
+        if left >= PLAY_MIN * u and ws.tpad.row(cv, th["panel"], px, py, pw, PAD_H * u, ox, oy):
+            ph = PAD_H * u
+            hp = min(PLAY_H * u, left)
+        else:
+            self._pill(cv, th, px, py, pw, ph, keys, play, u)
+            hp = PLAY_H * u
+        self._play_face(cv, th, (px, py + ph + 10 * u, pw, hp), u)
+
+    def _pill(self, cv, th, px, py, pw, ph, keys, play, u):
         fresh = self.restarted and _ticks_diff(_ticks_ms(), self.restarted) < RESTART_MS
         cv.rrect(px, py, pw, ph, ph // 2, th["surface_alt"],
                  play if keys else th["border"], 2 * u)
@@ -824,7 +841,6 @@ class Junior:
         else:
             self.small(cv, "game", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), ink)
             _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it", ink)
-        self._play_face(cv, th, (px, py + 44 * u, pw, 70 * u), u)
 
     def _play_tile(self, cv, th, x, y, u):
         """Play alone, where the content rect has no room for the game."""

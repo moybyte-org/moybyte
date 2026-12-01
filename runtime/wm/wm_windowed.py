@@ -940,11 +940,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             foot = (_ui_draw.frame_geom(full.w, full.h, th)[1]
                     if _ui_draw.depth()[12] else 0)
             e = max(foot, self._frame_edge())
-            fit = max(1, min((full.w - 24 - 2 * e) // self.ws.run.canvas.w,
+            # while the touch pad shows, a band at each side of the game
+            # holds it (touch_pad.py)
+            tp = self.ws.tpad
+            pad = 2 * tp.band_w() if tp.on else 0
+            fit = max(1, min((full.w - 24 - 2 * e - pad) // self.ws.run.canvas.w,
                              (self.desk_rect()[3] - 24 - th - e)
                              // self.ws.run.canvas.h))
             s = min(fit, _DEV_SCALE) if self.play_intent == "dev" else fit
-            return (self.ws.run.canvas.w * s + 2 + 2 * e,
+            return (self.ws.run.canvas.w * s + 2 + 2 * e + pad,
                     self.ws.run.canvas.h * s + 2 + th + e)
         if key in ("menu", "projects"):
             return (full.w - full.w // 8, full.h - full.h // 10)

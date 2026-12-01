@@ -57,7 +57,9 @@ top and idle again swiped to its end: it allocates nothing either way.
 
 Then, on a console booted under the windowed tier (a run of its own), a
 window dragged across the desk by its title strip: a drag frame allocates
-only the answers the drag moved (DESK_DRAG_FRAME).
+only the answers the drag moved (DESK_DRAG_FRAME). On the same console, played
+by touch, a game full screen with the touch pad beside it allocates nothing,
+still or with the pad's stick held over.
 
 Then the home, idle: the launcher's input and frame path with nothing pressed
 paints nothing and allocates nothing. Then its carousel gliding a card and
@@ -2293,6 +2295,50 @@ def main():
         gc.enable()
         info["live"] = live
         info["live_drawn"] = ws.frame_state.frames_drawn - d0
+        # A compiled game full screen in console mode (the console drives
+        # its frame: the kernel's front is not this desk's), then on a
+        # console played by touch with the touch pad in the bands beside it
+        # (touch_pad.py): still, and its stick held over.
+        ws.panel_diagonal_in = 7.0
+        wm.enter_console()
+        for _ in range(30):
+            step()
+        info["pad_title"] = ws.home.launch_named("Frame Probe")
+        for _ in range(60):
+            step()
+
+        def _window():
+            gc.collect()
+            gc.disable()
+            out = []
+            for _ in range(@N@):
+                a = gc.mem_alloc()
+                step()
+                out.append(gc.mem_alloc() - a)
+            gc.enable()
+            return out
+        info["pad_none"] = _window()
+        ws.use_inputs((("touch", "touch"),))
+        for _ in range(30):
+            step()
+        tp = ws.tpad
+        info["pad_shows"] = tp.shows()
+        info["pad_idle"] = _window()
+        # a finger of its own: down on the stick, moved right past its
+        # travel, and held there still
+        finger = ws.input.source("finger")
+        finger.point(tp.cx, tp.cy, True, True)
+        step()
+        finger.point(tp.cx + 2 * tp.ring, tp.cy, True, False)
+        for _ in range(30):
+            step()
+        info["pad_dirs"] = tp.dirs
+        info["pad_held"] = _window()
+        info["pad_grab"] = tp.grab
+        finger.point(tp.cx + 2 * tp.ring, tp.cy, False, False)
+        for _ in range(10):
+            step()
+        info["pad_let_go"] = tp.dirs
         print("RESULT " + json.dumps(info))
     except BaseException as exc:             # noqa -- say it, then end the run
         sys.print_exception(exc)
@@ -2325,6 +2371,19 @@ def desk(tmp_path_factory):
         if line.startswith("RESULT "):
             return json.loads(line[7:]), text
     raise AssertionError("the desk driver reported nothing:\n" + text[-4000:])
+
+
+def test_the_touch_pad_beside_a_game_allocates_nothing_of_its_own(desk):
+    """The touch pad stands beside a full-screen game on a touch console
+    (runtime/shell/touch_pad.py): a frame with it still, and one with its
+    stick held over, allocates no more than the same play without it."""
+    info, text = desk
+    assert info["pad_title"] == "Frame Probe" and info["pad_shows"], text[-3000:]
+    assert info["pad_dirs"] == 2 and info["pad_grab"] == 1, "the stick holds right"
+    assert info["pad_let_go"] == 0, "and springs back"
+    base = max(info["pad_none"])
+    assert max(info["pad_idle"]) <= base, (info["pad_none"], info["pad_idle"])
+    assert max(info["pad_held"]) <= base, (info["pad_none"], info["pad_held"])
 
 
 def test_the_desk_drag_moves_a_window_and_paints_every_frame(desk):

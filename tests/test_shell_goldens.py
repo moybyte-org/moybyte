@@ -518,6 +518,15 @@ CONFIGS = {
     "guition_p4_1280x800_windowed": dict(
         sys_size=(1280, 800), font_scale=1, windowed=True, variant="dark",
         diagonal_in=10.1),
+    # The touch pad beside a game (runtime/shell/touch_pad.py) on a console
+    # played by touch: the P4's full-screen play, its stick held, a desk
+    # game window and Junior's row; the Guition's bands at its tap floor
+    "p4_1024x600_cs2_fs1_touchpad": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="touchpad"),
+    "guition_tapfloor_touchpad": dict(
+        sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="touchpad"),
     "cores3_320x240_fs1_osk": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="osk"),
@@ -733,6 +742,8 @@ def _surface_plan(ws, cfg):
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
         return _junior_window_plan(ws)
+    if cfg.get("plan") == "touchpad":
+        return _touchpad_plan(ws, cfg)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -2141,6 +2152,68 @@ def _junior_window_plan(ws):
             ("junior_win_min_music", music)]
 
 
+TOUCHPAD_DESK = ("touchpad_console", "touchpad_console_stick", "touchpad_window",
+                 "touchpad_junior")
+TOUCHPAD_HANDHELD = ("touchpad_handheld", "touchpad_handheld_stick")
+
+
+def _touchpad_plan(ws, cfg):
+    """Moy's Jump on a console played by touch, its game held on one
+    frame: the touch pad beside it full screen, then with the stick held up
+    and right, and on the desk in a game window and in Junior's row."""
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    desk = cfg["windowed"]
+
+    def held():
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None
+
+    def console():
+        if desk:
+            ws.wm.enter_console()
+        open_cart(ws, "Moy's Jump")
+        held()
+        assert ws.tpad.shows()
+
+    def stick():
+        tp = ws.tpad
+        drv.touch(tp.cx, tp.cy)
+        drv.frame(_DT)
+        drv.touch_drag(tp.cx + tp.ring, tp.cy - tp.ring)
+        drv.frame(_DT)
+        assert tp.dirs == 6
+
+    def window():
+        drv.touch_up()
+        drv.frame(_DT)
+        ws.spine.exit()
+        ws.wm.leave_console()
+        ws.home.open_desk()
+        drv.frame(_DT)
+        open_cart(ws, "Moy's Jump")
+        drv.frame(_DT)
+        win = ws.wm.windows["desktop"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        held()
+        assert ws.tpad.shows()
+
+    def junior():
+        ws.spine.exit()
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        held()
+        assert ws.editor_app.junior and ws.tpad.shows()
+
+    if desk:
+        return [("touchpad_console", console), ("touchpad_console_stick", stick),
+                ("touchpad_window", window), ("touchpad_junior", junior)]
+    return [("touchpad_handheld", console), ("touchpad_handheld_stick", stick)]
+
+
 def _desk_popover_plan(ws):
     """Every desk popover over the desk with a Calc window, at the config's
     font scale: each must fit the glass (`DESK_POPOVERS`)."""
@@ -2294,6 +2367,8 @@ def surface_names(config_name):
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
         return list(JUNIOR_WINDOW_SURFACES)
+    if cfg.get("plan") == "touchpad":
+        return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]

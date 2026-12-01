@@ -1054,6 +1054,12 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (smp.any && F.ops->map != NULL) {
         int32_t x = smp.x, y = smp.y;
         bool in = F.ops->map(F.ops->ctx, &x, &y);
+        // A press outside the game, in the glass around it where the
+        // console's touch pad stands (runtime/shell/touch_pad.py), is the
+        // console's: its frame -- this same loop frame -- takes it.
+        if (smp.edge && !in) {
+            return front_back();
+        }
         r->ptr[0] = x;
         r->ptr[1] = y;
         r->ptr[2] = (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0) | (r->ptr[2] & 4);
