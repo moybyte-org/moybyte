@@ -30,10 +30,11 @@ import uitree_editor
 import editor_music      # declared at import, never inside another page's handler
 import editor_sound
 import music_view
-from music_view import MusicView, sound_word, FLASH_MS
+from music_view import MusicView, sound_word, page_key, FLASH_MS
 import clip_record
 import audio_session
 from ticks import _ticks_ms, _ticks_add, _ticks_diff
+from launcher_layer import LONG_PRESS_MS
 
 
 def sound_name(bank, n):
@@ -166,7 +167,8 @@ _LEFT, _RIGHT, _UP, _DOWN = 0x110, 0x111, 0x112, 0x113
 _F2 = 0x101 + 1
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
-HOLD_MS = 500               # Enter held this long opens the slot menu (a T-Deck's long press)
+_NO_CHIPS = ("", [], "", 0, 0, 32)
+HOLD_MS = LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
 _MENU_SONG = ("copy", "paste", "copies", "delete", "row", "tempo", "rate", "rename")
@@ -181,6 +183,10 @@ class _Music(_ClipHost):
     are named as `editor_music.py`'s."""
 
     _pending = None             # the edit a shared sound's ask holds until it is answered
+    _hold = None                # a finger on a slot: [its part, x, y, ms it has held], till the menu
+    _swipe = None               # a press on the lanes or the chips: [its part, x, y, whether it turned]
+    _again = None               # the part a second press on the slot picked went down on
+    HOLD_ON_DRAG = True         # a held press's frames reach the host as drags (the desk's): the hold's clock
     _value = None               # what the value popover sets: "tempo" | "rate"
     _menu_keys = ()             # the slot menu's rows as opened
 
@@ -368,24 +374,37 @@ class _Music(_ClipHost):
 
     def press(self, part, kind, x, y, extend=False):
         """A press on a part's canvas, in its coordinates: what it lands on
-        (`MusicView.hit`). A press on the slot already picked opens the slot
-        menu (a long press's and a right click's place); `extend` (Shift
+        (`MusicView.hit`). A second press on the slot picked opens the slot
+        menu where it lets go, and a finger held on a slot opens it after
+        `HOLD_MS` (`hold_tick`), as a right click does; a vertical swipe on
+        the lanes or the chips turns their page (`_paged`); `extend` (Shift
         held, or a drag across a lane) runs the selection to the slot."""
         me = self.editor()
         if me is None:
             return
         view = self.view
         verb, arg = view.hit(part, x, y)
+        if kind != "down" and self._paged(part, kind, x, y):
+            return
+        if kind == "up" and self._again == part:
+            self._again = None
+            self.open_menu()                    # a second tap on the slot picked, let go
+            return
         if kind == "drag" and verb == "slot" and arg[1] == me.lane and arg[0] != me.slot:
             me.select_slot(arg[0], arg[1], extend=True)
             self.ws.mark_dirty()
             return
+        if kind == "down" and (part.startswith("lanes:") or part.startswith("chips:")):
+            self._swipe = [part, x, y, False]
         if kind != "down" or verb is None:
             return
         if verb == "slot":
             r, c = arg
+            if self._touch() and (me.in_song() or not extend):
+                self._hold = [part, x, y, 0]
+                self.ws.request_frame()         # (the hold is timed on the frames it holds)
             if me.in_song() and (r, c) == (me.slot, me.lane) and not extend:
-                self.open_menu()
+                self._again = part              # its menu opens where it lets go without a swipe
                 return
             me.select_slot(r, c, extend=extend)
         elif verb == "sound":
@@ -438,6 +457,61 @@ class _Music(_ClipHost):
                 f = st[3] if len(st) > 3 else 0
                 self.edit(lambda: me.set_fx((f + 1) % 8))
         self.done()
+
+    def _paged(self, part, kind, x, y):
+        """A press's drag and release on the lanes or the chips: travel
+        ends a finger's hold, and a mostly-vertical swipe turns the page
+        (`turn`) once a press. True where the swipe took it."""
+        h = self._hold
+        u = self.view.unit
+        if h is not None and (kind == "up" or abs(x - h[1]) > 8 * u or abs(y - h[2]) > 8 * u):
+            self._hold = None
+        w = self._swipe
+        if w is None or w[0] != part:
+            return False
+        if kind == "up":
+            self._swipe = None
+            return w[3]
+        dy = y - w[2]
+        if not w[3] and abs(dy) > 16 * u and abs(dy) > abs(x - w[1]):
+            w[3] = True
+            self._hold = self._again = None
+            self.turn(part[:5], 1 if dy < 0 else -1)
+        if not w[3] and self.HOLD_ON_DRAG:
+            self.hold_tick()
+        return w[3]
+
+    def hold_tick(self):
+        """A finger held still on a slot for `HOLD_MS` opens its menu (a
+        touch's long press), timed on the frames it holds (one call a
+        frame), which it requests."""
+        h = self._hold
+        if h is None:
+            return
+        h[3] += self.ws.frame_state.frame_dt_ms
+        if not self.ws.pointer.down:
+            self._hold = None
+        elif h[3] >= HOLD_MS:
+            self._hold = self._swipe = self._again = None
+            self.open_menu()
+        else:
+            self.ws.request_frame()
+
+    def turn(self, part, d):
+        """The lanes' (or the chips') page `d` on, the slot going with it to
+        its place on that page (a sound alone: the sound): the pages follow
+        the slot and the grid with it, so the song and its notes stay in step."""
+        me = self.editor()
+        k = self.view.per_page.get(part, 1)
+        if me is None:
+            return
+        if me.in_song():
+            n = me.slot_count()
+            if n:
+                me.select_slot(max(0, min(n - 1, me.slot + d * k)), me.lane)
+        else:
+            me.pick_sound(max(0, min(len(me.bank.sfx) - 1, me.sfx_idx + d * k)))
+        self.ws.mark_dirty()
 
     def grid_pointer(self, kind, row, x, y):
         """A press on row `row` of the note grid's table, in that row's
@@ -571,6 +645,8 @@ class MusicEditorUI(_Music):
     from `set_menu_view("music")` the first time a cart's music editor is
     opened."""
 
+    HOLD_ON_DRAG = False        # the hold's clock is the frame's input (`_music_input`)
+
     def __init__(self, ws, names):
         self.ws = ws
         self.mu = self
@@ -604,6 +680,8 @@ class MusicEditorUI(_Music):
                                            _Damage(self.ws))
             self.page.env = self            # what its handlers reach (`uitree_app.env()`)
             self.page.band = False          # the keys are the host's: no hints band
+            ws = self.ws                    # a canvas holds its press while the pointer is down
+            self.page.pointer_down = lambda: bool(ws.pointer.down)
             self.page.open(hook="none")
         return self.page
 
@@ -706,23 +784,22 @@ class MusicEditorUI(_Music):
         me = self.musicedit
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
         if me is None:
-            vals = (True, False, False, False, False, False, "", "", 36 * fs, "", 24 * fs, [], "", 12, [],
-                    "", 0)
+            vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * fs, "", 24 * fs, [], "", 12,
+                    [], "", 0)
         else:
             th = self.ws.theme_colors
             now = _ticks_ms()
             s = me.cur_sfx()
             clip = self._clip_open(me)
             flash = self.view.flashing(now)
-            chips = self._part("chips", (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx,
-                                         me.track_idx, len(me.bank.sfx), me.slot_count(), flash,
-                                         th.get("surface_light", False)))
+            chips = self._chips(me, fs, flash, th)
             st = me.cur_step()
             step = self._part("step", (me.bank.rev, me.view, me.sfx_idx, me.step, me.lane, me.slot,
-                                       tuple(st) if st is not None else None,
+                                       me.track_idx, tuple(st) if st is not None else None,
                                        th.get("surface_light", False)))
             if clip or self._empty(me):
                 grid, grid_at, rh = [], "", 12
+                self._grid_wh = None
             else:
                 grid, grid_at, rh = self._grid_rows(me)
             hints = self._hints(me)
@@ -733,17 +810,55 @@ class MusicEditorUI(_Music):
             self._shown = vals
             self.run("sync", vals)
 
+    def _chips(self, me, fs, flash, th):
+        """The chip row's values: (what its canvases draw, its pages (a key
+        and that sig each), the slot's page (a sound alone: the sound's),
+        the badge's width, the word's width, a page's height: its view's,
+        so the slot's page shows whole). Its pages are as many as the
+        song's slots (a sound alone, the bank's sounds) take at the chips a
+        page holds, which the view's width sets."""
+        u = fs
+        view = self.view
+        bw, room, pitch, k, ww = view.chips_geom(me, self.layout.cw, u, fs)
+        r = self.page.rect_of("cpages") if self.page is not None else None
+        ph = 32 * fs
+        if r is not None and r[2] > 0 and r[3] > 0:
+            k = max(1, r[2] // pitch)
+            ph = r[3]
+        song = me.in_song()
+        n = me.slot_count() if song else len(me.bank.sfx)
+        at = (me.slot if song else me.sfx_idx) // k
+        made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, flash, k, ph,
+                th.get("surface_light", False))
+        got = self._parts.get("chips")
+        if got is None or got[0] != made:
+            sig = str(made)
+            pages = [dict(k=str(p), sig=sig) for p in range(view.pages(n, k))]
+            got = self._parts["chips"] = (made, (sig, pages, str(min(at, len(pages) - 1)), bw, ww, ph))
+        self.view.per_page["chips"] = k
+        view.unit = u
+        return got[1]
+
+    def chips_pointer(self, page, kind, x, y):
+        """A press on page `page` of the chips, in its coordinates."""
+        self.press(page_key("chips", page), kind, x, y)
+
+    def _over(self, key):
+        """Whether the pointer rests on the page's node `key`."""
+        r = self.page.rect_of(key) if self.page is not None else None
+        p = self.ws.pointer
+        return r is not None and r[0] <= p.x < r[0] + r[2] and r[1] <= p.y < r[1] + r[3]
+
     def _grid_rect(self):
-        """The grid's room: the body's as the last frame laid it out (the
-        page's growing row), else the content rect less the chips', the
-        step's row's and the hints' (its first frame, which a second
-        follows)."""
-        r = self.page.rect_of("body") if self.page is not None else None
+        """The grid's table's room as the last frame laid it out, else the
+        content rect less the names', the chips', the step's row's and the
+        hints' (its first frame, which a second follows)."""
+        r = self.page.rect_of("grid") if self.page is not None else None
         if r is not None and r[2] > 0 and r[3] > 0:
             return r[2], r[3]
         lay = self.layout
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
-        return max(1, lay.cw), max(12, lay.ch - (36 + 24 + 28) * fs)
+        return max(1, lay.cw - self.view.grid.names_w(fs)), max(12, lay.ch - (36 + 24 + 28) * fs)
 
     def _grid_rows(self, me):
         """The grid's rows for the page's table, the cursor's note's row (the
@@ -752,8 +867,8 @@ class MusicEditorUI(_Music):
         w, h = self._grid_rect()
         self._grid_wh = (w, h)
         g = self.view.grid
-        rows = g.rows(me, w, h, max(1, getattr(self.ws.sys_canvas, "font_scale", 1)),
-                      self.ws.theme_colors, rows=12, page=True)
+        fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
+        rows = g.rows(me, w + g.names_w(fs), h, fs, self.ws.theme_colors, rows=12, page=True)
         return rows, str(g.cursor_row(me)), g.at[1]
 
     def hear_note(self, p):
@@ -763,16 +878,22 @@ class MusicEditorUI(_Music):
             au.focus()
             au.beep(note_to_freq(p), 0.2)
 
-    def draw_part(self, part, cv, x, y, w, h):
-        """A one-row part of the handheld page: the chips or the step's row."""
+    def draw_part(self, part, cv, x, y, w, h, page=0):
+        """A one-row part of the handheld page: a page of the chips, the
+        lane's badge or the slot's word beside them, the names or the
+        step's row."""
         me = self.musicedit
         if me is None:
             return
         th = self.ws.theme_colors
         u = max(1, getattr(cv, "font_scale", 1))
         if part == "chips":
-            self.view.draw_chips(cv, th, me, x, y, w, h, u, _ticks_ms())
-            self._origin("chips", x, y)
+            self.view.draw_chips(cv, th, me, x, y, w, h, u, _ticks_ms(), page)
+            self._origin(page_key("chips", page), x, y)
+        elif part == "badge":
+            self.view.draw_badge(cv, th, me, x, y, w, h, u)
+        elif part == "word":
+            self.view.draw_word(cv, th, me, x, y, w, h, u)
         elif part == "names":
             self.view.grid.draw_names(cv, th, me, x, y, w, h)
         else:
@@ -853,9 +974,13 @@ class MusicEditorUI(_Music):
             self._sync()
             self.page.keys(i)
             return
+        self.hold_tick()
         key = i.last_key or 0
         ch = chr(key).lower() if 0x20 < key < 0x7F else ""
         shift = bool((getattr(i, "mods", 0) or 0) & _SHIFT)
+        wy = getattr(i, "wheel_y", 0) or 0
+        if wy and me is not None and self._over("cpages"):
+            self.turn("chips", 1 if wy > 0 else -1)     # the wheel over the chips turns their page
         if me is not None and ch in ("q", "e") and ws.editor_app is not None:
             ws.editor_app.step_tab(-1 if ch == "q" else 1)
             return
@@ -919,9 +1044,9 @@ class MusicEditorUI(_Music):
         self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not self.popped())
         pg.paint(0, cv, ws.theme_colors, r, desk)
         self._host.end()
-        g = pg.rect_of("body")
+        g = pg.rect_of("grid")
         if not self._host.still() or (g is not None and (g[2], g[3]) != self._grid_wh
-                                      and self.musicedit is not None):
+                                      and self._grid_wh is not None):
             ws.request_frame()                # (the grid's rows, made for the size it now has)
         if self.view.flash is not None:
             ws.request_frame()                # (a copy's flash runs out)
@@ -946,6 +1071,7 @@ class SoundPane(_Music):
         self._shown = None
         self._u = 1
         self._parts = {}
+        self._grid_wh = None          # the grid's room its rows were made for
 
     def _page(self):
         if self.page is None:
@@ -1028,6 +1154,7 @@ class SoundPane(_Music):
                                             me.slot, tuple(st) if st is not None else None, light))
             if empty or clip:
                 grid, grid_at, rh = [], "", 8
+                self._grid_wh = None
             else:
                 grid, grid_at, rh = self._grid_rows(me, touch)
             g = self.mu.view.grid
@@ -1046,17 +1173,35 @@ class SoundPane(_Music):
         """The grid's rows: two octaves across the rows the lanes mark (a
         sound alone, its steps), under touch an octave and a bit over the
         slot's row alone, a finger's cells."""
-        r = self.page.rect_of("body") if self.page is not None else None
+        w, h = self._grid_room()
+        g = self.mu.view.grid
+        self._grid_wh = (w, h)
+        rows = g.rows(me, w + g.names_w(self._u), h, self._u, self.ws.theme_colors,
+                      rows=14 if touch else 24, page=touch and me.in_song(), least=36 if touch else 18)
+        return rows, str(g.cursor_row(me)), g.at[1]
+
+    def _grid_room(self):
+        """The grid's table's room as the last frame laid it out, else the
+        pane's content rect less the rows over and under it (its first
+        frame, which a second follows)."""
+        r = self.page.rect_of("grid") if self.page is not None else None
+        if r is not None and r[2] > 0 and r[3] > 0:
+            return r[2], r[3]
         lay = self.mu.layout
         u = self._u
-        if r is not None and r[2] > 0:
-            w, h = r[2] - 24 * u, r[3]
-        else:
-            w, h = lay.cw - 24 * u, max(24, lay.ch - 140 * u)
-        g = self.mu.view.grid
-        rows = g.rows(me, w, h, u, self.ws.theme_colors, rows=14 if touch else 24,
-                      page=touch and me.in_song(), least=36 if touch else 18)
-        return rows, str(g.cursor_row(me)), g.at[1]
+        return (max(1, lay.cw - 24 * u - self.mu.view.grid.names_w(u)),
+                max(24, lay.ch - 140 * u))
+
+    def _grid_x(self, part):
+        """How far into part `part`'s row the grid's columns start, as the
+        page laid them out (the strip and the lanes under it stand over and
+        under the columns)."""
+        pg = self.page
+        a = pg.rect_of(part + "_row") if pg is not None else None
+        b = pg.rect_of("grid") if pg is not None else None
+        if a is None or b is None or b[2] <= 0:
+            return 12 * self._u + self.mu.view.grid.names_w(self._u)
+        return b[0] - a[0]
 
     def draw_part(self, part, cv, x, y, w, h):
         """A one-row part of the Music pane: its head, the step's row, the
@@ -1075,10 +1220,12 @@ class SoundPane(_Music):
         elif part == "step":
             v.draw_step(cv, th, me, x + 12 * u, y, w - 24 * u, h, u, True)
         elif part == "spans":
-            # under the grid's columns: the body's pad in from the pane's edge
-            v.draw_spans(cv, th, me, x + 12 * u, y, w - 24 * u, h, u)
+            # over the grid's columns, wherever the page put them
+            gx = self._grid_x("spans") - v.grid.names_w(u)
+            v.draw_spans(cv, th, me, x + gx, y, w - gx, h, u)
         else:
-            v.draw_lanes_under(cv, th, me, x + 12 * u, y, w - 24 * u, h, u)
+            gx = self._grid_x("under") - v.grid.names_w(u)
+            v.draw_lanes_under(cv, th, me, x + gx, y, w - gx, h, u)
         self.mu._origin(part if part != "under" else "under", x, y)
 
     def draw(self, dt):
@@ -1108,8 +1255,9 @@ class SoundPane(_Music):
         self._host.begin(cv, th, r, True, False, elsewhere=not self.asking())
         pg.paint(dt, cv, th, r, True)
         self._host.end()
-        if not self._host.still() or mu.view.flash is not None:
-            ws.request_frame()
+        if not self._host.still() or mu.view.flash is not None or (
+                self._grid_wh is not None and self._grid_room() != self._grid_wh):
+            ws.request_frame()                # (the grid's rows, made for the room it now has)
 
     def pointer(self):
         """The pointer, where the page's host reads whether it is held."""

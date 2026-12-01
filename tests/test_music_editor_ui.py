@@ -98,7 +98,7 @@ def test_the_tdeck_shows_one_screen_lane_chips_step_row_grid_and_hints(hh):
     assert [r.words for r in s.hints] == ["Note", "Slot", "Lane", "Tab"]
     assert len(s.grid) == 12, "one page: an octave"
     assert [c[0] for c in mu.view.grid.cols] == [0] * 8, "the slot's 8 steps"
-    assert any(v == "slot" for *_r, v, _a in mu.view.hits["chips"])
+    assert any(v == "slot" for *_r, v, _a in mu.view.hits["chips:" + mu.s.cpage])
     assert "Sound" not in str(s.hints), "no Sound and Song split"
 
 
@@ -200,8 +200,9 @@ def test_a_sound_alone_puts_the_sounds_as_chips_and_its_loop_takes_the_keys(hh):
     ws, drv, mu, me = hh
     me.pick_sound(3)
     ws.mark_dirty()
-    drv.frame(DT)
-    assert any(v == "sound" for *_r, v, _a in mu.view.hits["chips"])
+    for _ in range(3):
+        drv.frame(DT)
+    assert any(v == "sound" for *_r, v, _a in mu.view.hits["chips:" + mu.s.cpage])
     _type(ws, drv, "w")
     assert mu.view.loop_focus
     assert [r.words for r in mu.s.hints] == ["Start", "Loop off", "Back"]
@@ -264,18 +265,19 @@ def test_a_press_on_a_slot_picks_it_shift_runs_the_selection_again_opens_the_men
     ws, drv, mu, me = desk
     snd = mu.sound
     v = mu.view
-    x, y = _hit(v, "lanes", "slot", (1, 1))
-    snd.press("lanes", "down", x, y)
+    x, y = _hit(v, "lanes:0", "slot", (1, 1))
+    snd.press("lanes:0", "down", x, y)
     assert (me.slot, me.lane) == (1, 1) and me.sfx_idx == 1
-    x, y = _hit(v, "lanes", "slot", (3, 1))
-    snd.press("lanes", "down", x, y, extend=True)
+    x, y = _hit(v, "lanes:0", "slot", (3, 1))
+    snd.press("lanes:0", "down", x, y, extend=True)
     assert me.selected() == [1, 2, 3]
-    snd.press("lanes", "down", x, y)
-    assert snd.s.asking == "menu"
+    snd.press("lanes:0", "down", x, y)
+    snd.press("lanes:0", "up", x, y)
+    assert snd.s.asking == "menu", "a second press on the slot picked, let go: its menu"
     assert snd.s.menu[0].k == "copy"
-    x, y = _hit(v, "lanes", "add_row")
+    x, y = _hit(v, "lanes:0", "add_row")
     snd.run("close")
-    snd.press("lanes", "down", x, y)
+    snd.press("lanes:0", "down", x, y)
     assert me.slot_count() == 5
 
 
@@ -365,3 +367,255 @@ def test_a_game_sound_says_where_the_song_leaves_it_no_channel(desk):
     me.pick_sound(2)
     assert me.no_channel() == [[2, 2]]
     assert mu.sound.status() == "Jump plays in no slot"
+
+
+# -- a song longer than a page of lanes -----------------------------------------------
+
+def _long(ws, me, n):
+    """The song `n` rows long: its rows again from the top."""
+    t = me.cur_track()
+    while len(t.pattern) < n:
+        r = t.pattern[len(t.pattern) % 4]
+        t.pattern.append(list(r) if isinstance(r, list) else r)
+    me.bank.touch()
+    ws.mark_dirty()
+
+
+def _shows(host, key, view):
+    """Whether node `key` lies whole in the rect of node `view` (the
+    page's last frame)."""
+    r, v = host.rect_of(key), host.rect_of(view)
+    return r is not None and v is not None and v[1] <= r[1] and r[1] + r[3] <= v[1] + v[3]
+
+
+def _drag(drv, x, y, dx, dy, steps=6):
+    drv.touch(x, y)
+    drv.frame(DT)
+    for k in range(1, steps + 1):
+        drv.touch_drag(x + dx * k // steps, y + dy * k // steps)
+        drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+
+
+def test_the_desk_lanes_page_on_with_the_slot_the_wheel_and_a_drag(desk):
+    ws, drv, mu, me = desk
+    part = ws.editor_desk.part("song")
+    _long(ws, me, 40)
+    for _ in range(3):
+        drv.frame(DT)
+    assert len(part._lanes[1]) == 3, "16 rows a page: three pages"
+    assert _shows(part, "0/slots", "lpages")
+    me.select_slot(20, 1)                       # the keys' and the grid's slot: its page follows
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    assert part._lanes[2] == "1" and _shows(part, "1/slots", "lpages")
+    assert part.lanes_at(*_on(part, "1/slots", _hit(mu.view, "lanes:1", "slot", (21, 1)))) == (21, 1)
+    view = part.rect_of("lpages")
+    drv.hover(view[0] + view[2] // 2, view[1] + view[3] // 2)
+    drv.wheel(0, 1)                             # the wheel turns the page on, the slot along
+    for _ in range(6):
+        drv.frame(DT)
+    assert (me.slot, me.lane) == (36, 1) and _shows(part, "2/slots", "lpages")
+    assert mu.view.grid.spans[0][0] <= 36 <= mu.view.grid.spans[-1][0], "the grid in step"
+    _drag(drv, view[0] + 400, view[1] + 60, 0, 80)      # a swipe down turns it back
+    for _ in range(6):
+        drv.frame(DT)
+    assert me.slot == 20 and _shows(part, "1/slots", "lpages")
+    snd = mu.sound
+    for _ in range(16):
+        snd.keys(ws.editor_desk, ws.input, ord("d"))    # D steps the slot: the page follows
+    for _ in range(6):
+        drv.frame(DT)
+    assert me.slot == 36 and _shows(part, "2/slots", "lpages")
+
+
+def _on(host, key, xy):
+    """Point `xy` of node `key` on the glass."""
+    r = host.rect_of(key)
+    return r[0] + xy[0], r[1] + xy[1]
+
+
+def test_the_tdeck_chips_page_on_with_the_slot_the_wheel_and_a_drag(hh):
+    ws, drv, mu, me = hh
+    _long(ws, me, 20)
+    for _ in range(3):
+        drv.frame(DT)
+    pg = mu.page
+    assert len(mu.s.cpages) == 4 and mu.s.cpage == "0", "5 chips a page"
+    for _ in range(7):
+        _type(ws, drv, "d")                     # D steps the slot on: its page follows
+    for _ in range(3):
+        drv.frame(DT)
+    assert me.slot == 7 and mu.s.cpage == "1"
+    assert _shows(pg, "1/chips", "cpages")
+    assert any(a == (7, 0) for *_r, _v, a in mu.view.hits["chips:1"])
+    view = pg.rect_of("cpages")
+    cx, cy = view[0] + view[2] // 2, view[1] + view[3] // 2
+    drv.hover(cx, cy)
+    drv.wheel(0, 1)                             # the wheel turns the page on, the slot along
+    for _ in range(6):
+        drv.frame(DT)
+    assert me.slot == 12 and mu.s.cpage == "2" and _shows(pg, "2/chips", "cpages")
+    _drag(drv, cx, cy, 0, 30)                   # a swipe down turns it back
+    for _ in range(6):
+        drv.frame(DT)
+    assert me.slot == 7 and _shows(pg, "1/chips", "cpages")
+
+
+# -- a finger's long press ---------------------------------------------------------------
+
+@pytest.fixture
+def touch():
+    from runtime import ui_draw
+    was = ui_draw.input_kind()
+    ui_draw.input_kind("touch")
+    yield
+    ui_draw.input_kind(was)
+
+
+def _held(drv, ms):
+    """The finger down `ms` longer, a frame a 30th of a second."""
+    for _ in range(int(ms * 30 / 1000) + 1):
+        drv.frame(DT)
+
+
+def test_a_finger_held_on_a_tdeck_chip_opens_the_slot_menu(hh, touch):
+    ws, drv, mu, me = hh
+    from runtime.music_editor_ui import HOLD_MS
+    from runtime.launcher_layer import LONG_PRESS_MS
+    assert HOLD_MS == LONG_PRESS_MS, "the console's one long press"
+    x, y = _on(mu.page, "0/chips", _hit(mu.view, "chips:0", "slot", (2, 0)))
+    drv.touch(x, y)
+    _held(drv, HOLD_MS // 2)
+    assert me.slot == 2 and mu.s.asking == "none", "picked, the hold not yet long"
+    _held(drv, HOLD_MS // 2 + 100)
+    assert mu.s.asking == "menu" and mu.s.menu[0].k == "copy"
+    drv.touch_up()
+    drv.frame(DT)
+    assert mu.s.asking == "menu", "its release leaves it open"
+
+
+def test_a_finger_held_on_a_desk_slot_opens_the_menu_and_a_tap_again_still_does(desk, touch):
+    ws, drv, mu, me = desk
+    from runtime.music_editor_ui import HOLD_MS
+    part = ws.editor_desk.part("song")
+    x, y = _on(part, "0/slots", _hit(mu.view, "lanes:0", "slot", (1, 1)))
+    drv.touch(x, y)
+    _held(drv, HOLD_MS + 100)
+    assert (me.slot, me.lane) == (1, 1) and mu.sound.s.asking == "menu"
+    drv.touch_up()
+    drv.frame(DT)
+    mu.sound.run("close")
+    drv.frame(DT)
+    x, y = _on(part, "0/slots", _hit(mu.view, "lanes:0", "slot", (2, 1)))
+    drv.click(x, y)                             # a tap picks the slot
+    drv.frame(DT)
+    assert me.slot == 2 and mu.sound.s.asking == "none"
+    drv.click(x, y)                             # a tap on it again opens its menu
+    drv.frame(DT)
+    assert mu.sound.s.asking == "menu"
+
+
+# -- a sound dragged from Sounds onto a slot ---------------------------------------------
+
+def test_a_sound_dragged_from_sounds_onto_a_slot_plays_there(desk):
+    ws, drv, mu, me = desk
+    d = ws.editor_desk
+    snds, song = d.part("sounds"), d.part("song")
+    assert me.lane_sound(3, 2) == -1
+    src = snds.rect_of("2/snd")                 # Jump's row
+    tx, ty = _on(song, "0/slots", _hit(mu.view, "lanes:0", "slot", (3, 2)))
+    x0, y0 = src[0] + src[2] // 2, src[1] + src[3] // 2
+    drv.touch(x0, y0)
+    drv.frame(DT)
+    for k in range(1, 9):
+        drv.touch_drag(x0 + (tx - x0) * k // 8, y0 + (ty - y0) * k // 8)
+        drv.frame(DT)
+    assert d._carry is not None and d._carry[3], "the sound follows the pointer"
+    assert mu.view.drop == (3, 2), "the slot under it ringed"
+    assert me.lane_sound(3, 2) == -1, "nothing put while it carries"
+    drv.touch_up()
+    drv.frame(DT)
+    assert me.lane_sound(3, 2) == 2 and (me.slot, me.lane) == (3, 2)
+    assert d._carry is None and mu.view.drop is None
+    me.undo()
+    assert me.lane_sound(3, 2) == -1, "one undo step"
+
+
+def test_a_sound_let_go_off_the_lanes_puts_nothing_and_a_tap_still_picks(desk):
+    ws, drv, mu, me = desk
+    d = ws.editor_desk
+    snds = d.part("sounds")
+    src = snds.rect_of("2/snd")
+    x0, y0 = src[0] + src[2] // 2, src[1] + src[3] // 2
+    before = [list(r) if isinstance(r, list) else r for r in me.cur_track().pattern]
+    _drag(drv, x0, y0, 300, 250)                # across, into the Music pane: no slot there
+    assert me.cur_track().pattern == before and mu.view.drop is None
+    me.select_slot(3, 0)
+    drv.click(*_on(snds, "1/snd", (20, 10)))    # click-to-assign stays: a silent slot, then a sound
+    drv.frame(DT)
+    assert me.lane_sound(3, 0) == 1
+
+
+def test_a_game_sound_alone_on_the_tdeck_says_where_it_has_no_channel(hh, monkeypatch):
+    ws, drv, mu, me = hh
+    from runtime import music_view
+    said = []
+    was = music_view._ui_draw.label
+    monkeypatch.setattr(music_view._ui_draw, "label", lambda cv, r, text, *a, **k: (said.append(text), was(cv, r, text, *a, **k))[1])
+    me.pick_sound(2)                            # Jump: the game's, where lane 4 fills row 3
+    ws.mark_dirty()
+    for _ in range(2):
+        drv.frame(DT)
+    assert me.no_channel() == [[2, 2]]
+    assert any(t.startswith("No channel") and t.endswith("3") for t in said), said
+    del said[:]
+    me.select_slot(0, 0)                        # back in the song: the step row says nothing of it
+    ws.mark_dirty()
+    for _ in range(2):
+        drv.frame(DT)
+    assert not any(t.startswith("No channel") for t in said)
+
+
+# -- the look against the mockups --------------------------------------------------------
+
+def test_the_tdeck_grid_stands_off_the_screens_edge(hh):
+    ws, drv, mu, me = hh
+    g = mu.page.rect_of("grid")
+    at = mu.view.grid.at
+    assert g[0] + at[2] * len(mu.view.grid.cols) <= ws.sys_canvas.w - 4, "its right border inside"
+
+
+def test_the_desk_grid_its_strip_and_lanes_under_share_its_columns(desk):
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    for sid in (0, 3):                          # the song; a looping sound alone, its ghosts
+        if sid:
+            me.pick_sound(sid)
+            ws.mark_dirty()
+            for _ in range(3):
+                drv.frame(DT)
+        g, grid = snd.page.rect_of("grid"), mu.view.grid
+        assert grid.at[2] * len(grid.cols) <= g[2], "the columns, the loop's ghosts too, end inside"
+        under = snd.page.rect_of("under_row")
+        first = min(h[0] for h in mu.view.hits["under"] if h[4] == "vol_at")
+        assert under[0] + first == g[0], "the Vol lane under the grid's first column"
+
+
+def _px(ws, x, y):
+    cv = ws.glass_canvas
+    i = (y * cv.w + x) * 2
+    return cv._buf[i], cv._buf[i + 1]
+
+
+def test_the_desk_names_column_wears_the_panes_ground(desk):
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    ox, oy = ws.editor_desk._body(ws.editor_desk.panes()[2][1], ws.editor_desk._unit(), ("music",))[:2]
+    names, body = snd.page.rect_of("names"), snd.page.rect_of("body")
+    pad = _px(ws, ox + body[0] + 2, oy + body[1] + 2)
+    assert _px(ws, ox + names[0] + 2, oy + names[1] + 2) == pad
+    head = snd.page.rect_of("head_row")
+    assert _px(ws, ox + head[0] + head[2] // 2, oy + head[1] + 1) == pad, "one ground down the pane"

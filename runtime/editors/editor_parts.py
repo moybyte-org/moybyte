@@ -258,6 +258,7 @@ class PartHost(PageHost):
         self._item_w = 0                # the width a palette row last drew
         self._cats_at = None            # the categories as drawn: (x0, y0, cell w, row h)
         self._snd_w = 0                 # a sounds row's width, as drawn
+        self._lanes = None              # the lanes' pages: (what they were made from, the pages, the slot's)
 
     def _sync(self):
         part = self.part
@@ -371,11 +372,30 @@ class PartHost(PageHost):
     def _sync_song(self):
         mu, me = _music(self.desk)
         if me is None:
-            return (False, "")
+            return (False, 0, (), "")
         v = mu.view
-        return (True, "%d|%r|%d|%d|%d|%d|%r|%d|%d|%d|%r" % (
-            me.bank.rev, me.view, me.slot, me.lane, me.sfx_idx, me.track_idx, me.sel,
-            me.slot_count(), v.first, v.flashing(_ticks_ms()), v.grid.spans))
+        u = self.desk._unit()
+        w, h = self._lanes_room()
+        _lw, _rw, shown, _lh, _ru, _ew = v.lanes_geom(me, w - 8 * u, h - 6 * u, u)
+        v.per_page["lanes"] = shown
+        v.unit = u
+        n = me.slot_count()
+        made = (me.bank.rev, me.view, me.slot, me.lane, me.sfx_idx, me.track_idx, me.sel, n,
+                v.flashing(_ticks_ms()), v.drop, tuple(v.grid.spans), w, h)
+        got = self._lanes
+        if got is None or got[0] != made:
+            sig = str(made)
+            pages = [dict(k=str(p), sig=sig) for p in range(v.pages(n, shown))]
+            got = self._lanes = (made, pages, str(min(me.slot // shown, len(pages) - 1)))
+        return (True, h, got[1], got[2])
+
+    def _lanes_room(self):
+        """A page of the lanes: the view's size as the last frame laid it
+        out, else the pane's body's."""
+        r = self.rect_of("lpages")
+        if r is None or r[2] <= 0 or r[3] <= 0:
+            r = self._rect
+        return (r[2], r[3]) if r is not None else (0, 0)
 
     def _sync_maps(self):
         if self.ws.run.project.tilemap is None:
@@ -534,7 +554,11 @@ class PartHost(PageHost):
         _sketch(cv, th, me.bank.sfx[n], x + w - tail - sk, y + 6 * u, sk, h - 12 * u, u, dim)
 
     def snd_pointer(self, kind, x, y, k):
-        """A tap on a row picks it (`_sound`)."""
+        """A tap on a row picks it (`_sound`); the Sound workspace's row
+        dragged across onto a slot of the Song pane plays there
+        (`EditorDesk.carry_sound`)."""
+        if self.part == "sounds" and self.desk.carry_sound(kind, k):
+            return
         if kind == "up":
             self._sound("sound", k)
 
@@ -618,27 +642,40 @@ class PartHost(PageHost):
 
     # -- the Song's slots
 
-    def draw_slots(self, cv, x, y, w, h):
-        """The song's four lanes of slots (`MusicView.draw_lanes`), the
-        presses' rects kept in the canvas's coordinates."""
+    def draw_slots(self, cv, x, y, w, h, page):
+        """Page `page` of the song's four lanes of slots
+        (`MusicView.draw_lanes`), the presses' rects kept in the canvas's
+        coordinates."""
         mu, me = _music(self.desk)
         if me is None:
             return
         u = self.desk._unit()
         v = mu.view
         v.draw_lanes(cv, self.ws.theme_colors, me, x + 4 * u, y + 2 * u, w - 8 * u, h - 6 * u, u,
-                     _ticks_ms())
-        hs = v.hits.get("lanes")
+                     _ticks_ms(), page)
+        key = MV.page_key("lanes", page)
+        hs = v.hits.get(key)
         if hs:
-            v.hits["lanes"] = [(hx - x, hy - y, hw, hh, vb, a) for hx, hy, hw, hh, vb, a in hs]
+            v.hits[key] = [(hx - x, hy - y, hw, hh, vb, a) for hx, hy, hw, hh, vb, a in hs]
 
-    def slots_pointer(self, kind, x, y):
-        """A press on the lanes: the Music pane's (`_Music.press`)."""
-        self.ws.music_ui.sound.press_part("lanes", kind, x, y)
+    def slots_pointer(self, kind, x, y, page):
+        """A press on page `page` of the lanes: the Music pane's
+        (`_Music.press`)."""
+        self.ws.music_ui.sound.press_part(MV.page_key("lanes", page), kind, x, y)
 
-    def slots_keys(self, i):
-        """The Music pane's keys, the lanes focused."""
-        return self.ws.music_ui.sound.keys(self.desk, i, self.desk._fresh)
+    def lanes_at(self, px, py):
+        """The slot of the lanes under (px, py) on the glass, as the last
+        frame drew them: (row, lane), else None."""
+        vr = self.rect_of("lpages")
+        if vr is None or not (vr[0] <= px < vr[0] + vr[2] and vr[1] <= py < vr[1] + vr[3]):
+            return None
+        v = self.ws.music_ui.view
+        for row in self._lanes[1] if self._lanes is not None else ():
+            r = self.rect_of(row["k"] + "/slots")
+            if r is not None and r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]:
+                verb, arg = v.hit(MV.page_key("lanes", int(row["k"])), px - r[0], py - r[1])
+                return arg if verb == "slot" else None
+        return None
 
     # -- the Reference's map
 

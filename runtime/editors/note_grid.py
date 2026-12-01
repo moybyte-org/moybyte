@@ -290,17 +290,22 @@ class NoteGrid:
 
     # -- the rows ---------------------------------------------------------------------
 
+    def names_w(self, fs):
+        """The names' column's width at font scale `fs`: the widest name,
+        its gap and its margin."""
+        lw = self._lw.get(fs)
+        if lw is None:
+            was = _ui_font.print_face("mono")
+            lw = self._lw[fs] = _ui_draw.text_width("G#8", fs) + 7 * fs
+            _ui_font.print_font(was)
+        return lw
+
     def rows(self, me, w, h, fs, th, rows=12, page=False, least=18):
         """The grid's `rows` rows in a `w` x `h` table at font scale `fs`,
         the highest pitch first: each its key and its `sig`, which moves
         where what the row draws does. Steps are at least `least` px wide
         (at the scale), at most 3x that over the song, 26 alone."""
-        lw = self._lw.get(fs)
-        if lw is None:
-            # the names' column: the widest name, its gap and its margin
-            was = _ui_font.print_face("mono")
-            lw = self._lw[fs] = _ui_draw.text_width("G#8", fs) + 7 * fs
-            _ui_font.print_font(was)
+        lw = self.names_w(fs)
         rh = max(4, h // rows)
         gw = max(1, w - lw)
         fit = max(1, gw // (least * fs))
