@@ -28,7 +28,7 @@ def _prog():
 
 
 def _scene():
-    return json.loads((CART / "scenes" / "main.moyscene").read_text())
+    return json.loads((CART / "scenes" / "level1.moyscene").read_text())
 
 
 # -- the projection ----------------------------------------------------------------

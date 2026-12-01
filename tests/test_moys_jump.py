@@ -75,21 +75,38 @@ def test_the_rules_have_the_shapes_junior_shows():
 
 
 def test_three_levels_side_by_side_on_the_one_map():
+    """Level n is the map's nth 20-column region and the scene `level<n+1>`,
+    whose actors stand in that region: its own Moy (where it starts), its
+    flag, its coins and spikes."""
     head, *rows = (CART / "map.moymap").read_text().split("\n")
     w, h = map(int, head.split())
     assert (w, h) == (60, 15) and len(rows) == 15
-    scene = json.loads((CART / "scenes" / "main.moyscene").read_text())
-    assert [a for a in scene if a["tag"] == "moy"] == [
-        {"tag": "moy", "tile": 1, "x": START[0], "y": START[1], "flip": 0}]
+    man = json.loads((CART / "manifest.json").read_text())
+    assert man["moybyte"]["assets"]["scenes"] == ["level1", "level2", "level3"]
     for level in range(3):
-        mine = [a for a in scene
-                if level * LEVEL_W <= a["x"] < (level + 1) * LEVEL_W]
-        tags = [a["tag"] for a in mine]
+        scene = json.loads((CART / "scenes" / ("level%d.moyscene" % (level + 1))).read_text())
+        assert all(level * LEVEL_W <= a["x"] < (level + 1) * LEVEL_W for a in scene), level
+        assert [a for a in scene if a["tag"] == "moy"] == [
+            {"tag": "moy", "tile": 1, "x": level * LEVEL_W + START[0], "y": START[1],
+             "flip": 0}]
+        tags = [a["tag"] for a in scene]
         assert tags.count("flag") == 1, level
         assert tags.count("coin") >= 3 and tags.count("spikes") >= 1, level
         # Moy's start is on the ground in every level
         cx, cy = level * 20 + START[0] // 8, START[1] // 8 + 1
         assert rows[cy][cx * 2:cx * 2 + 2] != "00", level
+
+
+def test_the_last_level_is_the_last_scene_not_a_number():
+    """next_level goes on while a scene `level<n+2>` has actors, so a level
+    added as a scene is reachable; the cart starts on the level its
+    `setting` names (Editor Junior's frame) and restarts it with
+    `go to scene`."""
+    src = (CART / "main.py").read_text()
+    assert "level < 2" not in src
+    assert 'len(scene((str("level") + str((level + 2))))) > 0' in src
+    assert 'level = cfg("level", 0)' in src
+    assert 'load_scene((str("level") + str((level + 1))))' in src
 
 
 def test_the_bank_holds_the_sounds_and_a_two_voice_song():
@@ -207,6 +224,15 @@ def test_spikes_send_moy_back_to_the_start(game):
     place(game, 60, 96)
     assert until(game, lambda ws: 2 in ws.sounds, ("right",))
     assert game.ns["px"] - START[0] <= 1 and game.ns["py"] == START[1]
+
+
+def test_a_restart_brings_the_levels_coins_back(game):
+    coins = len(game.ns["actors"]("coin"))
+    step(game, 30, ("right",))
+    assert len(game.ns["actors"]("coin")) == coins - 1
+    place(game, 60, 96)
+    assert until(game, lambda ws: 2 in ws.sounds, ("right",))
+    assert len(game.ns["actors"]("coin")) == coins and game.ns["score"] == 1
 
 
 def test_the_flag_loads_level_two(game):
