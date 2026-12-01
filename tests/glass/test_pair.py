@@ -33,7 +33,7 @@ import glass
 from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_SVC, Z,
                             _browse, _dm, _folder_of, _needs_password, _svc_look, _tagged,
-                            _until, mirror, sign_in, zero)
+                            _until, card_up, mirror, sign_in, zero)
 from on_glass import ROOT
 
 # Moy Mesh's setup, the prefs both nodes must share to hear each other
@@ -329,8 +329,7 @@ def _talk_over_lora(zero, tmp_path):
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.svc && "
                     "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
         {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
+    ] + card_up("/LoRa/") + [
         {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
