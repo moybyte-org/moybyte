@@ -13,8 +13,8 @@ row. An empty slot says how to give it a sound.
 A clip (SPEC.md 8.4) has no steps: its waveform takes the grid's room and
 its tools a row under it (Hear, Record again where there is a microphone,
 Rename, Loop). The popovers are the handheld page's (`editor_music.py`):
-the once-only ask, the slot menu, a value's slider, the name and the
-recorder.
+the once-only ask, a value's slider, the name and the recorder; the slot
+menu is the shell's (`music_editor_ui._Music.open_menu`).
 
 `SoundPane` (music_editor_ui.py) is the host, which the handlers and the
 canvases' draws reach through `uitree_app.env()`: it writes the core's
@@ -33,9 +33,8 @@ s = ui.state(
     names="", names_w=0,
     touch=False,
     stops=False,
-    asking=ui.enum("none", "ask", "menu", "value", "name", "rec", init="none"),
+    asking=ui.enum("none", "ask", "value", "name", "rec", init="none"),
     ask_title="", all_word="",
-    menu=ui.model(key="k", k="", label="", icon=""),
     v_word="", v_val=1,
     f_name="", rec_said="",
     **clip_record.FIELDS
@@ -63,11 +62,6 @@ def ask_open(arg):
     s.ask_title, s.all_word = arg
     s.asking = "ask"
     ui.focus("ask_all")
-
-
-def menu_open(rows):
-    s.menu = rows
-    s.asking = "menu"
 
 
 def value_open(arg):
@@ -114,11 +108,6 @@ def answered(every):
     uitree_app.env().asked(every)
 
 
-def chose(row):
-    s.asking = "none"
-    uitree_app.env().menu_pick(row.k)
-
-
 def _do(verb):
     uitree_app.env().act(verb)
 
@@ -133,7 +122,6 @@ def grid_press(ev):
 
 ui.hook("sync", sync, takes="arg")
 ui.hook("ask_open", ask_open, takes="arg")
-ui.hook("menu_open", menu_open, takes="arg")
 ui.hook("value_open", value_open, takes="arg")
 ui.hook("rename_open", rename_open, takes="arg")
 ui.hook("rec_open", rec_open)
@@ -148,7 +136,6 @@ ui.action("close", "Close", close)
 ui.action("named", "Name", named)
 ui.action("ask_all", "{all_word}", lambda: answered(True))
 ui.action("ask_one", "Just this one", lambda: answered(False))
-ui.action("menu_pick", "Pick", chose, takes="row")
 ui.action("again", "Record again", lambda: _do("again"))
 ui.action("rename", "Rename", lambda: _do("rename"))
 ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
@@ -219,9 +206,6 @@ def sound_page():
             with ui.row("ask_do", gap=8):
                 ui.button("ask_all", label="{all_word}", kind="primary")
                 ui.button("ask_one", label="Just this one")
-        with ui.popover("menu_pop", at="12 0 220 0", w=220, close="close", shown="asking=menu"):
-            with ui.rows("menu"):
-                ui.link("menu_pick", label="{.label}", icon="{.icon}")
         with ui.popover("value_pop", at="12 0 300 0", w=300, close="close", shown="asking=value"):
             ui.slider("{v_word}", "v_val", 1, 30, on="valued")
         with ui.popover("name_pop", at="12 0 300 0", w=300, close="close", shown="asking=name"):

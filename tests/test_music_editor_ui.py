@@ -80,6 +80,13 @@ def _key(drv, code, mods=0):
     drv.frame(DT)
 
 
+def _menu(ws):
+    """The slot menu's verbs as the shell's menu shows them, None while it
+    is shut."""
+    m = ws.sysmenu
+    return [it[2].k for it in m.items if it[0] == "item"] if m.open else None
+
+
 def _hit(view, part, verb, arg=None):
     """The middle of the first hit rect of `verb` (and `arg`) on a part."""
     for x, y, w, h, v, a in view.hits.get(part, ()):
@@ -165,8 +172,7 @@ def test_enter_held_opens_the_slot_menu_and_its_verbs_undo(hh):
     drv.frame(DT)
     drv.hold("a", False)
     drv.frame(DT)
-    assert mu.s.asking == "menu"
-    assert [r.k for r in mu.s.menu][:5] == ["copy", "paste", "copies", "delete", "row"]
+    assert _menu(ws) == ["copy", "paste", "copies", "row", "tempo", "rate", "rename", "delete"]
     mu.menu_pick("row")
     assert me.slot_count() == 5 and me.slot == 4
     me.select_slot(0, 0)
@@ -191,7 +197,7 @@ def test_a_silent_slot_takes_a_sound_from_its_menu(hh):
     drv.frame(DT)
     assert mu.s.empty and [r.words for r in mu.s.hints][0] == "Sound"
     mu.music_keys(13, "")
-    assert mu.s.asking == "menu" and mu.s.menu[0].k == "s0"
+    assert _menu(ws)[0] == "s0"
     mu.menu_pick("s2")
     assert me.lane_sound(3, 0) == 2 and not me.asks()
 
@@ -273,10 +279,9 @@ def test_a_press_on_a_slot_picks_it_shift_runs_the_selection_again_opens_the_men
     assert me.selected() == [1, 2, 3]
     snd.press("lanes:0", "down", x, y)
     snd.press("lanes:0", "up", x, y)
-    assert snd.s.asking == "menu", "a second press on the slot picked, let go: its menu"
-    assert snd.s.menu[0].k == "copy"
+    assert _menu(ws)[0] == "copy", "a second press on the slot picked, let go: its menu"
     x, y = _hit(v, "lanes:0", "add_row")
-    snd.run("close")
+    ws.sysmenu.close()
     snd.press("lanes:0", "down", x, y)
     assert me.slot_count() == 5
 
@@ -343,7 +348,7 @@ def test_the_desk_keys_step_lanes_and_menu_and_the_song_tempo(desk):
     snd.head_act(d, "slower")
     assert me.cur_track().speed == 2
     assert snd.keys(d, ws.input, ord("m"))
-    assert snd.s.asking == "menu"
+    assert _menu(ws)[0] == "s0", "the new row's silent slot: the sounds it can play first"
 
 
 def test_under_touch_the_grid_zooms_to_the_slots_row_and_the_lanes_under_go(desk):
@@ -489,12 +494,12 @@ def test_a_finger_held_on_a_tdeck_chip_opens_the_slot_menu(hh, touch):
     x, y = _on(mu.page, "0/chips", _hit(mu.view, "chips:0", "slot", (2, 0)))
     drv.touch(x, y)
     _held(drv, HOLD_MS // 2)
-    assert me.slot == 2 and mu.s.asking == "none", "picked, the hold not yet long"
+    assert me.slot == 2 and _menu(ws) is None, "picked, the hold not yet long"
     _held(drv, HOLD_MS // 2 + 100)
-    assert mu.s.asking == "menu" and mu.s.menu[0].k == "copy"
+    assert _menu(ws)[0] == "copy"
     drv.touch_up()
     drv.frame(DT)
-    assert mu.s.asking == "menu", "its release leaves it open"
+    assert _menu(ws), "its release leaves it open"
 
 
 def test_a_finger_held_on_a_desk_slot_opens_the_menu_and_a_tap_again_still_does(desk, touch):
@@ -504,18 +509,18 @@ def test_a_finger_held_on_a_desk_slot_opens_the_menu_and_a_tap_again_still_does(
     x, y = _on(part, "0/slots", _hit(mu.view, "lanes:0", "slot", (1, 1)))
     drv.touch(x, y)
     _held(drv, HOLD_MS + 100)
-    assert (me.slot, me.lane) == (1, 1) and mu.sound.s.asking == "menu"
+    assert (me.slot, me.lane) == (1, 1) and _menu(ws)
     drv.touch_up()
     drv.frame(DT)
-    mu.sound.run("close")
+    ws.sysmenu.close()
     drv.frame(DT)
     x, y = _on(part, "0/slots", _hit(mu.view, "lanes:0", "slot", (2, 1)))
     drv.click(x, y)                             # a tap picks the slot
     drv.frame(DT)
-    assert me.slot == 2 and mu.sound.s.asking == "none"
+    assert me.slot == 2 and _menu(ws) is None
     drv.click(x, y)                             # a tap on it again opens its menu
     drv.frame(DT)
-    assert mu.sound.s.asking == "menu"
+    assert _menu(ws)[0] == "copy"
 
 
 # -- a sound dragged from Sounds onto a slot ---------------------------------------------
@@ -619,3 +624,203 @@ def test_the_desk_names_column_wears_the_panes_ground(desk):
     assert _px(ws, ox + names[0] + 2, oy + names[1] + 2) == pad
     head = snd.page.rect_of("head_row")
     assert _px(ws, ox + head[0] + head[2] // 2, oy + head[1] + 1) == pad, "one ground down the pane"
+
+
+# -- through the pointer, in a desk window and full screen ------------------------------------
+
+@pytest.fixture(params=["full", "window"])
+def placed(request, desk):
+    """The desk's Editor full screen, or in a desk window (restored)."""
+    ws, drv, mu, me = desk
+    if request.param == "window":
+        ws.wm.toggle_max(ws.wm.windows["menu"])
+        for _ in range(4):
+            drv.frame(DT)
+    return desk
+
+
+def _content(ws):
+    """The Editor's window's content origin on the glass."""
+    c = ws.wm.windows["menu"].content_rect()
+    return c[0], c[1]
+
+
+def _music_xy(ws, key, xy):
+    """Point `xy` of the Music pane's node `key` on the glass."""
+    wm = ws.wm
+    win = wm.windows["menu"]
+    wm.install_window(win.ctx, win, draws=False)
+    try:
+        body = ws.editor_desk.laid_out("music")[0]
+    finally:
+        wm.install_window(wm.root_ctx)
+    ox, oy = _content(ws)
+    r = ws.music_ui.sound.page.rect_of(key)
+    return ox + body[0] + r[0] + xy[0], oy + body[1] + r[1] + xy[1]
+
+
+def _song_xy(ws, mu, slot):
+    """The middle of the Song pane's `slot` (row, lane) on the glass."""
+    ox, oy = _content(ws)
+    x, y = _on(ws.editor_desk.part("song"), "0/slots", _hit(mu.view, "lanes:0", "slot", slot))
+    return ox + x, oy + y
+
+
+def _cell(ws, mu, me, row, step, pitch):
+    """The note grid's cell of song row `row`, step `step`, note `pitch`
+    on the glass."""
+    g = mu.view.grid
+    _lw, rh, cw, rows, low = g.at
+    c = next(i for i, col in enumerate(g.cols) if col[0] == row and col[1] == step)
+    i = low + rows - 1 - pitch
+    return _music_xy(ws, "%d/note_row" % i, (c * cw + cw // 2, rh // 2))
+
+
+def _tap(drv, xy, frames=2):
+    drv.click(*xy)
+    for _ in range(frames):
+        drv.frame(DT)
+
+
+def test_a_tap_on_a_note_picks_it_for_its_wave_and_a_tap_on_it_again_takes_it_off(placed):
+    ws, drv, mu, me = placed
+    snd = mu.sound
+    me.answer(True)                             # (the shared sound's ask answered: All)
+    assert me.bank.sfx[0].steps[1][:3] == [67, 0, 5]
+    _tap(drv, _cell(ws, mu, me, 0, 1, 67))
+    assert me.step == 1 and me.bank.sfx[0].steps[1][0] == 67, "a tap on a note picks it"
+    assert mu.view.grid.picked(me)
+    _tap(drv, _music_xy(ws, "step_row", _hit(mu.view, "step", "wave", 5)))
+    assert me.bank.sfx[0].steps[1][:2] == [67, 5], "its wave set from the step's row"
+    _tap(drv, _music_xy(ws, "step_row", _hit(mu.view, "step", "fx", 2)))
+    assert me.bank.sfx[0].steps[1][3] == 2 and me.bank.sfx[0].steps[1][0] == 67
+    _tap(drv, _cell(ws, mu, me, 0, 1, 67))
+    assert me.bank.sfx[0].steps[1][0] == -1, "a tap on the note picked takes it off"
+    me.undo()
+    assert me.bank.sfx[0].steps[1][0] == 67
+    _tap(drv, _cell(ws, mu, me, 0, 3, 60))      # an empty cell: the note put there, picked
+    assert me.bank.sfx[0].steps[3][0] == 60 and mu.view.grid.picked(me)
+    _tap(drv, _cell(ws, mu, me, 0, 2, 69))
+    assert me.step == 2 and me.bank.sfx[0].steps[2][0] == 69
+    _key(drv, 0x08)                             # Backspace takes the step's note off
+    assert me.bank.sfx[0].steps[2][0] == -1
+
+
+def test_a_note_dragged_from_its_tap_moves_and_stays(placed):
+    ws, drv, mu, me = placed
+    me.answer(True)
+    x, y = _cell(ws, mu, me, 0, 1, 67)
+    _x2, y2 = _cell(ws, mu, me, 0, 1, 69)
+    _tap(drv, (x, y))                           # picked
+    drv.touch(x, y)                             # pressed again, dragged up two notes
+    drv.frame(DT)
+    drv.touch_drag(x, y2)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert me.bank.sfx[0].steps[1][0] == 69, "a drag moves the note and does not take it off"
+
+
+def _vol_cell(ws, mu, step):
+    """The Vol lane's cell of step `step` of song row 0: (x, top, height)
+    on the glass."""
+    for hx, hy, hw, hh_, verb, arg in mu.view.hits["under"]:
+        if verb == "vol_at" and arg[:2] == (0, step):
+            x, y = _music_xy(ws, "under_row", (hx + hw // 2, hy))
+            return x, y + arg[2] - arg[3], arg[3]
+    raise AssertionError("no Vol cell for step %d" % step)
+
+
+def test_a_tap_on_the_vol_lane_sets_the_height_under_it_and_a_drag_moves_it(placed):
+    ws, drv, mu, me = placed
+    me.answer(True)
+    x, top, tall = _vol_cell(ws, mu, 2)
+    _tap(drv, (x, top + tall))                  # the foot: silent
+    assert me.step == 2 and me.bank.sfx[0].steps[2][2] == 0
+    _tap(drv, (x, top + tall * 3 // 7))         # four sevenths up
+    assert me.bank.sfx[0].steps[2][2] == 4, "the height under the pointer, not the top"
+    _tap(drv, (x, top))
+    assert me.bank.sfx[0].steps[2][2] == 7
+    drv.touch(x, top + tall)
+    drv.frame(DT)
+    for k in range(1, 4):                       # dragged up from the foot
+        drv.touch_drag(x, top + tall - tall * 2 * k // 7)
+        drv.frame(DT)
+    assert me.bank.sfx[0].steps[2][2] == 6
+    x3, _t, _h = _vol_cell(ws, mu, 3)
+    drv.touch_drag(x3, top + tall - tall // 7)  # on across to the next step
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert me.bank.sfx[0].steps[3][2] == 1 and me.bank.sfx[0].steps[2][2] == 6
+
+
+def _hangs_at(ws, x, y):
+    """Whether the shell's menu card hangs at (x, y): across it, from just
+    under it (or, where the glass has no room under it, to just over it),
+    whole on the glass."""
+    cx, cy, cw, ch = ws.menu_ui.look_card()
+    cv = ws.glass_canvas
+    return (cx <= x < cx + cw and (y <= cy <= y + 12 or y - 12 <= cy + ch <= y)
+            and cx >= 0 and cy >= 0 and cx + cw <= cv.w and cy + ch <= cv.h)
+
+
+def test_a_right_click_hangs_the_slot_menu_at_the_pointer(placed):
+    from test_input_conventions import _right_click
+    ws, drv, mu, me = placed
+    for slot in ((2, 1), (0, 0)):
+        x, y = _song_xy(ws, mu, slot)
+        _right_click(drv, x, y, "host")
+        drv.frame(DT)
+        assert (me.slot, me.lane) == slot and _menu(ws)[0] == "copy"
+        assert _hangs_at(ws, x, y)
+        ws.sysmenu.close()
+        drv.frame(DT)
+    me.answer(True)
+    x, y = _cell(ws, mu, me, 2, 1, 67)          # on a note of the grid: its step's menu there too
+    _right_click(drv, x, y, "host")
+    drv.frame(DT)
+    assert (me.slot, me.step) == (2, 1) and _hangs_at(ws, x, y)
+    assert _menu(ws)[-2:] == ["note", "delete"], "Delete note ahead of the slot's Delete"
+    next(it[2] for it in ws.sysmenu.items if it[0] == "item" and it[2].k == "note")()
+    assert me.bank.sfx[0].steps[1][0] == -1
+
+
+def test_a_tap_off_the_slot_menu_closes_it_and_acts_on_nothing(placed):
+    from test_input_conventions import _right_click
+    ws, drv, mu, me = placed
+    me.answer(True)
+    before = [list(st) for st in me.bank.sfx[0].steps]
+    x, y = _song_xy(ws, mu, (0, 0))
+    _right_click(drv, x, y, "host")
+    drv.frame(DT)
+    assert _menu(ws)
+    _tap(drv, _cell(ws, mu, me, 2, 3, 60))      # off the card, on an empty cell of the grid
+    assert _menu(ws) is None, "a tap off the menu closes it"
+    assert [list(st) for st in me.bank.sfx[0].steps] == before, "and puts no note"
+    _right_click(drv, x, y, "host")
+    drv.frame(DT)
+    _tap(drv, _song_xy(ws, mu, (2, 1)))         # on another slot
+    assert _menu(ws) is None and (me.slot, me.lane) == (0, 0), "and picks no slot"
+
+
+def test_a_tap_off_the_music_panes_popover_in_another_pane_closes_it(placed):
+    ws, drv, mu, me = placed
+    snd = mu.sound
+    _tap(drv, _music_xy(ws, "step_row", _hit(mu.view, "step", "wave", 5)))
+    assert snd.s.asking == "ask", "Lead plays in 3 slots: asked"
+    _tap(drv, _song_xy(ws, mu, (2, 1)))         # in the Song pane, off the Music pane
+    assert snd.s.asking == "none", "a tap in another pane closes it"
+    assert (me.slot, me.lane) == (0, 0) and me.bank.sfx[0].steps[0][1] == 0, "and acts on nothing"
+
+
+def test_a_tap_on_a_silent_slots_span_offers_the_sounds_there(placed):
+    ws, drv, mu, me = placed
+    g = mu.view.grid                            # row 4's lane 1 plays nothing: its span in the grid
+    _lw, rh, cw, rows, low = g.at
+    c = next(i for i, col in enumerate(g.cols) if col[0] == 3)
+    x, y = _music_xy(ws, "%d/note_row" % (rows // 2), (c * cw + cw // 2, rh // 2))
+    _tap(drv, (x, y))
+    assert _menu(ws)[0] == "s0" and _hangs_at(ws, x, y), "its sounds, at the pointer"
+    next(it[2] for it in ws.sysmenu.items if it[0] == "item" and it[2].k == "s1")()
+    assert me.lane_sound(3, 0) == 1

@@ -170,8 +170,19 @@ _NO_CHIPS = ("", [], "", 0, 0, 32)
 HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
-_MENU_SONG = ("copy", "paste", "copies", "delete", "row", "tempo", "rate", "rename")
+_MENU_SONG = ("copy", "paste", "copies", "row", "tempo", "rate", "rename", "delete")
 _MENU_ALONE = ("into", "rate", "loop", "rename", "new", "record")
+
+
+class _MenuPick:
+    """A slot menu's row: verb `k` of host `host`, as its pick runs it."""
+
+    def __init__(self, host, k):
+        self.host = host
+        self.k = k
+
+    def __call__(self):
+        self.host.menu_pick(self.k)
 
 
 class _Music(_ClipHost):
@@ -185,7 +196,7 @@ class _Music(_ClipHost):
     _swipe = None               # a press on the lanes or the chips: [its part, x, y, whether it turned]
     _again = None               # the part a second press on the slot picked went down on
     _value = None               # what the value popover sets: "tempo" | "rate"
-    _menu_keys = ()             # the slot menu's rows as opened
+    _vol_y = None               # a press on the Vol lane: its cells' top, while it is held
 
     def edit(self, fn):
         """Do edit `fn` of the open sound, asking first where it is shared
@@ -262,7 +273,18 @@ class _Music(_ClipHost):
 
     # -- the slot menu, the value, the name ---------------------------------------------
 
-    def _menu_rows(self, me):
+    def _menu_rows(self, me, note=False):
+        """The slot menu's rows (a sound alone: the sound's), each its key,
+        its words and its icon; `note`: opened on the grid, where the step
+        has a note, Delete note ahead of the slot's Delete."""
+        rows = self._verb_rows(me)
+        st = me.cur_step() if note and not self._empty(me) else None
+        if st is not None and st[0] >= 0:
+            at = next((i for i, r in enumerate(rows) if r["k"] == "delete"), len(rows))
+            rows.insert(at, dict(k="note", label="Delete note", icon="trash"))
+        return rows
+
+    def _verb_rows(self, me):
         if me.in_song():
             m = len(me.selected())
             t = me.cur_track()
@@ -292,15 +314,55 @@ class _Music(_ClipHost):
                      "new": "new", "record": "mic"}
             keys = [k for k in _MENU_ALONE if (k != "record" or clip_record.can_record())
                     and (k not in ("rate", "loop") or not is_clip(s))]
-        self._menu_keys = keys
         return [dict(k=k, label=words[k], icon=icons[k]) for k in keys]
 
-    def open_menu(self):
-        """The slot menu (a sound alone: the sound's)."""
+    def open_menu(self, at=None, note=False):
+        """The slot menu (a sound alone: the sound's) as the shell's menu
+        (`menu_ui.open_at`), hung at `at` on the glass: the pointer's where
+        a press opened it, else the slot's (`_anchor`); `note`: opened on
+        the grid's step (`_menu_rows`). Its deletes stand set apart under a
+        rule, as every menu's verb that destroys does."""
         me = self.editor()
-        if me is not None:
-            self.run("menu_open", self._menu_rows(me))
-            self.ws.mark_dirty()
+        if me is None:
+            return
+        rows = []
+        for r in self._menu_rows(me, note):
+            if r["icon"] == "trash" and ("sep",) not in rows:
+                rows.append(("sep",))
+            rows.append(("item", r["label"].upper(), _MenuPick(self, r["k"]), r["icon"], r["label"]))
+        self.ws.menu_ui.open_at(rows, at if at is not None else self._anchor(me))
+        self.ws.mark_dirty()
+
+    def _pointer_at(self):
+        """Where the pointer is on the glass."""
+        p = self.ws.pointer
+        return (p.x, p.y)
+
+    def _glass(self, x, y):
+        """Point (x, y) of the console's surface on the glass: in a desk
+        window, its content's origin on."""
+        ws = self.ws
+        win = ws.wm.windows.get("menu") if ws.windowed_chrome else None
+        if win is None:
+            return (x, y)
+        c = win.content_rect()
+        return (x + c[0], y + c[1])
+
+    def _slot_on(self, page, rows, me):
+        """Under the slot picked (a sound alone: its chip) on the glass, as
+        `page` laid the lanes' or the chips' rows out last (`rows`: their
+        canvas's name, "slots" or "chips"), else None."""
+        want = ("slot", (me.slot, me.lane)) if me.in_song() else ("sound", me.sfx_idx)
+        base = "lanes:" if rows == "slots" else "chips:"
+        for key, hs in self.view.hits.items():
+            if not key.startswith(base):
+                continue
+            for hx, hy, hw, hh, verb, arg in hs:
+                if (verb, arg) == want:
+                    r = page.rect_of("%s/%s" % (key[len(base):], rows)) if page is not None else None
+                    if r is not None:
+                        return self._glass(r[0] + hx + hw // 2, r[1] + hy + hh)
+        return None
 
     def menu_pick(self, k):
         me = self.editor()
@@ -308,6 +370,8 @@ class _Music(_ClipHost):
             return
         if k.startswith("s") and k[1:].isdigit():
             me.assign(int(k[1:]))
+        elif k == "note":
+            self.edit(lambda: self.view.grid.drop(me))
         elif k == "copy":
             me.copy_slots()
         elif k == "paste":
@@ -387,14 +451,14 @@ class _Music(_ClipHost):
             if verb == "slot":
                 if arg != (me.slot, me.lane):
                     me.select_slot(arg[0], arg[1])
-                self.open_menu()
+                self.open_menu(self._pointer_at())
                 self.done()
             return
         if kind != "down" and self._paged(part, kind, x, y):
             return
         if kind == "up" and self._again == part:
             self._again = None
-            self.open_menu()                    # a second tap on the slot picked, let go
+            self.open_menu(self._pointer_at())  # a second tap on the slot picked, let go
             return
         if kind == "drag" and verb == "slot" and arg[1] == me.lane and arg[0] != me.slot:
             me.select_slot(arg[0], arg[1], extend=True)
@@ -402,6 +466,14 @@ class _Music(_ClipHost):
             return
         if kind == "down" and (part.startswith("lanes:") or part.startswith("chips:")):
             self._swipe = [part, x, y, False]
+        if kind != "down" and self._vol_y is not None:
+            # a press on the Vol lane, dragged: the volume under the pointer, step by step
+            got = view.hit_box(part, x, self._vol_y) if kind == "drag" else None
+            if kind == "up":
+                self._vol_y = None
+            elif got is not None and got[0] == "vol_at" and self._pending is None:
+                self._vol_at(me, got[1], got[2], y)
+            return
         if kind != "down" or verb is None:
             return
         if verb == "slot":
@@ -447,19 +519,31 @@ class _Music(_ClipHost):
             if 0 <= c < len(g.cols):
                 k = g.cols[c][1]
                 self.edit(lambda: me.set_loop_start(k))
-        elif verb in ("vol_at", "fx_at"):
+        elif verb == "vol_at":
+            box = view.hit_box(part, x, y)[2]
+            self._vol_y = box[1]
+            self._vol_at(me, arg, box, y)
+        elif verb == "fx_at":
             r, k = arg[0], arg[1]
             if r >= 0 and r != me.slot:
                 me.select_slot(r, me.lane)
             me.select_step(k)
-            if verb == "vol_at":
-                v = max(0, min(7, ((arg[2] - y) * 7 + arg[3] - 1) // max(1, arg[3])))
-                self.edit(lambda: me.set_vol(v))
-            else:
-                st = me.cur_step()
-                f = st[3] if len(st) > 3 else 0
-                self.edit(lambda: me.set_fx((f + 1) % 8))
+            st = me.cur_step()
+            f = st[3] if len(st) > 3 else 0
+            self.edit(lambda: me.set_fx((f + 1) % 8))
         self.done()
+
+    def _vol_at(self, me, arg, box, y):
+        """A press at height `y` on a Vol lane cell (`arg`: its slot, its
+        step, its bar's foot and height in the cell `box`): that step
+        picked and its volume the bar's height there, 0 at the foot to 7
+        at the top."""
+        r, k, foot, tall = arg
+        if r >= 0 and r != me.slot:
+            me.select_slot(r, me.lane)
+        me.select_step(k)
+        v = max(0, min(7, ((box[1] + foot - y) * 7 + tall // 2) // max(1, tall)))
+        self.edit(lambda: me.set_vol(v))
 
     def context(self, x, y):
         """A secondary press on the page, in its coordinates: the canvas's
@@ -503,16 +587,30 @@ class _Music(_ClipHost):
 
     def grid_pointer(self, kind, row, x, y):
         """A press on row `row` of the note grid's table, in that row's
-        coordinates: the grid's, its edits through `edit`."""
+        coordinates: the grid's, its edits through `edit`; a "menu" press
+        (a right click, a long press) picks the step under it and opens the
+        slot menu there, with Delete note where the step has one; a press
+        on a silent slot's span opens its menu there, the sounds it can
+        play first, as Enter does."""
         me = self.editor()
-        if me is not None and self.view.grid.pointer(me, kind, row, x, y, self.edit):
+        if me is None:
+            return
+        g = self.view.grid
+        if kind == "menu":
+            if g.pick(me, row, x, y):
+                self.open_menu(self._pointer_at(), note=True)
+                self.done()
+        elif g.pointer(me, kind, row, x, y, self.edit):
+            if kind == "down" and self._empty(me):
+                self.open_menu(self._pointer_at())
             self.done()
 
     def draw_grid_row(self, cv, i, x, y, w, h):
         me = self.editor()
         if me is not None and not self._empty(me):
-            self.view.grid.draw_row(cv, self.ws.theme_colors, me, i, x, y, w, h,
-                                    cursor=not self._touch() and not self.view.loop_focus)
+            g = self.view.grid
+            g.draw_row(cv, self.ws.theme_colors, me, i, x, y, w, h,
+                       cursor=(not self._touch() or g.picked(me)) and not self.view.loop_focus)
 
     def draw_wave(self, cv, x, y, w, h):
         """The clip's waveform in the grid's room."""
@@ -686,6 +784,12 @@ class MusicEditorUI(_Music):
     def popped(self):
         """Whether a popover is open."""
         return self.page is not None and self.s.asking != "none"
+
+    def _anchor(self, me):
+        """Where the slot menu the keys open hangs: under the slot's chip
+        (a sound alone: the sound's), else at the page's top."""
+        lay = self.layout
+        return self._slot_on(self.page, "chips", me) or self._glass(lay.cx + 12, lay.cy + 12)
 
     def pointer(self, px, py, click):
         """A pointer sample on the tab (the layer's, after the bar's): the
@@ -1057,6 +1161,8 @@ class SoundPane(_Music):
             self.page.env = self
             self.page.band = False          # the pane's keys are the desk's
             self.page.bare = True           # the pane's card is its ground
+            ws = self.ws                    # a canvas holds its press while the pointer is down
+            self.page.pointer_down = lambda: bool(ws.pointer.down)
             self.page.open(hook="none")
         return self.page
 
@@ -1072,9 +1178,23 @@ class SoundPane(_Music):
         self.ws.mark_dirty()
 
     def asking(self):
-        """Whether a popover is up (the ask, the menu, a value, the name,
-        the recorder)."""
+        """Whether a popover is up (the ask, a value, the name, the
+        recorder)."""
         return self.page is not None and self.s.asking != "none"
+
+    def _anchor(self, me):
+        """Where the slot menu the keys open hangs: under the slot in the
+        Song pane, else at the Music pane's top."""
+        d = self.ws.editor_desk
+        if me.in_song() and any(d.tab_of(p) == "song" for _n, p, _r in d._shown_panes()):
+            at = self._slot_on(d.part("song"), "slots", me)
+            if at is not None:
+                return at
+        got = d.laid_out("music")
+        if got is None:
+            return self._pointer_at()
+        b = got[0]
+        return self._glass(b[0] + 12 * self._u, b[1] + 12 * self._u)
 
     def reset(self):
         """A fresh cart: no popover."""
@@ -1296,7 +1416,8 @@ class SoundPane(_Music):
         then Space hears the row or the sound, M (or Shift+F10) the slot
         menu, N a row, Ctrl+C/V copy and paste the slots, Ctrl+D makes a
         copy, Delete silences the slots, `,` and `.` the wave, + and - the
-        volume, F the next effect, R a rest, L the loop, T and Shift+T the
+        volume, F the next effect, R a rest, Backspace takes the step's
+        note off, L the loop, T and Shift+T the
         Tempo, F2 renames. `i` is the input (an arrow alone is the d-pad, no
         key event), `ev` this frame's new key event or 0. True where one
         acted."""
@@ -1352,6 +1473,11 @@ class SoundPane(_Music):
             self.edit(lambda: me.set_fx((f + 1) % 8))
         elif ch == "r":
             self.edit(me.toggle_rest)
+        elif code == 0x08:
+            st = me.cur_step()
+            if st is None or st[0] < 0:
+                return False
+            self.edit(lambda: self.view.grid.drop(me))
         elif ch == "l":
             if me.cur_sfx() is not None and me.cur_sfx().loop and not me.in_song():
                 self.mu.view.loop_focus = True

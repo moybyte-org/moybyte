@@ -130,7 +130,8 @@ def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
 
 def test_a_tap_on_the_grid_puts_the_note_there_and_a_second_takes_it_off(hh):
     """#86 2.5: a sound's step's note is set by a tap on its cell, heard as
-    it lands; a tap on the note again makes the step a rest."""
+    it lands, and picked; a tap on the note picked makes the step a rest
+    where it lets go (the frame after)."""
     ws, drv, mu, page = _music(hh)
     _alone(ws, drv, mu)
     me = mu.musicedit
@@ -144,10 +145,37 @@ def test_a_tap_on_the_grid_puts_the_note_there_and_a_second_takes_it_off(hh):
     assert len(heard) == 1 and abs(heard[0] - 440.0 * 2 ** ((p - 57) / 12)) < 0.01
     drv.click(*_cell(mu, page, 0, p))
     drv.frame(DT)
-    assert me.cur_step()[0] < 0, "a tap on the note takes it off"
+    drv.frame(DT)
+    assert me.cur_step()[0] < 0, "a tap on the note picked takes it off"
     assert len(heard) == 1
     me.undo()
     assert me.cur_step()[0] == p
+
+
+def test_a_tap_on_a_note_picks_it_for_the_step_row_and_keeps_it(hh):
+    """A tap on a note the tap did not put picks it: it stays, heard, and
+    the step's row sets its wave; the next tap on it takes it off."""
+    from test_music_editor_ui import _hit
+    ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
+    me = mu.musicedit
+    heard = _heard(ws)
+    p = mu.view.grid.at[4] + 4
+    me.cur_sfx().steps[1][:3] = [p, 0, 6]
+    for n in range(2):
+        drv.click(*_cell(mu, page, 1, p))
+        drv.frame(DT)
+        drv.frame(DT)
+        assert me.step == 1 and me.cur_step()[0] == p, "picked, not taken off"
+        assert len(heard) == n + 1, "heard as it is picked"
+        me.select_step(0)                       # the keys move the cursor off it: a tap picks it again
+    me.select_step(1)
+    mu.press("step", "down", *_hit(mu.view, "step", "wave+"))
+    assert me.cur_step()[:2] == [p, 1], "its wave from the step's row"
+    drv.click(*_cell(mu, page, 1, p))
+    drv.frame(DT)
+    drv.frame(DT)
+    assert me.cur_step()[0] < 0
 
 
 def test_a_tap_past_the_sounds_end_adds_the_steps_to_there(hh):

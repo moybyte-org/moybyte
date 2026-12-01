@@ -359,7 +359,7 @@ def test_esc_pauses_a_game_that_declares_no_input(tmp_path, path):
 
 # -- the right button on the rest of the surfaces -----------------------------------------
 
-from test_music_editor_ui import DT, _hit, _on, desk, hh  # noqa: E402,F401 (the fixtures)
+from test_music_editor_ui import DT, _hit, _menu, _on, desk, hh  # noqa: E402,F401 (the fixtures)
 
 
 @pytest.mark.parametrize("mouse", MICE)
@@ -369,7 +369,7 @@ def test_a_right_click_on_a_music_slot_opens_its_menu(hh, mouse):
     x, y = _on(mu.page, "0/chips", _hit(mu.view, "chips:0", "slot", (2, 0)))
     _right_click(drv, x, y, mouse)
     drv.frame(DT)
-    assert me.slot == 2 and mu.s.asking == "menu" and mu.s.menu[0].k == "copy"
+    assert me.slot == 2 and _menu(ws)[0] == "copy"
 
 
 def test_a_right_click_on_a_desk_song_slot_opens_its_menu(desk):
@@ -379,7 +379,7 @@ def test_a_right_click_on_a_desk_song_slot_opens_its_menu(desk):
     cx, cy, _w, _h = ws.wm.windows["menu"].content_rect()
     _right_click(drv, cx + x, cy + y, "host")
     drv.frame(DT)
-    assert (me.slot, me.lane) == (1, 1) and mu.sound.s.asking == "menu"
+    assert (me.slot, me.lane) == (1, 1) and _menu(ws)[0] == "copy"
 
 
 def _grid_xy(ws, lx, ly):
