@@ -15,6 +15,7 @@ from runtime import editor_panes as P      # noqa: E402
 from runtime import host_app                # noqa: E402
 from runtime import ui_draw                 # noqa: E402
 from ws_helpers import install_shape, no_unlock_banner, quiesce, settle_badges  # noqa: E402
+from tools.board_config import runtime_file  # noqa: E402
 
 FULL_1024 = (6, 46, 1012, 548)              # full screen: the row is the top 40 px
 STRIP_1024 = (6, 90, 1012, 504)             # the pictures' title-strip frame
@@ -2503,7 +2504,7 @@ def test_the_editors_frame_modules_assign_no_four_wide_tuples():
     every frame, so their modules split such an assignment in pairs."""
     found = []
     for name in _FRAME_MODULES:
-        found += _wide_tuple_assignments(os.path.join(ROOT, "runtime", "editors", name))
+        found += _wide_tuple_assignments(str(runtime_file(name)))
     assert not found, found
 
 

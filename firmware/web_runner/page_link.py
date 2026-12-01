@@ -38,11 +38,8 @@ import binascii
 
 try:
     import moy_mic as _MIC
-except ImportError:
-    try:
-        from runtime import moy_mic as _MIC
-    except ImportError:  # a console whose image has no audio: no microphone
-        _MIC = None
+except ImportError:  # a console whose image has no audio: no microphone
+    _MIC = None
 
 MIC_RATE = 11025        # the clips' rate (runtime/run/audio.py CLIP_RATE)
 
