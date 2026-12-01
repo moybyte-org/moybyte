@@ -452,6 +452,12 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_junior": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="junior"),
+    # Editor Junior in a desk window, not maximised: the game beside the
+    # work area, the Play column in its place, and each page at the window's
+    # least size
+    "p4_1024x600_cs2_fs1_junior_window": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="junior_window"),
     "tdeck_320x240_fs1_widget_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="widget_pages"),
@@ -725,6 +731,8 @@ def _surface_plan(ws, cfg):
         return _osk_plan(ws, cfg)
     if cfg.get("plan") == "junior":
         return _junior_plan(ws)
+    if cfg.get("plan") == "junior_window":
+        return _junior_window_plan(ws)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -2072,6 +2080,67 @@ def _junior_plan(ws):
             ("junior_grown", grown)]
 
 
+JUNIOR_WINDOW_SURFACES = ("junior_win_wide", "junior_win_narrow", "junior_win_min_rules",
+                          "junior_win_min_picker", "junior_win_min_paint", "junior_win_min_map",
+                          "junior_win_min_music")
+
+
+def _junior_window_plan(ws):
+    """Editor Junior over Moy's Jump in a desk window, its game held on one
+    frame: wide enough for the game beside the work area, narrower (the
+    Play column in the game's place), and at the window's least size with
+    each page and a picker."""
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+
+    def j():
+        return ws.editor_desk.junior_view()
+
+    def size(w, h):
+        win = ws.wm.windows["menu"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        ws.wm.resize_window(win, w, h)
+        ws.wm._move_window(win, 0, ws.wm.desk_rect()[1])
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None      # the frame's game held where it is
+
+    def wide():
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        for _ in range(3):
+            drv.frame(_DT)
+        assert ws.editor_app.junior
+        size(1010, 540)
+        assert j().full
+
+    def narrow():
+        size(860, 500)
+        assert not j().full
+
+    def least():
+        size(1, 1)
+
+    def picker():
+        j().pick = {"kind": "add", "strip": 2, "tile": -1}
+
+    def paint():
+        j().pick = None
+        j().tab = "paint"
+
+    def map_page():
+        j().tab = "map"
+
+    def music():
+        j().tab = "music"
+
+    return [("junior_win_wide", wide), ("junior_win_narrow", narrow),
+            ("junior_win_min_rules", least), ("junior_win_min_picker", picker),
+            ("junior_win_min_paint", paint), ("junior_win_min_map", map_page),
+            ("junior_win_min_music", music)]
+
+
 def _desk_popover_plan(ws):
     """Every desk popover over the desk with a Calc window, at the config's
     font scale: each must fit the glass (`DESK_POPOVERS`)."""
@@ -2223,6 +2292,8 @@ def surface_names(config_name):
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
     if cfg.get("plan") == "junior":
         return list(JUNIOR_SURFACES)
+    if cfg.get("plan") == "junior_window":
+        return list(JUNIOR_WINDOW_SURFACES)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]

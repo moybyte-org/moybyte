@@ -455,7 +455,7 @@ def test_the_map_page_shows_the_levels_a_new_page_and_the_stamps(jmap):
     assert 24 <= cell <= 28 and cols == 20 and rows < 15      # the rest a drag away
     s = j.u
     w = [r for r, t in j._targets if t == ("stamp", "coin")][0][2]
-    assert w == 72 * s
+    assert 64 * s <= w <= 72 * s                    # as big as the work area holds seven
 
 
 def test_a_levels_page_plays_that_level_in_the_frame(jmap):
@@ -932,3 +932,36 @@ def test_a_recording_becomes_a_sound_the_tile_plays(junior):
         _shot(ws, "sounds-recorded")
     finally:
         mic_sim.remove()
+
+
+@pytest.mark.parametrize("size", [(1010, 540), (860, 500), (1, 1)])
+@pytest.mark.parametrize("tab", ["rules", "paint", "map"])
+def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):
+    """In a desk window, not maximised, down to its least size (the window
+    stops there, `junior.minimum`): every tap target in the content rect and
+    none over another, the game beside the work area where the rect holds
+    it and Play alone in its place where it does not."""
+    from runtime import junior as J
+    ws, drv = junior
+    win = ws.wm.windows["menu"]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)
+    ws.wm.resize_window(win, size[0], size[1])
+    j = _j(ws)
+    j.tab = tab
+    _frames(ws, drv)
+    lay = ws.editor_desk._drew_in
+    mw, mh = J.minimum()
+    assert lay.cw >= mw and lay.ch >= mh
+    rects = [(r, t) for r, t in j._targets if t[0] != "off"]
+    for r, t in rects:
+        assert lay.cx <= r[0] and r[0] + r[2] <= lay.cx + lay.cw, (t, r)
+        assert lay.cy <= r[1] and r[1] + r[3] <= lay.cy + lay.ch, (t, r)
+    for i, (a, ta) in enumerate(rects):
+        for b, tb in rects[i + 1:]:
+            apart = (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0]
+                     or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
+            assert apart or ta == tb, (ta, a, tb, b)
+    kinds = {t[0] for _r, t in rects}
+    assert "play" in kinds and ("game" in kinds) == j.full
+    assert j.full == (size == (1010, 540))

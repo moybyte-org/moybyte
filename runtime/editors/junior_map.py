@@ -25,7 +25,6 @@ scene, each one undo step of that core's own history. The page keeps one
 MapEditor and a SceneEditor a level; Junior's Undo walks them in the order
 the edits were made (`Junior.undo`)."""
 
-import ui_draw as _ui
 from editors_paint_map import MapEditor
 from editors_scene import SceneEditor
 from ticks import _ticks_ms, _ticks_diff
@@ -447,11 +446,12 @@ class JuniorMap:
         j._rows.append([(page, ("grid",))])
         # the stamps, their words under them with Aa on
         tray = []
-        sw = (STAMP * len(STAMPS) + STAMP_GAP * (len(STAMPS) - 1) + 2 * TRAY_PAD) * u
+        n = len(STAMPS)
+        S = min(STAMP * u, (w - (2 * TRAY_PAD + (n - 1) * STAMP_GAP) * u) // n)
+        sw = n * S + (2 * TRAY_PAD + (n - 1) * STAMP_GAP) * u
         cv.rrect(x, ty, sw, y + h - ty, 14 * u, th["surface"], th["border"], 2 * u)
         for k, (key, kind, what) in enumerate(STAMPS):
-            r = (x + (TRAY_PAD + k * (STAMP + STAMP_GAP)) * u, ty + TRAY_PAD * u,
-                 STAMP * u, STAMP * u)
+            r = (x + TRAY_PAD * u + k * (S + STAMP_GAP * u), ty + TRAY_PAD * u, S, S)
             on = key == self.stamp
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
@@ -461,12 +461,12 @@ class JuniorMap:
         j._rows.append(tray)
 
     def face(self, cv, th, key, r, ink, u):
-        """Stamp `key`'s picture in `r`: its sprite, or the eraser's glyph."""
+        """Stamp `key`'s picture in `r`: its sprite, or the eraser's."""
         for k, kind, what in STAMPS:
             if k != key:
                 continue
             if kind == "erase":
-                _ui.glyph(cv, "eraser", r, ink, max(1, r[2] // (24 * u)) * u)
+                self.j.icon(cv, "eraser", r, ink, max(1, r[2] // (24 * u)) * u)
                 return
             t = what if kind == "tile" else self.actor_tile(what)
             sh = self._project().sheet
@@ -509,7 +509,7 @@ class JuniorMap:
         with Moy at its start and the flag at its end, under a +."""
         x, y, w, h = r
         self.j._dashed(cv, r, th["border"], u)
-        _ui.glyph(cv, "plus", (x, y + 6 * u, w, 28 * u), th["ink_dim"], 2 * u)
+        self.j.small(cv, "plus", (x, y + 6 * u, w, 28 * u), th["ink_dim"])
         gy = y + h - 26 * u
         cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else _SKY)
         if sh is None:
@@ -551,8 +551,8 @@ class JuniorMap:
                 g = 4 * u
                 cv.rrect(x + fx * cell - g, y + fy * cell - g, cell + 2 * g, cell + 2 * g,
                          8 * u, None, th["value"], 2 * u)
-                _ui.glyph(cv, "star", (x + (fx + 1) * cell, y + fy * cell - 20 * u, 20 * u,
-                                       20 * u), th["value"], 1)
+                self.j.small(cv, "star", (x + (fx + 1) * cell, y + fy * cell - 20 * u, 20 * u,
+                                          20 * u), th["value"], 1)
             self.ws.request_frame()
 
 

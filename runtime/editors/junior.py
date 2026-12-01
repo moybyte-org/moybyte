@@ -21,9 +21,15 @@ JUNIOR), drawn and driven here instead of through panes:
   their stamps (runtime/editors/junior_map.py); Music, the song as chords
   (runtime/editors/junior_music.py); or Peek code, the code read only;
 - the live game at 320x240 in the desk's Run slot (`EditorDesk._game`,
-  docked by `_dock`), the keys' pill under it and Play;
+  docked by `_dock`), the keys' pill under it and Play; where the content
+  rect has no room for the game beside the narrowest work area (a desk
+  window), Play alone in its column, the game held;
 - Moy in the corner with a hint in pictures, or after a key or pad press
   the focus ring and the hint strip.
+
+Every frame lays out from the content rect (`draw`); the window stops at
+`minimum()`. The pictures are Junior's own masks (`iconsets.junior`), the
+theme's icons for the small marks (`small`).
 
 The program edited is the Blocks tab's (`block_ui.blocks_ed`), so its undo
 steps, its save and its compile are the Blocks tab's own; an edit saves at
@@ -41,15 +47,27 @@ program's variable, its scenes and the cart API's `cfg`."""
 
 import ui_draw as _ui
 import ui_font as _ui_font
+import iconsets as _icons
 import block_pictures as _pictures
 import junior_rules as R
 from ticks import _ticks_ms, _ticks_diff
 
-# The design's measures, in desk units (README "Editor Junior"): the rail,
-# its tabs and Undo and Redo; a tile and a strip; the game's frame.
-RAIL_W, TAB, TAB_PITCH, TAB_TOP = 112, 88, 100, 14
+# The design's measures, in desk units (README "Editor Junior"): the rail's
+# tabs (a tab its pitch less 12, as big as the height holds between TAB_MIN
+# and 88) and Undo and Redo; a tile and a strip; the game's frame.
+# Junior draws at one unit, whatever the desk's chrome size: its tiles are
+# already a child's finger wide, and its pictures are masks of one size
+# (iconsets.JUNIOR_PX).
+UNIT = 1
+TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
 TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
+# The narrowest work area a page lays out in (Music's four chords and its
+# Hear tile); the game's column beside it, and the Play column that stands
+# for it where the content rect has no room for the game.
+WORK_MIN = 528
+GAME_COL_H = 400
+PLAY_COL = 88
 CELL, CELL_GAP, PER_ROW = 64, 10, 7
 NUM_CELL, NUM_GAP = 64, 8
 GAME_W, GAME_H = 320, 240
@@ -75,12 +93,27 @@ _TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (6
 _TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
              R.WORLD: (20, 3)}
 
+# An action's picture (iconsets.JUNIOR).
+_ACT_PIC = {"walk": "walk", "jump": "jump", "sfx": "volume", "music": "music", "hide": "hide",
+            "show": "show", "gone": "gone", "score": "score", "next": "next", "again": "retry"}
+
 # A trigger's word.
 _DIR_WORD = {"left": "left", "right": "right", "up": "up", "down": "down", "a": "A", "b": "B"}
-_ARROW = {"left": "arr_l", "right": "arr_r", "up": "arr_u", "down": "arr_d"}
+_ARROW = {"left": "arrow_left", "right": "arrow_right", "up": "arrow_up", "down": "arrow_down"}
+# The glyph a theme's icon stands in for where its set has none.
+_GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
+          "arrow_down": "arr_d", "pencil": "edit", "bucket": "fill"}
 
 # The hint strip after a key or pad press.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
+
+
+def minimum():
+    """The least content rect (w, h) Junior lays out in: the rail at its
+    smallest tabs, the narrowest work area and the Play column across; the
+    rail's four smallest tabs over Undo and Redo down."""
+    return ((TAB_MIN + 24 + 16 + WORK_MIN + 12 + PLAY_COL + 16) * UNIT,
+            (TAB_TOP + 4 * (TAB_MIN + 12) + 2 * HIST_PITCH) * UNIT)
 
 
 def trigger_word(key):
@@ -643,16 +676,19 @@ class Junior:
 
     # -- drawing -------------------------------------------------------------------
 
-    def draw(self, cv, th, lay, u, dt):
-        """The frame in the content rect: the ground, the rail, the work
-        area, the game's frame and what is under it, Moy or the hints, the
-        open picker, the focus ring and a held tile's word."""
+    def draw(self, cv, th, lay, dt):
+        """The frame in the content rect at Junior's one unit: the ground,
+        the rail, the work area, the game's column (the game's frame and
+        what is under it, Moy or the hints) or, where the rect has no room
+        for it, the Play column, the open picker, the focus ring and a held
+        tile's word."""
         self._targets = []
         rows = self._rows = []
         ws = self.ws
         if not self._run_owed and not ws.editor_app.playing():
             self._run_owed = True
             ws.defer(self._run)
+        u = UNIT
         x0, y0 = lay.cx, lay.cy
         W, H = lay.cw, lay.ch
         self.th, self.cv, self.u = th, cv, u
@@ -664,35 +700,46 @@ class Junior:
                 m.rec_close()
             m.tick()
         cv.rect(x0, y0, W, H, th["panel"])
-        # the rail
-        rw = RAIL_W * u
+        # the rail: its tabs as big as the height holds, Undo and Redo at its foot
+        pitch = max(TAB_MIN + 12, min(TAB_PITCH, (H // u - TAB_TOP - 2 * HIST_PITCH) // 4))
+        tab = (pitch - 12) * u
+        rw = tab + 24 * u
         cv.rect(x0, y0, rw, H, th["surface"])
         cv.rect(x0 + rw, y0, u, H, th["border"])
         rail = []
         for n, (key, glyph, _w) in enumerate(TABS):
-            r = (x0 + 12 * u, y0 + (TAB_TOP + n * TAB_PITCH) * u, TAB * u, TAB * u)
+            r = (x0 + 12 * u, y0 + (TAB_TOP + n * pitch) * u, tab, tab)
             on = key == self.tab
             cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
-            _ui.glyph(cv, glyph, r, th["selection_ink"] if on else th["ink"], 4 * u)
+            self.pic(cv, glyph, r, th["selection_ink"] if on else th["ink"])
             self._target(r, ("tab", key), rail)
         can_u, can_r = self.ws.history.can_both()
         can_u = can_u or any(e[0] != "rules" for e in self._done)
         can_r = can_r or any(e[0] != "rules" for e in self._undone)
         for n, (glyph, live, redo) in enumerate((("undo", can_u, False), ("redo", can_r, True))):
-            r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, TAB * u, HIST_H * u)
+            r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, tab, HIST_H * u)
             cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
-            _ui.glyph(cv, glyph, r, th["ink"] if live else th["ink_dim"], 4 * u)
+            self.pic(cv, glyph, r, th["ink"] if live else th["ink_dim"])
             if live:
                 self._target(r, ("undo", redo), rail)
         rows.append(rail)
-        # the game, right; the work area between
-        gx = x0 + W - (16 + GAME_W) * u
-        gy = y0 + 18 * u
-        wx = x0 + (RAIL_W + 16) * u
-        ww = gx - 12 * u - wx
+        # the game's column right where the rect holds it beside the
+        # narrowest work area, else the Play column; the work area between
+        wx = x0 + rw + 16 * u
+        full = (x0 + W - wx >= (WORK_MIN + 12 + GAME_W + 16) * u
+                and H >= GAME_COL_H * u)
+        self.full = full
+        if full:
+            cx = x0 + W - (16 + GAME_W) * u
+        else:
+            cx = x0 + W - (16 + PLAY_COL) * u
+        ww = cx - 12 * u - wx
         wy, wh = y0 + 12 * u, H - 24 * u
-        self._game(cv, th, gx, gy, u)
+        if full:
+            self._game(cv, th, cx, y0 + 18 * u, u)
+        else:
+            self._play_tile(cv, th, cx, y0 + 18 * u, u)
         if self.peeking:
             self._peek(cv, th, wx, wy, ww, wh, u)
         elif self.tab == "map":
@@ -704,13 +751,15 @@ class Junior:
         else:
             self._rules(cv, th, wx, wy, ww, wh, u)
         # the game's row of stops: the game, Play (README's focus order, 4)
-        rows.append([((gx, gy, GAME_W * u, GAME_H * u), ("game",)),
-                     (self._play_r, ("play",))])
-        if self.keys:
-            _ui.hints(cv, th, (gx - 8 * u, y0 + H - 130 * u, (GAME_W + 24) * u, 24 * u),
-                      _PAD_HINTS, True)
+        if full:
+            rows.append([(self._game_r, ("game",)), (self._play_r, ("play",))])
         else:
-            self._moy(cv, th, x0 + W, y0 + H, u)
+            rows.append([(self._play_r, ("play",))])
+        if self.keys and full:
+            _ui.hints(cv, th, (cx - 8 * u, y0 + H - 130 * u, (GAME_W + 24) * u, 24 * u),
+                      _PAD_HINTS, True)
+        elif not self.keys:
+            self._moy(cv, th, x0 + W, y0 + H, self._play_r[1] + self._play_r[3], full, u)
         if self.pick is not None:
             self._picker(cv, th, wx, wy, ww, wh, u)
         if self.keys:
@@ -752,7 +801,8 @@ class Junior:
         # the Run slot centres the game at the largest whole scale inside its
         # 4-unit pad: 320x240 for a 160x120 cart, as for a 320x240 one
         self.desk._game(cv, th, (gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u), u)
-        self._target((gx, gy, GAME_W * u, GAME_H * u), ("game",))
+        g = self._game_r = (gx, gy, GAME_W * u, GAME_H * u)
+        self._target(g, ("game",))
         # the pill: where the keys are, or that an edit restarted the level
         px, py = gx - 4 * u, gy + (GAME_H + 10) * u
         pw, ph = (GAME_W + 8) * u, 34 * u
@@ -761,24 +811,30 @@ class Junior:
                  play if keys else th["border"], 2 * u)
         ink = play if keys else th["ink_dim"]
         if fresh:
-            _ui.glyph(cv, "rotate", (px + 10 * u, py + 5 * u, 24 * u, 24 * u), th["value"], 2 * u)
+            self.small(cv, "rotate", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), th["value"])
             _ui.label(cv, (px + 42 * u, py, pw - 52 * u, ph), "the level starts again",
                       th["value"])
             self.ws.request_frame()
         elif keys:
-            _ui.glyph(cv, "run", (px + 10 * u, py + 5 * u, 24 * u, 24 * u), ink, 2 * u)
-            _ui.glyph(cv, "key", (px + 36 * u, py + 5 * u, 24 * u, 24 * u), ink, 2 * u)
+            self.small(cv, "run", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), ink)
+            self.small(cv, "key", (px + 34 * u, py + 5 * u, 24 * u, 24 * u), ink)
             _ui.label(cv, (px + 66 * u, py, pw - 76 * u, ph), "game has the keys", ink)
         else:
-            self._hand(cv, px + 14 * u, py + 5 * u, 3 * u, ink)
+            self.small(cv, "game", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), ink)
             _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it", ink)
-        # Play: full screen from this level
-        r = self._play_r = (px, py + 44 * u, pw, 70 * u)
-        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, play)
-        _ui.glyph(cv, "run", (r[0] + 70 * u, r[1], 70 * u, r[3]), th["panel"], 4 * u)
-        _ui.glyph(cv, "resize", (r[0] + 150 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
-        _ui.glyph(cv, "map", (r[0] + 196 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
-        self._dots(cv, self.level + 1, r[0] + 236 * u, r[1] + r[3] // 2, 56 * u, th["panel"], u)
+        self._play_face(cv, th, (px, py + 44 * u, pw, 70 * u), u)
+
+    def _play_tile(self, cv, th, x, y, u):
+        """Play alone, where the content rect has no room for the game."""
+        self._game_r = None
+        self._play_face(cv, th, (x, y - 4 * u, PLAY_COL * u, PLAY_COL * u), u)
+
+    def _play_face(self, cv, th, r, u):
+        """Play, the game full screen from this level: the play ink, the
+        play sign in the full-screen corners."""
+        self._play_r = r
+        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, th.get("play", th["value"]))
+        self.pic(cv, "play_full", r, th["panel"])
         self._target(r, ("play",))
 
     # -- the rules ---------------------------------------------------------------------
@@ -805,16 +861,16 @@ class Junior:
                      th["value"] if on else th["border"], 2 * u)
             ink = th["selection_ink"] if on else th["ink"]
             if tag is None:
-                _ui.glyph(cv, "map", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink, 2 * u)
+                self.small(cv, "map", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
             else:
                 self._sprite(cv, tag, tx + 12 * u, y + 6 * u, 4 * u)
             if on:
-                _ui.glyph(cv, "blocks", (tx + 48 * u, y + 10 * u, 24 * u, 24 * u), ink, 2 * u)
+                self.small(cv, "blocks", (tx + 48 * u, y + 10 * u, 24 * u, 24 * u), ink)
                 if self.words:
                     word = "The level's rules" if tag is None else tag[:1].upper() + tag[1:] + "'s rules"
                     _ui.label(cv, (tx + 78 * u, y, tw - 86 * u, WHO_H * u), word, ink)
                 else:
-                    _ui.glyph(cv, "arr_r", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink, 2 * u)
+                    self.small(cv, "arrow_right", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink)
                     f, e = self.tint(R.WHEN)
                     cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, 5 * u, f, e, u)
             self._target(r, ("page", key), who)
@@ -841,10 +897,10 @@ class Junior:
         # "+ rule"
         r = (x, sy, w, 40 * u)
         self._dashed(cv, r, th["border"], u)
-        _ui.glyph(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"], 2 * u)
+        self.small(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         f, e = self.tint(R.WHEN)
         cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, 5 * u, f, e, u)
-        _ui.glyph(cv, "arr_r", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"], 2 * u)
+        self.small(cv, "arrow_right", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         if self.words:
             _ui.label(cv, (x + 100 * u, sy, 200 * u, 40 * u), "a new rule", th["ink_dim"])
         self._target(r, ("rule", -1, -1), [])
@@ -871,7 +927,7 @@ class Junior:
         self._when(cv, th, s.when, (tx, ty, T, T), u)
         self._target((tx, ty, T, T), ("tile", i, -1), row)
         tx += T + 6 * u
-        _ui.glyph(cv, "arr_r", (tx, ty, 26 * u, T), th["ink_dim"], 2 * u)
+        self.small(cv, "arrow_right", (tx, ty, 26 * u, T), th["ink_dim"])
         tx += 32 * u
         right = x + w - 12 * u - T
         for j, b in enumerate(s.acts):
@@ -896,7 +952,7 @@ class Junior:
         if on:
             cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u,
                      th["selection"])
-        _ui.glyph(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"], 2 * u)
+        self.small(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"])
         self._target(r, ("add", i, -1), row)
         self._rows.append(row)
 
@@ -917,12 +973,12 @@ class Junior:
         x, y, w, h = r
         kind, _c, arg = key.partition(":")
         if key == "start":
-            _ui.glyph(cv, "run", r, e, 4 * u)
+            self.pic(cv, "run", r, e)
         elif key == "held:lr":
-            _ui.glyph(cv, "arr_l", (x + 4 * u, y, w // 2 - 4 * u, h - 8 * u), e, 2 * u)
-            _ui.glyph(cv, "arr_r", (x + w // 2, y, w // 2 - 4 * u, h - 8 * u), e, 2 * u)
+            self.small(cv, "arrow_left", (x + 4 * u, y, w // 2 - 4 * u, h - 8 * u), e)
+            self.small(cv, "arrow_right", (x + w // 2, y, w // 2 - 4 * u, h - 8 * u), e)
         elif arg in _ARROW:
-            _ui.glyph(cv, _ARROW[arg], (x, y, w, h - 8 * u), e, 3 * u)
+            self.pic(cv, _ARROW[arg], (x, y, w, h - 14 * u), e)
         elif kind == "touch":
             self._sprite(cv, self.page, x + w // 2 - 25 * u, y + h // 2 - 12 * u, 3 * u)
             self._sprite(cv, arg, x + w // 2 + u, y + h // 2 - 12 * u, 3 * u)
@@ -936,15 +992,12 @@ class Junior:
             self._word(cv, th, r, trigger_word(key), u)
 
     def _act(self, cv, th, a, b, r, u, words=True):
-        """An action's tile: its block's picture in its kind's tint, a
+        """An action's tile: its picture in its kind's tint, a
         number as its count of dots."""
-        kind, pic, _w, _own = R.ACTIONS[a]
-        e = self._tile(cv, th, kind, r, u)
+        e = self._tile(cv, th, R.ACTIONS[a][0], r, u)
         x, y, w, h = r
         n = R.number_of(b) if b is not None else None
-        ph = h - (14 * u if n is not None else 0)
-        s = 3 * u
-        _pictures.draw(cv, pic, x + (w - 16 * s) // 2, y + (ph - 16 * s) // 2 + u, e, s)
+        self.pic(cv, _ACT_PIC[a], (x, y, w, h - (10 * u if n is not None else 0)), e)
         if n is not None:
             self._dots(cv, n, x, y + h - 12 * u, w, e, u)
         if words:
@@ -984,16 +1037,29 @@ class Junior:
     def bin_tile(self, cv, th, r, u, row):
         """A picker's bin, a focus stop of `row`."""
         cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
-        _bin(cv, r, th["danger"], u)
+        self.pic(cv, "trash", r, th["danger"])
         self._target(r, ("bin",), row)
 
+    def pic(self, cv, name, r, ink):
+        """Picture `name` centred in `r`: Junior's own at its one size
+        (iconsets.JUNIOR), else the theme's icon of that name."""
+        d = _icons.JUNIOR_PX
+        if not _icons.junior(cv, name, r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2, ink):
+            self.small(cv, name, r, ink)
+
+    def small(self, cv, kind, r, ink, scale=2):
+        """Icon `kind` of the theme's set centred in `r` at the largest size
+        `r` holds; its glyph at `scale` where the set has none."""
+        if not self.ws.draw_icon(kind, r, ink, cv):
+            _ui.glyph(cv, _GLYPH.get(kind, kind), r, ink, scale * self.u)
+
     def icon(self, cv, kind, r, ink, scale):
-        """Picture `kind` centred in `r`: the glyph at `scale` where the
-        glyphs have it, else the theme's icon set's at its own size."""
-        if _ui.glyph_id(kind) >= 0:
-            _ui.glyph(cv, kind, r, ink, scale)
+        """Picture `kind` centred in `r`: Junior's own where `r` holds it,
+        else the theme's icon (its glyph at `scale` where the set has none)."""
+        if kind in _icons.JUNIOR_AT and min(r[2], r[3]) >= _icons.JUNIOR_PX:
+            self.pic(cv, kind, r, ink)
         else:
-            self.ws.draw_icon(kind, r, ink, cv)
+            self.small(cv, kind, r, ink, scale // self.u)
 
     def switch(self, cv, th, x, y, on, u):
         """A switch at (x, y) that shows on (the play ink, its knob right) or off."""
@@ -1005,7 +1071,7 @@ class Junior:
         (the actors wearing it), the star, the drum or the sprout."""
         x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2
         if name == "star":
-            _ui.glyph(cv, "star", r, 10, max(1, s // 2))
+            self.icon(cv, "star", r, 10, max(1, s // 2))
         elif name == "sprout":
             self._sprout(cv, r, s)
         elif name == "drum":
@@ -1030,41 +1096,44 @@ class Junior:
             cv.rect(x, y + 4 * u + k, 2 * u, 6 * u, ink)
             cv.rect(x + w - 2 * u, y + 4 * u + k, 2 * u, 6 * u, ink)
 
-    def _hand(self, cv, x, y, s, ink):
-        """Moy's hand: a finger that taps, 8x8 pixel art at scale `s`."""
-        for j, line in enumerate(_HAND):
-            for i in range(8):
-                if line >> (7 - i) & 1:
-                    cv.rect(x + i * s, y + j * s, s, s, ink)
-
-    def _moy(self, cv, th, right, bottom, u):
-        """Moy in the corner, its bubble's hint in pictures: a tile and the
-        hand that taps it."""
+    def _moy(self, cv, th, right, bottom, top, full, u):
+        """Moy in the corner, below `top`: the cart's own Moy (the sprite
+        its Paint page paints and its game plays), else the console's; in
+        the game's column its bubble beside it, whose hint is pictures: a
+        tile and the hand that taps it."""
         mx, my = right - 84 * u, bottom - 84 * u
-        try:
-            import iconsets
-            img = iconsets.pixel_image("moy", None)
-        except ImportError:
-            img = None
-        if img is not None:
-            cv.spr(img, mx, my, 4 * u)
+        if my < top + 8 * u:
+            return
+        self._scene()
+        t = self._tiles.get("moy")
+        sh = self.ws.sheet
+        if t is not None and sh is not None:
+            ox, oy = sh.tile_origin(t)
+            cv.sspr(sh, ox, oy, 8, 8, mx, my, 64 * u, 64 * u, 0)
+        else:
+            img = _icons.pixel_image("moy", None)
+            if img is not None:
+                cv.spr(img, mx, my, 4 * u)
         bx, by = mx - 124 * u, my - 30 * u
+        if not full or by < top + 8 * u:
+            return
         bw, bh = 112 * u, 64 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
-        r = (bx + 12 * u, by + 14 * u, 38 * u, 38 * u)
+        r = (bx + 6 * u, by + 8 * u, 48 * u, 48 * u)
         if self.pick is not None and self.pick["kind"] == "snd":
-            self.icon(cv, "mic" if self.musicview().recorder else "volume", r, th["ink"], 3 * u)
+            self.pic(cv, "mic" if self.musicview().recorder else "volume", r, th["ink"])
         elif self.tab == "map":
             self.mapview().face(cv, th, self.mapview().stamp, r, th["ink"], u)
         elif self.tab == "paint":
-            _ui.glyph(cv, self.paintview().glyph(), r, th["ink"], 3 * u)
+            self.pic(cv, self.paintview().glyph(), r, th["ink"])
         elif self.tab == "music":
-            _ui.glyph(cv, "music", r, th["ink"], 3 * u)
+            self.pic(cv, "music", r, th["ink"])
         else:
             f, e = self.tint(R.WHEN)
-            cv.rrect(r[0] + 4 * u, r[1] + 4 * u, 30 * u, 30 * u, 6 * u, f, e, 2 * u)
-            _ui.glyph(cv, "plus", (r[0] + 4 * u, r[1] + 4 * u, 30 * u, 30 * u), e, 2 * u)
-        self._hand(cv, bx + 62 * u, by + 14 * u, 4 * u, th["value"])
+            t = (r[0] + 7 * u, r[1] + 7 * u, 34 * u, 34 * u)
+            cv.rrect(t[0], t[1], t[2], t[3], 8 * u, f, e, 2 * u)
+            self.small(cv, "plus", t, e)
+        self.pic(cv, "hand", (bx + 58 * u, by + 12 * u, 48 * u, 48 * u), th["value"])
 
     def _held(self, cv, th, u):
         """A held tile's word in a bubble under it."""
@@ -1146,35 +1215,37 @@ class Junior:
             if cur == "start" and "start" not in keys:
                 keys = keys + ["start"]
         n = len(keys) + (0 if p["kind"] == "rule" else 1)
-        nrows = (n + PER_ROW - 1) // PER_ROW
         C = CELL * u
         G = CELL_GAP * u
+        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
+        nrows = (n + per - 1) // per
         ph = nrows * (C + G) - G + 24 * u
         px, py, pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
         row = []
         for k, key in enumerate(keys):
-            col, rr = k % PER_ROW, k // PER_ROW
+            col, rr = k % per, k // per
             r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
             if trig:
                 self._when(cv, th, key, r, u, words=False)
             else:
                 self._act(cv, th, key, None, r, u, words=False)
             self._target(r, ("pick", key), row)
-            if col == PER_ROW - 1:
+            if col == per - 1:
                 rows.append(row)
                 row = []
         if p["kind"] != "rule":
-            r = (px + 12 * u + (PER_ROW - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
+            r = (px + 12 * u + (per - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
             self.bin_tile(cv, th, r, u, row)
         if row:
             rows.append(row)
 
     def _numbers(self, cv, th, x, y, w, h, nx, u):
         """The number picker: the number big, a cell a value in two rows of
-        five, each 64 px, its count of dots; the bin."""
+        five, each up to 64 px as the width holds, its count of dots; the
+        bin."""
         p = self.pick
-        C = NUM_CELL * u
         G = NUM_GAP * u
+        C = min(NUM_CELL * u, (w - 124 * u - 5 * G) // 6)
         ph = 2 * (C + G) - G + 32 * u
         px, py, pw, _ = self._panel(cv, th, x, y, w, ph, nx, u)
         nb = (px + 16 * u, py + 16 * u, 80 * u, ph - 32 * u)
@@ -1215,10 +1286,10 @@ class Junior:
         i = min(self.picked, len(ss) - 1)
         r = (x, y, w, 44 * u)
         cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["border"], u)
-        _ui.glyph(cv, "lock", (x + 12 * u, y + 10 * u, 24 * u, 24 * u), th["ink_dim"], 2 * u)
+        self.small(cv, "lock", (x + 12 * u, y + 10 * u, 24 * u, 24 * u), th["ink_dim"])
         _ui.label(cv, (x + 44 * u, y, w - 100 * u, 44 * u), "The cart's code, read only", th["ink"])
         cr = (x + w - 44 * u, y + 8 * u, 30 * u, 28 * u)
-        _ui.glyph(cv, "close", cr, th["ink"], 2 * u)
+        self.small(cv, "close", cr, th["ink"])
         head = [(cr, ("close_peek",))]
         self._target(cr, ("close_peek",))
         self._rows.append(head)
@@ -1233,7 +1304,7 @@ class Junior:
                 self._grey(cv, th, s.stmt, (tx, ty, T, T), u)
             else:
                 self._when(cv, th, s.when, (tx, ty, T, T), u, words=False)
-                _ui.glyph(cv, "arr_r", (tx + T + 6 * u, ty, 26 * u, T), th["ink_dim"], 2 * u)
+                self.small(cv, "arrow_right", (tx + T + 6 * u, ty, 26 * u, T), th["ink_dim"])
                 tx += T + 38 * u
                 for b in s.acts:
                     a = R.action_of(prog, b)
@@ -1286,24 +1357,9 @@ class Junior:
                     cv.rect(x + i * s, y + j * s, s, s, ink)
 
 
-def _bin(cv, r, ink, u):
-    """The bin's picture: a lid with its handle over a can of three slats."""
-    x, y, w, h = r
-    s = 3 * u
-    cx, cy = x + w // 2, y + h // 2
-    cv.rect(cx - s, cy - 6 * s, 2 * s, s, ink)
-    cv.rect(cx - 4 * s, cy - 5 * s, 8 * s, s, ink)
-    cv.rect(cx - 3 * s, cy - 3 * s, s, 8 * s, ink)
-    cv.rect(cx - s // 2, cy - 3 * s, s, 8 * s, ink)
-    cv.rect(cx + 2 * s, cy - 3 * s, s, 8 * s, ink)
-    cv.rect(cx - 3 * s, cy + 4 * s, 6 * s, s, ink)
-
-
-# Moy's hand (a finger that taps) and the grow tile's sprout, 8x8 a byte a row,
-# the sprout's with each row's ink.
-_HAND = (0x20, 0x20, 0x3C, 0x3E, 0xBF, 0xFF, 0x7E, 0x3C)
 # The drum's picture, 8x8: (ink, a byte a row) a layer.
 _DRUM = ((7, (0x3C, 0x42, 0xFF, 0, 0, 0, 0, 0)), (0, (0, 0x3C, 0, 0, 0, 0, 0, 0)),
          (8, (0, 0, 0, 0xAA, 0xAA, 0xAA, 0x54, 0)), (2, (0, 0, 0, 0x55, 0x55, 0x55, 0x2A, 0)))
+# The grow tile's sprout, 8x8 a byte a row, each row's ink.
 _SPROUT = ((0x00, 11), (0xC3, 11), (0xA5, 11), (0x5A, 11), (0x18, 11), (0x18, 11), (0x3C, 4),
            (0x7E, 4))
