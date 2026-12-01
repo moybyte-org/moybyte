@@ -620,6 +620,22 @@ def sign_in(z):
     ]
 
 
+def card_up(pattern, timeout=60000):
+    """The steps that wait for the console's card whose lines match the JS
+    regex `pattern` to be on the glass: open in the console's state, then a
+    frame drawn after that (`frames`). A key the console takes before the
+    card's first frame leaves the card with no focus, and the next Enter
+    answers No: the page's open runs between frames, so a key sent the
+    moment the state shows the card can be taken first."""
+    return [
+        {"js": "window.__cardAt = null, 1"},
+        {"waitFor": "window.__moyState().then(function (s) { "
+                    "if (!(s.card && %s.test(s.card.lines.join(' ')))) return false; "
+                    "if (window.__cardAt == null) window.__cardAt = s.frames; "
+                    "return s.frames > window.__cardAt; })" % pattern, "timeout": timeout},
+    ]
+
+
 def _needs_password(z):
     if not z.password:
         pytest.skip("%s has a password and MOYBYTE_%s_PASSWORD is not set"
@@ -1129,8 +1145,7 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
                     "s.svc.board.indexOf('moymesh') >= 0); })", "timeout": 120000},
         {"js": "WORKER.postMessage({t: 'open', cart: 'moymesh.moy'}), 1"},
         # its first run on the page asks (the card names the radio): Open
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
+    ] + card_up("/LoRa/") + [
         {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return s.cart == 'Moy Mesh'; })",
@@ -2654,9 +2669,9 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
     holds while its socket is open (`gpio.live`). The device channel
     call's round trip is the page's echo's (the same socket and task). This
     is the page's own service, on a board that runs none for the app: the
-    release's Moy Mesh asks `autostart`, which has the board run it (the
-    window test above), so its copy here asks no `autostart` and the board
-    starts again without it."""
+    copy Get Carts installed is the release's, which asks no `autostart`
+    (the window test's bench copy adds it), and a copy that asks it loses
+    it here and the board starts again without it."""
     if not _lora(zero):
         pytest.skip("%s has no LoRa radio (no `lora` row)" % zero.name)
     _needs_password(zero)
@@ -2677,8 +2692,7 @@ def test_moy_mesh_holds_the_board_s_radio_from_the_page(zero, mirror, tmp_path):
         {"js": "WORKER.postMessage({t: 'open', cart: %s}), 1" % json.dumps(MESH)},
         # its first run asks: the card names the radio, No focused; Open
         # records the consent and runs it
-        {"waitFor": "window.__moyState().then(function (s) { return !!(s.card && "
-                    "/LoRa/.test(s.card.lines.join(' '))); })", "timeout": 60000},
+    ] + card_up("/LoRa/") + [
         {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, {"wait": 300},
         {"key": "Enter"},
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.devs && "
