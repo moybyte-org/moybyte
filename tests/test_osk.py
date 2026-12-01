@@ -9,7 +9,7 @@ import pytest
 from runtime import layout_base, ui_draw
 from runtime.console_osk import (ABC, K_BACK, K_CARET, K_CHAR, K_ENTER, K_HIDE, K_PAGE,
                                  K_SHIFT, K_SHOW, NUM, SYM)
-from ws_helpers import build_desktop_ws, build_ws, make_drv
+from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart, quiesce
 
 DT = 1 / 30
 TOUCH = (("touch", "touch"), ("ble", "keys"))
@@ -385,3 +385,59 @@ def test_the_desk_s_caret_strip_moves_the_caret(tmp_path):
     assert _name(ws) == "yabxcz"
     hand, _drv = _name_field(tmp_path / "hand")
     assert hand.osk.top == 0 and not any(k[4] == K_CARET for k in hand.osk.keys)
+
+
+def _typing_game(tmp_path, desk):
+    """Letter Blitz, a text-mode cart, playing on a touch console: the
+    keyboard docks under it for the run."""
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0) if desk else build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ui_draw.input_kind("touch")
+    if desk:
+        ws.home.open_desk()
+        _frames(ws, drv)
+    open_cart(ws, "Letter Blitz")
+    for _ in range(6):
+        drv.frame(DT)
+    quiesce(ws)
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.osk.shown and ws.input.text_mode
+    return ws, drv
+
+
+@pytest.mark.parametrize("desk", [False, True], ids=["fullscreen", "desk"])
+def test_a_typing_game_s_frames_draw_no_key(tmp_path, monkeypatch, desk):
+    """Its keys are drawn once and stamped after: a game's frame repaints
+    what lies under them every frame, and forty keys drawn again on each
+    took a P4's Letter Blitz from 49 fps to 20 (2026-12-01)."""
+    ws, drv = _typing_game(tmp_path, desk)
+    drawn = [0]
+    button = ui_draw.button
+
+    def counted(*a, **kw):
+        drawn[0] += 1
+        return button(*a, **kw)
+
+    monkeypatch.setattr(ui_draw, "button", counted)
+    for _ in range(10):
+        drv.frame(DT)
+    assert drawn[0] == 0
+    _tap(ws, drv, K_CHAR, "q")
+    assert drawn[0] > 0                 # a key's press is drawn
+
+
+def test_a_typing_game_on_the_desk_keeps_its_quiet_frames(tmp_path):
+    """On the desk the game's window stands above the docked keyboard, so a
+    play frame repaints the game window alone (`WindowedWM.draw_stack`'s
+    quiet stack) and the keys stay in every buffer; a window that reaches
+    the keys takes the frames off the quiet stack."""
+    ws, drv = _typing_game(tmp_path, True)
+    wm = ws.wm
+    for _ in range(4):
+        drv.frame(DT)
+    assert wm.draw_stack() is wm._quiet_stack
+    game = wm.windows["desktop"]
+    game.h += 40
+    assert wm._keys_over_game() and not wm._still()

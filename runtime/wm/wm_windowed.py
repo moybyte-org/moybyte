@@ -2266,15 +2266,32 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
     def _still(self):
         """No input, overlay, gesture or cursor asks this frame to change
         anything but a running game and the popover (the riding pause menu
-        one, or a stopped run's riding card)."""
+        one, or a stopped run's riding card). The docked on-screen keyboard
+        asks nothing while it is still and no game window reaches it: its
+        pixels stay in every buffer (`Osk.still`)."""
         ws = self.ws
+        rides = 578 if self._pause_rides() else 66
+        if self.cache_sig & 16384 and ws.osk.still() and not self._keys_over_game():
+            rides |= 16384
         return (not ws.frame_state.dirty
-                and (self.cache_sig & ~(578 if self._pause_rides() else 66)) == 0
-                # FPS chip (bit 2), popover (64), the riding pause menu (512)
+                and (self.cache_sig & ~rides) == 0
+                # FPS chip (bit 2), popover (64), the riding pause menu (512),
+                # the still keyboard (16384)
                 and (ws.cart_error is None or self._pause_rides())
                 and self._drag is None and self._drag_armed is None
                 and self._resize is None
                 and not getattr(ws.pointer, "visible", False))
+
+    def _keys_over_game(self):
+        """Whether a shown game window reaches the docked on-screen
+        keyboard's rows, which a quiet frame's repaint of it would cover."""
+        top = self.ws.osk.rect[1]
+        order = self.z_order
+        for i in range(len(order)):
+            win = self.windows[order[i]]
+            if not win.minimized and win.kind == "desktop" and win.y + win.h > top:
+                return True
+        return False
 
     def _settled(self, still):
         """A still frame on the desk with nothing animating: what changes

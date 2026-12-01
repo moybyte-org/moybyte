@@ -41,11 +41,11 @@
     "web_console": [294, 8]
   },
   "cores3_320x240_fs1_osk": {
-    "osk_name": [84, 55],
-    "osk_notes_new": [51, 55],
-    "osk_numbers": [85, 56],
-    "osk_wifi": [68, 59],
-    "osk_wifi_shown": [68, 59]
+    "osk_name": [43, 11],
+    "osk_notes_new": [10, 11],
+    "osk_numbers": [43, 11],
+    "osk_wifi": [27, 15],
+    "osk_wifi_shown": [27, 15]
   },
   "guition_480x320_fs1_dark": {
     "about": [9, 6],
@@ -508,9 +508,9 @@
     "music_desk_menu": [32, 11]
   },
   "p4_1024x600_cs2_fs1_osk": {
-    "osk_desk_code": [40, 38],
-    "osk_desk_name": [71, 51],
-    "osk_desk_wifi": [59, 56]
+    "osk_desk_code": [0, 0],
+    "osk_desk_name": [31, 13],
+    "osk_desk_wifi": [19, 18]
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": [0, 0],

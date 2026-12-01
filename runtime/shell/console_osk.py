@@ -4,6 +4,7 @@
 #   Osk.handle_keys     a gamepad's buttons on its keys
 #   Osk.handle_pointer  a finger on its keys
 #   Osk.draw            the overlay layer's draw (ws.osk_layer): over every surface
+#   Osk._face_for       its keys' pixels, painted only when what they show changed
 """The on-screen keyboard (#58): every text field works by touch alone, and
 by a gamepad on a handheld.
 
@@ -150,6 +151,10 @@ class Osk:
         self._held = None           # (kind, label) of the key held in the source, None
         self._owe_up = False        # ...lifted before a merge saw it: it comes up a frame on
         self._owe_focus = False     # the field's page shows its focus once laid out above it
+        self._face = None           # the keyboard's pixels, drawn once a change (`_face_for`)
+        self._fsig = [None, None, None, None, None, None, None, None]  # ...what they show
+        self._face_off = False      # a canvas whose layers hold no pixels: drawn each frame
+        self._ring = [None, None]   # the pad's key and its rect, as the ring last drew
 
     # -- when it shows -----------------------------------------------------
 
@@ -240,6 +245,7 @@ class Osk:
     def _hide(self):
         ws = self.ws
         self.shown = False
+        self._release_face()
         _ui_draw.keys_docked(False)
         self._reveal(False)
         self._let_go()
@@ -578,6 +584,15 @@ class Osk:
 
     # -- drawing -------------------------------------------------------------
 
+    def still(self):
+        """Whether its pixels on the glass hold as they are with no frame of
+        its own: shown, and nothing it does waits on its next draw (a caret
+        key's owed release, the field's focus shown above it). Every change
+        to what it shows marks the console dirty, so a desk frame that
+        repaints a game window alone leaves it where every buffer holds it
+        (`WindowedWM.draw_stack`)."""
+        return self.shown and not self._owe_up and not self._owe_focus
+
     def draw(self, dt):
         if not self.shown:
             return
@@ -599,15 +614,80 @@ class Osk:
             if ctx is not None:
                 _ui_draw.app_show_focus(ctx)
                 ws.request_frame()
+        face = self._face_for(cv)
+        if face is None:
+            self._paint(cv, 0, 0)
+        else:
+            cv.blit_strip(face, self.rect[0], self.rect[1])
+        if _ui_draw.input_kind() == "pad" and self.focus < len(self.keys):
+            # the pad's key: a cursor's ring, as a grid's, beside the
+            # field's own focus mark (no second focus mark on the screen);
+            # it reaches past the keyboard's top, so never in its face
+            k = self.keys[self.focus]
+            ring = self._ring
+            if ring[0] is not k:
+                ring[0] = k
+                ring[1] = k[:4]
+            _ui_draw.focus(cv, ws.theme_colors, ring[1], "cell", r=k[3] // 3, ring=True)
+
+    def _face_for(self, cv):
+        """The keyboard's pixels as it shows now, in a layer of `cv`'s
+        painted only when what it shows changed: what lies under it (a
+        game's frame, a page) repaints every frame, and its forty keys
+        drawn again on each cost a game's frame rate. None where the canvas
+        makes no layer that holds pixels."""
+        if self._face_off:
+            return None
+        s = self._fsig
+        gen = self.ws.look.look_gen
+        face = self._face
+        if (face is not None and s[0] is self._built and s[1] is cv
+                and s[2] == self.shift and s[3] == self.show_secret
+                and s[4] == self.down and s[5] == self.over
+                and s[6] == gen and s[7] == self.page):
+            return face
+        x, y, w, h = self.rect
+        if face is None or face.w != w or face.h != h or s[1] is not cv:
+            self._release_face()
+            try:
+                face = cv.new_layer(w, h)
+            except Exception:  # noqa: BLE001 -- a recording canvas: draw the keys
+                self._face_off = True
+                return None
+            self._face = face
+        s[0] = self._built
+        s[1] = cv
+        s[2] = self.shift
+        s[3] = self.show_secret
+        s[4] = self.down
+        s[5] = self.over
+        s[6] = gen
+        s[7] = self.page
+        self._paint(face, x, y)
+        return face
+
+    def _release_face(self):
+        face = self._face
+        if face is not None:
+            self._face = None
+            self._fsig[0] = self._fsig[1] = None
+            face.release()
+
+    def _paint(self, cv, ox, oy):
+        """Its band and keys on `cv`, whose (0, 0) is the glass's
+        (`ox`, `oy`)."""
+        ws = self.ws
         th = ws.theme_colors
-        _ui_draw.frame_band(cv, th, self.rect, side=_ui_draw.BAND_TOP)
-        pad = _ui_draw.input_kind() == "pad"
+        x, y, w, h = self.rect
+        x -= ox
+        y -= oy
+        _ui_draw.frame_band(cv, th, (x, y, w, h), side=_ui_draw.BAND_TOP)
         for i, k in enumerate(self.keys):
-            x, y, w, h, kind, label, _r = k
+            kx, ky, kw, kh, kind, label, _r = k
             on = (kind == K_SHIFT and self.shift) or (kind == K_SHOW and self.show_secret)
             bkind = "tonal" if kind == K_ENTER else "normal"
             state = _ui_draw.PRESSED if i == self.down and self.over else None
-            rect = (x, y, w, h)
+            rect = (kx - ox, ky - oy, kw, kh)
             if kind == K_CHAR and self.shift and self.page == ABC:
                 label = label.upper()
             icon = _CARET_ICONS[label] if kind == K_CARET else _ICONS.get(kind)
@@ -617,13 +697,7 @@ class Osk:
                 ink = _ui_draw.button_label_ink(th, bkind, on, state)
                 if not ws.draw_icon(icon[1], rect, ink, cv):
                     _ui_draw.label(cv, rect, icon[0], ink, _ui_draw.ALIGN_CENTER)
-        if pad and self.focus < len(self.keys):
-            # the pad's key: a cursor's ring, as a grid's, beside the
-            # field's own focus mark (no second focus mark on the screen)
-            k = self.keys[self.focus]
-            _ui_draw.focus(cv, th, k[:4], "cell", r=k[3] // 3, ring=True)
         if self._built[4]:
-            x, y, w, h = self.rect
             s = self._built[4]
             _ui_draw.hints(cv, th, (x, y + h - s, w, s), _PAD_HINTS,
                            _lb.metric_class() == _lb.DESK, answer=False)
