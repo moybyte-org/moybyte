@@ -2319,6 +2319,13 @@ class Workstation:
         self.wm.pause_changed()
         self._press_taken = True
 
+    def keys_touch(self):
+        """The on-screen keyboard's face changed and nothing beyond it: the
+        WM draws its change alone where it can (`Osk.keys_frame`), else
+        the frame repaints. A pointer press this frame, or the finger held
+        on it, was the keyboard's."""
+        self._press_taken = True
+
     def widget_tap(self, widget):
         """A bar widget's tap (docs/theme_and_shell_2026-11.md §8.6): the system
         menu is the popup it is; another widget opens its component in a
@@ -3437,6 +3444,8 @@ class Workstation:
             return True               # the popover's rect, owed to a buffer
         if self.wm.debt_owed():
             return True               # a buffer behind the last change, paid while calm
+        if self.osk.owed:
+            return True               # the on-screen keyboard's face changed
         if self.animating(dt):
             return True
         if self.ptr_changed():

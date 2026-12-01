@@ -109,7 +109,7 @@ def test_a_physical_key_puts_it_away_for_the_session(tmp_path):
 def test_hide_holds_it_hidden_until_a_tap(tmp_path):
     ws, drv = _name_field(tmp_path)
     _tap(ws, drv, K_HIDE)
-    assert not ws.osk.shown and ws.osk.hidden and ws.input_policy.typing()
+    assert not ws.osk.shown and ws.osk.hidden and ws.input_policy.typing() and not ws.osk.owed
     assert ws.layout.cy + ws.layout.ch == ws.sys_canvas.h
     drv.click(ws.sys_canvas.w // 2, ws.sys_canvas.h - 4)
     _frames(ws, drv, 2)
@@ -498,3 +498,103 @@ def test_a_typing_game_on_the_desk_keeps_its_quiet_frames(tmp_path):
     game = wm.windows["desktop"]
     game.h += 40
     assert wm._keys_over_game() and not wm._still()
+
+
+@pytest.mark.parametrize("theme", ["moy", "blocks", "contrast"])
+@pytest.mark.parametrize("desk", [False, True], ids=["fullscreen", "desk"])
+def test_a_key_press_repaints_that_key_alone(tmp_path, monkeypatch, theme, desk):
+    """A finger's key going down and coming up paints that key's cell of the
+    kept face again, and the keys beside it the cell reaches, never the
+    keyboard: forty keys painted twice a tap cost a P4 21 ms a press
+    (2026-12-01). The cell's pixels are a whole paint's."""
+    ws, drv = _name_field(tmp_path, desk=desk)
+    ws.look.set_theme(theme, persist=False)
+    ui_draw.input_kind("touch")
+    o = ws.osk
+    o.draw(DT)
+    face = o._face
+    drawn = [0]
+    button = ui_draw.button
+
+    def counted(*a, **kw):
+        drawn[0] += 1
+        return button(*a, **kw)
+
+    monkeypatch.setattr(ui_draw, "button", counted)
+    shown = False
+    for kind, label in ((K_CHAR, "q"), (K_CHAR, "g"), (K_SHIFT, None), (K_ENTER, None)):
+        i = _key(ws, kind, label)
+        before = bytes(face._buf)
+        for down, over in ((i, True), (-1, False)):
+            drawn[0] = 0
+            o.down, o.over = down, over
+            o.draw(DT)
+            assert o._face is face and 0 < drawn[0] <= 6, (label, drawn[0])
+            part = bytes(face._buf)
+            shown |= part != before
+            if down < 0:
+                assert part == before
+            o._fsig[0] = None               # what it shows, painted whole
+            o.draw(DT)
+            face = o._face
+            assert bytes(face._buf) == part, (theme, label, down)
+    assert shown                            # a press is drawn
+
+
+def test_a_key_press_frame_draws_the_keys_alone(tmp_path, monkeypatch):
+    """On a full-screen tier a finger's key going down and coming up is a
+    frame of the keyboard alone: the last frame copied and the key's cell
+    stamped over it (`Osk.keys_frame`), the page under it not drawn --
+    Settings' page took a CoreS3 29 ms a press frame (2026-12-01). The
+    glass is what a whole frame draws, and the typed key's frame draws
+    whole."""
+    ws, drv = _name_field(tmp_path)
+    ui_draw.input_kind("touch")
+    wm = ws.wm
+    page = []
+    draw = ws.settings_layer.draw
+
+    def counted(dt):
+        page.append(1)
+        return draw(dt)
+
+    monkeypatch.setattr(ws.settings_layer, "draw", counted)
+
+    def glass():
+        return bytes(ws.sys_canvas._buf)
+
+    def whole():
+        o = ws.osk
+        o._fsig[0] = None                   # its face painted whole, as the page
+        ws.mark_dirty()
+        drv.frame(DT)
+        return glass()
+
+    x, y, w, h = ws.osk.keys[_key(ws, K_CHAR, "q")][:4]
+    cut = ws.osk.rect[1] * ws.sys_canvas.w * 2      # the keyboard's rows from here
+    ws.pointer.visible = False                      # a finger shows no cursor
+    whole()
+    for step in ("down", "up"):
+        before = glass()
+        if step == "down":
+            drv.touch(x + w // 2, y + h // 2)
+        else:
+            drv.touch_up()
+        n = ws.frame_state.frames_drawn
+        page.clear()
+        drv.frame(DT)
+        assert ws.frame_state.frames_drawn == n + 1 and not page, step
+        got = glass()
+        assert got[:cut] == before[:cut] and got[cut:] != before[cut:], step
+        if step == "down":
+            # the finger held there, moving: its frames draw no page either
+            drv.touch_drag(x + w // 2 + 1, y + h // 2)
+            page.clear()
+            drv.frame(DT)
+            assert ws.frame_state.frames_drawn == n + 2 and not page
+            assert glass() == got
+        # the whole frame after the key's release shows the typed key too
+        assert got[cut:] == whole()[cut:], step
+    page.clear()
+    drv.frame(DT)
+    assert page and _name(ws).endswith("q")

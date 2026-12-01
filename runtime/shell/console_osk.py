@@ -5,6 +5,8 @@
 #   Osk.handle_pointer  a finger on its keys
 #   Osk.draw            the overlay layer's draw (ws.osk_layer): over every surface
 #   Osk._face_for       its keys' pixels, painted only when what they show changed
+#   Osk._repaint_key    a pressed key's cell painted again, alone
+#   Osk.keys_frame      a frame whose one change is its face: the last frame, and the face's change
 """The on-screen keyboard (#58): every text field works by touch alone, and
 by a gamepad on a handheld.
 
@@ -160,6 +162,8 @@ class Osk:
         self._fsig = [None, None, None, None, None, None, None, None]  # ...what they show
         self._face_off = False      # a canvas whose layers hold no pixels: drawn each frame
         self._ring = [None, None]   # the pad's key and its rect, as the ring last drew
+        self.owed = False           # its face changed, nothing else: the glass owes it
+        self._box = [0, 0, 0, 0]    # the face's box painted since it was last stamped
 
     # -- when it shows -----------------------------------------------------
 
@@ -251,6 +255,7 @@ class Osk:
     def _hide(self):
         ws = self.ws
         self.shown = False
+        self.owed = False
         self._release_face()
         _ui_draw.keys_docked(False)
         self._reveal(False)
@@ -384,8 +389,16 @@ class Osk:
         return s
 
     def _type(self, byte):
+        # merged at the next frame as any keyboard's key, which marks that
+        # frame dirty for the field (`InputRouter.handle_input`)
         self._source().key(byte)
-        self.ws.mark_dirty()
+
+    def _keys(self):
+        """What its face shows changed, and nothing beyond its rect: the
+        frame owes the face alone (`keys_frame`); none once it hid."""
+        if self.shown:
+            self.owed = True
+            self.ws.keys_touch()
 
     def _hold(self, i):
         """Key `i`, Backspace or a caret key, goes down: it acts now, and
@@ -401,7 +414,6 @@ class Osk:
         else:
             s.set_button(label, True)
         self._held = (kind, label)
-        self.ws.mark_dirty()
 
     def _let_go(self):
         """The key `_hold` held comes up: it repeats no more."""
@@ -444,9 +456,10 @@ class Osk:
             self.turn(_BOTTOM_TO[self.page] if bottom else _ROW3_TO[self.page])
         elif kind == K_SHOW:
             self._reveal(not self.show_secret)
+            self.ws.mark_dirty()            # the field's text shows plain
         elif kind == K_HIDE:
             self.hide()
-        self.ws.mark_dirty()
+        self._keys()
 
     def turn(self, page):
         """To page `page`, the pad's focus on its key nearest where it was."""
@@ -563,7 +576,7 @@ class Osk:
             self.over = self.down >= 0
             if self.over and self.keys[self.down][4] in (K_BACK, K_CARET):
                 self._hold(self.down)
-            self.ws.mark_dirty()
+            self._keys()
             return True
         if self.down >= 0:
             over = self.key_at(px, py) == self.down
@@ -577,7 +590,8 @@ class Osk:
                             self._hold(self.down)
                         else:
                             self._let_go()
-                    self.ws.mark_dirty()
+                    self._keys()
+                self.ws.keys_touch()          # the finger is the keyboard's
                 return True
             k = self.down
             self.down = -1
@@ -590,7 +604,7 @@ class Osk:
                 self._let_go()
             elif over:
                 self.press(k)
-            self.ws.mark_dirty()
+            self._keys()
             return True
         x, y, w, h = self.rect
         return x <= px < x + w and y <= py < y + h
@@ -601,10 +615,11 @@ class Osk:
         """Whether its pixels on the glass hold as they are with no frame of
         its own: shown, and nothing it does waits on its next draw (a caret
         key's owed release, the field's focus shown above it). Every change
-        to what it shows marks the console dirty, so a desk frame that
-        repaints a game window alone leaves it where every buffer holds it
+        to what it shows marks the console dirty or owes its face
+        (`owed`), which no desk frame of a game window alone draws, so such
+        a frame leaves it where every buffer holds it
         (`WindowedWM.draw_stack`)."""
-        return self.shown and not self._owe_up and not self._owe_focus
+        return self.shown and not self.owed and not self._owe_up and not self._owe_focus
 
     def draw(self, dt):
         if not self.shown:
@@ -632,6 +647,7 @@ class Osk:
             self._paint(cv, 0, 0)
         else:
             cv.blit_strip(face, self.rect[0], self.rect[1])
+        self._stamped()
         if _ui_draw.input_kind() == "pad" and self.focus < len(self.keys):
             # the pad's key: a cursor's ring, as a grid's, beside the
             # field's own focus mark (no second focus mark on the screen);
@@ -642,6 +658,56 @@ class Osk:
                 ring[0] = k
                 ring[1] = k[:4]
             _ui_draw.focus(cv, ws.theme_colors, ring[1], "cell", r=k[3] // 3, ring=True)
+
+    def keys_only(self):
+        """Whether a frame of its face alone shows all this frame changes on
+        its part: its face changed, or a finger holds one of its keys (the
+        frames of a held finger, whose every move asks one), and it owes
+        nothing else (no caret key's owed release, no field's focus to
+        show)."""
+        return ((self.owed or (self.shown and self.down >= 0))
+                and not self._owe_up and not self._owe_focus)
+
+    def keys_frame(self):
+        """A frame whose one change is its face's (`owed`, the WM's
+        `draw_stack`): the last frame's buffer copied into this one, and
+        the face's cells that changed since it stamped stamped over it.
+        False, having drawn nothing, where the glass keeps no last frame
+        to copy or the face no pixels: the frame then draws whole."""
+        cv = self.ws.sys_canvas
+        b = self._built
+        if not self.shown or b is None or b[0] != cv.w or b[1] != cv.h:
+            return False
+        face = self._face_for(cv)
+        if face is None or not cv.copy_last(0, 0, cv.w, cv.h):
+            return False
+        x0, y0, x1, y1 = self._box
+        if x1 > x0 and y1 > y0:
+            x, y = self.rect[0], self.rect[1]
+            cv.blit_strip_rect(face, x, y, x + x0, y + y0, x1 - x0, y1 - y0)
+        self._stamped()
+        return True
+
+    def _stamped(self):
+        """The face as it is now is on the glass this frame draws."""
+        self.owed = False
+        b = self._box
+        b[0] = b[1] = b[2] = b[3] = 0
+
+    def _boxed(self, x0, y0, x1, y1):
+        """The face's box (x0, y0, x1, y1) painted since it was stamped."""
+        b = self._box
+        if b[2] <= b[0] or b[3] <= b[1]:
+            b[0], b[1], b[2], b[3] = x0, y0, x1, y1
+            return
+        if x0 < b[0]:
+            b[0] = x0
+        if y0 < b[1]:
+            b[1] = y0
+        if x1 > b[2]:
+            b[2] = x1
+        if y1 > b[3]:
+            b[3] = y1
 
     def _face_for(self, cv):
         """The keyboard's pixels as it shows now, in a layer of `cv`'s
@@ -656,8 +722,16 @@ class Osk:
         face = self._face
         if (face is not None and s[0] is self._built and s[1] is cv
                 and s[2] == self.shift and s[3] == self.show_secret
-                and s[4] == self.down and s[5] == self.over
                 and s[6] == gen and s[7] == self.page):
+            if s[4] != self.down or s[5] != self.over:
+                # a finger's key went down or came up: those keys alone
+                was = s[4] if s[5] else -1
+                now = self.down if self.over else -1
+                s[4] = self.down
+                s[5] = self.over
+                self._repaint_key(face, was)
+                if now != was:
+                    self._repaint_key(face, now)
             return face
         x, y, w, h = self.rect
         if face is None or face.w != w or face.h != h or s[1] is not cv:
@@ -677,6 +751,7 @@ class Osk:
         s[6] = gen
         s[7] = self.page
         self._paint(face, x, y)
+        self._boxed(0, 0, w, h)
         return face
 
     def _release_face(self):
@@ -686,9 +761,25 @@ class Osk:
             self._fsig[0] = self._fsig[1] = None
             face.release()
 
-    def _paint(self, cv, ox, oy):
+    def _repaint_key(self, face, i):
+        """Key `i`'s cell of the face painted again (-1: none): the band
+        and every key it reaches, clipped to the key and the gaps round it,
+        so the pixels are a whole paint's."""
+        if i < 0 or i >= len(self.keys):
+            return
+        k = self.keys[i]
+        x, y = self.rect[0], self.rect[1]
+        g = _GAP[_lb.metric_class()] * self.ws.look.effective_chrome_scale()
+        cx, cy, cw, ch = k[0] - x - g, k[1] - y - g, k[2] + 2 * g, k[3] + 2 * g
+        face.clip(cx, cy, cw, ch)
+        self._paint(face, x, y, (cx + x, cy + y, cx + x + cw, cy + y + ch))
+        face.clip()
+        self._boxed(max(0, cx), max(0, cy), min(face.w, cx + cw), min(face.h, cy + ch))
+
+    def _paint(self, cv, ox, oy, only=None):
         """Its band and keys on `cv`, whose (0, 0) is the glass's
-        (`ox`, `oy`)."""
+        (`ox`, `oy`); with `only`, a glass box (x0, y0, x1, y1) the canvas
+        is clipped to, the keys that reach it alone."""
         ws = self.ws
         th = ws.theme_colors
         x, y, w, h = self.rect
@@ -697,6 +788,9 @@ class Osk:
         _ui_draw.frame_band(cv, th, (x, y, w, h), side=_ui_draw.BAND_TOP)
         for i, k in enumerate(self.keys):
             kx, ky, kw, kh, kind, label, _r = k
+            if only is not None and (kx >= only[2] or ky >= only[3] or kx + kw <= only[0]
+                                     or ky + kh <= only[1]):
+                continue
             on = (kind == K_SHIFT and self.shift) or (kind == K_SHOW and self.show_secret)
             bkind = "tonal" if kind == K_ENTER else "normal"
             state = _ui_draw.PRESSED if i == self.down and self.over else None
@@ -710,7 +804,7 @@ class Osk:
                 ink = _ui_draw.button_label_ink(th, bkind, on, state)
                 if not ws.draw_icon(icon[1], rect, ink, cv):
                     _ui_draw.label(cv, rect, icon[0], ink, _ui_draw.ALIGN_CENTER)
-        if self._built[4]:
-            s = self._built[4]
+        s = self._built[4]
+        if s and (only is None or only[3] > y + oy + h - s):
             _ui_draw.hints(cv, th, (x, y + h - s, w, s), _PAD_HINTS,
                            _lb.metric_class() == _lb.DESK, answer=False)

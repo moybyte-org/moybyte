@@ -101,6 +101,7 @@ class FullscreenStackWM:
         self._cache_visible_rev = None  # visible reversed (top->bottom, input routing)
         self._cache_draw = None       # [splash-or-content] + overlays (draw order)
         self._cache_overlay = None    # the transient overlays + cursor
+        self._keys_stack = [_KeysLayer(ws)]   # a frame of the keyboard's face alone
         # #75: composite_game's per-frame flush_batch probe, cached by canvas identity
         # (the canvas only changes on a web-view Tee swap, never mid-play).
         self._fb_for = None
@@ -498,9 +499,23 @@ class FullscreenStackWM:
 
     def draw_stack(self):
         """The draw-order stack: same as visible_stack() except the boot logo, when armed,
-        takes the content slot. Memoized."""
+        takes the content slot. Memoized. A frame whose one change is the
+        on-screen keyboard's face draws that alone (`_keys_alone`)."""
         self._ensure_stack()
+        if self.ws.osk.keys_only() and self._keys_alone():
+            return self._keys_stack
         return self._cache_draw
+
+    def _keys_alone(self):
+        """Whether this frame's one change is the docked keyboard's face
+        (`Osk.keys_frame`): nothing dirty, animating or drawn over the
+        glass but the keyboard, and no game on the stack, whose frame is
+        its tick."""
+        ws = self.ws
+        return (not ws.frame_state.dirty and (self.cache_sig & ~16384) == 0
+                and not getattr(ws.pointer, "visible", False)
+                and not (ws.deferred and ws.toast_owed())
+                and not self.top_is_player() and not ws.animating(1 / 60))
 
     # -- two-domain composite + viewport coords (#39) ------------------------
 
@@ -855,3 +870,23 @@ class FullscreenStackWM:
             img = _Blit(gc.w, gc.h, bytes(gbuf), -1)  # opaque (no transparency)
         img._paint = True                           # -> the compact b64 wire form
         sc.spr(img, ox, oy, scale)
+
+
+class _KeysLayer:
+    """A frame whose one change is the docked keyboard's face
+    (`FullscreenStackWM._keys_alone`): the last frame copied and the face's
+    change over it (`Osk.keys_frame`), else the whole stack drawn."""
+
+    id = "osk_keys"
+    domain = "system"
+
+    def __init__(self, ws):
+        self.ws = ws
+
+    def draw(self, dt):
+        ws = self.ws
+        if ws.osk.keys_frame():
+            return
+        bar = ws.bar_layer
+        for layer in ws.wm._cache_draw:
+            bar.draw_surface(layer, dt, True)
