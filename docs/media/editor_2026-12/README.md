@@ -259,7 +259,17 @@ The approved layout (2026-11-30) is drawn in the theme:
 - The live game is at 320×240 in a frame on the right. Under it are the
   keys' state and **Play**, in the theme's green `play` ink.
 - Moy is in the corner, with a bubble whose hint is pictures only and whose
-  finger is a hand, not a mouse cursor.
+  finger is a hand, not a mouse cursor. It is the system menu's Moy, the
+  one the bar's system button draws, in the theme's icon set
+  (`iconsets.moy`, one body for both), at 4 px a pixel.
+- **In a window** Junior lays out in its content rect at any size down to
+  the window's least (`junior.minimum`): the rail's tabs are as big as the
+  height holds (52 to 88 px), and where the width holds the narrowest work
+  area (528 px, Music's four chords and Hear) but not the game beside it,
+  a Play tile stands in the game's column and Moy under it, without the
+  bubble. Each page fits the work area's height: Paint's pixel shrinks to
+  what it holds, and Music closes its gaps, then shortens its chords, beats
+  and instruments together (`junior_music.fit`).
 
 ### The make-and-test loop
 
@@ -272,8 +282,17 @@ The approved layout (2026-11-30) is drawn in the theme:
   pill under it turn the play ink and say "game has the keys"
   (`junior_rules`). Until then the pill says "tap the game to play it". A
   tap anywhere in the editor, or Esc, gives the keys back.
-- **Play** is the game full screen from this level: its face is the play
-  sign, the full-screen mark and the level's dots.
+- **The game is heard only while it has the keys** (owner, 2026-12-01).
+  While the child works in Rules, Paint, Map or Music it plays on muted,
+  restarts included; a tap on it brings its sound back. It is the shell's
+  rule for every desk game (`InputPolicy.sound`), and what the Music page
+  plays (a touched chord, Hear, a ready sound) plays alone on its own
+  session.
+- **Play** is the game full screen from this level: its face is one
+  picture, the play sign in the full-screen corners. Esc goes straight back
+  to Junior, with no pause card, and Play says "Esc to go back" for a few
+  seconds as it opens (a pad's says Start opens the menu; touch alone has
+  no way out of a full-screen game, `docs/shell_ux_v1.md` §9).
 
 ### Keys and the pad
 
@@ -332,8 +351,13 @@ goes back.
   and ten cells of dots in two rows of five, each 64 px.
 - **Paint.** Pencil, bucket and eraser at 80 px, the eraser last as on Map,
   and the mirror apart as a switch that shows on or off; on, its line runs
-  down the sprite. The sprite is 8×8 at 36 px a pixel, with 12 MOY64
-  swatches beside it and the cart's six things in a tray.
+  down the sprite. The sprite is 8×8 at up to 36 px a pixel (as the
+  height holds), a clear pixel the grey checker the Sprite tab shows
+  (`view_host.sprite_cells`, one body for both), with 12 MOY64 swatches
+  beside it and the cart's six things in a tray, each over the same
+  checker. The tray's dashed **+** makes a new sprite (owner, 2026-12-01),
+  which joins the tray once it has a pixel; four fit (sheet tiles 32 to
+  35), and the tray's tiles narrow to hold them.
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
   blob at its start and the flag. The flag is the level's goal; the start
@@ -343,7 +367,7 @@ goes back.
   music, that should be simpler and sounds better").
   - Four chord tiles in one key, each in its own hue wherever it shows:
     C, F, G and Am (I, IV, V, vi), with Am picked. A touched chord
-    sounds.
+    sounds as the song plays it, two beats held.
   - **Hear** beside them plays the song; while it plays, the playhead's
     mark and ring move along the beats.
   - An 8-beat strip, a chord a beat, and a drum row under it: none, boom
@@ -374,22 +398,32 @@ goes back.
 
 ### How Junior's music maps onto the engine
 
-Junior's song leaves the game two channels.
-- A beat is 4 steps, so the 8-beat strip is one 32-step sound a voice
-  (`_ME_STEPS_MAX`).
-- **The chord voice is one channel, with the bass folded in.** It plays a
-  group of four steps, the root an octave down then the root, third and
-  fifth, with effect 6, the fast arpeggio, which "cycles the step's group of
-  four" (libmoy). That is the chiptune chord, its bass note included, on
-  one voice.
-- **The drums are a second channel**: noise. A boom is a low pitch at
-  volume 7 with the drop effect; a tap is a high, short note.
-- **The song** is one track of one row, `[chord, drums, -1, -1]`, looping.
-  Music claims channels 3 and 2, which leaves channels 1 and 0 to the
-  game's `sfx()`, so the coin and the jump can sound together over the
-  music.
-- **An instrument tile** sets the chord voice's wave: piano is organ (5),
-  game is square (0), flute is triangle (1).
+A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
+2026-12-01: the arpeggio was "too strong", and the sounds "too jarring").
+- A beat is 4 steps at 6 steps a second (90 beats a minute), so the 8-beat
+  strip is one 32-step sound (`_ME_STEPS_MAX`).
+- **A chord is one chord step a step** (moy-spec SPEC.md 8.1, owner
+  2026-12-01): its root an octave up, with its third and its fifth as the
+  step's two intervals, between the F below middle C and the G above it,
+  all three on one channel at the loudness of one note. A beat is shaped
+  by the instrument (`junior_music.VOICE`): piano a soft organ pluck
+  (volumes 3 3 2 2), game a square under dampen 2 (the same), flute a
+  triangle swelling in (volume 2, effect 4). The last step fades out
+  (effect 5) unless the next beat is the same chord, which it holds on
+  into. The chords carry dampen (the sound's `filters`).
+- **The drums are a second channel**: noise, a boom a low pitch at volume
+  2 with the drop effect, a tap a high note at volume 1 fading.
+- **The song** is one track of one row, `[chords, drums]`, looping. It
+  takes two of the four channels, so a game's `sfx()` round-robins the
+  other two: a game sound never cuts the drums, and two game sounds at once
+  both play.
+- **An instrument tile** sets the chords' wave: piano is organ (5), game is
+  square (0), flute is triangle (1). A new song is piano.
+- A song Junior wrote before chord steps (2026-12-01) reads as its chords
+  and drums: the one-voice arpeggio form, and the voiced form of three
+  sounds a voice, `[low, mid, top, drums]`. Its next edit writes it as
+  chord steps on its first sound, and the voices' other two sounds stay in
+  the bank, unplayed.
 - These are ordinary sounds and an ordinary track in the cart's bank, so
   the full Music editor opens them as they are.
 
@@ -397,6 +431,9 @@ Junior's song leaves the game two channels.
 
 - **A ready sound** is a seed SFX that the picker copies into the cart's
   bank when picked: an ordinary sound that the full editor can change.
+  They are soft by design: triangle and organ (noise for a hit and a
+  boom), volume 3 at most, the last step fading out. Moy's Jump's coin,
+  jump, hit and goal are the ready sounds, step for step.
 - **A recording** is a sound of the cart's bank like the rest: `sfx(n)`
   plays it, and the full editor's Sounds list shows it as its waveform
   (#8).
@@ -484,12 +521,17 @@ Junior's song leaves the game two channels.
   selection plate. The colour lives in the tiles:
   - on Moy Night, a dark tint of the kind's hue with the hue as its edge;
   - on Moy Day, a pastel with a deep edge.
-- **Big pictures.** The icon set's masks stop at 24 px, so the rail's and
-  tools' icons are those masks grown 2× (Play's sign too), nearest, and the
-  number picker's numeral is the font grown 5×. The tiles' pictures (blob,
-  coin, brick, flag, spikes, drum, mic, sprout) are 8×8 pixel art the tool
-  draws, the same pictures the live game shows. The icon set has no hand,
-  so Moy's hand is pixel art too.
+- **Big pictures.** The rail's tabs, the tools, the triggers' and
+  actions' tiles, the pickers' bin, Play and Moy's hand are Junior's own
+  pictures: the default icon set's line art drawn at 48 px
+  (`tools/make_icons.py`'s JUNIOR, `junior-48.fnt`), with a walk, a jump,
+  an eye open and shut, a puff, +1, the full-screen play and a hand drawn
+  for it (`native/moy_ui/icons/junior/`). Junior draws at one unit, so
+  that one size is every size it draws; its small marks are the theme's
+  icons at their own sizes. The number picker's numeral is the font grown
+  5×. The things' pictures (blob, coin, brick, flag, spikes) are the cart's
+  sprites, the same pictures the live game shows; the drum and the sprout
+  are 8×8 pixel art the tool draws.
 - **The game** is the spec's 320×240, not the concepts' 400×300.
 - **Music** is chords, not the note grid (the owner's change).
 

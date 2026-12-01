@@ -32,6 +32,13 @@ Every set fills the slots of `pixel/slots.txt`.
 A tier takes the sets a seed theme names (native/moy_ui/themes/), at the
 tier's sizes; tools/make_font.py's `module` freezes them beside the fonts.
 
+EDITOR JUNIOR'S PICTURES (runtime/editors/junior.py) are the default set's
+line art at the size Junior's tiles draw (Junior draws at one scale):
+`junior-<size>.fnt` for each of JUNIOR_SIZES, picture n of JUNIOR the glyph
+at byte FIRST + n, from `junior/<name>.svg` where Junior has a picture of
+its own, else the default set's slot of that name (redo undo's mirror). The
+desk's tier takes them; a handheld opens a Junior cart in the full Editor.
+
 The POINTERS are pointer/pointer_art.py's families, one font file a family and
 size: shape s's layer l is the glyph at byte FIRST + 3 s + l, its pen the
 shape's hotspot (the font's ascent 0, so a glyph drawn at (x, y) puts its
@@ -67,6 +74,12 @@ POINTER_SIZES = {"handheld": (16, 32), "desktop": (32, 48)}
 FIRST = 0x21                # slot n's byte is FIRST + n, through 0xff
 MIRRORED = {"redo": "undo"}
 PIXEL_ONLY = ("moy",)
+JUNIOR = ("blocks", "paint", "map", "music", "undo", "redo", "pencil", "bucket", "eraser",
+          "mirror", "arrow_left", "arrow_right", "arrow_up", "arrow_down", "run", "walk",
+          "jump", "volume", "gone", "hide", "show", "score", "next", "retry", "play_full",
+          "trash", "plus", "mic", "star", "hand")
+JUNIOR_SIZES = (48,)
+JUNIOR_TIER = "desktop"
 DEFAULT_SET = "default"
 FILL_DEFAULT = "#7da7ea"
 # A two-layer set's fill colours, slot by slot (the targets' LUNA_FILL,
@@ -125,10 +138,13 @@ def _levels(alpha, bpp):
 def raster(set_name, layer, slot, size):
     """The slot's coverage at `size` px, rows of levels, or None when the set
     has no source for it."""
+    name = slot + (".fill" if layer == "fill" else "") + ".svg"
+    return _raster(os.path.join(ICONS, "smooth", set_name, name), size)
+
+
+def _raster(path, size):
     import resvg_py
     from PIL import Image
-    name = slot + (".fill" if layer == "fill" else "") + ".svg"
-    path = os.path.join(ICONS, "smooth", set_name, name)
     if not os.path.exists(path):
         return None
     with open(path) as f:
@@ -147,9 +163,24 @@ def _pack(levels, bpp):
     return bytes(out)
 
 
-def build_font(set_name, layer, size, names=None):
-    """A version 2 font file: the slots of `set_name`'s `layer` at `size`."""
+def junior_raster(name, size):
+    """Junior's picture `name` at `size` px: its own source, else the default
+    set's slot."""
+    got = _raster(os.path.join(ICONS, "junior", name + ".svg"), size)
+    return got if got is not None else raster(DEFAULT_SET, "ink", name, size)
+
+
+def junior_file(size):
+    return "junior-%d.fnt" % size
+
+
+def build_font(set_name, layer, size, names=None, source=None):
+    """A version 2 font file: the slots of `set_name`'s `layer` at `size`
+    (`names` in place of the slots, `source(name, size)` their rows)."""
     names = slots() if names is None else names
+    if source is None:
+        def source(slot, size):
+            return raster(set_name, layer, slot, size)
     if FIRST + len(names) > 256:
         raise SystemExit("make_icons: %d slots, the index holds %d" % (len(names), 256 - FIRST))
     bpp = bpp_of(size)
@@ -162,10 +193,10 @@ def build_font(set_name, layer, size, names=None):
             continue
         src = MIRRORED.get(slot)
         if src is not None:
-            got = rows_of.get(src) or raster(set_name, layer, src, size)
+            got = rows_of.get(src) or source(src, size)
             rows = [r[::-1] for r in got] if got is not None else None
         else:
-            rows = raster(set_name, layer, slot, size)
+            rows = source(slot, size)
         if rows is None:
             continue
         rows_of[slot] = rows
@@ -294,6 +325,12 @@ def build_all():
     for tier, sizes in SIZES.items():
         tiers[tier] = sorted(k for k, v in table.items()
                              if v["set"] in frozen and v["size"] in sizes)
+    junior = {}
+    for size in JUNIOR_SIZES:
+        fn = junior_file(size)
+        files[fn] = build_font(DEFAULT_SET, "ink", size, list(JUNIOR), junior_raster)
+        junior[fn[:-4]] = {"size": size, "bytes": len(files[fn])}
+    tiers[JUNIOR_TIER] = tiers[JUNIOR_TIER] + sorted(junior)
     pt = _pointers()
     ptrs = {}
     for family in pt.FAMILIES:
@@ -312,6 +349,7 @@ def build_all():
             "mirrored": MIRRORED, "pixel_only": list(PIXEL_ONLY),
             "fills": {k: v for k, v in FILLS.items() if k in sets()},
             "fill_default": FILL_DEFAULT, "sets": sets(), "tiers": tiers, "masks": table,
+            "junior": {"names": list(JUNIOR), "files": junior},
             "pointers": {"families": list(pt.FAMILIES), "shapes": list(pt.SHAPES),
                          "layers": list(pt.LAYERS), "tiers": ptr_tiers, "files": ptrs}}
     files["set.json"] = (json.dumps(meta, indent=1, sort_keys=True) + "\n").encode()
@@ -353,13 +391,16 @@ def main(argv):
         px = os.path.getsize(PIXEL)
         ptrs = meta["pointers"]["files"]
         for tier, names in meta["tiers"].items():
-            masks = sum(meta["masks"][n]["bytes"] for n in names)
+            masks = sum((meta["masks"].get(n) or meta["junior"]["files"][n])["bytes"]
+                        for n in names)
             pts = sum(ptrs[n]["bytes"] for n in meta["pointers"]["tiers"].get(tier, ()))
             print("%s: %d mask files, %d bytes; the pointers %d bytes; the pixel set %d bytes"
                   % (tier, len(names), masks, pts, px))
         for name in meta["sets"]:
             got = {k: v["bytes"] for k, v in meta["masks"].items() if v["set"] == name}
             print("  %s: %s" % (name, ", ".join("%s %d" % kv for kv in sorted(got.items()))))
+        print("  junior: %s" % ", ".join("%s %d" % (k, v["bytes"])
+                                         for k, v in sorted(meta["junior"]["files"].items())))
         for fam in meta["pointers"]["families"]:
             got = {k: v["bytes"] for k, v in ptrs.items() if v["family"] == fam}
             print("  pointer %s: %s (%d)" % (fam, ", ".join("%s %d" % kv for kv in

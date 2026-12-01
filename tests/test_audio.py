@@ -84,6 +84,24 @@ def test_sfx_effect_column_optional_and_stable():
     assert s2.to_dict() == s.to_dict()
 
 
+def test_sfx_chord_step_keeps_its_intervals():
+    # SPEC.md 8.1: [pitch, wave, vol, eff, lo, hi]; an interval outside 0..15
+    # is no voice (libmoy's reading), trailing zeros go, eff stays written.
+    s = audio.SFX([[48, 5, 5, 0, 4, 7], [45, 5, 5, 0, 3], [43, 1, 5, 4, 0, 7],
+                   [40, 1, 5, 0, 0, 0], [40, 1, 5, 2, 16, 99], [40, 1, 5, 0, 7, -2]])
+    assert s.steps == [[48, 5, 5, 0, 4, 7], [45, 5, 5, 0, 3], [43, 1, 5, 4, 0, 7],
+                       [40, 1, 5], [40, 1, 5, 2], [40, 1, 5, 0, 7]]
+    assert audio.SFX.from_dict(s.to_dict()).steps == s.steps
+
+
+def test_music_editor_effect_keeps_a_chord():
+    me, _b = _music_editor(audio.AudioBank([audio.SFX([[48, 5, 5, 0, 4, 7]])]))
+    me.set_fx(5)
+    assert me.bank.sfx[0].steps[0] == [48, 5, 5, 5, 4, 7]
+    me.set_fx(0)
+    assert me.bank.sfx[0].steps[0] == [48, 5, 5, 0, 4, 7]
+
+
 def test_sfx_name_roundtrips_and_is_cut_to_the_spec_bound():
     # SPEC.md 8.1: an optional label; "" is a name, absent is None and writes
     # nothing (a nameless bank stays byte-stable), a non-string is no name,

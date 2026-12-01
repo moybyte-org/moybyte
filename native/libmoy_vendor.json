@@ -2,8 +2,8 @@
   "files": {
     "firmware/web_runner/moy-api.lua": "7977660182b26b435ace6482f6319611434e17137ba2ea55e107882430a34fca",
     "native/moy_audio/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
-    "native/moy_audio/libmoy/moy_audio.c": "51d7e55693ea687da7972e021c5acfd2395c59eb5b5c5a8bb0bf4bdeed384571",
-    "native/moy_audio/libmoy/moy_audio.h": "6be62b7cef1ddd3d5148999cbb545cc3ba99e018052a90307d087a5822f0b613",
+    "native/moy_audio/libmoy/moy_audio.c": "1c8bd230481300265d8d59749f3f88f01095a114aff124c821f21f531c12aad3",
+    "native/moy_audio/libmoy/moy_audio.h": "32af16f50d87d76b7408f795c9113056383b71bb5c9101d805f806677f823738",
     "native/moy_gfx/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moy_gfx/libmoy/moy.h": "b4e8678e621c9d257c89e632263aee2798bf146d4217795a3ecb292167a266e8",
     "native/moy_gfx/libmoy/moy_canvas.c": "f6b6d8482718a66ac8140dd60bd273b1cb494746fed1d6839da2ad01cea0b750",
@@ -22,7 +22,7 @@
     "tools/wat.py": "cc7332d29d4642fede58d2521f343c836c3e4457f4b309b9f1f8553d24817796"
   },
   "upstream": {
-    "commit": "ae6c1657b0b68373371d884c07d0eec699e62fdd",
+    "commit": "f59c75a69fa8208edf9abc77b94f5bb307944bd4",
     "date": "2026-12-01",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"

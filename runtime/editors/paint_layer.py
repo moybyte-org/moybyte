@@ -37,9 +37,8 @@ import layout_base as _lb
 import uitree_editor
 import editor_sprite
 from layers import Layer
-from view_host import checker as _checker, checker_quads as _checker_quads, went_up as _went_up
+from view_host import checker as _checker, sprite_cells as _sprite_cells, went_up as _went_up
 from editors_paint_map import PaintEditor, _pe_line
-from array import array
 
 from layout_base import (LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H,
                          metric_class as _metric_class, DESK as _DESK,
@@ -855,48 +854,8 @@ class PaintLayer(Layer):
         cs = max(3 * fs, cell // 3)
         if lines:
             cv.rect(gx0 - 1, gy0 - 1, span + 1, span + 1, th["border"])
-        # The cells are disjoint, so the coloured ones are the quads of one
-        # fill_rects, the clear ones' light ground those of another, and the
-        # clear ones' dark squares follow: the pixels of a rect or a checker a
-        # cell. (A quad's own colour is a palette index; the ground may be the
-        # theme's, which only a call's colour carries.)
-        n2 = 5 * dim * dim
-        q = self._grid_q
-        if q is None or len(q[0]) < n2:
-            q = self._grid_q = (array("h", bytes(2 * n2)), array("h", bytes(2 * n2)))
-        cq, gq = q
-        pix = sheet.pix
-        sw_ = sheet.w
-        inside = ox + dim <= sw_ and oy + dim <= sheet.h
-        k = g = 0
-        for ly in range(dim):
-            y = gy0 + ly * cell
-            base = (oy + ly) * sw_ + ox
-            for lx in range(dim):
-                x = gx0 + lx * cell
-                v = pix[base + lx] if inside else sheet.pget(ox + lx, oy + ly)
-                if v:
-                    cq[k] = x
-                    cq[k + 1] = y
-                    cq[k + 2] = inner
-                    cq[k + 3] = inner
-                    cq[k + 4] = v
-                    k += 5
-                else:
-                    gq[g] = x
-                    gq[g + 1] = y
-                    gq[g + 2] = inner
-                    gq[g + 3] = inner
-                    g += 5
-        if k:
-            cv.fill_rects(cq, k // 5)
-        if g:
-            cv.fill_rects(gq, g // 5, 0, 0, greys[1])
-            dark = greys[0]
-            sq = _checker_quads(inner, inner, cs)
-            for i in range(0, g, 5):
-                for a in sq:
-                    cv.fill_rects(a, -1, gq[i], gq[i + 1], dark)
+        self._grid_q = _sprite_cells(cv, sheet, ox, oy, dim, gx0, gy0, cell, inner, cs, greys,
+                                     self._grid_q)
         if pe.size > 1:
             tpx = span // pe.size
             for t in range(1, pe.size):

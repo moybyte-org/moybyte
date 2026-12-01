@@ -1018,6 +1018,7 @@ class MusicEditorUI(_Music):
             ws.run.audio.sound_stop()
             ws.run.audio.music_stop()
         self.music_preview = None
+        ws.input_policy.sound(again=True)   # the game beside it muted again, if it was
         ws.mark_dirty()
 
     def _music_preview_active(self):
@@ -1334,6 +1335,7 @@ class SoundPane(_Music):
         mu = self.mu
         if mu.music_preview is not None and not mu._music_preview_active():
             mu.music_preview = None
+            ws.input_policy.sound(again=True)
             ws.mark_dirty()
         self.editor()
         lay = mu.layout

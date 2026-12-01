@@ -336,12 +336,19 @@ class EditorDesk(Layer):
     def min_window(self):
         """The least window the workspace on show holds, at the font scale
         (as a registered app's minimum is): its panes' minimums, the gutters
-        round them, the band and the window's strip."""
-        mw, mh = self.minimum()
+        round them, the band and the window's strip; Junior's least content
+        rect (`junior.minimum`) and the strip."""
         u = self._unit()
         fs = max(1, self.ws.look.effective_font_scale())
-        g = 2 * P.GUTTER * u
         band = _lb.bar_rows(self.ws.look.effective_chrome_scale())
+        if self.key == P.JUNIOR:
+            # the window's strip, its frame and a rounded foot take at most
+            # 64 units round Junior's content
+            import junior
+            mw, mh = junior.minimum()
+            return (-(-(mw + 2) // fs), -(-(mh + band + 64 * u) // fs))
+        mw, mh = self.minimum()
+        g = 2 * P.GUTTER * u
         return (-(-(mw + g + 2) // fs), -(-(mh + g + band + 48 * u) // fs))
 
     def _blocks(self):
@@ -1180,7 +1187,7 @@ class EditorDesk(Layer):
         if self.key == P.JUNIOR:
             self._changed = None
             self._still_at = None
-            self.junior_view().draw(ws.sys_canvas, ws.theme_colors, ws.layout, self._unit(), dt)
+            self.junior_view().draw(ws.sys_canvas, ws.theme_colors, ws.layout, dt)
             ws.bar_layer.draw_status_strip("menu")
             self._dock()
             return

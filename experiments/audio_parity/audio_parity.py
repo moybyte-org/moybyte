@@ -161,6 +161,18 @@ def scenarios():
                 ["music 0 1", "sfx 1 0", f"render {RATE // 8}", "sound_stop",
                  f"render {RATE // 8}"]))
 
+    # Chord steps (SPEC 8.1): a triad, a dyad, a slide and a fade carried by
+    # the chord, a release into a rest, beside a game sound on its own channel.
+    chord_bank = {"sfx": [
+        {"speed": 6, "loop": False, "filters": 72, "steps": [
+            [60, 5, 3, 0, 4, 7], [57, 1, 3, 1, 3, 7], [55, 0, 3, 5, 7], [-1, 0, 0]]},
+        {"speed": 12, "loop": False, "steps": [_note(48, 1, 3), _note(60, 1, 3, 5)]},
+    ], "music": [{"speed": 1, "loop": True, "pattern": [0]}]}
+    out.append(("chord", chord_bank, ["sfx 0 0", f"render {int(RATE * 0.7)}"]))
+    out.append(("chord_music_sfx", chord_bank,
+                ["music 0 1", f"render {RATE // 8}", "sfx 1",
+                 f"render {RATE // 4}"]))
+
     # A looping sfx with a loop_start pickup (SPEC 8.1's loop range).
     out.append(("loop_start", {"sfx": [{
         "speed": 12, "loop": True, "loop_start": 2, "steps": [
