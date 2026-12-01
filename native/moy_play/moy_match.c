@@ -1287,6 +1287,7 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
         return;
     }
     moy_match_peer_t *p = peer_of(m, mac);
+    bool back = p == NULL || (int32_t)(now - p->seen) > MOY_MATCH_PEER_TTL_MS;
     if (p == NULL) {
         // A new peer takes a free row, or the one heard from longest ago.
         int at = -1;
@@ -1345,6 +1346,14 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
     p->pinned = neg && p->ch != 0;
     p->state = msg[2];
     p->seen = now;
+    // A free console on its cart arriving where this pinned one rests may be
+    // probing (THE CHANNEL, moy_match.h): it stays one tick, and follows only
+    // a pinned peer it hears in it, so this console's beacon goes now rather
+    // than at its own tick, which can fall outside that tick or be lost.
+    if (back && m->pinned && !p->pinned && !m->s.live && m->cart[0]
+            && strcmp(p->cart, m->cart) == 0) {
+        beacon(m);
+    }
     if (p->proto == MOY_MATCH_PROTO && p->state == 3 && b < e && *b == '|') {
         b++;
         const char *bar = b;

@@ -273,7 +273,8 @@ protocol 4 the beacon says what the console is doing, and forms nothing:
   does. A free host with no guest yet probes as any free console does, and
   follows a pinned peer it hears, so a guest pinned to its AP's channel (a
   page a Zero serves) finds the game; once its guest has joined it holds its
-  channel.
+  channel. The pinned guest answers a free console on its cart that arrives
+  with its beacon at once, so the probe's one tick hears it.
 
 ### 3.3 The lobby's frames
 

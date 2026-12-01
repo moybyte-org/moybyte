@@ -217,6 +217,8 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // no guest joined to the lobby it hosts, every PROBE_EVERY-th beacon tick it visits the next channel of the probe
 // list for one tick, and a pinned peer heard there is followed to its
 // channel for as long as it is heard. A pinned console never moves; a live match never tunes.
+// A pinned console answers a free one on its cart that arrives with its beacon
+// at once, so a probe's one tick hears it whatever its own tick's phase.
 // A beacon says the channel its sender rests on, home while it probes, and a
 // console holding a beam goes where its peer's beacons say: a frame is heard
 // a channel away at times, and an answer sent there reaches nobody.
