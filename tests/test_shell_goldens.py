@@ -2000,7 +2000,7 @@ def _junior_plan(ws):
         assert ws.editor_app.junior
 
     def picker():
-        j().pick = {"kind": "add", "strip": 2, "tile": -1}
+        j().pick = {"kind": "add", "strip": 0, "tile": -1}
 
     def number():
         jr = j()
@@ -2146,7 +2146,7 @@ def _junior_window_plan(ws):
         size(1, 1)
 
     def picker():
-        j().pick = {"kind": "add", "strip": 2, "tile": -1}
+        j().pick = {"kind": "add", "strip": 0, "tile": -1}
 
     def paint():
         j().pick = None
