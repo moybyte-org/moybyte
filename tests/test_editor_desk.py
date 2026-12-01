@@ -2472,3 +2472,56 @@ def test_the_code_panes_more_menu_duplicates_the_line(desk):
     ws.code_layer._run_tool(op, ed)
     assert len(ed.lines) == n + 1 and ed.lines[:2] == [first, first]
 
+
+
+# The desk Editor's modules whose draws run every frame it paints.
+_FRAME_MODULES = ("editor_desk.py", "junior.py", "junior_map.py", "junior_music.py",
+                  "junior_paint.py", "junior_rules.py", "music_view.py", "note_grid.py",
+                  "music_editor_ui.py")
+
+
+def _wide_tuple_assignments(path):
+    import ast
+    with open(path) as f:
+        tree = ast.parse(f.read())
+    out = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Assign) and len(n.targets) == 1
+                    and isinstance(n.targets[0], ast.Tuple) and len(n.targets[0].elts) >= 4
+                    and isinstance(n.value, ast.Tuple)):
+                out.append("%s:%d" % (os.path.basename(path), n.lineno))
+    return out
+
+
+def test_the_editors_frame_modules_assign_no_four_wide_tuples():
+    """MicroPython compiles `a, b = x, y` and `a, b, c = x, y, z` to stack
+    rotations, but four or more targets from a tuple build that tuple on the
+    heap and unpack it: garbage on every call. The desk Editor's draws run
+    every frame, so their modules split such an assignment in pairs."""
+    found = []
+    for name in _FRAME_MODULES:
+        found += _wide_tuple_assignments(os.path.join(ROOT, "runtime", "editors", name))
+    assert not found, found
+
+
+def test_a_four_wide_tuple_assignment_allocates_on_the_boards_micropython(tmp_path):
+    """The premise of the test above, on the board-model MicroPython."""
+    import subprocess
+    import unix_mp
+    exe = unix_mp.find_unix_mp(board_model=True)
+    if exe is None:
+        pytest.skip(unix_mp.missing_message(board_model=True))
+    src = tmp_path / "wide.py"
+    src.write_text(
+        "import gc\n"
+        "def four(a):\n    x, y, w, h = a, a + 1, a + 2, a + 3\n    return x\n"
+        "def pairs(a):\n    x, y = a, a + 1\n    w, h = a + 2, a + 3\n    return x\n"
+        "for f in (four, pairs):\n"
+        "    f(1)\n    gc.collect()\n    gc.disable()\n    m = gc.mem_alloc()\n"
+        "    for i in range(50):\n        f(i)\n"
+        "    print(gc.mem_alloc() - m)\n    gc.enable()\n")
+    out = subprocess.run([exe, str(src)], capture_output=True, text=True, timeout=30).stdout.split()
+    assert len(out) == 2 and int(out[0]) > 0 and int(out[1]) == 0, out

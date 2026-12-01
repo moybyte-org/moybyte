@@ -295,7 +295,8 @@ class EditorDesk(Layer):
             self._band_btns = ()
             return
         ok, bad = band
-        x, y, w, h = lay.cx, lay.cy, lay.cw, BAND_H * u
+        x, y = lay.cx, lay.cy
+        w, h = lay.cw, BAND_H * u
         cv.rect(x, y, w, h, th["surface_alt"])
         cv.rect(x, y + h - u, w, u, th["border"])
         back = (x + w - 196 * u, y + 8 * u, 180 * u, 28 * u)
@@ -1115,7 +1116,8 @@ class EditorDesk(Layer):
         if v == host.SPLIT_WHOLE:
             return False
         body = (b[0], b[1], b[2], b[3])
-        x0, y0, x1, y1 = b[0], b[1], b[0] + b[2], b[1] + b[3]
+        x0, y0 = b[0], b[1]
+        x1, y1 = x0 + b[2], y0 + b[3]
         if v == host.SPLIT_LAGS:
             # the buffer lags outside the pane: the
             # frame draws whole, and what it changed is still the pane
@@ -1256,7 +1258,8 @@ class EditorDesk(Layer):
         corners (its rounding is drawn over them). The cards cover the rest,
         so the ground is never filled under them."""
         ax, ay, aw, ah = self._area()
-        cx, cy, cw, ch = lay.cx, lay.cy, lay.cw, lay.ch
+        cx, cy = lay.cx, lay.cy
+        cw, ch = lay.cw, lay.ch
         cv.rect(cx, cy, cw, ay - cy, col)
         cv.rect(cx, ay + ah, cw, cy + ch - ay - ah, col)
         cv.rect(cx, ay, ax - cx, ah, col)
