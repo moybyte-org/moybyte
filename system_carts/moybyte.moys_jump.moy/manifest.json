@@ -1,0 +1,30 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Moy's Jump",
+  "id": "moybyte.moys_jump",
+  "fps": 60,
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "160x120",
+  "description": "Help Moy run, jump and grab the coins on the way to the flag. Made with blocks, so you can open it and change the rules.",
+  "genre": "platformer",
+  "moybyte": {
+    "type": "game",
+    "system": true,
+    "order": 105,
+    "editor": "junior",
+    "permissions": [
+      "graphics",
+      "input",
+      "audio"
+    ],
+    "config": {},
+    "edit": [],
+    "assets": {
+      "scenes": [
+        "main"
+      ]
+    }
+  }
+}

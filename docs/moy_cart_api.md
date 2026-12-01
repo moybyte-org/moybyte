@@ -495,6 +495,13 @@ actor touching `player`? → remove actor, change score by 1*, then *clear*, *dr
 scene*, *write score*. Inside a *for each … actor* block, "actor" always means the
 one it's currently looping over. (`system_carts/moybyte.coin_quest.moy` is the built-in demo.)
 
+A platformer adds the map: *draw the map* under *camera to x y*, so each level is
+a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to
+find the solid tiles. *make black see-through* lets the sky show around sprites
+and tiles, and *play music* starts a song from the bank.
+`system_carts/moybyte.moys_jump.moy` is the built-in demo: its walls, gravity and
+jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
+
 ## Make it fast (five habits)
 
 Every draw call is native on the device, so the usual cost is not *how* you draw —
