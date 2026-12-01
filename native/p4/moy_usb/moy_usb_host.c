@@ -23,7 +23,10 @@
 // every device and deregisters, the daemon frees what the library holds and
 // uninstalls it, and both tasks end; a start installs it all again.
 //
-// The state is one PSRAM allocation; the tasks' stacks are the RTOS's.
+// The state is one PSRAM allocation, and so are the two tasks' stacks (the
+// kernel's table, moy_tasks.h) and, by the board's sdkconfig
+// (USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM), every transfer's buffer and
+// descriptor list, which the controller's DMA reads in PSRAM.
 
 #include "moy_usb.h"
 
@@ -41,6 +44,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "moy_tasks.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "usb/usb_host.h"
@@ -73,11 +77,11 @@ typedef struct dev {
     volatile uint8_t inflight, out_busy;
     volatile uint8_t ctl_done, ctl_lost;
     volatile int ctl_status, ctl_n;
-} dev_t;
+} usbdev_t;
 
 typedef struct {
     usb_host_client_handle_t client;
-    dev_t dev[MOY_USB_DEVS];
+    usbdev_t dev[MOY_USB_DEVS];
     uint8_t pending[MOY_USB_DEVS];      // addresses the client has yet to take
     uint8_t npending;
     volatile uint8_t stopping, client_gone;
@@ -87,7 +91,7 @@ typedef struct {
 static host_t *H;
 static const char *TAG = "moy_usb";
 
-static dev_t *by_addr(uint8_t addr) {
+static usbdev_t *by_addr(uint8_t addr) {
     for (int i = 0; i < MOY_USB_DEVS; i++) {
         if (H->dev[i].used && H->dev[i].addr == addr) {
             return &H->dev[i];
@@ -98,7 +102,7 @@ static dev_t *by_addr(uint8_t addr) {
 
 // -- transfers ---------------------------------------------------------------------
 
-static int resubmit(dev_t *d, usb_transfer_t *x) {
+static int resubmit(usbdev_t *d, usb_transfer_t *x) {
     if (!d->closing && (x->status == USB_TRANSFER_STATUS_COMPLETED
                         || x->status == USB_TRANSFER_STATUS_TIMED_OUT)) {
         if (usb_host_transfer_submit(x) == ESP_OK) {
@@ -110,7 +114,7 @@ static int resubmit(dev_t *d, usb_transfer_t *x) {
 }
 
 static void in_cb(usb_transfer_t *x) {
-    dev_t *d = x->context;
+    usbdev_t *d = x->context;
     d->inflight--;
     if (x->status == USB_TRANSFER_STATUS_COMPLETED && x->actual_num_bytes > 0) {
         moy_usb_on_in(d->addr, x->data_buffer, (size_t)x->actual_num_bytes);
@@ -120,7 +124,7 @@ static void in_cb(usb_transfer_t *x) {
 
 static void hid_in_cb(usb_transfer_t *x) {
     hidif_t *f = x->context;
-    dev_t *d = f->d;
+    usbdev_t *d = f->d;
     d->inflight--;
     if (x->status == USB_TRANSFER_STATUS_COMPLETED && x->actual_num_bytes > 0) {
         moy_usb_on_hid_in(d->addr, f->num, x->data_buffer, (size_t)x->actual_num_bytes);
@@ -129,14 +133,14 @@ static void hid_in_cb(usb_transfer_t *x) {
 }
 
 static void out_cb(usb_transfer_t *x) {
-    dev_t *d = x->context;
+    usbdev_t *d = x->context;
     d->inflight--;
     d->out_busy = 0;
     moy_usb_on_sent(d->addr, x->status == USB_TRANSFER_STATUS_COMPLETED ? 0 : -MOY_USB_EIO);
 }
 
 static void ctl_cb(usb_transfer_t *x) {
-    dev_t *d = x->context;
+    usbdev_t *d = x->context;
     d->inflight--;
     d->ctl_status = x->status;
     d->ctl_n = x->actual_num_bytes;
@@ -145,7 +149,7 @@ static void ctl_cb(usb_transfer_t *x) {
 
 // A control request (`type` its bmRequestType) set up and submitted on the
 // device's control transfer: 0, or a negative errno.
-static int ctl_submit(dev_t *d, uint8_t type, uint8_t req, uint16_t value, uint16_t index,
+static int ctl_submit(usbdev_t *d, uint8_t type, uint8_t req, uint16_t value, uint16_t index,
                       const uint8_t *data, uint16_t n) {
     if (d->ctl == NULL || d->closing || d->ctl_lost || n > MAP_BYTES) {
         return -MOY_USB_ENODEV;
@@ -175,7 +179,7 @@ static int ctl_submit(dev_t *d, uint8_t type, uint8_t req, uint16_t value, uint1
 
 // A class request to interface `iface` (bmRequestType 0x21) from another
 // task (a serial line's), waited for by polling.
-static int ctl(dev_t *d, uint8_t req, uint16_t value, uint8_t iface, const uint8_t *data,
+static int ctl(usbdev_t *d, uint8_t req, uint16_t value, uint8_t iface, const uint8_t *data,
                uint16_t n) {
     for (int tries = 0; d->inflight && !d->ctl_done && tries < 50; tries++) {
         vTaskDelay(1);
@@ -186,7 +190,7 @@ static int ctl(dev_t *d, uint8_t req, uint16_t value, uint8_t iface, const uint8
 // A control request on the client task, its outcome waited for by pumping
 // the client's events: the bytes an IN request answered (copied to `out`),
 // 0 for an OUT one, or a negative errno.
-static int ctl_sync(dev_t *d, uint8_t type, uint8_t req, uint16_t value, uint16_t index,
+static int ctl_sync(usbdev_t *d, uint8_t type, uint8_t req, uint16_t value, uint16_t index,
                     uint8_t *out, uint16_t n) {
     int rc = ctl_submit(d, type, req, value, index, out, n);
     if (rc != 0) {
@@ -228,7 +232,7 @@ static void name_of(const usb_str_desc_t *s, char *out) {
 // The configuration walked: a HID device's HID interfaces, else the first
 // interface of a class the OS drives, and their endpoints. Returns the first
 // HID interface's boot kind.
-static uint8_t walk(dev_t *d, const usb_config_desc_t *cd, moy_usb_dev_t *info) {
+static uint8_t walk(usbdev_t *d, const usb_config_desc_t *cd, moy_usb_dev_t *info) {
     const uint8_t *p = (const uint8_t *)cd, *end = p + cd->wTotalLength;
     int cur = -1;
     hidif_t *hf = NULL;
@@ -293,7 +297,7 @@ static uint8_t walk(dev_t *d, const usb_config_desc_t *cd, moy_usb_dev_t *info) 
     return kind;
 }
 
-static void submit_in(dev_t *d, usb_transfer_t **x, uint8_t ep, int n, usb_transfer_cb_t cb,
+static void submit_in(usbdev_t *d, usb_transfer_t **x, uint8_t ep, int n, usb_transfer_cb_t cb,
                       void *ctx) {
     if (usb_host_transfer_alloc((size_t)n, 0, x) != ESP_OK) {
         *x = NULL;
@@ -312,7 +316,7 @@ static void submit_in(dev_t *d, usb_transfer_t **x, uint8_t ep, int n, usb_trans
 
 // A HID interface's protocol chosen (THE BUS's header above) and its IN
 // transfer started.
-static void hid_up(dev_t *d, hidif_t *f, uint8_t *buf) {
+static void hid_up(usbdev_t *d, hidif_t *f, uint8_t *buf) {
     uint8_t has = 0;
     if (f->map_len > 0 && f->map_len <= MAP_BYTES) {
         int got = ctl_sync(d, 0x81, 0x06, 0x2200, f->num, buf, f->map_len);  // GET_DESCRIPTOR: report
@@ -340,7 +344,7 @@ static void hid_up(dev_t *d, hidif_t *f, uint8_t *buf) {
 }
 
 static void take(uint8_t addr) {
-    dev_t *d = NULL;
+    usbdev_t *d = NULL;
     for (int i = 0; i < MOY_USB_DEVS && d == NULL; i++) {
         if (!H->dev[i].used) {
             d = &H->dev[i];
@@ -409,7 +413,7 @@ static void halt(usb_device_handle_t h, uint8_t ep) {
     }
 }
 
-static void let_go(dev_t *d) {
+static void let_go(usbdev_t *d) {
     if (!d->used || d->closing) {
         return;
     }
@@ -432,7 +436,7 @@ static void gone(usb_device_handle_t h) {
 
 static void reap(void) {
     for (int i = 0; i < MOY_USB_DEVS; i++) {
-        dev_t *d = &H->dev[i];
+        usbdev_t *d = &H->dev[i];
         if (!d->used || !d->closing || d->inflight) {
             continue;
         }
@@ -497,7 +501,7 @@ static void client_task(void *arg) {
     }
     usb_host_client_deregister(H->client);
     H->client_gone = 1;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_USBCLI, NULL);
 }
 
 // The stop's order: the root port powered down first, while every layer of
@@ -532,7 +536,7 @@ static void daemon_task(void *arg) {
     usb_host_uninstall();
     SemaphoreHandle_t done = H->done;
     xSemaphoreGive(done);
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_USBLIB, NULL);
 }
 
 // -- the ops -------------------------------------------------------------------------
@@ -571,7 +575,7 @@ static int op_start(void) {
         return -MOY_USB_ENODEV;
     }
     H = h;
-    xTaskCreatePinnedToCore(daemon_task, "usb_lib", 3072, NULL, 6, NULL, 0);
+    moy_task_spawn(MOY_TASK_USBLIB, daemon_task, NULL, NULL);
     usb_host_client_config_t cc = {
         .is_synchronous = false,
         .max_num_event_msg = 8,
@@ -580,7 +584,7 @@ static int op_start(void) {
     if (usb_host_client_register(&cc, &H->client) != ESP_OK) {
         return -MOY_USB_ENODEV;
     }
-    xTaskCreatePinnedToCore(client_task, "usb_cli", 4096, NULL, 5, NULL, 0);
+    moy_task_spawn(MOY_TASK_USBCLI, client_task, NULL, NULL);
     return 0;
 }
 
@@ -598,7 +602,7 @@ static void op_stop(void) {
 }
 
 static int op_line(uint8_t addr, uint32_t baud) {
-    dev_t *d = H != NULL ? by_addr(addr) : NULL;
+    usbdev_t *d = H != NULL ? by_addr(addr) : NULL;
     if (d == NULL) {
         return -MOY_USB_ENODEV;
     }
@@ -612,7 +616,7 @@ static int op_line(uint8_t addr, uint32_t baud) {
 }
 
 static int op_send(uint8_t addr, const uint8_t *data, size_t n) {
-    dev_t *d = H != NULL ? by_addr(addr) : NULL;
+    usbdev_t *d = H != NULL ? by_addr(addr) : NULL;
     if (d == NULL || d->out == NULL || d->closing) {
         return -MOY_USB_ENODEV;
     }

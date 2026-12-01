@@ -11,7 +11,8 @@
 //
 // Outside the table: MicroPython's own mp_task (moy_kernel.c's pinned copy of
 // the port's), the panel flush's feeder (native/moy_flush, whose harness builds
-// it with no board) and the P4 silicon tier's (native/p4).
+// it with no board) and the P4 silicon tier's (native/p4), but for its USB
+// host's daemon and client (USBLIB, USBCLI: native/p4/moy_usb/moy_usb_host.c).
 
 #ifndef MOY_TASKS_H
 #define MOY_TASKS_H
@@ -87,6 +88,10 @@
 #define MOY_TASK_SVC_PSRAM 1
 #endif
 
+// The P4's USB host (native/p4/moy_usb/moy_usb_host.c): the host library's
+// daemon and the class drivers' client, their stacks in PSRAM. Neither runs
+// with the cache off (the controller's interrupt is not IRAM-safe, and
+// neither task touches flash), and the controller's DMA never reads a stack.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
@@ -97,6 +102,8 @@
     X(FETCH, "moy_fetch", 6144, 5, 0, 0) \
     X(LORA, "moy_lora", 4096, 10, 0, 0) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
+    X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
+    X(USBCLI, "usb_cli", 4096, 5, 0, 1) \
     X(SVC, "moy_svc", MOYCORE_SVC_STACK, MOYCORE_SVC_PRIO, MOY_TASK_SVC_CORE, MOY_TASK_SVC_PSRAM) \
     X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_TASK_CALLER, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
