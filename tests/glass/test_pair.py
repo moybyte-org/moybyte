@@ -160,10 +160,18 @@ def match_carts(zero):
 # arrows the d-pad on every surface (runtime/run/host_api.py's DESK_KEYS).
 TO_LOBBY = [{"key": "Enter"}, {"wait": 800}, {"key": "ArrowDown"}, {"wait": 500},
             {"key": "Enter"}, {"wait": 1500}]
-# A host's lobby on the page's link: a peer whose state is 3, hosting.
+# A host's lobby on the page's link, listed for HOST_SETTLED_MS on end: a
+# peer whose state is 3, hosting. A free host probing the page's channel is
+# listed for its one tick and goes home unless it heard the page there
+# (moy_match.h, THE CHANNEL); a host still listed past the peers' 2 s life
+# has stayed, and its row is there when Join is pressed.
+HOST_SETTLED_MS = 3000
 HOST_LISTED = ("window.__moyState().then(function (s) { var l = s.link_stats; "
-               "return !!(l && l.peers && l.peers.some(function (p) { "
-               "return p[3] == 3; })); })")
+               "var on = !!(l && l.peers && l.peers.some(function (p) { "
+               "return p[3] == 3; })); var t = performance.now(); "
+               "if (!on) { window.__hostSince = 0; return false; } "
+               "if (!window.__hostSince) { window.__hostSince = t; } "
+               "return t - window.__hostSince >= %d; })" % HOST_SETTLED_MS)
 # How long the console waits for its guest, and how often it looks.
 JOIN_S, LOOK_S = 150, 2.0
 
@@ -215,8 +223,8 @@ def test_the_page_plays_a_match_against_a_console(zero, mirror, match_carts, car
              "timeout": 120000},
             {"wait": 2000},
         ] + TO_LOBBY + [
-            {"waitFor": HOST_LISTED, "timeout": 60000},
-            {"wait": 1500}, {"key": "ArrowDown"}, {"wait": 500}, {"key": "Enter"},
+            {"waitFor": HOST_LISTED, "timeout": 90000},
+            {"key": "ArrowDown"}, {"wait": 300}, {"key": "Enter"},
             {"js": state % "JOINED"},
             {"waitFor": "window.__moyState().then(function (s) { return !!(s.link && "
                         "s.link[2] && s.link[3] > 600); })", "timeout": 180000},
