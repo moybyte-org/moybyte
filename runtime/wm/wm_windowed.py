@@ -863,18 +863,21 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     self._drop_win(self.windows.pop(g))
                     _strip.release()    # the layers the gone window's strip kept go back
                     self.ws.procs.dropped(g)    # a running set's game ends with it
-            pushed = keys[-1] if keys and keys[-1] not in self.windows else None
-            for depth, g in enumerate(keys):
-                if g not in self.windows:
-                    self.windows[g] = self._make_window(g, g, depth)
             # The z-order keeps its windows where they were; a new one opens
-            # on top.
+            # on top. The gone ones leave it before a new window is made,
+            # whose first draw (`prewarm`) walks it.
             # A loop, not a comprehension: one would close over `alive`,
             # and a closed-over local is a cell made at every call.
             order = []
             for g in self.z_order:
                 if g in alive:
                     order.append(g)
+            self.z_order = order
+            pushed = keys[-1] if keys and keys[-1] not in self.windows else None
+            for depth, g in enumerate(keys):
+                if g not in self.windows:
+                    self.windows[g] = self._make_window(g, g, depth)
+            order = list(order)
             for g in keys:
                 if g not in order:
                     order.append(g)
