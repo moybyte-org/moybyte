@@ -387,16 +387,16 @@ def test_pointer_taps_insert_and_action_bar(tmp_path):
 # Kid-facing copy: forever-is-bounded + wait hints surface in the editor
 # ----------------------------------------------------------------------------
 
-def test_forever_compiles_to_the_bounded_loop(tmp_path):
+def test_forever_compiles_to_a_loop_that_yields_each_frame(tmp_path):
     ws, _, _ = _ws_with_block_cart(tmp_path)
     ws.text.open_blocks()
     be = ws.block_ui.blocks_ed
     go_to_insert(be, 1)
     be.insert_block("forever")
     assert _select_type(be, "forever")
-    # the compiled forever is the bounded loop (Part-1 contract)
+    # the compiled forever is its thread's loop, a frame a pass
     src = blocks.compile_blocks(be.program)
-    assert "while True" not in src and "range(100000)" in src
+    assert "while True:" in src and "yield 1" in src
 
 
 # ----------------------------------------------------------------------------

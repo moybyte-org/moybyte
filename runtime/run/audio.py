@@ -6,7 +6,9 @@ MicroPython device port (frozen as the top-level module `audio`, staged by
 build.sh).
 
 It holds the sound DATA MODEL -- the kid-authored, JSON-serializable cart audio:
-       note   = [pitch, wave, vol] or [pitch, wave, vol, eff]   (the atom)
+       note   = [pitch, wave, vol] or [pitch, wave, vol, eff]   (the atom), or a
+                chord step [pitch, wave, vol, eff, lo, hi]: up to two voices at
+                lo/hi semitones (1..15) above pitch, on the same channel
        SFX     = {speed, loop, steps:[note]}   (a short blip/effect)
        music   = {speed, loop, pattern:[row]}  (rows: one SFX id, or a list of
                                                 up to 4 ids -- one per channel)
@@ -123,6 +125,7 @@ def _clampi(v, lo, hi):
 # changes playback. A reader cuts one past this many characters and drops a
 # non-string.
 SFX_NAME_MAX = 24
+CHORD_INTERVAL_MAX = 15     # a chord step's widest interval (SPEC.md 8.1)
 
 # SPEC.md 8.4: an SFX may be a CLIP, a recording the cart carries as a file
 # beside sounds.json -- raw signed 16-bit little-endian mono at CLIP_RATE.
@@ -147,14 +150,15 @@ def clip_name_ok(name):
 
 class SFX:
     """A short sound effect: a list of [pitch, wave, vol] (or [pitch, wave, vol,
-    eff]) steps at `speed` steps/second. Plain data; round-trips through
-    to_dict/from_dict (JSON). The 4th field is the OPTIONAL per-note effect
-    (#170, PICO-8 numbering, FX_*); a step without one serializes 3-element so
-    pre-#170 banks stay byte-identical on disk."""
+    eff], or a chord step [pitch, wave, vol, eff, lo, hi]) steps at `speed`
+    steps/second. Plain data; round-trips through to_dict/from_dict (JSON).
+    The 4th field is the OPTIONAL per-note effect (#170, PICO-8 numbering,
+    FX_*); a step without one serializes 3-element so pre-#170 banks stay
+    byte-identical on disk."""
 
     def __init__(self, steps=None, speed=8, loop=False, loop_start=0,
                  filters=0, name=None, clip=None, pcm=None):
-        # normalize each step to a [pitch, wave, vol(, eff)] list of ints
+        # normalize each step to a [pitch, wave, vol(, eff(, lo(, hi)))] list of ints
         self.steps = [self._norm(s) for s in (steps or [])]
         # FRACTIONAL speeds are legal, exactly as libmoy declares them
         # ("float speed; fractions legal"; <= 0 falls to the SPEC default 8).
@@ -201,9 +205,15 @@ class SFX:
         vol = int(s[2]) if len(s) > 2 else 6
         eff = int(s[3]) if len(s) > 3 else 0
         step = [pitch, _clampi(wave, 0, 7), _clampi(vol, 0, 7)]
-        if eff:
+        # A chord step's intervals (SPEC.md 8.1): one outside 0..15 is no
+        # voice, as libmoy reads it, and trailing zeros are dropped.
+        chord = [int(iv) for iv in s[4:6]]
+        chord = [iv if 0 <= iv <= CHORD_INTERVAL_MAX else 0 for iv in chord]
+        while chord and not chord[-1]:
+            chord.pop()
+        if eff or chord:
             step.append(_clampi(eff, 0, 7))
-        return step
+        return step + chord
 
     def is_clip(self):
         return self.clip is not None

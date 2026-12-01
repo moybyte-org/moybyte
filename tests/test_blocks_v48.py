@@ -295,27 +295,31 @@ def test_stop_returns_from_the_script():
     assert fake["ran"] == 1                          # stopped before the second set
 
 
-def test_wait_until_is_a_documented_noop_helper():
-    prog = _program(["x"], None, [
-        mk("on_update", children=[
-            mk("wait_until", {"cond": mk("op_gt", {"a": mk("var", {"var": "x"}), "b": 0})})])])
+def test_wait_until_holds_its_script_frame_by_frame_until_the_condition():
+    prog = _program(["x", "y"], None, [
+        mk("on_start", children=[
+            mk("wait_until", {"cond": mk("op_gt", {"a": mk("var", {"var": "x"}), "b": 0})}),
+            mk("set_var", {"var": "y", "value": 1})])])
     src = blocks.compile_blocks(prog)
-    assert "def _wait_until(" in src and "while True" not in src
     _assert_portable(src)
-    _run_cart(src, frames=2)                         # never blocks the frame loop
+    fake = _run_cart(src, frames=5)                  # never blocks the frame loop
+    assert fake["y"] == 0
+    fake["x"] = 1
+    fake["_update"](1 / 30)
+    assert fake["y"] == 1
 
 
-def test_forever_and_wait_semantics_unchanged():
-    # the pre-#48 frame-yielding semantics for forever (bounded) and wait (no-op) must
-    # not have regressed.
-    prog = _program([], None, [
-        mk("on_start", children=[mk("wait", {"secs": 1})]),
-        mk("on_draw", children=[
-            mk("forever", children=[mk("cls", {"color": "black"})])])])
+def test_a_custom_block_that_waits_holds_its_caller():
+    prog = _program(["n"], None, [
+        mk("on_start", children=[mk("call", {"name": "pause", "args": []}),
+                                 mk("set_var", {"var": "n", "value": 1})])])
+    prog["procs"] = [{"t": "proc_def", "p": {"name": "pause", "params": []},
+                      "c": [mk("wait", {"secs": 1})]}]
     src = blocks.compile_blocks(prog)
-    assert "while True" not in src and "range(100000)" in src
-    assert "def _wait(" in src
+    assert "yield from pause()" in src
     _assert_portable(src)
+    assert _run_cart(src, frames=20)["n"] == 0
+    assert _run_cart(src, frames=40)["n"] == 1
 
 
 # ============================================================================

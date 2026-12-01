@@ -53,23 +53,28 @@ def test_manifest_names_junior_and_the_small_canvas():
 
 
 def test_the_rules_have_the_shapes_junior_shows():
-    """Moy's update is its rules, each an `if` over one trigger, then the one
-    call to its body (`fall`); the coin's update is its pickup rule; the
-    level's start turns the music on."""
+    """Moy's update is its two rules, each an `if` over one trigger, then
+    "always → fall 5" (gravity, docs/junior_learning_2026-12.md §2.3) and
+    the one call to its body; each thing Moy bumps holds its own bump rule
+    (§2.2); the level's start turns the music on."""
     prog = _program()
     moy = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
-    triggers = [r["p"]["cond"] for r in moy[:-1]]
-    assert all(r["t"] == "if" for r in moy[:-1])
-    assert moy[-1] == {"t": "call", "p": {"name": "fall", "args": []}}
+    triggers = [r["p"]["cond"] for r in moy[:2]]
+    assert all(r["t"] == "if" for r in moy[:2])
+    assert moy[2] == {"t": "always", "p": {}, "c": [
+        {"t": "call", "p": {"name": "fall", "args": [5]}}]}
+    assert moy[3] == {"t": "call", "p": {"name": "body", "args": []}}
     assert triggers[0]["t"] == "op_or"                          # <- -> held
     assert [triggers[0]["p"][k]["t"] for k in "ab"] == ["btn", "btn"]
     assert triggers[1] == {"t": "btnp", "p": {"dir": "up"}}     # up pressed
-    assert [t["p"].get("tag") for t in triggers[2:]] == ["spikes", "flag"]
     assert [a["p"]["name"] for a in moy[0]["c"]] == ["walk"]
     assert moy[1]["c"] == [{"t": "call", "p": {"name": "jump", "args": [3]}}]
-    coin = _hat(_object(prog, "coin")["scripts"], "on_update")["c"]
-    assert len(coin) == 1 and coin[0]["p"]["cond"]["p"]["tag"] == "moy"
-    assert [a["t"] for a in coin[0]["c"]] == ["change_var", "sfx", "remove_actor"]
+    for tag, acts in (("coin", ["change_var", "sfx", "remove_actor"]), ("flag", ["call"]),
+                      ("spikes", ["sfx", "call"])):
+        rules = _hat(_object(prog, tag)["scripts"], "on_update")["c"]
+        assert len(rules) == 1 and rules[0]["p"]["cond"] == {
+            "t": "actor_bumps", "p": {"tag": "moy"}}
+        assert [a["t"] for a in rules[0]["c"]] == acts
     start = _hat(prog["scripts"], "on_start")["c"]
     assert start == [{"t": "music", "p": {"n": 0}}]
 
@@ -109,18 +114,20 @@ def test_the_last_level_is_the_last_scene_not_a_number():
     assert 'load_scene((str("level") + str((level + 1))))' in src
 
 
-def test_the_bank_holds_the_soft_sounds_and_a_voiced_chord_song():
+def test_the_bank_holds_the_soft_sounds_and_a_chord_step_song():
+    """The song is chord steps and drums, two channels, so the game's
+    sounds have the other two to themselves."""
     from runtime import junior_music as M
     bank = json.loads((CART / "sounds.json").read_text())
     names = [s.get("name") for s in bank["sfx"]]
-    assert names == ["coin", "jump", "hit", "goal", "chords", "chords 2", "chords 3", "drums"]
+    assert names == ["coin", "jump", "hit", "goal", "chords", "drums"]
     ready = {k: [list(x) for x in st] for k, _p, _m, _sp, st in M.READY}
     assert all(bank["sfx"][i]["steps"] == ready[names[i]] for i in range(4))
-    assert bank["music"][0]["pattern"] == [[4, 5, 6, 7]] and bank["music"][0]["loop"]
-    voices = [bank["sfx"][4 + v]["steps"] for v in range(3)]
-    assert all(len(st) == 32 for st in voices)
-    assert [st[0][0] for st in voices] == [60, 64, 67]              # C E G at once
-    assert max(s[2] for st in voices for s in st) <= 2              # quiet
+    assert bank["music"][0]["pattern"] == [[4, 5]] and bank["music"][0]["loop"]
+    chords = bank["sfx"][4]["steps"]
+    assert len(chords) == 32
+    assert chords[0][0] == 60 and chords[0][4:] == [4, 7]           # C E G at once
+    assert max(s[2] for s in chords) <= 3                           # quiet
 
 
 # -- the cart on the console -------------------------------------------------
@@ -247,6 +254,29 @@ def test_the_flag_loads_level_two(game):
     assert game.ns["px"] - (LEVEL_W + START[0]) <= 1 and game.ns["py"] == START[1]
     step(game, 30, ("right",))
     assert game.ns["level"] == 1 and game.ns["px"] > LEVEL_W + START[0]
+
+
+def test_the_level_has_a_ceiling(game):
+    game.ns["jh"] = 30                                     # a jump far past the top
+    game.ns["jbuf"] = 8
+    assert until(game, lambda ws: ws.ns["py"] == 0)
+    step(game)
+    assert game.ns["py"] == 0 or game.ns["vy"] >= 0        # stopped there, then falls
+    assert until(game, lambda ws: ws.ns["py"] == START[1] and ws.ns["air"] == 0, n=120)
+
+
+def test_a_hero_buried_in_ground_starts_on_top_of_it(game):
+    ns = game.ns
+    ground = ns["mget"](1, 13)                             # the grass under Moy's start
+    assert ns["fget"](ground, 0)
+    ns["mset"](1, 12, ground)                              # Moy's start cell made Ground,
+    ns["mset"](1, 11, ground)                              # and the one above it
+    ns["restart"]()
+    assert (ns["px"], ns["py"]) == (START[0], START[1] - 16)   # the first free cell above
+    for row in range(13):
+        ns["mset"](1, row, ground)                         # the column solid to the top
+    ns["restart"]()
+    assert ns["py"] == 0
 
 
 def test_falling_into_a_pit_restarts_the_level(game):

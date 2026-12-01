@@ -39,25 +39,48 @@ def test_the_starter_projects_to_the_rules_the_readme_draws():
     assert pages[:3] == ["moy", "coin", "flag"] and pages[-1] == R.LEVEL
     moy = R.strips(prog, "moy")
     assert [(s.when, [R.action_of(prog, a) for a in s.acts]) for s in moy] == [
-        ("held:lr", ["walk"]), ("press:up", ["jump"]), ("touch:spikes", ["sfx", "again"]),
-        ("touch:flag", ["next"])]
-    assert [R.number_of(s.acts[0]) for s in moy[:2]] == [2, 3]
-    coin = R.strips(prog, "coin")
-    assert [R.action_of(prog, a) for a in coin[0].acts] == ["score", "sfx", "gone"]
+        ("held:lr", ["walk"]), ("press:up", ["jump"]), ("always", ["fall"])]
+    assert [R.number_of(s.acts[0]) for s in moy] == [2, 3, 5]
+    assert moy[2].kind == R.ALWAYS
+    # the bump rules are on the bumped thing's page (§2.2)
+    for tag, acts in (("coin", ["score", "sfx", "gone"]), ("flag", ["next"]),
+                      ("spikes", ["sfx", "again"])):
+        assert [(s.when, [R.action_of(prog, a) for a in s.acts])
+                for s in R.strips(prog, tag)] == [("bump:moy", acts)]
     level = R.strips(prog, R.LEVEL)
     assert [(s.kind, s.when, [R.action_of(prog, a) for a in s.acts]) for s in level] == [
         (R.START, "start", ["music"])]
     assert R.unreadable(prog) is None
 
 
-def test_the_bare_fall_call_is_the_body_kept_and_not_shown():
+def test_the_bare_body_call_is_kept_and_not_shown():
     prog = _prog()
     upd = [s for s in prog["objects"][0]["scripts"] if s["t"] == "on_update"][0]
-    assert R.is_body(upd["c"][-1]) and upd["c"][-1]["p"]["name"] == "fall"
+    assert R.is_body(upd["c"][-1]) and upd["c"][-1]["p"]["name"] == "body"
     assert all(s.stmt is not upd["c"][-1] for s in R.strips(prog, "moy"))
-    # a new rule goes before the body, so the frame's input comes before its fall
+    # a new rule goes before always and the body: the frame's input, then
+    # the pull, then the body's move
     R.add_rule(prog, "moy", "press:a")
-    assert R.is_body(upd["c"][-1]) and upd["c"][-2]["p"]["cond"]["t"] == "btnp"
+    assert R.is_body(upd["c"][-1]) and upd["c"][-2]["t"] == "always"
+    assert upd["c"][-3]["p"]["cond"]["t"] == "btnp"
+
+
+def test_always_is_one_strip_a_page_before_the_body():
+    prog = _prog()
+    tags = R.tags_of(prog, _scene())
+    assert "always" not in R.triggers(prog, "moy", tags)       # Moy has one
+    assert "always" in R.triggers(prog, "coin", tags)
+    i = R.add_rule(prog, "coin", "always", [R.make_action(prog, "hide")])
+    s = R.strips(prog, "coin")[i]
+    assert s.kind == R.ALWAYS and [R.action_of(prog, a) for a in s.acts] == ["hide"]
+    assert "always" not in R.triggers(prog, "coin", tags)
+    # an always strip turned into a rule keeps its actions, and back
+    i = R.set_trigger(prog, "coin", i, "press:a")
+    assert R.strips(prog, "coin")[i].when == "press:a"
+    i = R.set_trigger(prog, "coin", i, "always")
+    assert R.strips(prog, "coin")[i].kind == R.ALWAYS
+    R.remove_rule(prog, "coin", i)
+    assert [s.when for s in R.strips(prog, "coin")] == ["bump:moy"]
 
 
 def test_projecting_every_page_leaves_the_program_as_it_was():
@@ -89,18 +112,15 @@ def test_an_edit_and_its_inverse_round_trip_to_the_same_program():
     assert json.dumps(prog) == want
 
 
-def test_the_starters_strips_compile_and_peek_lights_their_if():
+def test_the_starters_strips_are_real_code():
+    """§7: "always → fall 5" is the line `fall(5)` in Moy's loop, before its
+    body, and a bump is one `if` on the bumped thing's loop."""
     from runtime import blocks
-    prog = _prog()
-    lines, lo, hi = R.peek(prog, "moy", 1)
-    assert hi > lo and lines[lo].strip() == "if btnp(\"up\"):"
-    assert "jump(3)" in "\n".join(lines[lo:hi])
-    assert lines == blocks.compile_blocks(prog).rstrip("\n").split("\n")
-    # a thing's only rule: its own lines, not its loop's
-    lines, lo, hi = R.peek(prog, "coin", 0)
-    assert hi - lo == 4 and lines[lo].strip() == "if touching(_self, \"moy\"):"
-    lines, lo, hi = R.peek(prog, R.LEVEL, 0)
-    assert lines[lo:hi] == ["    music(0)"]
+    src = blocks.compile_blocks(_prog())
+    moy = src[src.index('for _self in actors("moy"):'):]
+    assert moy.index("fall(5)") < moy.index("body()")
+    coin = src[src.index('for _self in actors("coin"):'):]
+    assert coin.split("\n")[1].strip() == 'if _bump(_self, "moy"):'
 
 
 def test_a_statement_junior_has_no_tile_for_is_grey_and_unreadable():
@@ -127,9 +147,10 @@ def test_a_strips_plus_offers_actions_and_a_trigger_slot_offers_triggers():
     trig = R.triggers(prog, "moy", tags)
     assert set(acts) <= set(R.ACTIONS) and not set(acts) & set(trig)
     assert all(t not in R.ACTIONS for t in trig)
-    # a thing touches the others, never itself; the level touches nothing
-    assert "touch:coin" in trig and "touch:moy" not in trig
-    assert not [t for t in R.triggers(prog, R.LEVEL, tags) if t.startswith("touch:")]
+    # a thing is bumped by the others, never itself; the level by nothing
+    assert "bump:coin" in trig and "bump:moy" not in trig
+    assert "bump:moy" in R.triggers(prog, "coin", tags)
+    assert not [t for t in R.triggers(prog, R.LEVEL, tags) if t.startswith("bump:")]
     # the level has its start already, a thing has none yet
     assert "start" not in R.triggers(prog, R.LEVEL, tags) and "start" in trig
 
@@ -247,6 +268,67 @@ def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     assert [R.action_of(saved, a) for a in R.strips(saved, "moy")[0].acts] == ["walk", "jump"]
 
 
+def _apex(ws, drv):
+    """How high "jump 3" takes Moy from where it stands, in pixels."""
+    _frames(ws, drv, 20)
+    y0 = top = ws.ns["py"]
+    ws.ns["jump"](3)
+    for _ in range(150):
+        drv.frame(DT)
+        top = min(top, ws.ns["py"])
+    return y0 - top
+
+
+def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
+    """§2.3: "always → fall 5" is the pull; at 2 the jump goes two and a
+    half times as high, at 0 Moy floats up to the level's ceiling."""
+    ws, drv = junior
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("page", "moy"))
+    h5 = _apex(ws, drv)
+    assert 24 <= h5 <= 30                                # "jump 3": three tiles and a half
+    _tap(ws, drv, lambda t: t == ("tile", 2, 0))         # the fall tile's number
+    _frames(ws, drv, 1)
+    _shot(ws, "rules-fall")
+    assert j.pick["kind"] == "num" and (j.pick["lo"], j.pick["hi"]) == (0, 10)
+    _tap(ws, drv, lambda t: t == ("num", 2))
+    assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "moy")[2].acts[0]) == 2
+    h2 = _apex(ws, drv)
+    assert 2.2 * h5 <= h2 <= 2.8 * h5
+    _tap(ws, drv, lambda t: t == ("tile", 2, 0))
+    _tap(ws, drv, lambda t: t == ("num", 0))
+    _apex(ws, drv)
+    assert ws.ns["py"] == 0                              # at the ceiling, and staying
+    # no fall rule at all is no pull too: the strip's bin
+    _tap(ws, drv, lambda t: t == ("tile", 2, -1))
+    _tap(ws, drv, lambda t: t == ("bin",))
+    assert [s.when for s in R.strips(ws.block_ui.blocks_ed.program, "moy")] == [
+        "held:lr", "press:up"]
+    _apex(ws, drv)
+    assert ws.ns["py"] == 0
+
+
+def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
+    """Spikes that only make a sound, with Moy standing in them: one sound,
+    not one a frame."""
+    ws, drv = junior
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("page", "spikes"))
+    _shot(ws, "rules-bump")
+    _tap(ws, drv, lambda t: t == ("tile", 0, 1))         # "the level again"
+    _tap(ws, drv, lambda t: t == ("bin",))
+    assert [R.action_of(ws.block_ui.blocks_ed.program, a)
+            for a in R.strips(ws.block_ui.blocks_ed.program, "spikes")[0].acts] == ["sfx"]
+    _frames(ws, drv, 4)
+    heard = []
+    ws.ns["sfx"] = lambda n, *a: heard.append(n)
+    spike = ws.ns["actors"]("spikes")[0]
+    ws.ns["px"], ws.ns["py"] = spike.x, spike.y
+    _frames(ws, drv, 30)
+    assert heard.count(2) == 1 and ws.ns["px"] == spike.x
+    assert j.page == "spikes"
+
+
 def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     ws, drv = junior
     j = _j(ws)
@@ -255,7 +337,7 @@ def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     assert offered == R.triggers(ws.block_ui.blocks_ed.program, "moy", j.tags())
     _tap(ws, drv, lambda t: t == ("bin",))
     prog = ws.block_ui.blocks_ed.program
-    assert [s.when for s in R.strips(prog, "moy")] == ["held:lr", "touch:spikes", "touch:flag"]
+    assert [s.when for s in R.strips(prog, "moy")] == ["held:lr", "always"]
 
 
 def test_a_number_tile_opens_the_numbers_and_a_cell_sets_it(junior):
@@ -338,7 +420,7 @@ def test_keys_show_the_ring_and_walk_the_readmes_focus_order(junior):
     assert not j.keys
 
 
-def test_words_peek_and_grow_and_back_to_junior(junior):
+def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     from runtime import moy_carts
     ws, drv = junior
     app, j = ws.editor_app, _j(ws)
@@ -348,20 +430,22 @@ def test_words_peek_and_grow_and_back_to_junior(junior):
     _shot(ws, "rules-words")
     app.open_zone_tab("words")
     _tap(ws, drv, lambda t: t == ("page", "moy"))
-    j.picked = 1
-    app.open_zone_tab("peek")
-    _frames(ws, drv)
-    assert j.peeking
-    _shot(ws, "peek")
-    _tap(ws, drv, lambda t: t == ("grow",))
+    _tap(ws, drv, lambda t: t == ("tile", 1, 0))        # the jump's number
+    _tap(ws, drv, lambda t: t == ("off",))
+    app.open_zone_tab("grow")
     path = ws.cart["path"]
     assert not app.junior and ws.editor_desk.key == "code" and app.tab == "blocks"
+    # the full Editor lands on the jump tile's block, inside its rule
+    be = ws.block_ui.blocks_ed
+    _frames(ws, drv)
+    _shot(ws, "grown-rule")
+    assert be.selected_block() is R.strips(be.program, "moy")[1].acts[0]
+    assert be.selected_block() == {"t": "call", "p": {"name": "jump", "args": [3]}}
     assert moy_carts.editor_of(path) is None
     assert app.junior_band() == (True, None)
     _frames(ws, drv)
     _shot(ws, "grown-readable")
     # a block Junior has no tile for turns the way back off, and says which
-    be = ws.block_ui.blocks_ed
     loop = {"t": "repeat", "p": {"times": 3}, "c": []}
     be._record()
     R.strips(be.program, "coin")[0].where.append(loop)
@@ -373,6 +457,20 @@ def test_words_peek_and_grow_and_back_to_junior(junior):
     ws.history.undo()
     assert app.back_to_junior()
     assert app.junior and moy_carts.editor_of(path) == "junior"
+
+
+def test_grow_from_music_opens_the_full_music_tab_on_the_song(junior):
+    ws, drv = junior
+    app, j = ws.editor_app, _j(ws)
+    _tap(ws, drv, lambda t: t == ("tab", "music"))
+    track = j.musicview().track()
+    app.open_zone_tab("grow")
+    _frames(ws, drv)
+    _shot(ws, "grown-music")
+    assert not app.junior and app.tab == "music"
+    me = ws.music_ui.musicedit
+    assert me.view == me.SONG_VIEW and me.track_idx == track
+    assert app.back_to_junior() and app.junior
 
 
 def test_a_grey_tile_opens_the_full_editor_there_and_the_band_leads_back(junior):
@@ -489,8 +587,8 @@ def test_hear_plays_alone_and_hands_the_sound_back(sound):
     assert mv._aud is not None and na.focused() == mv._aud.h and not _heard(ws)
     _tap(ws, drv, lambda t: t == ("hear",))
     assert mv._aud is None and na.focused() == 0
-    _tap(ws, drv, lambda t: t == ("chord", 2))           # a touched chord: three voices at once
-    assert na.focused() == mv._aud.h and na.active(mv._aud.h) & 0x7 == 0x7
+    _tap(ws, drv, lambda t: t == ("chord", 2))           # a touched chord: one chord step channel
+    assert na.focused() == mv._aud.h and na.active(mv._aud.h) & 0xF == 0x1
     mv._aud_until = 1
     _frames(ws, drv, 1)
     assert mv._aud is None and na.focused() == 0
@@ -879,27 +977,31 @@ def test_moys_jumps_song_reads_back_unchanged():
     want = bank.to_dict()
     song = M.read_song(bank, 0)
     assert song == dict(chords=[0, 0, 2, 2, 3, 3, 1, 1], drums=[1, 2] * 4, wave=5, on=True,
-                        ids=(4, 5, 6, 7))
+                        ids=(4, 5))
     M.write_song(bank, 0, song)
     assert bank.to_dict() == want
     assert M.read_song(bank, 0) == song
 
 
-def test_a_new_song_is_a_voiced_chord_and_drums_on_a_four_lane_row():
+def test_a_new_song_is_chord_steps_and_drums_on_a_two_lane_row():
+    """A chord is one chord step (SPEC.md 8.1), so the song takes two
+    channels and leaves the game two."""
     from runtime import junior_music as M
     from runtime.audio import AudioBank, MusicTrack
     bank = AudioBank([], [MusicTrack([-1], 4)])
     song = M.new_song()
     M.write_song(bank, 0, song)
-    assert bank.music[0].pattern == [[0, 1, 2, 3]] and song["ids"] == (0, 1, 2, 3)
+    assert bank.music[0].pattern == [[0, 1]] and song["ids"] == (0, 1)
+    assert bank.to_dict()["sfx"][0]["name"] == "chords"
     assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
-    # C's root, third and fifth at once, the piano's soft pluck, held into
-    # the next C (no fade), then faded where G follows
-    assert [bank.sfx[v].steps[0][0] for v in range(3)] == [60, 64, 67]
-    assert bank.sfx[0].steps[:8] == [[60, 5, 2], [60, 5, 2], [60, 5, 1], [60, 5, 1],
-                                     [60, 5, 1], [60, 5, 1], [60, 5, 1], [60, 5, 1, 5]]
+    # C's root, third and fifth at once on one step, the piano's soft
+    # pluck, held into the next C (no fade), then faded where G follows
+    c = [4, 7]
+    assert bank.sfx[0].steps[:8] == [[60, 5, v, e] + c for v, e in
+                                     ((3, 0), (3, 0), (2, 0), (2, 0),
+                                      (2, 0), (2, 0), (2, 0), (2, 5))]
     assert bank.sfx[0].filters == 72 and bank.sfx[0].speed == M.CHORD_SPEED
-    assert max(s[2] for v in range(3) for s in bank.sfx[v].steps) <= 2
+    assert max(s[2] for s in bank.sfx[0].steps) <= 3
 
 
 def test_the_arpeggio_song_reads_and_its_next_edit_voices_it():
@@ -915,10 +1017,37 @@ def test_the_arpeggio_song_reads_and_its_next_edit_voices_it():
                      [MusicTrack([[0, 1]], 0.25)])
     song = M.read_song(bank, 0)
     assert song["chords"] == list(M.NEW_CHORDS) and song["drums"] == [1, 2] * 4
-    assert song["ids"] == (0, -1, -1, 1) and song["wave"] == 0
+    assert song["ids"] == (0, 1) and song["wave"] == 0
     M.write_song(bank, 0, song)
-    assert bank.music[0].pattern == [[0, 2, 3, 1]] and bank.sfx[1].steps[0] == M.BOOM
+    assert bank.music[0].pattern == [[0, 1]] and bank.sfx[1].steps[0] == M.BOOM
+    assert len(bank.sfx) == 2 and bank.sfx[0].steps[0][4:] == [4, 7]
     assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
+
+
+def test_the_voiced_song_reads_and_its_next_edit_writes_chord_steps():
+    """A song of the three-sound form Junior wrote on 2026-12-01: a voice a
+    channel, [low, mid, top, drums]. Its next edit writes the chords as chord
+    steps on the low sound, the row two lanes, and leaves the two upper
+    voices' sounds in the bank, unplayed."""
+    from runtime import junior_music as M
+    from runtime.audio import AudioBank, MusicTrack, SFX
+    voices = [[] for _ in range(3)]
+    for c in M.NEW_CHORDS:
+        for v in range(3):
+            voices[v] += [[M._pitches(c)[v], 5, 2]] * M.STEPS
+    drums = ([[24, 3, 2, 3]] + [[-1, 3, 0]] * 3 + [[72, 3, 1, 5]] + [[-1, 3, 0]] * 3) * 4
+    bank = AudioBank([SFX(voices[0], 6, name="chords"), SFX(voices[1], 6, name="chords 2"),
+                      SFX(voices[2], 6, name="chords 3"), SFX(drums, 6, name="drums")],
+                     [MusicTrack([[0, 1, 2, 3]], 0.1875)])
+    song = M.read_song(bank, 0)
+    assert song == dict(chords=list(M.NEW_CHORDS), drums=[1, 2] * 4, wave=5, on=True,
+                        ids=(0, 3))
+    song["chords"][0] = 1
+    M.write_song(bank, 0, song)
+    assert bank.music[0].pattern == [[0, 3]] and len(bank.sfx) == 4
+    assert bank.sfx[0].steps[0][0] == 53 and bank.sfx[0].steps[0][4:] == [4, 7]   # F A C
+    assert bank.sfx[1].steps == voices[1]
+    assert M.read_song(bank, 0)["chords"] == [1] + list(M.NEW_CHORDS[1:])
 
 
 @pytest.fixture
@@ -953,7 +1082,8 @@ def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
     _tap(ws, drv, lambda t: t == ("beat", 0))
     assert mv.song()["chords"][:2] == [1, 0] and j._done == [("music",)] and j.restarted
     saved = _sounds(ws)["sfx"]
-    assert [saved[4 + v]["steps"][0][0] for v in range(3)] == [53, 57, 60]   # F A C
+    st = saved[4]["steps"][0]
+    assert st[0] == 53 and st[4:] == [4, 7]                            # F A C
     _tap(ws, drv, lambda t: t == ("beat", 0))           # the same chord again: a rest
     assert mv.song()["chords"][0] == -1
     _tap(ws, drv, lambda t: t == ("inst", 2))
@@ -961,9 +1091,9 @@ def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
     song = mv.song()
     assert song["wave"] == 1 and song["drums"][:2] == [1, 0]
     _tap(ws, drv, lambda t: t == ("drums",))
-    assert ws.run.audio.bank.music[0].pattern == [[4, 5, 6, -1]] and not mv.song()["on"]
+    assert ws.run.audio.bank.music[0].pattern == [[4, -1]] and not mv.song()["on"]
     _tap(ws, drv, lambda t: t == ("drums",))
-    assert ws.run.audio.bank.music[0].pattern == [[4, 5, 6, 7]]
+    assert ws.run.audio.bank.music[0].pattern == [[4, 5]]
     for _ in range(6):
         _tap(ws, drv, lambda t: t == ("undo", False))
     assert ws.run.audio.bank.to_dict() == _bank().to_dict()
