@@ -41,11 +41,11 @@
     "web_console": "e922d87fee84af80cd2bb17925bd2457efc94188ed919da554abb566ca278f53"
   },
   "cores3_320x240_fs1_osk": {
-    "osk_name": "e93d05c26ed5e8b681807976c0f5c43ace10cb935498131e7f02b03eacfd4cf2",
-    "osk_notes_new": "9cab2dab0ab888ae82d594c55079648f8fd95c5701cb243b498bdf49502752bc",
-    "osk_numbers": "85f358190c96d82218e90ac4d5269d45fc257b0a34fd96e265a00aa20879e8e4",
-    "osk_wifi": "b29d02cdfa9b16eb35755949ee387ba9a4dcdf17c89b917e54f9bf1120fa1d72",
-    "osk_wifi_shown": "691cc4b3abf3a2cf263f4fa4c7d37fb70d9a4726984d0679e93ded49cb18ca27"
+    "osk_name": "230c5611ce7a73b19d1abd411dedf75f2871a683ef273d8c82b78ca5b409f5ba",
+    "osk_notes_new": "93be86ccf68801045e6265dcd96a7fe6c600eeeacac1496a94e605be59aa9236",
+    "osk_numbers": "f36effd075ca14123379f2936309caeaa1e6c99198a09dc5ab37ca8bf28053f4",
+    "osk_wifi": "306e5d63cea308d1244a81571b7ce076541ab75bce27831e1f3c87a365b722b9",
+    "osk_wifi_shown": "d0e9946b161cbdcdc00a6dd5c3d9cee99b51610c5cf3fa5e9faf1785285e14c0"
   },
   "guition_480x320_fs1_dark": {
     "about": "b90b736b4b0ba0a4beca5926d2a204d5199c9cfba8b41127026665a4ec8afcc1",
@@ -493,9 +493,9 @@
     "music_desk_menu": "ef0105c76248c118d9a2d2e2797bdfab0fe006cd7170d4025810b5446b68209f"
   },
   "p4_1024x600_cs2_fs1_osk": {
-    "osk_desk_code": "6298526e68119e0d17be8f824f27d694f2cde08d448fec0a972b3af427d200ad",
-    "osk_desk_name": "e1f7e2135762bc0f93d2b0d1fc139e6c64259c4d6892b12d588e3e8778d6b800",
-    "osk_desk_wifi": "72a6a91ab0445cedddf676d0338d6638eb6939bae87e48dbf1875a9eb8c0bf1a"
+    "osk_desk_code": "6db1fe5c5984f343c79edc68572ce43275117c76632ed987043e52b71ded7004",
+    "osk_desk_name": "50a0ad25dabc67d168acaee35b24cd00f665284213dad77174ade93ef7abc669",
+    "osk_desk_wifi": "978c330baea49aee4580157aa1f178f98323227ffc83ddc88fe82536cdb18963"
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": "cd2203ef14f29ef57d24a580d4a8b5899fd84b77e46a02971d92b419847062e1",
