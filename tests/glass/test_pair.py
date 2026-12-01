@@ -100,19 +100,42 @@ def _partner_py(expr, timeout=60):
     return _console_py(glass.PEER, glass.PEER_PORT, expr, timeout)
 
 
+def _version(manifest):
+    """The `version` of a manifest's bytes, None where there are none."""
+    try:
+        return json.loads(manifest).get("version") if manifest else None
+    except ValueError:
+        return None
+
+
 @pytest.fixture(scope="module")
 def match_carts(zero):
-    """The match's carts on both sides, each pushed where it is not there,
-    and taken back after (the Zero's by the module's give-back)."""
+    """The match's carts on both sides as this tree has them: each pushed
+    where it is not there or is another version, and taken back after. A
+    store keeps a test fixture it was seeded before the fixtures left the
+    images (Brick Siege Lua), and such a copy predates the title menu the
+    page goes past; the Zero's own copy is written back at the end (a new
+    folder goes by the module's give-back)."""
     _needs_password(zero)
-    pushed = []
+    pushed, kept = [], {}
     with zero.repl() as r:
         for title in MATCH_CARTS:
             src = _folder_of(title)
-            if CARTS + "/" + src.name not in zero.before_tree:
-                r.put_folder(str(src), CARTS + "/" + src.name)
-    shelf = _partner_py("[c.get('title') for c in ws.carts.all]")
+            dst = CARTS + "/" + src.name
+            if dst in zero.before_tree:
+                if _version(r.read(dst + "/manifest.json")) == _version(
+                        (src / "manifest.json").read_bytes()):
+                    continue
+                kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items() if size >= 0}
+                r.remove(dst)
+            r.put_folder(str(src), dst)
+    mine = dict((title, _version((_folder_of(title) / "manifest.json").read_bytes()))
+                for title in MATCH_CARTS)
+    shelf = dict(_partner_py("[(c.get('title'), c.get('version')) for c in ws.carts.all]"))
     for title in MATCH_CARTS:
+        assert shelf.get(title, mine[title]) == mine[title], (
+            "the %s holds %s at version %s, this tree %s" % (
+                glass.PEER, title, shelf.get(title), mine[title]))
         if title not in shelf:
             _partner("push", str(_folder_of(title)))
             pushed.append(_folder_of(title).name)
@@ -122,6 +145,13 @@ def match_carts(zero):
         _partner("desk")
         for folder in pushed:
             _partner("remove", folder)
+        if kept:
+            with zero.repl() as r:
+                for dst, files in kept.items():
+                    r.remove(dst)
+                    for p, data in sorted(files.items()):
+                        r.mkdirs(p.rsplit("/", 1)[0])
+                        r.write(p, data)
 
 
 # The page's way into a console's lobby from a cart's title menu: the title,
