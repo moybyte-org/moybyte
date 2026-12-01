@@ -565,9 +565,7 @@ class WindowPaint:
             if self.z_order:
                 return None
             vp = FullscreenStackWM.viewport(self)
-            if self._pad_takes(vp) and not (
-                    self.ws.tpad.still()
-                    and getattr(self, "_bezel_paints", 0) >= self.retained_n()):
+            if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
                 return None
             return vp
         win = self.windows.get("desktop")
@@ -597,6 +595,15 @@ class WindowPaint:
                         gc.w * scale, gc.h * scale) and not tp.still():
                 return None
         return vp
+
+    def _bezel_held(self):
+        """Whether every buffer holds this play's bezel and what stands in
+        it: painted in each of the frames drawn up to the last, as many as
+        there are buffers. A bezel of an earlier play, with the launcher's
+        frames drawn since, holds nothing."""
+        drawn = self.ws.frame_state.frames_drawn
+        return (drawn - getattr(self, "_bezel_frame", -2) <= 1
+                and getattr(self, "_bezel_paints", 0) >= self.retained_n())
 
     def _play_bezel(self, sc, ox, oy, scale, src):
         """Console mode's letterbox bezel, at most once a frame.

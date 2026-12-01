@@ -165,6 +165,10 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
     REFUSED), with the VM up. `state` and `end` are the kernel's words while
     it runs, so reading it and leaving it cross nothing either; the books
     frozen at the end are read back once the console has the frame again.
+    On a console played by touch the console draws the run's first frames,
+    painting the touch pad beside the game into every buffer before the
+    front takes it (runtime/shell/touch_pad.py): those are CONSOLE
+    crossings, and from the front's first frame to the exit there is none.
     `clear` is cart_runs_and_exits's. `front` False: a board whose
     compositor gives the kernel no front, where the console's frame drives
     the same Player -- its CONSOLE crossing a frame is the only one, and the
@@ -189,14 +193,17 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
         assert run == {"runtime": "lua", "vm_free": True, "why": "free",
                        "stop": KEEPS if front else NO_FRONT, "vm_down": False}, st["run"]
         f0, t0 = st["play"]["frames"], st["play"]["ticks"]
+        launch = list(st["play"]["upcalls"]) if front else [0] * 6
+        assert launch[1:] == [0] * 5, \
+            "%s crossed into Python before the front: %r" % (title, launch)
         for _ in range(5):
             time.sleep(0.2)
             st = board.state()
             frame_up = st["upcalls"] if front else [0] + list(st["upcalls"][1:])
             assert frame_up == [0, 0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, st["upcalls"])
-            run_up = st["play"]["upcalls"] if front else [0] + list(st["play"]["upcalls"][1:])
-            assert run_up == [0, 0, 0, 0, 0, 0], st["play"]
+            run_up = list(st["play"]["upcalls"]) if front else [0] + list(st["play"]["upcalls"][1:])
+            assert run_up == launch, st["play"]
         assert st["play"]["frames"] > f0, "%s is not drawing" % title
         assert st["play"]["ticks"] > t0, "%s draws but never ticks" % title
         if front:
@@ -208,8 +215,11 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
         info = board.pyval("__import__('moy_play').info()")
         assert info[6] is True, "the run did not end: %r" % (info,)
         books = list(info[5]) if front else [0] + list(info[5][1:])
-        assert books == [0, 0, 0, 0, 0, 0], \
+        assert books == launch, \
             "%s crossed into Python from launch to exit: %r" % (title, info[5])
+        # the console's frames before the front: the touch pad's, where it stood
+        assert launch[0] == 0 or board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
+            "%s crossed into Python before the front with no pad: %r" % (title, launch)
         st = board.state()
         assert not st.get("cart") and not st.get("front"), st.get("screen")
     finally:

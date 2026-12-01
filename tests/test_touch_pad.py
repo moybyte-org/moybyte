@@ -458,6 +458,24 @@ def test_a_game_played_by_touch_from_boot_takes_the_front_beside_the_pad(tmp_pat
         tp = ws.tpad
         assert tp.on and tp.shows(), "the pad stands beside the game"
         assert pl.front and mp.front_live(), "the run did not take the front beside the pad"
+        # Ended, the launcher drawn, the game again: the glass the last play
+        # left is the launcher's now, so the front waits for this play's
+        # bezel and pad in every buffer.
+        mp.front_end(mp.END_MENU)
+        _frames(ws, drv, 4)
+        assert ws.run.player is None or not ws.run.player.front
+        if not console:
+            ws.home.open_desk()
+            _frames(ws, drv)
+        open_cart(ws, "Bullet Storm")
+        pl = ws.run.player
+        assert not pl.front, "the front took a glass this play has not painted"
+        for _ in range(6):
+            if pl.front:
+                break
+            ws.mark_dirty()
+            drv.frame(DT)
+        assert pl.front and mp.front_live(), "the second play did not take the front"
     finally:
         if mp.front_live():
             mp.front_end(mp.END_MENU)
