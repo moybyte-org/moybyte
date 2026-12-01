@@ -168,6 +168,7 @@ class FakeMoycore(types.ModuleType):
         self.pmem_image_result = True
         self.pmem_image_fill = None
         self.closes = 0
+        self.floor = 24 * 1024            # the T-Deck's, after its boot
         self.wasm_open_err = None
         # A retry (native/moy_wasm/README.md, "A cart survives its
         # firmware") calls wasm_open a second time; set this to a list to
@@ -183,7 +184,7 @@ class FakeMoycore(types.ModuleType):
         self.kept = False
         for verb in ("run_begin", "register", "exec", "load", "layout", "tick",
                      "tick_split", "pmem_image", "retarget", "close",
-                     "active", "view", "set_sram_floor", "alloc_stats",
+                     "active", "view", "set_sram_floor", "sram_report", "alloc_stats",
                      "get_global", "wasm_open", "wasm_ran", "take_frames", "frame",
                      "frame_settle", "frame_presented", "frame_kept",
                      "layer_bind", "scene_put", "image_put", "use", "heap"):
@@ -281,6 +282,10 @@ class FakeMoycore(types.ModuleType):
 
     def _set_sram_floor(self, kb):
         self._log("set_sram_floor", kb)
+        self.floor = kb * 1024
+
+    def _sram_report(self):
+        return (self.floor, True, self.floor)
 
     def _alloc_stats(self):
         return ()
@@ -1115,6 +1120,60 @@ def test_a_cart_that_fails_to_load_closes_the_vm_and_names_the_error(w):
     with pytest.raises(RuntimeError, match="cart:12"):
         w.run()
     assert w.core.closes == 1
+
+
+class RadioWs(FakeWs):
+    """A console whose open cart holds `perms` and whose radio link is up
+    or not."""
+
+    def __init__(self, perms=("multiplayer",), link_up=False):
+        super().__init__()
+        self.perms = perms
+        self.link = types.SimpleNamespace(active=link_up)
+
+    def cart_has_perm(self, name):
+        return name in self.perms
+
+
+def lua_run(w, ws):
+    w.ws = ws
+    w.ns = make_ns()
+    ws.run.audio = NsSession(w.ns)
+    return w.mod.LuaRuntime(ws)(w.ns, LUA_SRC)
+
+
+def test_a_multiplayer_cart_runs_with_room_for_the_radio_and_gives_it_back(w):
+    """A `net` port opened mid-run starts the radio, whose buffers are
+    internal SRAM; on the T-Deck's 24 KB floor the Lua heap had taken them
+    and Moy Party Pack's host lobby never heard a Zero (ESP_ERR_NO_MEM)."""
+    run = lua_run(w, RadioWs())
+    verbs = w.core.verbs()
+    assert verbs.index("set_sram_floor") < verbs.index("run_begin")
+    assert ("set_sram_floor", w.mod.RADIO_FLOOR_KB) in w.core.calls
+    run.close()
+    assert w.core.calls[-1] == ("set_sram_floor", 24)
+    assert w.core.floor == 24 * 1024
+
+
+def test_a_run_that_cannot_start_the_radio_keeps_the_boards_floor(w):
+    """No "multiplayer", or a radio a match already brought up: no room is
+    kept, and the run keeps the SRAM-first speed of the board's floor."""
+    for ws in (RadioWs(perms=()), RadioWs(link_up=True)):
+        lua_run(w, ws).close()
+    assert "set_sram_floor" not in w.core.verbs()
+
+
+def test_a_floor_at_or_above_the_radios_is_left_alone(w):
+    w.core.floor = 64 * 1024
+    lua_run(w, RadioWs()).close()
+    assert "set_sram_floor" not in w.core.verbs()
+
+
+def test_a_run_that_fails_to_start_puts_the_floor_back(w):
+    w.core.load_err = "cart:1: unexpected symbol"
+    with pytest.raises(RuntimeError):
+        lua_run(w, RadioWs())
+    assert w.core.calls[-1] == ("set_sram_floor", 24)
 
 
 def test_the_cart_chunk_is_named_for_the_crash_to_code_panel(w):

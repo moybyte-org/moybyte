@@ -81,6 +81,10 @@ moybyte_patch_p4_clk_switch
 #     a hub (the lib says why).
 moybyte_patch_p4_usb_fsls_only
 
+#     The USB host controller driver's buffer fill from flash, not IRAM (the
+#     lib says why).
+moybyte_patch_p4_usb_hcd_buffer_flash
+
 # 2c) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd

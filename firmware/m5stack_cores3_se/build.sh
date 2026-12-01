@@ -104,6 +104,10 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
 # speed. This board is an ESP32-S3, with no USB host.
 
+# DECLINED moybyte_patch_p4_usb_hcd_buffer_flash -- the ESP32-P4 USB host
+# driver's buffer fill from flash. This board is an ESP32-S3, with no USB
+# host.
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 # component is the P4's radio: a C6 slave over SDIO. This board's WiFi and BLE
 # are on-die, and nothing in its build pulls esp_hosted in at all.

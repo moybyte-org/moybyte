@@ -175,7 +175,8 @@ def run_desktop(fps_cap=60):
         # it by here, so the Lua allocator's headroom floor drops 48->24KB. BOTH
         # runtimes -- moycore has its own allocator with its own floor, and a
         # cart left on the 48KB floor sits at ~97% PSRAM, the measured-2x-slower
-        # regime, with nothing saying so.
+        # regime, with nothing saying so. A Lua run that may start the radio
+        # keeps more for its start (moycore_glue.RADIO_FLOOR_KB).
         for _mod in ("moy_lua", "moycore"):
             try:
                 _m = __import__(_mod)

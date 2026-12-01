@@ -291,3 +291,8 @@ CONFIG_I2S_ISR_IRAM_SAFE=y
 # split transaction is needed; what a hub's devices do on glass is
 # moy_usb.h's THE BUS.
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
+
+# Every transfer's buffer and the controller's descriptor lists are PSRAM,
+# which the P4's USB-DWC DMA reads and writes (the host syncs the cache over
+# each); only its 128-byte frame list stays internal.
+CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
