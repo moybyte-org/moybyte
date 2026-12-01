@@ -950,7 +950,7 @@ _DRV_SIGS = (
     ("moy_kbd_raw_key", [ctypes.c_size_t, ctypes.POINTER(_U8), ctypes.POINTER(_U8),
                          ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_pad3_buttons", [_U8], _U32),
-    ("moy_pad3_held", [_U8, _B], _U32),
+    ("moy_pad3_held", [_U8, _B, ctypes.POINTER(_U8)], _U32),
     ("moy_pad3_typed", [_U8, _U8, _B], _I),
     ("moy_pad3_init", [_P, _P, _U32], None),
     ("moy_pad3_probe", [_P, _POPS], None),
@@ -1059,8 +1059,9 @@ def pad3_buttons(raw):
 
 
 def pad3_held(raw, game=False):
-    """The held names of the Gamepad3's byte with Select as the shift."""
-    bits = _lib().moy_pad3_held(raw, bool(game))
+    """The held names of the Gamepad3's byte with Select as the shift, from
+    nothing consumed (Pad3Driver keeps that across passes)."""
+    bits = _lib().moy_pad3_held(raw, bool(game), ctypes.byref(_U8(0)))
     return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
 
 

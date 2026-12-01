@@ -221,6 +221,7 @@ typedef struct {
     bool int_low;                       // the line's level this pass, the board's
     uint32_t last_read_ms;
     uint8_t raw;                        // the last byte read
+    uint8_t chorded;                    // raw bits a Select chord consumed, still down
     uint16_t reprobe;
     void *table;                        // the moy_input_t it writes
     uint32_t src;
@@ -233,12 +234,14 @@ uint32_t moy_pad3_buttons(uint8_t raw);
 // A is `x` and B is `y`, and left and right type the tab keys Q and E (the
 // browser gamepad's shoulders) instead of moving, except in a game, which
 // keeps its directions (`game`, moy_input_cart_keys); `select` itself stays
-// held, so Select+Start is still the Editor's Play. moy_pad3_held is the held
+// held, so Select+Start is still the Editor's Play. A button Select shifted
+// stays consumed until it is let go (`chorded`, the driver's): Select let go
+// first leaves B held as nothing, never a fresh `b`. moy_pad3_held is the held
 // mask of `raw` under that; moy_pad3_typed the key a change from `was` to
 // `raw` types, 0 for none or while `quiet` (a game or a text field, as the
 // browser's shoulders are). The hints show the chords (moy_ui_parts.c's
 // MOY_UI_PAD_TABS and MOY_UI_PAD_MORE, this board's mpconfigboard.h).
-uint32_t moy_pad3_held(uint8_t raw, bool game);
+uint32_t moy_pad3_held(uint8_t raw, bool game, uint8_t *chorded);
 int moy_pad3_typed(uint8_t was, uint8_t raw, bool quiet);
 void moy_pad3_init(moy_pad3_t *p, void *table, uint32_t src);
 // Whether a Gamepad3 answers its model at p->addr.

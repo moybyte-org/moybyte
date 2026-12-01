@@ -126,6 +126,41 @@ def test_select_is_the_shift_for_x_y_and_the_tabs():
     assert set(mi.pad3_held(_down("select", "start"))) == {"select", "start"}
 
 
+def _passes(table, *states):
+    """The pad through `states`, one pass and one frame each: the held names."""
+    pad = mi.Pad3Driver(table, _Pad3(list(states)))
+    pad.probe()
+    seen = []
+    for _ in states:
+        pad.pass_()
+        table.begin_frame()
+        seen.append({n for n in ("up", "down", "left", "right", "a", "b", "x", "y",
+                                 "select", "start") if table.held(n)})
+    return seen
+
+
+def test_a_chords_button_stays_consumed_until_it_is_let_go():
+    """Select let go first leaves B held as nothing, never a fresh `b`: a
+    button that was part of a chord stays consumed until it is released."""
+    table = mi.InputTable()
+    assert _passes(table, _down("select"), _down("select", "b"), _down("b"), 0xFF,
+                   _down("b")) == [{"select"}, {"select", "y"}, set(), set(), {"b"}]
+    assert _passes(table, _down("a"), _down("a", "select"), _down("a"), 0xFF) == [
+        {"a"}, {"select", "x"}, set(), set()]
+    assert _passes(table, _down("select", "left"), _down("left"), _down("left", "b"),
+                   _down("b"), 0xFF) == [{"select"}, set(), {"b"}, {"b"}, set()]
+    # Select and Start is no chord: Start stays held past Select.
+    assert _passes(table, _down("select", "start"), _down("start")) == [
+        {"select", "start"}, {"start"}]
+
+
+def test_a_games_directions_are_no_chord():
+    table = mi.InputTable()
+    table.cart_keys = True
+    assert _passes(table, _down("select", "left", "b"), _down("left", "b"), _down("left")) == [
+        {"select", "left", "y"}, {"left"}, {"left"}]
+
+
 def test_a_game_keeps_its_directions_under_select_and_types_nothing():
     assert set(mi.pad3_held(_down("select", "left"), game=True)) == {"select", "left"}
     assert mi.pad3_typed(_down("select"), _down("select", "left"), quiet=True) == ""
