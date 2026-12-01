@@ -191,13 +191,24 @@ def test_perf_drift_rates(end_probe):
     assert not out, out
 
 
+# The PSRAM a session may end with less of, KiB: the drift's own bound, the
+# same on every board: the KiB unit's 5% band is a megabyte of a Waveshare
+# P4's PSRAM, as much as a session loses there.
+PSRAM_DRIFT_KIB = 256
+
+
 @needs("console")
 @pytest.mark.xfail(strict=True, reason="#62: the gc heap grows by doubling and "
-                   "never gives an area back, and PSRAM goes with it")
+                   "never gives an area back, and a session ends with less "
+                   "PSRAM free")
 def test_perf_drift_gc_heap(end_probe):
     """The gc heap holds at the end what it held at the start, and PSRAM is
-    as free."""
-    out = drifted(end_probe, ("heap gc held", "heap psram free"))
+    as free, to PSRAM_DRIFT_KIB."""
+    out = drifted(end_probe, ("heap gc held",))
+    s = (perf.RUN.start.get("heap psram free") or {}).get("value")
+    e = (end_probe.get("heap psram free") or {}).get("value")
+    if s is not None and e is not None and s - e > PSRAM_DRIFT_KIB:
+        out.append(("heap psram free", s, e, "%d KiB" % PSRAM_DRIFT_KIB))
     assert not out, out
 
 
