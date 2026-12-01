@@ -1891,8 +1891,7 @@ class BlockEditorUI:
 
     def _blk_slot_display(self, b, slot):
         """A compact string for one slot's current value (for the inline row)."""
-        name = slot["name"]
-        val = (b.get("p", {}) or {}).get(name)
+        val = _slot_value(b, slot["name"])
         t = slot["type"]
         if t == _blocks_mod.SLOT_EXPR:
             return self._blk_expr_display(val)

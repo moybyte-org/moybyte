@@ -441,6 +441,13 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     _shot(ws, "grown-rule")
     assert be.selected_block() is R.strips(be.program, "moy")[1].acts[0]
     assert be.selected_block() == {"t": "call", "p": {"name": "jump", "args": [3]}}
+    # the row reads the call's own number, and lands in the middle of the view
+    bu = ws.block_ui
+    assert bu._blk_row_text(be.selected_block()) == "jump 3"
+    assert bu._blk_row_text(R.strips(be.program, "moy")[0].acts[0]) == "walk 2"
+    vx, vy, vw, vh = bu._page.rect_of("lines")
+    row = bu._cur_at
+    assert abs((row[1] + row[3] // 2) - (vy + vh // 2)) <= row[3] // 2
     assert moy_carts.editor_of(path) is None
     assert app.junior_band() == (True, None)
     _frames(ws, drv)
