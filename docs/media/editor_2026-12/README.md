@@ -296,7 +296,10 @@ goes back.
 - **Paint.** Pencil, bucket and eraser at 80 px, the eraser last as on Map,
   and the mirror apart as a switch that shows on or off; on, its line runs
   down the sprite. The sprite is 8×8 at 36 px a pixel, with 12 MOY64
-  swatches beside it and the cart's six things in a tray.
+  swatches beside it and the cart's six things in a tray. The tray's
+  dashed **+** makes a new sprite (owner, 2026-12-01), which joins the tray
+  once it has a pixel; four fit (sheet tiles 32 to 35), and the tray's
+  tiles narrow to hold them.
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
   blob at its start and the flag. The flag is the level's goal; the start

@@ -825,6 +825,33 @@ def test_the_mirror_bucket_and_eraser_and_a_thing_picks_the_sprite(jpaint):
     assert len(j._done) == 3
 
 
+def test_the_trays_plus_makes_a_new_sprite_to_paint(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    pv = j.paintview()
+    from runtime import junior_paint as JP
+    first = JP.NEW_TILES[0]
+    _tap(ws, drv, lambda t: t == ("pnew",))
+    assert pv.thing == JP.NEW + str(first) and pv.sprite() == first
+    assert ("thing", pv.thing) in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("pnew",))             # still blank: the same one
+    assert pv.sprite() == first
+    _tap(ws, drv, lambda t: t == ("swatch", 12))
+    drv.touch(*_pixel(ws, 2, 2))
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert _sprite_px(ws, first, 2, 2) == 12
+    _tap(ws, drv, lambda t: t == ("thing", "coin"))
+    assert ("thing", JP.NEW + str(first)) in [t for _r, t in j._targets]   # kept: it has art
+    _tap(ws, drv, lambda t: t == ("pnew",))
+    assert pv.sprite() == first + 1
+    _tap(ws, drv, lambda t: t == ("thing", "moy"))      # left blank: not kept
+    assert ("thing", JP.NEW + str(first + 1)) not in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert pv.thing == JP.NEW + str(first) and _sprite_px(ws, first, 2, 2) == 0
+
+
 def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
     ws, drv = jpaint
     j = _j(ws)

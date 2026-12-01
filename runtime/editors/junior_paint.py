@@ -7,7 +7,10 @@
 """Editor Junior's Paint page (docs/media/editor_2026-12/README.md, "Paint"):
 the pencil, the bucket and the eraser, the mirror apart as a switch, one
 sprite at 36 px a pixel beside twelve swatches, and the cart's things in a
-tray, which pick the sprite painted.
+tray, which pick the sprite painted. After the things come the child's
+own sprites and the tray's +, which makes a new one (owner, 2026-12-01):
+sheet tiles `NEW_TILES`, a sprite there shown once it has a pixel, or
+while it is the one open.
 
 It paints through the full Editor's core, a `PaintEditor` over the cart's
 sheet of its own (so the Paint tab's commit never clears its undo): a
@@ -33,6 +36,10 @@ SWATCHES = (11, 3, 12, 1, 10, 9, 8, 14, 4, 7, 6, 5)
 # The cart's things: (key, kind, the tile or the tag), the starter's six.
 THINGS = (("moy", "actor", "moy"), ("coin", "actor", "coin"), ("brick", "tile", BRICK),
           ("grass", "tile", GRASS), ("spikes", "actor", "spikes"), ("flag", "actor", "flag"))
+# The sheet's tiles the tray's + makes new sprites in (the starter's art
+# ends before them), and a new sprite's key in the tray.
+NEW_TILES = range(32, 36)
+NEW = "sprite:"
 
 
 class JuniorPaint:
@@ -64,6 +71,8 @@ class JuniorPaint:
     def sprite(self, key=None):
         """The sprite thing `key` (the open one) wears."""
         key = key or self.thing
+        if key.startswith(NEW):
+            return int(key[len(NEW):])
         for k, kind, what in THINGS:
             if k == key:
                 if kind == "tile":
@@ -95,6 +104,46 @@ class JuniorPaint:
                 self.tool = "pen"
         elif kind == "thing":
             self.thing = t[1]
+        elif kind == "pnew":
+            n = self.new_sprite()
+            if n is not None:
+                self.thing = NEW + str(n)
+                if self.tool == "erase":
+                    self.tool = "pen"
+
+    def _blank(self, n):
+        sh = self.editor().sheet
+        ox, oy = sh.tile_origin(n)
+        for ly in range(8):
+            for lx in range(8):
+                if sh.pget(ox + lx, oy + ly):
+                    return False
+        return True
+
+    def tray(self):
+        """The tray's keys: the things, then the child's sprites (those of
+        `NEW_TILES` with a pixel, or open)."""
+        out = [k for k, _kind, _what in THINGS]
+        if self.editor() is None:
+            return out
+        for n in NEW_TILES:
+            key = NEW + str(n)
+            if key == self.thing or not self._blank(n):
+                out.append(key)
+        return out
+
+    def new_sprite(self):
+        """The tile the + opens: the open sprite where it is a new one still
+        blank, else the first of `NEW_TILES` with nothing painted; None when
+        every one has art (the + is gone then)."""
+        if self.editor() is None:
+            return None
+        if self.thing.startswith(NEW) and self._blank(self.sprite()):
+            return self.sprite()
+        for n in NEW_TILES:
+            if self._blank(n) and NEW + str(n) != self.thing:
+                return n
+        return None
 
     def glyph(self):
         """The open tool's glyph (Moy's hint)."""
@@ -108,7 +157,9 @@ class JuniorPaint:
             pe = self.editor()
             return "mirror: on" if pe is not None and pe.mirror else "mirror: off"
         if kind == "thing":
-            return t[1]
+            return "your sprite" if t[1].startswith(NEW) else t[1]
+        if kind == "pnew":
+            return "new sprite"
         return None
 
     def _cell(self, px, py):
@@ -244,13 +295,25 @@ class JuniorPaint:
         ty = y + h - TRAY_H * u
         cv.rrect(x, ty, w, TRAY_H * u, 14 * u, th["surface"], th["border"], 2 * u)
         row = []
-        for i, (key, _kind, _what) in enumerate(THINGS):
-            r = (x + (12 + i * THING_PITCH) * u, ty + 10 * u, THING * u, THING * u)
+        keys = self.tray()
+        plus = self.new_sprite() is not None
+        n = len(keys) + (1 if plus else 0)
+        pitch = min(THING_PITCH * u, (w - 12 * u) // n)
+        side = min(THING * u, pitch - 8 * u)
+        pad = side // 6
+        for i, key in enumerate(keys):
+            r = (x + 12 * u + i * pitch, ty + (TRAY_H * u - side) // 2, side, side)
             on = key == self.thing
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
             tx, ty2 = sh.tile_origin(self.sprite(key))
-            cv.sspr(sh, tx, ty2, 8, 8, r[0] + 12 * u, r[1] + 12 * u, 48 * u, 48 * u, 0)
-            j._word(cv, th, r, key, u)
+            cv.sspr(sh, tx, ty2, 8, 8, r[0] + pad, r[1] + pad, side - 2 * pad, side - 2 * pad, 0)
+            j._word(cv, th, r, self.word(("thing", key)), u)
             j._target(r, ("thing", key), row)
+        if plus:
+            r = (x + 12 * u + len(keys) * pitch, ty + (TRAY_H * u - side) // 2, side, side)
+            j._dashed(cv, r, th["border"], u)
+            _ui.glyph(cv, "plus", r, th["ink"], 2 * u)
+            j._word(cv, th, r, "new sprite", u)
+            j._target(r, ("pnew",), row)
         j._rows.append(row)
