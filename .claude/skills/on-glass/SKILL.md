@@ -142,8 +142,9 @@ name; every step's log is a file under the directory it prints.
 
 **The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
 skill has the gate): a start probe first, the roster late, the drift checks
-last, each cart measured under the machine's perf lock (two consoles in one
-two-player cart form a match, and a LINKED cart is not measured). The suite
+last, each cart measured under that cart's perf lock (two consoles in one
+two-player cart form a match, and a LINKED cart is not measured), so the
+boards measure the roster one cart behind another. The suite
 writes one record, `<board>.perf.json` in the log directory, which the pass
 appends to `~/.cache/moybyte-perf/<board>.jsonl`; the block under the table
 sets each metric beside the median of the board's last `pass` runs and marks

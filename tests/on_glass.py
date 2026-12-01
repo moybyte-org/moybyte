@@ -743,6 +743,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         pytest.skip("no touch pad beside a full-screen game here")
     cx, cy, ring = pad[0], pad[1], pad[2]
     board.cmd("run %s" % spec, wait_for="REMOTE run")
+    n0 = len(board.lines)
     board.swipe_async(cx, cy, cx + ring, cy - ring // 2, frames=400)
     try:
         time.sleep(1.5)
@@ -756,9 +757,15 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
             assert st.get("front") and st["play"]["upcalls"] == books, st
         assert st["play"]["frames"] > f0 and st.get("cart_error") is None, st
     finally:
+        # the finger lifts before the run ends: a swipe still playing holds
+        # the stick's directions on the pad's source into the next run
+        if not any("swipe done" in ln for ln in board.lines[n0:]):
+            board.wait_line("swipe done", timeout=20.0)
         if board.state().get("front"):
             board.cmd("end", wait_for="REMOTE end")
         board.drain(1.5)
+    held = board.pyval("ws.input.held_names()", strict=True)
+    assert not held, "the stick's release left %r held" % (held,)
 
 
 class _Keeps(str):

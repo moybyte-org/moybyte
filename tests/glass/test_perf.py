@@ -111,13 +111,14 @@ def test_perf_roster(board):
         st.put_back(roster)
         pushed = st.push_fixtures(roster)
         tiles = st.tiles()
-        with perf.lock():
-            for title in roster:
-                if title not in tiles:
-                    st.errors[title] = "not a run tile on this board's home: not measured"
-                    continue
+        for title in roster:
+            if title not in tiles:
+                st.errors[title] = "not a run tile on this board's home: not measured"
+                continue
+            with perf.lock(title):
                 taken.phase(title, lambda t=title: st.cart(t))
-            if glass.has("wasm"):
+        if glass.has("wasm"):
+            with perf.lock(perf_pass.COMPILED):
                 taken.phase(perf_pass.COMPILED, st.compiled)
     finally:
         st.end(pushed)
@@ -135,9 +136,20 @@ def end_probe(board):
     if perf.RUN.start is None:
         pytest.skip("the start probe did not run")
     st = perf.stage(board)
+    taken = perf.Taken(st)
     st.begin()
     try:
-        perf.probe(st, perf.Taken(st))
+        perf.probe(st, taken)
+        # one past its band is taken once more by the phase that took it,
+        # as the gate does: a drift fails on two readings, never on one
+        again = {}
+        for name, _, _, _ in drifted(st.metrics, list(st.metrics)):
+            if name in taken.by:
+                again.setdefault(taken.by[name][0], name)
+        for name in again.values():
+            taken.again(name)
+        perf.RUN.conditions["end"] = {k: st.conditions.get(k)
+                                      for k in ("wifi_held", "sram_tasks")}
     finally:
         st.end()
     for name, m in st.metrics.items():
@@ -179,13 +191,24 @@ def test_perf_drift_rates(end_probe):
     assert not out, out
 
 
+# The PSRAM a session may end with less of, KiB: the drift's own bound, the
+# same on every board: the KiB unit's 5% band is a megabyte of a Waveshare
+# P4's PSRAM, as much as a session loses there.
+PSRAM_DRIFT_KIB = 256
+
+
 @needs("console")
 @pytest.mark.xfail(strict=True, reason="#62: the gc heap grows by doubling and "
-                   "never gives an area back, and PSRAM goes with it")
+                   "never gives an area back, and a session ends with less "
+                   "PSRAM free")
 def test_perf_drift_gc_heap(end_probe):
     """The gc heap holds at the end what it held at the start, and PSRAM is
-    as free."""
-    out = drifted(end_probe, ("heap gc held", "heap psram free"))
+    as free, to PSRAM_DRIFT_KIB."""
+    out = drifted(end_probe, ("heap gc held",))
+    s = (perf.RUN.start.get("heap psram free") or {}).get("value")
+    e = (end_probe.get("heap psram free") or {}).get("value")
+    if s is not None and e is not None and s - e > PSRAM_DRIFT_KIB:
+        out.append(("heap psram free", s, e, "%d KiB" % PSRAM_DRIFT_KIB))
     assert not out, out
 
 
