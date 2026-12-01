@@ -293,7 +293,13 @@ class RecordHost:
     def rec_tick(self):
         r = self.recorder
         if r is not None and r.on:
-            r.tick()
+            try:
+                r.tick()
+            except OSError:
+                # the microphone went while it took (the browser's was
+                # refused at its prompt): the take so far is the take
+                r.stop()
+                self.rec_error = "No microphone"
             if not r.on:
                 self.rec_take = r.pcm()
             return True

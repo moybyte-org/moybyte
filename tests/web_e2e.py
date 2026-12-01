@@ -111,6 +111,12 @@ FEATURES = {
                        and b"media_link" in (DIST / "micropython.wasm").read_bytes()),
               "dist/ predates Music in the browser (no media reads, or no media_link "
               "frozen in the wasm)"),
+    # The browser's microphone: the page's probe and stream, and the frozen
+    # page link that makes it the driver's producer.
+    "mic": (lambda: ("micProbe" in (DIST / "index.html").read_text()
+                     and b"MicLink" in (DIST / "micropython.wasm").read_bytes()),
+            "dist/ predates the browser's microphone (no micProbe in the page, or no "
+            "MicLink frozen in the wasm)"),
     # The site's console runs the shell itself (build.sh --site, dist_site/).
     "site_shell": (lambda: ((DIST_SITE / "micropython.wasm").exists()
                             and b"neofetch" in (DIST_SITE / "micropython.wasm").read_bytes()),

@@ -98,14 +98,6 @@ of its own (docs/os_2026-11/hardware.md section 1) and its images compile no
 device driver, so `moybyte.http` answers None there."""
 
 [[modules.shared.deny]]
-file = "dev_mic.py"
-kind = "tier"
-why  = """
-A device API's face (runtime/system/devices.py): the browser has no hardware
-of its own (docs/os_2026-11/hardware.md section 1) and its images compile no
-device driver, so `moybyte.mic` answers None there."""
-
-[[modules.shared.deny]]
 file = "dev_lora.py"
 kind = "tier"
 why  = """

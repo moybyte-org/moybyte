@@ -121,8 +121,9 @@ What deliberately does NOT sync, recorded so it is not read as a gap:
     where its module was put (native/moy_wasm/README.md). The binary
     files that DO cross are a cart's cover, `cover.png` (SPEC.md 3.6), and
     its saves, `pmem.bin` (native/moy_store/moy_pmem.h), by name
-    (BINARY_FILES), and a theme package's fonts and sheets, `*.fnt` and
-    `*.moygfx` (BINARY_SUFFIXES; docs/history/theming_2026-09.md §9 phase 6 step 2):
+    (BINARY_FILES), and by suffix (BINARY_SUFFIXES) a theme package's fonts
+    and sheets, `*.fnt` and `*.moygfx` (docs/history/theming_2026-09.md §9
+    phase 6 step 2), and a cart's recorded sounds, `*.pcm` (SPEC.md 8.4):
     as base64, `"b"` where text rides as `"t"`. The apps root is the one
     root whose every file crosses so (`Root.binary`).
 
@@ -232,9 +233,10 @@ APPS_ROOT_ID = "apps"
 PART_MAX = 16 * 1024
 BATCH_BUDGET = 32 * 1024
 
-# The binary files that DO cross: a cart's cover by name (SPEC.md 3.6), and a
-# theme package's font and sheet files by suffix (a font is at most moy_text.h's
-# MOY_FONT_BYTES, 8192), in base64 -- `"b"` in a batch op where text is `"t"`,
+# The binary files that DO cross: a cart's cover and its saves by name (SPEC.md
+# 3.6), and by suffix a theme package's font and sheet files (a font is at most
+# moy_text.h's MOY_FONT_BYTES, 8192) and a cart's recorded sounds (SPEC.md 8.4:
+# 16-bit mono at 11,025 Hz, at most 2 s, so 44,100 bytes), in base64 -- `"b"` in a batch op where text is `"t"`,
 # `{"b": ...}` as a value in a pull bundle. A binary chunk is BINARY_PART bytes,
 # which is PART_MAX characters of base64 exactly, so every piece decodes on its
 # own. Every other binary file stays home (the module docstring says why). The
@@ -242,7 +244,7 @@ BATCH_BUDGET = 32 * 1024
 # native/moy_net/moy_sync_apply.c and moy_webhost.c (tests/test_moy_sync.py,
 # tests/test_moy_webhost.py).
 BINARY_FILES = ("cover.png", "pmem.bin")
-BINARY_SUFFIXES = (".fnt", ".moygfx")
+BINARY_SUFFIXES = (".fnt", ".moygfx", ".pcm")
 BINARY_PART = PART_MAX * 3 // 4
 
 

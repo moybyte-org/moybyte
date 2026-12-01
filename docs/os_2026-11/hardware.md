@@ -244,7 +244,10 @@ is its run grant's, `moy_app_grant_folder`).
   overlay, drawn over everything but the cursor and turned off by nothing
   (`devices.MIC`, read by the WM's overlay signature), and the kernel's
   copy over a run it drives (`moy_chrome_overlay_draw`, which reads
-  `moy_mic_owner`).
+  `moy_mic_owner`). In the browser the page's microphone is the producer
+  (`firmware/web_runner/page_link.py`, MicLink): 11,025 Hz, the clips' rate,
+  while the page says it can record (getUserMedia, an input, the permission
+  not denied), streamed only while a process holds it.
 - **`lora`** (`native/moy_net/moy_lora.h`, the T-Deck and the Zero): the
   SX1262, raw packets with RSSI and SNR, and LoRaWAN 1.0.x class A OTAA on
   EU868 over the OS's MAC (`moy_lorawan.h`, `moy_aes.h`), its receive
@@ -325,8 +328,9 @@ exists, and offer no leases (refused at install, as on the wrong board); a
 host test offers a named board's rows over the stand-in
 (`leases.stand_in`, `runtime/host/lease_sim.py`), whose pins live in the C
 table's own stand-in. The
-browser's exception is pins over the Zero's sync RPC, which is the lease
-model with the board at the end of a cable.
+browser's exceptions are pins over the Zero's sync RPC, which is the lease
+model with the board at the end of a cable, and `mic`, whose producer is the
+page's microphone (the `mic` row above).
 
 **The rows' shape.** `[hardware]` holds `chip_gpio` (the chip's list) and
 `unused`; each `[[hardware.resource]]` row a `name`, a `class`, its `pins`
