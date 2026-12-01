@@ -32,8 +32,11 @@ FLASH_UPDATE_DIR = "/moy/update"
 
 class CoreS3Input:
     """Every input source on this board, the kernel's drivers: the Gamepad3
-    and the BLE HID keyboard (the console's keyboard, as on the touch-only
-    boards) at once, the touch behind the splash."""
+    and the BLE HID keyboard at once, the touch behind the splash. The BLE
+    keyboard is a second keyboard beside the pad, as on the T-Deck: its
+    radio starts at boot only for a keyboard picked in Settings
+    (wire_input.start_keyboards), so a CoreS3 with none keeps the BLE
+    stack's internal SRAM for what starts mid-run."""
 
     def __init__(self):
         import moy_input
@@ -74,7 +77,7 @@ def run_desktop(fps_cap=60):
 
     d = build_desktop("Moybyte CoreS3", "cores3", comp, canvas, comp.set_backlight, inp,
                       inputs=lambda: pads.build(canvas.w, canvas.h),
-                      keyboard=pads.ble_keyboard, seed_carts=CARTS,
+                      keyboard=None, ble_keyboard=pads.ble_keyboard, seed_carts=CARTS,
                       power_save_ms=POWER_SAVE_MS,
                       load_carts=store.load, with_sd=store.session,
                       before_slim=_before_slim,
