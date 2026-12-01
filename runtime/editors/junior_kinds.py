@@ -37,9 +37,9 @@ picture a kind leaves on its object is a Blocks step taken with it.
 **The sky** is the colour of the drawing code's `cls` (the level page's
 `on_draw`), stepped through `SKIES` by the Backdrop drawer's first stamp."""
 
-import chrome
 import ui_draw as _ui
 import junior_rules as R
+from blocks_catalog import COLORS
 from editors_scene import parse_rows
 
 GROUND, BACKDROP, THINGS = "ground", "backdrop", "things"
@@ -227,10 +227,10 @@ class Kinds:
         """The sky's colour name (the starter's blue where the cart has no cls)."""
         b = self.sky_block()
         c = (b.get("p") or {}).get("color") if b is not None else None
-        return c if c in chrome.NAMES else SKIES[0]
+        return c if c in COLORS else SKIES[0]
 
     def sky_ink(self):
-        return chrome.NAMES[self.sky()]
+        return COLORS.index(self.sky())     # the cls slot's names, in palette order
 
     def next_sky(self, prog):
         """The sky in `prog` stepped to the next of `SKIES` (a Blocks edit,
