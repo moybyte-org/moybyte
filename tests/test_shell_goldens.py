@@ -1959,7 +1959,8 @@ _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
 
 JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_keys",
                    "junior_words", "junior_bumps", "junior_map", "junior_map_undo",
-                   "junior_map_keys", "junior_paint", "junior_music", "junior_sounds",
+                   "junior_map_keys", "junior_map_backdrop", "junior_map_things",
+                   "junior_map_show", "junior_paint", "junior_music", "junior_sounds",
                    "junior_grown")
 
 
@@ -1967,7 +1968,8 @@ def _junior_plan(ws):
     """Editor Junior over Moy's Jump, its game held on one frame (a running
     cart never settles): the Rules page, a strip's picker, the number picker,
     the focus ring after a key, Words on the level's page and on the
-    spikes' (their bump rule), the Map with the keys' cell, the Paint and Music pages, a sound tile's
+    spikes' (their bump rule), the Map with the keys' cell, its Backdrop and
+    Things drawers and "show me", the Paint and Music pages, a sound tile's
     picker, and the full Editor's band once a block Junior has no tile for
     is in the cart."""
     from runtime import host_app
@@ -2042,6 +2044,16 @@ def _junior_plan(ws):
         jr.focus = (2, 0)
         held()
 
+    def map_drawer(kind):
+        jr = j()
+        jr.keys = False
+        jr.mapview().drawer = kind
+        held()
+
+    def map_show():
+        j().mapview().show_me = True
+        held()
+
     def paint():
         jr = j()
         jr.keys = False
@@ -2072,6 +2084,8 @@ def _junior_plan(ws):
     return [("junior_rules", rules), ("junior_picker", picker), ("junior_number", number),
             ("junior_keys", keys), ("junior_words", words), ("junior_bumps", bumps),
             ("junior_map", map_page), ("junior_map_undo", map_undo), ("junior_map_keys", map_keys),
+            ("junior_map_backdrop", lambda: map_drawer("backdrop")),
+            ("junior_map_things", lambda: map_drawer("things")), ("junior_map_show", map_show),
             ("junior_paint", paint), ("junior_music", music), ("junior_sounds", sounds),
             ("junior_grown", grown)]
 
