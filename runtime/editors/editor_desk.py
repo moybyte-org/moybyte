@@ -1958,6 +1958,11 @@ class EditorDesk(Layer):
         if hit is None:
             return False
         tab = P.CONTENTS[self.tab_of(hit[0])][2]
+        if tab == "paint" and wy:
+            body = self._body(hit[1], self._unit(), hit[0])
+            got = self._in_pane(tab, body, ws.paint_layer.wheel_zoom, px - body[0], py - body[1],
+                                -1 if wy < 0 else 1)
+            return bool(got)
         if tab not in ("map", "scene"):
             if tab is None and self.tab_of(hit[0]) in ("sheet", "sprites", "stamps") and wy:
                 self._sheet_page = max(0, min(3, self._sheet_page + (1 if wy > 0 else -1)))

@@ -76,6 +76,7 @@ UNIT = 64                                # the view's scale, in 64ths of a pixel
 ZOOM_EDIT = (4, 8, 16, FIT)              # Z on a drawing one draws on
 ZOOM_VIEW = (FIT, 2, 4, 8)               # Z on a desk's drawing a handheld views
 ZOOM_SEG = (FIT, 4, 8, 16)               # the desk's segments: Fit, 1x, 2x, 4x
+ZOOM_WHEEL = (1, 2, 4, 8, 16)            # the wheel's steps over the drawing
 TOAST_MS = 2000
 AUTOSAVE_S = 2.5
 RETRY_S = 30.0                           # a failing store retries slowly, not hot
@@ -1086,7 +1087,36 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             return send.keys(inp)
         if self.pop is not None:
             return self.engine.keys(inp)
+        wy = getattr(inp, "wheel_y", 0) or 0
+        if wy and self.page is None and self.viewer is None and self._wheel_zoom(-1 if wy < 0 else 1):
+            return True
         return self._canvas_keys(inp)
+
+    def _wheel_zoom(self, d):
+        """The wheel (and Ctrl+wheel) over the drawing: a step of
+        `ZOOM_WHEEL` about the pointer -- `d` -1 (the wheel up) in, 1 out --
+        the drawing's pixel under it staying under it. True where the
+        drawing was under it."""
+        p = self._surf.pointer()
+        px, py = p.x, p.y
+        at = self._to_doc(px, py)
+        if at is None:
+            return False
+        q = self._scale()
+        z = None
+        for w in ZOOM_WHEEL if d < 0 else reversed(ZOOM_WHEEL):
+            if (w * (UNIT // 4) > q) if d < 0 else (w * (UNIT // 4) < q):
+                z = w
+                break
+        if z is None:
+            return True
+        self.zoom = z
+        v = self.layout.view
+        q = self._scale()
+        self.pan[0] = at[0] - (px - v[0]) * UNIT // q
+        self.pan[1] = at[1] - (py - v[1]) * UNIT // q
+        self._damage.all()
+        return True
 
     def _canvas_keys(self, inp):
         """The keys on the drawing (the view canvas's keys=): a tool, a verb,

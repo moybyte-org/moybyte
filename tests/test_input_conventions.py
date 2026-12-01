@@ -648,3 +648,46 @@ def test_a_mouse_held_still_opens_no_menu(tmp_path):
     drv.touch_up()
     drv.frame(1 / 30)
     assert not ws.sysmenu.open
+
+
+# -- the wheel and Ctrl+wheel zoom the pixel editors ------------------------------------
+
+@pytest.mark.parametrize("mods", (0, mi.CTRL))
+def test_the_wheel_over_the_sprite_grid_steps_its_zoom(tmp_path, mods):
+    ws, kb = _sprite(tmp_path, "host")
+    pe = ws.paint
+    assert pe.size == 1
+    kb.drv.hover(*_grid_xy(ws, 2, 2))
+    kb.drv.wheel(0, 1, mods)
+    kb.frame(2)
+    assert pe.size == 2, "the wheel down: further out, a larger sprite"
+    kb.drv.wheel(0, -1, mods)
+    kb.frame(2)
+    assert pe.size == 1
+    kb.drv.wheel(0, -1, mods)
+    kb.frame(2)
+    assert pe.size == 1, "the closest stays"
+
+
+@pytest.mark.parametrize("mods", (0, mi.CTRL))
+def test_the_wheel_over_a_paint_drawing_zooms_about_the_pointer(tmp_path, mods):
+    ws, drv, app = _paint(tmp_path, sys_size=(1024, 600), panel_diagonal_in=7.0)
+    app.zoom = 8                        # 2x: the drawing overflows the view both ways
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    _p, at = _doc_xy(app, 60)
+    p = app._to_doc(*at)
+    q = app._scale()
+    drv.hover(*at)
+    drv.wheel(0, -1, mods)
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert app._scale() > q, "the wheel up: closer"
+    assert app._to_doc(*at) == p, "the pixel under the pointer stays under it"
+    q = app._scale()
+    drv.wheel(0, 1, mods)
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert app._scale() < q, "the wheel down: further out"
+

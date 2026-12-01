@@ -426,6 +426,11 @@ class PaintLayer(Layer):
         return True
 
     def handle_input(self, i):
+        wy = getattr(i, "wheel_y", 0) or 0
+        if wy and not self._pop:
+            p = self.ws.pointer
+            if self.wheel_zoom(p.x, p.y, -1 if wy < 0 else 1):
+                return True
         if not self._pop:
             self.handle_key(i)         # the typed keys: the operations, the sprite before, after
             if i.pressed("y") and self.ws.paint is not None:
@@ -531,6 +536,19 @@ class PaintLayer(Layer):
         if pe is not None and 0 <= c < 16:
             pe.color = c
             self.ws.mark_dirty()
+
+    def wheel_zoom(self, x, y, d):
+        """The wheel (and Ctrl+wheel) over the grid at (x, y), in the page's
+        coordinates: the grid zooms a step, PICO-8's sprite editor's -- `d`
+        -1 (the wheel up) in, to the next smaller sprite, 1 out, to the
+        next larger. True where the grid was under it."""
+        pe = self.ws.paint
+        r = self.rect_of("grid")
+        if pe is None or r is None or not (r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]):
+            return False
+        i = pe.SIZES.index(pe.size) if pe.size in pe.SIZES else 0
+        self.set_size(max(0, min(len(pe.SIZES) - 1, i + d)) + 1)
+        return True
 
     def set_size(self, i):
         pe = self.ws.paint
