@@ -423,8 +423,7 @@ WIRING = {
         # where the worker's probe answered; None on any other page.
         "wifi": INJECTED,
         "pointer": INJECTED,
-        "touch_panel": "the page's touch count is the browser's, "
-                       "not a board driver's",
+        "touch_panel": INJECTED,
         "keyboard": "browser key events arrive through web_input as InputState, "
                     "not as a device keyboard object with a mode command",
         "ble_keyboard": "a browser cannot pair HID devices for the page --\n                         keys arrive as DOM events through web_input.",
