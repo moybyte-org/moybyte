@@ -1363,8 +1363,20 @@ def test_a_stable_build_is_stamped_with_the_release_name_not_the_counter(tmp_pat
     _r, ns, js = _stamp(tmp_path, _ota_py(tmp_path, 7, '"0.9"'))
     assert (ns["CHANNEL"], ns["VERSION"], ns["LABEL"], ns["BOARD"]) == \
         ("stable", 7, "0.9", "tdeck")
-    assert js == {"channel": "stable", "version": 7,
-                  "label": "0.9", "board": "tdeck", "commit": "unknown"}
+    assert js == {"channel": "stable", "version": 7, "label": "0.9", "board": "tdeck",
+                  "commit": "unknown", "dev": True}
+
+
+def test_a_build_that_chooses_no_channel_is_a_dev_build(tmp_path):
+    """A worktree's or a board pass's image (no MOYBYTE_OTA_CHANNEL) is no
+    release's, so it reads the dev channel's index (moy_ota.FIRMWARE_DEV); a
+    release's build always chooses its channel (tools/release_publish.py),
+    and its stamp says so to the publisher, which refuses a dev one."""
+    _r, ns, js = _stamp(tmp_path, _ota_py(tmp_path))
+    assert ns["DEV"] is True and js["dev"] is True
+    for channel in ("stable", "unstable"):
+        _r, ns, js = _stamp(tmp_path, _ota_py(tmp_path), MOYBYTE_OTA_CHANNEL=channel)
+        assert ns["DEV"] is False and js["dev"] is False, channel
 
 
 @pytest.mark.xfail(strict=True, reason=(

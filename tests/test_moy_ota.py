@@ -543,6 +543,42 @@ def test_a_board_with_no_channel_of_that_name_has_no_url(board):
     assert board.u.manifest_url("nonesuch") is None
 
 
+# == the console's own index ===================================================
+
+
+def test_a_release_s_own_index_is_beside_its_manifest(board):
+    """A published image lists its release's official carts and the add-on
+    its page fits, from the index its release published beside the manifest."""
+    for ch in ("stable", "unstable"):
+        board.mod.FIRMWARE_CHANNEL = ch
+        assert board.u.own_index() == (board.mod.default_manifest_url(ch)
+                                       .rsplit("/", 1)[0] + "/carts-tdeck.json")
+
+
+def test_a_dev_build_reads_the_dev_channel_s_index(board):
+    """A build no release published (no channel chosen at build) reads the
+    index the dev site publishes from dev's tree: its release's would list
+    the official carts of an older tree (#85: Get Carts on a dev CoreS3 never
+    listed a cart added after the last release). The card still wins, so a
+    LAN mirror serves a dev build as it serves any."""
+    board.mod.FIRMWARE_DEV = True
+    assert board.u.own_index() == "https://os.moybyte.com/dev/official/carts-tdeck.json"
+    assert board.u.own_index() == board.mod.DEV_INDEX % "tdeck"
+    _card_cfg(board, {"channels": {"stable": "http://h/s/latest-tdeck.json"}})
+    assert board.u.own_index() == "http://h/s/carts-tdeck.json"
+
+
+def test_only_a_true_dev_stamp_makes_a_dev_build(monkeypatch):
+    stamp = types.ModuleType("_ota_build")
+    stamp.CHANNEL, stamp.VERSION, stamp.LABEL, stamp.BOARD = "stable", 5, "0.8", "cores3"
+    monkeypatch.setitem(sys.modules, "_ota_build", stamp)
+    assert _fresh().FIRMWARE_DEV is False, "a stamp from before DEV is a release's"
+    stamp.DEV = True
+    m = _fresh()
+    assert m.FIRMWARE_DEV is True
+    assert m.OtaUpdater(lambda fn: fn()).own_index() == m.DEV_INDEX % "cores3"
+
+
 # == getting online ============================================================
 
 

@@ -111,16 +111,27 @@ FIRMWARE_VERSION = 5            # v5: native tri/sspr/tline kernels on device (#
 FIRMWARE_NAME = "0.8"
 FIRMWARE_CHANNEL = "stable"
 FIRMWARE_LABEL = None
+#   FIRMWARE_DEV -- a DEV BUILD: one built with no channel chosen
+#       (MOYBYTE_OTA_CHANNEL unset: a worktree's, a board pass's), which no
+#       release publishes. Its OTA follows its channel stamp as any image's
+#       does; its own index is the dev channel's (DEV_INDEX), never a
+#       release's, whose official carts are that release's tree's.
+FIRMWARE_DEV = False
 try:
     import _ota_build                                    # written by build.sh (gitignored)
     FIRMWARE_CHANNEL = getattr(_ota_build, "CHANNEL", FIRMWARE_CHANNEL) or FIRMWARE_CHANNEL
     FIRMWARE_VERSION = int(getattr(_ota_build, "VERSION", FIRMWARE_VERSION))
     FIRMWARE_LABEL = getattr(_ota_build, "LABEL", None) or FIRMWARE_LABEL
     BOARD = getattr(_ota_build, "BOARD", BOARD) or BOARD
+    FIRMWARE_DEV = getattr(_ota_build, "DEV", False) is True
 except Exception:
     pass
 
 OWN_INDEX = "carts-%s.json"      # tools/web_pack.py's INDEX_NAME, beside the manifest
+# The dev channel's index: dev's official carts, signed with the release key,
+# which the dev site's deploy publishes (tools/site_local.sh, web_pack.dev_index)
+# and a dev build and the dev site's player read as their own.
+DEV_INDEX = "https://os.moybyte.com/dev/official/" + OWN_INDEX
 OTA_CFG_NAME = "ota.json"        # <update_dir>/ota.json -> {"channels": {"stable": url, ...}}
 
 # Where each channel lives when the card says nothing. The two branches publish
@@ -437,11 +448,15 @@ class OtaUpdater(SlotHealth):
 
     def own_index(self):
         """The index this console's release publishes beside its manifest,
-        `carts-<board>.json`, which lists the browser console add-on for each
-        page this board's images name (runtime/carts/web_addon.py;
-        tools/web_pack.py writes it). Beside the card's manifest when the card
-        names one, so a LAN mirror serves it as it serves the payload."""
-        url = self.manifest_url()
+        `carts-<board>.json`, which lists the release's official carts and
+        the browser console add-on for each page this board's images name
+        (runtime/carts/web_addon.py; tools/web_pack.py writes it). Beside the
+        card's manifest when the card names one, so a LAN mirror serves it as
+        it serves the payload; on a dev build (FIRMWARE_DEV) the dev
+        channel's, DEV_INDEX."""
+        url, from_card = self._manifest_source()
+        if FIRMWARE_DEV and not from_card:
+            return DEV_INDEX % BOARD
         if not url or "/" not in url:
             return None
         return url.rsplit("/", 1)[0] + "/" + OWN_INDEX % BOARD

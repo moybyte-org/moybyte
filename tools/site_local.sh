@@ -9,6 +9,11 @@
 #              `git worktree add` at dev when absent; --pull moves it to dev
 #              first); its flasher names the images under /firmware/, which
 #              holds each release image once
+#   /dev/official/  the dev channel's index: the dev tree's official carts
+#              and every board's carts-<board>.json of them, signed with
+#              $MOYBYTE_OTA_SIGNING_KEY (tools/web_pack.py dev-index), which
+#              a dev build (moy_ota.DEV_INDEX) and the dev player read as
+#              their own
 #   /console/  My consoles and the packs, by this tree's tools/os_site.py
 #              when it has one, else the dev tree's
 #   /carts/    moybyte-org/carts' shelf, Get Carts' default index
@@ -55,7 +60,7 @@ while [ $# -gt 0 ]; do
     --pull) PULL=1; shift ;;
     --carts) CARTS="$2"; shift 2 ;;
     --r2-local) R2=(--r2-local "$(realpath -m "$2")"); shift 2 ;;
-    -h|--help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "!! unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -140,6 +145,17 @@ share=(); grep -q -- --share-firmware "${DEV}/site/build.py" && share=(--share-f
 (cd "${STABLE}" && "${PY}" "${DEV}/site/build.py" --channel dev --out "${OUT}/dev" \
    --firmware "${DEV}/dist/ci-firmware" "${share[@]}") \
   || { rm -rf "${OUT:?}/dev"; MISSING+=("/dev/ (the dev tree's site/build.py failed)"); }
+
+step "the dev channel's index"
+if [ -d "${OUT}/dev" ]; then
+  rm -rf "${OUT:?}/dev/official"
+  if grep -q dev-index "${DEV}/tools/web_pack.py"; then
+    (cd "${DEV}" && "${PY}" tools/web_pack.py dev-index "${OUT}/dev/official") \
+      || { rm -rf "${OUT:?}/dev/official"; MISSING+=("/dev/official/ (the dev channel's index; it is signed with MOYBYTE_OTA_SIGNING_KEY)"); }
+  else
+    echo "!! the dev tree's tools/web_pack.py has no dev-index: no /dev/official/"
+  fi
+fi
 
 step "My consoles and the packs"
 tree="${STABLE}"; [ -f "${tree}/tools/os_site.py" ] || tree="${DEV}"

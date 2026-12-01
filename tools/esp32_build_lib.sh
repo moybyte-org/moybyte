@@ -934,10 +934,14 @@ moybyte_stage_uitree_lua() {
 # ${MODULES_DIR}/_ota_build.py and ${DIST_DIR}/ota_build.json (which also
 # names the commit), and echoes the identity. The CHANNEL is a BUILD choice
 # (MOYBYTE_OTA_CHANNEL, default stable), so it stays clean across merges; a
-# beta's VERSION is the build epoch, auto-newer on every publish.
+# beta's VERSION is the build epoch, auto-newer on every publish. A build
+# that chooses no channel is a DEV build (moy_ota.FIRMWARE_DEV): no release
+# publishes it (tools/release_publish.py always chooses one, and the
+# publisher refuses a dev stamp), and its own index is the dev channel's.
 moybyte_ota_identity() {
   local board_id="$1" ota_py="$2"
   OTA_CHANNEL="${MOYBYTE_OTA_CHANNEL:-stable}"
+  if [ -n "${MOYBYTE_OTA_CHANNEL:-}" ]; then OTA_DEV=False; else OTA_DEV=True; fi
   if [ -n "${MOYBYTE_OTA_VERSION:-}" ]; then
     OTA_VERSION="${MOYBYTE_OTA_VERSION}"
   elif [ "${OTA_CHANNEL}" = "unstable" ]; then
@@ -963,6 +967,7 @@ CHANNEL = "${OTA_CHANNEL}"
 VERSION = ${OTA_VERSION}
 LABEL = "${OTA_LABEL}"
 BOARD = "${board_id}"
+DEV = ${OTA_DEV}
 EOF
   # The commit the image is built from (REPO_ROOT's), `+` when tracked files
   # differ from it. The JSON only: the image does not change with the commit.
@@ -972,11 +977,13 @@ EOF
   else
     commit="unknown"
   fi
+  local dev_json=false
+  if [ "${OTA_DEV}" = True ]; then dev_json=true; fi
   mkdir -p "${DIST_DIR}"
   cat > "${DIST_DIR}/ota_build.json" <<EOF
-{"channel": "${OTA_CHANNEL}", "version": ${OTA_VERSION}, "label": "${OTA_LABEL}", "board": "${board_id}", "commit": "${commit}"}
+{"channel": "${OTA_CHANNEL}", "version": ${OTA_VERSION}, "label": "${OTA_LABEL}", "board": "${board_id}", "commit": "${commit}", "dev": ${dev_json}}
 EOF
-  echo "OTA build identity: board=${board_id} channel=${OTA_CHANNEL} version=${OTA_VERSION} label='${OTA_LABEL}'"
+  echo "OTA build identity: board=${board_id} channel=${OTA_CHANNEL} version=${OTA_VERSION} label='${OTA_LABEL}' dev=${OTA_DEV}"
 }
 
 # Write the frozen manifest ($1) for MODULES_DIR: MicroPython's own frozen

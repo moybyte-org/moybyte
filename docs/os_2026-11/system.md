@@ -629,7 +629,9 @@ installed from it.
 comments); absent or empty, the console reads moybyte-org/carts. A legacy
 `indexes.json` reads as absent. A page served from a static host writes the
 host's `indexes.json` there at boot. A board reads its own release's index
-last (`carts-<board>.json` beside its update manifest, which os.moybyte.com
+last (`carts-<board>.json` beside its update manifest; a dev build, one no
+release published, reads the dev channel's, `moy_ota.DEV_INDEX`, which the
+dev site's deploy publishes from dev's tree; which os.moybyte.com
 mirrors for a page to read, with the official carts' files beside it:
 `cart_index.index_mirror`, `tools/pack_store.py`): the browser console
 add-on and every seed cart of that build but a test fixture as an OFFICIAL
@@ -637,9 +639,9 @@ cart (`"moybyte": {"fixture": true}`, `docs/app_api_v1.md` §2), those no
 store is seeded with (`"seed": false`) among them, the one place
 an entry in the built-ins' namespace installs from, with
 the signature verified (`.claude/rules/carts.md`). The site's player reads
-its channel's release the same way, the one its `indexes.json` names as
-`own` (site/build.py: firmware-latest on `/`, firmware-beta on `/dev/`), from
-that mirror, and checks its signature under the release keys its bundle
+its channel's index the same way, the one its `indexes.json` names as
+`own` (site/build.py: firmware-latest's from that mirror on `/`, the dev
+channel's on `/dev/`), and checks its signature under the release keys its bundle
 bakes in (`tools/ota_sign.py keys-module`), the keys every board trusts.
 
 **The verbs** (the shell's `pkg`, `runtime/shell/sh_roles.py`):

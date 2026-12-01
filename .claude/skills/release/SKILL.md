@@ -29,9 +29,11 @@ run no workflow since (the files stay in `.github/workflows/`, and
 deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which lists
 the bucket with `cf` and reads the images and packs from
 os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
-(`tools/site_deploy_cf.sh`): master's tree at `/`, dev's at `/dev/`, My
-consoles and the console's packs at `/console/`, moybyte-org/carts' shelf
-at `/carts/`. Publishing takes the `cf` CLI's login (it lists the bucket)
+(`tools/site_deploy_cf.sh`): master's tree at `/`, dev's at `/dev/` with
+the dev channel's index at `/dev/official/` (dev's official carts, which a
+dev build and the dev player read, signed with `MOYBYTE_OTA_SIGNING_KEY`:
+`web_pack.dev_index`), My consoles and the console's packs at `/console/`,
+moybyte-org/carts' shelf at `/carts/`. Publishing takes the `cf` CLI's login (it lists the bucket)
 and wrangler's (`wrangler login` or `CLOUDFLARE_API_TOKEN`: it writes and
 deletes objects), and `MOYBYTE_OTA_SIGNING_KEY` to sign; every read of the
 bucket is an HTTPS GET of its public address (`tools/release_store.py`).

@@ -14,9 +14,11 @@
 #   official_entries every official cart as an entry of the release
 #   official_assets  the official carts' assets no index references
 #   addon_assets     the add-on carts no index references
+#   boards           every board's ota id and folder
 #   console_online   whether a board's browser console is online, its add-on its owner's choice
 #   index_doc        the board's index: the official entries, this add-on, then the earlier add-ons it keeps
 #   publish_addon    the carts, their licence and the board's index, in one folder
+#   dev_index        the dev channel's official carts and every board's index of them, for the dev site
 """The browser console add-on and the official carts, as a release and a LAN
 mirror publish them.
 
@@ -557,6 +559,19 @@ def addon_assets(names, indexes):
     return _unreferenced(ADDON_ASSET, names, indexes)
 
 
+def boards(root=ROOT):
+    """{`[board] ota`: board folder} of every board.toml under firmware/."""
+    firmware = os.path.join(root, "firmware")
+    out = {}
+    for name in sorted(os.listdir(firmware)):
+        d = os.path.join(firmware, name)
+        if os.path.exists(os.path.join(d, "board.toml")):
+            ota = board_config.load(d).get("board", {}).get("ota")
+            if ota:
+                out[ota] = d
+    return out
+
+
 def console_online(board, root=ROOT):
     """True where the board whose board.toml's `[board] ota` is `board`
     declares its browser console online (`[web] console`,
@@ -564,13 +579,8 @@ def console_online(board, root=ROOT):
     their owner asks for it (zero_offline.Offline), and its loader reads the
     pack from the pack store, which takes it from the add-on cart by the
     cart's name (tools/pack_store.py)."""
-    firmware = os.path.join(root, "firmware")
-    for name in sorted(os.listdir(firmware)):
-        d = os.path.join(firmware, name)
-        if (os.path.exists(os.path.join(d, "board.toml"))
-                and board_config.load(d).get("board", {}).get("ota") == board):
-            return board_config.web_console(d) == "online"
-    return False
+    d = boards(root).get(board)
+    return d is not None and board_config.web_console(d) == "online"
 
 
 def index_doc(board, entry, earlier=None, official=(), keep=None):
@@ -634,15 +644,56 @@ def publish_addon(page, folder, board, version, key_pem=None, earlier=None,
     return {"cart": cart[0], "index": index, "official": len(official)}
 
 
+def dev_index(folder, key_pem, seeds=SEED_DIR, root=ROOT):
+    """The dev channel's official carts, into `folder` (the dev site's
+    `official/`, where moy_ota.DEV_INDEX names it): the licence, every
+    official cart under `seeds` as a release publishes it, and one
+    `carts-<board>.json` a board, each signed with `key_pem`, which a
+    console reads as its own index, and so trusts, only with the signature
+    verified (cart_index.parse_index). No add-on entry: a dev build's page
+    is its own tree's, which no index carries. A compiled cart gets no
+    native module, so a console runs its wasm one. Returns the indexes'
+    names."""
+    if not key_pem:
+        raise PageError("the dev channel's index is signed with the release key, and "
+                        "there is none (MOYBYTE_OTA_SIGNING_KEY)")
+    import ota_sign
+    os.makedirs(folder, exist_ok=True)
+    shutil.copyfile(LICENCE_SRC, os.path.join(folder, LICENCE_NAME))
+    official = official_entries(folder, seeds, modules={})
+    names = []
+    for board in sorted(boards(root)):
+        name = INDEX_NAME % board
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(ota_sign.sign_index(index_doc(board, None, official=official), key_pem))
+        names.append(name)
+    return names
+
+
 def main(argv=None):
     """`web_pack.py modules BOARD_DIR OUT`: a board build's native modules of
-    the official compiled carts, for its chip (board_modules)."""
+    the official compiled carts, for its chip (board_modules).
+    `web_pack.py dev-index OUT`: the dev channel's official carts and every
+    board's index of them, signed with $MOYBYTE_OTA_SIGNING_KEY (dev_index)."""
     import argparse
     ap = argparse.ArgumentParser(description=main.__doc__.splitlines()[0])
-    ap.add_argument("verb", choices=["modules"])
-    ap.add_argument("board_dir", help="the board's firmware folder (its board.toml)")
-    ap.add_argument("out", help="the folder the modules go to")
+    ap.add_argument("verb", choices=["modules", "dev-index"])
+    ap.add_argument("args", nargs="+", help="modules: BOARD_DIR OUT; dev-index: OUT")
     args = ap.parse_args(argv)
+    if args.verb == "dev-index":
+        if len(args.args) != 1:
+            ap.error("dev-index takes OUT")
+        import ota_sign
+        try:
+            names = dev_index(args.args[0], ota_sign.read_key())
+        except PageError as exc:
+            print("!! %s" % exc, file=sys.stderr)
+            return 1
+        print("%s: %s" % (args.args[0], " ".join(names)))
+        return 0
+    if len(args.args) != 2:
+        ap.error("modules takes BOARD_DIR OUT")
+    args.board_dir, args.out = args.args
     chip = board_config.load(args.board_dir)["board"]["chip"]
     names = board_modules(chip, args.out)
     for n in names:

@@ -354,9 +354,11 @@ nor those docs will warn you about:
     read there.
   - **The site's player lists its channel's release** (owner, 2026-11-25):
     its `indexes.json` (site/build.py) names the mirrored P4 index of
-    firmware-latest on `/` and of firmware-beta on `/dev/` as `own`, and the
-    page takes it as the release's, its official carts listed and installed
-    from the mirror, only when its signature verifies under the release keys
+    firmware-latest on `/` and the dev channel's P4 index on `/dev/`
+    (`moy_ota.DEV_INDEX`, dev's official carts, which the dev site's deploy
+    publishes beside the player, owner 2026-12-01) as `own`, and the
+    page takes it as its channel's, its official carts listed and installed
+    from beside it, only when its signature verifies under the release keys
     the bundle bakes in (`release_keys`, `tools/ota_sign.py keys-module`,
     the keys every board trusts) -- never for the address it was read from. An external file it can read from neither is the player's
     own copy, chosen in the browser's file chooser, which a browser opens
