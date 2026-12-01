@@ -1077,6 +1077,25 @@ def test_a_recording_becomes_a_sound_the_tile_plays(junior):
         mic_sim.remove()
 
 
+def test_the_corner_moy_is_the_system_menus(junior, monkeypatch):
+    """Moy in Junior's corner is the one the bar's system button draws
+    (`iconsets.moy` over the live icon set, the tile the engine takes),
+    never the cart's own sprite, at 4 px a pixel."""
+    from runtime import iconsets
+    ws, drv = junior
+    seen = []
+    real = iconsets.moy
+
+    def moy(cv, rect, spec_):
+        seen.append((rect[2], rect[3], spec_))
+        return real(cv, rect, spec_)
+
+    monkeypatch.setattr(iconsets, "moy", moy)
+    _frames(ws, drv)
+    assert seen and all(s == (64, 64, ws.icon_spec()) for s in seen)
+    assert iconsets.moy_image(ws.icon_spec()) is not None
+
+
 @pytest.mark.parametrize("size", [(1010, 540), (860, 500), (1, 1)])
 @pytest.mark.parametrize("tab", ["rules", "paint", "map", "music"])
 def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):

@@ -213,9 +213,9 @@ The approved layout (2026-11-30) is drawn in the theme:
 - The live game is at 320×240 in a frame on the right. Under it are the
   keys' state and **Play**, in the theme's green `play` ink.
 - Moy is in the corner, with a bubble whose hint is pictures only and whose
-  finger is a hand, not a mouse cursor. Moy is the cart's own (the sprite
-  of its thing `moy`, which Paint paints and the game plays), the shell's
-  Moy where the cart has none.
+  finger is a hand, not a mouse cursor. It is the system menu's Moy, the
+  one the bar's system button draws, in the theme's icon set
+  (`iconsets.moy`, one body for both), at 4 px a pixel.
 - **In a window** Junior lays out in its content rect at any size down to
   the window's least (`junior.minimum`): the rail's tabs are as big as the
   height holds (52 to 88 px), and where the width holds the narrowest work

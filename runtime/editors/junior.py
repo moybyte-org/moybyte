@@ -1099,23 +1099,14 @@ class Junior:
             cv.rect(x + w - 2 * u, y + 4 * u + k, 2 * u, 6 * u, ink)
 
     def _moy(self, cv, th, right, bottom, top, full, u):
-        """Moy in the corner, below `top`: the cart's own Moy (the sprite
-        its Paint page paints and its game plays), else the console's; in
-        the game's column its bubble beside it, whose hint is pictures: a
-        tile and the hand that taps it."""
+        """Moy in the corner, below `top`: the system menu's Moy, the one
+        its button on the bar draws (`iconsets.moy`); in the game's column
+        its bubble beside it, whose hint is pictures: a tile and the hand
+        that taps it."""
         mx, my = right - 84 * u, bottom - 84 * u
         if my < top + 8 * u:
             return
-        self._scene()
-        t = self._tiles.get("moy")
-        sh = self.ws.sheet
-        if t is not None and sh is not None:
-            ox, oy = sh.tile_origin(t)
-            cv.sspr(sh, ox, oy, 8, 8, mx, my, 64 * u, 64 * u, 0)
-        else:
-            img = _icons.pixel_image("moy", None)
-            if img is not None:
-                cv.spr(img, mx, my, 4 * u)
+        _icons.moy(cv, (mx, my, 64 * u, 64 * u), self.ws.icon_spec())
         bx, by = mx - 124 * u, my - 30 * u
         if not full or by < top + 8 * u:
             return

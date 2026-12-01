@@ -320,17 +320,40 @@ def draw(cv, kind, rect, ink, spec_, fill_index=None):
     x, y, w, h = rect
     box = min(w, h)
     kind_, set_name, swap = spec_
-    if kind_ == "pixel" or SLOTS[slot] == "moy":
-        img = pixel_image(SLOTS[slot], swap if kind_ == "pixel" else None)
-        if img is None:
-            return False
-        s = max(1, box // 16)
-        cv.spr(img, x + (w - 16 * s) // 2, y + (h - 16 * s) // 2, s)
-        return True
+    if SLOTS[slot] == "moy":
+        return moy(cv, rect, spec_)
+    if kind_ == "pixel":
+        return _tile(cv, pixel_image(SLOTS[slot], swap), rect)
     if _mask_draw(cv, set_name, slot, x, y, w, h, box, ink, fill_index):
         return True
     return set_name != DEFAULT_SET and _mask_draw(cv, DEFAULT_SET, slot, x, y, w, h, box,
                                                   ink, fill_index)
+
+
+def _tile(cv, img, rect):
+    """Pixel tile `img` centred in `rect` at the largest whole scale it
+    holds, as the engine draws Moy (`moy_ui_parts.c`'s `icon_d`); False
+    where there is none."""
+    if img is None:
+        return False
+    x, y, w, h = rect
+    s = max(1, min(w, h) // 16)
+    cv.spr(img, x + (w - 16 * s) // 2, y + (h - 16 * s) // 2, s)
+    return True
+
+
+def moy_image(spec_):
+    """Moy's tile with icon set `spec_`, the one the engine draws wherever a
+    part names Moy (the bar's system button, the pause card's title;
+    `use_parts`): a pixel set's with its indices swapped, else the plain
+    pixel set's; None where the image carries no pixel set."""
+    return pixel_image("moy", spec_[2] if spec_ is not None and spec_[0] == "pixel" else None)
+
+
+def moy(cv, rect, spec_):
+    """Moy as the system button draws it with icon set `spec_`, centred in
+    `rect` at the largest whole scale it holds; False where there is none."""
+    return _tile(cv, moy_image(spec_), rect)
 
 
 _SPANS = {}                   # (set, size, slot) -> (first column, width) of its ink
@@ -466,7 +489,7 @@ def use_parts(spec_):
             f24 = f24 or (got[0] if got[1] == 24 else 0)
     _ui_draw._C.icons_use(f16, f24)
     # Moy, pixel art in every set: its tile, so `ui.icon("moy")` draws it
-    img = pixel_image("moy", spec_[2] if spec_ is not None and spec_[0] == "pixel" else None)
+    img = moy_image(spec_)
     if img is None:
         _ui_draw._C.moy_use(None, 0)
     else:
