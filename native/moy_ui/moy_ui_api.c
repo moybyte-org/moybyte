@@ -449,6 +449,88 @@ static int mark_at(const moy_ui_stop_t *v, int n, int x, int y) {
     return i >= 0 && !v[i].quiet ? i : -1;
 }
 
+// The row of stop s's rows under (x, y) -- its rows record, moy_ui_stop_t's
+// r_* -- else -1 (its ground: before its first row, past its last).
+static int rows_at(const moy_ui_stop_t *s, int x, int y) {
+    int t = s->r_x ? x : y;
+    if (t < s->r_from) {
+        return -1;
+    }
+    int r = moy_ui_fdiv(t - s->r_org, s->r_h);
+    return r >= 0 && r < s->r_n ? r : -1;
+}
+
+// What a hover at (x, y) marks among the stops v[0..n) and the greyed
+// boxes g[0..ng) (`live` 0: nothing): 0 nothing, a stop's own key, with its
+// list row or whether its table's row lies under it, or a greyed box's;
+// HOVER_EVERY where it moves with every sample (no key equals it).
+#define HOVER_EVERY INT32_MIN
+static int32_t hover_key(const moy_ui_stop_t *v, int n, const moy_ui_box_t *g, int ng, int live,
+                         int x, int y) {
+    if (!live) {
+        return 0;
+    }
+    int i = stop_at(v, n, x, y);
+    if (i < 0) {
+        for (int j = ng - 1; j >= 0; j--) {
+            if (mua_inside(g[j], x, y)) {
+                return -1 - j;      // its tooltip
+            }
+        }
+        return 0;
+    }
+    const moy_ui_stop_t *s = &v[i];
+    if (s->quiet) {
+        return 0;                   // it marks nothing; its cursor is moy_ui_api_cursor's
+    }
+    if (s->r_h < 0) {
+        return HOVER_EVERY;
+    }
+    int32_t k = (int32_t)(i + 1) << 16;
+    if (s->r_h > 0) {
+        int r = rows_at(s, x, y);
+        k |= s->r_kind == 1 ? (r + 1) & 0xffff : r >= 0;
+    }
+    return k;
+}
+
+static int hover_keys_same(int32_t a, int32_t b) {
+    return a == b && a != HOVER_EVERY;
+}
+
+int moy_ui_api_hover_same(const moy_ui_ctx_t *c, int x, int y, int live) {
+    int was = (c->last_ptr & MOY_UI_P_LIVE) != 0;
+    if (was && (c->last_ptr & MOY_UI_P_HELD)) {
+        return 0;
+    }
+    return hover_keys_same(hover_key(c->cur, c->n_cur, c->grey_cur, c->n_grey_cur, live, x, y),
+                           hover_key(c->cur, c->n_cur, c->grey_cur, c->n_grey_cur, was,
+                                     c->last_x, c->last_y));
+}
+
+// Stop i (-1: none) lays its rows out along its box: its rows record
+// (moy_ui_stop_t's r_*). `rh` < 0: what a hover marks on it moves with
+// every sample.
+void mua_rows_pitch(moy_ui_ctx_t *c, int i, int kind, int across, int org, int from, int rh, int n) {
+    if (i >= 0 && i < c->n_cur) {
+        moy_ui_stop_t *s = &c->cur[i];
+        s->r_kind = (uint8_t)kind;
+        s->r_x = (uint8_t)(across != 0);
+        s->r_org = (int16_t)org;
+        s->r_from = (int16_t)from;
+        s->r_h = (int16_t)(rh < 0 ? -1 : rh);
+        s->r_n = (int16_t)(n < 0 ? 0 : n > INT16_MAX ? INT16_MAX : n);
+    }
+}
+
+// A greyed control, no stop, drew at b: a resting pointer over it hangs its
+// tooltip on the desk.
+void mua_grey_note(moy_ui_ctx_t *c, moy_ui_box_t b) {
+    if (c->cls && c->n_grey_cur < MOY_UI_API_GREYS) {
+        c->grey_cur[c->n_grey_cur++] = b;
+    }
+}
+
 int mua_page_at(const moy_ui_stop_t *v, int n, int x, int y) {
     for (int i = n - 1; i >= 0; i--) {
         if ((v[i].flags & STOP_PAGE) && mua_inside(v[i].b, x, y)) {
@@ -1220,6 +1302,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     memcpy(c->prev, c->cur, c->n_cur * sizeof(moy_ui_stop_t));
     c->n_prev = c->n_cur;
     c->n_cur = 0;
+    memcpy(c->grey_prev, c->grey_cur, c->n_grey_cur * sizeof(moy_ui_box_t));
+    c->n_grey_prev = c->n_grey_cur;
+    c->n_grey_cur = 0;
     memcpy(c->cap_prev, c->cap_cur, c->n_cap_cur * sizeof(moy_ui_cap_t));
     c->n_cap_prev = c->n_cap_cur;
     c->n_cap_cur = 0;
@@ -1723,9 +1808,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     } else {
         c->mid_page = 0;
     }
-    // A hover that moved, came or went owes a frame only where a stop lies
-    // under it, then or now: a stop's hover mark is all a hover draws, so a
-    // touch's linger running out over the page's ground draws nothing.
+    // A hover that moved, came or went owes a frame only where what it marks
+    // changed (hover_key): a stop's hover mark, a list's row, a greyed
+    // control's tooltip are all a hover draws, so a hover along one row, or
+    // a touch's linger running out over the page's ground, draws nothing.
     int was_live = c->last_ptr & MOY_UI_P_LIVE;
     // a hover over no stop, then or now, draws nothing (a host's rows
     // frame), nor does a press held, or let go, that went down on none
@@ -1736,8 +1822,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         c->press_bare = 0;
     }
     if ((live && (x != c->last_x || y != c->last_y)) || live != was_live) {
-        if (held || was_held || (live && stop_at(v, n, x, y) >= 0)
-            || (was_live && stop_at(v, n, c->last_x, c->last_y) >= 0)) {
+        if (held || was_held
+            || !hover_keys_same(hover_key(v, n, c->grey_prev, c->n_grey_prev, live, x, y),
+                                hover_key(v, n, c->grey_prev, c->n_grey_prev, was_live,
+                                          c->last_x, c->last_y))) {
             settled = 0;
         }
     }
@@ -2684,6 +2772,8 @@ int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_spa
     s->bare = 0;
     s->open = 0;
     s->gen = 0;
+    s->r_org = s->r_from = s->r_h = s->r_n = 0;
+    s->r_x = s->r_kind = 0;
     // (where its keys stop, STOP_AT_TOP and STOP_AT_END, draws nothing)
     s->sig = c->inst->audit_on
                  ? mua_hash(name.p, name.n, (uint32_t)(s->flags & ~(STOP_AT_TOP | STOP_AT_END)))
@@ -3678,6 +3768,7 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         // (moy_ui_api_tip) hangs from its box
         c->grey_at = mua_grey_hover(c, b) ? b : (moy_ui_box_t){0, 0, 0, 0};
         c->grey_id = mua_id_of(c, o, label);
+        mua_grey_note(c, b);
     }
     clip_t k;
     mua_band_mark(c, rb, stacked, 0);   // no row's mark: a button marks itself (its ring, its plate)
@@ -4409,6 +4500,9 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
     }
     moy_ui_box_t rb = {b.x, (int16_t)(b.y + row * rh - offset), b.w, (int16_t)rh};
     mua_rows_note(c, id, row, b.y);
+    if (c->n_cur > 0 && c->cur[c->n_cur - 1].id == id) {
+        mua_rows_pitch(c, c->n_cur - 1, 1, 0, b.y - offset, b.y, rh, count);
+    }
     if (focused && c->step_y && !(c->step_rev == id && c->step_row == row)) {
         c->reveal = 1;              // a step begin did not reveal: the next frame does
         c->reveal_box = rb;
@@ -4988,7 +5082,11 @@ int moy_ui_api_cursor(const moy_ui_ctx_t *c, int x, int y) {
     if (c->cur[i].flags & STOP_FIELD) {
         return MOY_UI_CURSOR_TEXT;
     }
-    return c->cur[i].quiet || c->cur[i].bare ? MOY_UI_CURSOR_ARROW : MOY_UI_CURSOR_HAND;
+    const moy_ui_stop_t *t = &c->cur[i];
+    // a table's ground where its rows say (a hover there owes no pass), else
+    // as its pass saw the pointer
+    int bare = t->r_kind == 2 && t->r_h > 0 ? rows_at(t, x, y) < 0 : t->bare;
+    return t->quiet || bare ? MOY_UI_CURSOR_ARROW : MOY_UI_CURSOR_HAND;
 }
 
 int moy_ui_api_split_frame(moy_ui_ctx_t *c, int32_t gen, int known, int still, int top,

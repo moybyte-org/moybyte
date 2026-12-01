@@ -37,6 +37,7 @@
       {"api": "split", "hand": true, "doc": "The panes (moy_ui_api_split): the focused pane at *cur, the panes' rects and the drag's words at out, a divider let go after a drag writing `sizes`."},
       {"api": "split_at", "ret": "bool"},
       {"api": "cursor", "doc": "The pointer's shape over (x, y) of the last pass: 0 the arrow, 1 the hand, 2 the text beam (moy_ui_api_cursor)."},
+      {"api": "hover_same", "ret": "bool", "doc": "Whether a mouse's hover at (x, y), `live` 0 none, marks what the last pass marked where its frame saw the pointer: such a hover owes no pass (moy_ui_api_hover_same)."},
       {"api": "split_frame", "hand": true},
       {"api": "split_toward", "buf": {"out": 4}, "ret": "bool"},
       {"api": "grid"},

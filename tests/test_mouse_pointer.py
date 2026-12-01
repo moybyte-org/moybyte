@@ -538,3 +538,68 @@ def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_p
         d.frame(DT)
     assert sweep([(w // 2 + 9 * i, h // 2) for i in range(1, 5)])[0] == 0
     assert ws.pointer_shape() is None              # the arrow on the ground
+
+
+@pytest.mark.parametrize("app", ["Notes", "Files"])
+def test_a_mouse_over_an_app_window_owes_a_pass_only_where_its_hover_mark_moves(
+        tmp_path, monkeypatch, app):
+    """A mouse moving over an app's window on the desk -- Notes, a run's
+    page (`PlayerFace.still`), and Files, a shell app's (`AppHost.point`)
+    -- owes its page a pass only where what the hover marks changes
+    (`api_hover_same`: the stop, a list's row, a table's ground, a greyed
+    control's tooltip). Along one row it draws nothing (a pass a sample
+    held a mouse over Notes at 17 fps on the Guition P4), across the rows
+    each new mark is drawn, and what the glass shows where the mouse came
+    to rest without a pass is what a pass there draws."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws, open_cart, quiesce
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    for i in range(10):
+        moy_carts.save_file("docs", "note%02d.md" % i, b"hello\n", str(tmp_path / "carts"))
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    if app == "Notes":
+        open_cart(ws, "Notes")
+    else:
+        _open_app(ws, "Files")
+    for _ in range(6):
+        d.frame(DT)
+    quiesce(ws)
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def counted(self, *a, **k):
+        passes[0] += 1
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", counted)
+    cx, cy, cw, ch = ws.wm.windows[ws.wm.focus_key].content_rect()
+
+    def rest(n=30):
+        for _ in range(n):              # a mark's fade settles
+            d.frame(DT)
+
+    def sweep(points):
+        passes[0] = 0
+        for at in points:
+            d.hover(*at)
+            d.frame(DT)
+        return passes[0]
+
+    for y in range(cy + 4, cy + ch - 4, 2):
+        x0 = cx + cw // 4
+        sweep([(x0, y)])
+        rest(4)
+        if sweep([(x0 + i, y) for i in range(1, 31)]) == 0:
+            break
+    else:
+        assert False, "every hover along a row drew its page"
+    rest()
+    held = _shot(ws)
+    assert sweep([(x0 + 30, yy) for yy in range(y, cy + ch - 4, 2)]) > 0, \
+        "a hover across the rows draws no new mark"
+    rest()
+    sweep([(x0 + 30, y)])
+    rest()
+    assert _shot(ws) == held, "the glass a hover along a row left is not what a pass draws there"

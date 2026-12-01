@@ -172,8 +172,9 @@ class AppHost:
         pointer says), the press stays held while it moves and is released
         where it comes up. A mouse's sample with nothing held (the
         console's pointer `hovers`) is the hover the next frame begun shows,
-        while the pointer stays where this page saw it; one that moved owes
-        that frame."""
+        while the pointer stays where this page saw it; one that moved what
+        the hover marks -- a stop, a list's row, a table's ground, a greyed
+        control's tooltip (`api_hover_same`) -- owes that frame."""
         if down is None and self.surface is not None:
             down = bool(getattr(self.surface.pointer(), "down", False))
         x = int(x)
@@ -195,7 +196,8 @@ class AppHost:
             self.hold = bool(down)
             return True
         if down is None or not self.hold:
-            return self.over and moved  # what it hovers moved: a frame shows it
+            # what it hovers moved what the hover marks: a frame shows it
+            return self.over and moved and not _C.api_hover_same(self.ctx, x, y, 1)
         self.inp[2] = int(x)
         self.inp[3] = int(y)
         if not down:

@@ -34,6 +34,7 @@
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
 #define MOY_UI_API_TIP 48           // a tooltip's text, NUL-terminated
 #define MOY_UI_API_FLOOR 24         // the rects a shift frame's floor holds
+#define MOY_UI_API_GREYS 8          // the greyed controls one frame records (moy_ui_api_hover_same)
 #define MOY_UI_API_DIVS 8           // the dividers one frame's splits record (moy_ui_api_split_at)
 #define MOY_UI_API_PANES 16         // the panes one pass's splits record (moy_ui_api_split_frame)
 #define MOY_UI_API_TROWS 48         // the rows of a carried table a frame keeps the record of
@@ -271,6 +272,15 @@ typedef struct {
     uint8_t quiet;                  // a press or a hover on it draws no mark: a text view's
     uint8_t cut;                    // placed while moy_ui_api_cut: inside its page's view, as stacked
     uint8_t open;                   // a field over O2_TYPING: focus coming onto it begins its edit
+    // A list's or a table's rows across its box, for what a hover marks
+    // between passes (moy_ui_api_hover_same): r_h > 0 the pitch, r_org row
+    // 0's leading edge on screen with the scroll applied, r_from where rows
+    // begin to count (the view's edge), r_n the rows, r_x along x; r_kind 1
+    // a list (each row its own mark), 2 a table (a row under the pointer or
+    // its ground: the cursor). r_h < 0: what it marks moves with every
+    // sample (a carousel's, the desk's or a grid's cards); 0 one mark.
+    int16_t r_org, r_from, r_h, r_n;
+    uint8_t r_x, r_kind;
     int32_t gen;                    // the app's generation for what it draws in it
     uint32_t sig;                   // its record (kind, text, value), under the audit
 } moy_ui_stop_t;
@@ -799,6 +809,10 @@ typedef struct {
     // moy_ui_api_tip reads in place of a stop's.
     moy_ui_box_t grey_at;
     uint32_t grey_id;
+    // Every greyed button's and tool's box on the desk, whose tooltip a
+    // resting pointer hangs, this pass's and the last's (moy_ui_api_hover_same).
+    moy_ui_box_t grey_cur[MOY_UI_API_GREYS], grey_prev[MOY_UI_API_GREYS];
+    uint8_t n_grey_cur, n_grey_prev;
     // The way back the frame drawn last offers a front that takes the
     // host's back through the toolkit (moy_ui_api_way), and whether the
     // host took it since (moy_ui_api_way_taken answers it once).
@@ -1769,6 +1783,13 @@ int moy_ui_api_split_at(const moy_ui_ctx_t *c, int x, int y);
 // divider), else MOY_UI_CURSOR_ARROW.
 enum { MOY_UI_CURSOR_ARROW = 0, MOY_UI_CURSOR_HAND = 1, MOY_UI_CURSOR_TEXT = 2 };
 int moy_ui_api_cursor(const moy_ui_ctx_t *c, int x, int y);
+// Whether a mouse's hover at (x, y) -- `live` 0: the pointer gone or held --
+// marks what the pass drawn last marked where its frame saw the pointer:
+// the same stop, list row, table row or ground, greyed control's tooltip,
+// or nothing. Such a hover owes the page no pass (its cursor is
+// moy_ui_api_cursor's, which reads the same record); begin's settled rule
+// asks the same of the frame before.
+int moy_ui_api_hover_same(const moy_ui_ctx_t *c, int x, int y, int live);
 // The split frame (docs/history/ui_api_2026-10.md §5a), asked before the frame
 // begins: whether it draws the pane the keys reach alone. That pane is the
 // one a split of the last pass named with its focus (opt's CUR), of the
