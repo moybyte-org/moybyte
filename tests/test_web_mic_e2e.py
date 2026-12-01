@@ -62,6 +62,8 @@ def _tap(kind):
         % {"k": json.dumps(kind)})}
 
 
+# Level 1 holds no sound tile: one added to Moy's first rule, then tapped
+_SOUND_TILE = [_tap("page:moy"), _tap("add"), _tap("pick:sfx"), _tap("tile:sfx")]
 _STATE = {"js": ("window.__moyState().then(function (s) { var j = s.junior || {}; "
                  "return {mic: s.mic, rec: j.rec, err: j.rec_error, recording: j.recording, "
                  "clips: j.clips, kinds: (j.targets || []).map(function (t) { return t[0]; })}; })")}
@@ -93,8 +95,8 @@ def test_juniors_record_tile_keeps_a_clip_from_the_browsers_microphone(tmp_path)
     _tone(wav)
     out, js = _run(tmp_path, "mic", [
         _JUNIOR, {"wait": 1500},
-        {"note": "the coin's play-sound tile opens the Sounds picker"},
-        _tap("page:coin"), _tap("tile:sfx"), _STATE,
+        {"note": "a play-sound tile added to Moy's first rule opens the Sounds picker"},
+        *_SOUND_TILE, _STATE,
         _tap("rec"), _tap("rgo"),
         {"waitFor": "window.__moyState().then(s => s.junior.rec[1] && !s.junior.rec[0])",
          "timeout": 10000},
@@ -120,7 +122,7 @@ def test_a_refusal_at_the_browsers_prompt_takes_the_microphone_away(tmp_path):
     refuse = ("navigator.mediaDevices.getUserMedia = function () { return Promise.reject("
               "new DOMException('refused', 'NotAllowedError')); };")
     out, js = _run(tmp_path, "refused", [
-        _JUNIOR, {"wait": 1500}, _tap("page:coin"), _tap("tile:sfx"), _STATE, _tap("rec"), _tap("rgo"),
+        _JUNIOR, {"wait": 1500}, *_SOUND_TILE, _STATE, _tap("rec"), _tap("rgo"),
         {"waitFor": "window.__moyState().then(s => !s.mic.can)", "timeout": 10000},
         {"wait": 400}, _STATE,
     ], _chrome(), init=refuse)
@@ -135,7 +137,7 @@ def test_a_browser_with_no_microphone_shows_the_record_tile_disabled(tmp_path):
     none = ("navigator.mediaDevices.enumerateDevices = function () { "
             "return Promise.resolve([]); };")
     out, js = _run(tmp_path, "nomic", [
-        _JUNIOR, {"wait": 1500}, _tap("page:coin"), _tap("tile:sfx"), _STATE,
+        _JUNIOR, {"wait": 1500}, *_SOUND_TILE, _STATE,
     ], _chrome(), init=none)
     assert len(js) == 1, "the scenario did not run to its end:\n%s" % out[-4000:]
     st = js[0]
