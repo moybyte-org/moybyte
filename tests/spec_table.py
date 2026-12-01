@@ -35,3 +35,11 @@ def wasm_imports():
     block = src[src.index("static const NativeSymbol NATIVES[] = {"):]
     block = block[:block.index("};")]
     return re.findall(r'\{"(\w+)",\s*FN\(w_\w+\)', block)
+
+
+def wasm_signatures():
+    """{name: WAMR signature} of the compiled binding's import table."""
+    src = (LIBMOY / "moy_wasm.c").read_text(encoding="utf-8")
+    block = src[src.index("static const NativeSymbol NATIVES[] = {"):]
+    block = block[:block.index("};")]
+    return dict(re.findall(r'\{"(\w+)",\s*FN\(w_\w+\),\s*"([^"]*)"', block))
