@@ -1,4 +1,6 @@
-"""End-to-end host tests for Moy Party Pack (Lua cart) + Zero Button Mode."""
+"""End-to-end host tests for Moy Party Pack (tests/fixtures/partypack.moy,
+moybyte-org/carts' carts/partypack/), the Lua cart Zero Button Mode
+(device/zero_button.py) speaks to."""
 import shutil
 import sys
 from pathlib import Path
@@ -14,7 +16,7 @@ from runtime import host_app  # noqa: E402
 from runtime import players as P  # noqa: E402
 from tests import test_espnow_link as E  # noqa: E402
 
-CART_DIR = ROOT / "system_carts" / "moybyte.moy_party_pack.moy"
+CART_DIR = ROOT / "tests" / "fixtures" / "partypack.moy"
 
 
 def _make_ws(tmp_path, name, air, mac, clock):
@@ -28,7 +30,7 @@ def _make_ws(tmp_path, name, air, mac, clock):
         radio=radio, wlan=radio.wlan,
         launch=P.launch_cart, on_lobby=P.on_match_lobby, on_end=P.on_match_end,
     )
-    cart = next(c for c in ws.carts.all if c.get("id") == "moybyte.moy_party_pack")
+    cart = next(c for c in ws.carts.all if c.get("id") == "partypack")
     return ws, cart, radio
 
 
