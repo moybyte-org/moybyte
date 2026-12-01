@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   read_song / write_song  Junior's song in a bank: four sounds and one track, read and written
+#   fit               the page's row heights in a work area of a given height
 #   JuniorMusic       Editor Junior's Music page: the chords, Hear, the beats, the drums,
 #                     the instruments and the rule that starts the song
 #   JuniorMusic.edit  one edit of the song: a step of the page's MusicEditor
@@ -80,6 +81,23 @@ READY = (("jump", "moy", "arr_u", 20, ((48, 1, 3), (55, 1, 3, 1), (60, 1, 3, 5))
                                       (72, 1, 2, 5))),
          ("grow", "sprout", None, 10, ((36, 1, 3, 1), (48, 1, 3, 1), (60, 1, 3, 5))))
 CELL, CELL_GAP, CLIPS = 80, 10, 4
+# The page's rows at their full height: the chords, a beat, the instruments,
+# the rule's strip, and what a beat's panel adds to its beat (its drum and
+# margins); the gap between rows. A short work area takes the gaps down to
+# GAP_MIN first, then the chords, the beats and the instruments together.
+CHORD_H, BEAT_H, INST_H, RULE_H, PANEL_ADD = 96, 80, 92, 78, 70
+GAP, GAP_MIN = 20, 14
+BEAT_PITCH = 66
+
+
+def fit(h, u):
+    """(gap, chord row, beat, instrument row) heights in a work area `h` tall."""
+    flex = CHORD_H + BEAT_H + INST_H
+    g = max(GAP_MIN * u, min(GAP * u, (h - (flex + RULE_H + PANEL_ADD) * u) // 3))
+    rest = h - 3 * g - (RULE_H + PANEL_ADD) * u
+    if rest >= flex * u:
+        return g, CHORD_H * u, BEAT_H * u, INST_H * u
+    return g, CHORD_H * rest // flex, BEAT_H * rest // flex, INST_H * rest // flex
 
 
 def _pitches(c):
@@ -635,6 +653,7 @@ class JuniorMusic(_ClipHost):
         recorded on the Junior, a row of focus stops each."""
         j = self.j
         song = self.song()
+        g, ch, bh, ih = fit(h, u)
         if song is None:
             j._grey(cv, th, None, (x, y, 96 * u, 96 * u), u)
             _ui.label(cv, (x + 110 * u, y, w - 110 * u, 96 * u),
@@ -645,7 +664,7 @@ class JuniorMusic(_ClipHost):
             return
         row = []
         for i, (name, _root, _t) in enumerate(CHORDS):
-            r = (x + i * 106 * u, y, 96 * u, 96 * u)
+            r = (x + i * 106 * u, y, 96 * u, ch)
             ink = self.ink(i)
             on = i == self.chord
             cv.rrect(r[0], r[1], r[2], r[3], 16 * u, th["selection"] if on else th["surface_alt"],
@@ -654,18 +673,18 @@ class JuniorMusic(_ClipHost):
             _ui.label(cv, (r[0] + 54 * u, r[1] + 8 * u, 36 * u, 20 * u), name,
                       th["selection_ink"] if on else th["ink"], 1)
             if on:
-                j.icon(cv, "volume", (r[0] + 56 * u, r[1] + 62 * u, 28 * u, 28 * u),
+                j.icon(cv, "volume", (r[0] + 56 * u, r[1] + ch - 34 * u, 28 * u, 28 * u),
                        th["selection_ink"], u)
             j._word(cv, th, r, self.word(("chord", i)), u)
             j._target(r, ("chord", i), row)
         hear = bool(self.heard)
         play = th.get("play", th["value"])
-        r = (x + (4 * 106 + 4) * u, y, w - (4 * 106 + 4) * u, 96 * u)
+        r = (x + (4 * 106 + 4) * u, y, w - (4 * 106 + 4) * u, ch)
         cv.rrect(r[0], r[1], r[2], r[3], 16 * u, play if hear else th["surface_alt"],
                  play if hear else th["border"], 2 * u)
         if hear:
             for k in (-1, 1):
-                cv.rect(r[0] + r[2] // 2 + (k * 12 - 6) * u, r[1] + 26 * u, 12 * u, 44 * u,
+                cv.rect(r[0] + r[2] // 2 + (k * 12 - 6) * u, r[1] + (ch - 44 * u) // 2, 12 * u, 44 * u,
                         th["panel"])
         else:
             j.pic(cv, "run", r, th["ink"])
@@ -673,8 +692,8 @@ class JuniorMusic(_ClipHost):
         j._target(r, ("hear",), row)
         j._rows.append(row)
         # the beats over the drums, the playhead's mark over the beat that sounds
-        by = y + 118 * u
-        cv.rrect(x, by, w, 150 * u, 14 * u, th["surface"], th["border"], u)
+        by = y + ch + g
+        cv.rrect(x, by, w, bh + PANEL_ADD * u, 14 * u, th["surface"], th["border"], u)
         head = self.beat()
         f = self.flash
         lit = f is not None and _ticks_diff(_ticks_ms(), f[0]) < 900
@@ -682,14 +701,16 @@ class JuniorMusic(_ClipHost):
             self.flash = None
         beats, drums = [], []
         mf, me_ = j.tint(R.MOVE)
+        pitch = min(BEAT_PITCH * u, (w - 24 * u) // BEATS)
         for b in range(BEATS):
-            r = (x + (12 + b * 66) * u, by + 12 * u, 60 * u, 80 * u)
+            r = (x + 12 * u + b * pitch, by + 12 * u, pitch - 6 * u, bh)
             c = song["chords"][b]
             if c < 0:
                 j._dashed(cv, r, th["border"], u)
             else:
                 cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.ink(c))
-                _ui.label(cv, (r[0], r[1] + 26 * u, r[2], 28 * u), CHORDS[c][0], th["panel"], 1)
+                _ui.label(cv, (r[0], r[1] + (bh - 28 * u) // 2, r[2], 28 * u), CHORDS[c][0],
+                          th["panel"], 1)
             if b == head or lit:
                 cv.rrect(r[0] - 3 * u, r[1] - 3 * u, r[2] + 6 * u, r[3] + 6 * u, 14 * u, None,
                          th["value"] if lit else th["ink"], 3 * u)
@@ -698,7 +719,7 @@ class JuniorMusic(_ClipHost):
                 cv.tri(hx - 9 * u, by - 14 * u, hx + 9 * u, by - 14 * u, hx, by - 3 * u, th["ink"])
             j._target(r, ("beat", b), beats)
             dr = song["drums"][b]
-            d = (r[0] + 8 * u, by + 104 * u, r[2] - 16 * u, 38 * u)
+            d = (r[0] + 8 * u, by + bh + 24 * u, r[2] - 16 * u, 38 * u)
             cv.rrect(d[0], d[1], d[2], d[3], 10 * u, mf if dr else th["surface_alt"],
                      me_ if dr else th["border"], 2 * u)
             if dr:
@@ -708,31 +729,31 @@ class JuniorMusic(_ClipHost):
         j._rows.append(beats)
         j._rows.append(drums)
         # the instruments and the drums' switch
-        iy = by + 168 * u
+        iy = by + bh + PANEL_ADD * u + g
         row = []
         for i, (key, wave) in enumerate(INSTRUMENTS):
-            r = (x + i * 120 * u, iy, 108 * u, 92 * u)
+            r = (x + i * 120 * u, iy, 108 * u, ih)
             on = wave == song["wave"]
             cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
             self._instrument(cv, th, key, r, th["selection_ink"] if on else th["ink"], u)
             j._word(cv, th, r, key, u)
             j._target(r, ("inst", i), row)
-        r = (x + (3 * 120 + 8) * u, iy, w - (3 * 120 + 8) * u, 92 * u)
+        r = (x + (3 * 120 + 8) * u, iy, w - (3 * 120 + 8) * u, ih)
         cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
         j.picture(cv, "drum", (r[0], r[1], 90 * u, r[3]), 6 * u)
-        j.switch(cv, th, r[0] + 100 * u, r[1] + 32 * u, song["on"], u)
+        j.switch(cv, th, r[0] + 100 * u, r[1] + (ih - 28 * u) // 2, song["on"], u)
         j._word(cv, th, r, "drums", u)
         j._target(r, ("drums",), row)
         j._rows.append(row)
         # the rule that starts the song
-        self._rule_strip(cv, th, x, iy + 112 * u, w, u)
+        self._rule_strip(cv, th, x, iy + ih + g, w, u)
 
     def _rule_strip(self, cv, th, x, y, w, u):
         j = self.j
         T = 60 * u
         rule = self._rule()
-        cv.rrect(x, y, w, 78 * u, 14 * u, th["surface"], th["border"], u)
+        cv.rrect(x, y, w, RULE_H * u, 14 * u, th["surface"], th["border"], u)
         r = (x + 12 * u, y + 9 * u, T, T)
         j._when(cv, th, "start", r, u)
         j.small(cv, "arrow_right", (r[0] + T + 6 * u, r[1], 26 * u, T), th["ink_dim"])
@@ -748,6 +769,7 @@ class JuniorMusic(_ClipHost):
 
     def _instrument(self, cv, th, key, r, ink, u):
         x, y, w, h = r
+        y += (h - INST_H * u) // 2
         g = th["surface_alt"]
         if key == "piano":
             for k in range(5):

@@ -1078,7 +1078,7 @@ def test_a_recording_becomes_a_sound_the_tile_plays(junior):
 
 
 @pytest.mark.parametrize("size", [(1010, 540), (860, 500), (1, 1)])
-@pytest.mark.parametrize("tab", ["rules", "paint", "map"])
+@pytest.mark.parametrize("tab", ["rules", "paint", "map", "music"])
 def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):
     """In a desk window, not maximised, down to its least size (the window
     stops there, `junior.minimum`): every tap target in the content rect and
@@ -1092,6 +1092,10 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):
     ws.wm.resize_window(win, size[0], size[1])
     j = _j(ws)
     j.tab = tab
+    if tab == "music":
+        # the rule strip's music tile as the dashed + it is with no rule, so
+        # the page's last row is a target the rect holds too
+        j.musicview()._rule = lambda: None
     _frames(ws, drv)
     lay = ws.editor_desk._drew_in
     mw, mh = J.minimum()
@@ -1108,3 +1112,5 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):
     kinds = {t[0] for _r, t in rects}
     assert "play" in kinds and ("game" in kinds) == j.full
     assert j.full == (size == (1010, 540))
+    if tab == "music":
+        assert "mrule" in kinds

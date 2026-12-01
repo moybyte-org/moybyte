@@ -221,7 +221,9 @@ The approved layout (2026-11-30) is drawn in the theme:
   height holds (52 to 88 px), and where the width holds the narrowest work
   area (528 px, Music's four chords and Hear) but not the game beside it,
   a Play tile stands in the game's column and Moy under it, without the
-  bubble.
+  bubble. Each page fits the work area's height: Paint's pixel shrinks to
+  what it holds, and Music closes its gaps, then shortens its chords, beats
+  and instruments together (`junior_music.fit`).
 
 ### The make-and-test loop
 
