@@ -161,6 +161,44 @@ def test_tempo_is_the_songs_and_rate_the_sounds():
     assert b.music[0].speed == 2 and me.heard(0) == 8
 
 
+def test_a_tempo_between_two_rows_a_second_shows_and_steps_to_whole_ones():
+    """Editor Junior's song plays a 32-step row at 6 steps a second, a row
+    every 5.3 seconds: the page words that Tempo as it is, and faster and
+    slower step it to a whole number past it, never through it."""
+    from runtime.music_view import tempo_word
+    me, b = _me()
+    t = b.music[0]
+    t.speed = 0.1875
+    assert tempo_word(t.speed) == "0.19" and tempo_word(2) == "2"
+    me.nudge_tempo(-1)
+    assert t.speed == 0.1875                    # slower than the slowest: as it stands
+    me.nudge_tempo(1)
+    assert t.speed == 1
+    me.undo()
+    assert t.speed == 0.1875
+    t.speed = 2.5
+    me.nudge_tempo(-1)
+    assert t.speed == 2
+    me.nudge_tempo(-1)
+    assert t.speed == 1
+
+
+def test_a_chord_steps_slot_picture_draws_its_voices():
+    """A slot's picture is its sound's notes, a chord step's voices too."""
+    from runtime.music_view import contour
+
+    class Cv:
+        def __init__(self):
+            self.ys = set()
+
+        def rect(self, x, y, w, h, c):
+            self.ys.add(y)
+    note, chord = Cv(), Cv()
+    contour(note, 0, 0, 32, 16, [[60, 5, 3], [67, 5, 3]], 1)
+    contour(chord, 0, 0, 32, 16, [[60, 5, 3, 0, 4, 7], [60, 5, 3, 0, 4, 7]], 1)
+    assert len(note.ys) == 2 and len(chord.ys) == 3
+
+
 def test_a_sound_alone_its_loop_and_into_a_slot():
     me, b = _me()
     me.pick_sound(2)

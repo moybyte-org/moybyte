@@ -566,7 +566,15 @@ class ConsoleDriver:
             self._router = r
             self._entries = (r.handle_input, r.handle_pointer)
         self._dt = dt
+        # The mix is pulled once a frame on this tier, which has no feeder
+        # task: by the run's frame or a Music page's draw where one pulled it
+        # (the sound it started this frame is in it), else here, after the
+        # frame. A frame that draws nothing still moves the song on.
+        au = self.ws.audio_out
+        pulled = au.rendered if au is not None else 0
         _loop.drive(self._entries[0], self._entries[1], self._draw, dt)
+        if au is not None and au.rendered == pulled:
+            au.tick(dt)
         # The background scheduler after the frame, as a board's tail runs it:
         # this harness does not sleep, so its budget is the guaranteed slice.
         _sched.tick(0)

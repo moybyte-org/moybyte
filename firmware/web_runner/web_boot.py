@@ -1162,7 +1162,6 @@ def _step(dt, played):
     au = _S.get("pump")
     if au is not None:
         au.played = int(played)
-        pulled = au.rendered
     painted_before = ws.frame_state.frames_drawn
     _feed_events()
     _S["driver"].frame(dt)
@@ -1171,11 +1170,6 @@ def _step(dt, played):
     pcm = _PCM
     pcm[0] = 0
     if au is not None:
-        if au.rendered == pulled and _media_open():
-            # The media stream sounds with no Player pulling the mix (the
-            # shell, an app): a board's feeder task pulls it, the page's
-            # frame here.
-            au.tick(dt)
         n = au.take()
         if n:
             pcm[0] = n

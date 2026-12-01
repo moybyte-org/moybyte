@@ -545,6 +545,25 @@ def test_grow_from_music_opens_the_full_music_tab_on_the_song(junior):
     assert app.back_to_junior() and app.junior
 
 
+def test_the_song_grown_into_the_music_editor_plays_on_frames_that_draw_nothing(sound):
+    """The host and the browser have no feeder task: the song the full Music
+    editor plays moves on only as far as its mix is pulled, so every frame
+    pulls a frame's worth of it, whether or not the pane drew that frame (a
+    frame that skipped it left the song stalling in gaps on the page)."""
+    ws, drv = sound
+    _tap(ws, drv, lambda t: t == ("tab", "music"))
+    ws.editor_app.open_zone_tab("grow")
+    _frames(ws, drv)
+    ws.music_ui.play_song()
+    au = ws.audio_out
+    drv.frame(DT)
+    was, n = au.rendered, 330
+    for _ in range(n):
+        drv.frame(DT)                       # no mark_dirty: the frames the page runs
+    assert ws.music_ui.music_preview == ("song", 0)
+    assert abs(au.rendered - was - n * au.rate * DT) <= 1
+
+
 def test_a_grey_tile_opens_the_full_editor_there_and_the_band_leads_back(junior):
     ws, drv = junior
     app = ws.editor_app
