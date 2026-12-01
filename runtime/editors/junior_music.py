@@ -476,7 +476,7 @@ class JuniorMusic(_ClipHost):
                 j._target(r, ("clip", i), row)
             else:
                 j._dashed(cv, r, th["border"], u)
-                _ui.glyph(cv, "plus", r, th["ink_dim"], 2 * u)
+                j.small(cv, "plus", r, th["ink_dim"])
                 if clip_record.can_record():
                     j._target(r, ("rec",), row)
         r = (px + 12 * u + 4 * (C + G), y, C, C)
@@ -567,7 +567,7 @@ class JuniorMusic(_ClipHost):
             on = i == self.chord
             cv.rrect(r[0], r[1], r[2], r[3], 16 * u, th["selection"] if on else th["surface_alt"],
                      ink, (3 if on else 2) * u)
-            _ui.glyph(cv, "music", (r[0], r[1] + 8 * u, 64 * u, r[3] - 8 * u), ink, 4 * u)
+            j.pic(cv, "music", (r[0], r[1] + 8 * u, 64 * u, r[3] - 8 * u), ink)
             _ui.label(cv, (r[0] + 54 * u, r[1] + 8 * u, 36 * u, 20 * u), name,
                       th["selection_ink"] if on else th["ink"], 1)
             if on:
@@ -585,7 +585,7 @@ class JuniorMusic(_ClipHost):
                 cv.rect(r[0] + r[2] // 2 + (k * 12 - 6) * u, r[1] + 26 * u, 12 * u, 44 * u,
                         th["panel"])
         else:
-            _ui.glyph(cv, "run", r, th["ink"], 3 * u)
+            j.pic(cv, "run", r, th["ink"])
         j._word(cv, th, r, "hear", u)
         j._target(r, ("hear",), row)
         j._rows.append(row)
@@ -652,11 +652,11 @@ class JuniorMusic(_ClipHost):
         cv.rrect(x, y, w, 78 * u, 14 * u, th["surface"], th["border"], u)
         r = (x + 12 * u, y + 9 * u, T, T)
         j._when(cv, th, "start", r, u)
-        _ui.glyph(cv, "arr_r", (r[0] + T + 6 * u, r[1], 26 * u, T), th["ink_dim"], 2 * u)
+        j.small(cv, "arrow_right", (r[0] + T + 6 * u, r[1], 26 * u, T), th["ink_dim"])
         a = (r[0] + T + 38 * u, r[1], T, T)
         if rule is None:
             j._dashed(cv, a, th["value"], u)
-            _ui.glyph(cv, "music", a, th["ink_dim"], 2 * u)
+            j.small(cv, "music", a, th["ink_dim"])
             j._target(a, ("mrule",))
             j._rows.append([(a, ("mrule",))])
         else:

@@ -6,7 +6,7 @@
 #   JuniorPaint.draw  the page in the work area, its taps recorded on the Junior
 """Editor Junior's Paint page (docs/media/editor_2026-12/README.md, "Paint"):
 the pencil, the bucket and the eraser, the mirror apart as a switch, one
-sprite at 36 px a pixel beside twelve swatches, and the cart's things in a
+sprite at up to 36 px a pixel beside twelve swatches, and the cart's things in a
 tray, which pick the sprite painted.
 
 It paints through the full Editor's core, a `PaintEditor` over the cart's
@@ -14,19 +14,20 @@ sheet of its own (so the Paint tab's commit never clears its undo): a
 stroke or a fill is one step of its history, which Junior's Undo walks in
 the order its pages' edits were made (`Junior.undo`)."""
 
-import ui_draw as _ui
 from editors_paint_map import PaintEditor, _pe_line
 from junior_map import BRICK, GRASS
 from ticks import _ticks_ms, _ticks_diff
+from view_host import checker as _checker, sprite_cells as _sprite_cells
 
 TOOL, TOOL_PITCH = 80, 92
 GRID = 288                      # the sprite's side: 36 px a pixel of an 8x8 sprite
+CELL_MIN = 16                   # a pixel's least side, where the page is short
 SWATCH, SWATCH_DX, SWATCH_DY = 24, 66, 72
 THING, THING_PITCH, TRAY_H = 72, 88, 92
 FLASH_MS = 900
 
 # The tools: (key, glyph, word); the eraser last, as on the Map.
-TOOLS = (("pen", "edit", "pencil"), ("fill", "fill", "bucket"), ("erase", "eraser", "eraser"))
+TOOLS = (("pen", "pencil", "pencil"), ("fill", "bucket", "bucket"), ("erase", "eraser", "eraser"))
 # The swatches, MOY64's base colours but 0 (the eraser's clear) and the two
 # the sprites draw least.
 SWATCHES = (11, 3, 12, 1, 10, 9, 8, 14, 4, 7, 6, 5)
@@ -50,6 +51,7 @@ class JuniorPaint:
         self._last = None           # the stroke's last cell
         self._gen = 0               # the history's gen when the press began
         self._geo = None            # (x, y, cell) of the sprite last drawn
+        self._q = None              # the sprite's cells as quads (view_host.sprite_cells)
 
     def editor(self):
         sh = self.ws.run.project.sheet
@@ -188,20 +190,21 @@ class JuniorPaint:
             on = key == self.tool
             cv.rrect(r[0], r[1], T, T, 14 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
-            _ui.glyph(cv, glyph, r, th["selection_ink"] if on else th["ink"], 4 * u)
+            j.pic(cv, glyph, r, th["selection_ink"] if on else th["ink"])
             j._word(cv, th, r, word, u)
             j._target(r, ("ptool", key), row)
         # the mirror: its picture and a switch that shows on or off
         r = (x + (3 * TOOL_PITCH + 24) * u, y, 140 * u, T)
         cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
-        _ui.glyph(cv, "mirror", (r[0], r[1], 70 * u, T), th["ink"], 3 * u)
+        j.pic(cv, "mirror", (r[0], r[1], 70 * u, T), th["ink"])
         j.switch(cv, th, r[0] + 76 * u, r[1] + 26 * u, pe.mirror, u)
         j._word(cv, th, r, self.word(("mirror",)), u)
         j._target(r, ("mirror",), row)
         j._rows.append(row)
-        # the sprite, a pixel `cell` px; the clear ones a checker
-        cell = GRID * u // 8
+        # the sprite, a pixel `cell` px, as big as the page holds over the
+        # tray; the clear ones transparency's checker
         sx, sy = x + 8 * u, y + (TOOL + 16) * u
+        cell = max(CELL_MIN * u, min(GRID * u // 8, (y + h - (TRAY_H + 18) * u - sy) // 8))
         self._geo = (sx, sy, cell)
         f = self.flash
         lit = f is not None and f[0] == self.thing and _ticks_diff(_ticks_ms(), f[1]) < FLASH_MS
@@ -213,25 +216,23 @@ class JuniorPaint:
             self.ws.request_frame()
         sh = pe.sheet
         ox, oy = sh.tile_origin(self.sprite())
-        for ly in range(8):
-            for lx in range(8):
-                c = sh.pget(ox + lx, oy + ly)
-                if c == 0:
-                    c = th["surface_alt"] if (lx + ly) & 1 else th["surface"]
-                cv.rect(sx + lx * cell, sy + ly * cell, cell - 1, cell - 1, c)
+        greys = self.ws.look.live.fixed
+        self._q = _sprite_cells(cv, sh, ox, oy, 8, sx, sy, cell, cell - 1, cell // 3, greys,
+                                self._q)
         if pe.mirror:
             for k in range(0, 8 * cell, 12 * u):
                 cv.rect(sx + 4 * cell - 2 * u, sy + k, 3 * u, 7 * u, th["value"])
         grid = (sx, sy, 8 * cell, 8 * cell)
         j._target(grid, ("grid",))
         j._rows.append([(grid, ("grid",))])
-        # the swatches, three across
+        # the swatches, three across, their rows as tall as the sprite
         row = []
         bx = sx + 8 * cell + 24 * u
-        R = SWATCH * u
+        dy = min(SWATCH_DY * u, 2 * cell)
+        R = min(SWATCH * u, dy // 2 - 3 * u)
         for k, c in enumerate(SWATCHES):
-            cx = bx + ((k % 3) * SWATCH_DX + 30) * u
-            cy = sy + ((k // 3) * SWATCH_DY + 34) * u
+            cx = bx + (k % 3) * SWATCH_DX * u + R + 6 * u
+            cy = sy + (k // 3) * dy + R + 10 * u
             if c == pe.color and self.tool != "erase":
                 cv.circ(cx, cy, R + 6 * u, th["value"])
                 cv.circ(cx, cy, R + 3 * u, th["panel"])
@@ -244,13 +245,18 @@ class JuniorPaint:
         ty = y + h - TRAY_H * u
         cv.rrect(x, ty, w, TRAY_H * u, 14 * u, th["surface"], th["border"], 2 * u)
         row = []
+        pitch = min(THING_PITCH * u, (w - 24 * u) // len(THINGS))
+        T = min(THING * u, pitch - 8 * u)
+        d = (T - 24 * u) // 8 * 8
         for i, (key, _kind, _what) in enumerate(THINGS):
-            r = (x + (12 + i * THING_PITCH) * u, ty + 10 * u, THING * u, THING * u)
+            r = (x + 12 * u + i * pitch, ty + (TRAY_H * u - T) // 2, T, T)
             on = key == self.thing
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
             tx, ty2 = sh.tile_origin(self.sprite(key))
-            cv.sspr(sh, tx, ty2, 8, 8, r[0] + 12 * u, r[1] + 12 * u, 48 * u, 48 * u, 0)
+            px, py = r[0] + (T - d) // 2, r[1] + (T - d) // 2
+            _checker(cv, px, py, d, d, d // 16, greys[0], greys[1])
+            cv.sspr(sh, tx, ty2, 8, 8, px, py, d, d, 0)
             j._word(cv, th, r, key, u)
             j._target(r, ("thing", key), row)
         j._rows.append(row)

@@ -213,7 +213,15 @@ The approved layout (2026-11-30) is drawn in the theme:
 - The live game is at 320×240 in a frame on the right. Under it are the
   keys' state and **Play**, in the theme's green `play` ink.
 - Moy is in the corner, with a bubble whose hint is pictures only and whose
-  finger is a hand, not a mouse cursor.
+  finger is a hand, not a mouse cursor. Moy is the cart's own (the sprite
+  of its thing `moy`, which Paint paints and the game plays), the shell's
+  Moy where the cart has none.
+- **In a window** Junior lays out in its content rect at any size down to
+  the window's least (`junior.minimum`): the rail's tabs are as big as the
+  height holds (52 to 88 px), and where the width holds the narrowest work
+  area (528 px, Music's four chords and Hear) but not the game beside it,
+  a Play tile stands in the game's column and Moy under it, without the
+  bubble.
 
 ### The make-and-test loop
 
@@ -226,8 +234,8 @@ The approved layout (2026-11-30) is drawn in the theme:
   pill under it turn the play ink and say "game has the keys"
   (`junior_rules`). Until then the pill says "tap the game to play it". A
   tap anywhere in the editor, or Esc, gives the keys back.
-- **Play** is the game full screen from this level: its face is the play
-  sign, the full-screen mark and the level's dots.
+- **Play** is the game full screen from this level: its face is one
+  picture, the play sign in the full-screen corners.
 
 ### Keys and the pad
 
@@ -286,8 +294,11 @@ goes back.
   and ten cells of dots in two rows of five, each 64 px.
 - **Paint.** Pencil, bucket and eraser at 80 px, the eraser last as on Map,
   and the mirror apart as a switch that shows on or off; on, its line runs
-  down the sprite. The sprite is 8×8 at 36 px a pixel, with 12 MOY64
-  swatches beside it and the cart's six things in a tray.
+  down the sprite. The sprite is 8×8 at up to 36 px a pixel (as the
+  height holds), a clear pixel the grey checker the Sprite tab shows
+  (`view_host.sprite_cells`, one body for both), with 12 MOY64 swatches
+  beside it and the cart's six things in a tray, each over the same
+  checker.
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
   blob at its start and the flag. The flag is the level's goal; the start
@@ -438,12 +449,17 @@ Junior's song leaves the game two channels.
   selection plate. The colour lives in the tiles:
   - on Moy Night, a dark tint of the kind's hue with the hue as its edge;
   - on Moy Day, a pastel with a deep edge.
-- **Big pictures.** The icon set's masks stop at 24 px, so the rail's and
-  tools' icons are those masks grown 2× (Play's sign too), nearest, and the
-  number picker's numeral is the font grown 5×. The tiles' pictures (blob,
-  coin, brick, flag, spikes, drum, mic, sprout) are 8×8 pixel art the tool
-  draws, the same pictures the live game shows. The icon set has no hand,
-  so Moy's hand is pixel art too.
+- **Big pictures.** The rail's tabs, the tools, the triggers' and
+  actions' tiles, the pickers' bin, Play and Moy's hand are Junior's own
+  pictures: the default icon set's line art drawn at 48 px
+  (`tools/make_icons.py`'s JUNIOR, `junior-48.fnt`), with a walk, a jump,
+  an eye open and shut, a puff, +1, the full-screen play and a hand drawn
+  for it (`native/moy_ui/icons/junior/`). Junior draws at one unit, so
+  that one size is every size it draws; its small marks are the theme's
+  icons at their own sizes. The number picker's numeral is the font grown
+  5×. The things' pictures (blob, coin, brick, flag, spikes) are the cart's
+  sprites, the same pictures the live game shows; the drum and the sprout
+  are 8×8 pixel art the tool draws.
 - **The game** is the spec's 320×240, not the concepts' 400×300.
 - **Music** is chords, not the note grid (the owner's change).
 

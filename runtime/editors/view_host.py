@@ -3,6 +3,7 @@
 #   PageHost       a placed page's host: made at its first use, its sync, frame and pointer
 #   ViewHost       a view tab's PageHost: its keys, the view's gestures, the brushes
 #   checker        transparency's grey checker (the Sprite, Map, Scene and theme editors)
+#   sprite_cells   a sprite's pixels as cells, the clear ones the checker (the Sprite tab, Junior's Paint)
 """The host of a placed `uitree` page round a panned, zoomed view: the
 Editor's World tab (`map_editor_ui.MapEditorUI`, its page `editor_map.py`)
 and its Scene tab (`scene_editor_ui.SceneEditorUI`, `editor_scene.py`),
@@ -562,6 +563,56 @@ def checker(cv, x, y, w, h, s, dark, light):
         return
     for q in checker_quads(w, h, s):
         cv.fill_rects(q, -1, x, y, dark)
+
+
+def sprite_cells(cv, sheet, ox, oy, dim, x, y, cell, inner, s, greys, q=None):
+    """The `dim` x `dim` pixels of `sheet` from (ox, oy) as cells `cell`
+    apart from (x, y), each `inner` square: a coloured pixel its colour, a
+    clear one transparency's grey checker in squares of `s` in `greys`, the
+    look's (dark, light) -- how every editing view shows a sprite's pixels
+    (the Sprite tab's grid, Junior's Paint). The cells are disjoint, so the
+    coloured ones are the quads of one fill_rects, the clear ones' light
+    ground those of another, and their dark squares follow (a quad's own
+    colour is a palette index; the ground may be the theme's, which only a
+    call's colour carries). `q` is the pair of quad arrays the last call
+    returned, reused while it holds `dim`; the pair is returned."""
+    n2 = 5 * dim * dim
+    if q is None or len(q[0]) < n2:
+        q = (array("h", bytes(2 * n2)), array("h", bytes(2 * n2)))
+    cq, gq = q
+    pix = sheet.pix
+    sw_ = sheet.w
+    inside = ox + dim <= sw_ and oy + dim <= sheet.h
+    k = g = 0
+    for ly in range(dim):
+        cy = y + ly * cell
+        base = (oy + ly) * sw_ + ox
+        for lx in range(dim):
+            cx = x + lx * cell
+            v = pix[base + lx] if inside else sheet.pget(ox + lx, oy + ly)
+            if v:
+                cq[k] = cx
+                cq[k + 1] = cy
+                cq[k + 2] = inner
+                cq[k + 3] = inner
+                cq[k + 4] = v
+                k += 5
+            else:
+                gq[g] = cx
+                gq[g + 1] = cy
+                gq[g + 2] = inner
+                gq[g + 3] = inner
+                g += 5
+    if k:
+        cv.fill_rects(cq, k // 5)
+    if g:
+        cv.fill_rects(gq, g // 5, 0, 0, greys[1])
+        dark = greys[0]
+        sq = checker_quads(inner, inner, s)
+        for i in range(0, g, 5):
+            for a in sq:
+                cv.fill_rects(a, -1, gq[i], gq[i + 1], dark)
+    return q
 
 
 def checker_quads(w, h, s):

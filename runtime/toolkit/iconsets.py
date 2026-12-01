@@ -38,6 +38,11 @@ and the desk's (tools/make_font.py's `module`).
   pixel_sheet_of(src) -> IconSheet | None     a theme's tiles, read in the pixel shape
   weight(spec) -> float | None                a smooth set's line weight
   plus(cv, rect, ink, spec, stepped)          the set's `new` at any size
+  junior(cv, name, x, y, ink) -> bool         Editor Junior's picture, JUNIOR_PX square
+
+EDITOR JUNIOR'S PICTURES are the default set's line art at the size its
+tiles draw (tools/make_icons.py's JUNIOR, `junior-48.fnt`), picture n the
+glyph at FIRST + n; the desk's tier carries them.
 """
 
 import fontset as _fontset
@@ -77,6 +82,16 @@ FILL_DEFAULT = "#7da7ea"
 PIXEL_COLS = 8
 PIXEL_ROWS = -(-len(SLOTS) // PIXEL_COLS)   # pixel_icons.moygfx's tile rows
 _NONE = -2147483648
+# Editor Junior's pictures, in tools/make_icons.py's order (tests/test_icon_sets.py
+# holds the two equal), and their one size.
+JUNIOR = ("blocks", "paint", "map", "music", "undo", "redo", "pencil", "bucket", "eraser",
+          "mirror", "arrow_left", "arrow_right", "arrow_up", "arrow_down", "run", "walk",
+          "jump", "volume", "gone", "hide", "show", "score", "next", "retry", "play_full",
+          "trash", "plus", "mic", "star", "hand")
+JUNIOR_AT = {n: i for i, n in enumerate(JUNIOR)}
+JUNIOR_PX = 48
+_JUNIOR_FILE = "junior-48.fnt"
+_JUNIOR = [-1]                # its font id once looked up, 0 where the image carries none
 
 _FONTS = {}                   # mask file -> font id, 0 where it does not load
 _PIXEL = []                   # [IconSheet or None], loaded once
@@ -458,6 +473,22 @@ def use_parts(spec_):
         _ui_draw._C.moy_use(bytes(p & 255 for p in img.pix), img.transparent & 255)
 
 
+def junior(cv, name, x, y, ink):
+    """Editor Junior's picture `name` in colour index `ink`, its JUNIOR_PX
+    square at (x, y); False where it is no picture of JUNIOR or the image
+    carries none (the caller draws its own)."""
+    n = JUNIOR_AT.get(name)
+    if n is None:
+        return False
+    fid = _JUNIOR[0]
+    if fid < 0:
+        fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
+    if not fid:
+        return False
+    _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
+    return True
+
+
 def reset():
     """Free the loaded masks and forget them and the tiles: the masks are font
     rows of their own, beside the theme's, in the process's slots."""
@@ -466,6 +497,7 @@ def reset():
         if fid:
             _ui_draw.font_free(fid)
     _FONTS.clear()
+    _JUNIOR[0] = -1
     _WEIGHTS.clear()
     _PICK.clear()
     _INKED.clear()
