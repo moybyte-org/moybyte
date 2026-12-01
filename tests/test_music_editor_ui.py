@@ -87,6 +87,14 @@ def _menu(ws):
     return [it[2].k for it in m.items if it[0] == "item"] if m.open else None
 
 
+def _pick(ws, k):
+    """Pick the menu's row `k`, as a tap on it does: the menu closes and
+    its row acts."""
+    fn = next(it[2] for it in ws.sysmenu.items if it[0] == "item" and it[2].k == k)
+    ws.sysmenu.close()
+    fn()
+
+
 def _hit(view, part, verb, arg=None):
     """The middle of the first hit rect of `verb` (and `arg`) on a part."""
     for x, y, w, h, v, a in view.hits.get(part, ()):
@@ -172,7 +180,7 @@ def test_enter_held_opens_the_slot_menu_and_its_verbs_undo(hh):
     drv.frame(DT)
     drv.hold("a", False)
     drv.frame(DT)
-    assert _menu(ws) == ["copy", "paste", "copies", "row", "tempo", "rate", "rename", "delete"]
+    assert _menu(ws) == ["copy", "paste", "copies", "row", "tempo", "rate", "rename", "steps", "delete"]
     mu.menu_pick("row")
     assert me.slot_count() == 5 and me.slot == 4
     me.select_slot(0, 0)
@@ -230,9 +238,11 @@ def test_the_step_rows_cells_step_wave_volume_and_effect(hh):
     v = mu.view
     st = me.cur_step()
     w0, v0 = st[1], st[2]
-    for verb in ("wave+", "vol+", "fx+"):
+    for verb in ("wave+", "vol+", "fx_menu"):
         x, y = _hit(v, "step", verb)
         mu.press("step", "down", x, y)
+    assert _menu(ws) == ["fx%d" % k for k in range(8)], "the effect cell offers the eight"
+    _pick(ws, "fx1")
     st = me.cur_step()
     assert st[1] == (w0 + 1) % 8 and st[2] == (v0 + 1) % 8 and st[3] == 1
 
@@ -692,7 +702,9 @@ def test_a_tap_on_a_note_picks_it_for_its_wave_and_a_tap_on_it_again_takes_it_of
     assert mu.view.grid.picked(me)
     _tap(drv, _music_xy(ws, "step_row", _hit(mu.view, "step", "wave", 5)))
     assert me.bank.sfx[0].steps[1][:2] == [67, 5], "its wave set from the step's row"
-    _tap(drv, _music_xy(ws, "step_row", _hit(mu.view, "step", "fx", 2)))
+    _tap(drv, _music_xy(ws, "step_row", _hit(mu.view, "step", "fx_menu")))
+    _pick(ws, "fx2")
+    drv.frame(DT)
     assert me.bank.sfx[0].steps[1][3] == 2 and me.bank.sfx[0].steps[1][0] == 67
     _tap(drv, _cell(ws, mu, me, 0, 1, 67))
     assert me.bank.sfx[0].steps[1][0] == -1, "a tap on the note picked takes it off"
@@ -781,7 +793,7 @@ def test_a_right_click_hangs_the_slot_menu_at_the_pointer(placed):
     _right_click(drv, x, y, "host")
     drv.frame(DT)
     assert (me.slot, me.step) == (2, 1) and _hangs_at(ws, x, y)
-    assert _menu(ws)[-2:] == ["note", "delete"], "Delete note ahead of the slot's Delete"
+    assert _menu(ws)[-2:] == ["dels", "note"], "the step menu, Delete note last"
     next(it[2] for it in ws.sysmenu.items if it[0] == "item" and it[2].k == "note")()
     assert me.bank.sfx[0].steps[1][0] == -1
 
@@ -824,3 +836,254 @@ def test_a_tap_on_a_silent_slots_span_offers_the_sounds_there(placed):
     assert _menu(ws)[0] == "s0" and _hangs_at(ws, x, y), "its sounds, at the pointer"
     next(it[2] for it in ws.sysmenu.items if it[0] == "item" and it[2].k == "s1")()
     assert me.lane_sound(3, 0) == 1
+
+
+# -- the pencil, the menus at the pointer, the steps, the beat, the keys, chords ----------
+
+def _focus(ws, tab):
+    """The desk's pane that shows `tab` takes the keys."""
+    d = ws.editor_desk
+    d.focus_pane(next(i for i, p in enumerate(d.panes()) if d.tab_of(p[0]) == tab))
+
+
+def _labels(ws):
+    """The menu's rows' words, None while it is shut."""
+    m = ws.sysmenu
+    return [it[4] for it in m.items if it[0] == "item"] if m.open else None
+
+
+def test_a_drag_from_an_empty_cell_draws_a_run_of_notes_one_undo(placed):
+    ws, drv, mu, me = placed
+    me.answer(True)
+    lead = me.bank.sfx[0]
+    before = [list(st) for st in lead.steps]
+    x, y = _cell(ws, mu, me, 0, 1, 72)          # an empty cell: no note at C6
+    drv.touch(x, y)
+    drv.frame(DT)
+    for k in (2, 4, 5):                         # across the steps, one skipped
+        drv.touch_drag(_cell(ws, mu, me, 0, k, 72)[0], y)
+        drv.frame(DT)
+    drv.touch_drag(_cell(ws, mu, me, 0, 5, 74)[0], _cell(ws, mu, me, 0, 5, 74)[1])
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert [st[0] for st in lead.steps[1:6]] == [72, 72, 72, 72, 74], "a note in each step it crossed"
+    assert lead.steps[0] == before[0] and lead.steps[6:] == before[6:]
+    me.undo()
+    assert [list(st) for st in lead.steps] == before, "the stroke is one undo step"
+    _tap(drv, _cell(ws, mu, me, 0, 1, 67))      # a note picked, dragged: it moves, nothing drawn
+    drv.touch(*_cell(ws, mu, me, 0, 1, 67))
+    drv.frame(DT)
+    drv.touch_drag(*_cell(ws, mu, me, 0, 1, 69))
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert lead.steps[1][0] == 69 and lead.steps[2:] == before[2:]
+
+
+def test_the_fx_lane_offers_the_eight_effects_named_at_the_pointer(placed):
+    from runtime import music_view
+    ws, drv, mu, me = placed
+    me.answer(True)
+    for hx, hy, hw, hh_, verb, arg in mu.view.hits["under"]:
+        if verb == "fx_at" and arg == (0, 2):
+            x, y = _music_xy(ws, "under_row", (hx + hw // 2, hy + hh_ // 2))
+    _tap(drv, (x, y))
+    assert me.step == 2 and _menu(ws) == ["fx%d" % k for k in range(8)]
+    assert _labels(ws) == list(music_view.FX_WORDS), "each effect by its name"
+    assert _hangs_at(ws, x, y)
+    _pick(ws, "fx4")
+    drv.frame(DT)
+    assert me.bank.sfx[0].steps[2][3] == 4
+    g = mu.view.grid
+    c = next(i for i, col in enumerate(g.cols) if col[:2] == (0, 2))
+    assert mu.view.fx_named(me) == c, "the cursor's effect named in the lane"
+    for hx, hy, hw, hh_, verb, arg in mu.view.hits["under"]:
+        if verb == "fx_at" and arg == (0, 5):
+            drv.hover(*_music_xy(ws, "under_row", (hx + hw // 2, hy + hh_ // 2)))
+    ws.mark_dirty()
+    drv.frame(DT)
+    assert mu.view.hover_fx == c + 3, "the pointer's resting cell named"
+
+
+def test_the_heads_wave_sets_every_step_of_the_sound(placed):
+    from runtime import music_view
+    ws, drv, mu, me = placed
+    me.answer(True)
+    xy = _music_xy(ws, "head_row", _hit(mu.view, "head", "waves"))
+    _tap(drv, xy)
+    assert _menu(ws) == ["w%d" % k for k in range(8)] and _hangs_at(ws, *xy)
+    assert _labels(ws) == list(music_view.WAVE_WORDS)
+    _pick(ws, "w2")
+    drv.frame(DT)
+    assert {st[1] for st in me.bank.sfx[0].steps} == {2}
+    me.undo()
+    assert {st[1] for st in me.bank.sfx[0].steps} == {0}, "one undo step"
+
+
+def test_steps_insert_delete_copy_and_paste_by_keys_and_the_step_menu(placed):
+    from test_input_conventions import _right_click
+    ws, drv, mu, me = placed
+    me.answer(True)
+    lead = me.bank.sfx[0]
+    before = [list(st) for st in lead.steps]
+    _focus(ws, "music")
+    me.select_step(2)
+    _key(drv, 13, 2)                            # Shift+Enter: a rest in, the rest on
+    assert len(lead.steps) == 9 and lead.steps[2][0] == -1 and lead.steps[3] == before[2]
+    _key(drv, 0x7F, 2)                          # Shift+Delete: out again
+    assert [list(st) for st in lead.steps] == before
+    _key(drv, _RIGHT, 2)                        # Shift+Right twice: steps 3 to 5 marked
+    _key(drv, _RIGHT, 2)
+    assert me.run() == (2, 4)
+    _key(drv, ord("c"), 1)
+    assert me.steps_copied() == 3
+    _key(drv, _RIGHT)
+    assert me.mark is None and me.step == 5
+    _key(drv, ord("v"), 1)
+    assert [st[0] for st in lead.steps[5:8]] == [69, 67, 64] and len(lead.steps) == 8
+    me.undo()
+    assert [list(st) for st in lead.steps] == before
+    _tap(drv, _cell(ws, mu, me, 0, 1, 67))      # Shift held, a press marks the run to it
+    drv.set_mods(2)
+    _tap(drv, _cell(ws, mu, me, 0, 3, 67))
+    drv.set_mods(0)
+    assert me.run() == (1, 3) and [list(st) for st in lead.steps] == before
+    x, y = _cell(ws, mu, me, 0, 6, 60)          # the step menu on the grid
+    _right_click(drv, x, y, "host")
+    drv.frame(DT)
+    assert _menu(ws)[:4] == ["ins", "cps", "pss", "fx"] and _hangs_at(ws, x, y)
+    _pick(ws, "ins")
+    assert len(lead.steps) == 9 and lead.steps[6][0] == -1 and lead.steps[7] == before[6]
+
+
+def test_a_beat_is_ruled_every_four_steps_and_three_where_the_rate_splits_in_threes(desk):
+    ws, drv, mu, me = desk
+    g = mu.view.grid
+    me.answer(True)
+    for rate, beat in ((16, 4), (12, 3)):       # 8 steps a row at Tempo 2, then 6 (3/4)
+        me.set_rate(rate)
+        ws.mark_dirty()
+        drv.frame(DT)
+        drv.frame(DT)
+        first = [j for j, (r, k, _kind, _n) in enumerate(g.cols) if r == 1]
+        ruled = [g.cols[j][1] for j in first if g.beats[j]]
+        assert ruled == list(range(beat, rate // 2, beat)), (rate, ruled)
+
+
+def test_the_desks_piano_rows_type_notes_and_space_plays_from_the_row(placed):
+    ws, drv, mu, me = placed
+    me.answer(True)
+    lead = me.bank.sfx[0]
+    _focus(ws, "music")
+    assert me.step == 0 and lead.steps[0][0] == 64
+    _key(drv, ord("z"))                         # Z: the C of the cursor's octave
+    assert lead.steps[0][0] == 60 and me.step == 1
+    _key(drv, ord("w"))                         # W: the D over it
+    assert lead.steps[1][0] == 74 and me.step == 2
+    _key(drv, ord("s"))                         # S: C#, not the lane under
+    assert lead.steps[2][0] == 61 and me.lane == 0
+    me.select_slot(1, 0)
+    _key(drv, ord(" "))
+    assert mu.music_preview == ("from", 1), "Space plays the song from the slot's row"
+    mu._seq_due = 0 if mu._seq_due is None else mu._seq_due - 10000
+    drv.frame(DT)
+    assert mu.music_preview == ("from", 2), "and on to the next row"
+    _key(drv, ord(" "))
+    assert mu.music_preview is None
+    _tap(drv, _song_xy(ws, mu, (2, 0)))        # the Song pane keeps its letters
+    _key(drv, ord("s"))
+    assert me.lane == 1
+
+
+def test_a_chord_from_the_step_row_its_presets_fine_and_its_voices_on_the_grid(placed):
+    ws, drv, mu, me = placed
+    snd = mu.sound
+    me.answer(True)
+    _tap(drv, _cell(ws, mu, me, 0, 1, 67))
+    xy = _music_xy(ws, "step_row", _hit(mu.view, "step", "chord_menu"))
+    _tap(drv, xy)
+    assert _menu(ws) == ["c0", "c1", "c2", "c3", "c4", "fine"] and _hangs_at(ws, *xy)
+    assert _labels(ws)[:5] == ["None", "Major", "Minor", "Sus", "7th"]
+    _pick(ws, "c2")
+    drv.frame(DT)
+    assert me.bank.sfx[0].steps[1] == [67, 0, 5, 0, 3, 7], "a chord step (SPEC.md 8.1)"
+    g = mu.view.grid
+    c = next(i for i, col in enumerate(g.cols) if col[:2] == (0, 1))
+    assert sorted((q, s) for q, _ink, s, _v in g.cols[c][3]) == [(67, 1), (70, 2), (74, 2)], \
+        "its voices fainter over its note"
+    _tap(drv, xy)
+    _pick(ws, "fine")
+    drv.frame(DT)
+    assert snd.s.asking == "chord" and (snd.s.c_lo, snd.s.c_hi) == (3, 7)
+    px, py = snd._page_xy(*xy)
+    assert snd.s.pop_at == "%d %d 0 0" % (px, py), "the sliders hang at the control"
+    snd.set_chord(2, 9)
+    assert me.bank.sfx[0].steps[1][4:] == [2, 9]
+    snd.run("close")
+    me.set_fx(2)
+    assert me.bank.sfx[0].steps[1] == [67, 0, 5, 2, 2, 9], "an effect keeps the chord"
+
+
+def test_the_tempo_and_rename_popovers_hang_where_their_menu_did(placed):
+    from test_input_conventions import _right_click
+    ws, drv, mu, me = placed
+    snd = mu.sound
+    x, y = _song_xy(ws, mu, (2, 1))
+    for k, pop in (("tempo", "value"), ("rename", "name")):
+        _right_click(drv, x, y, "host")
+        drv.frame(DT)
+        _pick(ws, k)
+        drv.frame(DT)
+        assert snd.s.asking == pop
+        assert snd.s.pop_at == "%d %d 0 0" % snd._page_xy(x, y), k
+        snd.run("close")
+        drv.frame(DT)
+
+
+def test_the_tdecks_keys_reach_the_step_menu_its_effects_chords_and_the_sounds_wave(hh):
+    ws, drv, mu, me = hh
+    me.answer(True)
+    lead = me.bank.sfx[0]
+    mu.open_menu()                              # (Enter held: the slot menu)
+    _pick(ws, "steps")
+    assert _menu(ws)[:2] == ["ins", "cps"]
+    _pick(ws, "fx")
+    assert _labels(ws)[3] == "Drop"
+    _pick(ws, "fx3")
+    assert lead.steps[0][3] == 3
+    mu.open_menu(which="steps")
+    _pick(ws, "chord")
+    _pick(ws, "c4")
+    assert lead.steps[0][4:] == [4, 10]
+    mu.open_menu(which="steps")
+    _pick(ws, "waves")
+    _pick(ws, "w1")
+    assert {st[1] for st in lead.steps} == {1}
+    mu.open_menu(which="steps")
+    _pick(ws, "ins")
+    assert lead.steps[0][0] == -1 and lead.steps[1][4:] == [4, 10]
+
+
+def test_juniors_chord_song_reads_in_the_full_editor(desk):
+    from runtime import junior_music
+    ws, drv, mu, me = desk
+    bank = me.bank
+    bank.sfx[:], bank.music[:] = [], []
+    junior_music.write_song(bank, 0, junior_music.new_song())
+    mu.musicedit = None
+    mu.build()
+    me = mu.musicedit
+    ws.mark_dirty()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert me.in_song() and me.slot_sound() == 0
+    assert [k for k, b in zip(range(32), mu.view.grid.beats) if b] == list(range(4, 32, 4))
+    g = mu.view.grid
+    voices = {(q, s) for col in g.cols if col[0] == 0 for q, _ink, s, _v in col[3] if s == 2}
+    assert (64, 2) in voices and (67, 2) in voices, "C's third and fifth over its root"
+    assert mu.view.grid.cols[0][3][0][2] == 1
+    from runtime import music_view
+    assert music_view.chord_word(*me.chord()) == "Major"
+    me.set_vol(3)
+    assert me.cur_step()[4:] == [4, 7], "an edit keeps the chord"
