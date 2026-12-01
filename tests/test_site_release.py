@@ -258,6 +258,20 @@ def test_each_channel_s_player_names_its_channel_s_index_on_the_site():
         assert "indexes" not in doc, "the shelves stay the console's defaults"
 
 
+def test_the_dev_player_s_shelves_resolve_in_the_site_build_s_own_process():
+    """The site build runs as a script, with no test's sys.path: the dev
+    channel's index must import there too (the 2026-12-01 deploy stopped on
+    moy_ota's own imports)."""
+    import subprocess
+    site = os.path.join(ROOT, "site")
+    out = subprocess.run(
+        [sys.executable, "-c", "import build, json; print(json.dumps(build.player_shelves('dev')))"],
+        cwd=site, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": ""})
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert json.loads(out.stdout.splitlines()[-1]) == {
+        "own": "https://os.moybyte.com/dev/official/carts-p4.json"}
+
+
 def test_a_site_page_takes_its_release_from_indexes_json(tmp_path):
     from test_web_store import _web_boot
     wb = _web_boot()

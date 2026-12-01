@@ -131,7 +131,8 @@ def player_shelves(channel=None):
     """The player's indexes.json: the index the `channel`'s player lists its
     official carts from (`own`); its shelves are the console's defaults."""
     if channel == "dev":
-        from device.moy_ota import DEV_INDEX
+        sys.path.insert(0, os.path.join(ROOT, "device"))   # moy_ota's own imports
+        from moy_ota import DEV_INDEX
         return {"own": DEV_INDEX % "p4"}
     tag, = [v[2] for v in VARIANTS if v[0] == "stable"]
     return {"own": RELEASE_MIRROR + tag + "/" + RELEASE_INDEX}
