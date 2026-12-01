@@ -62,7 +62,8 @@ product), with the owner's later calls dated where they land.
   snapshot-in, queue-out contract; the Player's runtime hook is a map of
   runtime factories, so a missing runtime is an absent key.
 - **WAMR is a fork pinned by hash**, moybyte-org/wasm-micro-runtime over the
-  upstream 2.4.5 tag, holding the ESP32-S3 and ESP32-P4 platform work, vendored
+  upstream 2.4.5 tag (cloned from its GitLab mirror,
+  gitlab.com/moybyte-group/wasm-micro-runtime, while GitHub is closed to us), holding the ESP32-S3 and ESP32-P4 platform work, vendored
   as sources (no network fetch inside a build) with its compiler prebuilt. The
   pin moves only for a security fix, an ESP-IDF bump or a feature the tier
   needs, and a move rebuilds the compilers and every module and re-runs hello

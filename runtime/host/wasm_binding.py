@@ -47,7 +47,7 @@ _BINDING_DIR = os.path.join(_ROOT, "native", "moycore", "libmoy")   # moy_wasm.c
 _ENGINE_DIR = os.path.join(_ROOT, "native", "moy_wasm")   # moy_wasm_footprint.h
 _PIN_H = os.path.join(_ENGINE_DIR, "wamr_pin.h")
 WAMR_DIR = os.path.join(_ROOT, ".build", "host_wamr")
-WAMR_REPO = "https://github.com/moybyte-org/wasm-micro-runtime.git"
+WAMR_REPO = "https://gitlab.com/moybyte-group/wasm-micro-runtime.git"
 
 # The interpreter with nothing a cart may not import: no libc-wasi, no builtin libc
 # (moy-spec's wasm-test build); software bounds checks, so no SIGSEGV handler
