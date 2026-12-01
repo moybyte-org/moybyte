@@ -286,6 +286,25 @@ def test_the_session_pushes_a_clip_once_and_again_when_it_changes():
         s.close()
 
 
+def test_the_session_pushes_a_clip_again_once_the_bank_names_it_again():
+    """A file the bank stopped naming may give way in the kernel (a full
+    session's slot), so an undo that names it again pushes it again."""
+    from audio_session import AudioSession
+    bank = _clip_bank()
+    pcm = _square(1100)
+    bank.sfx[0].pcm = pcm
+    s = AudioSession(bank, "cart4")
+    try:
+        bank.sfx[0].clip, bank.sfx[0].pcm = "clip_01.pcm", _square(1100, 1000)
+        bank.touch()
+        assert set(s._clips) == {"clip_01.pcm"}
+        bank.sfx[0].clip, bank.sfx[0].pcm = "clip_00.pcm", pcm
+        bank.touch()
+        assert s._clips == {"clip_00.pcm": pcm}
+    finally:
+        s.close()
+
+
 def test_the_model_reads_writes_and_names_clips():
     bank = AudioBank.from_dict({"sfx": [{"clip": "clip_00.pcm", "name": "roar"},
                                         {"clip": "Bad.pcm"}, {"clip": 3},
