@@ -53,6 +53,8 @@ def _settles(ws, drv):
 
 
 # -- Music ------------------------------------------------------------------------------
+# The full Music editor's verbs are tests/test_music_editor_ui.py's; here the
+# tab's grid under a tap and the keys, its clip and its rest.
 
 def _music(hh):
     ws, drv = _open(hh, "music")
@@ -62,16 +64,25 @@ def _music(hh):
     return ws, drv, mu, mu.page
 
 
+def _alone(ws, drv, mu, n=0):
+    """Sound `n` alone on the tab, drawn."""
+    mu.musicedit.pick_sound(n)
+    mu.musicedit.select_step(0)
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(DT)
+
+
 def _cell(mu, page, col, p):
-    """The middle of the roll's cell of page column `col` and note `p`, in
+    """The middle of the grid's cell of column `col` and note `p`, in
     system coordinates."""
     rx, ry, _rw, _rh = page.rect_of("grid")
-    row, x, y = mu.grid.cell(col, p)
-    return (rx + x, ry + row * mu.grid.at[1] + y)
+    lw, rh, cw, rows, low = mu.view.grid.at
+    return (rx + col * cw + cw // 2, ry + (low + rows - 1 - p) * rh + rh // 2)
 
 
 def _heard(ws):
-    """The notes the roll sounds, as the tones' frequencies."""
+    """The notes the grid sounds, as the tones' frequencies."""
     got = []
     ws.run.audio.beep = lambda freq, dur=0.15: got.append(freq)
     return got
@@ -80,7 +91,7 @@ def _heard(ws):
 def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
     """#8: a clip has no steps and no speed: the tab shows its waveform and
     Record again (where there is a microphone) and Rename in place of the
-    grid and the pad, its length as the count; Record again keeps its index."""
+    grid, its length beside them; Record again keeps its index."""
     from runtime.host import mic_sim
     ws, drv, mu, page = _music(hh)
     me = mu.musicedit
@@ -92,8 +103,7 @@ def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
         for _ in range(2):
             drv.frame(DT)
         assert page.rect_of("grid") is None and page.rect_of("wave") is not None
-        assert page.rect_of("speed_open") is None and page.rect_of("add") is None
-        assert mu.s.count == "1.0 s"
+        assert mu.s.clip_len == "1.0 s"
         _tap(drv, page.rect_of("rename"))
         assert mu.s.asking == "name"
         for c in "roar":
@@ -117,24 +127,14 @@ def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
     assert me.undo() and me.cur_sfx().pcm == b"\x10\x00" * 11025
 
 
-def test_the_music_pad_edits_the_step_under_the_cursor(hh):
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    before = me.cur_step()[0]
-    _tap(drv, page.rect_of("higher"))
-    assert me.cur_step()[0] == before + 1
-    n = me.step_count()
-    _tap(drv, page.rect_of("add"))
-    assert me.step_count() == n + 1 and me.step == 1
-
-
-def test_a_tap_on_the_roll_puts_the_note_there_and_a_second_takes_it_off(hh):
+def test_a_tap_on_the_grid_puts_the_note_there_and_a_second_takes_it_off(hh):
     """#86 2.5: a sound's step's note is set by a tap on its cell, heard as
     it lands; a tap on the note again makes the step a rest."""
     ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
     me = mu.musicedit
     heard = _heard(ws)
-    low = mu.grid.at[5]
+    low = mu.view.grid.at[4]
     p = low + 3
     me.cur_sfx().steps[0][0] = low + 7
     drv.click(*_cell(mu, page, 0, p))
@@ -151,104 +151,15 @@ def test_a_tap_on_the_roll_puts_the_note_there_and_a_second_takes_it_off(hh):
 
 def test_a_tap_past_the_sounds_end_adds_the_steps_to_there(hh):
     ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
     me = mu.musicedit
     n = me.step_count()
-    cols = mu.grid.at[4]
-    assert n + 2 <= cols, "the roll's page shows past the sound's end"
-    p = mu.grid.at[5] + 5
-    drv.click(*_cell(mu, page, n + 1, p))
+    assert n + 1 <= len(mu.view.grid.cols), "the grid's page shows past the sound's end"
+    p = mu.view.grid.at[4] + 5
+    drv.click(*_cell(mu, page, n, p))
     drv.frame(DT)
-    assert me.step_count() == n + 2 and me.step == n + 1
-    assert me.cur_step()[0] == p and me.cur_sfx().steps[n][0] < 0
-
-
-def test_a_sound_past_the_rolls_page_pages_from_the_foot(hh):
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    cols = mu.grid.at[4]
-    while me.step_count() <= cols:
-        me.add_step()
-    me.select_cursor(0)
-    for _ in range(3):
-        ws.mark_dirty()
-        drv.frame(DT)
-    assert mu.s.paged
-    x, y, w, h = page.rect_of("stepper#4")       # the foot's pager, its forward half
-    _tap(drv, (x + w // 2, y, w - w // 2, h))
-    assert me.step == cols and mu.grid.at[3] == cols
-
-
-def test_a_finger_drag_scrolls_the_slots(hh):
-    """A press held and dragged up a song's slots scrolls them (the page's
-    host reads the console's pointer as held), and moves no cursor."""
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    mu.set_view(True)
-    for _ in range(3):
-        drv.frame(DT)
-    while me.slot_count() * 17 < 2 * page.rect_of("steps")[3]:
-        me.add_slot()
-    me.slot = 0
-    for _ in range(3):
-        ws.mark_dirty()
-        drv.frame(DT)
-    slot = me.slot
-    top = []
-    draw = mu.draw_row
-    mu.draw_row = lambda cv, i, x, y, w, h: (top.append(i), draw(cv, i, x, y, w, h))
-    x, y, w, h = page.rect_of("steps")
-    x, y = x + w // 2, y + h - 4
-    drv.touch(x, y)
-    drv.frame(DT)
-    for _ in range(12):
-        y -= 8
-        drv.touch_drag(x, y)
-        drv.frame(DT)
-    drv.touch_up()
-    top.clear()
-    ws.mark_dirty()
-    drv.frame(DT)
-    assert min(top) > 0, "the slots did not scroll under the finger"
-    assert me.slot == slot, "a drag moved the cursor"
-
-
-def test_the_music_tabs_chevrons_and_hear(hh):
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    x, y, w, h = page.rect_of("stepper#1")          # the stepper's forward half
-    _tap(drv, (x + w // 2, y, w - w // 2, h))
-    assert me.sfx_idx == 1
-    x, y, w, h = page.rect_of("view")
-    _tap(drv, (x, y, w, h), dx=70)               # Song, the strip's second tab
-    assert me.view == me.SONG_VIEW
-    was = me.cur_track().pattern[me.slot]
-    _tap(drv, page.rect_of("higher"))            # the song's first pad row steps the slot's sound
-    assert me.cur_track().pattern[me.slot] != was
-    _tap(drv, page.rect_of("hear"))
-    assert mu.music_preview == ("slot", me.cur_slot_value()) and mu.s.playing
-    _tap(drv, page.rect_of("hear"))
-    assert mu.music_preview is None and not mu.s.playing
-
-
-def test_the_song_pads_arrows_stop_at_the_first_and_last_sound(hh):
-    """GitLab #2: a slot's sound arrows are off on the first and last sound,
-    and its + adds the sound picked."""
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    while len(me.bank.sfx) < 3:
-        me.select_sfx(len(me.bank.sfx) - me.sfx_idx)
-    mu.set_view(True)
-    me.set_slot(0)
-    drv.frame(DT)
-    assert (mu.s.lower_ok, mu.s.higher_ok) == (False, True)
-    me.set_slot(len(me.bank.sfx) - 1)
-    drv.frame(DT)
-    assert (mu.s.lower_ok, mu.s.higher_ok) == (True, False)
-    _tap(drv, page.rect_of("higher"))
-    assert me.cur_slot_value() == len(me.bank.sfx) - 1
-    me.sfx_idx = 1
-    _tap(drv, page.rect_of("add"))
-    assert me.cur_slot_value() == 1
+    assert me.step_count() == n + 1 and me.step == n
+    assert me.cur_step()[0] == p
 
 
 def test_a_sound_with_a_name_is_named_and_one_without_is_numbered(hh):
@@ -256,35 +167,19 @@ def test_a_sound_with_a_name_is_named_and_one_without_is_numbered(hh):
     ws, drv, mu, page = _music(hh)
     bank = mu.musicedit.bank
     bank.sfx[0].name = "tune"
-    assert sound_name(bank, 0) == "0 tune"
+    assert sound_name(bank, 0) == "1 tune"
     bank.sfx[0].name = None
-    assert sound_name(bank, 0) == "Sound 0"
+    assert sound_name(bank, 0) == "Sound 1"
 
 
-def test_the_speed_popover_sets_the_speed_and_b_closes_it(hh):
-    ws, drv, mu, page = _music(hh)
-    me = mu.musicedit
-    _tap(drv, page.rect_of("speed_open"))
-    assert mu.popped()
-    was = me.cur_sfx().speed
-    drv.press("right")                 # the focused slider takes the arrows
-    for _ in range(2):
-        drv.frame(DT)
-    assert me.cur_sfx().speed == was + 1
-    drv.press("b")
-    drv.frame(DT)
-    assert not mu.popped()
-    assert ws.menu_view == "music"
-
-
-def test_the_keys_move_the_rolls_cursor_and_a_puts_the_note(hh):
-    """On the roll the arrows move its cursor (left and right the step, up
+def test_the_keys_move_the_grids_cursor_and_a_puts_the_note(hh):
+    """On the grid the arrows move its cursor (left and right the step, up
     and down the note) and A puts the step's note there, heard, or takes it
-    off where it is there; on the slots up and down move the cursor."""
+    off where it is there."""
     ws, drv, mu, page = _music(hh)
+    _alone(ws, drv, mu)
     me = mu.musicedit
     heard = _heard(ws)
-    me.select_cursor(0)
 
     def key(name):
         drv.press(name)
@@ -303,16 +198,13 @@ def test_the_keys_move_the_rolls_cursor_and_a_puts_the_note(hh):
     assert me.cur_step()[0] < 0
     key("left")
     assert me.step == 0
-    mu.set_view(True)
-    me.select_cursor(0)
-    key("down")
-    assert me.slot == 1
 
 
 def test_a_settled_music_tab_paints_nothing(hh):
     ws, drv, mu, page = _music(hh)
     assert _settles(ws, drv)
-    _tap(drv, page.rect_of("higher"))
+    drv.click(*_cell(mu, page, 0, mu.view.grid.at[4] + 2))
+    drv.frame(DT)
     assert _settles(ws, drv)
 
 

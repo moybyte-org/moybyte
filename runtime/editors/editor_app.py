@@ -569,6 +569,13 @@ class EditorApp:
             self.zone_gen += 1
         ws.spine.play(self, keys)   # PLAY: run the cart, caller = the Editor (Stage 3b)
 
+    def step_tab(self, d):
+        """The next (`d` 1) or the previous (-1) tab the cart offers, as
+        the handheld ladder orders them: a tab's Q and E."""
+        tabs = [t for t, _g in ZONE_ITEMS if t in _OPENS and self._offers(t)]
+        if self.tab in tabs:
+            self.set_tab(tabs[(tabs.index(self.tab) + d) % len(tabs)])
+
     def _offers(self, tab):
         """Whether the open cart has `tab`: the one rule for what the Editor
         offers, read by the ladder, the chips, `set_tab`, the desk's panes

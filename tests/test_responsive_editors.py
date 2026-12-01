@@ -552,20 +552,27 @@ def test_music_editor_renders_on_large_canvas(tmp_path):
 
 
 def test_music_editor_tap_works_in_system_coords(tmp_path):
-    """Tapping Hear where the page drew it starts a preview on a big canvas
-    (system-coord hit-testing)."""
+    """Tapping the grid's cell where the page drew it puts the note there on
+    a big canvas (system-coord hit-testing)."""
     from runtime import host_app
     ws = _ws(tmp_path, sys_size=(960, 600))
     drv = host_app.ConsoleDriver(ws)
     ws.text.open_music()
-    drv.frame(1 / 30)
-    if ws.music_ui.musicedit is None:
+    mu = ws.music_ui
+    if mu.musicedit is None:
         return                                     # no audio bank -- nothing to pin
-    bx, by, bw, bh = ws.music_ui.page.rect_of("hear")
-    drv.click(bx + bw // 2, by + bh // 2)
+    me = mu.musicedit
+    me.pick_sound(0)
+    me.select_step(0)
+    ws.mark_dirty()
     drv.frame(1 / 30)
     drv.frame(1 / 30)
-    assert ws.music_ui.music_preview is not None
+    gx, gy, _gw, _gh = mu.page.rect_of("grid")
+    lw, rh, cw, rows, low = mu.view.grid.at
+    p = low + 1 if me.cur_step()[0] != low + 1 else low + 2
+    drv.click(gx + cw // 2, gy + (rows - 1 - (p - low)) * rh + rh // 2)
+    drv.frame(1 / 30)
+    assert me.step == 0 and me.cur_step()[0] == p
 
 
 def test_cards_editor_320x240_is_byte_identical(tmp_path):
