@@ -60,7 +60,9 @@ class Layer:
     dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
     page step, after the toolkit's), `paste` (a paste from outside the
     console taken whole), `close` (leaving it, by any route),
-    `page_title` and `ball_steps`. `B_BACK`: its B is the host's back, as
+    `page_title`, `ball_steps` and `step_tab` (Q and E: its tabs). `OWN_QE`:
+    Q and E are keys of its own (the sprite tab's sprites), so they step no
+    Editor tab there. `B_BACK`: its B is the host's back, as
     every app's is; a surface whose B is a button of its own leaves it
     False. `ESC_LEAVES`: Esc on its first page leaves it. `KEYS_IDLE`: a
     frame of no key input after another (a finger's drag is its
@@ -84,6 +86,7 @@ class Layer:
     ESC_LEAVES = True
     KEYS_IDLE = False
     ON_WALLPAPER = False
+    OWN_QE = False
     BAR = "app"
 
     def __init__(self, ws):
@@ -161,6 +164,11 @@ class Layer:
     def ball_steps(self):
         """Whether the trackball steps the surface as W A S D do."""
         return True
+
+    def step_tab(self, d):
+        """The next (`d` 1) or the previous (-1) of its own tabs, for Q and
+        E (`InputPolicy.tab_step`): True where it has tabs of its own."""
+        return False
 
     def moved(self):
         """Whether what it shows moved on its own since it drew (an async

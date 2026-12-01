@@ -135,3 +135,84 @@ def test_pgdn_steps_a_page_of_rows_a_view_and_end_reaches_the_last(tmp_path, pat
     kb.frame(20)
     assert app.engine.focus_key == top
 
+
+# -- Q and E (a gamepad's L and R), Ctrl+Tab: the Editor's tabs ---------------------------
+
+def _editor_on(tmp_path, path, tab):
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    ws.launcher.sel = 0
+    ws.open_in_editor()
+    ws.text.set_menu_view(tab)
+    kb = Keyboard(ws, path)
+    kb.frame(2)
+    return ws, kb
+
+
+def _tabs(ws):
+    from runtime.editors import editor_app as ea
+    return [t for t, _g in ea.ZONE_ITEMS if t in ea._OPENS and ws.editor_app._offers(t)]
+
+
+@pytest.mark.parametrize("tab", ("map", "music", "cards"))
+def test_q_and_e_step_the_editors_tabs(tmp_path, path, tab):
+    ws, kb = _editor_on(tmp_path, path, tab)
+    tabs = _tabs(ws)
+    at = tabs.index(ws.editor_app.tab)
+    kb.tap(ord("e"))
+    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)]
+    kb.tap(ord("q"))
+    assert ws.editor_app.tab == tabs[at]
+
+
+def test_ctrl_tab_and_ctrl_pgdn_step_the_editors_tabs(tmp_path, path):
+    ws, kb = _editor_on(tmp_path, path, "map")
+    tabs = _tabs(ws)
+    at = tabs.index("map")
+    kb.tap(0x09, mi.CTRL)
+    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)]
+    kb.tap(0x09, mi.CTRL | mi.SHIFT)
+    assert ws.editor_app.tab == "map"
+    kb.tap(mi.KEY_PGDN, mi.CTRL)
+    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)]
+    kb.tap(mi.KEY_PGUP, mi.CTRL)
+    assert ws.editor_app.tab == "map"
+
+
+def test_a_gamepads_shoulders_step_the_editors_tabs(tmp_path):
+    """The browser page's pad types Q and E for L and R (page_tail.js, #254)."""
+    from runtime import web_input
+    ws, kb = _editor_on(tmp_path, "browser", "map")
+    tabs = _tabs(ws)
+    at = tabs.index("map")
+    d = kb.drv
+    web_input.apply_events([{"type": "key", "code": 101, "src": "gamepad"}], d.input, d.pointer,
+                           on_key=d.type_char)
+    kb.frame(2)
+    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)]
+
+
+def test_the_sprite_tab_keeps_q_and_e_for_its_sprites(tmp_path, path):
+    ws, kb = _sprite(tmp_path, path)
+    n = ws.paint.n
+    kb.tap(ord("e"))
+    assert ws.editor_app.tab == "paint" and ws.paint.n == n + 1
+
+
+def test_q_and_e_step_junior_s_rail(tmp_path):
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True,
+                                    first_variant="dark")
+    ws.home.open_desk()
+    cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
+    ws.open_in_editor(cart)
+    kb = Keyboard(ws, "host")
+    kb.frame(4)
+    j = ws.editor_desk.junior_view()
+    assert ws.editor_app.junior and j.tab == "rules"
+    kb.tap(ord("e"))
+    assert j.tab == "paint"
+    kb.tap(ord("q"))
+    kb.tap(ord("q"))
+    assert j.tab == "music", "Q steps back round the rail"

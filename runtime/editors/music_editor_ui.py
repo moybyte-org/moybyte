@@ -954,8 +954,8 @@ class MusicEditorUI(_Music):
     def _music_input(self):
         """The page's popover takes the keys while it is open (B closes it);
         otherwise the keys `music_keys` reads (the T-Deck's letters by the
-        key typed), X hears or pauses, Y opens the slot menu, Q and E step
-        the Editor's tabs, B leaves. A clip has no cursor: A and X play it
+        key typed), X hears or pauses, Y opens the slot menu, B leaves (Q
+        and E step the Editor's tabs before it, `InputPolicy.tab_step`). A clip has no cursor: A and X play it
         or pause, Y records it again. Called from the Music layer's
         handle_input."""
         ws = self.ws
@@ -976,9 +976,6 @@ class MusicEditorUI(_Music):
         wy = getattr(i, "wheel_y", 0) or 0
         if wy and me is not None and self._over("cpages"):
             self.turn("chips", 1 if wy > 0 else -1)     # the wheel over the chips turns their page
-        if me is not None and ch in ("q", "e") and ws.editor_app is not None:
-            ws.editor_app.step_tab(-1 if ch == "q" else 1)
-            return
         if me is not None and self._clip_open(me):
             if i.pressed("a") or i.pressed("x"):
                 self.act("hear")

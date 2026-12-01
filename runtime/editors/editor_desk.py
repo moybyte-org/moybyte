@@ -144,6 +144,7 @@ class EditorDesk(Layer):
     """The desk Editor's content layer (the "menu" window's, while `active`)."""
 
     id = "editor_desk"
+    OWN_QE = True                     # its workspaces are Ctrl+1 to 5; Junior steps its rail
 
     def __init__(self, ws, host):
         self.ws = ws
@@ -1832,6 +1833,11 @@ class EditorDesk(Layer):
         ws.mark_dirty()
 
     # -- input ----------------------------------------------------------------
+
+    def step_tab(self, d):
+        """Q and E step Editor Junior's rail where it shows; the desk's
+        workspaces are Ctrl+1 to 5 (`OWN_QE`)."""
+        return self.key == P.JUNIOR and self.junior_view().step_tab(d)
 
     def handle_input(self, i):
         ws = self.ws

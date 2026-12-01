@@ -211,6 +211,7 @@ class PaintLayer(Layer):
 
     id = "paint"
     domain = "system"
+    OWN_QE = True                     # Q and W/E step the sprite, PICO-8's keys
 
     def __init__(self, ws, names):
         self.ws = ws

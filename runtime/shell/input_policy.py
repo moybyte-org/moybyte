@@ -19,6 +19,9 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
 - BACK (`back`: B, Esc, the bar's chevron, a page's own way out) is one
   cascade: a menu, a fullscreen game's pause, the toolkit's step, the
   surface's own page step, then leaving the surface.
+- TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
+  a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
+  else the Editor's, wherever no text is typed.
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
@@ -262,6 +265,34 @@ class InputPolicy:
             return False
         s = self.holder()
         if s is None or not s.paste(text):
+            return False
+        ws.mark_dirty()
+        return True
+
+    # -- tabs --------------------------------------------------------------------
+
+    def tab_step(self, d):
+        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's, a
+        gamepad's L and R shoulders, which type them (the browser page's
+        pad, #254) -- or Ctrl+Tab and Ctrl+PgUp/PgDn: the tab before or after
+        on the surface holding the keys, where it types no text and no menu
+        is over it. Its own tabs (`Layer.step_tab`: Editor Junior's rail),
+        else, on the Editor, the Editor's (`EditorApp.step_tab`), but where
+        Q and E are the tab's own keys (`OWN_QE`). True where a tab
+        stepped; False and the key keeps its meaning (the home's and an
+        app page's tabs read Q and E themselves)."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
+                or ws.wm.popover_takes_keys() or ws.input.text_mode:
+            return False
+        s = self.holder()
+        if s is None:
+            return False
+        if s.step_tab(d):
+            pass
+        elif ws.wm.input_kind() == "menu" and not s.OWN_QE:
+            ws.editor_app.step_tab(d)
+        else:
             return False
         ws.mark_dirty()
         return True
