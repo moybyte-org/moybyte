@@ -448,13 +448,14 @@ class AppFace:
     def context(self, x, y):
         """A secondary press at (x, y) on a UI tree app's page, in its
         coordinates: the stop there focused, then the action answering its
-        `role:menu`, at the frame's tail (`Layer.context`). True where a
-        stop was there."""
+        `role:menu`, at the frame's tail (`Layer.context`), a press held
+        there ending untapped where it opened. True where a stop was
+        there."""
         tree, h = self.pl.tree, self._uh
         if tree is None or h is None or not _ui_draw.focus_at(h.ctx, x, y):
             return False
         self._owe = max(self._owe, 1)
-        self.pl.ws.defer(lambda: tree.engine.role("menu"), toast=False)
+        self.pl.ws.defer(lambda: tree.engine.role("menu") and h.press_end(), toast=False)
         return True
 
     def back_offered(self):

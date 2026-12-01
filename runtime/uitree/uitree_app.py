@@ -321,8 +321,15 @@ class Engine(S.Builder):
         action answering it runs now, as one commit, when it is on offer.
         True when one ran."""
         a = self.role_action(role)
-        if a is None or not a.can():
+        if a is None:
             return False
+        self._bind()
+        was, _NOW.app = _NOW.app, self      # its `when` reads the app's state
+        try:
+            if not a.can():
+                return False
+        finally:
+            _NOW.app = was
         self.run_action(a, self.args_for(a), "role %s" % role)
         self._damage.all()
         return True
@@ -380,6 +387,11 @@ class Engine(S.Builder):
         if self._ui.point(px, py, click):
             self._damage.all()
         return True
+
+    def context(self, px, py):
+        """A secondary press at (px, py) on a canvas that takes the pointer:
+        its "menu" event (`uitree_c.CEngine.context`). True where it took it."""
+        return False
 
     def has_page(self):
         was, _NOW.app = _NOW.app, self      # a size class (@desk) reads the app's
@@ -487,9 +499,24 @@ class App(AppLayer):
     def page_host(self):
         return self.engine._ui
 
+    _on_canvas = False          # the last secondary press was a canvas's "menu" event
+
+    def context(self, x, y):
+        """A secondary press: a canvas's under it, handed its "menu" event,
+        else the page's stop there (`Layer.context`)."""
+        self._on_canvas = self.engine.context(x, y)
+        return self._on_canvas or AppLayer.context(self, x, y)
+
     def context_menu(self):
-        """The menu of what has focus: the action answering `role:menu`."""
-        return self.engine.role("menu")
+        """The menu of what has focus: the action answering `role:menu`
+        (the canvas's own where the press was a canvas's), a press held on
+        it ending untapped where one opened (a long press's)."""
+        if self._on_canvas:
+            return True
+        if not self.engine.role("menu"):
+            return False
+        self.engine._ui.press_end()
+        return True
 
     def moved(self):
         """The page owes a frame (its band drawn before its focus landed): a

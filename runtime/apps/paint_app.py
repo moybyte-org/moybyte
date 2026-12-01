@@ -1281,6 +1281,22 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
             self._damage.all()
         return self.engine.point(px, py, click)
 
+    def context(self, x, y):
+        """A secondary press: on the drawing, the colour under it in use
+        (the right button of PICO-8's sprite editor and Aseprite), but for
+        a finger's long press, which draws; elsewhere the page's
+        (`uitree_app.App.context`)."""
+        if self.pop is None and self.page is None and self.viewer is None \
+                and self._sent() is None and self.doc is not None:
+            p = self._to_doc(x, y)
+            if p is not None:
+                if self._down:
+                    return False
+                self._take(self.doc.get(p[0], p[1]))
+                self._on_canvas = True
+                return True
+        return uitree_app.App.context(self, x, y)
+
     def _canvas_pointer(self, px, py, click, down):
         if click:
             p = self._to_doc(px, py)

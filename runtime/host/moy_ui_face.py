@@ -469,6 +469,7 @@ SIGS = (
     ("moy_ui_api_enter", [c.c_void_p, c.c_int], None),
     ("moy_ui_api_tap_armed", [c.c_void_p], c.c_int),
     ("moy_ui_api_focus_at", [c.c_void_p, c.c_int, c.c_int], c.c_int),
+    ("moy_ui_api_press_end", [c.c_void_p], None),
     ("moy_ui_api_at", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int], None),
     ("moy_ui_api_dup", [c.c_void_p], c.c_char_p),
     ("moy_ui_api_lost", [c.c_void_p], c.c_int),
@@ -1042,6 +1043,10 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_focus_at(p_, int(x), int(y)))
     m.api_focus_at = api_focus_at
+    def api_press_end(ctx):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_press_end(p_)
+    m.api_press_end = api_press_end
     def api_at(ctx, x, y, w, h):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_at(p_, int(x), int(y), int(w), int(h))

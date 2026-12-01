@@ -355,3 +355,296 @@ def test_esc_pauses_a_game_that_declares_no_input(tmp_path, path):
     assert ws.pause.open, "Esc in play is the pause menu"
     _esc(kb)
     assert not ws.pause.open, "and Esc resumes"
+
+
+# -- the right button on the rest of the surfaces -----------------------------------------
+
+from test_music_editor_ui import DT, _hit, _on, desk, hh  # noqa: E402,F401 (the fixtures)
+
+
+@pytest.mark.parametrize("mouse", MICE)
+def test_a_right_click_on_a_music_slot_opens_its_menu(hh, mouse):
+    """The slot's canvas is handed a "menu" event (`uitree_c.CEngine.context`)."""
+    ws, drv, mu, me = hh
+    x, y = _on(mu.page, "0/chips", _hit(mu.view, "chips:0", "slot", (2, 0)))
+    _right_click(drv, x, y, mouse)
+    drv.frame(DT)
+    assert me.slot == 2 and mu.s.asking == "menu" and mu.s.menu[0].k == "copy"
+
+
+def test_a_right_click_on_a_desk_song_slot_opens_its_menu(desk):
+    ws, drv, mu, me = desk
+    part = ws.editor_desk.part("song")
+    x, y = _on(part, "0/slots", _hit(mu.view, "lanes:0", "slot", (1, 1)))
+    cx, cy, _w, _h = ws.wm.windows["menu"].content_rect()
+    _right_click(drv, cx + x, cy + y, "host")
+    drv.frame(DT)
+    assert (me.slot, me.lane) == (1, 1) and mu.sound.s.asking == "menu"
+
+
+def _grid_xy(ws, lx, ly):
+    """Pixel (lx, ly) of the sprite tab's grid on the glass."""
+    pl = ws.paint_layer
+    r = pl.rect_of("grid")
+    c = pl._cell()
+    return r[0] + pl.layout.gm + lx * c + c // 2, r[1] + pl.layout.gmv + ly * c + c // 2
+
+
+@pytest.mark.parametrize("mouse", MICE)
+def test_a_right_click_on_the_sprite_grid_picks_its_colour_and_draws_nothing(tmp_path, mouse):
+    ws, kb = _sprite(tmp_path, "host")
+    ws.paint.color = 3
+    _right_click(kb.drv, *_grid_xy(ws, 0, 0), mouse)
+    assert ws.paint.color == 7, "the colour under it"
+    _right_click(kb.drv, *_grid_xy(ws, 1, 0), mouse)
+    assert ws.paint.color == 0 and _px(ws, 1, 0) == 0 and _px(ws, 0, 0) == 7
+
+
+def _paint(tmp_path, **kw):
+    from runtime import host_app
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path, **kw)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("artwork")
+    assert ws.spine.open_app(app)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    return ws, drv, app
+
+
+def _doc_xy(app, d):
+    """The drawing's pixel `d` pixels into the view, and its middle on the
+    app's surface."""
+    x, y, _w, _h, sx, sy, _sw, _sh, q = app._spec()
+    p = (sx + d, sy + d)
+    gx, gy = app._to_glass(p)
+    return p, (gx + q // 128, gy + q // 128)
+
+
+@pytest.mark.parametrize("mouse", MICE)
+def test_a_right_click_on_a_paint_drawing_picks_its_colour(tmp_path, mouse):
+    ws, drv, app = _paint(tmp_path)
+    p, at = _doc_xy(app, 5)
+    app.doc.put(p[0], p[1], 11)
+    app.color = 3
+    _right_click(drv, *at, mouse)
+    assert app.color == 11 and app.doc.get(p[0], p[1]) == 11
+    assert ws.wm.top_kind() == "artwork"
+
+
+def _desk_ws(tmp_path):
+    from runtime import host_app
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    return ws, drv
+
+
+def _menu_words(ws):
+    return [r[4] for r in ws.sysmenu.items if r[0] == "item"]
+
+
+def _pick(ws, word):
+    m = ws.sysmenu
+    m.sel = next(i for i, r in enumerate(m.items) if r[0] == "item" and r[4] == word)
+    m.activate()
+
+
+def test_a_right_click_on_a_title_strip_opens_the_windows_menu(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    app = ws.app("files")
+    assert ws.spine.open_app(app)
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    _right_click(drv, win.x + win.w // 3, win.y + win.title_h // 2, "host")
+    assert ws.sysmenu.open and _menu_words(ws) == ["Minimise", "Full screen", "Close"]
+    assert ws.wm.top_kind() == "files", "the strip's press dragged and closed nothing"
+    _pick(ws, "Minimise")
+    drv.frame(1 / 30)
+    assert win.minimized
+
+
+def test_a_right_click_on_a_taskbar_chip_opens_its_windows_menu(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    assert ws.spine.open_app(ws.app("files"))
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    key, r, _label = next(c for c in ws.wm.chip_rects() if c[0] == "files")
+    _right_click(drv, r[0] + r[2] // 2, r[1] + r[3] // 2, "host")
+    assert ws.sysmenu.open and "Close" in _menu_words(ws)
+    assert not ws.wm.windows["files"].minimized, "the chip's tap was not made"
+    _pick(ws, "Close")
+    drv.frame(1 / 30)
+    assert "files" not in ws.wm.windows
+
+
+def test_a_right_click_on_the_desk_offers_appearance_and_on_a_tile_open(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    back = ws.wm._backdrop_layer
+    key, box, _lr, label, _cart = next(t for t in back._icon_rects() if t[0] == "files")
+    _right_click(drv, box[0] + box[2] // 2, box[1] + box[3] // 2, "host")
+    assert ws.sysmenu.open and _menu_words(ws) == ["Open"]
+    assert ws.sysmenu.items[0][4] == label
+    _pick(ws, "Open")
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert "files" in ws.wm.windows
+    d = ws.wm.desk_rect()
+    _right_click(drv, d[0] + d[2] - 40, d[1] + d[3] - 40, "host")
+    assert ws.sysmenu.open and _menu_words(ws) == ["Appearance"]
+
+
+def _files_with(tmp_path, *names):
+    from runtime import moy_carts
+    from ws_helpers import build_ws, select_on_home
+    ws = build_ws(tmp_path)
+    for n in names:
+        moy_carts.save_file("docs", n, "hi", ws.carts_root)
+    from runtime import host_app
+    select_on_home(ws, "Files")
+    ws.open()
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("files")
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    app.open_place(files_app.DOCUMENTS, keep=names[0], show=True)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    return ws, drv, app
+
+
+def _row_mid(host, rid):
+    x, y, w, h = host.box(rid)
+    return x + w // 2, y + h // 2
+
+
+@pytest.mark.parametrize("mouse", MICE)
+def test_a_right_click_on_a_files_row_makes_it_current_and_opens_its_verbs(tmp_path, mouse):
+    ws, drv, app = _files_with(tmp_path, "alpha", "beta")
+    i = app.names_shown().index("beta")
+    _right_click(drv, *_row_mid(app.page_host(), files_app.row_id(i) + "/open"), mouse)
+    drv.frame(1 / 30)
+    s = app.engine.s._v
+    assert app.sel_name() == "beta" and s["menu"] and s["menu_title"] == "beta"
+    assert ws.wm.top_kind() == "files", "nothing opened"
+    eng = app.engine
+    a = eng.actions["v_copy"]
+    eng.run_action(a, eng.args_for(a), "the menu's Duplicate")
+    assert not s["menu"]
+
+
+def _notes_with(tmp_path, *names):
+    from runtime import host_app, moy_carts
+    from ws_helpers import build_ws, select_on_home
+    ws = build_ws(tmp_path)
+    for n in names:
+        moy_carts.save_file("docs", n, "body", ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    return ws, drv
+
+
+def test_a_right_click_on_a_notes_row_opens_its_menu(tmp_path):
+    ws, drv = _notes_with(tmp_path, "plans", "ideas")
+    tree = ws.run.player.tree
+    s = tree.engine.s._v
+    row = next(r for r in s["notes"] if r.name == "ideas")
+    x, y, w, h = ws.run.player.face.host().box(row._f[row._m.key] + "/open")
+    _right_click(drv, x + w // 2, y + h // 2, "host")
+    drv.frame(1 / 30)
+    assert s["menu"] and s["cur"] == "ideas" and s["menu_title"] == "Ideas"
+    assert ws.run.player.ns["ed"] is None, "the note did not open"
+
+
+# -- a finger's long press: the same menus ------------------------------------------------
+
+def _fingers(ws):
+    """The console's glass takes a finger, as a board's and a phone page's
+    do (`web_boot.WEB_TOUCH_INPUTS`): a touch makes touch the input in use."""
+    ws.use_inputs((("touch", "touch"), ("local", "keys")))
+
+
+def _long_press(drv, x, y, frames=20):
+    drv.touch(x, y)
+    for _ in range(frames):
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(2):
+        drv.frame(1 / 30)
+
+
+def test_a_long_press_on_a_my_art_card_opens_its_menu_and_its_release_opens_nothing(tmp_path):
+    from runtime import host_app, moy_carts
+    from runtime.input_policy import LONG_PRESS_MS
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _fingers(ws)
+    for name in ("comet", "rocket"):
+        moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    for _ in range(5):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    x, y, w, h = app.page_host().box("rocket/open")
+    _long_press(drv, x + w // 2, y + h // 2, frames=LONG_PRESS_MS * 30 // 1000 + 3)
+    assert app.cur == "rocket" and app.menu
+    assert ws.wm.top_kind() == "myart", "the release opened nothing in Paint"
+
+
+def test_a_short_press_on_a_my_art_card_opens_no_menu(tmp_path):
+    from runtime import host_app, moy_carts
+    from runtime.input_policy import LONG_PRESS_MS
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    _fingers(ws)
+    moy_carts.save_file("drawings", "comet", moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                        ws.carts_root)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    for _ in range(5):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    x, y, w, h = app.page_host().box("comet/open")
+    _long_press(drv, x + w // 2, y + h // 2, frames=LONG_PRESS_MS * 30 // 1000 - 5)
+    assert not app.menu
+
+
+def test_a_long_press_on_a_title_strip_opens_the_windows_menu(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    _fingers(ws)
+    assert ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    at = (win.x, win.y)
+    _long_press(drv, win.x + win.w // 3, win.y + win.title_h // 2)
+    assert ws.sysmenu.open and "Minimise" in _menu_words(ws)
+    assert (win.x, win.y) == at
+
+
+def test_a_mouse_held_still_opens_no_menu(tmp_path):
+    """A mouse has its right button: a held left one is a press, never a menu."""
+    ws, drv = _desk_ws(tmp_path)
+    assert ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    x, y = win.x + win.w // 3, win.y + win.title_h // 2
+    drv.touch(x, y)
+    for _ in range(25):
+        drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert not ws.sysmenu.open

@@ -5404,6 +5404,10 @@ int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y) {
     return 1;
 }
 
+void moy_ui_api_press_end(moy_ui_ctx_t *c) {
+    c->press = 0;
+}
+
 int moy_ui_api_tap_armed(const moy_ui_ctx_t *c) {
     return c->press != 0 && c->gesture != 2;
 }

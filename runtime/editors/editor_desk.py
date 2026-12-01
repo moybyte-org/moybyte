@@ -2233,6 +2233,40 @@ class EditorDesk(Layer):
             return True
         return True
 
+    def context(self, x, y):
+        """A secondary press on a pane's body (`Layer.context`): the pane
+        takes focus and its surface is asked in the pane's coordinates (the
+        Song pane's slot menu, the sprite grid's colour). A header, the
+        band and the bar take none."""
+        ws = self.ws
+        lay = ws.layout
+        u = self._unit()
+        if self.key == P.JUNIOR or y < lay.cy or (
+                self._band_shown() and y < lay.cy + BAND_H * u):
+            return False
+        for n, pane, r in self._shown_panes():
+            if r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]:
+                break
+        else:
+            return False
+        if y < r[1] + (0 if self._headless(pane) else self._head_h(u)):
+            return False
+        if n != self._focus.get(self.key, 0):
+            self.focus_pane(n)
+        c = self.tab_of(pane)
+        tab = P.CONTENTS[c][2]
+        if c in Parts.PAGES:
+            got = self.part(c).context(x, y)
+        else:
+            s = ws.music_ui.sound if c == "music" else (ws.layer_of(tab) if tab is not None else None)
+            if s is None:
+                return False
+            body = self._body(r, u, pane)
+            got = self._in_pane(tab, body, s.context, x - body[0], y - body[1])
+        if got:
+            ws.mark_dirty()
+        return bool(got)
+
     def _head_at(self, px, py):
         """(pane index, x, y) where (px, py) is on a shown pane's header,
         else None."""

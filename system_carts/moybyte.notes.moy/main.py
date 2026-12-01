@@ -46,6 +46,8 @@ s = ui.state(
     side=ui.opt(0),                 # the desk's vault column, as its divider left it
     asking=ui.enum("none", "new", "rename", init="none"),
     typed="",                       # the name the dialog holds
+    menu=False,                     # the current note's verbs as a menu (a right click, a long press)
+    menu_title="",                  # ...its name over them
 )
 ui.derive("listed", cond="@desk || !editing")     # the vault shows: its verbs are on offer
 ui.app("Notes", icon="notes", back="close")
@@ -158,7 +160,18 @@ def new():
     ui.focus("typed")
 
 
+def open_menu(row):
+    if row.name != NEW:
+        s.menu_title = row.shown
+        s.menu = True
+
+
+def close_menu():
+    s.menu = False
+
+
 def rename(row):
+    s.menu = False
     if row.name == NEW:
         return
     s.cur = row.name
@@ -168,6 +181,7 @@ def rename(row):
 
 
 def duplicate(row):
+    s.menu = False
     if row.name == NEW:
         return
     got, err = files.duplicate(row.name)
@@ -175,6 +189,7 @@ def duplicate(row):
 
 
 def trash(row):
+    s.menu = False
     if row.name == NEW:
         return
     if ed is not None and ed.name() == row.name:
@@ -266,6 +281,9 @@ ui.action("rename", "Rename", rename, takes="row", row="cur", keys=("m",), when=
 ui.action("duplicate", "Duplicate", duplicate, takes="row", row="cur", keys=("ctrl+d",), when="listed",
           off="hide")
 ui.action("trash", "Move to Trash", trash, takes="row", row="cur", keys=("t",), when="listed", off="hide")
+ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
+          when="listed && asking=none && !menu", off="hide", hint="")
+ui.action("close_menu", "Close", close_menu)
 ui.action("make", "Make", make)
 ui.action("rename_it", "Rename", make)
 ui.action("cancel", "Cancel", cancel)
@@ -329,6 +347,13 @@ def build():
         # a handheld: one at a time
         ui.switch("view", {"nostore": _no_store, "empty": _no_notes, "list": _vault, "note": _note},
                   shown="!@desk")
+        with ui.popover("row_menu", anchor="notes.cur", shown="menu", close="close_menu",
+                        w="{@desk?260:186}", wash="page"):
+            with ui.menu("{menu_title}"):
+                ui.item("rename", icon="pencil")
+                ui.item("duplicate", icon="dup")
+            with ui.menu(""):
+                ui.item("trash", icon="trash", kind="danger")
         with ui.dialog("New note", ["cancel", "make"], shown="asking=new"):
             ui.field("", "typed", NAME_MAX, on="make", hint="my note", edit="open")
             ui.label("End the name with .py or .lua to make a program you can Run.", wrap="word",

@@ -12,7 +12,7 @@ Driven on the shell the goldens build, through the real pointer feed."""
 import pytest
 
 import test_shell_goldens as g
-from runtime import launcher_layer, moy_input, ui_draw
+from runtime import input_policy, moy_input, ui_draw
 from runtime import home_hints
 from runtime import home_grid
 from ws_helpers import make_drv
@@ -203,7 +203,7 @@ def test_a_short_press_or_a_drag_opens_no_menu(tmp_path):
     _select(ws, "games", "cart")
     ui_draw.input_kind("touch")
     _frames(drv)
-    held = launcher_layer.LONG_PRESS_MS * 30 // 1000
+    held = input_policy.LONG_PRESS_MS * 30 // 1000
     _long_press(ws, drv, frames=held - 3)     # released before the hold
     assert not (ws.sysmenu.open and ws.sysmenu.widget == "card")
     ws.home.go_home()

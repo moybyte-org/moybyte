@@ -499,6 +499,11 @@ class AppHost:
         act on it."""
         return bool(_C.api_tap_armed(self.ctx))
 
+    def press_end(self):
+        """The press held ends untapped: its release activates nothing (a
+        long press that opened the menu of what it was held on)."""
+        _C.api_press_end(self.ctx)
+
     def owes(self):
         """Whether the pass begun last owes the frame after it (a popover
         laid out for another body, a focus it opened): that frame's layout

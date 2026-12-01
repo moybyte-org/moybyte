@@ -34,7 +34,7 @@ from music_view import MusicView, sound_word, page_key, FLASH_MS
 import clip_record
 import audio_session
 from ticks import _ticks_ms, _ticks_add, _ticks_diff
-from launcher_layer import LONG_PRESS_MS
+from input_policy import LONG_PRESS_MS
 
 
 def sound_name(bank, n):
@@ -168,7 +168,7 @@ _F2 = 0x101 + 1
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
 _NO_CHIPS = ("", [], "", 0, 0, 32)
-HOLD_MS = LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
+HOLD_MS = LONG_PRESS_MS     # Enter held this long on a slot opens its menu (the console's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
 _MENU_SONG = ("copy", "paste", "copies", "delete", "row", "tempo", "rate", "rename")
@@ -183,10 +183,8 @@ class _Music(_ClipHost):
     are named as `editor_music.py`'s."""
 
     _pending = None             # the edit a shared sound's ask holds until it is answered
-    _hold = None                # a finger on a slot: [its part, x, y, ms it has held], till the menu
     _swipe = None               # a press on the lanes or the chips: [its part, x, y, whether it turned]
     _again = None               # the part a second press on the slot picked went down on
-    HOLD_ON_DRAG = True         # a held press's frames reach the host as drags (the desk's): the hold's clock
     _value = None               # what the value popover sets: "tempo" | "rate"
     _menu_keys = ()             # the slot menu's rows as opened
 
@@ -375,15 +373,24 @@ class _Music(_ClipHost):
     def press(self, part, kind, x, y, extend=False):
         """A press on a part's canvas, in its coordinates: what it lands on
         (`MusicView.hit`). A second press on the slot picked opens the slot
-        menu where it lets go, and a finger held on a slot opens it after
-        `HOLD_MS` (`hold_tick`), as a right click does; a vertical swipe on
-        the lanes or the chips turns their page (`_paged`); `extend` (Shift
-        held, or a drag across a lane) runs the selection to the slot."""
+        menu where it lets go, and a "menu" press (a right click, a long
+        press: `Layer.context`) opens the menu of the slot under it; a
+        vertical swipe on the lanes or the chips turns their page
+        (`_paged`); `extend` (Shift held, or a drag across a lane) runs the
+        selection to the slot."""
         me = self.editor()
         if me is None:
             return
         view = self.view
         verb, arg = view.hit(part, x, y)
+        if kind == "menu":
+            self._swipe = self._again = None    # the press it ends is no tap and no swipe
+            if verb == "slot":
+                if arg != (me.slot, me.lane):
+                    me.select_slot(arg[0], arg[1])
+                self.open_menu()
+                self.done()
+            return
         if kind != "down" and self._paged(part, kind, x, y):
             return
         if kind == "up" and self._again == part:
@@ -400,9 +407,6 @@ class _Music(_ClipHost):
             return
         if verb == "slot":
             r, c = arg
-            if self._touch() and (me.in_song() or not extend):
-                self._hold = [part, x, y, 0]
-                self.ws.request_frame()         # (the hold is timed on the frames it holds)
             if me.in_song() and (r, c) == (me.slot, me.lane) and not extend:
                 self._again = part              # its menu opens where it lets go without a swipe
                 return
@@ -458,14 +462,17 @@ class _Music(_ClipHost):
                 self.edit(lambda: me.set_fx((f + 1) % 8))
         self.done()
 
+    def context(self, x, y):
+        """A secondary press on the page, in its coordinates: the canvas's
+        under it (`press`'s "menu": the slot's menu), else nothing."""
+        self._sync()
+        return self._page().context(x, y)
+
     def _paged(self, part, kind, x, y):
-        """A press's drag and release on the lanes or the chips: travel
-        ends a finger's hold, and a mostly-vertical swipe turns the page
-        (`turn`) once a press. True where the swipe took it."""
-        h = self._hold
+        """A press's drag and release on the lanes or the chips: a
+        mostly-vertical swipe turns the page (`turn`) once a press. True
+        where the swipe took it."""
         u = self.view.unit
-        if h is not None and (kind == "up" or abs(x - h[1]) > 8 * u or abs(y - h[2]) > 8 * u):
-            self._hold = None
         w = self._swipe
         if w is None or w[0] != part:
             return False
@@ -475,27 +482,9 @@ class _Music(_ClipHost):
         dy = y - w[2]
         if not w[3] and abs(dy) > 16 * u and abs(dy) > abs(x - w[1]):
             w[3] = True
-            self._hold = self._again = None
+            self._again = None
             self.turn(part[:5], 1 if dy < 0 else -1)
-        if not w[3] and self.HOLD_ON_DRAG:
-            self.hold_tick()
         return w[3]
-
-    def hold_tick(self):
-        """A finger held still on a slot for `HOLD_MS` opens its menu (a
-        touch's long press), timed on the frames it holds (one call a
-        frame), which it requests."""
-        h = self._hold
-        if h is None:
-            return
-        h[3] += self.ws.frame_state.frame_dt_ms
-        if not self.ws.pointer.down:
-            self._hold = None
-        elif h[3] >= HOLD_MS:
-            self._hold = self._swipe = self._again = None
-            self.open_menu()
-        else:
-            self.ws.request_frame()
 
     def turn(self, part, d):
         """The lanes' (or the chips') page `d` on, the slot going with it to
@@ -644,8 +633,6 @@ class MusicEditorUI(_Music):
     once in Workstation.__init__; `ws.music_ui.build()` is called lazily
     from `set_menu_view("music")` the first time a cart's music editor is
     opened."""
-
-    HOLD_ON_DRAG = False        # the hold's clock is the frame's input (`_music_input`)
 
     def __init__(self, ws, names):
         self.ws = ws
@@ -969,7 +956,6 @@ class MusicEditorUI(_Music):
             self._sync()
             self.page.keys(i)
             return
-        self.hold_tick()
         key = i.last_key or 0
         ch = chr(key).lower() if 0x20 < key < 0x7F else ""
         shift = bool((getattr(i, "mods", 0) or 0) & _SHIFT)

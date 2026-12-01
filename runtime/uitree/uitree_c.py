@@ -1147,24 +1147,50 @@ class CEngine(Engine):
                 self._held = None
             self._damage.all()
             return True
-        if click and self._pointers and self._visiting():
-            self._bind()                    # a list's rows are this engine's (a module's pages share its state)
-            x = self._x
-            up = x.dialog() >= 0 or x.back_popover() != -2
-            for key, act, model, modal in self._pointers:
-                if up and not modal:
-                    continue
-                r, row = self._canvas_at(key, model, px, py)
-                if r is not None:
-                    ev = S.Ev("down", px - r[0], py - r[1], "touch", row)
-                    self.q.append((act, (ev,), "pointer down on canvas %r" % key))
-                    if self.pointer_down():
-                        self._held = (key, act, r, row)
-                    else:
-                        self.q.append((act, (S.Ev("up", ev.x, ev.y, "touch", row),), "pointer up on canvas %r" % key))
-                    self._damage.all()
-                    return True
+        hit = self._canvas_under(px, py) if click else None
+        if hit is not None:
+            key, act, r, row = hit
+            ev = S.Ev("down", px - r[0], py - r[1], "touch", row)
+            self.q.append((act, (ev,), "pointer down on canvas %r" % key))
+            if self.pointer_down():
+                self._held = hit
+            else:
+                self.q.append((act, (S.Ev("up", ev.x, ev.y, "touch", row),), "pointer up on canvas %r" % key))
+            self._damage.all()
+            return True
         return Engine.point(self, px, py, click)
+
+    def _canvas_under(self, px, py):
+        """(key, action, rect, row) of the canvas with pointer= the last
+        frame drew under (px, py) that takes a press now (while a popover or
+        a dialog is up, only one in it), else None."""
+        if not (self._pointers and self._visiting()):
+            return None
+        self._bind()                        # a list's rows are this engine's (a module's pages share its state)
+        x = self._x
+        up = x.dialog() >= 0 or x.back_popover() != -2
+        for key, act, model, modal in self._pointers:
+            if up and not modal:
+                continue
+            r, row = self._canvas_at(key, model, px, py)
+            if r is not None:
+                return key, act, r, row
+        return None
+
+    def context(self, px, py):
+        """A secondary press at (px, py) (`Layer.context`: a right click, a
+        long press): the canvas with pointer= under it is handed a "menu"
+        event in its coordinates -- the canvas a press holds where one does
+        (a long press's), at the rect that press began on. True where a
+        canvas was there."""
+        hit = self._held or self._canvas_under(px, py)
+        if hit is None:
+            return False
+        key, act, r, row = hit
+        ev = S.Ev("menu", px - r[0], py - r[1], "touch", row)
+        self.q.append((act, (ev,), "pointer menu on canvas %r" % key))
+        self._damage.all()
+        return True
 
     def dialog_shown(self):
         return self._visiting() and self._x.dialog() >= 0

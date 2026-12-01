@@ -93,11 +93,17 @@ class WindowRoute:
         return None
 
     def context_at(self, px, py):
-        """A secondary press at (px, py) (`InputPolicy.context`): the window
-        under it takes focus, and the menu of what is under it opens in its
-        content (`Layer.context`, in the window's coordinates); the desk's
-        where no window is. The surface that took it, or None."""
+        """A secondary press at (px, py) (`InputPolicy.context`): on a
+        taskbar chip or a title strip the window's menu (`window_menu`);
+        else the window under it takes focus, and the menu of what is under
+        it opens in its content (`Layer.context`, in the window's
+        coordinates); the desk's where no window is. The surface that took
+        it, True where the window manager's menu opened, or None."""
         self.sync_windows()
+        if self.full_cover() < 0:
+            for key, rect, _label in self.chip_rects():
+                if _in(px, py, rect):
+                    return self.window_menu(self.windows[key], (px, py)) or None
         key = self._win_at(px, py)
         if key is None:
             b = self._backdrop_layer
@@ -106,6 +112,9 @@ class WindowRoute:
         if key != self.focus_key:
             self.move_focus(key)
             self.ws.mark_dirty()
+        strip = self._row_h() if win.saved is not None else 1 + win.title_h
+        if py < win.y + strip and self._frame_buttons(win):
+            return self.window_menu(win, (px, py)) or None
         content = self.content_for(win.kind)
         if content is None:
             return None

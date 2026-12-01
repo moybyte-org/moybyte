@@ -137,6 +137,7 @@
       {"api": "enter"},
       {"api": "tap_armed", "ret": "bool"},
       {"api": "focus_at", "ret": "bool"},
+      {"api": "press_end"},
       {"api": "at"},
       {"api": "dup"},
       {"api": "lost"}

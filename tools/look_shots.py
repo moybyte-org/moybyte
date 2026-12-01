@@ -2217,7 +2217,8 @@ def _make(g, ws):
     _first_card(ws)
 
 
-# How long the kit's finger stays down: past the launcher's LONG_PRESS_MS.
+# How long the kit's finger stays down: past the console's LONG_PRESS_MS
+# (runtime/shell/input_policy.py).
 PRESS_MS = 650
 
 

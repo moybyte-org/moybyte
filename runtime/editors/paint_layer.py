@@ -472,15 +472,29 @@ class PaintLayer(Layer):
         self._sync()
         pg = self._page()
         pg.point(px, py, click)
+        self._land(pg)
+        return True
+
+    def context(self, x, y):
+        """A secondary press: the canvas's under it ("menu": the grid's
+        picks the colour there), else the page's stop (`Layer.context`)."""
+        self._sync()
+        pg = self._page()
+        if not pg.context(x, y):
+            return Layer.context(self, x, y)
+        self._land(pg)
+        return True
+
+    @staticmethod
+    def _land(pg):
+        """What a canvas's press does (a sprite the sheet picked) lands
+        with the input, where a desk's frame sees what it changed."""
         q = pg.q
         if q:
-            # what a canvas's press does (a sprite the sheet picked) lands
-            # with the input, where a desk's frame sees what it changed
             pg.q = []
             pg._bind()
             for act, args, src in q:
                 pg.run_action(act, args, src)
-        return True
 
     # -- the page's handlers -------------------------------------------------
 
@@ -581,11 +595,20 @@ class PaintLayer(Layer):
         """A press on the grid canvas, its drag and its release, in its
         coordinates: a tap draws, a press-drag-release is ONE stroke, shape
         or selection (#30/#90), the same path for a host mouse and a device
-        touch."""
-        if self.ws.paint is None:
+        touch. A right click ("menu") picks the colour under it, as PICO-8's
+        sprite editor's right button does; a finger's long press, which
+        draws, picks nothing."""
+        pe = self.ws.paint
+        if pe is None:
             return
         x -= self.layout.gm
         y -= self.layout.gmv
+        if kind == "menu":
+            cell = None if self.ws.pointer.down else self._paint_grid_cell(x, y)
+            if cell is not None:
+                pe.pick(cell[0], cell[1])
+                self.ws.mark_dirty()
+            return
         if kind == "down":
             if self._grid_press(x, y):
                 self._follow(x, y)
@@ -1151,6 +1174,8 @@ class PaintLayer(Layer):
         if sheet is None:
             return
         tile = sheet.TILE * self._sheet_geom(sheet)[0]
+        if kind == "menu":
+            return
         if kind == "down":
             self._sheet_press = [y, self._sheet_first, False]
             return

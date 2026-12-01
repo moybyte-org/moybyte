@@ -61,6 +61,24 @@ _ICON_SLOTS = {"menu": "code", "projects": "projects", "settings": "settings",
 # `win.header`'s `fill` (style.json's theme.look enum: plain, fill, bar, grad),
 # whose focused header is the `value` colour and its title and icon `value_ink`.
 _HEAD_FILL = 1
+# A window's menu rows (`WindowChrome.window_menu`): its strip buttons' words
+# and icons.
+_WINDOW_ROW = {"min": ("Minimise", "minimize"), "max": ("Full screen", "maximize"),
+               "restore": ("Restore", "minimize"), "close": ("Close", "close")}
+
+
+class _StripVerb:
+    """A window menu's row: strip button `name` of `win`, as its tap runs it."""
+
+    def __init__(self, wm, win, name):
+        self.wm = wm
+        self.win = win
+        self.name = name
+
+    def __call__(self):
+        wm = self.wm
+        if wm.windows.get(self.win.kind) is self.win:
+            wm._strip_do(self.win, self.name, self.win.kind == wm.focus_key)
 
 
 def _title_sep():
@@ -213,6 +231,27 @@ class WindowChrome:
             self.minimize(win, True)
             if focused:
                 self.move_focus(None)
+
+    def window_menu(self, win, at):
+        """`win`'s title-strip buttons as a menu hung at `at` (x, y) on the
+        glass -- a right click or a long press on its strip or its taskbar
+        chip (`context_at`): Minimise, Full screen or Restore, and Close,
+        those its strip carries. False where it carries none."""
+        names = [n for n, _r, _side in self._frame_buttons(win)]
+        rows = []
+        for name in ("min", "max", "close"):
+            if name not in names:
+                continue
+            if name == "close":
+                rows.append(("sep",))
+            word, icon = _WINDOW_ROW[name] if name != "max" or win.saved is None \
+                else _WINDOW_ROW["restore"]
+            rows.append(("item", word.upper(), _StripVerb(self, win, name), icon, word))
+        if not rows:
+            return False
+        title = self._chip_title(win)
+        self.ws.menu_ui.open_at([("header", title.upper(), None, "", title)] + rows, at)
+        return True
 
     def _is_game(self, win):
         """Whether `win` is a game's window: the player's, running a game.
