@@ -1561,13 +1561,12 @@ class BlockEditorUI:
         fs = lay.fs
         return (6 if hat else 8) * fs + _pictures.SIZE * lay.pic + 2 * lay.pic + 2 * fs
 
-    def _plate(self, y, h, lh):
-        """(top, height) of a row's plate in a row at `y`, `h` tall, its
-        label `lh` tall: `BlockLayout.plate`, taller where the text is,
+    def _plate_h(self, h, lh):
+        """The height of a row's plate in a row `h` tall, its label `lh`
+        tall: `BlockLayout.plate`, taller where the text is; the plate is
         centred in the row."""
         fs = self.block_layout.fs
-        ph = min(h - 2 * fs, max(self.block_layout.plate, lh + 4 * fs))
-        return y + (h - ph) // 2, ph
+        return min(h - 2 * fs, max(self.block_layout.plate, lh + 4 * fs))
 
     def draw_row(self, cv, i, x, y, w, h):
         """Outline row `i` in its part: a hat on its category's colour, a
@@ -1586,7 +1585,10 @@ class BlockEditorUI:
         if cursor:
             c = self._cur_at
             if c[0] != x or c[1] != y or c[2] != w or c[3] != h:
-                c[0], c[1], c[2], c[3] = x, y, w, h
+                c[0] = x                        # one by one: four at once build a tuple
+                c[1] = y
+                c[2] = w
+                c[3] = h
                 if self.blk_pick is not None:
                     self._picked = 0            # the picker hangs from where the row is now
                     self.ws.mark_dirty()
@@ -1597,7 +1599,8 @@ class BlockEditorUI:
         if look is None:
             if cursor:
                 aw = _ui_font.print_size("add block", fs)[0] + 40 * fs
-                py, ph = self._plate(y, h, 0)
+                ph = self._plate_h(h, 0)
+                py = y + (h - ph) // 2
                 _ui_draw.button(cv, th, (rx, py, min(rw, aw), ph), "add block",
                                 "tonal", glyph="plus", glyph_draw=self._add_icon)
             else:
@@ -1606,7 +1609,8 @@ class BlockEditorUI:
             return
         label, fill = look[0], look[2]
         tw = min(rw, look[1])
-        py, ph = self._plate(y, h, look[5])
+        ph = self._plate_h(h, look[5])
+        py = y + (h - ph) // 2
         if look[4]:
             cv.rrect(rx, py, tw, ph, 6 * fs, fill)
             ink = look[3]

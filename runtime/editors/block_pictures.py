@@ -19,7 +19,7 @@ _MAX_IMAGES = 256             # (name, ink) blittables kept before the cache sta
 
 _FILE = [None]                # [(names, bytes of the pictures)] once read; () where there is none
 _AT = {}                      # name -> its picture's offset in the bytes
-_IMAGES = {}                  # (name, ink) -> blittable
+_IMAGES = {}                  # picture's offset << 8 | ink -> blittable
 
 
 def _read():
@@ -48,14 +48,14 @@ def names():
 def image(name, ink):
     """Picture `name` as a SIZE x SIZE blittable, its ink pixels colour
     index `ink` and the rest clear; None where there is no such picture."""
-    key = (name, ink)
-    img = _IMAGES.get(key)
-    if img is not None:
-        return img
     got = _read()
     at = _AT.get(name)
     if not got or at is None:
         return None
+    key = at << 8 | ink           # a small int: a row's draw allocates nothing
+    img = _IMAGES.get(key)
+    if img is not None:
+        return img
     body = got[1]
     pix = bytearray(SIZE * SIZE)
     i = 0
