@@ -1054,7 +1054,7 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
 - **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`. **`off=`:** `hide`, `grey`.
-- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`.
+- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`.
 - **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
 - **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
@@ -1111,9 +1111,10 @@ trash, takes="row", row="cur", keys=("t",), ...)` fires on T wherever the
 keys do not type into a field, on the row the cursor holds, and the hints
 band names it. A key is a letter, `"ctrl+LETTER"` or a role, `"role:NAME"`:
 `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
-`complete`, `undo`, `redo`, `play`, `tools`, each the input's own keys for
-it. `home`, `full` and `system` are the shell's (K01), and two actions on
-one key is K02. A canvas that takes keys of its own does so in its `keys=`
+`complete`, `undo`, `redo`, `play`, `tools`, `menu`, each the input's own
+keys for it (`menu`: the menu of the row or card a right click lands on,
+which the host makes current first). `home`, `full` and `system` are the
+shell's (K01), and two actions on one key is K02. A canvas that takes keys of its own does so in its `keys=`
 (§3, Canvases).
 
 **Back is the host's, and steps out of your views first.** Esc, B, the

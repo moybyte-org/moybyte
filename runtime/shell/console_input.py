@@ -18,7 +18,7 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 """
 
 from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
-from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END
+from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
 import ui_draw as _ui_draw
@@ -36,6 +36,7 @@ class InputRouter:
     _start_down = 0               # when the console's key went down; 0: not armed
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
     _press_ev = 0                 # this frame's key event where it is new, else 0
+    _sec = 0                      # the secondary button held last frame
 
     def handle_input(self):
         """The frame's keys, routed (`_route_keys`), between two looks at the
@@ -229,6 +230,10 @@ class InputRouter:
         keyboard's mode for what a tap moved (a field tapped, a surface
         left), so it holds from the next key on."""
         ws = self.ws
+        sec = getattr(ws.input, "pointer_buttons", 0) & _PB_SECONDARY
+        if sec and not self._sec and ws.pointer is not None:
+            ws.input_policy.context(ws.pointer.x, ws.pointer.y)
+        self._sec = sec
         self._route_taps()
         ws.input_policy.sync()
 

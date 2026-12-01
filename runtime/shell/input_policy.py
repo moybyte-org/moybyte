@@ -22,6 +22,8 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
 - TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
   a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
   else the Editor's, wherever no text is typed.
+- CONTEXT (`context`): a secondary press (a mouse's right button) asks the
+  surface under it for the menu of what is there (`Layer.context`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
@@ -266,6 +268,34 @@ class InputPolicy:
         s = self.holder()
         if s is None or not s.paste(text):
             return False
+        ws.mark_dirty()
+        return True
+
+    # -- context -------------------------------------------------------------------
+
+    def context(self, px, py):
+        """A secondary press at (px, py) on the glass -- a mouse's right
+        button, the simulator's, the browser page's, a BLE mouse's: the
+        menu of what is under it, the one a long press, M or a gamepad's X
+        opens (`Layer.context`). On the desk the window under it takes
+        focus first and is asked in its own coordinates (`context_at`),
+        else the surface holding the keys. Its `context_menu` (the menu of what
+        it focused) runs at the frame's tail, once the frame made the row
+        under the press current. Nothing while a menu or a popover is over
+        the surfaces. True where a surface took it."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
+                or ws.wm.popover_takes_keys():
+            return False
+        at = getattr(ws.wm, "context_at", None)
+        if ws.windowed_chrome and at is not None:
+            s = at(px, py)
+        else:
+            s = self.holder()
+            s = s if s is not None and s.context(px, py) else None
+        if s is None:
+            return False
+        ws.defer(s.context_menu, toast=False)
         ws.mark_dirty()
         return True
 

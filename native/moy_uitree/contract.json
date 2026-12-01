@@ -2423,6 +2423,10 @@
    "owner": "app",
    "level": 2
   },
+  "menu": {
+   "owner": "app",
+   "level": 2
+  },
   "home": {
    "owner": "shell",
    "level": "shell"

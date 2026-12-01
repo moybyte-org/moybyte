@@ -92,6 +92,32 @@ class WindowRoute:
                 return k
         return None
 
+    def context_at(self, px, py):
+        """A secondary press at (px, py) (`InputPolicy.context`): the window
+        under it takes focus, and the menu of what is under it opens in its
+        content (`Layer.context`, in the window's coordinates); the desk's
+        where no window is. The surface that took it, or None."""
+        self.sync_windows()
+        key = self._win_at(px, py)
+        if key is None:
+            b = self._backdrop_layer
+            return b if b.context(px, py) else None
+        win = self.windows[key]
+        if key != self.focus_key:
+            self.move_focus(key)
+            self.ws.mark_dirty()
+        content = self.content_for(win.kind)
+        if content is None:
+            return None
+        if win.kind == "desktop":
+            return content if content.context(px, py) else None    # the Player maps the glass
+        cx, cy, _cw, _ch = win.content_rect()
+        self.install_window(win.ctx, win, draws=False)
+        try:
+            return content if content.context(px - cx, py - cy) else None
+        finally:
+            self.install_window(self.root_ctx)
+
     def _route_pointer(self, px, py, click):
         ws = self.ws
         self.sync_windows()

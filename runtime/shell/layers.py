@@ -60,7 +60,9 @@ class Layer:
     dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
     page step, after the toolkit's), `paste` (a paste from outside the
     console taken whole), `close` (leaving it, by any route),
-    `page_title`, `ball_steps` and `step_tab` (Q and E: its tabs). `OWN_QE`:
+    `page_title`, `ball_steps`, `step_tab` (Q and E: its tabs) and `context`
+    and `context_menu` (a right click's menu of what is under it).
+    `OWN_QE`:
     Q and E are keys of its own (the sprite tab's sprites), so they step no
     Editor tab there. `B_BACK`: its B is the host's back, as
     every app's is; a surface whose B is a button of its own leaves it
@@ -168,6 +170,23 @@ class Layer:
     def step_tab(self, d):
         """The next (`d` 1) or the previous (-1) of its own tabs, for Q and
         E (`InputPolicy.tab_step`): True where it has tabs of its own."""
+        return False
+
+    def context(self, x, y):
+        """A secondary press at (x, y), in the coordinates its pointer
+        takes (a mouse's right button, `InputPolicy.context`): the menu of
+        what is there. By default its page's stop there takes focus (a
+        list's row or a grid's card under it current), activating nothing,
+        and the host opens its `context_menu` at the frame's tail, once the frame
+        made that row current. True where it took the press."""
+        h = self.page_host()
+        if h is None or not _ui_draw.focus_at(h.ctx, x, y):
+            return False
+        h.owed = True
+        return True
+
+    def context_menu(self):
+        """The menu of what has focus: True where one opened."""
         return False
 
     def moved(self):
@@ -292,6 +311,11 @@ class _PlayerLayer(Layer):
 
     def handle_pointer(self, px, py, click):
         return self.ws.run.player.handle_pointer(px, py, click)
+
+    def context(self, x, y):
+        """A running app's page: in its own coordinates (`AppFace.context`)."""
+        gx, gy = self.ws.game_xy(x, y)
+        return self.ws.run.player.face.context(gx, gy)
 
 
 class _BlocksLayer(Layer):

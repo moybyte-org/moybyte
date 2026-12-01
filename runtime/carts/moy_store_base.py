@@ -256,7 +256,7 @@ API_LEVEL = 1
 # The API is frozen from the first public release; until then the level stays
 # and the fingerprint is re-pinned freely.
 API_FROZEN = False
-# API fingerprint: level 1 sha256 6b1b025344c9a1ed88947fd84ffc93395cc5db047e0c3a3891c95f6d4adf3b76
+# API fingerprint: level 1 sha256 190f53ee6927c53cee370ca0d22792745b8d8e78af3171ed60985439851507d1
 API_LOWEST = 1
 
 

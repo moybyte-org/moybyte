@@ -265,6 +265,9 @@ def run_live(driver, dt, scale):
             elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and ev.button == 2:
                 driver.middle(ev.pos[0] // scale, ev.pos[1] // scale,
                               ev.type == pygame.MOUSEBUTTONDOWN)
+            elif ev.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and ev.button == 3:
+                driver.secondary(ev.pos[0] // scale, ev.pos[1] // scale,
+                                 ev.type == pygame.MOUSEBUTTONDOWN)
             elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                 mouse_down = True
                 driver.set_mods(mods_now())   # Shift+click extends a selection

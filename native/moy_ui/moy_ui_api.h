@@ -670,6 +670,11 @@ typedef struct {
     int16_t step_x, step_y;         // the steps a key the focused stop keeps makes, signed
     int8_t carry_x, carry_y;        // a roll's steps past last frame's stops, walked next frame
     int8_t walk;                    // Home's -1 or End's 1 still walking a page of stops, next frame
+    // A secondary press's point (moy_ui_api_focus_at): pick for the next
+    // begin, pk for the frame it begins, where a list's row or a grid's card
+    // under it becomes its current one, activating nothing.
+    uint8_t pick, pk;
+    int16_t pick_x, pick_y, pk_x, pk_y;
     uint8_t keys, reveal, cls, fs;
     uint8_t win;                    // the page lies in a window's body (1), on a panel (2)
     uint8_t elsewhere;              // the keys are another surface's: no focus
@@ -1882,6 +1887,10 @@ void moy_ui_api_enter(moy_ui_ctx_t *c, int dir);
 // Whether the pointer is down on a stop its release may activate: a press
 // that has not become a page's drag (nor caught a fling, which taps nothing).
 int moy_ui_api_tap_armed(const moy_ui_ctx_t *c);
+// Focus on the stop at (x, y) of those the last frame drew, activating
+// nothing: a secondary press (a mouse's right button) on what its menu is
+// for. Whether one was there.
+int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y);
 void moy_ui_api_at(moy_ui_ctx_t *c, int x, int y, int w, int h);
 // While `on`, what a ui.at rect places draws clipped to the view the rows stack in now, as a
 // stacked row's does: a flowing row's cells scroll with its page and end at its view. Answers

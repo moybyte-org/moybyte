@@ -2148,6 +2148,13 @@ def focus_on(ctx, id):
     _C.api_focus(ctx, id)
 
 
+def focus_at(ctx, x, y):
+    """Context `ctx`'s focus on the stop at (x, y) of those its last frame
+    drew, activating nothing (a secondary press: its menu is asked next).
+    Whether a stop was there."""
+    return bool(_C.api_focus_at(ctx, x, y))
+
+
 # The board's tap floor (#203): its chrome stands over its font scale on the
 # handheld's metrics, so a bar icon is chrome.MIN_TAP_MM across on its glass
 # (the Guition S3). Every frame begins with it (moy_ui.h's MOY_UI_TAP; an app

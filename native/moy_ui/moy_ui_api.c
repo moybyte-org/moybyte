@@ -1361,6 +1361,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     if (c->enter && !c->elsewhere) {
         enter_land(c);
     }
+    c->pk = c->pick;                    // a secondary press's row or card, this frame's
+    c->pk_x = c->pick_x;
+    c->pk_y = c->pick_y;
+    c->pick = 0;
     c->enter = 0;
     c->kv = c->kv_next & 0x7f;          // the key view PgUp and PgDn page this frame
     c->kv_next = c->kv_n = 0;
@@ -4534,6 +4538,11 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
             }
         }
         cur = row;
+    } else if (focused && c->pk && count && mua_inside(b, c->pk_x, c->pk_y)) {
+        int r = (c->pk_y - b.y + offset) / (rh > 0 ? rh : 1);
+        if (r >= 0 && r < count) {
+            row = r;                    // a secondary press's row: current, not activated
+        }
     }
     if (placed) {
         if (row * rh < offset) {
@@ -5378,6 +5387,21 @@ void moy_ui_api_enter(moy_ui_ctx_t *c, int dir) {
 
 int moy_ui_api_edge(const moy_ui_ctx_t *c) {
     return c->edge;
+}
+
+int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y) {
+    int h = stop_at(c->prev, c->n_prev, x, y);
+    if (h < 0) {
+        return 0;
+    }
+    c->focus = c->prev[h].id;
+    c->focus_box = c->prev[h].b;
+    c->focus_name[0] = 0;
+    c->reveal = 1;
+    c->pick = 1;
+    c->pick_x = (int16_t)x;
+    c->pick_y = (int16_t)y;
+    return 1;
 }
 
 int moy_ui_api_tap_armed(const moy_ui_ctx_t *c) {

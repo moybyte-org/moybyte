@@ -509,10 +509,15 @@ var q=[];function send(e){q.push(e);}
 function xy(cX,cY){var r=cv.getBoundingClientRect();var x=Math.floor((cX-r.left)/r.width*W),
 y=Math.floor((cY-r.top)/r.height*H);return{x:Math.max(0,Math.min(W-1,x)),y:Math.max(0,Math.min(H-1,y))};}
 var drag=false,mid=false;
-// The middle button is its own (mdown/mup; moving it is a hover), the
-// others the finger, with the modifiers held as it went down (Shift+click).
+// The middle button is its own (mdown/mup; moving it is a hover), and so is
+// the right (rdown/rup: the menu of what is under it, never the finger);
+// the primary is the finger, with the modifiers held as it went down
+// (Shift+click). A second finger is no second press.
+var rgt=false;
 cv.addEventListener("pointerdown",function(e){cv.focus();var p=xy(e.clientX,e.clientY);
 if(e.button===1){mid=true;cv.setPointerCapture(e.pointerId);send({type:"mdown",x:p.x,y:p.y});e.preventDefault();return;}
+if(e.button===2){rgt=true;send({type:"rdown",x:p.x,y:p.y});e.preventDefault();return;}
+if(e.button>2||(!e.isPrimary&&e.pointerType==="touch")){e.preventDefault();return;}
 cv.setPointerCapture(e.pointerId);drag=true;
 send({type:"down",x:p.x,y:p.y,mods:kmods(e)});e.preventDefault();});
 // The wheel, in notches (a line-mode notch is three lines, a pixel-mode one
@@ -523,7 +528,7 @@ cv.addEventListener("wheel",function(e){var u=e.deltaMode===1?3:(e.deltaMode===2
 wA[0]+=e.deltaX/u;wA[1]+=e.deltaY/u;var dx=Math.trunc(wA[0]),dy=Math.trunc(wA[1]);
 wA[0]-=dx;wA[1]-=dy;if(dx||dy)send({type:"wheel",dx:dx,dy:dy,mods:kmods(e)});
 e.preventDefault();},{passive:false});
-cv.addEventListener("pointermove",function(e){var p=xy(e.clientX,e.clientY);
+cv.addEventListener("pointermove",function(e){if(!e.isPrimary&&e.pointerType==="touch")return;var p=xy(e.clientX,e.clientY);
 if(!drag){
 // HOVER (2026-07-31): report the idle pointer too, or the shell's hover
 // feedback (desk icons, cards) never sees the mouse -- it looked dead on the
@@ -538,6 +543,9 @@ send({type:"move",x:p.x,y:p.y});e.preventDefault();});
 cv.addEventListener("mousedown",function(e){if(e.button===1)e.preventDefault();});
 function up(e){if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
 send({type:"mup",x:p.x,y:p.y});e.preventDefault();return;}
+if(rgt&&e&&(e.button===2||e.type==="pointercancel")){rgt=false;var q2=xy(e.clientX,e.clientY);
+send({type:"rup",x:q2.x,y:q2.y});e.preventDefault();return;}
+if(e&&!e.isPrimary&&e.pointerType==="touch")return;
 if(!drag)return;drag=false;send({type:"up"});if(e)e.preventDefault();}
 cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
 var jE=document.getElementById("joy"),tE=document.getElementById("th"),jA=false,jP=null,

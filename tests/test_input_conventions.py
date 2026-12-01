@@ -216,3 +216,85 @@ def test_q_and_e_step_junior_s_rail(tmp_path):
     kb.tap(ord("q"))
     kb.tap(ord("q"))
     assert j.tab == "music", "Q steps back round the rail"
+
+
+# -- the right button: the menu of what is under it -------------------------------------
+
+MICE = ("host", "browser")
+
+
+def _right_click(drv, x, y, mouse):
+    """The right button down and up at (x, y), on the simulator's path or
+    the browser page's (its rdown/rup through web_input)."""
+    from runtime import web_input
+    for down in (True, False):
+        if mouse == "host":
+            drv.secondary(x, y, down)
+        else:
+            web_input.apply_events([{"type": "rdown" if down else "rup", "x": x, "y": y}],
+                                   drv.input, drv.pointer, on_secondary=drv.secondary)
+        drv.frame(1 / 30)
+
+
+@pytest.mark.parametrize("mouse", MICE)
+def test_a_right_click_on_a_home_card_opens_its_verbs_and_launches_nothing(tmp_path, mouse):
+    from test_home_card_verbs import _card_centre, _select, _ws as _home_ws
+    from ws_helpers import make_drv
+    ws = _home_ws(tmp_path)
+    drv = make_drv(ws)
+    drv.frame(1 / 30)
+    _select(ws, "make", "own")
+    drv.frame(1 / 30)
+    x, y = _card_centre(ws)
+    _right_click(drv, x, y, mouse)
+    assert ws.screen == "launcher", "a right click is never the finger"
+    assert ws.sysmenu.open and ws.sysmenu.widget == "card"
+
+
+@pytest.mark.parametrize("mouse", MICE)
+def test_a_right_click_on_a_my_art_card_makes_it_current_and_opens_its_menu(tmp_path, mouse):
+    from runtime import host_app, moy_carts
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    for name in ("comet", "rocket"):
+        moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    for _ in range(5):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    x, y, w, h = app.page_host().box("comet/open")
+    app.focus_card("rocket")
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert app.cur == "rocket"
+    _right_click(drv, x + w // 2, y + h // 2, mouse)
+    drv.frame(1 / 30)
+    assert app.cur == "comet" and app.menu, "the card under the click, its menu"
+    assert ws.wm.top_kind() == "myart", "nothing opened in Paint"
+
+
+def test_a_right_click_in_a_desk_window_focuses_it_and_opens_the_cards_menu(tmp_path):
+    from runtime import host_app, moy_carts
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    for name in ("comet", "rocket"):
+        moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    for _ in range(5):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    win = ws.wm.windows["myart"]
+    cx, cy, _w, _h = win.content_rect()
+    x, y, w, h = app.page_host().box("rocket/open")
+    assert app.cur == "comet"
+    _right_click(drv, cx + x + w // 2, cy + y + h // 2, "host")
+    drv.frame(1 / 30)
+    assert app.cur == "rocket" and app.menu
+
