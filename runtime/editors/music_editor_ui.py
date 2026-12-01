@@ -34,7 +34,7 @@ import editor_music      # declared at import, never inside another page's handl
 import editor_sound
 import music_view
 from music_view import (MusicView, sound_word, page_key, FLASH_MS, FX_WORDS, WAVE_WORDS, CHORDS,
-                        chord_word, sound_wave)
+                        chord_word, sound_wave, tempo_word)
 import clip_record
 import audio_session
 from ticks import _ticks_ms, _ticks_add, _ticks_diff
@@ -379,7 +379,7 @@ class _Music(_ClipHost):
             words = {"copy": "Copy %d slots" % m if m > 1 else "Copy",
                      "paste": "Paste", "copies": "Make %d copies" % m if m > 1 else "Make a copy",
                      "delete": "Delete %d slots" % m if m > 1 else "Delete",
-                     "row": "Add a row", "tempo": "Tempo %d" % int(t.speed),
+                     "row": "Add a row", "tempo": "Tempo " + tempo_word(t.speed),
                      "rate": "Rate %d" % int(s.speed) if s is not None else "Rate",
                      "rename": "Rename"}
             icons = {"copy": "copy", "paste": "paste", "copies": "dup", "delete": "trash",
@@ -1450,7 +1450,7 @@ class SoundPane(_Music):
             word = sound_word(me, me.sfx_idx)
             return "%s plays in no slot" % word if not n else "%s plays in %d slots" % (word, n)
         n = me.slot_count()
-        return "Tempo %d rows a second  ·  %d row%s" % (int(me.cur_track().speed), n,
+        return "Tempo %s rows a second  ·  %d row%s" % (tempo_word(me.cur_track().speed), n,
                                                        "" if n == 1 else "s")
 
     # -- the page ------------------------------------------------------------------------
@@ -1630,7 +1630,7 @@ class SoundPane(_Music):
             return (False, False, "", False, False, False)
         mu = self.mu
         return (True, mu.music_preview is not None and mu.music_preview[0] == "song",
-                "%d" % int(me.cur_track().speed), False, not desk.shows("sounds"), False)
+                tempo_word(me.cur_track().speed), False, not desk.shows("sounds"), False)
 
     def head_act(self, desk, op):
         """A Song pane header tool: play, faster, slower or the sounds menu."""
@@ -1640,7 +1640,7 @@ class SoundPane(_Music):
         if op == "play":
             self.play_song()
         elif op in ("faster", "slower"):
-            me.set_tempo(me.cur_track().speed + (1 if op == "faster" else -1))
+            me.nudge_tempo(1 if op == "faster" else -1)
         elif op == "menu":
             self.open_menu()
         self.ws.mark_dirty()
@@ -1728,7 +1728,7 @@ class SoundPane(_Music):
         elif code == 0x7F and not notes:
             me.delete_slots()
         elif ch == "t" and not notes:
-            me.set_tempo(me.cur_track().speed + (-1 if shift else 1))
+            me.nudge_tempo(-1 if shift else 1)
         elif self._empty(me):
             return False
         elif ch in (",", "."):

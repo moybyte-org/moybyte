@@ -460,8 +460,10 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   into. The chords carry dampen (the sound's `filters`).
 - **The drums are a second channel**: noise, a boom a low pitch at volume
   2 with the drop effect, a tap a high note at volume 1 fading.
-- **The song** is one track of one row, `[chords, drums]`, looping. It
-  takes two of the four channels, so a game's `sfx()` round-robins the
+- **The song** is one track of one row, `[chords, drums]`, looping, at
+  the Tempo of a 32-step row (0.1875 rows a second, which the full Music
+  editor words as 0.19, its faster and slower stepping to a whole number
+  past it). It takes two of the four channels, so a game's `sfx()` round-robins the
   other two: a game sound never cuts the drums, and two game sounds at once
   both play.
 - **An instrument tile** sets the chords' wave: piano is organ (5), game is

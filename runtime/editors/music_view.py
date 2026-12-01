@@ -2,6 +2,7 @@
 #   wave_glyph        a wave's picture
 #   fx_glyph          an effect's mark
 #   contour           a sound's steps as a line
+#   tempo_word        a song's Tempo as the page words it
 #   chord_word        a chord step's name from its two intervals
 #   sound_word        a sound's name with its uses
 #   MusicView         the pictures and what a press on each hits
@@ -92,23 +93,39 @@ def fx_glyph(cv, fx, x, y, w, h, ink, u=1):
 
 def contour(cv, x, y, w, h, steps, ink, u=1, n=None):
     """A sound's notes as a slot's picture: each note a short bar at its
-    height across the rect (its first `n` steps), a rest a gap."""
+    height across the rect (its first `n` steps), a chord step's voices
+    bars over it, a rest a gap."""
     lo, hi = 999, -1
     n = len(steps) if n is None else min(n, len(steps))
     for k in range(n):
-        p = steps[k][0]
-        if p >= 0 and steps[k][2]:
+        s = steps[k]
+        p = s[0]
+        if p >= 0 and s[2]:
             lo = p if p < lo else lo
-            hi = p if p > hi else hi
+            top = p + max(s[4:6]) if len(s) > 4 else p
+            hi = top if top > hi else hi
     if hi < 0 or w <= 0:
         return
     span = max(1, hi - lo)
     bw = max(u, w // max(1, n) - u)
     for k in range(n):
-        p = steps[k][0]
-        if p < 0 or not steps[k][2]:
+        s = steps[k]
+        p = s[0]
+        if p < 0 or not s[2]:
             continue
-        cv.rect(x + k * w // n, y + h - 2 * u - (p - lo) * (h - 2 * u) // span, bw, 2 * u, ink)
+        bx = x + k * w // n
+        cv.rect(bx, y + h - 2 * u - (p - lo) * (h - 2 * u) // span, bw, 2 * u, ink)
+        for i in s[4:6]:
+            if i:
+                cv.rect(bx, y + h - 2 * u - (p + i - lo) * (h - 2 * u) // span, bw, 2 * u, ink)
+
+
+def tempo_word(speed):
+    """A song's Tempo, its rows a second: a whole number, else to two places
+    (a song Editor Junior made plays a row in more than a second)."""
+    if speed == int(speed):
+        return "%d" % speed
+    return ("%.2f" % speed).rstrip("0")
 
 
 def chord_word(lo, hi):
