@@ -753,10 +753,11 @@ helpers emitted only where used:
 - **wait and again:** a timeline whose place is kept on the thing (or in a
   variable on the level's page).
 
-**Junior's wait is not the Blocks tab's.** Its "wait" emits a helper that does
-nothing, because a frame cannot block, and its "forever" runs its body many
-times inside one frame. A child's "wait" has to mean time passing, so Junior's
-is its own block.
+**Junior's wait is not the Blocks tab's.** The Blocks tab's "wait" makes its
+whole script a thread that waits while the frames pass, and its "forever"
+runs its body once a frame (`runtime/editors/blocks.py`'s `_TIMED`). A
+child's "wait" pauses one strip of a thing's page and "again" starts the
+strip over, each thing in its own place, so Junior's is its own block.
 
 The starter's procs are what its action tiles call, as walk and jump are
 today (`_PROC_ACTIONS`):

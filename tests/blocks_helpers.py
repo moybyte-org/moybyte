@@ -30,6 +30,8 @@ class _FakeAPI(dict):
         self["touch"] = lambda: self._touch
         self["rnd"] = lambda n=1.0: 0.0       # deterministic for tests
         self["flr"] = lambda x: int(x // 1)
+        self["time"] = lambda: self._now     # run_cart moves it a frame at a time
+        self._now = 0.0
         self._btn = {}
         self._btnp = {}
         self._touch = None
@@ -50,6 +52,7 @@ def run_cart(src, frames=1, fake=None):
     if fake.get("_init"):
         fake["_init"]()
     for _ in range(frames):
+        fake._now += 1 / 30
         if fake.get("_update"):
             fake["_update"](1 / 30)
         if fake.get("_draw"):

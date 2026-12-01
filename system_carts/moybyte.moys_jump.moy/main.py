@@ -38,12 +38,12 @@ def _bounce(a):
     if a is None:
         return
     _d = a.flags.get('dir', 90)
-    if a.x <= 0 or a.x >= 312:
+    if a.x <= 0 or a.x >= W - 8:
         _d = (360 - _d) % 360
-        a.x = 1 if a.x <= 0 else 311
-    if a.y <= 0 or a.y >= 232:
+        a.x = 1 if a.x <= 0 else W - 9
+    if a.y <= 0 or a.y >= H - 8:
         _d = (180 - _d) % 360
-        a.y = 1 if a.y <= 0 else 231
+        a.y = 1 if a.y <= 0 else H - 9
     a.flags['dir'] = _d
 
 def _setrot(a, s):
