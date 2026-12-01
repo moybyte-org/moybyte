@@ -2552,35 +2552,25 @@ def _keys(*keys, wait=700):
     return out
 
 
-# The largest block the Python heap gives (#319): a bytearray's size,
-# halved until one is taken.
-PY_RUN = """
-def _py_run():
-    import gc
-    gc.collect()
-    lo, hi = 0, gc.mem_free()
-    while lo < hi:
-        m = (lo + hi + 1) // 2
-        try:
-            b = bytearray(m)
-            del b
-            lo = m
-        except MemoryError:
-            hi = m - 1
-    return lo
-"""
+# What `_carts_heap` runs at the REPL (GitHub issue 319): a collect, the
+# Python heap's own account, whose largest free run (`max free sz`, in
+# blocks) the C counts from the allocation table, and the C side's heap by
+# region. A probe that finds the run by allocating it can pin it: its word
+# stays on the C stack the loop `quiet` resumes on, and the next read finds
+# the heap full.
+CARTS_HEAP = ("import gc, micropython, esp32\ngc.collect()\nmicropython.mem_info()\n"
+              "print('IDF', esp32.idf_heap_info(%d))" % Z.INTERNAL_HEAP)
 
 
 def _carts_heap(r, folder=None):
     """(internal free, internal largest, internal low-water since the boot,
     Python heap free, its largest run) bytes after a collect, and whether
     `folder` is in the store, over the raw REPL `r`."""
-    r.run("import gc\ngc.collect()")
-    regions = [h for h in r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP) if h]
+    said = r.run(CARTS_HEAP)
+    regions = [h for h in ast.literal_eval(re.search(r"^IDF (.*)$", said, re.M).group(1)) if h]
     free, big = Z.internal_heap(regions)
-    py = r.eval("__import__('gc').mem_free()")
-    r.run(PY_RUN)
-    run = r.eval("_py_run()")
+    py = int(re.search(r"GC: total: \d+, used: \d+, free: (\d+)", said).group(1))
+    run = int(re.search(r"max free sz: (\d+)", said).group(1)) * 16
     there = folder is None or folder in r.eval("__import__('os').listdir(%r)" % CARTS)
     return free, big, sum(h[3] for h in regions), py, run, there
 
