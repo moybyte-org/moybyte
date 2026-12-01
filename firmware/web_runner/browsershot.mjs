@@ -17,6 +17,8 @@
 //   {"drag":[x0,y0,x1,y1,steps]} {"key":"a"} {"key":"z","mods":["ctrl"]}
 //   {"key":"v","mods":["ctrl"],"commands":["paste"]} (the browser's paste)
 //   {"key":"Meta"} (a modifier alone) {"click":[x,y],"mods":["shift"]}
+//   {"tap":[x,y]} a finger's tap (touch events: a touch device's pointer),
+//                  held `hold` ms (80)
 //   {"dblclick":[x,y]} (two clicks back to back, the second with Chrome's
 //                       clickCount 2, as a person's double click arrives)
 //   {"wheel":[x,y,dx,dy]} {"middle":[x0,y0,x1,y1,steps]} {"js":"..."} {"note":"..."}
@@ -405,6 +407,14 @@ async function runSteps(steps, env = {}) {
                                                             clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 });
                 }
                 await sleep(step.settle ?? 200);
+            }
+            if (step.tap) {
+                const p = await toPage(step.tap[0], step.tap[1]);
+                await cdp("Input.dispatchTouchEvent", { type: "touchStart",
+                                                        touchPoints: [{ x: p.x, y: p.y }] });
+                await sleep(step.hold ?? 80);
+                await cdp("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                await sleep(step.settle ?? 400);
             }
             if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
             if (step.click) {
