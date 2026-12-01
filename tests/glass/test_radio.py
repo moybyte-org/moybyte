@@ -26,8 +26,10 @@ def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
     assert st == 0 and "carts" in out[-1], out
     st, out = _sh(board, "pkg list", timeout=60)
     assert st == 0 and any(l.split()[0] == ident for l in out), out
+    n0 = len(board.lines)
     st, out = _sh(board, "pkg install -y %s" % ident, timeout=600)
-    assert st == 0 and ("%s " % ident) in out[-1] and "installed" in out[-1], out
+    why = [l for l in board.lines[n0:] if l.startswith("Moybyte carts")]
+    assert st == 0 and ("%s " % ident) in out[-1] and "installed" in out[-1], (out, why)
     print("pkg install:", out[-1])
     folders = board.pyval("[str(c.get('path', '')).rsplit('/', 1)[-1] for c in ws.carts.all]",
                           strict=True)
