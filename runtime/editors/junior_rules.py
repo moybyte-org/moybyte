@@ -452,23 +452,25 @@ def _clone(t):
 
 
 def peek(prog, key, i):
-    """The cart's code as lines and strip `i` of page `key` in it, as
-    the range [lo, hi) of lines it compiles to: the lines that differ
-    from the code with that strip gone. (lines, 0, 0) where none do."""
+    """The cart's code as lines and strip `i` of page `key` in it, as the
+    range [lo, hi) of lines it compiles to: the code compiled again with the
+    strip's statement written twice (a "level starts" strip's actions) is
+    longer by exactly its lines, and they end where the two first differ.
+    ([], 0, 0) where the program does not compile."""
     try:
         lines = B.compile_blocks(prog).rstrip("\n").split("\n")
-        less = _clone(prog)
-        remove_rule(less, key, i)
-        other = B.compile_blocks(less).rstrip("\n").split("\n")
+        more = _clone(prog)
+        s = strips(more, key)[i]
+        if s.kind == START:
+            s.acts.extend(_clone(s.acts))
+        else:
+            at = [j for j, b in enumerate(s.where) if b is s.stmt][0]
+            s.where.insert(at, _clone(s.stmt))
+        other = B.compile_blocks(more).rstrip("\n").split("\n")
     except (B.BlockError, IndexError):
         return ([], 0, 0)
-    lo = 0
-    n = min(len(lines), len(other))
-    while lo < n and lines[lo] == other[lo]:
-        lo += 1
-    hi = len(lines)
-    k = len(other)
-    while hi > lo and k > lo and lines[hi - 1] == other[k - 1]:
-        hi -= 1
-        k -= 1
-    return (lines, lo, hi)
+    n = len(other) - len(lines)
+    end = 0
+    while end < len(lines) and lines[end] == other[end]:
+        end += 1
+    return (lines, max(0, end - n), end)
