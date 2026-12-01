@@ -45,7 +45,7 @@ a cart without one shows its icon instead, and a file outside the profile is
 ignored, never refused.
 
 A manifest's `format` says the console a cart needs (SPEC.md §13): `"moy-"` and a
-level. This console runs level 1 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
+level. This console runs level 2 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
 cart above it, in any language, is refused before any of its code runs, on the
 "Needs a newer console." notice a compiled cart missing an import gets. A `format`
 that names no level, such as the `"moybyte-cart-v1"` a cart made here carries, is a
@@ -142,8 +142,9 @@ logic at a flat 3–4ms where the Python twin spikes to 19–24ms).
 
 The few Lua-specific notes:
 
-- `touch()` returns **multiple values**, not a tuple:
-  `local tx, ty, tapped, held = touch()` (all `nil` when no pointer).
+- `touch(i)` returns **multiple values**, not a tuple:
+  `local tx, ty, tapped, held = touch()` (all `nil` when no pointer, or
+  nothing in slot `i`).
 - `print(...)` is the **draw-text verb** (as in this doc), not Lua's console print.
 - Layer methods are **colon calls**: `lay = make_layer(w, h)`, then `lay:cls(0)`,
   `lay:map(...)`, `lay:rect(...)`; stamp with `draw_layer(lay, cam_x, cam_y)`.
@@ -589,8 +590,7 @@ The console's key still works there.
 | `players()` | how many players are connected right now (**1** = just this console). Offer a 2-player mode when it's `>= 2` |
 | `key(code=None)` | with a code (`key(ord("a"))`): is that ASCII key down this frame. No arg: the last key code (`0` if none). *One key at a time* (T-Deck reports 1 byte/frame) |
 | `keyp(code=None)` | same, but only the press edge this frame |
-| `touch()` | `(x, y, tapped, held)` in canvas space, or `None` if no pointer. `tapped` = press edge (one hit per tap); `held` = the finger/button is still down this frame, position following the drag (drawing, sliders). **A touch panel's pointer behaves like a mouse:** hold and drag, and on release it stays where you left it for ~1.5s before `touch()` reads `None` — a pointer that vanished on the release frame is not a mouse, and a cart's cursor or drag handle is written against one. A hovering source (desktop, browser) never expires |
-| `mouse()` | TIC-80 7-tuple `(x, y, left, middle, right, scrollx, scrolly)`; a tap = left. middle/right/scroll are always 0 on hardware. A compiled cart imports it from `moybyte.mouse` ([A compiled cart's Moybyte verbs](#a-compiled-carts-moybyte-verbs)) |
+| `touch(i=0)` | `touch()` is `touch(0)`, the pointer: `(x, y, tapped, held)` in canvas space, or `None` if no pointer. `tapped` = press edge (one hit per tap); `held` = the finger/button is still down this frame, position following the drag (drawing, sliders). **A touch panel's pointer behaves like a mouse:** hold and drag, and on release it stays where you left it for ~1.5s before `touch()` reads `None` — a pointer that vanished on the release frame is not a mouse, and a cart's cursor or drag handle is written against one. A hovering source (desktop, browser) never expires. `touch(1)` .. `touch(4)` are the other fingers on a touch screen, each in its slot from press to lift (SPEC.md §7.3): no linger, the place clamped to the canvas, `None` where nothing holds the slot and on a one-pointer console (a mouse) |
 | `textmode(on=True)` | opt a running cart into clean text-keyboard input (for typing a name/password) so `key()/keyp()` return typeable ASCII; `textmode(False)` restores game mode (held WASD/arrows drive `btn()`). Auto-resets to game mode on exit |
 | `view(w, h)` | declare the cart's LOGICAL viewport: the console composites the centered `w`x`h` region of the 320x240 canvas at the biggest integer scale that fits the screen (a 128x128 PICO-8 port fills the P4 glass at 4x instead of the full canvas's 2x); touch coords stay in full canvas space. `view()` restores the full canvas; auto-resets each run |
 
@@ -613,6 +613,19 @@ optional controls (today: the web view's virtual gamepad + soft-keyboard summon 
 button always shows, so even a `["touch"]` cart can reach the pause menu); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
+
+**Declaring what a cart cannot be played without (SPEC.md §7.3):**
+`"needs": {"touch": 2}` beside `"input": ["touch"]` says the cart takes two
+fingers at once (1 to 5), as a two-player game on one screen does, and makes it
+a `"format": "moy-2"` cart. A console that reads fewer (a mouse is one; the
+host simulator and the browser with a mouse are one) refuses it on its notice
+before any of its code runs (`Player.start`, `player_fit.needs_notice`), but
+for the author's own Play in the Editor, which runs it with the notice said
+over its first frames; Get Carts lists it with the reason and no Get
+(`moy_store_base.needs_why`, the one place the words live), and it is never
+offered for nearby play, where only buttons cross. What a console reads is its
+touch panel's (`player_fit.touches`). `system_carts/moybyte.two_paddles.moy`
+is the example.
 
 ## Multiplayer (`#65`)
 
@@ -1027,7 +1040,6 @@ the boards, the host and the browser run.
 |---|---|---|
 | `moybyte.scenes` | `scene(name, name_n, out, cap)`, `load_scene(name, name_n)`, `scene_name(i, dst, cap)`, `scene_flags(name, name_n, i, dst, cap)` | `scene()`, `scene(name)` and `load_scene(name)` above: the actors as 32-byte records (tile, x, y, flip as `int32`, then the tag cut at 15 bytes), the count answered, -1 for no such scene; an empty name is the active scene, the first at each run. A scene's names and an actor's `flags` object (as JSON text) have their own rows. The live actor world is the cart's own arrays |
 | `moybyte.images` | `image(name, name_n)`, `image_size(h)`, `image_spr(h, x, y)` | `image(name)`: a handle, 0 for none; its size as `w << 16 \| h`; placed on the draw target (the screen, or the layer `target` chose) under its camera, clip, `pal` and `palt` |
-| `moybyte.mouse` | `mouse(out, cap)` | `mouse()`: the seven numbers as `int32` at `out`, 1 while a pointer is down |
 | `moybyte.prefs` | `get(key, key_n, json, cap)`, `set(key, key_n, json, json_n)`, `clear(key, key_n)` | `prefs.get`, `prefs.set` and `prefs.clear` (State & utility): a value as its JSON text, its length answered, -8 for a key never set, -7 for text that is no JSON value. `sdk/include/moybyte/cart.h` names them `game_prefs_get`, `game_prefs_set` and `game_prefs_clear` (an app's `prefs_get` is `moybyte.app`'s). The game's run holds a grant with the prefs role, and these are its app-extension rows `prefs_get`, `prefs_set` and `prefs_clear` |
 | `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, ... | a game's achievements and device handles (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
 

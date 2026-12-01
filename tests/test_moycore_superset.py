@@ -1,10 +1,11 @@
 """The superset names a Lua run answers in C (native/moycore/moycore_superset.h).
 
-col and mouse are moybyte's, outside libmoy's verb table, and a Lua run used to
-reach them through a trampoline into the cart's Python namespace: a crossing
-on every frame that asked for a colour by name. They are C now, on the boards
-and the host alike, and these pin the C to the Python bodies they replaced
-(runtime/shell/chrome.py's color, cart_api's mouse) value for value.
+col is moybyte's, outside libmoy's verb table, and a Lua run used to reach it
+through a trampoline into the cart's Python namespace: a crossing on every
+frame that asked for a colour by name. It is C now, on the boards and the host
+alike, and these pin the C to the Python body it replaced (runtime/shell/
+chrome.py's color) value for value; and touch(i), libmoy's, to the snapshot
+the host hook reads.
 """
 
 import pytest
@@ -45,27 +46,26 @@ def test_col_of_nothing_is_an_error_as_the_trampoline_raised(run):
     assert err and "col" in err
 
 
-def test_mouse_reads_the_pointer_from_the_snapshot(run):
-    err = run.exec("function probe() X, Y, L, M, Rt, SX, SY = mouse() end", "@probe")
+def test_touch_reads_each_slot_from_the_snapshot(run):
+    """touch(i) is libmoy's (moy-spec SPEC.md 7.3) over moycore_run.c's
+    host hook: touch(0) the pointer's three words, touch(1)..touch(4) the
+    run's slots at SNAP_SLOT, three words each, nil where the flags are 0."""
+    err = run.exec("function probe(i) X, Y, T, H = touch(i) end", "@probe")
     assert err is None, err
 
-    def ask():
-        assert run.exec("probe()", "@probe") is None
-        return tuple(run.get_global(n) for n in ("X", "Y", "SX", "SY")), \
-            [run.exec("assert(%s == %s)" % (n, v), "@probe") is None
-             for n, v in (("L", "true"), ("M", "false"), ("Rt", "false"))]
+    def ask(i):
+        assert run.exec("probe(%d)" % i, "@probe") is None
+        if run.exec("assert(X == nil)", "@probe") is None:
+            return None
+        return (run.get_global("X"), run.get_global("Y"),
+                run.exec("assert(T)", "@probe") is None, run.exec("assert(H)", "@probe") is None)
 
-    # No pointer: zeros and false, as cart_api.mouse answers.
-    (xy, _) = ask()
-    assert xy == (0, 0, 0, 0)
-    assert run.exec("assert(L == false)", "@probe") is None
-    # A press this frame: its place, and `left` is the edge.
+    assert [ask(i) for i in range(6)] == [None] * 6
     run.snap[lb.SNAP_TOUCH_X], run.snap[lb.SNAP_TOUCH_Y] = 21, 34
     run.snap[lb.SNAP_TOUCH_DOWN] = 1 | 2 | 4
-    (xy, flags) = ask()
-    assert xy == (21, 34, 0, 0)
-    assert flags == [True, True, True]
-    # Held past the edge: still there, no longer a click.
-    run.snap[lb.SNAP_TOUCH_DOWN] = 1 | 2
-    ask()
-    assert run.exec("assert(L == false and X == 21)", "@probe") is None
+    k = lb.SNAP_SLOT + 3                               # slot 2
+    run.snap[k], run.snap[k + 1], run.snap[k + 2] = 70, 80, 1 | 2
+    assert ask(0) == (21, 34, True, True)
+    assert ask(1) is None
+    assert ask(2) == (70, 80, False, True)
+    assert ask(5) is None and ask(-1) is None

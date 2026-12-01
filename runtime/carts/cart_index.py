@@ -182,7 +182,8 @@ except ImportError:  # pragma: no cover
 
 from ticks import _ticks_ms, _ticks_diff
 from moy_store_base import (_sibling_path, _is_dir, COVER_MAX_BYTES,
-                            builtin_ns, cart_path, api_above, api_text)
+                            builtin_ns, cart_path, api_above, api_text,
+                            needs_why)  # noqa: F401 -- Get Carts' line, beside newer_why
 from moy_fs import _exists, _mkdir, _read, _read_recover, _write_atomic, _write_atomic_steps
 import moy_carts as _store
 import cart_files as _cart_files
@@ -1160,7 +1161,8 @@ def listing(c, state=None, had=None):
     firmware."""
     out = {}
     for key in ("id", "name", "version", "folder", "runtime", "description", "genre",
-                "tags", "memory", "depends", "index", "shelf", "external", "revoked"):
+                "tags", "memory", "depends", "index", "shelf", "external", "revoked",
+                "needs"):
         if key in c:
             out[key] = c[key]
     lic = c.get("licence") or {}
@@ -1542,7 +1544,7 @@ _LAYOUT = b" \t\r"            # the blanks a newline's indentation is made of
 # what an entry's parse costs is what its install needs, whatever its
 # description or build record weigh.
 INSTALL_KEEPS = (b"id", b"name", b"version", b"folder", b"runtime", b"depends",
-                 b"licence", b"cover", b"assets", b"external", b"moybyte")
+                 b"licence", b"cover", b"assets", b"external", b"moybyte", b"needs")
 
 
 def _member_str(b, n, key):

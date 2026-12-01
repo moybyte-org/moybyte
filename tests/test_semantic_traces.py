@@ -100,6 +100,12 @@ crosses): five more, one per twin -- input (runtime/host/moy_input.py), the glas
 and device/moy_ota_health.py) and audio sessions (runtime/run/audio_session.py).
 Each is pinned on every VM and over the native spine; the section above the
 drivers says what each logs.
+
+EXTENDED 2026-12-01 (before touch(i) reached the Lua and Python tiers,
+moy-spec SPEC.md 7.3): the twins read touch(0) .. touch(5) every frame, and
+the script (CONTACTS) feeds the run's slots through the input table's
+(moy_input.h, CART SLOTS) as the Player does -- the Python twin through
+make_api's run, the Lua one through the snapshot moycore's hook reads.
 """
 
 import shutil
@@ -129,6 +135,21 @@ HELD = {
     20: ("right", "run"), 21: ("right",),
 }
 
+# The scripted contacts besides the pointer: frame -> (id, x, y, out) down
+# that frame, out a contact the console marked not the game's. Each frame they
+# go through the input table's cart slots (moy_input.h, CART SLOTS) into the
+# run's touch(1)..touch(4) on both sides: a slot kept across another's lift,
+# a hole, a one-frame touch, one pressed out (never the cart's), and a place
+# off the canvas, clamped.
+CONTACTS = {
+    2: ((1, 10, 12, 0),), 3: ((1, 11, 13, 0),),
+    4: ((1, 12, 14, 0), (2, 40, 30, 0)), 5: ((1, 12, 14, 0), (2, 41, 31, 0)),
+    6: ((2, 42, 32, 0), (3, 5, 5, 1)), 7: ((2, 42, 32, 0), (3, 6, 6, 0)),
+    8: ((3, 7, 7, 0), (4, 60, 50, 0)),
+    10: ((5, 200, -3, 0),), 11: ((5, 200, -3, 0), (6, 20, 20, 0)),
+    12: ((6, 21, 21, 0),),
+}
+
 # The trace cart, written twice -- line-faithful twins. It reads input, walks
 # pmem (including the signed-32-bit wrap SPEC.md 4.2 pins), drives the audio
 # verbs in a defined order, edits the tilemap, and draws through every state
@@ -155,6 +176,9 @@ def _update(dt):
     f = F[0]
     trace(f, "in", btn("a"), btnp("a"), btn("left"), btnp("left"),
           btn("up"), btnp("up"), btn("run"), btnp("run"))
+    for i in range(6):
+        x, y, t, h = touch(i) or (-1, -1, -1, -1)
+        trace(f, "touch", i, x, y, t, h)
     if btnp("a"):
         sfx(1)
         pmem(0, pmem(0) + 1)
@@ -274,6 +298,11 @@ function _update(dt)
   f = f + 1
   trace(f, "in", btn("a"), btnp("a"), btn("left"), btnp("left"),
         btn("up"), btnp("up"), btn("run"), btnp("run"))
+  for i = 0, 5 do
+    local x, y, t, h = touch(i)
+    if x == nil then x, y, t, h = -1, -1, -1, -1 end
+    trace(f, "touch", i, x, y, t, h)
+  end
   if btnp("a") then
     sfx(1)
     pmem(0, pmem(0) + 1)
@@ -390,6 +419,8 @@ import moy_gfx, moycore                    # both usermods, or die loudly
 from input import InputState, BUTTONS      # the BOARDS' real input class
 import device_api
 import device_canvas
+import moy_input
+from array import array
 from moycore_glue import MoycoreRun
 from editors_sheet import SpriteSheet, TileMap
 from widgets import Pmem
@@ -398,6 +429,7 @@ W, H = 96, 64
 DT = @DT@
 FRAMES = @FRAMES@
 HELD = @HELD@
+CONTACTS = @CONTACTS@
 PY_CART = @PY_CART@
 LUA_CART = @LUA_CART@
 
@@ -441,6 +473,22 @@ class ScriptInput(InputState):
         for n in BUTTONS:
             self.set_button(n, n in want)
         self.begin_frame()
+        # The frame's contacts into the run's slots, as the Player feeds them.
+        rows = []
+        for cid, x, y, out in CONTACTS.get(f, ()):
+            fl = (0 if cid in self.seen else moy_input.C_EDGE) | (moy_input.C_OUT if out else 0)
+            self.seen.add(cid)
+            rows.append([x, y, cid, fl])
+        moy_input.slots_frame(self.slots, rows, len(rows), W, H)
+
+    def ticked(self):
+        moy_input.slots_tick(self.slots)
+
+
+class SlotRun:
+    """The run make_api is handed: its slots, the state ScriptInput feeds."""
+    view = cart_start_ms = None
+    textmode = False
 
 
 class RecAudio:
@@ -492,10 +540,14 @@ def make_side():
     for i in range(len(tilemap.cells)):
         tilemap.cells[i] = (i * 5) % 11     # 0 = empty cells too
     inp = ScriptInput()
+    inp.seen = set()
+    inp.slots = array("i", bytes(4 * moy_input.SLOT_WORDS))
     audio = RecAudio()
     pmem = Pmem()
+    run = SlotRun()
+    run.slots = inp.slots
     ns = device_api.make_api(canvas, inp, {}, sheet=sheet, audio=audio,
-                             tilemap=tilemap, pmem=pmem)
+                             tilemap=tilemap, pmem=pmem, run=run)
     tlog = []
     ns["trace"] = lambda *a: tlog.append(tuple(norm(v) for v in a))
     return canvas, sheet, tilemap, inp, audio, pmem, ns, tlog
@@ -510,6 +562,7 @@ def run_side(kind):
 
         class Run:
             cart_frame = view = cart_start_ms = None
+            slots = inp.slots
 
         class Ws:
             def __init__(self):
@@ -532,6 +585,7 @@ def run_side(kind):
         for f in range(1, FRAMES + 1):
             inp.set_frame(f)
             run.update(DT)                  # _update AND _draw, both in C
+            inp.ticked()
             run.draw()                      # present, empty: shape parity
             canvas.reset_state()            # the Player's frame-end flush
             hashes.append(hashlib.sha256(canvas._buf).digest().hex())
@@ -546,6 +600,7 @@ def run_side(kind):
         for f in range(1, FRAMES + 1):
             inp.set_frame(f)
             ns["_update"](DT)
+            inp.ticked()
             ns["_draw"]()
             canvas.reset_state()
             hashes.append(hashlib.sha256(canvas._buf).digest().hex())
@@ -607,7 +662,7 @@ def test_semantic_trace_lua_vs_python(tmp_path):
                          ("@DEVICE@", str(ROOT / "device")),
                          ("@RUNTIME@", runtime_tree()),
                          ("@DT@", DT), ("@FRAMES@", FRAMES),
-                         ("@HELD@", HELD),
+                         ("@HELD@", HELD), ("@CONTACTS@", CONTACTS),
                          ("@PY_CART@", PY_CART), ("@LUA_CART@", LUA_CART)):
         body = body.replace(token, repr(value))
     script.write_text(body)
@@ -848,7 +903,7 @@ seed Seed One=5.1/2 Seed Two=6.1/1
 seed warm Seed One=5.1/2 Seed Two=6.1/1
 seed bump Seed One=5.1/3 Seed Two=6.1/1
 load Seed One 3 [('speed', 9)] 1024 True [] [] None {}
-loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'native', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
+loaded ['achievements', 'api', 'audio_ring', 'author', 'blocks', 'canvas', 'cfg', 'description', 'edit', 'entries', 'extensions', 'flags', 'format', 'fps', 'genre', 'glass', 'graduated', 'handles', 'icon', 'id', 'images', 'input', 'main', 'map', 'memory', 'native', 'needs', 'palette', 'permissions', 'pictures', 'receives', 'required', 'runtime', 'scene_names', 'scenes', 'sounds', 'sprites', 'src', 'src_after', 'src_before', 'tags', 'title', 'type', 'version', 'wasi', 'writable']
 publish True
 recover True True
 journal 1 None False False
@@ -2338,7 +2393,7 @@ def roles_trace(ws):
     fr = i.free()
     say("free", fr is None or len(fr) == 2)
     say("engine", type(i.runtimes()).__name__, i.memory() is None or len(i.memory()) == 2,
-        i.fit("wasm", 0, 0, False), len(i.chip()))
+        i.fit("wasm", 0, 0, False), len(i.chip()), i.touches())
 
     # -- the Appearance page's rows (docs/history/theming_2026-09.md §9 phase 6 step 7)
     t = ctx.theme
@@ -2552,7 +2607,7 @@ board True
 locked False False
 find None local.trace_cart.moy Trace Cart
 free True
-engine tuple True None 2
+engine tuple True None 2 1
 choices custom dark None None True
 change 0 0
 changed custom grey flat

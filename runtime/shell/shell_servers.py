@@ -640,6 +640,12 @@ class InstallServer:
         """The cart runtimes this build carries ("lua", "wasm")."""
         return tuple(self.__ws.runtimes)
 
+    def touches(self, g):
+        """How many touches at once this console reads, None with no
+        pointer (player_fit.touches): what a cart's `needs` is held to."""
+        from player_fit import touches
+        return touches(self.__ws)
+
     def fit(self, g, runtime, pages, module_len, interp):
         """`(need, have)` for a cart of `runtime` declaring `pages` of memory
         whose module is `module_len` bytes, by the engine's own sizing, or

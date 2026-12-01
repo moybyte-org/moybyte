@@ -577,6 +577,21 @@ class FullscreenStackWM:
             sx = sy = 0
         return (sx + (px - ox) // scale, sy + (py - oy) // scale)
 
+    def game_has(self, px, py):
+        """Whether a SYSTEM-canvas point lies on the game as composited --
+        the viewport's picture (game_xy's), not the letterbox around it."""
+        vp = self.viewport()
+        ox, oy, scale = vp
+        view = self._vp_view if vp is self._vp_val else self._view_src()
+        if view:
+            gw = view[2]
+            gh = view[3]
+        else:
+            gc = self.ws.run.canvas
+            gw = gc.w
+            gh = gc.h
+        return 0 <= (px - ox) // scale < gw and 0 <= (py - oy) // scale < gh
+
     def _view_src(self):
         """The cart view rect the COMPOSITE honors, or None. One source of
         truth for every viewport/blit/tap-mapping site on both tiers (the

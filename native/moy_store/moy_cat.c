@@ -899,6 +899,10 @@ static int read_entry(rd_t *r, moy_cat_entry_t *e, moy_cart_t *c,
     const char *man = e->man, *mend = e->man + e->man_n;
 
     e->format = field(man, mend, "format");
+    moy_cat_json_t needs = field(man, mend, "needs");
+    if (needs.v != NULL && *needs.v == '{') {
+        e->needs = needs;
+    }
     e->spec = is_moy_format(e->format);
     e->runtime = field(man, mend, "runtime");
     e->compiled = is_str(e->runtime, "wasm");

@@ -101,7 +101,7 @@ class Saves:
             # this is the only thing that makes a PLAY run what was just typed.
             ws.carts_store.set_source(ws.run.project.cart, ws.text.code_file_name(),
                                         ws.editor.text())
-        if ws.start():
+        if ws.start(playtest=True):
             ws.ach.award("first_run")         # Lift Off!: a cart was RUN
             # PLAY from the code tab (Stage 3b): caller = the Editor, so the cart's
             # exit returns to the code tab (not the launcher home).

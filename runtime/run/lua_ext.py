@@ -167,7 +167,8 @@ MOY_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
 SNAP_SLOTS = ("SNAP_BTN_P1", "SNAP_BTNP_P1", "SNAP_PLAYERS",
               "SNAP_TOUCH_X", "SNAP_TOUCH_Y", "SNAP_TOUCH_DOWN",
               "SNAP_TOUCH_MS", "SNAP_TIME_MS", "SNAP_FACE",
-              "SNAP_ROOM_X", "SNAP_ROOM_Y", "SNAP_ROOM_W", "SNAP_ROOM_H")
+              "SNAP_ROOM_X", "SNAP_ROOM_Y", "SNAP_ROOM_W", "SNAP_ROOM_H",
+              "SNAP_SLOT")
 
 AQ_OPS = ("AQ_SFX", "AQ_MUSIC", "AQ_BEEP", "AQ_MUSIC_STOP", "AQ_SOUND_STOP",
           "AQ_VOLUME")
@@ -184,9 +185,9 @@ def audio_ops(mod):
 
 
 def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
-                room=None):
-    """PLAYER TWO, THE POINTER, THE CLOCK, THE FACE and THE ROOM, into the
-    snapshot the tick will read.
+                room=None, slots=None):
+    """PLAYER TWO, THE POINTER, THE SLOTS, THE CLOCK, THE FACE and THE ROOM,
+    into the snapshot the tick will read.
 
     PLAYER TWO (#65). These slots exist in the C ABI and nothing filled them, so
     libmoy's `players()` answered 1 forever and a Lua cart could not have a
@@ -203,6 +204,11 @@ def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
     FLAGS, not a boolean: it is the only slot h_touch has, and touch() has to
     answer "is there one", "is it down" and "did it go down this frame" out of
     it. 0 is no pointer, which is what SPEC.md 7.3 means by nil.
+
+    THE SLOTS: touch(1)..touch(4), the run's cart slots (`slots`, the
+    Player's, moy_input.h's CART SLOTS) as x, y and the same flags, three
+    words each from SNAP_SLOT; none in a linked match, where only buttons
+    cross the radio.
 
     THE CLOCK: milliseconds since `start`, the run's `cart_start_ms` the
     Player stamped (`ticks._since_ms`), the base libmoy's time() adds the
@@ -237,6 +243,14 @@ def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
         s[idx[6]] = int(ms)
     except Exception:  # noqa: BLE001 -- no pointer this frame, not a dead cart
         s[idx[5]] = 0
+    k = idx[13]
+    off = slots is None or getattr(inp, "netplay_live", False)
+    for i in range(4):
+        w = i * 4
+        s[k] = 0 if off else slots[w + 1]
+        s[k + 1] = 0 if off else slots[w + 2]
+        s[k + 2] = 0 if off else slots[w + 3]
+        k += 3
     if start is not None:
         s[idx[7]] = since_ms(start)
     s[idx[8]] = int(face)
@@ -424,7 +438,7 @@ NOT_REGISTRABLE = frozenset((
 # The superset names a Lua run answers in C (native/moycore/moycore_superset.h),
 # so a frame that calls them makes no crossing: registering the namespace's
 # Python over them would shadow the C with a trampoline.
-NATIVE_NAMES = frozenset(("col", "mouse"))
+NATIVE_NAMES = frozenset(("col",))
 
 # The app ABI's names a Lua run's state holds in C (native/moy_app/moy_app_lua.h):
 # a Lua app's role binding over the role table, opened with the state for the
@@ -879,7 +893,7 @@ _LUA_PRELUDE = PRELUDE_HANDLES + PRELUDE_FASTMATH
 
 # Moybyte's extensions a compiled cart imports from (native/moycore/
 # moycore_wasm_ext.h), bit i the i-th; moycore_run.h's MOYCORE_EXT_NAMES.
-WASM_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.mouse", "moybyte.prefs")
+WASM_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs")
 
 
 def wasm_exts(cart):

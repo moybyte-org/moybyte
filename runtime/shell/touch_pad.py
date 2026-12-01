@@ -320,6 +320,11 @@ class TouchPad:
         self._letgo(g, px, py, self._sec[g] != 0)
         return True
 
+    def holds(self, cid):
+        """Whether contact `cid` holds one of the pad's controls: it is the
+        pad's, never a cart's touch slot."""
+        return cid != 0 and cid in self._sec
+
     def others(self):
         """The contacts the pointer does not follow: a press on a control is
         that contact's until it lifts, each control held by one finger."""

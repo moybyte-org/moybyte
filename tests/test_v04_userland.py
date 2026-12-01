@@ -867,16 +867,14 @@ class _Pointer:
         self.down = down
 
 
-def test_mouse_aliases_touch_as_tic80_tuple():
+def test_touch_is_the_pointer_and_mouse_is_gone():
     from runtime import host_app
     inp = StubInput()
     api = host_app.make_api(_Stub(), inp, {})
-    # No pointer -> all-zero 7-tuple (never None, unlike touch()).
-    assert api["mouse"]() == (0, 0, False, False, False, 0, 0)
+    assert "mouse" not in api            # moy-spec's touch() answers it (multitouch, 2026-12)
+    assert api["touch"]() is None and api["touch"](1) is None
     inp.pointer = _Pointer(40, 70, click=True)
-    x, y, left, mid, right, sx, sy = api["mouse"]()
-    assert (x, y, left) == (40, 70, True)              # touch (x,y,tapped) -> x,y,left
-    assert (mid, right, sx, sy) == (False, False, 0, 0)  # no middle/right/scroll
+    assert api["touch"](0) == api["touch"]()
     # touch() returns (x, y, tapped, held): `held` mirrors pointer.down so a
     # cart can follow a DRAG (drawing); a bare tap edge reads held=False.
     assert api["touch"]() == (40, 70, True, False)

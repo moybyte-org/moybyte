@@ -152,16 +152,18 @@ static void h_beep(void *u, float freq_hz, float dur_s) {
     aq_push(AQ_BEEP, hz, ms, 0);
 }
 
-// The pointer slot is FLAGS, not a level: it is the only one touch() has, and
-// it answers three things out of it. 0 is no pointer, which reads as nil.
-static int h_touch(void *u, int out[4]) {
+// A touch slot is FLAGS, not a level: it is the only word touch(i) has, and
+// it answers three things out of it. 0 is nothing in the slot, which reads as
+// nil. Slot 0 is the pointer; 1..4 the run's cart slots (SNAP_SLOT).
+static int h_touch(void *u, int i, int out[4]) {
     (void)u;
     int st;
-    if (!CUR || !CUR->snap || !(st = CUR->snap[SNAP_TOUCH_DOWN])) {
+    int at = i == 0 ? SNAP_TOUCH_X : SNAP_SLOT + (i - 1) * 3;
+    if (i < 0 || i > 4 || !CUR || !CUR->snap || !(st = CUR->snap[at + 2])) {
         return 0;
     }
-    out[0] = CUR->snap[SNAP_TOUCH_X];
-    out[1] = CUR->snap[SNAP_TOUCH_Y];
+    out[0] = CUR->snap[at];
+    out[1] = CUR->snap[at + 1];
     out[2] = (st & 4) != 0;     // tapped: the press edge
     out[3] = (st & 2) != 0;     // held
     return 1;

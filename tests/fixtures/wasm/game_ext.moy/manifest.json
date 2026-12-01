@@ -1,12 +1,12 @@
 {
-  "format": "moy-1",
+  "format": "moy-2",
   "title": "Game Ext Wasm",
   "id": "local.game_ext",
   "runtime": "wasm",
   "main": "main.wasm",
   "memory": 2,
   "input": ["buttons", "touch"],
-  "extensions": ["moybyte.app", "moybyte.scenes", "moybyte.images", "moybyte.mouse", "moybyte.prefs"],
+  "extensions": ["moybyte.app", "moybyte.scenes", "moybyte.images", "moybyte.prefs"],
   "moybyte": {
     "type": "game",
     "permissions": ["pins"],

@@ -1,5 +1,5 @@
 {
-  "format": "moy-1",
+  "format": "moy-2",
   "title": "Dual C",
   "id": "local.dual",
   "runtime": "wasm",
@@ -7,7 +7,7 @@
   "memory": 6,
   "canvas": "320x240",
   "input": ["buttons", "touch"],
-  "extensions": ["moybyte.scenes", "moybyte.images", "moybyte.mouse", "moybyte.prefs"],
+  "extensions": ["moybyte.scenes", "moybyte.images", "moybyte.prefs"],
   "writable": ["notes/"],
   "moybyte": {
     "type": "game",

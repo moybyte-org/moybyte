@@ -18,10 +18,10 @@ from ws_helpers import StubInput
 import spec_table
 
 # The names Moybyte's Python namespace answers beyond moy-spec's table: its own
-# verbs (docs/moy_cart_api.md: a colour's name, the mouse, the paint images)
+# verbs (docs/moy_cart_api.md: a colour's name, the paint images)
 # and the run's handles a C tier reads by name, which no cart calls.
 PY_OWN = frozenset((
-    "col", "mouse", "Image", "image",
+    "col", "Image", "image",
     "_moy_restore_bg", "_moy_cfg", "_moy_images",
 ))
 
