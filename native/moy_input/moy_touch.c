@@ -123,3 +123,252 @@ void moy_touch_hold(moy_touch_held_t *hp, uint32_t now, moy_touch_pt_t *out) {
     }
     hp->fresh = true;
 }
+
+// -- the contacts ------------------------------------------------------------------
+
+void moy_touch_set_init(moy_touch_set_t *s, uint8_t max, int32_t reach) {
+    memset(s, 0, sizeof(*s));
+    s->max = max > MOY_TOUCH_CONTACTS ? MOY_TOUCH_CONTACTS : max;
+    s->reach = reach;
+}
+
+static int64_t dist2(int32_t ax, int32_t ay, int32_t bx, int32_t by) {
+    int64_t dx = (int64_t)ax - bx;
+    int64_t dy = (int64_t)ay - by;
+    return dx * dx + dy * dy;
+}
+
+// Which old contact each raw point continues, -1 for a new press: the chip's
+// track id where both have one, else the nearest unclaimed id-less contact
+// within reach, closest pairs first.
+static void match(const moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, int8_t *to) {
+    bool used[MOY_TOUCH_CONTACTS] = {false};
+    for (uint8_t i = 0; i < n; i++) {
+        to[i] = -1;
+        if (raw[i].chip_id == MOY_TOUCH_ID_NONE) {
+            continue;
+        }
+        for (uint8_t j = 0; j < s->n; j++) {
+            if (!used[j] && s->c[j].chip_id == raw[i].chip_id) {
+                to[i] = (int8_t)j;
+                used[j] = true;
+                break;
+            }
+        }
+    }
+    int64_t reach2 = (int64_t)s->reach * s->reach;
+    for (;;) {
+        int64_t best = -1;
+        int bi = -1, bj = -1;
+        for (uint8_t i = 0; i < n; i++) {
+            if (to[i] >= 0 || raw[i].chip_id != MOY_TOUCH_ID_NONE) {
+                continue;
+            }
+            for (uint8_t j = 0; j < s->n; j++) {
+                if (used[j] || s->c[j].chip_id != MOY_TOUCH_ID_NONE) {
+                    continue;
+                }
+                int64_t d = dist2(raw[i].x, raw[i].y, s->c[j].x, s->c[j].y);
+                if (d <= reach2 && (best < 0 || d < best)) {
+                    best = d;
+                    bi = i;
+                    bj = j;
+                }
+            }
+        }
+        if (bi < 0) {
+            return;
+        }
+        to[bi] = (int8_t)bj;
+        used[bj] = true;
+    }
+}
+
+// The size classes: SMALL once its first run of sizes were all small, LARGE
+// from its first large one, each for good.
+static void classify(const moy_touch_palm_t *p, moy_touch_contact_t *c) {
+    if (c->size == MOY_TOUCH_SIZE_NONE) {
+        return;
+    }
+    if (p->large && c->size >= p->large) {
+        c->flags |= MOY_TOUCH_C_LARGE;
+    }
+    if (p->small && c->samples < MOY_TOUCH_SMALL_RUN) {
+        c->samples++;
+        if (c->size < p->small) {
+            c->smalls++;
+        }
+        if (c->samples == MOY_TOUCH_SMALL_RUN && c->smalls == MOY_TOUCH_SMALL_RUN
+            && !(c->flags & MOY_TOUCH_C_LARGE)) {
+            c->flags |= MOY_TOUCH_C_SMALL;
+        }
+    }
+}
+
+static bool near_rejected(const moy_touch_set_t *s, const moy_touch_contact_t *c, uint32_t now) {
+    int64_t near2 = (int64_t)s->palm.near * s->palm.near;
+    if (near2 == 0) {
+        return false;
+    }
+    for (uint8_t j = 0; j < s->n; j++) {
+        if (&s->c[j] != c && (s->c[j].flags & MOY_TOUCH_C_REJECT)
+            && dist2(c->x, c->y, s->c[j].x, s->c[j].y) <= near2) {
+            return true;
+        }
+    }
+    return s->gone && moy_input_ticks_diff(now, s->gone_ms) < MOY_TOUCH_NEAR_MS
+           && dist2(c->x, c->y, s->gone_x, s->gone_y) <= near2;
+}
+
+static int index_of(const moy_touch_set_t *s, uint32_t id) {
+    for (uint8_t j = 0; j < s->n; j++) {
+        if (s->c[j].id == id) {
+            return j;
+        }
+    }
+    return -1;
+}
+
+int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, bool large,
+                    uint32_t now) {
+    if (n > s->max) {
+        n = s->max;
+    }
+    int8_t to[MOY_TOUCH_CONTACTS];
+    match(s, raw, n, to);
+    bool kept[MOY_TOUCH_CONTACTS] = {false};
+    for (uint8_t i = 0; i < n; i++) {
+        if (to[i] >= 0) {
+            kept[to[i]] = true;
+        }
+    }
+    // the lifts
+    for (uint8_t j = 0; j < s->n; j++) {
+        if (kept[j]) {
+            continue;
+        }
+        const moy_touch_contact_t *c = &s->c[j];
+        if (c->flags & MOY_TOUCH_C_REJECT) {
+            s->gone = true;
+            s->gone_ms = now;
+            s->gone_x = c->x;
+            s->gone_y = c->y;
+        }
+        if (c->flags & MOY_TOUCH_C_SMALL) {
+            s->drew = true;
+            s->drew_ms = now;
+        }
+        if (c->id == s->primary) {
+            s->primary = 0;
+        }
+    }
+    // the contacts that stay, in press order, then the new presses
+    moy_touch_contact_t next[MOY_TOUCH_CONTACTS];
+    uint8_t m = 0;
+    for (uint8_t j = 0; j < s->n; j++) {
+        if (!kept[j]) {
+            continue;
+        }
+        for (uint8_t i = 0; i < n; i++) {
+            if (to[i] == (int8_t)j) {
+                next[m] = s->c[j];
+                next[m].x = raw[i].x;
+                next[m].y = raw[i].y;
+                next[m].size = raw[i].size;
+                next[m].flags &= (uint8_t)~MOY_TOUCH_C_NEW;
+                m++;
+                break;
+            }
+        }
+    }
+    for (uint8_t i = 0; i < n; i++) {
+        if (to[i] >= 0) {
+            continue;
+        }
+        moy_touch_contact_t *c = &next[m++];
+        memset(c, 0, sizeof(*c));
+        c->x = raw[i].x;
+        c->y = raw[i].y;
+        c->size = raw[i].size;
+        c->chip_id = raw[i].chip_id;
+        c->id = moy_input_contact_id();
+        c->flags = MOY_TOUCH_C_NEW;
+    }
+    memcpy(s->c, next, m * sizeof(next[0]));
+    s->n = m;
+    s->large = large;
+    s->cancel = false;
+    // the classes, and whether a stylus draws
+    bool small_down = false;
+    for (uint8_t j = 0; j < m; j++) {
+        classify(&s->palm, &s->c[j]);
+        if ((s->c[j].flags & (MOY_TOUCH_C_SMALL | MOY_TOUCH_C_REJECT)) == MOY_TOUCH_C_SMALL) {
+            small_down = true;
+        }
+    }
+    if (small_down) {
+        s->drew = true;
+        s->drew_ms = now;
+    }
+    bool drawing = small_down
+                   || (s->drew && moy_input_ticks_diff(now, s->drew_ms) < MOY_TOUCH_DRAWING_MS);
+    // the rejections
+    for (uint8_t j = 0; j < m; j++) {
+        moy_touch_contact_t *c = &s->c[j];
+        if (c->flags & MOY_TOUCH_C_REJECT) {
+            continue;
+        }
+        bool palm = drawing && ((c->flags & MOY_TOUCH_C_LARGE)
+                                || (large && !(c->flags & MOY_TOUCH_C_SMALL)));
+        if (palm || ((c->flags & MOY_TOUCH_C_NEW) && near_rejected(s, c, now))) {
+            c->flags |= MOY_TOUCH_C_REJECT;
+        }
+    }
+    // the pointer's contact
+    int p = s->primary ? index_of(s, s->primary) : -1;
+    if (p >= 0 && (s->c[p].flags & MOY_TOUCH_C_REJECT)) {
+        s->primary = 0;
+        s->cancel = true;
+        p = -1;
+        for (uint8_t j = 0; j < m; j++) {
+            if ((s->c[j].flags & (MOY_TOUCH_C_SMALL | MOY_TOUCH_C_REJECT)) == MOY_TOUCH_C_SMALL) {
+                p = j;
+                break;
+            }
+        }
+    } else if (p < 0) {
+        for (uint8_t j = 0; j < m; j++) {
+            if ((s->c[j].flags & (MOY_TOUCH_C_NEW | MOY_TOUCH_C_REJECT)) == MOY_TOUCH_C_NEW) {
+                p = j;
+                break;
+            }
+        }
+    }
+    if (p >= 0) {
+        s->primary = s->c[p].id;
+    }
+    return p;
+}
+
+uint8_t moy_touch_contacts(const moy_touch_set_t *s, moy_input_contact_t *out) {
+    uint8_t k = 0;
+    for (uint8_t j = 0; j < s->n; j++) {
+        const moy_touch_contact_t *c = &s->c[j];
+        if (c->flags & MOY_TOUCH_C_REJECT) {
+            continue;
+        }
+        out[k].x = c->x;
+        out[k].y = c->y;
+        out[k].id = c->id;
+        out[k].flags = (uint8_t)(((c->flags & MOY_TOUCH_C_NEW) ? MOY_INPUT_C_EDGE : 0)
+                                 | (c->id == s->primary ? MOY_INPUT_C_PRIMARY : 0));
+        k++;
+    }
+    return k;
+}
+
+void moy_touch_set_hold(moy_touch_set_t *s) {
+    for (uint8_t j = 0; j < s->n; j++) {
+        s->c[j].flags &= (uint8_t)~MOY_TOUCH_C_NEW;
+    }
+}

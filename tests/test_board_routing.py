@@ -151,7 +151,7 @@ def test_micropython_touch_and_idle_cursor():
     stage = stage[stage.index("void moy_input_loop_inputs("):]
 
     assert "self.touch = moy_input.touch(w, h)" in runtime
-    assert stage.index("moy_touchdev_poll(") < stage.index("moy_input_begin_frame(") \
+    assert stage.index("touch_frame(") < stage.index("moy_input_begin_frame(") \
         < stage.index("moy_input_ptr_apply(")
     assert "moy_input_ptr_tick(p, now_ms())" in stage
     assert "return d.run(ball=tdin.ball, kick_at_tail=True" in runtime

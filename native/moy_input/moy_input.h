@@ -155,6 +155,8 @@
 #define MOY_INPUT_UNION 0xFFu
 #define MOY_INPUT_KEYQ 8u           // one-shot keys a source queues
 #define MOY_INPUT_NAME 15u          // a source name's bytes
+#define MOY_INPUT_CONTACTS 5u       // the contacts a frame carries (docs/multitouch_2026-12.md)
+#define MOY_INPUT_LANES 3u          // the sources that may write a contact set
 
 #define MOY_INPUT_CURSOR_IDLE_MS 2000
 
@@ -243,6 +245,26 @@ extern const char *const MOY_INPUT_NAMES[MOY_INPUT_BUTTONS];
 
 typedef struct moy_input moy_input_t;
 
+// CONTACTS. Beside its pointer sample a source may write the set of contacts
+// it holds down (a touch panel's fingers, a browser's touch pointers), each
+// with an id from moy_input_contact_id(): unique in the boot, increasing
+// with press order. The frame's set is every source's, earliest press first,
+// capped at MOY_INPUT_CONTACTS (the earliest kept), in the writers' glass
+// coordinates. A contact's EDGE holds until the merge after its press, so a
+// press between two merges is seen once. PRIMARY marks the contact the
+// source's pointer sample is: the shell reads that one through the pointer,
+// and only the touch pad and carts read the others.
+enum {
+    MOY_INPUT_C_EDGE = 1,       // pressed since the last merge
+    MOY_INPUT_C_PRIMARY = 2,    // the source's pointer
+};
+
+typedef struct {
+    int32_t x, y;
+    uint32_t id;
+    uint8_t flags;
+} moy_input_contact_t;
+
 // The frame's pointer sample (moy_input_sample after begin_frame).
 typedef struct {
     bool any;               // some source has written a sample
@@ -316,6 +338,11 @@ int32_t moy_input_source_typing(const moy_input_t *t, uint32_t h);
 // This source's pointer sample, which stands until it writes another.
 int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down, bool edge,
                     bool fresh);
+// This source's contact set, which stands until it writes another; n 0 is
+// none down. MOY_INPUT_FULL when MOY_INPUT_LANES other sources hold sets.
+int moy_input_contacts(moy_input_t *t, uint32_t h, const moy_input_contact_t *c, uint8_t n);
+// A new contact's id.
+uint32_t moy_input_contact_id(void);
 
 // -- the event rings --
 // The source's ring made again with `prov` (MOY_EV_ISR, _FIFO, _POLL) and
@@ -437,6 +464,8 @@ void moy_input_drop_edges(moy_input_t *t);
 void moy_input_masks(const moy_input_t *t, uint8_t player, uint32_t *held, uint32_t *pressed);
 uint32_t moy_input_released(const moy_input_t *t);
 void moy_input_sample(const moy_input_t *t, moy_input_sample_t *out);
+// The frame's contacts (CONTACTS above) into `out`; returns how many.
+uint8_t moy_input_sample_contacts(const moy_input_t *t, moy_input_contact_t *out, uint8_t cap);
 uint32_t moy_input_kept(const moy_input_t *t);   // the press edges a paced cart's next tick takes
 // The source that brought news -- a button going down, a new key, a press of
 // its pointer -- at the latest merge that had any, once: 1 and its handle at
@@ -486,6 +515,10 @@ void moy_input_ptr_tick(moy_input_ptr_t *p, uint32_t now);
 // down. Returns MOY_INPUT_P_HELD while down, with MOY_INPUT_P_CLICK on its
 // press edge; 0, and the pointer untouched, when no source has a sample.
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now);
+// The frame's contacts in `p`'s surface: divided by its div and clamped to
+// it, as a placed pointer is. Returns how many.
+uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
+                               moy_input_contact_t *out, uint8_t cap);
 
 // The loop's input stages (modmoy_input.c, over what moy_input.loop_bind
 // bound; moy_loop_board.c calls them): the inputs a frame merges, the

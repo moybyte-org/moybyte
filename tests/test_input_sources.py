@@ -299,7 +299,7 @@ def test_every_source_is_written_before_begin_frame():
     silently. Every console board runs this one stage."""
     body = _input_stage()
     merge = body.index("moy_input_begin_frame(t, now);")
-    for writer in ("moy_hid_frame(", "moy_touchdev_poll(", "moy_input_point("):
+    for writer in ("moy_hid_frame(", "touch_frame("):
         assert body.index(writer) < merge, writer
 
 
