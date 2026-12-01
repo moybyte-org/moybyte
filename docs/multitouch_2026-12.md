@@ -1,27 +1,34 @@
 # Multi-touch (2026-12): contacts from the panel to the cart
 
-**The DESIGN for multi-touch** (owner's direction, 2026-12-01). It serves
-three goals: the touch pad (`runtime/shell/touch_pad.py`) holds the stick
-with one finger while another taps A or B; palm rejection, so a passive
-stylus draws; and a cart verb that reads several contacts, for two players
-on one screen and touch-only games, the browser on an iPhone included. A
-phase that lands moves its rules into the module headers it touches,
-`docs/moy_cart_api.md` and moy-spec's SPEC.md, and cuts them from here.
+**The design for multi-touch**, signed off by the owner on 2026-12-01 with
+the decisions below. It serves three goals: the touch pad
+(`runtime/shell/touch_pad.py`) holds the stick with one finger while another
+taps A or B; palm rejection, so a passive stylus draws; and the cart verb
+reads several contacts, for two players on one screen and touch-only games,
+the browser on an iPhone included. A phase that lands moves its rules into
+the module headers it touches, `docs/moy_cart_api.md` and moy-spec's
+SPEC.md, and cuts them from here.
 
-The owner's calls of 2026-12-01 that this doc builds on:
+**Decisions (owner, 2026-12-01):**
 
-1. The verb is moy-spec's: a game input, so SPEC.md and its conformance,
-   with Python and Lua agreeing verbatim.
-2. `mouse()` stays as it is, and so does SPEC.md's `touch()`. A pointer
-   (hover, buttons, wheel, a linger after release) and a set of contacts
-   that exist only while down are different models, so the contact verbs
-   stand beside the pointer verbs, and §5.3 says exactly how each drives the
-   other.
-3. A cart DECLARES the contacts it needs in its manifest, and a host that
-   has fewer shows it as not playable here, with a notice, the way a
-   missing runtime is shown. A cart that declares nothing, or one contact,
-   runs anywhere with a pointer. No capability query in v1; a later
-   `touchmax()` for adaptive carts is deferred (§5.6).
+1. The verb is CORE in moy-spec: a game input, in SPEC.md and its
+   conformance, with Python and Lua agreeing verbatim.
+2. ONE verb, `touch(i)`. `touch()` is `touch(0)`, the primary pointer,
+   exactly today's answer, so every cart and the PICO-8 importer's shim
+   keep working; `touch(1)` to `touch(4)` are the other contacts (§5.1).
+3. `mouse()`, Moybyte's TIC-80 tuple, is REMOVED: no cart calls it. The
+   compiled `touch` import changes signature, which is free while no
+   compiled cart ships; the ABI version moves with it (§5.1).
+4. A cart declares what it needs: `"needs": {"touch": N}` beside the
+   `input` hint (§5.3). A host with fewer contacts refuses it with a
+   notice, but for the author's own playtest, and SPEC.md §7.3's buttons
+   rule reads "unless its `needs` says otherwise". No capability query in
+   v1 (§5.5).
+5. The Guition P4 ships without palm rejection: its GSL3680 reports no
+   size (§4).
+6. Contacts are numbered from 0; while a stylus is down only a palm-sized
+   contact is ignored (§4's rules as written); the cap is 5 contacts; a
+   contact's place is clamped to the canvas (§5.2).
 
 ## 1. What the chips report
 
@@ -73,7 +80,7 @@ typedef struct {
     uint16_t size;         // the chip's own unit, or MOY_TOUCH_SIZE_NONE
     uint8_t chip_id;       // the chip's track id, 0xFF where it has none
     uint8_t flags;         // MOY_TC_DOWN, _EDGE, _FRESH, _PRIMARY, _SMALL
-    uint32_t id;           // the console's contact id (§5.2), never 0
+    uint32_t id;           // the console's contact id, never 0
 } moy_touch_contact_t;
 
 typedef struct {
@@ -128,7 +135,7 @@ Only two readers see the other contacts:
   contact's id instead of reading the one pointer, and the router still
   hands it the primary first (`InputRouter._route_taps`), so a pad press is
   never also a tap on a layer. Its docstring's ONE CONTACT paragraph goes.
-- **The cart**, through the verbs of §5, sees the contacts that pressed
+- **The cart**, through `touch(i)` (§5), sees the contacts that pressed
   inside its game's rect on glass and that no pad control holds.
 
 ## 4. Palm rejection
@@ -180,58 +187,71 @@ they do today and no setting is needed.
 | browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, its bounds measured on a phone and a tablet as a board's are | where the browser reports the default (1 × 1), the size is absent |
 
 
-## 5. The cart verbs and the declaration
+## 5. The cart verb and the declaration
 
-### 5.1 Shape
+### 5.1 `touch(i)`
 
-Two verbs join SPEC.md §7.3's optional input, beside `touch()`:
-
-| verb | returns |
+| call | returns |
 |---|---|
-| `touchn()` | how many contacts are down this tick |
-| `touchpt(i)` | contact `i` (0 .. `touchn() - 1`, earliest down first): `x, y, id, new`, or nil past the last |
+| `touch()`, `touch(0)` | the primary pointer: `x, y, tapped, held`, nil with no pointer. Exactly SPEC.md §7.3's answer today, its linger after release included |
+| `touch(1)` .. `touch(4)` | another contact: `x, y, tapped, held`, nil when no contact holds that slot, or past what the host tracks |
 
-`x, y` are in cart canvas coordinates; `id` a positive integer the contact
-keeps from press to lift and no other contact of the run is ever given;
-`new` is true on the tick it pressed. Indices count from 0, as players and
-sprites do. A contact exists only while down: a cart sees a lift as its id
-missing from the next tick's set.
+`x, y` are in cart canvas coordinates, `tapped` is true on the tick the
+contact pressed and `held` while it is down. A contact other than the
+primary has no linger: it is nil from the tick after its lift. One that
+pressed and lifted between two ticks is there for one tick, `tapped` true
+and `held` false, at its lift place, as a press between ticks is held for
+`btnp` (§7.3): a quick tap is never lost to a slow tick.
+
+**Slots.** A contact keeps its slot from press to lift, so a cart tracks a
+finger by its slot and needs no id. A new contact takes slot 0 when the
+pointer is free (§3's binding rule), else the lowest free slot of 1..4; a
+contact that finds no free slot is not the cart's until it lifts. Slots
+can have holes: `touch(1)` nil while `touch(2)` is down.
 
 ```lua
-for i = 0, touchn() - 1 do
-  local x, y, id, new = touchpt(i)
-  if new then spawn_ripple(x, y) end
-  paddle_for(x).target = y
+for i = 0, 4 do
+  local x, y, tapped, held = touch(i)
+  if x and held then paddle_for(x).target = y end
+  if tapped then ripple(x, y) end
 end
 ```
 
 ```python
-for i in range(touchn()):
-    x, y, cid, new = touchpt(i)
+for i in range(5):
+    t = touch(i)
+    if t is not None and t[3]:
+        paddle_for(t[0]).target = t[1]
 ```
 
-On a host with no pointer `touchn()` is 0 and `touchpt(i)` nil, the
-truthful degrade §7.3's `touch()` already has, so the verbs are core, not
-an extension: any cart may call them.
+On a host with no pointer every slot is nil, and on a one-pointer host
+(a mouse, a one-contact panel) slots 1..4 are, so the verb degrades
+truthfully and is core.
 
-The name `touch(i)` was considered and declined: SPEC.md's `touch()` is
-the pointer verb, and §16.4 makes an overload one import at the widest
-arity, so `touch(i)` would change `touch`'s wasm signature under every
-compiled cart, and give one name two models. A single table per tick was
-declined too: it allocates every frame on Python and Lua, and wasm
-marshals scalars.
+**The pointer verbs, both directions.** On a touch host the primary
+contact IS `touch(0)`: its place, its press edge, and on its lift the
+release and the linger a pointer has today; it never jumps to another
+contact still down (§3). On a mouse host `touch(0)` is the mouse as it is
+today (a held primary button is `held`; hover is a place with `held`
+false) and slots 1..4 are nil. A host with both (a touch laptop in the
+browser) gives slot 0 to whichever pressed first.
 
-**Ticks.** The set is sampled once a tick and stands through that tick's
-`_draw()`, as `btn` does. A contact that pressed and lifted between two
-ticks is in the next tick's set once, with `new` true, at its lift place,
-as a press between ticks is held for `btnp` (§7.3): a quick tap is never
-lost to a slow tick.
+**`mouse()` goes** (decision 3): it was Moybyte's alone
+(`docs/moy_cart_api.md`), a second answer to `touch()`'s question, and no
+cart calls it. Phase D removes it from `runtime/run/cart_verbs.py`, the
+Python and Lua tiers, the compiled `moybyte.mouse` extension and the docs.
 
-**wasm** (§16): two imports in module `"moy"`: `touchn() -> i32` and
-`touchpt(i, out) -> i32`, 1 with the four results as `i32` at `out` (`new`
-0 or 1), 0 past the last (§16.4's nil). The kernel's front
-(`native/moy_play/moy_play.c`) maps each contact through the same `map` op
-it maps the pointer with.
+**PICO-8 ports need nothing.** `tools/p8_lua_port.py`'s shim answers
+`stat(32)`..`stat(34)` from `touch()`, which does not change. A later need
+for more mouse buttons there is its own question.
+
+**wasm** (§16): `touch(i, out) -> i32`, 1 with the four results as `i32`
+at `out`, 0 for nil (§16.4). Today's import is `touch(out)`; the new
+signature breaks every module built against it, which is free while no
+compiled cart ships: Phase D bumps the import table's version under
+`native/moy_wasm/README.md`'s rules and rebuilds our compiled carts and
+fixtures. The kernel's front (`native/moy_play/moy_play.c`) maps each
+contact through the same `map` op it maps the pointer with.
 
 ### 5.2 Where a contact belongs and how it maps
 
@@ -241,37 +261,20 @@ it maps the pointer with.
   window has the pointer (`wm.player_has_pointer`).
 - Its place maps as the pointer's does (`WM.game_xy`, the front's `map`):
   the game's integer scale, the letterbox offset, the `view()` origin, so it
-  is in full canvas space; then it is CLAMPED to the canvas, so a contact
-  dragged off the game reads at the edge and a cart may index with it.
-- The console's id is unique in the run, starting at 1, so a cart can keep
-  per-contact state in a table keyed by id with no stale reuse.
+  is in full canvas space. Slots 1..4 are then CLAMPED to the canvas
+  (decision 6), so a contact dragged off the game reads at the edge and a
+  cart may index with it; `touch(0)` keeps today's unclamped answer.
 - **A linked match has no contacts and no pointer** (`pointer_state`'s
-  netplay rule): `touchn()` reads 0 on both consoles, because only buttons
+  netplay rule): every slot is nil on both consoles, because only buttons
   cross the radio (`docs/netplay_v1.md`). A cart that declares contacts
-  (§5.4) is therefore never offered for nearby play.
+  (§5.3) is therefore never offered for nearby play.
 
-### 5.3 The contact verbs and the pointer verbs, both directions
-
-**On a touch host, contacts drive the pointer.** `touch()` and `mouse()`
-read the primary of §3, the first contact to press while no contact held
-the pointer, restricted to the cart's contacts (a pad press is not the
-cart's pointer). When it lifts they release (held false) and keep its place
-for the linger they have today; they never jump to another contact still
-down. Their answers on a one-finger session are what they are today.
-
-**On a mouse host, the pointer drives one contact.** While the primary
-button is held, the set is that one contact, at the pointer, with a new id
-each press and `new` on the press tick. Hover is no contact; middle, right
-and the wheel are none. A host with both (a touch laptop in the browser)
-reports the touch contacts and the held mouse as one set.
-
-### 5.4 The declaration
+### 5.3 The declaration
 
 SPEC.md §3.1's `input` is a HINT, a list of the groups a cart reads
-(`"buttons"`, `"touch"`, `"keyboard"`), which "is never a requirement", and
-§7.3 rules that a cart MUST be playable with buttons alone. A requirement
-is a new field beside it, not a change to it, so every cart that lists
-`"touch"` today for an optional use keeps running everywhere:
+(`"buttons"`, `"touch"`, `"keyboard"`), which "is never a requirement". A
+requirement is a new field beside it, so every cart that lists `"touch"`
+today for an optional use keeps running everywhere:
 
 ```json
 {
@@ -282,85 +285,74 @@ is a new field beside it, not a change to it, so every cart that lists
 
 | field | required | meaning |
 |---|---|---|
-| `needs` | no | the least of an input group the cart cannot play without: `"touch": N`, N contacts at once (1: a pointer at all). A host with less refuses the cart cleanly (§3.1's rule for `runtime`) |
+| `needs` | no | the least of an input group the cart cannot play without: `"touch": N`, N contacts at once (1: a pointer at all, 2: `touch(0)` and `touch(1)`, up to 5). A host with less refuses the cart cleanly (§3.1's rule for `runtime`) |
 
-- **Why a map, and why `needs`.** It reads as one line of what the cart
-  requires, as `extensions` does (§10), and other groups can join it later
-  (`"keyboard": true` for a text adventure) without a new field. The owner's
-  sketch called it `"inputs"`; one letter from `input` with the opposite
-  meaning (requirement beside hint) is a trap for authors and readers, so
-  this doc recommends `needs` (§9, question 1).
-- **Why not an extension.** §10 would fit a pointer ("hardware a host may
-  genuinely lack"), but it names features, not amounts: the cart needs 2
-  contacts, and a host with 1 has the feature. A count belongs in the
-  manifest's own field.
-- **§7.3's buttons rule** becomes: a cart MUST be playable with buttons
-  alone unless its `needs` says what else it requires; such a cart is
-  non-portable by construction, the trade a vendor extension makes.
+- A map, so other groups can join later (`"keyboard": true` for a text
+  adventure) without a new field.
+- Not an extension: §10 names features, not amounts, and a host with one
+  contact has the feature.
+- §7.3's rule reads: a cart MUST be playable with buttons alone unless its
+  `needs` says otherwise. Such a cart is non-portable by declaration.
 - A cart with no `needs`, or `"touch": 1`, runs on every host with a
-  pointer, which is every Moybyte host (§5.5). `"touch": 1` on a host with
-  no pointer is refused.
+  pointer, which is every Moybyte host that plays carts (§5.4).
 - `input` must list `"touch"` where `needs` names it; a manifest where it
-  does not is refused at load (the author's error, named), so the soft
-  controls' hint and the requirement never disagree.
+  does not is refused at load, the author's error named.
 
-**A host that lacks it does not run it** (rather than warning and running).
-A two-player touch game on a one-contact host is not a degraded game but a
-broken-looking one: one player's finger works and the other's does nothing,
-which a child reads as "Player 2 is broken", not "this screen tracks one
-finger". The notice says the truth before a frame runs, as the host already
-does for a runtime it lacks or a cart too big for it
-(`runtime/run/player_fit.py`'s notices; §3.1's `runtime` rule). The one place it runs anyway is the author's own
-playtest (§6): an author on the host simulator or a desktop browser must be
-able to run what they are writing, and they know why the second finger is
-missing.
+**A host that lacks it does not run it.** A two-player touch game on a
+one-contact host is not a degraded game but a broken-looking one: one
+player's finger works and the other's does nothing, which a child reads as
+"Player 2 is broken". The notice says the truth before a frame runs, as the
+host already does for a runtime it lacks or a cart too big for it
+(`runtime/run/player_fit.py`'s notices). The author's own playtest runs it
+anyway (§6).
 
-### 5.5 What each host has
+### 5.4 What each host has
 
-The console's contact count is what the driver reports (§2's `max`), and
-what `needs` is compared with. A board with no pointer has none: `None`,
-the absent lever, never 0, and a `"touch": 1` cart is refused there.
+The console's contact count is what its driver reports (§2's `max`), the
+number `needs` is compared with. A board with no pointer has none: `None`,
+the absent lever, never 0.
 
 | host | contacts | so `"touch": 2` |
 |---|---|---|
-| T-Deck | 5, or what 0x804C configures | runs. It HAS touch: a GT911 on 2.8" glass; the keys and trackball stay its main input, and two players fit badly on this glass, which the manifest cannot say |
+| T-Deck | 5, or what 0x804C configures | runs. It has touch, a GT911 on 2.8" glass; the keys and trackball stay its main input, and two players fit badly on this glass, which the manifest cannot say |
 | CoreS3 | 2 | runs (FT6336U on 2" glass); `"touch": 3` does not |
 | Waveshare P4, Elecrow P4 | 5, or what 0x804C configures | runs (GT911) |
-| Guition P4 | 5 (the cap) | runs (GSL3680); how many its firmware tracks is measured in Phase B |
+| Guition P4 | 5 (the cap) | runs (GSL3680) |
 | Guition S3 | 1 | refused: the AXS15231B's second point is ghost-prone self-capacitance and its read carries one; it becomes 2 only if glass shows two clean points |
-| browser on a phone or tablet | `navigator.maxTouchPoints`, capped at 5 | runs: an iPhone reports 5, Android phones commonly 5 or 10 |
-| browser with a mouse; host simulator | 1 (the held button) | refused, but for the author's playtest |
+| browser on a phone or tablet | `navigator.maxTouchPoints`, capped at 5 | runs: an iPhone reports 5 |
+| browser with a mouse; host simulator | 1 | refused, but for the author's playtest |
 | a linked match | none (§5.2) | not offered |
 
-### 5.6 Deferred: asking the host
+### 5.5 Deferred: asking the host
 
 An adaptive cart (two players where the glass allows, one where it does
-not) needs to ask, which v1 does not offer: such a cart declares nothing
-and reads `touchn()` as it plays. A later `touchmax()` would answer the
-host's count, 0 with no pointer. Zero there is a count, not an absent
-lever, and nil would make `touchmax() >= 2` raise in Lua on the very host
-the cart means to fall back on. It joins when a cart needs it.
+not) declares nothing and watches `touch(1)` as it plays; it cannot ask
+first. A later `touchmax()` would answer the host's count, 0 with no
+pointer: a count, not an absent lever, and nil would make
+`touchmax() >= 2` raise in Lua on the very host the cart means to fall back
+on. It joins when a cart needs it.
 
 ## 6. On Moybyte: the shelf, Get Carts, the Editor
 
-- **The index carries `needs`.** The release's carts index (`tools/web_pack.py`)
-  and moybyte-org/carts' copy each entry's `needs` beside its `runtime`, so
-  Get Carts decides without fetching the cart.
+- **The index carries `needs`.** The release's carts index
+  (`tools/web_pack.py`) and moybyte-org/carts' copy each entry's `needs`
+  beside its `runtime`, so Get Carts decides without fetching the cart.
 - **Get Carts** treats a cart this console cannot play as it treats one
   that needs a newer firmware (`cart_index.newer_why`): listed, with the
   reason as its line ("Needs a multi-touch screen"; "Needs a touch screen"
   for `"touch": 1`), and no Get. A `needs_why(entry, contacts)` beside
   `newer_why` is the one place the wording lives.
-- **The shelf** (the home's Games and Mine tabs, and the desk's) still shows
-  such a cart, from a card moved between consoles or a browser store synced
-  from a phone, marked as not playable here; a tap opens the notice, the
-  runtime-missing panel's NOTICE form (a `needs_notice` beside
-  `runtime/run/player_fit.py`'s `newer_notice` and `fit_notice`), naming
-  what is needed and what this console has, with Home. `Player.start`
-  checks before anything loads, beside its runtime and fit checks, so every route that runs a cart (the shelf, a
-  link, the shell's `run`) gets the same answer.
+- **The shelf** still shows such a cart (a card moved between consoles, a
+  browser store synced from a phone), marked as not playable here; a tap
+  opens the notice, the runtime-missing panel's NOTICE form (a
+  `needs_notice` beside `runtime/run/player_fit.py`'s `newer_notice` and
+  `fit_notice`), naming what is needed and what this console has, with
+  Home. `Player.start` checks before anything loads, beside its runtime and
+  fit checks, so every route that runs a cart gets the same answer.
 - **The Editor's Play** runs it anyway, with the notice as a strip over the
-  first frames: the author's own playtest (§5.4).
+  first frames: an author on the host simulator or a desktop browser must
+  be able to run what they are writing, and knows why the second finger is
+  missing.
 - **The lobby** (`docs/netplay_lobby_2026-12.md`) offers a cart with
   `needs` no nearby play (§5.2), and counts a second contact as the second
   input its same-screen choice asks for.
@@ -408,25 +400,25 @@ the cancel rule above covers the rest.
 - Four contacts at once (a stick and a button each) fit the cap; a fifth,
   a resting hand, takes the last slot; a sixth is not reported by a GT911
   at all. A cart that splits the glass by halves sees each player's
-  contacts by place; one player's contacts never steal the other's ids.
-  A cart that needs a stick and a button per player declares
-  `"touch": 4`, and the CoreS3 refuses it, truthfully.
+  contacts by place, and a contact's slot never moves under it. A cart
+  that needs a stick and a button per player declares `"touch": 4`, and
+  the CoreS3 refuses it, truthfully.
 - Two fingers closer than the chip resolves (about one sensor pitch) merge
   into one contact. A cart's targets need finger-sized spacing, which is
   `chrome.MIN_TAP_MM`'s argument.
-- The pointer follows whoever pressed first. A two-player cart reads
-  contacts, not `mouse()`.
+- Slot 0 is whoever pressed first while the pointer was free, and it keeps
+  its linger after its lift; a two-player cart reads every slot, not just
+  `touch()`.
 - Palm rules never fire without a stylus, so a flat thumb is a contact. In
   a stylus game for two, rule 1 would ignore the other player's palm-sized
   contact: accepted.
-- A paced cart at a low tick rate still sees every tap (§5.1's tick rule).
+- A paced cart at a low tick rate still sees every tap (§5.1).
 - On the Guition S3 the cart is refused with the notice instead of running
   with one dead player. On a desktop browser, the same.
 - A `needs` cart is never offered for nearby play, so no match runs a game
   whose contacts cannot cross the radio.
 - The declaration cannot say "big enough glass": a two-player cart runs on
-  the T-Deck's 2.8". Accepted; the glass size is the author's to design
-  for, as it is for any touch target.
+  the T-Deck's 2.8". Accepted; the glass is the author's to design for.
 
 **A stylus with a resting palm** (drawing on the 7" Waveshare).
 
@@ -439,21 +431,23 @@ the cancel rule above covers the rest.
   limit, as on every tablet without an active pen.
 - A knuckle or little finger (finger-sized) beside the stylus is a
   contact. It never takes the pointer (the stylus holds it), so the shell's
-  Paint is safe; a cart sees it. On the CoreS3 it takes the second slot.
+  Paint is safe; a cart sees it in slot 1. On the CoreS3 it takes the
+  second contact.
 - A light child's fingertip read as SMALL would make rule 1 drop someone's
   palm-sized contact. The three-sample rule and the per-board measurement
   are the defence; a board whose stylus and fingertip overlap gets no SMALL
   class.
-- The GSL3680 and the AXS15231B report no size: no palm rejection there.
+- The GSL3680 and the AXS15231B report no size: no palm rejection there
+  (decision 5).
 
 **A cart written for one finger, on multi-touch.**
 
-- It reads `touch()` or `mouse()` and sees the primary alone: a second
-  finger changes nothing, and the first finger's lift is a clean lift. That
-  is better than today, where a GT911 hands the pointer to the second finger
-  mid-drag (§1).
-- A held drag plus a second finger tapping elsewhere: no tap reaches the
-  cart's pointer; with the pad showing, the second finger can be the pad's.
+- It reads `touch()` and sees the primary alone: a second finger changes
+  nothing, and the first finger's lift is a clean lift. That is better than
+  today, where a GT911 hands the pointer to the second finger mid-drag
+  (§1).
+- A held drag plus a second finger tapping elsewhere: no tap reaches slot
+  0; with the pad showing, the second finger can be the pad's.
 - The linger after lift stays, so cursors and drag handles behave as now.
 - It declares no `needs`, so nothing about it changes on any host.
 
@@ -461,65 +455,31 @@ the cancel rule above covers the rest.
 
 - An author who forgets `needs` ships a cart that runs with one dead player
   on a one-contact host: the old failure, now the author's choice rather
-  than the platform's. Moybyte's Editor can warn when a cart's code calls
-  `touchpt` with an index above 0 and its manifest declares nothing.
+  than the platform's. Moybyte's Editor can warn when a cart's code reads
+  `touch(1)` or above and its manifest declares nothing.
 - An author who over-declares (`"touch": 5` for a game that uses two) locks
   out the CoreS3 for nothing. The notice names the number, so a player can
   report it.
 - A cart copied to a console that cannot play it is still on the shelf,
   editable and removable: refusal is to run, never to hold.
 
-## 9. For the owner
-
-Each with the recommendation.
-
-1. **The field's name.** Recommend `"needs": {"touch": 2}` beside the
-   `input` hint (§5.4), over the sketch's `"inputs"`, which one letter
-   parts from `input` and its opposite meaning.
-2. **Refuse or warn.** Recommend refuse, with the notice, everywhere but
-   the author's Editor playtest (§5.4, §6).
-3. **The buttons rule.** SPEC.md §7.3 says a cart MUST be playable with
-   buttons alone; a touch-only cart breaks it. Recommend amending it to
-   "unless its `needs` says otherwise", which makes such a cart
-   non-portable by declaration.
-4. **The Guition P4 has no palm rejection** (the GSL3680 reports no size),
-   and it is the 10.1" drawing slate. Recommend: ship without it there, and
-   try a cluster rule in Phase B (three or more contacts pressing within
-   30 ms inside 40 mm are a palm) only if the owner wants a stylus on that
-   board; it is a guess the chip's own firmware may already make.
-5. **Verb names.** Recommend `touchn()` and `touchpt(i)`. The alternatives:
-   `touches()` for the count, `contact(i)` for a point. `touch(i)` is
-   declined (§5.1).
-6. **Index base.** Recommend 0-based, as SPEC.md's players and sprites are,
-   with the Lua loop `for i = 0, touchn() - 1`. The cost is that Lua
-   idiom is 1-based.
-7. **A stylus and the other contacts.** Recommend the owner's rules as
-   written: while a stylus is down, only a palm-sized contact is ignored,
-   and a finger beside it stays the cart's. The stricter rule (ignore every
-   other new contact while a stylus is down) protects drawing carts but
-   breaks a pen-and-finger cart.
-8. **The cap.** Recommend 5 everywhere (a GT911's and an iPhone's), even
-   where a chip or an Android phone tracks 10.
-9. **Clamping.** Recommend contacts clamp to the canvas (§5.2) while
-   `touch()` keeps its unclamped answer: a cart indexes with a contact's
-   place, and the pointer verb stays as it is.
-
-## 10. Phases after this one
+## 9. Phases
 
 - **B, the kernel**: the contact set, ids, the no-news contract over a
   set, the binding rule, palm rejection, the GT911's 0x804C, the drivers'
-  wider reads, the dev channel's two-contact gesture; on glass, the size
-  measurement per board. A host harness plays the set over recorded
-  reports, as `tests/moy_flush_harness/` does for the flush.
-- **C, the console**: the input table's per-source sets and merge, the
-  touch pad by contact id (stick and A at once), and the pad's ONE CONTACT
-  paragraph rewritten.
+  wider reads, the touch object's contacts for measuring; the input table's
+  per-source sets and their merge, read in surface coordinates through the
+  pointer. A host harness plays recorded reports through the real
+  drivers on a fake bus, as `tests/test_touch_mapping.py` does for the
+  mapping.
+- **C, the console**: the touch pad takes the contacts the pointer does
+  not hold, by id, so the stick and A hold at once.
 - **D, the verb and the declaration**: moy-spec first (SPEC.md §3.1's
-  `needs`, §7.3's verbs and its buttons rule, §16's imports, libmoy's host
-  hooks, conformance traces with scripted contacts, its runner), then
-  Moybyte's Python, Lua, wasm and the kernel front, `Player.start`'s check,
-  the index's `needs`, Get Carts and the shelf's notice,
-  `docs/moy_cart_api.md`, and a semantic trace that plays the same contacts
-  into the Python and Lua twins.
+  `needs`, §7.3's `touch(i)` and its buttons rule, §16's import and its
+  version, libmoy's host hooks, conformance traces with scripted contacts,
+  its runner), then Moybyte's Python, Lua, wasm and the kernel front,
+  `mouse()`'s removal, `Player.start`'s check, the index's `needs`, Get
+  Carts and the shelf's notice, `docs/moy_cart_api.md`, and a semantic
+  trace that plays the same contacts into the Python and Lua twins.
 - **E, the browser**: the page's per-pointer events, `maxTouchPoints`, the
   iPhone's page rules, and a browser e2e that drives two pointers.
