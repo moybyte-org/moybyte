@@ -111,12 +111,14 @@ notes are below, and every note is edited where it plays.
     click the slot and then the sound (`music_desk-empty`).
   - **The slot menu** (right-click, long-press, a second tap on the slot,
     or holding ↵ on a T-Deck): Copy, Paste, Make a copy, Add a row, Tempo,
-    Rate, Rename, and Delete last under a rule. Shift-click or a drag
+    Rate, Rename, Steps (the step menu), and Delete last under a rule. Shift-click or a drag
     selects several slots of a lane, and the menu acts on all of them
     (`music_desk-menu`). It is the shell's menu card (`menu_ui.open_at`,
     as a desk tile's and a window strip's are): it hangs at the pointer,
     or under the slot when keys open it, and stays whole on the glass. A
-    tap off it closes it and acts on nothing under it.
+    tap off it closes it and acts on nothing under it. The Tempo and Rate
+    slider, the name's field, a chord's sliders and the recorder hang where
+    the menu or the control that opened them did.
 - **Sounds, on the left.** Each row shows the sound's number from 1, its
   name, its wave's glyph, its notes' picture, and how many slots play it
   ("7×"). A sound only the game plays carries the game's mark. A recorded
@@ -130,20 +132,45 @@ notes are below, and every note is edited where it plays.
     is drawn solid, since editing one edits them all.
   - The grid is `note_grid.NoteGrid` (branch `musicgrid`), drawn here as it
     draws. It is placed over the song's rows instead of a sound's page.
-  - **A tap on an empty cell** puts a note there. **A tap on a note picks
-    it**, heard and ringed, so the step's row sets its wave, volume and
-    effect. A tap on the picked note takes it off, and so do Backspace and
-    the grid's menu (a right-click or long press on a step: the slot menu
-    with **Delete note** ahead of Delete). A drag from a press moves its
-    note along its step. A tap on a silent slot's span offers the sounds
-    it can play, at the pointer.
+  - **A tap on an empty cell** puts a note there, and a drag on from it is
+    a pencil: each step it crosses in that row's span gets the note under
+    the pointer, the stroke one undo step. **A tap on a note picks it**,
+    heard and ringed, so the step's row sets its wave, volume, effect and
+    chord. A tap on the picked note takes it off, and so do Backspace and
+    the step menu's **Delete note**. A drag from a press on a note moves
+    it along its step. A tap on a silent slot's span offers the sounds it
+    can play, at the pointer.
+  - **A beat is ruled** every four steps from each row's start, every
+    three where a row's steps (the sound's Rate over the Tempo) split in
+    threes and not in fours, so 3/4 reads as three beats.
+  - **A chord step** (SPEC.md 8.1) shows its two voices as fainter marks
+    over its note.
+  - **The step menu** (a right-click or long press on a step, the slot
+    menu's Steps): Insert a step, Copy and Paste a run of steps, the
+    step's Effect and Chord, the Sound's wave for every step, and Delete step and
+    Delete note under a rule. Shift with ← → or a Shift-click marks a run
+    of steps. On the desk Shift+↵ inserts a rest and Shift+Delete takes
+    the run out, the steps after it moving up; Ctrl+C and Ctrl+V copy and
+    paste the run, over the steps from the cursor on.
+  - **On the desk the keyboard's piano rows type notes**, tracker style,
+    while the Music pane holds the keys: Z to M the octave of the cursor's
+    note, Q to U the one over it, at the cursor's step, which moves on.
+    Space plays the song from the slot's row. The Song pane keeps its
+    letters (A D slot, W S lane, M menu, N row, T Tempo); in the Music pane
+    PgUp and PgDn step the slot and Ctrl+↑ ↓ the lane.
 - **The step's row, over the grid.** It starts with the slot's sound and how
   many slots play it ("Lead ×7", in the channel's ink), then the wave brush,
-  the volume, and the effects as chips with their marks. The Vol and FX
-  lanes under the grid show every step's volume and effect, as a piano
-  roll's velocity lane does. A press on the Vol lane sets the step's
-  volume to the bar's height under the pointer, and a drag carries it
-  across the steps; a press on the FX lane steps its effect on.
+  the volume, the effect (its mark and its name) and the chord (None,
+  Major, Minor, Sus or 7th, else its intervals). The effect offers the
+  eight effects by name at the pointer; the chord offers its presets and
+  **Fine**, two sliders for the voices' intervals. The pane's head has the
+  whole sound's wave ("All SQR"), which offers the eight waves for every
+  step. The Vol and FX lanes under the grid show every step's volume and
+  effect, as a piano roll's velocity lane does. A press on the Vol lane
+  sets the step's volume to the bar's height under the pointer, and a drag
+  carries it across the steps; a press on the FX lane offers the eight
+  effects at the pointer, and the lane names the effect where the pointer
+  rests on it, or the cursor's step's.
 - **A shared sound, on every board.**
   - The pane's head names the sound and how many slots play it, and offers
     **Make a copy**, which gives this slot a sound of its own.
@@ -173,8 +200,12 @@ notes are below, and every note is edited where it plays.
     and "row 5/12" says where the slot is in the song. A longer song pages
     its chips the way the desk pages its lanes.
   - The step's row is the sound and its count, its note, its wave, its
-    volume and its effect. For a game sound alone, the row ends with the
-    rows where the song leaves it no channel.
+    volume and its effect, whose cell offers the eight by name. For a game
+    sound alone, the row ends with the rows where the song leaves it no
+    channel. The step menu (holding ↵, then Steps) reaches the rest on the
+    keys alone: insert, copy, paste and delete a run of steps, the effect,
+    the chord and every step's wave. The piano rows are the desk's alone:
+    the T-Deck's letters step its slots and lanes.
   - The grid is one page: the slot's 8 steps over an octave.
   - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab": W and S
     step the lanes, and Q and E step the Editor's tabs as they do on every
@@ -220,32 +251,30 @@ notes are below, and every note is edited where it plays.
 
 The owner asked whether this design fixes the grievances it was written
 against. These are the complaints that recur in the consoles' own forums
-and trackers (r/pico8 and r/tic80 did not answer a search), graded after
-the owner's four Music bugs were fixed, by driving the editor through the
-pointer and the keys (`tests/test_music_editor_ui.py`,
-`tests/test_editor_hh_tabs.py`).
+and trackers (r/pico8 and r/tic80 did not answer a search), graded again
+after the seven improvements the owner approved on 2026-12-01 and chord
+authoring were built, by driving the editor through the pointer and the
+keys in a desk window, full screen and on the T-Deck
+(`tests/test_music_editor_ui.py`, `tests/test_editor_hh_tabs.py`).
 
 | Grievance | Source | Graded | What falls short |
 |---|---|---|---|
-| PICO-8: an effect (and a note's instrument and volume by click) can be set only in tracker mode; pitch mode wants them | [Some Layout Bugs (and Suggestions)](https://www.lexaloffle.com/bbs/?pid=22625) | fixed | one view: a tap picks a note and the step's row sets its wave, volume and effect; the Vol lane sets the height under the pointer. The FX lane steps its effect on rather than offering the eight |
-| PICO-8: the tracker is hard to work with; authors want to draw notes with the mouse | [PICO DAW](https://www.lexaloffle.com/bbs/?pid=166358) ("frustrated by the piano style keyboard layout"), [PICO Composer](https://www.lexaloffle.com/bbs/?tid=47819) | partly | a piano roll: a tap puts or picks, a drag moves a note's pitch. A drag across the steps draws nothing, and a held note is repeated steps, not a bar with a length |
-| PICO-8: no select, copy, paste or duplicate of patterns; no insert mode | [select/copy/paste, insert mode](https://lexaloffle.com/bbs/?pid=15785) | partly | slots: Shift-click or drag selects, the menu and Ctrl+C, V, D copy, paste and make copies. Steps: no insert or delete that shifts the rest, no copy of a run of notes |
-| PICO-8: the wheel does not scroll patterns; Backspace and Delete are slow | [select/copy/paste, insert mode](https://lexaloffle.com/bbs/?pid=15785) | fixed | the wheel pages the lanes with the slot; Backspace takes the step's note off, a right-click offers Delete note |
-| PICO-8: a pattern is 32 notes, so 3/4 needs a hack | [3/4 Music Hack](https://lexaloffle.com/bbs/?pid=78664) | partly | a row lasts one tick of the Tempo and a sound plays as many steps as its Rate fits, so three steps a row is a Rate; a sound holds at most 32 steps, and no beat is ruled |
-| TIC-80: a first note cannot be placed until a pattern exists; authors struggle to "register a note" | [issue #1767](https://github.com/nesbox/TIC-80/issues/1767), [forum](https://itch.io/t/165428/music-editor-documentation-seems-incomplete-or-innacurate) | fixed | an empty bank opens on a sound alone whose grid takes a tap; a tap on a silent slot's span offers the sounds at the pointer |
-| TIC-80: so many cells, no hints | [issue #411](https://github.com/nesbox/TIC-80/issues/411) | partly | every control carries its word (Wave, Vol, FX, "Lead ×4", "Shared: 4 slots play it") and the T-Deck's strip names its keys; the effect chips are glyphs with no name, and touch draws no hints |
-| TIC-80: a reused pattern is edited by mistake; "something should remind me that it is being used elsewhere" | [tracker improvements, #1404](https://github.com/nesbox/TIC-80/issues/1404) | fixed | "Lead ×7", every slot of the sound drawn solid, the once-only ask, Make a copy |
-| TIC-80: the SFX editor hides what is edited; a click on a waveform rewrites the sound | [#1404](https://github.com/nesbox/TIC-80/issues/1404), [tutorial for sfx editor](https://itch.io/t/121342/tutorial-for-sfx-editor) | partly | the head names the slot's sound and its count, and a wave chip sets the picked step's wave alone; there is no one tap for the whole sound's wave |
-| TIC-80: tempo, rows and speed are tedious to change; numbers should drag | [#323](https://github.com/nesbox/TIC-80/issues/323), [#1768](https://github.com/nesbox/TIC-80/issues/1768) | fixed | Tempo and Rate are a slider, T and Shift+T, and the Song head's faster and slower; a step's volume drags |
-| TIC-80: the keys are not a tracker's (OpenMPT, Famitracker, Impulse Tracker) | [#791](https://github.com/nesbox/TIC-80/issues/791), [#1404](https://github.com/nesbox/TIC-80/issues/1404) | not | no note is typed from the keyboard's piano rows; notes go by the pointer or the arrows and Enter, and Space hears the row, not the song from it |
-| TIC-80: the music editor wants a joypad, LSDJ style | [#1546](https://github.com/nesbox/TIC-80/issues/1546) | fixed | the T-Deck page runs on its keys alone: A D slot, W S lane, ↵ note, ↵ held the menu |
+| PICO-8: an effect (and a note's instrument and volume by click) can be set only in tracker mode; pitch mode wants them | [Some Layout Bugs (and Suggestions)](https://www.lexaloffle.com/bbs/?pid=22625) | fixed | nothing: one view, a tap picks a note and the step's row sets its wave, volume, effect and chord; the Vol lane sets the height under the pointer, and the FX lane offers the eight effects by name at the pointer |
+| PICO-8: the tracker is hard to work with; authors want to draw notes with the mouse | [PICO DAW](https://www.lexaloffle.com/bbs/?pid=166358) ("frustrated by the piano style keyboard layout"), [PICO Composer](https://www.lexaloffle.com/bbs/?tid=47819) | partly | a piano roll: a tap puts or picks, a drag from a put note draws a note in each step it crosses, a drag from a picked one moves its pitch. A held note is still repeated steps, not a bar with a length |
+| PICO-8: no select, copy, paste or duplicate of patterns; no insert mode | [select/copy/paste, insert mode](https://lexaloffle.com/bbs/?pid=15785) | fixed | nothing: slots select, copy, paste and make copies; a run of steps is marked by Shift with ← → or a Shift-click, copied and pasted (Ctrl+C, V, the step menu), and a step inserts or deletes with the rest shifting (Shift+↵, Shift+Delete, the step menu) |
+| PICO-8: the wheel does not scroll patterns; Backspace and Delete are slow | [select/copy/paste, insert mode](https://lexaloffle.com/bbs/?pid=15785) | fixed | nothing: the wheel pages the lanes with the slot; Backspace takes the step's note off, the step menu offers Delete note |
+| PICO-8: a pattern is 32 notes, so 3/4 needs a hack | [3/4 Music Hack](https://lexaloffle.com/bbs/?pid=78664) | fixed | three steps a row is a Rate, and the beat is ruled from each row's start, every three steps where its steps split in threes; a sound still holds at most 32 steps (SPEC.md) |
+| TIC-80: a first note cannot be placed until a pattern exists; authors struggle to "register a note" | [issue #1767](https://github.com/nesbox/TIC-80/issues/1767), [forum](https://itch.io/t/165428/music-editor-documentation-seems-incomplete-or-innacurate) | fixed | nothing: an empty bank opens on a sound alone whose grid takes a tap; a tap on a silent slot's span offers the sounds at the pointer |
+| TIC-80: so many cells, no hints | [issue #411](https://github.com/nesbox/TIC-80/issues/411) | partly | every control carries its word, an effect its name (the step's row, the FX lane where the pointer rests, every menu) and a chord its preset's; touch still draws no hints |
+| TIC-80: a reused pattern is edited by mistake; "something should remind me that it is being used elsewhere" | [tracker improvements, #1404](https://github.com/nesbox/TIC-80/issues/1404) | fixed | nothing: "Lead ×7", every slot of the sound drawn solid, the once-only ask, Make a copy |
+| TIC-80: the SFX editor hides what is edited; a click on a waveform rewrites the sound | [#1404](https://github.com/nesbox/TIC-80/issues/1404), [tutorial for sfx editor](https://itch.io/t/121342/tutorial-for-sfx-editor) | fixed | nothing: a wave chip sets the picked step's wave alone, and the head's "All SQR" offers the eight waves for the whole sound, saying which it is or "Mixed waves" |
+| TIC-80: tempo, rows and speed are tedious to change; numbers should drag | [#323](https://github.com/nesbox/TIC-80/issues/323), [#1768](https://github.com/nesbox/TIC-80/issues/1768) | fixed | nothing: Tempo and Rate are a slider hung where it was asked for, T and Shift+T, and the Song head's faster and slower; a step's volume drags |
+| TIC-80: the keys are not a tracker's (OpenMPT, Famitracker, Impulse Tracker) | [#791](https://github.com/nesbox/TIC-80/issues/791), [#1404](https://github.com/nesbox/TIC-80/issues/1404) | fixed on the desk | the Music pane types notes from the piano rows (Z to M, Q to U) at the cursor's step and octave, and Space plays the song from the slot's row; the T-Deck's letters stay its slot and lane keys |
+| TIC-80: the music editor wants a joypad, LSDJ style | [#1546](https://github.com/nesbox/TIC-80/issues/1546) | fixed | nothing: the T-Deck page runs on its keys alone: A D slot, W S lane, ↵ note, ↵ held the menu, whose Steps reaches the step menu |
 
-What would close the gaps, in the order they cost authors time: a drag
-across the steps draws a run of notes (the piano roll's pencil); the FX
-lane offers the eight effects at the pointer; the head sets one wave for
-the whole sound; steps insert and delete with the rest shifting, and a run
-of steps copies; a beat ruled every four steps; the effects named where
-they are picked; the keyboard's piano rows type notes on the desk.
+What is left, in the order it costs authors time: a held note as a bar
+with a length (a sound's steps, not a note's duration, are the model's),
+and hints under touch.
 
 ## Editor Junior
 
