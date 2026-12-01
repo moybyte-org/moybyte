@@ -207,9 +207,16 @@ notes are below, and every note is edited where it plays.
     the chord and every step's wave. The piano rows are the desk's alone:
     the T-Deck's letters step its slots and lanes.
   - The grid is one page: the slot's 8 steps over an octave.
-  - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab": W and S
-    step the lanes, and Q and E step the Editor's tabs as they do on every
-    other tab (`music_handheld-song` is on lane 2).
+  - The hint strip reads "↵ Note, A D Slot, W S Lane, H Hear, Q E Tab":
+    W and S step the lanes, and Q and E step the Editor's tabs as they do on
+    every other tab (`music_handheld-song` is on lane 2). Where the strip
+    runs short, Lane goes first; the tab keys keep its end.
+  - **Hear** is the editor's own play, as Space is PICO-8's and TIC-80's and
+    the desk's: the song from the slot's row, a sound alone the sound, and
+    again it stops (Pause while it plays). It is H on a keyboard, X on a
+    pad, and a tap on its hint; under touch alone, which draws no hints, a
+    Hear button stands in the strip's place. The bar's Play stays the game.
+    A note put with ↵ (a pad's A) sounds as it lands.
   - The game the Editor starts behind it is not heard while the Editor
     holds the screen, so opening the Editor plays nothing until Play or
     Hear (`InputPolicy.heard`).
