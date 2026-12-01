@@ -2,6 +2,7 @@
 #   TouchPad            the touch controls beside a game: when they show, where, what they press
 #   TouchPad.sync       shown or hidden from the input in use, once a change
 #   TouchPad.place      a surface showing a game says where it is: the pad lays out beside it
+#   TouchPad.buttons    whether the game has buttons to press, or gets pause alone
 #   TouchPad.take       the primary finger on the pad: the stick, A, B, pause
 #   TouchPad.others     the other fingers on it, by contact id
 #   TouchPad.paint      its pixels, painted only while a buffer lacks them
@@ -44,6 +45,12 @@ is down on them; pause opens the pause card as it lifts over it. A press on
 the pad is taken before any layer (`InputRouter._route_taps`), and gives a
 desk game the keys; one where a card, the on-screen keyboard or another
 window stands over the pad is theirs.
+
+PAUSE ALONE. A cart whose manifest `input` hint names its inputs and omits
+"buttons" (a touch-only cart: docs/moy_cart_api.md) has no button to
+press, so the pad is its pause control alone (`buttons`): no stick, A or
+B drawn or taken, a press there is the game's, and a desk window opens
+only as wide as pause needs (`band_w`). The console key stays reachable.
 
 TWO FINGERS. The pointer is the primary finger (moy_touch.h), and `take`
 reads it; the input table's other contacts (docs/multitouch_2026-12.md)
@@ -120,7 +127,8 @@ class TouchPad:
         self.mag = 0                # ...and how far, thousandths of its travel
         self._src = None            # the input source it presses through
         self._owe = 0               # buttons lifted before a merge saw them down
-        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
+        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]   # the place `place` laid out for
+        self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
         self._paints = 0            # paints since a change: one per retained buffer
         self.bg = 0                 # the colour under it, its place's
@@ -189,10 +197,21 @@ class TouchPad:
 
     def band_w(self):
         """The width a band beside a game takes to hold the stick at its
-        size: what a desk window opening while the pad shows adds at each
-        side of the game (`WindowedWM._win_size`)."""
+        size, or pause's for a game with no buttons (`buttons`): what a desk
+        window opening while the pad shows adds at each side of the game
+        (`WindowedWM._win_size`)."""
         pm = self.per_mm()
+        if not self.buttons():
+            return int((max(PAUSE_MM, MIN_TAP_MM) + 2 * GAP_MM) * pm + 0.999)
         return int((STICK_MM + 2 * GAP_MM) * pm)
+
+    def buttons(self):
+        """Whether the game beside it has buttons to press: False for a cart
+        whose `input` hint names its inputs without "buttons", which gets
+        pause alone."""
+        cart = self.ws.cart
+        hint = cart.get("input") if cart else None
+        return not hint or "buttons" in hint
 
     def place(self, where, bg, ax, ay, aw, ah, gx, gy, gw, gh):
         """A surface draws a game this frame: `where` BESIDE the game rect
@@ -202,8 +221,10 @@ class TouchPad:
         if not self.on:
             return False
         k = self._key
+        full = self.buttons()
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
-                or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg):
+                or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
+                or k[10] != full):
             k[0] = where
             k[1] = ax
             k[2] = ay
@@ -214,6 +235,8 @@ class TouchPad:
             k[7] = gw
             k[8] = gh
             k[9] = bg
+            k[10] = full
+            self.full = full
             self.bg = bg
             self.let_go()
             self._layout(where, ax, ay, aw, ah, gx, gy, gw, gh)
@@ -247,6 +270,12 @@ class TouchPad:
         d = min(int(STICK_MM * pm), lw - 2 * m, lh - 2 * m)
         bd = min(int(BTN_MM * pm), rh - 2 * m, rw - 2 * m)
         pd = max(tap, int(PAUSE_MM * pm))
+        if not self.full:
+            # pause alone, at the right band's top or the row's right end
+            self.fits = rw >= pd + 2 * m and rh >= pd + 2 * m
+            y = ry + (rh - pd) // 2 if where == ROW else ry + m
+            self.pause = (rx + rw - m - pd if where == ROW else rx + (rw - pd) // 2, y, pd, pd)
+            return
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= pd + 2 * m)
         if not self.fits:
@@ -373,6 +402,8 @@ class TouchPad:
         """The control a press at (px, py) lands on, G_NONE for none."""
         m = self._gap
         z = self.zone
+        if not self.full:
+            return G_PAUSE if self._hit(self.pause, px, py, m // 2) else G_NONE
         if self._hit(self.a, px, py, m):
             return G_A
         if self._hit(self.b, px, py, m):
@@ -556,18 +587,21 @@ class TouchPad:
         g = self.grab
         sec = self._sec
         w = max(2, self._gap // 2)
-        # the stick: the base ring, the knob where the finger holds it
-        r = self.ring
-        cx = self.cx - ox
-        cy = self.cy - oy
-        cv.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, bg)
-        cv.circ(cx, cy, r, edge)
-        cv.circ(cx, cy, r - w, fill)
-        cv.circ(cx + self.kx, cy + self.ky, self.knob,
-                hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
-        # B, A and pause
-        self._button(cv, self.b, ox, oy, 0, g == G_B or sec[G_B], bg, fill, edge, ink, hot, w)
-        self._button(cv, self.a, ox, oy, 1, g == G_A or sec[G_A], bg, fill, edge, ink, hot, w)
+        if self.full:
+            # the stick: the base ring, the knob where the finger holds it
+            r = self.ring
+            cx = self.cx - ox
+            cy = self.cy - oy
+            cv.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, bg)
+            cv.circ(cx, cy, r, edge)
+            cv.circ(cx, cy, r - w, fill)
+            cv.circ(cx + self.kx, cy + self.ky, self.knob,
+                    hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
+            # B and A
+            self._button(cv, self.b, ox, oy, 0, g == G_B or sec[G_B], bg, fill, edge, ink,
+                         hot, w)
+            self._button(cv, self.a, ox, oy, 1, g == G_A or sec[G_A], bg, fill, edge, ink,
+                         hot, w)
         x, y, s, _h = self.pause
         x -= ox
         y -= oy
