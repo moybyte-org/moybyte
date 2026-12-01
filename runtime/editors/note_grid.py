@@ -15,10 +15,12 @@ its end veiled, a looping sound's looped steps again as ghosts ("then
 again"). `page`: one row's span alone (the T-Deck's one page, a finger's
 zoom), paged where it holds more steps than fit.
 
-A press on a cell picks its slot and step and puts the note there, heard,
-or takes it off where it was there (a rest); a drag on from that press
-moves the note along its step; a press past a sound's end grows it by
-rests to there. The host funnels each edit through its `edit` (a shared
+A press on an empty cell picks its slot and step and puts the note
+there, heard; a press on a note picks it (heard), so the step's row sets
+its wave, volume and effect, and a press on the note picked takes it off
+(a rest) where it lets go without a drag. A drag on from a press moves its
+note along its step; a press past a sound's end grows it by rests to
+there. The host funnels each edit through its `edit` (a shared
 sound's once-only ask). Its cursor is a step (the core's) and a note (the
 grid's): the host's keys move it (`move`, `step`), `toggle` puts the note
 there or takes it off.
@@ -65,11 +67,14 @@ class NoteGrid:
         self._pitch = None            # the cursor's note: a semitone
         self._seen = None             # (bank, sound, step, its note) the cursor last followed
         self._lows = {}               # a sound -> the grid's lowest note
-        self._drag = None             # the column a press put a note on
+        self._drag = None             # the column a press put a note on, or picked
+        self._picked = None           # (slot, sound, step) a press picked last
+        self._lift = False            # the press went down on the note picked: let go, it is taken off
 
     def reset(self):
         """A fresh cart: no cursor, no window kept."""
-        self.at = self._pitch = self._seen = self._drag = None
+        self.at = self._pitch = self._seen = self._drag = self._picked = None
+        self._lift = False
         self._lows = {}
         self.cols = []
         self.spans = []
@@ -236,14 +241,20 @@ class NoteGrid:
 
     def pointer(self, me, kind, row, x, y, edit):
         """A press, drag or release at (x, y) in row `row`'s rect: the
-        column's slot and step picked and the note under it put there (or
-        taken off where it was there), past the sound's end a new step
-        there; a drag on from that press moves the note it put. Each edit
-        through `edit(fn)`. True where it acted."""
+        column's slot and step picked; on an empty cell the note under it
+        put there, past the sound's end a new step there; on a note, that
+        note picked; on the note picked, taken off where the press lets go
+        without moving it. A drag on from that press moves its note along
+        its step. Each edit through `edit(fn)`. True where it acted."""
         g = self.at
-        if g is None or kind == "up":
-            self._drag = None
+        if g is None:
             return False
+        if kind == "up":
+            lift, self._lift, self._drag = self._lift, False, None
+            if lift and me.cur_step() is not None and me.cur_step()[0] >= 0:
+                edit(me.toggle_rest)
+                self._picked = None
+            return lift
         lw, rh, cw, rows, low = g
         c = x // cw
         p = low + rows - 1 - row - y // rh
@@ -253,32 +264,78 @@ class NoteGrid:
         if ck == 3:
             return False
         if kind == "down":
+            self._lift = False
             if r >= 0 and r != me.slot:
                 me.select_slot(r, me.lane)
             if me.in_song() and me.slot_sound() < 0:
                 return True
             self._pitch = p
+            self._drag = c
             if k >= me.step_count():
                 if k >= me.STEPS_MAX:
                     return False
                 edit(lambda: self._place(me, p, at=k))
-                self._drag = c
+                self._picked = (r, me.sfx_idx, k)
                 return True
+            was = me.step
             me.select_step(k)
             self.pitch(me)
             self._pitch = p
             st = me.cur_step()
+            on = (r, me.sfx_idx, k)
             if st[0] == p and st[2] > 0:
-                edit(me.toggle_rest)
-                self._drag = None
+                self._lift = self._picked == on and was == k
+                self._picked = on
+                if not self._lift:
+                    self.hear(p)
             else:
                 edit(lambda: self._place(me, p))
-                self._drag = c
+                self._picked = on
         elif kind == "drag" and self._drag == c and me.step == k:
             if me.cur_step()[0] != p:
+                self._lift = False
                 edit(lambda: self._place(me, p))
         else:
             return False
+        return True
+
+    def pick(self, me, row, x, y):
+        """A secondary press at (x, y) in row `row`'s rect: the column's
+        slot and step picked, and the note under it where it has one, no
+        edit. True where it was on a cell."""
+        g = self.at
+        if g is None:
+            return False
+        _lw, rh, cw, rows, low = g
+        c = x // cw
+        p = low + rows - 1 - row - y // rh
+        if x < 0 or not 0 <= c < len(self.cols) or not low <= p < low + rows:
+            return False
+        r, k, ck, _notes = self.cols[c]
+        if ck == 3:
+            return False
+        if r >= 0 and r != me.slot:
+            me.select_slot(r, me.lane)
+        me.select_step(k)
+        st = me.cur_step()
+        self._pitch = st[0] if st is not None and st[0] >= 0 else p
+        self._picked = (r, me.sfx_idx, k)
+        return True
+
+    def picked(self, me):
+        """Whether the cursor's step is the note a press picked last."""
+        pk = self._picked
+        return pk is not None and pk[1] == me.sfx_idx and pk[2] == me.step and (
+            pk[0] < 0 or pk[0] == me.slot)
+
+    def drop(self, me):
+        """The cursor's note taken off (a rest): Delete's, Backspace's. True
+        where there was one."""
+        st = me.cur_step()
+        if st is None or st[0] < 0:
+            return False
+        me.toggle_rest()
+        self._picked = None
         return True
 
     def cursor_row(self, me):
@@ -313,7 +370,7 @@ class NoteGrid:
         pitch = self.pitch(me)
         key = (id(me.bank), me.bank.rev, me.view, me.sfx_idx, me.track_idx, me.slot, me.lane,
                me.step, pitch, low, w, h, fs, rows, page, self.first, len(me.bank.sfx),
-               th.get("surface_light", False))
+               th.get("surface_light", False), self._picked)
         made, out = self._made
         if key == made:
             return out
@@ -324,8 +381,8 @@ class NoteGrid:
             cw = gw // max(n, min(fit, 8))
         self.cols, self.spans = cols, spans
         self.at = (lw, rh, cw, rows, low)
-        head = "%d|%d|%d|%d|%s" % (cw, self.cur, len(cols), low,
-                                   ",".join("%d.%d" % (a, b) for _r, a, b in spans))
+        head = "%d|%d|%d|%d|%d|%s" % (cw, self.cur, len(cols), low, self.picked(me),
+                                      ",".join("%d.%d" % (a, b) for _r, a, b in spans))
         out = []
         for i in range(rows):
             p = low + rows - 1 - i

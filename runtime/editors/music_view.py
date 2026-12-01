@@ -155,10 +155,16 @@ class MusicView:
 
     def hit(self, key, x, y):
         """What a press at (x, y) of canvas `key` lands on: (verb, arg)."""
+        got = self.hit_box(key, x, y)
+        return (got[0], got[1]) if got is not None else (None, None)
+
+    def hit_box(self, key, x, y):
+        """(verb, arg, its rect) a press at (x, y) of canvas `key` lands
+        on, else None."""
         for hx, hy, hw, hh, verb, arg in self.hits.get(key, ()):
             if hx <= x < hx + hw and hy <= y < hy + hh:
-                return verb, arg
-        return None, None
+                return verb, arg, (hx, hy, hw, hh)
+        return None
 
     def flashing(self, now):
         """The sound a copy's flash is on, while it lasts."""
@@ -620,5 +626,5 @@ class MusicView:
                 cv.rect(cx + 3 * u, y + vh - 3 * u, cw - 6 * u, u, th["border"])
             f = st[3] if len(st) > 3 else 0
             fx_glyph(cv, f, cx, fy, cw, fh, ink if f else th["border"], u)
-            self._hit("under", cx, y, cw, vh, "vol_at", (r, k, y + vh - 2 * u, vh - 4 * u))
+            self._hit("under", cx, y, cw, vh, "vol_at", (r, k, vh - 2 * u, vh - 4 * u))
             self._hit("under", cx, fy, cw, fh, "fx_at", (r, k))
