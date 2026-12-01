@@ -198,7 +198,7 @@ def sound_page():
                   shown="!none && !empty && !clip")
         ui.canvas("spans_row", _draw_spans, h=20, reads=["spans"], pointer="spans_press", mark=False, ground="panel",
                   shown="!none && !empty && !clip")
-        with ui.row("body", pad=12, grow=True, shown="!none && !empty"):
+        with ui.row("body", pad=12, gap=0, grow=True, shown="!none && !empty"):
             ui.canvas("names", _draw_names, w="{names_w}", reads=["names"], mark=False, ground="panel",
                       shown="!clip")
             with ui.table("grid", row="{grid_rh}", focus="stops", shown="!clip"):

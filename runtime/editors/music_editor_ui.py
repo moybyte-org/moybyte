@@ -1075,9 +1075,10 @@ class SoundPane(_Music):
         elif part == "step":
             v.draw_step(cv, th, me, x + 12 * u, y, w - 24 * u, h, u, True)
         elif part == "spans":
-            v.draw_spans(cv, th, me, x, y, w, h, u)
+            # under the grid's columns: the body's pad in from the pane's edge
+            v.draw_spans(cv, th, me, x + 12 * u, y, w - 24 * u, h, u)
         else:
-            v.draw_lanes_under(cv, th, me, x, y, w, h, u)
+            v.draw_lanes_under(cv, th, me, x + 12 * u, y, w - 24 * u, h, u)
         self.mu._origin(part if part != "under" else "under", x, y)
 
     def draw(self, dt):

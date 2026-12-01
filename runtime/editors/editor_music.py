@@ -190,7 +190,7 @@ def music_page():
                   mark=False, shown="!none && !clip && !empty")
         ui.empty("", icon="music", lines=["A silent slot.", "Enter, or a tap on it, gives it a sound."],
                  shown="!none && empty")
-        with ui.row("body", grow=True, shown="!none && !empty"):
+        with ui.row("body", gap=0, grow=True, shown="!none && !empty"):
             ui.canvas("names", _draw_names, w="{names_w}", reads=["names"], mark=False, ground="panel",
                       shown="!clip")
             with ui.table("grid", row="{grid_rh}", focus="stops", shown="!clip"):
