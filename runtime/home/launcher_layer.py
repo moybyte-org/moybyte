@@ -105,7 +105,6 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self._lhover = (-1, -1)       # the last pointer sample (a release is not a move)
         self._back_tip = False        # a mouse rests on the bar's way back to the desk
         self._tip_at = [None, None, None]   # its pill's (w, h), and the layout and look it was laid out in
-        self._hold = None             # a press on a card: [index, x, y, ms held]
         self._on_open = self._band_open     # the handheld band's card opened (`Carousel.on_open`)
         self._on_bar = False          # the keys are on the home's bar (BarLayer.focus_enter)
         # The band frame's keys (`_band_frame`; #58/#66: a FULL home repaint
@@ -1173,7 +1172,6 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if not click and self._sptr and self._strip_point(px, py, False, down):
             return True
         if click:
-            self._hold = None
             if self._button_focus is not None:
                 self._button_focus = None    # a press takes the keys' mark away
             if ws.bar_layer.handle_bar_tap(self.strip, px, py):
@@ -1185,8 +1183,6 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
                 self.toggle_favourite()
                 return True
         if self._carousel() and grid.desk() and self._pane_point(px, py, click, down):
-            return True
-        if self._long_press(px, py, click, down):
             return True
         if not self._carousel():
             return self._grid_pointer(px, py, click)
@@ -1200,41 +1196,15 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._lhover = (px, py)
         return True
 
-    def _long_press(self, px, py, click, down):
-        """A press held `ui_draw.LONG_PRESS_MS` on a card without travel selects
-        that card and opens its verbs (`open_card_menu`), the phone home
-        screens' long press; the gesture ends there, so its release is no
-        tap. True the frame it opens."""
-        grid = self.grid
-        if click:
-            i = grid.tile_at(px, py)
-            self._hold = None if i is None else [i, px, py, 0.0]
-            return False
-        h = self._hold
-        if h is None:
-            return False
-        slop = 4 * self.ws.layout.fs + 2              # the DragTap's own
-        if not down or grid.dragging or abs(px - h[1]) > slop or abs(py - h[2]) > slop:
-            self._hold = None
-            return False
-        h[3] += self.ws.frame_state.frame_dt_ms
-        if h[3] < _ui_draw.LONG_PRESS_MS:
-            return False
-        self._hold = None
-        grid.band_cancel()                             # the gesture ends untapped
-        if h[0] != grid.sel and 0 <= h[0] < len(grid.items):
-            grid.sel = h[0]
-        self.open_card_menu((h[1], h[2]))
-        self.ws.mark_dirty()
-        return True
-
     def context(self, x, y):
-        """A right click on a card: that card selected and its verbs as the
-        menu a long press opens, hung where it was clicked."""
+        """A right click or a long press on a card (`InputPolicy.context`):
+        that card selected and its verbs as a menu hung where it was
+        pressed, a finger's gesture ending untapped."""
         grid = self.grid
         i = grid.tile_at(x, y)
         if i is None or not 0 <= i < len(grid.items):
             return False
+        grid.band_cancel()
         grid.sel = i
         return bool(self.open_card_menu((x, y)))
 

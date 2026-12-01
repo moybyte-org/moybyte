@@ -180,7 +180,8 @@ class Layer:
 
     def context(self, x, y):
         """A secondary press at (x, y), in the coordinates its pointer
-        takes (a mouse's right button, `InputPolicy.context`): the menu of
+        takes (a mouse's right button or a finger's long press,
+        `InputPolicy.context`): the menu of
         what is there. By default its page's stop there takes focus (a
         list's row or a grid's card under it current), activating nothing,
         and the host opens its `context_menu` at the frame's tail, once the frame
@@ -192,7 +193,8 @@ class Layer:
         return True
 
     def context_menu(self):
-        """The menu of what has focus: True where one opened."""
+        """The menu of what has focus, a press held on it (a long press's)
+        ending untapped where one opened: True where one opened."""
         return False
 
     def moved(self):
@@ -557,6 +559,10 @@ class _MusicLayer(Layer):
             return True         # the Editor's lent zone (Stage 4) claimed the tap
         ws.music_ui.pointer(px, py, click)   # the page's verbs
         return True
+
+    def context(self, x, y):
+        """A secondary press: the page's canvas under it (a slot's menu)."""
+        return self.ws.music_ui.context(x, y)
 
 
 class _PerfLayer(Layer):

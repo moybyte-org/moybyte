@@ -873,6 +873,8 @@ def board_keys(i):
 def board_at(ev):
     """A press, drag or release on the pasteboard: the slide's (choose,
     move, resize), and the keys to the slide."""
+    if ev.kind == "menu":
+        return
     lay = _lay()
     if ev.kind == "down":
         ui.focus("board")

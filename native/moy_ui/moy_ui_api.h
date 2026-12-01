@@ -1891,6 +1891,9 @@ int moy_ui_api_tap_armed(const moy_ui_ctx_t *c);
 // nothing: a secondary press (a mouse's right button) on what its menu is
 // for. Whether one was there.
 int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y);
+// The press held ends untapped: its release activates nothing (a long press
+// that opened the menu of what it was held on).
+void moy_ui_api_press_end(moy_ui_ctx_t *c);
 void moy_ui_api_at(moy_ui_ctx_t *c, int x, int y, int w, int h);
 // While `on`, what a ui.at rect places draws clipped to the view the rows stack in now, as a
 // stacked row's does: a flowing row's cells scroll with its page and end at its view. Answers

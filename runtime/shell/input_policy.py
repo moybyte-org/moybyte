@@ -22,8 +22,9 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
 - TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
   a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
   else the Editor's, wherever no text is typed.
-- CONTEXT (`context`): a secondary press (a mouse's right button) asks the
-  surface under it for the menu of what is there (`Layer.context`).
+- CONTEXT (`context`): a secondary press (a mouse's right button) or a
+  finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
+  it for the menu of what is there (`Layer.context`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
@@ -40,6 +41,12 @@ would swallow the keystroke of the frame it ran in.
 
 import moy_app as _moy_app
 import ui_draw as _ui_draw
+
+
+# A finger held still this long where it went down is a long press: the
+# menu of what is under it, as the right button opens (`InputPolicy.context`).
+# The toolkit's one threshold, which a Music slot's held Enter reads too.
+LONG_PRESS_MS = _ui_draw.LONG_PRESS_MS
 
 
 def _clip_cut(text):
@@ -277,9 +284,10 @@ class InputPolicy:
 
     def context(self, px, py):
         """A secondary press at (px, py) on the glass -- a mouse's right
-        button, the simulator's, the browser page's, a BLE mouse's: the
-        menu of what is under it, the one a long press, M or a gamepad's X
-        opens (`Layer.context`). On the desk the window under it takes
+        button, the simulator's, the browser page's, a BLE mouse's, or a
+        finger's long press (`InputRouter._long_press`): the menu of what is
+        under it, the one M or a gamepad's X opens (`Layer.context`); the
+        surface ends a press held there untapped where its menu opened. On the desk the window under it takes
         focus first and is asked in its own coordinates (`context_at`),
         else the surface holding the keys. Its `context_menu` (the menu of what
         it focused) runs at the frame's tail, once the frame made the row
@@ -297,7 +305,8 @@ class InputPolicy:
             s = s if s is not None and s.context(px, py) else None
         if s is None:
             return False
-        ws.defer(s.context_menu, toast=False)
+        if s is not True:
+            ws.defer(s.context_menu, toast=False)
         ws.mark_dirty()
         return True
 

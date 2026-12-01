@@ -743,7 +743,7 @@ class PartHost(PageHost):
     def map_pointer(self, kind, x, y):
         """A press on the map picks its cell."""
         g = self._map_at
-        if g is None or kind == "up":
+        if g is None or kind not in ("down", "drag"):
             return
         x0, y0, cols, rows, tw = g
         if not (x0 <= x < x0 + cols * tw and y0 <= y < y0 + rows * tw):
@@ -838,6 +838,8 @@ class PartHost(PageHost):
         """A press on the sheet, its slide and its release: the tile under
         it picked (`_pick_tile`), its loupe over the finger while held."""
         d = self.desk
+        if kind == "menu":
+            return
         if kind == "up":
             d._loupe = None
             self.ws.mark_dirty()

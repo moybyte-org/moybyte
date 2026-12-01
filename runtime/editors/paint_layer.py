@@ -426,6 +426,11 @@ class PaintLayer(Layer):
         return True
 
     def handle_input(self, i):
+        wy = getattr(i, "wheel_y", 0) or 0
+        if wy and not self._pop:
+            p = self.ws.pointer
+            if self.wheel_zoom(p.x, p.y, -1 if wy < 0 else 1):
+                return True
         if not self._pop:
             self.handle_key(i)         # the typed keys: the operations, the sprite before, after
             if i.pressed("y") and self.ws.paint is not None:
@@ -472,15 +477,29 @@ class PaintLayer(Layer):
         self._sync()
         pg = self._page()
         pg.point(px, py, click)
+        self._land(pg)
+        return True
+
+    def context(self, x, y):
+        """A secondary press: the canvas's under it ("menu": the grid's
+        picks the colour there), else the page's stop (`Layer.context`)."""
+        self._sync()
+        pg = self._page()
+        if not pg.context(x, y):
+            return Layer.context(self, x, y)
+        self._land(pg)
+        return True
+
+    @staticmethod
+    def _land(pg):
+        """What a canvas's press does (a sprite the sheet picked) lands
+        with the input, where a desk's frame sees what it changed."""
         q = pg.q
         if q:
-            # what a canvas's press does (a sprite the sheet picked) lands
-            # with the input, where a desk's frame sees what it changed
             pg.q = []
             pg._bind()
             for act, args, src in q:
                 pg.run_action(act, args, src)
-        return True
 
     # -- the page's handlers -------------------------------------------------
 
@@ -517,6 +536,19 @@ class PaintLayer(Layer):
         if pe is not None and 0 <= c < 16:
             pe.color = c
             self.ws.mark_dirty()
+
+    def wheel_zoom(self, x, y, d):
+        """The wheel (and Ctrl+wheel) over the grid at (x, y), in the page's
+        coordinates: the grid zooms a step, PICO-8's sprite editor's -- `d`
+        -1 (the wheel up) in, to the next smaller sprite, 1 out, to the
+        next larger. True where the grid was under it."""
+        pe = self.ws.paint
+        r = self.rect_of("grid")
+        if pe is None or r is None or not (r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]):
+            return False
+        i = pe.SIZES.index(pe.size) if pe.size in pe.SIZES else 0
+        self.set_size(max(0, min(len(pe.SIZES) - 1, i + d)) + 1)
+        return True
 
     def set_size(self, i):
         pe = self.ws.paint
@@ -581,11 +613,20 @@ class PaintLayer(Layer):
         """A press on the grid canvas, its drag and its release, in its
         coordinates: a tap draws, a press-drag-release is ONE stroke, shape
         or selection (#30/#90), the same path for a host mouse and a device
-        touch."""
-        if self.ws.paint is None:
+        touch. A right click ("menu") picks the colour under it, as PICO-8's
+        sprite editor's right button does; a finger's long press, which
+        draws, picks nothing."""
+        pe = self.ws.paint
+        if pe is None:
             return
         x -= self.layout.gm
         y -= self.layout.gmv
+        if kind == "menu":
+            cell = None if self.ws.pointer.down else self._paint_grid_cell(x, y)
+            if cell is not None:
+                pe.pick(cell[0], cell[1])
+                self.ws.mark_dirty()
+            return
         if kind == "down":
             if self._grid_press(x, y):
                 self._follow(x, y)
@@ -1151,6 +1192,8 @@ class PaintLayer(Layer):
         if sheet is None:
             return
         tile = sheet.TILE * self._sheet_geom(sheet)[0]
+        if kind == "menu":
+            return
         if kind == "down":
             self._sheet_press = [y, self._sheet_first, False]
             return

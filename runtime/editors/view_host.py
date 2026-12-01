@@ -233,6 +233,19 @@ class PageHost:
         with the input, where a desk's frame sees what it changed."""
         pg = self._page()
         pg.point(px, py, click)
+        self._land(pg)
+
+    def context(self, x, y):
+        """A secondary press: the page's canvas under it is handed its
+        "menu" event (`uitree_c.CEngine.context`). True where one was."""
+        pg = self._page()
+        if not pg.context(x, y):
+            return False
+        self._land(pg)
+        return True
+
+    @staticmethod
+    def _land(pg):
         q = pg.q
         if q:
             pg.q = []
@@ -297,7 +310,7 @@ class ViewHost(PageHost):
     def view_pointer(self, kind, x, y):
         """A press on the view, its drag and its release, in its coordinates."""
         r = self._view_r
-        if r is None:
+        if r is None or kind == "menu":
             return
         px, py = x + r[0], y + r[1]
         if kind == "down":

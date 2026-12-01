@@ -28,9 +28,9 @@ rest are runtime/host/moy_input_face.py's, generated.
   InputTable       the merged input every surface reads, and the masks: all
                    sixteen names. HostInputTable is the same table over
                    HOST_NAMES, the eight the simulator's keyboard and mouse
-                   can press (the browser's is InputTable: a gamepad at the
-                   page presses all sixteen); a name outside a table's names
-                   is refused
+                   can press (the browser's and the simulator's are
+                   InputTable: a gamepad held at either presses all
+                   sixteen); a name outside a table's names is refused
   InputSource      one producer's held set and key, a row of kind SRC
   Pointer          a screen-space cursor: trackball-relative, touch-absolute
   pointer_state    the pointer a CART sees, one answer for every tier

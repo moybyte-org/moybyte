@@ -169,6 +169,8 @@ s = ui.state(
     target=ui.row_of("targets"),
     uses=ui.model(key="id", id="", label="", note=""),  # Used in's copies
     use=ui.row_of("uses"),
+    menu=False,                     # the current file's verbs as a menu (a right click, a long press)
+    menu_title="",                  # ...its name over them
 )
 ui.app("Files", icon="folder_open", back="back")
 ui.derive("files_shown", cond="@desk || view=files")   # a place's files show, and their verbs
@@ -202,6 +204,7 @@ def open_row(row):
 
 def _verb(verb):
     def act(row):
+        s.menu = False
         f = _f()
         f.cur = f.index(row.id)
         f._act(verb)
@@ -237,6 +240,15 @@ def cancel():
     _f()._close_dialog()
 
 
+def open_menu(row):
+    s.menu_title = row.name
+    s.menu = True
+
+
+def close_menu():
+    s.menu = False
+
+
 ui.hook("opened", opened)
 ui.action("back", "Back", back, when="!@desk && view=files", off="hide")
 ui.action("pick_place", "Show", pick_place, takes="row", hint="")
@@ -250,6 +262,9 @@ for _v, _field in VERBS:
 ui.action("empty", "Empty", empty_trash, when="in_trash && trashed", off="hide")
 ui.action("del_key", "Delete", del_key, takes="char", chars="\b\x7f",
           when="files_shown && cur.v_del && asking=none", off="hide")
+ui.action("open_menu", "Menu", open_menu, takes="row", row="cur", keys=("role:menu",),
+          when="files_shown && asking=none && !menu", off="hide", hint="")
+ui.action("close_menu", "Close", close_menu)
 ui.action("cancel", "Cancel", cancel)
 ui.action("rename_it", "Rename", rename_it)
 ui.action("empty_it", "Empty", empty_it)
@@ -296,6 +311,14 @@ def files_page():
                 if v == "OPEN":
                     ui.button("empty", "danger", icon="trash", alone=True)
                 ui.button(field, _KINDS.get(v, "normal"), icon=_ICONS[v], alone=True)
+        with ui.popover("row_menu", anchor="files.cur", shown="menu", close="close_menu",
+                        w="{@desk?260:186}", wash="page"):
+            with ui.menu("{menu_title}"):
+                for v, field in VERBS:
+                    if v != "DEL":
+                        ui.item(field, icon=_ICONS[v])
+            with ui.menu(""):
+                ui.item("v_del", icon=_ICONS["DEL"], kind="danger")
         with ui.dialog("Rename", ["cancel", "rename_it"], shown="asking=rename"):
             ui.field("Name", "typed", ListShellApp.RENAME_MAX, on="rename_it", edit="open")
         with ui.dialog("Empty the Trash?", ["cancel", "empty_it"], kind="danger", shown="asking=empty"):

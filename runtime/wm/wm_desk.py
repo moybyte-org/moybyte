@@ -56,6 +56,21 @@ def _hex(v):
     return "#%02X%02X%02X" % (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
 
 
+def _in(px, py, r):
+    return r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]
+
+
+class _DeskVerb:
+    """A desk menu's row: `fn(*args)`."""
+
+    def __init__(self, fn, *args):
+        self.fn = fn
+        self.args = args
+
+    def __call__(self):
+        self.fn(*self.args)
+
+
 class _NoDamage:
     """The column page's damage: the desk draws it whole whenever it draws."""
 
@@ -720,6 +735,32 @@ class _BackdropLayer(Layer):
                 ws.spine.open_app(app)
             elif cart is not None:
                 ws.open(cart)
+
+    def context(self, px, py):
+        """A right click or a long press on the desk (`InputPolicy.context`):
+        on a tile its menu, its name over Open; on the ground the desk's,
+        Appearance (its wallpaper and theme), a press held on the column
+        ending untapped. Not on its bar."""
+        ws = self.ws
+        if ws.bar_layer.bar_at("desk", px, py):
+            return False
+        for key, box, label_r, label, cart in self._icon_rects():
+            if _in(px, py, box) or _in(px, py, label_r):
+                rows = [("header", label.upper(), None, "", label),
+                        ("item", "OPEN", _DeskVerb(self._open_icon, key, cart), "play", "Open")]
+                break
+        else:
+            if ws.registered_app("appearance") is None:
+                return False
+            rows = [("item", "APPEARANCE", _DeskVerb(self._open_appearance), "palette", "Appearance")]
+        if self._host is not None:
+            self._host.press_end()
+        ws.menu_ui.open_at(rows, (px, py))
+        return True
+
+    def _open_appearance(self):
+        ws = self.ws
+        ws.spine.open_app(ws.app("appearance"))
 
     def focused(self):
         """The key of the tile the keys are on as the last frame drew the

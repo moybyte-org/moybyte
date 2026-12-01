@@ -12,7 +12,7 @@ Driven on the shell the goldens build, through the real pointer feed."""
 import pytest
 
 import test_shell_goldens as g
-from runtime import launcher_layer, moy_input, ui_draw
+from runtime import input_policy, moy_input, ui_draw
 from runtime import home_hints
 from runtime import home_grid
 from ws_helpers import make_drv

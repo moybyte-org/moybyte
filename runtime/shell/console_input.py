@@ -21,6 +21,7 @@ from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _M
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
+from input_policy import LONG_PRESS_MS
 import ui_draw as _ui_draw
 
 
@@ -37,6 +38,8 @@ class InputRouter:
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
     _press_ev = 0                 # this frame's key event where it is new, else 0
     _sec = 0                      # the secondary button held last frame
+    _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
+    _hold_x = _hold_y = 0         # ...where it went down
 
     def handle_input(self):
         """The frame's keys, routed (`_route_keys`), between two looks at the
@@ -234,8 +237,36 @@ class InputRouter:
         if sec and not self._sec and ws.pointer is not None:
             ws.input_policy.context(ws.pointer.x, ws.pointer.y)
         self._sec = sec
+        self._long_press()
         self._route_taps()
         ws.input_policy.sync()
+
+    def _long_press(self):
+        """A finger -- touch the input in use; a mouse has its right
+        button -- held within the tap's slop of where it went down for
+        `LONG_PRESS_MS` asks for the menu of what is there, as the right
+        button does (`InputPolicy.context`); the surface whose menu opens
+        ends the press untapped. Timed on the frames' input it holds
+        through."""
+        ws = self.ws
+        p = ws.pointer
+        if p is None or not p.down or _ui_draw.input_kind() != "touch":
+            self._hold_ms = -1
+            return
+        if p.click:
+            self._hold_x, self._hold_y, self._hold_ms = p.x, p.y, 0
+            return
+        if self._hold_ms < 0:
+            return
+        slop = 4 * ws.layout.fs + 2
+        if abs(p.x - self._hold_x) > slop or abs(p.y - self._hold_y) > slop:
+            self._hold_ms = -1
+            return
+        self._hold_ms += ws.frame_state.frame_dt_ms
+        if self._hold_ms < LONG_PRESS_MS:
+            return
+        self._hold_ms = -1
+        ws.input_policy.context(self._hold_x, self._hold_y)
 
     def _route_taps(self):
         # Router (docs/history/shell_layers_refactor_v1.md §3): publish the game-space pointer

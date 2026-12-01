@@ -210,7 +210,7 @@ def _bind_media_keys(table):
 
 def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
                       windowed=False, panel_diagonal_in=None, first_variant=None,
-                      kernel_input=False):
+                      kernel_input=False, pad=False):
     """Build the shared console.Workstation wired to host backends.
     `first_variant` ("dark"/"light") is the theme variant of a first run, as
     `console.wire_workstation_core` takes it.
@@ -238,7 +238,12 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     so the device APIs' records (the radio's, the microphone's), which their
     drivers post there, wake a Python program's `on(fn)`. One console a
     process may hold it (the simulator's); by default a console's table is
-    its own, so two consoles in one process never share input."""
+    its own, so two consoles in one process never share input.
+
+    `pad=True` makes the table the boards' sixteen names (`InputTable`), as
+    the browser's console has it, so a gamepad held at the simulator presses
+    X, Y, Select, Start and Home too; by default it is the eight the
+    simulator's keyboard and mouse press (`InputState`)."""
     carts_dir = carts_dir or os.path.expanduser("~/.moybyte/carts")
     _seed_system_carts(carts_dir)
     carts = moy_catalogue.catalogue(carts_dir)
@@ -269,11 +274,9 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     for cv in (canvas, sys_canvas):
         if cv is not None:
             cv._owners = owners
-    if kernel_input:
-        from . import moy_input as _mi
-        inp = InputState(_mi._lib().moy_input_kernel())
-    else:
-        inp = InputState()
+    from . import moy_input as _mi
+    table = _mi.InputTable if pad else InputState
+    inp = table(_mi._lib().moy_input_kernel()) if kernel_input else table()
     ws = console.Workstation(_NullComp(), canvas, inp, carts,
                              sys_canvas=sys_canvas, font_scale=font_scale,
                              panel_diagonal_in=panel_diagonal_in)
