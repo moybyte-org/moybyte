@@ -408,6 +408,8 @@ def seed_entry(src, folder, core=(), modules=None):
     for key in LISTING:
         if man.get(key):
             entry[key] = man[key]
+    if isinstance(man.get("needs"), dict):
+        entry["needs"] = man["needs"]       # Get Carts decides without the cart (needs_why)
     cover = files.get("cover.png")
     if cover is not None and cover[16:24] == bytes.fromhex("0000008000000080"):
         cname = COVER_NAME % (cid, hashlib.sha256(cover).hexdigest()[:ID_HEX])

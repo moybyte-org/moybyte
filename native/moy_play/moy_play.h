@@ -36,7 +36,7 @@
 //   remove_actor, draw_scene     native: the scene texts parsed in C, the live
 //                                world the prelude's Lua tables, at most 256
 //                                actors (a kinded table's cap, 2026-10-08)
-//   mouse, col, W, H             native: the pointer snapshot; globals set at open
+//   col, W, H                    native: globals set at open
 //   net, on_net                  native: moy_match.c's queue, behind multiplayer
 //   wifi, pin_write, pin_read    keep the VM: behind network and pins
 //   open_editor, the app roles,
@@ -133,6 +133,7 @@ bool moy_play_is_game(const moy_cat_entry_t *e);
 #include "moy_tick.h"
 
 struct moy_input;                               // moy_input.h
+struct moy_input_contact;
 
 // Launch flags: on the tick model; the run's route is HOME (the launcher
 // started it, and its exit lands there); the cart's consent admits an
@@ -338,6 +339,10 @@ int  moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint3
 int  moy_play_bind(uint32_t run, struct moy_input *in, uint32_t audio, moy_tick_t *tick);
 int  moy_play_open(uint32_t run);
 int  moy_play_input(uint32_t run, const moy_play_in_t *in);
+// The frame's contacts besides the pointer, in the cart's canvas, C_OUT on
+// each that is not the game's, into the run's touch(1)..touch(4)
+// (moy_input.h, CART SLOTS); the next tick reads them. STALE with no such run.
+int  moy_play_contacts(uint32_t run, const struct moy_input_contact *c, uint8_t n);
 // `ticks` logic ticks of `dt`, the last drawing when `render`; `out` gets
 // MOY_PLAY_QUIT and MOY_PLAY_VIEW. OK, RAISED (the error in `info`), ENDED,
 // NEEDS_VM or STALE.

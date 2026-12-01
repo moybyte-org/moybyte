@@ -16,6 +16,7 @@ and it offers what the console can do for a second player.
 
 import layout_base as _lb
 import ui_draw as _ui_draw
+from moy_store_base import needs_touch as _needs_touch
 
 SOLO = "solo"
 NEARBY = "nearby"
@@ -141,8 +142,10 @@ def clear_same_screen(ws):
 
 
 def nearby_info(ws, cart):
-    """`(shown, live, reason)` for the NEARBY CONSOLE row."""
-    if not _has_multiplayer(cart):
+    """`(shown, live, reason)` for the NEARBY CONSOLE row. A cart that
+    needs touches (moy-spec SPEC.md 7.3) is never offered it: a linked match
+    carries buttons alone (docs/netplay_v1.md)."""
+    if not _has_multiplayer(cart) or _needs_touch(cart or {}):
         return False, False, ""
     link = getattr(ws, "link", None)
     if link is None:

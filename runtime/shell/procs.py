@@ -100,12 +100,8 @@ def _nobtn(name, player=None):
     return False
 
 
-def _notouch():
+def _notouch(i=0):
     return None
-
-
-def _nomouse():
-    return (0, 0, False, False, False, 0, 0)
 
 
 def _nomode(on=True):
@@ -114,7 +110,7 @@ def _nomode(on=True):
 
 # A detached run's input verbs: a background game reads nothing.
 MUTED = {"btn": _nobtn, "btnp": _nobtn, "key": _nokey, "keyp": _nokey,
-         "touch": _notouch, "mouse": _nomouse, "textmode": _nomode}
+         "touch": _notouch, "textmode": _nomode}
 
 
 class Run:
@@ -159,6 +155,10 @@ class Run:
         # (`Workstation.game_view` turns it into the source rect).
         self.view = None
         self.cart_start_ms = None   # the Player's start stamp, the cart's time() counts from; None before one
+        # A cart's touch(1)..touch(4): moy_input.SLOT_WORDS int32 (moy_input.h,
+        # CART SLOTS), made zeroed by the Player's start, fed each frame and
+        # ticked by its Python ticks; None before a start.
+        self.slots = None
 
 
 def _is_app(cart):

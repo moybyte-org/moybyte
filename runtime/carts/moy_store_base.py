@@ -256,7 +256,7 @@ API_LEVEL = 1
 # The API is frozen from the first public release; until then the level stays
 # and the fingerprint is re-pinned freely.
 API_FROZEN = False
-# API fingerprint: level 1 sha256 473d8036874dfcf5a903a1ebb433cdb3f609f588a18cfc6d8372b4454852487c
+# API fingerprint: level 1 sha256 6d4202ea2dbd7143c0816fc04509881d621493d3619705ae9130f1867ce0972f
 API_LOWEST = 1
 
 
@@ -284,6 +284,34 @@ def api_text(level):
     """Why a cart that needs API level `level` waits for a newer firmware."""
     return ("Needs a newer firmware: it uses API level %d, this console has %d. "
             "Update in Settings." % (level, API_LEVEL))
+
+
+def needs_touch(c):
+    """The touches at once a manifest, catalogue or index entry `c` cannot be
+    played without (its `needs`, moy-spec SPEC.md 7.3), 0 for none."""
+    nd = c.get("needs")
+    n = nd.get("touch") if isinstance(nd, dict) else None
+    return n if type(n) is int and n > 0 else 0
+
+
+def needs_why(c, touches):
+    """Why a console reading `touches` at once (None: no pointer) cannot play
+    `c`, as Get Carts lists it and the refusal's title says it; None when it
+    can. The one place the wording lives (docs/multitouch_2026-12.md)."""
+    n = needs_touch(c)
+    if not n or (touches or 0) >= n:
+        return None
+    return "Needs a multi-touch screen" if n > 1 else "Needs a touch screen"
+
+
+def needs_text(c, touches):
+    """The refusal's words under needs_why's title: what the cart needs and
+    what this console has."""
+    n = needs_touch(c)
+    if not touches:
+        return "It is played on a touch screen, and this console has none."
+    return ("It is played with %d fingers on the screen at once, and this "
+            "console reads %d. It plays on a bigger touch screen." % (n, touches))
 
 
 def unseeded(man):

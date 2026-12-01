@@ -180,6 +180,9 @@ def blocker(inst, cart, plan, free, runs, fit=None):
     newer = _ci.newer_why(cart)
     if newer is not None:
         return newer
+    need = _ci.needs_why(cart, inst.touches())
+    if need is not None:
+        return need + "."
     if not runs:
         return "This console can't play this kind of cart."
     if _ci.is_revoked(cart):

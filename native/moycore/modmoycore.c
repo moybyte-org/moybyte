@@ -174,7 +174,7 @@ static int push_mp_to_lua(lua_State *L, mp_obj_t v)
         lua_pushlstring(L, sp, len);
         return 1;
     }
-    if (mp_obj_is_type(v, &mp_type_tuple)) {           // touch()/mouse() fan out
+    if (mp_obj_is_type(v, &mp_type_tuple)) {           // touch() fans out
         size_t n = 0;
         mp_obj_t *items = NULL;
         mp_obj_tuple_get(v, &n, &items);
@@ -1597,6 +1597,7 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_SNAP_ROOM_Y), MP_ROM_INT(SNAP_ROOM_Y) },
     { MP_ROM_QSTR(MP_QSTR_SNAP_ROOM_W), MP_ROM_INT(SNAP_ROOM_W) },
     { MP_ROM_QSTR(MP_QSTR_SNAP_ROOM_H), MP_ROM_INT(SNAP_ROOM_H) },
+    { MP_ROM_QSTR(MP_QSTR_SNAP_SLOT),   MP_ROM_INT(SNAP_SLOT) },
     // ...and the audio queue's.
     { MP_ROM_QSTR(MP_QSTR_AQ_SLOTS),    MP_ROM_INT(AQ_SLOTS) },
     { MP_ROM_QSTR(MP_QSTR_AQ_MAX),      MP_ROM_INT(AQ_MAX) },

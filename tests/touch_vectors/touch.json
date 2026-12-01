@@ -1,0 +1,70 @@
+{
+ "_": "SPEC.md 7.3: touch(i)'s slots. Each case is a run of ticks; before each, hand your host the contacts down now (down: [id, x, y], in the order they pressed) and those that pressed and lifted since the last tick (taps: [id, x, y], at the lift place), then compare touch(0) .. touch(4) with `touch`: [x, y, tapped, held] or null for nil. The canvas is 320x240 unless the case says. Run against moycore by `make -C libmoy touch-test`.",
+ "cases": [
+  {
+   "name": "one finger is the pointer, and lingers where it lifted",
+   "ticks": [
+    {"down": [[1, 10, 20]], "taps": [], "touch": [[10, 20, true, true], null, null, null, null]},
+    {"down": [[1, 12, 22]], "taps": [], "touch": [[12, 22, false, true], null, null, null, null]},
+    {"down": [], "taps": [], "touch": [[12, 22, false, false], null, null, null, null]}
+   ]
+  },
+  {
+   "name": "a second finger takes slot 1, and is nil from the tick after its lift",
+   "ticks": [
+    {"down": [[1, 10, 10]], "taps": [], "touch": [[10, 10, true, true], null, null, null, null]},
+    {"down": [[1, 10, 10], [2, 50, 60]], "taps": [], "touch": [[10, 10, false, true], [50, 60, true, true], null, null, null]},
+    {"down": [[1, 10, 10], [2, 52, 61]], "taps": [], "touch": [[10, 10, false, true], [52, 61, false, true], null, null, null]},
+    {"down": [[1, 10, 10]], "taps": [], "touch": [[10, 10, false, true], null, null, null, null]}
+   ]
+  },
+  {
+   "name": "the first finger's lift is a lift, never a jump; the next press while the pointer is free is the pointer's",
+   "ticks": [
+    {"down": [[1, 10, 10], [2, 50, 50]], "taps": [], "touch": [[10, 10, true, true], [50, 50, true, true], null, null, null]},
+    {"down": [[2, 51, 51]], "taps": [], "touch": [[10, 10, false, false], [51, 51, false, true], null, null, null]},
+    {"down": [[2, 52, 52], [3, 70, 70]], "taps": [], "touch": [[70, 70, true, true], [52, 52, false, true], null, null, null]}
+   ]
+  },
+  {
+   "name": "a contact keeps its slot to its lift; a new one takes the lowest free slot, leaving holes",
+   "ticks": [
+    {"down": [[1, 0, 0], [2, 10, 10], [3, 20, 20]], "taps": [], "touch": [[0, 0, true, true], [10, 10, true, true], [20, 20, true, true], null, null]},
+    {"down": [[1, 0, 0], [3, 21, 21]], "taps": [], "touch": [[0, 0, false, true], null, [21, 21, false, true], null, null]},
+    {"down": [[1, 0, 0], [3, 21, 21], [4, 30, 30]], "taps": [], "touch": [[0, 0, false, true], [30, 30, true, true], [21, 21, false, true], null, null]}
+   ]
+  },
+  {
+   "name": "a contact that finds no free slot is not the cart's until it lifts",
+   "ticks": [
+    {"down": [[1, 0, 0], [2, 1, 1], [3, 2, 2], [4, 3, 3], [5, 4, 4], [6, 5, 5]], "taps": [], "touch": [[0, 0, true, true], [1, 1, true, true], [2, 2, true, true], [3, 3, true, true], [4, 4, true, true]]},
+    {"down": [[1, 0, 0], [3, 2, 2], [4, 3, 3], [5, 4, 4], [6, 5, 5]], "taps": [], "touch": [[0, 0, false, true], null, [2, 2, false, true], [3, 3, false, true], [4, 4, false, true]]},
+    {"down": [[1, 0, 0], [3, 2, 2], [4, 3, 3], [5, 4, 4]], "taps": [], "touch": [[0, 0, false, true], null, [2, 2, false, true], [3, 3, false, true], [4, 4, false, true]]},
+    {"down": [[1, 0, 0], [3, 2, 2], [4, 3, 3], [5, 4, 4], [7, 9, 9]], "taps": [], "touch": [[0, 0, false, true], [9, 9, true, true], [2, 2, false, true], [3, 3, false, true], [4, 4, false, true]]}
+   ]
+  },
+  {
+   "name": "a press and lift between two ticks is there for one tick, tapped and not held",
+   "ticks": [
+    {"down": [[1, 5, 5]], "taps": [], "touch": [[5, 5, true, true], null, null, null, null]},
+    {"down": [[1, 5, 5]], "taps": [[2, 40, 40]], "touch": [[5, 5, false, true], [40, 40, true, false], null, null, null]},
+    {"down": [[1, 5, 5]], "taps": [], "touch": [[5, 5, false, true], null, null, null, null]}
+   ]
+  },
+  {
+   "name": "a tap while the pointer is free is the pointer's",
+   "ticks": [
+    {"down": [], "taps": [[1, 30, 30]], "touch": [[30, 30, true, false], null, null, null, null]},
+    {"down": [], "taps": [], "touch": [[30, 30, false, false], null, null, null, null]}
+   ]
+  },
+  {
+   "name": "slots 1 to 4 are clamped to the canvas; touch(0) is not",
+   "canvas": [128, 128],
+   "ticks": [
+    {"down": [[1, -3, 300], [2, 200, -5]], "taps": [], "touch": [[-3, 300, true, true], [127, 0, true, true], null, null, null]},
+    {"down": [[1, -3, 300], [2, 64, 140]], "taps": [], "touch": [[-3, 300, false, true], [64, 127, false, true], null, null, null]}
+   ]
+  }
+ ]
+}

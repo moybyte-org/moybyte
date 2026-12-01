@@ -60,10 +60,10 @@ def _assert_refused_as_newer(ws, fmt):
 
 
 def test_a_python_cart_from_a_newer_console_is_refused_before_it_runs(tmp_path):
-    ws = _ws_with(tmp_path, "Future Py", "moy-2", "python", "main.py",
+    ws = _ws_with(tmp_path, "Future Py", "moy-3", "python", "main.py",
                   "raise RuntimeError('ran')\n")
     open_cart(ws, "Future Py")
-    _assert_refused_as_newer(ws, "moy-2")
+    _assert_refused_as_newer(ws, "moy-3")
 
 
 def test_a_spec_cart_from_a_newer_console_is_refused_before_it_runs(tmp_path):
@@ -75,12 +75,12 @@ def test_a_spec_cart_from_a_newer_console_is_refused_before_it_runs(tmp_path):
     host_app.moy_carts.ensure_dirs(str(carts))
     d = carts / "future_lua.moy"
     d.mkdir()
-    (d / "manifest.json").write_text(json.dumps({"format": "moy-2", "title": "Future Lua"}))
+    (d / "manifest.json").write_text(json.dumps({"format": "moy-3", "title": "Future Lua"}))
     (d / "main.lua").write_text("error('ran')\n")
     ws = host_app.build_workstation(str(carts))
     assert "lua" in ws.runtimes
     open_cart(ws, "Future Lua")
-    _assert_refused_as_newer(ws, "moy-2")
+    _assert_refused_as_newer(ws, "moy-3")
 
 
 @pytest.mark.parametrize("fmt, spec", [("moy-1", True), ("moy-2", True), ("moy-10", True),

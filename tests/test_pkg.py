@@ -144,8 +144,9 @@ def test_an_entry_whose_depends_is_not_a_list_of_ids_is_left_out():
 class Inst:
     """The install role's server, bound, over a host folder."""
 
-    def __init__(self, root, net=None, chip=("esp32s3", 2), fit=None, shelf=()):
+    def __init__(self, root, net=None, chip=("esp32s3", 2), fit=None, shelf=(), touches=1):
         self._root = root
+        self._touches = touches
         self._net = net
         self._chip = chip
         self._fit = fit
@@ -186,6 +187,9 @@ class Inst:
 
     def runtimes(self):
         return ("lua", "wasm")
+
+    def touches(self):
+        return self._touches
 
     def fit(self, runtime, pages, module_len, interp):
         return self._fit

@@ -584,6 +584,10 @@ int hl_play_frame(uint32_t run, int ticks, float dt, int render, int x, int y, i
     return moy_play_frame(run, (uint8_t)ticks, dt, render != 0, out);
 }
 
+/* The frame's contacts besides the pointer (moy_play_contacts). */
+int hl_play_contacts(uint32_t run, const moy_input_contact_t *c, int n)
+{ return moy_play_contacts(run, c, (uint8_t)n); }
+
 int hl_play_end(uint32_t run, int why) { return moy_play_end(run, why); }
 
 int hl_play_info(uint32_t run, moy_play_info_t *out) { return moy_play_info(run, out); }

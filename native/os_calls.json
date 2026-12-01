@@ -185,6 +185,7 @@
     {"name": "install.memory", "server": "shell"},
     {"name": "install.chip", "server": "shell"},
     {"name": "install.runtimes", "server": "shell"},
+    {"name": "install.touches", "server": "shell"},
     {"name": "install.home", "server": "shell"},
     {"name": "install.can_pick", "server": "shell"},
     {"name": "install.pick", "server": "shell"},

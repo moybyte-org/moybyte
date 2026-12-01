@@ -257,9 +257,10 @@ typedef struct moy_input moy_input_t;
 enum {
     MOY_INPUT_C_EDGE = 1,       // pressed since the last merge
     MOY_INPUT_C_PRIMARY = 2,    // the source's pointer
+    MOY_INPUT_C_OUT = 4,        // a cart's reader's: not the game's (CART SLOTS)
 };
 
-typedef struct {
+typedef struct moy_input_contact {
     int32_t x, y;
     uint32_t id;
     uint8_t flags;
@@ -519,6 +520,27 @@ int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now);
 // it, as a placed pointer is. Returns how many.
 uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
                                moy_input_contact_t *out, uint8_t cap);
+
+// CART SLOTS. A cart's touch(1)..touch(4) (moy-spec SPEC.md 7.3): the
+// contacts besides its pointer, each in the lowest free slot from press to
+// lift. The state is MOY_INPUT_SLOT_WORDS int32 its reader keeps, zeroed for
+// a new run. Each frame, slots_frame takes the frame's contacts in the cart's
+// canvas, the reader having marked C_OUT on each that is not the game's (it
+// pressed outside the game's rect, a pad control holds it, the game's window
+// has not the pointer); a contact first seen OUT, or without its press edge
+// (it pressed before the reader looked, or past the set's cap), or that finds
+// no free slot, is not the cart's until it lifts, and PRIMARY ones are the pointer's,
+// touch(0). Each tick that reads the slots is followed by slots_tick. Slot k
+// (1..4) answers words (k-1)*4 + 1..3: x and y clamped to w x h, and the
+// pointer's flags, P_LIVE | P_HELD | P_CLICK, 0 for nil. A contact's press
+// edge stays until a tick takes it, and one that lifts before a tick read it
+// stays one tick, tapped and not held: a quick tap is never lost to a slow
+// tick.
+#define MOY_INPUT_SLOTS 4u
+#define MOY_INPUT_SLOT_WORDS (MOY_INPUT_SLOTS * 4u + MOY_INPUT_CONTACTS)
+void moy_input_slots_frame(int32_t *st, const moy_input_contact_t *c, uint8_t n,
+                           int32_t w, int32_t h);
+void moy_input_slots_tick(int32_t *st);
 
 // The loop's input stages (modmoy_input.c, over what moy_input.loop_bind
 // bound; moy_loop_board.c calls them): the inputs a frame merges, the

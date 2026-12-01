@@ -1699,6 +1699,93 @@ uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
     return n;
 }
 
+// -- cart slots (moy_input.h, CART SLOTS) --
+// Words: per slot id, x, y, flags; then the ids not the cart's until they lift.
+#define SLOT_REFUSED (MOY_INPUT_SLOTS * 4u)
+
+static int32_t slot_clamp(int32_t v, int32_t n) {
+    return n <= 0 ? v : v < 0 ? 0 : v >= n ? n - 1 : v;
+}
+
+static const moy_input_contact_t *slot_find(const moy_input_contact_t *c, uint8_t n,
+                                            int32_t id) {
+    for (uint8_t i = 0; i < n; i++) {
+        if ((int32_t)c[i].id == id) {
+            return &c[i];
+        }
+    }
+    return NULL;
+}
+
+void moy_input_slots_frame(int32_t *st, const moy_input_contact_t *c, uint8_t n,
+                           int32_t w, int32_t h) {
+    for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
+        int32_t *s = st + k * 4u;
+        if (s[0] == 0 || !(s[3] & MOY_INPUT_P_HELD)) {
+            continue;                   // free, or lifted and waiting for its tick
+        }
+        const moy_input_contact_t *f = slot_find(c, n, s[0]);
+        if (f != NULL) {
+            s[1] = slot_clamp(f->x, w);
+            s[2] = slot_clamp(f->y, h);
+        } else if (s[3] & MOY_INPUT_P_CLICK) {
+            s[3] = MOY_INPUT_P_LIVE | MOY_INPUT_P_CLICK;    // a tap no tick has read
+        } else {
+            s[0] = s[1] = s[2] = s[3] = 0;
+        }
+    }
+    int32_t *refused = st + SLOT_REFUSED;
+    for (uint32_t r = 0; r < MOY_INPUT_CONTACTS; r++) {
+        if (refused[r] != 0 && slot_find(c, n, refused[r]) == NULL) {
+            refused[r] = 0;
+        }
+    }
+    for (uint8_t i = 0; i < n; i++) {
+        int32_t id = (int32_t)c[i].id;
+        if (id == 0 || (c[i].flags & MOY_INPUT_C_PRIMARY)) {
+            continue;
+        }
+        bool known = false;
+        for (uint32_t k = 0; k < MOY_INPUT_SLOTS + MOY_INPUT_CONTACTS && !known; k++) {
+            known = (k < MOY_INPUT_SLOTS ? st[k * 4u] : refused[k - MOY_INPUT_SLOTS]) == id;
+        }
+        if (known) {
+            continue;
+        }
+        int32_t *s = NULL;
+        bool theirs = (c[i].flags & (MOY_INPUT_C_OUT | MOY_INPUT_C_EDGE)) == MOY_INPUT_C_EDGE;
+        for (uint32_t k = 0; k < MOY_INPUT_SLOTS && s == NULL && theirs; k++) {
+            if (st[k * 4u] == 0) {
+                s = st + k * 4u;
+            }
+        }
+        if (s == NULL) {
+            for (uint32_t r = 0; r < MOY_INPUT_CONTACTS; r++) {
+                if (refused[r] == 0) {
+                    refused[r] = id;
+                    break;
+                }
+            }
+            continue;
+        }
+        s[0] = id;
+        s[1] = slot_clamp(c[i].x, w);
+        s[2] = slot_clamp(c[i].y, h);
+        s[3] = MOY_INPUT_P_LIVE | MOY_INPUT_P_HELD | MOY_INPUT_P_CLICK;
+    }
+}
+
+void moy_input_slots_tick(int32_t *st) {
+    for (uint32_t k = 0; k < MOY_INPUT_SLOTS; k++) {
+        int32_t *s = st + k * 4u;
+        if (s[0] != 0 && !(s[3] & MOY_INPUT_P_HELD)) {
+            s[0] = s[1] = s[2] = s[3] = 0;          // its lift's one tick is read
+        } else {
+            s[3] &= ~MOY_INPUT_P_CLICK;
+        }
+    }
+}
+
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) {
     const moy_input_sample_t *s = &t->smp;
     if (!s->any) {

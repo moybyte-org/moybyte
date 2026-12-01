@@ -19,6 +19,7 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 
 from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
 from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END, PB_SECONDARY as _PB_SECONDARY
+from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY, C_OUT as _C_OUT
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
 from input_policy import LONG_PRESS_MS
@@ -40,6 +41,7 @@ class InputRouter:
     _sec = 0                      # the secondary button held last frame
     _hold_ms = -1                 # a finger's press held still: its ms held (-1 none)...
     _hold_x = _hold_y = 0         # ...where it went down
+    _crows = None                 # the contacts a cart's slots read (_publish_contacts)
 
     def handle_input(self):
         """The frame's keys, routed (`_route_keys`), between two looks at the
@@ -241,6 +243,38 @@ class InputRouter:
         self._route_taps()
         ws.input_policy.sync()
 
+    def _publish_contacts(self, tp):
+        """The frame's contacts for a cart's touch(1)..touch(4) (moy_input.h,
+        CART SLOTS): `ws.input.game_contacts`, rows [x, y, id, flags] kept
+        here, and `game_contacts_n` of them. Each but the pointer's (PRIMARY,
+        touch(0)) is mapped into the game's canvas as the pointer is, and
+        marked C_OUT where it is not the game's: off the game's picture, on a
+        touch pad control, or while a desk window other than the game's has
+        the pointer. The run's slots take it from there (the Player, or
+        native/moy_play for a run the kernel drives)."""
+        ws = self.ws
+        inp = ws.input
+        rows = self._crows
+        if rows is None:
+            rows = self._crows = [[0, 0, 0, 0] for _ in range(_CONTACTS)]
+        n = inp.contacts(ws.pointer, rows)
+        if n:
+            wm = ws.wm
+            live = wm.player_has_pointer() if wm.has_desk else True
+            pad = tp.on
+            for i in range(n):
+                r = rows[i]
+                f = r[3]
+                if f & _C_PRIMARY:
+                    continue
+                x = r[0]
+                y = r[1]
+                if not live or (pad and tp.holds(r[2])) or not wm.game_has(x, y):
+                    r[3] = f | _C_OUT
+                r[0], r[1] = wm.game_xy(x, y)
+        inp.game_contacts = rows
+        inp.game_contacts_n = n
+
     def _long_press(self):
         """A finger -- touch the input in use; a mouse has its right
         button -- held within the tap's slop of where it went down for
@@ -270,7 +304,7 @@ class InputRouter:
 
     def _route_taps(self):
         # Router (docs/history/shell_layers_refactor_v1.md §3): publish the game-space pointer
-        # (so a cart's touch()/mouse() reads the 320x240 viewport, not the panel, #39),
+        # (so a cart's touch() reads the 320x240 viewport, not the panel, #39),
         # then walk the z-ordered stack top -> bottom and let the first layer that
         # claims the tap handle it. A modal overlay (About / system menu) sits above the
         # content, so it consumes the tap (and clears the game pointer's tap so a running
@@ -301,6 +335,7 @@ class InputRouter:
         tp = ws.tpad
         if tp.on:
             tp.others()
+        self._publish_contacts(tp)
         if tp.on and tp.take(px, py, click, p.down):
             ws._ptr_was_down = p.down
             ws._ptr_last_x = px

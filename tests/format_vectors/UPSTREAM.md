@@ -5,7 +5,7 @@
 
 | | |
 |---|---|
-| vendored at | `09b8c93` (format.json added there, 2026-11-17) |
+| vendored at | `a3fce28` (a level-2 host's cases, 2026-12-01) |
 
 SPEC.md §13 says how a host compares a manifest's `format` with its own level;
 each case gives a `format`, the host's level and the verdict: `runs`, `newer`

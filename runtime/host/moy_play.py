@@ -486,9 +486,24 @@ def open(run):  # noqa: A001 -- the module's verb
     _rc(d.hl_play_open(int(run)))
 
 
-def frame(run, ticks, dt, render, x, y, touch, face=0, room=None):
+_CONTACTS = []
+
+
+def frame(run, ticks, dt, render, x, y, touch, face=0, room=None, rows=None, n=0):
     d, lb = _play()
     out = _U32(0)
+    if rows is not None:
+        from moy_input_face import moy_input_contact_t, CONTACTS
+        if not _CONTACTS:
+            _CONTACTS.append((moy_input_contact_t * CONTACTS)())
+        c = _CONTACTS[0]
+        if n < 0 or n > CONTACTS or n > len(rows):
+            raise ValueError("frame: n")
+        for i in range(n):
+            r = rows[i]
+            k = c[i]
+            k.x, k.y, k.id, k.flags = r[0], r[1], r[2], r[3]
+        d.hl_play_contacts(int(run), c, int(n))
     rx, ry, rw, rh = room if room is not None else (0, 0, 0, 0)
     rc = d.hl_play_frame(int(run), int(ticks), float(dt), 1 if render else 0,
                          int(x), int(y), int(touch), int(face),
