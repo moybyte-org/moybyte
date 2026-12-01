@@ -263,7 +263,7 @@ int moy_touch_track(moy_touch_set_t *s, const moy_touch_raw_t *raw, uint8_t n, b
         }
     }
     // the contacts that stay, in press order, then the new presses
-    moy_touch_contact_t next[MOY_TOUCH_CONTACTS];
+    moy_touch_contact_t next[MOY_TOUCH_CONTACTS] = {{0}};
     uint8_t m = 0;
     for (uint8_t j = 0; j < s->n; j++) {
         if (!kept[j]) {
