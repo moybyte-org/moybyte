@@ -255,6 +255,20 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
 # without this line the row answers ABSENT.
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
 
+# --- TLS: what no peer of this image speaks ----------------------------------
+# The curves and the protocol features no peer uses go, as on the C3 Zero.
+# Public certificates and key exchanges are P-256, P-384, P-521 and X25519 (the
+# CA/Browser Forum's curves, all kept), the secure door's own key is P-256
+# (native/moy_net/moy_tls_srv.c), and nothing here speaks DTLS, which
+# MicroPython's base turns on for its ssl module, or renegotiates a session.
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP192R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+
 # NTP (native/moy_net/moy_wifi.c) asks the moment the station has an address:
 # a handshake waits for that answer, so lwIP's random first delay is off.
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n

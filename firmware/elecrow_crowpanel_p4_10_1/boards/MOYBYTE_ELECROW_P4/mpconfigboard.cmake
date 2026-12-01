@@ -15,7 +15,10 @@ set(SDKCONFIG_DEFAULTS
 
 list(APPEND MICROPY_DEF_BOARD
     MICROPY_HW_BOARD_NAME="Moybyte Elecrow P4 (CrowPanel Advance 10.1, C6 WiFi)"
-    MICROPY_PY_NETWORK_WLAN=1
+    # No `network.WLAN`: the station is the kernel's (MOY_NET_WIFI in
+    # mpconfigboard.h), and the port's class is the Zero's fallback alone
+    # (device/device_wifi.py kernel_wlan, tests/test_no_vm_calls_in_drivers.py).
+    MICROPY_PY_NETWORK_WLAN=0
     # No `bluetooth` module: the BLE keyboard is the kernel's central over
     # NimBLE (native/moy_input, MOY_INPUT_BLE in mpconfigboard.h).
     MICROPY_PY_BLUETOOTH=0
