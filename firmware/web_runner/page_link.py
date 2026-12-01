@@ -20,7 +20,60 @@ it and does it in its next pointerup or keydown (page_core.html, THE ASKS).
 
 What the page answers comes back as one event, `page` (web_input), heard
 here: whether it is full screen, the sentence on where it keeps the carts,
-and anything it has to say (an import's outcome, a lost link)."""
+and anything it has to say (an import's outcome, a lost link).
+
+THE MICROPHONE (`MicLink`). The browser's microphone is the producer of the
+`mic` device API's driver (native/moy_audio/moy_mic.h), as a board's I2S
+task is, so `moybyte.mic` and the recorder over it (runtime/editors/
+clip_record.py) are the boards' own. The page says whether it can record
+(`mic`: getUserMedia in a secure context, an audio input listed, the
+permission not denied), and the driver has a microphone at CLIP_RATE while
+it can; while a process holds it the page streams (the ask `mic`), mono,
+11,025 Hz, 16-bit, at most 2 s a take, its samples a `pcm` field of the same
+event (base64), pushed into the driver's ring. A refusal at the browser's
+prompt is the page saying it cannot: the driver lets the holder go, and its
+next read says there is no microphone."""
+
+import binascii
+
+try:
+    import moy_mic as _MIC
+except ImportError:
+    try:
+        from runtime import moy_mic as _MIC
+    except ImportError:  # a console whose image has no audio: no microphone
+        _MIC = None
+
+MIC_RATE = 11025        # the clips' rate (runtime/run/audio.py CLIP_RATE)
+
+
+class MicLink:
+    """The page's microphone behind the driver: `heard(ev)` takes the page's
+    word and samples, `tick()` once a frame asks the page to stream while a
+    process holds the microphone and to stop once none does."""
+
+    def __init__(self, ask):
+        self._ask = ask
+        self.can = False        # the page can record, by its word
+        self.streaming = False  # the page was asked to stream
+
+    def heard(self, ev):
+        if "mic" in ev:
+            self.can = bool(ev["mic"])
+            if self.can:
+                if not _MIC.present():
+                    _MIC.sim(MIC_RATE)
+            else:
+                _MIC.reset()
+        pcm = ev.get("pcm")
+        if pcm and self.can and _MIC.owner():
+            _MIC.push(binascii.a2b_base64(pcm))
+
+    def tick(self):
+        held = self.can and _MIC.owner() != 0
+        if held != self.streaming:
+            self.streaming = held
+            self._ask("mic", on=held)
 
 
 class PageLink:
@@ -39,6 +92,7 @@ class PageLink:
         self.fast = 0               # 1 its board has the fast console (https), 2 this page is it
         self.kept = ""              # where the page keeps the carts, its sentence
         self._asks = []
+        self.mic = MicLink(self._ask) if _MIC is not None else None
 
     def _ask(self, do, **kw):
         kw["do"] = do
@@ -91,7 +145,10 @@ class PageLink:
         self._ask("go", url="http://%s/?fast" % self.host)
 
     def drain(self):
-        """The asks since the last frame, for the page, or None."""
+        """The asks since the last frame, for the page, or None; the
+        microphone's among them."""
+        if self.mic is not None:
+            self.mic.tick()
         if not self._asks:
             return None
         asks, self._asks = self._asks, []
@@ -108,9 +165,9 @@ class PageLink:
         the notice titled `title` down, where it is the one up: a
         conversion's progress, said each second, ends so), `tell`
         a card ([title, [line, tone], ...]), whose Open goes to `go` where it
-        names an address (where a Zero that moved went), and `offer` one whose
+        names an address (where a Zero that moved went), `offer` one whose
         Open plays a cart ([title, folder, [line, tone], ...]): an import's
-        report."""
+        report, and the microphone's `mic` and `pcm` (MicLink)."""
         if "fs" in ev:
             self.fullscreen = bool(ev["fs"])
         if "canfs" in ev:
@@ -125,6 +182,10 @@ class PageLink:
             self.fast = int(ev["fast"] or 0)
         if "kept" in ev:
             self.kept = str(ev["kept"] or "")
+        if self.mic is not None and ("mic" in ev or "pcm" in ev):
+            self.mic.heard(ev)
+            if "pcm" in ev and len(ev) == 2:
+                return              # samples only: nothing on the glass changed
         say = ev.get("say")
         if say:
             title = str(say[0])

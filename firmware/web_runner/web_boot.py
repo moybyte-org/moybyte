@@ -1361,6 +1361,37 @@ def _edit_state(ws):
     return out
 
 
+def _junior_state(ws):
+    """Editor Junior as the last draw left it, for a harness that taps it,
+    or None where it is not shown: its tap `targets`, [kind, x, y, w, h] on
+    the glass each (a strip's tile named by its action, `tile:sfx`), its
+    recorder's values (`rec`: taking, a take to hear, the time used 0..100,
+    hearing; its `rec_error`) and the cart's recordings (`clips`: [file,
+    bytes] each)."""
+    app = getattr(ws, "editor_app", None)
+    desk = getattr(ws, "editor_desk", None)
+    if app is None or desk is None or not getattr(app, "junior", False):
+        return None
+    j = desk.junior_view()
+    if j is None:
+        return None
+    import junior_rules as R
+    ox, oy = desk._origin()
+    strips = j.strips()
+    out = []
+    for (x, y, w, h), t in j._targets:
+        kind = t[0]
+        if kind == "tile" and 0 <= t[1] < len(strips) and 0 <= t[2] < len(strips[t[1]].acts):
+            kind = "tile:%s" % R.action_of(j.program(), strips[t[1]].acts[t[2]])
+        out.append([kind, ox + x, oy + y, w, h])
+    m = j.musicview()
+    me = m.editor()
+    clips = [[s.clip, len(s.pcm or b"")] for s in me.bank.sfx
+             if s.clip is not None] if me is not None else []
+    return {"targets": out, "rec": list(m.rec_vals()), "rec_error": m.rec_error,
+            "recording": m.recorder is not None, "clips": clips}
+
+
 def _input_state(ws):
     """Which input the console follows, for a harness that drives it with a
     gamepad: the input in use and the one the hints draw the keys of
@@ -1415,10 +1446,21 @@ def state_json():
     st["sync"] = {"acked": _S.get("sync_acked", 0),
                   "busy": any(w.busy() for w in _watchers())}
     st["edit"] = _edit_state(_S["ws"])
+    st["junior"] = _junior_state(_S["ws"])
     pg = _S["ws"].page
     st["page"] = None if pg is None else {"fs": pg.fullscreen, "kept": pg.kept,
                                           "served": pg.served, "canfs": pg.can_fullscreen,
                                           "app": pg.app, "host": pg.host}
+    mic = getattr(pg, "mic", None)
+    if mic is not None:
+        import devices
+        face = devices.api("mic")
+        st["mic"] = {"can": mic.can, "streaming": mic.streaming,
+                     "present": face is not None,
+                     "rate": face.rate() if face is not None else None,
+                     "holder": face.holder() if face is not None else 0}
+    else:
+        st["mic"] = None
     cf = _S["ws"].confirm
     st["card"] = {"verb": cf.verb, "title": cf.title,
                   "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None

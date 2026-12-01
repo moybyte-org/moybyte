@@ -656,6 +656,47 @@ host:location.hostname,fast:window.moyFast?(location.protocol==="https:"?2:1):0}
 // an iPad's Safari opens a file chooser only from inside a tap's own handler,
 // whatever userActivation says, and a touch's pointerup is not one there: it
 // arms every file ask and does it in the next touchend.
+// THE MICROPHONE (page_link.py, MicLink): the console's driver has one while
+// the page says it can record -- getUserMedia in a secure context, an audio
+// input listed, the permission not denied -- said at load and again when the
+// devices or the permission turn. While a process holds it the console asks
+// (`mic`, on) and the page streams: mono, brought down to MIC_RATE by a box
+// filter over its own context's rate (the boards' recorder's decimation),
+// 16-bit, at most MIC_MAX samples a take, each block's samples a `page`
+// event's `pcm` in base64. Asked off, or past MIC_MAX, every track stops (the
+// browser's own recording sign goes); a refusal at the prompt says it cannot.
+var MIC_RATE=11025,MIC_MAX=2*MIC_RATE,MIC=null;
+function micSay(can){send({type:"page",mic:can?1:0});}
+function micProbe(){var md=navigator.mediaDevices;
+if(!window.isSecureContext||!md||!md.getUserMedia||!md.enumerateDevices){micSay(false);return;}
+md.enumerateDevices().then(function(ds){
+var any=ds.some(function(d){return d.kind==="audioinput";});
+if(!any||!navigator.permissions||!navigator.permissions.query){micSay(any);return;}
+navigator.permissions.query({name:"microphone"}).then(function(p){micSay(p.state!=="denied");
+p.onchange=micProbe;},function(){micSay(true);});},function(){micSay(false);});}
+function micOn(){if(MIC)return;var me=MIC={n:0,acc:0,cnt:0,ph:0};
+navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,
+noiseSuppression:false,autoGainControl:false}}).then(function(st){me.st=st;
+if(MIC!==me){micStop(me);return;}
+var AC=window.AudioContext||window.webkitAudioContext,c=me.ctx=new AC(),rate=c.sampleRate;
+var src=c.createMediaStreamSource(st),sp=c.createScriptProcessor(2048,1,1),mute=c.createGain();
+mute.gain.value=0;src.connect(sp);sp.connect(mute);mute.connect(c.destination);
+sp.onaudioprocess=function(e){if(MIC!==me)return;
+var d=e.inputBuffer.getChannelData(0),out=new Int16Array(d.length),k=0;
+for(var i=0;i<d.length&&me.n+k<MIC_MAX;i++){me.acc+=d[i];me.cnt++;me.ph+=MIC_RATE;
+if(me.ph>=rate){me.ph-=rate;var v=Math.round(me.acc/me.cnt*32767);
+out[k++]=v>32767?32767:v<-32768?-32768:v;me.acc=0;me.cnt=0;}}
+if(k){me.n+=k;var b=new Uint8Array(out.buffer,0,2*k),t="";
+for(i=0;i<b.length;i++)t+=String.fromCharCode(b[i]);send({type:"page",pcm:btoa(t)});}
+if(me.n>=MIC_MAX)micOff();};
+if(c.state!=="running")c.resume().catch(function(){});
+},function(){if(MIC===me)MIC=null;micSay(false);});}
+function micStop(me){if(me.st)me.st.getTracks().forEach(function(t){t.stop();});
+if(me.ctx)me.ctx.close().catch(function(){});}
+function micOff(){var me=MIC;MIC=null;if(me)micStop(me);}
+if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener)
+navigator.mediaDevices.addEventListener("devicechange",micProbe);
+micProbe();
 var ASKED=null,PICK=document.getElementById("pick"),PICKED=null;
 function askLive(a){if(IOS&&a.do!=="fullscreen")return false;
 var u=navigator.userActivation;return !u||u.isActive;}
@@ -663,6 +704,7 @@ function asks(list){for(var i=0;i<list.length;i++){var a=list[i];
 if(a.do==="save"){if(WORKER)WORKER.postMessage({t:"export",cart:a.cart});}
 else if(a.do==="pod"){if(WORKER)WORKER.postMessage({t:"pod",cart:a.cart});}
 else if(a.do==="go"){if(/^https?:\/\//.test(a.url||"")){window.__moyWent=a.url;location.assign(a.url);}}
+else if(a.do==="mic"){if(a.on)micOn();else micOff();}
 else if(askLive(a))askDo(a);else askArm(a);}}
 function askArm(a){ASKED=a;window.__moyAsked=a.do;
 send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":"Tap to choose a file",

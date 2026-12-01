@@ -112,6 +112,10 @@ name: Web console E2E
 #                                  the board's idle ladder keeps its light.
 #   tests/test_web_clip_e2e.py     a cart's recorded sound (a clip file
 #                                  beside it) plays through the page's audio.
+#   tests/test_web_mic_e2e.py      Junior's Record tile records from the
+#                                  browser's microphone (Chrome's fake media
+#                                  stream) and keeps a clip; no microphone,
+#                                  or a refused prompt, disables it.
 #
 # Every suite gated on MOYBYTE_WEB_E2E is named in the drive step below
 # (tests/test_preflight_web_filter.py), which is how first_run and
@@ -336,6 +340,7 @@ jobs:
             tests/test_web_load_progress_e2e.py \
             tests/test_web_site_embed_e2e.py tests/test_web_pointer_e2e.py \
             tests/test_web_wake_lock_e2e.py tests/test_web_clip_e2e.py \
+            tests/test_web_mic_e2e.py \
             tests/test_web_fonts.py tests/test_web_look_parity.py \
             tests/test_editor_ladder_icons.py
 

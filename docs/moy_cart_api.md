@@ -906,9 +906,12 @@ Since #170 the model is PICO-8-parity:
   sound, so a music row and the Rules "sound" tile reach it with no new verb;
   `loop` repeats it, and `reverb`/`dampen` apply. A host that cannot play one,
   or a missing file, is silence. The desk Editor's Sounds list records one
-  from the microphone where the console has one (`runtime/editors/clip_record.py`), and
+  from the microphone where the console has one (`runtime/editors/clip_record.py`; the
+  browser console's is the page's, `firmware/web_runner/page_link.py`), and
   a clip's Record again, on the desk and the handheld Music tab, records over
-  it in its place, so `sfx(n)` and the songs still reach it. The choices, and whose they are (#8,
+  it in its place, so `sfx(n)` and the songs still reach it. A clip crosses
+  the sync wire as its bytes (`runtime/carts/moy_sync.py`'s BINARY_SUFFIXES),
+  so it travels with its cart between a board and a browser. The choices, and whose they are (#8,
   2026-12-01): that a recording travels inside its cart, with no consent rule,
   is the owner's; the rest is the implementer's — a clip is a bank entry
   rather than a pack or a verb, one fixed format with no header, 11,025 Hz
