@@ -674,6 +674,9 @@
   {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
   {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
   {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
-  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"}
+  {"test": "tests/glass/test_carts.py::test_a_cart_error_names_its_line", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_a_cart_error_names_its_line"},
+  {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
+  {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
+  {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"}
  ]
 }

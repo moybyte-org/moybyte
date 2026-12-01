@@ -15,7 +15,11 @@
 #include "moy_cat.h"
 #include "moy_crash.h"
 #include "moy_input.h"
+#if __has_include("moy_tpad.h")
 #include "moy_tpad.h"
+#else
+int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contact_t *c, uint8_t nc);
+#endif
 #pragma weak moy_tpad_front
 #include "moy_json.h"
 #include "moy_match.h"
@@ -1089,18 +1093,19 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     moy_input_sample(r->in, &smp);
     moy_input_contact_t c[MOY_INPUT_CONTACTS];
     uint8_t nc = F.ops->map != NULL ? moy_input_sample_contacts(r->in, c, MOY_INPUT_CONTACTS) : 0;
-    int pad = MOY_TPAD_GAME;
+    // its answer by sign (moy_tpad.h): BACK negative, MINE positive
+    int pad = 0;
     if (F.ops->map != NULL && moy_tpad_front != NULL) {
         pad = moy_tpad_front(r->in, &smp, c, nc);
-        if (pad == MOY_TPAD_BACK) {
+        if (pad < 0) {
             return front_back();
         }
     }
     // The pointer, in the run's canvas: none while the pad holds it.
     if (smp.any && F.ops->map != NULL) {
         int32_t x = smp.x, y = smp.y;
-        bool in = F.ops->map(F.ops->ctx, &x, &y) && pad != MOY_TPAD_MINE;
-        if (smp.edge && !in && pad != MOY_TPAD_MINE) {
+        bool in = F.ops->map(F.ops->ctx, &x, &y) && pad <= 0;
+        if (smp.edge && !in && pad <= 0) {
             return front_back();
         }
         r->ptr[0] = x;
