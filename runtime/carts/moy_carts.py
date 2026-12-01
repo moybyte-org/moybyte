@@ -429,6 +429,48 @@ def set_graduated(cart_or_path, value=True):
     return changed
 
 
+# --- the Editor a cart opens in (docs/media/editor_2026-12/README.md) ---------
+#
+# `"moybyte": {"editor": "junior"}` opens the cart in Editor Junior on a
+# big screen; Grow clears it and Back to Junior writes it again. The same
+# read-modify-write as save_manifest_meta: every other field kept, atomic.
+
+def editor_of(cart_dir):
+    """The manifest's `moybyte.editor` ("junior"), else None."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return None
+    v = man.get("moybyte") if isinstance(man, dict) else None
+    got = v.get("editor") if isinstance(v, dict) else None
+    return got if isinstance(got, str) else None
+
+
+def set_editor(cart_dir, editor):
+    """Write the manifest's `moybyte.editor` (None removes it). True iff
+    the manifest was rewritten."""
+    path = cart_dir + "/manifest.json"
+    try:
+        man = json.loads(_read_recover(path))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(man, dict):
+        return False
+    v = man.get("moybyte")
+    if not isinstance(v, dict):
+        if editor is None:
+            return False
+        v = man["moybyte"] = {}
+    if v.get("editor") == editor:
+        return False
+    if editor is None:
+        v.pop("editor", None)
+    else:
+        v["editor"] = editor
+    _write_atomic(path, json.dumps(man))
+    return True
+
+
 # --- manifest metadata (title/author) editing (#94) --------------------------
 #
 # The Config tab's "CART INFO" mini-editor (cards_layer.py): a kid-editable

@@ -141,6 +141,8 @@ def icon_file(name):
         return None
     if name == "system_icons.moygfx":
         name = "pixel/" + name
+    elif name == "blocks.pic":
+        name = "blocks/" + name
     elif name.startswith("ptr-"):
         name = "pointer/" + name
     try:

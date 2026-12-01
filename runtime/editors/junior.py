@@ -1,0 +1,1024 @@
+# Map (grep -n a name to jump there):
+#   Junior            Editor Junior's work surface: the rail, a tab's page, the game, Moy
+#   Junior.draw       the whole frame, its taps and focus stops recorded as it draws
+#   Junior.tap        what a tap on a recorded target does
+#   Junior.handle_input  the keys and the pad: focus, pick, back
+#   Junior.edit       one edit of the rules: recorded, saved, the level restarted
+#   Junior.undo       Undo and Redo: the tab and the strip they changed, flashed
+"""Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
+Editor's mode for young children on a big screen, entered per cart through
+its manifest's `"moybyte": {"editor": "junior"}` (`EditorApp.junior_for`).
+It is the desk Editor's workspace `junior` (runtime/editors/editor_panes.py's
+JUNIOR), drawn and driven here instead of through panes:
+
+- a rail of big picture tabs (Rules, Paint, Map, Music), Undo and Redo at
+  its foot; Paint, Map and Music open the full Editor's tab there for now;
+- the work area: Rules, the cart's blocks as rule strips
+  (runtime/editors/junior_rules.py), whose tiles open pickers that offer
+  only what is legal there; or Peek code, the code read only;
+- the live game at 320x240 in the desk's Run slot (`EditorDesk._game`,
+  docked by `_dock`), the keys' pill under it and Play;
+- Moy in the corner with a hint in pictures, or after a key or pad press
+  the focus ring and the hint strip.
+
+The program edited is the Blocks tab's (`block_ui.blocks_ed`), so its undo
+steps, its save and its compile are the Blocks tab's own; an edit saves at
+once and restarts the playtest (`EditorApp.reload`)."""
+
+import ui_draw as _ui
+import ui_font as _ui_font
+import block_pictures as _pictures
+import junior_rules as R
+from ticks import _ticks_ms, _ticks_diff
+
+# The design's measures, in desk units (README "Editor Junior"): the rail,
+# its tabs and Undo and Redo; a tile and a strip; the game's frame.
+RAIL_W, TAB, TAB_PITCH, TAB_TOP = 112, 88, 100, 14
+HIST_H, HIST_PITCH = 64, 72
+TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
+CELL, CELL_GAP, PER_ROW = 64, 10, 7
+NUM_CELL, NUM_GAP = 64, 8
+GAME_W, GAME_H = 320, 240
+HOLD_MS = 450                   # a press held this long shows its tile's word
+FLASH_MS = 900                  # what Undo brought back, lit
+RESTART_MS = 1500               # the pill says the level restarted
+
+# The rail: (tab, its glyph, its word).
+TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
+        ("music", "music", "Music"))
+# The full Editor's tab a rail entry opens while Junior has no page of its own.
+_FULL_TAB = {"paint": "paint", "map": "map", "music": "music"}
+
+# A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
+# (README "What did not survive contact with the theme").
+_TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (61, 13),
+               R.WORLD: (58, 11)}
+_TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
+             R.WORLD: (20, 3)}
+
+# A trigger's word.
+_DIR_WORD = {"left": "left", "right": "right", "up": "up", "down": "down", "a": "A", "b": "B"}
+_ARROW = {"left": "arr_l", "right": "arr_r", "up": "arr_u", "down": "arr_d"}
+
+# The hint strip after a key or pad press.
+_PAD_HINTS = ("confirm", "Pick", "back", "Back", "left right", "Tile", "up down", "Rule")
+
+
+def trigger_word(key):
+    """Trigger `key`'s word under its tile."""
+    if key == "start":
+        return "level starts"
+    kind, _c, arg = key.partition(":")
+    if key == "held:lr":
+        return "left right held"
+    if kind == "held":
+        return _DIR_WORD[arg] + " held"
+    if kind == "press":
+        return _DIR_WORD[arg] + " pressed"
+    if kind == "touch":
+        return "touches " + arg
+    return key
+
+
+class Junior:
+    """The Junior workspace of the desk Editor `desk` (`EditorDesk`)."""
+
+    def __init__(self, ws, desk):
+        self.ws = ws
+        self.desk = desk
+        self.tab = "rules"
+        self.page = None            # whose rules: a thing's tag, or R.LEVEL
+        self.words = False          # Aa: every tile's word under it
+        self.peeking = False        # Peek code in the work area
+        self.picked = 0             # the strip Peek code shows lit
+        self.pick = None            # an open picker: dict(kind, strip, tile, ...)
+        self.keys = False           # a key or pad press came last: rings and hints
+        self.focus = (0, 0)         # (row, stop) of the focus stops
+        self.flash = None           # (page, strip, until): what Undo brought back
+        self.restarted = 0          # when an edit last restarted the level
+        self._press = None          # (target, x, y, when) of a press not yet released
+        self.held = None            # (rect, word) shown while a press is held
+        self._targets = []          # (rect, target) the last draw placed, top last
+        self._rows = []             # the focus stops, a row a list of (rect, target)
+        self._tiles = {}            # tag -> sprite tile, from the scene
+        self._tiles_for = None
+        self.top = 0                # the first strip the page shows
+        self._run_owed = False      # the frame's playtest asked to start again
+
+    def _run(self):
+        self._run_owed = False
+        self.ws.editor_app.junior_run()
+
+    # -- the program --------------------------------------------------------------
+
+    def _be(self):
+        bu = self.ws.block_ui
+        if bu.blocks_ed is None:
+            bu.build()
+        return bu.blocks_ed
+
+    def program(self):
+        be = self._be()
+        return be.program if be is not None else R.B.empty_program()
+
+    def _scene(self):
+        """The scene's actors (a list of dicts), read once per scene text."""
+        sc = self.ws.run.project.scenes
+        names = getattr(sc, "names", None) if sc is not None else None
+        raw = sc.raw(names[0]) if names else None
+        if raw is not self._tiles_for:
+            self._tiles_for = raw
+            self._tiles = {}
+            try:
+                import json
+                actors = json.loads(raw) if raw else []
+            except ValueError:
+                actors = []
+            self._actors = actors if isinstance(actors, list) else []
+            for a in self._actors:
+                if isinstance(a, dict) and a.get("tag") not in self._tiles:
+                    self._tiles[a.get("tag")] = a.get("tile", 0)
+        return self._actors if raw else []
+
+    def tags(self):
+        return R.tags_of(self.program(), self._scene())
+
+    def pages(self):
+        return R.pages(self.program(), self.tags())
+
+    def _page(self):
+        keys = [k for k, _t in self.pages()]
+        if self.page not in keys:
+            self.page = keys[0]
+        return self.page
+
+    def strips(self):
+        return R.strips(self.program(), self._page())
+
+    # -- editing -----------------------------------------------------------------
+
+    def edit(self, fn, *args):
+        """One edit of the rules: an undo step of the Blocks tab's, the
+        program saved and the playtest restarted on it. `fn(prog, ...)`."""
+        be = self._be()
+        if be is None:
+            return None
+        be._record()
+        got = fn(be.program, *args)
+        be.dirty = True
+        be.reflow()
+        self.changed()
+        return got
+
+    def changed(self):
+        """The program moved (an edit, Undo, Redo): saved, and the frame
+        runs the cart as edited from the level's start."""
+        ws = self.ws
+        self.restarted = _ticks_ms() or 1
+        app = ws.editor_app
+        if app.playing():
+            app.reload()
+        else:
+            app.save_current()
+        ws.mark_dirty()
+
+    def _snap(self):
+        """Each page's strips as text: what `undo` compares to find what moved."""
+        prog = self.program()
+        import json
+        return [(k, [json.dumps(s.stmt) for s in R.strips(prog, k)]) for k, _t in self.pages()]
+
+    def undo(self, redo=False):
+        """Undo (or Redo) one edit: its tab shown, the strip it changed lit
+        for a moment, the level restarted."""
+        ws = self.ws
+        before = self._snap()
+        h = ws.history
+        if not (h.redo() if redo else h.undo()):
+            return False
+        self.pick = None
+        self.peeking = False
+        self.tab = "rules"
+        after = self._snap()
+        old = dict(before)
+        for k, rows in after:
+            was = old.get(k, [])
+            if rows == was:
+                continue
+            i = 0
+            while i < len(rows) and i < len(was) and rows[i] == was[i]:
+                i += 1
+            self.page = k
+            self.flash = (k, min(i, max(0, len(rows) - 1)), _ticks_ms())
+            self._show(i)
+            break
+        self.changed()
+        return True
+
+    # -- a tap ---------------------------------------------------------------------
+
+    def tap(self, t):
+        """Target `t` (as the draw recorded it) taken."""
+        ws = self.ws
+        app = ws.editor_app
+        kind = t[0]
+        if kind == "tab":
+            self.pick = None
+            if t[1] == "rules":
+                self.tab = "rules"
+                self.peeking = False
+            else:
+                app.leave_junior(tab=_FULL_TAB[t[1]])
+            return
+        if kind == "undo":
+            self.undo(t[1])
+            return
+        if kind == "game":
+            ws.wm.move_focus("desktop")
+            return
+        if kind == "play":
+            app.junior_play()
+            return
+        if kind == "close_peek":
+            self.peeking = False
+            return
+        if kind == "grow":
+            app.grow_junior()
+            return
+        if kind == "page":
+            self.page = t[1]
+            self.pick = None
+            self.top = 0
+            return
+        if kind == "pick":
+            self._picked(t[1])
+            return
+        if kind == "num":
+            self._number(t[1])
+            return
+        if kind == "bin":
+            self._bin()
+            return
+        if kind == "off":
+            self.pick = None
+            return
+        if kind == "grey":
+            app.leave_junior(block=t[1])
+            return
+        # a strip's tile, its +, or "+ rule": its picker, a number tile's numbers
+        i, j = t[1], t[2]
+        if kind == "tile" and j >= 0:
+            s = self.strips()[i]
+            b = s.acts[j]
+            if R.number_of(b) is not None and R.action_of(self.program(), b) is not None:
+                lo, hi = R.number_range(self.program(), b)
+                self.pick = {"kind": "num", "strip": i, "tile": j, "lo": lo, "hi": hi,
+                             "cur": R.number_of(b)}
+                return
+        self.pick = {"kind": kind, "strip": i, "tile": j}
+        self.picked = i if i >= 0 else self.picked
+
+    def _picked(self, key):
+        """A tile picked in the open picker."""
+        p = self.pick
+        self.pick = None
+        if p is None:
+            return
+        pg = self._page()
+        kind, i, j = p["kind"], p["strip"], p["tile"]
+        if kind == "rule":
+            i = self.edit(R.add_rule, pg, key)
+            self._show(i)
+        elif kind == "tile" and j < 0:
+            self.edit(R.set_trigger, pg, i, key)
+        elif kind == "tile":
+            self.edit(R.set_action, pg, i, j, key)
+        elif kind == "add":
+            self.edit(R.add_action, pg, i, key)
+
+    def _number(self, v):
+        p = self.pick
+        self.pick = None
+        if p is not None and v != p["cur"]:
+            self.edit(R.set_number, self._page(), p["strip"], p["tile"], v)
+
+    def _bin(self):
+        """The picker's bin: the tile it was opened from gone, or from a +
+        or a trigger, the rule."""
+        p = self.pick
+        self.pick = None
+        if p is None:
+            return
+        pg = self._page()
+        if p["tile"] >= 0 and p["kind"] in ("tile", "num"):
+            self.edit(R.remove_action, pg, p["strip"], p["tile"])
+        else:
+            self.edit(R.remove_rule, pg, p["strip"])
+
+    def _show(self, i):
+        """Strip `i` brought into the page's view."""
+        if i < self.top:
+            self.top = i
+        n = self._fits()
+        if n and i >= self.top + n:
+            self.top = i - n + 1
+
+    # -- the pointer -------------------------------------------------------------
+
+    def _at(self, px, py):
+        for k in range(len(self._targets) - 1, -1, -1):
+            (x, y, w, h), t = self._targets[k]
+            if x <= px < x + w and y <= py < y + h:
+                return t, (x, y, w, h)
+        return None, None
+
+    def handle_pointer(self, px, py, click):
+        """A press finds its target; its release takes it, unless it was held
+        long enough to show the tile's word. A press in the editor gives the
+        keys back from the game."""
+        ws = self.ws
+        down = ws.pointer.down
+        if click:
+            self.keys = False
+            if ws.wm.input_holder() == "desktop":
+                ws.wm.move_focus("menu")
+            t, r = self._at(px, py)
+            self._press = (t, r, _ticks_ms())
+            self.held = None
+            ws.mark_dirty()
+            return True
+        p = self._press
+        if p is None:
+            return False
+        t, r, at = p
+        if down:
+            if self.held is None and t is not None and t[0] in ("tile", "pick") \
+                    and _ticks_diff(_ticks_ms(), at) >= HOLD_MS:
+                self.held = (r, self.word_of(t))
+                ws.mark_dirty()
+            elif self.held is None:
+                ws.request_frame()
+            return True
+        self._press = None
+        if self.held is not None:
+            self.held = None
+        elif t is not None:
+            self.tap(t)
+        elif self.pick is not None:
+            self.pick = None
+        ws.mark_dirty()
+        return True
+
+    def word_of(self, t):
+        """The word of a tile target."""
+        prog = self.program()
+        if t[0] == "pick":
+            key = t[1]
+            return R.ACTIONS[key][2] if key in R.ACTIONS else trigger_word(key)
+        i, j = t[1], t[2]
+        s = self.strips()[i]
+        if j < 0:
+            return trigger_word(s.when) if s.when else "no tile in Junior"
+        b = s.acts[j]
+        a = R.action_of(prog, b)
+        return self._action_word(a, b) if a else "no tile in Junior"
+
+    def _action_word(self, a, b):
+        w = R.ACTIONS[a][2]
+        n = R.number_of(b)
+        return w + " " + str(n) if n is not None and a != "sfx" and a != "music" else w
+
+    # -- the keys ------------------------------------------------------------------
+
+    def handle_input(self, i):
+        """The arrows move the focus (left and right in a row, up and down
+        between rows), A or Enter picks, B or Esc goes back."""
+        moved = None
+        for name, d in (("left", (0, -1)), ("right", (0, 1)), ("up", (-1, 0)),
+                        ("down", (1, 0))):
+            if i.pressed(name):
+                moved = d
+        pick = i.pressed("a")
+        back = i.pressed("b") or i.pressed("stop")
+        if moved is None and not pick and not back:
+            return False
+        ws = self.ws
+        first = not self.keys
+        self.keys = True
+        ws.mark_dirty()
+        if first and moved is not None:
+            return True                 # the first press shows where the focus is
+        rows = self._rows
+        if back:
+            if self.pick is not None:
+                self.pick = None
+            elif self.peeking:
+                self.peeking = False
+            return True
+        if not rows:
+            return True
+        r, c = self.focus
+        r = min(r, len(rows) - 1)
+        if moved is not None:
+            dr, dc = moved
+            if dr:
+                r = max(0, min(len(rows) - 1, r + dr))
+                c = min(c, len(rows[r]) - 1)
+            else:
+                c = max(0, min(len(rows[r]) - 1, c + dc))
+            self.focus = (r, c)
+            return True
+        c = min(c, len(rows[r]) - 1)
+        self.tap(rows[r][c][1])
+        return True
+
+    # -- drawing -------------------------------------------------------------------
+
+    def _fits(self):
+        g = getattr(self, "_geo", None)
+        return g[4] if g else 0
+
+    def draw(self, cv, th, lay, u, dt):
+        """The frame in the content rect: the ground, the rail, the work
+        area, the game's frame and what is under it, Moy or the hints, the
+        open picker, the focus ring and a held tile's word."""
+        self._targets = []
+        rows = self._rows = []
+        ws = self.ws
+        if not self._run_owed and not ws.editor_app.playing():
+            self._run_owed = True
+            ws.defer(self._run)
+        x0, y0, W, H = lay.cx, lay.cy, lay.cw, lay.ch
+        self.th, self.cv, self.u = th, cv, u
+        self.dark = not _ui.is_light(th)
+        cv.rect(x0, y0, W, H, th["panel"])
+        # the rail
+        rw = RAIL_W * u
+        cv.rect(x0, y0, rw, H, th["surface"])
+        cv.rect(x0 + rw, y0, u, H, th["border"])
+        rail = []
+        for n, (key, glyph, _w) in enumerate(TABS):
+            r = (x0 + 12 * u, y0 + (TAB_TOP + n * TAB_PITCH) * u, TAB * u, TAB * u)
+            on = key == self.tab
+            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            _ui.glyph(cv, glyph, r, th["selection_ink"] if on else th["ink"], 4 * u)
+            self._target(r, ("tab", key), rail)
+        can_u, can_r = self.ws.history.can_both()
+        for n, (glyph, live, redo) in enumerate((("undo", can_u, False), ("redo", can_r, True))):
+            r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, TAB * u, HIST_H * u)
+            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
+            _ui.glyph(cv, glyph, r, th["ink"] if live else th["ink_dim"], 4 * u)
+            if live:
+                self._target(r, ("undo", redo), rail)
+        rows.append(rail)
+        # the game, right; the work area between
+        gx = x0 + W - (16 + GAME_W) * u
+        gy = y0 + 18 * u
+        wx = x0 + (RAIL_W + 16) * u
+        ww = gx - 12 * u - wx
+        wy, wh = y0 + 12 * u, H - 24 * u
+        self._game(cv, th, gx, gy, u)
+        if self.peeking:
+            self._peek(cv, th, wx, wy, ww, wh, u)
+        else:
+            self._rules(cv, th, wx, wy, ww, wh, u)
+        # the game's row of stops: the game, Play (README's focus order, 4)
+        rows.append([((gx, gy, GAME_W * u, GAME_H * u), ("game",)),
+                     (self._play_r, ("play",))])
+        if self.keys:
+            _ui.hints(cv, th, (gx - 8 * u, y0 + H - 130 * u, (GAME_W + 24) * u, 24 * u),
+                      _PAD_HINTS, True)
+        else:
+            self._moy(cv, th, x0 + W, y0 + H, u)
+        if self.pick is not None:
+            self._picker(cv, th, wx, wy, ww, wh, u)
+        if self.keys:
+            self._ring(cv, th, u)
+        if self.held is not None:
+            self._held(cv, th, u)
+
+    def _target(self, r, t, row=None):
+        self._targets.append((r, t))
+        if row is not None:
+            row.append((r, t))
+
+    def _ring(self, cv, th, u):
+        rows = self._rows
+        if not rows:
+            return
+        r, c = self.focus
+        r = min(r, len(rows) - 1)
+        if not rows[r]:
+            return
+        c = min(c, len(rows[r]) - 1)
+        self.focus = (r, c)
+        (x, y, w, h), _t = rows[r][c]
+        g = 3 * u
+        cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, 14 * u, None, th["accent"], 2 * u)
+
+    # -- the game --------------------------------------------------------------------
+
+    def _game(self, cv, th, gx, gy, u):
+        """The live game at 320x240 in a frame that wears the play ink while
+        the game has the keys; the keys' pill and Play under it."""
+        ws = self.ws
+        keys = ws.wm.input_holder() == "desktop"
+        play = th.get("play", th["value"])
+        cv.rrect(gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u, 12 * u,
+                 th["surface_alt"], play if keys else th["border"], (3 if keys else 2) * u)
+        # the Run slot centres the game at the largest whole scale inside its
+        # 4-unit pad: 320x240 for a 160x120 cart, as for a 320x240 one
+        self.desk._game(cv, th, (gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u), u)
+        self._target((gx, gy, GAME_W * u, GAME_H * u), ("game",))
+        # the pill: where the keys are, or that an edit restarted the level
+        px, py, pw, ph = gx - 4 * u, gy + (GAME_H + 10) * u, (GAME_W + 8) * u, 34 * u
+        fresh = self.restarted and _ticks_diff(_ticks_ms(), self.restarted) < RESTART_MS
+        cv.rrect(px, py, pw, ph, ph // 2, th["surface_alt"],
+                 play if keys else th["border"], 2 * u)
+        ink = play if keys else th["ink_dim"]
+        if fresh:
+            _ui.glyph(cv, "rotate", (px + 10 * u, py + 5 * u, 24 * u, 24 * u), th["value"], 2 * u)
+            _ui.label(cv, (px + 42 * u, py, pw - 52 * u, ph), "the level starts again",
+                      th["value"])
+            self.ws.request_frame()
+        elif keys:
+            _ui.glyph(cv, "run", (px + 10 * u, py + 5 * u, 24 * u, 24 * u), ink, 2 * u)
+            _ui.glyph(cv, "key", (px + 36 * u, py + 5 * u, 24 * u, 24 * u), ink, 2 * u)
+            _ui.label(cv, (px + 66 * u, py, pw - 76 * u, ph), "game has the keys", ink)
+        else:
+            self._hand(cv, px + 14 * u, py + 5 * u, 3 * u, ink)
+            _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it", ink)
+        # Play: full screen from this level
+        r = self._play_r = (px, py + 44 * u, pw, 70 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, play)
+        _ui.glyph(cv, "run", (r[0] + 70 * u, r[1], 70 * u, r[3]), th["panel"], 4 * u)
+        _ui.glyph(cv, "resize", (r[0] + 150 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
+        self._target(r, ("play",))
+
+    # -- the rules ---------------------------------------------------------------------
+
+    def tint(self, kind):
+        """(fill, edge) of a tile of `kind`; a grey tile the theme's own."""
+        t = (_TINT_NIGHT if self.dark else _TINT_DAY).get(kind)
+        if t is None:
+            return (self.th["surface_alt"], self.th["border"])
+        return t
+
+    def _rules(self, cv, th, x, y, w, h, u):
+        """Whose rules (a tab a thing, then the level), then a strip a rule
+        and the "+ rule" strip; what does not fit waits under the last."""
+        prog = self.program()
+        pg = self._page()
+        who = []
+        tx = x
+        for key, tag in self.pages():
+            on = key == pg
+            tw = (230 if self.words and on else 150 if on else 64) * u
+            r = (tx, y, tw, WHO_H * u)
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            ink = th["selection_ink"] if on else th["ink"]
+            if tag is None:
+                _ui.glyph(cv, "map", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink, 2 * u)
+            else:
+                self._sprite(cv, tag, tx + 12 * u, y + 6 * u, 4 * u)
+            if on:
+                _ui.glyph(cv, "blocks", (tx + 48 * u, y + 10 * u, 24 * u, 24 * u), ink, 2 * u)
+                if self.words:
+                    word = "The level's rules" if tag is None else tag.capitalize() + "'s rules"
+                    _ui.label(cv, (tx + 78 * u, y, tw - 86 * u, WHO_H * u), word, ink)
+                else:
+                    _ui.glyph(cv, "arr_r", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink, 2 * u)
+                    f, e = self.tint(R.WHEN)
+                    cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, 5 * u, f, e, u)
+            self._target(r, ("page", key), who)
+            tx += tw + 10 * u
+        self._rows.append(who)
+        ss = R.strips(prog, pg)
+        sy = y + (WHO_H + 10) * u
+        pitch = (STRIP_H + STRIP_GAP) * u
+        fits = max(1, (y + h - sy - 48 * u) // pitch)
+        self.top = max(0, min(self.top, len(ss) - fits))
+        self._geo = (x, sy, w, pitch, fits)
+        self._strip_y = {}
+        flash = self.flash
+        if flash is not None and (flash[0] != pg or _ticks_diff(_ticks_ms(), flash[2]) > FLASH_MS):
+            flash = self.flash = None
+        if flash is not None:
+            self.ws.request_frame()
+        for i in range(self.top, min(len(ss), self.top + fits)):
+            self._strip(cv, th, prog, ss[i], i, x, sy, w, u,
+                        flash is not None and flash[1] == i)
+            sy += pitch
+        # "+ rule"
+        r = (x, sy, w, 40 * u)
+        self._dashed(cv, r, th["border"], u)
+        _ui.glyph(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"], 2 * u)
+        f, e = self.tint(R.WHEN)
+        cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, 5 * u, f, e, u)
+        _ui.glyph(cv, "arr_r", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"], 2 * u)
+        if self.words:
+            _ui.label(cv, (x + 100 * u, sy, 200 * u, 40 * u), "a new rule", th["ink_dim"])
+        self._target(r, ("rule", -1, -1), [])
+        self._rows.append([(r, ("rule", -1, -1))])
+
+    def _strip(self, cv, th, prog, s, i, x, y, w, u, flash):
+        """Strip `s` (the page's `i`th): its trigger, an arrow, its actions
+        and a dashed + where the next action goes."""
+        T = TILE * u
+        edited = self.pick is not None and self.pick["strip"] == i
+        cv.rrect(x, y, w, STRIP_H * u, 14 * u, th["surface"],
+                 th["value"] if edited or flash else th["border"], (2 if edited or flash else 1) * u)
+        self._strip_y[i] = y
+        ty = y + (3 if self.words else 9) * u
+        tx = x + 12 * u
+        row = []
+        if s.kind == R.GREY:
+            self._grey(cv, th, s.stmt, (tx, ty, T, T), u)
+            _ui.label(cv, (tx + T + 12 * u, y, w - T - 36 * u, STRIP_H * u),
+                      "Junior has no tile for this yet", th["ink_dim"])
+            self._target((tx, ty, T, T), ("grey", s.stmt), row)
+            self._rows.append(row)
+            return
+        self._when(cv, th, s.when, (tx, ty, T, T), u)
+        self._target((tx, ty, T, T), ("tile", i, -1), row)
+        tx += T + 6 * u
+        _ui.glyph(cv, "arr_r", (tx, ty, 26 * u, T), th["ink_dim"], 2 * u)
+        tx += 32 * u
+        right = x + w - 12 * u - T
+        for j, b in enumerate(s.acts):
+            if tx > right - T:
+                _ui.label(cv, (tx, ty, T, T), "+%d" % (len(s.acts) - j), th["ink_dim"], 1)
+                break
+            r = (tx, ty, T, T)
+            a = R.action_of(prog, b)
+            if a is None:
+                self._grey(cv, th, b, r, u)
+                self._target(r, ("grey", b), row)
+            else:
+                self._act(cv, th, a, b, r, u)
+                self._target(r, ("tile", i, j), row)
+            if flash:
+                cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
+                         th["value"], 2 * u)
+            tx += T + 8 * u
+        r = (tx, ty, T, T)
+        on = edited and self.pick["kind"] == "add"
+        self._dashed(cv, r, th["value"] if on else th["border"], u)
+        if on:
+            cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u,
+                     th["selection"])
+        _ui.glyph(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"], 2 * u)
+        self._target(r, ("add", i, -1), row)
+        self._rows.append(row)
+
+    def _tile(self, cv, th, kind, r, u, on=False):
+        f, e = self.tint(kind)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, f, th["value"] if on else e, (3 if on else 2) * u)
+        return e
+
+    def _word(self, cv, th, r, word, u):
+        if self.words:
+            _ui.label(cv, (r[0] - 12 * u, r[1] + r[3] + u, r[2] + 24 * u, 15 * u), word,
+                      th["ink"], 1)
+
+    def _when(self, cv, th, key, r, u, words=True):
+        """A trigger's tile: the keys as arrows (a bar under them while
+        held), a key's letter, the thing touching the other, or the start."""
+        e = self._tile(cv, th, R.WHEN, r, u)
+        x, y, w, h = r
+        kind, _c, arg = key.partition(":")
+        if key == "start":
+            _ui.glyph(cv, "run", r, e, 4 * u)
+        elif key == "held:lr":
+            _ui.glyph(cv, "arr_l", (x + 4 * u, y, w // 2 - 4 * u, h - 8 * u), e, 2 * u)
+            _ui.glyph(cv, "arr_r", (x + w // 2, y, w // 2 - 4 * u, h - 8 * u), e, 2 * u)
+        elif arg in _ARROW:
+            _ui.glyph(cv, _ARROW[arg], (x, y, w, h - 8 * u), e, 3 * u)
+        elif kind == "touch":
+            self._sprite(cv, self.page, x + w // 2 - 25 * u, y + h // 2 - 12 * u, 3 * u)
+            self._sprite(cv, arg, x + w // 2 + u, y + h // 2 - 12 * u, 3 * u)
+        else:
+            _ui.label(cv, (x, y, w, h - 8 * u), _DIR_WORD.get(arg, "?"), e, 1)
+        if kind == "held":
+            cv.rect(x + 14 * u, y + h - 12 * u, w - 28 * u, 3 * u, e)
+        elif kind == "press":
+            cv.circ(x + w // 2, y + h - 10 * u, 3 * u, e)
+        if words:
+            self._word(cv, th, r, trigger_word(key), u)
+
+    def _act(self, cv, th, a, b, r, u, words=True):
+        """An action's tile: its block's picture in its kind's tint, a
+        number as its count of dots."""
+        kind, pic, _w, _own = R.ACTIONS[a]
+        e = self._tile(cv, th, kind, r, u)
+        x, y, w, h = r
+        n = R.number_of(b) if b is not None else None
+        ph = h - (14 * u if n is not None else 0)
+        s = 3 * u
+        _pictures.draw(cv, pic, x + (w - 16 * s) // 2, y + (ph - 16 * s) // 2 + u, e, s)
+        if n is not None:
+            self._dots(cv, n, x, y + h - 12 * u, w, e, u)
+        if words:
+            self._word(cv, th, r, self._action_word(a, b) if b is not None else R.ACTIONS[a][2], u)
+
+    def _dots(self, cv, n, x, y, w, ink, u):
+        """`n` as dots, five a row (as a numeral past ten or under one)."""
+        if not (isinstance(n, int) and 1 <= n <= 10):
+            _ui.label(cv, (x, y - 6 * u, w, 14 * u), str(n), ink, 1)
+            return
+        d = 9 * u
+        tw = min(n, 5) * d - 3 * u
+        for k in range(n):
+            row, col = divmod(k, 5)
+            cv.circ(x + (w - tw) // 2 + col * d + 3 * u, y + row * 8 * u - (4 * u if n > 5 else 0),
+                    3 * u, ink)
+
+    def _grey(self, cv, th, b, r, u):
+        """A tile for what Junior cannot show: grey, its block's picture."""
+        self._tile(cv, th, R.NONE, r, u)
+        t = b.get("t") if isinstance(b, dict) else None
+        s = 3 * u
+        if not _pictures.draw(cv, t, r[0] + (r[2] - 16 * s) // 2, r[1] + (r[3] - 16 * s) // 2,
+                              th["ink_dim"], s):
+            _ui.label(cv, r, "?", th["ink_dim"], 1)
+
+    def _sprite(self, cv, tag, x, y, s):
+        """Thing `tag`'s sprite (the scene's tile for it) at scale `s`."""
+        self._scene()
+        sh = self.ws.sheet
+        t = self._tiles.get(tag)
+        if sh is None or t is None:
+            return
+        ox, oy = sh.tile_origin(t)
+        cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
+
+    def _dashed(self, cv, r, ink, u):
+        x, y, w, h = r
+        for k in range(0, w - 8 * u, 10 * u):
+            cv.rect(x + 4 * u + k, y, 6 * u, 2 * u, ink)
+            cv.rect(x + 4 * u + k, y + h - 2 * u, 6 * u, 2 * u, ink)
+        for k in range(0, h - 8 * u, 10 * u):
+            cv.rect(x, y + 4 * u + k, 2 * u, 6 * u, ink)
+            cv.rect(x + w - 2 * u, y + 4 * u + k, 2 * u, 6 * u, ink)
+
+    def _hand(self, cv, x, y, s, ink):
+        """Moy's hand: a finger that taps, 8x8 pixel art at scale `s`."""
+        for j, line in enumerate(_HAND):
+            for i in range(8):
+                if line >> (7 - i) & 1:
+                    cv.rect(x + i * s, y + j * s, s, s, ink)
+
+    def _moy(self, cv, th, right, bottom, u):
+        """Moy in the corner, its bubble's hint in pictures: a tile and the
+        hand that taps it."""
+        mx, my = right - 84 * u, bottom - 84 * u
+        try:
+            import iconsets
+            img = iconsets.pixel_image("moy", None)
+        except ImportError:
+            img = None
+        if img is not None:
+            cv.spr(img, mx, my, 4 * u)
+        bx, by, bw, bh = mx - 124 * u, my - 30 * u, 112 * u, 64 * u
+        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
+        f, e = self.tint(R.WHEN)
+        cv.rrect(bx + 16 * u, by + 18 * u, 30 * u, 30 * u, 6 * u, f, e, 2 * u)
+        _ui.glyph(cv, "plus", (bx + 16 * u, by + 18 * u, 30 * u, 30 * u), e, 2 * u)
+        self._hand(cv, bx + 62 * u, by + 14 * u, 4 * u, th["value"])
+
+    def _held(self, cv, th, u):
+        """A held tile's word in a bubble under it."""
+        (x, y, w, h), word = self.held
+        tw = _ui.text_width(word, max(1, int(getattr(cv, "font_scale", 1)))) + 24 * u
+        bx, by = x + w // 2 - tw // 2, y + h + 10 * u
+        cv.rrect(bx, by, tw, 30 * u, 10 * u, th["surface"], th["value"], 2 * u)
+        cv.tri(x + w // 2 - 7 * u, by + u, x + w // 2 + 7 * u, by + u, x + w // 2, by - 7 * u,
+               th["value"])
+        _ui.label(cv, (bx, by, tw, 30 * u), word, th["ink"], 1)
+
+    # -- the pickers -------------------------------------------------------------------
+
+    def _panel(self, cv, th, x, y, w, ph, nx, u):
+        """A picker's panel `ph` tall under the edited strip (over it where
+        there is no room under), its notch at `nx`; its top."""
+        p = self.pick
+        i = p["strip"]
+        x0, sy0, _w, pitch, _f = self._geo
+        if i < 0:
+            top = self._targets_rule_y()
+            sy, sh = top, 40 * u
+        else:
+            sy, sh = self._strip_y.get(i, sy0), STRIP_H * u
+        py = sy + sh + 12 * u
+        below = py + ph <= y + self._wh
+        if not below:
+            py = sy - 12 * u - ph
+        r = (x, py, w, ph)
+        self._target((x - 4 * self.u, y, w + 8 * self.u, self._wh), ("off",))
+        cv.rrect(x, py, w, ph, 16 * u, th["surface"], th["value"], 2 * u)
+        if below:
+            cv.tri(nx - 10 * u, py + u, nx + 10 * u, py + u, nx, py - 10 * u, th["value"])
+        else:
+            cv.tri(nx - 10 * u, py + ph - u, nx + 10 * u, py + ph - u, nx, py + ph + 10 * u,
+                   th["value"])
+        return r
+
+    def _targets_rule_y(self):
+        for (r, t) in self._targets:
+            if t[0] == "rule":
+                return r[1]
+        return 0
+
+    def _src_x(self):
+        """The middle of the tile the open picker came from."""
+        p = self.pick
+        for (r, t) in self._targets:
+            if t[0] in ("tile", "add", "rule") and len(t) > 2 and t[1] == p["strip"] \
+                    and (t[0] == "rule" or (t[2] == p["tile"] and t[0] == p["kind"])
+                         or (p["kind"] == "num" and t[0] == "tile" and t[2] == p["tile"])):
+                return r[0] + (TILE * self.u) // 2
+        return 0
+
+    def _picker(self, cv, th, x, y, w, h, u):
+        """The open picker: the legal tiles (actions after a trigger, the
+        triggers in a trigger's slot or "+ rule") and the bin; or the number
+        picker under a number tile."""
+        self._wh = h
+        p = self.pick
+        prog = self.program()
+        pg = self._page()
+        rows = self._rows
+        del rows[1:]                    # the picker's stops replace the page's
+        nx = self._src_x()
+        if p["kind"] == "num":
+            self._numbers(cv, th, x, y, w, h, nx, u)
+            return
+        trig = p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
+        keys = R.triggers(prog, pg, self.tags()) if trig else R.actions(prog, pg)
+        if trig and p["kind"] == "tile":
+            cur = self.strips()[p["strip"]].when
+            if cur == "start" and "start" not in keys:
+                keys = keys + ["start"]
+        n = len(keys) + (0 if p["kind"] == "rule" else 1)
+        nrows = (n + PER_ROW - 1) // PER_ROW
+        C, G = CELL * u, CELL_GAP * u
+        ph = nrows * (C + G) - G + 24 * u
+        px, py, pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
+        row = []
+        for k, key in enumerate(keys):
+            col, rr = k % PER_ROW, k // PER_ROW
+            r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
+            if trig:
+                self._when(cv, th, key, r, u, words=False)
+            else:
+                self._act(cv, th, key, None, r, u, words=False)
+            self._target(r, ("pick", key), row)
+            if col == PER_ROW - 1:
+                rows.append(row)
+                row = []
+        if p["kind"] != "rule":
+            r = (px + 12 * u + (PER_ROW - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
+            _bin(cv, r, th["danger"], u)
+            self._target(r, ("bin",), row)
+        if row:
+            rows.append(row)
+
+    def _numbers(self, cv, th, x, y, w, h, nx, u):
+        """The number picker: the number big, a cell a value in two rows of
+        five, each 64 px, its count of dots; the bin."""
+        p = self.pick
+        C, G = NUM_CELL * u, NUM_GAP * u
+        ph = 2 * (C + G) - G + 32 * u
+        px, py, pw, _ = self._panel(cv, th, x, y, w, ph, nx, u)
+        nb = (px + 16 * u, py + 16 * u, 80 * u, ph - 32 * u)
+        cv.rrect(nb[0], nb[1], nb[2], nb[3], 14 * u, th["selection"])
+        text = str(p["cur"])
+        k = 5 * u
+        from block_editor_ui import _big_text
+        _big_text(cv, text, nb[0] + (nb[2] - 8 * k * len(text)) // 2, nb[1] + (nb[3] - 8 * k) // 2,
+                  k, th["selection_ink"])
+        gx = nb[0] + nb[2] + 12 * u
+        _f, edge = self.tint(R.MOVE)
+        rows = self._rows
+        row = []
+        for v in range(p["lo"], p["hi"] + 1):
+            i = v - p["lo"]
+            rr, col = divmod(i, 5)
+            r = (gx + col * (C + G), py + 16 * u + rr * (C + G), C, C)
+            on = v == p["cur"]
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            self._dots(cv, v, r[0], r[1] + C // 2 - (2 * u if v <= 5 else 0), C,
+                       th["selection_ink"] if on else edge, u)
+            self._target(r, ("num", v), row)
+            if col == 4:
+                rows.append(row)
+                row = []
+        r = (gx + 5 * (C + G), py + 16 * u + (C + G), C, C)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
+        _bin(cv, r, th["danger"], u)
+        self._target(r, ("bin",), row)
+        rows.append(row)
+
+    # -- Peek code -------------------------------------------------------------------
+
+    def _peek(self, cv, th, x, y, w, h, u):
+        """The cart's code read only, the picked strip over it and the `if`
+        it compiled to lit; then the grow tile."""
+        prog = self.program()
+        pg = self._page()
+        ss = R.strips(prog, pg)
+        i = min(self.picked, len(ss) - 1)
+        r = (x, y, w, 44 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["border"], u)
+        _ui.glyph(cv, "lock", (x + 12 * u, y + 10 * u, 24 * u, 24 * u), th["ink_dim"], 2 * u)
+        _ui.label(cv, (x + 44 * u, y, w - 100 * u, 44 * u), "The cart's code, read only", th["ink"])
+        cr = (x + w - 44 * u, y + 8 * u, 30 * u, 28 * u)
+        _ui.glyph(cv, "close", cr, th["ink"], 2 * u)
+        head = [(cr, ("close_peek",))]
+        self._target(cr, ("close_peek",))
+        self._rows.append(head)
+        cy = y + 54 * u
+        if i >= 0:
+            s = ss[i]
+            cv.rrect(x, cy, w, STRIP_H * u, 14 * u, th["surface"], th["value"], 2 * u)
+            T = TILE * u
+            tx = x + 12 * u
+            ty = cy + 9 * u
+            if s.kind == R.GREY:
+                self._grey(cv, th, s.stmt, (tx, ty, T, T), u)
+            else:
+                self._when(cv, th, s.when, (tx, ty, T, T), u, words=False)
+                _ui.glyph(cv, "arr_r", (tx + T + 6 * u, ty, 26 * u, T), th["ink_dim"], 2 * u)
+                tx += T + 38 * u
+                for b in s.acts:
+                    a = R.action_of(prog, b)
+                    if tx > x + w - T:
+                        break
+                    if a is None:
+                        self._grey(cv, th, b, (tx, ty, T, T), u)
+                    else:
+                        self._act(cv, th, a, b, (tx, ty, T, T), u, words=False)
+                    tx += T + 8 * u
+            cy += (STRIP_H + 4) * u
+            lines, lo, hi = R.peek(prog, pg, i)
+        else:
+            lines, lo, hi = R.peek(prog, pg, 0) if ss else ([], 0, 0)
+        ch = h - (cy - y) - 80 * u
+        lh = 22 * u
+        n = max(1, (ch - 20 * u) // lh)
+        first = max(0, min(lo - 2, len(lines) - n))
+        cv.rrect(x, cy, w, ch, 10 * u, th["surface"], th["border"], u)
+        was = _ui_font.print_face("mono")
+        try:
+            for k in range(first, min(len(lines), first + n)):
+                ly = cy + 10 * u + (k - first) * lh
+                lit = lo <= k < hi
+                if lit:
+                    cv.rect(x + 2 * u, ly, w - 4 * u, lh, th["selection"])
+                ink = th["selection_ink"] if lit else th["ink"]
+                _ui.label(cv, (x + 8 * u, ly, 36 * u, lh), str(k + 1),
+                          ink if lit else th["ink_dim"], 2)
+                _ui.label(cv, (x + 52 * u, ly, w - 60 * u, lh), lines[k], ink)
+        finally:
+            _ui_font.print_font(was)
+        gy = cy + ch + 8 * u
+        g = (x, gy, 64 * u, 64 * u)
+        f, e = self.tint(R.WORLD)
+        cv.rrect(g[0], g[1], g[2], g[3], 12 * u, f, e, 2 * u)
+        self._sprout(cv, g, 6 * u)
+        _ui.label(cv, (x + 76 * u, gy + 4 * u, w - 80 * u, 22 * u),
+                  "Grow: open this cart in the full Editor", th["ink"])
+        _ui.label(cv, (x + 76 * u, gy + 28 * u, w - 80 * u, 20 * u),
+                  "Back to Junior stays while Junior can read every rule", th["ink_dim"])
+        self._target(g, ("grow",))
+        self._rows.append([(g, ("grow",))])
+
+    def _sprout(self, cv, r, s):
+        x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2
+        for j, (line, ink) in enumerate(_SPROUT):
+            for i in range(8):
+                if line >> (7 - i) & 1:
+                    cv.rect(x + i * s, y + j * s, s, s, ink)
+
+
+def _bin(cv, r, ink, u):
+    """The bin's picture: a lid with its handle over a can of three slats."""
+    x, y, w, h = r
+    s = 3 * u
+    cx, cy = x + w // 2, y + h // 2
+    cv.rect(cx - s, cy - 6 * s, 2 * s, s, ink)
+    cv.rect(cx - 4 * s, cy - 5 * s, 8 * s, s, ink)
+    cv.rect(cx - 3 * s, cy - 3 * s, s, 8 * s, ink)
+    cv.rect(cx - s // 2, cy - 3 * s, s, 8 * s, ink)
+    cv.rect(cx + 2 * s, cy - 3 * s, s, 8 * s, ink)
+    cv.rect(cx - 3 * s, cy + 4 * s, 6 * s, s, ink)
+
+
+# Moy's hand (a finger that taps) and the grow tile's sprout, 8x8 a byte a row.
+_HAND = (0x20, 0x20, 0x3C, 0x3E, 0xBF, 0xFF, 0x7E, 0x3C)
+_SPROUT = ((0x00, 11), (0xC3, 11), (0xA5, 11), (0x5A, 11), (0x18, 11), (0x18, 11), (0x3C, 4),
+           (0x7E, 4))

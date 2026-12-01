@@ -446,6 +446,12 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_desk_popovers": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="desk_popovers"),
+    # Editor Junior on the P4's desk (docs/media/editor_2026-12/README.md):
+    # its frame, the pickers, the keys' ring, the words, Peek code and the
+    # full Editor's band after Grow
+    "p4_1024x600_cs2_fs1_junior": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="junior"),
     "tdeck_320x240_fs1_widget_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="widget_pages"),
@@ -717,6 +723,8 @@ def _surface_plan(ws, cfg):
         return _status_plan(ws, cfg)
     if cfg.get("plan") == "osk":
         return _osk_plan(ws, cfg)
+    if cfg.get("plan") == "junior":
+        return _junior_plan(ws)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -1941,6 +1949,72 @@ _NOVEMBER = (_DATE[0], _DATE[1] + 1, _DATE[2])
 _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
 
 
+JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_keys",
+                   "junior_words", "junior_peek", "junior_grown")
+
+
+def _junior_plan(ws):
+    """Editor Junior over Moy's Jump, its game held on one frame (a running
+    cart never settles): the Rules page, a strip's picker, the number picker,
+    the focus ring after a key, Words on the level's page, Peek code, and the
+    full Editor's band once a block Junior has no tile for is in the cart."""
+    from runtime import host_app
+    from runtime import junior_rules as R
+    drv = host_app.ConsoleDriver(ws)
+
+    def j():
+        return ws.editor_desk.junior_view()
+
+    def rules():
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        for _ in range(3):
+            drv.frame(_DT)
+        pl = ws.run.player
+        pl.update = None                 # the frame's game held where it is
+        assert ws.editor_app.junior
+
+    def picker():
+        j().pick = {"kind": "add", "strip": 2, "tile": -1}
+
+    def number():
+        jr = j()
+        jr.pick = None
+        jr.tap(("tile", 1, 0))
+        assert jr.pick["kind"] == "num"
+
+    def keys():
+        jr = j()
+        jr.pick = None
+        jr.keys = True
+        jr.focus = (3, 1)
+
+    def words():
+        jr = j()
+        jr.keys = False
+        ws.editor_app.open_zone_tab("words")
+        jr.page = R.LEVEL
+
+    def peek():
+        jr = j()
+        ws.editor_app.open_zone_tab("words")
+        jr.page = "coin"
+        jr.picked = 0
+        ws.editor_app.open_zone_tab("peek")
+
+    def grown():
+        ws.editor_app.grow_junior()
+        be = ws.block_ui.blocks_ed
+        be._record()
+        R.strips(be.program, "coin")[0].where.append({"t": "repeat", "p": {"times": 3},
+                                                       "c": []})
+        be.reflow()
+
+    return [("junior_rules", rules), ("junior_picker", picker), ("junior_number", number),
+            ("junior_keys", keys), ("junior_words", words), ("junior_peek", peek),
+            ("junior_grown", grown)]
+
+
 def _desk_popover_plan(ws):
     """Every desk popover over the desk with a Calc window, at the config's
     font scale: each must fit the glass (`DESK_POPOVERS`)."""
@@ -2090,6 +2164,8 @@ def surface_names(config_name):
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
     if cfg.get("plan") == "osk":
         return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
+    if cfg.get("plan") == "junior":
+        return list(JUNIOR_SURFACES)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]

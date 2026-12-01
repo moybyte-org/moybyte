@@ -1,6 +1,8 @@
 # Editor mockups (2026-12-01)
 
-Two designs for the Editor, neither of them built yet:
+Two designs for the Editor. Junior's frame and its Rules tab are built
+(`runtime/editors/junior.py`, "How Junior is built" below); its Paint, Map
+and Music pages and the full Music editor are designs:
 - **The full Music editor**: the Editor's Music tab for authors, with the
   engine's four channels, an effect column and loop editing (#47; tracker
   #13).
@@ -356,6 +358,34 @@ Junior's song leaves the game two channels.
   (`native/moy_audio/moy_aud.h`: `moy_aud_sample_load`, `_play` and
   `_free`; 32 clips, four sample channels a session beside the synth's
   four), which is what a recorded sound plays on.
+
+### How Junior is built
+
+- **A mode of the one Editor.** Junior is the desk Editor's workspace
+  `junior` (`runtime/editors/editor_panes.py`), as the theme mode is one;
+  its head lends the bar Words and Peek code (`runtime/editors/editor_ui.py`),
+  and `runtime/editors/junior.py` draws and drives the rest. A 320×240
+  board opens a Junior cart in the full Editor.
+- **Rules is the Blocks tab's program seen as strips**
+  (`runtime/editors/junior_rules.py`): an edit is a Blocks undo step, saved
+  at once, and the frame's playtest starts again. A thing's page is its
+  `on_update` (and its `on_start`, as "level starts"); the level's page is
+  the program's own scripts.
+- **The starter's bare `fall()` is hidden.** A bare call with no arguments
+  at the top of an `on_update` is the thing's body (gravity, the ground,
+  the walls): kept in its place, never a strip, and no bar to Back to
+  Junior. A new rule goes in before it.
+- **Paint, Map and Music** on the rail open the full Editor's tab, with
+  the band that leads back, until they have pages of their own.
+- **A number tile** opens the number picker, whose bin removes the tile;
+  any other tile opens the picker of what may replace it, with the bin. A
+  speed or a jump picks from 1 to 10: the starter's procs name the range
+  (`"picks"` on a `proc_def`), which the Blocks tab's picker takes too.
+- **Play** moves the frame's game into a window of its own, full screen,
+  as the pause card's Play in a window does.
+- **Grow** clears the manifest's field. The full Editor's band offers Back
+  to Junior for a cart left this session; a grey tile's or a rail tab's
+  way out leaves the field as it is.
 
 ### What did not survive contact with the theme
 

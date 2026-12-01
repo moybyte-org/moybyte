@@ -172,7 +172,7 @@
     "app_notes_script": [13, 11],
     "app_storybook": [4, 2],
     "app_terminal": [9, 7],
-    "editor_blocks": [4, 9],
+    "editor_blocks": [5, 9],
     "editor_cards": [7, 3],
     "editor_code": [6, 1],
     "editor_map": [26, 16],
@@ -390,6 +390,15 @@
     "launcher_apps": [0, 0],
     "launcher_make": [0, 0],
     "launcher_mine": [0, 0]
+  },
+  "p4_1024x600_cs2_fs1_junior": {
+    "junior_grown": [0, 0],
+    "junior_keys": [1, 0],
+    "junior_number": [1, 0],
+    "junior_peek": [1, 0],
+    "junior_picker": [1, 0],
+    "junior_rules": [1, 0],
+    "junior_words": [1, 0]
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [11, 6],
