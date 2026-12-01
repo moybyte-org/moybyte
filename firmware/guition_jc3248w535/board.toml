@@ -211,6 +211,20 @@ class (`layout_base.DESK`, a declared glass of 5" or more). This board is a
 handheld, so `Workstation.editor_desk` never imports it and its bytes would
 freeze unused."""
 
+[[modules.shared.deny]]
+file = "junior.py"
+kind = "tier"
+why  = """
+Editor Junior, a workspace of the desk Editor (`editor_desk.py` above): it
+opens only on a DESK metric class, so this handheld never imports it."""
+
+[[modules.shared.deny]]
+file = "junior_rules.py"
+kind = "tier"
+why  = """
+Editor Junior's rule strips over a block program, imported only by
+`junior.py` and the Editor's desk paths (see above)."""
+
 # -- no consumer here yet ----------------------------------------------------
 
 [[modules.shared.deny]]

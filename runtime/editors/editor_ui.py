@@ -20,7 +20,7 @@ the right), the start sizes in desk units (`col_w`, `run_h`, `art_w`,
 `set_w`), the cart's tabs (`has_*`), `by_blocks` and `game`;
 the held sizes (`z_*`) are the dividers' and the board remembers them."""
 import uitree as ui
-from editor_panes import WORKSPACES, KEYS, THEME, CONTENTS
+from editor_panes import WORKSPACES, KEYS, THEME, JUNIOR, CONTENTS
 
 # The host (an EditorApp), set by it once.
 _host = [None]
@@ -44,6 +44,7 @@ s = ui.state(
     has_music=True,
     can_undo=False, can_redo=False, playing=False,
     desk=False, space=ui.enum(*KEYS, init="settings"),
+    junior=False, words_on=False, peeking=False,
     has_space_settings=True, has_space_code=True, has_space_art=True, has_space_world=True,
     has_space_sound=True, restart_owed=False,
     # the desk's workspaces (`SPACES`): what the area and the cart make them
@@ -108,6 +109,20 @@ ui.action("stop", "Stop", stop)
 ui.action("theme_done", "Done", theme_done)
 
 
+def words():
+    _host[0].open_zone_tab("words")
+
+
+def peek():
+    _host[0].open_zone_tab("peek")
+
+
+ui.action("words", "Aa", words)
+ui.action("words_off", "Aa", words)
+ui.action("peek", "Peek code", peek)
+ui.action("peek_off", "Peek code", peek)
+
+
 def head():
     with ui.page("Editor"):
         with ui.tools("head", lend="bar", shown="!theme && !desk"):
@@ -124,7 +139,7 @@ def head():
             ui.label("{theme_name}")
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
-        with ui.tools("desk_head", lend="bar", shown="desk && !theme"):
+        with ui.tools("desk_head", lend="bar", shown="desk && !theme && !junior"):
             ui.tabs("space", "SPACES", icons="SPACE_ICONS", on="open_space",
                     offered={k: "has_space_" + k for k in KEYS})
             ui.button("undo", icon="undo", alone=True)
@@ -136,6 +151,12 @@ def head():
         with ui.tools("desk_theme", lend="bar", shown="desk && theme"):
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
+        # Editor Junior's: the grown-ups' two, Words and Peek code
+        with ui.tools("desk_junior", lend="bar", shown="desk && junior && !theme"):
+            ui.button("words", icon="edit", shown="!words_on")
+            ui.button("words_off", icon="edit", kind="tonal", shown="words_on")
+            ui.button("peek", icon="code", shown="!peeking")
+            ui.button("peek_off", icon="code", kind="tonal", shown="peeking")
 
 
 # -- the desk's workspaces --------------------------------------------------
@@ -228,7 +249,14 @@ def theme_space():
 
 
 SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds")
+def junior_space():
+    with ui.page("Editor"):
+        with ui.panes("row", "root", grown="grown"):
+            _one("junior", grow=True, head=False)
+
+
 SPACES = {"settings": settings_space, "code": code_space, "art": art_space,
-          "world": world_space, "sound": sound_space, THEME: theme_space}
+          "world": world_space, "sound": sound_space, THEME: theme_space,
+          JUNIOR: junior_space}
 # The pages only a desk opens: a board with no desk carries none compiled (tools/uitree_compile.py).
 DESK_PAGES = tuple(SPACES.values())

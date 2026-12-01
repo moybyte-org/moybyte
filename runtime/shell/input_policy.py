@@ -158,6 +158,8 @@ class InputPolicy:
             ws.popover_touch()
         elif ws.about:
             ws.menu_ui.about.close()
+        elif ws.editor_app.junior_keys_back():
+            pass                            # Editor Junior: the game gives the keys back
         elif ws.plays_fullscreen() or ws.game_pauses():
             ws.system_key()
         else:

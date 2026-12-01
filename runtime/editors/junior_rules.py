@@ -1,0 +1,474 @@
+"""Editor Junior's Rules (docs/media/editor_2026-12/README.md, "The tabs"):
+a cart's block program (blocks.json) seen as rule strips, a page of them
+for each thing of the cart and one for the level. Pure logic over the
+program tree, which an edit changes in place (its caller records the undo
+step first); nothing is copied out and written back, so a page shown and
+left alone leaves the program as it was.
+
+A strip is a rule read left to right: its trigger (`when`), then its
+actions. On a thing's page each top-level statement of its `on_update`
+is a strip: an `if` whose condition is a trigger Junior knows, its body
+the actions; its `on_start` body, where it has one, is the strip "level
+starts". The level's page is the program's own scripts, the same way.
+A statement or an action Junior has no tile for is a GREY tile; a bare
+call with no arguments at the top of an `on_update` (the starter's
+`fall()`: gravity, the ground, the walls) is the thing's BODY, kept in
+place and not shown. Procs and the `on_draw` scripts are the cart's
+engine, never shown.
+
+  pages(prog, tags) -> [(key, tag or None)]   whose rules: each thing's, the level's
+  strips(prog, key) -> [Strip]                page `key`'s strips, top to bottom
+  triggers(prog, key, tags) / actions(prog, key)   the legal tiles there
+  add_rule / set_trigger / remove_rule / add_action / set_action /
+  remove_action / set_number                  the edits
+  number_range(prog, block) -> (lo, hi)       a number tile's picker range
+  unreadable(prog) -> block | None            the first thing Junior cannot show
+  page_of(prog, block) -> key | None          the page a strip's block is on
+  peek(prog, key, i) -> (lines, lo, hi)       the code, strip i's lines [lo, hi)
+"""
+
+import blocks as B
+
+LEVEL = ""                      # the level's page key (a thing's is its tag)
+
+# A strip's kinds.
+RULE, START, GREY = 0, 1, 2
+
+# A tile's kinds: the tint it wears (`junior.TINTS`).
+WHEN, MOVE, SOUND, LOOK, WORLD, NONE = "when", "move", "sound", "look", "world", "grey"
+
+# The keys a trigger names, as the blocks' BUTTONS spell them.
+_DIRS = ("left", "right", "up", "down")
+_PRESS = ("up", "down", "left", "right", "a", "b")
+
+# The actions: key -> (kind, the block picture, its word, things' pages only).
+ACTIONS = {
+    "walk": (MOVE, "change_my_x", "walk that way", False),
+    "jump": (MOVE, "change_my_y", "jump", False),
+    "sfx": (SOUND, "sfx", "a sound", False),
+    "music": (SOUND, "music", "music on", False),
+    "hide": (LOOK, "hide", "hide", True),
+    "show": (LOOK, "show", "show", True),
+    "gone": (LOOK, "remove_actor", "goes", True),
+    "score": (WORLD, "change_var", "score", False),
+    "next": (WORLD, "next_level", "next level", False),
+    "again": (WORLD, "level_again", "the level again", False),
+}
+ACTION_ORDER = ("walk", "jump", "sfx", "music", "gone", "hide", "show", "score", "next", "again")
+
+# The procs the starter's actions call: action -> (proc name, its parameters' count).
+_PROC_ACTIONS = {"walk": ("walk", 1), "jump": ("jump", 1), "next": ("next_level", 0),
+                 "again": ("restart", 0)}
+_SCORE = "score"
+_DEFAULT_RANGE = (1, 10)
+
+
+class Strip:
+    """One rule on a page: `kind` RULE (`stmt` an `if`, its body the
+    actions), START (`stmt` an `on_start` script) or GREY (`stmt` a
+    statement Junior has no strip for); `when` its trigger's key, `acts`
+    the list the actions live in (None for a grey strip), `where` the list
+    `stmt` stands in."""
+
+    __slots__ = ("kind", "when", "stmt", "acts", "where")
+
+    def __init__(self, kind, when, stmt, acts, where):
+        self.kind = kind
+        self.when = when
+        self.stmt = stmt
+        self.acts = acts
+        self.where = where
+
+
+# -- reading -------------------------------------------------------------------
+
+def _p(b):
+    got = b.get("p") if isinstance(b, dict) else None
+    return got if isinstance(got, dict) else {}
+
+
+def _num(v):
+    return (isinstance(v, int) or isinstance(v, float)) and not isinstance(v, bool)
+
+
+def _btn(b, dirs, t="btn"):
+    return isinstance(b, dict) and b.get("t") == t and _p(b).get("dir") in dirs
+
+
+def trigger_of(cond):
+    """The trigger key a condition is, else None: "held:lr" (left or
+    right held), "held:DIR", "press:KEY", "touch:TAG"."""
+    if not isinstance(cond, dict):
+        return None
+    t = cond.get("t")
+    p = _p(cond)
+    if t == "op_or":
+        a, b = p.get("a"), p.get("b")
+        if (_btn(a, ("left",)) and _btn(b, ("right",))) or \
+                (_btn(a, ("right",)) and _btn(b, ("left",))):
+            return "held:lr"
+        return None
+    if t == "btn" and p.get("dir") in _DIRS:
+        return "held:" + p["dir"]
+    if t == "btnp" and p.get("dir") in _PRESS:
+        return "press:" + p["dir"]
+    if t == "actor_touching":
+        tag = p.get("tag")
+        if isinstance(tag, str) and tag:
+            return "touch:" + tag
+    return None
+
+
+def make_trigger(key):
+    """The condition block trigger `key` is (not "start")."""
+    kind, _c, arg = key.partition(":")
+    if key == "held:lr":
+        return {"t": "op_or", "p": {"a": {"t": "btn", "p": {"dir": "left"}},
+                                    "b": {"t": "btn", "p": {"dir": "right"}}}}
+    if kind == "held":
+        return {"t": "btn", "p": {"dir": arg}}
+    if kind == "press":
+        return {"t": "btnp", "p": {"dir": arg}}
+    if kind == "touch":
+        return {"t": "actor_touching", "p": {"tag": arg}}
+    raise ValueError("no trigger " + key)
+
+
+def _proc(prog, name):
+    return B.find_proc(prog, name)
+
+
+def action_of(prog, b):
+    """The action key statement `b` is, else None (a grey tile)."""
+    if not isinstance(b, dict) or b.get("c"):
+        return None
+    t = b.get("t")
+    p = _p(b)
+    if t == B.CALL:
+        args = p.get("args") or []
+        for key, (name, n) in _PROC_ACTIONS.items():
+            if p.get("name") == name:
+                pd = _proc(prog, name)
+                if pd is None or len(B.proc_params(pd)) != n or len(args) != n:
+                    return None
+                if n and not _num(args[0]):
+                    return None
+                return key
+        return None
+    if t in ("sfx", "music"):
+        return t if _num(p.get("n")) else None
+    if t == "change_var":
+        return "score" if p.get("var") == _SCORE and _num(p.get("value")) else None
+    if t == "remove_actor":
+        return "gone"
+    if t in ("hide", "show"):
+        return t
+    return None
+
+
+def make_action(prog, key):
+    """A fresh statement block for action `key`."""
+    if key in _PROC_ACTIONS:
+        name, n = _PROC_ACTIONS[key]
+        args = [number_range(prog, {"t": B.CALL, "p": {"name": name, "args": [0]}})[0]] \
+            if n else []
+        if key == "walk":
+            args = [2]
+        elif key == "jump":
+            args = [3]
+        return {"t": B.CALL, "p": {"name": name, "args": args}}
+    if key in ("sfx", "music"):
+        return {"t": key, "p": {"n": 0}}
+    if key == "score":
+        return {"t": "change_var", "p": {"var": _SCORE, "value": 1}}
+    if key == "gone":
+        return {"t": "remove_actor", "p": {}}
+    return {"t": key, "p": {}}
+
+
+def number_of(b):
+    """The number an action tile shows, else None."""
+    t = b.get("t")
+    p = _p(b)
+    if t == B.CALL:
+        args = p.get("args") or []
+        return args[0] if args and _num(args[0]) else None
+    if t in ("sfx", "music"):
+        return p.get("n")
+    if t == "change_var":
+        return p.get("value")
+    return None
+
+
+def number_range(prog, b):
+    """(lo, hi) a number tile's picker offers: its slot's `pick` (a call's
+    from its proc's `picks`), else 1 to 10."""
+    for slot in B.block_slots(prog, b):
+        r = slot.get("pick")
+        if r:
+            return (int(r[0]), int(r[1]))
+    return _DEFAULT_RANGE
+
+
+def _script(scripts, hat):
+    for s in scripts or ():
+        if isinstance(s, dict) and s.get("t") == hat:
+            return s
+    return None
+
+
+def _scripts(prog, key, make=False):
+    """The script list page `key` projects: the program's for the level,
+    else its thing's (made where `make`), or None."""
+    if key == LEVEL:
+        return prog.setdefault("scripts", []) if make else prog.get("scripts")
+    for o in prog.get("objects") or ():
+        if o.get("tag") == key:
+            return o.setdefault("scripts", []) if make else o.get("scripts")
+    if not make:
+        return None
+    o = {"tag": key, "scripts": []}
+    prog.setdefault("objects", []).append(o)
+    return o["scripts"]
+
+
+def _hat(prog, key, hat, make=False):
+    scripts = _scripts(prog, key, make)
+    s = _script(scripts, hat)
+    if s is None and make:
+        s = {"t": hat, "p": {}, "c": []}
+        scripts.append(s)
+    return s
+
+
+def is_body(b):
+    """A bare call with no arguments: a thing's body, kept and not shown."""
+    return (isinstance(b, dict) and b.get("t") == B.CALL and not b.get("c")
+            and not (_p(b).get("args") or []))
+
+
+def _is_rule(b):
+    return (isinstance(b, dict) and b.get("t") == "if" and isinstance(b.get("c"), list)
+            and trigger_of(_p(b).get("cond")) is not None)
+
+
+def pages(prog, tags=()):
+    """Whose rules there are: (key, tag) for each thing of the program,
+    then any tag of `tags` (the scene's) the program has no entry for,
+    then the level's (LEVEL, None)."""
+    out = []
+    seen = {}
+    for o in prog.get("objects") or ():
+        tag = o.get("tag")
+        if isinstance(tag, str) and tag and tag not in seen:
+            seen[tag] = True
+            out.append((tag, tag))
+    for tag in tags:
+        if tag not in seen:
+            seen[tag] = True
+            out.append((tag, tag))
+    out.append((LEVEL, None))
+    return out
+
+
+def strips(prog, key):
+    """Page `key`'s strips, top to bottom: "level starts" first where its
+    `on_start` has a body, then a strip for each statement of its
+    `on_update` but its body."""
+    out = []
+    start = _hat(prog, key, "on_start")
+    if start is not None and start.get("c"):
+        out.append(Strip(START, "start", start, start["c"], None))
+    upd = _hat(prog, key, "on_update")
+    if upd is not None:
+        body = upd.get("c") or []
+        for b in body:
+            if is_body(b):
+                continue
+            if _is_rule(b):
+                out.append(Strip(RULE, trigger_of(_p(b)["cond"]), b, b["c"], body))
+            else:
+                out.append(Strip(GREY, None, b, None, body))
+    return out
+
+
+def tags_of(prog, scene=()):
+    """The things' tags: the program's objects', then the scene's actors'."""
+    out = []
+    for o in prog.get("objects") or ():
+        t = o.get("tag")
+        if isinstance(t, str) and t and t not in out:
+            out.append(t)
+    for a in scene or ():
+        t = a.get("tag") if isinstance(a, dict) else None
+        if isinstance(t, str) and t and t not in out:
+            out.append(t)
+    return out
+
+
+def triggers(prog, key, tags=()):
+    """The triggers legal on page `key`: the keys, a touch of each other
+    thing on a thing's page, and "level starts" while the page has none."""
+    out = ["held:lr", "held:left", "held:right", "held:up", "held:down", "press:up",
+           "press:down", "press:a", "press:b"]
+    if key != LEVEL:
+        out.extend("touch:" + t for t in tags if t != key)
+    start = _hat(prog, key, "on_start")
+    if start is None or not start.get("c"):
+        out.append("start")
+    return out
+
+
+def actions(prog, key):
+    """The actions legal on page `key`: those whose proc or variable the
+    cart has, a thing's own looks only on a thing's page."""
+    out = []
+    names = B.collect_vars(prog)
+    for k in ACTION_ORDER:
+        kind, _pic, _w, own = ACTIONS[k]
+        if own and key == LEVEL:
+            continue
+        if k in _PROC_ACTIONS:
+            name, n = _PROC_ACTIONS[k]
+            pd = _proc(prog, name)
+            if pd is None or len(B.proc_params(pd)) != n:
+                continue
+        if k == "score" and _SCORE not in names:
+            continue
+        out.append(k)
+    return out
+
+
+# -- editing (the caller records the undo step first) ---------------------------
+
+def _last_shown(body):
+    """The index after the last statement of `body` a strip shows (a new
+    rule goes there, before a body that ends the script), else 0."""
+    at = 0
+    for i, b in enumerate(body):
+        if not is_body(b):
+            at = i + 1
+    return at
+
+
+def add_rule(prog, key, when, acts=None):
+    """A new rule on page `key` with trigger `when` and actions `acts`
+    (the blocks, taken as they are); its strip's index on the page."""
+    acts = list(acts or ())
+    if when == "start":
+        start = _hat(prog, key, "on_start", make=True)
+        start.setdefault("c", []).extend(acts)
+        return 0
+    upd = _hat(prog, key, "on_update", make=True)
+    body = upd.setdefault("c", [])
+    rule = {"t": "if", "p": {"cond": make_trigger(when)}, "c": acts}
+    at = _last_shown(body)
+    body.insert(at, rule)
+    for i, s in enumerate(strips(prog, key)):
+        if s.stmt is rule:
+            return i
+    return 0
+
+
+def remove_rule(prog, key, i):
+    """Strip `i` of page `key` gone (a "level starts" one: its body)."""
+    s = strips(prog, key)[i]
+    if s.kind == START:
+        del s.stmt["c"][:]
+        return
+    for j, b in enumerate(s.where):
+        if b is s.stmt:
+            del s.where[j]
+            return
+
+
+def set_trigger(prog, key, i, when):
+    """Strip `i`'s trigger now `when`, its actions kept; its new index."""
+    s = strips(prog, key)[i]
+    if s.kind == RULE and when != "start":
+        s.stmt["p"]["cond"] = make_trigger(when)
+        return i
+    acts = list(s.acts or ())
+    remove_rule(prog, key, i)
+    return add_rule(prog, key, when, acts)
+
+
+def add_action(prog, key, i, act):
+    strips(prog, key)[i].acts.append(make_action(prog, act))
+
+
+def set_action(prog, key, i, j, act):
+    strips(prog, key)[i].acts[j] = make_action(prog, act)
+
+
+def remove_action(prog, key, i, j):
+    del strips(prog, key)[i].acts[j]
+
+
+def set_number(prog, key, i, j, v):
+    """Action `j` of strip `i` shows number `v`."""
+    b = strips(prog, key)[i].acts[j]
+    t = b.get("t")
+    p = b.setdefault("p", {})
+    if t == B.CALL:
+        p["args"][0] = v
+    elif t in ("sfx", "music"):
+        p["n"] = v
+    elif t == "change_var":
+        p["value"] = v
+
+
+# -- reading it all --------------------------------------------------------------
+
+def unreadable(prog):
+    """The first statement or action Junior has no tile for, on any page,
+    else None: while it is None, Junior reads every line of the cart."""
+    for key, _tag in pages(prog):
+        for s in strips(prog, key):
+            if s.kind == GREY:
+                return s.stmt
+            for a in s.acts:
+                if action_of(prog, a) is None:
+                    return a
+    return None
+
+
+def page_of(prog, block):
+    """The page whose strips hold `block` (a strip's statement or one of
+    its actions), else None."""
+    for key, _tag in pages(prog):
+        for s in strips(prog, key):
+            if s.stmt is block or any(a is block for a in s.acts or ()):
+                return key
+    return None
+
+
+def _clone(t):
+    if isinstance(t, dict):
+        return dict((k, _clone(v)) for k, v in t.items())
+    if isinstance(t, list):
+        return [_clone(v) for v in t]
+    return t
+
+
+def peek(prog, key, i):
+    """The cart's code as lines and strip `i` of page `key` in it, as
+    the range [lo, hi) of lines it compiles to: the lines that differ
+    from the code with that strip gone. (lines, 0, 0) where none do."""
+    try:
+        lines = B.compile_blocks(prog).rstrip("\n").split("\n")
+        less = _clone(prog)
+        remove_rule(less, key, i)
+        other = B.compile_blocks(less).rstrip("\n").split("\n")
+    except (B.BlockError, IndexError):
+        return ([], 0, 0)
+    lo = 0
+    n = min(len(lines), len(other))
+    while lo < n and lines[lo] == other[lo]:
+        lo += 1
+    hi = len(lines)
+    k = len(other)
+    while hi > lo and k > lo and lines[hi - 1] == other[k - 1]:
+        hi -= 1
+        k -= 1
+    return (lines, lo, hi)
