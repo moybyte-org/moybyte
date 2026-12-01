@@ -3,6 +3,9 @@ console played by finger alone the stick, A, B and pause stand beside the
 game, never over it, press the buttons the game reads through the real
 pointer path, open the pause card, and go away on a key press."""
 
+import json
+import os
+
 import pytest
 
 from runtime import host_app, layout_base, ui_draw
@@ -340,6 +343,39 @@ def test_pause_opens_the_pause_card(tmp_path):
     drv.system_key()
     _frames(ws, drv)
     assert not ws.pause.open
+
+
+def _touch_only(tmp_path):
+    """A game whose `input` hint is touch alone: no buttons to press."""
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    c = host_app.moy_carts.create("Fingers", carts, src=COUNTER, type="game")
+    path = os.path.join(c["path"], "manifest.json")
+    with open(path) as f:
+        man = json.load(f)
+    man["input"] = ["touch"]
+    with open(path, "w") as f:
+        json.dump(man, f)
+    return "Fingers"
+
+
+def test_a_game_without_buttons_gets_pause_alone(tmp_path):
+    ws, drv = _play(tmp_path, _touch_only(tmp_path))
+    tp = ws.tpad
+    assert tp.shows() and not tp.full
+    full_band = int((T.STICK_MM + 2 * T.GAP_MM) * tp.per_mm())
+    assert tp.band_w() < full_band, "the room is the game's"
+    # where the stick would stand, a press is the game's, never the pad's
+    z = tp.zone
+    x, y = z[0] + z[2] // 2, z[1] + z[3] * 3 // 5
+    drv.touch(x, y)
+    drv.frame(DT)
+    assert tp.grab == T.G_NONE and not ws.input.held("right")
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert ws.run.player.ns["a"] == ws.run.player.ns["b"] == 0
+    _tap(ws, drv, tp.pause)
+    assert ws.pause.open, "the console key stays reachable"
 
 
 def test_a_long_hold_on_the_stick_opens_no_menu(tmp_path):

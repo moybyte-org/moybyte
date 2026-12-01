@@ -12,6 +12,7 @@ plain typed 0x08; the console's key is the `super` event.
 
 import json
 
+import moy_input
 from moy_input import InputTable
 
 # The console's button set, as the wire names them: the board's table, all
@@ -53,9 +54,12 @@ def frame_cut(events):
     place), and before a release after a move; the rest waits for the next
     frame. A press and its release together stay one frame: a click. A held
     button is a level the frame reads, so the frame also stops before a
-    button's release whose press it took: the press is seen."""
+    button's release whose press it took: the press is seen. A contact
+    (`tdown`) is a level too: the frame stops before the lift of one it saw
+    press, so a quick tap of a second finger is held for a frame."""
     pressed = moved = False
     downs = None
+    touched = None
     i = 0
     for ev in events:
         t = ev.get("type") if isinstance(ev, dict) else None
@@ -75,21 +79,79 @@ def frame_cut(events):
                 downs = [k] if downs is None else downs + [k]
             elif downs is not None and k in downs:
                 return i
+        elif t == "tdown":
+            touched = [ev.get("id")] if touched is None else touched + [ev.get("id")]
+        elif t == "tup" and touched is not None and ev.get("id") in touched:
+            return i
         i += 1
     return i
+
+
+class PageContacts:
+    """The page's touch and pen pointers on the canvas as the contact set of
+    the page's own source (moy_input.h, CONTACTS), and how many the page
+    reads at once (`max`, what a cart's `needs` is held to:
+    player_fit.touches). Each pointer the page names by its pointerId holds
+    one contact from its `tdown` to its `tup`, in the glass coordinates the
+    page's `down` speaks, and the browser's primary pointer (`isPrimary`,
+    the event's "p") is marked PRIMARY: it is the pointer, touch(0), and the
+    others are the cart's touch(1)..touch(4), each in the lowest free slot
+    from press to lift (moy_input.h, CART SLOTS). Past the table's cap a
+    pointer is no contact to its lift. The set is written whole on every
+    change; nothing is written for a frame with none."""
+
+    def __init__(self, source, max):
+        self._src = source
+        self.max = max
+        self._held = []         # [pointerId, x, y, contact id, flags], press order
+
+    def heard(self, ev):
+        """One `tdown`, `tmove` or `tup` from the page."""
+        t = ev.get("type")
+        pid = ev.get("id")
+        held = self._held
+        at = None
+        for row in held:
+            if row[0] == pid:
+                at = row
+                break
+        if t == "tdown":
+            if at is not None or len(held) >= moy_input.CONTACTS:
+                return
+            flags = moy_input.C_EDGE | (moy_input.C_PRIMARY if ev.get("p") else 0)
+            held.append([pid, int(ev.get("x", 0)), int(ev.get("y", 0)),
+                         moy_input.contact_id(), flags])
+        elif at is None:
+            return
+        elif t == "tmove":
+            at[1] = int(ev.get("x", 0))
+            at[2] = int(ev.get("y", 0))
+        elif t == "tup":
+            held.remove(at)
+        else:
+            return
+        self._src.contacts([(r[1], r[2], r[3], r[4]) for r in held])
+        for r in held:
+            r[4] &= ~moy_input.C_EDGE
 
 
 def apply_events(events, input, pointer, on_press=None, on_pan=None,
                  on_key=None, on_esc=None, on_hold=None, on_key_hold=None,
                  on_super=None, on_full=None, on_key_down=None, on_key_up=None,
                  on_mods=None, on_wheel=None, on_middle=None, on_secondary=None, on_gamepad=None,
-                 on_paste=None, on_glass=None, on_page=None):
+                 on_paste=None, on_glass=None, on_page=None, on_touch=None):
     """Inject a batch of browser events into an InputState + Pointer. Each event is fully
     guarded (a malformed one is skipped, never raised) so a buggy client can't crash the loop.
 
       {"type":"down","x":..,"y":..}  -> pointer tap (place + click + down)
       {"type":"move","x":..,"y":..}  -> pointer drag (place, down, no tap)
       {"type":"up"}                  -> release (pointer up)
+      {"type":"tdown","id":..,"x":..,"y":..,"p":0|1} -> a touch or pen
+                                        pointer down on the canvas, by its
+                                        pointerId, "p" 1 for the primary
+      {"type":"tmove","id":..,"x":..,"y":..} -> ...moved, and
+      {"type":"tup","id":..}         -> ...lifted or cancelled (on_touch:
+                                        PageContacts.heard)
       {"type":"pan","dx":..,"dy":..} -> trackball nudge (on_pan)
       {"type":"press","name":..}     -> one-shot button press (on_press)
       {"type":"hold","name":..,"down":bool} -> held button (on_hold, else input.set_button)
@@ -156,6 +218,9 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
                 pointer.hovers = True   # a browser mouse has a position always
             elif t == "up":
                 pointer.down = False
+            elif t == "tdown" or t == "tmove" or t == "tup":
+                if on_touch is not None:
+                    on_touch(ev)
             elif t == "pan":
                 if on_pan is not None:
                     on_pan(int(ev.get("dx", 0)), int(ev.get("dy", 0)))

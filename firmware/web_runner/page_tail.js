@@ -522,11 +522,14 @@ try {
   const w = new Worker(assets ? assets["worker.js"] : "worker.js?v=" + MOY_BUILD,
                        { type: "module" });
   window.__moyAttach(w);
-  // A coarse pointer is a finger: the console's hints start on touch.
+  // A coarse pointer is a finger: the console's hints start on touch. The
+  // touches it reads at once are what a cart's `needs` is held to: a touch
+  // screen's, at most the console's five, and none for a mouse.
   w.postMessage({ t: "init", search: glassSearch(), channel: MOY_CHANNEL, auth: auth,
                   assets: assets, base: location.href,
                   rate: actx ? actx.sampleRate : 0,
                   coarse: !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
+                  touches: Math.min(5, navigator.maxTouchPoints | 0),
                   scheme: moyScheme() });
   // Leaving the page ends the VM with it. A page the back-forward cache keeps
   // keeps its worker too -- and on iOS that worker's wasm memory, so the next

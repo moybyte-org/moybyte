@@ -4,6 +4,7 @@
 #   Home.go_home             land on this mode's root
 #   Home.launcher_items      the home's tab over the roster
 #   Home._home_grid          the card model for an arrangement
+#   Home.cannot_play         why this console cannot play a cart, the words its card says
 #   -- the resume record          where a reboot puts the home back
 #   -- the desk                   desktop mode's root, and PLAY into console mode
 #   -- the home in a window       the desk's PROJECTS
@@ -27,6 +28,8 @@ from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
 from achievements import is_proc as _is_ach_proc
+from moy_store_base import needs_why as _needs_why
+from player_fit import touches as _touches
 
 RESUME_MAX = 512        # the kernel's resume record's bytes (MOY_KERNEL_RESUME_MAX)
 
@@ -495,10 +498,19 @@ class Home:
         g.broken_for = ws.spine.cart_broken
         g.broken_ids = ws.spine.broken_cart_ids
         g.own_for = ws.carts.is_own
+        # Why this console cannot play a card's cart, its words' last.
+        g.needs_for = self.cannot_play
         g.plays_for = ws.carts.plays
         g.today_for = ws.notices.today_ymd
         g.theme = getattr(ws, "theme_colors", None)
         return g
+
+    def cannot_play(self, cart):
+        """Why this console cannot play `cart`: a `needs` its touches cannot
+        meet, in the words Get Carts lists it with and the refusal's title
+        (moy_store_base.needs_why); None when it can. A tap still opens it,
+        onto that refusal (`Player.start`)."""
+        return _needs_why(cart, _touches(self.ws))
 
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",

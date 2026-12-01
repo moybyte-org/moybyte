@@ -15,12 +15,13 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from runtime import cart_index as ci, host_app, moy_carts, moy_store_base, pkg, player_fit
 from runtime import moy_input as mi
-from ws_helpers import build_desktop_ws, make_drv, open_cart
+from ws_helpers import build_desktop_ws, make_drv, open_cart, select_on_home
 
 ROOT = Path(__file__).resolve().parent.parent
 DT = 1 / 30
@@ -228,6 +229,26 @@ def test_a_console_with_the_touches_plays_it(tmp_path):
     open_cart(ws, "Two Hands")
     ws.frame(DT)
     assert ws.run.player.cart_error is None and ws.run.player.notice_title is None
+
+
+def test_the_shelf_says_why_it_cannot_play_a_cart(tmp_path):
+    """The card of a cart this console cannot play says why, Get Carts'
+    words, in the home's metadata line (each card's on the shelf, the desk's
+    details); a console that can play it says what it always did."""
+    carts = _cart(tmp_path, "Two Hands", PY_SRC, needs={"touch": 2})
+    ws = host_app.build_workstation(carts)
+    cart = next(c for c in ws.carts.all if c["title"] == "Two Hands")
+    assert select_on_home(ws, "Two Hands") is not None
+    g = ws.launcher
+
+    def sub():
+        s = SimpleNamespace()
+        g.band_put(s)
+        return next(r["sub"] for r in s.cards if r["name"] == "Two Hands").split("\t")
+    assert g._meta(cart)[-1] == "Needs a multi-touch screen"
+    assert sub()[-1] == "Needs a multi-touch screen"
+    ws.touch_panel = _Panel(2)
+    assert "Needs a multi-touch screen" not in sub()
 
 
 def test_the_authors_playtest_runs_it_and_says_so(tmp_path):

@@ -269,14 +269,17 @@ WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"), ("pad", "pad"))
 
 def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
          windowed=False, font_scale=0, hud=True, coarse=False, scheme=None,
-         zoom=None, zooms=(0, 1)):
+         zoom=None, zooms=(0, 1), touches=0):
     """Build the shared Workstation over the RGB565 canvas + the VFS store.
     The page/harness wrote the cart bundle into `carts_root` before calling.
 
     `hud=False` suppresses the perf HUD -- see the note at the ws.show_fps
     assignment below for why a bundle would want that. `coarse` is the
     page's `(pointer: coarse)`: touch is then its input in use until a key
-    is pressed (WEB_TOUCH_INPUTS). `scheme` is the page's colour scheme ("dark"
+    is pressed (WEB_TOUCH_INPUTS). `touches` is how many the page reads at
+    once (its `navigator.maxTouchPoints`, at most moy_input.CONTACTS; 0 for
+    none), the count a cart's `needs` is held to: its touch and pen pointers
+    are the contacts of the "touch" source (web_input.PageContacts). `scheme` is the page's colour scheme ("dark"
     or "light"): the theme variant of a first run, before the visitor has saved
     one (`console.wire_workstation_core`'s `first_variant`).
 
@@ -460,6 +463,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         ws.perf_hud = False
     driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
     ws.use_inputs(WEB_TOUCH_INPUTS if coarse else WEB_INPUTS)
+    ws.touch_panel = web_input.PageContacts(ws.input.source("touch"), touches)
     ws.soft_keyboard = True     # the page opens the browser's keyboard for text mode
     ws.panel_light = False      # no light to set: Brightness is not offered
     # The page around the console: its asks and its word (page_link.py). A
@@ -693,10 +697,11 @@ def _watchers():
     return [ws[r.id] for r in moy_sync.SYNC_ROOTS if r.id in ws]
 
 
-def page_boot(carts_root, query_json, coarse=False, scheme=""):
+def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     """`boot` the console a page's address asks for (`query_json`: its query
-    string's pairs), on the page's `(pointer: coarse)` and its colour scheme
-    ("dark" or "light"; anything else is the default). Call `page_start`
+    string's pairs), on the page's `(pointer: coarse)`, its colour scheme
+    ("dark" or "light"; anything else is the default) and the touches it
+    reads at once (`boot`'s `touches`). Call `page_start`
     after anything else that needs the live console (`update_enable`).
 
     TIER SELECT (#73/#175). The DESKTOP desk is the default everywhere (owner
@@ -741,10 +746,11 @@ def page_boot(carts_root, query_json, coarse=False, scheme=""):
         zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit())
         boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme,
              zoom=int(zoom) if zoom is not None and zoom.isdigit() else None,
-             zooms=zooms or (0, 1))
+             zooms=zooms or (0, 1), touches=touches)
     else:
         w, h = size if q.get("handheld") and size else (320, 240)
-        boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme)
+        boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme,
+             touches=touches)
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")
@@ -1555,6 +1561,7 @@ def _live_devs():
 
 def _apply(events):
     d = _S["driver"]
+    tp = _S["ws"].touch_panel
     web_input.apply_events(
         events, d.input, _S["sink"],
         on_press=d.press, on_pan=d.pan, on_key=d.type_char,
@@ -1563,7 +1570,8 @@ def _apply(events):
         on_key_up=d.key_up, on_mods=d.set_mods, on_wheel=d.wheel, on_middle=d.middle,
         on_secondary=d.secondary,
         on_gamepad=_gamepad, on_paste=_paste, on_glass=glass,
-        on_page=lambda ev: _S["ws"].page.heard(_S["ws"], ev))
+        on_page=lambda ev: _S["ws"].page.heard(_S["ws"], ev),
+        on_touch=tp.heard if tp is not None else None)
 
 
 # The console's clipboard as the page last heard of it: its seq (moy_app.h's
