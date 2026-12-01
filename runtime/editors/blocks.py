@@ -511,7 +511,7 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
         return
 
     if emit == "repeat_until":
-        # "repeat until cond" -- like forever, it must stay bounded (a kid can write a
+        # "repeat until cond" -- it must stay bounded (a kid can write a
         # condition that never becomes true, and a true `while` would hang the frame).
         # So: a bounded loop that breaks as soon as the condition holds, checked at the
         # TOP each pass (do-nothing-if-already-true, like Scratch's repeat-until).
