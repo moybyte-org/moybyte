@@ -1,7 +1,5 @@
 # moybyte
 
-[![CI](https://github.com/moybyte-org/moybyte/actions/workflows/ci.yml/badge.svg)](https://github.com/moybyte-org/moybyte/actions/workflows/ci.yml)
-
 **A small operating system for ESP32 boards. Its software is cartridges — games,
 wallpapers and tools — and you can open, change and run any of them on the board
 itself, with no computer attached.** The same source tree also runs as a PC
