@@ -570,11 +570,13 @@ def test_tap_only_red_is_in_the_device_cart_bundle():
 
 
 class _Actor:
-    def __init__(self, x=0, y=0):
-        self.x, self.y, self.flags = x, y, {}
+    def __init__(self, x=0, y=0, tag="", tile=0):
+        self.x, self.y, self.flags, self.tag, self.tile = x, y, {}, tag, tile
 
 
 def test_bumps_is_true_once_a_touch():
+    """A bump is the overlap's edge; with a solid thing (its picture's flag
+    0) edge contact counts, so a body stopped against it bumps it."""
     prog = {"vars": ["n"], "scripts": [], "objects": [{"tag": "coin", "scripts": [
         mk("on_update", children=[
             mk("if", {"cond": mk("actor_bumps", {"tag": "moy"})},
@@ -582,23 +584,31 @@ def test_bumps_is_true_once_a_touch():
     src = blocks.compile_blocks(prog)
     _assert_micropython_safe(src)
     fake = _FakeAPI()
-    coin = _Actor()
-    fake["actors"] = lambda tag: [coin]
+    coin, moy = _Actor(0, 0, "coin", 5), _Actor(40, 0, "moy", 1)
+    fake["actors"] = lambda tag: {"coin": [coin], "moy": [moy]}.get(tag, [])
+    fake["scene"] = lambda: []
+    solid = [False]
+    fake["fget"] = lambda t, f=None: solid[0] and t == 5
     fake["draw_scene"] = lambda: None
-    touching = [False]
-    fake["touching"] = lambda a, tag: touching[0]
     _run_cart(src, frames=2, fake=fake)
     assert fake["n"] == 0
 
-    def frames(k, touch):
-        touching[0] = touch
+    def frames(k, x):
+        moy.x = x
         for _ in range(k):
             fake["_update"](1 / 30)
-    frames(5, True)
+    frames(5, 4)
     assert fake["n"] == 1                       # five frames touching: one bump
-    frames(1, False)
-    frames(1, True)
+    frames(1, 40)
+    frames(1, 4)
     assert fake["n"] == 2                       # the next touch bumps again
+    frames(1, 8)
+    assert fake["n"] == 2                       # side by side is no touch
+    frames(1, 40)
+    solid[0] = True
+    coin.flags.clear()
+    frames(1, 8)
+    assert fake["n"] == 3                       # ... but a solid one's edge is
 
 
 def test_bounce_turns_at_the_carts_own_canvas_edge():

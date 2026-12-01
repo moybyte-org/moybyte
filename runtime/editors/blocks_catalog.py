@@ -334,6 +334,23 @@ CATALOG = {
                   _slot("f", SLOT_NUMBER, default=0, pick=(0, 7))],
         "expr": "fget(mget(int({x}) // 8, int({y}) // 8), {f})",
     },
+    # Editor Junior's solid things (docs/junior_learning_2026-12.md §2.1): a
+    # thing is solid where its kind's picture has flag 0, as Ground's has.
+    # Is world pixel (x, y) in Ground or in a solid thing?
+    "solid_at": {
+        "category": CAT_INPUT, "shape": SHAPE_EXPR,
+        "label": "solid at x {x} y {y}?",
+        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
+        "expr": "_solid({x}, {y})",
+    },
+    # The top edge of what is solid at world pixel (x, y): its cell's, or the
+    # solid thing's; 9999 where nothing is.
+    "solid_top": {
+        "category": CAT_INPUT, "shape": SHAPE_EXPR,
+        "label": "top of solid at x {x} y {y}",
+        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR)],
+        "expr": "_top({x}, {y})",
+    },
 
     # -- variables -----------------------------------------------------------
     "set_var": {
@@ -543,6 +560,33 @@ CATALOG = {
         # {tag}: once a touch, as Editor Junior's bump fires.
         "slots": [_slot("tag", SLOT_TEXT, default="")],
         "expr": "_bump({__actor__}, {tag})",
+    },
+    # A body rides the solid thing it stands on (docs/junior_learning_2026-12.md
+    # §2.1): "stand" keeps the thing under the current actor and where it was,
+    # "ride step" is how far it moved since along x or y (and, along x, how far
+    # a solid thing pushed the actor).
+    "ride_step": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "ride step {axis}",
+        "slots": [_slot("axis", SLOT_DROPDOWN, options="AXES", default="x")],
+        "expr": "_ride({__actor__}, {axis})",
+    },
+    "stand": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "stand on what is under me",
+        "slots": [],
+        "emit": "_stand({__actor__})",
+    },
+    # Editor Junior's move (§5): the current actor goes its way, n half-pixels
+    # a frame, and turns round at Ground, a solid thing and its level's edges
+    # (a screen-sized region of the world); a solid one carries what stands on
+    # it and pushes a body it walks into.
+    "actor_move": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "move {dir} speed {n}",
+        "slots": [_slot("dir", SLOT_DROPDOWN, options="DIRS", default="right"),
+                  _slot("n", SLOT_NUMBER, default=1, pick=(1, 10))],
+        "emit": "_move({__actor__}, {dir}, {n})",
     },
     "touching_edge": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,
@@ -757,7 +801,10 @@ COLORS = ["black", "dark_blue", "dark_purple", "dark_green", "brown", "dark_grey
           "indigo", "pink", "peach"]
 BUTTONS = ["left", "right", "up", "down", "a", "b"]
 ROTSTYLES = ["all around", "left-right", "don't rotate"]   # #85/#93 Scratch rotation styles
-OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES}
+DIRS = ["right", "left", "up", "down"]                   # Editor Junior's move
+AXES = ["x", "y"]
+OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES, "DIRS": DIRS,
+               "AXES": AXES}
 
 
 # ============================================================================
