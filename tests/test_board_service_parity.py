@@ -113,6 +113,8 @@ SERVICES = {
     "can_manage": "are writes to the store enabled (the + New card, editors)",
     "wifi": "the #38 WiFi service behind Settings -> WIFI",
     "pointer": "the cursor model, sized to the SYSTEM canvas",
+    "touch_panel": "the board's touch driver, whose `max` is how many touches "
+                   "at once a cart's `needs` is held to (player_fit.touches)",
     "keyboard": "the physical keyboard, for the code editor's text/raw flip",
     "ble_keyboard": "an OPTIONAL SECOND keyboard over BLE HID (#26), on a board that already has a physical one",
     "with_sd": "the storage gate every store op is wrapped in",
@@ -172,6 +174,7 @@ WIRING = {
                       "condition writes need",
         "wifi": INJECTED,
         "pointer": INJECTED,
+        "touch_panel": INJECTED,
         "keyboard": INJECTED,
         "ble_keyboard": INJECTED,
         "with_sd": INJECTED,
@@ -218,6 +221,7 @@ WIRING = {
                       "the right answer",
         "wifi": INJECTED,
         "pointer": INJECTED,
+        "touch_panel": INJECTED,
         "keyboard": INJECTED,
         "ble_keyboard": "a paired BLE keyboard IS this board's only keyboard, so it\n                         is attached as `keyboard` above rather than beside it --\n                         one driver, one slot. Settings finds it either way: \n                         the bt role's server (BtServer) checks ble_keyboard first,\n                         then keyboard, and gates on settings_capable.",
         "with_sd": "no SD card on this console -- the store is internal flash "
@@ -266,6 +270,7 @@ WIRING = {
                       "the right answer",
         "wifi": INJECTED,
         "pointer": INJECTED,
+        "touch_panel": INJECTED,
         "keyboard": INJECTED,
         "ble_keyboard": "a paired BLE keyboard IS this board's only keyboard, so it\n                         is attached as `keyboard` above rather than beside it --\n                         one driver, one slot. Settings finds it either way: \n                         the bt role's server (BtServer) checks ble_keyboard first,\n                         then keyboard, and gates on settings_capable.",
         "with_sd": "no SD card on this console -- the store is internal flash "
@@ -312,6 +317,7 @@ WIRING = {
                       "story)",
         "wifi": INJECTED,
         "pointer": INJECTED,
+        "touch_panel": INJECTED,
         "keyboard": INJECTED,
         "ble_keyboard": "a paired BLE keyboard IS this board's only keyboard, so it\n                         is attached as `keyboard` above rather than beside it --\n                         one driver, one slot. Settings finds it either way: \n                         the bt role's server (BtServer) checks ble_keyboard first,\n                         then keyboard, and gates on settings_capable.",
         "with_sd": "no SD in play (stage 4 open) -- the store is internal "
@@ -357,6 +363,8 @@ WIRING = {
         "can_manage": INJECTED,
         "wifi": INJECTED,
         "pointer": INJECTED,
+        "touch_panel": "a mouse is the host's pointer: player_fit.touches "
+                       "answers 1 for a pointer with no touch driver",
         "keyboard": "the sim reads the host keyboard through ConsoleDriver/"
                     "pygame, not through a device keyboard object -- ws.keyboard "
                     "exists only so the code editor can flip a T-Deck keyboard "
@@ -415,6 +423,8 @@ WIRING = {
         # where the worker's probe answered; None on any other page.
         "wifi": INJECTED,
         "pointer": INJECTED,
+        "touch_panel": "the page's touch count is the browser's, "
+                       "not a board driver's",
         "keyboard": "browser key events arrive through web_input as InputState, "
                     "not as a device keyboard object with a mode command",
         "ble_keyboard": "a browser cannot pair HID devices for the page --\n                         keys arrive as DOM events through web_input.",

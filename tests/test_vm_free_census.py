@@ -24,7 +24,8 @@ from runtime import moy_play  # noqa: E402
 
 # The seed carts the Player runs with no VM.
 SEED_FREE = {"moybyte.bench_lua.moy", "moybyte.brick_siege_lua.moy",
-             "moybyte.bullet_storm.moy", "moybyte.sakura_lua.moy"}
+             "moybyte.bullet_storm.moy", "moybyte.sakura_lua.moy",
+             "moybyte.two_paddles.moy"}
 # Lua seed carts whose permissions (e.g. prefs + net device handles) keep the VM.
 SEED_LUA_VM = {"moybyte.moy_party_pack.moy"}
 # The seed carts that carry their source alone, which the census leaves out
