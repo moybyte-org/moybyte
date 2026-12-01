@@ -433,7 +433,8 @@ class JuniorMusic(_ClipHost):
         if self.recorder is not None:
             self._recorder(cv, th, px, py, u)
             return
-        C, G = CELL * u, CELL_GAP * u
+        C = CELL * u
+        G = CELL_GAP * u
         f, e = j.tint(R.SOUND)
         me = self.editor()
         bank = me.bank if me is not None else None

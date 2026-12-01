@@ -413,7 +413,8 @@ class JuniorMap:
         sh = self._project().sheet
         # the level pages, the dashed new one last; a window of them where
         # they are more than fit
-        tw, tg = THUMB_W * u, THUMB_GAP * u
+        tw = THUMB_W * u
+        tg = THUMB_GAP * u
         fit = max(1, (w + tg) // (tw + tg))
         total = n + (1 if n < MAX_LEVELS else 0)
         first = max(0, min(level - 1, total - fit))

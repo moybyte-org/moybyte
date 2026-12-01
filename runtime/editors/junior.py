@@ -1148,7 +1148,8 @@ class Junior:
                 keys = keys + ["start"]
         n = len(keys) + (0 if p["kind"] == "rule" else 1)
         nrows = (n + PER_ROW - 1) // PER_ROW
-        C, G = CELL * u, CELL_GAP * u
+        C = CELL * u
+        G = CELL_GAP * u
         ph = nrows * (C + G) - G + 24 * u
         px, py, pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
         row = []
@@ -1173,7 +1174,8 @@ class Junior:
         """The number picker: the number big, a cell a value in two rows of
         five, each 64 px, its count of dots; the bin."""
         p = self.pick
-        C, G = NUM_CELL * u, NUM_GAP * u
+        C = NUM_CELL * u
+        G = NUM_GAP * u
         ph = 2 * (C + G) - G + 32 * u
         px, py, pw, _ = self._panel(cv, th, x, y, w, ph, nx, u)
         nb = (px + 16 * u, py + 16 * u, 80 * u, ph - 32 * u)
