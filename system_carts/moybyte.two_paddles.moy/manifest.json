@@ -1,0 +1,28 @@
+{
+  "format": "moy-2",
+  "version": 1,
+  "title": "Two Paddles",
+  "id": "moybyte.two_paddles",
+  "runtime": "lua",
+  "main": "main.lua",
+  "fps": 60,
+  "canvas": "320x240",
+  "input": ["touch"],
+  "needs": {"touch": 2},
+  "description": "Table tennis for two on one screen. Each player keeps a finger on their own half to move their paddle.",
+  "genre": "sports",
+  "tags": ["two-player"],
+  "moybyte": {
+    "type": "game",
+    "system": true,
+    "seed": false,
+    "order": 177,
+    "targets": ["host", "device", "web"],
+    "permissions": ["graphics", "input", "audio"],
+    "config": {"to_win": 7},
+    "edit": [
+      {"key": "to_win", "label": "POINTS", "type": "int", "min": 3, "max": 15, "step": 1,
+       "card": "FIRST TO {value} WINS"}
+    ]
+  }
+}
