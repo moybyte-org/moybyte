@@ -355,27 +355,29 @@ goes back.
 A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 2026-12-01: the arpeggio was "too strong", and the sounds "too jarring").
 - A beat is 4 steps at 6 steps a second (90 beats a minute), so the 8-beat
-  strip is one 32-step sound a voice (`_ME_STEPS_MAX`).
-- **A chord is three voices, one channel each**: its root an octave up, its
-  third and its fifth, between the F below middle C and the G above it. A
-  voice's beat is shaped by the instrument (`junior_music.VOICE`): piano a soft organ pluck
-  (volumes 2 2 1 1), game a square under dampen 2 (the same), flute a
-  triangle swelling in (volume 1, effect 4). The last step fades out
-  (effect 5) unless the next beat is the same chord, which the voice holds
-  on into. The voices carry dampen (the sound's `filters`).
-- **The drums are the fourth channel**: noise, a boom a low pitch at volume
+  strip is one 32-step sound (`_ME_STEPS_MAX`).
+- **A chord is one chord step a step** (moy-spec SPEC.md 8.1, owner
+  2026-12-01): its root an octave up, with its third and its fifth as the
+  step's two intervals, between the F below middle C and the G above it,
+  all three on one channel at the loudness of one note. A beat is shaped
+  by the instrument (`junior_music.VOICE`): piano a soft organ pluck
+  (volumes 3 3 2 2), game a square under dampen 2 (the same), flute a
+  triangle swelling in (volume 2, effect 4). The last step fades out
+  (effect 5) unless the next beat is the same chord, which it holds on
+  into. The chords carry dampen (the sound's `filters`).
+- **The drums are a second channel**: noise, a boom a low pitch at volume
   2 with the drop effect, a tap a high note at volume 1 fading.
-- **The song** is one track of one row, `[low, mid, top, drums]`, looping.
-  It takes all four channels, so a game's `sfx()` takes channel 0, the
-  drums' lane, until the song comes round again (libmoy steals the track's
-  last lane rather than drop the effect), and two game sounds at once cut
-  each other. The engine has no more than four voices and a step sounds
-  one pitch, so a voiced triad with drums leaves the game no channel of its
-  own.
-- **An instrument tile** sets the voices' wave: piano is organ (5), game is
+- **The song** is one track of one row, `[chords, drums]`, looping. It
+  takes two of the four channels, so a game's `sfx()` round-robins the
+  other two: a game sound never cuts the drums, and two game sounds at once
+  both play.
+- **An instrument tile** sets the chords' wave: piano is organ (5), game is
   square (0), flute is triangle (1). A new song is piano.
-- A song of the one-voice arpeggio form Junior wrote before 2026-12-01
-  reads as its chords and drums, and its next edit writes it voiced.
+- A song Junior wrote before chord steps (2026-12-01) reads as its chords
+  and drums: the one-voice arpeggio form, and the voiced form of three
+  sounds a voice, `[low, mid, top, drums]`. Its next edit writes it as
+  chord steps on its first sound, and the voices' other two sounds stay in
+  the bank, unplayed.
 - These are ordinary sounds and an ordinary track in the cart's bank, so
   the full Music editor opens them as they are.
 

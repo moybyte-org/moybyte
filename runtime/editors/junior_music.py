@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   read_song / write_song  Junior's song in a bank: four sounds and one track, read and written
+#   read_song / write_song  Junior's song in a bank: two sounds and one track, read and written
 #   fit               the page's row heights in a work area of a given height
 #   JuniorMusic       Editor Junior's Music page: the chords, Hear, the beats, the drums,
 #                     the instruments and the rule that starts the song
@@ -10,18 +10,22 @@
 (docs/media/editor_2026-12/README.md, "Music, as chords", "Sounds", "How
 Junior's music maps onto the engine").
 
-**The song** is four sounds and one track of the cart's bank. A chord is
-voiced: three sounds of 32 steps, a beat four of them, hold its root, third
-and fifth at once, so a chord sounds as one soft chord. A voice's beat is
-shaped by the instrument (`VOICE`): its volumes, a gentle attack, and a
-fade at its end unless the next beat is the same chord, which it holds on
-into. The drum sound is noise, a beat's first step a boom or a tap. The
-track is one row, `[low, mid, top, drums]`, looping; the drums' switch
-sets the row's drum lane to -1 and back. The track is the one the level's
-"level starts → music on" rule plays. `read_song` reads that form back
-(and the one-voice arpeggio song Junior wrote before 2026-12-01, which its
-next edit voices) and `write_song` writes it, changing only what the page
-shows, so a song read and written again is the same bank.
+**The song** is two sounds and one track of the cart's bank. The chords
+are one sound of 32 steps, a beat four of them, each a chord step (SPEC.md
+8.1) holding the chord's root, third and fifth at once on one channel, so a
+chord sounds as one soft chord. A beat is shaped by the instrument
+(`VOICE`): its volumes, a gentle attack, and a fade at its end unless the
+next beat is the same chord, which it holds on into. The drum sound is
+noise, a beat's first step a boom or a tap. The track is one row,
+`[chords, drums]`, looping, so it takes two channels and leaves the game
+two; the drums' switch sets the row's drum lane to -1 and back. The track
+is the one the level's "level starts → music on" rule plays. `read_song`
+reads that form back, and the two Junior wrote before it: the one-voice
+arpeggio song and the three-sound voiced song `[low, mid, top, drums]`
+(both 2026-12-01), which its next edit writes as chord steps, leaving the
+sounds it no longer plays in the bank. `write_song` writes it, changing
+only what the page shows, so a song read and written again is the same
+bank.
 
 **Ready sounds** are synth sounds a picker copies into the bank (a sound
 already there, step for step, is taken as it is). **A recording** is a clip
@@ -44,7 +48,8 @@ from ticks import _ticks_ms, _ticks_diff
 
 BEATS, STEPS, VOICES = 8, 4, 3
 # The chords in C: (name, root, third above it). A chord's voices are its
-# root an octave up, its third and its fifth (`_pitches`).
+# root an octave up, its third and its fifth (`_pitches`): a chord step's
+# pitch and its two intervals.
 CHORDS = (("C", 48, 4), ("F", 41, 4), ("G", 43, 4), ("Am", 45, 3))
 # A chord's ink on Moy Night and Moy Day (MOY64), the one hue wherever it shows.
 _CHORD_NIGHT = (9, 12, 11, 14)
@@ -54,8 +59,10 @@ INSTRUMENTS = (("piano", 5), ("game", 0), ("flute", 1))
 # An instrument's voice, by its wave: (filters, a struck beat's four
 # volumes, its first step's effect). Filters 72 is dampen 1, 144 dampen 2
 # (SPEC.md 8.1). Piano is a soft organ pluck, game a muffled square, flute
-# a triangle swelling in (effect 4, fade in).
-VOICE = {5: (72, (2, 2, 1, 1), 0), 0: (144, (2, 2, 1, 1), 0), 1: (72, (1, 1, 1, 1), 4)}
+# a triangle swelling in (effect 4, fade in). A chord step plays its three
+# voices at the power of one note, so these volumes are the chord's: as
+# loud as the three one-note voices at 2 2 1 1 they replaced.
+VOICE = {5: (72, (3, 3, 2, 2), 0), 0: (144, (3, 3, 2, 2), 0), 1: (72, (2, 2, 2, 2), 4)}
 FADE_OUT = 5
 # A drum beat's first step: a boom, a tap; a drum step that is silent.
 BOOM, TAP, HUSH = [24, 3, 2, 3], [72, 3, 1, 5], [-1, 3, 0]
@@ -106,31 +113,46 @@ def _pitches(c):
     return (root + 12, root + 12 + third, root + 19)
 
 
-def voice_steps(chords, v, wave):
-    """Voice `v`'s steps for the beats `chords` (-1 a rest) on the
-    instrument of `wave` (`VOICE`): a struck beat at its volumes, a beat
-    of the chord before it held at its last, and its last step fading
-    out unless the next beat holds it on."""
+def chord_steps(chords, wave):
+    """The chord steps for the beats `chords` (-1 a rest) on the instrument
+    of `wave` (`VOICE`): a struck beat at its volumes, a beat of the chord
+    before it held at its last, and its last step fading out unless the
+    next beat holds it on."""
     _f, vols, attack = VOICE.get(wave, VOICE[5])
     out = []
     for b, c in enumerate(chords):
         if c < 0:
             out += [[-1, wave, 0] for _ in range(STEPS)]
             continue
-        p = _pitches(c)[v]
+        root, mid, top = _pitches(c)
         held = b > 0 and chords[b - 1] == c
-        group = [[p, wave, vols[-1] if held else vol] for vol in vols]
-        if not held and attack:
-            group[0].append(attack)
-        if b + 1 >= len(chords) or chords[b + 1] != c:
-            group[-1][3:] = [FADE_OUT]
-        out += group
+        fade = b + 1 >= len(chords) or chords[b + 1] != c
+        for k, vol in enumerate(vols):
+            eff = FADE_OUT if fade and k == STEPS - 1 else \
+                attack if k == 0 and not held else 0
+            out.append([root, wave, vols[-1] if held else vol, eff, mid - root, top - root])
     return out
 
 
+def _chord_of(group):
+    """A beat's four chord steps: the chord they hold, -1 a rest, None where
+    they are not a Junior chord."""
+    p = group[0][0]
+    if any(s[0] != p for s in group):
+        return None
+    if p < 0:
+        return -1
+    for c in range(len(CHORDS)):
+        root, mid, top = _pitches(c)
+        if root == p and all(s[4:6] == [mid - root, top - root] for s in group):
+            return c
+    return None
+
+
 def _voice_of(v):
-    """A parser of a beat's four steps on voice `v`: the chord they hold,
-    -1 a rest, None where they are not a Junior chord's voice."""
+    """A parser of a beat's four steps on voice `v` of the three-sound voiced
+    song: the chord they hold, -1 a rest, None where they are not a Junior
+    chord's voice."""
     def chord(group):
         p = group[0][0]
         if any(s[0] != p for s in group):
@@ -186,8 +208,9 @@ def drums_sound(bank):
 def read_song(bank, t):
     """Track `t` as Junior's song: dict(chords, drums, wave, on, ids), a
     chord a beat (-1 a rest) and a drum a beat (0, 1 boom, 2 tap), `ids`
-    its (low, mid, top, drums) sounds; None where the track is not of that
-    form. A track the bank lacks reads as no song: dict with ids None."""
+    its (chords, drums) sounds; None where the track is not of that form
+    or of the two older ones. A track the bank lacks reads as no song:
+    dict with ids None."""
     if not 0 <= t < len(bank.music):
         return None
     pat = bank.music[t].pattern
@@ -195,12 +218,15 @@ def read_song(bank, t):
         return None
     row = pat[0] if isinstance(pat[0], list) else [pat[0]]
     row = row + [-1] * (VOICES + 1 - len(row))
-    arp = _parse(bank, row[0], _arp_of)
-    if arp is not None and all(v < 0 for v in row[2:]):
-        chords, voices, drum = arp, (row[0], -1, -1), row[1]
+    two = all(v < 0 for v in row[2:])
+    chords = _parse(bank, row[0], _chord_of) if two else None
+    if chords is None and two:
+        chords = _parse(bank, row[0], _arp_of)
+    if chords is not None:
+        drum = row[1]
     else:
-        voices, drum = tuple(row[:VOICES]), row[VOICES]
-        lanes = [_parse(bank, voices[v], _voice_of(v)) for v in range(VOICES)]
+        drum = row[VOICES]
+        lanes = [_parse(bank, row[v], _voice_of(v)) for v in range(VOICES)]
         if None in lanes or lanes.count(lanes[0]) != VOICES:
             return None
         chords = lanes[0]
@@ -209,42 +235,40 @@ def read_song(bank, t):
     drums = _parse(bank, d, _drum_of) if d >= 0 else [0] * BEATS
     if drums is None:
         return None
-    lit = [s for s in bank.sfx[voices[0]].steps if s[0] >= 0]
+    lit = [s for s in bank.sfx[row[0]].steps if s[0] >= 0]
     return dict(chords=chords, drums=drums, wave=lit[0][1] if lit else 5, on=on,
-                ids=voices + (d,))
+                ids=(row[0], d))
 
 
 def write_song(bank, t, song):
-    """`song` (as `read_song` gives it) into the bank: its four sounds'
-    steps and track `t`'s row; a sound it lacks appended."""
+    """`song` (as `read_song` gives it) into the bank: its two sounds' steps
+    and track `t`'s row; a sound it lacks appended."""
     ids = list(song["ids"])
-    names = ("chords", "chords 2", "chords 3", "drums")
-    for k in range(VOICES + 1):
+    for k, name in enumerate(("chords", "drums")):
         if ids[k] is None or ids[k] < 0:
             ids[k] = len(bank.sfx)
-            bank.sfx.append(SFX([], CHORD_SPEED, name=names[k]))
+            bank.sfx.append(SFX([], CHORD_SPEED, name=name))
     song["ids"] = tuple(ids)
     wave = song["wave"]
-    for v in range(VOICES):
-        s = bank.sfx[ids[v]]
-        s.steps = voice_steps(song["chords"], v, wave)
-        s.speed = CHORD_SPEED
-        s.filters = VOICE.get(wave, VOICE[5])[0]
+    s = bank.sfx[ids[0]]
+    s.steps = chord_steps(song["chords"], wave)
+    s.speed = CHORD_SPEED
+    s.filters = VOICE.get(wave, VOICE[5])[0]
     steps = []
     for dr in song["drums"]:
         steps += [list((HUSH, BOOM, TAP)[dr])] + [list(HUSH) for _ in range(STEPS - 1)]
-    s = bank.sfx[ids[VOICES]]
+    s = bank.sfx[ids[1]]
     s.steps = steps
     s.speed = CHORD_SPEED
     while len(bank.music) <= t:
         bank.music.append(MusicTrack([-1], SONG_SPEED, True))
-    bank.music[t].pattern = [ids[:VOICES] + [ids[VOICES] if song["on"] else -1]]
+    bank.music[t].pattern = [[ids[0], ids[1] if song["on"] else -1]]
     bank.music[t].speed = SONG_SPEED
 
 
 def new_song():
     return dict(chords=list(NEW_CHORDS), drums=list(NEW_DRUMS), wave=5, on=True,
-                ids=(None,) * (VOICES + 1))
+                ids=(None, None))
 
 
 class JuniorMusic(_ClipHost):
@@ -363,11 +387,10 @@ class JuniorMusic(_ClipHost):
 
     def chord_sounds(self, c):
         """Chord `c` as Hear would play two beats of it, on the song's
-        instrument: three sounds, a voice each."""
+        instrument: one sound of chord steps."""
         wave = self._wave()
         f = VOICE.get(wave, VOICE[5])[0]
-        return [SFX(voice_steps([c, c], v, wave), CHORD_SPEED, filters=f)
-                for v in range(VOICES)]
+        return [SFX(chord_steps([c, c], wave), CHORD_SPEED, filters=f)]
 
     def quiet(self):
         """Nothing of the page sounds: its session closed (its row of the

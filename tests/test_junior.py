@@ -489,8 +489,8 @@ def test_hear_plays_alone_and_hands_the_sound_back(sound):
     assert mv._aud is not None and na.focused() == mv._aud.h and not _heard(ws)
     _tap(ws, drv, lambda t: t == ("hear",))
     assert mv._aud is None and na.focused() == 0
-    _tap(ws, drv, lambda t: t == ("chord", 2))           # a touched chord: three voices at once
-    assert na.focused() == mv._aud.h and na.active(mv._aud.h) & 0x7 == 0x7
+    _tap(ws, drv, lambda t: t == ("chord", 2))           # a touched chord: one chord step channel
+    assert na.focused() == mv._aud.h and na.active(mv._aud.h) & 0xF == 0x1
     mv._aud_until = 1
     _frames(ws, drv, 1)
     assert mv._aud is None and na.focused() == 0
@@ -879,27 +879,31 @@ def test_moys_jumps_song_reads_back_unchanged():
     want = bank.to_dict()
     song = M.read_song(bank, 0)
     assert song == dict(chords=[0, 0, 2, 2, 3, 3, 1, 1], drums=[1, 2] * 4, wave=5, on=True,
-                        ids=(4, 5, 6, 7))
+                        ids=(4, 5))
     M.write_song(bank, 0, song)
     assert bank.to_dict() == want
     assert M.read_song(bank, 0) == song
 
 
-def test_a_new_song_is_a_voiced_chord_and_drums_on_a_four_lane_row():
+def test_a_new_song_is_chord_steps_and_drums_on_a_two_lane_row():
+    """A chord is one chord step (SPEC.md 8.1), so the song takes two
+    channels and leaves the game two."""
     from runtime import junior_music as M
     from runtime.audio import AudioBank, MusicTrack
     bank = AudioBank([], [MusicTrack([-1], 4)])
     song = M.new_song()
     M.write_song(bank, 0, song)
-    assert bank.music[0].pattern == [[0, 1, 2, 3]] and song["ids"] == (0, 1, 2, 3)
+    assert bank.music[0].pattern == [[0, 1]] and song["ids"] == (0, 1)
+    assert bank.to_dict()["sfx"][0]["name"] == "chords"
     assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
-    # C's root, third and fifth at once, the piano's soft pluck, held into
-    # the next C (no fade), then faded where G follows
-    assert [bank.sfx[v].steps[0][0] for v in range(3)] == [60, 64, 67]
-    assert bank.sfx[0].steps[:8] == [[60, 5, 2], [60, 5, 2], [60, 5, 1], [60, 5, 1],
-                                     [60, 5, 1], [60, 5, 1], [60, 5, 1], [60, 5, 1, 5]]
+    # C's root, third and fifth at once on one step, the piano's soft
+    # pluck, held into the next C (no fade), then faded where G follows
+    c = [4, 7]
+    assert bank.sfx[0].steps[:8] == [[60, 5, v, e] + c for v, e in
+                                     ((3, 0), (3, 0), (2, 0), (2, 0),
+                                      (2, 0), (2, 0), (2, 0), (2, 5))]
     assert bank.sfx[0].filters == 72 and bank.sfx[0].speed == M.CHORD_SPEED
-    assert max(s[2] for v in range(3) for s in bank.sfx[v].steps) <= 2
+    assert max(s[2] for s in bank.sfx[0].steps) <= 3
 
 
 def test_the_arpeggio_song_reads_and_its_next_edit_voices_it():
@@ -915,10 +919,37 @@ def test_the_arpeggio_song_reads_and_its_next_edit_voices_it():
                      [MusicTrack([[0, 1]], 0.25)])
     song = M.read_song(bank, 0)
     assert song["chords"] == list(M.NEW_CHORDS) and song["drums"] == [1, 2] * 4
-    assert song["ids"] == (0, -1, -1, 1) and song["wave"] == 0
+    assert song["ids"] == (0, 1) and song["wave"] == 0
     M.write_song(bank, 0, song)
-    assert bank.music[0].pattern == [[0, 2, 3, 1]] and bank.sfx[1].steps[0] == M.BOOM
+    assert bank.music[0].pattern == [[0, 1]] and bank.sfx[1].steps[0] == M.BOOM
+    assert len(bank.sfx) == 2 and bank.sfx[0].steps[0][4:] == [4, 7]
     assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
+
+
+def test_the_voiced_song_reads_and_its_next_edit_writes_chord_steps():
+    """A song of the three-sound form Junior wrote on 2026-12-01: a voice a
+    channel, [low, mid, top, drums]. Its next edit writes the chords as chord
+    steps on the low sound, the row two lanes, and leaves the two upper
+    voices' sounds in the bank, unplayed."""
+    from runtime import junior_music as M
+    from runtime.audio import AudioBank, MusicTrack, SFX
+    voices = [[] for _ in range(3)]
+    for c in M.NEW_CHORDS:
+        for v in range(3):
+            voices[v] += [[M._pitches(c)[v], 5, 2]] * M.STEPS
+    drums = ([[24, 3, 2, 3]] + [[-1, 3, 0]] * 3 + [[72, 3, 1, 5]] + [[-1, 3, 0]] * 3) * 4
+    bank = AudioBank([SFX(voices[0], 6, name="chords"), SFX(voices[1], 6, name="chords 2"),
+                      SFX(voices[2], 6, name="chords 3"), SFX(drums, 6, name="drums")],
+                     [MusicTrack([[0, 1, 2, 3]], 0.1875)])
+    song = M.read_song(bank, 0)
+    assert song == dict(chords=list(M.NEW_CHORDS), drums=[1, 2] * 4, wave=5, on=True,
+                        ids=(0, 3))
+    song["chords"][0] = 1
+    M.write_song(bank, 0, song)
+    assert bank.music[0].pattern == [[0, 3]] and len(bank.sfx) == 4
+    assert bank.sfx[0].steps[0][0] == 53 and bank.sfx[0].steps[0][4:] == [4, 7]   # F A C
+    assert bank.sfx[1].steps == voices[1]
+    assert M.read_song(bank, 0)["chords"] == [1] + list(M.NEW_CHORDS[1:])
 
 
 @pytest.fixture
@@ -953,7 +984,8 @@ def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
     _tap(ws, drv, lambda t: t == ("beat", 0))
     assert mv.song()["chords"][:2] == [1, 0] and j._done == [("music",)] and j.restarted
     saved = _sounds(ws)["sfx"]
-    assert [saved[4 + v]["steps"][0][0] for v in range(3)] == [53, 57, 60]   # F A C
+    st = saved[4]["steps"][0]
+    assert st[0] == 53 and st[4:] == [4, 7]                            # F A C
     _tap(ws, drv, lambda t: t == ("beat", 0))           # the same chord again: a rest
     assert mv.song()["chords"][0] == -1
     _tap(ws, drv, lambda t: t == ("inst", 2))
@@ -961,9 +993,9 @@ def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
     song = mv.song()
     assert song["wave"] == 1 and song["drums"][:2] == [1, 0]
     _tap(ws, drv, lambda t: t == ("drums",))
-    assert ws.run.audio.bank.music[0].pattern == [[4, 5, 6, -1]] and not mv.song()["on"]
+    assert ws.run.audio.bank.music[0].pattern == [[4, -1]] and not mv.song()["on"]
     _tap(ws, drv, lambda t: t == ("drums",))
-    assert ws.run.audio.bank.music[0].pattern == [[4, 5, 6, 7]]
+    assert ws.run.audio.bank.music[0].pattern == [[4, 5]]
     for _ in range(6):
         _tap(ws, drv, lambda t: t == ("undo", False))
     assert ws.run.audio.bank.to_dict() == _bank().to_dict()
