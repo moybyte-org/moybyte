@@ -116,8 +116,11 @@ _ARROW = {"left": "arrow_left", "right": "arrow_right", "up": "arrow_up", "down"
 _GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
           "arrow_down": "arr_d", "pencil": "edit", "bucket": "fill"}
 
-# The hint strip after a key or pad press.
+# The hint strip after a key or pad press, along Junior's foot.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
+HINT_H = 24
+# The pill's line under keys: the key that gives the game the keys.
+_PLAY_KEYS = ("confirm", "the game to play it")
 
 
 def minimum():
@@ -917,10 +920,10 @@ class Junior:
 
     def draw(self, cv, th, lay, dt):
         """The frame in the content rect at Junior's one unit: the ground,
-        the rail, the work area, the game's column (the game's frame and
-        what is under it, Moy or the hints) or, where the rect has no room
-        for it, the Play column, the open picker, the focus ring and a held
-        tile's word."""
+        the rail, the work area, the game's column (the game's frame, what
+        is under it and Moy) or, where the rect has no room for it, the Play
+        column, under keys the hint strip along the foot, the open picker,
+        the focus ring and a held tile's word."""
         self._targets = []
         rows = self._rows = []
         ws = self.ws
@@ -967,17 +970,19 @@ class Junior:
                 self._target(r, ("undo", redo), rail)
         rows.append(rail)
         # the game's column right where the rect holds it beside the
-        # narrowest work area, else the Play column; the work area between
+        # narrowest work area, else the Play column; the work area between;
+        # under keys the hint strip's row along the foot, under both
         wx = x0 + rw + 16 * u
+        foot = HINT_H * u if self.keys else 0
         full = (x0 + W - wx >= (WORK_MIN + 12 + GAME_W + 16) * u
-                and H >= GAME_COL_H * u)
+                and H - foot >= GAME_COL_H * u)
         self.full = full
         if full:
             cx = x0 + W - (16 + GAME_W) * u
         else:
             cx = x0 + W - (16 + PLAY_COL) * u
         ww = cx - 12 * u - wx
-        wy, wh = y0 + 12 * u, H - 24 * u
+        wy, wh = y0 + 12 * u, H - 24 * u - foot
         if full:
             self._game(cv, th, cx, y0 + 18 * u, wy + wh, u)
         else:
@@ -995,10 +1000,10 @@ class Junior:
             rows.append([(self._game_r, ("game",)), (self._play_r, ("play",))])
         else:
             rows.append([(self._play_r, ("play",))])
-        if self.keys and full:
-            _ui.hints(cv, th, (cx - 8 * u, y0 + H - 130 * u, (GAME_W + 24) * u, 24 * u),
-                      _PAD_HINTS, True)
-        elif not self.keys:
+        if self.keys:
+            _ui.hints(cv, th, (wx - 8 * u, y0 + H - foot - 4 * u, x0 + W - wx, foot),
+                      _PAD_HINTS, True, answer=False)
+        else:
             self._moy(cv, th, x0 + W, y0 + H, self._play_r[1] + self._play_r[3], full, u)
         if self.pick is not None:
             self._picker(cv, th, wx, wy, ww, wh, u)
@@ -1079,7 +1084,12 @@ class Junior:
             _ui.label(cv, (px + 66 * u, py, pw - 76 * u, ph), "game has the keys", ink)
         else:
             self.small(cv, "game", (px + 8 * u, py + 5 * u, 24 * u, 24 * u), ink)
-            _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it", ink)
+            if self.keys:
+                _ui.hints(cv, th, (px + 38 * u, py, pw - 48 * u, ph), _PLAY_KEYS, True,
+                          answer=False)
+            else:
+                _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it",
+                          ink)
 
     def _play_tile(self, cv, th, x, y, u):
         """Play alone, where the content rect has no room for the game."""

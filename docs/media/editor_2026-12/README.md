@@ -309,7 +309,8 @@ The approved layout (2026-11-30) is drawn in the theme:
   the restart mark with the level's dots for a moment (`junior_map-undo`).
 - **Keys go to the game once it is tapped or clicked.** The frame and the
   pill under it turn the play ink and say "game has the keys"
-  (`junior_rules`). Until then the pill says "tap the game to play it". A
+  (`junior_rules`). Until then the pill says "tap the game to play it",
+  and under keys "↵ the game to play it", the key on the input in use. A
   tap anywhere in the editor, or Esc, gives the keys back.
 - **The game is heard only while it has the keys** (owner, 2026-12-01).
   While the child works in Rules, Paint, Map or Music it plays on muted,
@@ -328,7 +329,8 @@ The approved layout (2026-11-30) is drawn in the theme:
 
 Junior is touch-first, but it honours a keyboard and a gamepad. Focus rings
 and a hint strip appear after a key or pad press and go at the next touch
-(`junior_rules-keys`). The focus order:
+(`junior_rules-keys`). The strip stands along Junior's foot, under the work
+area and the game's column, which give it their room. The focus order:
 1. the rail, top to bottom (the tabs, Undo, Redo);
 2. the page's rows, top to bottom (Rules: whose rules, then each strip tile
    by tile with its + last, then "+ rule"; Paint: the tools and the mirror,
