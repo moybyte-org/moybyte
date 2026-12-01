@@ -111,24 +111,29 @@ CHANNELS = {
             "note": "the latest dev, rebuilt nightly; it may be broken"},
 }
 
-# The release a channel's player lists official carts from: its variant's
-# release (VARIANTS), the one its boards' OTA channel serves, read from the
-# copy tools/pack_store.py keeps of it on this site, a static file
-# (cart_index.RELEASE_MIRROR). Every board's index lists the same
-# official carts, each one asset on every board's release (tools/web_pack.py),
-# and differs only in its browser console add-ons, which fit a board's page and
-# never this one (cart_index.fitting); the P4's is the one read. The page lists
-# the release's carts as official only when the index's signature verifies
-# under the release keys the bundle bakes in (web_boot.site_sources).
+# The index the stable player lists official carts from: the stable release
+# (VARIANTS), the one its boards' OTA channel serves, read from the copy
+# tools/pack_store.py keeps of it on this site, a static file
+# (cart_index.RELEASE_MIRROR). A channel's player (dev's) is built from its
+# channel's tree and lists that tree's official carts, from the index its
+# deploy publishes beside it (moy_ota.DEV_INDEX, tools/site_local.sh), the
+# one a dev build reads too. Every board's index lists the same official
+# carts, each one asset on every board's release (tools/web_pack.py), and
+# differs only in its browser console add-ons, which fit a board's page and
+# never this one (cart_index.fitting); the P4's is the one read. The page
+# lists the index's carts as official only when its signature verifies under
+# the release keys the bundle bakes in (web_boot.site_sources).
 RELEASE_MIRROR = "https://os.moybyte.com/console/releases/"
 RELEASE_INDEX = "carts-p4.json"
 
 
 def player_shelves(channel=None):
-    """The player's indexes.json: the release `channel`'s player lists its
+    """The player's indexes.json: the index the `channel`'s player lists its
     official carts from (`own`); its shelves are the console's defaults."""
-    variant = CHANNELS[channel]["variant"] if channel else "stable"
-    tag, = [v[2] for v in VARIANTS if v[0] == variant]
+    if channel == "dev":
+        from device.moy_ota import DEV_INDEX
+        return {"own": DEV_INDEX % "p4"}
+    tag, = [v[2] for v in VARIANTS if v[0] == "stable"]
     return {"own": RELEASE_MIRROR + tag + "/" + RELEASE_INDEX}
 
 

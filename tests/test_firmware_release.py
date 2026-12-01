@@ -246,6 +246,21 @@ def test_each_channel_rolls_its_own_release():
     assert publish.CHANNELS["unstable"]["branch"] == "dev"
 
 
+def test_a_dev_build_s_image_is_refused_by_the_publisher(tmp_path):
+    """A build with no channel chosen stamps itself a dev build, whose own
+    index is the dev channel's (moy_ota.FIRMWARE_DEV): published, its
+    console would list none of the release's official carts or its add-on."""
+    artifacts = _artifacts_with_ota(tmp_path, stamp=dict(STAMP, dev=True))
+    out = tmp_path / "release"
+    out.mkdir()
+    with pytest.raises(web_pack.PageError, match="dev build"):
+        publish.stage_ota("firmware-beta", "unstable", str(artifacts), str(out))
+    refused = []
+    assert publish.stage_ota_all("firmware-beta", "unstable", str(artifacts), str(out),
+                                 refused) == {}
+    assert refused == ["tdeck"]
+
+
 def test_the_ota_manifest_describes_the_app_image_not_the_flashed_one(tmp_path):
     """An OTA writes the app slot; the site flashes the whole chip at 0x0. The
     manifest must point at the former -- handing a device a 0x0 image would

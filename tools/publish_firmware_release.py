@@ -3,6 +3,7 @@
 #   manifest_name      a board's OTA manifest's asset name
 #   stage              copy each board's images into the release's folder
 #   read_stamp         the version and digest a board's build stamped
+#   refuse_dev         a dev build's image is no release's
 #   asset_url          where os.moybyte.com serves a release's file
 #   stage_ota_all      every board's manifest, add-on cart and carts index
 #   run_modules        the native modules each chip's board build made, by cart
@@ -294,6 +295,17 @@ def read_stamp(artifacts, board_id):
         return {}
 
 
+def refuse_dev(stamp, board):
+    """A PageError when `stamp` (read_stamp's) is a dev build's: built with
+    no channel chosen, its own index is the dev channel's
+    (moy_ota.FIRMWARE_DEV), so a release that published it would list
+    neither its official carts nor its add-on to it."""
+    if stamp.get("dev") is True:
+        raise web_pack.PageError("%s: its image is a dev build (no MOYBYTE_OTA_CHANNEL "
+                                 "at build); a release publishes only the images it "
+                                 "built for its channel" % board)
+
+
 def asset_url(tag, name):
     """Where os.moybyte.com (or the host at BASE) serves the file `name` of
     the release `tag`."""
@@ -395,7 +407,9 @@ def stage_addon_only(artifacts, workdir, board, earlier=None, modules=None, keep
         print("%-6s no %s in this run -- add-on unchanged" % (board, NO_OTA[board]))
         return None
     page = web_pack.page_beside(src, board)
-    version = read_stamp(artifacts, board).get("version")
+    stamp = read_stamp(artifacts, board)
+    refuse_dev(stamp, board)
+    version = stamp.get("version")
     if version is None:
         version = read_firmware_version()
     addon = web_pack.publish_addon(page, workdir, board, version,
@@ -427,6 +441,7 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
     shutil.copyfile(src, os.path.join(workdir, name))
 
     stamp = read_stamp(artifacts, board)
+    refuse_dev(stamp, board)
     baked = stamp.get("channel")
     if baked and baked != channel:
         # The image says one thing and the publisher another: trust the image

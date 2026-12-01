@@ -150,6 +150,13 @@ paths:
     `MOYBYTE_OTA_CHANNEL` — clean across merges, never a per-branch source edit.
     An install is offered when the manifest's channel DIFFERS from the running one
     (a switch, including beta→stable rollback) **or** is higher WITHIN the channel.
+    A build that chooses no channel (a worktree's, a board pass's) is a
+    DEV build (`moy_ota.FIRMWARE_DEV`): its OTA follows its stamp as any
+    image's does, and its own index is the dev channel's (owner, 2026-12-01:
+    a dev console lists dev's official carts), `moy_ota.DEV_INDEX`, which
+    the dev site's deploy publishes from dev's tree (`tools/site_local.sh`,
+    `web_pack.dev_index`), never a release's,
+    and the publisher refuses its image (`publish_firmware_release.refuse_dev`).
     A card's `ota.json` always WINS over the baked url, which is how a LAN or
     offline host overrides it — so **delete a leftover one before testing the
     real path**, or it silently reroutes every check.

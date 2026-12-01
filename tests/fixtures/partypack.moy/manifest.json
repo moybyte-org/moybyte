@@ -1,8 +1,8 @@
 {
   "format": "moy-1",
-  "version": 2,
+  "version": 3,
   "title": "Moy Party Pack",
-  "id": "moybyte.moy_party_pack",
+  "id": "partypack",
   "runtime": "lua",
   "main": "main.lua",
   "fps": 30,
@@ -19,9 +19,6 @@
   ],
   "moybyte": {
     "type": "game",
-    "system": true,
-    "seed": false,
-    "order": 175,
     "targets": [
       "host",
       "device",

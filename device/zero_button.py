@@ -7,7 +7,7 @@ ESP-NOW Button Mode over the console link's port 42 (T_PORT, magic "MP").
 
 While unbonded, the board sweeps Wi-Fi channels 1..13 broadcasting MPJ hello
 frames (speaking both protocol 4 and protocol 3) until a Moy Party Pack host
-answers with MPH (host beacon) or MPC (player command). Once locked to a host's
+(moybyte-org/carts' `partypack`, from Get Carts) answers with MPH (host beacon) or MPC (player command). Once locked to a host's
 channel and protocol, every debounced BOOT press/release transmits MPB input
 frames (sent twice for radio reliability, deduplicated by sequence byte) and
 the on-board LED mirrors host MPC LED commands (off, solid, strobe, ping).
