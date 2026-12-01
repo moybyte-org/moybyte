@@ -195,6 +195,8 @@
   },
   "guition_tapfloor_touchpad": {
     "touchpad_handheld": "9ac1a0a305c41ca539a06331a33788e7c3cd704792dfd0b5c2569d3786dd0bbc",
+    "touchpad_handheld_pause_only": "69179b40c47885fd15169ae64db6454a8b61513e01fcdf9e734a1c64fcf7b690",
+    "touchpad_handheld_shelf_needs": "65e9bc90e29fdd080b70b50c9aa1e4aca9fc7c1a4ee3649fc2b7168b47f7bb4b",
     "touchpad_handheld_stick": "dbd38f6cd1e2a9e4b9b40d7cbbe82af0fb2ac961ac0c34ed9869b5492404a738"
   },
   "p4_1024x600_cs2_fs1_blocks": {
@@ -556,6 +558,8 @@
     "touchpad_console": "bf92caeddbd2e36bb3cb49436f51a243f290993949b5e5d2a68fb2c0c365b0e5",
     "touchpad_console_stick": "b96abe035b15842e01c0026d718b59395174f2fda6f9dbac73189429e98b14d2",
     "touchpad_junior": "8bb0fe7bdda80ee86e6669f649548da0ef2abdb2f9e3d6a386fcea8add70ec33",
+    "touchpad_pause_only": "7870ee5283211fd7ebf6bbff390cbac28f2cbf631cfef6297a93c00d3a38f7bf",
+    "touchpad_shelf_needs": "01fc170ae082d2dca5dd973a9598e059eca1e906ea25fcce3263f64dc57a750a",
     "touchpad_window": "ce2f10f1eb5b92926b52758db12c3b4018645f01767da60da608b13b8a270e1e"
   },
   "p4_1024x600_cs2_fs1_twobars": {
