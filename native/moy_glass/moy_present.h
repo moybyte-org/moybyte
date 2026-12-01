@@ -189,6 +189,7 @@ enum {
 #define MOY_ROT_DAMAGE_RECTS 3          // above this many, their bounding box
 #define MOY_ROT_DAMAGE_TENTHS 6         // a description over 6/10 of the frame: full
 #define MOY_ROT_STRIPS 4                // bar strips a quiet frame may carry
+#define MOY_ROT_BESIDE 3                // rects written beside a quiet game a frame may carry
 #define MOY_ROT_RECTS 8                 // game + damage + strips, after coalescing
 #define MOY_ROT_BOUNCE_MIN_PX (384L * 1024L)
 // An RGB565 picture the PPA writes is this many pixels wide a row at least
@@ -252,6 +253,8 @@ typedef struct {
     moy_rect_t stale[3][MOY_ROT_STALE_CAP];
     int ndamage;
     moy_rect_t damage[MOY_ROT_DAMAGE];
+    int nbeside;
+    moy_rect_t beside[MOY_ROT_BESIDE];
     int nstrips;
     uint8_t strip_moved;        // bit i: strips[i] changed since it was last presented
     moy_rect_t strips[MOY_ROT_STRIPS];
@@ -270,6 +273,10 @@ void moy_rot_init(moy_rot_t *r, const moy_rot_ops_t *ops, int pw, int ph, int an
                   bool async, bool bounce);
 void moy_rot_set_angle(moy_rot_t *r, int angle);
 void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h);
+// A rect the frame wrote beside the game (the touch pad the kernel's front
+// draws, native/moy_input/moy_tpad.h): one clear of the game rides a quiet
+// game frame, rotated from the paint buffer; else it is damage.
+void moy_rot_note_beside(moy_rot_t *r, int x, int y, int w, int h);
 void moy_rot_set_strips(moy_rot_t *r, const moy_rect_t *rects, int n);
 void moy_rot_strip_moved(moy_rot_t *r, int x, int y, int w, int h);
 int moy_rot_on_glass(const moy_rot_t *r);

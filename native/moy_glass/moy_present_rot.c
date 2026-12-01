@@ -19,8 +19,9 @@
 //     (the canvas's draw gates did not move; both the windowed WM's quiet
 //     stack and a fullscreen play frame look like this) -- is ONE PPA op: the
 //     game canvas scaled AND rotated straight into the scan buffer, plus any
-//     bar strip that changed since it was last presented, rotated from the
-//     paint buffer. A few ms, not tens.
+//     bar strip that changed since it was last presented, and any rect the
+//     kernel's front wrote beside the game (`note_beside`: the touch pad),
+//     rotated from the paint buffer. A few ms, not tens.
 //   * a DAMAGE frame -- the WM painted, and said WHAT it painted
 //     (`note_damage`: a drag's gesture union, the window a keystroke or a
 //     scroll re-rendered) -- rotates those landscape rects from the paint
@@ -87,6 +88,8 @@
 
 _Static_assert(MOY_ROT_RECTS >= 1 + MOY_ROT_DAMAGE_RECTS + MOY_ROT_STRIPS,
                "a frame's rects: the game, the coalesced damage and every strip");
+_Static_assert(MOY_ROT_RECTS >= 1 + MOY_ROT_BESIDE + MOY_ROT_STRIPS,
+               "a quiet frame's rects: the game, the rects beside it and every strip");
 _Static_assert(MOY_ROT_STRIPS <= 8, "strip_moved is one bit a strip");
 
 static int iabs_area(const moy_rect_t *r) {
@@ -199,6 +202,20 @@ void moy_rot_note_damage(moy_rot_t *r, int x, int y, int w, int h) {
         // Past the list: the last slot grows to cover it -- a superset.
         r->damage[MOY_ROT_DAMAGE - 1] = bbox(&r->damage[MOY_ROT_DAMAGE - 1], &d);
     }
+}
+
+void moy_rot_note_beside(moy_rot_t *r, int x, int y, int w, int h) {
+    moy_rect_t d;
+    if (r->nbeside < MOY_ROT_BESIDE && clip_rect(r, x, y, w, h, &d)) {
+        r->beside[r->nbeside++] = d;
+        return;
+    }
+    moy_rot_note_damage(r, x, y, w, h);
+}
+
+static bool meets(const moy_rect_t *a, const moy_rect_t *b) {
+    return a->x < b->x + b->w && b->x < a->x + a->w && a->y < b->y + b->h
+           && b->y < a->y + a->h;
 }
 
 // The bar strips, clipped; a rect another covers is dropped, and past
@@ -441,6 +458,10 @@ void moy_rot_flush(moy_rot_t *r) {
     int ndamage = r->ndamage;
     memcpy(damage, r->damage, sizeof(damage));
     r->ndamage = 0;
+    moy_rect_t beside[MOY_ROT_BESIDE];
+    int nbeside = r->nbeside;
+    memcpy(beside, r->beside, sizeof(beside));
+    r->nbeside = 0;
     bool stamp = r->has_stamp;
     r->has_stamp = false;
     r->flushed = true;
@@ -477,13 +498,27 @@ void moy_rot_flush(moy_rot_t *r) {
         grect.y = (int16_t)g->oy;
         grect.w = (int16_t)((g->frame ? g->bw : g->sw) * g->scale);
         grect.h = (int16_t)((g->frame ? g->bh : g->sh) * g->scale);
-        if (ndamage == 0 && !stamp && o->quiet(o->ctx)) {
+        bool clear = true;
+        for (int i = 0; i < nbeside; i++) {
+            clear = clear && !meets(&beside[i], &grect);
+        }
+        if (ndamage == 0 && !stamp && clear && o->quiet(o->ctx)) {
             rects[0] = grect;
             nrects = 1;
+            for (int i = 0; i < nbeside; i++) {
+                rects[nrects++] = beside[i];
+            }
+            nbeside = 0;
             direct_game = g->direct;
         } else {
             o->paint(o->ctx);           // the paint buffer needs it too
             painted = true;
+        }
+    }
+    for (int i = 0; i < nbeside; i++) {
+        // not a quiet game frame: what was written beside it is damage
+        if (ndamage < MOY_ROT_DAMAGE) {
+            damage[ndamage++] = beside[i];
         }
     }
     if (nrects < 0 && ndamage > 0) {
