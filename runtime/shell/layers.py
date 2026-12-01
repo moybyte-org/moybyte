@@ -461,6 +461,12 @@ class _MapLayer(Layer):
         ws.map_ui.handle_pointer(px, py, click)
         return True
 
+    def context(self, x, y):
+        """A secondary press: the view's under it (a long press or a right
+        click picks the cell's tile, `MapEditorUI.view_menu`), else the
+        page's stop (`Layer.context`)."""
+        return self.ws.map_ui.context(x, y) or Layer.context(self, x, y)
+
 
 class _SceneLayer(Layer):
     """The scene placement editor (#85 Stage 2), SYSTEM-domain responsive (#39):

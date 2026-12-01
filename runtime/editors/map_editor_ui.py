@@ -132,7 +132,6 @@ class MapEditorUI(ViewHost):
         self._ov_buf = None            # the OVERVIEW rung's reused quad buffer (#215)
         self._pop = False              # the resize popover is open
         self._hover_cell = None        # the cell last pressed
-        self._hold = 0                 # frames a still press has been held
 
     # -- the page ------------------------------------------------------------
 
@@ -246,31 +245,22 @@ class MapEditorUI(ViewHost):
         return (me.cam_x, me.cam_y) != was
 
     def press(self, px, py):
-        self._hold = 0
         self._map_click(px, py)
 
     def drag(self, px, py):
         self._map_pan_drag(px, py)
-        self._held_pick(px, py)
 
     def release(self, px, py):
         self._map_release(px, py)
 
-    # A press held still this many frames picks the tile under it.
-    HOLD_FRAMES = 15
-
-    def _held_pick(self, px, py):
-        """A press held still in the view: its cell's tile becomes the
-        brush and the press's stamp is taken back. Whether it picked."""
+    def view_menu(self, px, py):
+        """A long press held still in the view (the console's, `LONG_PRESS_MS`)
+        or a right click: its cell's tile becomes the brush and the press's
+        stamp is taken back. Whether it picked."""
         me = self.mapedit
-        if (me is None or self._panning or self.map_tool != "stamp"
-                or self._hold < 0):
+        if me is None or self._panning or self.map_tool != "stamp":
             return False
-        self._hold += 1
-        if self._hold < self.HOLD_FRAMES:
-            return False
-        self._hold = -1
-        cell = self._map_cell_at(*self._press)
+        cell = self._map_cell_at(px, py)
         tm = self.ws.run.project.tilemap
         if cell is None or tm is None:
             return False

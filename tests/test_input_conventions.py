@@ -692,6 +692,30 @@ def test_the_wheel_over_a_paint_drawing_zooms_about_the_pointer(tmp_path, mods):
     assert app._scale() < q, "the wheel down: further out"
 
 
+@pytest.mark.parametrize("dx,dy,mods", ((1, 0, 0), (0, 1, mi.SHIFT)))
+def test_shift_wheel_and_the_wheel_across_pan_a_paint_drawing(tmp_path, dx, dy, mods):
+    """The wheel across, and Shift+wheel, move the drawing across under the
+    view (the Map's and the Scene's pan), at the scale it has."""
+    ws, drv, app = _paint(tmp_path, sys_size=(1024, 600), panel_diagonal_in=7.0)
+    app.zoom = 8                        # 2x: the drawing overflows the view both ways
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    _p, at = _doc_xy(app, 60)
+    q = app._scale()
+    x0, y0 = app.pan
+    drv.hover(*at)
+    drv.wheel(dx, dy, mods)
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert app.pan[0] > x0 and app.pan[1] == y0, "the notch right: the drawing across"
+    assert app._scale() == q, "a pan zooms nothing"
+    drv.wheel(-dx, -dy, mods)
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert app.pan == [x0, y0]
+
+
 # -- a gamepad held at the simulator ----------------------------------------------------
 
 def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e(tmp_path):

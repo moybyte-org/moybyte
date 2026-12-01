@@ -103,6 +103,7 @@ class WindowRoute:
         if self.full_cover() < 0:
             for key, rect, _label in self.chip_rects():
                 if _in(px, py, rect):
+                    self._chip = None               # a long press's: it taps nothing
                     return self.window_menu(self.windows[key], (px, py)) or None
         key = self._win_at(px, py)
         if key is None:
@@ -135,6 +136,7 @@ class WindowRoute:
             self._content_gesture = False   # finger up: the desk renders live again
         if click:
             self._grab = 0                  # a new press: whose it is is settled below
+            self._chip = None
         # An in-flight RESIZE follows the pointer; released -> apply the new size.
         if self._resize is not None:
             kind, ox, oy, ow, oh, cw, ch, edges, wx, wy, rx, ry = self._resize
@@ -206,6 +208,18 @@ class WindowRoute:
                 self._seed_gesture_hist()   # #58: pre-move footprint, every buffer
                 self._move_window(win, px - (ox - wx), py - (oy - wy))
                 return True
+        # A press on a taskbar chip is the WM's, and taps the chip as it comes
+        # up over it; a long press opens the window's menu instead
+        # (`context_at`), and its release taps nothing.
+        if self._chip is not None:
+            key = self._chip
+            if p.down:
+                return True
+            self._chip = None
+            for k, rect, _label in self.chip_rects():
+                if k == key and _in(px, py, rect):
+                    self.chip_tap(key)
+            return True
         if self._grab == 1:
             # A press on chrome reaches no content, its release included.
             if not p.down:
@@ -218,7 +232,7 @@ class WindowRoute:
         if click and self.full_cover() < 0:
             for key, rect, _label in self.chip_rects():
                 if _in(px, py, rect):
-                    self.chip_tap(key)
+                    self._chip = key
                     return True
         # Every edge and corner resizes, from a zone that straddles the frame.
         # The WM holds that press (_grab): no window's content captures it.

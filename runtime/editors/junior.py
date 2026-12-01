@@ -653,7 +653,8 @@ class Junior:
         if not self._run_owed and not ws.editor_app.playing():
             self._run_owed = True
             ws.defer(self._run)
-        x0, y0, W, H = lay.cx, lay.cy, lay.cw, lay.ch
+        x0, y0 = lay.cx, lay.cy
+        W, H = lay.cw, lay.ch
         self.th, self.cv, self.u = th, cv, u
         self._follow()
         self.dark = not _ui.is_light(th)
@@ -753,7 +754,8 @@ class Junior:
         self.desk._game(cv, th, (gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u), u)
         self._target((gx, gy, GAME_W * u, GAME_H * u), ("game",))
         # the pill: where the keys are, or that an edit restarted the level
-        px, py, pw, ph = gx - 4 * u, gy + (GAME_H + 10) * u, (GAME_W + 8) * u, 34 * u
+        px, py = gx - 4 * u, gy + (GAME_H + 10) * u
+        pw, ph = (GAME_W + 8) * u, 34 * u
         fresh = self.restarted and _ticks_diff(_ticks_ms(), self.restarted) < RESTART_MS
         cv.rrect(px, py, pw, ph, ph // 2, th["surface_alt"],
                  play if keys else th["border"], 2 * u)
@@ -1046,7 +1048,8 @@ class Junior:
             img = None
         if img is not None:
             cv.spr(img, mx, my, 4 * u)
-        bx, by, bw, bh = mx - 124 * u, my - 30 * u, 112 * u, 64 * u
+        bx, by = mx - 124 * u, my - 30 * u
+        bw, bh = 112 * u, 64 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
         r = (bx + 12 * u, by + 14 * u, 38 * u, 38 * u)
         if self.pick is not None and self.pick["kind"] == "snd":

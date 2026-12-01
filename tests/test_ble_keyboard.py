@@ -595,13 +595,93 @@ def test_a_boot_mouse_is_subscribed_beside_the_keyboard_and_its_motion_taken():
     m.on_write_done(5, 9, 0)
     m.on_enc_change(5, True, True)
     assert m.state == "ready"
+    p = mi.Pointer(320, 240)
+    p.place(100, 100)
     m.notify(5, 8, bytes((1, 5, 0xFE)))           # left down, +5, -2
     m.notify(5, 8, bytes((1, 3, 0x01)))
-    assert m.take_mouse() == (8, -1, 1)
-    assert m.take_mouse() == (0, 0, 1)            # taken once
+    assert m.apply_mouse(p)
+    _frame(m, table)
+    assert (p.x, p.y) == (108, 99) and p.hovers
+    assert table.pointer_buttons == mi.PB_PRIMARY == table.pointer_pressed
+    assert m.apply_mouse(p)                       # taken once: the button stays held
+    _frame(m, table)
+    assert (p.x, p.y) == (108, 99) and table.pointer_buttons == mi.PB_PRIMARY
+    assert not table.pointer_pressed
     m.notify(5, 5, b"\x00\x00\x04\x00\x00\x00\x00\x00")
     _frame(m, table)
     assert table.last_key == ord("a")             # the keyboard beside it
+
+
+def _boot_mouse(table, m):
+    """A mouse alone, its Boot Mouse Input (value 8) subscribed, ready."""
+    _pick(m)
+    m.connected(5, ADDR)
+    m.on_svc(5, 1, 20, mi.HID_SERVICE)
+    m.on_svc_done(5, 0)
+    m.on_chr(5, 2, 3, 0x04, mi.HID_PROTOCOL)
+    m.on_chr(5, 7, 8, mi.HID_NOTIFY, mi.HID_BOOT_MOUSE)
+    m.on_chr_done(5, 0)
+    m.on_dsc(5, 9, mi.HID_CCCD)
+    m.on_dsc_done(5, 0)
+    m.on_write_done(5, 9, 0)
+    m.on_enc_change(5, True, True)
+    assert m.state == "ready" and m.protocol == "boot"
+
+
+def _mouse_frame(m, table, p, *reports):
+    for r in reports:
+        m.notify(5, 8, bytes(r))
+    assert m.apply_mouse(p)
+    table.begin_frame()
+
+
+def test_a_ble_mouses_right_and_middle_buttons_and_wheel_are_the_pointers():
+    """GitLab #60 over #5: the boot report's buttons 2 and 3 are the pointer's
+    SECONDARY and MIDDLE (the right click InputPolicy.context routes) and its
+    fourth byte the wheel, a notch away from the user one up, on the same
+    pointer frame the simulator and the browser page drive."""
+    table, _stack, m = _machine(cart=False)
+    _boot_mouse(table, m)
+    p = mi.Pointer(320, 240)
+    _mouse_frame(m, table, p, (0x02, 0, 0, 0))
+    assert table.pointer_buttons == mi.PB_SECONDARY == table.pointer_pressed
+    _mouse_frame(m, table, p, (0x00, 0, 0, 0))
+    assert table.pointer_buttons == 0
+    _mouse_frame(m, table, p, (0x04, 0, 0, 0))
+    assert table.pointer_buttons == mi.PB_MIDDLE == table.pointer_pressed
+    _mouse_frame(m, table, p, (0x04, 0, 0, 0x01), (0x04, 0, 0, 0x01))
+    assert (table.wheel_x, table.wheel_y) == (0, -2)
+    assert table.pointer_buttons == mi.PB_MIDDLE and not table.pointer_pressed
+    _mouse_frame(m, table, p, (0x00, 0, 0, 0xFF))
+    assert (table.wheel_y, table.pointer_buttons) == (1, 0)
+    _mouse_frame(m, table, p)
+    assert table.wheel_y == 0                     # notches are the frame's alone
+    _mouse_frame(m, table, p, (0x07 | 0x18, 0, 0, 0))   # back and forward read as nothing
+    assert table.pointer_buttons == mi.PB_PRIMARY | mi.PB_SECONDARY | mi.PB_MIDDLE
+
+
+def test_a_boot_mouse_with_no_wheel_byte_still_points_and_clicks():
+    """The boot report is three bytes at least; a mouse that sends no fourth
+    has no wheel, never a stale one."""
+    table, _stack, m = _machine(cart=False)
+    _boot_mouse(table, m)
+    p = mi.Pointer(320, 240)
+    p.place(10, 10)
+    _mouse_frame(m, table, p, (0x02, 4, 0xFD))
+    assert (p.x, p.y, table.wheel_y) == (14, 7, 0)
+    assert table.pointer_buttons == mi.PB_SECONDARY
+
+
+def test_a_ble_mouse_gone_lets_its_buttons_go():
+    table, _stack, m = _machine(cart=False)
+    _boot_mouse(table, m)
+    p = mi.Pointer(320, 240)
+    _mouse_frame(m, table, p, (0x02, 0, 0, 0))
+    assert table.pointer_buttons == mi.PB_SECONDARY
+    m.on_disconnect(5)
+    assert not m.apply_mouse(p)
+    table.begin_frame()
+    assert table.pointer_buttons == 0
 
 
 def _media(table, r):
@@ -674,7 +754,7 @@ def test_beside_a_boot_keyboard_its_reports_are_read_for_media_keys_alone():
 def test_a_keyboard_with_no_mouse_has_no_mouse_to_take():
     _table, _stack, m = _machine()
     _ready(m)
-    assert m.take_mouse() is None
+    assert not m.apply_mouse(mi.Pointer(320, 240))
 
 
 # -- the boards' wiring --------------------------------------------------------------

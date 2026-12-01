@@ -950,7 +950,7 @@ _DRV_SIGS = (
     ("moy_kbd_raw_key", [ctypes.c_size_t, ctypes.POINTER(_U8), ctypes.POINTER(_U8),
                          ctypes.POINTER(_U8), ctypes.POINTER(_U8)], _I),
     ("moy_pad3_buttons", [_U8], _U32),
-    ("moy_pad3_held", [_U8, _B], _U32),
+    ("moy_pad3_held", [_U8, _B, ctypes.POINTER(_U8)], _U32),
     ("moy_pad3_typed", [_U8, _U8, _B], _I),
     ("moy_pad3_init", [_P, _P, _U32], None),
     ("moy_pad3_probe", [_P, _POPS], None),
@@ -1059,8 +1059,9 @@ def pad3_buttons(raw):
 
 
 def pad3_held(raw, game=False):
-    """The held names of the Gamepad3's byte with Select as the shift."""
-    bits = _lib().moy_pad3_held(raw, bool(game))
+    """The held names of the Gamepad3's byte with Select as the shift, from
+    nothing consumed (Pad3Driver keeps that across passes)."""
+    bits = _lib().moy_pad3_held(raw, bool(game), ctypes.byref(_U8(0)))
     return tuple(n for i, n in enumerate(NAMES) if bits & (1 << i))
 
 
@@ -1257,8 +1258,7 @@ _HID_SIGS = (
     ("moy_hid_event", [_U8, _U8, _B], _I32),
     ("moy_hid_keycode", [_U8, _U8, _B], _I32),
     ("moy_hid_buttons_for_key", [_I32, _B], _U32),
-    ("moy_hid_take_mouse", [_PHID, ctypes.POINTER(_I32), ctypes.POINTER(_I32),
-                            ctypes.POINTER(_U8)], _B),
+    ("moy_hid_pointer", [_PHID, _P, _U32], _B),
 )
 _DRV_SIGS = _DRV_SIGS + _HID_SIGS
 
@@ -1393,13 +1393,10 @@ class HidMachine:
         a = _Addr()
         return (a.type, bytes(a.a)) if _lib().moy_hid_pref(self.h, ctypes.byref(a)) else None
 
-    def take_mouse(self):
-        """(dx, dy, buttons) since the last take, or None with no mouse."""
-        dx, dy, b = _I32(), _I32(), _U8()
-        if not _lib().moy_hid_take_mouse(self.h, ctypes.byref(dx), ctypes.byref(dy),
-                                         ctypes.byref(b)):
-            return None
-        return dx.value, dy.value, b.value
+    def apply_mouse(self, pointer):
+        """The mouse's frame on the source and `pointer` (moy_hid_pointer):
+        True while a mouse is connected. Before begin_frame."""
+        return _lib().moy_hid_pointer(self.h, ctypes.byref(pointer), _now())
 
     def devices(self):
         out = []

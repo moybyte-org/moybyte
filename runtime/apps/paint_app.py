@@ -77,6 +77,7 @@ ZOOM_EDIT = (4, 8, 16, FIT)              # Z on a drawing one draws on
 ZOOM_VIEW = (FIT, 2, 4, 8)               # Z on a desk's drawing a handheld views
 ZOOM_SEG = (FIT, 4, 8, 16)               # the desk's segments: Fit, 1x, 2x, 4x
 ZOOM_WHEEL = (1, 2, 4, 8, 16)            # the wheel's steps over the drawing
+_SHIFT = 2                               # a key's Shift (moy_input.h MOY_INPUT_MOD_SHIFT)
 TOAST_MS = 2000
 AUTOSAVE_S = 2.5
 RETRY_S = 30.0                           # a failing store retries slowly, not hot
@@ -1088,9 +1089,27 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if self.pop is not None:
             return self.engine.keys(inp)
         wy = getattr(inp, "wheel_y", 0) or 0
-        if wy and self.page is None and self.viewer is None and self._wheel_zoom(-1 if wy < 0 else 1):
-            return True
+        wx = getattr(inp, "wheel_x", 0) or 0
+        if (wx or wy) and self.page is None and self.viewer is None:
+            if wy and (getattr(inp, "mods", 0) or 0) & _SHIFT:
+                wx, wy = wy, 0
+            if wx and self._wheel_pan(wx):
+                return True
+            if wy and self._wheel_zoom(-1 if wy < 0 else 1):
+                return True
         return self._canvas_keys(inp)
+
+    def _wheel_pan(self, n):
+        """Shift+wheel and the wheel across over the drawing: the drawing
+        moved across under the view `n` notches (positive right), each the
+        arrows' step with Space held. True where the drawing was under the
+        pointer."""
+        p = self._surf.pointer()
+        if self._to_doc(p.x, p.y) is None:
+            return False
+        self.pan[0] += n * max(1, 16 * UNIT // self._scale())
+        self._damage.all()
+        return True
 
     def _wheel_zoom(self, d):
         """The wheel (and Ctrl+wheel) over the drawing: a step of

@@ -155,21 +155,24 @@ def test_search_offers_its_way_out_on_every_strip(tmp_path):
     """Under keys, the T-Deck and a gamepad the strip names the key that
     closes search while it is open (Esc, Mic in a field where K types, B);
     the pad's B closes it, cleared (design review R5-04), once Select has
-    put the on-screen keyboard away (its B deletes)."""
+    put the on-screen keyboard away: while the keyboard shows its B deletes,
+    and the strip names no Close."""
     from runtime import host_app
     from runtime import ui_draw
-    for kind, typed in (("keys", "st"), ("tdeck", "st"), ("pad", "")):
+    for kind, typed in (("keys", "st"), ("tdeck", "st")):
         ws = _ws(tmp_path / kind)
         drv = host_app.ConsoleDriver(ws)
         _s, hints = _search_frame(ws, drv, kind, typed)
         assert ("cancel", "Close") in hints, (kind, hints)
     ws = _ws(tmp_path / "b")
     drv = host_app.ConsoleDriver(ws)
-    _search_frame(ws, drv, "pad")
+    _s, hints = _search_frame(ws, drv, "pad")
     assert ws.search_typing and ws.osk.shown
+    assert ("cancel", "Close") not in hints, hints
     ws.osk.hide()                       # Select (the host's table has none)
     drv.frame(1 / 30)
     assert not ws.osk.shown
+    assert ("cancel", "Close") in [r[1:3] for r in ws.launcher_layer._hrows]
     drv.press("b")
     drv.frame(1 / 30)
     assert not ws.search_typing and ws.search_query == ""
