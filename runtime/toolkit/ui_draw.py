@@ -2185,7 +2185,8 @@ def console_reset():
     """The toolkit's per-console state as a fresh process has it: no frame
     painted, repeated or drawn over (`paint_frame`, `repeat_frame`,
     `overdrew`), no window's word, no change spoken, no host holding the
-    keys, no press past a page's top and the keys off the bar. A board
+    keys, no press past a page's top, the keys off the bar and no
+    on-screen keyboard docked (`keys_docked`). A board
     runs one console; a process that runs one after another (the host's
     tests, a workstation each) calls this between them, or the next one's
     frame numbers, counted from 0 again, meet the last one's marks: an FPS
@@ -2202,6 +2203,7 @@ def console_reset():
     _KEYS_HOST[0] = None
     _EDGE[0] = False
     _ON_BAR[0] = False
+    _KEYS_DOCKED[0] = False
     _TAP_FLOOR[0] = False
 
 
