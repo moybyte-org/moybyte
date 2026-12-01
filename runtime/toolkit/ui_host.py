@@ -96,6 +96,7 @@ class AppHost:
         self.over = False               # a mouse rests or moves over the page since the frame begun last
         self._gx = self._gy = -1        # ...and where the console's pointer was then
         self.mid = False                # the middle button is held
+        self.jump_ev = 0                # the key event `keys` saw last (`_jump_key`)
         # What the frames before left of the page in their buffers, the
         # plan and the lag are the context's (moy_ui_api_host_begin); its
         # words are these, with the canvas and theme of the frame begun last.
@@ -146,7 +147,7 @@ class AppHost:
         for n in range(len(_HOST_BUTTONS)):
             if i.pressed(_HOST_BUTTONS[n]):
                 b |= 1 << n
-        k = getattr(i, "typed", 0)      # the engine sees each press once
+        k = getattr(i, "typed", 0) or self._jump_key(i)    # the engine sees each press once
         a[0] = a[1] = b
         typed = k != 0
         a[5] = k
@@ -165,6 +166,15 @@ class AppHost:
         self.mid = mid
         return (bool(b) or typed or self.owed or self.tap != 0 or bool(moved)
                 or _C.api_busy(self.ctx))
+
+    def _jump_key(self, i):
+        """Home, End, PgUp or PgDn at its press: the key the engine reads
+        for it (a key that types no byte, MOY_UI_KEY_PGUP to MOY_UI_KEY_END),
+        else 0."""
+        ev = getattr(i, "key_event", 0) or 0
+        was, self.jump_ev = self.jump_ev, ev
+        c = ev & 0xFFFF
+        return c if ev != was and _KEY_PGUP <= c <= _KEY_END else 0
 
     def point(self, x, y, click, down=None):
         """A pointer sample in the app's coordinates; a click starts a tap.
@@ -1050,7 +1060,7 @@ def _release(lay):
 # ui_draw's frame state and helpers, imported last (see above).
 from ui_draw import (
     UI_IN_LEN, UI_TARGET, _AGAIN, _APP_SHIFT, _CHANGE, _DESK, _EDGE, _ELSEWHERE,
-    _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _MOVING, _ON_BAR,
+    _HOST_BUTTONS, _IN_KEYREP, _IN_REP, _KEYS_HOST, _KEY_EDGE, _KEY_END, _KEY_PGUP, _MOVING, _ON_BAR,
     _PAINT, _PANEL, _PB_MIDDLE, _PF, _PF_WIN, _P_MIDDLE, _ROWS, _SHIFT, _TAP, _TAP_FLOOR,
     _WHOLE, _WINDOW, KEY_PASTE, POINTER, UNDER,
     _app_row, _drew_last, _fs, _look, _rep_dirs, paste_text, rows_drawn, ui_context,

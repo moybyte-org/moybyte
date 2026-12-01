@@ -60,7 +60,11 @@ class Layer:
     dismisses a popover), `typing`, `cancel`, `back` and `has_page` (its own
     page step, after the toolkit's), `paste` (a paste from outside the
     console taken whole), `close` (leaving it, by any route),
-    `page_title` and `ball_steps`. `B_BACK`: its B is the host's back, as
+    `page_title`, `ball_steps`, `step_tab` (Q and E: its tabs) and `context`
+    and `context_menu` (a right click's menu of what is under it).
+    `OWN_QE`:
+    Q and E are keys of its own (the sprite tab's sprites), so they step no
+    Editor tab there. `B_BACK`: its B is the host's back, as
     every app's is; a surface whose B is a button of its own leaves it
     False. `ESC_LEAVES`: Esc on its first page leaves it. `KEYS_IDLE`: a
     frame of no key input after another (a finger's drag is its
@@ -84,6 +88,7 @@ class Layer:
     ESC_LEAVES = True
     KEYS_IDLE = False
     ON_WALLPAPER = False
+    OWN_QE = False
     BAR = "app"
 
     def __init__(self, ws):
@@ -143,6 +148,12 @@ class Layer:
         """Whether a page of its own is open, which `back` steps out of."""
         return False
 
+    def back_offered(self):
+        """Whether its `back` has a step to take though no page of its own
+        shows (an app's declared back: Notes' open note): Esc on a text
+        surface takes it (`InputPolicy.typed_escape`)."""
+        return False
+
     def paste(self, text):
         """A paste from outside the console (a browser page's clipboard),
         taken whole: True where the surface typed it. By default False, and
@@ -161,6 +172,28 @@ class Layer:
     def ball_steps(self):
         """Whether the trackball steps the surface as W A S D do."""
         return True
+
+    def step_tab(self, d):
+        """The next (`d` 1) or the previous (-1) of its own tabs, for Q and
+        E (`InputPolicy.tab_step`): True where it has tabs of its own."""
+        return False
+
+    def context(self, x, y):
+        """A secondary press at (x, y), in the coordinates its pointer
+        takes (a mouse's right button, `InputPolicy.context`): the menu of
+        what is there. By default its page's stop there takes focus (a
+        list's row or a grid's card under it current), activating nothing,
+        and the host opens its `context_menu` at the frame's tail, once the frame
+        made that row current. True where it took the press."""
+        h = self.page_host()
+        if h is None or not _ui_draw.focus_at(h.ctx, x, y):
+            return False
+        h.owed = True
+        return True
+
+    def context_menu(self):
+        """The menu of what has focus: True where one opened."""
+        return False
 
     def moved(self):
         """Whether what it shows moved on its own since it drew (an async
@@ -270,6 +303,9 @@ class _PlayerLayer(Layer):
     def has_page(self):
         return self.ws.run.player.face.has_page()
 
+    def back_offered(self):
+        return self.ws.run.player.face.back_offered()
+
     def close(self):
         """Leaving the run: what a cart app's editor handles hold is written."""
         pl = self.ws.run.player
@@ -284,6 +320,11 @@ class _PlayerLayer(Layer):
 
     def handle_pointer(self, px, py, click):
         return self.ws.run.player.handle_pointer(px, py, click)
+
+    def context(self, x, y):
+        """A running app's page: in its own coordinates (`AppFace.context`)."""
+        gx, gy = self.ws.game_xy(x, y)
+        return self.ws.run.player.face.context(gx, gy)
 
 
 class _BlocksLayer(Layer):

@@ -1433,6 +1433,9 @@ int32_t moy_input_typed(int32_t ev) {
         return 0;
     }
     if (m & MOY_INPUT_MOD_CTRL) {
+        if (c == 'Z' && (m & MOY_INPUT_MOD_SHIFT)) {
+            return 'Y' - 'A' + 1;       // Ctrl+Shift+Z is redo, Ctrl+Y's byte
+        }
         if (c >= 'a' && c <= 'z') {
             return c - 'a' + 1;
         }

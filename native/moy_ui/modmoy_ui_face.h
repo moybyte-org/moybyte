@@ -924,6 +924,12 @@ static mp_obj_t ui_api_tap_armed(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_tap_armed_obj, ui_api_tap_armed);
 
+static mp_obj_t ui_api_focus_at(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    return mp_obj_new_bool(moy_ui_api_focus_at(c, num(a1), num(a2)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(ui_api_focus_at_obj, ui_api_focus_at);
+
 static mp_obj_t ui_api_at(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     moy_ui_ctx_t *c = ctx_of(a[0]);
@@ -1054,6 +1060,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_edge), MP_ROM_PTR(&ui_api_edge_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_enter), MP_ROM_PTR(&ui_api_enter_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_tap_armed), MP_ROM_PTR(&ui_api_tap_armed_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_focus_at), MP_ROM_PTR(&ui_api_focus_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_at), MP_ROM_PTR(&ui_api_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_dup), MP_ROM_PTR(&ui_api_dup_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_lost), MP_ROM_PTR(&ui_api_lost_obj) },

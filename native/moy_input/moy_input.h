@@ -34,7 +34,8 @@
 // none. A source's key, its queue and last_key hold events; a byte with no
 // modifiers is the event of a key typed alone, so a producer that knows none
 // writes bytes. moy_input_typed is what an event types: Ctrl and a letter the
-// control byte (Ctrl+Z 0x1A), any other Ctrl, Alt or Super chord nothing, so
+// control byte (Ctrl+Z 0x1A; Ctrl+Shift+Z is redo, Ctrl+Y's 0x19), any
+// other Ctrl, Alt or Super chord nothing, so
 // a shortcut reads the event and a text surface reads the byte.
 //
 // THE PRESS. The merge publishes the typed-key press edge: the byte the
@@ -229,6 +230,8 @@ enum {
     MOY_INPUT_KEY_DOWN,
     MOY_INPUT_KEY_PGUP,
     MOY_INPUT_KEY_PGDN,
+    MOY_INPUT_KEY_HOME,
+    MOY_INPUT_KEY_END,
 };
 #define MOY_INPUT_EVENT(code, mods) ((int32_t)(code) | ((int32_t)(mods) << MOY_INPUT_MODS_AT))
 #define MOY_INPUT_CODE(ev) ((int32_t)(ev) & 0xFFFF)

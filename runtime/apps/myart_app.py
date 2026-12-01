@@ -185,7 +185,7 @@ ui.action("open", "Open", open_card, takes="row")
 ui.action("new", "New drawing", _verb("new"), keys=("n",), hint="New",
           when="!none && !menu && !renaming", off="hide")
 ui.action("first", "New drawing", _verb("new"))
-ui.action("open_menu", "Menu", _verb("menu"), keys=("m",), when="picked && !menu && !renaming",
+ui.action("open_menu", "Menu", _verb("menu"), keys=("m", "role:menu"), when="picked && !menu && !renaming",
           off="hide")
 ui.action("open_it", "Open", _verb("open"), icon="paint")
 ui.action("wallpaper", "Use as wallpaper", _verb("wallpaper"), icon="wallpaper")

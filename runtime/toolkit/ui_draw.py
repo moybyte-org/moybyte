@@ -2148,6 +2148,13 @@ def focus_on(ctx, id):
     _C.api_focus(ctx, id)
 
 
+def focus_at(ctx, x, y):
+    """Context `ctx`'s focus on the stop at (x, y) of those its last frame
+    drew, activating nothing (a secondary press: its menu is asked next).
+    Whether a stop was there."""
+    return bool(_C.api_focus_at(ctx, x, y))
+
+
 # The board's tap floor (#203): its chrome stands over its font scale on the
 # handheld's metrics, so a bar icon is chrome.MIN_TAP_MM across on its glass
 # (the Guition S3). Every frame begins with it (moy_ui.h's MOY_UI_TAP; an app
@@ -2206,6 +2213,7 @@ _IN_REP = 10
 _IN_KEYREP = 11
 _P_MIDDLE = 8                           # MOY_UI_P_MIDDLE: the middle button held
 _PB_MIDDLE = 2                          # moy_input's PB_MIDDLE
+_KEY_PGUP, _KEY_END = 0x114, 0x117      # moy_input's KEY_PGUP .. KEY_END: PgUp, PgDn, Home, End
 
 
 # -- text areas (native/moy_ui/moy_ui_text.h, `ui.text_view`) ----------------------------

@@ -19,7 +19,7 @@ import struct
 from array import array
 import sys
 
-from moy_input import SHIFT as _SHIFT
+from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, MODS_AT as _MODS_AT
 import moy_ui as _C
 import ui_draw as _D
 import layout_base as _lb
@@ -1357,6 +1357,15 @@ class CEngine(Engine):
         return len(self.pages) > 1 or self.dialog_shown() or (
             self._visiting() and _C.api_edit_cancel(self._ui.ctx, False))
 
+    def back_offered(self):
+        """Whether the app's back role or its declared back action is on
+        offer now (`_back`'s last step): a view the app steps back out of."""
+        a = self.role_action("back")
+        ad = self.decl.app
+        if a is None and ad is not None and ad.back != "pages":
+            a = self.actions[ad.back]
+        return a is not None and self._made().can(self._aidx[a.name], -1)
+
     def _back(self):
         """Back: a shown dialog's first button (in C), else a shown popover's
         close= (each takes a field's edit in it with it), else a field's open
@@ -1806,6 +1815,12 @@ class CEditorEngine(CEngine, _ed.Engine):
         if text:
             self._into_doc(ek, ch, bool(getattr(i, "mods", 0) & _SHIFT))
             moved = True
+        ev = getattr(i, "key_event", 0) or 0
+        if not self.host_arrows and ev != self._ui.jump_ev:
+            mods = ev >> _MODS_AT
+            if doc.jump(ev & 0xFFFF, bool(mods & _CTRL), True if mods & _SHIFT else None):
+                self._ui.jump_ev = ev   # the press is the document's: the page's keys see none
+                moved = True
         if moved:
             self._damage.all()
         return moved

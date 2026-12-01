@@ -211,6 +211,7 @@ class PaintLayer(Layer):
 
     id = "paint"
     domain = "system"
+    OWN_QE = True                     # Q and W/E step the sprite, PICO-8's keys
 
     def __init__(self, ws, names):
         self.ws = ws
@@ -408,6 +409,22 @@ class PaintLayer(Layer):
         pane: an up goes on to the bar (InputRouter._bar_keys)."""
         return not self._pop and not self.layout.pane and _went_up(self.page)
 
+    def has_page(self):
+        """A popover is open (the more menu, a picker): back shuts it."""
+        return bool(self._pop)
+
+    def back(self):
+        """B and Esc step back (`InputPolicy.back`): the shifts' page to
+        the more menu, a popover shut; False with none open."""
+        if not self._pop:
+            return False
+        if self._shifts:
+            self._shifts = self._menu_top = False
+        else:
+            self.act("close")
+        self.ws.mark_dirty()
+        return True
+
     def handle_input(self, i):
         if not self._pop:
             self.handle_key(i)         # the typed keys: the operations, the sprite before, after
@@ -415,13 +432,7 @@ class PaintLayer(Layer):
                 self._open_more()      # a gamepad's more menu
                 return True
         elif i.pressed("b"):
-            # B steps back: the shifts' page to the more menu, a popover shut
-            if self._shifts:
-                self._shifts = self._menu_top = False
-            else:
-                self.act("close")
-            self.ws.mark_dirty()
-            return True
+            return self.back()
         self._sync()
         pop = self._pop
         self._page().keys(i)          # (the page's damage marks what the keys moved)

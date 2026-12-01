@@ -382,6 +382,13 @@ class ConsoleDriver:
         self.pointer.hovers = True
         self._buttons(_mi.PB_MIDDLE, down)
 
+    def secondary(self, x, y, down):
+        """The right button down or up at (x, y): never the finger, it asks
+        for the menu of what is under it (`InputPolicy.context`)."""
+        self.pointer.place(int(x), int(y))
+        self.pointer.hovers = True
+        self._buttons(_mi.PB_SECONDARY, down)
+
     def _buttons(self, bit, down):
         self._pb = (self._pb | bit) if down else (self._pb & ~bit)
         self._src.pointer_buttons = self._pb

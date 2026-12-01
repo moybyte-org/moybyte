@@ -82,7 +82,7 @@ def frame_cut(events):
 def apply_events(events, input, pointer, on_press=None, on_pan=None,
                  on_key=None, on_esc=None, on_hold=None, on_key_hold=None,
                  on_super=None, on_full=None, on_key_down=None, on_key_up=None,
-                 on_mods=None, on_wheel=None, on_middle=None, on_gamepad=None,
+                 on_mods=None, on_wheel=None, on_middle=None, on_secondary=None, on_gamepad=None,
                  on_paste=None, on_glass=None, on_page=None):
     """Inject a batch of browser events into an InputState + Pointer. Each event is fully
     guarded (a malformed one is skipped, never raised) so a buggy client can't crash the loop.
@@ -107,6 +107,7 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
                                         keyboard (on_mods' `tap` False)
       {"type":"wheel","dx":..,"dy":..,"mods":..} -> wheel notches (on_wheel)
       {"type":"mdown"|"mup","x":..,"y":..} -> the middle button (on_middle)
+      {"type":"rdown"|"rup","x":..,"y":..} -> the right button (on_secondary)
       a "down" with "mods" says the modifiers held as it went down
       {"type":"key","code":<ascii>}  -> typed key (on_key)
       {"type":"key",...,"src":"gamepad"} -> a key the pad types (its
@@ -212,6 +213,9 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
             elif t == "mdown" or t == "mup":
                 if on_middle is not None:
                     on_middle(int(ev.get("x", 0)), int(ev.get("y", 0)), t == "mdown")
+            elif t == "rdown" or t == "rup":
+                if on_secondary is not None:
+                    on_secondary(int(ev.get("x", 0)), int(ev.get("y", 0)), t == "rdown")
             elif t == "mods":
                 mods = ev.get("mods", 0)
                 if isinstance(mods, int) and on_mods is not None:

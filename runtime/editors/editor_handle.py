@@ -334,6 +334,13 @@ class EditorHandle:
             self._close_burst()
         return True
 
+    def jump(self, code, whole=False, select=None):
+        """A desk keyboard's Home, End, PgUp or PgDn (`TextEditor.jump`).
+        True when it moved the caret."""
+        self._gen += 1
+        self._mouse.stop()
+        return self.ed.jump(code, whole, select)
+
     def nav(self, dx, dy, select=None):
         """Feed DIRECTIONAL input -- the T-Deck trackball, a host arrow key.
 

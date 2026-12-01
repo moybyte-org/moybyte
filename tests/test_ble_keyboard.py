@@ -245,7 +245,7 @@ def test_super_leads_a_chord_and_then_opens_nothing():
 
 @pytest.mark.parametrize("report, event, typed", [
     (b"\x01\x00\x1d", mi.event(ord("z"), mi.CTRL), 0x1A),           # Ctrl+Z
-    (b"\x03\x00\x1d", mi.event(ord("Z"), mi.CTRL | mi.SHIFT), 0x1A),
+    (b"\x03\x00\x1d", mi.event(ord("Z"), mi.CTRL | mi.SHIFT), 0x19),  # redo
     (b"\x01\x00\x1e", mi.event(ord("1"), mi.CTRL), 0),              # Ctrl+1
     (b"\x01\x00\x28", mi.event(0x0D, mi.CTRL), 0),                  # Ctrl+Enter
     (b"\x01\x00\x2b", mi.event(0x09, mi.CTRL), 0),                  # Ctrl+Tab

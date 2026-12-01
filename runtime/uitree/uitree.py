@@ -1765,7 +1765,7 @@ def _params(fn):
 # `confirm` is a confirm that no focused node takes; `back` is the page's
 # back once no overlay or pushed page takes it (docs/app_api_v1.md §4, an app's back=).
 ROLES = ("search", "goto", "complete", "undo", "redo", "play", "more", "tools", "confirm", "back",
-         "left", "right", "up", "down")
+         "left", "right", "up", "down", "menu")
 ARROWS = ("left", "right", "up", "down")
 # an action's retired props, each with its replacement (the contract's retired.props)
 RETIRED_ACTION = {"key": "keys=(%(v)r,)", "does": "hint=%(v)r"}

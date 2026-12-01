@@ -19,6 +19,11 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
 - BACK (`back`: B, Esc, the bar's chevron, a page's own way out) is one
   cascade: a menu, a fullscreen game's pause, the toolkit's step, the
   surface's own page step, then leaving the surface.
+- TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
+  a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
+  else the Editor's, wherever no text is typed.
+- CONTEXT (`context`): a secondary press (a mouse's right button) asks the
+  surface under it for the menu of what is there (`Layer.context`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
@@ -180,8 +185,9 @@ class InputPolicy:
         """Esc on a text surface arrives as the byte 27, not `stop` (a board
         keyboard types it there, native/moy_input/moy_hid.c): a fresh one
         over a surface with a view of its own open -- a field's edit, a
-        dialog -- or one whose Esc leaves it (`ESC_LEAVES`: the Editor's
-        Code tab, whose back closes its find strip or popups first) is its
+        dialog, an app's declared back on offer (Notes' open note) -- or
+        one whose Esc leaves it (`ESC_LEAVES`: the Editor's Code tab, whose
+        back closes its find strip or popups first) is its
         back, as `stop` is elsewhere. True where it took it; a running app
         and a game keep the byte (a terminal's Esc, a game's `key()`)."""
         if i.typed != 27 or not i.text_mode:
@@ -190,7 +196,8 @@ class InputPolicy:
         if ws.modal_layer() is not None or ws.sysmenu.open:
             return False
         s = self.holder()
-        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)):
+        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)
+                             or s.back_offered()):
             return False
         self.back()
         return True
@@ -262,6 +269,62 @@ class InputPolicy:
             return False
         s = self.holder()
         if s is None or not s.paste(text):
+            return False
+        ws.mark_dirty()
+        return True
+
+    # -- context -------------------------------------------------------------------
+
+    def context(self, px, py):
+        """A secondary press at (px, py) on the glass -- a mouse's right
+        button, the simulator's, the browser page's, a BLE mouse's: the
+        menu of what is under it, the one a long press, M or a gamepad's X
+        opens (`Layer.context`). On the desk the window under it takes
+        focus first and is asked in its own coordinates (`context_at`),
+        else the surface holding the keys. Its `context_menu` (the menu of what
+        it focused) runs at the frame's tail, once the frame made the row
+        under the press current. Nothing while a menu or a popover is over
+        the surfaces. True where a surface took it."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
+                or ws.wm.popover_takes_keys():
+            return False
+        at = getattr(ws.wm, "context_at", None)
+        if ws.windowed_chrome and at is not None:
+            s = at(px, py)
+        else:
+            s = self.holder()
+            s = s if s is not None and s.context(px, py) else None
+        if s is None:
+            return False
+        ws.defer(s.context_menu, toast=False)
+        ws.mark_dirty()
+        return True
+
+    # -- tabs --------------------------------------------------------------------
+
+    def tab_step(self, d):
+        """Q (`d` -1) or E (1) -- a desk keyboard's, the T-Deck's, a
+        gamepad's L and R shoulders, which type them (the browser page's
+        pad, #254) -- or Ctrl+Tab and Ctrl+PgUp/PgDn: the tab before or after
+        on the surface holding the keys, where it types no text and no menu
+        is over it. Its own tabs (`Layer.step_tab`: Editor Junior's rail),
+        else, on the Editor, the Editor's (`EditorApp.step_tab`), but where
+        Q and E are the tab's own keys (`OWN_QE`). True where a tab
+        stepped; False and the key keeps its meaning (the home's and an
+        app page's tabs read Q and E themselves)."""
+        ws = self.ws
+        if ws.modal_layer() is not None or ws.sysmenu.open or ws.about \
+                or ws.wm.popover_takes_keys() or ws.input.text_mode:
+            return False
+        s = self.holder()
+        if s is None:
+            return False
+        if s.step_tab(d):
+            pass
+        elif ws.wm.input_kind() == "menu" and not s.OWN_QE:
+            ws.editor_app.step_tab(d)
+        else:
             return False
         ws.mark_dirty()
         return True

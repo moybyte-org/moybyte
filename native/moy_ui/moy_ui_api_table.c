@@ -374,6 +374,13 @@ static int32_t cells_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focu
         sel = sel < 0 ? 0 : sel > count - 1 ? count - 1 : sel;
         shown = 1;
     }
+    if (focused && c->pk && !(st & MOY_UI_ST_ACTIVATED)) {
+        int i = moy_ui_api_cells_at(g, b, offset, count, c->pk_x, c->pk_y);
+        if (i >= 0) {
+            sel = i;                    // a secondary press's card: current, not opened
+            shown = 1;
+        }
+    }
     if (st & MOY_UI_ST_ACTIVATED) {
         if (c->tap_y == INT16_MIN) {
             *opened = 1;                // Enter: the card the keys are on

@@ -1361,6 +1361,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     if (c->enter && !c->elsewhere) {
         enter_land(c);
     }
+    c->pk = c->pick;                    // a secondary press's row or card, this frame's
+    c->pk_x = c->pick_x;
+    c->pk_y = c->pick_y;
+    c->pick = 0;
     c->enter = 0;
     c->kv = c->kv_next & 0x7f;          // the key view PgUp and PgDn page this frame
     c->kv_next = c->kv_n = 0;
@@ -1443,6 +1447,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int qe = key == c->last_key ? 0 : (key | 0x20) == 'q' ? -1 : (key | 0x20) == 'e' ? 1 : 0;
     c->page_y = (int8_t)(key == c->last_key ? 0 : key == MOY_UI_KEY_PGDN ? 1
                          : key == MOY_UI_KEY_PGUP ? -1 : 0);
+    int ends = key == c->last_key ? 0 : key == MOY_UI_KEY_END ? 1 : key == MOY_UI_KEY_HOME ? -1 : 0;
+    // PgUp and PgDn page the text view with keys where one drew last frame,
+    // else they step the focused list or page of stops a view at a time
+    int pg = c->kv ? 0 : c->page_y;
     c->last_key = key;
     const moy_ui_stop_t *f = fi >= 0 ? &v[fi] : NULL;
     // A field's edit lasts while the field is drawn (its record); a cancel
@@ -1467,7 +1475,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     // a typed Enter on a field whose edit is closed opens it, as `run` does
     int enter = f != NULL && (f->flags & STOP_FIELD) && !field && (key == 13 || key == 10)
                 && key != c->last_typed;
-    if (field && key != c->last_typed && key != 0 && key != MOY_UI_KEY_TAB) {
+    if (field && key != c->last_typed && key != 0 && key != MOY_UI_KEY_TAB && key < 0x100) {
         c->typed = key;             // a typed key, once per press
         c->typed_n = 1;
         c->keys = 1;
@@ -1488,6 +1496,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     }
     int carry_x = c->carry_x, carry_y = c->carry_y;
     c->carry_x = c->carry_y = 0;
+    if (c->walk && !ends && !c->page_y && !in[MOY_UI_IN_BTNP]) {
+        ends = c->walk;                 // Home or End still on its way past the stops drawn
+    }
+    c->walk = 0;
     if (!off) {
         // the steps each direction makes: its press edge, its repeats and
         // the steps last frame's roll had no stop for yet, which a step the
@@ -1527,7 +1539,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         if ((field && (c->typed == 13 || c->typed == 10)) || enter) {
             go = MOY_UI_B_RUN;
         }
-        if (dir || go || tab) {
+        if (dir || go || tab || ends || pg) {
             c->keys = 1;
         }
         int to = -1;
@@ -1544,6 +1556,43 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             fk->cx = (int8_t)(cx < -127 ? -127 : cx > 127 ? 127 : cx);
             fk->cy = (int8_t)(cy < -127 ? -127 : cy > 127 ? 127 : cy);
             settled = 0;
+        } else if (field && ends && fk != NULL) {
+            fk->cx = (int8_t)(ends * 127);  // Home and End: the caret to the text's ends
+            settled = 0;
+        } else if ((ends || pg) && (f->flags & STOP_KEEP_UD)) {
+            // Home and End: a list's or a table's first and last row, a text
+            // view's top and foot; PgUp and PgDn a list's view of rows less one
+            int rh = mua_row_h(c), page = f->b.h / (rh > 0 ? rh : 1) - 1;
+            int to_y = ends ? ends * 0x3FFF : pg * (page > 1 ? page : 1);
+            if (f->r_n > 0 && f->row >= 0) {
+                int last = f->r_n - 1 - f->row;
+                to_y = to_y < -f->row ? -f->row : to_y > last ? last : to_y;
+            }
+            c->step_y = (int16_t)to_y;
+        } else if (ends || pg) {
+            // a page of stops: Home and End walk to its first and last, PgUp
+            // and PgDn a view of them less one
+            int one = (ends ? ends : pg) < 0 ? MOY_UI_B_UP : MOY_UI_B_DOWN;
+            int k = n;
+            if (!ends) {
+                int h = f->page != NO_PAGE && f->page < n ? v[f->page].b.h : 2 * f->b.h;
+                k = h / (f->b.h > 0 ? f->b.h : 1) - 1;
+                k = k > 1 ? k : 1;
+            }
+            for (const moy_ui_stop_t *at = f; k > 0; k--) {
+                int t = nearest_of(v, n, at, one, f->page);
+                if (t < 0) {
+                    break;
+                }
+                to = t;
+                at = &v[t];
+            }
+            if (ends && f->page != NO_PAGE && (to >= 0 || moy_ui_api_moving(c))) {
+                // the page's stops past the ones drawn are the next frame's,
+                // once the step's reveal scrolled them in: it walks on
+                c->walk = (int8_t)ends;
+                c->owe = 1;
+            }
         } else if (go) {
             c->act = c->focus;
             if (field && (f->flags & STOP_MODAL)) {
@@ -4489,6 +4538,11 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
             }
         }
         cur = row;
+    } else if (focused && c->pk && count && mua_inside(b, c->pk_x, c->pk_y)) {
+        int r = (c->pk_y - b.y + offset) / (rh > 0 ? rh : 1);
+        if (r >= 0 && r < count) {
+            row = r;                    // a secondary press's row: current, not activated
+        }
     }
     if (placed) {
         if (row * rh < offset) {
@@ -5333,6 +5387,21 @@ void moy_ui_api_enter(moy_ui_ctx_t *c, int dir) {
 
 int moy_ui_api_edge(const moy_ui_ctx_t *c) {
     return c->edge;
+}
+
+int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y) {
+    int h = stop_at(c->prev, c->n_prev, x, y);
+    if (h < 0) {
+        return 0;
+    }
+    c->focus = c->prev[h].id;
+    c->focus_box = c->prev[h].b;
+    c->focus_name[0] = 0;
+    c->reveal = 1;
+    c->pick = 1;
+    c->pick_x = (int16_t)x;
+    c->pick_y = (int16_t)y;
+    return 1;
 }
 
 int moy_ui_api_tap_armed(const moy_ui_ctx_t *c) {

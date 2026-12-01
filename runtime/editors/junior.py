@@ -358,6 +358,15 @@ class Junior:
 
     # -- a tap ---------------------------------------------------------------------
 
+    def step_tab(self, d):
+        """The rail's next (`d` 1) or previous (-1) tab, as a tap on it
+        (Q and E, `InputPolicy.tab_step`)."""
+        names = [t[0] for t in TABS]
+        at = names.index(self.tab) if self.tab in names else 0
+        self.tap(("tab", names[(at + d) % len(names)]))
+        self.ws.mark_dirty()
+        return True
+
     def tap(self, t):
         """Target `t` (as the draw recorded it) taken."""
         ws = self.ws

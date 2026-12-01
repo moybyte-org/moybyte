@@ -1504,6 +1504,7 @@ def _apply(events):
         on_esc=d.escape, on_hold=d.hold, on_key_hold=d.key_hold,
         on_super=d.system_key, on_full=d.full_key, on_key_down=d.key_down,
         on_key_up=d.key_up, on_mods=d.set_mods, on_wheel=d.wheel, on_middle=d.middle,
+        on_secondary=d.secondary,
         on_gamepad=_gamepad, on_paste=_paste, on_glass=glass,
         on_page=lambda ev: _S["ws"].page.heard(_S["ws"], ev))
 

@@ -146,9 +146,12 @@ enum {
     MOY_UI_B_B = 32, MOY_UI_B_RUN = 64
 };
 #define MOY_UI_KEY_TAB 9
-// moy_input's MOY_INPUT_KEY_PGUP and MOY_INPUT_KEY_PGDN (a text view's page).
+// moy_input's MOY_INPUT_KEY_PGUP, _PGDN, _HOME and _END: a list's, a
+// table's or a text view's page and ends, a field's caret to its ends.
 #define MOY_UI_KEY_PGUP 0x114
 #define MOY_UI_KEY_PGDN 0x115
+#define MOY_UI_KEY_HOME 0x116
+#define MOY_UI_KEY_END 0x117
 
 // A part's state bits (§5).
 enum { MOY_UI_ST_FOCUS = 1, MOY_UI_ST_ACTIVATED = 2, MOY_UI_ST_PRESSED = 4, MOY_UI_ST_HOVER = 8 };
@@ -664,8 +667,14 @@ typedef struct {
     int16_t press_x, press_y, drag_y;   // drag_y: the drag's last place along its axis
     uint8_t drag_x;                 // the drag scrolls across (a table's rows side by side)
     int16_t last_x, last_y;         // the pointer last frame
-    int8_t step_x, step_y;          // the steps a key the focused stop keeps makes, signed
+    int16_t step_x, step_y;         // the steps a key the focused stop keeps makes, signed
     int8_t carry_x, carry_y;        // a roll's steps past last frame's stops, walked next frame
+    int8_t walk;                    // Home's -1 or End's 1 still walking a page of stops, next frame
+    // A secondary press's point (moy_ui_api_focus_at): pick for the next
+    // begin, pk for the frame it begins, where a list's row or a grid's card
+    // under it becomes its current one, activating nothing.
+    uint8_t pick, pk;
+    int16_t pick_x, pick_y, pk_x, pk_y;
     uint8_t keys, reveal, cls, fs;
     uint8_t win;                    // the page lies in a window's body (1), on a panel (2)
     uint8_t elsewhere;              // the keys are another surface's: no focus
@@ -1878,6 +1887,10 @@ void moy_ui_api_enter(moy_ui_ctx_t *c, int dir);
 // Whether the pointer is down on a stop its release may activate: a press
 // that has not become a page's drag (nor caught a fling, which taps nothing).
 int moy_ui_api_tap_armed(const moy_ui_ctx_t *c);
+// Focus on the stop at (x, y) of those the last frame drew, activating
+// nothing: a secondary press (a mouse's right button) on what its menu is
+// for. Whether one was there.
+int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y);
 void moy_ui_api_at(moy_ui_ctx_t *c, int x, int y, int w, int h);
 // While `on`, what a ui.at rect places draws clipped to the view the rows stack in now, as a
 // stacked row's does: a flowing row's cells scroll with its page and end at its view. Answers

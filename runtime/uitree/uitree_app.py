@@ -487,6 +487,10 @@ class App(AppLayer):
     def page_host(self):
         return self.engine._ui
 
+    def context_menu(self):
+        """The menu of what has focus: the action answering `role:menu`."""
+        return self.engine.role("menu")
+
     def moved(self):
         """The page owes a frame (its band drawn before its focus landed): a
         window behind draws it again too."""

@@ -1231,6 +1231,16 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         self.ws.mark_dirty()
         return True
 
+    def context(self, x, y):
+        """A right click on a card: that card selected and its verbs as the
+        menu a long press opens, hung where it was clicked."""
+        grid = self.grid
+        i = grid.tile_at(x, y)
+        if i is None or not 0 <= i < len(grid.items):
+            return False
+        grid.sel = i
+        return bool(self.open_card_menu((x, y)))
+
     def open_card_menu(self, at=None):
         """The selected card's verbs (`card_verbs`) as a menu hung at `at`,
         (x, y) on the system canvas -- a long press's point, else the

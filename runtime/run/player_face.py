@@ -445,6 +445,24 @@ class AppFace:
         self._bg_on = True
         return self._bg(*a)
 
+    def context(self, x, y):
+        """A secondary press at (x, y) on a UI tree app's page, in its
+        coordinates: the stop there focused, then the action answering its
+        `role:menu`, at the frame's tail (`Layer.context`). True where a
+        stop was there."""
+        tree, h = self.pl.tree, self._uh
+        if tree is None or h is None or not _ui_draw.focus_at(h.ctx, x, y):
+            return False
+        self._owe = max(self._owe, 1)
+        self.pl.ws.defer(lambda: tree.engine.role("menu"), toast=False)
+        return True
+
+    def back_offered(self):
+        """Whether a UI tree app's declared back is on offer, a page of its
+        own or not (Notes' open note, which its back closes)."""
+        tree = self.pl.tree
+        return tree is not None and self.pl._tool and tree.engine.back_offered()
+
     def has_page(self):
         """Whether the running app has a view of its own open, which the
         host's back steps out of before it leaves the app: a field's edit in
