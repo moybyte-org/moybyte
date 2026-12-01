@@ -2165,6 +2165,9 @@ class EditorDesk(Layer):
             return self.junior_view().handle_pointer(px, py, click)
         if self._band_shown() and py < lay.cy + BAND_H * self._unit():
             return self._band_tap(px, py) if click else True
+        if click and self._off_popover(px, py):
+            self._press = None
+            return True
         if click:
             if self.alone() is None and self._host.split_at(px, py):
                 self._on_div = True
@@ -2247,6 +2250,40 @@ class EditorDesk(Layer):
                 self._owe_restart("scene")
             return True
         return True
+
+    def _off_popover(self, px, py):
+        """A press off the pane whose page shows a popover (the Music
+        pane's ask, a sprite tab's picker): that popover let go, as Back
+        lets it go (its close=), and the press its alone, so it acts on
+        nothing under it. Inside that pane the page's engine does the same.
+        True where one was."""
+        for _n, pane, r in self._shown_panes():
+            pg = self._pane_page(pane)
+            if pg is None or not pg.popover_shown():
+                continue
+            if r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]:
+                return False
+            pg.back()
+            q, pg.q = pg.q, []
+            pg._bind()
+            for act, args, src in q:
+                pg.run_action(act, args, src)
+            self.ws.mark_dirty()
+            return True
+        return False
+
+    def _pane_page(self, pane):
+        """The page engine pane `pane`'s body shows, where it is made."""
+        c = self.tab_of(pane)
+        if c == "music":
+            return self.ws.music_ui.sound.page
+        if c in Parts.PAGES:
+            got = self._parts.get(Parts.part_of(self, c))
+            return got.page if got is not None else None
+        tab = P.CONTENTS[c][2]
+        layer = self.ws.layer_of(tab) if tab is not None else None
+        pg = getattr(layer, "page", None)
+        return pg if hasattr(pg, "popover_shown") else None
 
     def context(self, x, y):
         """A secondary press on a pane's body (`Layer.context`): the pane

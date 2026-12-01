@@ -886,6 +886,11 @@ Since #170 the model is PICO-8-parity:
 - **Effects** (optional 4th field, PICO-8 numbering): `1` slide (glide from the
   channel's previous note), `2` vibrato, `3` drop, `4` fade in, `5` fade out,
   `6`/`7` arpeggio fast/slow over the note's group of four.
+- A **chord step** `[pitch, wave, vol, effect, lo, hi]` adds up to two voices
+  at `lo` and `hi` semitones (0–15, `0` none) above `pitch`, on the same
+  channel and as loud as one note; effects bend the whole chord, and an
+  arpeggio on one is ignored (SPEC.md 8.1). Editor Junior's chords are chord
+  steps, so its song takes two channels and leaves the game two.
 - A music track's pattern **row** is one SFX id — or a **list of up to 4 ids**
   (one per channel, `-1` = silent), so a track can play real multi-part music.
   Music claims voices from the top (a 1-channel track uses only channel 3);

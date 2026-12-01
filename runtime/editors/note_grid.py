@@ -15,10 +15,20 @@ its end veiled, a looping sound's looped steps again as ghosts ("then
 again"). `page`: one row's span alone (the T-Deck's one page, a finger's
 zoom), paged where it holds more steps than fit.
 
-A press on a cell picks its slot and step and puts the note there, heard,
-or takes it off where it was there (a rest); a drag on from that press
-moves the note along its step; a press past a sound's end grows it by
-rests to there. The host funnels each edit through its `edit` (a shared
+A beat is ruled every four steps from each row's start, three where the
+row's steps (the sound's Rate over the Tempo) split in threes and not in
+fours (`beat`). A chord step's two voices (SPEC.md 8.1) are fainter marks
+over its note, and a marked run of steps (`MusicEditor.run`) wears the
+selection's tint.
+
+A press on an empty cell picks its slot and step and puts the note
+there, heard; a press on a note picks it (heard), so the step's row sets
+its wave, volume and effect, and a press on the note picked takes it off
+(a rest) where it lets go without a drag. A drag on from a press on a
+note moves it along its step; a drag on from a press that put a note is a
+pencil, a note in each step it crosses in that row's span at the row under
+the pointer, the stroke one undo step. A press past a sound's end grows it
+by rests to there. The host funnels each edit through its `edit` (a shared
 sound's once-only ask). Its cursor is a step (the core's) and a note (the
 grid's): the host's keys move it (`move`, `step`), `toggle` puts the note
 there or takes it off.
@@ -45,6 +55,26 @@ def note_name(pitch):
     return n
 
 
+def beat(n):
+    """How many steps a beat lasts in a row of `n` steps: four, or three
+    where the row splits in threes and not in fours (3/4 by the Rate)."""
+    return 3 if n % 4 and n % 3 == 0 else 4
+
+
+def _voices(st, ink, solid, out):
+    """Step `st`'s notes onto `out`, each (pitch, ink, solid, volume): its
+    note (`solid` 1, a ghost 0), and a chord step's voices over it
+    (SPEC.md 8.1) fainter (2 where the note is solid, else ghosts)."""
+    p = st[0]
+    if p < 0:
+        return out
+    out.append((p, ink, solid, st[2]))
+    for iv in st[4:6]:
+        if iv > 0:
+            out.append((p + iv, ink, 2 if solid else 0, st[2]))
+    return out
+
+
 def lane_ink(th, lane):
     """A lane's ink (colour means channel, and nothing else)."""
     return (_CH_DAY if th.get("surface_light", False) else _CH_NIGHT)[lane & 3]
@@ -65,11 +95,19 @@ class NoteGrid:
         self._pitch = None            # the cursor's note: a semitone
         self._seen = None             # (bank, sound, step, its note) the cursor last followed
         self._lows = {}               # a sound -> the grid's lowest note
-        self._drag = None             # the column a press put a note on
+        self._drag = None             # the column a press put a note on, or picked
+        self._picked = None           # (slot, sound, step) a press picked last
+        self._lift = False            # the press went down on the note picked: let go, it is taken off
+        self.beats = []               # a column a step: whether a beat starts there (ruled)
+        self._pen = None              # a stroke's (song row, last column): a press that put a note, dragged
+        self._held = False            # a press is down on the grid
+        self._stroke = False          # the stroke's notes are one undo step (`MusicEditor.begin_stroke`)
 
     def reset(self):
         """A fresh cart: no cursor, no window kept."""
-        self.at = self._pitch = self._seen = self._drag = None
+        self.at = self._pitch = self._seen = self._drag = self._picked = self._pen = None
+        self._lift = self._held = self._stroke = False
+        self.beats = []
         self._lows = {}
         self.cols = []
         self.spans = []
@@ -152,6 +190,7 @@ class NoteGrid:
         sound's end, 3 a looped step again) and its notes, each (pitch, ink,
         solid, volume)."""
         cols, spans = [], []
+        beats = self.beats = []
         s = me.cur_sfx()
         neutral = th["ink"]
         if not me.in_song():
@@ -163,13 +202,14 @@ class NoteGrid:
             shown = max(16, n + (min(8, n - a) if loop else 1))
             fit = min(fit, shown, me.STEPS_MAX + (8 if loop else 0))
             first = (me.step // fit) * fit if n else 0
+            t = me.cur_track()
+            b = beat(int(s.speed / t.speed + 0.5) if s is not None and t is not None and t.speed else 4)
             for k in range(first, first + fit):
+                beats.append(k > 0 and k % b == 0)
                 if k < n:
-                    st = steps[k]
-                    cols.append((-1, k, 0, [(st[0], neutral, True, st[2])] if st[0] >= 0 else []))
+                    cols.append((-1, k, 0, _voices(steps[k], neutral, 1, [])))
                 elif loop:
-                    st = steps[a + (k - n) % (n - a)]
-                    cols.append((-1, k, 3, [(st[0], neutral, False, st[2])] if st[0] >= 0 else []))
+                    cols.append((-1, k, 3, _voices(steps[a + (k - n) % (n - a)], neutral, 0, [])))
                 else:
                     cols.append((-1, k, 2, []))
             spans.append((-1, 0, min(n - first, fit) if n > first else 0))
@@ -183,7 +223,9 @@ class NoteGrid:
             at = len(cols)
             own = me.lane_sound(r, lane)
             first = (me.step // fit) * fit if page and r == me.slot else 0
+            b = beat(me.heard(r, s) if s is not None else 8)
             for j in range(first, min(k, first + fit) if page else k):
+                beats.append(j > 0 and j % b == 0)
                 notes = []
                 kind = 0
                 for c in range(width):
@@ -201,8 +243,8 @@ class NoteGrid:
                     if q >= len(o.steps) or q >= heard and not (c == lane and r == me.slot):
                         continue
                     st = o.steps[q]
-                    if st[0] >= 0 and (st[2] or c == lane):
-                        notes.append((st[0], lane_ink(th, c), c == lane, st[2]))
+                    if st[2] or c == lane:
+                        _voices(st, lane_ink(th, c), 1 if c == lane else 0, notes)
                 if own < 0 and r == me.slot:
                     kind = 2
                 cols.append((r, j, kind, notes))
@@ -213,7 +255,8 @@ class NoteGrid:
 
     # -- the edits ------------------------------------------------------------------
 
-    def _place(self, me, p, at=None):
+    def place(self, me, p, at=None):
+        """Note `p` on the cursor's step (or step `at`), heard, the cursor's note."""
         me.place_note(p, at=at)
         self._pitch = p
         self.hear(p)
@@ -224,11 +267,11 @@ class NoteGrid:
         st = me.cur_step()
         p = self.pitch(me)
         if st is None:
-            self._place(me, p, at=me.step)
+            self.place(me, p, at=me.step)
         elif st[0] == p and st[2] > 0:
             me.toggle_rest()
         else:
-            self._place(me, p)
+            self.place(me, p)
 
     def move(self, me, d):
         """The cursor's note `d` semitones up (down where negative)."""
@@ -236,15 +279,122 @@ class NoteGrid:
 
     def pointer(self, me, kind, row, x, y, edit):
         """A press, drag or release at (x, y) in row `row`'s rect: the
-        column's slot and step picked and the note under it put there (or
-        taken off where it was there), past the sound's end a new step
-        there; a drag on from that press moves the note it put. Each edit
-        through `edit(fn)`. True where it acted."""
+        column's slot and step picked; on an empty cell the note under it
+        put there, past the sound's end a new step there; on a note, that
+        note picked; on the note picked, taken off where the press lets go
+        without moving it. A drag on from a press on a note moves it along
+        its step; from a press that put a note it is a pencil: each step it
+        crosses in that row's span gets the note under the pointer, the
+        stroke one undo step. Each edit through `edit(fn)`. True where it
+        acted."""
         g = self.at
-        if g is None or kind == "up":
-            self._drag = None
+        if g is None:
             return False
+        if kind == "up":
+            lift, self._lift, self._drag = self._lift, False, None
+            self._held = False
+            self._pen = None
+            stroke, self._stroke = self._stroke, False
+            if stroke:
+                me.end_stroke()
+            if lift and me.cur_step() is not None and me.cur_step()[0] >= 0:
+                edit(me.toggle_rest)
+                self._picked = None
+            return lift or stroke
         lw, rh, cw, rows, low = g
+        c = x // cw
+        p = low + rows - 1 - row - y // rh
+        if kind == "drag" and self._stroke:
+            return self._pencil(me, max(0, min(len(self.cols) - 1, c)),
+                                max(low, min(low + rows - 1, p)))
+        if x < 0 or not 0 <= c < len(self.cols) or not low <= p < low + rows:
+            return False
+        r, k, ck, _notes = self.cols[c]
+        if ck == 3:
+            return False
+        if kind == "down":
+            self._lift = False
+            self._held = True
+            self._pen = None
+            if r >= 0 and r != me.slot:
+                me.select_slot(r, me.lane)
+            if me.in_song() and me.slot_sound() < 0:
+                return True
+            self._pitch = p
+            self._drag = c
+            if k >= me.step_count():
+                if k >= me.STEPS_MAX:
+                    return False
+                self._pen = (r, c)
+                edit(lambda: self._first(me, p, k))
+                self._picked = (r, me.sfx_idx, k)
+                return True
+            was = me.step
+            me.select_step(k)
+            self.pitch(me)
+            self._pitch = p
+            st = me.cur_step()
+            on = (r, me.sfx_idx, k)
+            if st[0] == p and st[2] > 0:
+                self._lift = self._picked == on and was == k
+                self._picked = on
+                if not self._lift:
+                    self.hear(p)
+            else:
+                self._pen = (r, c)
+                edit(lambda: self._first(me, p, k))
+                self._picked = on
+        elif kind == "drag" and self._drag == c and me.step == k:
+            if me.cur_step()[0] != p:
+                self._lift = False
+                edit(lambda: self.place(me, p))
+        else:
+            return False
+        return True
+
+    def _first(self, me, p, k):
+        """A pencil's first note, at step `k`: its stroke opened where the
+        press is still down (a shared sound's ask answered after it lets
+        go puts the one note)."""
+        if self._held and self._pen is not None and not self._stroke:
+            me.begin_stroke()
+            self._stroke = True
+        self.place(me, p, at=k)
+
+    def _pencil(self, me, c, p):
+        """A stroke dragged on to column `c` at note `p`: every step from
+        the last column it put a note on to `c`, in its row's span, gets
+        note `p` (the last one's again where `p` moved)."""
+        r0, last = self._pen
+        for r, at, n in self.spans:
+            if r == r0:             # off the stroke's row: as far as its span reaches
+                c = max(at, min(at + n - 1, c)) if r0 >= 0 else c
+        d = 1 if c > last else -1
+        cs = range(last + d, c + d, d) if c != last else (c,)
+        put = False
+        for i in cs:
+            _r, k, ck, _n = self.cols[i]
+            if ck == 3 or k >= me.STEPS_MAX:
+                break
+            st = me.bank.sfx[me.sfx_idx].steps[k] if k < me.step_count() else None
+            if st is None or st[0] != p or st[2] <= 0:
+                me.place_note(p, at=k)
+                put = True
+            me.select_step(k)
+            self._pen = (r0, i)
+        if put:
+            self._pitch = p
+            self.hear(p)
+        return put
+
+    def pick(self, me, row, x, y):
+        """A secondary press at (x, y) in row `row`'s rect: the column's
+        slot and step picked, and the note under it where it has one, no
+        edit. True where it was on a cell."""
+        g = self.at
+        if g is None:
+            return False
+        _lw, rh, cw, rows, low = g
         c = x // cw
         p = low + rows - 1 - row - y // rh
         if x < 0 or not 0 <= c < len(self.cols) or not low <= p < low + rows:
@@ -252,33 +402,28 @@ class NoteGrid:
         r, k, ck, _notes = self.cols[c]
         if ck == 3:
             return False
-        if kind == "down":
-            if r >= 0 and r != me.slot:
-                me.select_slot(r, me.lane)
-            if me.in_song() and me.slot_sound() < 0:
-                return True
-            self._pitch = p
-            if k >= me.step_count():
-                if k >= me.STEPS_MAX:
-                    return False
-                edit(lambda: self._place(me, p, at=k))
-                self._drag = c
-                return True
-            me.select_step(k)
-            self.pitch(me)
-            self._pitch = p
-            st = me.cur_step()
-            if st[0] == p and st[2] > 0:
-                edit(me.toggle_rest)
-                self._drag = None
-            else:
-                edit(lambda: self._place(me, p))
-                self._drag = c
-        elif kind == "drag" and self._drag == c and me.step == k:
-            if me.cur_step()[0] != p:
-                edit(lambda: self._place(me, p))
-        else:
+        if r >= 0 and r != me.slot:
+            me.select_slot(r, me.lane)
+        me.select_step(k)
+        st = me.cur_step()
+        self._pitch = st[0] if st is not None and st[0] >= 0 else p
+        self._picked = (r, me.sfx_idx, k)
+        return True
+
+    def picked(self, me):
+        """Whether the cursor's step is the note a press picked last."""
+        pk = self._picked
+        return pk is not None and pk[1] == me.sfx_idx and pk[2] == me.step and (
+            pk[0] < 0 or pk[0] == me.slot)
+
+    def drop(self, me):
+        """The cursor's note taken off (a rest): Delete's, Backspace's. True
+        where there was one."""
+        st = me.cur_step()
+        if st is None or st[0] < 0:
             return False
+        me.toggle_rest()
+        self._picked = None
         return True
 
     def cursor_row(self, me):
@@ -313,7 +458,7 @@ class NoteGrid:
         pitch = self.pitch(me)
         key = (id(me.bank), me.bank.rev, me.view, me.sfx_idx, me.track_idx, me.slot, me.lane,
                me.step, pitch, low, w, h, fs, rows, page, self.first, len(me.bank.sfx),
-               th.get("surface_light", False))
+               th.get("surface_light", False), self._picked, me.run() if me.mark is not None else None)
         made, out = self._made
         if key == made:
             return out
@@ -324,8 +469,10 @@ class NoteGrid:
             cw = gw // max(n, min(fit, 8))
         self.cols, self.spans = cols, spans
         self.at = (lw, rh, cw, rows, low)
-        head = "%d|%d|%d|%d|%s" % (cw, self.cur, len(cols), low,
-                                   ",".join("%d.%d" % (a, b) for _r, a, b in spans))
+        head = "%d|%d|%d|%d|%d|%s|%s|%s" % (
+            cw, self.cur, len(cols), low, self.picked(me),
+            ",".join("%d.%d" % (a, b) for _r, a, b in spans),
+            "".join("1" if b else "0" for b in self.beats), self.run_cols(me))
         out = []
         for i in range(rows):
             p = low + rows - 1 - i
@@ -367,8 +514,12 @@ class NoteGrid:
             cv.shadow(gx + 1, y, gw - 2, h, 0, th["ink"], 10, 0)
         if p % 12 == 0 and i < rows - 1:
             cv.rect(gx + 1, y + h - 1, gw - 2, 1, border)
+        beats = self.beats
         for c in range(1, len(cols)):
-            cv.shadow(gx + c * cw, y, 1, h, 0, th["ink"], 16, 0)
+            cv.shadow(gx + c * cw, y, 1, h, 0, th["ink"], 44 if c < len(beats) and beats[c] else 16, 0)
+        a, b = self.run_cols(me)
+        if b > a:
+            cv.shadow(gx + a * cw + 1, y, (b - a) * cw - 1, h, 0, th["selection"], 60, 0)
         for r, a, n in self.spans:
             if a:
                 cv.rect(gx + a * cw, y, 2, h, border)
@@ -388,7 +539,9 @@ class NoteGrid:
             cx = gx + c * cw + pad
             for q, ink, solid, v in cols[c][3]:
                 if q == p:
-                    if not solid:
+                    if solid == 2:
+                        cv.shadow(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ink, 150, 0)
+                    elif not solid:
                         cv.shadow(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ink, 90, 0)
                     elif v:
                         cv.rrect(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ink)
@@ -396,7 +549,7 @@ class NoteGrid:
                         cv.rrect(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ground, ink)
                 elif (i == 0 and q > p) or (i == rows - 1 and q < p):
                     yy = y + 1 if i == 0 else y + h - 1 - 2 * fs
-                    if solid:
+                    if solid == 1:
                         cv.rect(cx, yy, cw - 2 * pad, 2 * fs, ink)
                     else:
                         cv.shadow(cx, yy, cw - 2 * pad, 2 * fs, 0, ink, 90, 0)
@@ -404,6 +557,17 @@ class NoteGrid:
         if cursor and p == pitch and 0 <= sel < len(cols):
             cv.rectb(gx + sel * cw, y, cw, h, th["value"])
             cv.rectb(gx + sel * cw + 1, y + 1, cw - 2, h - 2, th["value"])
+
+    def run_cols(self, me):
+        """The marked run of steps (`MusicEditor.run`) as the columns it
+        covers (first, past the last), (0, 0) where none is marked or none
+        is shown."""
+        if me.mark is None or me.mark[0] != me.sfx_idx:
+            return (0, 0)
+        a, b = me.run()
+        row = me.slot if me.in_song() else -1
+        cs = [c for c, col in enumerate(self.cols) if col[0] == row and a <= col[1] <= b]
+        return (cs[0], cs[-1] + 1) if cs else (0, 0)
 
     def names_sig(self, me, cursor=True):
         """What `draw_names` draws, as made last."""

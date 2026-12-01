@@ -31,6 +31,7 @@ _ME_BANK_MAX = 64           # most SFX/tracks duplicate_sfx/duplicate_track may 
 _ME_UNDO_MAX = 30           # bounded in-editor undo/redo depth (#92)
 _ME_LANES = 4               # a song's lanes: the engine's channels (audio.CHANNELS)
 _ME_NAME_MAX = 24           # a sound's name (audio.SFX_NAME_MAX)
+_ME_CHORD_MAX = 15          # a chord step's widest interval (audio.CHORD_INTERVAL_MAX)
 
 
 def _me_clamp(v, lo, hi):
@@ -183,6 +184,7 @@ class MusicEditor(OpHistoryMixin):
         self._anchor = None       # the row a selection runs from
         self.shared = {}          # a shared sound -> what its once-only ask answered: "all" | "one"
         self.copied = None        # the sound `make_copy` made last (the UI's flash)
+        self.mark = None          # a run of steps' other end: (sound, step), or None
         self._ensure_nonempty()
 
     # -- bank bootstrapping --------------------------------------------------
@@ -936,10 +938,148 @@ class MusicEditor(OpHistoryMixin):
             return
         self._push_undo()
         st = self.cur_step()
+        chord = st[4:]              # a chord step's intervals stay (SPEC.md 8.1)
         del st[3:]
-        if f:
+        if f or chord:
             st.append(f)
+        st += chord
         self._commit_op()
+
+    def set_chord(self, lo, hi):
+        """The step a chord step (SPEC.md 8.1): voices `lo` and `hi`
+        semitones over its note (0 none, at most 15); none and none, a plain
+        step again."""
+        st = self.cur_step()
+        lo = _me_clamp(int(lo), 0, _ME_CHORD_MAX)
+        hi = _me_clamp(int(hi), 0, _ME_CHORD_MAX)
+        if st is None or self.chord() == (lo, hi):
+            return
+        self._push_undo()
+        st = self.cur_step()
+        f = st[3] if len(st) > 3 else 0
+        del st[3:]
+        chord = [lo, hi] if hi else [lo] if lo else []
+        if f or chord:
+            st.append(f)
+        st += chord
+        self._commit_op()
+
+    def chord(self):
+        """The step's chord: its two voices' intervals, (0, 0) for none."""
+        st = self.cur_step()
+        if st is None:
+            return (0, 0)
+        return (st[4] if len(st) > 4 else 0, st[5] if len(st) > 5 else 0)
+
+    def set_waves(self, wv):
+        """Every step of the sound on wave `wv`, one undo step."""
+        s = self.cur_sfx()
+        wv = _me_clamp(int(wv), _ME_WAVE_MIN, _ME_WAVE_MAX)
+        if s is None or not s.steps or all(st[1] == wv for st in s.steps):
+            return
+        self._push_undo()
+        for st in self.cur_sfx().steps:
+            st[1] = wv
+        self._commit_op()
+
+    # -- a run of steps: the mark, insert, delete, copy, paste -----------------
+    def mark_steps(self, d):
+        """The run of steps grown `d` steps on from the cursor (the cursor
+        moving, the run's other end staying where it was first marked)."""
+        n = self.step_count()
+        if not n:
+            return
+        if self.mark is None or self.mark[0] != self.sfx_idx:
+            self.mark = (self.sfx_idx, self.step)
+        self.step = _me_clamp(self.step + d, 0, n - 1)
+
+    def run(self):
+        """The marked run of steps (first, last), the cursor's step alone
+        where no run is marked."""
+        m = self.mark
+        if m is None or m[0] != self.sfx_idx or not self.step_count():
+            return (self.step, self.step)
+        a = _me_clamp(m[1], 0, self.step_count() - 1)
+        return (min(a, self.step), max(a, self.step))
+
+    def insert_step(self):
+        """A rest at the cursor, the steps from it on one later (up to
+        _ME_STEPS_MAX); the loop's start moves with its step."""
+        s = self.cur_sfx()
+        if s is None or len(s.steps) >= _ME_STEPS_MAX or getattr(s, "clip", None) is not None:
+            return
+        self._push_undo()
+        s = self.cur_sfx()
+        k = _me_clamp(self.step, 0, len(s.steps))
+        src = s.steps[k] if k < len(s.steps) else s.steps[-1] if s.steps else None
+        s.steps.insert(k, [_ME_REST, src[1] if src else _ME_WAVE_MIN, src[2] if src else _ME_VOL_MAX - 1])
+        if s.loop and getattr(s, "loop_start", 0) > k:
+            s.loop_start += 1
+        self.mark = None
+        self.step = k
+        self._commit_op()
+
+    def delete_steps(self):
+        """The marked run of steps (the cursor's alone) taken out, the steps
+        after it one run earlier; a sound keeps at least one step."""
+        s = self.cur_sfx()
+        if s is None or len(s.steps) <= 1:
+            return
+        a, b = self.run()
+        b = min(b, a + len(s.steps) - 2)
+        self._push_undo()
+        s = self.cur_sfx()
+        del s.steps[a:b + 1]
+        ls = getattr(s, "loop_start", 0)
+        if s.loop and ls > a:
+            s.loop_start = max(a, ls - (b + 1 - a))
+        self.mark = None
+        self.step = _me_clamp(a, 0, len(s.steps) - 1)
+        self._commit_op()
+
+    def copy_steps(self):
+        """The marked run of steps (the cursor's alone) to the clipboard."""
+        s = self.cur_sfx()
+        if s is None or not s.steps:
+            return
+        a, b = self.run()
+        self._clip = ("steps", [list(st) for st in s.steps[a:b + 1]])
+
+    def steps_copied(self):
+        """How many steps the clipboard holds, 0 for none."""
+        return len(self._clip[1]) if self._clip is not None and self._clip[0] == "steps" else 0
+
+    def paste_steps(self):
+        """The copied steps over the sound's from the cursor on, the sound
+        grown where they run past its end (up to _ME_STEPS_MAX); one undo
+        step."""
+        s = self.cur_sfx()
+        if s is None or not self.steps_copied() or getattr(s, "clip", None) is not None:
+            return
+        self._push_undo()
+        s = self.cur_sfx()
+        k = self.step
+        for st in self._clip[1]:
+            if k >= _ME_STEPS_MAX:
+                break
+            if k < len(s.steps):
+                s.steps[k] = list(st)
+            else:
+                s.steps.append(list(st))
+            k += 1
+        self.mark = (self.sfx_idx, self.step) if k - 1 > self.step else None
+        self.step = k - 1
+        self._commit_op()
+
+    # -- a pointer's stroke: its notes one undo step ---------------------------
+    def begin_stroke(self):
+        """Open a stroke: the edits until `end_stroke` are one undo step,
+        the slot's own copy made first where its ask said Just this one."""
+        self._begin()
+        self._own_copy()
+
+    def end_stroke(self):
+        self._end()
 
     def set_rate(self, v):
         """The sound's Rate: its steps a second."""

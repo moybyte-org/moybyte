@@ -2,10 +2,11 @@
 drawn with the toolkit's parts in the canvases its pages place, and what a
 press on each hits: the desk's song as four lanes of slots, the T-Deck's
 one lane of slot chips, the lane's head (whose slot, a shared sound's
-count and its copy, a sound alone's Rate and Into a slot), the step's row
-(the slot's sound and its count, the wave brush, the volume, the effects),
-the strip over the grid (each row's span named, a looping sound's loop
-bar and its handle, "then again"), and the Vol and FX lanes under it.
+count and its copy, the whole sound's wave, a sound alone's Rate and Into
+a slot), the step's row (the slot's sound and its count, the wave brush,
+the volume, the effect and the chord), the strip over the grid (each row's
+span named, a looping sound's loop bar and its handle, "then again"), and
+the Vol and FX lanes under it, an effect named where the pointer rests.
 
 Colour means channel, and nothing else: a lane, its slots, its notes and a
 shared sound's chip wear the channel's ink (`note_grid.lane_ink`); a wave
@@ -25,6 +26,9 @@ LANES = 4
 WAVE_SHORT = ("SQR", "TRI", "SAW", "NOI", "PLS", "ORG", "TLT", "PHA")
 WAVE_WORDS = ("Square", "Triangle", "Saw", "Noise", "Pulse", "Organ", "Tilted", "Phaser")
 FX_WORDS = ("None", "Slide", "Vibrato", "Drop", "Fade in", "Fade out", "Arp", "Arp slow")
+# A chord step's presets (SPEC.md 8.1): its word, its two voices' intervals
+# over the note. 7th is the shell voicing, its third and its seventh.
+CHORDS = (("None", 0, 0), ("Major", 4, 7), ("Minor", 3, 7), ("Sus", 5, 7), ("7th", 4, 10))
 _WAVES = ((0, 0, 0, 0, 7, 7, 7, 0, 0, 0, 0, 7, 7, 7),
           (7, 5, 3, 1, 0, 1, 3, 5, 7, 5, 3, 1, 0, 1),
           (7, 6, 5, 4, 3, 2, 1, 7, 6, 5, 4, 3, 2, 1),
@@ -94,6 +98,25 @@ def contour(cv, x, y, w, h, steps, ink, u=1, n=None):
         cv.rect(x + k * w // n, y + h - 2 * u - (p - lo) * (h - 2 * u) // span, bw, 2 * u, ink)
 
 
+def chord_word(lo, hi):
+    """A chord's word: its preset's, else its intervals ("+2 +9")."""
+    for word, a, b in CHORDS:
+        if (a, b) == (lo, hi):
+            return word
+    return "+%d +%d" % (lo, hi) if hi else "+%d" % lo
+
+
+def sound_wave(s):
+    """The wave every step of sound `s` shares, -1 where they differ."""
+    if s is None or not s.steps:
+        return -1
+    wv = s.steps[0][1]
+    for st in s.steps:
+        if st[1] != wv:
+            return -1
+    return wv
+
+
 def _pill(cv, th, x, y, w, h, word, ink, u, fill=None):
     """A rounded tag with its ring and word in `ink`."""
     cv.rrect(x, y, w, h, h // 2, fill, ring=ink)
@@ -139,6 +162,7 @@ class MusicView:
         self.drop = None              # (row, lane): the slot a sound dragged from Sounds would land on
         self.per_page = {}            # "lanes", "chips" -> the slots a page of them holds, as drawn last
         self.unit = 1                 # the unit the lanes or the chips draw at
+        self.hover_fx = -1            # the FX lane's column the pointer rests on, -1 none
 
     def reset(self):
         self.grid.reset()
@@ -146,6 +170,7 @@ class MusicView:
         self.flash = None
         self.loop_focus = False
         self.drop = None
+        self.hover_fx = -1
 
     def gd(self, kind, rect, color, cv):
         self.ws.draw_icon(kind, rect, color, cv=cv)
@@ -155,10 +180,16 @@ class MusicView:
 
     def hit(self, key, x, y):
         """What a press at (x, y) of canvas `key` lands on: (verb, arg)."""
+        got = self.hit_box(key, x, y)
+        return (got[0], got[1]) if got is not None else (None, None)
+
+    def hit_box(self, key, x, y):
+        """(verb, arg, its rect) a press at (x, y) of canvas `key` lands
+        on, else None."""
         for hx, hy, hw, hh, verb, arg in self.hits.get(key, ()):
             if hx <= x < hx + hw and hy <= y < hy + hh:
-                return verb, arg
-        return None, None
+                return verb, arg, (hx, hy, hw, hh)
+        return None
 
     def flashing(self, now):
         """The sound a copy's flash is on, while it lasts."""
@@ -372,8 +403,9 @@ class MusicView:
 
     def draw_head(self, cv, th, me, x, y, w, h, u, playing, touch):
         """Whose slot it is ("Lane 1 · Lead"), how many slots share its
-        sound and Make a copy, Hear row; a sound alone its name, where the
-        song leaves it no channel, Into a slot, its Rate and Hear."""
+        sound and Make a copy, the whole sound's wave, Hear row; a sound
+        alone its name, where the song leaves it no channel, Into a slot,
+        the whole sound's wave, its Rate and Hear."""
         self.hits["head"] = []
         lab = _ui_draw.label
         fs = 1
@@ -398,6 +430,7 @@ class MusicView:
                 _ui_draw.chip(cv, th, (right, by, 104 * u, bh), "One row", True)
             if sid < 0:
                 return
+            self._waves(cv, th, me, right, by, bh, u)
             n = me.uses(sid)
             ci = lane_ink(th, me.lane)
             tag = "Shared: %d slots play it" % n if n > 1 else "Its own sound"
@@ -433,6 +466,7 @@ class MusicView:
         s = me.cur_sfx()
         if s is None or getattr(s, "clip", None) is not None:
             return
+        right = self._waves(cv, th, me, right, by, bh, u)
         right -= 8 * u + 24 * u
         _ui_draw.button(cv, th, (right, by, 24 * u, bh), "", glyph="plus", glyph_draw=self.gd)
         self._hit("head", right, by, 24 * u, bh, "rate", 1)
@@ -444,14 +478,36 @@ class MusicView:
         right -= 48 * u
         lab(cv, (right, by, 44 * u, bh), "Rate", th["ink_dim"])
 
+    def _waves(self, cv, th, me, right, by, bh, u):
+        """The sound's wave, left of `right`: the wave every step shares
+        ("All SQR") or "Mixed", a press offering the eight for the whole
+        sound. Where the next part ends."""
+        s = me.cur_sfx()
+        if s is None or getattr(s, "clip", None) is not None:
+            return right
+        wv = sound_wave(s)
+        w = 104 * u
+        x = right - 8 * u - w
+        cv.rrect(x, by, w, bh, 5 * u, th.get("surface_alt", th["panel"]), ring=th["border"])
+        lab = _ui_draw.label
+        if wv >= 0:
+            wave_glyph(cv, wv, x + 4 * u, by, 18 * u, bh, th["ink"], u)
+            lab(cv, (x + 24 * u, by, w - 28 * u, bh), "All " + WAVE_SHORT[wv], th["ink"], _ui_draw.ALIGN_CENTER)
+        else:
+            lab(cv, (x, by, w, bh), "Mixed waves", th["ink_dim"], _ui_draw.ALIGN_CENTER)
+        self._hit("head", x, by, w, bh, "waves")
+        return x
+
     # -- the step's row ---------------------------------------------------------------
 
     def draw_step(self, cv, th, me, x, y, w, h, u, desk, focus=None):
         """The step's row: the slot's sound and its count ("Lead ×7", its
         lane's ink; a sound alone none), then on the desk the wave brush
-        (a cell a wave, told apart by its glyph), the volume's stepper and
-        the effects' cells; on a T-Deck the step's note, its wave, volume
-        and effect, each a cell a press steps."""
+        (a cell a wave, told apart by its glyph), the volume's stepper, the
+        effect's cell (its mark and its name) and the chord's (a preset's
+        name, else its intervals), each offering its menu; on a T-Deck the
+        step's note, its wave and volume, each a cell a press steps, and
+        its effect's cell, which offers the eight."""
         self.hits["step"] = []
         st = me.cur_step()
         if st is None:
@@ -489,7 +545,7 @@ class MusicView:
             cx += 42 * u
             cv.rrect(cx, by, 24 * u, bh, 5 * u, alt, ring=th["value"] if focus == "fx" else th["border"])
             fx_glyph(cv, f, cx, by, 24 * u, bh, th["ink"], u)
-            self._hit("step", cx, by, 24 * u, bh, "fx+")
+            self._hit("step", cx, by, 24 * u, bh, "fx_menu")
             if not me.in_song():
                 self._no_channel(cv, th, me, cx + 30 * u, y, x + w - cx - 30 * u, h, u)
             return
@@ -512,11 +568,27 @@ class MusicView:
         cx += 64 * u + 2 * bh
         lab(cv, (cx, y, 24 * u, h), "FX", th["ink_dim"])
         cx += 26 * u
-        for k in range(8):
-            on = k == f
-            cv.rrect(cx + k * cs, by, bh, bh, 6 * u, sel if on else alt, ring=th["border"])
-            fx_glyph(cv, k, cx + k * cs, by, bh, bh, sel_ink if on else th["ink"], u)
-            self._hit("step", cx + k * cs, by, bh, bh, "fx", k)
+        cx = self._menu_cell(cv, th, cx, by, 96 * u, bh, u, FX_WORDS[f], "fx_menu",
+                             lambda x0: fx_glyph(cv, f, x0, by, bh, bh, th["ink"], u))
+        lab(cv, (cx + 12 * u, y, 46 * u, h), "Chord", th["ink_dim"])
+        cx += 60 * u
+        lo, hi = me.chord()
+        self._menu_cell(cv, th, cx, by, 80 * u, bh, u, chord_word(lo, hi), "chord_menu", None)
+
+    def _menu_cell(self, cv, th, x, y, w, h, u, word, verb, glyph):
+        """A cell that offers a menu at itself: its glyph (`glyph(x)`) and
+        its word, a mark that it opens. Where it ends."""
+        cv.rrect(x, y, w, h, 6 * u, th.get("surface_alt", th["panel"]), ring=th["border"])
+        tx = x + 8 * u
+        if glyph is not None:
+            glyph(x)
+            tx = x + h
+        _ui_draw.label(cv, (tx, y, x + w - 14 * u - tx, h), word, th["ink"])
+        cv.rect(x + w - 12 * u, y + h // 2 - u, 6 * u, u, th["ink_dim"])
+        cv.rect(x + w - 11 * u, y + h // 2, 4 * u, u, th["ink_dim"])
+        cv.rect(x + w - 10 * u, y + h // 2 + u, 2 * u, u, th["ink_dim"])
+        self._hit("step", x, y, w, h, verb)
+        return x + w
 
     def _no_channel(self, cv, th, me, x, y, w, h, u):
         """A sound alone where the song leaves the game's sounds no channel,
@@ -591,7 +663,9 @@ class MusicView:
 
     def draw_lanes_under(self, cv, th, me, x, y, w, h, u):
         """Under the grid, a cell a step of the slot's lane: its volume as a
-        bar of seven levels, its effect's mark."""
+        bar of seven levels, its effect's mark; the effect named on a tag
+        where the pointer rests on its cell, else at the cursor's step
+        where it has one (`fx_named`)."""
         self.hits["under"] = []
         g = self.grid
         if g.at is None:
@@ -620,5 +694,38 @@ class MusicView:
                 cv.rect(cx + 3 * u, y + vh - 3 * u, cw - 6 * u, u, th["border"])
             f = st[3] if len(st) > 3 else 0
             fx_glyph(cv, f, cx, fy, cw, fh, ink if f else th["border"], u)
-            self._hit("under", cx, y, cw, vh, "vol_at", (r, k, y + vh - 2 * u, vh - 4 * u))
+            self._hit("under", cx, y, cw, vh, "vol_at", (r, k, vh - 2 * u, vh - 4 * u))
             self._hit("under", cx, fy, cw, fh, "fx_at", (r, k))
+        c = self.fx_named(me)
+        if c >= 0:
+            self._fx_tag(cv, th, me, c, gx, fy, fh, x + w, ink, u)
+
+    def fx_named(self, me):
+        """The FX lane's column whose effect is named: the one the pointer
+        rests on, else the cursor's where its step has an effect; -1 none."""
+        g = self.grid
+        if 0 <= self.hover_fx < len(g.cols):
+            return self.hover_fx
+        st = me.cur_step()
+        if st is not None and len(st) > 3 and st[3] and 0 <= g.cur < len(g.cols):
+            return g.cur
+        return -1
+
+    def _fx_tag(self, cv, th, me, c, gx, fy, fh, end, ink, u):
+        """Column `c`'s effect named over the FX lane: its mark and its
+        word on a tag centred on the cell, kept inside the lane."""
+        g = self.grid
+        cw = g.at[2]
+        r, k, _kind, _n = g.cols[c]
+        sid = me.lane_sound(r, me.lane) if r >= 0 else me.sfx_idx
+        bank = me.bank.sfx
+        if not 0 <= sid < len(bank) or k >= len(bank[sid].steps):
+            return
+        st = bank[sid].steps[k]
+        f = st[3] if len(st) > 3 else 0
+        word = FX_WORDS[f] if f else "No effect"
+        w = _ui_draw.text_width(word, 1) + 34 * u
+        x = max(gx, min(end - w, gx + c * cw + cw // 2 - w // 2))
+        cv.rrect(x, fy + u, w, fh - 2 * u, (fh - 2 * u) // 2, th["surface"], ring=ink)
+        fx_glyph(cv, f, x + 2 * u, fy, 24 * u, fh, ink, u)
+        _ui_draw.label(cv, (x + 26 * u, fy, w - 28 * u, fh), word, th["ink"])

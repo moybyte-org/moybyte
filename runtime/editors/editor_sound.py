@@ -1,9 +1,10 @@
 """The desk Editor's Music pane as a `uitree` page: the full Music editor's
 notes under the Song pane's lanes (docs/media/editor_2026-12/README.md,
 `music_desk-*`). Its head (whose slot it is and how many slots share its
-sound, Make a copy, Hear row; a sound alone its name, where the song leaves
-it no channel, Into a slot, its Rate, Hear), the step's row (the slot's
-sound and its count, the wave brush, the volume, the effects), the strip
+sound, Make a copy, the whole sound's wave, Hear row; a sound alone its
+name, where the song leaves it no channel, Into a slot, its wave, its Rate,
+Hear), the step's row (the slot's sound and its count, the wave brush, the
+volume, the effect, the chord), the strip
 over the grid (each row's span named; a looping sound's loop bar and its
 handle, "then again"), one note grid across the rows the lanes mark, and
 the Vol and FX lanes under it. Under touch the grid zooms to the slot's
@@ -13,8 +14,9 @@ row. An empty slot says how to give it a sound.
 A clip (SPEC.md 8.4) has no steps: its waveform takes the grid's room and
 its tools a row under it (Hear, Record again where there is a microphone,
 Rename, Loop). The popovers are the handheld page's (`editor_music.py`):
-the once-only ask, the slot menu, a value's slider, the name and the
-recorder.
+the once-only ask, a value's slider, the name, a chord's voices and the
+recorder, hung at `pop_at`; the slot menu, the step menu and its effects,
+chords and waves are the shell's (`music_editor_ui._Music.open_menu`).
 
 `SoundPane` (music_editor_ui.py) is the host, which the handlers and the
 canvases' draws reach through `uitree_app.env()`: it writes the core's
@@ -33,9 +35,10 @@ s = ui.state(
     names="", names_w=0,
     touch=False,
     stops=False,
-    asking=ui.enum("none", "ask", "menu", "value", "name", "rec", init="none"),
+    asking=ui.enum("none", "ask", "value", "name", "rec", "chord", init="none"),
+    pop_at="",                  # where a value's, the name's, a chord's or the recorder's popover hangs: "X Y 0 0"
+    c_lo=0, c_hi=0,
     ask_title="", all_word="",
-    menu=ui.model(key="k", k="", label="", icon=""),
     v_word="", v_val=1,
     f_name="", rec_said="",
     **clip_record.FIELDS
@@ -65,26 +68,36 @@ def ask_open(arg):
     ui.focus("ask_all")
 
 
-def menu_open(rows):
-    s.menu = rows
-    s.asking = "menu"
-
-
 def value_open(arg):
-    """A value's slider, 1 to 30: (its word, its value)."""
-    s.v_word, s.v_val = arg
+    """A value's slider, 1 to 30: (its word, its value, where it hangs)."""
+    s.v_word, s.v_val, s.pop_at = arg
     s.asking = "value"
     ui.focus("v_val")
 
 
-def rename_open(name):
-    s.f_name = name
+def rename_open(arg):
+    """The name's field: (the name, where it hangs)."""
+    s.f_name, s.pop_at = arg
     s.asking = "name"
     ui.focus("f_name")
 
 
-def rec_open():
+def rec_open(at):
+    """The recorder, hung at `at`."""
+    s.pop_at = at
     s.asking = "rec"
+
+
+def chord_open(arg):
+    """A chord's two voices' sliders, 0 to 15 semitones over the step's
+    note: (the lower, the upper, where it hangs)."""
+    s.c_lo, s.c_hi, s.pop_at = arg
+    s.asking = "chord"
+    ui.focus("c_lo")
+
+
+def chorded():
+    uitree_app.env().set_chord(s.c_lo, s.c_hi)
 
 
 def rec_sync(vals):
@@ -114,11 +127,6 @@ def answered(every):
     uitree_app.env().asked(every)
 
 
-def chose(row):
-    s.asking = "none"
-    uitree_app.env().menu_pick(row.k)
-
-
 def _do(verb):
     uitree_app.env().act(verb)
 
@@ -133,10 +141,11 @@ def grid_press(ev):
 
 ui.hook("sync", sync, takes="arg")
 ui.hook("ask_open", ask_open, takes="arg")
-ui.hook("menu_open", menu_open, takes="arg")
 ui.hook("value_open", value_open, takes="arg")
 ui.hook("rename_open", rename_open, takes="arg")
-ui.hook("rec_open", rec_open)
+ui.hook("rec_open", rec_open, takes="arg")
+ui.hook("chord_open", chord_open, takes="arg")
+ui.hook("chorded", chorded)
 ui.hook("rec_sync", rec_sync, takes="arg")
 for _part in ("head", "step", "spans", "under"):
     ui.hook(_part + "_press", _press(_part), takes="pointer")
@@ -148,7 +157,6 @@ ui.action("close", "Close", close)
 ui.action("named", "Name", named)
 ui.action("ask_all", "{all_word}", lambda: answered(True))
 ui.action("ask_one", "Just this one", lambda: answered(False))
-ui.action("menu_pick", "Pick", chose, takes="row")
 ui.action("again", "Record again", lambda: _do("again"))
 ui.action("rename", "Rename", lambda: _do("rename"))
 ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
@@ -219,16 +227,16 @@ def sound_page():
             with ui.row("ask_do", gap=8):
                 ui.button("ask_all", label="{all_word}", kind="primary")
                 ui.button("ask_one", label="Just this one")
-        with ui.popover("menu_pop", at="12 0 220 0", w=220, close="close", shown="asking=menu"):
-            with ui.rows("menu"):
-                ui.link("menu_pick", label="{.label}", icon="{.icon}")
-        with ui.popover("value_pop", at="12 0 300 0", w=300, close="close", shown="asking=value"):
+        with ui.popover("value_pop", at="{pop_at}", w=300, close="close", shown="asking=value"):
             ui.slider("{v_word}", "v_val", 1, 30, on="valued")
-        with ui.popover("name_pop", at="12 0 300 0", w=300, close="close", shown="asking=name"):
+        with ui.popover("name_pop", at="{pop_at}", w=300, close="close", shown="asking=name"):
             ui.field("Name", "f_name", max=SFX_NAME_MAX, on="named", hint="no name", edit="open")
-        with ui.popover("rec_pop", at="12 0 360 0", w=360, close="close", shown="asking=rec"):
+        with ui.popover("rec_pop", at="{pop_at}", w=360, close="close", shown="asking=rec"):
             clip_record.place(ui, _draw_rec)
             ui.label("{rec_said}", tone="dim")
+        with ui.popover("chord_pop", at="{pop_at}", w=300, close="close", shown="asking=chord"):
+            ui.slider("Lower voice", "c_lo", 0, 15, on="chorded")
+            ui.slider("Upper voice", "c_hi", 0, 15, on="chorded")
 
 
 DESK_PAGES = (sound_page,)
