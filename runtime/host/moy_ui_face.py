@@ -426,6 +426,9 @@ SIGS = (
     ("moy_ui_run_paste", [c.c_char_p, c.c_size_t], None),
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
     ("moy_ui_run_typing", [], c.c_int),
+    ("moy_ui_run_typed", [c.c_void_p], c.c_int),
+    ("moy_ui_run_reveal", [c.c_int], None),
+    ("moy_ui_run_show_focus", [], None),
     ("moy_ui_api_rule", [c.c_void_p, c.POINTER(moy_ui_sink_t)], None),
     ("moy_ui_api_text", [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_int], None),
     ("moy_ui_api_card_mark", [c.c_void_p, moy_ui_span_t, c.c_int, moy_ui_span_t], None),
@@ -459,7 +462,7 @@ SIGS = (
     ("moy_ui_api_audit", [c.c_void_p, c.c_int], c.c_uint32),
     ("moy_ui_api_keys_taken", [c.c_void_p], c.c_int),
     ("moy_ui_api_typing", [c.c_void_p], c.c_int),
-    ("moy_ui_api_secret", [c.c_void_p], c.c_int),
+    ("moy_ui_api_typed", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_reveal", [c.c_void_p, c.c_int], None),
     ("moy_ui_api_show_focus", [c.c_void_p], None),
     ("moy_ui_api_edge", [c.c_void_p], c.c_int),
@@ -852,6 +855,18 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_typing():
         return bool(lib.moy_ui_run_typing())
     m.api_run_typing = api_run_typing
+    def api_run_typed():
+        out_w = (c.c_int32 * 2)()
+        if not lib.moy_ui_run_typed(out_w):
+            return None
+        return tuple(out_w)
+    m.api_run_typed = api_run_typed
+    def api_run_reveal(on):
+        lib.moy_ui_run_reveal(1 if on else 0)
+    m.api_run_reveal = api_run_reveal
+    def api_run_show_focus():
+        lib.moy_ui_run_show_focus()
+    m.api_run_show_focus = api_run_show_focus
     def api_rule(ctx, cv, look):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_rule(p_, c.byref(sink(cv, look)))
@@ -995,10 +1010,13 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_typing(p_))
     m.api_typing = api_typing
-    def api_secret(ctx):
+    def api_typed(ctx):
         p_, k_ = ctx_(ctx)
-        return bool(lib.moy_ui_api_secret(p_))
-    m.api_secret = api_secret
+        out_w = (c.c_int32 * 2)()
+        if not lib.moy_ui_api_typed(p_, out_w):
+            return None
+        return tuple(out_w)
+    m.api_typed = api_typed
     def api_reveal(ctx, on):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_reveal(p_, 1 if on else 0)

@@ -798,10 +798,11 @@ typedef struct {
     // The focused field's box last frame where this frame types into it (w
     // 0: none): its row joins a shift frame's floor.
     moy_ui_box_t typed_box;
-    // The focused field as its frame drew it where it is a secret (0: it is
-    // not), which moy_ui_api_secret reads, and whether the focused field's
-    // secret draws its text (moy_ui_api_reveal: the on-screen keyboard's Show).
-    uint32_t secret;
+    // The focused field as its frame drew it where it is a secret, and where
+    // its keys are a number's (0: it is not), which moy_ui_api_typed reads,
+    // and whether the focused field's secret draws its text
+    // (moy_ui_api_reveal: the on-screen keyboard's Show).
+    uint32_t secret, number;
     uint8_t show_secret;
     // The page's hint band this frame (h 0: none), which a wash leaves clear.
     moy_ui_box_t hint_band;
@@ -1837,9 +1838,14 @@ int moy_ui_api_typing(const moy_ui_ctx_t *c);
 // The same asked while a frame draws: a stop it has not drawn yet is read as
 // the frame before drew it (what a band drawn before the field names).
 int moy_ui_api_typing_drawing(const moy_ui_ctx_t *c);
-// Whether the field whose edit is open in the frame drawn last is a secret
-// (`secret`: its text drawn as `*`s), the on-screen keyboard's Show toggle.
-int moy_ui_api_secret(const moy_ui_ctx_t *c);
+// The field whose edit is open in the frame drawn last, for the on-screen
+// keyboard: 0 where none is; else 1, out[0] its id and out[1] its keys'
+// bits, MOY_UI_TYPED_SECRET (`secret`: its text drawn as `*`s, the
+// keyboard's Show) and MOY_UI_TYPED_NUMBER (`number`: the keyboard opens on
+// its numbers).
+#define MOY_UI_TYPED_SECRET 1
+#define MOY_UI_TYPED_NUMBER 2
+int moy_ui_api_typed(const moy_ui_ctx_t *c, int32_t out[2]);
 // The focused field's secret drawn as its text (`on`), or as `*`s again.
 void moy_ui_api_reveal(moy_ui_ctx_t *c, int on);
 // The focused stop scrolled into view by the next frame, at once, as an

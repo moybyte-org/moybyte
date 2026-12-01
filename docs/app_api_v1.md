@@ -442,7 +442,7 @@ Python's alone.
 | `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
 | `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
 | `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`, `icon=`, `on=`, `when=` with `off=` (below) |
-| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard's layout (#58; declared, and the keyboard opens on its letters whatever it names), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=`, `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
+| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#58; what the field takes is as without it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=`, `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
 | `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
 | `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
 | `stepper(value, prev, next)` | "‹ value ›", its chevrons two actions | `tone="dim"`, `grow=` |
@@ -1081,8 +1081,10 @@ row, a menu item), and a key shortcut only ever doubles one. A field's open edit
 a console that takes touch or a pad and has no keyboard in hand docks the
 on-screen keyboard under the page (#58, `runtime/shell/console_osk.py`): the
 page lays out above it and its focused field scrolls into view there, a
-`secret` field gets a Show key, and the keys arrive as any keyboard's. The
-app does nothing for it.
+`secret` field gets a Show key, a `keys="number"` field opens it on its
+numbers (focus moving on to another field opens it as that one's keys
+say), and the keys arrive as any keyboard's: Backspace and the desk's caret
+keys repeat while held, as a held key does. The app does nothing for it.
 
 **A field is edited only after Enter (owner, 2026-11-24).** A focused
 `ui.field` is a stop like any other: the arrows, WASD and the trackball move

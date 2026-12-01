@@ -208,6 +208,17 @@ class AppFace:
         ui = pl.ui
         return ui is not None and _ui_draw.app_typing(ui[0])
 
+    def typing_ctx(self):
+        """The context of the run's page a field types on, for the
+        on-screen keyboard: a Lua or compiled app's run face
+        (`ui_draw.RUN_CTX`), else the Python verbs' context; None with no
+        page drawn."""
+        pl = self.pl
+        if pl.lua is not None:
+            return _ui_draw.RUN_CTX
+        ui = pl.ui
+        return ui[0] if ui is not None else None
+
     def begin(self, ws, render=True):
         """Begin a Python app's frame of `ui` verbs (runtime/toolkit/ui.py) over the
         input its btn() and touch() read, in the run snapshot's shape, before

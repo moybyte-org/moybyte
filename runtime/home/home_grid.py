@@ -218,17 +218,18 @@ def _draw_broken_badge(cv, names, th, rect):
 VR_KEY_DESK, VR_HINTS, VR_HINTS_DESK = 15, 16, 17
 
 
-def _hint_strip(lay, keys, desk):
+def _hint_strip(lay, strip, desk):
     """The home's hint strip along the content's foot, (x, y, w, h): the
     handheld's 20 rows at the font scale, the desk's 34 glass pixels at the
     target's 1x or its key caps' height at the font scale where they are
-    taller, none under touch (no `keys`), whose cards take its height.
-    Every arrangement's, so the strip stays put across them."""
+    taller; none where the home shows none (no `strip`: touch, its search
+    closed), whose cards take its height. Every arrangement's, so the strip
+    stays put across them."""
     if desk:
         cap = _ui_draw.metrics("value_row")[VR_KEY_DESK] * lay.fs
-        h = max(34 // _lb.render_scale(), cap) if keys else 0
+        h = max(34 // _lb.render_scale(), cap) if strip else 0
     else:
-        h = 20 * lay.fs if keys else 0
+        h = 20 * lay.fs if strip else 0
     return (lay.cx, lay.cy + lay.ch - h, lay.cw, h)
 
 
@@ -326,6 +327,8 @@ class Launcher:
         self.own_for = None           # optional cart -> bool (ws.carts.is_own)
         self.plays_for = None         # optional cart -> its play record (ws.carts.plays)
         self.today_for = None         # optional () -> today as YYYYMMDD, 0 unknown
+        self.searching = None         # optional () -> the home's search is open: its
+                                      # line takes the hint strip under touch too
         self._card_clip = None        # the clip cards draw in while a draw runs
         self.restore_whole = False    # a band's backdrop goes back in one copy (the home's)
         self.face_key = None          # (look gen, plain ground or None): the cards'
@@ -389,20 +392,20 @@ class Launcher:
         geometry (moy_ui_api_cells_geom, `_geom_cells`), laid out once per
         layout, theme depth and input."""
         lay = self.layout
-        keys = _ui_draw.hint_kind() != "touch"     # touch alone shows no hint strip
+        strip = self.strip_shown()
         depth = _ui_draw.depth()
         k = self._c_key
-        if k is not None and k[0] is lay and k[1] == keys and k[2] is depth:
+        if k is not None and k[0] is lay and k[1] == strip and k[2] is depth:
             return self._c
-        self._c = self._geom_cells(lay, keys, _lb.metric_class() != _lb.HANDHELD)
-        self._c_key = (lay, keys, depth)
+        self._c = self._geom_cells(lay, strip, _lb.metric_class() != _lb.HANDHELD)
+        self._c_key = (lay, strip, depth)
         return self._c
 
-    def _geom_cells(self, lay, keys, desk):
+    def _geom_cells(self, lay, strip, desk):
         """The cells' geometry: the band from the content's top to the hint
         strip (`_hint_strip`) and the engine's grid in it (the page's
         `cells_geom`)."""
-        hints = _hint_strip(lay, keys, desk)
+        hints = _hint_strip(lay, strip, desk)
         band = (lay.cx, lay.cy, lay.cw, hints[1] - lay.cy)
         q = self._cq
         q[0], q[1], q[2], q[3] = band
@@ -413,6 +416,12 @@ class Launcher:
             cap = (band[0], band[1] + g[_G_VIEW_H], band[2], g[_G_CAP_H])
         return _Cells(g[_G_SIDE], g[_G_R], g[_G_X0], g[_G_Y0], g[_G_PX], g[_G_PY], g[_G_ROWS],
                       g[_G_COLS], band, hints, cap, g[_G_TITLE_DY], g[_G_TITLE_W], g[_G_GROW], desk)
+
+    def strip_shown(self):
+        """Whether the home keeps its hint strip along its foot: keys name
+        its verbs there, and under touch, which shows no keycaps, the open
+        search's line stands there, the cards laid out above it."""
+        return _ui_draw.hint_kind() != "touch" or bool(self.searching and self.searching())
 
     def handheld(self):
         return not self._cells().desk

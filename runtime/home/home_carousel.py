@@ -77,7 +77,7 @@ class Carousel(Launcher):
     def __init__(self, items, layout=None, names=None):
         self._g_lay = None            # the layout _g was computed for
         self._g_reach = 0
-        self._g_keys = True
+        self._g_keys = None           # (keycaps, strip) _g was computed for
         self._g = None
         self.layout = None
         # the handheld row's offset before its band's first frame (`scroll`)
@@ -101,26 +101,27 @@ class Carousel(Launcher):
             return _G_PASS[1]
         lay = self.layout
         reach = _ui_draw.mark_reach("card")    # the centre card's focus mark
-        keys = _ui_draw.hint_kind() != "touch"    # touch alone shows no hint strip
-        if self._g_lay is lay and self._g_reach == reach and self._g_keys == keys:
+        keys = _ui_draw.hint_kind() != "touch"    # touch alone shows no keycaps
+        strip = self.strip_shown()
+        if self._g_lay is lay and self._g_reach == reach and self._g_keys == (keys, strip):
             return self._g
-        self._g = (self._geom_hh(lay, keys) if _lb.metric_class() == _lb.HANDHELD
-                   else self._geom_desk(lay, keys))
+        self._g = (self._geom_hh(lay, strip) if _lb.metric_class() == _lb.HANDHELD
+                   else self._geom_desk(lay, keys, strip))
         self._g_lay = lay
         self._g_reach = reach
-        self._g_keys = keys
+        self._g_keys = (keys, strip)
         return self._g
 
-    def _geom_hh(self, lay, keys=True):
+    def _geom_hh(self, lay, strip=True):
         """The handheld home's geometry (docs/history/look_2026-10.md step 17),
         the same tuple with its foot: no tab row (the tabs are the bar's),
         the band from the content's top to the hint strip along its foot
-        (none with no `keys`: touch shows no keycaps, and the cards take its
-        height), and in it the band page's carousel's geometry, the
+        (none with no `strip`: touch shows no keycaps, and the cards take
+        its height but for the open search's line), and in it the band page's carousel's geometry, the
         engine's (moy_uitree.h's uit_carousel_geom): a neighbour's side, the
         pitch, the hero twice the side, its title and its metadata under
         it."""
-        hints = _hint_strip(lay, keys, False)
+        hints = _hint_strip(lay, strip, False)
         band = (lay.cx, lay.cy, lay.cw, hints[1] - lay.cy)
         q = self._cq
         q[0], q[1], q[2], q[3] = band
@@ -130,7 +131,7 @@ class Carousel(Launcher):
         return (None, band, card, pitch, g[9], pitch - card, 0, g[2],
                 (g[3], g[4], g[5], g[6], g[7], hints), None)
 
-    def _geom_desk(self, lay, keys=True):
+    def _geom_desk(self, lay, keys=True, strip=True):
         """The desk home's geometry, the engine's (the carousel look on the
         desk class, moy_ui_api_carousel_desk): the hero at the top left, the
         details pane beside it (or under it in a narrow window), keeping
@@ -143,7 +144,7 @@ class Carousel(Launcher):
         scales, a button's height, the pane's height, the render scale),
         the pane's y, (facts, metadata) shown, the pixels of its buttons'
         rows under their first)."""
-        hints = _hint_strip(lay, keys, True)
+        hints = _hint_strip(lay, strip, True)
         q = self._cq
         q[0], q[1], q[2], q[3] = lay.cx, lay.cy, lay.cw, hints[1] - lay.cy
         d = self._dg

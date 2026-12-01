@@ -191,6 +191,9 @@ void moy_ui_over_put(moy_ui_over_t *o, int k, const int32_t *v) {
         case MOY_UI_OV_NAME:
             o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_NAME : o->flags2 & ~MOY_UI_O2_NAME;
             break;
+        case MOY_UI_OV_NUMBER:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_NUMBER : o->flags2 & ~MOY_UI_O2_NUMBER;
+            break;
         default: break;
     }
 }
@@ -5234,8 +5237,14 @@ int moy_ui_api_typing_drawing(const moy_ui_ctx_t *c) {
     return typing(c, 1);
 }
 
-int moy_ui_api_secret(const moy_ui_ctx_t *c) {
-    return c->secret != 0 && c->secret == c->focus && typing(c, 0);
+int moy_ui_api_typed(const moy_ui_ctx_t *c, int32_t out[2]) {
+    if (c->focus == 0 || !typing(c, 0)) {
+        return 0;
+    }
+    out[0] = (int32_t)c->focus;
+    out[1] = (c->secret == c->focus ? MOY_UI_TYPED_SECRET : 0)
+             | (c->number == c->focus ? MOY_UI_TYPED_NUMBER : 0);
+    return 1;
 }
 
 void moy_ui_api_reveal(moy_ui_ctx_t *c, int on) {

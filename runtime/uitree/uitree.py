@@ -2500,8 +2500,8 @@ def field(label, name, max=32, commit=False, edit="stop", keys="text", **p):
     begins its edit, where every key types and the directions move its
     caret, and Enter (commit) or Esc (give back) ends it. `edit="open"`: its
     page exists for typing, so focus coming onto it begins its edit and Enter
-    commits with the edit going on. `keys="number"`: the on-screen keyboard's layout
-    for it (#58), declared; the keyboard opens on its letters whatever it names. `keys="name"`: it takes a name's characters
+    commits with the edit going on. `keys="number"`: the on-screen keyboard opens
+    on its numbers for it (#58); what it takes is as without it. `keys="name"`: it takes a name's characters
     alone, a-z 0-9 _ -, a capital typed as its small letter and a space as -, _
     and - never first; any other key is refused as it is typed.
     `commit=True` holds the edit as a draft: the state is written when Enter

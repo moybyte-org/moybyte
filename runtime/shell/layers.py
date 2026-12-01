@@ -249,6 +249,11 @@ class _PlayerLayer(Layer):
     def typing(self):
         return self.ws.run.player.face.typing()
 
+    def typing_ctx(self):
+        """The context of the page the run's field types on (the on-screen
+        keyboard's: `AppFace.typing_ctx`)."""
+        return self.ws.run.player.face.typing_ctx()
+
     def cancel(self):
         """Mic in a script's prompt is its Stop; in an app's field, the
         field's edit given back (`AppFace.cancel`)."""

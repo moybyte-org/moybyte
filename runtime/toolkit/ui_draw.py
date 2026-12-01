@@ -2038,22 +2038,40 @@ def run_typing():
     return bool(_C.api_run_typing())
 
 
-def app_secret(ctx):
-    """Whether the field whose edit is open in the frame `ctx` drew last is
-    a secret (`ui.field(secret=True)`): the on-screen keyboard offers Show."""
-    return bool(_C.api_secret(ctx))
+# The keys' bits `app_typed` answers (moy_ui_api.h's MOY_UI_TYPED_*).
+TYPED_SECRET, TYPED_NUMBER = 1, 2
+
+# The context the three verbs below take for a Lua or compiled run's own
+# frame, which it draws through the run face (moy_ui_run.c), not a context
+# of the console's.
+RUN_CTX = "run"
+
+
+def app_typed(ctx):
+    """The field whose edit is open in the frame `ctx` drew last, as (its
+    id, its keys' bits), or None: TYPED_SECRET a secret
+    (`ui.field(secret=True)`, the on-screen keyboard offers Show),
+    TYPED_NUMBER a number's (`keys="number"`, the keyboard opens on its
+    numbers)."""
+    return _C.api_run_typed() if ctx is RUN_CTX else _C.api_typed(ctx)
 
 
 def app_reveal(ctx, on):
     """The focused field's secret on `ctx`'s page drawn as its text (`on`),
     or as `*`s again: the on-screen keyboard's Show."""
-    _C.api_reveal(ctx, bool(on))
+    if ctx is RUN_CTX:
+        _C.api_run_reveal(bool(on))
+    else:
+        _C.api_reveal(ctx, bool(on))
 
 
 def app_show_focus(ctx):
     """`ctx`'s focused stop scrolled into view by its next frame, at once:
     the page under it moved (the on-screen keyboard docked)."""
-    _C.api_show_focus(ctx)
+    if ctx is RUN_CTX:
+        _C.api_run_show_focus()
+    else:
+        _C.api_show_focus(ctx)
 
 
 _HOST_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")

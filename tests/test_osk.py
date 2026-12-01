@@ -7,8 +7,8 @@ once puts it away for the session."""
 import pytest
 
 from runtime import layout_base, ui_draw
-from runtime.console_osk import (ABC, K_BACK, K_CHAR, K_ENTER, K_HIDE, K_PAGE, K_SHIFT,
-                                 K_SHOW, NUM)
+from runtime.console_osk import (ABC, K_BACK, K_CARET, K_CHAR, K_ENTER, K_HIDE, K_PAGE,
+                                 K_SHIFT, K_SHOW, NUM, SYM)
 from ws_helpers import build_desktop_ws, build_ws, make_drv
 
 DT = 1 / 30
@@ -126,8 +126,10 @@ class _Pad:
     def pressed(self, name):
         return name in self.names
 
+    n = 1
+
     def steps(self, name):
-        return int(name in self.names)
+        return self.n if name in self.names else 0
 
     def spend_edges(self):
         self.spent = True
@@ -197,7 +199,7 @@ def test_a_keyboard_in_hand_types_the_password_in_the_clear(tmp_path):
     sl.wifi_pick = "Cafe"
     _frames(ws, drv, 4)
     assert not ws.osk.shown
-    assert not ui_draw.app_secret(sl.typing_ctx())
+    assert not (ui_draw.app_typed(sl.typing_ctx())[1] & ui_draw.TYPED_SECRET)
 
 
 def test_the_desk_moves_the_focused_window_above_it_and_back(tmp_path):
@@ -209,3 +211,177 @@ def test_the_desk_moves_the_focused_window_above_it_and_back(tmp_path):
     assert win.y + win.h <= osk.rect[1]
     _tap(ws, drv, K_HIDE)
     assert (win.x, win.y, win.w, win.h) == before
+
+
+def _wifi_dialog(tmp_path, inputs):
+    """Settings' Wi-Fi password dialog for "Cafe" on a 320x240 console of
+    `inputs`: (ws, drv, its card)."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.use_inputs(list(inputs))
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    sl.wifi_pick = "Cafe"
+    _frames(ws, drv, 6)
+    return ws, drv, sl._sub.box("Password for Cafe")
+
+
+def test_the_password_dialog_stands_whole_above_it(tmp_path):
+    """On a 320x240 handheld with a pad (its keyboard the tallest, the
+    pad's strip under its keys) the dialog stands above the keyboard as tall
+    as it stands with a keyboard in hand: its field is not cut."""
+    ws, _drv, card = _wifi_dialog(tmp_path / "osk", PAD)
+    assert ws.osk.shown and ws.sys_canvas.h == 240
+    assert card[1] + card[3] <= ws.osk.rect[1]
+    _ws2, _drv2, whole = _wifi_dialog(tmp_path / "kbd", (("local", "keys"),))
+    assert card[3] == whole[3], "the dialog's body is cut to fit"
+
+
+@pytest.mark.parametrize("inputs,kind", [(TOUCH, "touch"), (PAD, "pad")])
+def test_the_home_lays_out_above_its_search_line(tmp_path, inputs, kind):
+    """While the home's search is open, under touch too (which shows no
+    hint strip), its line is the strip along the home's foot and the
+    selected card's title and details lie above it, all above the keys."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.use_inputs(list(inputs))
+    ui_draw.input_kind(kind)
+    _frames(ws, drv)
+    ws.home.open_search()
+    _frames(ws, drv, 4)
+    assert ws.osk.shown
+    title_y, title_h, _ts, meta_y, meta_h, line = ws.launcher.foot()
+    assert line[3] > 0 and ws.launcher_layer._search_line() == line
+    assert meta_y + meta_h <= line[1] and title_y + title_h <= meta_y
+    assert line[1] + line[3] <= ws.osk.rect[1]
+    ws.home.close_search(clear=True)
+    _frames(ws, drv, 3)
+    if kind == "touch":
+        assert ws.launcher.foot()[5][3] == 0, "touch shows no strip with search closed"
+
+
+def _held(ws, drv, i, frames):
+    """A finger on key `i` held for `frames` frames, then lifted: the
+    console's name after each frame, the lift's last."""
+    x, y, w, h = ws.osk.keys[i][:4]
+    names = []
+    drv.touch(x + w // 2, y + h // 2)
+    for _ in range(frames):
+        drv.frame(DT)
+        names.append(_name(ws))
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    names.append(_name(ws))
+    _frames(ws, drv, 20)
+    names.append(_name(ws))
+    return names
+
+
+def _name(ws):
+    """The text Settings' Name field's edit holds now."""
+    return ws.settings_layer.rows.draft("name")
+
+
+def test_holding_backspace_repeats_at_the_held_key_timing(tmp_path):
+    """Backspace deletes as it goes down and, held, again at the console's
+    held-key repeat (the delay, then the rate: `ws.input.repeat`), until it
+    comes up; a pad's B held repeats the same way."""
+    ws, drv = _name_field(tmp_path)
+    for c in "abcdefghijkl":
+        _tap(ws, drv, K_CHAR, c)
+    assert _name(ws) == "abcdefghijkl"
+    delay, rate = ws.input.repeat
+    frame_ms = DT * 1000
+    held = int((delay + 6 * rate) // frame_ms) + 1
+    lens = [len(n) for n in _held(ws, drv, _key(ws, K_BACK), held)]
+    assert lens[1] == 11, ("it deletes as it goes down", repr(lens))
+    assert lens[int(delay // frame_ms)] == 11, ("nothing more before the delay", repr(lens))
+    assert 12 - lens[-2] in (7, 8), ("then six at the rate", repr(lens))
+    assert lens[-1] == lens[-2], "it repeats no more once lifted"
+    # a pad's B held: the same repeat
+    ui_draw.input_kind("pad")
+    i = _Pad("b")
+    i.n = 3                             # a frame carrying a press and two repeats
+    assert ws.osk.handle_keys(i) and i.spent
+    _frames(ws, drv, 8)
+    assert len(_name(ws)) == lens[-1] - 3
+
+
+TWO_FIELDS = """
+s = ui.state(code="", name="")
+ui.app("Two Fields", icon="calc")
+
+
+def build():
+    with ui.page("Join"):
+        ui.field("Code", "code", max=8, edit="open", keys="number")
+        ui.field("Name", "name", max=12, edit="open")
+"""
+
+
+TWO_FIELDS_LUA = """
+ui.app("Two Fields", { icon = "calc" })
+S = ui.state { code = "", name = "" }
+ui.page("join", function()
+  ui.field("code", { label = "Code", max = 8, edit = "open", keys = "number" })
+  ui.field("name", { label = "Name", max = 12, edit = "open" })
+end, { title = "Join" })
+"""
+
+
+@pytest.mark.parametrize("runtime", ["python", "lua"])
+def test_a_number_field_opens_it_on_123_and_the_next_field_on_its_letters(tmp_path, runtime):
+    """`ui.field(keys="number")` opens the keyboard on its numbers; focus
+    moving straight on to another field opens it as that field's keys say,
+    whatever page the last one was left on. A Lua app's fields are read
+    through the run face, a Python app's through its context."""
+    from test_app_field_typing import _focus, _open, _value
+    ws, drv = _open(tmp_path, "Two Fields", TWO_FIELDS if runtime == "python" else TWO_FIELDS_LUA,
+                    runtime)
+    ws.use_inputs(list(TOUCH))
+    ui_draw.input_kind("touch")
+    _frames(ws, drv, 3)
+    osk = ws.osk
+    assert _focus(ws) == "code" and osk.shown and osk.page == NUM
+    _tap(ws, drv, K_CHAR, "4")
+    assert _value(ws, "code") == "4"
+    _tap(ws, drv, K_PAGE, "#+=")
+    assert osk.page == SYM
+    drv.type_char(9)                        # Tab: on to the next field
+    _frames(ws, drv, 3)
+    assert _focus(ws) == "name" and osk.shown and osk.page == ABC
+    _tap(ws, drv, K_PAGE, "123")
+    drv.type_char(9)
+    _frames(ws, drv, 3)
+    assert _focus(ws) == "code" and osk.page == NUM
+    _tap(ws, drv, K_PAGE, "ABC")
+    assert osk.page == ABC
+    _frames(ws, drv, 3)
+    assert osk.page == ABC, "the same field keeps the page it was turned to"
+
+
+def test_the_desk_s_caret_strip_moves_the_caret(tmp_path):
+    """On the desk a strip over the keys holds the caret keys: left and
+    right move a field's caret a character, up and down to its start and
+    end. A handheld has none."""
+    ws, drv = _name_field(tmp_path, desk=True)
+    osk = ws.osk
+    assert osk.top == 1
+    assert [k[5] for k in osk.keys if k[4] == K_CARET] == ["left", "up", "down", "right"]
+    strip = [k for k in osk.keys if k[6] == 0]
+    assert all(k[4] == K_CARET for k in strip)
+    assert max(k[1] + k[3] for k in strip) < min(k[1] for k in osk.keys if k[6] == 1)
+    for c in "abc":
+        _tap(ws, drv, K_CHAR, c)
+    _tap(ws, drv, K_CARET, "left")
+    _tap(ws, drv, K_CHAR, "x")
+    assert _name(ws) == "abxc"
+    _tap(ws, drv, K_CARET, "up")
+    _tap(ws, drv, K_CHAR, "y")
+    _tap(ws, drv, K_CARET, "down")
+    _tap(ws, drv, K_CHAR, "z")
+    _tap(ws, drv, K_CARET, "right")
+    assert _name(ws) == "yabxcz"
+    hand, _drv = _name_field(tmp_path / "hand")
+    assert hand.osk.top == 0 and not any(k[4] == K_CARET for k in hand.osk.keys)

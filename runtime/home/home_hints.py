@@ -142,16 +142,14 @@ class HomeHints:
         tab's verbs on the selected card from the left and the tab keys at
         the right (`_hint_rows`) -- on the wallpaper's ink; while search is
         open its field in the verbs' place, which takes the keys while a
-        query is typed. Under touch, which has no strip, the page draws the
-        search alone on its line (`_search_line`)."""
+        query is typed. Under touch, which shows no keycaps, the strip is
+        there while search is open, its field alone (`_search_line`)."""
         th = self.ws.theme_colors
         wall = self._wall()
         if wall is not None:
             th = self._wall_theme(th, wall[0])
         rect = self.grid.foot()[5]
-        if rect[3] <= 0:
-            rect = self._search_line()
-        if rect is not None and rect[2] > 0 and rect[3] > 0:
+        if rect[2] > 0 and rect[3] > 0:
             pg = self._strip_page()
             # the verbs' target as the frame round the strip left it (a band
             # frame's band host), given back after the strip's page
@@ -258,9 +256,7 @@ class HomeHints:
         it to its release. False where the strip does not have it."""
         if click:
             r = self.grid.foot()[5]
-            if r[3] <= 0:
-                r = self._search_line()
-            self._sptr = self._spage is not None and r is not None and r[3] > 0 and _in(px, py, r)
+            self._sptr = self._spage is not None and r[3] > 0 and _in(px, py, r)
         if not self._sptr:
             return False
         self._shost.point(px, py, click, down)
