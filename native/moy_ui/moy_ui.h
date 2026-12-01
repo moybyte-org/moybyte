@@ -1305,15 +1305,18 @@ int moy_ui_hint_input(void);
 // sprite tab's operations: flip, rotate, shift, clear, copy and more (its
 // more menu), the home's search, move (the four directions: a cursor, a pan),
 // scroll (up and down), options (a card's verbs, a gamepad's X), and a
-// game's A and B buttons (game_a, game_b: the keys a running cart reads as
-// them, native/moy_input/moy_hid.c and moy_kbd.c).
+// game's buttons, A, B and the four directions (game_a, game_b, game_left,
+// game_right, game_up, game_down: the keys a running cart reads as them,
+// native/moy_input/moy_hid.c and moy_kbd.c; tests/test_tdeck_keymap.py
+// holds them to those keymaps).
 // Answers the action `k` names, else -1: a key spelled out (`enter`, `Esc`)
 // names none and draws as written.
 enum { MOY_UI_ACT_CONFIRM = 0, MOY_UI_ACT_BACK, MOY_UI_ACT_CHANGE, MOY_UI_ACT_TABS,
        MOY_UI_ACT_MENU, MOY_UI_ACT_CANCEL, MOY_UI_ACT_FLIP, MOY_UI_ACT_ROTATE,
        MOY_UI_ACT_SHIFT, MOY_UI_ACT_CLEAR, MOY_UI_ACT_COPY, MOY_UI_ACT_MORE,
        MOY_UI_ACT_SEARCH, MOY_UI_ACT_MOVE, MOY_UI_ACT_SCROLL, MOY_UI_ACT_OPTIONS,
-       MOY_UI_ACT_GAME_A, MOY_UI_ACT_GAME_B, MOY_UI_ACTS };
+       MOY_UI_ACT_GAME_A, MOY_UI_ACT_GAME_B, MOY_UI_ACT_GAME_LEFT, MOY_UI_ACT_GAME_RIGHT,
+       MOY_UI_ACT_GAME_UP, MOY_UI_ACT_GAME_DOWN, MOY_UI_ACTS };
 int moy_ui_hint_action(moy_ui_span_t k);
 // The keys input `input` does action `act` with (the hints' key spelling), or
 // "" where it has none.

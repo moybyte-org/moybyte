@@ -727,6 +727,13 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         return lib.moy_ui_hint_input()
 
     m.hint_input = hint_input
+
+    def hint_keys(input_, action):
+        t, _keep = _span0(action)
+        act = lib.moy_ui_hint_action(t)
+        return lib.moy_ui_hint_keys(int(input_), act).decode()
+
+    m.hint_keys = hint_keys
     m.print_font = print_font
     m.cart_text = cart_text
     m.font_free = font_free
