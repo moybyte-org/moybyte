@@ -20,6 +20,7 @@ running game as the tab's is."""
 import editor_sound as Sound
 import clip_record
 import blocks as B
+import block_pictures as _pictures
 import view_host as _V
 
 
@@ -360,7 +361,7 @@ class PartHost(PageHost):
         fold = self._cats_fold(self._rect[2] if self._rect is not None else 0)
         u = d._unit()
         w = self._item_w or ((self._rect[2] if self._rect is not None else 0) - 16 * u)
-        lines = max([len(n) for n in self._names_in(w - 26 * u)] or [1])
+        lines = max([len(n) for n in self._names_in(w - self._item_inset() - 8 * u)] or [1])
         ih = rh if lines < 2 else max(rh, lines * self._line_h() + 8 * u)
         return (True, cat, 6 * rh + 12 * u, fold, ih, 0 if note else len(items), note)
 
@@ -601,7 +602,8 @@ class PartHost(PageHost):
     # -- the palette
 
     def draw_item(self, cv, x, y, w, h, k):
-        """A block of the palette's category: its category's bar, its label."""
+        """A block of the palette's category: its category's bar, its
+        picture in its colour, its label."""
         if not k.isdigit() or int(k) >= len(self._items):
             return
         th = self.ws.theme_colors
@@ -609,14 +611,25 @@ class PartHost(PageHost):
         cat = self.desk.part_state.get("block cat", "actors")
         ink = self.ws.look.content_colors().get("block_" + cat, th["border"])
         cv.rect(x + 8 * u, y + 4 * u, 3 * u, h - 8 * u, ink)
+        item = self._items[int(k)][0]
+        pic = self.ws.block_ui.block_layout.pic
+        _pictures.draw(cv, "call" if item.startswith(_CALL) else item, x + 15 * u,
+                       y + (h - _pictures.SIZE * pic) // 2, ink, pic)
         if w != self._item_w:
             self._item_w = w                # the next sync's rows take its lines
             self.ws.mark_dirty()
-        lines = self._names_in(w - 26 * u)[int(k)]
+        tx = self._item_inset()
+        lines = self._names_in(w - tx - 8 * u)[int(k)]
         lh = self._line_h()
         ly = y + (h - len(lines) * lh) // 2
         for i in range(len(lines)):
-            _V.label(cv, (x + 18 * u, ly + i * lh, w - 26 * u, lh), lines[i], th["ink"])
+            _V.label(cv, (x + tx, ly + i * lh, w - tx - 8 * u, lh), lines[i], th["ink"])
+
+    def _item_inset(self):
+        """A palette item's label's x off its row's left: past the bar and
+        the block's picture, at the Blocks outline's scale."""
+        u = self.desk._unit()
+        return 20 * u + _pictures.SIZE * self.ws.block_ui.block_layout.pic
 
     def draw_cats(self, cv, x, y, w, h):
         """The eleven categories in two columns, each by its colour, the
