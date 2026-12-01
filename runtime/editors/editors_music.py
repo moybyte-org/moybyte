@@ -1119,6 +1119,13 @@ class MusicEditor(OpHistoryMixin):
         self._end()
         return True
 
+    def change(self, sfx, tracks, fn):
+        """`fn()` changes the sounds `sfx` and the songs `tracks` (by index)
+        and may append sounds: one undo step (Editor Junior's Music page)."""
+        self._push_undo(sfx, tracks, own=False)
+        fn()
+        self._commit_op()
+
     def recut_clip(self, pcm):
         """Record over the current clip: its sound keeps its place in the
         bank, so sfx(n) and every song row still play it, and takes a clip

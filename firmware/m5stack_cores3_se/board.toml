@@ -219,6 +219,19 @@ kind = "tier"
 why  = """
 Editor Junior's Map page, imported only by `junior.py` (see above)."""
 
+[[modules.shared.deny]]
+file = "junior_paint.py"
+kind = "tier"
+why  = """
+Editor Junior's Paint page, imported only by `junior.py` (see above)."""
+
+[[modules.shared.deny]]
+file = "junior_music.py"
+kind = "tier"
+why  = """
+Editor Junior's Music page and Sounds picker, imported only by `junior.py`
+(see above)."""
+
 [[modules.shared.lazy]]
 module = "junior_rules"
 why = """

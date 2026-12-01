@@ -390,11 +390,14 @@ def test_a_grey_tile_opens_the_full_editor_there_and_the_band_leads_back(junior)
     assert app.back_to_junior() and app.junior
 
 
-def test_rail_tabs_without_a_junior_page_open_the_full_editors_tab(junior):
+def test_every_rail_tab_opens_a_junior_page(junior):
     ws, drv = junior
-    _tap(ws, drv, lambda t: t == ("tab", "paint"))
-    assert not ws.editor_app.junior and ws.editor_app.tab == "paint"
-    assert ws.editor_app.back_to_junior() and ws.editor_app.junior
+    j = _j(ws)
+    for tab, kind in (("paint", "ptool"), ("map", "stamp"), ("music", "chord"),
+                      ("rules", "page")):
+        _tap(ws, drv, lambda t: t == ("tab", tab))
+        assert ws.editor_app.junior and j.tab == tab
+        assert any(t[0] == kind for _r, t in j._targets)
 
 
 def test_play_runs_the_game_full_screen_in_a_window_of_its_own(junior):
@@ -596,3 +599,336 @@ def test_the_flag_on_the_level_before_a_new_one_goes_on_to_it(jmap):
     ws.ns["next_level"]()
     assert ws.ns["won"] == 0 and ws.ns["level"] == 3
     assert _actors(ws, "moy") == [(488, 96)]
+
+
+def test_keys_stamp_on_the_page_at_their_cell(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    _tap(ws, drv, lambda t: t == ("stamp", "coin"))
+    drv.press("down")                               # the first press shows the ring
+    _frames(ws, drv, 2)
+    rows = [[t for _r, t in row] for row in j._rows]
+    assert rows[1][0][0] == "level" and rows[2] == [("grid",)] and rows[3][0][0] == "stamp"
+    j.focus = (2, 0)
+    _frames(ws, drv, 1)
+    cx, cy = m.cursor_cell()
+    for name in ("right", "right", "up"):
+        drv.press(name)
+        _frames(ws, drv, 2)
+    assert m.cursor == (cx + 2, cy - 1) and j.focus == (2, 0)
+    x, y, w, h = m.cursor_rect()
+    assert w == h == m._geo[4]
+    _shot(ws, "map-keys")
+    drv.press("a")
+    _frames(ws, drv, 2)
+    assert ("coin", ((cx + 2) * 8, (cy - 1) * 8)) in [
+        (a["tag"], (a["x"], a["y"])) for a in _scene_file(ws, 1)]
+    for _ in range(cy - 1):                         # up to the level's top row
+        drv.press("up")
+        _frames(ws, drv, 2)
+    assert m.cursor[1] == 0 and j.focus[0] == 2
+    drv.press("up")                                 # and past it: the level pages
+    _frames(ws, drv, 2)
+    assert j.focus[0] == 1
+
+
+def test_words_go_under_the_stamps_and_moy_hints_the_stamp(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    stamp = [r for r, t in j._targets if t == ("stamp", "ground")][0]
+    ws.editor_app.open_zone_tab("words")
+    _frames(ws, drv, 2)
+    worded = [r for r, t in j._targets if t == ("stamp", "ground")][0]
+    assert worded[1] < stamp[1]                     # the tray grew for the words
+    _shot(ws, "map-words")
+
+
+# -- the Paint page ------------------------------------------------------------------
+
+@pytest.fixture
+def jpaint(junior):
+    ws, drv = junior
+    _tap(ws, drv, lambda t: t == ("tab", "paint"))
+    return ws, drv
+
+
+def _pixel(ws, lx, ly):
+    """The glass point at the middle of the painted sprite's pixel (lx, ly)."""
+    x, y, cell = _j(ws).paintview()._geo
+    ox, oy = ws.editor_desk._origin()
+    return ox + x + lx * cell + cell // 2, oy + y + ly * cell + cell // 2
+
+
+def _sprite_px(ws, n, lx, ly):
+    sh = ws.run.project.sheet
+    ox, oy = sh.tile_origin(n)
+    return sh.pget(ox + lx, oy + ly)
+
+
+def test_the_paint_page_shows_its_tools_the_sprite_the_swatches_and_the_things(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    from runtime import junior_paint as P
+    kinds = [t for _r, t in j._targets]
+    assert [t[1] for t in kinds if t[0] == "ptool"] == ["pen", "fill", "erase"]
+    assert ("mirror",) in kinds and ("grid",) in kinds
+    assert [t[1] for t in kinds if t[0] == "swatch"] == list(P.SWATCHES)
+    assert [t[1] for t in kinds if t[0] == "thing"] == [k for k, _k, _w in P.THINGS]
+    assert [r for r, t in j._targets if t == ("ptool", "pen")][0][2] == 80 * j.u
+    assert j.paintview()._geo[2] == 36 * j.u
+    _shot(ws, "paint")
+
+
+def test_a_stroke_paints_the_things_sprite_saved_and_the_level_restarted(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    pv = j.paintview()
+    n = pv.sprite("moy")
+    _tap(ws, drv, lambda t: t == ("swatch", 8))
+    before = open(ws.cart["path"] + "/sprites.moygfx").read()
+    drv.touch(*_pixel(ws, 0, 0))
+    drv.frame(DT)
+    drv.touch_drag(*_pixel(ws, 2, 0))
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert [_sprite_px(ws, n, x, 0) for x in range(3)] == [8, 8, 8]
+    assert j._done == [("paint", "moy")] and j.restarted
+    assert open(ws.cart["path"] + "/sprites.moygfx").read() != before
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "paint" and pv.flash[0] == "moy" and _sprite_px(ws, n, 1, 0) != 8
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert _sprite_px(ws, n, 1, 0) == 8
+
+
+def test_the_mirror_bucket_and_eraser_and_a_thing_picks_the_sprite(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    pv = j.paintview()
+    _tap(ws, drv, lambda t: t == ("thing", "coin"))
+    n = pv.sprite("coin")
+    assert n == pv.sprite() and n != pv.sprite("moy")
+    _tap(ws, drv, lambda t: t == ("mirror",))
+    _tap(ws, drv, lambda t: t == ("swatch", 12))
+    drv.touch(*_pixel(ws, 1, 7))
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert _sprite_px(ws, n, 1, 7) == 12 and _sprite_px(ws, n, 6, 7) == 12
+    _shot(ws, "paint-mirror")
+    _tap(ws, drv, lambda t: t == ("ptool", "erase"))
+    drv.touch(*_pixel(ws, 1, 7))
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert _sprite_px(ws, n, 1, 7) == 0 and _sprite_px(ws, n, 6, 7) == 0
+    _tap(ws, drv, lambda t: t == ("ptool", "fill"))
+    _tap(ws, drv, lambda t: t == ("swatch", 10))
+    drv.touch(*_pixel(ws, 1, 7))
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert _sprite_px(ws, n, 1, 7) == 10
+    assert len(j._done) == 3
+
+
+def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    x, y, w, h = _rect(ws, lambda t: t == ("mirror",))
+    drv.touch(x + w // 2, y + h // 2)
+    drv.frame(DT)
+    j._press = (j._press[0], j._press[1], j._press[2] - 1000)
+    drv.frame(DT)
+    assert j.held[1] == "mirror: off"
+    drv.touch_up()
+    drv.frame(DT)
+    assert not j.paintview().editor().mirror
+
+
+# -- the Music page --------------------------------------------------------------------
+
+def _bank():
+    from runtime.audio import AudioBank
+    return AudioBank.from_dict(json.loads((CART / "sounds.json").read_text()))
+
+
+def test_moys_jumps_song_reads_back_unchanged():
+    from runtime import junior_music as M
+    bank = _bank()
+    want = bank.to_dict()
+    song = M.read_song(bank, 0)
+    assert song == dict(chords=[0, 0, 2, 2, 3, 3, 1, 1], drums=[1, 2] * 4, wave=0, vol=3,
+                        on=True, ids=(4, 5))
+    M.write_song(bank, 0, song)
+    assert bank.to_dict() == want
+    assert M.read_song(bank, 0) == song
+
+
+def test_a_new_song_is_two_sounds_and_a_four_lane_row():
+    from runtime import junior_music as M
+    from runtime.audio import AudioBank, MusicTrack
+    bank = AudioBank([], [MusicTrack([-1], 4)])
+    song = M.new_song()
+    M.write_song(bank, 0, song)
+    assert bank.music[0].pattern == [[0, 1, -1, -1]] and song["ids"] == (0, 1)
+    assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
+    assert bank.sfx[0].steps[:4] == [[36, 0, 3, 6], [48, 0, 3, 6], [52, 0, 3, 6], [55, 0, 3, 6]]
+
+
+@pytest.fixture
+def jmusic(junior):
+    ws, drv = junior
+    _tap(ws, drv, lambda t: t == ("tab", "music"))
+    return ws, drv
+
+
+def _sounds(ws):
+    return json.loads(open(ws.cart["path"] + "/sounds.json").read())
+
+
+def test_the_music_page_shows_moys_jumps_song_and_its_rule(jmusic):
+    ws, drv = jmusic
+    j = _j(ws)
+    kinds = [t for _r, t in j._targets]
+    assert [t[1] for t in kinds if t[0] == "chord"] == [0, 1, 2, 3]
+    assert [t[1] for t in kinds if t[0] == "beat"] == list(range(8))
+    assert [t[1] for t in kinds if t[0] == "inst"] == [0, 1, 2]
+    assert ("hear",) in kinds and ("drums",) in kinds and ("mrule",) not in kinds
+    _shot(ws, "music")
+    ws.ns["music"]                                   # the cart still plays music(0)
+
+
+def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
+    ws, drv = jmusic
+    j = _j(ws)
+    mv = j.musicview()
+    _tap(ws, drv, lambda t: t == ("chord", 1))
+    assert mv.chord == 1 and mv._aud_until
+    _tap(ws, drv, lambda t: t == ("beat", 0))
+    assert mv.song()["chords"][:2] == [1, 0] and j._done == [("music",)] and j.restarted
+    saved = _sounds(ws)["sfx"][4]["steps"]
+    assert [s[0] for s in saved[:4]] == [29, 41, 45, 48]
+    _tap(ws, drv, lambda t: t == ("beat", 0))           # the same chord again: a rest
+    assert mv.song()["chords"][0] == -1
+    _tap(ws, drv, lambda t: t == ("inst", 0))
+    _tap(ws, drv, lambda t: t == ("drum", 1))
+    song = mv.song()
+    assert song["wave"] == 5 and song["drums"][:2] == [1, 0]
+    _tap(ws, drv, lambda t: t == ("drums",))
+    assert ws.run.audio.bank.music[0].pattern == [[4, -1]] and not mv.song()["on"]
+    _tap(ws, drv, lambda t: t == ("drums",))
+    assert ws.run.audio.bank.music[0].pattern == [[4, 5]]
+    for _ in range(6):
+        _tap(ws, drv, lambda t: t == ("undo", False))
+    assert ws.run.audio.bank.to_dict() == _bank().to_dict()
+    assert _sounds(ws) == _bank().to_dict()
+
+
+def test_hear_plays_the_song_and_its_playhead_moves(jmusic):
+    ws, drv = jmusic
+    j = _j(ws)
+    mv = j.musicview()
+    _tap(ws, drv, lambda t: t == ("hear",))
+    assert mv.heard and mv.beat() == 0
+    mv.heard -= 1600                                    # 1.6 s in: beat 3 at 8 steps a second
+    assert mv.beat() == 3
+    _frames(ws, drv, 1)
+    _tap(ws, drv, lambda t: t == ("hear",))
+    assert not mv.heard and mv.beat() == -1
+
+
+def test_without_its_rule_the_page_offers_level_starts_music_on(jmusic):
+    ws, drv = jmusic
+    j = _j(ws)
+    prog = ws.block_ui.blocks_ed.program
+    i = [k for k, s in enumerate(R.strips(prog, R.LEVEL)) if s.when == "start"][0]
+    j.edit(R.remove_rule, R.LEVEL, i)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("mrule",))
+    prog = ws.block_ui.blocks_ed.program
+    assert any(s.when == "start" and "music" in [R.action_of(prog, b) for b in s.acts]
+               for s in R.strips(prog, R.LEVEL))
+
+
+# -- the Sounds picker ----------------------------------------------------------------
+
+@pytest.fixture
+def jsounds(junior):
+    ws, drv = junior
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("page", "coin"))
+    _tap(ws, drv, lambda t: t == ("tile", 0, 1))
+    assert j.pick["kind"] == "snd" and j.pick["cur"] == 0
+    return ws, drv
+
+
+def test_a_sound_tile_opens_the_ready_sounds_its_own_lit(jsounds):
+    ws, drv = jsounds
+    j = _j(ws)
+    from runtime import junior_music as M
+    assert [t[1] for _r, t in j._targets if t[0] == "ready"] == list(range(len(M.READY)))
+    assert ("bin",) in [t for _r, t in j._targets]
+    _shot(ws, "sounds")
+
+
+def test_a_ready_sound_is_copied_into_the_bank_and_taken_by_the_tile(jsounds):
+    ws, drv = jsounds
+    j = _j(ws)
+    n = len(ws.run.audio.bank.sfx)
+    _tap(ws, drv, lambda t: t == ("ready", 2))
+    bank = ws.run.audio.bank                        # each start reads the bank afresh
+    assert len(bank.sfx) == n + 1 and bank.sfx[n].name == "power"
+    prog = ws.block_ui.blocks_ed.program
+    assert R.number_of(R.strips(prog, "coin")[0].acts[1]) == n and j.pick is None
+    assert len(_sounds(ws)["sfx"]) == n + 1
+    _tap(ws, drv, lambda t: t == ("tile", 0, 1))
+    _tap(ws, drv, lambda t: t == ("ready", 0))          # jump: already the bank's sound 1
+    assert len(ws.run.audio.bank.sfx) == n + 1
+    assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "coin")[0].acts[1]) == 1
+    for _ in range(3):
+        _tap(ws, drv, lambda t: t == ("undo", False))
+    assert len(ws.run.audio.bank.sfx) == n
+    assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "coin")[0].acts[1]) == 0
+
+
+def test_record_is_grey_without_a_microphone(jsounds):
+    ws, drv = jsounds
+    j = _j(ws)
+    assert ("rec",) not in [t for _r, t in j._targets]
+    _shot(ws, "sounds-nomic")
+
+
+def test_a_recording_becomes_a_sound_the_tile_plays(junior):
+    from runtime.host import mic_sim
+    mic_sim.install(44100)
+    try:
+        ws, drv = junior
+        j = _j(ws)
+        _tap(ws, drv, lambda t: t == ("page", "coin"))
+        _tap(ws, drv, lambda t: t == ("tile", 0, 1))
+        _tap(ws, drv, lambda t: t == ("rec",))
+        mv = j.musicview()
+        assert mv.recorder is not None and j.pick["kind"] == "snd"
+        _tap(ws, drv, lambda t: t == ("rgo",))
+        assert mv.recorder.on, mv.rec_error
+        for _ in range(8):
+            mic_sim.tone(440, 1470, 12000)
+            _frames(ws, drv, 1)
+        assert mv.recorder.levels
+        _shot(ws, "record")
+        _tap(ws, drv, lambda t: t == ("rgo",))
+        assert mv.rec_take
+        n = len(ws.run.audio.bank.sfx)
+        _tap(ws, drv, lambda t: t == ("rkeep",))
+        bank = ws.run.audio.bank
+        assert len(bank.sfx) == n + 1 and bank.sfx[n].clip and mv.recorder is None
+        prog = ws.block_ui.blocks_ed.program
+        assert R.number_of(R.strips(prog, "coin")[0].acts[1]) == n
+        _tap(ws, drv, lambda t: t == ("tile", 0, 1))
+        assert ("clip", n) in [t for _r, t in j._targets]
+        _shot(ws, "sounds-recorded")
+    finally:
+        mic_sim.remove()

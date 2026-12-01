@@ -1951,14 +1951,17 @@ _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
 
 JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_keys",
                    "junior_words", "junior_peek", "junior_map", "junior_map_undo",
+                   "junior_map_keys", "junior_paint", "junior_music", "junior_sounds",
                    "junior_grown")
 
 
 def _junior_plan(ws):
     """Editor Junior over Moy's Jump, its game held on one frame (a running
     cart never settles): the Rules page, a strip's picker, the number picker,
-    the focus ring after a key, Words on the level's page, Peek code, and the
-    full Editor's band once a block Junior has no tile for is in the cart."""
+    the focus ring after a key, Words on the level's page, Peek code, the
+    Map with the keys' cell, the Paint and Music pages, a sound tile's
+    picker, and the full Editor's band once a block Junior has no tile for
+    is in the cart."""
     from runtime import host_app
     from runtime import junior_rules as R
     drv = host_app.ConsoleDriver(ws)
@@ -2028,7 +2031,33 @@ def _junior_plan(ws):
         f = m.flash
         m.flash = (f[0], f[1], f[2], _ticks_ms() + 3600 * 1000)   # lit while it is drawn
 
+    def map_keys():
+        jr = j()
+        jr.mapview().flash = None
+        jr.keys = True
+        jr.focus = (2, 0)
+        held()
+
+    def paint():
+        jr = j()
+        jr.keys = False
+        jr.tab = "paint"
+        held()
+
+    def music():
+        j().tab = "music"
+        held()
+
+    def sounds():
+        jr = j()
+        jr.tab = "rules"
+        jr.page = "coin"
+        jr.tap(("tile", 0, 1))
+        assert jr.pick["kind"] == "snd"
+        held()
+
     def grown():
+        j().pick = None
         ws.editor_app.grow_junior()
         be = ws.block_ui.blocks_ed
         be._record()
@@ -2038,7 +2067,9 @@ def _junior_plan(ws):
 
     return [("junior_rules", rules), ("junior_picker", picker), ("junior_number", number),
             ("junior_keys", keys), ("junior_words", words), ("junior_peek", peek),
-            ("junior_map", map_page), ("junior_map_undo", map_undo), ("junior_grown", grown)]
+            ("junior_map", map_page), ("junior_map_undo", map_undo), ("junior_map_keys", map_keys),
+            ("junior_paint", paint), ("junior_music", music), ("junior_sounds", sounds),
+            ("junior_grown", grown)]
 
 
 def _desk_popover_plan(ws):

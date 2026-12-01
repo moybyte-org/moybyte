@@ -1,8 +1,8 @@
 # Editor mockups (2026-12-01)
 
-Two designs for the Editor. Junior's frame, its Rules tab and its Map tab
-are built (`runtime/editors/junior.py`, "How Junior is built" below); its
-Paint and Music pages and the full Music editor are designs:
+Two designs for the Editor, both built: Junior is `runtime/editors/junior.py`
+and its pages ("How Junior is built" below), the full Music editor
+`runtime/editors/music_view.py` and `runtime/editors/note_grid.py`:
 - **The full Music editor**: the Editor's Music tab for authors, with the
   engine's four channels, an effect column and loop editing (#47; tracker
   #13).
@@ -396,12 +396,27 @@ Junior's song leaves the game two channels.
 - **Map** edits through the full Editor's cores: a terrain stamp or the
   eraser on a tile is a `MapEditor` stroke, an actor stamp a `SceneEditor`
   placement on the level's scene (Moy's stamp moves the level's one start).
-  The page is a 24 px grid a drag pans. Junior's Undo walks the Rules' and
-  the Map's steps in the order they were made and lands on the tab and the
-  level of each. A new level is no undo step: it can widen the map, which
+  The page is a 24 px grid a drag pans; under the keys a ring is the cell
+  ↵ stamps on, which the arrows move (past the level's top or foot the
+  focus goes on). A new level is no undo step: it can widen the map, which
   moves every cell an earlier step names, so the map's steps go.
-- **Paint and Music** on the rail open the full Editor's tab, with the
-  band that leads back, until they have pages of their own.
+- **Paint** (`runtime/editors/junior_paint.py`) paints through a
+  `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
+  one of its steps. The things' tray picks the sprite (an actor's is the
+  one its actors wear).
+- **Music** (`runtime/editors/junior_music.py`) reads and writes the song
+  of "How Junior's music maps onto the engine" through a `MusicEditor` of
+  its own over the live bank, each change one of its steps (`change`). The
+  track is the one the level's "level starts → music on" rule plays; where
+  that rule is gone, the page's rule strip offers it back. A track of
+  another form is the full editor's: the page says so and leads there.
+- **Sounds.** A sound tile opens the Sounds picker. A ready sound already
+  in the bank step for step is taken as it is, else appended (a Music
+  step); a kept recording is `MusicEditor.add_clip`'s clip.
+- **Undo** walks the Rules', the Map's, the Paint's and the Music's steps
+  in the order they were made and lands on the tab (and the level, the
+  thing) of each. Each page keeps its own editor core, so the full
+  Editor's commits, which clear their tab's history, never cut Junior's.
 - **A number tile** opens the number picker, whose bin removes the tile;
   any other tile opens the picker of what may replace it, with the bin. A
   speed or a jump picks from 1 to 10: the starter's procs name the range
@@ -409,8 +424,8 @@ Junior's song leaves the game two channels.
 - **Play** moves the frame's game into a window of its own, full screen,
   as the pause card's Play in a window does.
 - **Grow** clears the manifest's field. The full Editor's band offers Back
-  to Junior for a cart left this session; a grey tile's or a rail tab's
-  way out leaves the field as it is.
+  to Junior for a cart left this session; a grey tile's way out (or the
+  Music page's, for a song of another form) leaves the field as it is.
 
 ### What did not survive contact with the theme
 
