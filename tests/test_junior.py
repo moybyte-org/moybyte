@@ -1128,15 +1128,20 @@ def test_the_corner_moy_is_the_system_menus(junior, monkeypatch):
     assert iconsets.moy_image(ws.icon_spec()) is not None
 
 
+@pytest.mark.parametrize("touch", [False, True])
 @pytest.mark.parametrize("size", [(1010, 540), (860, 500), (1, 1)])
 @pytest.mark.parametrize("tab", ["rules", "paint", "map", "music"])
-def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):
+def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab, touch):
     """In a desk window, not maximised, down to its least size (the window
     stops there, `junior.minimum`): every tap target in the content rect and
     none over another, the game beside the work area where the rect holds
-    it and Play alone in its place where it does not."""
+    it and Play alone in its place where it does not; on a touch console
+    the touch pad's controls among them, under the game, and no pad where
+    the game is not shown."""
     from runtime import junior as J
     ws, drv = junior
+    if touch:
+        ws.use_inputs([("touch", "touch"), ("ble", "keys")])
     win = ws.wm.windows["menu"]
     if win.saved is not None:
         ws.wm.toggle_max(win)
@@ -1152,6 +1157,14 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab):
     mw, mh = J.minimum()
     assert lay.cw >= mw and lay.ch >= mh
     rects = [(r, t) for r, t in j._targets if t[0] != "off"]
+    tp = ws.tpad
+    assert tp.shows() == (touch and j.full)
+    if tp.shows():
+        ox, oy = ws.editor_desk._origin()
+        stick = (tp.cx - tp.ring, tp.cy - tp.ring, 2 * tp.ring + 1, 2 * tp.ring + 1)
+        for name, (x, y, w, h) in (("stick", stick), ("a", tp.a), ("b", tp.b),
+                                   ("pause", tp.pause)):
+            rects.append(((x - ox, y - oy, w, h), ("pad", name)))
     for r, t in rects:
         assert lay.cx <= r[0] and r[0] + r[2] <= lay.cx + lay.cw, (t, r)
         assert lay.cy <= r[1] and r[1] + r[3] <= lay.cy + lay.ch, (t, r)
