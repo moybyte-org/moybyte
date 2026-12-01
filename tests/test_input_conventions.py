@@ -298,3 +298,60 @@ def test_a_right_click_in_a_desk_window_focuses_it_and_opens_the_cards_menu(tmp_
     drv.frame(1 / 30)
     assert app.cur == "rocket" and app.menu
 
+
+# -- Esc: the topmost transient, else a step back, in play the pause --------------------
+
+def _esc(kb):
+    """Esc on the keyboard's path: the simulator's (`ConsoleDriver.escape`),
+    the browser page's `esc` event, a BLE keyboard's HID usage."""
+    from runtime import web_input
+    if kb.path == "host":
+        kb.drv.escape()
+    elif kb.path == "browser":
+        web_input.apply_events([{"type": "esc"}], kb.drv.input, kb.drv.pointer,
+                               on_esc=kb.drv.escape)
+    else:
+        kb.down(0x1B)
+        kb.frame()
+        kb.up(0x1B)
+    kb.frame(2)
+
+
+def test_esc_closes_the_sprite_tabs_popover_and_stays_on_the_tab(tmp_path, path):
+    ws, kb = _sprite(tmp_path, path)
+    kb.tap(ord("m"))
+    layer = ws.editor_layer()
+    assert layer._pop == "more"
+    _esc(kb)
+    assert ws.menu_view == "paint" and ws.wm.input_kind() == "menu"
+    assert not ws.input_policy.has_page(ws.editor_layer()), "Esc closed the popover"
+
+
+def test_esc_closes_a_note_and_stays_in_notes(tmp_path, path):
+    from runtime import moy_carts
+    from ws_helpers import build_ws, select_on_home
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "clip", "abc", ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    ws.run.player.tree.act("open_name", "clip")
+    kb.frame(3)
+    assert ws.run.player.ns["ed"] is not None
+    _esc(kb)
+    kb.frame(2)
+    assert ws.run.player.ns["ed"] is None, "Esc closed the note"
+    assert ws.screen == "desktop", "and Notes stays open"
+
+
+def test_esc_pauses_a_game_that_declares_no_input(tmp_path, path):
+    from ws_helpers import build_ws, open_cart
+    ws = build_ws(tmp_path)
+    open_cart(ws, "Star Catcher")
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    _esc(kb)
+    assert ws.pause.open, "Esc in play is the pause menu"
+    _esc(kb)
+    assert not ws.pause.open, "and Esc resumes"

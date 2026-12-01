@@ -457,6 +457,12 @@ class AppFace:
         self.pl.ws.defer(lambda: tree.engine.role("menu"), toast=False)
         return True
 
+    def back_offered(self):
+        """Whether a UI tree app's declared back is on offer, a page of its
+        own or not (Notes' open note, which its back closes)."""
+        tree = self.pl.tree
+        return tree is not None and self.pl._tool and tree.engine.back_offered()
+
     def has_page(self):
         """Whether the running app has a view of its own open, which the
         host's back steps out of before it leaves the app: a field's edit in

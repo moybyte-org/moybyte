@@ -1357,6 +1357,15 @@ class CEngine(Engine):
         return len(self.pages) > 1 or self.dialog_shown() or (
             self._visiting() and _C.api_edit_cancel(self._ui.ctx, False))
 
+    def back_offered(self):
+        """Whether the app's back role or its declared back action is on
+        offer now (`_back`'s last step): a view the app steps back out of."""
+        a = self.role_action("back")
+        ad = self.decl.app
+        if a is None and ad is not None and ad.back != "pages":
+            a = self.actions[ad.back]
+        return a is not None and self._made().can(self._aidx[a.name], -1)
+
     def _back(self):
         """Back: a shown dialog's first button (in C), else a shown popover's
         close= (each takes a field's edit in it with it), else a field's open

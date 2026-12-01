@@ -185,8 +185,9 @@ class InputPolicy:
         """Esc on a text surface arrives as the byte 27, not `stop` (a board
         keyboard types it there, native/moy_input/moy_hid.c): a fresh one
         over a surface with a view of its own open -- a field's edit, a
-        dialog -- or one whose Esc leaves it (`ESC_LEAVES`: the Editor's
-        Code tab, whose back closes its find strip or popups first) is its
+        dialog, an app's declared back on offer (Notes' open note) -- or
+        one whose Esc leaves it (`ESC_LEAVES`: the Editor's Code tab, whose
+        back closes its find strip or popups first) is its
         back, as `stop` is elsewhere. True where it took it; a running app
         and a game keep the byte (a terminal's Esc, a game's `key()`)."""
         if i.typed != 27 or not i.text_mode:
@@ -195,7 +196,8 @@ class InputPolicy:
         if ws.modal_layer() is not None or ws.sysmenu.open:
             return False
         s = self.holder()
-        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)):
+        if s is None or not (self.has_page(s) or getattr(s, "ESC_LEAVES", False)
+                             or s.back_offered()):
             return False
         self.back()
         return True

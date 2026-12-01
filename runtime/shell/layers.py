@@ -148,6 +148,12 @@ class Layer:
         """Whether a page of its own is open, which `back` steps out of."""
         return False
 
+    def back_offered(self):
+        """Whether its `back` has a step to take though no page of its own
+        shows (an app's declared back: Notes' open note): Esc on a text
+        surface takes it (`InputPolicy.typed_escape`)."""
+        return False
+
     def paste(self, text):
         """A paste from outside the console (a browser page's clipboard),
         taken whole: True where the surface typed it. By default False, and
@@ -296,6 +302,9 @@ class _PlayerLayer(Layer):
 
     def has_page(self):
         return self.ws.run.player.face.has_page()
+
+    def back_offered(self):
+        return self.ws.run.player.face.back_offered()
 
     def close(self):
         """Leaving the run: what a cart app's editor handles hold is written."""
