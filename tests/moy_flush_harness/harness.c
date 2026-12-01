@@ -540,6 +540,12 @@ void heap_caps_free(void *ptr) {
     b->freed = true;
 }
 
+size_t heap_caps_get_allocated_size(void *ptr) {
+    h_block_t *b = h_find(ptr);
+    if (b == NULL || b->freed) { h_fail("the size of a block this harness does not hold"); }
+    return b->size;
+}
+
 bool h_is_freed(const void *p) {
     h_block_t *b = h_find(p);
     if (b == NULL) { h_fail("h_is_freed on an unknown pointer"); }

@@ -1760,3 +1760,62 @@ def test_open_wifi_opens_settings_at_its_wifi_page(capsys, tmp_path):
     ch.run(ws, "open wifi")
     assert "REMOTE open wifi" in capsys.readouterr().out
     assert ws.settings_layer.showing("wifi") is True
+
+
+class FakeKernel:
+    def __init__(self, tasks, bands=None):
+        self._tasks = tasks
+        self._bands = bands
+
+    def tasks(self):
+        return self._tasks
+
+    def bands(self):
+        return self._bands
+
+
+class FakeMoycore:
+    def __init__(self, sram_live):
+        self.sram_live = sram_live
+
+    def alloc_stats(self):
+        return (self.sram_live, 0, 0, 0, 0, 0, 0)
+
+
+def test_the_sram_line_names_the_part_each_task_and_block_holds():
+    """Each task's internal stack and control block goes to the part its
+    name says, the flush's bounce slots to the display, a Lua run's internal
+    bytes to the VM; what the heap holds beyond the named heap blocks is
+    `unnamed`, and a static stack (not a heap block) is its part's without
+    being taken from the heap's used bytes."""
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
+    k = FakeKernel([("wifi", 6144, 6500, True), ("usb_lib", 3072, 350, True),
+                    ("moy_audio", 4096, 4450, True), ("moy_lcd_feed", 4096, 4450, True),
+                    ("mp_task", 16384, 16700, True), ("moy_loop", 8192, 8550, True),
+                    ("IDLE0", 1536, 1900, False), ("moy_svc", 8192, 350, True)],
+                   bands=2 * 9600)
+    from runtime.boot.dev_channel import sram_line, sram_parts
+    got = sram_parts(esp, k, FakeMoycore(30000))
+    assert got["parts"]["radio"] == 6500
+    assert got["parts"]["display"] == 4450 + 19200
+    assert got["parts"]["vm"] == 16700 + 30000
+    assert got["parts"]["kernel"] == 8550 + 350
+    assert got["parts"]["system"] == 1900
+    held = 6500 + 350 + 4450 + 4450 + 16700 + 8550 + 350 + 19200 + 30000
+    assert got["unnamed"] == 300000 - 50000 - held
+    line = sram_line(esp, k, FakeMoycore(0))
+    assert line.startswith("SRAM total=300000 free=50000 largest=15000 low=13000 ")
+    assert " tasks=wifi:radio:6500," in line and "IDLE0:system:1900" in line
+
+
+def test_a_part_the_board_lacks_reads_a_dash_and_off_a_board_the_line_is_one(monkeypatch):
+    """USB and audio are parts only where their module is built; the display
+    only where a flush or a display task is; off a board there is no line."""
+    import sys
+    from runtime.boot.dev_channel import sram_line
+    for name in ("moy_usb", "moy_usbdisk", "moy_audio"):
+        monkeypatch.setitem(sys.modules, name, None)    # not built
+    assert sram_line(None, None, None) == "SRAM -"
+    esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
+    line = sram_line(esp, FakeKernel([("mp_task", 16384, 16700, True)]), None)
+    assert " usb=- audio=- display=- " in line, line

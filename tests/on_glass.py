@@ -1232,6 +1232,30 @@ CART_ERRORS = (
 )
 
 
+def sram_grow_push(board, board_dir):
+    """SRAM Grow into the store, and SRAM Grow Net beside it (the same cart
+    with the multiplayer permission and its config's `net` set), rescanned."""
+    import json
+    import shutil
+    import tempfile
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    src = str(ROOT / "tests" / "fixtures" / "sram_grow_lua.moy")
+    _push_folder(board, board_dir, src, root + "/sram_grow.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_sram_")
+    net = os.path.join(tmp, "sram_grow_net.moy")
+    shutil.copytree(src, net)
+    man = os.path.join(net, "manifest.json")
+    with open(man) as f:
+        m = json.load(f)
+    m["title"] = "SRAM Grow Net"
+    m["moybyte"]["permissions"].append("multiplayer")
+    m["moybyte"]["config"]["net"] = 1
+    with open(man, "w") as f:
+        json.dump(m, f)
+    _push_folder(board, board_dir, net, root + "/sram_grow_net.moy")
+    shutil.rmtree(tmp, ignore_errors=True)
+    board.pyval(RESCAN, timeout=60)
+
 def cart_errors_push(board, board_dir):
     """The cart-error fixtures into the store, rescanned."""
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")

@@ -101,7 +101,7 @@ network it served on, and the store's tree is compared with the start's.
 THE NUMBERS. Internal RAM idle and with the socket open, the Improv join, the
 loader's and /sync's serving time, the page's boot and the claim's submit to
 a live console. Where the pass names
-a file (MOYBYTE_ZERO_PERF_OUT, with MOYBYTE_ZERO_IMAGE the image's stamp)
+a file (MOYBYTE_PERF_OUT, with MOYBYTE_PERF_IMAGE the image's stamp)
 they are written there as one perf record (tools/perf_pass.py), which the
 pass appends to the board's history for tools/perf_ledger.py.
 """
@@ -392,11 +392,11 @@ def _heap_trace(request):
 
 
 def _record(z):
-    out = os.environ.get("MOYBYTE_ZERO_PERF_OUT")
+    out = os.environ.get("MOYBYTE_PERF_OUT")
     if not out:
         return
-    stamp = os.environ.get("MOYBYTE_ZERO_IMAGE") or "?"
-    image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_ZERO_IMAGE"))}
+    stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
+    image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
     rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:

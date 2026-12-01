@@ -4,8 +4,12 @@ admits, the order the modules take the board in (tests/glass/__init__.py).
 The modules share one board in ORDER: the boot's own lines first, while the
 desk is as it booted (the engine's idle cost is read there), the compiled
 tier before anything brings a radio up (its guards need an internal heap
-the radios have not spent), the radios and the OTA checks after, the VM's
-stops and resets late, and the perf line last. Inside a module, file order.
+the radios have not spent), the radios, the starts under a grown Lua heap
+(test_sram.py) and the OTA checks after, the VM's stops and resets late, and
+the perf module last. Inside a module, file order. Two checks stand outside
+the order: the perf start probe runs before everything, on the desk as it
+booted, and the drift checks after everything, holding the end to it
+(tests/glass/perf.py).
 """
 
 import contextlib
@@ -15,10 +19,13 @@ import pytest
 import board_session   # tools/, on the path on_glass puts it on
 import glass
 import on_glass
+from glass import perf
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
-         "services", "store", "web", "radio", "ota", "boards", "memory",
+         "services", "store", "web", "radio", "sram", "ota", "boards", "memory",
          "perf", "pair")
+FIRST = "test_perf_start_probe"
+LAST = "test_perf_drift_"
 
 
 def _area(item):
@@ -67,6 +74,7 @@ def pytest_sessionstart(session):
 
 
 def pytest_sessionfinish(session):
+    perf.write()
     held = getattr(session.config, "_glass_sessions", None)
     if held is not None:
         held.close()
@@ -110,7 +118,14 @@ def pytest_collection_modifyitems(config, items):
             if glass.BOARD in m.args:
                 item.add_marker(pytest.mark.xfail(strict=True, reason=m.kwargs["reason"]))
     rank = {a: i for i, a in enumerate(ORDER)}
-    items.sort(key=lambda it: rank.get(_area(it), len(ORDER)))
+
+    def key(it):
+        if it.name == FIRST:
+            return -1
+        if it.name.startswith(LAST):
+            return len(ORDER) + 1
+        return rank.get(_area(it), len(ORDER))
+    items.sort(key=key)
 
 
 # -- the console board ----------------------------------------------------------
@@ -185,3 +200,8 @@ def tree_form(board):
 @pytest.fixture(scope=_push_scope)
 def lanes_carts(board):
     on_glass.lanes_carts_push(board, glass.BOARD_DIR)
+
+
+@pytest.fixture(scope=_push_scope)
+def sram_grow(board):
+    on_glass.sram_grow_push(board, glass.BOARD_DIR)

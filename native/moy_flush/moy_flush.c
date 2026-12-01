@@ -298,6 +298,16 @@ static void moy_flush_free_bounce(void) {
     }
 }
 
+size_t moy_flush_sram(void) {
+    size_t n = 0;
+    for (int i = 0; i < MOY_FLUSH_MAX_SLOTS; i++) {
+        if (moy_flush.bounce[i]) {
+            n += heap_caps_get_allocated_size(moy_flush.bounce[i]);
+        }
+    }
+    return n;
+}
+
 bool moy_flush_start(const moy_flush_ops_t *ops) {
     if (ops == NULL || ops->bounce_slots < 1
             || ops->bounce_slots > MOY_FLUSH_MAX_SLOTS) {

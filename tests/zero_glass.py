@@ -544,4 +544,4 @@ def zero_record(board, taken, errors, image, secs=None):
     stamp = (image or {}).get("stamp") or "?"
     return perf_pass.record(board, metrics, stamp, image=image, secs=secs,
                             errors=errors,
-                            protocol=perf_pass.protocol(perf_pass.AFTER_SUITE))
+                            protocol=perf_pass.protocol(perf_pass.PASS))

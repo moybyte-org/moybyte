@@ -118,7 +118,7 @@ COUNTER = ("(pump.last, pump.drawn, "
 _TICKS_PERIOD = 1 << 30
 
 
-def measure(board, title, secs, log, diag=False):
+def measure(board, title, secs, log, diag=False, settle=4.0):
     """Run `title` from the launcher and measure its drawn fps for `secs`:
     from the drawn-frame counter with PERF DIAG off, from its PERF samples
     (phases included) under `diag`, which the caller has switched on. None if
@@ -135,9 +135,10 @@ def measure(board, title, secs, log, diag=False):
     running = line.split("REMOTE run ", 1)[-1].strip() or title
     for button in TITLE_START.get(running, ()):
         press(board, button)
-    # Discard the first seconds: a cart's opening frames build sprite caches
-    # and touch cold flash, which is real but is not what it runs at.
-    board.drain(4.0)
+    # Discard the first seconds (`settle`): a cart's opening frames build
+    # sprite caches and touch cold flash, which is real but is not what it
+    # runs at.
+    board.drain(settle)
     if diag:
         return _from_perf(board, running, title, secs)
     return _from_counter(board, running, secs)

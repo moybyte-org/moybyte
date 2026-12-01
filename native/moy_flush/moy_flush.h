@@ -244,6 +244,10 @@ extern moy_flush_state_t moy_flush;
 // task simply waits on kick_sem until the board's first kick.
 bool moy_flush_start(const moy_flush_ops_t *ops);
 
+// The internal SRAM the bounce slots hold now, in bytes (the heap's
+// allocated sizes): the memory meter's display bands (moy_kernel.bands).
+size_t moy_flush_sram(void);
+
 // Stop the feeder and free the bounce slots before the transport goes away
 // under them (deinit). The caller drains first. The semaphores are kept, as
 // they are across a soft reset.

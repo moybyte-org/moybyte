@@ -3,13 +3,12 @@
 #   PassError           a pass that cannot start, in words a person can act on
 #   Row                 one board's result: its counts, times and note
 #   plan                the boards a pass runs, or why it cannot start
-#   run_board           one board, start to finish: build, flash, suite, perf
+#   run_board           one board, start to finish: build, flash, suite
 #   suite_cmd           the one suite's pytest command
 #   glass_env           the suite's environment: its board, its pair stage's peer
-#   zero_suite          a Zero's suite and the perf record it writes
+#   suite_perf          a suite and the perf record it writes
 #   pair_stage          each Zero against the T-Deck, after every board's suite
 #   serve_mirror        this machine's browser console mirror, for the Zeros' suites
-#   perf_stage          tools/perf_pass.py after a console's suite
 #   table               the one table, a row a board
 #   main                the pass
 """A board pass in one command: build each board's image from THIS tree, flash
@@ -20,7 +19,7 @@ it, wait for the fresh boot, run its on-glass suite, print one table.
     tools/board.py pass tdeck --skip-build  flash the image already in dist/
     tools/board.py pass tdeck --no-flash    the suite only, on the image the board has
     tools/board.py pass --all --shot        ...and a screenshot of each at the end
-    tools/board.py pass tdeck --no-perf     no perf stage after the suite
+    tools/board.py pass tdeck --no-perf     the suite writes no perf record
     tools/board.py pass --all --build-only  every board's image, the Zero's too;
                                             no board attached (preflight's lane)
 
@@ -60,21 +59,25 @@ times, is kept in `~/.cache/moybyte/junit/<board>/` (MOYBYTE_JUNIT_DIR
 overrides). Every step's full output goes to a log file under one directory,
 whose path is printed.
 
-THE PERF STAGE runs after each board's suite unless `--no-perf` says not to
-(tools/perf_pass.py: the desk idle, the heap, a window drag on a windowed
-tier, the #66 roster's fps and frame ms, a compiled cart). Its record goes to
-`<board>.perf.json` in the log directory and to the machine's history
-(`~/.cache/moybyte-perf/<board>.jsonl`) under the `after-suite` protocol, and
-its block sets each metric beside the board's last after-suite run at another
-commit, a move past its noise band marked (never beside a `perf-baseline`
-run, which measures a freshly booted board).
-It is a report: the pass's exit code stays its suites'. The pass then prints
-the command that writes the committed ledger (`docs/perf/ledger.md`,
-tools/perf_ledger.py) from these records, and after a build the one that writes
-the image ledger (`docs/perf/image.md`, tools/image_ledger.py, from the record
-each build appends); it never writes either itself. The boards take the
-stage one at a time, because two consoles in the same two-player cart form a
-match and measure its shared tick.
+THE PERF RECORD is the suite's own (tests/glass/perf.py, unless `--no-perf`
+says not to): its perf checks measure the start probe, the roster, the
+starts under a grown Lua heap and the drift of the end from the start, gate
+each number against the board's history, and write one record of the `pass`
+protocol where the pass says (MOYBYTE_PERF_OUT, with MOYBYTE_PERF_IMAGE the
+stamp of the image it flashed: `<board>.perf.json` in the log directory).
+The pass appends it to the machine's history
+(`~/.cache/moybyte-perf/<board>.jsonl`) and prints its block under the table:
+each metric beside the median of the board's last runs, a move past its band
+marked, and the internal SRAM parts that moved since the board's run before.
+A move past its band fails the suite's check after a second reading
+(tools/perf_pass.py, THE GATE), so the pass's exit code carries it. The pass
+then prints the command that writes the committed ledger
+(`docs/perf/ledger.md`, tools/perf_ledger.py) from these records, and after a
+build the one that writes the image ledger (`docs/perf/image.md`,
+tools/image_ledger.py, from the record each build appends); it never writes
+either itself. The suites run at once, so a check that measures a cart takes
+the machine's perf lock for it (tests/glass/perf.py): two consoles in the
+same two-player cart at once form a match and measure its shared tick.
 
 A PASS THAT BUILDS builds the browser console first
 (`firmware/web_runner/build.sh`, once), because every image names the digest
@@ -102,8 +105,8 @@ every board in QUIET at volume 0 (the dev channel's `vol 0`, before and after th
 flash, a reset through esptool to its boot line, and the suite, nothing a
 console's dev channel answers (no desk, add-on or shot). Its perf numbers
 are its suite's: the suite writes them as one record where the pass says
-(MOYBYTE_ZERO_PERF_OUT), and the pass appends it to the board's history and
-prints its block as the consoles' stage's. The pass holds each board's
+(MOYBYTE_PERF_OUT), and the pass appends it to the board's history and
+prints its block as it does a console's. The pass holds each board's
 session from the start to its table (tools/board_session.py); a board in
 another session, or whose port another process holds, is skipped, naming
 the holder.
@@ -136,7 +139,6 @@ import perf_pass                                                   # noqa: E402
 import timings                                                     # noqa: E402
 
 BOARD_PY = os.path.join(HERE, "board.py")
-PERF_PY = os.path.join(HERE, "perf_pass.py")
 # Every image names the digest of this tree's browser console bundle, so a
 # pass that builds images builds the bundle first.
 WEB_BUILD = os.path.join(ROOT, "firmware", "web_runner", "build.sh")
@@ -170,7 +172,7 @@ class PassError(RuntimeError):
 
 
 # A row's time columns, in the order a board takes them.
-STEPS = ("wait", "build", "flash", "boot", "suite", "perf", "total")
+STEPS = ("wait", "build", "flash", "boot", "suite", "total")
 
 
 class Row:
@@ -184,7 +186,7 @@ class Row:
         self.failing = []
         self.note = ""
         self.logs = []
-        # The perf stage's record, or why there is none ("" when it did not run).
+        # The suite's perf record, or why there is none ("" when it did not run).
         self.perf = None
         self.perf_note = ""
         # Seconds per step, None for a step the board did not take.
@@ -193,10 +195,8 @@ class Row:
         self.ran = None
 
     def suite_log(self):
-        """The log of the step that stopped the row or ran its suite: the
-        last one but the perf stage's."""
-        steps = [p for p in self.logs if not p.endswith(".perf.log")]
-        return (steps or self.logs)[-1]
+        """The log of the step that stopped the row or ran its suite."""
+        return self.logs[-1]
 
     @property
     def ok(self):
@@ -504,10 +504,7 @@ def _run_board(row, a, ctx):
     env = glass_env(name, port)
     if os.path.exists(xml):
         os.remove(xml)
-    if console:
-        run(cmd, path, env=env)
-    else:
-        zero_suite(row, a, ctx, cmd, path, env)
+    suite_perf(row, a, ctx, cmd, path, env)
     row.times["suite"] = time.monotonic() - t
     keep_junit(name, xml, partial=bool(a.k))
     if not a.k:
@@ -517,8 +514,6 @@ def _run_board(row, a, ctx):
         stop("suite did not run", path)
     else:
         row.passed, row.skipped, row.failed, row.failing = got
-        if console and not a.no_perf and not board.holders(port):
-            perf_stage(row, a, ctx, log("perf"))
     if console and not board.holders(port):
         run(verb("desk"), path)
         if name in QUIET:
@@ -544,19 +539,20 @@ def glass_env(name, port, peer=None, peer_port=None):
     return env
 
 
-def zero_suite(row, a, ctx, cmd, path, env):
-    """A Zero's suite, whose numbers are its perf record: written where the
-    suite is told (MOYBYTE_ZERO_PERF_OUT), appended to the board's history
-    and read back into the row."""
+def suite_perf(row, a, ctx, cmd, path, env):
+    """A board's suite, which writes its perf record where it is told
+    (MOYBYTE_PERF_OUT), appended to the board's history and read back into
+    the row."""
     out = os.path.join(ctx["logdir"], "%s.perf.json" % row.name)
     if os.path.exists(out):
         os.remove(out)
-    if not a.no_perf:
-        env["MOYBYTE_ZERO_PERF_OUT"] = out
+    # A -k run's record would hold the checks it selected: no record.
+    if not a.no_perf and not a.k:
+        env["MOYBYTE_PERF_OUT"] = out
         if not a.no_flash and row.image not in ("-", "?"):
-            env["MOYBYTE_ZERO_IMAGE"] = row.image
+            env["MOYBYTE_PERF_IMAGE"] = row.image
     ctx["run"](cmd, path, env=env)
-    if a.no_perf:
+    if a.no_perf or a.k:
         return
     try:
         with open(out) as f:
@@ -656,42 +652,17 @@ def serve_mirror(log):
                 proc.wait(timeout=10)
 
 
-def perf_stage(row, a, ctx, path):
-    """tools/perf_pass.py on the board the suite just ran on, its record
-    read back into the row. Never stops the row: no record is a note."""
-    name = row.name
-    out = os.path.join(ctx["logdir"], "%s.perf.json" % name)
-    if os.path.exists(out):
-        os.remove(out)
-    cmd = [sys.executable, PERF_PY, name, "--port", ctx["ports"][name],
-           "--out", out, "--protocol", perf_pass.AFTER_SUITE]
-    if not a.no_flash and row.image not in ("-", "?"):
-        # dist/ names the board's image only when this pass flashed it; under
-        # --no-flash the stage refuses to guess, and the row has no record
-        cmd += ["--image", row.image, "--flashed"]
-    # One board's stage at a time: two boards in the same two-player cart
-    # at once form a match and measure its shared tick, not the cart.
-    with ctx["perf_lock"]:
-        t = time.monotonic()
-        ctx["run"](cmd, path)
-        row.times["perf"] = time.monotonic() - t
-    try:
-        with open(out) as f:
-            row.perf = json.load(f)
-    except (OSError, ValueError):
-        row.perf_note = "%s: the perf stage wrote no record (%s)" % (
-            name, os.path.basename(path))
-
-
 def perf_blocks(rows):
-    """Each board's perf block, beside its last run at another commit under
-    the same protocol."""
+    """Each board's perf block: its metrics beside their baselines under the
+    gate, the SRAM parts that moved since its last run at another commit."""
     out = []
     for r in rows:
         if r.perf is not None:
             rec = r.perf
+            records = perf_pass.history(r.name)
             out.append(perf_pass.block(
-                rec, perf_pass.previous(perf_pass.history(r.name), rec)))
+                rec, perf_pass.previous(records, rec),
+                perf_pass.gate(rec, records)))
         elif r.perf_note:
             out.append(r.perf_note)
     return "\n".join(out)
@@ -731,7 +702,7 @@ def parser():
                     help="a screenshot of each board at the end")
     ap.add_argument("-k", help="passed to pytest: only the tests it selects")
     ap.add_argument("--no-perf", action="store_true",
-                    help="no perf stage after the suite")
+                    help="the suite writes no perf record")
     ap.add_argument("--build-only", action="store_true",
                     help="build each image and stop: no port, no flash, no "
                          "suite; with --all, every board the tree builds")
@@ -816,8 +787,7 @@ def _run(a, names, dirs, run, sessions, t0):
     logdir = a.logs or default_logdir()
     os.makedirs(logdir, exist_ok=True)
     print("board pass: %s  (logs: %s)" % (", ".join(names), logdir), flush=True)
-    ctx = {"dirs": dirs, "ports": ports, "run": run, "logdir": logdir,
-           "perf_lock": threading.Lock()}
+    ctx = {"dirs": dirs, "ports": ports, "run": run, "logdir": logdir}
     todo = [n for n in names if n in ports]
     rows = {r.name: r for r in stopped}
     web = None
@@ -855,7 +825,7 @@ def _run(a, names, dirs, run, sessions, t0):
     if any(r.perf is not None for r in ordered):
         print("perf ledger: `%s` writes docs/perf/ledger.md from these "
               "records; commit it when you choose"
-              % perf_ledger.regen_command(protocol=perf_pass.AFTER_SUITE))
+              % perf_ledger.regen_command())
     if any(r.headroom != "-" for r in ordered):
         print("image ledger: `python3 tools/image_ledger.py` writes "
               "docs/perf/image.md from these builds' records; commit it when "

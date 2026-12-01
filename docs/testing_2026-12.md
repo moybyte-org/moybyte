@@ -239,9 +239,10 @@ set.
   (section 5), and the record is written from them.
 - `-k` stays, for a developer's iteration. A run filtered by `-k` is marked
   partial in the table and writes no ledger record.
-- `--no-perf` goes. The suite is one.
-- `perf-baseline` becomes "the start probe alone, on the board as it is",
-  for an A/B by hand.
+- `--no-perf` keeps the suite whole and writes no record, for a board
+  driven by hand; a `-k` run writes none either.
+- `perf-baseline` is the perf phases by hand, on the board as it is, for an
+  A/B: its `fresh` records enter no ledger and no gate.
 
 ## 5. Performance as tests
 
@@ -284,7 +285,7 @@ Most of those were steps that stayed in later runs, which are real changes
 readings just past the 5% floor, and the second reading absorbs those.
 
 **A change that is meant to move a number** is accepted by
-`+tools/perf_accept.py BOARD METRIC --why "#N"`. It appends an `accept`
+`tools/perf_accept.py BOARD METRIC --why "#N"`. It appends an `accept`
 record, and the baseline restarts from the runs after it. An accepted move
 is a decision with an issue, not a band widened by hand.
 
@@ -356,11 +357,13 @@ The known sources this test names:
   in a session (#248's first item). This is drift in the other direction,
   and the probe catches it once the popover close is in the probe set.
 
-**How the plan handles the expected failures.** The drift test lands in P4
-with every memory metric marked `xfail(strict=True)`, each naming its
-issue: #248 for gc held, and the internal-SRAM fragmentation, which P4
-files as its own issue through the `issues` skill. The fps and ms metrics
-assert from the first day. Strict means a fix turns the mark into a
+**How the plan handles the expected failures.** The drift checks are three
+(`tests/glass/test_perf.py`): the rates (`test_perf_drift_rates`: the idle
+loop, Star Catcher's fps and frame) assert from the first day; the gc heap
+and PSRAM (`test_perf_drift_gc_heap`, GitLab #62, which carries GitHub issue
+248) and internal SRAM's free, largest block and parts
+(`test_perf_drift_internal_sram`, GitLab #91, filed for it on 2026-12-01)
+are `xfail(strict=True)`. Strict means a fix turns the mark into a
 failure, so the mark goes with the fix. Each finding is classified in its
 issue:
 
@@ -369,6 +372,34 @@ issue:
   the start probe sees it too.
 
 Both make "start equals end" true without a second protocol.
+
+### Internal SRAM by part, and the starts under a grown Lua heap
+
+Added 2026-12-01, after two internal-SRAM costs passed the idle-desk number:
+the P4s' USB host took about 12 KiB of it, and on the T-Deck the radio's
+start failed under Moy Party Pack, whose Lua heap had taken the room
+(device/moycore_glue.py, RADIO_FLOOR_KB). The KiB unit's 32 KiB floor read
+the first as no move at all.
+
+- **The SRAM line** (the dev channel's `sram`, `sram_parts` in
+  `runtime/boot/dev_channel.py`) names what holds internal SRAM: each
+  FreeRTOS task's stack and control block where they are internal
+  (`moy_kernel.tasks`), by part (the radio, USB, audio, the display, the VM,
+  the kernel, the system), the panel flush's bounce slots for the display
+  (`moy_kernel.bands`), a Lua run's internal bytes for the VM, and the heap's
+  used bytes no part names. A part a board lacks reads `-`. The start
+  probe reads it once; each part is a metric of the record (`sram <part>`).
+- **Its band** is internal SRAM's own (`SRAM_BAND`, `SRAM_MIN_MOVE` in
+  `tools/perf_pass.py`, which say why): a few KiB, where PSRAM's KiB keep
+  the unit's. The pass's block names the parts that moved since the
+  board's run before.
+- **The starts** (`tests/glass/test_sram.py`, after the radio checks): with
+  SRAM Grow's heap grown past the floor into PSRAM, the radio opens as a
+  multiplayer cart opens it, the USB host stops and starts where the board
+  has one, and the speaker starts. Each asserts the start, and that IDF's
+  local low-water over the run stays above the margin (`MARGIN_KB`, a
+  board's `SRAM_MARGIN_KB`). The window's least free and the USB host's
+  held SRAM go into the record.
 
 ### The ledger, one protocol
 
@@ -577,7 +608,7 @@ Each phase lands alone and keeps coverage.
 
 **P5. Performance gates.**
 - After five `pass` records per board, the bands fail the pass.
-- `+tools/perf_accept.py` lands with this phase.
+- `tools/perf_accept.py` lands with this phase.
 
 **P6. The match.**
 - A two-console pair stage: two consoles in one hosted match, driven by the
