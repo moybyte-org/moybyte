@@ -132,16 +132,23 @@ static void jp_skip(jp_t *j)
     }
 }
 
-/* [pitch, wave, vol] or [pitch, wave, vol, eff] */
+/* A chord interval (SPEC.md 8.1): 0..15 semitones, anything else no voice. */
+static uint8_t jp_interval(float f)
+{
+    return (uint8_t)(f >= 0.0f && f <= 15.0f ? (int)f : 0);
+}
+
+/* [pitch, wave, vol], [pitch, wave, vol, eff], or a chord step
+ * [pitch, wave, vol, eff, lo] / [pitch, wave, vol, eff, lo, hi] */
 static void jp_note(jp_t *j, moy_note *n)
 {
-    float f[4] = {0, 0, 6, 0};
+    float f[6] = {0, 0, 6, 0, 0, 0};
     int i = 0;
     if (!jp_lit(j, '[')) { j->err = 1; return; }
     jp_ws(j);
     while (!j->err && *j->p != ']') {
         float v = jp_num(j);
-        if (i < 4) f[i] = v;
+        if (i < 6) f[i] = v;
         i++;
         jp_ws(j);
         if (*j->p == ',') j->p++;
@@ -153,6 +160,7 @@ static void jp_note(jp_t *j, moy_note *n)
     n->wave  = (uint8_t)((int)f[1] & 7);
     n->vol   = (uint8_t)(f[2] < 0 ? 0 : (f[2] > 7 ? 7 : f[2]));
     n->eff   = (uint8_t)((int)f[3] & 7);
+    n->chord = (uint8_t)(jp_interval(f[4]) | jp_interval(f[5]) << 4);
 }
 
 /* A clip's file name by SPEC.md 8.4's rule -- at most MOY_A_CLIP_NAME bytes
@@ -401,12 +409,13 @@ int moy_bank_clips(const moy_bank *b, const char **out, int cap)
  * cent for f in [0,1). The exponent's /12 belongs to the fraction too: scale
  * the fraction by 2^f instead and a quarter-semitone wobble comes out three
  * semitones wide. */
+static const float SEMI[12] = {
+    1.0f, 1.059463f, 1.122462f, 1.189207f, 1.259921f, 1.334840f,
+    1.414214f, 1.498307f, 1.587401f, 1.681793f, 1.781797f, 1.887749f
+};
+
 static float pitch_hz(float semitone)
 {
-    static const float SEMI[12] = {
-        1.0f, 1.059463f, 1.122462f, 1.189207f, 1.259921f, 1.334840f,
-        1.414214f, 1.498307f, 1.587401f, 1.681793f, 1.781797f, 1.887749f
-    };
     float n = semitone - 57.0f;
     int oct = 0, idx;
     float frac, base;
@@ -641,6 +650,7 @@ static void voice_start(moy_voice *v, const moy_sfx_def *s, uint8_t owner)
     v->cyc = 0;
     v->amp = 0.0f;
     v->cpos = 0;
+    memset(v->up, 0, sizeof v->up);
     /* The noise filter state (nfrom/nto) deliberately survives, like the
      * slide origin: PICO-8 keeps its per-channel noise walk running. */
     if (!v->rng) v->rng = 0x2F9E2B1u;
@@ -683,6 +693,46 @@ static float clip_sample(moy_voice *v, float dt)
     return w * v->amp;
 }
 
+/* An upper voice of a chord step (SPEC.md 8.1): the step's instrument at
+ * `freq`, its detune partner too, sliding toward its own level `g` on the
+ * same de-click slew as the root -- so a chord that gives way to one note,
+ * or to a rest, lets its upper voices go without a click. At `g` 0 its
+ * phases hold, as the root's do on a rest. */
+static float chord_voice(moy_voice *v, moy_osc *o, int wave, int dw,
+                         float freq, float dt2, float g, float dt,
+                         int buzz, int noiz)
+{
+    float w, slew = dt / 0.0015f;
+    if (g > 0.0f) {
+        o->phase += freq * dt;
+        if (o->phase >= 1.0f) o->cyc ^= 1;
+        o->phase -= (float)(int)o->phase;
+        if (wave == 7) {
+            o->phase2 += freq * (109.0f / 110.0f) * dt;
+            o->phase2 -= (float)(int)o->phase2;
+        }
+        if (dt2 > 0.0f) {
+            o->dphase += freq * dt2 * dt;
+            o->dphase -= (float)(int)o->dphase;
+            o->dphase2 += freq * dt2 * (109.0f / 110.0f) * dt;
+            o->dphase2 -= (float)(int)o->dphase2;
+        }
+    }
+    w = wave_sample(v, wave, o->phase, o->phase2, buzz, noiz, o->cyc);
+    if (dt2 > 0.0f)
+        w += wave_sample(v, dw, o->dphase, o->dphase2, buzz, noiz, o->cyc)
+           * 0.5f;
+    if (o->amp < g) { o->amp += slew; if (o->amp > g) o->amp = g; }
+    else            { o->amp -= slew; if (o->amp < g) o->amp = g; }
+    return w * o->amp;
+}
+
+/* An interval's frequency ratio, 0..15 semitones. */
+static float interval_ratio(int k)
+{
+    return k < 12 ? SEMI[k] : 2.0f * SEMI[k - 12];
+}
+
 /* The current step's frequency and amplitude at time t into the step --
  * i.e. SPEC.md 8.1's effects table, evaluated. Time is counted in integer
  * samples and converted by one multiply, so a step boundary lands within a
@@ -699,8 +749,10 @@ static float voice_sample(moy_voice *v, float dt, float rate)
     float step_dur, t, u, pitch, vol, g, w, slew;
     float slide_from = -1.0f;           /* origin frequency when eff 1 */
     int idx = v->step, pitch_i;
-    int buzz, noiz, detune;
+    int buzz, noiz, detune, eff, c, nv;
     float dt2;                          /* the detune partner's freq ratio */
+    float freq = 0.0f, out;
+    float up[MOY_A_VOICES - 1];         /* the upper voices' ratios, 0 none */
 
     if (s && s->is_clip) return clip_sample(v, dt);
     if (!s || !s->nsteps) return 0.0f;
@@ -715,12 +767,31 @@ static float voice_sample(moy_voice *v, float dt, float rate)
     pitch_i = n->pitch;
     pitch = (float)pitch_i;
     vol = (float)n->vol;
+    eff = n->eff;
+
+    /* A chord step's upper voices: each interval that lands on a key (95 at
+     * most) is a voice. Noise has no pitch to stack, so it stays one voice.
+     * An arpeggio on a chord step is ignored -- the chord IS the notes an
+     * arpeggio would cycle -- and the chord sounds held. */
+    nv = 1;
+    up[0] = up[1] = 0.0f;
+    if (n->chord && pitch_i >= 0 && n->wave != 3) {
+        int iv[2];
+        iv[0] = MOY_A_CHORD_LO(n->chord);
+        iv[1] = MOY_A_CHORD_HI(n->chord);
+        for (c = 0; c < 2; c++)
+            if (iv[c] && pitch_i + iv[c] <= 95) {
+                up[c] = interval_ratio(iv[c]);
+                nv++;
+            }
+        if (nv > 1 && (eff == 6 || eff == 7)) eff = 0;
+    }
 
     /* Arpeggio cycles the step's group of four -- the PITCH only; volume and
      * wave stay the step's own. 30/15 notes/s, doubled on a fast sfx (15+
      * steps/s; PICO-8 doubles at speed <= 8 ticks/note, same thing). */
-    if (n->eff == 6 || n->eff == 7) {
-        float nps = (n->eff == 6 ? 30.0f : 15.0f)
+    if (eff == 6 || eff == 7) {
+        float nps = (eff == 6 ? 30.0f : 15.0f)
                   * (s->speed >= 15.0f ? 2.0f : 1.0f);
         int k = (idx / 4) * 4 + (int)(t * nps) % 4;
         if (k < s->nsteps) {
@@ -732,7 +803,7 @@ static float voice_sample(moy_voice *v, float dt, float rate)
     u = t / step_dur;                   /* 0..1 through the step */
     if (u > 1.0f) u = 1.0f;
 
-    switch (n->eff) {
+    switch (eff) {
     case 1:                             /* slide from the channel's previous
                                          * note; with none yet, from itself.
                                          * The glide is linear in FREQUENCY,
@@ -757,10 +828,14 @@ static float voice_sample(moy_voice *v, float dt, float rate)
     }
 
     g = (pitch_i < 0 || vol <= 0.0f) ? 0.0f : vol / 7.0f;
+    /* A chord is as loud as one note: n voices of uncorrelated pitch sum to
+     * sqrt(n) times one voice's power, so each is scaled by 1/sqrt(n). */
+    if (nv == 2) g *= 0.70710678f;
+    else if (nv == 3) g *= 0.57735027f;
     if (g > 0.0f) {
-        float freq = pitch_hz(pitch);
+        freq = pitch_hz(pitch);
         if (slide_from > 0.0f) freq = slide_from + (freq - slide_from) * u;
-        if (n->eff == 3) freq *= 1.0f - u;      /* drop: falls linearly to 0 */
+        if (eff == 3) freq *= 1.0f - u;         /* drop: falls linearly to 0 */
         v->phase += freq * dt;
         if (v->phase >= 1.0f) v->cyc ^= 1;      /* the saw buzz's 2x period */
         v->phase -= (float)(int)v->phase;
@@ -808,6 +883,17 @@ static float voice_sample(moy_voice *v, float dt, float rate)
     slew = dt / 0.0015f;
     if (v->amp < g) { v->amp += slew; if (v->amp > g) v->amp = g; }
     else            { v->amp -= slew; if (v->amp < g) v->amp = g; }
+    out = w * v->amp;
+
+    /* The upper voices keep their intervals over the root's frequency, so a
+     * slide, vibrato or drop moves the chord as one shape. One a step does
+     * not sound is let go, and costs nothing once it is silent. */
+    for (c = 0; c < MOY_A_VOICES - 1; c++)
+        if (up[c] > 0.0f || v->up[c].amp > 0.0f) {
+            int dw = (n->wave == 5 && detune == 2) ? 1 : n->wave;
+            out += chord_voice(v, &v->up[c], n->wave, dw, freq * up[c], dt2,
+                               up[c] > 0.0f ? g : 0.0f, dt, buzz, noiz);
+        }
 
     /* advance the sequencer; any KEYED step -- volume 0 included -- becomes
      * the channel's previous note. In PICO-8 every tracker slot has a key,
@@ -827,7 +913,7 @@ static float voice_sample(moy_voice *v, float dt, float rate)
             else voice_stop(v);
         }
     }
-    return w * v->amp;
+    return out;
 }
 
 /* -------------------------------------------------------------- verbs --- */
