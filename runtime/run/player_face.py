@@ -335,7 +335,8 @@ class AppFace:
         pass drew it, without a pass: a Python app drawn on change whose
         canvas only the run draws (`holds`), with no frame of its own to draw
         (`animates`), nothing marked dirty, no key, step or modifier it
-        reads, the pointer up and where the last pass saw it, its focus,
+        reads, the pointer up and marking what the last pass marked (where
+        it saw it, or a hover that moved along one mark), its focus,
         look and layout as they were, and nothing drawn over its page since
         (the FPS chip, `overdrew`). The frames a desk paints for another
         part of it -- a live wallpaper, a game's window -- then cost the app
@@ -356,9 +357,12 @@ class AppFace:
             return False
         st = _pointer_state(i, _UI_POINTER)
         saw = self._saw
-        if (st[2] & _P_DOWN or st[0] != saw[0] or st[1] != saw[1] or st[2] != saw[2]
+        if (st[2] & _P_DOWN or st[2] != saw[2]
                 or saw[3] != (1 if deaf else 0) or saw[4] != ws.look.look_gen):
             return False
+        if ((st[0] != saw[0] or st[1] != saw[1])
+                and not _ui_draw._C.api_hover_same(ui[0], st[0], st[1], st[2] & _P_LIVE)):
+            return False                # a hover that moved what it marks
         return not (pl._app_layout is not None and pl._layout_moved(False))
 
     def unchanged(self):

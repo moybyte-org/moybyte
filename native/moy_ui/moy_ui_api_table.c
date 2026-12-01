@@ -653,6 +653,13 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         kp->rh = (int16_t)rh;
         kp->s0 = kp->sn = 0;
     }
+    if (si >= 0 && c->cur[si].id == id) {
+        // its rows where they drew, for what a hover between passes marks
+        // (its ground, the cursor's arrow, as its pass's `bare` reads it):
+        // a card's place moves with every sample
+        int from = xa ? view.x + lead : view.y;
+        mua_rows_pitch(c, si, 2, xa, from - offset, from, car ? -1 : rh, count);
+    }
     if (!xa && !cl) {
         mua_rows_note(c, id, cur, view.y);
     }

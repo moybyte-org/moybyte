@@ -1132,6 +1132,9 @@ int moy_ui_api_tool(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t icon,
         mua_clip_out(&k);
     }
     tip_set(c, b, disabled ? mua_grey_hover(c, b) : st, label);    // greyed, it still names itself
+    if (disabled) {
+        mua_grey_note(c, b);
+    }
     return (st & MOY_UI_ST_ACTIVATED) != 0;
 }
 

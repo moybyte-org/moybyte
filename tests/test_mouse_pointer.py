@@ -538,3 +538,138 @@ def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_p
         d.frame(DT)
     assert sweep([(w // 2 + 9 * i, h // 2) for i in range(1, 5)])[0] == 0
     assert ws.pointer_shape() is None              # the arrow on the ground
+
+
+@pytest.mark.parametrize("app", ["Notes", "Files"])
+def test_a_mouse_over_an_app_window_owes_a_pass_only_where_its_hover_mark_moves(
+        tmp_path, monkeypatch, app):
+    """A mouse moving over an app's window on the desk -- Notes, a run's
+    page (`PlayerFace.still`), and Files, a shell app's (`AppHost.point`)
+    -- owes its page a pass only where what the hover marks changes
+    (`api_hover_same`: the stop, a list's row, a table's ground, a greyed
+    control's tooltip). Along one row it draws nothing (a pass a sample
+    held a mouse over Notes at 17 fps on the Guition P4), across the rows
+    each new mark is drawn, and what the glass shows where the mouse came
+    to rest without a pass is what a pass there draws."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws, open_cart, quiesce
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    for i in range(10):
+        moy_carts.save_file("docs", "note%02d.md" % i, b"hello\n", str(tmp_path / "carts"))
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    if app == "Notes":
+        open_cart(ws, "Notes")
+    else:
+        _open_app(ws, "Files")
+    for _ in range(6):
+        d.frame(DT)
+    quiesce(ws)
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def counted(self, *a, **k):
+        passes[0] += 1
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", counted)
+    cx, cy, cw, ch = ws.wm.windows[ws.wm.focus_key].content_rect()
+
+    def rest(n=30):
+        for _ in range(n):              # a mark's fade settles
+            d.frame(DT)
+
+    def sweep(points):
+        passes[0] = 0
+        for at in points:
+            d.hover(*at)
+            d.frame(DT)
+        return passes[0]
+
+    for y in range(cy + 4, cy + ch - 4, 2):
+        x0 = cx + cw // 4
+        sweep([(x0, y)])
+        rest(4)
+        if sweep([(x0 + i, y) for i in range(1, 31)]) == 0:
+            break
+    else:
+        assert False, "every hover along a row drew its page"
+    rest()
+    held = _shot(ws)
+    assert sweep([(x0 + 30, yy) for yy in range(y, cy + ch - 4, 2)]) > 0, \
+        "a hover across the rows draws no new mark"
+    rest()
+    sweep([(x0 + 30, y)])
+    rest()
+    assert _shot(ws) == held, "the glass a hover along a row left is not what a pass draws there"
+
+
+@pytest.mark.parametrize("app", ["Notes", "Files"])
+def test_a_cursor_moving_over_an_app_window_copies_no_window_and_leaves_no_trail(
+        tmp_path, monkeypatch, app):
+    """A visible cursor moving over a still app window keeps the frame quiet
+    (`_frame_is_quiet`): where its page draws no pass, no copy of the
+    window's content lands on the root (a whole-window copy a sample was
+    30 ms a frame on the Guition P4), and the cursor puts back what lay
+    under its last stamp itself, so no stale sprite stays where it passed."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws, open_cart, quiesce
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    if app == "Notes":
+        open_cart(ws, "Notes")
+    else:
+        _open_app(ws, "Files")
+    for _ in range(6):
+        d.frame(DT)
+    quiesce(ws)
+    cv = ws.sys_canvas
+    root = ws.wm.root_canvas
+    copies = []
+    blit = root.blit_strip_rect
+
+    def counted(*a, **k):
+        copies.append(a[5] * a[6])
+        return blit(*a, **k)
+
+    root.blit_strip_rect = counted
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def drawn(self, *a, **k):
+        passes[0] += 1
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", drawn)
+    cx, cy, cw, ch = ws.wm.windows[ws.wm.focus_key].content_rect()
+    y = cy + ch // 2
+
+    def snap(x0):
+        return [cv.pix(x, yy) for x in range(x0, x0 + 30) for yy in range(y - 4, y + 30)]
+
+    def at(x):
+        d.hover(x, y)
+        ws.pointer.visible = True
+        d.frame(DT)
+
+    xs = [cx + 40 + 50 * i for i in range(6)]
+    for i in range(ws.wm.retained_n() + 3):     # moving: every buffer takes the desk
+        at(xs[0] - 30 + i)
+    clean = {x: snap(x) for x in xs[1:]}
+    stale = 0
+    quiet = 0
+    for x in xs:
+        del copies[:]
+        passes[0] = 0
+        at(x)
+        if not passes[0]:
+            quiet += 1
+            assert not [n for n in copies if n >= cw * ch // 4], (x, copies)
+        for bx, b in clean.items():
+            if abs(bx - x) >= 50:
+                stale += sum(1 for p, q in zip(b, snap(bx)) if p != q)
+    assert stale == 0, "the cursor left stale pixels over the window"
+    assert quiet >= 3, "the hover drew its page on most samples"

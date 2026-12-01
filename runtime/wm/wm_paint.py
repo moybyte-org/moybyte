@@ -774,20 +774,16 @@ class WindowPaint:
     def _frame_is_quiet(self, dt):
         """True when nothing GLOBAL invalidated the retained ping-pong pixels
         this frame: the desk backdrop did not repaint under the windows, no
-        window is being dragged or resized, nothing is animating but a verbs
-        page moving on its own (`ws.ui_moving`, which changes its window's
-        content alone) or a game docked in the focused window (`_dock_host`),
-        and no cursor stamp needs erasing. Shared by the
-        window-skip and the chrome freeze."""
-        if (self._desk_painted or self._drag is not None
-                or self._resize is not None
-                or self.ws.animating(dt, False, self._dock_host() is None)
-                or self._scrim_up()):
-            return False
-        p = self.ws.pointer
-        if p is not None and getattr(p, "visible", False):
-            return False
-        return True
+        window is being dragged or resized, and nothing is animating but a
+        verbs page moving on its own (`ws.ui_moving`, which changes its
+        window's content alone) or a game docked in the focused window
+        (`_dock_host`). A moving cursor is none of these: it puts back what
+        lay under its last stamp in each buffer itself (`pointers.Under`).
+        Shared by the window-skip and the chrome freeze."""
+        return not (self._desk_painted or self._drag is not None
+                    or self._resize is not None
+                    or self.ws.animating(dt, False, self._dock_host() is None)
+                    or self._scrim_up())
 
     def _draw_windows(self, dt):
         self.sync_windows()
@@ -1109,8 +1105,9 @@ class WindowPaint:
     def _shown_ok(self, win):
         """Whether, this frame, `win`'s content rect on the root is written by
         that window alone: it is on top (`_top_win`) and focused, nothing under it drew
-        into it, and nothing above it draws -- no overlay, popover, scrim or
-        cursor, the chrome quiet (no drag, resize or desk repaint)."""
+        into it, and nothing above it draws -- no overlay, popover or scrim
+        (a cursor puts back its own stamp), the chrome quiet (no drag,
+        resize or desk repaint)."""
         if not self.chrome_quiet or self._under_hit:
             return False
         if (self.cache_sig & ~2) != 0 or self._pop_live() or self.popover_owed():

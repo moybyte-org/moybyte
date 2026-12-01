@@ -179,6 +179,8 @@ void mua_table_floor(moy_ui_ctx_t *c, int base, int rh, int was, int was_mark, i
 void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 int mua_rule_h(const moy_ui_ctx_t *c);
 void mua_rows_note(moy_ui_ctx_t *c, uint32_t id, int row, int top);
+void mua_rows_pitch(moy_ui_ctx_t *c, int i, int kind, int across, int org, int from, int rh, int n);
+void mua_grey_note(moy_ui_ctx_t *c, moy_ui_box_t b);
 int mua_pmetric(const moy_ui_ctx_t *c, int slot);
 void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int used,
                    int flags, const moy_ui_over_t *o);
