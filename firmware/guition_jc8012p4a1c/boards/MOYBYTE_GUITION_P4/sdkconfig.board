@@ -259,6 +259,19 @@ CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=y
 # a handshake waits for that answer, so lwIP's random first delay is off.
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 
+# No PPP: the board's network is the C6's WiFi over ESP-Hosted SDIO, and
+# nothing dials a serial modem (lwIP's PPP and MicroPython's network.PPP,
+# about 43 KB of the app image).
+CONFIG_LWIP_PPP_SUPPORT=n
+CONFIG_LWIP_PPP_PAP_SUPPORT=n
+CONFIG_LWIP_PPP_CHAP_SUPPORT=n
+
+# No wired Ethernet: the board has no PHY or jack, and nothing here dials
+# one (the P4's EMAC, the SPI Ethernet chips' drivers and MicroPython's
+# network.LAN, about 120 KB of the app image).
+CONFIG_ETH_USE_ESP32_EMAC=n
+CONFIG_ETH_USE_SPI_ETHERNET=n
+
 # --- the PMP is the kernel's -------------------------------------------------
 # A native module runs in U-mode under the PMP layout moy_umode.c writes on
 # each core at start (native/moy_elf/README.md, "Isolation"). This option
