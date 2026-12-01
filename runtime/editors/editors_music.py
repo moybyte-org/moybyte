@@ -276,6 +276,13 @@ class MusicEditor(OpHistoryMixin):
             if m:
                 self.slot = _me_clamp(int(i), 0, m - 1)
 
+    def select_step(self, k):
+        """Put the step cursor on step `k` of the open sound (clamped), in
+        either view."""
+        n = self.step_count()
+        if n:
+            self.step = _me_clamp(int(k), 0, n - 1)
+
     def move_cursor(self, d):
         """Move the step/slot cursor by d (honors magnitude, clamped to the ends)."""
         if self.view == self.SFX_VIEW:

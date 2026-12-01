@@ -6,9 +6,8 @@ name and the tools do not fit, the status gives way, then the icon, then
 the words, the pane's icon naming it (`form`); the tools its
 content carries and the more menu of those that did not fit; the Game's
 auto-reload and Pause; the Code pane's file tabs, Find, Go to definition and its more
-menu; the Sound pane's play, speed (not a clip's), loop, rename and, where no Sounds list
-shows, its sounds menu; the Sounds list's Record (where there is a microphone) and new sound;
-and Grow.
+menu; the Song pane's Tempo (slower, its rows a second, faster), its play and, where no
+Sounds list shows, the sounds' menu; and Grow.
 
 The page stands on the whole pane, the header its top row and the body's
 room left to the pane's own page under it (`below`), so a more menu hangs
@@ -118,10 +117,8 @@ ui.action("code_row", "Use", _code_row, takes="row")
 ui.action("new_sound", "New sound", lambda: _act("new_sound"))
 ui.action("record", "Record a sound", lambda: _act("record"))
 ui.action("sounds", "Sounds", lambda: _act("sound", "menu"))
-ui.action("rename", "Rename", lambda: _act("sound", "rename"))
-ui.action("loop", "Loop", lambda: _act("sound", "loop"))
-ui.action("slower", "Slower", lambda: _act("sound", "slower"))
-ui.action("faster", "Faster", lambda: _act("sound", "faster"))
+ui.action("slower", "Slower tempo", lambda: _act("sound", "slower"))
+ui.action("faster", "Faster tempo", lambda: _act("sound", "faster"))
 ui.action("play", "{sounding?Pause:Play}", lambda: _act("sound", "play"))
 
 
@@ -145,8 +142,6 @@ def head_page():
             ui.label("", shown="kind=short")
             ui.tabs("file", text="{.k}", on="chose_file", shown="kind=code")
             ui.button("sounds", icon="down", kind="bar", alone=True, w="{cell}", shown="sound && sounds_menu")
-            ui.button("rename", icon="pencil", kind="bar", alone=True, w="{cell}", shown="sound")
-            ui.button("loop", icon="rotate", kind="bar", alone=True, w="{cell}", marked="looping", shown="sound")
             ui.button("slower", icon="back", kind="bar", alone=True, w="{cell}", shown="sound && !clip")
             ui.label("{speed}", size="text", shown="sound && !clip")
             ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound && !clip")

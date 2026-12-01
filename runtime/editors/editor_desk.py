@@ -37,7 +37,6 @@ import moybuf
 import editor_heads as Heads
 import editor_panes as P
 import editor_parts as Parts
-import clip_record
 import view_host as _V
 import layout_base as _lb
 from layers import Layer
@@ -966,8 +965,10 @@ class EditorDesk(Layer):
                 return None
             if snd.asking():
                 return False            # a popover over the panes beside it
-            return (id(me), me._hist.gen, me.view, me.sfx_idx, me.track_idx,
-                    len(me.bank.sfx), len(me.bank.music), ws.music_ui.music_preview)
+            v = ws.music_ui.view
+            return (id(me), me._hist.gen, me.bank.rev, me.view, me.sfx_idx, me.track_idx,
+                    me.slot, me.lane, me.sel, len(me.bank.sfx), len(me.bank.music),
+                    ws.music_ui.music_preview, v.first, v.grid.first, v.flash)
         if c == "map":
             mu = ws.map_ui
             return (mu.map_tool, mu.map_erase)
@@ -1168,8 +1169,10 @@ class EditorDesk(Layer):
 
     def _headless(self, pane):
         """The Settings workspace's game has no header: the game at 2x
-        where the pane holds it (EDITOR_LAYOUT.md)."""
-        return self.key == "settings" and pane == ("game",)
+        where the pane holds it (EDITOR_LAYOUT.md); nor has the Sound
+        workspace's Music pane, whose page heads itself with the slot's
+        lane and sound (docs/media/editor_2026-12)."""
+        return (self.key == "settings" and pane == ("game",)) or (self.key == "sound" and pane == ("music",))
 
     def _slot_live(self):
         """Whether the Run slot draws the playtest's live frame itself: a
@@ -1319,7 +1322,7 @@ class EditorDesk(Layer):
         cell = 32 * u
         fs = ws.look.effective_font_scale()
         fixed = (cell * (1 + 2 * (c == "game")) + 4 * u
-                 + (7 * cell if c == "music" else cell if c == "sounds" else 0))
+                 + (5 * cell if c == "song" else 0))
         short = len(pane) > 1 and self._tabs_w(pane, -1, u) > w - fixed - 8 * u
         tools, folded = self._head_fit(pane, c, x, w, u, short)
         cur = self._tabs.get(pane, 0)
@@ -1364,14 +1367,13 @@ class EditorDesk(Layer):
         keys = _V.hint_kind() == "keys"
         if self._code_rows[0] != keys:
             self._code_rows = (keys, tuple((ic, _word(wd, keys), op) for ic, wd, op in _CODE_MORE))
-        snd = ws.music_ui.sound.head_vals(self) if c == "music" else (False, False, "", False, False, False)
+        snd = ws.music_ui.sound.head_vals(self) if c == "song" else (False, False, "", False, False, False)
         return (kind, form, icon, title, status, tabs, tab, shorts,
                 tuple((ic, _word(wd, keys), op, self._tool_on(op)) for ic, wd, op in reversed(tools)),
                 tuple((ic, _word(wd, keys), op) for ic, wd, op in folded),
                 (c == "game", self.paused, ws.editor_app.playing(), self.reloads), files, file,
                 find, snd,
-                (c == "sounds" and self.key == "sound",
-                 c == "sounds" and self.key == "sound" and clip_record.can_record()),
+                (False, False),
                 (cell, 1, lead, max(1, h - self._head_h(u)), min(w - 16 * u, 160 * u * fs),
                  min(w - 16 * u, 200 * u * fs), self._code_rows[1]))
 
@@ -1498,7 +1500,7 @@ class EditorDesk(Layer):
             return "Sprite %d" % ws.paint.n
         if c == "code":
             return ws.text.code_file_name()
-        if c == "music":
+        if c == "song":
             return ws.music_ui.sound.title()
         return label
 
@@ -1560,6 +1562,8 @@ class EditorDesk(Layer):
             return "%d\u00d7" % self._scale
         if c == "made":
             return "made by your blocks"
+        if c == "song":
+            return self.ws.music_ui.sound.status()
         return ""
 
     def _keys_pane(self):
