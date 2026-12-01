@@ -1066,9 +1066,9 @@ int moy_pmem_settle(const char *path);
 #pragma weak moy_pmem_settle
 
 // runtime/carts/moy_sync.py's is_binary: a cart's cover and its saves by name, a
-// theme package's fonts and sheets by suffix.
+// theme package's fonts and sheets and a cart's recorded sounds by suffix.
 static int is_binary(const char *name) {
-    static const char *const suffixes[] = {".fnt", ".moygfx"};
+    static const char *const suffixes[] = {".fnt", ".moygfx", ".pcm"};
     size_t n = strlen(name);
     if (strcmp(name, "cover.png") == 0 || strcmp(name, "pmem.bin") == 0) {
         return 1;

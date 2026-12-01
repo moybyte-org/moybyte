@@ -1045,6 +1045,7 @@ def test_a_theme_packages_fonts_and_sheets_cross_as_their_bytes(tmp_path):
     for f in (root / "dusk.moy").iterdir():
         assert (dst / "dusk.moy" / f.name).read_bytes() == f.read_bytes(), f.name
     assert moy_sync.is_binary("dusk.moy/ui.fnt") and moy_sync.is_binary("a.moygfx")
+    assert moy_sync.is_binary("hop.moy/clip_00.pcm") and not moy_sync.is_binary(".pcm")
     assert not moy_sync.is_binary(".fnt") and not moy_sync.is_binary("fnt")
     assert not moy_sync.is_binary("dusk.moy/theme.json")
 
