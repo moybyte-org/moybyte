@@ -786,6 +786,7 @@ def _rot_lib():
                                               ctypes.c_bool]),
                            ("moy_rot_set_angle", [R, ctypes.c_int]),
                            ("moy_rot_note_damage", [R] + [ctypes.c_int] * 4),
+                           ("moy_rot_note_beside", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_strip_moved", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_set_strips", [R, ctypes.POINTER(_Rect), ctypes.c_int]),
                            ("moy_rot_flush", [R]), ("moy_rot_present_pending", [R]),

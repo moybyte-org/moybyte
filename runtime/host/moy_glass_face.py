@@ -149,6 +149,8 @@ class moy_rot_t(_c.Structure):
         ("stale", (moy_rect_t * 8) * 3),
         ("ndamage", _c.c_int),
         ("damage", moy_rect_t * 32),
+        ("nbeside", _c.c_int),
+        ("beside", moy_rect_t * 3),
         ("nstrips", _c.c_int),
         ("strip_moved", _c.c_uint8),
         ("strips", moy_rect_t * 4),

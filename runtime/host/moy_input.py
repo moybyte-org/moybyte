@@ -211,7 +211,8 @@ _LIB = [None]
 # This module's share of the host's one library (runtime/host/host_native.py).
 PART = native_build.Part("input", ("moy_input.h", "moy_event.h", "moy_htab.h", "moy_touch.h", "moy_drivers.h",
                                    "moy_hid.h", "moy_hidrep.h", "moy_touch.c", "moy_kbd.c", "moy_touchdev.c",
-                                   "moy_pad3.c", "moy_hid.c", "moy_hidrep.c"), (_INPUT, _SPINE), shim=_SHIM)
+                                   "moy_pad3.c", "moy_hid.c", "moy_hidrep.c", "moy_tpad.h", "moy_tpad.c"),
+                         (_INPUT, _SPINE), shim=_SHIM)
 
 
 def build(verbose=False):
@@ -1066,6 +1067,21 @@ def raw_keys():
                                  ctypes.byref(s)):
         out.append((a.value, b.value, c.value, s.value))
     return tuple(out)
+
+
+def tpad_paint(fb, stride, rows, nbufs):
+    """The touch pad's changes as the kernel's front draws them
+    (moy_tpad_paint) into `fb`, a writable RGB565 buffer `stride` pixels a
+    row and `rows` tall, for a compositor keeping `nbufs` buffers: the rects
+    written, (x, y, w, h) each."""
+    d = _lib()
+    d.moy_tpad_paint.argtypes = [ctypes.c_void_p, _I, _I, _I, ctypes.c_void_p]
+    d.moy_tpad_paint.restype = _I
+    mv = memoryview(fb).cast("B")
+    px = (ctypes.c_char * len(mv)).from_buffer(mv)
+    out = (ctypes.c_int16 * 12)()
+    n = d.moy_tpad_paint(px, int(stride), int(rows), int(nbufs), out)
+    return [tuple(out[4 * i:4 * i + 4]) for i in range(n)]
 
 
 class _Fields:

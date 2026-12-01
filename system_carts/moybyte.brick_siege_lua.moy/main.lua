@@ -523,8 +523,11 @@ function _update(dt)
             menu = 0
             return
         end
-        local tp = touch and touch() or nil
-        local tapped = tp ~= nil and tp[3]
+        -- touch() is (x, y, tapped, held), or nothing with no pointer
+        local tx, ty, tapped
+        if touch then
+            tx, ty, tapped = touch()
+        end
         if menu == 1 then
             if btnp("a") or btnp("run") or tapped then
                 sfx(1)
@@ -539,13 +542,13 @@ function _update(dt)
         elseif btnp("b") then
             menu = 1
             return
-        elseif tapped and tp[1] >= 52 and tp[1] <= 268 then
-            if tp[2] >= 116 and tp[2] < 140 then
+        elseif tapped and tx >= 52 and tx <= 268 then
+            if ty >= 116 and ty < 140 then
                 menu_sel = 0
                 sfx(1)
                 menu = 0
                 return
-            elseif tp[2] >= 140 and tp[2] < 166 then
+            elseif ty >= 140 and ty < 166 then
                 menu_sel = 1
                 sfx(1)
                 if moybyte and moybyte.lobby then

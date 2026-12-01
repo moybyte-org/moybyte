@@ -134,8 +134,13 @@ def test_a_key_hides_it_and_a_touch_brings_it_back(tmp_path):
     drv.touch_up()
     _frames(ws, drv, 2)
     assert tp.on and tp.shows()
-    _stick(ws, drv, tp.ring, 0, n=2)
-    assert ws.wm.play_viewport() is None, "the console keeps the frame a finger holds the pad in"
+    _stick(ws, drv, tp.ring // 2, 0, n=0)
+    drv.touch_drag(tp.cx + tp.ring, tp.cy)
+    drv.frame(DT)
+    assert ws.wm.play_viewport() is None, "a knob moving is painted by the console"
+    _frames(ws, drv, 4)
+    assert tp.holding() and tp.still() and ws.wm.play_viewport() is not None, \
+        "a hold standing in every buffer goes to the kernel's front with the game"
     drv.touch_up()
     _frames(ws, drv, 4)
     assert tp.still() and ws.wm.play_viewport() is not None, \
@@ -491,3 +496,213 @@ def test_a_game_played_by_touch_from_boot_takes_the_front_beside_the_pad(tmp_pat
         if mp.front_live():
             mp.front_end(mp.END_MENU)
         mp.front_ops(None, 0, 0)
+
+
+def _front_beside_pad(tmp_path):
+    """Bullet Storm (Lua, VM-free) in console mode on a touch console, in the
+    kernel's front, whose stand-in compositor shows the game on the
+    console's own glass and draws the pad's changes there (moy_tpad_paint):
+    (ws, the run's input table, the glass canvas)."""
+    import shutil
+    mp = pytest.importorskip("runtime.moy_play")
+    try:
+        mp._play()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    import ctypes
+    seed = os.path.join(ROOT, "system_carts", "moybyte.bullet_storm.moy")
+    carts = tmp_path / "carts"
+    carts.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(seed, str(carts / "moybyte.bullet_storm.moy"))
+    buf = (ctypes.c_uint16 * (320 * 240))()
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    gc = ws.glass_canvas
+
+    def bind():
+        vp = ws.wm.play_viewport()
+        return vp is not None and mp.front_ops(
+            buf, 320, 240, glass=(gc._buf, gc._stride, gc._bh, vp[0], vp[1], vp[2]))
+
+    ws.front_bind = bind
+    ws.wm.enter_console()
+    _frames(ws, drv)
+    open_cart(ws, "Bullet Storm")
+    pl = ws.run.player
+    for _ in range(6):
+        if pl.front:
+            break
+        ws.mark_dirty()
+        drv.frame(DT)
+    assert pl.front and mp.front_live(), "the run did not take the front beside the pad"
+    return ws, mp._BOUND[0], gc, mp
+
+
+def _pad_px(gc, tp):
+    """The pad's stick, B and A squares on the glass, as rows of pixels."""
+    mv = memoryview(gc._buf).cast("H")
+    st = gc._stride
+    out = []
+    r = tp.ring
+    for x, y, s in ((tp.cx - r, tp.cy - r, 2 * r + 1), tp.b[:3], tp.a[:3]):
+        out.append([bytes(mv[(y + j) * st + x:(y + j) * st + x + s]) for j in range(s)])
+    return out
+
+
+def test_a_finger_on_the_pad_keeps_the_front_and_it_draws_what_the_console_draws(tmp_path):
+    """A platformer is played with the stick held: on a P4 a held finger
+    handed the console the frame, and Brick Siege Lua lost the front's speed
+    exactly while a child played. The front takes the pad's fingers -- the
+    stick's directions and A from a second finger reach the game -- and
+    draws the knob and the lit button from the faces the console's toolkit
+    drew, so its pixels are the console's paint of the same hold, which the
+    console takes back with the frame (pinned pixel for pixel)."""
+    ws, inp, gc, mp = _front_beside_pad(tmp_path)
+    tp = ws.tpad
+    try:
+        finger = inp.source("glass")
+        now = [5000]
+
+        def step():
+            inp.begin_frame()
+            now[0] += 33
+            return mp.front_frame(now[0], 33333)
+
+        still = _pad_px(gc, tp)
+        finger.point(tp.cx, tp.cy, True, edge=True)
+        assert step() == 1, "a press on the stick keeps the front"
+        for i in range(1, 5):
+            finger.point(tp.cx + tp.ring * i // 4, tp.cy - 3, True)
+            assert step() == 1
+        cid = mi.contact_id()
+        ax, ay = _centre(tp.a)
+        finger.contacts([(ax, ay, cid, mi.C_EDGE)])
+        assert step() == 1, "A pressed by a second finger keeps the front"
+        finger.contacts([(ax, ay, cid, 0)])
+        assert step() == 1
+        inp.begin_frame()
+        assert mp.front_live() and ws.run.player.front
+        assert inp.held("right") and not inp.held("up") and inp.held("a"), \
+            "the stick and A press the game's buttons from the front"
+        drawn = _pad_px(gc, tp)
+        assert drawn[0] != still[0] and drawn[2] != still[2] and drawn[1] == still[1], \
+            "the front drew the knob and A, and left B"
+        # the console's frame takes the holds back and paints the same pad
+        tp.from_front()
+        assert tp.grab == T.G_STICK and tp._sec[T.G_A] == cid and tp.dirs == T.D_RIGHT
+        tp.paint(gc, 0, 0)
+        assert _pad_px(gc, tp) == drawn, "the front's pad is the console's, pixel for pixel"
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
+def test_the_front_lets_go_and_pause_is_the_consoles(tmp_path):
+    """The stick lifted springs back and drops its direction in front; A
+    tapped is read by one merge; a press on pause gives the console the
+    frame (its pause card is the console's)."""
+    ws, inp, gc, mp = _front_beside_pad(tmp_path)
+    tp = ws.tpad
+    try:
+        finger = inp.source("glass")
+        now = [5000]
+
+        def step():
+            inp.begin_frame()
+            now[0] += 33
+            return mp.front_frame(now[0], 33333)
+
+        still = _pad_px(gc, tp)
+        finger.point(tp.cx, tp.cy, True, edge=True)
+        step()
+        finger.point(tp.cx - tp.ring, tp.cy, True)
+        step()
+        inp.begin_frame()
+        assert inp.held("left")
+        finger.point(tp.cx - tp.ring, tp.cy, False)
+        assert step() == 1
+        inp.begin_frame()
+        assert not inp.held("left") and _pad_px(gc, tp) == still, "the knob home, unlit"
+        ax, ay = _centre(tp.a)
+        finger.point(ax, ay, True, edge=True)
+        assert step() == 1
+        finger.point(ax, ay, False)
+        assert step() == 1
+        assert inp.held("a"), "a tap is read by a merge"
+        inp.begin_frame()
+        assert not inp.held("a")
+        px, py = _centre(tp.pause)
+        finger.point(px, py, True, edge=True)
+        assert step() == -1, "a press on pause is the console's"
+        assert not mp.front_live() and mp.info()[6] is False
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
+def test_a_hold_the_console_made_goes_to_the_front_with_the_game(tmp_path):
+    """A finger already on the stick when the front takes the game (a hold
+    from before a resume, or from the run's first frames): the front takes
+    the hold with the pad (TouchPad.arm_front), so the direction stays held
+    and the release, which only the front sees, lets it go."""
+    ws, inp, gc, mp = _front_beside_pad(tmp_path)
+    tp = ws.tpad
+    try:
+        still = _pad_px(gc, tp)
+        # the console's hold, as its own frames left it
+        tp.grab = T.G_STICK
+        tp._ox, tp._oy = tp.cx, tp.cy
+        tp._stick(tp.ring, 0)
+        tp._moved -= 10                 # painted into every buffer since
+        assert tp.holding() and tp.still() and tp.arm_front(), \
+            "a hold the console painted goes to the front"
+        finger = inp.source("glass")
+        finger.point(tp.cx + tp.ring, tp.cy, True)
+        inp.begin_frame()
+        assert mp.front_frame(9000, 33333) == 1
+        inp.begin_frame()
+        assert inp.held("right"), "the front keeps the console's hold"
+        finger.point(tp.cx + tp.ring, tp.cy, False)
+        inp.begin_frame()
+        assert mp.front_frame(9033, 33333) == 1
+        inp.begin_frame()
+        assert not inp.held("right") and _pad_px(gc, tp) == still, \
+            "its release in front lets it go and draws the knob home"
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
+def test_the_pads_numbers_are_moy_tpads():
+    """The controls, the direction bits and the faces the Python pad names
+    are native/moy_input/moy_tpad.h's, which the front reads them by."""
+    import re
+    with open(os.path.join(ROOT, "native", "moy_input", "moy_tpad.h")) as f:
+        h = f.read()
+
+    def enum(first):
+        body = h[h.index(first):]
+        body = body[:body.index("}")]
+        out, v = {}, -1
+        for name, val in re.findall(r"(MOY_TPAD_\w+)(?:\s*=\s*(\d+))?", body):
+            v = int(val) if val else v + 1
+            out[name] = v
+        return out
+
+    g = enum("MOY_TPAD_NONE")
+    assert (T.G_NONE, T.G_STICK, T.G_A, T.G_B, T.G_PAUSE) == (
+        g["MOY_TPAD_NONE"], g["MOY_TPAD_STICK"], g["MOY_TPAD_A"], g["MOY_TPAD_B"],
+        g["MOY_TPAD_PAUSE"])
+    d = enum("MOY_TPAD_LEFT")
+    assert (T.D_LEFT, T.D_RIGHT, T.D_UP, T.D_DOWN) == (
+        d["MOY_TPAD_LEFT"], d["MOY_TPAD_RIGHT"], d["MOY_TPAD_UP"], d["MOY_TPAD_DOWN"])
+    f = enum("MOY_TPAD_F_GROUND")
+    assert (T.F_GROUND, T.F_KNOB, T.F_KNOB + 1, T.F_B, T.F_B + 1, T.F_A, T.F_A + 1) == (
+        f["MOY_TPAD_F_GROUND"], f["MOY_TPAD_F_KNOB"], f["MOY_TPAD_F_KNOB_HOT"],
+        f["MOY_TPAD_F_B"], f["MOY_TPAD_F_B_HOT"], f["MOY_TPAD_F_A"], f["MOY_TPAD_F_A_HOT"])
+    s = enum("MOY_TPAD_S_KX")
+    assert s["MOY_TPAD_STICK_OUT"] == 5

@@ -33,7 +33,7 @@
   "moy_input": {
     "about": "the input sources and drivers, native/moy_input/moy_input.h",
     "host": "moy_input",
-    "headers": ["moy_input.h", "moy_hid.h", "moy_event.h"],
+    "headers": ["moy_input.h", "moy_hid.h", "moy_event.h", "moy_tpad.h"],
     "structs": [
       "moy_input_ptr_t", "moy_event_t", "moy_input_ring_info_t", "moy_input_isr_t", "moy_i2c_t",
       "moy_input_contact_t", "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t",
@@ -69,7 +69,8 @@
       "MOY_EV_KEYS as EV_KEYS", "MOY_EV_TOUCH as EV_TOUCH", "MOY_EV_PAD as EV_PAD",
       "MOY_EV_ALL as EV_ALL", "MOY_EV_ISR as PROV_ISR", "MOY_EV_FIFO as PROV_FIFO",
       "MOY_EV_POLL as PROV_POLL", "MOY_EV_DEPTH as EV_DEPTH",
-      "MOY_EV_ISR_DEPTH_MAX as EV_ISR_DEPTH_MAX"
+      "MOY_EV_ISR_DEPTH_MAX as EV_ISR_DEPTH_MAX",
+      "MOY_TPAD_GEO as TPAD_GEO", "MOY_TPAD_KEPT as TPAD_KEPT"
     ],
     "rows": [
       {"py": "NAMES", "hand": true},
@@ -139,7 +140,13 @@
       {"py": "hid_buttons_for_key(key, cart=True)", "hand": true, "absent": ["mp"]},
       {"py": "map_point(x, y, w, h, swap, flip_x, flip_y, raw_w=0, raw_h=0, raw_x0=0, raw_y0=0)", "hand": true, "absent": ["mp"]},
       {"py": "raw_keys()", "hand": true, "absent": ["mp"]},
-      {"py": "usage_to_keycode(usage, modifiers=0, caps=False)", "hand": true, "absent": ["mp"]}
+      {"py": "usage_to_keycode(usage, modifiers=0, caps=False)", "hand": true, "absent": ["mp"]},
+      {"py": "tpad_geo(geo)", "c": "moy_tpad_geo", "span": ["geo"], "doc": "The touch pad's geometry, TPAD_GEO int16 words (moy_tpad.h): 0, or -1.", "example": [{"bytes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}]},
+      {"py": "tpad_at(x, y)", "c": "moy_tpad_at", "noalloc": true, "doc": "The pad's control a press at glass (x, y) lands on (touch_pad.py's G_*).", "example": [10, 10]},
+      {"py": "tpad_stick(dx, dy, out)", "c": "moy_tpad_stick", "wbuf": ["out"], "noalloc": true, "doc": "The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1).", "example": [3, 4, {"bytearray": 10}]},
+      {"py": "tpad_face(face, op, buf, stride, dx, dy)", "c": "moy_tpad_face", "wbuf": ["buf"], "doc": "Face `face` and a canvas buffer: op 0/1 fill its square with 0x0000/0xffff, 2 takes the face (moy_tpad.h).", "example": [0, 2, {"bytearray": 8}, 2, 0, 0]},
+      {"py": "tpad_hand(arm, kept)", "c": "moy_tpad_hand", "wbuf": ["kept"], "doc": "The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h).", "example": [0, {"bytearray": 84}]},
+      {"py": "tpad_paint(fb, stride, rows, nbufs)", "hand": true, "absent": ["mp"]}
     ]
   },
   "moy_gatt": {

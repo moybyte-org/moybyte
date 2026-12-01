@@ -13,7 +13,7 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import (a_cart_error_names_its_line, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
+from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
 
@@ -436,6 +436,12 @@ def test_a_vm_free_frame_makes_no_crossing(board, spec, title):
 @pytest.mark.parametrize("spec,title", VM_FREE_SEEDS)
 def test_a_front_run_makes_no_crossing(board, spec, title):
     a_front_run_makes_no_crossing(board, spec, title, clear=_door()["clear"])
+
+
+@needs("console", "lua", "check:touch")
+def test_a_held_stick_keeps_the_front(board):
+    a_held_stick_keeps_the_front(board, "brick siege lua", "Brick Siege Lua",
+                                 clear=_door()["clear"])
 
 
 @needs("console", "lua", "uitree")

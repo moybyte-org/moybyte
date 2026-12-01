@@ -11,6 +11,7 @@ against the stubbed `moy_dsi`/`moy_ppa` below exactly as they do on glass.
 """
 
 import contextlib
+import ctypes
 import importlib.util
 import sys
 import types
@@ -1165,6 +1166,37 @@ def test_a_described_frame_with_a_game_paints_the_game_and_rotates_its_rect_too(
         # the small damage rect is a plain rotate and goes first; the game
         # rect (307K px) is bounced and goes last
         assert rects[-2:] == [(900, 300, 300, 200), (0, 50, 1280, 480)]
+
+
+def test_rects_written_beside_a_quiet_game_ride_its_direct_frame():
+    """The kernel's front draws the touch pad's changes beside the game
+    (moy_tpad.h) and names them with note_beside: clear of the game they keep
+    the frame quiet -- the game direct, each rect rotated from the paint
+    buffer -- and a frame that cannot keep it quiet (one over the game)
+    rotates the whole paint buffer, the game painted into it."""
+    from runtime import glass_binding as gb
+
+    def beside(comp, x, y, w, h):
+        gb._rot_lib().moy_rot_note_beside(ctypes.byref(comp._r), x, y, w, h)
+
+    with rotated() as (mod, comp, dsi, ppa, lit):
+        step(comp)
+        game(comp)
+        step(comp)
+        game(comp)
+        step(comp)                                     # converged: direct
+        assert len(ppa.direct) == 1
+        painted = game(comp, quiet=True)
+        beside(comp, 900, 300, 120, 120)
+        comp.flush()
+        assert painted == [] and len(ppa.direct) == 2, "the game stays direct"
+        rects = [r[4:8] for r in ppa.rotates if r[8] == 90]
+        assert rects[-1] == (900, 300, 120, 120), "the pad's rect from the paint buffer"
+        comp.present_pending()
+        painted = game(comp, quiet=True)
+        beside(comp, 700, 300, 120, 120)               # over the game's 100..740
+        comp.flush()
+        assert painted == [1] and len(ppa.direct) == 2, "over the game: the whole buffer"
 
 
 def test_damage_is_clipped_and_an_empty_rect_is_nothing():

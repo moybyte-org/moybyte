@@ -986,6 +986,17 @@ void moy_ppa_k_sync(void);
 #pragma weak moy_ppa_k_scale_nb
 #pragma weak moy_ppa_k_snap
 #pragma weak moy_ppa_k_sync
+// The console's touch pad beside the game (native/moy_input's moy_tpad.h):
+// what changed of it, drawn into the buffer a present is about to show.
+#if __has_include("moy_tpad.h")
+#include "moy_tpad.h"
+#else
+typedef struct {
+    int16_t x, y, w, h;
+} moy_tpad_rect_t;
+int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, moy_tpad_rect_t *out);
+#endif
+#pragma weak moy_tpad_paint
 // moy_gfx_kernels.h's nearest-neighbour upscale (moy_gfx is in every console).
 void mg_blit565_scale(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int dy,
                       const uint16_t *src, size_t scap, int sw, int sh, int scale);
@@ -1003,6 +1014,7 @@ static struct {
     uint32_t shown;                     // frames shown from the cart's memory
     size_t kept_off;                    // where the last one's copy sits in `frames`
     uint8_t kept_fmt;                   // ...and its layout: moy_fold's LE565 1, IDX8 2
+    bool padded;                        // this present's buffer has the pad drawn
 } G;
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_frames);
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_scr);
@@ -1110,13 +1122,34 @@ static uint16_t *front_dsi_canvas(void *ctx, int *w, int *h) {
     return G.game;
 }
 
+// The touch pad's changes into buffer `fb` (w x h) of a compositor keeping
+// `nbufs`: the rects written into `out`, their count.
+static int front_pad(mp_obj_t fb, int w, int h, int nbufs, moy_tpad_rect_t *out) {
+    size_t n;
+    uint16_t *px = view_px(fb, &n);
+    return moy_tpad_paint != NULL && n >= (size_t)w * (size_t)h
+           ? moy_tpad_paint(px, w, h, nbufs, out) : 0;
+}
+
+// ...into DSI buffer `fb`, once a present: before the game's composite,
+// whose PPA submit writes back the rows it lands on.
+static void front_dsi_pad(glass_dsi_obj_t *c, mp_obj_t fb) {
+    moy_tpad_rect_t out[3];
+    if (!G.padded) {
+        G.padded = true;
+        front_pad(fb, (int)c->w, (int)c->h, c->d.nfbs, out);
+    }
+}
+
 static void front_dsi_present(void *ctx, bool drew) {
     glass_dsi_obj_t *c = ctx;
     if (!drew) {
         return;
     }
-    glass_game(mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL),
-               (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
+    mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
+    front_dsi_pad(c, fb);
+    G.padded = false;
+    glass_game(fb, (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
                G.gh, G.scale, false, false);
     moy_dsi_present(&c->d, false);
 }
@@ -1134,12 +1167,14 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
         return false;                   // a palette frame: ESP-IDF has no palette scale
     }
     size_t n;
-    uint16_t *dst = view_px(mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back),
-                                          MP_OBJ_SENTINEL), &n);
+    mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
+    uint16_t *dst = view_px(fb, &n);
+    front_dsi_pad(c, fb);               // a scale the PPA refuses: the present's, kept
     if (moy_ppa_k_scale_nb(dst, (int)c->w, (int)c->h, G.ox, G.oy, px, G.gw, G.gh,
                            G.scale) != 0) {
         return false;
     }
+    G.padded = false;
     c->d.composite_pending = true;
     long off = moy_ppa_k_snap(G.fr, G.fr_len, px, (size_t)G.gw * (size_t)G.gh * 2u);
     moy_dsi_present(&c->d, false);
@@ -1182,6 +1217,13 @@ static mp_obj_t front_rot_quiet(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(front_rot_quiet_obj, front_rot_quiet);
 
 static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame) {
+    // The touch pad's changes into the paint buffer this flush rotates from,
+    // each a rect beside the game's quiet one (two paint buffers in turn).
+    moy_tpad_rect_t out[3];
+    int np = front_pad(c->bufs[MOY_ROT_PAINT0 + c->r.pi], c->r.w, c->r.h, 2, out);
+    for (int i = 0; i < np; i++) {
+        moy_rot_note_beside(&c->r, out[i].x, out[i].y, out[i].w, out[i].h);
+    }
     moy_rot_game_t *g = &c->r.game;
     g->sw = G.gw;
     g->sh = G.gh;

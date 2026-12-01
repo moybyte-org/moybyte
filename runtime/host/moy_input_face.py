@@ -7,16 +7,18 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "contact_id", "typed", "pin_clock", "hid_usage", "SOURCES", "RING_SOURCES", "PLAYERS",
-    "UNION", "CONTACTS", "C_EDGE", "C_PRIMARY", "C_OUT", "SLOTS", "SLOT_WORDS",
-    "CURSOR_IDLE_MS", "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT",
-    "CTRL", "SHIFT", "ALT", "SUPER", "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY",
-    "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME",
-    "KEY_END", "EV_VERSION", "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A",
-    "EV_ID", "EV_B", "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN",
-    "EV_TOUCH_MOVE", "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET",
-    "EV_BLE", "EV_LORA", "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH",
-    "EV_PAD", "EV_ALL", "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX",
+    "contact_id", "typed", "pin_clock", "hid_usage", "tpad_geo", "tpad_at", "tpad_stick",
+    "tpad_face", "tpad_hand", "SOURCES", "RING_SOURCES", "PLAYERS", "UNION", "CONTACTS",
+    "C_EDGE", "C_PRIMARY", "C_OUT", "SLOTS", "SLOT_WORDS", "CURSOR_IDLE_MS",
+    "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT", "CTRL", "SHIFT",
+    "ALT", "SUPER", "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY", "KEY_LEFT",
+    "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME", "KEY_END",
+    "EV_VERSION", "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A", "EV_ID", "EV_B",
+    "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN", "EV_TOUCH_MOVE",
+    "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET", "EV_BLE", "EV_LORA",
+    "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH", "EV_PAD", "EV_ALL",
+    "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX", "TPAD_GEO",
+    "TPAD_KEPT",
 )
 
 SOURCES = 8
@@ -88,6 +90,8 @@ PROV_FIFO = 1
 PROV_POLL = 2
 EV_DEPTH = 32
 EV_ISR_DEPTH_MAX = 64
+TPAD_GEO = 20
+TPAD_KEPT = 20
 
 
 class moy_input_ptr_t(_c.Structure):
@@ -363,6 +367,11 @@ _SIGS = (
     ("moy_input_typed", [_c.c_int32], _c.c_int32),
     ("moy_input_pin_clock", [_c.c_uint32], None),
     ("moy_hid_usage", [_c.c_int32], _c.c_uint16),
+    ("moy_tpad_geo", [_c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_tpad_at", [_c.c_int32, _c.c_int32], _c.c_int),
+    ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_tpad_face", [_c.c_int, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
+    ("moy_tpad_hand", [_c.c_int, _c.c_void_p, _c.c_size_t], _c.c_int),
 )
 
 
@@ -388,3 +397,32 @@ def pin_clock(us):
 def hid_usage(ev):
     """The HID usage a key event's key is (low byte) and its modifiers (high byte): a KEY record's `a`."""
     return _lib().moy_hid_usage(int(ev))
+
+
+def tpad_geo(geo):
+    """The touch pad's geometry, TPAD_GEO int16 words (moy_tpad.h): 0, or -1."""
+    geo_b = _f.span(geo)
+    return _lib().moy_tpad_geo(geo_b, len(geo_b))
+
+
+def tpad_at(x, y):
+    """The pad's control a press at glass (x, y) lands on (touch_pad.py's G_*)."""
+    return _lib().moy_tpad_at(int(x), int(y))
+
+
+def tpad_stick(dx, dy, out):
+    """The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1)."""
+    out_b = _f.wbuf(out)
+    return _lib().moy_tpad_stick(int(dx), int(dy), out_b, len(out_b))
+
+
+def tpad_face(face, op, buf, stride, dx, dy):
+    """Face `face` and a canvas buffer: op 0/1 fill its square with 0x0000/0xffff, 2 takes the face (moy_tpad.h)."""
+    buf_b = _f.wbuf(buf)
+    return _lib().moy_tpad_face(int(face), int(op), buf_b, len(buf_b), int(stride), int(dx), int(dy))
+
+
+def tpad_hand(arm, kept):
+    """The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h)."""
+    kept_b = _f.wbuf(kept)
+    return _lib().moy_tpad_hand(int(arm), kept_b, len(kept_b))

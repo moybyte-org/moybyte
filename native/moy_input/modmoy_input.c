@@ -29,6 +29,7 @@
 #include "moy_edge.h"
 #include "moy_hid.h"
 #include "moy_input.h"
+#include "moy_tpad.h"
 
 #include "modmoy_input_face.h"
 

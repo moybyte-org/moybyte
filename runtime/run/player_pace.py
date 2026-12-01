@@ -213,14 +213,25 @@ class Pace:
         take = getattr(_moy_play, "front", None)
         if bind is None or take is None:
             return False
+        tp = getattr(ws, "tpad", None)
         try:
             if not bind():
                 pl._front_want = True
                 return False
-            return bool(take(pl._run_handle))
+            # the touch pad standing still beside it: the front takes its
+            # fingers, a finger's hold with them, and draws it
+            # (native/moy_input/moy_tpad.h); a hold it cannot take is the
+            # console's to its release
+            if tp is not None and not tp.arm_front() and tp.holding():
+                pl._front_want = True
+                return False
+            took = bool(take(pl._run_handle))
         except Exception as exc:  # noqa: BLE001 -- the console's frame still runs it
             print("PLAY front:", exc)
-            return False
+            took = False
+        if not took and tp is not None:
+            tp.arm_front(False)
+        return took
 
     def front_again(self):
         """A console frame of a run that wants the front: ask for it again."""
@@ -241,13 +252,15 @@ class Pace:
         if _moy_play.front_live():
             return True
         pl.front = False
+        tp = getattr(ws, "tpad", None)
+        if tp is not None:
+            tp.from_front()             # the holds a finger made in front
         info = _moy_play.info()
         if info is None or not info[6]:
-            # a press beside the game gave it back: while a finger is on
-            # the touch pad, or the pad it brought up is still being painted,
-            # the console keeps the frame, and asks for the front again
-            # once the pad stands still (`play_viewport`)
-            tp = getattr(ws, "tpad", None)
+            # a press beside the game gave it back (pause, or a press off the
+            # pad's controls): while a finger is on the touch pad, or the pad
+            # is still being painted, the console keeps the frame, and asks
+            # for the front again once the pad stands still (`play_viewport`)
             if tp is not None and tp.on:
                 pl._front_want = True
             return False

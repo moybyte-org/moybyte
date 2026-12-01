@@ -69,7 +69,7 @@ _SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_shares.c", "moy_rt.h", "moy_rt
             "moy_app.h", "moy_app_rows.h", "moy_app_wasm_rows.h", "moy_app_lua_rows.h", "moy_app.c", "moy_app_wasm.h", "moy_app_wasm.c",
             "moy_htab.h", "moy_htab.c", "moy_settings.h", "moy_settings.c",
             "moy_route.h", "moy_route.c", "moy_ledger.h", "moy_ledger.c",
-            "moy_input.h", "moy_ufiles.h")
+            "moy_input.h", "moy_tpad.h", "moy_ufiles.h")
 _LIB = [None]
 
 # This module's shares of the host's one library (runtime/host/host_native.py): the
@@ -646,13 +646,17 @@ _FFRAME, _FFENCE = _FRONT_CB["frame"], _FRONT_CB["frame_fence"]
 _FRONT = []
 
 
-def front_ops(buf, w, h, presents=None, frames=None):
+def front_ops(buf, w, h, presents=None, frames=None, glass=None):
     """Stand a compositor in for the front: the run draws into `buf` (a
     ctypes array of w*h uint16), and each present appends whether the frame
     drew to `presents`. With `frames` (a list) the stand-in shows a compiled
     run's frames from the cart's memory too, as a board's `frame` op does:
     each one shown is copied into a kept buffer, whose bytes are appended to
-    `frames`, and every fence appends None. None withdraws."""
+    `frames`, and every fence appends None. With `glass` -- (fb, gw, gh, ox,
+    oy, scale), fb a writable RGB565 buffer -- the game stands at (ox, oy)
+    `scale` times on that glass, a finger maps through it as on a board, and
+    each present that drew draws the touch pad's changes into fb as a DSI
+    board's does (moy_tpad_paint, one buffer). None withdraws."""
     d, _ = _play()
     d.moy_play_front_ops.argtypes = [ctypes.c_void_p]
     if buf is None:
@@ -667,9 +671,20 @@ def front_ops(buf, w, h, presents=None, frames=None):
     def present(ctx, drew):
         if presents is not None:
             presents.append(bool(drew))
+        if glass is not None and drew:
+            import moy_input            # type: ignore[import-not-found]
+            moy_input.tpad_paint(glass[0], glass[1], glass[2], 1)
 
     def map_(ctx, x, y):
-        return 0 <= x[0] < w and 0 <= y[0] < h
+        if glass is None:
+            return 0 <= x[0] < w and 0 <= y[0] < h
+        _fb, _gw, _gh, ox, oy, sc = glass
+        gx = int((x[0] - ox) / sc)
+        gy = int((y[0] - oy) / sc)
+        inside = x[0] >= ox and y[0] >= oy and gx < w and gy < h
+        x[0] = gx
+        y[0] = gy
+        return inside
 
     kept = (ctypes.c_uint8 * (2 * w * h))()
 

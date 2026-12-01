@@ -15,6 +15,8 @@
 #include "moy_cat.h"
 #include "moy_crash.h"
 #include "moy_input.h"
+#include "moy_tpad.h"
+#pragma weak moy_tpad_front
 #include "moy_json.h"
 #include "moy_match.h"
 #include "moy_chrome.h"
@@ -1077,16 +1079,28 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     if (pressed & (1u << MOY_PLAY_START_BIT)) {
         return front_back();
     }
-    // The pointer, in the run's canvas.
+    // The fingers: the pointer and the other contacts, in glass pixels. The
+    // console's touch pad beside the game (moy_tpad.h, armed by the console
+    // where it stands still beside this run) takes its own first: a press on
+    // its stick, A or B is the pad's to its release, one on pause the
+    // console's. Every other press outside the game, in the glass around it,
+    // is the console's too: its frame -- this same loop frame -- takes it.
     moy_input_sample_t smp;
     moy_input_sample(r->in, &smp);
+    moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    uint8_t nc = F.ops->map != NULL ? moy_input_sample_contacts(r->in, c, MOY_INPUT_CONTACTS) : 0;
+    int pad = MOY_TPAD_GAME;
+    if (F.ops->map != NULL && moy_tpad_front != NULL) {
+        pad = moy_tpad_front(r->in, &smp, c, nc);
+        if (pad == MOY_TPAD_BACK) {
+            return front_back();
+        }
+    }
+    // The pointer, in the run's canvas: none while the pad holds it.
     if (smp.any && F.ops->map != NULL) {
         int32_t x = smp.x, y = smp.y;
-        bool in = F.ops->map(F.ops->ctx, &x, &y);
-        // A press outside the game, in the glass around it where the
-        // console's touch pad stands (runtime/shell/touch_pad.py), is the
-        // console's: its frame -- this same loop frame -- takes it.
-        if (smp.edge && !in) {
+        bool in = F.ops->map(F.ops->ctx, &x, &y) && pad != MOY_TPAD_MINE;
+        if (smp.edge && !in && pad != MOY_TPAD_MINE) {
             return front_back();
         }
         r->ptr[0] = x;
@@ -1094,16 +1108,13 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
         r->ptr[2] = (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0) | (r->ptr[2] & 4);
     }
     // The other contacts, into the run's touch(1)..touch(4), each mapped as
-    // the pointer is. One that presses off the game is the console's, as
-    // the pointer's is (a finger on the touch pad): its frame takes it.
-    moy_input_contact_t c[MOY_INPUT_CONTACTS];
-    uint8_t nc = F.ops->map != NULL ? moy_input_sample_contacts(r->in, c, MOY_INPUT_CONTACTS) : 0;
+    // the pointer is; one the pad holds is not the game's (C_OUT).
     for (uint8_t i = 0; i < nc; i++) {
         if (c[i].flags & MOY_INPUT_C_PRIMARY) {
             continue;
         }
         int32_t x = c[i].x, y = c[i].y;
-        if (!F.ops->map(F.ops->ctx, &x, &y)) {
+        if (!F.ops->map(F.ops->ctx, &x, &y) || (c[i].flags & MOY_INPUT_C_OUT)) {
             if (c[i].flags & MOY_INPUT_C_EDGE) {
                 return front_back();
             }

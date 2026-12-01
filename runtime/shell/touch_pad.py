@@ -6,6 +6,8 @@
 #   TouchPad.take       the primary finger on the pad: the stick, A, B, pause
 #   TouchPad.others     the other fingers on it, by contact id
 #   TouchPad.paint      its pixels, painted only while a buffer lacks them
+#   TouchPad.arm_front  the kernel's front takes its fingers and draws it (moy_tpad)
+#   TouchPad.from_front  the console takes the frame back, and the holds the front made
 """The touch controls beside a game (owner, 2026-12-01: Junior's Q9 and
 first-run's Q1): a console played by finger alone has no arrows, no A or B
 and no console key, so a child could neither play Moy's Jump nor leave a
@@ -26,13 +28,18 @@ wide enough while the pad shows, `_win_size`), and Editor Junior's live game
 in a row under its frame, the keys' pill's place (`Junior._game`). The stick
 stands at the left, A, B and pause at the right. Where the room cannot hold
 them at a finger's size (`chrome.MIN_TAP_MM`), nothing shows: the T-Deck's
-and the CoreS3's games fill their glass. On a P4 the kernel's front takes a
-full-screen play beside the pad once the pad stands still in every buffer
-(`still`, `play_viewport`) and keeps that glass; a press outside the game
-gives the console the frame (native/moy_play/moy_play.c), which keeps it
-while a finger is on the pad, so a touch brings the pad back there too. The
-full-screen S3 tier repaints its bands every frame, so there the console
-keeps the frame while the pad shows.
+and the CoreS3's games fill their glass.
+
+BESIDE THE KERNEL'S FRONT. On a P4 the kernel's front takes a full-screen
+play beside the pad once the pad stands still in every buffer (`still`,
+`play_viewport`), keeps that glass, and is armed with the pad
+(`arm_front`): its frame takes the stick, A and B from the fingers and
+draws their changes in C (native/moy_input/moy_tpad.h) from the faces this
+pad's paint draws and hands it (`_faces`), so a held stick keeps the
+front's speed. A press on pause, or anywhere else outside the game, gives
+the console the frame (native/moy_play/moy_play.c), which takes the holds
+the front made (`from_front`). The full-screen S3 tier repaints its bands
+every frame, so there the console keeps the frame while the pad shows.
 
 WHAT IT PRESSES. Its own input source ("tpad", player 0), the sixteen names
 real buttons press, so a game, the shell and the netplay mask read it as
@@ -42,8 +49,10 @@ wherever it lands in its zone), clamped to the ring, and springs back on
 release. Its direction is digital: inside a dead zone nothing; else each of
 the four directions holds within 67.5 degrees of its axis, so the eight
 sectors are the four directions and the four diagonals, a diagonal holding
-two. The angle and the magnitude stay on the pad (`angle`, `mag`) for an
-analog verb, which the cart API does not have. A and B hold while the finger
+two. Which control a press lands on and what the stick holds are
+moy_tpad's (`tpad_at`, `tpad_stick`), the front's answer too. The angle and
+the magnitude stay on the pad (`angle`, `mag`) for an analog verb, which
+the cart API does not have. A and B hold while the finger
 is down on them; pause opens the pause card as it lifts over it. A press on
 the pad is taken before any layer (`InputRouter._route_taps`), and gives a
 desk game the keys; one where a card, the on-screen keyboard or another
@@ -72,21 +81,29 @@ may be the frame's last, asynchronous write. A frame allocates nothing:
 the layout and the hit rects are kept and rewritten in place on a change.
 """
 
-from math import atan2
+from array import array
 
-from moy_input import C_EDGE, C_PRIMARY, CONTACTS
+from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at, tpad_face,
+                       tpad_geo, tpad_hand, tpad_stick)
 import ui_draw as _ui
 import layout_base as _lb
 from chrome import MIN_TAP_MM
 
-# What a finger holds.
+# What a finger holds (moy_tpad.h's controls).
 G_NONE, G_STICK, G_A, G_B, G_PAUSE = 0, 1, 2, 3, 4
+
+# Its faces, moy_tpad.h's: the stick's ground, the knob dim and lit, B and A
+# dim and lit (F_KNOB + 1 is the lit knob, a button's face + 1 its lit one).
+F_GROUND, F_KNOB, F_B, F_A = 0, 1, 3, 5
+
+# The holds moy_tpad_hand hands over after the controls' (its moy_tpad_hold_t).
+_HELD = ("_ox", "_oy", "kx", "ky", "dirs", "mag", "angle")
 
 # Where a surface places it: beside the game (full screen, a window) or in a
 # row of its own under it (Junior).
 BESIDE, ROW = 1, 2
 
-# The direction bits the stick holds, and their buttons' names.
+# The direction bits the stick holds (moy_tpad.h's), and their buttons' names.
 D_LEFT, D_RIGHT, D_UP, D_DOWN = 1, 2, 4, 8
 _DIRS = ((D_LEFT, "left"), (D_RIGHT, "right"), (D_UP, "up"), (D_DOWN, "down"))
 
@@ -98,11 +115,6 @@ PAUSE_MM = 7
 GAP_MM = 1.5
 # The knob's radius, in hundredths of the ring's.
 KNOB = 42
-# The dead zone, in thousandths of the knob's travel.
-DEAD = 250
-# A direction holds within 67.5 degrees of its axis: |across| < along *
-# tan(67.5), in thousandths.
-_TAN675 = 2414
 # Px per mm where the console knows no diagonal: a 7" 1024x600's.
 _PER_MM = 6.7
 # What B and A print, as bytes: a str is encoded at each print.
@@ -153,6 +165,13 @@ class TouchPad:
         self._gap = 0
         self._retained = None       # the WM's retained_n, bound at the first paint
         self._letters = [None, 0, 0, 0, 0]    # look_gen, scale, B's and A's widths, height
+        # Its geometry as moy_tpad takes it, the stick's answer, the front's
+        # holds handed back, and the look and layout its faces were taken for.
+        self._geo = array("h", [0] * TPAD_GEO)
+        self._st = array("h", [0] * 5)    # kx, ky, dirs, mag, angle
+        self._kept = array("i", [0] * TPAD_KEPT)
+        self._laid = 0
+        self._faced = [None, -1]
 
     # -- when it shows -----------------------------------------------------
 
@@ -195,18 +214,41 @@ class TouchPad:
                 and self.ws.frame_state.frames_drawn - self._placed <= 1)
 
     def still(self):
-        """Whether it stands painted into every retained buffer with no
-        finger on it: the glass around the game holds it as it is, so the
-        kernel's front may draw the game alone and keep that glass. A press
-        on it gives the console the frame back (native/moy_play's front)."""
-        if self.grab != G_NONE or not self.shows():
+        """Whether it stands painted into every retained buffer as it
+        shows, with no finger on it the kernel's front cannot take: the
+        glass around the game holds it as it is, so the front may draw the
+        game alone and keep that glass, taking a held stick, A or B with it
+        where it draws the pad (`fronts`). A press the front does not take
+        gives the console the frame back (native/moy_play's front)."""
+        if not self.shows():
             return False
-        for cid in self._sec:
-            if cid:
+        g = self.grab
+        sec = self._sec
+        if g == G_PAUSE or sec[G_PAUSE] or self._owe or not self.fronts():
+            if g != G_NONE:
                 return False
+            for cid in sec:
+                if cid:
+                    return False
         # every frame drawn since the change painted it (a surface that
         # repaints under it repaints it too): one a retained buffer
         return self.ws.frame_state.frames_drawn - self._moved >= self._buffers()
+
+    def fronts(self):
+        """Whether the kernel's front can take its fingers and draw it: the
+        stick, A and B beside a full-screen game, drawn at the glass's
+        scale."""
+        return (self.full and self._key[0] == BESIDE
+                and getattr(self.ws, "render_scale", 1) == 1)
+
+    def holding(self):
+        """Whether a finger holds one of its controls."""
+        if self.grab != G_NONE:
+            return True
+        for cid in self._sec:
+            if cid:
+                return True
+        return False
 
     # -- where -------------------------------------------------------------
 
@@ -277,6 +319,22 @@ class TouchPad:
             self._placed = self.ws.frame_state.frames_drawn
 
     def _layout(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
+        self._lay(where, ax, ay, aw, ah, gx, gy, gw, gh)
+        self._laid += 1
+        # moy_tpad's copy: what a press lands on and the kernel's front
+        g = self._geo
+        z = self.zone
+        a = self.a
+        b = self.b
+        p = self.pause
+        i = 0
+        for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
+                  self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2]):
+            g[i] = v
+            i += 1
+        tpad_geo(g)
+
+    def _lay(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
         pm = self.per_mm()
         m = self._gap = max(2, int(GAP_MM * pm))
         tap = int(MIN_TAP_MM * pm + 0.999)
@@ -341,10 +399,6 @@ class TouchPad:
         if s is None:
             s = self._src = self.ws.input.source("tpad")
         return s
-
-    def _hit(self, r, px, py, out):
-        x, y, w, h = r
-        return x - out <= px < x + w + out and y - out <= py < y + h + out
 
     def take(self, px, py, click, down):
         """The frame's pointer: True where the pad took it (a press on one
@@ -425,20 +479,9 @@ class TouchPad:
             self._changed()
 
     def _control_at(self, px, py):
-        """The control a press at (px, py) lands on, G_NONE for none."""
-        m = self._gap
-        z = self.zone
-        if not self.full:
-            return G_PAUSE if self._hit(self.pause, px, py, m // 2) else G_NONE
-        if self._hit(self.a, px, py, m):
-            return G_A
-        if self._hit(self.b, px, py, m):
-            return G_B
-        if self._hit(self.pause, px, py, m // 2):
-            return G_PAUSE
-        if z[0] <= px < z[0] + z[2] and z[1] <= py < z[1] + z[3]:
-            return G_STICK
-        return G_NONE
+        """The control a press at (px, py) lands on, G_NONE for none
+        (moy_tpad's one answer, the kernel's front's too)."""
+        return tpad_at(px, py)
 
     def _grip(self, g, px, py, held):
         """Control `g` pressed at (px, py); `held` when another finger holds
@@ -465,7 +508,7 @@ class TouchPad:
             self._lift("a", 1)
         elif g == G_B:
             self._lift("b", 2)
-        elif g == G_PAUSE and self._hit(self.pause, px, py, self._gap // 2):
+        elif g == G_PAUSE and tpad_at(px, py) == G_PAUSE:
             self.let_go()
             ws = self.ws
             ws.pause.show()
@@ -523,33 +566,19 @@ class TouchPad:
 
     def _stick(self, dx, dy):
         """The knob `dx`, `dy` from the press's origin: clamped to its
-        travel, the directions it holds, its angle and magnitude."""
-        travel = self.ring - self.knob
-        if travel < 1:
-            travel = 1
-        d2 = dx * dx + dy * dy
-        if d2 > travel * travel:
-            dist = d2 ** 0.5
-            dx = int(dx * travel / dist)
-            dy = int(dy * travel / dist)
-            d2 = dx * dx + dy * dy
-        if dx == self.kx and dy == self.ky:
+        travel, the directions it holds, its angle and magnitude
+        (moy_tpad_stick, the kernel's front's too)."""
+        st = self._st
+        tpad_stick(dx, dy, st)
+        if st[0] == self.kx and st[1] == self.ky:
             return
-        self.kx = dx
-        self.ky = dy
+        self.kx = st[0]
+        self.ky = st[1]
         self._changed()
-        mag = int(d2 ** 0.5 * 1000 / travel)
-        self.mag = mag
-        bits = 0
-        if mag >= DEAD:
-            self.angle = int(atan2(-dy, dx) * 57.29578) % 360
-            ax = dx if dx >= 0 else -dx
-            ay = dy if dy >= 0 else -dy
-            if ay * 1000 < ax * _TAN675:
-                bits |= D_RIGHT if dx > 0 else D_LEFT
-            if ax * 1000 < ay * _TAN675:
-                bits |= D_DOWN if dy > 0 else D_UP
-        self._hold(bits)
+        self.mag = st[3]
+        if st[4] >= 0:
+            self.angle = st[4]
+        self._hold(st[2])
 
     def _hold(self, bits):
         old = self.dirs
@@ -618,13 +647,16 @@ class TouchPad:
         sec = self._sec
         w = max(2, self._gap // 2)
         if self.full:
+            fk = self._faced
+            gen = self.ws.look.look_gen
+            if (fk[0] != gen or fk[1] != self._laid) and self._key[0] == BESIDE:
+                fk[0] = gen
+                fk[1] = self._laid
+                self._faces(cv, ox, oy, th, bg, fill, edge, ink, hot, w)
             # the stick: the base ring, the knob where the finger holds it
-            r = self.ring
             cx = self.cx - ox
             cy = self.cy - oy
-            cv.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, bg)
-            cv.circ(cx, cy, r, edge)
-            cv.circ(cx, cy, r - w, fill)
+            self._ground(cv, cx, cy, bg, fill, edge, w)
             cv.circ(cx + self.kx, cy + self.ky, self.knob,
                     hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
             # B and A
@@ -642,6 +674,70 @@ class TouchPad:
         bh = s * 2 // 5
         cv.rect(x + s // 2 - bw - bw // 2, y + (s - bh) // 2, bw, bh, ink)
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
+
+    def _ground(self, cv, cx, cy, bg, fill, edge, w):
+        """The stick's ring around (cx, cy) of `cv`, no knob."""
+        r = self.ring
+        cv.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, bg)
+        cv.circ(cx, cy, r, edge)
+        cv.circ(cx, cy, r - w, fill)
+
+    def _faces(self, cv, ox, oy, th, bg, fill, edge, ink, hot, w):
+        """Its faces, drawn here and taken out of `cv`'s buffer by moy_tpad:
+        what the kernel's front draws beside a game while a finger holds a
+        control, so its pixels are these. The frame's paint draws over them."""
+        buf = cv._buf
+        st = cv._stride
+        dx = -ox - cv._cam_x
+        dy = -oy - cv._cam_y
+        cx = self.cx - ox
+        cy = self.cy - oy
+        self._ground(cv, cx, cy, bg, fill, edge, w)
+        tpad_face(F_GROUND, 2, buf, st, dx, dy)
+        for lit in (0, 1):
+            # the knob over a ground none of its pixels is: black, or white
+            # for a black knob
+            for op in (0, 1):
+                tpad_face(F_KNOB + lit, op, buf, st, dx, dy)
+                cv.circ(cx, cy, self.knob, hot if lit else th["ink_dim"])
+                if tpad_face(F_KNOB + lit, 2, buf, st, dx, dy) == 0:
+                    break
+            # B and A, dim and lit
+            self._button(cv, self.b, ox, oy, 0, lit, bg, fill, edge, ink, hot, w)
+            tpad_face(F_B + lit, 2, buf, st, dx, dy)
+            self._button(cv, self.a, ox, oy, 1, lit, bg, fill, edge, ink, hot, w)
+            tpad_face(F_A + lit, 2, buf, st, dx, dy)
+
+    def arm_front(self, on=True):
+        """The kernel's front takes a game beside it (`on`): whether it
+        takes the pad's fingers, the holds standing now with them, and
+        draws it (moy_tpad), which it does where the pad stands still
+        beside a full-screen game (`still`, `fronts`)."""
+        k = self._kept
+        k[0] = self.grab
+        for g in range(G_STICK, G_PAUSE + 1):
+            k[g] = self._sec[g]
+            k[4 + g] = self._sx[g]
+            k[8 + g] = self._sy[g]
+        for i in range(7):
+            k[13 + i] = getattr(self, _HELD[i])
+        return tpad_hand(1 if on and self.still() and self.fronts() else 0, k) == 1
+
+    def from_front(self):
+        """The kernel's front gave the console the frame: the holds the
+        front had are the pad's again, and where the front drew it, every
+        buffer owes its paint."""
+        k = self._kept
+        if tpad_hand(0, k) != 1:
+            return
+        self.grab = k[0]
+        for g in range(G_STICK, G_PAUSE + 1):
+            self._sec[g] = k[g]
+            self._sx[g] = k[4 + g]
+            self._sy[g] = k[8 + g]
+        for i in range(7):
+            setattr(self, _HELD[i], k[13 + i])
+        self._changed()
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w):
         """Button `i` (0 B, 1 A): a disc, its letter in the theme's face."""
