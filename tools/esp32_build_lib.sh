@@ -980,12 +980,12 @@ EOF
 }
 
 # Write the frozen manifest ($1) for MODULES_DIR: MicroPython's own frozen
-# modules ($2, a manifest; the port's default set when absent) + this board's
-# modules. The md5 fingerprint makes the manifest CONTENT change whenever any
+# modules ($2, a manifest; tools/esp32_manifest.py, the console's set, when
+# absent) + this board's modules. The md5 fingerprint makes the manifest CONTENT change whenever any
 # frozen source changes -- ninja rests custom commands on identical manifest
 # text, so without it a changed .py silently ships as stale .mpy.
 moybyte_frozen_manifest() {
-  local manifest="$1" port_manifest="${2:-\$(PORT_DIR)/boards/manifest.py}"
+  local manifest="$1" port_manifest="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/esp32_manifest.py}"
   rm -rf "${MODULES_DIR}/__pycache__" "${MODULES_DIR}/moybyte/__pycache__"
   {
     cat <<EOF

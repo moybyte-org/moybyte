@@ -1483,8 +1483,18 @@ def _manifest(tmp_path, port_manifest=""):
 
 def test_the_manifest_freezes_the_board_tree_at_opt_3(tmp_path):
     mods, text = _manifest(tmp_path)
-    assert 'include("$(PORT_DIR)/boards/manifest.py")' in text
+    assert 'include("%s")' % (ROOT / "tools" / "esp32_manifest.py") in text
     assert 'freeze("%s", opt=3)' % mods in text
+
+
+def test_the_console_manifest_leaves_out_what_no_board_imports():
+    """The console's MicroPython set keeps an app's standard imports and
+    drops the port's networking extras and the ESP-NOW wrappers."""
+    text = (ROOT / "tools" / "esp32_manifest.py").read_text(encoding="utf-8")
+    for kept in ('require("requests")', 'require("ssl")', "extmod/asyncio", '"machine.py"'):
+        assert kept in text
+    for gone in ("bundle-networking", "umqtt", "upysh", "mip", "webrepl", "espnow", "ntptime"):
+        assert 'require("%s' % gone not in text and '"%s.py"' % gone not in text
 
 
 def test_a_board_names_its_own_micropython_manifest(tmp_path):
