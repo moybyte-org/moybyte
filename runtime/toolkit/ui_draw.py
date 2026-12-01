@@ -1214,6 +1214,14 @@ def input_kind(name=None):
     return INPUTS[_C.input()]
 
 
+def game_key(button, kind=None):
+    """The key input `kind` (the input in use where None) presses a game's
+    `button` with ("a", "b", "left", "right", "up" or "down"), as the hints
+    spell it (the action `game_<button>`): "Z", "L", "left"..., "" under
+    touch. A new str each call: a caller that draws it every frame keeps it."""
+    return _C.hint_keys(_C.input() if kind is None else INPUTS.index(kind), "game_" + button)
+
+
 def hint_kind(name=None):
     """The input whose keys every hint strip draws, one of INPUTS: the input
     in use, but where a touch follows keys the strips keep those keys, so

@@ -806,7 +806,7 @@ def test_the_two_boards_differ_by_exactly_the_presentation_tier():
                          "wm_strip.py", "wm_strip_ui.py", "desk_ui.py", "editor_desk.py",
                          "junior.py", "junior_rules.py", "junior_map.py",
                          "junior_paint.py", "junior_music.py", "junior_kinds.py",
-                         "junior_hints.py"}, (
+                         "junior_hints.py", "junior_pics.py"}, (
         "the S3 denies these and the P4 does not: %s" % sorted(tdeck - p4))
     assert p4 - tdeck == set(), (
         "the P4 denies modules the S3 stages: %s" % sorted(p4 - tdeck))

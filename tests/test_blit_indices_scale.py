@@ -143,3 +143,22 @@ def test_a_degenerate_call_draws_nothing():
         b.blit_indices_scale(SHEET, *args)
     _check(a, b, "degenerate")
 
+
+
+def test_inks_name_any_colour_index_the_shells_block_too():
+    """A source byte 64 + k draws colour index inks[k] (a theme role, 64 and
+    up, as rect draws it), a byte past the inks draws nothing, 0..63 stay
+    MOY64 through pal(), and a change of inks between two draws shows: the
+    pictures of Editor Junior, whose cells name theme roles."""
+    from runtime.editors_sheet import _SheetSprite
+    pix = bytearray([3, 64, 65, 66, 255, 70, 64, 3, 65])
+    pic = _SheetSprite(3, 3, pix, 255)
+    for inks in (bytes((70, 9, 100)), bytes((12, 71, 64))):
+        a, b = _pair(lambda c: c.pal(3, 8))
+        for i, v in enumerate(pix):
+            x, y = i % 3, i // 3
+            if v == 255 or v >= 64 + len(inks):
+                continue
+            a.rect(5 + 2 * x, 6 + 2 * y, 2, 2, v if v < 64 else inks[v - 64])
+        b.blit_indices_scale(pic, 0, 0, 3, 3, 5, 6, 2, 255, inks=inks)
+        _check(a, b, "inks %s" % list(inks))

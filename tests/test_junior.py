@@ -1775,3 +1775,40 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
     assert hn.finished() and awarded == [Hn.BADGE]
     _tap(ws, drv, lambda t: t == ("tab", "map"))
     _shot(ws, "map-stars")
+
+
+def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):
+    """Every trigger and action a page offers, the rail's tabs and the row's
+    marks have a picture in colour (runtime/editors/junior_pics.py). A
+    button trigger wears the control of the input in use, and its key cap's
+    legend is the key the hints name for that button (`ui_draw.game_key`),
+    or under touch the letter the touch pad's button wears."""
+    from runtime import junior as J, touch_pad, ui_draw
+    from runtime.host_canvas import make_system_canvas
+    ws, drv = junior
+    j = ws.editor_desk.junior_view()
+    prog = ws.block_ui.blocks_ed.program
+    pics = j.pics
+    for key in R.triggers(prog, "moy", ["coin"]) + ["touch:coin"]:
+        kind, _c, _a = key.partition(":")
+        assert pics.has(kind if kind in ("bump", "touch") else key), key
+    for name in [a for a in R.ACTIONS if not a.startswith("move:")]:
+        assert pics.has(name), name
+    for name in list(J._PIC.values()) + list(J._MARK):
+        assert pics.has(name), name
+    th = ws.theme_colors
+    was = ui_draw.input_kind()
+    faces = {}
+    try:
+        for i, kind in enumerate(ui_draw.INPUTS):
+            ui_draw.input_kind(kind)
+            cv = make_system_canvas(64, 64)
+            j._when(cv, th, "press:a", (0, 0, 60, 60), 1, words=False)
+            faces[kind] = bytes(cv._buf)
+            want = ui_draw.game_key("a", kind) or touch_pad.letter("a")
+            assert pics._legend_rects(i)["a"] == pics._legends[want], kind
+            if kind == "tdeck":
+                assert pics._legend_rects(i)["left"] == pics._legends["A"]
+    finally:
+        ui_draw.input_kind(was)
+    assert len(set(faces.values())) == len(faces), "each input its own face"

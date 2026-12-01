@@ -126,8 +126,8 @@ CROSSINGS = {
                     ("desktop_spine",)),
     "dev_channel": ("the desk spine opens the dev channel",
                     ("desktop_spine",)),
-    "touch_pad": ("a hint names a game button by the letter the touch pad's button wears",
-                  ("junior",)),
+    "touch_pad": ("a hint and a button trigger's face name a game button by the letter "
+                  "the touch pad's button wears", ("junior", "junior_pics")),
 }
 
 

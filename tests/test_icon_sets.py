@@ -135,7 +135,10 @@ def test_masks_build_from_their_sources():
         pytest.skip("resvg %s, not the set's %s" % (make_icons.versions(), meta["built_with"]))
     files = make_icons.build_all()
     for name, data in files.items():
-        assert (ICONS / name).read_bytes() == data, name + " differs from its sources"
+        have = (ICONS / name).read_bytes()
+        if name == make_icons.JUNIOR_PICS:      # compared inflated: zlib builds differ
+            have, data = make_icons.junior_unpacked(have), make_icons.junior_unpacked(data)
+        assert have == data, name + " differs from its sources"
     have = {p.name for p in ICONS.glob("*.fnt")}
     have |= {"pointer/" + p.name for p in (ICONS / "pointer").glob("*.fnt")}
     assert have == {n for n in files if n.endswith(".fnt")}
@@ -150,6 +153,9 @@ def test_a_tier_freezes_the_seed_sets_at_its_sizes():
     lines = "\n".join(make_icons.module_lines("handheld"))
     assert "'default-16.fnt'" in lines and "'system_icons.moygfx'" in lines
     assert "default-20" not in lines and "default-24" not in lines
+    # Editor Junior's pictures in colour go to the desk's tier alone
+    assert "'junior.moyjr'" not in lines
+    assert "'junior.moyjr'" in "\n".join(make_icons.module_lines("desktop"))
 
 
 def test_redo_is_undos_mirror_in_both_kinds():

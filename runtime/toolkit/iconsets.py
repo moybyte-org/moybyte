@@ -40,9 +40,10 @@ and the desk's (tools/make_font.py's `module`).
   plus(cv, rect, ink, spec, stepped)          the set's `new` at any size
   junior(cv, name, x, y, ink) -> bool         Editor Junior's picture, JUNIOR_PX square
 
-EDITOR JUNIOR'S PICTURES are the default set's line art at the size its
+EDITOR JUNIOR'S ONE-INK MARKS are the default set's line art at the size its
 tiles draw (tools/make_icons.py's JUNIOR, `junior-48.fnt`), picture n the
-glyph at FIRST + n; the desk's tier carries them.
+glyph at FIRST + n; the desk's tier carries them. Its pictures in colour are
+runtime/editors/junior_pics.py's.
 """
 
 import fontset as _fontset
@@ -82,12 +83,10 @@ FILL_DEFAULT = "#7da7ea"
 PIXEL_COLS = 8
 PIXEL_ROWS = -(-len(SLOTS) // PIXEL_COLS)   # pixel_icons.moygfx's tile rows
 _NONE = -2147483648
-# Editor Junior's pictures, in tools/make_icons.py's order (tests/test_icon_sets.py
+# Editor Junior's one-ink marks, in tools/make_icons.py's order (tests/test_icon_sets.py
 # holds the two equal), and their one size.
-JUNIOR = ("blocks", "paint", "map", "music", "undo", "redo", "pencil", "bucket", "eraser",
-          "mirror", "arrow_left", "arrow_right", "arrow_up", "arrow_down", "run", "walk",
-          "jump", "volume", "gone", "hide", "show", "score", "next", "retry", "play_full",
-          "trash", "plus", "mic", "star", "hand")
+JUNIOR = ("pencil", "bucket", "eraser", "mirror", "arrow_left", "arrow_right", "arrow_up",
+          "arrow_down", "run", "retry", "play_full", "mic", "star", "hand")
 JUNIOR_AT = {n: i for i, n in enumerate(JUNIOR)}
 JUNIOR_PX = 48
 _JUNIOR_FILE = "junior-48.fnt"

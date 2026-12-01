@@ -1735,6 +1735,17 @@ static mp_obj_t ui_hint_input(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_input_obj, 0, 1, ui_hint_input);
 
+// hint_keys(input, action) -> str: the keys input `input` does hint action
+// `action` with (moy_ui_hint_keys), "" where it has none or names no action.
+static mp_obj_t ui_hint_keys(mp_obj_t input, mp_obj_t action) {
+    size_t n;
+    const char *p = mp_obj_str_get_data(action, &n);
+    moy_ui_span_t k = {(const uint8_t *)p, (uint16_t)n};
+    const char *keys = moy_ui_hint_keys(mp_obj_get_int(input), moy_ui_hint_action(k));
+    return mp_obj_new_str(keys, strlen(keys));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_hint_keys_obj, ui_hint_keys);
+
 // game_btn(cv, rect, label, fill)
 static mp_obj_t ui_game_btn(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
@@ -3132,6 +3143,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_hints), MP_ROM_PTR(&ui_hints_obj) },
     { MP_ROM_QSTR(MP_QSTR_input), MP_ROM_PTR(&ui_input_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_input), MP_ROM_PTR(&ui_hint_input_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hint_keys), MP_ROM_PTR(&ui_hint_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_status), MP_ROM_PTR(&ui_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_btn), MP_ROM_PTR(&ui_game_btn_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_icon_btn), MP_ROM_PTR(&ui_game_icon_btn_obj) },

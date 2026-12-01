@@ -618,14 +618,27 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   selection plate. The colour lives in the tiles:
   - on Moy Night, a dark tint of the kind's hue with the hue as its edge;
   - on Moy Day, a pastel with a deep edge.
-- **Big pictures.** The rail's tabs, the tools, the triggers' and
-  actions' tiles, the pickers' bin, Play and Moy's hand are Junior's own
-  pictures: the default icon set's line art drawn at 48 px
-  (`tools/make_icons.py`'s JUNIOR, `junior-48.fnt`), with a walk, a jump,
-  an eye open and shut, a puff, +1, the full-screen play and a hand drawn
-  for it (`native/moy_ui/icons/junior/`). Junior draws at one unit, so
-  that one size is every size it draws; its small marks are the theme's
-  icons at their own sizes. The number picker's numeral is the font grown
+- **Big pictures.** The triggers' and actions' tiles, the rail's tabs,
+  the pickers' bin, "show me", the add slot's plus, the "then" arrow and
+  the level's page tab are Junior's pictures in colour, the chunky family
+  (owner's pick, 2026-12-01): pixel art on a 24-cell grid drawn 2 px a
+  cell, its 24 px marks 1 px a cell (`native/moy_ui/icons/junior/junior_art.py`,
+  baked into `junior.moyjr` by `tools/make_icons.py`, drawn by
+  `runtime/editors/junior_pics.py`). Their theme cells (the tile's edge,
+  the ink, the touch pad's roles) resolve as they draw. An action's figure
+  is the page's own thing, the cart's sprite. A button trigger wears the
+  control of the input in use (`ui_draw.input_kind`): the touch pad's
+  flat button, pressed, and its stick; a gamepad's button and d-pad; a key
+  cap with the key the hints name for it (`ui_draw.game_key`). A press is a
+  finger from below on the control; a hold is the control pushed, two
+  chevrons the way it goes, on the side it points. The drawer tabs are the
+  cart's own tiles: the hero on a slab of Ground, a framed Backdrop, three
+  Things. The tools, Play, the recorder's marks and Moy's hand are the
+  default icon set's line art drawn at 48 px in one ink
+  (`tools/make_icons.py`'s JUNIOR, `junior-48.fnt`, with the full-screen
+  play and a hand drawn for it in `native/moy_ui/icons/junior/`). Junior
+  draws at one unit, so those sizes are every size it draws; its small
+  marks are the theme's icons at their own sizes. The number picker's numeral is the font grown
   5×. The things' pictures (blob, coin, brick, flag, spikes) are the cart's
   sprites, the same pictures the live game shows; the drum and the sprout
   are 8×8 pixel art the tool draws.
