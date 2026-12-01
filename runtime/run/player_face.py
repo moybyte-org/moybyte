@@ -97,8 +97,7 @@ class AppFace:
         # An app on the verbs is drawn on change, as a shipped app is
         # (docs/history/ui_api_2026-10.md, "Drawn on change"), unless its
         # manifest says it animates. One that plays sound keeps every
-        # frame too: the frame is where the host and the browser pull
-        # its mix (`audio_out.tick`), and a still frame pulls none.
+        # frame too, so what it sounds keeps its time.
         self.on_change = (pl._app_id is not None and not pl.script
                           and cart.get("animates") is not True
                           and "audio" not in (cart.get("permissions") or ()))
