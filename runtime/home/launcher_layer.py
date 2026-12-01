@@ -460,7 +460,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         (the hint strip lies on it) on a canvas that keeps them (not a
         recording root, `_lib_unsupported`), but on the desk's carousel, whose
         selection is the hero beside the band (`_try_still_frame`). Never
-        under touch's search line, which lies in the band."""
+        while search is open."""
         bd = self._bd_now
         if bd is not None:
             fill = self.ws.wallpaper.restorer(cv, bd)
@@ -1032,23 +1032,16 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
 
     def _search_open(self):
         """Whether the home's search is open: a query held or being typed."""
-        ws = self.ws
-        return bool(self.searchable and (getattr(ws, "search_query", "")
-                                         or getattr(ws, "search_typing", False)))
+        return self.searchable and self.ws.home.search_open()
 
     def _search_line(self):
         """(x, y, w, h) of the handheld home's search line while search is
-        open: the hint strip, or under touch, which has none, a line on the
-        home's ground 4 units over the glass's foot (design review R5-04);
-        None while search is closed."""
+        open: the hint strip, which the home keeps under touch too while
+        search is open (`Launcher.strip_shown`); None while search is
+        closed."""
         if not self._search_open():
             return None
-        rect = self.grid.foot()[5]
-        if rect[3] > 0:
-            return rect
-        lay = self.ws.layout
-        h = lay.line_h
-        return (rect[0], lay.cy + lay.ch - 4 * lay.fs - h, rect[2], h)
+        return self.grid.foot()[5]
 
     def _quiet(self, ws):
         """The home's quiet rectangles for its wallpaper: the bars and the

@@ -154,7 +154,8 @@ def test_search_is_the_strips_field_and_takes_the_keys_while_typed(tmp_path):
 def test_search_offers_its_way_out_on_every_strip(tmp_path):
     """Under keys, the T-Deck and a gamepad the strip names the key that
     closes search while it is open (Esc, Mic in a field where K types, B);
-    the pad's B closes it, cleared (design review R5-04)."""
+    the pad's B closes it, cleared (design review R5-04), once Select has
+    put the on-screen keyboard away (its B deletes)."""
     from runtime import host_app
     from runtime import ui_draw
     for kind, typed in (("keys", "st"), ("tdeck", "st"), ("pad", "")):
@@ -165,7 +166,10 @@ def test_search_offers_its_way_out_on_every_strip(tmp_path):
     ws = _ws(tmp_path / "b")
     drv = host_app.ConsoleDriver(ws)
     _search_frame(ws, drv, "pad")
-    assert ws.search_typing
+    assert ws.search_typing and ws.osk.shown
+    ws.osk.hide()                       # Select (the host's table has none)
+    drv.frame(1 / 30)
+    assert not ws.osk.shown
     drv.press("b")
     drv.frame(1 / 30)
     assert not ws.search_typing and ws.search_query == ""
@@ -186,19 +190,20 @@ def test_a_held_search_closes_on_back(tmp_path):
 
 
 def test_under_touch_the_search_line_lies_inside_the_glass(tmp_path):
-    """Touch draws no hint strip: the search line lies on the home's
-    ground over the glass's foot, wholly inside it, and a tap on it closes
-    search (design review R5-04)."""
+    """Touch draws no hint strip but while search is open: the search line
+    is the strip along the home's foot, wholly inside the glass, the
+    on-screen keyboard types into it, and a tap on it closes search (design
+    review R5-04)."""
     from runtime import host_app
     from runtime import ui_draw
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     st, _hints = _search_frame(ws, drv, "touch")
-    assert st.search_hint == ws.no_keyboard_text
+    assert st.search_hint == "" and ws.osk.shown
     line = ws.launcher_layer._search_line()
     lay = ws.layout
-    assert line is not None and line[3] > 0
-    assert lay.cy <= line[1] and line[1] + line[3] <= lay.cy + lay.ch - 4 * lay.fs
+    assert line is not None and line[3] > 0 and line == ws.launcher.foot()[5]
+    assert lay.cy <= line[1] and line[1] + line[3] == lay.cy + lay.ch
     assert line[1] + line[3] <= ws.sys_canvas.h
     assert ws.launcher_layer._search_tap(line[0] + 4, line[1] + line[3] // 2)
     assert not ws.search_typing and ws.launcher_layer._search_line() is None

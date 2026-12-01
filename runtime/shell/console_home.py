@@ -256,7 +256,7 @@ class Home:
         g = ws.projects_grid
         if g is None:
             g = ws.projects_grid = self._home_grid(
-                "carousel", self.launcher_items(ws.carts.all, "make"))
+                "carousel", self.launcher_items(ws.carts.all, "make"), search=False)
             g.tab = "make"
             g.button_sets = PROJECTS_BUTTON_SETS   # Make's Play, its pane's rows
         else:
@@ -473,13 +473,16 @@ class Home:
                 if it.get("type") in PSEUDO_TILE_TYPES
                 or q in it.get("title", "").lower()]
 
-    def _home_grid(self, arrangement, items):
+    def _home_grid(self, arrangement, items, search=True):
         """The home's card model for `arrangement` (docs/theme_and_shell_2026-11.md
         §8.10): the Carousel (the home window's, always), the shelf grid or
-        the icon grid."""
+        the icon grid; `search`, the fullscreen home's, whose search lays
+        it out above its line."""
         ws = self.ws
         cls = _HOME_CLASSES.get(arrangement, Carousel)
         g = cls(items, ws.layout, NAMES)
+        if search:
+            g.searching = self.search_open
         # The "+ New" card draws the live icon set's plus (iconsets.plus).
         g.icon_spec = ws.icon_spec
         g.cover_for = ws.covers.cover_for
@@ -575,6 +578,12 @@ class Home:
             if it.get("path"):
                 n += 1
         return tab_count_title(grid.tab, n)
+
+    def search_open(self):
+        """Whether the fullscreen home's search is open: a query held or
+        being typed."""
+        ws = self.ws
+        return bool(ws.search_query or ws.search_typing)
 
     def open_search(self):
         """Enter the launcher search box (≡ -> SEARCH, #105): capture ASCII
