@@ -437,6 +437,10 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
                      sys_canvas=sys_canvas, font_scale=font_scale,
                      panel_diagonal_in=panel_diagonal_in)
     ws.use_inputs(input_kinds)
+    # The panel whose touches at once (its driver's `max`, read when asked:
+    # the probe that sets it may come later) a cart's `needs` is held to
+    # (player_fit.touches).
+    ws.touch_panel = touch
     _census("workstation")
     _stamp(kernel, 3)               # MOY_STAMP_WS
     # The bar strips a rotated compositor presents as rects of their own,

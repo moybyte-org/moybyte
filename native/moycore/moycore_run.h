@@ -42,7 +42,9 @@ enum {
     SNAP_ROOM_Y,         // (the surface less the host's bars); a W of 0, a game's,
     SNAP_ROOM_W,         // is the whole canvas
     SNAP_ROOM_H,
-    SNAP_LEN,
+    SNAP_SLOT,           // touch(1)..touch(4): x, y and SNAP_TOUCH_DOWN's flags, three
+                         // words a slot (moy_input.h's CART SLOTS); 0 flags is nil
+    SNAP_LEN = SNAP_SLOT + 12,
 };
 
 // The audio queue: [n, (op, a, b, c) * n], int32, at most AQ_MAX a tick.
@@ -156,7 +158,7 @@ int moycore_wasm_open_c(const moycore_open_c_t *o, char *err, size_t n);
 // Moybyte's extensions a compiled cart may import from, bit i the i-th
 // (moycore_wasm_ext.h has their tables, runtime/run/lua_ext.py's WASM_EXTS the
 // same names), and the bits of those a manifest's "extensions" JSON list names.
-#define MOYCORE_EXT_NAMES "moybyte.scenes", "moybyte.images", "moybyte.mouse", "moybyte.prefs"
+#define MOYCORE_EXT_NAMES "moybyte.scenes", "moybyte.images", "moybyte.prefs"
 uint32_t moycore_exts_of(const char *v, const char *v_end);
 int moycore_wasm_ran(void);
 void moycore_close_c(void);

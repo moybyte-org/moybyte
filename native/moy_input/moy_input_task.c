@@ -11,7 +11,9 @@
 //   MOY_INPUT_TOUCH_KIND           MOY_TOUCH_GT911, _GSL3680, _AXS or _FT6X36, and its
 //     _ADDR, _YX, _CLEAR_FIRST, _SWAP, _FLIP_X, _FLIP_Y, _RAW_W, _RAW_H,
 //     _RAW_X0, _RAW_Y0, _EXTRAPOLATE, _HOLD_MS, _FW and _FW_LEN (the GSL3680's
-//     firmware); its pins are the i2c0 row's MOY_HW_I2C0_TOUCH_INT (the
+//     firmware), and the palm rejection's _SMALL, _LARGE (the chip's size
+//     unit) and _NEAR (px), measured per board, none where undefined
+//     (moy_touch.h); its pins are the i2c0 row's MOY_HW_I2C0_TOUCH_INT (the
 //     GT911's gate, or the GSL's address strap) and _TOUCH_RST
 //   MOY_INPUT_TASK                 the drivers' passes run on a core-0 task of
 //                                  MOY_INPUT_TASK_STACK bytes, one per kick;
@@ -338,6 +340,11 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
                           MOY_INPUT_TOUCH_EXTRAPOLATE, 0.5f, MOY_INPUT_TOUCH_HOLD_MS);
         #ifdef MOY_INPUT_TOUCH_YX
         s_touch.yx = true;
+        #endif
+        #ifdef MOY_INPUT_TOUCH_LARGE
+        s_touch.set.palm.small = MOY_INPUT_TOUCH_SMALL;
+        s_touch.set.palm.large = MOY_INPUT_TOUCH_LARGE;
+        s_touch.set.palm.near = MOY_INPUT_TOUCH_NEAR;
         #endif
         #ifdef MOY_INPUT_TOUCH_CLEAR_FIRST
         s_touch.clear_first = true;

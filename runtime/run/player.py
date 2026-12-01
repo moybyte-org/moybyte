@@ -63,6 +63,7 @@ import devices as _devices
 import moybyte as _moybyte
 from moy_play import Tick as TickScheduler     # the kernel's tick model
 import moy_play as _moy_play
+import moy_input as _mi
 from lua_ext import uitree_chunks as _uitree_chunks
 import player_tree as _tree
 
@@ -122,7 +123,6 @@ SUPPORTED_EXTENSIONS = (
     "moybyte.wifi",       # #38: the injected wifi service (permission-gated)
     "moybyte.app",        # #224: a compiled app's role imports (native/moy_app/moy_app_wasm.h)
     "moybyte.uitree",     # the UI tree API, Lua (runtime/run/uitree.lua)
-    "moybyte.mouse",      # a compiled cart's mouse import (native/moycore/moycore_wasm_ext.h)
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
 )
 APP_EXT = "moybyte.app"
@@ -208,7 +208,7 @@ from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIM
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
                         _cart_missing, _out_of_memory, _lua_err_text, _lua_cart_where,
-                        _format_newer, _api_newer)
+                        _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 
@@ -909,7 +909,7 @@ class Player(PlayerDiag):
             "upd=%d render=%d audio=%d" % (upd_ms, render_ms, audio_ms),
         )
 
-    def start(self, project, plan=None, chooser=None):
+    def start(self, project, plan=None, chooser=None, playtest=False):
         """Start (or re-run) `project`'s cart under make_api. Resets the canvas draw
         state, stamps the cart clock, gates `wifi` by the manifest permission, execs
         the source, and captures _update/_draw. Any exception becomes cart_error/
@@ -919,7 +919,12 @@ class Player(PlayerDiag):
         `plan` (#350): `"solo"` (or None) arms no lockstep radio; `"same"` binds
         the chooser's input source as player 0 and the second connected source as
         player 1 for this run only; `"nearby"` arms the radio and forms a match
-        only with another console that also chose nearby."""
+        only with another console that also chose nearby.
+
+        A cart whose `needs` this console cannot meet (moy-spec SPEC.md 7.3:
+        more touches at once than it reads) is refused on its notice, but for
+        `playtest`, the author's own Play in the Editor, which runs it with the
+        notice said over its first frames."""
         ws = self.ws
         self._run_seq += 1
         over, self.config_over = self.config_over, None
@@ -936,6 +941,11 @@ class Player(PlayerDiag):
         if newer is not None:
             return self._refuse_notice(newer_notice([newer]),
                                        _ch.say_title(_ch.SAY_NEWER))
+        short = needs_notice(cart, touches(ws))
+        if short is not None:
+            if not playtest:
+                return self._refuse_notice(short[0], short[1])
+            ws.notices.notice(short[1], short[0], "warn")
         err = self._gate_spec(ws, cart)
         if err is not None:
             return self._refuse(err)
@@ -998,7 +1008,7 @@ class Player(PlayerDiag):
         self._drain_input = None
         if self.netplay is not None and link is not None:
             self._drain_input = getattr(link, "drain_input", None)
-        # The cart api reads this to refuse touch()/mouse() for the duration:
+        # The cart api reads this to refuse touch() for the duration:
         # only buttons cross the radio, so a pointer would move one screen's
         # player and not the other's. Set on the InputState because that is what
         # make_api is handed.
@@ -1355,6 +1365,12 @@ class Player(PlayerDiag):
         # began (re-run on apply/run_code/edit-close resets it, like TIC-80).
         self._cart_start_ms = _ticks_ms()
         self.run.cart_start_ms = self._cart_start_ms
+        sl = self.run.slots
+        if sl is None:
+            self.run.slots = _array("i", bytes(4 * _mi.SLOT_WORDS))
+        else:
+            for i in range(len(sl)):
+                sl[i] = 0
         return t_reclaim, t_audio
 
     def _grant_services(self, ws, project, cart):
@@ -1618,6 +1634,14 @@ class Player(PlayerDiag):
         fs = self._lua_split
         te = self.tick_edges
         inp = self.ws.input
+        sl = self.run.slots
+        if sl is not None:
+            # touch(1)..touch(4): the frame's contacts the console published
+            # into the run's slots; each tick below reads them, then ticks them.
+            cv = self.run.canvas
+            rows = getattr(inp, "game_contacts", None)
+            _mi.slots_frame(sl, rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0,
+                            cv.w, cv.h)
         # The pointer's press edge on a frame with no tick waits for the next
         # one, as moy_play's latch keeps it where the kernel drives the run.
         gp = getattr(inp, "game_pointer", None)
@@ -1667,6 +1691,8 @@ class Player(PlayerDiag):
                     if _sp is not None:
                         cost = _sp[0] / 1000.0        # ms -> s, the update half
                 sched.note_tick(cost)
+            if sl is not None:
+                _mi.slots_tick(sl)
 
     def _start_runtime(self, runtime, ns, src, t0, h0, t_pre):
         """Start a cart on a runtime other than the console's Python: `"lua"`

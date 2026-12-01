@@ -4,6 +4,11 @@
 
 #include "py/runtime.h"
 
+static mp_obj_t face_moy_input_contact_id(void) {
+    return mp_obj_new_int_from_uint(moy_input_contact_id());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_input_contact_id_obj, face_moy_input_contact_id);
+
 static mp_obj_t face_moy_input_typed(mp_obj_t a0) {
     int32_t ev = (int32_t)mp_obj_get_int(a0);
     return mp_obj_new_int(moy_input_typed(ev));
@@ -24,6 +29,7 @@ static mp_obj_t face_moy_input_hid_usage(mp_obj_t a0) {
 static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_input_hid_usage_obj, face_moy_input_hid_usage);
 
 #define MOY_FACE_MOY_INPUT_ROWS \
+    { MP_ROM_QSTR(MP_QSTR_contact_id), MP_ROM_PTR(&face_moy_input_contact_id_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_typed), MP_ROM_PTR(&face_moy_input_typed_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_pin_clock), MP_ROM_PTR(&face_moy_input_pin_clock_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_hid_usage), MP_ROM_PTR(&face_moy_input_hid_usage_obj) }, \
@@ -31,6 +37,12 @@ static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_input_hid_usage_obj, face_moy_input_hi
     { MP_ROM_QSTR(MP_QSTR_RING_SOURCES), MP_ROM_INT(MOY_INPUT_RING_SOURCES) }, \
     { MP_ROM_QSTR(MP_QSTR_PLAYERS), MP_ROM_INT(MOY_INPUT_PLAYERS) }, \
     { MP_ROM_QSTR(MP_QSTR_UNION), MP_ROM_INT(MOY_INPUT_UNION) }, \
+    { MP_ROM_QSTR(MP_QSTR_CONTACTS), MP_ROM_INT(MOY_INPUT_CONTACTS) }, \
+    { MP_ROM_QSTR(MP_QSTR_C_EDGE), MP_ROM_INT(MOY_INPUT_C_EDGE) }, \
+    { MP_ROM_QSTR(MP_QSTR_C_PRIMARY), MP_ROM_INT(MOY_INPUT_C_PRIMARY) }, \
+    { MP_ROM_QSTR(MP_QSTR_C_OUT), MP_ROM_INT(MOY_INPUT_C_OUT) }, \
+    { MP_ROM_QSTR(MP_QSTR_SLOTS), MP_ROM_INT(MOY_INPUT_SLOTS) }, \
+    { MP_ROM_QSTR(MP_QSTR_SLOT_WORDS), MP_ROM_INT(MOY_INPUT_SLOT_WORDS) }, \
     { MP_ROM_QSTR(MP_QSTR_CURSOR_IDLE_MS), MP_ROM_INT(MOY_INPUT_CURSOR_IDLE_MS) }, \
     { MP_ROM_QSTR(MP_QSTR_POINTER_LINGER_MS), MP_ROM_INT(MOY_INPUT_POINTER_LINGER_MS) }, \
     { MP_ROM_QSTR(MP_QSTR_P_NONE), MP_ROM_INT(MOY_INPUT_P_NONE) }, \

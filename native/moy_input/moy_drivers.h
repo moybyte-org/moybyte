@@ -110,7 +110,7 @@ enum {
     MOY_TOUCH_GT911 = 1,        // status 0x814E, point 0x8150, 16-bit registers
     MOY_TOUCH_GSL3680 = 2,      // RAM-loaded; 8 bytes at 0x80, every read current
     MOY_TOUCH_AXS = 3,          // the AXS15231B bridge: a command, 8 bytes back
-    MOY_TOUCH_FT6X36 = 4,       // FocalTech FT6336U and kin: 5 bytes at 0x02, every read current
+    MOY_TOUCH_FT6X36 = 4,       // FocalTech FT6336U and kin: 0x02 on, every read current
 };
 
 enum {
@@ -147,15 +147,21 @@ typedef struct {
     uint32_t gsl_ms;            // the last bring-up's time, reset to the 0xB0 read
     uint8_t gsl_tries;          // the bring-ups moy_gsl_init ran
     uint16_t reprobe;
-    // staged by the passes, taken by the frame
+    // staged by the passes, taken by the frame: the report's contacts in the
+    // controller's own space, and its palm flag
     moy_drv_lock_t lock;
     bool st_point;
     bool st_up;
-    int32_t st_x, st_y;
+    bool st_large;
+    uint8_t st_n;
+    moy_touch_raw_t st_raw[MOY_TOUCH_CONTACTS];
     uint8_t st_fingers;
     // the frame side
     moy_touch_map_t map;
-    moy_touch_held_t held;
+    moy_touch_held_t held;          // the primary's: the pointer
+    moy_touch_set_t set;            // every contact
+    uint32_t ptr_id;                // the contact the held point follows, 0 none
+    uint32_t set_ms;                // the last fresh report
     int32_t raw_x, raw_y;
     bool has_raw;
     uint8_t fingers;

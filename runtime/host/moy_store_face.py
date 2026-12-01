@@ -61,6 +61,7 @@ class moy_cat_entry_t(_c.Structure):
         ("pictures", moy_cat_json_t),
         ("entries", moy_cat_json_t),
         ("native", moy_cat_json_t),
+        ("needs", moy_cat_json_t),
         ("writable_ok", _c.c_int),
         ("version", moy_cat_int_t),
         ("memory", moy_cat_int_t),

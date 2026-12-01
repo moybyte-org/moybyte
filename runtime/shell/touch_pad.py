@@ -2,7 +2,8 @@
 #   TouchPad            the touch controls beside a game: when they show, where, what they press
 #   TouchPad.sync       shown or hidden from the input in use, once a change
 #   TouchPad.place      a surface showing a game says where it is: the pad lays out beside it
-#   TouchPad.take       a finger on the pad: the stick, A, B, pause
+#   TouchPad.take       the primary finger on the pad: the stick, A, B, pause
+#   TouchPad.others     the other fingers on it, by contact id
 #   TouchPad.paint      its pixels, painted only while a buffer lacks them
 """The touch controls beside a game (owner, 2026-12-01: Junior's Q9 and
 first-run's Q1): a console played by finger alone has no arrows, no A or B
@@ -44,12 +45,13 @@ the pad is taken before any layer (`InputRouter._route_taps`), and gives a
 desk game the keys; one where a card, the on-screen keyboard or another
 window stands over the pad is theirs.
 
-ONE CONTACT. The boards' touch path carries one finger (moy_touch.c holds
-one point, the console's pointer is one), so one control at a time: a
-direction held on the stick and A tapped at once cannot happen. A jump
-while walking is the stick's up diagonal, which holds the direction and up
-together: Moy's Jump jumps on up. A game that wants A with a direction held
-is played with keys or a pad.
+TWO FINGERS. The pointer is the primary finger (moy_touch.h), and `take`
+reads it; the input table's other contacts (docs/multitouch_2026-12.md)
+reach the pad through `others`, each control held by the contact that
+pressed it until that contact lifts. So the stick holds a direction while
+another finger holds A, on a board whose controller reports more than one
+contact. A control held by one finger ignores a second; A and B come up
+when their last holder lifts.
 
 DRAWN RETAINED. The pad paints only while a framebuffer lacks its pixels:
 a change to what it shows (the knob, a press, its place) or a repaint of
@@ -62,6 +64,7 @@ the layout and the hit rects are kept and rewritten in place on a change.
 
 from math import atan2
 
+from moy_input import C_EDGE, C_PRIMARY, CONTACTS
 import ui_draw as _ui
 import layout_base as _lb
 from chrome import MIN_TAP_MM
@@ -107,7 +110,11 @@ class TouchPad:
         self.on = False             # wanted on this console now (`sync`)
         self.keys_seen = False      # a key or pad pressed since boot
         self.fits = False           # the last place holds it at a finger's size
-        self.grab = G_NONE          # what the finger holds
+        self.grab = G_NONE          # what the primary finger holds
+        self._sec = [0, 0, 0, 0, 0]     # the contact id holding each control (G_*), 0 none
+        self._sx = [0, 0, 0, 0, 0]      # ...and where it was last
+        self._sy = [0, 0, 0, 0, 0]
+        self._cbuf = [[0, 0, 0, 0] for _ in range(CONTACTS)]   # the frame's contacts
         self.dirs = 0               # the direction bits the stick holds
         self.angle = 0              # the stick's angle, degrees, 0 right, 90 up
         self.mag = 0                # ...and how far, thousandths of its travel
@@ -292,38 +299,109 @@ class TouchPad:
         g = self.grab
         if g == G_NONE and not click:
             return False
-        ws = self.ws
         if g == G_NONE:
             if not self.shows() or self._covered(px, py):
                 return False
-            m = self._gap
-            z = self.zone
-            if self._hit(self.a, px, py, m):
-                g = G_A
-                self._press("a")
-            elif self._hit(self.b, px, py, m):
-                g = G_B
-                self._press("b")
-            elif self._hit(self.pause, px, py, m // 2):
-                g = G_PAUSE
-            elif z[0] <= px < z[0] + z[2] and z[1] <= py < z[1] + z[3]:
-                g = G_STICK
-                self._ox = px
-                self._oy = py
-                self.kx = self.ky = 0
-            else:
+            g = self._control_at(px, py)
+            if g == G_NONE:
                 return False
             self.grab = g
+            self._grip(g, px, py, self._sec[g] != 0)
             self._focus_game()
             self._changed()
             return True
         if down:
-            if g == G_STICK:
+            if g == G_STICK and not self._sec[G_STICK]:
                 self._stick(px - self._ox, py - self._oy)
             return True
         # the finger lifted
         self.grab = G_NONE
         self._changed()
+        self._letgo(g, px, py, self._sec[g] != 0)
+        return True
+
+    def holds(self, cid):
+        """Whether contact `cid` holds one of the pad's controls: it is the
+        pad's, never a cart's touch slot."""
+        return cid != 0 and cid in self._sec
+
+    def others(self):
+        """The contacts the pointer does not follow: a press on a control is
+        that contact's until it lifts, each control held by one finger."""
+        ws = self.ws
+        buf = self._cbuf
+        n = ws.input.contacts(ws.pointer, buf)
+        sec = self._sec
+        for g in range(G_STICK, G_PAUSE + 1):
+            cid = sec[g]
+            if not cid:
+                continue
+            i = 0
+            while i < n and buf[i][2] != cid:
+                i += 1
+            if i == n:
+                sec[g] = 0
+                self._changed()
+                self._letgo(g, self._sx[g], self._sy[g], self.grab == g)
+                continue
+            x = buf[i][0]
+            y = buf[i][1]
+            self._sx[g] = x
+            self._sy[g] = y
+            if g == G_STICK and self.grab != G_STICK:
+                self._stick(x - self._ox, y - self._oy)
+        for i in range(n):
+            r = buf[i]
+            f = r[3]
+            if (f & C_PRIMARY) or not (f & C_EDGE) or not self.shows():
+                continue
+            x = r[0]
+            y = r[1]
+            if self._covered(x, y):
+                continue
+            g = self._control_at(x, y)
+            if g == G_NONE or sec[g] or (g == G_STICK and self.grab == G_STICK):
+                continue
+            sec[g] = r[2]
+            self._sx[g] = x
+            self._sy[g] = y
+            self._grip(g, x, y, self.grab == g)
+            self._focus_game()
+            self._changed()
+
+    def _control_at(self, px, py):
+        """The control a press at (px, py) lands on, G_NONE for none."""
+        m = self._gap
+        z = self.zone
+        if self._hit(self.a, px, py, m):
+            return G_A
+        if self._hit(self.b, px, py, m):
+            return G_B
+        if self._hit(self.pause, px, py, m // 2):
+            return G_PAUSE
+        if z[0] <= px < z[0] + z[2] and z[1] <= py < z[1] + z[3]:
+            return G_STICK
+        return G_NONE
+
+    def _grip(self, g, px, py, held):
+        """Control `g` pressed at (px, py); `held` when another finger holds
+        it already, which a second press changes nothing about."""
+        if held:
+            return
+        if g == G_A:
+            self._press("a")
+        elif g == G_B:
+            self._press("b")
+        elif g == G_STICK:
+            self._ox = px
+            self._oy = py
+            self.kx = self.ky = 0
+
+    def _letgo(self, g, px, py, held):
+        """Control `g`'s finger lifted at (px, py); `held` when another
+        finger still holds it."""
+        if held:
+            return
         if g == G_STICK:
             self._stick(0, 0)
         elif g == G_A:
@@ -332,9 +410,9 @@ class TouchPad:
             self._lift("b", 2)
         elif g == G_PAUSE and self._hit(self.pause, px, py, self._gap // 2):
             self.let_go()
+            ws = self.ws
             ws.pause.show()
             ws.frame_state.dirty = True
-        return True
 
     def _changed(self):
         """What it shows changed: every buffer owes its paint, and a row's
@@ -428,6 +506,9 @@ class TouchPad:
     def let_go(self):
         """Every control up, the knob home: the pad hidden, moved or left."""
         self.grab = G_NONE
+        sec = self._sec
+        for g in range(G_STICK, G_PAUSE + 1):
+            sec[g] = 0
         self.kx = self.ky = 0
         self.mag = 0
         self.dirs = 0
@@ -473,6 +554,7 @@ class TouchPad:
         ink = th["ink"]
         hot = th["accent"]
         g = self.grab
+        sec = self._sec
         w = max(2, self._gap // 2)
         # the stick: the base ring, the knob where the finger holds it
         r = self.ring
@@ -481,15 +563,16 @@ class TouchPad:
         cv.rect(cx - r, cy - r, 2 * r + 1, 2 * r + 1, bg)
         cv.circ(cx, cy, r, edge)
         cv.circ(cx, cy, r - w, fill)
-        cv.circ(cx + self.kx, cy + self.ky, self.knob, hot if g == G_STICK else th["ink_dim"])
+        cv.circ(cx + self.kx, cy + self.ky, self.knob,
+                hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
         # B, A and pause
-        self._button(cv, self.b, ox, oy, 0, g == G_B, bg, fill, edge, ink, hot, w)
-        self._button(cv, self.a, ox, oy, 1, g == G_A, bg, fill, edge, ink, hot, w)
+        self._button(cv, self.b, ox, oy, 0, g == G_B or sec[G_B], bg, fill, edge, ink, hot, w)
+        self._button(cv, self.a, ox, oy, 1, g == G_A or sec[G_A], bg, fill, edge, ink, hot, w)
         x, y, s, _h = self.pause
         x -= ox
         y -= oy
         cv.rect(x, y, s, s, bg)
-        cv.rrect(x, y, s, s, s // 4, hot if g == G_PAUSE else fill, edge, w)
+        cv.rrect(x, y, s, s, s // 4, hot if g == G_PAUSE or sec[G_PAUSE] else fill, edge, w)
         # the pause sign: two bars
         bw = max(2, s // 8)
         bh = s * 2 // 5

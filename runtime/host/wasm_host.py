@@ -309,7 +309,7 @@ class WasmHostRun:
         snap_shared(s, inp, self._ws.run.cart_start_ms, self._I_SNAP, pointer_state,
                     self._touch_out, _since_ms,
                     run_face(self._ws),
-                    run_room(self._ws.run))
+                    run_room(self._ws.run), getattr(self._ws.run, "slots", None))
         err = self._run.tick(dt, self.draw_next)
         # quit() sets SNAP_QUIT; the Player honours cart_quit after the tick.
         if s[SNAP_QUIT]:
@@ -376,9 +376,11 @@ class WasmHostRun:
             x, y, st = int(out[0]), int(out[1]), int(out[2])
         except Exception:  # noqa: BLE001 -- no pointer this frame
             x = y = st = 0
+        rows = getattr(inp, "game_contacts", None)
         bits = moy_play.frame(self._prun, n, dt, draw, x, y, st,
                               run_face(ws),
-                              run_room(ws.run))
+                              run_room(ws.run),
+                              rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0)
         if bits:
             if bits & moy_play.QUIT:
                 inp.cart_quit = True

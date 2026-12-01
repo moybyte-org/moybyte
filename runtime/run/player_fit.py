@@ -30,7 +30,7 @@ import sys
 import chrome_ops as _ch
 from widgets import _err_text
 import moy_carts as _carts
-from moy_store_base import api_above as _api_above
+from moy_store_base import api_above as _api_above, needs_why as _needs_why, needs_text as _needs_text
 import moy_play as _moy_play
 
 
@@ -211,7 +211,7 @@ class _Refused(Exception):
 # before any of its code runs, whatever its runtime, on the notice a compiled
 # cart missing an import gets. A `format` that names no level -- Moybyte's own
 # "moybyte-cart-v1", or none -- is a Moybyte cart and runs.
-FORMAT_LEVEL = 1
+FORMAT_LEVEL = 2
 
 
 def _format_newer(cart):
@@ -238,6 +238,25 @@ def newer_notice(missing):
     """The notice for a cart whose module imports `missing`, names this
     console's import table lacks."""
     return _ch.newer_text(missing)
+
+
+def touches(ws):
+    """How many touches at once this console reads (docs/multitouch_2026-12.md
+    5.4): its touch panel's (`ws.touch_panel`, the driver's `max`), 1 for a
+    pointer that is no panel (a mouse), None with no pointer."""
+    n = getattr(getattr(ws, "touch_panel", None), "max", 0)
+    if n:
+        return n
+    return 1 if getattr(ws, "pointer", None) is not None else None
+
+
+def needs_notice(cart, have):
+    """(text, title) of the notice for a cart whose `needs` (moy-spec SPEC.md
+    7.3) a console reading `have` touches at once cannot meet, else None."""
+    title = _needs_why(cart or {}, have)
+    if title is None:
+        return None
+    return _needs_text(cart, have), title + "."
 
 
 def fit_notice(title, need, have):

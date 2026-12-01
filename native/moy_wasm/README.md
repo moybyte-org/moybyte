@@ -104,12 +104,12 @@ product), with the owner's later calls dated where they land.
   2026-11-18, #261).** A game that declares `moybyte.app` holds a run grant
   of its own, as an app does (`runtime/run/player.py`'s `_wasm_ext_game`, a
   VM stop's too), so its achievements and device handles answer under its
-  permissions and their consent. Its scenes, paint images and mouse are
+  permissions and their consent. Its scenes, paint images and prefs are
   three more Moybyte extensions, `moybyte.scenes`, `moybyte.images` and
-  `moybyte.mouse`, whose rows are one C body every engine registers
+  `moybyte.prefs`, whose rows are one C body every engine registers
   (`native/moycore/moycore_wasm_ext.h`: WAMR's sorted registration on the
   boards and the host, the page's adapters in the browser) over the run's
-  own scene and image tables (`moycore_lua.h`) and its snapshot. The rows
+  own scene and image tables (`moycore_lua.h`) and its grant. The rows
   are Moybyte's, never moy-spec's (SPEC.md §16.2), and a cart imports from
   one only when it declares it.
 - **One source, two targets (owner, 2026-11-18, #261).** A cart's C builds

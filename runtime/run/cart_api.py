@@ -148,6 +148,7 @@ class _NoRun:
     view = None
     cart_start_ms = None
     textmode = False
+    slots = None
 
 
 def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
@@ -355,20 +356,40 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         tile_flags[n] = (tile_flags[n] | bit) if on else (tile_flags[n] & ~bit & 0xFF)
 
     _touch_scratch = [0, 0, 0, 0]        # reused; see moy_input.pointer_state
-    _touch_last = [None]                 # touch()'s last answer
+    _touch_last = [None, None, None, None, None]    # each slot's last answer
 
-    def touch():
-        # Pointer (touch glass on a board, mouse on the host) exposed to
-        # touch-driven carts: (x, y, tapped, held) this frame, or None when
-        # there is no pointer. `tapped` is the press edge so a cart scores at
-        # most one hit per tap; `held` stays True while the finger/button is
-        # down, so a cart can track a DRAG (drawing, sliders).
+    def touch(i=0):
+        # touch(0), touch(): the pointer (touch glass on a board, mouse on the
+        # host): (x, y, tapped, held) this frame, or None when there is no
+        # pointer. `tapped` is the press edge so a cart scores at most one hit
+        # per tap; `held` stays True while the finger/button is down, so a
+        # cart can track a DRAG (drawing, sliders). touch(1)..touch(4): the
+        # other fingers, each in its slot from press to lift (moy-spec SPEC.md
+        # 7.3), from the run's slots (moy_input.h, CART SLOTS), which the
+        # Player feeds each frame and ticks.
         #
         # Where the pointer COMES from -- the netplay refusal, the two-domain
         # seam, the linger that outlives a released finger -- is
         # moy_input.pointer_state, because the Lua tier resolves the same
         # question through the same function. This used to be its own copy,
         # and the Lua tier had no copy at all.
+        if i:
+            i = int(i)
+            sl = run.slots
+            if not 0 < i < 5 or sl is None or getattr(input, "netplay_live", False):
+                return None
+            k = i * 4 - 3
+            f = sl[k + 2]
+            if not f:
+                return None
+            x = sl[k]
+            y = sl[k + 1]
+            click = bool(f & P_CLICK)
+            held = bool(f & P_HELD)
+            t = _touch_last[i]
+            if t is None or t[0] != x or t[1] != y or t[2] is not click or t[3] is not held:
+                t = _touch_last[i] = (x, y, click, held)
+            return t
         st = pointer_state(input, _touch_scratch)
         if st[2] == P_NONE:
             return None
@@ -380,19 +401,6 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         if t is None or t[0] != x or t[1] != y or t[2] is not click or t[3] is not held:
             t = _touch_last[0] = (x, y, click, held)
         return t        # the last answer while it holds: a still pointer allocates none
-
-    def mouse():
-        # TIC-80-shaped 7-tuple (x, y, left, middle, right, scrollx, scrolly)
-        # aliasing touch(): tap -> left button. Neither the touchscreen nor the
-        # host pointer has middle/right/scroll, so those are constant 0/False.
-        # Same resolver as touch() -- this was a THIRD copy of the question and
-        # had already drifted from the other two: it never saw the netplay
-        # refusal, so a linked match moved this screen's cursor. `left` stays
-        # the press EDGE it has always been here.
-        st = pointer_state(input, _touch_scratch)
-        if st[2] == P_NONE:
-            return (0, 0, False, False, False, 0, 0)
-        return (st[0], st[1], bool(st[2] & P_CLICK), False, False, 0, 0)
 
     def time():
         # Milliseconds since the Player stamped the run: the clock a Lua or a
@@ -617,7 +625,7 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
         "map": map_, "mget": mget, "mset": mset,
         "sget": sget, "sset": sset,
         "fget": fget, "fset": fset,
-        "print": canvas.print, "touch": touch, "mouse": mouse,
+        "print": canvas.print, "touch": touch,
         "clip": canvas.clip, "camera": canvas.camera,
         "pal": canvas.pal, "palt": canvas.palt,
         "btn": btn, "btnp": btnp, "players": players,

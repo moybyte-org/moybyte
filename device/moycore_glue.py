@@ -428,7 +428,7 @@ class MoycoreRun:
         snap_shared(s, inp, self.ws.run.cart_start_ms, self._I_SNAP, pointer_state,
                     self._touch_out, _since_ms,
                     run_face(self.ws),
-                    run_room(self.ws.run))
+                    run_room(self.ws.run), getattr(self.ws.run, "slots", None))
         s[self._I_KEY] = int(getattr(inp, "last_key", 0) or 0)
 
     def _sync_view(self):
@@ -582,9 +582,11 @@ class MoycoreRun:
             x, y, st = int(out[0]), int(out[1]), int(out[2])
         except Exception:  # noqa: BLE001 -- no pointer this frame, not a dead cart
             x = y = st = 0
+        rows = getattr(inp, "game_contacts", None)
         bits = _moy_play.frame(self._run, n, dt, draw, x, y, st,
                                run_face(ws),
-                               run_room(ws.run))
+                               run_room(ws.run),
+                               rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0)
         if bits:
             if bits & _moy_play.QUIT:
                 inp.cart_quit = True

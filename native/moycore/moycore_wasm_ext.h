@@ -32,13 +32,6 @@
 //                                              camera, clip, pal and palt; an
 //                                              index past the palette is not
 //                                              drawn
-//   moybyte.mouse
-//     mouse(out, cap) -> i32                   x, y, left, middle, right,
-//                                              scroll_x, scroll_y as seven
-//                                              int32 at `out` (as many as fit),
-//                                              as Python's mouse() answers
-//                                              them; 1 while a pointer is
-//                                              down, else 0
 //   moybyte.prefs
 //     get(key, key_n, json, cap) -> i32        the value of `key` as JSON text:
 //                                              its length, -8 (ABSENT) for a
@@ -55,8 +48,7 @@
 // A name and a buffer are a pointer and its length ('*~'), never
 // NUL-terminated; an answer longer than its buffer is cut, its whole length
 // still answered. The scenes and paint images are the run's own tables
-// (moycore_lua.h), handed over before the load as a Lua run's are; the
-// pointer is the run's snapshot (moycore_superset.h's mouse). A call from
+// (moycore_lua.h), handed over before the load as a Lua run's are. A call from
 // one of par's items traps, as a "moy" import does.
 //
 // Included by moycore_wasm.c (the boards and the browser) and by
@@ -81,9 +73,8 @@
 // (runtime/run/lua_ext.py's WASM_EXTS).
 #define MOYCORE_EXT_SCENES 1u
 #define MOYCORE_EXT_IMAGES 2u
-#define MOYCORE_EXT_MOUSE  4u
-#define MOYCORE_EXT_PREFS  8u
-#define MOYCORE_EXT_COUNT  4u
+#define MOYCORE_EXT_PREFS  4u
+#define MOYCORE_EXT_COUNT  3u
 
 static const char MX_ITEM[] = "moy: an import called from a par item";
 
@@ -193,27 +184,6 @@ static void mx_image_spr(void *e, int32_t h, int32_t x, int32_t y)
     }
 }
 
-// -- moybyte.mouse ------------------------------------------------------------
-
-static int32_t mx_mouse(void *e, uint8_t *out, uint32_t cap)
-{
-    if (!mx_bound(e)) return 0;
-    const moycore_run_t *c = moycore_run_cur;
-    int st = (c && c->snap) ? c->snap[SNAP_TOUCH_DOWN] : 0;
-    int32_t v[7] = {
-        st ? c->snap[SNAP_TOUCH_X] : 0, st ? c->snap[SNAP_TOUCH_Y] : 0,
-        (st & 4) != 0, 0, 0, 0, 0,
-    };
-    for (uint32_t i = 0; i < 7 && (i + 1) * 4 <= cap; i++) {
-        uint32_t u = (uint32_t)v[i];
-        out[i * 4] = (uint8_t)u;
-        out[i * 4 + 1] = (uint8_t)(u >> 8);
-        out[i * 4 + 2] = (uint8_t)(u >> 16);
-        out[i * 4 + 3] = (uint8_t)(u >> 24);
-    }
-    return st != 0;
-}
-
 // -- moybyte.prefs ------------------------------------------------------------
 
 // native/moy_app's rows; weak, so an image without the app ABI answers
@@ -265,10 +235,6 @@ static const NativeSymbol MX_IMAGES[] = {
     { "image_spr", (void *)mx_image_spr, "(iii)", NULL },
 };
 
-static const NativeSymbol MX_MOUSE[] = {
-    { "mouse", (void *)mx_mouse, "(*~)i", NULL },
-};
-
 static const NativeSymbol MX_PREFS[] = {
     { "clear", (void *)mx_prefs_clear, "(*~)i", NULL },
     { "get", (void *)mx_prefs_get, "(*~*~)i", NULL },
@@ -282,8 +248,7 @@ static const char *const MX_NAMES[MOYCORE_EXT_COUNT] = { MOYCORE_EXT_NAMES };
 static const moy_wasm_ext MOYCORE_EXTS[MOYCORE_EXT_COUNT] = {
     { MX_NAMES[0], MX_SCENES, MX_ROWS(MX_SCENES) },
     { MX_NAMES[1], MX_IMAGES, MX_ROWS(MX_IMAGES) },
-    { MX_NAMES[2], MX_MOUSE, MX_ROWS(MX_MOUSE) },
-    { MX_NAMES[3], MX_PREFS, MX_ROWS(MX_PREFS) },
+    { MX_NAMES[2], MX_PREFS, MX_ROWS(MX_PREFS) },
 };
 
 // The extensions of `mask` (the ones the cart declares) into `out`, which

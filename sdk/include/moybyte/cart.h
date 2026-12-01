@@ -117,14 +117,12 @@
 #ifdef __wasm__
 #define MOYBYTE_SCENES(name) __attribute__((import_module("moybyte.scenes"), import_name(#name)))
 #define MOYBYTE_IMAGES(name) __attribute__((import_module("moybyte.images"), import_name(#name)))
-#define MOYBYTE_MOUSE(name) __attribute__((import_module("moybyte.mouse"), import_name(#name)))
 #define MOYBYTE_PREFS(name) __attribute__((import_module("moybyte.prefs"), import_name(#name)))
 #else
 #undef MOY_EXPORT
 #define MOY_EXPORT(name)
 #define MOYBYTE_SCENES(name)
 #define MOYBYTE_IMAGES(name)
-#define MOYBYTE_MOUSE(name)
 #define MOYBYTE_PREFS(name)
 #endif
 
@@ -169,12 +167,6 @@ int32_t image_size(int32_t h) MOYBYTE_IMAGES(image_size);
 // It placed at x, y on the draw target (the screen, or the layer `target`
 // chose), under the target's camera, clip, pal and palt.
 void image_spr(int32_t h, int32_t x, int32_t y) MOYBYTE_IMAGES(image_spr);
-
-// moybyte.mouse
-// x, y, left, middle, right, scroll_x, scroll_y into `out` (as many as `cap`
-// bytes hold), as Python's mouse() answers them: `left` the press edge,
-// middle, right and the scrolls 0. 1 while a pointer is down, else 0.
-int32_t mouse(int32_t *out, uint32_t cap) MOYBYTE_MOUSE(mouse);
 
 // moybyte.prefs
 // The game's prefs, each a JSON value under a key, kept across runs

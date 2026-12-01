@@ -89,7 +89,8 @@ def _c_enum(first, path=None):
                 continue
             if "=" in item:
                 name, val = item.split("=", 1)
-                nxt = int(val.strip(), 0)
+                m = re.fullmatch(r"\s*(\w+)\s*\+\s*(\d+)\s*", val)
+                nxt = out[m.group(1)] + int(m.group(2)) if m else int(val.strip(), 0)
                 item = name.strip()
             out[item] = nxt
             nxt += 1
@@ -940,13 +941,13 @@ def test_the_object_valued_verbs_are_never_registry_entries(w):
 
 
 def test_the_native_superset_names_are_never_trampolines(w):
-    """col and mouse are the run's C (moycore_superset.h): a trampoline
-    registered over them would put a crossing back into every frame that
-    calls them, which is what the cart path's zero-upcall gate counts."""
+    """col is the run's C (moycore_superset.h): a trampoline registered
+    over it would put a crossing back into every frame that calls it, which
+    is what the cart path's zero-upcall gate counts."""
     from runtime.lua_ext import NATIVE_NAMES
 
     w.run()
-    assert NATIVE_NAMES >= {"col", "mouse"}
+    assert NATIVE_NAMES >= {"col"}
     assert not (set(w.core.registered) & NATIVE_NAMES)
 
 
@@ -1962,8 +1963,8 @@ def test_a_compiled_cart_declaring_scenes_and_images_is_handed_their_texts(tmp_p
     their imports read go to the run before it (native/moycore/
     moycore_wasm_ext.h); a cart declaring neither is handed none."""
     from runtime.widgets import Scenes
-    for i, (exts, want) in enumerate(((["moybyte.scenes", "moybyte.images", "moybyte.mouse"], 7),
-                                      (["moybyte.mouse"], 4))):
+    for i, (exts, want) in enumerate(((["moybyte.scenes", "moybyte.images", "moybyte.prefs"], 7),
+                                      (["moybyte.prefs"], 4))):
         (tmp_path / str(i)).mkdir()
         cart, _main = _compiled(tmp_path / str(i))
         cart["extensions"] = exts

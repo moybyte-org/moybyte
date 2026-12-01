@@ -44,7 +44,7 @@ def knobs(board):
 
 class _Bus:
     """Every controller's reads, answering one report: a GT911's status and
-    point (by register), the GSL3680's eight bytes at 0x80, the AXS15231's
+    contact record (by register), the GSL3680's eight bytes at 0x80, the AXS15231's
     eight after its command."""
 
     def __init__(self, report, gt911_status=None):
@@ -66,7 +66,7 @@ class _Bus:
 def _report(kind, x, y, yx=False):
     if kind == mi.GT911:
         a, b = (y, x) if yx else (x, y)
-        return bytes((a & 0xFF, a >> 8, b & 0xFF, b >> 8))
+        return bytes((0, a & 0xFF, a >> 8, b & 0xFF, b >> 8, 20, 0, 0))
     if kind == mi.GSL3680:
         return bytes((1, 0, 0, 0, y & 0xFF, (y >> 8) & 0x0F, x & 0xFF, (x >> 8) & 0x0F))
     return bytes((0, 1, (x >> 8) & 0x0F, x & 0xFF, (y >> 8) & 0x0F, y & 0xFF, 0, 0))

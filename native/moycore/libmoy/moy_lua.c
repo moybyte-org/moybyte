@@ -620,8 +620,10 @@ static int l_touch(lua_State *L)
 {
     moy_console *con = con_of(L);
     int v[4];
-    if (!con->host.touch || !con->host.touch(con->host.user, v))
-        return 0;                       /* no pointer: touch() reads as nil */
+    int i = argi(L, 1, 0);              /* touch() is touch(0), the pointer */
+    if (i < 0 || i >= MOY_TOUCHES || !con->host.touch
+        || !con->host.touch(con->host.user, i, v))
+        return 0;                       /* nothing in slot i: nil */
     lua_pushinteger(L, v[0]);
     lua_pushinteger(L, v[1]);
     lua_pushboolean(L, v[2]);

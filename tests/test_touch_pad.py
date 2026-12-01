@@ -6,6 +6,7 @@ pointer path, open the pause card, and go away on a key press."""
 import pytest
 
 from runtime import host_app, layout_base, ui_draw
+from runtime import moy_input as mi
 from runtime import touch_pad as T
 from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart
 
@@ -255,6 +256,80 @@ def test_a_press_on_the_pad_never_reaches_the_games_pointer(tmp_path):
     assert not gp[2] and not gp[3]
     drv.touch_up()
     _frames(ws, drv)
+
+
+# -- a second finger (docs/multitouch_2026-12.md) ---------------------------------------
+
+
+def _second(ws, x, y, cid, edge):
+    """A second finger, from a source of its own: the contacts the pointer
+    does not follow."""
+    ws.input.source("finger2").contacts([(x, y, cid, mi.C_EDGE if edge else 0)])
+
+
+def test_a_second_finger_holds_a_while_the_stick_walks(tmp_path):
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER)
+    ns = ws.run.player.ns
+    tp = ws.tpad
+    _stick(ws, drv, tp.ring, 0, n=2)
+    cid = mi.contact_id()
+    x, y = _centre(tp.a)
+    _second(ws, x, y, cid, True)
+    _frames(ws, drv, 2)
+    assert ws.input.held("a") and ws.input.held("right")
+    assert tp._sec[T.G_A] == cid and tp.grab == T.G_STICK
+    ws.input.source("finger2").contacts([])
+    _frames(ws, drv, 2)
+    assert not ws.input.held("a") and ws.input.held("right")
+    assert ns["a"] == 1
+    drv.touch_up()
+    _frames(ws, drv)
+    assert not ws.input.held("right")
+
+
+def test_a_second_finger_walks_the_stick_while_the_first_holds_b(tmp_path):
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER)
+    tp = ws.tpad
+    x, y = _centre(tp.b)
+    drv.touch(x, y)
+    drv.frame(DT)
+    cid = mi.contact_id()
+    _second(ws, tp.cx, tp.cy, cid, True)
+    _frames(ws, drv, 1)
+    _second(ws, tp.cx + tp.ring, tp.cy, cid, False)
+    _frames(ws, drv, 2)
+    assert ws.input.held("b") and ws.input.held("right")
+    ws.input.source("finger2").contacts([])
+    _frames(ws, drv, 2)
+    assert not ws.input.held("right") and tp.kx == 0
+    drv.touch_up()
+    _frames(ws, drv)
+
+
+def test_a_control_one_finger_holds_ignores_a_second(tmp_path):
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER)
+    tp = ws.tpad
+    _stick(ws, drv, tp.ring, 0, n=2)
+    _second(ws, tp.cx, tp.cy + 2, mi.contact_id(), True)
+    _frames(ws, drv, 2)
+    assert tp._sec[T.G_STICK] == 0 and ws.input.held("right")
+    ws.input.source("finger2").contacts([])
+    drv.touch_up()
+    _frames(ws, drv)
+
+
+def test_a_second_finger_never_reaches_the_games_buttons_off_the_pad(tmp_path):
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER)
+    gx, gy, gw, gh = _game_rect(ws)
+    _second(ws, gx + gw // 2, gy + gh // 2, mi.contact_id(), True)
+    _frames(ws, drv, 2)
+    assert tp_idle(ws.tpad) and not ws.input.held("a")
+    ws.input.source("finger2").contacts([])
+    _frames(ws, drv)
+
+
+def tp_idle(tp):
+    return tp.grab == T.G_NONE and not any(tp._sec)
 
 
 def test_pause_opens_the_pause_card(tmp_path):

@@ -1055,6 +1055,7 @@ class Workstation:
         # (The paint drag-stroke origin -- _paint_drag -- lives on self.paint_layer.)
         # (The launcher's cursor-hover state (_lhover) lives on self.launcher_layer.)
         self.pointer = None           # set by run_desktop
+        self.touch_panel = None       # the board's touch driver, its `max` read (player_fit.touches); set at boot
         # The trackball's steps where a surface takes the keys (`ball`): its
         # source, the pulses toward a step on each axis and when the last
         # came, the click's press held now, and the coast (BALL_COAST): its
@@ -2367,14 +2368,15 @@ class Workstation:
     # channel config (update_available/online_update_available/ota_channel/
     # cycle_channel) stay here.
 
-    def start(self, plan=None, chooser=None):
+    def start(self, plan=None, chooser=None, playtest=False):
         # The cart-run body moved to Player.start (Stage 2, player.py); this stays as
         # the tested ws. entry point (tools + apply/run_code/leave_menu/open call it)
         # -- run() is the caller-recording wrapper around it (see below).
         if self.covers.diet:
             self.covers.diet_release()     # RAM-tight tier: the shelf's caches are
                                            # dead weight (and GC-pause fuel) mid-play
-        return self.run.player.start(self.run.project, plan=plan, chooser=chooser)
+        return self.run.player.start(self.run.project, plan=plan, chooser=chooser,
+                                     playtest=playtest)
 
     # -- open-cart workspace forwards (Stage 1, project.py) -------------------
     #
@@ -2638,10 +2640,11 @@ class Workstation:
             px, py = sx, sy
         return self.bar_layer.handle_bar_tap("tool", px, py)
 
-    def open_workspace(self, cart=None, plan=None, chooser=None):
+    def open_workspace(self, cart=None, plan=None, chooser=None, playtest=False):
         # Build a fresh Project for `cart` (default: the launcher selection) + start it,
         # shared by open() [RUN, from a launcher tap, uses the launcher selection] and
-        # open_in_editor() [EDIT, from the project-picker, which passes the PICKED cart].
+        # open_in_editor() [EDIT, from the project-picker, which passes the PICKED cart
+        # and `playtest`: the author's run, Player.start].
         # Leaves the cart STARTED so PLAY can run it and the editors have live data.
         # Returns True iff the workspace opened; False leaves ws.cart None with
         # cart_error set (see the rehydrate guard below).
@@ -2727,7 +2730,7 @@ class Workstation:
         self.input.cart_quit = False  # clear any prior cart's quit() flag so it can't
                                       # immediately pop the freshly opened cart (make_api)
         self.menu_view = "cards"
-        self.start(plan=plan, chooser=chooser)
+        self.start(plan=plan, chooser=chooser, playtest=playtest)
         # First Steps, and Cart Explorer's distinct carts: keyed by the
         # cart's path or title, the identity the launcher uses.
         self.ach.played(self.cart.get("path") or self.cart.get("title"))
@@ -3067,7 +3070,7 @@ class Workstation:
             back = (self.launcher.tab, sel.get("path") if sel else None)
             self.home.open_desk()
         self._editor_from = None
-        if not self.open_workspace(cart):
+        if not self.open_workspace(cart, playtest=True):
             # No source, nothing to edit: land on the same error panel a crashed
             # cart lands on rather than opening the Editor over an empty project.
             self.spine.play(self.launcher_layer)

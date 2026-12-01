@@ -860,6 +860,7 @@ def _player_with(lua, fused_cost):
     p.sched = TickScheduler()
     p.sched.start(60, True)
     p.ws = type("W", (), {"input": type("I", (), {"cart_keyp": 0, "cart_key": 0})()})()
+    p.run = type("R", (), {"slots": None})()             # no contacts: touch(0) alone
 
     def _update(dt):
         if fused_cost:

@@ -51,7 +51,7 @@ import host_native
 import native_build
 from moy_input_face import *  # noqa: F401,F403
 from moy_input_face import (
-    SOURCES, UNION, CURSOR_IDLE_MS, P_NONE, P_LIVE, P_HELD, P_CLICK, MODS_AT, EV_FIELDS,
+    SOURCES, UNION, CONTACTS, SLOT_WORDS, CURSOR_IDLE_MS, P_NONE, P_LIVE, P_HELD, P_CLICK, MODS_AT, EV_FIELDS,
     EV_T, EV_SRC, EV_KIND, EV_PROV, EV_A, EV_ID, EV_B, EV_ALL, PROV_ISR, EV_DEPTH)
 from ticks import _ticks_ms, _ticks_us
 from moy_input_face import (
@@ -59,7 +59,8 @@ from moy_input_face import (
     moy_input_ptr_t as _moy_input_ptr_t,
     moy_i2c_t as _Ops, moy_input_isr_t as _Isr, moy_input_ring_info_t as _Ring,
     moy_kbd_t as _Kbd, moy_touch_held_t as _Held, moy_touch_map_t as _Map,
-    moy_touch_pt_t as _Pt, moy_touchdev_t as _Touch)
+    moy_touch_pt_t as _Pt, moy_touchdev_t as _Touch, moy_input_contact_t as _Contact,
+    moy_touch_palm_t as _Palm)
 
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
@@ -177,6 +178,8 @@ _SIGS = (
     ("moy_input_ptr_tick", [_P, _U32], None),
     ("moy_input_point", [_P, _U32, _I32, _I32, _B, _B, _B], _I),
     ("moy_input_ptr_apply", [_P, _P, _U32], _I),
+    ("moy_input_contacts", [_P, _U32, ctypes.POINTER(_Contact), _U8], _I),
+    ("moy_input_ptr_contacts", [_P, _P, ctypes.POINTER(_Contact), _U8], _U8),
 )
 
 
@@ -343,6 +346,16 @@ class InputSource:
         """This source's pointer sample, standing until it writes another."""
         _check(_lib().moy_input_point(self.state._t, self.h, int(x), int(y), bool(down),
                                       bool(edge), bool(fresh)), "point")
+
+    def contacts(self, seq):
+        """This source's contact set, each item (x, y, id, flags) in glass
+        coordinates, ids from contact_id()."""
+        n = min(len(seq), CONTACTS)
+        buf = (_Contact * CONTACTS)()
+        for i in range(n):
+            x, y, cid, flags = seq[i]
+            buf[i].x, buf[i].y, buf[i].id, buf[i].flags = int(x), int(y), int(cid), int(flags)
+        _check(_lib().moy_input_contacts(self.state._t, self.h, buf, n), "contacts")
 
     def key(self, value):
         """A one-shot key: delivered as this source's key for exactly one frame."""
@@ -694,6 +707,26 @@ class InputTable:
         P_CLICK on its press edge; 0 when no source has a sample."""
         return _lib().moy_input_ptr_apply(self._t, ctypes.byref(pointer), _now())
 
+    _cbuf = None
+
+    def contacts(self, pointer, buf):
+        """The frame's contacts in `pointer`'s surface, each written into
+        buf[i], a list of four the caller keeps: x, y, id, flags (C_EDGE,
+        C_PRIMARY). Returns how many."""
+        c = self._cbuf
+        if c is None:
+            c = self._cbuf = (_Contact * CONTACTS)()
+        n = _lib().moy_input_ptr_contacts(self._t, ctypes.byref(pointer), c,
+                                          min(len(buf), CONTACTS))
+        for i in range(n):
+            row = buf[i]
+            k = c[i]
+            row[0] = k.x
+            row[1] = k.y
+            row[2] = k.id
+            row[3] = k.flags
+        return n
+
     def multi(self):
         """Do the sources sit on more than one player slot?"""
         return _lib().moy_input_multi(self._t)
@@ -813,6 +846,34 @@ def pointer_state(inp, out):
               | (P_CLICK if getattr(p, "click", False) else 0))
     out[3] = 0
     return out
+
+
+_SLOT_C = []
+
+
+def slots_frame(state, rows, n, w, h):
+    """The frame's contacts into a cart's slots (moy_input.h, CART SLOTS):
+    `state` the reader's SLOT_WORDS int32 (an array('i')), rows[i] [x, y,
+    id, flags] in the cart's canvas, C_OUT marked by the reader."""
+    if not _SLOT_C:
+        _SLOT_C.append((_Contact * CONTACTS)())
+    c = _SLOT_C[0]
+    if n < 0 or n > CONTACTS or n > len(rows):
+        raise ValueError("slots_frame: n")
+    for i in range(n):
+        r = rows[i]
+        k = c[i]
+        k.x = r[0]
+        k.y = r[1]
+        k.id = r[2]
+        k.flags = r[3]
+    _lib().moy_input_slots_frame((ctypes.c_int32 * SLOT_WORDS).from_buffer(state), c,
+                                 n, int(w), int(h))
+
+
+def slots_tick(state):
+    """A tick read the slots (moy_input.h, CART SLOTS)."""
+    _lib().moy_input_slots_tick((ctypes.c_int32 * SLOT_WORDS).from_buffer(state))
 
 
 # -- the board's drivers ---------------------------------------------------------
@@ -971,6 +1032,7 @@ _DRV_SIGS = (
     ("moy_touch_sample", [ctypes.POINTER(_Held), _I32, _I32, _U32, ctypes.POINTER(_Pt)], None),
     ("moy_touch_release", [ctypes.POINTER(_Held), ctypes.POINTER(_Pt)], None),
     ("moy_touch_hold", [ctypes.POINTER(_Held), _U32, ctypes.POINTER(_Pt)], None),
+    ("moy_touch_contacts", [_P, ctypes.POINTER(_Contact)], _U8),
 )
 
 GT911, GSL3680, AXS, FT6X36 = 1, 2, 3, 4
@@ -1122,6 +1184,30 @@ class TouchDriver(_Fields):
 
     def pass_(self):
         _lib().moy_touchdev_pass(ctypes.byref(self._s), ctypes.byref(self.bus.ops))
+
+    def palm(self, small=0, large=0, near=0):
+        """The palm rejection's bounds (moy_touch.h), as a board's
+        MOY_INPUT_TOUCH_SMALL, _LARGE and _NEAR set them."""
+        self._s.set.palm = _Palm(small, large, near)
+
+    @property
+    def max(self):
+        return self._s.set.max
+
+    @property
+    def contacts(self):
+        """Every contact, rejected ones too: (x, y, id, size, flags), the
+        size None where the chip reports none."""
+        st = self._s.set
+        return [(c.x, c.y, c.id, None if c.size == 0xFFFF else c.size, c.flags)
+                for c in st.c[:st.n]]
+
+    def table_contacts(self):
+        """What the frame hands the input table: (x, y, id, flags) each,
+        rejected contacts left out."""
+        buf = (_Contact * CONTACTS)()
+        n = _lib().moy_touch_contacts(ctypes.byref(self._s.set), buf)
+        return [(buf[i].x, buf[i].y, buf[i].id, buf[i].flags) for i in range(n)]
 
     def poll(self, now=None):
         if now is None:

@@ -144,7 +144,7 @@ void update(float dt) {
     float breeze = cfg_num("breeze", 18.0f);
     int32_t t[4];
     float cx = -999.0f, cy = -999.0f;
-    if (moy_touch(t)) {
+    if (moy_touch(0, t)) {
         cx = (float)t[0];
         cy = (float)t[1];
     }

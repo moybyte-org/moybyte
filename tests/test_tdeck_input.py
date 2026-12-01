@@ -371,9 +371,15 @@ def test_the_keyboard_boots_in_ascii_and_the_bus_caps_a_stretch():
 
 # -- the GT911 on the input task ---------------------------------------------------
 
+def _rec(a, b, track=0, size=20):
+    """One GT911 contact record: its track id, the two 16-bit coordinates in
+    the part's order (the T-Deck's y then x), its size, a reserved byte."""
+    return bytes((track, a & 0xFF, a >> 8, b & 0xFF, b >> 8, size & 0xFF, size >> 8, 0))
+
+
 class _GT911(_Clock):
-    """A GT911 at 0x5D: `frames` is (status, point bytes); the status clear
-    consumes a frame."""
+    """A GT911 at 0x5D: `frames` is (status, contact records); the status
+    clear consumes a frame."""
 
     def __init__(self, frames):
         super().__init__()
@@ -395,6 +401,7 @@ def _touch(frames, gate=False):
     t = mi.TouchDriver(fake, mi.GT911, 320, 240, addr=0x5D, yx=True, flip_y=True,
                        raw_w=320, raw_h=240)
     t.probe()
+    fake.reads -= 1                                     # the probe's config read
     t.gate = gate
     return t, fake
 
@@ -430,7 +437,7 @@ def test_touch_reads_track_the_gate_and_stage_one_sample_a_frame():
     # A point sets `touching`, a ready no-point sample clears it, a not-ready
     # read says nothing. A whole tap between two frames lands as the press,
     # then the release the frame after.
-    t, fake = _touch([(0x81, bytes([50, 0, 100, 0])),   # y(lo,hi) then x(lo,hi)
+    t, fake = _touch([(0x81, _rec(50, 100)),           # y(lo,hi) then x(lo,hi)
                       (0x80, b""),                       # ready, no point: up
                       (0x00, b"")])                      # not ready
     t.pass_()
@@ -470,8 +477,8 @@ class _TimedGT911(_GT911):
         super().writeto(a, data)
 
 
-def _timed(costs, frames=((0x81, bytes([1, 0, 2, 0])),)):
-    fake = _TimedGT911(frames, (0,) + tuple(costs))      # the probe's read is free
+def _timed(costs, frames=((0x81, _rec(1, 2)),)):
+    fake = _TimedGT911(frames, (0, 0) + tuple(costs))    # the probe's two reads are free
     t = mi.TouchDriver(fake, mi.GT911, 320, 240, addr=0x5D, yx=True)
     t.probe()
     return t, fake
@@ -487,7 +494,7 @@ def test_the_phase_blamed_is_the_transaction_that_ate_the_time():
 
 def test_the_first_catastrophic_stall_is_captured_once():
     t, fake = _timed((250000, 0, 0, 400000, 0, 0),
-                     ((0x81, bytes(4)), (0x81, bytes(4))))
+                     ((0x81, bytes(8)), (0x81, bytes(8))))
     t.pass_()
     first = (t.fb_phase, t.fb_n)
     t.pass_()

@@ -676,6 +676,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self.phase = "list"
         self.carts = []               # every index's carts, this session
         self.rows = []                # [{"cart", "plan", "state", "had", "runs", "fit"}]
+        self._touches = None          # this console's touches at once (install.touches)
         self.fetched_at = None
         self.indexes = ()
         self.unreached = 0
@@ -1280,6 +1281,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         root = inst.root()
         chip, fmt = inst.chip()
         have = inst.runtimes()
+        self._touches = inst.touches()
         ranges = bool(getattr(inst.net(), "ranges", False))
         carts = self.carts
         board = inst.board()
@@ -1933,7 +1935,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         st = row["state"]
         if st in ("get", "update") and _ci.newer_why(row["cart"]) is not None:
             return "newer"
-        if st == "get" and not row["runs"]:
+        if st == "get" and (not row["runs"] or _ci.needs_why(row["cart"], self._touches) is not None):
             return "noplay"
         if st == "get" and (row["fit"] or self._no_room(row)):
             return "too_big"
