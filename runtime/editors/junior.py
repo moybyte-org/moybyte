@@ -120,6 +120,8 @@ def trigger_word(key):
     """Trigger `key`'s word under its tile."""
     if key == "start":
         return "level starts"
+    if key == "always":
+        return "always"
     kind, _c, arg = key.partition(":")
     if key == "held:lr":
         return "left right held"
@@ -127,6 +129,8 @@ def trigger_word(key):
         return _DIR_WORD[arg] + " held"
     if kind == "press":
         return _DIR_WORD[arg] + " pressed"
+    if kind == "bump":
+        return arg + " bumps me"
     if kind == "touch":
         return "touches " + arg
     return key
@@ -970,12 +974,20 @@ class Junior:
 
     def _when(self, cv, th, key, r, u, words=True):
         """A trigger's tile: the keys as arrows (a bar under them while
-        held), a key's letter, the thing touching the other, or the start."""
+        held), a key's letter, the other thing with a star burst where it
+        bumps (an older copy's touch: the two things side by side), the
+        round arrow of always, or the start."""
         e = self._tile(cv, th, R.WHEN, r, u)
         x, y, w, h = r
         kind, _c, arg = key.partition(":")
         if key == "start":
             self.pic(cv, "run", r, e)
+        elif key == "always":
+            s = 3 * u
+            _pictures.draw(cv, "always", x + (w - 16 * s) // 2, y + (h - 16 * s) // 2, e, s)
+        elif kind == "bump":
+            self._sprite(cv, arg, x + w // 2 - 16 * u, y + h // 2 - 12 * u, 4 * u)
+            self.small(cv, "star", (x + w - 26 * u, y + 2 * u, 24 * u, 24 * u), 10)
         elif key == "held:lr":
             self.small(cv, "arrow_left", (x + 4 * u, y, w // 2 - 4 * u, h - 8 * u), e)
             self.small(cv, "arrow_right", (x + w // 2, y, w // 2 - 4 * u, h - 8 * u), e)
@@ -999,14 +1011,22 @@ class Junior:
         e = self._tile(cv, th, R.ACTIONS[a][0], r, u)
         x, y, w, h = r
         n = R.number_of(b) if b is not None else None
-        self.pic(cv, _ACT_PIC[a], (x, y, w, h - (10 * u if n is not None else 0)), e)
+        if a in _ACT_PIC:
+            self.pic(cv, _ACT_PIC[a], (x, y, w, h - (10 * u if n is not None else 0)), e)
+        else:
+            s = 2 * u
+            _pictures.draw(cv, a, x + (w - 16 * s) // 2, y + 6 * u, e, s)
         if n is not None:
             self._dots(cv, n, x, y + h - 12 * u, w, e, u)
         if words:
             self._word(cv, th, r, self._action_word(a, b) if b is not None else R.ACTIONS[a][2], u)
 
     def _dots(self, cv, n, x, y, w, ink, u):
-        """`n` as dots, five a row (as a numeral past ten or under one)."""
+        """`n` as dots, five a row (0 an empty ring, a numeral past ten or
+        under nothing)."""
+        if n == 0:
+            cv.circb(x + w // 2, y, 4 * u, ink)
+            return
         if not (isinstance(n, int) and 1 <= n <= 10):
             _ui.label(cv, (x, y - 6 * u, w, 14 * u), str(n), ink, 1)
             return

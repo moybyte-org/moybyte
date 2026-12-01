@@ -39,25 +39,48 @@ def test_the_starter_projects_to_the_rules_the_readme_draws():
     assert pages[:3] == ["moy", "coin", "flag"] and pages[-1] == R.LEVEL
     moy = R.strips(prog, "moy")
     assert [(s.when, [R.action_of(prog, a) for a in s.acts]) for s in moy] == [
-        ("held:lr", ["walk"]), ("press:up", ["jump"]), ("touch:spikes", ["sfx", "again"]),
-        ("touch:flag", ["next"])]
-    assert [R.number_of(s.acts[0]) for s in moy[:2]] == [2, 3]
-    coin = R.strips(prog, "coin")
-    assert [R.action_of(prog, a) for a in coin[0].acts] == ["score", "sfx", "gone"]
+        ("held:lr", ["walk"]), ("press:up", ["jump"]), ("always", ["fall"])]
+    assert [R.number_of(s.acts[0]) for s in moy] == [2, 3, 5]
+    assert moy[2].kind == R.ALWAYS
+    # the bump rules are on the bumped thing's page (§2.2)
+    for tag, acts in (("coin", ["score", "sfx", "gone"]), ("flag", ["next"]),
+                      ("spikes", ["sfx", "again"])):
+        assert [(s.when, [R.action_of(prog, a) for a in s.acts])
+                for s in R.strips(prog, tag)] == [("bump:moy", acts)]
     level = R.strips(prog, R.LEVEL)
     assert [(s.kind, s.when, [R.action_of(prog, a) for a in s.acts]) for s in level] == [
         (R.START, "start", ["music"])]
     assert R.unreadable(prog) is None
 
 
-def test_the_bare_fall_call_is_the_body_kept_and_not_shown():
+def test_the_bare_body_call_is_kept_and_not_shown():
     prog = _prog()
     upd = [s for s in prog["objects"][0]["scripts"] if s["t"] == "on_update"][0]
-    assert R.is_body(upd["c"][-1]) and upd["c"][-1]["p"]["name"] == "fall"
+    assert R.is_body(upd["c"][-1]) and upd["c"][-1]["p"]["name"] == "body"
     assert all(s.stmt is not upd["c"][-1] for s in R.strips(prog, "moy"))
-    # a new rule goes before the body, so the frame's input comes before its fall
+    # a new rule goes before always and the body: the frame's input, then
+    # the pull, then the body's move
     R.add_rule(prog, "moy", "press:a")
-    assert R.is_body(upd["c"][-1]) and upd["c"][-2]["p"]["cond"]["t"] == "btnp"
+    assert R.is_body(upd["c"][-1]) and upd["c"][-2]["t"] == "always"
+    assert upd["c"][-3]["p"]["cond"]["t"] == "btnp"
+
+
+def test_always_is_one_strip_a_page_before_the_body():
+    prog = _prog()
+    tags = R.tags_of(prog, _scene())
+    assert "always" not in R.triggers(prog, "moy", tags)       # Moy has one
+    assert "always" in R.triggers(prog, "coin", tags)
+    i = R.add_rule(prog, "coin", "always", [R.make_action(prog, "hide")])
+    s = R.strips(prog, "coin")[i]
+    assert s.kind == R.ALWAYS and [R.action_of(prog, a) for a in s.acts] == ["hide"]
+    assert "always" not in R.triggers(prog, "coin", tags)
+    # an always strip turned into a rule keeps its actions, and back
+    i = R.set_trigger(prog, "coin", i, "press:a")
+    assert R.strips(prog, "coin")[i].when == "press:a"
+    i = R.set_trigger(prog, "coin", i, "always")
+    assert R.strips(prog, "coin")[i].kind == R.ALWAYS
+    R.remove_rule(prog, "coin", i)
+    assert [s.when for s in R.strips(prog, "coin")] == ["bump:moy"]
 
 
 def test_projecting_every_page_leaves_the_program_as_it_was():
@@ -89,18 +112,15 @@ def test_an_edit_and_its_inverse_round_trip_to_the_same_program():
     assert json.dumps(prog) == want
 
 
-def test_the_starters_strips_compile_and_peek_lights_their_if():
+def test_the_starters_strips_are_real_code():
+    """§7: "always → fall 5" is the line `fall(5)` in Moy's loop, before its
+    body, and a bump is one `if` on the bumped thing's loop."""
     from runtime import blocks
-    prog = _prog()
-    lines, lo, hi = R.peek(prog, "moy", 1)
-    assert hi > lo and lines[lo].strip() == "if btnp(\"up\"):"
-    assert "jump(3)" in "\n".join(lines[lo:hi])
-    assert lines == blocks.compile_blocks(prog).rstrip("\n").split("\n")
-    # a thing's only rule: its own lines, not its loop's
-    lines, lo, hi = R.peek(prog, "coin", 0)
-    assert hi - lo == 4 and lines[lo].strip() == "if touching(_self, \"moy\"):"
-    lines, lo, hi = R.peek(prog, R.LEVEL, 0)
-    assert lines[lo:hi] == ["    music(0)"]
+    src = blocks.compile_blocks(_prog())
+    moy = src[src.index('for _self in actors("moy"):'):]
+    assert moy.index("fall(5)") < moy.index("body()")
+    coin = src[src.index('for _self in actors("coin"):'):]
+    assert coin.split("\n")[1].strip() == 'if _bump(_self, "moy"):'
 
 
 def test_a_statement_junior_has_no_tile_for_is_grey_and_unreadable():
@@ -127,9 +147,10 @@ def test_a_strips_plus_offers_actions_and_a_trigger_slot_offers_triggers():
     trig = R.triggers(prog, "moy", tags)
     assert set(acts) <= set(R.ACTIONS) and not set(acts) & set(trig)
     assert all(t not in R.ACTIONS for t in trig)
-    # a thing touches the others, never itself; the level touches nothing
-    assert "touch:coin" in trig and "touch:moy" not in trig
-    assert not [t for t in R.triggers(prog, R.LEVEL, tags) if t.startswith("touch:")]
+    # a thing is bumped by the others, never itself; the level by nothing
+    assert "bump:coin" in trig and "bump:moy" not in trig
+    assert "bump:moy" in R.triggers(prog, "coin", tags)
+    assert not [t for t in R.triggers(prog, R.LEVEL, tags) if t.startswith("bump:")]
     # the level has its start already, a thing has none yet
     assert "start" not in R.triggers(prog, R.LEVEL, tags) and "start" in trig
 
@@ -247,6 +268,64 @@ def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     assert [R.action_of(saved, a) for a in R.strips(saved, "moy")[0].acts] == ["walk", "jump"]
 
 
+def _apex(ws, drv):
+    """How high "jump 3" takes Moy from where it stands, in pixels."""
+    _frames(ws, drv, 20)
+    y0 = top = ws.ns["py"]
+    ws.ns["jump"](3)
+    for _ in range(150):
+        drv.frame(DT)
+        top = min(top, ws.ns["py"])
+    return y0 - top
+
+
+def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
+    """§2.3: "always → fall 5" is the pull; at 2 the jump goes two and a
+    half times as high, at 0 Moy floats up to the level's ceiling."""
+    ws, drv = junior
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("page", "moy"))
+    h5 = _apex(ws, drv)
+    assert 24 <= h5 <= 30                                # "jump 3": three tiles and a half
+    _tap(ws, drv, lambda t: t == ("tile", 2, 0))         # the fall tile's number
+    assert j.pick["kind"] == "num" and (j.pick["lo"], j.pick["hi"]) == (0, 10)
+    _tap(ws, drv, lambda t: t == ("num", 2))
+    assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "moy")[2].acts[0]) == 2
+    h2 = _apex(ws, drv)
+    assert 2.2 * h5 <= h2 <= 2.8 * h5
+    _tap(ws, drv, lambda t: t == ("tile", 2, 0))
+    _tap(ws, drv, lambda t: t == ("num", 0))
+    _apex(ws, drv)
+    assert ws.ns["py"] == 0                              # at the ceiling, and staying
+    # no fall rule at all is no pull too: the strip's bin
+    _tap(ws, drv, lambda t: t == ("tile", 2, -1))
+    _tap(ws, drv, lambda t: t == ("bin",))
+    assert [s.when for s in R.strips(ws.block_ui.blocks_ed.program, "moy")] == [
+        "held:lr", "press:up"]
+    _apex(ws, drv)
+    assert ws.ns["py"] == 0
+
+
+def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
+    """Spikes that only make a sound, with Moy standing in them: one sound,
+    not one a frame."""
+    ws, drv = junior
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("page", "spikes"))
+    _tap(ws, drv, lambda t: t == ("tile", 0, 1))         # "the level again"
+    _tap(ws, drv, lambda t: t == ("bin",))
+    assert [R.action_of(ws.block_ui.blocks_ed.program, a)
+            for a in R.strips(ws.block_ui.blocks_ed.program, "spikes")[0].acts] == ["sfx"]
+    _frames(ws, drv, 4)
+    heard = []
+    ws.ns["sfx"] = lambda n, *a: heard.append(n)
+    spike = ws.ns["actors"]("spikes")[0]
+    ws.ns["px"], ws.ns["py"] = spike.x, spike.y
+    _frames(ws, drv, 30)
+    assert heard.count(2) == 1 and ws.ns["px"] == spike.x
+    assert j.page == "spikes"
+
+
 def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     ws, drv = junior
     j = _j(ws)
@@ -255,7 +334,7 @@ def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     assert offered == R.triggers(ws.block_ui.blocks_ed.program, "moy", j.tags())
     _tap(ws, drv, lambda t: t == ("bin",))
     prog = ws.block_ui.blocks_ed.program
-    assert [s.when for s in R.strips(prog, "moy")] == ["held:lr", "touch:spikes", "touch:flag"]
+    assert [s.when for s in R.strips(prog, "moy")] == ["held:lr", "always"]
 
 
 def test_a_number_tile_opens_the_numbers_and_a_cell_sets_it(junior):

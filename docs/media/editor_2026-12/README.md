@@ -279,19 +279,25 @@ goes back.
   - world: green (the level, and the score).
 
   The blob is never an action tile: a rule on the blob's page acts on the
-  blob. The blob's starter rules:
-  - ← → held → walk that way (one rule for both directions, speed 2);
-  - ↑ pressed → jump 3;
-  - the blob touches a coin → the coin sound, score +1, the coin goes;
-  - the blob touches the flag → next level;
-  - the blob touches spikes → the level again.
+  blob. A rule belongs to a kind of thing, and a bump rule is on the page
+  of the thing bumped (docs/junior_learning_2026-12.md §2.2). The starter's
+  rules (the mockups predate the bump rules' move and gravity's strip):
+  - on Moy's page: ← → held → walk that way (one rule for both directions,
+    speed 2); ↑ pressed → jump 3; always → fall 5 (gravity, 0 to 10);
+  - on the coin's: Moy bumps me → score +1, the coin sound, the coin goes;
+  - on the flag's: Moy bumps me → next level;
+  - on the spikes': Moy bumps me → the sound, the level again.
 
-  A contact trigger is the blob touching the thing. The score is "+1" on
+  A bump trigger is the other thing's picture with a star at its corner.
+  The always trigger is a round arrow; a page has one at most, and its
+  actions run every frame after the page's rules. The score is "+1" on
   the game's coin counter. The level's page holds "level starts → music
-  on" (`junior_rules-words`). A number tile shows its count as dots.
+  on" (`junior_rules-words`). A number tile shows its count as dots, 0 as
+  an empty ring.
 - **When a rule fires.** A held-key trigger fires every frame the key is
   held, so walking is continuous. A pressed-key trigger fires once a press.
-  A contact trigger fires once as the touch begins. "Level starts" fires
+  A bump fires once as the touch begins. Always fires every frame.
+  "Level starts" fires
   each time the level starts or restarts. A strip's actions run left to
   right in the same frame.
 - **The picker** (`junior_rules-picker`). Tapping a + opens a panel under
@@ -406,18 +412,25 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 
 - **A mode of the one Editor.** Junior is the desk Editor's workspace
   `junior` (`runtime/editors/editor_panes.py`), as the theme mode is one;
-  its head lends the bar Words and Peek code (`runtime/editors/editor_ui.py`),
+  its head lends the bar Words and Grow (`runtime/editors/editor_ui.py`),
   and `runtime/editors/junior.py` draws and drives the rest. A 320×240
   board opens a Junior cart in the full Editor.
 - **Rules is the Blocks tab's program seen as strips**
   (`runtime/editors/junior_rules.py`): an edit is a Blocks undo step, saved
   at once, and the frame's playtest starts again. A thing's page is its
   `on_update` (and its `on_start`, as "level starts"); the level's page is
-  the program's own scripts.
-- **The starter's bare `fall()` is hidden.** A bare call with no arguments
-  at the top of an `on_update` is the thing's body (gravity, the ground,
-  the walls): kept in its place, never a strip, and no bar to Back to
-  Junior. A new rule goes in before it.
+  the program's own scripts. A bump trigger is the `actor_bumps` block
+  ("bumps TAG?"), true on the frame a touch begins; the always strip is the
+  `always` block, whose body runs where it stands.
+- **The starter's bare `body()` is hidden.** A bare call with no arguments
+  at the top of an `on_update` is the thing's body (the ground, the walls,
+  the level's ceiling): kept in its place, never a strip, and no bar to
+  Back to Junior. A new rule goes in before the always strip and the body.
+- **Gravity is a rule.** Moy's "always → fall 5" calls the starter's
+  `fall(n)`, which sets the frame's pull; the body applies it and clears
+  it, so with no fall action there is no pull. The jump's speed is fixed,
+  so its height scales with the pull. A hero buried in Ground as the level
+  starts is lifted to the first free cell above it.
 - **A level is a scene and a region of the one map**
   (`runtime/editors/junior_map.py`). Level n is the scene `level<n+1>`,
   whose actors (its Moy, the start; its flag, the goal; its coins and

@@ -14,6 +14,18 @@ ny = 0
 air = 0
 jbuf = 0
 jh = 0
+pull = 0
+
+def _bump(a, tag):
+    if a is None:
+        return False
+    t = touching(a, tag)
+    d = a.flags.get('_bumps')
+    if d is None:
+        d = a.flags['_bumps'] = {}
+    was = d.get(tag, False)
+    d[tag] = t
+    return t and not was
 
 def _ax(a):
     return a.x if a else 0
@@ -75,12 +87,22 @@ def jump(height):
     jh = height
 
 
+def fall(n):
+    global pull
+    pull = n
+
+
 def restart():
     global px, py, vx, vy, air, jbuf
     load_scene((str("level") + str((level + 1))))
     for _actor1 in actors("moy"):
         px = _ax(_actor1)
         py = _ay(_actor1)
+    for _i1 in range(100000):
+        if ((py < 1) or (not ((fget(mget(int((px + 1)) // 8, int((py + 1)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((py + 1)) // 8), 0)) or (fget(mget(int((px + 1)) // 8, int((py + 7)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((py + 7)) // 8), 0))))):
+            break
+        py = py + (-8)
+    py = max(0, py)
     vx = 0
     vy = 0
     air = 0
@@ -99,8 +121,8 @@ def next_level():
             sfx(3)
 
 
-def fall():
-    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf
+def body():
+    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf, pull
     tick = tick + (1)
     if (ready == 0):
         level = cfg("level", 0)
@@ -120,13 +142,13 @@ def fall():
     if (jbuf > 0):
         jbuf = jbuf + (-1)
     if (vy < 0):
-        vy = vy + (0.15)
+        vy = vy + (((pull * 3) / 100))
     else:
-        vy = vy + (0.25)
+        vy = vy + ((pull / 20))
     vy = min(vy, 3)
     ny = (py + vy)
     air = air + (1)
-    if ((vy > 0) and (fget(mget(int((px + 1)) // 8, int((ny + 8)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((ny + 8)) // 8), 0))):
+    if ((vy >= 0) and (fget(mget(int((px + 1)) // 8, int((ny + 8)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((ny + 8)) // 8), 0))):
         py = (((ny + 8) - ((ny + 8) % 8)) - 8)
         vy = 0
         air = 0
@@ -136,6 +158,9 @@ def fall():
             vy = 0
         else:
             py = ny
+    if (py < 0):
+        py = 0
+        vy = 0
     if (py > 120):
         sfx(2)
         restart()
@@ -154,6 +179,7 @@ def fall():
             else:
                 _setcostume(_actor1, 1)
     vx = 0
+    pull = 0
 
 
 def _init():
@@ -167,17 +193,20 @@ def _update(dt):
             walk(2)
         if btnp("up"):
             jump(3)
-        if touching(_self, "spikes"):
-            sfx(2)
-            restart()
-        if touching(_self, "flag"):
-            next_level()
-        fall()
+        fall(5)
+        body()
     for _self in actors("coin"):
-        if touching(_self, "moy"):
+        if _bump(_self, "moy"):
             score = score + (1)
             sfx(0)
             remove_actor(_self)
+    for _self in actors("flag"):
+        if _bump(_self, "moy"):
+            next_level()
+    for _self in actors("spikes"):
+        if _bump(_self, "moy"):
+            sfx(2)
+            restart()
 
 
 def _draw():
