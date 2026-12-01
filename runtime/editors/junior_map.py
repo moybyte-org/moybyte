@@ -1,13 +1,19 @@
 # Map (grep -n a name to jump there):
-#   JuniorMap         Editor Junior's Map page: the level pages, the page, the stamps
-#   JuniorMap.put     a stamp on a cell: a tile through the MapEditor, an actor through
+#   JuniorMap         Editor Junior's Map page: the level pages, "show me", the page, the drawers
+#   JuniorMap.put     a stamp on a cell: a tile through the MapEditor, a thing through
 #                     the level's SceneEditor; the undo entry it made
 #   JuniorMap.step    Undo or Redo of an entry `put` made: the cell it brought back
 #   JuniorMap.add_level  a new level: its map region and its scene
 #   JuniorMap.draw    the page in the work area, its taps recorded on the Junior
-"""Editor Junior's Map page (docs/media/editor_2026-12/README.md, "Map"): the
-cart's levels as pages across the top, the open level's page under them and
-a tray of stamps at the foot.
+"""Editor Junior's Map page (docs/media/editor_2026-12/README.md, "Map";
+docs/junior_learning_2026-12.md §6.1): the cart's levels as pages across
+the top with "show me" at their end, the open level's page under them and
+the drawers at the foot (junior_kinds.py): Ground, Backdrop and Things, the
+open one's stamps in their kind's look, its + new, and the eraser. A stamp
+is a map tile (a sheet tile number), a kind of thing (its tag) or the
+eraser; the Backdrop drawer's first, the sky, changes the sky when tapped.
+The page shows the cells as the game does, Backdrop faded; "show me" lays
+the kinds over it (`Kinds.overlay`).
 
 A level is a region and a scene. Level n is the nth `cols`-wide region of
 the cart's one map (`cols` x `rows` the cart's canvas in 8-pixel cells) and
@@ -28,30 +34,23 @@ the edits were made (`Junior.undo`)."""
 from editors_paint_map import MapEditor
 from editors_scene import SceneEditor
 from ticks import _ticks_ms, _ticks_diff
+import junior_kinds as K
 
 LEVEL = "level"                 # level n is the scene LEVEL + str(n + 1)
 MAX_LEVELS = 8                  # the dashed page goes once there are this many
 
 # The page's measures, in desk units (README "Map", "Cells of 24-28 px").
-THUMB_W, THUMB_H, THUMB_GAP, THUMB_CELL = 128, 96, 10, 5
+THUMB_W, THUMB_H, THUMB_GAP, THUMB_CELL, THUMB_MIN = 128, 96, 10, 5, 96
 CELL = 24                       # a map cell: a tile grown 3x
-STAMP, STAMP_GAP, TRAY_PAD = 72, 6, 8
+STAMP, STAMP_GAP, TRAY_PAD = 64, 6, 8
+EYE_W = 72                      # "show me": the eye over its switch
 DRAG = 10                       # a press that moves this far pans the page
 FLASH_MS = 900                  # what Undo brought back, ringed
 
 # The starter's terrain (Moy's Jump's sheet): the brick, the grass and the
 # earth under it, each with the solid flag (0) the program walks on.
 BRICK, GRASS, EARTH = 18, 16, 17
-SOLID = 1
-
-# The tray: (key, kind, the tile or the tag it stamps).
-STAMPS = (("ground", "tile", BRICK), ("grass", "tile", GRASS), ("coin", "actor", "coin"),
-          ("spikes", "actor", "spikes"), ("flag", "actor", "flag"), ("moy", "actor", "moy"),
-          ("erase", "erase", None))
-
-# The page's sky, a MOY64 index: a shade darker than the game's own blue,
-# so the theme's border reads as its lattice.
-_SKY = 1
+SOLID = K.SOLID
 
 
 def scene_name(n):
@@ -66,7 +65,10 @@ class JuniorMap:
     def __init__(self, j):
         self.j = j
         self.ws = j.ws
-        self.stamp = "ground"
+        self.stamp = BRICK          # a tile, a kind's tag, or K.ERASE
+        self.drawer = K.GROUND      # the open drawer
+        self.first = 0              # the open drawer's first stamp shown
+        self.show_me = False        # the kinds laid over the page
         self.cam = (0, 0)           # the page's first cell (column, row) in the level
         self._cam_for = None        # the level `cam` was placed for
         self.flash = None           # (level, cx, cy, when): what Undo brought back
@@ -149,15 +151,15 @@ class JuniorMap:
             p.commit_map()
 
     def actor_tile(self, tag):
-        """The sprite `tag`'s actors wear, from the first level that has one."""
-        for n in range(self.count()):
-            for r in self.scene(n).rows:
-                if r.get("tag") == tag:
-                    return r.get("tile", 0)
-        return None
+        """The sprite kind `tag` wears (`Kinds.tile_of`)."""
+        return self.j.kinds().tile_of(tag)
+
+    def picked(self):
+        return self.stamp
 
     def _solid(self, tile):
-        """A terrain tile walks as ground: its solid flag set where it was not."""
+        """A new level's terrain walks as ground: its solid flag set where
+        it was not."""
         p = self._project()
         fl = p.flags
         if fl is None or not (0 <= tile < len(fl)) or fl[tile] & SOLID:
@@ -170,12 +172,6 @@ class JuniorMap:
 
     # -- editing ----------------------------------------------------------------
 
-    def _stamp(self):
-        for s in STAMPS:
-            if s[0] == self.stamp:
-                return s
-        return STAMPS[0]
-
     def put(self, n, cx, cy):
         """The picked stamp on cell (cx, cy) of level `n`: the undo entry it
         made, (kind, level, cx, cy) with kind "tile" or "actor", or None
@@ -183,14 +179,16 @@ class JuniorMap:
         w, h = self.size()
         if not (0 <= cx < w and 0 <= cy < h) or not (0 <= n < self.count()):
             return None
-        _key, kind, what = self._stamp()
+        what = self.stamp
         mx, my = n * w + cx, cy
-        if kind == "tile":
+        if isinstance(what, int) and what >= 0:
             return self._tile(n, mx, my, cx, cy, what)
+        if what == K.SKY:
+            return None
         se = self.scene(n)
         x, y = mx * 8, my * 8
         i = se.actor_at(x, y)
-        if kind == "erase":
+        if what == K.ERASE:
             if i is not None:
                 se.sel = i
                 se.delete_sel()
@@ -200,9 +198,9 @@ class JuniorMap:
         if i is not None and se.rows[i].get("tag") == what:
             return None
         start = None
-        if what == "moy":           # one start a level: the stamp moves it
+        if what == K.HERO:          # one start a level: the stamp moves it
             for k, r in enumerate(se.rows):
-                if r.get("tag") == "moy":
+                if r.get("tag") == K.HERO:
                     start = k
         if start is not None:
             se.sel = start
@@ -221,8 +219,6 @@ class JuniorMap:
         me = self.editor()
         if me is None or me.tilemap.mget(mx, my) == tile:
             return None
-        if tile >= 0:
-            self._solid(tile)
         me.n, me.size = tile, 1
         me.begin_edit()
         if tile < 0:
@@ -403,32 +399,46 @@ class JuniorMap:
     # -- drawing ----------------------------------------------------------------
 
     def draw(self, cv, th, x, y, w, h, u):
-        """The level pages across the top, the open level's page, the stamps
-        at the foot; each tap target recorded on the Junior, a row of focus
-        stops for the pages and one for the stamps."""
+        """The level pages across the top and "show me" at their end, the
+        open level's page, the drawers at the foot; each tap target
+        recorded on the Junior, a row of focus stops for the pages and "show
+        me", one for the page and one for the drawers."""
         j = self.j
         level = j.level
         n = self.count()
         sh = self._project().sheet
+        sky = j.kinds().sky_ink()
         # the level pages, the dashed new one last; a window of them where
         # they are more than fit
-        tw = THUMB_W * u
         tg = THUMB_GAP * u
-        fit = max(1, (w + tg) // (tw + tg))
+        ew = EYE_W * u
         total = n + (1 if n < MAX_LEVELS else 0)
+        tw = max(THUMB_MIN * u, min(THUMB_W * u, (w - ew - tg * total) // total))
+        fit = max(1, (w - ew) // (tw + tg))
         first = max(0, min(level - 1, total - fit))
         pages = []
         for k in range(first, min(total, first + fit)):
             r = (x + (k - first) * (tw + tg), y, tw, THUMB_H * u)
             if k == n:
-                self._new_page(cv, th, r, u, sh)
+                self._new_page(cv, th, r, u, sh, sky)
                 j._target(r, ("level", -1), pages)
             else:
-                self._page_thumb(cv, th, k, r, u, sh, k == level)
+                self._page_thumb(cv, th, k, r, u, sh, k == level, sky)
                 j._target(r, ("level", k), pages)
+        # "show me": the eye over its switch, at the page's top right
+        r = (x + w - ew, y, ew, THUMB_H * u)
+        on = self.show_me
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                 th["value"] if on else th["border"], 2 * u)
+        ink = th["selection_ink"] if on else th["ink"]
+        j.pic(cv, "show", (r[0], r[1] + 2 * u, ew, 54 * u), ink)
+        j.switch(cv, th, r[0] + (ew - 52 * u) // 2, r[1] + 60 * u, on, u)
+        j._word(cv, th, r, self.word(("eye",)), u)
+        j._target(r, ("eye",), pages)
         j._rows.append(pages)
         # the open level's page
-        ty = y + h - (STAMP + 2 * TRAY_PAD + (16 if j.words else 0)) * u
+        S = STAMP * u
+        ty = y + h - (K.TAB_H + STAMP + 2 * TRAY_PAD + (16 if j.words else 0)) * u
         gy = y + (THUMB_H + 14) * u
         cell = CELL * u
         lw, lh = self.size()
@@ -440,50 +450,47 @@ class JuniorMap:
             self.cam = (0, lh - rows)
         self.cam = self._clamp(*self.cam)
         if 0 <= level < n:
-            self._page(cv, th, level, x, gy, cols, rows, cell, u, sh)
+            self._page(cv, th, level, x, gy, cols, rows, cell, u, sh, sky)
         page = (x, gy, cols * cell, rows * cell)
         j._target(page, ("grid",))
         j._rows.append([(page, ("grid",))])
-        # the stamps, their words under them with Aa on
-        tray = []
-        n = len(STAMPS)
-        S = min(STAMP * u, (w - (2 * TRAY_PAD + (n - 1) * STAMP_GAP) * u) // n)
-        sw = n * S + (2 * TRAY_PAD + (n - 1) * STAMP_GAP) * u
-        cv.rrect(x, ty, sw, y + h - ty, 14 * u, th["surface"], th["border"], 2 * u)
-        for k, (key, kind, what) in enumerate(STAMPS):
-            r = (x + TRAY_PAD * u + k * (S + STAMP_GAP * u), ty + TRAY_PAD * u, S, S)
-            on = key == self.stamp
-            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
-            self.face(cv, th, key, r, th["selection_ink"] if on else th["ink"], u)
-            j._word(cv, th, r, key, u)
-            j._target(r, ("stamp", key), tray)
+        # the drawers, the eraser at their end; their words under them with Aa on
+        gap = STAMP_GAP * u
+        tabs, tray, strip = j.kinds().tray(cv, th, self, "stamp", (x, ty, w, y + h - ty), S, gap,
+                                           S + gap)
+        r = (strip[0] + strip[2] - S, strip[1], S, S)
+        on = self.stamp == K.ERASE
+        cv.rrect(r[0], r[1], S, S, 12 * u, th["selection"] if on else th["surface_alt"],
+                 th["value"] if on else th["border"], 2 * u)
+        self.face(cv, th, K.ERASE, r, th["selection_ink"] if on else th["ink"], u)
+        j._word(cv, th, r, "erase", u)
+        j._target(r, ("stamp", K.ERASE), tray)
+        j._rows.append(tabs)
         j._rows.append(tray)
 
-    def face(self, cv, th, key, r, ink, u):
-        """Stamp `key`'s picture in `r`: its sprite, or the eraser's."""
-        for k, kind, what in STAMPS:
-            if k != key:
-                continue
-            if kind == "erase":
-                self.j.icon(cv, "eraser", r, ink, max(1, r[2] // (24 * u)) * u)
-                return
-            t = what if kind == "tile" else self.actor_tile(what)
-            sh = self._project().sheet
-            if sh is not None and t is not None:
-                s = r[2] * 2 // 3
-                ox, oy = sh.tile_origin(t)
-                cv.sspr(sh, ox, oy, 8, 8, r[0] + (r[2] - s) // 2, r[1] + (r[3] - s) // 2, s, s, 0)
+    def word(self, t):
+        """The word of target `t` of this page's own."""
+        if t[0] == "eye":
+            return "show me: on" if self.show_me else "show me: off"
+        return None
 
-    def _page_thumb(self, cv, th, n, r, u, sh, on):
+    def face(self, cv, th, key, r, ink, u):
+        """Stamp `key`'s picture in `r`, in its kind's look: its sprite, the
+        sky, or the eraser's."""
+        if key == K.ERASE:
+            self.j.icon(cv, "eraser", r, ink, max(1, r[2] // (24 * u)) * u)
+            return
+        self.j.kinds().look(cv, th, key, r, th["surface_alt"])
+
+    def _page_thumb(self, cv, th, n, r, u, sh, on, sky):
         """Level `n`'s page: its region and its actors small, its dots under."""
         x, y, w, h = r
         cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else th["surface_alt"],
                  th["value"] if on else th["border"], 2 * u)
         lw, lh = self.size()
-        c = THUMB_CELL * u
+        c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
         px, py = x + (w - lw * c) // 2, y + 6 * u
-        cv.rect(px, py, lw * c, lh * c, _SKY)
+        cv.rect(px, py, lw * c, lh * c, sky)
         tm = self._project().tilemap
         if tm is not None and sh is not None:
             for cy in range(lh):
@@ -504,32 +511,33 @@ class JuniorMap:
         self.j._dots(cv, n + 1, x, y + h - 12 * u, w,
                      th["selection_ink"] if on else th["ink_dim"], u)
 
-    def _new_page(self, cv, th, r, u, sh):
+    def _new_page(self, cv, th, r, u, sh, sky):
         """The dashed page a new level comes from: what it comes with, ground
         with Moy at its start and the flag at its end, under a +."""
         x, y, w, h = r
         self.j._dashed(cv, r, th["border"], u)
         self.j.small(cv, "plus", (x, y + 6 * u, w, 28 * u), th["ink_dim"])
         gy = y + h - 26 * u
-        cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else _SKY)
+        cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else sky)
         if sh is None:
             return
-        for tag, ax in (("moy", x + 14 * u), ("flag", x + w - 34 * u)):
+        for tag, ax in ((K.HERO, x + 14 * u), ("flag", x + w - 34 * u)):
             t = self.actor_tile(tag)
             if t is not None:
                 ox, oy = sh.tile_origin(t)
                 cv.sspr(sh, ox, oy, 8, 8, ax, gy - 16 * u, 16 * u, 16 * u, 0)
 
-    def _page(self, cv, th, n, x, y, cols, rows, cell, u, sh):
-        """Level `n`'s page: its tiles and actors grown, the lattice, and
-        what Undo brought back ringed."""
+    def _page(self, cv, th, n, x, y, cols, rows, cell, u, sh, sky):
+        """Level `n`'s page: its tiles and actors grown, Backdrop faded, the
+        lattice, "show me" over them, and what Undo brought back ringed."""
         lw, _lh = self.size()
         cx0, cy0 = self.cam
-        cv.rect(x, y, cols * cell, rows * cell, _SKY)
+        cv.rect(x, y, cols * cell, rows * cell, sky)
         tm = self._project().tilemap
         scale = max(1, cell // 8)
         if tm is not None and sh is not None:
             cv.map(tm, sh, n * lw + cx0, cy0, cols, rows, x, y, 0, scale)
+            self.j.kinds().overlay(cv, th, n, x, y, cols, rows, cell, self.cam, sky, False)
         for k in range(cols + 1):
             cv.rect(x + k * cell - (1 if k == cols else 0), y, 1, rows * cell, th["border"])
         for k in range(rows + 1):
@@ -542,6 +550,8 @@ class JuniorMap:
                     ox, oy = sh.tile_origin(a.get("tile", 0))
                     cv.sspr(sh, ox, oy, 8, 8, x + ax, y + ay, cell, cell, 0,
                             1 if a.get("flip") else 0)
+        if self.show_me:
+            self.j.kinds().overlay(cv, th, n, x, y, cols, rows, cell, self.cam, sky, True)
         f = self.flash
         if f is not None and (f[0] != n or _ticks_diff(_ticks_ms(), f[3]) > FLASH_MS):
             f = self.flash = None

@@ -314,15 +314,19 @@ goes back.
   down the sprite. The sprite is 8×8 at up to 36 px a pixel (as the
   height holds), a clear pixel the grey checker the Sprite tab shows
   (`view_host.sprite_cells`, one body for both), with 12 MOY64 swatches
-  beside it and the cart's six things in a tray, each over the same
-  checker. The tray's dashed **+** makes a new sprite (owner, 2026-12-01),
-  which joins the tray once it has a pixel; four fit (sheet tiles 32 to
-  35), and the tray's tiles narrow to hold them.
+  beside it and the Map's three drawers at the foot, whose stamps pick the
+  picture painted (docs/junior_learning_2026-12.md §6.2). A drawer's dashed
+  **+ new** makes an empty picture of its kind and opens it; four fit
+  (sheet tiles 32 to 35).
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
-  blob at its start and the flag. The flag is the level's goal; the start
-  is where the blob is placed. The page is a 24 px grid, and the stamp tray
-  holds brick, grass, coin, spikes, flag, blob and the eraser.
+  blob at its start and the flag; **show me**, an eye over its switch, at
+  their end. The flag is the level's goal; the start is where the blob is
+  placed. The page is a 24 px grid, its Backdrop faded, and at its foot
+  are the three drawers (docs/junior_learning_2026-12.md §6.1): Ground
+  (the brick with its firm edge), Backdrop (a faded cloud) and Things (a
+  coin with its rule dot) as tabs over the open drawer's stamps, each in
+  its kind's look, its dashed + new, and the eraser.
 - **Music, as chords** (owner, 2026-11-30: "they should use chords for
   music, that should be simpler and sounds better").
   - Four chord tiles in one key, each in its own hue wherever it shows:
@@ -446,8 +450,23 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   the starter reads as `setting "level"`; the game's own `level` moving on
   moves Junior's. A thumbnail's tap sets it and restarts the run; every
   edit restarts it. The engine has no notion of a level.
-- **Map** edits through the full Editor's cores: a terrain stamp or the
-  eraser on a tile is a `MapEditor` stroke, an actor stamp a `SceneEditor`
+- **The kinds** (`runtime/editors/junior_kinds.py`) name what the cart
+  already is: a map tile's picture with flag 0 is Ground, without it
+  Backdrop, and a scene's actors are Things, a kind a tag. A stamp dragged
+  onto another drawer's tab (or, with keys, A held on it) moves its
+  picture there everywhere it is used, as one step of Junior's Undo: the
+  flag flips, or every cell of it becomes a thing of a new kind `t<tile>`,
+  or every thing of a kind becomes a cell, its object keeping the picture
+  (`"tile"`) for its rules' page, which shows it dashed while no thing of
+  the kind is placed. The move snapshots the flags, the map's cells and the
+  scenes, and Undo puts them back in place, so the cores' own steps before
+  it stay true. The hero is never moved out of Things. The Backdrop
+  drawer's first stamp is the sky, the colour of the level's `cls`, which
+  a tap steps through six. **Show me** lays the kinds over the page:
+  Ground hatched inside its firm edges, Backdrop's dotted outline, and
+  every thing ringed with its rule dot.
+- **Map** edits through the full Editor's cores: a tile stamp or the
+  eraser on a tile is a `MapEditor` stroke, a thing's stamp a `SceneEditor`
   placement on the level's scene (Moy's stamp moves the level's one start).
   The page is a 24 px grid a drag pans; under the keys a ring is the cell
   ↵ stamps on, which the arrows move (past the level's top or foot the
@@ -455,8 +474,9 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   moves every cell an earlier step names, so the map's steps go.
 - **Paint** (`runtime/editors/junior_paint.py`) paints through a
   `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
-  one of its steps. The things' tray picks the sprite (an actor's is the
-  one its actors wear).
+  one of its steps. Its drawers are the Map's: a stamp picks the picture
+  (a kind's is the one its things wear), and a move or the sky there is
+  the same step.
 - **Music** (`runtime/editors/junior_music.py`) reads and writes the song
   of "How Junior's music maps onto the engine" through a `MusicEditor` of
   its own over the live bank, each change one of its steps (`change`). The

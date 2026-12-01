@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from runtime import host_app                    # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
+from runtime import junior_kinds as K           # noqa: E402
 from runtime import editor_panes as P           # noqa: E402
 
 CART = ROOT / "system_carts" / "moybyte.moys_jump.moy"
@@ -614,8 +615,16 @@ def _cell(ws, cx, cy):
             oy + y + (cy - m.cam[1]) * cell + cell // 2)
 
 
+def _pick(ws, drv, key, target="stamp"):
+    """Stamp `key` picked from its drawer (the eraser from the tray's end)."""
+    if key != K.ERASE:
+        kind = _j(ws).kinds().kind_of(key)
+        _tap(ws, drv, lambda t: t == ("drawer", kind))
+    _tap(ws, drv, lambda t: t == (target, key))
+
+
 def _stamp(ws, drv, key, cx, cy):
-    _tap(ws, drv, lambda t: t == ("stamp", key))
+    _pick(ws, drv, key)
     _j(ws).mapview().show(cx, cy)
     _frames(ws, drv, 1)
     drv.touch(*_cell(ws, cx, cy))
@@ -645,13 +654,15 @@ def test_the_map_page_shows_the_levels_a_new_page_and_the_stamps(jmap):
     ws, drv = jmap
     j = _j(ws)
     assert [t[1] for _r, t in j._targets if t[0] == "level"] == [0, 1, 2, -1]
-    assert [t[1] for _r, t in j._targets if t[0] == "stamp"] == [
-        "ground", "grass", "coin", "spikes", "flag", "moy", "erase"]
+    assert ("eye",) in [t for _r, t in j._targets]
+    assert [t[1] for _r, t in j._targets if t[0] == "drawer"] == list(K.DRAWERS)
+    # Ground's drawer opens first: the terrain, its + new, the eraser
+    assert [t[1] for _r, t in j._targets if t[0] in ("stamp", "new")] == [
+        16, 17, 18, K.GROUND, K.ERASE]
     x, y, cols, rows, cell = j.mapview()._geo
     assert 24 <= cell <= 28 and cols == 20 and rows < 15      # the rest a drag away
-    s = j.u
-    w = [r for r, t in j._targets if t == ("stamp", "coin")][0][2]
-    assert 64 * s <= w <= 72 * s                    # as big as the work area holds seven
+    w = [r for r, t in j._targets if t == ("stamp", 18)][0][2]
+    assert w == 64 * j.u
 
 
 def test_a_levels_page_plays_that_level_in_the_frame(jmap):
@@ -703,11 +714,11 @@ def test_a_coin_stamp_places_an_actor_in_the_levels_scene_and_plays_it(jmap):
 def test_terrain_stamps_write_solid_tiles_and_the_eraser_takes_them(jmap):
     ws, drv = jmap
     tm = ws.run.project.tilemap
-    _stamp(ws, drv, "ground", 5, 6)
+    _stamp(ws, drv, 18, 5, 6)
     assert tm.mget(5, 6) == 18 and ws.run.project.flags[18] & 1
     head = open(ws.cart["path"] + "/map.moymap").read().split("\n")
     assert head[7][10:12] == "13"                   # tile 18, stored + 1
-    _stamp(ws, drv, "erase", 5, 6)
+    _stamp(ws, drv, K.ERASE, 5, 6)
     assert tm.mget(5, 6) == -1
 
 
@@ -801,11 +812,12 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
     ws, drv = jmap
     j = _j(ws)
     m = j.mapview()
-    _tap(ws, drv, lambda t: t == ("stamp", "coin"))
+    _pick(ws, drv, "coin")
     drv.press("down")                               # the first press shows the ring
     _frames(ws, drv, 2)
     rows = [[t for _r, t in row] for row in j._rows]
-    assert rows[1][0][0] == "level" and rows[2] == [("grid",)] and rows[3][0][0] == "stamp"
+    assert rows[1][0][0] == "level" and rows[1][-1] == ("eye",) and rows[2] == [("grid",)]
+    assert rows[3] == [("drawer", k) for k in K.DRAWERS] and ("stamp", "coin") in rows[4]
     j.focus = (2, 0)
     _frames(ws, drv, 1)
     cx, cy = m.cursor_cell()
@@ -832,12 +844,243 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
 def test_words_go_under_the_stamps_and_moy_hints_the_stamp(jmap):
     ws, drv = jmap
     j = _j(ws)
-    stamp = [r for r, t in j._targets if t == ("stamp", "ground")][0]
+    stamp = [r for r, t in j._targets if t == ("stamp", 18)][0]
     ws.editor_app.open_zone_tab("words")
     _frames(ws, drv, 2)
-    worded = [r for r, t in j._targets if t == ("stamp", "ground")][0]
+    worded = [r for r, t in j._targets if t == ("stamp", 18)][0]
     assert worded[1] < stamp[1]                     # the tray grew for the words
     _shot(ws, "map-words")
+
+
+# -- the kinds: the drawers, a move, "show me", the sky ------------------------------
+
+def _drag_to(ws, drv, src, dst):
+    """A press on target `src` dragged onto target `dst` and let go there."""
+    x, y, w, h = _rect(ws, src)
+    x2, y2, w2, h2 = _rect(ws, dst)
+    drv.touch(x + w // 2, y + h // 2)
+    drv.frame(DT)
+    drv.touch_drag(x + w // 2, y + h // 2 - 30)
+    drv.frame(DT)
+    drv.touch_drag(x2 + w2 // 2, y2 + h2 // 2)
+    drv.frame(DT)
+    _shot(ws, "drawer-carry")
+    drv.touch_up()
+    drv.frame(DT)
+    _frames(ws, drv, 2)
+
+
+def _px(ws, x, y):
+    """The glass's pixel at (x, y), as it holds it."""
+    cv = ws.glass_canvas
+    i = (y * cv.w + x) * 2
+    return cv._buf[i] | cv._buf[i + 1] << 8
+
+
+def _cells_of(ws, tile):
+    tm = ws.run.project.tilemap
+    return [(x, y) for y in range(tm.h) for x in range(tm.w) if tm.mget(x, y) == tile]
+
+
+def _flags_file(ws, t):
+    return int(open(ws.cart["path"] + "/flags.moyflags").read().replace("\n", "")[2 * t:2 * t + 2],
+               16)
+
+
+def test_the_drawers_hold_the_starters_kinds_each_in_its_look(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    k = j.kinds()
+    assert k.drawer(K.GROUND) == [16, 17, 18]
+    assert k.drawer(K.BACKDROP) == [K.SKY, 19, 20, 21, 22, 23]
+    assert k.drawer(K.THINGS) == ["moy", "coin", "flag", "spikes"]
+    _shot(ws, "map-ground")
+    _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    stamps = [t[1] for _r, t in j._targets if t[0] in ("stamp", "tray")]
+    assert stamps[0] == K.SKY and ("tray", 1) in [t for _r, t in j._targets]  # more than fit
+    _shot(ws, "map-backdrop")
+    _tap(ws, drv, lambda t: t == ("tray", 1))
+    assert j.mapview().first == 1
+    _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
+    stamps = [t[1] for _r, t in j._targets if t[0] == "stamp"]
+    assert stamps[:4] == ["moy", "coin", "flag", "spikes"]
+    _shot(ws, "map-things")
+    # a thing's dot: filled while its kind has rules, a ring with none
+    assert k.has_rules("coin") and not k.has_rules(K.thing_tag(19))
+
+
+def test_show_me_lays_the_kinds_over_the_page(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    x, y = _cell(ws, 5, 13)                     # the earth under the grass: Ground
+    before = [_px(ws, x - 6 + i, y) for i in range(12)]
+    _tap(ws, drv, lambda t: t == ("eye",))
+    assert m.show_me and ("eye",) in [t for _r, t in j._targets]
+    _frames(ws, drv, 2)
+    after = [_px(ws, x - 6 + i, y) for i in range(12)]
+    assert after != before                      # hatched
+    _shot(ws, "map-show")
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("tab", "map"))
+    assert m.show_me                            # it stays on until switched off
+    _tap(ws, drv, lambda t: t == ("eye",))
+    _frames(ws, drv, 2)
+    assert [_px(ws, x - 6 + i, y) for i in range(12)] == before
+
+
+def test_a_ground_picture_dragged_to_backdrop_lets_moy_through_one_undo_step(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    p = ws.run.project
+    _drag_to(ws, drv, lambda t: t == ("stamp", 18), lambda t: t == ("drawer", K.BACKDROP))
+    assert not p.flags[18] & 1 and _flags_file(ws, 18) & 1 == 0
+    assert j._done[-1][0] == "kinds" and len(j._done) == 1
+    m = j.mapview()
+    assert m.drawer == K.BACKDROP and m.stamp == 18 and 18 in j.kinds().drawer(K.BACKDROP)
+    _frames(ws, drv, 3)
+    assert not ws.ns["fget"](18, 0) and j.restarted
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert p.flags[18] & 1 and j.tab == "map" and m.drawer == K.GROUND and m.stamp == 18
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert not p.flags[18] & 1 and m.drawer == K.BACKDROP
+
+
+def test_a_backdrop_picture_dragged_to_things_turns_every_cell_into_a_thing(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    cells = _cells_of(ws, 19)
+    assert cells
+    _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    _drag_to(ws, drv, lambda t: t == ("stamp", 19), lambda t: t == ("drawer", K.THINGS))
+    assert _cells_of(ws, 19) == []
+    tag = K.thing_tag(19)
+    got = []
+    for n in range(3):
+        got += [(a["x"] // 8, a["y"] // 8) for a in _scene_file(ws, n + 1) if a["tag"] == tag]
+    assert sorted(got) == sorted(cells)
+    assert tag in [k for k, _t in j.pages()] and R.strips(j.program(), tag) == []
+    assert j.mapview().stamp == tag and j.mapview().drawer == K.THINGS
+    _frames(ws, drv, 3)
+    assert len(_actors(ws, tag)) == len([c for c in cells if c[0] < 20])
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert sorted(_cells_of(ws, 19)) == sorted(cells)
+    assert all(a["tag"] != tag for n in range(3) for a in _scene_file(ws, n + 1))
+    assert tag not in j.kinds().drawer(K.THINGS)
+
+
+def test_a_thing_dragged_to_ground_becomes_solid_cells_and_back_again(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    p = ws.run.project
+    coin = j.kinds().tile_of("coin")
+    coins = [(a["x"] // 8, a["y"] // 8) for n in range(3) for a in _scene_file(ws, n + 1)
+             if a["tag"] == "coin"]
+    _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
+    _drag_to(ws, drv, lambda t: t == ("stamp", "coin"), lambda t: t == ("drawer", K.GROUND))
+    assert sorted(_cells_of(ws, coin)) == sorted(coins) and p.flags[coin] & 1
+    assert all(a["tag"] != "coin" for n in range(3) for a in _scene_file(ws, n + 1))
+    obj = [o for o in j.program()["objects"] if o["tag"] == "coin"][0]
+    assert obj["tile"] == coin and R.strips(j.program(), "coin")      # its rules stay
+    assert "coin" in [k for k, _t in j.pages()] and not j.kinds().placed("coin")
+    assert coin in j.kinds().drawer(K.GROUND) and len(j._done) == 1
+    assert "coin" not in j.kinds().drawer(K.THINGS)
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("page", "coin"))
+    _shot(ws, "rules-unplaced")
+    # one Undo takes all of it back: the coins, the flag, the object's picture
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert _cells_of(ws, coin) == [] and not p.flags[coin] & 1
+    assert "tile" not in [o for o in j.program()["objects"] if o["tag"] == "coin"][0]
+    assert j.tab == "map" and j.mapview().stamp == "coin"
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert sorted(_cells_of(ws, coin)) == sorted(coins)
+    # and its picture moved back to Things brings the coins alive again
+    _drag_to(ws, drv, lambda t: t == ("stamp", coin), lambda t: t == ("drawer", K.THINGS))
+    assert sorted((a["x"] // 8, a["y"] // 8) for n in range(3) for a in _scene_file(ws, n + 1)
+                  if a["tag"] == "coin") == sorted(coins)
+    _frames(ws, drv, 3)
+    assert _actors(ws, "coin")
+
+
+def test_the_hero_stays_a_thing_and_a_short_drag_is_a_tap(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
+    _drag_to(ws, drv, lambda t: t == ("stamp", "moy"), lambda t: t == ("drawer", K.GROUND))
+    assert not j._done and "moy" in j.kinds().drawer(K.THINGS) and j.carry is None
+    _tap(ws, drv, lambda t: t == ("stamp", "flag"))
+    assert j.mapview().stamp == "flag" and not j._done
+
+
+def test_holding_a_stamps_key_offers_the_drawers_to_move_it_to(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    from runtime import junior
+    drv.press("down")                               # the keys' ring
+    _frames(ws, drv, 2)
+    j.focus = (4, 2)                                # the stamps: brick, the third
+    assert j._rows[4][2][1] == ("stamp", 18)
+    drv.hold("a", True)
+    drv.frame(DT)
+    assert j._akey is not None and j.pick is None
+    j._akey = (j._akey[0], j._akey[1] - junior.HOLD_MS - 1, j._akey[2])
+    drv.frame(DT)
+    drv.hold("a", False)
+    _frames(ws, drv, 2)
+    assert j.pick["kind"] == "move" and j.pick["key"] == 18
+    assert [t for _r, t in j._targets if t[0] == "moveto"] == [
+        ("moveto", K.BACKDROP), ("moveto", K.THINGS)]
+    _shot(ws, "map-move")
+    _tap(ws, drv, lambda t: t == ("moveto", K.BACKDROP))
+    assert not ws.run.project.flags[18] & 1 and j.pick is None
+    # a quick A is still a tap
+    j.focus = (4, 2)
+    key = j._rows[4][2][1][1]
+    assert key not in (K.SKY, 18)
+    drv.press("a")
+    _frames(ws, drv, 3)
+    assert j.pick is None and j.mapview().stamp == key
+
+
+def test_the_sky_stamp_steps_the_sky_and_undo_takes_it_back(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    k = j.kinds()
+    assert k.sky() == "blue"
+    _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    blue = _px(ws, *_cell(ws, 1, 6))
+    _tap(ws, drv, lambda t: t == ("stamp", K.SKY))
+    assert k.sky() == "orange" and k.sky_block()["p"]["color"] == "orange"
+    assert j._done == [("sky", "map")]
+    _frames(ws, drv, 3)
+    sky = _px(ws, *_cell(ws, 1, 6))
+    assert sky == _px(ws, *_cell(ws, 1, 7)) and sky != blue
+    src = open(ws.cart["path"] + "/main.py").read()
+    assert 'cls(col("orange"))' in src
+    _shot(ws, "map-sky")
+    for want in K.SKIES[2:] + K.SKIES[:1]:
+        _tap(ws, drv, lambda t: t == ("stamp", K.SKY))
+        assert k.sky() == want
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert k.sky() == K.SKIES[-1] and j.tab == "map" and j.mapview().drawer == K.BACKDROP
+
+
+def test_paints_drawers_move_a_picture_as_the_maps_do(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    pv = j.paintview()
+    _tap(ws, drv, lambda t: t == ("drawer", K.GROUND))
+    _tap(ws, drv, lambda t: t == ("pic", 17))
+    assert pv.pic == 17 and pv.sprite() == 17
+    _shot(ws, "paint-ground")
+    _drag_to(ws, drv, lambda t: t == ("pic", 17), lambda t: t == ("drawer", K.BACKDROP))
+    assert not ws.run.project.flags[17] & 1 and pv.drawer == K.BACKDROP and pv.pic == 17
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "paint" and pv.drawer == K.GROUND and ws.run.project.flags[17] & 1
 
 
 # -- the Paint page ------------------------------------------------------------------
@@ -862,7 +1105,7 @@ def _sprite_px(ws, n, lx, ly):
     return sh.pget(ox + lx, oy + ly)
 
 
-def test_the_paint_page_shows_its_tools_the_sprite_the_swatches_and_the_things(jpaint):
+def test_the_paint_page_shows_its_tools_the_sprite_the_swatches_and_the_drawers(jpaint):
     ws, drv = jpaint
     j = _j(ws)
     from runtime import junior_paint as P
@@ -870,7 +1113,8 @@ def test_the_paint_page_shows_its_tools_the_sprite_the_swatches_and_the_things(j
     assert [t[1] for t in kinds if t[0] == "ptool"] == ["pen", "fill", "erase"]
     assert ("mirror",) in kinds and ("grid",) in kinds
     assert [t[1] for t in kinds if t[0] == "swatch"] == list(P.SWATCHES)
-    assert [t[1] for t in kinds if t[0] == "thing"] == [k for k, _k, _w in P.THINGS]
+    assert [t[1] for t in kinds if t[0] == "drawer"] == list(K.DRAWERS)
+    assert [t[1] for t in kinds if t[0] == "pic"] == ["moy", "coin", "flag", "spikes"]
     assert [r for r, t in j._targets if t == ("ptool", "pen")][0][2] == 80 * j.u
     assert j.paintview()._geo[2] == 36 * j.u
     _shot(ws, "paint")
@@ -903,7 +1147,7 @@ def test_the_mirror_bucket_and_eraser_and_a_thing_picks_the_sprite(jpaint):
     ws, drv = jpaint
     j = _j(ws)
     pv = j.paintview()
-    _tap(ws, drv, lambda t: t == ("thing", "coin"))
+    _tap(ws, drv, lambda t: t == ("pic", "coin"))
     n = pv.sprite("coin")
     assert n == pv.sprite() and n != pv.sprite("moy")
     _tap(ws, drv, lambda t: t == ("mirror",))
@@ -930,31 +1174,36 @@ def test_the_mirror_bucket_and_eraser_and_a_thing_picks_the_sprite(jpaint):
     assert len(j._done) == 3
 
 
-def test_the_trays_plus_makes_a_new_sprite_to_paint(jpaint):
+def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     ws, drv = jpaint
     j = _j(ws)
     pv = j.paintview()
-    from runtime import junior_paint as JP
-    first = JP.NEW_TILES[0]
-    _tap(ws, drv, lambda t: t == ("pnew",))
-    assert pv.thing == JP.NEW + str(first) and pv.sprite() == first
-    assert ("thing", pv.thing) in [t for _r, t in j._targets]
-    _tap(ws, drv, lambda t: t == ("pnew",))             # still blank: the same one
-    assert pv.sprite() == first
+    k = j.kinds()
+    first = K.NEW_TILES[0]
+    _tap(ws, drv, lambda t: t == ("drawer", K.GROUND))
+    _tap(ws, drv, lambda t: t == ("new", K.GROUND))
+    assert pv.pic == first and pv.sprite() == first and pv.drawer == K.GROUND
+    assert ws.run.project.flags[first] & 1 and ("pic", first) in [t for _r, t in j._targets]
     _tap(ws, drv, lambda t: t == ("swatch", 12))
     drv.touch(*_pixel(ws, 2, 2))
     drv.frame(DT)
     drv.touch_up()
     _frames(ws, drv, 2)
     assert _sprite_px(ws, first, 2, 2) == 12
-    _tap(ws, drv, lambda t: t == ("thing", "coin"))
-    assert ("thing", JP.NEW + str(first)) in [t for _r, t in j._targets]   # kept: it has art
-    _tap(ws, drv, lambda t: t == ("pnew",))
-    assert pv.sprite() == first + 1
-    _tap(ws, drv, lambda t: t == ("thing", "moy"))      # left blank: not kept
-    assert ("thing", JP.NEW + str(first + 1)) not in [t for _r, t in j._targets]
+    # a new thing: a kind of its own, its picture the next empty tile
+    _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
+    _tap(ws, drv, lambda t: t == ("new", K.THINGS))
+    tag = K.thing_tag(first + 1)
+    assert pv.pic == tag and pv.sprite() == first + 1 and not ws.run.project.flags[first + 1] & 1
+    assert tag in k.drawer(K.THINGS) and j.mapview().stamp == tag
+    # the Map's + new opens Paint on it too, a Backdrop picture with no flag
+    _tap(ws, drv, lambda t: t == ("tab", "map"))
+    _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    _tap(ws, drv, lambda t: t == ("new", K.BACKDROP))
+    assert j.tab == "paint" and pv.pic == first + 2 and pv.drawer == K.BACKDROP
+    assert first + 2 in k.drawer(K.BACKDROP)
     _tap(ws, drv, lambda t: t == ("undo", False))
-    assert pv.thing == JP.NEW + str(first) and _sprite_px(ws, first, 2, 2) == 0
+    assert pv.pic == first and _sprite_px(ws, first, 2, 2) == 0
 
 
 def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
