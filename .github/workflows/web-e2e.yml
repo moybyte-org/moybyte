@@ -121,6 +121,9 @@ name: Web console E2E
 #                                  game played by a tap focus the page's
 #                                  hidden input, leaving blurs it; iOS waits
 #                                  for the next tap, a mouse never focuses it.
+#   tests/test_web_touch_e2e.py    two fingers on a phone's page are a cart's
+#                                  touch(0) and touch(1); a mouse's page
+#                                  refuses a cart that needs two.
 #
 # Every suite gated on MOYBYTE_WEB_E2E is named in the drive step below
 # (tests/test_preflight_web_filter.py), which is how first_run and
@@ -346,6 +349,7 @@ jobs:
             tests/test_web_site_embed_e2e.py tests/test_web_pointer_e2e.py \
             tests/test_web_wake_lock_e2e.py tests/test_web_clip_e2e.py \
             tests/test_web_mic_e2e.py tests/test_web_soft_keyboard_e2e.py \
+            tests/test_web_touch_e2e.py \
             tests/test_web_fonts.py tests/test_web_look_parity.py \
             tests/test_editor_ladder_icons.py
 

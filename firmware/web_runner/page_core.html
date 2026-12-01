@@ -67,8 +67,9 @@ html.iosfs{--sa-t:max(env(safe-area-inset-top,0px),50px)}
 /* The page never zooms: no pinch, no double tap (iOS Safari zooms on a
    double tap of A or B); the play surfaces -- the canvas, the controls and
    everything in them -- take every touch as the console's, with no
-   selection, callout or tap flash on any pointer. */
-html{touch-action:pan-x pan-y}
+   selection, callout or tap flash on any pointer; and the page never
+   rubber-bands or pulls to refresh. */
+html{touch-action:pan-x pan-y;overscroll-behavior:none}
 canvas,#ctl,#ctl *{touch-action:none;-webkit-user-select:none;user-select:none;
 -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 /* Presentation scale: the OS renders at its DESIGN resolution (320x240 /
@@ -509,14 +510,26 @@ var drag=false,mid=false;
 // the right (rdown/rup: the menu of what is under it, never the finger);
 // the primary is the finger, with the modifiers held as it went down
 // (Shift+click). A second finger is no second press.
-var rgt=false;
+// THE CONTACTS: every touch or pen pointer on the canvas, the primary
+// included, is also a contact by its pointerId (tdown/tmove/tup, "p" 1 for
+// the primary: web_input.PageContacts), the fingers a cart's touch(1)..
+// touch(4) read. Each is captured, so a finger that slides off the canvas is
+// still reported, and a cancel (the OS taking a gesture) lifts it.
+var rgt=false,tHeld={};
+function tSend(t,e,p){var v={type:t,id:e.pointerId};if(p){v.x=p.x;v.y=p.y;}
+if(t==="tdown")v.p=e.isPrimary?1:0;
+var l=q.length&&q[q.length-1];
+if(t==="tmove"&&l&&l.type==="tmove"&&l.id===v.id)q[q.length-1]=v;else send(v);}
 cv.addEventListener("pointerdown",function(e){if(e.pointerType==="mouse"||document.activeElement!==kbInp)cv.focus();
 var p=xy(e.clientX,e.clientY);
 if(e.button===1){mid=true;cv.setPointerCapture(e.pointerId);send({type:"mdown",x:p.x,y:p.y});e.preventDefault();return;}
 if(e.button===2){rgt=true;send({type:"rdown",x:p.x,y:p.y});e.preventDefault();return;}
-if(e.button>2||(!e.isPrimary&&e.pointerType==="touch")){e.preventDefault();return;}
+if(e.button>2){e.preventDefault();return;}
+var f=e.pointerType==="touch"||e.pointerType==="pen";
+if(f){cv.setPointerCapture(e.pointerId);tHeld[e.pointerId]=1;}
+if(!e.isPrimary&&e.pointerType==="touch"){tSend("tdown",e,p);e.preventDefault();return;}
 cv.setPointerCapture(e.pointerId);drag=true;
-send({type:"down",x:p.x,y:p.y,mods:kmods(e)});e.preventDefault();});
+send({type:"down",x:p.x,y:p.y,mods:kmods(e)});if(f)tSend("tdown",e,p);e.preventDefault();});
 // The wheel, in notches (a line-mode notch is three lines, a pixel-mode one
 // 100 px, a trackpad's fractions carried to the next event), on the canvas
 // only, with the modifiers held as it turned.
@@ -525,7 +538,9 @@ cv.addEventListener("wheel",function(e){var u=e.deltaMode===1?3:(e.deltaMode===2
 wA[0]+=e.deltaX/u;wA[1]+=e.deltaY/u;var dx=Math.trunc(wA[0]),dy=Math.trunc(wA[1]);
 wA[0]-=dx;wA[1]-=dy;if(dx||dy)send({type:"wheel",dx:dx,dy:dy,mods:kmods(e)});
 e.preventDefault();},{passive:false});
-cv.addEventListener("pointermove",function(e){if(!e.isPrimary&&e.pointerType==="touch")return;var p=xy(e.clientX,e.clientY);
+cv.addEventListener("pointermove",function(e){var p=xy(e.clientX,e.clientY);
+if(tHeld[e.pointerId])tSend("tmove",e,p);
+if(!e.isPrimary&&e.pointerType==="touch")return;
 if(!drag){
 // HOVER (2026-07-31): report the idle pointer too, or the shell's hover
 // feedback (desk icons, cards) never sees the mouse -- it looked dead on the
@@ -538,7 +553,8 @@ else send({type:"hover",x:p.x,y:p.y});
 return;}
 send({type:"move",x:p.x,y:p.y});e.preventDefault();});
 cv.addEventListener("mousedown",function(e){if(e.button===1)e.preventDefault();});
-function up(e){if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
+function up(e){if(e&&tHeld[e.pointerId]){delete tHeld[e.pointerId];tSend("tup",e);}
+if(mid&&e&&(e.button===1||e.type==="pointercancel")){mid=false;var p=xy(e.clientX,e.clientY);
 send({type:"mup",x:p.x,y:p.y});e.preventDefault();return;}
 if(rgt&&e&&(e.button===2||e.type==="pointercancel")){rgt=false;var q2=xy(e.clientX,e.clientY);
 send({type:"rup",x:q2.x,y:q2.y});e.preventDefault();return;}
@@ -582,6 +598,9 @@ document.addEventListener("selectstart",function(e){if(onPlay(e.target))e.preven
 // The keyboard summon (#kb) answers a click, which a refused touchend would
 // swallow, so it keeps its own.
 document.addEventListener("gesturestart",function(e){e.preventDefault();});
+// Safari versions where touch-action does not stop a multi-finger pan from
+// the canvas: its touchmove is the console's.
+cv.addEventListener("touchmove",function(e){if(e.cancelable)e.preventDefault();},{passive:false});
 var lastTouch=0;
 document.addEventListener("touchend",function(e){var t=e.target,now=Date.now();
 if(onPlay(t)&&!(t.closest&&t.closest("#kb"))&&now-lastTouch<350&&e.cancelable)e.preventDefault();
