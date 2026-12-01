@@ -263,7 +263,9 @@ def pictures_pack():
         spec.loader.exec_module(mod)
         return mod
     pics = load(os.path.join(ICONS, "blocks", "block_picture_art.py")).PICTURES
-    catalog = load(os.path.join(ROOT, "runtime", "editors", "blocks_catalog.py")).CATALOG
+    sys.path.insert(0, HERE)
+    from board_config import runtime_file
+    catalog = load(str(runtime_file("blocks_catalog.py"))).CATALOG
     missing = [k for k in catalog if k not in pics]
     if missing:
         raise SystemExit("make_icons: no picture for block(s) %s" % ", ".join(missing))

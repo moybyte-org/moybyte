@@ -804,8 +804,9 @@ def test_blocks_tab_shows_unified_bar_ladder_play_and_x(tmp_path):
 
 
 def test_blocks_tab_play_hard_commits_via_save_blocks(tmp_path):
-    """#111: PLAY on the blocks tab hard-commits it (save_current -> save_blocks)
-    before running -- no SAVE icon exists to do it explicitly anymore."""
+    """#111: PLAY on an edited blocks tab hard-commits it (save_current ->
+    save_blocks) before running -- no SAVE icon exists to do it explicitly
+    anymore. An untouched one is the clean guard's to skip (#154)."""
     from runtime import host_app
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
@@ -813,6 +814,8 @@ def test_blocks_tab_play_hard_commits_via_save_blocks(tmp_path):
     ws.open_in_editor()
     ws.text.open_blocks()
     drv.frame(1 / 30)
+    assert ws.editor_app._tab_is_clean("blocks")
+    ws.block_ui.blocks_ed.dirty = True          # an edit's mark
     calls = []
     orig = ws.block_ui.save_blocks
     ws.block_ui.save_blocks = lambda: (calls.append(1), orig())[-1]
