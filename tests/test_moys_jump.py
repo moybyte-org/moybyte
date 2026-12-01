@@ -84,7 +84,7 @@ def test_moy_walks_and_falls_and_has_no_jump():
     prog = _program()
     moy = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
     assert moy[0]["p"]["cond"]["t"] == "op_or"
-    assert moy[0]["c"] == [{"t": "call", "p": {"name": "walk", "args": [2]}}]
+    assert moy[0]["c"] == [{"t": "call", "p": {"name": "walk", "args": [2, "left or right"]}}]
     assert moy[1] == {"t": "always", "p": {}, "c": [
         {"t": "call", "p": {"name": "fall", "args": [5]}}]}
     assert moy[2] == {"t": "call", "p": {"name": "body", "args": []}}
@@ -482,6 +482,113 @@ def test_the_last_level_is_the_last_scene_not_a_number():
     assert 'len(scene((str("level") + str((level + 2))))) > 0' in src
     assert 'level = cfg("level", 0)' in src
     assert 'load_scene((str("level") + str((level + 1))))' in src
+
+
+# -- every way: walk and jump go where their rule's key points ------------------
+
+def held(d):
+    return {"t": "btn", "p": {"dir": d}}
+
+
+def press(d):
+    return {"t": "btnp", "p": {"dir": d}}
+
+
+def call(name, n, way):
+    return {"t": "call", "p": {"name": name, "args": [n, way]}}
+
+
+def moy_rules(*pairs, fall=5):
+    """Moy's rules made the (trigger, action) `pairs`, then "always ->
+    fall `fall`" and its body."""
+    def fn(prog):
+        upd = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
+        upd[:] = [{"t": "if", "p": {"cond": w}, "c": [a]} for w, a in pairs] + [
+            {"t": "always", "p": {}, "c": [{"t": "call", "p": {"name": "fall", "args": [fall]}}]},
+            {"t": "call", "p": {"name": "body", "args": []}}]
+    return fn
+
+
+FOUR_WAYS = [(held(d), call("walk", 2, d)) for d in ("left", "right", "up", "down")]
+
+
+def xy(ws):
+    return ws.ns["px"], ws.ns["py"]
+
+
+def test_with_fall_zero_moy_walks_up_and_down_and_stops_on_release(game):
+    """Top-down: no pull, so a walk up or down is steady while held and
+    Moy stands still the frame it is let go; Ground and the level's top
+    stop it."""
+    rules(game, moy_rules(*FOUR_WAYS, fall=0))
+    x, y = START
+    step(game, 10, ("up",))
+    assert xy(game) == (x, y - 10) and moy(game).tile in (2, 3)     # walking, not leaping
+    step(game, 5)
+    assert xy(game) == (x, y - 10) and game.ns["vy"] == 0 and moy(game).tile == 1
+    step(game, 4, ("right",))
+    assert xy(game) == (x + 4, y - 10)                              # no pull: no fall
+    step(game, 30, ("down",))
+    assert xy(game) == (x + 4, y)                                   # the ground stops it
+    assert until(game, lambda w: w.ns["py"] == oy(0), ("up",), n=200)
+    step(game, 5, ("up",))
+    assert game.ns["py"] == oy(0)                                   # and the level's top
+
+
+def test_with_fall_zero_a_wall_stops_the_walk(game):
+    go(game, 2)
+    rules(game, moy_rules(*FOUR_WAYS, fall=0))
+    step(game, 200, ("right",))
+    x, y = xy(game)
+    step(game, 20, ("right",))
+    assert xy(game) == (x, y) == (x, START[1]) and game.ns["level"] == 2
+    assert game.ns["_solid"](x + 8, y + 1) or game.ns["_solid"](x + 8, y + 7)
+
+
+def test_a_sideways_jump_is_a_push_of_its_number_in_cells(game):
+    """"-> held -> jump 3" pushes Moy right three cells along the ground,
+    gravity on; held on, the next push waits for this one to end (the
+    jump's buffer, as a press in the air waits for the landing)."""
+    rules(game, moy_rules((held("right"), call("jump", 3, "right"))))
+    x, y = START
+    step(game, 1, ("right",))
+    assert game.ns["push"] == 12 and 1 in game.sounds
+    step(game, 30)
+    assert xy(game) == (x + 24, y) and game.ns["push"] == 0
+    step(game, 6, ("right",))
+    assert game.ns["push"] == 12 - 5                                # one push, not six
+    step(game, 60)
+    assert xy(game) == (x + 72, y)                                  # and the one it buffered
+
+
+def test_with_fall_zero_a_is_a_dash_the_way_moy_faces(game):
+    rules(game, moy_rules(*FOUR_WAYS, (press("a"), call("jump", 3, "a")), fall=0))
+    x, y = START
+    step(game, 2, ("up",))
+    step(game, 1, ("a",))
+    step(game, 20)
+    assert xy(game) == (x, y - 2 - 24)                              # facing up: up
+    step(game, 1, ("right",))
+    step(game, 1, ("a",))
+    step(game, 20)
+    assert xy(game) == (x + 1 + 24, y - 26)
+    step(game, 1, ("a",))                                           # standing on nothing
+    step(game, 20)
+    assert xy(game) == (x + 49, y - 26)
+
+
+def test_with_a_pull_up_is_the_leap_and_none_comes_at_the_top(game):
+    """"^ held -> jump 3" is A's leap; pressed again in the air nothing
+    happens until Moy lands."""
+    rules(game, moy_rules((press("up"), call("jump", 3, "up")), (press("a"), call("jump", 3, "a"))))
+    step(game, 1, ("up",))
+    top = START[1]
+    for _ in range(25):
+        step(game)
+        top = min(top, game.ns["py"])
+    assert 24 <= START[1] - top <= 30 and game.ns["air"] > 8
+    step(game, 1, ("a",))                                           # at the top: no second jump
+    assert game.ns["vy"] >= 0 and game.ns["push"] == 0
 
 
 # -- the starter's own rules play as they always have ---------------------------

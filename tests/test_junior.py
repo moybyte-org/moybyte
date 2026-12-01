@@ -204,6 +204,65 @@ def test_a_things_looks_are_never_the_levels_and_a_missing_proc_is_no_tile():
     assert R.make_action(prog, "sfx") == {"t": "call", "p": {"name": "sound", "args": [0]}}
 
 
+def _ways(prog, page="moy"):
+    return [(s.when, [(R.action_of(prog, a), a["p"]["args"][1]) for a in s.acts
+                      if R.action_of(prog, a) in R.AIMED]) for s in R.strips(prog, page)]
+
+
+def test_walk_and_jump_go_their_rules_way():
+    """A walk or a jump carries its trigger's way, written when it is
+    picked and again when the trigger changes; a trigger with no way
+    keeps the one it had."""
+    from runtime import blocks
+    prog = _prog()
+    assert _ways(prog)[0] == ("held:lr", [("walk", "left or right")])
+    assert [R.way_of(w) for w in ("held:lr", "held:up", "press:down", "press:a", "press:b",
+                                  "bump:coin", "always", "start")] == [
+        "left or right", "up", "down", "a", "b", None, None, None]
+    i = R.add_rule(prog, "moy", "held:up", [R.make_action(prog, "walk")])
+    R.add_action(prog, "moy", i, "jump")
+    assert _ways(prog)[i] == ("held:up", [("walk", "up"), ("jump", "up")])
+    i = R.set_trigger(prog, "moy", i, "held:down")
+    assert _ways(prog)[i] == ("held:down", [("walk", "down"), ("jump", "down")])
+    R.set_action(prog, "moy", i, 0, "jump")
+    assert _ways(prog)[i] == ("held:down", [("jump", "down"), ("jump", "down")])
+    i = R.set_trigger(prog, "moy", i, "press:b")
+    assert _ways(prog)[i] == ("press:b", [("jump", "b"), ("jump", "b")])
+    i = R.set_trigger(prog, "moy", i, "bump:coin")
+    assert _ways(prog)[i] == ("bump:coin", [("jump", "b"), ("jump", "b")])
+    src = blocks.compile_blocks(prog)
+    assert 'walk(2, "left or right")' in src and 'walk(2, "up")' not in src
+    assert src.count('jump(3, "b")') == 2
+
+
+def test_walk_needs_a_direction_key_and_jump_any_key():
+    prog = _prog()
+    for when in ("held:lr", "held:left", "held:right", "held:up", "held:down", "press:up",
+                 "press:down"):
+        assert {"walk", "jump"} <= set(R.actions(prog, "moy", "moy", when)), when
+    for when in ("press:a", "press:b"):
+        got = R.actions(prog, "moy", "moy", when)
+        assert "jump" in got and "walk" not in got, when
+    for when in ("bump:coin", "always", "start"):
+        assert not {"walk", "jump"} & set(R.actions(prog, "moy", "moy", when)), when
+    assert "fall" in R.actions(prog, "moy", "moy", "always")
+    # a call whose way is not a word is no walk Junior shows
+    walk = R.make_action(prog, "walk", "held:up")
+    assert walk == {"t": "call", "p": {"name": "walk", "args": [2, "up"]}}
+    walk["p"]["args"][1] = 0
+    assert R.action_of(prog, walk) is None
+
+
+def test_the_picker_offers_under_a_no_walk(junior):
+    ws, drv = junior
+    j = _j(ws)
+    _jump(ws, drv)
+    _tap(ws, drv, lambda t: t == ("page", "moy"))
+    _tap(ws, drv, lambda t: t[0] == "add" and t[1] == 1)
+    offered = [t[1] for _r, t in j._targets if t[0] == "pick"]
+    assert "jump" in offered and "walk" not in offered and "fall" in offered
+
+
 def test_junior_speed_and_jump_slots_pick_from_one_to_ten():
     prog = _prog()
     walk = R.strips(prog, "moy")[0].acts[0]
@@ -328,7 +387,7 @@ def _apex(ws, drv):
     """How high "jump 3" takes Moy from where it stands, in pixels."""
     _frames(ws, drv, 20)
     y0 = top = ws.ns["py"]
-    ws.ns["jump"](3)
+    ws.ns["jump"](3, "a")
     for _ in range(150):
         drv.frame(DT)
         top = min(top, ws.ns["py"])
@@ -337,7 +396,8 @@ def _apex(ws, drv):
 
 def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     """§2.3: "always → fall 5" is the pull; at 2 the jump goes two and a
-    half times as high, at 0 Moy floats up to the level's ceiling."""
+    half times as high; at 0 nothing pulls, and A is a dash the way Moy
+    faces, three cells along."""
     ws, drv = junior
     j = _j(ws)
     _jump(ws, drv)
@@ -354,15 +414,14 @@ def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     assert 2.2 * h5 <= h2 <= 2.8 * h5
     _tap(ws, drv, lambda t: t == ("tile", 2, 0))
     _tap(ws, drv, lambda t: t == ("num", 0))
-    _apex(ws, drv)
-    assert ws.ns["py"] == 0                              # at the ceiling, and staying
+    x, y = ws.ns["px"], ws.ns["py"]
+    assert _apex(ws, drv) == 0 and ws.ns["px"] == x + 24 and ws.ns["py"] == y
     # no fall rule at all is no pull too: the strip's bin
     _tap(ws, drv, lambda t: t == ("tile", 2, -1))
     _tap(ws, drv, lambda t: t == ("bin",))
     assert [s.when for s in R.strips(ws.block_ui.blocks_ed.program, "moy")] == [
         "held:lr", "press:a"]
-    _apex(ws, drv)
-    assert ws.ns["py"] == 0
+    assert _apex(ws, drv) == 0 and ws.ns["px"] == x + 24      # the edit restarted the level
 
 
 def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
@@ -505,11 +564,11 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     _frames(ws, drv)
     _shot(ws, "grown-rule")
     assert be.selected_block() is R.strips(be.program, "moy")[1].acts[0]
-    assert be.selected_block() == {"t": "call", "p": {"name": "jump", "args": [3]}}
+    assert be.selected_block() == {"t": "call", "p": {"name": "jump", "args": [3, "a"]}}
     # the row reads the call's own number, and lands in the middle of the view
     bu = ws.block_ui
-    assert bu._blk_row_text(be.selected_block()) == "jump 3"
-    assert bu._blk_row_text(R.strips(be.program, "moy")[0].acts[0]) == "walk 2"
+    assert bu._blk_row_text(be.selected_block()) == 'jump 3 "a"'
+    assert bu._blk_row_text(R.strips(be.program, "moy")[0].acts[0]) == 'walk 2 "left or right"'
     vx, vy, vw, vh = bu._page.rect_of("lines")
     row = bu._cur_at
     assert abs((row[1] + row[3] // 2) - (vy + vh // 2)) <= row[3] // 2

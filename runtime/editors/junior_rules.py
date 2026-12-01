@@ -23,7 +23,7 @@ ceiling) is the thing's BODY, kept in place and not shown. Procs and the
 
   pages(prog, tags) -> [(key, tag or None)]   whose rules: each thing's, the level's
   strips(prog, key) -> [Strip]                page `key`'s strips, top to bottom
-  triggers(prog, key, tags) / actions(prog, key)   the legal tiles there
+  triggers(prog, key, tags) / actions(prog, key, hero, when)   the legal tiles there
   add_rule / set_trigger / remove_rule / add_action / set_action /
   remove_action / set_number                  the edits
   number_range(prog, block) -> (lo, hi)       a number tile's picker range
@@ -74,11 +74,31 @@ MOVES = ("right", "left", "up", "down")
 # The procs the starter's actions call: action -> (proc name, its parameters'
 # count). A sound is the starter's `sound(n)` where the cart has it (it tells
 # the doors one played), else the `sfx` block.
-_PROC_ACTIONS = {"walk": ("walk", 1), "jump": ("jump", 1), "fall": ("fall", 1),
+_PROC_ACTIONS = {"walk": ("walk", 2), "jump": ("jump", 2), "fall": ("fall", 1),
                  "sfx": ("sound", 1), "next": ("next_level", 0), "again": ("restart", 0)}
 _FRESH = {"walk": 2, "jump": 3, "fall": 5}      # a new tile's number
 _SCORE = "score"
 _DEFAULT_RANGE = (1, 10)
+
+# Walk and jump go their rule's way: the call's second argument, which
+# Junior writes from the strip's trigger (the Code view reads
+# `walk(2, "up")`). "left or right" is whichever of the two is held; "a"
+# and "b" jump up where something pulls, else the way Moy faces.
+AIMED = ("walk", "jump")
+LR = "left or right"
+_WALK_WAYS = (LR,) + _DIRS
+_FRESH_WAY = {"walk": LR, "jump": "a"}
+
+
+def way_of(when):
+    """The way a rule with trigger `when` sends its walk and jump, else
+    None (a trigger with no way: a bump, always, level starts)."""
+    if when == "held:lr":
+        return LR
+    kind, _c, arg = (when or "").partition(":")
+    if kind in ("held", "press") and arg in _PRESS:
+        return arg
+    return None
 
 
 class Strip:
@@ -174,6 +194,8 @@ def action_of(prog, b):
                     return None
                 if n and not _num(args[0]):
                     return None
+                if key in AIMED and not isinstance(args[1], str):
+                    return None
                 return key
         return None
     if t in ("sfx", "music"):
@@ -189,8 +211,9 @@ def action_of(prog, b):
     return None
 
 
-def make_action(prog, key):
-    """A fresh statement block for action `key`."""
+def make_action(prog, key, when=None):
+    """A fresh statement block for action `key`, a walk or a jump aimed
+    the way of trigger `when` (the starter's way where it has none)."""
     if key == "sfx" and not _has_proc(prog, "sfx"):
         return {"t": "sfx", "p": {"n": 0}}
     if key in _PROC_ACTIONS:
@@ -199,6 +222,8 @@ def make_action(prog, key):
             if n else []
         if key in _FRESH:
             args = [_FRESH[key]]
+        if key in AIMED:
+            args.append(way_of(when) or _FRESH_WAY[key])
         return {"t": B.CALL, "p": {"name": name, "args": args}}
     if key == "music":
         return {"t": key, "p": {"n": 0}}
@@ -357,10 +382,11 @@ def _has_proc(prog, act):
     return pd is not None and len(B.proc_params(pd)) == n
 
 
-def actions(prog, key, hero=None):
+def actions(prog, key, hero=None, when=None):
     """The actions legal on page `key`: those whose proc or variable the
     cart has, a thing's own only on a thing's page, the hero's (walk, jump,
-    fall) only on the hero's page where the cart names its hero (`hero`)."""
+    fall) only on the hero's page where the cart names its hero (`hero`).
+    Under trigger `when` a walk needs a direction key and a jump any key."""
     out = []
     names = B.collect_vars(prog)
     for k in ACTION_ORDER:
@@ -375,11 +401,26 @@ def actions(prog, key, hero=None):
             continue
         if k == "score" and _SCORE not in names:
             continue
+        if when is not None and k in AIMED:
+            way = way_of(when)
+            if way is None or (k == "walk" and way not in _WALK_WAYS):
+                continue
         out.append(k)
     return out
 
 
 # -- editing (the caller records the undo step first) ---------------------------
+
+def _aim(prog, strip):
+    """Strip `strip`'s walks and jumps sent its trigger's way (kept where
+    the trigger has none)."""
+    way = way_of(strip.when)
+    if way is None or strip.acts is None:
+        return
+    for b in strip.acts:
+        if action_of(prog, b) in AIMED:
+            b["p"]["args"][1] = way
+
 
 def _last_shown(body):
     """Where a new rule goes in `body`: after the last statement a strip
@@ -426,6 +467,7 @@ def add_rule(prog, key, when, acts=None):
         body.insert(_last_shown(body), rule)
     for i, s in enumerate(strips(prog, key)):
         if s.stmt is rule:
+            _aim(prog, s)
             return i
     return 0
 
@@ -448,6 +490,7 @@ def set_trigger(prog, key, i, when):
     s = strips(prog, key)[i]
     if s.kind == RULE and when not in ("start", "always"):
         s.stmt["p"]["cond"] = make_trigger(when)
+        _aim(prog, strips(prog, key)[i])
         return i
     acts = list(s.acts or ())
     remove_rule(prog, key, i)
@@ -455,11 +498,13 @@ def set_trigger(prog, key, i, when):
 
 
 def add_action(prog, key, i, act):
-    strips(prog, key)[i].acts.append(make_action(prog, act))
+    s = strips(prog, key)[i]
+    s.acts.append(make_action(prog, act, s.when))
 
 
 def set_action(prog, key, i, j, act):
-    strips(prog, key)[i].acts[j] = make_action(prog, act)
+    s = strips(prog, key)[i]
+    s.acts[j] = make_action(prog, act, s.when)
 
 
 def remove_action(prog, key, i, j):

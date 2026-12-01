@@ -21,6 +21,15 @@ door = 0
 gate = 0
 lx = 0
 ly = 0
+wx = 0
+wy = 0
+fx = 0
+fy = 0
+jx = 0
+jy = 0
+push = 0
+pushx = 0
+pushy = 0
 
 def _pic(a):
     t = a.flags.get('_pic')
@@ -193,18 +202,39 @@ def _getcostume(a):
     return a.tile if a else 0
 
 
-def walk(speed):
-    global vx
-    if btn("left"):
-        vx = (0 - (speed / 2))
-    if btn("right"):
-        vx = (speed / 2)
+def aim(way):
+    global wx, wy, fx, fy
+    wx = 0
+    wy = 0
+    if ((way == "left") or ((way == "left or right") and btn("left"))):
+        wx = -1
+    if ((way == "right") or ((way == "left or right") and btn("right"))):
+        wx = 1
+    if (way == "up"):
+        wy = -1
+    if (way == "down"):
+        wy = 1
+    if ((wx != 0) or (wy != 0)):
+        fx = wx
+        fy = wy
 
 
-def jump(height):
-    global jbuf, jh
+def walk(speed, way):
+    global vx, vy
+    aim(way)
+    if (wx != 0):
+        vx = ((wx * speed) / 2)
+    if (wy != 0):
+        vy = ((wy * speed) / 2)
+
+
+def jump(height, way):
+    global jbuf, jh, jx, jy
     jbuf = 8
     jh = height
+    aim(way)
+    jx = wx
+    jy = wy
 
 
 def fall(n):
@@ -219,7 +249,7 @@ def sound(n):
 
 
 def restart():
-    global px, py, vx, vy, air, jbuf, gate, lx, ly
+    global px, py, vx, vy, air, jbuf, gate, lx, ly, fx, fy, push
     for _actor1 in actors("spikes"):
         if ((abs((_ax(_actor1) - px)) < 8) and (abs((_ay(_actor1) - py)) <= 8)):
             gate = 1
@@ -244,6 +274,9 @@ def restart():
     vy = 0
     air = 0
     jbuf = 0
+    push = 0
+    fx = 1
+    fy = 0
 
 
 def next_level():
@@ -269,7 +302,7 @@ def doors():
 
 
 def body():
-    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf, pull, coined
+    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf, pull, coined, push, pushx, pushy
     tick = tick + (1)
     if (ready == 0):
         level = cfg("level", 0)
@@ -281,6 +314,12 @@ def body():
     for _actor1 in actors("coin"):
         if ((abs((_ax(_actor1) - px)) < 8) and (abs((_ay(_actor1) - py)) <= 8)):
             coined = 1
+    if (push > 0):
+        push = push + (-1)
+        if (pushx != 0):
+            vx = (pushx * 2)
+        if (pushy != 0):
+            vy = (pushy * 2)
     nx = (px + vx)
     if ((vx < 0) and (_solid((nx + 1), (py + 1)) or _solid((nx + 1), (py + 7)))):
         nx = px
@@ -290,9 +329,22 @@ def body():
     if (px > (lx + 152)):
         next_level()
         px = min(px, (lx + 152))
-    if ((jbuf > 0) and (air < 8)):
-        vy = (0 - (((0.3 * ((jh * 8) + 4))) ** 0.5))
-        air = 8
+    if (pull == 0):
+        air = 0
+    if (((jbuf > 0) and (air < 8)) and (push == 0)):
+        pushx = jx
+        pushy = jy
+        if ((pushx == 0) and (pushy == 0)):
+            if (pull > 0):
+                pushy = -1
+            else:
+                pushx = fx
+                pushy = fy
+        if ((pushy < 0) and (pull > 0)):
+            vy = (0 - (((0.3 * ((jh * 8) + 4))) ** 0.5))
+            air = 8
+        else:
+            push = (jh * 4)
         jbuf = 0
         sfx(1)
     if (jbuf > 0):
@@ -330,12 +382,14 @@ def body():
         if (air > 2):
             _setcostume(_actor1, 4)
         else:
-            if (vx != 0):
+            if ((vx != 0) or ((pull == 0) and (vy != 0))):
                 _setcostume(_actor1, (2 + ((tick / 6) % 2)))
             else:
                 _setcostume(_actor1, 1)
         _stand(_actor1)
     vx = 0
+    if ((pull == 0) and (push == 0)):
+        vy = 0
     pull = 0
 
 
@@ -348,7 +402,7 @@ def _update(dt):
     doors()
     for _self in actors("moy"):
         if (btn("left") or btn("right")):
-            walk(2)
+            walk(2, "left or right")
         fall(5)
         body()
     for _self in actors("coin"):

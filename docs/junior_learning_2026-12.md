@@ -165,6 +165,26 @@ right edge of a level, and starts the level again when it falls out of the
 bottom. The body is the only rule kept out of sight, as the bare `fall()` is
 today.
 
+**The hero's moves go their rule's way** (owner, 2026-12-01, #90). Junior
+writes the strip's key into the call, so the Code tab reads
+`walk(2, "up")` under "↑ held":
+- **walk** is a steady move while its key is held: left and right set the
+  hero's sideways speed, up and down its vertical one. "← → held" walks
+  whichever of the two is held. Junior offers walk under the four arrow keys
+  and "← → held".
+- **jump** is a push its rule's way for the tile's number of cells (2
+  pixels a frame, 4 frames a cell, 1 to 10). While something pulls, a jump
+  under A, B or "↑" is the leap the starter always had; at fall 0 one under
+  A or B is a dash the way the hero last went. Junior offers jump under the
+  arrow keys, A and B.
+- **A jump starts** only while the hero stands (on Ground, a solid thing,
+  or anywhere at fall 0) and no push runs; a press before that waits in
+  the jump's buffer for the landing or the push's end, so there is no
+  second jump at the top of a leap.
+- **At fall 0** the body stops the hero's vertical speed each frame no
+  push runs, as it stops the sideways one: the hero stands still the frame
+  its key is let go, a top-down game.
+
 Gravity comes out of the body as a rule on Moy's page:
 
 > always → fall ●●●●● (5)
@@ -175,8 +195,7 @@ Gravity comes out of the body as a rule on Moy's page:
   today). The jump's height scales with it, so "jump 3" clears 3½ tiles at 5,
   two and a half times that at 2 (moon jumps), and less than 2 at 10.
 - **The level has a ceiling.** The body stops the hero at the level's top
-  edge, so gravity 0 or a huge jump floats Moy along the top rather than off
-  the screen for good.
+  edge, so a huge jump, or a walk up, keeps Moy on the screen.
 - **A hero buried in Ground or a solid thing is lifted** to the first free
   cell above it when the level starts, and stands on the top row when the
   column is solid to the top.
@@ -425,7 +444,7 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   edges. Moy, standing on it, rides it across (§2.1) and walks off onto the
   far side, where the flag Level 6 fixed ends the level, so the level needs
   it (§4.3).
-- **Other fixes that count:** gravity 0 (Moy floats across), a faster walk
+- **Other fixes that count:** gravity 0 (Moy walks across the air), a faster walk
   with a bigger jump, the gap filled with Ground or with solid things.
 - **Hint 1:** the cloud with an arrow and a "?", and Moy waiting.
 - **Hint 2:** the hand on the cloud's page tab, "+ rule", "always", the
@@ -617,7 +636,7 @@ child is stuck.
 - **H4** (Play) takes Moy over the gap. Then the first-run record is done,
   and Junior's level hints carry the ladder from Level 3.
 - **On a handheld** #28's first make is the full Editor, where H3 adds the
-  jump's block (`if btnp("a"): jump(3)`) in the Blocks tab, and the browser
+  jump's block (`if btnp("a"): jump(3, "a")`) in the Blocks tab, and the browser
   console's Junior carries the rest of the ladder (Q11, Q12).
 
 ---
@@ -742,7 +761,7 @@ rules are the cart's blocks (the Blocks tab) and its Python (the Code tab).
 - **The arrival is legible.** The full Editor opens on its Blocks tab with
   the rule the child last touched selected and scrolled into view: the
   strip's `if` block, and within it the block of the tile last picked
-  (`jump(3)` inside `if btnp("a"):`). A rule is found by what was picked,
+  (`jump(3, "a")` inside `if btnp("a"):`). A rule is found by what was picked,
   not by reading.
 - **What a child added is real code.** "always → fall 5" is a block and the
   line `fall(5)` in Moy's loop, and a bump is one `if`: the Code tab shows
@@ -783,6 +802,8 @@ strip over, each thing in its own place, so Junior's is its own block.
 
 The starter's procs are what its action tiles call, as walk and jump are
 today (`_PROC_ACTIONS`):
+- `walk(speed, way)` and `jump(height, way)` move the hero the way their
+  strip's key names (§2.3);
 - `fall(n)` sets the frame's pull;
 - `sound(n)` plays a sound and tells the doors one played;
 - the body proc, a bare call, stays hidden. It stops the hero at Ground and
@@ -959,7 +980,7 @@ changed the draft, and the change is folded into §1–§9.
 
 | failure | answer |
 |---|---|
-| Gravity 0, then a jump: Moy flies off the top for good. | *Revised:* the level's ceiling (§2.3). Moy floats along the top and can walk on. |
+| Gravity 0, then a jump: Moy flies off the top for good. | *Revised:* at fall 0 nothing pulls and A is a dash the way Moy faces; the level's ceiling stops a walk up (§2.3). |
 | Gravity 10: the jump barely lifts. | It is an experiment; stall sends Level 3's hint, whose bubble shows the gravity's number beside the jump's. |
 | The walk binned on Level 1: Moy stands still. | The "can't move" hint (§4.2); Undo too. |
 | The jump binned after Level 2: Moy cannot reach Level 4's coins. | Level 2's hint shows first (§4.3); Undo too. |
