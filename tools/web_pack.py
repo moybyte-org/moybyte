@@ -589,7 +589,7 @@ def index_doc(board, entry, earlier=None, official=(), keep=None):
 
     def doc(n):
         d = {"version": 1, "name": "Moybyte %s" % board,
-             "home": "https://github.com/moybyte-org/moybyte", "carts": head + older[:n]}
+             "home": "https://os.moybyte.com/", "carts": head + older[:n]}
         return json.dumps(d, indent=2, sort_keys=True).encode() + b"\n"
     lo, hi = 0, len(older)          # the most entries that fit: its size grows with n
     while lo < hi:

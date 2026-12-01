@@ -65,7 +65,7 @@ def open_spec(tool, probe_rel, explicit=None):
     if not spec:
         print("%s: no moy-spec checkout found.\n"
               "  Looked for ../moy-spec, $MOYBYTE_MOY_SPEC and .moy-spec/.\n"
-              "  Clone it: git clone https://github.com/moybyte-org/moy-spec"
+              "  Clone it: git clone https://gitlab.com/moybyte-group/moy-spec"
               % tool, file=sys.stderr)
         return None
     commit = git(spec, "rev-parse", "HEAD") or "?"
