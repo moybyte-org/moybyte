@@ -33,6 +33,18 @@ BUTTONS = ("a", "b", "left", "right", "up", "down")
 _INPUTS = _ui.INPUTS
 
 
+def _inflate(b):
+    """The raw deflate stream `b` inflated (MicroPython's deflate, CPython's
+    zlib on the host)."""
+    try:
+        import deflate
+        import io
+        return deflate.DeflateIO(io.BytesIO(b), deflate.RAW, 15).read()
+    except ImportError:
+        import zlib
+        return zlib.decompress(bytes(b), -15)
+
+
 class _Sheet:
     """The pictures' cells as blit_indices_scale reads a sheet."""
 
@@ -43,8 +55,9 @@ class _Sheet:
 
 
 class Pictures:
-    """The pictures, loaded at the first draw; `inks` the roles' colour
-    indices, which the caller sets before each draw (`roles`)."""
+    """The pictures, loaded at the first draw (the file's body inflated
+    once, the sheet kept in RAM: 46 KB); `inks` the roles' colour indices,
+    which the caller sets before each draw (`roles`)."""
 
     def __init__(self):
         self._sheet = None
@@ -64,8 +77,9 @@ class Pictures:
             return False
         a = src.index(b"\n")
         tile, cols, rows = [int(v) for v in src[6:a].split()]
-        b = src.index(b"\n", a + 1)
-        meta = json.loads(src[a + 1:b].decode())
+        body = _inflate(memoryview(src)[a + 1:])
+        b = body.index(b"\n")
+        meta = json.loads(body[:b].decode())
         w = cols * tile
         self.tile = tile
         self._legends = meta["legends"]
@@ -86,7 +100,7 @@ class Pictures:
                 faces[_INPUTS.index(inp)] = out
             else:
                 self._plain[name] = out
-        self._sheet = _Sheet(memoryview(src)[b + 1:], w, rows * tile)
+        self._sheet = _Sheet(memoryview(body)[b + 1:], w, rows * tile)
         return self._sheet
 
     def has(self, name):

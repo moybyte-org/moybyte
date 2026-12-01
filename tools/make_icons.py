@@ -37,10 +37,12 @@ the desk's tier only (a handheld opens a Junior cart in the full Editor):
 
 * its tiles' pictures, pixel art in colour (`junior/junior_art.py`, the
   chunky family): `junior/junior.moyjr`, the line `MOYJR <tile> <cols>
-  <rows>`, a line of JSON (the roles, the clear byte, each legend's rect and
-  each picture's steps), then the sheet, a byte a cell, (cols x tile) cells
-  a row: a cell is a MOY64 index, 64 + k for role k (resolved as it draws,
-  runtime/editors/junior_pics.py), or the clear byte. A picture's tile is
+  <rows>`, then a raw deflate stream (inflated once where it loads) of a
+  line of JSON (the roles, the clear byte, each legend's rect and each
+  picture's steps) and the sheet, a byte a cell, (cols x tile) cells a
+  row: a cell is a MOY64 index, 64 + k for role k (resolved as it draws,
+  runtime/editors/junior_pics.py), or the clear byte. `check` compares it
+  inflated, since another zlib may deflate the same body to other bytes. A picture's tile is
   its 24-cell square, a legend a letter or an arrow a key cap wears;
 * the marks it draws in one ink, the default set's line art at its tiles'
   size: `junior-<size>.fnt` for each of JUNIOR_SIZES, picture n of JUNIOR
@@ -69,6 +71,7 @@ import json
 import os
 import struct
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -248,8 +251,16 @@ def junior_pictures():
             pix[(oy + j) * w + ox:(oy + j) * w + ox + n] = cells[j * n:(j + 1) * n]
     meta = {"roles": roles, "clear": JUNIOR_CLEAR, "legends": legends, "pictures": pictures}
     head = "MOYJR %d %d %d\n" % (n, JUNIOR_COLS, rows_n)
-    return (head + json.dumps(meta, separators=(",", ":"), sort_keys=True) + "\n").encode() \
-        + bytes(pix)
+    body = (json.dumps(meta, separators=(",", ":"), sort_keys=True) + "\n").encode() + bytes(pix)
+    z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+    return head.encode() + z.compress(body) + z.flush()
+
+
+def junior_unpacked(data):
+    """`junior.moyjr`'s header and inflated body: what `check` compares,
+    since another zlib may deflate the same body to other bytes."""
+    a = data.index(b"\n") + 1
+    return data[:a] + zlib.decompress(data[a:], -15)
 
 
 def build_font(set_name, layer, size, names=None, source=None):
@@ -501,7 +512,12 @@ def main(argv):
         bad = []
         for n, d in files.items():
             p = os.path.join(ICONS, n)
-            if not os.path.exists(p) or open(p, "rb").read() != d:
+            if not os.path.exists(p):
+                bad.append(n)
+            elif n == JUNIOR_PICS:
+                if junior_unpacked(open(p, "rb").read()) != junior_unpacked(d):
+                    bad.append(n)
+            elif open(p, "rb").read() != d:
                 bad.append(n)
         have = {f for f in os.listdir(ICONS) if f.endswith(".fnt")}
         have |= {os.path.join("pointer", f) for f in os.listdir(POINTERS) if f.endswith(".fnt")}

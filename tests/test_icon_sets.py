@@ -135,7 +135,10 @@ def test_masks_build_from_their_sources():
         pytest.skip("resvg %s, not the set's %s" % (make_icons.versions(), meta["built_with"]))
     files = make_icons.build_all()
     for name, data in files.items():
-        assert (ICONS / name).read_bytes() == data, name + " differs from its sources"
+        have = (ICONS / name).read_bytes()
+        if name == make_icons.JUNIOR_PICS:      # compared inflated: zlib builds differ
+            have, data = make_icons.junior_unpacked(have), make_icons.junior_unpacked(data)
+        assert have == data, name + " differs from its sources"
     have = {p.name for p in ICONS.glob("*.fnt")}
     have |= {"pointer/" + p.name for p in (ICONS / "pointer").glob("*.fnt")}
     assert have == {n for n in files if n.endswith(".fnt")}

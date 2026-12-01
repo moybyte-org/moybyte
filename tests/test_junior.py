@@ -1789,7 +1789,7 @@ def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):
     j = ws.editor_desk.junior_view()
     prog = ws.block_ui.blocks_ed.program
     pics = j.pics
-    for key in R.triggers(prog, "moy", ["coin"]) + ["touch:coin", "press:left", "press:right"]:
+    for key in R.triggers(prog, "moy", ["coin"]) + ["touch:coin"]:
         kind, _c, _a = key.partition(":")
         assert pics.has(kind if kind in ("bump", "touch") else key), key
     for name in [a for a in R.ACTIONS if not a.startswith("move:")]:

@@ -671,7 +671,8 @@ def pictures():
         lr_face(P, inp)
         out["held:lr/%s" % inp] = P.done()
         for d in DIRS:
-            for held in (True, False):
+            # no trigger offers a press of left or right (junior_rules.triggers)
+            for held in (True, False) if d in ("up", "down") else (True,):
                 P = Px()
                 direction_face(P, inp, d, held)
                 out["%s:%s/%s" % ("held" if held else "press", d, inp)] = P.done()

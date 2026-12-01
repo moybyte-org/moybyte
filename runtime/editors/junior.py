@@ -1294,7 +1294,12 @@ class Junior:
         self.pics.roles(th, e, f, th["ink"])
         if not self.pics.draw(self, cv, name, r[0] + (r[2] - 48 * u) // 2,
                               r[1] + (r[3] - 48 * u) // 2, 48 * u, self._me(), arg):
-            _ui.label(cv, r, _DIR_WORD.get(arg, "?"), e, 1)
+            # a trigger no page offers (an older program's press of left
+            # or right): its arrow, else its word
+            if arg in _ARROW:
+                self.small(cv, _ARROW[arg], (r[0], r[1], r[2], r[3] - 10 * u), e)
+            else:
+                _ui.label(cv, r, _DIR_WORD.get(arg, "?"), e, 1)
         if words:
             self._word(cv, th, r, trigger_word(key), u)
 
