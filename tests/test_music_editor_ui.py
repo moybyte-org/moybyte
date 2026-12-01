@@ -265,6 +265,58 @@ def test_a_settled_music_tab_paints_nothing(hh):
     assert ws.frame_state.frames_drawn == drawn
 
 
+# -- hearing it on the handheld ------------------------------------------------------------
+#
+# The phone's browser console is the handheld tier on a 320x240 glass with a
+# page pad of its own (a stick, A and B: no X or Y) and touch (web_boot's
+# WEB_TOUCH_INPUTS); the T-Deck is the same tier on its keyboard.
+
+def _phone(tmp_path):
+    """The phone's console: the browser's handheld tier at 320x240."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(320, 240), windowed=True)
+    ws.use_inputs((("touch", "touch"), ("local", "keys"), ("pad", "pad")))
+    return ws
+
+
+@pytest.fixture(params=["phone", "tdeck"])
+def jump(tmp_path, request):
+    """Moy's Jump, whose _init starts its music, opened in the handheld
+    Editor, with sound."""
+    from runtime import audio_session
+    if audio_session.native() is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws = _phone(tmp_path) if request.param == "phone" else host_app.build_workstation(str(tmp_path / "carts"))
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(DT)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Moy's Jump"))
+    return ws, drv
+
+
+def _loudest(ws, drv, n):
+    """The loudest sample the mix gave over the next `n` frames."""
+    import array
+    top = 0
+    for _ in range(n):
+        drv.frame(DT)
+        a = array.array("h", ws.audio_out.last_pcm)
+        top = max([top] + [abs(v) for v in a])
+    return top
+
+
+def test_opening_the_editor_plays_nothing_until_play(jump):
+    """The Editor starts the cart behind it, ready for Play: the music its
+    _init starts is held there, unheard, on its tabs, until Play shows the
+    game (every frame pulls the mix on the host and the browser, so a
+    session left in it sounds)."""
+    ws, drv = jump
+    assert ws.editor_app.tab and ws.run.audio.h
+    assert _loudest(ws, drv, 20) == 0
+    ws.text.open_music()
+    assert _loudest(ws, drv, 20) == 0
+    ws.text.leave_menu()
+    assert ws.wm.top_is_player() and _loudest(ws, drv, 20) > 0
+
+
 # -- the desk --------------------------------------------------------------------------
 
 def test_the_sound_workspace_is_sounds_the_song_and_the_music_pane(desk):

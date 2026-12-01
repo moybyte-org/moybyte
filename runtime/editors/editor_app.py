@@ -287,11 +287,13 @@ class EditorApp:
 
     def open_music(self):
         """Open the music/sound editor (#50): a tracker-style step grid over the
-        cart's AudioBank. Mirrors open_map -- reset preview state, then build the
-        editor via set_menu_view("music")."""
+        cart's AudioBank. Mirrors open_map -- a preview still playing stops (the
+        run's own music, held behind the Editor, is left to it), then the
+        editor is built via set_menu_view("music")."""
         ws = self.ws
         ws.wm.activate("menu")   # Stage 6e: spawn/return the Editor on the back-stack
-        ws.music_ui._stop_music_preview()
+        if ws.music_ui.music_preview is not None:
+            ws.music_ui._stop_music_preview()
         ws.text.set_menu_view("music")
 
     # -- Editor Junior (runtime/editors/junior.py) ---------------------------------------
@@ -742,7 +744,7 @@ class EditorApp:
             return                   # the theme mode runs nothing
         ws = self.ws
         ws.mark_dirty()             # back to the desktop repaints (#44)
-        if self.tab == "music":
+        if self.tab == "music" and ws.music_ui.music_preview is not None:
             ws.music_ui._stop_music_preview()   # don't let a preview leak into the cart resume
         # (#111) PLAY is a hard-commit trigger too -- autosave is the only model now
         # (no SAVE tap exists to rely on), so persist whatever the active tab holds

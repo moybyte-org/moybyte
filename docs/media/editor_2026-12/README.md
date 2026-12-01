@@ -210,6 +210,9 @@ notes are below, and every note is edited where it plays.
   - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab": W and S
     step the lanes, and Q and E step the Editor's tabs as they do on every
     other tab (`music_handheld-song` is on lane 2).
+  - The game the Editor starts behind it is not heard while the Editor
+    holds the screen, so opening the Editor plays nothing until Play or
+    Hear (`InputPolicy.heard`).
   - A sound alone puts the sounds in a row of chips in place of the lane.
   - On a loop, the step's row becomes the loop's row ("Loops from step 5",
     with the value row's chevron). Its strip reads "← → Start, ↵ Loop off,
