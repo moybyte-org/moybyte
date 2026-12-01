@@ -347,10 +347,14 @@ class Scenes:
         return list(self._parse(n))
 
     def load_scene(self, name):
-        """Set the active scene and return its actors. An unknown name leaves the
-        active scene unchanged and returns [] (the graceful missing-scene path)."""
+        """Set the active scene and return its actors; the live actor world
+        starts afresh from it (the same scene again brings back what a run
+        removed). An unknown name leaves the active scene and the world
+        unchanged and returns [] (the graceful missing-scene path)."""
         if name in self._raw:
             self.active = name
+            if self._world is not None:
+                self._world.reset()
             return list(self._parse(name))
         return []
 
@@ -414,6 +418,11 @@ class SceneWorld:
                                   dict(a.flags) if a.flags else None))
             self._actors = live
         return self._actors
+
+    def reset(self):
+        """Drop the live actors: the next access projects the active scene
+        again (`Scenes.load_scene`)."""
+        self._actors = None
 
     def actors(self, tag=None):
         """A SNAPSHOT list of the live actors (all of them, or only those of `tag`).

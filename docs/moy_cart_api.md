@@ -391,7 +391,7 @@ A compiled cart reads them through `moybyte.scenes`
 |---|---|
 | `scene()` | the ACTIVE scene's actors — a list of read-only rows with `.tag` (the kind your code branches on), `.tile` (sheet index), `.x`/`.y` (world-space), `.flip`, `.flags` (a dict of extras). Missing/empty scene → `[]` (Lua: an empty table) |
 | `scene(name)` | a named scene's actors, WITHOUT switching the active one |
-| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors. Resets to the default on the next run. Unknown name → `[]`, active unchanged |
+| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors; the actor world starts afresh from it, so loading the same scene again brings back what the run removed (a level's coins on a restart). Resets to the default on the next run. Unknown name → `[]`, the active scene and the world unchanged |
 
 ```python
 def _init():
@@ -426,7 +426,7 @@ variables (and `pmem` for what should survive), not written back into the scene.
 playable projection** is the *actor world* — the same actors, but you can move and
 remove them and the changes stick from frame to frame. It's built for you from the
 active scene the first time you touch it, and starts fresh from the scene on every
-run. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
+run and at every `load_scene`. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
 ~8 blocks) — a kid who graduates to code calls exactly what they used to click.
 
 | call | does |
