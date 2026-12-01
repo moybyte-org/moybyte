@@ -218,6 +218,7 @@ def _theme_reset():
     layout_base.place_class(layout_base.HANDHELD)
     layout_base.in_window(False)
     layout_base.in_pane(False)
+    layout_base.dock_keys(0)
     ui_draw.input_kind("keys")
     ui_draw.marks(True, True)
     # the frames' clock is the console's, set each loop pass: a test that
