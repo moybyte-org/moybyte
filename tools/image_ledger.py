@@ -4,12 +4,21 @@
     python3 tools/image_ledger.py              each board's latest record
     python3 tools/image_ledger.py --check      fail when the file differs from
                                                what its records give
+    python3 tools/image_ledger.py diff BOARD [OLD [NEW]]
+                                               what moved between two of a
+                                               board's records (a commit or a
+                                               date each), by part, by C
+                                               module and by frozen module
     python3 tools/image_ledger.py record BOARD_DIR BUILD_DIR APP_BIN
                                                what every board's build runs
-                                               after its size guard
+                                               before its size guard; it
+                                               prints the diff against the
+                                               board's last build of another
+                                               commit
 
-THE RECORDS. Each board build (tools/esp32_build_lib.sh, after the size guard)
-reads its link map and its ELF and appends one record to
+THE RECORDS. Each board build (tools/esp32_build_lib.sh, before the size
+guard, so a refused image is recorded too) reads its link map, its ELF and
+mpy-tool's frozen_content.c, and appends one record to
 `~/.cache/moybyte-image/<board>.jsonl` (MOYBYTE_IMAGE_DIR moves the directory):
 the app image's bytes, the slot it must fit (the board's own partition CSV),
 the headroom floor (board.toml `[image] headroom_floor_kib`), the flash map,
@@ -27,6 +36,16 @@ library and the rest of ESP-IDF. The linker merges every object's C string
 literals into one section and names the first object as its owner, so they are
 a part of their own. What the image file holds beyond its sections (segment
 headers, alignment, the checksum and hash) is `image format`.
+
+THE FROZEN CONSOLE BY MODULE. mpy-tool names every symbol it writes after its
+module (`fun_data_<module>_<scope>`, `const_obj_<module>_<n>`), so the map
+gives each frozen module its bytecode, tables and constant objects. A string
+or bytes constant's payload is an anonymous C literal: the compiler merges one
+without a NUL into the C string literals and puts one with a NUL (a font, a
+picture, a deflated seed cart) in the object's bare `.rodata`, so payloads are
+counted from frozen_content.c instead. The qstr pool and the module table are
+shared. A module's row is therefore not a part's share: it is what that
+module costs the image, wherever the linker placed it.
 
 THE SELECTION. Per board, the latest record (or the latest at or before
 `--until`). The file's second line names each board's record by its date, so
@@ -85,6 +104,8 @@ OVERHEAD = "image format"
 OTHER = "other"
 PART_ORDER = [p for p, _ in PARTS] + [STRINGS, FILL, OTHER, OVERHEAD]
 TOP_NATIVE = 12
+TOP_FROZEN = 16
+MOVERS = 12
 
 
 def _obj(path):
@@ -205,14 +226,58 @@ def _spans(entries):
         yield sec, obj, size if nxt is None else min(size, nxt - addr)
 
 
-def breakdown(map_path, elf_path, image_bytes):
-    """{"parts": {part: bytes}, "native": {module: bytes}, "loaded": bytes}."""
+# -- the frozen console by module ------------------------------------------------
+
+FROZEN_SHARED = "(the qstr pool, the module table)"
+_FROZEN_MOD = re.compile(r"// frozen module (\S+)")
+_FROZEN_STR = re.compile(r"static const mp_obj_str_t const_obj_(\w+) = "
+                         r"\{\{&mp_type_(?:str|bytes)\}, \d+, (\d+),")
+_FROZEN_KIND = re.compile(r"^\.s?(?:rodata|data|text)\.(?:fun_data|proto_fun|const_obj"
+                          r"|const_table_data|const_qstr_table_data|children"
+                          r"|frozen_module)_(\w+)$")
+
+
+def frozen_source(c_path):
+    """([module], {module: bytes}) of mpy-tool's frozen_content.c: the frozen
+    modules, longest name first, and each one's string and bytes constants'
+    payloads (their length and the NUL). The compiler places a payload with no
+    NUL among the C string literals and one with a NUL in the object's bare
+    `.rodata`, where the map cannot name its owner, so they are counted here."""
+    mods, payload, cur = [], {}, None
+    with open(c_path, errors="replace") as f:
+        for line in f:
+            if line.startswith("// frozen module "):
+                cur = _FROZEN_MOD.match(line).group(1)
+                mods.append(cur)
+            elif cur and line.startswith("static const mp_obj_str_t const_obj_"):
+                m = _FROZEN_STR.match(line)
+                if m:
+                    payload[cur] = payload.get(cur, 0) + int(m.group(2)) + 1
+    return sorted(mods, key=len, reverse=True), payload
+
+
+def frozen_module(section, mods):
+    """The frozen module a frozen_content.c input section belongs to, by its
+    symbol (`fun_data_<module>_<scope>`, `const_obj_<module>_<n>`), else None."""
+    m = _FROZEN_KIND.match(section)
+    if not m:
+        return None
+    sym = m.group(1)
+    return next((mod for mod in mods if sym == mod or sym.startswith(mod + "_")), None)
+
+
+def breakdown(map_path, elf_path, image_bytes, frozen_c=None):
+    """{"parts": {part: bytes}, "native": {module: bytes}, "loaded": bytes},
+    and with mpy-tool's `frozen_c`, "frozen": {module: bytes}: each frozen
+    module's bytecode, tables and constants (`frozen_source`), and the rows
+    the modules share under FROZEN_SHARED."""
     keep = loaded_sections(elf_path)
     by_out = {}
     for out, sec, addr, size, obj in map_inputs(map_path, keep):
         by_out.setdefault(out, []).append((addr, size, sec, obj))
     parts = dict.fromkeys(PART_ORDER, 0)
     native = {}
+    mods, frozen = ([], {}) if frozen_c is None else frozen_source(frozen_c)
     for entries in by_out.values():
         for sec, obj, size in _spans(entries):
             if sec == "*fill*" or obj is None:
@@ -225,13 +290,20 @@ def breakdown(map_path, elf_path, image_bytes):
                 if part == "our C":
                     mod = native_module(obj) or "?"
                     native[mod] = native.get(mod, 0) + size
+                elif frozen_c is not None and part == PARTS[0][0] and \
+                        sec not in (".rodata", ".srodata"):
+                    mod = frozen_module(sec, mods) or FROZEN_SHARED
+                    frozen[mod] = frozen.get(mod, 0) + size
     loaded = sum(keep.values())
     # What no map line attributes (a section the linker makes) is fill too.
     parts[FILL] += loaded - sum(parts.values())
     parts[OVERHEAD] = image_bytes - loaded
-    return {"parts": {k: v for k, v in parts.items() if v},
-            "native": dict(sorted(native.items(), key=lambda kv: -kv[1])),
-            "loaded": loaded}
+    out = {"parts": {k: v for k, v in parts.items() if v},
+           "native": dict(sorted(native.items(), key=lambda kv: -kv[1])),
+           "loaded": loaded}
+    if frozen_c is not None:
+        out["frozen"] = dict(sorted(frozen.items(), key=lambda kv: (-kv[1], kv[0])))
+    return out
 
 
 # -- the board's flash -------------------------------------------------------------
@@ -305,8 +377,10 @@ def make_record(board_dir, build_dir, app_bin, date=None, commit=None):
     ota, floor = board_config.headroom_floor(board_dir)
     rows = partitions(board_dir)
     image = os.path.getsize(app_bin)
+    frozen_c = os.path.join(build_dir, "frozen_content.c")
     got = breakdown(os.path.join(build_dir, "micropython.map"),
-                    os.path.join(build_dir, "micropython.elf"), image)
+                    os.path.join(build_dir, "micropython.elf"), image,
+                    frozen_c if os.path.exists(frozen_c) else None)
     return {
         "format": FORMAT,
         "board": ota,
@@ -455,6 +529,16 @@ def board_section(b, r):
             rows.append(["%d more" % (len(native) - TOP_NATIVE), _b(rest)])
         out += ["", "Our C by module (`native/`):", "",
                 _table(["module", "bytes"], rows, right=(1,))]
+    frozen = sorted(r.get("frozen", {}).items(), key=lambda kv: (-kv[1], kv[0]))
+    if frozen:
+        top = frozen[:TOP_FROZEN]
+        rest = sum(v for _n, v in frozen[TOP_FROZEN:])
+        rows = [["`%s`" % n if n != FROZEN_SHARED else n, _b(v)] for n, v in top]
+        if rest:
+            rows.append(["%d more" % (len(frozen) - TOP_FROZEN), _b(rest)])
+        out += ["", "The frozen Python console by module (its bytecode, tables and "
+                "constants, the strings among them):", "",
+                _table(["module", "bytes"], rows, right=(1,))]
     flash = [[n, "%s/%s" % (t, s), "0x%X" % off, "0x%X" % size, _b(size)]
              for n, t, s, off, size in r["partitions"]]
     out += ["", "The flash (the board's partition CSV):", "",
@@ -534,6 +618,75 @@ def check(path, directory):
     return 1
 
 
+def _moves(a, b):
+    """[(name, before, after)] of the keys whose bytes changed, largest change
+    first."""
+    keys = set(a) | set(b)
+    return sorted(((k, a.get(k, 0), b.get(k, 0)) for k in keys
+                   if a.get(k, 0) != b.get(k, 0)),
+                  key=lambda m: (-abs(m[2] - m[1]), m[0]))
+
+
+def diff_lines(a, b, movers=MOVERS):
+    """What moved between two records of one board: the image, each part, and
+    the largest movers among our C modules and the frozen modules."""
+    out = ["%s: %s B (%s) -> %s B (%s): %+d B, headroom %s B" % (
+        b["board"], _b(a["image"]), a["commit"], _b(b["image"]), b["commit"],
+        b["image"] - a["image"], _b(headroom(b)))]
+    for title, key in (("part", "parts"), ("our C", "native"),
+                       ("frozen", "frozen")):
+        if key == "frozen" and not (a.get(key) and b.get(key)):
+            continue
+        moved = _moves(a.get(key, {}), b.get(key, {}))
+        for name, x, y in moved[:movers]:
+            out.append("  %-7s %-36s %+9d  (%s -> %s)" % (title, name, y - x, _b(x), _b(y)))
+        if len(moved) > movers:
+            out.append("  %-7s %d more, %+d B" % (title, len(moved) - movers, sum(
+                y - x for _n, x, y in moved[movers:])))
+    return out
+
+
+def previous(recs, rec):
+    """The latest record before `rec` built from another commit, else None."""
+    head = rec["commit"].rstrip("+")
+    for r in reversed(recs):
+        if r["date"] < rec["date"] and r["commit"].rstrip("+") != head:
+            return r
+    return None
+
+
+def _pick(recs, ref):
+    """The latest record whose commit starts with `ref` or whose date does."""
+    hits = [r for r in recs if r["commit"].startswith(ref) or r["date"].startswith(ref)]
+    if not hits:
+        raise SystemExit("image_ledger: no record of %s matches %r" % (
+            recs[0]["board"] if recs else "that board", ref))
+    return hits[-1]
+
+
+def diff_main(argv):
+    ap = argparse.ArgumentParser(prog="image_ledger.py diff", description=(
+        "what moved between two records of a board: by default its latest and "
+        "the latest before it from another commit"))
+    ap.add_argument("board")
+    ap.add_argument("old", nargs="?", help="a commit (prefix) or an ISO date (prefix)")
+    ap.add_argument("new", nargs="?", help="likewise; default the latest record")
+    ap.add_argument("--all", action="store_true", help="every mover, not the top %d" % MOVERS)
+    ap.add_argument("--dir", help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    recs = records(a.board, a.dir or history_dir())
+    if not recs:
+        print("image_ledger: no image records for %s" % a.board)
+        return 2
+    new = _pick(recs, a.new) if a.new else recs[-1]
+    old = _pick(recs, a.old) if a.old else previous(recs, new)
+    if old is None:
+        print("image_ledger: %s has no earlier record from another commit" % a.board)
+        return 2
+    print("\n".join(diff_lines(old, new, 10 ** 6 if a.all else MOVERS)))
+    return 0
+
+
 def record_main(argv):
     ap = argparse.ArgumentParser(prog="image_ledger.py record")
     ap.add_argument("board_dir")
@@ -543,6 +696,7 @@ def record_main(argv):
     ap.add_argument("--dir", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     rec = make_record(a.board_dir, a.build_dir, a.app_bin)
+    before = previous(records(rec["board"], a.dir or history_dir()), rec)
     append(rec, a.dir)
     p = rec["parts"]
     print("Image ledger: %s %s B -- frozen Python %s, our C %s; the browser "
@@ -550,6 +704,10 @@ def record_main(argv):
           % (rec["board"], _b(rec["image"]),
              _b(p.get("frozen Python console", 0)), _b(p.get("our C", 0)),
              _b(rec["addon"]) if rec["addon"] else "none"))
+    if before is not None:
+        print("Since the last build of another commit (`python3 tools/image_ledger.py "
+              "diff %s` again):" % rec["board"])
+        print("\n".join(diff_lines(before, rec, 6)))
     return 0
 
 
@@ -557,6 +715,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["record"]:
         return record_main(argv[1:])
+    if argv[:1] == ["diff"]:
+        return diff_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--boards", help="comma-separated board ids (default: every "
                     "board with records)")
