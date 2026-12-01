@@ -978,6 +978,16 @@ def test_the_map_and_scene_panes_open_at_2x_and_their_header_tools_act(desk):
     assert ws.map_ui.map_tool == "flood" and d._tool_on("map:flood")
     d._head_tool("map:erase")
     assert ws.map_ui.map_erase and not d._tool_on("map:flood")
+    me = ws.map_ui.mapedit
+    tm = me.tilemap
+    for x, y, t in ((0, 0, 1), (1, 0, 2), (0, 1, 3), (1, 1, 4)):
+        tm.mset(x, y, t)
+    me.set_selection(0, 0, 1, 1)
+    d._head_tool("map:fliph")                     # the selection's flip and rotate
+    assert [tm.mget(0, 0), tm.mget(1, 0), tm.mget(0, 1), tm.mget(1, 1)] == [2, 1, 4, 3]
+    d._head_tool("map:rot")
+    assert [tm.mget(0, 0), tm.mget(1, 0), tm.mget(0, 1), tm.mget(1, 1)] == [4, 2, 3, 1]
+    assert ws.map_ui.map_erase and not d._tool_on("map:rot")
     _tap(drv, ord("4"), 1)
     assert ws.scene_ui.scene_zoom == 1
     se = ws.scene_ui.sceneedit
