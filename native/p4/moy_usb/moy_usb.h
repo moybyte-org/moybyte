@@ -39,11 +39,12 @@
 // transactions, so a full-speed keyboard behind a high-speed hub would never
 // be reached. ESP-IDF's external hub driver takes a hub itself (no client
 // sees it), and its devices come to this driver as any device does. On the
-// Guition P4 (2026-11-30) a powered USB 3.0 hub, the LC-Power LC-HUB-U3-4-C,
-// enumerated at full speed and every one of its four ports failed the first
-// descriptor read, each reported low speed, a full-speed keyboard's too: what
-// works there is one device on the port, a composite receiver's interfaces
-// all read.
+// Guition P4 a powered USB 3.0 hub, the LC-Power LC-HUB-U3-4-C, enumerates
+// at full speed, but every one of its four ports, the two with nothing in
+// them too, reports a low-speed device connected (wPortStatus 0x0301), and
+// no reset ever enables one (2026-12-01, the hub driver's DEBUG trace): the
+// hub reports no real port at a full-speed upstream. What works there is
+// one device on the port, a composite receiver's interfaces all read.
 //
 // The machine and the host's stand-in are this file's moy_usb.c; the board's
 // class drivers over ESP-IDF's USB Host Library are moy_usb_host.c, started at

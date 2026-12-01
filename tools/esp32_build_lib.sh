@@ -852,6 +852,14 @@ moybyte_stage_native() {
   local dest
   dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
   local staged="${SCRIPT_DIR}/${dest}"
+  # The USB host's bench switch (native/p4/moy_usb/micropython.cmake), read
+  # when CMake configures: its include moves only when MOYBYTE_USB_DEBUG does.
+  if [ -d "${staged}/moy_usb" ]; then
+    local usb_dbg="set(MOY_USB_DEBUG \"${MOYBYTE_USB_DEBUG:-}\")"
+    if [ "$(cat "${staged}/moy_usb/moy_usb_debug.gen.cmake" 2>/dev/null)" != "${usb_dbg}" ]; then
+      printf '%s\n' "${usb_dbg}" > "${staged}/moy_usb/moy_usb_debug.gen.cmake"
+    fi
+  fi
   if [ -d "${staged}/moy_web" ]; then
     local args=(--out "${staged}/moy_web/moy_web_blob.gen.c")
     if [ -n "${CI:-}" ] || [ "${MOYBYTE_REQUIRE_WEB_BUNDLE:-0}" = "1" ]; then
