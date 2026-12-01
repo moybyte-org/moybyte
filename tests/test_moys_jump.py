@@ -10,6 +10,7 @@ Moy at Ground and at solid things and carries it on one, the doors. It runs
 through the real console: each level as shipped, and as fixed."""
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -83,7 +84,7 @@ def test_moy_walks_and_falls_and_has_no_jump():
     prog = _program()
     moy = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
     assert moy[0]["p"]["cond"]["t"] == "op_or"
-    assert moy[0]["c"] == [{"t": "call", "p": {"name": "walk", "args": [2]}}]
+    assert moy[0]["c"] == [{"t": "call", "p": {"name": "walk", "args": [2, "left or right"]}}]
     assert moy[1] == {"t": "always", "p": {}, "c": [
         {"t": "call", "p": {"name": "fall", "args": [5]}}]}
     assert moy[2] == {"t": "call", "p": {"name": "body", "args": []}}
@@ -222,7 +223,8 @@ def moy_rule(when, act):
     return fn
 
 
-A_JUMP = moy_rule({"t": "btnp", "p": {"dir": "a"}}, {"t": "call", "p": {"name": "jump", "args": [3]}})
+A_JUMP = moy_rule({"t": "btnp", "p": {"dir": "a"}},
+                  {"t": "call", "p": {"name": "jump", "args": [3, "a"]}})
 
 
 def go(ws, level):
@@ -480,3 +482,161 @@ def test_the_last_level_is_the_last_scene_not_a_number():
     assert 'len(scene((str("level") + str((level + 2))))) > 0' in src
     assert 'level = cfg("level", 0)' in src
     assert 'load_scene((str("level") + str((level + 1))))' in src
+
+
+# -- every way: walk and jump go where their rule's key points ------------------
+
+def held(d):
+    return {"t": "btn", "p": {"dir": d}}
+
+
+def press(d):
+    return {"t": "btnp", "p": {"dir": d}}
+
+
+def call(name, n, way):
+    return {"t": "call", "p": {"name": name, "args": [n, way]}}
+
+
+def moy_rules(*pairs, fall=5):
+    """Moy's rules made the (trigger, action) `pairs`, then "always ->
+    fall `fall`" and its body."""
+    def fn(prog):
+        upd = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
+        upd[:] = [{"t": "if", "p": {"cond": w}, "c": [a]} for w, a in pairs] + [
+            {"t": "always", "p": {}, "c": [{"t": "call", "p": {"name": "fall", "args": [fall]}}]},
+            {"t": "call", "p": {"name": "body", "args": []}}]
+    return fn
+
+
+FOUR_WAYS = [(held(d), call("walk", 2, d)) for d in ("left", "right", "up", "down")]
+
+
+def xy(ws):
+    return ws.ns["px"], ws.ns["py"]
+
+
+def test_with_fall_zero_moy_walks_up_and_down_and_stops_on_release(game):
+    """Top-down: no pull, so a walk up or down is steady while held and
+    Moy stands still the frame it is let go; Ground and the level's top
+    stop it."""
+    rules(game, moy_rules(*FOUR_WAYS, fall=0))
+    x, y = START
+    step(game, 10, ("up",))
+    assert xy(game) == (x, y - 10) and moy(game).tile in (2, 3)     # walking, not leaping
+    step(game, 5)
+    assert xy(game) == (x, y - 10) and game.ns["vy"] == 0 and moy(game).tile == 1
+    step(game, 4, ("right",))
+    assert xy(game) == (x + 4, y - 10)                              # no pull: no fall
+    step(game, 30, ("down",))
+    assert xy(game) == (x + 4, y)                                   # the ground stops it
+    assert until(game, lambda w: w.ns["py"] == oy(0), ("up",), n=200)
+    step(game, 5, ("up",))
+    assert game.ns["py"] == oy(0)                                   # and the level's top
+
+
+def test_with_fall_zero_a_wall_stops_the_walk(game):
+    go(game, 2)
+    rules(game, moy_rules(*FOUR_WAYS, fall=0))
+    step(game, 200, ("right",))
+    x, y = xy(game)
+    step(game, 20, ("right",))
+    assert xy(game) == (x, y) == (x, START[1]) and game.ns["level"] == 2
+    assert game.ns["_solid"](x + 8, y + 1) or game.ns["_solid"](x + 8, y + 7)
+
+
+def test_a_sideways_jump_is_a_push_of_its_number_in_cells(game):
+    """"-> held -> jump 3" pushes Moy right three cells along the ground,
+    gravity on; held on, the next push waits for this one to end (the
+    jump's buffer, as a press in the air waits for the landing)."""
+    rules(game, moy_rules((held("right"), call("jump", 3, "right"))))
+    x, y = START
+    step(game, 1, ("right",))
+    assert game.ns["push"] == 12 and 1 in game.sounds
+    step(game, 30)
+    assert xy(game) == (x + 24, y) and game.ns["push"] == 0
+    step(game, 6, ("right",))
+    assert game.ns["push"] == 12 - 5                                # one push, not six
+    step(game, 60)
+    assert xy(game) == (x + 72, y)                                  # and the one it buffered
+
+
+def test_with_fall_zero_a_is_a_dash_the_way_moy_faces(game):
+    rules(game, moy_rules(*FOUR_WAYS, (press("a"), call("jump", 3, "a")), fall=0))
+    x, y = START
+    step(game, 2, ("up",))
+    step(game, 1, ("a",))
+    step(game, 20)
+    assert xy(game) == (x, y - 2 - 24)                              # facing up: up
+    step(game, 1, ("right",))
+    step(game, 1, ("a",))
+    step(game, 20)
+    assert xy(game) == (x + 1 + 24, y - 26)
+    step(game, 1, ("a",))                                           # standing on nothing
+    step(game, 20)
+    assert xy(game) == (x + 49, y - 26)
+
+
+def test_with_a_pull_up_is_the_leap_and_none_comes_at_the_top(game):
+    """"^ held -> jump 3" is A's leap; pressed again in the air nothing
+    happens until Moy lands."""
+    rules(game, moy_rules((press("up"), call("jump", 3, "up")), (press("a"), call("jump", 3, "a"))))
+    step(game, 1, ("up",))
+    top = START[1]
+    for _ in range(25):
+        step(game)
+        top = min(top, game.ns["py"])
+    assert 24 <= START[1] - top <= 30 and game.ns["air"] > 8
+    step(game, 1, ("a",))                                           # at the top: no second jump
+    assert game.ns["vy"] >= 0 and game.ns["push"] == 0
+
+
+# -- the starter's own rules play as they always have ---------------------------
+
+PLAYED = ROOT / "tests" / "fixtures" / "moys_jump_played.json"
+
+
+def _played(ws):
+    """Moy frame by frame (level, x, y, vy, air, costume, facing) over one
+    scripted input: Level 1 as shipped, then "A -> jump 3" through Levels 2
+    and 3 (a buffered press in the air, a late one off a ledge, a fall into
+    the gap), jump 5 with fall 3, and the moving cloud ridden on Level 7."""
+    out = []
+
+    def run(*segs):
+        for keys, n in segs:
+            for _ in range(n):
+                step(ws, 1, keys)
+                m = moy(ws)
+                out.append([ws.ns["level"], ws.ns["px"], ws.ns["py"], ws.ns["vy"],
+                            ws.ns["air"], m.tile, m.flags.get("dir")])
+
+    R, L, A = ("right",), ("left",), ("a",)
+    run((R, 30), (L, 12), (("left", "right"), 6), ((), 4), (A, 2), (("up",), 3), (R, 140))
+    rules(ws, A_JUMP)
+    go(ws, 1)
+    run((R, 20), (R + A, 1), (R, 30), ((), 20), (A, 1), ((), 6), (A, 1), ((), 40),
+        (L, 10), (L + A, 1), (L, 25), (R, 44), (R + A, 1), (R, 60), (R, 120))
+    go(ws, 2)
+    run((R, 60), (R + A, 1), (R, 80))
+    rules(ws, lambda p: _hat(_object(p, "moy")["scripts"], "on_update")["c"][1]["c"][0][
+        "p"]["args"].__setitem__(0, 5))
+    rules(ws, lambda p: _hat(_object(p, "moy")["scripts"], "on_update")["c"][2]["c"][0][
+        "p"].__setitem__("args", [3]))
+    run((R, 60), (R + A, 1), (R, 30), (A, 1), (R, 90))
+    go(ws, 6)
+    rules(ws, cloud_moves)
+    run((R, 36), ((), 120), (R, 8), ((), 150), (R + A, 1), (R, 200))
+    return out
+
+
+def test_the_starters_rules_play_frame_for_frame_as_pinned(game):
+    """"<- -> held -> walk 2", "A -> jump" and "always -> fall" move Moy
+    exactly as the pinned run (MOYBYTE_UPDATE_GOLDENS=1 writes it)."""
+    got = _played(game)
+    if os.environ.get("MOYBYTE_UPDATE_GOLDENS"):
+        PLAYED.write_text(json.dumps(got) + "\n")
+    want = json.loads(PLAYED.read_text())
+    first = next((i for i, (g, w) in enumerate(zip(got, want)) if g != w), None)
+    assert first is None, (first, got[first], want[first])
+    assert len(got) == len(want)

@@ -1667,7 +1667,10 @@ class Junior:
             self.musicview().sounds(cv, th, px, py, u, p["cur"])
             return
         trig = p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
-        keys = R.triggers(prog, pg, self.tags()) if trig else R.actions(prog, pg, self.hero())
+        if trig:
+            keys = R.triggers(prog, pg, self.tags())
+        else:
+            keys = R.actions(prog, pg, self.hero(), self.strips()[p["strip"]].when)
         if trig and p["kind"] == "tile":
             cur = self.strips()[p["strip"]].when
             if cur == "start" and "start" not in keys:

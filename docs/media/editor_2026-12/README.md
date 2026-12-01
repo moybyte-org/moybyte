@@ -436,7 +436,7 @@ goes back.
   2026-12-01; docs/junior_learning_2026-12.md §7).
   - **Grow** on the bar opens the cart in the full Editor, on Blocks with
     the rule last touched selected (the block of its tile last picked, as
-    `jump(3)` inside `if btnp("a"):`), or from Music on the Music tab with
+    `jump(3, "a")` inside `if btnp("a"):`), or from Music on the Music tab with
     the song selected. (`junior_peek`, drawn before, shows the Peek code
     view Grow replaced.)
   - In the full Editor, a band offers **Back to Junior** while Junior can
