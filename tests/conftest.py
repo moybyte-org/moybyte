@@ -180,20 +180,40 @@ def pytest_addoption(parser):
                           "run (shell pixel goldens; run with -p no:xdist)")
 
 
+def _audio_sessions():
+    """The sessions holding a row of the kernel's table now."""
+    au = sys.modules.get("runtime.audio_session")
+    return list(au._LIVE) if au is not None else []
+
+
+def _audio_reset(before=()):
+    """Every session opened since `before` was taken closed, and the console's
+    level full."""
+    au = sys.modules.get("runtime.audio_session")
+    if au is None:
+        return
+    for s in list(au._LIVE):
+        if s not in before:
+            s.close()
+    na = au._NA[0]
+    if na:
+        na.volume(7)
+
+
 @pytest.fixture(autouse=True)
-def _audio_console_level_back():
+def _audio_back():
     """The kernel's audio is one per process (native/moy_audio's session table,
     the console's level, the mix's rate), as it is one per board. A test that
     turns the console down would silence every later test on the worker, so
-    the level goes back to full after each."""
+    the level goes back to full after each. A session a test opened and
+    dropped unclosed (a Junior page's audition cut off with its console) keeps
+    its row of the table, which is SESSIONS long: the running set admits a run
+    only to a row the other owners leave (`procs._rows`), so a later test on
+    the worker was refused its fourth game. Each session a test opened is
+    closed after it; those a wider fixture opened before it stay."""
+    before = _audio_sessions()
     yield
-    try:
-        from runtime import audio_session
-    except ImportError:
-        return
-    na = audio_session._NA[0]
-    if na:
-        na.volume(7)
+    _audio_reset(before)
 
 
 def _theme_reset():
