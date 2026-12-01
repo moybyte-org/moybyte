@@ -12,8 +12,9 @@ WHEN IT SHOWS. A console offers it (`available`) where it can take a finger
 or a pad -- its declared inputs (`Workstation.use_inputs`) name a `touch`
 or `pad` source -- and has no keyboard of its own: a board that declares a
 `tdeck` input (the T-Deck's keyboard is in hand, its trackball is no pad)
-and a page with a soft keyboard of its own (the browser's, which opens the
-OS keyboard) never show it. It shows while the surface holding the keys
+and a page with a soft keyboard of its own (the browser's: the page opens
+the OS keyboard as text mode comes on, page_core.html's THE PHONE'S
+KEYBOARD) never show it. It shows while the surface holding the keys
 types (`InputPolicy.typing`: a field's open edit, a prompt, a cart in text
 mode) and the input in use is touch or a pad, until a physical keyboard is
 used in the session (a USB or Bluetooth one: `keys_used`), its Hide key or

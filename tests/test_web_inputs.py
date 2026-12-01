@@ -203,3 +203,32 @@ def test_the_pages_paste_types_into_the_terminal_and_a_copy_goes_back(web_boot, 
         assert web_boot._clip_out() == "copied" and web_boot._clip_out() is None
     finally:
         app.close_session()
+
+
+def test_a_frame_says_where_text_mode_turned(web_boot, tmp_path, monkeypatch):
+    """The page opens the phone's keyboard as the console's text mode comes on
+    and closes it as it ends (page_core.html, THE PHONE'S KEYBOARD): the frame
+    where it turned names it (`text`), painted or not, and the frames between
+    say nothing of it."""
+    ws = build_ws(Path(tmp_path))
+    drv = make_drv(ws)
+    monkeypatch.setitem(web_boot._S, "ws", ws)
+    monkeypatch.setitem(web_boot._S, "driver", drv)
+    monkeypatch.setattr(web_boot, "_TEXT", [0])
+
+    def text():
+        s = web_boot.step_frame_json(1 / 30)
+        return json.loads(s).get("text") if s else None
+
+    for _ in range(3):
+        assert text() is None, "the home types nothing"
+    app = ws.app("terminal")
+    ws.spine.open_app(app)
+    try:
+        got = [text() for _ in range(4)]
+        assert got[0] == 1 and got[1:] == [None] * 3, got
+        ws.home.go_home()
+        got = [text() for _ in range(4)]
+        assert got[0] == 0 and got[1:] == [None] * 3, got
+    finally:
+        app.close_session()

@@ -431,10 +431,6 @@ console at its full width. */
 if(window.parent!==window&&used!==fitSent){fitSent=used;
 try{window.parent.postMessage({moyChrome:used+1},"*");}catch(e){}}
 var rw=rm[0],rh=rm[1];
-// While the soft keyboard is up (#42) the viewport HEIGHT collapses (and the
-// gamepad block still counts against it), which used to shrink the canvas to a
-// stamp -- so size by width alone then; a phone is width-limited anyway.
-var ae=document.activeElement;if(ae&&ae.id==="kbin")rh=1e9;
 var s=GLASS.live&&GLASS.n?GLASS.n/(window.devicePixelRatio||1):Math.min(rw/W,rh/H);
 cv.style.width=Math.round(W*s)+"px";cv.style.height=Math.round(H*s)+"px";
 // Below one device pixel a canvas pixel, nearest-neighbour sampling DROPS
@@ -449,7 +445,7 @@ if(window.ResizeObserver){var fitRO=new ResizeObserver(fit);
 for(var fk=document.body.firstElementChild;fk;fk=fk.nextElementSibling)
 if(fk!==cv&&fk.tagName!=="SCRIPT"&&fk.tagName!=="INPUT")fitRO.observe(fk);}
 // The visual viewport is what actually changes when the soft keyboard opens/
-// closes -- listen permanently (kbScroll's focus-scoped listener is separate).
+// closes -- listen permanently (kbVv's focus-scoped listener is separate).
 if(window.visualViewport)window.visualViewport.addEventListener("resize",fit);
 function alloc(){/* Re-allocate ONLY on a real size change. */
 var fresh=cv.width!==W||cv.height!==H||!rgba32;
@@ -514,7 +510,8 @@ var drag=false,mid=false;
 // the primary is the finger, with the modifiers held as it went down
 // (Shift+click). A second finger is no second press.
 var rgt=false;
-cv.addEventListener("pointerdown",function(e){cv.focus();var p=xy(e.clientX,e.clientY);
+cv.addEventListener("pointerdown",function(e){if(e.pointerType==="mouse"||document.activeElement!==kbInp)cv.focus();
+var p=xy(e.clientX,e.clientY);
 if(e.button===1){mid=true;cv.setPointerCapture(e.pointerId);send({type:"mdown",x:p.x,y:p.y});e.preventDefault();return;}
 if(e.button===2){rgt=true;send({type:"rdown",x:p.x,y:p.y});e.preventDefault();return;}
 if(e.button>2||(!e.isPrimary&&e.pointerType==="touch")){e.preventDefault();return;}
@@ -740,7 +737,7 @@ function kcode(e){var k=e.key;if(k.length==1){var c=k.charCodeAt(0);return c>=32
 if(k in KC)return KC[k];var f=/^F([1-9]|1[0-2])$/.exec(k);return f?256+(+f[1]):null;}
 function kept(e,c){var l=e.key.toLowerCase();if(c==261||c==268)return true;
 return (e.ctrlKey||e.metaKey)&&(l=="r"||l=="l"||(e.shiftKey&&(l=="i"||l=="j")));}
-cv.addEventListener("keydown",function(e){
+function kDown(e){kbPhys=true;
 if(e.key=="Alt"){if(!e.repeat)altTap=!(e.ctrlKey||e.shiftKey||e.metaKey);
 send({type:"mods",mods:kmods(e)});e.preventDefault();return;}
 altTap=false;
@@ -758,7 +755,8 @@ if((c==118||c==86)&&(kmods(e)&1)&&!e.altKey){if(!e.repeat){pasteOwed=true;
 setTimeout(function(){if(pasteOwed){pasteOwed=false;send({type:"paste"});}},0);}return;}
 if(e.repeat)send({type:"kd",code:c,mods:kmods(e),rep:1});
 else{kHeld[e.code||e.key]=c;send({type:"kd",code:c,mods:kmods(e)});}
-e.preventDefault();});
+e.preventDefault();}
+cv.addEventListener("keydown",kDown);
 // THE CLIPBOARD. A paste over the canvas goes to the console whole (the
 // surface with the keys types it: the Terminal, a field, an editor), the
 // console's clipboard holding it; a copy in the console comes back as the
@@ -781,10 +779,11 @@ function kLost(){for(var p in kHeld)send({type:"ku",code:kHeld[p],mods:0});
 kHeld={};altTap=false;send({type:"mods",mods:0,lost:1});}
 window.addEventListener("blur",kLost);cv.addEventListener("blur",kLost);
 document.addEventListener("visibilitychange",function(){if(document.hidden)kLost();});
-// Soft keyboard (#42 Thread 2): #kb (in the bottom bar's middle cluster, beside the burger)
-// focuses the hidden #kbin so a touch device's on-screen keyboard opens; it never appears on
-// desktop (#ctl is media-query hidden there) and #kbin's events are entirely separate from
-// cv's keydown above, so a physical keyboard is never double-counted. Typed characters are read by DIFFING #kbin's value against a single-space
+// Soft keyboard (#42 Thread 2): the hidden #kbin, focused, is what opens a touch device's
+// on-screen keyboard; #kb (in the bottom bar's middle cluster, beside the burger) focuses or
+// blurs it by hand, and THE PHONE'S KEYBOARD below does it by itself. #ctl is media-query
+// hidden on desktop, and #kbin's events are entirely separate from cv's keydown above, so a
+// physical keyboard is never double-counted. Typed characters are read by DIFFING #kbin's value against a single-space
 // SENTINEL kept at all times -- soft keyboards routinely fire keydown with no usable key (IME
 // composition reports keyCode 229/"Unidentified"), so the value delta is the only reliable
 // signal; the sentinel exists so Backspace on an otherwise-empty field still fires an `input`
@@ -792,7 +791,6 @@ document.addEventListener("visibilitychange",function(){if(document.hidden)kLost
 var kbBtn=document.getElementById("kb"),kbInp=document.getElementById("kbin");
 function kbReset(){kbInp.value=" ";try{kbInp.setSelectionRange(1,1);}catch(e){}}
 kbReset();
-function kbScroll(){cv.scrollIntoView({block:"center",inline:"center"});}
 kbInp.addEventListener("input",function(){var v=kbInp.value;
   if(v.length<1){send({type:"key",code:8});kbReset();return;}      // sentinel gone -> Backspace
   var add=v.charAt(0)===" "?v.slice(1):v;                          // typed text lands after the sentinel
@@ -802,7 +800,19 @@ kbInp.addEventListener("input",function(){var v=kbInp.value;
   kbReset();});
 // A single-line <input> never inserts a newline, so Enter needs its own listener (still
 // reliable on soft keyboards -- unlike printable keys, the Enter key name is widely reported).
-kbInp.addEventListener("keydown",function(e){if(e.key==="Enter"){send({type:"key",code:13});e.preventDefault();}});
+// A key no soft keyboard types into a field -- Esc, Tab, an F key, a chord with Ctrl, Alt
+// or Cmd -- is a physical keyboard's (a tablet's): the canvas takes the keys from it on,
+// as a desk's (kDown), and the phone's keyboard opens no more by itself. The caret keys
+// some soft keyboards carry go to the console as the desk's do, held until they come up.
+var kbHeld={};
+kbInp.addEventListener("keydown",function(e){var k=e.key;
+  if(k==="Enter"){send({type:"key",code:13});e.preventDefault();return;}
+  if(k==="Escape"||k==="Tab"||/^F([1-9]|1[0-2])$/.test(k)||((e.ctrlKey||e.altKey||e.metaKey)&&!(k in MODK))){
+    kbClose();kDown(e);return;}
+  if(k in KC&&k!=="Backspace"){if(!e.repeat)kbHeld[k]=KC[k];
+    send(e.repeat?{type:"kd",code:KC[k],mods:kmods(e),rep:1}:{type:"kd",code:KC[k],mods:kmods(e)});e.preventDefault();}});
+kbInp.addEventListener("keyup",function(e){var c=kbHeld[e.key];
+  if(c!==undefined){delete kbHeld[e.key];send({type:"ku",code:c,mods:kmods(e)});}});
 // While typing, the joystick + A/B are dead weight that eat the (already
 // keyboard-shrunken) viewport -- hide them so the canvas keeps the room; blur
 // restores them. The middle cluster (#kb + burger) STAYS so the toggle and
@@ -818,18 +828,65 @@ function syncCtl(){var pad=(padWanted&&document.activeElement!==kbInp)?"":"none"
   jE.style.display=pad;abEl.style.display=pad;kbBtn.style.display=kbWanted?"":"none";}
 function applyInputHint(){padWanted=!INPUT||INPUT.indexOf("buttons")>=0;
   kbWanted=!INPUT||INPUT.indexOf("keyboard")>=0;syncCtl();}
+// THE CONSOLE STAYS IN VIEW above the keyboard. The keyboard shrinks the visual viewport,
+// which fit() sizes the canvas to (and the console's glass follows it, glassCheck), so the
+// whole console fits above it; the browser may still pan to the input, so while it is up
+// the page scrolls the canvas back inside the visual viewport whenever that moves.
+function kbKeep(){var vv=window.visualViewport;if(!vv||document.activeElement!==kbInp)return;
+  var r=cv.getBoundingClientRect(),top=r.top-vv.offsetTop,bot=r.bottom-vv.offsetTop;
+  if(top<0||r.height>vv.height)window.scrollBy(0,top);
+  else if(bot>vv.height)window.scrollBy(0,bot-vv.height);}
+function kbVv(){fit();kbKeep();}
 kbInp.addEventListener("focus",function(){kbBtn.classList.add("pr");
   syncCtl();fit();
-  if(window.visualViewport)window.visualViewport.addEventListener("resize",kbScroll);kbScroll();});
+  if(window.visualViewport){window.visualViewport.addEventListener("resize",kbVv);
+    window.visualViewport.addEventListener("scroll",kbKeep);}kbKeep();});
 kbInp.addEventListener("blur",function(){kbBtn.classList.remove("pr");
+  // A blur the page did not make (iOS's Done, the ⌨ toggle) while the console types, the
+  // page still in front, is the user's: the keyboard opens no more by itself until text
+  // mode ends.
+  if(!kbOurs&&TXT&&document.hasFocus())kbShut=true;
   syncCtl();fit();
   // The keyboard-close animation outlives the blur: re-fit after it settles,
   // even on browsers that fire no resize event at all for it.
   setTimeout(fit,300);setTimeout(fit,700);
-  if(window.visualViewport)window.visualViewport.removeEventListener("resize",kbScroll);});
+  if(window.visualViewport){window.visualViewport.removeEventListener("resize",kbVv);
+    window.visualViewport.removeEventListener("scroll",kbKeep);}});
 kbBtn.addEventListener("click",function(e){
-  if(document.activeElement===kbInp)kbInp.blur();else{kbReset();kbInp.focus();}
+  if(document.activeElement===kbInp)kbInp.blur();else{kbShut=false;kbOpen();}
   e.preventDefault();});
+// THE PHONE'S KEYBOARD opens and closes with the console's text mode (a frame's `text`,
+// web_boot._step, the worker's "text" message): a field taking focus, a prompt, a cart's
+// textmode(True). The board consoles dock their own keyboard for it (console_osk.py);
+// this page's console never shows that one (ws.soft_keyboard), so the page opens the
+// phone's. Only where a finger or a pen drives the page (kbTouch, the last pointer's):
+// a mouse's page is unchanged, and a physical keyboard used (kbPhys: a key the canvas
+// took, or one no soft keyboard types into #kbin) is never fought.
+// A browser opens its keyboard only from a focus() inside the user's gesture, and the
+// console answers in a worker, frames later. So:
+// - Text mode turning on after a tap (a page whose field opens with it, a field tapped, a
+//   typing game the tap launched) opens it from the message, outside the gesture: Chrome
+//   allows that while the tap's user activation lasts (navigator.userActivation, 5 s).
+//   iOS Safari opens its keyboard from nothing but a focus() inside the gesture's own
+//   handler, so there it does not open by itself; the next tap does (below).
+// - A TAP's touchend opens it when the console types already: iOS's next tap, a typing
+//   game started with no tap (an address that names it). The tap goes to the console
+//   too, as every tap does.
+// - Text mode ending closes it: a blur needs no gesture anywhere.
+// A keyboard the user closed while the console types (kbShut) stays closed until text
+// mode ends; the ⌨ button opens it again.
+var TXT=false,kbShut=false,kbOurs=false,kbTouch=0,kbPhys=false;
+function kbAuto(){return kbTouch>0&&!kbPhys&&!kbShut;}
+function kbOpen(){kbReset();kbInp.focus({preventScroll:true});}
+function kbClose(){kbOurs=true;kbInp.blur();kbOurs=false;cv.focus({preventScroll:true});}
+function kbText(on){if(on===TXT)return;TXT=on;window.__moyText=on;
+  if(!on){kbShut=false;if(document.activeElement===kbInp)kbClose();return;}
+  var u=navigator.userActivation;
+  if(kbAuto()&&!IOS&&document.activeElement!==kbInp&&(!u||u.isActive))kbOpen();}
+document.addEventListener("pointerdown",function(e){
+  kbTouch=e.pointerType==="touch"||e.pointerType==="pen"?Date.now():0;},true);
+cv.addEventListener("touchend",function(){
+  if(kbAuto()&&TXT&&document.activeElement!==kbInp)kbOpen();});
 var ok=false;
 function pv(){return[(pH.ArrowRight?1:0)-(pH.ArrowLeft?1:0),(pH.ArrowDown?1:0)-(pH.ArrowUp?1:0)];}
 // df(): present ONE frame. `f` is the small metadata object; `fb` is the

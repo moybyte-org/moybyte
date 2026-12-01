@@ -49,6 +49,7 @@ gotAssets=true;}
 else if(m.t==="clip"){clipOut(m.s);}
 else if(m.t==="ask"){asks(m.a);}
 else if(m.t==="cursor"){setCursor(m.c,m.i);}
+else if(m.t==="text"){kbText(m.on);}
 else if(m.t==="frame"){
 if(pendingFB&&WORKER)WORKER.postMessage({t:"fbret",b:pendingFB},[pendingFB]);
 pendingFrame=m.s;pendingFB=m.fb||null;}

@@ -460,7 +460,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         ws.perf_hud = False
     driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
     ws.use_inputs(WEB_TOUCH_INPUTS if coarse else WEB_INPUTS)
-    ws.soft_keyboard = True     # the page's ⌨ summons the browser's keyboard
+    ws.soft_keyboard = True     # the page opens the browser's keyboard for text mode
     ws.panel_light = False      # no light to set: Brightness is not offered
     # The page around the console: its asks and its word (page_link.py). A
     # page a console serves plays a cart on that console's glass too.
@@ -1138,8 +1138,10 @@ def _step(dt, played):
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
     whether it painted, the cart title and the input hint, and where a copy
-    changed the console's clipboard its text (`clip`), which a frame that
-    did not paint carries too (its `paint` 0). `played` is the
+    changed the console's clipboard its text (`clip`), and where text mode
+    turned its new state (`text`: the page opens and closes the phone's
+    keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
+    that did not paint carries too (its `paint` 0). `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
 
@@ -1185,7 +1187,11 @@ def _step(dt, played):
     turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
               or fill != _SHAPE[3])
     _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
-    if clip is None and asks is None and not moved and not painted and not turned:
+    text = 1 if ws.input.text_mode else 0
+    typed = text != _TEXT[0]
+    _TEXT[0] = text
+    if (clip is None and asks is None and not moved and not painted and not turned
+            and not typed):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
     out = {"paint": 1 if painted else 0, "cart": _cart_title(),
@@ -1196,6 +1202,8 @@ def _step(dt, played):
         out["ask"] = asks
     if zoom is not None:
         out["zoom"] = zoom
+    if typed:
+        out["text"] = text
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1252,6 +1260,10 @@ def _pointer_shape(ws):
 # and divides its viewport by. A frame where it moved is sent painted or not;
 # every frame names it, since the page keeps only the newest frame.
 _ZOOM = [None]
+
+# Whether the console was in text mode at the last frame (`text` in the JSON
+# of a frame where it turned).
+_TEXT = [0]
 
 
 def glass(w, h, zoom, zooms):
