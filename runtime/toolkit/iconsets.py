@@ -499,7 +499,8 @@ def use_parts(spec_):
 def junior(cv, name, x, y, ink):
     """Editor Junior's picture `name` in colour index `ink`, its JUNIOR_PX
     square at (x, y); False where it is no picture of JUNIOR or the image
-    carries none (the caller draws its own)."""
+    carries none (the caller draws its own). A font the loader refuses
+    (its slot freed under it: `ui_draw.font_reset`) is loaded again."""
     n = JUNIOR_AT.get(name)
     if n is None:
         return False
@@ -508,7 +509,14 @@ def junior(cv, name, x, y, ink):
         fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
     if not fid:
         return False
-    _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
+    try:
+        _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
+    except ValueError:
+        _FONTS.pop(_JUNIOR_FILE, None)
+        fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
+        if not fid:
+            return False
+        _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
     return True
 
 

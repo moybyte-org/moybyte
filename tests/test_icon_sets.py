@@ -86,6 +86,18 @@ def test_junior_draws_the_pictures_make_icons_builds():
     assert not missing, missing
 
 
+def test_a_font_reset_under_junior_loads_its_pictures_again(tmp_path):
+    """The Appearance's loader frees every slot when they fill
+    (`ui_draw.font_reset`), so a picture drawn after one loads its file
+    again rather than raising on the id it kept."""
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    name = iconsets.JUNIOR[0]
+    assert iconsets.junior(ws.sys_canvas, name, 10, 10, 1)
+    ui_draw.font_reset()
+    assert iconsets.junior(ws.sys_canvas, name, 10, 10, 1)
+
+
 @pytest.mark.parametrize("name", ["default", "coast", "luna"])
 @pytest.mark.parametrize("size", [16, 20, 24])
 def test_the_sprite_tools_icons_share_the_sets_grid(name, size):
