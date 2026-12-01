@@ -86,7 +86,9 @@ def _slot(name, kind, **extra):
 #   "shape":    one of SHAPE_*,
 #   "label":    a human template; "{slot}" placeholders name the param slots,
 #               so Part 2 can render the block inline (Scratch-style),
-#   "slots":    ordered list of slot descriptors (name + type + extras),
+#   "slots":    ordered list of slot descriptors (name + type + extras; a
+#               number slot's `pick` (lo, hi), ten values at most, is the
+#               range the editor's number picker offers before its keypad),
 #   "emit":     how this block becomes code (see _emit_* in the compiler):
 #                 statements/c-blocks have an "emit" key naming the emitter,
 #                 expression blocks have an "expr" key with a code template.
@@ -163,7 +165,7 @@ CATALOG = {
     "repeat": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "repeat {times}",
-        "slots": [_slot("times", SLOT_NUMBER, default=10)],
+        "slots": [_slot("times", SLOT_NUMBER, default=10, pick=(1, 10))],
         "emit": "repeat",
     },
     "forever": {
@@ -175,7 +177,7 @@ CATALOG = {
     "wait": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait {secs} seconds",
-        "slots": [_slot("secs", SLOT_NUMBER, default=1)],
+        "slots": [_slot("secs", SLOT_NUMBER, default=1, pick=(1, 10))],
         "emit": "_wait({secs})",
     },
     "repeat_until": {
@@ -324,7 +326,7 @@ CATALOG = {
         "category": CAT_INPUT, "shape": SHAPE_EXPR,
         "label": "map at x {x} y {y} has flag {f}?",
         "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR),
-                  _slot("f", SLOT_NUMBER, default=0)],
+                  _slot("f", SLOT_NUMBER, default=0, pick=(0, 7))],
         "expr": "fget(mget(int({x}) // 8, int({y}) // 8), {f})",
     },
 
@@ -670,7 +672,7 @@ CATALOG = {
     "sfx": {
         "category": CAT_SOUND, "shape": SHAPE_STATEMENT,
         "label": "play sound {n}",
-        "slots": [_slot("n", SLOT_NUMBER, default=0)],
+        "slots": [_slot("n", SLOT_NUMBER, default=0, pick=(0, 9))],
         "emit": "sfx({n})",
     },
     "beep": {
@@ -682,7 +684,7 @@ CATALOG = {
     "music": {
         "category": CAT_SOUND, "shape": SHAPE_STATEMENT,
         "label": "play music {n}",
-        "slots": [_slot("n", SLOT_NUMBER, default=0)],
+        "slots": [_slot("n", SLOT_NUMBER, default=0, pick=(0, 9))],
         "emit": "music({n})",
     },
 

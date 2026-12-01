@@ -9,8 +9,12 @@ category's bar, indented by depth, the cursor's slot underlined and its
 insert point as "add block"; a rule and the foot's tools (add, delete, up,
 down, more, marked while a block moves) and See code, the door to the Code
 tab. The insert menu, the block actions and the pickers are a popover's
-menu; a number, a text or a name is typed into a dialog's field, with Use a
-block where the slot takes one.
+menu; a number slot with a small range (its catalogue `pick`) opens the
+number picker, a popover hung under the edited row (over it where there is
+no room under): its pad, which the host draws (`draw_pad`), the number big,
+a cell a value, ten at most in two rows of five, and Type a number, the
+keypad; a number, a text or a name is typed into a dialog's field, with Use
+a block where the slot takes one.
 
 `BlockEditorUI` (block_editor_ui.py) is the host, which the handlers and the
 rows' draw reach through `uitree_app.env()`: it writes the core's state into
@@ -31,7 +35,11 @@ s = ui.state(
     items=ui.model(key="k", k="", label=""),
     asking=False, ask_title="", ask_rule=False, ask_cap="", ask_hint="", to_block=False,
     entry="",
+    picking=False, pick_at="", pick_w=0, pad_w=0, pad_h=0,
 )
+
+# The number picker's cells: two rows of five.
+PICK_CELLS = 10
 
 # The foot's tools: (action, its word, icon).
 TOOLS = (("add", "Add", "new"), ("delete", "Delete", "del"), ("up", "Up", "arrow_up"),
@@ -87,6 +95,36 @@ def asked():
     s.asking = False
 
 
+def picker(vals):
+    """The number picker up: (the edited row's rect, "X Y W H" where its
+    canvas drew it, the card's width, its pad's width and height in
+    pixels)."""
+    s.pick_at, s.pick_w, s.pad_w, s.pad_h = vals
+    s.picking = True
+    ui.focus("pick_pad")
+
+
+def unpicked():
+    """The number picker let go by its host."""
+    s.picking = False
+
+
+def _draw_pad(cv, x, y, w, h):
+    uitree_app.env().draw_pad(cv, x, y, w, h)
+
+
+def pad_keys(i):
+    return uitree_app.env().pad_keys(i)
+
+
+def pad_press(ev):
+    uitree_app.env().pad_pointer(ev.kind, ev.x, ev.y)
+
+
+def pick_back():
+    uitree_app.env().pick_close()
+
+
 def typed():
     got = uitree_app.env().typed(s.entry)
     if got != s.entry:
@@ -139,6 +177,10 @@ ui.hook("marked", marked, takes="arg")
 ui.hook("ask", ask, takes="arg")
 ui.hook("asked", asked)
 ui.hook("typed", typed)
+ui.hook("picker", picker, takes="arg")
+ui.hook("unpicked", unpicked)
+ui.hook("pad_press", pad_press, takes="pointer")
+ui.action("pick_back", "Back", pick_back)
 ui.hook("picked", picked, takes="row")
 ui.hook("opened", opened, takes="row")
 ui.hook("chose", chose)
@@ -179,6 +221,10 @@ def blocks_page():
             with ui.menu("{menu_title}"):
                 with ui.rows("items"):
                     ui.item("pick", label="{.label}")
+        with ui.popover("num_pop", anchor="lines", at="{pick_at}", w="{pick_w}", close="pick_back",
+                        shown="picking"):
+            ui.canvas("pick_pad", _draw_pad, w="{pad_w}", h="{pad_h}", keys=pad_keys,
+                      pointer="pad_press", mark=False, hint="Pick")
         with ui.dialog("{ask_title}", ["cancel", "ok"], kind="primary", look="keys", shown="asking"):
             ui.label("Use letters, numbers and underscores.", tone="dim", wrap="word", lines=2,
                      shown="ask_rule")

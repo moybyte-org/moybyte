@@ -22,8 +22,9 @@ Every set fills the slots of `pixel/slots.txt`.
 
   build    every set -> native/moy_ui/icons/<set>[.fill]-<size>.fnt and
            set.json (the files, the sets each tier takes, the slots, the
-           rasteriser's version), the pixel set from pixel_icons.py, and
-           every pointer family -> pointer/ptr-<family>-<size>.fnt.
+           rasteriser's version), the pixel set from pixel_icons.py, the
+           blocks' pictures -> blocks/blocks.pic, and every pointer
+           family -> pointer/ptr-<family>-<size>.fnt.
   check    rebuild in memory and compare with the committed files; refused
            under another resvg, since a different rasteriser moves pixels.
   report   the bytes each tier's icons cost.
@@ -39,6 +40,12 @@ pixel family) and 4 bpp for the smooth ones (`pointer_art.bpp`).
 A tier takes every family, at its POINTER_SIZES: a pointer drawn at a scale
 takes the size nearest it (runtime/toolkit/pointers.py).
 
+The BLOCKS' PICTURES are `blocks/block_picture_art.py`'s, a 16x16 one-ink
+picture a block of the catalogue, packed into `blocks/blocks.pic`: the
+line `MOYPIC 16`, the names in order, space-separated, on the next, then
+32 bytes a picture, two a row, the left pixel the high bit. Every tier
+takes it (runtime/editors/block_pictures.py draws it in a kind's ink).
+
 Run: python tools/make_icons.py [build | check | report]
 """
 
@@ -53,6 +60,7 @@ ROOT = os.path.dirname(HERE)
 ICONS = os.path.join(ROOT, "native", "moy_ui", "icons")
 THEMES = os.path.join(ROOT, "native", "moy_ui", "themes")
 PIXEL = os.path.join(ICONS, "pixel", "system_icons.moygfx")
+PICTURES = os.path.join(ICONS, "blocks", "blocks.pic")
 
 SIZES = {"handheld": (16,), "desktop": (16, 20, 24)}
 POINTER_SIZES = {"handheld": (16, 32), "desktop": (32, 48)}
@@ -243,6 +251,32 @@ def pixel_text():
     return pixel_icons.moygfx(slots())[0]
 
 
+def pictures_pack():
+    """The blocks' pictures, packed (the module docstring's BLOCKS'
+    PICTURES); refused where a catalogue block has none or a picture is
+    not 16 rows of 16 `#` and `.`."""
+    import importlib.util
+
+    def load(path):
+        spec = importlib.util.spec_from_file_location(os.path.basename(path)[:-3], path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    pics = load(os.path.join(ICONS, "blocks", "block_picture_art.py")).PICTURES
+    catalog = load(os.path.join(ROOT, "runtime", "editors", "blocks_catalog.py")).CATALOG
+    missing = [k for k in catalog if k not in pics]
+    if missing:
+        raise SystemExit("make_icons: no picture for block(s) %s" % ", ".join(missing))
+    out = bytearray(b"MOYPIC 16\n" + " ".join(pics).encode() + b"\n")
+    for name, rows in pics.items():
+        if len(rows) != 16 or any(len(r) != 16 or set(r) - set("#.") for r in rows):
+            raise SystemExit("make_icons: picture %s is not 16 rows of 16 '#' and '.'" % name)
+        for r in rows:
+            v = int(r.replace("#", "1").replace(".", "0"), 2)
+            out += bytes((v >> 8, v & 255))
+    return bytes(out)
+
+
 def build_all():
     files = {}
     table = {}
@@ -280,13 +314,14 @@ def build_all():
                          "layers": list(pt.LAYERS), "tiers": ptr_tiers, "files": ptrs}}
     files["set.json"] = (json.dumps(meta, indent=1, sort_keys=True) + "\n").encode()
     files[os.path.join("pixel", "system_icons.moygfx")] = pixel_text().encode()
+    files[os.path.join("blocks", "blocks.pic")] = pictures_pack()
     return files
 
 
 def module_lines(tiers):
     """The `ICONS` dict make_font.py's fonts_data carries: the mask files of
-    the tiers `tiers` names (one tier, or a tuple of them) and the pixel set,
-    as bytes."""
+    the tiers `tiers` names (one tier, or a tuple of them), the pixel set
+    and the blocks' pictures, as bytes."""
     if isinstance(tiers, str):
         tiers = (tiers,)
     with open(os.path.join(ICONS, "set.json"), "rb") as f:
@@ -299,8 +334,9 @@ def module_lines(tiers):
         for n in group:
             with open(os.path.join(d, n + ".fnt"), "rb") as f:
                 out.append("    %r: %r," % (n + ".fnt", f.read()))
-    with open(PIXEL, "rb") as f:
-        out.append("    %r: %r," % ("system_icons.moygfx", f.read()))
+    for path in (PIXEL, PICTURES):
+        with open(path, "rb") as f:
+            out.append("    %r: %r," % (os.path.basename(path), f.read()))
     out.append("}")
     return out
 

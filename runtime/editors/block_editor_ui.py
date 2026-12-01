@@ -30,6 +30,7 @@ import ui_draw as _ui_draw
 import ui_font as _ui_font
 import uitree_editor
 import editor_blocks
+import block_pictures as _pictures
 
 from editors_block import BlockEditor, _clone_tree
 from editors_base import TextEntry, text_key as _text_key
@@ -42,12 +43,16 @@ from layout_base import LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H
 import layout_base as _layout_base
 
 # An outline row's pitch and a depth's indent, at the font scale: the page's
-# table rows are ROW tall (`BlockEditorUI.row_h`), or the text's height.
+# table rows are ROW tall on a handheld (`BlockLayout.row`, at its chrome
+# scale where a tap floor raised it), or the text's height. On the desk a
+# row is at least TAP tall, a finger's target, its plate drawn shorter
+# inside it.
 ROW = 22
 INDENT = 14
-
-# A block's label cells are the print font's glyph box, never under this.
-_FONT_W = 8
+TAP = 44
+# The number picker's cell on the desk (half that, at the font scale, on a
+# handheld).
+PICK_CELL = 64
 
 # The insert menu (category list, then the block list for the chosen category,
 # then for some slots a small option picker) is the page's popover, its keys the
@@ -158,14 +163,45 @@ _BLK_KBD_ALLOW = {"num": _blk_num_allow, "text": None}
 class BlockLayout(LayoutBase):
     """The block editor's geometry, from the SYSTEM canvas size (w, h) and
     font scale: the content rect the page lays out in, on the handheld and
-    in a desk Editor's Blocks pane alike, and a block's label cells, the
-    print font's glyph box (a tap on a row finds its slot by them)."""
+    in a desk Editor's Blocks pane alike; a row's least pitch (`row`) and its plate's least
+    height (`plate`), both taller where the text is (`BlockEditorUI.row_h`),
+    the picture's scale (`pic`, its 16 pixels each that square) and the
+    least width a slot's tap target is (`hit`, bleeding past the value it
+    stands on); the number picker's cell and gap (`pick_*`)."""
 
     def __init__(self, w=_BASE_W, h=_BASE_H, font_scale=1,
                  chrome_scale=None):
         LayoutBase.__init__(self, w, h, font_scale,
                             chrome_scale=chrome_scale)
-        self.cell = max(_FONT_W, _ui_draw.font("ui")[1]) * self.fs
+        fs = self.fs
+        desk = _layout_base.metric_class() == _layout_base.DESK
+        self.pic = (2 if desk else 1) * fs
+        self.plate = _pictures.SIZE * self.pic + (4 if desk else 2) * fs
+        # a board's tap floor (a chrome scale over the font scale) grows the
+        # rows and the slots' targets as it grows the rest of the chrome
+        self.row = max(self.plate + 2 * fs, TAP if desk else ROW * self.cs)
+        self.hit = TAP if desk or self.cs > fs else 0
+        # the number picker's pad: two rows of five cells, the number big
+        # beside them (`BlockEditorUI._pick_geo`)
+        self.pick_cell = PICK_CELL if desk else PICK_CELL // 2 * fs
+        self.pick_gap = (6 if desk else 3) * fs
+
+
+def _big_text(cv, text, x, y, k, ink):
+    """`text` in the print font's 8x8 glyphs grown `k` times, nearest, its
+    left top at (x, y): the number picker's number in a pixel theme."""
+    for n in range(len(text)):
+        cols = cv.glyph_cols(text[n])
+        if cols is None:
+            continue
+        for j in range(8):
+            bits = cols[j]
+            r = 0
+            while bits:
+                if bits & 1:
+                    cv.rect(x + (8 * n + j) * k, y + r * k, k, k, ink)
+                bits >>= 1
+                r += 1
 
 
 class _Damage:
@@ -202,6 +238,9 @@ class BlockEditorUI:
         self.blk_protect = False      # block editor opened on a hand-written-code cart
         self.blk_graduated = False    # cart has GRADUATED (Stage 8): blocks read-only
         self.blk_kbd = None           # inline name-entry prompt state dict, or None
+        self.blk_pick = None          # the number picker's state dict, or None
+        self._pick_gen = 0            # the pickers opened, each its number
+        self._picked = 0              # the picker the page shows (0 none)
         self.block_layout = BlockLayout()
         self._page = None             # the page's engine (editor_blocks.py), made at its first use
         self._host = _ui_draw.AppHost("editor_blocks", self)
@@ -218,6 +257,7 @@ class BlockEditorUI:
         self._looks = []              # each row's look, made at its first draw
         self._tags = []               # the objects' tabs after the Stage's: their tags
         self._caret = [None, 0, 0, 0]     # (block, slot) -> its x off and width
+        self._cur_at = [0, 0, 0, 0]   # the cursor's row's rect, as it was last drawn
 
     def page(self):
         """The page's engine, made and opened at its first use."""
@@ -364,6 +404,7 @@ class BlockEditorUI:
         self.blocks_ed = None
         self.blk_menu = None
         self.blk_kbd = None
+        self.blk_pick = None
         self.blk_protect = False
         self.blk_graduated = False
 
@@ -371,6 +412,7 @@ class BlockEditorUI:
         """Called from Text._leave_menu() when menu_view == "blocks"."""
         self.blk_menu = None
         self.blk_kbd = None
+        self.blk_pick = None
         # #93: don't leave a half-started MOVE armed when the kid steps away.
         if self.blocks_ed is not None:
             self.blocks_ed.cancel_move()
@@ -674,8 +716,12 @@ class BlockEditorUI:
             # left/right still cycle it in place for a quick one-step tweak.
             self._blk_open_dropdown_picker(block, slot)
         elif t == _blocks_mod.SLOT_NUMBER:
-            # Type the number directly (the +/- bump still lives on left/right).
-            self._blk_open_number_prompt(block, name, slot)
+            # A small range is picked from its cells, any other number typed (the
+            # +/- bump still lives on left/right).
+            if self._picks(slot) is not None:
+                self._blk_open_picker(block, name, slot)
+            else:
+                self._blk_open_number_prompt(block, name, slot)
         elif t == _blocks_mod.SLOT_TEXT:
             cur = str((block.get("p", {}) or {}).get(name, ""))
             self._blk_open_text_prompt(block, name, cur)
@@ -692,6 +738,195 @@ class BlockEditorUI:
                 self._blk_open_number_prompt(block, name, slot)
             else:
                 self._blk_open_expr_menu(block, name)
+
+    # -- the number picker ---------------------------------------------------
+    def _picks(self, slot):
+        """(lo, hi) the number picker offers for `slot`, its catalogue
+        `pick`, or None where it has none or more than the picker's cells."""
+        r = slot.get("pick") if slot is not None else None
+        if not r or slot["type"] != _blocks_mod.SLOT_NUMBER:
+            return None
+        lo, hi = int(r[0]), int(r[1])
+        return (lo, hi) if 0 <= hi - lo < editor_blocks.PICK_CELLS else None
+
+    def _blk_open_picker(self, block, name, slot):
+        """Open the number picker on number slot `name` of `block`: a cell a
+        value of the slot's range, the current one big."""
+        lo, hi = self._picks(slot)
+        self.blk_menu = None
+        self._pick_gen += 1
+        p = self.blk_pick = {"gen": self._pick_gen, "block": block, "slot": name, "lo": lo,
+                             "hi": hi, "sel": 0, "down": -1}
+        cur = self._pick_cur(p)
+        for i in range(hi - lo + 1):
+            if str(lo + i) == cur:
+                p["sel"] = i
+
+    def _pick_vals(self, p):
+        """The page's picker for picker `p`: (the edited row's rect, the
+        card's width, its pad's width and height), the pad laid out for the
+        row's width (`_pick_geo`)."""
+        lay = self.block_layout
+        g = self._pick_geo(p, self._cur_at[2] or lay.cw)
+        return ("%d %d %d %d" % tuple(self._cur_at), g[0] + 2 * lay.pick_gap, g[0], g[1])
+
+    def _pick_geo(self, p, room):
+        """Picker `p`'s pad for a row `room` wide, kept in `p["geo"]`:
+        [width, height, the number's plate (x, y, w, h), Type a number's
+        (x, y, w, h), the cells' left and top]. Where the card fits the row
+        the number stands beside the cells in a square their two rows tall
+        and Type a number after them, as tall; else both stand over the
+        cells, one cell tall, Type a number at the right."""
+        lay = self.block_layout
+        c, gp = lay.pick_cell, lay.pick_gap
+        cells_w, cells_h = 5 * c + 4 * gp, 2 * c + gp
+        if cells_h + cells_w + c + 4 * gp + (lay.hit or 24 * lay.fs) <= room:
+            geo = [cells_h + cells_w + c + 2 * gp, cells_h, (0, 0, cells_h, cells_h),
+                   (cells_h + cells_w + 2 * gp, 0, c, cells_h), cells_h + gp, 0]
+        else:
+            kw = 2 * c + gp
+            geo = [cells_w, c + gp + cells_h, (0, 0, cells_w - kw - gp, c),
+                   (cells_w - kw, 0, kw, c), 0, c + gp]
+        p["geo"] = geo
+        return geo
+
+    def _pick_cur(self, p):
+        """Picker `p`'s slot's value as its text."""
+        cur = (p["block"].get("p", {}) or {}).get(p["slot"])
+        return str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0"
+
+    def _pick_cell(self, p, i):
+        """Cell `i` of picker `p`'s pad, its rect off the pad's left top;
+        the cell past the range's is Type a number's."""
+        if i > p["hi"] - p["lo"]:
+            return p["geo"][3]
+        lay = self.block_layout
+        c, g = lay.pick_cell, lay.pick_gap
+        geo = p["geo"]
+        return (geo[4] + (i % 5) * (c + g), geo[5] + (i // 5) * (c + g), c, c)
+
+    def draw_pad(self, cv, x, y, w, h):
+        """The picker's pad: the slot's number big on the current plate, in
+        the theme's result face (a pixel theme's, which has none, the print
+        font's glyphs grown), a cell a value of its range, the slot's on,
+        and Type a number, the keys' focus on the cell they rest on."""
+        p = self.blk_pick
+        if p is None or "geo" not in p:
+            return
+        th = self.ws.theme_colors
+        fs = self.block_layout.fs
+        cur = self._pick_cur(p)
+        bx, by, bw, bh = p["geo"][2]
+        ink = _ui_draw.current(cv, th, (x + bx, y + by, bw, bh), 8 * fs)
+        ink = th["ink"] if ink is None else ink
+        was = _ui_font.print_face("result")
+        if was is not None:
+            tw, tht = _ui_font.print_size(cur, fs)
+            cv.print(cur, x + bx + (bw - tw) // 2, y + by + (bh - tht) // 2, ink, 1)
+            _ui_font.print_font(was)
+        else:
+            k = max(1, min(bh * 3 // 5 // 8, (bw - 8 * fs) // (8 * len(cur))))
+            _big_text(cv, cur, x + bx + (bw - 8 * k * len(cur)) // 2,
+                      y + by + (bh - 8 * k) // 2, k, ink)
+        keyed = _ui_draw.input_kind() != "touch"
+        was = _ui_font.print_face("ui")
+        n = p["hi"] - p["lo"] + 1
+        for i in range(n):
+            cx, cy, cw, ch = self._pick_cell(p, i)
+            word = str(p["lo"] + i)
+            _ui_draw.button(cv, th, (x + cx, y + cy, cw, ch), word, "normal", on=word == cur,
+                            focus=keyed and i == p["sel"])
+        kx, ky, kw, kh = self._pick_cell(p, n)
+        word = "Type" if kw >= _ui_font.print_size("Type", fs)[0] + 40 * fs else ""
+        _ui_draw.button(cv, th, (x + kx, y + ky, kw, kh), word, "tonal", glyph="calc",
+                        glyph_draw=self._calc_icon, focus=keyed and p["sel"] == n)
+        _ui_font.print_font(was)
+
+    def _calc_icon(self, kind, rect, ink, cv):
+        """Type a number's icon: the theme's icon set's `calc`."""
+        self.ws.draw_icon("calc", rect, ink, cv)
+
+    def pad_keys(self, i):
+        """The arrows move the pad's focus across its cells and Type a
+        number (past the cells' right, or over their top where it stands
+        over them), A takes the one it rests on; a key past the pad's edge
+        is not taken."""
+        p = self.blk_pick
+        if p is None or "geo" not in p:
+            return False
+        n = p["hi"] - p["lo"] + 1
+        at = p["sel"]
+        if i.pressed("a"):
+            if at == n:
+                self.pick_keypad()
+            else:
+                self.pick_number(at)
+            return True
+        dx = i.steps("right") - i.steps("left")
+        dy = i.steps("down") - i.steps("up")
+        if not (dx or dy):
+            return False
+        over = p["geo"][5] > 0              # Type a number stands over the cells
+        if at == n:
+            m = (min(4, n - 1) if (dy > 0 if over else dx < 0) else -1)
+        else:
+            m = at + dx + 5 * dy
+            if over and dy < 0 and m < 0:
+                m = n
+            elif not over and dx > 0 and (at % 5 == 4 or at == n - 1):
+                m = n
+            elif not 0 <= m < n or (dx and m // 5 != at // 5):
+                m = -1
+        if m < 0:
+            return False
+        p["sel"] = m
+        self.ws.mark_dirty()
+        return True
+
+    def pad_pointer(self, kind, x, y):
+        """A press on a cell rests the focus there; its release on the same
+        cell takes it."""
+        p = self.blk_pick
+        if p is None or "geo" not in p:
+            return
+        hit = -1
+        for i in range(p["hi"] - p["lo"] + 2):
+            cx, cy, cw, ch = self._pick_cell(p, i)
+            if cx <= x < cx + cw and cy <= y < cy + ch:
+                hit = i
+        if kind == "down" and hit >= 0:
+            p["sel"] = hit
+            p["down"] = hit
+            self.ws.mark_dirty()
+        elif kind == "up":
+            if hit >= 0 and hit == p.get("down"):
+                if hit > p["hi"] - p["lo"]:
+                    self.pick_keypad()
+                else:
+                    self.pick_number(hit)
+            p["down"] = -1
+
+    def pick_number(self, i):
+        """The picker's cell `i` taken: its value into the slot."""
+        p = self.blk_pick
+        if p is not None and 0 <= i <= p["hi"] - p["lo"]:
+            val = p["lo"] + i
+            self.blocks_ed.set_slot(p["slot"], val, p["block"])
+            self.blk_status = "= " + str(val)
+        self.pick_close()
+
+    def pick_keypad(self):
+        """The picker's Type a number: the keypad on the same slot."""
+        p = self.blk_pick
+        self.pick_close()
+        if p is not None:
+            self._blk_open_number_prompt(p["block"], p["slot"], None)
+            self.ws.mark_dirty()
+
+    def pick_close(self):
+        """The picker let go, the slot as it was."""
+        self.blk_pick = None
+        self.ws.mark_dirty()
 
     def _blk_bump_number(self, block, name, d):
         # +/- nudge of a numeric slot (left/right in the outline). Works on a number
@@ -1008,6 +1243,13 @@ class BlockEditorUI:
         console's cancel key closing a prompt."""
         ws = self.ws
         i = ws.input
+        if self.blk_pick is not None and self.blk_kbd is None:
+            if i.pressed("b"):
+                self.pick_close()
+                return
+            self._sync()
+            self.page().keys(i)
+            return
         if self.blk_menu is not None or self.blk_kbd is not None:
             if self.blk_kbd is None and i.pressed("b"):
                 self._blk_menu_back()
@@ -1138,7 +1380,7 @@ class BlockEditorUI:
         desk = _layout_base.metric_class() == _layout_base.DESK
         cv = ws.sys_canvas
         pg = self.page()
-        up = self.blk_menu is not None or self.blk_kbd is not None
+        up = self.blk_menu is not None or self.blk_kbd is not None or self.blk_pick is not None
         pg.band = self.blk_kbd is not None          # a prompt's keys in the band
         self._host.begin(cv, ws.theme_colors, r, desk, False, not up)
         self._sync()
@@ -1161,6 +1403,14 @@ class BlockEditorUI:
             self._asked = 0
             if self.s.asking:
                 self.run("asked")
+        p = self.blk_pick
+        if p is not None and p["gen"] != self._picked:
+            self._picked = p["gen"]
+            self.run("picker", self._pick_vals(p))
+        elif p is None and self._picked:
+            self._picked = 0
+            if self.s.picking:
+                self.run("unpicked")
         if be is None:
             vals = (True, False, "", [], "", [], "", False, False, "", [], 0, self.row_h())
             if vals != self._shown:
@@ -1205,12 +1455,10 @@ class BlockEditorUI:
             self._slot_shown = self.blk_slot
 
     def row_h(self):
-        """An outline row's height in pixels: ROW in the page's unit (the
-        font scale on a handheld, 1 on the desk), taller where the text is
-        (a desk's Large and Larger)."""
-        fs = self.block_layout.fs
-        desk = _layout_base.metric_class() == _layout_base.DESK
-        return max(ROW * (1 if desk else fs), _ui_draw.font("ui")[3] * fs + 6)
+        """An outline row's height in pixels: `BlockLayout.row`, taller
+        where the text is (a desk's Large and Larger)."""
+        lay = self.block_layout
+        return max(lay.row, _ui_draw.font("ui")[3] * lay.fs + 6)
 
     def _at(self, be):
         """The cursor's row's key, the one its row was made with."""
@@ -1278,7 +1526,8 @@ class BlockEditorUI:
 
     def _look(self, i, row):
         """Row `i`'s look, made at its first draw: [label, plate width,
-        fill, ink, hat, label height] (None for an insert point)."""
+        fill, ink, hat, label height, picture, the label's x off the
+        plate's left] (None for an insert point)."""
         lk = self._looks[i]
         if lk is None and row.kind != "insert":
             b = row.block
@@ -1287,22 +1536,48 @@ class BlockEditorUI:
             fill = self._cat_color("control" if row.is_else else self._blk_block_cat(b))
             hat = not row.is_else and self._is_hat_block(b)
             tw, lh = _ui_font.print_size(label, fs)
-            lk = self._looks[i] = [label, tw + (20 if hat else 22) * fs, fill,
-                                   self._blk_ink(fill) if hat else None, hat, lh]
+            tx = self._text_off(hat)
+            lk = self._looks[i] = [label, tx + tw + 10 * fs, fill,
+                                   self._blk_ink(fill) if hat else None, hat, lh,
+                                   "if_else" if row.is_else else str(b.get("t")), tx]
         return lk
+
+    def _text_off(self, hat):
+        """A block's label's x off its plate's left: the picture's pad
+        (past a statement's bar), the picture and the gap after it."""
+        lay = self.block_layout
+        fs = lay.fs
+        return (6 if hat else 8) * fs + _pictures.SIZE * lay.pic + 2 * lay.pic + 2 * fs
+
+    def _plate(self, y, h, lh):
+        """(top, height) of a row's plate in a row at `y`, `h` tall, its
+        label `lh` tall: `BlockLayout.plate`, taller where the text is,
+        centred in the row."""
+        fs = self.block_layout.fs
+        ph = min(h - 2 * fs, max(self.block_layout.plate, lh + 4 * fs))
+        return y + (h - ph) // 2, ph
 
     def draw_row(self, cv, i, x, y, w, h):
         """Outline row `i` in its part: a hat on its category's colour, a
-        statement on a plate with its category's bar (the cursor's slot
-        underlined), or an insert point (the cursor's as "add block")."""
+        statement on a plate with its category's bar, each with its
+        block's picture before its label (the cursor's slot underlined),
+        or an insert point (the cursor's as "add block")."""
         be = self.blocks_ed
         if be is None or not 0 <= i < len(be.rows) or i >= len(self._looks):
             return
         self._ox = x
         th = self.ws.theme_colors
-        fs = self.block_layout.fs
+        lay = self.block_layout
+        fs = lay.fs
         row = be.rows[i]
         cursor = i == be.cur
+        if cursor:
+            c = self._cur_at
+            if c[0] != x or c[1] != y or c[2] != w or c[3] != h:
+                c[0], c[1], c[2], c[3] = x, y, w, h
+                if self.blk_pick is not None:
+                    self._picked = 0            # the picker hangs from where the row is now
+                    self.ws.mark_dirty()
         rx = self._row_x(row)
         rw = x + w - 8 * fs - rx
         was = _ui_font.print_face("ui")
@@ -1310,7 +1585,8 @@ class BlockEditorUI:
         if look is None:
             if cursor:
                 aw = _ui_font.print_size("add block", fs)[0] + 40 * fs
-                _ui_draw.button(cv, th, (rx, y + fs, min(rw, aw), h - 2 * fs), "add block",
+                py, ph = self._plate(y, h, 0)
+                _ui_draw.button(cv, th, (rx, py, min(rw, aw), ph), "add block",
                                 "tonal", glyph="plus", glyph_draw=self._add_icon)
             else:
                 cv.rect(rx + 2 * fs, y + h // 2 - fs, 10 * fs, 2 * fs, th["border"])
@@ -1318,17 +1594,21 @@ class BlockEditorUI:
             return
         label, fill = look[0], look[2]
         tw = min(rw, look[1])
-        ph = h - 2 * fs
-        py = y + fs
+        py, ph = self._plate(y, h, look[5])
         if look[4]:
             cv.rrect(rx, py, tw, ph, 6 * fs, fill)
             ink = look[3]
-            tx = rx + 10 * fs
+            pic_ink = ink
+            px = rx + 6 * fs
         else:
             cv.rrect(rx, py, tw, ph, 5 * fs, th["surface_alt"])
             cv.rrect(rx, py, 3 * fs, ph, fs, fill)
             ink = th["ink"]
-            tx = rx + 9 * fs
+            pic_ink = fill
+            px = rx + 8 * fs
+        side = _pictures.SIZE * lay.pic
+        _pictures.draw(cv, look[6], px, py + (ph - side) // 2, pic_ink, lay.pic)
+        tx = rx + look[7]
         ty = py + (ph - look[5]) // 2
         cv.print(label, tx, ty, ink, 1)
         if cursor and not row.is_else:
@@ -1541,28 +1821,57 @@ class BlockEditorUI:
         return None
 
     def _blk_slot_at_x(self, b, row_x, px):
-        """Which slot of block `b` the tap `px` falls on (its value's character run in
-        the rendered row), or None if the tap missed every slot. Lets a kid tap the
-        SECOND argument (or any) directly, Scratch-style, instead of stepping with the
-        right-arrow. `row_x` is the row's left edge; the label prints at row_x + 3*fs."""
-        lay = self.block_layout
+        """Which slot of block `b` the tap `px` falls on, or None where it
+        missed every slot: each slot's target is its value's run in the
+        drawn label, widened to `BlockLayout.hit` where the run is
+        narrower (bleeding past the plate), and never past the midpoint to
+        its neighbour's. Lets a kid tap the SECOND argument (or any)
+        directly, Scratch-style, instead of stepping with the right-arrow.
+        `row_x` is the row's plate's left."""
         be = self.blocks_ed
         if be is None:
             return None
         slots = be.slots(b)
         if not slots:
             return None
-        col = (px - (row_x + 3 * lay.fs)) // lay.cell
-        if col < 0:
-            return None
+        spans = self._slot_spans(b, slots, row_x + self._text_off(self._is_hat_block(b)))
+        half = self.block_layout.hit // 2
+        for si in range(len(spans)):
+            sp = spans[si]
+            if sp is None:
+                continue
+            mid = (sp[0] + sp[1]) // 2
+            x0 = min(sp[0], mid - half)
+            x1 = max(sp[1], mid + half)
+            for sj in range(len(spans)):
+                o = spans[sj]
+                if sj == si or o is None:
+                    continue
+                if o[0] >= sp[1]:
+                    x1 = min(x1, (sp[1] + o[0]) // 2)
+                elif o[1] <= sp[0]:
+                    x0 = max(x0, (o[1] + sp[0]) // 2)
+            if x0 <= px < x1:
+                return si
+        return None
+
+    def _slot_spans(self, b, slots, tx):
+        """Each of block `b`'s slots' value as drawn in its label printed
+        at x `tx`: [x0, x1) in pixels, None for a slot the label lacks."""
+        fs = self.block_layout.fs
+        label = self._blk_row_text(b)
+        was = _ui_font.print_face("ui")
+        out = []
         for si in range(len(slots)):
             c0 = self._blk_slot_text_col(b, si)
             if c0 is None:
+                out.append(None)
                 continue
             disp = self._blk_slot_display(b, slots[si])
-            if c0 <= col < c0 + max(1, len(disp)):
-                return si
-        return None
+            x0 = tx + _ui_font.print_size(label[:c0], fs)[0]
+            out.append((x0, x0 + max(4 * fs, _ui_font.print_size(disp, fs)[0])))
+        _ui_font.print_font(was)
+        return out
 
     def _blk_slot_display(self, b, slot):
         """A compact string for one slot's current value (for the inline row)."""
