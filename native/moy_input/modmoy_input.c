@@ -1643,42 +1643,6 @@ typedef struct {
     moy_hid_t *h;
 } input_ble_obj_t;
 
-// A HID pointer's frame (moy_hidin_t: the BLE mouse, the USB host's mice):
-// its motion since the last frame moves the pointer, which a mouse never
-// lets expire (hovers); its left button is `src`'s pointer sample -- down,
-// and the press edge -- for the merge, its three buttons the source's
-// pointer buttons and its notches the source's wheel. Without a mouse
-// (`has` false) the buttons it held are let go.
-static void hid_pointer(moy_hidin_t *in, bool has, moy_input_t *t, uint32_t src,
-                        moy_input_ptr_t *p, uint32_t now) {
-    int32_t dx, dy, wheel, pan;
-    uint8_t b;
-    moy_hidin_take_mouse(in, &dx, &dy, &wheel, &pan, &b);
-    if (!has) {
-        if (in->ptr_held) {
-            moy_input_set_pointer_buttons(t, src, 0);
-            in->ptr_held = 0;
-        }
-        return;
-    }
-    if (dx || dy) {
-        moy_input_ptr_move(p, dx, dy, now);
-    }
-    p->hovers = true;
-    bool left = (b & 1) != 0;
-    moy_input_point(t, src, p->x, p->y, left, left && !(in->ptr_held & MOY_INPUT_PB_PRIMARY), true);
-    uint8_t held = (uint8_t)((left ? MOY_INPUT_PB_PRIMARY : 0)
-                             | ((b & 2) ? MOY_INPUT_PB_SECONDARY : 0)
-                             | ((b & 4) ? MOY_INPUT_PB_MIDDLE : 0));
-    if (held != in->ptr_held) {
-        moy_input_set_pointer_buttons(t, src, held);
-    }
-    in->ptr_held = held;
-    if (wheel || pan) {
-        moy_input_scroll(t, src, pan, -wheel);
-    }
-}
-
 static mp_obj_t ble_str_or_none(const char *s) {
     return s[0] ? mp_obj_new_str(s, strlen(s)) : mp_const_none;
 }
@@ -1819,16 +1783,15 @@ static mp_obj_t ble_set_player(mp_obj_t self_in, mp_obj_t slot) {
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_set_player_obj, ble_set_player);
 
 // apply_mouse(pointer) -> True while a mouse is connected: its frame on the
-// "ble" source (hid_pointer). Before begin_frame, like poll().
+// "ble" source (moy_hid_pointer). Before begin_frame, like poll().
 static mp_obj_t ble_apply_mouse(mp_obj_t self_in, mp_obj_t ptr) {
     moy_hid_t *h = ble_of(self_in);
-    bool has = h->has_mouse && h->state == MOY_HID_READY && mp_obj_is_type(ptr, &input_pointer_type);
-    moy_input_ptr_t scratch, *p = &scratch;
-    if (has) {
-        p = &((input_pointer_obj_t *)MP_OBJ_TO_PTR(ptr))->p;
+    if (!mp_obj_is_type(ptr, &input_pointer_type)) {
+        moy_hidin_pointer(&h->in, false, h->table, h->src, NULL, now_ms());
+        return mp_const_false;
     }
-    hid_pointer(&h->in, has, h->table, h->src, p, now_ms());
-    return mp_obj_new_bool(has);
+    return mp_obj_new_bool(moy_hid_pointer(h, &((input_pointer_obj_t *)MP_OBJ_TO_PTR(ptr))->p,
+                                           now_ms()));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_apply_mouse_obj, ble_apply_mouse);
 
@@ -2084,7 +2047,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     if (o[LOOP_BLE] != MP_OBJ_NULL) {
         moy_hid_t *h = ((input_ble_obj_t *)MP_OBJ_TO_PTR(o[LOOP_BLE]))->h;
         moy_hid_frame(h);
-        hid_pointer(&h->in, h->has_mouse && h->state == MOY_HID_READY, h->table, h->src, p, now);
+        moy_hid_pointer(h, p, now);
     }
     // The USB host's keyboards and mice (native/p4/moy_usb), where the image
     // has it and the console's input over it is on.
@@ -2092,7 +2055,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     if (usb != NULL) {
         uint32_t src = moy_usb_hidin_source();
         moy_hidin_frame(usb, t, src);
-        hid_pointer(usb, moy_usb_hidin_mice() > 0, t, src, p, now);
+        moy_hidin_pointer(usb, moy_usb_hidin_mice() > 0, t, src, p, now);
         moy_usb_hidin_taken();
     }
     if (o[LOOP_TOUCH] != MP_OBJ_NULL) {

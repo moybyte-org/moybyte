@@ -1258,8 +1258,7 @@ _HID_SIGS = (
     ("moy_hid_event", [_U8, _U8, _B], _I32),
     ("moy_hid_keycode", [_U8, _U8, _B], _I32),
     ("moy_hid_buttons_for_key", [_I32, _B], _U32),
-    ("moy_hid_take_mouse", [_PHID, ctypes.POINTER(_I32), ctypes.POINTER(_I32),
-                            ctypes.POINTER(_U8)], _B),
+    ("moy_hid_pointer", [_PHID, _P, _U32], _B),
 )
 _DRV_SIGS = _DRV_SIGS + _HID_SIGS
 
@@ -1394,13 +1393,10 @@ class HidMachine:
         a = _Addr()
         return (a.type, bytes(a.a)) if _lib().moy_hid_pref(self.h, ctypes.byref(a)) else None
 
-    def take_mouse(self):
-        """(dx, dy, buttons) since the last take, or None with no mouse."""
-        dx, dy, b = _I32(), _I32(), _U8()
-        if not _lib().moy_hid_take_mouse(self.h, ctypes.byref(dx), ctypes.byref(dy),
-                                         ctypes.byref(b)):
-            return None
-        return dx.value, dy.value, b.value
+    def apply_mouse(self, pointer):
+        """The mouse's frame on the source and `pointer` (moy_hid_pointer):
+        True while a mouse is connected. Before begin_frame."""
+        return _lib().moy_hid_pointer(self.h, ctypes.byref(pointer), _now())
 
     def devices(self):
         out = []

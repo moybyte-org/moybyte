@@ -189,6 +189,16 @@ void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src);
 // The pointer's motion, notches and buttons since the last take.
 void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *wheel,
                           int32_t *pan, uint8_t *buttons);
+// A HID pointer's frame on `table`'s source `src` -- the BLE mouse's, the USB
+// host's mice's -- the one path from a report's bits to the pointer the
+// simulator and the browser page drive too: its motion since the last frame
+// moves `p`, which a mouse never lets expire (hovers); its left button is the
+// source's pointer sample (down, and the press edge) for the merge; its
+// buttons 1, 2 and 3 the source's pointer buttons PRIMARY, SECONDARY and
+// MIDDLE; its notches the source's wheel (a notch away from the user, one up).
+// Without a mouse (`has` false; `p` unread) the buttons it held are let go.
+void moy_hidin_pointer(moy_hidin_t *s, bool has, moy_input_t *table, uint32_t src,
+                       moy_input_ptr_t *p, uint32_t now);
 
 struct moy_hid {
     const moy_hid_ops_t *ops;
@@ -300,8 +310,8 @@ void moy_hid_on_enc_change(moy_hid_t *h, uint16_t conn, bool encrypted, bool bon
 // -- the frame: the reports since the last frame into the source --
 void moy_hid_frame(moy_hid_t *h);
 void moy_hid_set_player(moy_hid_t *h, int8_t slot);
-// The mouse's motion and buttons since the last take; false with no mouse.
-bool moy_hid_take_mouse(moy_hid_t *h, int32_t *dx, int32_t *dy, uint8_t *buttons);
+// The mouse's frame on the source (moy_hidin_pointer); false with no mouse.
+bool moy_hid_pointer(moy_hid_t *h, moy_input_ptr_t *p, uint32_t now);
 
 // What persists, read back at start: enabled, and the picked keyboard (NULL
 // for none) with its name.

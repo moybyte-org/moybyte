@@ -979,10 +979,10 @@ static void sync_player(moy_hid_t *h) {
     }
 }
 
-bool moy_hid_take_mouse(moy_hid_t *h, int32_t *dx, int32_t *dy, uint8_t *buttons) {
-    int32_t wheel, pan;
-    moy_hidin_take_mouse(&h->in, dx, dy, &wheel, &pan, buttons);
-    return h->has_mouse && h->state == MOY_HID_READY;
+bool moy_hid_pointer(moy_hid_t *h, moy_input_ptr_t *p, uint32_t now) {
+    bool has = h->has_mouse && h->state == MOY_HID_READY;
+    moy_hidin_pointer(&h->in, has, h->table, h->src, p, now);
+    return has;
 }
 
 void moy_hid_set_player(moy_hid_t *h, int8_t slot) {
@@ -1140,6 +1140,37 @@ void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *whe
     *buttons = s->mbuttons;
     s->mdx = s->mdy = s->mwheel = s->mpan = 0;
     MOY_DRV_UNLOCK(&s->lock);
+}
+
+void moy_hidin_pointer(moy_hidin_t *s, bool has, moy_input_t *table, uint32_t src,
+                       moy_input_ptr_t *p, uint32_t now) {
+    int32_t dx, dy, wheel, pan;
+    uint8_t b;
+    moy_hidin_take_mouse(s, &dx, &dy, &wheel, &pan, &b);
+    if (!has) {
+        if (s->ptr_held) {
+            moy_input_set_pointer_buttons(table, src, 0);
+            s->ptr_held = 0;
+        }
+        return;
+    }
+    if (dx || dy) {
+        moy_input_ptr_move(p, dx, dy, now);
+    }
+    p->hovers = true;
+    bool left = (b & 1) != 0;
+    moy_input_point(table, src, p->x, p->y, left, left && !(s->ptr_held & MOY_INPUT_PB_PRIMARY),
+                    true);
+    uint8_t held = (uint8_t)((left ? MOY_INPUT_PB_PRIMARY : 0)
+                             | ((b & 2) ? MOY_INPUT_PB_SECONDARY : 0)
+                             | ((b & 4) ? MOY_INPUT_PB_MIDDLE : 0));
+    if (held != s->ptr_held) {
+        moy_input_set_pointer_buttons(table, src, held);
+    }
+    s->ptr_held = held;
+    if (wheel || pan) {
+        moy_input_scroll(table, src, pan, -wheel);
+    }
 }
 
 static void post_media(moy_input_t *table, uint32_t src, const uint16_t *usage, uint8_t n,

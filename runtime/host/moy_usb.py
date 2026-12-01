@@ -10,6 +10,7 @@ import os
 
 import host_native
 import native_build
+from ticks import _ticks_ms
 from moy_usb_face import moy_usb_dev_t as _Dev
 
 _USB = os.path.join(native_build.ROOT, "native", "p4", "moy_usb")
@@ -60,6 +61,7 @@ _SIGS = (
     ("moy_hidin_frame", [_P, _P, _U32], None),
     ("moy_hidin_take_mouse", [_P] + [ctypes.POINTER(ctypes.c_int32)] * 4
      + [ctypes.POINTER(_U8)], None),
+    ("moy_hidin_pointer", [_P, ctypes.c_bool, _P, _U32, _P, _U32], None),
     ("moy_usb_sim_hid", [_U8, _U8, _U8, _B, ctypes.c_size_t], _U8),
     ("moy_usb_sim_hid_in", [_U8, _U8, _B, ctypes.c_size_t], None),
 )
@@ -177,6 +179,17 @@ def hidin_mouse():
     b = _U8()
     lib.moy_hidin_take_mouse(p, *[ctypes.byref(x) for x in v], ctypes.byref(b))
     return tuple(x.value for x in v) + (b.value,)
+
+
+def hidin_pointer(pointer):
+    """The kernel frame's pointer step over the USB mice: their frame on the
+    console's source and `pointer` (moy_hidin_pointer)."""
+    lib = _lib()
+    p = lib.moy_usb_hidin()
+    if p:
+        lib.moy_hidin_pointer(p, lib.moy_usb_hidin_mice() > 0, lib.moy_input_kernel(),
+                              lib.moy_usb_hidin_source(), ctypes.byref(pointer),
+                              _ticks_ms() & ((1 << 30) - 1))
 
 
 def device(i):

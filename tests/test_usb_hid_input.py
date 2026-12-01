@@ -244,6 +244,26 @@ def test_a_usb_mouse_moves_the_pointer_with_its_buttons_and_wheel(con):
     assert N.hidin_mouse() == (0, 0, 0, 0, 0x03)                  # taken once, held level
 
 
+def test_a_usb_mouses_frame_is_the_pointers_with_its_right_middle_and_wheel(con):
+    """The kernel frame's pointer step (moy_hidin_pointer), the BLE mouse's
+    too: buttons 2 and 3 the pointer's SECONDARY and MIDDLE, the notches its
+    wheel (away from the user, up), AC Pan across."""
+    table = con
+    _plug(2, (0, MOUSE_KIND, MOUSE))
+    p = mi.Pointer(320, 240)
+    p.place(50, 50)
+    N.sim_hid_in(2, 0, bytes((0x02, 0x03, 0x00, 0xFE, 0xFF, 0x01, 0x01)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    assert (p.x, p.y) == (53, 48)
+    assert table.pointer_buttons == mi.PB_SECONDARY == table.pointer_pressed
+    assert (table.wheel_x, table.wheel_y) == (1, -1)
+    N.sim_hid_in(2, 0, bytes((0x04, 0, 0, 0, 0, 0xFF, 0)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    assert table.pointer_buttons == mi.PB_MIDDLE and table.wheel_y == 1
+
+
 def test_a_composite_receivers_keyboard_and_mouse_are_two_streams(con):
     table = con
     has = _plug(3, (0, KBD, KEYBOARD), (1, MOUSE_KIND, RECEIVER_MOUSE), (2, 0, RECEIVER_VENDOR),
@@ -376,7 +396,7 @@ def test_the_kernels_frame_takes_the_usb_input_before_the_merge():
     stage = (ROOT / "native" / "moy_input" / "modmoy_input.c").read_text()
     body = stage[stage.index("void moy_input_loop_inputs("):]
     assert body.index("moy_hidin_frame(usb, t, src);") < body.index("moy_input_begin_frame(t, now);")
-    assert "hid_pointer(usb, moy_usb_hidin_mice() > 0" in body
+    assert "moy_hidin_pointer(usb, moy_usb_hidin_mice() > 0" in body
 
 
 def test_the_p4_boards_with_the_host_take_hubs():
