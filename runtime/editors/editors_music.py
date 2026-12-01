@@ -4,6 +4,7 @@
 #   MusicEditor.set_name          a sound's optional name (SPEC.md 8.1), an undo step
 #   MusicEditor.copy              copy and paste a step or a slot
 #   MusicEditor.duplicate_sfx     a whole sound or track appended as a copy
+#   MusicEditor.add_clip          a recording appended as a sound, and recut_clip one recorded over (SPEC.md 8.4)
 #   MusicEditor._snapshot         what one undo step records
 """MusicEditor (#50/#92) -- the tracker-style step editor over a cart's
 AudioBank; undo/redo rides the
@@ -127,7 +128,8 @@ class MusicEditor(OpHistoryMixin):
                     `_commit_op()` diffs against the post-edit state and records
                     one op if it actually changed. Switching which SFX/track is
                     active, or duplicating one, is navigation, not a tracked edit
-                    -- undo only walks back through what was DONE to the object
+                    (a recording added, `add_clip`, is one: an "sfxs" pair of
+                    the bank's sounds' count) -- undo only walks back through what was DONE to the object
                     currently open, restoring the object + cursor + view the edit
                     happened in (so an undo after `select_sfx` still finds its way
                     back, and a subsequent redo can't land on the wrong object --
@@ -158,6 +160,7 @@ class MusicEditor(OpHistoryMixin):
         # bounded op-history (#111) over the shared core -- see docstring
         self._hist = History(self, _MusicOps(), max_undo=_ME_UNDO_MAX)
         self._pre_op = None       # pending pre-edit snapshot from _push_undo(), #111
+        self._takes = {}          # clip file -> its PCM, each recorded or recorded over (undo's)
         self._ensure_nonempty()
 
     # -- bank bootstrapping --------------------------------------------------
@@ -198,7 +201,7 @@ class MusicEditor(OpHistoryMixin):
         self._clamp()
         # A loaded SFX could carry zero steps; give the cursor a real step to land on.
         s = self.cur_sfx()
-        if s is not None and not s.steps:
+        if s is not None and not s.steps and getattr(s, "clip", None) is None:
             s.steps.append([_ME_REST, _ME_WAVE_MIN, _ME_VOL_MAX - 1])
 
     # -- current selection ---------------------------------------------------
@@ -606,6 +609,10 @@ class MusicEditor(OpHistoryMixin):
         dup.loop = s.loop
         dup.loop_start = getattr(s, "loop_start", 0)
         dup.name = getattr(s, "name", None)
+        dup.clip = getattr(s, "clip", None)
+        if dup.clip is not None:
+            dup.steps = []
+            dup.pcm = s.pcm
         self.bank.sfx.append(dup)
         self.sfx_idx = len(self.bank.sfx) - 1
         self.step = 0
@@ -614,26 +621,48 @@ class MusicEditor(OpHistoryMixin):
 
     def add_clip(self, pcm, name=None):
         """A recording as a new sound (SPEC.md 8.4): a clip SFX APPENDED (the
-        duplicate_sfx rule) under the bank's next free clip file, its PCM
-        marked for the next save, and selected. False where the bank is full
-        or already names its eight clip files."""
+        duplicate_sfx rule) under a clip file no sound names, its PCM marked
+        for the next save, and selected; one undo step. False where the bank
+        is full or already names its eight clip files."""
         bank = self.bank
         if len(bank.sfx) >= _ME_BANK_MAX or len(bank.clip_files()) >= 8:
             return False
         s = self._new_sfx()
         if s is None:
             return False
+        pre = ("sfxs", len(bank.sfx), self.sfx_idx, self.step, None)
         s.steps = []
-        s.clip = bank.free_clip()
+        s.clip = bank.free_clip(self._takes)
         s.pcm = pcm
         s.name = name
+        self._takes[s.clip] = pcm
         bank.sfx.append(s)
         bank.unsaved.add(s.clip)
+        self.view = self.SFX_VIEW
         self.sfx_idx = len(bank.sfx) - 1
         self.step = 0
         self.dirty = True
         bank.touch()
         self._clamp()
+        self._hist.record([pre, ("sfxs", len(bank.sfx), self.sfx_idx, 0, s.to_dict())])
+        return True
+
+    def recut_clip(self, pcm):
+        """Record over the current clip: its sound keeps its place in the
+        bank, so sfx(n) and every song row still play it, and takes a clip
+        file no sound names (the one it leaves still holds what a journal
+        undo brings back); one undo step. False where it is not a clip."""
+        s = self.cur_sfx()
+        if s is None or getattr(s, "clip", None) is None or self.view != self.SFX_VIEW:
+            return False
+        if s.clip and s.clip not in self._takes:
+            self._takes[s.clip] = s.pcm
+        self._push_undo()
+        s.clip = self.bank.free_clip(self._takes)
+        s.pcm = pcm
+        self._takes[s.clip] = pcm
+        self.bank.unsaved.add(s.clip)
+        self._commit_op()
         return True
 
     def duplicate_track(self):
@@ -671,7 +700,8 @@ class MusicEditor(OpHistoryMixin):
             if obj is None:
                 return None
             return ("sfx", self.sfx_idx, [list(st) for st in obj.steps],
-                    obj.speed, obj.loop, self.step, getattr(obj, "name", None))
+                    obj.speed, obj.loop, self.step, getattr(obj, "name", None),
+                    getattr(obj, "clip", None))
         obj = self.cur_track()
         if obj is None:
             return None
@@ -695,7 +725,8 @@ class MusicEditor(OpHistoryMixin):
             if self.view == self.SFX_VIEW and self.sfx_idx == idx:
                 cursor = self.step
             return ("sfx", idx, [list(st) for st in obj.steps],
-                    obj.speed, obj.loop, cursor, getattr(obj, "name", None))
+                    obj.speed, obj.loop, cursor, getattr(obj, "name", None),
+                    getattr(obj, "clip", None))
         if not (0 <= idx < len(self.bank.music)):
             return None
         obj = self.bank.music[idx]
@@ -706,7 +737,12 @@ class MusicEditor(OpHistoryMixin):
                 obj.loop, cursor, list(rs) if rs else None)
 
     def _restore(self, snap):
-        """Write a _snapshot() tuple back over the bank + re-point the cursor."""
+        """Write a _snapshot() tuple back over the bank + re-point the cursor;
+        an "sfxs" one (add_clip's) is the bank's sounds' count, the one past
+        the fewer appended (from its dict, its PCM the take's) or dropped."""
+        if snap[0] == "sfxs":
+            self._restore_count(snap)
+            return
         kind, idx, data, speed, loop, cursor = snap[:6]
         if kind == "sfx":
             if not (0 <= idx < len(self.bank.sfx)):
@@ -717,6 +753,11 @@ class MusicEditor(OpHistoryMixin):
             obj.loop = loop
             if len(snap) > 6:
                 obj.name = snap[6]
+            if len(snap) > 7 and snap[7] != getattr(obj, "clip", None):
+                obj.clip = snap[7]
+                if snap[7] in self._takes:
+                    obj.pcm = self._takes[snap[7]]
+                    self.bank.unsaved.add(snap[7])
             self.view = self.SFX_VIEW
             self.sfx_idx = idx
             self.step = cursor
@@ -731,6 +772,29 @@ class MusicEditor(OpHistoryMixin):
             self.view = self.SONG_VIEW
             self.track_idx = idx
             self.slot = cursor
+        self._clamp()
+
+    def _restore_count(self, snap):
+        _kind, n, idx, cursor, entry = snap
+        sfx = self.bank.sfx
+        if len(sfx) == n + 1 and entry is None:
+            sfx.pop()
+        elif len(sfx) == n - 1 and entry is not None:
+            s = self._new_sfx()
+            if s is None:
+                return
+            s.steps = []
+            s.loop = entry.get("loop", False)
+            s.filters = entry.get("filters", 0)
+            s.name = entry.get("name")
+            s.clip = entry.get("clip")
+            s.pcm = self._takes.get(s.clip)
+            sfx.append(s)
+            if s.clip in self._takes:
+                self.bank.unsaved.add(s.clip)
+        self.view = self.SFX_VIEW
+        self.sfx_idx = idx
+        self.step = cursor
         self._clamp()
 
     def _push_undo(self):

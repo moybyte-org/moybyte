@@ -342,9 +342,11 @@ class AudioBank:
             if s.clip in got:
                 s.pcm = got[s.clip]
 
-    def free_clip(self):
-        """A clip file name no SFX names yet: clip_00.pcm, clip_01.pcm, ..."""
+    def free_clip(self, taken=()):
+        """A clip file name no SFX names yet, nor `taken` does: clip_00.pcm,
+        clip_01.pcm, ..."""
         used = set(s.clip for s in self.sfx if s.clip)
+        used.update(taken)
         n = 0
         while "clip_%02d.pcm" % n in used:
             n += 1

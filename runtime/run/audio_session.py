@@ -102,8 +102,13 @@ class AudioSession:
         self._pushed = b
         self._rev = b.rev
         # SPEC.md 8.4: the kernel keeps each clip file by name across banks,
-        # so only a file it lacks, or whose PCM changed, crosses again.
-        for name, pcm in b.clips().items():
+        # so only a file it lacks, or whose PCM changed, crosses again; a
+        # file the bank no longer names may give way to another's, so it
+        # crosses again if the bank names it once more.
+        held = b.clips()
+        for name in [n for n in self._clips if n not in held]:
+            del self._clips[name]
+        for name, pcm in held.items():
             if self._clips.get(name) is not pcm:
                 try:
                     self._na.clip(self.h, name, pcm)

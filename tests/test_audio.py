@@ -707,6 +707,57 @@ def test_music_editor_duplicate_sfx_adds_bank_slot_and_selects_copy():
     assert [list(s) for s in b.sfx[orig_idx].steps] == src_steps
 
 
+def test_a_recording_added_is_one_undo_step():
+    """#8: a kept take is a clip appended to the bank, one step of the
+    editor's op-history: undo takes it off, redo puts it back, PCM and all,
+    and the ops stay JSON for the journal."""
+    import json
+    me, b = _music_editor()
+    n = len(b.sfx)
+    pcm = b"\x10\x00" * 50
+    assert me.add_clip(pcm, "Recording")
+    assert len(b.sfx) == n + 1 and me.sfx_idx == n and b.sfx[n].pcm is pcm
+    json.dumps(me._hist._undo)
+    assert me.undo()
+    assert len(b.sfx) == n and me.sfx_idx < n
+    assert me.redo()
+    s = b.sfx[n]
+    assert s.clip == "clip_00.pcm" and s.pcm is pcm and s.name == "Recording"
+    assert me.sfx_idx == n and "clip_00.pcm" in b.unsaved
+
+
+def test_recording_again_keeps_the_sounds_place_and_is_one_undo_step():
+    """#8: Record again over a clip keeps its index, so sfx(n) and a song row
+    still reach it; its take lands in a file no sound names (the old one
+    keeps what a journal undo brings back); undo gives the old take back."""
+    me, b = _music_editor()
+    old, new = b"\x01\x00" * 40, b"\x02\x00" * 40
+    assert me.add_clip(old)
+    n = me.sfx_idx
+    b.music[0].pattern = [n]
+    b.unsaved.clear()
+    assert me.recut_clip(new)
+    s = b.sfx[n]
+    assert me.sfx_idx == n and b.music[0].pattern == [n]
+    assert s.pcm is new and s.clip == "clip_01.pcm" and b.unsaved == {"clip_01.pcm"}
+    assert me.undo()
+    assert b.sfx[n] is s and s.pcm is old and s.clip == "clip_00.pcm"
+    assert "clip_00.pcm" in b.unsaved
+    assert me.redo()
+    assert s.pcm is new and s.clip == "clip_01.pcm"
+    me.select_sfx(-1)
+    assert not me.recut_clip(new)                  # not a clip: nothing to record over
+
+
+def test_a_duplicated_clip_is_a_clip():
+    me, b = _music_editor()
+    pcm = b"\x03\x00" * 10
+    me.add_clip(pcm)
+    me.duplicate_sfx()
+    d = me.cur_sfx()
+    assert d.clip == "clip_00.pcm" and d.pcm is pcm and d.steps == []
+
+
 def test_music_editor_duplicate_sfx_appends_so_bank_ids_stay_stable():
     # Bank index is a cross-referenced id (song pattern slots + cart sfx(n) calls
     # store raw indices): duplicating an EARLY sfx must not shift any later sfx's
