@@ -172,13 +172,21 @@ CATALOG = {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
         "label": "forever",
         "slots": [],
-        "emit": "forever",   # NOTE: emits a bounded loop on-cart (see compiler)
+        "emit": "forever",   # its body once a frame, its script a thread (see compiler)
+    },
+    # Editor Junior's "always" strip (docs/junior_learning_2026-12.md §5): its
+    # body every frame where it stands, after the page's rules.
+    "always": {
+        "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
+        "label": "always",
+        "slots": [],
+        "emit": "inline",
     },
     "wait": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait {secs} seconds",
         "slots": [_slot("secs", SLOT_NUMBER, default=1, pick=(1, 10))],
-        "emit": "_wait({secs})",
+        "emit": "wait",      # the frames pass, its script a thread (see compiler)
     },
     "repeat_until": {
         "category": CAT_CONTROL, "shape": SHAPE_CBLOCK,
@@ -190,10 +198,7 @@ CATALOG = {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait until {cond}",
         "slots": [_slot("cond", SLOT_EXPR)],
-        # frame loop: a true block-until can't run (it would freeze the console), so
-        # this is a documented no-op -- the cart's own _update keeps polling each
-        # frame, which is how a kid actually waits for a condition (see _HELPER_WAIT_UNTIL).
-        "emit": "_wait_until({cond})",
+        "emit": "wait_until",  # a frame at a time, its script a thread (see compiler)
     },
     "stop": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
@@ -530,6 +535,14 @@ CATALOG = {
         # the current actor overlaps ANY live actor of tag {tag} (AABB, 8px boxes).
         "slots": [_slot("tag", SLOT_TEXT, default="")],
         "expr": "touching({__actor__}, {tag})",
+    },
+    "actor_bumps": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "bumps {tag}?",
+        # true on the frame the current actor STARTS touching an actor of tag
+        # {tag}: once a touch, as Editor Junior's bump fires.
+        "slots": [_slot("tag", SLOT_TEXT, default="")],
+        "expr": "_bump({__actor__}, {tag})",
     },
     "touching_edge": {
         "category": CAT_ACTORS, "shape": SHAPE_EXPR,

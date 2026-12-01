@@ -447,7 +447,7 @@ CONFIGS = {
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="desk_popovers"),
     # Editor Junior on the P4's desk (docs/media/editor_2026-12/README.md):
-    # its frame, the pickers, the keys' ring, the words, Peek code and the
+    # its frame, the pickers, the keys' ring, the words, a bump rule and the
     # full Editor's band after Grow
     "p4_1024x600_cs2_fs1_junior": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
@@ -1969,16 +1969,18 @@ _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
 
 
 JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_keys",
-                   "junior_words", "junior_peek", "junior_map", "junior_map_undo",
-                   "junior_map_keys", "junior_paint", "junior_music", "junior_sounds",
+                   "junior_words", "junior_bumps", "junior_map", "junior_map_undo",
+                   "junior_map_keys", "junior_map_backdrop", "junior_map_things",
+                   "junior_map_show", "junior_paint", "junior_music", "junior_sounds",
                    "junior_grown")
 
 
 def _junior_plan(ws):
     """Editor Junior over Moy's Jump, its game held on one frame (a running
     cart never settles): the Rules page, a strip's picker, the number picker,
-    the focus ring after a key, Words on the level's page, Peek code, the
-    Map with the keys' cell, the Paint and Music pages, a sound tile's
+    the focus ring after a key, Words on the level's page and on the
+    spikes' (their bump rule), the Map with the keys' cell, its Backdrop and
+    Things drawers and "show me", the Paint and Music pages, a sound tile's
     picker, and the full Editor's band once a block Junior has no tile for
     is in the cart."""
     from runtime import host_app
@@ -2018,12 +2020,8 @@ def _junior_plan(ws):
         ws.editor_app.open_zone_tab("words")
         jr.page = R.LEVEL
 
-    def peek():
-        jr = j()
-        ws.editor_app.open_zone_tab("words")
-        jr.page = "coin"
-        jr.picked = 0
-        ws.editor_app.open_zone_tab("peek")
+    def bumps():
+        j().page = "spikes"
 
     def held():
         for _ in range(3):
@@ -2033,7 +2031,7 @@ def _junior_plan(ws):
 
     def map_page():
         jr = j()
-        ws.editor_app.open_zone_tab("peek")
+        ws.editor_app.open_zone_tab("words")
         jr.tab = "map"
         jr.play_level(1)
         held()
@@ -2055,6 +2053,16 @@ def _junior_plan(ws):
         jr.mapview().flash = None
         jr.keys = True
         jr.focus = (2, 0)
+        held()
+
+    def map_drawer(kind):
+        jr = j()
+        jr.keys = False
+        jr.mapview().drawer = kind
+        held()
+
+    def map_show():
+        j().mapview().show_me = True
         held()
 
     def paint():
@@ -2085,8 +2093,10 @@ def _junior_plan(ws):
         be.reflow()
 
     return [("junior_rules", rules), ("junior_picker", picker), ("junior_number", number),
-            ("junior_keys", keys), ("junior_words", words), ("junior_peek", peek),
+            ("junior_keys", keys), ("junior_words", words), ("junior_bumps", bumps),
             ("junior_map", map_page), ("junior_map_undo", map_undo), ("junior_map_keys", map_keys),
+            ("junior_map_backdrop", lambda: map_drawer("backdrop")),
+            ("junior_map_things", lambda: map_drawer("things")), ("junior_map_show", map_show),
             ("junior_paint", paint), ("junior_music", music), ("junior_sounds", sounds),
             ("junior_grown", grown)]
 

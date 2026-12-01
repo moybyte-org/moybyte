@@ -181,18 +181,22 @@ def test_nested_repeat_indentation():
     assert sum(1 for c in fake.calls if c[0] == "pix") == 6
 
 
-def test_forever_is_bounded_and_wait_is_noop():
+def test_forever_runs_once_a_frame_and_wait_waits_its_seconds():
     prog = _program(
-        [],
-        [mk("on_start", children=[mk("wait", {"secs": 1})]),
+        ["n"],
+        [mk("on_start", children=[mk("set_var", {"var": "n", "value": 1}),
+                                  mk("wait", {"secs": 1}),
+                                  mk("set_var", {"var": "n", "value": 2})]),
          mk("on_draw", children=[
              mk("forever", children=[mk("cls", {"color": "black"})])])],
     )
     src = blocks.compile_blocks(prog)
-    assert "while True" not in src                     # never an unbounded loop
-    assert "range(100000)" in src
-    assert "def _wait(" in src                         # wait helper emitted
     _assert_micropython_safe(src)
+    fake = _run_cart(src, frames=20)                   # 2/3 of a second at 30 fps
+    assert fake["n"] == 1                              # still waiting
+    assert sum(1 for c in fake.calls if c[0] == "cls") == 20   # one pass a frame
+    fake = _run_cart(src, frames=40)
+    assert fake["n"] == 2                              # the second passed
 
 
 # ----------------------------------------------------------------------------
@@ -563,3 +567,50 @@ def test_tap_only_red_is_in_the_device_cart_bundle():
     assert tg[0].get("blocks"), "Tap Only Red must carry blocks.json into the bundle"
     # the rendered module is valid Python (repr round-trips)
     compile(gen_device_carts.render_module(carts), "<carts_data>", "exec")
+
+
+class _Actor:
+    def __init__(self, x=0, y=0):
+        self.x, self.y, self.flags = x, y, {}
+
+
+def test_bumps_is_true_once_a_touch():
+    prog = {"vars": ["n"], "scripts": [], "objects": [{"tag": "coin", "scripts": [
+        mk("on_update", children=[
+            mk("if", {"cond": mk("actor_bumps", {"tag": "moy"})},
+               children=[mk("change_var", {"var": "n", "value": 1})])])]}]}
+    src = blocks.compile_blocks(prog)
+    _assert_micropython_safe(src)
+    fake = _FakeAPI()
+    coin = _Actor()
+    fake["actors"] = lambda tag: [coin]
+    fake["draw_scene"] = lambda: None
+    touching = [False]
+    fake["touching"] = lambda a, tag: touching[0]
+    _run_cart(src, frames=2, fake=fake)
+    assert fake["n"] == 0
+
+    def frames(k, touch):
+        touching[0] = touch
+        for _ in range(k):
+            fake["_update"](1 / 30)
+    frames(5, True)
+    assert fake["n"] == 1                       # five frames touching: one bump
+    frames(1, False)
+    frames(1, True)
+    assert fake["n"] == 2                       # the next touch bumps again
+
+
+def test_bounce_turns_at_the_carts_own_canvas_edge():
+    prog = {"vars": [], "scripts": [], "objects": [{"tag": "ball", "scripts": [
+        mk("on_update", children=[mk("bounce_edge")])]}]}
+    src = blocks.compile_blocks(prog)
+    assert "312" not in src and "232" not in src
+    fake = _FakeAPI()
+    fake["W"], fake["H"] = 160, 120
+    ball = _Actor(155, 50)
+    ball.flags["dir"] = 90
+    fake["actors"] = lambda tag: [ball]
+    fake["draw_scene"] = lambda: None
+    _run_cart(src, frames=1, fake=fake)
+    assert ball.flags["dir"] == 270 and ball.x == 151    # inside a 160-wide canvas

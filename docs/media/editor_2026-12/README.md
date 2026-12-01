@@ -281,7 +281,7 @@ and hints under touch.
 The approved layout (2026-11-30) is drawn in the theme:
 - The full-screen Editor's strip keeps the cart's title and the window's
   buttons, without the workspace row. Between them sit the grown-ups' two
-  controls: **Aa** (words) and **Peek code**.
+  controls: **Aa** (words) and **Grow** (the full Editor).
 - A 112 px rail holds four 88 px picture tabs (the open one on the
   selection plate), then Undo and Redo at its foot.
 - The 548 px work area is between the rail and the game.
@@ -354,19 +354,25 @@ goes back.
   - world: green (the level, and the score).
 
   The blob is never an action tile: a rule on the blob's page acts on the
-  blob. The blob's starter rules:
-  - ← → held → walk that way (one rule for both directions, speed 2);
-  - ↑ pressed → jump 3;
-  - the blob touches a coin → the coin sound, score +1, the coin goes;
-  - the blob touches the flag → next level;
-  - the blob touches spikes → the level again.
+  blob. A rule belongs to a kind of thing, and a bump rule is on the page
+  of the thing bumped (docs/junior_learning_2026-12.md §2.2). The starter's
+  rules (the mockups predate the bump rules' move and gravity's strip):
+  - on Moy's page: ← → held → walk that way (one rule for both directions,
+    speed 2); ↑ pressed → jump 3; always → fall 5 (gravity, 0 to 10);
+  - on the coin's: Moy bumps me → score +1, the coin sound, the coin goes;
+  - on the flag's: Moy bumps me → next level;
+  - on the spikes': Moy bumps me → the sound, the level again.
 
-  A contact trigger is the blob touching the thing. The score is "+1" on
+  A bump trigger is the other thing's picture with a star at its corner.
+  The always trigger is a round arrow; a page has one at most, and its
+  actions run every frame after the page's rules. The score is "+1" on
   the game's coin counter. The level's page holds "level starts → music
-  on" (`junior_rules-words`). A number tile shows its count as dots.
+  on" (`junior_rules-words`). A number tile shows its count as dots, 0 as
+  an empty ring.
 - **When a rule fires.** A held-key trigger fires every frame the key is
   held, so walking is continuous. A pressed-key trigger fires once a press.
-  A contact trigger fires once as the touch begins. "Level starts" fires
+  A bump fires once as the touch begins. Always fires every frame.
+  "Level starts" fires
   each time the level starts or restarts. A strip's actions run left to
   right in the same frame.
 - **The picker** (`junior_rules-picker`). Tapping a + opens a panel under
@@ -383,15 +389,19 @@ goes back.
   down the sprite. The sprite is 8×8 at up to 36 px a pixel (as the
   height holds), a clear pixel the grey checker the Sprite tab shows
   (`view_host.sprite_cells`, one body for both), with 12 MOY64 swatches
-  beside it and the cart's six things in a tray, each over the same
-  checker. The tray's dashed **+** makes a new sprite (owner, 2026-12-01),
-  which joins the tray once it has a pixel; four fit (sheet tiles 32 to
-  35), and the tray's tiles narrow to hold them.
+  beside it and the Map's three drawers at the foot, whose stamps pick the
+  picture painted (docs/junior_learning_2026-12.md §6.2). A drawer's dashed
+  **+ new** makes an empty picture of its kind and opens it; four fit
+  (sheet tiles 32 to 35).
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
-  blob at its start and the flag. The flag is the level's goal; the start
-  is where the blob is placed. The page is a 24 px grid, and the stamp tray
-  holds brick, grass, coin, spikes, flag, blob and the eraser.
+  blob at its start and the flag; **show me**, an eye over its switch, at
+  their end. The flag is the level's goal; the start is where the blob is
+  placed. The page is a 24 px grid, its Backdrop faded, and at its foot
+  are the three drawers (docs/junior_learning_2026-12.md §6.1): Ground
+  (the brick with its firm edge), Backdrop (a faded cloud) and Things (a
+  coin with its rule dot) as tabs over the open drawer's stamps, each in
+  its kind's look, its dashed + new, and the eraser.
 - **Music, as chords** (owner, 2026-11-30: "they should use chords for
   music, that should be simpler and sounds better").
   - Four chord tiles in one key, each in its own hue wherever it shows:
@@ -417,10 +427,13 @@ goes back.
 - **Words.** With **Aa** on, every tile has its word under it
   (`junior_rules-words`). With it off, tapping and holding a tile shows its
   word (`junior_paint`: "mirror: on").
-- **A grown-up's way to the code.**
-  - **Peek code** (`junior_peek`) shows the cart's code read only, with the
-    `if` the picked strip compiled to lit.
-  - Its **grow tile** opens the cart in the full Editor.
+- **A grown-up's way to the code.** Junior shows no code (owner,
+  2026-12-01; docs/junior_learning_2026-12.md §7).
+  - **Grow** on the bar opens the cart in the full Editor, on Blocks with
+    the rule last touched selected (the block of its tile last picked, as
+    `jump(3)` inside `if btnp("up"):`), or from Music on the Music tab with
+    the song selected. (`junior_peek`, drawn before, shows the Peek code
+    view Grow replaced.)
   - In the full Editor, a band offers **Back to Junior** while Junior can
     still read every line. Once it cannot, the band says why and offers the
     line (`junior_grown`).
@@ -481,18 +494,25 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 
 - **A mode of the one Editor.** Junior is the desk Editor's workspace
   `junior` (`runtime/editors/editor_panes.py`), as the theme mode is one;
-  its head lends the bar Words and Peek code (`runtime/editors/editor_ui.py`),
+  its head lends the bar Words and Grow (`runtime/editors/editor_ui.py`),
   and `runtime/editors/junior.py` draws and drives the rest. A 320×240
   board opens a Junior cart in the full Editor.
 - **Rules is the Blocks tab's program seen as strips**
   (`runtime/editors/junior_rules.py`): an edit is a Blocks undo step, saved
   at once, and the frame's playtest starts again. A thing's page is its
   `on_update` (and its `on_start`, as "level starts"); the level's page is
-  the program's own scripts.
-- **The starter's bare `fall()` is hidden.** A bare call with no arguments
-  at the top of an `on_update` is the thing's body (gravity, the ground,
-  the walls): kept in its place, never a strip, and no bar to Back to
-  Junior. A new rule goes in before it.
+  the program's own scripts. A bump trigger is the `actor_bumps` block
+  ("bumps TAG?"), true on the frame a touch begins; the always strip is the
+  `always` block, whose body runs where it stands.
+- **The starter's bare `body()` is hidden.** A bare call with no arguments
+  at the top of an `on_update` is the thing's body (the ground, the walls,
+  the level's ceiling): kept in its place, never a strip, and no bar to
+  Back to Junior. A new rule goes in before the always strip and the body.
+- **Gravity is a rule.** Moy's "always → fall 5" calls the starter's
+  `fall(n)`, which sets the frame's pull; the body applies it and clears
+  it, so with no fall action there is no pull. The jump's speed is fixed,
+  so its height scales with the pull. A hero buried in Ground as the level
+  starts is lifted to the first free cell above it.
 - **A level is a scene and a region of the one map**
   (`runtime/editors/junior_map.py`). Level n is the scene `level<n+1>`,
   whose actors (its Moy, the start; its flag, the goal; its coins and
@@ -505,8 +525,23 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   the starter reads as `setting "level"`; the game's own `level` moving on
   moves Junior's. A thumbnail's tap sets it and restarts the run; every
   edit restarts it. The engine has no notion of a level.
-- **Map** edits through the full Editor's cores: a terrain stamp or the
-  eraser on a tile is a `MapEditor` stroke, an actor stamp a `SceneEditor`
+- **The kinds** (`runtime/editors/junior_kinds.py`) name what the cart
+  already is: a map tile's picture with flag 0 is Ground, without it
+  Backdrop, and a scene's actors are Things, a kind a tag. A stamp dragged
+  onto another drawer's tab (or, with keys, A held on it) moves its
+  picture there everywhere it is used, as one step of Junior's Undo: the
+  flag flips, or every cell of it becomes a thing of a new kind `t<tile>`,
+  or every thing of a kind becomes a cell, its object keeping the picture
+  (`"tile"`) for its rules' page, which shows it dashed while no thing of
+  the kind is placed. The move snapshots the flags, the map's cells and the
+  scenes, and Undo puts them back in place, so the cores' own steps before
+  it stay true. The hero is never moved out of Things. The Backdrop
+  drawer's first stamp is the sky, the colour of the level's `cls`, which
+  a tap steps through six. **Show me** lays the kinds over the page:
+  Ground hatched inside its firm edges, Backdrop's dotted outline, and
+  every thing ringed with its rule dot.
+- **Map** edits through the full Editor's cores: a tile stamp or the
+  eraser on a tile is a `MapEditor` stroke, a thing's stamp a `SceneEditor`
   placement on the level's scene (Moy's stamp moves the level's one start).
   The page is a 24 px grid a drag pans; under the keys a ring is the cell
   ↵ stamps on, which the arrows move (past the level's top or foot the
@@ -514,8 +549,9 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   moves every cell an earlier step names, so the map's steps go.
 - **Paint** (`runtime/editors/junior_paint.py`) paints through a
   `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
-  one of its steps. The things' tray picks the sprite (an actor's is the
-  one its actors wear).
+  one of its steps. Its drawers are the Map's: a stamp picks the picture
+  (a kind's is the one its things wear), and a move or the sky there is
+  the same step.
 - **Music** (`runtime/editors/junior_music.py`) reads and writes the song
   of "How Junior's music maps onto the engine" through a `MusicEditor` of
   its own over the live bank, each change one of its steps (`change`). The
@@ -535,7 +571,8 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   (`"picks"` on a `proc_def`), which the Blocks tab's picker takes too.
 - **Play** moves the frame's game into a window of its own, full screen,
   as the pause card's Play in a window does.
-- **Grow** clears the manifest's field. The full Editor's band offers Back
+- **Grow** clears the manifest's field and lands where Junior was
+  (`Junior.grown_at`). The full Editor's band offers Back
   to Junior for a cart left this session; a grey tile's way out (or the
   Music page's, for a song of another form) leaves the field as it is.
 
@@ -598,7 +635,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 | `moy-dark_junior_rules-number` | the number picker under the jump strip |
 | `moy-dark_junior_rules-keys` | after a key press: the focus ring on the jump tile and the hint strip |
 | `moy-dark_junior_rules-words` | Aa on: the level's rules page with "level starts → music on" |
-| `moy-dark_junior_peek`, `moy-dark_junior_grown` | Peek code with the coin rule's `if` lit and the grow tile; the full Editor saying why Back to Junior is off |
+| `moy-dark_junior_peek`, `moy-dark_junior_grown` | Peek code as it was before Grow replaced it (the coin rule's `if` lit, the grow tile); the full Editor saying why Back to Junior is off |
 | `moy-dark_junior_paint` | Paint with the mirror on, held to show its word |
 | `moy-dark_junior_map`, `moy-dark_junior_map-undo` | Map on level 2, the frame playing it; Undo landing on Map, the coin flashed and the level restarted |
 | `*_junior_music` | Music as chords: Am sounding, Hear on with its playhead, the drum row, three instruments |

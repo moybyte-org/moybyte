@@ -16,8 +16,9 @@ point-towards, graphic effects, and trig operators**.
 1. **Clones** — `create clone of ()`, `when I start as a clone`, `delete this clone`.
    Our per-tag actors are static (placed in the scene); true runtime spawning is the
    biggest game-enabler still missing. (`remove me` already covers delete.)
-2. **Real timing** — `wait () seconds` is currently a **no-op** (frame-based); add a
-   real per-actor/global timer so waits and `timer` work. Also `glide () secs to …`.
+2. **Timing beyond wait** — `wait () seconds`, `wait until` and `forever` let
+   frames pass (a script holding one is a thread, `runtime/editors/blocks.py`'s
+   `_TIMED`); `timer` and `glide () secs to …` are still missing.
 3. **`point towards` (mouse / sprite)** + **`go to` (mouse / random / sprite)** —
    the clean way to do directional/aim controls (Scratch does the trig for you).
 4. **`ask () and wait` / `answer`** — text input, huge for quizzes/adventures.
@@ -66,7 +67,8 @@ point-towards, graphic effects, and trig operators**.
 
 ### Control
 - ✓ if · if/else · repeat (n) · forever · wait until · repeat until · stop
-- ~ **wait () seconds** exists but is a **no-op** (frame-based; no real timer)
+- ✓ **wait () seconds**: its script waits while the frames pass (as `forever`
+  runs its body once a frame and `wait until` checks once a frame)
 - ✓ break out of loop (our addition)
 - ✗ **clones**: create clone of () · when I start as a clone (`delete this clone`
   ≈ our `remove me`)
@@ -111,8 +113,8 @@ point-towards, graphic effects, and trig operators**.
 ## Big structural gaps (beyond individual blocks)
 - **Clones / runtime spawning** — actors are placed in the scene at author time; a
   cart can't spawn new ones. (See #109 for the actor model.)
-- **A real clock** — `wait`/`timer`/`glide` all need frame-time accumulation per
-  actor/globally; today `wait` no-ops.
+- **A clock** — `timer` and `glide` need time kept per actor or globally;
+  `wait` waits (its script a thread).
 - **Costumes & backdrops as first-class** — costumes are raw tile ids; there's no
   per-sprite costume list with names, and the Stage has no backdrop of its own.
 - **On-stage monitors** — no variable/list watchers drawn on the game screen.

@@ -238,6 +238,13 @@ why  = """
 Editor Junior's Paint page, imported only by `junior.py` (see above)."""
 
 [[modules.shared.deny]]
+file = "junior_kinds.py"
+kind = "tier"
+why  = """
+Editor Junior's kinds of tile and its drawers, imported only by `junior.py`
+and its Map and Paint pages (see above)."""
+
+[[modules.shared.deny]]
 file = "junior_music.py"
 kind = "tier"
 why  = """
