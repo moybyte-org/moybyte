@@ -81,7 +81,100 @@ class MusicLayout(LayoutBase):
     (`editor_music.music_page`) fills."""
 
 
-class MusicEditorUI:
+def is_clip(s):
+    """Whether sound `s` is a clip (SPEC.md 8.4), a recording with no steps."""
+    return s is not None and getattr(s, "clip", None) is not None
+
+
+def clip_secs(s):
+    """A clip's length as its count shows it."""
+    return "%.1f s" % (len(s.pcm) / (2.0 * CLIP_RATE)) if s.pcm else "No recording"
+
+
+class _ClipHost(clip_record.RecordHost):
+    """The recorder's host half both Music pages share: a kept take becomes
+    a new sound, or after Record again the current clip's take; a take heard
+    on the session's sample voice; a clip drawn as its waveform. A host
+    defines `clip_editor()` (the MusicEditor a take goes to) and `run`, and
+    its page a `close` action."""
+
+    again = False               # the recorder records over the current clip
+    _heard = 0                  # the take playing on the sample voice, its clip handle
+    _wave = (None, ())          # the clip drawn last: its pcm and its bars
+
+    def take(self, again):
+        """The recorder, for a new sound or (again) over the current clip."""
+        self.again = again
+        self.rec_open()
+
+    def rec_kept(self, pcm):
+        me = self.clip_editor()
+        if me is None:
+            return
+        if me.recut_clip(pcm) if self.again else me.add_clip(pcm, "Recording"):
+            self.rec_close()
+            self.run("close")
+            self.ws.mark_dirty()
+        elif not self.again:
+            self.rec_error = "This cart holds 8 recordings"
+
+    def rec_hear(self, pcm):
+        """Play a take that is not a sound yet on the session's sample voice
+        (None: stop it)."""
+        na = audio_session.native()
+        au = self.ws.run.audio
+        if na is None or au is None or not au.h:
+            return
+        if self._heard:
+            try:
+                na.sample_free(self._heard)
+            except ValueError:
+                pass
+            self._heard = 0
+        if pcm:
+            au.focus()
+            self._heard = na.sample_load(pcm, CLIP_RATE)
+            na.sample_play(au.h, self._heard, 0)
+
+    def rec_hearing(self):
+        na = audio_session.native()
+        au = self.ws.run.audio
+        if not self._heard or na is None or au is None or not au.h:
+            return False
+        return bool(na.active(au.h) & 0x80)
+
+    def rec_ink(self):
+        th = self.ws.theme_colors
+        return th.get("danger", th["value"]), th["border"]
+
+    _rec_shown = None           # what `rec_frame` handed the page last
+
+    def rec_frame(self):
+        """A frame while the recorder shows: its take read, and what it
+        shows handed to the page's `rec_sync` where it moved."""
+        if self.rec_tick():
+            self.ws.request_frame()
+        r = self.recorder
+        if r is not None:
+            vals = (self.rec_vals(), self.rec_error or ("Up to 2 seconds" if not r.levels else ""))
+            if vals != self._rec_shown:
+                self._rec_shown = vals
+                self.run("rec_sync", vals)
+
+    def draw_clip(self, cv, s, x, y, w, h, gap):
+        """Clip `s` as its waveform's bars across (x, y, w, h); a clip whose
+        file is missing a flat line."""
+        th = self.ws.theme_colors
+        if not s.pcm:
+            cv.rect(x, y + h // 2, w, 1, th["border"])
+            return
+        n = clip_record.BARS
+        if self._wave[0] is not s.pcm:
+            self._wave = (s.pcm, clip_record.waveform(s.pcm, n))
+        clip_record.draw_bars(cv, x, y, w, h, self._wave[1], n, th["value"], th["border"], gap)
+
+
+class MusicEditorUI(_ClipHost):
     """The music/sound editor's UI: the host of the handheld page, the keys
     and the preview. One instance lives on Workstation (`self.music_ui`),
     built once in Workstation.__init__; `ws.music_ui.build()` is called
@@ -137,8 +230,8 @@ class MusicEditorUI:
         pg.run_action(pg.actions[name], args, "host")
 
     def popped(self):
-        """Whether the speed popover is open."""
-        return self.page is not None and self.s.pop
+        """Whether a popover is open: the speed's, the name's or the recorder's."""
+        return self.page is not None and (self.s.pop or self.s.asking != "none")
 
     def pointer(self, px, py, click):
         """A pointer sample on the tab (the layer's, after the bar's): the
@@ -166,8 +259,12 @@ class MusicEditorUI:
 
     def release_mic(self):
         """A take in progress lets the microphone go (the Editor closed)."""
+        self.rec_close()
         if self._sound is not None:
             self._sound.rec_close()
+
+    def clip_editor(self):
+        return self.musicedit
 
     def reset(self):
         """Drop the active editor + preview flag -- called from Workstation.open()
@@ -175,6 +272,8 @@ class MusicEditorUI:
         call this (pre-existing asymmetry, preserved as-is)."""
         self.musicedit = None
         self.music_preview = None
+        if self.page is not None and self.s.asking != "none":
+            self.run("close")
         self.grid.reset()
         if self._sound is not None:
             self._sound.reset()
@@ -199,9 +298,10 @@ class MusicEditorUI:
         """The core's state the page shows, handed to its `sync` hook where
         it moved."""
         me = self.musicedit
+        clip = mic = False
         if me is None:
             vals = (True, False, "", 1, False, False, "", [], "", 0, "", False, False, False,
-                    [], "", 12)
+                    [], "", 12, clip, mic)
         else:
             song = me.view == me.SONG_VIEW
             obj = me.cur_track() if song else me.cur_sfx()
@@ -213,6 +313,10 @@ class MusicEditorUI:
                 count = "%d slot%s" % (n, "" if n == 1 else "s")
                 lower, higher = me.slot_ends()
                 rows, at, vol = self._slots(me), str(me.slot) if n else "", ""
+            elif is_clip(obj):
+                clip, mic = True, clip_record.can_record()
+                lower = higher = False
+                count, rows, at, vol = clip_secs(obj), [], "", ""
             else:
                 st = me.cur_step()
                 p = st[0] if st is not None else -1
@@ -229,7 +333,8 @@ class MusicEditorUI:
                 rows, at, vol = [], "", str(st[2]) if st is not None else ""
             vals = (False, song, name, int(obj.speed) if obj is not None else 1,
                     self.music_preview is not None, bool(obj is not None and obj.loop),
-                    count, rows, at, self._pad_w(), vol, lower, higher, paged, grid, grid_at, rh)
+                    count, rows, at, self._pad_w(), vol, lower, higher, paged, grid, grid_at, rh,
+                    clip, mic)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -273,6 +378,14 @@ class MusicEditorUI:
         if me is not None and me.view == me.SFX_VIEW and self.grid.pointer(me, kind, row, x, y):
             self.ws.mark_dirty()
 
+    def draw_wave(self, cv, x, y, w, h):
+        """The clip's waveform in the grid's room."""
+        me = self.musicedit
+        s = me.cur_sfx() if me is not None else None
+        if is_clip(s):
+            fs = max(1, getattr(cv, "font_scale", 1))
+            self.draw_clip(cv, s, x + 4 * fs, y + 4 * fs, w - 8 * fs, h - 8 * fs, fs)
+
     def draw_grid_row(self, cv, i, x, y, w, h):
         """Row `i` of the Sound view's note grid in its part of the table."""
         me = self.musicedit
@@ -311,13 +424,18 @@ class MusicEditorUI:
             me.nudge_speed(v - obj.speed)
         self.ws.mark_dirty()
 
+    def set_name(self, text):
+        if self.musicedit is not None:
+            self.musicedit.set_name(text)
+        self.ws.mark_dirty()
+
     def _stop(self):
         if self.music_preview is not None:
             self._stop_music_preview()
 
     def act(self, verb):
-        """A verb of the page: "prev", "next", "hear", "loop", the grid's
-        pager's ("page-", "page+") or a pad's ("lower", "higher", "wave",
+        """A verb of the page: "prev", "next", "hear", "loop", a clip's
+        ("again", "rename"), the grid's pager's ("page-", "page+") or a pad's ("lower", "higher", "wave",
         "vol", "rest", "add", "dup", "del", "copy", "paste", "up", "down")."""
         me = self.musicedit
         if me is None:
@@ -333,6 +451,13 @@ class MusicEditorUI:
                 self._play_music_preview()
         elif verb == "loop":
             me.toggle_loop()
+        elif verb == "again":
+            if clip_record.can_record() and is_clip(me.cur_sfx()):
+                self._stop()
+                self.take(True)
+                self.run("rec_open")
+        elif verb == "rename":
+            self.run("rename_open", getattr(me.cur_sfx(), "name", None) or "")
         elif verb in ("page-", "page+"):
             cols = self._roll_cols(me)
             to = (me.step // cols + (1 if verb == "page+" else -1)) * cols
@@ -413,7 +538,7 @@ class MusicEditorUI:
         if me is None or self.popped():
             return False
         if me.view == MusicEditor.SFX_VIEW:
-            return self.grid.at_top(me)
+            return is_clip(me.cur_sfx()) or self.grid.at_top(me)
         return me.slot <= 0
 
     def _music_input(self):
@@ -421,7 +546,8 @@ class MusicEditorUI:
         otherwise on the grid the arrows move its cursor (left and right the
         step, up and down the note) and A puts the step's note there or takes
         it off, on the slots up/down move the cursor, left/right change its
-        sound and A plays it or pauses; X plays or pauses, B leaves (#50).
+        sound and A plays it or pauses; X plays or pauses, B leaves (#50). A
+        clip has no cursor: A and X play it or pause, Y records it again.
         Called from the Music layer's handle_input."""
         ws = self.ws
         i = ws.input
@@ -429,13 +555,18 @@ class MusicEditorUI:
         changed = False
         if self.popped():
             if i.pressed("b"):
-                self.run("pop_close")
+                self.run("close" if self.s.asking != "none" else "pop_close")
                 ws.mark_dirty()
                 return
             self._sync()
             self.page.keys(i)
             return
-        if me is not None:
+        if me is not None and me.view == MusicEditor.SFX_VIEW and is_clip(me.cur_sfx()):
+            if i.pressed("a") or i.pressed("x"):
+                self.act("hear")
+            elif i.pressed("y"):
+                self.act("again")
+        elif me is not None:
             song = me.view == MusicEditor.SONG_VIEW
             if i.steps("up"):
                 me.move_cursor(-1) if song else self.grid.move(me, 1)
@@ -478,8 +609,9 @@ class MusicEditorUI:
         desk = _layout_base.metric_class() == _layout_base.DESK
         cv = ws.sys_canvas
         pg = self._page()
+        self.rec_frame()
         self._sync()
-        self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not self.s.pop)
+        self._host.begin(cv, ws.theme_colors, r, desk, False, elsewhere=not self.popped())
         pg.paint(0, cv, ws.theme_colors, r, desk)
         self._host.end()
         g = pg.rect_of("grid")
@@ -555,7 +687,7 @@ def geometry(x, y, w, h, u, lw=None):
             "vh": vh, "lw": lw}
 
 
-class SoundPane(clip_record.RecordHost):
+class SoundPane(_ClipHost):
     """The desk Editor's Sound pane over the MusicEditor core: the host of
     its page (editor_sound.py), drawn in the pane's body through the desk's
     pane viewport, and the desk's half of it -- the pane's header tools,
@@ -573,8 +705,6 @@ class SoundPane(clip_record.RecordHost):
         self.octs = {}              # a sound -> the graph's lowest C, as the pane left it
         self._u = 1
         self._lw = None             # the graph's names' column, 24 px at the text scale (`geometry`)
-        self._heard = 0             # the take playing on the sample voice, its clip handle
-        self._wave = (None, ())     # the current clip's pcm and its bars, as worked out
 
     def _page(self):
         if self.page is None:
@@ -596,14 +726,6 @@ class SoundPane(clip_record.RecordHost):
         pg._bind()
         pg.run_action(pg.actions[name], args, "host")
         self.ws.mark_dirty()
-
-    def run_quiet(self, name, *args):
-        """Run hook `name` with `args` where they moved since the last run
-        of it (no frame asked otherwise)."""
-        key = (name, args)
-        if getattr(self, "_quiet", None) != key:
-            self._quiet = key
-            self.run(name, *args)
 
     def asking(self):
         """Whether a popover is up (the name, the sounds menu, the recorder)."""
@@ -663,11 +785,12 @@ class SoundPane(clip_record.RecordHost):
     def _sync(self):
         me = self.mu.musicedit
         if me is None:
-            vals = (True, [], "", "", "", "", False, False, 0)
+            vals = (True, [], "", "", "", "", False, False, 0, False, False, False, False)
         else:
             cur = me.cur_step()
             if cur is not None:
                 self.brush = cur[1]
+            s = me.cur_sfx()
             th = self.ws.theme_colors
             rgb = (editor_sound.WAVE_RGB_DAY if th.get("surface_light", False)
                    else editor_sound.WAVE_RGB_NIGHT)
@@ -677,7 +800,9 @@ class SoundPane(clip_record.RecordHost):
             vals = (False, rows, str(self.brush), editor_sound.WAVE_WORDS[self.brush],
                     self._oct_word(self.low(me) // 12),
                     "%d–%d" % (page * PAGE + 1, min(n, page * PAGE + PAGE)), n > PAGE,
-                    self._roomy(), self._graph_least())
+                    self._roomy(), self._graph_least(me), is_clip(s),
+                    clip_record.can_record(), self.mu.music_preview is not None,
+                    bool(s is not None and s.loop))
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -694,10 +819,13 @@ class SoundPane(clip_record.RecordHost):
             return word
         return str(n)
 
-    def _graph_least(self):
+    def _graph_least(self, me):
         """The graph's least height (`geometry`'s at its smallest semitone)
         where the pane's body, less its brush and ops rows as the last frame
-        laid them out, is shorter than that; else 0, the graph taking the room."""
+        laid them out, is shorter than that; else 0, the graph taking the
+        room, as a clip's waveform always does."""
+        if is_clip(me.cur_sfx()):
+            return 0
         u = self._u
         least = 4 * u + 4 * u + 20 * u + 8 * LEVELS * u + 8 * u + SPAN * 6 * u
         pg = self.page
@@ -738,12 +866,8 @@ class SoundPane(clip_record.RecordHost):
         self._u = max(1, _layout_base.chrome_size(ws.look.effective_font_scale())
                       // _layout_base.render_scale())
         pg.unit = self._u
-        if self.rec_tick():
-            ws.request_frame()
+        self.rec_frame()
         self._sync()
-        if self.recorder is not None:
-            self.run_quiet("rec_sync", (self.rec_vals(), self.rec_error or (
-                "Up to 2 seconds" if not self.recorder.levels else "")))
         self._host.begin(cv, th, r, True, False, elsewhere=not self.asking())
         pg.paint(dt, cv, th, r, True)
         self._host.end()
@@ -857,7 +981,7 @@ class SoundPane(clip_record.RecordHost):
         press), on the ladder the step's volume."""
         me = self.editor()
         r = self._page().rect_of("graph")
-        if me is None or r is None or kind == "up":
+        if me is None or r is None or kind == "up" or is_clip(me.cur_sfx()):
             return
         u = self._u
         g = geometry(0, 0, r[2], r[3], u, self._lw)
@@ -904,13 +1028,8 @@ class SoundPane(clip_record.RecordHost):
         th = self.ws.theme_colors
         u = self._u
         s = me.cur_sfx()
-        if s is not None and getattr(s, "clip", None) is not None:
-            if s.pcm is not None:
-                n = clip_record.BARS
-                if self._wave[0] is not s.pcm:
-                    self._wave = (s.pcm, clip_record.waveform(s.pcm, n))
-                clip_record.draw_bars(cv, x + 8 * u, y + 8 * u, w - 16 * u, h - 16 * u,
-                                      self._wave[1], n, th["value"], th["border"], 3 * u)
+        if is_clip(s):
+            self.draw_clip(cv, s, x + 8 * u, y + 8 * u, w - 16 * u, h - 16 * u, 3 * u)
             return
         self._lw = 24 * max(u, getattr(cv, "font_scale", 1))
         g = geometry(x, y, w, h, u, self._lw)
@@ -991,15 +1110,16 @@ class SoundPane(clip_record.RecordHost):
     def head_vals(self, desk):
         """The pane header's Sound tools (editor_head.py): whether there is a
         sound, whether it plays, its speed, whether it loops, and whether
-        the sounds menu stands in for a Sounds list the desk does not show."""
+        the sounds menu stands in for a Sounds list the desk does not show,
+        and whether the sound is a clip (no speed)."""
         me = self.editor()
         if me is None:
-            return (False, False, "", False, False)
+            return (False, False, "", False, False, False)
         mu = self.mu
         s = me.cur_sfx()
         return (True, mu.music_preview is not None and mu.music_preview[0] == "sfx",
                 "%d" % int(s.speed) if s is not None else "", bool(s is not None and s.loop),
-                not desk.shows("sounds"))
+                not desk.shows("sounds"), is_clip(s))
 
     def head_act(self, desk, op):
         """A header tool: play, faster, slower, loop, rename or the sounds
@@ -1028,56 +1148,26 @@ class SoundPane(clip_record.RecordHost):
         self.run("rename_open", ((getattr(s, "name", None) or "") if s is not None else "",
                                  "%d 0 %d 0" % (8 * u, w), w))
 
-    def open_record(self, desk):
+    def open_record(self, desk, again=False):
         """The recorder popover (clip_record), hung under the Sound pane's
-        header: a take becomes a new sound of the bank."""
+        header: a take becomes a new sound of the bank, or (again) the
+        current clip's take."""
         if self.editor() is None or desk.header_rect("music") is None:
             return
         u = self._u
-        self.rec_open()
+        self.take(again)
         self.run("rec_open", ("%d 0 %d 0" % (8 * u, 360 * u), 360 * u))
 
-    # -- the recorder's host half (clip_record.RecordHost) ------------------------------
+    def clip_editor(self):
+        return self._sfx()
 
-    def rec_kept(self, pcm):
-        me = self._sfx()
-        if me is None:
-            return
-        if me.add_clip(pcm, "Recording"):
-            self.rec_close()
-            self.run("close")
-            self.mu.ws.mark_dirty()
-        else:
-            self.rec_error = "This cart holds 8 recordings"
+    def record_again(self):
+        """Record again over the current clip."""
+        if clip_record.can_record():
+            self.open_record(self.ws.editor_desk, True)
 
-    def rec_hear(self, pcm):
-        """Play a take that is not a sound yet on the session's sample voice
-        (None: stop it)."""
-        na = audio_session.native()
-        au = self.ws.run.audio
-        if na is None or au is None or not au.h:
-            return
-        if self._heard:
-            try:
-                na.sample_free(self._heard)
-            except ValueError:
-                pass
-            self._heard = 0
-        if pcm:
-            au.focus()
-            self._heard = na.sample_load(pcm, CLIP_RATE)
-            na.sample_play(au.h, self._heard, 0)
-
-    def rec_hearing(self):
-        na = audio_session.native()
-        au = self.ws.run.audio
-        if not self._heard or na is None or au is None or not au.h:
-            return False
-        return bool(na.active(au.h) & 0x80)
-
-    def rec_ink(self):
-        th = self.ws.theme_colors
-        return th.get("danger", th["value"]), th["border"]
+    def rename(self):
+        self.open_rename(self.ws.editor_desk)
 
     def open_menu(self, desk):
         """Where no Sounds list shows (800 x 480): the bank as a menu from
@@ -1090,7 +1180,7 @@ class SoundPane(clip_record.RecordHost):
         rows = [dict(k=str(k), label=editor_sound.row_label(me, k), icon="music") for k in range(n)]
         rows.append(dict(k=str(n), label="New sound", icon="new"))
         if clip_record.can_record():
-            rows.append(dict(k="-1", label="Record a sound", icon="pulse"))
+            rows.append(dict(k="-1", label="Record a sound", icon="mic"))
         self.run("menu_open", (rows, "%d 0 %d 0" % (8 * u, 220 * u), 220 * u))
 
     def keys(self, desk, i, ev):
@@ -1099,7 +1189,8 @@ class SoundPane(clip_record.RecordHost):
         step, up and down move its note (Shift an octave), held at the repeat
         rate, W the next wave, R a rest, [ and ] the speed, L loop, Space
         plays, + and - the volume, Del deletes, Ctrl+C/V/D copy, paste and
-        duplicate, Alt+Left/Right move the step, F2 renames. `i` is the input
+        duplicate, Alt+Left/Right move the step, F2 renames; a clip's are
+        `_clip_keys`. `i` is the input
         (an arrow alone is the d-pad, no key event), `ev` this frame's new
         key event or 0. True where one acted."""
         me = self.editor()
@@ -1119,6 +1210,8 @@ class SoundPane(clip_record.RecordHost):
                 return False
         ctrl, shift, alt = mods & _CTRL, mods & _SHIFT, mods & _ALT
         self._sfx()
+        if is_clip(me.cur_sfx()):
+            return self._clip_keys(desk, code, ctrl, alt)
         if code in (_LEFT, _RIGHT):
             d = -n if code == _LEFT else n
             if alt:
@@ -1160,6 +1253,26 @@ class SoundPane(clip_record.RecordHost):
             me.nudge_vol(-1)
         elif code == 0x7F:
             self.act("del")
+        elif code == _F2:
+            self.open_rename(desk)
+        else:
+            return False
+        self.ws.mark_dirty()
+        return True
+
+    def _clip_keys(self, desk, code, ctrl, alt):
+        """A clip's keys: R records again, L loops, Space plays, F2 renames,
+        Ctrl+D duplicates; the steps' keys have no steps to act on."""
+        if ctrl and code in (ord("d"), ord("D"), 4):
+            self.act("dup")
+        elif ctrl or alt:
+            return False
+        elif code in (ord("r"), ord("R")):
+            self.record_again()
+        elif code in (ord("l"), ord("L")):
+            self.act("loop")
+        elif code == ord(" "):
+            self.play()
         elif code == _F2:
             self.open_rename(desk)
         else:

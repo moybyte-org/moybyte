@@ -1159,6 +1159,45 @@ def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
         assert json.load(f)["sfx"][n]["clip"] == "clip_00.pcm"
 
 
+def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
+    """#8: with a clip selected the Sound pane shows its waveform and its
+    tools (Hear, Record again, Rename, Loop) where the brush and the step ops
+    were, the header no speed; Record again keeps the sound's index, and
+    adding it and recording over it are each one undo step."""
+    from runtime.host import mic_sim
+    mic_sim.install(44100)
+    try:
+        ws, drv, d, me, snd = _sound(desk)
+        n = len(me.bank.sfx)
+        assert me.add_clip(b"\x10\x00" * 2000, "Recording")
+        ws.mark_dirty()
+        drv.frame(DT)
+        drv.frame(DT)
+        pg = snd.page
+        assert pg.rect_of("brush") is None and pg.rect_of("ops") is None
+        for k in ("hear", "again", "rename", "loop"):
+            assert pg.rect_of(k) is not None, k
+        assert d.head(0).rect_of("faster") is None
+        _press_sound(drv, d, snd, "loop")
+        assert me.cur_sfx().loop
+        _press_sound(drv, d, snd, "again")
+        assert snd.asking() and snd.again
+        _press_sound(drv, d, snd, "rec_go")
+        for _ in range(6):
+            mic_sim.tone(440, 1470, 12000)
+            drv.frame(DT)
+        _press_sound(drv, d, snd, "rec_keep")
+    finally:
+        mic_sim.remove()
+    s = me.bank.sfx[n]
+    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n and not snd.asking()
+    assert s.clip == "clip_01.pcm" and s.pcm != b"\x10\x00" * 2000 and s.loop
+    assert me.undo()                                # the take recorded over
+    assert s.clip == "clip_00.pcm" and s.pcm == b"\x10\x00" * 2000
+    assert me.undo() and me.undo()                  # the loop, then the recording added
+    assert len(me.bank.sfx) == n
+
+
 def test_the_song_pane_edits_the_songs_slots_and_plays_it(desk):
     """Owner report 2026-10-31: the desk had no way to edit or play a song --
     its Song pane was a row of track numbers. It is the song

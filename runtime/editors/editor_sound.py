@@ -4,7 +4,9 @@ the cart's bank as the wave brush (a swatch a wave, the step's own picked),
 then a canvas of its pitch graph (16 steps a page over two octaves, the
 selected step's note named), each step's wave under it and the volume
 ladder, then the ops row (the step ops as icons, the octave and page
-steppers). The rename popover hangs from the pane's header, and where no
+steppers). A clip (SPEC.md 8.4) has no steps: its waveform takes the
+graph's room and its tools the ops row's (Hear, Record again where there is
+a microphone, Rename, Loop). The rename popover hangs from the pane's header, and where no
 Sounds list shows (800 x 480) the sounds menu does.
 
 `SoundPane` (music_editor_ui.py) is the host, which the handlers and the
@@ -50,6 +52,7 @@ s = ui.state(
     waves=ui.model(key="k", k="", rgb=0),
     brush=ui.row_of("waves"),
     word="", oct="", span="", paged=False, roomy=False, tight=False, graph_h=0,
+    clip=False, mic=False, sounding=False, looping=False,
     asking=ui.enum("none", "name", "menu", "rec", init="none"),
     rec_hang="", rec_w=360, rec_said="",
     f_name="", name_at="", name_w=300, menu_at="", menu_w=220,
@@ -72,10 +75,12 @@ def row_label(me, k):
 def sync(vals):
     """The host's values: (no bank, the brush's swatches, the wave
     picked, its word, the octave's word, the page's span, whether the
-    sound runs past a page, whether the ops row holds both steppers, and
-    the graph's least height where the pane is too short for it, 0 where
-    it is not)."""
-    s.none, rows, brush, s.word, s.oct, s.span, s.paged, s.roomy, s.graph_h = vals
+    sound runs past a page, whether the ops row holds both steppers, the
+    graph's least height where the pane is too short for it, 0 where it is
+    not, whether the sound is a clip, whether there is a microphone,
+    whether the sound plays and whether it loops)."""
+    (s.none, rows, brush, s.word, s.oct, s.span, s.paged, s.roomy, s.graph_h,
+     s.clip, s.mic, s.sounding, s.looping) = vals
     s.tight = s.graph_h > 0
     if s.waves != rows:
         s.waves = rows
@@ -153,6 +158,10 @@ ui.action("page_down", "Earlier steps", lambda: _do("page-"))
 ui.action("page_up", "Later steps", lambda: _do("page+"))
 for _i, _w, _op in OPS:
     ui.action(_op, _w, (lambda v: lambda: _do(v))(_op))
+ui.action("hear", "{sounding?Pause:Hear}", lambda: uitree_app.env().play())
+ui.action("again", "Record again", lambda: uitree_app.env().record_again())
+ui.action("rename", "Rename", lambda: uitree_app.env().rename())
+ui.action("loop", "Loop", lambda: _do("loop"))
 
 
 def _draw_rec(cv, x, y, w, h):
@@ -164,18 +173,23 @@ def _draw_graph(cv, x, y, w, h):
 
 
 def _brush():
-    with ui.row("brush", pad="{@desk?6:12}", shown="!none"):
+    with ui.row("brush", pad="{@desk?6:12}", shown="!none && !clip"):
         ui.seg("Wave  {word}", "brush", text="{.rgb}", look="swatches", on="brushed")
 
 
 def _ops():
-    with ui.row("ops", pad="{@desk?6:12}", shown="!none"):
+    with ui.row("ops", pad="{@desk?6:12}", shown="!none && !clip"):
         for icon, _w, op in OPS:
             ui.button(op, icon=icon, alone=True, w=OP_W, kind="danger" if op == "del" else "normal")
         with ui.row("oct_step", pad="{@desk?4:8}", shown="!paged || roomy"):
             ui.stepper("{oct}", "oct_down", "oct_up", tone="dim", grow=True)
         with ui.row("page_step", pad="{@desk?4:8}", shown="paged"):
             ui.stepper("{span}", "page_down", "page_up", tone="dim", grow=True)
+    with ui.row("clip_ops", pad="{@desk?6:12}", gap=8, shown="clip"):
+        ui.button("hear", label="{sounding?Pause:Hear}", icon="{sounding?pause:run}", marked="sounding")
+        ui.button("again", label="Record again", icon="mic", shown="mic")
+        ui.button("rename", label="Rename", icon="pencil")
+        ui.button("loop", label="Loop", icon="loop", marked="looping")
 
 
 def _roomy():
