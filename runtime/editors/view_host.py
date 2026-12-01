@@ -99,6 +99,7 @@ cursor = _ui_draw.cursor
 # the UI face, the current mark under a row, a button's plate, a glyph.
 label = _ui_draw.label
 ALIGN_RIGHT = _ui_draw.ALIGN_RIGHT
+ALIGN_CENTER = _ui_draw.ALIGN_CENTER
 current = _ui_draw.current
 plate = _ui_draw.button
 glyph = _ui_draw.glyph

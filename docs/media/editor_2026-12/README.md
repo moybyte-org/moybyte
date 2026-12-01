@@ -102,6 +102,10 @@ notes are below, and every note is edited where it plays.
     and `sfx()` gets the ones it leaves, so lane 4 is the one the game's
     sounds share.
   - **"+ row"** is a dashed column after the last row.
+  - **A song longer than the pane** goes on in pages of lanes under the
+    first. The pane shows the page that holds the slot, and the grid shows
+    that slot. The wheel, a vertical swipe and the slot keys all move the
+    slot, and the page follows it.
   - **Assigning a sound to a slot**: drag it from Sounds onto the slot, or
     click the slot and then the sound (`music_desk-empty`).
   - **The slot menu** (right-click, long-press, or holding ↵ on a T-Deck):
@@ -151,9 +155,11 @@ notes are below, and every note is edited where it plays.
   the focus rings and the hints are not drawn.
 - **The T-Deck (320×240).**
   - The arrangement is one lane of slot chips beside its channel's number,
-    and "row 5/12" says where the slot is in the song.
+    and "row 5/12" says where the slot is in the song. A longer song pages
+    its chips the way the desk pages its lanes.
   - The step's row is the sound and its count, its note, its wave, its
-    volume and its effect.
+    volume and its effect. For a game sound alone, the row ends with the
+    rows where the song leaves it no channel.
   - The grid is one page: the slot's 8 steps over an octave.
   - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab": W and S
     step the lanes, and Q and E step the Editor's tabs as they do on every

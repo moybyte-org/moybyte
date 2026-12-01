@@ -115,6 +115,18 @@ def ranges(rows):
     return ", ".join(out)
 
 
+_PAGE_KEYS = {}
+
+
+def page_key(part, page):
+    """Page `page`'s hit rects' key on part `part` ("lanes", "chips"): one
+    string a page, made once."""
+    k = _PAGE_KEYS.get((part, page))
+    if k is None:
+        k = _PAGE_KEYS[(part, page)] = "%s:%d" % (part, page)
+    return k
+
+
 class MusicView:
     """The pictures one Music editor draws, its grid and its hit rects."""
 
@@ -123,17 +135,17 @@ class MusicView:
         self.grid = NoteGrid(hear)
         self.hits = {}                # a canvas -> [(x, y, w, h, verb, arg)] as drawn last
         self.flash = None             # (sound, until ms): a copy's flash
-        self.first = 0                # the first row the lanes show (the desk's, scrolled)
         self.loop_focus = False       # the loop's handle holds the keys
-        self.drag = None              # a sound dragged from Sounds: (sound, x, y) in the lanes' canvas
+        self.drop = None              # (row, lane): the slot a sound dragged from Sounds would land on
+        self.per_page = {}            # "lanes", "chips" -> the slots a page of them holds, as drawn last
+        self.unit = 1                 # the unit the lanes or the chips draw at
 
     def reset(self):
         self.grid.reset()
         self.hits = {}
         self.flash = None
-        self.first = 0
         self.loop_focus = False
-        self.drag = None
+        self.drop = None
 
     def gd(self, kind, rect, color, cv):
         self.ws.draw_icon(kind, rect, color, cv=cv)
@@ -161,34 +173,37 @@ class MusicView:
     # -- the song's lanes (the desk) -----------------------------------------------
 
     def lanes_geom(self, me, w, h, u):
-        """The lanes' measures in a w x h canvas: (the lanes' labels' width,
-        a row's width, the rows shown, the first, a lane's height, the
-        ruler's height, the end column's width)."""
+        """The lanes' measures in a w x h page: (the lanes' labels' width,
+        a row's width, the rows a page shows, a lane's height, the ruler's
+        height, the end column's width). A song longer than a page goes on
+        in the pages under it, which its page's view scrolls to."""
         lab_w, end_w, ruler = 52 * u, 92 * u, 22 * u
         n = me.slot_count()
         rw = max(40 * u, min(60 * u, (w - lab_w - 8 * u - end_w) // max(1, n)))
         shown = max(1, (w - lab_w - 8 * u - end_w) // rw)
-        first = self.first
-        if me.slot < first:
-            first = me.slot
-        elif me.slot >= first + shown:
-            first = me.slot - shown + 1
-        first = max(0, min(first, max(0, n - shown)))
-        self.first = first
         lane_h = (h - ruler - 4 * u) // LANES
-        return lab_w, rw, shown, first, lane_h, ruler, end_w
+        return lab_w, rw, shown, lane_h, ruler, end_w
 
-    def draw_lanes(self, cv, th, me, x, y, w, h, u, now):
-        """The song as four lanes, a slot a row: the ruler numbering the
-        rows from 1, the rows the grid shows bracketed under it, "back to
-        1" (the song loops whole) where it ends; a lane a channel, its
-        number in its ink, lane 4 marked as the one the game's sounds
-        share; each slot its sound's notes in its lane's ink, the selection
-        on the plate and the sound's other slots linked; "+ row" after the
-        last. A sound alone dims them."""
-        self.hits["lanes"] = []
-        lab_w, rw, shown, first, lane_h, ruler, end_w = self.lanes_geom(me, w, h, u)
+    @staticmethod
+    def pages(n, shown):
+        """The pages `n` slots take, `shown` a page (one at least)."""
+        return max(1, (n + shown - 1) // shown)
+
+    def draw_lanes(self, cv, th, me, x, y, w, h, u, now, page=0):
+        """Page `page` of the song as four lanes, a slot a row: the ruler
+        numbering its rows from 1, the rows the grid shows bracketed under
+        it, and on the last page "back to 1" (the song loops whole) where it
+        ends and "+ row" after it; a lane a channel, its number in its ink,
+        lane 4 marked as the one the game's sounds share; each slot its
+        sound's notes in its lane's ink, the selection on the plate, the
+        sound's other slots linked and a dragged sound's target ringed. A
+        sound alone dims them."""
+        key = page_key("lanes", page)
+        self.hits[key] = []
+        lab_w, rw, shown, lane_h, ruler, end_w = self.lanes_geom(me, w, h, u)
         n = me.slot_count()
+        first = page * shown
+        last = n <= first + shown
         dim = not me.in_song()
         spans = self.grid.spans if me.in_song() else ()
         v0 = spans[0][0] if spans else -1
@@ -202,21 +217,25 @@ class MusicView:
             rx = x + lab_w + k * rw
             lab(cv, (rx, y, rw, 18 * u), str(r + 1), ink if v0 <= r <= v1 else ink_dim,
                 _ui_draw.ALIGN_CENTER)
-        if spans and v0 >= first:
+        if spans and v1 >= first and v0 < first + shown:
             a = max(v0, first) - first
             b = min(v1, first + shown - 1) - first + 1
             if b > a:
                 bx, bw = x + lab_w + a * rw + 2 * u, (b - a) * rw - 4 * u
                 cv.rect(bx, y + 19 * u, bw, 2 * u, th["value"])
-                cv.rect(bx, y + 15 * u, 2 * u, 6 * u, th["value"])
-                cv.rect(bx + bw - 2 * u, y + 15 * u, 2 * u, 6 * u, th["value"])
-        ex = x + lab_w + min(shown, n - first) * rw + 6 * u
+                if v0 >= first:
+                    cv.rect(bx, y + 15 * u, 2 * u, 6 * u, th["value"])
+                if v1 < first + shown:
+                    cv.rect(bx + bw - 2 * u, y + 15 * u, 2 * u, 6 * u, th["value"])
+        ex = x + lab_w + max(0, min(shown, n - first)) * rw + 6 * u
         acc = th.get("accent", th["value"])
-        self.gd("loop", (ex, y, 18 * u, 18 * u), acc, cv)
-        lab(cv, (ex + 22 * u, y, end_w - 22 * u, 18 * u), "back to 1", acc)
+        if last:
+            self.gd("loop", (ex, y, 18 * u, 18 * u), acc, cv)
+            lab(cv, (ex + 22 * u, y, end_w - 22 * u, 18 * u), "back to 1", acc)
         sel = me.selected() if me.in_song() else ()
         sid = me.slot_sound() if me.in_song() else -2
         flash = self.flashing(now)
+        drop = self.drop
         ly0 = y + ruler
         for c in range(LANES):
             ly = ly0 + c * lane_h
@@ -232,10 +251,15 @@ class MusicView:
                     break
                 rx = x + lab_w + k * rw + 2 * u
                 rect = (rx, ly + 2 * u, rw - 4 * u, lane_h - 4 * u)
-                self._hit("lanes", rx, ly + 2 * u, rw - 4 * u, lane_h - 4 * u, "slot", (r, c))
+                self._hit(key, rx, ly + 2 * u, rw - 4 * u, lane_h - 4 * u, "slot", (r, c))
                 self._slot(cv, th, me, rect, me.lane_sound(r, c), c, u,
                            on=c == me.lane and r in sel, linked=sid >= 0 and me.lane_sound(r, c) == sid,
                            dim=dim, flash=flash >= 0 and me.lane_sound(r, c) == flash)
+                if drop is not None and drop[0] == r and drop[1] == c:
+                    cv.rrect(rx - 3 * u, ly - u, rw + 2 * u, lane_h + 2 * u, 6 * u, None, ring=th["value"])
+                    cv.rrect(rx - 2 * u, ly, rw, lane_h, 5 * u, None, ring=th["value"])
+        if not last:
+            return
         # the row a press adds: a dashed column across the lanes
         lh = LANES * lane_h - 4 * u
         ty = ly0 + 2 * u
@@ -248,13 +272,7 @@ class MusicView:
             cv.rect(ex + k, ty + lh - 2 * u, 6 * u, 2 * u, bd)
         self.gd("plus", (ex + 18 * u, ty + lh // 2 - 22 * u, 22 * u, 22 * u), ink_dim, cv)
         lab(cv, (ex, ty + lh // 2 + 2 * u, 58 * u, 18 * u), "row", ink_dim, _ui_draw.ALIGN_CENTER)
-        self._hit("lanes", ex, ty, 58 * u, lh, "add_row")
-        d = self.drag
-        if d is not None:
-            w2 = _ui_draw.text_width(sound_word(me, d[0]), 1) + 24 * u
-            cv.rrect(d[1] - w2 // 2, d[2] - 12 * u, w2, 24 * u, 6 * u, th["selection"])
-            lab(cv, (d[1] - w2 // 2, d[2] - 12 * u, w2, 24 * u), sound_word(me, d[0]),
-                th["selection_ink"], _ui_draw.ALIGN_CENTER)
+        self._hit(key, ex, ty, 58 * u, lh, "add_row")
 
     def _slot(self, cv, th, me, rect, sid, c, u, on=False, linked=False, dim=False, flash=False):
         """One slot: its sound's notes as its picture in its lane's ink; on
@@ -281,51 +299,74 @@ class MusicView:
 
     # -- the T-Deck's lane of slot chips -----------------------------------------------
 
-    def draw_chips(self, cv, th, me, x, y, w, h, u, now):
-        """One lane of slot chips beside its channel's number and "row 5/12"
-        where the slot is in the song; a sound alone: the sounds as a row of
-        chips in its place."""
-        self.hits["chips"] = []
-        lab = _ui_draw.label
-        cw, gap = 37 * u, 3 * u
+    @staticmethod
+    def chips_geom(me, w, u, fs=1):
+        """The chip row's measures `w` wide: (the lane's badge's width, the
+        chips' room, a chip's pitch, the chips a page shows, the word's
+        width ("row 5/12")). A sound alone: its sounds' chips, the badge and
+        the word a margin."""
         if not me.in_song():
-            n = len(me.bank.sfx)
-            k = max(1, (w - 8 * u) // (cw + gap + 20 * u))
-            first = max(0, min(me.sfx_idx - k // 2, n - k))
-            for i in range(k):
-                sid = first + i
-                if sid >= n:
-                    break
-                rx = x + 4 * u + i * (cw + gap + 20 * u)
-                on = sid == me.sfx_idx
-                word = "%d %s" % (sid + 1, sound_word(me, sid))
-                _ui_draw.chip(cv, th, (rx, y + 4 * u, cw + 20 * u, h - 8 * u), word, on)
-                self._hit("chips", rx, y, cw + 20 * u, h, "sound", sid)
+            pitch = 60 * u
+            room = w - 8 * u
+            return 4 * u, room, pitch, max(1, room // pitch), 4 * u
+        d = 28 * u
+        word = "row %d/%d" % (me.slot_count(), me.slot_count())
+        ww = _ui_draw.text_width(word, fs) + 10 * u
+        bw = d + 10 * u
+        pitch = 40 * u
+        room = w - bw - ww
+        return bw, room, pitch, max(1, room // pitch), ww
+
+    def draw_badge(self, cv, th, me, x, y, w, h, u):
+        """The lane's channel number beside its chips (a sound alone: none)."""
+        if not me.in_song():
             return
         c = me.lane
-        ci = lane_ink(th, c)
         d = h - 8 * u
-        cv.rrect(x + 4 * u, y + 4 * u, d, d, d // 2, ci)
-        lab(cv, (x + 4 * u, y + 4 * u, d, d), str(c + 1), th["panel"], _ui_draw.ALIGN_CENTER)
-        word = "row %d/%d" % (me.slot + 1, me.slot_count())
-        tw = _ui_draw.text_width(word, max(1, getattr(cv, "font_scale", 1))) + 6 * u
-        room = w - d - 12 * u - tw
-        k = max(1, room // (cw + gap))
+        cv.rrect(x + 4 * u, y + 4 * u, d, d, d // 2, lane_ink(th, c))
+        _ui_draw.label(cv, (x + 4 * u, y + 4 * u, d, d), str(c + 1), th["panel"], _ui_draw.ALIGN_CENTER)
+
+    def draw_word(self, cv, th, me, x, y, w, h, u):
+        """Where the slot is in the song: "row 5/12" (a sound alone: none)."""
+        if me.in_song():
+            _ui_draw.label(cv, (x, y, w - 4 * u, h), "row %d/%d" % (me.slot + 1, me.slot_count()),
+                           th["ink_dim"], _ui_draw.ALIGN_RIGHT)
+
+    def draw_chips(self, cv, th, me, x, y, w, h, u, now, page=0):
+        """Page `page` of the lane's slot chips, a page as many as the row
+        holds; a sound alone: of the sounds as chips in its place. The pages
+        stack in a view one chip row tall, which scrolls to the slot's."""
+        key = page_key("chips", page)
+        self.hits[key] = []
+        if not me.in_song():
+            pitch = 60 * u
+            k = max(1, w // pitch)
+            n = len(me.bank.sfx)
+            for i in range(k):
+                sid = page * k + i
+                if sid >= n:
+                    break
+                rx = x + i * pitch
+                word = "%d %s" % (sid + 1, sound_word(me, sid))
+                _ui_draw.chip(cv, th, (rx, y + 2 * u, pitch - 4 * u, h - 4 * u), word, sid == me.sfx_idx)
+                self._hit(key, rx, y, pitch - 4 * u, h, "sound", sid)
+            return
+        c = me.lane
+        pitch, cw = 40 * u, 37 * u
+        k = max(1, w // pitch)
         n = me.slot_count()
-        first = max(0, min(me.slot - k // 2, n - k))
         sid = me.slot_sound()
         sel = me.selected()
         flash = self.flashing(now)
         for i in range(k):
-            r = first + i
+            r = page * k + i
             if r >= n:
                 break
-            rx = x + d + 10 * u + i * (cw + gap)
+            rx = x + i * pitch
             v = me.lane_sound(r, c)
-            self._slot(cv, th, me, (rx, y + 3 * u, cw, h - 6 * u), v, c, u, on=r in sel,
+            self._slot(cv, th, me, (rx, y + u, cw, h - 2 * u), v, c, u, on=r in sel,
                        linked=sid >= 0 and v == sid, flash=flash >= 0 and v == flash)
-            self._hit("chips", rx, y, cw, h, "slot", (r, c))
-        lab(cv, (x + w - tw, y, tw, h), word, th["ink_dim"], _ui_draw.ALIGN_RIGHT)
+            self._hit(key, rx, y, cw, h, "slot", (r, c))
 
     # -- the lane's head (the desk) ----------------------------------------------------------
 
@@ -449,6 +490,8 @@ class MusicView:
             cv.rrect(cx, by, 24 * u, bh, 5 * u, alt, ring=th["value"] if focus == "fx" else th["border"])
             fx_glyph(cv, f, cx, by, 24 * u, bh, th["ink"], u)
             self._hit("step", cx, by, 24 * u, bh, "fx+")
+            if not me.in_song():
+                self._no_channel(cv, th, me, cx + 30 * u, y, x + w - cx - 30 * u, h, u)
             return
         lab(cv, (cx, y, 44 * u, h), "Wave", th["ink_dim"])
         cx += 46 * u
@@ -474,6 +517,26 @@ class MusicView:
             cv.rrect(cx + k * cs, by, bh, bh, 6 * u, sel if on else alt, ring=th["border"])
             fx_glyph(cv, k, cx + k * cs, by, bh, bh, sel_ink if on else th["ink"], u)
             self._hit("step", cx + k * cs, by, bh, bh, "fx", k)
+
+    def _no_channel(self, cv, th, me, x, y, w, h, u):
+        """A sound alone where the song leaves the game's sounds no channel,
+        in what room the T-Deck's step row has left: the warning's mark and
+        its rows ("No channel at rows 4–7"), its words cut to fit."""
+        out = me.no_channel()
+        if not out or w < 24 * u:
+            return
+        fs = max(1, getattr(cv, "font_scale", 1))
+        rows = ranges(out)
+        tw = _ui_draw.text_width
+        room = w - 20 * u
+        word = "No channel at rows %s" % rows
+        if tw(word, fs) > room:
+            word = "No channel: %s" % rows
+        if tw(word, fs) > room:
+            word = "No channel"
+        dg = th.get("danger", th["value"])
+        self.gd("warn", (x, y + (h - 16 * u) // 2, 16 * u, 16 * u), dg, cv)
+        _ui_draw.label(cv, (x + 20 * u, y, room, h), word, dg)
 
     # -- the strip over the grid ------------------------------------------------------
 

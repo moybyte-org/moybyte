@@ -39,6 +39,7 @@ import editor_panes as P
 import editor_parts as Parts
 import view_host as _V
 import ui_draw
+import music_view as MV
 import layout_base as _lb
 from layers import Layer
 from ticks import _ticks_ms, _ticks_diff
@@ -176,6 +177,7 @@ class EditorDesk(Layer):
         self._flash = None              # (pane, why): a divider stopped at its minimum
         self._sheet_page = 0
         self._loupe = None              # (tile, x, y): a press held on the Sheet
+        self._carry = None              # a sound dragged from Sounds: [sound, x0, y0, carrying, x, y]
         self._still = None
         self.part_state = {}            # the parts' kept state (the palette's category, the
                                         # Reference's sound and map cell) and the more menus
@@ -1060,7 +1062,7 @@ class EditorDesk(Layer):
             v = ws.music_ui.view
             return (id(me), me._hist.gen, me.bank.rev, me.view, me.sfx_idx, me.track_idx,
                     me.slot, me.lane, me.sel, len(me.bank.sfx), len(me.bank.music),
-                    ws.music_ui.music_preview, v.first, v.grid.first, v.flash)
+                    ws.music_ui.music_preview, v.drop, v.grid.first, v.flash)
         if c == "map":
             mu = ws.map_ui
             return (mu.map_tool, mu.map_erase)
@@ -1096,7 +1098,7 @@ class EditorDesk(Layer):
         known = ret[0] != 0
         lag = ret[1:]
         still = not (data is False or self._slot_live() or ws.animating(dt, False, False)
-                     or self._loupe is not None
+                     or self._loupe is not None or self._carry is not None
                      or (c == "paint" and ws.paint_layer._host.tap == 2
                          and ws.paint_layer._host.tap_armed())
                      or (c != "paint" and self._sprite_owes()))
@@ -1216,6 +1218,11 @@ class EditorDesk(Layer):
             self._loupe = None
         if self._loupe is not None:
             self._draw_loupe(cv, th, u)
+        if self._carry is not None and not ws.pointer.down:
+            self._carry = None
+            ws.music_ui.view.drop = None
+        if self._carry is not None and self._carry[3]:
+            self._draw_carry(cv, th, u)
         ws.bar_layer.draw_status_strip("menu")
         self._dock()
 
@@ -1756,6 +1763,56 @@ class EditorDesk(Layer):
         ox, oy = sh.tile_origin(t)
         cv.sspr(sh, ox, oy, 8, 8, x + m, y + m, d, d, 0)
 
+    def carry_sound(self, kind, k):
+        """A press on Sounds row `k` (its `kind`: down, drag, up) carried
+        out of the list across, onto a slot of the Song pane's lanes: the
+        sound follows the pointer, the slot under it is ringed
+        (`MusicView.drop`), and let go there the slot plays it (one undo
+        step). True while it carries: the row's own tap is not made."""
+        ws = self.ws
+        ox, oy = self._origin()
+        px, py = ws.pointer.x - ox, ws.pointer.y - oy
+        g = self._carry
+        if kind == "down":
+            self._carry = [int(k), px, py, False, px, py]
+            return False
+        if g is None:
+            return False
+        view = ws.music_ui.view
+        if not g[3]:
+            u = self._unit()
+            dx, dy = abs(px - g[1]), abs(py - g[2])
+            if kind == "up" or dx <= 8 * u or dx <= dy:
+                if kind == "up":
+                    self._carry = None
+                return False
+            g[3] = True
+        g[4], g[5] = px, py
+        at = self.part("song").lanes_at(px, py) if self.shows("song") else None
+        if kind == "up":
+            self._carry = None
+            view.drop = None
+            me = ws.music_ui.musicedit
+            if at is not None and me is not None:
+                me.select_slot(at[0], at[1])
+                me.assign(g[0])
+        else:
+            view.drop = at
+        ws.mark_dirty()
+        return True
+
+    def _draw_carry(self, cv, th, u):
+        """The sound a drag carries: its name on a plate at the pointer."""
+        me = self.ws.music_ui.musicedit
+        if me is None:
+            return
+        word = MV.sound_word(me, self._carry[0])
+        w, h = _V.text_w(word, self.ws.look.effective_font_scale()) + 24 * u, 24 * u
+        x = max(0, min(cv.w - w, self._carry[4] - w // 2))
+        y = max(0, self._carry[5] - h - 6 * u)
+        cv.rrect(x, y, w, h, 6 * u, th["selection"], th["value"])
+        _V.label(cv, (x, y, w, h), word, th["selection_ink"], _V.ALIGN_CENTER)
+
     def _cur_sprite(self):
         """The sprite the Sheet and the Reference mark: the Sprite pane's,
         else the last picked."""
@@ -1825,6 +1882,9 @@ class EditorDesk(Layer):
                 i.spend_edges()                 # a held arrow keeps its repeats
             else:
                 self.head(self._focus.get(self.key, 0))._page().keys(i)
+            return True
+        if c == "song" and ws.music_ui.sound.keys(self, i, self._fresh):
+            i.spend_edges()                     # the lanes take the Music pane's keys
             return True
         if tab is not None:
             layer = ws.layer_of(tab)
@@ -1896,6 +1956,9 @@ class EditorDesk(Layer):
             if tab is None and self.tab_of(hit[0]) in ("sheet", "sprites", "stamps") and wy:
                 self._sheet_page = max(0, min(3, self._sheet_page + (1 if wy > 0 else -1)))
                 ws.mark_dirty()
+                return True
+            if tab is None and wy and self.tab_of(hit[0]) == "song":
+                ws.music_ui.sound.turn("lanes", 1 if wy > 0 else -1)    # the lanes' page, the slot along
                 return True
             if tab is None and wy and self.tab_of(hit[0]) == "maps":
                 self.part("maps").map_wheel(1 if wy > 0 else -1)

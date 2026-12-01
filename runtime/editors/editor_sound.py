@@ -190,27 +190,27 @@ def _draw_rec(cv, x, y, w, h):
 def sound_page():
     with ui.page(""):
         ui.empty("No sound", icon="music", lines=["This cart has no sound bank"], shown="none")
-        ui.canvas("head_row", _draw_head, h=32, reads=["head"], pointer="head_press", mark=False, ground="panel",
+        ui.canvas("head_row", _draw_head, h=32, reads=["head"], pointer="head_press", mark=False, ground="surface",
                   shown="!none")
         ui.empty("", icon="music", lines=["A silent slot: a click on a sound in Sounds", "puts it here."],
                  shown="!none && empty")
-        ui.canvas("step_row", _draw_step, h=34, reads=["step"], pointer="step_press", mark=False, ground="panel",
+        ui.canvas("step_row", _draw_step, h=34, reads=["step"], pointer="step_press", mark=False, ground="surface",
                   shown="!none && !empty && !clip")
-        ui.canvas("spans_row", _draw_spans, h=20, reads=["spans"], pointer="spans_press", mark=False, ground="panel",
+        ui.canvas("spans_row", _draw_spans, h=20, reads=["spans"], pointer="spans_press", mark=False, ground="surface",
                   shown="!none && !empty && !clip")
-        with ui.row("body", pad=12, gap=0, grow=True, shown="!none && !empty"):
-            ui.canvas("names", _draw_names, w="{names_w}", reads=["names"], mark=False, ground="panel",
+        with ui.row("body", pad=6, gap=0, grow=True, shown="!none && !empty"):
+            ui.canvas("names", _draw_names, w="{names_w}", reads=["names"], mark=False, ground="surface",
                       shown="!clip")
             with ui.table("grid", row="{grid_rh}", focus="stops", shown="!clip"):
-                ui.canvas("note_row", _draw_grid_row, pointer="grid_press", mark=False)
+                ui.canvas("note_row", _draw_grid_row, pointer="grid_press", mark=False, ground="surface")
             ui.canvas("wave", _draw_wave, grow=True, shown="clip", ground="surface")
-        with ui.row("clip_ops", pad=12, gap=8, shown="!none && clip"):
+        with ui.row("clip_ops", pad=6, gap=8, shown="!none && clip"):
             ui.button("hear", label="{playing?Pause:Hear}", icon="{playing?pause:run}", marked="playing")
             ui.button("again", label="Record again", icon="mic", shown="mic")
             ui.button("rename", label="Rename", icon="pencil")
             ui.button("loop", label="Loop", icon="loop", marked="looping")
             ui.label("{clip_len}", tone="dim", align="end")
-        ui.canvas("under_row", _draw_under, h=54, reads=["under"], pointer="under_press", mark=False, ground="panel",
+        ui.canvas("under_row", _draw_under, h=54, reads=["under"], pointer="under_press", mark=False, ground="surface",
                   shown="!none && !empty && !clip && !touch")
         with ui.popover("ask_pop", at="200 60 400 0", w=400, close="close", shown="asking=ask"):
             ui.label("{ask_title}")

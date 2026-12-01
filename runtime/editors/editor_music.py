@@ -27,7 +27,9 @@ import clip_record
 
 s = ui.state(
     none=False, empty=False, clip=False, mic=False, playing=False, looping=False, clip_len="",
-    chips="", chips_h=36, step="", step_h=24,
+    chips="", chips_h=36, badge_w=0, word_w=0, cpage_h=32,
+    cpages=ui.model(key="k", k="", sig=""), cpage=ui.row_of("cpages"),
+    step="", step_h=24,
     grid=ui.model(key="k", k="", sig=""), grid_at=ui.row_of("grid"), grid_rh=12,
     names="", names_w=0,
     hints=ui.model(key="k", k="", keys="", words=""),
@@ -43,14 +45,20 @@ s = ui.state(
 
 def sync(vals):
     """The host's values: (no bank, the slot silent, a clip, a microphone, the preview
-    playing, the clip loops, the clip's length, the chips' row and its
-    height, the step's row and its height, the grid's rows, the cursor's
+    playing, the clip loops, the clip's length, the chip row's (its sig,
+    its pages, the slot's page, the badge's and the word's widths, a
+    page's height: its view's) and its height, the step's row and its height, the grid's rows, the cursor's
     note's row and the rows' height, the hints, the names' column's sig
     and width)."""
     (s.none, s.empty, s.clip, s.mic, s.playing, s.looping, s.clip_len, chips, s.chips_h, step, s.step_h,
      grid, grid_at, s.grid_rh, hints, names, s.names_w) = vals
     s.names = names
-    s.chips, s.step = chips, step
+    s.chips, pages, cur, s.badge_w, s.word_w, s.cpage_h = chips
+    s.step = step
+    if s.cpages != pages:
+        s.cpages = pages
+    if s.cpage != cur:
+        s.cpage = cur                   # the slot's page: the view scrolls to it
     if s.grid != grid:
         s.grid = grid
     if s.grid_at != grid_at:
@@ -129,6 +137,11 @@ def _press(part):
     return lambda ev: uitree_app.env().press(part, ev.kind, ev.x, ev.y)
 
 
+def chips_press(ev):
+    if ev.row is not None:
+        uitree_app.env().chips_pointer(int(ev.row.k), ev.kind, ev.x, ev.y)
+
+
 def grid_press(ev):
     uitree_app.env().grid_pointer(ev.kind, int(ev.row.k), ev.x, ev.y)
 
@@ -140,7 +153,7 @@ ui.hook("value_open", value_open, takes="arg")
 ui.hook("rename_open", rename_open, takes="arg")
 ui.hook("rec_open", rec_open)
 ui.hook("rec_sync", rec_sync, takes="arg")
-ui.hook("chips_press", _press("chips"), takes="pointer")
+ui.hook("chips_press", chips_press, takes="pointer")
 ui.hook("step_press", _press("step"), takes="pointer")
 ui.hook("grid_press", grid_press, takes="pointer")
 ui.hook("valued", valued)
@@ -157,8 +170,16 @@ ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
 ui.action("loop", "Loop", lambda: _do("loop"))
 
 
-def _draw_chips(cv, x, y, w, h):
-    uitree_app.env().draw_part("chips", cv, x, y, w, h)
+def _draw_chips(cv, x, y, w, h, row):
+    uitree_app.env().draw_part("chips", cv, x, y, w, h, int(row.k))
+
+
+def _draw_badge(cv, x, y, w, h):
+    uitree_app.env().draw_part("badge", cv, x, y, w, h)
+
+
+def _draw_word(cv, x, y, w, h):
+    uitree_app.env().draw_part("word", cv, x, y, w, h)
 
 
 def _draw_step(cv, x, y, w, h):
@@ -184,13 +205,19 @@ def _draw_rec(cv, x, y, w, h):
 def music_page():
     with ui.page(""):
         ui.empty("No sounds", icon="music", lines=["This cart has no sound bank"], shown="none")
-        ui.canvas("chip_row", _draw_chips, h="{chips_h}", reads=["chips"], pointer="chips_press", ground="panel",
-                  mark=False, shown="!none")
+        with ui.row("chip_row", gap=0, shown="!none"):
+            ui.canvas("badge", _draw_badge, w="{badge_w}", h="{chips_h}", reads=["chips"], ground="panel",
+                      mark=False)
+            # a song longer than the row: its chips' pages, a table a page tall kept on the slot's
+            with ui.table("cpages", row="{cpage_h}", cur="cpage", focus="stops"):
+                ui.canvas("chips", _draw_chips, pointer="chips_press", ground="panel", mark=False)
+            ui.canvas("word", _draw_word, w="{word_w}", h="{chips_h}", reads=["chips"], ground="panel",
+                      mark=False)
         ui.canvas("step_row", _draw_step, h="{step_h}", reads=["step"], pointer="step_press", ground="panel",
                   mark=False, shown="!none && !clip && !empty")
         ui.empty("", icon="music", lines=["A silent slot.", "Enter, or a tap on it, gives it a sound."],
                  shown="!none && empty")
-        with ui.row("body", gap=0, grow=True, shown="!none && !empty"):
+        with ui.row("body", pad=8, gap=0, grow=True, shown="!none && !empty"):
             ui.canvas("names", _draw_names, w="{names_w}", reads=["names"], mark=False, ground="panel",
                       shown="!clip")
             with ui.table("grid", row="{grid_rh}", focus="stops", shown="!clip"):

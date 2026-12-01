@@ -41,7 +41,10 @@ s = ui.state(
     cats_fold=False,
     items=ui.model(key="k", k=""), item=ui.row_of("items"), note="",
     # the sounds (the Sound workspace's list, the Reference's) and the song
-    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), lanes="", recs=False,
+    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), recs=False,
+    # the song's lanes: a page each, as tall as the pane's view, which keeps the slot's in view;
+    # no stop (the keys are the Music pane's)
+    lane_h=0, lpages=ui.model(key="k", k="", sig=""), lpage=ui.row_of("lpages"), lstops=False,
     # the Reference's map and log
     has_map=False, errs=ui.model(key="k", k="", label=""), err=ui.row_of("errs"),
 )
@@ -102,8 +105,13 @@ def _sounds_sync(vals):
 
 
 def _song_sync(vals):
-    """A bank, and what the lanes' canvas draws (its `reads=`)."""
-    s.bank, s.lanes = vals
+    """A bank, a page's height, the lanes' pages (a key and what its
+    canvas draws each) and the slot's page."""
+    s.bank, s.lane_h, pages, cur = vals
+    if s.lpages != pages:
+        s.lpages = pages
+    if cur and s.lpage != cur:
+        s.lpage = cur                   # the slot's page: the table keeps it in view
 
 
 def _maps_sync(vals):
@@ -126,8 +134,6 @@ def home():
         ui.focus("sheet")
     elif s.part == "maps":
         ui.focus("map")
-    elif s.part == "song":
-        ui.focus("slots")
     elif s.part == "palette":
         ui.focus("cat_at" if s.cats_fold else "cats")
 
@@ -212,16 +218,13 @@ def _err(row):
         _act("goto", int(row.k))
 
 
-def _draw_slots(cv, x, y, w, h):
-    uitree_app.env().draw_slots(cv, x, y, w, h)
-
-
-def slots_keys(i):
-    return uitree_app.env().slots_keys(i)
+def _draw_slots(cv, x, y, w, h, row):
+    uitree_app.env().draw_slots(cv, x, y, w, h, int(row.k))
 
 
 def slots_press(ev):
-    uitree_app.env().slots_pointer(ev.kind, ev.x, ev.y)
+    if ev.row is not None:
+        uitree_app.env().slots_pointer(ev.kind, ev.x, ev.y, int(ev.row.k))
 
 
 def _draw_map(cv, x, y, w, h):
@@ -352,8 +355,8 @@ def _ref_sounds():
 
 
 def _song():
-    ui.canvas("slots", _draw_slots, keys=slots_keys, pointer="slots_press", mark=False, reads=["lanes"],
-              shown="bank", hint="Pick")
+    with ui.table("lpages", row="{lane_h}", cur="lpage", focus="lstops", shown="bank"):
+        ui.canvas("slots", _draw_slots, pointer="slots_press", mark=False, ground="surface")
 
 
 def _maps():
