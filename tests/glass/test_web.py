@@ -1443,6 +1443,40 @@ def _forget_only(ssid):
     return _focus(ssid=ssid) + _focus("forget") + [{"wait": 400}, {"js": press}, {"wait": 400}]
 
 
+def _when(cond, then, tag):
+    """A js step that runs `then` (js) only while the Wi-Fi panel's state
+    `p` makes `cond` true: "<tag> sent", or "<tag> withheld" and the
+    panel's focus, pick and card."""
+    return {"js": "(function () { return window.__moyState().then(function (s) { "
+                  "var p = s.wifi_panel || {}; p.nets = p.nets || []; "
+                  "if (!(%s)) return '%s withheld ' + JSON.stringify([p.focus, p.pick, p.card]); "
+                  "%s; return '%s sent'; }); })()" % (cond, tag, then, tag)}
+
+
+def _press(code):
+    return ("send({type: 'kd', code: %d, mods: 0}); setTimeout(function () { "
+            "send({type: 'ku', code: %d, mods: 0}); }, 120)" % (code, code))
+
+
+def _save_only(ssid, password):
+    """Steps that save network `ssid` under `password` from the panel by
+    keys, without a join, or press nothing more once the panel stops
+    showing it: each key goes only while its row, its password field or
+    its question is up. A neighbour's network comes and goes from a scan,
+    and a key sent after it went lands on the row that took its place."""
+    from test_web_zero_wifi_e2e import _focus, _panel
+    row = "p.nets.indexOf(%s) >= 0 && p.focus == 'net' + p.nets.indexOf(%s) + '/join'" % (
+        json.dumps(ssid), json.dumps(ssid))
+    pick = "p.pick == %s" % json.dumps(ssid)
+    card = "p.card && p.card[0] == 'switch_save'"
+    return (_focus(ssid=ssid)
+            + [_when(row, _press(13), "SAVE"), {"wait": 400}, _panel(pick, 5000),
+               _when(pick, "send({type: 'paste', text: %s})" % json.dumps(password), "SAVE"),
+               {"wait": 400}, _when(pick, _press(13), "SAVE"), {"wait": 400},
+               _panel(card, 5000), _when(card, _press(273), "SAVE"), {"wait": 400},
+               _when(card, _press(13), "SAVE"), {"wait": 400}])
+
+
 @needs("headless")
 def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     """From the console's own Wi-Fi panel on the board's page: a network
@@ -1488,7 +1522,7 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
                         % zero.name)
         secrets.append(BENCH_WIFI_PASSWORD)
         rest = []
-        steps = (_move(x, BENCH_WIFI_PASSWORD, 1)
+        steps = (_save_only(x, BENCH_WIFI_PASSWORD)
                  + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("SAVED")]
                  + _forget_only(x)
                  + [_panel(gone % json.dumps(x)), {"wait": 1500}, _say("FORGOT")])
@@ -1496,6 +1530,11 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     if rest and "FORGET withheld" not in out:
         out += _wifi_browse(zero, None, rest, tmp_path / "manage", secrets)
     forgot, saved_again = _tagged(out, "FORGOT"), _tagged(out, "SAVED")
+    if "SAVE withheld" in out:
+        assert x not in saved_again["p"]["known"], saved_again["p"]["known"]
+        assert forgot["w"][:2] == [True, on], forgot["w"]
+        pytest.skip("%s: the scan lost %s before the keys saved it: nothing more pressed"
+                    % (zero.name, x))
     if "FORGET withheld" in out:
         if not others:
             assert x in saved_again["p"]["known"], saved_again["p"]["known"]
@@ -2513,35 +2552,25 @@ def _keys(*keys, wait=700):
     return out
 
 
-# The largest block the Python heap gives (#319): a bytearray's size,
-# halved until one is taken.
-PY_RUN = """
-def _py_run():
-    import gc
-    gc.collect()
-    lo, hi = 0, gc.mem_free()
-    while lo < hi:
-        m = (lo + hi + 1) // 2
-        try:
-            b = bytearray(m)
-            del b
-            lo = m
-        except MemoryError:
-            hi = m - 1
-    return lo
-"""
+# What `_carts_heap` runs at the REPL (GitHub issue 319): a collect, the
+# Python heap's own account, whose largest free run (`max free sz`, in
+# blocks) the C counts from the allocation table, and the C side's heap by
+# region. A probe that finds the run by allocating it can pin it: its word
+# stays on the C stack the loop `quiet` resumes on, and the next read finds
+# the heap full.
+CARTS_HEAP = ("import gc, micropython, esp32\ngc.collect()\nmicropython.mem_info()\n"
+              "print('IDF', esp32.idf_heap_info(%d))" % Z.INTERNAL_HEAP)
 
 
 def _carts_heap(r, folder=None):
     """(internal free, internal largest, internal low-water since the boot,
     Python heap free, its largest run) bytes after a collect, and whether
     `folder` is in the store, over the raw REPL `r`."""
-    r.run("import gc\ngc.collect()")
-    regions = [h for h in r.eval("__import__('esp32').idf_heap_info(%d)" % Z.INTERNAL_HEAP) if h]
+    said = r.run(CARTS_HEAP)
+    regions = [h for h in ast.literal_eval(re.search(r"^IDF (.*)$", said, re.M).group(1)) if h]
     free, big = Z.internal_heap(regions)
-    py = r.eval("__import__('gc').mem_free()")
-    r.run(PY_RUN)
-    run = r.eval("_py_run()")
+    py = int(re.search(r"GC: total: \d+, used: \d+, free: (\d+)", said).group(1))
+    run = int(re.search(r"max free sz: (\d+)", said).group(1)) * 16
     there = folder is None or folder in r.eval("__import__('os').listdir(%r)" % CARTS)
     return free, big, sum(h[3] for h in regions), py, run, there
 
