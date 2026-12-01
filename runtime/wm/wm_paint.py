@@ -366,10 +366,10 @@ class WindowPaint:
         """Close this frame's damage description: hand the backdrop's rects and
         the touched windows' extents to a root canvas that takes them. Nothing
         is handed when the frame cannot be described -- the backdrop painted
-        live, an overlay other than the popover (toast/notice/About/splash) is
-        in the stack, or the cursor sprite is visible (it moves every frame and
-        is drawn by a layer above this one) -- and the compositor then presents
-        the whole frame. The popover's rects, open or closing, ride along."""
+        live, or an overlay other than the popover (toast/notice/About/splash)
+        is in the stack -- and the compositor then presents the whole frame.
+        The popover's rects, open or closing, ride along, and the cursor's
+        boxes (`note_pointer`: drawn by a layer above this one)."""
         rects = self._damage_rects
         self._damage_rects = None
         if rects is None:
@@ -379,13 +379,14 @@ class WindowPaint:
             return
         if (self.cache_sig & ~66) != 0:
             return                        # the popover (64) is described below
-        if getattr(self.ws.pointer, "visible", False):
+        if getattr(self.ws.pointer, "visible", False) and self.ws.pointer_box() is None:
             return
+        cursor = self.ws.pointer_owes()
         pops = False
         for s in self._pop_slots:
             if s[1] is not None:
                 pops = True
-        if not rects and not touched and not pops:
+        if not rects and not touched and not pops and not cursor:
             return                        # nothing to say: the safe full frame
         for r in rects:
             nd(*r)
@@ -394,6 +395,8 @@ class WindowPaint:
         for s in self._pop_slots:
             if s[1] is not None:
                 nd(*s[1])
+        if cursor:
+            self.ws.note_pointer(nd)
 
     # -- game viewport == the player window (#39 mapping) ----------------------
 

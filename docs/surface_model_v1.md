@@ -726,8 +726,9 @@ an open Editor freezes a live wallpaper anyway. Where animation-armed full
 paints DO happen — Settings over a live-wallpaper desk — the freeze measured
 **123.1 → 109.2ms per frame**, with `tools/p4_clicks.py`'s transitions
 unchanged within noise, all dirty-armed by design. The 70ms class is real on
-tap-settle frames on the P4 and on every cursor-move frame on the HOST tier,
-where a visible cursor defeats the quiet paths.
+tap-settle frames on the P4. A visible cursor's move keeps the desk's quiet
+path: the cursor puts back what lay under its own stamp in each retained
+buffer (`pointers.Under`), so the desk restores nothing for it (2026-11-30).
 
 **The WM's press waives the DOWN-guard (2026-10-22).** It is the widening
 this slice named: a press the WM captured — a drag or resize of any window, a
