@@ -801,6 +801,15 @@ def button_ink(th, kind="normal"):
     return th.get(kind, th["ink"])
 
 
+def button_label_ink(th, kind="normal", on=False, state=None):
+    """The colour index a `kind` button's label draws in, `on` or in
+    `state` (PRESSED, HOVER), as `button` draws it: what an icon a caller
+    draws over a button with no label takes."""
+    look = _LOOK if th is _TH else _look(th)
+    st = widget_state(on, False, False, state)
+    return _C.button_style(look, _kind_id(_button_kind(kind)), _STATE_ID.get(st, _REST_ID), -1)[1]
+
+
 def button_unreadable(th, apps=()):
     """The button kinds whose ink misses the contrast floor on their field at
     rest under theme `th` and the installed button leaves, as (app, kind)
@@ -2029,6 +2038,24 @@ def run_typing():
     return bool(_C.api_run_typing())
 
 
+def app_secret(ctx):
+    """Whether the field whose edit is open in the frame `ctx` drew last is
+    a secret (`ui.field(secret=True)`): the on-screen keyboard offers Show."""
+    return bool(_C.api_secret(ctx))
+
+
+def app_reveal(ctx, on):
+    """The focused field's secret on `ctx`'s page drawn as its text (`on`),
+    or as `*`s again: the on-screen keyboard's Show."""
+    _C.api_reveal(ctx, bool(on))
+
+
+def app_show_focus(ctx):
+    """`ctx`'s focused stop scrolled into view by its next frame, at once:
+    the page under it moved (the on-screen keyboard docked)."""
+    _C.api_show_focus(ctx)
+
+
 _HOST_BUTTONS = ("left", "right", "up", "down", "a", "b", "run")
 _UP = 1 << 2                            # "up"'s bit in a frame's buttons
 _DIRS = 15                              # the four directions' bits
@@ -2073,6 +2100,19 @@ def edge_take():
 # back comes off it.
 BAR_KEYS = ("change", "Move", "confirm", "Open", "back", "Back")
 _ON_BAR = [False]
+
+
+# The on-screen keyboard is docked (runtime/shell/console_osk.py): its own
+# strip names its keys, so a page draws no hint band (`keys_docked`).
+_KEYS_DOCKED = [False]
+
+
+def keys_docked(on=None):
+    """Whether the on-screen keyboard is docked, so a UI tree page draws no
+    hint band of its own; `on` sets it first."""
+    if on is not None:
+        _KEYS_DOCKED[0] = bool(on)
+    return _KEYS_DOCKED[0]
 
 
 def on_bar(on=None):

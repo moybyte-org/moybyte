@@ -2824,8 +2824,9 @@ TOOLBAR -- SELECT, COPY, CUT, PASTE, UNDO, REDO -- carrying the Code tab's own
 labels and its `select_sticky` gesture, because it is the row a kid's hand has
 already learned. On the P4 and the Guitions long-form typing goes
 through a BLE keyboard or the phone's keyboard in the web view; on glass they
-read, tick checkboxes, make short edits and use the Config cards. An on-screen
-keyboard is #239.
+read, tick checkboxes, make short edits and use the Config cards; with no
+keyboard in hand the on-screen keyboard docks under the note (#58,
+`runtime/shell/console_osk.py`).
 
 ## 11. What other systems taught (research, 2026-09-27)
 

@@ -1,8 +1,11 @@
-"""A text field where nothing can type (owner call 2026-10-18, the interim
-for #239's on-screen keyboard): with touch alone or a gamepad the input in
-use, a field says "Pair a keyboard to type" instead of a hint that promises a
-keystroke. A keyboard types (the desk's, the T-Deck's), and so does a page
-with a soft keyboard of its own (the browser's)."""
+"""A text field where nothing can type (owner call 2026-10-18): a field says
+"Pair a keyboard to type" instead of a hint that promises a keystroke. A
+keyboard types (the desk's, the T-Deck's), so does a page with a soft
+keyboard of its own (the browser's), and so does a console that takes touch
+or a pad, through the on-screen keyboard (#58, tests/test_osk.py). What is
+left with nothing to type is a console that declares no inputs, with touch
+or a pad the input in use, which offers no on-screen keyboard:
+`_nothing_types`."""
 
 import pytest
 
@@ -16,12 +19,25 @@ def _keys_after():
     ui_draw.input_kind("keys")
 
 
-@pytest.mark.parametrize("kind,types", [("keys", True), ("tdeck", True),
-                                        ("pad", False), ("touch", False)])
-def test_only_a_keyboard_types(tmp_path, kind, types):
+def _nothing_types(ws, kind):
+    """`ws` a console that declares no inputs, with input `kind` in use:
+    nothing types there."""
+    ws.use_inputs(None)
+    ui_draw.input_kind(kind)
+
+
+@pytest.mark.parametrize("kind", ["keys", "tdeck", "pad", "touch"])
+def test_a_keyboard_or_the_on_screen_one_types(tmp_path, kind):
     ws = build_ws(tmp_path)
     ws.use_inputs([("local", kind)])
-    assert ws.text.can_type() is types
+    assert ws.text.can_type()
+
+
+@pytest.mark.parametrize("kind", ["pad", "touch"])
+def test_nothing_types_without_a_keyboard_or_the_on_screen_one(tmp_path, kind):
+    ws = build_ws(tmp_path)
+    _nothing_types(ws, kind)
+    assert not ws.text.can_type()
     ws.soft_keyboard = True
     assert ws.text.can_type(), "a page's soft keyboard types under any input"
 
@@ -50,7 +66,7 @@ def test_a_bluetooth_keyboard_types_while_it_is_connected(tmp_path):
     """A touch board declares its Bluetooth keyboard from boot: it types
     once one is connected, whatever was touched last."""
     ws = build_ws(tmp_path)
-    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    ws.use_inputs([("ble", "keys")])
     ws.keyboard = kbd = _Ble("scanning")
     assert not ws.text.can_type()
     kbd.state = "ready"
@@ -77,17 +93,20 @@ def _printed(ws, drv):
     return " | ".join(out)
 
 
-@pytest.mark.parametrize("kind,field", [("keys", True), ("tdeck", True), ("pad", False),
-                                        ("touch", False)])
+@pytest.mark.parametrize("kind,field", [("keys", True), ("tdeck", True), ("pad", True),
+                                        ("touch", True), ("nothing", False)])
 def test_settings_name_is_a_field_only_where_something_types(tmp_path, kind, field):
-    """Under touch alone or a gamepad the Name row shows the saved name,
-    read-only, and says to pair a keyboard to change it (an info row, no
-    stop to type into, no Done hint)."""
+    """Where nothing types the Name row shows the saved name, read-only,
+    and says to pair a keyboard to change it (an info row, no stop to type
+    into, no Done hint)."""
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     ws.system.set("name", "Moy")
     ws.open_settings()
-    ws.use_inputs([("local", kind)])
+    if kind == "nothing":
+        _nothing_types(ws, "touch")
+    else:
+        ws.use_inputs([("local", kind)])
     ws.settings_layer.show_row("name")
     for _ in range(3):
         ws.mark_dirty()
@@ -113,7 +132,10 @@ def test_the_wifi_prompt_promises_connect_only_where_something_types(tmp_path, k
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     ws.open_settings()
-    ws.use_inputs([("local", kind)])
+    if kind == "keys":
+        ws.use_inputs([("local", kind)])
+    else:
+        _nothing_types(ws, kind)
     sl = ws.settings_layer
     sl.open_page("wifi")
     sl.wifi_pick = "Cafe"
@@ -133,7 +155,7 @@ def test_the_home_search_says_to_pair_a_keyboard_where_nothing_types(tmp_path, k
     drv.frame(1 / 30)
     import home_strip_ui
     ws.home.open_search()
-    ws.use_inputs([("local", kind)])
+    _nothing_types(ws, kind)
     _printed(ws, drv)
     # (the strip's search field says it empty: its page's state)
     assert home_strip_ui.s.searching and home_strip_ui.s.search_hint == ws.no_keyboard_text

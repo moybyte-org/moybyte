@@ -506,6 +506,12 @@ CONFIGS = {
     "guition_p4_1280x800_windowed": dict(
         sys_size=(1280, 800), font_scale=1, windowed=True, variant="dark",
         diagonal_in=10.1),
+    "cores3_320x240_fs1_osk": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="osk"),
+    "p4_1024x600_cs2_fs1_osk": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="osk"),
     "p4_1024x600_render2_moy_day": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="light",
         diagonal_in=7.0, theme="moy", render=2),
@@ -709,6 +715,8 @@ def _surface_plan(ws, cfg):
         return _music_plan(ws, cfg)
     if cfg.get("plan") == "status":
         return _status_plan(ws, cfg)
+    if cfg.get("plan") == "osk":
+        return _osk_plan(ws, cfg)
     desktop = cfg["windowed"] and not cfg.get("console")
     if desktop:
         # The desk (desktop mode's floor), the desk with ONE app window, and
@@ -1419,6 +1427,89 @@ def _panel_item(ws):
     return it
 
 
+# The on-screen keyboard (#58, runtime/shell/console_osk.py): on a handheld
+# with a pad and touch (the CoreS3's inputs), the letters under Settings'
+# Name with the pad's key ringed, the 123 page, the Wi-Fi password as dots
+# and shown, and Notes' New note; on the desk under touch, the Settings
+# window moved above it, the Wi-Fi password, and the Editor's Code pane.
+OSK_HANDHELD = ("osk_name", "osk_numbers", "osk_wifi", "osk_wifi_shown", "osk_notes_new")
+OSK_DESK = ("osk_desk_name", "osk_desk_wifi", "osk_desk_code")
+OSK_PAD = (("pad", "pad"), ("touch", "touch"), ("ble", "keys"))
+OSK_TOUCH = (("touch", "touch"), ("ble", "keys"))
+
+
+def _osk_plan(ws, cfg):
+    from runtime import host_app
+    from runtime.console_osk import ABC, K_CHAR, K_SHOW, NUM
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] else OSK_PAD))
+
+    def frames(n=3):
+        for _ in range(n):
+            _quiesce(ws)
+            ws.mark_dirty()
+            drv.frame(_DT)
+
+    def typed(text):
+        osk = ws.osk
+        assert osk.shown
+        for c in text:
+            osk.press([i for i, k in enumerate(osk.keys) if k[4] == K_CHAR and k[5] == c][0])
+            frames(2)
+
+    def name():
+        if cfg["windowed"]:
+            ws.home.open_desk()
+        ws.system.set("name", "")
+        ws.open_settings()
+        ws.settings_layer.show_row("name")
+        frames()
+        drv.press("a")
+        frames(4)
+        typed("moy")
+
+    def wifi():
+        ws.open_settings()
+        sl = ws.settings_layer
+        sl.open_page("wifi")
+        sl.wifi_pick = "Cafe"
+        frames(4)
+        ws.osk.turn(ABC)
+        typed("secret")
+
+    def shown():
+        osk = ws.osk
+        osk.press([i for i, k in enumerate(osk.keys) if k[4] == K_SHOW][0])
+        frames(2)
+
+    def numbers():
+        ws.osk.turn(NUM)
+
+    def notes():
+        ws.settings_layer.wifi_pick = None
+        frames(2)
+        ws.home.go_home()
+        open_cart(ws, "Notes")
+        frames(4)
+        ws.run.player.tree.act("new")
+        frames(4)
+        typed("idea")
+
+    def code():
+        ws.settings_layer.wifi_pick = None
+        frames(2)
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, _EDITOR_CART))
+        ws.text.set_menu_view("code")
+        frames(4)
+        assert ws.osk.shown
+
+    if cfg["windowed"]:
+        return [("osk_desk_name", name), ("osk_desk_wifi", wifi), ("osk_desk_code", code)]
+    return [("osk_name", name), ("osk_numbers", numbers), ("osk_wifi", wifi),
+            ("osk_wifi_shown", shown), ("osk_notes_new", notes)]
+
+
 def _status_plan(ws, cfg):
     """The apps' status items (docs/theme_and_shell_2026-11.md §8.6): on the
     desk, Music's item in the bar's right zone and its menu open; on a
@@ -1997,6 +2088,8 @@ def surface_names(config_name):
         return ["music_noaudio"]
     if cfg.get("plan") == "status":
         return list(STATUS_DESK if cfg["windowed"] else STATUS_HANDHELD)
+    if cfg.get("plan") == "osk":
+        return list(OSK_DESK if cfg["windowed"] else OSK_HANDHELD)
     names = []
     if cfg["windowed"] and not cfg.get("console"):
         names += ["desk", "desk_window_calc", "desk_window_projects"]
@@ -2088,6 +2181,9 @@ def _capture(cfg, config_name, carts_dir, golden, moved):
         _ui().theme_uninstall()        # ...as is the installed package
         ui_draw.input_kind(kind[0])    # ...and the input in use
         ui_draw.hint_kind(kind[1])     # ...and the keys its hints name
+        from runtime import layout_base
+        layout_base.dock_keys(0)       # ...and the on-screen keyboard's dock
+        ui_draw.keys_docked(False)
         ws.app("terminal").close_session()   # ...and the shell's session
     return out
 

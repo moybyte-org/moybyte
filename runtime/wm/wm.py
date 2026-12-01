@@ -383,6 +383,8 @@ class FullscreenStackWM:
             sig |= 128
         if _MIC[0]:
             sig |= 4096                 # the recording indicator, while the mic is held
+        if ws.osk.shown:
+            sig |= 16384                # the on-screen keyboard
         # The banners up for a span of the clock: the unlock's is a flat
         # kernel deadline the unlock pushes at event time (#209 landing B) --
         # a plain int read, no call into ach from the hot path.
@@ -445,6 +447,8 @@ class FullscreenStackWM:
             overlays.append(ws.note_layer)
         if sig & 4096:
             overlays.append(ws.rec_layer)
+        if sig & 16384:
+            overlays.append(ws.osk_layer)
         overlays.append(ws.cursor_layer)
         return overlays
 

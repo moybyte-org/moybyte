@@ -782,6 +782,16 @@ class EditorDesk(Layer):
     # changed rows alone and says so (`changed`), so the window's stamp copies
     # those rows and nothing else.
 
+    def typing(self):
+        """Whether the Editor takes typed bytes: a Blocks prompt is up, or
+        the focused pane's tab types (a Code pane, always)."""
+        ws = self.ws
+        if ws.block_ui.blk_kbd is not None:
+            return True
+        tab = P.CONTENTS[self.tab_of(self.focused()[0])][2]
+        layer = ws.layer_of(tab) if tab is not None else None
+        return layer is not None and bool(layer.typing())
+
     def _prompt(self):
         """(tab, its layer, pane, rect) of the Blocks pane on show while its
         prompt is up, which takes the keys, else None."""

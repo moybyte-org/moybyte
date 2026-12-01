@@ -1095,7 +1095,7 @@ class CEngine(Engine):
     def _flags(self, desk):
         b = self._buttons
         return ((F_DESK if desk else 0) | (F_ON_BAR if _D._ON_BAR[0] else 0)
-                | (F_BAND if self.band else 0) | (F_BARE if self.bare else 0) | (F_GEN if self._gen_on else 0)
+                | (F_BAND if self.band and not _D._KEYS_DOCKED[0] else 0) | (F_BARE if self.bare else 0) | (F_GEN if self._gen_on else 0)
                 | (F_TRACE if S.TRACING else 0) | (F_UP if b & 4 else 0) | (F_DOWN if b & 8 else 0)
                 | (F_BAR if self.bar else 0)
                 | (min(255, len(self.pages)) << F_PAGES_SHIFT))

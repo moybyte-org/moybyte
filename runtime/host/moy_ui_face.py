@@ -459,6 +459,9 @@ SIGS = (
     ("moy_ui_api_audit", [c.c_void_p, c.c_int], c.c_uint32),
     ("moy_ui_api_keys_taken", [c.c_void_p], c.c_int),
     ("moy_ui_api_typing", [c.c_void_p], c.c_int),
+    ("moy_ui_api_secret", [c.c_void_p], c.c_int),
+    ("moy_ui_api_reveal", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_show_focus", [c.c_void_p], None),
     ("moy_ui_api_edge", [c.c_void_p], c.c_int),
     ("moy_ui_api_enter", [c.c_void_p, c.c_int], None),
     ("moy_ui_api_tap_armed", [c.c_void_p], c.c_int),
@@ -992,6 +995,18 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         return bool(lib.moy_ui_api_typing(p_))
     m.api_typing = api_typing
+    def api_secret(ctx):
+        p_, k_ = ctx_(ctx)
+        return bool(lib.moy_ui_api_secret(p_))
+    m.api_secret = api_secret
+    def api_reveal(ctx, on):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_reveal(p_, 1 if on else 0)
+    m.api_reveal = api_reveal
+    def api_show_focus(ctx):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_show_focus(p_)
+    m.api_show_focus = api_show_focus
     def api_edge(ctx):
         p_, k_ = ctx_(ctx)
         return int(lib.moy_ui_api_edge(p_))
