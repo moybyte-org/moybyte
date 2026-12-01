@@ -77,7 +77,8 @@ class Carousel(Launcher):
     def __init__(self, items, layout=None, names=None):
         self._g_lay = None            # the layout _g was computed for
         self._g_reach = 0
-        self._g_keys = None           # (keycaps, strip) _g was computed for
+        self._g_keys = None           # the keycaps and the strip _g was computed for
+        self._g_strip = None
         self._g = None
         self.layout = None
         # the handheld row's offset before its band's first frame (`scroll`)
@@ -103,13 +104,15 @@ class Carousel(Launcher):
         reach = _ui_draw.mark_reach("card")    # the centre card's focus mark
         keys = _ui_draw.hint_kind() != "touch"    # touch alone shows no keycaps
         strip = self.strip_shown()
-        if self._g_lay is lay and self._g_reach == reach and self._g_keys == (keys, strip):
+        if (self._g_lay is lay and self._g_reach == reach and self._g_keys is keys
+                and self._g_strip is strip):
             return self._g
         self._g = (self._geom_hh(lay, strip) if _lb.metric_class() == _lb.HANDHELD
                    else self._geom_desk(lay, keys, strip))
         self._g_lay = lay
         self._g_reach = reach
-        self._g_keys = (keys, strip)
+        self._g_keys = keys
+        self._g_strip = strip
         return self._g
 
     def _geom_hh(self, lay, strip=True):
