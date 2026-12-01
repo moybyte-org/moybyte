@@ -392,13 +392,15 @@
     "launcher_mine": "6c6164860b49953450d7db92525db04510ad89c7412895df25c2ba39f42f2eac"
   },
   "p4_1024x600_cs2_fs1_junior": {
-    "junior_grown": "ccb7226e302384c496458187581f496fc456d03ffcdabe63537bf4a6240cb48b",
-    "junior_keys": "ce7c1294c8828cd4f8074a8f19aaf57eb9c0b7e27dd996bee123f2cc7d3f7bfe",
-    "junior_number": "74af86a5a51060b70211f031d09f8f8375d360a5b10c4adab6b4bd90c4874a5f",
-    "junior_peek": "b6e67b54f06c36dbebddac7bfc98a7e91768903798664170523778baf329e2a4",
-    "junior_picker": "fecf15334de5a464c7107368ab98e2ffa6dd737927e20ff16c88ba5523031d62",
-    "junior_rules": "546d7f04651616cf1f102ddc37e747507576b4257b52f5996f806fabe29d5e18",
-    "junior_words": "5bf990e4c1b4047e1b9eb0721b7ebf6a6914976e05e21fa2910e25b3eca150e1"
+    "junior_grown": "93df6850cdd5aabe999ecc51448d8228d3e267cbb6bda6623fc2207f2f3079a0",
+    "junior_keys": "d17a2c0b105f58ecbf859392718c7c7686cbc5ff171b819915ffd89a62e74ce9",
+    "junior_map": "d5a7f7ae641035d7d3bc982ea7db771bc2ac906f0bbe20cd384f09c1abaf7887",
+    "junior_map_undo": "d6e08ccd9862053a7c31048cc00638095eccecc668b75eff83bf683f72631bbc",
+    "junior_number": "2c69a38e6c63b700fc16c001decc507fde2169d26cf513638993c65d67b42396",
+    "junior_peek": "269a6f9158816df617c9568904c4acf468ffde5d38e6535d6d138b6d2512d4d1",
+    "junior_picker": "9942fe6f6a5cd0afb925ba9d6253279b8562e368e9b9a31398d49ca00cc00796",
+    "junior_rules": "35d0030e2b2f012f55331be878433d3e6144b093f8971306f7ad8b2834e35b0b",
+    "junior_words": "df4824c3219b353d1fc05465b9ba23efe731e9f8ca9eb078a024dc3198714212"
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": "b4fcc856622facccf42dc67621e2ac38717a4446bfd8ae6e561be3bf4688b0f2",

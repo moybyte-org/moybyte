@@ -394,6 +394,8 @@
   "p4_1024x600_cs2_fs1_junior": {
     "junior_grown": [0, 0],
     "junior_keys": [1, 0],
+    "junior_map": [1, 0],
+    "junior_map_undo": [1, 0],
     "junior_number": [1, 0],
     "junior_peek": [1, 0],
     "junior_picker": [1, 0],

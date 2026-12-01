@@ -1950,7 +1950,8 @@ _NETS_MANY = [("Network %d" % k, -40 - k, k % 2 == 0) for k in range(1, 11)]
 
 
 JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_keys",
-                   "junior_words", "junior_peek", "junior_grown")
+                   "junior_words", "junior_peek", "junior_map", "junior_map_undo",
+                   "junior_grown")
 
 
 def _junior_plan(ws):
@@ -2002,6 +2003,31 @@ def _junior_plan(ws):
         jr.picked = 0
         ws.editor_app.open_zone_tab("peek")
 
+    def held():
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None
+        j().restarted = 0
+
+    def map_page():
+        jr = j()
+        ws.editor_app.open_zone_tab("peek")
+        jr.tab = "map"
+        jr.play_level(1)
+        held()
+
+    def map_undo():
+        from runtime.ticks import _ticks_ms
+        jr = j()
+        m = jr.mapview()
+        m.stamp = "coin"
+        jr.stamp_at((2, 3))
+        jr.tab = "rules"
+        jr.undo()
+        held()
+        f = m.flash
+        m.flash = (f[0], f[1], f[2], _ticks_ms() + 3600 * 1000)   # lit while it is drawn
+
     def grown():
         ws.editor_app.grow_junior()
         be = ws.block_ui.blocks_ed
@@ -2012,7 +2038,7 @@ def _junior_plan(ws):
 
     return [("junior_rules", rules), ("junior_picker", picker), ("junior_number", number),
             ("junior_keys", keys), ("junior_words", words), ("junior_peek", peek),
-            ("junior_grown", grown)]
+            ("junior_map", map_page), ("junior_map_undo", map_undo), ("junior_grown", grown)]
 
 
 def _desk_popover_plan(ws):
