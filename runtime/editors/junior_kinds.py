@@ -249,11 +249,12 @@ class Kinds:
     # -- a move ----------------------------------------------------------------------
 
     def _snap(self):
+        # bytes, never a list: a board's bytearray takes a slice of bytes only
         p = self._project()
         fl = p.flags
         tm = p.tilemap
         m = self.j.mapview()
-        return (list(fl) if fl is not None else None,
+        return (bytes(fl) if fl is not None else None,
                 bytes(tm.cells) if tm is not None else None,
                 [m.scene(n).serialize() for n in range(m.count())],
                 dict(self.made), set(self.kept))
@@ -263,7 +264,7 @@ class Kinds:
         self.made = dict(made)
         self.kept = set(kept)
         p = self._project()
-        if fl is not None and p.flags is not None:
+        if fl is not None and p.flags is not None and len(fl) == len(p.flags):
             p.flags[:] = fl
             self._save_flags()
         tm = p.tilemap

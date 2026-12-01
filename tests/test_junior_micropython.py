@@ -1,0 +1,267 @@
+"""Editor Junior runs on the boards' MicroPython.
+
+The host suite drives Junior on CPython, which takes what a board's
+MicroPython refuses (a list assigned into a slice of a bytearray, among
+others): Undo of a drawer move raised `NotImplementedError: array/bytes
+required on right side` in the browser console while every host test passed.
+This boots the desk console as tests/test_frame_alloc.py stages it (the
+T-Deck's image with the windowed tier's modules, frozen, on a 1024x600
+panel), opens Moy's Jump in Junior and walks its verbs: a drawer move, its
+Undo and Redo, a tile turned into things and back, the sky, a solid switch,
+a rule added, undone and redone, the keys' ring and hint strip, every tab,
+Grow and the way back, after each of the starter's levels played in the
+frame. Each verb runs between frames, and a frame, a verb or the game that
+raises is kept and fails the test.
+"""
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import test_frame_alloc as FA  # noqa: E402
+from unix_mp import require_unix_mp  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+CART = ROOT / "system_carts" / "moybyte.moys_jump.moy"
+
+DRIVER = r'''
+import sys
+import json
+import _thread
+import time
+ROOT = @ROOT@
+sys.path.insert(0, ROOT + "/stage")
+sys.path.insert(0, ROOT + "/fakes")
+DONE = _thread.allocate_lock()
+DONE.acquire()
+FRAME_S = 1 / 60
+
+
+class Keys:
+    """One key pressed, as the input Junior's `handle_input` reads."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def pressed(self, name):
+        return name == self.name
+
+    def held(self, name):
+        return False
+
+
+def main():
+    info = {"errors": [], "verbs": []}
+    errors = info["errors"]
+    try:
+        import fake_machine
+        sys.modules["machine"] = fake_machine
+        import moycore as _real_moycore
+        import moycore_shim
+        moycore_shim.install(_real_moycore, moycore_shim)
+        sys.modules["moycore"] = moycore_shim
+        import moybyte_sd
+        moybyte_sd._live_mounted = True
+        import device_boot
+        import moy_runtime
+        import moy_loop
+        from wm_windowed import WindowedWM
+
+        def _load(self, boot, store):
+            carts, root = boot.load_carts(store, [], root=ROOT + "/carts", media="SD")
+            import os
+            import moy_store_base
+            moy_store_base.seeded(root, [n for n in os.listdir(root)
+                                         if moy_store_base.builtin_ns(n)])
+            self.on_sd = True
+            return carts, root, None
+
+        moy_runtime.BusStore.load = _load
+        moy_runtime.POWER_SAVE_MS = 0
+        build = moy_runtime.build_desktop
+
+        def _windowed(*a, **k):
+            k["wm"] = WindowedWM
+            k["game_wh"] = (320, 240)
+            k["panel_diagonal_in"] = 7.0        # a desk's glass: Junior opens on a desk
+            return build(*a, **k)
+
+        moy_runtime.build_desktop = _windowed
+        ws = moy_runtime.run_desktop().ws
+        frame = ws.frame
+
+        # the kernel's step runs on past a frame that raises: keep each one
+        def checked(dt):
+            try:
+                frame(FRAME_S)
+            except Exception as e:
+                if not errors:
+                    sys.print_exception(e)
+                errors.append("frame: " + repr(e))
+                raise
+        ws.frame = checked
+        step = moy_loop.step
+
+        def steps(n=6):
+            for _ in range(n):
+                step()
+
+        def verb(name, fn, n=6):
+            try:
+                fn()
+            except Exception as e:
+                sys.print_exception(e)
+                errors.append(name + ": " + repr(e))
+                return
+            steps(n)
+            pl = ws.run.player
+            if pl.cart_error:               # the game in Junior's frame stopped
+                errors.append(name + ": the game: " + str(pl.cart_error))
+                pl.cart_error = None
+            info["verbs"].append(name)
+
+        steps(60)
+        ws.home.open_desk()
+        steps(10)
+        cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
+        ws.open_in_editor(cart)
+        steps(30)
+        app = ws.editor_app
+        info["junior"] = bool(app.junior)
+        j = ws.editor_desk.junior_view()
+        import junior_kinds as K
+        import junior_rules as R
+        p = ws.run.project
+        k = j.kinds()
+        # every level played in the frame a while: the starter's Blocks
+        # compiled, run on this MicroPython
+        info["levels"] = []
+        for n in range(j.mapview().count()):
+            verb("level%d" % n, lambda n=n: j.play_level(n), 90)
+            ns = ws.run.player.ns
+            info["levels"].append(ns.get("level") if ns is not None else None)
+        verb("level0", lambda: j.play_level(0))
+        # a drawer move (the brick from Ground to Backdrop), Undo, Redo, Undo
+        verb("tab_map", lambda: j.tap(("tab", "map")))
+        verb("move", lambda: j.move_kind(18, K.BACKDROP))
+        info["moved"] = not p.flags[18] & 1
+        verb("undo", lambda: j.tap(("undo", False)))
+        info["undone"] = bool(p.flags[18] & 1)
+        verb("redo", lambda: j.tap(("undo", True)))
+        info["redone"] = not p.flags[18] & 1
+        verb("undo_again", lambda: j.tap(("undo", False)))
+        # a backdrop picture turned into things on every level, and back
+        cells = bytes(p.tilemap.cells)
+        verb("to_things", lambda: j.move_kind(19, K.THINGS))
+        info["things"] = K.thing_tag(19) in k.drawer(K.THINGS)
+        verb("undo_things", lambda: j.tap(("undo", False)))
+        info["cells_back"] = bytes(p.tilemap.cells) == cells
+        # a stamp on the level, its Undo, and a new level
+        m = j.mapview()
+        m.stamp = 18
+        got = []
+        verb("stamp", lambda: got.append(j.did(m.put(j.level, 2, 2)) or j._done[-1][0]))
+        info["stamped"] = got
+        verb("undo_stamp", lambda: j.tap(("undo", False)))
+        count = m.count()
+        verb("new_level", lambda: j.tap(("level", -1)))
+        info["levels_made"] = m.count() - count
+        # a stroke on the Paint page, its Undo, and a new picture
+        verb("tab_paint", lambda: j.tap(("tab", "paint")))
+        pv = j.paintview()
+
+        def stroke():
+            pe = pv.editor()
+            pv._gen = pe._hist.gen
+            pe.n, pe.size, pe.erase = pv.sprite(), 1, False
+            pe.begin_stroke()
+            pe.paint(1, 1)
+            pe.paint(2, 1)
+            j.did(pv.release(0, 0))
+        verb("paint", stroke)
+        info["painted"] = j._done[-1][0]
+        verb("undo_paint", lambda: j.tap(("undo", False)))
+        verb("new_picture", lambda: j.tap(("new", K.BACKDROP)))
+        verb("tab_map", lambda: j.tap(("tab", "map")))
+        # the sky, and its Undo
+        sky = k.sky()
+        verb("sky", lambda: j.tap(("stamp", K.SKY)))
+        info["sky"] = [sky, k.sky()]
+        verb("undo_sky", lambda: j.tap(("undo", False)))
+        info["sky_back"] = k.sky()
+        # a thing's solid switch, and its Undo
+        verb("tab_rules", lambda: j.tap(("tab", "rules")))
+        solid = k.solid("critter")
+        verb("solid", lambda: j.tap(("solid", "critter")))
+        info["solid"] = [solid, k.solid("critter")]
+        verb("undo_solid", lambda: j.tap(("undo", False)))
+        info["solid_back"] = k.solid("critter")
+        # a rule added, undone and redone
+        verb("rule", lambda: j.edit(R.add_rule, "moy", "press:a",
+                                    [R.make_action(j.program(), "jump")]))
+        info["rules"] = [s.when for s in R.strips(j.program(), "moy")]
+        verb("undo_rule", lambda: j.tap(("undo", False)))
+        info["rules_undone"] = [s.when for s in R.strips(j.program(), "moy")]
+        verb("redo_rule", lambda: j.tap(("undo", True)))
+        info["rules_redone"] = [s.when for s in R.strips(j.program(), "moy")]
+        # the keys: the ring, the hint strip and the play line's key
+        for name in ("down", "down", "right"):
+            verb("key_" + name, lambda name=name: j.handle_input(Keys(name)))
+        info["keys"] = j.keys
+        # every tab, under the keys and then by touch
+        for tab in ("paint", "map", "music", "rules"):
+            verb("tab_" + tab, lambda tab=tab: j.tap(("tab", tab)))
+        # Grow to the full Editor and back
+        verb("grow", app.grow_junior)
+        info["grown"] = not app.junior
+        verb("back", app.back_to_junior)
+        info["back"] = bool(app.junior)
+        steps(10)
+        print("RESULT " + json.dumps(info))
+    except BaseException as exc:             # noqa -- say it, then end the run
+        sys.print_exception(exc)
+    DONE.release()
+
+
+_thread.stack_size(4 << 20)
+_thread.start_new_thread(main, ())
+DONE.acquire()
+time.sleep_ms(50)
+'''
+
+
+def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
+    exe = require_unix_mp(
+        "moycore", "moy_gfx", "moy_audio", board_model=True,
+        why="Junior's verbs on the boards' MicroPython: the host suite runs them on "
+            "CPython, which takes idioms a board refuses.")
+    FA._stage(tmp_path, exe, desk=True)
+    shutil.copytree(CART, tmp_path / "carts" / CART.name)
+    script = tmp_path / "driver.py"
+    script.write_text(DRIVER.replace("@ROOT@", repr(str(tmp_path))))
+    out = subprocess.run([exe, "-X", "heapsize=64M", str(script)],
+                         stdin=subprocess.PIPE, capture_output=True, text=True, timeout=600)
+    text = out.stdout + out.stderr
+    info = None
+    for line in text.splitlines():
+        if line.startswith("RESULT "):
+            info = json.loads(line[7:])
+    assert info is not None, "the driver reported nothing:\n" + text[-4000:]
+    assert not info["errors"], (info["errors"][:3], text[-3000:])
+    assert info["junior"], info
+    assert info["moved"] and info["undone"] and info["redone"], info
+    assert info["things"] and info["cells_back"], info
+    assert info["sky"][0] != info["sky"][1] and info["sky_back"] == info["sky"][0], info
+    assert info["solid"][0] != info["solid"][1] and info["solid_back"] == info["solid"][0], info
+    assert "press:a" in info["rules"] and "press:a" not in info["rules_undone"], info
+    assert info["rules_redone"] == info["rules"], info
+    assert info["stamped"] == ["tile"] and info["levels_made"] == 1, info
+    assert info["painted"] == "paint", info
+    assert info["keys"] and info["grown"] and info["back"], info
+    assert info["verbs"][-2:] == ["grow", "back"], info
+    assert info["levels"] == list(range(len(info["levels"]))), info
+    assert "level6" in info["verbs"], info
