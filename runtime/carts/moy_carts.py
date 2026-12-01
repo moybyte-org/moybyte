@@ -441,8 +441,8 @@ def editor_of(cart_dir):
         man = json.loads(_read_recover(cart_dir + "/manifest.json"))
     except (OSError, ValueError):
         return None
-    v = man.get("moybyte") if isinstance(man, dict) else None
-    got = v.get("editor") if isinstance(v, dict) else None
+    ven = vendor(man)
+    got = ven.get("editor")
     return got if isinstance(got, str) else None
 
 
