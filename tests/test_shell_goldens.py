@@ -239,7 +239,7 @@ import pytest
 
 import pixel_goldens
 from cart_store_fixtures import INDEX_URL, MemNet, snapshot
-from ws_helpers import open_cart, settle_badges, ship_shelf
+from ws_helpers import open_cart, select_on_home, settle_badges, ship_shelf
 from runtime import crash_guard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2153,14 +2153,19 @@ def _junior_window_plan(ws):
 
 
 TOUCHPAD_DESK = ("touchpad_console", "touchpad_console_stick", "touchpad_window",
-                 "touchpad_junior")
-TOUCHPAD_HANDHELD = ("touchpad_handheld", "touchpad_handheld_stick")
+                 "touchpad_junior", "touchpad_shelf_needs", "touchpad_pause_only")
+TOUCHPAD_HANDHELD = ("touchpad_handheld", "touchpad_handheld_stick",
+                     "touchpad_handheld_shelf_needs", "touchpad_handheld_pause_only")
+TWO_PADDLES = ROOT / "system_carts" / "moybyte.two_paddles.moy"
 
 
 def _touchpad_plan(ws, cfg):
     """Moy's Jump on a console played by touch, its game held on one
     frame: the touch pad beside it full screen, then with the stick held up
-    and right, and on the desk in a game window and in Junior's row."""
+    and right, and on the desk in a game window and in Junior's row. Then
+    Two Paddles (needs two fingers, input touch alone) on the shelf of this
+    console, which reads one, its card saying so; and played on one that
+    reads five, the pad its pause alone."""
     from runtime import host_app
     drv = host_app.ConsoleDriver(ws)
     ws.use_inputs([("touch", "touch"), ("ble", "keys")])
@@ -2208,10 +2213,32 @@ def _touchpad_plan(ws, cfg):
         held()
         assert ws.editor_app.junior and ws.tpad.shows()
 
+    def shelf_needs():
+        drv.touch_up()
+        drv.frame(_DT)
+        ws.spine.exit()
+        if desk:
+            ws.wm.enter_console()
+        ws.home.go_home()
+        shutil.copytree(str(TWO_PADDLES), os.path.join(str(ws.carts_root),
+                                                       TWO_PADDLES.name))
+        ws.carts.rescan()
+        assert select_on_home(ws, "Two Paddles") is not None
+        assert ws.launcher._meta(ws.launcher.selected())[-1] == "Needs a multi-touch screen"
+
+    def pause_only():
+        ws.touch_panel = type("Panel", (), {"max": 5})()
+        open_cart(ws, "Two Paddles")
+        held()
+        assert ws.tpad.shows() and not ws.tpad.full
+
     if desk:
         return [("touchpad_console", console), ("touchpad_console_stick", stick),
-                ("touchpad_window", window), ("touchpad_junior", junior)]
-    return [("touchpad_handheld", console), ("touchpad_handheld_stick", stick)]
+                ("touchpad_window", window), ("touchpad_junior", junior),
+                ("touchpad_shelf_needs", shelf_needs), ("touchpad_pause_only", pause_only)]
+    return [("touchpad_handheld", console), ("touchpad_handheld_stick", stick),
+            ("touchpad_handheld_shelf_needs", shelf_needs),
+            ("touchpad_handheld_pause_only", pause_only)]
 
 
 def _desk_popover_plan(ws):

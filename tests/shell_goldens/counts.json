@@ -195,6 +195,8 @@
   },
   "guition_tapfloor_touchpad": {
     "touchpad_handheld": [6, 2],
+    "touchpad_handheld_pause_only": [3, 0],
+    "touchpad_handheld_shelf_needs": [0, 0],
     "touchpad_handheld_stick": [6, 2]
   },
   "p4_1024x600_cs2_fs1_blocks": {
@@ -553,6 +555,8 @@
     "touchpad_console": [0, 0],
     "touchpad_console_stick": [0, 0],
     "touchpad_junior": [1, 0],
+    "touchpad_pause_only": [0, 0],
+    "touchpad_shelf_needs": [0, 0],
     "touchpad_window": [8, 7]
   },
   "p4_1024x600_cs2_fs1_twobars": {

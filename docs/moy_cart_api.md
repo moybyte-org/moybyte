@@ -608,9 +608,11 @@ also the single biggest speed lever a port has.
 `"input"` list naming the input groups a cart actually reads — any of `"buttons"`
 (`btn`/`btnp`), `"touch"` (`touch()`), `"keyboard"` (`key`/`keyp`/`textmode`), e.g.
 `"input": ["touch"]` for a touch-only game. It's purely a hint for surfaces that draw
-optional controls (today: the web view's virtual gamepad + soft-keyboard summon —
+optional controls (the web view's virtual gamepad + soft-keyboard summon —
 `"buttons"` shows the d-pad + A/B, `"keyboard"` shows the ⌨ toggle; the ☰ console-key
-button always shows, so even a `["touch"]` cart can reach the pause menu); it changes nothing about
+button always shows, so even a `["touch"]` cart can reach the pause menu — and the
+console's own touch pad beside a game, `runtime/shell/touch_pad.py`, which without
+`"buttons"` is its pause control alone); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
 
@@ -622,9 +624,12 @@ host simulator and the browser with a mouse are one) refuses it on its notice
 before any of its code runs (`Player.start`, `player_fit.needs_notice`), but
 for the author's own Play in the Editor, which runs it with the notice said
 over its first frames; Get Carts lists it with the reason and no Get
-(`moy_store_base.needs_why`, the one place the words live), and it is never
+(`moy_store_base.needs_why`, the one place the words live), its card on the
+home says the same words in its metadata line (`Home.cannot_play`), and it is never
 offered for nearby play, where only buttons cross. What a console reads is its
-touch panel's (`player_fit.touches`). `system_carts/moybyte.two_paddles.moy`
+touch panel's (`player_fit.touches`); a browser's page reads its
+`navigator.maxTouchPoints`, at most 5, and one with a mouse alone
+(`web_input.PageContacts`). `system_carts/moybyte.two_paddles.moy`
 is the example.
 
 ## Multiplayer (`#65`)

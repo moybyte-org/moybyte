@@ -324,6 +324,7 @@ class Launcher:
         self.favorite_for = None      # optional cart -> bool (ws.carts.is_favorite)
         self.broken_for = None        # optional cart -> bool (ws.spine.cart_broken)
         self.broken_ids = None        # optional () -> what broken_for answers from
+        self.needs_for = None         # optional cart -> why this console cannot play it, or None
         self.own_for = None           # optional cart -> bool (ws.carts.is_own)
         self.plays_for = None         # optional cart -> its play record (ws.carts.plays)
         self.today_for = None         # optional () -> today as YYYYMMDD, 0 unknown
@@ -1288,8 +1289,10 @@ class Launcher:
         """The metadata of the selected card, its items: the cart's genre
         where its manifest names one (SPEC.md 3.7) and its kind where not,
         where it came from (built in, the kid's own, installed) and, where
-        its play record has a day and `played`, when it was last played
-        (the desk's details pane says that in its facts)."""
+        this console cannot play it, why (`needs_for`: Get Carts' words for
+        a cart whose `needs` it cannot meet), else, where its play record
+        has a day and `played`, when it was last played (the desk's details
+        pane says that in its facts)."""
         if it.get("type") in PSEUDO_TILE_TYPES:
             return ("A new game",)
         kind = _cl.genre_word(it.get("genre")) or _KIND_NAME.get(it.get("type"), "App")
@@ -1301,6 +1304,9 @@ class Launcher:
             src = "Built in"
         else:
             src = "Installed"
+        why = self.needs_for(it) if self.needs_for is not None else None
+        if why is not None:
+            return (kind, src, why)
         rec = self.played(it) if played else None
         words = day_words(rec[1], self.today()) if rec is not None else None
         if words is None:

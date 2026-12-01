@@ -174,48 +174,22 @@ on. It joins when a cart needs it.
 
 ## 6. On Moybyte: the shelf, Get Carts, the Editor
 
-The index, Get Carts, `Player.start`'s refusal, the Editor's playtest and the
-nearby rule are built (`docs/moy_cart_api.md`, "Declaring what a cart cannot
-be played without"). Two parts of the design wait:
-
-- **The shelf** marks such a cart as not playable here; a tap already opens
-  the refusal's notice through `Player.start`.
-- **The touch pad** shows only its pause control for a cart whose `input`
-  hint omits `"buttons"`: a touch-only cart gets the room back, and the
-  console key stays reachable.
+Built: the index, Get Carts, `Player.start`'s refusal, the Editor's
+playtest, the nearby rule, the home's card saying why it cannot be played
+(`runtime/shell/console_home.py`, `Home.cannot_play`) and the touch pad's
+pause alone for a cart whose `input` hint omits `"buttons"`
+(`runtime/shell/touch_pad.py`, PAUSE ALONE); `docs/moy_cart_api.md`,
+"Declaring what a cart cannot be played without", is the cart author's.
 
 ## 7. The browser
 
-`firmware/web_runner/page_core.html` ignores every touch pointer but the
-primary on the canvas (its `pointerdown`, `pointermove` and `up` handlers
-return on `!e.isPrimary`). Under this design:
-
-- The primary keeps sending `down`/`move`/`up` as now, so the shell's path
-  through `runtime/shell/web_input.py` does not change.
-- Every "touch" or "pen" pointer on the canvas, the primary included, also
-  sends `tdown`/`tmove`/`tup` with its `pointerId`, its place and its size
-  (`width`, `height`, `pointerType`), captured (`setPointerCapture`) so a
-  finger that slides off the canvas is still reported. `pointercancel`
-  sends `tup`: the OS taking a gesture (an iPad's four-finger swipe, an
-  iPhone's home swipe) ends the contact, never leaves it down.
-  `web_input.py` writes them to the page's contact source.
-- At boot the page sends `navigator.maxTouchPoints` once: the page's
-  contact count, which `needs` is compared with. A phone reports its real
-  multi-touch, so a two-player touch cart plays on an iPhone and is refused
-  on the same page opened on a desktop with a mouse.
-- The on-screen pad (`#ctl`) keeps its own pointers, as it does now: its
-  joystick already follows its own `pointerId`.
-
-**The iPhone.** The canvas and `#ctl` are `touch-action: none` already, the
-pinch is refused page-wide (`gesturestart`) and a second tap within 350 ms
-on a play surface is the console's. Multi-touch adds: `overscroll-behavior:
-none` on the page while a game plays (no rubber band or pull-to-refresh from
-a finger that started on the canvas), `-webkit-touch-callout: none` on the
-canvas, and a non-passive `touchmove` on the canvas that prevents the
-default, for the Safari versions where `touch-action` does not stop a
-multi-finger pan. Safari's system gestures (the home indicator, the edges)
-cannot be refused by a page; a home-screen web app has fewer of them, and
-the cancel rule above covers the rest.
+Built: every touch or pen pointer on the canvas is a contact of the page's
+source (`firmware/web_runner/page_core.html`, THE CONTACTS, and
+`runtime/shell/web_input.py`'s `PageContacts`), the page's
+`navigator.maxTouchPoints` is its count (`web_boot.boot`'s `touches`), and
+the iPhone's page rules are page_core.html's (no overscroll, a canvas
+touchmove the console's). The page sends no contact's size, so §4's browser
+row has nothing to read; `tests/test_web_touch_e2e.py` drives two fingers.
 
 ## 8. Adversarial review
 
