@@ -462,19 +462,21 @@ Appendix B marks each move. Most have a host test already:
 
 ### CI serial against local xdist
 
-CI runs the host suite in two shards per Python version
-(`.github/workflows/ci.yml`, `tools/ci_shard.py`), each under xdist with its
-`serial` tests deselected, and the first shard runs the `serial` tests alone
-after it; `tools/preflight.sh` and `make test` schedule the same way. A test
+`tools/preflight.sh` and `make test` run the host suite under xdist with its
+`serial` tests deselected, then the `serial` tests alone; the GitHub workflow
+(`.github/workflows/ci.yml`, two shards a Python version by
+`tools/ci_shard.py`) scheduled the same way, and has run nothing since GitHub
+flagged the organisation (2026-11-28). A test
 that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
 does). A serial CI beside an xdist preflight is how a timing pin passed in
 one and failed in the other.
 
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
-- CI's second Python version (3.10, the floor `pyproject.toml`'s
-  `requires-python` names, beside the CI image's 3.11) runs only in dev's
-  nightly (`.github/workflows/nightly.yml`, owner, 2026-11-28); master's push, a dispatch and a PR run 3.11.
+- The second Python version (3.10, the floor `pyproject.toml`'s
+  `requires-python` names, beside the CI image's 3.11) ran only in dev's
+  GitHub nightly (`.github/workflows/nightly.yml`, owner, 2026-11-28), which
+  has not run since that day: preflight runs 3.11 alone.
 
 ## 7. Targets and the order of work
 
