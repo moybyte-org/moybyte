@@ -449,7 +449,17 @@ the table the engine registers, and a name it lacks opens the NOTICE under
 twin holds the module to the same table compiled into its binding. A cart is
 never linked short of an import and left to trap when it first calls it;
 `moy_wasm_check` still refuses at load whatever else is wrong with a module's
-imports -- another module, a row at the wrong type -- on the error panel.
+imports -- another module, another kind -- on the error panel.
+
+A name the table has at ANOTHER type was built against an older type of that
+verb (moy-spec SPEC.md 16.3: `touch(out)` before level 2's `touch(i, out)`),
+and the same comparison refuses it before it loads, under "Needs an update.":
+the cart needs a rebuild, which nothing on the console stands in for. A load
+`moy_wasm_check` refuses for an import "not in ... at that type" (an
+extension's, which the comparison does not read) gets the same notice, and
+`WasmRun` never retries it on the interpreter, which links against the same
+table: on a T-Deck that retry ran out of memory with the VM down
+(owner, 2026-12-01: the carts are rebuilt, the console keeps no shim).
 
 ## The cache sync
 
@@ -611,10 +621,12 @@ console's chip and format, its content did not; that one reads as "needs an
 update", the same as no module at all) and a module calling a helper this
 firmware's runtime does not register, which reads as "console needs an
 update" because the cart is not what is out of date -- ANY AOT refusal falls
-back to the interpreter **except tamper evidence**: a signature that is
-PRESENT but does not verify is the one case that still refuses to the
-ordinary error panel, because that module was changed after it was signed,
-which is not staleness.
+back to the interpreter **except two**. Tamper evidence: a signature that is
+PRESENT but does not verify still refuses to the ordinary error panel,
+because that module was changed after it was signed, which is not staleness.
+And an import at another type ("A cart built for a newer console" above):
+`main.wasm` imports it at the same type, so the interpreter cannot link it
+either, and the cart's update notice opens instead.
 
 | the module file | no `full_access` | `full_access` granted |
 |---|---|---|

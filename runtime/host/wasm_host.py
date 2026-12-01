@@ -83,10 +83,11 @@ class WasmHostRuntime:
         return WasmHostRun(self.ws, ns, src)
 
     def missing(self, cart):
-        """The names the cart's main.wasm imports that the host's table --
-        the boards' own, compiled into the binding -- lacks, by the device
-        glue's one comparison (`moycore_glue.missing_imports`). [] when
-        there is no module to read; the load answers for itself."""
+        """`(absent, retyped)`: the names the cart's main.wasm imports that
+        the host's table -- the boards' own, compiled into the binding --
+        lacks, and those it has at another type, by the device glue's one
+        comparison (`moycore_glue.missing_imports`). Both empty when there
+        is no module to read; the load answers for itself."""
         from runtime import wasm_binding
         try:
             from device.moycore_glue import wasm_head, missing_imports
@@ -94,11 +95,11 @@ class WasmHostRuntime:
             from moycore_glue import wasm_head, missing_imports
         path = cart.get("path")
         if not path:
-            return []
+            return [], []
         try:
             head = wasm_head(path + "/" + cart.get("main", "main.wasm"))
         except OSError:
-            return []
+            return [], []
         return missing_imports(head, wasm_binding.table())
 
     def wants_layout(self, cart):

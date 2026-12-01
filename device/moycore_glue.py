@@ -3,7 +3,7 @@
 #   MoycoreRun            one Lua cart run under moycore
 #   -- the compiled cart  aot_path, wasm_head, missing_imports, CartFrame, WasmRun
 #   aot_path              where a cart's compiled module for a chip lives
-#   missing_imports       what a module imports that this console's table lacks
+#   missing_imports       what a module imports that this console's table cannot link
 #   wasm_exports          the names a module exports
 #   CartFrame             a compiled cart's frame on its way to the glass
 #   WasmRun               one compiled cart run
@@ -715,6 +715,13 @@ _AOT_UNSIGNED = "refused: unsigned module"
 # helper loads it. `self.interp_cause` reads it as "firmware".
 _AOT_UNRESOLVED = "resolve symbol "
 
+# A module refused for an import its table does not hold at the module's type
+# ("imports <module>.<name>, which is not in the import table at that type",
+# libmoy's moy_wasm_check). The interpreter links main.wasm against the same
+# table, so it is never retried there: on a T-Deck that retry ran out of
+# memory with nothing to gain. The Player shows the cart's update notice.
+_AOT_IMPORT_TYPE = "at that type"
+
 
 def aot_path(cart_dir, main, chip, format):
     """Where a cart's compiled module for `chip` and a compiled-code format
@@ -785,29 +792,56 @@ def _limits(b, i):
     return i
 
 
+# A value type's letter in a WAMR signature: an import's type as the module
+# declares it, beside the table's row (whose `*`, `~` and `$` are one i32).
+_VALTYPE = {0x7F: "i", 0x7E: "I", 0x7D: "f", 0x7C: "F"}
+
+
+def _wamr_type(sig):
+    """A WAMR signature as a module types it: `*`, `~` and `$` are i32."""
+    return sig.replace("*", "i").replace("~", "i").replace("$", "i")
+
+
+def _letters(valtypes):
+    return "".join(_VALTYPE.get(v, "?") for v in valtypes)
+
+
 def missing_imports(head, table):
-    """The names a compiled cart's module imports from "moy" that `table` --
-    this console's import table (`moycore.wasm_table()` on a board and in the
-    browser, `wasm_binding.table()` on the host) -- lacks, in the order the
-    module declares them. Every tier's runtime answers the Player's
-    `missing(cart)` through this, and the Player refuses a cart that names
-    any before it loads: a cart built for a newer console's table (moy-spec
-    SPEC.md 16.3). `head` is the module through its import section at least
-    (`wasm_head`). An import from another module or of another kind is the
-    cart's own error, which the engine's load check names; bytes that do not
-    parse answer what was read before them."""
-    out = []
+    """What a compiled cart's module imports from "moy" that `table` -- this
+    console's import table, each name's WAMR signature by its name
+    (`moycore.wasm_table()` on a board and in the browser,
+    `wasm_binding.table()` on the host) -- cannot link: `(absent, retyped)`,
+    the names the table lacks and the names it has at another type, each in
+    the order the module declares them, each once. Every tier's runtime
+    answers the Player's `missing(cart)` through this, and the Player refuses
+    a cart that names any before it loads: an absent name is a cart built
+    for a newer console's table (moy-spec SPEC.md 16.3), a retyped one a cart
+    built against an older type of a verb (SPEC.md 16.3: `touch` at level
+    1), which needs its update. `head` is the module through its import
+    section at least (`wasm_head`). An import from another module or of
+    another kind is the cart's own error, which the engine's load check
+    names; bytes that do not parse answer what was read before them."""
+    absent, retyped = [], []
     if len(head) < 8 or head[:4] != b"\0asm":
-        return out
-    have = set(table)
+        return absent, retyped
+    types = []
     i = 8
     try:
         while i < len(head):
             sid = head[i]
             size, i = _uleb(head, i + 1)
+            if sid == 1:
+                count, j = _uleb(head, i)
+                for _ in range(count):
+                    n, j = _uleb(head, j + 1)          # past the 0x60 form
+                    params = head[j:j + n]
+                    n, j = _uleb(head, j + n)
+                    results = head[j:j + n]
+                    j += n
+                    types.append("(%s)%s" % (_letters(params), _letters(results)))
             if sid != 2:
                 if sid > 2:
-                    return out
+                    break
                 i += size
                 continue
             count, i = _uleb(head, i)
@@ -819,8 +853,9 @@ def missing_imports(head, table):
                 i += n
                 kind = head[i]
                 i += 1
+                index = None
                 if kind == 0:
-                    _, i = _uleb(head, i)
+                    index, i = _uleb(head, i)
                 elif kind == 1:
                     i = _limits(head, i + 1)
                 elif kind == 2:
@@ -828,15 +863,21 @@ def missing_imports(head, table):
                 elif kind == 3:
                     i += 2
                 else:
-                    return out
-                if kind == 0 and module == b"moy":
-                    name = name.decode("utf-8")
-                    if name not in have and name not in out:
-                        out.append(name)
-            return out
+                    break
+                if kind != 0 or module != b"moy":
+                    continue
+                name = name.decode("utf-8")
+                if name in absent or name in retyped:
+                    continue
+                if name not in table:
+                    absent.append(name)
+                elif (table[name] is not None and index < len(types)
+                      and types[index] != _wamr_type(table[name])):
+                    retyped.append(name)
+            break
     except (IndexError, ValueError):
         pass
-    return out
+    return absent, retyped
 
 
 # The sections that follow the export section (7) in a module's order:
@@ -1196,6 +1237,7 @@ class WasmRun(MoycoreRun):
             if has_module:
                 err = _open(module, sha, False)
                 if (err and not err.startswith(_AOT_TAMPER_EVIDENCE)
+                        and _AOT_IMPORT_TYPE not in err
                         and not _moycore.wasm_ran()):
                     # Not tamper evidence -- a mismatched or unsigned module,
                     # despite carrying this console's own file name (rare: a
@@ -1353,20 +1395,21 @@ class WasmRuntime:
         return self.footprint_of(pages, size, interp)
 
     def missing(self, cart):
-        """The names the cart's main.wasm imports that this console's table
-        lacks (`missing_imports`), which the Player refuses it for before it
-        loads. [] when there is nothing to read -- no module, or an engine
+        """`(absent, retyped)`: the names the cart's main.wasm imports that
+        this console's table lacks, and those it has at another type
+        (`missing_imports`), which the Player refuses it for before it loads.
+        Both empty when there is nothing to read -- no module, or an engine
         that does not report its table -- and the load answers for itself."""
         table = getattr(_moycore, "wasm_table", None)
         path = cart.get("path")
         if table is None or not path:
-            return []
+            return [], []
         p = path + "/" + cart.get("main", "main.wasm")
         gate = getattr(self.ws, "with_sd", None)
         try:
             head = gate(lambda: wasm_head(p)) if gate is not None else wasm_head(p)
         except OSError:
-            return []
+            return [], []
         return missing_imports(head, table())
 
     def wants_layout(self, cart):

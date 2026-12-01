@@ -17,8 +17,10 @@ What is pinned here:
     the boards' own footprint arithmetic, not an error panel, and a load that
     still runs out of memory gets the same notice;
   * a cart importing a name the console's table lacks -- one built for a newer
-    console -- is refused before it loads with a notice naming the import, by
-    the one comparison every tier's runtime uses (moycore_glue.missing_imports);
+    console -- is refused before it loads with a notice naming the import, and
+    one importing a name at another type -- built against an older type of
+    the verb -- with the update notice, by the one comparison every tier's
+    runtime uses (moycore_glue.missing_imports);
   * the store never reads a compiled cart's main as text, the Code tab exists
     only when the cart ships `src/`, no text write ever reaches its module, a
     copy carries the module's bytes, and the sync walk leaves it home.
@@ -973,6 +975,50 @@ def test_a_cart_built_for_a_newer_console_opens_the_notice_not_an_error(tmp_path
     assert ws.run.player.cart_error is None and ws.run.player.notice is None
 
 
+OLDER = os.path.join(FIXTURES, "older.moy")
+
+
+def _older(root):
+    wasm_cart.build(OLDER, os.path.join(root, "older.moy"))
+
+
+def test_a_cart_built_against_an_older_type_opens_the_update_notice(tmp_path):
+    """Older Wasm imports `touch` at level 1's type, touch(out), where the
+    console registers touch(i, out): refused before it loads -- no load
+    error, no interpreter retry -- under "Needs an update.", with the import
+    in the stop card's details, and the console runs the next cart as
+    before."""
+    _binding_or_skip()
+    ws = host_app.build_workstation(_store(tmp_path, _older, _hello))
+    open_cart(ws, "Older Wasm")
+    p = ws.run.player
+    assert p.notice_title == "Needs an update.", p.cart_error
+    assert p.notice == "It was made for an older console. Get it again from Get Carts."
+    assert p.notice_detail == "imports touch at an older type"
+    assert p.lua is None and not p.newer
+    ws.spine.exit_to_caller()
+    open_cart(ws, "Hello Wasm")
+    assert ws.run.player.cart_error is None and ws.run.player.notice is None
+
+
+def test_a_load_refused_for_an_import_type_opens_the_update_notice(tmp_path, monkeypatch):
+    """The engine's own refusal of an import at another type -- one the
+    comparison did not read, an extension's -- opens the same notice, never
+    the error panel, and keeps the engine's words as the detail."""
+    _binding_or_skip()
+    from runtime import wasm_host
+    err = "imports moybyte.ui_row, which is not in its extension's table at that type"
+
+    def refused(self, ws, ns, src):
+        raise RuntimeError(err)
+    monkeypatch.setattr(wasm_host.WasmHostRun, "__init__", refused)
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    open_cart(ws, "Hello Wasm")
+    p = ws.run.player
+    assert p.notice_title == "Needs an update.", p.cart_error
+    assert err in p.notice_detail
+
+
 def test_a_console_without_write_erase_and_list_refuses_a_cart_that_keeps_files(
         tmp_path, monkeypatch):
     """A console whose table predates write, erase and list (moy-spec SPEC.md
@@ -982,7 +1028,7 @@ def test_a_console_without_write_erase_and_list_refuses_a_cart_that_keeps_files(
     from runtime import wasm_binding
     table = wasm_binding.table()
     assert {"cls", "read", "write", "erase", "list"} <= set(table)
-    older = tuple(n for n in table if n not in ("write", "erase", "list"))
+    older = {n: t for n, t in table.items() if n not in ("write", "erase", "list")}
     monkeypatch.setattr(wasm_binding, "table", lambda: older)
     ws = host_app.build_workstation(_store(tmp_path, _files))
     open_cart(ws, "Files Wasm")
@@ -1019,14 +1065,17 @@ def test_the_board_and_browser_runtime_holds_imports_to_its_engines_table(
     ws = _Gated()
     rt = moycore_glue.WasmRuntime(ws)
     monkeypatch.setattr(moycore_glue, "_moycore",
-                        types.SimpleNamespace(wasm_table=lambda: ("cls",)))
-    assert rt.missing(cart) == ["later"] and ws.calls == 1
-    monkeypatch.setattr(moycore_glue, "_moycore",
-                        types.SimpleNamespace(wasm_table=lambda: ("cls", "later")))
-    assert rt.missing(cart) == []
-    assert rt.missing(dict(cart, main="gone.wasm")) == []
+                        types.SimpleNamespace(wasm_table=lambda: {"cls": "(i)"}))
+    assert rt.missing(cart) == (["later"], []) and ws.calls == 1
+    monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace(
+        wasm_table=lambda: {"cls": "(i)", "later": "(i)i"}))
+    assert rt.missing(cart) == ([], [])
+    monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace(
+        wasm_table=lambda: {"cls": "(i)", "later": "(ii)i"}))
+    assert rt.missing(cart) == ([], ["later"])
+    assert rt.missing(dict(cart, main="gone.wasm")) == ([], [])
     monkeypatch.setattr(moycore_glue, "_moycore", types.SimpleNamespace())
-    assert rt.missing(cart) == []
+    assert rt.missing(cart) == ([], [])
 
 
 def test_the_player_refuses_through_the_board_runtime_before_any_engine(
@@ -1037,7 +1086,7 @@ def test_the_player_refuses_through_the_board_runtime_before_any_engine(
     from device import moycore_glue
     ws = host_app.build_workstation(_store(tmp_path, _newer))
     monkeypatch.setattr(moycore_glue, "_moycore",
-                        types.SimpleNamespace(WASM=1, wasm_table=lambda: ("cls",)))
+                        types.SimpleNamespace(WASM=1, wasm_table=lambda: {"cls": "(i)"}))
     ws.runtimes["wasm"] = moycore_glue.WasmRuntime(ws)
     open_cart(ws, "Newer Wasm")
     assert ws.run.player.notice == NEWER_NOTICE, ws.run.player.cart_error
@@ -1058,12 +1107,30 @@ def test_missing_imports_reads_only_the_functions_moy_is_asked_for():
       (import "moy" "later" (func (param i32)))
       (import "moy" "sooner" (func))
       (memory (export "memory") 1 1))""")
-    table = ("cls", "sleep", "mem", "flag")
-    assert missing_imports(blob, table) == ["later", "sooner"]
-    assert missing_imports(blob, table + ("later", "sooner")) == []
-    assert missing_imports(b"not a module", table) == []
+    table = {"cls": "(i)", "sleep": "(i)", "mem": None, "flag": None}
+    assert missing_imports(blob, table) == (["later", "sooner"], [])
+    assert missing_imports(blob, dict(table, later=None, sooner="()")) == ([], [])
+    assert missing_imports(b"not a module", table) == ([], [])
     cut = blob.index(b"sooner")
-    assert missing_imports(blob[:cut], table) == ["later"]
+    assert missing_imports(blob[:cut], table) == (["later"], [])
+
+
+def test_missing_imports_holds_each_name_to_the_tables_type():
+    """A name the table has at another type is retyped, not absent: a
+    pointer, a length or a string in the row (`*`, `~`, `$`) is one i32 in
+    the module, and a row with no signature takes any type."""
+    from device.moycore_glue import missing_imports
+    blob = wat.assemble("""(module
+      (import "moy" "touch" (func (param i32) (result i32)))
+      (import "moy" "print" (func (param i32 i32 i32 i32)))
+      (import "moy" "rnd" (func (param f32) (result f32)))
+      (import "moy" "raw" (func (param i64)))
+      (import "moy" "touch" (func (param i32) (result i32)))
+      (memory (export "memory") 1 1))""")
+    table = {"touch": "(i*)i", "print": "($~ii)", "rnd": "(f)f", "raw": None}
+    assert missing_imports(blob, table) == ([], ["touch"])
+    assert missing_imports(blob, dict(table, touch="(*)i")) == ([], [])
+    assert missing_imports(blob, dict(table, touch="(*)i", rnd="(i)f")) == ([], ["rnd"])
 
 
 # -- the compiled module's name on a board ---------------------------------------

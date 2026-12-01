@@ -97,6 +97,8 @@
     "notice.link_lost": "Lost the link to the board",
     "notice.link_lost_why": "Reconnecting; the match waits",
     "notice.link_back": "The link to the board is back",
-    "notice.link_back_why": "The match carries on"
+    "notice.link_back_why": "The match carries on",
+    "say.update": "Needs an update.",
+    "update.text": "It was made for an older console. Get it again from Get Carts."
   }
 }

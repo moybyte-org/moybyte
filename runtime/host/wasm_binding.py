@@ -334,15 +334,18 @@ def interp_footprint(memory, module_len):
 
 
 def table():
-    """The names in the import table this binding registers -- libmoy's
-    moy_wasm.c, the boards' own (moy_wasm_natives) -- which the host holds a
-    module's imports to before it loads one (moycore_glue.missing_imports)."""
+    """The import table this binding registers -- libmoy's moy_wasm.c, the
+    boards' own (moy_wasm_natives) -- as each name's WAMR signature by its
+    name, which the host holds a module's imports to before it loads one
+    (moycore_glue.missing_imports)."""
     d = _lib()
     if d is None:
         raise RuntimeError("no host wasm binding (%s)" % (why_unavailable() or "?"))
     n = ctypes.c_uint32(0)
     rows = d.moy_wasm_natives(ctypes.byref(n))
-    return tuple(rows[i].symbol.decode("utf-8") for i in range(n.value))
+    return {rows[i].symbol.decode("utf-8"):
+            rows[i].signature.decode("utf-8") if rows[i].signature else None
+            for i in range(n.value)}
 
 
 def run_command(path, argv, roots=(), bg_pid=0, budget_ms=0, run=None):
