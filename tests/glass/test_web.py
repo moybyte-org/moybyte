@@ -1103,6 +1103,40 @@ def _svc_look(zero):
     return zero.peek(SVC_LOOK)
 
 
+# The lease owner the radio check opens the radio as: no process's pid.
+RADIO_PROBE_OWNER = 0x7FFE
+# A pin's level read with each pull: two answers when nothing drives it.
+PIN_PULLS = ("(lambda P: [P(%d, P.IN, P.PULL_DOWN).value(), P(%d, P.IN, P.PULL_UP).value()])"
+             "(__import__('machine').Pin)")
+
+
+@needs("headless")
+@check("lora")
+def test_the_board_s_lora_radio_answers(zero):
+    """The board's LoRa radio (its `lora` row) opens: the driver resets the
+    chip and reads its version over SPI (native/moy_net/moy_lora.c's
+    radio_up), and closes it again. Every check of Moy Mesh after this one
+    stands on it, so a radio that does not answer fails here by name rather
+    than as a service that never holds it. A BUSY line that follows the
+    pull it is read with is a chip nobody powers: the module is off its
+    connector."""
+    row = next(r for r in board_config.load(str(zero.dir))["hardware"]["resource"]
+               if r.get("name") == "lora")
+    with zero.quiet() as r:
+        held = r.eval("__import__('moy_lora').owner()")
+        if held:
+            pytest.skip("the radio is held by %d" % held)
+        rc = r.eval("__import__('moy_lora').open(%d)" % RADIO_PROBE_OWNER)
+        if rc == 0:
+            r.eval("__import__('moy_lora').close(%d)" % RADIO_PROBE_OWNER)
+            return
+        busy = r.eval(PIN_PULLS % (row["pins"]["busy"], row["pins"]["busy"]))
+    assert rc == 0, "the radio does not open: %d%s" % (rc, (
+        "; its BUSY line (GPIO %d) floats (%r with each pull): no chip drives it, so "
+        "the radio module is not seated or not powered" % (row["pins"]["busy"], busy))
+        if busy[0] != busy[1] else "; its BUSY line reads %r" % busy)
+
+
 @needs("headless", "lua")
 @check("lora")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -1135,7 +1169,8 @@ def test_moy_mesh_s_window_on_the_page_reaches_its_service_on_the_board(zero, mi
         if owner:
             break
     assert [i[0] for i in info] == ["moymesh"] and info[0][2] != 4, info
-    assert owner == info[0][1], "the service holds the radio: owner %r" % owner
+    assert owner == info[0][1], "the service holds the radio: owner %r; %r, the budget %r, " \
+        "the OS log %r" % (owner, info, budget, _said)
     pid = info[0][1]
     idle = _mem(zero)
     print("moymesh on %s: %s, the budget %s; internal free %d largest %d, PSRAM free %d"
