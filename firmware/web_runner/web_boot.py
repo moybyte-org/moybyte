@@ -1376,7 +1376,8 @@ def _edit_state(ws):
 def _junior_state(ws):
     """Editor Junior as the last draw left it, for a harness that taps it,
     or None where it is not shown: its tap `targets`, [kind, x, y, w, h] on
-    the glass each (a strip's tile named by its action, `tile:sfx`), its
+    the glass each (a strip's tile named by its action, `tile:sfx`, and a
+    Rules page's tab by its thing, `page:coin`), its
     recorder's values (`rec`: taking, a take to hear, the time used 0..100,
     hearing; its `rec_error`) and the cart's recordings (`clips`: [file,
     bytes] each)."""
@@ -1395,6 +1396,8 @@ def _junior_state(ws):
         kind = t[0]
         if kind == "tile" and 0 <= t[1] < len(strips) and 0 <= t[2] < len(strips[t[1]].acts):
             kind = "tile:%s" % R.action_of(j.program(), strips[t[1]].acts[t[2]])
+        elif kind == "page" and len(t) > 1:
+            kind = "page:%s" % t[1]
         out.append([kind, ox + x, oy + y, w, h])
     m = j.musicview()
     me = m.editor()
