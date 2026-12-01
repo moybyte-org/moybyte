@@ -71,11 +71,14 @@ ICON_SET = os.path.join(ROOT, "native", "moy_ui", "icons", "smooth", "default")
 #    cover is the 240 x 240 battlefield.
 #  - Letter Blitz's HUD is a band across rows 20..48 (the wanted letter, the
 #    streak); its cover is the maze below it.
+#  - Moy's Jump plays on a 160 x 120 canvas, which no 128 square fits; its
+#    cover is Moy at the start with the first coin, 64 x 64 at twice its size.
 PICKS = {
     "moybyte.bullet_storm": {"frames": 200},
     "moybyte.brick_siege": {"crop": (0, 0, 240)},
     "moybyte.brick_siege_lua": {"crop": (0, 0, 240)},
     "moybyte.letter_blitz": {"crop": (64, 48, 192)},
+    "moybyte.moys_jump": {"crop": (0, 56, 64)},
 }
 # Cart globals every capture silences: the HUD's text.
 MUTE = ("print",)

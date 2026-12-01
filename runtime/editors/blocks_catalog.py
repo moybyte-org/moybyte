@@ -266,6 +266,26 @@ CATALOG = {
                   _slot("color", SLOT_DROPDOWN, options="COLORS", default="white")],
         "emit": "pix({x}, {y}, col({color}))",
     },
+    # The tilemap and the view onto it: a level is a region of the cart's one
+    # map, and the camera picks which region the screen shows.
+    "draw_map": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "draw the map",
+        "slots": [], "emit": "map()",
+    },
+    # A colour sprites and map tiles leave out, so the sky shows through it.
+    "see_through": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "make {color} see-through",
+        "slots": [_slot("color", SLOT_DROPDOWN, options="COLORS", default="black")],
+        "emit": "palt(col({color}), True)",
+    },
+    "camera": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "camera to x {x} y {y}",
+        "slots": [_slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
+        "emit": "camera({x}, {y})",
+    },
 
     # -- input (expression readers) ------------------------------------------
     "btn": {
@@ -297,6 +317,15 @@ CATALOG = {
         "label": "tap y",
         "slots": [],
         "expr": "_touch_y()",   # helper: y of the last tap
+    },
+    # Does the map cell under world pixel (x, y) carry tile flag {f}? Flag 0 is
+    # the one a platformer reads as "solid".
+    "map_flag": {
+        "category": CAT_INPUT, "shape": SHAPE_EXPR,
+        "label": "map at x {x} y {y} has flag {f}?",
+        "slots": [_slot("x", SLOT_EXPR), _slot("y", SLOT_EXPR),
+                  _slot("f", SLOT_NUMBER, default=0)],
+        "expr": "fget(mget(int({x}) // 8, int({y}) // 8), {f})",
     },
 
     # -- variables -----------------------------------------------------------
@@ -649,6 +678,12 @@ CATALOG = {
         "label": "beep at {freq} Hz",
         "slots": [_slot("freq", SLOT_NUMBER, default=440)],
         "emit": "beep({freq})",
+    },
+    "music": {
+        "category": CAT_SOUND, "shape": SHAPE_STATEMENT,
+        "label": "play music {n}",
+        "slots": [_slot("n", SLOT_NUMBER, default=0)],
+        "emit": "music({n})",
     },
 
     # -- my blocks (#48): custom procedures with parameters ------------------
