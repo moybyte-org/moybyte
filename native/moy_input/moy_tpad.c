@@ -35,6 +35,7 @@ static struct {
 } P;
 
 _Static_assert(sizeof(moy_tpad_hold_t) == MOY_TPAD_KEPT * 4, "the holds' words");
+_Static_assert(MOY_TPAD_B - MOY_TPAD_STICK + 1 == MOY_TPAD_RECTS, "a rect a control painted");
 
 // A contact a control holds: the pad's, never the game's.
 #define OURS(f) ((uint8_t)(((f) | MOY_INPUT_C_OUT) & ~MOY_INPUT_C_EDGE))
@@ -418,7 +419,7 @@ static bool put(uint16_t *fb, int stride, int rows, int f, bool keyed, int x, in
     return true;
 }
 
-int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, moy_tpad_rect_t *out) {
+int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out) {
     if (!P.armed || fb == NULL) {
         return 0;
     }
@@ -447,11 +448,10 @@ int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, moy_tpad_rect_
                 continue;
             }
         }
-        out[n].x = (int16_t)x;
-        out[n].y = (int16_t)y;
-        out[n].w = (int16_t)s;
-        out[n].h = (int16_t)s;
-        n++;
+        int16_t *o = out + 4 * n++;
+        o[0] = (int16_t)x;
+        o[1] = (int16_t)y;
+        o[2] = o[3] = (int16_t)s;
     }
     return n;
 }

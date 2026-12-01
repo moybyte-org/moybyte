@@ -991,10 +991,7 @@ void moy_ppa_k_sync(void);
 #if __has_include("moy_tpad.h")
 #include "moy_tpad.h"
 #else
-typedef struct {
-    int16_t x, y, w, h;
-} moy_tpad_rect_t;
-int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, moy_tpad_rect_t *out);
+int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out);
 #endif
 #pragma weak moy_tpad_paint
 // moy_gfx_kernels.h's nearest-neighbour upscale (moy_gfx is in every console).
@@ -1124,7 +1121,7 @@ static uint16_t *front_dsi_canvas(void *ctx, int *w, int *h) {
 
 // The touch pad's changes into buffer `fb` (w x h) of a compositor keeping
 // `nbufs`: the rects written into `out`, their count.
-static int front_pad(mp_obj_t fb, int w, int h, int nbufs, moy_tpad_rect_t *out) {
+static int front_pad(mp_obj_t fb, int w, int h, int nbufs, int16_t *out) {
     size_t n;
     uint16_t *px = view_px(fb, &n);
     return moy_tpad_paint != NULL && n >= (size_t)w * (size_t)h
@@ -1134,7 +1131,7 @@ static int front_pad(mp_obj_t fb, int w, int h, int nbufs, moy_tpad_rect_t *out)
 // ...into DSI buffer `fb`, once a present: before the game's composite,
 // whose PPA submit writes back the rows it lands on.
 static void front_dsi_pad(glass_dsi_obj_t *c, mp_obj_t fb) {
-    moy_tpad_rect_t out[3];
+    int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
     if (!G.padded) {
         G.padded = true;
         front_pad(fb, (int)c->w, (int)c->h, c->d.nfbs, out);
@@ -1219,10 +1216,11 @@ static MP_DEFINE_CONST_FUN_OBJ_0(front_rot_quiet_obj, front_rot_quiet);
 static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame) {
     // The touch pad's changes into the paint buffer this flush rotates from,
     // each a rect beside the game's quiet one (two paint buffers in turn).
-    moy_tpad_rect_t out[3];
+    int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
     int np = front_pad(c->bufs[MOY_ROT_PAINT0 + c->r.pi], c->r.w, c->r.h, 2, out);
     for (int i = 0; i < np; i++) {
-        moy_rot_note_beside(&c->r, out[i].x, out[i].y, out[i].w, out[i].h);
+        const int16_t *o = out + 4 * i;
+        moy_rot_note_beside(&c->r, o[0], o[1], o[2], o[3]);
     }
     moy_rot_game_t *g = &c->r.game;
     g->sw = G.gw;

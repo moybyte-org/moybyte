@@ -717,6 +717,9 @@
   {"test": "tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap", "board": "elecrow_p4", "target": "glass:tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap"},
   {"test": "tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap", "board": "guition_p4", "target": "glass:tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap"},
   {"test": "tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap", "board": "p4", "target": "glass:tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap"},
-  {"test": "tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap", "board": "tdeck", "target": "glass:tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap"}
+  {"test": "tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap", "board": "tdeck", "target": "glass:tests/glass/test_sram.py::test_the_speaker_starts_under_a_grown_lua_heap"},
+  {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
+  {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
+  {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"}
  ]
 }

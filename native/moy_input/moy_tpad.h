@@ -99,13 +99,12 @@ typedef struct {
 } moy_tpad_hold_t;
 #define MOY_TPAD_KEPT 20
 
-// moy_tpad_front's answers.
+// moy_tpad_front's answers: BACK negative, MINE positive (a front whose
+// build has no pad reads the signs, native/moy_play/moy_play.c).
 enum { MOY_TPAD_BACK = -1, MOY_TPAD_GAME = 0, MOY_TPAD_MINE = 1 };
 
-// A rect the paint wrote, glass pixels.
-typedef struct {
-    int16_t x, y, w, h;
-} moy_tpad_rect_t;
+// The rects moy_tpad_paint writes, at most: x, y, w, h each, int16 glass pixels.
+#define MOY_TPAD_RECTS 3
 
 // -- the console's ---------------------------------------------------------------
 
@@ -143,7 +142,8 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
                    uint8_t nc);
 // What changed into an RGB565 buffer about to be presented (`stride` pixels
 // a row, `rows` rows, glass (0, 0) at its start), for a compositor that
-// keeps `nbufs` buffers: the rects written into `out` (at most 3), their count.
-int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, moy_tpad_rect_t *out);
+// keeps `nbufs` buffers: the rects written into `out` (4 words each, at
+// most MOY_TPAD_RECTS), their count.
+int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out);
 
 #endif
