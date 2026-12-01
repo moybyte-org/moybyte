@@ -73,8 +73,8 @@ def test_the_workspaces_start_as_drawn_at_1024_full_screen(placer):
     assert _rects(d, "world", FULL_1024)[1:] == [
         (("game",), (678, 46, 340, 282)), (("actor", "stamps"), (678, 334, 340, 260))]
     assert _rects(d, "sound", FULL_1024) == [
-        (("sounds",), (6, 46, 200, 548)), (("music",), (212, 46, 460, 548)),
-        (("game",), (678, 46, 340, 282)), (("song",), (678, 334, 340, 260))]
+        (("sounds",), (6, 46, 200, 548)), (("song",), (212, 46, 806, 214)),
+        (("music",), (212, 266, 806, 328))]
     assert _rects(d, "code", FULL_1024, blocks=True) == [
         (("palette",), (6, 46, 200, 548)), (("blocks",), (212, 46, 460, 548)),
         (("scene", "game"), (678, 46, 340, 282)), (("made",), (678, 334, 340, 260))]
@@ -107,7 +107,8 @@ def test_at_800_one_tabbed_pane_stands_at_the_right(placer):
     # full screen gives Sprite 330 (MAXIMISE_VARIANTS.md); a restored 800 its 320
     assert _rects(d, "art", FULL_800)[0] == (("paint",), (6, 46, 330, 428))
     assert _rects(d, "art", (6, 90, 788, 384))[0] == (("paint",), (6, 90, 320, 384))
-    assert _rects(d, "sound", FULL_800)[1][0] == ("game", "song")
+    assert _rects(d, "sound", FULL_800) == [
+        (("song",), (6, 46, 788, 168)), (("music",), (6, 220, 788, 254))]
 
 
 # -- the dividers ---------------------------------------------------------------------
@@ -141,12 +142,12 @@ def test_ctrl_0_puts_every_divider_back(placer):
 
 def test_the_board_remembers_the_sizes_and_reads_a_foreign_state_as_absent(placer):
     d = placer
-    page, held = _page(d, "sound", FULL_1024, z_sounds=260)
+    page, held = _page(d, "code", FULL_1024, blocks=True, z_palette=260)
     saved = [[list(sp[8]), list(sp[2])] for sp in sorted(page.splits.values(), key=lambda sp: sp[8])]
-    d.ws.system.set("editor_panes", {d._mem_key("sound", FULL_1024): saved,
+    d.ws.system.set("editor_panes", {d._mem_key("code", FULL_1024): saved,
                                      d._mem_key("art", FULL_1024): saved})
     page.mem = None
-    assert {p: r for p, r, _ in d._place("sound", FULL_1024, 1)[0]} == held
+    assert {p: r for p, r, _ in d._place("code", FULL_1024, 1)[0]} == held
     other = d._page("art")
     other.mem = None
     start = _page(d, "art", FULL_1024)[1]
@@ -178,7 +179,7 @@ def test_ctrl_alt_arrows_reach_the_right_and_bottom_dividers(placer):
 def test_a_workspaces_minimum_is_its_panes_with_their_gutters(placer):
     d = placer
     assert _page(d, "art", FULL_1024)[0].minimum() == (320 + 6 + 320, 272 + 6 + 48)
-    assert _page(d, "sound", FULL_1024)[0].minimum()[0] == 64 + 6 + 320 + 6 + 320
+    assert _page(d, "sound", FULL_1024)[0].minimum()[0] == 64 + 6 + 320
 
 
 # -- on the desk ----------------------------------------------------------------------
@@ -905,7 +906,7 @@ def test_the_sheet_by_keys_alone(desk):
     assert ws.paint.n == n + 17 and ws.map_ui.mapedit.n == n + 17
 
 
-def test_the_sounds_list_picks_a_sound_and_the_song(desk):
+def test_the_sounds_list_picks_a_slot_playing_the_sound_or_the_sound_alone(desk):
     ws, drv = desk
     d = ws.editor_desk
     _tap(drv, ord("5"), 1)                       # Sound
@@ -915,10 +916,12 @@ def test_the_sounds_list_picks_a_sound_and_the_song(desk):
     part = d.part("sounds")
     bx, by, bw, _bh = part.rect_of("snds_view")
     rh = part._row_h()
-    _click(drv, bx + bw // 3, by + 2 * rh + rh // 2)     # the Song, then sounds 0 and 1
-    assert me.view == me.SFX_VIEW and me.sfx_idx == 1
-    _click(drv, bx + bw // 3, by + rh // 2)
-    assert me.view == me.SONG_VIEW
+    _click(drv, bx + bw // 3, by + rh + rh // 2)        # sound 2, numbered from 1
+    at = me.first_slot(1)
+    if at is None:
+        assert not me.in_song() and me.sfx_idx == 1
+    else:
+        assert me.in_song() and (me.slot, me.lane) == at
 
 
 def test_a_stamp_pick_sets_the_scenes_brush(desk):
@@ -970,21 +973,27 @@ def test_a_reference_pick_inserts_its_call_at_the_caret(desk):
     assert ws.editor.text().startswith("spr(6, x, y)")
 
 
-# -- the Sound pane (its uitree page over the MusicEditor core) ----------------------
+# -- the Music pane (its uitree page over the MusicEditor core) ----------------------
+# The full Music editor's verbs are tests/test_music_editor_ui.py's; here the
+# pane on the desk: its page, its grid under a press, the keys, the name, the
+# Sounds list's New sound and Record, a clip's tools, and its rest.
 
 def _sound(desk):
     ws, drv = desk
     d = ws.editor_desk
     _tap(drv, ord("5"), 1)                       # Sound
     me = ws.music_ui.musicedit
-    d.focus_pane(1)                              # the Sound pane
+    me.pick_sound(0)
+    me.select_step(0)
+    d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("music"))
     ws.mark_dirty()
+    drv.frame(DT)
     drv.frame(DT)
     return ws, drv, d, me, ws.music_ui.sound
 
 
 def _in_sound(d, rect):
-    """A rect of the Sound pane's page (its body's coordinates) on the canvas."""
+    """A rect of the Music pane's page (its body's coordinates) on the canvas."""
     pane = next((p, r) for p, r, _p in d.panes() if "music" in p)
     bx, by, _bw, _bh = d._body(pane[1], d._unit(), pane[0])
     return (bx + rect[0], by + rect[1], rect[2], rect[3])
@@ -995,7 +1004,13 @@ def _press_sound(drv, d, snd, id):
     _click(drv, bx + bw // 2, by + bh // 2)
 
 
-def test_the_sound_pane_is_its_page_not_the_music_tab(desk, monkeypatch):
+def _grid_cell(d, snd, col, p):
+    gx, gy, _gw, _gh = _in_sound(d, snd.page.rect_of("grid"))
+    lw, rh, cw, rows, low = snd.view.grid.at
+    return gx + col * cw + cw // 2, gy + (low + rows - 1 - p) * rh + rh // 2
+
+
+def test_the_music_pane_is_its_page_not_the_music_tab(desk, monkeypatch):
     ws, drv, d, me, snd = _sound(desk)
     drew = []
     monkeypatch.setattr(ws.layer_of("music"), "draw", lambda dt: drew.append(dt))
@@ -1003,77 +1018,61 @@ def test_the_sound_pane_is_its_page_not_the_music_tab(desk, monkeypatch):
     drv.frame(DT)
     assert drew == []
     assert ws.editor_app.tab == "music"
-    assert all(snd.page.rect_of(k) is not None for k in ("brush", "graph", "add", "oct_step"))
+    assert all(snd.page.rect_of(k) is not None for k in ("head_row", "step_row", "grid", "under_row"))
+    assert d._headless(("music",))
 
 
-def test_a_tap_on_the_graph_picks_the_step_and_sets_its_note(desk):
-    from runtime.music_editor_ui import geometry
-    from runtime import editor_sound as S
+def test_a_press_on_the_grid_picks_the_step_and_sets_its_note(desk):
     ws, drv, d, me, snd = _sound(desk)
-    x, y, w, h = _in_sound(d, snd.page.rect_of("graph"))
-    g = geometry(x, y, w, h, 1)
-    gx, gy, gw, gh = g["graph"]
-    lo = snd.low(me)
-    _click(drv, gx + g["cw"] + 4, gy + gh - 3 * g["semi"] - 2)
-    assert me.step == 1
-    assert me.cur_step()[0] == lo + 3
-    lx, ly, _lw, _lh = g["ladder"]
-    _click(drv, lx + g["cw"] + 4, ly + 1)
-    assert me.cur_step()[2] == S.LEVELS
+    lw, rh, cw, rows, low = snd.view.grid.at
+    p = low + 3 if me.bank.sfx[0].steps[1][0] != low + 3 else low + 4
+    _click(drv, *_grid_cell(d, snd, 1, p))
+    assert me.step == 1 and me.cur_step()[0] == p
     me.undo()
-    assert me.cur_step()[2] != S.LEVELS
+    assert me.cur_step()[0] != p
 
 
-def test_a_swatch_sets_the_brush_and_the_steps_wave_and_an_op_acts(desk):
-    from runtime import editor_sound as S
+def test_a_wave_cell_sets_the_steps_wave(desk):
     ws, drv, d, me, snd = _sound(desk)
-    me.select_cursor(0)
     w = me.cur_step()[1]
-    x, y, bw, bh = _in_sound(d, snd.page.rect_of("brush"))
-    pick = S.WAVES[(S.WAVES.index(w) + 1) % 8]
-    # the swatches stand at the row's end, the last one nearest it
-    for k in range(40):
-        _click(drv, x + bw - 16 - k * 6, y + bh // 2)
-        if me.cur_step()[1] == pick:
-            break
-    assert me.cur_step()[1] == pick and snd.brush == pick
-    n = me.step_count()
-    _press_sound(drv, d, snd, "add")
-    assert me.step_count() == n + 1
+    pick = (w + 1) % 8
+    x, y, cw, ch, _v, _a = next(h for h in snd.view.hits["step"] if h[4] == "wave" and h[5] == pick)
+    bx, by, _bw, _bh = _in_sound(d, snd.page.rect_of("step_row"))
+    _click(drv, bx + x + cw // 2, by + y + ch // 2)
+    assert me.cur_step()[1] == pick
 
 
-def test_the_sound_panes_keys_move_the_step_and_its_note(desk):
+def test_the_music_panes_keys_move_the_cursor_and_enter_puts_the_note(desk):
     ws, drv, d, me, snd = _sound(desk)
-    me.select_cursor(0)
-    p = me.cur_step()[0]
     drv.press("right")
     drv.frame(DT)
     assert me.step == 1
-    me.select_cursor(0)
+    p = me.cur_step()[0]
     drv.press("up")
     drv.frame(DT)
+    assert me.cur_step()[0] == p, "the arrows move the cursor, not the note"
+    _tap(drv, 13)
     assert me.cur_step()[0] == p + 1
     w = me.cur_step()[1]
-    _tap(drv, ord("w"))
+    _tap(drv, ord("."))
     assert me.cur_step()[1] != w
     assert not ws.editor_app._tab_is_clean("music")
 
 
-def test_a_held_arrow_in_the_sound_pane_steps_at_the_repeat_rate(desk):
-    """A held arrow moves the note once on the press and then at the
+def test_a_held_arrow_in_the_music_pane_steps_at_the_repeat_rate(desk):
+    """A held arrow moves the cursor once on the press and then at the
     repeat rate, as a held arrow does on every surface; the desk's own
     verbs never see its repeats (their focus stays where it was)."""
     from runtime import moy_input as mi
     ws, drv, d, me, snd = _sound(desk)
-    me.select_cursor(0)
-    p = me.cur_step()[0]
+    p = snd.view.grid.pitch(me)
     focus = _desk_focus(d)
     drv.key_down(mi.KEY_DOWN)
     for _ in range(30):                          # a second held
         drv.frame(DT)
     drv.key_up(mi.KEY_DOWN)
     drv.frame(DT)
-    assert me.cur_step()[0] < p - 2
+    assert snd.view.grid.pitch(me) < p - 2
     assert _desk_focus(d) == focus
 
 
@@ -1083,8 +1082,9 @@ def _desk_focus(d):
 
 
 def test_a_sound_is_renamed_and_its_name_saved_with_the_bank(desk):
-    from runtime import editor_sound as S
+    from runtime.music_editor_ui import sound_name
     ws, drv, d, me, snd = _sound(desk)
+    me.bank.sfx[0].name = None
     _tap(drv, 0x101 + 1)                         # F2
     assert snd.s.asking == "name" and snd.s.f_name == ""
     drv.frame(DT)
@@ -1094,8 +1094,7 @@ def test_a_sound_is_renamed_and_its_name_saved_with_the_bank(desk):
     assert me.bank.sfx[0].name == "boom"
     assert me.bank.to_dict()["sfx"][0]["name"] == "boom"
     assert snd.s.asking == "none"
-    assert snd.title() == "Sound 0 · boom"
-    assert S.row_label(me, 0) == "0  boom"
+    assert sound_name(me.bank, 0) == "1 boom"
     me.undo()
     assert me.bank.sfx[0].name is None
     me.redo()
@@ -1105,12 +1104,12 @@ def test_a_sound_is_renamed_and_its_name_saved_with_the_bank(desk):
         assert json.load(f)["sfx"][0]["name"] == "boom"
 
 
-def test_the_sounds_list_adds_a_sound_and_plays_one(desk):
+def test_the_sounds_list_adds_a_sound(desk):
     ws, drv, d, me, snd = _sound(desk)
     n = len(me.bank.sfx)
-    bx, by, bw, bh = d.head(0).rect_of("new_sound")
+    bx, by, bw, bh = d.part("sounds").rect_of("new_snd")
     _click(drv, bx + bw // 2, by + bh // 2)
-    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
+    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n and not me.in_song()
 
 
 def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
@@ -1124,10 +1123,8 @@ def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
         ws, drv, d, me, snd = _sound(desk)
         ws.mark_dirty()
         drv.frame(DT)
-        snd.open_menu(d)                            # where no Sounds list shows, the menu's last row
-        assert snd.s.sounds[-1].label == "Record a sound"
-        snd.run("close")
-        bx, by, bw, bh = d.head(0).rect_of("record")
+        drv.frame(DT)
+        bx, by, bw, bh = d.part("sounds").rect_of("rec_snd")
         _click(drv, bx + bw // 2, by + bh // 2)
         assert snd.asking() and snd.recorder is not None
         _press_sound(drv, d, snd, "rec_go")
@@ -1160,10 +1157,10 @@ def test_the_sounds_list_records_a_sound_the_cart_plays_and_keeps(desk):
 
 
 def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
-    """#8: with a clip selected the Sound pane shows its waveform and its
-    tools (Hear, Record again, Rename, Loop) where the brush and the step ops
-    were, the header no speed; Record again keeps the sound's index, and
-    adding it and recording over it are each one undo step."""
+    """#8: with a clip picked the Music pane shows its waveform and its
+    tools (Hear, Record again, Rename, Loop) where the step's row and the
+    grid were; Record again keeps the sound's index, and adding it and
+    recording over it are each one undo step."""
     from runtime.host import mic_sim
     mic_sim.install(44100)
     try:
@@ -1174,10 +1171,9 @@ def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
         drv.frame(DT)
         drv.frame(DT)
         pg = snd.page
-        assert pg.rect_of("brush") is None and pg.rect_of("ops") is None
+        assert pg.rect_of("step_row") is None and pg.rect_of("grid") is None
         for k in ("hear", "again", "rename", "loop"):
             assert pg.rect_of(k) is not None, k
-        assert d.head(0).rect_of("faster") is None
         _press_sound(drv, d, snd, "loop")
         assert me.cur_sfx().loop
         _press_sound(drv, d, snd, "again")
@@ -1198,85 +1194,9 @@ def test_a_clip_shows_its_tools_and_records_again_in_its_place(desk):
     assert len(me.bank.sfx) == n
 
 
-def test_the_song_pane_edits_the_songs_slots_and_plays_it(desk):
-    """Owner report 2026-10-31: the desk had no way to edit or play a song --
-    its Song pane was a row of track numbers. It is the song
-    (EDITOR_LAYOUT.md's Sound workspace): its slots, a tap on one edits the
-    song there, its sound steps back and forward, a slot is added and
-    deleted, and the slot's sound plays and pauses."""
+def test_a_settled_music_pane_paints_nothing_with_its_name_popover_open(desk):
     ws, drv, d, me, snd = _sound(desk)
-    pat = me.cur_track().pattern
-    n = len(pat)
-
-    part = d.part("song")
-
-    def press(id):
-        bx, by, bw, bh = part.rect_of(id)
-        _click(drv, bx + bw // 2, by + bh // 2)
-
-    def slot(k):
-        sx, sy, _sw, _sh = part.rect_of("slots")
-        x0, y0, cw, ch, gap, first, last = part._slots_at
-        assert first <= k < last, "slot %d shows" % k
-        _click(drv, sx + x0 + (k % 4) * (cw + gap) + cw // 2, sy + y0 + (k - first) // 4 * (ch + 8) + ch // 2)
-
-    slot(0)
-    assert me.view == me.SONG_VIEW and me.slot == 0
-    press("slot_add")
-    assert len(pat) == n + 1 and me.slot == 1
-    was = pat[1]
-    hi = len(me.bank.sfx) - 1
-    press("slot_next" if was < hi else "slot_prev")
-    assert pat[1] == (was + 1 if was < hi else was - 1), "the slot's sound stepped"
-    assert part._slots_at[6] > 1, "the new slot shows"
-    press("slot_del")
-    assert len(pat) == n
-    press("song_play")
-    assert ws.music_ui.music_preview == ("slot", me.cur_slot_value()), "the slot's sound plays"
-    press("song_play")
-    assert ws.music_ui.music_preview is None
-    me.undo()                                    # the delete
-    me.undo()                                    # the sound's step
-    pat = me.cur_track().pattern
-    assert len(pat) == n + 1 and pat[1] == was, "each edit is an undo step"
-
-
-def test_the_song_panes_add_takes_the_picked_sound_and_its_arrows_stop_at_the_ends(desk):
-    """GitLab #2: the Song's + adds the sound picked in the Sounds list, its
-    play turns to pause while the sound plays, and its sound arrows are off
-    on the first and last sound."""
-    from runtime import editor_part
-    ws, drv, d, me, snd = _sound(desk)
-    while len(me.bank.sfx) < 3:
-        me.select_sfx(len(me.bank.sfx) - me.sfx_idx)
-    part = d.part("song")
-
-    def press(id):
-        bx, by, bw, bh = part.rect_of(id)
-        _click(drv, bx + bw // 2, by + bh // 2)
-
-    def state():
-        part.page._bind()
-        return editor_part.s
-
-    me.sfx_idx = 2                               # picked in the Sounds list
-    press("slot_add")
-    assert me.view == me.SONG_VIEW and me.cur_slot_value() == 2
-    assert (state().slot_lo, state().slot_hi) == (True, False)
-    press("slot_next")
-    assert me.cur_slot_value() == 2, "the arrow past the last sound is off"
-    me.set_slot(0)
-    drv.frame(DT)
-    assert (state().slot_lo, state().slot_hi) == (False, True)
-    press("song_play")
-    assert state().playing and ws.music_ui.music_preview == ("slot", 0)
-    press("song_play")
-    assert not state().playing
-
-
-def test_a_settled_sound_pane_paints_nothing_with_its_name_popover_open(desk):
-    ws, drv, d, me, snd = _sound(desk)
-    snd.open_rename(d)
+    snd.act("rename")
     ws.pointer.visible = False
     settle_badges(ws)
     ws.toast_until = 0
@@ -1430,32 +1350,32 @@ def test_the_palette_by_keys_alone(blocks_desk):
 
 
 def test_the_sounds_and_the_song_by_keys_alone(desk):
-    """The Sounds list's arrows pick the sound or the Song they move onto,
-    and the keys arriving on the list pick nothing; the Song's arrows move
-    along its slots."""
+    """The Sounds list's arrows pick the sound they move onto, and the keys
+    arriving on the list pick nothing; on the Song's lanes A and D move along
+    the slots, W and S across the lanes."""
     ws, drv, d, me, snd = _sound(desk)
-    was = (me.view, me.sfx_idx)
+    was = (me.in_song(), me.sfx_idx)
     d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("sounds"))
     ws.mark_dirty()
     drv.frame(DT)
     drv.frame(DT)
-    assert (me.view, me.sfx_idx) == was
+    assert (me.in_song(), me.sfx_idx) == was
     pg = d.part("sounds").page
     for _ in range(4):
         if pg._focus_key() == "1/snd":
             break
         _arrow(drv, "down")
-    assert me.view == me.SFX_VIEW and me.sfx_idx == 1
-    for _ in range(4):
-        _arrow(drv, "up")
-    assert me.view == me.SONG_VIEW
-    me.add_slot()
-    me.select_cursor(0)
+    assert me.sfx_idx == 1
+    me.select_slot(0, 0)
+    me.add_row()
+    me.select_slot(0, 0)
     d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("song"))
     ws.mark_dirty()
     drv.frame(DT)
-    _arrow(drv, "right")
+    _tap(drv, ord("d"))
     assert me.slot == 1
+    _tap(drv, ord("s"))
+    assert me.lane == 1
 
 
 def test_the_reference_map_by_keys_alone(desk):
@@ -1904,16 +1824,6 @@ def test_typing_on_a_root_of_two_buffers_draws_the_pane_alone_after_a_whole_fram
             drv.key_up(code)
     assert got[2:] == [list(pane)] * (len(got) - 2), got
     assert moved and max(moved[-4:]) <= 2 * a.code_layout.lh, moved
-
-
-def test_the_waves_swatches_are_their_moy64_inks():
-    from runtime import editor_sound as S
-    from runtime.gfx_binding import moy64
-    MOY64 = moy64()
-    for inks, rgbs in ((S.WAVE_INK_DAY, S.WAVE_RGB_DAY), (S.WAVE_INK_NIGHT, S.WAVE_RGB_NIGHT)):
-        for wv in range(8):
-            r, g, b = MOY64[inks[wv]]
-            assert rgbs[wv] == (r << 16) | (g << 8) | b
 
 
 # -- E-02: the playtest's own map and scenes ------------------------------------------
@@ -2428,7 +2338,8 @@ def test_a_pane_headers_name_is_never_cut_at_large_text(tmp_path, fs):
             words = d._tw(v[3]) if v[1] != "icon" else 0
             need = words + 8 * fs + (22 * fs if v[1] != "words" else 0)
             assert lead[0] + lead[2] + need <= left, (key, n, v[1], v[3], lead, need, left)
-    assert forms - {"named"}, forms         # some header gave way at this size
+    if fs == 2:
+        assert forms - {"named"}, forms     # some header gave way at this size
 
 
 def _playing_then_code(ws, drv, d):

@@ -1014,10 +1014,11 @@ def test_music_editor_opens_edits_previews_and_saves_on_console(tmp_path):
     ws.frame(1 / 30)
     assert probe.drew_something(ws.run.canvas)
 
-    # The pad's Note up -> the current step's pitch rises + bank goes dirty.
+    # A note put a semitone up -> the current step's pitch rises + bank goes dirty.
     mu = ws.music_ui
+    me.pick_sound(0)
     p0 = me.cur_step()[0]
-    mu.act("higher")
+    mu.edit(lambda: me.nudge_pitch(1))
     assert me.cur_step()[0] == p0 + 1 and me.dirty
 
     # Hear starts a preview on the cart's session; again STOPS it (toggle).
@@ -1044,7 +1045,7 @@ def test_music_editor_opens_edits_previews_and_saves_on_console(tmp_path):
     assert ws.music_ui.music_preview is None and ws.screen == "desktop"
 
 
-def test_music_editor_view_toggle_and_song_path_on_console(tmp_path):
+def test_music_editor_hears_the_slots_row_on_console(tmp_path):
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.launcher.sel = 0
@@ -1052,89 +1053,18 @@ def test_music_editor_view_toggle_and_song_path_on_console(tmp_path):
     ws.text.open_music()
     me = ws.music_ui.musicedit
     mu = ws.music_ui
-    # The Song tab; a frame draws it.
-    mu.set_view(True)
-    assert me.view == me.SONG_VIEW
+    me.select_slot(0, 0)
+    me.assign(0)
     ws.frame(1 / 30)
     assert probe.drew_something(ws.run.canvas)
-    # The song pad's Sfx up bumps the slot's SFX id.
-    v0 = me.cur_slot_value()
-    mu.act("higher")
-    assert me.cur_slot_value() == min(v0 + 1, len(me.bank.sfx) - 1)
-    # The foot's Play plays the selected slot's sound (GitLab #2), and pauses it.
+    # Hear plays the slot's row of the song on the song's channels, and pauses it.
     mu.act("hear")
-    assert ws.music_ui.music_preview == ("slot", me.cur_slot_value())
+    assert mu.music_preview == ("row", 0)
     mu.act("hear")
-    assert ws.music_ui.music_preview is None
+    assert mu.music_preview is None
 
 
-# -- music editor UI: copy/paste/duplicate/reorder/undo touch surface (#92) -
-
-def test_music_editor_ui_copy_paste_and_move_pad_buttons_sfx_view(tmp_path):
-    from runtime import host_app
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    ws.launcher.sel = 0
-    ws.open()
-    ws.text.open_music()
-    me = ws.music_ui.musicedit
-    mu = ws.music_ui
-
-    # Copy the current step, edit a second step, then Paste the clipboard
-    # back over it.
-    me.select_cursor(0)
-    me.set_pitch(66)
-    mu.act("copy")
-    me.add_step()
-    me.nudge_pitch(1)
-    assert me.cur_step()[0] != 66
-    mu.act("paste")
-    assert me.cur_step()[0] == 66 and me.dirty
-
-    # Up / Down swap the cursor step with its neighbor.
-    s = me.cur_sfx()
-    for i, st in enumerate(s.steps):
-        st[0] = i
-    me.select_cursor(0)
-    mu.act("down")
-    assert me.step == 1 and s.steps[0][0] == 1
-
-    # Dup clones the WHOLE current SFX into a new bank-end slot.
-    n = len(me.bank.sfx)
-    mu.act("dup")
-    assert len(me.bank.sfx) == n + 1 and me.sfx_idx == n
-
-    # A frame still draws cleanly.
-    ws.frame(1 / 30)
-    assert probe.drew_something(ws.run.canvas)
-
-
-def test_music_editor_ui_dup_and_move_pad_buttons_song_view(tmp_path):
-    from runtime import host_app
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    ws.launcher.sel = 0
-    ws.open()
-    ws.text.open_music()
-    me = ws.music_ui.musicedit
-    mu = ws.music_ui
-    mu.set_view(True)
-    assert me.view == me.SONG_VIEW
-
-    me.add_slot()
-    t = me.cur_track()
-    hi = len(me.bank.sfx) - 1
-    for i in range(len(t.pattern)):
-        t.pattern[i] = min(i, hi)
-    me.select_cursor(0)
-    mu.act("down")
-    assert me.slot == 1 and t.pattern[0] == min(1, hi)
-
-    n = len(me.bank.music)
-    mu.act("dup")
-    assert len(me.bank.music) == n + 1 and me.track_idx == n
-
-    ws.frame(1 / 30)
-    assert probe.drew_something(ws.run.canvas)
-
+# -- music editor UI: undo keys (#92) ---------------------------------------------
 
 def test_music_editor_ui_ctrl_z_y_keyboard_shortcut(tmp_path):
     # Host-only convenience (#92): the same Ctrl+Z (0x1A) / Ctrl+Y (0x19) control
