@@ -119,12 +119,19 @@ def test_hide_holds_it_hidden_until_a_tap(tmp_path):
 class _Pad:
     """One frame of a gamepad's presses, as the router reads them."""
 
-    def __init__(self, *names):
+    def __init__(self, *names, up=()):
         self.names = set(names)
+        self.up = set(up)
         self.spent = False
 
     def pressed(self, name):
         return name in self.names
+
+    def released(self, name):
+        return name in self.up
+
+    def any_pressed(self):
+        return bool(self.names)
 
     n = 1
 
@@ -160,8 +167,58 @@ def test_a_pad_drives_it_as_a_grid(tmp_path):
 def test_select_hides_and_a_brings_it_back(tmp_path):
     ws, drv = _name_field(tmp_path, PAD)
     osk = ws.osk
-    assert osk.handle_keys(_Pad("select")) and not osk.shown
+    assert osk.handle_keys(_Pad("select")) and osk.shown, "Select hides as it comes up"
+    assert osk.handle_keys(_Pad(up=("select",))) and not osk.shown
     assert osk.handle_keys(_Pad("a")) and osk.shown
+
+
+def _pad_frame(ws, drv, down=(), up=()):
+    for name in up:
+        drv.hold(name, False, "pad")
+    for name in down:
+        drv.hold(name, True, "pad")
+    ws.mark_dirty()
+    drv.frame(DT)
+
+
+def test_a_two_button_pads_chord_keeps_the_keys_and_the_search(tmp_path):
+    """On a pad whose Select is the shift of X and Y (the CoreS3's: Select+B
+    is Y, Space), the chord over the home's search types Space and leaves
+    the keys up; Select coming up before B leaves B down as itself, which
+    neither deletes nor backs out of the search. Select alone hides the
+    keys, and only then does B close the search, which the home's strip
+    names only then: the keys' strip names B while they show."""
+    ws = build_ws(tmp_path, pad=True)
+    drv = make_drv(ws)
+    ws.use_inputs(list(PAD))
+    _frames(ws, drv)
+    ws.home.open_search()
+    _frames(ws, drv, 4)
+    _pad_frame(ws, drv, down=("a",))
+    _pad_frame(ws, drv, up=("a",))
+    _frames(ws, drv, 3)
+    assert ws.osk.shown and ws.search_query == "q"
+    assert "close" not in [r[0] for r in ws.launcher_layer._hrows]
+    spaces = []
+    real = ws.osk._type
+    ws.osk._type = lambda b: spaces.append(b) if b == 0x20 else real(b)
+    _pad_frame(ws, drv, down=("select",))
+    assert ws.osk.shown, "Select's press is a chord's shift, not Hide"
+    _pad_frame(ws, drv, down=("y",))
+    _pad_frame(ws, drv, up=("select", "y"), down=("b",))
+    _pad_frame(ws, drv, up=("b",))
+    _frames(ws, drv, 3)
+    assert spaces == [0x20]
+    assert ws.osk.shown and ws.home.search_open() and ws.search_query == "q"
+    _pad_frame(ws, drv, down=("select",))
+    _pad_frame(ws, drv, up=("select",))
+    _frames(ws, drv, 2)
+    assert not ws.osk.shown and ws.home.search_open() and ws.search_query == "q"
+    assert ("close", "cancel", "Close") == ws.launcher_layer._hrows[0][:3]
+    _pad_frame(ws, drv, down=("b",))
+    _pad_frame(ws, drv, up=("b",))
+    _frames(ws, drv, 2)
+    assert not ws.home.search_open()
 
 
 def test_a_password_shows_dots_and_its_show_key_draws_it(tmp_path):

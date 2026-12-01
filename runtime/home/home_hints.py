@@ -116,8 +116,9 @@ class HomeHints:
         """[(verb or None, keys, words, tail, spare)]: the hints the strip
         shows. A system modal's keys (`modal_keys`), else the selected
         card's verbs and its star (`_hint_groups`), or while a search is
-        open the key that closes it (its field stands in the verbs' place),
-        and the tab keys at the strip's end. Where the verbs run into the
+        open the key that closes it (its field stands in the verbs' place)
+        but while the on-screen keyboard shows, whose B deletes and whose
+        strip names its keys, and the tab keys at the strip's end. Where the verbs run into the
         tab keys the engine drops the spare ones, the star first, then
         Duplicate (it stays on Y and in the card's menu; design review
         R4-22)."""
@@ -126,8 +127,9 @@ class HomeHints:
             return [(None, keys[k], keys[k + 1], False, False) for k in range(0, len(keys), 2)]
         rows = []
         if self._search_open():
-            k = self._search_close_items()
-            rows.append(("close", k[0], k[1], False, False))
+            if not self.ws.osk.shown:
+                k = self._search_close_items()
+                rows.append(("close", k[0], k[1], False, False))
         else:
             items, verbs = self._hint_groups()
             for k in range(len(verbs)):
@@ -267,7 +269,7 @@ class HomeHints:
         return True
 
     # What the strip's hints were put from (`_hint_moved`).
-    _HINT_READS = 10
+    _HINT_READS = 11
     _hint_k = None
     _hint_v = None
     _hrows = ()          # [(verb or None, keys, words, tail, spare)] the strip shows (`_hint_rows`)
@@ -283,7 +285,7 @@ class HomeHints:
         """Whether what the strip's hints are made of moved since they were
         put: the tab and the selection, the favourites (the settings' gen),
         the input whose keys they name, the keys' place and a modal's, the
-        search, the store's say."""
+        search, the store's say, the on-screen keyboard."""
         ws = self.ws
         g = self.grid
         n = self._HINT_READS
@@ -302,6 +304,7 @@ class HomeHints:
         v[7] = getattr(ws, "search_query", "")
         v[8] = getattr(ws, "search_typing", False)
         v[9] = getattr(ws, "can_manage", True)
+        v[10] = ws.osk.shown
         i = 0
         while i < n and (v[i] is k[i] or v[i] == k[i]):
             i += 1

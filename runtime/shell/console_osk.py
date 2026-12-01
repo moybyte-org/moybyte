@@ -45,7 +45,10 @@ walk the keys).
 
 A GAMEPAD drives it as a grid: the directions move the focused key, A types
 it, B deletes (held, it repeats), X turns the page, Y is Space, Start is
-Enter and Select hides it; the strip under its keys names them.
+Enter and Select hides it; the strip under its keys names them. Select hides
+it as it comes up, and only pressed alone: on a pad with two face buttons
+(the CoreS3's) it is the shift of X and Y, and a chord's button still down
+as Select comes up goes down as itself, which the keys take as no press.
 """
 
 import layout_base as _lb
@@ -150,6 +153,7 @@ class Osk:
         self._held = None           # (kind, label) of the key held in the source, None
         self._owe_up = False        # ...lifted before a merge saw it: it comes up a frame on
         self._owe_focus = False     # the field's page shows its focus once laid out above it
+        self._select = False        # Select went down with no chord yet: it hides as it comes up
 
     # -- when it shows -----------------------------------------------------
 
@@ -227,6 +231,7 @@ class Osk:
         ws = self.ws
         self.shown = True
         self.show_secret = False
+        self._select = False
         self._open(bits)
         if ws.windowed_chrome:
             ws.wm.dock_keys(self.rect[1])
@@ -497,7 +502,16 @@ class Osk:
                 return True
             return False
         took = True
-        if i.steps("left"):
+        if i.pressed("select"):
+            self._select = not (i.pressed("x") or i.pressed("y") or i.pressed("start"))
+        elif self._select and i.any_pressed():
+            self._select = False            # a chord: Select was its shift
+        if i.released("select") and self._select:
+            self._select = False
+            self.hide()
+        elif (i.pressed("b") and i.released("y")) or (i.pressed("a") and i.released("x")):
+            pass                            # a chord's button left down as Select came up
+        elif i.steps("left"):
             self._step(-1, 0)
         elif i.steps("right"):
             self._step(1, 0)
@@ -516,9 +530,7 @@ class Osk:
             self._type(_SP)
         elif i.pressed("start"):
             self._type(_CR)
-        elif i.pressed("select"):
-            self.hide()
-        else:
+        elif not i.pressed("select"):
             took = False
         if took:
             i.spend_edges()
