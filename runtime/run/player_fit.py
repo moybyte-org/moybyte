@@ -162,10 +162,20 @@ def _compiled(cart):
 # tier's runtime answers `missing(cart)` through one comparison,
 # device/moycore_glue.missing_imports.
 #
-# Both notices' words, and the error panel's, are the kernel's one table
+# A module that imports a name the table has at another type was built
+# against an older type of that verb (`touch(out)` before level 2's
+# `touch(i, out)`), and is refused before it loads on UPDATE_NOTICE: the cart
+# needs its update, which nothing on the console can stand in for. A load the
+# engine refuses for an import at another type (one `missing` cannot see, an
+# extension's) gets the same notice, and no interpreter retries it
+# (device/moycore_glue.WasmRun): it links against the same table.
+#
+# The notices' words, and the error panel's, are the kernel's one table
 # (native/moy_play/moy_chrome.h's THE PANELS' WORDS, #143): chrome_ops's
-# say_title, crash_title, fit_text and newer_text.
+# say_title, crash_title, fit_text and newer_text, and the strings
+# `say.update` and `update.text`.
 _OUT_OF_MEMORY = "out of memory"
+_IMPORT_TYPE = "at that type"
 
 # A compiled cart whose module does not run natively on this console -- none
 # for this chip and compiled-code format, one with no signature whose cart's
@@ -294,17 +304,24 @@ def _fits(fit):
 
 
 def _cart_missing(make, cart):
-    """What the cart imports that the runtime's table lacks, from a runtime
-    that can say (`missing`), or None: a runtime with no such report, a cart
-    that imports nothing missing, or a report that failed -- the load then
-    answers for itself."""
+    """`(absent, retyped)`: what the cart imports that the runtime's table
+    lacks, and what it has at another type, from a runtime that can say
+    (`missing`); both empty for a runtime with no such report or a report
+    that failed -- the load then answers for itself."""
     fn = getattr(make, "missing", None)
     if fn is None:
-        return None
+        return [], []
     try:
-        return fn(cart) or None
+        return fn(cart)
     except Exception:  # noqa: BLE001 -- a report is advisory; the load decides
-        return None
+        return [], []
+
+
+def _import_retyped(exc):
+    """True for a load refused for an import its table holds at another type
+    (libmoy's moy_wasm_check: "..., which is not in the import table at that
+    type"): the cart's update notice, never the error panel."""
+    return _IMPORT_TYPE in _err_text(exc)
 
 
 def _cart_unbuilt(make, cart):

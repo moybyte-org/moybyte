@@ -100,6 +100,8 @@ const char *const moy_str_ids[MOY_STRINGS] = {
     "notice.link_lost_why",
     "notice.link_back",
     "notice.link_back_why",
+    "say.update",
+    "update.text",
 };
 
 const char *const moy_str_en[MOY_STRINGS] = {
@@ -200,4 +202,6 @@ const char *const moy_str_en[MOY_STRINGS] = {
     "Reconnecting; the match waits",
     "The link to the board is back",
     "The match carries on",
+    "Needs an update.",
+    "It was made for an older console. Get it again from Get Carts.",
 };

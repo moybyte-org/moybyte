@@ -2238,6 +2238,26 @@ def test_a_key_mismatch_retries_then_a_trap_still_closes_the_console(tmp_path):
         world.close()
 
 
+def test_an_import_at_another_type_is_never_retried_on_the_interpreter(tmp_path):
+    """A module refused for an import its table holds at another type (Doom's
+    level-1 `touch(out)` on a level-2 console) is main.wasm's import too, so
+    the interpreter cannot link it either: WasmRun raises the refusal after
+    ONE open, never a second (on a T-Deck that retry ran out of memory with
+    the VM down), and closes the console once."""
+    cart, _main = _compiled(tmp_path)
+    world = _wasm_world()
+    err = "imports moy.touch, which is not in the import table at that type"
+    world.core.wasm_open_errs = [err, None]
+    try:
+        ws = FakeWs(project=_CartProject(cart), pmem=FakePmem())
+        with pytest.raises(RuntimeError, match="at that type"):
+            world.mod.WasmRun(ws, make_ns(), None)
+        assert [c[8] for c in world.core.calls if c[0] == "wasm_open"] == [False]
+        assert world.core.closes == 1
+    finally:
+        world.close()
+
+
 def test_a_trap_in_init_is_the_carts_own_error_and_never_retries(tmp_path):
     """A module that loaded and ran its _init is past every reason to retry
     on the interpreter: a trap there is the cart's own error (here the

@@ -207,7 +207,8 @@ from editor_handle import EditorHandle
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIME_NAMES, _compiled,
                         INTERP_NOTICE_TITLE, INTERP_NOTICE_SUB, INTERP_NOTICE_SUB_DEFAULT,
                         _Refused, newer_notice, fit_notice, _cart_fit, _fits, _cart_unbuilt,
-                        _cart_missing, _out_of_memory, _lua_err_text, _lua_cart_where,
+                        _cart_missing, _import_retyped, _out_of_memory, _lua_err_text,
+                        _lua_cart_where,
                         _format_newer, _api_newer, needs_notice, touches)
 from player_diag import PlayerDiag, _heap_stats, _moycore_sram
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
@@ -1741,10 +1742,13 @@ class Player(PlayerDiag):
                     raise _Refused(_ui_draw.s("say.chip_text"), _ui_draw.s("say.chip"),
                                    "no main.%s.elf" % make.engine.CHIP
                                    if hasattr(make, "engine") else None)
-                missing = _cart_missing(make, cart)
-                if missing:
-                    raise _Refused(newer_notice(missing),
+                absent, retyped = _cart_missing(make, cart)
+                if absent:
+                    raise _Refused(newer_notice(absent),
                                    _ch.say_title(_ch.SAY_NEWER))
+                if retyped:
+                    raise _Refused(_ui_draw.s("update.text"), _ui_draw.s("say.update"),
+                                   "imports %s at an older type" % ", ".join(retyped))
                 fit = _cart_fit(make, cart)
                 # A failed fit gets back what the WM holds as caches -- parked
                 # window stamps oldest-first, then the home's retained frame
@@ -1815,9 +1819,10 @@ class Player(PlayerDiag):
             # EDIT drops on the line exactly like a Python SyntaxError (#24) --
             # and on a cart of several scripts, in the FILE that raised. A
             # compiled cart has no line to drop on; one built for a newer
-            # console gets the newer-console notice, and one this console
-            # cannot hold gets the fit notice, whether the check refused it or
-            # its load ran out of memory. Every OTHER compiled-cart refusal
+            # console gets the newer-console notice, one built against an
+            # older type of an import gets the update notice, and one this
+            # console cannot hold gets the fit notice, whether the check
+            # refused it or its load did. Every OTHER compiled-cart refusal
             # (no/stale module, unsigned with the switch off) was already
             # retried on the interpreter inside WasmRun -- what reaches here
             # is a real error (a trap, a bad signature, a malformed cart).
@@ -1830,7 +1835,11 @@ class Player(PlayerDiag):
             elif runtime == "wasm" or runtime == "elf":
                 self.crash_file, self.crash_line = None, None
                 title = (ws.cart or {}).get("title")
-                if _out_of_memory(exc):
+                if runtime == "wasm" and _import_retyped(exc):
+                    self._detail = self.cart_error
+                    self._notice = self.cart_error = _ui_draw.s("update.text")
+                    self.notice_title = _ui_draw.s("say.update")
+                elif _out_of_memory(exc):
                     print("Moybyte cart load:", self.cart_error)
                     self._detail = self.cart_error
                     fit = _cart_fit(make, ws.cart or {})

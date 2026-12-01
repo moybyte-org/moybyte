@@ -175,7 +175,8 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     present_frame snapshots into, which the front's snapshot shares). The
     rect is the WM's `play_viewport`: console mode's fullscreen game, or a
     game full screen on the desk once the glass around it is still, whose
-    surround the bind keeps (no bezel cleared). A window's run and a
+    surround the bind keeps (no bezel cleared), as it keeps console mode's
+    bands while the touch pad stands in them. A window's run and a
     cart-declared view leave the run to the console. A bind that took pushes
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
@@ -203,7 +204,8 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
                 took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr),
                                    frames())
             else:
-                bezel = getattr(ws.wm, "mode", None) != "desktop"
+                # the touch pad standing in the bands is the console's glass
+                bezel = getattr(ws.wm, "mode", None) != "desktop" and not ws.tpad.shows()
                 took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bezel),
                                    frames())
         if took:

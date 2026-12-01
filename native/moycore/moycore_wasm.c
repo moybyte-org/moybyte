@@ -958,21 +958,25 @@ static mp_obj_t mod_wasm_ran(void)
 }
 MP_DEFINE_CONST_FUN_OBJ_0(moycore_wasm_ran_obj, mod_wasm_ran);
 
-// wasm_table() -> the names in this console's import table (libmoy's
-// moy_wasm_natives), every function a compiled cart may import from "moy":
-// what the Player holds a module's imports to before it loads one
-// (moycore_glue.missing_imports). () in a build with no wasm engine.
+// wasm_table() -> this console's import table (libmoy's moy_wasm_natives),
+// every function a compiled cart may import from "moy", as its WAMR
+// signature by its name (None for a row with none): what the Player holds a
+// module's imports to, by name and type, before it loads one
+// (moycore_glue.missing_imports). {} in a build with no wasm engine.
 static mp_obj_t mod_wasm_table(void)
 {
 #if MOYCORE_WASM
     uint32_t n = 0;
     const NativeSymbol *rows = moy_wasm_natives(&n);
-    mp_obj_tuple_t *t = MP_OBJ_TO_PTR(mp_obj_new_tuple(n, NULL));
+    mp_obj_t d = mp_obj_new_dict(n);
     for (uint32_t i = 0; i < n; i++)
-        t->items[i] = mp_obj_new_str(rows[i].symbol, strlen(rows[i].symbol));
-    return MP_OBJ_FROM_PTR(t);
+        mp_obj_dict_store(d, mp_obj_new_str(rows[i].symbol, strlen(rows[i].symbol)),
+                          rows[i].signature
+                              ? mp_obj_new_str(rows[i].signature, strlen(rows[i].signature))
+                              : mp_const_none);
+    return d;
 #else
-    return mp_const_empty_tuple;
+    return mp_obj_new_dict(0);
 #endif
 }
 MP_DEFINE_CONST_FUN_OBJ_0(moycore_wasm_table_obj, mod_wasm_table);

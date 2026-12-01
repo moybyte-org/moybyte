@@ -14,6 +14,7 @@ from runtime import touch_pad as T
 from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart
 
 DT = 1 / 30
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOUCH = (("touch", "touch"), ("ble", "keys"))
 
 # A game that counts the presses it reads.
@@ -133,7 +134,12 @@ def test_a_key_hides_it_and_a_touch_brings_it_back(tmp_path):
     drv.touch_up()
     _frames(ws, drv, 2)
     assert tp.on and tp.shows()
-    assert ws.wm.play_viewport() is None, "the console keeps the frame it draws the pad in"
+    _stick(ws, drv, tp.ring, 0, n=2)
+    assert ws.wm.play_viewport() is None, "the console keeps the frame a finger holds the pad in"
+    drv.touch_up()
+    _frames(ws, drv, 4)
+    assert tp.still() and ws.wm.play_viewport() is not None, \
+        "the pad standing still in every buffer leaves the kernel the game"
 
 
 def test_a_console_with_no_touch_input_has_none(tmp_path):
@@ -416,3 +422,72 @@ def test_junior_puts_it_in_the_pills_place_under_the_game(tmp_path):
     assert ws.run.player.ns["px"] > x0
     drv.touch_up()
     _frames(ws, drv)
+
+
+# -- the kernel's front beside it ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("console", (True, False))
+def test_a_game_played_by_touch_from_boot_takes_the_front_beside_the_pad(tmp_path, console):
+    """A touch-only P4 shows the pad from boot (no key pressed yet), so a
+    pad that kept the console's frame kept every full-screen VM-free run
+    out of the kernel's front: Brick Siege Lua's frame went 6.7 -> 19.4 ms
+    on the Waveshare. The pad standing still in every buffer is glass the
+    front keeps; a finger on it gives the console the frame, and the
+    front comes back once the pad stands still again."""
+    mp = pytest.importorskip("runtime.moy_play")
+    try:
+        mp._play()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    import ctypes
+    import shutil
+    seed = os.path.join(ROOT, "system_carts", "moybyte.bullet_storm.moy")
+    carts = tmp_path / "carts"
+    carts.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(seed, str(carts / "moybyte.bullet_storm.moy"))
+    buf = (ctypes.c_uint16 * (320 * 240))()
+    try:
+        ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+        drv = make_drv(ws)
+        ws.use_inputs(list(TOUCH))
+        # the device binder's gate (device/desktop_spine.py): the WM's rect
+        ws.front_bind = lambda: (ws.wm.play_viewport() is not None
+                                 and mp.front_ops(buf, 320, 240))
+        if console:
+            ws.wm.enter_console()
+        else:
+            ws.home.open_desk()
+        _frames(ws, drv)
+        open_cart(ws, "Bullet Storm")
+        pl = ws.run.player
+        for _ in range(6):
+            if pl.front:
+                break
+            ws.mark_dirty()
+            drv.frame(DT)
+        tp = ws.tpad
+        assert tp.on and tp.shows(), "the pad stands beside the game"
+        assert pl.front and mp.front_live(), "the run did not take the front beside the pad"
+        # Ended, the launcher drawn, the game again: the glass the last play
+        # left is the launcher's now, so the front waits for this play's
+        # bezel and pad in every buffer.
+        mp.front_end(mp.END_MENU)
+        _frames(ws, drv, 4)
+        assert ws.run.player is None or not ws.run.player.front
+        if not console:
+            ws.home.open_desk()
+            _frames(ws, drv)
+        open_cart(ws, "Bullet Storm")
+        pl = ws.run.player
+        assert not pl.front, "the front took a glass this play has not painted"
+        for _ in range(6):
+            if pl.front:
+                break
+            ws.mark_dirty()
+            drv.frame(DT)
+        assert pl.front and mp.front_live(), "the second play did not take the front"
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)

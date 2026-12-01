@@ -26,10 +26,13 @@ wide enough while the pad shows, `_win_size`), and Editor Junior's live game
 in a row under its frame, the keys' pill's place (`Junior._game`). The stick
 stands at the left, A, B and pause at the right. Where the room cannot hold
 them at a finger's size (`chrome.MIN_TAP_MM`), nothing shows: the T-Deck's
-and the CoreS3's games fill their glass. While the pad shows on a
-full-screen play the kernel's front is not taken (`play_viewport`), and a
-press outside a game the front draws gives the console the frame
-(native/moy_play/moy_play.c), so a touch brings the pad back there too.
+and the CoreS3's games fill their glass. On a P4 the kernel's front takes a
+full-screen play beside the pad once the pad stands still in every buffer
+(`still`, `play_viewport`) and keeps that glass; a press outside the game
+gives the console the frame (native/moy_play/moy_play.c), which keeps it
+while a finger is on the pad, so a touch brings the pad back there too. The
+full-screen S3 tier repaints its bands every frame, so there the console
+keeps the frame while the pad shows.
 
 WHAT IT PRESSES. Its own input source ("tpad", player 0), the sixteen names
 real buttons press, so a game, the shell and the netplay mask read it as
@@ -137,6 +140,7 @@ class TouchPad:
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
         self._paints = 0            # paints since a change: one per retained buffer
+        self._moved = -99           # frames_drawn when what it shows last changed
         self.bg = 0                 # the colour under it, its place's
         # The stick: its zone (what a press in takes), its centre, ring and
         # knob radii, the press's origin and the knob's offset from centre.
@@ -181,6 +185,7 @@ class TouchPad:
         self.on = on
         self.let_go()
         self._paints = 0
+        self._moved = self.ws.frame_state.frames_drawn
         self._key[0] = 0
         self.ws.mark_dirty()
 
@@ -188,6 +193,20 @@ class TouchPad:
         """Whether it stood on the glass in the last frame drawn."""
         return (self.on and self.fits
                 and self.ws.frame_state.frames_drawn - self._placed <= 1)
+
+    def still(self):
+        """Whether it stands painted into every retained buffer with no
+        finger on it: the glass around the game holds it as it is, so the
+        kernel's front may draw the game alone and keep that glass. A press
+        on it gives the console the frame back (native/moy_play's front)."""
+        if self.grab != G_NONE or not self.shows():
+            return False
+        for cid in self._sec:
+            if cid:
+                return False
+        # every frame drawn since the change painted it (a surface that
+        # repaints under it repaints it too): one a retained buffer
+        return self.ws.frame_state.frames_drawn - self._moved >= self._buffers()
 
     # -- where -------------------------------------------------------------
 
@@ -247,6 +266,7 @@ class TouchPad:
             self.let_go()
             self._layout(where, ax, ay, aw, ah, gx, gy, gw, gh)
             self._paints = 0
+            self._moved = self.ws.frame_state.frames_drawn
         self._placed = self.ws.frame_state.frames_drawn
         return self.fits
 
@@ -455,6 +475,7 @@ class TouchPad:
         """What it shows changed: every buffer owes its paint, and a row's
         surface (Junior's frame, which paints it whole) a frame."""
         self._paints = 0
+        self._moved = self.ws.frame_state.frames_drawn
         if self._key[0] == ROW:
             self.ws.mark_dirty()
 
@@ -571,14 +592,17 @@ class TouchPad:
         self.paint(cv, ox, oy)
         return True
 
-    def owed(self):
-        """Whether this frame's buffer lacks its pixels."""
+    def _buffers(self):
+        """The WM's retained buffer count."""
         n = self._retained
         if n is None:
-            # the WM's buffer count, bound once (a bound method a frame
-            # is a heap object a frame)
+            # bound once (a bound method a frame is a heap object a frame)
             n = self._retained = getattr(self.ws.wm, "retained_n", None) or _one
-        return self.fits and self._paints < n()
+        return n()
+
+    def owed(self):
+        """Whether this frame's buffer lacks its pixels."""
+        return self.fits and self._paints < self._buffers()
 
     def paint(self, cv, ox=0, oy=0):
         """Its controls on `cv`, whose corner stands at (ox, oy) on the

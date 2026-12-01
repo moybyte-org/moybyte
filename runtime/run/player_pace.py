@@ -243,9 +243,10 @@ class Pace:
         pl.front = False
         info = _moy_play.info()
         if info is None or not info[6]:
-            # a press beside the game gave it back: while the touch pad it
-            # brought up stands there the console keeps the frame, and asks
-            # for the front again once it is gone (`play_viewport`)
+            # a press beside the game gave it back: while a finger is on
+            # the touch pad, or the pad it brought up is still being painted,
+            # the console keeps the frame, and asks for the front again
+            # once the pad stands still (`play_viewport`)
             tp = getattr(ws, "tpad", None)
             if tp is not None and tp.on:
                 pl._front_want = True
