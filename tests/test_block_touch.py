@@ -291,3 +291,14 @@ def test_the_console_keys_reach_the_picker(tmp_path, desk):
         drv.frame(1 / 30)
         drv.frame(1 / 30)
     assert ui.blk_pick is None and blk["p"]["times"] == 4
+
+
+def test_a_tap_floor_grows_the_rows_and_targets(tmp_path):
+    """A handheld whose panel declares a tap floor (chrome scale over the
+    font scale) gets the finger's rows and targets, its pictures at 16."""
+    from runtime.block_editor_ui import BlockLayout
+    _ws(tmp_path, desk=False)                   # the handheld's metric class in force
+    lay = BlockLayout(480, 320, 1, chrome_scale=2)
+    assert lay.row == 44 and lay.hit == 44 and lay.pic == 1
+    lay = BlockLayout(480, 320, 1)
+    assert lay.row == 22 and lay.hit == 0

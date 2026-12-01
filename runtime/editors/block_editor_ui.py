@@ -43,9 +43,10 @@ from layout_base import LayoutBase, BASE_W as _BASE_W, BASE_H as _BASE_H
 import layout_base as _layout_base
 
 # An outline row's pitch and a depth's indent, at the font scale: the page's
-# table rows are ROW tall on a handheld (`BlockLayout.row`), or the text's
-# height. On the desk a row is at least TAP tall, a finger's target, its
-# plate drawn shorter inside it.
+# table rows are ROW tall on a handheld (`BlockLayout.row`, at its chrome
+# scale where a tap floor raised it), or the text's height. On the desk a
+# row is at least TAP tall, a finger's target, its plate drawn shorter
+# inside it.
 ROW = 22
 INDENT = 14
 TAP = 44
@@ -176,8 +177,10 @@ class BlockLayout(LayoutBase):
         desk = _layout_base.metric_class() == _layout_base.DESK
         self.pic = (2 if desk else 1) * fs
         self.plate = _pictures.SIZE * self.pic + (4 if desk else 2) * fs
-        self.row = max(self.plate + 2 * fs, TAP if desk else ROW * fs)
-        self.hit = TAP if desk else 0
+        # a board's tap floor (a chrome scale over the font scale) grows the
+        # rows and the slots' targets as it grows the rest of the chrome
+        self.row = max(self.plate + 2 * fs, TAP if desk else ROW * self.cs)
+        self.hit = TAP if desk or self.cs > fs else 0
         # the number picker's pad: two rows of five cells, the number big
         # beside them (`BlockEditorUI._pick_geo`)
         self.pick_cell = PICK_CELL if desk else PICK_CELL // 2 * fs
