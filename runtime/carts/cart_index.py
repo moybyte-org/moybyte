@@ -147,9 +147,9 @@ whole file (200) gets the whole-asset read, which is what every console
 without `ranges` makes.
 
 A transport with `cors` set (the browser's) can read only what a server lets
-another origin read. A GitHub release download is not that, so it reads an
-asset's `mirror` -- the same bytes beside the index on the repository's Pages
-site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
+another origin read. A release download on another host need not be that,
+so it reads an asset's `mirror` -- the same bytes beside the index on the
+repository's site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
 its release `url`; every other console reads the release first and falls back
 to the mirror. An external file's mirror is on that site too, so such a
 console reads it like any other; one it can read from neither the mirror nor
