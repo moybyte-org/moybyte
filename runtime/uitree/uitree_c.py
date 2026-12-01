@@ -19,7 +19,7 @@ import struct
 from array import array
 import sys
 
-from moy_input import SHIFT as _SHIFT
+from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, MODS_AT as _MODS_AT
 import moy_ui as _C
 import ui_draw as _D
 import layout_base as _lb
@@ -1806,6 +1806,12 @@ class CEditorEngine(CEngine, _ed.Engine):
         if text:
             self._into_doc(ek, ch, bool(getattr(i, "mods", 0) & _SHIFT))
             moved = True
+        ev = getattr(i, "key_event", 0) or 0
+        if not self.host_arrows and ev != self._ui.jump_ev:
+            mods = ev >> _MODS_AT
+            if doc.jump(ev & 0xFFFF, bool(mods & _CTRL), True if mods & _SHIFT else None):
+                self._ui.jump_ev = ev   # the press is the document's: the page's keys see none
+                moved = True
         if moved:
             self._damage.all()
         return moved

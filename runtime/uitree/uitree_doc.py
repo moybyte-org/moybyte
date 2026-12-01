@@ -245,6 +245,13 @@ class DocBuf:
         self.ed.move(dy, dx, select)
         self.gen += 1
 
+    def jump(self, code, whole=False, select=None):
+        """Home, End, PgUp or PgDn (`TextEditor.jump`): True where it moved."""
+        took = self.ed.jump(code, whole, select)
+        if took:
+            self.gen += 1
+        return took
+
     def place(self, line, col, select=False):
         e = self.ed
         e.row = max(0, min(len(e.lines) - 1, line - 1))

@@ -18,6 +18,7 @@ mode, cancel, back, the trackball's steps -- is the input policy's
 """
 
 from moy_input import SHIFT as _SHIFT, CTRL as _CTRL, ALT as _ALT, MODS_AT as _MODS_AT
+from moy_input import KEY_PGUP as _KEY_PGUP, KEY_END as _KEY_END
 from editor_app import COMMIT_TABS, THEME_TABS
 from chrome import _ticks_ms, _ticks_us, _ticks_diff
 import ui_draw as _ui_draw
@@ -34,6 +35,7 @@ class InputRouter:
 
     _start_down = 0               # when the console's key went down; 0: not armed
     _ev = 0                       # the last frame's key event (`_alt_tab`'s press)
+    _press_ev = 0                 # this frame's key event where it is new, else 0
 
     def handle_input(self):
         """The frame's keys, routed (`_route_keys`), between two looks at the
@@ -143,6 +145,8 @@ class InputRouter:
         # tab, a cart's focused editor handle -- as the T-Deck's ball does
         # (`nav`), Shift extending the selection; the step is theirs alone.
         if pressed and self._caret_step(i):
+            return
+        if self._press_ev and self._caret_jump(self._press_ev):
             return
         if (pressed or i.last_key or getattr(i, "wheel_y", 0) or getattr(i, "wheel_x", 0)
                 or getattr(i, "pointer_buttons", 0)):
@@ -727,6 +731,7 @@ class InputRouter:
         wm = self.ws.wm
         ev = getattr(i, "key_event", 0) or 0
         was, self._ev = self._ev, ev
+        self._press_ev = ev if ev != was else 0
         if not getattr(i, "mods", 0) & _ALT:
             if getattr(wm, "walk", None) is not None:
                 wm.cycle_end()
@@ -749,16 +754,38 @@ class InputRouter:
             # Ctrl+Alt+arrows move the desk Editor's dividers; Ctrl+Left and
             # Right are the caret's word steps, the Code tab's chords
             return False
-        if not (dx or dy) or ws.pause.open or ws.confirm.open or ws.play_sheet.open \
-                or ws.sysmenu.open or ws.wm.popover_takes_keys():
-            return False
-        desk = ws.built_editor_desk
-        if not ((ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")
-                 and ws.editor is not None and (desk is None or desk.caret_keys()))
-                or self.focused_cart_editor() is not None):
+        if not (dx or dy) or self._caret() is None:
             return False
         self.nav(dx, dy)
         i.spend_edges()
+        return True
+
+    def _caret(self):
+        """The caret that has the keys, with no menu or popover over it:
+        the Code tab's (or the theme's) editor, a cart's focused editor
+        handle; else None."""
+        ws = self.ws
+        if ws.pause.open or ws.confirm.open or ws.play_sheet.open \
+                or ws.sysmenu.open or ws.wm.popover_takes_keys():
+            return None
+        desk = ws.built_editor_desk
+        if (ws.wm.input_kind() == "menu" and ws.editor_app.tab in ("code", "theme_config")
+                and ws.editor is not None and (desk is None or desk.caret_keys())):
+            return ws.editor
+        return self.focused_cart_editor()
+
+    def _caret_jump(self, ev):
+        """Home, End, PgUp or PgDn pressed while a caret has the keys: its
+        `jump`, Ctrl taking Home and End to the text's ends and Shift
+        extending the selection. True where one took it."""
+        code, mods = ev & 0xFFFF, ev >> _MODS_AT
+        if not _KEY_PGUP <= code <= _KEY_END or mods & _ALT:
+            return False
+        caret = self._caret()
+        if caret is None or not caret.jump(code, bool(mods & _CTRL),
+                                           True if mods & _SHIFT else None):
+            return False
+        self.ws.frame_state.dirty = True
         return True
 
     def focused_cart_editor(self):

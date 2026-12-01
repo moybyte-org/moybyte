@@ -146,9 +146,12 @@ enum {
     MOY_UI_B_B = 32, MOY_UI_B_RUN = 64
 };
 #define MOY_UI_KEY_TAB 9
-// moy_input's MOY_INPUT_KEY_PGUP and MOY_INPUT_KEY_PGDN (a text view's page).
+// moy_input's MOY_INPUT_KEY_PGUP, _PGDN, _HOME and _END: a list's, a
+// table's or a text view's page and ends, a field's caret to its ends.
 #define MOY_UI_KEY_PGUP 0x114
 #define MOY_UI_KEY_PGDN 0x115
+#define MOY_UI_KEY_HOME 0x116
+#define MOY_UI_KEY_END 0x117
 
 // A part's state bits (§5).
 enum { MOY_UI_ST_FOCUS = 1, MOY_UI_ST_ACTIVATED = 2, MOY_UI_ST_PRESSED = 4, MOY_UI_ST_HOVER = 8 };
@@ -664,8 +667,9 @@ typedef struct {
     int16_t press_x, press_y, drag_y;   // drag_y: the drag's last place along its axis
     uint8_t drag_x;                 // the drag scrolls across (a table's rows side by side)
     int16_t last_x, last_y;         // the pointer last frame
-    int8_t step_x, step_y;          // the steps a key the focused stop keeps makes, signed
+    int16_t step_x, step_y;         // the steps a key the focused stop keeps makes, signed
     int8_t carry_x, carry_y;        // a roll's steps past last frame's stops, walked next frame
+    int8_t walk;                    // Home's -1 or End's 1 still walking a page of stops, next frame
     uint8_t keys, reveal, cls, fs;
     uint8_t win;                    // the page lies in a window's body (1), on a panel (2)
     uint8_t elsewhere;              // the keys are another surface's: no focus

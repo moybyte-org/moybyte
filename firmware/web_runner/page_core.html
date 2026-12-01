@@ -680,7 +680,8 @@ window.addEventListener("pointerup",askFire,true);window.addEventListener("keydo
 window.addEventListener("touchend",askFire,true);
 cv.addEventListener("pointerdown",function(){altTap=false;});
 var MAC=/Mac|iP(hone|ad|od)/.test(navigator.platform||""),MODK={Control:1,Shift:2,Alt:4,Meta:8,OS:8};
-var KC={Enter:13,Backspace:8,Tab:9,Delete:127,ArrowLeft:272,ArrowRight:273,ArrowUp:274,ArrowDown:275};
+var KC={Enter:13,Backspace:8,Tab:9,Delete:127,ArrowLeft:272,ArrowRight:273,ArrowUp:274,ArrowDown:275,
+PageUp:276,PageDown:277,Home:278,End:279};
 // AltGr (a layout's third level: @ on a German Q) is Ctrl+Alt to a browser,
 // and what it types is the key, not a chord.
 function kmods(e){if(e.getModifierState&&e.getModifierState("AltGraph"))return e.shiftKey?2:0;

@@ -22,6 +22,7 @@ PATHS = ("host", "browser", "ble")
 
 # HID usages for the codes these tests type, and the modifier byte's bits.
 _USAGE = {mi.KEY_LEFT: 0x50, mi.KEY_RIGHT: 0x4F, mi.KEY_DOWN: 0x51, mi.KEY_UP: 0x52,
+          mi.KEY_HOME: 0x4A, mi.KEY_END: 0x4D, mi.KEY_PGUP: 0x4B, mi.KEY_PGDN: 0x4E,
           0x0D: 0x28, 0x1B: 0x29, 0x08: 0x2A, 0x09: 0x2B, 0x7F: 0x4C, ord("."): 0x37,
           ord(" "): 0x2C}
 _USAGE.update({ord("a") + i: 0x04 + i for i in range(26)})

@@ -498,6 +498,28 @@ class CodeEditor:
             self.col = c
         self._scroll()
 
+    def jump(self, code, whole=False, select=None):
+        """A desk keyboard's jump (moy_input's KEY_PGUP to KEY_END): Home
+        and End the caret to its line's start and end, the text's with
+        `whole` (Ctrl held); PgUp and PgDn a view of rows less one up and
+        down; `select` as `move`'s. False for any other code."""
+        if not 0x114 <= code <= 0x117:
+            return False
+        if code <= 0x115:
+            self.move((1 if code == 0x115 else -1) * max(1, self.ROWS - 1), 0, select)
+            return True
+        if select is None:
+            select = self.select_sticky
+        if select:
+            self.begin_select()
+        else:
+            self.sel = None
+        if whole:
+            self.row = 0 if code == 0x116 else len(self.lines) - 1
+        self.col = 0 if code == 0x116 else len(self.lines[self.row])
+        self._scroll()
+        return True
+
     def _write_through(self):
         """The copy into the system lane (#132), or, refused as too long,
         the lane's seq at the refusal."""

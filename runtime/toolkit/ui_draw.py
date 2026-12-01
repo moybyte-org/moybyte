@@ -2206,6 +2206,7 @@ _IN_REP = 10
 _IN_KEYREP = 11
 _P_MIDDLE = 8                           # MOY_UI_P_MIDDLE: the middle button held
 _PB_MIDDLE = 2                          # moy_input's PB_MIDDLE
+_KEY_PGUP, _KEY_END = 0x114, 0x117      # moy_input's KEY_PGUP .. KEY_END: PgUp, PgDn, Home, End
 
 
 # -- text areas (native/moy_ui/moy_ui_text.h, `ui.text_view`) ----------------------------
