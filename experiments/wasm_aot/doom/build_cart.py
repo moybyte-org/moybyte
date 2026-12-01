@@ -405,7 +405,7 @@ def build(zone_mb, heap_kb, stack_kb, out_dir, chips=("esp32s3", "esp32p4")):
         f.write(wasm)
     with open(os.path.join(cart, "doom1.wad"), "wb") as f:
         f.write(wad)
-    manifest = {"format": "moy-1", "title": "Doom", "runtime": "wasm",
+    manifest = {"format": "moy-2", "title": "Doom", "runtime": "wasm",
                 "main": "main.wasm", "memory": memory // PAGE, "fps": "free",
                 "input": ["buttons", "touch", "keyboard"]}
     with open(os.path.join(cart, "manifest.json"), "w") as f:

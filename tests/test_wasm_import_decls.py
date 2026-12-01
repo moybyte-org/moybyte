@@ -9,7 +9,12 @@ Read from the sources: each `MOY("name")` / `MOY_IMPORT(name)` declaration
 of a verb the table has -- every one in the SDK's header, which carts
 build against, and in a cart's own sources each its code calls (a
 declaration nothing calls emits no import) -- is held to the table's arity and
-value types (a WAMR `*`, `~` or `$` is one i32 in the module).
+value types (a WAMR `*`, `~` or `$` is one i32 in the module). A copy of the
+SDK's header a cart carries (`moy_cart.h`, the Jet carts') is held whole, as
+the SDK's is.
+
+The compiled carts moybyte-org/carts publishes are held to this table by
+that repository's own tests/test_imports.py, at the moybyte commit it pins.
 """
 
 import re
@@ -66,7 +71,8 @@ def _wasm(sig):
 
 
 def declared():
-    """[(file, verb, signature)] of every called `moy` verb declaration."""
+    """[(file, verb, signature)] of every called `moy` verb declaration, and
+    every one in the SDK's header and its copies."""
     table = spec_table.wasm_signatures()
     homes = {}
     for f in _sources():
@@ -82,7 +88,7 @@ def declared():
                     continue
                 calls = len(re.findall(r"\b%s\s*\(" % fn, whole))
                 defs = len(re.findall(r"\b%s\s*\([^)]*\)\s*[;{]" % fn, whole))
-                if calls > defs or f.is_relative_to(SDK):
+                if calls > defs or f.is_relative_to(SDK) or f.name == "moy_cart.h":
                     rows.append((f.relative_to(ROOT), verb, _signature(ret, params)))
     return rows
 
