@@ -1,6 +1,7 @@
-"""The suite's perf record: what its perf checks measure, written as one
-record of the `pass` protocol (docs/testing_2026-12.md section 5;
-tools/perf_pass.py has the record and the band).
+"""The suite's perf record: what its perf checks measure, gated against the
+board's history and written as one record of the `pass` protocol
+(docs/testing_2026-12.md section 5; tools/perf_pass.py has the record, the
+band and the gate).
 
 THE PROBE (`probe`) is the drift test's set, taken twice: first thing after
 the session's boot (test_perf.py's start probe, whose numbers are the
@@ -8,6 +9,12 @@ record's) and last (the drift tests, which hold the end to the start). It is
 the idle desk (drawn fps, the collector's stops, loop ms), the heaps after a
 collect, internal SRAM by part (the SRAM line) and one capped cart, Star
 Catcher, the roster's quietest within a run on every board.
+
+THE GATE. Each metric a check takes is set beside the median of the board's
+last runs under the protocol (`perf_pass.verdict`). One past its band is
+taken once more, in the same run, by the phase that took it; the check fails
+only when both readings are past it. A board with fewer than
+perf_pass.WARM earlier runs warms: its numbers are recorded and gate nothing.
 
 THE RECORD. Where the pass names a file (MOYBYTE_PERF_OUT, with
 MOYBYTE_PERF_IMAGE the stamp of the image it flashed), the session's end
@@ -47,7 +54,8 @@ def stage(board):
 
 
 class Taken:
-    """The metrics a run of phases took, each with the phase that took it."""
+    """The metrics a run of phases took, each with the phase that took it,
+    so a reading past its band is taken again by the same phase."""
 
     def __init__(self, st):
         self.st = st
@@ -59,6 +67,12 @@ class Taken:
         for k, v in self.st.metrics.items():
             if before.get(k) is not v:
                 self.by[k] = (label, fn)
+
+    def again(self, name):
+        label, fn = self.by[name]
+        with lock():
+            self.st._phase(label, fn)
+        return self.st.metrics.get(name)
 
 
 @contextlib.contextmanager
@@ -101,15 +115,27 @@ def record(metrics=None):
 
 
 def gate(st, taken):
-    """`st`'s metrics into the run's record; [(name, value, baseline, band
-    %)] of those past their band. The bounds report and gate nothing while
-    each board warms (docs/testing_2026-12.md, P4)."""
+    """`st`'s metrics into the run's record, each past its band taken once
+    more; [(name, value, baseline, band %)] of those past it twice."""
+    records = perf_pass.history(glass.BOARD)
+    accepts = perf_pass.history(glass.BOARD, accepts=True)
+    rec = record(st.metrics)
+    worse = []
+    for name in list(st.metrics):
+        v = perf_pass.verdict(records, rec, name, st.metrics[name], accepts)
+        if v["flag"] == "WORSE" and name in taken.by:
+            m = taken.again(name)
+            RUN.conditions.setdefault("taken_again", []).append(name)
+            if m is not None:
+                v = perf_pass.verdict(records, rec, name, m, accepts)
+        if v["flag"] == "WORSE":
+            worse.append((name, st.metrics[name]["value"], v["baseline"], v["band"]))
     RUN.metrics.update(st.metrics)
     RUN.errors.update(st.errors)
     RUN.phases.update(st.phases)
     RUN.conditions.update({k: v for k, v in st.conditions.items()
                            if k not in RUN.conditions})
-    return []
+    return worse
 
 
 def worse_text(worse):

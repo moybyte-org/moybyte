@@ -141,13 +141,14 @@ headroom the build printed, passed/skipped/failed, the time each step took
 name; every step's log is a file under the directory it prints.
 
 **The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
-skill has what they take): a start probe first, the roster late, the drift checks
+skill has the gate): a start probe first, the roster late, the drift checks
 last, each cart measured under the machine's perf lock (two consoles in one
 two-player cart form a match, and a LINKED cart is not measured). The suite
 writes one record, `<board>.perf.json` in the log directory, which the pass
 appends to `~/.cache/moybyte-perf/<board>.jsonl`; the block under the table
-sets each metric beside the board's last `pass` run at another commit and
-marks `<<< WORSE` a move past its band. A number is published
+sets each metric beside the median of the board's last `pass` runs and marks
+`<<< WORSE` a move past its band. A move past its band fails its check after
+a second reading, once the board has five `pass` runs. A number is published
 by regenerating `docs/perf/ledger.md` with the command the pass prints. A
 pass that builds builds the browser console first, because every image names
 the tree's own (a board built without one fails its suite's add-on check), and

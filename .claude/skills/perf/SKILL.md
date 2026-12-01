@@ -30,6 +30,7 @@ python3 tools/input_bench.py --board p4 --out DIR --only Code      # scrolling a
 python3 tools/input_gate.py gate --board tdeck,p4 --dev WT --cand WT --out DIR   # a surface's move gate: the boards at once, fresh-flash candidate runs against dev's newest stored runs (--fresh-dev benches dev beside it), p90 verdicts; a stale image is built first
 python3 tools/input_gate.py iter --board tdeck --cand WT --rows "Code:fling"      # one run of a few rows against the stored dev baseline
 tools/board.py perf-baseline tdeck --image COMMIT    # the pass's perf phases by hand on a just-booted board (`fresh`), beside its last fresh run
+python3 tools/perf_accept.py tdeck "Brick Siege fps" --why "#66: ..."   # an intended move: the metric's gate baseline restarts after it
 ```
 
 Every `tools/board.py pass` measures inside each board's suite
@@ -45,10 +46,17 @@ check says so (`CartManager.put_back`). The suite writes one record of the
 `pass` protocol, which the pass appends to the machine's history
 (`~/.cache/moybyte-perf/<board>.jsonl`).
 
-Internal SRAM has a band of its own, a few KiB, because its numbers repeat
-to within half a KiB. The block under the pass's table sets each metric
-beside the board's run before at another commit under the same protocol and
-names the internal SRAM parts that moved since. Records of
+**Perf is a gate** (owner, 2026-11-27). Each metric is held to the median of
+the board's last ten `pass` runs at other commits, within a band of the
+largest of its unit's floor, four relative MADs of those runs and three of
+its own samples (`perf_pass.verdict`); internal SRAM has a band of its own, a
+few KiB, because its numbers repeat to within half a KiB. A reading past the
+band is taken once more in the same run, and the check fails only when both
+are past it. A board with fewer than five `pass` runs warms: it records and
+gates nothing. A change meant to move a number is accepted with
+`tools/perf_accept.py BOARD METRIC --why "#N"`, never by widening a band. The
+block under the pass's table sets each metric beside that baseline and names
+the internal SRAM parts that moved since the board's run before. Records of
 the separate stage the pass ran until 2026-12-01 (`after-suite`) and
 `perf-baseline`'s (`fresh`) compare with nothing new. The pass then prints the
 `tools/perf_ledger.py` command that rewrites `docs/perf/ledger.md` from those

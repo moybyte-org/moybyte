@@ -3,11 +3,11 @@
 #   -- the record           metric, record, history_path, append, history, previous
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
-#   sram_moves              the internal SRAM parts that moved between two runs
+#   -- the gate             accept_record, baseline, gate_band, verdict, gate, sram_moves
 #   -- the measurement      measure (desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
 #   Stage                   one board's phases, their metrics and errors
 #   -- the command line     main (`tools/board.py perf-baseline`)
-"""A board's perf measurement: its phases, the record and the band.
+"""A board's perf measurement: its phases, the record, the band and the gate.
 
     tools/board.py perf-baseline tdeck --image COMMIT
                                                measure the board as it is
@@ -18,7 +18,7 @@ The board pass measures inside each board's suite: tests/glass/perf.py runs
 these phases as checks (the start probe first thing after the boot, the
 roster, the drift of the end from the start) and writes their record under
 the `pass` protocol. `perf-baseline` is the same phases by hand, on a board
-as it is; its `fresh` records enter no ledger.
+as it is; its `fresh` records enter no ledger and no gate.
 
 WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
 
@@ -101,6 +101,12 @@ swing of 0.3 ms. Internal SRAM has its own band and floor (SRAM_BAND,
 SRAM_MIN_MOVE): its numbers repeat to within half a KiB, and a part that
 moves says which part took it (`sram_moves`).
 
+THE GATE (`verdict`) holds a `pass` record's metric to the median of the
+board's last runs rather than to one run; the suite's checks fail on it after
+a second reading (tests/glass/perf.py), and an intended move is accepted with
+tools/perf_accept.py. The block a pass prints sets each metric beside that
+baseline.
+
 The committed numbers are `docs/perf/ledger.md`, which tools/perf_ledger.py
 writes from these records when someone chooses; this tool measures and
 remembers them for the next pass, it does not publish them.
@@ -169,6 +175,17 @@ MAD_K = 3.0
 SRAM_BAND = 1.0
 SRAM_MIN_MOVE = 2.0
 
+# THE GATE (`verdict`): the baseline is the median of the board's last
+# BASE_N records under the protocol at other commits, after the newest
+# accept of the metric (tools/perf_accept.py); with fewer than WARM of them
+# the board is warming and nothing gates. The band is the largest of the
+# metric's own band, HIST_K relative MADs of those values and RUN_K of the
+# run's own samples (docs/testing_2026-12.md section 5, "The bound rule").
+BASE_N = 10
+WARM = 5
+HIST_K = 4.0
+RUN_K = 3.0
+
 HIGHER = "higher"
 LOWER = "lower"
 
@@ -176,6 +193,7 @@ FRESH = "fresh"
 AFTER_SUITE = "after-suite"
 PASS = "pass"
 UNKNOWN = "unknown"
+ACCEPT = "accept"
 STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
@@ -262,10 +280,11 @@ def append(rec, path=None):
     return path
 
 
-def history(board, path=None):
+def history(board, path=None, accepts=False):
     """Every record of `board`, oldest first, each with its protocol (a record
     written before records carried one has it inferred); a line that does not
-    parse is skipped."""
+    parse is skipped, and so is an accept (tools/perf_accept.py) unless
+    `accepts` asks for those alone."""
     path = path or history_path(board)
     out = []
     try:
@@ -276,6 +295,11 @@ def history(board, path=None):
                 except ValueError:
                     continue
                 if not isinstance(rec, dict) or rec.get("format") != FORMAT:
+                    continue
+                if (rec.get("kind") == ACCEPT) != accepts:
+                    continue
+                if accepts:
+                    out.append(rec)
                     continue
                 if not isinstance(rec.get("protocol"), dict):
                     rec["protocol"] = infer_protocol(rec, out[-1] if out else None)
@@ -417,6 +441,85 @@ def compare(rec, prev):
 
 
 
+# -- the gate ------------------------------------------------------------------
+
+
+def accept_record(board, name, why, date=None):
+    """An accept: `name`'s baseline restarts from the runs after it, an
+    intended move with its issue (`why`), never a band widened in code.
+    `name` "*" accepts every metric of the board."""
+    return {"format": FORMAT, "kind": ACCEPT, "board": board, "metric": name,
+            "why": why,
+            "date": date or datetime.datetime.now().isoformat(timespec="seconds")}
+
+
+def baseline(records, rec, name, accepts=()):
+    """(median or None, values): `name` over the newest BASE_N records
+    before `rec` under its protocol at other commits, none older than the
+    newest accept of `name` (or of "*"). The median is None while fewer than
+    WARM records hold a value: the board is warming."""
+    since = max((a.get("date") or "" for a in accepts
+                 if a.get("metric") in (name, "*")), default="")
+    vals = []
+    for r in reversed(records):
+        if r is rec or r == rec:
+            continue
+        if since and (r.get("date") or "") <= since:
+            break
+        if r.get("commit") == rec.get("commit") or not same_protocol(r, rec):
+            continue
+        v = ((r.get("metrics") or {}).get(name) or {}).get("value")
+        if isinstance(v, (int, float)):
+            vals.append(v)
+            if len(vals) == BASE_N:
+                break
+    return (statistics.median(vals) if len(vals) >= WARM else None), vals
+
+
+def gate_band(m, values):
+    """The % the gate allows `m` from its baseline (THE GATE)."""
+    b = m.get("band", DEFAULT_BAND.get(m["unit"], 10.0))
+    for k, xs in ((HIST_K, values), (RUN_K, m.get("samples"))):
+        r = rel_mad(xs)
+        if r is not None:
+            b = max(b, k * 100.0 * r)
+    return b
+
+
+def verdict(records, rec, name, m=None, accepts=()):
+    """{"baseline", "n", "band", "change", "flag"} of metric `name` (`m`,
+    else the record's) against the board's history. `flag` is "WORSE" or
+    "better" past the band and the floor, "warming" with too few records,
+    else ""."""
+    m = m or rec["metrics"][name]
+    base, vals = baseline(records, rec, name, accepts)
+    out = {"baseline": base, "n": len(vals), "band": gate_band(m, vals),
+           "change": None, "flag": ""}
+    v = m.get("value")
+    if base is None:
+        out["flag"] = "warming"
+        return out
+    if v is None:
+        return out
+    if base:
+        out["change"] = 100.0 * (v - base) / abs(base)
+    if abs(v - base) > min_move(m) and (out["change"] is None
+                                         or abs(out["change"]) > out["band"]):
+        out["flag"] = "better" if (v > base) == (m.get("better") == HIGHER) else "WORSE"
+    return out
+
+
+def gate(rec, records=None, accepts=None):
+    """{name: verdict} for every metric of `rec`, against the board's
+    history (read from its file when not given)."""
+    if records is None:
+        records = history(rec["board"])
+    if accepts is None:
+        accepts = history(rec["board"], accepts=True)
+    return {name: verdict(records, rec, name, m, accepts)
+            for name, m in rec["metrics"].items()}
+
+
 def sram_moves(rec, prev):
     """The internal SRAM parts that moved between `prev` and `rec`, past the
     SRAM floor: [(part, KiB change)], the largest first."""
@@ -455,25 +558,40 @@ def _num(v, unit):
     return "%.1f" % v
 
 
-def block(rec, prev):
+def block(rec, prev, verdicts=None):
     """The perf block a pass prints under its table for one board: each
-    metric beside `prev` (the board's run before at another commit). Under
-    the rows, the internal SRAM parts that moved since `prev`."""
+    metric beside `prev` (the board's run before at another commit), or,
+    given `verdicts` (`gate`), beside its baseline under the gate, flagged
+    by it. Under the rows, the internal SRAM parts that moved since `prev`."""
     name = protocol_name(rec.get("protocol"))
     head = "%s perf  (%s, image %s, %s, %s)" % (
         rec["board"], rec.get("date", "?"), rec.get("commit", "?"),
         "%ss" % ("%.0f" % rec["secs"] if rec.get("secs") is not None else "?"),
         name)
-    if prev is None and protocol_key(rec.get("protocol")) is None:
+    if verdicts is not None:
+        n = max((v["n"] for v in verdicts.values()), default=0)
+        if any(v["flag"] == "warming" for v in verdicts.values()) and n < WARM:
+            head += ("  -- warming: %d earlier %s run%s at other commits, the "
+                     "gate starts at %d" % (n, name, "" if n == 1 else "s", WARM))
+        else:
+            head += "  vs the median of its last %d %s runs" % (n, name)
+    elif prev is None and protocol_key(rec.get("protocol")) is None:
         head += "  -- its protocol is unknown: compared with nothing"
     elif prev is None:
         head += ("  -- no earlier %s run at another commit: this is the "
                  "baseline, nothing flagged" % name)
     else:
         head += "  vs %s (%s)" % (prev.get("commit", "?"), prev.get("date", "?"))
-    rows = [("metric", "unit", "value", "n", "prev", "change", "band", "")]
+    rows = [("metric", "unit", "value", "n", "base" if verdicts is not None else "prev",
+             "change", "band", "")]
     flagged = 0
-    for mname, m, pv, change, bd, flag in compare(rec, prev):
+    if verdicts is not None:
+        table = [(k, m, verdicts[k]["baseline"], verdicts[k]["change"],
+                  verdicts[k]["band"], verdicts[k]["flag"])
+                 for k, m in rec["metrics"].items()]
+    else:
+        table = compare(rec, prev)
+    for mname, m, pv, change, bd, flag in table:
         if flag == "WORSE":
             flagged += 1
         rows.append((mname, m["unit"], _num(m.get("value"), m["unit"]),

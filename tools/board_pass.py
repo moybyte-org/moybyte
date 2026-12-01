@@ -61,14 +61,16 @@ whose path is printed.
 
 THE PERF RECORD is the suite's own (tests/glass/perf.py, unless `--no-perf`
 says not to): its perf checks measure the start probe, the roster, the
-starts under a grown Lua heap and the drift of the end from the start, and
-write one record of the `pass`
+starts under a grown Lua heap and the drift of the end from the start, gate
+each number against the board's history, and write one record of the `pass`
 protocol where the pass says (MOYBYTE_PERF_OUT, with MOYBYTE_PERF_IMAGE the
 stamp of the image it flashed: `<board>.perf.json` in the log directory).
 The pass appends it to the machine's history
 (`~/.cache/moybyte-perf/<board>.jsonl`) and prints its block under the table:
-each metric beside the board's run before at another commit, a move past its
-band marked, and the internal SRAM parts that moved since that run. The pass
+each metric beside the median of the board's last runs, a move past its band
+marked, and the internal SRAM parts that moved since the board's run before.
+A move past its band fails the suite's check after a second reading
+(tools/perf_pass.py, THE GATE), so the pass's exit code carries it. The pass
 then prints the command that writes the committed ledger
 (`docs/perf/ledger.md`, tools/perf_ledger.py) from these records, and after a
 build the one that writes the image ledger (`docs/perf/image.md`,
@@ -651,14 +653,16 @@ def serve_mirror(log):
 
 
 def perf_blocks(rows):
-    """Each board's perf block: its metrics beside its last run at another
-    commit under the same protocol, and the SRAM parts that moved since."""
+    """Each board's perf block: its metrics beside their baselines under the
+    gate, the SRAM parts that moved since its last run at another commit."""
     out = []
     for r in rows:
         if r.perf is not None:
             rec = r.perf
+            records = perf_pass.history(r.name)
             out.append(perf_pass.block(
-                rec, perf_pass.previous(perf_pass.history(r.name), rec)))
+                rec, perf_pass.previous(records, rec),
+                perf_pass.gate(rec, records)))
         elif r.perf_note:
             out.append(r.perf_note)
     return "\n".join(out)

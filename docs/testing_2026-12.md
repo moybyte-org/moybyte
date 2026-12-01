@@ -285,7 +285,7 @@ Most of those were steps that stayed in later runs, which are real changes
 readings just past the 5% floor, and the second reading absorbs those.
 
 **A change that is meant to move a number** is accepted by
-`+tools/perf_accept.py BOARD METRIC --why "#N"`. It appends an `accept`
+`tools/perf_accept.py BOARD METRIC --why "#N"`. It appends an `accept`
 record, and the baseline restarts from the runs after it. An accepted move
 is a decision with an issue, not a band widened by hand.
 
@@ -608,7 +608,7 @@ Each phase lands alone and keeps coverage.
 
 **P5. Performance gates.**
 - After five `pass` records per board, the bands fail the pass.
-- `+tools/perf_accept.py` lands with this phase.
+- `tools/perf_accept.py` lands with this phase.
 
 **P6. The match.**
 - A two-console pair stage: two consoles in one hosted match, driven by the

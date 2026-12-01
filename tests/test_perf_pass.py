@@ -312,7 +312,67 @@ def test_the_history_keeps_the_metrics_in_the_order_they_were_taken():
     assert list(pp.history("tdeck")[0]["metrics"]) == names
 
 
-# -- internal SRAM ----------------------------------------------------------------
+# -- the gate -------------------------------------------------------------------
+
+
+def _pass(commit, date, fps, samples=None):
+    return pp.record("tdeck", {"Brick Siege fps": pp.metric(
+        fps, "fps", pp.HIGHER, samples or [fps, fps, fps])}, commit,
+        date=date, protocol=pp.protocol(pp.PASS))
+
+
+def _history(values):
+    return [_pass("c%07d" % i, "2026-11-%02dT10:00:00" % (i + 1), v)
+            for i, v in enumerate(values)]
+
+
+def test_a_board_with_fewer_than_five_runs_warms_and_flags_nothing():
+    recs = _history([60.0] * (pp.WARM - 1))
+    now = _pass("ffffffff", "2026-11-30T10:00:00", 30.0)
+    v = pp.verdict(recs, now, "Brick Siege fps")
+    assert v["flag"] == "warming" and v["baseline"] is None and v["n"] == pp.WARM - 1
+
+
+def test_the_baseline_is_the_median_of_the_last_ten_at_other_commits():
+    recs = _history([10.0] * 5 + [60.0] * 10)
+    now = _pass("ffffffff", "2026-11-30T10:00:00", 60.0)
+    same = _pass("ffffffff", "2026-11-29T10:00:00", 1.0)    # this image's rerun
+    base, vals = pp.baseline(recs + [same], now, "Brick Siege fps")
+    assert base == 60.0 and len(vals) == pp.BASE_N and 1.0 not in vals
+
+
+def test_a_move_past_the_band_is_worse_by_its_direction():
+    recs = _history([60.0] * 6)
+    assert pp.verdict(recs, _pass("f", "2026-12-01", 50.0), "Brick Siege fps")["flag"] == "WORSE"
+    assert pp.verdict(recs, _pass("f", "2026-12-01", 70.0), "Brick Siege fps")["flag"] == "better"
+    assert pp.verdict(recs, _pass("f", "2026-12-01", 58.0), "Brick Siege fps")["flag"] == ""
+
+
+def test_the_band_widens_with_the_historys_spread_and_the_runs_own():
+    noisy = _history([50.0, 60.0, 70.0, 55.0, 65.0, 60.0])
+    m = pp.metric(60.0, "fps", pp.HIGHER, [60.0, 60.0, 60.0])
+    assert pp.gate_band(m, [r["metrics"]["Brick Siege fps"]["value"] for r in noisy]) > 25
+    m = pp.metric(60.0, "fps", pp.HIGHER, [40.0, 60.0, 80.0])
+    assert pp.gate_band(m, [60.0] * 6) > 90
+
+
+def test_an_accept_restarts_the_baseline_from_the_runs_after_it():
+    recs = _history([60.0] * 6)
+    acc = [pp.accept_record("tdeck", "Brick Siege fps", "#66: the batched blit",
+                            date="2026-11-06T12:00:00")]
+    v = pp.verdict(recs, _pass("f", "2026-12-01", 45.0), "Brick Siege fps", accepts=acc)
+    assert v["flag"] == "warming" and v["n"] == 0
+    acc = [pp.accept_record("tdeck", "*", "#66", date="2026-11-06T12:00:00")]
+    assert pp.verdict(recs, _pass("f", "2026-12-01", 45.0), "Brick Siege fps",
+                      accepts=acc)["flag"] == "warming"
+
+
+def test_an_accept_is_its_own_line_that_no_reader_takes_for_a_run(tmp_path):
+    path = str(tmp_path / "tdeck.jsonl")
+    pp.append(_pass("aaaaaaaa", "2026-11-01T10:00:00", 60.0), path)
+    pp.append(pp.accept_record("tdeck", "*", "#66"), path)
+    assert [r["commit"] for r in pp.history("tdeck", path)] == ["aaaaaaaa"]
+    assert [r["metric"] for r in pp.history("tdeck", path, accepts=True)] == ["*"]
 
 
 def test_internal_sram_has_its_own_floor_where_psram_keeps_the_units():
@@ -325,9 +385,9 @@ def test_internal_sram_has_its_own_floor_where_psram_keeps_the_units():
     now = pp.record("p4", {"heap sram free": pp.metric(103.0, "KiB", pp.HIGHER, n=1, sram=True),
                            "heap psram free": pp.metric(19980.0, "KiB", pp.HIGHER, n=1)},
                     "ffffffff", date="2026-12-01T10:00:00", protocol=pp.protocol(pp.PASS))
-    got = {r[0]: r[5] for r in pp.compare(now, recs[-1])}
-    assert got["heap sram free"] == "WORSE"
-    assert got["heap psram free"] == ""
+    got = pp.gate(now, recs, [])
+    assert got["heap sram free"]["flag"] == "WORSE"
+    assert got["heap psram free"]["flag"] == ""
 
 
 def test_the_sram_line_reads_as_parts_and_a_missing_part_is_absent():
@@ -351,3 +411,35 @@ def test_the_block_names_the_internal_sram_parts_that_moved():
     text = pp.block(r("bbbbbbbb", 13.0), r("aaaaaaaa", 1.0))
     assert "internal SRAM since aaaaaaaa: usb +12.0 KiB" in text
     assert "vm" not in text.split("internal SRAM since", 1)[1]
+
+
+def test_the_suite_takes_a_reading_past_its_band_again_and_fails_only_on_two(
+        tmp_path, monkeypatch):
+    """tests/glass/perf.py's gate: a first reading past the band is taken
+    again by the phase that took it; a second inside the band passes, a
+    second past it fails."""
+    monkeypatch.setenv("MOYBYTE_PERF_DIR", str(tmp_path))
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf.glass, "BOARD", "tdeck")
+    for i in range(6):
+        pp.append(_pass("c%07d" % i, "2026-11-%02dT10:00:00" % (i + 1), 60.0))
+
+    class St:
+        def __init__(self, readings):
+            self.metrics, self.errors, self.phases, self.conditions = {}, {}, {}, {}
+            self.readings = list(readings)
+
+        def _phase(self, label, fn):
+            fn()
+
+        def cart(self):
+            self.metrics["Brick Siege fps"] = pp.metric(
+                self.readings.pop(0), "fps", pp.HIGHER, [1, 1, 1])
+
+    for readings, worse in (([40.0, 59.0], 0), ([40.0, 41.0], 1)):
+        st = St(readings)
+        taken = perf.Taken(st)
+        taken.phase("Brick Siege", st.cart)
+        assert len(perf.gate(st, taken)) == worse
+        assert st.readings == []

@@ -1,7 +1,7 @@
 """Performance as checks (docs/testing_2026-12.md section 5): the start
 probe, the roster, the drift of the end from the start, and the PERF line
-every board emits in its one format. tests/glass/perf.py has the probe and
-the record.
+every board emits in its one format. tests/glass/perf.py has the probe, the
+gate and the record.
 
 The start probe runs first in the session and the drift checks last
 (conftest's ORDER puts them there); the roster runs in this module's place.
@@ -76,8 +76,8 @@ def test_perf_line_is_the_one_format(board):
 @needs("console")
 def test_perf_start_probe(board):
     """The probe set first thing after the session's boot: the record's idle
-    desk, heaps, internal SRAM by part and Star Catcher. An idle desk draws
-    nothing and collects nothing."""
+    desk, heaps, internal SRAM by part and Star Catcher, each within its
+    history band. An idle desk draws nothing and collects nothing."""
     st = perf.stage(board)
     taken = perf.Taken(st)
     st.begin()
@@ -98,7 +98,7 @@ def test_perf_start_probe(board):
 def test_perf_roster(board):
     """The #66 roster's drawn fps and frame ms (but the probe's cart), the
     window drag where windows are and Jet Teapot uncapped where the compiled
-    tier is."""
+    tier is, each within its history band."""
     import p4_perf
     st = perf.stage(board)
     taken = perf.Taken(st)

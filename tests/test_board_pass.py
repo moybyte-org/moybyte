@@ -672,11 +672,13 @@ def _rec(board, commit, fps, frame, start=perf_pass.PASS, date="2026-11-15T10:00
         protocol=perf_pass.protocol(start))
 
 
-def test_the_perf_block_prints_under_the_table_and_the_exit_stays_the_suites(
+def test_the_perf_block_prints_under_the_table_against_the_gates_baseline(
         bench, capsys):
-    """The suite's record is appended and its block set beside the board's
-    run before at another commit."""
-    perf_pass.append(_rec("tdeck", "aaaaaaaa", 60.0, 8.0))
+    """The suite's record is appended and its block set beside the median of
+    the board's last runs; the exit stays the suite's, whose checks hold the
+    gate."""
+    for i, c in enumerate(("a1", "a2", "a3", "a4", "a5")):
+        perf_pass.append(_rec("tdeck", c * 4, 60.0, 8.0, date="2026-11-1%dT10:00:00" % i))
     steps = FakeSteps()
     steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 45.0, 12.0, date="2026-11-20T10:00:00")
     assert run_pass(bench, steps, "tdeck") == 0
@@ -685,7 +687,7 @@ def test_the_perf_block_prints_under_the_table_and_the_exit_stays_the_suites(
     assert out.index(next(ln for ln in out if ln.startswith("board  "))) < \
         out.index(next(ln for ln in out if ln.startswith("tdeck perf  (")))
     head = next(ln for ln in out if ln.startswith("tdeck perf  ("))
-    assert "vs aaaaaaaa" in head
+    assert "vs the median of its last 5 pass runs" in head
     fps = next(ln for ln in out if ln.lstrip().startswith("Brick Siege fps"))
     assert "-25.0%" in fps and fps.endswith("<<< WORSE")
     frame = next(ln for ln in out if ln.lstrip().startswith("Brick Siege frame"))
@@ -693,15 +695,15 @@ def test_the_perf_block_prints_under_the_table_and_the_exit_stays_the_suites(
     assert out[-1].startswith("board pass: wall ")
 
 
-def test_the_perf_block_never_compares_with_another_protocols_run(bench, capsys):
+def test_a_warming_board_says_so_and_flags_nothing(bench, capsys):
     perf_pass.append(_rec("tdeck", "aaaaaaaa", 60.0, 8.0))
     perf_pass.append(_rec("tdeck", "bbbbbbbb", 90.0, 4.0, start=perf_pass.AFTER_SUITE))
     steps = FakeSteps()
-    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 60.0, 8.0, date="2026-11-20T10:00:00")
+    steps.perf["tdeck"] = _rec("tdeck", "c2d35a0c", 30.0, 16.0, date="2026-11-20T10:00:00")
     run_pass(bench, steps, "tdeck")
     out = capsys.readouterr().out
     head = next(ln for ln in out.splitlines() if ln.startswith("tdeck perf  ("))
-    assert "vs aaaaaaaa" in head
+    assert "warming: 1 earlier pass run at other commits" in head
     assert "WORSE" not in out
 
 
