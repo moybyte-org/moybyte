@@ -250,6 +250,8 @@ def test_the_desk_keeps_icons_windows_and_chips_off_a_side_bar(tmp_path):
     assert label == "Calc"                                # (its icon alone draws; its title is whole)
     wm.focus_key = None
     _tap(ws, r[0] + 2, r[1] + 2)
+    ws.pointer.down = False                               # a chip taps as it comes up
+    ws.router.handle_pointer()
     assert wm.focus_key == key
 
 

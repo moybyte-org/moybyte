@@ -1248,7 +1248,7 @@ def test_minimize_hides_window_and_chip_restores(tmp_path):
     chips = ws.wm.chip_rects()
     assert chips and chips[0][0] == "settings"
     _kind, (cx, cy, cw, ch), _label = chips[0]
-    drv.touch(cx + 2, cy + 2)
+    drv.click(cx + 2, cy + 2)
     drv.frame(1 / 30)
     assert not win.minimized
 
@@ -1290,18 +1290,44 @@ def test_chip_click_is_focus_only_never_a_pop(tmp_path):
     stack_before = ws.wm.stack.kinds()
     # Clicking the editor's chip FOCUSES it -- no pop, the playtest stays up.
     r = chips["menu"]
-    drv.touch(r[0] + 2, r[1] + 2)
+    drv.click(r[0] + 2, r[1] + 2)
     drv.frame(1 / 30)
     assert ws.wm.focus_key == "menu"
     assert ws.wm.stack.kinds() == stack_before
     # Clicking the (now focused) editor chip minimizes it; again restores+focuses.
-    drv.touch(r[0] + 2, r[1] + 2)
+    drv.click(r[0] + 2, r[1] + 2)
     drv.frame(1 / 30)
     assert ws.wm.windows["menu"].minimized
-    drv.touch(r[0] + 2, r[1] + 2)
+    drv.click(r[0] + 2, r[1] + 2)
     drv.frame(1 / 30)
     assert not ws.wm.windows["menu"].minimized and ws.wm.focus_key == "menu"
     assert ws.wm.stack.kinds() == stack_before         # still nothing popped
+
+
+def test_a_long_press_on_a_chip_opens_its_menu_and_taps_nothing(tmp_path):
+    """A finger held on a taskbar chip for the console's long press
+    (`ui_draw.LONG_PRESS_MS`) opens the window's menu, and the chip's tap
+    (here the focused window's minimise) runs neither on the press nor on
+    its release; a tap still taps as it comes up."""
+    from runtime import ui_draw
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    _open_editor(ws)
+    drv.frame(1 / 30)
+    ui_draw.input_kind("touch")
+    drv.frame(1 / 30)
+    assert ws.wm.focus_key == "menu"
+    r = {k: r for k, r, _l in ws.wm.chip_rects()}["menu"]
+    drv.touch(r[0] + 2, r[1] + 2)
+    drv.frame(1 / 30)
+    assert not ws.wm.windows["menu"].minimized, "the press taps nothing"
+    for _ in range(ui_draw.LONG_PRESS_MS * 30 // 1000 + 4):
+        drv.frame(1 / 30)
+    assert ws.sysmenu.open and ws.sysmenu.widget == "card"
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert not ws.wm.windows["menu"].minimized and ws.wm.focus_key == "menu"
+    assert ws.sysmenu.open, "its release leaves the menu up"
 
 
 def test_editor_close_returns_to_the_projects_window(tmp_path):
