@@ -2322,7 +2322,8 @@ class Workstation:
     def keys_touch(self):
         """The on-screen keyboard's face changed and nothing beyond it: the
         WM draws its change alone where it can (`Osk.keys_frame`), else
-        the frame repaints. A pointer press this frame was the keyboard's."""
+        the frame repaints. A pointer press this frame, or the finger held
+        on it, was the keyboard's."""
         self._press_taken = True
 
     def widget_tap(self, widget):

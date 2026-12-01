@@ -591,6 +591,7 @@ class Osk:
                         else:
                             self._let_go()
                     self._keys()
+                self.ws.keys_touch()          # the finger is the keyboard's
                 return True
             k = self.down
             self.down = -1
@@ -659,9 +660,13 @@ class Osk:
             _ui_draw.focus(cv, ws.theme_colors, ring[1], "cell", r=k[3] // 3, ring=True)
 
     def keys_only(self):
-        """Whether its face changed and a frame of that alone shows all it
-        owes (no caret key's owed release, no field's focus to show)."""
-        return self.owed and not self._owe_up and not self._owe_focus
+        """Whether a frame of its face alone shows all this frame changes on
+        its part: its face changed, or a finger holds one of its keys (the
+        frames of a held finger, whose every move asks one), and it owes
+        nothing else (no caret key's owed release, no field's focus to
+        show)."""
+        return ((self.owed or (self.shown and self.down >= 0))
+                and not self._owe_up and not self._owe_focus)
 
     def keys_frame(self):
         """A frame whose one change is its face's (`owed`, the WM's

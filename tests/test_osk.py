@@ -586,6 +586,13 @@ def test_a_key_press_frame_draws_the_keys_alone(tmp_path, monkeypatch):
         assert ws.frame_state.frames_drawn == n + 1 and not page, step
         got = glass()
         assert got[:cut] == before[:cut] and got[cut:] != before[cut:], step
+        if step == "down":
+            # the finger held there, moving: its frames draw no page either
+            drv.touch_drag(x + w // 2 + 1, y + h // 2)
+            page.clear()
+            drv.frame(DT)
+            assert ws.frame_state.frames_drawn == n + 2 and not page
+            assert glass() == got
         # the whole frame after the key's release shows the typed key too
         assert got[cut:] == whole()[cut:], step
     page.clear()
