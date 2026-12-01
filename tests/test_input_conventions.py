@@ -691,3 +691,35 @@ def test_the_wheel_over_a_paint_drawing_zooms_about_the_pointer(tmp_path, mods):
         drv.frame(1 / 30)
     assert app._scale() < q, "the wheel down: further out"
 
+
+# -- a gamepad held at the simulator ----------------------------------------------------
+
+def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e(tmp_path):
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+    import simulate_desktop as sim
+    args = sim.parse_args(["--save-dir", str(tmp_path / "carts")])
+    ws = sim.build_workstation(args)
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(1 / 30)
+    pads = sim.Pads()
+    sim.pad_apply(drv, pads.events(True, {"x", "start"}, set()))
+    assert ws.input_kinds.get("gamepad") == "pad"
+    ws.input.begin_frame()
+    assert ws.input.held("x") and ws.input.held("start")
+    sim.pad_apply(drv, pads.events(True, set(), set()))
+    ws.input.begin_frame()
+    assert not ws.input.held("x")
+    ws.launcher.sel = 0
+    ws.open_in_editor()
+    ws.text.set_menu_view("map")
+    drv.frame(1 / 30)
+    tabs = _tabs(ws)
+    at = tabs.index("map")
+    sim.pad_apply(drv, pads.events(True, set(), {ord("e")}))
+    drv.frame(1 / 30)
+    assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)], "R types E"
+    sim.pad_apply(drv, pads.events(False, set(), set()))
+    assert "gamepad" not in (ws.input_kinds or {})
