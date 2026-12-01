@@ -3847,6 +3847,13 @@ class Workstation:
         _ui_draw.paint_frame(fs.frames_drawn, _alone, self,
                              not _alone and _ring and self.show_fps
                              and self.wm.content_alone(_SIG_FPS))
+        # A hidden cursor's last stamp in this buffer goes back before
+        # anything paints: what the layers paint over its box then stays, as
+        # a pixel the content repainted in the cursor's own colour would not
+        # once the stamp went back over it (`pointers.Under`).
+        _p = self.pointer
+        if _p is None or not _p.visible:
+            self._ptr_under.put_back(self.sys_canvas)
         for layer in _stack:
             if _modal is not None and layer.id in _modal:
                 _ui_draw.marks(True)
@@ -3995,7 +4002,9 @@ class Workstation:
         # the frame disarms a board's deferred stamp for the cursor's layer
         # only then (`frame`, `pointer_owes`).
         # A hidden cursor still puts its last stamp back in each buffer a
-        # frame draws, or it would stay where it hid.
+        # frame draws, or it would stay where it hid: at the frame's start,
+        # before the layers paint (`frame`), so a pixel they painted in the
+        # stamp's colour is never taken for the stamp.
         if self.splash_until is not None:
             return                        # no cursor over the boot logo
         p = self.pointer
