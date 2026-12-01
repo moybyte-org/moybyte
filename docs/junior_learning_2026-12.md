@@ -16,8 +16,7 @@ It stands on Junior's signed-off design (`docs/media/editor_2026-12/README.md`,
 the first-run design of #28 (its first make and Moy's picture hints), and on
 the cart API (`docs/moy_cart_api.md`). §1–§9 are the design, §10 walks it as
 four people and lists what that walk changed (folded into §1–§9), and §11 holds
-the questions for the owner: the answered ones with the owner's decision, the
-open one with the recommendation the design assumes.
+the questions for the owner, each with its decision.
 
 ---
 
@@ -1006,7 +1005,9 @@ question has a recommendation, and the design above assumes it.
   handheld is "supposed to be edited in the browser" (§3.1, §3.12).
 - **Q12. #28's H3 on a handheld.** The handheld's first make is the full
   Editor (#28), which no longer has a jump's number to change.
-  *Recommendation:* H3 there adds the jump's block in the Blocks tab, guided
+  *Decided (the coordinator, 2026-12-01), as recommended:* "a handheld's
+  first make adds the jump block in Blocks; kids on handhelds play and make
+  in the browser". H3 there adds the jump's block in the Blocks tab, guided
   by #28's hand as on the other boards, and the browser console's Junior
   carries the rest of the ladder (§4.6). The other way sends the first make
   on a handheld to the browser, which a child alone with a handheld cannot
