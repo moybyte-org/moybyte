@@ -51,6 +51,46 @@
   }
  },
  "first": 33,
+ "junior": {
+  "files": {
+   "junior-48": {
+    "bytes": 19495,
+    "size": 48
+   }
+  },
+  "names": [
+   "blocks",
+   "paint",
+   "map",
+   "music",
+   "undo",
+   "redo",
+   "pencil",
+   "bucket",
+   "eraser",
+   "mirror",
+   "arrow_left",
+   "arrow_right",
+   "arrow_up",
+   "arrow_down",
+   "run",
+   "walk",
+   "jump",
+   "volume",
+   "gone",
+   "hide",
+   "show",
+   "score",
+   "next",
+   "retry",
+   "play_full",
+   "trash",
+   "plus",
+   "mic",
+   "star",
+   "hand"
+  ]
+ },
  "masks": {
   "coast-16": {
    "bpp": 2,
@@ -410,7 +450,8 @@
   "desktop": [
    "default-16",
    "default-20",
-   "default-24"
+   "default-24",
+   "junior-48"
   ],
   "handheld": [
    "default-16"

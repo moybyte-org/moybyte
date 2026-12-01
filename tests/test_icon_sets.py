@@ -59,6 +59,11 @@ def _glyph(src, byte):
     return w, h, x, y, [lv[r * w:(r + 1) * w] for r in range(h)]
 
 
+def _set_files():
+    """The smooth sets' mask files, a slot a glyph (Junior's pictures are not)."""
+    return [p for p in ICONS.glob("*.fnt") if not p.name.startswith("junior-")]
+
+
 def test_every_set_fills_the_slots_of_the_sources():
     names = [ln.split()[1] for ln in (ICONS / "pixel" / "slots.txt").read_text().splitlines()
              if ln.strip()]
@@ -66,6 +71,19 @@ def test_every_set_fills_the_slots_of_the_sources():
     meta = json.loads((ICONS / "set.json").read_text())
     assert meta["slots"] == names and meta["first"] == iconsets.FIRST
     assert not set(iconsets.ALIASES) & set(names), "an alias may not hide a slot"
+
+
+def test_junior_draws_the_pictures_make_icons_builds():
+    """Editor Junior's pictures: the runtime's list is the tool's, each one
+    has a source and a glyph, and one draws in its ink at its size."""
+    make_icons = importlib.import_module("tools.make_icons")
+    assert iconsets.JUNIOR == make_icons.JUNIOR
+    assert (iconsets.JUNIOR_PX,) == make_icons.JUNIOR_SIZES
+    meta = json.loads((ICONS / "set.json").read_text())
+    assert meta["junior"]["names"] == list(iconsets.JUNIOR)
+    src = (ICONS / ("junior-%d.fnt" % iconsets.JUNIOR_PX)).read_bytes()
+    missing = [n for i, n in enumerate(iconsets.JUNIOR) if not src[16 + iconsets.FIRST + i]]
+    assert not missing, missing
 
 
 @pytest.mark.parametrize("name", ["default", "coast", "luna"])
@@ -116,7 +134,7 @@ def test_a_tier_freezes_the_seed_sets_at_its_sizes():
     meta = json.loads((ICONS / "set.json").read_text())
     assert meta["tiers"]["handheld"] == ["default-16"]
     # the desk's tiles draw the 20-pixel size (docs/history/look_2026-10.md step 25)
-    assert meta["tiers"]["desktop"] == ["default-16", "default-20", "default-24"]
+    assert meta["tiers"]["desktop"] == ["default-16", "default-20", "default-24", "junior-48"]
     lines = "\n".join(make_icons.module_lines("handheld"))
     assert "'default-16.fnt'" in lines and "'system_icons.moygfx'" in lines
     assert "default-20" not in lines and "default-24" not in lines
@@ -128,7 +146,7 @@ def test_redo_is_undos_mirror_in_both_kinds():
     for y in range(16):
         assert [sheet.tget(r, x, y) for x in range(16)] == \
             [sheet.tget(u, 15 - x, y) for x in range(16)]
-    for f in ICONS.glob("*.fnt"):
+    for f in _set_files():
         src = f.read_bytes()
         size = src[6]
         a = _glyph(src, iconsets.FIRST + u)
@@ -311,7 +329,7 @@ def test_the_new_card_is_a_blank_page_with_the_sets_plus(tmp_path, theme, mode):
 # -- the slots past 0x7f: an icon's glyph by its index, never decoded as text ----------
 
 PAST = [n for n in iconsets.SLOTS if iconsets.FIRST + iconsets.SLOT[n] > 0x7f]
-MASKS = sorted(p.name for p in ICONS.glob("*.fnt"))
+MASKS = sorted(p.name for p in _set_files())
 
 
 def test_the_sets_hold_slots_past_0x7f():

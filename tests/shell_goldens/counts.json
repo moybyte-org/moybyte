@@ -406,6 +406,15 @@
     "junior_sounds": [1, 0],
     "junior_words": [1, 0]
   },
+  "p4_1024x600_cs2_fs1_junior_window": {
+    "junior_win_min_map": [0, 0],
+    "junior_win_min_music": [0, 0],
+    "junior_win_min_paint": [0, 0],
+    "junior_win_min_picker": [0, 0],
+    "junior_win_min_rules": [0, 0],
+    "junior_win_narrow": [0, 0],
+    "junior_win_wide": [1, 0]
+  },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [11, 6],
     "app_appearance": [39, 28],

@@ -936,9 +936,11 @@ class MusicEditor(OpHistoryMixin):
             return
         self._push_undo()
         st = self.cur_step()
+        chord = st[4:]              # a chord step's intervals stay (SPEC.md 8.1)
         del st[3:]
-        if f:
+        if f or chord:
             st.append(f)
+        st += chord
         self._commit_op()
 
     def set_rate(self, v):

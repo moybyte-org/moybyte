@@ -3,8 +3,8 @@
  * OPTIONAL. libmoy's core never references this file; a host that wants
  * silence simply does not use it, and SPEC.md 8.3 blesses that. A host that
  * wants sound gets the whole of SPEC.md 8 -- the eight waveforms, the seven
- * effects, the sfx step sequencer and the music row sequencer with its
- * channel-claiming rules -- by doing three things:
+ * effects, chord steps, the sfx step sequencer and the music row sequencer
+ * with its channel-claiming rules -- by doing three things:
  *
  *   1. moy_bank_parse(&bank, sounds_json_text)     once, at cart load
  *      moy_bank_clip(&bank, name, pcm, frames)     per clip file (8.4)
@@ -22,7 +22,7 @@
  * thread brackets the verb calls with its own lock (SDL_LockAudioDevice in
  * the port).
  *
- * Fixed capacities, like the sheet and the map: the bank is a static ~34 KB.
+ * Fixed capacities, like the sheet and the map: the bank is a static ~40 KB.
  * SPEC.md puts no ceiling on sounds.json; these are THIS library's, chosen to
  * hold every PICO-8 cart (64 sfx of 64 steps; PICO-8 tops out at 64 x 32),
  * and moy_bank_parse reports the cart that exceeds them rather than playing
@@ -55,7 +55,15 @@ typedef struct {
     uint8_t wave;               /* 0..7 */
     uint8_t vol;                /* 0..7 */
     uint8_t eff;                /* 0..7 */
+    uint8_t chord;              /* a chord step's upper voices: two intervals
+                                 * in semitones above `pitch`, 0..15 each,
+                                 * packed lo | hi << 4. 0 is one note */
 } moy_note;
+
+/* SPEC.md 8.1's chord step: the root and up to two voices above it. */
+#define MOY_A_VOICES       3
+#define MOY_A_CHORD_LO(c)  ((c) & 0xF)
+#define MOY_A_CHORD_HI(c)  ((c) >> 4)
 
 /* PICO-8's per-sfx FILTER byte, carried verbatim the way `eff` is (SPEC.md
  * 8.1). Five independent settings packed into one byte, and a cart from 0.2.4
@@ -115,6 +123,15 @@ typedef struct {
 #define MOY_A_REVERB1  366
 #define MOY_A_REVERB2  732
 
+/* A chord step's upper voice: its own oscillator beside the channel's
+ * root, with the root's instrument and its own de-click slew. */
+typedef struct {
+    float    phase, phase2;     /* as moy_voice's, below */
+    float    dphase, dphase2;
+    float    amp;
+    uint8_t  cyc;
+} moy_osc;
+
 /* One playing sfx. Internal, but in the header so the whole state is a
  * plain struct a host (or a test) can place and inspect. */
 typedef struct {
@@ -149,6 +166,7 @@ typedef struct {
     int      fxtail;            /* frames of tail still owed */
     moy_biquad damp1, damp2;
     uint32_t cpos;              /* a clip's position, frames in 16.16 */
+    moy_osc  up[MOY_A_VOICES - 1];  /* a chord step's upper voices */
 } moy_voice;
 
 typedef struct {

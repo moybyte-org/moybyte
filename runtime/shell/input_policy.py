@@ -17,8 +17,9 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
 - CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
   then the holder.
 - BACK (`back`: B, Esc, the bar's chevron, a page's own way out) is one
-  cascade: a menu, a fullscreen game's pause, the toolkit's step, the
-  surface's own page step, then leaving the surface.
+  cascade: a menu, a fullscreen game's pause (over the game Editor
+  Junior's Play put full screen, straight back to Junior instead), the
+  toolkit's step, the surface's own page step, then leaving the surface.
 - TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
   a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
   else the Editor's, wherever no text is typed.
@@ -26,6 +27,14 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
   finger held still `LONG_PRESS_MS` (`InputRouter`) asks the surface under
   it for the menu of what is there (`Layer.context`).
 - THE TRACKBALL: whether it steps the holder as W A S D do (`ball_steps`).
+- SOUND (`sound`): the front run is heard while the keys are its. On the
+  desk, a game whose window does not hold them plays on muted -- the
+  playtest beside the Editor while the Editor is worked in, a game window
+  behind another -- and is heard again once focus comes back to it
+  (owner, 2026-12-01: "game needs to be muted while it's not in focus").
+  The kernel plays one session (runtime/run/audio_session.py), so muting
+  is taking the mix from the run's; a surface that plays a sound of its
+  own focuses its own session and hands back with `sound(again=True)`.
 - PASTE from outside the console (`paste`: a browser page's clipboard):
   the console's clipboard holds its text, and the holder types it whole
   where it can (the Terminal), else the host presses the console's Paste.
@@ -41,6 +50,9 @@ would swallow the keystroke of the frame it ran in.
 
 import moy_app as _moy_app
 import ui_draw as _ui_draw
+import audio_session as _audio_session
+
+_FRONT = "desktop"                  # the front run's window key (procs.FRONT)
 
 
 # A finger held still this long where it went down is a long press: the
@@ -67,6 +79,7 @@ class InputPolicy:
 
     def __init__(self, ws):
         self.ws = ws
+        self._sound = None          # (heard, the run's session) as last applied
 
     # -- who holds the keys ------------------------------------------------------
 
@@ -113,6 +126,41 @@ class InputPolicy:
         if on != bool(self.ws.input.text_mode):
             self.apply(on)
         self.ws.osk.sync(on)
+        self.sound()
+
+    # -- whose sound is heard ------------------------------------------------------
+
+    def heard(self):
+        """Whether the front run is heard: on the desk while its window
+        holds the keys; with no window of its own (console mode, a run the
+        desk has no window for yet) always."""
+        wm = self.ws.wm
+        if wm.mode == "console":
+            return True
+        wins = getattr(wm, "windows", None)
+        return wins is None or _FRONT not in wins or wm.focus_key == _FRONT
+
+    def sound(self, again=False):
+        """The front run's session given the mix or taken from it as `heard`
+        says, on a change (a new run's session is one) or `again`; a paused
+        run is left to its pause, which holds the mix itself."""
+        ws = self.ws
+        run = ws.run
+        au = run.audio
+        on = self.heard()
+        if not again and self._sound is not None and self._sound[0] == on \
+                and self._sound[1] is au:
+            return
+        self._sound = (on, au)
+        na = _audio_session.native()
+        if na is None or au is None or not au.h:
+            return
+        pl = run.player
+        if on:
+            if not getattr(pl, "paused_at", 0):
+                au.focus()
+        elif na.focused() == au.h:
+            na.focus(0)
 
     def apply(self, on):
         """Put the keyboard in text mode (`on`) or game mode: the table's flag
@@ -180,6 +228,8 @@ class InputPolicy:
             ws.menu_ui.about.close()
         elif ws.editor_app.junior_keys_back():
             pass                            # Editor Junior: the game gives the keys back
+        elif ws.editor_app.junior_full_back():
+            pass                            # Junior's Play: straight back to Junior
         elif ws.plays_fullscreen() or ws.game_pauses():
             ws.system_key()
         else:

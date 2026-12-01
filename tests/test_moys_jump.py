@@ -109,13 +109,20 @@ def test_the_last_level_is_the_last_scene_not_a_number():
     assert 'load_scene((str("level") + str((level + 1))))' in src
 
 
-def test_the_bank_holds_the_sounds_and_a_two_voice_song():
+def test_the_bank_holds_the_soft_sounds_and_a_chord_step_song():
+    """The song is chord steps and drums, two channels, so the game's
+    sounds have the other two to themselves."""
+    from runtime import junior_music as M
     bank = json.loads((CART / "sounds.json").read_text())
     names = [s.get("name") for s in bank["sfx"]]
-    assert names[:4] == ["coin", "jump", "hit", "goal"]
+    assert names == ["coin", "jump", "hit", "goal", "chords", "drums"]
+    ready = {k: [list(x) for x in st] for k, _p, _m, _sp, st in M.READY}
+    assert all(bank["sfx"][i]["steps"] == ready[names[i]] for i in range(4))
     assert bank["music"][0]["pattern"] == [[4, 5]] and bank["music"][0]["loop"]
     chords = bank["sfx"][4]["steps"]
-    assert len(chords) == 32 and all(s[3] == 6 for s in chords)   # the arpeggio
+    assert len(chords) == 32
+    assert chords[0][0] == 60 and chords[0][4:] == [4, 7]           # C E G at once
+    assert max(s[2] for s in chords) <= 3                           # quiet
 
 
 # -- the cart on the console -------------------------------------------------
