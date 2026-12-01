@@ -39,11 +39,6 @@ SPEC.md, and cuts them from here.
 | GSL3680 | Guition P4 | 10 in the Linux driver (`SILEAD_MAX_FINGERS`; older firmware stops at 5, which is why the driver once read a `silead,max-fingers` property). What the Guition's RAM-loaded firmware (`gsl_fw_jc8012.c`) does is unmeasured | id in X-MSB bits 7..4, which `silead.c` says not every firmware fills | none: each record is y, x and the id nibble, 4 bytes after a 4-byte header | Linux `silead.c` (`SILEAD_POINT_*_OFF`, `SILEAD_EXTRA_DATA_MASK`) |
 | AXS15231B | Guition S3 | the datasheet's §1.2 Touch says "Support two-point detection"; the 8-byte answer to the read command (`native/moy_input/moy_touchdev.c`'s `AXS_READ`) carries one point, and every driver we found parses one | none | none: bytes 6–7 of the answer are read and unused by every driver | AXS15231B Datasheet V0.5 (2023-03-06) §1.2; ESPHome `axs15231` |
 
-What the boards read today (`native/moy_input/moy_touchdev.c`): the first
-contact's x and y, and the count (`st_fingers`, surfaced as the touch
-object's `fingers`) on the GSL3680 and the FT6336U. One contact reaches
-everything above the driver.
-
 Two facts the design leans on:
 
 - **The AXS15231B is a self-capacitance controller** ("Super
@@ -51,141 +46,88 @@ Two facts the design leans on:
   senses a row and a column, so two fingers on a diagonal read as four
   candidate places: its "two-point" is the ghost-prone kind. The other three
   are mutual-capacitance and resolve each contact.
-- **Today a second finger moves the pointer.** The GT911 lists contacts by
-  track id, and our driver reads record 1, whichever contact that is: a
-  finger that lifts while a second stays down hands record 1 to the second,
-  and the pointer jumps there mid-drag with no release. §3's binding rule
-  ends that on every chip.
+- **A GT911 lists contacts by track id**, so a driver that reads record 1
+  alone hands the pointer to a second finger when the first lifts, mid-drag
+  and with no release. The drivers read one record until `bc972cb4a`; §3's
+  binding rule is why that cannot come back on any chip.
 
 ## 2. The data path
 
-**The cap is 5 contacts** (`MOY_TOUCH_CONTACTS`, configuration): the
+**The cap is 5 contacts** (`MOY_TOUCH_CONTACTS`, `MOY_INPUT_CONTACTS`): the
 GT911's ceiling and an iPhone's (`navigator.maxTouchPoints`), and room for
 two players each holding a stick and a button, with one spare.
 
-**The driver** reads the count first, then that many records, so an
-untouched read costs what it does now and a one-finger read grows by the
-size field alone: a GT911 reads 8 bytes a contact instead of 4, an FT6336U
-6 bytes a contact from 0x03, a GSL3680 4 + 4 a contact. On the T-Deck the
-GT911's clock stretch (#74) already keeps the read on the input task, off
-the loop. A GT911's probe also reads 0x804C, so a part configured for fewer
-than 5 contacts says so. The staged sample becomes a set:
-
-```c
-#define MOY_TOUCH_CONTACTS 5
-#define MOY_TOUCH_SIZE_NONE 0xFFFFu    // the chip reports no size (GSL3680, AXS15231B)
-
-typedef struct {
-    int32_t x, y;          // mapped to the glass (moy_touch_map)
-    uint16_t size;         // the chip's own unit, or MOY_TOUCH_SIZE_NONE
-    uint8_t chip_id;       // the chip's track id, 0xFF where it has none
-    uint8_t flags;         // MOY_TC_DOWN, _EDGE, _FRESH, _PRIMARY, _SMALL
-    uint32_t id;           // the console's contact id, never 0
-} moy_touch_contact_t;
-
-typedef struct {
-    uint8_t n;             // contacts down, palms already removed (§4)
-    uint8_t max;           // what this controller tracks, after the cap
-    bool large;            // the chip's own palm flag (GT911 0x814E bit 6)
-    moy_touch_contact_t c[MOY_TOUCH_CONTACTS];   // earliest down first
-} moy_touch_set_t;
-```
-
-**Identity.** A contact keeps its console id from press to release. Where
-the chip gives a track id the driver follows it; where it gives none (the
-AXS15231B, a GSL3680 firmware that leaves the nibble empty) it pairs each
-new point with the nearest point of the last set. A contact the chip drops
-in a fresh report is released at once: a fresh report is the authority.
-
-**The no-news contract** (`native/moy_input/moy_touch.h`) covers the set as
-a whole: a pass with no news holds every contact (fresh cleared), and the
-bound releases them all. Extrapolation, where a board opts in, glides the
-primary alone; the others hold still.
-
-**The primary** is the pointer's contact (§3). It runs through today's
-`moy_touch_held_t` filter unchanged, so a one-finger session produces the
-same `moy_touch_pt_t`, and the same pointer, as it does today.
-
-**The input table** gains a contact set per source beside its pointer
-sample: `+moy_input_contacts(t, h, set)` writes it, and
-`+moy_input_sample_contacts(t, out)` is the frame's merge, the union of the
-sources' sets, earliest down first, capped at `MOY_TOUCH_CONTACTS` (the
-earliest kept). The touch driver, the browser page and the dev channel's
-scripted gestures are such sources, as they are for the pointer today; a
-scripted two-contact gesture gives the on-glass suites a way to drive it.
-Python reads the merge as `InputTable.contacts(buf)` into a buffer it keeps,
-so a frame allocates nothing.
+- **The drivers** (`native/moy_input/moy_touchdev.c`) read the count first,
+  then that many records, so an untouched read costs what it did with one
+  contact; a GT911's probe reads 0x804C, so a part set for fewer than 5
+  contacts says so (the touch object's `max`).
+- **The set** (`native/moy_input/moy_touch.h`, THE CONTACTS and THE
+  PRIMARY) follows each report into contacts whose ids last from press to
+  lift, holds the set whole under the no-news contract, and runs the
+  primary alone through the held point, so a one-finger session produces
+  the pointer it always did.
+- **The input table** (`native/moy_input/moy_input.h`, CONTACTS) carries a
+  contact set per writing source and merges them each frame, earliest press
+  first; Python reads the merge in the pointer's surface with
+  `table.contacts(pointer, buf)`, into rows it keeps, so a frame allocates
+  nothing. The touch driver is one writer; the browser page (Phase E) is
+  another.
+- **Measuring**: the touch object's `contacts` lists every contact with its
+  size, rejected ones too, and `tools/board.py BOARD touches SECONDS`
+  samples it while someone presses the glass.
 
 ## 3. The console's rule: one pointer, the primary finger
 
-The shell keeps ONE pointer, and nothing in it changes. The pointer binds
-to a contact as it presses while the pointer is free, and stays bound until
-that contact lifts. A contact that pressed while the pointer was bound never
-drives it, even after the bound one lifts: the pointer is free again only
-when a NEW contact presses. So a second finger is invisible to every layer,
-window and app, and the first finger's lift is a lift, never a jump to the
-second. This is the browser's own rule (`isPrimary`: the first pointer down
-while none is down).
+The shell keeps ONE pointer, the primary finger (moy_touch.h's THE
+PRIMARY), and nothing in it changes: a second finger is invisible to every
+layer, window and app, and the first finger's lift is a lift, never a jump
+to the second. This is the browser's own rule (`isPrimary`: the first
+pointer down while none is down).
 
 Only two readers see the other contacts:
 
-- **The touch pad** takes contacts by id. A contact that presses on the
-  stick, A, B or pause is the pad's until it lifts, so the stick holds a
-  direction while another finger holds A. Its `take` keys each grab by the
-  contact's id instead of reading the one pointer, and the router still
-  hands it the primary first (`InputRouter._route_taps`), so a pad press is
-  never also a tap on a layer. Its docstring's ONE CONTACT paragraph goes.
+- **The touch pad** (`runtime/shell/touch_pad.py`, TWO FINGERS): the
+  router hands it the primary first, as before, and its `others` takes the
+  rest by contact id, so the stick holds a direction while another finger
+  holds A.
 - **The cart**, through `touch(i)` (§5), sees the contacts that pressed
   inside its game's rect on glass and that no pad control holds.
 
 ## 4. Palm rejection
 
 A passive stylus presses a small contact, a finger a middling one, a palm
-or the side of a hand a large one. The rule runs in the driver's set,
+or the side of a hand a large one. The rules run in the driver's set,
 before the primary is chosen, so a rejected contact exists nowhere above
-it: not in the pointer, not in the pad, not in a cart.
+it: not in the pointer, not in the pad, not in a cart. moy_touch.h's PALM
+REJECTION is the authority on them; in short, while a stylus draws (or
+drew in the last 1.5 s) a palm-sized contact is ignored, a rejected contact
+stays rejected to its lift and takes contacts split off it with it, a
+GT911's palm flag ignores every contact but the stylus, and a palm that had
+the pointer when the stylus came down is cancelled with no tap. With no
+stylus in the session nothing fires, so fingers play as they always did.
 
-**Classes**, in millimetres of contact width (configuration, converted to
-each chip's unit by a per-board factor in board.toml):
+**The classes, and why there.** A passive stylus nib is a 4–6 mm disc or
+dome, an adult's fingertip contact about 8–10 mm and a child's less; a palm
+heel or the side of a writing hand is well past 25 mm, above most flat
+thumbs. So SMALL sits under a fingertip and LARGE over a thumb, and a
+contact is SMALL only once its first three sizes all read small, because a
+finger's contact starts small and grows as it flattens. The bounds are in
+each chip's own unit, a board's `MOY_INPUT_TOUCH_SMALL`, `_LARGE` and
+`_NEAR` (`native/moy_input/moy_input_task.c`); a board that defines none
+rejects nothing.
 
-- **SMALL** under 5 mm: passive stylus nibs are 4–6 mm discs or domes, and
-  a fingertip's contact is about 8–10 mm on an adult, less on a child. A
-  contact is SMALL only once its first three samples (or 50 ms) all read
-  small, because a finger's contact starts small and grows as it flattens.
-- **LARGE** from 25 mm: a palm heel or the side of a writing hand, well
-  above a fingertip and above most flat thumbs. One sample over it makes a
-  contact LARGE, for good.
-- every other contact is a finger.
+**Setting a board's bounds.** `tools/board.py BOARD touches` while a person
+presses a stylus, a fingertip, a flat thumb and a palm, ten presses each;
+each bound goes halfway between its two neighbouring classes. Where a
+stylus and a fingertip overlap, SMALL stays off on that board.
 
-**Rules**, each from the owner's direction:
-
-1. While a SMALL contact is down, a LARGE contact is ignored.
-2. A LARGE contact that arrives alone while drawing is ignored. Drawing is
-   a SMALL contact down, or one lifted within the last 1500 ms (the gap
-   between strokes, where the hand stays on the glass).
-3. An ignored contact stays ignored to its lift, though its size falls as
-   the palm peels away, and a new contact that appears within 20 mm of it
-   inherits that (a chip that splits a palm into two ids).
-4. On a GT911, the chip's large flag counts as a LARGE contact for rules 1
-   and 2: while it is set, every contact but the SMALL ones is ignored.
-5. When a contact is rejected after it was accepted (the palm landed first,
-   then the stylus), it is cancelled: it leaves the set as if lifted, a
-   pointer bound to it lets go with no tap, and the stylus, already down,
-   binds the pointer at once.
-
-With no stylus in the session, rules 1 and 2 never fire, so fingers play as
-they do today and no setting is needed.
-
-**Per chip:**
-
-| chip | what the rule reads | thresholds |
-|---|---|---|
-| GT911 | the point size, and the large flag | size units are undocumented (Linux reports them as touch width): the board's factor is measured on glass, a stylus, a fingertip, a flat thumb and a palm, ten presses each, each class bound set halfway between neighbours. Where a stylus and a fingertip overlap, SMALL is off on that board |
-| FT6336U | area (TOUCH_MISC bits 7..4), else weight | the same measurement; a field that reads constant is absent. On 2" glass with 2 contacts a palm takes the second slot, so rule 1 matters more here than anywhere |
-| GSL3680 | nothing | no size: no palm rejection; a stylus works as a finger. The 10.1" Guition is the likeliest drawing surface, which is §8's first question |
-| AXS15231B | nothing | one contact, no size: the palm, if it lands, IS the contact |
-| browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, its bounds measured on a phone and a tablet as a board's are | where the browser reports the default (1 × 1), the size is absent |
-
+| chip | what the rules read |
+|---|---|
+| GT911 | its point size (undocumented unit; Linux reports it as touch width), and the large flag |
+| FT6336U | area << 8 \| weight; a field that reads constant is absent. With 2 contacts on 2" glass a palm takes the second slot |
+| GSL3680 | nothing: no size, so no palm rejection (decision 5); a stylus works as a finger |
+| AXS15231B | nothing: one contact, no size; a palm, if it lands, IS the contact |
+| browser | `pointerType` "pen" is SMALL by type (an Apple Pencil or an active pen, whose palm the OS already rejects); a "touch" pointer's `width`/`height` in CSS px, its bounds measured on a phone and a tablet as a board's are; the default (1 × 1) is no size |
 
 ## 5. The cart verb and the declaration
 
@@ -443,9 +385,8 @@ the cancel rule above covers the rest.
 **A cart written for one finger, on multi-touch.**
 
 - It reads `touch()` and sees the primary alone: a second finger changes
-  nothing, and the first finger's lift is a clean lift. That is better than
-  today, where a GT911 hands the pointer to the second finger mid-drag
-  (§1).
+  nothing, and the first finger's lift is a clean lift, never the jump to
+  the second finger a GT911 once gave it (§1).
 - A held drag plus a second finger tapping elsewhere: no tap reaches slot
   0; with the pad showing, the second finger can be the pad's.
 - The linger after lift stays, so cursors and drag handles behave as now.
@@ -465,15 +406,8 @@ the cancel rule above covers the rest.
 
 ## 9. Phases
 
-- **B, the kernel**: the contact set, ids, the no-news contract over a
-  set, the binding rule, palm rejection, the GT911's 0x804C, the drivers'
-  wider reads, the touch object's contacts for measuring; the input table's
-  per-source sets and their merge, read in surface coordinates through the
-  pointer. A host harness plays recorded reports through the real
-  drivers on a fake bus, as `tests/test_touch_mapping.py` does for the
-  mapping.
-- **C, the console**: the touch pad takes the contacts the pointer does
-  not hold, by id, so the stick and A hold at once.
+- **B, the kernel**, and **C, the console's touch pad**: §2 to §4, their
+  net `tests/test_multitouch.py` and `tests/test_touch_pad.py`.
 - **D, the verb and the declaration**: moy-spec first (SPEC.md §3.1's
   `needs`, §7.3's `touch(i)` and its buttons rule, §16's import and its
   version, libmoy's host hooks, conformance traces with scripted contacts,

@@ -364,6 +364,38 @@ def cmd_py(b, a):
     return status
 
 
+def cmd_touches(b, a):
+    """Sample the touch controller's contacts for `seconds` while someone
+    presses the glass (a stylus, a fingertip, a flat thumb, a palm), then
+    print each contact's sizes in the chip's unit: the numbers a board's
+    palm bounds (MOY_INPUT_TOUCH_SMALL, _LARGE) are set from
+    (docs/multitouch_2026-12.md section 4)."""
+    import time
+    need_console(b, a.board)
+    print("max contacts %r, sampling %ds: press now" % (b.pyval("touch.max"), a.seconds))
+    seen = {}
+    end = time.time() + a.seconds
+    while time.time() < end:
+        got = b.pyval("touch.contacts")
+        if b.last_error:
+            print("ERR %s" % b.last_error)
+            return 1
+        for x, y, cid, size, flags in got or ():
+            row = seen.setdefault(cid, [x, y, [], flags])
+            row[3] |= flags
+            if size is not None:
+                row[2].append(size)
+    for cid in sorted(seen):
+        x, y, sizes, flags = seen[cid]
+        if sizes:
+            sizes.sort()
+            print("contact %d at (%d,%d): %d samples, size min %d median %d max %d, flags %#x"
+                  % (cid, x, y, len(sizes), sizes[0], sizes[len(sizes) // 2], sizes[-1], flags))
+        else:
+            print("contact %d at (%d,%d): no size from this chip, flags %#x" % (cid, x, y, flags))
+    return 0
+
+
 def cmd_remove(b, a):
     """Each folder off the store as the console removes a cart
     (push_cart.remove_folders); exit 1 when one is still there."""
@@ -1086,7 +1118,8 @@ ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "leave": cmd_leave, "desk": cmd_desk, "perf": cmd_perf,
                   "pmem": cmd_pmem, "mem": cmd_mem, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
-                  "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove}
+                  "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
+                  "touches": cmd_touches}
 
 
 def _common(ap, default):
@@ -1135,6 +1168,8 @@ def parser(dirs):
                    help="run each as statements (the shared ws._g namespace)")
     p.add_argument("--file", help="a snippet to run first, as statements")
     p.add_argument("--timeout", type=float, default=30.0)
+    p = verb("touches", help="sample the touch contacts' sizes while someone presses")
+    p.add_argument("seconds", type=int, nargs="?", default=20)
     p = verb("sh", help="run lines in the C shell's serial session (`sh` word)")
     p.add_argument("lines", nargs="+", metavar="LINE")
     p.add_argument("--timeout", type=float, default=60.0,
