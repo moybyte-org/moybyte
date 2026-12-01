@@ -501,12 +501,13 @@ static int32_t w_players(env_t e)
     return n < 1 ? 1 : n;
 }
 
-static int32_t w_touch(env_t e, uint32_t out)
+static int32_t w_touch(env_t e, int32_t i, uint32_t out)
 {
     moy_wasm *w = bound(e);
     int v[4];
     int32_t r[4];
-    if (!w || !w->con->host.touch || !w->con->host.touch(w->con->host.user, v))
+    if (!w || i < 0 || i >= MOY_TOUCHES || !w->con->host.touch
+        || !w->con->host.touch(w->con->host.user, (int)i, v))
         return 0;
     r[0] = v[0];
     r[1] = v[1];
@@ -1067,7 +1068,7 @@ static const NativeSymbol NATIVES[] = {
     {"btn", FN(w_btn), "(ii)i", NULL},
     {"btnp", FN(w_btnp), "(ii)i", NULL},
     {"players", FN(w_players), "()i", NULL},
-    {"touch", FN(w_touch), "(i)i", NULL},
+    {"touch", FN(w_touch), "(ii)i", NULL},
     {"key", FN(w_key), "(i)i", NULL},
     {"keyp", FN(w_keyp), "(i)i", NULL},
     {"textmode", FN(w_textmode), "(i)", NULL},

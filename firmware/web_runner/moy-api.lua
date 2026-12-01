@@ -276,9 +276,12 @@ function btnp(name, player) end
 ---@return integer
 function players() end
 
----Touch state: x, y, tapped (press edge), held -- or nil without a pointer.
+---Touch slot i (0 to 4, default 0): x, y, tapped (press edge), held -- or nil
+---when nothing holds it. touch(0) is the pointer; 1 to 4 are the other fingers
+---down, each in its slot from press to lift (SPEC.md 7.3).
+---@param i? integer
 ---@return integer? x, integer? y, boolean? tapped, boolean? held
-function touch() end
+function touch(i) end
 
 ---Last typed key's ASCII code (0 = none), or test a specific code:
 ---key(string.byte("a")).
