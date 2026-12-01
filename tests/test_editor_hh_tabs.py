@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from runtime import host_app                # noqa: E402
+from runtime import ui_draw                 # noqa: E402
 from ws_helpers import settle_badges  # noqa: E402
 
 DT = 1 / 30
@@ -243,9 +244,11 @@ def test_a_still_hold_in_the_view_picks_the_cells_tile(hh):
     tm = ws.run.project.tilemap
     tm.mset(4, 4, 7)
     mu.mapedit.n = 2
+    ui_draw.input_kind("touch")          # a finger's long press
+    drv.frame(DT)
     x, y = _view_cell(mu, 4, 4)
     drv.touch(x, y)
-    for _ in range(mu.HOLD_FRAMES + 2):
+    for _ in range(int(ui_draw.LONG_PRESS_MS / (DT * 1000)) + 4):   # the console's long press
         drv.frame(DT)
     drv.touch_up()
     drv.frame(DT)

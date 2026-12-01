@@ -308,12 +308,15 @@ class ViewHost(PageHost):
             self.clamp_cam()
 
     def view_pointer(self, kind, x, y):
-        """A press on the view, its drag and its release, in its coordinates."""
+        """A press on the view, its drag and its release, and a secondary
+        press (`view_menu`), in its coordinates."""
         r = self._view_r
-        if r is None or kind == "menu":
+        if r is None:
             return
         px, py = x + r[0], y + r[1]
-        if kind == "down":
+        if kind == "menu":
+            self.view_menu(px, py)
+        elif kind == "down":
             self._press = (px, py)
             self._panning = False
             self._drag = None
@@ -327,6 +330,11 @@ class ViewHost(PageHost):
             self._panning = False
             self._drag = None
         self.ws.mark_dirty()
+
+    def view_menu(self, px, py):
+        """A secondary press on the view at (px, py) (a long press, a right
+        click): the subclass's, nothing here."""
+        return False
 
     def pan_drag(self, px, py, step):
         """The press dragged to (px, py): past the tap's dead zone it pans
