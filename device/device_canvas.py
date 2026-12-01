@@ -717,6 +717,9 @@ class DeviceCanvas:
         self._pal_epoch = 0
         self._wire_pal_arr = None      # #167 fill_spans palette cache (see _wire_pal)
         self._wire_pal_gen = -1
+        self._inks_arr = None          # blit_indices_scale's table under inks
+        self._inks_mv = None
+        self._inks_gen = -1
         # The row's draw state and colour table, kept in step on EVERY canvas,
         # gated or not: native/moy_ui's primitives draw into the row through
         # them, so a host canvas (no draw gates) carries the same clip,
@@ -1949,27 +1952,61 @@ class DeviceCanvas:
                        self._clip_x0, self._clip_y0, self._clip_x1, self._clip_y1)
 
     def blit_indices_scale(self, sheet, sx, sy, sw, sh, dx, dy, scale=1,
-                           colorkey=-1):
+                           colorkey=-1, inks=None):
         # The sw x sh rect at (sx, sy) of an index bitmap (sheet.pix, sheet.w x
         # sheet.h), each pixel a scale x scale block at (dx, dy): the pixels of
         # sspr(sheet, sx, sy, sw, sh, dx, dy, sw * scale, sh * scale, colorkey)
         # for a source rect inside the bitmap, resolved once per source pixel
         # rather than per destination pixel. Camera, clip, pal and palt apply as
         # they do to sspr; a source rect past the bitmap draws nothing there.
+        # `inks` (bytes, up to INKS long): a source byte 64 + k is colour index
+        # inks[k], any index this canvas draws, the shell's block (64..127)
+        # too -- a picture whose cells name theme roles, resolved here at each
+        # draw (Editor Junior's, runtime/editors/junior_pics.py); a byte past
+        # 64 + len(inks) draws nothing, and palt does not apply.
         if self._batch_arr[0] > 4:
             self.flush_batch()
         scale = int(scale)
         sw = int(sw); sh = int(sh)
         if sw <= 0 or sh <= 0 or scale <= 0:
             return
+        if inks is None:
+            pal = self._wire_pal()
+            palt = self._palt
+        else:
+            pal = self._inks_pal(inks)
+            palt = None
         self._gfx.blit_indices_scale(self._buf, self._stride, self._bh,
                                      sheet.pix, sheet.w, sheet.h,
                                      int(sx), int(sy), sw, sh,
                                      int(dx) - self._cam_x, int(dy) - self._cam_y,
-                                     scale, self._wire_pal(), self._palt,
+                                     scale, pal, palt,
                                      int(colorkey),
                                      self._clip_x0, self._clip_y0,
                                      self._clip_x1, self._clip_y1)
+
+    INKS = 16
+
+    def _inks_pal(self, inks):
+        """blit_indices_scale's table under `inks`: MOY64 through pal() (the
+        rows kept while the pal state holds), then inks[k] at 64 + k, a view
+        as long as `inks` reaches (made once: a draw allocates nothing)."""
+        t = self._inks_arr
+        if t is None:
+            t = self._inks_arr = array("H", bytes(2 * (64 + self.INKS)))
+            mv = memoryview(t)
+            self._inks_mv = [mv[:64 + k] for k in range(self.INKS + 1)]
+        if self._inks_gen != self._palgen:
+            wp = self._wire_pal()
+            for i in range(64):
+                t[i] = wp[i]
+            self._inks_gen = self._palgen
+        n = len(inks)
+        if n > self.INKS:
+            n = self.INKS
+        for k in range(n):
+            t[64 + k] = self._col(inks[k])
+        return self._inks_mv[n]
 
     def tline(self, tilemap, sheet, x0, y0, x1, y1, u, v, du, dv, colorkey=-1):
         # SPEC.md 6.1 tline (#167 shape B): exactly line()'s Bresenham pixels,
