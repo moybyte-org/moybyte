@@ -800,11 +800,6 @@ class MusicEditorUI(_Music):
 
     # -- preview ---------------------------------------------------------------
 
-    def _play_music_preview(self):
-        """Hear the slot's row or the sound alone (`hear`)."""
-        if self.music_preview is None:
-            self.hear()
-
     def _stop_music_preview(self):
         """Stop any music-editor preview + clear the preview flag."""
         ws = self.ws

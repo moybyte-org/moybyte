@@ -1845,13 +1845,6 @@ class EditorDesk(Layer):
         """Whether a pane on show holds `content` as its open tab."""
         return any(self.tab_of(p) == content for _n, p, _r in self._shown_panes())
 
-    def header_rect(self, content):
-        """The header of the pane showing `content`, or None."""
-        for _n, p, r in self._shown_panes():
-            if self.tab_of(p) == content:
-                return (r[0], r[1], r[2], self._head_h(self._unit()))
-        return None
-
     def _owe_restart(self, tab):
         """E-02 (`EditorApp.owe_restart`): a map, scene or code edit made in
         a pane waits for the next Play. Sprite, sound and flag edits reach
