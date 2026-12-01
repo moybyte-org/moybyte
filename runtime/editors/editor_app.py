@@ -381,16 +381,33 @@ class EditorApp:
 
     def grow_junior(self):
         """Grow: the manifest's `editor` field cleared, the cart open in the
-        full Editor on Blocks."""
+        full Editor where Junior was (`Junior.grown_at`): on Blocks at the
+        rule last touched, or from Music on the Music tab with the song."""
         ws = self.ws
         path = self._path()
-        if path is None:
+        desk = ws.editor_desk
+        if path is None or desk is None or not self.junior:
             return
+        tab, at = desk.junior_view().grown_at()
         self.save_current()
         ws.with_sd(lambda: _carts.set_editor(path, None))
         self._grown.add(path)
-        self.leave_junior()
+        if tab == "music":
+            self.leave_junior(tab="music")
+            self.select_song(at)
+        else:
+            self.leave_junior(block=at)
         self._full.discard(path)
+
+    def select_song(self, t):
+        """The Music tab's song view on track `t`."""
+        me = self.ws.music_ui.musicedit
+        if me is None:
+            return
+        me.view = me.SONG_VIEW
+        me.track_idx = t
+        me.slot = 0
+        me._clamp()
 
     def junior_band_shown(self):
         """Whether the full Editor shows Junior's band (`junior_band`), the
@@ -883,16 +900,15 @@ class EditorApp:
                 desk.switch(tab[3:])
                 self.zone_gen += 1
             return True
-        if tab in ("words", "peek"):
+        if tab == "words":
             desk = self._desk()
             if desk is not None and self.junior:
                 j = desk.junior_view()
-                if tab == "words":
-                    j.words = not j.words
-                else:
-                    j.peeking = not j.peeking
-                    j.pick = None
+                j.words = not j.words
                 ws.mark_dirty()
+            return True
+        if tab == "grow":
+            self.grow_junior()
             return True
         self.zone_opened = tab in _OPENS
         if tab == "cards":
@@ -1015,8 +1031,6 @@ class EditorApp:
             hs.junior = self.junior
         if hs.words_on != (junior and desk.junior.words):
             hs.words_on = junior and desk.junior.words
-        if hs.peeking != (junior and desk.junior.peeking):
-            hs.peeking = junior and desk.junior.peeking
         if desk.key in editor_ui.KEYS and hs.space != desk.key:
             hs.space = desk.key
         have = [k for k, _l, _i in self.workspaces()]

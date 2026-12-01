@@ -206,7 +206,7 @@ notes are below, and every note is edited where it plays.
 The approved layout (2026-11-30) is drawn in the theme:
 - The full-screen Editor's strip keeps the cart's title and the window's
   buttons, without the workspace row. Between them sit the grown-ups' two
-  controls: **Aa** (words) and **Peek code**.
+  controls: **Aa** (words) and **Grow** (the full Editor).
 - A 112 px rail holds four 88 px picture tabs (the open one on the
   selection plate), then Undo and Redo at its foot.
 - The 548 px work area is between the rail and the game.
@@ -348,10 +348,13 @@ goes back.
 - **Words.** With **Aa** on, every tile has its word under it
   (`junior_rules-words`). With it off, tapping and holding a tile shows its
   word (`junior_paint`: "mirror: on").
-- **A grown-up's way to the code.**
-  - **Peek code** (`junior_peek`) shows the cart's code read only, with the
-    `if` the picked strip compiled to lit.
-  - Its **grow tile** opens the cart in the full Editor.
+- **A grown-up's way to the code.** Junior shows no code (owner,
+  2026-12-01; docs/junior_learning_2026-12.md §7).
+  - **Grow** on the bar opens the cart in the full Editor, on Blocks with
+    the rule last touched selected (the block of its tile last picked, as
+    `jump(3)` inside `if btnp("up"):`), or from Music on the Music tab with
+    the song selected. (`junior_peek`, drawn before, shows the Peek code
+    view Grow replaced.)
   - In the full Editor, a band offers **Back to Junior** while Junior can
     still read every line. Once it cannot, the band says why and offers the
     line (`junior_grown`).
@@ -473,7 +476,8 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   (`"picks"` on a `proc_def`), which the Blocks tab's picker takes too.
 - **Play** moves the frame's game into a window of its own, full screen,
   as the pause card's Play in a window does.
-- **Grow** clears the manifest's field. The full Editor's band offers Back
+- **Grow** clears the manifest's field and lands where Junior was
+  (`Junior.grown_at`). The full Editor's band offers Back
   to Junior for a cart left this session; a grey tile's way out (or the
   Music page's, for a song of another form) leaves the field as it is.
 
@@ -536,7 +540,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 | `moy-dark_junior_rules-number` | the number picker under the jump strip |
 | `moy-dark_junior_rules-keys` | after a key press: the focus ring on the jump tile and the hint strip |
 | `moy-dark_junior_rules-words` | Aa on: the level's rules page with "level starts → music on" |
-| `moy-dark_junior_peek`, `moy-dark_junior_grown` | Peek code with the coin rule's `if` lit and the grow tile; the full Editor saying why Back to Junior is off |
+| `moy-dark_junior_peek`, `moy-dark_junior_grown` | Peek code as it was before Grow replaced it (the coin rule's `if` lit, the grow tile); the full Editor saying why Back to Junior is off |
 | `moy-dark_junior_paint` | Paint with the mirror on, held to show its word |
 | `moy-dark_junior_map`, `moy-dark_junior_map-undo` | Map on level 2, the frame playing it; Undo landing on Map, the coin flashed and the level restarted |
 | `*_junior_music` | Music as chords: Am sounding, Hear on with its playhead, the drum row, three instruments |

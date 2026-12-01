@@ -43,7 +43,7 @@ s = ui.state(
     has_music=True,
     can_undo=False, can_redo=False, playing=False,
     desk=False, space=ui.enum(*KEYS, init="settings"),
-    junior=False, words_on=False, peeking=False,
+    junior=False, words_on=False,
     has_space_settings=True, has_space_code=True, has_space_art=True, has_space_world=True,
     has_space_sound=True, restart_owed=False,
     # the desk's workspaces (`SPACES`): what the area and the cart make them
@@ -112,14 +112,13 @@ def words():
     _host[0].open_zone_tab("words")
 
 
-def peek():
-    _host[0].open_zone_tab("peek")
+def grow():
+    _host[0].open_zone_tab("grow")
 
 
 ui.action("words", "Aa", words)
 ui.action("words_off", "Aa", words)
-ui.action("peek", "Peek code", peek)
-ui.action("peek_off", "Peek code", peek)
+ui.action("grow", "Grow", grow)
 
 
 def head():
@@ -150,12 +149,11 @@ def head():
         with ui.tools("desk_theme", lend="bar", shown="desk && theme"):
             ui.button("undo", icon="undo", alone=True)
             ui.button("redo", icon="redo", alone=True)
-        # Editor Junior's: the grown-ups' two, Words and Peek code
+        # Editor Junior's: the grown-ups' two, Words and Grow (the full Editor)
         with ui.tools("desk_junior", lend="bar", shown="desk && junior && !theme"):
             ui.button("words", icon="edit", shown="!words_on")
             ui.button("words_off", icon="edit", kind="tonal", shown="words_on")
-            ui.button("peek", icon="code", shown="!peeking")
-            ui.button("peek_off", icon="code", kind="tonal", shown="peeking")
+            ui.button("grow", icon="code")
 
 
 # -- the desk's workspaces --------------------------------------------------

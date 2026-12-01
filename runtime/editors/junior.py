@@ -18,8 +18,8 @@ JUNIOR), drawn and driven here instead of through panes:
   (runtime/editors/junior_rules.py), whose tiles open pickers that offer
   only what is legal there (a sound tile the Sounds picker); Paint, a
   thing's sprite (runtime/editors/junior_paint.py); Map, the levels and
-  their stamps (runtime/editors/junior_map.py); Music, the song as chords
-  (runtime/editors/junior_music.py); or Peek code, the code read only;
+  their stamps (runtime/editors/junior_map.py); or Music, the song as
+  chords (runtime/editors/junior_music.py);
 - the live game at 320x240 in the desk's Run slot (`EditorDesk._game`,
   docked by `_dock`), the keys' pill under it and Play; where the content
   rect has no room for the game beside the narrowest work area (a desk
@@ -46,7 +46,6 @@ from its start, and the engine knows nothing of levels: they are the
 program's variable, its scenes and the cart API's `cfg`."""
 
 import ui_draw as _ui
-import ui_font as _ui_font
 import iconsets as _icons
 import block_pictures as _pictures
 import junior_rules as R
@@ -145,8 +144,7 @@ class Junior:
         self.tab = "rules"
         self.page = None            # whose rules: a thing's tag, or R.LEVEL
         self.words = False          # Aa: every tile's word under it
-        self.peeking = False        # Peek code in the work area
-        self.picked = 0             # the strip Peek code shows lit
+        self.touched = None         # (page, strip, tile or -1) last touched: Grow's landing
         self.pick = None            # an open picker: dict(kind, strip, tile, ...)
         self.keys = False           # a key or pad press came last: rings and hints
         self.focus = (0, 0)         # (row, stop) of the focus stops
@@ -325,6 +323,23 @@ class Junior:
         self.changed()
         return got
 
+    def grown_at(self):
+        """Where Grow lands in the full Editor (docs/junior_learning_2026-12.md
+        §7): ("music", track) from the Music page, else ("blocks", block),
+        the block of the rule last touched (its tile's, where a tile was) or
+        None where no rule was touched or it is gone."""
+        if self.tab == "music":
+            return ("music", self.musicview().track())
+        t = self.touched
+        block = None
+        if t is not None:
+            ss = R.strips(self.program(), t[0])
+            if t[1] < len(ss):
+                s = ss[t[1]]
+                acts = s.acts or ()
+                block = acts[t[2]] if 0 <= t[2] < len(acts) else s.stmt
+        return ("blocks", block)
+
     def changed(self):
         """The program moved (an edit, Undo, Redo): saved, and the frame
         runs the cart as edited from the level's start."""
@@ -357,7 +372,6 @@ class Junior:
                 return self.undo(redo)
             dst.append(entry)
             self.pick = None
-            self.peeking = False
             self.tab = v.TAB
             v.landed(entry, got)
             self.changed()
@@ -375,7 +389,6 @@ class Junior:
         if not (h.redo() if redo else h.undo()):
             return False
         self.pick = None
-        self.peeking = False
         self.tab = "rules"
         after = self._snap()
         old = dict(before)
@@ -414,7 +427,6 @@ class Junior:
             if self._music is not None and t[1] != "music" and self._music.heard:
                 self._music.quiet()         # Hear's song ends with its page
             self.tab = t[1]
-            self.peeking = False
             return
         if kind == "tab_full":
             app.leave_junior(tab=t[1])
@@ -433,12 +445,6 @@ class Junior:
             return
         if kind == "play":
             app.junior_play()
-            return
-        if kind == "close_peek":
-            self.peeking = False
-            return
-        if kind == "grow":
-            app.grow_junior()
             return
         if kind == "level":
             n = t[1]
@@ -477,6 +483,8 @@ class Junior:
             return
         # a strip's tile, its +, or "+ rule": its picker, a number tile's numbers
         i, j = t[1], t[2]
+        if i >= 0:
+            self.touched = (self._page(), i, j)
         if kind == "tile" and j >= 0:
             s = self.strips()[i]
             b = s.acts[j]
@@ -489,7 +497,6 @@ class Junior:
                              "cur": R.number_of(b)}
                 return
         self.pick = {"kind": kind, "strip": i, "tile": j}
-        self.picked = i if i >= 0 else self.picked
 
     def _picked(self, key):
         """A tile picked in the open picker."""
@@ -503,11 +510,14 @@ class Junior:
             i = self.edit(R.add_rule, pg, key)
             self._show(i)
         elif kind == "tile" and j < 0:
-            self.edit(R.set_trigger, pg, i, key)
+            i = self.edit(R.set_trigger, pg, i, key)
         elif kind == "tile":
             self.edit(R.set_action, pg, i, j, key)
         elif kind == "add":
             self.edit(R.add_action, pg, i, key)
+            j = len(self.strips()[i].acts) - 1
+        if i is not None:
+            self.touched = (pg, i, j if kind != "rule" else -1)
 
     def sound_picked(self, n):
         """The Sounds picker's sound `n` (an index of the cart's bank) taken
@@ -656,14 +666,12 @@ class Junior:
         if back:
             if self.pick is not None:
                 self.pick = None
-            elif self.peeking:
-                self.peeking = False
             return True
         if not rows:
             return True
         r, c = self.focus
         r = min(r, len(rows) - 1)
-        if moved is not None and self.tab == "map" and self.pick is None and not self.peeking \
+        if moved is not None and self.tab == "map" and self.pick is None \
                 and rows[r][min(c, len(rows[r]) - 1)][1] == ("grid",) \
                 and self.mapview().nudge(moved):
             return True
@@ -746,9 +754,7 @@ class Junior:
             self._game(cv, th, cx, y0 + 18 * u, u)
         else:
             self._play_tile(cv, th, cx, y0 + 18 * u, u)
-        if self.peeking:
-            self._peek(cv, th, wx, wy, ww, wh, u)
-        elif self.tab == "map":
+        if self.tab == "map":
             self.mapview().draw(cv, th, wx, wy, ww, wh, u)
         elif self.tab == "paint":
             self.paintview().draw(cv, th, wx, wy, ww, wh, u)
@@ -1287,80 +1293,6 @@ class Junior:
                 row = []
         self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (C + G), C, C), u, row)
         rows.append(row)
-
-    # -- Peek code -------------------------------------------------------------------
-
-    def _peek(self, cv, th, x, y, w, h, u):
-        """The cart's code read only, the picked strip over it and the `if`
-        it compiled to lit; then the grow tile."""
-        prog = self.program()
-        pg = self._page()
-        ss = R.strips(prog, pg)
-        i = min(self.picked, len(ss) - 1)
-        r = (x, y, w, 44 * u)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["border"], u)
-        self.small(cv, "lock", (x + 12 * u, y + 10 * u, 24 * u, 24 * u), th["ink_dim"])
-        _ui.label(cv, (x + 44 * u, y, w - 100 * u, 44 * u), "The cart's code, read only", th["ink"])
-        cr = (x + w - 44 * u, y + 8 * u, 30 * u, 28 * u)
-        self.small(cv, "close", cr, th["ink"])
-        head = [(cr, ("close_peek",))]
-        self._target(cr, ("close_peek",))
-        self._rows.append(head)
-        cy = y + 54 * u
-        if i >= 0:
-            s = ss[i]
-            cv.rrect(x, cy, w, STRIP_H * u, 14 * u, th["surface"], th["value"], 2 * u)
-            T = TILE * u
-            tx = x + 12 * u
-            ty = cy + 9 * u
-            if s.kind == R.GREY:
-                self._grey(cv, th, s.stmt, (tx, ty, T, T), u)
-            else:
-                self._when(cv, th, s.when, (tx, ty, T, T), u, words=False)
-                self.small(cv, "arrow_right", (tx + T + 6 * u, ty, 26 * u, T), th["ink_dim"])
-                tx += T + 38 * u
-                for b in s.acts:
-                    a = R.action_of(prog, b)
-                    if tx > x + w - T:
-                        break
-                    if a is None:
-                        self._grey(cv, th, b, (tx, ty, T, T), u)
-                    else:
-                        self._act(cv, th, a, b, (tx, ty, T, T), u, words=False)
-                    tx += T + 8 * u
-            cy += (STRIP_H + 4) * u
-            lines, lo, hi = R.peek(prog, pg, i)
-        else:
-            lines, lo, hi = R.peek(prog, pg, 0) if ss else ([], 0, 0)
-        ch = h - (cy - y) - 80 * u
-        lh = 22 * u
-        n = max(1, (ch - 20 * u) // lh)
-        first = max(0, min(lo - 2, len(lines) - n))
-        cv.rrect(x, cy, w, ch, 10 * u, th["surface"], th["border"], u)
-        was = _ui_font.print_face("mono")
-        try:
-            for k in range(first, min(len(lines), first + n)):
-                ly = cy + 10 * u + (k - first) * lh
-                lit = lo <= k < hi
-                if lit:
-                    cv.rect(x + 2 * u, ly, w - 4 * u, lh, th["selection"])
-                ink = th["selection_ink"] if lit else th["ink"]
-                _ui.label(cv, (x + 8 * u, ly, 36 * u, lh), str(k + 1),
-                          ink if lit else th["ink_dim"], 2)
-                _ui.label(cv, (x + 52 * u, ly, w - 60 * u, lh), lines[k], ink)
-        finally:
-            _ui_font.print_font(was)
-        gy = cy + ch + 8 * u
-        g = (x, gy, 64 * u, 64 * u)
-        f, e = self.tint(R.WORLD)
-        cv.rrect(g[0], g[1], g[2], g[3], 12 * u, f, e, 2 * u)
-        self._sprout(cv, g, 6 * u)
-        _ui.label(cv, (x + 76 * u, gy + 4 * u, w - 80 * u, 22 * u),
-                  "Grow: open this cart in the full Editor", th["ink"])
-        _ui.label(cv, (x + 76 * u, gy + 28 * u, w - 80 * u, 20 * u),
-                  "Back to Junior stays while Junior can read every rule", th["ink_dim"])
-        self._target(g, ("grow",))
-        self._rows.append([(g, ("grow",))])
 
     def _sprout(self, cv, r, s):
         x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2

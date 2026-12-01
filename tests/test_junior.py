@@ -417,7 +417,7 @@ def test_keys_show_the_ring_and_walk_the_readmes_focus_order(junior):
     assert not j.keys
 
 
-def test_words_peek_and_grow_and_back_to_junior(junior):
+def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     from runtime import moy_carts
     ws, drv = junior
     app, j = ws.editor_app, _j(ws)
@@ -427,20 +427,20 @@ def test_words_peek_and_grow_and_back_to_junior(junior):
     _shot(ws, "rules-words")
     app.open_zone_tab("words")
     _tap(ws, drv, lambda t: t == ("page", "moy"))
-    j.picked = 1
-    app.open_zone_tab("peek")
-    _frames(ws, drv)
-    assert j.peeking
-    _shot(ws, "peek")
-    _tap(ws, drv, lambda t: t == ("grow",))
+    _tap(ws, drv, lambda t: t == ("tile", 1, 0))        # the jump's number
+    _tap(ws, drv, lambda t: t == ("off",))
+    app.open_zone_tab("grow")
     path = ws.cart["path"]
     assert not app.junior and ws.editor_desk.key == "code" and app.tab == "blocks"
+    # the full Editor lands on the jump tile's block, inside its rule
+    be = ws.block_ui.blocks_ed
+    assert be.selected_block() is R.strips(be.program, "moy")[1].acts[0]
+    assert be.selected_block() == {"t": "call", "p": {"name": "jump", "args": [3]}}
     assert moy_carts.editor_of(path) is None
     assert app.junior_band() == (True, None)
     _frames(ws, drv)
     _shot(ws, "grown-readable")
     # a block Junior has no tile for turns the way back off, and says which
-    be = ws.block_ui.blocks_ed
     loop = {"t": "repeat", "p": {"times": 3}, "c": []}
     be._record()
     R.strips(be.program, "coin")[0].where.append(loop)
@@ -452,6 +452,18 @@ def test_words_peek_and_grow_and_back_to_junior(junior):
     ws.history.undo()
     assert app.back_to_junior()
     assert app.junior and moy_carts.editor_of(path) == "junior"
+
+
+def test_grow_from_music_opens_the_full_music_tab_on_the_song(junior):
+    ws, drv = junior
+    app, j = ws.editor_app, _j(ws)
+    _tap(ws, drv, lambda t: t == ("tab", "music"))
+    track = j.musicview().track()
+    app.open_zone_tab("grow")
+    assert not app.junior and app.tab == "music"
+    me = ws.music_ui.musicedit
+    assert me.view == me.SONG_VIEW and me.track_idx == track
+    assert app.back_to_junior() and app.junior
 
 
 def test_a_grey_tile_opens_the_full_editor_there_and_the_band_leads_back(junior):

@@ -27,7 +27,6 @@ ceiling) is the thing's BODY, kept in place and not shown. Procs and the
   number_range(prog, block) -> (lo, hi)       a number tile's picker range
   unreadable(prog) -> block | None            the first thing Junior cannot show
   page_of(prog, block) -> key | None          the page a strip's block is on
-  peek(prog, key, i) -> (lines, lo, hi)       the code, strip i's lines [lo, hi)
 """
 
 import blocks as B
@@ -476,36 +475,3 @@ def page_of(prog, block):
             if s.stmt is block or any(a is block for a in s.acts or ()):
                 return key
     return None
-
-
-def _clone(t):
-    if isinstance(t, dict):
-        return dict((k, _clone(v)) for k, v in t.items())
-    if isinstance(t, list):
-        return [_clone(v) for v in t]
-    return t
-
-
-def peek(prog, key, i):
-    """The cart's code as lines and strip `i` of page `key` in it, as the
-    range [lo, hi) of lines it compiles to: the code compiled again with the
-    strip's statement written twice (a "level starts" strip's actions) is
-    longer by exactly its lines, and they end where the two first differ.
-    ([], 0, 0) where the program does not compile."""
-    try:
-        lines = B.compile_blocks(prog).rstrip("\n").split("\n")
-        more = _clone(prog)
-        s = strips(more, key)[i]
-        if s.kind == START:
-            s.acts.extend(_clone(s.acts))
-        else:
-            at = [j for j, b in enumerate(s.where) if b is s.stmt][0]
-            s.where.insert(at, _clone(s.stmt))
-        other = B.compile_blocks(more).rstrip("\n").split("\n")
-    except (B.BlockError, IndexError):
-        return ([], 0, 0)
-    n = len(other) - len(lines)
-    end = 0
-    while end < len(lines) and lines[end] == other[end]:
-        end += 1
-    return (lines, max(0, end - n), end)
