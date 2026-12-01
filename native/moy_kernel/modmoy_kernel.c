@@ -351,7 +351,12 @@ static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_watch_obj, mod_sram_watch);
 
 // Weak: a board without the panel flush (a P4's compositor, a headless
 // board) does not link it.
-extern size_t moy_flush_sram(void) __attribute__((weak));
+#if __has_include("moy_flush.h")
+#include "moy_flush.h"
+#else
+size_t moy_flush_sram(void);
+#endif
+#pragma weak moy_flush_sram
 
 static mp_obj_t mod_bands(void) {
     if (moy_flush_sram == NULL) {
