@@ -51,7 +51,7 @@ import host_native
 import native_build
 from moy_input_face import *  # noqa: F401,F403
 from moy_input_face import (
-    SOURCES, UNION, CONTACTS, CURSOR_IDLE_MS, P_NONE, P_LIVE, P_HELD, P_CLICK, MODS_AT, EV_FIELDS,
+    SOURCES, UNION, CONTACTS, SLOT_WORDS, CURSOR_IDLE_MS, P_NONE, P_LIVE, P_HELD, P_CLICK, MODS_AT, EV_FIELDS,
     EV_T, EV_SRC, EV_KIND, EV_PROV, EV_A, EV_ID, EV_B, EV_ALL, PROV_ISR, EV_DEPTH)
 from ticks import _ticks_ms, _ticks_us
 from moy_input_face import (
@@ -846,6 +846,34 @@ def pointer_state(inp, out):
               | (P_CLICK if getattr(p, "click", False) else 0))
     out[3] = 0
     return out
+
+
+_SLOT_C = []
+
+
+def slots_frame(state, rows, n, w, h):
+    """The frame's contacts into a cart's slots (moy_input.h, CART SLOTS):
+    `state` the reader's SLOT_WORDS int32 (an array('i')), rows[i] [x, y,
+    id, flags] in the cart's canvas, C_OUT marked by the reader."""
+    if not _SLOT_C:
+        _SLOT_C.append((_Contact * CONTACTS)())
+    c = _SLOT_C[0]
+    if n < 0 or n > CONTACTS or n > len(rows):
+        raise ValueError("slots_frame: n")
+    for i in range(n):
+        r = rows[i]
+        k = c[i]
+        k.x = r[0]
+        k.y = r[1]
+        k.id = r[2]
+        k.flags = r[3]
+    _lib().moy_input_slots_frame((ctypes.c_int32 * SLOT_WORDS).from_buffer(state), c,
+                                 n, int(w), int(h))
+
+
+def slots_tick(state):
+    """A tick read the slots (moy_input.h, CART SLOTS)."""
+    _lib().moy_input_slots_tick((ctypes.c_int32 * SLOT_WORDS).from_buffer(state))
 
 
 # -- the board's drivers ---------------------------------------------------------

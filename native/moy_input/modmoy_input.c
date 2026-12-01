@@ -1347,6 +1347,55 @@ static mp_obj_t input_pointer_state(mp_obj_t inp, mp_obj_t out) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(input_pointer_state_obj, input_pointer_state);
 
+// slots_frame(state, rows, n, w, h): the frame's contacts into a cart's
+// slots (moy_input.h, CART SLOTS). `state` is the reader's SLOT_WORDS int32
+// (an array('i')); rows[i] is [x, y, id, flags] in the cart's canvas, as
+// table.contacts writes them, the reader's C_OUT marked. Nothing is allocated.
+static mp_obj_t input_slots_frame(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t st;
+    mp_get_buffer_raise(a[0], &st, MP_BUFFER_RW);
+    if (st.len < MOY_INPUT_SLOT_WORDS * sizeof(int32_t)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("slots_frame: state of SLOT_WORDS"));
+    }
+    size_t cap;
+    mp_obj_t *rows;
+    mp_obj_get_array(a[1], &cap, &rows);
+    mp_int_t n = mp_obj_get_int(a[2]);
+    if (n < 0 || (size_t)n > cap || n > (mp_int_t)MOY_INPUT_CONTACTS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("slots_frame: n"));
+    }
+    moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    for (mp_int_t i = 0; i < n; i++) {
+        size_t k;
+        mp_obj_t *row;
+        mp_obj_get_array(rows[i], &k, &row);
+        if (k < 4) {
+            mp_raise_ValueError(MP_ERROR_TEXT("slots_frame: a row of four"));
+        }
+        c[i].x = (int32_t)mp_obj_get_int(row[0]);
+        c[i].y = (int32_t)mp_obj_get_int(row[1]);
+        c[i].id = (uint32_t)mp_obj_get_int_truncated(row[2]);
+        c[i].flags = (uint8_t)mp_obj_get_int(row[3]);
+    }
+    moy_input_slots_frame((int32_t *)st.buf, c, (uint8_t)n, (int32_t)mp_obj_get_int(a[3]),
+                          (int32_t)mp_obj_get_int(a[4]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(input_slots_frame_obj, 5, 5, input_slots_frame);
+
+// slots_tick(state): a tick read the slots (moy_input.h, CART SLOTS).
+static mp_obj_t input_slots_tick(mp_obj_t state) {
+    mp_buffer_info_t st;
+    mp_get_buffer_raise(state, &st, MP_BUFFER_RW);
+    if (st.len < MOY_INPUT_SLOT_WORDS * sizeof(int32_t)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("slots_tick: state of SLOT_WORDS"));
+    }
+    moy_input_slots_tick((int32_t *)st.buf);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(input_slots_tick_obj, input_slots_tick);
+
 // -- the board's drivers (moy_input_task.c) ------------------------------------------
 //
 // keyboard() -> Keyboard or None: the T-Deck's C3, writing the kernel table's
@@ -2231,6 +2280,8 @@ static const mp_rom_map_elem_t moy_input_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_edge), MP_ROM_PTR(&input_edge_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_pointer_state), MP_ROM_PTR(&input_pointer_state_obj) },
+    { MP_ROM_QSTR(MP_QSTR_slots_frame), MP_ROM_PTR(&input_slots_frame_obj) },
+    { MP_ROM_QSTR(MP_QSTR_slots_tick), MP_ROM_PTR(&input_slots_tick_obj) },
     #if MOY_INPUT_DRIVERS
     { MP_ROM_QSTR(MP_QSTR_keyboard), MP_ROM_PTR(&input_keyboard_obj) },
     { MP_ROM_QSTR(MP_QSTR_touch), MP_ROM_PTR(&input_touch_obj) },
