@@ -537,7 +537,10 @@ class FullscreenStackWM:
     def play_viewport(self):
         """Console mode's fullscreen game rect, (ox, oy, scale): what a run
         the kernel drives in front composes (native/moy_play's front). None
-        for a cart-declared view, which the console composes."""
+        for a cart-declared view, which the console composes, and while the
+        touch pad stands in the bands: this tier repaints them every frame
+        and the fold's flush draws its bezel around the game, so the console
+        keeps the run's frame, which draws the pad and takes its presses."""
         if self._view_src() is not None:
             return None
         vp = FullscreenStackWM.viewport(self)
@@ -545,8 +548,7 @@ class FullscreenStackWM:
 
     def _pad_takes(self, vp):
         """Whether the touch pad stands beside the full-screen game at
-        viewport `vp`: the console keeps the run's frame, which draws it and
-        takes its presses (touch_pad.py)."""
+        viewport `vp` (touch_pad.py)."""
         ws = self.ws
         tp = ws.tpad
         if not tp.on:
