@@ -38,8 +38,9 @@ _VR_HINTS = 16
 
 
 # A notice's kind and its tile's icon: "ok" a check, "busy" work going on
-# (the Music app's opening one), any other a warning.
-NOTICE_ICONS = {"ok": "check", "busy": "pulse"}
+# (the Music app's opening one), "back" the way back (Junior's Play's hint),
+# any other a warning.
+NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back"}
 
 
 def notice_icon(kind):

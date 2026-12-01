@@ -233,7 +233,10 @@ The approved layout (2026-11-30) is drawn in the theme:
   plays (a touched chord, Hear, a ready sound) plays alone on its own
   session.
 - **Play** is the game full screen from this level: its face is the play
-  sign, the full-screen mark and the level's dots.
+  sign, the full-screen mark and the level's dots. Esc goes straight back
+  to Junior, with no pause card, and Play says "Esc to go back" for a few
+  seconds as it opens (a pad's says Start opens the menu; touch alone has
+  no way out of a full-screen game, `docs/shell_ux_v1.md` §9).
 
 ### Keys and the pad
 

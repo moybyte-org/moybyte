@@ -407,6 +407,32 @@ def test_play_runs_the_game_full_screen_in_a_window_of_its_own(junior):
     assert win.own and win.full() and ws.wm.input_holder() == "desktop"
 
 
+def test_esc_over_play_goes_straight_back_to_junior(junior):
+    """Junior's Play leaves by Esc with no pause card, and says so as it
+    opens; the game docks in Junior's frame again, the keys the Editor's."""
+    ws, drv = junior
+    from runtime import ui_draw
+    ui_draw.input_kind("keys")
+    _tap(ws, drv, lambda t: t == ("play",))
+    assert ws.notice_up[0] == "Esc to go back"
+    drv.escape()
+    _frames(ws, drv, 2)
+    win = ws.wm.windows["desktop"]
+    assert not ws.pause.open and not win.own and not win.full()
+    assert win.docked and ws.wm.input_holder() == "menu" and ws.editor_app.junior
+    _tap(ws, drv, lambda t: t == ("game",))
+    drv.escape()                                    # the docked game: the keys back, as before
+    _frames(ws, drv, 2)
+    assert not ws.pause.open and ws.wm.input_holder() == "menu"
+
+
+def test_play_says_nothing_under_touch_alone(junior):
+    ws, drv = junior
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")
+    _tap(ws, drv, lambda t: t == ("play",))
+    assert ws.notice_up is None or ws.notice_up[0] != "Esc to go back"
+
 
 # -- the game's sound follows the keys -------------------------------------------------
 

@@ -453,6 +453,12 @@ mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
 launcher or Editor.
 
+One game leaves by Esc alone: the one Editor Junior's Play put full screen
+(owner, 2026-12-01: "Esc should quit immediately"). Esc there docks it back
+in Junior's frame with no pause card (`EditorApp.junior_full_back`), and Play
+says "Esc to go back" as it opens (`JUNIOR_BACK_HINT`, by the input in use).
+Every other game keeps the console's key and its pause menu.
+
 A game is heard while it holds the keys (owner, 2026-12-01). On the desk, a
 game whose window does not hold them plays on muted, the Editor's playtest
 while the Editor is worked in included, and is heard again once focus comes

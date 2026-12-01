@@ -17,8 +17,9 @@ what its page has focused (the toolkit's `api_typing`, `api_cancel` and
 - CANCEL (`cancel`, the T-Deck's Mic) asks the popover a field types in,
   then the holder.
 - BACK (`back`: B, Esc, the bar's chevron, a page's own way out) is one
-  cascade: a menu, a fullscreen game's pause, the toolkit's step, the
-  surface's own page step, then leaving the surface.
+  cascade: a menu, a fullscreen game's pause (over the game Editor
+  Junior's Play put full screen, straight back to Junior instead), the
+  toolkit's step, the surface's own page step, then leaving the surface.
 - TABS (`tab_step`): Q and E, a gamepad's L and R (they type Q and E) and
   a desk keyboard's Ctrl+Tab and Ctrl+PgUp/PgDn step the holder's tabs,
   else the Editor's, wherever no text is typed.
@@ -227,6 +228,8 @@ class InputPolicy:
             ws.menu_ui.about.close()
         elif ws.editor_app.junior_keys_back():
             pass                            # Editor Junior: the game gives the keys back
+        elif ws.editor_app.junior_full_back():
+            pass                            # Junior's Play: straight back to Junior
         elif ws.plays_fullscreen() or ws.game_pauses():
             ws.system_key()
         else:
