@@ -52,6 +52,8 @@ CONTENTS = {
     "made": ("Code", "lock", None, FLOOR),
     # the Editor's theme mode (runtime/editors/theme_editor.py): its one tab
     "theme_config": ("Config", "sliders", "theme_config", FLOOR),
+    # Editor Junior (runtime/editors/junior.py): its whole frame, drawn there
+    "junior": ("Junior", "blocks", None, FLOOR),
 }
 
 # (key, label, icon) in the app's row's order; Ctrl+1 ... 5 is this order.
@@ -65,6 +67,8 @@ WORKSPACES = (
 KEYS = tuple(k for k, _l, _i in WORKSPACES)
 # The theme mode's one workspace: Config alone. Not on the app's row.
 THEME = "theme"
+# Editor Junior's one workspace (runtime/editors/junior.py). Not on the row.
+JUNIOR = "junior"
 
 # The Editor tab each workspace stands for where one tab is asked of it
 # (the handheld ladder's, the history's): its first pane's.

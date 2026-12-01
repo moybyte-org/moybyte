@@ -391,6 +391,17 @@
     "launcher_make": "294ea343ffada5689bfccdf17849cc9437f2ad3811f9baa54d5a70d277d9b0c4",
     "launcher_mine": "6c6164860b49953450d7db92525db04510ad89c7412895df25c2ba39f42f2eac"
   },
+  "p4_1024x600_cs2_fs1_junior": {
+    "junior_grown": "93df6850cdd5aabe999ecc51448d8228d3e267cbb6bda6623fc2207f2f3079a0",
+    "junior_keys": "d17a2c0b105f58ecbf859392718c7c7686cbc5ff171b819915ffd89a62e74ce9",
+    "junior_map": "d5a7f7ae641035d7d3bc982ea7db771bc2ac906f0bbe20cd384f09c1abaf7887",
+    "junior_map_undo": "d6e08ccd9862053a7c31048cc00638095eccecc668b75eff83bf683f72631bbc",
+    "junior_number": "2c69a38e6c63b700fc16c001decc507fde2169d26cf513638993c65d67b42396",
+    "junior_peek": "269a6f9158816df617c9568904c4acf468ffde5d38e6535d6d138b6d2512d4d1",
+    "junior_picker": "9942fe6f6a5cd0afb925ba9d6253279b8562e368e9b9a31398d49ca00cc00796",
+    "junior_rules": "35d0030e2b2f012f55331be878433d3e6144b093f8971306f7ad8b2834e35b0b",
+    "junior_words": "df4824c3219b353d1fc05465b9ba23efe731e9f8ca9eb078a024dc3198714212"
+  },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": "b4fcc856622facccf42dc67621e2ac38717a4446bfd8ae6e561be3bf4688b0f2",
     "app_appearance": "957390b09d803955f8fa8c988c014e3461dd26d85379014ea854178791a7f1d2",

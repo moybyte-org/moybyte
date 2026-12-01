@@ -343,6 +343,14 @@ CATALOG = {
         "slots": [_slot("var", SLOT_VARIABLE), _slot("value", SLOT_EXPR)],
         "emit": "{var} = {var} + ({value})",
     },
+    # a value the console hands the cart at its start (`cfg`): the cart's
+    # Make it mine values, and the level Editor Junior's frame plays
+    "setting": {
+        "category": CAT_VARIABLES, "shape": SHAPE_EXPR,
+        "label": "setting {key}",
+        "slots": [_slot("key", SLOT_EXPR, default="level")],
+        "expr": "cfg({key}, 0)",
+    },
     "var": {
         "category": CAT_VARIABLES, "shape": SHAPE_EXPR,
         "label": "{var}",
@@ -615,6 +623,20 @@ CATALOG = {
         "slots": [],
         "emit": "remove_actor({__actor__})",
     },
+    # a scene by name (docs/moy_cart_api.md "Scenes"): load_scene starts the
+    # actor world afresh from it, so the same scene again restarts a level
+    "load_scene": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "go to scene {name}",
+        "slots": [_slot("name", SLOT_EXPR, default="main")],
+        "emit": "load_scene({name})",
+    },
+    "scene_size": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "actors in scene {name}",
+        "slots": [_slot("name", SLOT_EXPR, default="main")],
+        "expr": "len(scene({name}))",
+    },
     "draw_scene": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "draw scene",
@@ -790,6 +812,13 @@ def proc_params(block):
     return list((block.get("p", {}) or {}).get("params", []) or [])
 
 
+def proc_picks(block):
+    """A proc_def's `picks`: parameter name -> [lo, hi], the range the
+    number picker offers a call's argument for it ({} if none)."""
+    got = (block.get("p", {}) or {}).get("picks")
+    return got if isinstance(got, dict) else {}
+
+
 def call_args(block):
     """The positional arg-value list of a call (a fresh list; [] if none)."""
     return list((block.get("p", {}) or {}).get("args", []) or [])
@@ -810,8 +839,15 @@ def block_slots(program, block):
     tid = block.get("t")
     if tid == CALL:
         pd = find_proc(program, proc_name(block))
-        n = len(proc_params(pd)) if pd is not None else len(call_args(block))
-        return [_slot("arg%d" % i, SLOT_EXPR) for i in range(n)]
+        if pd is None:
+            return [_slot("arg%d" % i, SLOT_EXPR) for i in range(len(call_args(block)))]
+        picks = proc_picks(pd)
+        out = []
+        for i, nm in enumerate(proc_params(pd)):
+            r = picks.get(nm)
+            out.append(_slot("arg%d" % i, SLOT_EXPR, pick=(int(r[0]), int(r[1])))
+                       if r else _slot("arg%d" % i, SLOT_EXPR))
+        return out
     if tid == PROC_DEF:
         return []
     d = CATALOG.get(tid)

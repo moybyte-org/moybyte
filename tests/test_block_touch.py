@@ -25,6 +25,7 @@ def _ws(tmp_path, desk):
                                         font_scale=1, windowed=True)
         ws.home.open_desk()
         ws.open_in_editor(shelf_cart(ws, "Moy's Jump"))
+        ws.editor_app.leave_junior()        # its Blocks in the full Editor
         ws.text.set_menu_view("blocks")
     else:
         ws = host_app.build_workstation(root)

@@ -14,8 +14,6 @@ ny = 0
 air = 0
 jbuf = 0
 jh = 0
-sx = 0
-sy = 0
 
 def _ax(a):
     return a.x if a else 0
@@ -79,8 +77,10 @@ def jump(height):
 
 def restart():
     global px, py, vx, vy, air, jbuf
-    px = (sx + (level * 160))
-    py = sy
+    load_scene((str("level") + str((level + 1))))
+    for _actor1 in actors("moy"):
+        px = _ax(_actor1)
+        py = _ay(_actor1)
     vx = 0
     vy = 0
     air = 0
@@ -89,7 +89,7 @@ def restart():
 
 def next_level():
     global level, won
-    if (level < 2):
+    if (len(scene((str("level") + str((level + 2))))) > 0):
         level = level + (1)
         restart()
         sfx(3)
@@ -100,14 +100,11 @@ def next_level():
 
 
 def fall():
-    global tick, ready, px, py, vx, vy, nx, ny, air, jbuf, sx, sy
+    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf
     tick = tick + (1)
     if (ready == 0):
-        for _actor2 in actors("moy"):
-            px = _ax(_actor2)
-            py = _ay(_actor2)
-            sx = _ax(_actor2)
-            sy = _ay(_actor2)
+        level = cfg("level", 0)
+        restart()
         ready = 1
     nx = (px + vx)
     if ((vx < 0) and (fget(mget(int((nx + 1)) // 8, int((py + 1)) // 8), 0) or fget(mget(int((nx + 1)) // 8, int((py + 7)) // 8), 0))):

@@ -194,6 +194,21 @@ def test_scene_by_name_and_load_scene_move_the_active_one():
         assert r.get("BACK") == 3
 
 
+def test_load_scene_starts_the_actor_world_afresh_as_python_does():
+    with run_cart("""
+      remove_actor(actors("coin")[1])
+      GONE = #actors("coin")
+      load_scene("nope")
+      STILL = #actors("coin")
+      load_scene("main")
+      BACK = #actors("coin")
+      load_scene("level2")
+      BOSS = #actors("boss")
+    """) as r:
+        assert (r.get("GONE"), r.get("STILL")) == (1, 1)
+        assert r.get("BACK") == 2 and r.get("BOSS") == 1
+
+
 def test_a_cart_with_no_scenes_reads_an_empty_list():
     with run_cart("""
       N = #scene()

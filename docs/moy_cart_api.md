@@ -391,7 +391,7 @@ A compiled cart reads them through `moybyte.scenes`
 |---|---|
 | `scene()` | the ACTIVE scene's actors — a list of read-only rows with `.tag` (the kind your code branches on), `.tile` (sheet index), `.x`/`.y` (world-space), `.flip`, `.flags` (a dict of extras). Missing/empty scene → `[]` (Lua: an empty table) |
 | `scene(name)` | a named scene's actors, WITHOUT switching the active one |
-| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors. Resets to the default on the next run. Unknown name → `[]`, active unchanged |
+| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors; the actor world starts afresh from it, so loading the same scene again brings back what the run removed (a level's coins on a restart). Resets to the default on the next run. Unknown name → `[]`, the active scene and the world unchanged |
 
 ```python
 def _init():
@@ -426,7 +426,7 @@ variables (and `pmem` for what should survive), not written back into the scene.
 playable projection** is the *actor world* — the same actors, but you can move and
 remove them and the changes stick from frame to frame. It's built for you from the
 active scene the first time you touch it, and starts fresh from the scene on every
-run. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
+run and at every `load_scene`. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
 ~8 blocks) — a kid who graduates to code calls exactly what they used to click.
 
 | call | does |
@@ -949,7 +949,7 @@ same here as on any other console that implements the spec.
 | `quit()` | END this cart and return to the launcher (or the editor it was run from). Bind it to a key or an on-screen ✕/back button. Optional: the console's key opens a pause menu with Quit in every mode. (It was a no-op for **Lua** carts until 2026-09-12: libmoy set a snapshot flag that nothing on either tier read back) |
 | `pmem(index, value=None)` | persistent memory: `pmem(i)` reads an int, `pmem(i, v)` writes+persists (high scores, saves) |
 | `prefs.get(key)`, `prefs.set(key, value)`, `prefs.clear(key)` | a game's settings: any value JSON carries, under its own key, kept across runs; `None` (Lua `nil`) for a key never set. Every game holds them without asking; an app asks for them with the `prefs` permission. They are Moybyte's, not moy-spec's, and `docs/app_api_v1.md` §5 is their guide |
-| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) |
+| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) — or one the console hands a single run over it (Editor Junior's frame names the `level` to start on) |
 | `col(name_or_index)` | resolve a color **name** (0–15) or int to a `0–63` palette index |
 | `rnd(n=1.0)` | random float in `[0, n)` |
 | `srand(seed=0)` | seed `rnd`: the same seed replays the same sequence on the same tier |

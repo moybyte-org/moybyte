@@ -38,6 +38,7 @@ import editor_heads as Heads
 import editor_panes as P
 import editor_parts as Parts
 import view_host as _V
+import ui_draw
 import layout_base as _lb
 from layers import Layer
 from ticks import _ticks_ms, _ticks_diff
@@ -91,6 +92,9 @@ _HEAD_TOOLS = {"paint": (("rotate", "Rotate\tR", "rot"), ("flip", "Flip\tF", "fl
                "scene": (("search", "Zoom\tA", "scene:zoom"), ("check", "Snap", "scene:snap"),
                          ("trash", "Delete", "scene:delete"), ("to_back", "Back", "scene:back"),
                          ("to_front", "Front", "scene:front"), ("flip", "Flip", "scene:flip"))}
+
+# Junior's band over the full Editor's workspace (`_draw_band`), its height.
+BAND_H = 44
 
 # The Code pane's more menu's rows: (icon, word, the Code tab's tool or action).
 _CODE_MORE = (("select", "Select", "sel"), ("copy", "Copy\tCtrl+C", "copy"),
@@ -216,6 +220,7 @@ class EditorDesk(Layer):
         # not installed yet where it asks HELD and takes_lag
         self._drew_in = None
         self._vouch = 0
+        self.junior = None              # Editor Junior's surface, made at its first use
 
     # -- where it applies -------------------------------------------------------
 
@@ -239,14 +244,90 @@ class EditorDesk(Layer):
         self._placed = None
         self._shown = None
 
+    def junior_shown(self, on):
+        """Editor Junior entered (`on`) or left: its one workspace, else the
+        Code workspace, where the cart's blocks are."""
+        if on and self.key != P.JUNIOR:
+            self.key = P.JUNIOR
+        elif not on and self.key == P.JUNIOR:
+            self.key = "code"
+            self._seen = None           # the Editor's tab finds its pane (`follow`)
+        else:
+            return
+        self.grown = None
+        self._placed = None
+        self._shown = None
+
+    def junior_view(self):
+        """Editor Junior's surface (runtime/editors/junior.py)."""
+        j = self.junior
+        if j is None:
+            import junior
+            j = self.junior = junior.Junior(self.ws, self)
+        return j
+
     def _unit(self):
         return max(1, _lb.chrome_size(self.ws.look.effective_font_scale())
                    // _lb.render_scale())
 
     def _area(self):
         lay = self.ws.layout
-        g = P.GUTTER * self._unit()
-        return (lay.cx + g, lay.cy + g, lay.cw - 2 * g, lay.ch - 2 * g)
+        u = self._unit()
+        g = P.GUTTER * u
+        b = BAND_H * u if self._band_shown() else 0
+        return (lay.cx + g, lay.cy + g + b, lay.cw - 2 * g, lay.ch - 2 * g - b)
+
+    # -- the band of a cart Junior was left for ------------------------------------
+
+    def _band_shown(self):
+        return self.key != P.JUNIOR and self.ws.editor_app.junior_band_shown()
+
+    def _draw_band(self, cv, th, lay, u):
+        """Over the workspace, on a cart this session took out of Editor
+        Junior: Back to Junior while Junior can read every line, else why
+        not and Show line (docs/media/editor_2026-12/README.md)."""
+        app = self.ws.editor_app
+        band = app.junior_band()
+        if band is None:
+            self._band_btns = ()
+            return
+        ok, bad = band
+        x, y, w, h = lay.cx, lay.cy, lay.cw, BAND_H * u
+        cv.rect(x, y, w, h, th["surface_alt"])
+        cv.rect(x, y + h - u, w, u, th["border"])
+        back = (x + w - 196 * u, y + 8 * u, 180 * u, 28 * u)
+        btns = [(back, "back")]
+        if ok:
+            _V.label(cv, (x + 16 * u, y, w - 230 * u, h),
+                     "Junior can read every line of this cart.", th["ink"])
+            ui_draw.button(cv, th, back, "Back to Junior", "primary")
+        else:
+            import blocks_catalog
+            t = bad.get("t") if isinstance(bad, dict) else None
+            word = blocks_catalog.block_label({}, bad).split("{")[0].strip() if t else "a block"
+            _V.label(cv, (x + 16 * u, y, w - 370 * u, h),
+                     "Back to Junior is off: \"%s\" has no tile in Junior." % word, th["ink"])
+            ui_draw.button(cv, th, back, "Back to Junior", disabled=True)
+            show = (x + w - 340 * u, y + 8 * u, 132 * u, 28 * u)
+            ui_draw.button(cv, th, show, "Show line", glyph="code", glyph_draw=ui_draw.glyph_draw)
+            btns.append((show, "show"))
+        self._band_btns = btns
+
+    def _band_tap(self, px, py):
+        """A tap on the band's buttons."""
+        app = self.ws.editor_app
+        for (bx, by, bw, bh), what in getattr(self, "_band_btns", ()):
+            if bx <= px < bx + bw and by <= py < by + bh:
+                if what == "back":
+                    app.back_to_junior()
+                else:
+                    band = app.junior_band()
+                    app.set_tab("blocks")
+                    if band is not None and band[1] is not None:
+                        app.select_block(band[1])
+                self.ws.mark_dirty()
+                return True
+        return True
 
     def min_window(self):
         """The least window the workspace on show holds, at the font scale
@@ -530,7 +611,7 @@ class EditorDesk(Layer):
     def switch(self, key):
         """Show workspace `key`. The panes left behind that hold an edit owe
         their commit (`EditorApp.commit_later`); focus lands where it was."""
-        if key == self.key or key not in self.keys() or self.key == P.THEME:
+        if key == self.key or key not in self.keys() or self.key in (P.THEME, P.JUNIOR):
             return False
         app = self.ws.editor_app
         for pane, _r, _p in self.panes():
@@ -601,7 +682,8 @@ class EditorDesk(Layer):
         """A tab opened from outside the desk (`EditorApp.set_tab`): its
         workspace, its pane focused."""
         tab = self.ws.editor_app.tab
-        if tab == self._seen:
+        if tab == self._seen or self.key == P.JUNIOR:
+            self._seen = tab
             self._land()
             return
         self._seen = tab
@@ -1090,6 +1172,13 @@ class EditorDesk(Layer):
         self.dt = dt
         self.follow()
         self._play_tabs()
+        if self.key == P.JUNIOR:
+            self._changed = None
+            self._still_at = None
+            self.junior_view().draw(ws.sys_canvas, ws.theme_colors, ws.layout, self._unit(), dt)
+            ws.bar_layer.draw_status_strip("menu")
+            self._dock()
+            return
         if not self._warm_due and self.key in P.KEYS \
                 and self._warm_for != self._warm_mark(self._area(), self._unit()):
             self._warm_due = True
@@ -1121,6 +1210,8 @@ class EditorDesk(Layer):
             self.pane_body(n, pane, r, dt)
             cv.clip()
         self._frame(cv, th, shown, u, dt)
+        if self._band_shown():
+            self._draw_band(cv, th, lay, u)
         if self._loupe is not None and not ws.pointer.down:
             self._loupe = None
         if self._loupe is not None:
@@ -1687,6 +1778,8 @@ class EditorDesk(Layer):
 
     def handle_input(self, i):
         ws = self.ws
+        if self.key == P.JUNIOR:
+            return self.junior_view().handle_input(i)
         ev = getattr(i, "key_event", 0) or 0
         fresh = ev != 0 and ev != self._ev
         self._ev = ev
@@ -1984,6 +2077,10 @@ class EditorDesk(Layer):
             if click:
                 return bool(ws.bar_layer.handle_bar_tap("menu", px, py))
             return False
+        if self.key == P.JUNIOR:
+            return self.junior_view().handle_pointer(px, py, click)
+        if self._band_shown() and py < lay.cy + BAND_H * self._unit():
+            return self._band_tap(px, py) if click else True
         if click:
             if self.alone() is None and self._host.split_at(px, py):
                 self._on_div = True

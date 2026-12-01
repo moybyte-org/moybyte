@@ -547,7 +547,8 @@ do
   -- The rules are widgets.Scenes' and SceneWorld's: scene(name) answers a
   -- named scene's rows without switching the active one, each scene parsed
   -- once a run and its rows shared (a fresh sequence each call); the world is
-  -- copies of the ACTIVE scene's rows, made at its first use. A run holds at
+  -- copies of the ACTIVE scene's rows, made at its first use and again after
+  -- each load_scene. A run holds at
   -- most 256 live actors (docs/history/kernel_cartpath_2026-10.md §9 decision 5).
   local scene_names, scene_rows, draw_rows = __scene_names, __scene_rows, __draw_scene
   __scene_names, __scene_rows, __draw_scene = nil, nil, nil
@@ -586,15 +587,16 @@ do
     return snapshot(rows(n))
   end
 
+  local live = nil
+
   function load_scene(name)
     if name ~= nil and known[name] then
       active = name
+      live = nil
       return snapshot(rows(name))
     end
     return {}
   end
-
-  local live = nil
 
   local function world()
     if live == nil then

@@ -367,6 +367,10 @@ class Player(PlayerDiag):
         # instead of moy_runtime so it tracks the actual lifecycle without touching
         # the device loop.
         self._run_seq = 0
+        # Values the next run's `cfg` reads over the cart's config, for that
+        # run only, never written to the cart: Editor Junior's frame hands its
+        # level this way (EditorApp.leave). `start` takes and clears them.
+        self.config_over = None
         self._start_diag = None       # (reclaim,audio,api,compile,exec,init,total,free0,free1,alloc0,alloc1)
         self._slow_logic_next = 0
         self._native_fail = None      # reason for bytecode fallback, when auto-native fails
@@ -918,6 +922,7 @@ class Player(PlayerDiag):
         only with another console that also chose nearby."""
         ws = self.ws
         self._run_seq += 1
+        over, self.config_over = self.config_over, None
         t0 = _ticks_ms()
         # Heap stats only in measurement mode: each _heap_stats() is two full
         # heap-table walks (~150ms on device). (-1, -1) is already the host
@@ -1011,7 +1016,7 @@ class Player(PlayerDiag):
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte link config failed:", exc)
         t2 = _ticks_ms()
-        ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console)
+        ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
         src = project.cart["src"]
         # The driving task's stack high-water mark before the runtime opens,
@@ -1392,11 +1397,15 @@ class Player(PlayerDiag):
         self._net = net
         return wifi, net, gpio, console
 
-    def _build_namespace(self, ws, project, cart, wifi, net, gpio, console):
+    def _build_namespace(self, ws, project, cart, wifi, net, gpio, console, over=None):
         """The cart's namespace: make_api over the project, the artwork and
         system-api capabilities a shipped app / user app / script is granted,
         the text console's verbs, and the other scripts either side of main."""
-        ns = ws.make_api(self.run.canvas, ws.input, project.config, project.sheet,
+        config = project.config
+        if over:
+            config = dict(config)
+            config.update(over)
+        ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
                          self.run.audio, project.play_map, project.pmem, wifi, project.images,
                          project.play_scenes,   # #85: scene()/load_scene(), the run's own
                          net=net,           # #65: capability-gated net.* backend
