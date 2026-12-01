@@ -15,10 +15,11 @@ eraser; the Backdrop drawer's first, the sky, changes the sky when tapped.
 The page shows the cells as the game does, Backdrop faded; "show me" lays
 the kinds over it (`Kinds.overlay`).
 
-A level is a region and a scene. Level n is the nth `cols`-wide region of
-the cart's one map (`cols` x `rows` the cart's canvas in 8-pixel cells) and
-the scene `level<n+1>`, whose actors stand at world positions in that
-region: its Moy (the start, one a level), its flag (the goal), its coins
+A level is a region and a scene. Level n is the nth `cols` x `rows` screen
+of the cart's one map (the cart's canvas in 8-pixel cells), as many to a
+row of screens as the map's 128 cells hold (`origin`; SPEC.md 3.3's
+largest map), and the scene `level<n+1>`, whose actors stand at world
+positions in that region: its Moy (the start, one a level), its flag (the goal), its coins
 and spikes. The levels are the scenes `level1`, `level2`, ... the cart
 has, in order. The starter's program reads them so (Moy's Jump: a restart
 goes to the level's scene again, the next level is there while its scene
@@ -38,6 +39,7 @@ import junior_kinds as K
 
 LEVEL = "level"                 # level n is the scene LEVEL + str(n + 1)
 MAX_LEVELS = 8                  # the dashed page goes once there are this many
+MAP_MAX = 128                   # the widest and tallest map (SPEC.md 3.3)
 
 # The page's measures, in desk units (README "Map", "Cells of 24-28 px").
 THUMB_W, THUMB_H, THUMB_GAP, THUMB_CELL, THUMB_MIN = 128, 96, 10, 5, 96
@@ -92,6 +94,17 @@ class JuniorMap:
         if isinstance(cv, (tuple, list)) and len(cv) == 2:
             return int(cv[0]) // 8, int(cv[1]) // 8
         return 40, 30
+
+    def per_row(self):
+        """How many levels a row of the map holds."""
+        return max(1, MAP_MAX // self.size()[0])
+
+    def origin(self, n):
+        """Level `n`'s first cell (column, row) on the map: the starter's
+        `lx` and `ly`, in cells."""
+        w, h = self.size()
+        k = self.per_row()
+        return (n % k) * w, (n // k) * h
 
     def names(self):
         """The levels' scenes, in order: `level1`, `level2`, ... while the cart
@@ -180,7 +193,8 @@ class JuniorMap:
         if not (0 <= cx < w and 0 <= cy < h) or not (0 <= n < self.count()):
             return None
         what = self.stamp
-        mx, my = n * w + cx, cy
+        ox, oy = self.origin(n)
+        mx, my = ox + cx, oy + cy
         if isinstance(what, int) and what >= 0:
             return self._tile(n, mx, my, cx, cy, what)
         if what == K.SKY:
@@ -198,9 +212,9 @@ class JuniorMap:
         if i is not None and se.rows[i].get("tag") == what:
             return None
         start = None
-        if what == K.HERO:          # one start a level: the stamp moves it
+        if what == self.j.hero():   # one start a level: the stamp moves it
             for k, r in enumerate(se.rows):
-                if r.get("tag") == K.HERO:
+                if r.get("tag") == what:
                     start = k
         if start is not None:
             se.sel = start
@@ -249,7 +263,8 @@ class JuniorMap:
         if not moved:
             return (n, entry[2], entry[3])
         _tag, x, y = moved[0]
-        return (n, x // 8 - n * w, y // 8)
+        ox, oy = self.origin(n)
+        return (n, x // 8 - ox, y // 8 - oy)
 
     def landed(self, entry, got):
         """Undo or Redo brought back cell `got` (level, cx, cy): that level
@@ -271,26 +286,28 @@ class JuniorMap:
         if n >= MAX_LEVELS or tm is None or me is None:
             return None
         w, h = self.size()
-        if tm.w < (n + 1) * w or tm.h < h:
-            tm.resize(max(tm.w, (n + 1) * w), max(tm.h, h))
+        x0, y0 = self.origin(n)
+        if tm.w < x0 + w or tm.h < y0 + h:
+            tm.resize(max(tm.w, x0 + w), max(tm.h, y0 + h))
             me.clear_history()
             mu = getattr(self.ws, "map_ui", None)
             full = getattr(mu, "mapedit", None) if mu is not None else None
             if full is not None and full.tilemap is tm:
                 full.clear_history()
             self.j.dropped("tile")
-        x0 = n * w
         for cx in range(w):
-            tm.mset(x0 + cx, h - 2, GRASS)
-            tm.mset(x0 + cx, h - 1, EARTH)
+            tm.mset(x0 + cx, y0 + h - 2, GRASS)
+            tm.mset(x0 + cx, y0 + h - 1, EARTH)
         for t in (GRASS, EARTH):
             self._solid(t)
-        start = self.actor_tile("moy")
+        hero = self.j.hero()
+        start = self.actor_tile(hero) if hero else None
         flag = self.actor_tile("flag")
-        rows = [{"tag": "moy", "tile": 1 if start is None else start,
-                 "x": (x0 + 1) * 8, "y": (h - 3) * 8, "flip": 0},
-                {"tag": "flag", "tile": 10 if flag is None else flag,
-                 "x": (x0 + w - 2) * 8, "y": (h - 3) * 8, "flip": 0}]
+        rows = [{"tag": "flag", "tile": 10 if flag is None else flag,
+                 "x": (x0 + w - 2) * 8, "y": (y0 + h - 3) * 8, "flip": 0}]
+        if hero:
+            rows.append({"tag": hero, "tile": 1 if start is None else start,
+                         "x": (x0 + 1) * 8, "y": (y0 + h - 3) * 8, "flip": 0})
         import json
         text = json.dumps(rows)
         name = scene_name(n)
@@ -488,6 +505,7 @@ class JuniorMap:
         cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else th["surface_alt"],
                  th["value"] if on else th["border"], 2 * u)
         lw, lh = self.size()
+        lx0, ly0 = self.origin(n)
         c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
         px, py = x + (w - lw * c) // 2, y + 6 * u
         cv.rect(px, py, lw * c, lh * c, sky)
@@ -496,7 +514,7 @@ class JuniorMap:
             for cy in range(lh):
                 run, ink = 0, None
                 for cx in range(lw + 1):
-                    t = tm.mget(n * lw + cx, cy) if cx < lw else -1
+                    t = tm.mget(lx0 + cx, ly0 + cy) if cx < lw else -1
                     k = sh.tile_color(t) if t >= 0 else None
                     if k != ink:
                         if ink is not None:
@@ -505,11 +523,15 @@ class JuniorMap:
                     run += 1
         if sh is not None:
             for a in self.scene(n).rows:
-                ax, ay = a["x"] // 8 - n * lw, a["y"] // 8
+                ax, ay = a["x"] // 8 - lx0, a["y"] // 8 - ly0
                 if 0 <= ax < lw and 0 <= ay < lh:
                     cv.rect(px + ax * c, py + ay * c, c, c, sh.tile_color(a.get("tile", 0)))
         self.j._dots(cv, n + 1, x, y + h - 12 * u, w,
                      th["selection_ink"] if on else th["ink_dim"], u)
+        hn = self.j.hints
+        if hn.earns(n):             # its star: lit once beaten, empty till then
+            sr = (x + w - 26 * u, y + h - 26 * u, 22 * u, 22 * u)
+            self.j.small(cv, "star", sr, 10 if n in hn.stars() else th["ink_dim"])
 
     def _new_page(self, cv, th, r, u, sh, sky):
         """The dashed page a new level comes from: what it comes with, ground
@@ -521,8 +543,8 @@ class JuniorMap:
         cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else sky)
         if sh is None:
             return
-        for tag, ax in ((K.HERO, x + 14 * u), ("flag", x + w - 34 * u)):
-            t = self.actor_tile(tag)
+        for tag, ax in ((self.j.hero(), x + 14 * u), ("flag", x + w - 34 * u)):
+            t = self.actor_tile(tag) if tag else None
             if t is not None:
                 ox, oy = sh.tile_origin(t)
                 cv.sspr(sh, ox, oy, 8, 8, ax, gy - 16 * u, 16 * u, 16 * u, 0)
@@ -530,13 +552,13 @@ class JuniorMap:
     def _page(self, cv, th, n, x, y, cols, rows, cell, u, sh, sky):
         """Level `n`'s page: its tiles and actors grown, Backdrop faded, the
         lattice, "show me" over them, and what Undo brought back ringed."""
-        lw, _lh = self.size()
+        lx0, ly0 = self.origin(n)
         cx0, cy0 = self.cam
         cv.rect(x, y, cols * cell, rows * cell, sky)
         tm = self._project().tilemap
         scale = max(1, cell // 8)
         if tm is not None and sh is not None:
-            cv.map(tm, sh, n * lw + cx0, cy0, cols, rows, x, y, 0, scale)
+            cv.map(tm, sh, lx0 + cx0, ly0 + cy0, cols, rows, x, y, 0, scale)
             self.j.kinds().overlay(cv, th, n, x, y, cols, rows, cell, self.cam, sky, False)
         for k in range(cols + 1):
             cv.rect(x + k * cell - (1 if k == cols else 0), y, 1, rows * cell, th["border"])
@@ -544,8 +566,8 @@ class JuniorMap:
             cv.rect(x, y + k * cell - (1 if k == rows else 0), cols * cell, 1, th["border"])
         if sh is not None:
             for a in self.scene(n).rows:
-                ax = (a["x"] - (n * lw + cx0) * 8) * cell // 8
-                ay = (a["y"] - cy0 * 8) * cell // 8
+                ax = (a["x"] - (lx0 + cx0) * 8) * cell // 8
+                ay = (a["y"] - (ly0 + cy0) * 8) * cell // 8
                 if 0 <= ax <= (cols - 1) * cell and 0 <= ay <= (rows - 1) * cell:
                     ox, oy = sh.tile_origin(a.get("tile", 0))
                     cv.sspr(sh, ox, oy, 8, 8, x + ax, y + ay, cell, cell, 0,

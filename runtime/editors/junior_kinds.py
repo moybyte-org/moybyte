@@ -47,7 +47,6 @@ DRAWERS = (GROUND, BACKDROP, THINGS)
 SKY = -2                        # the Backdrop drawer's first stamp: the game's sky
 ERASE = -1                      # the Map's eraser: an empty cell
 SOLID = 1                       # flag 0: Ground, and a solid thing's picture
-HERO = "moy"                    # the thing the player steers: it stays a thing
 NEW_TILES = range(32, 36)       # the sheet's tiles new pictures are made in
 SKIES = ("blue", "orange", "dark_blue", "pink", "green", "light_grey")
 # The drawer tabs' pictures where the drawer holds them (the starter's
@@ -162,11 +161,15 @@ class Kinds:
         were all made cells, `_to_tiles`)."""
         if kind == THINGS:
             # a kind whose things all became cells is its picture's tile
-            # drawer's now; its page in Rules keeps it
+            # drawer's now; its page in Rules keeps it. A kind with no
+            # thing placed whose picture no cell wears waits here (the
+            # starter's critter).
             out = []
+            on_map = self._on_map()
             for tag in self.tags():
                 o = self._object(tag)
-                if o is None or "tile" not in o or tag in self.made or self.placed(tag):
+                if o is None or "tile" not in o or tag in self.made or self.placed(tag) \
+                        or o["tile"] not in on_map:
                     out.append(tag)
             return out
         fl = self._project().flags
@@ -309,7 +312,7 @@ class Kinds:
         was = self.kind_of(key)
         if key == SKY or key == ERASE or to == was or to not in DRAWERS:
             return None
-        if isinstance(key, str) and key == HERO:
+        if isinstance(key, str) and key == self.j.hero():
             return None
         before = self._snap()
         rules = False
@@ -326,6 +329,23 @@ class Kinds:
             return None
         return ("kinds", before, self._snap(), rules, (key, was), (got, to))
 
+    def solid(self, tag):
+        """Whether kind `tag` is solid: its picture's flag 0, Ground's."""
+        t = self.tile_of(tag)
+        return t is not None and bool(self.flag(t))
+
+    def set_solid(self, tag):
+        """Kind `tag`'s solid switch flipped (§2.1): its picture's flag 0,
+        so every use of the picture turns with it. The undo entry, as a
+        move's, or None (the hero has no switch; a kind with no picture)."""
+        t = self.tile_of(tag)
+        if t is None or tag == self.j.hero():
+            return None
+        before = self._snap()
+        if not self._set_flag(t, not self.flag(t)):
+            return None
+        return ("kinds", before, self._snap(), False, (tag, THINGS), (tag, THINGS))
+
     def _to_things(self, tile):
         """Every cell of picture `tile`, on every level, a thing of one kind
         there: that kind's tag."""
@@ -337,9 +357,10 @@ class Kinds:
         for n in range(m.count()):
             se = m.scene(n)
             moved = False
-            for cy in range(h):
+            lx0, ly0 = m.origin(n)
+            for cy in range(ly0, ly0 + h):
                 for cx in range(w):
-                    mx = n * w + cx
+                    mx = lx0 + cx
                     if tm is not None and tm.mget(mx, cy) == tile:
                         tm.mset(mx, cy, -1)
                         se.rows.append({"tag": tag, "tile": tile, "x": mx * 8, "y": cy * 8,
@@ -428,7 +449,8 @@ class Kinds:
     def look(self, cv, th, key, r, ground):
         """Stamp `key`'s picture in its kind's look, centred in `r` on
         `ground`: Ground with its firm edge, Backdrop on the sky faded into
-        it, a thing with its rule dot; the sky a tile of its colour."""
+        it, a thing with its rule dot (a solid thing Ground's edge too); the
+        sky a tile of its colour."""
         x, y, w, h = r
         u = self.j.u
         s = min(w, h) * 2 // 3 // 8 * 8 or 8
@@ -446,15 +468,15 @@ class Kinds:
             cv.rect(px, py, s, s, ground)
         ox, oy = sh.tile_origin(t)
         cv.sspr(sh, ox, oy, 8, 8, px, py, s, s, 0)
-        if kind == GROUND:
+        if kind == GROUND or (kind == THINGS and self.flag(t)):     # a solid thing too
             e = max(2, s // 16)
             for k in range(e):
                 cv.rectb(px - e + k, py - e + k, s + 2 * (e - k), s + 2 * (e - k), EDGE)
-        elif kind == BACKDROP:
+        if kind == BACKDROP:
             cv.fillp(HALF)
             cv.rect(px, py, s, s, ground)
             cv.fillp()
-        else:
+        elif kind == THINGS:
             self.dot(cv, th, key, px + s, py, max(4, s // 8))
 
     def dot(self, cv, th, tag, x, y, rad):
@@ -567,10 +589,11 @@ class Kinds:
         tm, fl = p.tilemap, p.flags
         if tm is None or fl is None:
             return
-        lw, _lh = self.j.mapview().size()
+        lx0, ly0 = self.j.mapview().origin(n)
         u = self.j.u
         cx0, cy0 = cam
-        x0 = n * lw + cx0
+        x0 = lx0 + cx0
+        cy0 = ly0 + cy0
         e = max(2, cell // 12)
         for cy in range(rows):
             for cx in range(cols):

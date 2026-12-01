@@ -8,9 +8,11 @@ left alone leaves the program as it was.
 A strip is a rule read left to right: its trigger (`when`), then its
 actions. On a thing's page each top-level statement of its `on_update`
 is a strip: an `if` whose condition is a trigger Junior knows, its body
-the actions, or the `always` block, whose body runs every frame after the
-page's rules (docs/junior_learning_2026-12.md §5); its `on_start` body,
-where it has one, is the strip "level starts". The level's page is the
+the actions, or an `always` block, whose body runs every frame after the
+page's rules (docs/junior_learning_2026-12.md §5); each `on_start` script
+with a body is a strip "level starts". A trigger may stand on as many strips
+as the child makes, "always" and "level starts" too, as Scratch lets a
+sprite have two forever scripts (owner, 2026-12-01). The level's page is the
 program's own scripts, the same way. A rule belongs to a kind of thing
 (§2.2): "bump:moy" on the coin's page is every coin's rule, fired once as
 a touch begins (the `actor_bumps` block). A statement or an action Junior
@@ -44,11 +46,17 @@ WHEN, MOVE, SOUND, LOOK, WORLD, NONE = "when", "move", "sound", "look", "world",
 _DIRS = ("left", "right", "up", "down")
 _PRESS = ("up", "down", "left", "right", "a", "b")
 
-# The actions: key -> (kind, the block picture, its word, things' pages only).
+# The actions: key -> (kind, the block picture, its word, where: False on
+# every page, True on things' pages only, HERO on the hero's only).
+HERO = "hero"
 ACTIONS = {
-    "walk": (MOVE, "change_my_x", "walk that way", False),
-    "jump": (MOVE, "change_my_y", "jump", False),
-    "fall": (MOVE, "fall", "fall", False),
+    "walk": (MOVE, "change_my_x", "walk that way", HERO),
+    "jump": (MOVE, "change_my_y", "jump", HERO),
+    "fall": (MOVE, "fall", "fall", HERO),
+    "move:right": (MOVE, "actor_move", "move right", True),
+    "move:left": (MOVE, "actor_move", "move left", True),
+    "move:up": (MOVE, "actor_move", "move up", True),
+    "move:down": (MOVE, "actor_move", "move down", True),
     "sfx": (SOUND, "sfx", "a sound", False),
     "music": (SOUND, "music", "music on", False),
     "hide": (LOOK, "hide", "hide", True),
@@ -58,11 +66,16 @@ ACTIONS = {
     "next": (WORLD, "next_level", "next level", False),
     "again": (WORLD, "level_again", "the level again", False),
 }
-ACTION_ORDER = ("walk", "jump", "fall", "sfx", "music", "gone", "hide", "show", "score", "next", "again")
+# The picker's order: the tiles the starter's levels need first (§5).
+ACTION_ORDER = ("walk", "jump", "fall", "sfx", "again", "next", "move:right", "move:left",
+                "move:up", "move:down", "score", "gone", "music", "hide", "show")
+MOVES = ("right", "left", "up", "down")
 
-# The procs the starter's actions call: action -> (proc name, its parameters' count).
+# The procs the starter's actions call: action -> (proc name, its parameters'
+# count). A sound is the starter's `sound(n)` where the cart has it (it tells
+# the doors one played), else the `sfx` block.
 _PROC_ACTIONS = {"walk": ("walk", 1), "jump": ("jump", 1), "fall": ("fall", 1),
-                 "next": ("next_level", 0), "again": ("restart", 0)}
+                 "sfx": ("sound", 1), "next": ("next_level", 0), "again": ("restart", 0)}
 _FRESH = {"walk": 2, "jump": 3, "fall": 5}      # a new tile's number
 _SCORE = "score"
 _DEFAULT_RANGE = (1, 10)
@@ -165,6 +178,8 @@ def action_of(prog, b):
         return None
     if t in ("sfx", "music"):
         return t if _num(p.get("n")) else None
+    if t == "actor_move":
+        return "move:" + p["dir"] if p.get("dir") in MOVES and _num(p.get("n")) else None
     if t == "change_var":
         return "score" if p.get("var") == _SCORE and _num(p.get("value")) else None
     if t == "remove_actor":
@@ -176,6 +191,8 @@ def action_of(prog, b):
 
 def make_action(prog, key):
     """A fresh statement block for action `key`."""
+    if key == "sfx" and not _has_proc(prog, "sfx"):
+        return {"t": "sfx", "p": {"n": 0}}
     if key in _PROC_ACTIONS:
         name, n = _PROC_ACTIONS[key]
         args = [number_range(prog, {"t": B.CALL, "p": {"name": name, "args": [0]}})[0]] \
@@ -183,8 +200,10 @@ def make_action(prog, key):
         if key in _FRESH:
             args = [_FRESH[key]]
         return {"t": B.CALL, "p": {"name": name, "args": args}}
-    if key in ("sfx", "music"):
+    if key == "music":
         return {"t": key, "p": {"n": 0}}
+    if key.startswith("move:"):
+        return {"t": "actor_move", "p": {"dir": key[5:], "n": 1}}
     if key == "score":
         return {"t": "change_var", "p": {"var": _SCORE, "value": 1}}
     if key == "gone":
@@ -199,7 +218,7 @@ def number_of(b):
     if t == B.CALL:
         args = p.get("args") or []
         return args[0] if args and _num(args[0]) else None
-    if t in ("sfx", "music"):
+    if t in ("sfx", "music", "actor_move"):
         return p.get("n")
     if t == "change_var":
         return p.get("value")
@@ -251,13 +270,6 @@ def _is_always(b):
     return isinstance(b, dict) and b.get("t") == _ALWAYS and isinstance(b.get("c"), list)
 
 
-def _always(body):
-    for b in body or ():
-        if _is_always(b):
-            return b
-    return None
-
-
 def is_body(b):
     """A bare call with no arguments: a thing's body, kept and not shown."""
     return (isinstance(b, dict) and b.get("t") == B.CALL and not b.get("c")
@@ -289,14 +301,15 @@ def pages(prog, tags=()):
 
 
 def strips(prog, key):
-    """Page `key`'s strips, top to bottom: "level starts" first where its
-    `on_start` has a body, then a strip for each statement of its
-    `on_update` but its body (its always strip among them, last of its
+    """Page `key`'s strips, top to bottom: a "level starts" for each
+    `on_start` with a body, then a strip for each statement of its
+    `on_update` but its body (its always strips among them, last of its
     rules)."""
     out = []
-    start = _hat(prog, key, "on_start")
-    if start is not None and start.get("c"):
-        out.append(Strip(START, "start", start, start["c"], None))
+    scripts = _scripts(prog, key)
+    for s in scripts or ():
+        if isinstance(s, dict) and s.get("t") == "on_start" and (s.get("c") or _p(s).get("row")):
+            out.append(Strip(START, "start", s, s.setdefault("c", []), scripts))
     upd = _hat(prog, key, "on_update")
     if upd is not None:
         body = upd.get("c") or []
@@ -328,35 +341,38 @@ def tags_of(prog, scene=()):
 
 def triggers(prog, key, tags=()):
     """The triggers legal on page `key`: the keys, a bump by each other
-    thing on a thing's page, and "always" and "level starts" while the page
-    has none."""
-    out = ["held:lr", "held:left", "held:right", "held:up", "held:down", "press:up",
-           "press:down", "press:a", "press:b"]
+    thing on a thing's page, "always" and "level starts"."""
+    out = ["held:lr", "held:left", "held:right", "held:up", "held:down", "press:a",
+           "press:b", "press:up", "press:down"]
     if key != LEVEL:
         out.extend("bump:" + t for t in tags if t != key)
-    upd = _hat(prog, key, "on_update")
-    if _always(upd.get("c") if upd is not None else None) is None:
-        out.append("always")
-    start = _hat(prog, key, "on_start")
-    if start is None or not start.get("c"):
-        out.append("start")
+    out.append("always")
+    out.append("start")
     return out
 
 
-def actions(prog, key):
+def _has_proc(prog, act):
+    name, n = _PROC_ACTIONS[act]
+    pd = _proc(prog, name)
+    return pd is not None and len(B.proc_params(pd)) == n
+
+
+def actions(prog, key, hero=None):
     """The actions legal on page `key`: those whose proc or variable the
-    cart has, a thing's own looks only on a thing's page."""
+    cart has, a thing's own only on a thing's page, the hero's (walk, jump,
+    fall) only on the hero's page where the cart names its hero (`hero`)."""
     out = []
     names = B.collect_vars(prog)
     for k in ACTION_ORDER:
         kind, _pic, _w, own = ACTIONS[k]
         if own and key == LEVEL:
             continue
-        if k in _PROC_ACTIONS:
-            name, n = _PROC_ACTIONS[k]
-            pd = _proc(prog, name)
-            if pd is None or len(B.proc_params(pd)) != n:
-                continue
+        if own == HERO and hero is not None and key != hero:
+            continue
+        if own is True and hero is not None and key == hero:
+            continue
+        if k in _PROC_ACTIONS and k != "sfx" and not _has_proc(prog, k):
+            continue
         if k == "score" and _SCORE not in names:
             continue
         out.append(k)
@@ -380,22 +396,32 @@ def add_rule(prog, key, when, acts=None):
     (the blocks, taken as they are); its strip's index on the page."""
     acts = list(acts or ())
     if when == "start":
-        start = _hat(prog, key, "on_start", make=True)
-        start.setdefault("c", []).extend(acts)
-        return 0
-    upd = _hat(prog, key, "on_update", make=True)
-    body = upd.setdefault("c", [])
-    if when == "always":
-        rule = _always(body)
-        if rule is not None:
-            rule["c"].extend(acts)
-        else:
-            rule = {"t": _ALWAYS, "p": {}, "c": acts}
-            at = len(body)
-            while at > 0 and is_body(body[at - 1]):
-                at -= 1
-            body.insert(at, rule)
+        # the first empty `on_start` takes it, else a new one after the others
+        scripts = _scripts(prog, key, make=True)
+        rule = None
+        at = len(scripts)
+        for k, s in enumerate(scripts):
+            if isinstance(s, dict) and s.get("t") == "on_start":
+                at = k + 1
+                if not s.get("c") and rule is None:
+                    rule = s
+        if rule is None:
+            rule = {"t": "on_start", "p": {}, "c": []}
+            scripts.insert(at, rule)
+        rule.setdefault("c", []).extend(acts)
+        if not acts:
+            rule.setdefault("p", {})["row"] = True      # shown while it has no action yet
+    elif when == "always":
+        upd = _hat(prog, key, "on_update", make=True)
+        body = upd.setdefault("c", [])
+        rule = {"t": _ALWAYS, "p": {}, "c": acts}
+        at = len(body)
+        while at > 0 and is_body(body[at - 1]):
+            at -= 1
+        body.insert(at, rule)
     else:
+        upd = _hat(prog, key, "on_update", make=True)
+        body = upd.setdefault("c", [])
         rule = {"t": "if", "p": {"cond": make_trigger(when)}, "c": acts}
         body.insert(_last_shown(body), rule)
     for i, s in enumerate(strips(prog, key)):
@@ -409,6 +435,7 @@ def remove_rule(prog, key, i):
     s = strips(prog, key)[i]
     if s.kind == START:
         del s.stmt["c"][:]
+        _p(s.stmt).pop("row", None)
         return
     for j, b in enumerate(s.where):
         if b is s.stmt:
@@ -446,7 +473,7 @@ def set_number(prog, key, i, j, v):
     p = b.setdefault("p", {})
     if t == B.CALL:
         p["args"][0] = v
-    elif t in ("sfx", "music"):
+    elif t in ("sfx", "music", "actor_move"):
         p["n"] = v
     elif t == "change_var":
         p["value"] = v

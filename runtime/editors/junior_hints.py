@@ -1,0 +1,423 @@
+# Map (grep -n a name to jump there):
+#   Hints             Moy's hints and the stars: what Junior reads of the run it hosts
+#   Hints.watch       one frame of the run: progress, restarts, the level moving on
+#   Hints.current     the hint showing now: (kind, level or None, stage)
+#   Hints.path        hint 2's steps through Junior's own targets, in order
+#   Hints.pointed     the step the hand points at among what the last draw placed
+#   Hints.edited      a page edited: its hint goes, a "?" stays
+#   Hints.draw        the bubble beside Moy, and the hand over its target
+"""Moy's hints and the stars (docs/junior_learning_2026-12.md §3.11, §4):
+Junior watches the run it hosts, never the cart (rule L1), and reads the
+program only to pick a hint (rule L2).
+
+WHAT IT READS. The program's `level`, the hero's actor in the run's world
+(a new actor object while the level stays is a restart), the keys the game
+holds, and the time the game has them. Per level it keeps the hero's
+furthest point to the right and how long it has played since that last grew.
+
+STUCK (§4.2). 15 seconds of play, or three restarts, with no new furthest
+point: hint 1. Another 15 seconds, two more restarts or a tap on Moy: hint 2.
+The general hints: idle (30 seconds with no play and no edit), can't move
+(left or right held 3 seconds with the hero still), runaway (three restarts in
+two seconds), no hero, falling through (three restarts in which the hero never
+stood).
+
+WHICH (§4.3). The level's challenge, from the cart's Junior field, unless an
+earlier level it needs has lost its target (the action that level's fix put
+on its page): that level's hint shows first. A level that earns no star
+(Level 1) shows the can't-move hint.
+
+STARS (§3.11). A level is beaten when the game moves on from it with the hero
+in its right quarter; a beaten level that earns one has a star, kept in the
+console's settings by the cart's path, never in the cart. The last star
+sends the console's Game Maker badge (§8.4).
+"""
+
+import ui_draw as _ui
+import junior_rules as R
+
+STALL_S = 15.0                  # play with no new furthest point: a hint's next tier
+STALL_RESTARTS = (3, 2)         # restarts with no progress: hint 1, then hint 2
+IDLE_S = 30.0                   # no play and no edit on a starter
+STILL_S = 3.0                   # left or right held with the hero still
+RUNAWAY = (3, 2.0)              # restarts within that many seconds of Junior's frames
+FALLS = 3                       # restarts with the hero never standing
+STOOD = 8                       # frames at one height that count as standing
+STARS = "junior_stars"          # the settings row: {cart path: [levels]}
+BADGE = "game_maker"
+
+IDLE, STILL, RUNAWAY_K, NOHERO, FALLING, LEVEL = (
+    "idle", "still", "runaway", "nohero", "falling", "level")
+
+
+class Hints:
+    """Moy's hints and the stars of Junior `j` (runtime/editors/junior.py)."""
+
+    def __init__(self, j):
+        self.j = j
+        self.ws = j.ws
+        self.reset()
+
+    def reset(self):
+        """A cart (or a session) begins: nothing seen, nothing shown."""
+        self._level = None          # the run's level when last read
+        self._actor = None          # the hero's actor when last read
+        self.far = {}               # level -> the hero's furthest x in it
+        self.stall = 0.0            # play since the furthest point last grew
+        self.restarts = 0           # restarts since it last grew
+        self.stage = 0              # 0 none, 1 hint 1, 2 hint 2
+        self.kind = None            # the hint showing: LEVEL or a general one
+        self.mark = False           # a small "?": a hint went, it may come back
+        self.hidden = set()         # levels whose hints the bubble's x hid
+        self.idle = 0.0
+        self.still = 0.0
+        self._last_x = None
+        self.recent = []            # when the last restarts were (`clock`)
+        self.clock = 0.0            # seconds of Junior's frames
+        self.falls = 0
+        self._stood = 0             # frames the hero has kept one height
+        self._ever = False          # it stood in this attempt
+        self._last_y = None
+        self.x = 0                  # the hero's last x and y in the level
+        self.won = False
+
+    # -- the cart's field --------------------------------------------------------------
+
+    def challenges(self):
+        got = self.j.field().get("challenges")
+        return got if isinstance(got, list) else []
+
+    def challenge(self, n):
+        ch = self.challenges()
+        c = ch[n] if 0 <= n < len(ch) else None
+        return c if isinstance(c, dict) else None
+
+    def earns(self, n):
+        c = self.challenge(n)
+        return c is not None and c.get("star", True) is not False
+
+    def _act(self, c):
+        for k in ("rule", "add"):
+            v = c.get(k)
+            if isinstance(v, list) and len(v) == 2:
+                return v[1]
+        return c.get("number")
+
+    def target(self, n):
+        """Whether level `n`'s fix is on its page: its action anywhere on
+        it (a move any way)."""
+        c = self.challenge(n)
+        if c is None:
+            return True
+        act = self._act(c)
+        page = c.get("page")
+        prog = self.j.program()
+        for s in R.strips(prog, page):
+            for a in s.acts or ():
+                got = R.action_of(prog, a)
+                if got == act or (got and act and got.split(":")[0] == act.split(":")[0]
+                                  and act.startswith("move:")):
+                    return True
+        return False
+
+    def wanted(self, n):
+        """The level whose hint shows for level `n`: the first level it
+        needs whose target is missing, else `n`."""
+        c = self.challenge(n)
+        for k in (c.get("needs") or ()) if c else ():
+            if isinstance(k, int) and not self.target(k):
+                return k
+        return n
+
+    # -- the stars ---------------------------------------------------------------------
+
+    def _path(self):
+        return self.ws.editor_app._path()
+
+    def stars(self):
+        rows = self.ws.system.get(STARS, None)
+        got = rows.get(self._path()) if isinstance(rows, dict) else None
+        return set(got) if isinstance(got, list) else set()
+
+    def star(self, n):
+        have = self.stars()
+        if n in have or not self.earns(n):
+            return
+        have.add(n)
+        rows = self.ws.system.get(STARS, None)
+        rows = dict(rows) if isinstance(rows, dict) else {}
+        rows[self._path()] = sorted(have)
+        self.ws.system.set(STARS, rows)
+        if self.finished():
+            self.ws.ach.award(BADGE)
+
+    def finished(self):
+        want = [n for n in range(len(self.challenges())) if self.earns(n)]
+        have = self.stars()
+        return bool(want) and all(n in have for n in want)
+
+    def first_open(self, count):
+        """The level a copy opens on: the first that earns a star and has
+        none (Level 2 for a fresh copy), else the first."""
+        have = self.stars()
+        for n in range(min(count, len(self.challenges()))):
+            if self.earns(n) and n not in have:
+                return n
+        return 0
+
+    # -- watching the run --------------------------------------------------------------
+
+    def _hero(self):
+        hero = self.j.hero()
+        ns = self.ws.ns
+        sc = ns.get("_moy_scenes") if ns is not None else None
+        if hero is None or sc is None:
+            return None
+        return sc.world().first(hero)
+
+    def watch(self, dt):
+        """One drawn frame of Junior: the run read, the timers moved, a
+        hint raised where the child is stuck."""
+        ws = self.ws
+        j = self.j
+        if not self.challenges() or not ws.editor_app.playing():
+            return
+        dt = min(dt, 0.1)
+        self.clock += dt
+        ns = ws.ns
+        level = ns.get("level") if ns is not None else None
+        if type(level) is not int:
+            return
+        playing = ws.wm.input_holder() == "desktop" and not ws.pause.open
+        if playing:
+            self.idle = 0.0
+        else:
+            self.idle += dt
+        a = self._hero()
+        if self._level is not None and level != self._level:
+            self._moved_on(self._level, level)
+        elif a is not None and self._actor is not None and a is not self._actor:
+            self._restarted()
+        self._level = level
+        self._actor = a
+        if a is None:
+            if self.kind is None and playing:
+                self._show(NOHERO, 1)
+            return
+        x = a.x - j.mapview().origin(level)[0] * 8
+        self.x = x
+        if x > self.far.get(level, -1):
+            self.far[level] = x
+            self.stall = 0.0
+            self.restarts = 0
+        elif playing:
+            self.stall += dt
+        # standing: one height for a few frames
+        if a.y == self._last_y:
+            self._stood += 1
+            if self._stood >= STOOD:
+                self._ever = True
+        else:
+            self._stood = 0
+        self._last_y = a.y
+        # can't move: left or right held, the hero still
+        btn = ns.get("btn")
+        held = playing and btn is not None and (btn("left") or btn("right"))
+        if held and self._last_x == a.x:
+            self.still += dt
+        else:
+            self.still = 0.0
+        self._last_x = a.x
+        self._raise()
+
+    def _restarted(self):
+        now = self.clock
+        self.recent = [t for t in self.recent if now - t < RUNAWAY[1]] + [now]
+        self.restarts += 1
+        self.falls = 0 if self._ever else self.falls + 1
+        self._ever = False
+        self._stood = 0
+        if len(self.recent) >= RUNAWAY[0]:
+            self._show(RUNAWAY_K, 1)
+
+    def _moved_on(self, was, now):
+        """The game went from level `was` to `now`: beaten where it went on
+        with the hero in the level's right quarter."""
+        lw = self.j.mapview().size()[0] * 8
+        if now == was + 1 and self.x >= lw * 3 // 4:
+            self.star(was)
+        self.stall = 0.0
+        self.restarts = 0
+        self.falls = 0
+        self.recent = []
+        self._go()
+
+    def _raise(self):
+        """The tier the child's stall has reached, for the hint it wants."""
+        if self.kind in (RUNAWAY_K, NOHERO) or (self._level in self.hidden):
+            return
+        if self.falls >= FALLS:
+            self._show(FALLING, 1)
+            return
+        if self.still >= STILL_S:
+            self._show(STILL, 2)
+            return
+        if self.idle >= IDLE_S and self.kind is None:
+            self._show(IDLE, 1)
+            return
+        tier = 0
+        if self.stall >= 2 * STALL_S or self.restarts >= sum(STALL_RESTARTS):
+            tier = 2
+        elif self.stall >= STALL_S or self.restarts >= STALL_RESTARTS[0]:
+            tier = 1
+        if tier > (self.stage if self.kind == LEVEL else 0):
+            self._show(LEVEL, tier)
+
+    def _show(self, kind, stage):
+        if self.kind == kind and self.stage >= stage:
+            return
+        self.kind = kind
+        self.stage = stage
+        self.mark = False
+        self.ws.mark_dirty()
+
+    def _go(self):
+        if self.kind is not None:
+            self.mark = True
+        self.kind = None
+        self.stage = 0
+
+    # -- the child's own moves ---------------------------------------------------------
+
+    def rerun(self):
+        """Junior started the run again (an edit, Undo, a level's page): no
+        restart and no level moving on of the game's own."""
+        self._level = None
+        self._actor = None
+
+    def edited(self, page=None):
+        """An edit: the idle clock starts again, and a hint whose path goes
+        through `page` goes, a "?" left (it comes back if the child stalls
+        again)."""
+        self.idle = 0.0
+        if self.kind in (RUNAWAY_K, FALLING, NOHERO, IDLE):
+            self._go()
+            return
+        lvl = self.level()
+        c = self.challenge(lvl) if lvl is not None else None
+        if self.kind == LEVEL and (c is None or page is None or c.get("page") == page):
+            self._go()
+            self.stall = 0.0
+            self.restarts = 0
+
+    def tapped_moy(self):
+        """A tap on Moy: hidden hints back, a hint 1 grown to hint 2."""
+        self.hidden.discard(self._level)
+        if self.kind == LEVEL and self.stage == 1:
+            self.stage = 2
+        elif self.kind is None and self.challenge(self.j.level) is not None:
+            self._show(LEVEL, 1 if not self.mark else 2)
+
+    def dismiss(self):
+        """The bubble's x: this level's hints hidden for the session."""
+        if self._level is not None:
+            self.hidden.add(self._level)
+        self._go()
+        self.mark = True
+
+    # -- what shows ---------------------------------------------------------------------
+
+    def level(self):
+        """The level whose challenge the showing level hint is: the frame's,
+        or one it needs (§4.3)."""
+        n = self.j.level
+        if self.challenge(n) is None:
+            return None
+        return self.wanted(n)
+
+    def current(self):
+        """(kind, its challenge's level or None, stage), or None."""
+        if self.kind is None:
+            return None
+        if self.kind == LEVEL:
+            n = self.level()
+            if n is None:
+                return None
+            if not self.earns(n):
+                return (STILL, n, self.stage)
+            return (LEVEL, n, self.stage)
+        return (self.kind, None, self.stage)
+
+    def path(self):
+        """Hint 2's steps (§4.4), each a test on a target the draw places,
+        in the order the child takes them; [] where the hint has none."""
+        cur = self.current()
+        if cur is None or cur[2] < 2:
+            return []
+        kind, n, _s = cur
+        if kind == RUNAWAY_K:
+            return [lambda t: t == ("undo", False)]
+        if kind == STILL:
+            hero = self.j.hero()
+            return [lambda t: t == ("tab", "rules"), lambda t: t == ("page", hero)] \
+                + self._rule_steps(hero, "held:lr", "walk")
+        if kind != LEVEL:
+            return []
+        c = self.challenge(n)
+        page = c.get("page")
+        steps = [lambda t: t == ("tab", "rules"), lambda t: t == ("page", page)]
+        if c.get("solid") and not self.j.kinds().solid(page):
+            return steps + [lambda t: t == ("solid", page)]
+        if c.get("number"):
+            i, k = self._tile_of(page, c["number"])
+            if i is None:
+                return steps
+            return steps + [lambda t: t == ("tile", i, k), lambda t: t[0] == "num"
+                            and t[1] == self._more(i, k)]
+        rule = c.get("rule") or c.get("add")
+        if isinstance(rule, list) and len(rule) == 2:
+            return steps + self._rule_steps(page, rule[0], rule[1])
+        return steps
+
+    def _rule_steps(self, page, when, act):
+        prog = self.j.program()
+        i = None
+        for k, s in enumerate(R.strips(prog, page)):
+            if s.when == when:
+                i = k
+        out = []
+        if i is None:
+            out = [lambda t: t == ("rule", -1, -1), lambda t: t == ("pick", when)]
+        else:
+            out = [lambda t: t == ("add", i, -1)]
+        return out + [lambda t: t == ("pick", act)]
+
+    def _tile_of(self, page, act):
+        prog = self.j.program()
+        for i, s in enumerate(R.strips(prog, page)):
+            for k, a in enumerate(s.acts or ()):
+                if R.action_of(prog, a) == act:
+                    return i, k
+        return None, None
+
+    def _more(self, i, k):
+        prog = self.j.program()
+        n = R.number_of(R.strips(prog, self.j.page)[i].acts[k]) \
+            if self.j.page is not None and i < len(R.strips(prog, self.j.page)) else None
+        return min(10, (n or 0) + 2)
+
+    def pointed(self):
+        """The rect the hand points at: the furthest step of the path the
+        last draw placed a target for, so it follows the child pick by pick;
+        and whether it is a picker's tile (it wears a ring)."""
+        steps = self.path()
+        targets = self.j._targets
+        for k in range(len(steps) - 1, -1, -1):
+            for r, t in targets:
+                try:
+                    hit = steps[k](t)
+                except (IndexError, TypeError):
+                    hit = False
+                if hit:
+                    return r, t[0] in ("pick", "num")
+        return None

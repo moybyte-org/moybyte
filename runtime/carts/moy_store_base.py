@@ -243,7 +243,7 @@ USER_NS_KEY = "author"
 VENDOR_KEY = "moybyte"
 VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles", "receives",
                  "achievements", "config", "edit", "targets", "app", "assets",
-                 "graduated", "editor", "glass", "pictures", "animates", "native", "audio_ring",
+                 "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
                  "entries", "wasi", "fixture", "seed", "api", "service_kib")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
@@ -256,7 +256,7 @@ API_LEVEL = 1
 # The API is frozen from the first public release; until then the level stays
 # and the fingerprint is re-pinned freely.
 API_FROZEN = False
-# API fingerprint: level 1 sha256 6d4202ea2dbd7143c0816fc04509881d621493d3619705ae9130f1867ce0972f
+# API fingerprint: level 1 sha256 49fdb797b9fbe53c6db0a58262a332d5470a01a5ddebac5a8e52d95383aea300
 API_LOWEST = 1
 
 

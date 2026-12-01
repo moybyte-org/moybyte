@@ -359,14 +359,16 @@ goes back.
   of the thing bumped (docs/junior_learning_2026-12.md §2.2). The starter's
   rules (the mockups predate the bump rules' move and gravity's strip):
   - on Moy's page: ← → held → walk that way (one rule for both directions,
-    speed 2); ↑ pressed → jump 3; always → fall 5 (gravity, 0 to 10);
+    speed 2); A pressed → jump 3; always → fall 5 (gravity, 0 to 10);
   - on the coin's: Moy bumps me → score +1, the coin sound, the coin goes;
   - on the flag's: Moy bumps me → next level;
   - on the spikes': Moy bumps me → the sound, the level again.
 
   A bump trigger is the other thing's picture with a star at its corner.
-  The always trigger is a round arrow; a page has one at most, and its
-  actions run every frame after the page's rules. The score is "+1" on
+  The always trigger is a round arrow; a page has as many always rows and
+  "level starts" rows as the child makes (owner, 2026-12-01), each with as
+  many actions as it lays out, and the always rows' actions run every frame
+  after the page's other rules. The score is "+1" on
   the game's coin counter. The level's page holds "level starts → music
   on" (`junior_rules-words`). A number tile shows its count as dots, 0 as
   an empty ring.
@@ -432,7 +434,7 @@ goes back.
   2026-12-01; docs/junior_learning_2026-12.md §7).
   - **Grow** on the bar opens the cart in the full Editor, on Blocks with
     the rule last touched selected (the block of its tile last picked, as
-    `jump(3)` inside `if btnp("up"):`), or from Music on the Music tab with
+    `jump(3)` inside `if btnp("a"):`), or from Music on the Music tab with
     the song selected. (`junior_peek`, drawn before, shows the Peek code
     view Grow replaced.)
   - In the full Editor, a band offers **Back to Junior** while Junior can
@@ -501,10 +503,26 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 - **Rules is the Blocks tab's program seen as strips**
   (`runtime/editors/junior_rules.py`): an edit is a Blocks undo step, saved
   at once, and the frame's playtest starts again. A thing's page is its
-  `on_update` (and its `on_start`, as "level starts"); the level's page is
-  the program's own scripts. A bump trigger is the `actor_bumps` block
-  ("bumps TAG?"), true on the frame a touch begins; the always strip is the
-  `always` block, whose body runs where it stands.
+  `on_update` (and its `on_start` scripts, each a "level starts" row); the
+  level's page is the program's own scripts. A bump trigger is the
+  `actor_bumps` block ("bumps TAG?"), true on the frame a touch begins; an
+  always row is an `always` block, whose body runs where it stands, and a
+  new one goes in after the page's other always rows. A pressed or held
+  button's word is the input in use's own keycap (`Junior.keys_word`, over
+  the shell's hint actions), never a written letter.
+- **The hero is the Junior field's** (`"junior": {"hero": ...}` in the
+  manifest, `Junior.hero`): the thing the Map's start, a new level and
+  Paint's first picture are, and the one page with no solid switch.
+- **A solid switch** stands at the top of every other thing's page: the
+  picture's flag 0, one of Junior's undo steps (`JuniorKinds.set_solid`).
+  The starter's body reads it through the Blocks tab's `solid at` and `top
+  of solid` blocks (a map cell or a thing whose picture has the flag), and
+  its `ride step` and `stand` blocks carry and push the hero (blocks.py's
+  solid helpers). **move** is the `actor_move` block: a way and a speed,
+  turning at Ground, a solid thing of another kind and the level's screen.
+- **A sound tile on the starter** calls its `sound(n)` proc, which plays
+  the sound and tells the coin door one played; on a cart without that
+  proc it is the plain `sfx` block.
 - **The starter's bare `body()` is hidden.** A bare call with no arguments
   at the top of an `on_update` is the thing's body (the ground, the walls,
   the level's ceiling): kept in its place, never a strip, and no bar to
@@ -514,10 +532,11 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   it, so with no fall action there is no pull. The jump's speed is fixed,
   so its height scales with the pull. A hero buried in Ground as the level
   starts is lifted to the first free cell above it.
-- **A level is a scene and a region of the one map**
+- **A level is a scene and a screen of the one map**
   (`runtime/editors/junior_map.py`). Level n is the scene `level<n+1>`,
   whose actors (its Moy, the start; its flag, the goal; its coins and
-  spikes) stand in the map's nth canvas-wide region. The starter restarts a
+  spikes) stand in the map's nth canvas-sized screen, as many to a row of
+  screens as the 128-cell map holds (`JuniorMap.origin`). The starter restarts a
   level by going to its scene again (`load_scene` starts the actor world
   afresh, so the coins come back) and goes on while the next level's scene
   has actors, so a level added on the Map is reachable.
@@ -540,7 +559,16 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   drawer's first stamp is the sky, the colour of the level's `cls`, which
   a tap steps through six. **Show me** lays the kinds over the page:
   Ground hatched inside its firm edges, Backdrop's dotted outline, and
-  every thing ringed with its rule dot.
+  every thing ringed with its rule dot, a solid one hatched inside its
+  ring; a solid thing's stamp wears Ground's firm edge.
+- **Moy's hints and the stars** (`runtime/editors/junior_hints.py`) read
+  the run Junior hosts, never the cart: the program's `level`, the hero's
+  actor in the run's world (`SceneWorld.first`) and the game's held keys.
+  The challenges are the Junior field's; the bubble beside the corner Moy
+  draws a hint's pictures, and hint 2's hand points at the next of
+  Junior's own targets on its path. A level's star is kept in the
+  console's settings (`junior_stars`), and the last one sends the Game
+  Maker badge.
 - **Map** edits through the full Editor's cores: a tile stamp or the
   eraser on a tile is a `MapEditor` stroke, a thing's stamp a `SceneEditor`
   placement on the level's scene (Moy's stamp moves the level's one start).

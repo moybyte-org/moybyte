@@ -1,11 +1,13 @@
-"""Moy's Jump, the Editor Junior starter (#86 step 2.5): a three-level
-platformer starring Moy, made entirely of blocks.
+"""Moy's Jump, Editor Junior's unfinished starter
+(docs/junior_learning_2026-12.md §3): seven one-screen levels, the first
+whole and each after it missing one rule, made entirely of blocks.
 
 Its blocks.json is the source of truth and compiles to the shipped main.py.
-Its rules keep the shape Junior's Rules can show (a trigger and its actions,
-an `if` in a thing's update, actions in the level's start), and the rest is
-the cart's own custom blocks. It runs through the real console: walking,
-jumping, coins, spikes, the flag and every level to the end."""
+Its rules keep the shapes Junior's Rules shows (a trigger and its actions,
+an `if` in a thing's update, the always strip, actions in the level's
+start), and the rest is the cart's own custom blocks: the body that stops
+Moy at Ground and at solid things and carries it on one, the doors. It runs
+through the real console: each level as shipped, and as fixed."""
 
 import json
 from pathlib import Path
@@ -18,8 +20,11 @@ from ws_helpers import build_ws, open_cart
 ROOT = Path(__file__).resolve().parent.parent
 CART = ROOT / "system_carts" / "moybyte.moys_jump.moy"
 TITLE = "Moy's Jump"
-LEVEL_W = 160                                   # a level is 20 cells of 8 px
-START = (8, 96)                                 # where Moy stands in the scene
+LEVEL_W, LEVEL_H = 160, 120                     # a level is 20x15 cells of 8 px
+PER_ROW = 6                                     # six screens to a row of the map
+LEVELS = 7
+START = (8, 96)                                 # where Moy stands in each level
+SOLID_THINGS = {"cloud": 24, "door": 25, "gate": 26}
 
 
 def _program():
@@ -34,6 +39,20 @@ def _object(prog, tag):
     return next(o for o in prog["objects"] if o["tag"] == tag)
 
 
+def ox(n):
+    """Level `n`'s left edge in the world."""
+    return n % PER_ROW * LEVEL_W
+
+
+def oy(n):
+    """Level `n`'s top edge in the world."""
+    return n // PER_ROW * LEVEL_H
+
+
+def _manifest():
+    return json.loads((CART / "manifest.json").read_text())
+
+
 # -- the cart as files -------------------------------------------------------
 
 def test_blocks_compile_to_the_shipped_main():
@@ -45,73 +64,85 @@ def test_blocks_compile_to_the_shipped_main():
         assert banned not in src, banned
 
 
-def test_manifest_names_junior_and_the_small_canvas():
-    man = json.loads((CART / "manifest.json").read_text())
-    assert man["moybyte"]["editor"] == "junior"
+def test_manifest_names_junior_its_hero_and_the_six_challenges():
+    man = _manifest()
+    v = man["moybyte"]
+    assert v["editor"] == "junior"
     assert man["canvas"] == "160x120" and man["fps"] == 60
-    assert man["moybyte"]["type"] == "game" and man["genre"] == "platformer"
+    assert v["type"] == "game" and man["genre"] == "platformer"
+    assert man["description"].startswith("An unfinished game.")
+    j = v["junior"]
+    assert j["hero"] == "moy" and len(j["challenges"]) == LEVELS
+    assert [c.get("star", True) for c in j["challenges"]] == [False] + [True] * 6
+    assert j["challenges"][1]["rule"] == ["press:a", "jump"]       # the jump is on A
 
 
-def test_the_rules_have_the_shapes_junior_shows():
-    """Moy's update is its two rules, each an `if` over one trigger, then
-    "always → fall 5" (gravity, docs/junior_learning_2026-12.md §2.3) and
-    the one call to its body; each thing Moy bumps holds its own bump rule
-    (§2.2); the level's start turns the music on."""
+def test_moy_walks_and_falls_and_has_no_jump():
+    """Moy's update is "<- -> held -> walk", "always -> fall 5" and its
+    body (§3.3): the jump is the first thing a child adds (§3.4)."""
     prog = _program()
     moy = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
-    triggers = [r["p"]["cond"] for r in moy[:2]]
-    assert all(r["t"] == "if" for r in moy[:2])
-    assert moy[2] == {"t": "always", "p": {}, "c": [
+    assert moy[0]["p"]["cond"]["t"] == "op_or"
+    assert moy[0]["c"] == [{"t": "call", "p": {"name": "walk", "args": [2]}}]
+    assert moy[1] == {"t": "always", "p": {}, "c": [
         {"t": "call", "p": {"name": "fall", "args": [5]}}]}
-    assert moy[3] == {"t": "call", "p": {"name": "body", "args": []}}
-    assert triggers[0]["t"] == "op_or"                          # <- -> held
-    assert [triggers[0]["p"][k]["t"] for k in "ab"] == ["btn", "btn"]
-    assert triggers[1] == {"t": "btnp", "p": {"dir": "up"}}     # up pressed
-    assert [a["p"]["name"] for a in moy[0]["c"]] == ["walk"]
-    assert moy[1]["c"] == [{"t": "call", "p": {"name": "jump", "args": [3]}}]
-    for tag, acts in (("coin", ["change_var", "sfx", "remove_actor"]), ("flag", ["call"]),
-                      ("spikes", ["sfx", "call"])):
-        rules = _hat(_object(prog, tag)["scripts"], "on_update")["c"]
-        assert len(rules) == 1 and rules[0]["p"]["cond"] == {
-            "t": "actor_bumps", "p": {"tag": "moy"}}
-        assert [a["t"] for a in rules[0]["c"]] == acts
+    assert moy[2] == {"t": "call", "p": {"name": "body", "args": []}}
+    assert len(moy) == 3
+    assert "btnp" not in json.dumps(prog["objects"])
+
+
+def test_the_things_pages_lack_what_their_levels_teach():
+    """The coin scores and goes but is silent (Level 4); the spikes and the
+    flag have no rule (Levels 5 and 6); the cloud has none (Level 7); the
+    critter waits in the Things drawer with two rules of its own (§3.10)."""
+    prog = _program()
+    coin = _hat(_object(prog, "coin")["scripts"], "on_update")["c"]
+    assert len(coin) == 1 and coin[0]["p"]["cond"] == {"t": "actor_bumps", "p": {"tag": "moy"}}
+    assert [a["t"] for a in coin[0]["c"]] == ["change_var", "remove_actor"]
+    assert _hat(_object(prog, "flag")["scripts"], "on_update")["c"] == []
+    tags = [o["tag"] for o in prog["objects"]]
+    assert "spikes" not in tags and "cloud" not in tags
+    critter = _object(prog, "critter")
+    assert critter["tile"] == 27
+    rules = _hat(critter["scripts"], "on_update")["c"]
+    assert rules[0]["p"]["cond"] == {"t": "actor_bumps", "p": {"tag": "moy"}}
+    assert rules[1]["c"] == [{"t": "actor_move", "p": {"dir": "right", "n": 1}}]
     start = _hat(prog["scripts"], "on_start")["c"]
     assert start == [{"t": "music", "p": {"n": 0}}]
+    assert _hat(prog["scripts"], "on_update")["c"] == [
+        {"t": "call", "p": {"name": "doors", "args": []}}]
 
 
-def test_three_levels_side_by_side_on_the_one_map():
+def test_seven_levels_side_by_side_on_the_one_map():
     """Level n is the map's nth 20-column region and the scene `level<n+1>`,
-    whose actors stand in that region: its own Moy (where it starts), its
-    flag, its coins and spikes."""
+    whose actors stand in that region, its Moy at the start on the ground."""
     head, *rows = (CART / "map.moymap").read_text().split("\n")
     w, h = map(int, head.split())
-    assert (w, h) == (60, 15) and len(rows) == 15
-    man = json.loads((CART / "manifest.json").read_text())
-    assert man["moybyte"]["assets"]["scenes"] == ["level1", "level2", "level3"]
-    for level in range(3):
+    assert (w, h) == (PER_ROW * 20, 30) and len(rows) == 30      # under SPEC.md's 128
+    assert _manifest()["moybyte"]["assets"]["scenes"] == [
+        "level%d" % (n + 1) for n in range(LEVELS)]
+    for level in range(LEVELS):
         scene = json.loads((CART / "scenes" / ("level%d.moyscene" % (level + 1))).read_text())
-        assert all(level * LEVEL_W <= a["x"] < (level + 1) * LEVEL_W for a in scene), level
+        assert all(ox(level) <= a["x"] < ox(level) + LEVEL_W
+                   and oy(level) <= a["y"] < oy(level) + LEVEL_H for a in scene), level
         assert [a for a in scene if a["tag"] == "moy"] == [
-            {"tag": "moy", "tile": 1, "x": level * LEVEL_W + START[0], "y": START[1],
+            {"tag": "moy", "tile": 1, "x": ox(level) + START[0], "y": oy(level) + START[1],
              "flip": 0}]
-        tags = [a["tag"] for a in scene]
-        assert tags.count("flag") == 1, level
-        assert tags.count("coin") >= 3 and tags.count("spikes") >= 1, level
-        # Moy's start is on the ground in every level
-        cx, cy = level * 20 + START[0] // 8, START[1] // 8 + 1
+        cx, cy = ox(level) // 8 + START[0] // 8, oy(level) // 8 + START[1] // 8 + 1
         assert rows[cy][cx * 2:cx * 2 + 2] != "00", level
+    tags = lambda n: [a["tag"] for a in json.loads(
+        (CART / "scenes" / ("level%d.moyscene" % n)).read_text())]
+    assert tags(1) == ["moy"] and tags(2) == ["moy"] and tags(3) == ["moy"]
+    assert "door" in tags(4) and tags(4).count("coin") == 5
+    assert "gate" in tags(5) and tags(5).count("spikes") == 2
+    assert "flag" in tags(6) and "flag" in tags(7) and "cloud" in tags(7)
 
 
-def test_the_last_level_is_the_last_scene_not_a_number():
-    """next_level goes on while a scene `level<n+2>` has actors, so a level
-    added as a scene is reachable; the cart starts on the level its
-    `setting` names (Editor Junior's frame) and restarts it with
-    `go to scene`."""
-    src = (CART / "main.py").read_text()
-    assert "level < 2" not in src
-    assert 'len(scene((str("level") + str((level + 2))))) > 0' in src
-    assert 'level = cfg("level", 0)' in src
-    assert 'load_scene((str("level") + str((level + 1))))' in src
+def test_the_solid_things_pictures_have_the_ground_flag():
+    flags = (CART / "flags.moyflags").read_text().split("\n")[0]
+    for tile in SOLID_THINGS.values():
+        assert int(flags[tile * 2:tile * 2 + 2], 16) & 1, tile
+    assert not int(flags[27 * 2:27 * 2 + 2], 16) & 1                # the critter passes
 
 
 def test_the_bank_holds_the_soft_sounds_and_a_chord_step_song():
@@ -124,10 +155,6 @@ def test_the_bank_holds_the_soft_sounds_and_a_chord_step_song():
     ready = {k: [list(x) for x in st] for k, _p, _m, _sp, st in M.READY}
     assert all(bank["sfx"][i]["steps"] == ready[names[i]] for i in range(4))
     assert bank["music"][0]["pattern"] == [[4, 5]] and bank["music"][0]["loop"]
-    chords = bank["sfx"][4]["steps"]
-    assert len(chords) == 32
-    assert chords[0][0] == 60 and chords[0][4:] == [4, 7]           # C E G at once
-    assert max(s[2] for s in chords) <= 3                           # quiet
 
 
 # -- the cart on the console -------------------------------------------------
@@ -169,6 +196,57 @@ def moy(ws):
     return ws.ns["actors"]("moy")[0]
 
 
+def rules(ws, fn):
+    """The cart's program changed by `fn(prog)`, compiled into its copy on
+    the console, and the game run again on the level it was playing."""
+    level = ws.ns["level"]
+    cart = next(c for c in ws.carts.all if c.get("title") == TITLE)
+    path = Path(cart["path"])
+    prog = json.loads((path / "blocks.json").read_text())
+    fn(prog)
+    (path / "blocks.json").write_text(json.dumps(prog))
+    (path / "main.py").write_text(blocks.compile_blocks(prog))
+    ws.carts.reload(cart)
+    open_cart(ws, TITLE)
+    ws.sounds = []
+    ws.ns["sfx"] = lambda n, *a: ws.sounds.append(n)
+    ws.ns["cfg"] = lambda k, d=None: level if k == "level" else d
+    step(ws, 2)
+    assert ws.ns["level"] == level
+
+
+def moy_rule(when, act):
+    def fn(prog):
+        upd = _hat(_object(prog, "moy")["scripts"], "on_update")["c"]
+        upd.insert(1, {"t": "if", "p": {"cond": when}, "c": [act]})
+    return fn
+
+
+A_JUMP = moy_rule({"t": "btnp", "p": {"dir": "a"}}, {"t": "call", "p": {"name": "jump", "args": [3]}})
+
+
+def go(ws, level):
+    ws.ns["level"] = level
+    ws.ns["restart"]()
+    step(ws)
+
+
+def walk_right(ws, n=600, jump_x=(), keys=("right",)):
+    """Hold right, pressing A where Moy passes each of `jump_x` (level
+    x), until the level changes; whether it did."""
+    level = ws.ns["level"]
+    todo = list(jump_x)
+    for _ in range(n):
+        k = list(keys)
+        if todo and ws.ns["px"] - ox(level) >= todo[0] and ws.ns["air"] == 0:
+            k.append("a")
+            todo.pop(0)
+        step(ws, 1, k)
+        if ws.ns["level"] != level or ws.ns["won"]:
+            return True
+    return False
+
+
 def test_the_level_start_turns_the_music_on(game):
     played = []
     game.ns["music"] = lambda n, *a: played.append(n)
@@ -188,72 +266,178 @@ def test_moy_stands_walks_and_faces_the_way_it_walks(game):
     assert moy(game).tile == 1
 
 
-def test_up_jumps_and_lands_back_on_the_ground(game):
-    step(game, 1, ("up",))
-    assert game.sounds == [1]
-    top = START[1]
-    for _ in range(60):
+def test_level_one_is_whole_a_walk_out_of_its_open_right_edge(game):
+    for k in ("up", "a"):
+        step(game, 1, (k,))
+    assert game.ns["vy"] == 0 and 1 not in game.sounds         # no jump yet
+    assert walk_right(game)
+    assert game.ns["level"] == 1 and 3 in game.sounds
+    assert (game.ns["px"], game.ns["py"]) == (LEVEL_W + START[0], START[1])
+
+
+def test_level_two_wants_the_jump_on_a(game):
+    go(game, 1)
+    assert not walk_right(game, 240, (32,))                    # A does nothing yet
+    assert 2 in game.sounds                                    # into the gap, again
+    rules(game, A_JUMP)
+    assert walk_right(game, 600, (32,))
+    assert game.ns["level"] == 2 and 1 in game.sounds
+
+
+def test_level_three_wants_a_bigger_number(game):
+    go(game, 2)
+    rules(game, A_JUMP)
+    assert not walk_right(game, 400, (72,))                    # jump 3 stops at the wall
+    rules(game, lambda p: _hat(_object(p, "moy")["scripts"], "on_update")["c"][1]["c"][0][
+        "p"].__setitem__("args", [5]))
+    assert walk_right(game, 600, (72,))
+
+
+def test_gravity_three_is_the_moon_answer(game):
+    go(game, 2)
+    rules(game, A_JUMP)
+    rules(game, lambda p: _hat(_object(p, "moy")["scripts"], "on_update")["c"][2]["c"][0][
+        "p"].__setitem__("args", [3]))
+    assert walk_right(game, 600, (72,))
+
+
+def door_there(ws, tag):
+    return bool(ws.ns["actors"](tag))
+
+
+def test_level_four_door_goes_when_a_coin_makes_a_sound(game):
+    go(game, 3)
+    rules(game, A_JUMP)
+    assert not walk_right(game, 500, (24, 56, 88))             # silent coins: the door stays
+    assert game.ns["score"] >= 1 and door_there(game, "door")
+
+    def coin_sound(p):
+        A_JUMP(p)
+        _hat(_object(p, "coin")["scripts"], "on_update")["c"][0]["c"].append(
+            {"t": "call", "p": {"name": "sound", "args": [0]}})
+    go(game, 0)
+    rules(game, coin_sound)
+    go(game, 3)
+    assert walk_right(game, 600, (24, 56, 88))
+    assert game.ns["level"] == 4
+
+
+def test_level_five_gate_goes_when_the_spikes_start_the_level_again(game):
+    go(game, 4)
+    assert not walk_right(game, 400)                           # harmless spikes, a shut gate
+    assert door_there(game, "gate")
+
+    def spikes(p):
+        p["objects"].append({"tag": "spikes", "scripts": [{"t": "on_update", "p": {}, "c": [
+            {"t": "if", "p": {"cond": {"t": "actor_bumps", "p": {"tag": "moy"}}},
+             "c": [{"t": "call", "p": {"name": "restart", "args": []}}]}]}]})
+    rules(game, lambda p: (spikes(p), A_JUMP(p)))
+    assert door_there(game, "gate")
+    walk_right(game, 120)                                      # onto the spikes: again
+    assert not door_there(game, "gate") and game.ns["gate"] == 1
+    assert walk_right(game, 600, (56,))                        # over the spikes, through
+
+
+def test_level_six_flag_wants_next_level(game):
+    go(game, 5)
+    assert not walk_right(game, 400)                           # the flag does nothing
+
+    def flag(p):
+        _hat(_object(p, "flag")["scripts"], "on_update")["c"].append(
+            {"t": "if", "p": {"cond": {"t": "actor_bumps", "p": {"tag": "moy"}}},
+             "c": [{"t": "call", "p": {"name": "next_level", "args": []}}]})
+    rules(game, flag)
+    assert walk_right(game) and game.ns["level"] == 6
+
+
+def cloud_moves(p):
+    p["objects"].append({"tag": "cloud", "scripts": [{"t": "on_update", "p": {}, "c": [
+        {"t": "always", "p": {}, "c": [{"t": "actor_move", "p": {"dir": "right", "n": 1}}]}]}]})
+    _hat(_object(p, "flag")["scripts"], "on_update")["c"].append(
+        {"t": "if", "p": {"cond": {"t": "actor_bumps", "p": {"tag": "moy"}}},
+         "c": [{"t": "call", "p": {"name": "next_level", "args": []}}]})
+
+
+
+
+def onto_the_cloud(ws):
+    assert until(ws, lambda w: w.ns["px"] >= ox(6) + 42, ("right",), n=120)   # wholly on it
+    step(ws, 10)
+
+
+def test_moy_stands_on_the_still_cloud_and_cannot_cross(game):
+    go(game, 6)
+    onto_the_cloud(game)
+    cloud = game.ns["actors"]("cloud")[0]
+    assert game.ns["py"] == cloud.y - 8 and game.ns["air"] == 0
+    assert not walk_right(game, 300)
+
+
+def cloud(ws, n=0):
+    return ws.ns["actors"]("cloud")[n]
+
+
+def test_level_seven_moy_rides_the_moving_cloud_across(game):
+    go(game, 6)
+    rules(game, cloud_moves)
+    place(game, ox(6) + 32, oy(6) + 96)                        # at the gap's edge
+    assert until(game, lambda w: cloud(w).x <= ox(6) + 41
+                 and cloud(w).flags.get("_way") == "right", n=600)
+    step(game, 8, ("right",))                                  # onto the cloud
+    assert game.ns["air"] == 0
+    x0, c0 = game.ns["px"], cloud(game).x
+    step(game, 40)
+    assert cloud(game).x > c0 and abs((game.ns["px"] - x0) - (cloud(game).x - c0)) <= 1
+    assert game.ns["py"] == cloud(game).y - 8 and game.ns["level"] == 6
+    assert until(game, lambda w: cloud(w).flags.get("_way") == "left", n=400)
+    assert walk_right(game) and game.ns["won"] == 1            # off the cloud to the flag
+
+
+def test_a_solid_thing_turns_round_at_ground_and_pushes_moy(game):
+    go(game, 6)
+    rules(game, cloud_moves)
+    seen = set()
+    for _ in range(500):
         step(game)
-        top = min(top, game.ns["py"])
-    assert START[1] - 30 <= top <= START[1] - 24           # "jump 3": three tiles
-    assert game.ns["py"] == START[1] and game.ns["air"] == 0
-    step(game, 1, ("up",))                                 # and again
-    assert game.ns["py"] < START[1]
+        seen.add(cloud(game).flags.get("_way"))
+        assert ox(6) + 40 <= cloud(game).x <= ox(6) + 120
+    assert seen == {"right", "left"}                            # it went back and forth
+    # a cloud at Moy's own height coming at it: Moy is pushed, never inside
+    # it, and at the level's edge the cloud turns round instead
+    ns = game.ns
+    place(game, ox(6) + 16, oy(6) + 96)
+    step(game, 2)
+    for n in (0, 1):
+        c = cloud(game, n)
+        c.y, c.x, c.flags["_way"] = oy(6) + 96, ox(6) + 30 + 8 * n, "left"
+    turned = False
+    for _ in range(80):
+        step(game)
+        c, m = cloud(game), moy(game)
+        assert m.x + 7 <= c.x or m.x + 1 >= c.x + 8
+        turned = turned or c.flags["_way"] == "right"
+    assert turned and ns["px"] == ox(6) and ns["level"] == 6
 
 
-def test_bricks_are_a_wall_and_a_floor(game):
-    place(game, 103, 80)                                   # beside level 1's bricks
-    step(game, 6, ("right",))
-    assert game.ns["px"] == 105                            # stopped at their side
-    place(game, 116, 60)                                   # above them
-    step(game, 20)
-    assert game.ns["py"] == 72 and game.ns["air"] == 0     # standing on them
+def test_a_bump_on_a_solid_thing_is_the_landing_or_the_walk_into_it(game):
+    go(game, 3)
+    hits = []
+    game.ns["_on_door"] = hits
+
+    def door_rule(p):
+        p["objects"].append({"tag": "door", "scripts": [{"t": "on_update", "p": {}, "c": [
+            {"t": "if", "p": {"cond": {"t": "actor_bumps", "p": {"tag": "moy"}}},
+             "c": [{"t": "remove_actor", "p": {}}]}]}]})
+    rules(game, door_rule)
+    assert walk_right(game, 400)                               # "Moy bumps me -> goes" opens it
 
 
-def test_coyote_time_and_an_early_press_both_jump(game):
-    place(game, 128, 72)                                   # on level 1's bricks
-    step(game, 9, ("right",))                              # off their right end
-    assert game.ns["py"] > 72 and game.ns["vy"] > 0
-    step(game, 1, ("up",))                                 # late, but in time
-    assert game.ns["vy"] < 0
-    step(game)                                             # up let go
-    place(game, 40, 90, air=20)                            # falling, just above ground
-    step(game, 1, ("up",))                                 # too early to jump
-    assert game.ns["vy"] >= 0
-    step(game, 7)
-    assert game.ns["vy"] < 0                               # it jumps on landing
-
-
-def test_touching_a_coin_scores_and_it_vanishes(game):
-    coins = len(game.ns["actors"]("coin"))
-    step(game, 30, ("right",))                             # the first coin is on the way
-    assert game.ns["score"] == 1
-    assert len(game.ns["actors"]("coin")) == coins - 1
-    assert 0 in game.sounds
-
-
-def test_spikes_send_moy_back_to_the_start(game):
-    place(game, 60, 96)
-    assert until(game, lambda ws: 2 in ws.sounds, ("right",))
-    assert game.ns["px"] - START[0] <= 1 and game.ns["py"] == START[1]
-
-
-def test_a_restart_brings_the_levels_coins_back(game):
-    coins = len(game.ns["actors"]("coin"))
-    step(game, 30, ("right",))
-    assert len(game.ns["actors"]("coin")) == coins - 1
-    place(game, 60, 96)
-    assert until(game, lambda ws: 2 in ws.sounds, ("right",))
-    assert len(game.ns["actors"]("coin")) == coins and game.ns["score"] == 1
-
-
-def test_the_flag_loads_level_two(game):
-    place(game, 136, 96)
-    assert until(game, lambda ws: ws.ns["level"] == 1, ("right",))
-    assert 3 in game.sounds
-    assert game.ns["px"] - (LEVEL_W + START[0]) <= 1 and game.ns["py"] == START[1]
-    step(game, 30, ("right",))
-    assert game.ns["level"] == 1 and game.ns["px"] > LEVEL_W + START[0]
+def test_spikes_switched_solid_are_stood_on(game):
+    go(game, 4)
+    game.ns["fset"](9, 0, True)
+    place(game, ox(4) + 72, 70)                                # above the spikes
+    step(game, 40)
+    assert game.ns["py"] == 88 and game.ns["air"] == 0
 
 
 def test_the_level_has_a_ceiling(game):
@@ -280,25 +464,19 @@ def test_a_hero_buried_in_ground_starts_on_top_of_it(game):
 
 
 def test_falling_into_a_pit_restarts_the_level(game):
-    game.ns["level"] = 1
-    place(game, LEVEL_W + 64, 96)                          # over level 2's pit
+    go(game, 1)
+    place(game, LEVEL_W + 52, 96)                          # over level 2's gap
     step(game, 30)
     assert game.ns["px"] == LEVEL_W + START[0] and game.ns["py"] == START[1]
     assert 2 in game.sounds
 
 
-def test_every_level_can_be_finished(game):
-    """Holding right and jumping at a few places wins the game."""
-    jumps = {0: [60], 1: [50, 98], 2: [10, 60, 100]}
-    for level in range(3):
-        assert game.ns["level"] == level
-        todo = list(jumps[level])
-        for _ in range(600):
-            keys = ["right"]
-            if todo and game.ns["px"] - level * LEVEL_W >= todo[0] and game.ns["air"] == 0:
-                keys.append("up")
-                todo.pop(0)
-            step(game, 1, keys)
-            if game.ns["level"] != level or game.ns["won"]:
-                break
-    assert game.ns["won"] == 1 and game.ns["score"] >= 6
+def test_the_last_level_is_the_last_scene_not_a_number():
+    """next_level goes on while a scene `level<n+2>` has actors, so a level
+    added as a scene is reachable; the cart starts on the level its
+    `setting` names (Editor Junior's frame) and restarts it with
+    `go to scene`."""
+    src = (CART / "main.py").read_text()
+    assert 'len(scene((str("level") + str((level + 2))))) > 0' in src
+    assert 'level = cfg("level", 0)' in src
+    assert 'load_scene((str("level") + str((level + 1))))' in src

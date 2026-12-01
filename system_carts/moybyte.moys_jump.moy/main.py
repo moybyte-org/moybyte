@@ -15,17 +15,137 @@ air = 0
 jbuf = 0
 jh = 0
 pull = 0
+heard = 0
+coined = 0
+door = 0
+gate = 0
+lx = 0
+ly = 0
 
+def _pic(a):
+    t = a.flags.get('_pic')
+    if t is None:
+        t = a.tile
+        for r in scene():
+            if r.tag == a.tag:
+                t = r.tile
+                break
+        a.flags['_pic'] = t
+    return t
+
+def _thing_at(x, y, skip=None):
+    for a in actors():
+        if a is not skip and a.tag != skip and a.x <= x < a.x + 8 \
+                and a.y <= y < a.y + 8 and fget(_pic(a), 0):
+            return a
+    return None
+def _solid(x, y, skip=None):
+    if fget(mget(int(x) // 8, int(y) // 8), 0):
+        return True
+    return _thing_at(x, y, skip) is not None
+def _top(x, y):
+    if fget(mget(int(x) // 8, int(y) // 8), 0):
+        return int(y) // 8 * 8
+    a = _thing_at(x, y)
+    return a.y if a is not None else 9999
+
+def _near(a, tag):
+    e = 1 if fget(_pic(a), 0) else 0
+    for o in actors(tag):
+        if o is not a:
+            g = e or (1 if fget(_pic(o), 0) else 0)
+            if a.x - g < o.x + 8 and o.x - g < a.x + 8 \
+                    and a.y - g < o.y + 8 and o.y - g < a.y + 8:
+                return True
+    return False
 def _bump(a, tag):
     if a is None:
         return False
-    t = touching(a, tag)
+    t = _near(a, tag)
     d = a.flags.get('_bumps')
     if d is None:
         d = a.flags['_bumps'] = {}
     was = d.get(tag, False)
     d[tag] = t
     return t and not was
+
+def _stand(a):
+    if a is None:
+        return
+    f = a.flags
+    o = _thing_at(a.x + 1, a.y + 8, a)
+    if o is None:
+        o = _thing_at(a.x + 6, a.y + 8, a)
+    f['_on'] = o
+    if o is not None:
+        f['_onx'] = o.x
+        f['_ony'] = o.y
+def _ride(a, axis):
+    if a is None:
+        return 0
+    f = a.flags
+    o = f.get('_on')
+    if axis == 'y':
+        return o.y - f['_ony'] if o is not None else 0
+    d = f.get('_push', 0)
+    f['_push'] = 0
+    c = o.x - f['_onx'] if o is not None else 0
+    if c:
+        e = a.x + d + c + (6 if c > 0 else 1)
+        if not (_solid(e, a.y + 1, o) or _solid(e, a.y + 7, o)):
+            d = d + c
+    return d
+
+_WAYS = {'right': (1, 0), 'left': (-1, 0), 'up': (0, -1), 'down': (0, 1)}
+_BACK = {'right': 'left', 'left': 'right', 'up': 'down', 'down': 'up'}
+def _move(a, way, n):
+    if a is None or way not in _WAYS:
+        return
+    f = a.flags
+    w = f.get('_way')
+    if w is None:
+        w = f['_way'] = way
+    m = f.get('_mv', 0) + n / 2
+    s = int(m)
+    f['_mv'] = m - s
+    if s <= 0:
+        return
+    v = _WAYS[w]
+    dx = v[0] * s
+    dy = v[1] * s
+    x = a.x + dx
+    y = a.y + dy
+    lx = (a.x + 4) // W * W
+    ly = (a.y + 4) // H * H
+    turn = x < lx or x > lx + W - 8 or y < ly or y > ly + H - 8
+    if not turn:
+        if dx:
+            e = x + 7 if dx > 0 else x
+            turn = _solid(e, y + 1, a.tag) or _solid(e, y + 6, a.tag)
+        else:
+            e = y + 7 if dy > 0 else y
+            turn = _solid(x + 1, e, a.tag) or _solid(x + 6, e, a.tag)
+    if not turn and fget(_pic(a), 0):
+        for o in actors():
+            if o is a or '_on' not in o.flags or not (
+                    x < o.x + 7 and o.x + 1 < x + 8 and y < o.y + 8 and o.y < y + 8):
+                continue
+            if dy > 0:
+                turn = True
+            elif dx:
+                p = x + 7 - o.x if dx > 0 else x - 7 - o.x
+                e = o.x + p + (6 if dx > 0 else 1)
+                if o.x + p < lx or o.x + p > lx + W - 8 \
+                        or _solid(e, o.y + 1, a.tag) or _solid(e, o.y + 7, a.tag):
+                    turn = True
+                else:
+                    o.x = o.x + p
+                    o.flags['_push'] = o.flags.get('_push', 0) + p
+    if turn:
+        f['_way'] = _BACK[w]
+        return
+    a.x = x
+    a.y = y
 
 def _ax(a):
     return a.x if a else 0
@@ -92,17 +212,34 @@ def fall(n):
     pull = n
 
 
+def sound(n):
+    global heard
+    heard = 1
+    sfx(n)
+
+
 def restart():
-    global px, py, vx, vy, air, jbuf
+    global px, py, vx, vy, air, jbuf, gate, lx, ly
+    for _actor1 in actors("spikes"):
+        if ((abs((_ax(_actor1) - px)) < 8) and (abs((_ay(_actor1) - py)) <= 8)):
+            gate = 1
+    lx = ((level % 6) * 160)
+    ly = ((level - (level % 6)) * 20)
     load_scene((str("level") + str((level + 1))))
     for _actor1 in actors("moy"):
         px = _ax(_actor1)
         py = _ay(_actor1)
     for _i1 in range(100000):
-        if ((py < 1) or (not ((fget(mget(int((px + 1)) // 8, int((py + 1)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((py + 1)) // 8), 0)) or (fget(mget(int((px + 1)) // 8, int((py + 7)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((py + 7)) // 8), 0))))):
+        if ((py < (ly + 1)) or (not ((_solid((px + 1), (py + 1)) or _solid((px + 6), (py + 1))) or (_solid((px + 1), (py + 7)) or _solid((px + 6), (py + 7)))))):
             break
         py = py + (-8)
-    py = max(0, py)
+    py = max(ly, py)
+    if (door == 1):
+        for _actor2 in actors("door"):
+            remove_actor(_actor2)
+    if (gate == 1):
+        for _actor2 in actors("gate"):
+            remove_actor(_actor2)
     vx = 0
     vy = 0
     air = 0
@@ -121,19 +258,38 @@ def next_level():
             sfx(3)
 
 
+def doors():
+    global heard, coined, door
+    if ((heard == 1) and (coined == 1)):
+        door = 1
+        for _actor2 in actors("door"):
+            remove_actor(_actor2)
+    heard = 0
+    coined = 0
+
+
 def body():
-    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf, pull
+    global level, tick, ready, px, py, vx, vy, nx, ny, air, jbuf, pull, coined
     tick = tick + (1)
     if (ready == 0):
         level = cfg("level", 0)
         restart()
         ready = 1
+    for _actor1 in actors("moy"):
+        px = px + (_ride(_actor1, "x"))
+        py = py + (_ride(_actor1, "y"))
+    for _actor1 in actors("coin"):
+        if ((abs((_ax(_actor1) - px)) < 8) and (abs((_ay(_actor1) - py)) <= 8)):
+            coined = 1
     nx = (px + vx)
-    if ((vx < 0) and (fget(mget(int((nx + 1)) // 8, int((py + 1)) // 8), 0) or fget(mget(int((nx + 1)) // 8, int((py + 7)) // 8), 0))):
+    if ((vx < 0) and (_solid((nx + 1), (py + 1)) or _solid((nx + 1), (py + 7)))):
         nx = px
-    if ((vx > 0) and (fget(mget(int((nx + 6)) // 8, int((py + 1)) // 8), 0) or fget(mget(int((nx + 6)) // 8, int((py + 7)) // 8), 0))):
+    if ((vx > 0) and (_solid((nx + 6), (py + 1)) or _solid((nx + 6), (py + 7)))):
         nx = px
-    px = max((level * 160), min(((level * 160) + 152), nx))
+    px = max(lx, nx)
+    if (px > (lx + 152)):
+        next_level()
+        px = min(px, (lx + 152))
     if ((jbuf > 0) and (air < 8)):
         vy = (0 - (((0.3 * ((jh * 8) + 4))) ** 0.5))
         air = 8
@@ -148,20 +304,20 @@ def body():
     vy = min(vy, 3)
     ny = (py + vy)
     air = air + (1)
-    if ((vy >= 0) and (fget(mget(int((px + 1)) // 8, int((ny + 8)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((ny + 8)) // 8), 0))):
-        py = (((ny + 8) - ((ny + 8) % 8)) - 8)
+    if ((vy >= 0) and (_solid((px + 1), (ny + 8)) or _solid((px + 6), (ny + 8)))):
+        py = (min(_top((px + 1), (ny + 8)), _top((px + 6), (ny + 8))) - 8)
         vy = 0
         air = 0
     else:
-        if ((vy < 0) and (fget(mget(int((px + 1)) // 8, int((ny + 1)) // 8), 0) or fget(mget(int((px + 6)) // 8, int((ny + 1)) // 8), 0))):
-            py = (((ny + 1) - ((ny + 1) % 8)) + 7)
+        if ((vy < 0) and (_solid((px + 1), (ny + 1)) or _solid((px + 6), (ny + 1)))):
+            py = (min(_top((px + 1), (ny + 1)), _top((px + 6), (ny + 1))) + 7)
             vy = 0
         else:
             py = ny
-    if (py < 0):
-        py = 0
+    if (py < ly):
+        py = ly
         vy = 0
-    if (py > 120):
+    if (py > (ly + 120)):
         sfx(2)
         restart()
     for _actor1 in actors("moy"):
@@ -178,6 +334,7 @@ def body():
                 _setcostume(_actor1, (2 + ((tick / 6) % 2)))
             else:
                 _setcostume(_actor1, 1)
+        _stand(_actor1)
     vx = 0
     pull = 0
 
@@ -188,31 +345,26 @@ def _init():
 
 def _update(dt):
     global score
+    doors()
     for _self in actors("moy"):
         if (btn("left") or btn("right")):
             walk(2)
-        if btnp("up"):
-            jump(3)
         fall(5)
         body()
     for _self in actors("coin"):
         if _bump(_self, "moy"):
             score = score + (1)
-            sfx(0)
             remove_actor(_self)
-    for _self in actors("flag"):
+    for _self in actors("critter"):
         if _bump(_self, "moy"):
-            next_level()
-    for _self in actors("spikes"):
-        if _bump(_self, "moy"):
-            sfx(2)
             restart()
+        _move(_self, "right", 1)
 
 
 def _draw():
     palt(col("black"), True)
     cls(col("blue"))
-    camera((level * 160), 0)
+    camera(lx, ly)
     map()
     draw_scene()
     camera(0, 0)

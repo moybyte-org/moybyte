@@ -618,20 +618,159 @@ _HELPER_TOUCH_Y = (
     "    t = touch()\n"
     "    return t[1] if t else -100\n"
 )
+# Editor Junior's solid things (docs/junior_learning_2026-12.md §2.1). A
+# thing is solid where its kind's picture has flag 0, as Ground's has: the
+# picture its kind wears in the level's scene (`_pic`, read once a thing and
+# kept on it, so a costume never changes it).
+_HELPER_PIC = (
+    "def _pic(a):\n"
+    "    t = a.flags.get('_pic')\n"
+    "    if t is None:\n"
+    "        t = a.tile\n"
+    "        for r in scene():\n"
+    "            if r.tag == a.tag:\n"
+    "                t = r.tile\n"
+    "                break\n"
+    "        a.flags['_pic'] = t\n"
+    "    return t\n"
+)
+# "solid at x y?" and "top of solid at x y": Ground's cells, then the solid
+# things (but `skip`: the thing asking, or every thing of a kind, by its tag).
+_HELPER_SOLID = (
+    "def _thing_at(x, y, skip=None):\n"
+    "    for a in actors():\n"
+    "        if a is not skip and a.tag != skip and a.x <= x < a.x + 8 \\\n"
+    "                and a.y <= y < a.y + 8 and fget(_pic(a), 0):\n"
+    "            return a\n"
+    "    return None\n"
+    "def _solid(x, y, skip=None):\n"
+    "    if fget(mget(int(x) // 8, int(y) // 8), 0):\n"
+    "        return True\n"
+    "    return _thing_at(x, y, skip) is not None\n"
+    "def _top(x, y):\n"
+    "    if fget(mget(int(x) // 8, int(y) // 8), 0):\n"
+    "        return int(y) // 8 * 8\n"
+    "    a = _thing_at(x, y)\n"
+    "    return a.y if a is not None else 9999\n"
+)
 # "bumps TAG?": true on the frame the actor STARTS touching one of TAG, so a
 # rule on it fires once a touch. Each actor keeps its last answer for each tag
 # in its flags (a dict made once an actor, a key once a tag: no frame allocates).
+# A touch is two 8px boxes overlapping, or meeting edge to edge where either
+# thing is solid: the hero never overlaps a solid thing, it lands on it or
+# walks into it (docs/junior_learning_2026-12.md §2.2).
 _HELPER_BUMP = (
+    "def _near(a, tag):\n"
+    "    e = 1 if fget(_pic(a), 0) else 0\n"
+    "    for o in actors(tag):\n"
+    "        if o is not a:\n"
+    "            g = e or (1 if fget(_pic(o), 0) else 0)\n"
+    "            if a.x - g < o.x + 8 and o.x - g < a.x + 8 \\\n"
+    "                    and a.y - g < o.y + 8 and o.y - g < a.y + 8:\n"
+    "                return True\n"
+    "    return False\n"
     "def _bump(a, tag):\n"
     "    if a is None:\n"
     "        return False\n"
-    "    t = touching(a, tag)\n"
+    "    t = _near(a, tag)\n"
     "    d = a.flags.get('_bumps')\n"
     "    if d is None:\n"
     "        d = a.flags['_bumps'] = {}\n"
     "    was = d.get(tag, False)\n"
     "    d[tag] = t\n"
     "    return t and not was\n"
+)
+# A body riding a solid thing (§2.1): "stand" keeps the solid thing under the
+# actor's feet and where it stood; "ride step" is how far it has moved since
+# (along x, not into Ground or another solid thing), and along x also the push
+# a solid thing gave the actor (`_move`). An actor that stands is a body.
+_HELPER_RIDE = (
+    "def _stand(a):\n"
+    "    if a is None:\n"
+    "        return\n"
+    "    f = a.flags\n"
+    "    o = _thing_at(a.x + 1, a.y + 8, a)\n"
+    "    if o is None:\n"
+    "        o = _thing_at(a.x + 6, a.y + 8, a)\n"
+    "    f['_on'] = o\n"
+    "    if o is not None:\n"
+    "        f['_onx'] = o.x\n"
+    "        f['_ony'] = o.y\n"
+    "def _ride(a, axis):\n"
+    "    if a is None:\n"
+    "        return 0\n"
+    "    f = a.flags\n"
+    "    o = f.get('_on')\n"
+    "    if axis == 'y':\n"
+    "        return o.y - f['_ony'] if o is not None else 0\n"
+    "    d = f.get('_push', 0)\n"
+    "    f['_push'] = 0\n"
+    "    c = o.x - f['_onx'] if o is not None else 0\n"
+    "    if c:\n"
+    "        e = a.x + d + c + (6 if c > 0 else 1)\n"
+    "        if not (_solid(e, a.y + 1, o) or _solid(e, a.y + 7, o)):\n"
+    "            d = d + c\n"
+    "    return d\n"
+)
+# "move WAY speed N" (§5): the thing goes its own way (its tile's until it
+# first turns), N half-pixels a frame, and turns round instead of going into
+# Ground, a solid thing of another kind or past its level's edges (the
+# screen-sized region of the world it stands in): things of one kind move
+# together. A solid one pushes a body it walks into, and turns
+# round where the push would put the body into Ground, a solid thing or past
+# its level's edges; one
+# going down turns round at a body under it.
+_HELPER_MOVE = (
+    "_WAYS = {'right': (1, 0), 'left': (-1, 0), 'up': (0, -1), 'down': (0, 1)}\n"
+    "_BACK = {'right': 'left', 'left': 'right', 'up': 'down', 'down': 'up'}\n"
+    "def _move(a, way, n):\n"
+    "    if a is None or way not in _WAYS:\n"
+    "        return\n"
+    "    f = a.flags\n"
+    "    w = f.get('_way')\n"
+    "    if w is None:\n"
+    "        w = f['_way'] = way\n"
+    "    m = f.get('_mv', 0) + n / 2\n"
+    "    s = int(m)\n"
+    "    f['_mv'] = m - s\n"
+    "    if s <= 0:\n"
+    "        return\n"
+    "    v = _WAYS[w]\n"
+    "    dx = v[0] * s\n"
+    "    dy = v[1] * s\n"
+    "    x = a.x + dx\n"
+    "    y = a.y + dy\n"
+    "    lx = (a.x + 4) // W * W\n"
+    "    ly = (a.y + 4) // H * H\n"
+    "    turn = x < lx or x > lx + W - 8 or y < ly or y > ly + H - 8\n"
+    "    if not turn:\n"
+    "        if dx:\n"
+    "            e = x + 7 if dx > 0 else x\n"
+    "            turn = _solid(e, y + 1, a.tag) or _solid(e, y + 6, a.tag)\n"
+    "        else:\n"
+    "            e = y + 7 if dy > 0 else y\n"
+    "            turn = _solid(x + 1, e, a.tag) or _solid(x + 6, e, a.tag)\n"
+    "    if not turn and fget(_pic(a), 0):\n"
+    "        for o in actors():\n"
+    "            if o is a or '_on' not in o.flags or not (\n"
+    "                    x < o.x + 7 and o.x + 1 < x + 8 and y < o.y + 8 and o.y < y + 8):\n"
+    "                continue\n"
+    "            if dy > 0:\n"
+    "                turn = True\n"
+    "            elif dx:\n"
+    "                p = x + 7 - o.x if dx > 0 else x - 7 - o.x\n"
+    "                e = o.x + p + (6 if dx > 0 else 1)\n"
+    "                if o.x + p < lx or o.x + p > lx + W - 8 \\\n"
+    "                        or _solid(e, o.y + 1, a.tag) or _solid(e, o.y + 7, a.tag):\n"
+    "                    turn = True\n"
+    "                else:\n"
+    "                    o.x = o.x + p\n"
+    "                    o.flags['_push'] = o.flags.get('_push', 0) + p\n"
+    "    if turn:\n"
+    "        f['_way'] = _BACK[w]\n"
+    "        return\n"
+    "    a.x = x\n"
+    "    a.y = y\n"
 )
 # List helpers (#48). 1-based indexing (kid-friendly, Scratch-style) and bounds-safe
 # so a bad index never crashes the cart: get returns 0, remove/set ignore it.
@@ -933,6 +1072,8 @@ _RESERVED_NAMES = set(_CART_VERBS) | {
     "int", "range", "len", "str", "min", "max", "abs", "round", "bool",
     # lifecycle functions + the compiler's own helpers (all `_`-prefixed)
     "_init", "_update", "_draw", "_touched", "_touch_x", "_touch_y", "_bump", "_g",
+    "_pic", "_thing_at", "_solid", "_top", "_near", "_stand", "_ride", "_move", "_WAYS",
+    "_BACK",
     "_lget", "_lremove", "_lset", "_letter",
     "_ax", "_ay", "_setax", "_setay", "_chax", "_chay", "_atedge", "_taphit",
     "_getdir", "_setdir", "_turn", "_movesteps", "_bounce", "_setrot",
@@ -1300,9 +1441,23 @@ def compile_blocks(program):
     if _uses(use_trees, "touch_y"):
         out.append("")
         out.append(_HELPER_TOUCH_Y.rstrip("\n"))
+    # Editor Junior's solid things, bumps, riding and move, each only where used
+    solids = ("solid_at", "solid_top", "ride_step", "stand", "actor_move")
+    if _uses_any(use_trees, solids + ("actor_bumps",)):
+        out.append("")
+        out.append(_HELPER_PIC.rstrip("\n"))
+    if _uses_any(use_trees, solids):
+        out.append("")
+        out.append(_HELPER_SOLID.rstrip("\n"))
     if _uses(use_trees, "actor_bumps"):
         out.append("")
         out.append(_HELPER_BUMP.rstrip("\n"))
+    if _uses_any(use_trees, ("ride_step", "stand")):
+        out.append("")
+        out.append(_HELPER_RIDE.rstrip("\n"))
+    if _uses(use_trees, "actor_move"):
+        out.append("")
+        out.append(_HELPER_MOVE.rstrip("\n"))
     if _uses(use_trees, "list_get"):
         out.append("")
         out.append(_HELPER_LGET.rstrip("\n"))

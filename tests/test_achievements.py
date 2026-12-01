@@ -196,7 +196,7 @@ def test_the_count_line_says_none_some_and_all(tmp_path):
     page.page.run(every, action="every")
     import uitree
     uitree.commit(page.page)            # a handler's writes reach the page at its commit
-    assert _count_line(ws, drv) == "All 15 found!"
+    assert _count_line(ws, drv) == "All 16 found!"
 
 
 def test_the_achievements_page_opens_from_about(tmp_path):
@@ -226,10 +226,10 @@ def test_the_achievements_page_opens_from_about(tmp_path):
         if r._f["group"] not in groups:
             groups.append(r._f["group"])
     assert groups == ["Moybyte", "Harpoon Pop"]
-    assert (page.page.s._v["found"], page.page.s._v["total"]) == (1, 15)
-    assert _count_line(ws, drv) == "1 of 15 found"
+    assert (page.page.s._v["found"], page.page.s._v["total"]) == (1, 16)
+    assert _count_line(ws, drv) == "1 of 16 found"
     import settings_rows
-    assert settings_rows.s.ach_words == "1 of 15"
+    assert settings_rows.s.ach_words == "1 of 16"
     page.focus("system first_open")
     drv.frame(1 / 30)
     _press(drv, "a")

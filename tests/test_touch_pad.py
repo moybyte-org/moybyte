@@ -203,29 +203,6 @@ def test_the_stick_walks_moy_and_springs_back(tmp_path):
     assert tp.dirs == 0 and tp.kx == 0 and not ws.input.held("right")
 
 
-def test_the_up_diagonal_jumps_while_walking(tmp_path):
-    """One contact: a jump while walking is the stick's up diagonal, which
-    holds the direction and up together (Moy's Jump jumps on up)."""
-    ws, drv = _play(tmp_path)
-    ns = ws.run.player.ns
-    _frames(ws, drv, 20)                 # Moy on the ground
-    y0 = ns["py"]
-    x0 = ns["px"]
-    r = ws.tpad.ring
-    _stick(ws, drv, r, 0, n=2)
-    drv.touch_drag(ws.tpad.cx + r, ws.tpad.cy - r)
-    lowest = y0
-    for _ in range(6):
-        drv.frame(DT)
-        lowest = min(lowest, ns["py"])
-    assert ws.tpad.dirs == T.D_RIGHT | T.D_UP
-    assert ws.input.held("right") and ws.input.held("up")
-    assert lowest < y0, "Moy jumped"
-    assert ns["px"] > x0, "...walking"
-    drv.touch_up()
-    _frames(ws, drv)
-
-
 def test_the_dead_zone_and_the_sectors(tmp_path):
     ws, drv = _play(tmp_path)
     tp = ws.tpad
