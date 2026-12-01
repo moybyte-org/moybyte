@@ -616,12 +616,14 @@ class ProjectStore:
             lambda: ws.carts_store.save_scene(self.cart, name, text),
             self._scene_history())
 
-    def commit_sounds(self):
+    def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
         edits the LIVE bank (ws.run.audio.bank), so a save just serializes
-        what the cart already plays through."""
+        what the cart already plays through. `me` is an editor of the bank
+        other than the Music tab's (Editor Junior's), whose undo stays its own."""
         ws = self.ws
-        me = ws.music_ui.musicedit
+        hist = None if me is not None else self._music_history()
+        me = me or ws.music_ui.musicedit
         if not (me and self.cart and self.cart.get("path") and ws.can_manage):
             return
         bank = me.bank
@@ -633,4 +635,4 @@ class ProjectStore:
             ws.carts_store.save_sounds(self.cart, bank_dict, clips)
             bank.unsaved.clear()
         self._commit_asset("sounds", "sounds.json", json.dumps(bank_dict),
-                           save, self._music_history(), clean=me)
+                           save, hist, clean=me)

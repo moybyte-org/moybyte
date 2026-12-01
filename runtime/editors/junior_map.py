@@ -62,6 +62,8 @@ def scene_name(n):
 class JuniorMap:
     """The Map page of Junior `j` (runtime/editors/junior.py)."""
 
+    TAB = "map"
+
     def __init__(self, j):
         self.j = j
         self.ws = j.ws
@@ -74,6 +76,7 @@ class JuniorMap:
         self._owed = set()          # scenes edited and not yet written
         self._press = None          # (x, y, cam) of a press on the page
         self.panned = False
+        self.cursor = None          # the cell the keys stamp on, in the level
         self._geo = None            # (x, y, cols, rows, cell) of the page last drawn
 
     # -- the cart ---------------------------------------------------------------
@@ -253,6 +256,13 @@ class JuniorMap:
         _tag, x, y = moved[0]
         return (n, x // 8 - n * w, y // 8)
 
+    def landed(self, entry, got):
+        """Undo or Redo brought back cell `got` (level, cx, cy): that level
+        played, the cell shown and ringed."""
+        self.j.level = got[0]
+        self.flash = (got[0], got[1], got[2], _ticks_ms())
+        self.show(got[1], got[2])
+
     def add_level(self):
         """A new last level: its region of the map (grown where it must be)
         with the ground across its foot, and its scene with Moy at the start
@@ -337,6 +347,37 @@ class JuniorMap:
             return None
         return self.cell_at(p[0], p[1])
 
+    def cursor_cell(self):
+        """The cell the keys stamp on: where they left it, else the page's
+        middle."""
+        if self.cursor is None:
+            g = self._geo
+            cols, rows = (g[2], g[3]) if g is not None else self.size()
+            self.cursor = (self.cam[0] + cols // 2, self.cam[1] + rows // 2)
+        return self.cursor
+
+    def nudge(self, d):
+        """An arrow on the page: the keys' cell moved by `d` (rows, columns)
+        and shown. False where it would leave the level up or down, so the
+        focus moves on (to the level pages, to the stamps)."""
+        cx, cy = self.cursor_cell()
+        w, h = self.size()
+        nx, ny = cx + d[1], cy + d[0]
+        if not 0 <= ny < h:
+            return False
+        if 0 <= nx < w:
+            self.cursor = (nx, ny)
+            self.show(nx, ny)
+        return True
+
+    def cursor_rect(self):
+        """The keys' cell on the page, as the focus ring rings it."""
+        x, y, cols, rows, cell = self._geo
+        cx, cy = self.cursor_cell()
+        cx = max(0, min(cols - 1, cx - self.cam[0]))
+        cy = max(0, min(rows - 1, cy - self.cam[1]))
+        return (x + cx * cell, y + cy * cell, cell, cell)
+
     def _clamp(self, cx, cy):
         g = self._geo
         w, h = self.size()
@@ -387,7 +428,7 @@ class JuniorMap:
                 j._target(r, ("level", k), pages)
         j._rows.append(pages)
         # the open level's page
-        ty = y + h - (STAMP + 2 * TRAY_PAD) * u
+        ty = y + h - (STAMP + 2 * TRAY_PAD + (16 if j.words else 0)) * u
         gy = y + (THUMB_H + 14) * u
         cell = CELL * u
         lw, lh = self.size()
@@ -400,27 +441,38 @@ class JuniorMap:
         self.cam = self._clamp(*self.cam)
         if 0 <= level < n:
             self._page(cv, th, level, x, gy, cols, rows, cell, u, sh)
-        j._target((x, gy, cols * cell, rows * cell), ("grid",))
-        # the stamps
+        page = (x, gy, cols * cell, rows * cell)
+        j._target(page, ("grid",))
+        j._rows.append([(page, ("grid",))])
+        # the stamps, their words under them with Aa on
         tray = []
         sw = (STAMP * len(STAMPS) + STAMP_GAP * (len(STAMPS) - 1) + 2 * TRAY_PAD) * u
-        cv.rrect(x, ty, sw, (STAMP + 2 * TRAY_PAD) * u, 14 * u, th["surface"], th["border"],
-                 2 * u)
+        cv.rrect(x, ty, sw, y + h - ty, 14 * u, th["surface"], th["border"], 2 * u)
         for k, (key, kind, what) in enumerate(STAMPS):
             r = (x + (TRAY_PAD + k * (STAMP + STAMP_GAP)) * u, ty + TRAY_PAD * u,
                  STAMP * u, STAMP * u)
             on = key == self.stamp
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
-            if kind == "erase":
-                _ui.glyph(cv, "eraser", r, th["selection_ink"] if on else th["ink"], 3 * u)
-            else:
-                t = what if kind == "tile" else self.actor_tile(what)
-                if sh is not None and t is not None:
-                    ox, oy = sh.tile_origin(t)
-                    cv.sspr(sh, ox, oy, 8, 8, r[0] + 12 * u, r[1] + 12 * u, 48 * u, 48 * u, 0)
+            self.face(cv, th, key, r, th["selection_ink"] if on else th["ink"], u)
+            j._word(cv, th, r, key, u)
             j._target(r, ("stamp", key), tray)
         j._rows.append(tray)
+
+    def face(self, cv, th, key, r, ink, u):
+        """Stamp `key`'s picture in `r`: its sprite, or the eraser's glyph."""
+        for k, kind, what in STAMPS:
+            if k != key:
+                continue
+            if kind == "erase":
+                _ui.glyph(cv, "eraser", r, ink, max(1, r[2] // (24 * u)) * u)
+                return
+            t = what if kind == "tile" else self.actor_tile(what)
+            sh = self._project().sheet
+            if sh is not None and t is not None:
+                s = r[2] * 2 // 3
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, r[0] + (r[2] - s) // 2, r[1] + (r[3] - s) // 2, s, s, 0)
 
     def _page_thumb(self, cv, th, n, r, u, sh, on):
         """Level `n`'s page: its region and its actors small, its dots under."""

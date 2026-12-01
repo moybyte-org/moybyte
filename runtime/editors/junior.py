@@ -13,11 +13,13 @@ It is the desk Editor's workspace `junior` (runtime/editors/editor_panes.py's
 JUNIOR), drawn and driven here instead of through panes:
 
 - a rail of big picture tabs (Rules, Paint, Map, Music), Undo and Redo at
-  its foot; Paint and Music open the full Editor's tab there for now;
+  its foot;
 - the work area: Rules, the cart's blocks as rule strips
   (runtime/editors/junior_rules.py), whose tiles open pickers that offer
-  only what is legal there; Map, the levels and their stamps
-  (runtime/editors/junior_map.py); or Peek code, the code read only;
+  only what is legal there (a sound tile the Sounds picker); Paint, a
+  thing's sprite (runtime/editors/junior_paint.py); Map, the levels and
+  their stamps (runtime/editors/junior_map.py); Music, the song as chords
+  (runtime/editors/junior_music.py); or Peek code, the code read only;
 - the live game at 320x240 in the desk's Run slot (`EditorDesk._game`,
   docked by `_dock`), the keys' pill under it and Play;
 - Moy in the corner with a hint in pictures, or after a key or pad press
@@ -58,8 +60,13 @@ RESTART_MS = 1500               # the pill says the level restarted
 # The rail: (tab, its glyph, its word).
 TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
         ("music", "music", "Music"))
-# The full Editor's tab a rail entry opens while Junior has no page of its own.
-_FULL_TAB = {"paint": "paint", "music": "music"}
+# The targets the Paint page (junior_paint.py) and the Music page and its
+# Sounds picker (junior_music.py) take; those a held press shows the word of.
+_PAINT = ("ptool", "mirror", "swatch", "thing")
+_MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "clip", "rec",
+          "rgo", "rhear", "rkeep", "ragain")
+_WORDY = ("tile", "pick", "ptool", "mirror", "thing", "chord", "inst", "drums", "hear",
+          "ready", "clip", "rec", "stamp")
 
 # A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
 # (README "What did not survive contact with the theme").
@@ -119,8 +126,11 @@ class Junior:
         self.level = 0              # the level the frame plays and the Map shows
         self._seen = None           # the run's `level` when last read (`_follow`)
         self._map = None            # the Map page (junior_map.JuniorMap), at first use
+        self._paint = None          # the Paint page (junior_paint.JuniorPaint)
+        self._music = None          # the Music page (junior_music.JuniorMusic)
         # Junior's own order of edits across its pages, for Undo and Redo:
-        # ("rules",) a Blocks step, or junior_map's (kind, level, cx, cy)
+        # ("rules",) a Blocks step, junior_map's (kind, level, cx, cy),
+        # ("paint", thing) or ("music",)
         self._done = []
         self._undone = []
 
@@ -135,6 +145,30 @@ class Junior:
             import junior_map
             m = self._map = junior_map.JuniorMap(self)
         return m
+
+    def paintview(self):
+        """The Paint page (runtime/editors/junior_paint.py)."""
+        p = self._paint
+        if p is None:
+            import junior_paint
+            p = self._paint = junior_paint.JuniorPaint(self)
+        return p
+
+    def musicview(self):
+        """The Music page and the Sounds picker (runtime/editors/junior_music.py)."""
+        m = self._music
+        if m is None:
+            import junior_music
+            m = self._music = junior_music.JuniorMusic(self)
+        return m
+
+    def _view(self, kind):
+        """The page an undo entry of `kind` is a step of."""
+        if kind == "paint":
+            return self.paintview()
+        if kind == "music":
+            return self.musicview()
+        return self.mapview()
 
     def start_level(self):
         """The level a run Junior starts begins on (`EditorApp.leave`); the
@@ -159,9 +193,11 @@ class Junior:
         self._seen = v
 
     def commit(self):
-        """What the Map page edited, written (`EditorApp.save_current`)."""
-        if self._map is not None:
-            self._map.commit()
+        """What the Map, Paint and Music pages edited, written
+        (`EditorApp.save_current`)."""
+        for v in (self._map, self._paint, self._music):
+            if v is not None:
+                v.commit()
 
     def dropped(self, kind):
         """Undo and Redo forget the steps of `kind` (a map grown wider)."""
@@ -176,12 +212,17 @@ class Junior:
     def stamp_at(self, cell):
         """The Map page's stamp put on `cell` of the level: an undo step of
         Junior's, saved, the level restarted."""
-        if cell is None:
+        if cell is not None:
+            self.did(self.mapview().put(self.level, cell[0], cell[1]))
+
+    def did(self, entry, restart=True):
+        """A page's edit made undo entry `entry` (None: nothing changed): one
+        of Junior's steps, saved and the level restarted (`restart`)."""
+        if entry is None:
             return
-        got = self.mapview().put(self.level, cell[0], cell[1])
-        if got is not None:
-            self._done.append(got)
-            self._undone = []
+        self._done.append(entry)
+        self._undone = []
+        if restart:
             self.changed()
 
     # -- the program --------------------------------------------------------------
@@ -273,17 +314,15 @@ class Junior:
         src, dst = (self._undone, self._done) if redo else (self._done, self._undone)
         if src and src[-1][0] != "rules":
             entry = src.pop()
-            got = self.mapview().step(entry, redo)
+            v = self._view(entry[0])
+            got = v.step(entry, redo)
             if got is None:
                 return self.undo(redo)
             dst.append(entry)
             self.pick = None
             self.peeking = False
-            self.tab = "map"
-            self.level = got[0]
-            m = self.mapview()
-            m.flash = (got[0], got[1], got[2], _ticks_ms())
-            m.show(got[1], got[2])
+            self.tab = v.TAB
+            v.landed(entry, got)
             self.changed()
             return True
         if not self._rules_step(redo):
@@ -326,11 +365,17 @@ class Junior:
         kind = t[0]
         if kind == "tab":
             self.pick = None
-            if t[1] in ("rules", "map"):
-                self.tab = t[1]
-                self.peeking = False
-            else:
-                app.leave_junior(tab=_FULL_TAB[t[1]])
+            self.tab = t[1]
+            self.peeking = False
+            return
+        if kind == "tab_full":
+            app.leave_junior(tab=t[1])
+            return
+        if kind in _PAINT:
+            self.paintview().tap(t)
+            return
+        if kind in _MUSIC:
+            self.musicview().tap(t)
             return
         if kind == "undo":
             self.undo(t[1])
@@ -359,6 +404,8 @@ class Junior:
             self.mapview().stamp = t[1]
             return
         if kind == "grid":
+            if self.tab == "map":
+                self.stamp_at(self.mapview().cursor_cell())
             return
         if kind == "page":
             self.page = t[1]
@@ -385,6 +432,9 @@ class Junior:
         if kind == "tile" and j >= 0:
             s = self.strips()[i]
             b = s.acts[j]
+            if R.action_of(self.program(), b) == "sfx":
+                self.pick = {"kind": "snd", "strip": i, "tile": j, "cur": R.number_of(b)}
+                return
             if R.number_of(b) is not None and R.action_of(self.program(), b) is not None:
                 lo, hi = R.number_range(self.program(), b)
                 self.pick = {"kind": "num", "strip": i, "tile": j, "lo": lo, "hi": hi,
@@ -411,6 +461,14 @@ class Junior:
         elif kind == "add":
             self.edit(R.add_action, pg, i, key)
 
+    def sound_picked(self, n):
+        """The Sounds picker's sound `n` (an index of the cart's bank) taken
+        as its tile's sound."""
+        p = self.pick
+        self.pick = None
+        if p is not None and p["kind"] == "snd" and n != p["cur"]:
+            self.edit(R.set_number, self._page(), p["strip"], p["tile"], n)
+
     def _number(self, v):
         p = self.pick
         self.pick = None
@@ -425,7 +483,7 @@ class Junior:
         if p is None:
             return
         pg = self._page()
-        if p["tile"] >= 0 and p["kind"] in ("tile", "num"):
+        if p["tile"] >= 0 and p["kind"] in ("tile", "num", "snd"):
             self.edit(R.remove_action, pg, p["strip"], p["tile"])
         else:
             self.edit(R.remove_rule, pg, p["strip"])
@@ -461,7 +519,7 @@ class Junior:
             self._press = (t, r, _ticks_ms())
             self.held = None
             if t is not None and t[0] == "grid":
-                self.mapview().press(px, py)
+                self._grid().press(px, py)
             ws.mark_dirty()
             return True
         p = self._press
@@ -469,17 +527,21 @@ class Junior:
             return False
         t, r, at = p
         if t is not None and t[0] == "grid":
-            m = self.mapview()
+            g = self._grid()
             if down:
-                if m.drag(px, py):
+                if g.drag(px, py):
                     ws.mark_dirty()
                 return True
             self._press = None
-            self.stamp_at(m.release(px, py))
+            got = g.release(px, py)
+            if self.tab == "map":
+                self.stamp_at(got)
+            else:
+                self.did(got)
             ws.mark_dirty()
             return True
         if down:
-            if self.held is None and t is not None and t[0] in ("tile", "pick") \
+            if self.held is None and t is not None and t[0] in _WORDY \
                     and _ticks_diff(_ticks_ms(), at) >= HOLD_MS:
                 self.held = (r, self.word_of(t))
                 ws.mark_dirty()
@@ -496,8 +558,17 @@ class Junior:
         ws.mark_dirty()
         return True
 
+    def _grid(self):
+        return self.paintview() if self.tab == "paint" else self.mapview()
+
     def word_of(self, t):
         """The word of a tile target."""
+        if t[0] in _PAINT:
+            return self.paintview().word(t)
+        if t[0] in _MUSIC:
+            return self.musicview().word(t)
+        if t[0] == "stamp":
+            return t[1]
         prog = self.program()
         if t[0] == "pick":
             key = t[1]
@@ -546,6 +617,10 @@ class Junior:
             return True
         r, c = self.focus
         r = min(r, len(rows) - 1)
+        if moved is not None and self.tab == "map" and self.pick is None and not self.peeking \
+                and rows[r][min(c, len(rows[r]) - 1)][1] == ("grid",) \
+                and self.mapview().nudge(moved):
+            return True
         if moved is not None:
             dr, dc = moved
             if dr:
@@ -579,6 +654,11 @@ class Junior:
         self.th, self.cv, self.u = th, cv, u
         self._follow()
         self.dark = not _ui.is_light(th)
+        m = self._music
+        if m is not None:
+            if m.recorder is not None and (self.pick is None or self.pick["kind"] != "snd"):
+                m.rec_close()
+            m.tick()
         cv.rect(x0, y0, W, H, th["panel"])
         # the rail
         rw = RAIL_W * u
@@ -613,6 +693,10 @@ class Junior:
             self._peek(cv, th, wx, wy, ww, wh, u)
         elif self.tab == "map":
             self.mapview().draw(cv, th, wx, wy, ww, wh, u)
+        elif self.tab == "paint":
+            self.paintview().draw(cv, th, wx, wy, ww, wh, u)
+        elif self.tab == "music":
+            self.musicview().draw(cv, th, wx, wy, ww, wh, u)
         else:
             self._rules(cv, th, wx, wy, ww, wh, u)
         # the game's row of stops: the game, Play (README's focus order, 4)
@@ -645,9 +729,11 @@ class Junior:
             return
         c = min(c, len(rows[r]) - 1)
         self.focus = (r, c)
-        (x, y, w, h), _t = rows[r][c]
+        (x, y, w, h), t = rows[r][c]
+        if t == ("grid",) and self.tab == "map" and self.pick is None:
+            x, y, w, h = self.mapview().cursor_rect()
         g = 3 * u
-        cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, 14 * u, None, th["accent"], 2 * u)
+        cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, min(14 * u, h // 4), None, th["accent"], 2 * u)
 
     # -- the game --------------------------------------------------------------------
 
@@ -888,6 +974,46 @@ class Junior:
         ox, oy = sh.tile_origin(t)
         cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
 
+    def bin_tile(self, cv, th, r, u, row):
+        """A picker's bin, a focus stop of `row`."""
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
+        _bin(cv, r, th["danger"], u)
+        self._target(r, ("bin",), row)
+
+    def icon(self, cv, kind, r, ink, scale):
+        """Picture `kind` centred in `r`: the glyph at `scale` where the
+        glyphs have it, else the theme's icon set's at its own size."""
+        if _ui.glyph_id(kind) >= 0:
+            _ui.glyph(cv, kind, r, ink, scale)
+        else:
+            self.ws.draw_icon(kind, r, ink, cv)
+
+    def switch(self, cv, th, x, y, on, u):
+        """A switch at (x, y) that shows on (the play ink, its knob right) or off."""
+        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, th.get("play", th["value"]) if on else th["border"])
+        cv.circ(x + (38 if on else 14) * u, y + 14 * u, 10 * u, 7)
+
+    def picture(self, cv, name, r, s):
+        """Picture `name` centred in `r`, `s` px a pixel: a thing's sprite
+        (the actors wearing it), the star, the drum or the sprout."""
+        x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2
+        if name == "star":
+            _ui.glyph(cv, "star", r, 10, max(1, s // 2))
+        elif name == "sprout":
+            self._sprout(cv, r, s)
+        elif name == "drum":
+            for ink, lines in _DRUM:
+                for j, line in enumerate(lines):
+                    for i in range(8):
+                        if line >> (7 - i) & 1:
+                            cv.rect(x + i * s, y + j * s, s, s, ink)
+        else:
+            t = self.mapview().actor_tile(name)
+            sh = self.ws.sheet
+            if t is not None and sh is not None:
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
+
     def _dashed(self, cv, r, ink, u):
         x, y, w, h = r
         for k in range(0, w - 8 * u, 10 * u):
@@ -917,9 +1043,19 @@ class Junior:
             cv.spr(img, mx, my, 4 * u)
         bx, by, bw, bh = mx - 124 * u, my - 30 * u, 112 * u, 64 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
-        f, e = self.tint(R.WHEN)
-        cv.rrect(bx + 16 * u, by + 18 * u, 30 * u, 30 * u, 6 * u, f, e, 2 * u)
-        _ui.glyph(cv, "plus", (bx + 16 * u, by + 18 * u, 30 * u, 30 * u), e, 2 * u)
+        r = (bx + 12 * u, by + 14 * u, 38 * u, 38 * u)
+        if self.pick is not None and self.pick["kind"] == "snd":
+            self.icon(cv, "mic" if self.musicview().recorder else "volume", r, th["ink"], 3 * u)
+        elif self.tab == "map":
+            self.mapview().face(cv, th, self.mapview().stamp, r, th["ink"], u)
+        elif self.tab == "paint":
+            _ui.glyph(cv, self.paintview().glyph(), r, th["ink"], 3 * u)
+        elif self.tab == "music":
+            _ui.glyph(cv, "music", r, th["ink"], 3 * u)
+        else:
+            f, e = self.tint(R.WHEN)
+            cv.rrect(r[0] + 4 * u, r[1] + 4 * u, 30 * u, 30 * u, 6 * u, f, e, 2 * u)
+            _ui.glyph(cv, "plus", (r[0] + 4 * u, r[1] + 4 * u, 30 * u, 30 * u), e, 2 * u)
         self._hand(cv, bx + 62 * u, by + 14 * u, 4 * u, th["value"])
 
     def _held(self, cv, th, u):
@@ -947,14 +1083,15 @@ class Junior:
             sy, sh = self._strip_y.get(i, sy0), STRIP_H * u
         py = sy + sh + 12 * u
         below = py + ph <= y + self._wh
+        above = sy - 12 * u - ph >= y
         if not below:
-            py = sy - 12 * u - ph
+            py = sy - 12 * u - ph if above else y + self._wh - ph
         r = (x, py, w, ph)
         self._target((x - 4 * self.u, y, w + 8 * self.u, self._wh), ("off",))
         cv.rrect(x, py, w, ph, 16 * u, th["surface"], th["value"], 2 * u)
         if below:
             cv.tri(nx - 10 * u, py + u, nx + 10 * u, py + u, nx, py - 10 * u, th["value"])
-        else:
+        elif above:
             cv.tri(nx - 10 * u, py + ph - u, nx + 10 * u, py + ph - u, nx, py + ph + 10 * u,
                    th["value"])
         return r
@@ -971,7 +1108,8 @@ class Junior:
         for (r, t) in self._targets:
             if t[0] in ("tile", "add", "rule") and len(t) > 2 and t[1] == p["strip"] \
                     and (t[0] == "rule" or (t[2] == p["tile"] and t[0] == p["kind"])
-                         or (p["kind"] == "num" and t[0] == "tile" and t[2] == p["tile"])):
+                         or (p["kind"] in ("num", "snd") and t[0] == "tile"
+                             and t[2] == p["tile"])):
                 return r[0] + (TILE * self.u) // 2
         return 0
 
@@ -988,6 +1126,10 @@ class Junior:
         nx = self._src_x()
         if p["kind"] == "num":
             self._numbers(cv, th, x, y, w, h, nx, u)
+            return
+        if p["kind"] == "snd":
+            px, py, _pw, _ph = self._panel(cv, th, x, y, w, 296 * u, nx, u)
+            self.musicview().sounds(cv, th, px, py, u, p["cur"])
             return
         trig = p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
         keys = R.triggers(prog, pg, self.tags()) if trig else R.actions(prog, pg)
@@ -1014,9 +1156,7 @@ class Junior:
                 row = []
         if p["kind"] != "rule":
             r = (px + 12 * u + (PER_ROW - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
-            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
-            _bin(cv, r, th["danger"], u)
-            self._target(r, ("bin",), row)
+            self.bin_tile(cv, th, r, u, row)
         if row:
             rows.append(row)
 
@@ -1051,10 +1191,7 @@ class Junior:
             if col == 4:
                 rows.append(row)
                 row = []
-        r = (gx + 5 * (C + G), py + 16 * u + (C + G), C, C)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
-        _bin(cv, r, th["danger"], u)
-        self._target(r, ("bin",), row)
+        self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (C + G), C, C), u, row)
         rows.append(row)
 
     # -- Peek code -------------------------------------------------------------------
@@ -1152,7 +1289,11 @@ def _bin(cv, r, ink, u):
     cv.rect(cx - 3 * s, cy + 4 * s, 6 * s, s, ink)
 
 
-# Moy's hand (a finger that taps) and the grow tile's sprout, 8x8 a byte a row.
+# Moy's hand (a finger that taps) and the grow tile's sprout, 8x8 a byte a row,
+# the sprout's with each row's ink.
 _HAND = (0x20, 0x20, 0x3C, 0x3E, 0xBF, 0xFF, 0x7E, 0x3C)
+# The drum's picture, 8x8: (ink, a byte a row) a layer.
+_DRUM = ((7, (0x3C, 0x42, 0xFF, 0, 0, 0, 0, 0)), (0, (0, 0x3C, 0, 0, 0, 0, 0, 0)),
+         (8, (0, 0, 0, 0xAA, 0xAA, 0xAA, 0x54, 0)), (2, (0, 0, 0, 0x55, 0x55, 0x55, 0x2A, 0)))
 _SPROUT = ((0x00, 11), (0xC3, 11), (0xA5, 11), (0x5A, 11), (0x18, 11), (0x18, 11), (0x3C, 4),
            (0x7E, 4))
