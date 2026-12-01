@@ -96,6 +96,11 @@ def test_the_starters_strips_compile_and_peek_lights_their_if():
     assert hi > lo and lines[lo].strip() == "if btnp(\"up\"):"
     assert "jump(3)" in "\n".join(lines[lo:hi])
     assert lines == blocks.compile_blocks(prog).rstrip("\n").split("\n")
+    # a thing's only rule: its own lines, not its loop's
+    lines, lo, hi = R.peek(prog, "coin", 0)
+    assert hi - lo == 4 and lines[lo].strip() == "if touching(_self, \"moy\"):"
+    lines, lo, hi = R.peek(prog, R.LEVEL, 0)
+    assert lines[lo:hi] == ["    music(0)"]
 
 
 def test_a_statement_junior_has_no_tile_for_is_grey_and_unreadable():
