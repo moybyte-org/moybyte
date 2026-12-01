@@ -717,9 +717,8 @@ class DeviceCanvas:
         self._pal_epoch = 0
         self._wire_pal_arr = None      # #167 fill_spans palette cache (see _wire_pal)
         self._wire_pal_gen = -1
-        self._inks_arr = None          # blit_indices_scale's table under inks
-        self._inks_mv = None
-        self._inks_gen = -1
+        self._inks = None              # blit_indices_scale's table under inks:
+                                       # [table, its views, the pal gen it holds]
         # The row's draw state and colour table, kept in step on EVERY canvas,
         # gated or not: native/moy_ui's primitives draw into the row through
         # them, so a host canvas (no draw gates) carries the same clip,
@@ -1991,22 +1990,23 @@ class DeviceCanvas:
         """blit_indices_scale's table under `inks`: MOY64 through pal() (the
         rows kept while the pal state holds), then inks[k] at 64 + k, a view
         as long as `inks` reaches (made once: a draw allocates nothing)."""
-        t = self._inks_arr
-        if t is None:
-            t = self._inks_arr = array("H", bytes(2 * (64 + self.INKS)))
+        st = self._inks
+        if st is None:
+            t = array("H", bytes(2 * (64 + self.INKS)))
             mv = memoryview(t)
-            self._inks_mv = [mv[:64 + k] for k in range(self.INKS + 1)]
-        if self._inks_gen != self._palgen:
+            st = self._inks = [t, [mv[:64 + k] for k in range(self.INKS + 1)], -1]
+        t = st[0]
+        if st[2] != self._palgen:
             wp = self._wire_pal()
             for i in range(64):
                 t[i] = wp[i]
-            self._inks_gen = self._palgen
+            st[2] = self._palgen
         n = len(inks)
         if n > self.INKS:
             n = self.INKS
         for k in range(n):
             t[64 + k] = self._col(inks[k])
-        return self._inks_mv[n]
+        return st[1][n]
 
     def tline(self, tilemap, sheet, x0, y0, x1, y1, u, v, du, dv, colorkey=-1):
         # SPEC.md 6.1 tline (#167 shape B): exactly line()'s Bresenham pixels,

@@ -1,4 +1,22 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   part_of          which part of the image a linked input is
+#   loaded_sections  the ELF's sections that take flash
+#   map_inputs       the linker map's inputs, by size
+#   frozen_module    which frozen module a section belongs to
+#   breakdown        an image split by part, C module and frozen module
+#   partitions       a board's partition table and its app slot
+#   make_record      one build's record
+#   records          a board's records, oldest first
+#   select           which records the ledger shows
+#   headroom         a record's room left in its slot
+#   board_section    one board's section of the ledger
+#   render           the ledger, whole
+#   check            the --check comparison with the records
+#   diff_lines       what moved between two records
+#   diff_main        the diff command
+#   record_main      the record command
+#   main             the command line
 """docs/perf/image.md, written whole from the board builds' image records.
 
     python3 tools/image_ledger.py              each board's latest record
