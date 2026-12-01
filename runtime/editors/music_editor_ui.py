@@ -177,6 +177,11 @@ PIANO = {"z": 0, "s": 1, "x": 2, "d": 3, "c": 4, "v": 5, "g": 6, "b": 7, "h": 8,
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
 _NO_CHIPS = ("", [], "", 0, 0, 32)
+# Hear's key on each hint input (`ui_draw.INPUTS`): a keyboard's H, a pad's
+# X (the options action spells a board's own chord for it); a tap on the
+# hint hears too (a phone's page pad has no X), and touch alone, which draws
+# no hints, gets a Hear button in their place (editor_music.py).
+_HEAR_KEYS = {"keys": "H", "tdeck": "H", "pad": "options", "touch": "options"}
 HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
@@ -308,6 +313,17 @@ class _Music(_ClipHost):
         au.sound_stop()
         mu._seq_row(me, au, row, _ticks_ms())
         self.ws.mark_dirty()
+
+    def play_here(self):
+        """Hear, the editor's own play (Space on the desk; X, H or the
+        hint's tap on the handheld): the song from the slot's row in a
+        song, a sound alone the sound; again, stop. The bar's Play runs the
+        game."""
+        me = self.editor()
+        if me is not None and me.in_song() and self.mu.music_preview is None:
+            self.play_from(me.slot)
+        else:
+            self.hear()
 
     def type_note(self, me, semis):
         """A piano key's note, `semis` over the C of the cursor's octave, on
@@ -1027,20 +1043,37 @@ class MusicEditorUI(_Music):
         return sig
 
     def _hints(self, me):
-        """The hint strip's rows: the grid's keys, a sound alone's, the loop's."""
+        """The hint strip's rows: the grid's keys, a sound alone's, the
+        loop's; Hear (`play_here`) before the tab keys, its key the input's
+        (`_HEAR_KEYS`), Pause while it plays. A row's `verb` is what a tap
+        on it does; the tab keys keep the strip's end, and where the rows
+        run into them Lane goes first."""
         if self.view.loop_focus:
             items = (("change", "Start"), ("confirm", "Loop off"), ("back", "Back"))
         elif me.in_song() and me.slot_sound() < 0:
-            items = (("confirm", "Sound"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
+            items = (("confirm", "Sound"), ("change", "Slot"), ("scroll", "Lane"))
         elif me.in_song():
-            items = (("confirm", "Note"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
+            items = (("confirm", "Note"), ("change", "Slot"), ("scroll", "Lane"))
         else:
-            items = (("confirm", "Note"), ("change", "Sound"), ("tabs", "Tab"))
+            items = (("confirm", "Note"), ("change", "Sound"))
+        hear = None if self.view.loop_focus else (_HEAR_KEYS[_ui_draw.hint_kind()],
+                                                  "Pause" if self.music_preview is not None else "Hear")
         got = self._parts.get("hints")
-        if got is None or got[0] is not items:
-            got = (items, [dict(k=str(i), keys=k, words=wd) for i, (k, wd) in enumerate(items)])
+        if got is None or got[0] is not items or got[1] != hear:
+            rows = [dict(k=str(i), keys=k, words=wd, verb="", tail=False, spare=wd == "Lane")
+                    for i, (k, wd) in enumerate(items)]
+            if hear is not None:
+                rows.append(dict(k=str(len(rows)), keys=hear[0], words=hear[1], verb="hear", tail=False,
+                                 spare=False))
+                rows.append(dict(k=str(len(rows)), keys="tabs", words="Tab", verb="", tail=True, spare=False))
+            got = (items, hear, rows)
             self._parts["hints"] = got
-        return got[1]
+        return got[2]
+
+    def hint(self, verb):
+        """A tap on a hint: Hear's does what its key does."""
+        if verb == "hear":
+            self.play_here()
 
     def _sync(self):
         """The core's state the page shows, handed to its `sync` hook where
@@ -1049,7 +1082,7 @@ class MusicEditorUI(_Music):
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
         if me is None:
             vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * fs, "", 24 * fs, [], "", 12,
-                    [], "", 0)
+                    [], "", 0, False)
         else:
             th = self.ws.theme_colors
             now = _ticks_ms()
@@ -1069,7 +1102,8 @@ class MusicEditorUI(_Music):
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
                     bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * fs,
-                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid)
+                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid) \
+                + (_ui_draw.hint_kind() == "touch",)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1136,9 +1170,14 @@ class MusicEditorUI(_Music):
         return rows, str(g.cursor_row(me)), g.at[1]
 
     def hear_note(self, p):
-        """The note `p` sounds, a short tone on the cart's session."""
+        """The note `p` sounds, a short tone on the cart's session; where
+        that session is not heard (the run the Editor holds), what the run
+        left sounding stays quiet under it."""
         au = self.ws.run.audio
         if au is not None and p >= 0:
+            na = audio_session.native()
+            if na is not None and na.focused() != au.h and self.music_preview is None:
+                au.sound_stop()
             au.focus()
             au.beep(note_to_freq(p), 0.2)
 
@@ -1257,8 +1296,9 @@ class MusicEditorUI(_Music):
     def _music_input(self):
         """The page's popover takes the keys while it is open (B closes it);
         otherwise the keys `music_keys` reads (the T-Deck's letters by the
-        key typed), X hears or pauses, Y opens the slot menu, B leaves (Q
-        and E step the Editor's tabs before it, `InputPolicy.tab_step`). A clip has no cursor: A and X play it
+        key typed), X or H hears or pauses (`play_here`), Y opens the slot
+        menu, B leaves (Q and E step the Editor's tabs before it,
+        `InputPolicy.tab_step`). A clip has no cursor: A, X and H play it
         or pause, Y records it again. Called from the Music layer's
         handle_input."""
         ws = self.ws
@@ -1279,7 +1319,7 @@ class MusicEditorUI(_Music):
         if wy and me is not None and self._over("cpages"):
             self.turn("chips", 1 if wy > 0 else -1)     # the wheel over the chips turns their page
         if me is not None and self._clip_open(me):
-            if i.pressed("a") or i.pressed("x"):
+            if i.pressed("a") or i.pressed("x") or ch == "h":
                 self.act("hear")
             elif i.pressed("y"):
                 self.act("again")
@@ -1293,8 +1333,8 @@ class MusicEditorUI(_Music):
             self._confirm(i)
             if ch:
                 self.music_keys(0, ch)
-            if i.pressed("x"):
-                self.hear()
+            if i.pressed("x") or ch == "h":
+                self.play_here()
             if i.pressed("y"):
                 self.open_menu()
         ws.home.leave_or_home(ws.spine.exit)
@@ -1717,10 +1757,7 @@ class SoundPane(_Music):
         elif self.music_keys(code, ch, n, shift):
             pass
         elif code == ord(" "):
-            if me.in_song():
-                self.play_from(me.slot)
-            else:
-                self.hear()
+            self.play_here()
         elif (ch == "m" and not notes) or (code == 0x101 + 9 and shift):
             self.open_menu()
         elif ch == "n" and not notes:

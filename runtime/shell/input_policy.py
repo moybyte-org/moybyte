@@ -55,6 +55,7 @@ import ui_draw as _ui_draw
 import audio_session as _audio_session
 
 _FRONT = "desktop"                  # the front run's window key (procs.FRONT)
+_EDITOR = "menu"                    # the Editor's process kind
 
 
 # A finger held still this long where it went down is a long press: the
@@ -133,12 +134,15 @@ class InputPolicy:
     # -- whose sound is heard ------------------------------------------------------
 
     def heard(self):
-        """Whether the front run is heard: always, but for Editor Junior's
-        live game docked in its frame while its window does not hold the
-        keys."""
+        """Whether the front run is heard: always, but for the run a
+        handheld's Editor holds behind it (started for it, or come back to
+        it) until Play shows it, and Editor Junior's live game docked in its
+        frame while its window does not hold the keys."""
         ws = self.ws
         wm = ws.wm
-        if wm.mode == "console" or wm.focus_key == _FRONT:
+        if wm.mode == "console":
+            return wm.top_kind() != _EDITOR
+        if wm.focus_key == _FRONT:
             return True
         ed = getattr(ws, "editor_app", None)
         if ed is None or not ed.junior:

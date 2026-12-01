@@ -110,7 +110,7 @@ def test_the_tdeck_shows_one_screen_lane_chips_step_row_grid_and_hints(hh):
     s = mu.s
     assert not s.none and not s.empty and not s.clip
     assert me.in_song() and (me.slot, me.lane) == (0, 0)
-    assert [r.words for r in s.hints] == ["Note", "Slot", "Lane", "Tab"]
+    assert [r.words for r in s.hints] == ["Note", "Slot", "Lane", "Hear", "Tab"]
     assert len(s.grid) == 12, "one page: an octave"
     assert [c[0] for c in mu.view.grid.cols] == [0] * 8, "the slot's 8 steps"
     assert any(v == "slot" for *_r, v, _a in mu.view.hits["chips:" + mu.s.cpage])
@@ -263,6 +263,150 @@ def test_a_settled_music_tab_paints_nothing(hh):
     for _ in range(8):
         drv.frame(DT)
     assert ws.frame_state.frames_drawn == drawn
+
+
+# -- hearing it on the handheld ------------------------------------------------------------
+#
+# The phone's browser console is the handheld tier on a 320x240 glass with a
+# page pad of its own (a stick, A and B: no X or Y) and touch (web_boot's
+# WEB_TOUCH_INPUTS); the T-Deck is the same tier on its keyboard.
+
+def _phone(tmp_path):
+    """The phone's console: the browser's handheld tier at 320x240."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(320, 240), windowed=True)
+    ws.use_inputs((("touch", "touch"), ("local", "keys"), ("pad", "pad")))
+    return ws
+
+
+@pytest.fixture(params=["phone", "tdeck"])
+def jump(tmp_path, request):
+    """Moy's Jump, whose _init starts its music, opened in the handheld
+    Editor, with sound."""
+    from runtime import audio_session
+    if audio_session.native() is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws = _phone(tmp_path) if request.param == "phone" else host_app.build_workstation(str(tmp_path / "carts"))
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(DT)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Moy's Jump"))
+    return ws, drv
+
+
+def _loudest(ws, drv, n):
+    """The loudest sample the mix gave over the next `n` frames."""
+    import array
+    top = 0
+    for _ in range(n):
+        drv.frame(DT)
+        a = array.array("h", ws.audio_out.last_pcm)
+        top = max([top] + [abs(v) for v in a])
+    return top
+
+
+def test_opening_the_editor_plays_nothing_until_play(jump):
+    """The Editor starts the cart behind it, ready for Play: the music its
+    _init starts is held there, unheard, on its tabs, until Play shows the
+    game (every frame pulls the mix on the host and the browser, so a
+    session left in it sounds)."""
+    ws, drv = jump
+    assert ws.editor_app.tab and ws.run.audio.h
+    assert _loudest(ws, drv, 20) == 0
+    ws.text.open_music()
+    assert _loudest(ws, drv, 20) == 0
+    ws.text.leave_menu()
+    assert ws.wm.top_is_player() and _loudest(ws, drv, 20) > 0
+
+
+def _hint(mu, verb):
+    """The hint strip's row that does `verb`."""
+    return next(r for r in mu.s.hints if r.verb == verb)
+
+
+def _tap_at(drv, rect):
+    drv.touch(rect[0] + rect[2] // 2, rect[1] + rect[3] // 2)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+
+
+def test_hear_plays_the_song_from_the_slots_row_or_the_sound_alone(hh):
+    """Hear is the editor's own play (PICO-8's and TIC-80's Space, the
+    desk's): in a song the song from the slot's row, a sound alone the
+    sound, again stopped: H on a keyboard (X on a pad, which the host's
+    table does not press) and a tap on its hint; the bar's Play still runs
+    the game."""
+    ws, drv, mu, me = hh
+    me.select_slot(1, 0)
+    drv.frame(DT)
+    assert _hint(mu, "hear").words == "Hear"
+    _type(ws, drv, "h")
+    assert mu.music_preview == ("from", 1)
+    drv.frame(DT)
+    assert _hint(mu, "hear").words == "Pause"
+    _type(ws, drv, "h")
+    assert mu.music_preview is None
+    _type(ws, drv, "h")
+    _tap_at(drv, mu.page.rect_of(_hint(mu, "hear").k + "/hints"))
+    assert mu.music_preview is None
+    me.pick_sound(2)
+    drv.frame(DT)
+    assert [r.words for r in mu.s.hints] == ["Note", "Sound", "Hear", "Tab"]
+    _tap_at(drv, mu.page.rect_of(_hint(mu, "hear").k + "/hints"))
+    assert mu.music_preview == ("sfx", 2)
+    assert ws.editor_app.tab == "music", "Hear plays in the editor, not the game"
+
+
+@pytest.mark.parametrize("kind,key", [("keys", "H"), ("tdeck", "H"), ("pad", "X")])
+def test_hears_hint_names_the_key_of_the_input_in_use(hh, kind, key):
+    from runtime import ui_draw
+    ws, drv, mu, me = hh
+    was = ui_draw.input_kind()
+    try:
+        ui_draw.input_kind(kind)
+        ws.mark_dirty()
+        drv.frame(DT)
+        keys = _hint(mu, "hear").keys          # an action the input spells, or the key itself
+        assert (ui_draw._C.hint_keys(ui_draw.INPUTS.index(kind), keys) or keys) == key
+        assert [r.words for r in mu.s.hints][-1] == "Tab" and mu.s.hints[-1].tail
+    finally:
+        ui_draw.input_kind(was)
+
+
+def test_under_touch_alone_hear_is_a_button(hh, touch):
+    """Touch alone draws no hint strip (no keys to name): Hear stands
+    there as a button."""
+    ws, drv, mu, me = hh
+    ws.mark_dirty()
+    drv.frame(DT)
+    assert mu.s.touch
+    me.pick_sound(0)
+    drv.frame(DT)
+    _tap_at(drv, mu.page.rect_of("play"))
+    assert mu.music_preview == ("sfx", 0)
+
+
+def test_a_note_put_with_a_sounds_alone(jump):
+    """A on the grid puts the note and sounds it, as PICO-8's does, and a
+    note picked sounds so too; the music of the game held behind the Editor
+    stays quiet under them."""
+    ws, drv = jump
+    ws.text.open_music()
+    assert _loudest(ws, drv, 3) == 0
+    ws.music_ui.hear_note(60)               # as a tap on a note picks it
+    assert _loudest(ws, drv, 10) > 0
+    assert _loudest(ws, drv, 20) == 0, "the note alone, not the game's music"
+    me = ws.music_ui.musicedit
+    g = ws.music_ui.view.grid
+    me.pick_sound(0)
+    drv.frame(DT)
+    if me.cur_step()[0] == g.pitch(me):
+        g.move(me, 1)                       # a note A puts, not one it takes off
+    p = g.pitch(me)
+    drv.hold("a", True, "pad")
+    drv.frame(DT)
+    drv.hold("a", False, "pad")
+    assert _loudest(ws, drv, 10) > 0 and me.cur_step()[0] == p
+    assert _loudest(ws, drv, 20) == 0, "the note alone, not the game's music"
 
 
 # -- the desk --------------------------------------------------------------------------

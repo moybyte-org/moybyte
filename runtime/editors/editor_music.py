@@ -4,7 +4,9 @@ README.md, `music_handheld-*`). One lane of slot chips beside its
 channel's number and "row 5/12" (a sound alone: the sounds as chips in its
 place), the step's row (the slot's sound and its count, the step's note,
 its wave, volume and effect), one page of the note grid (the slot's steps
-over an octave, the other lanes' notes ghosts) and the hints. Each part is
+over an octave, the other lanes' notes ghosts) and the hints, Hear among
+them a tap on it hears (under touch alone, which draws no hints, a Hear
+button in their place). Each part is
 a table of one canvas a row, a row's `sig` moving where its pixels do, so
 a key's step draws as the rows it changed.
 
@@ -34,7 +36,8 @@ s = ui.state(
     step="", step_h=24,
     grid=ui.model(key="k", k="", sig=""), grid_at=ui.row_of("grid"), grid_rh=12,
     names="", names_w=0,
-    hints=ui.model(key="k", k="", keys="", words=""),
+    hints=ui.model(key="k", k="", keys="", words="", verb="", tail=False, spare=False),
+    touch=False,
     stops=False,
     asking=ui.enum("none", "ask", "value", "name", "rec", "chord", init="none"),
     pop_at="",                  # where a value's, the name's, a chord's or the recorder's popover hangs: "X Y 0 0"
@@ -52,9 +55,9 @@ def sync(vals):
     its pages, the slot's page, the badge's and the word's widths, a
     page's height: its view's) and its height, the step's row and its height, the grid's rows, the cursor's
     note's row and the rows' height, the hints, the names' column's sig
-    and width)."""
+    and width, touch alone the input: no keys to hint, Hear a button)."""
     (s.none, s.empty, s.clip, s.mic, s.playing, s.looping, s.clip_len, chips, s.chips_h, step, s.step_h,
-     grid, grid_at, s.grid_rh, hints, names, s.names_w) = vals
+     grid, grid_at, s.grid_rh, hints, names, s.names_w, s.touch) = vals
     s.names = names
     s.chips, pages, cur, s.badge_w, s.word_w, s.cpage_h = chips
     s.step = step
@@ -145,6 +148,10 @@ def _press(part):
     return lambda ev: uitree_app.env().press(part, ev.kind, ev.x, ev.y)
 
 
+def _hint(row):
+    uitree_app.env().hint(row.verb)
+
+
 def chips_press(ev):
     if ev.row is not None:
         uitree_app.env().chips_pointer(int(ev.row.k), ev.kind, ev.x, ev.y)
@@ -176,6 +183,8 @@ ui.action("again", "Record again", lambda: _do("again"))
 ui.action("rename", "Rename", lambda: _do("rename"))
 ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
 ui.action("loop", "Loop", lambda: _do("loop"))
+ui.action("hint", "Do", _hint, takes="row")
+ui.action("play", "{playing?Pause:Hear}", lambda: uitree_app.env().play_here())
 
 
 def _draw_chips(cv, x, y, w, h, row):
@@ -238,7 +247,9 @@ def music_page():
             ui.button("loop", icon="loop", alone=True, marked="looping")
             ui.label("{clip_len}", tone="dim", align="end")
         with ui.row("hint_row", pad=4, shown="!none && !clip"):
-            ui.hints("hints", keys="{.keys}", label="{.words}")
+            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare", on="hint")
+            ui.button("play", label="{playing?Pause:Hear}", icon="{playing?pause:music}", marked="playing",
+                      shown="touch")
         with ui.popover("ask_pop", at="12 40 296 0", w=296, close="close", shown="asking=ask"):
             ui.label("{ask_title}")
             ui.label("Change all, or this slot alone?", tone="dim")
