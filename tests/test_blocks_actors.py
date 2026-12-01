@@ -337,3 +337,27 @@ def test_coin_quest_pickup_asks_for_a_sound_that_exists(tmp_path):
     assert ws.cart_error is None
     sfx0 = ws.run.audio.bank.get_sfx(0)
     assert sfx0 is not None and sfx0.steps, "Coin Quest picks up in silence"
+
+
+def test_going_to_a_scene_again_brings_back_its_actors_and_counts_them():
+    """`go to scene` starts the actor world afresh from the scene (a level
+    restarted with its coins); `actors in scene` counts a scene's actors, 0
+    for one there is none of; `setting` reads the cart's config."""
+    prog = _program(vars_=["n", "none", "lvl"], scripts=[
+        mk("on_start", children=[
+            mk("set_var", {"var": "lvl", "value": mk("setting", {"key": "level"})})]),
+        mk("on_update", children=[
+            mk("for_each_actor", {"tag": "coin"}, children=[mk("remove_actor")]),
+            mk("load_scene", {"name": "main"}),
+            mk("set_var", {"var": "n", "value": mk("scene_size", {"name": "main"})}),
+            mk("set_var", {"var": "none", "value": mk("scene_size", {"name": "nope"})})])])
+    src = blocks.compile_blocks(prog)
+    _assert_micropython_safe(src)
+    assert 'load_scene("main")' in src and 'len(scene("nope"))' in src
+    assert 'cfg("level", 0)' in src
+    api = _ActorAPI([{"tag": "coin", "tile": 5, "x": 8, "y": 8},
+                     {"tag": "moy", "tile": 1, "x": 0, "y": 8}])
+    api["cfg"] = {"level": 2}.get
+    _run(src, api)
+    assert len(api["actors"]("coin")) == 1
+    assert (api["n"], api["none"], api["lvl"]) == (2, 0, 2)
