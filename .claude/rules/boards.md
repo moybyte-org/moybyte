@@ -357,7 +357,10 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `p4_usb_host_fsls_only.patch` (`moybyte_patch_p4_usb_fsls_only`, the two
   boards with a USB host) runs the high-speed OTG host at full speed at most:
   the controller has no split transactions, so a keyboard behind a
-  high-speed hub is never reached. Each is in `patches/`, and each
+  high-speed hub is never reached. `p4_usb_hcd_buffer_flash.patch`
+  (`moybyte_patch_p4_usb_hcd_buffer_flash`, the same two boards) moves the
+  host controller's buffer fill and exec out of IRAM: their callers are flash
+  code, so the placement only held internal SRAM. Each is in `patches/`, and each
   patcher is in `tools/esp32_build_lib.sh`. Status and numbers: #58, #202.
 - **A native module runs in U-mode on a P4, and the boot PMP layout and the
   vectors are the kernel's** (`native/moy_elf/moy_umode.h`): both P4 boards
