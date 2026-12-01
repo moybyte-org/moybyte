@@ -1,24 +1,24 @@
 # Map (grep -n a name to jump there):
-#   PageError        a page that cannot be published, said so a person can act
-#   digest_of        the pack's body digest, checked against its own head
-#   page_beside      the pack beside an app image, and the digest the image names
-#   cart_id          the add-on cart's id for a page, keyed by its digest
-#   cart_manifest    the add-on cart's manifest.json for a page
-#   publish_cart     the add-on cart for a page, packed beside it
-#   index_entry      its entry in the board's index
-#   official_carts   the seed carts a release publishes: all but the test fixtures
-#   shelf_files      the files beside an index its official entries name, which os.moybyte.com mirrors
-#   built_seed       a compiled seed cart built from its source, for its entry
-#   board_modules    a board build's native modules of the official compiled carts
-#   collected_modules the modules the boards of one run built, per cart
-#   official_entries every official cart as an entry of the release
-#   official_assets  the official carts' assets no index references
-#   addon_assets     the add-on carts no index references
-#   boards           every board's ota id and folder
-#   console_online   whether a board's browser console is online, its add-on its owner's choice
-#   index_doc        the board's index: the official entries, this add-on, then the earlier add-ons it keeps
-#   publish_addon    the carts, their licence and the board's index, in one folder
-#   dev_index        the dev channel's official carts and every board's index of them, for the dev site
+#   PageError           a page that cannot be published, said so a person can act
+#   digest_of           the pack's body digest, checked against its own head
+#   page_beside         the pack beside an app image, and the digest the image names
+#   cart_id             the add-on cart's id for a page, keyed by its digest
+#   cart_manifest       the add-on cart's manifest.json for a page
+#   publish_cart        the add-on cart for a page, packed beside it
+#   index_entry         its entry in the board's index
+#   official_carts      the seed carts a release publishes: all but the test fixtures
+#   shelf_files         the files beside an index its official entries name, which os.moybyte.com mirrors
+#   built_seed          a compiled seed cart built from its source, for its entry
+#   board_modules       a board build's native modules of the official compiled carts
+#   collected_modules   the modules the boards of one run built, per cart
+#   official_entries    every official cart as an entry of the release
+#   official_assets     the official carts' assets no index references
+#   addon_assets        the add-on carts no index references
+#   boards              every board's ota id and folder
+#   console_online      whether a board's browser console is online, its add-on its owner's choice
+#   index_doc           the board's index: the official entries, this add-on, then the earlier add-ons it keeps
+#   publish_addon       the carts, their licence and the board's index, in one folder
+#   dev_index           the dev channel's official carts and every board's index of them, for the dev site
 """The browser console add-on and the official carts, as a release and a LAN
 mirror publish them.
 
