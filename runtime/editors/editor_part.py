@@ -11,8 +11,9 @@ and Log (the run's and the code's errors, each to its line), the Stamps
 (the Sheet over the tag a stamp gives), the code the blocks make (read
 only, numbered), a blocks cart's palette (the categories in two columns by
 their colours, then the current one's blocks), and the Sound workspace's
-Sounds list (the Song, then a row a sound) and Song (its verbs, then its
-slots four a row).
+Sounds list (a row a sound: its number, name, wave, notes and how many
+slots play it, New sound and Record at its foot) and the Song (its four
+lanes of slots, `music_view.MusicView.draw_lanes`).
 
 `editor_parts.PartHost` is the host, which the handlers and the canvases
 reach through `uitree_app.env()`: it writes the editor cores' state into
@@ -40,7 +41,7 @@ s = ui.state(
     cats_fold=False,
     items=ui.model(key="k", k=""), item=ui.row_of("items"), note="",
     # the sounds (the Sound workspace's list, the Reference's) and the song
-    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), song_line="", del_ok=False, slot_lo=False, slot_hi=False, playing=False, many_songs=False,
+    row_h=28, bank=False, snds=ui.model(key="k", k="", on=False), snd=ui.row_of("snds"), lanes="", recs=False,
     # the Reference's map and log
     has_map=False, errs=ui.model(key="k", k="", label=""), err=ui.row_of("errs"),
 )
@@ -92,19 +93,17 @@ def _palette_sync(vals):
 
 def _sounds_sync(vals):
     """A bank, a row's height, the rows (key, current), the current one's
-    key (where the keys rest), and the call a pick inserts."""
-    s.bank, s.row_h, rows, cur, s.call = vals
+    key (where the keys rest), whether Record shows (a microphone) and the
+    call a pick inserts (last, as every part's that has Insert)."""
+    s.bank, s.row_h, rows, cur, s.recs, s.call = vals
     s.snds = [dict(k=k, on=on) for k, on in rows]
     if cur and s.snd != cur:
         s.snd = cur
 
 
 def _song_sync(vals):
-    """A bank, the song's line, whether a slot can go, the slot's sound
-    plays, whether the cart has more than one song, whether the line has
-    room beside the tools (else it is a row over them), and whether the
-    slot's sound can go back and forward (not past the first and last)."""
-    s.bank, s.song_line, s.del_ok, s.playing, s.many_songs, s.roomy, s.slot_lo, s.slot_hi = vals
+    """A bank, and what the lanes' canvas draws (its `reads=`)."""
+    s.bank, s.lanes = vals
 
 
 def _maps_sync(vals):
@@ -214,7 +213,7 @@ def _err(row):
 
 
 def _draw_slots(cv, x, y, w, h):
-    uitree_app.env().draw_slots(cv, x, y, w, h, ui.text_size("0", getattr(cv, "font_scale", 1))[1])
+    uitree_app.env().draw_slots(cv, x, y, w, h)
 
 
 def slots_keys(i):
@@ -259,14 +258,8 @@ ui.action("insert", "Insert", lambda: _act("insert"))
 ui.action("cat_set", "Category", lambda: _act("cat", s.cat_at))
 ui.action("goto", "Go to", _err, takes="row")
 # the Song's line, left to right as it stands
-SONG_TOOLS = (("song_prev", "Previous song", "back", "song-"), ("song_next", "Next song", "forward", "song+"),
-              ("slot_prev", "Previous sound", "back", "slot-"), ("slot_next", "Next sound", "forward", "slot+"),
-              ("slot_add", "Add slot", "new", "add"), ("slot_del", "Delete slot", "del", "del"))
-_SONG_WHEN = {"del": "del_ok", "slot-": "slot_lo", "slot+": "slot_hi"}
-for _a, _w, _i, _op in SONG_TOOLS:
-    ui.action(_a, _w, (lambda v: lambda: _act("song", v))(_op), icon=_i,
-              when=_SONG_WHEN.get(_op), off="grey" if _op in _SONG_WHEN else None)
-ui.action("song_play", "{playing?Pause:Play}", lambda: _act("song", "play"), icon="run")
+ui.action("new_snd", "New sound", lambda: _act("new_sound"))
+ui.action("rec_snd", "Record", lambda: _act("record"))
 
 
 def _none():
@@ -334,7 +327,7 @@ def _palette():
                       hint="Add")
 
 
-def _sounds():
+def _snd_rows():
     ui.empty("No sounds", icon="music", lines=["This cart has no sound bank"], shown="!bank")
     with ui.scroll("snds_view", shown="bank"):
         with ui.rows("snds", cur="snd", changed="snd_moved"):
@@ -342,8 +335,16 @@ def _sounds():
                       hint="Pick")
 
 
+def _sounds():
+    _snd_rows()
+    with ui.row("snd_foot", pad="{@desk?8:10}", gap=6, shown="bank"):
+        ui.button("new_snd", label="New sound", icon="plus", grow=True)
+    with ui.row("snd_rec", pad="{@desk?8:10}", shown="bank && recs"):
+        ui.button("rec_snd", label="Record", icon="mic", grow=True)
+
+
 def _ref_sounds():
-    _sounds()
+    _snd_rows()
     with ui.row("snd_call", pad="{@desk?5:10}", gap="{@desk?4:8}", shown="bank"):
         ui.label("{call}", tone="dim", size="text")
         ui.row("snd_call_gap", grow=True)
@@ -351,17 +352,8 @@ def _ref_sounds():
 
 
 def _song():
-    with ui.row("song_line_row", pad="{@desk?5:10}", shown="bank && !roomy"):
-        ui.label("{song_line}", tone="dim", size="text")
-    with ui.row("song_head", pad="{@desk?5:10}", gap=0, shown="bank"):
-        ui.label("{song_line}", tone="dim", size="text", shown="roomy")
-        ui.row("song_gap", grow=True)
-        for a, _w, icon, op in SONG_TOOLS:
-            ui.button(a, icon=icon, kind="bar", alone=True, w=32,
-                      shown="many_songs" if op in ("song-", "song+") else None)
-        ui.button("song_play", icon="{playing?pause:run}", kind="bar", alone=True, w=32, marked="playing")
-    ui.canvas("slots", _draw_slots, keys=slots_keys, pointer="slots_press", mark=False, shown="bank",
-              hint="Edit")
+    ui.canvas("slots", _draw_slots, keys=slots_keys, pointer="slots_press", mark=False, reads=["lanes"],
+              shown="bank", hint="Pick")
 
 
 def _maps():

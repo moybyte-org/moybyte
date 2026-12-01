@@ -34,8 +34,7 @@ TAB_SETS = {"t_side": ("sprites", "sounds", "maps", "log"),
             "t_blocks_n": ("scene", "game", "palette", "made"),
             "t_map": ("map", "game"),
             "t_actors": ("actor", "stamps"),
-            "t_actors_n": ("actor", "stamps", "game"),
-            "t_song_n": ("game", "song")}
+            "t_actors_n": ("actor", "stamps", "game")}
 
 s = ui.state(
     tab=ui.enum(*TABS, init="cards"),
@@ -50,7 +49,7 @@ s = ui.state(
     big=True, by_blocks=False, game=True, has_cards=True, grown=ui.opt(""),
     col_w=340, run_h=282, art_w=400, set_w=360,
     z_cards=ui.opt(0), z_right=ui.opt(0), z_run=ui.opt(0), z_palette=ui.opt(0),
-    z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0),
+    z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0), z_song=ui.opt(0),
     **dict((k, ui.enum(*v, init=v[0])) for k, v in TAB_SETS.items())
 )
 ui.labels("TABS", {"cards": "Config", "blocks": "Blocks", "code": "Code", "paint": "Sprites",
@@ -214,11 +213,9 @@ def sound_space():
     with ui.page("Editor"):
         with ui.panes("row", "root", grown="grown"):
             _one("sounds", size="z_sounds", start=200, also="big")
-            _one("music", grow=True)
-            with ui.panes("col", "right", size="z_right", start="col_w", shown="big"):
-                _one("game", size="z_run", start="run_h")
-                _one("song", grow=True)
-            _tabbed("song_n", "t_song_n", size="z_right", start="col_w", shown="!big")
+            with ui.panes("col", "right", grow=True):
+                _one("song", size="z_song", start=214)
+                _one("music", grow=True, head=False)
 
 
 def theme_space():
@@ -227,7 +224,7 @@ def theme_space():
             _one("theme_config", grow=True)
 
 
-SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds")
+SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds", "z_song")
 SPACES = {"settings": settings_space, "code": code_space, "art": art_space,
           "world": world_space, "sound": sound_space, THEME: theme_space}
 # The pages only a desk opens: a board with no desk carries none compiled (tools/uitree_compile.py).

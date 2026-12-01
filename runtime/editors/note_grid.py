@@ -1,31 +1,39 @@
-"""The note grid: a sound's steps as a simple piano roll over the
-`MusicEditor` core, a component a layout places -- the handheld Music tab's
-Sound view places it as a table of its rows.
+"""The note grid: the song's notes as one piano roll over its rows (the
+full Music editor, docs/media/editor_2026-12/README.md), or a sound alone
+by its steps, over the `MusicEditor` core: a component a page places as a
+table of its rows (no page, no layout of its own).
 
-An octave, a row a semitone (the sharps shaded, each C ruled and named), by
-a page of steps (as many as fit 18 px wide, at most 16, sharing the width).
-A press on a cell puts the step's note there, heard; a press on the note
-again takes it off (a rest); a drag on from that press moves the note along
-its step; a press on the last page's empty columns grows the sound by rests
-to there. Its cursor is a step (the core's) and a note (the grid's): the
-arrows move it, and `toggle` puts the note there or takes it off. Each edit
-is one undo step of the core (`MusicEditor.place_note`, `toggle_rest`).
+A row a semitone (the sharps shaded, each C ruled and named), a column a
+step of the open sound. Over the song the columns run across the rows the
+lanes' bracket marks, each row's span ruled: as many steps as the row
+lasts at the sound's Rate (`MusicEditor.heard`), the picked slot's span as
+long as its sound where that runs past the row's end, the steps it cuts off
+veiled. The picked lane's notes are solid in its channel's ink, the other
+lanes' ghosts at a quarter of theirs; a note past the octaves shown is a
+bar at the edge it passed. Alone, the sound's steps in neutral ink, past
+its end veiled, a looping sound's looped steps again as ghosts ("then
+again"). `page`: one row's span alone (the T-Deck's one page, a finger's
+zoom), paged where it holds more steps than fit.
 
-The grid is ROWS rows, one a pitch, the highest first, each a model row
-whose `sig` moves exactly where that row's pixels do (`rows`): its host
-places them as a table of a canvas a row (`draw_row`, `pointer`), so the
-engine draws a step of the cursor as the rows it changed alone. The grid
-holds no page and no layout: its host hands it the core, the table's size
-and a `hear(pitch)` that sounds a placed note."""
+A press on a cell picks its slot and step and puts the note there, heard,
+or takes it off where it was there (a rest); a drag on from that press
+moves the note along its step; a press past a sound's end grows it by
+rests to there. The host funnels each edit through its `edit` (a shared
+sound's once-only ask). Its cursor is a step (the core's) and a note (the
+grid's): the host's keys move it (`move`, `step`), `toggle` puts the note
+there or takes it off.
+
+Each row is a model row whose `sig` moves exactly where that row's pixels
+do (`rows`), so the engine draws a cursor's step as the rows it changed."""
 
 import ui_draw as _ui_draw
 import ui_font as _ui_font
-import editor_sound
 
-ROWS = 12                        # an octave, a semitone a row
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-_SHARPS = (1, 3, 6, 8, 10)
+SHARPS = (1, 3, 6, 8, 10)
 _NOTE_NAMES = {}
+_CH_NIGHT = (12, 11, 9, 14)      # a lane's ink by channel, MOY64: blue, green, orange, pink
+_CH_DAY = (42, 3, 4, 45)
 
 
 def note_name(pitch):
@@ -37,42 +45,40 @@ def note_name(pitch):
     return n
 
 
-def geometry(w, h, fs):
-    """The grid in a `w` x `h` rect at font scale `fs`: (the names'
-    column, a row's height, the steps a page, a step's width)."""
-    lw = 22 * fs
-    rh = max(4, h // ROWS)
-    gw = max(1, w - lw)
-    cols = max(1, min(16, gw // (18 * fs)))
-    return lw, rh, cols, gw // cols
+def lane_ink(th, lane):
+    """A lane's ink (colour means channel, and nothing else)."""
+    return (_CH_DAY if th.get("surface_light", False) else _CH_NIGHT)[lane & 3]
 
 
 class NoteGrid:
-    """One sound's notes as a pitch x step grid; see the module."""
+    """The song's notes, or a sound's, as a pitch x step grid; see the module."""
 
     def __init__(self, hear):
         self.hear = hear              # hear(pitch): a placed note sounds
-        self.at = None                # the rows as `rows` made them last: (lw, rh, cw, first, cols, low, shown)
+        self.at = None                # (names' width, row height, step width, rows, lowest note)
+        self._lw = {}                 # font scale -> the names' column's width
+        self.cols = []                # a column a step: (song row or -1, step, kind, [notes])
+        self.spans = []               # the rows shown: (row, first column, columns)
+        self.cur = 0                  # the cursor's column
+        self.first = 0                # the first row the lanes' bracket marks
         self._made = (None, [])       # (what the rows were made from, the rows)
         self._pitch = None            # the cursor's note: a semitone
         self._seen = None             # (bank, sound, step, its note) the cursor last followed
         self._lows = {}               # a sound -> the grid's lowest note
-        self._drag = None             # the step a press put a note on
+        self._drag = None             # the column a press put a note on
 
     def reset(self):
         """A fresh cart: no cursor, no window kept."""
         self.at = self._pitch = self._seen = self._drag = None
         self._lows = {}
+        self.cols = []
+        self.spans = []
+        self.first = 0
         self._made = (None, [])
-
-    @staticmethod
-    def cols(w, h, fs):
-        """The steps a page in a `w` x `h` rect at font scale `fs`."""
-        return geometry(w, h, fs)[2]
 
     def pitch(self, me):
         """The cursor's note: the step's where the step (or its note) moved
-        since it last looked, else where the arrows left it."""
+        since it last looked, else where the keys left it."""
         st = me.cur_step()
         p = st[0] if st is not None else -1
         seen = (id(me.bank), me.sfx_idx, me.step, p)
@@ -84,37 +90,130 @@ class NoteGrid:
             self._pitch = 57
         return self._pitch
 
-    def low(self, me):
+    def low(self, me, rows):
         """The lowest note shown for this sound: at first the octave its
         notes start in (or whatever row its notes fit), then moved only as
         far as keeps the cursor's note in view."""
-        lo = self._lows.get(me.sfx_idx)
+        key = me.sfx_idx * 64 + rows
+        lo = self._lows.get(key)
         if lo is None:
             s = me.cur_sfx()
             heard = [t[0] for t in s.steps if t[0] >= 0] if s is not None else []
             mn = min(heard) if heard else 57
             mx = max(heard) if heard else 57
             lo = 12 * (mn // 12)
-            if mx >= lo + ROWS:
-                lo = mn if mx - mn >= ROWS else mx - ROWS + 1
+            if mx >= lo + rows:
+                lo = mn if mx - mn >= rows else mx - rows + 1
         p = self.pitch(me)
         if p < lo:
             lo = p
-        elif p >= lo + ROWS:
-            lo = p - ROWS + 1
-        lo = max(0, min(me.PITCH_MAX + 1 - ROWS, lo))
-        self._lows[me.sfx_idx] = lo
+        elif p >= lo + rows:
+            lo = p - rows + 1
+        lo = max(0, min(me.PITCH_MAX + 1 - rows, lo))
+        self._lows[key] = lo
         return lo
 
     def at_top(self, me):
         """The cursor on the highest note: an up has nowhere to go."""
         return self.pitch(me) >= me.PITCH_MAX
 
+    # -- the columns ------------------------------------------------------------------
+
+    def _song_spans(self, me, fit, page):
+        """The rows shown and each one's columns: the picked slot's row
+        alone (`page`), else from the first row the bracket keeps as many
+        as fit, the picked one among them."""
+        s = me.cur_sfx()
+        n = len(s.steps) if s is not None and me.slot_sound() >= 0 else 0
+        rows = me.slot_count()
+
+        def span(r):
+            k = me.heard(r, s) if s is not None else 8
+            return max(k, n) if r == me.slot else k
+
+        if page or rows == 0:
+            return [(me.slot, span(me.slot))] if rows else []
+        first = min(self.first, me.slot)
+        while first < me.slot and sum(span(r) for r in range(first, me.slot + 1)) > fit:
+            first += 1
+        out, used = [], 0
+        for r in range(first, rows):
+            k = span(r)
+            if out and used + k > fit:
+                break
+            out.append((r, k))
+            used += k
+        self.first = first
+        return out
+
+    def _columns(self, me, fit, page, th):
+        """The columns: each its song row (-1 alone), the step of the open
+        sound, its kind (0 heard, 1 cut off by the row's end, 2 past the
+        sound's end, 3 a looped step again) and its notes, each (pitch, ink,
+        solid, volume)."""
+        cols, spans = [], []
+        s = me.cur_sfx()
+        neutral = th["ink"]
+        if not me.in_song():
+            steps = s.steps if s is not None else []
+            n = len(steps)
+            loop = s is not None and s.loop and n and not page
+            a = min(getattr(s, "loop_start", 0), n - 1) if loop else 0
+            # the steps, then the looped steps again (up to 8) or one to grow into
+            shown = max(16, n + (min(8, n - a) if loop else 1))
+            fit = min(fit, shown, me.STEPS_MAX + (8 if loop else 0))
+            first = (me.step // fit) * fit if n else 0
+            for k in range(first, first + fit):
+                if k < n:
+                    st = steps[k]
+                    cols.append((-1, k, 0, [(st[0], neutral, True, st[2])] if st[0] >= 0 else []))
+                elif loop:
+                    st = steps[a + (k - n) % (n - a)]
+                    cols.append((-1, k, 3, [(st[0], neutral, False, st[2])] if st[0] >= 0 else []))
+                else:
+                    cols.append((-1, k, 2, []))
+            spans.append((-1, 0, min(n - first, fit) if n > first else 0))
+            self.cur = me.step - first
+            return cols, spans
+        lane = me.lane
+        rate = s.speed if s is not None and me.slot_sound() >= 0 else 8.0
+        bank = me.bank.sfx
+        width = me.width()
+        for r, k in self._song_spans(me, fit, page):
+            at = len(cols)
+            own = me.lane_sound(r, lane)
+            first = (me.step // fit) * fit if page and r == me.slot else 0
+            for j in range(first, min(k, first + fit) if page else k):
+                notes = []
+                kind = 0
+                for c in range(width):
+                    sid = me.lane_sound(r, c)
+                    if not 0 <= sid < len(bank):
+                        continue
+                    o = bank[sid]
+                    q = j if c == lane else int(j * o.speed / rate + 0.001)
+                    heard = me.heard(r, o)
+                    if c == lane and r == me.slot:
+                        if q >= len(o.steps):
+                            kind = 2
+                        elif q >= heard:
+                            kind = 1
+                    if q >= len(o.steps) or q >= heard and not (c == lane and r == me.slot):
+                        continue
+                    st = o.steps[q]
+                    if st[0] >= 0 and (st[2] or c == lane):
+                        notes.append((st[0], lane_ink(th, c), c == lane, st[2]))
+                if own < 0 and r == me.slot:
+                    kind = 2
+                cols.append((r, j, kind, notes))
+            spans.append((r, at, len(cols) - at))
+            if r == me.slot:
+                self.cur = at + me.step - first
+        return cols, spans
+
     # -- the edits ------------------------------------------------------------------
 
-    def place(self, me, p, at=None):
-        """The step's note (step `at`'s, past the end the sound grown to
-        it) at `p`, heard."""
+    def _place(self, me, p, at=None):
         me.place_note(p, at=at)
         self._pitch = p
         self.hear(p)
@@ -123,53 +222,61 @@ class NoteGrid:
         """The step's note at the cursor, or, where it is there already,
         taken off (a rest)."""
         st = me.cur_step()
-        if st is None:
-            return
         p = self.pitch(me)
-        if st[0] == p and st[2] > 0:
+        if st is None:
+            self._place(me, p, at=me.step)
+        elif st[0] == p and st[2] > 0:
             me.toggle_rest()
         else:
-            self.place(me, p)
+            self._place(me, p)
 
     def move(self, me, d):
         """The cursor's note `d` semitones up (down where negative)."""
         self._pitch = max(0, min(me.PITCH_MAX, self.pitch(me) + d))
 
-    def pointer(self, me, kind, row, x, y):
-        """A press, drag or release at (x, y) in row `row`'s rect (a drag
-        stays the pressed row's, past its edges): the step and the note
-        under it, the note put there (or taken off where it was there), on
-        the last page's empty columns a new step there; a drag on from that
-        press moves the note it put. True where it acted."""
+    def pointer(self, me, kind, row, x, y, edit):
+        """A press, drag or release at (x, y) in row `row`'s rect: the
+        column's slot and step picked and the note under it put there (or
+        taken off where it was there), past the sound's end a new step
+        there; a drag on from that press moves the note it put. Each edit
+        through `edit(fn)`. True where it acted."""
         g = self.at
         if g is None or kind == "up":
             self._drag = None
             return False
-        lw, rh, cw, first, cols, low, _shown = g
-        col = (x - lw) // cw
-        p = low + ROWS - 1 - row - y // rh
-        if x < lw or not 0 <= col < cols or not low <= p < low + ROWS:
+        lw, rh, cw, rows, low = g
+        c = x // cw
+        p = low + rows - 1 - row - y // rh
+        if x < 0 or not 0 <= c < len(self.cols) or not low <= p < low + rows:
             return False
-        n = first + col
-        if kind == "down" and n >= me.step_count():
-            if n >= me.STEPS_MAX:
-                return False
-            self.place(me, p, at=n)
-            self._drag = n
-        elif kind == "down":
-            me.select_cursor(n)
+        r, k, ck, _notes = self.cols[c]
+        if ck == 3:
+            return False
+        if kind == "down":
+            if r >= 0 and r != me.slot:
+                me.select_slot(r, me.lane)
+            if me.in_song() and me.slot_sound() < 0:
+                return True
+            self._pitch = p
+            if k >= me.step_count():
+                if k >= me.STEPS_MAX:
+                    return False
+                edit(lambda: self._place(me, p, at=k))
+                self._drag = c
+                return True
+            me.select_step(k)
             self.pitch(me)
             self._pitch = p
             st = me.cur_step()
             if st[0] == p and st[2] > 0:
-                me.toggle_rest()
+                edit(me.toggle_rest)
                 self._drag = None
             else:
-                self.place(me, p)
-                self._drag = n
-        elif kind == "drag" and self._drag == n and me.step == n:
+                edit(lambda: self._place(me, p))
+                self._drag = c
+        elif kind == "drag" and self._drag == c and me.step == k:
             if me.cur_step()[0] != p:
-                self.place(me, p)
+                edit(lambda: self._place(me, p))
         else:
             return False
         return True
@@ -177,112 +284,148 @@ class NoteGrid:
     def cursor_row(self, me):
         """The row of the cursor's note, as the rows were made last (a
         table's current row: its lane)."""
-        return ROWS - 1 - (self.pitch(me) - self.at[5]) if self.at is not None else 0
-
-    def cell(self, col, p):
-        """Page column `col`'s cell of note `p`: (its row, the middle of the
-        cell in that row's rect), as the rows were made last (None before)."""
         if self.at is None:
-            return None
-        lw, rh, cw, _first, _cols, low, _shown = self.at
-        return (ROWS - 1 - (p - low), lw + col * cw + cw // 2, rh // 2)
+            return 0
+        return self.at[3] - 1 - (self.pitch(me) - self.at[4])
 
     # -- the rows ---------------------------------------------------------------------
 
-    def rows(self, me, w, h, fs):
-        """The grid's rows in a `w` x `h` table at font scale `fs`, the
-        highest pitch first: each its key and its `sig`, which moves where
-        what the row draws does (its note, the page, the cursor's step, the
-        cells holding its note, the cursor's ring and its name)."""
-        s = me.cur_sfx()
-        steps = s.steps if s is not None else ()
-        n = len(steps)
-        lw, rh, cols, cw = geometry(w, h, fs)
-        first = (me.step // cols) * cols if n else 0
-        shown = max(0, min(cols, n - first))
-        low = self.low(me)
+    def rows(self, me, w, h, fs, th, rows=12, page=False, least=18):
+        """The grid's `rows` rows in a `w` x `h` table at font scale `fs`,
+        the highest pitch first: each its key and its `sig`, which moves
+        where what the row draws does. Steps are at least `least` px wide
+        (at the scale), at most 3x that over the song, 26 alone."""
+        lw = self._lw.get(fs)
+        if lw is None:
+            # the names' column: the widest name, its gap and its margin
+            was = _ui_font.print_face("mono")
+            lw = self._lw[fs] = _ui_draw.text_width("G#8", fs) + 7 * fs
+            _ui_font.print_font(was)
+        rh = max(4, h // rows)
+        gw = max(1, w - lw)
+        fit = max(1, gw // (least * fs))
+        low = self.low(me, rows)
         pitch = self.pitch(me)
-        self.at = (lw, rh, cw, first, cols, low, shown)
-        key = (id(me.bank), me.sfx_idx, me.step, pitch, low, w, h, fs,
-               tuple(tuple(st) for st in steps[first:first + shown]))
-        made, rows = self._made
+        key = (id(me.bank), me.bank.rev, me.view, me.sfx_idx, me.track_idx, me.slot, me.lane,
+               me.step, pitch, low, w, h, fs, rows, page, self.first, len(me.bank.sfx),
+               th.get("surface_light", False))
+        made, out = self._made
         if key == made:
-            return rows
-        sel = me.step - first
-        rows = []
-        for i in range(ROWS):
-            p = low + ROWS - 1 - i
+            return out
+        cols, spans = self._columns(me, fit, page, th)
+        n = max(1, len(cols))
+        cw = max(least * fs, min(gw // n, 3 * least * fs))
+        if page:
+            cw = gw // max(n, min(fit, 8))
+        self.cols, self.spans = cols, spans
+        self.at = (lw, rh, cw, rows, low)
+        head = "%d|%d|%d|%d|%s" % (cw, self.cur, len(cols), low,
+                                   ",".join("%d.%d" % (a, b) for _r, a, b in spans))
+        out = []
+        for i in range(rows):
+            p = low + rows - 1 - i
             cells = []
-            for j in range(shown):
-                q, wv, v = steps[first + j][0], steps[first + j][1], steps[first + j][2]
-                if q == p or (q >= 0 and ((i == 0 and q > p) or (i == ROWS - 1 and q < p))):
-                    cells.append("%d.%d.%d.%d" % (j, q, wv, 1 if v else 0))
-            rows.append(dict(k=str(i), sig="%d|%d|%d|%d|%d|%d|%d|%s" % (
-                p, first, cols, shown, sel, 1 if p == pitch else 0,
-                1 if abs(p - pitch) <= 1 else 0, ",".join(cells))))
-        self._made = (key, rows)
-        return rows
+            for c in range(len(cols)):
+                for q, ink, solid, v in cols[c][3]:
+                    if q == p or (i == 0 and q > p) or (i == rows - 1 and q < p):
+                        cells.append("%d.%d.%d.%d.%d" % (c, q, ink, solid, 1 if v else 0))
+                if cols[c][2]:
+                    cells.append("k%d.%d" % (c, cols[c][2]))
+            out.append(dict(k=str(i), sig="%s|%d|%d|%s" % (
+                head, p, 1 if p == pitch else 0, ";".join(cells))))
+        self._made = (key, out)
+        return out
 
     # -- the drawing -----------------------------------------------------------------
 
-    def draw_row(self, cv, th, me, i, x, y, w, h):
+    def draw_row(self, cv, th, me, i, x, y, w, h, cursor=True):
         """Row `i` of the grid in its rect, as `rows` made it last: its
-        note's semitone across the page (shaded where a sharp, ruled under a
-        C), a column a step (past the sound's end veiled), the steps holding
-        its note a cell in their wave's ink (a silent one its ring), on the
-        top and bottom rows a bar for a note past the octave; the cursor's
-        step on the value plate, its cell ringed and its note named."""
+        semitone across the columns (shaded where a sharp, ruled under a
+        C), each span ruled, the picked slot's span on the value plate, the
+        steps a row cuts off and past a sound's end veiled, the notes (a
+        ghost at a quarter of its ink), the cursor's cell ringed (`cursor`:
+        the keys' cursor shows). The names are `draw_names`'."""
         g = self.at
-        s = me.cur_sfx()
-        if g is None or s is None or not 0 <= i < ROWS:
+        if g is None or not 0 <= i < g[3]:
             return
-        steps = s.steps
         fs = max(1, getattr(cv, "font_scale", 1))
-        lw, _rh, cw, first, cols, low, shown = g
-        p = low + ROWS - 1 - i
+        lw, _rh, cw, rows, low = g
+        p = low + rows - 1 - i
         pitch = self.pitch(me)
-        gx, gw = x + lw, cw * cols
+        cols = self.cols
+        gx, gw = x, cw * len(cols)
         light = th.get("surface_light", False)
         ground = th["surface"] if light else th["panel"]
         border = th["border"]
         cv.rect(gx, y, gw, h, ground)
-        if p % 12 in _SHARPS:
+        if p % 12 in SHARPS:
             cv.shadow(gx + 1, y, gw - 2, h, 0, th["ink"], 10, 0)
-        if p % 12 == 0 and i < ROWS - 1:
+        if p % 12 == 0 and i < rows - 1:
             cv.rect(gx + 1, y + h - 1, gw - 2, 1, border)
-        for j in range(1, cols):
-            cv.shadow(gx + j * cw, y, 1, h, 0, th["ink"], 16, 0)
-        if shown < cols:
-            cv.shadow(gx + shown * cw, y, (cols - shown) * cw - 1, h, 0, ground, 150, 0)
-        sel = me.step - first
-        cv.shadow(gx + sel * cw + 1, y, cw - 2, h, 0, th["value"], 40, 0)
+        for c in range(1, len(cols)):
+            cv.shadow(gx + c * cw, y, 1, h, 0, th["ink"], 16, 0)
+        for r, a, n in self.spans:
+            if a:
+                cv.rect(gx + a * cw, y, 2, h, border)
+            if r == me.slot and me.in_song() and len(self.spans) > 1:
+                cv.shadow(gx + a * cw + 2, y, n * cw - 3, h, 0, th["value"], 34, 0)
+        for c in range(len(cols)):
+            if cols[c][2] in (1, 2):
+                cv.shadow(gx + c * cw, y, cw, h, 0, ground, 150, 0)
         cv.rect(gx, y, 1, h, border)
         cv.rect(gx + gw - 1, y, 1, h, border)
         if i == 0:
             cv.rect(gx, y, gw, 1, border)
-        if i == ROWS - 1:
+        if i == rows - 1:
             cv.rect(gx, y + h - 1, gw, 1, border)
         pad = 2 * fs if cw > 8 * fs else 1
-        for j in range(shown):
-            q, wv, v = steps[first + j][0], steps[first + j][1], steps[first + j][2]
-            if q < 0:
-                continue
-            ink = editor_sound.wave_ink(th, wv)
-            cx = gx + j * cw + pad
-            if q == p:
-                if v:
-                    cv.rrect(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ink)
-                else:
-                    cv.rrect(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ground, ink)
-            elif i == 0 and q > p:
-                cv.rect(cx, y + 1, cw - 2 * pad, 2 * fs, ink)
-            elif i == ROWS - 1 and q < p:
-                cv.rect(cx, y + h - 1 - 2 * fs, cw - 2 * pad, 2 * fs, ink)
-        if p == pitch:
+        for c in range(len(cols)):
+            cx = gx + c * cw + pad
+            for q, ink, solid, v in cols[c][3]:
+                if q == p:
+                    if not solid:
+                        cv.shadow(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ink, 90, 0)
+                    elif v:
+                        cv.rrect(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ink)
+                    else:
+                        cv.rrect(cx, y + 1, cw - 2 * pad, h - 2, 3 * fs, ground, ink)
+                elif (i == 0 and q > p) or (i == rows - 1 and q < p):
+                    yy = y + 1 if i == 0 else y + h - 1 - 2 * fs
+                    if solid:
+                        cv.rect(cx, yy, cw - 2 * pad, 2 * fs, ink)
+                    else:
+                        cv.shadow(cx, yy, cw - 2 * pad, 2 * fs, 0, ink, 90, 0)
+        sel = self.cur
+        if cursor and p == pitch and 0 <= sel < len(cols):
             cv.rectb(gx + sel * cw, y, cw, h, th["value"])
             cv.rectb(gx + sel * cw + 1, y + 1, cw - 2, h - 2, th["value"])
-        if p == pitch or (p % 12 == 0 and abs(p - pitch) > 1):
-            was = _ui_font.print_face("mono")
-            _ui_draw.label(cv, (x, y, lw - 3 * fs, h), note_name(p),
-                           th["value"] if p == pitch else th["ink_dim"], _ui_draw.ALIGN_RIGHT)
-            _ui_font.print_font(was)
+
+    def names_sig(self, me, cursor=True):
+        """What `draw_names` draws, as made last."""
+        g = self.at
+        if g is None:
+            return ""
+        return "%d|%d|%d|%d|%d" % (g[0], g[1], g[3], g[4], self.pitch(me) if cursor else -1)
+
+    def draw_names(self, cv, th, me, x, y, w, h, cursor=True):
+        """The names' column left of the rows: the cursor's note and each C
+        not beside it, each centred on its row (a name taller than the row
+        reaches into its neighbours, which is why the names are a column of
+        their own and not the rows')."""
+        g = self.at
+        if g is None:
+            return
+        fs = max(1, getattr(cv, "font_scale", 1))
+        _lw, rh, _cw, rows, low = g
+        pitch = self.pitch(me) if cursor else -99
+        lh = 12 * fs
+        was = _ui_font.print_face("mono")
+        for i in range(rows):
+            q = low + rows - 1 - i
+            here = q == pitch
+            if not (here or (q % 12 == 0 and abs(q - pitch) > 1)):
+                continue
+            qy = max(y, min(y + h - lh, y + i * rh + (rh - lh) // 2))
+            _ui_draw.label(cv, (x, qy, w - 3 * fs, lh), note_name(q),
+                           th["value"] if here else th["ink_dim"], _ui_draw.ALIGN_RIGHT)
+        _ui_font.print_font(was)
