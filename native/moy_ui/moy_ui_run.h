@@ -79,6 +79,14 @@ enum {
 // Whether the run open now drew a page whose focus is a field
 // (moy_ui_api_typing): 0 where it drew none. Begins no frame.
 int moy_ui_run_typing(void);
+// The field whose edit is open in the run's frame drawn last
+// (moy_ui_api_typed): 0 where none is or no run is open.
+int moy_ui_run_typed(int32_t out[2]);
+// The on-screen keyboard's Show over the run's focused field, and the run's
+// focused stop scrolled into view by its next frame (moy_ui_api_reveal,
+// moy_ui_api_show_focus).
+void moy_ui_run_reveal(int on);
+void moy_ui_run_show_focus(void);
 // The host's back over the run's frame drawn last (moy_ui_api_back): 1 where
 // the app takes it, 0 where the host leaves the app; `take` 0 only asks.
 int moy_ui_run_back(int take);

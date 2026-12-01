@@ -622,6 +622,28 @@ static mp_obj_t ui_api_run_typing(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_typing_obj, ui_api_run_typing);
 
+static mp_obj_t ui_api_run_typed(void) {
+    int32_t out[2];
+    if (!moy_ui_run_typed(out)) {
+        return mp_const_none;
+    }
+    mp_obj_t t_[2] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1])};
+    return ret_tuple(2, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_typed_obj, ui_api_run_typed);
+
+static mp_obj_t ui_api_run_reveal(mp_obj_t a0) {
+    moy_ui_run_reveal(mp_obj_is_true(a0));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_run_reveal_obj, ui_api_run_reveal);
+
+static mp_obj_t ui_api_run_show_focus(void) {
+    moy_ui_run_show_focus();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_show_focus_obj, ui_api_run_show_focus);
+
 static mp_obj_t ui_api_rule(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
     moy_ui_ctx_t *c = ctx_of(a0);
     moy_ui_sink_t s;
@@ -858,11 +880,16 @@ static mp_obj_t ui_api_typing(mp_obj_t a0) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_typing_obj, ui_api_typing);
 
-static mp_obj_t ui_api_secret(mp_obj_t a0) {
+static mp_obj_t ui_api_typed(mp_obj_t a0) {
     moy_ui_ctx_t *c = ctx_of(a0);
-    return mp_obj_new_bool(moy_ui_api_secret(c));
+    int32_t out[2];
+    if (!moy_ui_api_typed(c, out)) {
+        return mp_const_none;
+    }
+    mp_obj_t t_[2] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1])};
+    return ret_tuple(2, t_);
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_secret_obj, ui_api_secret);
+static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_typed_obj, ui_api_typed);
 
 static mp_obj_t ui_api_reveal(mp_obj_t a0, mp_obj_t a1) {
     moy_ui_ctx_t *c = ctx_of(a0);
@@ -990,6 +1017,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_run_paste), MP_ROM_PTR(&ui_api_run_paste_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_steps), MP_ROM_PTR(&ui_api_run_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_typing), MP_ROM_PTR(&ui_api_run_typing_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_typed), MP_ROM_PTR(&ui_api_run_typed_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_reveal), MP_ROM_PTR(&ui_api_run_reveal_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_show_focus), MP_ROM_PTR(&ui_api_run_show_focus_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_rule), MP_ROM_PTR(&ui_api_rule_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_text), MP_ROM_PTR(&ui_api_text_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_card_mark), MP_ROM_PTR(&ui_api_card_mark_obj) }, \
@@ -1018,7 +1048,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_audit), MP_ROM_PTR(&ui_api_audit_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_keys_taken), MP_ROM_PTR(&ui_api_keys_taken_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_typing), MP_ROM_PTR(&ui_api_typing_obj) }, \
-    { MP_ROM_QSTR(MP_QSTR_api_secret), MP_ROM_PTR(&ui_api_secret_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_typed), MP_ROM_PTR(&ui_api_typed_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_reveal), MP_ROM_PTR(&ui_api_reveal_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_show_focus), MP_ROM_PTR(&ui_api_show_focus_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_edge), MP_ROM_PTR(&ui_api_edge_obj) }, \

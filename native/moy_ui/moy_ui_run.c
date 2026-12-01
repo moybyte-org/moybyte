@@ -265,6 +265,24 @@ int moy_ui_run_typing(void) {
     return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_typing(s_ctx) : 0;
 }
 
+int moy_ui_run_typed(int32_t out[2]) {
+    uint32_t tick = 0, serial = 0;
+    (void)moycore_ui_snap(&tick, &serial);
+    return s_ctx != NULL && s_live && serial == s_serial ? moy_ui_api_typed(s_ctx, out) : 0;
+}
+
+void moy_ui_run_reveal(int on) {
+    if (s_ctx != NULL) {
+        moy_ui_api_reveal(s_ctx, on);
+    }
+}
+
+void moy_ui_run_show_focus(void) {
+    if (s_ctx != NULL) {
+        moy_ui_api_show_focus(s_ctx);
+    }
+}
+
 // A drawing over the run's frame: the RUN sink over `target` and the run's context.
 int moy_ui_run_with(void *target, moy_ui_run_fn fn, void *ud) {
     run_t r;

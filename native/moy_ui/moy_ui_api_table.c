@@ -1194,6 +1194,7 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     int hide = (o->flags2 & MOY_UI_O2_SECRET) != 0;
     if (focused) {
         c->secret = hide ? id : 0;
+        c->number = (o->flags2 & MOY_UI_O2_NUMBER) ? id : 0;
         hide = hide && !c->show_secret;
     }
     if (fk != NULL && fk->kind != MOY_UI_KEEP_FIELD) {
