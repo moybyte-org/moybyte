@@ -555,16 +555,21 @@ class WindowPaint:
         composes (native/moy_play's front): console mode's fullscreen game,
         or on the desk a game full screen at the top of the windows, once
         the console has drawn the glass around it into every buffer it
-        scans (the front keeps that glass and draws only the game). None
-        otherwise, and for a cart-declared view, which the console
-        composes."""
+        scans (the front keeps that glass and draws only the game), the
+        touch pad standing in it included once it stands still
+        (`TouchPad.still`). None otherwise, and for a cart-declared view,
+        which the console composes."""
         if self._view_src() is not None:
             return None
         if self.mode != "desktop":
             if self.z_order:
                 return None
             vp = FullscreenStackWM.viewport(self)
-            return None if self._pad_takes(vp) else vp
+            if self._pad_takes(vp) and not (
+                    self.ws.tpad.still()
+                    and getattr(self, "_bezel_paints", 0) >= self.retained_n()):
+                return None
+            return vp
         win = self.windows.get("desktop")
         order = self.z_order
         if (win is None or self.ws.run.app_window_canvas or not self.game_full()
@@ -589,7 +594,7 @@ class WindowPaint:
             ox, oy, scale = vp
             gc = self.ws.run.canvas
             if tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
-                        gc.w * scale, gc.h * scale):
+                        gc.w * scale, gc.h * scale) and not tp.still():
                 return None
         return vp
 
