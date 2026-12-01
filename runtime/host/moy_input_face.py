@@ -7,21 +7,25 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "typed", "pin_clock", "hid_usage", "SOURCES", "RING_SOURCES", "PLAYERS", "UNION",
-    "CURSOR_IDLE_MS", "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT",
-    "CTRL", "SHIFT", "ALT", "SUPER", "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY",
-    "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME",
-    "KEY_END", "EV_VERSION", "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A",
-    "EV_ID", "EV_B", "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN",
-    "EV_TOUCH_MOVE", "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET",
-    "EV_BLE", "EV_LORA", "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH",
-    "EV_PAD", "EV_ALL", "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX",
+    "contact_id", "typed", "pin_clock", "hid_usage", "SOURCES", "RING_SOURCES", "PLAYERS",
+    "UNION", "CONTACTS", "C_EDGE", "C_PRIMARY", "CURSOR_IDLE_MS", "POINTER_LINGER_MS",
+    "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT", "CTRL", "SHIFT", "ALT", "SUPER",
+    "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY", "KEY_LEFT", "KEY_RIGHT", "KEY_UP",
+    "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME", "KEY_END", "EV_VERSION", "EV_FIELDS",
+    "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A", "EV_ID", "EV_B", "EV_KEY_DOWN",
+    "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN", "EV_TOUCH_MOVE", "EV_TOUCH_UP",
+    "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET", "EV_BLE", "EV_LORA", "EV_WINCH",
+    "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH", "EV_PAD", "EV_ALL", "PROV_ISR",
+    "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX",
 )
 
 SOURCES = 8
 RING_SOURCES = 8
 PLAYERS = 8
 UNION = 255
+CONTACTS = 5
+C_EDGE = 1
+C_PRIMARY = 2
 CURSOR_IDLE_MS = 2000
 POINTER_LINGER_MS = 1500
 P_NONE = 0
@@ -145,6 +149,15 @@ class moy_i2c_t(_c.Structure):
     ]
 
 
+class moy_input_contact_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int32),
+        ("y", _c.c_int32),
+        ("id", _c.c_uint32),
+        ("flags", _c.c_uint8),
+    ]
+
+
 class moy_touch_map_t(_c.Structure):
     _fields_ = [
         ("w", _c.c_int32),
@@ -186,6 +199,55 @@ class moy_touch_pt_t(_c.Structure):
         ("edge", _c.c_bool),
         ("x", _c.c_int32),
         ("y", _c.c_int32),
+    ]
+
+
+class moy_touch_raw_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int32),
+        ("y", _c.c_int32),
+        ("size", _c.c_uint16),
+        ("chip_id", _c.c_uint8),
+    ]
+
+
+class moy_touch_contact_t(_c.Structure):
+    _fields_ = [
+        ("x", _c.c_int32),
+        ("y", _c.c_int32),
+        ("id", _c.c_uint32),
+        ("size", _c.c_uint16),
+        ("chip_id", _c.c_uint8),
+        ("flags", _c.c_uint8),
+        ("samples", _c.c_uint8),
+        ("smalls", _c.c_uint8),
+    ]
+
+
+class moy_touch_palm_t(_c.Structure):
+    _fields_ = [
+        ("small", _c.c_uint16),
+        ("large", _c.c_uint16),
+        ("near", _c.c_int32),
+    ]
+
+
+class moy_touch_set_t(_c.Structure):
+    _fields_ = [
+        ("n", _c.c_uint8),
+        ("max", _c.c_uint8),
+        ("large", _c.c_bool),
+        ("drew", _c.c_bool),
+        ("cancel", _c.c_bool),
+        ("primary", _c.c_uint32),
+        ("drew_ms", _c.c_uint32),
+        ("gone_ms", _c.c_uint32),
+        ("gone_x", _c.c_int32),
+        ("gone_y", _c.c_int32),
+        ("gone", _c.c_bool),
+        ("reach", _c.c_int32),
+        ("palm", moy_touch_palm_t),
+        ("c", moy_touch_contact_t * 5),
     ]
 
 
@@ -242,11 +304,15 @@ class moy_touchdev_t(_c.Structure):
         ("lock", _c.c_int),
         ("st_point", _c.c_bool),
         ("st_up", _c.c_bool),
-        ("st_x", _c.c_int32),
-        ("st_y", _c.c_int32),
+        ("st_large", _c.c_bool),
+        ("st_n", _c.c_uint8),
+        ("st_raw", moy_touch_raw_t * 5),
         ("st_fingers", _c.c_uint8),
         ("map", moy_touch_map_t),
         ("held", moy_touch_held_t),
+        ("set", moy_touch_set_t),
+        ("ptr_id", _c.c_uint32),
+        ("set_ms", _c.c_uint32),
         ("raw_x", _c.c_int32),
         ("raw_y", _c.c_int32),
         ("has_raw", _c.c_bool),
@@ -290,6 +356,7 @@ class moy_hid_ops_t(_c.Structure):
 
 
 _SIGS = (
+    ("moy_input_contact_id", [], _c.c_uint32),
     ("moy_input_typed", [_c.c_int32], _c.c_int32),
     ("moy_input_pin_clock", [_c.c_uint32], None),
     ("moy_hid_usage", [_c.c_int32], _c.c_uint16),
@@ -298,6 +365,11 @@ _SIGS = (
 
 def _lib():
     return _f.lib(_SIGS)
+
+
+def contact_id():
+    """A new contact's id: unique in the boot, increasing with press order."""
+    return _lib().moy_input_contact_id()
 
 
 def typed(ev):

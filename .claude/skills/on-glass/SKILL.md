@@ -65,6 +65,7 @@ tools/board.py tdeck mem                      # python heap, internal SRAM, PSRA
 tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's serial session
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
 tools/board.py tdeck tap 160 120              # swipe X0 Y0 X1 Y1 [FRAMES] / open settings
+tools/board.py p4 touches 30                  # each contact's sizes while a person presses (palm bounds)
 tools/board.py tdeck tail 10 --send "diag 1" --grep PERF
 tools/board.py tdeck perf "Brick Siege"       # see the perf skill
 ```

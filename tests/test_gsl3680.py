@@ -243,8 +243,8 @@ def test_the_firmware_space_is_scaled_onto_the_glass():
     x, y, edge = _poll(t)
     assert (x, y, edge) == (1642 * 1280 // 1664, 874 * 800 // 896, True)
     assert (x, y) == (1263, 780)
-    i2c.regs[0x80] = TOP_RIGHT
-    assert _poll(t, 10) == (1248, 17, False)
+    i2c.regs[0x80] = TOP_RIGHT              # no track id, past reach: a new press
+    assert _poll(t, 10) == (1248, 17, True)
 
 
 def test_the_fitted_origin_and_span_put_the_five_targets_on_their_boxes():

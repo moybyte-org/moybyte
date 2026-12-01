@@ -124,6 +124,14 @@ struct moy_input {
     uint32_t ev_lost[MOY_EV_READERS][MOY_INPUT_RINGS];   // its records dropped unread
     uint32_t radio_src;                     // the ring source "radio", 0 before the first ask
     uint32_t radio_up;                      // MOY_EV_BIT of each radio kind that is up
+    // the contact sets: each writing source's lane, and the frame's merge
+    struct {
+        uint8_t slot;                       // the source's slot + 1, 0 a free lane
+        uint8_t n;
+        moy_input_contact_t c[MOY_INPUT_CONTACTS];
+    } lane[MOY_INPUT_LANES];
+    uint8_t cn;
+    moy_input_contact_t cset[MOY_INPUT_CONTACTS];
 };
 
 #define ONLY_NONE 0xFFu      // a reader's one source closed: it reads nothing
@@ -692,6 +700,59 @@ int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down,
     return MOY_INPUT_OK;
 }
 
+int moy_input_contacts(moy_input_t *t, uint32_t h, const moy_input_contact_t *c, uint8_t n) {
+    int s = slot_of(t, h);
+    if (s < 0) {
+        return MOY_INPUT_STALE;
+    }
+    if (n > MOY_INPUT_CONTACTS) {
+        n = MOY_INPUT_CONTACTS;
+    }
+    LOCK(t);
+    int at = -1;
+    for (uint8_t i = 0; i < MOY_INPUT_LANES; i++) {
+        if (t->lane[i].slot == (uint8_t)(s + 1)) {
+            at = i;
+            break;
+        }
+        if (at < 0 && t->lane[i].slot == 0) {
+            at = i;
+        }
+    }
+    if (at < 0) {
+        UNLOCK(t);
+        return MOY_INPUT_FULL;
+    }
+    // A press the last merge has not seen keeps its edge.
+    uint8_t edges[MOY_INPUT_CONTACTS];
+    uint8_t ne = 0;
+    for (uint8_t i = 0; i < t->lane[at].n; i++) {
+        if (t->lane[at].c[i].flags & MOY_INPUT_C_EDGE) {
+            edges[ne++] = (uint8_t)i;
+        }
+    }
+    moy_input_contact_t old[MOY_INPUT_CONTACTS];
+    memcpy(old, t->lane[at].c, sizeof(old));
+    t->lane[at].slot = (uint8_t)(s + 1);
+    t->lane[at].n = n;
+    for (uint8_t i = 0; i < n; i++) {
+        moy_input_contact_t k = c[i];
+        for (uint8_t e = 0; e < ne; e++) {
+            if (old[edges[e]].id == k.id) {
+                k.flags |= MOY_INPUT_C_EDGE;
+            }
+        }
+        t->lane[at].c[i] = k;
+    }
+    UNLOCK(t);
+    return MOY_INPUT_OK;
+}
+
+uint32_t moy_input_contact_id(void) {
+    static uint32_t next;
+    return __atomic_add_fetch(&next, 1u, __ATOMIC_RELAXED);
+}
+
 // The next one-shot key for this frame: none when the queue is empty, and a
 // zero frame between two equal keys.
 static int32_t dequeue_locked(moy_input_latch_t *l) {
@@ -1141,6 +1202,37 @@ static uint32_t later(const moy_input_t *t, uint32_t now) {
     return (now + (uint32_t)t->rep_delay) & (MOY_INPUT_TICKS_PERIOD - 1u);
 }
 
+// The frame's contacts: every lane's, earliest press (lowest id) first,
+// the earliest MOY_INPUT_CONTACTS kept; each lane's edges spent. Under the lock.
+static void merge_contacts(moy_input_t *t) {
+    uint8_t n = 0;
+    for (uint8_t l = 0; l < MOY_INPUT_LANES; l++) {
+        if (t->lane[l].slot == 0) {
+            continue;
+        }
+        for (uint8_t i = 0; i < t->lane[l].n; i++) {
+            moy_input_contact_t k = t->lane[l].c[i];
+            t->lane[l].c[i].flags &= (uint8_t)~MOY_INPUT_C_EDGE;
+            uint8_t at = n;
+            while (at > 0 && t->cset[at - 1].id > k.id) {
+                at--;
+            }
+            if (at >= MOY_INPUT_CONTACTS) {
+                continue;
+            }
+            uint8_t last = n < MOY_INPUT_CONTACTS ? n : MOY_INPUT_CONTACTS - 1;
+            for (uint8_t j = last; j > at; j--) {
+                t->cset[j] = t->cset[j - 1];
+            }
+            t->cset[at] = k;
+            if (n < MOY_INPUT_CONTACTS) {
+                n++;
+            }
+        }
+    }
+    t->cn = n;
+}
+
 void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
     uint32_t held = 0;
     uint32_t was[MOY_INPUT_SOURCES];
@@ -1188,6 +1280,7 @@ void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
     for (uint8_t i = 0; i < t->nsrc; i++) {
         t->front->src[i].pflags &= (uint8_t)~P_EDGE;
     }
+    merge_contacts(t);
     int32_t typed = moy_input_typed(t->front->last_key);
     UNLOCK(t);
     t->key_press = typed != t->key_prev ? typed : 0;
@@ -1422,6 +1515,12 @@ void moy_input_sample(const moy_input_t *t, moy_input_sample_t *out) {
     *out = t->smp;
 }
 
+uint8_t moy_input_sample_contacts(const moy_input_t *t, moy_input_contact_t *out, uint8_t cap) {
+    uint8_t n = t->cn < cap ? t->cn : cap;
+    memcpy(out, t->cset, n * sizeof(*out));
+    return n;
+}
+
 uint32_t moy_input_kept(const moy_input_t *t) {
     return t->kept;
 }
@@ -1583,6 +1682,21 @@ void moy_input_ptr_tick(moy_input_ptr_t *p, uint32_t now) {
     if (p->visible && moy_input_ticks_diff(now, p->last_move) >= p->idle_ms) {
         p->visible = false;
     }
+}
+
+uint8_t moy_input_ptr_contacts(const moy_input_t *t, const moy_input_ptr_t *p,
+                               moy_input_contact_t *out, uint8_t cap) {
+    uint8_t n = moy_input_sample_contacts(t, out, cap);
+    for (uint8_t i = 0; i < n; i++) {
+        int32_t x = out[i].x, y = out[i].y;
+        if (p->div > 1) {
+            x /= p->div;
+            y /= p->div;
+        }
+        out[i].x = clamp(x, p->w - 1);
+        out[i].y = clamp(y, p->h - 1);
+    }
+    return n;
 }
 
 int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) {

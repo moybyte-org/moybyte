@@ -297,8 +297,10 @@ class InputRouter:
         px, py, click = p.x, p.y, p.click
         # The touch pad beside a game (touch_pad.py) takes a press on its
         # controls, and that press to its release, before the game or any
-        # layer sees it.
+        # layer sees it; the other fingers' presses on it come first.
         tp = ws.tpad
+        if tp.on:
+            tp.others()
         if tp.on and tp.take(px, py, click, p.down):
             ws._ptr_was_down = p.down
             ws._ptr_last_x = px

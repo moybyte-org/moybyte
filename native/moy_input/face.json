@@ -36,12 +36,15 @@
     "headers": ["moy_input.h", "moy_hid.h", "moy_event.h"],
     "structs": [
       "moy_input_ptr_t", "moy_event_t", "moy_input_ring_info_t", "moy_input_isr_t", "moy_i2c_t",
-      "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t", "moy_kbd_t", "moy_touchdev_t",
+      "moy_input_contact_t", "moy_touch_map_t", "moy_touch_held_t", "moy_touch_pt_t",
+      "moy_touch_raw_t", "moy_touch_contact_t", "moy_touch_palm_t", "moy_touch_set_t",
+      "moy_kbd_t", "moy_touchdev_t",
       "moy_hid_addr_t", "moy_hid_ops_t"
     ],
     "consts": [
       "MOY_INPUT_SOURCES as SOURCES", "MOY_INPUT_RING_SOURCES as RING_SOURCES",
       "MOY_INPUT_PLAYERS as PLAYERS", "MOY_INPUT_UNION as UNION",
+      "MOY_INPUT_CONTACTS as CONTACTS", "MOY_INPUT_C_EDGE as C_EDGE", "MOY_INPUT_C_PRIMARY as C_PRIMARY",
       "MOY_INPUT_CURSOR_IDLE_MS as CURSOR_IDLE_MS",
       "MOY_INPUT_POINTER_LINGER_MS as POINTER_LINGER_MS", "MOY_INPUT_P_NONE as P_NONE",
       "MOY_INPUT_P_LIVE as P_LIVE", "MOY_INPUT_P_HELD as P_HELD", "MOY_INPUT_P_CLICK as P_CLICK",
@@ -87,6 +90,7 @@
       {"py": "nav()", "hand": true, "absent": ["host"]},
       {"py": "ball_coast()", "hand": true},
       {"py": "gamepad()", "hand": true, "absent": ["host"]},
+      {"py": "contact_id()", "c": "moy_input_contact_id", "doc": "A new contact's id: unique in the boot, increasing with press order.", "example": []},
       {"py": "typed(ev)", "c": "moy_input_typed", "doc": "The byte key event `ev` types, 0 for none.", "example": [65]},
       {"py": "event(code, mods=0)", "hand": true},
       {"py": "pin_clock(us)", "c": "moy_input_pin_clock", "trunc": ["us"], "doc": "The records' clock held at `us` microseconds (0: the real one).", "example": [0]},
