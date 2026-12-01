@@ -790,6 +790,13 @@ def proc_params(block):
     return list((block.get("p", {}) or {}).get("params", []) or [])
 
 
+def proc_picks(block):
+    """A proc_def's `picks`: parameter name -> [lo, hi], the range the
+    number picker offers a call's argument for it ({} if none)."""
+    got = (block.get("p", {}) or {}).get("picks")
+    return got if isinstance(got, dict) else {}
+
+
 def call_args(block):
     """The positional arg-value list of a call (a fresh list; [] if none)."""
     return list((block.get("p", {}) or {}).get("args", []) or [])
@@ -810,8 +817,15 @@ def block_slots(program, block):
     tid = block.get("t")
     if tid == CALL:
         pd = find_proc(program, proc_name(block))
-        n = len(proc_params(pd)) if pd is not None else len(call_args(block))
-        return [_slot("arg%d" % i, SLOT_EXPR) for i in range(n)]
+        if pd is None:
+            return [_slot("arg%d" % i, SLOT_EXPR) for i in range(len(call_args(block)))]
+        picks = proc_picks(pd)
+        out = []
+        for i, nm in enumerate(proc_params(pd)):
+            r = picks.get(nm)
+            out.append(_slot("arg%d" % i, SLOT_EXPR, pick=(int(r[0]), int(r[1])))
+                       if r else _slot("arg%d" % i, SLOT_EXPR))
+        return out
     if tid == PROC_DEF:
         return []
     d = CATALOG.get(tid)

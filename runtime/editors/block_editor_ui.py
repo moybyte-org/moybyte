@@ -146,6 +146,16 @@ def _blk_plain_label(label):
     return out
 
 
+def _slot_value(block, name):
+    """Slot `name`'s value on `block`: a call's `argN` from its args list."""
+    p = block.get("p", {}) or {}
+    if block.get("t") == _blocks_mod.CALL and name[:3] == "arg":
+        args = p.get("args") or []
+        i = int(name[3:])
+        return args[i] if i < len(args) else None
+    return p.get(name)
+
+
 def _blk_num_allow(c, text):
     """A number literal: digits, one leading '-' and at most one '.'
     (parse_number_literal tolerates more; the filter keeps the buffer honest)."""
@@ -733,8 +743,10 @@ class BlockEditorUI:
             # Scratch's editable oval: a literal opens the number pad (with an
             # "insert a block" escape hatch); a slot already holding a reporter block
             # re-opens the block chooser so the kid can swap/clear it.
-            val = (block.get("p", {}) or {}).get(name)
-            if _blocks_mod.is_literal_value(val):
+            val = _slot_value(block, name)
+            if _blocks_mod.is_literal_value(val) and self._picks(slot) is not None:
+                self._blk_open_picker(block, name, slot)
+            elif _blocks_mod.is_literal_value(val):
                 self._blk_open_number_prompt(block, name, slot)
             else:
                 self._blk_open_expr_menu(block, name)
@@ -744,7 +756,7 @@ class BlockEditorUI:
         """(lo, hi) the number picker offers for `slot`, its catalogue
         `pick`, or None where it has none or more than the picker's cells."""
         r = slot.get("pick") if slot is not None else None
-        if not r or slot["type"] != _blocks_mod.SLOT_NUMBER:
+        if not r or slot["type"] not in (_blocks_mod.SLOT_NUMBER, _blocks_mod.SLOT_EXPR):
             return None
         lo, hi = int(r[0]), int(r[1])
         return (lo, hi) if 0 <= hi - lo < editor_blocks.PICK_CELLS else None
@@ -792,7 +804,7 @@ class BlockEditorUI:
 
     def _pick_cur(self, p):
         """Picker `p`'s slot's value as its text."""
-        cur = (p["block"].get("p", {}) or {}).get(p["slot"])
+        cur = _slot_value(p["block"], p["slot"])
         return str(cur) if _blocks_mod.is_literal_value(cur) and cur is not None else "0"
 
     def _pick_cell(self, p, i):
