@@ -173,6 +173,11 @@ int moy_httpc_open_range(const char *url, const char *agent, uint32_t start, uin
 // open.
 int moy_httpc_open_ex(const char *url, const char *agent, uint32_t flags, int *status,
                       uint32_t *clen);
+// moy_httpc_open_ex asking for the body from byte `start` on (a Range header
+// on every hop when `start` is past 0): a server that honours it answers 206
+// with the rest, one that does not 200 with the whole file.
+int moy_httpc_open_from(const char *url, const char *agent, uint32_t flags, uint32_t start,
+                        int *status, uint32_t *clen);
 int moy_httpc_init(void);
 // The body whole, up to `cap` bytes, into a kernel buffer the caller frees
 // with moy_net_free: 0, or -errno; `*status` the final response's.
