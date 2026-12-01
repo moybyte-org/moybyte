@@ -1,3 +1,16 @@
+# Map (grep -n a name to jump there):
+#   wave_glyph        a wave's picture
+#   fx_glyph          an effect's mark
+#   contour           a sound's steps as a line
+#   chord_word        a chord step's name from its two intervals
+#   sound_word        a sound's name with its uses
+#   MusicView         the pictures and what a press on each hits
+#   MusicView.hit     the part under a press
+#   MusicView.draw_lanes  the desk's song: four lanes of slots
+#   MusicView.draw_chips  the T-Deck's one lane of slot chips
+#   MusicView.draw_head   the pane's head: the sound, its wave, Tempo and Rate
+#   MusicView.draw_step   the picked step's row: wave, volume, effect, chord
+#   MusicView.fx_named    the effect a tag names
 """The full Music editor's pictures (docs/media/editor_2026-12/README.md),
 drawn with the toolkit's parts in the canvases its pages place, and what a
 press on each hits: the desk's song as four lanes of slots, the T-Deck's
