@@ -1184,6 +1184,11 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     // progress or it holds focus
     int focused = (st & MOY_UI_ST_FOCUS) && id != 0 && !c->elsewhere;
     moy_ui_keep_t *fk = id != 0 ? mua_keep(c, id, focused ? MOY_UI_KEEP_FIELD : 0) : NULL;
+    int hide = (o->flags2 & MOY_UI_O2_SECRET) != 0;
+    if (focused) {
+        c->secret = hide ? id : 0;
+        hide = hide && !c->show_secret;
+    }
     if (fk != NULL && fk->kind != MOY_UI_KEEP_FIELD) {
         fk = NULL;
     } else if (fk != NULL && !focused && fk->cancel == 1) {
@@ -1344,12 +1349,16 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     mua_band_mark(c, b, stacked, f);
     if (!disabled) {
         mua_sig_mix(c, buf, len);
+        if (hide) {
+            mua_sig_mix(c, (const uint8_t *)"*", 1);
+        }
     }
-    // `secret`: a `*` a character in place of the text (at most a box's worth)
+    // `secret`: a `*` a character in place of the text (at most a box's worth),
+    // but for the focused field while its Show is on (moy_ui_api_reveal)
     uint8_t dots[MOY_UI_SECRET_MAX];
     moy_ui_span_t t = {buf, (uint16_t)len};
     int caret = editing && fk->edit ? (int)ca : -1;
-    if (o->flags2 & MOY_UI_O2_SECRET) {
+    if (hide) {
         size_t n = 0;
         for (size_t i = 0; i < len && n < sizeof dots; i++) {
             if (i == ca && caret >= 0) {

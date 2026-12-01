@@ -1,0 +1,507 @@
+# Map (grep -n a name to jump there):
+#   Osk                 the on-screen keyboard: when it shows, its keys, what they type
+#   Osk.sync            shown or hidden from the input policy's typing, once a change
+#   Osk.handle_keys     a gamepad's buttons on its keys
+#   Osk.handle_pointer  a finger on its keys
+#   Osk.draw            the overlay layer's draw (ws.osk_layer): over every surface
+"""The on-screen keyboard (#58): every text field works by touch alone, and
+by a gamepad on a handheld.
+
+WHEN IT SHOWS. A console offers it (`available`) where it can take a finger
+or a pad -- its declared inputs (`Workstation.use_inputs`) name a `touch`
+or `pad` source -- and has no keyboard of its own: a board that declares a
+`tdeck` input (the T-Deck's keyboard is in hand, its trackball is no pad)
+and a page with a soft keyboard of its own (the browser's, which opens the
+OS keyboard) never show it. It shows while the surface holding the keys
+types (`InputPolicy.typing`: a field's open edit, a prompt, a cart in text
+mode) and the input in use is touch or a pad, until a physical keyboard is
+used in the session (a USB or Bluetooth one: `keys_used`), its Hide key or
+Select hides it (a tap or A shows it again while the field still types),
+or the typing ends.
+
+THE FIELD STAYS IN VIEW. Docked at the glass's foot, it takes its height
+off every surface under the bars (`layout_base.dock_keys`, then the shell's
+relayout), so a page lays out and scrolls its focused field above it. On
+the desk, where a window's content is its own, the focused window is moved
+up and, if it must be, shortened to stand above it, and put back when it
+hides.
+
+ITS KEYS type through an input source of their own ("osk"): a key is that
+source's one-shot key, merged at the next frame as any keyboard's, so a
+field, a prompt and a text-mode cart read it the same way. Three pages:
+letters (Shift for one capital), 123 and #+=. The bottom row holds the page
+key, Space, Enter (the field's submit) and Hide; on a secret field (a
+password) a Show key draws its text plain (`ui_draw.app_reveal`).
+
+A GAMEPAD drives it as a grid: the directions move the focused key, A types
+it, B deletes, X turns the page, Y is Space, Start is Enter and Select
+hides it; the strip under its keys names them.
+"""
+
+import layout_base as _lb
+import ui_draw as _ui_draw
+
+# Key kinds.
+K_CHAR, K_SHIFT, K_BACK, K_PAGE, K_SPACE, K_ENTER, K_HIDE, K_SHOW = range(8)
+
+# The bytes its keys type (moy_input's typed bytes).
+_BS, _CR, _SP = 0x08, 0x0D, 0x20
+
+# The pages: letters, 123 and #+=.
+ABC, NUM, SYM = 0, 1, 2
+
+# A row is its keys, each (kind, label, half units); a row is 20 half units
+# across, and a row of fewer starts indented by half the rest.
+def _chars(s, hu=2):
+    return [(K_CHAR, c, hu) for c in s]
+
+
+def _bottom(page_label):
+    return [(K_PAGE, page_label, 3), (K_CHAR, ",", 2), (K_SPACE, "space", 8),
+            (K_CHAR, ".", 2), (K_ENTER, "", 3), (K_HIDE, "", 2)]
+
+
+# A secret's bottom row: Show in the comma's place, wider.
+def _secret_bottom(page_label):
+    return [(K_PAGE, page_label, 3), (K_SHOW, "Show", 3), (K_SPACE, "space", 7),
+            (K_CHAR, ".", 2), (K_ENTER, "", 3), (K_HIDE, "", 2)]
+
+
+PAGES = (
+    (_chars("qwertyuiop"), _chars("asdfghjkl"),
+     [(K_SHIFT, "", 3)] + _chars("zxcvbnm") + [(K_BACK, "", 3)],
+     _bottom("123")),
+    (_chars("1234567890"), _chars("-/:;()$&@\""),
+     [(K_PAGE, "#+=", 3)] + _chars(".,?!'%*") + [(K_BACK, "", 3)],
+     _bottom("ABC")),
+    (_chars("[]{}#^*+=~"), _chars("_\\|<>`'\""),
+     [(K_PAGE, "123", 3)] + _chars(".,?!:;&") + [(K_BACK, "", 3)],
+     _bottom("ABC")),
+)
+# The page key on each page's bottom row turns to this page; the one on the
+# third row (123's #+=, #+='s 123) to this one.
+_BOTTOM_TO = (NUM, ABC, ABC)
+_ROW3_TO = (None, SYM, NUM)
+
+# The icon a key draws (the theme's set) and the text it draws without one.
+_ICONS = {K_SHIFT: ("arrow_up", "^"), K_BACK: ("backspace", "<x"),
+          K_ENTER: ("enter", "OK"), K_HIDE: ("down", "v")}
+
+# The pad's keys, as the strip names them.
+_PAD_HINTS = ("A", "Type", "B", "Del", "X", "123", "Y", "Space", "Start", "Done")
+
+# A key's rows on each metric class, in chrome-scale units: a row's height,
+# the gap between keys and the keyboard's pad.
+_ROW_H = {_lb.HANDHELD: 20, _lb.DESK: 25}
+_GAP = {_lb.HANDHELD: 2, _lb.DESK: 4}
+_PAD = {_lb.HANDHELD: 2, _lb.DESK: 4}
+_HINT_H = 12                    # the pad's strip, at the chrome scale
+_MAX_OF = (11, 20)              # the most of the glass's height it takes
+
+
+class Osk:
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.shown = False          # docked and drawn now
+        self.hidden = False         # Hide pressed while the field types
+        self.keys_seen = False      # a physical keyboard typed in this session
+        self.page = ABC
+        self.shift = False
+        self.show_secret = False    # Show is on: the secret drawn plain
+        self.secret = False         # the field typed into is a secret
+        self.rect = (0, 0, 0, 0)    # the keyboard on the glass
+        self.keys = []              # (x, y, w, h, kind, label, row) of the page
+        self.rows = []              # each row's indices into `keys`
+        self.focus = 0              # the key a pad's directions move
+        self.down = -1              # the key a finger holds, -1 none
+        self.over = False           # ...and whether it is still over it
+        self._built = None          # (w, h, page, secret, pad) `keys` were laid out for
+        self._src = None            # the input source its keys type through
+        self._ctx = None            # the page context Show revealed
+        self._owe_focus = False     # the field's page shows its focus once laid out above it
+
+    # -- when it shows -----------------------------------------------------
+
+    def available(self):
+        """Whether this console offers the keyboard: it takes touch or a pad
+        and has no keyboard of its own (a T-Deck's) and no page soft
+        keyboard (the browser's)."""
+        ws = self.ws
+        if ws.soft_keyboard:
+            return False
+        kinds = ws.input_kinds
+        if not kinds:
+            return False
+        offer = False
+        for source in kinds:
+            k = kinds[source]
+            if k == "tdeck":
+                return False
+            if k == "touch" or k == "pad":
+                offer = True
+        return offer
+
+    def keys_used(self):
+        """A physical keyboard typed: the keyboard shows no more this
+        session."""
+        if not self.keys_seen:
+            self.keys_seen = True
+            self.sync(False)
+
+    def wanted(self, typing):
+        """Whether the keyboard should show for a surface that types
+        (`typing`)."""
+        if not typing or self.hidden or self.keys_seen:
+            return False
+        if _ui_draw.input_kind() not in ("touch", "pad"):
+            return False
+        return self.available()
+
+    def sync(self, typing):
+        """Shown or hidden as `wanted` says, the change applied once. The
+        input policy's look at the keyboard's mode calls it."""
+        if not typing:
+            self.hidden = False
+        on = self.wanted(typing)
+        if on:
+            self.secret = self._secret()
+        if on == self.shown:
+            if on and self._built is not None and self._built[3] != self.secret:
+                self._layout()
+            return
+        if on:
+            self._show()
+        else:
+            self._hide()
+
+    def _show(self):
+        ws = self.ws
+        self.shown = True
+        self.page = ABC
+        self.shift = False
+        self.show_secret = False
+        self.down = -1
+        self._layout()
+        self.focus = self._first_char()
+        if ws.windowed_chrome:
+            ws.wm.dock_keys(self.rect[1])
+        else:
+            _lb.dock_keys(self.rect[3])
+            ws.relayout()
+        self._owe_focus = True
+        _ui_draw.keys_docked(True)
+        ws.mark_dirty()
+
+    def _hide(self):
+        ws = self.ws
+        self.shown = False
+        _ui_draw.keys_docked(False)
+        self._reveal(False)
+        self.down = -1
+        undock = getattr(ws.wm, "undock_keys", None)
+        if undock is not None:
+            undock()
+        if _lb.docked_keys():
+            _lb.dock_keys(0)
+            ws.relayout()
+        ws.mark_dirty()
+
+    # -- the field typed into ------------------------------------------------
+
+    def _typing_ctx(self):
+        """The page context of the field being typed into, or None."""
+        policy = self.ws.input_policy
+        layer = policy.typing_surface()
+        # a surface whose field types on a page of its own (Settings' Wi-Fi
+        # password) names that page's context; else its bar's page's
+        ctx_of = getattr(layer, "typing_ctx", None) or getattr(layer, "page_ctx", None)
+        return ctx_of() if ctx_of is not None else None
+
+    def _secret(self):
+        ctx = self._typing_ctx()
+        return ctx is not None and _ui_draw.app_secret(ctx)
+
+    def _reveal(self, on):
+        ctx = self._ctx if not on else self._typing_ctx()
+        self.show_secret = bool(on)
+        if ctx is not None:
+            _ui_draw.app_reveal(ctx, on)
+        self._ctx = ctx if on else None
+
+    # -- its keys --------------------------------------------------------------
+
+    def pad_strip(self):
+        """Whether its foot names a pad's keys: the console declares a pad."""
+        kinds = self.ws.input_kinds or {}
+        for source in kinds:
+            if kinds[source] == "pad":
+                return True
+        return False
+
+    def height(self, w, h):
+        """The keyboard's height on a `w` x `h` glass."""
+        cls = _lb.metric_class()
+        cs = self.ws.look.effective_chrome_scale()
+        pad, gap = _PAD[cls] * cs, _GAP[cls] * cs
+        row = _ROW_H[cls] * cs
+        strip = _HINT_H * cs if self.pad_strip() else 0
+        cap = h * _MAX_OF[0] // _MAX_OF[1]
+        need = 2 * pad + 4 * row + 3 * gap + strip
+        if need > cap:
+            row = max(8, (cap - 2 * pad - 3 * gap - strip) // 4)
+            need = 2 * pad + 4 * row + 3 * gap + strip
+        return need
+
+    def _layout(self):
+        """The page's keys placed on the glass: what a tap hits and a draw
+        draws, made again when the page, the glass or the field moved."""
+        cv = self.ws.sys_canvas
+        w, h = cv.w, cv.h
+        cls = _lb.metric_class()
+        cs = self.ws.look.effective_chrome_scale()
+        pad, gap = _PAD[cls] * cs, _GAP[cls] * cs
+        kh = self.height(w, h)
+        strip = _HINT_H * cs if self.pad_strip() else 0
+        row = (kh - 2 * pad - 3 * gap - strip) // 4
+        top = h - kh
+        self.rect = (0, top, w, kh)
+        span = w - 2 * pad + gap         # 20 half units, each with its share of a gap
+        keys = []
+        rows = []
+        for r, spec in enumerate(PAGES[self.page]):
+            if r == 3 and self.secret:
+                spec = _secret_bottom(spec[0][1])
+            hu = 0
+            for k in spec:
+                hu += k[2]
+            at = (20 - hu) // 2
+            y = top + pad + r * (row + gap)
+            idx = []
+            for kind, label, n in spec:
+                x0 = pad + at * span // 20
+                x1 = pad + (at + n) * span // 20 - gap
+                idx.append(len(keys))
+                keys.append((x0, y, x1 - x0, row, kind, label, r))
+                at += n
+            rows.append(idx)
+        self.keys = keys
+        self.rows = rows
+        self._built = (w, h, self.page, self.secret, strip)
+        if self.focus >= len(keys):
+            self.focus = self._first_char()
+
+    def _first_char(self):
+        for i, k in enumerate(self.keys):
+            if k[4] == K_CHAR:
+                return i
+        return 0
+
+    def key_at(self, px, py):
+        """The index of the key under (px, py), -1 for none."""
+        for i, k in enumerate(self.keys):
+            if k[0] <= px < k[0] + k[2] and k[1] <= py < k[1] + k[3]:
+                return i
+        return -1
+
+    def _source(self):
+        s = self._src
+        if s is None:
+            s = self._src = self.ws.input.source("osk")
+        return s
+
+    def _type(self, byte):
+        self._source().key(byte)
+        self.ws.mark_dirty()
+
+    def press(self, i):
+        """Key `i` of the page activated: it types, or turns the page,
+        shifts, shows the secret or hides the keyboard."""
+        kind = self.keys[i][4]
+        label = self.keys[i][5]
+        if kind == K_CHAR:
+            c = label
+            if self.shift and self.page == ABC:
+                c = c.upper()
+                self.shift = False
+            self._type(ord(c))
+        elif kind == K_SPACE:
+            self._type(_SP)
+        elif kind == K_BACK:
+            self._type(_BS)
+        elif kind == K_ENTER:
+            self._type(_CR)
+        elif kind == K_SHIFT:
+            self.shift = not self.shift
+        elif kind == K_PAGE:
+            self.turn(_BOTTOM_TO[self.page] if self.keys[i][6] == 3 else _ROW3_TO[self.page])
+        elif kind == K_SHOW:
+            self._reveal(not self.show_secret)
+        elif kind == K_HIDE:
+            self.hide()
+        self.ws.mark_dirty()
+
+    def turn(self, page):
+        """To page `page`, the pad's focus on its key nearest where it was."""
+        if page is None or page == self.page:
+            return
+        old = self.keys[self.focus] if self.focus < len(self.keys) else None
+        self.page = page
+        self.shift = False
+        self._layout()
+        if old is not None:
+            self.focus = self._nearest(old[6], old[0] + old[2] // 2)
+
+    def hide(self):
+        """Hide pressed: hidden while this field types."""
+        self.hidden = True
+        if self.shown:
+            self._hide()
+
+    def _nearest(self, r, cx):
+        best, bd = 0, None
+        for i in self.rows[r]:
+            k = self.keys[i]
+            d = abs(k[0] + k[2] // 2 - cx)
+            if bd is None or d < bd:
+                best, bd = i, d
+        return best
+
+    def _step(self, dx, dy):
+        k = self.keys[self.focus]
+        r = k[6]
+        if dy:
+            r2 = r + dy
+            if 0 <= r2 < len(self.rows):
+                self.focus = self._nearest(r2, k[0] + k[2] // 2)
+            return
+        row = self.rows[r]
+        at = row.index(self.focus) + dx
+        if 0 <= at < len(row):
+            self.focus = row[at]
+
+    # -- input ---------------------------------------------------------------
+
+    def handle_keys(self, i):
+        """A gamepad on the keys, while the keyboard shows and a pad is the
+        input in use: True where it took the frame's buttons (spent, so the
+        field under it reads none of them). While Hide holds it hidden, A
+        on the field that types shows it again."""
+        if (not self.shown and not self.hidden) or _ui_draw.input_kind() != "pad":
+            return False
+        if not self.shown:
+            if self.hidden and i.pressed("a") and self.ws.input_policy.typing():
+                self.hidden = False
+                self.sync(True)
+                i.spend_edges()
+                return True
+            return False
+        took = True
+        if i.steps("left"):
+            self._step(-1, 0)
+        elif i.steps("right"):
+            self._step(1, 0)
+        elif i.steps("up"):
+            self._step(0, -1)
+        elif i.steps("down"):
+            self._step(0, 1)
+        elif i.pressed("a"):
+            self.press(self.focus)
+        elif i.pressed("b"):
+            self._type(_BS)
+        elif i.pressed("x"):
+            self.turn(_BOTTOM_TO[self.page])
+        elif i.pressed("y"):
+            self._type(_SP)
+        elif i.pressed("start"):
+            self._type(_CR)
+        elif i.pressed("select"):
+            self.hide()
+        else:
+            took = False
+        if took:
+            i.spend_edges()
+            self.ws.mark_dirty()
+        return took
+
+    def handle_pointer(self, px, py, click):
+        """A finger on the keyboard: a press holds the key under it and its
+        release over the same key types it. True where the keyboard took
+        the pointer. A press anywhere while Hide holds it hidden shows it
+        again, if the field still types."""
+        if not self.shown:
+            if click and self.hidden:
+                self.hidden = False
+            return False
+        p = self.ws.pointer
+        down = p is not None and p.down
+        if click:
+            x, y, w, h = self.rect
+            if not (x <= px < x + w and y <= py < y + h):
+                return False
+            self.down = self.key_at(px, py)
+            self.over = self.down >= 0
+            self.ws.mark_dirty()
+            return True
+        if self.down >= 0:
+            over = self.key_at(px, py) == self.down
+            if down:
+                if over != self.over:
+                    self.over = over
+                    self.ws.mark_dirty()
+                return True
+            k = self.down
+            self.down = -1
+            if over:
+                self.press(k)
+            self.ws.mark_dirty()
+            return True
+        x, y, w, h = self.rect
+        return x <= px < x + w and y <= py < y + h
+
+    # -- drawing -------------------------------------------------------------
+
+    def draw(self, dt):
+        if not self.shown:
+            return
+        ws = self.ws
+        cv = ws.sys_canvas
+        b = self._built
+        if b is None or b[0] != cv.w or b[1] != cv.h:
+            self._layout()
+        if self._owe_focus:
+            # the page under it drew in its new rect: its next frame
+            # scrolls the field into view there
+            self._owe_focus = False
+            ctx = self._typing_ctx()
+            if ctx is not None:
+                _ui_draw.app_show_focus(ctx)
+                ws.request_frame()
+        th = ws.theme_colors
+        _ui_draw.frame_band(cv, th, self.rect, side=_ui_draw.BAND_TOP)
+        pad = _ui_draw.input_kind() == "pad"
+        for i, k in enumerate(self.keys):
+            x, y, w, h, kind, label, _r = k
+            on = (kind == K_SHIFT and self.shift) or (kind == K_SHOW and self.show_secret)
+            bkind = "tonal" if kind == K_ENTER else "normal"
+            state = _ui_draw.PRESSED if i == self.down and self.over else None
+            rect = (x, y, w, h)
+            if kind == K_CHAR and self.shift and self.page == ABC:
+                label = label.upper()
+            icon = _ICONS.get(kind)
+            _ui_draw.button(cv, th, rect, "" if icon is not None else label, kind=bkind,
+                            on=on, state=state)
+            if icon is not None:
+                ink = _ui_draw.button_label_ink(th, bkind, on, state)
+                if not ws.draw_icon(icon[0], rect, ink, cv):
+                    _ui_draw.label(cv, rect, icon[1], ink, _ui_draw.ALIGN_CENTER)
+        if pad and self.focus < len(self.keys):
+            # the pad's key: a cursor's ring, as a grid's, beside the
+            # field's own focus mark (no second focus mark on the screen)
+            k = self.keys[self.focus]
+            _ui_draw.focus(cv, th, k[:4], "cell", r=k[3] // 3, ring=True)
+        if self._built[4]:
+            x, y, w, h = self.rect
+            s = self._built[4]
+            _ui_draw.hints(cv, th, (x, y + h - s, w, s), _PAD_HINTS,
+                           _lb.metric_class() == _lb.DESK, answer=False)

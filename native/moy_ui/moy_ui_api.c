@@ -5136,6 +5136,22 @@ int moy_ui_api_typing_drawing(const moy_ui_ctx_t *c) {
     return typing(c, 1);
 }
 
+int moy_ui_api_secret(const moy_ui_ctx_t *c) {
+    return c->secret != 0 && c->secret == c->focus && typing(c, 0);
+}
+
+void moy_ui_api_reveal(moy_ui_ctx_t *c, int on) {
+    c->show_secret = on ? 1 : 0;
+}
+
+void moy_ui_api_show_focus(moy_ui_ctx_t *c) {
+    if (c->focus != 0) {
+        c->reveal = 1;
+        c->jump = 1;
+        c->owe = 1;
+    }
+}
+
 int mua_field_types(const moy_ui_stop_t *f, const moy_ui_keep_t *k) {
     if (!(f->flags & STOP_FIELD)) {
         return 0;

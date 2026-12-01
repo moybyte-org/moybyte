@@ -550,7 +550,8 @@ def test_a_settled_settings_page_paints_nothing(tmp_path):
 
 @pytest.mark.parametrize("variant", ["dark", "light"])
 def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path, variant):
-    """Where nothing types (touch alone) the Name row is read-only: with no
+    """Where nothing types (a console that declares no inputs, touch in use:
+    no keyboard and no on-screen keyboard) the Name row is read-only: with no
     name saved its value is the console's default name (`moybyte-XXXX`, the
     host's stand-in MAC), and the note that a keyboard
     changes it stands under the General group's card on the page's ground,
@@ -562,7 +563,9 @@ def test_under_touch_the_name_row_reads_the_default_name_over_its_note(tmp_path,
     ws.system.set("name", "")
     drv = host_app.ConsoleDriver(ws)
     ws.open_settings()
-    ws.use_inputs([("local", "touch")])
+    ws.use_inputs(None)
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")
     # the next group's first row in view puts the note and the Name row
     # above it on the screen too
     ws.settings_layer.show_row("steady")

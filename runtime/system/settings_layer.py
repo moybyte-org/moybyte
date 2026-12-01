@@ -1338,6 +1338,11 @@ class SettingsLayer(Layer):
     def _input_host(self):
         return self._host if self.page is None else self._sub
 
+    def typing_ctx(self):
+        """The context of the page whose field types: the Wi-Fi password's
+        under its prompt, else the page's."""
+        return self._input_host().ctx
+
     def handle_input(self, i):
         ws = self.ws
         view = self.page

@@ -90,6 +90,10 @@ class InputRouter:
         # spent. Another key going down while it is held spends it too (a
         # chord), as the host's Super does. On a T-Deck a tap inside a field
         # is its cancel (`InputPolicy.cancel`).
+        # The on-screen keyboard's grid takes a gamepad's buttons while it
+        # shows, Start (its Enter) and Select (its Hide) included.
+        if ws.osk.handle_keys(i):
+            return
         if i.pressed("start"):
             desk = ws.built_editor_desk
             if desk is not None and i.held("select") and desk.select_start():

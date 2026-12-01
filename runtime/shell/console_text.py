@@ -46,14 +46,15 @@ class Text:
         """Can the console type into a text field? Where it holds a keyboard:
         one its board declares (`use_inputs` names a `keys` or `tdeck` input,
         the desk's, the T-Deck's), a paired Bluetooth keyboard while it is
-        connected, or a page's own soft keyboard (`soft_keyboard`, the
-        browser's). It is the device's answer, not the last event's: a tap on
-        a T-Deck leaves its keyboard able to type. Touch alone or a gamepad
-        cannot, and a field there says NO_KEYBOARD_TEXT in place of a hint
-        that promises a keystroke (#239 is the on-screen keyboard). A console
-        that declares no inputs answers for the input in use."""
+        connected, a page's own soft keyboard (`soft_keyboard`, the
+        browser's), or the on-screen keyboard where the console offers it
+        (touch or a pad, `Osk.available`). It is the device's answer, not
+        the last event's: a tap on a T-Deck leaves its keyboard able to type.
+        A console with none of them cannot, and a field there says
+        NO_KEYBOARD_TEXT in place of a hint that promises a keystroke. A
+        console that declares no inputs answers for the input in use."""
         ws = self.ws
-        if ws.soft_keyboard:
+        if ws.soft_keyboard or ws.osk.available():
             return True
         kinds = ws.input_kinds
         if kinds is None:

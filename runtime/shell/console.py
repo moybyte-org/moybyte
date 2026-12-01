@@ -398,6 +398,7 @@ from chrome import (_ticks_ms, _ticks_us, _ticks_diff, _err_text, NAMES, THEME_V
 from console_input import InputRouter
 from console_home import Home
 from console_text import Text
+from console_osk import Osk
 from console_canvas import CanvasBinding
 from console_frame import FrameState
 from console_perf import PerfMeters, _ema
@@ -595,6 +596,7 @@ class Workstation:
         self.toggles = SettingsToggles(self)
         self.saves = Saves(self)
         self.notices = Notices(self)
+        self.osk = Osk(self)
         self.intents = Intents(self)
         self.spine = Spine(self)
         self._init_canvases(comp, canvas, sys_canvas, font_scale,
@@ -1312,6 +1314,7 @@ class Workstation:
         self.confirm_layer = _ConfirmLayer(self)
         self.play_sheet_layer = _PlaySheetLayer(self)
         self.about_layer = _AboutLayer(self)
+        self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
 
@@ -2114,6 +2117,8 @@ class Workstation:
             self.last_input_src = source
         kinds = self.input_kinds
         kind = kinds.get(source) if kinds is not None else None
+        if kind == "keys" or kind == "tdeck":
+            self.osk.keys_used()
         if kind is not None and kind != _ui_draw.input_kind():
             keys = _ui_draw.hint_kind()
             _ui_draw.input_kind(kind)

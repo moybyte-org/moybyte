@@ -260,6 +260,10 @@ class WifiPanel:
     def typing(self):
         return self.ws.settings_layer.wifi_pick is not None
 
+    def typing_ctx(self):
+        """The context of the page whose field types: the password's."""
+        return self.host.ctx
+
     def closed(self):
         self.ws.settings_layer.wifi_leave()
         if self.page is not None:

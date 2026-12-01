@@ -72,6 +72,7 @@ SERVICES = {
     "toggles": ("SettingsToggles", "console_settings"),
     "saves": ("Saves", "console_saves"),
     "notices": ("Notices", "console_notices"),
+    "osk": ("Osk", "console_osk"),
     "intents": ("Intents", "console_intents"),
     "spine": ("Spine", "console_spine"),
 }

@@ -38,6 +38,7 @@ s = ui.state(
     scroll=False,
     asking=False,
     can_type=False,
+    on_screen=False,
     title="",
     password="",
     no_keys="",
@@ -96,6 +97,7 @@ def poll(page):
             s.title = ("Password for " + str(pick))[:30]
             s.no_keys = sl.ws.no_keyboard_text
     s.can_type = bool(sl.ws.text.can_type())
+    s.on_screen = bool(sl.ws.osk.available())
     s.password = sl.wifi_pw
 
 
@@ -150,7 +152,12 @@ ui.action("leave", "Back", leave, keys=("role:back",), hint="{pop?Close:Back}")
 
 
 def _password():
-    with ui.dialog("{title}", ["cancel", "connect"], shown="asking && can_type"):
+    # Under the on-screen keyboard the password shows as dots, and its Show
+    # key draws it plain; a keyboard in hand types it in the clear.
+    with ui.dialog("{title}", ["cancel", "connect"], shown="asking && can_type && on_screen"):
+        ui.field("Password", "password", max=WIFI_PW_MAX, on="connect", changed="typed", edit="open",
+                 secret=True)
+    with ui.dialog("{title}", ["cancel", "connect"], shown="asking && can_type && !on_screen"):
         ui.field("Password", "password", max=WIFI_PW_MAX, on="connect", changed="typed", edit="open")
     with ui.dialog("{title}", ["cancel"], shown="asking && !can_type"):
         ui.label("{no_keys}")

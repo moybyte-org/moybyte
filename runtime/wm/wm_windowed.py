@@ -371,6 +371,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._desk_win_sig = None         # shape sig as the DESK pass last saw it
                                           # (its own holder: it advances a pass
                                           # earlier in the frame than _win_sig)
+        self._keys_fit = None             # (window, its rect) the on-screen keyboard moved
         self._win_sig = None              # window-shape signature; a change voids
                                           # every retained window stamp
         self._shape_keys = [None]         # _shape_sig's values, compared in place
@@ -1212,6 +1213,44 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         win.w = max(min_w, min(w, max_w))
         win.h = max(min_h, min(h, max_h))
         self._build_content(win)
+        self.ws.mark_dirty()
+
+    def dock_keys(self, top):
+        """The on-screen keyboard docked under the desk, its top at `top`
+        (runtime/shell/console_osk.py): the focused window, where it reaches
+        below that, stands above it -- a full-screen one shortened, any
+        other moved up into the desk first -- until `undock_keys` puts it
+        back where it stood."""
+        win = self._focus_win()
+        if win is None or win.minimized or win.y + win.h <= top:
+            return
+        self._keys_fit = (win, (win.x, win.y, win.w, win.h))
+        y = win.y if win.full() else max(self.desk_rect()[1], top - win.h)
+        win.y = y
+        if y + win.h > top:
+            win.h = top - y
+        self._refit(win)
+
+    def undock_keys(self):
+        """The keyboard went: the window `dock_keys` moved where it stood,
+        unless it closed meanwhile."""
+        fit = self._keys_fit
+        if fit is None:
+            return
+        self._keys_fit = None
+        win, (x, y, w, h) = fit
+        if self.windows.get(win.kind) is not win:
+            return
+        win.x, win.y, win.w, win.h = x, y, w, h
+        self._refit(win)
+
+    def _refit(self, win):
+        """`win`'s rect set from outside a drag or a resize: its content
+        made again at that size, every retained stamp void."""
+        self._build_content(win)
+        self._win_sig = None
+        self._backdrop_valid = False
+        self.content_gen += 1
         self.ws.mark_dirty()
 
     def _min_size(self, win, max_w, max_h):

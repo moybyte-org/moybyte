@@ -77,6 +77,12 @@ class InputPolicy:
         comp = m.comp if m.open else None
         return comp if comp is not None and comp.typing() else None
 
+    def typing_surface(self):
+        """What types now: the popover a field types in, else the holder
+        (the on-screen keyboard asks it for the field's page)."""
+        pop = self._typing_popover()
+        return pop if pop is not None else self.holder()
+
     # -- text mode -------------------------------------------------------------
 
     def typing(self):
@@ -89,10 +95,12 @@ class InputPolicy:
         return s is not None and bool(s.typing())
 
     def sync(self):
-        """The mode the holder wants, applied on a change."""
+        """The mode the holder wants, applied on a change, and the on-screen
+        keyboard shown or hidden for it (runtime/shell/console_osk.py)."""
         on = self.typing()
         if on != bool(self.ws.input.text_mode):
             self.apply(on)
+        self.ws.osk.sync(on)
 
     def apply(self, on):
         """Put the keyboard in text mode (`on`) or game mode: the table's flag
