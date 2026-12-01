@@ -70,19 +70,23 @@ class Taken:
 
     def again(self, name):
         label, fn = self.by[name]
-        with lock():
+        with lock(label):
             self.st._phase(label, fn)
         return self.st.metrics.get(name)
 
 
 @contextlib.contextmanager
-def lock():
-    """The machine's perf lock, held while a check measures a cart: the
-    pass runs every board's suite at once, and two consoles in the same
-    two-player cart form a match and measure its shared tick."""
+def lock(cart):
+    """The machine's perf lock for `cart`, held while a check measures it:
+    the pass runs every board's suite at once, and two consoles in the same
+    two-player cart form a match and measure its shared tick. Consoles in
+    different carts form none, so each cart has its own lock and the boards
+    measure the roster one cart behind another, not one board after
+    another."""
     d = os.path.join(os.path.expanduser("~"), ".cache", "moybyte")
     os.makedirs(d, exist_ok=True)
-    with open(os.path.join(d, "perf.lock"), "w") as f:
+    name = "".join(c if c.isalnum() else "_" for c in cart.lower())
+    with open(os.path.join(d, "perf-%s.lock" % name), "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             yield
@@ -96,7 +100,7 @@ def probe(st, taken):
     taken.phase("heap", st.heap)
     taken.phase("sram", st.sram)
     taken.phase("desk idle loop", st.desk_loop)
-    with lock():
+    with lock(PROBE_CART):
         taken.phase(PROBE_CART, lambda: st.cart(PROBE_CART))
 
 

@@ -76,8 +76,8 @@ then prints the command that writes the committed ledger
 build the one that writes the image ledger (`docs/perf/image.md`,
 tools/image_ledger.py, from the record each build appends); it never writes
 either itself. The suites run at once, so a check that measures a cart takes
-the machine's perf lock for it (tests/glass/perf.py): two consoles in the
-same two-player cart at once form a match and measure its shared tick.
+that cart's perf lock (tests/glass/perf.py): two consoles in the same
+two-player cart at once form a match and measure its shared tick.
 
 A PASS THAT BUILDS builds the browser console first
 (`firmware/web_runner/build.sh`, once), because every image names the digest

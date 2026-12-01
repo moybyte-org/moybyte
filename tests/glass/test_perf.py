@@ -111,13 +111,14 @@ def test_perf_roster(board):
         st.put_back(roster)
         pushed = st.push_fixtures(roster)
         tiles = st.tiles()
-        with perf.lock():
-            for title in roster:
-                if title not in tiles:
-                    st.errors[title] = "not a run tile on this board's home: not measured"
-                    continue
+        for title in roster:
+            if title not in tiles:
+                st.errors[title] = "not a run tile on this board's home: not measured"
+                continue
+            with perf.lock(title):
                 taken.phase(title, lambda t=title: st.cart(t))
-            if glass.has("wasm"):
+        if glass.has("wasm"):
+            with perf.lock(perf_pass.COMPILED):
                 taken.phase(perf_pass.COMPILED, st.compiled)
     finally:
         st.end(pushed)
