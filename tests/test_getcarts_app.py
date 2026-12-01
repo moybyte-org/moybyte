@@ -113,6 +113,24 @@ def test_a_cart_for_a_newer_api_level_is_listed_as_needing_an_update(tmp_path):
     assert app._caption()[0].endswith(gc.NO_ADDON)
 
 
+def test_a_cart_this_console_cannot_play_is_listed_with_the_reason_and_no_get(tmp_path):
+    """A `needs` above this console's touches (install.touches, the host's
+    mouse reads one): on the shelf, "Can't play", its reason the refusal's."""
+    from runtime import cart_index as ci
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    _open(ws, app)
+    rows = {r["cart"]["name"]: r for r in app.rows}
+    zap = rows["Zap"]
+    zap["cart"]["needs"] = {"touch": 2}
+    assert app._touches == 1
+    assert app._shown(zap) == "noplay"
+    why = ci.needs_why(zap["cart"], 1) + "."
+    assert app.blocker(zap) == why and app._state_line(zap) == (why, "warn", "danger")
+    app._touches = 5
+    assert app._shown(zap) == "get"
+
+
 def test_a_card_opens_its_page_and_back_lands_on_it(tmp_path):
     repo, net = _shelf()
     ws, app = _ws(tmp_path, net, [repo.url("index.json")])
