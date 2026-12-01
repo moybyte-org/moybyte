@@ -407,6 +407,11 @@ ALIGN_LEFT = 0
 ALIGN_CENTER = 1
 ALIGN_RIGHT = 2
 
+# The console's one long press: a press held this long without travel opens
+# what is under it (the home's card verbs, the Music editor's slot menu), in
+# frame milliseconds.
+LONG_PRESS_MS = 500
+
 # --- metric slots -------------------------------------------------------------
 # One tuple per kind (`metrics(kind)`); the constants are its indices, and
 # style.json names the slots in this order. Numbers are in UNSCALED units and

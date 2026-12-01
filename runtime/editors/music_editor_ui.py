@@ -34,7 +34,6 @@ from music_view import MusicView, sound_word, page_key, FLASH_MS
 import clip_record
 import audio_session
 from ticks import _ticks_ms, _ticks_add, _ticks_diff
-from launcher_layer import LONG_PRESS_MS
 
 
 def sound_name(bank, n):
@@ -168,7 +167,7 @@ _F2 = 0x101 + 1
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
 _NO_CHIPS = ("", [], "", 0, 0, 32)
-HOLD_MS = LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
+HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
 _MENU_SONG = ("copy", "paste", "copies", "delete", "row", "tempo", "rate", "rename")
@@ -765,13 +764,13 @@ class MusicEditorUI(_Music):
     def _hints(self, me):
         """The hint strip's rows: the grid's keys, a sound alone's, the loop's."""
         if self.view.loop_focus:
-            items = (("left right", "Start"), ("confirm", "Loop off"), ("K", "Back"))
+            items = (("change", "Start"), ("confirm", "Loop off"), ("back", "Back"))
         elif me.in_song() and me.slot_sound() < 0:
-            items = (("confirm", "Sound"), ("A D", "Slot"), ("W S", "Lane"), ("Q E", "Tab"))
+            items = (("confirm", "Sound"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
         elif me.in_song():
-            items = (("confirm", "Note"), ("A D", "Slot"), ("W S", "Lane"), ("Q E", "Tab"))
+            items = (("confirm", "Note"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
         else:
-            items = (("confirm", "Note"), ("A D", "Sound"), ("Q E", "Tab"))
+            items = (("confirm", "Note"), ("change", "Sound"), ("tabs", "Tab"))
         got = self._parts.get("hints")
         if got is None or got[0] is not items:
             got = (items, [dict(k=str(i), keys=k, words=wd) for i, (k, wd) in enumerate(items)])

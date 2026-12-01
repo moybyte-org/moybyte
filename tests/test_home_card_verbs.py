@@ -203,7 +203,7 @@ def test_a_short_press_or_a_drag_opens_no_menu(tmp_path):
     _select(ws, "games", "cart")
     ui_draw.input_kind("touch")
     _frames(drv)
-    held = launcher_layer.LONG_PRESS_MS * 30 // 1000
+    held = ui_draw.LONG_PRESS_MS * 30 // 1000
     _long_press(ws, drv, frames=held - 3)     # released before the hold
     assert not (ws.sysmenu.open and ws.sysmenu.widget == "card")
     ws.home.go_home()

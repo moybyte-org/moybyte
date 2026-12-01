@@ -2217,13 +2217,13 @@ def _make(g, ws):
     _first_card(ws)
 
 
-# How long the kit's finger stays down: past the launcher's LONG_PRESS_MS.
+# How long the kit's finger stays down: past ui_draw's LONG_PRESS_MS.
 PRESS_MS = 650
 
 
 def _long_press(base):
     """`base`, then a long press on the selected card through the real
-    pointer feed -- a finger held still past LONG_PRESS_MS, then lifted --
+    pointer feed -- a finger held still past ui_draw.LONG_PRESS_MS, then lifted --
     which opens the card's verbs over the home (design review R3-01). The
     scene's check fails unless the menu opened."""
     def setup(g, ws):

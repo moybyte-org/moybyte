@@ -194,8 +194,8 @@ def test_a_long_press_opens_the_card_menu_and_the_check_says_so(tmp_path):
 
 
 def test_a_long_press_that_opens_nothing_fails_the_run(tmp_path, monkeypatch):
-    from runtime import launcher_layer
-    assert L.PRESS_MS > launcher_layer.LONG_PRESS_MS
+    from runtime import ui_draw
+    assert L.PRESS_MS > ui_draw.LONG_PRESS_MS
     monkeypatch.setattr(L, "PRESS_MS", 200)              # a tap, not a long press
     failed = []
     L.run(str(tmp_path), ["moy-dark_handheld_home_long-press"], quiet=True, kit=True,

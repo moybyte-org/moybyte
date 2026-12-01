@@ -484,7 +484,7 @@ def _held(drv, ms):
 def test_a_finger_held_on_a_tdeck_chip_opens_the_slot_menu(hh, touch):
     ws, drv, mu, me = hh
     from runtime.music_editor_ui import HOLD_MS
-    from runtime.launcher_layer import LONG_PRESS_MS
+    from runtime.ui_draw import LONG_PRESS_MS
     assert HOLD_MS == LONG_PRESS_MS, "the console's one long press"
     x, y = _on(mu.page, "0/chips", _hit(mu.view, "chips:0", "slot", (2, 0)))
     drv.touch(x, y)

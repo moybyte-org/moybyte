@@ -80,10 +80,7 @@ from home_carousel import Carousel
 from home_grid import PSEUDO_TILE_TYPES
 
 
-# The home layer's own words: the long press, the chevron's tooltip.
-# A press held this long on a card without travel opens the card's verbs (a
-# phone home screen's long press), in frame milliseconds.
-LONG_PRESS_MS = 500
+# The home layer's own words: the chevron's tooltip.
 BACK_TIP = "Desk"    # the tooltip on the bar's chevron back to the desk
 
 
@@ -1204,7 +1201,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         return True
 
     def _long_press(self, px, py, click, down):
-        """A press held `LONG_PRESS_MS` on a card without travel selects
+        """A press held `ui_draw.LONG_PRESS_MS` on a card without travel selects
         that card and opens its verbs (`open_card_menu`), the phone home
         screens' long press; the gesture ends there, so its release is no
         tap. True the frame it opens."""
@@ -1221,7 +1218,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
             self._hold = None
             return False
         h[3] += self.ws.frame_state.frame_dt_ms
-        if h[3] < LONG_PRESS_MS:
+        if h[3] < _ui_draw.LONG_PRESS_MS:
             return False
         self._hold = None
         grid.band_cancel()                             # the gesture ends untapped

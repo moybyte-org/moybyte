@@ -97,14 +97,14 @@ CARET_ROW = [(K_CARET, "left", 2), (K_CARET, "up", 2), (K_CARET, "down", 2),
 _BOTTOM_TO = (NUM, ABC, ABC)
 _ROW3_TO = (None, SYM, NUM)
 
-# The icon a key draws (the theme's set) and the text it draws without one.
-_ICONS = {K_SHIFT: ("arrow_up", "^"), K_BACK: ("backspace", "<x"),
-          K_ENTER: ("enter", "OK"), K_HIDE: ("down", "v")}
-_CARET_ICONS = {"left": ("arrow_left", "<"), "right": ("arrow_right", ">"),
-                "up": ("arrow_up", "^"), "down": ("arrow_down", "v")}
+# The text a key draws without an icon, and the icon it draws (the theme's set).
+_ICONS = {K_SHIFT: ("^", "arrow_up"), K_BACK: ("<x", "backspace"),
+          K_ENTER: ("OK", "enter"), K_HIDE: ("v", "down")}
+_CARET_ICONS = {"left": ("<", "arrow_left"), "right": (">", "arrow_right"),
+                "up": ("^", "arrow_up"), "down": ("v", "arrow_down")}
 
 # The pad's keys, as the strip names them.
-_PAD_HINTS = ("A", "Type", "B", "Del", "X", "123", "Y", "Space", "Start", "Done")
+_PAD_HINTS = ("confirm", "Type", "back", "Del", "options", "123", "more", "Space", "menu", "Done")
 
 # A key's rows on each metric class, in chrome-scale units: a row's height,
 # the gap between keys, the keyboard's pad and the caret strip's height (the
@@ -615,8 +615,8 @@ class Osk:
                             on=on, state=state)
             if icon is not None:
                 ink = _ui_draw.button_label_ink(th, bkind, on, state)
-                if not ws.draw_icon(icon[0], rect, ink, cv):
-                    _ui_draw.label(cv, rect, icon[1], ink, _ui_draw.ALIGN_CENTER)
+                if not ws.draw_icon(icon[1], rect, ink, cv):
+                    _ui_draw.label(cv, rect, icon[0], ink, _ui_draw.ALIGN_CENTER)
         if pad and self.focus < len(self.keys):
             # the pad's key: a cursor's ring, as a grid's, beside the
             # field's own focus mark (no second focus mark on the screen)
