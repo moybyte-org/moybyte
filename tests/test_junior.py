@@ -288,6 +288,8 @@ def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     h5 = _apex(ws, drv)
     assert 24 <= h5 <= 30                                # "jump 3": three tiles and a half
     _tap(ws, drv, lambda t: t == ("tile", 2, 0))         # the fall tile's number
+    _frames(ws, drv, 1)
+    _shot(ws, "rules-fall")
     assert j.pick["kind"] == "num" and (j.pick["lo"], j.pick["hi"]) == (0, 10)
     _tap(ws, drv, lambda t: t == ("num", 2))
     assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "moy")[2].acts[0]) == 2
@@ -312,6 +314,7 @@ def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
     ws, drv = junior
     j = _j(ws)
     _tap(ws, drv, lambda t: t == ("page", "spikes"))
+    _shot(ws, "rules-bump")
     _tap(ws, drv, lambda t: t == ("tile", 0, 1))         # "the level again"
     _tap(ws, drv, lambda t: t == ("bin",))
     assert [R.action_of(ws.block_ui.blocks_ed.program, a)
@@ -434,6 +437,8 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     assert not app.junior and ws.editor_desk.key == "code" and app.tab == "blocks"
     # the full Editor lands on the jump tile's block, inside its rule
     be = ws.block_ui.blocks_ed
+    _frames(ws, drv)
+    _shot(ws, "grown-rule")
     assert be.selected_block() is R.strips(be.program, "moy")[1].acts[0]
     assert be.selected_block() == {"t": "call", "p": {"name": "jump", "args": [3]}}
     assert moy_carts.editor_of(path) is None
@@ -460,6 +465,8 @@ def test_grow_from_music_opens_the_full_music_tab_on_the_song(junior):
     _tap(ws, drv, lambda t: t == ("tab", "music"))
     track = j.musicview().track()
     app.open_zone_tab("grow")
+    _frames(ws, drv)
+    _shot(ws, "grown-music")
     assert not app.junior and app.tab == "music"
     me = ws.music_ui.musicedit
     assert me.view == me.SONG_VIEW and me.track_idx == track
