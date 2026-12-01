@@ -133,6 +133,18 @@ def main():
         app = ws.editor_app
         info["junior"] = bool(app.junior)
         j = ws.editor_desk.junior_view()
+        # its pictures in colour, from the sheet a desk image carries in its
+        # fonts module (this staging has none), load and draw here
+        import fontset as _fs
+        was = _fs._data
+
+        class _Fonts:
+            ICONS = {"junior.moyjr": open(ROOT + "/junior.moyjr", "rb").read()}
+        _fs._data = _Fonts
+        j.pics = type(j.pics)()
+        steps(5)
+        info["pictures"] = [n for n in ("walk", "press:a", "then", "level") if j.pics.has(n)]
+        _fs._data = was
         import junior_kinds as K
         import junior_rules as R
         p = ws.run.project
@@ -242,6 +254,7 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
     FA._stage(tmp_path, exe, desk=True)
     shutil.copytree(CART, tmp_path / "carts" / CART.name)
     script = tmp_path / "driver.py"
+    shutil.copy(ROOT / "native" / "moy_ui" / "icons" / "junior" / "junior.moyjr", tmp_path)
     script.write_text(DRIVER.replace("@ROOT@", repr(str(tmp_path))))
     out = subprocess.run([exe, "-X", "heapsize=64M", str(script)],
                          stdin=subprocess.PIPE, capture_output=True, text=True, timeout=600)
@@ -253,6 +266,7 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
     assert info is not None, "the driver reported nothing:\n" + text[-4000:]
     assert not info["errors"], (info["errors"][:3], text[-3000:])
     assert info["junior"], info
+    assert info["pictures"] == ["walk", "press:a", "then", "level"], info
     assert info["moved"] and info["undone"] and info["redone"], info
     assert info["things"] and info["cells_back"], info
     assert info["sky"][0] != info["sky"][1] and info["sky_back"] == info["sky"][0], info

@@ -54,17 +54,11 @@
  "junior": {
   "files": {
    "junior-48": {
-    "bytes": 19495,
+    "bytes": 9492,
     "size": 48
    }
   },
   "names": [
-   "blocks",
-   "paint",
-   "map",
-   "music",
-   "undo",
-   "redo",
    "pencil",
    "bucket",
    "eraser",
@@ -74,22 +68,17 @@
    "arrow_up",
    "arrow_down",
    "run",
-   "walk",
-   "jump",
-   "volume",
-   "gone",
-   "hide",
-   "show",
-   "score",
-   "next",
    "retry",
    "play_full",
-   "trash",
-   "plus",
    "mic",
    "star",
    "hand"
-  ]
+  ],
+  "pictures": {
+   "bytes": 49113,
+   "file": "junior/junior.moyjr",
+   "tier": "desktop"
+  }
  },
  "masks": {
   "coast-16": {

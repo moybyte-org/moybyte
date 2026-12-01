@@ -143,6 +143,8 @@ def icon_file(name):
         name = "pixel/" + name
     elif name == "blocks.pic":
         name = "blocks/" + name
+    elif name == "junior.moyjr":
+        name = "junior/" + name
     elif name.startswith("ptr-"):
         name = "pointer/" + name
     try:

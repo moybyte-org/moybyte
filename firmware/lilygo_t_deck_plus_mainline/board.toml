@@ -271,6 +271,13 @@ Editor Junior's kinds of tile and its drawers, imported only by `junior.py`
 and its Map and Paint pages (see above)."""
 
 [[modules.shared.deny]]
+file = "junior_pics.py"
+kind = "tier"
+why  = """
+Editor Junior's pictures in colour, imported only by `junior.py` (see
+above); the desk's tier alone carries the sheet they draw from."""
+
+[[modules.shared.deny]]
 file = "junior_music.py"
 kind = "tier"
 why  = """

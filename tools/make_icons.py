@@ -32,12 +32,20 @@ Every set fills the slots of `pixel/slots.txt`.
 A tier takes the sets a seed theme names (native/moy_ui/themes/), at the
 tier's sizes; tools/make_font.py's `module` freezes them beside the fonts.
 
-EDITOR JUNIOR'S PICTURES (runtime/editors/junior.py) are the default set's
-line art at the size Junior's tiles draw (Junior draws at one scale):
-`junior-<size>.fnt` for each of JUNIOR_SIZES, picture n of JUNIOR the glyph
-at byte FIRST + n, from `junior/<name>.svg` where Junior has a picture of
-its own, else the default set's slot of that name (redo undo's mirror). The
-desk's tier takes them; a handheld opens a Junior cart in the full Editor.
+EDITOR JUNIOR'S PICTURES (runtime/editors/junior.py) are two kinds, both in
+the desk's tier only (a handheld opens a Junior cart in the full Editor):
+
+* its tiles' pictures, pixel art in colour (`junior/junior_art.py`, the
+  chunky family): `junior/junior.moyjr`, the line `MOYJR <tile> <cols>
+  <rows>`, a line of JSON (the roles, the clear byte, each legend's rect and
+  each picture's steps), then the sheet, a byte a cell, (cols x tile) cells
+  a row: a cell is a MOY64 index, 64 + k for role k (resolved as it draws,
+  runtime/editors/junior_pics.py), or the clear byte. A picture's tile is
+  its 24-cell square, a legend a letter or an arrow a key cap wears;
+* the marks it draws in one ink, the default set's line art at its tiles'
+  size: `junior-<size>.fnt` for each of JUNIOR_SIZES, picture n of JUNIOR
+  the glyph at byte FIRST + n, from `junior/<name>.svg` where Junior has a
+  picture of its own, else the default set's slot of that name.
 
 The POINTERS are pointer/pointer_art.py's families, one font file a family and
 size: shape s's layer l is the glyph at byte FIRST + 3 s + l, its pen the
@@ -74,10 +82,8 @@ POINTER_SIZES = {"handheld": (16, 32), "desktop": (32, 48)}
 FIRST = 0x21                # slot n's byte is FIRST + n, through 0xff
 MIRRORED = {"redo": "undo"}
 PIXEL_ONLY = ("moy",)
-JUNIOR = ("blocks", "paint", "map", "music", "undo", "redo", "pencil", "bucket", "eraser",
-          "mirror", "arrow_left", "arrow_right", "arrow_up", "arrow_down", "run", "walk",
-          "jump", "volume", "gone", "hide", "show", "score", "next", "retry", "play_full",
-          "trash", "plus", "mic", "star", "hand")
+JUNIOR = ("pencil", "bucket", "eraser", "mirror", "arrow_left", "arrow_right", "arrow_up",
+          "arrow_down", "run", "retry", "play_full", "mic", "star", "hand")
 JUNIOR_SIZES = (48,)
 JUNIOR_TIER = "desktop"
 DEFAULT_SET = "default"
@@ -172,6 +178,78 @@ def junior_raster(name, size):
 
 def junior_file(size):
     return "junior-%d.fnt" % size
+
+
+JUNIOR_PICS = os.path.join("junior", "junior.moyjr")
+JUNIOR_CLEAR = 255
+JUNIOR_COLS = 8
+
+
+def junior_pictures():
+    """`junior.moyjr` (the module docstring's EDITOR JUNIOR'S PICTURES):
+    junior_art's pictures, a tile each distinct grid, and its legends."""
+    sys.path.insert(0, os.path.join(ICONS, "junior"))
+    try:
+        import junior_art as art
+    finally:
+        sys.path.pop(0)
+    n = art.N
+    roles = list(art.ROLES)
+
+    def byte(c):
+        if c is None:
+            return JUNIOR_CLEAR
+        return 64 + roles.index(c) if isinstance(c, str) else c
+
+    tiles = []
+    seen = {}
+    pictures = {}
+    for name, steps in sorted(art.pictures().items()):
+        out = []
+        for st in steps:
+            if st[0] == "img":
+                cells = bytes(byte(c) for row in st[1] for c in row)
+                t = seen.get(cells)
+                if t is None:
+                    t = seen[cells] = len(tiles)
+                    tiles.append(cells)
+                out.append([0, t])
+            elif st[0] == "spr":
+                out.append([1, st[1], st[2], st[3], st[4]])
+            else:
+                out.append([2, st[1], st[2], st[3], byte(st[4])])
+        pictures[name] = out
+    # the legends, a slot of 8 x 8 cells each, packed into tiles after them
+    per = n // 8
+    first = len(tiles)
+    legends = {}
+    sheet_legends = []
+    ink = 64 + roles.index("L")
+    for k, name in enumerate(sorted(art.LEGENDS)):
+        rows = art.legend_rows(name)
+        t, slot = divmod(k, per * per)
+        while len(sheet_legends) <= t:
+            sheet_legends.append(bytearray([JUNIOR_CLEAR]) * (n * n))
+        sx, sy = slot % per * 8, slot // per * 8
+        for j, row in enumerate(rows):
+            for i, v in enumerate(row):
+                if v == "1":
+                    sheet_legends[t][(sy + j) * n + sx + i] = ink
+        tt = first + t
+        legends[name] = [tt % JUNIOR_COLS * n + sx, tt // JUNIOR_COLS * n + sy,
+                         len(rows[0]), len(rows)]
+    tiles += [bytes(b) for b in sheet_legends]
+    rows_n = -(-len(tiles) // JUNIOR_COLS)
+    w = JUNIOR_COLS * n
+    pix = bytearray([JUNIOR_CLEAR]) * (w * rows_n * n)
+    for t, cells in enumerate(tiles):
+        ox, oy = t % JUNIOR_COLS * n, t // JUNIOR_COLS * n
+        for j in range(n):
+            pix[(oy + j) * w + ox:(oy + j) * w + ox + n] = cells[j * n:(j + 1) * n]
+    meta = {"roles": roles, "clear": JUNIOR_CLEAR, "legends": legends, "pictures": pictures}
+    head = "MOYJR %d %d %d\n" % (n, JUNIOR_COLS, rows_n)
+    return (head + json.dumps(meta, separators=(",", ":"), sort_keys=True) + "\n").encode() \
+        + bytes(pix)
 
 
 def build_font(set_name, layer, size, names=None, source=None):
@@ -331,6 +409,7 @@ def build_all():
         files[fn] = build_font(DEFAULT_SET, "ink", size, list(JUNIOR), junior_raster)
         junior[fn[:-4]] = {"size": size, "bytes": len(files[fn])}
     tiers[JUNIOR_TIER] = tiers[JUNIOR_TIER] + sorted(junior)
+    files[JUNIOR_PICS] = junior_pictures()
     pt = _pointers()
     ptrs = {}
     for family in pt.FAMILIES:
@@ -349,7 +428,9 @@ def build_all():
             "mirrored": MIRRORED, "pixel_only": list(PIXEL_ONLY),
             "fills": {k: v for k, v in FILLS.items() if k in sets()},
             "fill_default": FILL_DEFAULT, "sets": sets(), "tiers": tiers, "masks": table,
-            "junior": {"names": list(JUNIOR), "files": junior},
+            "junior": {"names": list(JUNIOR), "files": junior,
+                       "pictures": {"file": JUNIOR_PICS, "tier": JUNIOR_TIER,
+                                    "bytes": len(files[JUNIOR_PICS])}},
             "pointers": {"families": list(pt.FAMILIES), "shapes": list(pt.SHAPES),
                          "layers": list(pt.LAYERS), "tiers": ptr_tiers, "files": ptrs}}
     files["set.json"] = (json.dumps(meta, indent=1, sort_keys=True) + "\n").encode()
@@ -360,8 +441,8 @@ def build_all():
 
 def module_lines(tiers):
     """The `ICONS` dict make_font.py's fonts_data carries: the mask files of
-    the tiers `tiers` names (one tier, or a tuple of them), the pixel set
-    and the blocks' pictures, as bytes."""
+    the tiers `tiers` names (one tier, or a tuple of them), the pixel set,
+    the blocks' pictures and, in the desk's tier, Junior's, as bytes."""
     if isinstance(tiers, str):
         tiers = (tiers,)
     with open(os.path.join(ICONS, "set.json"), "rb") as f:
@@ -374,7 +455,10 @@ def module_lines(tiers):
         for n in group:
             with open(os.path.join(d, n + ".fnt"), "rb") as f:
                 out.append("    %r: %r," % (n + ".fnt", f.read()))
-    for path in (PIXEL, PICTURES):
+    paths = [PIXEL, PICTURES]
+    if JUNIOR_TIER in tiers:
+        paths.append(os.path.join(ICONS, JUNIOR_PICS))
+    for path in paths:
         with open(path, "rb") as f:
             out.append("    %r: %r," % (os.path.basename(path), f.read()))
     out.append("}")
@@ -399,8 +483,9 @@ def main(argv):
         for name in meta["sets"]:
             got = {k: v["bytes"] for k, v in meta["masks"].items() if v["set"] == name}
             print("  %s: %s" % (name, ", ".join("%s %d" % kv for kv in sorted(got.items()))))
-        print("  junior: %s" % ", ".join("%s %d" % (k, v["bytes"])
-                                         for k, v in sorted(meta["junior"]["files"].items())))
+        print("  junior: %s; its pictures %d" % (
+            ", ".join("%s %d" % (k, v["bytes"]) for k, v in sorted(meta["junior"]["files"].items())),
+            meta["junior"]["pictures"]["bytes"]))
         for fam in meta["pointers"]["families"]:
             got = {k: v["bytes"] for k, v in ptrs.items() if v["family"] == fam}
             print("  pointer %s: %s (%d)" % (fam, ", ".join("%s %d" % kv for kv in

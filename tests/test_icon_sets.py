@@ -150,6 +150,9 @@ def test_a_tier_freezes_the_seed_sets_at_its_sizes():
     lines = "\n".join(make_icons.module_lines("handheld"))
     assert "'default-16.fnt'" in lines and "'system_icons.moygfx'" in lines
     assert "default-20" not in lines and "default-24" not in lines
+    # Editor Junior's pictures in colour go to the desk's tier alone
+    assert "'junior.moyjr'" not in lines
+    assert "'junior.moyjr'" in "\n".join(make_icons.module_lines("desktop"))
 
 
 def test_redo_is_undos_mirror_in_both_kinds():

@@ -49,9 +49,6 @@ ERASE = -1                      # the Map's eraser: an empty cell
 SOLID = 1                       # flag 0: Ground, and a solid thing's picture
 NEW_TILES = range(32, 36)       # the sheet's tiles new pictures are made in
 SKIES = ("blue", "orange", "dark_blue", "pink", "green", "light_grey")
-# The drawer tabs' pictures where the drawer holds them (the starter's
-# brick, cloud and coin), else the drawer's first picture.
-TAB_PIC = {GROUND: 18, BACKDROP: 19, THINGS: "coin"}
 WORD = {GROUND: "ground", BACKDROP: "backdrop", THINGS: "things"}
 TAB_W, TAB_H = 120, 48           # a drawer's tab, in desk units
 
@@ -203,16 +200,61 @@ class Kinds:
             return self.tile_of(key)
         return key if key >= 0 else None
 
-    def tab_picture(self, kind):
-        """Drawer `kind`'s tab: its picture's stamp, or None where it is empty."""
+    def tab_look(self, cv, th, kind, r):
+        """Drawer `kind`'s tab picture centred in `r`, of the cart's own
+        tiles: Ground, the hero standing on a slab of its tiles (what you
+        stand on); Backdrop, a framed picture of the sky with its tiles in
+        it (what is behind); Things, the first three side by side. Nothing
+        where the drawer is empty."""
+        x, y, w, h = r
+        sh = self._project().sheet
+        if sh is None:
+            return
+        u = self.j.u
+        s = 3 * u if kind == THINGS and w >= 80 * u else 2 * u
+        z = 8 * s
         keys = self.drawer(kind)
-        want = TAB_PIC[kind]
-        if want in keys:
-            return want
-        for k in keys:
-            if k != SKY:
-                return k
-        return None
+        n = 0
+        cx, cy = x + w // 2, y + h // 2
+        if kind == THINGS:
+            fit = min(3, w // (z + 2 * u))
+            pitch = z + 2 * u
+            left = cx - (min(fit, len(keys)) * pitch - 2 * u) // 2
+            for k in keys:
+                t = self.tile_of(k)
+                if t is None:
+                    continue
+                if n == fit:
+                    break
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, left + n * pitch, cy - z // 2, z, z, 0)
+                n += 1
+            return
+        tiles = [k for k in keys if k != SKY and k >= 0]
+        if not tiles and kind == GROUND:
+            return
+        fit = min(3, (w - 4 * u) // z)
+        if kind == GROUND:
+            left = cx - fit * z // 2
+            for i in range(fit):
+                t = tiles[i % len(tiles)]
+                ox, oy = sh.tile_origin(t)
+                cv.sspr(sh, ox, oy, 8, 8, left + i * z, cy, z, z, 0)
+            hero = self.j.hero()
+            hero = self.tile_of(hero) if hero is not None else None
+            if hero is not None:
+                ox, oy = sh.tile_origin(hero)
+                cv.sspr(sh, ox, oy, 8, 8, cx - z // 2, cy - z, z, z, 0)
+            return
+        fw, fh = fit * z + 6 * u, z + 6 * u + 2 * u
+        fx, fy = cx - fw // 2, cy - fh // 2
+        cv.rect(fx - u, fy - u, fw + 2 * u, fh + 2 * u, 0)
+        cv.rect(fx, fy, fw, fh, 4)
+        cv.rect(fx, fy, fw, u, 9)
+        cv.rect(fx + 3 * u, fy + 3 * u, fw - 6 * u, fh - 6 * u, self.sky_ink())
+        for i, t in enumerate(tiles[:fit]):
+            ox, oy = sh.tile_origin(t)
+            cv.sspr(sh, ox, oy, 8, 8, fx + 3 * u + i * z, fy + 4 * u, z, z, 0)
 
     # -- the sky ---------------------------------------------------------------------
 
@@ -518,10 +560,8 @@ class Kinds:
                 cv.rect(t[0] + 2 * u, y + th_ - 2 * u, tw - 4 * u, 6 * u, fill)
             else:
                 cv.rect(t[0], y + th_, tw, 2 * u, th["border"])
-            k = self.tab_picture(kind)
             pr = (t[0] + 4 * u, y, th_, th_) if j.words else (t[0], y, tw, th_)
-            if k is not None:
-                self.look(cv, th, k, pr, fill if on else bg)
+            self.tab_look(cv, th, kind, pr)
             if j.words:
                 _ui.label(cv, (t[0] + th_, y, tw - th_ - 4 * u, th_), WORD[kind],
                           th["ink"] if on else th["ink_dim"], 1)
@@ -556,7 +596,7 @@ class Kinds:
             sx += S + gap
         k = (sx, sy, S, S)
         j._dashed(cv, k, th["border"], u)
-        j.small(cv, "plus", k, th["ink_dim"])
+        j.mark(cv, "plus", k, th["ink_dim"])
         j._word(cv, th, k, "new", u)
         j._target(k, ("new", page.drawer), row)
         sx += S + gap

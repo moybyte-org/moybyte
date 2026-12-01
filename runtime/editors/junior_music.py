@@ -600,7 +600,7 @@ class JuniorMusic(_ClipHost):
                 j._target(r, ("clip", i), row)
             else:
                 j._dashed(cv, r, th["border"], u)
-                j.small(cv, "plus", r, th["ink_dim"])
+                j.mark(cv, "plus", r, th["ink_dim"])
                 if clip_record.can_record():
                     j._target(r, ("rec",), row)
         r = (px + 12 * u + 4 * (C + G), y, C, C)
@@ -779,7 +779,7 @@ class JuniorMusic(_ClipHost):
         cv.rrect(x, y, w, RULE_H * u, 14 * u, th["surface"], th["border"], u)
         r = (x + 12 * u, y + 9 * u, T, T)
         j._when(cv, th, "start", r, u)
-        j.small(cv, "arrow_right", (r[0] + T + 6 * u, r[1], 26 * u, T), th["ink_dim"])
+        j.mark(cv, "then", (r[0] + T + 6 * u, r[1], 26 * u, T), th["ink_dim"])
         a = (r[0] + T + 38 * u, r[1], T, T)
         if rule is None:
             j._dashed(cv, a, th["value"], u)

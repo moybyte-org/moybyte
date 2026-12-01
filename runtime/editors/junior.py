@@ -29,8 +29,9 @@ JUNIOR), drawn and driven here instead of through panes:
   the focus ring and the hint strip.
 
 Every frame lays out from the content rect (`draw`); the window stops at
-`minimum()`. The pictures are Junior's own masks (`iconsets.junior`), the
-theme's icons for the small marks (`small`).
+`minimum()`. The pictures are Junior's own: its tiles', the rail's and the
+row's furniture in colour (`junior_pics.py`), a few one-ink marks
+(`iconsets.junior`), and the theme's icons for the small marks (`small`).
 
 The program edited is the Blocks tab's (`block_ui.blocks_ed`), so its undo
 steps, its save and its compile are the Blocks tab's own; an edit saves at
@@ -52,14 +53,15 @@ import block_pictures as _pictures
 import junior_rules as R
 import junior_kinds as K
 import junior_hints as Hn
+import junior_pics as _pics
 from ticks import _ticks_ms, _ticks_diff
 
 # The design's measures, in desk units (README "Editor Junior"): the rail's
 # tabs (a tab its pitch less 12, as big as the height holds between TAB_MIN
 # and 88) and Undo and Redo; a tile and a strip; the game's frame.
 # Junior draws at one unit, whatever the desk's chrome size: its tiles are
-# already a child's finger wide, and its pictures are masks of one size
-# (iconsets.JUNIOR_PX).
+# already a child's finger wide, and its pictures are of one size
+# (iconsets.JUNIOR_PX, 48 px; junior_pics' at 48 and its marks at 24).
 UNIT = 1
 TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
@@ -105,13 +107,16 @@ _TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (6
 _TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
              R.WORLD: (20, 3)}
 
-# An action's picture (iconsets.JUNIOR).
-_ACT_PIC = {"walk": "walk", "jump": "jump", "sfx": "volume", "music": "music", "hide": "hide",
-            "show": "show", "gone": "gone", "score": "score", "next": "next", "again": "retry"}
+# The pictures in colour (junior_pics.py) that stand for a name the rail,
+# the hints and the pages draw by (`pic`): the rest are iconsets.JUNIOR's.
+_PIC = {"blocks": "rules", "paint": "paint", "map": "level", "music": "music", "undo": "undo",
+        "redo": "redo", "trash": "trash", "show": "eye", "volume": "sfx"}
 
 # A trigger's word.
 _DIR_WORD = {"left": "left", "right": "right", "up": "up", "down": "down", "a": "A", "b": "B"}
 _ARROW = {"left": "arrow_left", "right": "arrow_right", "up": "arrow_up", "down": "arrow_down"}
+# A mark's theme icon where the image carries no pictures (`mark`).
+_MARK = {"then": "arrow_right", "plus": "plus", "level": "map"}
 # The glyph a theme's icon stands in for where its set has none.
 _GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
           "arrow_down": "arr_d", "pencil": "edit", "bucket": "fill"}
@@ -191,6 +196,7 @@ class Junior:
         self._field = (None, {})    # (cart path, its Junior field)
         self._opening = False       # a cart just read: its first run's level checked
         self.hints = Hn.Hints(self)  # Moy's hints and the stars (junior_hints.py)
+        self.pics = _pics.Pictures()  # the tiles' pictures in colour (junior_pics.py)
         self.carry = None           # (stamp, x, y): a stamp dragged toward a drawer's tab
         self._akey = None           # (target, when): A down on a stamp, not yet let go
         # Junior's own order of edits across its pages, for Undo and Redo:
@@ -1131,7 +1137,7 @@ class Junior:
                      th["value"] if on else th["border"], 2 * u)
             ink = th["selection_ink"] if on else th["ink"]
             if tag is None:
-                self.small(cv, "map", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
+                self.mark(cv, "level", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
             else:
                 sx = tx + (12 * u if on else (tw - 32 * u) // 2)
                 self._sprite(cv, tag, sx, y + 6 * u, 4 * u)
@@ -1143,7 +1149,7 @@ class Junior:
                     word = "The level's rules" if tag is None else tag[:1].upper() + tag[1:] + "'s rules"
                     _ui.label(cv, (tx + 78 * u, y, tw - 86 * u, WHO_H * u), word, ink)
                 else:
-                    self.small(cv, "arrow_right", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink)
+                    self.mark(cv, "then", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink)
                     f, e = self.tint(R.WHEN)
                     cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, 5 * u, f, e, u)
             self._target(r, ("page", key), who)
@@ -1175,7 +1181,7 @@ class Junior:
         self.small(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         f, e = self.tint(R.WHEN)
         cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, 5 * u, f, e, u)
-        self.small(cv, "arrow_right", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"])
+        self.mark(cv, "then", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         if self.words:
             _ui.label(cv, (x + 100 * u, sy, 200 * u, 40 * u), "a new rule", th["ink_dim"])
         self._target(r, ("rule", -1, -1), [])
@@ -1224,7 +1230,7 @@ class Junior:
         self._when(cv, th, s.when, (tx, ty, T, T), u)
         self._target((tx, ty, T, T), ("tile", i, -1), row)
         tx += T + 6 * u
-        self.small(cv, "arrow_right", (tx, ty, 26 * u, T), th["ink_dim"])
+        self.mark(cv, "then", (tx, ty, 26 * u, T), th["ink_dim"])
         tx += 32 * u
         right = x + w - 12 * u - T
         for j, b in enumerate(s.acts):
@@ -1249,7 +1255,7 @@ class Junior:
         if on:
             cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u,
                      th["selection"])
-        self.small(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"])
+        self.mark(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"])
         self._target(r, ("add", i, -1), row)
         self._rows.append(row)
 
@@ -1278,59 +1284,50 @@ class Junior:
             _ui.hints(cv, th, r, items, True, answer=False)
 
     def _when(self, cv, th, key, r, u, words=True):
-        """A trigger's tile: the keys as arrows (a bar under them while
-        held), a key's letter, the other thing with a star burst where it
-        bumps (an older copy's touch: the two things side by side), the
-        round arrow of always, or the start."""
+        """A trigger's tile: its picture (junior_pics.py), a button's in the
+        face of the input in use, a bump's with this page's thing and the
+        other where they meet."""
         e = self._tile(cv, th, R.WHEN, r, u)
-        x, y, w, h = r
+        f, _e = self.tint(R.WHEN)
         kind, _c, arg = key.partition(":")
-        if key == "start":
-            self.pic(cv, "run", r, e)
-        elif key == "always":
-            s = 3 * u
-            _pictures.draw(cv, "always", x + (w - 16 * s) // 2, y + (h - 16 * s) // 2, e, s)
-        elif kind == "bump":
-            self._sprite(cv, arg, x + w // 2 - 16 * u, y + h // 2 - 12 * u, 4 * u)
-            self.small(cv, "star", (x + w - 26 * u, y + 2 * u, 24 * u, 24 * u), 10)
-        elif key == "held:lr":
-            self.small(cv, "arrow_left", (x + 4 * u, y, w // 2 - 4 * u, h - 8 * u), e)
-            self.small(cv, "arrow_right", (x + w // 2, y, w // 2 - 4 * u, h - 8 * u), e)
-        elif arg in _ARROW:
-            self.pic(cv, _ARROW[arg], (x, y, w, h - 14 * u), e)
-        elif kind == "touch":
-            self._sprite(cv, self.page, x + w // 2 - 25 * u, y + h // 2 - 12 * u, 3 * u)
-            self._sprite(cv, arg, x + w // 2 + u, y + h // 2 - 12 * u, 3 * u)
-        else:
-            _ui.label(cv, (x, y, w, h - 8 * u), _DIR_WORD.get(arg, "?"), e, 1)
-        if kind == "held":
-            cv.rect(x + 14 * u, y + h - 12 * u, w - 28 * u, 3 * u, e)
-        elif kind == "press":
-            cv.circ(x + w // 2, y + h - 10 * u, 3 * u, e)
+        name = kind if kind in ("bump", "touch") else key
+        self.pics.roles(th, e, f, th["ink"])
+        if not self.pics.draw(self, cv, name, r[0] + (r[2] - 48 * u) // 2,
+                              r[1] + (r[3] - 48 * u) // 2, 48 * u, self._me(), arg):
+            _ui.label(cv, r, _DIR_WORD.get(arg, "?"), e, 1)
         if words:
             self._word(cv, th, r, trigger_word(key), u)
 
+    def _me(self):
+        """The thing whose page is open, which a picture's figure shows."""
+        pg = self.page
+        return pg if pg and pg != R.LEVEL else self.hero()
+
     def _act(self, cv, th, a, b, r, u, words=True):
-        """An action's tile: its picture in its kind's tint, a
-        number as its count of dots."""
+        """An action's tile: its picture in its kind's tint (the page's own
+        thing as its figure), a number as its count of pips."""
         e = self._tile(cv, th, R.ACTIONS[a][0], r, u)
+        f, _e = self.tint(R.ACTIONS[a][0])
         x, y, w, h = r
         n = R.number_of(b) if b is not None else None
-        if a in _ACT_PIC:
-            self.pic(cv, _ACT_PIC[a], (x, y, w, h - (10 * u if n is not None else 0)), e)
+        lift = 5 * u if n is not None else 0
+        self.pics.roles(th, e, f, th["ink"])
+        if self.pics.draw(self, cv, a, x + (w - 48 * u) // 2, y + (h - 48 * u) // 2 - lift,
+                          48 * u, self._me()):
+            pass                           # its picture in colour
         elif a.startswith("move:"):        # a thick arrow pointing its way
             self.pic(cv, _ARROW[a[5:]], (x, y, w, h - 10 * u), e)
         else:
             s = 2 * u
             _pictures.draw(cv, a, x + (w - 16 * s) // 2, y + 6 * u, e, s)
         if n is not None:
-            self._dots(cv, n, x, y + h - 12 * u, w, e, u)
+            self._dots(cv, n, x, y + h - 9 * u, w, e, u)
         if words:
             self._word(cv, th, r, self._action_word(a, b) if b is not None else R.ACTIONS[a][2], u)
 
     def _dots(self, cv, n, x, y, w, ink, u):
-        """`n` as dots, five a row (0 an empty ring, a numeral past ten or
-        under nothing)."""
+        """`n` as light pips ringed dark, five a row (0 an empty ring in
+        `ink`, a numeral past ten or under nothing)."""
         if n == 0:
             cv.circb(x + w // 2, y, 4 * u, ink)
             return
@@ -1338,11 +1335,13 @@ class Junior:
             _ui.label(cv, (x, y - 6 * u, w, 14 * u), str(n), ink, 1)
             return
         d = 9 * u
-        tw = min(n, 5) * d - 3 * u
+        tw = min(n, 5) * d - 2 * u
         for k in range(n):
             row, col = divmod(k, 5)
-            cv.circ(x + (w - tw) // 2 + col * d + 3 * u, y + row * 8 * u - (4 * u if n > 5 else 0),
-                    3 * u, ink)
+            cx = x + (w - tw) // 2 + col * d + 3 * u
+            cy = y + row * 8 * u - (4 * u if n > 5 else 0)
+            cv.circ(cx, cy, 4 * u, 0)
+            cv.circ(cx, cy, 3 * u, 7)
 
     def _grey(self, cv, th, b, r, u):
         """A tile for what Junior cannot show: grey, its block's picture."""
@@ -1369,10 +1368,18 @@ class Junior:
         self._target(r, ("bin",), row)
 
     def pic(self, cv, name, r, ink):
-        """Picture `name` centred in `r`: Junior's own at its one size
-        (iconsets.JUNIOR), else the theme's icon of that name."""
+        """Picture `name` centred in `r` at its one size: Junior's in colour
+        (`_PIC`, its ink-drawn cells in `ink`), else its one-ink mark in
+        `ink` (iconsets.JUNIOR), else the theme's icon of that name."""
         d = _icons.JUNIOR_PX
-        if not _icons.junior(cv, name, r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2, ink):
+        x, y = r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2
+        got = _PIC.get(name)
+        if got is not None:
+            th = self.th
+            self.pics.roles(th, th["border"], th["surface"], ink)
+            if self.pics.draw(self, cv, got, x, y, d):
+                return
+        if not _icons.junior(cv, name, x, y, ink):
             self.small(cv, name, r, ink)
 
     def small(self, cv, kind, r, ink, scale=2):
@@ -1380,6 +1387,18 @@ class Junior:
         `r` holds; its glyph at `scale` where the set has none."""
         if not self.ws.draw_icon(kind, r, ink, cv):
             _ui.glyph(cv, _GLYPH.get(kind, kind), r, ink, scale * self.u)
+
+    def mark(self, cv, name, r, ink):
+        """Junior's mark `name` in colour, centred in `r` at 48 px where it
+        holds that, else at 24, its ink cells `ink`: "then" (the arrow
+        between a rule's tiles), "plus" (an add slot's) or "level" (a
+        level's page tab); the theme's icon where the image has none."""
+        u = self.u
+        d = (48 if min(r[2], r[3]) >= 48 * u else 24) * u
+        th = self.th
+        self.pics.roles(th, th["border"], th["surface"], ink)
+        if not self.pics.draw(self, cv, name, r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2, d):
+            self.small(cv, _MARK[name], r, ink)
 
     def icon(self, cv, kind, r, ink, scale):
         """Picture `kind` centred in `r`: Junior's own where `r` holds it,
@@ -1493,7 +1512,7 @@ class Junior:
                 if when:
                     self._when(cv, th, when, tuple(r), u, words=False)
                     r[0] += T + 4 * u
-                    self.small(cv, "arrow_right", (r[0], r[1], 24 * u, T), th["ink_dim"])
+                    self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
                     r[0] += 28 * u
                 if act in R.ACTIONS:
                     self._act(cv, th, act, None, tuple(r), u, words=False)
@@ -1506,7 +1525,7 @@ class Junior:
         elif kind == Hn.STILL:
             self._when(cv, th, "held:lr", tuple(r), u, words=False)
             r[0] += T + 4 * u
-            self.small(cv, "arrow_right", (r[0], r[1], 24 * u, T), th["ink_dim"])
+            self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
             r[0] += 28 * u
             self._act(cv, th, "walk", None, tuple(r), u, words=False)
             word = "Moy cannot move: left right held, walk"
@@ -1532,7 +1551,7 @@ class Junior:
         elif kind == Hn.FALLING:
             self.pic(cv, "show", tuple(r), th["ink"])
             r[0] += T + 8 * u
-            self.kinds().look(cv, th, K.TAB_PIC[K.GROUND], tuple(r), th["surface_alt"])
+            self.kinds().tab_look(cv, th, K.GROUND, tuple(r))
             word = "Moy falls through: show me, the Ground drawer"
         if self.words and word:
             wr = (bx + 8 * u, by + 58 * u, bw - 40 * u, 18 * u)
@@ -1715,9 +1734,7 @@ class Junior:
             live = kind != was
             cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"],
                      th["value"] if live else th["border"], 2 * u)
-            t = k.tab_picture(kind)
-            if t is not None:
-                k.look(cv, th, t, r, th["surface_alt"])
+            k.tab_look(cv, th, kind, r)
             if live:
                 self._target(r, ("moveto", kind), row)
             else:

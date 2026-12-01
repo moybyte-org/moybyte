@@ -2507,8 +2507,8 @@ def test_the_code_panes_more_menu_duplicates_the_line(desk):
 
 # The desk Editor's modules whose draws run every frame it paints.
 _FRAME_MODULES = ("editor_desk.py", "junior.py", "junior_kinds.py", "junior_map.py",
-                  "junior_music.py", "junior_paint.py", "junior_rules.py", "music_view.py",
-                  "note_grid.py", "music_editor_ui.py")
+                  "junior_music.py", "junior_paint.py", "junior_pics.py", "junior_rules.py",
+                  "music_view.py", "note_grid.py", "music_editor_ui.py")
 
 
 def _wide_tuple_assignments(path):
