@@ -407,6 +407,97 @@ def test_play_runs_the_game_full_screen_in_a_window_of_its_own(junior):
     assert win.own and win.full() and ws.wm.input_holder() == "desktop"
 
 
+def test_esc_over_play_goes_straight_back_to_junior(junior):
+    """Junior's Play leaves by Esc with no pause card, and says so as it
+    opens; the game docks in Junior's frame again, the keys the Editor's."""
+    ws, drv = junior
+    from runtime import ui_draw
+    ui_draw.input_kind("keys")
+    _tap(ws, drv, lambda t: t == ("play",))
+    assert ws.notice_up[0] == "Esc to go back"
+    drv.escape()
+    _frames(ws, drv, 2)
+    win = ws.wm.windows["desktop"]
+    assert not ws.pause.open and not win.own and not win.full()
+    assert win.docked and ws.wm.input_holder() == "menu" and ws.editor_app.junior
+    _tap(ws, drv, lambda t: t == ("game",))
+    drv.escape()                                    # the docked game: the keys back, as before
+    _frames(ws, drv, 2)
+    assert not ws.pause.open and ws.wm.input_holder() == "menu"
+
+
+def test_play_says_nothing_under_touch_alone(junior):
+    ws, drv = junior
+    from runtime import ui_draw
+    ui_draw.input_kind("touch")
+    _tap(ws, drv, lambda t: t == ("play",))
+    assert ws.notice_up is None or ws.notice_up[0] != "Esc to go back"
+
+
+# -- the game's sound follows the keys -------------------------------------------------
+
+def _heard(ws):
+    """Whether the game's session is the one the mix plays."""
+    from runtime import audio_session
+    na = audio_session.native()
+    return na.focused() == ws.run.audio.h
+
+
+@pytest.fixture
+def sound(junior):
+    from runtime import audio_session
+    if audio_session.native() is None:
+        pytest.skip("no host audio (no C compiler)")
+    return junior
+
+
+def test_the_game_is_heard_only_while_it_holds_the_keys(sound):
+    ws, drv = sound
+    assert ws.wm.input_holder() == "menu" and not _heard(ws)
+    x, y, w, h = ws.wm.windows["desktop"].docked
+    drv.touch(x + w // 2, y + h // 2)                   # the game itself, tapped
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert ws.wm.input_holder() == "desktop" and _heard(ws)
+    for tab in ("paint", "map", "music", "rules"):      # any of the editor's side
+        _tap(ws, drv, lambda t: t == ("tab", tab))
+        assert ws.wm.input_holder() == "menu" and not _heard(ws)
+        _tap(ws, drv, lambda t: t == ("game",))
+        assert _heard(ws)
+    drv.escape()
+    _frames(ws, drv, 2)
+    assert not _heard(ws)
+
+
+def test_an_edit_restarts_the_game_muted(sound):
+    ws, drv = sound
+    au = ws.run.audio
+    _tap(ws, drv, lambda t: t == ("tab", "music"))
+    _tap(ws, drv, lambda t: t == ("beat", 0))
+    _frames(ws, drv, 4)
+    assert ws.run.audio is not au and ws.run.audio.h and not _heard(ws)
+
+
+def test_hear_plays_alone_and_hands_the_sound_back(sound):
+    ws, drv = sound
+    from runtime import audio_session
+    na = audio_session.native()
+    mv = _j(ws).musicview()
+    _tap(ws, drv, lambda t: t == ("tab", "music"))
+    _tap(ws, drv, lambda t: t == ("hear",))
+    assert mv._aud is not None and na.focused() == mv._aud.h and not _heard(ws)
+    _tap(ws, drv, lambda t: t == ("hear",))
+    assert mv._aud is None and na.focused() == 0
+    _tap(ws, drv, lambda t: t == ("chord", 2))           # a touched chord: three voices at once
+    assert na.focused() == mv._aud.h and na.active(mv._aud.h) & 0x7 == 0x7
+    mv._aud_until = 1
+    _frames(ws, drv, 1)
+    assert mv._aud is None and na.focused() == 0
+    _tap(ws, drv, lambda t: t == ("game",))
+    assert _heard(ws)
+
+
 # -- the Map page and the levels ---------------------------------------------------
 
 def _cell(ws, cx, cy):
@@ -734,6 +825,33 @@ def test_the_mirror_bucket_and_eraser_and_a_thing_picks_the_sprite(jpaint):
     assert len(j._done) == 3
 
 
+def test_the_trays_plus_makes_a_new_sprite_to_paint(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    pv = j.paintview()
+    from runtime import junior_paint as JP
+    first = JP.NEW_TILES[0]
+    _tap(ws, drv, lambda t: t == ("pnew",))
+    assert pv.thing == JP.NEW + str(first) and pv.sprite() == first
+    assert ("thing", pv.thing) in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("pnew",))             # still blank: the same one
+    assert pv.sprite() == first
+    _tap(ws, drv, lambda t: t == ("swatch", 12))
+    drv.touch(*_pixel(ws, 2, 2))
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert _sprite_px(ws, first, 2, 2) == 12
+    _tap(ws, drv, lambda t: t == ("thing", "coin"))
+    assert ("thing", JP.NEW + str(first)) in [t for _r, t in j._targets]   # kept: it has art
+    _tap(ws, drv, lambda t: t == ("pnew",))
+    assert pv.sprite() == first + 1
+    _tap(ws, drv, lambda t: t == ("thing", "moy"))      # left blank: not kept
+    assert ("thing", JP.NEW + str(first + 1)) not in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert pv.thing == JP.NEW + str(first) and _sprite_px(ws, first, 2, 2) == 0
+
+
 def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
     ws, drv = jpaint
     j = _j(ws)
@@ -760,22 +878,47 @@ def test_moys_jumps_song_reads_back_unchanged():
     bank = _bank()
     want = bank.to_dict()
     song = M.read_song(bank, 0)
-    assert song == dict(chords=[0, 0, 2, 2, 3, 3, 1, 1], drums=[1, 2] * 4, wave=0, vol=3,
-                        on=True, ids=(4, 5))
+    assert song == dict(chords=[0, 0, 2, 2, 3, 3, 1, 1], drums=[1, 2] * 4, wave=5, on=True,
+                        ids=(4, 5, 6, 7))
     M.write_song(bank, 0, song)
     assert bank.to_dict() == want
     assert M.read_song(bank, 0) == song
 
 
-def test_a_new_song_is_two_sounds_and_a_four_lane_row():
+def test_a_new_song_is_a_voiced_chord_and_drums_on_a_four_lane_row():
     from runtime import junior_music as M
     from runtime.audio import AudioBank, MusicTrack
     bank = AudioBank([], [MusicTrack([-1], 4)])
     song = M.new_song()
     M.write_song(bank, 0, song)
-    assert bank.music[0].pattern == [[0, 1, -1, -1]] and song["ids"] == (0, 1)
+    assert bank.music[0].pattern == [[0, 1, 2, 3]] and song["ids"] == (0, 1, 2, 3)
     assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
-    assert bank.sfx[0].steps[:4] == [[36, 0, 3, 6], [48, 0, 3, 6], [52, 0, 3, 6], [55, 0, 3, 6]]
+    # C's root, third and fifth at once, the piano's soft pluck, held into
+    # the next C (no fade), then faded where G follows
+    assert [bank.sfx[v].steps[0][0] for v in range(3)] == [60, 64, 67]
+    assert bank.sfx[0].steps[:8] == [[60, 5, 2], [60, 5, 2], [60, 5, 1], [60, 5, 1],
+                                     [60, 5, 1], [60, 5, 1], [60, 5, 1], [60, 5, 1, 5]]
+    assert bank.sfx[0].filters == 72 and bank.sfx[0].speed == M.CHORD_SPEED
+    assert max(s[2] for v in range(3) for s in bank.sfx[v].steps) <= 2
+
+
+def test_the_arpeggio_song_reads_and_its_next_edit_voices_it():
+    """A song Junior wrote before 2026-12-01: one arpeggio sound and drums."""
+    from runtime import junior_music as M
+    from runtime.audio import AudioBank, MusicTrack, SFX
+    arp = []
+    for c in (0, 0, 2, 2, 3, 3, 1, 1):
+        _n, root, third = M.CHORDS[c]
+        arp += [[p, 0, 3, 6] for p in (root - 12, root, root + third, root + 7)]
+    drums = ([[24, 3, 5, 3]] + [[-1, 3, 0]] * 3 + [[72, 3, 2, 5]] + [[-1, 3, 0]] * 3) * 4
+    bank = AudioBank([SFX(arp, 8, name="chords"), SFX(drums, 8, name="drums")],
+                     [MusicTrack([[0, 1]], 0.25)])
+    song = M.read_song(bank, 0)
+    assert song["chords"] == list(M.NEW_CHORDS) and song["drums"] == [1, 2] * 4
+    assert song["ids"] == (0, -1, -1, 1) and song["wave"] == 0
+    M.write_song(bank, 0, song)
+    assert bank.music[0].pattern == [[0, 2, 3, 1]] and bank.sfx[1].steps[0] == M.BOOM
+    assert M.read_song(bank, 0)["chords"] == list(M.NEW_CHORDS)
 
 
 @pytest.fixture
@@ -809,18 +952,18 @@ def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
     assert mv.chord == 1 and mv._aud_until
     _tap(ws, drv, lambda t: t == ("beat", 0))
     assert mv.song()["chords"][:2] == [1, 0] and j._done == [("music",)] and j.restarted
-    saved = _sounds(ws)["sfx"][4]["steps"]
-    assert [s[0] for s in saved[:4]] == [29, 41, 45, 48]
+    saved = _sounds(ws)["sfx"]
+    assert [saved[4 + v]["steps"][0][0] for v in range(3)] == [53, 57, 60]   # F A C
     _tap(ws, drv, lambda t: t == ("beat", 0))           # the same chord again: a rest
     assert mv.song()["chords"][0] == -1
-    _tap(ws, drv, lambda t: t == ("inst", 0))
+    _tap(ws, drv, lambda t: t == ("inst", 2))
     _tap(ws, drv, lambda t: t == ("drum", 1))
     song = mv.song()
-    assert song["wave"] == 5 and song["drums"][:2] == [1, 0]
+    assert song["wave"] == 1 and song["drums"][:2] == [1, 0]
     _tap(ws, drv, lambda t: t == ("drums",))
-    assert ws.run.audio.bank.music[0].pattern == [[4, -1]] and not mv.song()["on"]
+    assert ws.run.audio.bank.music[0].pattern == [[4, 5, 6, -1]] and not mv.song()["on"]
     _tap(ws, drv, lambda t: t == ("drums",))
-    assert ws.run.audio.bank.music[0].pattern == [[4, 5]]
+    assert ws.run.audio.bank.music[0].pattern == [[4, 5, 6, 7]]
     for _ in range(6):
         _tap(ws, drv, lambda t: t == ("undo", False))
     assert ws.run.audio.bank.to_dict() == _bank().to_dict()
@@ -833,7 +976,7 @@ def test_hear_plays_the_song_and_its_playhead_moves(jmusic):
     mv = j.musicview()
     _tap(ws, drv, lambda t: t == ("hear",))
     assert mv.heard and mv.beat() == 0
-    mv.heard -= 1600                                    # 1.6 s in: beat 3 at 8 steps a second
+    mv.heard -= 2100                                    # 2.1 s in: beat 3 at 6 steps a second
     assert mv.beat() == 3
     _frames(ws, drv, 1)
     _tap(ws, drv, lambda t: t == ("hear",))

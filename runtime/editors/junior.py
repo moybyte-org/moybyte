@@ -80,10 +80,10 @@ TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map"
         ("music", "music", "Music"))
 # The targets the Paint page (junior_paint.py) and the Music page and its
 # Sounds picker (junior_music.py) take; those a held press shows the word of.
-_PAINT = ("ptool", "mirror", "swatch", "thing")
+_PAINT = ("ptool", "mirror", "swatch", "thing", "pnew")
 _MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "clip", "rec",
           "rgo", "rhear", "rkeep", "ragain")
-_WORDY = ("tile", "pick", "ptool", "mirror", "thing", "chord", "inst", "drums", "hear",
+_WORDY = ("tile", "pick", "ptool", "mirror", "thing", "pnew", "chord", "inst", "drums", "hear",
           "ready", "clip", "rec", "stamp")
 
 # A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
@@ -407,6 +407,8 @@ class Junior:
         kind = t[0]
         if kind == "tab":
             self.pick = None
+            if self._music is not None and t[1] != "music" and self._music.heard:
+                self._music.quiet()         # Hear's song ends with its page
             self.tab = t[1]
             self.peeking = False
             return

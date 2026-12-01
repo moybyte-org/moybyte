@@ -1,5 +1,5 @@
 # Map (grep -n a name to jump there):
-#   read_song / write_song  Junior's song in a bank: two sounds and one track, read and written
+#   read_song / write_song  Junior's song in a bank: four sounds and one track, read and written
 #   JuniorMusic       Editor Junior's Music page: the chords, Hear, the beats, the drums,
 #                     the instruments and the rule that starts the song
 #   JuniorMusic.edit  one edit of the song: a step of the page's MusicEditor
@@ -9,16 +9,18 @@
 (docs/media/editor_2026-12/README.md, "Music, as chords", "Sounds", "How
 Junior's music maps onto the engine").
 
-**The song** is two sounds and one track of the cart's bank. The chord
-sound is 32 steps, a beat four of them: the root an octave down, then the
-root, the third and the fifth, with the fast arpeggio (effect 6), so one
-channel plays the chord and its bass. The drum sound is noise, a beat's
-first step a boom or a tap. The track is one row, `[chord, drums, -1, -1]`
-for a song the page makes, looping; the drums' switch sets the row's drum
-lane to -1 and back. The track is the one the level's "level starts →
-music on" rule plays. `read_song` reads that form back (Moy's Jump's
-`[chord, drums]` row too) and `write_song` writes it, changing only what
-the page shows, so a song read and written again is the same bank.
+**The song** is four sounds and one track of the cart's bank. A chord is
+voiced: three sounds of 32 steps, a beat four of them, hold its root, third
+and fifth at once, so a chord sounds as one soft chord. A voice's beat is
+shaped by the instrument (`VOICE`): its volumes, a gentle attack, and a
+fade at its end unless the next beat is the same chord, which it holds on
+into. The drum sound is noise, a beat's first step a boom or a tap. The
+track is one row, `[low, mid, top, drums]`, looping; the drums' switch
+sets the row's drum lane to -1 and back. The track is the one the level's
+"level starts → music on" rule plays. `read_song` reads that form back
+(and the one-voice arpeggio song Junior wrote before 2026-12-01, which its
+next edit voices) and `write_song` writes it, changing only what the page
+shows, so a song read and written again is the same bank.
 
 **Ready sounds** are synth sounds a picker copies into the bank (a sound
 already there, step for step, is taken as it is). **A recording** is a clip
@@ -26,7 +28,10 @@ sound (`MusicEditor.add_clip`), taken by the recorder the full Music editor
 places (`clip_record`, its host half `music_editor_ui._ClipHost`).
 
 Every change is a step of the page's own `MusicEditor` over the live bank
-(so the Music tab's commit never clears its undo), saved with `Junior.commit`."""
+(so the Music tab's commit never clears its undo), saved with `Junior.commit`.
+What the page plays, it plays on a session of its own (`_session`), so the
+game beside it stays as the shell's sound rule has it
+(`InputPolicy.sound`)."""
 
 import ui_draw as _ui
 import clip_record
@@ -36,62 +41,111 @@ from audio import SFX, MusicTrack, AudioBank
 import junior_rules as R
 from ticks import _ticks_ms, _ticks_diff
 
-BEATS, STEPS = 8, 4
-ARP = 6                         # the fast arpeggio: a step's group of four, cycled
-# The chords in C: (name, root, third above it).
+BEATS, STEPS, VOICES = 8, 4, 3
+# The chords in C: (name, root, third above it). A chord's voices are its
+# root an octave up, its third and its fifth (`_pitches`).
 CHORDS = (("C", 48, 4), ("F", 41, 4), ("G", 43, 4), ("Am", 45, 3))
 # A chord's ink on Moy Night and Moy Day (MOY64), the one hue wherever it shows.
 _CHORD_NIGHT = (9, 12, 11, 14)
 _CHORD_DAY = (37, 42, 3, 45)
-# The instruments: (key, the chord voice's wave).
+# The instruments: (key, the chord voices' wave).
 INSTRUMENTS = (("piano", 5), ("game", 0), ("flute", 1))
+# An instrument's voice, by its wave: (filters, a struck beat's four
+# volumes, its first step's effect). Filters 72 is dampen 1, 144 dampen 2
+# (SPEC.md 8.1). Piano is a soft organ pluck, game a muffled square, flute
+# a triangle swelling in (effect 4, fade in).
+VOICE = {5: (72, (2, 2, 1, 1), 0), 0: (144, (2, 2, 1, 1), 0), 1: (72, (1, 1, 1, 1), 4)}
+FADE_OUT = 5
 # A drum beat's first step: a boom, a tap; a drum step that is silent.
-BOOM, TAP, HUSH = [24, 3, 5, 3], [72, 3, 2, 5], [-1, 3, 0]
-CHORD_VOL, CHORD_SPEED, SONG_SPEED = 3, 8, 0.25
+BOOM, TAP, HUSH = [24, 3, 2, 3], [72, 3, 1, 5], [-1, 3, 0]
+CHORD_SPEED = 6                 # steps a second: 90 beats a minute
+SONG_SPEED = CHORD_SPEED / (BEATS * STEPS)
 # A new song: C C G G Am Am F F over boom tap.
 NEW_CHORDS = (0, 0, 2, 2, 3, 3, 1, 1)
 NEW_DRUMS = (1, 2, 1, 2, 1, 2, 1, 2)
+_ARP = 6                        # the arpeggio the one-voice song played its chords with
 
-# The ready sounds: (key, picture, its mark, speed, steps).
-READY = (("jump", "moy", "arr_u", 20, ((48, 1, 6), (55, 1, 6), (60, 1, 4))),
-         ("coin", "coin", None, 16, ((64, 0, 6), (69, 0, 6), (72, 0, 6))),
-         ("power", "star", None, 16, ((48, 0, 5), (52, 0, 5), (55, 0, 5), (60, 0, 5),
-                                      (64, 0, 6), (67, 0, 6), (72, 0, 6))),
-         ("hit", "spikes", None, 14, ((24, 3, 7), (24, 3, 3))),
-         ("goal", "flag", None, 12, ((60, 0, 5), (64, 0, 5), (67, 0, 5), (72, 0, 5),
-                                     (72, 0, 5))),
-         ("boom", "drum", None, 10, ((24, 3, 7, 3), (-1, 3, 0))),
-         ("yay", "moy", "heart", 12, ((60, 1, 5), (64, 1, 5), (67, 1, 6), (72, 1, 6, 2))),
-         ("grow", "sprout", None, 10, ((36, 2, 4, 1), (48, 2, 5, 1), (60, 2, 6, 1))))
+# The ready sounds: (key, picture, its mark, speed, steps). Soft by design
+# (owner, 2026-12-01: "too jarring"): triangle and organ (noise for a hit), volume 3 at most,
+# the last step fading out.
+READY = (("jump", "moy", "arr_u", 20, ((48, 1, 3), (55, 1, 3, 1), (60, 1, 3, 5))),
+         ("coin", "coin", None, 16, ((64, 5, 3), (69, 5, 3), (72, 5, 3, 5))),
+         ("power", "star", None, 16, ((48, 1, 3), (52, 1, 3), (55, 1, 3), (60, 1, 3),
+                                      (64, 1, 3), (67, 1, 3), (72, 1, 3, 5))),
+         ("hit", "spikes", None, 14, ((24, 3, 3, 3), (24, 3, 2, 5))),
+         ("goal", "flag", None, 12, ((60, 5, 3), (64, 5, 3), (67, 5, 3), (72, 5, 3),
+                                     (72, 5, 3, 5))),
+         ("boom", "drum", None, 10, ((24, 3, 3, 3), (-1, 3, 0))),
+         ("yay", "moy", "heart", 12, ((60, 1, 3), (64, 1, 3), (67, 1, 3), (72, 1, 3, 2),
+                                      (72, 1, 2, 5))),
+         ("grow", "sprout", None, 10, ((36, 1, 3, 1), (48, 1, 3, 1), (60, 1, 3, 5))))
 CELL, CELL_GAP, CLIPS = 80, 10, 4
 
 
-def _chord_steps(c, wave, vol):
-    if c < 0:
-        return [[-1, wave, 0] for _ in range(STEPS)]
+def _pitches(c):
+    """Chord `c`'s three voices: its root an octave up, its third, its fifth."""
     _n, root, third = CHORDS[c]
-    return [[p, wave, vol, ARP] for p in (root - 12, root, root + third, root + 7)]
+    return (root + 12, root + 12 + third, root + 19)
 
 
-def _chord_of(group):
-    """The chord a beat's four steps play (-1 a rest), or None where they
-    are not a Junior chord."""
+def voice_steps(chords, v, wave):
+    """Voice `v`'s steps for the beats `chords` (-1 a rest) on the
+    instrument of `wave` (`VOICE`): a struck beat at its volumes, a beat
+    of the chord before it held at its last, and its last step fading
+    out unless the next beat holds it on."""
+    _f, vols, attack = VOICE.get(wave, VOICE[5])
+    out = []
+    for b, c in enumerate(chords):
+        if c < 0:
+            out += [[-1, wave, 0] for _ in range(STEPS)]
+            continue
+        p = _pitches(c)[v]
+        held = b > 0 and chords[b - 1] == c
+        group = [[p, wave, vols[-1] if held else vol] for vol in vols]
+        if not held and attack:
+            group[0].append(attack)
+        if b + 1 >= len(chords) or chords[b + 1] != c:
+            group[-1][3:] = [FADE_OUT]
+        out += group
+    return out
+
+
+def _voice_of(v):
+    """A parser of a beat's four steps on voice `v`: the chord they hold,
+    -1 a rest, None where they are not a Junior chord's voice."""
+    def chord(group):
+        p = group[0][0]
+        if any(s[0] != p for s in group):
+            return None
+        if p < 0:
+            return -1
+        for c in range(len(CHORDS)):
+            if _pitches(c)[v] == p:
+                return c
+        return None
+    return chord
+
+
+def _arp_of(group):
+    """The chord a beat of the one-voice arpeggio song played, -1 a rest,
+    else None."""
     if all(s[0] < 0 for s in group):
         return -1
     ps = [s[0] for s in group]
     for c, (_n, root, third) in enumerate(CHORDS):
         if ps == [root - 12, root, root + third, root + 7] \
-                and all(len(s) > 3 and s[3] == ARP for s in group):
+                and all(len(s) > 3 and s[3] == _ARP for s in group):
             return c
     return None
 
 
 def _drum_of(group):
-    if any(s[0] >= 0 for s in group[1:]):
+    """A beat's drum, 0 none, 1 a boom, 2 a tap (known by its pitch, so a
+    louder drum of an older song reads as its kind), None where not one."""
+    if any(s[0] >= 0 for s in group[1:]) or group[0][1] != HUSH[1]:
         return None
-    if group[0][0] < 0:
-        return 0
-    return 1 if group[0] == BOOM else 2 if group[0] == TAP else None
+    p = group[0][0]
+    return 0 if p < 0 else 1 if p == BOOM[0] else 2 if p == TAP[0] else None
 
 
 def _parse(bank, i, fn):
@@ -112,63 +166,67 @@ def drums_sound(bank):
 
 
 def read_song(bank, t):
-    """Track `t` as Junior's song: dict(chords, drums, wave, vol, on, ids),
-    a chord a beat (-1 a rest) and a drum a beat (0, 1 boom, 2 tap); None
-    where the track is not of that form. A track the bank lacks reads as no
-    song: dict with ids None."""
+    """Track `t` as Junior's song: dict(chords, drums, wave, on, ids), a
+    chord a beat (-1 a rest) and a drum a beat (0, 1 boom, 2 tap), `ids`
+    its (low, mid, top, drums) sounds; None where the track is not of that
+    form. A track the bank lacks reads as no song: dict with ids None."""
     if not 0 <= t < len(bank.music):
         return None
     pat = bank.music[t].pattern
     if len(pat) != 1:
         return None
     row = pat[0] if isinstance(pat[0], list) else [pat[0]]
-    c = row[0]
-    chords = _parse(bank, c, _chord_of)
-    if chords is None:
-        return None
-    on = len(row) > 1 and row[1] >= 0
-    d = row[1] if on else drums_sound(bank)
+    row = row + [-1] * (VOICES + 1 - len(row))
+    arp = _parse(bank, row[0], _arp_of)
+    if arp is not None and all(v < 0 for v in row[2:]):
+        chords, voices, drum = arp, (row[0], -1, -1), row[1]
+    else:
+        voices, drum = tuple(row[:VOICES]), row[VOICES]
+        lanes = [_parse(bank, voices[v], _voice_of(v)) for v in range(VOICES)]
+        if None in lanes or lanes.count(lanes[0]) != VOICES:
+            return None
+        chords = lanes[0]
+    on = drum >= 0
+    d = drum if on else drums_sound(bank)
     drums = _parse(bank, d, _drum_of) if d >= 0 else [0] * BEATS
-    if drums is None or any(v >= 0 for v in row[2:]):
+    if drums is None:
         return None
-    st = bank.sfx[c].steps
-    lit = [s for s in st if s[0] >= 0]
-    return dict(chords=chords, drums=drums, wave=lit[0][1] if lit else 0,
-                vol=lit[0][2] if lit else CHORD_VOL, on=on, ids=(c, d))
+    lit = [s for s in bank.sfx[voices[0]].steps if s[0] >= 0]
+    return dict(chords=chords, drums=drums, wave=lit[0][1] if lit else 5, on=on,
+                ids=voices + (d,))
 
 
 def write_song(bank, t, song):
-    """`song` (as `read_song` gives it) into the bank: its two sounds' steps
-    and track `t`'s row; a sound it lacks appended."""
-    c, d = song["ids"]
-    if c is None or c < 0:
-        c = len(bank.sfx)
-        bank.sfx.append(SFX([], CHORD_SPEED, name="chords"))
-    if d is None or d < 0:
-        d = len(bank.sfx)
-        bank.sfx.append(SFX([], CHORD_SPEED, name="drums"))
-    song["ids"] = (c, d)
-    steps = []
-    for ch in song["chords"]:
-        steps += _chord_steps(ch, song["wave"], song["vol"])
-    bank.sfx[c].steps = steps
+    """`song` (as `read_song` gives it) into the bank: its four sounds'
+    steps and track `t`'s row; a sound it lacks appended."""
+    ids = list(song["ids"])
+    names = ("chords", "chords 2", "chords 3", "drums")
+    for k in range(VOICES + 1):
+        if ids[k] is None or ids[k] < 0:
+            ids[k] = len(bank.sfx)
+            bank.sfx.append(SFX([], CHORD_SPEED, name=names[k]))
+    song["ids"] = tuple(ids)
+    wave = song["wave"]
+    for v in range(VOICES):
+        s = bank.sfx[ids[v]]
+        s.steps = voice_steps(song["chords"], v, wave)
+        s.speed = CHORD_SPEED
+        s.filters = VOICE.get(wave, VOICE[5])[0]
     steps = []
     for dr in song["drums"]:
         steps += [list((HUSH, BOOM, TAP)[dr])] + [list(HUSH) for _ in range(STEPS - 1)]
-    bank.sfx[d].steps = steps
+    s = bank.sfx[ids[VOICES]]
+    s.steps = steps
+    s.speed = CHORD_SPEED
     while len(bank.music) <= t:
         bank.music.append(MusicTrack([-1], SONG_SPEED, True))
-    pat = bank.music[t].pattern
-    row = list(pat[0]) if len(pat) == 1 and isinstance(pat[0], list) else [-1] * 4
-    while len(row) < 2:
-        row.append(-1)
-    row[0], row[1] = c, d if song["on"] else -1
-    bank.music[t].pattern = [row]
+    bank.music[t].pattern = [ids[:VOICES] + [ids[VOICES] if song["on"] else -1]]
+    bank.music[t].speed = SONG_SPEED
 
 
 def new_song():
-    return dict(chords=list(NEW_CHORDS), drums=list(NEW_DRUMS), wave=0, vol=CHORD_VOL, on=True,
-                ids=(None, None))
+    return dict(chords=list(NEW_CHORDS), drums=list(NEW_DRUMS), wave=5, on=True,
+                ids=(None,) * (VOICES + 1))
 
 
 class JuniorMusic(_ClipHost):
@@ -261,44 +319,68 @@ class JuniorMusic(_ClipHost):
 
     # -- sound --------------------------------------------------------------------
 
-    def audition(self, steps, speed):
-        """`steps` played now on a session of their own, over the game's
-        until they end."""
+    def _session(self, bank):
+        """The page's own session over `bank`, focused and quiet: what the
+        page plays is heard alone, the game beside it muted until the page
+        hands the sound back (`quiet`)."""
         import audio_session
-        bank = AudioBank([SFX([list(s) for s in steps], speed)])
         a = self._aud
         if a is None:
             a = self._aud = audio_session.AudioSession(bank, "music_editor", focus=False)
         else:
             a.bank = bank
+        a.sound_stop()
         a.focus()
-        a.sfx(0)
-        self._aud_until = (_ticks_ms() + len(steps) * 1000 // max(1, int(speed)) + 100) or 1
+        return a
+
+    def audition(self, sounds):
+        """The synth sounds `sounds` played now, together, each on a channel
+        of its own, until the longest ends."""
+        self.heard = 0
+        a = self._session(AudioBank(sounds))
+        for k in range(len(sounds)):
+            a.sfx(k, k if len(sounds) > 1 else None)
+        ms = max(len(s.steps) * 1000 // max(1, int(s.speed)) for s in sounds)
+        self._aud_until = (_ticks_ms() + ms + 100) or 1
+
+    def chord_sounds(self, c):
+        """Chord `c` as Hear would play two beats of it, on the song's
+        instrument: three sounds, a voice each."""
+        wave = self._wave()
+        f = VOICE.get(wave, VOICE[5])[0]
+        return [SFX(voice_steps([c, c], v, wave), CHORD_SPEED, filters=f)
+                for v in range(VOICES)]
+
+    def quiet(self):
+        """Nothing of the page sounds: its session closed (its row of the
+        kernel's table back) and the console's sound rule in force again."""
+        self._aud_until = 0
+        self.heard = 0
+        if self._aud is not None:
+            self._aud.close()
+            self._aud = None
+            pol = getattr(self.ws, "input_policy", None)
+            if pol is not None:
+                pol.sound(again=True)
 
     def tick(self):
         if self._aud_until and _ticks_diff(_ticks_ms(), self._aud_until) >= 0:
-            self._aud_until = 0
-            self._aud.close()           # its row of the kernel's table back
-            self._aud = None
-            au = self.ws.run.audio
-            if au is not None:
-                au.focus()
+            self.quiet()
         if self._aud_until or self.heard or self.recorder is not None:
             self.ws.request_frame()
         if self.rec_tick():
             self.ws.mark_dirty()
 
     def hear(self, on):
-        au = self.ws.run.audio
-        if au is None:
+        """Hear: the song on the page's session over the live bank, looping;
+        off, quiet."""
+        me = self.editor()
+        if not on or me is None:
+            self.quiet()
             return
-        au.focus()
-        if on:
-            au.music(self.track())
-            self.heard = _ticks_ms() or 1
-        else:
-            au.music_stop()
-            self.heard = 0
+        self._aud_until = 0
+        self._session(me.bank).music(self.track())
+        self.heard = _ticks_ms() or 1
 
     def beat(self):
         """The beat Hear plays now, or -1."""
@@ -317,7 +399,7 @@ class JuniorMusic(_ClipHost):
         kind = t[0]
         if kind == "chord":
             self.chord = t[1]
-            self.audition(_chord_steps(t[1], self._wave(), CHORD_VOL + 2) * 2, CHORD_SPEED)
+            self.audition(self.chord_sounds(t[1]))
         elif kind == "beat":
             c = self.chord
 
@@ -343,7 +425,7 @@ class JuniorMusic(_ClipHost):
 
     def _wave(self):
         s = self.song()
-        return s["wave"] if s is not None else 0
+        return s["wave"] if s is not None else INSTRUMENTS[0][1]
 
     def word(self, t):
         kind = t[0]
@@ -383,14 +465,15 @@ class JuniorMusic(_ClipHost):
         kind = t[0]
         if kind == "ready":
             _key, _p, _m, speed, steps = READY[t[1]]
-            self.audition(steps, speed)
+            self.audition([SFX(steps, speed)])
             if self.editor() is not None:
                 j.sound_picked(self._ready_index(t[1]))
         elif kind == "clip":
-            au = self.ws.run.audio
-            if au is not None:
-                au.focus()
-                au.sfx(t[1])
+            me = self.editor()
+            if me is not None:
+                self.heard = 0
+                self._session(me.bank).sfx(t[1])
+                self._aud_until = (_ticks_ms() + 2100) or 1    # a clip plays 2 s at most
             j.sound_picked(t[1])
         elif kind == "rec":
             if clip_record.can_record():

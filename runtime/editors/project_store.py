@@ -258,7 +258,8 @@ class ProjectStore:
         return True
 
     def _build_audio(self):
-        """Open the run's audio session (#16, owner "cart", focused) over the
+        """Open the run's audio session (#16, owner "cart"; focused where the
+        run is heard, `InputPolicy.heard`) over the
         cart's sound bank (sounds.json), closing the run before it. A cart with
         no bank gets the friendly default so beep() and the Music editor still
         work. On a console without `moy_audio` the session holds no handle and
@@ -271,7 +272,9 @@ class ProjectStore:
             bank.read_clips(lambda name: store.read_clip(self.cart, name))
         if ws.run.audio is not None:
             ws.run.audio.close()
-        ws.run.audio = AudioSession(bank, ws.run.player.owner)
+        pol = getattr(ws, "input_policy", None)
+        ws.run.audio = AudioSession(bank, ws.run.player.owner,
+                                    focus=pol is None or pol.heard())
 
     # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
     #

@@ -49,6 +49,15 @@ tab's first build, so the shell's start does not load the paint/map cores.
 
 from editors_code import CodeEditor
 from bar_layer import ZoneLook
+import ui_draw as _ui_draw
+
+# The hint Junior's Play shows over the game full screen, by the input in use
+# (`ui_draw.input_kind`), for JUNIOR_BACK_HINT_MS. A pad's way out is the
+# console's key and its pause card; touch alone has none during play
+# (docs/shell_ux_v1.md section 9), so it gets no hint.
+JUNIOR_BACK_HINT = {"keys": "Esc to go back", "tdeck": "Esc to go back",
+                    "pad": "Start for the menu"}
+JUNIOR_BACK_HINT_MS = 4000
 
 
 # The Editor's head row -- the tabs (on the desk, the workspaces), UNDO, REDO
@@ -185,6 +194,7 @@ class EditorApp:
         self.junior = False
         self._full = set()
         self._grown = set()
+        self._junior_full = None    # the game window Junior's Play put full screen
         self.tab = "cards"            # active view -- ws.menu_view projects onto this:
                                       # "cards" | "code" | "paint" | "map" | "blocks"
                                       # | "music" | "theme_config"
@@ -446,9 +456,34 @@ class EditorApp:
         if win.saved is None:
             wm.toggle_max(win)
         win.own = True
+        self._junior_full = win
         wm.bring_to_front("desktop")
         wm.move_focus("desktop")
+        hint = JUNIOR_BACK_HINT.get(_ui_draw.input_kind())
+        if hint is not None:
+            ws.notices.notice(hint, "", "back", JUNIOR_BACK_HINT_MS)
         ws.mark_dirty()
+
+    def junior_full_back(self):
+        """Esc over the game Junior's Play put full screen: the game back in
+        Junior's frame and the keys the Editor's, with no pause card (owner,
+        2026-12-01: "Esc should quit immediately"). Every other full-screen
+        game keeps the console's exit model: Esc and the console's key
+        pause it. True where so."""
+        wm = self.ws.wm
+        win = getattr(wm, "windows", {}).get("desktop")
+        if win is None or win is not self._junior_full:
+            self._junior_full = None
+            return False
+        if not (self.junior and win.own and wm.input_holder() == "desktop"):
+            return False
+        self._junior_full = None
+        win.own = False
+        if win.saved is not None:
+            wm.toggle_max(win)
+        wm.move_focus("menu")           # the desk docks the playtest in its frame again
+        self.ws.mark_dirty()
+        return True
 
     # -- the theme mode (runtime/editors/theme_editor.py) ----------------------------------
 
