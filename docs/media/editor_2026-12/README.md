@@ -314,7 +314,8 @@ The approved layout (2026-11-30) is drawn in the theme:
 - **The game is heard only while it has the keys** (owner, 2026-12-01).
   While the child works in Rules, Paint, Map or Music it plays on muted,
   restarts included; a tap on it brings its sound back. It is the shell's
-  rule for every desk game (`InputPolicy.sound`), and what the Music page
+  rule (`InputPolicy.sound`), for Junior's docked game alone: a game in a
+  window of its own is heard whatever holds the keys. What the Music page
   plays (a touched chord, Hear, a ready sound) plays alone on its own
   session.
 - **Play** is the game full screen from this level: its face is one

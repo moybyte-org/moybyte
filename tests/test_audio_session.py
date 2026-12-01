@@ -22,6 +22,8 @@ def _module():
     if not audio_synth.available():
         pytest.skip("no C compiler: the host has no audio module")
     na = audio_synth.audio_session.native()
+    for s in list(audio_synth.audio_session._LIVE):
+        s.close()           # an earlier test's runs on this worker: the table is these tests'
     na.set_rate(8000)
     yield
     for h in list(_OPEN):
