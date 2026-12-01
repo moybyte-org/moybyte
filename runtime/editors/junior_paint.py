@@ -18,6 +18,7 @@ import ui_draw as _ui
 from editors_paint_map import PaintEditor, _pe_line
 from junior_map import BRICK, GRASS
 from ticks import _ticks_ms, _ticks_diff
+from view_host import checker as _checker, sprite_cells as _sprite_cells
 
 TOOL, TOOL_PITCH = 80, 92
 GRID = 288                      # the sprite's side: 36 px a pixel of an 8x8 sprite
@@ -50,6 +51,7 @@ class JuniorPaint:
         self._last = None           # the stroke's last cell
         self._gen = 0               # the history's gen when the press began
         self._geo = None            # (x, y, cell) of the sprite last drawn
+        self._q = None              # the sprite's cells as quads (view_host.sprite_cells)
 
     def editor(self):
         sh = self.ws.run.project.sheet
@@ -199,7 +201,7 @@ class JuniorPaint:
         j._word(cv, th, r, self.word(("mirror",)), u)
         j._target(r, ("mirror",), row)
         j._rows.append(row)
-        # the sprite, a pixel `cell` px; the clear ones a checker
+        # the sprite, a pixel `cell` px; the clear ones transparency's checker
         cell = GRID * u // 8
         sx, sy = x + 8 * u, y + (TOOL + 16) * u
         self._geo = (sx, sy, cell)
@@ -213,12 +215,9 @@ class JuniorPaint:
             self.ws.request_frame()
         sh = pe.sheet
         ox, oy = sh.tile_origin(self.sprite())
-        for ly in range(8):
-            for lx in range(8):
-                c = sh.pget(ox + lx, oy + ly)
-                if c == 0:
-                    c = th["surface_alt"] if (lx + ly) & 1 else th["surface"]
-                cv.rect(sx + lx * cell, sy + ly * cell, cell - 1, cell - 1, c)
+        greys = self.ws.look.live.fixed
+        self._q = _sprite_cells(cv, sh, ox, oy, 8, sx, sy, cell, cell - 1, cell // 3, greys,
+                                self._q)
         if pe.mirror:
             for k in range(0, 8 * cell, 12 * u):
                 cv.rect(sx + 4 * cell - 2 * u, sy + k, 3 * u, 7 * u, th["value"])
@@ -250,6 +249,7 @@ class JuniorPaint:
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
             tx, ty2 = sh.tile_origin(self.sprite(key))
+            _checker(cv, r[0] + 12 * u, r[1] + 12 * u, 48 * u, 48 * u, 3 * u, greys[0], greys[1])
             cv.sspr(sh, tx, ty2, 8, 8, r[0] + 12 * u, r[1] + 12 * u, 48 * u, 48 * u, 0)
             j._word(cv, th, r, key, u)
             j._target(r, ("thing", key), row)
