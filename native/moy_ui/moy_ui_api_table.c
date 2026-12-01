@@ -614,8 +614,11 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
             int was = to;
             if (snap) {
                 to = cur * rh;          // the row at the centre
-            } else if (kp->rh == 0 && ((cur + 1) * rh > to + ext || cur * rh < to)) {
-                to = cur * rh - (ext - rh) / 2;     // opened on a row out of sight: it lands mid-view
+            } else if (kp->rh == 0 && ext >= 3 * rh
+                       && ((cur + 1) * rh > to + ext || cur * rh < to)) {
+                // opened on a row out of sight: it lands mid-view (in a
+                // view of three rows or more)
+                to = cur * rh - (ext - rh) / 2;
                 to = to < 0 ? 0 : to;
             } else if (cur * rh < to) {
                 to = cur * rh;
