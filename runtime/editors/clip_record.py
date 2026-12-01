@@ -42,10 +42,7 @@ def _as_shell(fn, *args):
     try:
         import moy_log as L
     except ImportError:
-        try:
-            from runtime import moy_log as L
-        except ImportError:
-            return fn(*args)
+        return fn(*args)
     was = L.current()
     L.current(1)
     try:
