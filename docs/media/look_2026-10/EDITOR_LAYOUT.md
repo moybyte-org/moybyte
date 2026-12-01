@@ -121,7 +121,7 @@ Panes from x 6–1018, y 90–594 (1012 × 504). Each workspace's picture is
 | | Scene · Game | 678, 90, 340, 282 | the scene at 1×; picking an actor opens its script; Play switches to Game |
 | | Code | 678, 378, 340, 216 | the code the blocks make, read only |
 | **Art** (`art`) | Sprite | 6, 90, 400, 504 | flip, rotate; a 44 px tool row of 36 px cells: pen, fill, shape, select, stamp, picker, more; the canvas box 288 × 288 (8 × 8 at 36, 16 × 16 at 18, 24 × 24 at 12); the palette 2 × 8 at 36 at its right; ‹ n ›, the size, "64" for MOY64; the 8 flags at 36; hints |
-| | Map · Game | 412, 90, 606, 336 | pen, box, fill, select, erase; brush 1×1; zoom ‹ 2× ›; the view 592 × 288 at 2× (37 × 18 tiles) with the one-screen frame; a status line; holding a cell picks its tile |
+| | Map · Game | 412, 90, 606, 336 | pen, box, fill, select, erase, rotate, flip (the last two the selection's, folded first into the header's more menu); brush 1×1; zoom ‹ 2× ›; the view 592 × 288 at 2× (37 × 18 tiles) with the one-screen frame; a status line; holding a cell picks its tile |
 | | Sheet | 412, 432, 606, 162 | both pages at 2× side by side, captioned 1 and 2; one pick sets the sprite and the map's brush; a press on a 16 px tile shows a 3× loupe |
 | **World** (`world`, `world-stamp`) | Scene | 6, 90, 666, 504 | pick, stamp, flip, front, back, delete, snap, zoom; the selection's status; the view 640 × 464 at 2× (40 × 29 tiles), the actors over the real map |
 | | Run slot | 678, 90, 340, 282 | |
@@ -200,7 +200,8 @@ and the clock, so the open tab's name never moves them. No ‹
 - **Sprites:** step 24's arrangement under the one bar; `_more` opens the
   more menu, which gains a Flags row (the sprite's 8 flags).
 - **Map:** the map, the brush palette (‹ 1 / 4 ›), the tile and cell, hold
-  to pick; pen, box, fill, select, erase, the brush (a square glyph) and
+  to pick, or while Select is the tool Copy, Cut, Paste, Flip, Flip over
+  and Rotate; pen, box, fill, select, erase, the brush (a square glyph) and
   the zoom (a magnifier), resize.
 - **Scene:** a coin selected, its name, its place on a second line, its
   props (Tag, Flip, Front, Back, Remove); `_stamp` shows the stamp tool's

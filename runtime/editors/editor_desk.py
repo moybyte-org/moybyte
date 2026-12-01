@@ -89,7 +89,8 @@ _HOME = {"cards": "settings", "code": "code", "blocks": "code", "paint": "art",
 _HEAD_TOOLS = {"paint": (("rotate", "Rotate\tR", "rot"), ("flip", "Flip\tF", "fliph")),
                "map": (("search", "Zoom\tA", "map:zoom"), ("eraser", "Erase", "map:erase"),
                        ("select", "Select", "map:select"), ("bucket", "Fill", "map:flood"),
-                       ("rect", "Box", "map:rect"), ("pencil", "Pen", "map:stamp")),
+                       ("rect", "Box", "map:rect"), ("pencil", "Pen", "map:stamp"),
+                       ("rotate", "Rotate\tR", "map:rot"), ("flip", "Flip\tF", "map:fliph")),
                "scene": (("search", "Zoom\tA", "scene:zoom"), ("check", "Snap", "scene:snap"),
                          ("trash", "Delete", "scene:delete"), ("to_back", "Back", "scene:back"),
                          ("to_front", "Front", "scene:front"), ("flip", "Flip", "scene:flip"))}
@@ -1625,7 +1626,7 @@ class EditorDesk(Layer):
 
     def _head_tool(self, op):
         """A tool in a pane's header: the Sprite pane's flip and rotate, the
-        Map pane's tools, eraser and zoom."""
+        Map pane's tools, eraser, zoom, and its selection's flip and rotate."""
         ws = self.ws
         if op.startswith("scene:"):
             su = ws.scene_ui
@@ -1653,6 +1654,8 @@ class EditorDesk(Layer):
                 mu.map_erase = not mu.map_erase
             elif what == "zoom":
                 mu.cycle_zoom()
+            elif what in ("rot", "fliph"):
+                mu.act(what)
             else:
                 mu.map_tool = what
                 mu.map_erase = False
