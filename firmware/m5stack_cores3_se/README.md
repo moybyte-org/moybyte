@@ -98,8 +98,8 @@ its holder ends.
 Its checks on glass are the suite's (`tests/glass`, chosen by
 `tools/board_caps.py cores3`) and its own hardware's
 (`tests/glass/boards/test_cores3.py`: the AXP2101, the clock chip, the
-amplifier, the LED bar); `tools/board.py pass cores3` runs them with the
-perf stage. The USB is the SoC's USB-Serial/JTAG, so the
+amplifier, the LED bar); `tools/board.py pass cores3` runs them, its perf
+checks with them. The USB is the SoC's USB-Serial/JTAG, so the
 suite attaches (`[serial] attach_only`) and the flash enters the ROM loader
 over USB on its own (`[flash] before = "usb_reset"`).
 

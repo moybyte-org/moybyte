@@ -29,30 +29,33 @@ python3 tools/shell_bench.py --board p4 --out DIR --report --against OLD   # its
 python3 tools/input_bench.py --board p4 --out DIR --only Code      # scrolling and text surfaces, presented-frame p90 per input
 python3 tools/input_gate.py gate --board tdeck,p4 --dev WT --cand WT --out DIR   # a surface's move gate: the boards at once, fresh-flash candidate runs against dev's newest stored runs (--fresh-dev benches dev beside it), p90 verdicts; a stale image is built first
 python3 tools/input_gate.py iter --board tdeck --cand WT --rows "Code:fling"      # one run of a few rows against the stored dev baseline
-tools/board.py perf-baseline tdeck --image COMMIT    # the board pass's perf stage alone on a just-booted board (`fresh`), beside its last fresh run
+tools/board.py perf-baseline tdeck --image COMMIT    # the pass's perf phases by hand on a just-booted board (`fresh`), beside its last fresh run
 ```
 
-Every `tools/board.py pass` ends each board with that perf stage
-(`tools/perf_pass.py`, `--no-perf` skips it): the desk idle, the heap, a window
-drag where there are windows, this roster's drawn fps and frame ms, Jet
-Teapot uncapped. A roster cart a removal record took off the board (an
-optional built-in, `moy_seed.note_removed`) is put back first, and the stage
-says so (`CartManager.put_back`). Its records stay on the machine
-(`~/.cache/moybyte-perf/<board>.jsonl`) and its block marks a move past the
-noise band against the board's last run at another commit under the same
-protocol, so a drop shows in the pass that made it. Every record names its
-protocol: the pass's are `after-suite` (15-20 minutes of suite into the boot),
-`perf-baseline`'s `fresh` (booted, nothing run: reboot first), and `--carts`
-is part of it. The two never compare: after a suite a board has less internal
-SRAM and a cart measures behind the carts before it (#249); with no earlier run
-of its protocol the block says so and flags nothing. Records from before the
-field have it inferred (an image the run flashed is the pass's) or read as
-`unknown`, which compares with nothing. The pass then prints the
+Every `tools/board.py pass` measures inside each board's suite
+(`tests/glass/perf.py`, `tests/glass/test_perf.py`; the phases are
+`tools/perf_pass.py`'s): a start probe first thing after the boot (the desk
+idle, the heaps, internal SRAM by part, Star Catcher), the rest of the roster
+late in the suite (a window drag where there are windows, the carts' drawn
+fps and frame ms, Jet Teapot uncapped), the starts under a grown Lua heap
+(`tests/glass/test_sram.py`) and, last, the drift checks that hold the
+suite's end to its start. A roster cart a removal record took off the board
+(an optional built-in, `moy_seed.note_removed`) is put back first, and the
+check says so (`CartManager.put_back`). The suite writes one record of the
+`pass` protocol, which the pass appends to the machine's history
+(`~/.cache/moybyte-perf/<board>.jsonl`).
+
+Internal SRAM has a band of its own, a few KiB, because its numbers repeat
+to within half a KiB. The block under the pass's table sets each metric
+beside the board's run before at another commit under the same protocol and
+names the internal SRAM parts that moved since. Records of
+the separate stage the pass ran until 2026-12-01 (`after-suite`) and
+`perf-baseline`'s (`fresh`) compare with nothing new. The pass then prints the
 `tools/perf_ledger.py` command that rewrites `docs/perf/ledger.md` from those
 records; commit the ledger when a pass is worth publishing (`--baseline COMMIT`
-sets each board beside a chosen run, `--protocol` picks the one protocol the
-ledger holds and names). What the block flags is measured again with the tool for the
-question, and that story goes to the issue as a comment.
+sets each board beside a chosen run). What the block flags is measured again
+with the tool for the question, and that story goes to the issue as a
+comment.
 
 `perf` drops the first 4 s (caches, cold flash), takes only samples naming the
 cart it started, medians the drawn fps (a GC spike lands in one sample), ends

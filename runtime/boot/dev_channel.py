@@ -3,6 +3,7 @@
 #   perfcnt_line       the PERFCNT line: instructions per cycle
 #   luaprof_line       the LUAPROF line: the interpreter's split
 #   heapcaps_line      the HEAPCAPS line: what each heap holds
+#   sram_parts         the SRAM line: which part holds internal SRAM
 #   DevChannel         the serial line commands: one class, every board
 #   DevChannel.run     the command table, after the registered words
 #   DevChannel.report  the per-tick diag line
@@ -408,6 +409,121 @@ HEAP_CAPS = (("psram", 0x400), ("sram", 0x800), ("dma", 0x808))
 
 def _num(v):
     return "-" if v is None else "%d" % v
+
+
+
+# The parts of internal SRAM the SRAM line names, each a FreeRTOS task's
+# name prefixes. A task named by none is the kernel's (`moy_` and the kernel
+# table's other rows, native/moy_kernel/moy_tasks.h) or the system's (IDF's
+# own: idle, timers, ipc, events). The radio's are WiFi's and lwIP's, BLE's,
+# and on a P4 the C6 host's transport; the VM's is MicroPython's.
+SRAM_TASKS = (
+    ("radio", ("wifi", "tiT", "sys_evt", "btController", "BTC", "BTU",
+               "nimble", "hci", "hosted", "sdio", "spi_", "rpc", "moyc6",
+               "moy_lora")),
+    ("usb", ("usb_lib", "usb_cli", "usbdisk", "TinyUSB")),
+    ("audio", ("moy_audio", "moy_mic", "midi", "moy_media")),
+    ("display", ("moy_lcd_feed", "moy_rb")),
+    ("vm", ("mp_task",)),
+    ("kernel", ("moy_",)),
+)
+SRAM_PARTS = ("radio", "usb", "audio", "display", "vm", "kernel", "system")
+# The modules whose presence says a board has the part at all: a part a
+# board lacks reads `-`, one it has and that holds nothing now reads 0.
+SRAM_HAS = {"usb": ("moy_usb", "moy_usbdisk"), "audio": ("moy_audio",)}
+
+
+def _sram_part(name):
+    for part, prefixes in SRAM_TASKS:
+        for p in prefixes:
+            if name.startswith(p):
+                return part
+    return "system"
+
+
+def _importable(names):
+    for n in names:
+        try:
+            __import__(n)
+            return True
+        except ImportError:
+            pass
+    return False
+
+
+def sram_parts(esp32=None, kernel=None, moycore=None):
+    """What holds internal SRAM, in bytes: {"total", "free", "largest",
+    "low", "parts": {part: bytes or None}, "unnamed", "tasks": [(name,
+    part, bytes)]}, or None off a board (no `esp32` or no
+    `moy_kernel.tasks`).
+
+    Each part is its tasks' stacks and control blocks where they are
+    internal (`moy_kernel.tasks`), the panel flush's bounce slots for the
+    display (`moy_kernel.bands`), and the Lua heap's internal bytes for the
+    VM while a Lua run is up (`alloc_stats`). `unnamed` is the heap's used
+    bytes less the parts' heap blocks: IDF's drivers (the radio's buffers
+    once it is up, USB's records, the I2S DMA), libc and every block no part
+    names. A static stack (IDF's idle tasks) is internal SRAM outside the
+    heap: its part counts it and `unnamed` does not. Read once at a probe:
+    a heap walk per task."""
+    tasks = getattr(kernel, "tasks", None)
+    if esp32 is None or tasks is None:
+        return None
+    total = free = big = low = 0
+    for r in esp32.idf_heap_info(HEAP_CAPS[1][1]):
+        total += r[0]
+        free += r[1]
+        low += r[3]
+        big = max(big, r[2])
+    parts = {p: 0 for p in SRAM_PARTS}
+    for part, names in SRAM_HAS.items():
+        if not _importable(names):
+            parts[part] = None
+    rows = []
+    heap_held = 0
+    for name, _stack, internal, in_heap in tasks():
+        part = _sram_part(name)
+        rows.append((name, part, internal))
+        if parts[part] is not None:
+            parts[part] += internal
+        if in_heap:
+            heap_held += internal
+    bands = kernel.bands() if hasattr(kernel, "bands") else None
+    if bands is None:
+        if not any(r[1] == "display" for r in rows):
+            parts["display"] = None
+    else:
+        parts["display"] += bands
+        heap_held += bands
+    stats = getattr(moycore, "alloc_stats", None)
+    if stats is not None:
+        lua = stats()[0]
+        parts["vm"] += lua
+        heap_held += lua
+    return {"total": total, "free": free, "largest": big, "low": low,
+            "parts": parts, "unnamed": total - free - heap_held, "tasks": rows}
+
+
+def sram_line(esp32=None, kernel=None, moycore=None):
+    """The `SRAM` line, sram_parts in bytes on one line:
+
+        SRAM total=T free=F largest=L low=W unnamed=U radio=N usb=- ...
+            tasks=name:part:bytes,...
+
+    the tasks those holding internal SRAM, or `SRAM -` off a board."""
+    got = sram_parts(esp32, kernel, moycore)
+    if got is None:
+        return "SRAM -"
+    out = ["SRAM"]
+    for k in ("total", "free", "largest", "low", "unnamed"):
+        out.append(" %s=%d" % (k, got[k]))
+    for p in SRAM_PARTS:
+        out.append(" %s=%s" % (p, _num(got["parts"][p])))
+    out.append(" tasks=" + ",".join(
+        "%s:%s:%d" % (name.replace(" ", "_").replace(",", "_").replace(":", "_"), part, n)
+        for name, part, n in got["tasks"] if n))
+    return "".join(out)
+
 
 
 def stale_handle_probe(ws):
@@ -1966,6 +2082,18 @@ class DevChannel:
             except ImportError:
                 esp32 = None
             print(heapcaps_line(esp32, gc))
+            return
+        if cmd == "sram":
+            try:
+                import esp32
+                import moy_kernel
+            except ImportError:
+                esp32 = moy_kernel = None
+            try:
+                import moycore
+            except ImportError:
+                moycore = None
+            print(sram_line(esp32, moy_kernel, moycore))
             return
         if cmd == "mem":
             import gc

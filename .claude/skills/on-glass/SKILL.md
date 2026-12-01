@@ -122,13 +122,14 @@ python3 experiments/wasm_aot/doom/build_cart.py --out /tmp/carts   # never commi
 ## A board pass
 
 ```bash
-tools/board.py pass tdeck p4          # build each image from THIS tree, flash, boot, suite, perf
+tools/board.py pass tdeck p4          # build each image from THIS tree, flash, boot, suite (its perf checks)
 tools/board.py pass --all -k wasm     # every console board; -k goes to pytest
 tools/board.py pass tdeck --skip-build   # flash what dist/ has; --no-flash: the suite only
 tools/board.py pass --all --build-only    # every image, the Zero's too, no board: preflight's firmware lane
 tools/board.py pass --all --shot      # ...and a screenshot of each at the end
-tools/board.py pass tdeck --no-perf   # no perf stage after the suite
-tools/board.py perf-baseline tdeck --image COMMIT   # the perf stage alone on a just-booted board (`fresh`), on the image it has (built from COMMIT)
+tools/board.py pass tdeck --no-perf   # the suite writes no perf record (a -k run writes none either)
+tools/board.py perf-baseline tdeck --image COMMIT   # the perf phases by hand on a just-booted board (`fresh`), on the image it has (built from COMMIT)
+tools/board.py tdeck tail 1 --send sram --grep SRAM   # internal SRAM by part: radio, usb, audio, display, vm, kernel, system, unnamed
 ```
 
 It is one job, however many boards: run it in the background and take its
@@ -139,19 +140,14 @@ headroom the build printed, passed/skipped/failed, the time each step took
 (`wait` is the build's wait for the machine's configure lock) and the failing tests by
 name; every step's log is a file under the directory it prints.
 
-**The perf stage** (`tools/perf_pass.py`, about three minutes a board) runs
-after each suite, one board at a time (two consoles in one two-player cart
-form a match, and a LINKED cart is not measured): the desk idle (drawn fps, the collector's stops, loop ms),
-the heap, a window drag on a windowed tier, the #66 roster's drawn fps (PERF
-DIAG off, as the ledger records it) and frame ms (the kernel's LOOP work behind one
-drawn frame, under PERF DIAG), and Jet
-Teapot uncapped. Each run is one JSON record, in the log directory as
-`<board>.perf.json` and appended to `~/.cache/moybyte-perf/<board>.jsonl`; the
-block under the table sets each metric beside the board's last run at another
-commit under the same protocol (`after-suite` for the pass, `fresh` for
-`perf-baseline`: the `perf` skill says why they never meet) and marks
-`<<< WORSE` a move past its noise band (the module header has the rule). It is
-a report, never a gate: the exit code stays the suites'. A number is published
+**The perf checks** are the suite's (`tests/glass/test_perf.py`; the `perf`
+skill has what they take): a start probe first, the roster late, the drift checks
+last, each cart measured under the machine's perf lock (two consoles in one
+two-player cart form a match, and a LINKED cart is not measured). The suite
+writes one record, `<board>.perf.json` in the log directory, which the pass
+appends to `~/.cache/moybyte-perf/<board>.jsonl`; the block under the table
+sets each metric beside the board's last `pass` run at another commit and
+marks `<<< WORSE` a move past its band. A number is published
 by regenerating `docs/perf/ledger.md` with the command the pass prints. A
 pass that builds builds the browser console first, because every image names
 the tree's own (a board built without one fails its suite's add-on check), and

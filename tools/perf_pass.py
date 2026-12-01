@@ -3,19 +3,22 @@
 #   -- the record           metric, record, history_path, append, history, previous
 #   -- the protocol         protocol, protocol_key, same_protocol, protocol_name, infer_protocol
 #   -- the comparison       band, compare, block
-#   -- the measurement      measure (desk idle, heap, window drag, the roster, the compiled cart)
-#   Stage                   one board's stage: its phases, metrics and errors
-#   -- the command line     main (`tools/board.py perf-baseline` and the pass's perf stage)
-"""A board pass's perf stage: one board's fixed measurement, recorded every
-run and set beside the run before it under the same protocol.
+#   sram_moves              the internal SRAM parts that moved between two runs
+#   -- the measurement      measure (desk idle, heap, SRAM by part, window drag, the roster, the compiled cart)
+#   Stage                   one board's phases, their metrics and errors
+#   -- the command line     main (`tools/board.py perf-baseline`)
+"""A board's perf measurement: its phases, the record and the band.
 
     tools/board.py perf-baseline tdeck --image COMMIT
                                                measure the board as it is
                                                (`fresh`: just booted), record
                                                it, print the block
-    python3 tools/perf_pass.py tdeck --port P --out FILE --image STAMP \
-        --flashed --protocol after-suite       what `tools/board.py pass`
-                                               runs after a board's suite
+
+The board pass measures inside each board's suite: tests/glass/perf.py runs
+these phases as checks (the start probe first thing after the boot, the
+roster, the drift of the end from the start) and writes their record under
+the `pass` protocol. `perf-baseline` is the same phases by hand, on a board
+as it is; its `fresh` records enter no ledger.
 
 WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
 
@@ -29,8 +32,13 @@ WHAT IT MEASURES, with the meters the `perf` skill names and nothing new:
                     PERF DIAG, the mean work of a loop frame from the
                     kernel's LOOP line (`ms=`, the pacing sleep left out),
                     because an idle desk may draw no frame at all
-    heap            the HEAPCAPS line at the idle desk: internal SRAM free and
-                    its largest block, PSRAM free, the gc heap held and live
+    heap            the HEAPCAPS line at the idle desk: internal SRAM free, its
+                    largest block and its low-water, PSRAM free, the gc heap
+                    held and live
+    SRAM by part    the SRAM line (runtime/boot/dev_channel.py, sram_parts):
+                    the internal SRAM the radio, USB, audio, the display, the
+                    VM, the kernel and the system hold, and the heap's used
+                    bytes no part names; a part the board lacks is absent
     window drag     on a windowed tier, the dev channel's `drag` (the top
                     window's title strip oscillated, a window opened for it
                     when none is) under PERF DIAG: drawn fps and frame ms
@@ -67,10 +75,12 @@ and written to `--out`, the pass's log dir.
 
 THE PROTOCOL. How the board got to its measurement, because a board measures
 differently after a suite than after a boot (internal SRAM, and the carts
-behind a cart run earlier in the same boot, #249): `fresh` is `perf-baseline`'s,
-the board booted and nothing run since (`tools/board.py BOARD reboot` first;
-the tool takes the board as it finds it), `after-suite` the board pass's stage,
-after its 15-20-minute on-glass suite. `--carts` is part of it too: a cart
+behind a cart run earlier in the same boot, #249): `pass` is the suite's own
+(docs/testing_2026-12.md section 5), `fresh` is `perf-baseline`'s, the board
+booted and nothing run since (`tools/board.py BOARD reboot` first; the tool
+takes the board as it finds it), and `after-suite` the separate stage the
+pass ran after its suite until 2026-12-01, whose records stay in the history
+and compare with nothing new. `--carts` is part of it too: a cart
 measures after the carts before it. A record written before records carried a
 protocol has it inferred on reading (`infer_protocol`) and marked so: the pass
 records only an image it flashed, so a record of an image the run did not
@@ -87,7 +97,9 @@ two (`radio_change`: a station up is internal SRAM). A change is flagged past th
 the unit's default (DEFAULT_BAND) and three times the samples' relative median
 absolute deviation in either run, and only when it also moves by more than the
 unit's absolute floor (MIN_MOVE), so a 3 ms frame cannot flag on a 10%
-swing of 0.3 ms. The block is a report: the pass's exit code stays its suites'.
+swing of 0.3 ms. Internal SRAM has its own band and floor (SRAM_BAND,
+SRAM_MIN_MOVE): its numbers repeat to within half a KiB, and a part that
+moves says which part took it (`sram_moves`).
 
 The committed numbers are `docs/perf/ledger.md`, which tools/perf_ledger.py
 writes from these records when someone chooses; this tool measures and
@@ -120,10 +132,13 @@ FORMAT = 1
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
 
-# Seconds of drawn-frame counter a cart is read over (2 s windows), after
-# p4_perf.measure's own 4 s settle; PERF samples taken under PERF DIAG after
-# the first, which straddles the switch.
-FPS_SECS = 6.0
+# Seconds of drawn-frame counter a cart is read over (two 2 s windows), after
+# a SETTLE_SECS settle; PERF samples taken under PERF DIAG after the first,
+# which straddles the switch. A capped cart moves under 1% between windows
+# of one run and about 2% between runs, so two windows after a 2 s settle
+# keep its median within the 5% band (docs/testing_2026-12.md appendix A4).
+FPS_SECS = 4.0
+SETTLE_SECS = 2.0
 PERF_SAMPLES = 2
 # Jet Teapot's frame cost follows the teapot's turn, 39 to 54 ms on an S3
 # over about 9 s: two samples read whichever half of the turn they landed on.
@@ -141,13 +156,27 @@ MIN_MOVE = {"fps": 1.0, "ms": 1.0, "us": 500.0, "KiB": 32.0, "/min": 2.0}
 # than the default band.
 MAD_K = 3.0
 
+# Internal SRAM's own band and floor, in % and KiB: a metric made with
+# sram=True carries them in place of its unit's. An image's idle desk
+# repeats its internal free to within half a KiB from pass to pass on every
+# console (the after-suite history to 2026-12-01: the T-Deck 104.7-104.9,
+# the Guition P4 114.7-115.0, the Waveshare P4 175.7-176.1, the Guition S3
+# 72.4-72.8 across a dozen commits each), where PSRAM's KiB swing by tens.
+# The KiB unit's 32 KiB floor read the Guition P4's USB host taking 12 KiB
+# (db6e01ed) and the CoreS3 losing 12.5 KiB (443e936f) as no move at all.
+# Four times the worst spread is 2 KiB; the band's 1% keeps a 200 KiB heap's
+# floor at that.
+SRAM_BAND = 1.0
+SRAM_MIN_MOVE = 2.0
+
 HIGHER = "higher"
 LOWER = "lower"
 
 FRESH = "fresh"
 AFTER_SUITE = "after-suite"
+PASS = "pass"
 UNKNOWN = "unknown"
-STARTS = (FRESH, AFTER_SUITE)
+STARTS = (FRESH, AFTER_SUITE, PASS)
 # Seconds a board pass needs at the least between one perf stage and its next
 # on the same board: a flash, a boot and a suite.
 PASS_GAP = 120.0
@@ -156,14 +185,23 @@ PASS_GAP = 120.0
 # -- the record ----------------------------------------------------------------
 
 
-def metric(value, unit, better, samples=None, n=None):
+def metric(value, unit, better, samples=None, n=None, sram=False):
     """One measurement: `value` None when the board could not take it (a
-    lever it lacks is absent, never 0)."""
+    lever it lacks is absent, never 0). `sram`: internal SRAM's band and
+    floor (SRAM_BAND, SRAM_MIN_MOVE) in place of the unit's."""
     samples = [round(float(s), 3) for s in (samples or ())
                if isinstance(s, (int, float))]
-    return {"value": None if value is None else round(float(value), 2),
-            "unit": unit, "better": better,
-            "n": len(samples) if n is None else n, "samples": samples}
+    m = {"value": None if value is None else round(float(value), 2),
+         "unit": unit, "better": better,
+         "n": len(samples) if n is None else n, "samples": samples}
+    if sram:
+        m["band"] = SRAM_BAND
+        m["min_move"] = SRAM_MIN_MOVE
+    return m
+
+
+def min_move(m):
+    return m.get("min_move", MIN_MOVE.get(m["unit"], 0.0))
 
 
 def git_head(root=ROOT):
@@ -237,11 +275,11 @@ def history(board, path=None):
                     rec = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(rec, dict) and rec.get("format") == FORMAT:
-                    if not isinstance(rec.get("protocol"), dict):
-                        rec["protocol"] = infer_protocol(
-                            rec, out[-1] if out else None)
-                    out.append(rec)
+                if not isinstance(rec, dict) or rec.get("format") != FORMAT:
+                    continue
+                if not isinstance(rec.get("protocol"), dict):
+                    rec["protocol"] = infer_protocol(rec, out[-1] if out else None)
+                out.append(rec)
     except OSError:
         pass
     return out
@@ -343,7 +381,7 @@ def rel_mad(samples):
 
 def band(m, prev=None):
     """The % a change of metric `m` must pass to be flagged."""
-    b = DEFAULT_BAND.get(m["unit"], 10.0)
+    b = m.get("band", DEFAULT_BAND.get(m["unit"], 10.0))
     for x in (m, prev):
         r = rel_mad((x or {}).get("samples"))
         if r is not None:
@@ -370,13 +408,29 @@ def compare(rec, prev):
         if v is not None and pv is not None:
             if pv:
                 change = 100.0 * (v - pv) / abs(pv)
-            moved = abs(v - pv) > MIN_MOVE.get(m["unit"], 0.0)
+            moved = abs(v - pv) > min_move(m)
             if moved and (change is None or abs(change) > bd):
                 up = v > pv
                 flag = "better" if up == (m.get("better") == HIGHER) else "WORSE"
         rows.append((name, m, pv, change, bd, flag or ""))
     return rows
 
+
+
+def sram_moves(rec, prev):
+    """The internal SRAM parts that moved between `prev` and `rec`, past the
+    SRAM floor: [(part, KiB change)], the largest first."""
+    if prev is None:
+        return []
+    out = []
+    old = prev.get("metrics") or {}
+    for name, m in rec["metrics"].items():
+        if not name.startswith("sram "):
+            continue
+        v, pv = m.get("value"), (old.get(name) or {}).get("value")
+        if v is not None and pv is not None and abs(v - pv) > min_move(m):
+            out.append((name[len("sram "):], v - pv))
+    return sorted(out, key=lambda x: -abs(x[1]))
 
 def radio_change(rec, prev):
     """(this run's WiFi holders, the previous run's), each a phrase, when
@@ -402,11 +456,13 @@ def _num(v, unit):
 
 
 def block(rec, prev):
-    """The perf block a pass prints under its table for one board."""
+    """The perf block a pass prints under its table for one board: each
+    metric beside `prev` (the board's run before at another commit). Under
+    the rows, the internal SRAM parts that moved since `prev`."""
     name = protocol_name(rec.get("protocol"))
     head = "%s perf  (%s, image %s, %s, %s)" % (
         rec["board"], rec.get("date", "?"), rec.get("commit", "?"),
-        "stage %ss" % ("%.0f" % rec["secs"] if rec.get("secs") is not None else "?"),
+        "%ss" % ("%.0f" % rec["secs"] if rec.get("secs") is not None else "?"),
         name)
     if prev is None and protocol_key(rec.get("protocol")) is None:
         head += "  -- its protocol is unknown: compared with nothing"
@@ -417,10 +473,10 @@ def block(rec, prev):
         head += "  vs %s (%s)" % (prev.get("commit", "?"), prev.get("date", "?"))
     rows = [("metric", "unit", "value", "n", "prev", "change", "band", "")]
     flagged = 0
-    for name, m, pv, change, bd, flag in compare(rec, prev):
+    for mname, m, pv, change, bd, flag in compare(rec, prev):
         if flag == "WORSE":
             flagged += 1
-        rows.append((name, m["unit"], _num(m.get("value"), m["unit"]),
+        rows.append((mname, m["unit"], _num(m.get("value"), m["unit"]),
                      str(m.get("n", "")), _num(pv, m["unit"]),
                      "-" if change is None else "%+.1f%%" % change,
                      "%.0f%%" % bd,
@@ -432,8 +488,13 @@ def block(rec, prev):
                                         else c.ljust(w)
                                         for i, (c, w) in enumerate(zip(r, widths)))
                       + "  " + r[-1]).rstrip())
-    for name, why in sorted((rec.get("errors") or {}).items()):
-        lines.append("  ! %s: %s" % (name, why))
+    for ename, why in sorted((rec.get("errors") or {}).items()):
+        lines.append("  ! %s: %s" % (ename, why))
+    moved = sram_moves(rec, prev)
+    if moved:
+        lines.append("  internal SRAM since %s: %s" % (
+            prev.get("commit", "?"),
+            ", ".join("%s %+.1f KiB" % (p, d) for p, d in moved)))
     held = radio_change(rec, prev)
     if held is not None:
         lines.append("  ! WiFi held by %s while it measured, by %s in %s's run: "
@@ -486,18 +547,58 @@ def heap_metrics(line):
     import shell_bench
     hc = shell_bench.parse_heapcaps(line)
 
-    def kib(key, i):
+    def kib(key, i, sram=False):
         v = hc.get(key)
         return metric(None if v is None or len(v) <= i else v[i] / 1024.0,
-                      "KiB", HIGHER, n=1)
-    out = {"heap sram free": kib("sram", 1),
-           "heap sram largest": kib("sram", 2),
+                      "KiB", HIGHER, n=1, sram=sram)
+    out = {"heap sram free": kib("sram", 1, True),
+           "heap sram largest": kib("sram", 2, True),
+           "heap sram low": kib("sram", 3, True),
            "heap psram free": kib("psram", 1)}
     for name, i in (("heap gc held", 0), ("heap gc live", 1)):
         m = kib("gc", i)
         m["better"] = LOWER
         out[name] = m
     return out
+
+
+# The SRAM line's parts (runtime/boot/dev_channel.py's SRAM_PARTS) and what
+# the heap holds beyond them.
+SRAM_PARTS = ("radio", "usb", "audio", "display", "vm", "kernel", "system",
+              "unnamed")
+SRAM_FIELD = re.compile(r"(\w+)=(\S+)")
+
+
+def parse_sram(line):
+    """The SRAM line as ({field: bytes or None}, [(task, part, bytes)]),
+    or None for a line that is not one or a board with none (`SRAM -`)."""
+    if not line or not line.startswith("SRAM ") or line.strip() == "SRAM -":
+        return None
+    fields, tasks = {}, []
+    for k, v in SRAM_FIELD.findall(line):
+        if k == "tasks":
+            for t in v.split(","):
+                bits = t.split(":")
+                if len(bits) == 3 and bits[2].isdigit():
+                    tasks.append((bits[0], bits[1], int(bits[2])))
+        else:
+            fields[k] = None if v == "-" else int(v)
+    return fields, tasks
+
+
+def sram_metrics(line):
+    """({name: metric}, tasks) of an SRAM line: each part's internal SRAM
+    held, in KiB, under the SRAM band; a part the board lacks is None."""
+    got = parse_sram(line)
+    if got is None:
+        return {}, []
+    fields, tasks = got
+    out = {}
+    for part in SRAM_PARTS:
+        v = fields.get(part)
+        out["sram %s" % part] = metric(None if v is None else v / 1024.0,
+                                       "KiB", LOWER, n=1, sram=True)
+    return out, tasks
 
 
 LOOP_RE = re.compile(r"LOOP n=(\d+) ms=([\d.]+)")
@@ -580,6 +681,7 @@ class Stage:
         self.metrics = {}
         self.errors = {}
         self.phases = {}
+        self.conditions = {}
 
     def _phase(self, label, fn):
         t = time.monotonic()
@@ -637,6 +739,16 @@ class Stage:
             raise RuntimeError("no HEAPCAPS reply")
         self.metrics.update(heap_metrics(line))
 
+    def sram(self):
+        """The SRAM line's parts (an image without the word answers
+        nothing, and its parts are absent)."""
+        line = self.b.cmd("sram", wait_for="SRAM", timeout=20.0)
+        got, tasks = sram_metrics(line)
+        if not got:
+            raise RuntimeError("no SRAM reply: an image without the word")
+        self.metrics.update(got)
+        self.conditions["sram_tasks"] = tasks
+
     def desk_loop(self):
         """The idle desk's loop frame: it may draw nothing, so its cost is
         the mean work of a loop frame, not of a drawn one."""
@@ -684,7 +796,8 @@ class Stage:
         b = self.b
         label = label or title
         try:
-            r = p4_perf.measure(b, title, FPS_SECS, lambda *x: None)
+            r = p4_perf.measure(b, title, FPS_SECS, lambda *x: None,
+                                settle=SETTLE_SECS)
             if r is None:
                 raise RuntimeError("not on this board's shelf")
             if r["title"] != title:
@@ -769,8 +882,9 @@ class Stage:
                      % ", ".join(pushed))
         return pushed
 
-    def run(self, roster, compiled=True):
-        import push_cart
+    def begin(self):
+        """The board at its desk with no cart, the diag off, what it was
+        noted for `end`."""
         b = self.b
         st = b.state()
         if st.get("cart"):
@@ -779,23 +893,44 @@ class Stage:
         self.windowed = st.get("desk") is not None
         self.diag_was = bool(st.get("diag"))
         self.chip = bool(b.pyval("bool(ws.show_fps)", timeout=10, strict=True))
-        self.conditions = {"wifi_held": st.get("wifi_held"),
-                           "windowed": self.windowed}
+        self.conditions.update(wifi_held=st.get("wifi_held"),
+                               windowed=self.windowed)
         if self.diag_was:
             self.diag(False)
+
+    def end(self, pushed=()):
+        """The board as `begin` found it: no cart, the carts it pushed gone,
+        the diag and the FPS chip as they were."""
+        import push_cart
+        b = self.b
+        if b.state().get("cart"):
+            b.leave_cart()
+        push_cart.drop_folders(b, list(pushed))
+        if self.diag_was:
+            b.cmd("diag 1", wait_for="REMOTE diag")
+        b.pyexec("ws.show_fps = %r" % self.chip)
+
+    def tiles(self):
+        """The titles of the run tiles on the board's home."""
+        # an image from before phase 9 has no ws.home: its console's own
+        return set(self.b.pyval(
+            "[c.get('title') for c in (getattr(getattr(ws, 'home', None), "
+            "'runnable_items', None) or ws._runnable_items)()]",
+            timeout=20, strict=True) or ())
+
+    def run(self, roster, compiled=True):
+        self.begin()
         pushed = []
         try:
             self._phase("desk idle", self.desk_idle)
             self._phase("heap", self.heap)
+            self._phase("sram", self.sram)
             self._phase("desk idle loop", self.desk_loop)
             if self.windowed:
                 self._phase("window drag", self.drag)
             self.put_back(roster)
             pushed = self.push_fixtures(roster)
-            # an image from before phase 9 has no ws.home: its console's own
-            tiles = set(b.pyval("[c.get('title') for c in (getattr(getattr(ws, 'home', None), "
-                                "'runnable_items', None) or ws._runnable_items)()]",
-                                timeout=20, strict=True) or ())
+            tiles = self.tiles()
             for title in roster:
                 if title not in tiles:
                     self.errors[title] = ("not a run tile on this board's "
@@ -805,12 +940,7 @@ class Stage:
             if compiled:
                 self._phase(COMPILED, self.compiled)
         finally:
-            if b.state().get("cart"):
-                b.leave_cart()
-            push_cart.drop_folders(b, pushed)
-            if self.diag_was:
-                b.cmd("diag 1", wait_for="REMOTE diag")
-            b.pyexec("ws.show_fps = %r" % self.chip)
+            self.end(pushed)
         return self.metrics
 
 
@@ -836,10 +966,6 @@ def parser():
                     help="this pass flashed the image in dist/")
     ap.add_argument("--carts", help="comma-separated titles in place of the "
                                     "#66 roster")
-    ap.add_argument("--protocol", choices=STARTS, default=FRESH,
-                    help="how the board got here: fresh (booted, nothing run "
-                         "since: the default) or after-suite (the board "
-                         "pass's stage)")
     ap.add_argument("--no-compiled", action="store_true",
                     help="skip the compiled cart")
     ap.add_argument("--no-history", action="store_true",
@@ -904,7 +1030,7 @@ def _main(a):
                  secs=time.monotonic() - t0,
                  conditions=dict(stage.conditions, phases=stage.phases),
                  errors=stage.errors,
-                 protocol=protocol(a.protocol, roster if a.carts else None))
+                 protocol=protocol(FRESH, roster if a.carts else None))
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         with open(a.out, "w") as f:

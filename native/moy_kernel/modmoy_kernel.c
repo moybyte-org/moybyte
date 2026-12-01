@@ -21,6 +21,17 @@
 //   moy_kernel.kpool()             (high-water bytes, misses) of the kernel's
 //                                  small-block pool (moy_kernel.h), None
 //                                  on a board that keeps none
+//   moy_kernel.tasks()             ((name, stack bytes, internal bytes, in a
+//                                  heap), ...): every FreeRTOS task, the
+//                                  internal SRAM its stack and control block
+//                                  hold, and whether its stack is a heap
+//                                  block (a static one is not)
+//   moy_kernel.bands()             bytes of internal SRAM the panel flush's
+//                                  bounce slots hold (native/moy_flush), None
+//                                  on a board that does not link it
+//   moy_kernel.sram_watch(on)      True: internal SRAM's low-water restarts
+//                                  now; False: the least free since (bytes)
+//                                  and the low-water is since boot again
 //   moy_kernel.time_imports(rows)  DEV: the memory census's import timer
 //                                  (device/mem_census.py), installed as
 //                                  builtins.__import__ by the census
@@ -41,9 +52,17 @@
 #include "py/builtin.h"
 #include "py/mphal.h"
 
+#include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
+#include "esp_private/freertos_debug.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/idf_additions.h"
+
 #include "moy_boot.h"
 #include "moy_crash.h"
 #include "moy_kernel.h"
+#include "moy_kmem.h"
 
 // ---- moy_kernel ---------------------------------------------------------------
 
@@ -262,7 +281,90 @@ static mp_obj_t mod_kpool(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
 
+// The tasks a read names at most; a board runs about thirty.
+#define TASKS_MAX 64
+
+typedef struct {
+    char name[configMAX_TASK_NAME_LEN];
+    uint8_t *stack;
+    uint32_t bytes;
+    uint32_t internal;
+} task_row_t;
+
+// The snapshot is taken with this core's scheduler suspended and copied out
+// before anything allocates; a task the other core deletes in that window
+// is the one race left, and a meter read at an idle desk does not meet it.
+// Whether a stack is a heap block is asked after the resume: the check
+// takes the heap's lock.
+static mp_obj_t mod_tasks(void) {
+    TaskSnapshot_t *snap = m_new(TaskSnapshot_t, TASKS_MAX);
+    task_row_t *rows = m_new(task_row_t, TASKS_MAX);
+    UBaseType_t tcb = 0;
+    vTaskSuspendAll();
+    UBaseType_t n = uxTaskGetSnapshotAll(snap, TASKS_MAX, &tcb);
+    for (UBaseType_t i = 0; i < n; i++) {
+        TaskHandle_t h = (TaskHandle_t)snap[i].pxTCB;
+        uint8_t *lo = pxTaskGetStackStart(h);
+        uint8_t *hi = (uint8_t *)snap[i].pxEndOfStack;
+        uint32_t bytes = (lo != NULL && hi > lo) ? (uint32_t)(hi - lo) + sizeof(StackType_t) : 0;
+        task_row_t *r = &rows[i];
+        strncpy(r->name, pcTaskGetName(h), sizeof(r->name) - 1);
+        r->name[sizeof(r->name) - 1] = 0;
+        r->stack = lo;
+        r->bytes = bytes;
+        r->internal = (esp_ptr_internal(lo) ? bytes : 0)
+                      + (esp_ptr_internal(snap[i].pxTCB) ? (uint32_t)tcb : 0);
+    }
+    xTaskResumeAll();
+    mp_obj_t out = mp_obj_new_tuple(n, NULL);
+    for (UBaseType_t i = 0; i < n; i++) {
+        task_row_t *r = &rows[i];
+        bool heap = r->stack != NULL && heap_caps_check_integrity_addr((intptr_t)r->stack, false);
+        mp_obj_t t[4] = {
+            mp_obj_new_str(r->name, strlen(r->name)),
+            mp_obj_new_int_from_uint(r->bytes),
+            mp_obj_new_int_from_uint(r->internal),
+            mp_obj_new_bool(heap),
+        };
+        ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(out))->items[i] = mp_obj_new_tuple(4, t);
+    }
+    m_del(TaskSnapshot_t, snap, TASKS_MAX);
+    m_del(task_row_t, rows, TASKS_MAX);
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_tasks_obj, mod_tasks);
+
+// IDF's local low-water: between a start and its stop the heaps' minimum
+// free counts from the start, so a check reads the least internal SRAM its
+// own window left, not the boot's.
+static mp_obj_t mod_sram_watch(mp_obj_t on) {
+    if (mp_obj_is_true(on)) {
+        return mp_obj_new_bool(heap_caps_monitor_local_minimum_free_size_start() == ESP_OK);
+    }
+    size_t low = heap_caps_get_minimum_free_size(MOY_KMEM_SRAM_CAPS);
+    if (heap_caps_monitor_local_minimum_free_size_stop() != ESP_OK) {
+        return mp_const_none;
+    }
+    return mp_obj_new_int_from_uint(low);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_watch_obj, mod_sram_watch);
+
+// Weak: a board without the panel flush (a P4's compositor, a headless
+// board) does not link it.
+extern size_t moy_flush_sram(void) __attribute__((weak));
+
+static mp_obj_t mod_bands(void) {
+    if (moy_flush_sram == NULL) {
+        return mp_const_none;
+    }
+    return mp_obj_new_int_from_uint(moy_flush_sram());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },

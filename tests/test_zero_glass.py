@@ -245,4 +245,4 @@ def test_the_record_holds_every_metric_and_says_why_one_is_absent():
     assert rec["metrics"]["zero improv join"]["value"] is None
     assert "not taken" in rec["errors"]["zero improv join"]
     assert rec["commit"] == "c2d35a0c"
-    assert perf_pass.protocol_key(rec["protocol"]) == (perf_pass.AFTER_SUITE, None)
+    assert perf_pass.protocol_key(rec["protocol"]) == (perf_pass.PASS, None)

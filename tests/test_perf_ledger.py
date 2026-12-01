@@ -25,7 +25,7 @@ def kib(v):
     return pp.metric(v, "KiB", pp.HIGHER, [v])
 
 
-def rec(board, commit, date, errors=None, start=pp.AFTER_SUITE, **metrics):
+def rec(board, commit, date, errors=None, start=pp.PASS, **metrics):
     return pp.record(board, metrics, commit, tree="t", date=date, secs=1.0,
                      image={"stamp": commit, "sha256": "sha" + commit[:4]},
                      errors=errors, protocol=pp.protocol(start))
@@ -168,21 +168,34 @@ def add(records, r):
 
 
 def test_the_ledger_is_one_protocol_and_names_it(records, tmp_path):
-    # A fresh run after the pass's: the after-suite ledger keeps the pass's.
+    """The ledger is the pass's records alone: a fresh or after-suite run
+    of the separate stage, newer or not, never enters it, and the command
+    names no protocol."""
     add(records, rec("tdeck", "cccc3333", "2026-11-15T12:00:00", start=pp.FRESH,
                      **{"Brick Siege fps": fps(70.0)}))
-    _, text = write(records, tmp_path)
-    assert "--protocol after-suite" in text.splitlines()[1]
-    assert "Every number here was taken **after-suite**" in text
+    add(records, rec("tdeck", "cccc3333", "2026-11-15T12:30:00", start=pp.AFTER_SUITE,
+                     **{"Brick Siege fps": fps(80.0)}))
+    out, text = write(records, tmp_path)
+    assert "--protocol pass" in text.splitlines()[1]
+    assert "Every number here was taken **pass**" in text
     assert table(text, "Carts", "tdeck")[2][1] == "60.0"
-    out, text = write(records, tmp_path, "--protocol", "fresh")
-    assert "Every number here was taken **fresh**" in text
-    assert table(text, "Carts", "tdeck")[2][1] == "70.0"
-    assert "### p4" not in text                      # p4 has no fresh record
-    assert pl.regen_command(str(out)) == "python3 tools/perf_ledger.py --protocol fresh"
-    assert pl.regen_command(str(out), protocol=pp.AFTER_SUITE) == \
-        "python3 tools/perf_ledger.py"
+    assert pl.regen_command(str(out)) == "python3 tools/perf_ledger.py"
     assert pl.main(["--check", "--dir", str(records), "--out", str(out)]) == 0
+    with pytest.raises(SystemExit):
+        pl.main(["--protocol", "fresh", "--dir", str(records), "--out", str(out)])
+
+
+def test_a_committed_ledger_of_the_old_stage_still_round_trips(records, tmp_path):
+    """A ledger written from the separate stage's after-suite records checks
+    against them until it is regenerated from the pass's."""
+    old = tmp_path / "old"
+    add(old, rec("tdeck", "aaaa1111", "2026-11-15T10:00:00", start=pp.AFTER_SUITE,
+                 **{"Brick Siege fps": fps(50.0)}))
+    out = tmp_path / "old.md"
+    picked, until, others = pl.build(str(old), None, None, None, pp.AFTER_SUITE)
+    out.write_text(pl.render(picked, until, None, pp.AFTER_SUITE, others))
+    assert "--protocol after-suite" in out.read_text().splitlines()[1]
+    assert pl.main(["--check", "--dir", str(old), "--out", str(out)]) == 0
 
 
 def test_a_baseline_of_another_protocol_is_refused_not_compared(records, tmp_path):
@@ -191,9 +204,9 @@ def test_a_baseline_of_another_protocol_is_refused_not_compared(records, tmp_pat
     _, text = write(records, tmp_path, "--baseline", "dddd4444")
     rows = table(text, "Carts", "tdeck")
     assert len(rows[0]) == 3                        # no baseline column
-    assert ("no after-suite record at commit `dddd4444` on this board; its "
+    assert ("no pass record at commit `dddd4444` on this board; its "
             "records there are fresh, not compared") in text
-    latest = pl.records("tdeck", str(records), protocol=pp.AFTER_SUITE)[-1]
+    latest = pl.records("tdeck", str(records), protocol=pp.PASS)[-1]
     fresh = pl.records("tdeck", str(records), protocol=pp.FRESH)[-1]
     with pytest.raises(ValueError):
         pl.render([("tdeck", latest, fresh)], "2026-11-16", "dddd4444")
@@ -201,7 +214,7 @@ def test_a_baseline_of_another_protocol_is_refused_not_compared(records, tmp_pat
         pp.compare(latest, fresh)
 
 
-def test_legacy_records_enter_the_ledger_of_their_inferred_protocol(tmp_path):
+def test_legacy_records_have_their_protocol_inferred_and_enter_no_ledger(tmp_path):
     d = tmp_path / "perf"
     for commit, date, flashed in [
             ("aaaa1111", "2026-11-15T10:00:00", True),     # the pass's stage
@@ -213,10 +226,7 @@ def test_legacy_records_enter_the_ledger_of_their_inferred_protocol(tmp_path):
         add(d, r)
     got = [pp.protocol_name(r["protocol"]) for r in pp.history("p4", str(d / "p4.jsonl"))]
     assert got == ["after-suite, inferred", "fresh, inferred", "unknown, inferred"]
-    _, text = write(d, tmp_path)
-    assert "`aaaa1111`" in text and "`cccc3333`" not in text
-    _, text = write(d, tmp_path, "--protocol", "fresh")
-    assert "`bbbb2222`" in text and "`cccc3333`" not in text
+    assert pl.main(["--dir", str(d), "--out", str(tmp_path / "l.md")]) == 2
 
 
 def test_a_zero_is_a_row_of_the_zeros_tables_only(records, tmp_path):

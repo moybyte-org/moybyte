@@ -132,11 +132,12 @@ def test_a_legacy_record_has_its_protocol_inferred_on_reading():
     assert "its protocol is unknown: compared with nothing" in out
 
 
-def test_perf_baseline_records_fresh_unless_told():
-    a = pp.parser().parse_args(["tdeck", "--image", "x"])
-    assert a.protocol == pp.FRESH
-    a = pp.parser().parse_args(["tdeck", "--image", "x", "--protocol", "after-suite"])
-    assert a.protocol == pp.AFTER_SUITE
+def test_perf_baseline_records_fresh_and_takes_no_other_protocol():
+    """A hand run never writes the pass's protocol: its numbers would enter
+    the gate's baseline."""
+    pp.parser().parse_args(["tdeck", "--image", "x"])
+    with pytest.raises(SystemExit):
+        pp.parser().parse_args(["tdeck", "--image", "x", "--protocol", "pass"])
 
 
 # -- the band and the comparison -----------------------------------------------
@@ -309,3 +310,44 @@ def test_the_history_keeps_the_metrics_in_the_order_they_were_taken():
     names = ["desk idle fps", "heap sram free", "Brick Siege fps", "Brick Siege frame"]
     pp.append(rec("aaaaaaaa", **{n: fps(1) for n in names}))
     assert list(pp.history("tdeck")[0]["metrics"]) == names
+
+
+# -- internal SRAM ----------------------------------------------------------------
+
+
+def test_internal_sram_has_its_own_floor_where_psram_keeps_the_units():
+    """A 12 KiB internal move is a move; the KiB unit's 32 KiB floor read the
+    Guition P4's USB host as none."""
+    recs = [pp.record("p4", {"heap sram free": pp.metric(115.0, "KiB", pp.HIGHER, n=1, sram=True),
+                             "heap psram free": pp.metric(20000.0, "KiB", pp.HIGHER, n=1)},
+                      "c%07d" % i, date="2026-11-%02dT10:00:00" % (i + 1),
+                      protocol=pp.protocol(pp.PASS)) for i in range(6)]
+    now = pp.record("p4", {"heap sram free": pp.metric(103.0, "KiB", pp.HIGHER, n=1, sram=True),
+                           "heap psram free": pp.metric(19980.0, "KiB", pp.HIGHER, n=1)},
+                    "ffffffff", date="2026-12-01T10:00:00", protocol=pp.protocol(pp.PASS))
+    got = {r[0]: r[5] for r in pp.compare(now, recs[-1])}
+    assert got["heap sram free"] == "WORSE"
+    assert got["heap psram free"] == ""
+
+
+def test_the_sram_line_reads_as_parts_and_a_missing_part_is_absent():
+    line = ("SRAM total=266883 free=120119 largest=38912 low=39540 unnamed=52147 "
+            "radio=10495 usb=- audio=0 display=45397 vm=16725 kernel=6658 "
+            "system=15342 tasks=mp_task:vm:16725,tiT:radio:3409")
+    got, tasks = pp.sram_metrics(line)
+    assert got["sram usb"]["value"] is None
+    assert got["sram audio"]["value"] == 0
+    assert round(got["sram radio"]["value"], 1) == 10.2
+    assert got["sram radio"]["min_move"] == pp.SRAM_MIN_MOVE
+    assert tasks == [("mp_task", "vm", 16725), ("tiT", "radio", 3409)]
+    assert pp.sram_metrics("SRAM -") == ({}, [])
+
+
+def test_the_block_names_the_internal_sram_parts_that_moved():
+    def r(commit, usb):
+        return pp.record("p4", {"sram usb": pp.metric(usb, "KiB", pp.LOWER, n=1, sram=True),
+                                "sram vm": pp.metric(16.0, "KiB", pp.LOWER, n=1, sram=True)},
+                         commit, protocol=pp.protocol(pp.PASS))
+    text = pp.block(r("bbbbbbbb", 13.0), r("aaaaaaaa", 1.0))
+    assert "internal SRAM since aaaaaaaa: usb +12.0 KiB" in text
+    assert "vm" not in text.split("internal SRAM since", 1)[1]

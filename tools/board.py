@@ -38,12 +38,12 @@
     tools/board.py tdeck wait                   until the desk answers
     tools/board.py guition_p4 c6 URL            flash the C6 radio's slave image
                                                 over ESP-Hosted, reboot onto it
-    tools/board.py pass tdeck p4 [-k EXPR]      build, flash, suite, perf, one table
+    tools/board.py pass tdeck p4 [-k EXPR]      build, flash, suite (its perf checks), one table
                                                 (tools/board_pass.py; --all,
                                                 --skip-build, --no-flash, --shot,
                                                 --no-perf)
-    tools/board.py perf-baseline tdeck --image COMMIT  the pass's perf stage
-                                                alone, on the image a just-booted
+    tools/board.py perf-baseline tdeck --image COMMIT  the perf phases by
+                                                hand, on the image a just-booted
                                                 board has (built from COMMIT):
                                                 recorded `fresh` and set beside
                                                 the last fresh run
