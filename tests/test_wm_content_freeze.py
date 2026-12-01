@@ -138,15 +138,23 @@ def test_pointer_down_and_release_edge_rerender(tmp_path):
 def test_stale_buffer_forces_one_refill(tmp_path):
     """A buffer left behind the truth (fresh _build_content, or a gesture's
     _direct_render that painted past it) forces ONE live render on the next
-    paint, then the freeze resumes."""
+    paint, then the freeze resumes. A cursor's frame is quiet, so an app on
+    the verbs renders that once straight into the glass (`_direct_render`)
+    and its buffer stays behind until a frame with nothing to paint refills
+    it from the glass (`refill_step`)."""
     ws, drv, win = _settled_settings(tmp_path)
     calls = _count_draws(ws, "settings")
     win._buf_stale = True
     drv.pan(1, 0)
     drv.frame(0.0)
-    assert calls[0] == 1                   # refill render
-    assert win._buf_stale is False
+    assert calls[0] == 1                   # the one live render
     drv.frame(0.0)                         # cursor still moving: frozen again
+    drv.pan(0, 0)
+    assert calls[0] == 1
+    drv.frame(0.0)                         # nothing to paint: the buffer refills
+    assert win._buf_stale is False
+    drv.pan(1, 0)
+    drv.frame(0.0)                         # and the freeze serves it
     drv.pan(0, 0)
     assert calls[0] == 1
 

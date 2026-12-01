@@ -696,7 +696,11 @@ content draw is skipped and the retained `win.buf` stamp presents it instead.
   (`copy_last_into`, §14.7: `WindowedWM._refill`), on a frame with nothing
   to paint and before any other reader stamps it (a focus loss, a move, a
   resize, this freeze); else the next paint renders live to refill it (only
-  its lag, where the content speaks §14.3's protocol).
+  its lag, where the content speaks §14.3's protocol). An app on the verbs
+  renders that paint straight into the glass on a quiet frame (a moving
+  cursor's included), and its buffer waits for the next refill; a page
+  nothing changed whose buffer holds it is never rendered there: the stamp
+  presents it.
 
 Pinned by `tests/test_wm_content_freeze.py` — a frozen-vs-live pixel-equality
 check plus a case per leg of the gate.

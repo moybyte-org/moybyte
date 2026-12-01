@@ -1392,6 +1392,13 @@ class WindowPaint:
         c[0] = c[1] = c[2] = c[3] = 0
         return self._shown_chain(win, f, c) and (c[2] <= c[0] or c[3] <= c[1])
 
+    def _buf_holds_page(self, win):
+        """Whether `win.buf` holds its page as the last frame left it, under
+        the look in force: `_content_static`'s buffer legs, read without
+        moving `win._look_gen`."""
+        return (win.buf is not None and not win._buf_stale
+                and win._look_gen == self.ws.look.look_gen)
+
     def _content_static(self, win, buf=True):
         """True when this PAINTED frame provably did not change WIN's content,
         so the focused window's draw may be skipped and the stamp reuse the
@@ -1550,7 +1557,12 @@ class WindowPaint:
                     self._shown_note(win, self.ws.frame_state.frames_drawn, True, False)
                     self._win_chrome(win, focused, quiet=self.chrome_quiet)
                     return
-                if self._direct_render(win, dt):
+                # A page nothing changed whose buffer holds it is the
+                # freeze's below: the stamp presents it, drawing nothing,
+                # and the buffer stays up with the glass.
+                if not (speaks and self._buf_holds_page(win)
+                        and self._content_static(win, False)) \
+                        and self._direct_render(win, dt):
                     self._win_touched = True
                     if speaks or held:
                         ok = self._shown_ok(win)
