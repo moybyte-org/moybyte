@@ -422,7 +422,7 @@ class MusicView:
         f = st[3] if len(st) > 3 else 0
         bh = min(h - 4 * u, 26 * u)
         by = y + (h - bh) // 2
-        cx = x
+        cx = x if desk else x + 4 * u
         sel, sel_ink = th["selection"], th["selection_ink"]
         alt = th.get("surface_alt", th["panel"])
         if me.in_song() and me.slot_sound() >= 0:

@@ -640,13 +640,18 @@ class MusicEditorUI(_Music):
         by the preview AND by the cart on resume. The bank is the run's audio
         session's (ws.run.audio.bank); SFX/MusicTrack are injected as
         factories so the editor core stays import-free. It opens on the
-        song's first slot. Called from Text.set_menu_view("music")."""
+        song's first slot, or where no slot plays a sound and the bank has
+        some, on its first sound alone. Called from
+        Text.set_menu_view("music")."""
         ws = self.ws
         if self.musicedit is None and ws.run.audio is not None:
             bank = ws.run.audio.bank
             me = self.musicedit = MusicEditor(bank, sfx_factory=SFX, track_factory=MusicTrack)
-            if me.slot_count():
+            if me.slot_count() and (not bank.sfx or any(
+                    me.first_slot(n) is not None for n in range(len(bank.sfx)))):
                 me.select_slot(0, 0)
+            elif bank.sfx:
+                me.pick_sound(0)
 
     def release_mic(self):
         """A take in progress lets the microphone go (the Editor closed)."""
@@ -701,7 +706,8 @@ class MusicEditorUI(_Music):
         me = self.musicedit
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
         if me is None:
-            vals = (True, False, False, False, False, False, "", "", 36 * fs, "", 24 * fs, [], "", 12, [])
+            vals = (True, False, False, False, False, False, "", "", 36 * fs, "", 24 * fs, [], "", 12, [],
+                    "", 0)
         else:
             th = self.ws.theme_colors
             now = _ticks_ms()
@@ -722,7 +728,7 @@ class MusicEditorUI(_Music):
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
                     bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * fs,
-                    step, 24 * fs, grid, grid_at, rh, hints)
+                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -767,9 +773,19 @@ class MusicEditorUI(_Music):
         if part == "chips":
             self.view.draw_chips(cv, th, me, x, y, w, h, u, _ticks_ms())
             self._origin("chips", x, y)
+        elif part == "names":
+            self.view.grid.draw_names(cv, th, me, x, y, w, h)
         else:
             self.view.draw_step(cv, th, me, x, y, w, h, u, False)
             self._origin("step", x, y)
+
+    def _names(self, me, grid):
+        """The names' column's (sig, width) beside the grid's rows, none
+        without them."""
+        g = self.view.grid
+        if not grid or g.at is None:
+            return ("", 0)
+        return (g.names_sig(me), g.at[0])
 
     def _origin(self, part, x, y):
         """A part's hits as drawn, moved to its own coordinates (a press
@@ -998,7 +1014,7 @@ class SoundPane(_Music):
         u = self._u
         touch = self._touch()
         if me is None:
-            vals = (True, False, False, False, False, False, "", "", "", "", [], "", 8, "", touch)
+            vals = (True, False, False, False, False, False, "", "", "", "", [], "", 8, "", touch, "", 0)
         else:
             th = self.ws.theme_colors
             s = me.cur_sfx()
@@ -1021,7 +1037,7 @@ class SoundPane(_Music):
                                               tuple(g.spans), g.at, light))
             vals = (False, empty, clip, clip_record.can_record(), self.mu.music_preview is not None,
                     bool(s is not None and s.loop), clip_secs(s) if clip else "", head, step,
-                    spans, grid, grid_at, rh, under, touch)
+                    spans, grid, grid_at, rh, under, touch) + self.mu._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1051,6 +1067,9 @@ class SoundPane(_Music):
         th = self.ws.theme_colors
         u = self._u
         v = self.mu.view
+        if part == "names":
+            v.grid.draw_names(cv, th, me, x, y, w, h)
+            return
         if part == "head":
             v.draw_head(cv, th, me, x, y, w, h, u, self.mu.music_preview is not None, self._touch())
         elif part == "step":
@@ -1077,8 +1096,11 @@ class SoundPane(_Music):
         cv = ws.sys_canvas
         th = ws.theme_colors
         pg = self._page()
-        self._u = max(1, _layout_base.chrome_size(ws.look.effective_font_scale())
-                      // _layout_base.render_scale())
+        # the pane's unit: the chrome's, or at Large text the text's, so its
+        # rows' words keep their room
+        fs = ws.look.effective_font_scale()
+        self._u = max(1, _layout_base.chrome_size(fs) // _layout_base.render_scale(),
+                      fs // _layout_base.render_scale())
         pg.unit = self._u
         self.rec_frame()
         self._sync()

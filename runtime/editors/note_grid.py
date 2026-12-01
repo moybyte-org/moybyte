@@ -56,6 +56,7 @@ class NoteGrid:
     def __init__(self, hear):
         self.hear = hear              # hear(pitch): a placed note sounds
         self.at = None                # (names' width, row height, step width, rows, lowest note)
+        self._lw = {}                 # font scale -> the names' column's width
         self.cols = []                # a column a step: (song row or -1, step, kind, [notes])
         self.spans = []               # the rows shown: (row, first column, columns)
         self.cur = 0                  # the cursor's column
@@ -244,9 +245,9 @@ class NoteGrid:
             self._drag = None
             return False
         lw, rh, cw, rows, low = g
-        c = (x - lw) // cw
+        c = x // cw
         p = low + rows - 1 - row - y // rh
-        if x < lw or not 0 <= c < len(self.cols) or not low <= p < low + rows:
+        if x < 0 or not 0 <= c < len(self.cols) or not low <= p < low + rows:
             return False
         r, k, ck, _notes = self.cols[c]
         if ck == 3:
@@ -287,10 +288,6 @@ class NoteGrid:
             return 0
         return self.at[3] - 1 - (self.pitch(me) - self.at[4])
 
-    def column_x(self, c):
-        """Column `c`'s left edge in a row's rect, as made last."""
-        return self.at[0] + c * self.at[2] if self.at is not None else 0
-
     # -- the rows ---------------------------------------------------------------------
 
     def rows(self, me, w, h, fs, th, rows=12, page=False, least=18):
@@ -298,7 +295,12 @@ class NoteGrid:
         the highest pitch first: each its key and its `sig`, which moves
         where what the row draws does. Steps are at least `least` px wide
         (at the scale), at most 3x that over the song, 26 alone."""
-        lw = 26 * fs
+        lw = self._lw.get(fs)
+        if lw is None:
+            # the names' column: the widest name, its gap and its margin
+            was = _ui_font.print_face("mono")
+            lw = self._lw[fs] = _ui_draw.text_width("G#8", fs) + 7 * fs
+            _ui_font.print_font(was)
         rh = max(4, h // rows)
         gw = max(1, w - lw)
         fit = max(1, gw // (least * fs))
@@ -330,7 +332,7 @@ class NoteGrid:
                 if cols[c][2]:
                     cells.append("k%d.%d" % (c, cols[c][2]))
             out.append(dict(k=str(i), sig="%s|%d|%d|%s" % (
-                head, p, p - pitch if abs(p - pitch) <= 3 else 9, ";".join(cells))))
+                head, p, 1 if p == pitch else 0, ";".join(cells))))
         self._made = (key, out)
         return out
 
@@ -341,8 +343,8 @@ class NoteGrid:
         semitone across the columns (shaded where a sharp, ruled under a
         C), each span ruled, the picked slot's span on the value plate, the
         steps a row cuts off and past a sound's end veiled, the notes (a
-        ghost at a quarter of its ink), the cursor's cell ringed and its
-        note named (`cursor`: the keys' cursor shows)."""
+        ghost at a quarter of its ink), the cursor's cell ringed (`cursor`:
+        the keys' cursor shows). The names are `draw_names`'."""
         g = self.at
         if g is None or not 0 <= i < g[3]:
             return
@@ -351,7 +353,7 @@ class NoteGrid:
         p = low + rows - 1 - i
         pitch = self.pitch(me)
         cols = self.cols
-        gx, gw = x + lw, cw * len(cols)
+        gx, gw = x, cw * len(cols)
         light = th.get("surface_light", False)
         ground = th["surface"] if light else th["panel"]
         border = th["border"]
@@ -397,22 +399,33 @@ class NoteGrid:
         if cursor and p == pitch and 0 <= sel < len(cols):
             cv.rectb(gx + sel * cw, y, cw, h, th["value"])
             cv.rectb(gx + sel * cw + 1, y + 1, cw - 2, h - 2, th["value"])
-        # the names: the cursor's note and each C, a name centred on its
-        # row and drawn by every row it reaches into, so a row shorter than
-        # the face still shows it whole
+
+    def names_sig(self, me, cursor=True):
+        """What `draw_names` draws, as made last."""
+        g = self.at
+        if g is None:
+            return ""
+        return "%d|%d|%d|%d|%d" % (g[0], g[1], g[3], g[4], self.pitch(me) if cursor else -1)
+
+    def draw_names(self, cv, th, me, x, y, w, h, cursor=True):
+        """The names' column left of the rows: the cursor's note and each C
+        not beside it, each centred on its row (a name taller than the row
+        reaches into its neighbours, which is why the names are a column of
+        their own and not the rows')."""
+        g = self.at
+        if g is None:
+            return
+        fs = max(1, getattr(cv, "font_scale", 1))
+        _lw, rh, _cw, rows, low = g
+        pitch = self.pitch(me) if cursor else -99
         lh = 12 * fs
-        reach = (lh - h) // (2 * h) + 1 if lh > h else 0
-        was = None
-        for q in range(p - reach, p + reach + 1):
-            here = cursor and q == pitch
-            if not (here or (q % 12 == 0 and (not cursor or abs(q - pitch) > 1))):
+        was = _ui_font.print_face("mono")
+        for i in range(rows):
+            q = low + rows - 1 - i
+            here = q == pitch
+            if not (here or (q % 12 == 0 and abs(q - pitch) > 1)):
                 continue
-            if not low <= q < low + rows:
-                continue
-            if was is None:
-                was = _ui_font.print_face("mono")
-            qy = y + (p - q) * h + (h - lh) // 2
-            _ui_draw.label(cv, (x, qy, lw - 3 * fs, lh), note_name(q),
+            qy = max(y, min(y + h - lh, y + i * rh + (rh - lh) // 2))
+            _ui_draw.label(cv, (x, qy, w - 3 * fs, lh), note_name(q),
                            th["value"] if here else th["ink_dim"], _ui_draw.ALIGN_RIGHT)
-        if was is not None:
-            _ui_font.print_font(was)
+        _ui_font.print_font(was)

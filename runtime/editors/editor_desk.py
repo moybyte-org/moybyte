@@ -1032,7 +1032,7 @@ class EditorDesk(Layer):
             if c in _TEXT_PANES and self._vouch >= 2:
                 self._moves = pane
             return False
-        if c == "music":
+        if c == "music" and not self._headless(pane):
             # its page, then the desk's verbs run whole (focus rests on the
             # first pane's header), their pixels clipped to the pane
             th = ws.theme_colors

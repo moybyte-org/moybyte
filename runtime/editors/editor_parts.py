@@ -354,19 +354,19 @@ class PartHost(PageHost):
     def _sync_sounds(self):
         _mu, me = _music(self.desk)
         if me is None:
-            return (False, 0, (), "", "")
+            return (False, 0, (), "", False, "")
         cur = self._snd_cur(me)
         rows = tuple((str(k), cur == str(k)) for k in range(len(me.bank.sfx)))
-        return (True, self._row_h(), rows, cur, "", clip_record.can_record())
+        return (True, self._row_h(), rows, cur, clip_record.can_record(), "")
 
     def _sync_ref_sounds(self):
         _mu, me = _music(self.desk)
         if me is None:
-            return (False, 0, (), "", "")
+            return (False, 0, (), "", False, "")
         st = self.desk.part_state
         st["ref sound"] = max(0, min(len(me.bank.sfx) - 1, st.get("ref sound", 0)))
         got = self._sync_sounds()
-        return got[:4] + ("sfx(%d)" % st["ref sound"], False)
+        return got[:4] + (False, "sfx(%d)" % st["ref sound"])
 
     def _sync_song(self):
         mu, me = _music(self.desk)

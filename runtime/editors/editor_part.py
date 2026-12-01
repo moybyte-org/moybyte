@@ -93,9 +93,9 @@ def _palette_sync(vals):
 
 def _sounds_sync(vals):
     """A bank, a row's height, the rows (key, current), the current one's
-    key (where the keys rest), the call a pick inserts and whether Record
-    shows (a microphone)."""
-    s.bank, s.row_h, rows, cur, s.call, s.recs = vals
+    key (where the keys rest), whether Record shows (a microphone) and the
+    call a pick inserts (last, as every part's that has Insert)."""
+    s.bank, s.row_h, rows, cur, s.recs, s.call = vals
     s.snds = [dict(k=k, on=on) for k, on in rows]
     if cur and s.snd != cur:
         s.snd = cur

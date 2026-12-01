@@ -29,6 +29,7 @@ s = ui.state(
     none=False, empty=False, clip=False, mic=False, playing=False, looping=False, clip_len="",
     chips="", chips_h=36, step="", step_h=24,
     grid=ui.model(key="k", k="", sig=""), grid_at=ui.row_of("grid"), grid_rh=12,
+    names="", names_w=0,
     hints=ui.model(key="k", k="", keys="", words=""),
     stops=False,
     asking=ui.enum("none", "ask", "menu", "value", "name", "rec", init="none"),
@@ -44,9 +45,11 @@ def sync(vals):
     """The host's values: (no bank, the slot silent, a clip, a microphone, the preview
     playing, the clip loops, the clip's length, the chips' row and its
     height, the step's row and its height, the grid's rows, the cursor's
-    note's row and the rows' height, the hints)."""
+    note's row and the rows' height, the hints, the names' column's sig
+    and width)."""
     (s.none, s.empty, s.clip, s.mic, s.playing, s.looping, s.clip_len, chips, s.chips_h, step, s.step_h,
-     grid, grid_at, s.grid_rh, hints) = vals
+     grid, grid_at, s.grid_rh, hints, names, s.names_w) = vals
+    s.names = names
     s.chips, s.step = chips, step
     if s.grid != grid:
         s.grid = grid
@@ -162,6 +165,10 @@ def _draw_step(cv, x, y, w, h):
     uitree_app.env().draw_part("step", cv, x, y, w, h)
 
 
+def _draw_names(cv, x, y, w, h):
+    uitree_app.env().draw_part("names", cv, x, y, w, h)
+
+
 def _draw_grid_row(cv, x, y, w, h, row):
     uitree_app.env().draw_grid_row(cv, int(row.k), x, y, w, h)
 
@@ -177,13 +184,15 @@ def _draw_rec(cv, x, y, w, h):
 def music_page():
     with ui.page(""):
         ui.empty("No sounds", icon="music", lines=["This cart has no sound bank"], shown="none")
-        ui.canvas("chip_row", _draw_chips, h="{chips_h}", reads=["chips"], pointer="chips_press",
+        ui.canvas("chip_row", _draw_chips, h="{chips_h}", reads=["chips"], pointer="chips_press", ground="panel",
                   mark=False, shown="!none")
-        ui.canvas("step_row", _draw_step, h="{step_h}", reads=["step"], pointer="step_press",
+        ui.canvas("step_row", _draw_step, h="{step_h}", reads=["step"], pointer="step_press", ground="panel",
                   mark=False, shown="!none && !clip && !empty")
-        ui.empty("", icon="", lines=["A silent slot.", "Y, or a tap on it, gives it a sound."],
+        ui.empty("", icon="music", lines=["A silent slot.", "Enter, or a tap on it, gives it a sound."],
                  shown="!none && empty")
         with ui.row("body", grow=True, shown="!none && !empty"):
+            ui.canvas("names", _draw_names, w="{names_w}", reads=["names"], mark=False, ground="panel",
+                      shown="!clip")
             with ui.table("grid", row="{grid_rh}", focus="stops", shown="!clip"):
                 ui.canvas("note_row", _draw_grid_row, pointer="grid_press", mark=False, ground="panel")
             ui.canvas("wave", _draw_wave, grow=True, shown="clip", ground="surface")
