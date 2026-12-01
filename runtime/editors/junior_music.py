@@ -1,8 +1,8 @@
 # Map (grep -n a name to jump there):
-#   read_song / write_song  Junior's song in a bank: four sounds and one track, read and written
+#   read_song         Junior's song from a bank: four sounds and one track
+#   write_song        Junior's song into a bank, changing only what the page shows
 #   fit               the page's row heights in a work area of a given height
-#   JuniorMusic       Editor Junior's Music page: the chords, Hear, the beats, the drums,
-#                     the instruments and the rule that starts the song
+#   JuniorMusic       Editor Junior's Music page: chords, Hear, beats, drums, instruments, the song's rule
 #   JuniorMusic.edit  one edit of the song: a step of the page's MusicEditor
 #   JuniorMusic.sounds  a sound tile's picker: the ready sounds, Record and the recordings
 #   JuniorMusic.rec_kept  a recording kept: a sound of the bank, the tile's sound
