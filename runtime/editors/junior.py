@@ -51,6 +51,7 @@ import iconsets as _icons
 import block_pictures as _pictures
 import junior_rules as R
 import junior_kinds as K
+import junior_hints as Hn
 from ticks import _ticks_ms, _ticks_diff
 
 # The design's measures, in desk units (README "Editor Junior"): the rail's
@@ -63,6 +64,7 @@ UNIT = 1
 TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
 TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
+SOLID_W, SOLID_H = 72, 64        # a thing's solid switch: its picture, then the switch
 # The narrowest work area a page lays out in (Music's four chords and its
 # Hear tile); the game's column beside it, and the Play column that stands
 # for it where the content rect has no room for the game.
@@ -90,7 +92,7 @@ _PAINT = ("ptool", "mirror", "swatch", "pic")
 _DRAWER = ("drawer", "new", "tray")
 _MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "clip", "rec",
           "rgo", "rhear", "rkeep", "ragain")
-_WORDY = ("tile", "pick", "ptool", "mirror", "pic", "chord", "inst", "drums", "hear",
+_WORDY = ("solid", "tile", "pick", "ptool", "mirror", "pic", "chord", "inst", "drums", "hear",
           "ready", "clip", "rec", "stamp", "drawer", "new", "eye", "moveto")
 # The stamps a drag carries onto a drawer's tab (`Kinds.move`).
 _CARRIED = ("stamp", "pic")
@@ -126,8 +128,15 @@ def minimum():
             (TAB_TOP + 4 * (TAB_MIN + 12) + 2 * HIST_PITCH) * UNIT)
 
 
+# A game button's hint action (native/moy_ui/moy_ui_parts.c): the key the
+# input in use presses it with.
+_GAME_KEY = {"a": "game_a", "b": "game_b"}
+
+
 def trigger_word(key):
-    """Trigger `key`'s word under its tile."""
+    """Trigger `key`'s word under its tile: a string, or for a game button
+    the hint items (its action, then the word) that name the key the input
+    in use presses (`Junior.keys_word`)."""
     if key == "start":
         return "level starts"
     if key == "always":
@@ -137,6 +146,8 @@ def trigger_word(key):
         return "left right held"
     if kind == "held":
         return _DIR_WORD[arg] + " held"
+    if kind == "press" and arg in _GAME_KEY:
+        return (_GAME_KEY[arg], "pressed")
     if kind == "press":
         return _DIR_WORD[arg] + " pressed"
     if kind == "bump":
@@ -174,6 +185,9 @@ class Junior:
         self._paint = None          # the Paint page (junior_paint.JuniorPaint)
         self._music = None          # the Music page (junior_music.JuniorMusic)
         self._kinds = None          # the kinds of tile (junior_kinds.Kinds)
+        self._field = (None, {})    # (cart path, its Junior field)
+        self._opening = False       # a cart just read: its first run's level checked
+        self.hints = Hn.Hints(self)  # Moy's hints and the stars (junior_hints.py)
         self.carry = None           # (stamp, x, y): a stamp dragged toward a drawer's tab
         self._akey = None           # (target, when): A down on a stamp, not yet let go
         # Junior's own order of edits across its pages, for Undo and Redo:
@@ -275,8 +289,10 @@ class Junior:
 
     def start_level(self):
         """The level a run Junior starts begins on (`EditorApp.leave`); the
-        run's own `level` is read afresh from then on."""
+        run's own `level` is read afresh from then on. A cart's first run
+        begins on its first level with no star (`Hints.first_open`)."""
         self._seen = None
+        self.field()
         return self.level
 
     def _follow(self):
@@ -323,6 +339,7 @@ class Junior:
         of Junior's steps, saved and the level restarted (`restart`)."""
         if entry is None:
             return
+        self.hints.edited()
         self._done.append(entry)
         self._undone = []
         if restart:
@@ -346,6 +363,58 @@ class Junior:
 
     def pages(self):
         return R.pages(self.program(), self.tags())
+
+    def shown_pages(self):
+        """The pages the Rules page's tabs show: the hero's, those of the
+        kinds on the level the frame plays, a kind on no level (its things
+        all stamped away, or waiting in the Things drawer), the open one and
+        the level's."""
+        k = self.kinds()
+        here = set(a.get("tag") for a in self.mapview().scene(self.level).rows) \
+            if self.level < self.mapview().count() else set()
+        hero = self.hero()
+        out = []
+        for key, tag in self.pages():
+            if tag is None or tag == hero or key == self.page or tag in here \
+                    or not k.placed(tag):
+                out.append((key, tag))
+        return out
+
+    def field(self):
+        """The cart's Junior field (docs/junior_learning_2026-12.md §8.3):
+        its hero and its challenges, read once a cart."""
+        path = self.ws.editor_app._path()
+        if self._field[0] != path:
+            import moy_carts
+            got = self.ws.with_sd(lambda: moy_carts.junior_of(path)) if path else {}
+            self._field = (path, got if isinstance(got, dict) else {})
+            self.hints.reset()
+            self.level = self.hints.first_open(self.mapview().count())
+            self._opening = True
+        return self._field[1]
+
+    def _open_level(self):
+        """A cart's first frame: a run its opening began elsewhere starts
+        again on the level Junior opens on."""
+        if not self._opening or not self.ws.editor_app.playing():
+            return
+        self._opening = False
+        ns = self.ws.ns
+        if ns is not None and ns.get("level") != self.level:
+            self.changed()
+
+    def hero(self):
+        """The thing the player steers, as the Junior field names it; None
+        for a cart that names none."""
+        h = self.field().get("hero")
+        return h if isinstance(h, str) and h else None
+
+    def solid(self, tag):
+        """Kind `tag`'s solid switch flipped (`Kinds.set_solid`): one of
+        Junior's steps, saved and the level restarted."""
+        got = self.kinds().set_solid(tag)
+        if got is not None:
+            self.did(got + ("rules",))
 
     def _page(self):
         keys = [k for k, _t in self.pages()]
@@ -381,6 +450,7 @@ class Junior:
         got = fn(be.program, *args)
         be.dirty = True
         be.reflow()
+        self.hints.edited(self.page)
         self._done.append(("rules",))
         self._undone = []
         self.changed()
@@ -408,6 +478,7 @@ class Junior:
         runs the cart as edited from the level's start."""
         ws = self.ws
         self.restarted = _ticks_ms() or 1
+        self.hints.rerun()
         app = ws.editor_app
         if app.playing():
             app.reload()
@@ -440,6 +511,8 @@ class Junior:
             self.pick = None
             self.tab = entry[-1]
             self._land_kind(at)
+            if self.tab == "rules" and isinstance(at[0], str):
+                self.page = at[0]           # a solid switch: its page
             self.changed()
             return True
         if src and src[-1][0] != "rules":
@@ -520,6 +593,16 @@ class Junior:
                 self.new_picture(t[1])
             else:
                 v.first = max(0, v.first + t[1])
+            return
+        if kind == "solid":
+            self.pick = None
+            self.solid(t[1])
+            return
+        if kind == "moy":
+            self.hints.tapped_moy()
+            return
+        if kind == "hintx":
+            self.hints.dismiss()
             return
         if kind == "eye":
             m = self.mapview()
@@ -747,6 +830,8 @@ class Junior:
             return "new " + w if t[0] == "new" else w
         if t[0] == "eye":
             return self.mapview().word(t)
+        if t[0] == "solid":
+            return "solid: on" if self.kinds().solid(t[1]) else "solid: off"
         prog = self.program()
         if t[0] == "pick":
             key = t[1]
@@ -846,7 +931,10 @@ class Junior:
         x0, y0 = lay.cx, lay.cy
         W, H = lay.cw, lay.ch
         self.th, self.cv, self.u = th, cv, u
+        self.field()
+        self._open_level()
         self._follow()
+        self.hints.watch(dt)
         self.dark = not _ui.is_light(th)
         m = self._music
         if m is not None:
@@ -918,6 +1006,8 @@ class Junior:
             self._carried(cv, th, u)
         if self.keys:
             self._ring(cv, th, u)
+        elif full:
+            self._hand(cv, th, u)
         if self.held is not None:
             self._held(cv, th, u)
 
@@ -1020,9 +1110,12 @@ class Junior:
         pg = self._page()
         who = []
         tx = x
-        for key, tag in self.pages():
+        shown = self.shown_pages()
+        wide = (230 if self.words else 150) * u
+        narrow = max(48 * u, min(64 * u, (w - wide) // max(1, len(shown) - 1) - 10 * u))
+        for key, tag in shown:
             on = key == pg
-            tw = (230 if self.words and on else 150 if on else 64) * u
+            tw = wide if on else narrow
             r = (tx, y, tw, WHO_H * u)
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
@@ -1030,9 +1123,10 @@ class Junior:
             if tag is None:
                 self.small(cv, "map", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
             else:
-                self._sprite(cv, tag, tx + 12 * u, y + 6 * u, 4 * u)
+                sx = tx + (12 * u if on else (tw - 32 * u) // 2)
+                self._sprite(cv, tag, sx, y + 6 * u, 4 * u)
                 if not self.kinds().placed(tag):      # its kind has no thing on any level
-                    self._dashed(cv, (tx + 8 * u, y + 2 * u, 40 * u, 40 * u), ink, u)
+                    self._dashed(cv, (sx - 4 * u, y + 2 * u, 40 * u, 40 * u), ink, u)
             if on:
                 self.small(cv, "blocks", (tx + 48 * u, y + 10 * u, 24 * u, 24 * u), ink)
                 if self.words:
@@ -1045,8 +1139,10 @@ class Junior:
             self._target(r, ("page", key), who)
             tx += tw + 10 * u
         self._rows.append(who)
-        ss = R.strips(prog, pg)
         sy = y + (WHO_H + 10) * u
+        if pg != R.LEVEL and pg != self.hero() and self.kinds().tile_of(pg) is not None:
+            sy = self._solid_row(cv, th, pg, x, sy, u)
+        ss = R.strips(prog, pg)
         pitch = (STRIP_H + STRIP_GAP) * u
         fits = max(1, (y + h - sy - 48 * u) // pitch)
         sv = self.strips_view
@@ -1074,6 +1170,28 @@ class Junior:
             _ui.label(cv, (x + 100 * u, sy, 200 * u, 40 * u), "a new rule", th["ink_dim"])
         self._target(r, ("rule", -1, -1), [])
         self._rows.append([(r, ("rule", -1, -1))])
+
+    def _solid_row(self, cv, th, tag, x, y, u):
+        """A thing's solid switch at its page's top (§5): its picture with
+        Moy standing on it on Ground's firm edge, lit while on; the y under
+        it."""
+        on = self.kinds().solid(tag)
+        h = SOLID_H * u
+        r = (x, y, (SOLID_W + 64) * u, h)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
+                 th["value"] if on else th["border"], 2 * u)
+        hero = self.hero()
+        if hero:
+            self._sprite(cv, hero, x + 22 * u, y + 4 * u, 3 * u)
+        self._sprite(cv, tag, x + 18 * u, y + 28 * u, 4 * u)
+        if on:
+            cv.rect(x + 18 * u, y + 28 * u, 32 * u, 2 * u, K.EDGE)    # Ground's firm edge
+        self.switch(cv, th, x + SOLID_W * u, y + (SOLID_H - 28) // 2 * u, on, u)
+        self._word(cv, th, r, "solid: on" if on else "solid: off", u)
+        row = []
+        self._target(r, ("solid", tag), row)
+        self._rows.append(row)
+        return y + (SOLID_H + 10) * u
 
     def _strip(self, cv, th, prog, s, i, x, y, w, u, flash):
         """Strip `s` (the page's `i`th): its trigger, an arrow, its actions
@@ -1132,8 +1250,22 @@ class Junior:
 
     def _word(self, cv, th, r, word, u):
         if self.words:
-            _ui.label(cv, (r[0] - 12 * u, r[1] + r[3] + u, r[2] + 24 * u, 15 * u), word,
-                      th["ink"], 1)
+            wr = (r[0] - 12 * u, r[1] + r[3] + u, r[2] + 24 * u, 15 * u)
+            if type(word) is tuple:
+                self.keys_word(cv, th, wr, word)
+            else:
+                _ui.label(cv, wr, word, th["ink"], 1)
+
+    def keys_word(self, cv, th, r, items):
+        """Hint items naming a game button (`trigger_word`) in `r`: its key
+        on the input in use, as the menu hints draw it, or under touch the
+        letter the touch pad's button wears."""
+        if _ui.hint_kind() == "touch":
+            import touch_pad
+            btn = "a" if items[0] == "game_a" else "b"
+            _ui.label(cv, r, touch_pad.letter(btn) + " " + " ".join(items[1:]), th["ink"], 1)
+        else:
+            _ui.hints(cv, th, r, items, True, answer=False)
 
     def _when(self, cv, th, key, r, u, words=True):
         """A trigger's tile: the keys as arrows (a bar under them while
@@ -1176,6 +1308,8 @@ class Junior:
         n = R.number_of(b) if b is not None else None
         if a in _ACT_PIC:
             self.pic(cv, _ACT_PIC[a], (x, y, w, h - (10 * u if n is not None else 0)), e)
+        elif a.startswith("move:"):        # a thick arrow pointing its way
+            self.pic(cv, _ARROW[a[5:]], (x, y, w, h - 10 * u), e)
         else:
             s = 2 * u
             _pictures.draw(cv, a, x + (w - 16 * s) // 2, y + 6 * u, e, s)
@@ -1289,9 +1423,16 @@ class Junior:
         if my < top + 8 * u:
             return
         _icons.moy(cv, (mx, my, 64 * u, 64 * u), self.ws.icon_spec())
-        bx, by = mx - 124 * u, my - 30 * u
-        if not full or by < top + 8 * u:
+        self._target((mx, my, 64 * u, 64 * u), ("moy",))
+        if not full or my - 30 * u < top + 8 * u:
             return
+        cur = self.hints.current()
+        if cur is not None:
+            self._hint(cv, th, cur, mx, my, u)
+            return
+        if self.hints.mark:
+            self._ask(cv, (mx + 44 * u, my - 18 * u, 24 * u, 24 * u), th["value"], 2 * u)
+        bx, by = mx - 124 * u, my - 30 * u
         bw, bh = 112 * u, 64 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
         r = (bx + 6 * u, by + 8 * u, 48 * u, 48 * u)
@@ -1310,15 +1451,120 @@ class Junior:
             self.small(cv, "plus", t, e)
         self.pic(cv, "hand", (bx + 58 * u, by + 12 * u, 48 * u, 48 * u), th["value"])
 
+    def _hint(self, cv, th, cur, mx, my, u):
+        """Moy's hint in its bubble beside Moy, never over the game (§4.4):
+        pictures only (with Aa, a line of words under them), its x."""
+        kind, n, stage = cur
+        bw, bh = 232 * u, (64 + (18 if self.words else 0)) * u
+        bx, by = mx - bw - 12 * u, my - 30 * u - (18 * u if self.words else 0)
+        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["value"], 2 * u)
+        cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
+               by + 40 * u, th["value"])
+        T = 44 * u
+        r = [bx + 8 * u, by + 10 * u, T, T]
+        word = None
+        hero = self.hero()
+        if kind == Hn.LEVEL:
+            c = self.hints.challenge(n)
+            page = c.get("page")
+            rule = c.get("rule") or c.get("add")
+            act = c.get("number") or (rule[1] if rule else None)
+            when = rule[0] if rule else None
+            if stage < 2:
+                self._sprite(cv, page, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
+                r[0] += T + 8 * u
+                if act in R.ACTIONS:
+                    self._act(cv, th, act, None, tuple(r), u, words=False)
+                    self._dashed(cv, (r[0] - 3 * u, r[1] - 3 * u, T + 6 * u, T + 6 * u),
+                                 th["value"], u)
+                r[0] += T + 12 * u
+                self._ask(cv, tuple(r), th["value"], 4 * u)
+            else:
+                if when:
+                    self._when(cv, th, when, tuple(r), u, words=False)
+                    r[0] += T + 4 * u
+                    self.small(cv, "arrow_right", (r[0], r[1], 24 * u, T), th["ink_dim"])
+                    r[0] += 28 * u
+                if act in R.ACTIONS:
+                    self._act(cv, th, act, None, tuple(r), u, words=False)
+            if self.words:
+                tw = trigger_word(when) if when else None
+                aw = R.ACTIONS[act][2] if act in R.ACTIONS else ""
+                pw = page[:1].upper() + page[1:] + "'s page: "
+                word = (tw[0], pw + tw[1] + ", " + aw) if type(tw) is tuple else \
+                    pw + ((tw + ", ") if tw else "") + aw
+        elif kind == Hn.STILL:
+            self._when(cv, th, "held:lr", tuple(r), u, words=False)
+            r[0] += T + 4 * u
+            self.small(cv, "arrow_right", (r[0], r[1], 24 * u, T), th["ink_dim"])
+            r[0] += 28 * u
+            self._act(cv, th, "walk", None, tuple(r), u, words=False)
+            word = "Moy cannot move: left right held, walk"
+        elif kind == Hn.IDLE:
+            self.pic(cv, "hand", tuple(r), th["value"])
+            r[0] += T + 8 * u
+            self.small(cv, "game", tuple(r), th["ink"])
+            r[0] += T + 8 * u
+            self.small(cv, "arrow_left", (r[0], r[1], 22 * u, T), th["ink"])
+            self.small(cv, "arrow_right", (r[0] + 22 * u, r[1], 22 * u, T), th["ink"])
+            word = "Tap the game to play it"
+        elif kind == Hn.RUNAWAY_K:
+            self.pic(cv, "undo", tuple(r), th["ink"])
+            r[0] += T + 8 * u
+            self.pic(cv, "hand", tuple(r), th["value"])
+            word = "The level keeps starting again: Undo"
+        elif kind == Hn.NOHERO:
+            if hero:
+                self._sprite(cv, hero, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
+            r[0] += T + 12 * u
+            self._ask(cv, tuple(r), th["value"], 4 * u)
+            word = "No one to play: put Moy on the level"
+        elif kind == Hn.FALLING:
+            self.pic(cv, "show", tuple(r), th["ink"])
+            r[0] += T + 8 * u
+            self.kinds().look(cv, th, K.TAB_PIC[K.GROUND], tuple(r), th["surface_alt"])
+            word = "Moy falls through: show me, the Ground drawer"
+        if self.words and word:
+            wr = (bx + 8 * u, by + 58 * u, bw - 40 * u, 18 * u)
+            if type(word) is tuple:
+                self.keys_word(cv, th, wr, word)
+            else:
+                _ui.label(cv, wr, word, th["ink"], 1)
+        x = (bx + bw - 30 * u, by + 4 * u, 26 * u, 26 * u)
+        self.small(cv, "close", x, th["ink_dim"])
+        self._target(x, ("hintx",))
+
+    def _ask(self, cv, r, ink, s):
+        """Moy's "?", a pixel glyph `s` px a pixel, centred in `r`."""
+        cv.print("?", r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2, ink, s)
+
+    def _hand(self, cv, th, u):
+        """Hint 2's hand on the next step of its path (§4.4); a picker's
+        tile it points at wears a ring. It takes no input."""
+        got = self.hints.pointed()
+        if got is None:
+            return
+        (x, y, w, h), ring = got
+        if ring:
+            g = 4 * u
+            cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, 14 * u, None, th["value"], 3 * u)
+        d = 48 * u
+        self.pic(cv, "hand", (x + w // 2 - 8 * u, y + h // 2, d, d), th["value"])
+
     def _held(self, cv, th, u):
         """A held tile's word in a bubble under it."""
         (x, y, w, h), word = self.held
-        tw = _ui.text_width(word, max(1, int(getattr(cv, "font_scale", 1)))) + 24 * u
+        keys = type(word) is tuple
+        tw = 150 * u if keys else _ui.text_width(word, max(1, int(getattr(cv, "font_scale",
+                                                                          1)))) + 24 * u
         bx, by = x + w // 2 - tw // 2, y + h + 10 * u
         cv.rrect(bx, by, tw, 30 * u, 10 * u, th["surface"], th["value"], 2 * u)
         cv.tri(x + w // 2 - 7 * u, by + u, x + w // 2 + 7 * u, by + u, x + w // 2, by - 7 * u,
                th["value"])
-        _ui.label(cv, (bx, by, tw, 30 * u), word, th["ink"], 1)
+        if keys:
+            self.keys_word(cv, th, (bx + 6 * u, by, tw - 12 * u, 30 * u), word)
+        else:
+            _ui.label(cv, (bx, by, tw, 30 * u), word, th["ink"], 1)
 
     # -- the pickers -------------------------------------------------------------------
 
@@ -1387,7 +1633,7 @@ class Junior:
             self.musicview().sounds(cv, th, px, py, u, p["cur"])
             return
         trig = p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
-        keys = R.triggers(prog, pg, self.tags()) if trig else R.actions(prog, pg)
+        keys = R.triggers(prog, pg, self.tags()) if trig else R.actions(prog, pg, self.hero())
         if trig and p["kind"] == "tile":
             cur = self.strips()[p["strip"]].when
             if cur == "start" and "start" not in keys:

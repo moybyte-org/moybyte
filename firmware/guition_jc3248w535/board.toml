@@ -251,6 +251,13 @@ why  = """
 Editor Junior's Music page and Sounds picker, imported only by `junior.py`
 (see above)."""
 
+[[modules.shared.deny]]
+file = "junior_hints.py"
+kind = "tier"
+why  = """
+Moy's hints and the stars of Editor Junior, imported only by `junior.py`
+(see above)."""
+
 [[modules.shared.lazy]]
 module = "junior_rules"
 why = """

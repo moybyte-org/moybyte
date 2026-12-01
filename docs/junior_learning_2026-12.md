@@ -244,8 +244,12 @@ counts (§1).
 
 Legend for the maps below, the bottom rows of each 20-cell level: `.` air,
 `=` grass and `#` earth or brick (Ground), `M` Moy's start, `o` coin, `^`
-spikes, `D` door, `F` flag, `c` the cloud (a solid thing), `k` the keys drawn
-on the ground and `W` the wrench sign (Backdrop), `>` the open right edge.
+spikes, `D` door, `F` flag, `c` the cloud (a solid thing, two cells wide so
+Moy stands on it whole), `k` the keys and `a` the A button drawn on the
+ground and `W` the wrench sign (Backdrop), `>` the open right edge. Each
+level is one screen of the cart's map, six to a row of screens (a map is at
+most 128 cells wide, SPEC.md 3.3), and the starter's code keeps the screen's
+corner in `lx` and `ly`.
 
 ### 3.3 Level 1: just go right
 
@@ -272,7 +276,7 @@ on the ground and `W` the wrench sign (Backdrop), `>` the open right edge.
 
 ```
 11  ....................
-12  .M..kW..............>
+12  .M..aW..............>
 13  ======...===========
 14  ######...###########
 ```
@@ -281,18 +285,19 @@ on the ground and `W` the wrench sign (Backdrop), `>` the open right edge.
   wide: Moy walks into it, falls out of the level, and the level starts
   again.
 - **The idea:** an event: when a key is pressed, something happens.
-- **In the game alone,** the ↑ key drawn on the ground at the gap's edge
-  names the key, and the wrench sign beside it says the rest is to be made
+- **In the game alone,** the A button drawn on the ground at the gap's edge
+  names the button (jump is on A, never on up: owner, 2026-12-01), and the
+  wrench sign beside it says the rest is to be made
   (§3.12).
-- **Taught fix:** Moy's page, "+ rule", "↑ pressed", the strip's +, "jump".
+- **Taught fix:** Moy's page, "+ rule", "A pressed", the strip's +, "jump".
   The jump tile comes at 3, which clears the gap.
 - **Other fixes that count:** a jump on another key, or "always → jump" (Moy
   hops across); the gap filled with Ground, or bridged with a solid thing, on
   the Map.
-- **Hint 1:** Moy at the gap's edge, the ↑ key, and a "?".
+- **Hint 1:** Moy, the jump tile ringed with dashes, and a "?".
 - **Hint 2:** the hand on the Rules tab (if it is not open), on Moy's page,
-  on "+ rule"; once the picker is open, on "↑ pressed", then on the strip's
-  +, then on "jump". The bubble shows the whole strip in small: ↑ pressed →
+  on "+ rule"; once the picker is open, on "A pressed", then on the strip's
+  +, then on "jump". The bubble shows the whole strip in small: A pressed →
   jump.
 - **Its target** is a jump on Moy's page, which Levels 3 and 4 need (§4.3).
 
@@ -400,11 +405,13 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 ### 3.9 Level 7: a repeat
 
 ```
- 9  ....############....
-10  ....................
-11  ....................
-12  .M................F#
-13  =====c..........====
+ 7  ....############...#
+ 8  ...................#
+ 9  ...................#
+10  ...................#
+11  .M................F#
+12  =====cc.........====
+13  #####...........####
 14  #####...........####
 ```
 
@@ -457,10 +464,10 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   keys on the ground, a walk, and the open edge to Level 2. On a touch
   screen the touch controls play it (§3.13).
 - **Level 2 is where the built-in stops.** It has no jump, and its gap wants
-  one. At the gap's edge the ↑ key is drawn on the ground beside the
+  one. At the gap's edge the A button is drawn on the ground beside the
   **wrench sign**, Moy with a wrench on a signpost: the cart's own art, the
   picture of the first open's card (§4.5). It says "to be made" without a
-  word, and stays as a picture once the jump is made. The child presses ↑
+  word, and stays as a picture once the jump is made. The child presses A
   and nothing happens; Moy walks into the gap and the level starts again.
   The game ends when the child quits from the pause card, whose key the key
   chip names (#28) or the touch controls' back control opens (§3.13), and
@@ -490,7 +497,11 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   brings them back.
 - **They press the cart's buttons,** as the keys do, so the cart sees no
   difference (rule L1). On touch, a hint's key pictures are the controls'
-  own: the d-pad's ↑ rather than a key cap.
+  own: the controls' A rather than a key cap. Wherever a hint or a tile's
+  word names a button, it names it as the input in use draws it (the
+  keyboard's key, the T-Deck's, the pad's, the touch controls' letter),
+  through the shell's hint path (`MOY_UI_ACT_GAME_A` in
+  `native/moy_ui/moy_ui.h`), never a written "A" or "up".
 - **The back control is #28's way out on touch.** It answers #28's Q1 (a
   way out of a game on a touch screen) for every game, in Play and in
   Junior.
@@ -524,7 +535,7 @@ child is stuck.
 
 **The hints that are not a level's:**
 - **Idle:** 30 seconds on the starter with no play and no edit. The bubble
-  shows a hand tapping the game, then ← → ↑.
+  shows a hand tapping the game, then ← →.
 - **Can't move:** ← or → held for 3 seconds of play without the hero moving.
   The bubble shows the walk strip, and hint 2 points at its place on Moy's
   page.
@@ -541,7 +552,8 @@ child is stuck.
 
 - **The current level's,** unless a target it rests on is missing.
 - **A target** is a tile on a page that a hint points at (Level 2's is a
-  jump on Moy's page, Level 3's the number of that jump). A level also names
+  jump on Moy's page, Level 3's the number of that jump): the action the
+  level's challenge names, anywhere on its page. A level also names
   the earlier levels whose fixes it needs to be played at all: Levels 3 and
   4 need Level 2's jump, and Level 7 needs Level 6's flag. The walk, which
   every level needs, is the "can't move" hint's (§4.2) on every level.
@@ -594,7 +606,7 @@ child is stuck.
 - **H2** points at Make the first time a game ends, which for most children
   is quitting at the gap.
 - **H3** is Level 2's hint 2 in #28's form: the hand on "+ rule" on Moy's
-  page, then on "↑ pressed", the strip's + and "jump", with Moy's arc over
+  page, then on "A pressed", the strip's + and "jump", with Moy's arc over
   the gap beside the strip. It is a rule added in three picks, not #28's one
   number ("jump 3 → 6"), because the built-in has no jump to change (Q10);
   the hand follows each pick (§4.4). H3 completes when Moy's page has a jump
@@ -605,7 +617,7 @@ child is stuck.
 - **H4** (Play) takes Moy over the gap. Then the first-run record is done,
   and Junior's level hints carry the ladder from Level 3.
 - **On a handheld** #28's first make is the full Editor, where H3 adds the
-  jump's block (`if btnp("up"): jump(3)`) in the Blocks tab, and the browser
+  jump's block (`if btnp("a"): jump(3)`) in the Blocks tab, and the browser
   console's Junior carries the rest of the ladder (Q11, Q12).
 
 ---
@@ -618,7 +630,7 @@ them.
 
 | tile | kind | picture | where | phase |
 |---|---|---|---|---|
-| **always** (trigger) | when | a circular arrow round a dot | every page, once a page | 1 |
+| **always** (trigger) | when | a circular arrow round a dot | every page, as many rows as the child makes | 1 |
 | **bumps** (trigger) | when | the other thing's picture with a yellow star burst at its corner ("Moy bumps me" is Moy's picture) | things' pages; the hero's | 1 |
 | **fall n** | move | the hero with a down arrow, and the number's dots; 0 is an empty ring | the hero's page | 1 |
 | **move direction n** | move | a thick arrow pointing its way, and the dots | things' pages | 3 |
@@ -634,9 +646,12 @@ them.
   under him, lit when on. A tap flips it as one undo step, and the game
   restarts. It is the picture's flag 0 (§2.1), so the same picture's switch
   is the same on every page that shows it.
-- **always** is a strip with no condition, and a page has at most one, the
-  way it has one "level starts". The picker offers it while the page has
-  none. Its actions run every frame after the page's other rules.
+- **always** is a strip with no condition. A page has as many always rows
+  as the child makes, and as many "level starts" rows, each with as many
+  actions as it lays out (owner, 2026-12-01: "why can't i have multiple
+  stuff on always?"), like two forever scripts in Scratch; every trigger is
+  offered in the picker whatever rows the page already has. The always rows'
+  actions run every frame after the page's other rules, in the page's order.
 - **move** steps the thing along its direction each frame and turns it
   round at Ground, at a solid thing and at the level's edges. Its picker is
   the four arrows and then the number. A thing's direction is kept per
@@ -727,7 +742,7 @@ rules are the cart's blocks (the Blocks tab) and its Python (the Code tab).
 - **The arrival is legible.** The full Editor opens on its Blocks tab with
   the rule the child last touched selected and scrolled into view: the
   strip's `if` block, and within it the block of the tile last picked
-  (`jump(3)` inside `if btnp("up"):`). A rule is found by what was picked,
+  (`jump(3)` inside `if btnp("a"):`). A rule is found by what was picked,
   not by reading.
 - **What a child added is real code.** "always → fall 5" is a block and the
   line `fall(5)` in Moy's loop, and a bump is one `if`: the Code tab shows
@@ -744,11 +759,19 @@ The rules are the Blocks tab's program (`blocks.json`), as today. The new
 tiles are new Moybyte-side blocks in the catalog (`runtime/editors/blocks_catalog.py`),
 each compiled by `runtime/editors/blocks.py` to verbs the cart API has, through
 helpers emitted only where used:
-- **bump:** the edge of `touching`, the last frame's answer kept on the
-  thing; on a solid thing, the edge of the body's contact with it (the
-  thing the hero stood on or was stopped by that frame);
-- **move:** `move_actor`, with `fget` and `mget` for Ground, `touching` for
-  the solid things in its way, and the thing's direction kept on the thing;
+- **bump:** the edge of the overlap, the last frame's answer kept on the
+  thing; with a solid thing it counts edge contact, the body's stand on it
+  or stop against it;
+- **solid at / top of solid:** a point is solid where its map cell's
+  picture has flag 0 or a thing whose picture has it covers it (`fget`,
+  `mget` and the scene's rows): what the body's walls, floor and ceiling
+  read;
+- **ride step and stand:** the hero moved by the step of the solid thing it
+  stands on, and pushed out of one that moved into it, then the thing it
+  stands on noted for the next frame;
+- **move direction n:** n half-pixels a frame along the thing's way, kept
+  on the thing; it turns round at Ground, at a solid thing of another kind
+  and at its level's screen edges, and a solid mover pushes the hero (§2.1);
 - **wait and again:** a timeline whose place is kept on the thing (or in a
   variable on the level's page).
 
@@ -781,15 +804,21 @@ after a visit to the full Editor.
 | the sky | the colour of the drawing code's `cls` |
 | the doors | the starter's hidden code |
 | the challenges | the manifest's Junior field (§8.3) |
-| stars, dismissed hints | Junior's own prefs, keyed by the cart, never the cart |
+| stars | the console's settings (`junior_stars`), keyed by the cart's path, never the cart |
+| dismissed hints | Junior's session, never kept |
 
 ### 8.3 The manifest's Junior field
 
-A Moybyte-side field beside `"editor": "junior"`, in Moy's Jump's manifest
-and so in every copy of it. It names the hero and, for each level, its hint
-(the page, the strip or the number it suggests), its target, the earlier
-levels it needs (§4.3), and `"star": false` for a level that ships whole
-(Level 1), whose hint is the "can't move" hint and which earns no star.
+A Moybyte-side field beside `"editor": "junior"` (`junior` in
+`docs/app_api_v1.md`'s table), in Moy's Jump's manifest and so in every copy
+of it. It names the hero (the thing Junior's pages, Map and Paint treat as
+the body) and, for each level, its hint: the page, then the rule it
+suggests (`rule`: a trigger and an action, the Rules tab's own keys), an
+action to add to a strip of that trigger (`add`), or the action whose
+number to raise (`number`); `solid` when the page's solid switch must be
+on; the earlier levels it needs (§4.3); and `"star": false` for a level that
+ships whole (Level 1), whose hint is the "can't move" hint and which earns
+no star. The action is the target.
 
 ```json
 "moybyte": {
@@ -797,10 +826,13 @@ levels it needs (§4.3), and `"star": false` for a level that ships whole
   "junior": {
     "hero": "moy",
     "challenges": [
-      {"page": "moy", "rule": ["hold:left_right", "walk"], "target": "act:walk", "star": false},
-      {"page": "moy", "rule": ["press:up", "jump"], "target": "act:jump"},
-      {"page": "moy", "number": "jump", "target": "number:jump", "needs": [1]},
-      {"page": "coin", "add": "sfx", "target": "strip:touch:moy", "needs": [1]}
+      {"page": "moy", "rule": ["held:lr", "walk"], "star": false},
+      {"page": "moy", "rule": ["press:a", "jump"]},
+      {"page": "moy", "number": "jump", "needs": [1]},
+      {"page": "coin", "add": ["bump:moy", "sfx"], "needs": [1]},
+      {"page": "spikes", "rule": ["bump:moy", "again"], "needs": [1]},
+      {"page": "flag", "rule": ["bump:moy", "next"]},
+      {"page": "cloud", "rule": ["always", "move:right"], "solid": true, "needs": [5]}
     ]
   }
 }
@@ -821,8 +853,8 @@ sends nothing, so the kid's copy needs no achievements of its own.
 
 ### 8.5 No new verbs, no moy-spec change
 
-Everything above compiles to `touching`, `move_actor`, `fget`, `mget`,
-`sfx`, `image`, `spr`, `cls`, `map` and the scene verbs. The blocks, the
+Everything above compiles to `fget`, `mget`, `sfx`, `image`, `spr`, `cls`,
+`map` and the scene verbs. The blocks, the
 manifest field and the editor's prefs are Moybyte's. moy-spec is untouched.
 
 ---
@@ -889,7 +921,7 @@ changed the draft, and the change is folded into §1–§9.
 | failure | answer |
 |---|---|
 | She sees a broken game and thinks the console is broken. | *Revised:* her first play's Level 1 is whole, a walk to the right (§3.3). The first thing that does not work is Level 2's gap, beside the wrench sign, the picture of the first open's card (Moy, a wrench, six empty stars, §4.5); each level's new thing is the only new picture in it; the doors wear the missing idea. |
-| She plays Moy's Jump from Games, presses ↑ at the gap and nothing happens, and nothing in Play says why. | *Revised:* the ↑ drawn at the gap's edge and the wrench sign say a jump is to be made; quitting brings #28's H2 to Make, where her copy opens on that gap with H3's hand on adding the jump (§3.12, §4.6). Junior's hints do not reach Play (rule L1). |
+| She plays Moy's Jump from Games, presses A at the gap and nothing happens, and nothing in Play says why. | *Revised:* the A drawn at the gap's edge and the wrench sign say a jump is to be made; quitting brings #28's H2 to Make, where her copy opens on that gap with H3's hand on adding the jump (§3.12, §4.6). Junior's hints do not reach Play (rule L1). |
 | She never plays in the frame: "tap the game to play it" is words. | *Revised:* the idle hint (§4.2), a hand tapping the game, then the arrows. |
 | On a P4 used by touch alone there are no keys: she cannot play, get stuck, or get out of the game. | *Revised:* touch controls beside the game wherever touch is the input: the arrows on one side, the action on the other, and a back control (§3.13, owner Q9). The back control answers #28's Q1. |
 | H3 asks for a whole rule, three picks, and the picker shows nine key tiles and the bumps; she cannot pick one by a word. | Hint 2's bubble shows the strip in pictures, the hand goes pick by pick, and the tile it points at wears a ring in the picker (*revised*: the ring). Nothing else changes, and any tile works. |
@@ -915,7 +947,7 @@ changed the draft, and the change is folded into §1–§9.
 
 | failure | answer |
 |---|---|
-| The game looks buggy. | Its card in Games and in Make says it is unfinished on purpose (§3.1), and the gap wears the wrench sign; with **Aa** on, each hint has a line of words ("Moy cannot jump. On Moy's page: ↑ pressed, jump."). |
+| The game looks buggy. | Its card in Games and in Make says it is unfinished on purpose (§3.1), and the gap wears the wrench sign; with **Aa** on, each hint has a line of words ("Moy's page: A pressed, jump", the A drawn as the input in use names it). |
 | They cannot see how far the child got. | The Map's stars and each level's picture (§3.11). |
 | They worry the child broke the console's game. | It is the child's copy; the built-in in Games stays as it shipped, and Make offers a fresh copy. |
 | On a handheld, the console's first game stops at Level 2 and there is no Junior. | A handheld is made in the browser (owner, Q11): the browser console's Junior finishes the copy, with its hints. #28's first make there adds the jump in the full Editor's Blocks tab (§4.6, Q12). |

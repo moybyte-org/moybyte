@@ -434,6 +434,14 @@ class SceneWorld:
             return list(live)
         return [a for a in live if a.tag == tag]
 
+    def first(self, tag):
+        """The first live actor of `tag`, or None: what an observer of the
+        run reads each frame (Editor Junior's hints), with no list made."""
+        for a in self._ensure():
+            if a.tag == tag:
+                return a
+        return None
+
     def remove(self, actor):
         """Remove `actor` from the live world (by identity). A no-op for an actor
         already gone or for None (a `remove actor` block outside a for-each), so a

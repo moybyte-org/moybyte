@@ -1,13 +1,13 @@
 {
   "format": "moy-1",
-  "version": 3,
+  "version": 5,
   "title": "Moy's Jump",
   "id": "moybyte.moys_jump",
   "fps": 60,
   "runtime": "python",
   "main": "main.py",
   "canvas": "160x120",
-  "description": "Help Moy run, jump and grab the coins on the way to the flag. Made with blocks, so you can open it and change the rules.",
+  "description": "An unfinished game. Level 1 plays; each level after it is missing one rule: help Moy finish it.",
   "genre": "platformer",
   "moybyte": {
     "type": "game",
@@ -25,7 +25,76 @@
       "scenes": [
         "level1",
         "level2",
-        "level3"
+        "level3",
+        "level4",
+        "level5",
+        "level6",
+        "level7"
+      ]
+    },
+    "junior": {
+      "hero": "moy",
+      "challenges": [
+        {
+          "page": "moy",
+          "rule": [
+            "held:lr",
+            "walk"
+          ],
+          "star": false
+        },
+        {
+          "page": "moy",
+          "rule": [
+            "press:a",
+            "jump"
+          ]
+        },
+        {
+          "page": "moy",
+          "number": "jump",
+          "needs": [
+            1
+          ]
+        },
+        {
+          "page": "coin",
+          "add": [
+            "bump:moy",
+            "sfx"
+          ],
+          "needs": [
+            1
+          ]
+        },
+        {
+          "page": "spikes",
+          "rule": [
+            "bump:moy",
+            "again"
+          ],
+          "needs": [
+            1
+          ]
+        },
+        {
+          "page": "flag",
+          "rule": [
+            "bump:moy",
+            "next"
+          ]
+        },
+        {
+          "page": "cloud",
+          "rule": [
+            "always",
+            "move:right"
+          ],
+          "solid": true,
+          "needs": [
+            5
+          ]
+        }
       ]
     }
   }

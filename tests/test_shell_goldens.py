@@ -2076,10 +2076,12 @@ def _junior_plan(ws):
         held()
 
     def sounds():
+        import junior_rules as R
         jr = j()
         jr.tab = "rules"
         jr.page = "coin"
-        jr.tap(("tile", 0, 1))
+        jr.edit(lambda p: R.strips(p, "coin")[0].acts.insert(1, R.make_action(p, "sfx")))
+        jr.tap(("tile", 0, 1))      # Level 4's fix: a sound on the coin's bump
         assert jr.pick["kind"] == "snd"
         held()
 

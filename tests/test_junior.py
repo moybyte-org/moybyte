@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from runtime import host_app                    # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
 from runtime import junior_kinds as K           # noqa: E402
+from runtime import junior_hints as Hn          # noqa: E402
 from runtime import editor_panes as P           # noqa: E402
 
 CART = ROOT / "system_carts" / "moybyte.moys_jump.moy"
@@ -37,17 +38,19 @@ def _scene():
 def test_the_starter_projects_to_the_rules_the_readme_draws():
     prog = _prog()
     pages = [k for k, _t in R.pages(prog, R.tags_of(prog, _scene()))]
-    assert pages[:3] == ["moy", "coin", "flag"] and pages[-1] == R.LEVEL
+    assert pages[:4] == ["moy", "coin", "flag", "critter"] and pages[-1] == R.LEVEL
     moy = R.strips(prog, "moy")
     assert [(s.when, [R.action_of(prog, a) for a in s.acts]) for s in moy] == [
-        ("held:lr", ["walk"]), ("press:up", ["jump"]), ("always", ["fall"])]
-    assert [R.number_of(s.acts[0]) for s in moy] == [2, 3, 5]
-    assert moy[2].kind == R.ALWAYS
-    # the bump rules are on the bumped thing's page (§2.2)
-    for tag, acts in (("coin", ["score", "sfx", "gone"]), ("flag", ["next"]),
-                      ("spikes", ["sfx", "again"])):
+        ("held:lr", ["walk"]), ("always", ["fall"])]
+    assert [R.number_of(s.acts[0]) for s in moy] == [2, 5]
+    assert moy[1].kind == R.ALWAYS
+    # the bump rules are on the bumped thing's page (§2.2); what each level
+    # lacks is missing from its thing's page (§3)
+    for tag, rules in (("coin", [("bump:moy", ["score", "gone"])]), ("flag", []),
+                       ("spikes", []), ("cloud", []),
+                       ("critter", [("bump:moy", ["again"]), ("always", ["move:right"])])):
         assert [(s.when, [R.action_of(prog, a) for a in s.acts])
-                for s in R.strips(prog, tag)] == [("bump:moy", acts)]
+                for s in R.strips(prog, tag)] == rules, tag
     level = R.strips(prog, R.LEVEL)
     assert [(s.kind, s.when, [R.action_of(prog, a) for a in s.acts]) for s in level] == [
         (R.START, "start", ["music"])]
@@ -64,24 +67,55 @@ def test_the_bare_body_call_is_kept_and_not_shown():
     R.add_rule(prog, "moy", "press:a")
     assert R.is_body(upd["c"][-1]) and upd["c"][-2]["t"] == "always"
     assert upd["c"][-3]["p"]["cond"]["t"] == "btnp"
+    # the level's hidden doors are its body too
+    assert R.strips(prog, R.LEVEL)[0].when == "start" and len(R.strips(prog, R.LEVEL)) == 1
 
 
-def test_always_is_one_strip_a_page_before_the_body():
+def test_always_and_level_starts_stand_on_as_many_rows_as_a_child_makes():
+    """A trigger is not one a page (owner, 2026-12-01: "why can't i have
+    multiple stuff on always?"): a second always strip, a second "level
+    starts", each with as many actions as it lays out, compiled to real
+    code that runs them all."""
+    from runtime import blocks
     prog = _prog()
     tags = R.tags_of(prog, _scene())
-    assert "always" not in R.triggers(prog, "moy", tags)       # Moy has one
-    assert "always" in R.triggers(prog, "coin", tags)
-    i = R.add_rule(prog, "coin", "always", [R.make_action(prog, "hide")])
-    s = R.strips(prog, "coin")[i]
-    assert s.kind == R.ALWAYS and [R.action_of(prog, a) for a in s.acts] == ["hide"]
-    assert "always" not in R.triggers(prog, "coin", tags)
+    for key in ("moy", "coin", R.LEVEL):
+        assert {"always", "start"} <= set(R.triggers(prog, key, tags)), key
+    hide = R.make_action(prog, "hide")
+    i = R.add_rule(prog, "coin", "always", [hide])
+    j = R.add_rule(prog, "coin", "always", [R.make_action(prog, "move:left")])
+    R.add_action(prog, "coin", j, "show")
+    R.add_action(prog, "coin", j, "score")
+    ss = R.strips(prog, "coin")
+    assert [(s.kind, s.when) for s in ss] == [
+        (R.RULE, "bump:moy"), (R.ALWAYS, "always"), (R.ALWAYS, "always")]
+    assert (i, j) == (1, 2)
+    assert [R.action_of(prog, a) for a in ss[2].acts] == ["move:left", "show", "score"]
+    # two "level starts" on the level's page, each its own on_start
+    k = R.add_rule(prog, R.LEVEL, "start")
+    R.add_action(prog, R.LEVEL, k, "score")
+    R.add_action(prog, R.LEVEL, k, "score")
+    starts = [s for s in R.strips(prog, R.LEVEL) if s.kind == R.START]
+    assert len(starts) == 2 and [R.action_of(prog, a) for a in starts[1].acts] == [
+        "score", "score"]
+    # and Moy may have two always strips too, both before its body
+    R.add_rule(prog, "moy", "always", [R.make_action(prog, "walk")])
+    upd = [s for s in prog["objects"][0]["scripts"] if s["t"] == "on_update"][0]["c"]
+    assert [b["t"] for b in upd[-3:]] == ["always", "always", "call"]
+    src = blocks.compile_blocks(prog)
+    coin = src[src.index('for _self in actors("coin"):'):]
+    coin = coin[:coin.index("\n\n")]
+    assert coin.count("_show(_self, False)") == 1 and coin.count("_move(_self, \"left\", 1)") == 1
+    assert coin.count("score = score + (1)") == 2
+    init = src[src.index("def _init():"):]
+    assert init[:init.index("\n\n")].count("score = score + (1)") == 2
     # an always strip turned into a rule keeps its actions, and back
-    i = R.set_trigger(prog, "coin", i, "press:a")
+    i = R.set_trigger(prog, "coin", 1, "press:a")
     assert R.strips(prog, "coin")[i].when == "press:a"
     i = R.set_trigger(prog, "coin", i, "always")
     assert R.strips(prog, "coin")[i].kind == R.ALWAYS
     R.remove_rule(prog, "coin", i)
-    assert [s.when for s in R.strips(prog, "coin")] == ["bump:moy"]
+    assert [s.when for s in R.strips(prog, "coin")] == ["bump:moy", "always"]
 
 
 def test_projecting_every_page_leaves_the_program_as_it_was():
@@ -108,8 +142,8 @@ def test_an_edit_and_its_inverse_round_trip_to_the_same_program():
     R.remove_rule(prog, "coin", i)
     assert json.dumps(prog) == want
     # a trigger changed and back keeps the rule's actions and place
-    R.set_trigger(prog, "moy", 1, "press:a")
-    R.set_trigger(prog, "moy", 1, "press:up")
+    R.set_trigger(prog, "coin", 0, "press:a")
+    R.set_trigger(prog, "coin", 0, "bump:moy")
     assert json.dumps(prog) == want
 
 
@@ -152,8 +186,8 @@ def test_a_strips_plus_offers_actions_and_a_trigger_slot_offers_triggers():
     assert "bump:coin" in trig and "bump:moy" not in trig
     assert "bump:moy" in R.triggers(prog, "coin", tags)
     assert not [t for t in R.triggers(prog, R.LEVEL, tags) if t.startswith("bump:")]
-    # the level has its start already, a thing has none yet
-    assert "start" not in R.triggers(prog, R.LEVEL, tags) and "start" in trig
+    # "level starts" and "always" on every page, however many it has
+    assert "start" in R.triggers(prog, R.LEVEL, tags) and "start" in trig
 
 
 def test_a_things_looks_are_never_the_levels_and_a_missing_proc_is_no_tile():
@@ -162,12 +196,20 @@ def test_a_things_looks_are_never_the_levels_and_a_missing_proc_is_no_tile():
     assert not {"gone", "hide", "show"} & set(R.actions(prog, R.LEVEL))
     prog["procs"] = [p for p in prog["procs"] if p["p"]["name"] != "jump"]
     assert "jump" not in R.actions(prog, "moy") and "walk" in R.actions(prog, "moy")
+    # walk, jump and fall are the hero's; move is a thing's
+    assert "walk" not in R.actions(prog, "coin", "moy")
+    assert "move:right" in R.actions(prog, "coin", "moy")
+    assert "move:right" not in R.actions(prog, "moy", "moy")
+    # a sound is the starter's sound(n), which tells the doors one played
+    assert R.make_action(prog, "sfx") == {"t": "call", "p": {"name": "sound", "args": [0]}}
 
 
 def test_junior_speed_and_jump_slots_pick_from_one_to_ten():
     prog = _prog()
-    walk, jump = (R.strips(prog, "moy")[i].acts[0] for i in (0, 1))
+    walk = R.strips(prog, "moy")[0].acts[0]
+    jump = R.make_action(prog, "jump")
     assert R.number_range(prog, walk) == (1, 10) and R.number_range(prog, jump) == (1, 10)
+    assert R.number_range(prog, R.make_action(prog, "move:up")) == (1, 10)
     from runtime import blocks
     assert blocks.block_slots(prog, walk)[0]["pick"] == (1, 10)
 
@@ -195,11 +237,14 @@ def _frames(ws, drv, n=4):
 def junior(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True,
-                                    first_variant="dark")
+                                    first_variant=os.environ.get("JUNIOR_VARIANT", "dark"))
     ws.home.open_desk()
     cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
     ws.open_in_editor(cart)
     drv = host_app.ConsoleDriver(ws)
+    _frames(ws, drv)
+    assert ws.editor_desk.junior_view().level == 1 == ws.ns["level"]   # a fresh copy: Level 2
+    ws.editor_desk.junior_view().play_level(0)
     _frames(ws, drv)
     return ws, drv
 
@@ -242,6 +287,15 @@ def _tap(ws, drv, want, hold=False):
     _frames(ws, drv, 2)
 
 
+def _jump(ws, drv):
+    """Level 2's fix made (docs/junior_learning_2026-12.md §3.4): "A pressed
+    -> jump 3" on Moy's page, its second strip, before always."""
+    j = _j(ws)
+    j.edit(R.add_rule, "moy", "press:a", [R.make_action(j.program(), "jump")])
+    _frames(ws, drv, 2)
+    assert [s.when for s in j.strips()] == ["held:lr", "press:a", "always"]
+
+
 def _acts(ws, page, i):
     prog = ws.block_ui.blocks_ed.program
     return [R.action_of(prog, a) for a in R.strips(prog, page)[i].acts]
@@ -260,7 +314,8 @@ def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     _tap(ws, drv, lambda t: t[0] == "add" and t[1] == 0)
     assert j.pick == {"kind": "add", "strip": 0, "tile": -1}
     offered = [t[1] for _r, t in j._targets if t[0] == "pick"]
-    assert offered == R.actions(ws.block_ui.blocks_ed.program, "moy")
+    assert offered == R.actions(ws.block_ui.blocks_ed.program, "moy", "moy")
+    assert "jump" in offered and "move:right" not in offered      # the hero's own
     _shot(ws, "rules-picker")
     _tap(ws, drv, lambda t: t == ("pick", "jump"))
     assert j.pick is None and _acts(ws, "moy", 0) == ["walk", "jump"]
@@ -285,6 +340,7 @@ def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     half times as high, at 0 Moy floats up to the level's ceiling."""
     ws, drv = junior
     j = _j(ws)
+    _jump(ws, drv)
     _tap(ws, drv, lambda t: t == ("page", "moy"))
     h5 = _apex(ws, drv)
     assert 24 <= h5 <= 30                                # "jump 3": three tiles and a half
@@ -304,7 +360,7 @@ def test_the_fall_tile_is_gravity_and_a_child_can_change_it(junior):
     _tap(ws, drv, lambda t: t == ("tile", 2, -1))
     _tap(ws, drv, lambda t: t == ("bin",))
     assert [s.when for s in R.strips(ws.block_ui.blocks_ed.program, "moy")] == [
-        "held:lr", "press:up"]
+        "held:lr", "press:a"]
     _apex(ws, drv)
     assert ws.ns["py"] == 0
 
@@ -314,25 +370,27 @@ def test_a_bump_fires_once_a_touch_in_the_running_cart(junior):
     not one a frame."""
     ws, drv = junior
     j = _j(ws)
+    j.play_level(4)
+    _frames(ws, drv, 2)
     _tap(ws, drv, lambda t: t == ("page", "spikes"))
+    j.edit(R.add_rule, "spikes", "bump:moy", [R.make_action(j.program(), "sfx")])
+    _frames(ws, drv, 4)
     _shot(ws, "rules-bump")
-    _tap(ws, drv, lambda t: t == ("tile", 0, 1))         # "the level again"
-    _tap(ws, drv, lambda t: t == ("bin",))
     assert [R.action_of(ws.block_ui.blocks_ed.program, a)
             for a in R.strips(ws.block_ui.blocks_ed.program, "spikes")[0].acts] == ["sfx"]
-    _frames(ws, drv, 4)
     heard = []
     ws.ns["sfx"] = lambda n, *a: heard.append(n)
     spike = ws.ns["actors"]("spikes")[0]
     ws.ns["px"], ws.ns["py"] = spike.x, spike.y
     _frames(ws, drv, 30)
-    assert heard.count(2) == 1 and ws.ns["px"] == spike.x
+    assert heard.count(0) == 1 and ws.ns["px"] == spike.x
     assert j.page == "spikes"
 
 
 def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     ws, drv = junior
     j = _j(ws)
+    _jump(ws, drv)
     _tap(ws, drv, lambda t: t == ("tile", 1, -1))
     offered = [t[1] for _r, t in j._targets if t[0] == "pick"]
     assert offered == R.triggers(ws.block_ui.blocks_ed.program, "moy", j.tags())
@@ -344,6 +402,7 @@ def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
 def test_a_number_tile_opens_the_numbers_and_a_cell_sets_it(junior):
     ws, drv = junior
     j = _j(ws)
+    _jump(ws, drv)
     _tap(ws, drv, lambda t: t == ("tile", 1, 0))
     assert j.pick["kind"] == "num" and (j.pick["lo"], j.pick["hi"], j.pick["cur"]) == (1, 10, 3)
     assert [t[1] for _r, t in j._targets if t[0] == "num"] == list(range(1, 11))
@@ -356,12 +415,13 @@ def test_a_number_tile_opens_the_numbers_and_a_cell_sets_it(junior):
 def test_holding_a_tile_shows_its_word_and_takes_no_tap(junior):
     ws, drv = junior
     j = _j(ws)
+    _jump(ws, drv)
     x, y, w, h = _rect(ws, lambda t: t == ("tile", 1, -1))
     drv.touch(x + w // 2, y + h // 2)
     drv.frame(DT)
     j._press = (j._press[0], j._press[1], j._press[2] - 1000)
     drv.frame(DT)
-    assert j.held is not None and j.held[1] == "up pressed"
+    assert j.held is not None and j.held[1] == ("game_a", "pressed")   # the key in use
     drv.touch_up()
     drv.frame(DT)
     assert j.held is None and j.pick is None
@@ -370,16 +430,18 @@ def test_holding_a_tile_shows_its_word_and_takes_no_tap(junior):
 def test_undo_lands_on_the_page_it_changed_and_flashes_the_strip(junior):
     ws, drv = junior
     j = _j(ws)
+    j.play_level(3)                                     # the coins' level
+    _frames(ws, drv, 2)
     _tap(ws, drv, lambda t: t == ("page", "coin"))
-    _tap(ws, drv, lambda t: t == ("tile", 0, 2))
+    _tap(ws, drv, lambda t: t == ("tile", 0, 1))
     _tap(ws, drv, lambda t: t == ("bin",))
-    assert _acts(ws, "coin", 0) == ["score", "sfx"]
+    assert _acts(ws, "coin", 0) == ["score"]
     _tap(ws, drv, lambda t: t == ("page", "moy"))
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert j.page == "coin" and j.flash[:2] == ("coin", 0)
-    assert _acts(ws, "coin", 0) == ["score", "sfx", "gone"]
+    assert _acts(ws, "coin", 0) == ["score", "gone"]
     _tap(ws, drv, lambda t: t == ("undo", True))
-    assert _acts(ws, "coin", 0) == ["score", "sfx"]
+    assert _acts(ws, "coin", 0) == ["score"]
 
 
 def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
@@ -392,13 +454,14 @@ def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
     assert ws.wm.input_holder() == "menu"
     _tap(ws, drv, lambda t: t == ("game",))
     assert ws.wm.input_holder() == "desktop"
-    _tap(ws, drv, lambda t: t == ("page", "coin"))
+    _tap(ws, drv, lambda t: t == ("page", "critter"))
     assert ws.wm.input_holder() == "menu"
 
 
 def test_keys_show_the_ring_and_walk_the_readmes_focus_order(junior):
     ws, drv = junior
     j = _j(ws)
+    _jump(ws, drv)
     drv.press("down")
     _frames(ws, drv, 2)
     assert j.keys and j.focus == (0, 0)
@@ -425,6 +488,7 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     from runtime import moy_carts
     ws, drv = junior
     app, j = ws.editor_app, _j(ws)
+    _jump(ws, drv)
     app.open_zone_tab("words")
     _tap(ws, drv, lambda t: t == ("page", R.LEVEL))
     assert j.words
@@ -653,7 +717,7 @@ def jmap(junior):
 def test_the_map_page_shows_the_levels_a_new_page_and_the_stamps(jmap):
     ws, drv = jmap
     j = _j(ws)
-    assert [t[1] for _r, t in j._targets if t[0] == "level"] == [0, 1, 2, -1]
+    assert [t[1] for _r, t in j._targets if t[0] == "level"] == [0, 1, 2, 3]   # of seven
     assert ("eye",) in [t for _r, t in j._targets]
     assert [t[1] for _r, t in j._targets if t[0] == "drawer"] == list(K.DRAWERS)
     # Ground's drawer opens first: the terrain, its + new, the eraser
@@ -683,6 +747,7 @@ def test_a_levels_page_plays_that_level_in_the_frame(jmap):
 
 def test_an_edit_restarts_the_level_played_not_the_cart(jmap):
     ws, drv = jmap
+    _jump(ws, drv)
     _tap(ws, drv, lambda t: t == ("level", 2))
     _frames(ws, drv, 3)
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
@@ -767,6 +832,8 @@ def test_undo_from_another_tab_lands_on_the_map_and_flashes_the_stamp(jmap):
 def test_undo_walks_rules_and_map_steps_in_the_order_they_were_made(jmap):
     ws, drv = jmap
     j = _j(ws)
+    _jump(ws, drv)
+    j._done = []
     _stamp(ws, drv, "coin", 2, 4)
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
     _tap(ws, drv, lambda t: t == ("tile", 1, 0))
@@ -781,31 +848,35 @@ def test_undo_walks_rules_and_map_steps_in_the_order_they_were_made(jmap):
 def test_a_new_level_comes_with_ground_a_start_and_a_flag_and_plays(jmap):
     ws, drv = jmap
     j = _j(ws)
+    j.play_level(6)                                 # the last level shows the new page
+    _frames(ws, drv, 2)
     _tap(ws, drv, lambda t: t == ("level", -1))
     _frames(ws, drv, 3)
     tm = ws.run.project.tilemap
-    assert j.level == 3 and j.mapview().count() == 4 and tm.w == 80
-    assert all(tm.mget(60 + cx, 13) >= 0 for cx in range(20))
-    assert ws.ns["level"] == 3 and _actors(ws, "moy") == [(488, 96)]
-    assert [t[1] for _r, t in j._targets if t[0] == "level"][-1] == -1
+    assert j.level == 7 and j.mapview().count() == 8 and (tm.w, tm.h) == (120, 30)
+    assert j.mapview().origin(7) == (20, 15)                # the second row of screens
+    assert all(tm.mget(20 + cx, 28) >= 0 for cx in range(20))
+    assert ws.ns["level"] == 7 and _actors(ws, "moy") == [(168, 216)]
     ws.editor_app.save_current()
     man = json.loads(open(ws.cart["path"] + "/manifest.json").read())
-    assert man["moybyte"]["assets"]["scenes"][-1] == "level4"
-    assert sorted(a["tag"] for a in _scene_file(ws, 4)) == ["flag", "moy"]
+    assert man["moybyte"]["assets"]["scenes"][-1] == "level8"
+    assert sorted(a["tag"] for a in _scene_file(ws, 8)) == ["flag", "moy"]
     # its flag is the last level's: touching it wins
     ws.ns["next_level"]()
-    assert ws.ns["won"] == 1 and ws.ns["level"] == 3
+    assert ws.ns["won"] == 1 and ws.ns["level"] == 7
 
 
 def test_the_flag_on_the_level_before_a_new_one_goes_on_to_it(jmap):
     ws, drv = jmap
+    _j(ws).play_level(6)
+    _frames(ws, drv, 2)
     _tap(ws, drv, lambda t: t == ("level", -1))
-    _tap(ws, drv, lambda t: t == ("level", 2))
+    _tap(ws, drv, lambda t: t == ("level", 6))
     _frames(ws, drv, 3)
-    assert ws.ns["level"] == 2
+    assert ws.ns["level"] == 6
     ws.ns["next_level"]()
-    assert ws.ns["won"] == 0 and ws.ns["level"] == 3
-    assert _actors(ws, "moy") == [(488, 96)]
+    assert ws.ns["won"] == 0 and ws.ns["level"] == 7
+    assert _actors(ws, "moy") == [(168, 216)]
 
 
 def test_keys_stamp_on_the_page_at_their_cell(jmap):
@@ -892,8 +963,9 @@ def test_the_drawers_hold_the_starters_kinds_each_in_its_look(jmap):
     j = _j(ws)
     k = j.kinds()
     assert k.drawer(K.GROUND) == [16, 17, 18]
-    assert k.drawer(K.BACKDROP) == [K.SKY, 19, 20, 21, 22, 23]
-    assert k.drawer(K.THINGS) == ["moy", "coin", "flag", "spikes"]
+    assert k.drawer(K.BACKDROP) == [K.SKY, 12, 13, 14, 15, 19, 20, 21, 22, 23]
+    assert k.drawer(K.THINGS) == ["moy", "coin", "flag", "critter", "door", "spikes", "gate",
+                                  "cloud"]
     _shot(ws, "map-ground")
     _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
     stamps = [t[1] for _r, t in j._targets if t[0] in ("stamp", "tray")]
@@ -903,7 +975,7 @@ def test_the_drawers_hold_the_starters_kinds_each_in_its_look(jmap):
     assert j.mapview().first == 1
     _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
     stamps = [t[1] for _r, t in j._targets if t[0] == "stamp"]
-    assert stamps[:4] == ["moy", "coin", "flag", "spikes"]
+    assert stamps[:4] == ["moy", "coin", "flag", "critter"]
     _shot(ws, "map-things")
     # a thing's dot: filled while its kind has rules, a ring with none
     assert k.has_rules("coin") and not k.has_rules(K.thing_tag(19))
@@ -953,20 +1025,22 @@ def test_a_backdrop_picture_dragged_to_things_turns_every_cell_into_a_thing(jmap
     cells = _cells_of(ws, 19)
     assert cells
     _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    while ("stamp", 19) not in [t for _r, t in j._targets]:
+        _tap(ws, drv, lambda t: t == ("tray", 1))
     _drag_to(ws, drv, lambda t: t == ("stamp", 19), lambda t: t == ("drawer", K.THINGS))
     assert _cells_of(ws, 19) == []
     tag = K.thing_tag(19)
     got = []
-    for n in range(3):
+    for n in range(7):
         got += [(a["x"] // 8, a["y"] // 8) for a in _scene_file(ws, n + 1) if a["tag"] == tag]
     assert sorted(got) == sorted(cells)
     assert tag in [k for k, _t in j.pages()] and R.strips(j.program(), tag) == []
     assert j.mapview().stamp == tag and j.mapview().drawer == K.THINGS
     _frames(ws, drv, 3)
-    assert len(_actors(ws, tag)) == len([c for c in cells if c[0] < 20])
+    assert len(_actors(ws, tag)) == len([c for c in cells if c[0] < 20 and c[1] < 15])
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert sorted(_cells_of(ws, 19)) == sorted(cells)
-    assert all(a["tag"] != tag for n in range(3) for a in _scene_file(ws, n + 1))
+    assert all(a["tag"] != tag for n in range(7) for a in _scene_file(ws, n + 1))
     assert tag not in j.kinds().drawer(K.THINGS)
 
 
@@ -975,12 +1049,12 @@ def test_a_thing_dragged_to_ground_becomes_solid_cells_and_back_again(jmap):
     j = _j(ws)
     p = ws.run.project
     coin = j.kinds().tile_of("coin")
-    coins = [(a["x"] // 8, a["y"] // 8) for n in range(3) for a in _scene_file(ws, n + 1)
+    coins = [(a["x"] // 8, a["y"] // 8) for n in range(7) for a in _scene_file(ws, n + 1)
              if a["tag"] == "coin"]
     _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
     _drag_to(ws, drv, lambda t: t == ("stamp", "coin"), lambda t: t == ("drawer", K.GROUND))
     assert sorted(_cells_of(ws, coin)) == sorted(coins) and p.flags[coin] & 1
-    assert all(a["tag"] != "coin" for n in range(3) for a in _scene_file(ws, n + 1))
+    assert all(a["tag"] != "coin" for n in range(7) for a in _scene_file(ws, n + 1))
     obj = [o for o in j.program()["objects"] if o["tag"] == "coin"][0]
     assert obj["tile"] == coin and R.strips(j.program(), "coin")      # its rules stay
     assert "coin" in [k for k, _t in j.pages()] and not j.kinds().placed("coin")
@@ -998,8 +1072,9 @@ def test_a_thing_dragged_to_ground_becomes_solid_cells_and_back_again(jmap):
     assert sorted(_cells_of(ws, coin)) == sorted(coins)
     # and its picture moved back to Things brings the coins alive again
     _drag_to(ws, drv, lambda t: t == ("stamp", coin), lambda t: t == ("drawer", K.THINGS))
-    assert sorted((a["x"] // 8, a["y"] // 8) for n in range(3) for a in _scene_file(ws, n + 1)
+    assert sorted((a["x"] // 8, a["y"] // 8) for n in range(7) for a in _scene_file(ws, n + 1)
                   if a["tag"] == "coin") == sorted(coins)
+    j.play_level(3)
     _frames(ws, drv, 3)
     assert _actors(ws, "coin")
 
@@ -1036,9 +1111,10 @@ def test_holding_a_stamps_key_offers_the_drawers_to_move_it_to(jmap):
     _tap(ws, drv, lambda t: t == ("moveto", K.BACKDROP))
     assert not ws.run.project.flags[18] & 1 and j.pick is None
     # a quick A is still a tap
-    j.focus = (4, 2)
-    key = j._rows[4][2][1][1]
-    assert key not in (K.SKY, 18)
+    row = j._rows[4]
+    c = next(c for c, (_r, t) in enumerate(row) if t[0] == "stamp" and t[1] not in (K.SKY, 18))
+    j.focus = (4, c)
+    key = row[c][1][1]
     drv.press("a")
     _frames(ws, drv, 3)
     assert j.pick is None and j.mapview().stamp == key
@@ -1114,7 +1190,7 @@ def test_the_paint_page_shows_its_tools_the_sprite_the_swatches_and_the_drawers(
     assert ("mirror",) in kinds and ("grid",) in kinds
     assert [t[1] for t in kinds if t[0] == "swatch"] == list(P.SWATCHES)
     assert [t[1] for t in kinds if t[0] == "drawer"] == list(K.DRAWERS)
-    assert [t[1] for t in kinds if t[0] == "pic"] == ["moy", "coin", "flag", "spikes"]
+    assert [t[1] for t in kinds if t[0] == "pic"][:4] == ["moy", "coin", "flag", "critter"]
     assert [r for r, t in j._targets if t == ("ptool", "pen")][0][2] == 80 * j.u
     assert j.paintview()._geo[2] == 36 * j.u
     _shot(ws, "paint")
@@ -1384,11 +1460,23 @@ def test_without_its_rule_the_page_offers_level_starts_music_on(jmusic):
 
 # -- the Sounds picker ----------------------------------------------------------------
 
+def _coin_sound(ws, drv):
+    """Level 4's coins, a sound tile on their bump strip after the score
+    (docs/junior_learning_2026-12.md §3.6)."""
+    j = _j(ws)
+    j.play_level(3)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("page", "coin"))
+    j.edit(lambda p: R.strips(p, "coin")[0].acts.insert(1, R.make_action(p, "sfx")))
+    _frames(ws, drv, 2)
+    assert _acts(ws, "coin", 0) == ["score", "sfx", "gone"]
+
+
 @pytest.fixture
 def jsounds(junior):
     ws, drv = junior
     j = _j(ws)
-    _tap(ws, drv, lambda t: t == ("page", "coin"))
+    _coin_sound(ws, drv)
     _tap(ws, drv, lambda t: t == ("tile", 0, 1))
     assert j.pick["kind"] == "snd" and j.pick["cur"] == 0
     return ws, drv
@@ -1436,7 +1524,7 @@ def test_a_recording_becomes_a_sound_the_tile_plays(junior):
     try:
         ws, drv = junior
         j = _j(ws)
-        _tap(ws, drv, lambda t: t == ("page", "coin"))
+        _coin_sound(ws, drv)
         _tap(ws, drv, lambda t: t == ("tile", 0, 1))
         _tap(ws, drv, lambda t: t == ("rec",))
         mv = j.musicview()
@@ -1532,3 +1620,158 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab, touch):
     assert j.full == (size == (1010, 540))
     if tab == "music":
         assert "mrule" in kinds
+
+
+# -- the starter: solid things, Moy's hints, the stars (docs/junior_learning_2026-12.md §3-§4)
+
+def test_the_junior_field_names_the_hero_and_the_challenges(junior):
+    ws, drv = junior
+    j = _j(ws)
+    assert j.hero() == "moy" and len(j.hints.challenges()) == 7
+    assert not j.hints.earns(0) and all(j.hints.earns(n) for n in range(1, 7))
+    # the hero stays a thing and has no solid switch
+    assert j.kinds().set_solid("moy") is None
+    _tap(ws, drv, lambda t: t == ("page", "moy"))
+    assert not [t for _r, t in j._targets if t[0] == "solid"]
+
+
+def test_a_things_solid_switch_is_its_pictures_flag_one_undo_step(junior):
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("page", "cloud"))
+    p = ws.run.project
+    assert p.flags[24] & 1 and j.kinds().solid("cloud")
+    _shot(ws, "rules-solid")
+    _tap(ws, drv, lambda t: t == ("solid", "cloud"))
+    assert not p.flags[24] & 1 and j.restarted
+    assert not _flags_file(ws, 24) & 1                          # saved
+    _tap(ws, drv, lambda t: t == ("page", "moy"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert p.flags[24] & 1 and j.tab == "rules" and j.page == "cloud"
+
+
+def test_the_rules_tabs_are_the_levels_things(junior):
+    ws, drv = junior
+    j = _j(ws)
+    tabs = lambda: [t[1] for _r, t in j._targets if t[0] == "page"]
+    assert tabs() == ["moy", "critter", R.LEVEL]                 # Level 1: Moy alone
+    j.play_level(3)
+    _frames(ws, drv, 2)
+    assert tabs() == ["moy", "coin", "critter", "door", R.LEVEL]
+    assert len(j.pages()) == 9                                   # every kind keeps a page
+
+
+def _restart(ws, drv, n=1):
+    """The level started again `n` times, far enough apart not to rush."""
+    for _ in range(n):
+        ws.ns["restart"]()
+        _frames(ws, drv, 40)
+
+
+def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junior):
+    """Level 2 (§3.4): Moy into the gap three times with no new furthest
+    point is hint 1; a tap on Moy is hint 2, whose hand points pick by pick
+    at "+ rule", A pressed, the strip's + and jump; the edit puts the hint
+    away, a "?" left."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    assert j.hints.current() is None
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 1, 1)
+    _shot(ws, "hint-1")
+    _tap(ws, drv, lambda t: t == ("moy",))
+    assert j.hints.current() == (Hn.LEVEL, 1, 2)
+    _frames(ws, drv, 2)
+    _shot(ws, "hint-2")
+    pointed = lambda: [t for r, t in j._targets if r == j.hints.pointed()[0]][0]
+    assert pointed() == ("rule", -1, -1)
+    _tap(ws, drv, lambda t: t == ("rule", -1, -1))
+    assert pointed() == ("pick", "press:a") and j.hints.pointed()[1]     # ringed
+    _shot(ws, "hint-2-picker")
+    _tap(ws, drv, lambda t: t == ("pick", "press:a"))
+    assert j.hints.current() is None and j.hints.mark                    # the page edited
+    assert [s.when for s in j.strips()] == ["held:lr", "press:a", "always"]
+    # stuck again: the hint comes back, and now its hand is on the new strip's +
+    _restart(ws, drv, 5)
+    _tap(ws, drv, lambda t: t == ("moy",))
+    _frames(ws, drv, 2)
+    assert pointed() == ("add", 1, -1)
+
+
+def test_the_bubbles_x_hides_the_levels_hints_and_a_tap_on_moy_brings_them_back(junior):
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    _restart(ws, drv, 3)
+    _tap(ws, drv, lambda t: t == ("hintx",))
+    assert j.hints.current() is None
+    _restart(ws, drv, 6)
+    assert j.hints.current() is None
+    _tap(ws, drv, lambda t: t == ("moy",))
+    assert j.hints.current() is not None
+
+
+def test_a_level_whose_earlier_fix_is_missing_shows_that_levels_hint_first(junior):
+    """§4.3: Level 3 needs Level 2's jump; Level 7 needs Level 6's flag."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(2)
+    _frames(ws, drv, 3)
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 1, 1)                 # the jump's, not the wall's
+    _jump(ws, drv)
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 2, 1)
+    j.play_level(6)
+    _frames(ws, drv, 3)
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 5, 1)
+
+
+def test_restarts_in_a_rush_are_the_runaway_hint_pointing_at_undo(junior):
+    ws, drv = junior
+    j = _j(ws)
+    _jump(ws, drv)                                  # an edit, so Undo is there
+    for _ in range(3):
+        ws.ns["restart"]()
+        _frames(ws, drv, 1)
+    assert j.hints.current()[0] == Hn.RUNAWAY_K
+    j.hints.stage = 2
+    _frames(ws, drv, 1)
+    assert [t for r, t in j._targets if r == j.hints.pointed()[0]][0] == ("undo", False)
+
+
+def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
+    ws, drv = junior
+    j = _j(ws)
+    hn = j.hints
+    awarded = []
+    ws.ach.award = lambda a: awarded.append(a)
+    for n in range(6):
+        j.play_level(n)
+        _frames(ws, drv, 2)
+        # Moy in the level's right quarter as the game moves on
+        ws.ns["px"] = n * 160 + 140
+        _frames(ws, drv, 2)
+        ws.ns["next_level"]()
+        _frames(ws, drv, 2)
+    assert hn.stars() == {1, 2, 3, 4, 5}                          # Level 1 earns none
+    assert ws.system.get(Hn.STARS)[ws.cart["path"]] == [1, 2, 3, 4, 5]
+    # "always -> next level" from the start moves the game on but beats nothing
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    assert not awarded
+    ws.ns["px"] = 6 * 160 + 150
+    _frames(ws, drv, 2)
+    ws.ns["next_level"]()                                         # the last: YOU WIN
+    _frames(ws, drv, 2)
+    assert ws.ns["won"] == 1
+    hn._moved_on(6, 7)
+    assert hn.finished() and awarded == [Hn.BADGE]
+    _tap(ws, drv, lambda t: t == ("tab", "map"))
+    _shot(ws, "map-stars")

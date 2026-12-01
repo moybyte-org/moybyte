@@ -446,6 +446,18 @@ def editor_of(cart_dir):
     return got if isinstance(got, str) else None
 
 
+def junior_of(cart_dir):
+    """The manifest's Editor Junior field `moybyte.junior`
+    (docs/junior_learning_2026-12.md §8.3: the hero and the challenges),
+    else {}."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return {}
+    got = vendor(man).get("junior")
+    return got if isinstance(got, dict) else {}
+
+
 def set_editor(cart_dir, editor):
     """Write the manifest's `moybyte.editor` (None removes it). True iff
     the manifest was rewritten."""
