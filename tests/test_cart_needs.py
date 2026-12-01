@@ -265,3 +265,42 @@ def test_install_refuses_a_cart_this_console_cannot_play(tmp_path):
          "needs": {"touch": 2}}
     assert pkg.blocker(Inst(str(tmp_path)), e, None, None, True) == "Needs a multi-touch screen."
     assert pkg.blocker(Inst(str(tmp_path), touches=5), e, None, None, True) is None
+
+
+# -- the example ------------------------------------------------------------------------
+
+
+def test_two_paddles_follows_a_finger_on_each_half(tmp_path):
+    """system_carts/moybyte.two_paddles.moy, end to end on a 7" touch console:
+    a finger low on the left half and one high on the right half bring each
+    paddle (colour 12 left, 8 right) to its finger."""
+    import shutil
+    _need_lua()
+    carts = tmp_path / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    shutil.copytree(ROOT / "system_carts" / "moybyte.two_paddles.moy",
+                    carts / "moybyte.two_paddles.moy")
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    ws.touch_panel = _Panel(5)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.wm.enter_console()
+    _frames(ws, drv)
+    open_cart(ws, "Two Paddles")
+    _frames(ws, drv, 2)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    cv = ws.run.canvas
+
+    def column(x):
+        return [y for y in range(cv.h) if cv.pix(x, y) in (8, 12)]
+
+    a, b = mi.contact_id(), mi.contact_id()
+    _fingers(ws, _glass(ws, 60, 200) + (a, True), _glass(ws, 260, 40) + (b, True))
+    _frames(ws, drv, 1)
+    _fingers(ws, _glass(ws, 60, 200) + (a, False), _glass(ws, 260, 40) + (b, False))
+    _frames(ws, drv, 30)
+    left, right = column(14), column(cv.w - 15)
+    assert left and min(left) <= 180 <= max(left), left
+    assert right and min(right) <= 20 <= max(right), right
+    _fingers(ws)
+    _frames(ws, drv)
