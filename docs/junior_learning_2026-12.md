@@ -1,11 +1,13 @@
 # Learning in Editor Junior (2026-12)
 
 **Written:** 2026-12-01, after the owner first tried Junior and agreed this
-shape the same day, and revised that day with the owner's answers (one cart;
-no code in Junior). It designs how Junior teaches: the model a child builds
-games in (three kinds of tile, things with rules, gravity as a rule), Moy's
-Jump as the one cart a child plays first and then finishes (a whole first
-level, then five levels that each want one idea), Moy's hints when a child is
+shape the same day, and revised twice that day with the owner's answers (one
+cart and no code in Junior; then Q4 to Q11: solid things, touch controls
+beside the game, a first level that only walks). It designs how Junior
+teaches: the model a child builds games in (three kinds of tile, things with
+rules that can be solid, gravity as a rule), Moy's Jump as the one cart a
+child plays first and then finishes (a whole first level that only walks
+right, then six levels that each want one idea), Moy's hints when a child is
 stuck, what Rules, Map and Paint gain for it, and Grow as the only way to the
 code.
 
@@ -14,8 +16,8 @@ It stands on Junior's signed-off design (`docs/media/editor_2026-12/README.md`,
 the first-run design of #28 (its first make and Moy's picture hints), and on
 the cart API (`docs/moy_cart_api.md`). §1–§9 are the design, §10 walks it as
 four people and lists what that walk changed (folded into §1–§9), and §11 holds
-the questions only the owner can answer: the answered ones with the owner's
-decision, the open ones with the recommendation the design assumes.
+the questions for the owner: the answered ones with the owner's decision, the
+open one with the recommendation the design assumes.
 
 ---
 
@@ -29,10 +31,9 @@ decision, the open ones with the recommendation the design assumes.
 - **The starter is unfinished.** Each level is impossible until one idea is
   added: an event, a number, an event with an action, a condition, what comes
   next, a repeat. Then a free level. Each level can be skipped from Map.
-  Finishing earns an achievement and a "you made a game" moment. (Since the
-  starter is also the first game a child plays, this design ships its
-  Level 1 whole and makes the event the one idea a child is shown rather
-  than adds: §3.1, Q10.)
+  Finishing earns an achievement and a "you made a game" moment. (The
+  starter is also the first game a child plays, so a whole Level 1 that only
+  walks comes first, and the six ideas are Levels 2 to 7: §3.1, Q10.)
 - **Gravity is a visible rule:** "always → fall (n)", which a child can change.
 - **Three kinds of tile:** Ground, Backdrop and Things, each with its own
   drawer and its own look in Map, a "show me" overlay, and a kind that changes
@@ -50,6 +51,15 @@ decision, the open ones with the recommendation the design assumes.
 - **No code view in Junior.** "Not sure it's useful to show a kid who can't
   read the code, I would keep it separate." The code is the full Editor's,
   reached by Grow (§7).
+- **A thing can be solid** (Q7): "A moving thing cannot be Ground — why not?
+  A moving thing can have collision." A solid thing is stood on and blocks
+  like Ground, keeps its rules and can move (§2.1).
+- **Touch controls beside the game** wherever touch is the input (Q9, §3.13).
+- **Level 1 is "just go right"** (Q10): a whole level with no jump, and the
+  jump is the first thing a child adds (§3.3, §3.4).
+- **The unfinished built-in is on every board** (Q11), and a handheld is
+  "supposed to be edited in the browser".
+- Q4, Q5, Q6 and Q8 as the design recommended them.
 
 **Inherited:** the first-run design's hint style (a picture bubble with no
 scrim that takes no input, #28); the kids desk's "nothing is locked" (#86);
@@ -73,13 +83,13 @@ goes in a Moybyte-side field, not in moy-spec's verb table.
 
 ## 2. The model
 
-### 2.1 Three kinds of tile
+### 2.1 Three kinds of tile, and solid things
 
 | kind | what it is in the game | in the cart | its look in Map |
 |---|---|---|---|
 | **Ground** | solid: Moy stands on it and walks into it; no rule needed | a map tile whose picture has flag 0 (solid) set | a firm dark edge round the picture |
 | **Backdrop** | behind everything; Moy passes through | a map tile whose picture has flag 0 clear | faded (dithered to half), no edge |
-| **Things** | pass through; Moy BUMPING one sets off its rules | an actor of a scene, its tag the kind of thing | a small rule dot in the corner: filled when its kind has rules, hollow when it has none |
+| **Things** | Moy passes through one, and BUMPING it sets off its rules; a **solid** thing is stood on and walked into like Ground, and its rules still run | an actor of a scene, its tag the kind of thing; a solid thing's picture has flag 0 set, as Ground's has | a small rule dot in the corner: filled when its kind has rules, hollow when it has none; a solid thing also wears Ground's firm edge |
 
 The cart already works this way: Moy's Jump's terrain is flag 0, its clouds
 and bushes are flagless map tiles, and its coins, spikes and flag are
@@ -94,14 +104,37 @@ actors. The kinds name what is there.
     turns solid or passable.
   - Ground or Backdrop → Things turns every cell of that picture, on every
     level, into a thing at that cell, of a new kind (its tag is the
-    picture's, `t<tile>`), with an empty page in Rules.
+    picture's, `t<tile>`), with an empty page in Rules. The flag stays, so
+    Ground becomes solid things and Backdrop things Moy passes through.
   - Things → Ground or Backdrop turns every thing of that kind into a cell
-    where it stood. Its rules stay on its page, which shows the kind's
-    picture with a dashed outline while no thing of the kind is placed; moving
-    it back brings them alive again.
+    where it stood, and the drawer sets the flag (Ground sets it, Backdrop
+    clears it). Its rules stay on its page, which shows the kind's picture
+    with a dashed outline while no thing of the kind is placed; moving it
+    back brings them alive again.
 
   None of these is an error. The game restarts, and the child sees what
   changed.
+
+**Solid things** (owner, 2026-12-01, Q7):
+- **Solid is a switch on a thing's page** (§5), and it is the picture's
+  flag 0, the bit that makes a tile Ground. So it is one fact about the
+  picture wherever the picture is used: a picture that is both a thing and
+  map cells is solid in both or in neither. A solid thing is still a thing:
+  it keeps its rules and can move, and there is no fourth kind of tile. The
+  hero's page has no switch, because the hero is the body (§2.3).
+- **The body stops the hero at a solid thing as at Ground:** the hero stands
+  on it, walks into its side and bumps its underside.
+- **Riding.** A hero standing on a solid thing moves with it. Each frame the
+  body first moves the hero by the step the thing took, then applies the
+  hero's own walk and pull, so the hero can walk along a moving cloud and
+  jump off it. Standing is tested again after that step, so a thing moving
+  down takes the hero down with it, and a thing moving out from under the
+  hero lets it fall.
+- **Pushing.** A solid thing that moves into the hero's side pushes it. A
+  push that would put the hero into Ground or another solid thing does not
+  happen: the thing turns round instead, as it does at Ground (§5's move).
+- **In "show me"** (§6.1) a solid thing is ringed with its dot like every
+  thing, and hatched inside the ring like Ground.
 
 ### 2.2 Things and their rules
 
@@ -113,18 +146,25 @@ actors. The kinds name what is there.
   trigger does. It compiles to the edge of `touching` (§8.1), not to the
   overlap, so "Moy bumps me → score +1" on a thing that stays adds one, not
   one a frame.
-- **Rules on any thing.** A thing's page offers the keys, a bump by each other
-  kind of thing, "always" and "level starts", and the actions that make sense
-  for a thing (§5). Walk, jump and fall are the hero's (§2.3).
+- **A bump on a solid thing** is the hero landing on it or walking into it,
+  since the hero never overlaps it: the edge of the body's contact with it
+  (§8.1). "Moy bumps me → goes" on a solid door opens it as Moy walks into
+  it, and "Moy bumps me → level again" on solid spikes restarts the level as
+  Moy lands on them.
+- **Rules on any thing.** A thing's page offers the solid switch, the keys, a
+  bump by each other kind of thing, "always" and "level starts", and the
+  actions that make sense for a thing (§5). Walk, jump and fall are the
+  hero's (§2.3).
 
 ### 2.3 The hero, and gravity as a rule
 
 The hero is the thing the player steers: Moy in the starter, named by the
 cart's Junior field (§8.3). The hero has a **body**, the starter's hidden
-proc that moves it, stops it at Ground, takes it to the next level at the
-open right edge of a level, and starts the level again when it falls out
-of the bottom. The body is the only rule kept out of sight, as the bare
-`fall()` is today.
+proc that moves it, stops it at Ground and at solid things, carries it on a
+solid thing it stands on (§2.1), takes it to the next level at the open
+right edge of a level, and starts the level again when it falls out of the
+bottom. The body is the only rule kept out of sight, as the bare `fall()` is
+today.
 
 Gravity comes out of the body as a rule on Moy's page:
 
@@ -138,9 +178,9 @@ Gravity comes out of the body as a rule on Moy's page:
 - **The level has a ceiling.** The body stops the hero at the level's top
   edge, so gravity 0 or a huge jump floats Moy along the top rather than off
   the screen for good.
-- **A hero buried in Ground is lifted** to the first free cell above it when
-  the level starts, and stands on the top row when the column is solid to the
-  top.
+- **A hero buried in Ground or a solid thing is lifted** to the first free
+  cell above it when the level starts, and stands on the top row when the
+  column is solid to the top.
 
 ### 2.4 Counters (later, phase 5)
 
@@ -165,69 +205,99 @@ Moy's Jump needs only the score it has today, drawn as it is.
 - **Moy's Jump is the starter** (`system_carts/moybyte.moys_jump.moy`; one
   cart, owner 2026-12-01): the game a child plays first and the game they
   finish. It is seeded where it is today, on every board, because it is
-  #28's first play everywhere. Its manifest opens it in Junior; Games lists
-  it to play, and Make lists it first among the Junior starters. Picking it
-  in Make makes the child's own copy (#28's R6), and the built-in stays as
-  it shipped.
+  #28's first play everywhere (owner, 2026-12-01, Q11). Its manifest opens
+  it in Junior; Games lists it to play, and Make lists it first among the
+  Junior starters. Picking it in Make makes the child's own copy (#28's R6),
+  and the built-in stays as it shipped.
 - **Its description,** which a grown-up reads on its card in Games and in
   Make: "An unfinished game. Level 1 plays; each level after it is missing
   one rule: help Moy finish it."
 - **It is built on the model** (§2): gravity on Moy's page, bumps on the
-  things' pages.
-- **Level 1 is whole** (Q10). It is the first play, where no hint reaches
-  (rule L1), so it is a complete level: walk, jump, two gaps. The five levels after
-  it each lack one idea; those five are the challenges and earn the stars.
+  things' pages, the doors and the cloud solid things.
+- **Level 1 is whole** (owner, 2026-12-01, Q10): "just go right", a short
+  walk to the open right edge with no gap and nothing to jump. It is the
+  first play, where no hint reaches (rule L1), so it asks for nothing. The
+  starter ships with no jump at all: the jump is the first thing a child
+  adds, at Level 2. The six levels after Level 1 each lack one idea; those
+  six are the challenges and earn the stars.
 - **On a board without Junior** (the handhelds, whose first make is the full
-  Editor) the cart plays the same. Its levels are fixed in the full Editor's
-  Blocks tab, with no hints and no stars, or in the browser console's Junior
-  (Q11).
+  Editor) the cart plays the same. A handheld's copy is "supposed to be
+  edited in the browser" (owner, 2026-12-01, Q11): the browser console's
+  Junior finishes it, with the hints and stars. The full Editor's Blocks tab
+  can fix its levels too, with no hints and no stars.
 - The game is 160×120, each level one screen (20×15 cells), so the camera
   steps a screen per level and no level scrolls.
 
 ### 3.2 One new thing a level
 
-Level 1 brings the jump and lacks nothing. Each level after it brings exactly
-one new thing, and the new thing is what is missing. A level is left two
-ways: through its open right edge (L1 to L4, and the free level), or by the
-flag once the flag has a rule (L5 and L6, whose right edge is a wall).
+Level 1 lacks nothing. Each level after it brings exactly one new thing, and
+the new thing is what is missing. A level is left two ways: through its open
+right edge (L1 to L5, and the free level), or by the flag once the flag has a
+rule (L6 and L7, whose right edge is a wall).
 
-L3 and L4 are not physically blocked by what they lack: a silent coin or a
+L4 and L5 are not physically blocked by what they lack: a silent coin or a
 harmless spike does not stop Moy. Each ends at a **wall with a door**, a
-thing whose face shows the missing idea, and the door opens when the game
-sees that idea work. The door is the starter's own, in its hidden code. A
-child may open it another way (erase it on the Map, or give it "Moy bumps me
-→ goes"); that counts (§1).
+solid thing whose face shows the missing idea, and the door goes when the
+game sees that idea work (owner, 2026-12-01, Q5). The door's rule is the
+starter's own, in its hidden code. A child may open it another way (erase it
+on the Map, switch its solid off, or give it "Moy bumps me → goes"); that
+counts (§1).
 
 Legend for the maps below, the bottom rows of each 20-cell level: `.` air,
 `=` grass and `#` earth or brick (Ground), `M` Moy's start, `o` coin, `^`
-spikes, `D` door, `F` flag, `c` the cloud, `k` the keys drawn on the
-ground (Backdrop), `>` the open right edge.
+spikes, `D` door, `F` flag, `c` the cloud (a solid thing), `k` the keys drawn
+on the ground and `W` the wrench sign (Backdrop), `>` the open right edge.
 
-### 3.3 Level 1: an event, shown
+### 3.3 Level 1: just go right
 
 ```
 11  ....................
 12  .Mk.................>
-13  ======..=====..=====
-14  ######..#####..#####
+13  ====================
+14  ####################
 ```
 
-- **Whole:** Moy's page has "← → held → walk ●●", "↑ pressed → jump ●●●"
-  and "always → fall ●●●●●". The keys drawn on the ground (#28's cart work)
-  say which keys walk and jump, and two gaps want a jump.
-- **The idea:** an event: when a key is pressed, something happens. Here a
-  child sees it work before changing anything, and the rule is the first
-  strip on Moy's page when Junior opens.
+- **Whole:** Moy's page has "← → held → walk ●●" and "always → fall
+  ●●●●●", and no jump. The keys drawn on the ground (#28's cart work) show
+  ← and →. Nothing on the level wants a jump.
+- **The idea, shown:** a rule is something that happens and what it does:
+  when a key is held, Moy walks. The walk is the first strip on Moy's page
+  when Junior opens.
 - **No star.** Nothing is missing, so there is nothing to fix.
-- **Its hints** show only when a child stalls here, which means the jump
-  was taken out (binned, or its key changed to one the child does not
-  press). Hint 1: Moy at the gap's edge, the ↑ key, and a "?". Hint 2: the
-  hand on the Rules tab (if it is not open), on Moy's page, on "+ rule";
-  once the picker is open, on "↑ pressed", then on the strip's +, then on
-  "jump". The bubble shows the whole strip in small: ↑ pressed → jump.
-- **Its target** is the jump on Moy's page, which later levels need (§4.3).
+- **Its hint** is the "can't move" hint (§4.2): a child stalls on this
+  level only when the walk was taken out.
+- **Its target** is the walk on Moy's page, which every level needs; the
+  "can't move" hint covers it on every level (§4.3).
 
-### 3.4 Level 2: a number
+### 3.4 Level 2: an event
+
+```
+11  ....................
+12  .M..kW..............>
+13  ======...===========
+14  ######...###########
+```
+
+- **Missing:** the jump. Moy's page has none, and the gap is three cells
+  wide: Moy walks into it, falls out of the level, and the level starts
+  again.
+- **The idea:** an event: when a key is pressed, something happens.
+- **In the game alone,** the ↑ key drawn on the ground at the gap's edge
+  names the key, and the wrench sign beside it says the rest is to be made
+  (§3.12).
+- **Taught fix:** Moy's page, "+ rule", "↑ pressed", the strip's +, "jump".
+  The jump tile comes at 3, which clears the gap.
+- **Other fixes that count:** a jump on another key, or "always → jump" (Moy
+  hops across); the gap filled with Ground, or bridged with a solid thing, on
+  the Map.
+- **Hint 1:** Moy at the gap's edge, the ↑ key, and a "?".
+- **Hint 2:** the hand on the Rules tab (if it is not open), on Moy's page,
+  on "+ rule"; once the picker is open, on "↑ pressed", then on the strip's
+  +, then on "jump". The bubble shows the whole strip in small: ↑ pressed →
+  jump.
+- **Its target** is a jump on Moy's page, which Levels 3 and 4 need (§4.3).
+
+### 3.5 Level 3: a number
 
 ```
  8  ...........##.......
@@ -242,18 +312,16 @@ ground (Backdrop), `>` the open right edge.
 - **Missing:** height. The wall is five cells high; "jump 3" clears three
   and a half.
 - **The idea:** a number changes how much.
-- **Taught fix:** the jump's number to 5 or more. It is the change #28's
-  first make suggests (H3), so the first change and the first star are one
-  edit (§4.6).
+- **Taught fix:** the jump's number to 5 or more.
 - **Other fixes that count:** gravity down to 3 or less, the jump left at 3
   (the moon answer); the wall erased on the Map.
 - **Hint 1:** Moy's jump arc stopping against the wall, and a "?".
 - **Hint 2:** the hand on the jump tile's number; once the number picker is
   open, the hand on more dots. The bubble shows jump ●●● → jump ●●●●●●.
-- **Target missing:** where Moy's page has no jump tile (the jump taken
-  out), hint 2 is Level 1's (§4.3).
+- **Target missing:** where Moy's page has no jump tile (the jump taken out
+  again), the hint is Level 2's (§4.3).
 
-### 3.5 Level 3: an event and an action (sound)
+### 3.6 Level 4: an event and an action (sound)
 
 ```
  9  ................#...
@@ -264,12 +332,13 @@ ground (Backdrop), `>` the open right edge.
 14  ####################
 ```
 
-The wall at column 16 runs to the top of the level.
+The wall at column 16 runs to the top of the level, and the coins hang where
+only a jump reaches them, so the level needs Level 2's jump (§4.3).
 
 - **Missing:** the coins are silent. The coin's page has "Moy bumps me →
   score +1, goes".
 - **The door's face:** a coin with a music note.
-- **The door opens** when a sound starts in a frame in which Moy bumps a
+- **The door goes** when a sound starts in a frame in which Moy bumps a
   coin, whichever rule played it.
 - **Taught fix:** the coin's page, the bump strip's +, a sound (any of the
   ready sounds, or a recording).
@@ -279,7 +348,7 @@ The wall at column 16 runs to the top of the level.
 - **Hint 2:** the hand on the coin's page tab, on the bump strip's +, on the
   sound tile. The bubble shows the strip with the sound added.
 
-### 3.6 Level 4: a condition
+### 3.7 Level 5: a condition
 
 ```
  9  ................#...
@@ -294,20 +363,20 @@ The wall at column 16 runs to the top of the level.
 - **The idea:** a condition: a rule that waits for something in the game to
   be true (Moy on the spikes), not for a key.
 - **The door's face:** Moy on a spike with a star burst.
-- **The door opens** when the level starts again, or a counter goes down,
+- **The door goes** when the level starts again, or a counter goes down,
   while Moy is on the spikes, whichever rule did it. It stays open for the
   rest of the run; an edit starts the run again, door and all, so every edit
   is tested afresh.
 - **Taught fix:** the spikes' page, "+ rule", "Moy bumps me", "level again".
-  Testing it is jumping onto the spikes, which is how a child checks it
-  anyway; the level starts again and the door is open.
+  Testing it is walking or jumping onto the spikes, which is how a child
+  checks it anyway; the level starts again and the door is open.
 - **Other fixes that count:** the rule on Moy's page; the door opened another
   way.
 - **Hint 1:** Moy standing on the spikes, smiling, and a "?".
 - **Hint 2:** the hand on the spikes' page tab, on "+ rule", on "Moy bumps
   me", on the strip's +, on "level again".
 
-### 3.7 Level 5: what comes next
+### 3.8 Level 6: what comes next
 
 ```
  9  ...................#
@@ -321,14 +390,15 @@ The wall at column 16 runs to the top of the level.
 - **Missing:** the flag does nothing. It appears here for the first time,
   its page empty, and the right edge is a wall.
 - **The idea:** a rule can move the whole game on, and a strip's actions run
-  in order, left to right (a cheer, then the next level).
+  in order, left to right (a cheer, then the next level) (owner, 2026-12-01,
+  Q6).
 - **Taught fix:** the flag's page, "+ rule", "Moy bumps me", "next level".
 - **Other fixes that count:** the wall erased, so the open edge works.
 - **Hint 1:** Moy beside the flag, the flag with a "?".
 - **Hint 2:** the hand on the flag's page tab, "+ rule", "Moy bumps me", the
   strip's +, "next level".
 
-### 3.8 Level 6: a repeat
+### 3.9 Level 7: a repeat
 
 ```
  9  ....############....
@@ -339,66 +409,92 @@ The wall at column 16 runs to the top of the level.
 14  #####...........####
 ```
 
-- **Missing:** the cloud stands still at the gap's edge. Its page has "Moy
-  bumps me → carry Moy" (§5), so Moy can ride it. The ceiling over the gap
-  keeps jumps low.
+- **Missing:** the cloud stands still at the gap's edge. It is a solid thing
+  (§2.1), so Moy can stand on it, and its page has no rule. The ceiling over
+  the gap keeps jumps low.
 - **The idea:** a repeat: "always" does its actions every moment.
 - **Taught fix:** the cloud's page, "+ rule", "always", "move → ●".
 - **What move does:** the cloud goes back and forth between the gap's two
   sides, because a moving thing turns round at Ground and at the level's
-  edges.
+  edges. Moy, standing on it, rides it across (§2.1) and walks off onto the
+  far side, where the flag Level 6 fixed ends the level, so the level needs
+  it (§4.3).
 - **Other fixes that count:** gravity 0 (Moy floats across), a faster walk
-  with a bigger jump, the gap filled with Ground.
+  with a bigger jump, the gap filled with Ground or with solid things.
 - **Hint 1:** the cloud with an arrow and a "?", and Moy waiting.
 - **Hint 2:** the hand on the cloud's page tab, "+ rule", "always", the
-  strip's +, "move".
+  strip's +, "move". While the cloud's solid switch is off (Moy falls
+  through it), the hand points at the switch first.
 
-### 3.9 The free level, and the spare thing
+### 3.10 The free level, and the spare thing
 
 - **The free level** is the Map's dashed new level page: ground, Moy at the
-  start and the flag. Once Level 6 is beaten it pulses until it is opened.
+  start and the flag. Once Level 7 is beaten it pulses until it is opened.
   Its flag works, because the flag's kind has its rule now (L3).
 - **A spare thing, the critter,** waits in the Things drawer with two rules
   of its own ("always → move → ●", "Moy bumps me → level again"). Stamped on
   the free level, it brings its rules with it, which is the model in one
   stamp.
 
-### 3.10 Beaten, skipped and finished
+### 3.11 Beaten, skipped and finished
 
 - **A level is beaten** when the game moves on from it while Moy is in its
   right quarter. A rule that skips a level from its start ("always → next
   level") moves the game on, but beats nothing.
-- **A beaten level** of the five gets a star on its Map thumbnail; Level 1's
-  thumbnail has no star. Each thumbnail also wears its level's new thing (the
-  gaps, the wall, the coin, the spikes, the flag, the cloud), so a grown-up
-  can see what each level is about.
+- **A beaten level** of the six gets a star on its Map thumbnail; Level 1's
+  thumbnail has no star. Each thumbnail also wears its level's new thing
+  (the keys, the gap, the wall, the coin, the spikes, the flag, the cloud),
+  so a grown-up can see what each level is about.
 - **Skipping** is tapping a later level on the Map, which plays it; nothing
   else is needed and nothing is lost.
-- **Finished** is all five stars (Levels 2 to 6), in any order and by any
+- **Finished** is all six stars (Levels 2 to 7), in any order and by any
   fix. Then comes "you made a game" (§4.5).
 
-### 3.11 The first play, and a child who only plays
+### 3.12 The first play, and a child who only plays
 
 - **The first play** (#28's H1) is the built-in Moy's Jump, from Games, in
   Play. Junior is not there, so there are no hints and no stars (rule L1):
   the game alone carries it. Level 1 is whole, so the first play works: the
-  keys on the ground, a walk, two jumps, and the open edge to Level 2.
-- **Level 2 is where the built-in stops.** Its wall is too tall for jump 3,
-  and it wears the **wrench sign**, Moy with a wrench, painted on the wall's
-  face: the cart's own art, the picture of the first open's card (§4.5). It
-  says "to be made" without a word, and stays as a picture once the wall is
-  cleared. The child jumps at it and cannot pass. The game ends when the
-  child quits from the pause card, whose key the key chip names (#28), and
+  keys on the ground, a walk, and the open edge to Level 2. On a touch
+  screen the touch controls play it (§3.13).
+- **Level 2 is where the built-in stops.** It has no jump, and its gap wants
+  one. At the gap's edge the ↑ key is drawn on the ground beside the
+  **wrench sign**, Moy with a wrench on a signpost: the cart's own art, the
+  picture of the first open's card (§4.5). It says "to be made" without a
+  word, and stays as a picture once the jump is made. The child presses ↑
+  and nothing happens; Moy walks into the gap and the level starts again.
+  The game ends when the child quits from the pause card, whose key the key
+  chip names (#28) or the touch controls' back control opens (§3.13), and
   that first end is H2's moment: the hand on Make.
 - **The first make** copies Moy's Jump and opens the copy in Junior on
-  Level 2, the wall in the frame and H3 on the jump's number (§4.6). H3's
-  change is Level 2's fix, so H4's Play takes Moy over the wall the first
-  play stopped at, and the ladder goes on from Level 3 with Junior's hints.
-- **A child who only plays** meets Level 1 and the wall each time they open
+  Level 2, the gap in the frame and H3 on the missing jump (§4.6). H3's rule
+  is Level 2's fix, so H4's Play takes Moy over the gap the first play
+  stopped at, and the ladder goes on from Level 3 with Junior's hints.
+- **A child who only plays** meets Level 1 and the gap each time they open
   the built-in. The console's other games are beside it in Games, and once
   the child has a copy, it is in Mine and plays as far as they have made it,
   to YOU WIN when it is finished. The built-in never changes, so a younger
   brother or sister meets the same first play (Q11).
+
+### 3.13 Touch controls beside the game
+
+(owner, 2026-12-01, Q9)
+- **Wherever touch is the input** (Play, Junior's frame, the browser
+  console on a touch screen), the game has touch controls at its sides: a
+  d-pad's arrows on one side, the action on the other, and a small back
+  control among them that opens the pause card.
+- **Beside the game, never over it.** They stand in the margins the game
+  leaves; where a screen leaves none, the game is drawn smaller between
+  them. In Junior's frame Moy's hint bubble keeps its corner (§4.4).
+- **Touch is the input** on a host with a touch screen until a key or pad
+  press is seen; that press hides the controls, and a touch on the screen
+  brings them back.
+- **They press the cart's buttons,** as the keys do, so the cart sees no
+  difference (rule L1). On touch, a hint's key pictures are the controls'
+  own: the d-pad's ↑ rather than a key cap.
+- **The back control is #28's way out on touch.** It answers #28's Q1 (a
+  way out of a game on a touch screen) for every game, in Play and in
+  Junior.
 
 ---
 
@@ -445,16 +541,17 @@ child is stuck.
 ### 4.3 Which hint
 
 - **The current level's,** unless a target it rests on is missing.
-- **A target** is a tile on a page that a hint points at (Level 2's is the
-  number of a jump on Moy's page). A level also names the earlier levels
-  whose fixes it needs to be played at all: Level 2 needs Level 1's jump,
-  and Level 6 needs Level 1's jump and Level 5's flag.
+- **A target** is a tile on a page that a hint points at (Level 2's is a
+  jump on Moy's page, Level 3's the number of that jump). A level also names
+  the earlier levels whose fixes it needs to be played at all: Levels 3 and
+  4 need Level 2's jump, and Level 7 needs Level 6's flag. The walk, which
+  every level needs, is the "can't move" hint's (§4.2) on every level.
 - **A missing target:** when a needed level's target is not there, that
-  level's hint shows first: Level 1's, for a child at Level 6 who has taken
-  the jump out; Level 5's, for one who skipped to Level 6 and whose flag does
-  nothing. A fix made another way (the gap filled, the wall erased) can
-  leave a target missing and send an earlier hint; the hint is a suggestion,
-  and the level still counts however it is beaten.
+  level's hint shows first: Level 2's, for a child at Level 3 or 4 who has
+  taken the jump out; Level 6's, for one who skipped to Level 7 and whose
+  flag does nothing. A fix made another way (the gap filled, the wall
+  erased) can leave a target missing and send an earlier hint; the hint is a
+  suggestion, and the level still counts however it is beaten.
 - This reads the program only to pick a hint (L2).
 
 ### 4.4 How a hint looks and goes
@@ -478,13 +575,13 @@ child is stuck.
 ### 4.5 The first open, and the end
 
 - **The first open of a copy:** the frame's game starts on the first
-  level that has no star, Level 2 for a fresh copy, so the wall the first
+  level that has no star, Level 2 for a fresh copy, so the gap the first
   play stopped at is in the frame. The bubble shows the game with the wrench
-  sign (§3.11) and five empty stars, until the first tap anywhere. When the
+  sign (§3.12) and six empty stars, until the first tap anywhere. When the
   copy is #28's first make, H3 takes the bubble instead (§4.6).
-- **"You made a game":** when the fifth star lands,
+- **"You made a game":** when the sixth star lands,
   - the game shows its YOU WIN;
-  - Moy jumps in the corner with the five stars;
+  - Moy jumps in the corner with the six stars;
   - the cart's cover becomes a snapshot of the child's Level 1;
   - the console's badge **Game Maker** unlocks (a shell badge, §8.4).
 
@@ -492,17 +589,25 @@ child is stuck.
 
 ### 4.6 The first-run hints
 
-#28's first play and first make are this cart's first two steps (§3.11):
-- **H1 and the first play** are the built-in's Level 1 and the wall at
+#28's first play and first make are this cart's first two steps (§3.12):
+- **H1 and the first play** are the built-in's Level 1 and the gap at
   Level 2. Junior is not in them.
 - **H2** points at Make the first time a game ends, which for most children
-  is quitting at the wall.
-- **H3** is Level 2's hint 2 in #28's form: the hand on the jump's number
-  and a bigger jump arc beside it. While H3 is up, Level 2's own hints wait,
-  so one hand points, not two. Any saved change completes H3 as #28 has it;
-  the star still needs Moy over the wall.
-- **H4** (Play) takes Moy over the wall. Then the first-run record is done,
+  is quitting at the gap.
+- **H3** is Level 2's hint 2 in #28's form: the hand on "+ rule" on Moy's
+  page, then on "↑ pressed", the strip's + and "jump", with Moy's arc over
+  the gap beside the strip. It is a rule added in three picks, not #28's one
+  number ("jump 3 → 6"), because the built-in has no jump to change (Q10);
+  the hand follows each pick (§4.4). H3 completes when Moy's page has a jump
+  on a pressed key, not at the first saved change as #28's one-number H3
+  does, so a picked trigger alone does not end it. While H3 is up, Level
+  2's own hints wait, so one hand points, not two; the star still needs Moy
+  over the gap. This H3 replaces #28's.
+- **H4** (Play) takes Moy over the gap. Then the first-run record is done,
   and Junior's level hints carry the ladder from Level 3.
+- **On a handheld** #28's first make is the full Editor, where H3 adds the
+  jump's block (`if btnp("up"): jump(3)`) in the Blocks tab, and the browser
+  console's Junior carries the rest of the ladder (Q11, Q12).
 
 ---
 
@@ -518,7 +623,6 @@ them.
 | **bumps** (trigger) | when | the other thing's picture with a yellow star burst at its corner ("Moy bumps me" is Moy's picture) | things' pages; the hero's | 1 |
 | **fall n** | move | the hero with a down arrow, and the number's dots; 0 is an empty ring | the hero's page | 1 |
 | **move direction n** | move | a thick arrow pointing its way, and the dots | things' pages | 3 |
-| **carry** | move | Moy standing on a bar with a firm top edge | things' pages | 3 |
 | **counter ± n** | world | the counter's picture with a + or − badge, and the dots | every page | 5 |
 | **counter reaches n** (trigger) | when | the counter's picture, an equals sign and the dots | every page | 5 |
 | **bumps the ground** (trigger) | when | a Ground block with the star burst | things' pages | 5 |
@@ -526,17 +630,21 @@ them.
 | **wait n** | time | an hourglass, and the dots (half-seconds) | in any strip | 5 |
 | **again** | time | an arrow curling back to the strip's first tile | a strip's last tile | 5 |
 
+- **The solid switch** (phase 3) stands at the top of every thing's page but
+  the hero's: the thing's picture with Moy standing on it and a firm edge
+  under him, lit when on. A tap flips it as one undo step, and the game
+  restarts. It is the picture's flag 0 (§2.1), so the same picture's switch
+  is the same on every page that shows it.
 - **always** is a strip with no condition, and a page has at most one, the
   way it has one "level starts". The picker offers it while the page has
   none. Its actions run every frame after the page's other rules.
 - **move** steps the thing along its direction each frame and turns it
-  round at Ground and at the level's edges. Its picker is the four arrows
-  and then the number. A thing's direction is kept per thing, so each cloud
-  turns on its own.
-- **carry** joins the bumping hero to the thing, as on a lift, until the hero
-  jumps or walks off. The body keeps the hero on top and moves it with the
-  thing. It is what makes the cloud a platform without a fourth kind of tile.
-  A child can put it on anything ("I can stand on coins").
+  round at Ground, at a solid thing and at the level's edges. Its picker is
+  the four arrows and then the number. A thing's direction is kept per
+  thing, so each cloud turns on its own. A moving solid thing carries a hero
+  standing on it and pushes one it walks into (§2.1): that is what makes the
+  cloud a platform, and a child can make anything one ("I can stand on
+  coins").
 - **A sound** never starts again while the same strip's sound still plays, so
   "always → a sound" is a loop, not a buzz.
 - **wait and again** make a strip a little timeline. The actions before the
@@ -575,7 +683,8 @@ them.
   kinds over the page:
   - Ground cells hatched, with their firm edges;
   - Backdrop cells faded behind a dotted outline;
-  - every thing ringed, with its dot.
+  - every thing ringed, with its dot, and a solid thing hatched inside its
+    ring, as Ground is.
 
   It stays on until switched off. Off, the page shows the pictures as the
   game does, Backdrop faded.
@@ -636,9 +745,11 @@ The rules are the Blocks tab's program (`blocks.json`), as today. The new
 tiles are new Moybyte-side blocks in the catalog (`runtime/editors/blocks_catalog.py`),
 each compiled by `runtime/editors/blocks.py` to verbs the cart API has, through
 helpers emitted only where used:
-- **bump:** the edge of `touching`, the last frame's answer kept on the thing;
-- **move:** `move_actor`, with `fget` and `mget` for Ground and the
-  thing's direction kept on the thing;
+- **bump:** the edge of `touching`, the last frame's answer kept on the
+  thing; on a solid thing, the edge of the body's contact with it (the
+  thing the hero stood on or was stopped by that frame);
+- **move:** `move_actor`, with `fget` and `mget` for Ground, `touching` for
+  the solid things in its way, and the thing's direction kept on the thing;
 - **wait and again:** a timeline whose place is kept on the thing (or in a
   variable on the level's page).
 
@@ -651,8 +762,12 @@ The starter's procs are what its action tiles call, as walk and jump are
 today (`_PROC_ACTIONS`):
 - `fall(n)` sets the frame's pull;
 - `sound(n)` plays a sound and tells the doors one played;
-- `carry` joins the hero to the thing;
-- the body proc, a bare call, stays hidden.
+- the body proc, a bare call, stays hidden. It stops the hero at Ground and
+  at the solid things (the actors whose picture has flag 0, read with
+  `fget`), and moves a hero standing on one by that thing's step (§2.1).
+
+The solid switch is no block: it is the picture's flag in the flags file
+(§8.2).
 
 The Blocks tab shows every one of these blocks, so Back to Junior stays open
 after a visit to the full Editor.
@@ -661,7 +776,7 @@ after a visit to the full Editor.
 
 | what | where it lives |
 |---|---|
-| the kinds | the flags file's bit 0 (Ground) and the scenes' actors (Things), as today |
+| the kinds | the flags file's bit 0 (Ground, and a solid thing's picture) and the scenes' actors (Things), as today |
 | the backdrop picture | the image `backdrop.moyimg`, a paint image, drawn with `image("backdrop")` |
 | the sky | the colour of the drawing code's `cls` |
 | the doors | the starter's hidden code |
@@ -674,7 +789,7 @@ A Moybyte-side field beside `"editor": "junior"`, in Moy's Jump's manifest
 and so in every copy of it. It names the hero and, for each level, its hint
 (the page, the strip or the number it suggests), its target, the earlier
 levels it needs (§4.3), and `"star": false` for a level that ships whole
-(Level 1), whose hint shows only on a stall and which earns no star.
+(Level 1), whose hint is the "can't move" hint and which earns no star.
 
 ```json
 "moybyte": {
@@ -682,9 +797,10 @@ levels it needs (§4.3), and `"star": false` for a level that ships whole
   "junior": {
     "hero": "moy",
     "challenges": [
-      {"page": "moy", "rule": ["press:up", "jump"], "target": "act:jump", "star": false},
-      {"page": "moy", "number": "jump", "target": "number:jump", "needs": [0]},
-      {"page": "coin", "add": "sfx", "target": "strip:touch:moy"}
+      {"page": "moy", "rule": ["hold:left_right", "walk"], "target": "act:walk", "star": false},
+      {"page": "moy", "rule": ["press:up", "jump"], "target": "act:jump"},
+      {"page": "moy", "number": "jump", "target": "number:jump", "needs": [1]},
+      {"page": "coin", "add": "sfx", "target": "strip:touch:moy", "needs": [1]}
     ]
   }
 }
@@ -721,7 +837,6 @@ Each phase lands on its own and leaves Junior whole.
    - The "always" strip in the reader and the picker.
    - Bump rules on the things' pages, compiled to the touch's edge.
    - The `sound` proc and its no-buzz rule.
-
    - Peek code goes from the bar and Grow takes its place; the full Editor
      opens on the rule last touched (§7).
 
@@ -732,18 +847,21 @@ Each phase lands on its own and leaves Junior whole.
 2. **The kinds in Map and Paint:** the three drawers, the looks, "show me",
    drawer moves as one undo step, the sky stamp.
 3. **Moy's Jump becomes the starter:**
-   - its levels laid out as §3: Level 1 whole, the five challenges, the
-     wrench sign, the doors, the critter, the free level;
-   - move and carry;
+   - its levels laid out as §3: Level 1 whole and without a jump, the six
+     challenges, the wrench sign, the doors, the critter, the free level;
+   - solid things: the switch, the body's stop, riding and pushing (§2.1),
+     and their mark in "show me";
+   - move;
    - the Junior field;
    - stuck detection and the two hint tiers, the general hints;
    - stars, skip, the badge and the end;
-   - the touch pad (§10.1) and the first open's card.
+   - the touch controls beside the game, with their back control (§3.13),
+     and the first open's card.
 
-   The built-in goes unfinished in the same change that brings its hints,
-   its stars and #28's hand-over (§4.6), so no build carries an unfinished
-   Moy's Jump that Junior cannot guide. Its goldens and the first-run
-   journey test move with it.
+   The built-in loses its jump in the same change that brings its hints, its
+   stars and #28's hand-over with the new H3 (§4.6), so no build carries an
+   unfinished Moy's Jump that Junior cannot guide. Its goldens and the
+   first-run journey test move with it.
 4. **The backdrop picture:** Paint's backdrop, and its draw in the starter.
 5. **Later:**
    - counters as pictures;
@@ -761,22 +879,22 @@ before it is built, as Junior's did.
 
 ## 10. The design walked as four people
 
-The draft was walked as each of the four, and walked again after the
-owner's answers (one cart, no code in Junior). Every failure is listed with
-its answer; *revised* marks an answer that changed the draft, and the change
-is folded into §1–§9.
+The draft was walked as each of the four, and walked again after each round
+of the owner's answers (one cart and no code in Junior; then Q4 to Q11).
+Every failure is listed with its answer; *revised* marks an answer that
+changed the draft, and the change is folded into §1–§9.
 
 ### 10.1 A 6-year-old alone, who cannot read
 
 | failure | answer |
 |---|---|
-| She sees a broken game and thinks the console is broken. | *Revised:* her first play's Level 1 is whole (§3.11). The first thing that does not work is Level 2's wall, which wears the wrench sign, the picture of the first open's card (Moy, a wrench, five empty stars, §4.5); each level's new thing is the only new picture in it; the doors wear the missing idea. |
-| She plays Moy's Jump from Games, cannot get over the wall, and nothing in Play says why. | *Revised:* the wrench sign says it is to be made, and quitting brings #28's H2 to Make, where her copy opens on that wall with H3 on the jump's number (§3.11, §4.6). Junior's hints do not reach Play (rule L1). |
+| She sees a broken game and thinks the console is broken. | *Revised:* her first play's Level 1 is whole, a walk to the right (§3.3). The first thing that does not work is Level 2's gap, beside the wrench sign, the picture of the first open's card (Moy, a wrench, six empty stars, §4.5); each level's new thing is the only new picture in it; the doors wear the missing idea. |
+| She plays Moy's Jump from Games, presses ↑ at the gap and nothing happens, and nothing in Play says why. | *Revised:* the ↑ drawn at the gap's edge and the wrench sign say a jump is to be made; quitting brings #28's H2 to Make, where her copy opens on that gap with H3's hand on adding the jump (§3.12, §4.6). Junior's hints do not reach Play (rule L1). |
 | She never plays in the frame: "tap the game to play it" is words. | *Revised:* the idle hint (§4.2), a hand tapping the game, then the arrows. |
-| On a P4 used by touch alone there is no ↑ to press, so she cannot even get stuck. | *Revised:* on a host that has seen no key or pad press, a touch pad (← → ↑) stands under the frame in the keys' pill's place. It is the same need as #28's Q1. |
-| The picker shows nine key tiles and the bumps; she cannot pick one by a word. | Hint 2's bubble shows the strip in pictures, and the tile it points at wears a ring in the picker (*revised*: the ring). Nothing else changes, and any tile works. |
+| On a P4 used by touch alone there are no keys: she cannot play, get stuck, or get out of the game. | *Revised:* touch controls beside the game wherever touch is the input: the arrows on one side, the action on the other, and a back control (§3.13, owner Q9). The back control answers #28's Q1. |
+| H3 asks for a whole rule, three picks, and the picker shows nine key tiles and the bumps; she cannot pick one by a word. | Hint 2's bubble shows the strip in pictures, the hand goes pick by pick, and the tile it points at wears a ring in the picker (*revised*: the ring). Nothing else changes, and any tile works. |
 | She does not know which + to tap. | Hint 2's hand points at the + itself. |
-| A hint covers the game while she plays. | The bubble stands beside the frame, never over it (§4.4). |
+| A hint or the touch controls cover the game while she plays. | The bubble and the controls stand beside the frame, never over it (§3.13, §4.4). |
 | She bins the walk rule and Moy freezes. | *Revised:* the "can't move" hint (§4.2); Undo too. |
 | An edit restarts the level and she loses her place. | A level is one screen, so the place is a few steps away. |
 
@@ -785,21 +903,22 @@ is folded into §1–§9.
 | failure | answer |
 |---|---|
 | He closes the first hint with × and later stalls with no help. | *Revised:* × hides that level's hints for the session, not every hint for good as #28's × does; a tap on Moy brings them back. |
-| He skips to Level 6 from the Map, and the flag does nothing. | *Revised:* a level names the earlier fixes it needs (§4.3), so Level 6's stall shows Level 5's flag first while the flag has no rule, then the cloud's. |
-| He only wants to play. | Level 1 plays whole and the built-in stops at Level 2's wall; Games holds the console's other games, and a copy he makes is in Mine and plays as far as he has made it (§3.11, Q11). |
-| He gets past every level with the Map (Ground over the gap, the wall erased, the doors erased). | Accepted (§1): the stars count. The thumbnails' pictures say what each level was about, and the ideas wait in the free level and the second starter. |
-| He writes "always → next level" and expects every star. | *Revised:* a level is beaten only when the game moves on with Moy in its right quarter (§3.10). |
-| He wants the badge after skipping. | The Map shows the empty stars; the badge needs all five (§3.10). |
+| He skips to Level 7 from the Map, and the flag does nothing. | *Revised:* a level names the earlier fixes it needs (§4.3), so Level 7's stall shows Level 6's flag first while the flag has no rule, then the cloud's. |
+| He skips to Level 3, which has no jump to make bigger. | Level 3 needs Level 2's jump, so Level 2's hint shows first (§4.3). |
+| He only wants to play. | Level 1 plays whole and the built-in stops at Level 2's gap; Games holds the console's other games, and a copy he makes is in Mine and plays as far as he has made it (§3.12, Q11). |
+| He gets past every level with the Map (Ground over the gaps, the wall erased, the doors erased or switched off solid). | Accepted (§1): the stars count. The thumbnails' pictures say what each level was about, and the ideas wait in the free level and the second starter. |
+| He writes "always → next level" and expects every star. | *Revised:* a level is beaten only when the game moves on with Moy in its right quarter (§3.11). |
+| He wants the badge after skipping. | The Map shows the empty stars; the badge needs all six (§3.11). |
 | He is bored of platformers. | Paint and Music are always open; Catch the Stars is the second starter (phase 5). |
 
 ### 10.3 A parent glancing over
 
 | failure | answer |
 |---|---|
-| The game looks buggy. | Its card in Games and in Make says it is unfinished on purpose (§3.1), and the wall wears the wrench sign; with **Aa** on, each hint has a line of words ("The wall is too tall. On Moy's page: a bigger jump."). |
-| They cannot see how far the child got. | The Map's stars and each level's picture (§3.10). |
+| The game looks buggy. | Its card in Games and in Make says it is unfinished on purpose (§3.1), and the gap wears the wrench sign; with **Aa** on, each hint has a line of words ("Moy cannot jump. On Moy's page: ↑ pressed, jump."). |
+| They cannot see how far the child got. | The Map's stars and each level's picture (§3.11). |
 | They worry the child broke the console's game. | It is the child's copy; the built-in in Games stays as it shipped, and Make offers a fresh copy. |
-| On a handheld, the console's first game stops at Level 2 and there is no Junior. | The full Editor fixes it, as #28's first make there changes the jump's number; on the kids desk the browser console's Junior does, with its hints (§3.1, Q11). |
+| On a handheld, the console's first game stops at Level 2 and there is no Junior. | A handheld is made in the browser (owner, Q11): the browser console's Junior finishes the copy, with its hints. #28's first make there adds the jump in the full Editor's Blocks tab (§4.6, Q12). |
 | "always → a sound" makes a constant buzz. | *Revised:* a strip's sound does not start again while it plays (§5). |
 | They see the child "cheat" by erasing a wall. | By design that is a fix (§1); the level's picture says what it was for. |
 | They want to see the real code. | Junior shows none. Grow opens the full Editor on its Blocks tab with the child's last rule selected, and its Code tab holds the same program (§7). |
@@ -809,26 +928,29 @@ is folded into §1–§9.
 | failure | answer |
 |---|---|
 | Gravity 0, then a jump: Moy flies off the top for good. | *Revised:* the level's ceiling (§2.3). Moy floats along the top and can walk on. |
-| Gravity 10: the jump barely lifts. | It is an experiment; stall sends Level 2's hint, whose bubble shows the gravity's number beside the jump's. |
-| The jump binned on Level 1: Moy falls in the first gap. | Level 1's hints show on the stall (§3.3); Undo too. |
+| Gravity 10: the jump barely lifts. | It is an experiment; stall sends Level 3's hint, whose bubble shows the gravity's number beside the jump's. |
+| The walk binned on Level 1: Moy stands still. | The "can't move" hint (§4.2); Undo too. |
+| The jump binned after Level 2: Moy cannot reach Level 4's coins. | Level 2's hint shows first (§4.3); Undo too. |
 | Ground stamped everywhere, Moy's start included. | *Revised:* the buried hero is lifted (§2.3); the stall hint shows the eraser. |
 | The ground picture moved to Backdrop: Moy falls through every level. | *Revised:* the "falling through" hint shows "show me" and the Ground drawer (§4.2); Undo, or drag it back. |
 | Moy moved to the Ground drawer: there is no hero. | *Revised:* the "no hero" hint (§4.2); Moy's rules wait on the dashed page (§2.1). |
 | "always → level again": the level restarts every frame. | *Revised:* the runaway hint lights the strip and points at Undo (§4.2). |
 | "Moy bumps me → score +1" on a thing that stays: 60 points a second. | *Revised:* a bump fires once per touch (§2.2). |
 | Jump 10 and walk 10. | The ceiling holds it; it is a fun game, and the stars still need Moy through each level. |
-| "Moy bumps me → carry" on the spikes. | Moy rides the spikes and starts again: both rules run, which is the lesson. |
+| Every thing switched solid, coins and spikes included. | Moy stands on coins and spikes. A bump on a solid thing is the landing or the walk into it (§2.2), so the coins still score and the spikes still start the level again: the switch is the lesson. |
+| The cloud switched off solid on Level 7: it moves, and Moy falls through. | *Revised:* Level 7's hint 2 points at the switch first (§3.9). |
+| A moving solid thing walks into Moy, who stands against a wall. | *Revised:* a push that would put Moy into Ground does not happen; the thing turns round (§2.1). |
 
 ---
 
 ## 11. Questions for the owner
 
-Each open question has a recommendation, and the design above assumes it.
-The answered ones keep their question and record the decision.
+The answered questions keep their question and record the decision. An open
+question has a recommendation, and the design above assumes it.
 
 - **Q1. Which cart the first make opens.** *Decided (owner, 2026-12-01):*
   one cart. Moy's Jump is the unfinished starter, so #28's first make copies
-  Moy's Jump as #28 has it, and its H3 on "jump 3" is Level 2's fix (§4.6).
+  Moy's Jump, and its H3 is Level 2's fix (§4.6).
 - **Q2. The starter's name.** *Decided (owner, 2026-12-01):* there is no
   second cart to name. The starter is Moy's Jump, and its description says
   it is unfinished (§3.1).
@@ -839,42 +961,52 @@ The answered ones keep their question and record the decision.
   ("not sure it's useful to show a kid who can't read the code, I would keep
   it separate"). Peek code goes, Grow takes its place, and the code is the
   full Editor's (§7).
-- **Q4. Levels 2 and 4 both named spikes.** Things pass through, so Level 2's
-  spikes would not stop Moy before Level 4 teaches them to hurt.
-  *Recommendation:* Level 2 is a tall wall of Ground, and the spikes first
-  appear in Level 4.
-- **Q5. Levels 3 and 4 are not blocked by what they lack.**
-  *Recommendation:* the wall with a door whose face shows the missing idea
-  and which opens when the game sees it work (§3.2), rather than leaving those
-  levels beatable unfixed.
-- **Q6. What "order" means at Level 5.** *Recommendation:* what comes next:
-  the flag gets "next level", and the hint's strip shows a cheer, then the
-  next level, so order is seen.
-- **Q7. The cloud as a platform.** A moving thing cannot be Ground.
-  *Recommendation:* the "carry" action, a bump rule on the thing, rather
-  than a fourth kind of tile.
-- **Q8. The sky's one tap.** *Recommendation:* a tap steps through six skies,
-  rather than opening a palette.
-- **Q9. The touch pad under the frame.** *Recommendation:* yes, on a host
-  that has seen no key or pad, the same answer as #28's Q1 at Junior's size.
-- **Q10. Level 1 whole.** The owner's ladder (§1) makes every level
-  impossible until one idea is added, the first an event (the jump). With
-  one cart, Level 1 is also the first play: in Play, where Junior's hints do
-  not reach (rule L1), and on the handhelds, whose first make is the full
-  Editor. A Level 1 without a jump is a game named for jumping whose first
-  screen cannot be crossed, on every board, with nothing to say why; and
-  #28's H3 (one number) becomes adding a rule (three picks), unguided on a
-  handheld. *Recommendation:* Level 1 ships whole and the challenges are
-  Levels 2 to 6, five stars. The first play succeeds, "↑ pressed → jump" is
-  the first rule a child sees, H3's number is Level 2's fix, and the child
-  still makes events at Levels 3 to 5 (a bump that plays a sound, the
-  spikes, the flag). The other way keeps the event as a fix, at the cost of
-  a first play that cannot be crossed.
-- **Q11. An unfinished game on every board.** Moy's Jump is seeded
-  everywhere, so a child who only plays, or plays on a handheld, meets
-  Level 2's wall in the built-in for good; a copy is finished in Junior (the
-  P4s, the browser console) or in the full Editor. *Recommendation:* accept
-  it. The wrench sign and the card's description say it is unfinished on
-  purpose, Games holds the console's other games, and the child's own copy
-  plays to YOU WIN in Mine. A whole Moy's Jump in Games beside the starter in
-  Make would be the two carts the owner's answer removed.
+- **Q4. Two levels named spikes.** The owner's first ladder had spikes at
+  its number level and at its condition level; things pass through, so the
+  first spikes would not stop Moy before the later level taught them to
+  hurt. *Decided (owner, 2026-12-01), as recommended:* the number level
+  (Level 3) is a tall wall of Ground, and the spikes first appear at the
+  condition level (Level 5).
+- **Q5. Levels not blocked by what they lack** (the coins, Level 4; the
+  spikes, Level 5). *Decided (owner, 2026-12-01), as recommended:* the wall
+  with a door whose face shows the missing idea and which goes when the game
+  sees it work (§3.2), rather than leaving those levels beatable unfixed.
+  With solid things (Q7), the door is a solid thing.
+- **Q6. What "order" means.** *Decided (owner, 2026-12-01), as
+  recommended:* what comes next: the flag gets "next level" (Level 6), and
+  the hint's strip shows a cheer, then the next level, so order is seen.
+- **Q7. The cloud as a platform.** The draft said a moving thing cannot be
+  Ground and proposed a "carry" action. *Decided (owner, 2026-12-01),
+  reversed:* "A moving thing cannot be Ground — why not? A moving thing can
+  have collision." A thing has a solid switch on its page; a solid thing is
+  stood on and blocks like Ground, keeps its rules and can move, and a hero
+  standing on it rides it. The cloud is a moving solid thing, and "carry" is
+  gone (§2.1, §5).
+- **Q8. The sky's one tap.** *Decided (owner, 2026-12-01), as recommended:*
+  a tap steps through six skies, rather than opening a palette (§6.1).
+- **Q9. Touch controls.** *Decided (owner, 2026-12-01):* yes, on the SIDES
+  of the game, the arrows on one side and the action on the other, beside
+  the game and not over it, wherever touch is the input. A small back
+  control in the set is the way out on touch, which answers #28's Q1
+  (§3.13).
+- **Q10. Level 1.** The owner's ladder makes every level impossible until
+  one idea is added, the first an event (the jump), but with one cart
+  Level 1 is also the first play, where Junior's hints do not reach.
+  *Decided (owner, 2026-12-01), the owner's variant of the
+  recommendation:* Level 1 is "just go right", a short, whole, playable walk
+  with no gap and no jump needed, and the six ideas return as Levels 2 to 7:
+  the jump at a gap (an event), a tall wall (a number), silent coins (an
+  event and an action), harmless spikes (a condition), a flag that does
+  nothing (what comes next), a still cloud (a repeat). Six stars; the
+  built-in stops at Level 2's gap with the wrench sign, and #28's H3 adds
+  the jump rule rather than changing a number (§3, §4.6).
+- **Q11. An unfinished game on every board.** *Decided (owner, 2026-12-01),
+  as recommended:* the unfinished built-in is on every board, and the
+  handheld is "supposed to be edited in the browser" (§3.1, §3.12).
+- **Q12. #28's H3 on a handheld.** The handheld's first make is the full
+  Editor (#28), which no longer has a jump's number to change.
+  *Recommendation:* H3 there adds the jump's block in the Blocks tab, guided
+  by #28's hand as on the other boards, and the browser console's Junior
+  carries the rest of the ladder (§4.6). The other way sends the first make
+  on a handheld to the browser, which a child alone with a handheld cannot
+  reach.
