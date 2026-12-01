@@ -97,8 +97,9 @@ KEY_SECTION = "moybyte.key"
 KEY_MAGIC = "moybyte-aot 1\n"
 
 # The compilers, by the key's `target` field. `sha256` is the pin; `url` is
-# where a missing binary is fetched from (the fork's release assets).
-RELEASE = "https://github.com/moybyte-org/wasm-micro-runtime/releases/download/wamrc-2.4.5-moybyte-4"
+# where a missing binary is fetched from: the fork's release assets, kept in
+# the release bucket at tools/<tag>/ (os.moybyte.com/releases/, functions/releases/).
+RELEASE = "https://os.moybyte.com/releases/tools/wamrc-2.4.5-moybyte-4"
 COMPILERS = {
     "xtensa": {
         "file": "wamrc-xtensa",

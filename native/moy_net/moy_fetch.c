@@ -48,6 +48,7 @@ typedef struct {
     uint8_t stream;
     int hc;                         // a stream's connection while its body comes, else 0
     uint32_t wn, rn;                // a stream's bytes in, bytes taken
+    uint32_t from;                  // a stream's first byte asked for
 } slot_t;
 
 static slot_t *s_slot;                  // MOY_FETCH_SLOTS, kernel memory at the first open
@@ -150,7 +151,8 @@ static void stream_head(int i) {
     slot_t *s = &s_slot[i];
     int status = 0;
     uint32_t clen = 0;                  // the window takes the body whatever it says
-    int hc = moy_httpc_open_ex(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, &status, &clen);
+    int hc = moy_httpc_open_from(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, s->from, &status,
+                                 &clen);
     if (s->closing) {
         s->hc = hc > 0 ? hc : 0;
         slot_free(s);                   // closed while its head came
@@ -328,7 +330,8 @@ int moy_fetch_tls(void) {
     return moy_conn_verifies();
 }
 
-static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t *h);
+static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
+                     uint32_t *h);
 
 // The client's lock, the lease table's (moy_lease.h, weak: an image without
 // the kernel's table has one client task): the face on the VM's task and a
@@ -352,19 +355,25 @@ static void client_unlock(void) {
 
 int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h) {
     client_lock();
-    int r = open_slot(owner, url, cap, 0, h);
+    int r = open_slot(owner, url, cap, 0, 0, h);
     client_unlock();
     return r;
 }
 
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h) {
+    return moy_fetch_stream_from(owner, url, window, 0, h);
+}
+
+int moy_fetch_stream_from(uint32_t owner, const char *url, uint32_t window, uint32_t start,
+                          uint32_t *h) {
     client_lock();
-    int r = open_slot(owner, url, window, 1, h);
+    int r = open_slot(owner, url, window, 1, start, h);
     client_unlock();
     return r;
 }
 
-static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t *h) {
+static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
+                     uint32_t *h) {
     int tls;
     char host[MOY_URL_HOST_MAX];
     uint16_t port;
@@ -425,6 +434,7 @@ static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, 
     s->stream = (uint8_t)stream;
     s->hc = 0;
     s->wn = s->rn = 0;
+    s->from = from;
     LOCK();
     s->state = MOY_FETCH_QUEUED;
     UNLOCK();

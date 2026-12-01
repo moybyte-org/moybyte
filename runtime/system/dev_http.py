@@ -10,10 +10,13 @@ Needs the `http` permission.
                      console that cannot verify one (`tls()` False: the
                      host) refuses it, a redirect to it too (OSError
                      EPROTONOSUPPORT)
-  stream(url, window=65536) -> Stream
+  stream(url, window=65536, start=0) -> Stream
                      a GET whose body of any length comes through a window
                      of `window` bytes (at most CAP_MAX), taken as it comes:
-                     the worker waits while the window is full
+                     the worker waits while the window is full. With
+                     `start`, the body from that byte on (a Range): a
+                     server that honours it answers 206, one that does not
+                     200 and the whole body
   tls() -> bool      whether this console's https verifies
   take() / dial() / settle()
                      the radio lease and the link asked for ahead of a
@@ -225,10 +228,10 @@ def get(url, cap=16384, on_done=None):
     return req
 
 
-def stream(url, window=65536):
+def stream(url, window=65536, start=0):
     p = _D.need("http")
     _hold(p)
-    h = _N.stream(p, str(url), int(window))
+    h = _N.stream_from(p, str(url), int(window), int(start))
     if h < 0:
         _settle()
         raise _D.error(-h)

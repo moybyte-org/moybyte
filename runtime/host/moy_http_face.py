@@ -7,9 +7,9 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "open", "state", "read", "stream", "take", "tls", "close", "sweep", "count", "source",
-    "run", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM", "CAP_MAX",
-    "ETLS", "ECERT",
+    "open", "state", "read", "stream", "stream_from", "take", "tls", "close", "sweep", "count",
+    "source", "run", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM",
+    "CAP_MAX", "ETLS", "ECERT",
 )
 
 QUEUED = 1
@@ -27,6 +27,7 @@ _SIGS = (
     ("moy_fetch_state", [_c.c_uint32, _c.POINTER(_c.c_int), _c.POINTER(_c.c_uint32), _c.POINTER(_c.c_int)], _c.c_int),
     ("moy_fetch_read", [_c.c_uint32, _c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_fetch_stream", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_fetch_stream_from", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
     ("moy_fetch_take", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_fetch_tls", [], _c.c_int),
     ("moy_fetch_close", [_c.c_uint32], _c.c_int),
@@ -65,6 +66,12 @@ def read(h, off, buf):
 def stream(owner, url, window):
     h = _c.c_uint32()
     rc_ = _lib().moy_fetch_stream(int(owner), _f.cstr(url), int(window), _c.byref(h))
+    return rc_ if rc_ < 0 else h.value
+
+
+def stream_from(owner, url, window, start):
+    h = _c.c_uint32()
+    rc_ = _lib().moy_fetch_stream_from(int(owner), _f.cstr(url), int(window), int(start), _c.byref(h))
     return rc_ if rc_ < 0 else h.value
 
 

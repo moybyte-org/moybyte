@@ -467,8 +467,8 @@ class _AsShell:
     def get(self, url, cap):
         return self._as_shell(self._face.get, url, cap)
 
-    def stream(self, url, window):
-        return self._as_shell(self._face.stream, url, window)
+    def stream(self, url, window, start=0):
+        return self._as_shell(self._face.stream, url, window, start)
 
 
 def _http_worker():

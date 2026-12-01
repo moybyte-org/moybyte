@@ -1052,6 +1052,16 @@ int moy_httpc_open_range(const char *url, const char *agent, uint32_t start, uin
     return open_with(url, agent, 0, range, status, clen);
 }
 
+int moy_httpc_open_from(const char *url, const char *agent, uint32_t flags, uint32_t start,
+                        int *status, uint32_t *clen) {
+    char range[32];
+    if (start == 0) {
+        return open_with(url, agent, flags, "", status, clen);
+    }
+    snprintf(range, sizeof(range), "Range: bytes=%lu-\r\n", (unsigned long)start);
+    return open_with(url, agent, flags, range, status, clen);
+}
+
 // A redirect's connection done with, the Location copied out of its head:
 // its body read and dropped when the connection is kept and the body short,
 // so the next hop can take it.

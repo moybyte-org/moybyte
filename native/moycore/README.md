@@ -522,7 +522,7 @@ It clones a pinned micropython, symlinks every native module that ships a
 Makefile fragment (`moy_gfx`, `moy_lua`, `moycore`, `moy_audio`) into one
 usermods tree, and builds `ports/unix` — about fifteen seconds cold, under a
 second warm, into `.build/unix_micropython/…/build-moybyte/micropython`. Every
-CI run builds it.
+preflight builds it.
 
 The target exists because the recipe used to live HERE, as prose, and prose is
 not a build: the compiled-vs-compiled parity check

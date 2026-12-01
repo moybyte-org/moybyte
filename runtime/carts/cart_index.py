@@ -147,9 +147,9 @@ whole file (200) gets the whole-asset read, which is what every console
 without `ranges` makes.
 
 A transport with `cors` set (the browser's) can read only what a server lets
-another origin read. A GitHub release download is not that, so it reads an
-asset's `mirror` -- the same bytes beside the index on the repository's Pages
-site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
+another origin read. A release download on another host need not be that,
+so it reads an asset's `mirror` -- the same bytes beside the index on the
+repository's site (moybyte-org/carts' scripts/make_index.py says how a repository publishes one) -- before
 its release `url`; every other console reads the release first and falls back
 to the mirror. An external file's mirror is on that site too, so such a
 console reads it like any other; one it can read from neither the mirror nor
@@ -247,6 +247,10 @@ READ_CHUNK = 16384
 WRITE_CHUNK = 65536
 MIN_CHUNK = 1024                # the least either becomes on a fragmented heap (chunk_buffer)
 STEP_MS = 120
+
+# How many times in a row a download that broke off is asked for again from
+# the byte it reached without a byte gained (_Fetched).
+RESUMES = 3
 
 # The most one unit of the pipeline reads from the network at once: a zip
 # member's local header with the longest name and extra field it can carry.
@@ -1365,7 +1369,7 @@ class _Streamed:
         self.window = window
         self.status = None
         self.length = None
-        self._failed = None
+        self.failed = None          # what broke the stream off, once ready() has seen it
 
     def poll(self):
         st = self.req.state()
@@ -1373,19 +1377,19 @@ class _Streamed:
             self.status = st[0]
 
     def ready(self, n):
-        if self._failed is not None:
+        if self.failed is not None:
             return True
         try:
             self.req.state()
         except OSError as exc:           # broke off: the read says so
-            self._failed = exc
+            self.failed = exc
             return True
         have = self.req.available()
         return have >= n or have >= self.window or self.req.ended()
 
     def readinto(self, mv):
-        if self._failed is not None:
-            raise self._failed
+        if self.failed is not None:
+            raise self.failed
         return self.req.readinto(mv)
 
     def close(self):
@@ -1414,16 +1418,27 @@ class Worker:
 WINDOW = GATE + 65536
 
 
-def _request(net, url):
+def _request(net, url, start=0, n=0):
     """The response a download reads: streamed by the http worker where the
-    transport has it, else the transport's own `open`."""
+    transport has it, else the transport's own `open`. With `start`, the `n`
+    bytes from there on (`_resumable` says which transports can)."""
     stream = getattr(net, "stream", None)
     if stream is not None:
         try:
+            if start:
+                return _Streamed(stream(url, WINDOW, start), WINDOW)
             return _Streamed(stream(url, WINDOW), WINDOW)
         except OSError as exc:      # no slot, no grant: the transport's own way
             _log("%s: %s; opened instead" % (url, exc))
+    if start:
+        return net.open(url, span=(start, n))
     return net.open(url)
+
+
+def _resumable(net):
+    """Whether `net` can ask for the rest of a file from a byte on: the http
+    worker's stream does (a Range), and so does a transport with `ranges`."""
+    return getattr(net, "stream", None) is not None or bool(getattr(net, "ranges", False))
 
 
 class Fetch:
@@ -2081,9 +2096,19 @@ class FileCheck:
 class _Fetched:
     """One download, checked as it streams: at most `size` bytes, whose sha256
     must be `sha` once they are all in. Counts the job's progress and the time
-    it spends waiting on the network."""
+    it spends waiting on the network.
 
-    def __init__(self, job, resp, size, sha, what):
+    A download from `url` that breaks off -- a connection that drops or goes
+    quiet for the client's whole wait, which a busy radio does to a board's
+    stream -- is asked for again from the byte it reached, up to RESUMES
+    times in a row without a byte gained, where the transport can ask for
+    part of a file (`_resumable`):
+    the answer must be 206, the rest (from byte 0, 200 and the whole), and
+    the bytes hash on as one download.
+    A blocking transport's break is met in `readinto`, a non-blocking one's
+    in `ready`, which waits for the new answer's head."""
+
+    def __init__(self, job, resp, size, sha, what, url=None):
         self.job = job
         self.resp = resp
         self.size = size
@@ -2092,6 +2117,60 @@ class _Fetched:
         self.what = what
         self.h = hashlib.sha256() if sha is not None else None
         self.checked = False
+        self.url = url
+        self.resumes = 0          # asked again since a byte was last gained
+        self.resumed_at = 0       # the byte the last ask began at
+        self.again = False        # a resumed answer whose head is not yet checked
+
+    def _stopped(self, why):
+        at = self.size - self.left
+        if isinstance(why, Exception):
+            raise InstallError(net_text(self.job.net, STOPPED), "%s: %s at %d of %d bytes"
+                               % (self.what, why, at, self.size))
+        raise InstallError(STOPPED, "%s ended at %d of %d bytes" % (self.what, at, self.size))
+
+    def _resume(self, why):
+        """Ask for the rest from the byte reached, or raise what stopped it."""
+        job = self.job
+        at = self.size - self.left
+        if at > self.resumed_at:
+            self.resumes, self.resumed_at = 0, at
+        if self.url is None or self.resumes >= RESUMES or not _resumable(job.net):
+            self._stopped(why)
+        self.resumes += 1
+        _log("%s: %s at %d of %d bytes; asking for the rest (%d of %d)"
+             % (self.what, why if isinstance(why, Exception) else "it ended", at, self.size,
+                self.resumes, RESUMES))
+        try:
+            self.resp.close()
+        except Exception:  # noqa: BLE001
+            pass
+        t = _ticks_ms()
+        try:
+            self.resp = _request(job.net, self.url, at, self.left)
+        except Exception as exc:  # noqa: BLE001 -- no answer to the ask: stopped
+            raise InstallError(net_text(job.net, STOPPED), "%s: %s asking for the rest at %d"
+                               % (self.what, exc, at))
+        finally:
+            job.t_net += _ticks_diff(_ticks_ms(), t)
+        self.again = True
+
+    def _head(self):
+        """A resumed answer's head: True once it is in and is the rest."""
+        resp = self.resp
+        if resp.status is None and hasattr(resp, "poll"):
+            try:
+                resp.poll()
+            except Exception as exc:  # noqa: BLE001 -- no answer: ask again
+                self._resume(exc)
+                return False
+        if resp.status is None:
+            return False
+        if resp.status != 206 and not (resp.status == 200 and self.left == self.size):
+            raise InstallError(STOPPED, "%s: HTTP %d asking for the rest at %d"
+                               % (self.what, resp.status, self.size - self.left))
+        self.again = False
+        return True
 
     def readinto(self, buf):
         if self.left <= 0:
@@ -2100,16 +2179,20 @@ class _Fetched:
         if len(mv) > self.left:
             mv = mv[:self.left]
         job = self.job
-        t = _ticks_ms()
-        try:
-            n = self.resp.readinto(mv)
-        except Exception as exc:  # noqa: BLE001 -- a dropped socket is a stopped download
-            raise InstallError(net_text(job.net, STOPPED), "%s: %s at %d of %d bytes"
-                               % (self.what, exc, self.size - self.left, self.size))
-        job.t_net += _ticks_diff(_ticks_ms(), t)
-        if not n:
-            raise InstallError(STOPPED, "%s ended at %d of %d bytes"
-                               % (self.what, self.size - self.left, self.size))
+        while True:
+            t = _ticks_ms()
+            try:
+                n = self.resp.readinto(mv)
+                why = None
+            except Exception as exc:  # noqa: BLE001 -- a dropped socket is a stopped download
+                n, why = 0, exc
+            job.t_net += _ticks_diff(_ticks_ms(), t)
+            if n:
+                break
+            if hasattr(self.resp, "ready"):     # only ready() can wait for an answer
+                self._stopped(why)
+            self._resume(why)
+            self._head()
         if self.h is not None:
             self.h.update(mv[:n])
         self.left -= n
@@ -2125,7 +2208,15 @@ class _Fetched:
         r = getattr(self.resp, "ready", None)
         if r is None:
             return True
-        return r(self.left + 1 if self.left < GATE else GATE)
+        if self.again and not self._head():
+            return False
+        if not r(self.left + 1 if self.left < GATE else GATE):
+            return False
+        failed = getattr(self.resp, "failed", None)
+        if failed is not None and self.left > 0:
+            self._resume(failed)
+            return False
+        return True
 
     def drain(self):
         """Read what is left, hashing it, without keeping it."""
@@ -2510,7 +2601,7 @@ class Install:
                 o.close()
                 continue
             _log("fetching %s (%d bytes)" % (o.url, o.size))
-            self._src = _Fetched(self, resp, o.size, o.sha, o.what)
+            self._src = _Fetched(self, resp, o.size, o.sha, o.what, o.url)
             o.resp = None
             kind, item = o.then
             if kind == "asset":

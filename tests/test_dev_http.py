@@ -29,11 +29,20 @@ class _H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif self.path == "/big":
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(BIG)))
+        elif self.path in ("/big", "/big-ranged"):
+            ask = self.headers.get("Range") or ""
+            body = BIG
+            if self.path == "/big-ranged" and ask.startswith("bytes=") and ask.endswith("-"):
+                start = int(ask[6:-1])
+                body = BIG[start:]
+                self.send_response(206)
+                self.send_header("Content-Range", "bytes %d-%d/%d"
+                                 % (start, len(BIG) - 1, len(BIG)))
+            else:
+                self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(BIG)
+            self.wfile.write(body)
         elif self.path == "/tls":
             self.send_response(302)
             self.send_header("Location", "https://example.com/")
@@ -115,6 +124,35 @@ def test_a_stream_brings_a_body_of_any_length_through_its_window(ws, server):
     assert ws.leases.holders() == ["http:%d" % pid]
     r.close()
     assert ws.leases.holders() == [] and N.count(0) == 0
+
+
+def _drain(r):
+    got = bytearray()
+    buf = bytearray(1500)
+    while True:
+        st = r.state()
+        if st is None:
+            continue
+        n = r.readinto(buf)
+        got += buf[:n]
+        if not n and r.ended():
+            return st, bytes(got)
+
+
+@pytest.mark.parametrize("start", [1, 4096, len(BIG) - 1])
+def test_a_stream_from_a_byte_asks_for_the_rest(ws, server, start):
+    """moy_fetch_stream_from: a Range from `start` on, which a server that
+    honours it answers 206 with the rest of the body, and one that does not
+    200 with all of it (how an install goes on with a download that broke
+    off, runtime/carts/cart_index.py's _Fetched)."""
+    pid = L.spawn("t.http")
+    r = _as(pid, lambda: dev_http.stream(server + "/big-ranged", 4096, start))
+    assert _drain(r) == ((206, None), BIG[start:])
+    r.close()
+    r = _as(pid, lambda: dev_http.stream(server + "/big", 4096, start))
+    assert _drain(r) == ((200, None), BIG)
+    r.close()
+    assert N.count(0) == 0 and ws.leases.holders() == []
 
 
 def test_a_stream_closed_part_way_gives_its_slot_and_the_radio_back(ws, server):

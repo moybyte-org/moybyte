@@ -21,14 +21,11 @@ published as the beta (channel `unstable` → `firmware-beta/`), nightly, by
 offers) by `make release`. Both build every board's image on this machine
 (`tools/release_publish.py`: preflight's firmware lane, the P4's C6, each
 install image, the native modules, the publish). **Nothing on GitHub
-publishes** (owner, 2026-11-28: GitHub holds no Cloudflare token). A push to
-`master` (a release) runs every workflow as a check: host CI, the browser
-suites, the firmware build. **A push to `dev` runs no workflow**:
-`tools/preflight.sh` is its gate. Once a day `nightly.yml` (its schedule runs
-on master's copy) asks `tools/nightly.py` whether a dispatched `ci.yml` has
-tested dev's head, and if none has, dispatches `ci.yml` (Python 3.10 and
-3.11) and `web-e2e.yml` on dev: a test signal, read it before a release.
-Every workflow takes a dispatch (`gh workflow run ci.yml --ref dev`). The project site is two pages in one
+publishes or tests**: GitHub flagged the organisation on 2026-11-28 and has
+run no workflow since (the files stay in `.github/workflows/`, and
+`tools/preflight.sh` reads the browser suites' list from `web-e2e.yml`).
+`tools/preflight.sh` is the only gate, for `dev` and `master` alike, and its
+`--web` lane the only run of the browser suites. The project site is two pages in one
 deploy on os.moybyte.com, assembled here (`tools/site_local.sh`, which lists
 the bucket with `cf` and reads the images and packs from
 os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
@@ -78,9 +75,11 @@ origin (an unreachable origin is compared at its last fetch), merges
 `v<NAME>`, then builds every board's image from the tagged tree and publishes
 them to `firmware-latest/`: that publish is the moment a device somewhere is
 offered the build. The site's flasher takes the new images at the next site
-deploy. Pushing master and the tag to GitHub is the source's, not the
-release's: PUSH=1 does it, and while origin is unreachable it waits, master
-then running ahead of origin until it is pushed.
+deploy. Pushing master and the tag is the source's, not the release's:
+PUSH=1 pushes them to the remote named `origin`, and while origin is
+unreachable it waits, master then running ahead of origin until it is
+pushed. The source's home while GitHub is flagged is GitLab
+(gitlab.com/moybyte-group/moybyte, the main checkout's `gitlab` remote).
 
 **Master can carry commits dev lacks** (a fix made there, a Pages change),
 and then the merge conflicts and `tools/release.py` stops mid-merge. v0.15
@@ -89,8 +88,7 @@ newer form: the resolution was dev's side of each file, after which the
 merged tree must equal dev's but for `device/moy_ota.py`. Check that with
 `git diff dev` before finishing. Cut from a worktree on master
 (`tools/worktree.py new rel`, then check out master there), never in the
-shared checkout: the images build there. After a push, watch the CI run on
-master: preflight is not the whole of it (CLAUDE.md, "push anything").
+shared checkout: the images build there.
 
 **`NAME` is the release** (`MAJOR.MINOR`; a third component only for a pure fix
 release): the tag, the manifest `label`, the string on the kid's update screen.

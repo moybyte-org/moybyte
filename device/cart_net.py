@@ -10,7 +10,7 @@ runtime/host/host_app.py's. The consoles hand it to `ws.cart_net`
 # download then takes TLS_SRAM_MIN more a record at a time: with mbedtls's
 # state in PSRAM (each console's sdkconfig.board), what is left internal is the
 # hardware AES/SHA's DMA bounce, 4.7 KB at its peak on the Guition S3
-# (a 786 KB GitHub download). The driver measured 41 KB on the
+# (a 786 KB download). The driver measured 41 KB on the
 # T-Deck. Short of the first, the radio does not come up
 # ("Expected to init 16 rx buffer, actual is 0"); short of the second, a
 # download stops partway.
@@ -51,7 +51,7 @@ class CartNet:
         ready()    the link polled (moy_ota.poll_online): True up, None
                    while the dial runs (the first call dials), False once
                    its budget passed
-        open(url)  GET with redirects followed (a GitHub release asset is a
+        open(url)  GET with redirects followed (a release asset may be a
                    302 to its CDN); with `span=(start, n)` those `n` bytes
                    asked for, which a server that honours it answers 206
 
