@@ -3097,7 +3097,7 @@ int moy_ui_hint_input(void) {
 static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", "tabs", "menu",
                                                    "cancel", "flip", "rotate", "shift", "clear",
                                                    "copy", "more", "search", "move", "scroll",
-                                                   "options"};
+                                                   "options", "game_a", "game_b"};
 
 // The keys each input does each action with. The T-Deck's are its keyboard's
 // (native/moy_input/moy_kbd.c): Enter is `run`, K is `b` (back, as the bar's
@@ -3113,7 +3113,8 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 // has them -- the T-Deck's trackball moves the grid's cursor -- and a
 // gamepad reaches them through its more menu, on Y (2026-10-19). Search is
 // the slash a keyboard types: on the T-Deck the Sym+G chord (moy_kbd.c's
-// symbol layer).
+// symbol layer). A game's A and B are the keys a running cart reads as them:
+// Z and X on a keyboard, L and K on the T-Deck's.
 //
 // A board whose pad has no shoulders or no X and Y names its chords for those
 // (the CoreS3's Gamepad3: Select is the shift, native/moy_input/moy_pad3.c),
@@ -3142,12 +3143,12 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #endif
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
-     "Del", "Ctrl C", "M", "/", "up down left right", "up down", ""},
+     "Del", "Ctrl C", "M", "/", "up down left right", "up down", "", "Z", "X"},
     {"enter", "K", "A D ball_lr", "Q E", "Mic", "Mic", "F V", "R", "", "Del", "", "M", "Sym G",
-     "WASD", "W S", ""},
+     "WASD", "W S", "", "L", "K"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
-     "up down left right", "up down", MOY_UI_PAD_OPTIONS},
-    {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""},
+     "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B"},
+    {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""},
 };
 
 static int span_is(moy_ui_span_t k, const char *s) {

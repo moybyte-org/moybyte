@@ -99,6 +99,12 @@ _PER_MM = 6.7
 _LETTERS = (b"B", b"A")
 
 
+def letter(button):
+    """The letter the pad's `button` ("a" or "b") wears, as a hint names it
+    under touch."""
+    return _LETTERS[1 if button == "a" else 0].decode()
+
+
 def _one():
     return 1
 
