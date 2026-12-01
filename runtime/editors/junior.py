@@ -5,7 +5,7 @@
 #   Junior.handle_input  the keys and the pad: focus, pick, back
 #   Junior.edit       one edit of the rules: recorded, saved, the level restarted
 #   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
-#   Junior.level      the level the frame plays and the Map shows (start_level, _follow)
+#   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
 """Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
 Editor's mode for young children on a big screen, entered per cart through
 its manifest's `"moybyte": {"editor": "junior"}` (`EditorApp.junior_for`).
@@ -80,7 +80,7 @@ _DIR_WORD = {"left": "left", "right": "right", "up": "up", "down": "down", "a": 
 _ARROW = {"left": "arr_l", "right": "arr_r", "up": "arr_u", "down": "arr_d"}
 
 # The hint strip after a key or pad press.
-_PAD_HINTS = ("confirm", "Pick", "back", "Back", "left right", "Tile", "up down", "Rule")
+_PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
 
 
 def trigger_word(key):
@@ -121,7 +121,7 @@ class Junior:
         self._rows = []             # the focus stops, a row a list of (rect, target)
         self._tiles = {}            # tag -> sprite tile, from the scene
         self._tiles_for = None
-        self.top = 0                # the first strip the page shows
+        self.strips_view = _ui.ScrollRegion()   # the page's strips, a strip a step
         self._run_owed = False      # the frame's playtest asked to start again
         self.level = 0              # the level the frame plays and the Map shows
         self._seen = None           # the run's `level` when last read (`_follow`)
@@ -419,7 +419,7 @@ class Junior:
         if kind == "page":
             self.page = t[1]
             self.pick = None
-            self.top = 0
+            self.strips_view.offset = 0
             return
         if kind == "pick":
             self._picked(t[1])
@@ -499,11 +499,9 @@ class Junior:
 
     def _show(self, i):
         """Strip `i` brought into the page's view."""
-        if i < self.top:
-            self.top = i
-        n = self._fits()
-        if n and i >= self.top + n:
-            self.top = i - n + 1
+        g = getattr(self, "_geo", None)
+        if g:
+            self.strips_view.scroll_to_show(i * g[3], g[3])
 
     # -- the pointer -------------------------------------------------------------
 
@@ -644,10 +642,6 @@ class Junior:
         return True
 
     # -- drawing -------------------------------------------------------------------
-
-    def _fits(self):
-        g = getattr(self, "_geo", None)
-        return g[4] if g else 0
 
     def draw(self, cv, th, lay, u, dt):
         """The frame in the content rect: the ground, the rail, the work
@@ -815,7 +809,7 @@ class Junior:
             if on:
                 _ui.glyph(cv, "blocks", (tx + 48 * u, y + 10 * u, 24 * u, 24 * u), ink, 2 * u)
                 if self.words:
-                    word = "The level's rules" if tag is None else tag.capitalize() + "'s rules"
+                    word = "The level's rules" if tag is None else tag[:1].upper() + tag[1:] + "'s rules"
                     _ui.label(cv, (tx + 78 * u, y, tw - 86 * u, WHO_H * u), word, ink)
                 else:
                     _ui.glyph(cv, "arr_r", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink, 2 * u)
@@ -828,7 +822,9 @@ class Junior:
         sy = y + (WHO_H + 10) * u
         pitch = (STRIP_H + STRIP_GAP) * u
         fits = max(1, (y + h - sy - 48 * u) // pitch)
-        self.top = max(0, min(self.top, len(ss) - fits))
+        sv = self.strips_view
+        sv.set((x, sy, w, fits * pitch), len(ss) * pitch)
+        top = sv.offset // pitch
         self._geo = (x, sy, w, pitch, fits)
         self._strip_y = {}
         flash = self.flash
@@ -836,7 +832,7 @@ class Junior:
             flash = self.flash = None
         if flash is not None:
             self.ws.request_frame()
-        for i in range(self.top, min(len(ss), self.top + fits)):
+        for i in range(top, min(len(ss), top + fits)):
             self._strip(cv, th, prog, ss[i], i, x, sy, w, u,
                         flash is not None and flash[1] == i)
             sy += pitch
