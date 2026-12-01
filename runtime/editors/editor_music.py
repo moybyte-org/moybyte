@@ -7,7 +7,10 @@ whose popover holds a slider, a sound's steps as the note grid
 canvas draws each row (its number and its slot's sound), the edit pad, and
 the foot's Hear (Pause while it sounds), Loop and the count (the step's
 note and the steps, on a sound past the grid's page a stepper of its
-pages).
+pages). A clip (SPEC.md 8.4) has no steps and no speed: its waveform takes
+the grid's room, Record again (where there is a microphone) and Rename the
+pad's, and the count is its length; Rename's popover holds the name's field
+and Record again's the recorder (clip_record).
 
 `MusicEditorUI` (music_editor_ui.py) is the host, which the handlers and
 the rows' draw reach through `uitree_app.env()`: it writes the core's
@@ -19,6 +22,8 @@ on the slots up and down the cursor, left and right its sound and A hears
 it; X hears or pauses."""
 import uitree as ui
 import uitree_app
+from audio import SFX_NAME_MAX
+import clip_record
 
 s = ui.state(
     none=False, song=False, view=ui.enum("sound", "song", init="sound"),
@@ -27,6 +32,9 @@ s = ui.state(
     grid=ui.model(key="k", k="", sig=""), grid_at=ui.row_of("grid"),
     steps=ui.model(key="k", k="", a="", b="", c="", lit=0),
     at=ui.row_of("steps"),
+    clip=False, mic=False,
+    asking=ui.enum("none", "name", "rec", init="none"), f_name="", rec_said="",
+    **clip_record.FIELDS
 )
 
 ui.labels("VIEWS", {"sound": "Sound", "song": "Song"})
@@ -53,9 +61,10 @@ def sync(vals):
     the preview playing, the loop, the count, the rows, the cursor's row,
     the pad's width in pixels, the step's volume, whether the pad's lower
     and higher can, whether the sound runs past the grid's page, the
-    grid's rows, the cursor's note's row and the rows' height)."""
+    grid's rows, the cursor's note's row, the rows' height, whether the
+    sound is a clip and whether there is a microphone)."""
     (s.none, s.song, s.name, s.speed, s.playing, s.looping, s.count, rows, at, s.pad_w,
-     s.vol_word, s.lower_ok, s.higher_ok, s.paged, grid, grid_at, s.grid_rh) = vals
+     s.vol_word, s.lower_ok, s.higher_ok, s.paged, grid, grid_at, s.grid_rh, s.clip, s.mic) = vals
     if s.grid != grid:
         s.grid = grid
     if s.grid_at != grid_at:
@@ -72,6 +81,33 @@ def sync(vals):
 def closed():
     """The popover let go (B, a tap outside it)."""
     s.pop = False
+
+
+def rename_open(name):
+    s.f_name = name
+    s.asking = "name"
+    ui.focus("f_name")
+
+
+def named():
+    uitree_app.env().set_name(s.f_name)
+    s.asking = "none"
+
+
+def rec_open():
+    s.asking = "rec"
+
+
+def rec_sync(vals):
+    """The recorder's values (RecordHost.rec_vals) and what it says."""
+    (s.rec_on, s.rec_have, s.rec_at, s.rec_hearing), s.rec_said = vals
+
+
+def close():
+    """The name's or the recorder's popover let go."""
+    if s.asking == "rec":
+        uitree_app.env().rec_close()
+    s.asking = "none"
 
 
 def _do(verb):
@@ -105,6 +141,15 @@ ui.hook("view_moved", view)
 ui.hook("picked", picked, takes="row")
 ui.hook("set_speed", set_speed)
 ui.hook("grid_press", grid_press, takes="pointer")
+ui.hook("rename_open", rename_open, takes="arg")
+ui.hook("rec_open", rec_open)
+ui.hook("rec_sync", rec_sync, takes="arg")
+for _a in clip_record.ACTIONS:
+    ui.action(*_a)
+ui.action("close", "Close", close)
+ui.action("named", "Name", named)
+ui.action("again", "Record again", lambda: _do("again"))
+ui.action("rename", "Rename", lambda: _do("rename"))
 ui.action("pop_close", "Close", closed)
 ui.action("speed_open", "Speed", speed)
 ui.action("prev", "Previous", lambda: _do("prev"))
@@ -127,19 +172,31 @@ def _draw_grid_row(cv, x, y, w, h, row):
     uitree_app.env().draw_grid_row(cv, int(row.k), x, y, w, h)
 
 
+def _draw_wave(cv, x, y, w, h):
+    uitree_app.env().draw_wave(cv, x, y, w, h)
+
+
+def _draw_rec(cv, x, y, w, h):
+    uitree_app.env().draw_rec(cv, x, y, w, h)
+
+
 def music_page():
     with ui.page(""):
         ui.empty("No sounds", icon="music", lines=["This cart has no sound bank"], shown="none")
         with ui.row("head", pad=4, gap=6, shown="!none"):
             ui.tabs("view", "VIEWS", on="view_moved")
             ui.stepper("{name}", "prev", "next")
-            ui.button("speed_open", label="Speed {speed}", kind="bar", marked="pop")
+            ui.button("speed_open", label="Speed {speed}", kind="bar", marked="pop", shown="!clip")
         with ui.row("body", grow=True, shown="!none"):
-            with ui.table("grid", cur="grid_at", row="{grid_rh}", shown="!song"):
+            with ui.table("grid", cur="grid_at", row="{grid_rh}", shown="!song && !clip"):
                 ui.canvas("note_row", _draw_grid_row, pointer="grid_press", mark=False)
             with ui.table("steps", cur="at", row=17, changed="picked", shown="song"):
                 ui.canvas("step", _draw_row)
-            with ui.grid(2, 6, w="{pad_w}", h=152, gap=6):
+            ui.canvas("wave", _draw_wave, grow=True, shown="clip", ground="surface")
+            with ui.grid(1, 4, w="{pad_w}", h=152, gap=6, shown="clip"):
+                ui.button("again", label="Record again", icon="mic", shown="mic")
+                ui.button("rename", label="Rename", icon="pencil")
+            with ui.grid(2, 6, w="{pad_w}", h=152, gap=6, shown="!clip"):
                 for a, word, icon, shown, kind in PAD:
                     if shown:
                         ui.button(a, label=word, icon=icon, kind=kind, shown=shown)
@@ -154,3 +211,8 @@ def music_page():
             ui.stepper("{count}", "page_prev", "page_next", tone="dim", shown="paged")
         with ui.popover("speed_pop", anchor="speed_open", w=180, close="pop_close", shown="pop"):
             ui.slider("Speed", "speed", 1, 30, on="set_speed", focus="pop")
+        with ui.popover("name_pop", anchor="rename", w=220, close="close", shown="asking=name"):
+            ui.field("Name", "f_name", max=SFX_NAME_MAX, on="named", hint="no name", edit="open")
+        with ui.popover("rec_pop", at="8 0 300 0", w=300, close="close", shown="asking=rec"):
+            clip_record.place(ui, _draw_rec)
+            ui.label("{rec_said}", tone="dim")

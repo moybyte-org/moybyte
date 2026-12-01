@@ -233,7 +233,7 @@ def place(ui, draw):
     ui.canvas("rec_bars", draw, h="{rec_bars_h}")
     ui.progress("rec_at", max=100)
     with ui.row("rec_do", pad=6, gap=8):
-        ui.button("rec_go", label="{rec_on?Stop:Record}", icon="{rec_on?stop:pulse}", kind="danger",
+        ui.button("rec_go", label="{rec_on?Stop:Record}", icon="{rec_on?stop:mic}", kind="danger",
                   grow=True)
         ui.button("rec_hear", icon="{rec_hearing?pause:run}", alone=True)
         ui.button("rec_keep", icon="check", alone=True)

@@ -77,6 +77,46 @@ def _heard(ws):
     return got
 
 
+def test_a_clip_on_the_music_tab_shows_its_waveform_and_its_tools(hh):
+    """#8: a clip has no steps and no speed: the tab shows its waveform and
+    Record again (where there is a microphone) and Rename in place of the
+    grid and the pad, its length as the count; Record again keeps its index."""
+    from runtime.host import mic_sim
+    ws, drv, mu, page = _music(hh)
+    me = mu.musicedit
+    mic_sim.install(22050)
+    try:
+        assert me.add_clip(b"\x10\x00" * 11025)
+        n = me.sfx_idx
+        ws.mark_dirty()
+        for _ in range(2):
+            drv.frame(DT)
+        assert page.rect_of("grid") is None and page.rect_of("wave") is not None
+        assert page.rect_of("speed_open") is None and page.rect_of("add") is None
+        assert mu.s.count == "1.0 s"
+        _tap(drv, page.rect_of("rename"))
+        assert mu.s.asking == "name"
+        for c in "roar":
+            drv.type_char(ord(c))
+            drv.frame(DT)
+        drv.type_char(13)
+        for _ in range(2):
+            drv.frame(DT)
+        assert me.cur_sfx().name == "roar"
+        _tap(drv, page.rect_of("again"))
+        assert mu.s.asking == "rec" and mu.again
+        mu.rec("go")
+        for _ in range(4):
+            mic_sim.tone(440, 735, 12000)
+            drv.frame(DT)
+        mu.rec("keep")
+    finally:
+        mic_sim.remove()
+    assert mu.s.asking == "none" and me.sfx_idx == n
+    assert me.cur_sfx().pcm != b"\x10\x00" * 11025
+    assert me.undo() and me.cur_sfx().pcm == b"\x10\x00" * 11025
+
+
 def test_the_music_pad_edits_the_step_under_the_cursor(hh):
     ws, drv, mu, page = _music(hh)
     me = mu.musicedit

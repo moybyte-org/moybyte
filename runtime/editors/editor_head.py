@@ -6,7 +6,7 @@ name and the tools do not fit, the status gives way, then the icon, then
 the words, the pane's icon naming it (`form`); the tools its
 content carries and the more menu of those that did not fit; the Game's
 auto-reload and Pause; the Code pane's file tabs, Find, Go to definition and its more
-menu; the Sound pane's play, speed, loop, rename and, where no Sounds list
+menu; the Sound pane's play, speed (not a clip's), loop, rename and, where no Sounds list
 shows, its sounds menu; the Sounds list's Record (where there is a microphone) and new sound;
 and Grow.
 
@@ -28,7 +28,7 @@ s = ui.state(
     game=False, paused=False, playing=False, reloading=False,
     files=ui.model(key="k", k=""), file=ui.row_of("files"), finding=False,
     code_rows=ui.model(key="k", k="", icon="", label=""),
-    sound=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False, recs=False,
+    sound=False, clip=False, sounding=False, speed="", looping=False, sounds_menu=False, adds=False, recs=False,
     pop=ui.enum("none", "more", "code", init="none"),
     cell=32, pad=2, lead=20, below=0, more_w=160, code_w=200,
 )
@@ -53,7 +53,7 @@ def sync(vals):
     if s.file != file:
         s.file = file
     s.finding = find
-    s.sound, s.sounding, s.speed, s.looping, s.sounds_menu = sound
+    s.sound, s.sounding, s.speed, s.looping, s.sounds_menu, s.clip = sound
     s.adds, s.recs = new_sound
     s.cell, s.pad, s.lead, s.below, s.more_w, s.code_w, code_rows = measures
     s.code_rows = [dict(k=op, icon=ic, label=label) for ic, label, op in code_rows]
@@ -147,12 +147,12 @@ def head_page():
             ui.button("sounds", icon="down", kind="bar", alone=True, w="{cell}", shown="sound && sounds_menu")
             ui.button("rename", icon="pencil", kind="bar", alone=True, w="{cell}", shown="sound")
             ui.button("loop", icon="rotate", kind="bar", alone=True, w="{cell}", marked="looping", shown="sound")
-            ui.button("slower", icon="back", kind="bar", alone=True, w="{cell}", shown="sound")
-            ui.label("{speed}", size="text", shown="sound")
-            ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound")
+            ui.button("slower", icon="back", kind="bar", alone=True, w="{cell}", shown="sound && !clip")
+            ui.label("{speed}", size="text", shown="sound && !clip")
+            ui.button("faster", icon="forward", kind="bar", alone=True, w="{cell}", shown="sound && !clip")
             ui.button("play", icon="{sounding?pause:run}", kind="bar", alone=True, w="{cell}", marked="sounding",
                       shown="sound")
-            ui.button("record", icon="pulse", kind="bar", alone=True, w="{cell}", shown="recs")
+            ui.button("record", icon="mic", kind="bar", alone=True, w="{cell}", shown="recs")
             ui.button("new_sound", icon="new", kind="bar", alone=True, w="{cell}", shown="adds")
             with ui.rows("tools", dir="row"):
                 ui.button("tool", label="{.label}", icon="{.icon}", kind="bar", alone=True, w="{cell}",
