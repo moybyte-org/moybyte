@@ -434,6 +434,45 @@ def test_a_free_host_finds_a_guest_pinned_to_its_aps_channel():
     assert b.wlan.ch == 6 and b.wlan.assoc, "the pinned station never moved"
 
 
+def test_a_pinned_guest_answers_a_probing_host_so_it_stays():
+    """A probing host rests one tick on a pinned guest's channel, and the
+    guest's own beacon tick can fall outside it or be lost (on glass a C3
+    Zero's page listed a T-Deck's game for one tick, which then went home,
+    and the page's Join found an empty list). The pinned guest answers a
+    host of its cart that arrives with its beacon at once: here every beacon
+    it sends in a poll that heard no host is lost, and the host still stays
+    on the guest's channel and is listed there for good."""
+    air, clock, a, b = _pair(lambda ws, title: True)
+    b.wlan.ch, b.wlan.assoc = 6, True
+    wsa, wsb = _Ws(), _Ws()
+    assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
+    b.looking("Brick Siege")
+    rb = air.radios[b"\x02" * 6]
+    real = air.carry
+    allow = {"on": False}
+
+    def carry(src, dst, payload):
+        if src == b"\x02" * 6 and payload[1:2] == bytes((netplay.T_BEACON,)) and not allow["on"]:
+            return
+        real(src, dst, payload)
+    air.carry = carry
+    clock.advance(160)                       # the guest's beacon tick a poll after the host's
+    b.poll(wsb)
+    stayed = 0
+    for _ in range(400):
+        clock.advance(160)
+        a.poll(wsa)
+        allow["on"] = any(src == b"\x01" * 6 for src, _p in rb.inbox)
+        b.poll(wsb)
+        allow["on"] = False
+        stayed = stayed + 1 if a.wlan.ch == 6 else 0
+        if stayed >= 10:
+            break
+    assert stayed >= 10, "the host stayed on the pinned guest's channel"
+    found = b.sessions_for("moybyte.brick_siege", "Brick Siege")
+    assert found and found[0].ch == 6, "the guest lists the host on its channel"
+
+
 def test_two_free_consoles_meet_at_home_and_a_match_never_tunes():
     air, clock, a, b = _pair(lambda ws, title: True)
     b.wlan.ch = 9                            # a station's scan left it elsewhere

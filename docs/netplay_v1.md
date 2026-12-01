@@ -190,7 +190,9 @@ free sits on `MOY_MATCH_HOME_CH`; while it hears no peer on its cart it spends
 one beacon tick in `MOY_MATCH_PROBE_EVERY` on the next channel of a probe list
 (6 and 11 first), and a pinned peer heard there is followed to its channel for
 as long as it is heard, so the match forms there with the station still
-associated. A pinned console never moves, and a live match never tunes
+associated. A pinned console answers a free one on its cart that arrives
+with its beacon at once (2026-12-01): its own tick can fall outside the
+probe's one tick or be lost. A pinned console never moves, and a live match never tunes
 (`moy_link_channel`, the io's `channel`). A console in a beam's receive
 state (§7) has a person watching it, so while it listens it walks the list
 a channel every `MOY_MATCH_BEAM_PROBE_MS`, home each
