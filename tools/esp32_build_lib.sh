@@ -800,6 +800,20 @@ moybyte_patch_p4_usb_fsls_only() {
   fi
 }
 
+# The ESP32-P4 USB host's buffer fill and exec out of IRAM (the P4 boards
+# with a USB host, marker-guarded like the ones above). ESP-IDF marks the
+# host controller driver's _buffer_fill and _buffer_exec IRAM_ATTR, but their
+# callers (the controller's interrupt handler and the URB calls) are flash
+# code, so the placement served nothing and held 1264 bytes of internal SRAM
+# on the idle desk. Neither function changes.
+moybyte_patch_p4_usb_hcd_buffer_flash() {
+  local f="${IDF_DIR}/components/usb/hcd_dwc.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the buffer fill and exec run from flash" "${f}"; then
+    echo "== applying P4 USB host buffer-fill-from-flash patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_hcd_buffer_flash.patch"
+  fi
+}
+
 # PSRAM temperature retune, un-gated by flash vendor (#169). REQUIRED by the
 # 120MHz octal MSPI profile, not optional beside it: IDF only starts the retune
 # for verified flash vendor IDs (0xC8/0x20) and otherwise returns

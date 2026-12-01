@@ -70,6 +70,10 @@ moybyte_patch_p4_clk_switch
 # board's high-speed USB host is not routed (README: its Type-C J16 is a
 # device port), so no USB host runs on it.
 
+# DECLINED moybyte_patch_p4_usb_hcd_buffer_flash -- the ESP32-P4 USB host
+# driver's buffer fill from flash. This board's high-speed USB host is not
+# routed (README: its Type-C J16 is a device port), so no USB host runs on it.
+
 # 2c) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd

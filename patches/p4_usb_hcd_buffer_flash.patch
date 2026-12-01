@@ -1,0 +1,32 @@
+--- a/components/usb/hcd_dwc.c
++++ b/components/usb/hcd_dwc.c
+@@ -2191,7 +2191,7 @@
+     buffer->flags.intr.zero_len_packet = zero_len_packet;
+ }
+ 
+-static inline void IRAM_ATTR _buffer_fill_isoc(dma_buffer_block_t *buffer, usb_transfer_t *transfer, bool is_in, int mps, int interval, int start_idx)
++static inline void _buffer_fill_isoc(dma_buffer_block_t *buffer, usb_transfer_t *transfer, bool is_in, int mps, int interval, int start_idx)
+ {
+     assert(interval > 0);
+     assert(__builtin_popcount(interval) == 1); // Isochronous interval must be power of 2 according to USB2.0 specification
+@@ -2220,7 +2220,10 @@
+     buffer->flags.isoc.next_start_idx = desc_idx;
+ }
+ 
+-static void IRAM_ATTR _buffer_fill(pipe_t *pipe)
++/* Moybyte: the buffer fill and exec run from flash. Every caller, the
++ * interrupt handler (intr_hdlr_main) and the URB calls, is flash code, so
++ * IRAM placement served nothing and held 1264 bytes of internal SRAM. */
++static void _buffer_fill(pipe_t *pipe)
+ {
+     // Get an URB from the pending tailq
+     urb_t *urb = TAILQ_FIRST(&pipe->pending_urb_tailq);
+@@ -2296,7 +2299,7 @@
+     pipe->multi_buffer_control.buffer_num_to_exec++;
+ }
+ 
+-static void IRAM_ATTR _buffer_exec(pipe_t *pipe)
++static void _buffer_exec(pipe_t *pipe)
+ {
+     assert(pipe->multi_buffer_control.rd_idx != pipe->multi_buffer_control.wr_idx || pipe->multi_buffer_control.buffer_num_to_exec > 0);
+     dma_buffer_block_t *buffer_to_exec = pipe->buffers[pipe->multi_buffer_control.rd_idx];
