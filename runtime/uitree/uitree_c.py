@@ -1148,6 +1148,7 @@ class CEngine(Engine):
             self._damage.all()
             return True
         if click and self._pointers and self._visiting():
+            self._bind()                    # a list's rows are this engine's (a module's pages share its state)
             x = self._x
             up = x.dialog() >= 0 or x.back_popover() != -2
             for key, act, model, modal in self._pointers:
