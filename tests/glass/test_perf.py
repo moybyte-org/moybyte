@@ -136,9 +136,20 @@ def end_probe(board):
     if perf.RUN.start is None:
         pytest.skip("the start probe did not run")
     st = perf.stage(board)
+    taken = perf.Taken(st)
     st.begin()
     try:
-        perf.probe(st, perf.Taken(st))
+        perf.probe(st, taken)
+        # one past its band is taken once more by the phase that took it,
+        # as the gate does: a drift fails on two readings, never on one
+        again = {}
+        for name, _, _, _ in drifted(st.metrics, list(st.metrics)):
+            if name in taken.by:
+                again.setdefault(taken.by[name][0], name)
+        for name in again.values():
+            taken.again(name)
+        perf.RUN.conditions["end"] = {k: st.conditions.get(k)
+                                      for k in ("wifi_held", "sram_tasks")}
     finally:
         st.end()
     for name, m in st.metrics.items():
