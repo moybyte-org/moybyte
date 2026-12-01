@@ -226,6 +226,12 @@ The approved layout (2026-11-30) is drawn in the theme:
   pill under it turn the play ink and say "game has the keys"
   (`junior_rules`). Until then the pill says "tap the game to play it". A
   tap anywhere in the editor, or Esc, gives the keys back.
+- **The game is heard only while it has the keys** (owner, 2026-12-01).
+  While the child works in Rules, Paint, Map or Music it plays on muted,
+  restarts included; a tap on it brings its sound back. It is the shell's
+  rule for every desk game (`InputPolicy.sound`), and what the Music page
+  plays (a touched chord, Hear, a ready sound) plays alone on its own
+  session.
 - **Play** is the game full screen from this level: its face is the play
   sign, the full-screen mark and the level's dots.
 
@@ -297,7 +303,7 @@ goes back.
   music, that should be simpler and sounds better").
   - Four chord tiles in one key, each in its own hue wherever it shows:
     C, F, G and Am (I, IV, V, vi), with Am picked. A touched chord
-    sounds.
+    sounds as the song plays it, two beats held.
   - **Hear** beside them plays the song; while it plays, the playhead's
     mark and ring move along the beats.
   - An 8-beat strip, a chord a beat, and a drum row under it: none, boom
@@ -328,22 +334,30 @@ goes back.
 
 ### How Junior's music maps onto the engine
 
-Junior's song leaves the game two channels.
-- A beat is 4 steps, so the 8-beat strip is one 32-step sound a voice
-  (`_ME_STEPS_MAX`).
-- **The chord voice is one channel, with the bass folded in.** It plays a
-  group of four steps, the root an octave down then the root, third and
-  fifth, with effect 6, the fast arpeggio, which "cycles the step's group of
-  four" (libmoy). That is the chiptune chord, its bass note included, on
-  one voice.
-- **The drums are a second channel**: noise. A boom is a low pitch at
-  volume 7 with the drop effect; a tap is a high, short note.
-- **The song** is one track of one row, `[chord, drums, -1, -1]`, looping.
-  Music claims channels 3 and 2, which leaves channels 1 and 0 to the
-  game's `sfx()`, so the coin and the jump can sound together over the
-  music.
-- **An instrument tile** sets the chord voice's wave: piano is organ (5),
-  game is square (0), flute is triangle (1).
+A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
+2026-12-01: the arpeggio was "too strong", and the sounds "too jarring").
+- A beat is 4 steps at 6 steps a second (90 beats a minute), so the 8-beat
+  strip is one 32-step sound a voice (`_ME_STEPS_MAX`).
+- **A chord is three voices, one channel each**: its root an octave up, its
+  third and its fifth, between the F below middle C and the G above it. A
+  voice's beat is shaped by the instrument (`junior_music.VOICE`): piano a soft organ pluck
+  (volumes 2 2 1 1), game a square under dampen 2 (the same), flute a
+  triangle swelling in (volume 1, effect 4). The last step fades out
+  (effect 5) unless the next beat is the same chord, which the voice holds
+  on into. The voices carry dampen (the sound's `filters`).
+- **The drums are the fourth channel**: noise, a boom a low pitch at volume
+  2 with the drop effect, a tap a high note at volume 1 fading.
+- **The song** is one track of one row, `[low, mid, top, drums]`, looping.
+  It takes all four channels, so a game's `sfx()` takes channel 0, the
+  drums' lane, until the song comes round again (libmoy steals the track's
+  last lane rather than drop the effect), and two game sounds at once cut
+  each other. The engine has no more than four voices and a step sounds
+  one pitch, so a voiced triad with drums leaves the game no channel of its
+  own.
+- **An instrument tile** sets the voices' wave: piano is organ (5), game is
+  square (0), flute is triangle (1). A new song is piano.
+- A song of the one-voice arpeggio form Junior wrote before 2026-12-01
+  reads as its chords and drums, and its next edit writes it voiced.
 - These are ordinary sounds and an ordinary track in the cart's bank, so
   the full Music editor opens them as they are.
 
@@ -351,6 +365,9 @@ Junior's song leaves the game two channels.
 
 - **A ready sound** is a seed SFX that the picker copies into the cart's
   bank when picked: an ordinary sound that the full editor can change.
+  They are soft by design: triangle and organ (noise for a hit and a
+  boom), volume 3 at most, the last step fading out. Moy's Jump's coin,
+  jump, hit and goal are the ready sounds, step for step.
 - **A recording** is a sound of the cart's bank like the rest: `sfx(n)`
   plays it, and the full editor's Sounds list shows it as its waveform
   (#8).

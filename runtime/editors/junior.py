@@ -374,6 +374,8 @@ class Junior:
         kind = t[0]
         if kind == "tab":
             self.pick = None
+            if self._music is not None and t[1] != "music" and self._music.heard:
+                self._music.quiet()         # Hear's song ends with its page
             self.tab = t[1]
             self.peeking = False
             return

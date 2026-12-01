@@ -545,6 +545,7 @@ class _MusicLayer(Layer):
         mu = ws.music_ui
         if mu.music_preview is not None and not mu._music_preview_active():
             mu.music_preview = None
+            ws.input_policy.sound(again=True)
         mu._draw_music()
 
     def at_top(self):

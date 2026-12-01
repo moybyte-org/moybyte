@@ -453,6 +453,11 @@ mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
 launcher or Editor.
 
+A game is heard while it holds the keys (owner, 2026-12-01). On the desk, a
+game whose window does not hold them plays on muted, the Editor's playtest
+while the Editor is worked in included, and is heard again once focus comes
+back to it (`InputPolicy.sound`, runtime/shell/input_policy.py).
+
 ### 9a. The console key (owner call, 2026-10-18)
 
 Every device has one key the console keeps for itself, in every input mode, and no
