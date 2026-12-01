@@ -340,7 +340,9 @@ area and the game's column, which give it their room. The focus order:
 4. the game, then Play.
 
 ← → move within a row, ↑ ↓ between rows, ↵ (the pad's A) picks and Esc (B)
-goes back.
+goes back. Where Moy has a hint to give, the strip names it on the more
+key (M, the pad's Y), which follows it as a tap on Moy does and puts the
+ring on the step.
 
 ### The tabs
 
@@ -569,8 +571,10 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   the run Junior hosts, never the cart: the program's `level`, the hero's
   actor in the run's world (`SceneWorld.first`) and the game's held keys.
   The challenges are the Junior field's; the bubble beside the corner Moy
-  draws a hint's pictures, and hint 2's hand points at the next of
-  Junior's own targets on its path. A level's star is kept in the
+  draws a hint's pictures, whose page first, and the hand points at the
+  next of Junior's own targets on its path, a step on a page only while
+  that page is open. A tap on the bubble or on Moy follows the hint
+  (`Junior.follow_hint`): it opens the page the hint's step is on. A level's star is kept in the
   console's settings (`junior_stars`), and the last one sends the Game
   Maker badge.
 - **Map** edits through the full Editor's cores: a tile stamp or the

@@ -1780,6 +1780,89 @@ def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junio
     assert pointed() == ("add", 1, -1)
 
 
+def _pointed(j):
+    got = j.hints.pointed()
+    return None if got is None else [t for r, t in j._targets if r == got[0]][0]
+
+
+def test_a_followed_hint_opens_the_page_its_rule_is_on_and_points_at_the_step(junior):
+    """The child on another thing's page or another tab: the hand never
+    points at that page's own "+ rule", only at the right page's tab; a tap
+    on the bubble (or on Moy) opens the right page and points at the step,
+    the strip's + where the rule's trigger has a strip."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    _tap(ws, drv, lambda t: t == ("page", "critter"))
+    _restart(ws, drv, 5)
+    assert j.hints.current() == (Hn.LEVEL, 1, 2) and j.page == "critter"
+    assert _pointed(j) == ("page", "moy")                       # not the critter's + rule
+    _tap(ws, drv, lambda t: t == ("tab", "map"))
+    assert _pointed(j) == ("tab", "rules")
+    _tap(ws, drv, lambda t: t == ("hint",))
+    assert (j.tab, j.page) == ("rules", "moy")
+    assert j.hints.current() == (Hn.LEVEL, 1, 2)
+    assert _pointed(j) == ("rule", -1, -1)
+    # Level 4's sound goes on the coin's bump strip: Moy's tap opens the coin's page
+    _jump(ws, drv)
+    j.play_level(3)
+    _frames(ws, drv, 3)
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 3, 1) and j.page == "moy"
+    assert _pointed(j) is None                                   # hint 1, away from its page
+    _tap(ws, drv, lambda t: t == ("moy",))
+    assert (j.tab, j.page) == ("rules", "coin")
+    bump = [s.when for s in j.strips()].index("bump:moy")
+    assert _pointed(j) == ("add", bump, -1)
+
+
+def test_a_hint_marks_its_spot_where_its_page_is_already_open(junior):
+    """On the hint's own page hint 1 points at the step too, and following
+    it keeps the page and the hand where they are."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 1, 1) and (j.tab, j.page) == ("rules", "moy")
+    assert _pointed(j) == ("rule", -1, -1)
+    _tap(ws, drv, lambda t: t == ("rule", -1, -1))               # the picker open
+    assert _pointed(j) == ("pick", "press:a")
+    _tap(ws, drv, lambda t: t == ("hint",))
+    assert j.pick is not None and j.page == "moy"
+    assert j.hints.current() == (Hn.LEVEL, 1, 2)
+    assert _pointed(j) == ("pick", "press:a")
+
+
+@pytest.mark.parametrize("key", ["y", "m"])
+def test_the_more_key_follows_the_hint_and_the_focus_lands_on_the_step(junior, key):
+    """Under keys Moy's bubble is the hint strip's "Hint", on the more key
+    of the input in use (M, a pad's Y): it opens the hint's page and puts
+    the focus ring on the step the hand points at."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    _tap(ws, drv, lambda t: t == ("tab", "paint"))
+    _restart(ws, drv, 3)
+    drv.press("down")                               # the first press shows the ring
+    _frames(ws, drv, 2)
+    assert j.keys and j._hinted()
+    if key == "y":                                  # a pad's Y (the host's table has none)
+        class _Pad:
+            typed = 0
+            pressed = staticmethod(lambda n: n == "y")
+            held = staticmethod(lambda n: False)
+        assert j.handle_input(_Pad())
+    else:
+        drv.type_char(ord("m"))
+    _frames(ws, drv, 2)
+    assert (j.tab, j.page) == ("rules", "moy") and j.keys
+    assert j._rows[j.focus[0]][j.focus[1]][1] == _pointed(j) == ("rule", -1, -1)
+    _shot(ws, "hint-keys")
+
+
 def test_the_bubbles_x_hides_the_levels_hints_and_a_tap_on_moy_brings_them_back(junior):
     ws, drv = junior
     j = _j(ws)

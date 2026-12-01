@@ -2,7 +2,8 @@
 #   Junior            Editor Junior's work surface: the rail, a tab's page, the game, Moy
 #   Junior.draw       the whole frame, its taps and focus stops recorded as it draws
 #   Junior.tap        what a tap on a recorded target does
-#   Junior.handle_input  the keys and the pad: focus, pick, back
+#   Junior.handle_input  the keys and the pad: focus, pick, back, Moy's hint
+#   Junior.follow_hint  Moy's hint followed: its page opened, the hand on its step
 #   Junior.edit       one edit of the rules: recorded, saved, the level restarted
 #   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
 #   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
@@ -26,7 +27,8 @@ JUNIOR), drawn and driven here instead of through panes:
   rect has no room for the game beside the narrowest work area (a desk
   window), Play alone in its column, the game held;
 - Moy in the corner with a hint in pictures, or after a key or pad press
-  the focus ring and the hint strip.
+  the focus ring and the hint strip; a hint followed (a tap on Moy or its
+  bubble, or the more key) opens the page its step is on and points there.
 
 Every frame lays out from the content rect (`draw`); the window stops at
 `minimum()`. The pictures are Junior's own: its tiles', the rail's and the
@@ -123,6 +125,7 @@ _GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
 
 # The hint strip after a key or pad press, along Junior's foot.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
+_PAD_HINTS_MOY = _PAD_HINTS + ("more", "Hint")     # where Moy has a hint to give
 HINT_H = 24
 # The pill's line under keys: the key that gives the game the keys.
 _PLAY_KEYS = ("confirm", "the game to play it")
@@ -199,6 +202,7 @@ class Junior:
         self.pics = _pics.Pictures()  # the tiles' pictures in colour (junior_pics.py)
         self.carry = None           # (stamp, x, y): a stamp dragged toward a drawer's tab
         self._akey = None           # (target, when): A down on a stamp, not yet let go
+        self._seek = False          # a hint followed: the next draw goes to its spot
         # Junior's own order of edits across its pages, for Undo and Redo:
         # ("rules",) a Blocks step, junior_map's (kind, level, cx, cy),
         # ("paint", picture), ("music",), a drawer move ("kinds", ..., tab)
@@ -607,8 +611,8 @@ class Junior:
             self.pick = None
             self.solid(t[1])
             return
-        if kind == "moy":
-            self.hints.tapped_moy()
+        if kind in ("moy", "hint"):
+            self.follow_hint()
             return
         if kind == "hintx":
             self.hints.dismiss()
@@ -689,6 +693,22 @@ class Junior:
                              "cur": R.number_of(b)}
                 return
         self.pick = {"kind": kind, "strip": i, "tile": j}
+
+    def follow_hint(self):
+        """Moy's hint followed (`Hints.follow`): hint 2, and the page its
+        step is on open on the Rules tab, a picker open on it kept; the next
+        draw brings the step's strip into view and puts the focus on the
+        spot the hand points at (`_seek`)."""
+        page = self.hints.follow()
+        if page is not None and not self.hints.there():
+            self.tap(("tab", "rules"))
+            self.tap(("page", page))
+        self._seek = True
+        self.ws.mark_dirty()
+
+    def _hinted(self):
+        """Whether Moy has a hint to give: one showing, or the level's."""
+        return self.hints.current() is not None or self.hints.challenge(self.level) is not None
 
     def _picked(self, key):
         """A tile picked in the open picker."""
@@ -862,7 +882,8 @@ class Junior:
 
     def handle_input(self, i):
         """The arrows move the focus (left and right in a row, up and down
-        between rows), A or Enter picks, B or Esc goes back."""
+        between rows), A or Enter picks, B or Esc goes back, the more key (M,
+        a pad's Y) follows Moy's hint (`follow_hint`)."""
         ak = self._akey
         if ak is not None:
             # A on a stamp: let go it is a tap; held, the drawers to move it to
@@ -876,6 +897,10 @@ class Junior:
             self._akey = None
             self.tap(ak[0])
             self.ws.mark_dirty()
+            return True
+        if (i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D)) and self._hinted():
+            self.keys = True
+            self.follow_hint()
             return True
         moved = None
         for name, d in (("left", (0, -1)), ("right", (0, 1)), ("up", (-1, 0)),
@@ -1008,16 +1033,19 @@ class Junior:
             rows.append([(self._play_r, ("play",))])
         if self.keys:
             _ui.hints(cv, th, (wx - 8 * u, y0 + H - foot - 4 * u, x0 + W - wx, foot),
-                      _PAD_HINTS, True, answer=False)
+                      _PAD_HINTS_MOY if self._hinted() else _PAD_HINTS, True, answer=False)
         else:
             self._moy(cv, th, x0 + W, y0 + H, self._play_r[1] + self._play_r[3], full, u)
         if self.pick is not None:
             self._picker(cv, th, wx, wy, ww, wh, u)
         if self.carry is not None:
             self._carried(cv, th, u)
+        if self._seek:
+            self._seek = False
+            self._to_spot()
         if self.keys:
             self._ring(cv, th, u)
-        elif full:
+        if full:
             self._hand(cv, th, u)
         if self.held is not None:
             self._held(cv, th, u)
@@ -1026,6 +1054,17 @@ class Junior:
         self._targets.append((r, t))
         if row is not None:
             row.append((r, t))
+
+    def _to_spot(self):
+        """The focus on the stop the hint's hand points at."""
+        got = self.hints.pointed()
+        if got is None:
+            return
+        for r, row in enumerate(self._rows):
+            for c, (rect, _t) in enumerate(row):
+                if rect == got[0]:
+                    self.focus = (r, c)
+                    return
 
     def _ring(self, cv, th, u):
         rows = self._rows
@@ -1163,6 +1202,10 @@ class Junior:
         fits = max(1, (y + h - sy - 48 * u) // pitch)
         sv = self.strips_view
         sv.set((x, sy, w, fits * pitch), len(ss) * pitch)
+        if self._seek and self.hints.there():
+            i = self.hints.spot()
+            if i is not None:
+                sv.scroll_to_show(i * pitch, pitch)
         top = sv.offset // pitch
         self._geo = (x, sy, w, pitch, fits)
         self._strip_y = {}
@@ -1487,7 +1530,8 @@ class Junior:
 
     def _hint(self, cv, th, cur, mx, my, u):
         """Moy's hint in its bubble beside Moy, never over the game (§4.4):
-        pictures only (with Aa, a line of words under them), its x."""
+        pictures only (with Aa, a line of words under them), whose page
+        first, its x; a tap on it follows it (`follow_hint`)."""
         kind, n, stage = cur
         bw, bh = 232 * u, (64 + (18 if self.words else 0)) * u
         bx, by = mx - bw - 12 * u, my - 30 * u - (18 * u if self.words else 0)
@@ -1504,9 +1548,9 @@ class Junior:
             rule = c.get("rule") or c.get("add")
             act = c.get("number") or (rule[1] if rule else None)
             when = rule[0] if rule else None
+            self._whose(cv, page, r, u)
+            r[0] += T + 8 * u
             if stage < 2:
-                self._sprite(cv, page, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
-                r[0] += T + 8 * u
                 if act in R.ACTIONS:
                     self._act(cv, th, act, None, tuple(r), u, words=False)
                     self._dashed(cv, (r[0] - 3 * u, r[1] - 3 * u, T + 6 * u, T + 6 * u),
@@ -1528,6 +1572,9 @@ class Junior:
                 word = (tw[0], pw + tw[1] + ", " + aw) if type(tw) is tuple else \
                     pw + ((tw + ", ") if tw else "") + aw
         elif kind == Hn.STILL:
+            if hero:
+                self._whose(cv, hero, r, u)
+                r[0] += T + 8 * u
             self._when(cv, th, "held:lr", tuple(r), u, words=False)
             r[0] += T + 4 * u
             self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
@@ -1564,9 +1611,18 @@ class Junior:
                 self.keys_word(cv, th, wr, word)
             else:
                 _ui.label(cv, wr, word, th["ink"], 1)
+        self._target((bx, by, bw, bh), ("hint",))
         x = (bx + bw - 30 * u, by + 4 * u, 26 * u, 26 * u)
         self.small(cv, "close", x, th["ink_dim"])
         self._target(x, ("hintx",))
+
+    def _whose(self, cv, page, r, u):
+        """Whose page a hint's step is on, at the bubble's `r`: the thing,
+        or the level's mark."""
+        if page == R.LEVEL:
+            self.mark(cv, "level", (r[0] + 8 * u, r[1] + 8 * u, 28 * u, 28 * u), self.th["ink"])
+        else:
+            self._sprite(cv, page, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
 
     def _ask(self, cv, r, ink, s):
         """Moy's "?", a pixel glyph `s` px a pixel, centred in `r`."""
