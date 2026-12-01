@@ -196,6 +196,39 @@ def _lua_files(ws, project):
     to(path, "\0".join(writable) if writable else None)
 
 
+# The internal SRAM the Lua heap leaves free (KB) in a run whose cart may
+# bring the radio up while it plays (the "multiplayer" permission: a `net`
+# port of `moybyte.dev_open`, runtime/system/dev_handles.py). The radio's
+# start takes its buffers from internal SRAM, which a Lua heap grown to a
+# board's lowered floor (the T-Deck's 24 KB, its moy_runtime) has taken: the
+# port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
+# (a match's) needs no room kept.
+RADIO_FLOOR_KB = 64
+
+
+def _radio_room(ws):
+    """Raise the Lua heap's SRAM floor to RADIO_FLOOR_KB for a run that may
+    start the radio: the floor (KB) its end puts back (`_put_floor`), or
+    None where the run leaves the floor as it is."""
+    has = getattr(ws, "cart_has_perm", None)
+    report = getattr(_moycore, "sram_report", None)
+    if has is None or report is None or not has("multiplayer"):
+        return None
+    link = getattr(ws, "link", None)
+    if link is not None and link.active:
+        return None
+    rep = report()
+    if rep is None or rep[2] >= RADIO_FLOOR_KB * 1024:
+        return None
+    _moycore.set_sram_floor(RADIO_FLOOR_KB)
+    return rep[2] // 1024
+
+
+def _put_floor(kb):
+    if kb is not None:
+        _moycore.set_sram_floor(kb)
+
+
 def _pmem_to(pmem):
     """Whether the run saves its own pmem while it plays, from the frame it
     ends with (native/moycore/moycore_run.h): a cart whose pmem the console
@@ -213,6 +246,7 @@ class MoycoreRun:
     AUDIO_MAX = 32
 
     _h = 0             # the run's row (run_begin's handle), 0 once closed
+    _floor = None      # the SRAM floor its close puts back (_radio_room)
     pmem_saves = False # it saves its pmem while it plays (_pmem_to)
 
     def __init__(self, ws, ns, src):
@@ -684,6 +718,8 @@ class MoycoreRun:
             if _moycore is not None and _moycore.use(self._h):
                 _moycore.close()
             self._h = 0
+            _put_floor(self._floor)
+            self._floor = None
             layer_restore_end(self.ws.run.canvas, self)
             # After the runtime's close: the run's end returns whatever of its
             # loans the close left (native/moy_play).
@@ -1317,7 +1353,14 @@ class LuaRuntime:
         self.ws = ws
 
     def __call__(self, ns, src):
-        return MoycoreRun(self.ws, ns, src)
+        floor = _radio_room(self.ws)
+        try:
+            run = MoycoreRun(self.ws, ns, src)
+        except BaseException:
+            _put_floor(floor)
+            raise
+        run._floor = floor
+        return run
 
 
 def make_moycore_runtime(ws):
