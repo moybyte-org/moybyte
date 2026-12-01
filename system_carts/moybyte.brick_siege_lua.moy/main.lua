@@ -523,8 +523,11 @@ function _update(dt)
             menu = 0
             return
         end
-        local tp = touch and touch() or nil
-        local tapped = tp ~= nil and tp[3]
+        local tapped = false
+        if touch then
+            local _, _, tap = touch()
+            tapped = tap == true
+        end
         if menu == 1 then
             if btnp("a") or btnp("run") or tapped then
                 sfx(1)
