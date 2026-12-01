@@ -392,8 +392,8 @@ def test_a_grey_tile_opens_the_full_editor_there_and_the_band_leads_back(junior)
 
 def test_rail_tabs_without_a_junior_page_open_the_full_editors_tab(junior):
     ws, drv = junior
-    _tap(ws, drv, lambda t: t == ("tab", "map"))
-    assert not ws.editor_app.junior and ws.editor_app.tab == "map"
+    _tap(ws, drv, lambda t: t == ("tab", "paint"))
+    assert not ws.editor_app.junior and ws.editor_app.tab == "paint"
     assert ws.editor_app.back_to_junior() and ws.editor_app.junior
 
 
@@ -402,3 +402,197 @@ def test_play_runs_the_game_full_screen_in_a_window_of_its_own(junior):
     _tap(ws, drv, lambda t: t == ("play",))
     win = ws.wm.windows["desktop"]
     assert win.own and win.full() and ws.wm.input_holder() == "desktop"
+
+
+# -- the Map page and the levels ---------------------------------------------------
+
+def _cell(ws, cx, cy):
+    """The glass point at the middle of the open level's cell (cx, cy)."""
+    m = _j(ws).mapview()
+    x, y, _cols, _rows, cell = m._geo
+    ox, oy = ws.editor_desk._origin()
+    return (ox + x + (cx - m.cam[0]) * cell + cell // 2,
+            oy + y + (cy - m.cam[1]) * cell + cell // 2)
+
+
+def _stamp(ws, drv, key, cx, cy):
+    _tap(ws, drv, lambda t: t == ("stamp", key))
+    _j(ws).mapview().show(cx, cy)
+    _frames(ws, drv, 1)
+    drv.touch(*_cell(ws, cx, cy))
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    _frames(ws, drv, 2)
+
+
+def _actors(ws, tag):
+    return [(a.x, a.y) for a in ws.ns["actors"](tag)]
+
+
+def _scene_file(ws, n):
+    return json.loads(open(ws.cart["path"] + "/scenes/level%d.moyscene" % n).read())
+
+
+@pytest.fixture
+def jmap(junior):
+    ws, drv = junior
+    _tap(ws, drv, lambda t: t == ("tab", "map"))
+    assert ws.editor_app.junior and _j(ws).tab == "map"
+    return ws, drv
+
+
+def test_the_map_page_shows_the_levels_a_new_page_and_the_stamps(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    assert [t[1] for _r, t in j._targets if t[0] == "level"] == [0, 1, 2, -1]
+    assert [t[1] for _r, t in j._targets if t[0] == "stamp"] == [
+        "ground", "grass", "coin", "spikes", "flag", "moy", "erase"]
+    x, y, cols, rows, cell = j.mapview()._geo
+    assert 24 <= cell <= 28 and cols == 20 and rows < 15      # the rest a drag away
+    s = j.u
+    w = [r for r, t in j._targets if t == ("stamp", "coin")][0][2]
+    assert w == 72 * s
+
+
+def test_a_levels_page_plays_that_level_in_the_frame(jmap):
+    ws, drv = jmap
+    _tap(ws, drv, lambda t: t == ("level", 1))
+    _frames(ws, drv, 3)
+    j = _j(ws)
+    assert j.level == 1 and ws.editor_app.playing() and ws.ns["level"] == 1
+    assert _actors(ws, "moy") == [(168, 96)] and j.restarted
+    assert ws.ns["scene"]() == ws.ns["scene"]("level2")
+    _shot(ws, "map")
+    # the level is that run's alone: a start Junior did not make is level 1's
+    assert ws.run.player.config_over is None
+    assert ws.start()
+    _frames(ws, drv, 2)
+    assert ws.ns["level"] == 0 and ws.run.project.config.get("level") is None
+
+
+def test_an_edit_restarts_the_level_played_not_the_cart(jmap):
+    ws, drv = jmap
+    _tap(ws, drv, lambda t: t == ("level", 2))
+    _frames(ws, drv, 3)
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("tile", 1, 0))
+    _tap(ws, drv, lambda t: t == ("num", 5))
+    _frames(ws, drv, 3)
+    assert ws.ns["level"] == 2 and _actors(ws, "moy") == [(328, 96)]
+
+
+def test_the_game_moving_on_moves_junior_to_its_level(jmap):
+    ws, drv = jmap
+    ws.ns["next_level"]()
+    _frames(ws, drv, 2)
+    assert _j(ws).level == 1
+
+
+def test_a_coin_stamp_places_an_actor_in_the_levels_scene_and_plays_it(jmap):
+    ws, drv = jmap
+    _tap(ws, drv, lambda t: t == ("level", 1))
+    _stamp(ws, drv, "coin", 2, 3)
+    want = (160 + 2 * 8, 24)
+    was = json.loads((CART / "scenes" / "level2.moyscene").read_text())
+    assert want not in [(a["x"], a["y"]) for a in was]
+    assert ("coin", want) in [(a["tag"], (a["x"], a["y"])) for a in _scene_file(ws, 2)]
+    _frames(ws, drv, 3)
+    assert want in _actors(ws, "coin") and ws.ns["level"] == 1
+
+
+def test_terrain_stamps_write_solid_tiles_and_the_eraser_takes_them(jmap):
+    ws, drv = jmap
+    tm = ws.run.project.tilemap
+    _stamp(ws, drv, "ground", 5, 6)
+    assert tm.mget(5, 6) == 18 and ws.run.project.flags[18] & 1
+    head = open(ws.cart["path"] + "/map.moymap").read().split("\n")
+    assert head[7][10:12] == "13"                   # tile 18, stored + 1
+    _stamp(ws, drv, "erase", 5, 6)
+    assert tm.mget(5, 6) == -1
+
+
+def test_the_moy_stamp_moves_the_levels_start(jmap):
+    ws, drv = jmap
+    _stamp(ws, drv, "moy", 4, 9)
+    moys = [a for a in _scene_file(ws, 1) if a["tag"] == "moy"]
+    assert [(a["x"], a["y"]) for a in moys] == [(32, 72)]
+    _frames(ws, drv, 3)
+    assert ws.ns["px"] == 32
+
+
+def test_a_drag_on_the_page_pans_it_and_stamps_nothing(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    tm = ws.run.project.tilemap
+    cells = bytes(tm.cells)
+    x, y = _cell(ws, 5, 5)
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_drag(x, y - 4 * m._geo[4])
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    assert m.cam[1] > 0 and bytes(tm.cells) == cells and not j._done
+
+
+def test_undo_from_another_tab_lands_on_the_map_and_flashes_the_stamp(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("level", 1))
+    _stamp(ws, drv, "coin", 2, 3)
+    _tap(ws, drv, lambda t: t == ("level", 0))
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "map" and j.level == 1
+    assert j.mapview().flash[:3] == (1, 2, 3)
+    assert (176, 24) not in [(a["x"], a["y"]) for a in j.mapview().scene(1).rows]
+    _frames(ws, drv, 2)
+    _shot(ws, "map-undo")
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert (176, 24) in [(a["x"], a["y"]) for a in j.mapview().scene(1).rows]
+
+
+def test_undo_walks_rules_and_map_steps_in_the_order_they_were_made(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    _stamp(ws, drv, "coin", 2, 4)
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("tile", 1, 0))
+    _tap(ws, drv, lambda t: t == ("num", 5))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "rules"
+    assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "moy")[1].acts[0]) == 3
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "map" and j.mapview().flash[:3] == (0, 2, 4)
+
+
+def test_a_new_level_comes_with_ground_a_start_and_a_flag_and_plays(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("level", -1))
+    _frames(ws, drv, 3)
+    tm = ws.run.project.tilemap
+    assert j.level == 3 and j.mapview().count() == 4 and tm.w == 80
+    assert all(tm.mget(60 + cx, 13) >= 0 for cx in range(20))
+    assert ws.ns["level"] == 3 and _actors(ws, "moy") == [(488, 96)]
+    assert [t[1] for _r, t in j._targets if t[0] == "level"][-1] == -1
+    ws.editor_app.save_current()
+    man = json.loads(open(ws.cart["path"] + "/manifest.json").read())
+    assert man["moybyte"]["assets"]["scenes"][-1] == "level4"
+    assert sorted(a["tag"] for a in _scene_file(ws, 4)) == ["flag", "moy"]
+    # its flag is the last level's: touching it wins
+    ws.ns["next_level"]()
+    assert ws.ns["won"] == 1 and ws.ns["level"] == 3
+
+
+def test_the_flag_on_the_level_before_a_new_one_goes_on_to_it(jmap):
+    ws, drv = jmap
+    _tap(ws, drv, lambda t: t == ("level", -1))
+    _tap(ws, drv, lambda t: t == ("level", 2))
+    _frames(ws, drv, 3)
+    assert ws.ns["level"] == 2
+    ws.ns["next_level"]()
+    assert ws.ns["won"] == 0 and ws.ns["level"] == 3
+    assert _actors(ws, "moy") == [(488, 96)]

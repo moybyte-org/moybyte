@@ -1,8 +1,8 @@
 # Editor mockups (2026-12-01)
 
-Two designs for the Editor. Junior's frame and its Rules tab are built
-(`runtime/editors/junior.py`, "How Junior is built" below); its Paint, Map
-and Music pages and the full Music editor are designs:
+Two designs for the Editor. Junior's frame, its Rules tab and its Map tab
+are built (`runtime/editors/junior.py`, "How Junior is built" below); its
+Paint and Music pages and the full Music editor are designs:
 - **The full Music editor**: the Editor's Music tab for authors, with the
   engine's four channels, an effect column and loop editing (#47; tracker
   #13).
@@ -285,7 +285,7 @@ goes back.
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
   blob at its start and the flag. The flag is the level's goal; the start
-  is where the blob is placed. The page is a 32 px grid, and the stamp tray
+  is where the blob is placed. The page is a 24 px grid, and the stamp tray
   holds brick, grass, coin, spikes, flag, blob and the eraser.
 - **Music, as chords** (owner, 2026-11-30: "they should use chords for
   music, that should be simpler and sounds better").
@@ -375,8 +375,27 @@ Junior's song leaves the game two channels.
   at the top of an `on_update` is the thing's body (gravity, the ground,
   the walls): kept in its place, never a strip, and no bar to Back to
   Junior. A new rule goes in before it.
-- **Paint, Map and Music** on the rail open the full Editor's tab, with
-  the band that leads back, until they have pages of their own.
+- **A level is a scene and a region of the one map**
+  (`runtime/editors/junior_map.py`). Level n is the scene `level<n+1>`,
+  whose actors (its Moy, the start; its flag, the goal; its coins and
+  spikes) stand in the map's nth canvas-wide region. The starter restarts a
+  level by going to its scene again (`load_scene` starts the actor world
+  afresh, so the coins come back) and goes on while the next level's scene
+  has actors, so a level added on the Map is reachable.
+- **The level the frame plays** is Junior's: the run starts on it through
+  the cart's `cfg("level")` for that run only (`Player.config_over`), which
+  the starter reads as `setting "level"`; the game's own `level` moving on
+  moves Junior's. A thumbnail's tap sets it and restarts the run; every
+  edit restarts it. The engine has no notion of a level.
+- **Map** edits through the full Editor's cores: a terrain stamp or the
+  eraser on a tile is a `MapEditor` stroke, an actor stamp a `SceneEditor`
+  placement on the level's scene (Moy's stamp moves the level's one start).
+  The page is a 24 px grid a drag pans. Junior's Undo walks the Rules' and
+  the Map's steps in the order they were made and lands on the tab and the
+  level of each. A new level is no undo step: it can widen the map, which
+  moves every cell an earlier step names, so the map's steps go.
+- **Paint and Music** on the rail open the full Editor's tab, with the
+  band that leads back, until they have pages of their own.
 - **A number tile** opens the number picker, whose bin removes the tile;
   any other tile opens the picker of what may replace it, with the bin. A
   speed or a jump picks from 1 to 10: the starter's procs name the range

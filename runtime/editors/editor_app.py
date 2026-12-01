@@ -719,6 +719,10 @@ class EditorApp:
             # code editor does. (A refused save -- protected/graduated -- leaves src at
             # its last good state, so this re-runs THAT.)
             if ws.cart is not None:
+                desk = ws.built_editor_desk
+                if self.junior and desk is not None and desk.junior is not None:
+                    # Junior's frame starts on its level (junior.py, "The level")
+                    ws.run.player.config_over = {"level": desk.junior.start_level()}
                 ws.start()
         elif self.tab == "scene":
             # Scenes are consumed ONCE at _init (#85 Variant A) -- a resumed cart
@@ -1173,6 +1177,9 @@ class EditorApp:
         if self.theme is not None:
             self.theme.commit()
             return
+        desk = self.ws.built_editor_desk
+        if self.junior and desk is not None and desk.junior is not None:
+            desk.junior.commit()        # the Map page's map and scenes
         self.save_tab(self.tab)
 
     def save_tab(self, tab):

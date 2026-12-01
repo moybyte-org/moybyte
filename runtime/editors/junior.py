@@ -4,7 +4,8 @@
 #   Junior.tap        what a tap on a recorded target does
 #   Junior.handle_input  the keys and the pad: focus, pick, back
 #   Junior.edit       one edit of the rules: recorded, saved, the level restarted
-#   Junior.undo       Undo and Redo: the tab and the strip they changed, flashed
+#   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
+#   Junior.level      the level the frame plays and the Map shows (start_level, _follow)
 """Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
 Editor's mode for young children on a big screen, entered per cart through
 its manifest's `"moybyte": {"editor": "junior"}` (`EditorApp.junior_for`).
@@ -12,10 +13,11 @@ It is the desk Editor's workspace `junior` (runtime/editors/editor_panes.py's
 JUNIOR), drawn and driven here instead of through panes:
 
 - a rail of big picture tabs (Rules, Paint, Map, Music), Undo and Redo at
-  its foot; Paint, Map and Music open the full Editor's tab there for now;
+  its foot; Paint and Music open the full Editor's tab there for now;
 - the work area: Rules, the cart's blocks as rule strips
   (runtime/editors/junior_rules.py), whose tiles open pickers that offer
-  only what is legal there; or Peek code, the code read only;
+  only what is legal there; Map, the levels and their stamps
+  (runtime/editors/junior_map.py); or Peek code, the code read only;
 - the live game at 320x240 in the desk's Run slot (`EditorDesk._game`,
   docked by `_dock`), the keys' pill under it and Play;
 - Moy in the corner with a hint in pictures, or after a key or pad press
@@ -23,7 +25,17 @@ JUNIOR), drawn and driven here instead of through panes:
 
 The program edited is the Blocks tab's (`block_ui.blocks_ed`), so its undo
 steps, its save and its compile are the Blocks tab's own; an edit saves at
-once and restarts the playtest (`EditorApp.reload`)."""
+once and restarts the playtest (`EditorApp.reload`).
+
+**The level.** `level` is the one the frame plays and the Map shows. The
+frame's run starts on it: `EditorApp.leave` hands it to the cart as its
+`cfg("level")` for that run only (`Player.config_over`), which the
+starter's program reads at its start (`setting "level"`) and goes to that
+level's scene. Tapping a level's page sets it and restarts the run; the
+game moving on (its flag) moves it too, read back from the program's own
+`level` variable (`_follow`). So an edit restarts the level being played,
+from its start, and the engine knows nothing of levels: they are the
+program's variable, its scenes and the cart API's `cfg`."""
 
 import ui_draw as _ui
 import ui_font as _ui_font
@@ -47,7 +59,7 @@ RESTART_MS = 1500               # the pill says the level restarted
 TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
         ("music", "music", "Music"))
 # The full Editor's tab a rail entry opens while Junior has no page of its own.
-_FULL_TAB = {"paint": "paint", "map": "map", "music": "music"}
+_FULL_TAB = {"paint": "paint", "music": "music"}
 
 # A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
 # (README "What did not survive contact with the theme").
@@ -104,10 +116,73 @@ class Junior:
         self._tiles_for = None
         self.top = 0                # the first strip the page shows
         self._run_owed = False      # the frame's playtest asked to start again
+        self.level = 0              # the level the frame plays and the Map shows
+        self._seen = None           # the run's `level` when last read (`_follow`)
+        self._map = None            # the Map page (junior_map.JuniorMap), at first use
+        # Junior's own order of edits across its pages, for Undo and Redo:
+        # ("rules",) a Blocks step, or junior_map's (kind, level, cx, cy)
+        self._done = []
+        self._undone = []
 
     def _run(self):
         self._run_owed = False
         self.ws.editor_app.junior_run()
+
+    def mapview(self):
+        """The Map page (runtime/editors/junior_map.py)."""
+        m = self._map
+        if m is None:
+            import junior_map
+            m = self._map = junior_map.JuniorMap(self)
+        return m
+
+    def start_level(self):
+        """The level a run Junior starts begins on (`EditorApp.leave`); the
+        run's own `level` is read afresh from then on."""
+        self._seen = None
+        return self.level
+
+    def _follow(self):
+        """The game's level, where it moved on by itself (its flag), taken as
+        Junior's: the program's `level` read from the run while it plays,
+        a change of it since the last read."""
+        ws = self.ws
+        if not ws.editor_app.playing():
+            return
+        ns = ws.ns
+        v = ns.get("level") if ns is not None else None
+        if type(v) is not int:
+            return
+        if self._seen is not None and v != self._seen and v >= 0 \
+                and (self._map is None or v < self._map.count()):
+            self.level = v
+        self._seen = v
+
+    def commit(self):
+        """What the Map page edited, written (`EditorApp.save_current`)."""
+        if self._map is not None:
+            self._map.commit()
+
+    def dropped(self, kind):
+        """Undo and Redo forget the steps of `kind` (a map grown wider)."""
+        self._done = [e for e in self._done if e[0] != kind]
+        self._undone = [e for e in self._undone if e[0] != kind]
+
+    def play_level(self, n):
+        """The frame plays level `n` from its start."""
+        self.level = n
+        self.changed()
+
+    def stamp_at(self, cell):
+        """The Map page's stamp put on `cell` of the level: an undo step of
+        Junior's, saved, the level restarted."""
+        if cell is None:
+            return
+        got = self.mapview().put(self.level, cell[0], cell[1])
+        if got is not None:
+            self._done.append(got)
+            self._undone = []
+            self.changed()
 
     # -- the program --------------------------------------------------------------
 
@@ -167,6 +242,8 @@ class Junior:
         got = fn(be.program, *args)
         be.dirty = True
         be.reflow()
+        self._done.append(("rules",))
+        self._undone = []
         self.changed()
         return got
 
@@ -189,8 +266,33 @@ class Junior:
         return [(k, [json.dumps(s.stmt) for s in R.strips(prog, k)]) for k, _t in self.pages()]
 
     def undo(self, redo=False):
-        """Undo (or Redo) one edit: its tab shown, the strip it changed lit
-        for a moment, the level restarted."""
+        """Undo (or Redo) one edit, the latest of Junior's pages first: its
+        tab shown, the strip or the cell it changed lit for a moment, the
+        level restarted. A Map step lands on the Map at its level; a Rules
+        step (or, past what Junior did, the Blocks tab's history) on Rules."""
+        src, dst = (self._undone, self._done) if redo else (self._done, self._undone)
+        if src and src[-1][0] != "rules":
+            entry = src.pop()
+            got = self.mapview().step(entry, redo)
+            if got is None:
+                return self.undo(redo)
+            dst.append(entry)
+            self.pick = None
+            self.peeking = False
+            self.tab = "map"
+            self.level = got[0]
+            m = self.mapview()
+            m.flash = (got[0], got[1], got[2], _ticks_ms())
+            m.show(got[1], got[2])
+            self.changed()
+            return True
+        if not self._rules_step(redo):
+            return False
+        if src:
+            dst.append(src.pop())
+        return True
+
+    def _rules_step(self, redo):
         ws = self.ws
         before = self._snap()
         h = ws.history
@@ -224,8 +326,8 @@ class Junior:
         kind = t[0]
         if kind == "tab":
             self.pick = None
-            if t[1] == "rules":
-                self.tab = "rules"
+            if t[1] in ("rules", "map"):
+                self.tab = t[1]
                 self.peeking = False
             else:
                 app.leave_junior(tab=_FULL_TAB[t[1]])
@@ -244,6 +346,19 @@ class Junior:
             return
         if kind == "grow":
             app.grow_junior()
+            return
+        if kind == "level":
+            n = t[1]
+            if n < 0:
+                n = self.mapview().add_level()
+                if n is None:
+                    return
+            self.play_level(n)
+            return
+        if kind == "stamp":
+            self.mapview().stamp = t[1]
+            return
+        if kind == "grid":
             return
         if kind == "page":
             self.page = t[1]
@@ -345,12 +460,24 @@ class Junior:
             t, r = self._at(px, py)
             self._press = (t, r, _ticks_ms())
             self.held = None
+            if t is not None and t[0] == "grid":
+                self.mapview().press(px, py)
             ws.mark_dirty()
             return True
         p = self._press
         if p is None:
             return False
         t, r, at = p
+        if t is not None and t[0] == "grid":
+            m = self.mapview()
+            if down:
+                if m.drag(px, py):
+                    ws.mark_dirty()
+                return True
+            self._press = None
+            self.stamp_at(m.release(px, py))
+            ws.mark_dirty()
+            return True
         if down:
             if self.held is None and t is not None and t[0] in ("tile", "pick") \
                     and _ticks_diff(_ticks_ms(), at) >= HOLD_MS:
@@ -450,6 +577,7 @@ class Junior:
             ws.defer(self._run)
         x0, y0, W, H = lay.cx, lay.cy, lay.cw, lay.ch
         self.th, self.cv, self.u = th, cv, u
+        self._follow()
         self.dark = not _ui.is_light(th)
         cv.rect(x0, y0, W, H, th["panel"])
         # the rail
@@ -465,6 +593,8 @@ class Junior:
             _ui.glyph(cv, glyph, r, th["selection_ink"] if on else th["ink"], 4 * u)
             self._target(r, ("tab", key), rail)
         can_u, can_r = self.ws.history.can_both()
+        can_u = can_u or any(e[0] != "rules" for e in self._done)
+        can_r = can_r or any(e[0] != "rules" for e in self._undone)
         for n, (glyph, live, redo) in enumerate((("undo", can_u, False), ("redo", can_r, True))):
             r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, TAB * u, HIST_H * u)
             cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
@@ -481,6 +611,8 @@ class Junior:
         self._game(cv, th, gx, gy, u)
         if self.peeking:
             self._peek(cv, th, wx, wy, ww, wh, u)
+        elif self.tab == "map":
+            self.mapview().draw(cv, th, wx, wy, ww, wh, u)
         else:
             self._rules(cv, th, wx, wy, ww, wh, u)
         # the game's row of stops: the game, Play (README's focus order, 4)
@@ -554,6 +686,8 @@ class Junior:
         cv.rrect(r[0], r[1], r[2], r[3], 18 * u, play)
         _ui.glyph(cv, "run", (r[0] + 70 * u, r[1], 70 * u, r[3]), th["panel"], 4 * u)
         _ui.glyph(cv, "resize", (r[0] + 150 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
+        _ui.glyph(cv, "map", (r[0] + 196 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
+        self._dots(cv, self.level + 1, r[0] + 236 * u, r[1] + r[3] // 2, 56 * u, th["panel"], u)
         self._target(r, ("play",))
 
     # -- the rules ---------------------------------------------------------------------
