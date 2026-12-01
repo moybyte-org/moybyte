@@ -40,6 +40,13 @@
     "unlock_banner": "eb42ccb513bb9ba3344894b927864b9a7f21772937313bfc5bdb4c282d361d84",
     "web_console": "e922d87fee84af80cd2bb17925bd2457efc94188ed919da554abb566ca278f53"
   },
+  "cores3_320x240_fs1_osk": {
+    "osk_name": "e93d05c26ed5e8b681807976c0f5c43ace10cb935498131e7f02b03eacfd4cf2",
+    "osk_notes_new": "9cab2dab0ab888ae82d594c55079648f8fd95c5701cb243b498bdf49502752bc",
+    "osk_numbers": "85f358190c96d82218e90ac4d5269d45fc257b0a34fd96e265a00aa20879e8e4",
+    "osk_wifi": "b29d02cdfa9b16eb35755949ee387ba9a4dcdf17c89b917e54f9bf1120fa1d72",
+    "osk_wifi_shown": "691cc4b3abf3a2cf263f4fa4c7d37fb70d9a4726984d0679e93ded49cb18ca27"
+  },
   "guition_480x320_fs1_dark": {
     "about": "b90b736b4b0ba0a4beca5926d2a204d5199c9cfba8b41127026665a4ec8afcc1",
     "app_appearance": "0506a2677a6e91133aa89a0bcd7912f0297c82931e8bc93d1e2d3c6d8c62f0cd",
@@ -484,6 +491,11 @@
     "music_desk_failed": "5c5bdafee444b760d142c48467d9abe72c1f3395b1e8cdb754bd2b14ae0af1c1",
     "music_desk_files": "543539e1ba9b2b251800c3f5ee29b2e9709b8f24241414818ff98af50f97d0b6",
     "music_desk_menu": "912dd7e16000e0c222649a31423b5c4238b5ee935f0fb36f214c3e6a0e887822"
+  },
+  "p4_1024x600_cs2_fs1_osk": {
+    "osk_desk_code": "6298526e68119e0d17be8f824f27d694f2cde08d448fec0a972b3af427d200ad",
+    "osk_desk_name": "e1f7e2135762bc0f93d2b0d1fc139e6c64259c4d6892b12d588e3e8778d6b800",
+    "osk_desk_wifi": "72a6a91ab0445cedddf676d0338d6638eb6939bae87e48dbf1875a9eb8c0bf1a"
   },
   "p4_1024x600_cs2_fs1_popovers": {
     "desk_window_calc": "cd2203ef14f29ef57d24a580d4a8b5899fd84b77e46a02971d92b419847062e1",
