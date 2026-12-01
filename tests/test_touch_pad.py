@@ -1,0 +1,330 @@
+"""The touch controls beside a game (runtime/shell/touch_pad.py): on a
+console played by finger alone the stick, A, B and pause stand beside the
+game, never over it, press the buttons the game reads through the real
+pointer path, open the pause card, and go away on a key press."""
+
+import pytest
+
+from runtime import host_app, layout_base, ui_draw
+from runtime import touch_pad as T
+from ws_helpers import build_desktop_ws, build_ws, make_drv, open_cart
+
+DT = 1 / 30
+TOUCH = (("touch", "touch"), ("ble", "keys"))
+
+# A game that counts the presses it reads.
+COUNTER = """
+a = 0
+b = 0
+right = 0
+def _update(dt=None):
+    global a, b, right
+    if btnp("a"):
+        a += 1
+    if btnp("b"):
+        b += 1
+    if btn("right"):
+        right += 1
+def _draw():
+    cls(1)
+"""
+
+
+@pytest.fixture(autouse=True)
+def _keys_after():
+    yield
+    ui_draw.input_kind("keys")
+    ui_draw.hint_kind("keys")
+    layout_base.dock_keys(0)
+
+
+def _frames(ws, drv, n=3):
+    for _ in range(n):
+        ws.mark_dirty()
+        drv.frame(DT)
+
+
+def _play(tmp_path, title="Moy's Jump", src=None, console=True, inputs=TOUCH):
+    """A 7" 1024x600 desk console played by touch, `title` running: in
+    console mode full screen, or on the desk."""
+    if src is not None:
+        carts = str(tmp_path / "carts")
+        host_app.moy_carts.ensure_dirs(carts)
+        host_app.moy_carts.create(title, carts, src=src, type="game")
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    drv = make_drv(ws)
+    ws.use_inputs(list(inputs))
+    if console:
+        ws.wm.enter_console()
+    else:
+        ws.home.open_desk()
+    _frames(ws, drv)
+    open_cart(ws, title)
+    _frames(ws, drv, 4)
+    assert ws.screen == "desktop" and ws.run.player.cart_error is None
+    return ws, drv
+
+
+def _centre(r):
+    return r[0] + r[2] // 2, r[1] + r[3] // 2
+
+
+def _tap(ws, drv, r):
+    x, y = _centre(r)
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+
+
+def _stick(ws, drv, dx, dy, n=8):
+    """A finger down on the stick's ring, moved (dx, dy), held `n` frames."""
+    tp = ws.tpad
+    drv.touch(tp.cx, tp.cy)
+    drv.frame(DT)
+    drv.touch_drag(tp.cx + dx, tp.cy + dy)
+    for _ in range(n):
+        drv.frame(DT)
+
+
+def _game_rect(ws):
+    ox, oy, s = ws.wm.viewport()
+    gc = ws.run.canvas
+    return ox, oy, gc.w * s, gc.h * s
+
+
+def _meets(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+# -- when and where it shows -------------------------------------------------------------
+
+
+def test_it_stands_beside_a_full_screen_game_never_over_it(tmp_path):
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    assert tp.on and tp.shows()
+    g = _game_rect(ws)
+    r = tp.ring
+    for part in ((tp.cx - r, tp.cy - r, 2 * r, 2 * r), tp.a, tp.b, tp.pause):
+        assert not _meets(part, g), (part, g)
+    assert tp.cx < g[0] and tp.a[0] >= g[0] + g[2], "the stick left, A right"
+    per_mm = tp.per_mm()
+    for part in (tp.a, tp.b, tp.pause):
+        assert part[2] >= T.MIN_TAP_MM * per_mm
+
+
+def test_a_key_hides_it_and_a_touch_brings_it_back(tmp_path):
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    drv.hold("left", True, source="ble")
+    _frames(ws, drv, 2)
+    drv.hold("left", False, source="ble")
+    _frames(ws, drv, 2)
+    assert not tp.on and not tp.shows()
+    assert ws.wm.play_viewport() is not None, "the kernel may take the run's frame again"
+    g = _game_rect(ws)
+    drv.touch(g[0] + 10, g[1] + 10)
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert tp.on and tp.shows()
+    assert ws.wm.play_viewport() is None, "the console keeps the frame it draws the pad in"
+
+
+def test_a_console_with_no_touch_input_has_none(tmp_path):
+    ws, drv = _play(tmp_path, inputs=(("ble", "keys"),))
+    assert not ws.tpad.on and not ws.tpad.shows()
+
+
+def test_a_handhelds_bands_hold_it_at_a_fingers_size(tmp_path):
+    """The Guition's 480x320 (3.5"): the full-screen tier, its game at 1x
+    leaving 80 px at each side."""
+    ws = build_ws(tmp_path, sys_size=(480, 320), panel_diagonal_in=3.5)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    open_cart(ws, "Moy's Jump")
+    _frames(ws, drv, 4)
+    tp = ws.tpad
+    assert tp.shows() and ws.wm.play_viewport() is None
+    ns = ws.run.player.ns
+    x0 = ns["px"]
+    _stick(ws, drv, tp.ring, 0)
+    assert ns["px"] > x0
+    drv.touch_up()
+    _frames(ws, drv)
+    _tap(ws, drv, tp.pause)
+    assert ws.pause.open
+
+
+def test_a_game_that_fills_its_glass_leaves_no_room_and_keeps_the_front(tmp_path):
+    """The T-Deck's and the CoreS3's 320x240: no bands, no pad."""
+    ws = build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.use_inputs([("kbd", "tdeck"), ("touch", "touch")])
+    open_cart(ws, "Moy's Jump")
+    _frames(ws, drv, 4)
+    assert ws.tpad.on and not ws.tpad.shows()
+    assert ws.wm.play_viewport() is not None
+
+
+def test_a_desk_game_window_opens_with_room_beside_the_game(tmp_path):
+    ws, drv = _play(tmp_path, console=False)
+    win = ws.wm.windows["desktop"]
+    if win.saved is not None:            # the desk's Play opens it full screen
+        ws.wm.toggle_max(win)
+        _frames(ws, drv, 4)
+    tp = ws.tpad
+    assert tp.shows()
+    cx, cy, cw, ch = win.content_rect()
+    g = _game_rect(ws)
+    assert g[0] - cx >= tp.band_w() - 2 and cx + cw - (g[0] + g[2]) >= tp.band_w() - 2
+    assert cx <= tp.cx - tp.ring and tp.a[0] + tp.a[2] <= cx + cw
+
+
+# -- what it presses, through the real pointer path --------------------------------------------
+
+
+def test_the_stick_walks_moy_and_springs_back(tmp_path):
+    ws, drv = _play(tmp_path)
+    ns = ws.run.player.ns
+    x0 = ns["px"]
+    _stick(ws, drv, ws.tpad.ring, 0)
+    tp = ws.tpad
+    assert tp.dirs == T.D_RIGHT and ws.input.held("right") and not ws.input.held("up")
+    assert tp.kx == tp.ring - tp.knob, "the knob clamped to the ring"
+    assert ns["px"] > x0, "Moy walked right"
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert tp.dirs == 0 and tp.kx == 0 and not ws.input.held("right")
+
+
+def test_the_up_diagonal_jumps_while_walking(tmp_path):
+    """One contact: a jump while walking is the stick's up diagonal, which
+    holds the direction and up together (Moy's Jump jumps on up)."""
+    ws, drv = _play(tmp_path)
+    ns = ws.run.player.ns
+    _frames(ws, drv, 20)                 # Moy on the ground
+    y0 = ns["py"]
+    x0 = ns["px"]
+    r = ws.tpad.ring
+    _stick(ws, drv, r, 0, n=2)
+    drv.touch_drag(ws.tpad.cx + r, ws.tpad.cy - r)
+    lowest = y0
+    for _ in range(6):
+        drv.frame(DT)
+        lowest = min(lowest, ns["py"])
+    assert ws.tpad.dirs == T.D_RIGHT | T.D_UP
+    assert ws.input.held("right") and ws.input.held("up")
+    assert lowest < y0, "Moy jumped"
+    assert ns["px"] > x0, "...walking"
+    drv.touch_up()
+    _frames(ws, drv)
+
+
+def test_the_dead_zone_and_the_sectors(tmp_path):
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    t = tp.ring - tp.knob
+    for dx, dy, want in ((t // 5, 0, 0), (t, 0, T.D_RIGHT), (-t, 0, T.D_LEFT),
+                         (0, -t, T.D_UP), (0, t, T.D_DOWN), (t, t, T.D_RIGHT | T.D_DOWN),
+                         (-t, -t, T.D_LEFT | T.D_UP), (t, -t // 3, T.D_RIGHT)):
+        tp._stick(dx, dy)
+        assert tp.dirs == want, (dx, dy, tp.dirs)
+    tp._stick(0, -t)
+    assert tp.angle == 90 and tp.mag == 1000, "the angle and magnitude stay on the pad"
+    tp.let_go()
+
+
+def test_a_and_b_press_the_games_buttons(tmp_path):
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER)
+    ns = ws.run.player.ns
+    _tap(ws, drv, ws.tpad.a)
+    _tap(ws, drv, ws.tpad.b)
+    _tap(ws, drv, ws.tpad.a)
+    assert ns["a"] == 2 and ns["b"] == 1
+    assert not ws.input.held("a") and not ws.input.held("b")
+
+
+def test_a_press_on_the_pad_never_reaches_the_games_pointer(tmp_path):
+    ws, drv = _play(tmp_path, title="Counter", src=COUNTER)
+    x, y = _centre(ws.tpad.a)
+    drv.touch(x, y)
+    drv.frame(DT)
+    gp = ws.input.game_pointer
+    assert not gp[2] and not gp[3]
+    drv.touch_up()
+    _frames(ws, drv)
+
+
+def test_pause_opens_the_pause_card(tmp_path):
+    ws, drv = _play(tmp_path)
+    _tap(ws, drv, ws.tpad.pause)
+    assert ws.pause.open and ws.run.player.pace.paused
+    # under the card the pad takes nothing: a tap on A is the card's
+    drv.system_key()
+    _frames(ws, drv)
+    assert not ws.pause.open
+
+
+def test_a_long_hold_on_the_stick_opens_no_menu(tmp_path):
+    ws, drv = _play(tmp_path)
+    _stick(ws, drv, 0, 0, n=40)
+    assert not ws.sysmenu.open and not ws.pause.open
+    assert ws.tpad.grab == T.G_STICK
+    drv.touch_up()
+    _frames(ws, drv)
+
+
+# -- drawn retained ---------------------------------------------------------------------------
+
+
+def test_a_still_frame_paints_nothing_and_a_change_paints_it_again(tmp_path):
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    calls = []
+    real = tp.paint
+
+    def paint(cv, ox=0, oy=0):
+        calls.append(1)
+        real(cv, ox, oy)
+    tp.paint = paint
+    _frames(ws, drv, 6)
+    assert not calls, "a still pad paints nothing"
+    _stick(ws, drv, tp.ring, 0, n=1)
+    assert calls, "the knob moved: it paints"
+    n = len(calls)
+    for _ in range(6):
+        drv.frame(DT)
+    assert len(calls) - n <= ws.wm.retained_n(), "held still, once per retained buffer"
+    drv.touch_up()
+    _frames(ws, drv)
+
+
+# -- Junior --------------------------------------------------------------------------------
+
+
+def test_junior_puts_it_in_the_pills_place_under_the_game(tmp_path):
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, first_variant="dark")
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.home.open_desk()
+    cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
+    ws.open_in_editor(cart)
+    _frames(ws, drv, 4)
+    assert ws.editor_app.junior
+    tp = ws.tpad
+    assert tp.shows()
+    j = ws.editor_desk.junior_view()
+    ox, oy = ws.editor_desk._origin()
+    (gx, gy, gw, gh), _t = next(t for t in j._targets if t[1] == ("game",))
+    play = j._play_r
+    assert tp.cy - tp.ring >= oy + gy + gh, "under the game"
+    assert tp.a[1] + tp.a[3] <= oy + play[1], "above Play"
+    assert ws.wm.input_holder() == "menu"
+    x0 = ws.run.player.ns["px"]
+    _stick(ws, drv, tp.ring, 0)
+    assert ws.wm.input_holder() == "desktop", "a press on the pad gives the game the keys"
+    assert ws.run.player.ns["px"] > x0
+    drv.touch_up()
+    _frames(ws, drv)

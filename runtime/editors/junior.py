@@ -56,6 +56,7 @@ GAME_W, GAME_H = 320, 240
 HOLD_MS = 450                   # a press held this long shows its tile's word
 FLASH_MS = 900                  # what Undo brought back, lit
 RESTART_MS = 1500               # the pill says the level restarted
+PAD_H = 96                      # the touch pad's row in the pill's place (touch_pad.py)
 
 # The rail: (tab, its glyph, its word).
 TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
@@ -753,9 +754,25 @@ class Junior:
         # 4-unit pad: 320x240 for a 160x120 cart, as for a 320x240 one
         self.desk._game(cv, th, (gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u), u)
         self._target((gx, gy, GAME_W * u, GAME_H * u), ("game",))
-        # the pill: where the keys are, or that an edit restarted the level
+        # the pill: where the keys are, or that an edit restarted the level;
+        # on a touch console the touch pad in its place (Q9)
         px, py = gx - 4 * u, gy + (GAME_H + 10) * u
         pw, ph = (GAME_W + 8) * u, 34 * u
+        ox, oy = self.desk._origin()
+        if ws.tpad.row(cv, th["panel"], px, py, pw, PAD_H * u, ox, oy):
+            ph = PAD_H * u
+        else:
+            self._pill(cv, th, px, py, pw, ph, keys, play, u)
+        # Play: full screen from this level
+        r = self._play_r = (px, py + ph + 10 * u, pw, 70 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, play)
+        _ui.glyph(cv, "run", (r[0] + 70 * u, r[1], 70 * u, r[3]), th["panel"], 4 * u)
+        _ui.glyph(cv, "resize", (r[0] + 150 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
+        _ui.glyph(cv, "map", (r[0] + 196 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
+        self._dots(cv, self.level + 1, r[0] + 236 * u, r[1] + r[3] // 2, 56 * u, th["panel"], u)
+        self._target(r, ("play",))
+
+    def _pill(self, cv, th, px, py, pw, ph, keys, play, u):
         fresh = self.restarted and _ticks_diff(_ticks_ms(), self.restarted) < RESTART_MS
         cv.rrect(px, py, pw, ph, ph // 2, th["surface_alt"],
                  play if keys else th["border"], 2 * u)
@@ -772,14 +789,6 @@ class Junior:
         else:
             self._hand(cv, px + 14 * u, py + 5 * u, 3 * u, ink)
             _ui.label(cv, (px + 46 * u, py, pw - 56 * u, ph), "tap the game to play it", ink)
-        # Play: full screen from this level
-        r = self._play_r = (px, py + 44 * u, pw, 70 * u)
-        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, play)
-        _ui.glyph(cv, "run", (r[0] + 70 * u, r[1], 70 * u, r[3]), th["panel"], 4 * u)
-        _ui.glyph(cv, "resize", (r[0] + 150 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
-        _ui.glyph(cv, "map", (r[0] + 196 * u, r[1], 40 * u, r[3]), th["panel"], 2 * u)
-        self._dots(cv, self.level + 1, r[0] + 236 * u, r[1] + r[3] // 2, 56 * u, th["panel"], u)
-        self._target(r, ("play",))
 
     # -- the rules ---------------------------------------------------------------------
 

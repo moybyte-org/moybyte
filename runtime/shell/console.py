@@ -399,6 +399,7 @@ from console_input import InputRouter
 from console_home import Home
 from console_text import Text
 from console_osk import Osk
+from touch_pad import TouchPad
 from console_canvas import CanvasBinding
 from console_frame import FrameState
 from console_perf import PerfMeters, _ema
@@ -597,6 +598,7 @@ class Workstation:
         self.saves = Saves(self)
         self.notices = Notices(self)
         self.osk = Osk(self)
+        self.tpad = TouchPad(self)
         self.intents = Intents(self)
         self.spine = Spine(self)
         self._init_canvases(comp, canvas, sys_canvas, font_scale,
@@ -2085,6 +2087,7 @@ class Workstation:
         if kinds:
             _ui_draw.input_kind(kinds[0][1])
             self.frame_state.dirty = True
+        self.tpad.sync()
 
     def input_joined(self, source, kind):
         """An input that comes and goes (a gamepad at the browser) arrived:
@@ -2108,13 +2111,16 @@ class Workstation:
         if kind == _ui_draw.input_kind() and kinds:
             _ui_draw.input_kind(next(iter(kinds.values())))
             self.frame_state.dirty = True
+        self.tpad.sync()
 
     def input_used(self, source):
         """Input source `source` was used: the input in use becomes its kind
         (a source the board did not declare changes nothing), and a change
         repaints. A key's input is the hints' too; a touch keeps theirs, and
         takes the keys off the bar and the home's tab row, as it shows no
-        focus: the strips then name the surface's own keys."""
+        focus: the strips then name the surface's own keys. A key or a pad
+        puts the touch pad beside a game away, and a touch brings it back
+        (`TouchPad.used`)."""
         if source and source != "dev":
             self.last_input_src = source
         kinds = self.input_kinds
@@ -2129,6 +2135,8 @@ class Workstation:
                 if self.bar_layer.focus is not None:
                     self.bar_layer.focus_leave()
             self.frame_state.dirty = True
+        if kind is not None:
+            self.tpad.used(kind)
 
     # -- top-bar system menu (#52) -------------------------------------------
     #

@@ -34,6 +34,7 @@ from wm_chrome import _SHADOW
 from widgets import _Blit, _ticks_ms
 import layout_base as _layout_base
 import ui_draw as _ui_draw
+import touch_pad as _tpad
 import wm_strip as _strip
 
 
@@ -560,7 +561,10 @@ class WindowPaint:
         if self._view_src() is not None:
             return None
         if self.mode != "desktop":
-            return None if self.z_order else FullscreenStackWM.viewport(self)
+            if self.z_order:
+                return None
+            vp = FullscreenStackWM.viewport(self)
+            return None if self._pad_takes(vp) else vp
         win = self.windows.get("desktop")
         order = self.z_order
         if (win is None or self.ws.run.app_window_canvas or not self.game_full()
@@ -578,7 +582,16 @@ class WindowPaint:
             return None
         if drawn - self._pv_since <= self.retained_n():
             return None
-        return self._player_view(win)
+        vp = self._player_view(win)
+        tp = self.ws.tpad
+        if tp.on:
+            cx, cy, cw, ch = win.content_rect()
+            ox, oy, scale = vp
+            gc = self.ws.run.canvas
+            if tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
+                        gc.w * scale, gc.h * scale):
+                return None
+        return vp
 
     def _play_bezel(self, sc, ox, oy, scale, src):
         """Console mode's letterbox bezel, at most once a frame.
@@ -610,6 +623,21 @@ class WindowPaint:
         if self._bezel_paints < self.retained_n():
             self._bezel_paints += 1
             sc.cls(bezel(self.ws))    # letterbox fill
+            ws.tpad.under_painted()
+        # the touch pad in the bands beside the game, before the composite
+        # (the frame's last write)
+        tp = ws.tpad
+        if tp.on:
+            if src is not None:
+                gw = src[2]
+                gh = src[3]
+            else:
+                gc = ws.run.canvas
+                gw = gc.w
+                gh = gc.h
+            if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                         gw * scale, gh * scale) and tp.owed()):
+                tp.paint(sc)
 
     # -- what a frame keys its retained pixels on ------------------------------
 
@@ -1721,6 +1749,26 @@ class WindowPaint:
         use_view = _view is not None and getattr(gc, "buf", None) is None
         if full and not ws.run.app_window_canvas:
             self.root_canvas.rect(cx, cy, cw, ch, _SHADOW)   # letterbox bezel
+            ws.tpad.under_painted()
+        tp = ws.tpad
+        if (tp.on and not ws.run.app_window_canvas and win.docked is None
+                and win is self.windows.get("desktop")):
+            # the touch pad beside the game, before the composite (on a quiet
+            # frame the last write)
+            gv = self._view_src()
+            if gv:
+                gw = gv[2]
+                gh = gv[3]
+            else:
+                gw = gc.w
+                gh = gc.h
+            if (tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
+                         gw * scale, gh * scale) and tp.owed()):
+                tp.paint(self.root_canvas)
+        elif tp.on and win.docked is not None and ws.editor_app.junior:
+            # Junior's frame draws its row (Junior._game); the docked game's
+            # own frames between keep it standing
+            tp.keep(_tpad.ROW)
         if running:
             # The Player ticks while it's the STACK top (the running process),
             # focused or not -- editing beside a live playtest keeps it alive.

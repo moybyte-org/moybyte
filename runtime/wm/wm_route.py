@@ -92,6 +92,11 @@ class WindowRoute:
                 return k
         return None
 
+    def window_at(self, px, py):
+        """The key of the topmost visible window under (px, py), or None:
+        what a press there reaches before any layer (the touch pad asks)."""
+        return self._win_at(px, py)
+
     def context_at(self, px, py):
         """A secondary press at (px, py) (`InputPolicy.context`): on a
         taskbar chip or a title strip the window's menu (`window_menu`);

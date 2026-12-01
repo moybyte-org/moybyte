@@ -193,6 +193,10 @@
     "unlock_banner": "5019738744b05504973fdf4fb17e2541fe432a35073857317d902e10d8ab23a4",
     "web_console": "0a1ee7bc1598af50d01ae756c4957dce4412cd443ec8d679d30c7cd095ab0832"
   },
+  "guition_tapfloor_touchpad": {
+    "touchpad_handheld": "9494cbf93702e463e4aed8b6569133a90dc7dc8eb3ce3fe959139456181f5a4d",
+    "touchpad_handheld_stick": "adb271b37c1c6aed5d0d0948bd497cb8533e491be637a5821190c994825b30a2"
+  },
   "p4_1024x600_cs2_fs1_blocks": {
     "about": "8916b51a3cf3cd927d549d4cfe3f4da3fa1f75a7222eb037559103b0f476c5e9",
     "app_appearance": "0a112208b8d445e150def565cafb0c904346afe59bcee91a27548d64355a916e",
@@ -535,6 +539,12 @@
     "tasks_empty": "1b3a24e092758b6b4304d41dd2843df2f364eaeb6f319aca6b7dbeb4c0631d84",
     "tasks_notes": "c7f3bed61848de5c9ef9afe2aefa3bb8260b88ae93bdc9532693e5fbf4bdf8da",
     "tasks_two_games": "c9a18550c6f64fc8f6ae246ebd8f1e41fd259aa59f557b023d7716f512e25eb5"
+  },
+  "p4_1024x600_cs2_fs1_touchpad": {
+    "touchpad_console": "7bd40fa035a049593aeeec428a64121803953c3882d5f432d658c584edb83853",
+    "touchpad_console_stick": "47040042198f363836d504d50e9486c141aa6fa6e14b759631ef81e776a7205e",
+    "touchpad_junior": "2bc1d44609cc7e171c8bc210941c7a93b34deb1ed567ea685787c7898a99af9a",
+    "touchpad_window": "7109e2531878c54a5cd42711bf71aa25e643edc6d5b4430d70320d4e2fd79d1b"
   },
   "p4_1024x600_cs2_fs1_twobars": {
     "about": "febd95f682d2bbb8e2bee25c9e059ad7adc1ee9789aa311f22fa92ca37fa9ba2",

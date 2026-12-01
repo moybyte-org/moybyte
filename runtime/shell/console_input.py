@@ -250,7 +250,7 @@ class InputRouter:
         through."""
         ws = self.ws
         p = ws.pointer
-        if p is None or not p.down or _ui_draw.input_kind() != "touch":
+        if p is None or not p.down or _ui_draw.input_kind() != "touch" or ws.tpad.grab:
             self._hold_ms = -1
             return
         if p.click:
@@ -295,6 +295,17 @@ class InputRouter:
             _pf[5] = 0
         self._tick_pointer_dt(p)
         px, py, click = p.x, p.y, p.click
+        # The touch pad beside a game (touch_pad.py) takes a press on its
+        # controls, and that press to its release, before the game or any
+        # layer sees it.
+        tp = ws.tpad
+        if tp.on and tp.take(px, py, click, p.down):
+            ws._ptr_was_down = p.down
+            ws._ptr_last_x = px
+            ws._ptr_last_y = py
+            if _perf:
+                ws._pf_ptr[0] = _ticks_diff(_ticks_us(), _pt0)
+            return
         # Windowed WM (#73): while a window OTHER than the playtest holds input
         # focus, the game-space pointer publishes with click/down stripped, so a
         # background running cart never eats the taps meant for the editor beside

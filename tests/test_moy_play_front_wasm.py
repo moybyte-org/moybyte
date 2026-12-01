@@ -11,8 +11,8 @@ before every hook. What each check watches for:
     byte, and the canvas holds none of it;
   * every way out leaves the console a canvas that holds the last frame
     shown, behind a fence: Super (the pause card, Resume takes the front
-    again), the dev channel's `end`, quit(), and a trap, whose run the
-    console's next frame reports;
+    again), a press beside the game, the dev channel's `end`, quit(), and a
+    trap, whose run the console's next frame reports;
   * a palette frame, which the stand-in (like a P4) does not show, is written
     into the canvas and presented as a Lua run's is.
 
@@ -180,6 +180,28 @@ def test_super_leaves_the_last_frame_in_the_canvas_and_resume_takes_the_front(fr
     ws.frame(1 / 30)
     ws.pause.close()
     assert ws.run.player.front is True and mp.front_live(), "Resume gives the front back"
+
+
+def test_a_press_beside_the_game_gives_the_console_the_frame(front):
+    """The glass around the game is the console's (its touch pad stands
+    there, runtime/shell/touch_pad.py): a press there hands the frame back,
+    one on the game is the cart's."""
+    from runtime.moy_input import InputTable
+    ws, buf, presents, frames = front
+    ws.input = InputTable()
+    _start(ws, "Front Wasm")
+    inp = mp._BOUND[0]
+    src = inp.source("touch")
+    src.point(W // 2, H // 2, True, edge=True)
+    inp.begin_frame()
+    assert mp.front_frame(7000, 33333) == 1, "a press on the game is the cart's"
+    src.point(W // 2, H // 2, False)
+    inp.begin_frame()
+    assert mp.front_frame(7033, 33333) == 1
+    src.point(W + 20, H // 2, True, edge=True)
+    inp.begin_frame()
+    assert mp.front_frame(7066, 33333) == -1, "a press beside it gives the frame back"
+    assert not mp.front_live() and mp.info()[6] is False
 
 
 def test_the_dev_channels_end_fences_and_ends_the_run(front):
