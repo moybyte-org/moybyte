@@ -114,8 +114,22 @@ MOVED_SRAM = 4560
 # dev 57dfc2d20, 2026-11-11.
 TAP_FONTS_SRAM = 24
 
+# Less USB_HOST_SRAM, what the console's USB host (native/p4/moy_usb, #10)
+# keeps internal while it runs with a keyboard enumerated, the bench's
+# wired one on the USB3 port. Its task stacks and every transfer's buffer
+# and descriptor list are PSRAM; what stays internal is ESP-IDF's: the two
+# tasks' control blocks (FreeRTOS keeps a TCB internal), the semaphores and
+# the client's event queue the host library makes, the controller's frame
+# list and interrupt, and the driver's device, endpoint, pipe and transfer
+# records (its allocator's default caps). The keyboard's records come after
+# the desk is up and can split the largest block. (free, largest) by fresh
+# boots of 90978e72f's image, with the host never started and with it
+# running: 186271 / 94208 against 183183 / 90112, 2026-12-01.
+USB_HOST_SRAM = (3088, 4096)
+
 WASM_IDLE_BASELINE = (188991 - TF_CARD_SRAM - KERNEL_SRAM - CORE_DUMP_SRAM - BATCH6_SRAM
-                      + MOVED_SRAM - TAP_FONTS_SRAM, 94208)
+                      + MOVED_SRAM - TAP_FONTS_SRAM - USB_HOST_SRAM[0],
+                      94208 - USB_HOST_SRAM[1])
 
 # Compiled carts from the launcher, WiFi off -- the state a cart plays in, so
 # before the radio guards. The floors are this board's median drawn fps
