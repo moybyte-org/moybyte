@@ -646,7 +646,9 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
     VM's task (moycore's files): no SERVICE or REFUSED crossing from before
     the launch, its load included, to the end of the check; and for both, no
     APP crossing either, since the Player launches the run before its
-    runtime loads. `state` reads the last finished frame, so
+    runtime loads. A run in the kernel's front keeps its books unchanged
+    from its first state there, where the console's crossings before it
+    are the touch pad's paint. `state` reads the last finished frame, so
     each read is a different frame of the run. `door` and `clear` are
     cart_runs_and_exits's."""
     import time
@@ -658,6 +660,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
         t = board.state()["upcall_totals"]
         return [t[1]] + t[3:]
     before = crossings()
+    launch = [0]
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     board.drain(2.0)
@@ -679,20 +682,29 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
             assert ups[1:] == [0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, ups)
         if st.get("front"):
-            # The kernel's front: a crossing of any class, the console's frame
-            # included, is a failure (a_front_run_makes_no_crossing pins it).
+            # The kernel's front: from its first state on, a crossing of any
+            # class, the console's frame included, is a failure
+            # (a_front_run_makes_no_crossing pins it to the exit). On a
+            # console played by touch the console draws the run's first
+            # frames, painting the touch pad and the bands into every buffer
+            # before the front keeps that glass (runtime/shell/touch_pad.py):
+            # CONSOLE crossings before the front, where the pad stands, and
+            # none of another class.
+            launch = list(st["play"]["upcalls"])
+            assert launch[1:] == [0, 0, 0, 0, 0], \
+                "%s crossed into Python before the front: %r" % (title, launch)
             st = board.state()
-            assert st["play"]["upcalls"] == [0, 0, 0, 0, 0, 0], st["play"]
-            return
-        # The run's frame is the kernel's Player's (native/moy_play), and its
-        # books from launch to now hold no crossing but the console's own.
-        play = board.state()["play"]
-        assert play is not None, "%s ticks through Python, not moy_play" % title
-        assert play["frames"] > 0 and play["upcalls"][1:] == [0, 0, 0, 0, 0], play
-        after = crossings()
-        assert after == before, \
-            "%s's launch or load crossed into Python: APP, SERVICE, REFUSED %r -> %r" % (
-                title, before, after)
+            assert st["play"]["upcalls"] == launch, st["play"]
+        else:
+            # The run's frame is the kernel's Player's (native/moy_play), and
+            # its books from launch to now hold no crossing but the console's.
+            play = board.state()["play"]
+            assert play is not None, "%s ticks through Python, not moy_play" % title
+            assert play["frames"] > 0 and play["upcalls"][1:] == [0, 0, 0, 0, 0], play
+            after = crossings()
+            assert after == before, \
+                "%s's launch or load crossed into Python: APP, SERVICE, REFUSED %r -> %r" % (
+                    title, before, after)
     finally:
         if board.state().get("front"):
             board.cmd("end", wait_for="REMOTE end")
@@ -701,6 +713,10 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
         else:
             board.cmd("py ws.spine.exit()", wait_for="PY")
         board.drain(1.5)
+    if launch[0]:
+        # the console's frames before the front: the touch pad's, where it stood
+        assert board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
+            "%s crossed into Python before the front with no pad: %r" % (title, launch)
 
 
 class _Keeps(str):
