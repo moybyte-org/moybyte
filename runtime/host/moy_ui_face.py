@@ -355,6 +355,7 @@ SIGS = (
     ("moy_ui_api_icon", [c.c_void_p, moy_ui_span_t], c.c_int),
     ("moy_ui_api_box", [c.c_void_p, moy_ui_span_t, c.c_void_p], c.c_int),
     ("moy_ui_api_hit_box", [c.c_void_p, moy_ui_span_t, c.c_void_p], c.c_int),
+    ("moy_ui_api_stop_box", [c.c_void_p, c.c_int, c.c_void_p], c.c_int),
     ("moy_ui_api_over_band", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_progress", [c.c_void_p, c.POINTER(moy_ui_sink_t), moy_ui_span_t, c.c_int32,
      c.c_int32, c.c_void_p], None),
@@ -572,6 +573,13 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
             return None
         return tuple(out_w)
     m.api_hit_box = api_hit_box
+    def api_stop_box(ctx, i):
+        p_, k_ = ctx_(ctx)
+        out_w = (c.c_int32 * 5)()
+        if not lib.moy_ui_api_stop_box(p_, int(i), out_w):
+            return None
+        return tuple(out_w)
+    m.api_stop_box = api_stop_box
     def api_over_band(ctx):
         p_, k_ = ctx_(ctx)
         out_w = (c.c_int32 * 4)()

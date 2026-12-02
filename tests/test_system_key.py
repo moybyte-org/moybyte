@@ -527,6 +527,35 @@ def test_the_card_menu_covers_its_point_only_to_show_whole(tmp_path):
     assert covered, "a point mid-glass has room for the menu on neither side"
 
 
+def test_the_frames_stops_list_every_rows_hit_box(tmp_path):
+    """`api_stop_box` walks the last frame's stops by index: each row the
+    menu shows is among them with the box `api_hit_box` names, and the
+    walk ends past the last."""
+    ws = build_ws(tmp_path)
+    _moy(ws)
+    drv = make_drv(ws)
+    _frames(drv)
+    drv.system_key()
+    _frames(drv, 3)
+    ctx = ws.menu_ui._host.ctx
+    stops = []
+    while True:
+        got = ui_draw._C.api_stop_box(ctx, len(stops))
+        if got is None:
+            break
+        stops.append(got)
+    assert stops and ui_draw._C.api_stop_box(ctx, -1) is None
+    shown = 0
+    for it in ws.sysmenu.items:
+        if it[0] != "item":
+            continue
+        b = ui_draw._C.api_hit_box(ctx, it[4])
+        if b is not None and b[3] > 0:
+            shown += 1
+            assert any(tuple(s[:4]) == tuple(b) for s in stops), it[4]
+    assert shown
+
+
 def test_the_look_card_takes_taps_on_its_rows_and_closes_outside(tmp_path):
     ws = build_ws(tmp_path)
     _moy(ws)

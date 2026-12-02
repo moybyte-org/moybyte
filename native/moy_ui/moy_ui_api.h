@@ -1913,6 +1913,10 @@ int moy_ui_api_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]);
 // popover's over a page), 0 wide where none of it shows; or the view of the scroll region
 // or text view `id`. 1, or 0 where it drew no such stop or view.
 int moy_ui_api_hit_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]);
+// The last frame's stop `i` (from 0, in the order it was drawn): the part of
+// its box a press takes (as `moy_ui_api_hit_box`) at out[0..3] and its flags
+// (moy_ui_api_int.h's STOP_*) at out[4]. 1, or 0 past the last.
+int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]);
 // A duplicate id drawn this frame, its text, once per id (NULL none).
 const char *moy_ui_api_dup(moy_ui_ctx_t *c);
 // The stops the frame drew past the MOY_UI_API_STOPS it records (each drawn,

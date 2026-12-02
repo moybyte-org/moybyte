@@ -26,6 +26,7 @@
       {"api": "icon", "ret": "bool"},
       {"api": "box", "out": {"out": 4}, "ret": "if"},
       {"api": "hit_box", "out": {"out": 4}, "ret": "if", "doc": "The part of a stop's box a press takes (moy_ui_api_hit_box): its box inside its page's view at out, else 0."},
+      {"api": "stop_box", "out": {"out": 5}, "ret": "if", "doc": "The last frame's stop i (moy_ui_api_stop_box): the part of its box a press takes and its flags at out, else 0 past the last."},
       {"api": "over_band", "out": {"out": 4}, "ret": "if", "doc": "The first page draw of the frame that met the hints band (moy_ui_api_over_band): where it showed at out, else 0."},
       {"api": "progress"},
       {"api": "list", "opts": ["items"]},
