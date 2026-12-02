@@ -684,6 +684,7 @@ them.
 | **counter reaches n** (trigger) | when | the counter's picture, an equals sign and the dots | every page | 5 |
 | **bumps the ground** (trigger) | when | a Ground block with the star burst | things' pages | 5 |
 | **back to start** | move | the thing's dashed outline and a curved arrow into it | things' pages | 5 |
+| **dice** (trigger, "sometimes") | when | a die's five face | every page | 5 |
 | **wait n** | time | an hourglass, and the dots (half-seconds) | in any strip | 5 |
 | **again** | time | an arrow curling back to the strip's first tile | a strip's last tile | 5 |
 
@@ -710,6 +711,10 @@ them.
   is a landing). **back to start** puts a thing where its level's scene
   placed it, and its move goes its rule's way afresh; the hero's start is
   its body's, so the tile is not on the hero's page.
+- **The dice** is the random tile: "sometimes", a trigger that fires on a
+  frame by chance, about once in 90 (once a second and a half in a 60 fps
+  game), so "sometimes → move up" makes a thing hop now and then. It has
+  no number, as no trigger has. It is the block `dice`, `rnd(90) < 1`.
 - **A sound** never starts again while the same strip's sound still plays, so
   "always → a sound" is a loop, not a buzz.
 - **wait and again** make a strip a little timeline. The actions before the

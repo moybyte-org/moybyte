@@ -159,6 +159,8 @@ def trigger_of(cond):
         return "press:" + p["dir"]
     if t == "ground_bumps":
         return "ground"
+    if t == "dice":
+        return "dice"
     if t in ("actor_bumps", "actor_touching"):
         tag = p.get("tag")
         if isinstance(tag, str) and tag:
@@ -182,6 +184,8 @@ def make_trigger(key):
         return {"t": "actor_touching", "p": {"tag": arg}}
     if key == "ground":
         return {"t": "ground_bumps", "p": {}}
+    if key == "dice":
+        return {"t": "dice", "p": {}}
     raise ValueError("no trigger " + key)
 
 
@@ -394,6 +398,7 @@ def triggers(prog, key, tags=()):
     if key != LEVEL:
         out.extend("bump:" + t for t in tags if t != key)
         out.append("ground")
+    out.append("dice")
     out.append("always")
     out.append("start")
     return out

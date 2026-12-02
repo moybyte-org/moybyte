@@ -584,6 +584,15 @@ def pic_home(P):
     P.outline(0)
 
 
+def pic_dice(P):
+    P.layer()
+    P.rrect(6, 6, 42, 42, 7, 7)
+    P.outline(0)
+    P.layer()
+    for cx, cy in ((15, 15), (33, 15), (24, 24), (15, 33), (33, 33)):
+        P.disc(cx, cy, 3.5, 8)
+
+
 def pic_wait(P):
     P.layer()
     P.rect(10, 4, 38, 9, 4)
@@ -700,6 +709,7 @@ PLAIN = {
     "gone": pic_gone, "hide": pic_hide, "show": pic_show, "score": pic_score,
     "next": pic_next, "again": pic_again, "then": pic_then, "plus": pic_plus,
     "wait": pic_wait, "repeat": pic_repeat, "ground": pic_ground, "home": pic_home,
+    "dice": pic_dice,
     "trash": pic_trash, "rules": pic_rules, "paint": pic_paint, "level": pic_level,
     "undo": pic_undo, "redo": lambda P: pic_undo(P, True), "eye": pic_eye,
 }

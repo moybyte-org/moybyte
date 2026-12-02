@@ -451,6 +451,28 @@ def test_bumps_the_ground_and_back_to_start_on_a_things_page(junior):
     _shot(ws, "ground-home")
 
 
+def test_the_dice_is_a_trigger_that_fires_by_chance(junior):
+    """The dice (§9, phase 5): "sometimes", a trigger on every page that
+    fires on a frame by chance, about once in 90."""
+    ws, drv = junior
+    j = _j(ws)
+    prog = j.program()
+    assert all("dice" in R.triggers(prog, k, ("moy", "coin")) for k in (R.LEVEL, "moy", "coin"))
+    j.edit(R.add_rule, R.LEVEL, "dice", [R.make_action(prog, "score")])
+    assert R.strips(j.program(), R.LEVEL)[-1].when == "dice"
+    _frames(ws, drv, 2)
+    ws.ns["score"] = 0
+    ws.ns["rnd"] = lambda n=1.0: n                       # never under 1
+    _frames(ws, drv, 5)
+    assert ws.ns["score"] == 0
+    ws.ns["rnd"] = lambda n=1.0: 0                       # every frame
+    _frames(ws, drv, 5)
+    assert ws.ns["score"] >= 4
+    j.tap(("page", R.LEVEL))
+    _frames(ws, drv, 2)
+    _shot(ws, "dice")
+
+
 def _apex(ws, drv):
     """How high "jump 3" takes Moy from where it stands, in pixels."""
     _frames(ws, drv, 20)

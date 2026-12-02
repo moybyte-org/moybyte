@@ -448,6 +448,12 @@ CATALOG = {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "not {a}",
         "slots": [_slot("a", SLOT_EXPR)], "expr": "(not {a})",
     },
+    # Editor Junior's dice (docs/junior_learning_2026-12.md §5): true on a
+    # frame by chance, about once in 90 (once a second and a half at 60 fps).
+    "dice": {
+        "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "sometimes?",
+        "slots": [], "expr": "(rnd(90) < 1)",
+    },
     "op_rnd": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "random to {n}",
         # a whole number 0..n-1 (int(rnd) -- a kid expects "random to 10" to give a

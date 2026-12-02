@@ -2068,3 +2068,5 @@ PICTURES["tl_again"] = PICTURES["repeat"]
 # loop that comes back.
 PICTURES["ground_bumps"] = PICTURES["actor_bumps"]
 PICTURES["actor_home"] = PICTURES["repeat"]
+# Junior's dice is the random number's.
+PICTURES["dice"] = PICTURES["op_rnd"]
