@@ -18,13 +18,14 @@
 // JS replayer, the wire protocol and the per-surface delta are gone.
 //
 // Protocol -- main -> worker:
-//   {t:"init", search, coarse, touches, channel, scheme, rate, assets, base}  boot the
+//   {t:"init", search, coarse, touches, channel, scheme, rate, on, assets, base}  boot the
 //                        console; `assets` the loader's Blob URLs by name (null
 //                        where none ran) and `base` the page's address; `search` is
 //                        location.search (tier + cart), `coarse` the page's
 //                        (pointer: coarse), `touches` the touches it reads at
 //                        once (web_boot.boot's), `channel` its MOY_CHANNEL, `rate`
-//                        its AudioContext's sample rate (0: none), the output's
+//                        its AudioContext's sample rate (0: none), `on` whether
+//                        the page turns the console on (the boot animation), the output's
 //   {t:"input", json}    an {"events":[...]} batch, applied before the next step
 //   {t:"sink", port?, rate}  where a frame's samples go: the worklet's MessagePort,
 //                        which reports its counters back on it, or (no port)
@@ -1696,7 +1697,7 @@ async function wasmFetched() {
     return URL.createObjectURL(new Blob(parts, { type: "application/wasm" }));
 }
 
-async function init(search, coarse, touches, channel, scheme, signin, rate) {
+async function init(search, coarse, touches, channel, scheme, signin, rate, on) {
     await loadModules(ASSETS_IN);
     opfsNav = store.channelNav(navigator, channel);
     const qs = new URLSearchParams(search || "");
@@ -1845,7 +1846,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "web_boot.page_boot(" + JSON.stringify(VFS.carts) + ", "
         + JSON.stringify(JSON.stringify(Object.fromEntries(qs))) + ", "
         + (coarse ? "True" : "False") + ", " + JSON.stringify(scheme || "") + ", "
-        + touches + ")\n"
+        + touches + ", " + (on ? "True" : "False") + ")\n"
         // AFTER boot(), unlike gpio_enable: this one hangs the updater on the
         // live Workstation, which boot() is what creates.
         + (updateDoc ? "web_boot.update_enable("
@@ -3577,7 +3578,7 @@ self.onmessage = async (ev) => {
             ASSETS_IN = m.assets || null;
             if (m.base) BASE = m.base;
             await init(m.search, !!m.coarse, Math.max(0, Math.min(5, m.touches | 0)),
-                       m.channel || "", m.scheme, m.auth, +m.rate || 0);
+                       m.channel || "", m.scheme, m.auth, +m.rate || 0, !!m.on);
         } else if (m.t === "claim") {
             let a;
             try { a = await claimPassword(String(m.claim || ""), String(m.id || ""), String(m.pw || ""), m.name); }

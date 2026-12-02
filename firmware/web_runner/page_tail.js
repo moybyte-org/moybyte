@@ -528,6 +528,7 @@ try {
   w.postMessage({ t: "init", search: glassSearch(), channel: MOY_CHANNEL, auth: auth,
                   assets: assets, base: location.href,
                   rate: actx ? actx.sampleRate : 0,
+                  on: true,     // this page turns the console on: its boot animation
                   coarse: !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
                   touches: Math.min(5, navigator.maxTouchPoints | 0),
                   scheme: moyScheme() });
