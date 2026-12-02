@@ -1374,10 +1374,16 @@ static void moy_kernel_console_locks(void) {
     #endif
 }
 
-void app_main(void) {
+// MOY: when app_main began, on the RTC's clock (s_app_ms), after a power-on
+// only; a call of the kernel's own, so the mp_task copy stays the record's.
+static void moy_k_app_began(void) {
     if (esp_reset_reason() == ESP_RST_POWERON) {
         s_app_ms = (uint32_t)(rtc_time_slowclk_to_us(rtc_time_get(), esp_clk_slowclk_cal_get()) / 1000);
     }
+}
+
+void app_main(void) {
+    moy_k_app_began();
     // Hook for a board to run code at start up.
     // This defaults to initialising NVS and detecting the flash size.
     MICROPY_BOARD_STARTUP();
