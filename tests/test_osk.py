@@ -116,6 +116,37 @@ def test_hide_holds_it_hidden_until_a_tap(tmp_path):
     assert not ws.osk.hidden
 
 
+@pytest.mark.parametrize("desk", [False, True])
+def test_a_tap_on_the_note_brings_a_hidden_keyboard_back(tmp_path, desk):
+    """Hide on Notes, then a tap on the note while it still types: the
+    keyboard shows again (a hidden keyboard's layer is in no stack, so the
+    router, not the layer, takes the tap)."""
+    from runtime import moy_carts
+    from ws_helpers import select_on_home
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0) if desk else build_ws(tmp_path)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    moy_carts.save_file("docs", "clip", "abc", ws.carts_root)
+    if desk:
+        ws.home.open_desk()
+        _frames(ws, drv)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    _frames(ws, drv)
+    ws.run.player.tree.act("open_name", "clip")
+    _frames(ws, drv)
+    assert ws.osk.shown
+    _tap(ws, drv, K_HIDE)
+    assert not ws.osk.shown and ws.osk.hidden and ws.input_policy.typing()
+    if desk:
+        win = ws.wm._focus_win()
+        drv.click(win.x + win.w // 2, win.y + win.h // 2)
+    else:
+        drv.click(ws.sys_canvas.w // 2, ws.sys_canvas.h // 2)
+    _frames(ws, drv, 2)
+    assert ws.input_policy.typing() and ws.osk.shown and not ws.osk.hidden
+
+
 class _Pad:
     """One frame of a gamepad's presses, as the router reads them."""
 
