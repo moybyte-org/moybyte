@@ -200,3 +200,39 @@ def test_the_strip_s_layers_go_with_their_window_and_their_console(tmp_path):
     _moy_desk(tmp_path / "b")
     assert all(lay is None for lay in SE._LAYS) and all(k[0] is None for k in SE._KEYS)
     assert SE._STAMPS[0] is None or SE._STAMPS[0] is not ws.wm.root_canvas
+
+
+def test_the_pointers_shape_places_no_strip_buttons_away_from_a_strip(tmp_path, monkeypatch):
+    """The pointer's shape asks every window under it for its resize zone
+    and its strip buttons: a pointer below a strip places none, and along
+    one they are placed once, then kept (a placement is a layout pass)."""
+    from runtime import host_app
+    from test_files_app import _open_app
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    d.frame(1 / 30)
+    _open_app(ws, "Files")
+    for _ in range(4):
+        d.frame(1 / 30)
+    wm = ws.wm
+    win = wm.windows[wm.focus_key]
+    placed = [0]
+    wm_strip = sys.modules["wm_strip"]
+    buttons = wm_strip.buttons
+
+    def counted(*a, **k):
+        placed[0] += 1
+        return buttons(*a, **k)
+
+    monkeypatch.setattr(wm_strip, "buttons", counted)
+    ws.pointer.move(0, 0)
+    for i in range(10):                         # over its content, below the strip
+        ws.pointer.place(win.x + win.w // 2 + i, win.y + win.h // 2)
+        ws.pointer.move(0, 0)
+        assert wm.cursor_shape() is None
+    assert placed[0] == 0
+    for i in range(10):                         # along its strip: placed once
+        ws.pointer.place(win.x + win.w // 2 + i, win.y + 2)
+        wm.cursor_shape()
+    assert placed[0] <= 1
