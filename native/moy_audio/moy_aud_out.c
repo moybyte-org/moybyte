@@ -432,7 +432,11 @@ static void feeder(void *arg) {
         moy_aud_count_out((uint32_t)(done / (OUT_CH * sizeof(int16_t))), ovf - ovf_seen);
         ovf_seen = ovf;
         uint32_t ring = (uint32_t)(s_shallow ? STREAM_DESC * STREAM_BLOCK * OUT_UP : DMA_DESC * DMA_FRAMES);
-        int64_t heard = moy_now_us() + (int64_t)ring * 1000000 / s_rate;
+        // In 32 bits (tools/hot64.py keeps 64-bit divides off the feeder): a
+        // ring is a few thousand frames, and every rate is whole hundreds but
+        // 22050, which this puts 0.2% long.
+        uint32_t ring_us = ring * 10000u / ((uint32_t)s_rate / 100u);
+        int64_t heard = moy_now_us() + (int64_t)ring_us;
         portENTER_CRITICAL(&s_clk_mux);
         s_clk_frame = moy_aud_rendered();
         s_clk_us = heard;
