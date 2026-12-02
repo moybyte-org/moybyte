@@ -126,3 +126,22 @@ def test_esc_on_a_desk_game_pauses_and_quit_ends_the_song(tmp_path, title):
     ws.pause.choose(ws.pause.rows.index("Quit"))
     _silent_after(ws, drv)
 
+
+def test_the_run_the_desk_editor_holds_is_unheard_until_play(tmp_path):
+    """The desk Editor starts the cart behind it, ready for Play, and its
+    Stop closes the playtest's window with the run held for the next Play:
+    a run the desk shows no window for is not heard."""
+    ws, drv = _desk(tmp_path)
+    ws.open_in_editor(next(c for c in ws.carts.all if c["title"] == TUNE))
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.run.audio.is_active(), "its _init started the song"
+    assert _peak(ws, drv, 20) == 0
+    ws.text.leave_menu()                          # Play
+    assert _peak(ws, drv, 20) > 0
+    assert ws.editor_app.playing()
+    ws.editor_app.open_zone_tab("stop")
+    assert "desktop" not in ws.wm.windows and ws.run.player.ns
+    assert _peak(ws, drv, 30) == 0
+    ws.text.leave_menu()                          # Play again
+    assert _peak(ws, drv, 20) > 0
