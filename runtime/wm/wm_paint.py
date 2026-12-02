@@ -1252,15 +1252,17 @@ class WindowPaint:
     def _repeat_note(self):
         """A repeated frame's buffer holds what the last frame's held, so it
         counts as that frame painted once more: the streaks of buffers that
-        hold the desk's cache, each window's stamp and the chips advance as
-        an unchanged whole frame advances them, and its shown ring entry is
-        the last frame's, the page unchanged."""
+        hold the desk's cache, each window's stamp and chrome and the chips
+        advance as an unchanged whole frame advances them, and its shown ring
+        entry is the last frame's, the page unchanged."""
         n = self.retained_n()
         if self._backdrop_valid and self._desk_streak < n:
             self._desk_streak += 1
         for win in self.windows.values():
             if not win.minimized:
                 win._stamp_streak = getattr(win, "_stamp_streak", 0) + 1
+                if win._chrome_streak < n:
+                    win._chrome_streak += 1
         if self._chip_streak < n:
             self._chip_streak += 1
         f = self.ws.frame_state.frames_drawn

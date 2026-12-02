@@ -4695,6 +4695,36 @@ def test_a_repeated_frame_counts_for_the_desk_and_window_streaks(tmp_path):
     assert seen == ring.full(drv)
 
 
+def test_a_tap_after_a_strip_change_and_its_repeats_draws_no_chrome(tmp_path):
+    """The strip changes (a window opens, a page brings its title), the
+    frames after it repeat it into the other buffers, and they count for
+    the chrome as they do for the desk: the next tap's frames draw the
+    window's content alone -- no frame, no strip, no desk restore -- and
+    every buffer ends as whole repaints leave it."""
+    import ui_draw
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    ws.open_settings()
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    win = wm.windows["settings"]
+    cx, cy, cw, ch = win.content_rect()
+    drawn = []
+    real_frame, real_restore = ui_draw.frame, wm._blit_backdrop_cache
+    ui_draw.frame = lambda *a: drawn.append("chrome") or real_frame(*a)
+    wm._blit_backdrop_cache = lambda: drawn.append("desk") or real_restore()
+    try:
+        drv.touch(cx + cw // 2, cy + ch - 4)      # the page's empty foot
+        ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+    finally:
+        ui_draw.frame = real_frame
+        del wm._blit_backdrop_cache
+    assert drawn == []
+    assert win._chrome_streak == wm.retained_n()
+    assert list(ring.bufs) == ring.full(drv)
+
+
 def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     """After a change every other buffer is owed it: a calm desk pays them
     at once, each the last painted frame repeated (its buffer copied, §14.6),
