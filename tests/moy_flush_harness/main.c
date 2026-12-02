@@ -1056,6 +1056,50 @@ static void sc_stop_failure_keeps_the_bounce(void) {
     CHECK(moy_flush_start(&OPS2));                 // and start re-arms again
 }
 
+// THE LEND: while the boot animation holds the engine, the VM's kick is the
+// frame owed to the glass and touches nothing, its drain answers clean, its
+// reset and stop do nothing; the owner's frames ship as ever, lend_back hands
+// the owed frame back until none is owed and then ends the lend, after which
+// the VM's kick ships again.
+static void sc_lend_keeps_the_vm_frame(void) {
+    static int boot, vm;
+    static uint8_t vm_fb[PANEL_ROWS * BAND_W * 2];
+    bd_start(&OPS2);
+    h_be_task(&boot);
+    moy_flush_lend();
+    CHECK(run_frame(PANEL_ROWS));                 // the owner's frame
+    CHECK_EQ(B.nbands, FULL_BANDS);
+    bd_clear_bands();
+    h_be_task(&vm);
+    moy_flush_kick(vm_fb, PANEL_ROWS);
+    CHECK(!moy_flush.frame_busy);
+    CHECK(moy_flush_drain());
+    CHECK(moy_flush_kdrain());
+    moy_flush.tx_err = ESP_FAIL;                  // the owner's to take
+    CHECK_EQ(moy_flush_take_err(), ESP_OK);
+    moy_flush.tx_err = ESP_OK;
+    moy_flush.bnc_total = 5;
+    moy_flush_reset();
+    CHECK_EQ(moy_flush.bnc_total, 5);
+    moy_flush.bnc_total = 0;
+    CHECK(!moy_flush_stop());
+    CHECK_EQ(B.nbands, 0);
+    h_be_task(&boot);
+    int rows = 0;
+    CHECK(moy_flush_lend_back(&rows) == vm_fb);
+    CHECK_EQ(rows, PANEL_ROWS);
+    h_be_task(&vm);
+    moy_flush_kick(g_fb, PANEL_ROWS - BAND_ROWS); // owed again while it ships
+    CHECK_EQ(B.nbands, 0);
+    h_be_task(&boot);
+    CHECK(moy_flush_lend_back(&rows) == g_fb);
+    CHECK_EQ(rows, PANEL_ROWS - BAND_ROWS);
+    CHECK(moy_flush_lend_back(&rows) == NULL);    // none owed: the lend ends
+    h_be_task(&vm);
+    CHECK(run_frame(PANEL_ROWS));
+    CHECK_EQ(B.nbands, FULL_BANDS);
+}
+
 static void sc_reset_leaves_frame_clean(void) {
     bd_start(&OPS2);
     CHECK(run_frame(PANEL_ROWS));
@@ -2222,6 +2266,7 @@ static const scenario_t SCENARIOS[] = {
     { "stop_success", sc_stop_success },
     { "stop_failure_keeps_the_bounce", sc_stop_failure_keeps_the_bounce },
     { "reset_leaves_frame_clean", sc_reset_leaves_frame_clean },
+    { "lend_keeps_the_vm_frame", sc_lend_keeps_the_vm_frame },
     { "isr_without_a_feeder", sc_isr_without_a_feeder },
     // The GAME FOLD (moy_fold.c). The `fold_` prefix is load-bearing:
     // tests/test_flush_fold.py owns these and tests/test_moy_flush_c.py

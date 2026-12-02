@@ -12,5 +12,7 @@ void vTaskNotifyGiveFromISR(TaskHandle_t xTaskToNotify,
 void vTaskDelete(TaskHandle_t xTaskToDelete);
 void xTaskNotifyGive(TaskHandle_t xTaskToNotify);
 void vTaskDelay(TickType_t xTicksToDelay);
+// The task a scenario plays (h_be_task), NULL until one is named.
+TaskHandle_t xTaskGetCurrentTaskHandle(void);
 
 #endif // H_STUB_FREERTOS_TASK_H
