@@ -673,3 +673,27 @@ def test_a_cursor_moving_over_an_app_window_copies_no_window_and_leaves_no_trail
                 stale += sum(1 for p, q in zip(b, snap(bx)) if p != q)
     assert stale == 0, "the cursor left stale pixels over the window"
     assert quiet >= 3, "the hover drew its page on most samples"
+
+
+def test_the_desk_takes_no_keys_while_a_window_holds_the_focus(tmp_path):
+    """The keys a focused window's content declines fall through to the
+    desk's layer, which takes none of them: a pass its column still owes (a
+    tap's frame left unsettled as the window it opened came up) marked every
+    frame dirty under a full-screen Editor, Junior's playtest at 8 fps on the
+    Waveshare P4 (2026-12-02)."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws
+    from test_files_app import _open_app
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    d.frame(DT)
+    _open_app(ws, "Files")
+    for _ in range(4):
+        d.frame(DT)
+    desk = ws.wm._backdrop_layer
+    assert ws.wm.focus_key is not None
+    desk._host.owed = True
+    ws.frame_state.dirty = False
+    fed = desk._fed
+    assert desk.handle_input(ws.input)
+    assert desk._fed == fed and not ws.frame_state.dirty
