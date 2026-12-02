@@ -134,21 +134,26 @@ class InputPolicy:
     # -- whose sound is heard ------------------------------------------------------
 
     def heard(self):
-        """Whether the front run is heard: always, but for the run a
-        handheld's Editor holds behind it (started for it, or come back to
-        it) until Play shows it, and Editor Junior's live game docked in its
-        frame while its window does not hold the keys."""
+        """Whether the front run is heard: always, but for the run an Editor
+        holds behind it until Play shows it (on a handheld while the Editor
+        is the stack's top, on the desk while the run has no window: started
+        for it, stopped, or come back to it), and Editor Junior's live game
+        docked in its frame while its window does not hold the keys."""
         ws = self.ws
         wm = ws.wm
         if wm.mode == "console":
             return wm.top_kind() != _EDITOR
         if wm.focus_key == _FRONT:
             return True
-        ed = getattr(ws, "editor_app", None)
-        if ed is None or not ed.junior:
-            return True
         wins = getattr(wm, "windows", None)
-        return wins is None or _FRONT not in wins or wins[_FRONT].docked is None
+        if wins is not None:
+            win = wins.get(_FRONT)
+            if win is None:
+                return False
+            if win.docked is None:
+                return True
+        ed = getattr(ws, "editor_app", None)
+        return ed is None or not ed.junior
 
     def sound(self, again=False):
         """The front run's session given the mix or taken from it as `heard`

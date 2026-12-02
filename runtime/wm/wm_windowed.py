@@ -2373,6 +2373,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         hook (_exit_to_caller / _exit_settings route here) and the title-strip
         X's dispatch: that window alone closes.
 
+        A game's window closing is its run's exit, as the pause card's Quit
+        is: the world released and its sound with it (`exit_to_caller`),
+        back where it was launched from. The Editor's own playtest is the
+        one run its window's X leaves running, as the Editor's Stop does:
+        held behind the Editor, unheard, for its next Play.
+
         (#111) autosave-only: the strip X is an exit path like any other, so
         every persistent surface hard-commits here BEFORE its window/level pops
         -- otherwise a kid mid-idle-debounce who drags-closes the window (rather
@@ -2384,7 +2390,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         if kind == "menu" and not ws.text.editing_theme:
             self._end_playtest()              # its playtest goes with it
         if kind == "desktop":
-            self.close_player()
+            win = self.windows.get("desktop")
+            if win is not None and not win.own and ws.returns.caller() == EDITOR:
+                self.close_player()
+            else:
+                ws.spine.exit_to_caller()
         elif kind in ws.procs.by_key:
             ws.procs.close(ws.procs.by_key[kind])
         else:
