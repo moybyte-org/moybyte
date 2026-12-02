@@ -405,9 +405,10 @@ class Kinds:
         tag = self.tag_for(tile)
         tm = self._project().tilemap
         m = self.j.mapview()
-        w, h = m.size()
+        h = m.size()[1]
         any_ = False
         for n in range(m.count()):
+            w = m.cols(n)
             se = m.scene(n)
             moved = False
             lx0, ly0 = m.origin(n)

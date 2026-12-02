@@ -243,8 +243,11 @@ Moy's Jump needs only the score it has today, drawn as it is.
   edited in the browser" (owner, 2026-12-01, Q11): the browser console's
   Junior finishes it, with the hints and stars. The full Editor's Blocks tab
   can fix its levels too, with no hints and no stars.
-- The game is 160×120, each level one screen (20×15 cells), so the camera
-  steps a screen per level and no level scrolls.
+- The game is 160×120 and its seven levels are one screen each (20×15
+  cells), so the camera stands still on them. A child can make a level up
+  to three screens wide on the Map (§6.1); there the camera follows Moy,
+  keeping Moy in the middle of the screen and never passing the level's
+  ends.
 
 ### 3.2 One new thing a level
 
@@ -268,7 +271,8 @@ Moy stands on it whole), `k` the keys and `a` the A button drawn on the
 ground and `W` the wrench sign (Backdrop), `>` the open right edge. Each
 level is one screen of the cart's map, six to a row of screens (a map is at
 most 128 cells wide, SPEC.md 3.3), and the starter's code keeps the screen's
-corner in `lx` and `ly`.
+corner in `lx` and `ly`, the level's width in `lw` and the camera's x in
+`cx`.
 
 ### 3.3 Level 1: just go right
 
@@ -758,6 +762,32 @@ them.
 
   It stays on until switched off. Off, the page shows the pictures as the
   game does, Backdrop faded.
+- **Wider and narrower** stand in a column beside the open level's page, at
+  its top: wider is a dashed key with a + over an arrow pointing out, the
+  dashed look of the new level's page; narrower a plain key with a − over
+  an arrow pointing back. Under them the level's screens are a row of
+  little pages, as many lit as it is wide, of three. Each tap is a screen
+  more or less, and one undo step. A key with no further to go is dim and
+  takes no tap. With keys, → past the page's last column reaches wider.
+  - The page shows a screen of the level at a time, and a drag pans it.
+  - A screen added comes with the ground across its foot, as a new level
+    does.
+  - Narrower hides the last screen. What is on it stays, and wider brings
+    it back.
+- **Where a wide level lives.** The first time a level is made wider its
+  cells and things move from its screen to its **home**, a row of three
+  screens below the one-screen levels (two homes to a row of the map, from
+  the third row of screens: level n's at column (n mod 2) × 60, row (2 +
+  n div 2) × 15). The screen it left is empty. It stays home: Undo and
+  narrower make it one screen wide there, where it plays as it did. The
+  move drops the map's undo steps, as a new level does, and the level's
+  things' steps.
+- **A level's width is the cart's setting** `screens<n>` (the cart's
+  `config.json`, beside the Make it mine values), which the starter's code
+  reads with the `setting` block when the level starts. A level without
+  the setting is one screen in its place among the one-screen levels. Only
+  a cart whose Junior field names `screens` (§8.3) has the keys, since its
+  code is what reads the width.
 - **The sky** is the first stamp of the Backdrop drawer, a tile of the sky's
   colour. A tap on it changes the sky to the next of six: day blue, dusk
   orange, night navy, pink, green and grey. The game restarts in it, and Undo
@@ -778,10 +808,11 @@ them.
 - **It paints through Paint's document model** (`PaintDocument` in
   `runtime/toolkit/paint_doc.py`) over the cart's image `backdrop.moyimg`.
   A stroke is one undo step of Junior's.
-- **In the game** it is drawn after the sky and before the map. A starter
-  level is one screen, so it stands still. A level wider than the screen
-  (later) draws it at half the camera's speed, so it scrolls slower than the
-  level.
+- **In the game** it is drawn after the sky and before the map, at half
+  the camera's x (`(lx - cx) / 2`), so on a wide level it scrolls at half
+  the level's speed and on a one-screen level it stands still. On a wide
+  level it is drawn twice, side by side, so it never runs out before the
+  level's end.
 
 ---
 
@@ -831,7 +862,8 @@ helpers emitted only where used:
   stands on noted for the next frame;
 - **move direction n:** n half-pixels a frame along the thing's way, kept
   on the thing; it turns round at Ground, at a solid thing of another kind
-  and at its level's screen edges, and a solid mover pushes the hero (§2.1);
+  and at the edges of the screen it is on (on a wide level, of that one
+  screen), and a solid mover pushes the hero (§2.1);
 - **bumps the ground:** the block `ground_bumps`, the edge of a Ground cell
   at a side of the thing's 8-pixel box (`_gbump`), kept on the thing;
 - **back to start:** the block `actor_home` (`_home`): the scene's place of
@@ -876,6 +908,7 @@ after a visit to the full Editor.
 | the kinds | the flags file's bit 0 (Ground, and a solid thing's picture) and the scenes' actors (Things), as today |
 | the backdrop picture | the image `backdrop.moyimg`, a paint image, drawn with `image("backdrop")` |
 | the sky | the colour of the drawing code's `cls` |
+| a level's width | the cart's setting `screens<n>` (§6.1), read with `setting` |
 | the doors | the starter's hidden code |
 | the challenges | the manifest's Junior field (§8.3) |
 | stars | the console's settings (`junior_stars`), keyed by the cart's path, never the cart |
@@ -887,7 +920,8 @@ A Moybyte-side field beside `"editor": "junior"` (`junior` in
 `docs/app_api_v1.md`'s table), in Moy's Jump's manifest and so in every copy
 of it. It names the hero (the thing Junior's pages, Map and Paint treat as
 the body), the sheet tile of the first open's card (`card`, §4.5; without
-it the card shows the hero) and, for each level, its hint: the page, then the rule it
+it the card shows the hero), the most screens a level can be (`screens`,
+§6.1; without it every level is one screen) and, for each level, its hint: the page, then the rule it
 suggests (`rule`: a trigger and an action, the Rules tab's own keys), an
 action to add to a strip of that trigger (`add`), or the action whose
 number to raise (`number`); `solid` when the page's solid switch must be
@@ -901,6 +935,7 @@ no star. The action is the target.
   "junior": {
     "hero": "moy",
     "card": 15,
+    "screens": 3,
     "challenges": [
       {"page": "moy", "rule": ["held:lr", "walk"], "star": false},
       {"page": "moy", "rule": ["press:a", "jump"]},
@@ -1004,7 +1039,7 @@ changed the draft, and the change is folded into §1–§9.
 | She does not know which + to tap. | Hint 2's hand points at the + itself. |
 | A hint or the touch controls cover the game while she plays. | The bubble and the controls stand beside the frame, never over it (§3.13, §4.4). |
 | She bins the walk rule and Moy freezes. | *Revised:* the "can't move" hint (§4.2); Undo too. |
-| An edit restarts the level and she loses her place. | A level is one screen, so the place is a few steps away. |
+| An edit restarts the level and she loses her place. | A shipped level is one screen, so the place is a few steps away. |
 
 ### 10.2 An 8-year-old who skips everything
 

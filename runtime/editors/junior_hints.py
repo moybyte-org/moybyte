@@ -290,7 +290,7 @@ class Hints:
     def _moved_on(self, was, now):
         """The game went from level `was` to `now`: beaten where it went on
         with the hero in the level's right quarter."""
-        lw = self.j.mapview().size()[0] * 8
+        lw = self.j.mapview().cols(was) * 8
         if now == was + 1 and self.x >= lw * 3 // 4:
             self.star(was)
         self.stall = 0.0

@@ -99,7 +99,7 @@ _DRAWER = ("drawer", "new", "tray")
 _MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "clip", "rec",
           "rgo", "rhear", "rkeep", "ragain")
 _WORDY = ("solid", "tile", "pick", "ptool", "mirror", "pic", "chord", "inst", "drums", "hear",
-          "ready", "clip", "rec", "stamp", "drawer", "new", "eye", "moveto")
+          "ready", "clip", "rec", "stamp", "drawer", "new", "eye", "moveto", "wide")
 # The stamps a drag carries onto a drawer's tab (`Kinds.move`).
 _CARRIED = ("stamp", "pic")
 DRAG = 12                       # a stamp's press moving this far carries it
@@ -661,6 +661,9 @@ class Junior:
             m = self.mapview()
             m.show_me = not m.show_me
             return
+        if kind == "wide":
+            self.did(self.mapview().widen(self.level, t[1]))
+            return
         if kind == "moveto":
             p = self.pick
             self.pick = None
@@ -898,7 +901,7 @@ class Junior:
             k = self.kinds()
             w = k.word(t[1]) if t[0] == "stamp" else K.WORD[t[1]]
             return "new " + w if t[0] == "new" else w
-        if t[0] == "eye":
+        if t[0] in ("eye", "wide"):
             return self.mapview().word(t)
         if t[0] == "solid":
             return "solid: on" if self.kinds().solid(t[1]) else "solid: off"
@@ -1760,7 +1763,7 @@ class Junior:
         far = hn.far.get(n)
         if tm is None or sh is None or far is None or not 0 <= n < m.count():
             return False
-        lw, lh = m.size()
+        lw, lh = m.cols(n), m.size()[1]
         k = 6
         cx = max(0, min(lw - k, far // 8 - 1))
         fy = hn.far_y.get(n, 0)

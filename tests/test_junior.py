@@ -1067,6 +1067,92 @@ def test_a_new_level_comes_with_ground_a_start_and_a_flag_and_plays(jmap):
     assert ws.ns["won"] == 1 and ws.ns["level"] == 7
 
 
+def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jmap):
+    """Wider beside the level's page makes it a screen wider: the first time
+    its cells and things move to its home, the new screens with ground
+    across their foot; the game plays it wide from there. Undo takes the
+    width back and the level stays home, one screen wide."""
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    _tap(ws, drv, lambda t: t == ("level", 1))
+    tm = ws.run.project.tilemap
+    slot = [[tm.mget(20 + cx, cy) for cx in range(20)] for cy in range(15)]
+    starts = sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows)
+    assert m.origin(1) == (20, 0) and m.screens(1) == 1 and m.most() == 3
+    assert ("wide", -1) not in [t for _r, t in j._targets]      # narrower: dim
+    _tap(ws, drv, lambda t: t == ("wide", 1))
+    _frames(ws, drv, 3)
+    assert m.screens(1) == 2 and m.origin(1) == m.home(1) == (60, 30) and m.cols(1) == 40
+    assert (tm.w, tm.h) == (120, 45)
+    assert [[tm.mget(60 + cx, 30 + cy) for cx in range(20)] for cy in range(15)] == slot
+    assert all(tm.mget(20 + cx, cy) < 0 for cx in range(20) for cy in range(15))
+    assert all(tm.mget(80 + cx, 43) == 16 and tm.mget(80 + cx, 44) == 17 for cx in range(40))
+    assert sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows) == [
+        (tag, x + 320, y + 240) for tag, x, y in starts]
+    assert ws.ns["level"] == 1 and (ws.ns["lx"], ws.ns["ly"], ws.ns["lw"]) == (480, 240, 320)
+    assert _actors(ws, "moy") == [(488, 336)]
+    assert m._geo[2] == 20                          # the page shows a screen, the rest pans
+    _shot(ws, "map-wider")
+    ws.editor_app.save_current()
+    cfg = json.loads(open(ws.cart["path"] + "/config.json").read())
+    assert cfg == {"screens2": 2}
+    # Undo: a screen again, at home; Redo: wide again
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert m.screens(1) == 1 and m.origin(1) == (60, 30) and j.tab == "map"
+    assert m.flash[:3] == (1, 19, 12)
+    _frames(ws, drv, 3)
+    assert (ws.ns["lx"], ws.ns["lw"]) == (480, 160)
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert m.screens(1) == 2
+    # wider to the most, then narrower
+    _tap(ws, drv, lambda t: t == ("wide", 1))
+    assert m.screens(1) == 3 and ("wide", 1) not in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("wide", -1))
+    assert m.screens(1) == 2 and m.origin(1) == (60, 30)
+    _frames(ws, drv, 3)
+    assert ws.ns["lw"] == 320
+
+
+def test_keys_go_from_the_page_right_onto_wider(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    drv.press("down")                               # the first press shows the ring
+    _frames(ws, drv, 2)
+    j.focus = (2, 0)
+    m.cursor = (19, 5)
+    drv.press("right")
+    _frames(ws, drv, 2)
+    assert j.focus == (2, 1) and j._rows[2][1][1] == ("wide", 1)
+    drv.press("a")
+    _frames(ws, drv, 2)
+    assert m.screens(0) == 2
+
+
+def test_each_levels_home_is_where_the_starters_program_plays_it(jmap):
+    """JuniorMap.home and the starter's `restart` agree on every level a
+    cart can have."""
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("level", -1))
+    assert m.count() == 8
+    cfg = ws.run.project.config
+    for n in range(8):
+        cfg["screens%d" % (n + 1)] = 2
+    j.changed()
+    _frames(ws, drv, 3)
+    for n in range(8):
+        ws.ns["level"] = n
+        ws.ns["restart"]()
+        assert (ws.ns["lx"], ws.ns["ly"]) == (m.home(n)[0] * 8, m.home(n)[1] * 8), n
+        assert m.origin(n) == m.home(n)
+    assert len({m.home(n) for n in range(8)}) == 8 and max(m.home(n)[1] for n in range(8)) + 15 <= 128
+
+
 def test_the_flag_on_the_level_before_a_new_one_goes_on_to_it(jmap):
     ws, drv = jmap
     _j(ws).play_level(6)
@@ -1088,7 +1174,8 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
     drv.press("down")                               # the first press shows the ring
     _frames(ws, drv, 2)
     rows = [[t for _r, t in row] for row in j._rows]
-    assert rows[1][0][0] == "level" and rows[1][-1] == ("eye",) and rows[2] == [("grid",)]
+    assert rows[1][0][0] == "level" and rows[1][-1] == ("eye",)
+    assert rows[2] == [("grid",), ("wide", 1)]      # narrower is dim on a one-screen level
     assert rows[3] == [("drawer", k) for k in K.DRAWERS] and ("stamp", "coin") in rows[4]
     j.focus = (2, 0)
     _frames(ws, drv, 1)
