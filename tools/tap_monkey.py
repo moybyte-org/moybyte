@@ -77,7 +77,7 @@ import wm_split  # noqa: E402  (its console half and its Run carry the walk)
 # -- the console side ------------------------------------------------------------
 
 DEVICE = r"""
-import time, binascii, sys, array
+import time, binascii, sys, array, gc
 import moy_loop as _L
 import ui_host as _UH
 import ui_draw as _UD
@@ -627,11 +627,20 @@ def _tm_reset():
     _ws_close_all()
 
 def _tm_uninstall():
+    # the walk's state goes whole: what it recorded holds hosts, engines
+    # and their canvases (megabytes of PSRAM on a P4)
+    global TM
     _ws_uninstall()
+    S = getattr(ws, '_tm', None)
+    if S is not None:
+        S.hosts = {}
+        S.engines = {}
+    TM = None
     try:
         del ws._tm
     except AttributeError:
         pass
+    gc.collect()
 """
 
 # -- the screens -----------------------------------------------------------------
