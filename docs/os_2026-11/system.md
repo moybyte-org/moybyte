@@ -323,10 +323,12 @@ with one line in the sshd_config-like `system/ssh` (`password_auth = no`).
 With no password set there is no SSH. The password's record is
 `system/password` (`native/moy_net/moy_seal.h`, THE PASSWORD: PBKDF2-HMAC-SHA256
 at 32768 rounds, then SPAKE2+'s w0 and L = w1·G; a record of another form
-reads as no password), set with the shell's `passwd`; the shell's `/etc` is
+reads as no password), set with the shell's `passwd` (asked twice, typed
+unseen) or Settings' Console password (`runtime/system/password_ui.py`); the shell's `/etc` is
 `system/`, and `/etc/dropbear` names it too, where ssh-copy-id puts a key
 for a Dropbear server. The server holds the radio (the `ssh` lease) while a
-password is set (`runtime/system/ssh_service.py`). Every console serves
+password is set and Settings' Services has it on (its switch, the settings
+row `ssh`; `runtime/system/ssh_service.py`). Every console serves
 it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,

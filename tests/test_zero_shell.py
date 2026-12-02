@@ -20,11 +20,18 @@ DOOR = zero_shell.SH_DOOR
 
 
 class IO:
+    """A stream face: it asks no questions, its stdin `stdin`."""
+
     def __init__(self):
         self.out = {1: b"", 2: b""}
+        self.stdin = b""
 
     def write(self, fd, b):
         self.out[fd] += b
+
+    def read(self, fd, n):
+        got, self.stdin = self.stdin[:n], self.stdin[n:]
+        return got
 
 
 class Server:
@@ -69,14 +76,18 @@ def cross(door, *fields):
 
 def test_passwd_crosses_the_door_and_serves_without_a_lease(zero):
     door, io, server, tmp = zero
-    assert cross(door, "role", "j1", "passwd") == 0
+    assert cross(door, "role", "j1", "passwd", "-S") == 0
     assert io.out[1].startswith(b"password not set\n")
-    assert cross(door, "role", "j1", "passwd", "short") == 1
-    assert cross(door, "role", "j1", "passwd", "s3cret-pw") == 0
+    io.stdin = b"short\n"
+    assert cross(door, "role", "j1", "passwd") == 1
+    assert cross(door, "role", "j1", "passwd", "s3cret-pw") == 2   # never from its line
+    assert not (tmp / "password").exists()
+    io.stdin = b"s3cret-pw\n"
+    assert cross(door, "role", "j1", "passwd") == 0
     assert (tmp / "password").read_text().startswith("$moy2$")
     assert server.calls == [("start", str(tmp))]
     io.out[1] = b""
-    assert cross(door, "role", "j1", "passwd") == 0
+    assert cross(door, "role", "j1", "passwd", "-S") == 0
     assert io.out[1].startswith(b"password set\n"
                                 b"ssh serving as pocket-zero.local, 0 session(s), 0 refused\n"
                                 b"host key ")

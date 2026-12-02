@@ -82,7 +82,7 @@ TAPS = {
         "open settings": (2, 0),
         "name the console": (1, 12),      # the field; the name with its Shifts, Enter
         "join wi-fi": (2, 10),
-        "set a password": (2, 18),        # Terminal; `passwd moonbeam42`, Enter; its X
+        "set a password": (2, 29),        # Terminal; `passwd`, Enter, then moonbeam42 and Enter twice; its X
         "back to the desk": (1, 0),
         "open moy's jump": (3, 0),
         "add a rule": (4, 0),
@@ -381,7 +381,9 @@ def _first_ten_minutes(j):
         j.tap(*j.desk_icon("Terminal"))
         j.until(lambda: ws.screen == "terminal", "the Terminal")
         j.frame(4)
-        j.type("passwd " + CONSOLE_PW)
+        j.type("passwd")
+        j.type(CONSOLE_PW)
+        j.type(CONSOLE_PW)
         j.until(lambda: ssh_service.is_set(ws), "the password set")
         assert ssh_service.is_password(ws, CONSOLE_PW)
         j.tap(*j.window_x("terminal"))
