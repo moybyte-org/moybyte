@@ -28,6 +28,9 @@ ceiling) is the thing's BODY, kept in place and not shown. Procs and the
   "again", its last) / set_action /
   remove_action / set_number                  the edits
   number_range(prog, block) -> (lo, hi)       a number tile's picker range
+  when_number(stmt) / when_range              a trigger's number ("reaches n")
+  counters(prog) / counter_of / counted       the level's counters (§2.4)
+  add_counter / remove_counter / set_counter  the counters' row's edits
   unreadable(prog) -> block | None            the first thing Junior cannot show
   page_of(prog, block) -> key | None          the page a strip's block is on
 """
@@ -65,15 +68,19 @@ ACTIONS = {
     "hide": (LOOK, "hide", "hide", True),
     "show": (LOOK, "show", "show", True),
     "gone": (LOOK, "remove_actor", "goes", True),
-    "score": (WORLD, "change_var", "score", False),
     "next": (WORLD, "next_level", "next level", False),
     "again": (WORLD, "level_again", "the level again", False),
     "wait": (TIME, "tl_wait", "wait", False),
     "repeat": (TIME, "tl_again", "again", False),
 }
+# A counter's tiles (§2.4): "plus:VAR" and "minus:VAR" change it by their
+# number, the trigger "reach:VAR" fires as it becomes its number. In the
+# picker's order a counter's two actions stand where COUNT does.
+PLUS, MINUS, REACH = "plus:", "minus:", "reach:"
+COUNT = "count"
 # The picker's order: the tiles the starter's levels need first (§5).
 ACTION_ORDER = ("walk", "jump", "fall", "sfx", "again", "next", "move:right", "move:left",
-                "move:up", "move:down", "home", "score", "gone", "music", "hide", "show", "wait",
+                "move:up", "move:down", "home", COUNT, "gone", "music", "hide", "show", "wait",
                 "repeat")
 MOVES = ("right", "left", "up", "down")
 
@@ -83,8 +90,9 @@ MOVES = ("right", "left", "up", "down")
 _PROC_ACTIONS = {"walk": ("walk", 2), "jump": ("jump", 2), "fall": ("fall", 1),
                  "sfx": ("sound", 1), "next": ("next_level", 0), "again": ("restart", 0)}
 _FRESH = {"walk": 2, "jump": 3, "fall": 5}      # a new tile's number
-_SCORE = "score"
+_SCORE = "score"            # the counter an older copy of the starter draws itself
 _DEFAULT_RANGE = (1, 10)
+COUNTER_RANGE = (0, 10)     # a counter's start, and the number it reaches
 
 # Walk and jump go their rule's way: the call's second argument, which
 # Junior writes from the strip's trigger (the Code view reads
@@ -94,6 +102,30 @@ AIMED = ("walk", "jump")
 LR = "left or right"
 _WALK_WAYS = (LR,) + _DIRS
 _FRESH_WAY = {"walk": LR, "jump": "a"}
+
+
+def action_info(key):
+    """(kind, the block picture, its word, where) of action `key`, as
+    ACTIONS has it; a counter's word its variable and its sign."""
+    if not isinstance(key, str):
+        return None
+    got = ACTIONS.get(key)
+    if got is not None:
+        return got
+    if key.startswith(PLUS):
+        return (WORLD, "change_var", key[len(PLUS):] + " +", False)
+    if key.startswith(MINUS):
+        return (WORLD, "change_var", key[len(MINUS):] + " -", False)
+    return None
+
+
+def counter_var(key):
+    """The variable a counter's tile ("plus:", "minus:" or "reach:") is
+    of, else None."""
+    for pre in (PLUS, MINUS, REACH):
+        if key.startswith(pre):
+            return key[len(pre):]
+    return None
 
 
 def way_of(when):
@@ -161,6 +193,8 @@ def trigger_of(cond):
         return "ground"
     if t == "dice":
         return "dice"
+    if t == "counter_reaches" and isinstance(p.get("var"), str) and _num(p.get("n")):
+        return REACH + p["var"]
     if t in ("actor_bumps", "actor_touching"):
         tag = p.get("tag")
         if isinstance(tag, str) and tag:
@@ -168,8 +202,9 @@ def trigger_of(cond):
     return None
 
 
-def make_trigger(key):
-    """The condition block trigger `key` is (not "start" or "always")."""
+def make_trigger(key, prog=None):
+    """The condition block trigger `key` is (not "start" or "always"); a
+    counter's "reaches" at 10 where it starts at 0, else at 0."""
     kind, _c, arg = key.partition(":")
     if key == "held:lr":
         return {"t": "op_or", "p": {"a": {"t": "btn", "p": {"dir": "left"}},
@@ -186,6 +221,11 @@ def make_trigger(key):
         return {"t": "ground_bumps", "p": {}}
     if key == "dice":
         return {"t": "dice", "p": {}}
+    if key.startswith(REACH):
+        var = key[len(REACH):]
+        b = counter_of(prog, var) if prog is not None else None
+        n = 0 if b is not None and _p(b).get("start") else 10
+        return {"t": "counter_reaches", "p": {"var": var, "n": n}}
     raise ValueError("no trigger " + key)
 
 
@@ -217,7 +257,10 @@ def action_of(prog, b):
     if t == "actor_move":
         return "move:" + p["dir"] if p.get("dir") in MOVES and _num(p.get("n")) else None
     if t == "change_var":
-        return "score" if p.get("var") == _SCORE and _num(p.get("value")) else None
+        v, n = p.get("var"), p.get("value")
+        if not (isinstance(v, str) and _num(n)):
+            return None
+        return (MINUS if n < 0 else PLUS) + v
     if t == "remove_actor":
         return "gone"
     if t == "actor_home":
@@ -249,8 +292,10 @@ def make_action(prog, key, when=None):
         return {"t": key, "p": {"n": 0}}
     if key.startswith("move:"):
         return {"t": "actor_move", "p": {"dir": key[5:], "n": 1}}
-    if key == "score":
-        return {"t": "change_var", "p": {"var": _SCORE, "value": 1}}
+    if key.startswith(PLUS):
+        return {"t": "change_var", "p": {"var": key[len(PLUS):], "value": 1}}
+    if key.startswith(MINUS):
+        return {"t": "change_var", "p": {"var": key[len(MINUS):], "value": -1}}
     if key == "gone":
         return {"t": "remove_actor", "p": {}}
     if key == "home":
@@ -272,7 +317,18 @@ def number_of(b):
     if t in ("sfx", "music", "actor_move", "tl_wait"):
         return p.get("n")
     if t == "change_var":
-        return p.get("value")
+        n = p.get("value")
+        return -n if _num(n) and n < 0 else n
+    return None
+
+
+def when_number(stmt):
+    """The number strip statement `stmt`'s trigger shows ("reaches n"),
+    else None (no other trigger has one)."""
+    if isinstance(stmt, dict) and stmt.get("t") == "if":
+        cond = _p(stmt).get("cond")
+        if isinstance(cond, dict) and cond.get("t") == "counter_reaches":
+            return _p(cond).get("n")
     return None
 
 
@@ -399,6 +455,7 @@ def triggers(prog, key, tags=()):
         out.extend("bump:" + t for t in tags if t != key)
         out.append("ground")
     out.append("dice")
+    out.extend(REACH + v for v in counted(prog))
     out.append("always")
     out.append("start")
     return out
@@ -418,6 +475,11 @@ def actions(prog, key, hero=None, when=None):
     out = []
     names = B.collect_vars(prog)
     for k in ACTION_ORDER:
+        if k == COUNT:
+            for v in counted(prog, names):
+                out.append(PLUS + v)
+                out.append(MINUS + v)
+            continue
         kind, _pic, _w, own = ACTIONS[k]
         if own and key == LEVEL:
             continue
@@ -426,8 +488,6 @@ def actions(prog, key, hero=None, when=None):
         if own is True and hero is not None and key == hero:
             continue
         if k in _PROC_ACTIONS and k != "sfx" and not _has_proc(prog, k):
-            continue
-        if k == "score" and _SCORE not in names:
             continue
         if when is not None and k in AIMED:
             way = way_of(when)
@@ -491,7 +551,7 @@ def add_rule(prog, key, when, acts=None):
     else:
         upd = _hat(prog, key, "on_update", make=True)
         body = upd.setdefault("c", [])
-        rule = {"t": "if", "p": {"cond": make_trigger(when)}, "c": acts}
+        rule = {"t": "if", "p": {"cond": make_trigger(when, prog)}, "c": acts}
         body.insert(_last_shown(body), rule)
     for i, s in enumerate(strips(prog, key)):
         if s.stmt is rule:
@@ -517,7 +577,7 @@ def set_trigger(prog, key, i, when):
     """Strip `i`'s trigger now `when`, its actions kept; its new index."""
     s = strips(prog, key)[i]
     if s.kind == RULE and when not in ("start", "always"):
-        s.stmt["p"]["cond"] = make_trigger(when)
+        s.stmt["p"]["cond"] = make_trigger(when, prog)
         _aim(prog, strips(prog, key)[i])
         return i
     acts = list(s.acts or ())
@@ -549,16 +609,117 @@ def remove_action(prog, key, i, j):
 
 
 def set_number(prog, key, i, j, v):
-    """Action `j` of strip `i` shows number `v`."""
-    b = strips(prog, key)[i].acts[j]
+    """Action `j` of strip `i` shows number `v` (a counter's minus keeps
+    its sign); at `j` -1 its trigger ("reaches n")."""
+    s = strips(prog, key)[i]
+    if j < 0:
+        if when_number(s.stmt) is not None:
+            s.stmt["p"]["cond"]["p"]["n"] = v
+        return
+    b = s.acts[j]
     t = b.get("t")
     p = b.setdefault("p", {})
     if t == B.CALL:
         p["args"][0] = v
-    elif t in ("sfx", "music", "actor_move"):
+    elif t in ("sfx", "music", "actor_move", "tl_wait"):
         p["n"] = v
     elif t == "change_var":
-        p["value"] = v
+        n = p.get("value")
+        p["value"] = -v if _num(n) and n < 0 else v
+
+
+# -- counters (docs/junior_learning_2026-12.md §2.4) -------------------------------
+# A counter is a variable the game keeps and shows as a picture: a `counter`
+# block of the program's drawing code (its on_draw), which Junior writes
+# from the level page's counters row, one a row in the game's top-left
+# corner (COUNTER_AT), in the row's order. The block names the variable,
+# the sheet tile, how it shows ("number": the picture and the number;
+# "each": the picture once for each, ten at most) and the number it starts
+# the game at. No block of Junior's resets a counter: only rules change it.
+
+COUNTER_AT = (2, 2, 10)         # the first counter's x, y, and the next's step down
+NUMBER, EACH = "number", "each"
+
+
+def _drawing(prog, make=False):
+    """The program's drawing code (its on_draw's body), made where `make`."""
+    s = _hat(prog, LEVEL, "on_draw", make)
+    return s.setdefault("c", []) if s is not None else None
+
+
+def _is_counter(b):
+    return isinstance(b, dict) and b.get("t") == "counter" and isinstance(_p(b).get("var"), str)
+
+
+def counters(prog):
+    """The counter blocks, in the row's order (the drawing's)."""
+    return [b for b in _drawing(prog) or () if _is_counter(b)]
+
+
+def counter_of(prog, var):
+    """Variable `var`'s counter block, else None."""
+    for b in counters(prog):
+        if b["p"]["var"] == var:
+            return b
+    return None
+
+
+def counted(prog, names=None):
+    """The variables a rule's counter tiles are offered for: the counters',
+    then an older copy's "score", which the starter drew itself."""
+    out = [b["p"]["var"] for b in counters(prog)]
+    if _SCORE not in out and _SCORE in (names if names is not None else B.collect_vars(prog)):
+        out.append(_SCORE)
+    return out
+
+
+def _lay(prog):
+    """Each counter at its place in the row's order."""
+    x, y, dy = COUNTER_AT
+    for k, b in enumerate(counters(prog)):
+        b["p"]["x"] = x
+        b["p"]["y"] = y + k * dy
+
+
+def add_counter(prog, pic, show=NUMBER):
+    """A new counter of sheet tile `pic`, starting at 0, after the others
+    (at the drawing's end where there are none); its variable, new."""
+    names = B.collect_vars(prog)
+    taken = names + B.collect_lists(prog) + [B.proc_name(d) for d in B.collect_procs(prog)]
+    var = B.unique_var_name(taken, "counter")
+    prog.setdefault("vars", []).append(var)
+    body = _drawing(prog, make=True)
+    at = len(body)
+    for k, b in enumerate(body):
+        if _is_counter(b):
+            at = k + 1
+    body.insert(at, {"t": "counter", "p": {"var": var, "pic": pic, "show": show, "x": 0, "y": 0,
+                                           "start": 0}})
+    _lay(prog)
+    return var
+
+
+def remove_counter(prog, var):
+    """Variable `var`'s counter gone from the drawing; the variable and the
+    rules' tiles that change it stay, drawn as a plain score's."""
+    body = _drawing(prog) or []
+    for k, b in enumerate(body):
+        if _is_counter(b) and b["p"]["var"] == var:
+            del body[k]
+            break
+    _lay(prog)
+
+
+def set_counter(prog, var, start=None, show=None):
+    """Variable `var`'s counter starts at `start` and shows as `show`
+    (each where given)."""
+    b = counter_of(prog, var)
+    if b is None:
+        return
+    if start is not None:
+        b["p"]["start"] = start
+    if show is not None:
+        b["p"]["show"] = show
 
 
 # -- reading it all --------------------------------------------------------------

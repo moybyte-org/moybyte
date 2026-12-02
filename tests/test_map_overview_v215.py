@@ -136,12 +136,12 @@ def test_the_seed_store_still_ships_a_map_bigger_than_the_view():
 
 # The maps that do NOT fit whole at the 4px floor, per tier -- the exhaustive
 # complement of "everything else fits". Sky Run's 100 columns need 400px,
-# the bench twins' 64 need 256 and Moy's Jump's 120 (six level screens to a row)
-# need 480; the 320x240 view has 192, the 480x320 one 352.
+# the bench twins' 64 need 256 and Moy's Jump's and Catch the Stars' 120 (six
+# level screens to a row) need 480; the 320x240 view has 192, the 480x320 one 352.
 PANS_AT_THE_FLOOR = {
     (320, 240, 1): {"moybyte.bench.moy", "moybyte.bench_lua.moy", "moybyte.moys_jump.moy",
-                    "sky_run.moy"},
-    (480, 320, 1): {"moybyte.moys_jump.moy", "sky_run.moy"},
+                    "moybyte.catch_the_stars.moy", "sky_run.moy"},
+    (480, 320, 1): {"moybyte.moys_jump.moy", "moybyte.catch_the_stars.moy", "sky_run.moy"},
     (800, 480, 3): set(),
     (1024, 600, 2): set(),
 }

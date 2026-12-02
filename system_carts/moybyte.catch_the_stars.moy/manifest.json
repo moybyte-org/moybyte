@@ -1,0 +1,62 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Catch the Stars",
+  "id": "moybyte.catch_the_stars",
+  "fps": 60,
+  "runtime": "python",
+  "main": "main.py",
+  "canvas": "160x120",
+  "description": "An unfinished game. Level 1 plays; each level after it is missing one rule: help Moy catch them all.",
+  "genre": "arcade",
+  "moybyte": {
+    "type": "game",
+    "system": true,
+    "order": 106,
+    "seed": false,
+    "editor": "junior",
+    "permissions": [
+      "graphics",
+      "input",
+      "audio"
+    ],
+    "config": {},
+    "edit": [],
+    "assets": {
+      "scenes": [
+        "level1",
+        "level2",
+        "level3"
+      ]
+    },
+    "junior": {
+      "hero": "moy",
+      "card": 28,
+      "goal": "score",
+      "challenges": [
+        {
+          "page": "moy",
+          "rule": [
+            "held:lr",
+            "walk"
+          ],
+          "star": false
+        },
+        {
+          "page": "moon",
+          "rule": [
+            "always",
+            "move:down"
+          ]
+        },
+        {
+          "page": "comet",
+          "add": [
+            "bump:moy",
+            "gone"
+          ]
+        }
+      ]
+    }
+  }
+}

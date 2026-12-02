@@ -1972,7 +1972,7 @@ JUNIOR_SURFACES = ("junior_rules", "junior_picker", "junior_number", "junior_key
                    "junior_words", "junior_bumps", "junior_map", "junior_map_undo",
                    "junior_map_keys", "junior_map_backdrop", "junior_map_things",
                    "junior_map_show", "junior_paint", "junior_music", "junior_sounds",
-                   "junior_grown")
+                   "junior_counters", "junior_grown")
 
 
 def _junior_plan(ws):
@@ -1981,7 +1981,8 @@ def _junior_plan(ws):
     the focus ring after a key, Words on the level's page and on the
     spikes' (their bump rule), the Map with the keys' cell, its Backdrop and
     Things drawers and "show me", the Paint and Music pages, a sound tile's
-    picker, and the full Editor's band once a block Junior has no tile for
+    picker, the level's page with a second counter and its "reaches" rule,
+    and the full Editor's band once a block Junior has no tile for
     is in the cart."""
     from runtime import host_app
     from runtime import junior_rules as R
@@ -2085,6 +2086,15 @@ def _junior_plan(ws):
         assert jr.pick["kind"] == "snd"
         held()
 
+    def counters():
+        jr = j()
+        jr.pick = None
+        jr.page = R.LEVEL
+        var = jr.edit(R.add_counter, jr.kinds().tile_of("moy"))
+        jr.edit(R.set_counter, var, 3, R.EACH)
+        jr.edit(R.add_rule, R.LEVEL, "reach:" + var, [R.make_action(jr.program(), "again")])
+        held()
+
     def grown():
         j().pick = None
         ws.editor_app.grow_junior()
@@ -2100,7 +2110,7 @@ def _junior_plan(ws):
             ("junior_map_backdrop", lambda: map_drawer("backdrop")),
             ("junior_map_things", lambda: map_drawer("things")), ("junior_map_show", map_show),
             ("junior_paint", paint), ("junior_music", music), ("junior_sounds", sounds),
-            ("junior_grown", grown)]
+            ("junior_counters", counters), ("junior_grown", grown)]
 
 
 JUNIOR_WINDOW_SURFACES = ("junior_win_wide", "junior_win_narrow", "junior_win_min_rules",

@@ -200,19 +200,37 @@ Gravity comes out of the body as a rule on Moy's page:
   cell above it when the level starts, and stands on the top row when the
   column is solid to the top.
 
-### 2.4 Counters (later, phase 5)
+### 2.4 Counters
 
 A counter is a number the game keeps, shown as a picture: the coins (the
 starter's score) and the hearts (lives).
-- **On the level's page,** a row of counter tiles: each its picture, its
-  starting number in dots, and how it shows in the game: its picture and a
-  number, or the picture once for each (hearts, up to ten).
-- **In rules,** "counter +n" and "counter −n" actions, and a trigger "when the
-  counter reaches n" (the condition tile of §5).
-- **In the game,** the counters are drawn in the top corner by a part of the
-  hidden drawing code that Junior writes from the counters' row.
+- **On the level's page,** a row of counter tiles above the rules: each its
+  picture and the number it starts the game at in dots, beside it how it
+  shows in the game (its picture and the number, or the picture once for
+  each, ten at most), then a dashed + whose picker offers the pictures a new
+  counter can wear (the things' first, then the sheet's other pictures; a
+  picture is one counter's). A counter's tile opens its starting number (0
+  to 10), whose bin takes the counter away; a tap on its look flips it. Each
+  is one undo step.
+- **In rules,** "counter + n" and "counter − n" (1 to 10) on every page, and
+  the trigger "when the counter reaches n" (0 to 10), the one trigger with a
+  number: a tap on it opens its number, as a number tile's does. A fresh
+  "reaches" waits for 10 on a counter that starts at 0, else for 0.
+- **"Reaches" fires once as the counter becomes n,** and once for the rule
+  (2026-12-02, phase 5): on a page of many things the first thing that runs
+  it sees it. A counter is the game's, not a thing's, so "score reaches 10 →
+  next level" on the star's page moves on one level, not one a star.
+- **Only rules change a counter.** It starts the game at its number, and
+  neither "the level again" nor the next level resets it (2026-12-02): Moy's
+  Jump's score carries across its levels as it always did, and a game with
+  lives says "hearts reach 0 → hearts + 3, the level again".
+- **In the game,** the counters are drawn in the top-left corner, one a row
+  10 pixels apart in the row's order, by the hidden drawing code's counter
+  blocks, which Junior writes from the counters' row (§8.1).
+- **A counter taken away** leaves its variable and the tiles that change it,
+  which keep working and wear the plain score's picture.
 
-Moy's Jump needs only the score it has today, drawn as it is.
+Moy's Jump's score is its one counter, drawn as it always was.
 
 ---
 
@@ -533,6 +551,39 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   Junior.
 
 ---
+
+### 3.14 Catch the Stars, the second starter
+
+The second starter (§9's phase 5): Moy on the ground catching what falls,
+with the counters (§2.4) whole from its first level. Its look calls are this
+section's (2026-12-02, phase 5), each waiting on the owner's eye.
+
+- **The hero is Moy,** with Moy's Jump's body and "always → fall 0": a game
+  seen from the side with no pull, Moy walking the ground under "← → held →
+  walk 2" and no jump. Each level is one closed screen: ground across, a
+  brick at each side, clouds behind.
+- **What falls is a thing of its own kind,** each a picture of the sheet's
+  free tiles: the star (yellow), the moon (a white crescent), the comet
+  (blue, with a tail). Each page holds "Moy bumps me → score + 1, goes",
+  "bumps the ground → hearts − 1, back to start" and "always → move down"
+  (the comet at 2, twice the star's speed).
+- **The counters:** the score (the star's picture and the number) and the
+  hearts (a heart once for each, from 3). The level's page holds "hearts
+  reach 0 → hearts + 3, the level again".
+- **A level ends when nothing is left to catch:** the starter's hidden doors
+  move to the next level once no star, moon or comet is on it, and past the
+  last level the game's YOU WIN.
+- **The ladder,** three levels:
+  - Level 1 is whole (three stars), and earns no star.
+  - Level 2: the moon hangs where it is: its page lacks "always → move down".
+  - Level 3: the comet is caught for a point again and again and never goes:
+    its "Moy bumps me" lacks "goes".
+- **It is an official cart no store is seeded with** (`"seed": false`): the
+  release lists it and a console gets it from there, so no shelf or image
+  changes with it. Seeding it is the owner's call.
+- **Its Junior field names a goal,** the score (§8.3): Moy's hints read its
+  rise as progress, and the game moving on beats a level wherever Moy
+  stands.
 
 ## 4. Moy's hints
 
@@ -869,6 +920,12 @@ helpers emitted only where used:
 - **back to start:** the block `actor_home` (`_home`): the scene's place of
   each live thing of a kind, noted the first time one of them goes back
   (the nth of a kind the scene's nth), then the thing put there;
+- **counters:** the block `counter` (`_counter`) in the drawing code, one a
+  counter: its variable, its picture, how it shows, where it is drawn and
+  the number the variable starts the game at; "counter ± n" is the
+  variable changed by ±n; "reaches" is the block `counter_reaches`
+  (`_reach`), the counter's last value kept under a key of the rule's own in
+  the program (`_RCH`);
 - **wait and again:** the blocks `tl_wait` (n half-seconds, 1 to 10) and
   `tl_again`. A strip (an `if`, or `always`) that holds one compiles to a
   timeline: its body cut at each wait into parts, the part due this frame
@@ -952,8 +1009,12 @@ no star. The action is the target.
 The hint's first picture (the problem) is drawn from the same keys.
 - A cart without the field is a Junior cart with no challenges: Junior shows
   no level hints, only the general hints (§4.2).
+- `goal` names a counter whose rise is progress (Catch the Stars' score,
+  §3.14): without it the hero's furthest point to the right is, and a level
+  is beaten only with the hero in its right quarter as the game moves on;
+  with it the game moving on beats the level wherever the hero stands.
 - A child's own game has none unless it was copied from a starter (Moy's
-  Jump, and later Catch the Stars).
+  Jump, and Catch the Stars).
 
 ### 8.4 The badge
 
