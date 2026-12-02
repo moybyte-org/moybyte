@@ -661,6 +661,28 @@ def pic_paint(P):
     P.outline(0)
 
 
+# Moy at a cell a pixel: the system menu's Moy (runtime/shell/chrome.py's
+# "moy") at the size of the starters' 8x8 sprite of him, inside his outline
+# (`moy` draws it): the notch, the sheen, two eyes, the smile, the feet.
+MOY = ("6ddd..",
+       "d7d7..",
+       "dddddd",
+       "d0dd0d",
+       "dd00dd",
+       "222222",
+       "22..22")
+
+
+def moy(P, i0, j0):
+    """Moy, his top-left inner cell at cell (i0, j0), outlined in black."""
+    P.layer()
+    for j, row in enumerate(MOY):
+        for i, c in enumerate(row):
+            if c != ".":
+                P.g[j0 + j][i0 + i] = int(c, 16)
+    P.outline(0, diag=False)
+
+
 def pic_level(P):
     """A level's page: sky, ground, a platform, the flag, Moy."""
     P.layer()
@@ -670,10 +692,8 @@ def pic_level(P):
     P.rect(24, 20, 40, 24, 8)
     P.rect(34, 8, 36, 32, 7)
     P.poly([(36, 8), (44, 12), (36, 16)], 8)
-    P.rect(8, 26, 14, 32, 13)
-    P.rect(9, 27, 10, 29, 7)
-    P.rect(12, 27, 13, 29, 7)
     P.outline(0)
+    moy(P, 4, 9)
 
 
 def pic_undo(P, redo=False):
