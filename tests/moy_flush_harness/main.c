@@ -1056,6 +1056,50 @@ static void sc_stop_failure_keeps_the_bounce(void) {
     CHECK(moy_flush_start(&OPS2));                 // and start re-arms again
 }
 
+// THE LEND: while the boot animation holds the engine, the VM's kick is the
+// frame owed to the glass and touches nothing, its drain answers clean, its
+// reset and stop do nothing; the owner's frames ship as ever, lend_back hands
+// the owed frame back until none is owed and then ends the lend, after which
+// the VM's kick ships again.
+static void sc_lend_keeps_the_vm_frame(void) {
+    static int boot, vm;
+    static uint8_t vm_fb[PANEL_ROWS * BAND_W * 2];
+    bd_start(&OPS2);
+    h_be_task(&boot);
+    moy_flush_lend();
+    CHECK(run_frame(PANEL_ROWS));                 // the owner's frame
+    CHECK_EQ(B.nbands, FULL_BANDS);
+    bd_clear_bands();
+    h_be_task(&vm);
+    moy_flush_kick(vm_fb, PANEL_ROWS);
+    CHECK(!moy_flush.frame_busy);
+    CHECK(moy_flush_drain());
+    CHECK(moy_flush_kdrain());
+    moy_flush.tx_err = ESP_FAIL;                  // the owner's to take
+    CHECK_EQ(moy_flush_take_err(), ESP_OK);
+    moy_flush.tx_err = ESP_OK;
+    moy_flush.bnc_total = 5;
+    moy_flush_reset();
+    CHECK_EQ(moy_flush.bnc_total, 5);
+    moy_flush.bnc_total = 0;
+    CHECK(!moy_flush_stop());
+    CHECK_EQ(B.nbands, 0);
+    h_be_task(&boot);
+    int rows = 0;
+    CHECK(moy_flush_lend_back(&rows) == vm_fb);
+    CHECK_EQ(rows, PANEL_ROWS);
+    h_be_task(&vm);
+    moy_flush_kick(g_fb, PANEL_ROWS - BAND_ROWS); // owed again while it ships
+    CHECK_EQ(B.nbands, 0);
+    h_be_task(&boot);
+    CHECK(moy_flush_lend_back(&rows) == g_fb);
+    CHECK_EQ(rows, PANEL_ROWS - BAND_ROWS);
+    CHECK(moy_flush_lend_back(&rows) == NULL);    // none owed: the lend ends
+    h_be_task(&vm);
+    CHECK(run_frame(PANEL_ROWS));
+    CHECK_EQ(B.nbands, FULL_BANDS);
+}
+
 static void sc_reset_leaves_frame_clean(void) {
     bd_start(&OPS2);
     CHECK(run_frame(PANEL_ROWS));
@@ -1417,6 +1461,48 @@ static void sc_fold_rot_bands_match_the_composite(void) {
     fold_check_rot(128, 128, 112, 32, 2, 1, 32, 128, 256, 256);
     // A window whose height is not a whole number of bands.
     fold_check_rot(128, 128, 112, 32, 2, 0, 32, 96, 256, 200);
+}
+
+// The kernel's band (moy_axs_kband, the boot animation): a packed logical
+// window turned onto the portrait panel lands, pixel for pixel, where the
+// rotated frame has it -- whole bands, a run trimmed out of one, the corners.
+static void sc_fold_turn_is_the_rotated_frame(void) {
+    static uint16_t win[FOLD_LW * 16], out[FOLD_LW * 16];
+    for (size_t i = 0; i < (size_t)FOLD_LW * FOLD_LH; i++) {
+        f_ref[i] = (uint16_t)((i * 2654435761u) >> 13);
+    }
+    static const int WINS[][4] = {
+        { 0, 0, FOLD_LW, 16 }, { 32, 16, 64, 16 }, { 448, 304, 32, 16 },
+        { 96, 48, 160, 8 }, { 0, 304, 32, 16 }, { 448, 0, 32, 16 },
+    };
+    for (int rot = 0; rot < 2; rot++) {
+        ref_rotate(f_rot, f_ref, FOLD_PW, FOLD_PH, rot);
+        const moy_fold_rot_t geom = { FOLD_PW, FOLD_PH, rot, 0, 0, 0 };
+        for (size_t k = 0; k < sizeof WINS / sizeof WINS[0]; k++) {
+            int x = WINS[k][0], y = WINS[k][1], w = WINS[k][2], rows = WINS[k][3];
+            for (int r = 0; r < rows; r++) {
+                memcpy(win + (size_t)r * w, f_ref + (size_t)(y + r) * FOLD_LW + x,
+                       (size_t)w * 2u);
+            }
+            memset(out, 0x3B, sizeof out);
+            int rect[4];
+            moy_fold_turn(out, win, x, y, w, rows, &geom, rect);
+            CHECK(rect[0] >= 0 && rect[1] >= 0);
+            CHECK(rect[0] + rect[2] <= FOLD_PW && rect[1] + rect[3] <= FOLD_PH);
+            CHECK_EQ(rect[2] * rect[3], w * rows);
+            for (int py = 0; py < rect[3]; py++) {
+                for (int px = 0; px < rect[2]; px++) {
+                    uint16_t got = out[py * rect[2] + px];
+                    uint16_t want = f_rot[(size_t)(rect[1] + py) * FOLD_PW + rect[0] + px];
+                    if (got != want) {
+                        h_fail("rot%d window (%d,%d %dx%d): panel (%d,%d) is %04x, "
+                               "the rotated frame has %04x", rot, x, y, w, rows,
+                               rect[0] + px, rect[1] + py, got, want);
+                    }
+                }
+            }
+        }
+    }
 }
 
 static void sc_fold_fence_waits_for_the_feed(void) {
@@ -2222,6 +2308,7 @@ static const scenario_t SCENARIOS[] = {
     { "stop_success", sc_stop_success },
     { "stop_failure_keeps_the_bounce", sc_stop_failure_keeps_the_bounce },
     { "reset_leaves_frame_clean", sc_reset_leaves_frame_clean },
+    { "lend_keeps_the_vm_frame", sc_lend_keeps_the_vm_frame },
     { "isr_without_a_feeder", sc_isr_without_a_feeder },
     // The GAME FOLD (moy_fold.c). The `fold_` prefix is load-bearing:
     // tests/test_flush_fold.py owns these and tests/test_moy_flush_c.py
@@ -2231,6 +2318,7 @@ static const scenario_t SCENARIOS[] = {
     { "fold_disarm_performs_the_composite",
       sc_fold_disarm_performs_the_composite },
     { "fold_bands_match_the_composite", sc_fold_bands_match_the_composite },
+    { "fold_turn_is_the_rotated_frame", sc_fold_turn_is_the_rotated_frame },
     { "fold_rot_bands_match_the_composite",
       sc_fold_rot_bands_match_the_composite },
     { "fold_fence_waits_for_the_feed", sc_fold_fence_waits_for_the_feed },

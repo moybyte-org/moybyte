@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Moybyte Boot Concept 1 — Cartridge Drop (Slot &amp; Bloom)</title>
+<style>
+  :root {
+    --bg: #0b0d1e;
+    --panel: #181b38;
+    --border: #2b2f57;
+    --ink: #eef0fb;
+    --ink-dim: #a1a6cc;
+    --accent: #b6a8f7;
+    --accent-dark: #4c3fd6;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  body.clean {
+    background: #0f1127;
+    overflow: hidden;
+  }
+  body.clean .chrome, body.clean .meta { display: none !important; }
+  body.clean .stage-wrap {
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    background: #0f1127;
+  }
+
+  .chrome {
+    width: 1024px;
+    max-width: 96vw;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .title-block { display: flex; flex-direction: column; gap: 2px; }
+  .title-block strong { font-size: 15px; letter-spacing: -0.01em; }
+  .title-block span { font-size: 12px; color: var(--ink-dim); }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button {
+    appearance: none;
+    background: #23274b;
+    color: var(--ink);
+    border: 1px solid #33385f;
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary {
+    background: var(--accent-dark);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+  button.active {
+    background: var(--accent);
+    color: #15123a;
+    border-color: var(--accent);
+  }
+  .pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 5px 8px;
+    background: #0f1127;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--ink-dim);
+  }
+
+  .stage-wrap {
+    position: relative;
+    background: #0f1127;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .viewport {
+    position: relative;
+    width: 1024px;
+    height: 600px;
+    overflow: hidden;
+    background: #0f1127;
+  }
+  .viewport.mode-320 {
+    width: 320px;
+    height: 240px;
+  }
+  canvas#gl {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+  /* Crisp flat wordmark overlay matching moy_path_text / moy_boot_logo_render (zero blur/alpha) */
+  #wordmark {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 24px;
+    text-align: center;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    font-weight: 800;
+    font-size: 46px;
+    letter-spacing: -0.03em;
+    color: #eef0fb;
+    pointer-events: none;
+    user-select: none;
+    transform-origin: center bottom;
+    display: none;
+  }
+  .viewport.mode-320 #wordmark {
+    bottom: 8px;
+    font-size: 19px;
+  }
+  #wordmark .bar {
+    display: block;
+    margin: 6px auto 0;
+    width: 96px;
+    height: 4px;
+    background: #b6a8f7;
+  }
+  .viewport.mode-320 #wordmark .bar {
+    margin-top: 3px;
+    width: 44px;
+    height: 2px;
+  }
+
+  .meta {
+    width: 1024px;
+    max-width: 96vw;
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--ink-dim);
+  }
+  .scrubber {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #b6a8f7;
+  }
+#moy-back{display:inline-block;margin:0 0 10px;background:#4b3fd6;color:#fff;font:600 15px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+</style>
+</head>
+<body>
+<a id="moy-back" href="./" onclick="if(history.length>1){history.back();return false}">&larr; All concepts</a>
+  <div class="chrome">
+    <div class="title-block">
+      <strong>Concept 1 · Cartridge Drop (Slot &amp; Bloom)</strong>
+      <span>Flat-shaded Moy Night hardware toy · 100% opaque, zero blur/alpha/reflections</span>
+    </div>
+    <div class="controls">
+      <button id="btnReplay" class="primary">▶ Replay + Chime</button>
+      <button id="btn1024" class="active">1024×600 (P4)</button>
+      <button id="btn320">320×240 (S3)</button>
+      <span id="statAudio" class="pill">audio: ready</span>
+      <span id="statTris" class="pill">tris: --</span>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div id="viewport" class="viewport">
+      <canvas id="gl" width="1024" height="600"></canvas>
+      <div id="wordmark">moybyte<span class="bar"></span></div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="scrubber">
+      <span id="timeLabel" class="pill">0.00 s / 3.75 s</span>
+      <input id="scrub" type="range" min="0" max="3.75" step="0.01" value="0" />
+    </div>
+    <span class="pill">da 0.75s · E3 1.11s · G3 1.24s · B3 1.37s</span>
+  </div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+// ---- URL params for deterministic headless capture ----
+const params = new URLSearchParams(location.search);
+const FIXED_T = params.has('t') ? parseFloat(params.get('t')) : null;
+const INIT_MODE = params.get('mode') === '320' ? '320' : '1024';
+if (params.get('clean') === '1') document.body.classList.add('clean');
+
+// ---- Timeline constants (synced to chime_moy_chosen.wav, 3.00 s long) ----
+const DURATION = 3.75;
+const T_DA = 0.75;        // C3 root "da" — cartridge slams into slot
+const T_E3 = T_DA + 0.36; // 1.11 s — left play toys bloom
+const T_G3 = T_DA + 0.49; // 1.24 s — right maker toys bloom
+const T_B3 = T_DA + 0.62; // 1.37 s — 3D Moy springs out + wordmark flips in
+
+// ---- MOY64 + Moy Night exact palette ----
+const PAL = {
+  bg:        0x0f1127,
+  deep:      0x0b0d1e,
+  surface:   0x181b38,
+  surface2:  0x23274b,
+  edge:      0x2b2f57,
+  indigo:    0x4c3fd6,
+  lavender:  0xb6a8f7,
+  ink:       0xeef0fb,
+  black:     0x000000,
+  navy:      0x1d2b53,
+  plum:      0x7e2553,
+  green:     0x008751,
+  silver:    0xc2c3c7,
+  cream:     0xfff1e8,
+  red:       0xff004d,
+  orange:    0xffa300,
+  yellow:    0xffec27,
+  lime:      0x00e436,
+  sky:       0x29adff,
+  grape:     0x83769c,
+  pink:      0xff77a8,
+};
+
+// Canonical 16x16 "moy" from runtime/shell/chrome.py
+const MOY_ART = [
+  "................",
+  "...0000000......",
+  "..0ddddddd0.....",
+  ".0d66ddddd0.....",
+  ".0dddddddd0.....",
+  ".0dddddddd0000..",
+  ".0dd77d77ddddd0.",
+  ".0dd70d70ddddd0.",
+  ".0dddddddddddd0.",
+  ".0dd0ddd0ddddd0.",
+  ".0ddd000dddddd0.",
+  ".0dddddddddddd0.",
+  ".0dddddddddddd0.",
+  "..022222222220..",
+  "..02220002220...",
+  "...000...000....",
+];
+const MOY_CHAR_HEX = {
+  '0': PAL.black,
+  '2': PAL.plum,
+  '6': PAL.silver,
+  '7': PAL.cream,
+  'd': PAL.grape,
+};
+
+// ---- Helper: flat-shaded opaque material (board-authentic, zero alpha/spec/glass) ----
+function flatMat(hex) {
+  return new THREE.MeshLambertMaterial({ color: hex, flatShading: true });
+}
+function unlitMat(hex) {
+  return new THREE.MeshBasicMaterial({ color: hex });
+}
+
+// ---- Greedy horizontal run-merged voxel builder (matches C flash mesh table) ----
+function buildMoy3D(pixelSize = 0.14, depth = 0.44, includeBack = true) {
+  const grp = new THREE.Group();
+  const byColor = new Map();
+  for (let r = 0; r < 16; r++) {
+    const row = MOY_ART[r];
+    let c = 0;
+    while (c < 16) {
+      const ch = row[c];
+      if (ch === '.') { c++; continue; }
+      let c2 = c + 1;
+      while (c2 < 16 && row[c2] === ch) c2++;
+      const span = c2 - c;
+      const hex = MOY_CHAR_HEX[ch];
+      if (!byColor.has(hex)) byColor.set(hex, []);
+      byColor.get(hex).push({ r, c, span });
+      c = c2;
+    }
+  }
+  const ox = -7.5 * pixelSize;
+  const oy = 7.5 * pixelSize;
+  for (const [hex, rects] of byColor.entries()) {
+    const mat = flatMat(hex);
+    for (const { r, c, span } of rects) {
+      const w = span * pixelSize;
+      const h = pixelSize;
+      const d = includeBack ? depth : 0.02;
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(ox + (c + span * 0.5 - 0.5) * pixelSize, oy - r * pixelSize, 0);
+      grp.add(mesh);
+    }
+  }
+  return grp;
+}
+
+// ---- WebGL setup (strict board resolution, DPR=1, opaque) ----
+const viewport = document.getElementById('viewport');
+const canvas = document.getElementById('gl');
+const wordmarkEl = document.getElementById('wordmark');
+const statTris = document.getElementById('statTris');
+const statAudio = document.getElementById('statAudio');
+const timeLabel = document.getElementById('timeLabel');
+const scrub = document.getElementById('scrub');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setClearColor(PAL.bg, 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PAL.bg);
+
+const camera = new THREE.PerspectiveCamera(34, 1024 / 600, 0.1, 80);
+
+// Simple 2-light board lighting (1 key directional + flat ambient, matching dot(N, L) in C)
+scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
+keyLight.position.set(5, 9, 7);
+scene.add(keyLight);
+
+// ---- Backdrop: Moy Night crisp geometric circles (opaque flat discs, matches moy.json) ----
+const bgGroup = new THREE.Group();
+const bgDisc1 = new THREE.Mesh(new THREE.CircleGeometry(7.2, 28), unlitMat(0x161936));
+bgDisc1.position.set(4.8, -2.5, -10.5);
+bgGroup.add(bgDisc1);
+const bgDisc2 = new THREE.Mesh(new THREE.CircleGeometry(4.6, 24), unlitMat(0x1b1f44));
+bgDisc2.position.set(-5.4, 2.8, -10.4);
+bgGroup.add(bgDisc2);
+scene.add(bgGroup);
+
+// ---- Floor stage pad & hard-edged shadow polygon (zero alpha, zero blur!) ----
+const stageGroup = new THREE.Group();
+scene.add(stageGroup);
+
+// Crisp octagonal dark floor pedestal pad
+const floorPad = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, 0.12, 8), flatMat(0x151833));
+floorPad.position.set(0, -1.66, 0);
+floorPad.rotation.y = Math.PI / 8;
+stageGroup.add(floorPad);
+
+// Crisp flat impact shock-ring (opaque ring polygon, expands on "da")
+const shockRing = new THREE.Mesh(new THREE.RingGeometry(1.75, 2.08, 24), unlitMat(PAL.lavender));
+shockRing.rotation.x = -Math.PI / 2;
+shockRing.position.set(0, -1.58, 0);
+shockRing.visible = false;
+stageGroup.add(shockRing);
+
+// ---- Console Dock (the cartridge slot) ----
+const dockGroup = new THREE.Group();
+stageGroup.add(dockGroup);
+
+// Main dock body (chunky beveled-look stacked boxes)
+const dockBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.82, 2.3), flatMat(PAL.surface2));
+dockBase.position.set(0, -1.16, 0);
+dockGroup.add(dockBase);
+
+const dockTopTrim = new THREE.Mesh(new THREE.BoxGeometry(4.15, 0.14, 2.05), flatMat(PAL.edge));
+dockTopTrim.position.set(0, -0.68, 0);
+dockGroup.add(dockTopTrim);
+
+// Dark slot opening on top of dock
+const dockSlot = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.08, 0.72), unlitMat(PAL.deep));
+dockSlot.position.set(0, -0.60, 0);
+dockGroup.add(dockSlot);
+
+// Front face plate + 3-pixel-style accent stripe
+const dockFront = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.50, 0.10), flatMat(PAL.surface));
+dockFront.position.set(0, -1.18, 1.14);
+dockGroup.add(dockFront);
+
+// Power/cartridge LED bar on front of dock (flips emerald on "da")
+const ledMat = unlitMat(0x33385f);
+const ledBar = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.11, 0.06), ledMat);
+ledBar.position.set(0, -1.04, 1.20);
+dockGroup.add(ledBar);
+
+// Two tiny chunky console buttons on the front right
+const btnA = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.10), flatMat(PAL.red));
+btnA.position.set(1.42, -1.18, 1.18);
+dockGroup.add(btnA);
+const btnB = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.10), flatMat(PAL.yellow));
+btnB.position.set(1.06, -1.18, 1.18);
+dockGroup.add(btnB);
+
+// D-pad cross on front left
+const dpadH = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.10), flatMat(PAL.lavender));
+dpadH.position.set(-1.32, -1.18, 1.18);
+dockGroup.add(dpadH);
+const dpadV = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.10), flatMat(PAL.lavender));
+dpadV.position.set(-1.32, -1.18, 1.18);
+dockGroup.add(dpadV);
+
+// Hard-edged solid contact shadow polygon on top of dock (shrinks as cart approaches)
+const cartShadow = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.03, 0.65), unlitMat(PAL.deep));
+cartShadow.position.set(0, -0.59, 0);
+dockGroup.add(cartShadow);
+
+// ---- The 3D Moybyte Cartridge ----
+const cartGroup = new THREE.Group();
+stageGroup.add(cartGroup);
+
+// Main cartridge shell (indigo)
+const cartBody = new THREE.Mesh(new THREE.BoxGeometry(2.55, 2.35, 0.52), flatMat(PAL.indigo));
+cartBody.position.set(0, 0.22, 0);
+cartGroup.add(cartBody);
+
+// Top-right corner notch detail echoing Moy!
+const cartCap = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.26, 0.56), flatMat(PAL.lavender));
+cartCap.position.set(0, 1.38, 0);
+cartGroup.add(cartCap);
+
+// 3 horizontal grip grooves on top header
+for (let i = 0; i < 3; i++) {
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.05, 0.60), flatMat(PAL.indigo));
+  ridge.position.set(0, 1.29 + i * 0.09, 0);
+  cartGroup.add(ridge);
+}
+
+// Recessed cream label plate on cartridge front
+const labelBack = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.55, 0.08), flatMat(PAL.cream));
+labelBack.position.set(0, 0.18, 0.25);
+cartGroup.add(labelBack);
+
+// Top colored label stripe (MOY64 bands)
+const stripeColors = [PAL.red, PAL.orange, PAL.yellow, PAL.lime, PAL.sky];
+for (let i = 0; i < stripeColors.length; i++) {
+  const s = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.12, 0.04), unlitMat(stripeColors[i]));
+  s.position.set(-0.78 + i * 0.39, 0.87, 0.30);
+  cartGroup.add(s);
+}
+
+// Flat Moy pixel emblem printed on the cartridge label
+const labelMoy = buildMoy3D(0.068, 0.03, false);
+labelMoy.position.set(0, 0.08, 0.30);
+cartGroup.add(labelMoy);
+
+// Brass connector pins along cartridge bottom edge
+const pinTray = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.42, 0.34), flatMat(PAL.deep));
+pinTray.position.set(0, -1.10, 0);
+cartGroup.add(pinTray);
+for (let i = 0; i < 9; i++) {
+  const pin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.38), flatMat(i % 2 ? PAL.yellow : PAL.orange));
+  pin.position.set(-0.96 + i * 0.24, -1.12, 0);
+  cartGroup.add(pin);
+}
+
+// ---- Bloom 3D Toy Primitives (erupt on E3 & G3!) ----
+function makeStar3D(hex) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const r = i % 2 === 0 ? 0.48 : 0.22;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+  }
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
+  geo.center();
+  return new THREE.Mesh(geo, flatMat(hex));
+}
+
+function makeHeart3D(hex) {
+  const grp = new THREE.Group();
+  const blocks = [
+    [-0.22, 0.18], [0.22, 0.18],
+    [-0.32, 0.00], [-0.11, 0.00], [0.11, 0.00], [0.32, 0.00],
+    [-0.22, -0.18], [0.0, -0.18], [0.22, -0.18],
+    [0.0, -0.36],
+  ];
+  const mat = flatMat(hex);
+  for (const [x, y] of blocks) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.19, 0.22), mat);
+    m.position.set(x, y, 0);
+    grp.add(m);
+  }
+  return grp;
+}
+
+function makeNote3D(hex) {
+  const grp = new THREE.Group();
+  const mat = flatMat(hex);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.22), mat);
+  head.position.set(-0.10, -0.24, 0);
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.68, 0.22), mat);
+  stem.position.set(0.04, 0.08, 0);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.22), mat);
+  flag.position.set(0.16, 0.34, 0);
+  grp.add(head, stem, flag);
+  return grp;
+}
+
+function makeBrick3D(hex) {
+  const grp = new THREE.Group();
+  const mat = flatMat(hex);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.34, 0.36), mat);
+  grp.add(base);
+  for (const sx of [-0.18, 0.18]) {
+    const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.12, 8), mat);
+    stud.position.set(sx, 0.22, 0);
+    grp.add(stud);
+  }
+  return grp;
+}
+
+const toys = [
+  // E3 left wing (Play)
+  { mesh: makeStar3D(PAL.yellow),  t0: T_E3,        tx: -3.05, ty: 1.30, tz: 0.25, rx: 0.25, ry: 2.2 },
+  { mesh: makeHeart3D(PAL.red),    t0: T_E3 + 0.03, tx: -3.55, ty: 0.15, tz: 0.45, rx: 0.15, ry: -1.8 },
+  { mesh: new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), flatMat(PAL.sky)),
+                                   t0: T_E3 + 0.06, tx: -2.25, ty: 1.92, tz: -0.25, rx: 0.5, ry: 2.6 },
+  // G3 right wing (Make)
+  { mesh: makeNote3D(PAL.orange),  t0: T_G3,        tx: 3.05,  ty: 1.30, tz: 0.25, rx: -0.2, ry: -2.1 },
+  { mesh: makeBrick3D(PAL.lime),   t0: T_G3 + 0.03, tx: 3.55,  ty: 0.18, tz: 0.45, rx: 0.35, ry: 1.7 },
+  { mesh: new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.44), flatMat(PAL.pink)),
+                                   t0: T_G3 + 0.06, tx: 2.25,  ty: 1.92, tz: -0.25, rx: 0.6, ry: -2.4 },
+];
+for (const item of toys) {
+  item.mesh.visible = false;
+  scene.add(item.mesh);
+}
+
+// ---- Hero 3D Moy (springs out of cartridge on B3!) ----
+const heroMoy = buildMoy3D(0.125, 0.48, true);
+heroMoy.visible = false;
+scene.add(heroMoy);
+
+// ---- Easing helpers ----
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeInCubic = x => Math.pow(clamp(x), 3);
+const easeOutBack = x => {
+  const c1 = 1.70158, c3 = c1 + 1, t = clamp(x);
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+const easeInOutQuad = x => {
+  const t = clamp(x);
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+};
+
+// ---- Update scene deterministically for any time t in [0, DURATION] ----
+function renderAt(t) {
+  // Camera moves from 3/4 hero angle to clean front-center lockup
+  const camSettle = easeInOutQuad((t - 2.35) / 1.05);
+  camera.position.set(
+    THREE.MathUtils.lerp(2.5, 0.0, camSettle),
+    THREE.MathUtils.lerp(2.35, 0.55, camSettle),
+    THREE.MathUtils.lerp(10.6, 8.4, camSettle)
+  );
+  camera.lookAt(0, THREE.MathUtils.lerp(0.35, 0.40, camSettle), 0);
+
+  // 1. Dock entrance (0.00 -> 0.50) and final tuck away (2.75 -> 3.35)
+  const dockIn = easeOutCubic(t / 0.48);
+  const dockOut = easeInCubic((t - 2.75) / 0.55);
+  let dockY = THREE.MathUtils.lerp(-3.5, 0.0, dockIn) - dockOut * 5.2;
+
+  // Recoil bounce on "da" (0.75 s)
+  let recoil = 0;
+  if (t >= T_DA) {
+    const dt = t - T_DA;
+    recoil = -0.44 * Math.exp(-dt * 9.5) * Math.sin(dt * 26.0 + 0.35);
+    if (dt < 0.05) recoil = -0.34 * (dt / 0.05);
+  }
+  dockGroup.position.y = dockY + recoil;
+  dockGroup.visible = dockOut < 0.99;
+  floorPad.position.y = -1.66 + dockY * 0.45;
+  floorPad.visible = dockOut < 0.99;
+
+  // LED flips emerald on "da"
+  ledMat.color.setHex(t >= T_DA ? PAL.lime : 0x33385f);
+
+  // 2. Cartridge drop (0.00 -> T_DA), seated inside slot, then tucks away with dock
+  if (t < T_DA) {
+    const u = clamp(t / T_DA);
+    const drop = Math.pow(u, 1.85);
+    cartGroup.position.set(
+      THREE.MathUtils.lerp(0.95, 0.0, easeOutCubic(u)),
+      THREE.MathUtils.lerp(3.65, 0.25, drop),
+      0
+    );
+    cartGroup.rotation.set(
+      THREE.MathUtils.lerp(0.38, 0.0, easeOutCubic(u)),
+      THREE.MathUtils.lerp(-0.92, 0.0, easeOutCubic(u)),
+      THREE.MathUtils.lerp(-0.24, 0.0, easeOutCubic(u))
+    );
+    const shScale = THREE.MathUtils.lerp(0.32, 1.0, drop);
+    cartShadow.scale.set(shScale, 1, shScale);
+    cartShadow.visible = true;
+  } else {
+    cartGroup.position.set(0, 0.02 + dockY + recoil, 0);
+    cartGroup.rotation.set(0, 0, 0);
+    cartShadow.visible = false;
+  }
+  cartGroup.visible = dockOut < 0.99;
+
+  // 3. Hard-edged shock ring on "da" (0.75 -> 1.12 s, snaps out and disappears crisply)
+  if (t >= T_DA && t < T_DA + 0.34) {
+    const u = (t - T_DA) / 0.34;
+    const sc = 0.55 + easeOutCubic(u) * 1.45;
+    shockRing.visible = true;
+    shockRing.scale.set(sc, sc, 1);
+    shockRing.position.y = -1.56 + dockY * 0.45;
+  } else {
+    shockRing.visible = false;
+  }
+
+  // 4. Toy fountain eruption on E3 (1.11s) and G3 (1.24s)
+  const toysOut = easeInCubic((t - 2.65) / 0.50);
+  for (let i = 0; i < toys.length; i++) {
+    const item = toys[i];
+    if (t < item.t0 || toysOut >= 0.99) {
+      item.mesh.visible = false;
+      continue;
+    }
+    item.mesh.visible = true;
+    const dt = t - item.t0;
+    const pop = easeOutBack(dt / 0.34);
+    const arcY = Math.sin(clamp(dt / 0.34) * Math.PI) * 0.95;
+    const bob = Math.sin(dt * 4.5 + i * 1.3) * 0.10;
+    const shrink = 1 - toysOut;
+    item.mesh.position.set(
+      item.tx * pop * (1 - toysOut * 0.25),
+      THREE.MathUtils.lerp(0.6, item.ty, pop) + arcY + bob - toysOut * 1.8,
+      item.tz * pop
+    );
+    const s = clamp(pop, 0.01, 1.15) * shrink;
+    item.mesh.scale.setScalar(Math.max(0.01, s));
+    item.mesh.rotation.set(item.rx + dt * 0.9, item.ry * dt * 0.85, Math.sin(dt * 2 + i) * 0.15);
+  }
+
+  // 5. Hero 3D Moy springs out on B3 (1.37s), spins 360°, settles into canonical front pose
+  if (t >= T_B3) {
+    heroMoy.visible = true;
+    const dt = t - T_B3;
+    const pop = easeOutBack(dt / 0.42);
+    const settle = easeInOutQuad((t - 2.60) / 0.80);
+    const yStart = 0.85;
+    const yPeak = 2.48;
+    const yFinal = 0.90;
+    const yBase = dt < 0.42
+      ? THREE.MathUtils.lerp(yStart, yPeak, pop)
+      : THREE.MathUtils.lerp(yPeak + Math.sin((dt - 0.42) * 4.2) * 0.07, yFinal, settle);
+    heroMoy.position.set(0, yBase, 0.25 * (1 - settle));
+    const sc = THREE.MathUtils.lerp(0.25, 1.0, clamp(dt / 0.24)) * THREE.MathUtils.lerp(1.0, 1.18, settle);
+    heroMoy.scale.setScalar(sc);
+    const spin = easeOutCubic(dt / 0.58) * Math.PI * 2;
+    heroMoy.rotation.set(0, spin, 0);
+  } else {
+    heroMoy.visible = false;
+  }
+
+  // 6. Crisp wordmark flip-in right on B3 (1.37 s) — zero alpha, snappy vertical scale flip
+  if (t >= T_B3 + 0.05) {
+    const u = easeOutBack((t - (T_B3 + 0.05)) / 0.26);
+    wordmarkEl.style.display = 'block';
+    wordmarkEl.style.transform = `scaleY(${clamp(u, 0.05, 1.15).toFixed(3)})`;
+  } else {
+    wordmarkEl.style.display = 'none';
+  }
+
+  renderer.render(scene, camera);
+  statTris.textContent = `tris: ${renderer.info.render.triangles}`;
+  timeLabel.textContent = `${t.toFixed(2)} s / ${DURATION.toFixed(2)} s`;
+  scrub.value = t.toFixed(2);
+}
+
+// ---- Viewport switcher (1024x600 P4 vs 320x240 S3) ----
+function setMode(mode) {
+  const is320 = mode === '320';
+  viewport.classList.toggle('mode-320', is320);
+  const w = is320 ? 320 : 1024;
+  const h = is320 ? 240 : 600;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  document.getElementById('btn1024').classList.toggle('active', !is320);
+  document.getElementById('btn320').classList.toggle('active', is320);
+  renderAt(currentT);
+}
+
+// ---- WebAudio sync to chime_moy_chosen.wav ----
+let audioCtx = null;
+let chimeBuf = null;
+let activeSrc = null;
+let fallbackAudio = null;
+let fallbackTimer = null;
+
+async function ensureAudio() {
+  if (chimeBuf) return true;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const resp = await fetch('./chime_moy_chosen.wav');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const arr = await resp.arrayBuffer();
+    chimeBuf = await audioCtx.decodeAudioData(arr);
+    statAudio.textContent = 'audio: WebAudio synced';
+    return true;
+  } catch (err) {
+    // Fallback for file:// where fetch is CORS-blocked
+    fallbackAudio = new Audio('./chime_moy_chosen.wav');
+    statAudio.textContent = 'audio: file-sync';
+    return false;
+  }
+}
+
+function stopChime() {
+  if (activeSrc) { try { activeSrc.stop(); } catch {} activeSrc = null; }
+  if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+  if (fallbackAudio) { fallbackAudio.pause(); fallbackAudio.currentTime = 0; }
+}
+
+async function scheduleChime(delaySec) {
+  stopChime();
+  const ok = await ensureAudio();
+  if (ok && audioCtx && chimeBuf) {
+    if (audioCtx.state === 'suspended') {
+      try { await audioCtx.resume(); } catch {}
+    }
+    if (audioCtx.state === 'running') {
+      const src = audioCtx.createBufferSource();
+      src.buffer = chimeBuf;
+      src.connect(audioCtx.destination);
+      src.start(audioCtx.currentTime + Math.max(0, delaySec));
+      activeSrc = src;
+      statAudio.textContent = 'audio: playing';
+    } else {
+      statAudio.textContent = 'audio: click Replay';
+    }
+  } else if (fallbackAudio) {
+    fallbackTimer = setTimeout(() => {
+      fallbackAudio.currentTime = 0;
+      fallbackAudio.play().catch(() => { statAudio.textContent = 'audio: click Replay'; });
+    }, Math.max(0, delaySec * 1000));
+  }
+}
+
+// ---- Playback loop ----
+let currentT = 0;
+let playing = false;
+let startMs = 0;
+let rafId = 0;
+
+function tick(now) {
+  if (!playing) return;
+  currentT = Math.min(DURATION, (now - startMs) / 1000);
+  renderAt(currentT);
+  if (currentT < DURATION) {
+    rafId = requestAnimationFrame(tick);
+  } else {
+    playing = false;
+  }
+}
+
+function replay(withAudio = true) {
+  cancelAnimationFrame(rafId);
+  currentT = 0;
+  playing = true;
+  startMs = performance.now();
+  if (withAudio) scheduleChime(T_DA);
+  renderAt(0);
+  rafId = requestAnimationFrame(tick);
+}
+
+document.getElementById('btnReplay').addEventListener('click', () => replay(true));
+document.getElementById('btn1024').addEventListener('click', () => setMode('1024'));
+document.getElementById('btn320').addEventListener('click', () => setMode('320'));
+scrub.addEventListener('input', () => {
+  playing = false;
+  stopChime();
+  currentT = parseFloat(scrub.value);
+  renderAt(currentT);
+});
+
+setMode(INIT_MODE);
+if (FIXED_T !== null && !Number.isNaN(FIXED_T)) {
+  currentT = clamp(FIXED_T, 0, DURATION);
+  renderAt(currentT);
+} else {
+  replay(true);
+}
+</script>
+</body>
+</html>

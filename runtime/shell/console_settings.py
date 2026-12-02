@@ -1,6 +1,6 @@
 """The Workstation's SETTINGS verbs: the `SETTINGS_TOGGLES` setters
 (`set_diag_live`/`set_diag_sd`/`set_steady`/`set_crisp_pixels`/
-`set_show_fps`) over the one `_set_toggle` tail, the
+`set_show_fps`/`set_boot_anim`) over the one `_set_toggle` tail, the
 second-keyboard probe same-screen 2P rides on, the time zone and the OTA channel
 choice. The
 console's `ws.toggles`: each verb writes the flat mirror, marks the repaint and
@@ -12,6 +12,10 @@ try:                        # a VM: the kernel's frame loop (native/moy_kernel)
     import moy_loop as _loop
 except ImportError:         # host CPython: the host drives its own frames
     _loop = None
+try:                        # a board's kernel, with or without a boot animation
+    import moy_kernel as _kernel
+except ImportError:
+    _kernel = None
 
 import wallclock as _wc
 
@@ -46,6 +50,28 @@ class SettingsToggles:
         if _loop is not None:
             ws.perf_capture = bool(on)
             _loop.capture(bool(on))
+
+    def boot_anim_keep(self):
+        """Where the next start reads the Boot animation switch before any
+        VM, as a verb taking the switch: the kernel's NVS on a board whose
+        image plays one (moy_kernel.boot_anim, native/moy_kernel/moy_boot.h),
+        the page's own storage in a browser (`Workstation.page`'s
+        `boot_anim`); None on the host, which plays none and keeps the
+        switch in its settings alone, drawn as every console draws it."""
+        keep = getattr(_kernel, "boot_anim", None)
+        if keep is None:
+            keep = getattr(getattr(self.ws, "page", None), "boot_anim", None)
+        return keep
+
+    def set_boot_anim(self, on, persist=True):
+        """Settings -> Boot animation: whether the next start plays the boot
+        animation and its chime (off: the still logo), kept where that start
+        reads it (`boot_anim_keep`, written only when it changes)."""
+        on = bool(on)
+        self._set_toggle("boot_anim", on, persist)
+        keep = self.boot_anim_keep()
+        if keep is not None:
+            keep(on)
 
     def set_diag_sd(self, on, persist=True):
         """Flip the periodic diag->SD write gate (Settings -> DIAG SD LOG) and

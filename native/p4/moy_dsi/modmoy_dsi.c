@@ -20,7 +20,10 @@
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_cache.h"
 #include "esp_attr.h"
+#include "esp_rom_sys.h"
 #include "driver/gpio.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "moy_light_ledc.h"
 
 // ---------------------------------------------------------------------------
@@ -242,6 +245,75 @@ int moy_dsi_kpresent(void) {
     return e;
 }
 
+// ---- the boot animation's hold on the glass (native/moy_kernel/moy_boot.h) ----
+// lend() gives the scan-out to the calling task: another task's show(n) then
+// switches nothing and keeps n as the frame owed to the glass; back() hands
+// the owed buffer back once (NULL: none owed, and the lend ends, in the same
+// critical section a show records in). The animation draws into buffers 1
+// and 2 and ends in 0, which the console's compositor shows first.
+static TaskHandle_t volatile s_lend_to;
+static int s_owed = -1;
+static portMUX_TYPE s_lend_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static bool moy_dsi_lend_keep(int n) {
+    if (s_lend_to == NULL) {
+        return false;
+    }
+    bool kept = false;
+    portENTER_CRITICAL(&s_lend_mux);
+    if (s_lend_to != NULL && s_lend_to != xTaskGetCurrentTaskHandle()) {
+        s_owed = n;
+        kept = true;
+    }
+    portEXIT_CRITICAL(&s_lend_mux);
+    return kept;
+}
+
+void moy_dsi_klend(void) {
+    portENTER_CRITICAL(&s_lend_mux);
+    s_owed = -1;
+    s_lend_to = xTaskGetCurrentTaskHandle();
+    portEXIT_CRITICAL(&s_lend_mux);
+}
+
+const uint16_t *moy_dsi_kback(void) {
+    portENTER_CRITICAL(&s_lend_mux);
+    int n = s_owed;
+    s_owed = -1;
+    if (n < 0) {
+        s_lend_to = NULL;
+    }
+    portEXIT_CRITICAL(&s_lend_mux);
+    return n >= 0 && n < s_nfbs ? (const uint16_t *)s_fbs[n] : NULL;
+}
+
+uint16_t *moy_dsi_kfbn(int n) {
+    return n >= 0 && n < s_nfbs ? (uint16_t *)s_fbs[n] : NULL;
+}
+
+// `src`, one of the panel's buffers, scanned from the next refresh: its
+// writes pushed out, the zero-copy switch, and when `wait` the refresh that
+// takes it waited out (bounded), after which the buffer it left is off glass.
+// The count is read once the switch is made, as the compositors read it
+// (moy_present_dsi.c's show_fb): a refresh during draw_bitmap restarted the
+// scan on the buffer being left, and taken as the switch it let the next
+// frame be drawn into the buffer still on glass -- a torn band for a frame.
+int moy_dsi_kblit(const uint16_t *src, bool wait) {
+    if (s_panel == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t e = esp_cache_msync((void *)src, MOY_DSI_FB_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    if (e == ESP_OK) {
+        e = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, MOY_DSI_H_RES, MOY_DSI_V_RES, src);
+    }
+    uint32_t r0 = s_refreshes;
+    // Polled: the refresh is under 17 ms away and the tick is 10 ms.
+    for (int i = 0; wait && e == ESP_OK && s_refreshes == r0 && i < 250; i++) {
+        esp_rom_delay_us(200);
+    }
+    return e;
+}
+
 // The backlight is the BOARD's (MOY_DSI_BL_GPIO and its polarity, beside the
 // panel define in mpconfigboard.cmake), an LEDC PWM channel at the kernel's
 // level (moy_light.h: 0 off, 255 full).
@@ -326,6 +398,9 @@ static mp_obj_t moy_dsi_show(mp_obj_t n_in) {
     mp_int_t n = mp_obj_get_int(n_in);
     if (n < 0 || n >= s_nfbs) {
         mp_raise_ValueError(MP_ERROR_TEXT("fb index"));
+    }
+    if (moy_dsi_lend_keep((int)n)) {
+        return mp_const_none;       // the boot animation holds the glass
     }
     moy_dsi_check(esp_cache_msync(s_fbs[n], MOY_DSI_FB_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M), "msync");
     moy_dsi_check(esp_lcd_panel_draw_bitmap(s_panel, 0, 0, MOY_DSI_H_RES, MOY_DSI_V_RES, s_fbs[n]),

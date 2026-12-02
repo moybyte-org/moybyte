@@ -2,6 +2,8 @@
 
 #include "moy_scr.h"
 
+#include <string.h>
+
 #include "moy_path.h"
 #include "moy_gfx_base.h"
 
@@ -20,8 +22,16 @@ uint16_t moy_scr_mix(uint16_t a, uint16_t b, int k) {
 
 // ---- the passes -----------------------------------------------------------------
 
-// The band's rows, turned into the framebuffer.
+// The band's rows, turned into the framebuffer (copied, unturned).
 static void turn(const moy_scr_t *s) {
+    if (s->rot == 0) {
+        for (int j = s->y0; j < s->y1; j++) {
+            memcpy(s->fb + (size_t)j * (size_t)s->fb_w,
+                   s->px + (size_t)(j - s->y0) * (size_t)s->stride,
+                   (size_t)s->w * sizeof(uint16_t));
+        }
+        return;
+    }
     for (int j = s->y0; j < s->y1; j++) {
         const uint16_t *row = s->px + (size_t)(j - s->y0) * (size_t)s->stride;
         for (int i = 0; i < s->w; i++) {
@@ -56,7 +66,11 @@ int moy_scr_draw(moy_scr_t *s, moy_scr_paint_t paint, const void *ctx) {
             s->y0 = y;
             s->y1 = y + s->band_rows < s->h ? y + s->band_rows : s->h;
             paint(s, ctx);
-            turn(s);
+            if (s->out != NULL) {
+                s->out(s, s->out_ctx);
+            } else {
+                turn(s);
+            }
         }
     } else {
         s->fails++;

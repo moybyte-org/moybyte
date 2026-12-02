@@ -147,9 +147,20 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_active_obj, 0, 1, mod_active);
 
 // -- the console's -------------------------------------------------------------------
 
+// The kernel's copy of the level, which the next boot's chime plays at
+// (native/moy_kernel/moy_boot.h): a board's, weak for one without the kernel.
+#if MOY_ON_BOARD
+bool moy_kernel_volume_keep(int level);
+#pragma weak moy_kernel_volume_keep
+#define KEEP_VOLUME(level) (moy_kernel_volume_keep != NULL ? (void)moy_kernel_volume_keep(level) : (void)0)
+#else
+#define KEEP_VOLUME(level) ((void)(level))
+#endif
+
 static mp_obj_t mod_volume(size_t n_args, const mp_obj_t *a) {
     if (n_args > 0) {
         moy_aud_volume((int)mp_obj_get_int(a[0]));
+        KEEP_VOLUME(moy_aud_console_level());
     }
     return MP_OBJ_NEW_SMALL_INT(moy_aud_console_level());
 }

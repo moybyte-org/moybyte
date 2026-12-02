@@ -716,6 +716,14 @@ void moy_aud_bg(moy_aud_bg_fn fn) {
     moy_aud_unlock();
 }
 
+void moy_aud_bg_end(moy_aud_bg_fn fn) {
+    moy_aud_lock();
+    if (A.bg == fn) {
+        A.bg = NULL;
+    }
+    moy_aud_unlock();
+}
+
 // The lock for a render, the longest wait for it counted.
 static void render_lock(void) {
     if (!moy_aud_trylock()) {           // held: time how long for
@@ -913,6 +921,10 @@ int moy_aud_dump(uint32_t s, int16_t *out, int n) {
     moy_audio_render(r->a, out, n);
     moy_aud_unlock();
     return MOY_AUD_OK;
+}
+
+uint32_t moy_aud_rendered(void) {
+    return A.st.rendered;
 }
 
 void moy_aud_count_out(uint32_t written, uint32_t underruns) {

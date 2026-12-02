@@ -133,6 +133,11 @@ static TaskHandle_t s_task;
 static SemaphoreHandle_t s_mutex;
 static volatile int s_running;
 static volatile uint32_t s_ovf;         // the ring ran a whole ring behind (ISR)
+// THE SPEAKER'S CLOCK (moy_aud.h), as of the feeder's last write.
+static portMUX_TYPE s_clk_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t s_clk_frame;
+static int64_t s_clk_us;
+static bool s_clk_set;
 static volatile int s_shallow_want;
 static int s_shallow;
 static int s_state = MOY_AUD_OUT_NONE;
@@ -426,6 +431,17 @@ static void feeder(void *arg) {
         uint32_t ovf = s_ovf;
         moy_aud_count_out((uint32_t)(done / (OUT_CH * sizeof(int16_t))), ovf - ovf_seen);
         ovf_seen = ovf;
+        uint32_t ring = (uint32_t)(s_shallow ? STREAM_DESC * STREAM_BLOCK * OUT_UP : DMA_DESC * DMA_FRAMES);
+        // In 32 bits (tools/hot64.py keeps 64-bit divides off the feeder): a
+        // ring is a few thousand frames, and every rate is whole hundreds but
+        // 22050, which this puts 0.2% long.
+        uint32_t ring_us = ring * 10000u / ((uint32_t)s_rate / 100u);
+        int64_t heard = moy_now_us() + (int64_t)ring_us;
+        portENTER_CRITICAL(&s_clk_mux);
+        s_clk_frame = moy_aud_rendered();
+        s_clk_us = heard;
+        s_clk_set = true;
+        portEXIT_CRITICAL(&s_clk_mux);
     }
     if (s_tx != NULL) {
         i2s_channel_disable(s_tx);
@@ -516,6 +532,20 @@ int moy_aud_out_state(const char **why) {
     return s_state;
 }
 
+int moy_aud_out_lead_ms(void) {
+    return (int)(((uint32_t)DMA_DESC * DMA_FRAMES + (uint32_t)BLOCK_FRAMES * OUT_UP) * 1000u
+                 / (uint32_t)MOY_AUDIO_RATE);
+}
+
+bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us) {
+    portENTER_CRITICAL(&s_clk_mux);
+    bool set = s_clk_set && s_running;
+    *frame = s_clk_frame;
+    *heard_us = s_clk_us;
+    portEXIT_CRITICAL(&s_clk_mux);
+    return set;
+}
+
 #else   // no output in this build: the host, the browser, a board with no pins
 
 static int s_state = MOY_AUD_OUT_ABSENT;
@@ -589,6 +619,16 @@ int moy_aud_out_state(const char **why) {
         *why = "this build has no speaker";
     }
     return s_state;
+}
+
+int moy_aud_out_lead_ms(void) {
+    return 0;
+}
+
+bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us) {
+    *frame = 0;
+    *heard_us = 0;
+    return false;
 }
 
 #endif

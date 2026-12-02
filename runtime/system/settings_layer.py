@@ -156,6 +156,11 @@ SETTINGS_TOGGLES = (
     # play-then-read-diag.log workflow. Crash/cart-exit flushes stay
     # unconditional either way (the safety net).
     ("diag_sd", "DIAG SD LOG", False, "set_diag_sd", None, None),
+    # BOOT ANIMATION: the start's animation and its chime (native/moy_kernel/
+    # moy_boot.h's THE BOOT ANIMATION; the browser page's too). Default ON;
+    # OFF, first light draws the still logo. A row of General's, after its
+    # others.
+    ("boot_anim", "BOOT ANIMATION", True, "set_boot_anim", None, None),
 )
 
 

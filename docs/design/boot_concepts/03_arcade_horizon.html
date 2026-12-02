@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Moybyte Boot Concept 3 — Arcade Horizon (Demoscene Warp)</title>
+<style>
+  :root {
+    --bg: #0b0d1e;
+    --panel: #181b38;
+    --border: #2b2f57;
+    --ink: #eef0fb;
+    --ink-dim: #a1a6cc;
+    --accent: #29adff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  body.clean {
+    background: #0f1127;
+    overflow: hidden;
+  }
+  body.clean .chrome, body.clean .meta { display: none !important; }
+  body.clean .stage-wrap {
+    border: none;
+    border-radius: 0;
+    background: #0f1127;
+  }
+
+  .chrome {
+    width: 1024px;
+    max-width: 96vw;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--accent);
+    border-radius: 8px;
+  }
+  .title-block { display: flex; flex-direction: column; gap: 2px; }
+  .title-block strong { font-size: 15px; letter-spacing: -0.01em; }
+  .title-block span { font-size: 12px; color: var(--ink-dim); }
+  .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button {
+    appearance: none;
+    background: #23274b;
+    color: var(--ink);
+    border: 1px solid #33385f;
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary {
+    background: #4c3fd6;
+    border-color: #b6a8f7;
+    color: #ffffff;
+  }
+  button.active {
+    background: var(--accent);
+    color: #0b0d1e;
+    border-color: var(--accent);
+  }
+  .pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 5px 8px;
+    background: #0f1127;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--ink-dim);
+  }
+
+  .stage-wrap {
+    position: relative;
+    background: #0f1127;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .viewport {
+    position: relative;
+    width: 1024px;
+    height: 600px;
+    overflow: hidden;
+    background: #0f1127;
+  }
+  .viewport.mode-320 {
+    width: 320px;
+    height: 240px;
+  }
+  canvas#gl {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+  #wordmark {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 52px;
+    text-align: center;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    font-weight: 800;
+    font-size: 48px;
+    letter-spacing: -0.02em;
+    color: #fff1e8;
+    pointer-events: none;
+    user-select: none;
+    transform-origin: center bottom;
+    display: none;
+  }
+  .viewport.mode-320 #wordmark {
+    bottom: 16px;
+    font-size: 20px;
+  }
+  #wordmark .bars {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  #wordmark .bars i {
+    display: block;
+    width: 24px;
+    height: 4px;
+  }
+  .viewport.mode-320 #wordmark .bars {
+    gap: 2px;
+    margin-top: 3px;
+  }
+  .viewport.mode-320 #wordmark .bars i {
+    width: 10px;
+    height: 2px;
+  }
+
+  .meta {
+    width: 1024px;
+    max-width: 96vw;
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--ink-dim);
+  }
+  .scrubber { flex: 1; display: flex; align-items: center; gap: 8px; }
+  input[type="range"] { flex: 1; accent-color: #29adff; }
+#moy-back{display:inline-block;margin:0 0 10px;background:#4b3fd6;color:#fff;font:600 15px system-ui,sans-serif;padding:8px 14px;border-radius:8px;text-decoration:none;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+</style>
+</head>
+<body>
+<a id="moy-back" href="./" onclick="if(history.length>1){history.back();return false}">&larr; All concepts</a>
+  <div class="chrome">
+    <div class="title-block">
+      <strong>Concept 3 · Arcade Horizon (Demoscene Warp)</strong>
+      <span>First-person perspective fly-in · scanline plain + low-poly hills + 3D chevron crest, zero blur/alpha/bloom</span>
+    </div>
+    <div class="controls">
+      <button id="btnReplay" class="primary">▶ Replay + Chime</button>
+      <button id="btn1024" class="active">1024×600 (P4)</button>
+      <button id="btn320">320×240 (S3)</button>
+      <span id="statAudio" class="pill">audio: ready</span>
+      <span id="statTris" class="pill">tris: --</span>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div id="viewport" class="viewport">
+      <canvas id="gl" width="1024" height="600"></canvas>
+      <div id="wordmark">
+        moybyte
+        <span class="bars">
+          <i style="background:#ff004d"></i>
+          <i style="background:#ffa300"></i>
+          <i style="background:#ffec27"></i>
+          <i style="background:#00e436"></i>
+          <i style="background:#29adff"></i>
+          <i style="background:#4c3fd6"></i>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <div class="scrubber">
+      <span id="timeLabel" class="pill">0.00 s / 3.85 s</span>
+      <input id="scrub" type="range" min="0" max="3.85" step="0.01" value="0" />
+    </div>
+    <span class="pill">da 0.85s · E3 1.21s · G3 1.34s · B3 1.47s</span>
+  </div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+const params = new URLSearchParams(location.search);
+const FIXED_T = params.has('t') ? parseFloat(params.get('t')) : null;
+const INIT_MODE = params.get('mode') === '320' ? '320' : '1024';
+if (params.get('clean') === '1') document.body.classList.add('clean');
+
+// ---- Timeline synced to chime_moy_chosen.wav (3.00 s) ----
+const DURATION = 3.85;
+const T_DA = 0.85;        // C3 "da" — 7 MOY64 beams slam into the 3D faceted crest
+const T_E3 = T_DA + 0.36; // 1.21 s — Inner chevron wings (sky + indigo) burst out
+const T_G3 = T_DA + 0.49; // 1.34 s — Mid chevron wings (lime + yellow) fan out
+const T_B3 = T_DA + 0.62; // 1.47 s — Outer sunburst wings (red + orange + pink) + face + moybyte
+
+// ---- MOY64 + Moy Night exact palette ----
+const PAL = {
+  skyTop:   0x0f1127,
+  skyMid:   0x181b38,
+  skyLow:   0x1d2b53,
+  horizon:  0x7e2553,
+  floorA:   0x141733,
+  floorB:   0x20244a,
+  hillA:    0x23274b,
+  hillB:    0x2b2f57,
+  ink:      0x0b0d1e,
+  black:    0x000000,
+  indigo:   0x4c3fd6,
+  lavender: 0xb6a8f7,
+  grape:    0x83769c,
+  plum:     0x7e2553,
+  cream:    0xfff1e8,
+  silver:   0xc2c3c7,
+  red:      0xff004d,
+  orange:   0xffa300,
+  yellow:   0xffec27,
+  lime:     0x00e436,
+  sky:      0x29adff,
+  pink:     0xff77a8,
+};
+
+function flatMat(hex) {
+  return new THREE.MeshLambertMaterial({ color: hex, flatShading: true });
+}
+function unlitMat(hex) {
+  return new THREE.MeshBasicMaterial({ color: hex });
+}
+
+const viewport = document.getElementById('viewport');
+const canvas = document.getElementById('gl');
+const wordmarkEl = document.getElementById('wordmark');
+const statTris = document.getElementById('statTris');
+const statAudio = document.getElementById('statAudio');
+const timeLabel = document.getElementById('timeLabel');
+const scrub = document.getElementById('scrub');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setClearColor(PAL.skyTop, 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(PAL.skyTop);
+
+const camera = new THREE.PerspectiveCamera(48, 1024 / 600, 0.1, 140);
+
+// 2-light board shading (single directional key + flat ambient)
+scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.90);
+keyLight.position.set(4, 10, 8);
+scene.add(keyLight);
+
+// ---- Banded opaque sky backdrop (PPA horizontal strip fills on P4!) ----
+const skyGroup = new THREE.Group();
+const addSkyBand = (y, h, hex, z = -62) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(160, h), unlitMat(hex));
+  m.position.set(0, y, z);
+  skyGroup.add(m);
+};
+addSkyBand(18.0, 20.0, PAL.skyTop);
+addSkyBand(7.0,  7.5,  PAL.skyMid);
+addSkyBand(2.2,  3.2,  PAL.skyLow);
+addSkyBand(0.35, 0.9,  PAL.horizon);
+
+// Crisp geometric stepped octagonal arcade sun (100% opaque flat polygons, ZERO bloom!)
+const sunGroup = new THREE.Group();
+const sunOuter = new THREE.Mesh(new THREE.CircleGeometry(6.8, 8), unlitMat(PAL.red));
+sunOuter.position.set(0, 4.2, -59);
+sunOuter.rotation.z = Math.PI / 8;
+const sunMid = new THREE.Mesh(new THREE.CircleGeometry(5.1, 8), unlitMat(PAL.orange));
+sunMid.position.set(0, 4.2, -58.5);
+sunMid.rotation.z = Math.PI / 8;
+const sunCore = new THREE.Mesh(new THREE.CircleGeometry(3.4, 8), unlitMat(PAL.yellow));
+sunCore.position.set(0, 4.2, -58.0);
+sunCore.rotation.z = Math.PI / 8;
+// Horizontal scanline cutouts across bottom of sun (pure opaque sky-color strips!)
+for (let i = 0; i < 4; i++) {
+  const cut = new THREE.Mesh(new THREE.PlaneGeometry(15, 0.34 + i * 0.12), unlitMat(i < 2 ? PAL.skyLow : PAL.horizon));
+  cut.position.set(0, 1.0 + i * 0.95, -57.5);
+  sunGroup.add(cut);
+}
+sunGroup.add(sunOuter, sunMid, sunCore);
+skyGroup.add(sunGroup);
+scene.add(skyGroup);
+
+// ---- Perspective Scrolling Floor (simulated Mode-7 / OutRun scanline plain) ----
+// On P4/S3 this costs 0 triangles (1 integer scale per scanline); here built with crisp unlit tiles.
+const floorGroup = new THREE.Group();
+scene.add(floorGroup);
+
+const ROWS = 22;
+const TILE_D = 2.6;
+const floorStrips = [];
+for (let r = 0; r < ROWS; r++) {
+  const rowGrp = new THREE.Group();
+  // Alternating dark indigo ground strip
+  const stripMat = unlitMat(r % 2 === 0 ? PAL.floorA : PAL.floorB);
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(66, TILE_D), stripMat);
+  base.rotation.x = -Math.PI / 2;
+  rowGrp.add(base);
+
+  // Crisp perspective center racing blocks (alternating indigo / sky accents)
+  const laneTile = new THREE.Mesh(new THREE.PlaneGeometry(4.8, TILE_D * 0.96), unlitMat(r % 2 === 0 ? 0x1b1f44 : 0x262b5c));
+  laneTile.rotation.x = -Math.PI / 2;
+  laneTile.position.y = 0.01;
+  rowGrp.add(laneTile);
+
+  // Side curb markers
+  for (const sx of [-2.55, 2.55]) {
+    const curb = new THREE.Mesh(new THREE.PlaneGeometry(0.28, TILE_D * 0.8), unlitMat(r % 2 === 0 ? PAL.indigo : PAL.sky));
+    curb.rotation.x = -Math.PI / 2;
+    curb.position.set(sx, 0.02, 0);
+    rowGrp.add(curb);
+  }
+  floorGroup.add(rowGrp);
+  floorStrips.push(rowGrp);
+}
+
+// Crisp flat impact scan-bar that zips down the grid on "da"
+const shockBar = new THREE.Mesh(new THREE.PlaneGeometry(66, 0.85), unlitMat(PAL.sky));
+shockBar.rotation.x = -Math.PI / 2;
+shockBar.position.set(0, 0.04, 0);
+shockBar.visible = false;
+scene.add(shockBar);
+
+// ---- Low-Poly Crystalline Hills flanking the arcade highway ----
+const hillsGroup = new THREE.Group();
+scene.add(hillsGroup);
+
+function makeHill(x, z, radius, height, hex) {
+  const geo = new THREE.ConeGeometry(radius, height, 4);
+  const mesh = new THREE.Mesh(geo, flatMat(hex));
+  mesh.position.set(x, height * 0.45, z);
+  mesh.rotation.y = Math.PI / 4 + (x > 0 ? 0.25 : -0.25);
+  return mesh;
+}
+const hillSpecs = [
+  [-9.5, -10, 4.6, 3.6, PAL.hillA],
+  [ 9.5, -12, 5.2, 4.2, PAL.hillB],
+  [-13.0, -22, 6.2, 5.4, PAL.hillB],
+  [ 12.5, -24, 5.8, 5.0, PAL.hillA],
+  [-10.5, -36, 6.8, 6.4, PAL.plum],
+  [ 11.2, -38, 7.2, 6.8, PAL.plum],
+  [-18.0, -44, 8.5, 7.5, PAL.hillA],
+  [ 18.5, -45, 8.8, 7.2, PAL.hillB],
+];
+for (const [x, z, r, h, c] of hillSpecs) {
+  hillsGroup.add(makeHill(x, z, r, h, c));
+}
+
+// ---- 7 Racing MOY64 Beams (streak forward & slam into the crest on "da"!) ----
+const beamColors = [PAL.red, PAL.orange, PAL.yellow, PAL.lime, PAL.sky, PAL.indigo, PAL.pink];
+const beams = [];
+for (let i = 0; i < 7; i++) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.40, 7.2), flatMat(beamColors[i]));
+  scene.add(m);
+  beams.push({ mesh: m, lane: i - 3 });
+}
+
+// ---- Hero 3D Faceted Moy Crest (locks in on "da", wakes up + winks on B3!) ----
+const crestGroup = new THREE.Group();
+crestGroup.visible = false;
+scene.add(crestGroup);
+
+// Chunky beveled architectural Moy-notched shield
+const crestLower = new THREE.Mesh(new THREE.BoxGeometry(2.10, 1.24, 0.62), flatMat(PAL.grape));
+crestLower.position.set(0, -0.18, 0);
+const crestUpper = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.68, 0.62), flatMat(PAL.grape));
+crestUpper.position.set(-0.34, 0.78, 0);
+const crestTrim = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.26, 0.66), flatMat(PAL.plum));
+crestTrim.position.set(0, -0.88, 0);
+const crestFootL = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.26, 0.56), flatMat(PAL.plum));
+crestFootL.position.set(-0.48, -1.10, 0);
+const crestFootR = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.26, 0.56), flatMat(PAL.plum));
+crestFootR.position.set(0.48, -1.10, 0);
+// Crisp faceted indigo backing bevel
+const crestBackL = new THREE.Mesh(new THREE.BoxGeometry(2.30, 1.44, 0.28), flatMat(PAL.indigo));
+crestBackL.position.set(0, -0.20, -0.22);
+const crestBackU = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.86, 0.28), flatMat(PAL.indigo));
+crestBackU.position.set(-0.34, 0.78, -0.22);
+// Sheen bar
+const crestSheen = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.14, 0.06), unlitMat(PAL.silver));
+crestSheen.position.set(-0.62, 0.86, 0.33);
+crestGroup.add(crestLower, crestUpper, crestTrim, crestFootL, crestFootR, crestBackL, crestBackU, crestSheen);
+
+// Crest face (eyes + cheeky wink + smile, pops open on B3!)
+const crestFace = new THREE.Group();
+const cEyeL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.06), unlitMat(PAL.cream));
+cEyeL.position.set(-0.44, 0.16, 0.33);
+const cPupL = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.17, 0.08), unlitMat(PAL.black));
+cPupL.position.set(-0.37, 0.10, 0.34);
+
+const cEyeRGroup = new THREE.Group();
+cEyeRGroup.position.set(0.04, 0.16, 0.33);
+const cEyeR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.06), unlitMat(PAL.cream));
+const cPupR = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.17, 0.08), unlitMat(PAL.black));
+cPupR.position.set(0.07, -0.06, 0.01);
+cEyeRGroup.add(cEyeR, cPupR);
+
+const cSmL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.06), unlitMat(PAL.black));
+cSmL.position.set(-0.50, -0.24, 0.33);
+const cSmR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.06), unlitMat(PAL.black));
+cSmR.position.set(0.12, -0.24, 0.33);
+const cSmB = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.06), unlitMat(PAL.black));
+cSmB.position.set(-0.19, -0.37, 0.33);
+crestFace.add(cEyeL, cPupL, cEyeRGroup, cSmL, cSmR, cSmB);
+crestFace.visible = false;
+crestGroup.add(crestFace);
+
+// ---- 3 Waves of Swept 3D Arcade Chevron Wings (E3, G3, B3!) ----
+function makeChevronWing(side, length, height, hex) {
+  const shape = new THREE.Shape();
+  const s = side; // -1 left, +1 right
+  shape.moveTo(0, -height * 0.5);
+  shape.lineTo(s * length, -height * 0.15);
+  shape.lineTo(s * (length + 0.55), height * 0.45);
+  shape.lineTo(s * 0.25, height * 0.5);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
+  geo.translate(0, 0, -0.11);
+  return new THREE.Mesh(geo, flatMat(hex));
+}
+
+const wings = [
+  // E3 wave 1 (inner cyan & indigo)
+  { mesh: makeChevronWing(-1, 2.3, 0.55, PAL.sky),    side: -1, y:  0.15, z: -0.65, t0: T_E3,        xTarget: -1.15 },
+  { mesh: makeChevronWing( 1, 2.3, 0.55, PAL.indigo), side:  1, y:  0.15, z: -0.65, t0: T_E3,        xTarget:  1.15 },
+  // G3 wave 2 (mid lime & yellow)
+  { mesh: makeChevronWing(-1, 2.9, 0.50, PAL.lime),   side: -1, y:  0.78, z: -0.95, t0: T_G3,        xTarget: -1.10 },
+  { mesh: makeChevronWing( 1, 2.9, 0.50, PAL.yellow), side:  1, y:  0.78, z: -0.95, t0: T_G3,        xTarget:  1.10 },
+  // B3 wave 3 (outer red, orange & pink)
+  { mesh: makeChevronWing(-1, 3.4, 0.48, PAL.red),    side: -1, y: -0.45, z: -1.20, t0: T_B3,        xTarget: -1.10 },
+  { mesh: makeChevronWing( 1, 3.4, 0.48, PAL.orange), side:  1, y: -0.45, z: -1.20, t0: T_B3,        xTarget:  1.10 },
+  { mesh: makeChevronWing(-1, 2.0, 0.40, PAL.pink),   side: -1, y:  1.32, z: -1.25, t0: T_B3 + 0.03, xTarget: -0.85 },
+  { mesh: makeChevronWing( 1, 2.0, 0.40, PAL.pink),   side:  1, y:  1.32, z: -1.25, t0: T_B3 + 0.03, xTarget:  0.85 },
+];
+const wingsRoot = new THREE.Group();
+scene.add(wingsRoot);
+for (const w of wings) {
+  w.mesh.visible = false;
+  wingsRoot.add(w.mesh);
+}
+
+// ---- Easing helpers ----
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeInCubic = x => Math.pow(clamp(x), 3);
+const easeOutBack = x => {
+  const c1 = 1.70158, c3 = c1 + 1, t = clamp(x);
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+const easeInOutQuad = x => {
+  const t = clamp(x);
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+};
+
+// ---- Render deterministic frame at time t ----
+function renderAt(t) {
+  // Floor scrolling distance: rockets fast until T_DA, then smoothly coasts to rest!
+  const warpSpeed = 34.0;
+  let scrollDist;
+  if (t < T_DA) {
+    scrollDist = t * warpSpeed;
+  } else {
+    const dt = t - T_DA;
+    // Exponential deceleration after braking on "da"
+    scrollDist = T_DA * warpSpeed + (warpSpeed / 2.2) * (1 - Math.exp(-dt * 2.2));
+  }
+  const modZ = scrollDist % (TILE_D * 2);
+  for (let r = 0; r < ROWS; r++) {
+    floorStrips[r].position.z = -r * TILE_D + modZ + 6.0;
+  }
+
+  // Camera: low dynamic fly-in -> crisp braking tilt -> settled hero lock!
+  const brakeU = easeOutCubic((t - T_DA) / 0.55);
+  const settleU = easeInOutQuad((t - 2.65) / 0.95);
+  const camY = t < T_DA
+    ? 2.1 + Math.sin(t * 9.0) * 0.12
+    : THREE.MathUtils.lerp(2.1, 2.55, brakeU);
+  const camZ = t < T_DA
+    ? THREE.MathUtils.lerp(11.5, 9.4, t / T_DA)
+    : THREE.MathUtils.lerp(9.4, 8.9, brakeU);
+  camera.position.set(0, camY, camZ);
+  camera.lookAt(0, THREE.MathUtils.lerp(1.5, 2.45, brakeU), -10);
+
+  // Hills glide cleanly down below horizon during final settle
+  const hillSink = easeInCubic((t - 2.60) / 0.95);
+  hillsGroup.position.y = -hillSink * 7.5;
+  sunGroup.position.y = -hillSink * 1.6;
+
+  // 1. 7 MOY64 beams streak from deep z and converge to (0, 2.75, 0) at T_DA!
+  if (t < T_DA) {
+    const u = clamp(t / T_DA);
+    const conv = Math.pow(u, 1.75);
+    for (let i = 0; i < beams.length; i++) {
+      const b = beams[i];
+      b.mesh.visible = true;
+      b.mesh.position.set(
+        b.lane * 1.95 * (1 - conv),
+        THREE.MathUtils.lerp(0.85 + Math.abs(b.lane) * 0.35, 2.75, conv),
+        THREE.MathUtils.lerp(-24 + Math.abs(b.lane) * 1.8, 0.4, conv)
+      );
+      b.mesh.scale.set(1, 1, THREE.MathUtils.lerp(1.4, 0.25, conv));
+    }
+  } else {
+    for (const b of beams) b.mesh.visible = false;
+  }
+
+  // 2. Horizon shock-bar races back along floor on "da" (0.85 -> 1.22 s)
+  if (t >= T_DA && t < T_DA + 0.38) {
+    const u = (t - T_DA) / 0.38;
+    shockBar.visible = true;
+    shockBar.position.z = THREE.MathUtils.lerp(3.5, -38.0, easeOutCubic(u));
+    shockBar.scale.set(1, 1.4, 1);
+  } else {
+    shockBar.visible = false;
+  }
+
+  // 3. Hero 3D Faceted Crest slams in at T_DA (0.85 s), banks cleanly, then faces front!
+  if (t >= T_DA) {
+    crestGroup.visible = true;
+    const dt = t - T_DA;
+    const impact = easeOutBack(clamp(dt / 0.28));
+    const scale = THREE.MathUtils.lerp(0.25, 1.0, clamp(impact, 0.25, 1.18));
+    crestGroup.scale.setScalar(scale);
+    crestGroup.position.set(
+      0,
+      2.85 + Math.sin(dt * 3.8) * 0.08 * (1 - settleU),
+      0
+    );
+    // Bold 3/4 arcade spin-in & banking during breath + chord, flattening dead-front on settle
+    const spinIn = (1 - easeOutCubic(dt / 0.42)) * -0.82;
+    const bank = spinIn + Math.sin(dt * 4.8) * 0.26 * Math.exp(-dt * 0.95) * (1 - settleU);
+    crestGroup.rotation.set(0.10 * (1 - settleU), bank, 0);
+
+    // Face pops open on B3 (1.47 s), cheeky wink at t = 2.02..2.22 s!
+    crestFace.visible = t >= T_B3;
+    const wink = (t >= 2.02 && t <= 2.22);
+    cEyeRGroup.scale.y = wink ? 0.16 : 1.0;
+  } else {
+    crestGroup.visible = false;
+  }
+
+  // 4. Swept 3D Chevron Wings erupt on E3, G3, B3 and fold neatly behind crest on handover
+  wingsRoot.position.set(0, 2.85, 0);
+  const wingRetract = easeInOutQuad((t - 2.85) / 0.70);
+  for (let i = 0; i < wings.length; i++) {
+    const w = wings[i];
+    if (t < w.t0 || wingRetract >= 0.98) {
+      w.mesh.visible = false;
+      continue;
+    }
+    w.mesh.visible = true;
+    const dt = t - w.t0;
+    const pop = easeOutBack(clamp(dt / 0.26));
+    const k = 1 - wingRetract;
+    w.mesh.position.set(
+      THREE.MathUtils.lerp(0, w.xTarget, pop) * k,
+      w.y * k,
+      w.z
+    );
+    w.mesh.scale.set(
+      Math.max(0.01, pop * k),
+      Math.max(0.01, clamp(dt / 0.16) * k),
+      1
+    );
+    w.mesh.rotation.y = w.side * THREE.MathUtils.lerp(0.45, 0.14, easeOutCubic(dt / 0.35)) * k;
+  }
+
+  // Floor drops cleanly out on handover so Moy Night lockup is crisp
+  floorGroup.position.y = -easeInCubic((t - 2.95) / 0.65) * 4.5;
+
+  // 5. Crisp wordmark snaps in on B3 (1.47 s)
+  if (t >= T_B3 + 0.04) {
+    const u = easeOutBack((t - (T_B3 + 0.04)) / 0.24);
+    wordmarkEl.style.display = 'block';
+    wordmarkEl.style.transform = `scaleY(${clamp(u, 0.05, 1.15).toFixed(3)})`;
+  } else {
+    wordmarkEl.style.display = 'none';
+  }
+
+  renderer.render(scene, camera);
+  statTris.textContent = `tris: ${renderer.info.render.triangles}`;
+  timeLabel.textContent = `${t.toFixed(2)} s / ${DURATION.toFixed(2)} s`;
+  scrub.value = t.toFixed(2);
+}
+
+// ---- Viewport toggle (1024x600 P4 vs 320x240 S3) ----
+function setMode(mode) {
+  const is320 = mode === '320';
+  viewport.classList.toggle('mode-320', is320);
+  const w = is320 ? 320 : 1024;
+  const h = is320 ? 240 : 600;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  document.getElementById('btn1024').classList.toggle('active', !is320);
+  document.getElementById('btn320').classList.toggle('active', is320);
+  renderAt(currentT);
+}
+
+// ---- WebAudio sync to chime_moy_chosen.wav ----
+let audioCtx = null, chimeBuf = null, activeSrc = null, fallbackAudio = null, fallbackTimer = null;
+async function ensureAudio() {
+  if (chimeBuf) return true;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const resp = await fetch('./chime_moy_chosen.wav');
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    chimeBuf = await audioCtx.decodeAudioData(await resp.arrayBuffer());
+    statAudio.textContent = 'audio: WebAudio synced';
+    return true;
+  } catch {
+    fallbackAudio = new Audio('./chime_moy_chosen.wav');
+    statAudio.textContent = 'audio: file-sync';
+    return false;
+  }
+}
+function stopChime() {
+  if (activeSrc) { try { activeSrc.stop(); } catch {} activeSrc = null; }
+  if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+  if (fallbackAudio) { fallbackAudio.pause(); fallbackAudio.currentTime = 0; }
+}
+async function scheduleChime(delaySec) {
+  stopChime();
+  const ok = await ensureAudio();
+  if (ok && audioCtx && chimeBuf) {
+    if (audioCtx.state === 'suspended') { try { await audioCtx.resume(); } catch {} }
+    if (audioCtx.state === 'running') {
+      const src = audioCtx.createBufferSource();
+      src.buffer = chimeBuf;
+      src.connect(audioCtx.destination);
+      src.start(audioCtx.currentTime + Math.max(0, delaySec));
+      activeSrc = src;
+      statAudio.textContent = 'audio: playing';
+    } else {
+      statAudio.textContent = 'audio: click Replay';
+    }
+  } else if (fallbackAudio) {
+    fallbackTimer = setTimeout(() => {
+      fallbackAudio.currentTime = 0;
+      fallbackAudio.play().catch(() => { statAudio.textContent = 'audio: click Replay'; });
+    }, Math.max(0, delaySec * 1000));
+  }
+}
+
+let currentT = 0, playing = false, startMs = 0, rafId = 0;
+function tick(now) {
+  if (!playing) return;
+  currentT = Math.min(DURATION, (now - startMs) / 1000);
+  renderAt(currentT);
+  if (currentT < DURATION) rafId = requestAnimationFrame(tick);
+  else playing = false;
+}
+function replay(withAudio = true) {
+  cancelAnimationFrame(rafId);
+  currentT = 0; playing = true; startMs = performance.now();
+  if (withAudio) scheduleChime(T_DA);
+  renderAt(0);
+  rafId = requestAnimationFrame(tick);
+}
+
+document.getElementById('btnReplay').addEventListener('click', () => replay(true));
+document.getElementById('btn1024').addEventListener('click', () => setMode('1024'));
+document.getElementById('btn320').addEventListener('click', () => setMode('320'));
+scrub.addEventListener('input', () => {
+  playing = false; stopChime();
+  currentT = parseFloat(scrub.value);
+  renderAt(currentT);
+});
+
+setMode(INIT_MODE);
+if (FIXED_T !== null && !Number.isNaN(FIXED_T)) {
+  currentT = clamp(FIXED_T, 0, DURATION);
+  renderAt(currentT);
+} else {
+  replay(true);
+}
+</script>
+</body>
+</html>

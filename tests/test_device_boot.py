@@ -163,6 +163,54 @@ def test_the_backlight_is_lit_once_and_only_by_the_first_composed_frame():
     assert lights == [True], "the panel must be lit exactly once (#45)"
 
 
+class _PlayingKernel:
+    """moy_kernel with the boot animation's two verbs on a scanning panel:
+    the boot screen is held until `playing` drops, and boot_play_wait records
+    that it was asked."""
+
+    def __init__(self):
+        self.playing, self.waits = True, 0
+
+    def boot_held(self):
+        return self.playing
+
+    def boot_play_wait(self):
+        self.waits += 1
+        self.playing = False
+
+
+def test_while_the_kernel_animation_plays_the_splash_is_not_drawn(monkeypatch, capsys):
+    """On a panel that scans its own buffers the kernel's boot animation
+    (native/moy_kernel/moy_boot.h) plays in the console's, lit the glass and
+    ends on the splash: a stage meanwhile is said on the wire and counted as
+    lit, and the next stage after the hand-back draws as ever."""
+    k = _PlayingKernel()
+    monkeypatch.setattr(device_boot, "_kernel", k)
+    lights = []
+    boot, canvas, comp = _boot(lights=lights)
+    boot.note("starting")
+    assert capsys.readouterr().out == "Moybyte boot: starting\n"
+    assert (canvas.paints, comp.flushes, lights, boot.lit) == (0, 0, [], True)
+    k.playing = False
+    boot.note("loading cartridges")
+    assert (canvas.paints, comp.flushes, lights) == (1, 1, [])
+
+
+def test_the_first_frame_asks_the_kernel_for_the_glass_first(monkeypatch):
+    """start_frames asks moy_kernel.boot_play_wait, which returns at once but
+    on a scanning panel (the P4s'), where the desk's first frame comes after
+    the animation; the lit splash is not armed again."""
+    k = _PlayingKernel()
+    monkeypatch.setattr(device_boot, "_kernel", k)
+    boot, canvas, _ = _boot()
+    boot.note("starting")
+    ws = FakeWs()
+    boot.start_frames(ws)
+    assert k.waits == 1
+    assert canvas.paints == 1               # "drawing the first frame", after it
+    assert ws.armed == 0
+
+
 class _Clock:
     """The boot's ms clock, moved by hand: a cart the seed writes takes
     ~550ms, one it only checks takes none."""

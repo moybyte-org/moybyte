@@ -666,6 +666,10 @@ void h_harness_init(const char *scenario) {
 
 int h_task_creates(void) { return g_task_creates; }
 
+static void *g_self;
+void h_be_task(void *task) { g_self = task; }
+TaskHandle_t xTaskGetCurrentTaskHandle(void) { return g_self; }
+
 // ---------------------------------------------------------------------------
 // The snapshot DMA engine (stubs/esp_async_memcpy.h)
 // ---------------------------------------------------------------------------

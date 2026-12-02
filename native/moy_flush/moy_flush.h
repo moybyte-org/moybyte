@@ -308,6 +308,22 @@ void moy_flush_gate_take(void);
 void moy_flush_gate_give(void);
 void moy_flush_gate_stats(uint32_t *n, uint32_t *us);
 
+// THE LEND: the kernel's boot animation (native/moy_kernel/moy_boot_play.c)
+// borrows the engine from first light until it hands the glass over, while
+// the VM boots beside it. lend() gives the engine to the CALLING task: its
+// kick, drain, kdrain, reset and take_err run as ever, and every other task's
+// are answered without touching the engine -- a kick keeps its framebuffer
+// as the frame owed to the glass and returns, a drain or kdrain answers a
+// clean frame, reset does nothing, take_err answers ESP_OK, stop answers
+// false. The console therefore boots, draws and "ships" at its own pace and
+// never waits on the animation. lend_back() takes the owed frame (its rows
+// into *rows) and clears it, which the owner ships and asks again; with none
+// owed it ends the lend, in the same critical section a kick records in, so
+// no frame falls between the two. Never call either from a panel's VM-facing
+// verb.
+void moy_flush_lend(void);
+const uint8_t *moy_flush_lend_back(int *rows);
+
 // The (flushes, last_flush_us) and (pump, idle, gaps, feed, bands, blocked,
 // timeouts, errs, stopfails) tuples both boards export verbatim. `bands` is
 // the board's full-frame band count -- a REPORTED constant, passed in because

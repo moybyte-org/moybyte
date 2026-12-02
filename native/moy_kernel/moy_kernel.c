@@ -497,6 +497,60 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     #endif
 }
 
+// The console's settings the next boot reads before any VM (moy_boot.h),
+// kept beside the splash, a byte each: read once, written only when they
+// change. -2: not read yet; -1: none kept.
+static int8_t s_vol = -2;           // the chime's level
+static int8_t s_anim = -2;          // the boot animation, 0 off
+
+static int kept_u8(const char *key, int8_t *v, int most) {
+    if (*v == -2) {
+        *v = -1;
+        nvs_handle_t h;
+        uint8_t b;
+        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+            if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
+                *v = (int8_t)b;
+            }
+            nvs_close(h);
+        }
+    }
+    return *v;
+}
+
+static bool keep_u8(const char *key, int8_t *v, int most, int b) {
+    b = b < 0 ? 0 : (b > most ? most : b);
+    if (kept_u8(key, v, most) == b) {
+        return false;
+    }
+    nvs_handle_t h;
+    bool ok = false;
+    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+        ok = nvs_set_u8(h, key, (uint8_t)b) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+    }
+    if (ok) {
+        *v = (int8_t)b;
+    }
+    return ok;
+}
+
+int moy_kernel_volume_kept(void) {
+    return kept_u8("vol", &s_vol, 7);
+}
+
+bool moy_kernel_volume_keep(int level) {
+    return keep_u8("vol", &s_vol, 7, level);
+}
+
+bool moy_kernel_boot_anim_kept(void) {
+    return kept_u8("anim", &s_anim, 1) != 0;
+}
+
+bool moy_kernel_boot_anim_keep(bool on) {
+    return keep_u8("anim", &s_anim, 1, on ? 1 : 0);
+}
+
 // ---------------------------------------------------------------------------
 // The entry and the VM service: mp_task, copied (see the header)
 // ---------------------------------------------------------------------------
@@ -617,6 +671,16 @@ static void moy_kernel_first_light(void) {
     }
     moy_rgeom_t g;
     moy_k_geom(&g);
+    #if MOY_KERNEL_BOOT_PLAY
+    // A START boot plays the boot animation, which lights the glass itself.
+    if (s_mode == MOY_BOOT_START && g.scratch != NULL && moy_kernel_boot_anim_kept()
+        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept())) {
+        s_lit = true;
+        s_lit_ms = (uint32_t)(moy_now_us() / 1000);
+        moy_k_printf("KERNEL first light at %u ms (boot play)\r\n", (unsigned)s_lit_ms);
+        return;
+    }
+    #endif
     int fails = moy_boot_logo_render(fb, &g, moy_k_splash_pal());
     if (fails != 0) {
         moy_k_printf("KERNEL first light: draw fails=%d\r\n", fails);
