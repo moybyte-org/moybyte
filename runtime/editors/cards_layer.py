@@ -106,7 +106,7 @@ class CardsLayer(Layer):
         self._NAMES = names
         self._err_text = err_text
         self._ui_mod = editor_settings
-        self._host = _ui_draw.AppHost()
+        self._host = _ui_draw.AppHost(None, self)
         self.page = None              # the pages' engine, made at the tab's first open
         self._opened = False
         self._shown = None            # what `_sync` wrote last
@@ -458,6 +458,11 @@ class CardsLayer(Layer):
         self._open()
         self.page.point(px, py, click)
         return True
+
+    def pointer(self):
+        """The pointer, where the page's host reads whether it is held (a
+        slider's knob follows a drag)."""
+        return self.ws.pointer
 
     def has_page(self):
         return bool(self._opened and self.page.has_page())
