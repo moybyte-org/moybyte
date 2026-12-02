@@ -2385,6 +2385,40 @@ def test_a_level_whose_earlier_fix_is_missing_shows_that_levels_hint_first(junio
     assert j.hints.current() == (Hn.LEVEL, 5, 1)
 
 
+def test_catch_the_stars_opens_in_junior_and_its_goal_is_the_score(tmp_path):
+    """The second starter (§3.14): Junior opens it on Level 2, its pages
+    read whole, its rise of score is progress, and the game moving on
+    beats a level wherever Moy stands; all its stars are the badge."""
+    import test_catch_the_stars
+    test_catch_the_stars.stock(tmp_path)
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    ws.home.open_desk()
+    cart = [c for c in ws.carts.all if c.get("title") == "Catch the Stars"][0]
+    ws.open_in_editor(cart)
+    drv = host_app.ConsoleDriver(ws)
+    _frames(ws, drv)
+    j = _j(ws)
+    hn = j.hints
+    assert ws.editor_app.junior and j.hero() == "moy" and hn.goal() == "score"
+    assert j.level == 1                               # a fresh copy: Level 2
+    assert R.unreadable(j.program()) is None
+    assert [b["p"]["var"] for b in R.counters(j.program())] == ["score", "hearts"]
+    hn.stall = 10.0
+    ws.ns["score"] += 1
+    _frames(ws, drv, 1)
+    assert hn.stall < 1.0                             # a point is progress
+    awarded = []
+    ws.ach.award = lambda a: awarded.append(a)
+    for n in (1, 2):
+        j.play_level(n)
+        _frames(ws, drv, 2)
+        ws.ns["px"] = n * 160 + 40                    # nowhere near the right edge
+        ws.ns["next_level"]()
+        _frames(ws, drv, 2)
+    assert hn.stars() == {1, 2} and awarded == [Hn.BADGE]
+
+
 def test_restarts_in_a_rush_are_the_runaway_hint_pointing_at_undo(junior):
     ws, drv = junior
     j = _j(ws)

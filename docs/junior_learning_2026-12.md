@@ -552,6 +552,39 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 
 ---
 
+### 3.14 Catch the Stars, the second starter
+
+The second starter (§9's phase 5): Moy on the ground catching what falls,
+with the counters (§2.4) whole from its first level. Its look calls are this
+section's (2026-12-02, phase 5), each waiting on the owner's eye.
+
+- **The hero is Moy,** with Moy's Jump's body and "always → fall 0": a game
+  seen from the side with no pull, Moy walking the ground under "← → held →
+  walk 2" and no jump. Each level is one closed screen: ground across, a
+  brick at each side, clouds behind.
+- **What falls is a thing of its own kind,** each a picture of the sheet's
+  free tiles: the star (yellow), the moon (a white crescent), the comet
+  (blue, with a tail). Each page holds "Moy bumps me → score + 1, goes",
+  "bumps the ground → hearts − 1, back to start" and "always → move down"
+  (the comet at 2, twice the star's speed).
+- **The counters:** the score (the star's picture and the number) and the
+  hearts (a heart once for each, from 3). The level's page holds "hearts
+  reach 0 → hearts + 3, the level again".
+- **A level ends when nothing is left to catch:** the starter's hidden doors
+  move to the next level once no star, moon or comet is on it, and past the
+  last level the game's YOU WIN.
+- **The ladder,** three levels:
+  - Level 1 is whole (three stars), and earns no star.
+  - Level 2: the moon hangs where it is: its page lacks "always → move down".
+  - Level 3: the comet is caught for a point again and again and never goes:
+    its "Moy bumps me" lacks "goes".
+- **It is an official cart no store is seeded with** (`"seed": false`): the
+  release lists it and a console gets it from there, so no shelf or image
+  changes with it. Seeding it is the owner's call.
+- **Its Junior field names a goal,** the score (§8.3): Moy's hints read its
+  rise as progress, and the game moving on beats a level wherever Moy
+  stands.
+
 ## 4. Moy's hints
 
 ### 4.1 Why Junior watches, not the game
@@ -976,8 +1009,12 @@ no star. The action is the target.
 The hint's first picture (the problem) is drawn from the same keys.
 - A cart without the field is a Junior cart with no challenges: Junior shows
   no level hints, only the general hints (§4.2).
+- `goal` names a counter whose rise is progress (Catch the Stars' score,
+  §3.14): without it the hero's furthest point to the right is, and a level
+  is beaten only with the hero in its right quarter as the game moves on;
+  with it the game moving on beats the level wherever the hero stands.
 - A child's own game has none unless it was copied from a starter (Moy's
-  Jump, and later Catch the Stars).
+  Jump, and Catch the Stars).
 
 ### 8.4 The badge
 

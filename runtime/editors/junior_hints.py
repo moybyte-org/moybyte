@@ -20,7 +20,7 @@ full screen alike (`EditorApp.junior_runs`). Per level it keeps the hero's
 furthest point to the right and how long it has played since that last grew.
 
 STUCK (§4.2). 15 seconds of play, or three restarts, with no new furthest
-point: hint 1. Another 15 seconds, two more restarts or the hint followed (a
+point (in a cart whose field names a `goal` counter, no rise of it): hint 1. Another 15 seconds, two more restarts or the hint followed (a
 tap on Moy or on its bubble, or the more key): hint 2. Following a hint whose
 step is on a page opens that page (`follow`, `Junior.follow_hint`), and the
 hand points at the step only there (`path`).
@@ -35,7 +35,7 @@ on its page): that level's hint shows first. A level that earns no star
 (Level 1) shows the can't-move hint.
 
 STARS (§3.11). A level is beaten when the game moves on from it with the hero
-in its right quarter; a beaten level that earns one has a star, kept in the
+in its right quarter (with a `goal` counter, wherever the hero is); a beaten level that earns one has a star, kept in the
 console's settings by the cart's path, never in the cart. The last star
 sends the console's Game Maker badge (§8.4) and is "you made a game" (§4.5,
 `Junior.made_a_game`); once the last level is beaten the free level pulses
@@ -75,6 +75,7 @@ class Hints:
         self._won = False           # the run's `won` when last read
         self.far = {}               # level -> the hero's furthest x in it
         self.far_y = {}             # level -> the hero's y there
+        self._gv = None             # the goal counter's value when last read
         self.stall = 0.0            # play since the furthest point last grew
         self.restarts = 0           # restarts since it last grew
         self.stage = 0              # 0 none, 1 hint 1, 2 hint 2
@@ -101,6 +102,12 @@ class Hints:
     def challenges(self):
         got = self.j.field().get("challenges")
         return got if isinstance(got, list) else []
+
+    def goal(self):
+        """The counter whose rise is progress (the field's `goal`), else
+        None: the hero's furthest point to the right is."""
+        g = self.j.field().get("goal")
+        return g if isinstance(g, str) and g else None
 
     def challenge(self, n):
         ch = self.challenges()
@@ -252,9 +259,18 @@ class Hints:
         x = a.x - j.mapview().origin(level)[0] * 8
         self.x = x
         self.y = a.y - j.mapview().origin(level)[1] * 8
+        goal = self.goal()
+        on = False
         if x > self.far.get(level, -1):
             self.far[level] = x
             self.far_y[level] = self.y
+            on = goal is None
+        if goal is not None:
+            v = ns.get(goal)
+            if type(v) in (int, float):
+                on = self._gv is not None and v > self._gv
+                self._gv = v
+        if on:
             self.stall = 0.0
             self.restarts = 0
         elif playing:
@@ -289,9 +305,10 @@ class Hints:
 
     def _moved_on(self, was, now):
         """The game went from level `was` to `now`: beaten where it went on
-        with the hero in the level's right quarter."""
+        with the hero in the level's right quarter, or in a cart with a
+        goal counter, wherever the hero was (its own code ends a level)."""
         lw = self.j.mapview().cols(was) * 8
-        if now == was + 1 and self.x >= lw * 3 // 4:
+        if now == was + 1 and (self.goal() is not None or self.x >= lw * 3 // 4):
             self.star(was)
         self.stall = 0.0
         self.restarts = 0

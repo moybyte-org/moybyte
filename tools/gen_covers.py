@@ -73,12 +73,14 @@ ICON_SET = os.path.join(ROOT, "native", "moy_ui", "icons", "smooth", "default")
 #    streak); its cover is the maze below it.
 #  - Moy's Jump plays on a 160 x 120 canvas, which no 128 square fits; its
 #    cover is Moy at the start with the first coin, 64 x 64 at twice its size.
+#    Catch the Stars likewise: Moy on the ground under a falling star.
 PICKS = {
     "moybyte.bullet_storm": {"frames": 200},
     "moybyte.brick_siege": {"crop": (0, 0, 240)},
     "moybyte.brick_siege_lua": {"crop": (0, 0, 240)},
     "moybyte.letter_blitz": {"crop": (64, 48, 192)},
     "moybyte.moys_jump": {"crop": (0, 56, 64)},
+    "moybyte.catch_the_stars": {"crop": (48, 56, 64), "frames": 40},
 }
 # Cart globals every capture silences: the HUD's text.
 MUTE = ("print",)

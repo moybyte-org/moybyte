@@ -7,6 +7,7 @@
 #   Junior.edit       one edit of the rules: recorded, saved, the level restarted
 #   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
 #   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
+#   Junior._counters  the level page's counters row (§2.4); _counter_tap its taps
 """Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
 Editor's mode for young children on a big screen, entered per cart through
 its manifest's `"moybyte": {"editor": "junior"}` (`EditorApp.junior_for`).
