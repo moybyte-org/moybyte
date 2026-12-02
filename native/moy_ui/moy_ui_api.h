@@ -281,9 +281,10 @@ typedef struct {
     // 0's leading edge on screen with the scroll applied, r_from where rows
     // begin to count (the view's edge), r_n the rows, r_x along x; r_kind 1
     // a list (each row its own mark), 2 a table (a row under the pointer or
-    // its ground: the cursor). r_h < 0: what it marks moves with every
-    // sample (a carousel's, the desk's or a grid's cards) where no deck
-    // (moy_ui_deck_t) records them; 0 one mark.
+    // its ground: the cursor). r_h < 0: a carousel's, the desk's or a
+    // grid's cards, which a hover marks nothing on where a deck
+    // (moy_ui_deck_t) records them for the cursor, else what it marks moves
+    // with every sample; 0 one mark.
     int16_t r_org, r_from, r_h, r_n;
     uint8_t r_x, r_kind;
     int32_t gen;                    // the app's generation for what it draws in it
@@ -541,8 +542,8 @@ typedef struct {
     int32_t g[MOY_UI_CELLS_G], band[4];
 } moy_ui_car_t;
 
-// A cards table as its pass drew it, for the card a hover between passes
-// marks on it: its stop's index, its look (moy_ui_car_t's `on`), its cards,
+// A cards table as its pass drew it, for the card under the cursor between
+// passes (moy_ui_api_cursor): its stop's index, its look (moy_ui_car_t's `on`), its cards,
 // its scroll, and its geometry and band (moy_ui_car_t's).
 typedef struct {
     uint8_t stop;
@@ -842,7 +843,8 @@ typedef struct {
     moy_ui_box_t grey_cur[MOY_UI_API_GREYS], grey_prev[MOY_UI_API_GREYS];
     uint8_t n_grey_cur, n_grey_prev;
     // Every cards table's geometry as its pass drew it, this pass's and the
-    // last's: the card a hover marks on it (moy_ui_api_hover_same).
+    // last's: the card under the cursor (moy_ui_api_cursor), where a hover
+    // over it marks nothing (moy_ui_api_hover_same).
     moy_ui_deck_t deck_cur[MOY_UI_API_DECKS], deck_prev[MOY_UI_API_DECKS];
     uint8_t n_deck_cur, n_deck_prev;
     // The way back the frame drawn last offers a front that takes the

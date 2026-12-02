@@ -503,12 +503,12 @@ def test_the_desks_tiles_are_a_hand_and_its_ground_the_arrow(tmp_path):
     assert list(shapes.values()) == ["hand", None], shapes
 
 
-def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_path):
-    """A hover marks only inside the icon column's rect: a mouse crossing the
-    desk's ground paints no column and restores no desk (a whole-desk restore
-    under every motion held a moving mouse at a fraction of the frame rate)
-    once a paint saw it hover, and one that enters or leaves the column
-    paints it. The arrow stays the arrow on the ground throughout."""
+def test_a_mouse_over_the_desk_repaints_nothing(tmp_path):
+    """A mouse crossing the desk's ground, onto a tile of the icon column
+    and off it again paints no column and restores no desk (a whole-desk
+    restore under every motion held a moving mouse at a fraction of the
+    frame rate): no tile wears a hover. Its shape is the hand over a tile
+    and the arrow on the ground."""
     from runtime import host_app
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
@@ -525,18 +525,16 @@ def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_p
             painted += ws.wm._desk_painted
         return desk._fed - fed, painted
 
-    # the first hover a paint has not seen paints the column once: that pass
-    # places the arrow over its table's ground
-    assert sweep([(w // 2, h // 2)] * 4)[0] >= 1
+    for _ in range(4):
+        ws.mark_dirty()                            # every buffer takes the desk
+        d.frame(DT)
+    assert sweep([(w // 2, h // 2)] * 4) == (0, 0)
     assert ws.pointer_shape() is None
-    sweep([(w // 2 - 9 * i, h // 2) for i in range(1, 4)])   # every buffer takes it
     assert sweep([(w // 2 + 9 * i, h // 2) for i in range(1, 9)]) == (0, 0)
     assert ws.pointer_shape() is None
-    assert sweep([(54, 154)])[0] >= 1              # onto a tile: its mark shows
-    assert sweep([(w // 2, h // 2)])[0] >= 1       # off the column: the mark goes
-    for _ in range(30):                            # the mark's fade settles
-        d.frame(DT)
-    assert sweep([(w // 2 + 9 * i, h // 2) for i in range(1, 5)])[0] == 0
+    assert sweep([(49, 60), (50, 62)]) == (0, 0)  # onto a tile
+    assert ws.pointer_shape() == "hand"
+    assert sweep([(w // 2, h // 2)]) == (0, 0)     # off the column
     assert ws.pointer_shape() is None              # the arrow on the ground
 
 
@@ -546,7 +544,8 @@ def _cards_hover(tmp_path, where):
     page's coordinates: the cards table's host, a function moving the mouse
     to (x, y) for a frame, one answering whether a hover at (x, y) marks
     what the resting one did (`api_hover_same`), one answering the card the
-    engine lays out under (x, y) (-1 none), and the first two cards' boxes."""
+    engine lays out under (x, y) (-1 none), the first two cards' boxes, and
+    the console."""
     from runtime import host_app
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
@@ -579,37 +578,50 @@ def _cards_hover(tmp_path, where):
         return ui_draw._C.api_hover_same(host.ctx, px, py, 1)
     x, y, w, h = boxes[0]
     hover(x + w // 2, y + h // 2, 3)
-    return host, hover, same, card_at, boxes
+    return host, hover, same, card_at, boxes, ws
+
+
+def _ground_beside(card_at, box):
+    """Points of the ground beside card `box`, right of it and under it."""
+    x, y, w, h = box
+    return [p for p in [(x + w + i, y + h // 2) for i in range(60)]
+            + [(x + w // 2, y + h + i) for i in range(60)] if card_at(*p) < 0]
 
 
 @pytest.mark.parametrize("where", ["desk", "projects"])
-def test_a_hover_over_cards_marks_the_card_under_it(tmp_path, where):
-    """A cards table's hover is the card under the pointer: a move that
-    stays on one card, or on no card, marks what it marked and owes no
-    pass; a move onto another card, or off every card, marks another (the
-    desk's column and the Projects window's shelf, whose every move over a
-    card repainted the page, 44 and 84 ms of chrome on a P4)."""
-    _host, hover, same, card_at, (b0, b1) = _cards_hover(tmp_path, where)
+def test_a_hover_over_cards_marks_no_card(tmp_path, where):
+    """A cards table draws no card a hover is over: a move on one card,
+    onto another or onto the ground between them marks what it marked and
+    owes no pass (the desk's column and the Projects window's shelf, whose
+    every move onto another card repainted the page three frames over,
+    160 and 280 ms of frames on the Guition P4). The cursor's shape is the card's
+    or the ground's, answered where the pointer stands from the cards as
+    their pass laid them out."""
+    host, hover, same, card_at, (b0, b1), _ws = _cards_hover(tmp_path, where)
     x, y, w, h = b0
     assert card_at(x + w // 2, y + h // 2) == 0
     assert same(x + w // 2 + 3, y + h // 2 - 2)        # the same card
     assert same(x + 1, y + 1) and same(x + w - 2, y + h - 2)
-    assert not same(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)     # another card
-    # the ground beside the first card: off every card
-    ground = [p for p in [(x + w + i, y + h // 2) for i in range(60)]
-              + [(x + w // 2, y + h + i) for i in range(60)] if card_at(*p) < 0]
+    assert same(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)        # another card
+    ground = _ground_beside(card_at, b0)
     assert len(ground) >= 2, "no ground beside the card"
-    assert not same(*ground[0])
-    hover(*ground[0], 3)
-    assert same(*ground[1])                            # still on no card
-    assert not same(x + w // 2, y + h // 2)            # back onto one
+    assert same(*ground[0])                            # the ground between them
+    assert host.cursor(host._gx, host._gy) == "hand"
+    hover(*ground[0])
+    assert host.cursor(host._gx, host._gy) is None     # the arrow on the ground
+    hover(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)
+    assert host.cursor(host._gx, host._gy) == "hand"
 
 
 @pytest.mark.parametrize("where", ["desk", "projects"])
-def test_a_mouse_along_one_card_owes_its_page_no_pass(tmp_path, monkeypatch, where):
-    """A mouse moving within one card draws no pass of its cards' page; one
-    that moves onto the next card draws it."""
-    host, hover, _same, _at, (b0, b1) = _cards_hover(tmp_path, where)
+def test_a_mouse_across_cards_paints_nothing(tmp_path, monkeypatch, where):
+    """A mouse moving along one card, onto the next and over the ground
+    between them draws no pass of its cards' page, and its layer puts
+    nothing back under it (the desk restores none of its cache, the
+    Projects window draws none of its content), every buffer of three
+    holding what the glass shows; only the cursor moves."""
+    host, hover, _same, card_at, (b0, b1), ws = _cards_hover(tmp_path, where)
+    ws.wm.root_canvas.RETAINED_FRAMES = 3
     passes = [0]
     run = ui_draw.AppHost.run
 
@@ -618,14 +630,38 @@ def test_a_mouse_along_one_card_owes_its_page_no_pass(tmp_path, monkeypatch, whe
         return run(self, *a, **k)
 
     monkeypatch.setattr(ui_draw.AppHost, "run", counted)
+    from runtime import launcher_layer
+    layer = launcher_layer.HomeWindowLayer
+    content = layer.draw
+    drew = [0]
+
+    def window_drawn(self, dt):
+        drew[0] += 1
+        return content(self, dt)
+
+    monkeypatch.setattr(layer, "draw", window_drawn)
     x, y, w, h = b0
-    hover(x + w // 2, y + h // 2, 30)                  # the mark's lift settles
-    passes[0] = 0
+    for _ in range(6):
+        ws.mark_dirty()                                # every buffer takes the desk
+        hover(x + w // 2, y + h // 2)
+    hover(x + w // 2, y + h // 2, 30)
+    passes[0] = drew[0] = 0
+    painted = [0]
+    step = hover
+
+    def hover(px, py, frames=1):
+        for _ in range(frames):
+            step(px, py)
+            painted[0] += ws.wm._desk_painted
+    g = _ground_beside(card_at, b0)[0]
+    c1 = (b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)
     for i in range(1, 8):
         hover(x + w // 2 + (i % 3) - 1, y + h // 2 + i - 4)
-    assert passes[0] == 0, "a move within one card drew its page"
-    hover(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)
-    assert passes[0] >= 1, "a move onto another card drew nothing"
+    for at in (c1, g, (x + w // 2, y + h // 2), g, c1, (x + w // 2, y + h // 2)):
+        hover(*at, 4)
+    assert passes[0] == 0, "a move across the cards drew their page"
+    assert painted[0] == 0, "a move across the cards restored the desk"
+    assert drew[0] == 0, "a move across the cards drew the Projects window"
 
 
 @pytest.mark.parametrize("app", ["Notes", "Files"])

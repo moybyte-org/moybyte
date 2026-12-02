@@ -463,10 +463,21 @@ static int rows_at(const moy_ui_stop_t *s, int x, int y) {
     return r >= 0 && r < s->r_n ? r : -1;
 }
 
+// The deck (moy_ui_deck_t) of cards table i among d[0..nd), else NULL.
+static const moy_ui_deck_t *deck_of(const moy_ui_deck_t *d, int nd, int i) {
+    for (int j = 0; j < nd; j++) {
+        if (d[j].stop == i) {
+            return &d[j];
+        }
+    }
+    return NULL;
+}
+
 // What a hover at (x, y) marks among the stops v[0..n) and the greyed
 // boxes g[0..ng) (`live` 0: nothing): 0 nothing, a stop's own key, with its
 // list row or whether its table's row lies under it, or a greyed box's;
-// HOVER_EVERY where it moves with every sample (no key equals it).
+// HOVER_EVERY where it moves with every sample (no key equals it: a cards
+// table no deck of d[0..nd) records).
 #define HOVER_EVERY INT32_MIN
 static int32_t hover_key(const moy_ui_stop_t *v, int n, const moy_ui_box_t *g, int ng,
                          const moy_ui_deck_t *d, int nd, int live, int x, int y) {
@@ -483,20 +494,15 @@ static int32_t hover_key(const moy_ui_stop_t *v, int n, const moy_ui_box_t *g, i
         return 0;
     }
     const moy_ui_stop_t *s = &v[i];
-    if (s->quiet) {
-        return 0;                   // it marks nothing; its cursor is moy_ui_api_cursor's
+    if (s->quiet || (s->r_h < 0 && deck_of(d, nd, i) != NULL)) {
+        // it marks nothing (a cards table draws no card a hover is over);
+        // its cursor is moy_ui_api_cursor's
+        return 0;
+    }
+    if (s->r_h < 0) {
+        return HOVER_EVERY;         // a cards table no deck records
     }
     int32_t k = (int32_t)(i + 1) << 16;
-    if (s->r_h < 0) {
-        // a cards table: the card under it, or its ground
-        for (int j = 0; j < nd; j++) {
-            if (d[j].stop == i) {
-                int at = mua_cards_at(d[j].look, d[j].g, d[j].band, d[j].off, d[j].n, x, y);
-                return k | ((at + 1) & 0xffff);
-            }
-        }
-        return HOVER_EVERY;
-    }
     if (s->r_h > 0) {
         int r = rows_at(s, x, y);
         k |= s->r_kind == 1 ? (r + 1) & 0xffff : r >= 0;
@@ -520,8 +526,9 @@ int moy_ui_api_hover_same(const moy_ui_ctx_t *c, int x, int y, int live) {
 }
 
 // Stop i (-1: none) lays its rows out along its box: its rows record
-// (moy_ui_stop_t's r_*). `rh` < 0: a cards table, whose card a hover marks
-// is its deck's (mua_deck_note), and with none moves with every sample.
+// (moy_ui_stop_t's r_*). `rh` < 0: a cards table, which a hover marks
+// nothing on where its deck (mua_deck_note) answers the card under the
+// cursor, and with none what it marks moves with every sample.
 void mua_rows_pitch(moy_ui_ctx_t *c, int i, int kind, int across, int org, int from, int rh, int n) {
     if (i >= 0 && i < c->n_cur) {
         moy_ui_stop_t *s = &c->cur[i];
@@ -547,7 +554,7 @@ int mua_cards_at(int look, const int32_t *g, const int32_t *b, int32_t off, int 
 }
 
 // Stop i's cards table (its look the one c->car holds) drew its n cards
-// scrolled to `off`: the card a hover between passes marks on it.
+// scrolled to `off`: the card under the cursor between passes.
 void mua_deck_note(moy_ui_ctx_t *c, int i, int32_t off, int n) {
     if (i >= 0 && i < c->n_cur && c->n_deck_cur < MOY_UI_API_DECKS) {
         moy_ui_deck_t *d = &c->deck_cur[c->n_deck_cur++];
@@ -5178,9 +5185,11 @@ int moy_ui_api_cursor(const moy_ui_ctx_t *c, int x, int y) {
         return MOY_UI_CURSOR_TEXT;
     }
     const moy_ui_stop_t *t = &c->cur[i];
-    // a table's ground where its rows say (a hover there owes no pass), else
-    // as its pass saw the pointer
-    int bare = t->r_kind == 2 && t->r_h > 0 ? rows_at(t, x, y) < 0 : t->bare;
+    // a table's ground where its rows or its deck say (a hover there owes no
+    // pass), else as its pass saw the pointer
+    const moy_ui_deck_t *d = t->r_h < 0 ? deck_of(c->deck_cur, c->n_deck_cur, i) : NULL;
+    int bare = d != NULL ? mua_cards_at(d->look, d->g, d->band, d->off, d->n, x, y) < 0
+             : t->r_kind == 2 && t->r_h > 0 ? rows_at(t, x, y) < 0 : t->bare;
     return t->quiet || bare ? MOY_UI_CURSOR_ARROW : MOY_UI_CURSOR_HAND;
 }
 
