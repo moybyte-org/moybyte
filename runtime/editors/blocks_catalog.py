@@ -182,6 +182,23 @@ CATALOG = {
         "slots": [],
         "emit": "inline",
     },
+    # Editor Junior's timeline (docs/junior_learning_2026-12.md §5): in a
+    # strip (an `if` or an `always`) a wait pauses that strip alone for n
+    # half-seconds, each thing in its own place, and "again" at its end
+    # starts it over; the compiler makes such a strip a timeline. Anywhere
+    # else they do nothing.
+    "tl_wait": {
+        "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
+        "label": "pause this rule {n} half-seconds",
+        "slots": [_slot("n", SLOT_NUMBER, default=2, pick=(1, 10))],
+        "emit": "pass",
+    },
+    "tl_again": {
+        "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
+        "label": "this rule again",
+        "slots": [],
+        "emit": "pass",
+    },
     "wait": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait {secs} seconds",

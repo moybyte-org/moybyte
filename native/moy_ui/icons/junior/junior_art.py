@@ -555,6 +555,27 @@ def pic_again(P):
     me(P, 16, 16, 2)
 
 
+def pic_wait(P):
+    P.layer()
+    P.rect(10, 4, 38, 9, 4)
+    P.rect(10, 39, 38, 44, 4)
+    P.poly([(13, 9), (35, 9), (26, 24), (35, 39), (13, 39), (22, 24)], 12)
+    P.poly([(16, 12), (32, 12), (24, 21)], 15)
+    P.poly([(24, 29), (33, 38), (15, 38)], 15)
+    P.outline(0)
+
+
+def pic_repeat(P):
+    P.layer()
+    P.rrect(2, 34, 18, 46, 3, "I")
+    P.rrect(30, 34, 46, 46, 3, "I")
+    P.outline(0)
+    P.layer()
+    P.ring(24, 26, 9, 15, 9, 180, 360)
+    P.poly([(2, 24), (18, 24), (10, 33)], 9)
+    P.outline(0)
+
+
 def pic_then(P):
     P.layer()
     arrow(P, "right", 24, 24, 40, "I", w=18)
@@ -649,6 +670,7 @@ PLAIN = {
     "walk": pic_walk, "jump": pic_jump, "fall": pic_fall, "sfx": pic_sfx, "music": pic_music,
     "gone": pic_gone, "hide": pic_hide, "show": pic_show, "score": pic_score,
     "next": pic_next, "again": pic_again, "then": pic_then, "plus": pic_plus,
+    "wait": pic_wait, "repeat": pic_repeat,
     "trash": pic_trash, "rules": pic_rules, "paint": pic_paint, "level": pic_level,
     "undo": pic_undo, "redo": lambda P: pic_undo(P, True), "eye": pic_eye,
 }

@@ -107,9 +107,9 @@ DRAG = 12                       # a stamp's press moving this far carries it
 # A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
 # (README "What did not survive contact with the theme").
 _TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (61, 13),
-               R.WORLD: (58, 11)}
+               R.WORLD: (58, 11), R.TIME: (56, 9)}
 _TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
-             R.WORLD: (20, 3)}
+             R.WORLD: (20, 3), R.TIME: (17, 36)}
 
 # The pictures in colour (junior_pics.py) that stand for a name the rail,
 # the hints and the pages draw by (`pic`): the rest are iconsets.JUNIOR's.

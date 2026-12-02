@@ -822,8 +822,15 @@ helpers emitted only where used:
 - **move direction n:** n half-pixels a frame along the thing's way, kept
   on the thing; it turns round at Ground, at a solid thing of another kind
   and at its level's screen edges, and a solid mover pushes the hero (§2.1);
-- **wait and again:** a timeline whose place is kept on the thing (or in a
-  variable on the level's page).
+- **wait and again:** the blocks `tl_wait` (n half-seconds, 1 to 10) and
+  `tl_again`. A strip (an `if`, or `always`) that holds one compiles to a
+  timeline: its body cut at each wait into parts, the part due this frame
+  run (`_tl`), a wait the next part after its time (`_tl_next`, read from
+  `time()`), the last part the end, or with again the start (`_tl_end`).
+  Its place is kept on the thing's flags, or for the level's page in the
+  cart's `_TLS`, under a key of its own in the program. Outside a strip the
+  two blocks do nothing. Junior adds a tile before a strip's again, so
+  again stays its last.
 
 **Junior's wait is not the Blocks tab's.** The Blocks tab's "wait" makes its
 whole script a thread that waits while the frames pass, and its "forever"

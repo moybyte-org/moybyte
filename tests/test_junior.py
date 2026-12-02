@@ -383,6 +383,44 @@ def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     assert [R.action_of(saved, a) for a in R.strips(saved, "moy")[0].acts] == ["walk", "jump"]
 
 
+def test_wait_and_again_make_a_strip_a_timeline_each_thing_in_its_place(junior):
+    """Junior's wait and again (§5): the actions before the wait run as the
+    trigger fires, the wait pauses that strip alone, "again" at its end
+    starts it over; a waiting strip ignores its trigger; each thing keeps its
+    own place. "again" stays the strip's last tile."""
+    ws, drv = junior
+    j = _j(ws)
+    prog = j.program()
+    assert "wait" in R.actions(prog, "coin") and "repeat" in R.actions(prog, R.LEVEL)
+    j.edit(R.add_rule, R.LEVEL, "always", [R.make_action(prog, "score")])
+    i = len(R.strips(j.program(), R.LEVEL)) - 1
+    j.edit(R.add_action, R.LEVEL, i, "wait")
+    j.edit(R.add_action, R.LEVEL, i, "repeat")
+    j.edit(R.add_action, R.LEVEL, i, "sfx")          # goes before "again"
+    assert _acts(ws, R.LEVEL, i) == ["score", "wait", "sfx", "repeat"]
+    clock = [0]
+    _frames(ws, drv, 2)
+    ws.ns["time"] = lambda: clock[0]
+    ws.ns["_TLS"].clear()                              # the level page's place
+    ws.ns["score"] = 0
+    _frames(ws, drv, 5)
+    assert ws.ns["score"] == 1                         # once, then the wait
+    clock[0] = 999                                     # 2 half-seconds less a tick
+    _frames(ws, drv, 3)
+    assert ws.ns["score"] == 1
+    clock[0] = 2000
+    _frames(ws, drv, 3)
+    assert ws.ns["score"] == 2                         # again: the strip from its start
+    # a thing's timeline keeps its place on that thing
+    j.edit(R.add_rule, "coin", "always", [R.make_action(j.program(), "wait")])
+    from runtime import blocks as B
+    assert "_tl(_self, 1, True)" in B.compile_blocks(j.program())
+    j.tap(("tab", "rules"))
+    j.tap(("page", R.LEVEL))
+    _frames(ws, drv, 2)
+    _shot(ws, "timeline")
+
+
 def _apex(ws, drv):
     """How high "jump 3" takes Moy from where it stands, in pixels."""
     _frames(ws, drv, 20)

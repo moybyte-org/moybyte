@@ -370,7 +370,8 @@ ring on the step.
   - move: blue;
   - sound: pink;
   - look: purple;
-  - world: green (the level, and the score).
+  - world: green (the level, and the score);
+  - time: orange (wait and again, docs/junior_learning_2026-12.md §5).
 
   The blob is never an action tile: a rule on the blob's page acts on the
   blob. A rule belongs to a kind of thing, and a bump rule is on the page

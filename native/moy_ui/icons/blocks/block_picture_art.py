@@ -2059,3 +2059,8 @@ PICTURES = {
         "................",
     ),
 }
+
+# Editor Junior's timeline: its wait is an hourglass, its again the loop
+# that comes back.
+PICTURES["tl_wait"] = PICTURES["wait"]
+PICTURES["tl_again"] = PICTURES["repeat"]

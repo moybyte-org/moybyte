@@ -24,7 +24,8 @@ ceiling) is the thing's BODY, kept in place and not shown. Procs and the
   pages(prog, tags) -> [(key, tag or None)]   whose rules: each thing's, the level's
   strips(prog, key) -> [Strip]                page `key`'s strips, top to bottom
   triggers(prog, key, tags) / actions(prog, key, hero, when)   the legal tiles there
-  add_rule / set_trigger / remove_rule / add_action / set_action /
+  add_rule / set_trigger / remove_rule / add_action (before a strip's
+  "again", its last) / set_action /
   remove_action / set_number                  the edits
   number_range(prog, block) -> (lo, hi)       a number tile's picker range
   unreadable(prog) -> block | None            the first thing Junior cannot show
@@ -40,7 +41,8 @@ RULE, START, GREY, ALWAYS = 0, 1, 2, 3
 _ALWAYS = "always"              # the always strip's block
 
 # A tile's kinds: the tint it wears (`junior.TINTS`).
-WHEN, MOVE, SOUND, LOOK, WORLD, NONE = "when", "move", "sound", "look", "world", "grey"
+WHEN, MOVE, SOUND, LOOK, WORLD, TIME, NONE = (
+    "when", "move", "sound", "look", "world", "time", "grey")
 
 # The keys a trigger names, as the blocks' BUTTONS spell them.
 _DIRS = ("left", "right", "up", "down")
@@ -65,10 +67,13 @@ ACTIONS = {
     "score": (WORLD, "change_var", "score", False),
     "next": (WORLD, "next_level", "next level", False),
     "again": (WORLD, "level_again", "the level again", False),
+    "wait": (TIME, "tl_wait", "wait", False),
+    "repeat": (TIME, "tl_again", "again", False),
 }
 # The picker's order: the tiles the starter's levels need first (§5).
 ACTION_ORDER = ("walk", "jump", "fall", "sfx", "again", "next", "move:right", "move:left",
-                "move:up", "move:down", "score", "gone", "music", "hide", "show")
+                "move:up", "move:down", "score", "gone", "music", "hide", "show", "wait",
+                "repeat")
 MOVES = ("right", "left", "up", "down")
 
 # The procs the starter's actions call: action -> (proc name, its parameters'
@@ -208,6 +213,10 @@ def action_of(prog, b):
         return "gone"
     if t in ("hide", "show"):
         return t
+    if t == "tl_wait":
+        return "wait" if _num(p.get("n")) else None
+    if t == "tl_again":
+        return "repeat"
     return None
 
 
@@ -233,6 +242,10 @@ def make_action(prog, key, when=None):
         return {"t": "change_var", "p": {"var": _SCORE, "value": 1}}
     if key == "gone":
         return {"t": "remove_actor", "p": {}}
+    if key == "wait":
+        return {"t": "tl_wait", "p": {"n": 2}}
+    if key == "repeat":
+        return {"t": "tl_again", "p": {}}
     return {"t": key, "p": {}}
 
 
@@ -243,7 +256,7 @@ def number_of(b):
     if t == B.CALL:
         args = p.get("args") or []
         return args[0] if args and _num(args[0]) else None
-    if t in ("sfx", "music", "actor_move"):
+    if t in ("sfx", "music", "actor_move", "tl_wait"):
         return p.get("n")
     if t == "change_var":
         return p.get("value")
@@ -498,8 +511,17 @@ def set_trigger(prog, key, i, when):
 
 
 def add_action(prog, key, i, act):
+    """Action `act` at the end of strip `i`, but before its "again",
+    which stays the strip's last tile."""
     s = strips(prog, key)[i]
-    s.acts.append(make_action(prog, act, s.when))
+    b = make_action(prog, act, s.when)
+    acts = s.acts
+    if acts and action_of(prog, acts[-1]) == "repeat":
+        if act == "repeat":
+            return
+        acts.insert(len(acts) - 1, b)
+    else:
+        acts.append(b)
 
 
 def set_action(prog, key, i, j, act):
