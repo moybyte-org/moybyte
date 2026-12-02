@@ -2157,6 +2157,36 @@ void moy_usb_hidin_taken(void);
 #pragma weak moy_usb_hidin_mice
 #pragma weak moy_usb_hidin_taken
 
+// THE POINTER AHEAD (moy_input.h): moy_hidin_ahead over the mice the loop
+// takes from -- the USB host's (moy_usb_hidin, the kernel's) and the BLE
+// mouse's (`s_ahead_ble`, the kernel's moy_hid, named while the loop binds
+// it) -- against the loop's pointer stage, which takes their motion and
+// moves the pointer between two steps of `s_ahead_seq` (odd while it runs).
+static uint32_t s_ahead_seq;
+#if MOY_INPUT_DRIVERS
+static moy_hidin_t *s_ahead_ble;
+#endif
+
+bool moy_input_pointer_ahead(mp_obj_t o, int32_t *x, int32_t *y, bool *shown) {
+    const moy_input_ptr_t *p = moy_input_pointer_ptr(o);
+    if (p == NULL) {
+        return false;
+    }
+    uint32_t seq = __atomic_load_n(&s_ahead_seq, __ATOMIC_ACQUIRE);
+    if (seq & 1u) {
+        return false;
+    }
+    #if MOY_INPUT_DRIVERS
+    moy_hidin_t *in[2] = { moy_usb_hidin != NULL ? moy_usb_hidin() : NULL,
+                           __atomic_load_n(&s_ahead_ble, __ATOMIC_ACQUIRE) };
+    moy_hidin_ahead(in, 2, p, x, y, shown);
+    #else
+    moy_hidin_ahead(NULL, 0, p, x, y, shown);
+    #endif
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    return __atomic_load_n(&s_ahead_seq, __ATOMIC_RELAXED) == seq;
+}
+
 static void loop_inputs_down(uint32_t now, bool *active) {
     moy_input_t *t = moy_input_kernel();
     if (t == NULL) {
@@ -2188,12 +2218,16 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     if (!s_kick_tail) {
         moy_input_board_kick();
     }
+    __atomic_add_fetch(&s_ahead_seq, 1u, __ATOMIC_ACQ_REL);
     #if MOY_INPUT_DRIVERS
+    moy_hidin_t *ble = NULL;
     if (o[LOOP_BLE] != MP_OBJ_NULL) {
         moy_hid_t *h = ((input_ble_obj_t *)MP_OBJ_TO_PTR(o[LOOP_BLE]))->h;
         moy_hid_frame(h);
         moy_hid_pointer(h, p, now);
+        ble = &h->in;
     }
+    __atomic_store_n(&s_ahead_ble, ble, __ATOMIC_RELEASE);
     // The USB host's keyboards and mice (native/p4/moy_usb), where the image
     // has it and the console's input over it is on.
     moy_hidin_t *usb = moy_usb_hidin != NULL ? moy_usb_hidin() : NULL;
@@ -2226,6 +2260,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     }
     #endif
     int f = moy_input_ptr_apply(t, p, now);
+    __atomic_add_fetch(&s_ahead_seq, 1u, __ATOMIC_ACQ_REL);
     uint32_t h, pr;
     moy_input_masks(t, MOY_INPUT_UNION, &h, &pr);
     *click = ball_click || (f & MOY_INPUT_P_CLICK) != 0;
