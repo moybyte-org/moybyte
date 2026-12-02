@@ -457,6 +457,16 @@ static void manifest(moy_sb_t *b, const char *c, const char *ce, int64_t ver,
         moy_sb_str(b, ", \"pictures\": ");
         sb_canon(b, f.v, f.e);
     }
+    f = get(c, ce, "editor");               // the editor it opens in ("junior")
+    if (f.v != NULL && *f.v != 'n') {
+        moy_sb_str(b, ", \"editor\": ");
+        sb_canon(b, f.v, f.e);
+    }
+    f = get(c, ce, "junior");               // Editor Junior's hero and challenges
+    if (f.v != NULL && *f.v != 'n') {
+        moy_sb_str(b, ", \"junior\": ");
+        sb_canon(b, f.v, f.e);
+    }
     span_t scenes = get(c, ce, "scenes");
     if (truthy(scenes) && *scenes.v == '{') {
         moy_sb_str(b, ", \"assets\": {\"scenes\": ");

@@ -585,12 +585,8 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     if (si >= 0 && c->cur[si].id == id && (c->in[MOY_UI_IN_PTR] & MOY_UI_P_LIVE)) {
         // the live pointer on no row or card a press would take: the table's ground
         int px = c->in[MOY_UI_IN_X], py = c->in[MOY_UI_IN_Y], at;
-        if (car && c->car.on == MOY_UI_LOOK_DESK) {
-            at = moy_ui_api_desk_at(c->car.g, c->car.band, offset, c->car.app_n, px, py);
-        } else if (car && cl) {
-            at = moy_ui_api_cells_at(c->car.g, c->car.band, offset, c->car.app_n, px, py);
-        } else if (car) {
-            at = moy_ui_api_carousel_at(c->car.g, c->car.band, offset, count, px, py);
+        if (car) {
+            at = mua_cards_at(c->car.on, c->car.g, c->car.band, offset, cl ? c->car.app_n : count, px, py);
         } else {
             int t = xa ? px - view.x - lead : py - view.y;
             int r = moy_ui_fdiv(t + offset, rh > 0 ? rh : 1);
@@ -669,9 +665,12 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     if (si >= 0 && c->cur[si].id == id) {
         // its rows where they drew, for what a hover between passes marks
         // (its ground, the cursor's arrow, as its pass's `bare` reads it):
-        // a card's place moves with every sample
+        // a cards table's card is its geometry's at its scroll
         int from = xa ? view.x + lead : view.y;
         mua_rows_pitch(c, si, 2, xa, from - offset, from, car ? -1 : rh, count);
+        if (car) {
+            mua_deck_note(c, si, offset, cl ? c->car.app_n : count);
+        }
     }
     if (!xa && !cl) {
         mua_rows_note(c, id, cur, view.y);

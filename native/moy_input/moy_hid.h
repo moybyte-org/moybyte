@@ -186,6 +186,12 @@ void moy_hidin_drop(moy_hidin_t *s, uint16_t tag);
 void moy_hidin_clear(moy_hidin_t *s, moy_input_t *table, uint32_t src);
 // The frame: the keys and media keys since the last frame into the source.
 void moy_hidin_frame(moy_hidin_t *s, moy_input_t *table, uint32_t src);
+// THE POINTER AHEAD: where the frame's pointer step (moy_hidin_pointer) over
+// the `n` mice `in` (a NULL one skipped) will put `p`, and whether it will
+// show it: its place plus their motion not yet taken, clamped as a move is;
+// shown while it shows, or when that motion moves it. From any task.
+void moy_hidin_ahead(moy_hidin_t *const *in, int n, const moy_input_ptr_t *p, int32_t *x,
+                     int32_t *y, bool *shown);
 // The pointer's motion, notches and buttons since the last take.
 void moy_hidin_take_mouse(moy_hidin_t *s, int32_t *dx, int32_t *dy, int32_t *wheel,
                           int32_t *pan, uint8_t *buttons);
