@@ -5214,3 +5214,61 @@ def test_every_window_buffer_retains_one_frame(tmp_path):
     bufs = {k: w.buf for k, w in ws.wm.windows.items() if w.buf is not None}
     assert {"settings", "projects"} <= set(bufs), sorted(bufs)
     assert {k: b.RETAINED_FRAMES for k, b in bufs.items()} == dict.fromkeys(bufs, 1)
+
+
+def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
+    """B in the bar's Wi-Fi popover closes it through the console's one
+    door (`close_popover`), so the WM is told: a closed popover the WM still
+    held open took every later frame's popover-only stack, and a tap on a
+    window's row under the compositor's cursor plane (no drawn cursor holds
+    a frame off still) never reached its page (#84: the tap monkey's dead
+    Settings rows, 2026-12-02)."""
+    ws, drv = _popover_desk(tmp_path)
+    ws.cursor_drawn = lambda: False
+    ring = _Ring(ws, 3)
+    ws.open_settings()
+    ring.settle(drv)
+    ws.widget_tap("wifi")
+    ring.settle(drv, 3)
+    assert ws.sysmenu.open
+    ws.settings_layer._wifi_back(True)
+    ring.settle(drv, 4)
+    assert not ws.sysmenu.open and ws.wm._pop_cur is None
+    win = ws.wm.windows["settings"]
+    cx, cy, _cw, _ch = win.content_rect()
+    b = ws.settings_layer.ui_host().box("tz")
+    drv.click(cx + b[0] + b[2] // 2, cy + b[1] + b[3] // 2)
+    for _ in range(3):
+        ring.frame(drv)
+    assert ws.settings_layer.page == "tz", ring.stacks
+
+
+def test_a_window_with_no_memory_for_its_buffer_is_refused_not_retried(tmp_path):
+    """A window whose content buffer finds no memory, even after a
+    collection, is refused: its kind closes, the person is told once, and
+    the frames after it run (a MemoryError raised on every frame left the
+    Guition P4 drawing nothing and taking no tap). With the memory back,
+    it opens."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    drv.frame(1 / 30)
+    root = ws.wm.root_canvas
+    told = []
+    say = ws.notices.notice
+    ws.notices.notice = lambda title, sub="", kind="ok", ms=6000: (told.append(title),
+                                                                  say(title, sub, kind, ms))
+
+    def no_room(w, h):
+        raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+
+    root.new_layer = no_room
+    ws.open_settings()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert "settings" not in ws.wm.windows
+    assert ws.wm.z_order == []
+    assert told == ["Not enough memory"]
+    del root.new_layer
+    ws.open_settings()
+    drv.frame(1 / 30)
+    assert ws.wm.z_order == ["settings"]

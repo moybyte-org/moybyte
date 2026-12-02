@@ -165,7 +165,18 @@ def close():
     ui.focus(s.cur + "/open")
 
 
-ui.hook("opened", fill)
+def visit():
+    """A visit opens on the badges: a popover the last one left up is down."""
+    s.pop = False
+
+
+def opened():
+    visit()
+    fill()
+
+
+ui.hook("opened", opened)
+ui.hook("visit", visit)
 ui.hook("fill", fill)
 ui.action("open", "Open", open_badge, takes="row")
 ui.action("close", "Close", close)
@@ -221,7 +232,7 @@ class AchievementsPage:
         groups, today = notify.groups(), notify.today()
         made = groups is self._groups and today == self._today and self.page is not None
         self._groups, self._today = groups, today
-        self._page().open(hook=None if made else "opened")
+        self._page().open(hook="visit" if made else "opened")
 
     def close(self):
         if self.page is not None:

@@ -549,6 +549,17 @@ uint32_t moy_fetch_source(void) {
     return s_src;
 }
 
+int moy_fetch_worker_live(void) {
+    #ifdef FETCH_TASK
+    LOCK();
+    int live = s_task != NULL;
+    UNLOCK();
+    return live;
+    #else
+    return 0;
+    #endif
+}
+
 void moy_fetch_reset(void) {
     for (int i = 0; s_slot != NULL && i < MOY_FETCH_SLOTS; i++) {
         if (s_slot[i].state != MOY_FETCH_FREE) {

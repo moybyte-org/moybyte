@@ -147,6 +147,18 @@ static mp_obj_t ui_api_hit_box(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_hit_box_obj, ui_api_hit_box);
 
+static mp_obj_t ui_api_stop_box(mp_obj_t a0, mp_obj_t a1) {
+    moy_ui_ctx_t *c = ctx_of(a0);
+    int32_t out[5];
+    if (!moy_ui_api_stop_box(c, num(a1), out)) {
+        return mp_const_none;
+    }
+    mp_obj_t t_[5] = {mp_obj_new_int(out[0]), mp_obj_new_int(out[1]), mp_obj_new_int(out[2]),
+                      mp_obj_new_int(out[3]), mp_obj_new_int(out[4])};
+    return ret_tuple(5, t_);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ui_api_stop_box_obj, ui_api_stop_box);
+
 static mp_obj_t ui_api_over_band(mp_obj_t a0) {
     moy_ui_ctx_t *c = ctx_of(a0);
     int32_t out[4];
@@ -972,6 +984,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_icon), MP_ROM_PTR(&ui_api_icon_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_box), MP_ROM_PTR(&ui_api_box_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_hit_box), MP_ROM_PTR(&ui_api_hit_box_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_stop_box), MP_ROM_PTR(&ui_api_stop_box_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_over_band), MP_ROM_PTR(&ui_api_over_band_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_progress), MP_ROM_PTR(&ui_api_progress_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_list), MP_ROM_PTR(&ui_api_list_obj) }, \

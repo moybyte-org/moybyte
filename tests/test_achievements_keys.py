@@ -175,3 +175,21 @@ def test_a_badge_s_card_stands_its_body_in_by_its_band_and_the_small_gap(tmp_pat
           != opened[2 * (y * cv.w + x):2 * (y * cv.w + x) + 2]]
     band, drop = 10, 2                    # value_row inset; the card's hard drop
     assert ys[-1] + 1 - ys[0] <= 2 * band + (56 + 8) + 2 * 6 + drop, (ys[0], ys[-1])
+
+
+@pytest.mark.parametrize("desk", (False, True))
+def test_a_badge_left_open_is_closed_at_the_next_visit(tmp_path, desk):
+    """Settings left with a badge's popover up (its X, the bar's menu)
+    opens Achievements on the badges again, not on that popover."""
+    ws, drv, sl, pg = _page(tmp_path, desk)
+    _keys(drv, "a")
+    assert pg.popover() is not None
+    ws.spine.exit()
+    for _ in range(3):
+        drv.frame(_DT)
+    ws.open_settings()
+    sl.open_page("achievements")
+    for _ in range(3):
+        drv.frame(_DT)
+    assert sl.page == "achievements"
+    assert pg.popover() is None

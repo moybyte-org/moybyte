@@ -654,6 +654,11 @@ class WindowChrome:
             return _ui_draw.FRAME_MIN | _ui_draw.FRAME_BACK
         return _ui_draw.FRAME_MIN
 
+    def frame_buttons(self, win):
+        """Window `win`'s title-strip buttons as the glass shows them, left
+        to right: [(name, rect, right)] (what a tool that taps them asks)."""
+        return self._frame_buttons(win)
+
     def _frame_buttons(self, win):
         """The title-strip buttons as the frame style lays them, left to right:
         [(name, rect, right)]. Close, maximize, and `_win_btns`' minimize and

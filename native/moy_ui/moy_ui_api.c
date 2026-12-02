@@ -5468,6 +5468,22 @@ int moy_ui_api_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]) {
     return 1;
 }
 
+// The part of stop i's box a press takes, at out: inside its page's view
+// where it is clipped to it, 0 wide where none of it shows.
+static void press_box(const moy_ui_ctx_t *c, int i, int32_t out[4]) {
+    moy_ui_box_t b = c->cur[i].b;
+    int p = c->cur[i].page;
+    if (clipped(c->cur, c->n_cur, i)) {
+        moy_ui_box_t w = c->cur[p].b;
+        int x0 = b.x > w.x ? b.x : w.x, y0 = b.y > w.y ? b.y : w.y;
+        int x1 = b.x + b.w < w.x + w.w ? b.x + b.w : w.x + w.w;
+        int y1 = b.y + b.h < w.y + w.h ? b.y + b.h : w.y + w.h;
+        b.x = (int16_t)x0, b.y = (int16_t)y0;
+        b.w = (int16_t)(x1 > x0 ? x1 - x0 : 0), b.h = (int16_t)(y1 > y0 ? y1 - y0 : 0);
+    }
+    out[0] = b.x, out[1] = b.y, out[2] = b.w, out[3] = b.h;
+}
+
 int moy_ui_api_hit_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]) {
     int i = mua_find(c->cur, c->n_cur, mua_hash(id.p, id.n, 0));
     if (i < 0 && c->dlg.id != 0) {
@@ -5482,17 +5498,16 @@ int moy_ui_api_hit_box(const moy_ui_ctx_t *c, moy_ui_span_t id, int32_t out[4]) 
     if (i < 0) {
         return 0;
     }
-    moy_ui_box_t b = c->cur[i].b;
-    int p = c->cur[i].page;
-    if (clipped(c->cur, c->n_cur, i)) {
-        moy_ui_box_t w = c->cur[p].b;
-        int x0 = b.x > w.x ? b.x : w.x, y0 = b.y > w.y ? b.y : w.y;
-        int x1 = b.x + b.w < w.x + w.w ? b.x + b.w : w.x + w.w;
-        int y1 = b.y + b.h < w.y + w.h ? b.y + b.h : w.y + w.h;
-        b.x = (int16_t)x0, b.y = (int16_t)y0;
-        b.w = (int16_t)(x1 > x0 ? x1 - x0 : 0), b.h = (int16_t)(y1 > y0 ? y1 - y0 : 0);
+    press_box(c, i, out);
+    return 1;
+}
+
+int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]) {
+    if (i < 0 || i >= (int)c->n_cur) {
+        return 0;
     }
-    out[0] = b.x, out[1] = b.y, out[2] = b.w, out[3] = b.h;
+    press_box(c, i, out);
+    out[4] = (int32_t)c->cur[i].flags;
     return 1;
 }
 
