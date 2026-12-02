@@ -14,8 +14,8 @@ row. An empty slot says how to give it a sound.
 A clip (SPEC.md 8.4) has no steps: its waveform takes the grid's room and
 its tools a row under it (Hear, Record again where there is a microphone,
 Rename, Loop). The popovers are the handheld page's (`editor_music.py`):
-the once-only ask, a value's slider, the name, a chord's voices and the
-recorder, hung at `pop_at`; the slot menu, the step menu and its effects,
+the once-only ask, the Tempo's stepper, the Rate's slider, the name, a
+chord's voices and the recorder, hung at `pop_at`; the slot menu, the step menu and its effects,
 chords and waves are the shell's (`music_editor_ui._Music.open_menu`).
 
 `SoundPane` (music_editor_ui.py) is the host, which the handlers and the
@@ -35,11 +35,12 @@ s = ui.state(
     names="", names_w=0,
     touch=False,
     stops=False,
-    asking=ui.enum("none", "ask", "value", "name", "rec", "chord", init="none"),
+    asking=ui.enum("none", "ask", "value", "tempo", "name", "rec", "chord", init="none"),
     pop_at="",                  # where a value's, the name's, a chord's or the recorder's popover hangs: "X Y 0 0"
     c_lo=0, c_hi=0,
     ask_title="", all_word="",
     v_word="", v_val=1,
+    t_word="", t_slow=False, t_fast=False,
     f_name="", rec_said="",
     **clip_record.FIELDS
 )
@@ -69,10 +70,24 @@ def ask_open(arg):
 
 
 def value_open(arg):
-    """A value's slider, 1 to 30: (its word, its value, where it hangs)."""
+    """The Rate's slider, 1 to 30: (its word, its value, where it hangs)."""
     s.v_word, s.v_val, s.pop_at = arg
     s.asking = "value"
     ui.focus("v_val")
+
+
+def tempo_open(arg):
+    """The song's Tempo between its slower and faster: (its word, whether
+    each goes, where it hangs). Opening it writes nothing."""
+    tempo_sync(arg[:3])
+    s.pop_at = arg[3]
+    s.asking = "tempo"
+    ui.focus("faster")
+
+
+def tempo_sync(arg):
+    """The Tempo's word and whether slower and faster go, after a step."""
+    s.t_word, s.t_slow, s.t_fast = arg
 
 
 def rename_open(arg):
@@ -142,6 +157,8 @@ def grid_press(ev):
 ui.hook("sync", sync, takes="arg")
 ui.hook("ask_open", ask_open, takes="arg")
 ui.hook("value_open", value_open, takes="arg")
+ui.hook("tempo_open", tempo_open, takes="arg")
+ui.hook("tempo_sync", tempo_sync, takes="arg")
 ui.hook("rename_open", rename_open, takes="arg")
 ui.hook("rec_open", rec_open, takes="arg")
 ui.hook("chord_open", chord_open, takes="arg")
@@ -154,6 +171,8 @@ ui.hook("valued", valued)
 for _a in clip_record.ACTIONS:
     ui.action(*_a)
 ui.action("close", "Close", close)
+ui.action("slower", "Slower", lambda: uitree_app.env().nudge_tempo(-1), when="t_slow", off="grey")
+ui.action("faster", "Faster", lambda: uitree_app.env().nudge_tempo(1), when="t_fast", off="grey")
 ui.action("named", "Name", named)
 ui.action("ask_all", "{all_word}", lambda: answered(True))
 ui.action("ask_one", "Just this one", lambda: answered(False))
@@ -229,6 +248,9 @@ def sound_page():
                 ui.button("ask_one", label="Just this one")
         with ui.popover("value_pop", at="{pop_at}", w=300, close="close", shown="asking=value"):
             ui.slider("{v_word}", "v_val", 1, 30, on="valued")
+        with ui.popover("tempo_pop", at="{pop_at}", w=300, close="close", shown="asking=tempo"):
+            ui.label("Tempo, rows a second")
+            ui.stepper("{t_word}", "slower", "faster")
         with ui.popover("name_pop", at="{pop_at}", w=300, close="close", shown="asking=name"):
             ui.field("Name", "f_name", max=SFX_NAME_MAX, on="named", hint="no name", edit="open")
         with ui.popover("rec_pop", at="{pop_at}", w=360, close="close", shown="asking=rec"):

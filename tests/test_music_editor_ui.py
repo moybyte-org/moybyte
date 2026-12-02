@@ -191,12 +191,48 @@ def test_enter_held_opens_the_slot_menu_and_its_verbs_undo(hh):
     mu.menu_pick("delete")
     assert me.lane_sound(3, 0) == -1
     mu.menu_pick("tempo")
-    assert mu.s.asking == "value" and mu.s.v_val == 2
-    mu.set_value(5)
-    assert me.cur_track().speed == 5
+    assert mu.s.asking == "tempo" and mu.s.t_word == "2"
+    mu.run("faster")
+    assert me.cur_track().speed == 3 and mu.s.t_word == "3"
     for _ in range(4):
         me.undo()
     assert me.slot_count() == 4 and me.cur_track().speed == 2
+
+
+@pytest.mark.parametrize("where", ["hh", "desk"])
+def test_the_tempo_popover_keeps_a_fractional_tempo_and_steps_as_the_song_head(where, request):
+    """Editor Junior's song plays a row in more than a second (Tempo 0.1875):
+    the popover shows it as the Song head does, opening it writes nothing,
+    slower leaves it (no whole Tempo under it), faster steps to 1, and from
+    there slower goes no further (`MusicEditor.nudge_tempo`)."""
+    ws, drv, mu, me = request.getfixturevalue(where)
+    host = mu if where == "hh" else mu.sound
+    me.cur_track().speed = 0.1875
+    rev = me.bank.rev
+    me.select_slot(0, 0)
+    host.menu_pick("tempo")
+    for _ in range(2):
+        drv.frame(DT)
+    s = host.s
+    assert s.asking == "tempo" and s.t_word == "0.19"
+    assert (s.t_slow, s.t_fast) == (False, True)
+    assert me.cur_track().speed == 0.1875 and me.bank.rev == rev, "opening it writes nothing"
+    host.run("slower")
+    assert me.cur_track().speed == 0.1875
+    if where == "hh":
+        drv.press("right")              # the stepper holds the keys: right is faster
+    else:
+        d = ws.editor_desk
+        d.focus_pane([d.tab_of(p) for _n, p, _r in d._shown_panes()].index("music"))
+        _key(drv, 273)                  # ...the desk's arrow
+    drv.frame(DT)
+    assert me.cur_track().speed == 1 and s.t_word == "1"
+    assert (s.t_slow, s.t_fast) == (False, True)
+    host.run("faster")
+    assert me.cur_track().speed == 2 and s.t_slow
+    me.undo()
+    me.undo()
+    assert me.cur_track().speed == 0.1875
 
 
 def test_a_silent_slot_takes_a_sound_from_its_menu(hh):
@@ -1270,7 +1306,7 @@ def test_the_tempo_and_rename_popovers_hang_where_their_menu_did(placed):
     ws, drv, mu, me = placed
     snd = mu.sound
     x, y = _song_xy(ws, mu, (2, 1))
-    for k, pop in (("tempo", "value"), ("rename", "name")):
+    for k, pop in (("tempo", "tempo"), ("rename", "name")):
         _right_click(drv, x, y, "host")
         drv.frame(DT)
         _pick(ws, k)
