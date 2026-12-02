@@ -1390,7 +1390,7 @@ def test_the_drawers_hold_the_starters_kinds_each_in_its_look(jmap):
     j = _j(ws)
     k = j.kinds()
     assert k.drawer(K.GROUND) == [16, 17, 18]
-    assert k.drawer(K.BACKDROP) == [K.SKY, 12, 13, 14, 15, 19, 20, 21, 22, 23]
+    assert k.drawer(K.BACKDROP) == [K.SKY, 12, 13, 14, 15, 19, 20, 21, 22, 23, 28, 29]
     assert k.drawer(K.THINGS) == ["moy", "coin", "flag", "critter", "door", "spikes", "gate",
                                   "cloud"]
     _shot(ws, "map-ground")

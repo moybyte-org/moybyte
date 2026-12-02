@@ -395,6 +395,89 @@ def test_level_seven_moy_rides_the_moving_cloud_across(game):
     assert walk_right(game) and game.ns["won"] == 1            # off the cloud to the flag
 
 
+def a_jump(height):
+    """Moy's "A pressed -> jump `height`": the one rule, made or renumbered."""
+    def fn(p):
+        upd = _hat(_object(p, "moy")["scripts"], "on_update")["c"]
+        got = [s for s in upd if s.get("t") == "if" and s["p"]["cond"].get("t") == "btnp"]
+        if got:
+            got[0]["c"][0]["p"]["args"][0] = height
+        else:
+            A_JUMP(p)
+            a_jump(height)(p)
+    return fn
+
+
+BODY = ("px", "py", "vx", "vy", "air", "jbuf", "push", "pushx", "pushy",
+        "fx", "fy", "jx", "jy", "wx", "wy", "pull", "level")
+
+
+def reaches_the_flag(ws):
+    """Whether any play of left, right and A from Level 7's start reaches
+    its flag: a search over each frame's keys, each place Moy can be in (x,
+    y, its fall and how long in the air) tried once. A is tried only where
+    it jumps at once (on the ground or just off it): A in the air is a press
+    kept for the landing, the same as pressing it there."""
+    ns, me = ws.ns, moy(ws)
+    flag = ns["actors"]("flag")[0]
+    held, fresh = set(), set()
+    ns["btn"] = lambda k, *a: k in held
+    ns["btnp"] = lambda k, *a: k in fresh
+    update = ns["_update"]
+
+    def snap():
+        return tuple(ns[v] for v in BODY), me.x, me.y, dict(me.flags)
+
+    def load(s):
+        for v, x in zip(BODY, s[0]):
+            ns[v] = x
+        me.x, me.y = s[1], s[2]
+        me.flags.clear()
+        me.flags.update(s[3])
+
+    def where():
+        return ns["px"], round(ns["py"], 3), round(ns["vy"], 3), min(ns["air"], 8)
+
+    walks = [(), ("left",), ("right",)]
+    jumps = walks + [("a",), ("left", "a"), ("right", "a")]
+    seen, todo = {where()}, [snap()]
+    while todo:
+        nxt = []
+        for s in todo:
+            for keys in jumps if s[0][BODY.index("air")] < 8 else walks:
+                load(s)
+                held.clear()
+                held.update(keys)
+                fresh.clear()
+                fresh.update(k for k in keys if k == "a")
+                update(1 / 60)
+                if abs(ns["px"] - flag.x) < 8 and abs(ns["py"] - flag.y) < 8:
+                    return True
+                if where() not in seen:
+                    seen.add(where())
+                    nxt.append(snap())
+        todo = nxt
+    return False
+
+
+def test_level_seven_is_crossed_only_on_the_moving_cloud(game):
+    """The ceiling runs from the level's left edge over the gap, so no jump
+    the picker gives, with the walk and fall as shipped, gets above it or
+    across the gap: the still cloud leaves the flag out of reach (owner,
+    2026-12-02: the roof was a way round the cloud). The same search finds
+    the way over the roof the bricks left open from the left edge."""
+    for height in (3, 5, 10):
+        rules(game, a_jump(height))
+        go(game, 6)
+        assert not reaches_the_flag(game), height
+    go(game, 6)
+    roof = oy(6) // 8 + 8
+    assert all(game.ns["fget"](game.ns["mget"](c, roof), 0) for c in range(16))
+    for c in range(4):
+        game.ns["mset"](c, roof, -1)                       # the bricks from column 4, as
+    assert reaches_the_flag(game)                          # they were: over the roof
+
+
 def test_a_solid_thing_turns_round_at_ground_and_pushes_moy(game):
     go(game, 6)
     rules(game, cloud_moves)
@@ -749,7 +832,9 @@ def _played(ws):
     """Moy frame by frame (level, x, y, vy, air, costume, facing) over one
     scripted input: Level 1 as shipped, then "A -> jump 3" through Levels 2
     and 3 (a buffered press in the air, a late one off a ledge, a fall into
-    the gap), jump 5 with fall 3, and the moving cloud ridden on Level 7."""
+    the gap), jump 5 with fall 3, and on Level 7 a wait at the gap's edge
+    for the moving cloud, the ride across and a jump off it that the ceiling
+    stops, onto the far side and the flag."""
     out = []
 
     def run(*segs):
@@ -775,7 +860,7 @@ def _played(ws):
     run((R, 60), (R + A, 1), (R, 30), (A, 1), (R, 90))
     go(ws, 6)
     rules(ws, cloud_moves)
-    run((R, 36), ((), 120), (R, 8), ((), 150), (R + A, 1), (R, 200))
+    run((R, 24), ((), 300), (R, 10), ((), 140), (R + A, 1), (R, 200))
     return out
 
 

@@ -446,19 +446,29 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 ### 3.9 Level 7: a repeat
 
 ```
- 7  ....############...#
- 8  ...................#
+ 8  ################...#
  9  ...................#
 10  ...................#
-11  .M................F#
-12  =====cc.........====
-13  #####...........####
+11  ...................#
+12  .M................F#
+13  =====cc--------->===
 14  #####...........####
 ```
 
 - **Missing:** the cloud stands still at the gap's edge. It is a solid thing
-  (§2.1), so Moy can stand on it, and its page has no rule. The ceiling over
-  the gap keeps jumps low.
+  (§2.1), so Moy can stand on it, and its page has no rule.
+- **Only the cloud crosses.** The ceiling runs from the level's left edge
+  over the gap, three cells over Moy's head, so a jump of any number the
+  picker gives stops under it and the gap is too wide to jump. The ceiling
+  once began at column 4, and a jump of 5 from the start went over it and
+  along its top to the flag (owner, 2026-12-02); filling the four cells to
+  the edge closes that, with less brick than filling the sky above the gap
+  (the design proposal of 2026-12-02, MR !51, §10.1).
+  `tests/test_moys_jump.py` searches every play of ←, → and A with the
+  ladder's walk and fall and finds no way to the flag on the still cloud.
+- **The cloud's track** (`-` and `>`, Backdrop) is dashes along the cloud's
+  row from the gap's left edge to its right, ending in an arrowhead: the
+  cloud reads as something that goes across, not a ledge.
 - **The idea:** a repeat: "always" does its actions every moment.
 - **Taught fix:** the cloud's page, "+ rule", "always", "move → ●".
 - **What move does:** the cloud goes back and forth between the gap's two
@@ -466,8 +476,9 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   edges. Moy, standing on it, rides it across (§2.1) and walks off onto the
   far side, where the flag Level 6 fixed ends the level, so the level needs
   it (§4.3).
-- **Other fixes that count:** gravity 0 (Moy walks across the air), a faster walk
-  with a bigger jump, the gap filled with Ground or with solid things.
+- **Other fixes that count:** gravity 0 (Moy walks across the air), a
+  faster walk with a bigger jump (walk 6 with jump 10 clears the gap under
+  the ceiling), the gap filled with Ground or with solid things.
 - **Hint 1:** the cloud with an arrow and a "?", and Moy waiting.
 - **Hint 2:** the hand on the cloud's page tab, "+ rule", "always", the
   strip's +, "move". While the cloud's solid switch is off (Moy falls
