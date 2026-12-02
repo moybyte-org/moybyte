@@ -639,7 +639,7 @@ class SettingsLayer(Layer):
         that holds it; a panel an app opened (`wifi_return`) goes back to the
         app, out of Settings."""
         if popover:
-            self.ws.sysmenu.close()
+            self.ws.close_popover()
         elif self.wifi_return is not None:
             self._drop("wifi")
             self.ws.exit_settings()

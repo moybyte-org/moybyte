@@ -5214,3 +5214,30 @@ def test_every_window_buffer_retains_one_frame(tmp_path):
     bufs = {k: w.buf for k, w in ws.wm.windows.items() if w.buf is not None}
     assert {"settings", "projects"} <= set(bufs), sorted(bufs)
     assert {k: b.RETAINED_FRAMES for k, b in bufs.items()} == dict.fromkeys(bufs, 1)
+
+
+def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
+    """B in the bar's Wi-Fi popover closes it through the console's one
+    door (`close_popover`), so the WM is told: a closed popover the WM still
+    held open took every later frame's popover-only stack, and a tap on a
+    window's row under the compositor's cursor plane (no drawn cursor holds
+    a frame off still) never reached its page (#84: the tap monkey's dead
+    Settings rows, 2026-12-02)."""
+    ws, drv = _popover_desk(tmp_path)
+    ws.cursor_drawn = lambda: False
+    ring = _Ring(ws, 3)
+    ws.open_settings()
+    ring.settle(drv)
+    ws.widget_tap("wifi")
+    ring.settle(drv, 3)
+    assert ws.sysmenu.open
+    ws.settings_layer._wifi_back(True)
+    ring.settle(drv, 4)
+    assert not ws.sysmenu.open and ws.wm._pop_cur is None
+    win = ws.wm.windows["settings"]
+    cx, cy, _cw, _ch = win.content_rect()
+    b = ws.settings_layer.ui_host().box("tz")
+    drv.click(cx + b[0] + b[2] // 2, cy + b[1] + b[3] // 2)
+    for _ in range(3):
+        ring.frame(drv)
+    assert ws.settings_layer.page == "tz", ring.stacks
