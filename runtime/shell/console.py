@@ -629,6 +629,16 @@ class Workstation:
         # bars are: the boot's stored font scale settles it
         # (`place_metric_class`) before the tier is installed over it.
         self.panel_wh = (_panel.w, _panel.h)
+        # The pointer's compositor plane (native/moy_glass/moy_cursor.h): a
+        # compositor that stamps the pointer into the buffer it shows, over a
+        # desk the glass's canvas covers, carries it for the console, which
+        # then draws no cursor and repaints nothing for a move.
+        _size = getattr(comp, "size", None) if hasattr(comp, "cursor_on") else None
+        self._plane = comp if _size is not None and tuple(_size()) == self.panel_wh else None
+        self._plane_ptr = None        # the Pointer the plane follows, or None: off
+        self._plane_at = [None] * 5   # (x, y, frames drawn, look, scale) the shape was read at
+        self._plane_look = None       # (family, shape, px, fill) of the sprite it shows
+        self._plane_sprites = {}      # ...each one's two renders, made once
         self.metric_class = _layout_base.class_of(panel_diagonal_in, _panel.w, _panel.h,
                                                   max(1, int(font_scale)))
         _layout_base.place_class(self.metric_class)
@@ -3318,11 +3328,20 @@ class Workstation:
     def ptr_state(self):
         """The pointer state that affects what's drawn: position, visibility, the
         held/click flags. A change here (cursor moved, auto-hid, tapped, drag) means
-        the picture differs, so frame() must repaint. None when there's no pointer."""
+        the picture differs, so frame() must repaint. None when there's no pointer.
+        Where the compositor's plane carries the cursor, its place and whether
+        it shows are none of the picture's: the held/click flags alone."""
         p = self.pointer
         if p is None:
             return None
+        if self._plane is not None:
+            return (0, 0, False, bool(p.down), bool(p.click))
         return (p.x, p.y, bool(p.visible), bool(p.down), bool(p.click))
+
+    def cursor_drawn(self):
+        """Whether this frame's picture holds a cursor the console draws: a
+        visible pointer, where no compositor plane carries it."""
+        return self._plane is None and bool(getattr(self.pointer, "visible", False))
 
     def animating(self, dt, pages=True, docked=True):
         """True when SOMETHING on screen changes every frame on its own, so the UI
@@ -3461,6 +3480,8 @@ class Workstation:
             return last is not None
         if last is None:
             return True
+        if self._plane is not None:
+            return last[3] != bool(p.down) or last[4] != bool(p.click)
         return (last[0] != p.x or last[1] != p.y
                 or last[2] != bool(p.visible) or last[3] != bool(p.down)
                 or last[4] != bool(p.click))
@@ -3513,6 +3534,8 @@ class Workstation:
             music_app.MusicAppLayer.id, ("nav",)).nav)
 
     def frame(self, dt):
+        if self._plane is not None:
+            self._plane_frame()
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
@@ -4011,6 +4034,45 @@ class Workstation:
             shape = host.cursor(p.x, p.y) if host is not None and p is not None else None
         return shape
 
+    def _plane_frame(self):
+        """The compositor's plane follows the pointer every frame, drawn or
+        not: it is bound while the console shows a pointer (none over the
+        boot logo), and it wears the shape the pointer's place asks
+        (`pointer_shape`), read again only where the pointer moved or a
+        frame drew."""
+        p = self.pointer
+        pl = self._plane
+        want = p if p is not None and self.splash_until is None else None
+        if want is not self._plane_ptr:
+            pl.cursor_on(want)
+            self._plane_ptr = want
+            self._plane_at[0] = None
+        if want is None or not p.visible:
+            return
+        look = self.look
+        scale = look.effective_chrome_scale()
+        k = self._plane_at
+        drawn = self.frame_state.frames_drawn
+        if (k[0] == p.x and k[1] == p.y and k[2] == drawn and k[3] == look.look_gen
+                and k[4] == scale):
+            return
+        k[0], k[1], k[2], k[3], k[4] = p.x, p.y, drawn, look.look_gen, scale
+        fam, px = look.pointer_at(scale)
+        key = (fam, self.pointer_shape() or "arrow", px, look.pointer_fill)
+        if key == self._plane_look:
+            return
+        got = self._plane_sprites.get(key)
+        if got is None:
+            cv = self.sys_canvas.new_layer(_pointers.PLANE_SIDE, _pointers.PLANE_SIDE)
+            try:
+                got = _pointers.planes(cv, key[0], key[1], key[2], key[3])
+            finally:
+                cv.release()
+            self._plane_sprites[key] = got
+        self._plane_look = key
+        if got is not None:
+            pl.cursor_sprite(*got)
+
     def _draw_cursor(self):
         # The pointer lives in SYSTEM-canvas space (it ranges over the panel size),
         # so the cursor draws on the system canvas, on TOP of the composited viewport
@@ -4025,8 +4087,8 @@ class Workstation:
         # frame draws, or it would stay where it hid: at the frame's start,
         # before the layers paint (`frame`), so a pixel they painted in the
         # stamp's colour is never taken for the stamp.
-        if self.splash_until is not None:
-            return                        # no cursor over the boot logo
+        if self.splash_until is not None or self._plane is not None:
+            return                        # no cursor over the boot logo; the plane's own
         p = self.pointer
         cv = self.sys_canvas
         under = self._ptr_under
@@ -4046,7 +4108,10 @@ class Workstation:
 
     def pointer_owes(self):
         """Whether the cursor changes pixels this frame: it is visible, or a
-        stamp of the last frames is still to go back (`note_pointer`)."""
+        stamp of the last frames is still to go back (`note_pointer`). Never,
+        where the compositor's plane carries it."""
+        if self._plane is not None:
+            return False
         p = self.pointer
         if p is not None and p.visible:
             return True
@@ -4072,7 +4137,8 @@ class Workstation:
         """(x, y, w, h) the pointer covers on the system canvas this frame, or
         None where it draws nothing."""
         p = self.pointer
-        if p is None or not p.visible or self.splash_until is not None:
+        if (p is None or not p.visible or self.splash_until is not None
+                or self._plane is not None):
             return None
         fam, px = self.look.pointer_at(self.look.effective_chrome_scale())
         return _pointers.box(fam, self.pointer_shape() or "arrow", p.x, p.y, px)

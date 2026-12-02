@@ -364,7 +364,8 @@ static mp_obj_t banded_copy_last_into(size_t n_args, const mp_obj_t *a) {
     if (l < 0) {
         return mp_const_false;
     }
-    glass_copy_into(mp_const_none, c->fbs[l], c->w, c->h, n_args - 1, a + 1);
+    int b[6];
+    glass_copy_into(mp_const_none, c->fbs[l], c->w, c->h, n_args - 1, a + 1, b);
     return mp_const_true;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(banded_copy_last_into_obj, 7, 9,

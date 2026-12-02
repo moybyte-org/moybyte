@@ -111,6 +111,9 @@ typedef struct {
     // Panel refreshes since init (moy_dsi.refreshes); NULL: a show takes
     // effect when it returns.
     int32_t (*refreshes)(void *ctx);
+    // The buffer the next frame draws into, off glass: the pointer's plane
+    // puts its stamp back (moy_cursor.h). NULL: none.
+    void (*claim)(void *ctx, int n);
     void *ctx;
 } moy_dsi_ops_t;
 
@@ -225,6 +228,13 @@ typedef struct {
     bool (*quiet)(void *ctx);           // nothing but the game drew this frame
     void (*scratch)(void *ctx, size_t n);   // MOY_ROT_SCRATCH holds n bytes
     uint32_t (*ticks_us)(void *ctx);
+    // The scan buffer a frame is rotated into, before any op writes it: the
+    // pointer's plane puts its stamp back (moy_cursor.h). NULL: none.
+    void (*claim)(void *ctx, int fb);
+    // A stale rect of scan buffer `src` copied into `dst` at the same place,
+    // in portrait pixels: what the copy carried of the plane's stamp is
+    // scrubbed at dst's show. NULL: none.
+    void (*carried)(void *ctx, int dst, int src, int x, int y, int w, int h);
     void *ctx;
 } moy_rot_ops_t;
 

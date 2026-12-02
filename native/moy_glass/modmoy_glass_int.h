@@ -30,6 +30,7 @@
 #include "moy_buf.h"
 #include "moy_canvas.h"
 #include "moy_present.h"
+#include "moy_cursor.h"
 
 // The compositors (moy_present.h) and front(): every console's present. A
 // build that presents through something else -- the browser's worker blits
@@ -88,6 +89,33 @@ typedef struct {
 } glass_banded_obj_t;
 #endif
 
+// The pointer's plane over a compositor (modmoy_glass_cursor.c).
+#define GLASS_PLANE_CARRY 8
+typedef struct {
+    moy_cursor_t *c;            // off the heap; NULL until the console turns it on
+    mp_obj_t ptr;               // the bound Pointer, or MP_OBJ_NULL: off
+    int8_t scrub_slot;          // a flying copy out of this buffer, scrubbed at its fence
+    int scrub_b[6];
+    mp_obj_t scrub_dst;
+    int scrub_stride;
+    int8_t carry_to, carry_from;    // the rotated engine's copies between scan buffers
+    uint8_t ncarry;
+    int16_t carry[4 * GLASS_PLANE_CARRY];
+    uint32_t stamps, moves, ticks;
+} glass_plane_t;
+
+void glass_plane_init(glass_plane_t *p);
+void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle);
+void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle);
+void glass_plane_tick(glass_plane_t *p, int n, mp_obj_t fb, int angle);
+void glass_plane_scrub(glass_plane_t *p, int n, mp_obj_t dst, int stride, const int *b);
+void glass_plane_defer(glass_plane_t *p, int n, mp_obj_t dst, int stride, const int *b);
+void glass_plane_landed(glass_plane_t *p);
+void glass_plane_carry(glass_plane_t *p, int dst, int src, int x, int y, int w, int h);
+mp_obj_t glass_plane_on(glass_plane_t *p, mp_obj_t ptr, int w, int h);
+mp_obj_t glass_plane_sprite(glass_plane_t *p, const mp_obj_t *a);
+mp_obj_t glass_plane_state(glass_plane_t *p, int n);
+
 typedef struct {
     mp_obj_base_t base;
     moy_dsi_t d;
@@ -100,6 +128,7 @@ typedef struct {
     mp_obj_t refreshes;         // the panel's refresh count, or None
     mp_int_t w, h;
     bool shift_fly;             // a shift_last's copy is queued
+    glass_plane_t plane;        // the pointer
 } glass_dsi_obj_t;
 
 typedef struct {
@@ -115,6 +144,7 @@ typedef struct {
     size_t scratch_n;
     bool shift_fly;             // a shift_last's copy is queued
     uint32_t shifts, shift_refused;     // shift_last: taken, refused behind a rotate
+    glass_plane_t plane;        // the pointer
 } glass_rot_obj_t;
 
 // The compositors' types, for the kernel's frame and the module table.
@@ -126,8 +156,8 @@ extern const mp_obj_type_t glass_rot_type;   // modmoy_glass_rot.c
 void glass_shift_fence(mp_obj_t ppa, bool *fly);
 bool glass_shift(mp_obj_t ppa, mp_obj_t dst, mp_obj_t src, mp_int_t W, mp_int_t H,
                  const mp_obj_t *a, bool *fly, int *b);
-void glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
-                     size_t n_args, const mp_obj_t *a);
+bool glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
+                     size_t n_args, const mp_obj_t *a, int *b);
 // ...and the game composite (moy_present_game.c) over two pictures.
 int glass_game(mp_obj_t dst, int dw, int dh, int dx, int dy, mp_obj_t src, int sw, int sh,
                int scale, bool defer, bool frame);
@@ -144,8 +174,11 @@ bool glass_copy(mp_obj_t ppa, mp_obj_t dst, mp_obj_t src, mp_int_t W, mp_int_t H
 mp_obj_t glass_ppa_timeouts(mp_obj_t ppa);
 mp_obj_t glass_dsi_overlap_stats(mp_obj_t self_in);
 
+void glass_dsi_cursor_tick(glass_dsi_obj_t *c);
+
 // modmoy_glass_rot.c
 mp_obj_t glass_rot_overlap_stats(mp_obj_t self_in);
+void glass_rot_cursor_tick(glass_rot_obj_t *c);
 
 #endif // MOY_GLASS_PRESENT
 

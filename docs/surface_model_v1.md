@@ -289,7 +289,7 @@ never inferred from the draw stream (L2, §8).
 ### 5.2 P4 — windowed on-glass
 
 `WindowedWM`. Surfaces: wallpaper/desk, each `_Win` + its chrome band, bar,
-cursor, overlays, the game viewport. Strategy: **in-place stamps, never full
+overlays, the game viewport; the cursor is the compositor's plane (§14.1). Strategy: **in-place stamps, never full
 recomposite** — a 1024×600 1:1 copy is ~26ms PSRAM-bandwidth-bound (MEASURED
 #58), which is why this backend's placement-dirty handler is the shipped drag
 machinery: `_BackdropLayer` retained cache, dirty-union restore
@@ -730,11 +730,22 @@ an open Editor freezes a live wallpaper anyway. Where animation-armed full
 paints DO happen — Settings over a live-wallpaper desk — the freeze measured
 **123.1 → 109.2ms per frame**, with `tools/p4_clicks.py`'s transitions
 unchanged within noise, all dirty-armed by design. The 70ms class is real on
-tap-settle frames on the P4. A visible cursor's move keeps the desk's quiet
-path: the cursor puts back what lay under its own stamp in each retained
-buffer (`pointers.Under`), so the desk restores nothing for it (2026-11-30),
-and a window's frame stays quiet under it too (`_frame_is_quiet`), so a still
-window's buffer copies nothing onto the glass. A hover owes a page a pass
+tap-settle frames on the P4. **On the DSI compositors (the three P4s) the
+cursor is the compositor's plane, not a surface** (`native/moy_glass/moy_cursor.h`):
+the compositor stamps the kernel's pointer into the scan buffer it shows,
+puts the stamp back where a buffer is claimed for the next frame, scrubs
+it from every copy out of a shown buffer, and the kernel's loop stamps the
+scanned buffer again when the pointer moved between shows. It is an
+overlay outside this model, not a seventh invalidation mechanism: nothing
+the console paints ever holds it, so a move is no change to any surface,
+no frame and no damage, and a run in the kernel's front shows it too. The
+console only binds the plane and hands it the shape (`_plane_frame`).
+Where the console draws the cursor itself (the S3s, the host), a visible
+cursor's move keeps the desk's quiet path: the cursor puts back what lay
+under its own stamp in each retained buffer (`pointers.Under`), so the
+desk restores nothing for it (2026-11-30), and a window's frame stays
+quiet under it too (`_frame_is_quiet`), so a still window's buffer copies
+nothing onto the glass. A hover owes a page a pass
 only where what it marks moves (`moy_ui_api_hover_same`: the stop under it,
 a list's row, a table's row or ground, a greyed control's tooltip), asked by
 `AppHost.point`, a run's `still` and the engine's settled rule alike
