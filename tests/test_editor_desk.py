@@ -2556,3 +2556,40 @@ def test_a_four_wide_tuple_assignment_allocates_on_the_boards_micropython(tmp_pa
         "    print(gc.mem_alloc() - m)\n    gc.enable()\n")
     out = subprocess.run([exe, str(src)], capture_output=True, text=True, timeout=30).stdout.split()
     assert len(out) == 2 and int(out[0]) > 0 and int(out[1]) == 0, out
+
+
+def test_the_desk_editor_is_placed_once_while_the_pointer_moves(tmp_path, monkeypatch):
+    """The input policy asks the desk Editor whether it types every loop
+    frame, from the root's layout context: it answers from the placement its
+    window made, and a moving pointer over a window smaller than the glass
+    places nothing (each ask once placed it at the root's size, and the
+    window's draw again at its own)."""
+    ws = host_app.build_workstation(str(tmp_path), sys_size=(1024, 600), panel_diagonal_in=7.0,
+                                    font_scale=1, windowed=True)
+    ws.home.open_desk()
+    d = host_app.ConsoleDriver(ws)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Star Catcher"))
+    for _ in range(4):
+        d.frame(DT)
+    win = ws.wm.windows[ws.wm.focus_key]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)                   # a window smaller than the glass's context
+    for _ in range(10):
+        d.frame(DT)
+    quiesce(ws)
+    desk = ws.editor_desk
+    while desk._warm_due:                       # the quiet frames' warming of the others
+        desk.warm_step()
+    n = [0]
+    place = desk._place
+
+    def counted(*a):
+        n[0] += 1
+        return place(*a)
+
+    monkeypatch.setattr(desk, "_place", counted)
+    for i in range(12):
+        d.hover(win.x + win.w // 2 + i, win.y + win.h // 2)
+        ws.router.handle_input()                # the kernel's input upcall, every loop
+        d.frame(DT)
+    assert n[0] == 0

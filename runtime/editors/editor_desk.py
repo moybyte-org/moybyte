@@ -880,9 +880,19 @@ class EditorDesk(Layer):
         ws = self.ws
         if ws.block_ui.blk_kbd is not None:
             return True
-        tab = P.CONTENTS[self.tab_of(self.focused()[0])][2]
+        tab = P.CONTENTS[self.tab_of(self._focused_pane())][2]
         layer = ws.layer_of(tab) if tab is not None else None
         return layer is not None and bool(layer.typing())
+
+    def _focused_pane(self):
+        """The focused pane, as the workspace's last placement has it. Which
+        panes a workspace shows is the placement's, made in the window's
+        context; the input policy asks every loop frame from the root's,
+        where a placement would be the root's size and a new one each time
+        the window's draw asked again."""
+        got = self._placed
+        panes = (got if got is not None else self.placed())[0]
+        return panes[min(self._focus.get(self.key, 0), len(panes) - 1)][0]
 
     def _prompt(self):
         """(tab, its layer, pane, rect) of the Blocks pane on show while its
