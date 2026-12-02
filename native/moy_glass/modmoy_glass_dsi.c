@@ -102,7 +102,7 @@ static mp_obj_t dsi_make_new(const mp_obj_type_t *type, size_t n_args,
                              size_t n_kw, const mp_obj_t *args) {
     mp_arg_check_num(n_args, n_kw, 1, 2, false);
     mp_obj_t dsi = args[0];
-    glass_dsi_obj_t *c = mp_obj_malloc(glass_dsi_obj_t, type);
+    glass_dsi_obj_t *c = mp_obj_malloc_with_finaliser(glass_dsi_obj_t, type);
     c->shift_fly = false;
     glass_plane_init(&c->plane);
     c->dsi = dsi;
@@ -512,6 +512,14 @@ static mp_obj_t dsi_cursor_on(mp_obj_t self_in, mp_obj_t ptr) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(dsi_cursor_on_obj, dsi_cursor_on);
 
+// __del__: the plane's block goes with the compositor (a VM's sweep at a soft
+// reset finalises it).
+static mp_obj_t dsi_release(mp_obj_t self_in) {
+    glass_plane_free(&((glass_dsi_obj_t *)MP_OBJ_TO_PTR(self_in))->plane);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(dsi_release_obj, dsi_release);
+
 static mp_obj_t dsi_cursor_sprite(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     return glass_plane_sprite(&((glass_dsi_obj_t *)MP_OBJ_TO_PTR(a[0]))->plane, a + 1);
@@ -537,6 +545,7 @@ void glass_dsi_cursor_tick(glass_dsi_obj_t *c) {
 }
 
 static const mp_rom_map_elem_t dsi_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&dsi_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_on), MP_ROM_PTR(&dsi_cursor_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_sprite), MP_ROM_PTR(&dsi_cursor_sprite_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_state), MP_ROM_PTR(&dsi_cursor_state_obj) },

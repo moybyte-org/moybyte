@@ -105,6 +105,7 @@ typedef struct {
 } glass_plane_t;
 
 void glass_plane_init(glass_plane_t *p);
+void glass_plane_free(glass_plane_t *p);
 void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle);
 void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle);
 void glass_plane_tick(glass_plane_t *p, int n, mp_obj_t fb, int angle);

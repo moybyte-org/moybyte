@@ -161,7 +161,7 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
         mp_raise_ValueError(MP_ERROR_TEXT("angle 90 or 270"));
     }
     mp_obj_t dsi = a[ARG_dsi].u_obj, ppa = a[ARG_ppa].u_obj;
-    glass_rot_obj_t *c = mp_obj_malloc(glass_rot_obj_t, type);
+    glass_rot_obj_t *c = mp_obj_malloc_with_finaliser(glass_rot_obj_t, type);
     c->shift_fly = false;
     glass_plane_init(&c->plane);
     c->shifts = c->shift_refused = 0;
@@ -664,6 +664,14 @@ static mp_obj_t rot_cursor_on(mp_obj_t self_in, mp_obj_t ptr) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(rot_cursor_on_obj, rot_cursor_on);
 
+// __del__: the plane's block goes with the compositor (a VM's sweep at a soft
+// reset finalises it).
+static mp_obj_t rot_release(mp_obj_t self_in) {
+    glass_plane_free(&((glass_rot_obj_t *)MP_OBJ_TO_PTR(self_in))->plane);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(rot_release_obj, rot_release);
+
 static mp_obj_t rot_cursor_sprite(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     return glass_plane_sprite(&((glass_rot_obj_t *)MP_OBJ_TO_PTR(a[0]))->plane, a + 1);
@@ -686,6 +694,7 @@ void glass_rot_cursor_tick(glass_rot_obj_t *c) {
 }
 
 static const mp_rom_map_elem_t rot_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&rot_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_on), MP_ROM_PTR(&rot_cursor_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_sprite), MP_ROM_PTR(&rot_cursor_sprite_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_state), MP_ROM_PTR(&rot_cursor_state_obj) },

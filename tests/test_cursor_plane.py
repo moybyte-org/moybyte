@@ -203,6 +203,9 @@ print('into', px(layer, x, y) == 0x8408)
 st = comp.cursor_state()
 print('state', st[0], st[1], (st[2], st[3]) == (x, y))
 assert comp.cursor_on(None) is False
+assert comp.cursor_on(p)
+comp.__del__()                                        # the finaliser a sweep runs
+print('del', comp.cursor_state()[0], comp.cursor_sprite(o0, o1, 4, 4, 2, 0, 0, False))
 '''
 
 
@@ -210,7 +213,9 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     """The boards' C binding (native/moy_glass/modmoy_glass_dsi.c, compiled
     into the desktop MicroPython) over a scan-buffer double: the show takes
     the pointer at its place, and a copy out of the shown buffer, into the
-    next frame's or into a layer, carries none of it."""
+    next frame's or into a layer, carries none of it. The plane's block is
+    off the VM's heap, so the compositor's finaliser gives it back, or every
+    soft reset strands one (`kstop`, tests/glass/test_memory.py)."""
     import subprocess
     from unix_mp import require_unix_mp
     exe = require_unix_mp("moy_glass", "moy_input",
@@ -220,4 +225,5 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     proc = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert proc.stdout.split() == ["show", "True", "True", "True", "scrub", "True", "True",
-                                   "into", "True", "state", "True", "True", "True"], proc.stdout
+                                   "into", "True", "state", "True", "True", "True",
+                                   "del", "False", "False"], proc.stdout

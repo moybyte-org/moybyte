@@ -61,6 +61,14 @@ void glass_plane_init(glass_plane_t *p) {
     p->stamps = p->moves = p->ticks = 0;
 }
 
+// The compositor's finaliser: the plane's block is off the VM's heap and
+// outlives a soft reset, so the object that made it gives it back.
+void glass_plane_free(glass_plane_t *p) {
+    p->ptr = MP_OBJ_NULL;
+    moy_kfree(p->c);
+    p->c = NULL;
+}
+
 void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle) {
     if (p->c == NULL) {
         return;
