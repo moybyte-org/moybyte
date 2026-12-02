@@ -20,8 +20,9 @@ panel light's (the idle ladder's top, `IdleLadder.brightness`); Name stores
 a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, the
 time zones, the paired browsers, the last crash record, the USB drive, App permissions
 (runtime/system/perms_ui.py), Achievements (runtime/system/achievements_ui.py),
-Licences (runtime/system/about_ui.py) and the System log
-(runtime/system/log_ui.py, `open_log`) are pages of
+Licences (runtime/system/about_ui.py), the System log
+(runtime/system/log_ui.py, `open_log`) and Set up, a new console's
+first-run sequence (runtime/system/setup_ui.py, `open_setup`), are pages of
 their own in place of the rows, one stack over the `_PAGES` table:
 `open_page` pushes one, Settings' way back pops it; the Wi-Fi
 panel (runtime/system/wifi_ui.py) is also what the bar's wifi popover holds
@@ -53,6 +54,7 @@ from log_ui import LogPage
 from perms_ui import PermsPage
 from settings_ui import SettingsPages
 import wifi_ui as _wifi_ui
+import ssh_service as _ssh
 from layers import Layer
 from audio_session import console_volume
 
@@ -183,7 +185,7 @@ _STABLE_BETA = ("Stable", "Beta")
 _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
-                "permissions": "App permissions"}
+                "permissions": "App permissions", "setup": "Set up"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -346,6 +348,10 @@ class SettingsLayer(Layer):
         self.permits = PermsPage(_pctx, self._sub, _pctx.damage)
         self.pages = SettingsPages(self, self._sub, _pctx.damage, self._drop)
         self.wifi = _wifi_ui.WifiPage(self, self._sub, _pctx.damage)
+        self._damage = _pctx.damage
+        self.setup = None             # Set up's page, made at its first open (`open_setup`)
+        self.setup_alone = False      # the setup was opened over no rows (`open_setup`)
+        self._setup_joined = False    # a join on the Wi-Fi page the setup opened: back to it
         import settings_rows           # it reads this module's tables: imported once they are made
         self.rows = settings_rows.RowsPage(self, self._host)
         self.back_title = "Settings"
@@ -623,12 +629,14 @@ class SettingsLayer(Layer):
 
     def wifi_leave(self):
         """The panel's exit: the typing ends and the lease goes, unless the
-        other container still shows the panel. A scan or join still running
-        is let go with it (a join the station finishes stays joined)."""
+        other container still shows the panel or the setup it came from
+        shows the connection. A scan or join still running is let go with
+        it (a join the station finishes stays joined)."""
         ws = self.ws
         self.wifi_pick = None
         pop = ws.sysmenu
-        if not self.showing("wifi") and not (pop.open and pop.widget == "wifi"):
+        if not self.showing("wifi") and not self.showing("setup") and not (
+                pop.open and pop.widget == "wifi"):
             self.wifi_scanning = False
             self.wifi_joining = None
             self._wifi_unwatch()
@@ -825,6 +833,8 @@ class SettingsLayer(Layer):
             ws.confirm.tell(card[0], card[1])
         elif not ok and locked and not pw:
             self._wifi_ask(ssid)
+        if ok and self.showing("setup"):
+            self._setup_joined = True     # the setup's Wi-Fi step, from the next frame
         addon = getattr(ws, "addon", None)
         if ok and addon is not None:
             addon.nudge()       # a console with no browser console fetches it now
@@ -1189,6 +1199,64 @@ class SettingsLayer(Layer):
         if kind == "level":                     # VOLUME / BRIGHTNESS
             self.set_level(key, self.level(key)[0] + d)
 
+    def set_name(self, name):
+        """The console's Name stored, where it changed: what the network
+        knows it by follows (`ssh_service.rename`)."""
+        ws = self.ws
+        if name != str(ws.system.get("name", "") or ""):
+            ws.system.set("name", name)
+            _ssh.rename(ws)
+
+    # -- Set up (runtime/system/setup_ui.py) -------------------------------------------
+
+    def open_setup(self, alone):
+        """The setup's first step, over the rows; `alone` where Settings was
+        opened for it (a new console's first frame), so that leaving the
+        setup leaves Settings. It is asked once: the `setup` row goes."""
+        self.setup_alone = alone
+        if self.setup is None:
+            import setup_ui
+            self.setup = setup_ui.SetupPage(self, self._sub, self._damage)
+        if self.ws.system.get("setup") is not None:
+            self.ws.system.delete("setup")
+        self.open_page("setup")
+
+    def setup_done(self, then=None):
+        """The setup's last step done, or skipped whole: what was given
+        kept, and Settings left at the frame's tail, then `then()` (the
+        hand-over's open), so nothing it opens is under Settings' exit."""
+        self.setup_alone = False
+        self._drop("setup")
+
+        def done():
+            self.leave()
+            if then is not None:
+                then()
+        self.ws.defer(done, toast=then is not None)
+
+    @property
+    def view_owed(self):
+        """A theme card's picture the setup's page waits for (`uitree_pics`):
+        the console decodes it before the frame paints (`idle_step`)."""
+        return self.page == "setup" and self.setup.engine.view_owed
+
+    def idle_step(self):
+        self.setup.engine.idle_step()
+
+    def _setup_open(self, _pid=None):
+        self.setup.open()
+
+    def _setup_leave(self):
+        self.wifi_leave()             # the lease its Wi-Fi step kept
+        if self.setup_alone:
+            self.setup_alone = False
+            self.ws.defer(self.leave, toast=False)
+
+    def _setup_draw(self):
+        ws = self.ws
+        self.setup.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                        _lb.metric_class() == _lb.DESK, self._dt)
+
     def commit_name(self):
         """Store the Name being typed, if it changed: every way out of
         Settings calls this (Enter and focus leaving are the field's own), so
@@ -1200,6 +1268,8 @@ class SettingsLayer(Layer):
         the Wi-Fi panel's radio lease ends with the visit."""
         self.commit_name()
         self._drop("wifi")
+        self.setup_alone = False      # Settings is going already
+        self._drop("setup")
         self.rows.close()
         for page in _PAGES:
             self._close_engine(page)
@@ -1211,8 +1281,9 @@ class SettingsLayer(Layer):
             self.pages.close(page)
         else:
             holder = _ENGINES.get(page)
-            if holder is not None:
-                getattr(self, holder).close()
+            held = getattr(self, holder) if holder is not None else None
+            if held is not None:          # Set up's, made at its first open
+                held.close()
 
     def level(self, key):
         """A level row's (value, lowest, highest): the stored value, else the
@@ -1319,6 +1390,8 @@ class SettingsLayer(Layer):
         password prompt."""
         if self.page == "wifi":
             return self.wifi_pick is not None
+        if self.page == "setup":
+            return Layer.typing(self)
         return (self.page is None and self._focused == "name" and self.ws.text.can_type()
                 and Layer.typing(self))
 
@@ -1361,6 +1434,9 @@ class SettingsLayer(Layer):
             return True
         if view == "achievements" and self.achievements.keys(i):
             return True
+        if view == "setup":
+            self.setup.keys(i)
+            return True
         if view is None:
             self.rows.keys(i)
         else:
@@ -1401,6 +1477,11 @@ class SettingsLayer(Layer):
         band, wherever the bar sits); the frame draws the bar over them."""
         ws = self.ws
         self._dt = dt
+        if self._setup_joined:
+            self._setup_joined = False
+            if self.page == "wifi" and self.showing("setup"):
+                self._drop("wifi")
+                self.setup.focus("next")      # it reads Next now
         _lb.ground_round(ws.sys_canvas, self._content(), ws.theme_colors["panel"])
         self._draw_page()
 
@@ -1518,11 +1599,13 @@ _PAGES = {
                  lambda sl: sl.licences.back()),
     "log": ("about", _L._log_open, None, _L._log_draw, "log", None),
     "permissions": ("about", _L._perms_open, None, _L._perms_draw, "permissions", None),
+    "setup": ("setup", _L._setup_open, _L._setup_leave, _L._setup_draw, "setup",
+              lambda sl: sl.setup.back()),
 }
 del _L
 # The pages over the rows drawn by a uitree engine: name -> the attribute holding it.
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
-            "permissions": "permits"}
+            "permissions": "permits", "setup": "setup"}
 
 
 def board_name():

@@ -292,10 +292,7 @@ def brightness_set():
 
 def name_set():
     """The Name, stored once an edit (Enter, focus leaving, Settings left)."""
-    ws = uitree_app.env().ws
-    if s.name != str(ws.system.get("name", "") or ""):
-        ws.system.set("name", s.name)
-        _ssh.rename(ws)
+    uitree_app.env().set_name(s.name)
 
 
 def name_done():
@@ -328,6 +325,13 @@ for _key, _label, _does in (
         ("achievements", "Achievements", ach_open), ("licences", "Licences", _page("licences")),
         ("log", "System log", _page("log"))):
     ui.action(_key, say(_label) if _label.isupper() else _label, _does, hint="Open")
+def setup_again():
+    uitree_app.env().open_setup(False)
+
+
+ui.action("setup", "Set up again", setup_again, hint="Open")
+
+
 def offline_press():
     uitree_app.env().ws.console_offline.press()
 
@@ -412,6 +416,7 @@ def rows_page():
             ui.link("achievements", "{ach_words}")
             ui.link("licences")
             ui.link("log")
+            ui.link("setup")
 
 
 class RowsPage:

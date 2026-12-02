@@ -728,6 +728,7 @@ def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e
     import simulate_desktop as sim
     args = sim.parse_args(["--save-dir", str(tmp_path / "carts")])
     ws = sim.build_workstation(args)
+    ws.system.delete("setup")           # a new save dir's first-run setup is not this test's
     from runtime import host_app
     drv = host_app.ConsoleDriver(ws)
     drv.frame(1 / 30)

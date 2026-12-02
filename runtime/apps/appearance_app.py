@@ -3,7 +3,7 @@
 #   walls                            the wallpapers' page: tabs over cards
 #   fill                             the pages' states from the layer and the choices
 #   AppearanceAppLayer               the app: the choices, the changes, NAME, the pictures put
-#   AppearanceAppLayer._preview      a theme's card picture: its colours
+#   draw_theme_card                  a theme's card picture: its colours (Set up draws it too)
 #   AppearanceAppLayer._draw_wall    a wallpaper's card picture
 """The Appearance page (docs/history/look_2026-10.md step 20), a `uitree`
 page the C engine lays out and paints.
@@ -326,7 +326,7 @@ def fill(lay):
     variant = ch["variant"]
     rows = []
     for n in lay.themes():
-        rows.append({"id": n, "title": _title(n), "sub": DOT.join(lay.modes_of(n)),
+        rows.append({"id": n, "title": theme_title(n), "sub": DOT.join(lay.modes_of(n)),
                      "pic": lay.theme_pic(n, variant)})
     _set(lay, "themes", rows)
     _set(lay, "theme", name)
@@ -348,7 +348,7 @@ def fill(lay):
                 cur = a[0]
         _set(lay, "accent", cur)
     tints = [t[0] for t in lay.tints]
-    _picks(lay, "tint", [""] + tints, ["None"] + [_title(t) for t in tints],
+    _picks(lay, "tint", [""] + tints, ["None"] + [theme_title(t) for t in tints],
            ch["tint"] if ch["tint"] in tints else "")
     pics, carts = lay.wall_rows(ch)        # (the titles wall_title reads)
     tab, key = lay.wall_now()
@@ -520,7 +520,7 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
             return "Custom" + DOT + "saved as you go"
         modes = self.modes_of(name)
         mode = modes[0 if ch["variant"] == "light" else len(modes) - 1]
-        return _title(name) + " " + mode + DOT + ("store" if ch["store"] else "built in")
+        return theme_title(name) + " " + mode + DOT + ("store" if ch["store"] else "built in")
 
     def accents_offered(self, ch):
         """Whether the theme in use (a custom one's source) offers accent
@@ -653,12 +653,12 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
         return self._surf.canvas().new_layer(w, h)
 
     def theme_pic(self, name, variant):
-        p = self._pic(name, variant)
+        p = theme_card(name, variant)
         face = _C.font("title")[0]
 
         def render(w, h):
             cv = self._layer(w, h)
-            self._preview(cv, w, h, p)
+            draw_theme_card(cv, w, h, p, self.desk, 1 if self.desk else max(1, self._surf.font_scale()))
             return cv
         return self._put("theme:" + name, (p, face, self._surf.font_scale()), render)
 
@@ -675,58 +675,6 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
         made = (item, on, ch["wallpaper"], ch["picture"], self._theme.colors()["desktop"],
                 self._surf.font_scale())
         return self._put("wall:" + key, made, render)
-
-    @staticmethod
-    def _pic(name, variant):
-        """Theme `name`'s card picture's colours and widths in `variant`:
-        (ground, bar, bar line width, bar line, frame width, card radius,
-        frame, surface, ink index, accent, value), the look's leaves where
-        it sets them, else the tokens'."""
-        tok = theme_colors(name, variant)
-        lk = theme_look(name, variant)
-        return (_look_colour(lk, "home_bg", tok["desktop"]),
-                _look_colour(lk, "bar.fill", tok["bar"]),
-                lk.get("bar.line.w", LOOK_NONE),
-                _look_colour(lk, "bar.line.c", tok["border"]),
-                lk.get("win.frame.w", LOOK_NONE),
-                lk.get("card_r", 0),
-                _look_colour(lk, "win.frame.c", tok["border"]),
-                tok["surface"], _index(tok["ink"]), tok["accent"], tok["value"])
-
-    def _preview(self, cv, w, h, p):
-        """A theme's card picture (`_pic`), as its home shows it: its ground
-        (the look's home ground, else `desktop`), its bar with the bar's
-        line, a panel in its window frame (else a `border` hairline) at its
-        card radius holding "Aa" in the live theme's title face and its ink,
-        and its accent (and its value, where that is another colour) as
-        dots."""
-        desk = self.desk
-        k = 1 if desk else max(1, self._surf.font_scale())
-        _fill(cv, 0, 0, w, h, p[0])
-        bh = (14 if desk else 8) * k
-        _fill(cv, 0, 0, w, bh, p[1])
-        lw = _look_px(p[2], k)
-        if lw:
-            _fill(cv, 0, bh - lw, w, lw, p[3])
-        m = (14 if desk else 6) * k
-        py = bh + (10 if desk else 5) * k
-        pw = w - 2 * m
-        ph = h - py - (10 if desk else 5) * k
-        fw = _look_px(p[4], k) or k
-        rad = p[5]
-        rad = min(max(0, rad) * k // 2, ph // 3) if rad != LOOK_NONE else 2 * k
-        _shape(cv, m, py, pw, ph, rad, p[6])
-        _shape(cv, m + fw, py + fw, pw - 2 * fw, ph - 2 * fw, max(0, rad - fw), p[7])
-        _aa(cv, 2 * m, py, ph, p[8])
-        d = (16 if desk else 8) * k
-        xr = pw - d
-        acc = p[9]
-        val = p[10]
-        if val != acc:
-            _shape(cv, xr, py + ph // 2 - d - k, d, d, d // 2, acc)
-            _shape(cv, xr, py + ph // 2 + k, d, d, d // 2, val)
-        else:
-            _shape(cv, xr, py + (ph - d) // 2, d, d, d // 2, acc)
 
     def _draw_wall(self, cv, w, h, item):
         kind = item[2]
@@ -779,6 +727,60 @@ class AppearanceAppLayer(uitree_app.app_layer("appearance", "Appearance", build)
             cv.rect(0, 0, w, h, 12)
             cv.rect(0, h * 2 // 3, w, h - h * 2 // 3, n["dark_green"])
             cv.circ(w * 3 // 4, h // 3, max(2, h // 8), n["yellow"])
+
+
+# -- a theme's card picture, which Set up's cards draw too (setup_ui.py) ----------
+
+def theme_card(name, variant):
+    """Theme `name`'s card picture's colours and widths in `variant`:
+    (ground, bar, bar line width, bar line, frame width, card radius,
+    frame, surface, ink index, accent, value), the look's leaves where
+    it sets them, else the tokens'."""
+    tok = theme_colors(name, variant)
+    lk = theme_look(name, variant)
+    return (_look_colour(lk, "home_bg", tok["desktop"]),
+            _look_colour(lk, "bar.fill", tok["bar"]),
+            lk.get("bar.line.w", LOOK_NONE),
+            _look_colour(lk, "bar.line.c", tok["border"]),
+            lk.get("win.frame.w", LOOK_NONE),
+            lk.get("card_r", 0),
+            _look_colour(lk, "win.frame.c", tok["border"]),
+            tok["surface"], _index(tok["ink"]), tok["accent"], tok["value"])
+
+
+def draw_theme_card(cv, w, h, p, desk, k):
+    """A theme's card picture (`theme_card`), as its home shows it: its ground
+    (the look's home ground, else `desktop`), its bar with the bar's
+    line, a panel in its window frame (else a `border` hairline) at its
+    card radius holding "Aa" in the live theme's title face and its ink,
+    and its accent (and its value, where that is another colour) as
+    dots; `desk` and `k` the scale it is drawn at (a desk's 1, else the
+    font scale)."""
+    _fill(cv, 0, 0, w, h, p[0])
+    bh = (14 if desk else 8) * k
+    _fill(cv, 0, 0, w, bh, p[1])
+    lw = _look_px(p[2], k)
+    if lw:
+        _fill(cv, 0, bh - lw, w, lw, p[3])
+    m = (14 if desk else 6) * k
+    py = bh + (10 if desk else 5) * k
+    pw = w - 2 * m
+    ph = h - py - (10 if desk else 5) * k
+    fw = _look_px(p[4], k) or k
+    rad = p[5]
+    rad = min(max(0, rad) * k // 2, ph // 3) if rad != LOOK_NONE else 2 * k
+    _shape(cv, m, py, pw, ph, rad, p[6])
+    _shape(cv, m + fw, py + fw, pw - 2 * fw, ph - 2 * fw, max(0, rad - fw), p[7])
+    _aa(cv, 2 * m, py, ph, p[8])
+    d = (16 if desk else 8) * k
+    xr = pw - d
+    acc = p[9]
+    val = p[10]
+    if val != acc:
+        _shape(cv, xr, py + ph // 2 - d - k, d, d, d // 2, acc)
+        _shape(cv, xr, py + ph // 2 + k, d, d, d // 2, val)
+    else:
+        _shape(cv, xr, py + (ph - d) // 2, d, d, d // 2, acc)
 
 
 # -- drawing in another theme's colours ----------------------------------------------
@@ -865,7 +867,7 @@ def _index(v):
     return v if v < RGB else nearest_of(v)
 
 
-def _title(name):
+def theme_title(name):
     """A theme's name as its card says it."""
     return name[:1].upper() + name[1:]
 

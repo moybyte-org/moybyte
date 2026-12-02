@@ -137,10 +137,15 @@ class BootCarts:
                 store.sweep_store(root, seed)
                 shelf = store.catalogue(root)  # the shelf; a cart's payloads at open
                 sram_census("scanned")
+                # A store with no cart is a new console's (the core carts
+                # cannot be removed): its first frame opens the setup.
+                new = not shelf
                 # The seed after the scan: the shelf's versions say what to
                 # write, and only what it wrote is read again.
                 shelf = store.seed(seed, root, shelf, progress=self.seed_progress)
                 sram_census("seeded")
+                if new and shelf:
+                    store.mark_setup(root)
                 return shelf
 
             carts = _scan_and_seed() if session is None else session(_scan_and_seed)

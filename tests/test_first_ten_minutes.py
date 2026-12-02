@@ -16,13 +16,18 @@ asks a surface is only WHERE a control is.
   keyboard  the trial's stand: a USB mouse's clicks and a USB keyboard's
             keys, the game played by the arrows and Z
 
-The journey: boot to the desk; the Moy menu, Settings; Name typed; Wi-Fi
-joined with a password typed; a console password left unset (touch) or set
-in the Terminal (keyboard: the only place one can be set today, #28);
-Projects, Moy's Jump, Change, which opens Editor Junior; Level 2's gap
-fixed by one rule ("A pressed -> jump") in three picks; Play, the gap
-jumped and Level 3 reached. The T-Deck's 320x240 handheld tier walks the
-same Settings and opens Moy's Jump in its full Editor. Every step's taps,
+The journey: boot to the desk with the first-run setup over it
+(runtime/system/setup_ui.py, a new store's, `build_workstation(setup=True)`);
+Hello; a look picked (touch) or kept (keyboard); Wi-Fi joined with a
+password typed on Settings' Wi-Fi page, which comes back to the setup;
+the Name typed; a console password left unset (touch) or set in the
+Terminal beside the setup, which holds nothing back (keyboard: the only
+place one can be set today, #28); the setup's Make a game, which hands
+Moy's Jump over to Editor Junior; Level 2's gap fixed by one rule ("A
+pressed -> jump") in three picks; Play, the gap jumped and Level 3
+reached. The T-Deck's 320x240 handheld tier walks the same setup by its
+trackball and keyboard, and the CoreS3's by its gamepad alone, each to
+Moy's Jump in the full Editor. Every step's taps,
 keys and frames and its smallest control as drawn (in mm of glass; the
 desk's title-strip buttons hit wider than they draw, `_strip_button_hit`)
 are recorded, the taps and keys pinned in `TAPS`, and nothing
@@ -40,6 +45,7 @@ import pytest
 from runtime import host_app
 from runtime import moy_input as mi
 from runtime import os_log
+from runtime import setup_ui
 from runtime import ssh_service
 from runtime.console_osk import K_CHAR, K_ENTER, K_PAGE, K_SHIFT, K_SPACE
 from ws_helpers import ship_shelf
@@ -57,6 +63,10 @@ P4_INPUTS = (("touch", "touch"), ("local", "keys"))
 # trackball, which the hints name ("tdeck"), and its touch panel.
 TDECK_INPUTS = (("local", "tdeck"), ("touch", "touch"))
 
+# The CoreS3 SE with its gamepad (firmware/m5stack_cores3_se, INPUT_KINDS):
+# the pad, the touch panel.
+PAD_INPUTS = (("pad", "pad"), ("touch", "touch"))
+
 NAME = "Kitchen Moy"
 WIFI = "Home WiFi"
 WIFI_PW = "sunflower"
@@ -68,51 +78,63 @@ CONSOLE_PW = "moonbeam42"
 TAPS = {
     "touch": {
         "boot": (0, 0),
-        "open settings": (2, 0),
-        "name the console": (15, 0),      # the field; Shift, 7 letters, Space, Shift, 3; Enter
-        "join wi-fi": (12, 0),            # Wi-Fi, the network, 9 letters, Enter
+        "hello": (1, 0),                  # Start
+        "pick a look": (2, 0),            # the Blocks card, Next
+        "join wi-fi": (13, 0),            # Choose a network, the network, 9 letters, Enter; Next
+        "name the console": (14, 0),      # Shift, 7 letters, Space, Shift, 3; Enter
         "skip the password": (0, 0),
-        "back to the desk": (1, 0),
-        "open moy's jump": (3, 0),        # Projects, the card, Change
+        "make a game": (1, 0),            # Make a game: Moy's Jump in Junior
         "add a rule": (4, 0),             # + rule, A pressed, its +, jump
         "play it": (7, 0),                # Play; the stick held as A is tapped five times
     },
     "keyboard": {
         "boot": (0, 0),
-        "open settings": (2, 0),
-        "name the console": (1, 12),      # the field; the name with its Shifts, Enter
-        "join wi-fi": (2, 10),
         "set a password": (2, 18),        # Terminal; `passwd moonbeam42`, Enter; its X
-        "back to the desk": (1, 0),
-        "open moy's jump": (3, 0),
+        "hello": (1, 0),
+        "pick a look": (1, 0),            # the look kept: Next
+        "join wi-fi": (3, 10),            # Choose a network, the network; 9 letters, Enter; Next
+        "name the console": (0, 12),      # the name, Enter
+        "make a game": (1, 0),
         "add a rule": (4, 0),
         "play it": (1, 6),                # Play; Right held as Z is pressed five times
     },
     "tdeck": {
         "boot": (0, 0),
-        "open settings": (1, 6),          # the bar's Moy; down past the card's verbs; Enter
-        "name the console": (0, 19),      # down to Name, Enter, the name, Enter
-        "join wi-fi": (0, 17),            # up to Wi-Fi, Enter, Enter on the network, 9 letters, Enter
-        "back to the home": (2, 0),       # the bar's back, twice
-        "open moy's jump": (0, 9),        # E to Make thrice, Right five times, C
+        "hello": (0, 1),                  # Enter on Start
+        "pick a look": (0, 1),            # Enter on Next
+        "join wi-fi": (0, 14),            # up to Choose a network, Enter; Enter on the network,
+                                          # 9 letters, Enter; Enter on Next
+        "name the console": (0, 12),      # the name, Enter
+        "make a game": (0, 2),            # up to Make a game, Enter
+    },
+    "pad": {
+        "boot": (0, 0),
+        "hello": (0, 1),                  # A on Start
+        "pick a look": (0, 1),            # A on Next
+        "join wi-fi": (0, 1),             # A on Skip
+        "name the console": (0, 1),       # Start, the keyboard's Enter
+        "make a game": (0, 2),            # up to Make a game, A
     },
 }
 
 
 class Journey:
-    """One person's hand on a fresh console: on a P4, `hand` "touch" (finger
-    taps, the on-screen keyboard) or "keyboard" (mouse clicks, typed keys);
-    on a T-Deck, "tdeck" (its trackball and keyboard, a tap on the bar)."""
+    """One person's hand on a new console, its first-run setup due: on a
+    P4, `hand` "touch" (finger taps, the on-screen keyboard) or "keyboard"
+    (mouse clicks, typed keys); on the handheld tier, "tdeck" (the T-Deck's
+    trackball and keyboard) or "pad" (the CoreS3's gamepad)."""
 
     def __init__(self, tmp_path, hand):
         self.hand = hand
-        if hand == "tdeck":
-            ws = self.ws = host_app.build_workstation(str(tmp_path / "carts"))
-            ws.use_inputs(list(TDECK_INPUTS))
+        if hand in ("tdeck", "pad"):
+            # pad=True: the boards' sixteen buttons, Start among them
+            ws = self.ws = host_app.build_workstation(str(tmp_path / "carts"), setup=True,
+                                                      pad=hand == "pad")
+            ws.use_inputs(list(TDECK_INPUTS if hand == "tdeck" else PAD_INPUTS))
         else:
             ws = self.ws = host_app.build_workstation(
                 str(tmp_path / "carts"), sys_size=(1024, 600), font_scale=1, windowed=True,
-                panel_diagonal_in=7.0)
+                panel_diagonal_in=7.0, setup=True)
             ws.use_inputs(list(P4_INPUTS))
         ship_shelf(ws, "device")
         self.drv = host_app.ConsoleDriver(ws)
@@ -218,10 +240,16 @@ class Journey:
         return self.ws.menu_ui._host.box(label), "the menu's %s" % label
 
     def _settings_at(self, r):
-        if r is None:
-            return None
+        """A Settings stop's rect on the glass: in its desk window on a P4,
+        where it drew on a handheld."""
+        if r is None or self.hand in ("tdeck", "pad"):
+            return r
         cx, cy = self.ws.wm.windows["settings"].content_rect()[:2]
         return (cx + r[0], cy + r[1], r[2], r[3])
+
+    def setup(self, key, label):
+        """A stop of the setup's page."""
+        return self._settings_at(self.ws.settings_layer._sub.box(key)), "Set up's %s" % label
 
     def settings_row(self, sid, label):
         return self._settings_at(self.ws.settings_layer._host.box(sid)), "Settings' %s" % label
@@ -275,6 +303,14 @@ class Journey:
         self.frame()
         self._step[2] += 1
 
+    def pad(self, name):
+        """One press of the gamepad's `name` (a, b, up, down, ...)."""
+        self.drv.hold(name, True, source="pad")
+        self.frame()
+        self.drv.hold(name, False, source="pad")
+        self.frame()
+        self._step[2] += 1
+
     def walk(self, focused, want, code, what, limit=16):
         """The trackball rolled (`code`) until `focused()` is `want`, the
         focus a person watches move, then the stop it rests on seen."""
@@ -282,12 +318,16 @@ class Journey:
             was = focused()
             if was == want:
                 return
-            self.key(code)
+            if self.hand == "pad":
+                self.pad(code)
+            else:
+                self.key(code)
             for _ in range(8):                  # a carousel glides to its next card
                 if focused() != was:
                     break
                 self.frame()
-        assert focused() == want, "%s: the trackball never reached %s" % (self._step[0], what)
+        assert focused() == want, "%s: the %s never reached %s" % (
+            self._step[0], "pad" if self.hand == "pad" else "trackball", what)
 
     # -- typing -------------------------------------------------------------------
 
@@ -339,42 +379,13 @@ class Journey:
 
 def _first_ten_minutes(j):
     ws = j.ws
+    sl = ws.settings_layer
 
     j.step("boot")
-    j.until(lambda: ws.screen == "desk", "the desk")
+    j.until(lambda: ws.screen == "settings" and sl.page == "setup", "the setup over the desk")
+    assert ws.wm.desk_open(), "the setup is a window on the desk"
+    assert ws.system.get("setup") is None, "asked once: the row went as it opened"
     j.frame(2)
-
-    j.step("open settings")
-    j.tap(*j.bar("menu", "the bar's Moy"))
-    j.until(lambda: ws.modal_layer() is not None, "the Moy menu")
-    j.tap(*j.menu_row("Settings"))
-    j.until(lambda: "settings" in ws.wm.windows, "the Settings window")
-    j.frame(2)
-
-    j.step("name the console")
-    j.tap(*j.settings_row("name", "Name"))
-    j.until(lambda: ws.input_policy.typing(), "the Name field typing")
-    j.type(NAME)
-    j.until(lambda: ws.system.get("name") == NAME, "the name kept")
-
-    j.step("join wi-fi")
-    j.tap(*j.settings_row("wifi", "Wi-Fi"))
-    j.until(lambda: j.ws.settings_layer.page == "wifi", "the Wi-Fi page")
-    j.until(lambda: list(ws.settings_layer.wifi.engine.s._v["nets"]), "the networks")
-    j.frame(2)
-    j.tap(*j.network(WIFI))
-    j.until(lambda: ws.input_policy.typing(), "the password field typing")
-    j.type(WIFI_PW)
-    j.until(lambda: ws.wifi.status()[:2] == (True, WIFI), "the console on " + WIFI)
-    assert {"ssid": WIFI, "password": WIFI_PW} in host_app.moy_carts.load_wifi(str(ws.carts_root))
-
-    if j.hand == "touch":
-        j.step("skip the password")
-        assert not ssh_service.is_set(ws), "a fresh console has no password"
-
-    j.step("back to the desk")
-    j.tap(*j.window_x("settings"))
-    j.until(lambda: "settings" not in ws.wm.windows, "Settings closed")
 
     if j.hand != "touch":
         j.step("set a password")
@@ -386,18 +397,54 @@ def _first_ten_minutes(j):
         assert ssh_service.is_password(ws, CONSOLE_PW)
         j.tap(*j.window_x("terminal"))
         j.until(lambda: "terminal" not in ws.wm.windows, "the Terminal closed")
+        assert sl.page == "setup", "the setup waited beside it"
 
-    j.step("open moy's jump")
-    j.tap(*j.desk_icon("Projects"))
-    j.until(lambda: "projects" in ws.wm.windows, "Projects")
+    j.step("hello")
+    j.tap(*j.setup("next", "Start"))
+    j.until(lambda: setup_ui.s.step == "look", "the looks")
     j.frame(2)
-    j.tap(*j.card("Moy's Jump"))
-    j.until(lambda: ws.projects_grid.items[ws.projects_grid.sel].get("title") == "Moy's Jump",
-            "Moy's Jump picked")
+
+    j.step("pick a look")
+    if j.hand == "touch":
+        j.tap(*j.setup("blocks/use_theme", "Blocks"))
+        j.until(lambda: ws.look.theme_name == "blocks", "Blocks on")
+        assert ws.system.get("theme") == "blocks"
+    j.tap(*j.setup("next", "Next"))
+    j.until(lambda: setup_ui.s.step == "wifi", "the Wi-Fi step")
     j.frame(2)
-    j.tap(*j.verb("change"))
+
+    j.step("join wi-fi")
+    j.tap(*j.setup("wifi_open", "Choose a network"))
+    j.until(lambda: sl.page == "wifi", "Settings' Wi-Fi page")
+    j.until(lambda: list(sl.wifi.engine.s._v["nets"]), "the networks")
+    j.frame(2)
+    j.tap(*j.network(WIFI))
+    j.until(lambda: ws.input_policy.typing(), "the password field typing")
+    j.type(WIFI_PW)
+    j.until(lambda: ws.wifi.status()[:2] == (True, WIFI), "the console on " + WIFI)
+    assert {"ssid": WIFI, "password": WIFI_PW} in host_app.moy_carts.load_wifi(str(ws.carts_root))
+    j.until(lambda: sl.page == "setup" and setup_ui.s.connected, "back on the setup, joined")
+    j.frame(2)
+    j.tap(*j.setup("next", "Next"))
+    j.until(lambda: setup_ui.s.step == "name", "the Name step")
+
+    j.step("name the console")
+    j.until(lambda: ws.input_policy.typing(), "the Name field typing")
+    j.type(NAME)
+    j.until(lambda: ws.system.get("name") == NAME, "the name kept")
+    j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    j.frame(2)
+
+    if j.hand == "touch":
+        j.step("skip the password")
+        assert not ssh_service.is_set(ws), "a fresh console has no password"
+
+    j.step("make a game")
+    j.tap(*j.setup("make", "Make a game"))
     j.until(lambda: getattr(ws, "editor_app", None) is not None and ws.editor_app.junior,
             "Editor Junior")
+    j.until(lambda: "settings" not in ws.wm.windows, "Settings closed behind the setup")
+    assert ws.cart.get("title") == "Moy's Jump"
     j.until(lambda: ws.editor_app.playing(), "the game beside the rules")
     jr = ws.editor_desk.junior_view()
     assert jr.level == 1, "the starter opens on Level 2, the gap"
@@ -467,69 +514,85 @@ def _over_the_gap(j, ns):
     j.frame(4)
 
 
-def test_the_first_ten_minutes_on_a_t_deck(tmp_path, capfd):
-    """The same minutes on the handheld tier, 320x240, by the T-Deck Plus's
-    trackball and keyboard and a tap on the bar: Settings by the Moy
-    menu, Name, Wi-Fi, back to the home, Moy's Jump in the Editor from
-    Make. A handheld makes in the full Editor (Junior is the big screens',
-    docs/junior_learning_2026-12.md Q11), and its first make there, Level
-    2's jump block, is not walked here (#28)."""
-    j = Journey(tmp_path, "tdeck")
+def _handheld(j):
+    """The setup on the handheld tier, 320x240, a full-screen page under the
+    bar, by the stops focus walks: the T-Deck Plus's trackball and keyboard
+    (`tdeck`), or the CoreS3's gamepad alone (`pad`), which skips the Wi-Fi
+    and keeps the default name (its on-screen keyboard's Enter), the steps
+    a pad can skip with one press. Its hand-over is Moy's Jump in the full Editor (Junior is the big
+    screens', docs/junior_learning_2026-12.md Q11); the first make there,
+    Level 2's jump block, is not walked here (#28)."""
     ws = j.ws
     sl = ws.settings_layer
-    down, up, right = mi.KEY_DOWN, mi.KEY_UP, mi.KEY_RIGHT
+    sub = sl._sub
+    pad = j.hand == "pad"
+    up, down = ("up", "down") if pad else (mi.KEY_UP, mi.KEY_DOWN)
+
+    def press():
+        j.pad("a") if pad else j.key(0x0D)
 
     j.step("boot")
-    j.until(lambda: ws.screen == "launcher", "the home")
+    j.until(lambda: ws.screen == "settings" and sl.page == "setup", "the setup")
     j.frame(2)
 
-    j.step("open settings")
-    j.tap(*j.bar("menu", "the bar's Moy"))
-    j.until(lambda: ws.modal_layer() is not None, "the Moy menu")
-    j.walk(lambda: ws.sysmenu.items[ws.sysmenu.sel][-1], "Settings", down, "Settings")
-    j.seen(ws.menu_ui._host.box("Settings"), "the menu's Settings")
-    j.key(0x0D)
-    j.until(lambda: ws.screen == "settings", "Settings")
+    j.step("hello")
+    j.walk(sub.focused, "next", down, "Start")
+    j.seen(*j.setup("next", "Start"))
+    press()
+    j.until(lambda: setup_ui.s.step == "look", "the looks")
 
-    j.step("name the console")
-    j.walk(sl._host.focused, "name", down, "Name")
-    j.seen(sl._host.box("name"), "Settings' Name")
-    j.key(0x0D)                                     # a focused field opens on Enter
-    j.until(lambda: ws.input_policy.typing(), "the Name field typing")
-    j.type(NAME)
-    j.until(lambda: ws.system.get("name") == NAME, "the name kept")
+    j.step("pick a look")
+    j.walk(sub.focused, "next", down, "Next")
+    press()
+    j.until(lambda: setup_ui.s.step == "wifi", "the Wi-Fi step")
 
     j.step("join wi-fi")
-    j.walk(sl._host.focused, "wifi", up, "Wi-Fi")
-    j.seen(sl._host.box("wifi"), "Settings' Wi-Fi")
-    j.key(0x0D)
-    j.until(lambda: sl.page == "wifi" and sl._sub.focused() is not None, "the Wi-Fi page")
-    j.walk(sl._sub.focused, "net0/join", down, WIFI)
-    j.seen(sl._sub.box("net0/join"), WIFI)
-    j.key(0x0D)
-    j.until(lambda: ws.input_policy.typing(), "the password field typing")
-    j.type(WIFI_PW)
-    j.until(lambda: ws.wifi.status()[:2] == (True, WIFI), "the console on " + WIFI)
+    if pad:
+        j.walk(sub.focused, "next", down, "Skip")
+        press()
+    else:
+        j.walk(sub.focused, "wifi_open", up, "Choose a network")
+        j.seen(*j.setup("wifi_open", "Choose a network"))
+        press()
+        j.until(lambda: sl.page == "wifi" and sub.focused() is not None, "the Wi-Fi page")
+        j.walk(sub.focused, "net0/join", down, WIFI)
+        j.seen(sub.box("net0/join"), WIFI)
+        press()
+        j.until(lambda: ws.input_policy.typing(), "the password field typing")
+        j.type(WIFI_PW)
+        j.until(lambda: ws.wifi.status()[:2] == (True, WIFI), "the console on " + WIFI)
+        j.until(lambda: sl.page == "setup" and sub.focused() == "next", "back on the setup")
+        press()
+    j.until(lambda: setup_ui.s.step == "name", "the Name step")
 
-    j.step("back to the home")
-    for _ in range(2):                              # the Wi-Fi page, then Settings
-        j.tap(ws.bar_layer.back_rect(ws.screen), "the bar's back")
-        j.frame(2)
-    j.until(lambda: ws.screen == "launcher", "the home")
+    j.step("name the console")
+    j.until(lambda: ws.input_policy.typing(), "the Name field typing")
+    if pad:
+        assert ws.osk.shown, "the on-screen keyboard came up for the Name"
+        j.pad("start")                              # the keyboard's Enter: nothing typed, on
+    else:
+        j.type(NAME)
+        j.until(lambda: ws.system.get("name") == NAME, "the name kept")
+    j.until(lambda: setup_ui.s.step == "make", "the Make step")
 
-    j.step("open moy's jump")
-    j.walk(lambda: ws.launcher.tab, "make", ord("e"), "Make")    # the strip: "Q E Tabs"
-    j.walk(lambda: ws.launcher.items[ws.launcher.sel].get("title"), "Moy's Jump", right,
-           "Moy's Jump")
-    j.key(ord("c"))                                 # the strip: "C Change"
+    j.step("make a game")
+    j.walk(sub.focused, "make", up, "Make a game")
+    j.seen(*j.setup("make", "Make a game"))
+    press()
     j.until(lambda: ws.screen == "menu" and ws.cart.get("title") == "Moy's Jump", "the Editor")
     assert not ws.editor_app.junior, "a handheld makes in the full Editor"
     j.end()
+
+
+@pytest.mark.parametrize("hand", ["tdeck", "pad"])
+def test_the_first_ten_minutes_on_a_handheld(tmp_path, capfd, hand):
+    j = Journey(tmp_path, hand)
+    _handheld(j)
     out = capfd.readouterr()
     with capfd.disabled():
-        print("\nthe first ten minutes, on a T-Deck:\n%s" % j.table())
+        print("\nthe first ten minutes on a handheld, by %s:\n%s" % (hand, j.table()))
     assert "Traceback" not in out.out + out.err, out.out + out.err
-    assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS["tdeck"], j.table()
+    assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS[hand], j.table()
 
 
 @pytest.mark.parametrize("hand", ["touch", "keyboard"])

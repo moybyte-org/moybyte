@@ -210,7 +210,7 @@ def _bind_media_keys(table):
 
 def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
                       windowed=False, panel_diagonal_in=None, first_variant=None,
-                      kernel_input=False, pad=False):
+                      kernel_input=False, pad=False, setup=False):
     """Build the shared console.Workstation wired to host backends.
     `first_variant` ("dark"/"light") is the theme variant of a first run, as
     `console.wire_workstation_core` takes it.
@@ -243,9 +243,18 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
     `pad=True` makes the table the boards' sixteen names (`InputTable`), as
     the browser's console has it, so a gamepad held at the simulator presses
     X, Y, Select, Start and Home too; by default it is the eight the
-    simulator's keyboard and mouse press (`InputState`)."""
+    simulator's keyboard and mouse press (`InputState`).
+
+    `setup=True` gives a new store (one holding no cart) the first-run setup
+    a board's boot gives it (runtime/boot/boot_carts.py, `mark_setup`): the
+    simulator's and the first-ten-minutes journey's. Every other host
+    console opens on its desk or home."""
     carts_dir = carts_dir or os.path.expanduser("~/.moybyte/carts")
+    new = setup and not (os.path.isdir(carts_dir) and
+                         any(n.endswith(".moy") for n in os.listdir(carts_dir)))
     _seed_system_carts(carts_dir)
+    if new:
+        moy_carts.mark_setup(carts_dir)
     carts = moy_catalogue.catalogue(carts_dir)
     sw, sh = sys_size if sys_size else (WIDTH, HEIGHT)
     # The system canvas must be at least the game size -- the game is composited into

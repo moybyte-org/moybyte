@@ -96,7 +96,7 @@ def test_every_row_is_reachable_by_keyboard(tmp_path):
             break
         seen.append(sl._focused)
     assert "update_online" in seen, "the update rows below the fold are reached"
-    assert seen[-1] == "log", "About's System log link is the last stop"
+    assert seen[-1] == "setup", "About's Set up again link is the last stop"
     assert _band(ws) != top, "the page scrolled to keep focus in view"
     for _ in range(len(seen) - 1):      # one more goes on to the bar
         drv.press("up")

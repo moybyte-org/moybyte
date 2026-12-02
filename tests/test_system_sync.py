@@ -80,7 +80,7 @@ BOARD_DOC = {
     ("chrome_scale", LOCAL), ("crisp_pixels", LOCAL), ("two_player", LOCAL),
     ("diag_live", LOCAL), ("diag_sd", LOCAL), ("app_guard", LOCAL),
     ("wallpaper_guard", LOCAL),
-    ("ota_channel", BOARD), ("ntp_server", BOARD), ("consent", LOCAL),
+    ("ota_channel", BOARD), ("ntp_server", BOARD), ("setup", BOARD), ("consent", LOCAL),
     ("frameskip", LOCAL), ("never_heard_of_it", LOCAL), ("paint_", LOCAL),
 ])
 def test_every_key_has_its_class_and_an_unknown_one_is_local(key, cls):

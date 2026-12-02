@@ -287,15 +287,16 @@ next to "N projects").
 Auto-names stay boring on purpose (`New Cart`, `drawings_2`) — boring defaults
 invite renaming; a cute auto-name colonizes the kid's naming moment.
 
-## 8. First boot — the missing hello
+## 8. First boot — the hello
 
-The audit's sharpest absence: the console has no first-boot moment at all. The
-whole comparator pool has one (Mac's handwritten "hello", Playdate's waking eye,
-Wii's channel bloom). Ours should be **text-light and Moy-led**: Moy wakes on the
-construction field, the lowercase wordmark draws itself, one Spoken line at most
-— then the Library, because the fastest hello is a shelf full of things to play.
-No name prompt, no tour, no settings gauntlet before play. (Scoped as a future
-issue; noted here so the voice owns the moment when it's built.)
+The comparator pool all have a first-boot moment (Mac's handwritten "hello",
+Playdate's waking eye, Wii's channel bloom). Ours is **text-light and
+Moy-led**: a new console opens on Set up (`runtime/system/setup_ui.py`, #28;
+the owner chose the sequence on 2026-12-02): Moy and "Hello!", a look, Wi-Fi,
+the console's name, then Moy's Jump to change. Each step is one line of why
+and one button, Skip until it holds something new, and Skip setup ends it on
+the first; the browser has none, its setup done beforehand or from the
+internet.
 
 ## 9. Rewrite table — the audit's strings under the laws
 
