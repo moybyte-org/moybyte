@@ -108,8 +108,12 @@ def test_at_800_one_tabbed_pane_stands_at_the_right(placer):
     # full screen gives Sprite 330 (MAXIMISE_VARIANTS.md); a restored 800 its 320
     assert _rects(d, "art", FULL_800)[0] == (("paint",), (6, 46, 330, 428))
     assert _rects(d, "art", (6, 90, 788, 384))[0] == (("paint",), (6, 90, 320, 384))
+    # the Song over the Music pane's two octaves (`song_start`), and where
+    # the area is shorter, the Song at its least over what is left
     assert _rects(d, "sound", FULL_800) == [
-        (("song",), (6, 46, 788, 168)), (("music",), (6, 220, 788, 254))]
+        (("song",), (6, 46, 788, 162)), (("music",), (6, 214, 788, 260))]
+    assert _rects(d, "sound", (6, 90, 788, 384)) == [
+        (("song",), (6, 90, 788, P.SONG_MIN[1])), (("music",), (6, 250, 788, 224))]
 
 
 # -- the dividers ---------------------------------------------------------------------

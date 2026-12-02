@@ -34,6 +34,7 @@ import uitree_editor
 import editor_music      # declared at import, never inside another page's handler
 import editor_sound
 import music_view
+import note_grid
 from music_view import (MusicView, sound_word, page_key, FLASH_MS, FX_WORDS, WAVE_WORDS, CHORDS,
                         chord_word, sound_wave, tempo_word)
 import clip_record
@@ -215,7 +216,6 @@ class _Music(_ClipHost):
     _pending = None             # the edit a shared sound's ask holds until it is answered
     _swipe = None               # a press on the lanes or the chips: [its part, x, y, whether it turned]
     _again = None               # the part a second press on the slot picked went down on
-    _value = None               # what the value popover sets: "tempo" | "rate"
     _vol_y = None               # a press on the Vol lane: its cells' top, while it is held
     _menu_at = None             # where on the glass the last menu hung (a menu picked from it hangs there)
     _typed = None               # (sound, step) a typed note went on, the sound's last: the next one grows it
@@ -522,9 +522,7 @@ class _Music(_ClipHost):
         elif k == "row":
             me.add_row()
         elif k == "tempo":
-            self._value = "tempo"
-            self.run("value_open", ("Tempo, rows a second", int(me.cur_track().speed),
-                                    self._pop_at(self._menu_at)))
+            self.run("tempo_open", self._tempo_vals(me) + (self._pop_at(self._menu_at),))
         elif k == "rate":
             self.edit(lambda: self._open_rate(me))
         elif k == "rename":
@@ -541,7 +539,6 @@ class _Music(_ClipHost):
         self.done()
 
     def _open_rate(self, me):
-        self._value = "rate"
         self.run("value_open", ("Rate, steps a second", int(me.cur_sfx().speed), self._pop_at(self._menu_at)))
 
     def set_chord(self, lo, hi):
@@ -569,13 +566,28 @@ class _Music(_ClipHost):
         return x, y
 
     def set_value(self, v):
+        """The value popover's slider moved: the sound's Rate."""
         me = self.editor()
         if me is None:
             return
-        if self._value == "tempo":
-            me.set_tempo(v)
-        elif self._value == "rate":
-            me.set_rate(v)
+        me.set_rate(v)
+        self.done()
+
+    @staticmethod
+    def _tempo_vals(me):
+        """The Tempo popover's: the song's Tempo as the Song head words it,
+        and whether slower and faster change it (`MusicEditor.tempo_nudged`)."""
+        return (tempo_word(me.cur_track().speed), me.tempo_nudged(-1) is not None,
+                me.tempo_nudged(1) is not None)
+
+    def nudge_tempo(self, d):
+        """The Tempo popover's slower (`d` < 0) or faster: the step the Song
+        head's and T's take (`MusicEditor.nudge_tempo`)."""
+        me = self.editor()
+        if me is None or me.cur_track() is None:
+            return
+        me.nudge_tempo(d)
+        self.run("tempo_sync", self._tempo_vals(me))
         self.done()
 
     def set_name(self, text):
@@ -1533,13 +1545,15 @@ class SoundPane(_Music):
 
     def _grid_rows(self, me, touch):
         """The grid's rows: two octaves across the rows the lanes mark (a
-        sound alone, its steps), under touch an octave and a bit over the
+        sound alone, its steps), as many as the room holds at their least
+        height down to one octave; under touch an octave and a bit over the
         slot's row alone, a finger's cells."""
         w, h = self._grid_room()
         g = self.mu.view.grid
         self._grid_wh = (w, h)
+        n = 14 if touch else max(12, min(24, h // note_grid.ROW_LEAST))
         rows = g.rows(me, w + g.names_w(self._u), h, self._u, self.ws.theme_colors,
-                      rows=14 if touch else 24, page=touch and me.in_song(), least=36 if touch else 18)
+                      rows=n, page=touch and me.in_song(), least=36 if touch else 18)
         return rows, str(g.cursor_row(me)), g.at[1]
 
     def _grid_room(self):

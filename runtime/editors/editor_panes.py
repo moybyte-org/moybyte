@@ -29,6 +29,22 @@ KEY_STEP = 8                # Ctrl+Alt+arrow moves a divider this far
 GAME_MIN = (320, 240 + HEADER)          # the game at 1x under its header
 CANVAS_MIN = (320, 222 + HEADER)        # the T-Deck's page under its bar
 FLOOR = (64, HEADER + 16)               # a scrolling pane keeps its header
+# The Sound workspace's column: the Song pane over the Music pane. The Song
+# pane is its header, the lanes' ruler and the pads round them
+# (music_view.MusicView.lanes_geom, editor_parts.PartHost.draw_slots) and
+# four lanes SONG_LANE tall at the least, a slot's notes legible on its chip.
+# The Music pane is headless: its rows over and under the note grid
+# (editor_sound.py) and the grid's rows at their least, GRID_ROW tall
+# (note_grid.ROW_LEAST), two octaves where the area holds them beside
+# the song (SOUND_ROOM, `song_start`), one at the least (the grid shows as
+# many as its room holds, music_editor_ui.SoundPane).
+SONG_LANE = 22
+SONG_MIN = (64, HEADER + 34 + 4 * SONG_LANE)
+SONG_START = 214
+GRID_ROW = 4
+SOUND_ROWS = 158
+SOUND_MIN = (320, SOUND_ROWS + 12 * GRID_ROW)
+SOUND_ROOM = SOUND_ROWS + 24 * GRID_ROW
 
 # content -> (label, icon, Editor tab or None, minimum)
 CONTENTS = {
@@ -38,14 +54,14 @@ CONTENTS = {
     "paint": ("Sprite", "sprite", "paint", CANVAS_MIN),
     "map": ("Map", "map", "map", CANVAS_MIN),
     "scene": ("Scene", "scene", "scene", CANVAS_MIN),
-    "music": ("Sound", "music", "music", CANVAS_MIN),
+    "music": ("Sound", "music", "music", SOUND_MIN),
     "game": ("Game", "game", None, GAME_MIN),
     "sheet": ("Sheet", "sprite", None, FLOOR),
     "sprites": ("Sprites", "sprite", None, FLOOR),
     "sounds": ("Sounds", "music", None, FLOOR),
     "maps": ("Map", "map", None, FLOOR),
     "log": ("Log", "doc", None, FLOOR),
-    "song": ("Song", "music", None, FLOOR),
+    "song": ("Song", "music", None, SONG_MIN),
     "actor": ("Actor", "scene", None, FLOOR),
     "stamps": ("Stamps", "stamp", None, FLOOR),
     "palette": ("Block palette", "blocks", None, FLOOR),
@@ -85,6 +101,13 @@ def tab_for(content):
     """The Editor tab whose work pane `content` is: its own, else the one it
     serves (SERVES), else None (the Game, the Log)."""
     return CONTENTS[content][2] or SERVES.get(content)
+
+
+def song_start(h):
+    """The Song pane's start in a panes area `h` desk units tall: SONG_START
+    where the Music pane keeps its two octaves under it, else what leaves
+    them, never under the song's least."""
+    return max(SONG_MIN[1], min(SONG_START, h - 2 * GUTTER - SOUND_ROOM))
 
 
 def wide(w):

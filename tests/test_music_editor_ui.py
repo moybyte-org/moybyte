@@ -191,12 +191,48 @@ def test_enter_held_opens_the_slot_menu_and_its_verbs_undo(hh):
     mu.menu_pick("delete")
     assert me.lane_sound(3, 0) == -1
     mu.menu_pick("tempo")
-    assert mu.s.asking == "value" and mu.s.v_val == 2
-    mu.set_value(5)
-    assert me.cur_track().speed == 5
+    assert mu.s.asking == "tempo" and mu.s.t_word == "2"
+    mu.run("faster")
+    assert me.cur_track().speed == 3 and mu.s.t_word == "3"
     for _ in range(4):
         me.undo()
     assert me.slot_count() == 4 and me.cur_track().speed == 2
+
+
+@pytest.mark.parametrize("where", ["hh", "desk"])
+def test_the_tempo_popover_keeps_a_fractional_tempo_and_steps_as_the_song_head(where, request):
+    """Editor Junior's song plays a row in more than a second (Tempo 0.1875):
+    the popover shows it as the Song head does, opening it writes nothing,
+    slower leaves it (no whole Tempo under it), faster steps to 1, and from
+    there slower goes no further (`MusicEditor.nudge_tempo`)."""
+    ws, drv, mu, me = request.getfixturevalue(where)
+    host = mu if where == "hh" else mu.sound
+    me.cur_track().speed = 0.1875
+    rev = me.bank.rev
+    me.select_slot(0, 0)
+    host.menu_pick("tempo")
+    for _ in range(2):
+        drv.frame(DT)
+    s = host.s
+    assert s.asking == "tempo" and s.t_word == "0.19"
+    assert (s.t_slow, s.t_fast) == (False, True)
+    assert me.cur_track().speed == 0.1875 and me.bank.rev == rev, "opening it writes nothing"
+    host.run("slower")
+    assert me.cur_track().speed == 0.1875
+    if where == "hh":
+        drv.press("right")              # the stepper holds the keys: right is faster
+    else:
+        d = ws.editor_desk
+        d.focus_pane([d.tab_of(p) for _n, p, _r in d._shown_panes()].index("music"))
+        _key(drv, 273)                  # ...the desk's arrow
+    drv.frame(DT)
+    assert me.cur_track().speed == 1 and s.t_word == "1"
+    assert (s.t_slow, s.t_fast) == (False, True)
+    host.run("faster")
+    assert me.cur_track().speed == 2 and s.t_slow
+    me.undo()
+    me.undo()
+    assert me.cur_track().speed == 0.1875
 
 
 def test_a_silent_slot_takes_a_sound_from_its_menu(hh):
@@ -446,6 +482,37 @@ def test_the_sound_workspace_is_sounds_the_song_and_the_music_pane(desk):
     assert d._headless(("music",))
     assert d._title("song", "Song") == "Song 1"
     assert d._status("song") == "Tempo 2 rows a second  ·  4 rows"
+
+
+def _rows_of(view, part, verb):
+    """The tops of `verb`'s hit rects on a part, one a row, top first."""
+    return sorted(set(y for _x, y, _w, _h, v, _a in view.hits.get(part, ()) if v == verb))
+
+
+@pytest.mark.parametrize("h", [540, 496])
+def test_in_a_window_the_song_keeps_four_legible_lanes_over_the_grid(desk, h):
+    """The Editor restored to a window at 1024x600, as tall as it opens
+    (540) and 44 shorter, the room a grown Junior cart's note over the
+    panes leaves (496): the Song pane's four lanes stay SONG_LANE apart at the least,
+    where they were 14 apart (found 2026-12-01 in the browser), and the note grid
+    under them shows as many whole rows as its room holds, an octave at the
+    least, its names beside the rows they name."""
+    from runtime import editor_panes as P, note_grid
+    ws, drv, mu, me = desk
+    win = ws.wm.windows["menu"]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)
+    ws.wm.resize_window(win, 896, h)
+    ws.wm._move_window(win, 64, ws.wm.desk_rect()[1])
+    mu.view.hits.clear()
+    for _ in range(3):
+        drv.frame(DT)
+    tops = _rows_of(mu.view, "lanes:0", "slot")
+    assert len(tops) == 4, "the Song pane drew its lanes in the window"
+    assert min(b - a for a, b in zip(tops, tops[1:])) >= P.SONG_LANE * ws.editor_desk._unit()
+    _lw, rh, _cw, rows, _low = mu.view.grid.at
+    assert rh >= note_grid.ROW_LEAST and rows >= 12
+    assert rows * rh <= mu.sound._grid_wh[1], "every row the grid makes is in its room"
 
 
 def test_a_press_on_a_slot_picks_it_shift_runs_the_selection_again_opens_the_menu(desk):
@@ -1239,7 +1306,7 @@ def test_the_tempo_and_rename_popovers_hang_where_their_menu_did(placed):
     ws, drv, mu, me = placed
     snd = mu.sound
     x, y = _song_xy(ws, mu, (2, 1))
-    for k, pop in (("tempo", "value"), ("rename", "name")):
+    for k, pop in (("tempo", "tempo"), ("rename", "name")):
         _right_click(drv, x, y, "host")
         drv.frame(DT)
         _pick(ws, k)

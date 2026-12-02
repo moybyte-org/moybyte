@@ -116,8 +116,9 @@ notes are below, and every note is edited where it plays.
     (`music_desk-menu`). It is the shell's menu card (`menu_ui.open_at`,
     as a desk tile's and a window strip's are): it hangs at the pointer,
     or under the slot when keys open it, and stays whole on the glass. A
-    tap off it closes it and acts on nothing under it. The Tempo and Rate
-    slider, the name's field, a chord's sliders and the recorder hang where
+    tap off it closes it and acts on nothing under it. The Tempo's
+    stepper (its slower and faster, as the Song head's), the Rate's slider,
+    the name's field, a chord's sliders and the recorder hang where
     the menu or the control that opened them did.
 - **Sounds, on the left.** Each row shows the sound's number from 1, its
   name, its wave's glyph, its notes' picture, and how many slots play it
@@ -281,7 +282,7 @@ keys in a desk window, full screen and on the T-Deck
 | TIC-80: so many cells, no hints | [issue #411](https://github.com/nesbox/TIC-80/issues/411) | partly | every control carries its word, an effect its name (the step's row, the FX lane where the pointer rests, every menu) and a chord its preset's; touch still draws no hints |
 | TIC-80: a reused pattern is edited by mistake; "something should remind me that it is being used elsewhere" | [tracker improvements, #1404](https://github.com/nesbox/TIC-80/issues/1404) | fixed | nothing: "Lead ×7", every slot of the sound drawn solid, the once-only ask, Make a copy |
 | TIC-80: the SFX editor hides what is edited; a click on a waveform rewrites the sound | [#1404](https://github.com/nesbox/TIC-80/issues/1404), [tutorial for sfx editor](https://itch.io/t/121342/tutorial-for-sfx-editor) | fixed | nothing: a wave chip sets the picked step's wave alone, and the head's "All SQR" offers the eight waves for the whole sound, saying which it is or "Mixed waves" |
-| TIC-80: tempo, rows and speed are tedious to change; numbers should drag | [#323](https://github.com/nesbox/TIC-80/issues/323), [#1768](https://github.com/nesbox/TIC-80/issues/1768) | fixed | nothing: Tempo and Rate are a slider hung where it was asked for, T and Shift+T, and the Song head's faster and slower; a step's volume drags |
+| TIC-80: tempo, rows and speed are tedious to change; numbers should drag | [#323](https://github.com/nesbox/TIC-80/issues/323), [#1768](https://github.com/nesbox/TIC-80/issues/1768) | fixed | nothing: the Rate is a slider hung where it was asked for; the Tempo steps there (a Tempo Editor Junior made is not a whole number, which a slider's whole positions would rewrite), with T and Shift+T and the Song head's faster and slower; a step's volume drags |
 | TIC-80: the keys are not a tracker's (OpenMPT, Famitracker, Impulse Tracker) | [#791](https://github.com/nesbox/TIC-80/issues/791), [#1404](https://github.com/nesbox/TIC-80/issues/1404) | fixed on the desk | the Music pane types notes from the piano rows (Z to M, Q to U) at the cursor's step and octave, and Space plays the song from the slot's row; the T-Deck's letters stay its slot and lane keys |
 | TIC-80: the music editor wants a joypad, LSDJ style | [#1546](https://github.com/nesbox/TIC-80/issues/1546) | fixed | nothing: the T-Deck page runs on its keys alone: A D slot, W S lane, ↵ note, ↵ held the menu, whose Steps reaches the step menu |
 
