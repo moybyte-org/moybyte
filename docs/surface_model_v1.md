@@ -751,7 +751,8 @@ desk restores nothing for it (2026-11-30), and a window's frame stays
 quiet under it too (`_frame_is_quiet`), so a still window's buffer copies
 nothing onto the glass. A hover owes a page a pass
 only where what it marks moves (`moy_ui_api_hover_same`: the stop under it,
-a list's row, a table's row or ground, a greyed control's tooltip), asked by
+a list's row, a table's row or ground, a cards table's card or ground, a
+greyed control's tooltip), asked by
 `AppHost.point`, a run's `still` and the engine's settled rule alike
 (2026-12-01).
 

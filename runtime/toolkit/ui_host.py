@@ -183,8 +183,8 @@ class AppHost:
         where it comes up. A mouse's sample with nothing held (the
         console's pointer `hovers`) is the hover the next frame begun shows,
         while the pointer stays where this page saw it; one that moved what
-        the hover marks -- a stop, a list's row, a table's ground, a greyed
-        control's tooltip (`api_hover_same`) -- owes that frame."""
+        the hover marks -- a stop, a list's row, a table's ground, a card, a
+        greyed control's tooltip (`api_hover_same`) -- owes that frame."""
         if down is None and self.surface is not None:
             down = bool(getattr(self.surface.pointer(), "down", False))
         x = int(x)
