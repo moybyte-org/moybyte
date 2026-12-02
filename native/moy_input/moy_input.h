@@ -555,6 +555,9 @@ void moy_input_vm_fresh(void);
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The cursor a Pointer holds, or NULL for another object (modmoy_input.c).
 moy_input_ptr_t *moy_input_pointer_ptr(mp_obj_t o);
+// Where a Pointer stands and whether it shows (visible, once touched); false
+// for another object (modmoy_input.c): a compositor's pointer plane reads it.
+bool moy_input_pointer_at(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
 #endif
 
 #endif // MOY_INPUT_H

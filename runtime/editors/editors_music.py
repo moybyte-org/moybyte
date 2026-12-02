@@ -1092,17 +1092,24 @@ class MusicEditor(OpHistoryMixin):
         self._commit_op()
 
     def nudge_tempo(self, d):
-        """The song's Tempo a row a second faster (`d` > 0) or slower; one
-        that is not a whole number (Editor Junior's song plays a row in
-        more than a second) steps to the whole number past it, and one
-        under the slowest stays as it stands when slowed."""
+        """The song's Tempo a row a second faster (`d` > 0) or slower
+        (`tempo_nudged`)."""
+        v = self.tempo_nudged(d)
+        if v is not None:
+            self.set_tempo(v)
+
+    def tempo_nudged(self, d):
+        """The Tempo a nudge faster (`d` > 0) or slower sets, None where it
+        changes nothing: one that is not a whole number (Editor Junior's
+        song plays a row in more than a second) steps to the whole number
+        past it, one under the slowest stays as it stands when slowed, and
+        the fastest stays when sped up."""
         t = self.cur_track()
         if t is None:
-            return
+            return None
         s = t.speed
-        v = int(s) + 1 if d > 0 else int(s) - (1 if s == int(s) else 0)
-        if v >= _ME_SPEED_MIN:
-            self.set_tempo(v)
+        v = min(_ME_SPEED_MAX, int(s) + 1 if d > 0 else int(s) - (1 if s == int(s) else 0))
+        return v if v >= _ME_SPEED_MIN and v != s else None
 
     def set_tempo(self, v):
         """The song's Tempo: its rows a second."""

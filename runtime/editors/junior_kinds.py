@@ -35,7 +35,10 @@ MapEditor's and the SceneEditors' own steps before it stay true. The
 picture a kind leaves on its object is a Blocks step taken with it.
 
 **The sky** is the colour of the drawing code's `cls` (the level page's
-`on_draw`), stepped through `SKIES` by the Backdrop drawer's first stamp."""
+`on_draw`), stepped through `SKIES` by the Backdrop drawer's first stamp.
+On Paint the stamp after it is **the backdrop picture** (`PICTURE`), the
+game-sized paint image the game draws over the sky (junior_paint.py); it
+stays in its drawer, as the sky does."""
 
 import ui_draw as _ui
 import junior_rules as R
@@ -45,7 +48,10 @@ from editors_scene import parse_rows
 GROUND, BACKDROP, THINGS = "ground", "backdrop", "things"
 DRAWERS = (GROUND, BACKDROP, THINGS)
 SKY = -2                        # the Backdrop drawer's first stamp: the game's sky
+PICTURE = -3                    # Paint's Backdrop drawer's second: the backdrop picture
+FIXED = (SKY, PICTURE)          # Backdrop's stamps that are no sheet tile
 ERASE = -1                      # the Map's eraser: an empty cell
+STAYS = (SKY, PICTURE, ERASE)   # the stamps no drag carries to another drawer
 SOLID = 1                       # flag 0: Ground, and a solid thing's picture
 NEW_TILES = range(32, 36)       # the sheet's tiles new pictures are made in
 SKIES = ("blue", "orange", "dark_blue", "pink", "green", "light_grey")
@@ -152,10 +158,11 @@ class Kinds:
             return set()
         return set(c - 1 for c in set(tm.cells) if c)
 
-    def drawer(self, kind):
+    def drawer(self, kind, picture=False):
         """Drawer `kind`'s stamps, in order: map tiles by number (the sky
-        first in Backdrop), kinds of thing by tag (but a kind whose things
-        were all made cells, `_to_tiles`)."""
+        first in Backdrop, then the backdrop picture where `picture`, as on
+        Paint), kinds of thing by tag (but a kind whose things were all made
+        cells, `_to_tiles`)."""
         if kind == THINGS:
             # a kind whose things all became cells is its picture's tile
             # drawer's now; its page in Rules keeps it. A kind with no
@@ -184,18 +191,21 @@ class Kinds:
                     t in self.kept or t in self.fresh
                     or (t in NEW_TILES and not self.blank(t))))):
                 out.append(t)
-        return out if kind == GROUND else [SKY] + out
+        if kind == GROUND:
+            return out
+        return [SKY, PICTURE] + out if picture else [SKY] + out
 
     def kind_of(self, key):
         """The drawer stamp `key` is in: a tag's Things, a tile's by its flag."""
         if isinstance(key, str):
             return THINGS
-        if key == SKY:
+        if key in FIXED:
             return BACKDROP
         return GROUND if self.flag(key) else BACKDROP
 
     def picture(self, key):
-        """The sheet tile stamp `key` shows, or None (the sky, the eraser)."""
+        """The sheet tile stamp `key` shows, or None (the sky, the backdrop
+        picture, the eraser)."""
         if isinstance(key, str):
             return self.tile_of(key)
         return key if key >= 0 else None
@@ -501,6 +511,9 @@ class Kinds:
         if key == SKY:
             cv.rrect(px, py, s, s, 6 * u, self.sky_ink(), th["border"], u)
             return
+        if key == PICTURE:
+            self.j.paintview().backdrop_look(cv, th, x + w // 2, y + h // 2, s)
+            return
         t = self.picture(key)
         sh = self._project().sheet
         if t is None or sh is None:
@@ -569,7 +582,7 @@ class Kinds:
         pad = (strip[3] - S - (16 * u if j.words else 0)) // 2
         sx, sy = x + pad, strip[1] + pad
         row = []
-        keys = self.drawer(page.drawer)
+        keys = self.drawer(page.drawer, page.TAB == "paint")
         room = x + w - pad - tail - sx
         fit = max(1, (room + gap) // (S + gap) - 1)        # less the + new
         more = len(keys) > fit
@@ -614,6 +627,8 @@ class Kinds:
             return key
         if key == SKY:
             return "sky"
+        if key == PICTURE:
+            return "picture"
         if key == ERASE:
             return "erase"
         return WORD[self.kind_of(key)]

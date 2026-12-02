@@ -280,6 +280,16 @@ CATALOG = {
         "label": "draw the map",
         "slots": [], "emit": "map()",
     },
+    # A paint image of the cart's (images/<name>.moyimg) drawn whole with its
+    # top-left at (x, y), the see-through colours left out as a sprite's are;
+    # nothing where the cart has no such picture (Editor Junior's backdrop).
+    "draw_image": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "draw picture {name} at x {x} y {y}",
+        "slots": [_slot("name", SLOT_TEXT, default="backdrop"),
+                  _slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
+        "emit": "_image({name}, {x}, {y})",
+    },
     # A colour sprites and map tiles leave out, so the sky shows through it.
     "see_through": {
         "category": CAT_DRAW, "shape": SHAPE_STATEMENT,

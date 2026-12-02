@@ -28,7 +28,8 @@ import uitree as ui
 import uitree_app
 
 from layout_base import bar_rows, content_of, ground_round
-from artwork import picture_size, GAME_W, GAME_H
+from artwork import picture_size
+from paint_doc import GAME_W, GAME_H
 from picture_copies import PictureCopies
 from drawing_pages import GamePage, shown, dot, dots
 from ticks import _ticks_ms, _ticks_diff

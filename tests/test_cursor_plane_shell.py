@@ -51,7 +51,7 @@ def _full_stack_frames(ws, monkeypatch):
 
     def counted():
         got = pick()
-        if got is wm._cache_draw:
+        if got is wm.full_stack():
             n[0] += 1
         return got
 

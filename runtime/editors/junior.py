@@ -810,7 +810,7 @@ class Junior:
                 self.did(got)
             ws.mark_dirty()
             return True
-        if t is not None and t[0] in _CARRIED and t[1] not in (K.SKY, K.ERASE):
+        if t is not None and t[0] in _CARRIED and t[1] not in K.STAYS:
             if down and self.carry is None and max(abs(px - self._from[0]),
                                                    abs(py - self._from[1])) >= DRAG * self.u:
                 self.carry = (t[1], px, py)
@@ -941,7 +941,7 @@ class Junior:
             return True
         c = min(c, len(rows[r]) - 1)
         rect, t = rows[r][c]
-        if self.pick is None and t[0] in _CARRIED and t[1] not in (K.SKY, K.ERASE):
+        if self.pick is None and t[0] in _CARRIED and t[1] not in K.STAYS:
             self._akey = (t, _ticks_ms(), rect)
             return True
         self.tap(t)

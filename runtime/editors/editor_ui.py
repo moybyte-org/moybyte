@@ -17,7 +17,7 @@ content's own page (`EditorDesk.pane_body`). Its shape and starting sizes follow
 the cart through state its host writes (`EditorDesk._sync`): `big` (the
 1024 arrangement, a Run slot over a context pane; else one tabbed pane at
 the right), the start sizes in desk units (`col_w`, `run_h`, `art_w`,
-`set_w`), the cart's tabs (`has_*`), `by_blocks` and `game`;
+`set_w`, `song_h`), the cart's tabs (`has_*`), `by_blocks` and `game`;
 the held sizes (`z_*`) are the dividers' and the board remembers them."""
 import uitree as ui
 from editor_panes import WORKSPACES, KEYS, THEME, JUNIOR, CONTENTS
@@ -48,7 +48,7 @@ s = ui.state(
     has_space_sound=True, restart_owed=False,
     # the desk's workspaces (`SPACES`): what the area and the cart make them
     big=True, by_blocks=False, game=True, has_cards=True, grown=ui.opt(""),
-    col_w=340, run_h=282, art_w=400, set_w=360,
+    col_w=340, run_h=282, art_w=400, set_w=360, song_h=214,
     z_cards=ui.opt(0), z_right=ui.opt(0), z_run=ui.opt(0), z_palette=ui.opt(0),
     z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0), z_song=ui.opt(0),
     **dict((k, ui.enum(*v, init=v[0])) for k, v in TAB_SETS.items())
@@ -233,7 +233,7 @@ def sound_space():
         with ui.panes("row", "root", grown="grown"):
             _one("sounds", size="z_sounds", start=200, also="big")
             with ui.panes("col", "right", grow=True):
-                _one("song", size="z_song", start=214)
+                _one("song", size="z_song", start="song_h")
                 _one("music", grow=True, head=False)
 
 

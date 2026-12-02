@@ -42,6 +42,7 @@ import ui_font as _ui_font
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 SHARPS = (1, 3, 6, 8, 10)
 _NOTE_NAMES = {}
+ROW_LEAST = 4                    # a row's least height, px: under it the rows overrun their table
 _CH_NIGHT = (12, 11, 9, 14)      # a lane's ink by channel, MOY64: blue, green, orange, pink
 _CH_DAY = (42, 3, 4, 45)
 
@@ -451,7 +452,7 @@ class NoteGrid:
         where what the row draws does. Steps are at least `least` px wide
         (at the scale), at most 3x that over the song, 26 alone."""
         lw = self.names_w(fs)
-        rh = max(4, h // rows)
+        rh = max(ROW_LEAST, h // rows)
         gw = max(1, w - lw)
         fit = max(1, gw // (least * fs))
         low = self.low(me, rows)

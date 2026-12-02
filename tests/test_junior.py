@@ -1407,6 +1407,127 @@ def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
     assert not j.paintview().editor().mirror
 
 
+# -- the backdrop picture (docs/junior_learning_2026-12.md §6.2) ---------------------
+
+def _bd_pixel(ws, lx, ly):
+    """The glass point at the middle of the backdrop picture's pixel (lx, ly)."""
+    x, y, s = _j(ws).paintview()._geo
+    ox, oy = ws.editor_desk._origin()
+    return ox + x + lx * s + s // 2, oy + y + ly * s + s // 2
+
+
+def _bd_stroke(ws, drv, *pts):
+    drv.touch(*_bd_pixel(ws, *pts[0]))
+    drv.frame(DT)
+    for p in pts[1:]:
+        drv.touch_drag(*_bd_pixel(ws, *p))
+        drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 3)
+
+
+@pytest.fixture
+def jbackdrop(jpaint):
+    ws, drv = jpaint
+    _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    _tap(ws, drv, lambda t: t == ("pic", K.PICTURE))
+    return ws, drv
+
+
+def test_the_backdrop_drawer_offers_the_picture_after_the_sky_on_paint_only(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    k = j.kinds()
+    _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
+    assert [t[1] for _r, t in j._targets if t[0] == "pic"][:2] == [K.SKY, K.PICTURE]
+    assert K.PICTURE not in k.drawer(K.BACKDROP) and k.kind_of(K.PICTURE) == K.BACKDROP
+    _shot(ws, "paint-backdrop-drawer")
+    # it stays in its drawer: a drag onto Ground moves nothing
+    _drag_to(ws, drv, lambda t: t == ("pic", K.PICTURE), lambda t: t == ("drawer", K.GROUND))
+    assert j._done == [] and j.carry is None
+
+
+def test_the_backdrop_picture_is_painted_saved_and_played_and_undone(jbackdrop):
+    ws, drv = jbackdrop
+    from runtime import junior_paint as P
+    from runtime.moyimg import decode_moyimg
+    j = _j(ws)
+    pv = j.paintview()
+    d = pv.backdrop()
+    assert pv.pic == K.PICTURE and pv.drawer == K.BACKDROP and (d.W, d.H) == (160, 120)
+    kinds = [t for _r, t in j._targets]
+    assert [t[1:] for t in kinds if t[0] == "ptool"] == \
+        [("pen", 1), ("pen", 3), ("pen", 6), ("fill",), ("erase",)]
+    assert ("mirror",) not in kinds and pv._geo[2] == 2      # 320x240 on this desk
+    assert not any(d.pix)
+    path = ws.cart["path"] + "/images/backdrop.moyimg"
+    assert not os.path.exists(path)
+    _tap(ws, drv, lambda t: t == ("swatch", 8))
+    _tap(ws, drv, lambda t: t == ("ptool", "pen", 3))
+    _bd_stroke(ws, drv, (10, 10), (30, 10))
+    assert [d.get(x, 10) for x in (10, 20, 30)] == [8, 8, 8]
+    assert d.get(20, 11) == 8 and d.get(20, 13) == 0
+    assert j._done == [("paint", K.PICTURE)] and j.restarted
+    _shot(ws, "paint-backdrop")
+    # saved as the cart's image, and the game draws it over the sky
+    got = decode_moyimg(open(path).read())
+    assert got[:2] == (160, 120) and bytes(got[2]) == bytes(d.pix)
+    assert ws.run.project.images[P.BACKDROP] == open(path).read()
+    _frames(ws, drv, 3)
+    sky = j.kinds().sky_ink()
+    cv = ws.run.canvas
+    assert cv.pix(20, 10) == 8 and cv.pix(20, 40) == sky
+    # the eraser clears to the sky, in the picture and in the game
+    _tap(ws, drv, lambda t: t == ("ptool", "erase"))
+    _bd_stroke(ws, drv, (20, 10))
+    assert d.get(20, 10) == 0 and d.get(10, 10) == 8
+    _frames(ws, drv, 3)
+    assert ws.run.canvas.pix(20, 10) == sky and ws.run.canvas.pix(10, 10) == 8
+    # the bucket fills the clear round the stroke
+    _tap(ws, drv, lambda t: t == ("ptool", "fill"))
+    _tap(ws, drv, lambda t: t == ("swatch", 11))
+    _bd_stroke(ws, drv, (100, 100))
+    assert d.get(100, 100) == 11 and d.get(159, 119) == 11 and d.get(10, 10) == 8
+    assert len(j._done) == 3
+    # Undo walks back stroke by stroke from another tab, the picture lit
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.tab == "paint" and pv.pic == K.PICTURE and pv.flash[0] == K.PICTURE
+    assert d.get(100, 100) == 0
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert d.get(20, 10) == 8
+    _frames(ws, drv, 3)
+    assert ws.run.canvas.pix(20, 10) == 8
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert d.get(20, 10) == 0
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert not any(d.pix) and j._done == []
+    j.commit()
+    assert not any(decode_moyimg(open(path).read())[2])
+
+
+def test_the_backdrop_pencils_word_and_the_stamp_shows_the_painting(jbackdrop):
+    ws, drv = jbackdrop
+    j = _j(ws)
+    pv = j.paintview()
+    _tap(ws, drv, lambda t: t == ("ptool", "pen", 6))
+    assert pv.tool == "pen" and pv.size == 6
+    x, y, w, h = _rect(ws, lambda t: t == ("ptool", "pen", 1))
+    drv.touch(x + w // 2, y + h // 2)
+    drv.frame(DT)
+    j._press = (j._press[0], j._press[1], j._press[2] - 1000)
+    drv.frame(DT)
+    assert j.held[1] == "small pencil"
+    drv.touch_up()
+    drv.frame(DT)
+    assert pv._blank
+    _tap(ws, drv, lambda t: t == ("swatch", 10))
+    _bd_stroke(ws, drv, (80, 60))
+    assert not pv._blank and pv.backdrop().get(80, 60) == 10
+    _shot(ws, "paint-backdrop-stamp")
+
+
 # -- the Music page --------------------------------------------------------------------
 
 def _bank():

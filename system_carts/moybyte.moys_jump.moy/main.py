@@ -31,6 +31,11 @@ push = 0
 pushx = 0
 pushy = 0
 
+def _image(n, x, y):
+    im = image(n)
+    if im is not None:
+        spr(im, x, y)
+
 def _pic(a):
     t = a.flags.get('_pic')
     if t is None:
@@ -418,6 +423,7 @@ def _update(dt):
 def _draw():
     palt(col("black"), True)
     cls(col("blue"))
+    _image("backdrop", 0, 0)
     camera(lx, ly)
     map()
     draw_scene()

@@ -3,6 +3,7 @@
 #   Osk.sync            shown or hidden from the input policy's typing, once a change
 #   Osk.handle_keys     a gamepad's buttons on its keys
 #   Osk.handle_pointer  a finger on its keys
+#   Osk.tapped          a tap while Hide holds it hidden: it shows again
 #   Osk.draw            the overlay layer's draw (ws.osk_layer): over every surface
 #   Osk._face_for       its keys' pixels, painted only when what they show changed
 #   Osk._repaint_key    a pressed key's cell painted again, alone
@@ -557,14 +558,18 @@ class Osk:
             self.ws.mark_dirty()
         return took
 
+    def tapped(self):
+        """A tap anywhere while Hide holds it hidden: it shows again at the
+        router's look at the keyboard's mode after the tap, if the field
+        still types. The router calls it before any layer, since a hidden
+        keyboard's layer is in no stack (`InputRouter.handle_pointer`)."""
+        self.hidden = False
+
     def handle_pointer(self, px, py, click):
         """A finger on the keyboard: a press holds the key under it and its
         release over the same key types it. True where the keyboard took
-        the pointer. A press anywhere while Hide holds it hidden shows it
-        again, if the field still types."""
+        the pointer."""
         if not self.shown:
-            if click and self.hidden:
-                self.hidden = False
             return False
         p = self.ws.pointer
         down = p is not None and p.down

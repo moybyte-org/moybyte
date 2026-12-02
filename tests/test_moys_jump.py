@@ -593,6 +593,37 @@ def test_with_a_pull_up_is_the_leap_and_none_comes_at_the_top(game):
 
 # -- the starter's own rules play as they always have ---------------------------
 
+def test_the_backdrop_picture_draws_over_the_sky_and_under_the_map(game):
+    """The level's drawing code draws the cart's paint image `backdrop`
+    after the sky and before the map, screen-fixed, its black see-through
+    (docs/junior_learning_2026-12.md §6.2); the starter ships none, so it
+    draws nothing until a child paints one."""
+    from runtime.moyimg import encode_moyimg
+    draw = _hat(_program()["scripts"], "on_draw")["c"]
+    kinds = [b["t"] for b in draw]
+    assert kinds[kinds.index("cls") + 1] == "draw_image" and \
+        draw[kinds.index("cls") + 1]["p"] == {"name": "backdrop", "x": 0, "y": 0}
+    assert kinds.index("draw_image") < kinds.index("camera") < kinds.index("draw_map")
+    assert not (CART / "images").exists()
+    ws = game
+    go(ws, 2)                           # a level whose map is not at x 0
+    cv = ws.run.canvas
+    spots = [(5, 50), (50, 50), (5, 110)]
+    before = [cv.pix(x, y) for x, y in spots]
+    sky = before[1]
+    assert before[0] == sky and before[2] != sky          # (5, 110) is Ground
+    pix = bytearray(LEVEL_W * LEVEL_H)
+    for y in range(LEVEL_H):
+        for x in range(10):
+            pix[y * LEVEL_W + x] = 8
+    cart = next(c for c in ws.carts.all if c.get("title") == TITLE)
+    ws.carts_store.save_image(cart, "backdrop", encode_moyimg(LEVEL_W, LEVEL_H, pix))
+    rules(ws, lambda p: None)
+    assert ws.ns["level"] == 2
+    cv = ws.run.canvas
+    assert [cv.pix(x, y) for x, y in spots] == [8, sky, before[2]]
+
+
 PLAYED = ROOT / "tests" / "fixtures" / "moys_jump_played.json"
 
 
