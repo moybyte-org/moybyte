@@ -15,14 +15,27 @@
 // - PUT BACK, never blindly: a pixel goes back to what lay under it only
 //   where it still holds the stamp. Whatever was written over the box since
 //   (a rotate, a game frame, a paint) stays.
-// - MOVE between frames: the kernel's loop stamps the scanned buffer again
-//   when the pointer moved and nothing was shown (`moy_cursor_stale`): a
-//   pointer moves at the loop's rate whatever the console paints.
+// - FOLLOW, between frames: the scanned buffer is stamped again where the
+//   pointer moved since its stamp (`moy_cursor_stale`), by the plane's
+//   follower -- on a board a task (`moy_cursor`, moy_tasks.h) that every
+//   mouse's motion wakes, which stamps at most once a MOY_CURSOR_FOLLOW_MS --
+//   and by the kernel's loop after each frame. The place is the pointer's
+//   AHEAD of the frame (moy_input.h's moy_input_pointer_ahead: its place plus
+//   the mice's motion no frame took yet), at every stamp, the shows' too: the
+//   pointer moves at the mice's rate whatever the console paints, and a show
+//   never puts it back where the frame took it.
+// - THE LOCK (modmoy_glass_int.h's glass_plane_lock): the console's shows,
+//   claims, copies out of a scan buffer with their scrubs, and the plane's own
+//   changes hold it; the follower stamps only under it, and only the buffer
+//   its compositor names as scanned with no show waiting (the compositor's
+//   `front` word), never one a copy still reads (a flying shift's, a carry's).
 // - BACK: a buffer that becomes the one the console paints into has its
 //   stamp put back first, so nothing the console reads from it holds one.
 // - COPY: a copy out of the scanned buffer into another (copy_last,
 //   shift_last, copy_last_into) carries the stamp along; it is scrubbed from
-//   the copy (`moy_cursor_scrub`), the pixels under it put in its place.
+//   the copy (`moy_cursor_scrub`), the pixels under it put in its place. A
+//   copy still in flight (a queued shift, the rotated engine's carries, each
+//   said before it reads) holds its source's stamp still until it lands.
 //
 // A ROTATED compositor scans portrait buffers it rotates a landscape desk
 // into: the box is in the desk's (landscape) pixels and every pixel of it is
@@ -42,6 +55,7 @@
 #define MOY_CURSOR_SIDE 64          // the sprite's largest side; a larger one is cut
 #define MOY_CURSOR_PX (MOY_CURSOR_SIDE * MOY_CURSOR_SIDE)
 #define MOY_CURSOR_SLOTS 4          // the buffers one compositor stamps into
+#define MOY_CURSOR_FOLLOW_MS 12     // FOLLOW's rest after a stamp: under a refresh at 60-70 Hz
 
 typedef struct {
     int16_t x, y, w, h;             // the stamped box, desk pixels; w 0: none stamped

@@ -1078,6 +1078,8 @@ void moy_hidin_consumer(moy_hidin_t *s, uint16_t tag, uint16_t usage) {
     MOY_DRV_UNLOCK(&s->lock);
 }
 
+static void (*s_moved)(void);     // moy_input_watch_motion's
+
 void moy_hidin_mouse(moy_hidin_t *s, uint8_t buttons, int32_t dx, int32_t dy, int32_t wheel,
                      int32_t pan) {
     MOY_DRV_LOCK(&s->lock);
@@ -1087,6 +1089,31 @@ void moy_hidin_mouse(moy_hidin_t *s, uint8_t buttons, int32_t dx, int32_t dy, in
     s->mwheel += wheel;
     s->mpan += pan;
     MOY_DRV_UNLOCK(&s->lock);
+    void (*moved)(void) = __atomic_load_n(&s_moved, __ATOMIC_ACQUIRE);
+    if ((dx || dy) && moved != NULL) {
+        moved();
+    }
+}
+
+void moy_hidin_ahead(moy_hidin_t *const *in, int n, const moy_input_ptr_t *p, int32_t *x,
+                     int32_t *y, bool *shown) {
+    int32_t dx = 0, dy = 0;
+    for (int i = 0; i < n; i++) {
+        if (in[i] != NULL) {
+            MOY_DRV_LOCK(&in[i]->lock);
+            dx += in[i]->mdx;
+            dy += in[i]->mdy;
+            MOY_DRV_UNLOCK(&in[i]->lock);
+        }
+    }
+    int32_t ax = p->x + dx, ay = p->y + dy;
+    *x = ax < 0 ? 0 : (ax > p->w - 1 ? p->w - 1 : ax);
+    *y = ay < 0 ? 0 : (ay > p->h - 1 ? p->h - 1 : ay);
+    *shown = (p->visible && p->touched) || dx != 0 || dy != 0;
+}
+
+void moy_input_watch_motion(void (*moved)(void)) {
+    __atomic_store_n(&s_moved, moved, __ATOMIC_RELEASE);
 }
 
 void moy_hidin_apply(moy_hidin_t *s, uint16_t tag, const moy_hidrep_in_t *in) {

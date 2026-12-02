@@ -1,9 +1,13 @@
 """The pointer's compositor plane (native/moy_glass/moy_cursor.c) over the
 host build of the glass: a stamp at a show, its put-back where a buffer is
-claimed, the scrub of what a copy out of a stamped buffer carried, and the
-rotated compositor's portrait buffers addressed through the angle."""
+claimed, the scrub of what a copy out of a stamped buffer carried, the
+rotated compositor's portrait buffers addressed through the angle, and the
+follower that moves the scanned stamp between frames: its looks, the place
+ahead it stamps, and the lock it shares with the console's frame."""
 
 import ctypes as C
+import re
+from pathlib import Path
 
 import pytest
 
@@ -227,3 +231,193 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     assert proc.stdout.split() == ["show", "True", "True", "True", "scrub", "True", "True",
                                    "into", "True", "state", "True", "True", "True",
                                    "del", "False", "False"], proc.stdout
+
+
+FOLLOW = r'''
+import moy_glass, moy_input
+W, H = 40, 24
+
+class Dsi:
+    def __init__(self):
+        self.WIDTH, self.HEIGHT = W, H
+        self._fbs = [bytearray(W * H * 2) for _ in range(3)]
+        self.at = 0
+    def init(self): pass
+    def backlight(self, on): pass
+    def nfbs(self): return 3
+    def fb(self, i=0): return self._fbs[i]
+    def show(self, i): self.at = i
+    def flush(self): pass
+
+def px(buf, x, y):
+    return buf[2 * (y * W + x)] | buf[2 * (y * W + x) + 1] << 8
+
+d = Dsi()
+comp = moy_glass.DsiCompositor(d)
+p = moy_input.Pointer(W, H)
+assert comp.cursor_on(p)
+o0 = bytes(b'\x34\x12' * 4 + b'\x00\x00' * 4)
+o1 = bytes(b'\x34\x12' * 4 + b'\xff\xff' * 4)
+assert comp.cursor_sprite(o0, o1, 4, 4, 2, 0, 0, False)
+p.move(0, 0)
+x, y = p.x, p.y
+comp.framebuffer()[:] = b'\x08\x84' * (W * H)
+comp.flush()
+front = d._fbs[d.at]
+print('still', comp.cursor_follow())
+p.move(5, 3)                                          # no frame drew since
+print('moved', comp.cursor_follow(), px(front, x + 5, y + 3) == 0x1234,
+      px(front, x, y) == 0x8408)
+print('again', comp.cursor_follow())
+st = comp.cursor_state()
+print('state', (st[2], st[3]) == (x + 5, y + 3), st[7])
+comp.present_pending()
+comp.framebuffer()[:] = b'\x08\x84' * (W * H)
+comp._composite_pending = True                        # the next show waits on a composite
+comp.flush()
+p.move(-2, 0)
+print('queued', comp.cursor_follow(), px(front, x + 5, y + 3) == 0x1234)
+comp.present_pending()                                # shown: the stamp at the place ahead
+front = d._fbs[d.at]
+print('shown', px(front, x + 3, y + 3) == 0x1234, comp.cursor_follow())
+assert comp.cursor_on(None) is False
+print('off', comp.cursor_follow(), px(front, x + 3, y + 3) == 0x8408)
+assert comp.cursor_on(p)
+comp.__del__()
+print('del', comp.cursor_follow())
+'''
+
+
+def test_the_follower_moves_the_scanned_stamp_between_frames(tmp_path):
+    """FOLLOW (moy_cursor.h) in the boards' binding, one of its task's looks
+    at a time (`cursor_follow`): the pointer moved with no frame drawn is
+    stamped again in the buffer the panel scans, the old place put back; a
+    look with nothing moved stamps nothing; while a show waits on its
+    composite it leaves the buffer alone, and the show then stamps the place
+    ahead; a pointer turned off is put back, and a swept compositor's plane is
+    never looked at again."""
+    import subprocess
+    from unix_mp import require_unix_mp
+    exe = require_unix_mp("moy_glass", "moy_input",
+                          why="the boards' compositor binding (modmoy_glass_cursor.c)")
+    script = tmp_path / "follow.py"
+    script.write_text(FOLLOW)
+    proc = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    assert proc.stdout.split() == ["still", "False", "moved", "True", "True", "True",
+                                   "again", "False", "state", "True", "1",
+                                   "queued", "False", "True", "shown", "True", "False",
+                                   "off", "True", "True", "del", "False"], proc.stdout
+
+
+# -- the place ahead: the mice's motion no frame took yet ---------------------
+
+WAKE = C.CFUNCTYPE(None)
+
+
+@pytest.fixture
+def mice():
+    from runtime import moy_input as mi
+    from runtime import moy_usb as N
+    from runtime.host import usb_sim
+    from runtime.host.moy_usb import _lib as usb_lib
+    usb_sim.install()
+    mi.kernel()
+    assert N.console(True) == 0
+    d = usb_lib()
+    d.moy_hidin_ahead.argtypes = [C.POINTER(C.c_void_p), C.c_int, C.c_void_p,
+                                  C.POINTER(C.c_int32), C.POINTER(C.c_int32),
+                                  C.POINTER(C.c_bool)]
+    d.moy_hidin_ahead.restype = None
+    d.moy_input_watch_motion.argtypes = [WAKE]
+    d.moy_input_watch_motion.restype = None
+    yield N, usb_sim, d
+    d.moy_input_watch_motion(WAKE())                  # NULL: no watcher
+    N.console(False)
+    usb_sim.remove()
+
+
+def _ahead(d, p):
+    ins = (C.c_void_p * 2)(d.moy_usb_hidin(), None)
+    x, y, shown = C.c_int32(), C.c_int32(), C.c_bool()
+    d.moy_hidin_ahead(ins, 2, C.byref(p), C.byref(x), C.byref(y), C.byref(shown))
+    return x.value, y.value, shown.value
+
+
+def test_the_place_ahead_is_the_pointers_plus_the_motion_no_frame_took(mice):
+    """moy_hidin_ahead: where the frame's pointer step will put the pointer --
+    its place plus the mice's motion since the last take, clamped as a move
+    is -- and shown once that motion moves it; the take leaves the place
+    ahead where the pointer now is. Every mouse's motion calls the one
+    watcher (the follower's wake), a report that moves nothing does not."""
+    from runtime import moy_input as mi
+    from test_usb_hid_input import HAS_MOUSE, MOUSE, MOUSE_KIND
+    N, usb_sim, d = mice
+    usb_sim.plug(2, N.HID, MOUSE_KIND)
+    assert N.sim_hid(2, 0, MOUSE_KIND, MOUSE) == HAS_MOUSE
+    woke = []
+    cb = WAKE(lambda: woke.append(1))
+    d.moy_input_watch_motion(cb)
+    p = mi.Pointer(320, 240)
+    p.place(50, 50)
+    assert _ahead(d, p) == (50, 50, False)                   # placed by touch: hidden
+    N.sim_hid_in(2, 0, bytes((0x00, 0x07, 0x00, 0xFE, 0xFF, 0x00, 0x00)))
+    N.sim_hid_in(2, 0, bytes((0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00)))
+    assert len(woke) == 2
+    assert _ahead(d, p) == (60, 48, True)
+    N.sim_hid_in(2, 0, bytes((0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)))   # a press alone
+    assert len(woke) == 2
+    N.hidin_pointer(p)
+    assert (p.x, p.y) == (60, 48) and _ahead(d, p) == (60, 48, True)
+    N.sim_hid_in(2, 0, bytes((0x00, 0x00, 0xF8, 0x00, 0x10, 0x00, 0x00)))   # far past the edge
+    assert _ahead(d, p) == (0, 239, True)
+    N.hidin_pointer(p)
+
+
+# -- the lock the follower shares with the console's frame --------------------
+
+GLASS = Path(__file__).resolve().parent.parent / "native" / "moy_glass"
+
+
+def _bodies(name):
+    """Each function of moy_glass's `name`, its name to its body."""
+    text = (GLASS / name).read_text(encoding="utf-8")
+    out = {}
+    for m in re.finditer(r"^(?:static )?[\w \*]+?\b(\w+)\([^;{}]*\)\s*\{\n(.*?)^\}\n",
+                         text, re.M | re.S):
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def test_the_follower_stamps_only_under_the_lock_every_copy_out_of_a_scan_buffer_holds():
+    """THE LOCK (moy_cursor.h), as the bindings write it: every copy out of
+    the last shown buffer (`moy_dsi_last`) takes the plane's lock before it
+    names the buffer and lets it go after its scrub, so the follower never
+    stamps a buffer a copy is reading; every plane step the engines call
+    (show, claim, carry, scrub, a flying shift's deferral and landing) and
+    every change of the plane (on, sprite, free) takes it; the follower's
+    stamp is under it (`follow`, called by the loop's tick under it and by
+    the task's trylock); and the rotated engine says a carry before the copy
+    that reads the scanned buffer."""
+    dsi = _bodies("modmoy_glass_dsi.c")
+    copies = [n for n, b in dsi.items() if "moy_dsi_last(" in b]
+    assert sorted(copies) == ["dsi_copy_last", "dsi_copy_last_into", "dsi_shift_last"], copies
+    for n in copies:
+        b = dsi[n]
+        last = max(b.rfind("glass_plane_scrub("), b.rfind("glass_plane_defer("))
+        assert b.find("glass_plane_lock();") < b.find("moy_dsi_last(") \
+            and b.rfind("glass_plane_unlock();") > last > 0, n
+    plane = _bodies("modmoy_glass_cursor.c")
+    for n in ("glass_plane_show", "glass_plane_claim", "glass_plane_carry",
+              "glass_plane_scrub", "glass_plane_defer", "glass_plane_landed",
+              "glass_plane_free", "glass_plane_on", "glass_plane_sprite", "glass_plane_tick"):
+        assert "glass_plane_lock();" in plane[n], n
+    stamps = sorted(n for n, b in plane.items() if "moy_cursor_stamp(" in b)
+    assert stamps == ["follow", "glass_plane_show"], stamps
+    callers = sorted(n for n, b in plane.items() if re.search(r"\bfollow\(p\)", b))
+    assert callers == ["follow_now", "glass_plane_tick"], callers
+    assert "moy_mutex_trylock(&s_mu)" in plane["follow_now"]
+    rot = (GLASS / "moy_present_rot.c").read_text(encoding="utf-8")
+    said = rot.index("o->carried(o->ctx, fb, front")
+    read = rot.index("rot(r, nb, false, fb, r->pw, r->ph, s->x, s->y, front")
+    assert said < read

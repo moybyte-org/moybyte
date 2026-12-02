@@ -734,8 +734,12 @@ tap-settle frames on the P4. **On the DSI compositors (the three P4s) the
 cursor is the compositor's plane, not a surface** (`native/moy_glass/moy_cursor.h`):
 the compositor stamps the kernel's pointer into the scan buffer it shows,
 puts the stamp back where a buffer is claimed for the next frame, scrubs
-it from every copy out of a shown buffer, and the kernel's loop stamps the
-scanned buffer again when the pointer moved between shows. It is an
+it from every copy out of a shown buffer, and its follower stamps the
+scanned buffer again when the pointer moved between shows: a task each
+mouse's motion wakes (and the kernel's loop after each frame), under a lock
+the shows, claims and copies hold, at the place the mice have moved the
+pointer to since the frame last took them, so the pointer moves at the
+mouse's rate however long a frame takes. It is an
 overlay outside this model, not a seventh invalidation mechanism: nothing
 the console paints ever holds it, so a move is no change to any surface,
 no frame and no damage, and a run in the kernel's front shows it too. The
@@ -747,9 +751,13 @@ desk restores nothing for it (2026-11-30), and a window's frame stays
 quiet under it too (`_frame_is_quiet`), so a still window's buffer copies
 nothing onto the glass. A hover owes a page a pass
 only where what it marks moves (`moy_ui_api_hover_same`: the stop under it,
-a list's row, a table's row or ground, a greyed control's tooltip), asked by
+a list's row, a table's row or ground, a
+greyed control's tooltip), asked by
 `AppHost.point`, a run's `still` and the engine's settled rule alike
-(2026-12-01).
+(2026-12-01). A cards table (the desk's column, a shelf, a carousel)
+draws no card a hover is over, so a hover over it marks nothing, and the
+cursor's shape there is answered from the cards as its pass laid them out
+(`moy_ui_deck_t`): a mouse across the cards paints nothing (2026-12-02).
 
 **The WM's press waives the DOWN-guard (2026-10-22).** It is the widening
 this slice named: a press the WM captured — a drag or resize of any window, a

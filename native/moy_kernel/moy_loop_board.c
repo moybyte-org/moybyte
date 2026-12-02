@@ -269,8 +269,9 @@ static void b_tail(uint32_t now, bool drew) {
     if (!drew && moy_glass_loop_idle != NULL) {
         moy_glass_loop_idle();
     }
-    // The pointer's plane, every loop: a pointer moves at the loop's rate
-    // whatever the console draws, over a run in the kernel's front too.
+    // The pointer's plane, every loop: the scanned buffer catches up with the
+    // pointer the frame took, over a run in the kernel's front too (its
+    // follower moves it between loops, moy_cursor.h's FOLLOW).
     if (moy_glass_loop_cursor != NULL) {
         moy_glass_loop_cursor();
     }

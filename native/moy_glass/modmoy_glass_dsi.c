@@ -48,6 +48,18 @@ static void dsi_fence(glass_dsi_obj_t *c) {
     glass_plane_landed(&c->plane);
 }
 
+// FOLLOW's word (moy_cursor.h): the scanned buffer while no show waits and
+// the next frame paints another.
+static bool dsi_front(void *ctx, int *n, int *angle) {
+    const moy_dsi_t *d = &((glass_dsi_obj_t *)ctx)->d;
+    if (d->nfbs < 2 || d->npend || d->pending >= 0 || d->front == d->back) {
+        return false;
+    }
+    *n = d->front;
+    *angle = 0;
+    return true;
+}
+
 static void dsi_msync(void *ctx) {
     glass_dsi_call0(((glass_dsi_obj_t *)ctx)->dsi, MP_QSTR_flush);
 }
@@ -104,7 +116,7 @@ static mp_obj_t dsi_make_new(const mp_obj_type_t *type, size_t n_args,
     mp_obj_t dsi = args[0];
     glass_dsi_obj_t *c = mp_obj_malloc_with_finaliser(glass_dsi_obj_t, type);
     c->shift_fly = false;
-    glass_plane_init(&c->plane);
+    glass_plane_init(&c->plane, dsi_front, c);
     c->dsi = dsi;
     c->ppa = n_args > 1 ? args[1] : mp_const_none;
     c->stamp = mp_const_none;
@@ -330,16 +342,16 @@ static mp_obj_t dsi_copy_last(size_t n_args, const mp_obj_t *a) {
     glass_dsi_obj_t *c = MP_OBJ_TO_PTR(a[0]);
     mp_int_t r[4] = { mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
                       mp_obj_get_int(a[3]), mp_obj_get_int(a[4]) };
+    glass_plane_lock();
     dsi_fence(c);
     int l = moy_dsi_last(&c->d);
-    if (l < 0) {
-        return mp_const_false;
-    }
-    if (l != c->d.back && glass_copy(c->ppa, dsi_fb(c, c->d.back), dsi_fb(c, l), c->w, c->h, r)) {
+    if (l >= 0 && l != c->d.back
+            && glass_copy(c->ppa, dsi_fb(c, c->d.back), dsi_fb(c, l), c->w, c->h, r)) {
         int b[6] = { (int)r[0], (int)r[1], (int)r[0], (int)r[1], (int)r[2], (int)r[3] };
         glass_plane_scrub(&c->plane, l, dsi_fb(c, c->d.back), (int)c->w, b);
     }
-    return mp_const_true;
+    glass_plane_unlock();
+    return mp_obj_new_bool(l >= 0);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(dsi_copy_last_obj, 5, 5, dsi_copy_last);
 
@@ -350,21 +362,20 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(dsi_copy_last_obj, 5, 5, dsi_copy_las
 static mp_obj_t dsi_shift_last(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     glass_dsi_obj_t *c = MP_OBJ_TO_PTR(a[0]);
+    glass_plane_lock();
     dsi_fence(c);
     int l = moy_dsi_last(&c->d);
-    if (l < 0) {
-        return mp_const_false;
-    }
     int b[6];
-    if (glass_shift(c->ppa, dsi_fb(c, c->d.back), dsi_fb(c, l), c->w, c->h, a + 1,
-                    &c->shift_fly, b)) {
+    if (l >= 0 && glass_shift(c->ppa, dsi_fb(c, c->d.back), dsi_fb(c, l), c->w, c->h, a + 1,
+                              &c->shift_fly, b)) {
         if (c->shift_fly) {
             glass_plane_defer(&c->plane, l, dsi_fb(c, c->d.back), (int)c->w, b);
         } else {
             glass_plane_scrub(&c->plane, l, dsi_fb(c, c->d.back), (int)c->w, b);
         }
     }
-    return mp_const_true;
+    glass_plane_unlock();
+    return mp_obj_new_bool(l >= 0);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(dsi_shift_last_obj, 7, 7, dsi_shift_last);
 
@@ -377,16 +388,15 @@ static MP_DEFINE_CONST_FUN_OBJ_1(dsi_shift_fence_obj, dsi_shift_fence);
 
 static mp_obj_t dsi_copy_last_into(size_t n_args, const mp_obj_t *a) {
     glass_dsi_obj_t *c = MP_OBJ_TO_PTR(a[0]);
+    glass_plane_lock();
     dsi_fence(c);
     int l = moy_dsi_last(&c->d);
-    if (l < 0) {
-        return mp_const_false;
-    }
     int b[6];
-    if (glass_copy_into(c->ppa, dsi_fb(c, l), c->w, c->h, n_args - 1, a + 1, b)) {
+    if (l >= 0 && glass_copy_into(c->ppa, dsi_fb(c, l), c->w, c->h, n_args - 1, a + 1, b)) {
         glass_plane_scrub(&c->plane, l, a[1], (int)mp_obj_get_int(a[2]), b);
     }
-    return mp_const_true;
+    glass_plane_unlock();
+    return mp_obj_new_bool(l >= 0);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(dsi_copy_last_into_obj, 7, 9, dsi_copy_last_into);
 
@@ -532,22 +542,34 @@ static mp_obj_t dsi_cursor_state(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(dsi_cursor_state_obj, dsi_cursor_state);
 
+// cursor_follow(): one of the plane's follower's looks (moy_cursor.h).
+static mp_obj_t dsi_cursor_follow(mp_obj_t self_in) {
+    (void)self_in;
+    return glass_plane_follow_once();
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(dsi_cursor_follow_obj, dsi_cursor_follow);
+
 // The loop's tick: the scanned buffer stamped again where the pointer moved
 // since its show, while no show waits. A shift the frame left flying lands
 // first (its copy reads the scanned buffer's stamp).
 void glass_dsi_cursor_tick(glass_dsi_obj_t *c) {
-    if (c->plane.c == NULL || c->d.nfbs < 2 || c->d.npend || c->d.pending >= 0
-            || c->d.front == c->d.back) {
+    int n, angle;
+    if (c->plane.c == NULL) {
         return;
     }
-    dsi_fence(c);
-    glass_plane_tick(&c->plane, c->d.front, dsi_fb(c, c->d.front), 0);
+    glass_plane_lock();
+    if (dsi_front(c, &n, &angle)) {
+        dsi_fence(c);
+        glass_plane_tick(&c->plane);
+    }
+    glass_plane_unlock();
 }
 
 static const mp_rom_map_elem_t dsi_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&dsi_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_on), MP_ROM_PTR(&dsi_cursor_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_sprite), MP_ROM_PTR(&dsi_cursor_sprite_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cursor_follow), MP_ROM_PTR(&dsi_cursor_follow_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_state), MP_ROM_PTR(&dsi_cursor_state_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&dsi_size_obj) },
     { MP_ROM_QSTR(MP_QSTR_framebuffer), MP_ROM_PTR(&dsi_back_obj) },

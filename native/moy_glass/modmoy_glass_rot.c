@@ -37,6 +37,18 @@ static void rot_carried(void *ctx, int dst, int src, int x, int y, int w, int h)
     glass_plane_carry(&((glass_rot_obj_t *)ctx)->plane, dst, src, x, y, w, h);
 }
 
+// FOLLOW's word (moy_cursor.h): the scanned buffer while no rotated frame
+// waits for its show.
+static bool rot_front(void *ctx, int *n, int *angle) {
+    const moy_rot_t *r = &((glass_rot_obj_t *)ctx)->r;
+    if (r->pending >= 0) {
+        return false;
+    }
+    *n = r->front;
+    *angle = r->angle;
+    return true;
+}
+
 static int32_t rot_refreshes(void *ctx) {
     return (int32_t)mp_obj_get_int(mp_call_function_0(((glass_rot_obj_t *)ctx)->refreshes));
 }
@@ -163,7 +175,7 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     mp_obj_t dsi = a[ARG_dsi].u_obj, ppa = a[ARG_ppa].u_obj;
     glass_rot_obj_t *c = mp_obj_malloc_with_finaliser(glass_rot_obj_t, type);
     c->shift_fly = false;
-    glass_plane_init(&c->plane);
+    glass_plane_init(&c->plane, rot_front, c);
     c->shifts = c->shift_refused = 0;
     c->dsi = dsi;
     c->ppa = ppa;
@@ -335,6 +347,7 @@ static mp_obj_t rot_set_angle(mp_obj_t self_in, mp_obj_t angle_in) {
     if (angle != 90 && angle != 270) {
         mp_raise_ValueError(MP_ERROR_TEXT("angle 90 or 270"));
     }
+    glass_plane_lock();
     moy_rot_set_angle(&c->r, (int)angle);
     if (c->plane.c != NULL) {
         // the stamps are in the old angle's places, which the full rotate
@@ -345,6 +358,7 @@ static mp_obj_t rot_set_angle(mp_obj_t self_in, mp_obj_t angle_in) {
         }
         c->plane.carry_to = -1;
     }
+    glass_plane_unlock();
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(rot_set_angle_obj, rot_set_angle);
@@ -684,19 +698,24 @@ static mp_obj_t rot_cursor_state(mp_obj_t self_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(rot_cursor_state_obj, rot_cursor_state);
 
+// cursor_follow(): one of the plane's follower's looks (moy_cursor.h).
+static mp_obj_t rot_cursor_follow(mp_obj_t self_in) {
+    (void)self_in;
+    return glass_plane_follow_once();
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(rot_cursor_follow_obj, rot_cursor_follow);
+
 // The loop's tick: the scanned buffer stamped again where the pointer moved
 // since its show, while no rotated frame waits for its show.
 void glass_rot_cursor_tick(glass_rot_obj_t *c) {
-    if (c->plane.c == NULL || c->r.pending >= 0) {
-        return;
-    }
-    glass_plane_tick(&c->plane, c->r.front, c->bufs[MOY_ROT_FB0 + c->r.front], c->r.angle);
+    glass_plane_tick(&c->plane);
 }
 
 static const mp_rom_map_elem_t rot_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&rot_release_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_on), MP_ROM_PTR(&rot_cursor_on_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_sprite), MP_ROM_PTR(&rot_cursor_sprite_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cursor_follow), MP_ROM_PTR(&rot_cursor_follow_obj) },
     { MP_ROM_QSTR(MP_QSTR_cursor_state), MP_ROM_PTR(&rot_cursor_state_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&rot_size_obj) },
     { MP_ROM_QSTR(MP_QSTR_framebuffer), MP_ROM_PTR(&rot_paint_buf_obj) },

@@ -785,9 +785,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self.move_focus("desktop" if "desktop" in self.windows else None)
 
     def release_cache(self):
-        """The fit check's release: the parked stamps oldest-first, one per
-        call, then the popover's snapshots when none is live, then the home's
-        retained frame and the layer a dialog's page is held in."""
+        """The fit check's and a window buffer's release (`_mint`): the
+        parked stamps oldest-first, one per call, then the popover's
+        snapshots when none is live, then the home's retained frame and the
+        layer a dialog's page is held in, then the drag backdrop while no
+        drag or resize reads it."""
         p = self.parked
         if p is not None:
             for g in p.order:
@@ -816,7 +818,13 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 held = True
             if held:
                 return True
-        return FullscreenStackWM.release_cache(self)
+        if FullscreenStackWM.release_cache(self):
+            return True
+        if self._backdrop is not None and self._drag is None and self._resize is None:
+            self.drop_backdrop()
+            self._backdrop_valid = False
+            return True
+        return False
 
     def _slots(self):
         """The back-stack's kinds ABOVE THE DESK, one window each, bottom ->
@@ -998,19 +1006,16 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def _make_or_refuse(self, kind, depth):
         """A window for `kind`, or None where its content buffer finds no
-        memory even after a collection: the window is refused, its kind
-        closed at the frame's end and the person told, once, so a full
-        PSRAM never fails every frame after it."""
+        memory even with the WM's caches given back and a collection
+        (`_mint`): the window is refused, its kind closed at the frame's end
+        and the person told, once, so a full PSRAM never fails every frame
+        after it."""
         if kind in self._refused:
             return None
-        for again in (False, True):
-            try:
-                return self._make_window(kind, kind, depth)
-            except MemoryError as exc:
-                if again:
-                    print("Moybyte window refused:", kind, _err_text(exc))
-                    break
-                gc.collect()
+        try:
+            return self._make_window(kind, kind, depth)
+        except MemoryError as exc:
+            print("Moybyte window refused:", kind, _err_text(exc))
         self._refused.append(kind)
         ws = self.ws
         ws.defer(lambda: self.close_window_kind(kind))
@@ -1232,7 +1237,38 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         then ships the window to the browser as a cached off-screen layer (the
         #54/#43 deflayer mechanism: a retained background window blits by
         reference, only a live window re-ships) -- and the P4's device system
-        canvas (#58) returns an RGB565 layer sharing its native moy_gfx kernel."""
+        canvas (#58) returns an RGB565 layer sharing its native moy_gfx kernel.
+
+        A buffer the glass has no room for, even with the WM's caches given
+        back (`_mint`), puts the window back at the rect its last buffer was
+        made for, at that buffer's size, and tells the person: a maximise or
+        a resize that does not fit leaves the window as it was, never empty.
+        False then. A window that never had a buffer raises MemoryError, and
+        is refused (`_make_or_refuse`); one whose old size finds no room
+        either is closed at the frame's end, hidden until then."""
+        try:
+            self._content_at(win)
+            return True
+        except MemoryError as exc:
+            was = win.built
+            if was is None:
+                raise
+            print("Moybyte window resize refused:", win.kind, _err_text(exc))
+        win.x, win.y, win.w, win.h, win.saved, win.row, win.docked = was
+        try:
+            self._content_at(win)
+        except MemoryError:
+            self._drop_win(win)
+            win.minimized = True
+            kind = win.kind
+            self.ws.defer(lambda: self.close_window_kind(kind))
+        self.ws.notices.notice("Not enough memory", "Close a window, then try again", "warn")
+        self.ws.mark_dirty()
+        return False
+
+    def _content_at(self, win):
+        """`_build_content`'s buffer and layout context for `win`'s rect as
+        it stands; MemoryError where the buffer finds no room."""
         win.foot = self._win_foot(win)
         win.edge = self._win_edge(win)
         if win.saved is not None:
@@ -1245,14 +1281,31 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             if self.ws.run.app_window_canvas:
                 self.ws.surface_write()  # the app's content rect is its window's
             return
-        full = self.root_canvas
         _x, _y, cw, ch = win.content_rect()
         cw, ch = max(64, cw), max(40, ch)
         self._drop_win(win)             # a resize's old buffer, freed first
-        win.buf = full.new_layer(cw, ch)
+        win.buf = self._mint(cw, ch)
         win.ctx = self._make_ctx(win.buf, win.inner_foot())
         win._buf_stale = True         # blank until a live render/_prewarm fills it
         win._lag[4] = 0
+        win.built = (win.x, win.y, win.w, win.h, win.saved, win.row, win.docked)
+
+    def _mint(self, w, h):
+        """A window buffer of `w` by `h` from the root canvas. Where the
+        glass has no room, the caches the WM holds go back one at a time
+        (`release_cache`: parked stamps, the overlays' snapshots, the home's
+        retained frame, a dialog's held page, the drag backdrop) and it is
+        asked again, then once more after a collection; MemoryError where
+        nothing was enough."""
+        new_layer = self.root_canvas.new_layer
+        while True:
+            try:
+                return new_layer(w, h)
+            except MemoryError:
+                if not self.release_cache():
+                    break
+        gc.collect()
+        return new_layer(w, h)
 
     def resize_window(self, win, w, h):
         """Apply a new OUTER size (a resize's release / a restore): clamp to a
