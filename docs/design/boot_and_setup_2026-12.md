@@ -76,11 +76,14 @@ Today `moy_kernel.c` draws one static logo before `mp_task` starts on Core 1,
 and `DeviceBoot` repaints the static splash between load milestones. Under this
 design:
 
-- **Core 0 owns the boot animation task** (`+native/moy_kernel/moy_boot_anim.c`),
+- **Core 0 owns the boot animation task** (`native/moy_kernel/moy_boot_anim.c`),
   started right after `moy_boot_lit()` brings up the panel. Because `mp_task` is
   pinned to Core 1 on both ESP32-P4 and ESP32-S3 (`native/moy_kernel/README.md`),
   Core 0 renders 3D frames concurrently while Core 1 boots Python and scans
   carts.
+- **Portable C renderer:** Concept 6 (Kinetic Block Bridge) lives in
+  `native/moy_kernel/moy_boot_anim.h` / `native/moy_kernel/moy_boot_anim.c`
+  (host tests in `tests/test_boot_anim.py`).
 - **No Python, no allocations, no Z-buffer.** The 3D Moy mesh is a static const
   table in flash (~4 KB, greedy-meshed from `MOY_ART`). Painter's algorithm
   (back-to-front radix/insertion sort on face centroid Z) plus backface culling
