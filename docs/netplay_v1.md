@@ -190,7 +190,11 @@ free sits on `MOY_MATCH_HOME_CH`; while it hears no peer on its cart it spends
 one beacon tick in `MOY_MATCH_PROBE_EVERY` on the next channel of a probe list
 (6 and 11 first), and a pinned peer heard there is followed to its channel for
 as long as it is heard, so the match forms there with the station still
-associated. A pinned console answers a free one on its cart that arrives
+associated. A console one of whose open ports heard a frame in the last
+`MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
+host was deaf to the Zero buttons on its channel for a probe's tick, and
+every press sent then was lost; while its ports talk it finds no console
+pinned to another channel. A pinned console answers a free one on its cart that arrives
 with its beacon at once (2026-12-01): its own tick can fall outside the
 probe's one tick or be lost. A pinned console never moves, and a live match never tunes
 (`moy_link_channel`, the io's `channel`). A console in a beam's receive

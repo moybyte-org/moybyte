@@ -149,28 +149,48 @@ def test_button_session_scans_locks_presses_leds_and_exits():
     assert sess.step() is True
     assert link.ch == 6
 
-    # Press BOOT -> sends MPB down=1 immediately, then retries 20 ms later.
+    # Press BOOT -> the step that first sees it sends MPB down=1 (the leading
+    # edge), then retries REPEAT_DELAY_MS later.
     link.sent.clear()
     pressed[0] = True
-    sess.step()
-    clk.advance(zb.DEBOUNCE_MS)
     sess.step()
     assert len(link.sent) == 1
     dst, raw, _ch = link.sent[0]
     assert dst == host_mac
     assert zb.decode_frame(raw) == (4, zb.button_body(1, 1, True))
 
+    # The contact bounces: levels inside DEBOUNCE_MS of the edge are not taken.
+    pressed[0] = False
+    clk.advance(zb.POLL_MS)
+    sess.step()
+    pressed[0] = True
+    clk.advance(zb.POLL_MS)
+    sess.step()
+    assert len(link.sent) == 1
+
     clk.advance(zb.REPEAT_DELAY_MS)
     sess.step()
     assert len(link.sent) == 2
     assert link.sent[1][1] == raw  # exact retry with same seq
 
-    # Release BOOT -> sends down=0.
+    # Release BOOT -> sends down=0 at once, the press's lockout being over.
+    clk.advance(zb.DEBOUNCE_MS)
     pressed[0] = False
     sess.step()
+    assert zb.decode_frame(link.sent[-1][1]) == (4, zb.button_body(1, 1, False))
+
+    # A tap shorter than the lockout: its release goes once the lockout ends.
+    pressed[0] = True
     clk.advance(zb.DEBOUNCE_MS)
     sess.step()
-    assert zb.decode_frame(link.sent[-1][1]) == (4, zb.button_body(1, 1, False))
+    assert zb.decode_frame(link.sent[-1][1]) == (4, zb.button_body(2, 1, True))
+    pressed[0] = False
+    clk.advance(zb.POLL_MS)
+    sess.step()
+    assert zb.decode_frame(link.sent[-1][1]) == (4, zb.button_body(2, 1, True))
+    clk.advance(zb.DEBOUNCE_MS)
+    sess.step()
+    assert zb.decode_frame(link.sent[-1][1]) == (4, zb.button_body(2, 1, False))
 
     # Host sends MPC LED strobe (led_mode=2) targeting our MAC.
     cmd = zb.encode_frame(4, b"MPC" + my_mac + bytes((0, 12, 2)) + b"ANA")

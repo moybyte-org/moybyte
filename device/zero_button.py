@@ -8,9 +8,15 @@ ESP-NOW Button Mode over the console link's port 42 (T_PORT, magic "MP").
 While unbonded, the board sweeps Wi-Fi channels 1..13 broadcasting MPJ hello
 frames (speaking both protocol 4 and protocol 3) until a Moy Party Pack host
 (moybyte-org/carts' `partypack`, from Get Carts) answers with MPH (host beacon) or MPC (player command). Once locked to a host's
-channel and protocol, every debounced BOOT press/release transmits MPB input
-frames (sent twice for radio reliability, deduplicated by sequence byte) and
-the on-board LED mirrors host MPC LED commands (off, solid, strobe, ping).
+channel and protocol, every BOOT press/release transmits MPB input frames
+(sent twice for radio reliability, deduplicated by sequence byte) and the
+on-board LED mirrors host MPC LED commands (off, solid, strobe, ping).
+
+A press leaves on its LEADING edge: the loop samples BOOT every POLL_MS and
+sends the first level that differs from the last one taken, then takes no
+other for DEBOUNCE_MS (the contact's bounce). Waiting for the level to hold
+DEBOUNCE_MS first put the whole debounce, and a 10 ms poll, in front of
+every press (#85).
 
 Holding BOOT for 5 s (or pressing RST) exits Button Mode and reboots cleanly
 back into the normal Zero store host.
@@ -29,6 +35,7 @@ BCAST = b"\xff\xff\xff\xff\xff\xff"
 CHANNELS = (1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13)
 
 DEBOUNCE_MS = 35
+POLL_MS = 2
 TRIPLE_WINDOW_MS = 1500
 EXIT_HOLD_MS = 5000
 SCAN_DWELL_MS = 160
@@ -197,9 +204,8 @@ class ButtonSession:
         self._last_host = 0
         self._last_hello = 0
 
-        self._raw = False
         self._pressed = False
-        self._change_ms = 0
+        self._edge_ms = 0
         self._press_ms = 0
         self._seq = 0
         self._retry_frame = None
@@ -223,9 +229,8 @@ class ButtonSession:
         now = self._now()
         self.blink(3, 110, 110)
         self._last_scan = ticks._ticks_add(now, -SCAN_DWELL_MS)
-        self._raw = bool(self._read())
-        self._pressed = self._raw
-        self._change_ms = now
+        self._pressed = bool(self._read())
+        self._edge_ms = now
         self._press_ms = now
 
     def _send_body(self, body, target=None, proto=None):
@@ -310,13 +315,11 @@ class ButtonSession:
             except OSError:
                 pass
 
-        # Debounced button edge + 5 s exit hold detection.
+        # The button's leading edge, its bounce locked out, + 5 s exit hold.
         raw = bool(self._read())
-        if raw != self._raw:
-            self._raw = raw
-            self._change_ms = now
-        elif raw != self._pressed and ticks._ticks_diff(now, self._change_ms) >= DEBOUNCE_MS:
+        if raw != self._pressed and ticks._ticks_diff(now, self._edge_ms) >= DEBOUNCE_MS:
             self._pressed = raw
+            self._edge_ms = now
             if raw:
                 self._press_ms = now
                 self._seq = (self._seq + 1) & 0xFF
@@ -403,7 +406,7 @@ def enter(host=None, board=None):
     sess.start()
     try:
         while sess.step():
-            time.sleep_ms(10)
+            time.sleep_ms(POLL_MS)
     finally:
         _set_led(False)
         try:
