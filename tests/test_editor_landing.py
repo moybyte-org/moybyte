@@ -1,0 +1,79 @@
+"""The desk's focused pane keeps the content it shows when its window is
+un-maximised or maximised, which places the workspace's panes in another
+order (`EditorDesk._refocus`)."""
+
+from runtime import host_app
+from runtime import editor_panes as P
+from ws_helpers import no_unlock_banner, quiesce, shelf_cart
+
+DT = 1 / 30
+
+
+def _ws(path, desk):
+    if desk:
+        ws = host_app.build_workstation(str(path / "carts"), sys_size=(1024, 600),
+                                        panel_diagonal_in=7.0, font_scale=1, windowed=True)
+    else:
+        ws = host_app.build_workstation(str(path / "carts"))
+    no_unlock_banner(ws)
+    quiesce(ws)
+    if desk:
+        ws.home.open_desk()
+    return ws
+
+
+def _drawn(ws, fn):
+    """`fn()` in the layout the desk last drew in: the Editor window's,
+    which a window short of the glass places in its own arrangement."""
+    was, ws.layout = ws.layout, ws.editor_desk._drew_in
+    try:
+        return fn()
+    finally:
+        ws.layout = was
+
+
+def _focused_tab(ws):
+    d = ws.editor_desk
+    return _drawn(ws, lambda: P.CONTENTS[d.tab_of(d.focused()[0])][2])
+
+
+def _toggle(ws, drv):
+    """The Editor's window un-maximised to a rect short of the glass, or
+    maximised again."""
+    win = ws.wm.windows["menu"]
+    if win.saved is None and win.w == ws.wm.root_canvas.w:
+        win.saved = (120, 70, 892, 509)
+    ws.wm.toggle_max(win)
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(DT)
+
+
+def test_the_focused_pane_keeps_its_content_across_a_resize(tmp_path):
+    """The Code workspace of a block cart places the Palette, Blocks, the
+    Scene and the made code as four panes on the whole glass and folds the
+    Palette and the made code into the Scene's tabs in a smaller window:
+    the keys stay on Blocks, and on the Palette in whichever pane shows it."""
+    ws = _ws(tmp_path, True)
+    ws.open_in_editor(shelf_cart(ws, "Coin Quest"))
+    ws.editor_app.set_tab("blocks")
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(DT)
+    d = ws.editor_desk
+    panes = lambda: _drawn(ws, d.panes)                             # noqa: E731
+    focused = lambda: _drawn(ws, lambda: d.focused()[0])            # noqa: E731
+    full = len(panes())
+    assert _focused_tab(ws) == "blocks"
+    for _ in range(2):
+        _toggle(ws, drv)
+        assert _focused_tab(ws) == "blocks", panes()
+    assert len(panes()) == full
+    n = next(i for i, (pane, _r, _p) in enumerate(panes()) if pane == ("palette",))
+    _drawn(ws, lambda: d.focus_pane(n))
+    drv.frame(DT)
+    _toggle(ws, drv)
+    assert len(panes()) < full
+    pane = focused()
+    assert pane != ("palette",) and d.tab_of(pane) == "palette", panes()
+    _toggle(ws, drv)
+    assert focused() == ("palette",), panes()
