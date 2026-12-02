@@ -191,6 +191,48 @@ def test_moy_draws_its_outline():
                                 iconsets.PIXEL_ROWS).to_hex() == src.rstrip("\n")
 
 
+def test_a_tile_read_from_its_row_alone_is_the_whole_sets(monkeypatch):
+    """The first pixel tile a console asks for (Moy's, at its boot) is read
+    from its tile row alone (`iconsets.pixel_image`); every tile so read,
+    redo's mirror included, is the whole set's to the pixel, and the second
+    tile asked reads the whole set."""
+    whole = iconsets.pixel_sheet()
+    for slot in range(min(whole.count, len(iconsets.SLOTS))):
+        monkeypatch.setattr(iconsets, "_PIXEL", [])
+        monkeypatch.setattr(iconsets, "_IMAGES", {})
+        img = iconsets.pixel_image(iconsets.SLOTS[slot])
+        assert img is not None, iconsets.SLOTS[slot]
+        assert list(img.pix) == list(whole.tile_image(slot, whole.clear).pix), \
+            iconsets.SLOTS[slot]
+        assert img.transparent == whole.clear
+        assert iconsets._PIXEL == ([] if iconsets.SLOTS[slot] != "redo" else [iconsets._PIXEL[0]])
+    monkeypatch.setattr(iconsets, "_PIXEL", [])
+    monkeypatch.setattr(iconsets, "_IMAGES", {})
+    iconsets.pixel_image("moy")
+    assert iconsets._PIXEL == []
+    iconsets.pixel_image("home")
+    assert iconsets._PIXEL and iconsets._PIXEL[0] is not None
+
+
+def test_the_shells_own_sheet_is_its_art_pixel_for_pixel():
+    """`chrome._default_icon_sheet` writes each art row whole; the sheet is
+    the one a pixel at a time through `tset` makes of the same art."""
+    ref = chrome.IconSheet()
+    for kind, rows in chrome._ICON_ART.items():
+        n = chrome._ICON.get(kind)
+        if n is None or n >= ref.count:
+            continue
+        for ly in range(ref.TILE):
+            row = rows[ly] if ly < len(rows) else ""
+            for lx in range(ref.TILE):
+                c = chrome._nibble(row[lx]) if lx < len(row) else -1
+                if c >= 0:
+                    ref.tset(n, lx, ly, c)
+    got = chrome._default_icon_sheet()
+    assert got.pix == ref.pix and (got.w, got.h, got.clear) == (ref.w, ref.h, ref.clear)
+    assert got.gen and not got.dirty
+
+
 def test_the_sheet_loader_takes_the_clear_header():
     rows = "clear 16\n" + "\n".join(["." * 16 + "0123456789abcdef"] * 16)
     rc, n = _ui.sheet_check(rows.encode(), 64)

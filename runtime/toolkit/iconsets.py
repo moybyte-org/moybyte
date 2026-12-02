@@ -144,24 +144,44 @@ def _swap(text):
         return None
 
 
+def _pixel_read(trow=None):
+    """The pixel set's IconSheet, redo drawn as undo's mirror, or None where
+    the image carries none: the whole set, or (`trow`) its tile row `trow`
+    alone, PIXEL_COLS tiles of one row, its sixteen lines read by the parse
+    the whole takes."""
+    src = _fontset.icon_file("system_icons.moygfx")
+    if src is None:
+        return None
+    rows = PIXEL_ROWS
+    try:
+        text = src.decode("ascii")
+        if trow is not None:
+            head = ""
+            if text.startswith("clear "):
+                end = text.find("\n")
+                head = text[:end] + "\n" if end >= 0 else text + "\n"
+                text = text[end + 1:] if end >= 0 else ""
+            lines = [ln for ln in [ln.strip() for ln in text.split("\n")] if ln]
+            text = head + "\n".join(lines[trow * 16:(trow + 1) * 16])
+            rows = 1
+        sheet = IconSheet.from_hex(text, PIXEL_COLS, rows)
+    except (ValueError, UnicodeError):
+        return None
+    u, r = SLOT["undo"], SLOT["redo"]
+    first = 0 if trow is None else trow * PIXEL_COLS
+    if first <= u < first + sheet.count and first <= r < first + sheet.count:
+        for y in range(16):
+            for x in range(16):
+                sheet.tset(r - first, 15 - x, y, sheet.tget(u - first, x, y))
+    sheet.dirty = False
+    return sheet
+
+
 def pixel_sheet():
     """The pixel set's IconSheet, redo drawn as undo's mirror, or None where
     the image carries none."""
     if not _PIXEL:
-        sheet = None
-        src = _fontset.icon_file("system_icons.moygfx")
-        if src is not None:
-            try:
-                sheet = IconSheet.from_hex(src.decode("ascii"), PIXEL_COLS, PIXEL_ROWS)
-            except (ValueError, UnicodeError):
-                sheet = None
-        if sheet is not None:
-            u, r = SLOT["undo"], SLOT["redo"]
-            for y in range(16):
-                for x in range(16):
-                    sheet.tset(r, 15 - x, y, sheet.tget(u, x, y))
-            sheet.dirty = False
-        _PIXEL.append(sheet)
+        _PIXEL.append(_pixel_read())
     return _PIXEL[0]
 
 
@@ -207,15 +227,25 @@ def pixel_sheet_of(src):
 
 def pixel_image(kind, swap=None):
     """Pixel-set tile `kind`, its clear pixel keyed and its indices swapped
-    by `swap` (16 bytes), or None."""
+    by `swap` (16 bytes), or None. The first tile asked is read from its
+    tile row alone (`_pixel_read`): a console's boot asks for Moy's (the
+    engine's, `use_parts`) and draws no other, and the whole set's parse is
+    the slowest step of an S3's boot. A second reads the whole set."""
     slot = slot_of(kind)
-    sheet = pixel_sheet() if slot is not None else None
-    if sheet is None:
+    if slot is None:
         return None
     key = (slot, swap)
     img = _IMAGES.get(key)
     if img is None:
-        base = sheet.tile_image(slot, sheet.clear)
+        if not _PIXEL and not _IMAGES and slot != SLOT["redo"]:
+            sheet = _pixel_read(slot // PIXEL_COLS)
+            n = slot % PIXEL_COLS
+        else:
+            sheet = pixel_sheet()
+            n = slot
+        if sheet is None:
+            return None
+        base = sheet.tile_image(n, sheet.clear)
         if swap is not None:
             clear = sheet.clear
             pix = [p if p == clear else swap[p & 15] for p in base.pix]
