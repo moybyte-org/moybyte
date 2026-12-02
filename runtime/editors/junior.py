@@ -392,17 +392,21 @@ class Junior:
 
     def shown_pages(self):
         """The pages the Rules page's tabs show: the hero's, those of the
-        kinds on the level the frame plays, a kind on no level (its things
-        all stamped away, or waiting in the Things drawer), the open one and
-        the level's."""
+        kinds on the level the frame plays (a thing of it there, or its
+        picture a cell there once its things were made cells), the open one
+        and the level's. A kind on no level (the critter waiting in the
+        Things drawer) has no tab until a thing of it is stamped there."""
+        m = self.mapview()
+        here, cells = set(), set()
+        if self.level < m.count():
+            here = set(a.get("tag") for a in m.scene(self.level).rows)
+            cells = m.tiles(self.level)
         k = self.kinds()
-        here = set(a.get("tag") for a in self.mapview().scene(self.level).rows) \
-            if self.level < self.mapview().count() else set()
         hero = self.hero()
         out = []
         for key, tag in self.pages():
             if tag is None or tag == hero or key == self.page or tag in here \
-                    or not k.placed(tag):
+                    or (k.tile_of(tag) in cells and not k.placed(tag)):
                 out.append((key, tag))
         return out
 

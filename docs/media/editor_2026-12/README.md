@@ -362,10 +362,14 @@ ring on the step.
 
 - **Rules.** The page says whose rules these are: a tab a thing of the
   cart (the blob, the coin, the level itself), the open one wide with its
-  rules' mark (with words on, "Blob's rules"). A strip a rule, read left to
-  right: a "when" tile, an arrow, the action tiles, and a dashed +. A
-  "+ rule" strip sits under the last rule. The tiles are 60 px, each in its
-  kind's tint:
+  rules' mark (with words on, "Blob's rules"). A thing's tab shows on the
+  levels it stands on (its things there, or its picture's cells once its
+  things were made cells), never on a level without it: a kind waiting in
+  the Things drawer gets its tab where it is stamped (owner, 2026-12-02:
+  the critter showed on every level). A strip a rule, read left to right:
+  a "when" tile, an arrow, the action tiles, and a dashed +. A "+ rule"
+  strip sits under the last rule. The tiles are 60 px, each in its kind's
+  tint:
   - when: yellow;
   - move: blue;
   - sound: pink;

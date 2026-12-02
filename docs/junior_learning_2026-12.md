@@ -480,9 +480,10 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   until the cart has a level after the ladder's.
   Its flag works, because the flag's kind has its rule now (L3).
 - **A spare thing, the critter,** waits in the Things drawer with two rules
-  of its own ("always → move → ●", "Moy bumps me → level again"). Stamped on
-  the free level, it brings its rules with it, which is the model in one
-  stamp.
+  of its own ("always → move → ●", "Moy bumps me → level again"). It stands
+  on no level, so no level's Rules shows its tab (the tabs are the level's
+  things'). Stamped on the free level, it brings its rules with it and its
+  tab shows there, which is the model in one stamp.
 
 ### 3.11 Beaten, skipped and finished
 

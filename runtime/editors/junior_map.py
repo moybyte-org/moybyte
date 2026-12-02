@@ -160,6 +160,18 @@ class JuniorMap:
         """Level `n`'s columns: a screen's, times its width."""
         return self.size()[0] * self.screens(n)
 
+    def tiles(self, n):
+        """The tiles level `n`'s cells wear (TileMap stores a tile + 1)."""
+        tm = self._project().tilemap
+        if tm is None:
+            return set()
+        x0, y0 = self.origin(n)
+        x1, y1 = min(x0 + self.cols(n), tm.w), min(y0 + self.size()[1], tm.h)
+        out = set()
+        for y in range(y0, y1):
+            out.update(tm.cells[y * tm.w + x0:y * tm.w + x1])
+        return set(c - 1 for c in out if c)
+
     def names(self):
         """The levels' scenes, in order: `level1`, `level2`, ... while the cart
         has them."""
