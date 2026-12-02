@@ -478,3 +478,45 @@ def test_a_band_out_receives_every_row_once(lib):
     want = (u16 * (w * h))()
     assert lib.moy_boot_anim_frame(want, ctypes.byref(flat), None, 1920) == 0
     assert bytes(got) == bytes(want)
+
+
+def test_a_turned_screen_through_two_bands_is_the_kernels_turn(lib):
+    """A turned screen's band output may draw the next band into another
+    buffer (moy_scr.h's `out`): the Guition P4's PPA turns one band into the
+    scan buffer while the next is drawn into the other (moy_boot_play.c's
+    band_turn). Each band placed where band_turn places it, rows become the
+    columns from h - y1, turned counter-clockwise by 270, and the frame is
+    the kernel's own turn of it."""
+    w, h, rot, swap = CONSOLES["guition_p4"]
+    g = _geom(lib, w, h, rot, swap)
+    rows = 16
+    bands = [(u16 * (w * rows))(), (u16 * (w * rows))()]
+    g.band, g.band_rows = ctypes.addressof(bands[0]), rows
+    fw, fh = g.fb_w, g.fb_h
+    got = (u16 * (fw * fh))()
+    used = []
+
+    @ctypes.CFUNCTYPE(None, ctypes.POINTER(_Scr), ctypes.c_void_p)
+    def out(sp, ctx):
+        s = sp.contents
+        k = int(s.band == ctypes.addressof(bands[1]))
+        used.append(k)
+        n = s.y1 - s.y0
+        px = (u16 * (w * n)).from_address(s.px)
+        bx = h - s.y1
+        for j in range(n):
+            for i in range(w):
+                # the engine's 270: block row j, column i -> out (n - 1 - j, i)
+                got[i * fw + bx + (n - 1 - j)] = px[j * w + i]
+        s.band = ctypes.addressof(bands[k ^ 1])
+
+    g.band_out = ctypes.cast(out, ctypes.c_void_p)
+    fb = (u16 * (fw * fh))()
+    assert lib.moy_boot_anim_frame(fb, ctypes.byref(g), None, 1920) == 0
+    assert used[:4] == [0, 1, 0, 1]
+    turned = _geom(lib, w, h, rot, swap)
+    band = (u16 * (w * BAND_ROWS))()
+    turned.band, turned.band_rows = ctypes.addressof(band), BAND_ROWS
+    want = (u16 * (fw * fh))()
+    assert lib.moy_boot_anim_frame(want, ctypes.byref(turned), None, 1920) == 0
+    assert bytes(got) == bytes(want)

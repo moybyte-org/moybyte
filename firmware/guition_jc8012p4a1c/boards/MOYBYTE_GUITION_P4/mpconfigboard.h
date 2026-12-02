@@ -133,6 +133,12 @@
 #define MOY_KERNEL_PANEL_H                  (800)
 #define MOY_KERNEL_PANEL_ROT                (270)
 #define MOY_KERNEL_PANEL_SWAP               (0)
+// The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
+// kback and kfbn, played in the DSI's own scan buffers, each landscape band
+// turned into them by the PPA, at up to this many frames a second.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_SCAN                  (1)
+#define MOY_BOOT_PLAY_FPS                   (30)
 #define MOY_KERNEL_IDLE_SAFE_MS             (30000)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are

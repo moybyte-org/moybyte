@@ -64,7 +64,9 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // as ever, never waiting, and its last presented frame is kept as the one
 // owed to the glass. On a panel that scans its own buffers
 // (MOY_BOOT_PLAY_SCAN, the P4s' DSI) it plays in the panel's buffers 1 and
-// 2, each band copied in by DMA; a show the console makes is kept as the
+// 2, each band copied in by DMA, or on a turned screen (the Guition P4's)
+// turned in by the PPA from one of two bands while the next is drawn into
+// the other; a show the console makes is kept as the
 // owed frame the same way (native/p4/moy_dsi). On either, the console draws
 // no boot screen while it plays (moy_kernel.boot_held), a picture nobody
 // would see.
@@ -122,6 +124,7 @@ typedef struct {
     // ms (MOY_BOOT_SYNC_NONE: no chime heard), as drawn, and as the task's
     // own clock alone would have drawn it.
     int16_t beat_ms[4], beat_own_ms[4];
+    uint32_t fails;             // draws or band outputs that failed, every frame's
 } moy_boot_play_stats_t;
 #define MOY_BOOT_SYNC_NONE INT16_MIN
 // The notes' places in the animation, ms (moy_boot_anim.h's timeline).

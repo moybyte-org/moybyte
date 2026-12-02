@@ -94,7 +94,9 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   the store's lock so the card the VM reads takes the shared bus between two
   bands (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent
   to the task meanwhile (`moy_flush.h`'s THE LEND); a P4's bands are copied
-  by DMA into its DSI scan buffers, switched zero-copy (`native/p4/moy_dsi`).
+  by DMA into its DSI scan buffers, switched zero-copy (`native/p4/moy_dsi`),
+  and the Guition P4's landscape bands turned onto its portrait glass by the
+  PPA as they are copied.
 - **The boot goes on beside it.** The console draws no boot screen while
   the animation plays (`runtime/boot/device_boot.py`), a picture nobody
   would see; a frame it presents is kept as the one owed to the glass. The

@@ -1828,8 +1828,8 @@ def test_boot_play_parts_name_the_kernels_figures():
     from runtime.dev_channel import boot_play_parts
     assert boot_play_parts(None) is None
     got = boot_play_parts((107, 2, 3801, 41, 21000, 0, 0, 412, True, 301, 9000,
-                           (12, 9, 10, 8), (61, 104, 120, 187)))
+                           (12, 9, 10, 8), (61, 104, 120, 187), 0))
     assert got == {"frames": 107, "dropped": 2, "played_ms": 3801, "gap_ms_max": 41,
                    "draw_us_max": 21000, "owed": 0, "chime": 0, "lit_ms": 412,
                    "done": True, "fps": 30.1, "draw_us_avg": 9000,
-                   "beats": (12, 9, 10, 8), "beats_own": (61, 104, 120, 187)}
+                   "beats": (12, 9, 10, 8), "beats_own": (61, 104, 120, 187), "fails": 0}

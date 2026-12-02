@@ -52,6 +52,7 @@ uint32_t moy_aud_rendered(void);
 #define MOY_BOOT_PLAY_SCAN 0
 #endif
 #if MOY_BOOT_PLAY_SCAN
+#include "driver/ppa.h"
 #include "esp_async_memcpy.h"
 #include "esp_cache.h"
 // The band's alignment: a whole number of cache lines, which the DMA's
@@ -74,6 +75,7 @@ void moy_store_unlock(void);
 // frame's overdraw never reaches PSRAM, which the VM booting beside it
 // lives in; each row is copied out once.
 #define BAND_ROWS 16
+#define BAND_AT(p) ((uint16_t *)(((uintptr_t)(p) + BAND_ALIGN - 1u) & ~(uintptr_t)(BAND_ALIGN - 1u)))
 
 static struct {
     moy_rgeom_t g;
@@ -83,6 +85,12 @@ static struct {
                                     // is its first BAND_ALIGN boundary
     #if MOY_BOOT_PLAY_SCAN
     async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
+    // A turned screen's: two bands, one drawn while the PPA turns the other
+    // into the scan buffer.
+    void *band2;
+    uint16_t *bands[2];
+    ppa_client_handle_t srm;
+    volatile bool turning[2];
     #else
     void *scratch;                  // the outline faces', internal SRAM
     uint32_t *sum;                  // each band's pieces' sums, as last shipped
@@ -228,19 +236,36 @@ static void sync_note(uint32_t t_us, int64_t seen_us, uint32_t own_us) {
     }
 }
 
+#if MOY_BOOT_PLAY_SCAN
+// Until band `k`'s turn has landed; a turn that never does (100 ms) is let go.
+static void turn_wait(int k) {
+    int64_t until = moy_now_us() + 100000;
+    while (P.turning[k] && moy_now_us() < until) {
+        __asm__ __volatile__("nop");
+    }
+    P.turning[k] = false;
+}
+
+static void turns_wait(void) {
+    turn_wait(0);
+    turn_wait(1);
+}
+#endif
+
 // Draw the frame at `t_ms` and put it on the glass: where the panel scans,
 // into `fb`, shown and waited out (the next frame is drawn into the buffer
 // this one leaves only once it has left the glass); over a bus, band by band
 // as each is drawn (band_send), so no frame of it is ever whole in memory.
 static void frame(uint16_t *fb, uint32_t t_ms) {
     int64_t a = moy_now_us();
-    (void)moy_boot_anim_frame(fb, &P.g, P.pal, t_ms);
+    P.st.fails += (uint32_t)moy_boot_anim_frame(fb, &P.g, P.pal, t_ms);
     uint32_t us = (uint32_t)(moy_now_us() - a);
     if (us > P.st.draw_us_max) {
         P.st.draw_us_max = us;
     }
     P.st.draw_us_sum += us;
     #if MOY_BOOT_PLAY_SCAN
+    turns_wait();
     (void)MOY_KERNEL_PANEL(blit)(fb, true);
     #else
     P.shipped = true;
@@ -275,6 +300,66 @@ static void band_out(moy_scr_t *s, void *ctx) {
         P.mcp = NULL;           // a copy that never landed: the CPU's from now on
     }
     memcpy(dst, s->px, n);
+}
+
+static bool turned(ppa_client_handle_t c, ppa_event_data_t *e, void *user) {
+    (void)c; (void)e;
+    *(volatile bool *)user = false;
+    return false;
+}
+
+// A turned screen's drawn band into the scan buffer by the PPA, which turns
+// it as it copies: its rows land as the columns (90, 270) or the rows (180)
+// moy_scr's turn puts them in. The next band is drawn into the other buffer
+// meanwhile, once the turn before has read it.
+static void band_turn(moy_scr_t *s, void *ctx) {
+    (void)ctx;
+    int k = s->band == P.bands[1];
+    int rows = s->y1 - s->y0;
+    int bx = 0, by = 0, bh = rows;
+    ppa_srm_rotation_angle_t a = PPA_SRM_ROTATION_ANGLE_180;
+    if (s->rot == 90) {
+        bx = s->y0;
+        bh = s->w;
+        a = PPA_SRM_ROTATION_ANGLE_90;
+    } else if (s->rot == 270) {
+        bx = s->h - s->y1;
+        bh = s->w;
+        a = PPA_SRM_ROTATION_ANGLE_270;
+    } else {
+        by = s->h - s->y1;
+    }
+    ppa_srm_oper_config_t op = {
+        .in = {
+            .buffer = s->px,
+            .pic_w = (uint32_t)s->w,
+            .pic_h = (uint32_t)rows,
+            .block_w = (uint32_t)s->w,
+            .block_h = (uint32_t)rows,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .out = {
+            .buffer = s->fb + (size_t)by * (size_t)s->fb_w,
+            .buffer_size = (uint32_t)((size_t)bh * (size_t)s->fb_w * sizeof(uint16_t)),
+            .pic_w = (uint32_t)s->fb_w,
+            .pic_h = (uint32_t)bh,
+            .block_offset_x = (uint32_t)bx,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .rotation_angle = a,
+        .scale_x = 1.0f,
+        .scale_y = 1.0f,
+        .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
+        .mode = PPA_TRANS_MODE_NON_BLOCKING,
+        .user_data = (void *)&P.turning[k],
+    };
+    P.turning[k] = true;
+    if (ppa_do_scale_rotate_mirror(P.srm, &op) != ESP_OK) {
+        P.turning[k] = false;
+        s->fails++;
+    }
+    turn_wait(k ^ 1);
+    s->band = P.bands[k ^ 1];
 }
 #endif
 
@@ -340,7 +425,14 @@ static void play_task(void *arg) {
     async_memcpy_config_t mc = ASYNC_MEMCPY_DEFAULT_CONFIG();
     mc.backlog = 1;
     mc.dma_burst_size = 64;
-    if (P.g.band != NULL && esp_async_memcpy_install_gdma_axi(&mc, &P.mcp) == ESP_OK) {
+    if (P.g.rot != 0) {
+        ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
+        ppa_event_callbacks_t cb = {.on_trans_done = turned};
+        if (ppa_register_client(&pc, &P.srm) == ESP_OK
+            && ppa_client_register_event_callbacks(P.srm, &cb) == ESP_OK) {
+            P.g.band_out = band_turn;
+        }
+    } else if (esp_async_memcpy_install_gdma_axi(&mc, &P.mcp) == ESP_OK) {
         P.g.band_out = band_out;
     } else {
         P.mcp = NULL;
@@ -481,6 +573,13 @@ static void bufs_give(void) {
         esp_async_memcpy_uninstall(P.mcp);
         P.mcp = NULL;
     }
+    if (P.srm != NULL) {
+        turns_wait();
+        ppa_unregister_client(P.srm);
+        P.srm = NULL;
+    }
+    moy_kfree(P.band2);
+    P.band2 = NULL;
     #endif
     moy_kfree(P.band);
     P.band = NULL;
@@ -501,14 +600,26 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
         return false;
     }
     P.g = *g;
-    if (g->band == NULL) {
-        size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t);
-        P.band = moy_kalloc(bn + BAND_ALIGN - 1u, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
-        if (P.band != NULL) {
-            P.g.band = (uint16_t *)(((uintptr_t)P.band + BAND_ALIGN - 1u) & ~(uintptr_t)(BAND_ALIGN - 1u));
-            P.g.band_rows = BAND_ROWS;
-        }
+    // The band in internal SRAM, in place of the kernel's in PSRAM; a turned
+    // screen's PPA reads internal SRAM four times as fast (modmoy_ppa.c's
+    // rotate_bounce has the numbers).
+    size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t) + BAND_ALIGN - 1u;
+    P.band = moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    if (P.band != NULL) {
+        P.g.band = BAND_AT(P.band);
+        P.g.band_rows = BAND_ROWS;
     }
+    #if MOY_BOOT_PLAY_SCAN
+    if (g->rot != 0) {
+        P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
+        if (P.band2 == NULL) {
+            bufs_give();
+            return false;
+        }
+        P.bands[0] = P.g.band;
+        P.bands[1] = BAND_AT(P.band2);
+    }
+    #endif
     #if !MOY_BOOT_PLAY_SCAN
     P.spans = (g->w + SPAN - 1) / SPAN;
     if (P.band != NULL && P.spans <= 512 / SPAN) {
