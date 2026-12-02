@@ -2,7 +2,9 @@
 #   Hints             Moy's hints and the stars: what Junior reads of the run it hosts
 #   Hints.watch       one frame of the run: progress, restarts, the level moving on
 #   Hints.current     the hint showing now: (kind, level or None, stage)
-#   Hints.path        hint 2's steps through Junior's own targets, in order
+#   Hints.page        the page the showing hint's step is on; Hints.there, whether it is open
+#   Hints.follow      the hint followed: hint 2, its page for Junior to open
+#   Hints.path        the hand's steps through Junior's own targets, in order
 #   Hints.pointed     the step the hand points at among what the last draw placed
 #   Hints.edited      a page edited: its hint goes, a "?" stays
 #   Hints.draw        the bubble beside Moy, and the hand over its target
@@ -16,7 +18,10 @@ holds, and the time the game has them. Per level it keeps the hero's
 furthest point to the right and how long it has played since that last grew.
 
 STUCK (§4.2). 15 seconds of play, or three restarts, with no new furthest
-point: hint 1. Another 15 seconds, two more restarts or a tap on Moy: hint 2.
+point: hint 1. Another 15 seconds, two more restarts or the hint followed (a
+tap on Moy or on its bubble, or the more key): hint 2. Following a hint whose
+step is on a page opens that page (`follow`, `Junior.follow_hint`), and the
+hand points at the step only there (`path`).
 The general hints: idle (30 seconds with no play and no edit), can't move
 (left or right held 3 seconds with the hero still), runaway (three restarts in
 two seconds), no hero, falling through (three restarts in which the hero never
@@ -310,13 +315,18 @@ class Hints:
             self.stall = 0.0
             self.restarts = 0
 
-    def tapped_moy(self):
-        """A tap on Moy: hidden hints back, a hint 1 grown to hint 2."""
+    def follow(self):
+        """The hint followed (a tap on Moy or on its bubble, or the more
+        key): hidden hints back, the hint grown to hint 2 (none showing: the
+        level's hint 2); the page its step is on (`page`), or None."""
         self.hidden.discard(self._level)
-        if self.kind == LEVEL and self.stage == 1:
+        if self.kind is None:
+            if self.challenge(self.j.level) is not None:
+                self._show(LEVEL, 2)
+        elif self.stage < 2:
             self.stage = 2
-        elif self.kind is None and self.challenge(self.j.level) is not None:
-            self._show(LEVEL, 1 if not self.mark else 2)
+            self.mark = False
+        return self.page()
 
     def dismiss(self):
         """The bubble's x: this level's hints hidden for the session."""
@@ -348,24 +358,47 @@ class Hints:
             return (LEVEL, n, self.stage)
         return (self.kind, None, self.stage)
 
-    def path(self):
-        """Hint 2's steps (§4.4), each a test on a target the draw places,
-        in the order the child takes them; [] where the hint has none."""
+    def page(self):
+        """The page the showing hint's step is on: its level's challenge's,
+        the hero's for can't move; None for a hint on no page."""
         cur = self.current()
-        if cur is None or cur[2] < 2:
+        if cur is None:
+            return None
+        if cur[0] == STILL:
+            return self.j.hero()
+        if cur[0] == LEVEL:
+            return self.challenge(cur[1]).get("page")
+        return None
+
+    def there(self):
+        """Whether the showing hint's page is open on the Rules tab."""
+        page = self.page()
+        return page is not None and self.j.tab == "rules" and self.j._page() == page
+
+    def path(self):
+        """The hand's steps (§4.4), each a test on a target the draw places,
+        in the order the child takes them; [] where the hand has none. Hint 2
+        has a hand; hint 1 has one where its page is open. Away from its
+        page the path ends at the page's tab: the steps on a page are its
+        targets, never another page's."""
+        cur = self.current()
+        if cur is None:
             return []
-        kind, n, _s = cur
+        kind, n, stage = cur
+        there = self.there()
+        if stage < 2 and not there:
+            return []
         if kind == RUNAWAY_K:
             return [lambda t: t == ("undo", False)]
-        if kind == STILL:
-            hero = self.j.hero()
-            return [lambda t: t == ("tab", "rules"), lambda t: t == ("page", hero)] \
-                + self._rule_steps(hero, "held:lr", "walk")
-        if kind != LEVEL:
+        page = self.page()
+        if page is None:
             return []
-        c = self.challenge(n)
-        page = c.get("page")
         steps = [lambda t: t == ("tab", "rules"), lambda t: t == ("page", page)]
+        if not there:
+            return steps
+        if kind == STILL:
+            return steps + self._rule_steps(page, "held:lr", "walk")
+        c = self.challenge(n)
         if c.get("solid") and not self.j.kinds().solid(page):
             return steps + [lambda t: t == ("solid", page)]
         if c.get("number"):
@@ -379,13 +412,36 @@ class Hints:
             return steps + self._rule_steps(page, rule[0], rule[1])
         return steps
 
-    def _rule_steps(self, page, when, act):
-        prog = self.j.program()
+    def spot(self):
+        """The strip of the showing hint's page its step is on, for Junior
+        to bring into view; None where the step is "+ rule" or the solid
+        switch, or the hint is on no page."""
+        page = self.page()
+        if page is None:
+            return None
+        kind, n, _s = self.current()
+        if kind == STILL:
+            return self._strip_of(page, "held:lr")
+        c = self.challenge(n)
+        if c.get("solid") and not self.j.kinds().solid(page):
+            return None
+        if c.get("number"):
+            return self._tile_of(page, c["number"])[0]
+        rule = c.get("rule") or c.get("add")
+        if isinstance(rule, list) and len(rule) == 2:
+            return self._strip_of(page, rule[0])
+        return None
+
+    def _strip_of(self, page, when):
+        """The last strip of `page` on trigger `when`, or None."""
         i = None
-        for k, s in enumerate(R.strips(prog, page)):
+        for k, s in enumerate(R.strips(self.j.program(), page)):
             if s.when == when:
                 i = k
-        out = []
+        return i
+
+    def _rule_steps(self, page, when, act):
+        i = self._strip_of(page, when)
         if i is None:
             out = [lambda t: t == ("rule", -1, -1), lambda t: t == ("pick", when)]
         else:

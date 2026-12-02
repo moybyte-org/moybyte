@@ -61,7 +61,7 @@ the questions for the owner, each with its decision.
 - Q4, Q5, Q6 and Q8 as the design recommended them.
 
 **Inherited:** the first-run design's hint style (a picture bubble with no
-scrim that takes no input, #28); the kids desk's "nothing is locked" (#86);
+scrim, #28); the kids desk's "nothing is locked" (#86);
 "one cart, every tier" (CLAUDE.md); and the rule that a Moybyte-side feature
 goes in a Moybyte-side field, not in moy-spec's verb table.
 
@@ -545,8 +545,8 @@ played since it last grew. Play time is time in which the game has the keys
 and is not paused.
 - **Stalled:** 15 seconds of play without a new furthest point, or three
   restarts of the level without one. Hint 1 shows.
-- **Still stalled:** another 15 seconds of play, or two more restarts, or a
-  tap on Moy. Hint 2 shows.
+- **Still stalled:** another 15 seconds of play, or two more restarts, or
+  the hint followed (§4.4). Hint 2 shows.
 
 Watching progress rather than a fixed spot keeps it true when the child has
 moved the gap or the wall: wherever Moy stops making progress is where the
@@ -590,16 +590,26 @@ child is stuck.
   The bubble holds pictures only: the same tile pictures the Rules page shows
   and a miniature of the game where it helps. With **Aa** on, a short line of
   words goes under them, for the grown-up.
+- **The bubble starts with whose page** the hint's step is on: the thing
+  (Moy, the coin, the cloud), or the level's mark.
 - **Hint 2's hand follows the child.** It points at the next target on the
-  path (a tab, a page, a +, a tile in the open picker). In the picker, the
-  tile it points at wears a ring; every other tile stays as it is and can be
-  picked. A tap somewhere else is fine: the hand points back at the next step.
+  path (a tab, a page, a +, a tile in the open picker). A step on a page is
+  pointed at only while that page is open; on another page the hand points
+  at the right page's tab, never at the open page's own +. In the picker,
+  the tile it points at wears a ring; every other tile stays as it is and
+  can be picked. A tap somewhere else is fine: the hand points back at the
+  next step. Where the hint's page is open, hint 1 has the hand too.
+- **A hint is followed** by a tap on its bubble or on Moy, or under keys
+  by the more key (M, a pad's Y), which the hint strip names: hint 2
+  shows, and the page its step is on opens on the Rules tab, its strip in
+  view and the hand (under keys the focus ring) on the step. A child who
+  cannot read is taken to the right thing's page, not told about it.
 - **A hint goes when** its level is beaten, or when the child edits the page
   it points at. Moy then shows a small "?" and the hint comes back only if the
   child stalls again.
 - **The bubble's ×** hides that level's hints for the session. A tap on Moy
   brings them back.
-- **A hint never takes input,** as in #28: a press on it passes through to
+- **The hand never takes input,** as in #28: a press on it passes through to
   what is under it.
 
 ### 4.5 The first open, and the end
