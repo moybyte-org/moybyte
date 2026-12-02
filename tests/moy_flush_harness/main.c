@@ -1463,6 +1463,48 @@ static void sc_fold_rot_bands_match_the_composite(void) {
     fold_check_rot(128, 128, 112, 32, 2, 0, 32, 96, 256, 200);
 }
 
+// The kernel's band (moy_axs_kband, the boot animation): a packed logical
+// window turned onto the portrait panel lands, pixel for pixel, where the
+// rotated frame has it -- whole bands, a run trimmed out of one, the corners.
+static void sc_fold_turn_is_the_rotated_frame(void) {
+    static uint16_t win[FOLD_LW * 16], out[FOLD_LW * 16];
+    for (size_t i = 0; i < (size_t)FOLD_LW * FOLD_LH; i++) {
+        f_ref[i] = (uint16_t)((i * 2654435761u) >> 13);
+    }
+    static const int WINS[][4] = {
+        { 0, 0, FOLD_LW, 16 }, { 32, 16, 64, 16 }, { 448, 304, 32, 16 },
+        { 96, 48, 160, 8 }, { 0, 304, 32, 16 }, { 448, 0, 32, 16 },
+    };
+    for (int rot = 0; rot < 2; rot++) {
+        ref_rotate(f_rot, f_ref, FOLD_PW, FOLD_PH, rot);
+        const moy_fold_rot_t geom = { FOLD_PW, FOLD_PH, rot, 0, 0, 0 };
+        for (size_t k = 0; k < sizeof WINS / sizeof WINS[0]; k++) {
+            int x = WINS[k][0], y = WINS[k][1], w = WINS[k][2], rows = WINS[k][3];
+            for (int r = 0; r < rows; r++) {
+                memcpy(win + (size_t)r * w, f_ref + (size_t)(y + r) * FOLD_LW + x,
+                       (size_t)w * 2u);
+            }
+            memset(out, 0x3B, sizeof out);
+            int rect[4];
+            moy_fold_turn(out, win, x, y, w, rows, &geom, rect);
+            CHECK(rect[0] >= 0 && rect[1] >= 0);
+            CHECK(rect[0] + rect[2] <= FOLD_PW && rect[1] + rect[3] <= FOLD_PH);
+            CHECK_EQ(rect[2] * rect[3], w * rows);
+            for (int py = 0; py < rect[3]; py++) {
+                for (int px = 0; px < rect[2]; px++) {
+                    uint16_t got = out[py * rect[2] + px];
+                    uint16_t want = f_rot[(size_t)(rect[1] + py) * FOLD_PW + rect[0] + px];
+                    if (got != want) {
+                        h_fail("rot%d window (%d,%d %dx%d): panel (%d,%d) is %04x, "
+                               "the rotated frame has %04x", rot, x, y, w, rows,
+                               rect[0] + px, rect[1] + py, got, want);
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void sc_fold_fence_waits_for_the_feed(void) {
     bd_start(&OPS2);
     B.synth_us = 0;
@@ -2276,6 +2318,7 @@ static const scenario_t SCENARIOS[] = {
     { "fold_disarm_performs_the_composite",
       sc_fold_disarm_performs_the_composite },
     { "fold_bands_match_the_composite", sc_fold_bands_match_the_composite },
+    { "fold_turn_is_the_rotated_frame", sc_fold_turn_is_the_rotated_frame },
     { "fold_rot_bands_match_the_composite",
       sc_fold_rot_bands_match_the_composite },
     { "fold_fence_waits_for_the_feed", sc_fold_fence_waits_for_the_feed },

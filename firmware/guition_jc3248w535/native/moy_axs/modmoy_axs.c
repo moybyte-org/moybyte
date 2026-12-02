@@ -684,6 +684,89 @@ int moy_axs_kpresent(void) {
     return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
 }
 
+// Ship `src`, a whole logical frame in wire order, full-screen without the
+// GIL: the previous frame waited out first, this one too when `wait` (its own
+// error then, else the previous frame's). The kernel's frames: first light,
+// the floor, the boot animation (moy_boot.h's THE BOOT ANIMATION).
+int moy_axs_kblit(const uint16_t *src, bool wait) {
+    if (!s_dev_up) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    moy_flush_kdrain();
+    esp_err_t e = moy_flush_take_err();
+    moy_fold_consume();
+    s_bezels_valid = false;
+    moy_axs_set_full_window();
+    moy_flush_kick((const uint8_t *)src, s_win_h);
+    if (!wait) {
+        return e;
+    }
+    bool ok = moy_flush_kdrain();
+    e = moy_flush_take_err();
+    return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
+}
+
+// The boot animation's hold on the glass (moy_flush.h's THE LEND): lent to
+// the calling task, and handed back a frame the console showed meanwhile at a
+// time (NULL: none, and the console's again).
+void moy_axs_klend(void) {
+    moy_flush_lend();
+}
+
+const uint16_t *moy_axs_kback(void) {
+    int rows;
+    return (const uint16_t *)moy_flush_lend_back(&rows);
+}
+
+// The boot animation's band, by the task the engine is lent to, its feeder
+// idle: the LOGICAL `w` x `rows` window at (x, y), its rows packed at `px`,
+// turned onto the portrait glass into a bounce slot (moy_fold_turn) and
+// written as a window of its own under one CS assertion, waited out. Its
+// corners fall on the 8-pixel grid THE GAME WINDOW rounds to. The card has a
+// bus of its own here, so no store lock.
+int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
+    if (!s_dev_up) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (((x | y | w | rows) & 7) != 0 || w <= 0 || rows <= 0
+        || x + w > MOY_AXS_W || y + rows > MOY_AXS_H
+        || (size_t)w * (size_t)rows * 2u > (size_t)MOY_AXS_BAND_BYTES) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!moy_flush_kdrain()) {
+        return ESP_ERR_TIMEOUT;
+    }
+    const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+    uint16_t *slot = (uint16_t *)moy_flush.bounce[0];
+    int r[4];
+    moy_fold_turn(slot, px, x, y, w, rows, &geom, r);
+    esp_err_t err = spi_device_acquire_bus(s_dev, portMAX_DELAY);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = moy_axs_arm_window_acquired(r[0], r[1], r[2], r[3]);
+    if (err == ESP_OK) {
+        spi_transaction_t hdr = { 0 };
+        hdr.length = 32;
+        hdr.tx_buffer = s_pix_hdr;
+        hdr.flags = SPI_TRANS_CS_KEEP_ACTIVE;
+        err = spi_device_polling_transmit(s_dev, &hdr);
+        if (err == ESP_OK) {
+            spi_transaction_t d = { 0 };
+            d.length = (size_t)w * (size_t)rows * 2u * 8u;
+            d.tx_buffer = slot;
+            d.flags = SPI_TRANS_MODE_QIO;
+            err = spi_device_polling_transmit(s_dev, &d);
+            if (err != ESP_OK) {
+                moy_axs_cs_close_acquired();    // the header left CS held
+            }
+        }
+    }
+    spi_device_release_bus(s_dev);
+    s_bezels_valid = false;
+    return err;
+}
+
 // The light at `level` (moy_light.h: 0 off, 255 full; see BACKLIGHT above).
 void moy_axs_kbacklight(int level) {
     moy_light_ledc_set(MOY_AXS_PIN_BL, false, level);

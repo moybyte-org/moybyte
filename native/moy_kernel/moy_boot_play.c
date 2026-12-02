@@ -75,6 +75,11 @@ void moy_store_unlock(void);
 // frame's overdraw never reaches PSRAM, which the VM booting beside it
 // lives in; each row is copied out once.
 #define BAND_ROWS 16
+#if !MOY_BOOT_PLAY_SCAN
+_Static_assert(SPAN % 8 == 0 && BAND_ROWS % 8 == 0
+               && MOY_KERNEL_PANEL_W % 8 == 0 && MOY_KERNEL_PANEL_H % 8 == 0,
+               "a band's every edge on the 8-pixel grid MOY_KERNEL_PANEL(band) takes");
+#endif
 #define BAND_AT(p) ((uint16_t *)(((uintptr_t)(p) + BAND_ALIGN - 1u) & ~(uintptr_t)(BAND_ALIGN - 1u)))
 
 static struct {

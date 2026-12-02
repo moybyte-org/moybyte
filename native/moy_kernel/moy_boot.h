@@ -56,8 +56,10 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // On a panel written over a bus (the S3s' SPI) no frame of it is ever whole
 // in memory: each band goes to the glass as it is drawn, as a window of its
 // own (MOY_KERNEL_PANEL(band)), and a band the frame before left the same is
-// not sent, which leaves the bus to the card the VM reads; the store's lock
-// is held across each band, so a card transfer goes between two. Its stack
+// not sent, which leaves the bus to the card the VM reads; where the card
+// shares the panel's bus (the T-Deck) the store's lock is held across each
+// band, so a card transfer goes between two, and on the Guition S3 the
+// panel module turns each band onto its portrait glass (moy_fold_turn). Its stack
 // and the outline faces' scratch are internal SRAM too: the S3's two cores
 // share one cache over PSRAM and the flash with the booting VM. The flush is
 // lent to the task meanwhile (moy_flush.h's THE LEND): the console presents
