@@ -1,4 +1,17 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   -- the console side      DEVICE: the walk's console code (fingerprint, frame watch, targets, blocks, restore)
+#   -- the screens           SCREENS: each screen's setup lines; SCRATCH, the Editor's scratch carts
+#   Monkey                   the board session: setup, one tap, its restore, a drag, one screen's walk
+#   Monkey.tap               one tap armed, watched and read
+#   Monkey.restore           what a tap moved put back, the screen set up again
+#   Monkey.drag              a row dragged along, set beside a tap where it ended
+#   Monkey.walk_screen       a screen's targets, then its random taps and drags
+#   measure                  a tap's frames as glass, done and long
+#   report                   a run's file as its tables
+#   compare                  two runs of one board side by side
+#   walk                     the scratch carts, the walk over every screen, the desk back
+#   main                     the arguments
 """Every tappable control of the console's screens tapped through the real
 pointer feed on a board: how long each tap takes to reach the glass, which
 taps change nothing, which need a second tap, and which raise.
@@ -318,10 +331,6 @@ def _tm_screen():
     S.hosts = {}
     S.engines = {}
     ws.mark_dirty()
-    try:
-        ws.wm._backdrop_valid = False
-    except Exception:
-        pass
 
 def _tm_base():
     S = ws._tm
@@ -492,7 +501,7 @@ def _tm_targets():
             if not (0 <= cx < pw and 0 <= cy < ph):
                 continue
             if desk:
-                at = wm._win_at(cx, cy)
+                at = wm.window_at(cx, cy)
                 if win is not None and at != win:
                     continue
                 if win is None and at is not None and not fl & 128:
@@ -505,7 +514,7 @@ def _tm_targets():
                 S.slides.append(t)
         if tiles:
             for t in tiles:
-                if not desk or wm._win_at(t[3] + t[5] // 2, t[4] + t[6] // 2) == win:
+                if not desk or wm.window_at(t[3] + t[5] // 2, t[4] + t[6] // 2) == win:
                     out.append(t)
     if modal:
         return modal
@@ -515,8 +524,8 @@ def _tm_targets():
             if w is None or w.docked is not None:
                 continue
             try:
-                for n, r, _side in wm._frame_buttons(w):
-                    if wm._win_at(r[0] + r[2] // 2, r[1] + r[3] // 2) == k:
+                for n, r, _side in wm.frame_buttons(w):
+                    if wm.window_at(r[0] + r[2] // 2, r[1] + r[3] // 2) == k:
                         out.append(('strip', k, n, r[0], r[1], r[2], r[3]))
             except Exception:
                 pass
@@ -536,7 +545,7 @@ def _tm_targets():
             if r[2] < 3 or r[3] < 3 or c[0] in ('chips', 'zone'):
                 continue
             cx, cy = bx + r[0] + r[2] // 2, by + r[1] + r[3] // 2
-            if desk and wm._win_at(cx, cy) is not None:
+            if desk and wm.window_at(cx, cy) is not None:
                 continue
             out.append(('bar', bw, str(c[0]), bx + r[0], by + r[1], r[2], r[3]))
     out.extend(_tm_zones(desk))
@@ -600,7 +609,7 @@ def _tm_zones(desk):
                     continue
                 r = c[0]
                 cx, cy = ox + r[0] + r[2] // 2, oy + r[1] + r[3] // 2
-                if desk and wm._win_at(cx, cy) != kind:
+                if desk and wm.window_at(cx, cy) != kind:
                     continue
                 nm = c[3] if c[3] not in (None, '') else c[2]
                 out.append(('zone', where, str(nm), ox + r[0], oy + r[1], r[2], r[3]))

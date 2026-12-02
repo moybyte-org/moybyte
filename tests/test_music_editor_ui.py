@@ -110,7 +110,7 @@ def test_the_tdeck_shows_one_screen_lane_chips_step_row_grid_and_hints(hh):
     s = mu.s
     assert not s.none and not s.empty and not s.clip
     assert me.in_song() and (me.slot, me.lane) == (0, 0)
-    assert [r.words for r in s.hints] == ["Note", "Slot", "Lane", "Hear", "Tab"]
+    assert [r.words for r in s.hints] == ["Note", "Slot", "Lane", "Tab"]
     assert len(s.grid) == 12, "one page: an octave"
     assert [c[0] for c in mu.view.grid.cols] == [0] * 8, "the slot's 8 steps"
     assert any(v == "slot" for *_r, v, _a in mu.view.hits["chips:" + mu.s.cpage])
@@ -191,12 +191,48 @@ def test_enter_held_opens_the_slot_menu_and_its_verbs_undo(hh):
     mu.menu_pick("delete")
     assert me.lane_sound(3, 0) == -1
     mu.menu_pick("tempo")
-    assert mu.s.asking == "value" and mu.s.v_val == 2
-    mu.set_value(5)
-    assert me.cur_track().speed == 5
+    assert mu.s.asking == "tempo" and mu.s.t_word == "2"
+    mu.run("faster")
+    assert me.cur_track().speed == 3 and mu.s.t_word == "3"
     for _ in range(4):
         me.undo()
     assert me.slot_count() == 4 and me.cur_track().speed == 2
+
+
+@pytest.mark.parametrize("where", ["hh", "desk"])
+def test_the_tempo_popover_keeps_a_fractional_tempo_and_steps_as_the_song_head(where, request):
+    """Editor Junior's song plays a row in more than a second (Tempo 0.1875):
+    the popover shows it as the Song head does, opening it writes nothing,
+    slower leaves it (no whole Tempo under it), faster steps to 1, and from
+    there slower goes no further (`MusicEditor.nudge_tempo`)."""
+    ws, drv, mu, me = request.getfixturevalue(where)
+    host = mu if where == "hh" else mu.sound
+    me.cur_track().speed = 0.1875
+    rev = me.bank.rev
+    me.select_slot(0, 0)
+    host.menu_pick("tempo")
+    for _ in range(2):
+        drv.frame(DT)
+    s = host.s
+    assert s.asking == "tempo" and s.t_word == "0.19"
+    assert (s.t_slow, s.t_fast) == (False, True)
+    assert me.cur_track().speed == 0.1875 and me.bank.rev == rev, "opening it writes nothing"
+    host.run("slower")
+    assert me.cur_track().speed == 0.1875
+    if where == "hh":
+        drv.press("right")              # the stepper holds the keys: right is faster
+    else:
+        d = ws.editor_desk
+        d.focus_pane([d.tab_of(p) for _n, p, _r in d._shown_panes()].index("music"))
+        _key(drv, 273)                  # ...the desk's arrow
+    drv.frame(DT)
+    assert me.cur_track().speed == 1 and s.t_word == "1"
+    assert (s.t_slow, s.t_fast) == (False, True)
+    host.run("faster")
+    assert me.cur_track().speed == 2 and s.t_slow
+    me.undo()
+    me.undo()
+    assert me.cur_track().speed == 0.1875
 
 
 def test_a_silent_slot_takes_a_sound_from_its_menu(hh):
@@ -317,11 +353,6 @@ def test_opening_the_editor_plays_nothing_until_play(jump):
     assert ws.wm.top_is_player() and _loudest(ws, drv, 20) > 0
 
 
-def _hint(mu, verb):
-    """The hint strip's row that does `verb`."""
-    return next(r for r in mu.s.hints if r.verb == verb)
-
-
 def _tap_at(drv, rect):
     drv.touch(rect[0] + rect[2] // 2, rect[1] + rect[3] // 2)
     drv.frame(DT)
@@ -332,57 +363,89 @@ def _tap_at(drv, rect):
 def test_hear_plays_the_song_from_the_slots_row_or_the_sound_alone(hh):
     """Hear is the editor's own play (PICO-8's and TIC-80's Space, the
     desk's): in a song the song from the slot's row, a sound alone the
-    sound, again stopped: H on a keyboard (X on a pad, which the host's
-    table does not press) and a tap on its hint; the bar's Play still runs
-    the game."""
+    sound, again stopped: the chip row's button (Pause while it plays) and
+    H on a keyboard (X on a pad, which the host's table does not press);
+    the bar's Play still runs the game."""
     ws, drv, mu, me = hh
     me.select_slot(1, 0)
     drv.frame(DT)
-    assert _hint(mu, "hear").words == "Hear"
-    _type(ws, drv, "h")
-    assert mu.music_preview == ("from", 1)
+    assert not mu.s.playing and mu.page.rect_of("play") is not None
+    _tap_at(drv, mu.page.rect_of("play"))
     drv.frame(DT)
-    assert _hint(mu, "hear").words == "Pause"
-    _type(ws, drv, "h")
+    assert mu.music_preview == ("from", 1) and mu.s.playing
+    _tap_at(drv, mu.page.rect_of("play"))
     assert mu.music_preview is None
     _type(ws, drv, "h")
-    _tap_at(drv, mu.page.rect_of(_hint(mu, "hear").k + "/hints"))
+    assert mu.music_preview == ("from", 1)
+    _type(ws, drv, "h")
     assert mu.music_preview is None
     me.pick_sound(2)
     drv.frame(DT)
-    assert [r.words for r in mu.s.hints] == ["Note", "Sound", "Hear", "Tab"]
-    _tap_at(drv, mu.page.rect_of(_hint(mu, "hear").k + "/hints"))
+    _tap_at(drv, mu.page.rect_of("play"))
     assert mu.music_preview == ("sfx", 2)
     assert ws.editor_app.tab == "music", "Hear plays in the editor, not the game"
 
 
-@pytest.mark.parametrize("kind,key", [("keys", "H"), ("tdeck", "H"), ("pad", "X")])
-def test_hears_hint_names_the_key_of_the_input_in_use(hh, kind, key):
+def test_the_hint_strip_leaves_hear_to_its_button(hh):
+    """The strip names the keys, the tab keys at its end; Hear is the
+    button's, so the T-Deck's strip has room for Lane again."""
+    ws, drv, mu, me = hh
+    assert [r.words for r in mu.s.hints] == ["Note", "Slot", "Lane", "Tab"]
+    assert mu.s.hints[-1].tail
+    me.pick_sound(2)
+    drv.frame(DT)
+    assert [r.words for r in mu.s.hints] == ["Note", "Sound", "Tab"]
+
+
+@pytest.mark.parametrize("kind", ["keys", "tdeck", "pad", "touch"])
+def test_hear_is_a_button_whatever_the_input(hh, kind):
+    """The same button under every input: a keyboard's, the T-Deck's, a
+    pad's and touch alone's (which draws no hints)."""
     from runtime import ui_draw
     ws, drv, mu, me = hh
-    was = ui_draw.input_kind()
+    was = ui_draw.input_kind(), ui_draw.hint_kind()
     try:
         ui_draw.input_kind(kind)
+        ui_draw.hint_kind(kind)
         ws.mark_dirty()
         drv.frame(DT)
-        keys = _hint(mu, "hear").keys          # an action the input spells, or the key itself
-        assert (ui_draw._C.hint_keys(ui_draw.INPUTS.index(kind), keys) or keys) == key
-        assert [r.words for r in mu.s.hints][-1] == "Tab" and mu.s.hints[-1].tail
+        me.pick_sound(0)
+        drv.frame(DT)
+        _tap_at(drv, mu.page.rect_of("play"))
+        assert mu.music_preview == ("sfx", 0)
     finally:
-        ui_draw.input_kind(was)
+        ui_draw.input_kind(was[0])
+        ui_draw.hint_kind(was[1])
 
 
-def test_under_touch_alone_hear_is_a_button(hh, touch):
-    """Touch alone draws no hint strip (no keys to name): Hear stands
-    there as a button."""
-    ws, drv, mu, me = hh
-    ws.mark_dirty()
-    drv.frame(DT)
-    assert mu.s.touch
-    me.pick_sound(0)
-    drv.frame(DT)
-    _tap_at(drv, mu.page.rect_of("play"))
-    assert mu.music_preview == ("sfx", 0)
+@pytest.mark.parametrize("size,fs", [((320, 240), 1), ((480, 320), 1), ((960, 720), 3)])
+def test_hear_stands_whole_at_the_chip_rows_end_and_pause_moves_no_chip(tmp_path, size, fs):
+    """On each handheld glass Hear ends inside the screen, at the chip
+    row's end; reading Pause it is as wide, so the chips a page holds stay,
+    and as wide as a button reading Pause is (a clip's Hear)."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size, font_scale=fs)
+    drv = host_app.ConsoleDriver(ws)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Star Catcher"))
+    ws.text.set_menu_view("music")
+    mu, me = _load(ws)
+    me.select_slot(1, 0)
+    for _ in range(3):
+        drv.frame(DT)
+    pg = mu.page
+    hear, row, word = pg.rect_of("play"), pg.rect_of("chip_row"), pg.rect_of("word")
+    assert hear[0] >= word[0] + word[2] and hear[0] + hear[2] < row[0] + row[2] <= size[0]
+    held = mu.view.per_page["chips"]
+    mu.play_here()
+    for _ in range(3):
+        drv.frame(DT)
+    assert mu.s.playing and pg.rect_of("play") == hear and mu.view.per_page["chips"] == held
+    mu.play_here()
+    assert me.add_clip(b"\x10\x00" * 4000, "Hi")
+    mu.act("hear")
+    for _ in range(3):
+        drv.frame(DT)
+    assert pg.rect_of("play") is None, "a clip's tools hold its Hear"
+    assert pg.rect_of("hear")[2] == hear[2], "Hear as wide as a button reading Pause"
 
 
 def test_a_note_put_with_a_sounds_alone(jump):
@@ -419,6 +482,37 @@ def test_the_sound_workspace_is_sounds_the_song_and_the_music_pane(desk):
     assert d._headless(("music",))
     assert d._title("song", "Song") == "Song 1"
     assert d._status("song") == "Tempo 2 rows a second  ·  4 rows"
+
+
+def _rows_of(view, part, verb):
+    """The tops of `verb`'s hit rects on a part, one a row, top first."""
+    return sorted(set(y for _x, y, _w, _h, v, _a in view.hits.get(part, ()) if v == verb))
+
+
+@pytest.mark.parametrize("h", [540, 496])
+def test_in_a_window_the_song_keeps_four_legible_lanes_over_the_grid(desk, h):
+    """The Editor restored to a window at 1024x600, as tall as it opens
+    (540) and 44 shorter, the room a grown Junior cart's note over the
+    panes leaves (496): the Song pane's four lanes stay SONG_LANE apart at the least,
+    where they were 14 apart (found 2026-12-01 in the browser), and the note grid
+    under them shows as many whole rows as its room holds, an octave at the
+    least, its names beside the rows they name."""
+    from runtime import editor_panes as P, note_grid
+    ws, drv, mu, me = desk
+    win = ws.wm.windows["menu"]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)
+    ws.wm.resize_window(win, 896, h)
+    ws.wm._move_window(win, 64, ws.wm.desk_rect()[1])
+    mu.view.hits.clear()
+    for _ in range(3):
+        drv.frame(DT)
+    tops = _rows_of(mu.view, "lanes:0", "slot")
+    assert len(tops) == 4, "the Song pane drew its lanes in the window"
+    assert min(b - a for a, b in zip(tops, tops[1:])) >= P.SONG_LANE * ws.editor_desk._unit()
+    _lw, rh, _cw, rows, _low = mu.view.grid.at
+    assert rh >= note_grid.ROW_LEAST and rows >= 12
+    assert rows * rh <= mu.sound._grid_wh[1], "every row the grid makes is in its room"
 
 
 def test_a_press_on_a_slot_picks_it_shift_runs_the_selection_again_opens_the_menu(desk):
@@ -468,7 +562,9 @@ def test_the_heads_make_a_copy_and_into_a_slot(desk):
     assert me.in_song() and me.lane_sound(1, 0) == 2
     x, y = _hit(mu.view, "head", "hear")
     snd.press("head", "down", x, y)
-    assert mu.music_preview == ("row", 1)
+    assert mu.music_preview == ("from", 1), "Hear: the song from the slot's row"
+    snd.press("head", "down", x, y)
+    assert mu.music_preview is None
 
 
 def test_a_wave_cell_and_the_vol_lane_edit_the_step_after_the_ask(desk):
@@ -503,6 +599,42 @@ def test_the_desk_keys_step_lanes_and_menu_and_the_song_tempo(desk):
     assert me.cur_track().speed == 2
     assert snd.keys(d, ws.input, ord("m"))
     assert _menu(ws)[0] == "s0", "the new row's silent slot: the sounds it can play first"
+
+
+def test_the_desk_heads_hear_is_space_and_a_clip_keeps_its_own(desk):
+    """The head's Hear at its end does what Space does (`play_here`): the
+    song from the slot's row, a sound alone the sound, again stopped; a
+    clip's tools hold its Hear (below)."""
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    d = ws.editor_desk
+    me.select_slot(1, 0)
+    drv.frame(DT)
+    x, y = _hit(mu.view, "head", "hear")
+    snd.press("head", "down", x, y)
+    assert mu.music_preview == ("from", 1)
+    assert snd.keys(d, ws.input, ord(" "))
+    assert mu.music_preview is None
+    me.pick_sound(2)
+    drv.frame(DT)
+    x, y = _hit(mu.view, "head", "hear")
+    snd.press("head", "down", x, y)
+    assert mu.music_preview == ("sfx", 2)
+    snd.press("head", "down", x, y)
+    assert mu.music_preview is None
+
+
+def test_the_desk_head_leaves_a_clips_hear_to_its_tools(desk):
+    ws, drv, mu, me = desk
+    d = ws.editor_desk
+    me.pick_sound(0)
+    d.focus_pane([d.tab_of(p) for p, _r, _p in d.panes()].index("music"))
+    assert me.add_clip(b"\x10\x00" * 4000, "Hi")
+    ws.mark_dirty()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert mu.sound.s.clip and mu.sound.page.rect_of("hear") is not None
+    assert all(h[4] != "hear" for h in mu.view.hits["head"])
 
 
 def test_under_touch_the_grid_zooms_to_the_slots_row_and_the_lanes_under_go(desk):
@@ -602,25 +734,25 @@ def test_the_tdeck_chips_page_on_with_the_slot_the_wheel_and_a_drag(hh):
     for _ in range(3):
         drv.frame(DT)
     pg = mu.page
-    assert len(mu.s.cpages) == 4 and mu.s.cpage == "0", "5 chips a page"
+    assert len(mu.s.cpages) == 7 and mu.s.cpage == "0", "3 chips a page, beside \"row 20/20\" and Hear"
     for _ in range(7):
         _type(ws, drv, "d")                     # D steps the slot on: its page follows
     for _ in range(3):
         drv.frame(DT)
-    assert me.slot == 7 and mu.s.cpage == "1"
-    assert _shows(pg, "1/chips", "cpages")
-    assert any(a == (7, 0) for *_r, _v, a in mu.view.hits["chips:1"])
+    assert me.slot == 7 and mu.s.cpage == "2"
+    assert _shows(pg, "2/chips", "cpages")
+    assert any(a == (7, 0) for *_r, _v, a in mu.view.hits["chips:2"])
     view = pg.rect_of("cpages")
     cx, cy = view[0] + view[2] // 2, view[1] + view[3] // 2
     drv.hover(cx, cy)
     drv.wheel(0, 1)                             # the wheel turns the page on, the slot along
     for _ in range(6):
         drv.frame(DT)
-    assert me.slot == 12 and mu.s.cpage == "2" and _shows(pg, "2/chips", "cpages")
+    assert me.slot == 10 and mu.s.cpage == "3" and _shows(pg, "3/chips", "cpages")
     _drag(drv, cx, cy, 0, 30)                   # a swipe down turns it back
     for _ in range(6):
         drv.frame(DT)
-    assert me.slot == 7 and _shows(pg, "1/chips", "cpages")
+    assert me.slot == 7 and _shows(pg, "2/chips", "cpages")
 
 
 # -- a finger's long press ---------------------------------------------------------------
@@ -1174,7 +1306,7 @@ def test_the_tempo_and_rename_popovers_hang_where_their_menu_did(placed):
     ws, drv, mu, me = placed
     snd = mu.sound
     x, y = _song_xy(ws, mu, (2, 1))
-    for k, pop in (("tempo", "value"), ("rename", "name")):
+    for k, pop in (("tempo", "tempo"), ("rename", "name")):
         _right_click(drv, x, y, "host")
         drv.frame(DT)
         _pick(ws, k)

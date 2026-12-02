@@ -1203,9 +1203,9 @@ def test_a_drawings_pixels_are_off_the_heap_and_go_back_when_it_is_replaced(
     it wants one run of the heap whole, which a long session's heap stops
     having. Its pixels are moybuf's, the document their one owner, and a
     replaced document gives them back."""
-    from runtime import artwork
+    from runtime import paint_doc
     ledger = _PixLedger()
-    monkeypatch.setattr(artwork, "_moybuf", ledger)
+    monkeypatch.setattr(paint_doc, "_moybuf", ledger)
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
     app = _open_paint(ws)

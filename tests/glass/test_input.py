@@ -104,7 +104,7 @@ _pick = _wm.draw_stack
 def _counted():
     s = _pick()
     _n[0] += 1
-    if s is _wm._cache_draw:
+    if s is _wm.full_stack():
         _n[1] += 1
     return s
 _wm.draw_stack = _counted

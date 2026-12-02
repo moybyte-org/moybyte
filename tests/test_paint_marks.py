@@ -10,7 +10,7 @@ import random
 
 import pytest
 
-from runtime.artwork import PaintDocument
+from runtime.paint_doc import PaintDocument
 
 
 class _Was:
