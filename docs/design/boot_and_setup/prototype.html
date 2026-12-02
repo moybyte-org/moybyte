@@ -4,87 +4,173 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Moybyte OS — Boot &amp; First-Time Setup Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --studio-bg: #12141c;
-    --studio-bar: #1a1d28;
-    --studio-border: #2c3144;
-    --studio-ink: #e8ebf5;
-    --studio-dim: #9097b0;
+    --studio-bg: #141622;
+    --studio-bar: #1b1e2e;
+    --studio-border: #2e334d;
+    --studio-ink: #eef0fb;
+    --studio-dim: #9aa0bd;
 
-    /* Theme variables (Moy Day default) */
+    /* Moy Day — exact tokens from native/moy_ui/themes/moy.json */
+    --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     --bg: #eceef3;
     --surface: #ffffff;
     --surface-alt: #f4f5f8;
+    --sunk: #e3e6ed;
     --ink: #15161d;
     --ink-dim: #5f6478;
+    --disabled: #9a9eb0;
     --accent: #4c3fd6;
     --accent-ink: #ffffff;
-    --accent-tint: rgba(76, 63, 214, 0.10);
+    --accent-tint: rgba(76, 63, 214, 0.16);
+    --accent-tint-soft: rgba(76, 63, 214, 0.10);
+    --line: #e2e5ec;
     --border: #cfd3dc;
-    --shadow: 0 12px 32px rgba(21, 22, 29, 0.08), 0 2px 6px rgba(21, 22, 29, 0.05);
-    --radius: 16px;
-    --btn-radius: 10px;
+    --field-border: #8f94a3;
+    --keycap-border: #c0c3ce;
+    --danger: #b3261e;
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.12);
+    --card-border: 1px solid rgba(207, 211, 220, 0.65);
+    --card-stripe: #4c3fd6;
+    --shadow: 0 10px 26px rgba(27, 32, 64, 0.14), 0 2px 6px rgba(27, 32, 64, 0.06);
+    --shadow-sm: 0 2px 8px rgba(27, 32, 64, 0.08);
+    --radius-win: 12px;
+    --radius-card: 10px;
+    --radius-btn: 10px;
+    --circle-a: #e5e3f1;
+    --circle-b: #e2e5ee;
   }
 
   [data-theme="moy-dark"] {
+    --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --bg: #0f1127;
     --surface: #181b38;
     --surface-alt: #23274b;
+    --sunk: #0b0d1e;
     --ink: #eef0fb;
     --ink-dim: #a1a6cc;
+    --disabled: #686c92;
     --accent: #b6a8f7;
     --accent-ink: #15123a;
-    --accent-tint: rgba(182, 168, 247, 0.16);
+    --accent-tint: rgba(182, 168, 247, 0.24);
+    --accent-tint-soft: rgba(182, 168, 247, 0.14);
+    --line: #2b2f57;
     --border: #33385f;
-    --shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+    --field-border: #60648b;
+    --keycap-border: #3d4370;
+    --danger: #ff8f8f;
+    --ok: #9be3a5;
+    --ok-tint: rgba(155, 227, 165, 0.16);
+    --card-border: 1px solid #2b2f57;
+    --card-stripe: #b6a8f7;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+    --circle-a: #191c3e;
+    --circle-b: #141736;
   }
 
   [data-theme="blocks"] {
-    --bg: #fff8e7;
+    --font-ui: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, sans-serif;
+    --bg: #fff3dc;
     --surface: #ffffff;
-    --surface-alt: #fef0c7;
-    --ink: #1b1b24;
-    --ink-dim: #5c5649;
-    --accent: #7c3aed;
+    --surface-alt: #fff8ec;
+    --sunk: #f5e6c8;
+    --ink: #1a1530;
+    --ink-dim: #5b5167;
+    --disabled: #8f859b;
+    --accent: #6a2cff;
     --accent-ink: #ffffff;
-    --accent-tint: rgba(124, 58, 237, 0.12);
-    --border: #e5d8b8;
-    --shadow: 0 8px 0 rgba(27, 27, 36, 0.08);
-    --radius: 14px;
+    --accent-tint: rgba(106, 44, 255, 0.15);
+    --accent-tint-soft: rgba(106, 44, 255, 0.09);
+    --line: #ddcfb8;
+    --border: #1a1530;
+    --field-border: #1a1530;
+    --keycap-border: #1a1530;
+    --danger: #c62828;
+    --ok: #1b6e34;
+    --ok-tint: rgba(27, 110, 52, 0.12);
+    --card-border: 2px solid #1a1530;
+    --card-stripe: #ffd23f;
+    --shadow: none;
+    --shadow-sm: none;
+    --radius-win: 16px;
+    --radius-card: 14px;
+    --radius-btn: 12px;
+    --circle-a: #ffe48a;
+    --circle-b: #f7e4bc;
   }
 
   [data-theme="contrast-dark"] {
+    --font-ui: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, sans-serif;
     --bg: #000000;
-    --surface: #111111;
-    --surface-alt: #262626;
+    --surface: #000000;
+    --surface-alt: #000000;
+    --sunk: #000000;
     --ink: #ffffff;
     --ink-dim: #ffffff;
+    --disabled: #b8b8b8;
     --accent: #ffe600;
     --accent-ink: #000000;
-    --accent-tint: rgba(255, 230, 0, 0.20);
+    --accent-tint: rgba(255, 230, 0, 0.24);
+    --accent-tint-soft: rgba(255, 230, 0, 0.14);
+    --line: #ffffff;
     --border: #ffffff;
+    --field-border: #ffffff;
+    --keycap-border: #ffffff;
+    --danger: #ff8f8f;
+    --ok: #ffe600;
+    --ok-tint: rgba(255, 230, 0, 0.2);
+    --card-border: 2px solid #ffffff;
+    --card-stripe: #ffe600;
     --shadow: none;
-    --radius: 8px;
+    --shadow-sm: none;
+    --radius-win: 4px;
+    --radius-card: 4px;
+    --radius-btn: 4px;
+    --circle-a: transparent;
+    --circle-b: transparent;
   }
 
   [data-theme="contrast-light"] {
+    --font-ui: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, sans-serif;
     --bg: #ffffff;
     --surface: #ffffff;
-    --surface-alt: #e6e6e6;
+    --surface-alt: #ffffff;
+    --sunk: #f2f2f2;
     --ink: #000000;
     --ink-dim: #000000;
+    --disabled: #555555;
     --accent: #000000;
     --accent-ink: #ffffff;
-    --accent-tint: rgba(0, 0, 0, 0.08);
+    --accent-tint: rgba(0, 0, 0, 0.10);
+    --accent-tint-soft: rgba(0, 0, 0, 0.06);
+    --line: #000000;
     --border: #000000;
+    --field-border: #000000;
+    --keycap-border: #000000;
+    --danger: #b3261e;
+    --ok: #000000;
+    --ok-tint: rgba(0, 0, 0, 0.10);
+    --card-border: 2px solid #000000;
+    --card-stripe: #000000;
     --shadow: none;
-    --radius: 8px;
+    --shadow-sm: none;
+    --radius-win: 4px;
+    --radius-card: 4px;
+    --radius-btn: 4px;
+    --circle-a: transparent;
+    --circle-b: transparent;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "IBM Plex Sans", "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-ui);
     background: var(--studio-bg);
     color: var(--studio-ink);
     min-height: 100vh;
@@ -93,18 +179,34 @@
     align-items: center;
   }
 
+  /* Capture mode: bare screen only, exact pixel dimensions */
+  body.capture-mode {
+    background: transparent;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body.capture-mode .studio-bar,
+  body.capture-mode .studio-note { display: none !important; }
+  body.capture-mode .stage-wrap { padding: 0; }
+  body.capture-mode .device-frame {
+    border-radius: 0;
+    box-shadow: none;
+    border: none;
+  }
+
   /* Studio control bar */
   .studio-bar {
     width: 100%;
     background: var(--studio-bar);
     border-bottom: 1px solid var(--studio-border);
-    padding: 10px 18px;
+    padding: 9px 18px;
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
+    gap: 10px 14px;
     align-items: center;
     justify-content: space-between;
-    font-size: 13px;
+    font-size: 12.5px;
+    font-family: "IBM Plex Sans", -apple-system, sans-serif;
   }
   .studio-group {
     display: flex;
@@ -115,95 +217,150 @@
   .studio-title {
     font-weight: 700;
     letter-spacing: -0.02em;
-    margin-right: 8px;
+    margin-right: 6px;
     color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 7px;
   }
   .studio-label {
     color: var(--studio-dim);
-    font-size: 12px;
-    margin-right: 2px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-left: 6px;
   }
   .s-btn {
-    background: #25293a;
-    color: var(--studio-ink);
-    border: 1px solid var(--studio-border);
-    border-radius: 7px;
+    background: #252940;
+    color: #e8ebf5;
+    border: 1px solid #383e5e;
+    border-radius: 8px;
     padding: 5px 10px;
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: background 0.15s, border-color 0.15s;
+    font-family: inherit;
+    transition: background 0.14s, border-color 0.14s;
   }
-  .s-btn:hover { background: #31364c; }
+  .s-btn:hover { background: #313757; }
   .s-btn.active {
     background: #4c3fd6;
     border-color: #6b5ff0;
     color: #fff;
   }
-  .s-select {
-    background: #25293a;
-    color: var(--studio-ink);
-    border: 1px solid var(--studio-border);
-    border-radius: 7px;
-    padding: 5px 8px;
-    font-size: 12px;
+  .s-btn.primary {
+    background: #4c3fd6;
+    border-color: #6b5ff0;
+    color: #fff;
+    font-weight: 600;
+  }
+  .s-btn.primary:hover { background: #5a4ee2; }
+  .s-scrub {
+    width: 110px;
+    accent-color: #b6a8f7;
+    cursor: pointer;
+  }
+  .s-time {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #b6a8f7;
+    min-width: 36px;
   }
 
-  /* Stage */
-  .stage {
+  .stage-wrap {
     flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 24px 16px 36px;
+    padding: 22px 16px 14px;
     width: 100%;
   }
 
-  .bezel {
-    background: #08090d;
-    padding: 14px;
-    border-radius: 22px;
-    box-shadow: 0 28px 80px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.08);
-    transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .bezel.handheld {
-    padding: 18px 22px;
-    border-radius: 18px;
-    background: #171922;
-  }
-
-  .screen {
+  /* Device screen frame */
+  .device-frame {
     position: relative;
     width: 1024px;
     height: 600px;
-    max-width: calc(100vw - 48px);
     background: var(--bg);
     color: var(--ink);
-    border-radius: 10px;
+    font-family: var(--font-ui);
+    border-radius: 14px;
     overflow: hidden;
-    transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-                height 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-                background 0.25s, color 0.25s;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    transition: background 0.28s ease, color 0.28s ease;
     user-select: none;
   }
-  .screen.handheld {
+  .device-frame.handheld {
     width: 320px;
     height: 240px;
-    border-radius: 4px;
+    border-radius: 10px;
+  }
+  .device-frame.handheld-2x {
+    width: 320px;
+    height: 240px;
+    transform: scale(2);
+    transform-origin: center center;
+    margin: 120px 0;
+    border-radius: 8px;
   }
 
-  /* Boot Layer */
+  /* Desktop signature backdrop circles (exact moy.json geometry) */
+  .desk-backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+  }
+  .desk-circle-a {
+    position: absolute;
+    left: 8.8%;
+    top: 98.3%;
+    width: 420px;
+    height: 420px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--circle-a);
+    transition: background 0.3s ease;
+  }
+  .desk-circle-b {
+    position: absolute;
+    left: 91.8%;
+    top: 100%;
+    width: 600px;
+    height: 600px;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--circle-b);
+    transition: background 0.3s ease;
+  }
+  .handheld .desk-circle-a,
+  .handheld-2x .desk-circle-a {
+    width: 168px;
+    height: 168px;
+  }
+  .handheld .desk-circle-b,
+  .handheld-2x .desk-circle-b {
+    width: 240px;
+    height: 240px;
+  }
+
+  /* ---------------- 3D Boot Layer ---------------- */
   #boot-layer {
     position: absolute;
     inset: 0;
     z-index: 20;
-    background: var(--bg);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    background: var(--bg);
+    overflow: hidden;
     transition: opacity 0.45s ease;
+  }
+  #boot-layer .desk-backdrop {
+    z-index: 0;
   }
   #boot-layer.hidden {
     opacity: 0;
@@ -215,528 +372,846 @@
     width: 100%;
     height: 100%;
     display: block;
-  }
-  .boot-overlay {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-    padding-bottom: 56px;
-  }
-  .screen.handheld .boot-overlay {
-    padding-bottom: 18px;
+    z-index: 1;
   }
   .boot-wordmark {
-    font-size: 42px;
-    font-weight: 800;
+    position: absolute;
+    bottom: 92px;
+    z-index: 2;
+    font-family: "IBM Plex Sans", sans-serif;
+    font-size: 36px;
+    font-weight: 700;
     letter-spacing: -0.04em;
     color: var(--ink);
     opacity: 0;
     transform: translateY(14px);
-    transition: opacity 0.55s ease, transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .screen.handheld .boot-wordmark {
-    font-size: 22px;
-  }
-  .boot-wordmark.show {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  .boot-track {
-    width: 240px;
-    height: 5px;
-    border-radius: 99px;
-    background: var(--border);
-    margin-top: 18px;
-    overflow: hidden;
-    opacity: 0;
-    transition: opacity 0.35s ease;
-  }
-  .screen.handheld .boot-track {
-    width: 112px;
-    height: 4px;
-    margin-top: 8px;
-  }
-  .boot-track.show { opacity: 1; }
-  .boot-fill {
-    height: 100%;
-    width: 0%;
-    border-radius: 99px;
-    background: var(--accent);
-    transition: width 0.1s linear;
-  }
-  .boot-status {
-    margin-top: 10px;
-    font-size: 13px;
-    color: var(--ink-dim);
-    min-height: 18px;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-  .screen.handheld .boot-status {
-    font-size: 10px;
-    margin-top: 5px;
-  }
-  .boot-status.show { opacity: 1; }
-  .boot-hud {
-    position: absolute;
-    top: 12px;
-    left: 14px;
-    font-size: 11px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    background: rgba(0,0,0,0.08);
-    color: var(--ink-dim);
-    padding: 4px 8px;
-    border-radius: 6px;
     pointer-events: none;
   }
-  [data-theme="moy-dark"] .boot-hud,
-  [data-theme="contrast-dark"] .boot-hud {
-    background: rgba(255,255,255,0.09);
+  .handheld .boot-wordmark,
+  .handheld-2x .boot-wordmark {
+    bottom: 36px;
+    font-size: 19px;
   }
-  .screen.handheld .boot-hud { display: none; }
+  .boot-progress-wrap {
+    position: absolute;
+    bottom: 48px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .handheld .boot-progress-wrap,
+  .handheld-2x .boot-progress-wrap {
+    bottom: 14px;
+    gap: 4px;
+  }
+  .boot-pill-track {
+    width: 196px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--sunk);
+    overflow: hidden;
+  }
+  .handheld .boot-pill-track,
+  .handheld-2x .boot-pill-track {
+    width: 112px;
+    height: 3px;
+  }
+  .boot-pill-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .boot-status {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-dim);
+    letter-spacing: 0.01em;
+  }
+  .handheld .boot-status,
+  .handheld-2x .boot-status {
+    font-size: 9px;
+  }
 
-  /* Fullscreen Setup Layer */
+  /* ---------------- Setup Layer (Desktop-faithful, warm & playful) ---------------- */
   #setup-layer {
     position: absolute;
     inset: 0;
     z-index: 10;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
-    overflow: hidden;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 32px 22px;
+  }
+  .handheld #setup-layer,
+  .handheld-2x #setup-layer {
+    padding: 8px 10px 8px;
   }
 
-  /* Subtle decorative backdrop shapes (Moy Day/Night/Blocks) */
-  .setup-bg-art {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
-  }
-  .setup-bg-art .orb1 {
-    position: absolute;
-    width: 460px; height: 460px;
-    border-radius: 50%;
-    background: var(--accent-tint);
-    top: -160px; right: -120px;
-  }
-  .setup-bg-art .orb2 {
-    position: absolute;
-    width: 340px; height: 340px;
-    border-radius: 50%;
-    background: var(--accent-tint);
-    bottom: -140px; left: -100px;
-    opacity: 0.7;
-  }
-  .screen.handheld .setup-bg-art { display: none; }
-
-  /* Progress dots header */
-  .setup-head {
-    position: relative;
-    z-index: 2;
+  /* Top quiet chrome row: Moy mark + progress dots + Skip setup */
+  .setup-top {
+    width: 100%;
+    max-width: 720px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 20px 32px 0;
-    min-height: 44px;
+    z-index: 2;
+    min-height: 30px;
   }
-  .screen.handheld .setup-head {
-    padding: 8px 12px 0;
-    min-height: 24px;
+  .handheld .setup-top,
+  .handheld-2x .setup-top {
+    min-height: 18px;
+  }
+  .top-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+  }
+  .handheld .top-brand,
+  .handheld-2x .top-brand {
+    gap: 5px;
+    font-size: 11px;
   }
   .step-dots {
     display: flex;
-    gap: 8px;
     align-items: center;
+    gap: 6px;
   }
-  .screen.handheld .step-dots { gap: 4px; }
-  .dot {
-    width: 8px; height: 8px;
-    border-radius: 99px;
+  .step-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
     background: var(--border);
-    transition: all 0.25s ease;
+    transition: all 0.22s ease;
+    cursor: pointer;
   }
-  .screen.handheld .dot { width: 5px; height: 5px; }
-  .dot.active {
-    width: 24px;
+  .step-dot.done { background: var(--accent); opacity: 0.45; }
+  .step-dot.active {
+    width: 22px;
     background: var(--accent);
   }
-  .screen.handheld .dot.active { width: 14px; }
-  .dot.done { background: var(--accent); opacity: 0.45; }
-
-  .head-link {
-    background: none;
+  .handheld .step-dot,
+  .handheld-2x .step-dot {
+    width: 5px;
+    height: 5px;
+  }
+  .handheld .step-dot.active,
+  .handheld-2x .step-dot.active {
+    width: 14px;
+  }
+  .skip-link {
+    background: transparent;
     border: none;
     color: var(--ink-dim);
-    font-size: 14px;
+    font-family: inherit;
+    font-size: 13px;
     font-weight: 500;
     cursor: pointer;
     padding: 4px 8px;
-    border-radius: 6px;
+    border-radius: 8px;
+    transition: background 0.15s, color 0.15s;
   }
-  .head-link:hover { color: var(--ink); background: var(--accent-tint); }
-  .screen.handheld .head-link { font-size: 11px; padding: 2px 5px; }
+  .skip-link:hover {
+    background: var(--accent-tint-soft);
+    color: var(--ink);
+  }
+  .handheld .skip-link,
+  .handheld-2x .skip-link {
+    font-size: 10px;
+    padding: 2px 5px;
+  }
 
-  /* Main card viewport */
-  .setup-body {
+  /* Main elevated Moybyte card — mirrors Settings / Appearance windows */
+  .setup-card {
     position: relative;
     z-index: 2;
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px 40px;
+    width: 100%;
+    max-width: 700px;
+    background: var(--surface);
+    border: var(--card-border);
+    border-radius: var(--radius-win);
+    box-shadow: var(--shadow);
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
   }
-  .screen.handheld .setup-body {
-    padding: 6px 10px;
-    align-items: stretch;
+  .setup-card::before {
+    content: "";
+    display: block;
+    height: 3px;
+    width: 100%;
+    background: var(--card-stripe);
+    flex-shrink: 0;
+  }
+  .handheld .setup-card,
+  .handheld-2x .setup-card {
+    max-width: 100%;
+    flex: 1;
+    margin: 5px 0 4px;
+  }
+  .handheld .setup-card::before,
+  .handheld-2x .setup-card::before {
+    height: 2px;
   }
 
-  .step-card {
-    width: 100%;
-    max-width: 680px;
+  .card-body {
+    padding: 28px 32px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-height: 372px;
+    justify-content: center;
+  }
+  .handheld .card-body,
+  .handheld-2x .card-body {
+    padding: 8px 11px 6px;
+    gap: 5px;
+    min-height: 0;
+    flex: 1;
+    justify-content: flex-start;
+  }
+
+  /* Card footer: Moybyte keycap hints + Back / Next buttons */
+  .card-foot {
+    padding: 13px 24px 15px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    padding: 36px 42px;
+  }
+  .handheld .card-foot,
+  .handheld-2x .card-foot {
+    padding: 6px 10px 7px;
+    gap: 6px;
+  }
+  .foot-hints {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--ink-dim);
+  }
+  .handheld .foot-hints,
+  .handheld-2x .foot-hints {
+    display: none;
+  }
+  .hint-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .keycap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--surface-alt);
+    border: 1px solid var(--keycap-border);
+    color: var(--ink);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .foot-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .handheld .foot-actions,
+  .handheld-2x .foot-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* Moybyte button kinds: normal, tonal, primary */
+  .m-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: var(--radius-btn);
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s ease, background 0.14s ease, box-shadow 0.14s ease;
+  }
+  .m-btn:active { transform: scale(0.98); }
+  .m-btn.normal {
+    background: var(--surface-alt);
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .m-btn.normal:hover { background: var(--sunk); }
+  .m-btn.tonal {
+    background: var(--accent-tint);
+    color: var(--accent);
+  }
+  .m-btn.tonal:hover { filter: brightness(0.97); }
+  .m-btn.primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .m-btn.primary:hover { filter: brightness(1.06); }
+  .m-btn.focused {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .handheld .m-btn,
+  .handheld-2x .m-btn {
+    height: 24px;
+    padding: 0 10px;
+    font-size: 11px;
+    border-radius: 7px;
+  }
+
+  /* Typography inside setup cards */
+  .step-kicker {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-dim);
+    letter-spacing: 0.01em;
+  }
+  .handheld .step-kicker,
+  .handheld-2x .step-kicker { font-size: 10px; }
+
+  .step-title {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    line-height: 1.18;
+  }
+  .handheld .step-title,
+  .handheld-2x .step-title {
+    font-size: 16px;
+    line-height: 1.15;
+  }
+  .step-sub {
+    font-size: 14.5px;
+    color: var(--ink-dim);
+    line-height: 1.45;
+  }
+  .handheld .step-sub,
+  .handheld-2x .step-sub {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+
+  /* Step 1: Hello & Language */
+  .hello-hero {
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    animation: slideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    gap: 10px;
+    padding-top: 4px;
   }
-  .step-card.back {
-    animation: slideInBack 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  .handheld .hello-hero,
+  .handheld-2x .hello-hero {
+    gap: 4px;
+    padding-top: 0;
   }
-  .screen.handheld .step-card {
-    max-width: none;
-    padding: 10px 12px;
-    border-radius: 10px;
-    box-shadow: none;
+  .moy-hero-wrap {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    display: flex;
+    align-items: center;
     justify-content: center;
-    overflow-y: auto;
+    box-shadow: var(--shadow-sm);
+    animation: moyBob 2.8s ease-in-out infinite;
   }
-
-  @keyframes slideIn {
-    from { opacity: 0; transform: translateX(36px) scale(0.985); }
-    to   { opacity: 1; transform: translateX(0) scale(1); }
+  .handheld .moy-hero-wrap,
+  .handheld-2x .moy-hero-wrap {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
   }
-  @keyframes slideInBack {
-    from { opacity: 0; transform: translateX(-36px) scale(0.985); }
-    to   { opacity: 1; transform: translateX(0) scale(1); }
+  @keyframes moyBob {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-4px); }
   }
-
-  /* Moy SVG icon */
-  .moy-badge {
-    width: 68px;
-    height: 68px;
-    margin-bottom: 14px;
-    image-rendering: pixelated;
-  }
-  .screen.handheld .moy-badge {
-    width: 34px;
-    height: 34px;
-    margin-bottom: 4px;
-  }
-
   .hello-word {
-    font-size: 56px;
-    font-weight: 800;
-    letter-spacing: -0.04em;
-    line-height: 1.08;
-    min-height: 64px;
-    transition: opacity 0.32s ease, transform 0.32s ease;
-  }
-  .screen.handheld .hello-word {
-    font-size: 26px;
-    min-height: 30px;
-  }
-  .hello-word.fading { opacity: 0; transform: translateY(-6px); }
-
-  h2.step-title {
-    font-size: 28px;
+    font-size: 40px;
     font-weight: 700;
-    letter-spacing: -0.025em;
-    margin-bottom: 8px;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+    min-height: 48px;
+    transition: opacity 0.25s ease, transform 0.25s ease;
   }
-  .screen.handheld h2.step-title {
-    font-size: 15px;
-    margin-bottom: 3px;
+  .handheld .hello-word,
+  .handheld-2x .hello-word {
+    font-size: 22px;
+    min-height: 26px;
   }
-  p.step-sub {
-    font-size: 15px;
-    color: var(--ink-dim);
-    max-width: 480px;
-    line-height: 1.45;
-    margin-bottom: 22px;
-  }
-  .screen.handheld p.step-sub {
-    font-size: 11px;
-    margin-bottom: 8px;
-    line-height: 1.3;
-  }
-
-  /* Language pills */
-  .pill-row {
+  .lang-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
     justify-content: center;
-    margin-bottom: 12px;
+    gap: 8px;
+    margin-top: 6px;
   }
-  .screen.handheld .pill-row { gap: 4px; margin-bottom: 4px; }
-  .pill {
+  .handheld .lang-grid,
+  .handheld-2x .lang-grid {
+    gap: 5px;
+    margin-top: 2px;
+  }
+  .lang-pill {
     padding: 8px 14px;
-    border-radius: 99px;
-    border: 1.5px solid var(--border);
+    border-radius: var(--radius-btn);
     background: var(--surface-alt);
+    border: 1px solid var(--line);
     color: var(--ink);
-    font-size: 13px;
+    font-family: inherit;
+    font-size: 13.5px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: all 0.14s ease;
   }
-  .screen.handheld .pill {
-    padding: 3px 8px;
-    font-size: 10px;
-  }
-  .pill.selected {
-    border-color: var(--accent);
+  .lang-pill:hover { background: var(--sunk); }
+  .lang-pill.selected {
     background: var(--accent-tint);
     color: var(--accent);
-    font-weight: 700;
+    border-color: transparent;
+    font-weight: 600;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .handheld .lang-pill,
+  .handheld-2x .lang-pill {
+    padding: 4px 8px;
+    font-size: 10.5px;
+    border-radius: 7px;
   }
 
-  /* Theme cards */
-  .theme-grid {
+  /* Step 2: Pick a Look — directly echoes Appearance window */
+  .theme-cards {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 14px;
-    width: 100%;
-    margin-bottom: 16px;
   }
-  .screen.handheld .theme-grid {
+  .handheld .theme-cards,
+  .handheld-2x .theme-cards {
     gap: 6px;
-    margin-bottom: 8px;
   }
   .theme-card {
-    border: 2px solid var(--border);
-    border-radius: 12px;
-    padding: 10px;
+    border-radius: var(--radius-card);
+    padding: 8px 8px 10px;
     background: var(--surface-alt);
+    border: 1px solid var(--line);
     cursor: pointer;
-    text-align: center;
-    transition: border-color 0.15s, transform 0.15s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.15s ease;
   }
-  .theme-card:hover { transform: translateY(-2px); }
   .theme-card.selected {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-tint);
+    background: var(--accent-tint);
+    border-color: transparent;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
-  .screen.handheld .theme-card { padding: 5px; border-radius: 7px; }
-  .theme-swatch {
-    height: 62px;
-    border-radius: 7px;
-    margin-bottom: 8px;
+  .handheld .theme-card,
+  .handheld-2x .theme-card {
+    padding: 4px 4px 5px;
+    gap: 3px;
+    border-radius: 8px;
+  }
+  .theme-preview {
+    width: 100%;
+    height: 82px;
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     position: relative;
     overflow: hidden;
-    border: 1px solid rgba(128,128,128,0.2);
   }
-  .screen.handheld .theme-swatch { height: 34px; margin-bottom: 4px; border-radius: 4px; }
-  .theme-name { font-size: 14px; font-weight: 600; }
-  .screen.handheld .theme-name { font-size: 10px; }
+  .handheld .theme-preview,
+  .handheld-2x .theme-preview {
+    height: 30px;
+    padding: 4px;
+    border-radius: 5px;
+  }
+  .tp-win {
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    padding: 7px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .handheld .tp-win,
+  .handheld-2x .tp-win {
+    padding: 3px 6px;
+    font-size: 10px;
+    border-radius: 4px;
+  }
+  .tp-dots { display: flex; flex-direction: column; gap: 4px; }
+  .tp-dot { width: 11px; height: 11px; border-radius: 50%; }
+  .handheld .tp-dot,
+  .handheld-2x .tp-dot { width: 7px; height: 7px; }
+  .theme-name { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .theme-meta { font-size: 11.5px; color: var(--ink-dim); margin-top: -4px; }
+  .handheld .theme-name,
+  .handheld-2x .theme-name { font-size: 10.5px; }
+  .handheld .theme-meta,
+  .handheld-2x .theme-meta { display: none; }
 
-  .seg-ctrl {
-    display: inline-flex;
+  .mode-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-radius: var(--radius-card);
     background: var(--surface-alt);
-    border: 1px solid var(--border);
-    border-radius: 9px;
+    border: 1px solid var(--line);
+  }
+  .handheld .mode-row,
+  .handheld-2x .mode-row {
+    padding: 5px 8px;
+    border-radius: 7px;
+  }
+  .mode-label { font-size: 14px; font-weight: 500; color: var(--ink); }
+  .handheld .mode-label,
+  .handheld-2x .mode-label { font-size: 11px; }
+  .seg-group {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--surface);
     padding: 3px;
-    gap: 3px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
   }
   .seg-btn {
     border: none;
     background: transparent;
     color: var(--ink-dim);
-    padding: 6px 16px;
-    border-radius: 7px;
+    font-family: inherit;
     font-size: 13px;
     font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 6px;
     cursor: pointer;
-  }
-  .screen.handheld .seg-btn { padding: 3px 10px; font-size: 10px; }
-  .seg-btn.active {
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: 0 1px 4px rgba(0,0,0,0.12);
-  }
-
-  /* Peripherals & Wi-Fi list */
-  .hw-badges {
-    display: flex;
-    gap: 12px;
-    justify-content: center;
-    margin-bottom: 16px;
-    width: 100%;
-  }
-  .screen.handheld .hw-badges { gap: 6px; margin-bottom: 6px; }
-  .hw-badge {
-    flex: 1;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 10px 14px;
-    border-radius: 10px;
-    background: var(--surface-alt);
-    border: 1.5px solid var(--border);
-    font-size: 13px;
-    font-weight: 600;
+    gap: 5px;
   }
-  .screen.handheld .hw-badge { padding: 4px 6px; font-size: 10px; gap: 4px; }
-  .hw-badge.ok {
-    border-color: #1b8a4c;
-    background: rgba(27, 138, 76, 0.12);
-    color: #1b8a4c;
+  .seg-btn.active {
+    background: var(--accent-tint);
+    color: var(--accent);
   }
-  [data-theme="moy-dark"] .hw-badge.ok { color: #6ee7a8; border-color: #34d399; }
+  .handheld .seg-btn,
+  .handheld-2x .seg-btn {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
 
-  .list-box {
-    width: 100%;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    overflow: hidden;
-    text-align: left;
-    margin-bottom: 12px;
+  /* Settings-style grouped rows (used in Peripherals & Wi-Fi) */
+  .group-caption {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-dim);
+    margin-bottom: 6px;
   }
-  .screen.handheld .list-box { margin-bottom: 6px; border-radius: 7px; }
-  .list-row {
+  .handheld .group-caption,
+  .handheld-2x .group-caption {
+    font-size: 9.5px;
+    margin-bottom: 3px;
+  }
+  .moy-list {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .moy-row {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 11px 14px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
     cursor: pointer;
-    font-size: 14px;
     transition: background 0.12s;
   }
-  .list-row:last-child { border-bottom: none; }
-  .list-row:hover { background: var(--surface-alt); }
-  .list-row.connected { background: var(--accent-tint); }
-  .screen.handheld .list-row { padding: 5px 8px; font-size: 10px; }
-  .row-meta { font-size: 12px; color: var(--ink-dim); font-weight: 500; }
-  .screen.handheld .row-meta { font-size: 9px; }
-  .row-tag {
+  .moy-row:last-child { border-bottom: none; }
+  .moy-row:hover { background: var(--surface-alt); }
+  /* Exact Moybyte 4px left vertical focus bar */
+  .moy-row.focused::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 4px;
+    bottom: 4px;
+    width: 4px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+  }
+  .moy-row.selected {
+    background: var(--accent-tint-soft);
+  }
+  .handheld .moy-row,
+  .handheld-2x .moy-row {
+    padding: 6px 9px;
+    gap: 6px;
+  }
+  .row-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .handheld .row-left,
+  .handheld-2x .row-left { gap: 6px; }
+  .row-ico {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--surface-alt);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .handheld .row-ico,
+  .handheld-2x .row-ico {
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+  }
+  .row-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .row-sub { font-size: 12px; color: var(--ink-dim); }
+  .handheld .row-title,
+  .handheld-2x .row-title { font-size: 11px; }
+  .handheld .row-sub,
+  .handheld-2x .row-sub { font-size: 9px; }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
-    color: var(--accent);
+    white-space: nowrap;
   }
-  .screen.handheld .row-tag { font-size: 10px; }
-
-  /* Inputs */
-  .text-field {
-    width: 100%;
-    max-width: 380px;
-    padding: 12px 16px;
-    font-size: 16px;
-    border-radius: 10px;
-    border: 2px solid var(--border);
+  .status-pill.ok {
+    background: var(--ok-tint);
+    color: var(--ok);
+  }
+  .status-pill.wait {
     background: var(--surface-alt);
-    color: var(--ink);
-    outline: none;
-    text-align: center;
-    margin-bottom: 10px;
+    color: var(--ink-dim);
+    border: 1px solid var(--line);
   }
-  .text-field:focus { border-color: var(--accent); }
-  .screen.handheld .text-field {
-    padding: 6px 8px;
-    font-size: 12px;
-    border-radius: 6px;
-    margin-bottom: 5px;
+  .handheld .status-pill,
+  .handheld-2x .status-pill {
+    padding: 2px 6px;
+    font-size: 9.5px;
   }
-  .field-hint { font-size: 12px; color: var(--ink-dim); }
-  .screen.handheld .field-hint { font-size: 10px; }
-
-  /* Footer bar */
-  .setup-foot {
-    position: relative;
-    z-index: 2;
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .pair-btn {
+    padding: 4px 11px;
+    border-radius: 7px;
+    background: var(--accent-tint);
+    color: var(--accent);
+    border: none;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pair-btn:hover { background: var(--accent); color: var(--accent-ink); }
+  .handheld .pair-btn,
+  .handheld-2x .pair-btn {
+    padding: 2px 7px;
+    font-size: 9.5px;
+  }
+  .touch-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 32px 24px;
-  }
-  .screen.handheld .setup-foot {
-    padding: 6px 12px 8px;
-  }
-  .foot-left { display: flex; align-items: center; gap: 12px; }
-  .foot-right { display: flex; align-items: center; gap: 10px; }
-
-  .btn {
-    border: 1.5px solid transparent;
-    border-radius: var(--btn-radius);
-    padding: 11px 24px;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: transform 0.1s, opacity 0.15s, background 0.15s;
-  }
-  .btn:active { transform: scale(0.97); }
-  .screen.handheld .btn {
-    padding: 5px 12px;
-    font-size: 11px;
-    border-radius: 6px;
-  }
-  .btn-primary {
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-  .btn-ghost {
-    background: transparent;
+    padding: 9px 14px;
+    border-radius: var(--radius-card);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    font-size: 13px;
     color: var(--ink-dim);
-    border-color: var(--border);
   }
-  .btn-ghost:hover { color: var(--ink); background: var(--surface-alt); }
-  .btn-text {
-    background: transparent;
-    color: var(--ink-dim);
-    padding-left: 10px;
-    padding-right: 10px;
+  .handheld .touch-bar,
+  .handheld-2x .touch-bar {
+    padding: 4px 8px;
+    font-size: 9.5px;
   }
-  .btn-text:hover { color: var(--ink); }
 
-  /* Handover preview banner */
-  .handover-box {
-    background: var(--accent-tint);
-    border: 1.5px solid var(--accent);
-    border-radius: 12px;
-    padding: 14px 18px;
+  /* Input fields (Name & Password) */
+  .field-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .moy-input {
     width: 100%;
-    margin-bottom: 16px;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-btn);
+    border: 1.5px solid var(--field-border);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 16px;
+    font-weight: 500;
+    outline: none;
+  }
+  .moy-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-tint-soft);
+  }
+  .moy-input.mono { font-family: var(--font-mono); }
+  .handheld .moy-input,
+  .handheld-2x .moy-input {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .mono-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--ink-dim);
+    width: fit-content;
+  }
+  .handheld .mono-badge,
+  .handheld-2x .mono-badge { font-size: 9.5px; padding: 3px 7px; }
+
+  /* Step 7: Make a game — Moy's Jump */
+  .jump-banner {
     display: flex;
     align-items: center;
-    gap: 14px;
-    text-align: left;
+    gap: 18px;
+    padding: 16px 18px;
+    border-radius: var(--radius-card);
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
   }
-  .screen.handheld .handover-box { padding: 7px 9px; gap: 8px; margin-bottom: 8px; border-radius: 8px; }
-  .handover-box strong { display: block; font-size: 15px; margin-bottom: 2px; }
-  .handover-box span { font-size: 13px; color: var(--ink-dim); }
-  .screen.handheld .handover-box strong { font-size: 11px; }
-  .screen.handheld .handover-box span { font-size: 9px; }
+  .handheld .jump-banner,
+  .handheld-2x .jump-banner {
+    gap: 10px;
+    padding: 8px 10px;
+  }
+  .jump-cover {
+    width: 96px;
+    height: 96px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #1d2b53 0%, #2d3e72 68%, #008751 68%, #008751 100%);
+    position: relative;
+    flex-shrink: 0;
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 18px;
+  }
+  .handheld .jump-cover,
+  .handheld-2x .jump-cover {
+    width: 52px;
+    height: 52px;
+    padding-bottom: 10px;
+    border-radius: 7px;
+  }
+  .jump-star {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    background: #ffec27;
+  }
+  .jump-tag {
+    display: inline-flex;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-tint);
+    color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .handheld .jump-tag,
+  .handheld-2x .jump-tag { font-size: 9px; margin-bottom: 3px; }
 
-  .caption-bar {
-    margin-top: 14px;
-    color: var(--studio-dim);
-    font-size: 12px;
+  /* Done overlay (Desk / Editor Junior handover) */
+  .done-toast {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(15, 17, 39, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .done-toast.show { display: flex; }
+  .done-box {
+    background: var(--surface);
+    border: var(--card-border);
+    border-radius: var(--radius-win);
+    padding: 24px 28px;
+    max-width: 420px;
     text-align: center;
-    max-width: 900px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .studio-note {
+    margin-top: 12px;
+    font-size: 12px;
+    color: var(--studio-dim);
+    text-align: center;
+    max-width: 820px;
     line-height: 1.5;
   }
 </style>
@@ -745,749 +1220,1204 @@
 
 <div class="studio-bar">
   <div class="studio-group">
-    <span class="studio-title">Moybyte Boot &amp; Setup Prototype</span>
-    <button class="s-btn active" id="btn-play-boot">Replay 3D Boot → Setup</button>
-    <button class="s-btn" id="btn-jump-setup">Setup Only</button>
+    <span class="studio-title">
+      <canvas id="studio-moy-ico" width="20" height="20" style="image-rendering:pixelated"></canvas>
+      Moybyte Boot &amp; Setup
+    </span>
+    <button class="s-btn primary" id="btn-replay">▶ Replay 3D Boot → Setup</button>
+    <button class="s-btn" id="btn-chime">♪ Play Chime</button>
+    <input type="range" class="s-scrub" id="boot-scrub" min="0" max="4" step="0.01" value="0" title="Scrub boot timeline">
+    <span class="s-time" id="boot-time-lbl">0.00s</span>
   </div>
   <div class="studio-group">
-    <span class="studio-label">Screen:</span>
-    <button class="s-btn active" id="btn-p4">P4 Desk (1024×600)</button>
-    <button class="s-btn" id="btn-hh">Handheld (320×240)</button>
-  </div>
-  <div class="studio-group">
-    <span class="studio-label">Chime:</span>
-    <select class="s-select" id="sel-chime">
-      <option value="A" selected>A: Moy Wake (Fmaj9 → Cmaj9)</option>
-      <option value="B">B: Voxel Pluck (A9sus4 → Dmaj9)</option>
-      <option value="C">C: Silicon Dawn (Ebmaj7#11 → Bbmaj9)</option>
-    </select>
-    <button class="s-btn" id="btn-test-chime">Play Chime</button>
-  </div>
-  <div class="studio-group">
-    <span class="studio-label">USB HID:</span>
-    <select class="s-select" id="sel-usb">
-      <option value="none" selected>None (Guide BT)</option>
-      <option value="both">USB Kbd + Mouse</option>
-      <option value="kbd">USB Keyboard Only</option>
-    </select>
+    <span class="studio-label">Viewport:</span>
+    <button class="s-btn active" data-vp="p4">P4 1024×600</button>
+    <button class="s-btn" data-vp="hh2">Handheld 320×240 (2×)</button>
+    <button class="s-btn" data-vp="hh1">320×240 (1×)</button>
+    <span class="studio-label">USB Sim:</span>
+    <button class="s-btn active" id="btn-sim-kb">USB KB</button>
+    <button class="s-btn" id="btn-sim-mouse">USB Mouse</button>
+    <button class="s-btn" id="btn-jump-setup">Jump to Setup</button>
   </div>
 </div>
 
-<div class="stage">
-  <div class="bezel" id="bezel">
-    <div class="screen" id="screen" data-theme="moy-light">
-      <!-- 3D Boot Animation Layer -->
-      <div id="boot-layer">
-        <canvas id="boot-canvas"></canvas>
-        <div class="boot-hud" id="boot-hud">ESP32-P4 · 400 MHz · 60 fps · 480 tris · PPA floor</div>
-        <div class="boot-overlay">
-          <div class="boot-wordmark" id="boot-wordmark">moybyte</div>
-          <div class="boot-track" id="boot-track"><div class="boot-fill" id="boot-fill"></div></div>
-          <div class="boot-status" id="boot-status">Starting kernel…</div>
+<div class="stage-wrap">
+  <div class="device-frame" id="device-frame" data-theme="moy-light">
+    <!-- Signature Moybyte desktop backdrop circles -->
+    <div class="desk-backdrop">
+      <div class="desk-circle-a"></div>
+      <div class="desk-circle-b"></div>
+    </div>
+
+    <!-- Real-time three.js 3D Boot Layer -->
+    <div id="boot-layer">
+      <div class="desk-backdrop">
+        <div class="desk-circle-a"></div>
+        <div class="desk-circle-b"></div>
+      </div>
+      <canvas id="boot-canvas"></canvas>
+      <div class="boot-wordmark" id="boot-wordmark">moybyte</div>
+      <div class="boot-progress-wrap" id="boot-progress-wrap">
+        <div class="boot-pill-track"><div class="boot-pill-fill" id="boot-pill-fill"></div></div>
+        <div class="boot-status" id="boot-status">Starting Moybyte…</div>
+      </div>
+    </div>
+
+    <!-- Fullscreen First-Time Setup Layer -->
+    <div id="setup-layer">
+      <div class="setup-top">
+        <div class="top-brand">
+          <canvas id="top-moy-ico" width="22" height="22" style="image-rendering:pixelated"></canvas>
+          <span>moybyte</span>
         </div>
+        <div class="step-dots" id="step-dots"></div>
+        <button class="skip-link" id="btn-skip-all">Skip setup</button>
       </div>
 
-      <!-- Fullscreen Setup Layer -->
-      <div id="setup-layer">
-        <div class="setup-bg-art">
-          <div class="orb1"></div>
-          <div class="orb2"></div>
+      <div class="setup-card" id="setup-card">
+        <div class="card-body" id="card-body"></div>
+        <div class="card-foot" id="card-foot"></div>
+      </div>
+
+      <div style="height:2px"></div>
+    </div>
+
+    <!-- Handover preview modal -->
+    <div class="done-toast" id="done-toast">
+      <div class="done-box">
+        <canvas id="done-moy-ico" width="40" height="40" style="image-rendering:pixelated"></canvas>
+        <div class="step-title" id="done-title" style="font-size:20px">Ready!</div>
+        <div class="step-sub" id="done-sub">Opening your Moybyte desktop.</div>
+        <div style="display:flex;gap:8px;margin-top:6px">
+          <button class="m-btn normal" id="btn-done-back">Back to Setup</button>
+          <button class="m-btn primary" id="btn-done-replay">Replay Boot</button>
         </div>
-        <div class="setup-head">
-          <div class="step-dots" id="step-dots"></div>
-          <button class="head-link" id="btn-skip-all">Skip setup</button>
-        </div>
-        <div class="setup-body" id="setup-body"></div>
-        <div class="setup-foot" id="setup-foot"></div>
       </div>
     </div>
   </div>
-  <div class="caption-bar">
-    Click <strong>Replay 3D Boot → Setup</strong> to hear the WebAudio chime (browsers require a click to unlock audio) and watch the 4-second real-time 3D Moy boot dissolve into fullscreen Setup. Use <strong>Arrow keys / Enter / Esc</strong> or mouse/touch to navigate every step.
+
+  <div class="studio-note">
+    Real-time three.js voxel extrusion of canonical 16×16 Moy (<code>runtime/shell/chrome.py</code>) synced via WebAudio to <code>chime_moy_chosen.wav</code> ("da… do-do-do": C3 landing, 0.36 s breath, E3 · G3 · B3 ripple &amp; logo reveal). Setup uses Moy Day's exact tokens, backdrop circles, 3 px accent stripe, 4 px focus bars and keycap hints.
   </div>
 </div>
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
-// Exact 16x16 MOY_ART from native/moy_gfx/moy_scr.c
+// ============================================================================
+// 1. Canonical 16x16 Moy from runtime/shell/chrome.py (MOY64 exact colours)
+// ============================================================================
 const MOY_ART = [
-  "................", "...0000000......", "..0ddddddd0.....", ".0d66ddddd0.....",
-  ".0dddddddd0.....", ".0dddddddd0000..", ".0dd77d77ddddd0.", ".0dd70d70ddddd0.",
-  ".0dddddddddddd0.", ".0dd0ddd0ddddd0.", ".0ddd000dddddd0.", ".0dddddddddddd0.",
-  ".0dddddddddddd0.", "..022222222220..", "..02220002220...", "...000...000....",
+  "................",
+  "...0000000......",
+  "..0ddddddd0.....",
+  ".0d66ddddd0.....",
+  ".0dddddddd0.....",
+  ".0dddddddd0000..",
+  ".0dd77d77ddddd0.",
+  ".0dd70d70ddddd0.",
+  ".0dddddddddddd0.",
+  ".0dd0ddd0ddddd0.",
+  ".0ddd000dddddd0.",
+  ".0dddddddddddd0.",
+  ".0dddddddddddd0.",
+  "..022222222220..",
+  "..02220002220...",
+  "...000...000....",
 ];
-const MOY_COLORS = {
-  '0': 0x15161d, // crisp dark outline
-  '2': 0x7e2553, // dark_purple feet
-  '6': 0xc2c3c7, // light_grey shine
-  '7': 0xfff1e8, // white eyes
-  'd': 0x83769c, // indigo body
+
+// Exact MOY64 palette hexes (device/device_canvas.py MOY64_RGB)
+const MOY64_2D = {
+  '0': '#000000',
+  '2': '#7e2553', // dark pink / plum band & feet
+  '6': '#c2c3c7', // sheen
+  '7': '#fff1e8', // eyes white
+  'd': '#83769c', // lavender body
 };
 
-function moySvgDataUrl() {
-  let rects = '';
+// Slightly lifted charcoal for 3D outline so bevel/lighting reads cleanly
+const MOY64_3D = {
+  '0': 0x1a1926,
+  '2': 0x7e2553,
+  '6': 0xd4d5dc,
+  '7': 0xfff1e8,
+  'd': 0x83769c,
+};
+
+function drawPixelMoy(canvas, pxSize) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const s = pxSize || canvas.width;
+  canvas.width = s;
+  canvas.height = s;
+  ctx.clearRect(0, 0, s, s);
+  const cell = s / 16;
   for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
       const ch = MOY_ART[y][x];
-      if (MOY_COLORS[ch] !== undefined) {
-        const hex = '#' + MOY_COLORS[ch].toString(16).padStart(6, '0');
-        rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${hex}"/>`;
-      }
+      if (ch === '.') continue;
+      ctx.fillStyle = MOY64_2D[ch];
+      ctx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell));
     }
   }
-  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">${rects}</svg>`
-  );
 }
-const MOY_SVG = moySvgDataUrl();
 
-// ---------------- WebAudio Chime Synthesizer ----------------
+drawPixelMoy(document.getElementById('studio-moy-ico'), 20);
+drawPixelMoy(document.getElementById('top-moy-ico'), 22);
+drawPixelMoy(document.getElementById('done-moy-ico'), 40);
+
+// ============================================================================
+// 2. WebAudio Chime Loader & Exact Timing Sync (chime_moy_chosen.wav)
+// ============================================================================
+// Timeline anchored to the chosen chime:
+//   t = 1.70s : "da" (C3) -> Moy touchdown squash-bounce
+//   t = 2.06s (+0.36s) : "do" (E3) -> Ripple ring 1
+//   t = 2.19s (+0.49s) : "do" (G3) -> Ripple ring 2 + sparkles + wordmark rise
+//   t = 2.32s (+0.62s) : "do" (B3) -> Ripple ring 3 + full logo reveal ringing out
+const CHIME_T0 = 1.70;
+const NOTE_OFFSETS = [0.00, 0.36, 0.49, 0.62]; // C3, E3, G3, B3
+
 let audioCtx = null;
-function getAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
+let chimeBuffer = null;
+let chimeLoadTried = false;
+let activeChimeSrc = null;
+let chimeStartCtxTime = null;
+
+function ensureAudioCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
   return audioCtx;
 }
 
-function playChime(variant = 'A') {
-  const ctx = getAudio();
-  const now = ctx.currentTime + 0.02;
+async function loadChosenChime() {
+  if (chimeBuffer || chimeLoadTried) return chimeBuffer;
+  chimeLoadTried = true;
+  try {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return null;
+    const res = await fetch('./chime_moy_chosen.wav');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const arr = await res.arrayBuffer();
+    chimeBuffer = await ctx.decodeAudioData(arr);
+    return chimeBuffer;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Fallback harmonic synth matching the exact Cmaj7 recipe if opened via file://
+function playFallbackSynth(ctx) {
+  const now = ctx.currentTime;
+  const freqs = [130.81, 164.81, 196.00, 246.94]; // C3, E3, G3, B3
+  const dbs = [0, -7, -10.5, -12, -14, -16, -18.5, -20.5];
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 260;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.35, now);
+  master.gain.value = 0.28;
+  hp.connect(master);
   master.connect(ctx.destination);
 
-  // Simple stereo delay-tap shimmer
-  const delayL = ctx.createDelay(); delayL.delayTime.value = 0.055;
-  const delayR = ctx.createDelay(); delayR.delayTime.value = 0.082;
-  const fb = ctx.createGain(); fb.gain.value = 0.22;
-  master.connect(delayL); master.connect(delayR);
-  delayL.connect(fb); delayR.connect(fb); fb.connect(ctx.destination);
-
-  function note(t0, dur, freq, amp, type = 'epiano') {
-    const osc = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const g = ctx.createGain();
-    if (type === 'epiano') {
-      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, t0);
-      osc2.type = 'triangle'; osc2.frequency.setValueAtTime(freq * 2, t0);
-      const g2 = ctx.createGain();
-      g2.gain.setValueAtTime(amp * 0.25, t0);
-      g2.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.18);
-      osc2.connect(g2); g2.connect(g);
-    } else if (type === 'mallet') {
-      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, t0);
-      osc2.type = 'sine'; osc2.frequency.setValueAtTime(freq * 3.98, t0);
-      const g2 = ctx.createGain();
-      g2.gain.setValueAtTime(amp * 0.28, t0);
-      g2.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.09);
-      osc2.connect(g2); g2.connect(g);
-    } else {
-      osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq * 0.998, t0);
-      osc2.type = 'triangle'; osc2.frequency.setValueAtTime(freq * 1.002, t0);
-      const filt = ctx.createBiquadFilter();
-      filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(freq * 4.5, t0);
-      filt.frequency.exponentialRampToValueAtTime(freq * 1.4, t0 + dur);
-      osc.connect(filt); osc2.connect(filt); filt.connect(g);
-    }
-    if (type !== 'pad') osc.connect(g);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(amp, t0 + (type === 'pad' ? 0.045 : 0.008));
-    g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
-    g.connect(master);
-    osc.start(t0); osc2.start(t0);
-    osc.stop(t0 + dur + 0.05); osc2.stop(t0 + dur + 0.05);
-  }
-
-  if (variant === 'A') {
-    const c1 = [174.61, 261.63, 392.00, 440.00, 659.25];
-    const c2 = [261.63, 392.00, 587.33, 659.25, 783.99, 1046.50];
-    c1.forEach((f, i) => note(now + i * 0.012, 0.55, f, 0.22, 'epiano'));
-    c2.forEach((f, i) => note(now + 0.36 + i * 0.014, 1.65, f, 0.24, 'epiano'));
-  } else if (variant === 'B') {
-    const c1 = [220.00, 329.63, 392.00, 493.88, 587.33];
-    const c2 = [293.66, 440.00, 659.25, 739.99, 880.00];
-    c1.forEach((f, i) => note(now + i * 0.009, 0.42, f, 0.24, 'mallet'));
-    c2.forEach((f, i) => note(now + 0.30 + i * 0.011, 1.45, f, 0.25, 'mallet'));
-  } else {
-    const c1 = [155.56, 233.08, 293.66, 392.00, 440.00];
-    const c2 = [233.08, 349.23, 523.25, 587.33, 698.46, 932.33];
-    c1.forEach((f, i) => note(now + i * 0.014, 0.68, f, 0.18, 'pad'));
-    c2.forEach((f, i) => note(now + 0.44 + i * 0.016, 1.85, f, 0.20, 'pad'));
-  }
+  freqs.forEach((f, idx) => {
+    const t0 = now + NOTE_OFFSETS[idx];
+    const decay = idx === 3 ? 1.45 : 0.95;
+    [-0.00075, 0.00075].forEach((det) => {
+      const voiceGain = ctx.createGain();
+      voiceGain.gain.setValueAtTime(0.0001, t0);
+      voiceGain.gain.linearRampToValueAtTime(0.32, t0 + 0.025);
+      voiceGain.gain.exponentialRampToValueAtTime(0.0008, t0 + decay);
+      voiceGain.connect(hp);
+      dbs.forEach((db, hIdx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f * (hIdx + 1) * (1 + det);
+        g.gain.value = Math.pow(10, db / 20) * 0.25;
+        osc.connect(g);
+        g.connect(voiceGain);
+        osc.start(t0);
+        osc.stop(t0 + decay + 0.05);
+      });
+    });
+  });
+  return now;
 }
 
-// ---------------- Three.js Real-Time 3D Boot Scene ----------------
-const canvas = document.getElementById('boot-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+async function triggerChosenChime() {
+  const ctx = ensureAudioCtx();
+  if (!ctx) return null;
+  if (activeChimeSrc) {
+    try { activeChimeSrc.stop(); } catch (_) {}
+    activeChimeSrc = null;
+  }
+  const buf = await loadChosenChime();
+  if (buf) {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    const tStart = ctx.currentTime;
+    src.start(tStart);
+    activeChimeSrc = src;
+    chimeStartCtxTime = tStart;
+    return tStart;
+  }
+  chimeStartCtxTime = playFallbackSynth(ctx);
+  return chimeStartCtxTime;
+}
+
+// ============================================================================
+// 3. Three.js Real-Time 3D Voxel Moy Boot Scene
+// ============================================================================
+const bootCanvas = document.getElementById('boot-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas: bootCanvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(34, 1024 / 600, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(32, 1024 / 600, 0.1, 100);
 
-// Lights
-const amb = new THREE.AmbientLight(0xffffff, 0.72);
-scene.add(amb);
-const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
-keyLight.position.set(5, 8, 7);
+// Warm, playful studio lighting (halfway between premium 3D and Moy Day desktop)
+const hemiLight = new THREE.HemisphereLight(0xfffaf6, 0xd8d5ec, 1.05);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xfff9f0, 1.35);
+keyLight.position.set(4.5, 7.2, 6.5);
 scene.add(keyLight);
-const rimLight = new THREE.DirectionalLight(0x6b5ff0, 0.85);
-rimLight.position.set(-6, 3, -5);
+
+const fillLight = new THREE.DirectionalLight(0xb6a8f7, 0.72);
+fillLight.position.set(-5.0, 2.8, 4.2);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xff9cc2, 0.55);
+rimLight.position.set(2.5, 4.0, -5.5);
 scene.add(rimLight);
 
-// Build 3D Voxel Moy + Inverted Reflection
+// Voxel Moy assembly (3 voxel layers deep, exact 16x16 silhouette + front face)
 const moyGroup = new THREE.Group();
 const reflGroup = new THREE.Group();
-const voxels = [];
-const boxGeo = new THREE.BoxGeometry(0.165, 0.165, 0.26);
+scene.add(moyGroup);
+scene.add(reflGroup);
+
+const VOX = 0.158;
+const GAP = 0.165;
+const boxGeo = new THREE.BoxGeometry(VOX, VOX, VOX);
+
 const matCache = {};
-for (const [k, hex] of Object.entries(MOY_COLORS)) {
+for (const [k, hex] of Object.entries(MOY64_3D)) {
   matCache[k] = new THREE.MeshStandardMaterial({
-    color: hex, roughness: k === '6' ? 0.22 : 0.42, metalness: k === '6' ? 0.35 : 0.08
+    color: hex,
+    roughness: k === '6' ? 0.25 : k === '7' ? 0.30 : k === '0' ? 0.50 : 0.38,
+    metalness: k === '2' ? 0.08 : 0.04,
   });
 }
+
+// Helper: is (x,y) an interior face feature (eyes, smile, sheen) so middle/back layers stay lavender?
+function isFrontFeature(x, y, ch) {
+  if (ch === '6' || ch === '7') return true;
+  if (ch === '0' && y >= 6 && y <= 11 && x >= 3 && x <= 11) return true;
+  return false;
+}
+
+const voxels = [];
+const LAYERS = [-1, 0, 1]; // 3 voxels thick = chunky, tactile 3D Moy
 
 for (let y = 0; y < 16; y++) {
   for (let x = 0; x < 16; x++) {
     const ch = MOY_ART[y][x];
-    if (!matCache[ch]) continue;
-    const tx = (x - 7.5) * 0.17;
-    const ty = (15 - y) * 0.17 + 0.08;
-    const tz = (ch === '7' || ch === '6') ? 0.05 : 0.0;
-    const mesh = new THREE.Mesh(boxGeo, matCache[ch]);
-    const rMesh = new THREE.Mesh(boxGeo, matCache[ch]);
-    // Scatter start positions for assembly
-    const angle = (x * 13 + y * 29) * 0.37;
-    const radius = 2.4 + ((x + y) % 5) * 0.55;
-    const sx = Math.cos(angle) * radius;
-    const sy = 1.6 + Math.sin(angle * 1.3) * 1.8;
-    const sz = Math.sin(angle) * radius;
-    voxels.push({ mesh, rMesh, tx, ty, tz, sx, sy, sz, delay: ((15 - y) * 0.025 + Math.abs(x - 7.5) * 0.018) });
-    moyGroup.add(mesh);
-    reflGroup.add(rMesh);
+    if (ch === '.') continue;
+    for (const lz of LAYERS) {
+      const matKey = (lz === 1) ? ch : (isFrontFeature(x, y, ch) ? 'd' : ch);
+      const tx = (x - 7.5) * GAP;
+      const ty = (15 - y) * GAP + 0.08;
+      const tz = lz * GAP;
+
+      const mesh = new THREE.Mesh(boxGeo, matCache[matKey]);
+      const rMesh = new THREE.Mesh(boxGeo, matCache[matKey]);
+      moyGroup.add(mesh);
+      reflGroup.add(rMesh);
+
+      // Deterministic swirl start positions (constellation ring)
+      const seed = (y * 31 + x * 17 + (lz + 2) * 53);
+      const ang = (seed % 360) * Math.PI / 180;
+      const rad = 2.6 + ((seed * 13) % 100) / 48;
+      const sx = Math.cos(ang) * rad;
+      const sy = 1.6 + Math.sin(ang * 1.7) * 1.45 + ((15 - y) * 0.06);
+      const sz = Math.sin(ang) * rad * 0.9;
+
+      // Bottom-to-top staggered assembly delay
+      const delay = ((15 - y) / 15) * 0.42 + ((x % 4) * 0.035) + (lz + 1) * 0.03;
+
+      voxels.push({
+        mesh, rMesh,
+        tx, ty, tz,
+        sx, sy, sz,
+        delay,
+        spinX: ((seed % 7) - 3) * 0.7,
+        spinY: (((seed * 3) % 7) - 3) * 0.7,
+      });
+    }
   }
 }
-scene.add(moyGroup);
-reflGroup.scale.y = -1;
-reflGroup.position.y = -0.02;
-scene.add(reflGroup);
 
-// Semi-transparent floor plane to soften reflection
-const floorMat = new THREE.MeshBasicMaterial({ color: 0xeceef3, transparent: true, opacity: 0.78 });
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), floorMat);
+// Planar reflection setup
+reflGroup.scale.set(1, -1, 1);
+reflGroup.position.y = -0.02;
+
+// Translucent studio floor plane (tinted to active theme ground)
+const floorMat = new THREE.MeshBasicMaterial({
+  color: 0xeceef3,
+  transparent: true,
+  opacity: 0.80,
+});
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), floorMat);
 floor.rotation.x = -Math.PI / 2;
-floor.position.y = -0.005;
+floor.position.y = 0;
 scene.add(floor);
 
-// Expanding ripple ring on chime beat
-const ringGeo = new THREE.RingGeometry(0.18, 0.24, 48);
-const ringMat = new THREE.MeshBasicMaterial({ color: 0x4c3fd6, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
-const ripple = new THREE.Mesh(ringGeo, ringMat);
-ripple.rotation.x = -Math.PI / 2;
-ripple.position.y = 0.01;
-scene.add(ripple);
+// Soft contact shadow disc directly under Moy's feet
+const shadowCanvas = document.createElement('canvas');
+shadowCanvas.width = 128; shadowCanvas.height = 128;
+const sctx = shadowCanvas.getContext('2d');
+const grad = sctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+grad.addColorStop(0, 'rgba(27, 32, 64, 0.32)');
+grad.addColorStop(0.55, 'rgba(27, 32, 64, 0.12)');
+grad.addColorStop(1, 'rgba(27, 32, 64, 0.0)');
+sctx.fillStyle = grad;
+sctx.fillRect(0, 0, 128, 128);
+const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+const shadowDisc = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.8, 1.5),
+  new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 })
+);
+shadowDisc.rotation.x = -Math.PI / 2;
+shadowDisc.position.y = 0.008;
+scene.add(shadowDisc);
 
-// Sparkle particles
-const pCount = 48;
-const pPos = new Float32Array(pCount * 3);
-const pData = [];
-for (let i = 0; i < pCount; i++) {
-  const a = (i / pCount) * Math.PI * 2;
-  const r = 1.4 + (i % 7) * 0.35;
-  pData.push({ a, r, y: 0.4 + (i % 5) * 0.55, spd: 0.9 + (i % 4) * 0.25 });
+// Three concentric ripple rings synced to E3, G3, B3 ("do-do-do")
+const rippleRings = [
+  { offset: 0.36, colorDay: 0x4c3fd6, colorNight: 0xb6a8f7, maxScale: 13.5 },
+  { offset: 0.49, colorDay: 0x83769c, colorNight: 0x83769c, maxScale: 11.0 },
+  { offset: 0.62, colorDay: 0x7e2553, colorNight: 0xff77a8, maxScale: 9.2 },
+].map((cfg) => {
+  const mat = new THREE.MeshBasicMaterial({
+    color: cfg.colorDay,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(new THREE.RingGeometry(0.19, 0.245, 56), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.015;
+  scene.add(mesh);
+  return { ...cfg, mesh, mat };
+});
+
+// Playful orbital sparkle mini-cubes
+const SPARK_N = 36;
+const sparkGeo = new THREE.BoxGeometry(0.065, 0.065, 0.065);
+const sparkColors = [0x4c3fd6, 0x83769c, 0x7e2553, 0xb6a8f7];
+const sparks = [];
+for (let i = 0; i < SPARK_N; i++) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: sparkColors[i % sparkColors.length],
+    roughness: 0.3,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const m = new THREE.Mesh(sparkGeo, mat);
+  scene.add(m);
+  sparks.push({
+    mesh: m,
+    mat,
+    ang: (i / SPARK_N) * Math.PI * 2,
+    rad: 2.0 + (i % 5) * 0.32,
+    yBase: 0.65 + (i % 7) * 0.34,
+    speed: 0.7 + (i % 4) * 0.22,
+  });
 }
-const pGeo = new THREE.BufferGeometry();
-pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-const pMat = new THREE.PointsMaterial({ color: 0x4c3fd6, size: 0.09, transparent: true, opacity: 0.85 });
-const particles = new THREE.Points(pGeo, pMat);
-scene.add(particles);
 
-const bootLayer = document.getElementById('boot-layer');
-const bootWordmark = document.getElementById('boot-wordmark');
-const bootTrack = document.getElementById('boot-track');
-const bootFill = document.getElementById('boot-fill');
-const bootStatus = document.getElementById('boot-status');
-const bootHud = document.getElementById('boot-hud');
+// Theme sync for Three.js scene
+function syncThreeTheme() {
+  const th = document.getElementById('device-frame').dataset.theme || 'moy-light';
+  const isDark = th === 'moy-dark' || th === 'contrast-dark';
+  const groundHex =
+    th === 'moy-dark' ? 0x0f1127 :
+    th === 'blocks' ? 0xfff3dc :
+    th === 'contrast-dark' ? 0x000000 :
+    th === 'contrast-light' ? 0xffffff : 0xeceef3;
 
-let bootStart = 0;
-let bootRunning = false;
-let chimeFired = false;
+  floorMat.color.setHex(groundHex);
+  floorMat.opacity = isDark ? 0.76 : 0.80;
+  hemiLight.intensity = isDark ? 0.85 : 1.08;
+  rippleRings.forEach((r) => {
+    r.mat.color.setHex(isDark ? r.colorNight : r.colorDay);
+  });
+}
 
-function easeOutCubic(x) { return 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3); }
-function easeInOutQuad(x) { const t = Math.min(1, Math.max(0, x)); return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2; }
-
-function resizeRenderer() {
-  const screen = document.getElementById('screen');
-  const w = screen.clientWidth;
-  const h = screen.clientHeight;
+function resizeThree() {
+  const frame = document.getElementById('device-frame');
+  const w = frame.classList.contains('handheld') || frame.classList.contains('handheld-2x') ? 320 : 1024;
+  const h = frame.classList.contains('handheld') || frame.classList.contains('handheld-2x') ? 240 : 600;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
 
-function syncThreeTheme() {
-  const cs = getComputedStyle(document.getElementById('screen'));
-  const bg = cs.getPropertyValue('--bg').trim();
-  const acc = cs.getPropertyValue('--accent').trim();
-  floorMat.color.set(bg);
-  ringMat.color.set(acc);
-  pMat.color.set(acc);
-}
-
-const BOOT_STAGES = [
-  [0.0, "Starting kernel…"],
-  [0.9, "Mounting flash store…"],
-  [1.8, "Scanning cartridges…"],
-  [2.7, "Loading shell & theme…"],
-  [3.4, "Ready"],
-];
-
-function startBoot(withAudio = false) {
-  bootLayer.classList.remove('hidden');
-  bootWordmark.classList.remove('show');
-  bootTrack.classList.remove('show');
-  bootStatus.classList.remove('show');
-  bootFill.style.width = '0%';
-  bootStart = performance.now();
-  bootRunning = true;
-  chimeFired = !withAudio;
-  resizeRenderer();
-  syncThreeTheme();
-}
-
-function animate(now) {
-  requestAnimationFrame(animate);
-  if (!bootRunning) return;
-  const t = (now - bootStart) / 1000.0; // 0.0 -> 4.2s
-
-  // Progress bar & status (OS loading in parallel on Core 1)
-  if (t > 0.35) {
-    bootTrack.classList.add('show');
-    bootStatus.classList.add('show');
-  }
-  const pct = Math.min(100, (t / 3.6) * 100);
-  bootFill.style.width = pct.toFixed(1) + '%';
-  for (let i = BOOT_STAGES.length - 1; i >= 0; i--) {
-    if (t >= BOOT_STAGES[i][0]) { bootStatus.textContent = BOOT_STAGES[i][1]; break; }
-  }
-
-  // Voxel assembly (0.0s -> 1.85s)
-  for (const v of voxels) {
-    const p = easeOutCubic((t - v.delay) / 1.15);
-    const x = v.sx + (v.tx - v.sx) * p;
-    const y = v.sy + (v.ty - v.sy) * p;
-    const z = v.sz + (v.tz - v.sz) * p;
-    v.mesh.position.set(x, y, z);
-    v.rMesh.position.set(x, y, z);
-    const s = 0.25 + 0.75 * p;
-    v.mesh.scale.setScalar(s);
-    v.rMesh.scale.setScalar(s);
-  }
-
-  // Rotation & bounce on chime beat (t = 2.15s)
-  const spinP = easeOutCubic(t / 2.2);
-  let rotY = -Math.PI * 1.35 * (1 - spinP);
-  let scaleY = 1, scaleX = 1, liftY = 0;
-
-  if (t >= 2.15 && !chimeFired) {
-    chimeFired = true;
-    playChime(document.getElementById('sel-chime').value);
-  }
-  if (t >= 2.15) {
-    const bt = t - 2.15;
-    // Gentle squash-and-bounce landing
-    const damp = Math.exp(-bt * 4.2);
-    const bounce = Math.sin(bt * 11.5) * damp;
-    liftY = Math.max(0, bounce * 0.22);
-    scaleY = 1 + bounce * 0.10;
-    scaleX = 1 - bounce * 0.05;
-    // Ripple ring
-    const rp = Math.min(1, bt / 1.1);
-    ripple.scale.setScalar(1 + rp * 11.0);
-    ringMat.opacity = (1 - rp) * 0.45;
-  } else {
-    ringMat.opacity = 0;
-  }
-
-  moyGroup.rotation.y = rotY;
-  reflGroup.rotation.y = rotY;
-  moyGroup.position.y = liftY + 0.25;
-  reflGroup.position.y = -liftY - 0.25;
-  moyGroup.scale.set(scaleX, scaleY, 1);
-  reflGroup.scale.set(scaleX, -scaleY, 1);
-
-  if (t >= 2.35) bootWordmark.classList.add('show');
-
-  // Camera sweep: low 3/4 -> clean front hero
-  const camP = easeInOutQuad(t / 3.1);
-  camera.position.set(
-    THREE.MathUtils.lerp(2.6, 0.0, camP),
-    THREE.MathUtils.lerp(1.1, 1.95, camP),
-    THREE.MathUtils.lerp(6.4, 7.6, camP)
-  );
-  camera.lookAt(0, 1.15, 0);
-
-  // Orbiting particles fading out as Moy settles
-  const posArr = pGeo.attributes.position.array;
-  for (let i = 0; i < pCount; i++) {
-    const d = pData[i];
-    const rad = d.r * (1.2 - 0.55 * easeOutCubic(t / 2.2));
-    posArr[i*3]   = Math.cos(d.a + t * d.spd) * rad;
-    posArr[i*3+1] = d.y + Math.sin(t * 2 + i) * 0.15;
-    posArr[i*3+2] = Math.sin(d.a + t * d.spd) * rad;
-  }
-  pGeo.attributes.position.needsUpdate = true;
-  pMat.opacity = Math.max(0, 0.85 * (1 - Math.max(0, (t - 2.4) / 1.0)));
-
-  renderer.render(scene, camera);
-
-  // Handover to Fullscreen Setup at 4.1s
-  if (t >= 4.1) {
-    bootRunning = false;
-    bootLayer.classList.add('hidden');
-  }
-}
-requestAnimationFrame(animate);
-
-// ---------------- Fullscreen Setup State Machine ----------------
-const STEPS = ['hello', 'look', 'peripherals', 'wifi', 'name', 'password', 'make'];
-const HELLOS = [
-  ['hello', 'English'], ['hola', 'Español'], ['bonjour', 'Français'],
-  ['hallo', 'Deutsch'], ['ciao', 'Italiano'], ['こんにちは', '日本語'], ['zdravo', 'Srpski']
-];
-
-const state = {
-  stepIdx: 0,
-  dir: 'fwd',
-  lang: 'English',
-  theme: 'moy',
-  mode: 'light',
-  btPaired: new Set(),
-  btScanning: true,
-  touchOnly: false,
-  wifiSsid: '',
-  consoleName: '',
-  password: '',
-  done: null,
+// Ease helpers
+const easeOutCubic = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+const easeInOutCubic = (x) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
 
-const screenEl = document.getElementById('screen');
-const dotsEl = document.getElementById('step-dots');
-const bodyEl = document.getElementById('setup-body');
-const footEl = document.getElementById('setup-foot');
-const skipAllBtn = document.getElementById('btn-skip-all');
+// Boot state
+const BOOT_DUR = 4.0;
+let bootRunning = false;
+let bootStartMs = 0;
+let bootT = 0;
+let bootWithAudio = false;
+let chimeTriggered = false;
 
-let helloTimer = null;
-let helloIdx = 0;
+const bootLayer = document.getElementById('boot-layer');
+const bootWordmark = document.getElementById('boot-wordmark');
+const bootProgressWrap = document.getElementById('boot-progress-wrap');
+const bootPillFill = document.getElementById('boot-pill-fill');
+const bootStatus = document.getElementById('boot-status');
+const bootScrub = document.getElementById('boot-scrub');
+const bootTimeLbl = document.getElementById('boot-time-lbl');
 
-function applyTheme() {
-  let attr = 'moy-light';
-  if (state.theme === 'moy') attr = state.mode === 'dark' ? 'moy-dark' : 'moy-light';
-  else if (state.theme === 'blocks') attr = 'blocks';
-  else if (state.theme === 'contrast') attr = state.mode === 'dark' ? 'contrast-dark' : 'contrast-light';
-  screenEl.setAttribute('data-theme', attr);
-  syncThreeTheme();
+function renderBootAt(t, useAudioSync = false) {
+  bootT = Math.max(0, Math.min(BOOT_DUR, t));
+  bootScrub.value = bootT.toFixed(2);
+  bootTimeLbl.textContent = bootT.toFixed(2) + 's';
+
+  // Effective chime-relative time (uses WebAudio clock when live audio is playing!)
+  let ct = bootT - CHIME_T0;
+  if (useAudioSync && chimeStartCtxTime !== null && audioCtx) {
+    ct = audioCtx.currentTime - chimeStartCtxTime;
+  }
+
+  // 1. Voxel assembly (0.0s -> 1.65s)
+  for (const v of voxels) {
+    const p = easeOutCubic((bootT - v.delay) / 0.92);
+    const x = THREE.MathUtils.lerp(v.sx, v.tx, p);
+    const y = THREE.MathUtils.lerp(v.sy, v.ty, p);
+    const z = THREE.MathUtils.lerp(v.sz, v.tz, p);
+    const sc = THREE.MathUtils.lerp(0.32, 1.0, p);
+    v.mesh.position.set(x, y, z);
+    v.rMesh.position.set(x, y, z);
+    v.mesh.scale.setScalar(sc);
+    v.rMesh.scale.setScalar(sc);
+    const rotAmt = 1 - p;
+    v.mesh.rotation.set(v.spinX * rotAmt, v.spinY * rotAmt, 0);
+    v.rMesh.rotation.set(v.spinX * rotAmt, v.spinY * rotAmt, 0);
+  }
+
+  // 2. Sculpture rotation & drop onto the "da" (C3 at t=1.70s)
+  const rotP = easeOutCubic(Math.min(1, bootT / 1.68));
+  const rotY = THREE.MathUtils.lerp(-Math.PI * 1.08, 0.16, rotP)
+    * (1 - easeInOutCubic((bootT - 2.65) / 1.05));
+  moyGroup.rotation.y = rotY;
+  reflGroup.rotation.y = rotY;
+
+  // Hover before landing, then crisp drop & damped squash-bounce on C3 ("da")
+  let dropY = 0;
+  let sx = 1, sy = 1, sz = 1;
+  if (bootT < CHIME_T0) {
+    // Gentle hover descending toward floor right before t = 1.70s
+    const hoverDrop = easeInOutCubic((bootT - 1.25) / (CHIME_T0 - 1.25));
+    dropY = THREE.MathUtils.lerp(0.55, 0.0, hoverDrop);
+  } else if (ct >= 0 && ct < 0.72) {
+    // Playful squash-and-bounce right on C3!
+    const bounce = Math.exp(-ct * 6.2) * Math.sin(ct * 22.0);
+    const squash = Math.exp(-ct * 8.0) * Math.cos(ct * 18.0);
+    sy = 1 - 0.15 * squash + 0.05 * bounce;
+    sx = 1 + 0.11 * squash - 0.03 * bounce;
+    sz = sx;
+    dropY = Math.max(0, Math.sin(Math.min(Math.PI, ct * 9.5)) * 0.12 * Math.exp(-ct * 4.5));
+  } else {
+    // Subtle breathing float at rest
+    dropY = Math.sin((bootT - 2.4) * 2.4) * 0.025 * (1 - easeInOutCubic((bootT - 3.3) / 0.7));
+  }
+
+  moyGroup.position.y = dropY;
+  moyGroup.scale.set(sx, sy, sz);
+  reflGroup.position.y = -dropY - 0.02;
+  reflGroup.scale.set(sx, -sy, sz);
+
+  // Soft contact shadow intensifies on landing
+  const shadowP = easeOutCubic((bootT - 1.1) / 0.6);
+  shadowDisc.material.opacity = shadowP * (1 - dropY * 0.65);
+  shadowDisc.scale.setScalar(1 + (sx - 1) * 0.9);
+
+  // 3. Camera path: dramatic 3/4 -> warm front-on hero (generous framing for Moy + reflection + wordmark)
+  const camP = easeInOutCubic(Math.min(1, bootT / 3.35));
+  camera.position.set(
+    THREE.MathUtils.lerp(3.6, 0.0, camP),
+    THREE.MathUtils.lerp(1.85, 1.75, camP),
+    THREE.MathUtils.lerp(9.2, 8.85, camP)
+  );
+  camera.lookAt(0, 1.05, 0);
+
+  // 4. Three concentric ripples synced to E3 (0.36s), G3 (0.49s), B3 (0.62s)
+  for (const r of rippleRings) {
+    const rt = ct - r.offset;
+    if (rt > 0 && rt < 1.35) {
+      const rp = easeOutCubic(rt / 1.35);
+      r.mesh.scale.setScalar(1 + rp * r.maxScale);
+      r.mat.opacity = (1 - rp) * 0.62;
+    } else {
+      r.mat.opacity = 0;
+    }
+  }
+
+  // 5. Orbital sparkle mini-cubes
+  const sparkFade = bootT < 2.2
+    ? easeOutCubic(bootT / 0.5)
+    : 1 - easeOutCubic((bootT - 2.2) / 1.25);
+  const burst = ct > 0.36 ? easeOutCubic((ct - 0.36) / 0.9) * 2.4 : 0;
+  for (const sp of sparks) {
+    const a = sp.ang + bootT * sp.speed;
+    const r = sp.rad + burst;
+    sp.mesh.position.set(
+      Math.cos(a) * r,
+      sp.yBase + Math.sin(bootT * 2.2 + sp.ang) * 0.22,
+      Math.sin(a) * r * 0.72
+    );
+    sp.mesh.rotation.set(bootT * 1.4, bootT * 1.9, 0);
+    sp.mat.opacity = Math.max(0, sparkFade * 0.82);
+  }
+
+  // 6. Wordmark ("moybyte") rises on G3/B3 ("do-do") and settles cleanly
+  const wmP = easeOutCubic((ct - 0.45) / 0.55);
+  bootWordmark.style.opacity = wmP.toFixed(3);
+  bootWordmark.style.transform = `translateY(${((1 - wmP) * 14).toFixed(1)}px)`;
+
+  // 7. Progress bar & Core 1 status milestones
+  const prog = Math.min(100, Math.round((bootT / 3.6) * 100));
+  bootPillFill.style.width = prog + '%';
+  bootStatus.textContent =
+    bootT < 0.9 ? 'Mounting filesystem…' :
+    bootT < 1.7 ? 'Scanning cartridges…' :
+    bootT < 2.5 ? 'Loading Moy theme…' :
+    bootT < 3.4 ? 'Starting shell…' : 'Ready';
+  const pillFade = bootT > 3.55 ? 1 - (bootT - 3.55) / 0.45 : 1;
+  bootProgressWrap.style.opacity = Math.max(0, pillFade).toFixed(3);
+
+  renderer.render(scene, camera);
 }
 
-function goStep(idx, dir = 'fwd') {
-  if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
-  state.stepIdx = Math.max(0, Math.min(STEPS.length - 1, idx));
-  state.dir = dir;
-  state.done = null;
-  renderSetup();
+function bootLoop(nowMs) {
+  if (!bootRunning) return;
+  const elapsed = (nowMs - bootStartMs) / 1000;
+  if (bootWithAudio && !chimeTriggered && elapsed >= CHIME_T0) {
+    chimeTriggered = true;
+    triggerChosenChime();
+  }
+  renderBootAt(elapsed, bootWithAudio);
+  if (elapsed < BOOT_DUR) {
+    requestAnimationFrame(bootLoop);
+  } else {
+    bootRunning = false;
+    setTimeout(() => {
+      if (!bootRunning) bootLayer.classList.add('hidden');
+    }, 280);
+  }
+}
+
+function startBoot(withAudio = true) {
+  bootLayer.classList.remove('hidden');
+  document.getElementById('done-toast').classList.remove('show');
+  bootWithAudio = withAudio;
+  chimeTriggered = false;
+  chimeStartCtxTime = null;
+  bootRunning = true;
+  bootStartMs = performance.now();
+  syncThreeTheme();
+  resizeThree();
+  if (withAudio) loadChosenChime();
+  requestAnimationFrame(bootLoop);
+}
+
+// ============================================================================
+// 4. Fullscreen First-Time Setup (Desktop Look, 7 Steps, No Guardians)
+// ============================================================================
+const state = {
+  step: 0,
+  lang: 'English',
+  theme: 'moy-light',
+  usbKb: true,
+  usbMouse: false,
+  btPaired: new Set(),
+  btConnecting: null,
+  touchOnly: false,
+  wifiSsid: null,
+  wifiExpanded: null,
+  wifiPass: '',
+  consoleName: 'moybyte-desk',
+  password: '',
+  viewport: 'p4',
+};
+
+const STEPS = ['hello', 'look', 'peripherals', 'wifi', 'name', 'password', 'jump'];
+const GREETINGS = ['hello', 'hola', 'bonjour', 'hallo', 'ciao', 'こんにちは', 'zdravo'];
+let greetIdx = 0;
+
+const LANGS = ['English', 'Español', 'Français', 'Deutsch', 'Italiano', '日本語', 'Srpski'];
+
+const BT_DEVICES = [
+  { id: 'kb1', name: 'Keychron K3 Mini', kind: 'Keyboard', rssi: 'Strong' },
+  { id: 'ms1', name: 'Logi Pebble M350', kind: 'Mouse', rssi: 'Strong' },
+  { id: 'gp1', name: '8BitDo Micro', kind: 'Gamepad', rssi: 'Nearby' },
+];
+
+const WIFI_NETS = [
+  { ssid: 'Studio-5G', sec: true, bars: 3 },
+  { ssid: 'HomeNet', sec: true, bars: 3 },
+  { ssid: 'Workshop-Guest', sec: false, bars: 2 },
+];
+
+const ICONS = {
+  kb: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg>`,
+  mouse: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></svg>`,
+  bt: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>`,
+  wifi: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>`,
+  lock: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  sun: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`,
+  moon: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+};
+
+function isHandheld() {
+  return state.viewport !== 'p4';
+}
+
+function applyTheme(t) {
+  state.theme = t;
+  document.getElementById('device-frame').dataset.theme = t;
+  syncThreeTheme();
+  if (!bootRunning) renderBootAt(bootT, false);
 }
 
 function renderDots() {
-  dotsEl.innerHTML = STEPS.map((_, i) =>
-    `<div class="dot ${i === state.stepIdx ? 'active' : i < state.stepIdx ? 'done' : ''}"></div>`
-  ).join('');
-  skipAllBtn.style.visibility = state.done ? 'hidden' : 'visible';
+  const el = document.getElementById('step-dots');
+  el.innerHTML = STEPS.map((id, i) => {
+    const cls = i === state.step ? 'active' : i < state.step ? 'done' : '';
+    return `<div class="step-dot ${cls}" data-step="${i}" title="${id}"></div>`;
+  }).join('');
+  el.querySelectorAll('.step-dot').forEach((d) => {
+    d.addEventListener('click', () => {
+      state.step = Number(d.dataset.step);
+      renderStep();
+    });
+  });
 }
 
-function renderSetup() {
+function renderStep() {
   renderDots();
-  const step = STEPS[state.stepIdx];
-  const usbMode = document.getElementById('sel-usb').value;
-  const isHH = screenEl.classList.contains('handheld');
-  const cardCls = `step-card ${state.dir === 'back' ? 'back' : ''}`;
+  const body = document.getElementById('card-body');
+  const foot = document.getElementById('card-foot');
+  const id = STEPS[state.step];
+  const hh = isHandheld();
 
-  if (state.done) {
-    bodyEl.innerHTML = `
-      <div class="${cardCls}">
-        <img class="moy-badge" src="${MOY_SVG}" alt="Moy">
-        <h2 class="step-title">${state.done === 'junior' ? "Opening Moy's Jump…" : "Welcome to Moybyte"}</h2>
-        <p class="step-sub">${state.done === 'junior'
-          ? (isHH ? "Launching Moy's Jump in Play mode. Connect from a browser to edit in Junior." : "Handing over fullscreen to Editor Junior with Level 1 ready to play and fix.")
-          : "Setup complete. Your settings are saved and you can run Setup again anytime from Settings."}</p>
-        <button class="btn btn-primary" id="btn-restart-setup">Run Setup Again</button>
-      </div>`;
-    footEl.innerHTML = '';
-    document.getElementById('btn-restart-setup').onclick = () => goStep(0, 'fwd');
-    return;
-  }
-
-  let html = '';
-  let nextLabel = 'Next';
-  let hasValue = true;
-
-  if (step === 'hello') {
-    html = `
-      <div class="${cardCls}">
-        <img class="moy-badge" src="${MOY_SVG}" alt="Moy">
-        <div class="hello-word" id="hello-cycle">${HELLOS[helloIdx][0]}</div>
-        <p class="step-sub">Let's get this console ready. Every step is optional and takes about a minute.</p>
-        <div class="pill-row">
-          ${HELLOS.map(([w, lang]) => `<button class="pill ${state.lang === lang ? 'selected' : ''}" data-lang="${lang}">${lang}</button>`).join('')}
+  if (id === 'hello') {
+    body.innerHTML = `
+      <div class="hello-hero">
+        <div class="moy-hero-wrap">
+          <canvas id="hello-moy" width="${hh ? 28 : 48}" height="${hh ? 28 : 48}" style="image-rendering:pixelated"></canvas>
         </div>
-      </div>`;
-    nextLabel = 'Start';
-  } else if (step === 'look') {
-    const showModes = state.theme === 'moy' || state.theme === 'contrast';
-    html = `
-      <div class="${cardCls}">
-        <h2 class="step-title">Pick a look</h2>
-        <p class="step-sub">Changes apply right away. You can switch themes anytime in Settings.</p>
-        <div class="theme-grid">
-          <div class="theme-card ${state.theme === 'moy' ? 'selected' : ''}" data-th="moy">
-            <div class="theme-swatch" style="background:${state.mode==='dark'?'#0f1127':'#eceef3'}">
-              <div style="position:absolute;inset:10px;border-radius:5px;background:${state.mode==='dark'?'#181b38':'#fff'};border-top:4px solid ${state.mode==='dark'?'#b6a8f7':'#4c3fd6'}"></div>
-            </div>
-            <div class="theme-name">Moy</div>
-          </div>
-          <div class="theme-card ${state.theme === 'blocks' ? 'selected' : ''}" data-th="blocks">
-            <div class="theme-swatch" style="background:#fff8e7">
-              <div style="position:absolute;left:8px;top:8px;width:20px;height:20px;border-radius:4px;background:#ff6b6b"></div>
-              <div style="position:absolute;right:8px;bottom:8px;width:24px;height:14px;border-radius:4px;background:#7c3aed"></div>
-            </div>
-            <div class="theme-name">Blocks</div>
-          </div>
-          <div class="theme-card ${state.theme === 'contrast' ? 'selected' : ''}" data-th="contrast">
-            <div class="theme-swatch" style="background:${state.mode==='dark'?'#000':'#fff'};border:2px solid ${state.mode==='dark'?'#fff':'#000'}">
-              <div style="position:absolute;left:8px;right:8px;top:50%;height:6px;transform:translateY(-50%);background:#ffe600"></div>
-            </div>
-            <div class="theme-name">Contrast</div>
-          </div>
+        <div class="hello-word" id="hello-word">${GREETINGS[greetIdx]}</div>
+        <div class="step-sub">${hh ? 'Pick a language to start.' : 'Welcome to Moybyte. Pick your language — setup takes about a minute.'}</div>
+        <div class="lang-grid">
+          ${LANGS.slice(0, hh ? 4 : 7).map((l) => `
+            <button class="lang-pill ${state.lang === l ? 'selected' : ''}" data-lang="${l}">${l}</button>
+          `).join('')}
         </div>
-        ${showModes ? `
-          <div class="seg-ctrl">
-            <button class="seg-btn ${state.mode === 'light' ? 'active' : ''}" data-mode="light">Day</button>
-            <button class="seg-btn ${state.mode === 'dark' ? 'active' : ''}" data-mode="dark">Night</button>
-          </div>` : ''}
-      </div>`;
-  } else if (step === 'peripherals') {
-    const hasKbd = usbMode === 'both' || usbMode === 'kbd' || state.btPaired.has('Keychron K3');
-    const hasMouse = usbMode === 'both' || state.btPaired.has('Logitech Pebble');
-    hasValue = hasKbd || hasMouse || state.touchOnly;
-    const btDevs = [
-      { id: 'Keychron K3', kind: 'Keyboard', rssi: 'Strong' },
-      { id: 'Logitech Pebble', kind: 'Mouse', rssi: 'Strong' },
-      { id: '8BitDo Micro', kind: 'Gamepad', rssi: 'Nearby' },
-    ];
-    html = `
-      <div class="${cardCls}">
-        <h2 class="step-title">Keyboard &amp; mouse</h2>
-        <p class="step-sub">${hasKbd && hasMouse
-          ? 'Detected and ready to use.'
-          : 'Plug in USB, pair over Bluetooth below, or continue with touch only.'}</p>
-        <div class="hw-badges">
-          <div class="hw-badge ${hasKbd ? 'ok' : ''}">⌨ Keyboard: ${hasKbd ? (usbMode !== 'none' ? 'USB' : 'Bluetooth') : 'Not found'}</div>
-          <div class="hw-badge ${hasMouse ? 'ok' : ''}">🖱 Mouse: ${hasMouse ? (usbMode === 'both' ? 'USB' : 'Bluetooth') : 'Not found'}</div>
-        </div>
-        ${!(hasKbd && hasMouse) ? `
-          <div class="list-box">
-            ${btDevs.map(d => {
-              const on = state.btPaired.has(d.id);
-              return `<div class="list-row ${on ? 'connected' : ''}" data-bt="${d.id}">
-                <div><strong>${d.id}</strong> <span class="row-meta">· ${d.kind}</span></div>
-                <span class="row-tag">${on ? 'Connected ✓' : 'Pair'}</span>
-              </div>`;
-            }).join('')}
-          </div>
-          <button class="btn btn-text" id="btn-touch-only" style="font-size:13px">${state.touchOnly ? '✓ Touch-only mode selected' : 'Continue with touch only'}</button>
-        ` : ''}
-      </div>`;
-    nextLabel = hasValue ? 'Next' : 'Skip';
-  } else if (step === 'wifi') {
-    const nets = ['Studio-5G', 'Workshop-WiFi', 'Guest-Net'];
-    hasValue = !!state.wifiSsid;
-    html = `
-      <div class="${cardCls}">
-        <h2 class="step-title">Wi-Fi</h2>
-        <p class="step-sub">For the clock, updates, and editing games from another computer.</p>
-        <div class="list-box">
-          ${nets.map(n => `
-            <div class="list-row ${state.wifiSsid === n ? 'connected' : ''}" data-wifi="${n}">
-              <div><strong>${n}</strong> <span class="row-meta">· WPA2</span></div>
-              <span class="row-tag">${state.wifiSsid === n ? 'Connected ✓' : 'Join'}</span>
-            </div>`).join('')}
-        </div>
-      </div>`;
-    nextLabel = hasValue ? 'Next' : 'Skip';
-  } else if (step === 'name') {
-    const hint = isHH ? 'moybyte-tdeck' : 'moybyte-desk';
-    hasValue = state.consoleName.trim().length > 0;
-    html = `
-      <div class="${cardCls}">
-        <h2 class="step-title">Name this console</h2>
-        <p class="step-sub">Other computers find it on your network as <strong>${(state.consoleName.trim() || hint)}.local</strong>.</p>
-        <input class="text-field" id="inp-name" type="text" maxlength="24" placeholder="${hint}" value="${state.consoleName}">
-        <div class="field-hint">Leave blank to keep ${hint}.</div>
-      </div>`;
-    nextLabel = hasValue ? 'Next' : 'Skip';
-  } else if (step === 'password') {
-    hasValue = state.password.length >= 4;
-    html = `
-      <div class="${cardCls}">
-        <h2 class="step-title">Console password</h2>
-        <p class="step-sub">Protects remote editing and SSH over Wi-Fi. You can set or change this later in Settings.</p>
-        <input class="text-field" id="inp-pw" type="password" maxlength="32" placeholder="Choose a password" value="${state.password}">
-        <div class="field-hint">${hasValue ? 'Password ready.' : 'Optional — tap Skip to leave open for now.'}</div>
-      </div>`;
-    nextLabel = hasValue ? 'Next' : 'Skip';
-  } else if (step === 'make') {
-    html = `
-      <div class="${cardCls}">
-        <img class="moy-badge" src="${MOY_SVG}" alt="Moy">
-        <h2 class="step-title">Make your first game</h2>
-        <p class="step-sub">Moy's Jump is almost finished — it just needs a jump rule.</p>
-        <div class="handover-box">
-          <div style="font-size:26px">🎮</div>
-          <div>
-            <strong>Moy's Jump</strong>
-            <span>${isHH ? 'Play Level 1 now, or open in a browser to edit in Junior.' : 'Opens in Editor Junior: play Level 1, then add your first rule.'}</span>
-          </div>
-        </div>
-        <button class="btn btn-primary" id="btn-open-junior" style="width:100%;max-width:340px">
-          ${isHH ? "Play Moy's Jump" : "Open in Editor Junior"}
-        </button>
-      </div>`;
-    nextLabel = 'Not now';
-  }
-
-  bodyEl.innerHTML = html;
-
-  // Footer
-  footEl.innerHTML = `
-    <div class="foot-left">
-      ${state.stepIdx > 0 ? '<button class="btn btn-ghost" id="btn-back">Back</button>' : '<span style="font-size:12px;color:var(--ink-dim)">Step 1 of 7</span>'}
-    </div>
-    <div class="foot-right">
-      <button class="btn ${step === 'make' ? 'btn-text' : (hasValue || step === 'hello' || step === 'look' ? 'btn-primary' : 'btn-ghost')}" id="btn-next">${nextLabel}</button>
-    </div>`;
-
-  // Wire handlers
-  const backBtn = document.getElementById('btn-back');
-  if (backBtn) backBtn.onclick = () => goStep(state.stepIdx - 1, 'back');
-  const nextBtn = document.getElementById('btn-next');
-  if (nextBtn) nextBtn.onclick = () => {
-    if (state.stepIdx < STEPS.length - 1) goStep(state.stepIdx + 1, 'fwd');
-    else { state.done = 'desktop'; renderSetup(); }
-  };
-
-  if (step === 'hello') {
-    helloTimer = setInterval(() => {
-      const el = document.getElementById('hello-cycle');
-      if (!el) return;
-      el.classList.add('fading');
-      setTimeout(() => {
-        helloIdx = (helloIdx + 1) % HELLOS.length;
-        el.textContent = HELLOS[helloIdx][0];
-        el.classList.remove('fading');
-      }, 280);
-    }, 2400);
-    bodyEl.querySelectorAll('[data-lang]').forEach(b => {
-      b.onclick = () => { state.lang = b.dataset.lang; renderSetup(); };
+      </div>
+    `;
+    drawPixelMoy(document.getElementById('hello-moy'), hh ? 28 : 48);
+    body.querySelectorAll('.lang-pill').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.lang = b.dataset.lang;
+        renderStep();
+      });
     });
-  } else if (step === 'look') {
-    bodyEl.querySelectorAll('[data-th]').forEach(c => {
-      c.onclick = () => { state.theme = c.dataset.th; applyTheme(); renderSetup(); };
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">←</span><span class="keycap">→</span> Language</span>
+        <span class="hint-item"><span class="keycap">↵</span> Start</span>
+      </div>
+      <div class="foot-actions">
+        <span></span>
+        <button class="m-btn primary" id="btn-next">Start →</button>
+      </div>
+    `;
+  } else if (id === 'look') {
+    const base = state.theme.startsWith('moy') ? 'moy' : state.theme === 'blocks' ? 'blocks' : 'contrast';
+    const isDark = state.theme.endsWith('dark');
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 2 of 7</div>
+        <div class="step-title">Pick a look</div>
+        ${hh ? '' : '<div class="step-sub">Changes your whole console right away. You can always tune accents and fonts in Settings → Appearance.</div>'}
+      </div>
+      <div class="theme-cards">
+        <div class="theme-card ${base === 'moy' ? 'selected' : ''}" data-pick="moy">
+          <div class="theme-preview" style="background:${isDark ? '#0f1127' : '#eceef3'}">
+            <div class="tp-win" style="background:${isDark ? '#181b38' : '#ffffff'};color:${isDark ? '#eef0fb' : '#15161d'};border:1px solid ${isDark ? '#2b2f57' : '#e2e5ec'}">
+              <span>Aa</span>
+              <span class="tp-dot" style="background:${isDark ? '#b6a8f7' : '#4c3fd6'}"></span>
+            </div>
+          </div>
+          <div class="theme-name">Moy</div>
+          <div class="theme-meta">Day · Night</div>
+        </div>
+        <div class="theme-card ${base === 'blocks' ? 'selected' : ''}" data-pick="blocks">
+          <div class="theme-preview" style="background:#ffd23f">
+            <div class="tp-win" style="background:#ffffff;color:#1a1530;border:2px solid #1a1530">
+              <span>Aa</span>
+              <div class="tp-dots">
+                <span class="tp-dot" style="background:#1a1530"></span>
+                <span class="tp-dot" style="background:#6a2cff"></span>
+              </div>
+            </div>
+          </div>
+          <div class="theme-name">Blocks</div>
+          <div class="theme-meta">Day</div>
+        </div>
+        <div class="theme-card ${base === 'contrast' ? 'selected' : ''}" data-pick="contrast">
+          <div class="theme-preview" style="background:${isDark ? '#000000' : '#ffffff'};border:1px solid ${isDark ? '#333' : '#ccc'}">
+            <div class="tp-win" style="background:${isDark ? '#000000' : '#ffffff'};color:${isDark ? '#ffffff' : '#000000'};border:2px solid ${isDark ? '#ffffff' : '#000000'}">
+              <span>Aa</span>
+              <div class="tp-dots">
+                <span class="tp-dot" style="background:#ffe600"></span>
+                <span class="tp-dot" style="background:${isDark ? '#ffffff' : '#000000'}"></span>
+              </div>
+            </div>
+          </div>
+          <div class="theme-name">Contrast</div>
+          <div class="theme-meta">Day · Night</div>
+        </div>
+      </div>
+      <div class="mode-row">
+        <span class="mode-label">Mode</span>
+        <div class="seg-group">
+          <button class="seg-btn ${!isDark ? 'active' : ''}" data-mode="light">${ICONS.sun} Day</button>
+          <button class="seg-btn ${isDark ? 'active' : ''}" data-mode="dark" ${base === 'blocks' ? 'disabled style="opacity:0.4;cursor:not-allowed"' : ''}>${ICONS.moon} Night</button>
+        </div>
+      </div>
+    `;
+    body.querySelectorAll('.theme-card').forEach((c) => {
+      c.addEventListener('click', () => {
+        const p = c.dataset.pick;
+        if (p === 'blocks') applyTheme('blocks');
+        else if (p === 'moy') applyTheme(isDark ? 'moy-dark' : 'moy-light');
+        else applyTheme(isDark ? 'contrast-dark' : 'contrast-light');
+        renderStep();
+      });
     });
-    bodyEl.querySelectorAll('[data-mode]').forEach(b => {
-      b.onclick = () => { state.mode = b.dataset.mode; applyTheme(); renderSetup(); };
+    body.querySelectorAll('.seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (b.disabled) return;
+        const m = b.dataset.mode;
+        if (base === 'moy') applyTheme(m === 'dark' ? 'moy-dark' : 'moy-light');
+        else if (base === 'contrast') applyTheme(m === 'dark' ? 'contrast-dark' : 'contrast-light');
+        renderStep();
+      });
     });
-  } else if (step === 'peripherals') {
-    bodyEl.querySelectorAll('[data-bt]').forEach(r => {
-      r.onclick = () => {
-        const id = r.dataset.bt;
-        if (state.btPaired.has(id)) state.btPaired.delete(id); else state.btPaired.add(id);
-        state.touchOnly = false;
-        renderSetup();
-      };
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> Next</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">Next</button>
+      </div>
+    `;
+  } else if (id === 'peripherals') {
+    const hasKb = hh ? true : (state.usbKb || state.btPaired.has('kb1'));
+    const hasMouse = hh ? true : (state.usbMouse || state.btPaired.has('ms1'));
+    const kbLabel = hh ? 'Built-in keyboard' : (state.usbKb ? 'USB keyboard' : state.btPaired.has('kb1') ? 'Keychron K3 Mini (BT)' : 'Not connected');
+    const msLabel = hh ? 'Built-in trackball' : (state.usbMouse ? 'USB mouse' : state.btPaired.has('ms1') ? 'Logi Pebble M350 (BT)' : 'Not connected');
+    const bothReady = hasKb && hasMouse;
+
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 3 of 7</div>
+        <div class="step-title">Keyboard &amp; pointer</div>
+        ${hh ? '' : '<div class="step-sub">Plug in USB anytime, pair a Bluetooth device below, or continue with touch.</div>'}
+      </div>
+      <div>
+        <div class="group-caption">Connected</div>
+        <div class="moy-list">
+          <div class="moy-row focused">
+            <div class="row-left">
+              <div class="row-ico">${ICONS.kb}</div>
+              <div>
+                <div class="row-title">Keyboard</div>
+                <div class="row-sub">${kbLabel}</div>
+              </div>
+            </div>
+            <span class="status-pill ${hasKb ? 'ok' : 'wait'}"><span class="status-dot"></span>${hasKb ? 'Ready' : 'None'}</span>
+          </div>
+          <div class="moy-row">
+            <div class="row-left">
+              <div class="row-ico">${ICONS.mouse}</div>
+              <div>
+                <div class="row-title">${hh ? 'Trackball' : 'Mouse'}</div>
+                <div class="row-sub">${msLabel}</div>
+              </div>
+            </div>
+            <span class="status-pill ${hasMouse ? 'ok' : 'wait'}"><span class="status-dot"></span>${hasMouse ? 'Ready' : 'Scanning…'}</span>
+          </div>
+        </div>
+      </div>
+      ${(!bothReady && !hh) ? `
+      <div>
+        <div class="group-caption">Bluetooth nearby</div>
+        <div class="moy-list">
+          ${BT_DEVICES.slice(0, 2).map((dev) => {
+            const paired = state.btPaired.has(dev.id);
+            return `
+              <div class="moy-row" data-bt="${dev.id}">
+                <div class="row-left">
+                  <div class="row-ico">${ICONS.bt}</div>
+                  <div>
+                    <div class="row-title">${dev.name}</div>
+                    <div class="row-sub">${dev.kind} · ${dev.rssi}</div>
+                  </div>
+                </div>
+                ${paired
+                  ? `<span class="status-pill ok"><span class="status-dot"></span>Paired</span>`
+                  : `<button class="pair-btn" data-pair="${dev.id}">Pair</button>`}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+      ` : ''}
+      ${!hh ? `
+      <div class="touch-bar">
+        <span>No keyboard handy? On-screen keys appear automatically on text steps.</span>
+        <button class="m-btn tonal" id="btn-touch-only" style="height:28px;font-size:12px;padding:0 11px">Use touch only</button>
+      </div>
+      ` : ''}
+    `;
+    body.querySelectorAll('[data-pair]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.btPaired.add(btn.dataset.pair);
+        renderStep();
+      });
     });
     const toBtn = document.getElementById('btn-touch-only');
-    if (toBtn) toBtn.onclick = () => { state.touchOnly = true; goStep(state.stepIdx + 1, 'fwd'); };
-  } else if (step === 'wifi') {
-    bodyEl.querySelectorAll('[data-wifi]').forEach(r => {
-      r.onclick = () => { state.wifiSsid = state.wifiSsid === r.dataset.wifi ? '' : r.dataset.wifi; renderSetup(); };
+    if (toBtn) {
+      toBtn.addEventListener('click', () => {
+        state.touchOnly = true;
+        state.step++;
+        renderStep();
+      });
+    }
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> ${bothReady ? 'Next' : 'Pair / Next'}</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">${bothReady || hasKb ? 'Next' : 'Skip'}</button>
+      </div>
+    `;
+  } else if (id === 'wifi') {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 4 of 7</div>
+        <div class="step-title">Connect to Wi-Fi</div>
+        ${hh ? '' : '<div class="step-sub">For clock sync, updates, and editing from a computer browser. Everything works offline too.</div>'}
+      </div>
+      <div>
+        <div class="group-caption">Nearby networks</div>
+        <div class="moy-list">
+          ${WIFI_NETS.slice(0, hh ? 2 : 3).map((n, i) => {
+            const joined = state.wifiSsid === n.ssid;
+            return `
+              <div class="moy-row ${i === 0 ? 'focused' : ''} ${joined ? 'selected' : ''}" data-ssid="${n.ssid}">
+                <div class="row-left">
+                  <div class="row-ico">${ICONS.wifi}</div>
+                  <div>
+                    <div class="row-title">${n.ssid}</div>
+                    <div class="row-sub">${n.sec ? 'Protected' : 'Open'}</div>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;color:var(--ink-dim)">
+                  ${n.sec ? ICONS.lock : ''}
+                  ${joined ? '<span class="status-pill ok"><span class="status-dot"></span>Connected</span>' : '<span style="font-size:12px">Join ›</span>'}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    body.querySelectorAll('[data-ssid]').forEach((row) => {
+      row.addEventListener('click', () => {
+        state.wifiSsid = row.dataset.ssid;
+        renderStep();
+      });
     });
-  } else if (step === 'name') {
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> Join</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">${state.wifiSsid ? 'Next' : 'Skip'}</button>
+      </div>
+    `;
+  } else if (id === 'name') {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 5 of 7</div>
+        <div class="step-title">Name this console</div>
+        ${hh ? '' : '<div class="step-sub">How this Moybyte shows up on your home network and in the browser editor.</div>'}
+      </div>
+      <div class="field-wrap">
+        <input class="moy-input mono" id="inp-name" value="${state.consoleName}" placeholder="moybyte-desk" maxlength="24">
+        <div class="mono-badge">http://<strong id="name-preview" style="color:var(--ink)">${state.consoleName || 'moybyte-desk'}</strong>.local</div>
+      </div>
+    `;
     const inp = document.getElementById('inp-name');
-    inp.focus();
-    inp.oninput = () => { state.consoleName = inp.value; document.getElementById('btn-next').textContent = state.consoleName.trim() ? 'Next' : 'Skip'; };
-    inp.onkeydown = (e) => { if (e.key === 'Enter') goStep(state.stepIdx + 1, 'fwd'); };
-  } else if (step === 'password') {
-    const inp = document.getElementById('inp-pw');
-    inp.focus();
-    inp.oninput = () => { state.password = inp.value; document.getElementById('btn-next').textContent = state.password.length >= 4 ? 'Next' : 'Skip'; };
-    inp.onkeydown = (e) => { if (e.key === 'Enter') goStep(state.stepIdx + 1, 'fwd'); };
-  } else if (step === 'make') {
-    document.getElementById('btn-open-junior').onclick = () => { state.done = 'junior'; renderSetup(); };
+    inp.addEventListener('input', () => {
+      state.consoleName = inp.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'moybyte-desk';
+      document.getElementById('name-preview').textContent = state.consoleName;
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> Next</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">Next</button>
+      </div>
+    `;
+  } else if (id === 'password') {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">Step 6 of 7</div>
+        <div class="step-title">Console password</div>
+        ${hh ? '' : '<div class="step-sub">Protects SSH and browser-editor access over Wi-Fi. Optional — you can set or change this later in Settings.</div>'}
+      </div>
+      <div class="field-wrap">
+        <input class="moy-input" id="inp-pass" type="password" value="${state.password}" placeholder="Leave blank to skip">
+      </div>
+    `;
+    const inp = document.getElementById('inp-pass');
+    inp.addEventListener('input', () => {
+      state.password = inp.value;
+      const nb = document.getElementById('btn-next');
+      if (nb) nb.textContent = state.password ? 'Next' : 'Skip';
+    });
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> ${state.password ? 'Next' : 'Skip'}</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-back">Back</button>
+        <button class="m-btn primary" id="btn-next">${state.password ? 'Next' : 'Skip'}</button>
+      </div>
+    `;
+  } else if (id === 'jump') {
+    body.innerHTML = `
+      <div>
+        <div class="step-kicker">All set!</div>
+        <div class="step-title">Make your first game</div>
+        ${hh ? '' : '<div class="step-sub">See it. Play it. Open it. Change it.</div>'}
+      </div>
+      <div class="jump-banner">
+        <div class="jump-cover">
+          <div class="jump-star" style="top:12px;left:16px"></div>
+          <div class="jump-star" style="top:20px;right:18px"></div>
+          <canvas id="jump-moy" width="${hh ? 24 : 36}" height="${hh ? 24 : 36}" style="image-rendering:pixelated"></canvas>
+        </div>
+        <div>
+          <span class="jump-tag">Starter cart</span>
+          <div class="row-title" style="font-size:${hh ? '12px' : '17px'}">Moy's Jump</div>
+          <div class="step-sub" style="margin-top:3px">
+            ${hh
+              ? 'Level 1 walks right — try it, then edit from a browser.'
+              : 'Moy\'s Jump is almost finished — Level 2 just needs a jump rule. Open it in Editor Junior and add one.'}
+          </div>
+        </div>
+      </div>
+    `;
+    drawPixelMoy(document.getElementById('jump-moy'), hh ? 24 : 36);
+    foot.innerHTML = `
+      <div class="foot-hints">
+        <span class="hint-item"><span class="keycap">↵</span> ${hh ? 'Play' : 'Open'}</span>
+        <span class="hint-item"><span class="keycap">Esc</span> Back</span>
+      </div>
+      <div class="foot-actions">
+        <button class="m-btn normal" id="btn-not-now">Not now</button>
+        <button class="m-btn primary" id="btn-open-jump">${hh ? "Play Moy's Jump" : 'Open in Editor Junior'}</button>
+      </div>
+    `;
   }
+
+  const bBack = document.getElementById('btn-back');
+  if (bBack) bBack.addEventListener('click', () => { state.step = Math.max(0, state.step - 1); renderStep(); });
+  const bNext = document.getElementById('btn-next');
+  if (bNext) bNext.addEventListener('click', () => { state.step = Math.min(STEPS.length - 1, state.step + 1); renderStep(); });
+  const bNotNow = document.getElementById('btn-not-now');
+  if (bNotNow) bNotNow.addEventListener('click', () => showDone('Moybyte Desktop', 'Setup complete — opening your desktop with the chosen theme.'));
+  const bOpenJump = document.getElementById('btn-open-jump');
+  if (bOpenJump) bOpenJump.addEventListener('click', () => showDone(
+    hh ? "Playing Moy's Jump" : "Editor Junior · Moy's Jump",
+    hh ? 'Launching starter cart on handheld.' : 'Dissolving straight into Editor Junior with Moy\'s first hint ready.'
+  ));
 }
 
-// Studio Controls
-skipAllBtn.onclick = () => { state.done = 'desktop'; renderSetup(); };
-document.getElementById('btn-play-boot').onclick = () => {
-  document.getElementById('btn-play-boot').classList.add('active');
-  document.getElementById('btn-jump-setup').classList.remove('active');
-  state.stepIdx = 0; state.done = null; renderSetup();
-  startBoot(true);
-};
-document.getElementById('btn-jump-setup').onclick = () => {
-  document.getElementById('btn-jump-setup').classList.add('active');
-  document.getElementById('btn-play-boot').classList.remove('active');
+function showDone(title, sub) {
+  document.getElementById('done-title').textContent = title;
+  document.getElementById('done-sub').textContent = sub;
+  document.getElementById('done-toast').classList.add('show');
+}
+
+// Gentle multilingual greeting cycle on Hello step
+setInterval(() => {
+  if (STEPS[state.step] !== 'hello' || document.body.classList.contains('capture-mode')) return;
+  const el = document.getElementById('hello-word');
+  if (!el) return;
+  el.style.opacity = '0';
+  el.style.transform = 'translateY(-4px)';
+  setTimeout(() => {
+    greetIdx = (greetIdx + 1) % GREETINGS.length;
+    el.textContent = GREETINGS[greetIdx];
+    el.style.opacity = '1';
+    el.style.transform = 'translateY(0)';
+  }, 220);
+}, 2400);
+
+// ============================================================================
+// 5. Studio Controls & Keyboard Navigation
+// ============================================================================
+document.getElementById('btn-replay').addEventListener('click', () => startBoot(true));
+document.getElementById('btn-chime').addEventListener('click', () => triggerChosenChime());
+document.getElementById('btn-jump-setup').addEventListener('click', () => {
   bootRunning = false;
   bootLayer.classList.add('hidden');
-  renderSetup();
-};
-document.getElementById('btn-p4').onclick = () => {
-  screenEl.classList.remove('handheld');
-  document.getElementById('bezel').classList.remove('handheld');
-  document.getElementById('btn-p4').classList.add('active');
-  document.getElementById('btn-hh').classList.remove('active');
-  bootHud.textContent = 'ESP32-P4 · 400 MHz · 60 fps · 480 tris · PPA floor';
-  setTimeout(resizeRenderer, 320);
-  renderSetup();
-};
-document.getElementById('btn-hh').onclick = () => {
-  screenEl.classList.add('handheld');
-  document.getElementById('bezel').classList.add('handheld');
-  document.getElementById('btn-hh').classList.add('active');
-  document.getElementById('btn-p4').classList.remove('active');
-  setTimeout(resizeRenderer, 320);
-  renderSetup();
-};
-document.getElementById('btn-test-chime').onclick = () => {
-  playChime(document.getElementById('sel-chime').value);
-};
-document.getElementById('sel-usb').onchange = () => renderSetup();
+});
+document.getElementById('btn-skip-all').addEventListener('click', () => {
+  showDone('Skipped setup', 'Opening Moybyte Desktop. You can re-run setup anytime in Settings → Set up again.');
+});
+document.getElementById('btn-done-back').addEventListener('click', () => {
+  document.getElementById('done-toast').classList.remove('show');
+});
+document.getElementById('btn-done-replay').addEventListener('click', () => startBoot(true));
 
-// Keyboard navigation for setup
+bootScrub.addEventListener('input', () => {
+  bootRunning = false;
+  bootLayer.classList.remove('hidden');
+  renderBootAt(parseFloat(bootScrub.value), false);
+});
+
+function setViewport(vp) {
+  state.viewport = vp;
+  const frame = document.getElementById('device-frame');
+  frame.classList.remove('handheld', 'handheld-2x');
+  if (vp === 'hh1') frame.classList.add('handheld');
+  if (vp === 'hh2') frame.classList.add('handheld-2x');
+  document.querySelectorAll('[data-vp]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.vp === vp);
+  });
+  resizeThree();
+  if (!bootRunning) renderBootAt(bootT, false);
+  renderStep();
+}
+
+document.querySelectorAll('[data-vp]').forEach((b) => {
+  b.addEventListener('click', () => setViewport(b.dataset.vp));
+});
+
+document.getElementById('btn-sim-kb').addEventListener('click', (e) => {
+  state.usbKb = !state.usbKb;
+  e.target.classList.toggle('active', state.usbKb);
+  renderStep();
+});
+document.getElementById('btn-sim-mouse').addEventListener('click', (e) => {
+  state.usbMouse = !state.usbMouse;
+  e.target.classList.toggle('active', state.usbMouse);
+  renderStep();
+});
+
 window.addEventListener('keydown', (e) => {
-  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-  if (!bootLayer.classList.contains('hidden')) return;
-  if (e.key === 'ArrowRight' || e.key === 'Enter') {
-    if (state.stepIdx < STEPS.length - 1) goStep(state.stepIdx + 1, 'fwd');
-  } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
-    if (state.stepIdx > 0) goStep(state.stepIdx - 1, 'back');
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+    if (e.key === 'Enter') {
+      const nb = document.getElementById('btn-next');
+      if (nb) nb.click();
+    }
+    return;
+  }
+  if (e.key === 'Enter') {
+    const nb = document.getElementById('btn-next') || document.getElementById('btn-open-jump');
+    if (nb) nb.click();
+  } else if (e.key === 'Escape') {
+    const bb = document.getElementById('btn-back');
+    if (bb) bb.click();
   }
 });
 
-// Initial render: play silent boot (browser autoplay policy), click Replay for chime
-applyTheme();
-renderSetup();
-startBoot(false);
+// ============================================================================
+// 6. Query-string Automation API (for crisp storyboard & plate screenshots)
+// ============================================================================
+window.__bootProto = {
+  setBootTime(t) {
+    bootRunning = false;
+    bootLayer.classList.remove('hidden');
+    syncThreeTheme();
+    resizeThree();
+    renderBootAt(t, false);
+  },
+  showSetup(stepName, vp, theme) {
+    bootRunning = false;
+    bootLayer.classList.add('hidden');
+    if (theme) applyTheme(theme);
+    if (vp) setViewport(vp);
+    const idx = STEPS.indexOf(stepName);
+    if (idx >= 0) state.step = idx;
+    renderStep();
+  },
+  setTheme: applyTheme,
+  setViewport,
+  state,
+};
+
+// Initial boot from URL params or default live demo
+const params = new URLSearchParams(window.location.search);
+if (params.get('capture') === '1') {
+  document.body.classList.add('capture-mode');
+}
+if (params.get('theme')) applyTheme(params.get('theme'));
+if (params.get('viewport')) setViewport(params.get('viewport'));
+else { syncThreeTheme(); resizeThree(); renderStep(); }
+
+if (params.get('mode') === 'setup') {
+  const s = params.get('step') || 'hello';
+  window.__bootProto.showSetup(s, params.get('viewport') || 'p4', params.get('theme') || 'moy-light');
+} else if (params.get('t') !== null) {
+  window.__bootProto.setBootTime(parseFloat(params.get('t')));
+} else {
+  // Start live muted boot preview on load (click Replay for WebAudio chime)
+  startBoot(false);
+}
 </script>
 </body>
 </html>
