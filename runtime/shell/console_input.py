@@ -233,8 +233,13 @@ class InputRouter:
     def handle_pointer(self):
         """The frame's pointer, routed (`_route_taps`), then a look at the
         keyboard's mode for what a tap moved (a field tapped, a surface
-        left), so it holds from the next key on."""
+        left), so it holds from the next key on. A tap while the on-screen
+        keyboard's Hide holds it hidden lets it show again at that look
+        (`Osk.tapped`): its layer is in no stack while hidden."""
         ws = self.ws
+        p = ws.pointer
+        if ws.osk.hidden and p is not None and p.click:
+            ws.osk.tapped()
         sec = getattr(ws.input, "pointer_buttons", 0) & _PB_SECONDARY
         if sec and not self._sec and ws.pointer is not None:
             ws.input_policy.context(ws.pointer.x, ws.pointer.y)
