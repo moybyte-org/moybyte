@@ -862,6 +862,7 @@ class Monkey:
         tapped = self.val("_tm_px()")
         self.restore(name)
         self.ex("_tm_base()")
+        rec["px"] = [base, dragged, tapped]
         rec["verdict"] = ("error" if "error" in r else
                           "inert" if dragged == base and tapped == base else
                           "follows" if dragged == tapped else "lost")
