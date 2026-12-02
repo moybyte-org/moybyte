@@ -1538,6 +1538,10 @@ INDEX_READ = 1024
 _SIG_HOLD = 1100
 _TOP = (b"version", b"name", b"revoked")
 _SKIPPED = -2                 # a capture's length once its entry names another folder
+# What an entry is held as once it fills the buffer before its folder is
+# read (an index whose entries do not lead with it: web_pack.ENTRY_LEAD):
+# these members alone, to learn whether it was the one asked for.
+_NAMING = (b"folder", b"id")
 _LAYOUT = b" \t\r"            # the blanks a newline's indentation is made of
 # The members of an entry an install reads (check_cart, plan, Install, the
 # fit, API and licence checks, the cover): EntryRead captures no other, so
@@ -1603,14 +1607,22 @@ class _Scan:
     indentation and with only its members `keep` names (all when None),
     and parsed in place only when it holds `tag` and then kept when
     `want(entry)` says so (`found`); an entry whose own `folder` is
-    another cart's is dropped once it fills the buffer. The bytes its
+    another cart's is dropped once it fills the buffer. An entry that
+    fills it before its folder is read is held from there as its folder
+    and id alone (_NAMING), and when they are the ones `want` asks for,
+    its place among the entries is `missed`: a read with `only` that
+    place holds that entry and no other. The bytes its
     signature covers are hashed as they pass, all but the last _SIG_HOLD,
     which `finish` reads for the `sig` member (split_signed)."""
 
-    def __init__(self, tag, want, keep=None):
+    def __init__(self, tag, want, keep=None, only=None):
         self.tag = tag
         self.want = want
         self.keep = keep
+        self.only = only
+        self.n = -1               # the entry being read, counted from 0
+        self.naming = False       # it is held as its folder and id alone
+        self.missed = None
         self.h = hashlib.sha256(SIG_SCHEME)
         self.hold = (bytearray(_SIG_HOLD), bytearray(_SIG_HOLD))
         self.held = 0             # bytes of hold[0] not yet hashed: the document's end
@@ -1692,14 +1704,20 @@ class _Scan:
         if cn + k > ENTRY_MAX:
             self.cn = -1
             return
-        if cn + k > len(cap):
+        if cn + k > len(cap) and self.what == "entry":
             # an entry that names another folder is never parsed, so it is
-            # never held past the buffer it filled
-            if self.what == "entry":
-                named = _member_str(cap, cn, b"folder")
-                if named is not None and b'"' + named + b'"' != self.tag:
-                    self.cn = _SKIPPED
+            # never held past the buffer it filled, nor one not yet named
+            named = _member_str(cap, cn, b"folder")
+            if named is not None and b'"' + named + b'"' != self.tag:
+                self.cn = _SKIPPED
+                return
+            if named is None and self.only is None and self.keep is not None \
+                    and not self.naming:
+                self._naming()
+                if self.drop:
                     return
+                cn = self.cn
+        if cn + k > len(cap):
             grown = bytearray(cn + k + INDEX_READ)
             memoryview(grown)[:cn] = memoryview(cap)[:cn]
             self.cap = cap = grown
@@ -1714,6 +1732,27 @@ class _Scan:
         self.ek = 1 if what == "entry" and self.keep is not None else 0
         self.kept = 0
         self.drop = False
+        if what == "entry":
+            self.n += 1
+            self.naming = False
+            if self.only is not None and self.n != self.only:
+                self.cn = _SKIPPED
+
+    def _naming(self):
+        """The entry from here held as _NAMING alone: its opening brace,
+        and the key being read when it is one, kept."""
+        cap = self.cap
+        cn = 1
+        if self.ek == 2:
+            at = self.mark + (1 if self.kept else 0)
+            key = bytes(memoryview(cap)[at:self.cn])
+            memoryview(cap)[1:1 + len(key)] = key
+            cn += len(key)
+        self.cn = cn
+        self.mark = 1
+        self.kept = 0
+        self.drop = self.ek == 0
+        self.naming = True
 
     def _member(self):
         """The entry's member whose key the capture now ends with: kept when
@@ -1723,7 +1762,8 @@ class _Scan:
         if cn < 0:
             return
         at = self.mark + (1 if self.kept else 0)
-        if bytes(memoryview(self.cap)[at + 1:cn - 1]) in self.keep:
+        if bytes(memoryview(self.cap)[at + 1:cn - 1]) in (_NAMING if self.naming
+                                                           else self.keep):
             self.kept += 1
         else:
             self.cn = self.mark
@@ -1848,7 +1888,12 @@ class _Scan:
             c = json.loads(cap)
         except (ValueError, UnicodeError):
             return
-        if self.want(c):
+        if not self.want(c):
+            return
+        if self.naming:
+            if self.missed is None:
+                self.missed = self.n
+        else:
             self.found.append(c)
 
     def _value(self):
@@ -1897,7 +1942,11 @@ class EntryRead:
     parse_index answers for that one entry, those members and its stamps
     alone (none, or more when an index lists the folder twice). `read_from` is where the bytes come from when
     it is not `url` (the index's mirror, index_mirror): the entries are
-    stamped with `url` all the same, their assets resolved against it."""
+    stamped with `url` all the same, their assets resolved against it.
+    An index whose entries do not open with their folder (web_pack.ENTRY_LEAD)
+    can name the one asked for only after it filled the buffer: the index
+    is then read a second time for that entry alone (_Scan's `missed`), so
+    no read holds another entry whatever the order of its members."""
 
     def __init__(self, net, url, folder, ident=None, own=None, read_from=None):
         self.net = net
@@ -1905,13 +1954,17 @@ class EntryRead:
         self.own = own
         self.src = read_from or url
         self.carts = None
-        tag, want = _wants(folder, ident)
-        self._scan = _Scan(tag, want, INSTALL_KEEPS)
+        self._wants = _wants(folder, ident)
+        self._open(None)
+
+    def _open(self, only):
+        tag, want = self._wants
+        self._scan = _Scan(tag, want, INSTALL_KEEPS, only)
         self._buf = bytearray(INDEX_READ)
         try:
-            self._resp = _request(net, self.src)
+            self._resp = _request(self.net, self.src)
         except Exception as exc:  # noqa: BLE001 -- every transport error is "unreachable"
-            raise InstallError(net_text(net, UNREACHABLE), "%s: %s" % (self.src, exc))
+            raise InstallError(net_text(self.net, UNREACHABLE), "%s: %s" % (self.src, exc))
 
     def step(self, budget_ms=STEP_MS):
         resp = self._resp
@@ -1953,7 +2006,12 @@ class EntryRead:
         self.close()
         scan, self._scan = self._scan, None
         index, signed = scan.finish(self.src)
+        missed = scan.missed if scan.only is None and not scan.found else None
         scan = None
+        if missed is not None:
+            index = None
+            self._open(missed)
+            return True
         self.carts = _entries(index, self.url, self.own, signed)
         return False
 
