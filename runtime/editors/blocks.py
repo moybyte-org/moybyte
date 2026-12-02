@@ -600,6 +600,12 @@ def _call_would_recurse(ctx, target):
 
 
 # Helper snippets the generated cart needs (emitted once, only when referenced).
+_HELPER_IMAGE = (
+    "def _image(n, x, y):\n"
+    "    im = image(n)\n"
+    "    if im is not None:\n"
+    "        spr(im, x, y)\n"
+)
 _HELPER_TOUCHED = (
     "def _touched():\n"
     "    t = touch()\n"
@@ -1071,7 +1077,7 @@ _RESERVED_NAMES = set(_CART_VERBS) | {
     # builtins the generated code relies on
     "int", "range", "len", "str", "min", "max", "abs", "round", "bool",
     # lifecycle functions + the compiler's own helpers (all `_`-prefixed)
-    "_init", "_update", "_draw", "_touched", "_touch_x", "_touch_y", "_bump", "_g",
+    "_init", "_update", "_draw", "_image", "_touched", "_touch_x", "_touch_y", "_bump", "_g",
     "_pic", "_thing_at", "_solid", "_top", "_near", "_stand", "_ride", "_move", "_WAYS",
     "_BACK",
     "_lget", "_lremove", "_lset", "_letter",
@@ -1432,6 +1438,9 @@ def compile_blocks(program):
             out.append(lst + " = []")
 
     # helper functions, emitted only when used (keeps the cart minimal + readable).
+    if _uses(use_trees, "draw_image"):
+        out.append("")
+        out.append(_HELPER_IMAGE.rstrip("\n"))
     if _uses(use_trees, "touched"):
         out.append("")
         out.append(_HELPER_TOUCHED.rstrip("\n"))
