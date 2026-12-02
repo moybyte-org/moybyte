@@ -27,8 +27,10 @@
 
 int moy_edge_open(int pin, uint32_t depth, bool loop, uint32_t *h);
 int moy_edge_close(uint32_t h);
-// `n` level changes on a loop pin, one every `period_us` (at least 50), from
-// an esp_timer task; MOY_INPUT_BAD on a pin that is not a loop.
+// `n` level changes on a loop pin from an esp_timer task, each at least
+// `period_us` (at least 50) after the one before it: a late one is late, never
+// followed by a catch-up. A drive replaces the one before it; MOY_INPUT_BAD on
+// a pin that is not a loop.
 int moy_edge_drive(uint32_t h, uint32_t n, uint32_t period_us);
 // Level changes a drive has still to make.
 uint32_t moy_edge_driving(uint32_t h);
