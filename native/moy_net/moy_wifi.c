@@ -9,6 +9,7 @@
 
 #include "moy_net.h"
 #include "moy_lease.h"
+#include "moy_fetch.h"
 #include "moy_link.h"
 #include "moy_ota.h"
 
@@ -377,10 +378,22 @@ static int driver(void) {
 // about 40 KB of internal SRAM, which the desk has back from here. A link
 // riding the radio, or the access point beside it, keeps it. Through a
 // companion radio (the P4s' C6) that memory is the companion's, and the
-// driver stays initialised.
+// driver stays initialised. So does it while the fetch worker lives: a
+// connection it still holds (a request closed mid-flight, one kept in the
+// pool) frees its receive buffers into the driver when it closes, and a
+// driver ended under it panics the board (LoadProhibited in wifi_free, the
+// CoreS3 on Get Carts' Cancel, #84). The end is then owed, and the first
+// moy_wifi_state after the worker ended pays it while the station is off.
+static uint8_t s_end_owed;
+
 static void driver_end(void) {
     #if SOC_WIFI_SUPPORTED
+    s_end_owed = 0;
     if (!s_st.driver || s_ap != NULL) {
+        return;
+    }
+    if (moy_fetch_worker_live()) {
+        s_end_owed = 1;
         return;
     }
     #if defined(MOY_NET_LINK) && MOY_NET_LINK
@@ -806,6 +819,9 @@ void moy_wifi_forget_kept(const char *ssid) {
 void moy_wifi_state(moy_wifi_state_t *out) {
     if (s_keep) {
         keep_now();
+    }
+    if (s_end_owed && !s_st.on) {
+        driver_end();
     }
     portENTER_CRITICAL(&s_latch);
     *out = s_st;

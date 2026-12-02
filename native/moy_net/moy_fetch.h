@@ -87,5 +87,10 @@ void moy_fetch_run(void);
 int moy_fetch_present(void);
 // Every slot freed and the source forgotten (a test).
 void moy_fetch_reset(void);
+// 1 while the worker's task lives: it may hold a connection, a request's in
+// flight (one closed while it is served is served to its end) or one kept
+// in THE POOL until the worker ends (moy_ota.h), whose receive buffers are
+// the radio driver's; 0 where there is no task (the host).
+int moy_fetch_worker_live(void);
 
 #endif // MOY_FETCH_H
