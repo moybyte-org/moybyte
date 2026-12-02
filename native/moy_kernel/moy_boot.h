@@ -76,6 +76,11 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // kept, or 0 (muted), is silence, and the speaker is not even started: the
 // kernel never raises a console's volume.
 //
+// It draws beside the VM, so what it draws through is the task's own: its
+// band and frames, and moy_path's scratch (per task). The one global it
+// shares is the raster's wire order (moy_gfx_base.h), which it sets to the
+// panel's, as the console's canvases do: the same value.
+//
 // The glass is the console's again once the task hands it back; the task's
 // frames are freed then, and the task ends with the chime.
 typedef struct {

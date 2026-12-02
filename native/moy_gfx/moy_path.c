@@ -35,16 +35,19 @@ typedef struct {
     int32_t dir;                // +1 down the path, -1 up it
 } edge_t;
 
-static edge_t *s_edges;
-static int s_edge_cap;
-static int32_t *s_acc;
-static int s_acc_cap;
+// Each task's own: the kernel's boot animation draws its wordmark on core 0
+// through a lent scratch while the booting VM draws text on core 1 through
+// its grown one.
+static _Thread_local edge_t *s_edges;
+static _Thread_local int s_edge_cap;
+static _Thread_local int32_t *s_acc;
+static _Thread_local int s_acc_cap;
 
-static int s_lent;              // the scratch is a lent block: it never grows
-static edge_t *s_own_edges;
-static int s_own_edge_cap;
-static int32_t *s_own_acc;
-static int s_own_acc_cap;
+static _Thread_local int s_lent; // the scratch is a lent block: it never grows
+static _Thread_local edge_t *s_own_edges;
+static _Thread_local int s_own_edge_cap;
+static _Thread_local int32_t *s_own_acc;
+static _Thread_local int s_own_acc_cap;
 
 static int edges_room(int n) {
     if (n <= s_edge_cap) {
