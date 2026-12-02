@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Moybyte OS — Boot &amp; First-Time Setup Prototype</title>
+<style>
+  :root {
+    --studio-bg: #12141c;
+    --studio-bar: #1a1d28;
+    --studio-border: #2c3144;
+    --studio-ink: #e8ebf5;
+    --studio-dim: #9097b0;
+
+    /* Theme variables (Moy Day default) */
+    --bg: #eceef3;
+    --surface: #ffffff;
+    --surface-alt: #f4f5f8;
+    --ink: #15161d;
+    --ink-dim: #5f6478;
+    --accent: #4c3fd6;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(76, 63, 214, 0.10);
+    --border: #cfd3dc;
+    --shadow: 0 12px 32px rgba(21, 22, 29, 0.08), 0 2px 6px rgba(21, 22, 29, 0.05);
+    --radius: 16px;
+    --btn-radius: 10px;
+  }
+
+  [data-theme="moy-dark"] {
+    --bg: #0f1127;
+    --surface: #181b38;
+    --surface-alt: #23274b;
+    --ink: #eef0fb;
+    --ink-dim: #a1a6cc;
+    --accent: #b6a8f7;
+    --accent-ink: #15123a;
+    --accent-tint: rgba(182, 168, 247, 0.16);
+    --border: #33385f;
+    --shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  }
+
+  [data-theme="blocks"] {
+    --bg: #fff8e7;
+    --surface: #ffffff;
+    --surface-alt: #fef0c7;
+    --ink: #1b1b24;
+    --ink-dim: #5c5649;
+    --accent: #7c3aed;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(124, 58, 237, 0.12);
+    --border: #e5d8b8;
+    --shadow: 0 8px 0 rgba(27, 27, 36, 0.08);
+    --radius: 14px;
+  }
+
+  [data-theme="contrast-dark"] {
+    --bg: #000000;
+    --surface: #111111;
+    --surface-alt: #262626;
+    --ink: #ffffff;
+    --ink-dim: #ffffff;
+    --accent: #ffe600;
+    --accent-ink: #000000;
+    --accent-tint: rgba(255, 230, 0, 0.20);
+    --border: #ffffff;
+    --shadow: none;
+    --radius: 8px;
+  }
+
+  [data-theme="contrast-light"] {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-alt: #e6e6e6;
+    --ink: #000000;
+    --ink-dim: #000000;
+    --accent: #000000;
+    --accent-ink: #ffffff;
+    --accent-tint: rgba(0, 0, 0, 0.08);
+    --border: #000000;
+    --shadow: none;
+    --radius: 8px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "IBM Plex Sans", "Segoe UI", Roboto, sans-serif;
+    background: var(--studio-bg);
+    color: var(--studio-ink);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Studio control bar */
+  .studio-bar {
+    width: 100%;
+    background: var(--studio-bar);
+    border-bottom: 1px solid var(--studio-border);
+    padding: 10px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  .studio-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .studio-title {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin-right: 8px;
+    color: #fff;
+  }
+  .studio-label {
+    color: var(--studio-dim);
+    font-size: 12px;
+    margin-right: 2px;
+  }
+  .s-btn {
+    background: #25293a;
+    color: var(--studio-ink);
+    border: 1px solid var(--studio-border);
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .s-btn:hover { background: #31364c; }
+  .s-btn.active {
+    background: #4c3fd6;
+    border-color: #6b5ff0;
+    color: #fff;
+  }
+  .s-select {
+    background: #25293a;
+    color: var(--studio-ink);
+    border: 1px solid var(--studio-border);
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  /* Stage */
+  .stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px 36px;
+    width: 100%;
+  }
+
+  .bezel {
+    background: #08090d;
+    padding: 14px;
+    border-radius: 22px;
+    box-shadow: 0 28px 80px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.08);
+    transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .bezel.handheld {
+    padding: 18px 22px;
+    border-radius: 18px;
+    background: #171922;
+  }
+
+  .screen {
+    position: relative;
+    width: 1024px;
+    height: 600px;
+    max-width: calc(100vw - 48px);
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: 10px;
+    overflow: hidden;
+    transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                height 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+                background 0.25s, color 0.25s;
+    user-select: none;
+  }
+  .screen.handheld {
+    width: 320px;
+    height: 240px;
+    border-radius: 4px;
+  }
+
+  /* Boot Layer */
+  #boot-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.45s ease;
+  }
+  #boot-layer.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #boot-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .boot-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 56px;
+  }
+  .screen.handheld .boot-overlay {
+    padding-bottom: 18px;
+  }
+  .boot-wordmark {
+    font-size: 42px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: var(--ink);
+    opacity: 0;
+    transform: translateY(14px);
+    transition: opacity 0.55s ease, transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .screen.handheld .boot-wordmark {
+    font-size: 22px;
+  }
+  .boot-wordmark.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .boot-track {
+    width: 240px;
+    height: 5px;
+    border-radius: 99px;
+    background: var(--border);
+    margin-top: 18px;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  .screen.handheld .boot-track {
+    width: 112px;
+    height: 4px;
+    margin-top: 8px;
+  }
+  .boot-track.show { opacity: 1; }
+  .boot-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 99px;
+    background: var(--accent);
+    transition: width 0.1s linear;
+  }
+  .boot-status {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--ink-dim);
+    min-height: 18px;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+  }
+  .screen.handheld .boot-status {
+    font-size: 10px;
+    margin-top: 5px;
+  }
+  .boot-status.show { opacity: 1; }
+  .boot-hud {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: rgba(0,0,0,0.08);
+    color: var(--ink-dim);
+    padding: 4px 8px;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  [data-theme="moy-dark"] .boot-hud,
+  [data-theme="contrast-dark"] .boot-hud {
+    background: rgba(255,255,255,0.09);
+  }
+  .screen.handheld .boot-hud { display: none; }
+
+  /* Fullscreen Setup Layer */
+  #setup-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  /* Subtle decorative backdrop shapes (Moy Day/Night/Blocks) */
+  .setup-bg-art {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .setup-bg-art .orb1 {
+    position: absolute;
+    width: 460px; height: 460px;
+    border-radius: 50%;
+    background: var(--accent-tint);
+    top: -160px; right: -120px;
+  }
+  .setup-bg-art .orb2 {
+    position: absolute;
+    width: 340px; height: 340px;
+    border-radius: 50%;
+    background: var(--accent-tint);
+    bottom: -140px; left: -100px;
+    opacity: 0.7;
+  }
+  .screen.handheld .setup-bg-art { display: none; }
+
+  /* Progress dots header */
+  .setup-head {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 32px 0;
+    min-height: 44px;
+  }
+  .screen.handheld .setup-head {
+    padding: 8px 12px 0;
+    min-height: 24px;
+  }
+  .step-dots {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .screen.handheld .step-dots { gap: 4px; }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 99px;
+    background: var(--border);
+    transition: all 0.25s ease;
+  }
+  .screen.handheld .dot { width: 5px; height: 5px; }
+  .dot.active {
+    width: 24px;
+    background: var(--accent);
+  }
+  .screen.handheld .dot.active { width: 14px; }
+  .dot.done { background: var(--accent); opacity: 0.45; }
+
+  .head-link {
+    background: none;
+    border: none;
+    color: var(--ink-dim);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+  }
+  .head-link:hover { color: var(--ink); background: var(--accent-tint); }
+  .screen.handheld .head-link { font-size: 11px; padding: 2px 5px; }
+
+  /* Main card viewport */
+  .setup-body {
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px 40px;
+    overflow: hidden;
+  }
+  .screen.handheld .setup-body {
+    padding: 6px 10px;
+    align-items: stretch;
+  }
+
+  .step-card {
+    width: 100%;
+    max-width: 680px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 36px 42px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    animation: slideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .step-card.back {
+    animation: slideInBack 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .screen.handheld .step-card {
+    max-width: none;
+    padding: 10px 12px;
+    border-radius: 10px;
+    box-shadow: none;
+    justify-content: center;
+    overflow-y: auto;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(36px) scale(0.985); }
+    to   { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  @keyframes slideInBack {
+    from { opacity: 0; transform: translateX(-36px) scale(0.985); }
+    to   { opacity: 1; transform: translateX(0) scale(1); }
+  }
+
+  /* Moy SVG icon */
+  .moy-badge {
+    width: 68px;
+    height: 68px;
+    margin-bottom: 14px;
+    image-rendering: pixelated;
+  }
+  .screen.handheld .moy-badge {
+    width: 34px;
+    height: 34px;
+    margin-bottom: 4px;
+  }
+
+  .hello-word {
+    font-size: 56px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.08;
+    min-height: 64px;
+    transition: opacity 0.32s ease, transform 0.32s ease;
+  }
+  .screen.handheld .hello-word {
+    font-size: 26px;
+    min-height: 30px;
+  }
+  .hello-word.fading { opacity: 0; transform: translateY(-6px); }
+
+  h2.step-title {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    margin-bottom: 8px;
+  }
+  .screen.handheld h2.step-title {
+    font-size: 15px;
+    margin-bottom: 3px;
+  }
+  p.step-sub {
+    font-size: 15px;
+    color: var(--ink-dim);
+    max-width: 480px;
+    line-height: 1.45;
+    margin-bottom: 22px;
+  }
+  .screen.handheld p.step-sub {
+    font-size: 11px;
+    margin-bottom: 8px;
+    line-height: 1.3;
+  }
+
+  /* Language pills */
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+  .screen.handheld .pill-row { gap: 4px; margin-bottom: 4px; }
+  .pill {
+    padding: 8px 14px;
+    border-radius: 99px;
+    border: 1.5px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .screen.handheld .pill {
+    padding: 3px 8px;
+    font-size: 10px;
+  }
+  .pill.selected {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  /* Theme cards */
+  .theme-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+    width: 100%;
+    margin-bottom: 16px;
+  }
+  .screen.handheld .theme-grid {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .theme-card {
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    background: var(--surface-alt);
+    cursor: pointer;
+    text-align: center;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .theme-card:hover { transform: translateY(-2px); }
+  .theme-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-tint);
+  }
+  .screen.handheld .theme-card { padding: 5px; border-radius: 7px; }
+  .theme-swatch {
+    height: 62px;
+    border-radius: 7px;
+    margin-bottom: 8px;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(128,128,128,0.2);
+  }
+  .screen.handheld .theme-swatch { height: 34px; margin-bottom: 4px; border-radius: 4px; }
+  .theme-name { font-size: 14px; font-weight: 600; }
+  .screen.handheld .theme-name { font-size: 10px; }
+
+  .seg-ctrl {
+    display: inline-flex;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--ink-dim);
+    padding: 6px 16px;
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .screen.handheld .seg-btn { padding: 3px 10px; font-size: 10px; }
+  .seg-btn.active {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+  }
+
+  /* Peripherals & Wi-Fi list */
+  .hw-badges {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-bottom: 16px;
+    width: 100%;
+  }
+  .screen.handheld .hw-badges { gap: 6px; margin-bottom: 6px; }
+  .hw-badge {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--surface-alt);
+    border: 1.5px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .screen.handheld .hw-badge { padding: 4px 6px; font-size: 10px; gap: 4px; }
+  .hw-badge.ok {
+    border-color: #1b8a4c;
+    background: rgba(27, 138, 76, 0.12);
+    color: #1b8a4c;
+  }
+  [data-theme="moy-dark"] .hw-badge.ok { color: #6ee7a8; border-color: #34d399; }
+
+  .list-box {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    text-align: left;
+    margin-bottom: 12px;
+  }
+  .screen.handheld .list-box { margin-bottom: 6px; border-radius: 7px; }
+  .list-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    cursor: pointer;
+    font-size: 14px;
+    transition: background 0.12s;
+  }
+  .list-row:last-child { border-bottom: none; }
+  .list-row:hover { background: var(--surface-alt); }
+  .list-row.connected { background: var(--accent-tint); }
+  .screen.handheld .list-row { padding: 5px 8px; font-size: 10px; }
+  .row-meta { font-size: 12px; color: var(--ink-dim); font-weight: 500; }
+  .screen.handheld .row-meta { font-size: 9px; }
+  .row-tag {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .screen.handheld .row-tag { font-size: 10px; }
+
+  /* Inputs */
+  .text-field {
+    width: 100%;
+    max-width: 380px;
+    padding: 12px 16px;
+    font-size: 16px;
+    border-radius: 10px;
+    border: 2px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--ink);
+    outline: none;
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  .text-field:focus { border-color: var(--accent); }
+  .screen.handheld .text-field {
+    padding: 6px 8px;
+    font-size: 12px;
+    border-radius: 6px;
+    margin-bottom: 5px;
+  }
+  .field-hint { font-size: 12px; color: var(--ink-dim); }
+  .screen.handheld .field-hint { font-size: 10px; }
+
+  /* Footer bar */
+  .setup-foot {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px 24px;
+  }
+  .screen.handheld .setup-foot {
+    padding: 6px 12px 8px;
+  }
+  .foot-left { display: flex; align-items: center; gap: 12px; }
+  .foot-right { display: flex; align-items: center; gap: 10px; }
+
+  .btn {
+    border: 1.5px solid transparent;
+    border-radius: var(--btn-radius);
+    padding: 11px 24px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.15s, background 0.15s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .screen.handheld .btn {
+    padding: 5px 12px;
+    font-size: 11px;
+    border-radius: 6px;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--ink-dim);
+    border-color: var(--border);
+  }
+  .btn-ghost:hover { color: var(--ink); background: var(--surface-alt); }
+  .btn-text {
+    background: transparent;
+    color: var(--ink-dim);
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .btn-text:hover { color: var(--ink); }
+
+  /* Handover preview banner */
+  .handover-box {
+    background: var(--accent-tint);
+    border: 1.5px solid var(--accent);
+    border-radius: 12px;
+    padding: 14px 18px;
+    width: 100%;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    text-align: left;
+  }
+  .screen.handheld .handover-box { padding: 7px 9px; gap: 8px; margin-bottom: 8px; border-radius: 8px; }
+  .handover-box strong { display: block; font-size: 15px; margin-bottom: 2px; }
+  .handover-box span { font-size: 13px; color: var(--ink-dim); }
+  .screen.handheld .handover-box strong { font-size: 11px; }
+  .screen.handheld .handover-box span { font-size: 9px; }
+
+  .caption-bar {
+    margin-top: 14px;
+    color: var(--studio-dim);
+    font-size: 12px;
+    text-align: center;
+    max-width: 900px;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<div class="studio-bar">
+  <div class="studio-group">
+    <span class="studio-title">Moybyte Boot &amp; Setup Prototype</span>
+    <button class="s-btn active" id="btn-play-boot">Replay 3D Boot → Setup</button>
+    <button class="s-btn" id="btn-jump-setup">Setup Only</button>
+  </div>
+  <div class="studio-group">
+    <span class="studio-label">Screen:</span>
+    <button class="s-btn active" id="btn-p4">P4 Desk (1024×600)</button>
+    <button class="s-btn" id="btn-hh">Handheld (320×240)</button>
+  </div>
+  <div class="studio-group">
+    <span class="studio-label">Chime:</span>
+    <select class="s-select" id="sel-chime">
+      <option value="A" selected>A: Moy Wake (Fmaj9 → Cmaj9)</option>
+      <option value="B">B: Voxel Pluck (A9sus4 → Dmaj9)</option>
+      <option value="C">C: Silicon Dawn (Ebmaj7#11 → Bbmaj9)</option>
+    </select>
+    <button class="s-btn" id="btn-test-chime">Play Chime</button>
+  </div>
+  <div class="studio-group">
+    <span class="studio-label">USB HID:</span>
+    <select class="s-select" id="sel-usb">
+      <option value="none" selected>None (Guide BT)</option>
+      <option value="both">USB Kbd + Mouse</option>
+      <option value="kbd">USB Keyboard Only</option>
+    </select>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="bezel" id="bezel">
+    <div class="screen" id="screen" data-theme="moy-light">
+      <!-- 3D Boot Animation Layer -->
+      <div id="boot-layer">
+        <canvas id="boot-canvas"></canvas>
+        <div class="boot-hud" id="boot-hud">ESP32-P4 · 400 MHz · 60 fps · 480 tris · PPA floor</div>
+        <div class="boot-overlay">
+          <div class="boot-wordmark" id="boot-wordmark">moybyte</div>
+          <div class="boot-track" id="boot-track"><div class="boot-fill" id="boot-fill"></div></div>
+          <div class="boot-status" id="boot-status">Starting kernel…</div>
+        </div>
+      </div>
+
+      <!-- Fullscreen Setup Layer -->
+      <div id="setup-layer">
+        <div class="setup-bg-art">
+          <div class="orb1"></div>
+          <div class="orb2"></div>
+        </div>
+        <div class="setup-head">
+          <div class="step-dots" id="step-dots"></div>
+          <button class="head-link" id="btn-skip-all">Skip setup</button>
+        </div>
+        <div class="setup-body" id="setup-body"></div>
+        <div class="setup-foot" id="setup-foot"></div>
+      </div>
+    </div>
+  </div>
+  <div class="caption-bar">
+    Click <strong>Replay 3D Boot → Setup</strong> to hear the WebAudio chime (browsers require a click to unlock audio) and watch the 4-second real-time 3D Moy boot dissolve into fullscreen Setup. Use <strong>Arrow keys / Enter / Esc</strong> or mouse/touch to navigate every step.
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+
+// Exact 16x16 MOY_ART from native/moy_gfx/moy_scr.c
+const MOY_ART = [
+  "................", "...0000000......", "..0ddddddd0.....", ".0d66ddddd0.....",
+  ".0dddddddd0.....", ".0dddddddd0000..", ".0dd77d77ddddd0.", ".0dd70d70ddddd0.",
+  ".0dddddddddddd0.", ".0dd0ddd0ddddd0.", ".0ddd000dddddd0.", ".0dddddddddddd0.",
+  ".0dddddddddddd0.", "..022222222220..", "..02220002220...", "...000...000....",
+];
+const MOY_COLORS = {
+  '0': 0x15161d, // crisp dark outline
+  '2': 0x7e2553, // dark_purple feet
+  '6': 0xc2c3c7, // light_grey shine
+  '7': 0xfff1e8, // white eyes
+  'd': 0x83769c, // indigo body
+};
+
+function moySvgDataUrl() {
+  let rects = '';
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const ch = MOY_ART[y][x];
+      if (MOY_COLORS[ch] !== undefined) {
+        const hex = '#' + MOY_COLORS[ch].toString(16).padStart(6, '0');
+        rects += `<rect x="${x}" y="${y}" width="1" height="1" fill="${hex}"/>`;
+      }
+    }
+  }
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">${rects}</svg>`
+  );
+}
+const MOY_SVG = moySvgDataUrl();
+
+// ---------------- WebAudio Chime Synthesizer ----------------
+let audioCtx = null;
+function getAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playChime(variant = 'A') {
+  const ctx = getAudio();
+  const now = ctx.currentTime + 0.02;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.35, now);
+  master.connect(ctx.destination);
+
+  // Simple stereo delay-tap shimmer
+  const delayL = ctx.createDelay(); delayL.delayTime.value = 0.055;
+  const delayR = ctx.createDelay(); delayR.delayTime.value = 0.082;
+  const fb = ctx.createGain(); fb.gain.value = 0.22;
+  master.connect(delayL); master.connect(delayR);
+  delayL.connect(fb); delayR.connect(fb); fb.connect(ctx.destination);
+
+  function note(t0, dur, freq, amp, type = 'epiano') {
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const g = ctx.createGain();
+    if (type === 'epiano') {
+      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, t0);
+      osc2.type = 'triangle'; osc2.frequency.setValueAtTime(freq * 2, t0);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(amp * 0.25, t0);
+      g2.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.18);
+      osc2.connect(g2); g2.connect(g);
+    } else if (type === 'mallet') {
+      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, t0);
+      osc2.type = 'sine'; osc2.frequency.setValueAtTime(freq * 3.98, t0);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(amp * 0.28, t0);
+      g2.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.09);
+      osc2.connect(g2); g2.connect(g);
+    } else {
+      osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq * 0.998, t0);
+      osc2.type = 'triangle'; osc2.frequency.setValueAtTime(freq * 1.002, t0);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(freq * 4.5, t0);
+      filt.frequency.exponentialRampToValueAtTime(freq * 1.4, t0 + dur);
+      osc.connect(filt); osc2.connect(filt); filt.connect(g);
+    }
+    if (type !== 'pad') osc.connect(g);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(amp, t0 + (type === 'pad' ? 0.045 : 0.008));
+    g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+    g.connect(master);
+    osc.start(t0); osc2.start(t0);
+    osc.stop(t0 + dur + 0.05); osc2.stop(t0 + dur + 0.05);
+  }
+
+  if (variant === 'A') {
+    const c1 = [174.61, 261.63, 392.00, 440.00, 659.25];
+    const c2 = [261.63, 392.00, 587.33, 659.25, 783.99, 1046.50];
+    c1.forEach((f, i) => note(now + i * 0.012, 0.55, f, 0.22, 'epiano'));
+    c2.forEach((f, i) => note(now + 0.36 + i * 0.014, 1.65, f, 0.24, 'epiano'));
+  } else if (variant === 'B') {
+    const c1 = [220.00, 329.63, 392.00, 493.88, 587.33];
+    const c2 = [293.66, 440.00, 659.25, 739.99, 880.00];
+    c1.forEach((f, i) => note(now + i * 0.009, 0.42, f, 0.24, 'mallet'));
+    c2.forEach((f, i) => note(now + 0.30 + i * 0.011, 1.45, f, 0.25, 'mallet'));
+  } else {
+    const c1 = [155.56, 233.08, 293.66, 392.00, 440.00];
+    const c2 = [233.08, 349.23, 523.25, 587.33, 698.46, 932.33];
+    c1.forEach((f, i) => note(now + i * 0.014, 0.68, f, 0.18, 'pad'));
+    c2.forEach((f, i) => note(now + 0.44 + i * 0.016, 1.85, f, 0.20, 'pad'));
+  }
+}
+
+// ---------------- Three.js Real-Time 3D Boot Scene ----------------
+const canvas = document.getElementById('boot-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1024 / 600, 0.1, 100);
+
+// Lights
+const amb = new THREE.AmbientLight(0xffffff, 0.72);
+scene.add(amb);
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+keyLight.position.set(5, 8, 7);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x6b5ff0, 0.85);
+rimLight.position.set(-6, 3, -5);
+scene.add(rimLight);
+
+// Build 3D Voxel Moy + Inverted Reflection
+const moyGroup = new THREE.Group();
+const reflGroup = new THREE.Group();
+const voxels = [];
+const boxGeo = new THREE.BoxGeometry(0.165, 0.165, 0.26);
+const matCache = {};
+for (const [k, hex] of Object.entries(MOY_COLORS)) {
+  matCache[k] = new THREE.MeshStandardMaterial({
+    color: hex, roughness: k === '6' ? 0.22 : 0.42, metalness: k === '6' ? 0.35 : 0.08
+  });
+}
+
+for (let y = 0; y < 16; y++) {
+  for (let x = 0; x < 16; x++) {
+    const ch = MOY_ART[y][x];
+    if (!matCache[ch]) continue;
+    const tx = (x - 7.5) * 0.17;
+    const ty = (15 - y) * 0.17 + 0.08;
+    const tz = (ch === '7' || ch === '6') ? 0.05 : 0.0;
+    const mesh = new THREE.Mesh(boxGeo, matCache[ch]);
+    const rMesh = new THREE.Mesh(boxGeo, matCache[ch]);
+    // Scatter start positions for assembly
+    const angle = (x * 13 + y * 29) * 0.37;
+    const radius = 2.4 + ((x + y) % 5) * 0.55;
+    const sx = Math.cos(angle) * radius;
+    const sy = 1.6 + Math.sin(angle * 1.3) * 1.8;
+    const sz = Math.sin(angle) * radius;
+    voxels.push({ mesh, rMesh, tx, ty, tz, sx, sy, sz, delay: ((15 - y) * 0.025 + Math.abs(x - 7.5) * 0.018) });
+    moyGroup.add(mesh);
+    reflGroup.add(rMesh);
+  }
+}
+scene.add(moyGroup);
+reflGroup.scale.y = -1;
+reflGroup.position.y = -0.02;
+scene.add(reflGroup);
+
+// Semi-transparent floor plane to soften reflection
+const floorMat = new THREE.MeshBasicMaterial({ color: 0xeceef3, transparent: true, opacity: 0.78 });
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.005;
+scene.add(floor);
+
+// Expanding ripple ring on chime beat
+const ringGeo = new THREE.RingGeometry(0.18, 0.24, 48);
+const ringMat = new THREE.MeshBasicMaterial({ color: 0x4c3fd6, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
+const ripple = new THREE.Mesh(ringGeo, ringMat);
+ripple.rotation.x = -Math.PI / 2;
+ripple.position.y = 0.01;
+scene.add(ripple);
+
+// Sparkle particles
+const pCount = 48;
+const pPos = new Float32Array(pCount * 3);
+const pData = [];
+for (let i = 0; i < pCount; i++) {
+  const a = (i / pCount) * Math.PI * 2;
+  const r = 1.4 + (i % 7) * 0.35;
+  pData.push({ a, r, y: 0.4 + (i % 5) * 0.55, spd: 0.9 + (i % 4) * 0.25 });
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+const pMat = new THREE.PointsMaterial({ color: 0x4c3fd6, size: 0.09, transparent: true, opacity: 0.85 });
+const particles = new THREE.Points(pGeo, pMat);
+scene.add(particles);
+
+const bootLayer = document.getElementById('boot-layer');
+const bootWordmark = document.getElementById('boot-wordmark');
+const bootTrack = document.getElementById('boot-track');
+const bootFill = document.getElementById('boot-fill');
+const bootStatus = document.getElementById('boot-status');
+const bootHud = document.getElementById('boot-hud');
+
+let bootStart = 0;
+let bootRunning = false;
+let chimeFired = false;
+
+function easeOutCubic(x) { return 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3); }
+function easeInOutQuad(x) { const t = Math.min(1, Math.max(0, x)); return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2; }
+
+function resizeRenderer() {
+  const screen = document.getElementById('screen');
+  const w = screen.clientWidth;
+  const h = screen.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function syncThreeTheme() {
+  const cs = getComputedStyle(document.getElementById('screen'));
+  const bg = cs.getPropertyValue('--bg').trim();
+  const acc = cs.getPropertyValue('--accent').trim();
+  floorMat.color.set(bg);
+  ringMat.color.set(acc);
+  pMat.color.set(acc);
+}
+
+const BOOT_STAGES = [
+  [0.0, "Starting kernel…"],
+  [0.9, "Mounting flash store…"],
+  [1.8, "Scanning cartridges…"],
+  [2.7, "Loading shell & theme…"],
+  [3.4, "Ready"],
+];
+
+function startBoot(withAudio = false) {
+  bootLayer.classList.remove('hidden');
+  bootWordmark.classList.remove('show');
+  bootTrack.classList.remove('show');
+  bootStatus.classList.remove('show');
+  bootFill.style.width = '0%';
+  bootStart = performance.now();
+  bootRunning = true;
+  chimeFired = !withAudio;
+  resizeRenderer();
+  syncThreeTheme();
+}
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  if (!bootRunning) return;
+  const t = (now - bootStart) / 1000.0; // 0.0 -> 4.2s
+
+  // Progress bar & status (OS loading in parallel on Core 1)
+  if (t > 0.35) {
+    bootTrack.classList.add('show');
+    bootStatus.classList.add('show');
+  }
+  const pct = Math.min(100, (t / 3.6) * 100);
+  bootFill.style.width = pct.toFixed(1) + '%';
+  for (let i = BOOT_STAGES.length - 1; i >= 0; i--) {
+    if (t >= BOOT_STAGES[i][0]) { bootStatus.textContent = BOOT_STAGES[i][1]; break; }
+  }
+
+  // Voxel assembly (0.0s -> 1.85s)
+  for (const v of voxels) {
+    const p = easeOutCubic((t - v.delay) / 1.15);
+    const x = v.sx + (v.tx - v.sx) * p;
+    const y = v.sy + (v.ty - v.sy) * p;
+    const z = v.sz + (v.tz - v.sz) * p;
+    v.mesh.position.set(x, y, z);
+    v.rMesh.position.set(x, y, z);
+    const s = 0.25 + 0.75 * p;
+    v.mesh.scale.setScalar(s);
+    v.rMesh.scale.setScalar(s);
+  }
+
+  // Rotation & bounce on chime beat (t = 2.15s)
+  const spinP = easeOutCubic(t / 2.2);
+  let rotY = -Math.PI * 1.35 * (1 - spinP);
+  let scaleY = 1, scaleX = 1, liftY = 0;
+
+  if (t >= 2.15 && !chimeFired) {
+    chimeFired = true;
+    playChime(document.getElementById('sel-chime').value);
+  }
+  if (t >= 2.15) {
+    const bt = t - 2.15;
+    // Gentle squash-and-bounce landing
+    const damp = Math.exp(-bt * 4.2);
+    const bounce = Math.sin(bt * 11.5) * damp;
+    liftY = Math.max(0, bounce * 0.22);
+    scaleY = 1 + bounce * 0.10;
+    scaleX = 1 - bounce * 0.05;
+    // Ripple ring
+    const rp = Math.min(1, bt / 1.1);
+    ripple.scale.setScalar(1 + rp * 11.0);
+    ringMat.opacity = (1 - rp) * 0.45;
+  } else {
+    ringMat.opacity = 0;
+  }
+
+  moyGroup.rotation.y = rotY;
+  reflGroup.rotation.y = rotY;
+  moyGroup.position.y = liftY + 0.25;
+  reflGroup.position.y = -liftY - 0.25;
+  moyGroup.scale.set(scaleX, scaleY, 1);
+  reflGroup.scale.set(scaleX, -scaleY, 1);
+
+  if (t >= 2.35) bootWordmark.classList.add('show');
+
+  // Camera sweep: low 3/4 -> clean front hero
+  const camP = easeInOutQuad(t / 3.1);
+  camera.position.set(
+    THREE.MathUtils.lerp(2.6, 0.0, camP),
+    THREE.MathUtils.lerp(1.1, 1.95, camP),
+    THREE.MathUtils.lerp(6.4, 7.6, camP)
+  );
+  camera.lookAt(0, 1.15, 0);
+
+  // Orbiting particles fading out as Moy settles
+  const posArr = pGeo.attributes.position.array;
+  for (let i = 0; i < pCount; i++) {
+    const d = pData[i];
+    const rad = d.r * (1.2 - 0.55 * easeOutCubic(t / 2.2));
+    posArr[i*3]   = Math.cos(d.a + t * d.spd) * rad;
+    posArr[i*3+1] = d.y + Math.sin(t * 2 + i) * 0.15;
+    posArr[i*3+2] = Math.sin(d.a + t * d.spd) * rad;
+  }
+  pGeo.attributes.position.needsUpdate = true;
+  pMat.opacity = Math.max(0, 0.85 * (1 - Math.max(0, (t - 2.4) / 1.0)));
+
+  renderer.render(scene, camera);
+
+  // Handover to Fullscreen Setup at 4.1s
+  if (t >= 4.1) {
+    bootRunning = false;
+    bootLayer.classList.add('hidden');
+  }
+}
+requestAnimationFrame(animate);
+
+// ---------------- Fullscreen Setup State Machine ----------------
+const STEPS = ['hello', 'look', 'peripherals', 'wifi', 'name', 'password', 'make'];
+const HELLOS = [
+  ['hello', 'English'], ['hola', 'Español'], ['bonjour', 'Français'],
+  ['hallo', 'Deutsch'], ['ciao', 'Italiano'], ['こんにちは', '日本語'], ['zdravo', 'Srpski']
+];
+
+const state = {
+  stepIdx: 0,
+  dir: 'fwd',
+  lang: 'English',
+  theme: 'moy',
+  mode: 'light',
+  btPaired: new Set(),
+  btScanning: true,
+  touchOnly: false,
+  wifiSsid: '',
+  consoleName: '',
+  password: '',
+  done: null,
+};
+
+const screenEl = document.getElementById('screen');
+const dotsEl = document.getElementById('step-dots');
+const bodyEl = document.getElementById('setup-body');
+const footEl = document.getElementById('setup-foot');
+const skipAllBtn = document.getElementById('btn-skip-all');
+
+let helloTimer = null;
+let helloIdx = 0;
+
+function applyTheme() {
+  let attr = 'moy-light';
+  if (state.theme === 'moy') attr = state.mode === 'dark' ? 'moy-dark' : 'moy-light';
+  else if (state.theme === 'blocks') attr = 'blocks';
+  else if (state.theme === 'contrast') attr = state.mode === 'dark' ? 'contrast-dark' : 'contrast-light';
+  screenEl.setAttribute('data-theme', attr);
+  syncThreeTheme();
+}
+
+function goStep(idx, dir = 'fwd') {
+  if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
+  state.stepIdx = Math.max(0, Math.min(STEPS.length - 1, idx));
+  state.dir = dir;
+  state.done = null;
+  renderSetup();
+}
+
+function renderDots() {
+  dotsEl.innerHTML = STEPS.map((_, i) =>
+    `<div class="dot ${i === state.stepIdx ? 'active' : i < state.stepIdx ? 'done' : ''}"></div>`
+  ).join('');
+  skipAllBtn.style.visibility = state.done ? 'hidden' : 'visible';
+}
+
+function renderSetup() {
+  renderDots();
+  const step = STEPS[state.stepIdx];
+  const usbMode = document.getElementById('sel-usb').value;
+  const isHH = screenEl.classList.contains('handheld');
+  const cardCls = `step-card ${state.dir === 'back' ? 'back' : ''}`;
+
+  if (state.done) {
+    bodyEl.innerHTML = `
+      <div class="${cardCls}">
+        <img class="moy-badge" src="${MOY_SVG}" alt="Moy">
+        <h2 class="step-title">${state.done === 'junior' ? "Opening Moy's Jump…" : "Welcome to Moybyte"}</h2>
+        <p class="step-sub">${state.done === 'junior'
+          ? (isHH ? "Launching Moy's Jump in Play mode. Connect from a browser to edit in Junior." : "Handing over fullscreen to Editor Junior with Level 1 ready to play and fix.")
+          : "Setup complete. Your settings are saved and you can run Setup again anytime from Settings."}</p>
+        <button class="btn btn-primary" id="btn-restart-setup">Run Setup Again</button>
+      </div>`;
+    footEl.innerHTML = '';
+    document.getElementById('btn-restart-setup').onclick = () => goStep(0, 'fwd');
+    return;
+  }
+
+  let html = '';
+  let nextLabel = 'Next';
+  let hasValue = true;
+
+  if (step === 'hello') {
+    html = `
+      <div class="${cardCls}">
+        <img class="moy-badge" src="${MOY_SVG}" alt="Moy">
+        <div class="hello-word" id="hello-cycle">${HELLOS[helloIdx][0]}</div>
+        <p class="step-sub">Let's get this console ready. Every step is optional and takes about a minute.</p>
+        <div class="pill-row">
+          ${HELLOS.map(([w, lang]) => `<button class="pill ${state.lang === lang ? 'selected' : ''}" data-lang="${lang}">${lang}</button>`).join('')}
+        </div>
+      </div>`;
+    nextLabel = 'Start';
+  } else if (step === 'look') {
+    const showModes = state.theme === 'moy' || state.theme === 'contrast';
+    html = `
+      <div class="${cardCls}">
+        <h2 class="step-title">Pick a look</h2>
+        <p class="step-sub">Changes apply right away. You can switch themes anytime in Settings.</p>
+        <div class="theme-grid">
+          <div class="theme-card ${state.theme === 'moy' ? 'selected' : ''}" data-th="moy">
+            <div class="theme-swatch" style="background:${state.mode==='dark'?'#0f1127':'#eceef3'}">
+              <div style="position:absolute;inset:10px;border-radius:5px;background:${state.mode==='dark'?'#181b38':'#fff'};border-top:4px solid ${state.mode==='dark'?'#b6a8f7':'#4c3fd6'}"></div>
+            </div>
+            <div class="theme-name">Moy</div>
+          </div>
+          <div class="theme-card ${state.theme === 'blocks' ? 'selected' : ''}" data-th="blocks">
+            <div class="theme-swatch" style="background:#fff8e7">
+              <div style="position:absolute;left:8px;top:8px;width:20px;height:20px;border-radius:4px;background:#ff6b6b"></div>
+              <div style="position:absolute;right:8px;bottom:8px;width:24px;height:14px;border-radius:4px;background:#7c3aed"></div>
+            </div>
+            <div class="theme-name">Blocks</div>
+          </div>
+          <div class="theme-card ${state.theme === 'contrast' ? 'selected' : ''}" data-th="contrast">
+            <div class="theme-swatch" style="background:${state.mode==='dark'?'#000':'#fff'};border:2px solid ${state.mode==='dark'?'#fff':'#000'}">
+              <div style="position:absolute;left:8px;right:8px;top:50%;height:6px;transform:translateY(-50%);background:#ffe600"></div>
+            </div>
+            <div class="theme-name">Contrast</div>
+          </div>
+        </div>
+        ${showModes ? `
+          <div class="seg-ctrl">
+            <button class="seg-btn ${state.mode === 'light' ? 'active' : ''}" data-mode="light">Day</button>
+            <button class="seg-btn ${state.mode === 'dark' ? 'active' : ''}" data-mode="dark">Night</button>
+          </div>` : ''}
+      </div>`;
+  } else if (step === 'peripherals') {
+    const hasKbd = usbMode === 'both' || usbMode === 'kbd' || state.btPaired.has('Keychron K3');
+    const hasMouse = usbMode === 'both' || state.btPaired.has('Logitech Pebble');
+    hasValue = hasKbd || hasMouse || state.touchOnly;
+    const btDevs = [
+      { id: 'Keychron K3', kind: 'Keyboard', rssi: 'Strong' },
+      { id: 'Logitech Pebble', kind: 'Mouse', rssi: 'Strong' },
+      { id: '8BitDo Micro', kind: 'Gamepad', rssi: 'Nearby' },
+    ];
+    html = `
+      <div class="${cardCls}">
+        <h2 class="step-title">Keyboard &amp; mouse</h2>
+        <p class="step-sub">${hasKbd && hasMouse
+          ? 'Detected and ready to use.'
+          : 'Plug in USB, pair over Bluetooth below, or continue with touch only.'}</p>
+        <div class="hw-badges">
+          <div class="hw-badge ${hasKbd ? 'ok' : ''}">⌨ Keyboard: ${hasKbd ? (usbMode !== 'none' ? 'USB' : 'Bluetooth') : 'Not found'}</div>
+          <div class="hw-badge ${hasMouse ? 'ok' : ''}">🖱 Mouse: ${hasMouse ? (usbMode === 'both' ? 'USB' : 'Bluetooth') : 'Not found'}</div>
+        </div>
+        ${!(hasKbd && hasMouse) ? `
+          <div class="list-box">
+            ${btDevs.map(d => {
+              const on = state.btPaired.has(d.id);
+              return `<div class="list-row ${on ? 'connected' : ''}" data-bt="${d.id}">
+                <div><strong>${d.id}</strong> <span class="row-meta">· ${d.kind}</span></div>
+                <span class="row-tag">${on ? 'Connected ✓' : 'Pair'}</span>
+              </div>`;
+            }).join('')}
+          </div>
+          <button class="btn btn-text" id="btn-touch-only" style="font-size:13px">${state.touchOnly ? '✓ Touch-only mode selected' : 'Continue with touch only'}</button>
+        ` : ''}
+      </div>`;
+    nextLabel = hasValue ? 'Next' : 'Skip';
+  } else if (step === 'wifi') {
+    const nets = ['Studio-5G', 'Workshop-WiFi', 'Guest-Net'];
+    hasValue = !!state.wifiSsid;
+    html = `
+      <div class="${cardCls}">
+        <h2 class="step-title">Wi-Fi</h2>
+        <p class="step-sub">For the clock, updates, and editing games from another computer.</p>
+        <div class="list-box">
+          ${nets.map(n => `
+            <div class="list-row ${state.wifiSsid === n ? 'connected' : ''}" data-wifi="${n}">
+              <div><strong>${n}</strong> <span class="row-meta">· WPA2</span></div>
+              <span class="row-tag">${state.wifiSsid === n ? 'Connected ✓' : 'Join'}</span>
+            </div>`).join('')}
+        </div>
+      </div>`;
+    nextLabel = hasValue ? 'Next' : 'Skip';
+  } else if (step === 'name') {
+    const hint = isHH ? 'moybyte-tdeck' : 'moybyte-desk';
+    hasValue = state.consoleName.trim().length > 0;
+    html = `
+      <div class="${cardCls}">
+        <h2 class="step-title">Name this console</h2>
+        <p class="step-sub">Other computers find it on your network as <strong>${(state.consoleName.trim() || hint)}.local</strong>.</p>
+        <input class="text-field" id="inp-name" type="text" maxlength="24" placeholder="${hint}" value="${state.consoleName}">
+        <div class="field-hint">Leave blank to keep ${hint}.</div>
+      </div>`;
+    nextLabel = hasValue ? 'Next' : 'Skip';
+  } else if (step === 'password') {
+    hasValue = state.password.length >= 4;
+    html = `
+      <div class="${cardCls}">
+        <h2 class="step-title">Console password</h2>
+        <p class="step-sub">Protects remote editing and SSH over Wi-Fi. You can set or change this later in Settings.</p>
+        <input class="text-field" id="inp-pw" type="password" maxlength="32" placeholder="Choose a password" value="${state.password}">
+        <div class="field-hint">${hasValue ? 'Password ready.' : 'Optional — tap Skip to leave open for now.'}</div>
+      </div>`;
+    nextLabel = hasValue ? 'Next' : 'Skip';
+  } else if (step === 'make') {
+    html = `
+      <div class="${cardCls}">
+        <img class="moy-badge" src="${MOY_SVG}" alt="Moy">
+        <h2 class="step-title">Make your first game</h2>
+        <p class="step-sub">Moy's Jump is almost finished — it just needs a jump rule.</p>
+        <div class="handover-box">
+          <div style="font-size:26px">🎮</div>
+          <div>
+            <strong>Moy's Jump</strong>
+            <span>${isHH ? 'Play Level 1 now, or open in a browser to edit in Junior.' : 'Opens in Editor Junior: play Level 1, then add your first rule.'}</span>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btn-open-junior" style="width:100%;max-width:340px">
+          ${isHH ? "Play Moy's Jump" : "Open in Editor Junior"}
+        </button>
+      </div>`;
+    nextLabel = 'Not now';
+  }
+
+  bodyEl.innerHTML = html;
+
+  // Footer
+  footEl.innerHTML = `
+    <div class="foot-left">
+      ${state.stepIdx > 0 ? '<button class="btn btn-ghost" id="btn-back">Back</button>' : '<span style="font-size:12px;color:var(--ink-dim)">Step 1 of 7</span>'}
+    </div>
+    <div class="foot-right">
+      <button class="btn ${step === 'make' ? 'btn-text' : (hasValue || step === 'hello' || step === 'look' ? 'btn-primary' : 'btn-ghost')}" id="btn-next">${nextLabel}</button>
+    </div>`;
+
+  // Wire handlers
+  const backBtn = document.getElementById('btn-back');
+  if (backBtn) backBtn.onclick = () => goStep(state.stepIdx - 1, 'back');
+  const nextBtn = document.getElementById('btn-next');
+  if (nextBtn) nextBtn.onclick = () => {
+    if (state.stepIdx < STEPS.length - 1) goStep(state.stepIdx + 1, 'fwd');
+    else { state.done = 'desktop'; renderSetup(); }
+  };
+
+  if (step === 'hello') {
+    helloTimer = setInterval(() => {
+      const el = document.getElementById('hello-cycle');
+      if (!el) return;
+      el.classList.add('fading');
+      setTimeout(() => {
+        helloIdx = (helloIdx + 1) % HELLOS.length;
+        el.textContent = HELLOS[helloIdx][0];
+        el.classList.remove('fading');
+      }, 280);
+    }, 2400);
+    bodyEl.querySelectorAll('[data-lang]').forEach(b => {
+      b.onclick = () => { state.lang = b.dataset.lang; renderSetup(); };
+    });
+  } else if (step === 'look') {
+    bodyEl.querySelectorAll('[data-th]').forEach(c => {
+      c.onclick = () => { state.theme = c.dataset.th; applyTheme(); renderSetup(); };
+    });
+    bodyEl.querySelectorAll('[data-mode]').forEach(b => {
+      b.onclick = () => { state.mode = b.dataset.mode; applyTheme(); renderSetup(); };
+    });
+  } else if (step === 'peripherals') {
+    bodyEl.querySelectorAll('[data-bt]').forEach(r => {
+      r.onclick = () => {
+        const id = r.dataset.bt;
+        if (state.btPaired.has(id)) state.btPaired.delete(id); else state.btPaired.add(id);
+        state.touchOnly = false;
+        renderSetup();
+      };
+    });
+    const toBtn = document.getElementById('btn-touch-only');
+    if (toBtn) toBtn.onclick = () => { state.touchOnly = true; goStep(state.stepIdx + 1, 'fwd'); };
+  } else if (step === 'wifi') {
+    bodyEl.querySelectorAll('[data-wifi]').forEach(r => {
+      r.onclick = () => { state.wifiSsid = state.wifiSsid === r.dataset.wifi ? '' : r.dataset.wifi; renderSetup(); };
+    });
+  } else if (step === 'name') {
+    const inp = document.getElementById('inp-name');
+    inp.focus();
+    inp.oninput = () => { state.consoleName = inp.value; document.getElementById('btn-next').textContent = state.consoleName.trim() ? 'Next' : 'Skip'; };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') goStep(state.stepIdx + 1, 'fwd'); };
+  } else if (step === 'password') {
+    const inp = document.getElementById('inp-pw');
+    inp.focus();
+    inp.oninput = () => { state.password = inp.value; document.getElementById('btn-next').textContent = state.password.length >= 4 ? 'Next' : 'Skip'; };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') goStep(state.stepIdx + 1, 'fwd'); };
+  } else if (step === 'make') {
+    document.getElementById('btn-open-junior').onclick = () => { state.done = 'junior'; renderSetup(); };
+  }
+}
+
+// Studio Controls
+skipAllBtn.onclick = () => { state.done = 'desktop'; renderSetup(); };
+document.getElementById('btn-play-boot').onclick = () => {
+  document.getElementById('btn-play-boot').classList.add('active');
+  document.getElementById('btn-jump-setup').classList.remove('active');
+  state.stepIdx = 0; state.done = null; renderSetup();
+  startBoot(true);
+};
+document.getElementById('btn-jump-setup').onclick = () => {
+  document.getElementById('btn-jump-setup').classList.add('active');
+  document.getElementById('btn-play-boot').classList.remove('active');
+  bootRunning = false;
+  bootLayer.classList.add('hidden');
+  renderSetup();
+};
+document.getElementById('btn-p4').onclick = () => {
+  screenEl.classList.remove('handheld');
+  document.getElementById('bezel').classList.remove('handheld');
+  document.getElementById('btn-p4').classList.add('active');
+  document.getElementById('btn-hh').classList.remove('active');
+  bootHud.textContent = 'ESP32-P4 · 400 MHz · 60 fps · 480 tris · PPA floor';
+  setTimeout(resizeRenderer, 320);
+  renderSetup();
+};
+document.getElementById('btn-hh').onclick = () => {
+  screenEl.classList.add('handheld');
+  document.getElementById('bezel').classList.add('handheld');
+  document.getElementById('btn-hh').classList.add('active');
+  document.getElementById('btn-p4').classList.remove('active');
+  setTimeout(resizeRenderer, 320);
+  renderSetup();
+};
+document.getElementById('btn-test-chime').onclick = () => {
+  playChime(document.getElementById('sel-chime').value);
+};
+document.getElementById('sel-usb').onchange = () => renderSetup();
+
+// Keyboard navigation for setup
+window.addEventListener('keydown', (e) => {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  if (!bootLayer.classList.contains('hidden')) return;
+  if (e.key === 'ArrowRight' || e.key === 'Enter') {
+    if (state.stepIdx < STEPS.length - 1) goStep(state.stepIdx + 1, 'fwd');
+  } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
+    if (state.stepIdx > 0) goStep(state.stepIdx - 1, 'back');
+  }
+});
+
+// Initial render: play silent boot (browser autoplay policy), click Replay for chime
+applyTheme();
+renderSetup();
+startBoot(false);
+</script>
+</body>
+</html>
