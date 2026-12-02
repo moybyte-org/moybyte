@@ -228,11 +228,12 @@ class EditorApp:
     # -- open the editor on a project (spec Section 4/Section 6: Config-first) -----
 
     def open(self, project):
-        """Open the Editor on `project`, landing on the Config tab (spec Section 6):
-        the "Make it mine" cards when the cart exposes an edit schema, else the code
-        editor (there are no cards to show). A cart whose MANIFEST is broken lands
-        on Config whatever its (unreadable) schema says: that tab is where the
-        break is reported and where the file that caused it is offered."""
+        """Open the Editor on `project` at the gentlest rung it has (spec
+        Section 6): Config's "Make it mine" cards when the cart exposes an edit
+        schema, else Blocks for a program made of blocks and not graduated,
+        else the code editor. A cart whose MANIFEST is broken lands on Config
+        whatever its (unreadable) schema says: that tab is where the break is
+        reported and where the file that caused it is offered."""
         self.project = project
         ws = self.ws
         self._drop_theme()
@@ -240,8 +241,11 @@ class EditorApp:
         # Another cart may ladder differently (a compiled cart without `src/`
         # has no Code tab), so the lent zone repaints whatever tab it lands on.
         self.zone_gen += 1
-        ws.text.set_menu_view("cards" if (ws.cart.get("edit")
-                                     or ws.cart.get("broken")) else "code")
+        c = ws.cart
+        ws.text.set_menu_view("cards" if (c.get("edit") or c.get("broken")) else
+                              "blocks" if (c.get("blocks") and not c.get("graduated")
+                                           and self._offers("blocks")) else
+                              "code")
         if self.junior_for():
             self.enter_junior()
         elif self.junior:

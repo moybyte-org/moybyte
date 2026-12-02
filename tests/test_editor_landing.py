@@ -1,8 +1,14 @@
-"""The desk's focused pane keeps the content it shows when its window is
-un-maximised or maximised, which places the workspace's panes in another
-order (`EditorDesk._refocus`)."""
+"""Where the Editor lands when a cart opens in it (`EditorApp.open`,
+docs/shell_ux_v1.md §4): Config's cards where the cart has them, else
+Blocks for a program made of blocks that has not graduated, else Code,
+on a handheld and on the desk alike; and the desk's focused pane keeps
+the content it shows when its window is un-maximised or maximised, which
+places the workspace's panes in another order (`EditorDesk._refocus`)."""
+
+import pytest
 
 from runtime import host_app
+from runtime import moy_carts
 from runtime import editor_panes as P
 from ws_helpers import no_unlock_banner, quiesce, shelf_cart
 
@@ -35,6 +41,41 @@ def _drawn(ws, fn):
 def _focused_tab(ws):
     d = ws.editor_desk
     return _drawn(ws, lambda: P.CONTENTS[d.tab_of(d.focused()[0])][2])
+
+
+@pytest.mark.parametrize("desk", (False, True), ids=("handheld", "desk"))
+@pytest.mark.parametrize("title, graduated, tab", (
+    ("Coin Quest", False, "blocks"),
+    ("Tap Only Red", False, "blocks"),
+    ("Coin Quest", True, "code"),
+    ("Calc", False, "code"),
+    ("Star Catcher", False, "cards"),
+))
+def test_a_cart_opens_on_its_gentlest_rung(tmp_path, desk, title, graduated, tab):
+    ws = _ws(tmp_path, desk)
+    cart = shelf_cart(ws, title)
+    if graduated:
+        moy_carts.set_graduated(cart["path"], True)
+    ws.open_in_editor(cart)
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(DT)
+    assert ws.screen == "menu" and not ws.editor_app.junior
+    assert bool(ws.cart.get("graduated")) is graduated
+    assert ws.editor_app.tab == tab
+    if desk and not graduated:
+        # (a graduated block cart's Code workspace still places its blocks,
+        # the focus on the Palette: not this test's)
+        assert _focused_tab(ws) == tab
+
+
+def test_moys_jump_opens_on_blocks_on_a_handheld(tmp_path):
+    """The first ten minutes' cart (#28): a handheld makes in the full
+    Editor, and Moy's Jump is blocks, not the 400 lines they make."""
+    ws = _ws(tmp_path, False)
+    ws.open_in_editor(shelf_cart(ws, "Moy's Jump"))
+    host_app.ConsoleDriver(ws).frame(DT)
+    assert not ws.editor_app.junior
+    assert ws.editor_app.tab == "blocks"
 
 
 def _toggle(ws, drv):

@@ -237,7 +237,9 @@ door — no setting, no mode:
   Editor, **landing on Config first** — the
   "Make it mine" cards, intrigue-first: a kid customizes a game before ever seeing a
   line of code, and the path from "I changed the color" to "what else can I change?"
-  runs straight through the Editor's tab ladder (§6).
+  runs straight through the Editor's tab ladder (§6). A cart with no cards lands
+  on the next rung it has: Blocks for a program made of blocks that has not
+  graduated, else Code (`EditorApp.open`).
 - **Make manages projects:** ＋New (create a game and open it), COPY, and DEL
   (which asks first: a deleted cart is gone for good) are Make's verbs; the tabs
   that play carry none of them but an empty Mine's ＋New.
