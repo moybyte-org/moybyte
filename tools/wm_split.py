@@ -464,8 +464,7 @@ def _ws_close_all():
     wm = ws.wm
     if ws.confirm.open:
         ws.confirm.cancel()
-    if ws.sysmenu.open:
-        ws.sysmenu.close()
+    ws.close_popover()
     for k in list(getattr(wm, 'z_order', ()) or ()):
         try:
             wm.close_window_kind(k)
