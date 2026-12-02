@@ -13,13 +13,9 @@
 #if __has_include("moy_input.h")
 #include "moy_input.h"
 #else
-typedef struct {
-    int32_t w, h, x, y;
-} moy_input_ptr_t;
-moy_input_ptr_t *moy_input_pointer_ptr(mp_obj_t o);
-#define NO_INPUT 1
+bool moy_input_pointer_at(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
 #endif
-#pragma weak moy_input_pointer_ptr
+#pragma weak moy_input_pointer_at
 
 #ifdef MOY_ON_BOARD
 #include "esp_cache.h"
@@ -46,20 +42,13 @@ static uint16_t *px_of(mp_obj_t buf, size_t *n) {
 
 // Where the bound pointer is and whether it shows: false with none bound.
 static bool where(glass_plane_t *p, int *x, int *y, bool *show) {
-    if (p->c == NULL || p->ptr == MP_OBJ_NULL || moy_input_pointer_ptr == NULL) {
+    int32_t px, py;
+    if (p->c == NULL || p->ptr == MP_OBJ_NULL || moy_input_pointer_at == NULL
+            || !moy_input_pointer_at(p->ptr, &px, &py, show)) {
         return false;
     }
-    const moy_input_ptr_t *q = moy_input_pointer_ptr(p->ptr);
-    if (q == NULL) {
-        return false;
-    }
-    *x = (int)q->x;
-    *y = (int)q->y;
-    #ifdef NO_INPUT
-    *show = true;
-    #else
-    *show = q->visible && q->touched;
-    #endif
+    *x = (int)px;
+    *y = (int)py;
     return true;
 }
 
@@ -175,7 +164,9 @@ mp_obj_t glass_plane_on(glass_plane_t *p, mp_obj_t ptr, int w, int h) {
         }
         return mp_const_false;
     }
-    if (moy_input_pointer_ptr == NULL || moy_input_pointer_ptr(ptr) == NULL) {
+    int32_t x, y;
+    bool shown;
+    if (moy_input_pointer_at == NULL || !moy_input_pointer_at(ptr, &x, &y, &shown)) {
         mp_raise_TypeError(MP_ERROR_TEXT("cursor_on: a Pointer"));
     }
     if (p->c == NULL) {
