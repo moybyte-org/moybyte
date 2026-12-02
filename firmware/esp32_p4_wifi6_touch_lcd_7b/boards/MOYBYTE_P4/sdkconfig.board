@@ -178,6 +178,15 @@ CONFIG_WIFI_RMT_TX_BA_WIN=32
 # issue before ever moving the line size.
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 
+# The C6's start: hosted resets it at the console's first Bluetooth (or WiFi)
+# start, sleeps this long, then retries the SDIO card's init every 100 ms for
+# up to 1.5 s (sdio_drv.c's ensure_slave_bus_ready). Its default sleep, 1500
+# ms, was most of the keyboard's start in the boot, on the VM's task; the
+# retries are what wait for the C6 now. The bring-up cannot move off the VM's
+# task instead: beside the console's card reads it fails (the SDMMC host is
+# the TF card's too) and hosted restarts the board.
+CONFIG_ESP_HOSTED_SDIO_RESET_DELAY_MS=300
+
 # HCI debug logging OFF (upstream's sdkconfig.p4_wifi_common ships it ON).
 # Ruled out as the BT-on-2.12-slave breaker during the 2026-08-24 bisect, and
 # kept off anyway: it is a debug ring buffer in the HCI hot path of a kid's
