@@ -112,6 +112,7 @@ class CardsLayer(Layer):
         self._shown = None            # what `_sync` wrote last
         self._count = (None, 0)       # (the cart's path, its files)
         self._pics = (None, ())       # (what the pickers' pictures were drawn from, their puts)
+        self._pointed = False         # the pointer moved a slider last, not a key
         self._band = None             # what the page's band adds: F6, a desk pane's
         sc = ws.sys_canvas
         self.layout = CardsLayout(sc.w, sc.h, getattr(sc, "font_scale", 1))
@@ -241,8 +242,8 @@ class CardsLayer(Layer):
     # -- what the page's handlers ask ---------------------------------------------
 
     def set_int(self, key, v):
-        """A slider moved: a key's or a nudge's step is the card's step, a
-        drag lands on the nearest step."""
+        """A slider moved: a key's step is the card's step, the pointer's
+        value (a drag's, a tap's) lands on the nearest step."""
         f = self.field(key)
         if f is None:
             return
@@ -253,7 +254,7 @@ class CardsLayer(Layer):
             was = lo
         step = max(1, int(f.get("step", 1)))
         d = v - was
-        if d and abs(d) < step:
+        if d and abs(d) < step and not self._pointed:
             v = was + (step if d > 0 else -step)
         else:
             v = lo + ((v - lo + step // 2) // step) * step
@@ -447,6 +448,8 @@ class CardsLayer(Layer):
             return True
         if (i.pressed("b") or i.pressed("stop")) and self.page.back():
             return True
+        if i.pressed("left") or i.pressed("right"):
+            self._pointed = False
         self.page.keys(i)
         if not self.page.has_page():
             ws.home.leave_or_home(ws.spine.exit)
@@ -456,6 +459,8 @@ class CardsLayer(Layer):
         if click and self.ws.bar_layer.handle_bar_tap("menu", px, py):
             return True
         self._open()
+        if click or self.ws.pointer.down:
+            self._pointed = True
         self.page.point(px, py, click)
         return True
 

@@ -298,3 +298,37 @@ def test_a_cards_slider_follows_the_finger_across_a_drag(tmp_path):
     _frames(drv, 3)
     assert seen[-1] == 10 and cl._get(cl.field("spd")) == 10, seen
     assert len(set(seen)) > 3, seen
+
+
+def test_a_stepped_cards_drag_ends_where_a_tap_there_lands(tmp_path):
+    """A slider whose card steps by more than one lands a drag on the step
+    nearest the finger, as a tap there does: the release never adds a
+    key's whole step past it."""
+    def run(sub, drag):
+        root = str(tmp_path / sub / "carts")
+        moy_carts.ensure_dirs(root)
+        moy_carts.create("Tune Me", root, src="def _draw():\n    cls(1)\n", type="app",
+                         edit=[{"key": "spd", "type": "int", "min": 20, "max": 200, "step": 10,
+                                "card": "SPD {value}"}])
+        ws = host_app.build_workstation(root)
+        ws.launcher.set_items(shelf(root))
+        drv = _open_cards_for(ws, "Tune Me")
+        cl = ws.cards_layer
+        x, y, w, h = settings_box(ws, "spd/v")
+        cy = y + h // 2
+        x0, x1 = x + w * 55 // 100, x + w * 95 // 100
+        if drag:
+            drv.touch(x0, cy)
+            drv.frame(1 / 30)
+            for i in range(1, 11):
+                drv.touch_drag(x0 + (x1 - x0) * i // 10, cy)
+                drv.frame(1 / 30)
+        else:
+            drv.touch(x1, cy)
+            drv.frame(1 / 30)
+        drv.touch_up()
+        _frames(drv, 3)
+        return cl._get(cl.field("spd"))
+    tapped = run("tap", False)
+    assert tapped < 200
+    assert run("drag", True) == tapped
