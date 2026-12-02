@@ -661,6 +661,17 @@ uint32_t moy_kernel_lit_ms(void) {
     return s_lit ? s_lit_ms : 0;
 }
 
+// When app_main began (moy_kernel.h), on the RTC's clock, which only a
+// power-on (or the RTC's own watchdog) restarts: the ROM's, the bootloader's
+// and the IDF's start before it; 0 after any other reset, whose RTC clock
+// runs on from the power-on. The stamps' clock (esp_timer) starts inside the
+// IDF's start, a few ms before app_main.
+static uint32_t s_app_ms;
+
+uint32_t moy_kernel_app_ms(void) {
+    return s_app_ms;
+}
+
 static void moy_kernel_first_light(void) {
     #ifdef MOY_KERNEL_PANEL
     int e = MOY_KERNEL_PANEL(init)();
@@ -1349,6 +1360,8 @@ soft_reset_exit:
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
 #include "driver/usb_serial_jtag_vfs.h"
 #endif
+#include "esp_private/esp_clk.h"
+#include "soc/rtc.h"
 
 // The C side's console locks, made with the boot's own blocks. ESP-IDF makes
 // each at its first use and keeps it, which was the first printf of whichever
@@ -1362,6 +1375,9 @@ static void moy_kernel_console_locks(void) {
 }
 
 void app_main(void) {
+    if (esp_reset_reason() == ESP_RST_POWERON) {
+        s_app_ms = (uint32_t)(rtc_time_slowclk_to_us(rtc_time_get(), esp_clk_slowclk_cal_get()) / 1000);
+    }
     // Hook for a board to run code at start up.
     // This defaults to initialising NVS and detecting the flash size.
     MICROPY_BOARD_STARTUP();

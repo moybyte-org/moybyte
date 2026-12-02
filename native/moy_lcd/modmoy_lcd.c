@@ -414,7 +414,7 @@ static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
 };
 #else
 static const moy_lcd_cmd_t MOY_LCD_INIT[] = {
-    { CMD_NORON,    0,  10, {0} },
+    { CMD_NORON,    0,   0, {0} },
     { CMD_B6,       2,   0, {0x0A, 0x82} },
     { CMD_PORCTRL,  5,   0, {0x0C, 0x0C, 0x00, 0x33, 0x33} },
     { CMD_GCTRL,    1,   0, {0x35} },
@@ -564,10 +564,14 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     };
     MOY_LCD_TRY(esp_lcd_new_panel_st7789(s_io, &panel_cfg, &s_panel), "panel_st7789");
 
+    // The panel's waits are its datasheet's and no more: 120 ms from a
+    // software reset to SLPOUT, which a panel left awake by a warm restart
+    // needs (esp_lcd waits 20 of it), 5 ms after SLPOUT (esp_lcd waits 100),
+    // and none after any other command, DISPON included: the glass stays
+    // dark until first light has drawn a whole frame.
     MOY_LCD_TRY(esp_lcd_panel_reset(s_panel), "reset");
-    vTaskDelay(pdMS_TO_TICKS(120));                 // the fork waits 120ms; esp_lcd waits 20
+    vTaskDelay(pdMS_TO_TICKS(100));
     MOY_LCD_TRY(esp_lcd_panel_init(s_panel), "init");   // SLPOUT + MADCTL + COLMOD
-    vTaskDelay(pdMS_TO_TICKS(10));
 
     #ifdef MOY_LCD_PANEL_ILI9342
     // The ILI9342C is landscape-native: the BGR bit alone, 0x08 (M5GFX's
@@ -591,7 +595,6 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
 
     MOY_LCD_TRY(esp_lcd_panel_invert_color(s_panel, true), "invert");   // INVON
     MOY_LCD_TRY(esp_lcd_panel_disp_on_off(s_panel, true), "disp_on");
-    vTaskDelay(pdMS_TO_TICKS(120));
     return ESP_OK;
 }
 

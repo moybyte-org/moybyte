@@ -8,14 +8,15 @@
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
 //   moy_kernel.kstop(n)            DEV: n soft resets of the VM, heaps printed
-//   moy_kernel.lit()               ms after power-on the kernel lit the logo, or None
+//   moy_kernel.lit()               ms after the app's start the kernel lit the logo, or None
+//   moy_kernel.app()               ms after a power-on app_main began (RTC clock), or None
 //   moy_kernel.start()             'boot', or 'return' after a VM stop
 //   moy_kernel.stop()              the loop ends at this frame and the VM stops
 //                                  for the run the Player launched
 //   moy_kernel.resume([text])      the resume record: set it, or read it (None)
 //   moy_kernel.stamp(part)         the console's part of the start: 2 IMPORTS,
 //                                  3 WS, 4 WIRED (moy_kernel.h's MOY_STAMP_*)
-//   moy_kernel.stamps()            the start's six stamps, ms after power-on
+//   moy_kernel.stamps()            the start's six stamps, ms after the app's start
 //                                  (None: not reached): exit, vm, imports, ws,
 //                                  wired, frame
 //   moy_kernel.kpool()             (high-water bytes, misses) of the kernel's
@@ -89,6 +90,12 @@ static mp_obj_t mod_lit(void) {
     return ms ? mp_obj_new_int_from_uint(ms) : mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_lit_obj, mod_lit);
+
+static mp_obj_t mod_app(void) {
+    uint32_t ms = moy_kernel_app_ms();
+    return ms ? mp_obj_new_int_from_uint(ms) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_app_obj, mod_app);
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_ok_obj, mod_boot_ok);
 
 // splash() -> the splash's palette as bytes (moy_scr.h's words, native
@@ -443,6 +450,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_boot_ok), MP_ROM_PTR(&mod_boot_ok_obj) },
     { MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_PTR(&mod_kstop_obj) },
     { MP_ROM_QSTR(MP_QSTR_lit), MP_ROM_PTR(&mod_lit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_app), MP_ROM_PTR(&mod_app_obj) },
     { MP_ROM_QSTR(MP_QSTR_splash), MP_ROM_PTR(&mod_splash_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&mod_stop_obj) },

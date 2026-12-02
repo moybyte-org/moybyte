@@ -1184,24 +1184,30 @@ def _nibble(ch):
         return -1
 
 
+# An _ICON_ART char -> its palette index; '.' (transparent) and anything
+# else read 0, a fresh sheet's own pixel.
+_NIB = {c: int(c, 16) & 15 for c in "0123456789abcdefABCDEF"}
+
+
 def _default_icon_sheet():
     """Bake `_ICON_ART` into a fresh IconSheet at the `_ICON` slots -- the bar's
-    icons under a theme that names no icon set. Each art entry is painted into its 16x16 tile
-    via tset, so the result serializes/loads through the same .moygfx hex as any sheet.
-    Unmapped/short rows just leave that tile blank (transparent)."""
+    icons under a theme that names no icon set. Each art row is written into
+    its tile's row whole, so the result serializes/loads through the same
+    .moygfx hex as any sheet. Unmapped/short rows just leave that tile blank
+    (transparent)."""
     sheet = IconSheet()
     t = sheet.TILE
+    pix, w, nib = sheet.pix, sheet.w, _NIB
     for kind, rows in _ICON_ART.items():
         n = _ICON.get(kind)
         if n is None or n >= sheet.count:
             continue
-        for ly in range(t):
-            row = rows[ly] if ly < len(rows) else ""
-            for lx in range(t):
-                ch = row[lx] if lx < len(row) else "."
-                c = _nibble(ch)
-                if c >= 0:
-                    sheet.tset(n, lx, ly, c)
+        ox, oy = sheet.tile_origin(n)
+        for ly in range(min(t, len(rows))):
+            row = rows[ly][:t]
+            at = (oy + ly) * w + ox
+            pix[at:at + len(row)] = bytes([nib.get(ch, 0) for ch in row])
+    sheet.gen += 1
     sheet.dirty = False
     return sheet
 
