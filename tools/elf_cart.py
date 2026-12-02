@@ -102,6 +102,10 @@ CHIPS = {
     "esp32p4": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
                 "flags": ["-march=rv32imafc_zicsr_zifencei", "-mabi=ilp32f"], "link": [],
                 "strip": [".riscv.attributes"], "libm": True, "bare_libgcc": False},
+    # No FPU: a float is libgcc's soft-float, linked into the module.
+    "esp32c3": {"tools": "riscv32-esp-elf", "prefix": "riscv32-esp-elf-",
+                "flags": ["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32"], "link": [],
+                "strip": [".riscv.attributes"], "libm": True, "bare_libgcc": False},
     "host": {"tools": None, "prefix": "", "flags": [], "link": [], "strip": [], "libm": False,
              "bare_libgcc": False},
 }
