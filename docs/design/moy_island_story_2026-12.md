@@ -36,11 +36,11 @@ way of moving. A child should tell them apart by silhouette alone.
 
 | Moy | Colour | Wears | Personality | Zone and skill |
 |---|---|---|---|---|
-| **Zip** | red | a sweatband and sneakers that smoke | impatient; runs before thinking, finishes your sentences wrong | Maze Meadow: steps and order |
+| **Zip** | red | a sweatband and sneakers that smoke | impatient; runs before thinking, finishes your sentences wrong | Brick Valley: maps and levels |
 | **Chill** | blue | sunglasses, always, even asleep | too cool to care, secretly cares a lot | Chord Cove: music |
 | **Doodle** | yellow | a beret and paint on everything, including Doodle | messy, loud with colour, can't draw a straight line | Paint Peak: art |
 | **Boom** | green | giant headphones | makes every sound with their mouth, can't whisper | Foley Theatre: sound effects |
-| **Grim** | black | a hood with tiny spikes | edgy, "I hate fun", builds traps | Brick Valley: maps and levels |
+| **Grim** | black | a hood with tiny spikes | edgy, "I hate fun", lazy: never does anything twice | Maze Meadow: steps and code |
 | **Cog** | orange | goggles and a wrench | overthinks; plans for an hour, builds for a second | Sky Lab: logic (the later games) |
 
 Running gags (one per guardian, the jokes kids repeat):
@@ -85,19 +85,24 @@ halfway through the guardian's flaw makes it worse, and at the end the
 guardian learns the thing their game teaches. The skill is the moral, and
 it is never said out loud.
 
-### Maze Meadow, Zip (steps and order)
+### Maze Meadow, Grim (steps and code)
 
-- **Problem:** the meadow's paths got shuffled. Zip keeps running into
-  hedges because Zip runs before looking.
+- **Problem:** the meadow's paths got shuffled, and its guard-bots (Grim
+  wrote them) walk in circles. Grim says it's fine, Grim likes it.
 - **The game:** Moy's Maze. The child lays steps; Moy walks them.
-- **Midpoint gag:** Zip "helps" by running Moy's steps faster. Moy goes
-  forward-forward-forward into a hedge and comes out the other side covered
-  in leaves.
-- **Twist:** the tile that saves the day is **wait**. Zip has never waited
-  for anything. The last world is Zip learning to stand still for one beat,
-  and visibly suffering.
-- **Payoff:** Zip waits, for one second, at the finish line. Fireworks.
-  Zip is gone before they finish.
+- **Midpoint gag:** Grim refuses to type the same step twice, so Moy's
+  first long corridor is laid by the child, step by step by step, while
+  Grim sighs at every one.
+- **Twist:** the tile that changes everything is **repeat**. Grim
+  discovers it ("I only have to say it ONCE?") and becomes its biggest
+  fan, looping everything from then on, sighs included. **Wait** arrives
+  as "wait for the guard-bot to pass".
+- **The subversion:** Grim isn't the villain the story keeps hinting at.
+  Grim noticed the Game Machine was sick before it sneezed, and wrote the
+  guard-bots to keep everyone away from it while it was dangerous.
+- **Payoff:** the guard-bots line up and salute. The plush bunny is
+  finally seen, clearly. Everyone politely pretends not to see it. Grim
+  knows.
 
 ### Chord Cove, Chill (music)
 
@@ -139,20 +144,20 @@ it is never said out loud.
 - **Payoff:** the audience laughs at the silence. Boom whispers "thank you",
   and the screen shakes.
 
-### Brick Valley, Grim (maps and levels)
+### Brick Valley, Zip (maps and levels)
 
-- **Problem:** the roads curled up. Grim says it's fine, Grim likes it.
-- **The game:** Trick Moy!: build a maze that Moy (playing as an AI) can
-  still solve, but only just.
-- **Midpoint gag:** Grim builds a maze with no way through. Moy sits down
-  in the middle and has a picnic. Grim's design is "too hard to be fun",
-  and Grim did not know that was a thing.
-- **Twist (the subversion):** Grim isn't the villain the story keeps
-  hinting at. Grim was the one who noticed the Game Machine was sick
-  before it sneezed, and built the traps around the castle to keep
-  everyone away from it while it was dangerous.
-- **Payoff:** the plush bunny is finally seen, clearly. Everyone politely
-  pretends not to see it. Grim knows.
+- **Problem:** the valley's roads curled up, and Zip, bored, races through
+  every course in half a second and wrecks the rest out of boredom.
+- **The game:** Trick Zip!: build a maze that Zip (played by the console)
+  can still escape, but only just. Hard enough to be fun, never impossible.
+- **Midpoint gag:** the child's first maze: Zip is through it before it
+  finishes loading, then waits at the exit tapping a foot. Later, Zip
+  escapes through the one wall the child forgot.
+- **Twist:** the child builds a maze with no way out. Zip sits down in
+  the middle, stuck for the first time ever, and has a picnic. "Too hard to
+  be fun" is a thing, and Zip did not know you could stop.
+- **Payoff:** the last course is so good that Zip plays it slowly, on
+  purpose, to make it last. Fireworks. Zip is gone before they finish.
 
 ## The castle (the capstone: Moy's Jump in Junior)
 
@@ -166,8 +171,8 @@ the sneeze.
   an empty game: Moy's Jump, half-built.
 - **The second twist:** nobody fixes the machine. The child makes a game,
   in Junior, with everything each zone taught, and that is what powers it.
-  Every guardian's skill appears in the game the child makes: Zip's steps
-  and waits, Chill's song, Doodle's colours, Boom's sounds, Grim's level.
+  Every guardian's skill appears in the game the child makes: Grim's steps
+  and loops, Chill's song, Doodle's colours, Boom's sounds, Zip's level.
 - **Finale:** the machine wakes up and plays the child's game on the
   castle wall. The whole island watches. Zip watches the whole thing, all
   the way to the end, without leaving, and everyone turns to look at Zip.
