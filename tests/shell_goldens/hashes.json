@@ -398,10 +398,10 @@
     "launcher_mine": "6c6164860b49953450d7db92525db04510ad89c7412895df25c2ba39f42f2eac"
   },
   "p4_1024x600_cs2_fs1_junior": {
-    "junior_bumps": "b612bdc24471e3fad7ca53976e863f7c9b0682ee0b730f3c70f01a4111ba3e23",
-    "junior_counters": "769084e1748f6102881c3635854d495c99ff4cf231b28ea6c487625941384a28",
+    "junior_bumps": "25b560ff18020c5c5258ede009fd8ab6ef7a40ca0422510d8ba0633a81c9b8a5",
+    "junior_counters": "6867dab5755ea2a3bc5e941956703095eb16d7e5933666031ceb12da6c1c750d",
     "junior_grown": "93bace00ba886c57af5cd34b1432e04b2f267e8bd5de337b3a2f142509841465",
-    "junior_keys": "fae53ebc423478b9c6d0d1423adccf869278adc90368d970375f720a4b31e480",
+    "junior_keys": "f1c47b0f7564c12acb9886fb22ba211e4031d8cc6916eca0347906a67d142e57",
     "junior_map": "db4f90c3bfb997b4c66b36502c97ba54b2d995deb744c5d36160ee341292e42a",
     "junior_map_backdrop": "7265c566bffaccd66a85d77422a090ece805c2520ea61118ff4f895eabe25127",
     "junior_map_keys": "f56146106a56c36056775beaafe2931dafbfca2b738a9ba620d4c511f566d00d",
@@ -409,21 +409,21 @@
     "junior_map_things": "04e8c89fb67050799348e2242f0480c806433eda384995bb5a4b5856eb76442d",
     "junior_map_undo": "2b64648bd29cf0729750457b69c56478c5225b81b9bd84f757c1712ed652c17f",
     "junior_music": "b56119e8608c0fc6760b3af2a7f33463cc44d84998b614ee6ab0793796bfa9ac",
-    "junior_number": "c30880781c248a208509e9ee14774d0665ab29f61e76201daa6c408fe0c8da5f",
+    "junior_number": "972565e542c89e376a85d00050a3901c9ecab460e12cf73720d10949251f17f8",
     "junior_paint": "0ad62193b9c2eee9758f018a09b94583838fa9aa65e72361fa686053e314582f",
-    "junior_picker": "4619478042ada96f01ba3a442a6bbc8deec0cc62ae6b8d830dd5229f5369a03b",
-    "junior_rules": "7aeabee0574c5158efbbd5425c67f4bba8a33e39b1a052c386174c26275a09c1",
-    "junior_sounds": "d4b5f30f50bc94291d86e48841b6414cbd48dea7647801614b950de4e3b6af70",
-    "junior_words": "9419a7dc004e934575b6eda98e49cc132d23f3be08889fc83db5ad7e803ec01e"
+    "junior_picker": "dbd3a0a6ac7e2cbed27ded9a62b7743c6da9208bdc0a317e4a4200649f8b7bc0",
+    "junior_rules": "b03496d49f89f93b4806f212d16c8b1870a8d07c102604903eb09663cad6344d",
+    "junior_sounds": "c28cbc9013cbe93782a77a103477ff33b012f7f8c092e6e7c17f56d07f371149",
+    "junior_words": "b75d6a2a40c03fed01e8af5b37f3e6592d9749e01db3a0fd75479f2ab99bccd8"
   },
   "p4_1024x600_cs2_fs1_junior_window": {
     "junior_win_min_map": "500522eb924395e46f3f97a9cba94ead45a5a82e292fcba1485394f2f0f95ca1",
     "junior_win_min_music": "6bbaed74a5eb1a4298aa767ffd5ef19cf1e034d57098274a0f2639d041a29b56",
     "junior_win_min_paint": "cb92d3e0c2972a8e805baaae2bef48746d16140a95437b64e0033c37e14e2e34",
-    "junior_win_min_picker": "d3e8214f04c3be0ce8964a45a07c99c7486d0fb979dc7fc07d1395267da90df9",
-    "junior_win_min_rules": "cffa56246791c33f7d12689ad03c3db90ca3e1f03d3617ceb347ec63073547d1",
-    "junior_win_narrow": "ce5df68f6ccd9c1728d17ba8298e0ed67b77df9148255ee7ea54af7093502d68",
-    "junior_win_wide": "f16d6a2ff8ab7838160bce38cd45510ca58753cc3fd988f1dae56f6f8c40cb67"
+    "junior_win_min_picker": "f799ad93eb0b458db5ffc12da1e969176026777b1e04396e396f4a9bd3ddf63a",
+    "junior_win_min_rules": "6dcfe4dd50ab446d4eed2e5a46f5242809d98de08849073d4c8220c33e6d298d",
+    "junior_win_narrow": "595ca9cc9e98bb5b8761e7933566db751cff6b5fefe56f2b25ce130ab0acc7a6",
+    "junior_win_wide": "0353b0d320c5e1bbb49ecb2ebd1839c7b7e7df13cab414f1692ca2fb17729f4e"
   },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": "f9be044752b22877128a3831851bb0b5ac2fcc91fa30b2f985bdb3159da0461e",
@@ -558,7 +558,7 @@
   "p4_1024x600_cs2_fs1_touchpad": {
     "touchpad_console": "0c8f3c45984fe99b32a636752fdca282bdaae1527582b4487ca4cf22df01e194",
     "touchpad_console_stick": "0549f5c750438a8e4f83feb2f18713ac0fbd30c521379930c95816fca7e5b1a7",
-    "touchpad_junior": "6cdd4591c65b126d43187230c1758bd703e548246734a01f4ddc65d4a94f50bf",
+    "touchpad_junior": "c5cc4abfe3c2b7b26fb79a30894832f217fc24cd831dd98e34e6cf4470bcbd9e",
     "touchpad_pause_only": "7870ee5283211fd7ebf6bbff390cbac28f2cbf631cfef6297a93c00d3a38f7bf",
     "touchpad_shelf_needs": "abf33850cd6894adebe1b7ad341c875d660464c4bb048aef6aeee6adfdad81a0",
     "touchpad_window": "6e0b6083f1bc7367ff48530d8b2297226040d59a532698d965da82954dc1df19"
