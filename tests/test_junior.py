@@ -2578,3 +2578,22 @@ def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):
     finally:
         ui_draw.input_kind(was)
     assert len(set(faces.values())) == len(faces), "each input its own face"
+
+
+@pytest.mark.parametrize("slug", ["moybyte.moys_jump", "moybyte.catch_the_stars"])
+def test_the_starters_moy_is_the_level_pictures_moy(slug):
+    """A starter's standing Moy (sprite 1) is the Map tab picture's Moy
+    (junior_art.MOY inside its outline), the black of the picture navy in the
+    sprite, whose black is clear: one likeness of the system menu's Moy at
+    eight pixels."""
+    sys.path.insert(0, str(ROOT / "native" / "moy_ui" / "icons" / "junior"))
+    try:
+        import junior_art as art
+    finally:
+        sys.path.pop(0)
+    p = art.Px()
+    art.moy(p, 1, 1)
+    want = ["".join("0" if c is None else "1" if c == 0 else "%x" % c for c in row[:8])
+            for row in p.g[:8]]
+    rows = (ROOT / "system_carts" / (slug + ".moy") / "sprites.moygfx").read_text().split()
+    assert [r[8:16] for r in rows[:8]] == want
