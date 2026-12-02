@@ -506,6 +506,14 @@ class FullscreenStackWM:
             return self._keys_stack
         return self._cache_draw
 
+    def full_stack(self):
+        """The whole draw stack as the last rebuild made it: a frame that
+        `draw_stack` answers with this one draws every layer (each other
+        answer is a part of it). What a measurement tells a full frame by
+        (tools/wm_split.py)."""
+        self._ensure_stack()
+        return self._cache_draw
+
     def _keys_alone(self):
         """Whether this frame's one change is the docked keyboard's face
         (`Osk.keys_frame`): nothing dirty, animating or drawn over the

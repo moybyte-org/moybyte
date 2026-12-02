@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   Plan          one event's timed steps, played from inside the frame loop
+#   build         an event's plan over a screen: move, click, wheel, key, drag
+#   Run           the board session: the device code installed, run, read, removed
+#   run_screen    one screen's setup and its events, measured
+#   app_open      one screen's open, timed
+#   summary       a run's record as per-frame means and the frame's figures
+#   row           one line of the live table
+#   report        a run's file as the markdown table
+#   main          the arguments, the screens, the run
 """Where the Python between the kernel and an app spends a frame: the input
 routing, the WM's policy and paint, the bar, the cursor, per screen and per
 event, timed on the live console.
@@ -162,7 +172,7 @@ def _policy():
         r = f()
         S = ws._ws
         S.cur[7] += _D(_T(), t)
-        if r is wm._cache_draw:
+        if r is wm.full_stack():
             S.fullf = 1
         return r
     _set(wm, 'draw_stack', g)
@@ -170,11 +180,9 @@ def _policy():
 def _layers():
     wm = ws.wm
     seen = []
-    for nm in ('_cache_draw', '_quiet_stack', '_repeat_stack', '_pop_stack',
-               '_quiet_pop_stack', '_lead_quiet_stack', '_lead_pop_stack'):
-        for l in (getattr(wm, nm, None) or ()):
-            if not any(l is o for o in seen):
-                seen.append(l)
+    for l in wm.full_stack():
+        if not any(l is o for o in seen):
+            seen.append(l)
     for l in wm.visible_stack_rev():
         if not any(l is o for o in seen):
             seen.append(l)
