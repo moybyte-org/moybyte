@@ -129,7 +129,7 @@ def the_shell_answers_over_serial(board):
 def the_kernel_lit_the_logo(board):
     """First light (native/moy_kernel/moy_boot.h): before any VM, the kernel
     brought the panel up, drew the boot logo and lit the glass, and says when
-    (ms after power-on). The picture is held to the Python boot screen's on
+    (ms after the app's start). The picture is held to the Python boot screen's on
     the host (tests/test_moy_kernel.py)."""
     ms = board.pyval("__import__('moy_kernel').lit()", strict=True)
     print("\nfirst light at %s ms" % ms)

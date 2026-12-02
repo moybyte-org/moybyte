@@ -128,8 +128,14 @@ void moy_kernel_test_crash(bool abort_not_fault);
 // N real VM stops instead, each printing a third line, `KSTOP i/n down`, with
 // the heaps read while no VM runs and the route and lease set before the stop
 // read back (`route=kstop lease=kstop`); the start after it is a RETURN start.
-// When the kernel lit the glass with the logo, ms after power-on; 0: it did not.
+// When the kernel lit the glass with the logo, ms after the app's start
+// (esp_timer's clock, moy_kernel_app_ms); 0: it did not.
 uint32_t moy_kernel_lit_ms(void);
+// When app_main began, ms after a power-on on the RTC's clock: the ROM, the
+// bootloader's image check and load, and the IDF's start before it; 0 after
+// any other reset. The other times here (the stamps, first light) are on
+// esp_timer, which starts a few ms before app_main.
+uint32_t moy_kernel_app_ms(void);
 void moy_kernel_kstop(int n);
 // The console proved itself again: true while kstop has a reset left to run.
 bool moy_kernel_kstop_next(void);
@@ -166,9 +172,10 @@ void moy_kernel_heapwalk(const char *tag);
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
 
 // THE START'S STAMPS (docs/history/kernel_cartpath_2026-10.md section 5.5): ms after
-// power-on of each part of a VM's start. EXIT is the last VM's end -- the
+// the app's start (esp_timer's clock; moy_kernel_app_ms is the boot before it)
+// of each part of a VM's start. EXIT is the last VM's end -- the
 // stopped run's end at a RETURN start, the teardown's first moment at a soft
-// reset, 0 at power-on -- and clears the rest; VM is the next VM's mp_init;
+// reset, 0 at a boot -- and clears the rest; VM is the next VM's mp_init;
 // IMPORTS, WS and WIRED are the console's (desktop_spine: its build begins,
 // the Workstation is built, the wiring is done); FRAME is boot_ok, the first
 // frame the new VM drew (the first after each VM only). 0: not reached.
