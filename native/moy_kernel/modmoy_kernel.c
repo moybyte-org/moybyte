@@ -171,14 +171,15 @@ static mp_obj_t beats_tuple(const int16_t *ms) {
 }
 
 // boot_play() -> (frames, dropped, played_ms, gap_ms_max, draw_us_max, owed,
-// chime, lit_ms, done, fps x 10, draw_us_avg, beats, beats_own, fails), the boot
+// chime, lit_ms, done, fps x 10, draw_us_avg, beats, beats_own, fails,
+// gap_at_ms), the boot
 // animation's figures (moy_boot.h), or None where none played this boot.
 static mp_obj_t mod_boot_play(void) {
     moy_boot_play_stats_t st;
     if (!moy_boot_play_stats(&st)) {
         return mp_const_none;
     }
-    mp_obj_t t[14] = {
+    mp_obj_t t[15] = {
         mp_obj_new_int_from_uint(st.frames), mp_obj_new_int_from_uint(st.dropped),
         mp_obj_new_int_from_uint(st.played_ms), mp_obj_new_int_from_uint(st.gap_ms_max),
         mp_obj_new_int_from_uint(st.draw_us_max), mp_obj_new_int_from_uint(st.owed),
@@ -186,9 +187,9 @@ static mp_obj_t mod_boot_play(void) {
         mp_obj_new_int_from_uint(st.frames * 10000u / MOY_BOOT_ANIM_STILL_MS),
         mp_obj_new_int_from_uint(st.frames ? st.draw_us_sum / st.frames : 0u),
         beats_tuple(st.beat_ms), beats_tuple(st.beat_own_ms),
-        mp_obj_new_int_from_uint(st.fails),
+        mp_obj_new_int_from_uint(st.fails), mp_obj_new_int_from_uint(st.gap_at_ms),
     };
-    return mp_obj_new_tuple(14, t);
+    return mp_obj_new_tuple(15, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_play_obj, mod_boot_play);
 

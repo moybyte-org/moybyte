@@ -466,7 +466,7 @@ static void play_task(void *arg) {
     uint32_t chime_at = MOY_BOOT_ANIM_CHIME_MS * 1000u;
     chime_at = chime_at > ring_us ? chime_at - ring_us : 0u;
     uint32_t still_us = MOY_BOOT_ANIM_STILL_MS * 1000u;
-    uint32_t last_slot = 0, last_us = 0;
+    uint32_t last_slot = 0, last_us = 0, last_td = 0;
     int i = 1;
     for (;;) {
         uint32_t t = since_t0_us();
@@ -497,9 +497,11 @@ static void play_task(void *arg) {
         }
         if (t - last_us > P.st.gap_ms_max * 1000u) {
             P.st.gap_ms_max = (t - last_us) / 1000u;
+            P.st.gap_at_ms = last_td / 1000u;
         }
         last_slot = slot;
         last_us = t;
+        last_td = td;
         uint32_t next = (slot + 1u) * PERIOD_US;
         sleep_until(next < still_us ? next : still_us);
     }

@@ -115,6 +115,7 @@ typedef struct {
     uint32_t dropped;           // MOY_BOOT_PLAY_FPS's slots that got no frame
     uint32_t played_ms;         // first frame to the hand-back
     uint32_t gap_ms_max;        // the longest between two frames
+    uint32_t gap_at_ms;         // ...and the animation's time on glass through it
     uint32_t draw_us_max;       // the longest frame's draw
     uint32_t draw_us_sum;       // every frame's draw, summed (over frames: the mean)
     uint32_t owed;              // console frames shipped at the hand-back (0: none owed)
