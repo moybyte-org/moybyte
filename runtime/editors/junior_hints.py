@@ -74,6 +74,7 @@ class Hints:
         self._actor = None          # the hero's actor when last read
         self._won = False           # the run's `won` when last read
         self.far = {}               # level -> the hero's furthest x in it
+        self.far_y = {}             # level -> the hero's y there
         self.stall = 0.0            # play since the furthest point last grew
         self.restarts = 0           # restarts since it last grew
         self.stage = 0              # 0 none, 1 hint 1, 2 hint 2
@@ -90,6 +91,7 @@ class Hints:
         self._ever = False          # it stood in this attempt
         self._last_y = None
         self.x = 0                  # the hero's last x and y in the level
+        self.y = 0
         self.won = False
         self.card = False           # the first open's card shows (§4.5)
         self.made = 0.0             # seconds left of "you made a game" (§4.5)
@@ -249,8 +251,10 @@ class Hints:
             return
         x = a.x - j.mapview().origin(level)[0] * 8
         self.x = x
+        self.y = a.y - j.mapview().origin(level)[1] * 8
         if x > self.far.get(level, -1):
             self.far[level] = x
+            self.far_y[level] = self.y
             self.stall = 0.0
             self.restarts = 0
         elif playing:

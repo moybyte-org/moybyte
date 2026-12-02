@@ -1934,6 +1934,27 @@ def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junio
     assert pointed() == ("add", 1, -1)
 
 
+def test_hint_one_shows_where_moy_stopped_getting_further(junior):
+    """Hint 1's first picture is the problem (§4.4): a miniature of the
+    level where the hero's furthest point is, the hero there."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    ws.ns["px"] = 160 + 40                  # Moy at the gap's edge
+    _frames(ws, drv, 3)
+    _restart(ws, drv, 3)
+    hn = j.hints
+    assert hn.current() == (Hn.LEVEL, 1, 1) and hn.far[1] >= 40
+    drawn = []
+    real = j._tile_sprite
+    j._tile_sprite = lambda cv, t, x, y, s: (drawn.append(t), real(cv, t, x, y, s))
+    _frames(ws, drv, 1)
+    j._tile_sprite = real
+    assert j.kinds().tile_of("moy") in drawn
+    _shot(ws, "hint-1-mini")
+
+
 def _pointed(j):
     got = j.hints.pointed()
     return None if got is None else [t for r, t in j._targets if r == got[0]][0]

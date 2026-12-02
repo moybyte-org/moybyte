@@ -593,7 +593,11 @@ child is stuck.
   The bubble holds pictures only: the same tile pictures the Rules page shows
   and a miniature of the game where it helps. With **Aa** on, a short line of
   words goes under them, for the grown-up.
-- **The bubble starts with whose page** the hint's step is on: the thing
+- **Hint 1 starts with the problem:** a miniature of the level the frame
+  plays where the hero stopped getting further, six cells square at one
+  pixel a pixel, the hero standing at its furthest point; then whose page,
+  the missing action dashed, and a "?".
+- **The bubble names whose page** the hint's step is on: the thing
   (Moy, the coin, the cloud), or the level's mark.
 - **Hint 2's hand follows the child.** It points at the next target on the
   path (a tab, a page, a +, a tile in the open picker). A step on a page is

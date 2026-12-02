@@ -1593,15 +1593,17 @@ class Junior:
             rule = c.get("rule") or c.get("add")
             act = c.get("number") or (rule[1] if rule else None)
             when = rule[0] if rule else None
+            if stage < 2 and self._mini(cv, th, (r[0], r[1] - 2 * u, 48 * u, 48 * u), u):
+                r[0] += 54 * u
             self._whose(cv, page, r, u)
-            r[0] += T + 8 * u
+            r[0] += T + 6 * u
             if stage < 2:
                 if act in R.ACTIONS:
                     self._act(cv, th, act, None, tuple(r), u, words=False)
                     self._dashed(cv, (r[0] - 3 * u, r[1] - 3 * u, T + 6 * u, T + 6 * u),
                                  th["value"], u)
-                r[0] += T + 12 * u
-                self._ask(cv, tuple(r), th["value"], 4 * u)
+                r[0] += T + 6 * u
+                self._ask(cv, (r[0], r[1], 24 * u, T), th["value"], 3 * u)
             else:
                 if when:
                     self._when(cv, th, when, tuple(r), u, words=False)
@@ -1740,6 +1742,42 @@ class Junior:
             return
         ox, oy = sh.tile_origin(t)
         cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
+
+    def _mini(self, cv, th, r, u):
+        """Hint 1's first picture, the problem (§4.4): a miniature of the
+        level the frame plays where the hero stopped getting further, six
+        cells by six at one pixel a pixel, the hero there; False where there
+        is nothing to show."""
+        hn = self.hints
+        m = self.mapview()
+        p = self.ws.run.project
+        tm, sh = p.tilemap, p.sheet
+        n = self.level
+        far = hn.far.get(n)
+        if tm is None or sh is None or far is None or not 0 <= n < m.count():
+            return False
+        lw, lh = m.size()
+        k = 6
+        cx = max(0, min(lw - k, far // 8 - 1))
+        fy = hn.far_y.get(n, 0)
+        cy = max(0, min(lh - k, fy // 8 - 3))
+        lx0, ly0 = m.origin(n)
+        s = max(1, r[2] // (8 * k))
+        x, y = r[0] + (r[2] - 8 * k * s) // 2, r[1] + (r[3] - 8 * k * s) // 2
+        cv.rect(x, y, 8 * k * s, 8 * k * s, self.kinds().sky_ink())
+        cv.map(tm, sh, lx0 + cx, ly0 + cy, k, k, x, y, 0, s)
+        hero = self.hero()
+        ox, oy = (lx0 + cx) * 8, (ly0 + cy) * 8
+        for a in m.scene(n).rows:
+            ax, ay = a["x"] - ox, a["y"] - oy
+            if a.get("tag") != hero and 0 <= ax <= 8 * (k - 1) and 0 <= ay <= 8 * (k - 1):
+                self._tile_sprite(cv, a.get("tile", 0), x + ax * s, y + ay * s, s)
+        hx, hy = far - cx * 8, fy - cy * 8
+        if hero and 0 <= hx <= 8 * (k - 1) and 0 <= hy <= 8 * (k - 1):
+            self._sprite(cv, hero, x + hx * s, y + hy * s, s)
+        cv.rrect(x - u, y - u, 8 * k * s + 2 * u, 8 * k * s + 2 * u, 6 * u, None, th["border"],
+                 u)
+        return True
 
     def _whose(self, cv, page, r, u):
         """Whose page a hint's step is on, at the bubble's `r`: the thing,
