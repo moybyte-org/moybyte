@@ -272,3 +272,214 @@ implementation discipline at the same time:
 *(Concept 1 and Concept 3 remain strong runner-ups: Concept 1 is the clearest
 storytelling piece for marketing/trailers, and Concept 3 is a natural unlockable
 or optional "Arcade" boot theme later on.)*
+
+---
+
+## Round 2 — Making, Building Blocks & the Rolling Entrance
+
+Owner feedback on Round 1 narrowed the brief to a tighter synthesis:
+
+- **No game console and no cartridge-into-console.** Moybyte is an OS for
+  making things, not a game console.
+- **Keep Concept 1's Moy and pop-out elements.** Use the canonical 16×16
+  silhouette from `runtime/shell/chrome.py` (with the notch and thin extruded
+  slab proportions, ~24% depth-to-width, instead of Concept 2's chunky cube)
+  and keep the flat-shaded 3D creations bursting out (star, musical note,
+  studded brick, faceted gem, voxel heart, pixel cube).
+- **Keep Concept 2's rolling entrance and toy blocks.** Moy rolling/tumbling
+  across tiles into place is the signature move (the Dreamcast callout), and
+  building blocks anchor the making motif for kids and adults alike — playful
+  without reading babyish, crisp enough to impress.
+
+### Round 2 interactive previews
+
+Serve `docs/design/boot_concepts/` locally (`python3 -m http.server`) so
+WebAudio loads `chime_moy_chosen.wav`:
+
+- `04_maker_domino.html` — Concept 4: **Maker Stepping-Stones (Roll & Burst)**
+- `05_block_atelier.html` — Concept 5: **Block Atelier (Midnight Workbench)**
+- `06_kinetic_bridge.html` — Concept 6: **Kinetic Block Bridge (Build & Bloom)**
+
+---
+
+### Concept 4 — Maker Stepping-Stones (Roll & Burst)
+
+**Idea in one line:** A thin canonical 3D Moy slab rolls corner-over-corner
+across tactile stepping tiles onto a Moy Day builder's plinth on "da", rises
+architectural wooden blocks while Concept 1's creations burst out on E3/G3,
+and hands over pixel-for-pixel into the real Moy Day splash.
+
+![Concept 4 screenshot strip](04_maker_domino_strip.png)
+
+#### Beat sheet (`3.80 s` total · chime fires at `0.80 s`)
+
+| Time | Chime beat | On-screen action |
+|---|---|---|
+| `0.00 – 0.80 s` | Silence (wind-up) | Opens on Moy Day (`#eceef3`) with its exact pastel backdrop circles (`#e2e5ee`, `#e5e3f1`) under an orthographic camera. Thin-slab 16×16 Moy rolls end-over-end across three tactile stepping tiles; each strike depresses the tile and flips its cap to MOY64 red, orange, and sky blue. |
+| `0.80 s` | **"da" (C3)** | Final 90° roll lands Moy square on the white-and-indigo Builder's Plinth with toy squash-and-stretch while a crisp opaque `#4c3fd6` octagonal ring snaps outward around the plinth base. |
+| `0.80 – 1.16 s` | `0.36 s` breath | Moy settles upright on the plinth as the stepping tiles begin retracting cleanly into the desk. |
+| `1.16 s` | **E3** | Left architectural block columns (indigo/sky stepped block, coral-and-yellow bridge, and the Moy Day white card monolith behind Moy) rise from the tabletop as the 3D golden star (`#ffec27`), sky gem (`#29adff`), and crimson voxel heart (`#ff004d`) burst upward on parabolic arcs. |
+| `1.29 s` | **G3** | Right block towers click upward (sky/emerald tower and orange/pink stepped block) as the tangerine musical note (`#ffa300`), emerald studded brick (`#00e436`), and bubble-pink cube (`#ff77a8`) burst out symmetrically. |
+| `1.42 s` | **B3** | Moy gives a joyful hop-shimmy, a spinning golden missing-byte mini-block arcs above the top-right notch, and lowercase `moybyte` (with `#4c3fd6` stripe) flips upright below. |
+| `1.50 – 3.80 s` | Ring-out & handover | Moy flashes a crisp pixel wink (`2.05 – 2.24 s`). At `2.48 – 3.55 s`, blocks telescope down and creations tuck away as the orthographic camera glides dead-front into the exact `moy_boot_logo_render` splash. |
+
+#### How to build it on P4 and S3
+
+- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Pure **orthographic
+  projection** (zero per-vertex division, zero frustum clipping edge cases).
+  Thin-slab Moy uses a static 2D greedy-merged front/back face table plus an
+  extruded perimeter rim (~120 visible tris after backface culling); the
+  plinth, stepping tiles, and architectural blocks are convex boxes in fixed
+  back-to-front ring order (`back monolith -> rear towers -> plinth -> Moy ->
+  bursting creations`), requiring centroid sorting only across the 6 small
+  floating props.
+- **ESP32-P4 (400 MHz dual RISC-V + PPA, 1024×600 / 1280×800):** `moy_ppa`
+  fills the stored theme ground and stamps the two flat backdrop circles
+  (`native/moy_gfx/moy_backdrop.c`). Core 0 rasterizes the scene straight into
+  the native `1024×600` DSI back buffer via `mg_tri` (`native/moy_gfx/moy_gfx_kernels.c`)
+  and draws the wordmark with `moy_scr_draw`.
+  - **Budget:** **~260–310 visible triangles** peak (`1.92 s`), ~125 K filled
+    pixels/frame at full `1024×600`, locked **60 fps**.
+  - **Memory:** ~6 KB flash (merged Moy slab + box list + 6 prop tables),
+    **~12 KB internal SRAM**, **0 B extra PSRAM**.
+- **ESP32-S3 (240 MHz dual Xtensa, 320×240 SPI):** Runs the same orthographic
+  scene through banded `moy_scr_draw` strips, reducing the 6 floating props to
+  4 core silhouettes (star, gem, note, studded brick) and omitting the two outer
+  foreground blocks to keep 320×240 airy.
+  - **Budget:** **~160–195 visible triangles** peak, ~26 K filled pixels/frame,
+    steady **35–40 fps** (SPI-flush bound).
+  - **Memory:** ~5 KB flash, **~8 KB internal SRAM**, **0 B extra PSRAM**.
+- **Build cost:** **~1.5 to 2 weeks** (1 engineer).
+
+---
+
+### Concept 5 — Block Atelier (Midnight Workbench)
+
+**Idea in one line:** Thin canonical Moy rolls down a floating staircase of
+studded building blocks in Moy Night space onto a dark studio workbench on
+"da", magnetically snaps those blocks into an architectural skyline while
+creations erupt on E3/G3, and pirouettes 360° into the Moy Night splash.
+
+![Concept 5 screenshot strip](05_block_atelier_strip.png)
+
+#### Beat sheet (`3.80 s` total · chime fires at `0.80 s`)
+
+| Time | Chime beat | On-screen action |
+|---|---|---|
+| `0.00 – 0.80 s` | Silence (wind-up) | Opens on Moy Night (`#0f1127`) with opaque dark-indigo backdrop discs under a `32°` perspective camera. Thin-slab 16×16 Moy roll-hops down three floating studded building blocks, lighting each block's cap red, orange, and yellow as it springs under impact. |
+| `0.80 s` | **"da" (C3)** | Moy touches down squarely on the dark slate Maker Workbench (`#23274b` with a `#b6a8f7` edge rim and recessed 4-tile mat). The workbench recoils cleanly and a crisp opaque lavender square frame pulses outward around its perimeter. |
+| `0.80 – 1.16 s` | `0.36 s` breath | Workbench and Moy settle from impact while the three lit stair blocks hover above-left. |
+| `1.16 s` | **E3** | The three stair blocks glide magnetically behind the workbench and stretch into a stepped indigo/slate/sky skyline beside a rising pegboard monolith (carrying 4 MOY64 color swatches); the golden star, crimson heart, and sky gem erupt leftward on sweeping arcs. |
+| `1.29 s` | **G3** | An emerald-and-orange studio L-block slides magnetically onto the right side of the workbench while the tangerine note, emerald studded brick, and pink maker cube erupt rightward. |
+| `1.42 s` | **B3** | Thin-slab Moy rises cleanly above the workbench with a poised 360° vertical pirouette while lowercase `moybyte` (with `#b6a8f7` bar) flips upright below. |
+| `1.50 – 3.80 s` | Ring-out & handover | Creations bob in a symmetrical dark-mode halo; from `2.55 – 3.65 s`, the workbench, skyline, and creations slide cleanly away as the camera settles straight-on onto the canonical Moy Night splash. |
+
+#### How to build it on P4 and S3
+
+- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Fixed-point Q16.16
+  perspective projection (`fov 32°`, 1 reciprocal per vertex), backface culling,
+  3-shade RGB565 Lambert LUT, and per-object layer sorting (`monolith & skyline
+  -> workbench -> Moy -> 6 creations`). Because the stair blocks glide on
+  analytic linear/cubic paths behind the table plane, they never intersect Moy
+  or the workbench.
+- **ESP32-P4 (400 MHz dual RISC-V + PPA, 1024×600 / 1280×800):** `moy_ppa`
+  clears to `#0f1127` and stamps the two Moy Night backdrop circles; Core 0
+  rasterizes directly at native `1024×600` (or `512×300` with 2× PPA upscale
+  if wider headroom is desired) and draws the crisp `moybyte` wordmark.
+  - **Budget:** **~290–340 visible triangles** peak (`1.92 s`), ~135 K filled
+    pixels/frame, locked **60 fps**.
+  - **Memory:** ~7 KB flash, **~16 KB internal SRAM**, **0 B extra PSRAM**.
+- **ESP32-S3 (240 MHz dual Xtensa, 320×240 SPI):** Banded `moy_scr_draw` pass;
+  replaces the 6 cylinder block studs with flat cap bevel boxes and trims the
+  creations from 6 to 4 primitives (star, gem, note, brick).
+  - **Budget:** **~175–210 visible triangles** peak, ~30 K filled pixels/frame,
+    steady **30–35 fps** (SPI-flush bound).
+  - **Memory:** ~6 KB flash, **~9 KB internal SRAM**, **0 B extra PSRAM**.
+- **Build cost:** **~2 to 2.5 weeks** (1 engineer).
+
+---
+
+### Concept 6 — Kinetic Block Bridge (Build & Bloom)
+
+**Idea in one line:** Colorful building blocks flip into a bridge just ahead of
+rolling thin-slab Moy on Moy Day, lock onto a white-and-indigo keyframe block
+on "da", then split and re-stack into cantilevered towers that launch Concept
+1's creations into a semicircular halo.
+
+![Concept 6 screenshot strip](06_kinetic_bridge_strip.png)
+
+#### Beat sheet (`3.80 s` total · chime fires at `0.80 s`)
+
+| Time | Chime beat | On-screen action |
+|---|---|---|
+| `0.00 – 0.80 s` | Silence (wind-up) | Opens on Moy Day (`#eceef3`) under a low-angle `28°` tracking camera. Red, orange, yellow, and emerald building blocks flip up from below just ahead of thin canonical Moy's rolling edge — literally building the path as Moy tumbles corner-over-corner across them with tactile spring dips. |
+| `0.80 s` | **"da" (C3)** | Moy rolls square onto the newly flipped white-and-indigo Keyframe Block at center; the block recoils, a crisp opaque `#4c3fd6` diamond shock-frame expands beneath it, and the 4 bridge blocks lock into a clean horizontal ribbon. |
+| `0.80 – 1.16 s` | `0.36 s` breath | Moy recovers from its landing squash atop the keyframe block while the camera settles into centered symmetry. |
+| `1.16 s` | **E3** | The bridge blocks break formation, rise, and re-stack into balanced cantilevered wooden-block towers flanking Moy (red/orange/yellow on the left, emerald base on the right) while the golden star, sky gem, and crimson voxel heart launch from the left tower into a high arc. |
+| `1.29 s` | **G3** | Architectural capstones (sky/indigo prism on the right, indigo/white cap on the left) drop magnetically onto the towers while the tangerine note, emerald studded brick, and pink cube launch symmetrically from the right tower. |
+| `1.42 s` | **B3** | Thin-slab Moy lifts off the keyframe block with a crisp 360° twirl showing off its thin silhouette, a golden missing-byte cube pops beside the notch, and lowercase `moybyte` flips upright below. |
+| `1.50 – 3.80 s` | Ring-out & handover | From `2.55 – 3.65 s`, the towers and keyframe block drop cleanly out of view, the halo creations tuck behind Moy, and the camera levels straight-on into the canonical Moy Day `moy_boot_logo_render` splash. |
+
+#### How to build it on P4 and S3
+
+- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Slight-perspective
+  (`fov 28°`) integer rasterizer reusing the exact same 4 bridge boxes as the
+  E3 tower bodies — zero extra geometry between wind-up and climax! Fixed
+  depth order (`towers & capstones -> keyframe block -> Moy -> halo creations`)
+  keeps sorting trivial because the towers sit behind `z = -0.55` while Moy
+  rolls at `z = 0`.
+- **ESP32-P4 (400 MHz dual RISC-V + PPA, 1024×600 / 1280×800):** `moy_ppa`
+  clears the stored theme ground and stamps the backdrop circles; Core 0
+  rasterizes directly into the native `1024×600` DSI back buffer via `mg_tri`.
+  - **Budget:** **~275–325 visible triangles** peak (`1.92 s`), ~120 K filled
+    pixels/frame at full `1024×600`, locked **60 fps**.
+  - **Memory:** ~6.5 KB flash, **~14 KB internal SRAM**, **0 B extra PSRAM**.
+- **ESP32-S3 (240 MHz dual Xtensa, 320×240 SPI):** Banded `moy_scr_draw` pass
+  with the same 4 morphing bridge blocks, 1 simplified capstone per tower, and
+  4 core floating props (star, gem, note, brick).
+  - **Budget:** **~165–200 visible triangles** peak, ~25 K filled pixels/frame,
+    steady **35–40 fps** (SPI-flush bound).
+  - **Memory:** ~5.5 KB flash, **~8 KB internal SRAM**, **0 B extra PSRAM**.
+- **Build cost:** **~2 weeks** (1 engineer).
+
+---
+
+### Round 2 Comparison & Recommendation
+
+| Criterion | 4 · Maker Stepping-Stones | 5 · Block Atelier | 6 · Kinetic Block Bridge |
+|---|---|---|---|
+| **Visual world** | **Moy Day (adapts cleanly to Night)** | Moy Night studio workbench | **Moy Day (adapts cleanly to Night)** |
+| **Dreamcast roll move** | Crisp 90° corner-pivot roll across lighting tiles | Parabolic roll-hop down floating studded blocks | **Self-building bridge flips up ahead of rolling Moy** |
+| **Moy proportions** | Thin canonical 16×16 slab (notch + wink) | Thin canonical 16×16 slab (360° pirouette) | Thin canonical 16×16 slab (360° twirl) |
+| **Handover to real splash** | **Pixel-exact orthographic Moy Day lockup** | Clean to Moy Night; color cut to Moy Day | **Clean low-angle level-out to Moy Day lockup** |
+| **Peak visible tris (P4 / S3)** | **~310 / ~195** | ~340 / ~210 | ~325 / ~200 |
+| **SRAM / Flash budget (P4)** | **~12 KB / ~6 KB** | ~16 KB / ~7 KB | ~14 KB / ~6.5 KB |
+| **320×240 clarity** | **Sharpest — orthographic lines** | Very crisp contrast | Very strong |
+| **Build effort** | **~1.5–2 weeks** | ~2–2.5 weeks | ~2 weeks |
+
+#### Which Round 2 concept to ship: **Concept 4 — Maker Stepping-Stones (Roll & Burst)** (with **Concept 6** as close runner-up)
+
+**Ship Concept 4.** It reconciles every piece of Round 1 feedback without
+compromise and remains the leanest C implementation across P4 and S3:
+
+1. **Unmistakably a maker OS, zero console baggage.** Tactile stepping tiles,
+   a white-and-indigo Moy Day builder's plinth, rising wooden-block columns,
+   and Concept 1's bursting star, gem, heart, note, studded brick, and pixel
+   cube tell the whole "build and make" story cleanly for kids and adults alike.
+2. **Fixes Concept 2's chunky cube while keeping its best magic.** Moy keeps
+   its exact thin 16×16 extruded silhouette and notch from Concept 1, performs
+   the crisp Dreamcast-style corner-pivot roll across color-flipping tiles,
+   keeps the golden missing-byte gag above the notch, and adds a cheeky pixel
+   wink during ring-out.
+3. **Orthographic precision + lowest C risk.** Zero perspective divides, zero
+   frustum clipping edge cases, ~12 KB SRAM / ~6 KB flash, locked 60 fps at
+   native `1024×600` on P4 and 35–40 fps on S3, and an exact handover into
+   `moy_boot_logo_render` on both Moy Day and Moy Night (reading the stored
+   theme from `moy_kernel_splash_pal`).
+
+*(If you want slightly higher kinetic spectacle and are willing to spend half a
+week more on perspective transforms, **Concept 6 — Kinetic Block Bridge** is a
+compelling runner-up: blocks flipping into a bridge ahead of rolling Moy and
+re-stacking into towers turns "making" into the physics itself. **Concept 5 —
+Block Atelier** is the strongest dark-mode counterpart if Moy Night becomes the
+default hero theme.)*
