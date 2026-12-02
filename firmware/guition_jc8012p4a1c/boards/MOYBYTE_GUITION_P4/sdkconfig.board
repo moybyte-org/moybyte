@@ -8,6 +8,14 @@
 # bootloader refuse it on this chip. MicroPython's sdkconfig.p4 supplies
 # CONFIG_ESP32P4_REV_MIN_0, which this makes selectable.
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+# Built for v1.0 and later, not upstream's v0.0: every board here is v1.x
+# (esptool reads v1.3), and ESP-IDF clocks the flash at 40 MHz on a v0.0
+# build. At 80 MHz the bootloader loads the image, and the app runs and reads
+# its frozen modules from flash, at twice the rate.
+CONFIG_ESP32P4_REV_MIN_0=
+CONFIG_ESP32P4_REV_MIN_100=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 
 # PSRAM at 200MHz: the 800x1280@60Hz DPI scan-out streams ~123MB/s from the
 # PSRAM framebuffer (MORE than the Waveshare's 104MB/s); at the default speed
@@ -87,6 +95,16 @@ CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
 # to the previous slot automatically; moy_runtime.run_desktop makes that call
 # once the desktop is up, which is what makes a healthy boot mean "healthy".
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
 
 # --- ESP-Hosted SDIO clock: 20 MHz, not the 40 the component defaults to ---
 # At 40 MHz this board's SDIO link to its C6 fails reads under a sustained
@@ -180,6 +198,13 @@ CONFIG_WIFI_RMT_TX_BA_WIN=32
 # above is IDF's default here), so the trigger is absent -- re-check that
 # issue before ever moving the line size.
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+
+# The C6's start: hosted resets it at the console's first Bluetooth (or WiFi)
+# start, sleeps this long, then retries the SDIO card's init every 100 ms for
+# up to 1.5 s (sdio_drv.c's ensure_slave_bus_ready). Its default sleep, 1500
+# ms, was most of the keyboard's start in the boot, on the VM's task; the
+# retries are what wait for the C6 now.
+CONFIG_ESP_HOSTED_SDIO_RESET_DELAY_MS=300
 
 # HCI debug logging OFF (upstream's sdkconfig.p4_wifi_common ships it ON).
 # Ruled out as the BT-on-2.12-slave breaker during the 2026-08-24 bisect, and

@@ -46,6 +46,16 @@ CONFIG_ESP_COREDUMP_CHECK_BOOT=n
 # one the build is made to carry.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
+
 # Cache geometry: the T-Deck's #63 A/B verdict (32KB icache / 64KB dcache)
 # adopted as the starting point -- same chip, same VM-reads-frozen-bytecode +
 # gc-heap-in-PSRAM + panel-DMA-through-one-dcache workload.
