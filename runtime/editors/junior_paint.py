@@ -79,7 +79,7 @@ class JuniorPaint:
         self._doc = None            # the backdrop picture (artwork.PaintDocument)
         self._doc_of = None         # the cart path it was read from
         self._src = None            # the image text it was read from or painted into
-        self._top = None            # its last undo step when the press began
+        self._was = None            # its last undo step when the press began
         self._text = None           # its .moyimg text, where unsaved
         self._blank = True          # it has no pixel painted
 
@@ -247,7 +247,7 @@ class JuniorPaint:
             return
         if self.pic == K.PICTURE:
             d = self._doc
-            self._top = d.history[-1] if d.history else None
+            self._was = d.history[-1] if d.history else None
             ink = 0 if self.tool == "erase" else pe.color
             d.snapshot()
             if self.tool == "fill":
@@ -296,7 +296,7 @@ class JuniorPaint:
             if d is None or not d.action_live:
                 return None
             d.finish()
-            if (d.history[-1] if d.history else None) is self._top:
+            if (d.history[-1] if d.history else None) is self._was:
                 return None
             self._publish()
             return ("paint", K.PICTURE)
