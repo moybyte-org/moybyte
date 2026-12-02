@@ -12,7 +12,6 @@
 #include "moy_boot.h"
 #include "moy_boot_anim.h"
 #include "moy_chime.h"
-#include "moy_scr.h"
 #include "moy_kmem.h"
 #include "moy_tasks.h"
 
@@ -47,6 +46,9 @@ uint32_t moy_aud_rendered(void);
 #pragma weak moy_aud_rendered
 
 #if defined(MOY_KERNEL_PANEL) && MOY_KERNEL_BOOT_PLAY
+
+// A board with no panel (the headless Zeros) stages no moy_gfx.
+#include "moy_scr.h"
 
 #ifndef MOY_BOOT_PLAY_SCAN
 #define MOY_BOOT_PLAY_SCAN 0
