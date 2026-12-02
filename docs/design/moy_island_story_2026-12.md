@@ -8,6 +8,14 @@ quotes below are what the animation says, not text on screen.
 Stage order (owner, 2026-12-02): this story first, then its animated
 scenes, then the games.
 
+## Art decisions (owner, 2026-12-02)
+
+- **Characters are 16x16 in the games and in Junior, the world's tiles 8x8.**
+  Moy and the guardians need the room for faces and outfits, and a child
+  still draws the world in 8x8 tiles. Moy's Jump keeps its 8x8 Moy until
+  its levels are reworked as the island's capstone.
+- **The story's cartoons are vector style, the games pixel art.**
+
 ## The pitch
 
 Moy Island is where every game on the console is made. Its games are built
