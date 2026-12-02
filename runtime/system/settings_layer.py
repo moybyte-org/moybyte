@@ -1113,6 +1113,13 @@ class SettingsLayer(Layer):
             # instruction to go find the IP somewhere else.
             rows = rows + (("webhost", "WEB CONSOLE", "webhost"),
                            ("paired", "PAIRED BROWSERS", "paired"))
+        if own_pw:
+            # CONSOLE PASSWORD: where this console keeps its own (a page a
+            # console serves asks that console's, `InstallServer.locked`)
+            rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
+        rows = rows + (("services", "SERVICES", "page"),)
+        # the update rows stay last: a fresh open reaches UPDATE ONLINE with
+        # one ArrowUp (the browser suites lean on it)
         if upd:
             rows = rows + (("update", "UPDATE FW", "action"),)
         if onl:
@@ -1133,11 +1140,6 @@ class SettingsLayer(Layer):
             # owner's choice, device/zero_offline.py; the page's
             # firmware/web_runner/offline_link.py).
             rows = rows + (("offline", "Works offline", "action"),)
-        if own_pw:
-            # CONSOLE PASSWORD: where this console keeps its own (a page a
-            # console serves asks that console's, `InstallServer.locked`)
-            rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
-        rows = rows + (("services", "SERVICES", "page"),)
         self._rows_off = off
         self._rows_pw = own_pw
         self._rows_bt = bt

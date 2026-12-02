@@ -56,12 +56,16 @@ def test_passwd_sets_and_removes_the_password(system):
     ws = WS()
     d = Door(ws)
     assert not ssh_service.is_set(ws)
-    assert sh_roles.r_passwd(d, ["s3cret-pw"]) == 0
+    # a password on the command line would sit in the scrollback: refused
+    assert sh_roles.r_passwd(d, ["s3cret-pw"]) == 2
+    assert not ssh_service.is_set(ws)
+    ssh_service.set_password(ws, "s3cret-pw")
     text = (system / "password").read_text()
     salt = text.split("$")[3]
     assert text == ssh_service.hashed("s3cret-pw", salt) + "\n"
     assert ssh_service.is_set(ws)
-    assert sh_roles.r_passwd(d, []) == 0 and d.text.startswith("password set\nhost key ")
+    d.text = ""
+    assert sh_roles.r_passwd(d, ["-S"]) == 0 and d.text.startswith("password set\nhost key ")
     assert sh_roles.r_passwd(d, ["-d"]) == 0
     assert not (system / "password").exists()
     assert sh_roles.r_passwd(d, ["a", "b"]) == 2
