@@ -276,6 +276,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # the frame the last draw_stack routed.
         self._repeat_stack = [_RepeatLayer(self)]
         self._painted_f = -2
+        self._moved_f = -2                # the last painted frame the desk moved on
         self._repeats_n = 0
         # A quiet frame still owing a buffer the last change (a full frame
         # came before it) copies the last painted frame whole, which holds
@@ -354,6 +355,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._desk_tile = 0               # the system button's state the cache holds
         self._tile_shown = 0              # ...and the one the buffers last took
         self.backdrop_disabled = False   # A/B measurement knob (P4 remote `cache`)
+        self._backdrop_short = -1         # the window count a capture lacked the memory at
         self._backdrop_unsupported = False  # the root canvas can't snapshot pixels
                                             # (the web CommandCanvas, #113): stop
                                             # re-trying the capture every drag frame
@@ -2217,7 +2219,16 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         retained buffer carries the change before partial frames resume."""
         ws = self.ws
         self._ensure_stack()
-        follows = self._painted_f == ws.frame_state.frames_drawn - 1
+        f = ws.frame_state.frames_drawn
+        # Something that moved on its own outside the windows on the last
+        # painted frame (a live wallpaper, an unlock's banner, a notice) and
+        # is still now has left it: this frame is a change, never a copy of
+        # that one, and the desk renders whole and is cached again.
+        moved = self.desk_moves(1 / 60)
+        ended = self._moved_f == f - 1 and not moved
+        if moved:
+            self._moved_f = f
+        follows = self._painted_f == f - 1 and not ended
         same_pop = self._pop_seq == self._pop_seq_f
         same_wash = self._wash_seq == self._wash_seq_f
         self._painted_f = ws.frame_state.frames_drawn
@@ -2257,7 +2268,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # The popover (bit 64) rides the quiet stack too: its rect is the
         # frame's damage, never a reason to repaint the desk.
         pop = self._pop_live()
-        still = self._still()
+        still = self._still() and not ended
         # A window over the game's casts its shadow on it and must stay over
         # it: the quiet stack repaints the game window alone, so not then.
         quiet = (still and "desktop" in self.windows and not self._player_under

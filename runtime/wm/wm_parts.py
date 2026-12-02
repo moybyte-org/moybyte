@@ -134,6 +134,7 @@ class _Win:
         # place; `_chrome_sig` is the count that moves with it
         self._chrome_keys = [None] * 10
         self._chrome_gen = 0
+        self._chrome_streak = 0          # painted frames in a row each buffer took it
         self._frame_rect = [0, 0, 0, 0]   # (x, y, w, h) handed to the frame's draw
         self._shown = [0, 0, 0, 0]        # `_shown_rect`'s answer, kept
         self._strip_rect = [0, 0, 0, 0]   # the strip the strip page is drawn on, kept

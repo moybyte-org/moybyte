@@ -4695,6 +4695,112 @@ def test_a_repeated_frame_counts_for_the_desk_and_window_streaks(tmp_path):
     assert seen == ring.full(drv)
 
 
+def test_a_tap_after_a_strip_change_and_its_repeats_draws_no_chrome(tmp_path):
+    """The strip changes (a window opens, a page brings its title), the
+    frames after it repeat it into the other buffers, and they count for
+    the chrome as they do for the desk: the next tap's frames draw the
+    window's content alone -- no frame, no strip, no desk restore -- and
+    every buffer ends as whole repaints leave it."""
+    import ui_draw
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    ws.open_settings()
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    win = wm.windows["settings"]
+    cx, cy, cw, ch = win.content_rect()
+    drawn = []
+    real_frame, real_restore = ui_draw.frame, wm._blit_backdrop_cache
+    ui_draw.frame = lambda *a: drawn.append("chrome") or real_frame(*a)
+    wm._blit_backdrop_cache = lambda: drawn.append("desk") or real_restore()
+    try:
+        drv.touch(cx + cw // 2, cy + ch - 4)      # the page's empty foot
+        ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+    finally:
+        ui_draw.frame = real_frame
+        del wm._blit_backdrop_cache
+    assert drawn == []
+    assert win._chrome_streak == wm.retained_n()
+    assert list(ring.bufs) == ring.full(drv)
+
+
+def test_a_banner_that_goes_takes_a_whole_frame_and_the_next_tap_no_desk(tmp_path):
+    """A window opens under an unlock's banner (an app's first open on a
+    fresh console): the desk moves under it, so no frame of it caches the
+    desk. The frame after the banner goes is a change -- the desk renders
+    whole and is cached again, never a copy of the banner's last frame --
+    its repeats bring the other buffers to it, and the next tap's frames
+    restore no desk and draw no chrome."""
+    import ui_draw
+    from widgets import _ticks_ms
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+    ws.toast_until = _ticks_ms() + 60000      # up however slow the frames run
+    ws.open_settings()
+    assert set(ring.settle(drv, 4)) == {"full"}
+    assert not wm._backdrop_valid
+    ws.toast_until = _ticks_ms() - 1          # its time is up
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    assert wm._backdrop_valid and wm._desk_streak == wm.retained_n()
+    assert list(ring.bufs) == ring.full(drv)
+    ring.settle(drv)
+    win = wm.windows["settings"]
+    cx, cy, cw, ch = win.content_rect()
+    drawn = []
+    real_frame, real_restore = ui_draw.frame, wm._blit_backdrop_cache
+    ui_draw.frame = lambda *a: drawn.append("chrome") or real_frame(*a)
+    wm._blit_backdrop_cache = lambda: drawn.append("desk") or real_restore()
+    try:
+        drv.touch(cx + cw // 2, cy + ch - 4)
+        ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+    finally:
+        ui_draw.frame = real_frame
+        del wm._blit_backdrop_cache
+    assert drawn == []
+    assert list(ring.bufs) == ring.full(drv)
+
+
+def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path):
+    """The desk's cache is a glass-sized buffer; where a board's memory
+    refuses it, the desk renders live -- but only until a window opens or
+    closes, when the capture is tried once more, never on every frame and
+    never given up for the session (a Guition P4's PSRAM in pieces after a
+    relayout dropped the cache cost every later frame its desk, 85 ms)."""
+    ws, drv, ring = _scrim_desk(tmp_path, windows=True)
+    wm = ws.wm
+    rc = ws.sys_canvas
+    real = rc.new_layer
+    asks = []
+
+    def short(w, h, *a, **k):
+        if (w, h) == (rc.w, rc.h):
+            asks.append((w, h))
+            raise MemoryError("memory allocation failed")
+        return real(w, h, *a, **k)
+    rc.new_layer = short
+    try:
+        wm.drop_backdrop()
+        wm._backdrop_valid = False
+        ws.mark_dirty()
+        ring.settle(drv)
+        ws.mark_dirty()
+        ring.settle(drv)
+        assert len(asks) == 1                      # once, not every frame
+        assert not wm._backdrop_valid and not wm._backdrop_unsupported
+    finally:
+        del rc.new_layer
+    wm.close_window_kind("calc")                   # what is free moved
+    ring.settle(drv)
+    assert wm._backdrop_valid
+    ws.mark_dirty()
+    ring.settle(drv)
+    assert list(ring.bufs) == ring.full(drv)
+
+
 def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     """After a change every other buffer is owed it: a calm desk pays them
     at once, each the last painted frame repeated (its buffer copied, §14.6),

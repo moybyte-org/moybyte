@@ -115,20 +115,31 @@ class WindowPaint:
         # every GC collect then scans a bigger heap, collect cost climbed
         # 13ms -> 380ms over one browsing session -- the owner's "the more the
         # kinetic scroll activates the slower it gets".
-        if self._backdrop_unsupported or self.backdrop_disabled:
+        if (self._backdrop_unsupported or self.backdrop_disabled
+                or self._backdrop_short == len(self.windows)):
             return
         try:
             cache = self._ensure_backdrop()
             self.ws.perf.note_cost("desk.backdrop")
             cache.blit_strip(self.root_canvas, 0, 0)
             self._backdrop_valid = True
+            self._backdrop_short = -1
             self._desk_tile = self.ws.bar_layer.tile_on()
-        except Exception:  # noqa: BLE001 -- a failed capture (OOM, or a
-            self._backdrop_valid = False   # recording root with no pixels to
-            self.drop_backdrop()          # snapshot) forfeits the cache; the
-            # drag re-renders live. Mark the mechanism unsupported so the next
-            # frames don't retry (#113: each retry allocated a fresh layer --
-            # on the web root that leaked one RecordingLayer per drag frame).
+        except MemoryError:
+            # The glass's worth of memory was not there (a board's PSRAM in
+            # pieces): the desk renders live until a window opens or closes,
+            # which moves what is free, and the capture is tried once more
+            # then -- never every frame, since a refused buffer has evicted
+            # the pool and compacted the heap first.
+            self._backdrop_valid = False
+            self.drop_backdrop()
+            self._backdrop_short = len(self.windows)
+        except Exception:  # noqa: BLE001 -- a recording root with no pixels
+            self._backdrop_valid = False   # to snapshot forfeits the cache;
+            self.drop_backdrop()          # the drag re-renders live. Mark the
+            # mechanism unsupported so the next frames don't retry (#113:
+            # each retry allocated a fresh layer -- on the web root that
+            # leaked one RecordingLayer per drag frame).
             self._backdrop_unsupported = True
 
     def _gesture_extent(self, out=None):
@@ -1252,15 +1263,17 @@ class WindowPaint:
     def _repeat_note(self):
         """A repeated frame's buffer holds what the last frame's held, so it
         counts as that frame painted once more: the streaks of buffers that
-        hold the desk's cache, each window's stamp and the chips advance as
-        an unchanged whole frame advances them, and its shown ring entry is
-        the last frame's, the page unchanged."""
+        hold the desk's cache, each window's stamp and chrome and the chips
+        advance as an unchanged whole frame advances them, and its shown ring
+        entry is the last frame's, the page unchanged."""
         n = self.retained_n()
         if self._backdrop_valid and self._desk_streak < n:
             self._desk_streak += 1
         for win in self.windows.values():
             if not win.minimized:
                 win._stamp_streak = getattr(win, "_stamp_streak", 0) + 1
+                if win._chrome_streak < n:
+                    win._chrome_streak += 1
         if self._chip_streak < n:
             self._chip_streak += 1
         f = self.ws.frame_state.frames_drawn
