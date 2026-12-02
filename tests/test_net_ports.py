@@ -352,3 +352,40 @@ def test_a_live_match_narrows_the_ports_and_never_the_game_s_net_send(two):
     a.stop()
     clock.advance(1000)
     assert _writes(41, h, P.PORT_BURST + 1)[-1] == H.BUSY, "outside a match: the port's own"
+
+
+def _header(name):
+    import re
+    from pathlib import Path
+    head = (Path(__file__).resolve().parents[1] / "native" / "moy_play" / "moy_match.h").read_text()
+    return int(re.search(r"#define MOY_MATCH_%s (\d+)" % name, head).group(1))
+
+
+def test_a_console_whose_port_hears_company_probes_no_channel(two):
+    """A free console visits a probe channel one beacon tick in PROBE_EVERY,
+    deaf to its home channel meanwhile; one whose open port queued a frame in
+    the last PORT_HOLD_MS stays home, where the Zero buttons talking to it
+    are (#85), and probes again once they have been quiet that long."""
+    _air, clock, a, b = two
+    beacon, hold = _header("BEACON_MS"), _header("PORT_HOLD_MS")
+    _open(41, "port=42")
+
+    def ticks(n, talk):
+        chans = []
+        for i in range(n):
+            if talk:
+                assert b.port_send(42, b"MPJ\x01ZERO") == 0
+            clock.advance(beacon)
+            _hear(a)
+            chans.append(a.wlan.ch)
+        return chans
+
+    assert set(ticks(8, False)) != {1}, "a lone console probes"
+    while a.wlan.ch != 1:
+        clock.advance(beacon)
+        _hear(a)
+    b.start()
+    assert b.open_port(42) == 0
+    assert set(ticks(12, True)) == {1}, "company on a port holds the channel"
+    quiet = ticks(hold // beacon + 8, False)
+    assert set(quiet[:hold // beacon]) == {1} and set(quiet) != {1}

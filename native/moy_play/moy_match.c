@@ -1633,8 +1633,9 @@ static moy_match_port_t *port_of(moy_match_t *m, uint16_t port) {
 }
 
 // A T_PORT frame: queued on its port where the port is open and hears the
-// sender (WHO IS HEARD).
-static void on_port(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n) {
+// sender (WHO IS HEARD), and the port marked as heard at `now` (THE CHANNEL).
+static void on_port(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, size_t n,
+                    uint32_t now) {
     if (n < MOY_MATCH_PORT_HDR || n - MOY_MATCH_PORT_HDR > MOY_MATCH_MSG_MAX) {
         return;
     }
@@ -1642,6 +1643,8 @@ static void on_port(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, si
     if (q == NULL || (q->from == MOY_MATCH_FROM_MATCH && !from_partner(m, mac))) {
         return;
     }
+    q->heard = now;
+    q->has_heard = true;
     if (q->n >= MOY_MATCH_PORT_DEPTH) {
         q->drops++;
         return;
@@ -1681,7 +1684,7 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
             }
             return;
         case MOY_MATCH_T_PORT:
-            on_port(m, mac, msg, n);
+            on_port(m, mac, msg, n, now);
             return;
         case MOY_MATCH_T_BEAM:
             on_beam(m, mac, msg, n, now);
@@ -1829,6 +1832,13 @@ static void tune(moy_match_t *m, uint32_t now) {
             kin = true;
         }
     }
+    for (int i = 0; i < MOY_MATCH_PORTS; i++) {
+        const moy_match_port_t *q = &m->ports[i];
+        if (q->port != 0 && q->has_heard
+                && (int32_t)(now - q->heard) <= MOY_MATCH_PORT_HOLD_MS) {
+            kin = true;
+        }
+    }
     kin = kin || beam_holds_channel(m);
     if (want == 0) {
         want = beam_rests(m, now);
@@ -1952,6 +1962,7 @@ int moy_match_port_open(moy_match_t *m, uint16_t port, int from) {
             q->drops = q->sent = q->refused = 0;
             q->budget.credit = MOY_MATCH_PORT_BURST * 1000u;
             q->budget.has_at = false;
+            q->has_heard = false;
             return 0;
         }
     }

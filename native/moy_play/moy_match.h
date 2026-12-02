@@ -217,6 +217,10 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // no guest joined to the lobby it hosts, every PROBE_EVERY-th beacon tick it visits the next channel of the probe
 // list for one tick, and a pinned peer heard there is followed to its
 // channel for as long as it is heard. A pinned console never moves; a live match never tunes.
+// A console one of whose open ports heard a frame in the last PORT_HOLD_MS
+// has company where it is and probes nothing: a probe's tick deafened a
+// Party Pack host to the Zero buttons pressed on its channel, and a press
+// sent then was lost (2026-12-02, #85).
 // A pinned console answers a free one on its cart that arrives with its beacon
 // at once, so a probe's one tick hears it whatever its own tick's phase.
 // A beacon says the channel its sender rests on, home while it probes, and a
@@ -230,6 +234,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_BEAM_PROBE_MS 150
 #define MOY_MATCH_BEAM_PROBE_HOME 4
 #define MOY_MATCH_PEER_TTL_MS 2000
+#define MOY_MATCH_PORT_HOLD_MS 5000     // two of a Zero button's keepalives, and some
 #define MOY_MATCH_DRAIN_MAX 24
 #define MOY_MATCH_START_TRIES 12
 #define MOY_MATCH_BYE_SENDS 3
@@ -417,6 +422,8 @@ typedef struct {
     uint8_t n, head;
     uint32_t drops;
     uint32_t sent, refused;             // frames this port sent, sends its budget refused
+    uint32_t heard;                     // when it last heard a frame (has_heard)
+    bool has_heard;
     moy_match_budget_t budget;
     uint8_t mac[MOY_MATCH_PORT_DEPTH][6];
     uint8_t len[MOY_MATCH_PORT_DEPTH];
