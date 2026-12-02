@@ -1105,6 +1105,11 @@ class SettingsLayer(Layer):
             # USB DRIVE (runtime/system/usb_drive.py): the card on a computer
             # over USB, where the board has the driver; General's last row.
             rows = rows + (("usb_drive", "USB DRIVE", "action"),)
+        if own_pw:
+            # CONSOLE PASSWORD: where this console keeps its own (a page a
+            # console serves asks that console's, `InstallServer.locked`)
+            rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
+        rows = rows + (("services", "SERVICES", "page"),)
         if web:
             # WEB CONSOLE (moycore plan 3.4): serve the wasm console from this
             # board, so a browser on the same network opens YOUR carts. Its own
@@ -1113,11 +1118,6 @@ class SettingsLayer(Layer):
             # instruction to go find the IP somewhere else.
             rows = rows + (("webhost", "WEB CONSOLE", "webhost"),
                            ("paired", "PAIRED BROWSERS", "paired"))
-        if own_pw:
-            # CONSOLE PASSWORD: where this console keeps its own (a page a
-            # console serves asks that console's, `InstallServer.locked`)
-            rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
-        rows = rows + (("services", "SERVICES", "page"),)
         # the update rows stay last: a fresh open reaches UPDATE ONLINE with
         # one ArrowUp (the browser suites lean on it)
         if upd:
