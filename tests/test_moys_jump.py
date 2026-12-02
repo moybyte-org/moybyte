@@ -595,15 +595,16 @@ def test_with_a_pull_up_is_the_leap_and_none_comes_at_the_top(game):
 
 def test_the_backdrop_picture_draws_over_the_sky_and_under_the_map(game):
     """The level's drawing code draws the cart's paint image `backdrop`
-    after the sky and before the map, screen-fixed, its black see-through
-    (docs/junior_learning_2026-12.md §6.2); the starter ships none, so it
-    draws nothing until a child paints one."""
+    after the sky and before the map, its black see-through
+    (docs/junior_learning_2026-12.md §6.2); on a one-screen level it stands
+    still. The starter ships none, so it draws nothing until a child paints
+    one."""
     from runtime.moyimg import encode_moyimg
     draw = _hat(_program()["scripts"], "on_draw")["c"]
     kinds = [b["t"] for b in draw]
-    assert kinds[kinds.index("cls") + 1] == "draw_image" and \
-        draw[kinds.index("cls") + 1]["p"] == {"name": "backdrop", "x": 0, "y": 0}
-    assert kinds.index("draw_image") < kinds.index("camera") < kinds.index("draw_map")
+    assert kinds.index("cls") < kinds.index("draw_image") < kinds.index("camera") \
+        < kinds.index("draw_map")
+    assert draw[kinds.index("draw_image")]["p"]["name"] == "backdrop"
     assert not (CART / "images").exists()
     ws = game
     go(ws, 2)                           # a level whose map is not at x 0
@@ -622,6 +623,123 @@ def test_the_backdrop_picture_draws_over_the_sky_and_under_the_map(game):
     assert ws.ns["level"] == 2
     cv = ws.run.canvas
     assert [cv.pix(x, y) for x, y in spots] == [8, sky, before[2]]
+    step(ws, 40, ("right",))            # Moy walks; a one-screen level's camera stays
+    assert ws.ns["px"] > ox(2) + 30 and ws.ns["cx"] == ox(2)
+    assert [cv.pix(x, y) for x, y in spots] == [8, sky, before[2]]
+
+
+# -- levels wider than the screen --------------------------------------------
+
+def home(n):
+    """Where level `n` lives once it has a width: two homes of three
+    screens to a row of the map, from the third row of screens."""
+    return n % 2 * 3 * LEVEL_W, (2 + n // 2) * LEVEL_H
+
+
+def widen(ws, level, screens, backdrop=None):
+    """The cart's copy with level `level` made `screens` screens wide, as
+    Junior's Map makes it (its home, the ground across the new screens'
+    foot, its setting) and, with `backdrop` (a 160x120 picture), that
+    picture painted; opened and played on that level."""
+    from runtime.carts.editors_sheet import TileMap
+    from runtime.moyimg import encode_moyimg
+    cart = next(c for c in ws.carts.all if c.get("title") == TITLE)
+    path = Path(cart["path"])
+    tm = TileMap.from_hex((path / "map.moymap").read_text())
+    x0, y0 = ox(level) // 8, oy(level) // 8
+    hx, hy = home(level)[0] // 8, home(level)[1] // 8
+    tm.resize(max(tm.w, hx + 60), max(tm.h, hy + 15))
+    for cy in range(15):
+        for cx in range(60):
+            t = tm.mget(x0 + cx, y0 + cy) if cx < 20 else 16 if cy == 13 else 17 if cy == 14 \
+                else -1
+            tm.mset(hx + cx, hy + cy, t)
+    (path / "map.moymap").write_text(tm.to_hex())
+    sc = path / "scenes" / ("level%d.moyscene" % (level + 1))
+    rows = json.loads(sc.read_text())
+    for r in rows:
+        r["x"] += home(level)[0] - ox(level)
+        r["y"] += home(level)[1] - oy(level)
+    sc.write_text(json.dumps(rows))
+    (path / "config.json").write_text(json.dumps({"screens%d" % (level + 1): screens}))
+    if backdrop is not None:
+        ws.carts_store.save_image(cart, "backdrop", encode_moyimg(LEVEL_W, LEVEL_H, backdrop))
+    ws.carts.reload(cart)
+    open_cart(ws, TITLE)
+    ws.ns["sfx"] = lambda n, *a: None
+    step(ws, 2)
+    go(ws, level)
+    assert (ws.ns["lx"], ws.ns["ly"], ws.ns["lw"]) == home(level) + (screens * LEVEL_W,)
+
+
+def test_a_wide_level_lives_in_its_home_and_moy_walks_across_it(game):
+    """A level with the setting `screens<n>` is that many screens wide, in
+    its home on the map (JuniorMap.home); Moy leaves it through the right
+    edge of its last screen."""
+    ws = game
+    widen(ws, 0, 3)
+    lx, ly = home(0)
+    assert ws.ns["px"] == lx + START[0] and ws.ns["py"] == ly + START[1]
+    assert walk_right(ws, 600)
+    assert ws.ns["level"] == 1
+
+
+def test_the_camera_follows_moy_across_a_wide_level(game):
+    """The camera keeps Moy in the middle of the screen, never past the
+    level's ends."""
+    ws = game
+    widen(ws, 0, 2)
+    lx = home(0)[0]
+    seen = []
+    for _ in range(400):
+        step(ws, 1, ("right",))
+        if ws.ns["level"] != 0:
+            break
+        seen.append((ws.ns["px"], ws.ns["cx"]))
+    assert seen[0][1] == lx                             # at the start, the level's left end
+    assert all(cx == max(lx, min(px - 76, lx + LEVEL_W)) for px, cx in seen)
+    assert any(lx < cx < lx + LEVEL_W for _px, cx in seen)
+    assert seen[-1][1] == lx + LEVEL_W                  # at the end, its last screen
+    assert ws.ns["level"] == 1
+
+
+def test_the_backdrop_scrolls_at_half_the_cameras_speed(game):
+    """On a wide level the backdrop picture draws at half the camera's x,
+    side by side with itself so it never runs out; the map scrolls at the
+    camera's."""
+    ws = game
+    pix = bytearray(LEVEL_W * LEVEL_H)
+    for y in range(LEVEL_H):
+        pix[y * LEVEL_W + 100] = 8                      # a post at x 100, the sky round it
+    widen(ws, 0, 3, backdrop=pix)
+    cv = ws.run.canvas
+    lx = home(0)[0]
+
+    def post():
+        return [x for x in range(LEVEL_W) if cv.pix(x, 60) == 8]
+
+    assert ws.ns["cx"] == lx and post() == [100]
+    for _ in range(600):
+        step(ws, 1, ("right",))
+        if ws.ns["level"] != 0:
+            break
+        d = ws.ns["cx"] - lx
+        want = [x for x in (100 - round(d / 2), 260 - round(d / 2)) if 0 <= x < LEVEL_W]
+        assert post() == want, (d, post())
+    assert d == 2 * LEVEL_W                             # its last screen reached
+
+
+def test_the_shipped_levels_are_one_screen_with_a_still_camera(game):
+    """Without the setting each level is its one screen: the camera at its
+    left edge, its right edge the way on, as before levels could be wide."""
+    ws = game
+    assert ws.run.project.config.get("screens1") is None
+    for level in range(LEVELS):
+        go(ws, level)
+        assert (ws.ns["lx"], ws.ns["ly"], ws.ns["lw"]) == (ox(level), oy(level), LEVEL_W)
+        place(ws, ox(level) + 140, ws.ns["py"])
+        step(ws, 1)
+        assert ws.ns["cx"] == ox(level)
 
 
 PLAYED = ROOT / "tests" / "fixtures" / "moys_jump_played.json"
