@@ -2081,15 +2081,37 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
     j.play_level(6)
     _frames(ws, drv, 2)
     assert not awarded
-    ws.ns["px"] = 6 * 160 + 150
+    ws.ns["px"] = 140                                             # level 7: the second row of screens
     _frames(ws, drv, 2)
     ws.ns["next_level"]()                                         # the last: YOU WIN
     _frames(ws, drv, 2)
-    assert ws.ns["won"] == 1
-    hn._moved_on(6, 7)
+    assert ws.ns["won"] == 1                                      # read as moving on
     assert hn.finished() and awarded == [Hn.BADGE]
     _tap(ws, drv, lambda t: t == ("tab", "map"))
     _shot(ws, "map-stars")
+
+
+def test_play_full_screen_counts_and_a_level_beaten_there_earns_its_star(junior):
+    """Junior's Play holds the game full screen, where Junior's frame is not
+    drawn: its hints still read the run (§4.1), so a stall there raises the
+    hint the child sees on coming back, and a level beaten there has its
+    star."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    _tap(ws, drv, lambda t: t == ("play",))
+    assert ws.wm.windows["desktop"].own and not ws.editor_app.playing()
+    _restart(ws, drv, 3)
+    assert j.hints.current() == (Hn.LEVEL, 1, 1)
+    ws.ns["px"] = 160 + 140
+    _frames(ws, drv, 2)
+    ws.ns["next_level"]()
+    _frames(ws, drv, 2)
+    assert j.hints.stars() == {1}
+    drv.escape()
+    _frames(ws, drv, 2)
+    assert ws.run.player.watch is None and j.level == 2
 
 
 def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):

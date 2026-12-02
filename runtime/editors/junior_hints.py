@@ -12,9 +12,11 @@
 Junior watches the run it hosts, never the cart (rule L1), and reads the
 program only to pick a hint (rule L2).
 
-WHAT IT READS. The program's `level`, the hero's actor in the run's world
+WHAT IT READS. The program's `level` and `won` (the last level left, its
+YOU WIN), the hero's actor in the run's world
 (a new actor object while the level stays is a restart), the keys the game
-holds, and the time the game has them. Per level it keeps the hero's
+holds, and the time the game has them, in Junior's frame and in its Play
+full screen alike (`EditorApp.junior_runs`). Per level it keeps the hero's
 furthest point to the right and how long it has played since that last grew.
 
 STUCK (§4.2). 15 seconds of play, or three restarts, with no new furthest
@@ -67,6 +69,7 @@ class Hints:
         """A cart (or a session) begins: nothing seen, nothing shown."""
         self._level = None          # the run's level when last read
         self._actor = None          # the hero's actor when last read
+        self._won = False           # the run's `won` when last read
         self.far = {}               # level -> the hero's furthest x in it
         self.stall = 0.0            # play since the furthest point last grew
         self.restarts = 0           # restarts since it last grew
@@ -185,7 +188,7 @@ class Hints:
         hint raised where the child is stuck."""
         ws = self.ws
         j = self.j
-        if not self.challenges() or not ws.editor_app.playing():
+        if not self.challenges() or not ws.editor_app.junior_runs():
             return
         dt = min(dt, 0.1)
         self.clock += dt
@@ -199,12 +202,16 @@ class Hints:
         else:
             self.idle += dt
         a = self._hero()
+        won = ns.get("won")
         if self._level is not None and level != self._level:
             self._moved_on(self._level, level)
+        elif won and not self._won and level == self._level:
+            self._moved_on(level, level + 1)        # the last level: the game's YOU WIN
         elif a is not None and self._actor is not None and a is not self._actor:
             self._restarted()
         self._level = level
         self._actor = a
+        self._won = bool(won)
         if a is None:
             if self.kind is None and playing:
                 self._show(NOHERO, 1)
@@ -299,6 +306,7 @@ class Hints:
         restart and no level moving on of the game's own."""
         self._level = None
         self._actor = None
+        self._won = False
 
     def edited(self, page=None):
         """An edit: the idle clock starts again, and a hint whose path goes

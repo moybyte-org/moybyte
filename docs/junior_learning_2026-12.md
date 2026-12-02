@@ -464,7 +464,9 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 ### 3.11 Beaten, skipped and finished
 
 - **A level is beaten** when the game moves on from it while Moy is in its
-  right quarter. A rule that skips a level from its start ("always → next
+  right quarter; the last level moves on into the game's YOU WIN (its
+  `won`). Junior reads this in its frame and in its Play full screen alike
+  (§4.1). A rule that skips a level from its start ("always → next
   level") moves the game on, but beats nothing.
 - **A beaten level** of the six gets a star on its Map thumbnail; Level 1's
   thumbnail has no star. Each thumbnail also wears its level's new thing
