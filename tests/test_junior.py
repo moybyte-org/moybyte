@@ -742,7 +742,7 @@ def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
     assert ws.wm.input_holder() == "menu"
     _tap(ws, drv, lambda t: t == ("game",))
     assert ws.wm.input_holder() == "desktop"
-    _tap(ws, drv, lambda t: t == ("page", "critter"))
+    _tap(ws, drv, lambda t: t == ("page", R.LEVEL))
     assert ws.wm.input_holder() == "menu"
 
 
@@ -1390,7 +1390,7 @@ def test_the_drawers_hold_the_starters_kinds_each_in_its_look(jmap):
     j = _j(ws)
     k = j.kinds()
     assert k.drawer(K.GROUND) == [16, 17, 18]
-    assert k.drawer(K.BACKDROP) == [K.SKY, 12, 13, 14, 15, 19, 20, 21, 22, 23]
+    assert k.drawer(K.BACKDROP) == [K.SKY, 12, 13, 14, 15, 19, 20, 21, 22, 23, 28, 29]
     assert k.drawer(K.THINGS) == ["moy", "coin", "flag", "critter", "door", "spikes", "gate",
                                   "cloud"]
     _shot(ws, "map-ground")
@@ -1488,7 +1488,10 @@ def test_a_thing_dragged_to_ground_becomes_solid_cells_and_back_again(jmap):
     assert coin in j.kinds().drawer(K.GROUND) and len(j._done) == 1
     assert "coin" not in j.kinds().drawer(K.THINGS)
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
-    _tap(ws, drv, lambda t: t == ("page", "coin"))
+    assert ("page", "coin") not in [t for _r, t in j._targets]   # no coin cell on Level 1
+    j.play_level(3)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("page", "coin"))               # Level 4's coin cells
     _shot(ws, "rules-unplaced")
     # one Undo takes all of it back: the coins, the flag, the object's picture
     _tap(ws, drv, lambda t: t == ("undo", False))
@@ -2204,11 +2207,20 @@ def test_the_rules_tabs_are_the_levels_things(junior):
     ws, drv = junior
     j = _j(ws)
     tabs = lambda: [t[1] for _r, t in j._targets if t[0] == "page"]
-    assert tabs() == ["moy", "critter", R.LEVEL]                 # Level 1: Moy alone
+    assert tabs() == ["moy", R.LEVEL]                            # Level 1: Moy alone
     j.play_level(3)
     _frames(ws, drv, 2)
-    assert tabs() == ["moy", "coin", "critter", "door", R.LEVEL]
+    assert tabs() == ["moy", "coin", "door", R.LEVEL]            # not the drawer's critter
     assert len(j.pages()) == 9                                   # every kind keeps a page
+    m = j.mapview()                                              # the critter stamped
+    m.stamp = "critter"                                          # on Level 4 alone
+    j.stamp_at((8, 12))
+    _frames(ws, drv, 2)
+    assert tabs() == ["moy", "coin", "critter", "door", R.LEVEL]
+    for n in (0, 1, 4, 6):
+        j.play_level(n)
+        _frames(ws, drv, 2)
+        assert "critter" not in tabs(), n
 
 
 def _restart(ws, drv, n=1):
@@ -2250,6 +2262,57 @@ def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junio
     assert pointed() == ("add", 1, -1)
 
 
+def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior):
+    """From a level's start Moy's resting bubble is its goal card (§4.4):
+    whose page, the trigger its fix wants, a "?", then Moy at the end; that
+    page's tab wears a ring, and a tap on the card opens the page. Moy at
+    Level 4's closed door gets a "?" over it, and three touches with no
+    progress are hint 1, with no stall waited; a level with its star has no
+    card."""
+    ws, drv = junior
+    j = _j(ws)
+    hn = j.hints
+    th = ws.theme_colors
+    _jump(ws, drv)
+    hn.card = False
+    j.play_level(3)
+    _frames(ws, drv, 3)
+    assert hn.current() is None and hn.goal_level() == 3
+    _rect(ws, lambda t: t == ("goal", "coin"))
+    _shot(ws, "goal-card")
+    _tap(ws, drv, lambda t: t == ("goal", "coin"))
+    assert (j.tab, j.page) == ("rules", "coin")
+    from runtime.host_canvas import make_system_canvas
+    ink = make_system_canvas(1, 1)
+    ink.rect(0, 0, 1, 1, th["value"])
+    cv = ws.glass_canvas
+    at = lambda x, y: memoryview(cv._buf).cast("H")[y * cv.w + x]
+    x, y, w, h = _rect(ws, lambda t: t == ("page", "coin"))
+    assert at(x - 3, y + h // 2) == memoryview(ink._buf).cast("H")[0]   # the ring
+    x, y, w, h = _rect(ws, lambda t: t == ("page", "moy"))
+    assert at(x - 3, y + h // 2) != memoryview(ink._buf).cast("H")[0]
+    door = ws.ns["actors"]("door")[0]
+    ws.ns["px"] = door.x - 8                                # against the door
+    _frames(ws, drv, 2)
+    assert hn.asked() == "door" and hn.bumps == 0           # it got further: no stall
+    assert _rect(ws, lambda t: t == ("goal", "coin"))       # Moy asks, beside the game
+    _shot(ws, "goal-ask")
+    _frames(ws, drv, 35)
+    assert hn.asked() is None and _rect(ws, lambda t: t == ("goal", "coin"))
+    for n in range(3):
+        assert hn.current() is None
+        ws.ns["px"] = door.x - 40
+        _frames(ws, drv, 2)
+        ws.ns["px"] = door.x - 8
+        _frames(ws, drv, 2)
+        assert hn.bumps == n + 1
+    assert hn.current() == (Hn.LEVEL, 3, 1)
+    hn.star(3)
+    _frames(ws, drv, 2)
+    assert hn.goal_level() is None
+    assert not [t for _r, t in j._targets if t[0] == "goal"]
+
+
 def test_hint_one_shows_where_moy_stopped_getting_further(junior):
     """Hint 1's first picture is the problem (§4.4): a miniature of the
     level where the hero's furthest point is, the hero there."""
@@ -2285,10 +2348,10 @@ def test_a_followed_hint_opens_the_page_its_rule_is_on_and_points_at_the_step(ju
     j = _j(ws)
     j.play_level(1)
     _frames(ws, drv, 3)
-    _tap(ws, drv, lambda t: t == ("page", "critter"))
+    _tap(ws, drv, lambda t: t == ("page", R.LEVEL))
     _restart(ws, drv, 5)
-    assert j.hints.current() == (Hn.LEVEL, 1, 2) and j.page == "critter"
-    assert _pointed(j) == ("page", "moy")                       # not the critter's + rule
+    assert j.hints.current() == (Hn.LEVEL, 1, 2) and j.page == R.LEVEL
+    assert _pointed(j) == ("page", "moy")                       # not the level's + rule
     _tap(ws, drv, lambda t: t == ("tab", "map"))
     assert _pointed(j) == ("tab", "rules")
     _tap(ws, drv, lambda t: t == ("hint",))
