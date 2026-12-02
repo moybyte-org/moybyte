@@ -1154,16 +1154,16 @@ void moy_hidin_pointer(moy_hidin_t *s, bool has, moy_input_t *table, uint32_t sr
         }
         return;
     }
-    if (dx || dy) {
-        moy_input_ptr_move(p, dx, dy, now);
-    }
-    p->hovers = true;
     bool left = (b & 1) != 0;
-    moy_input_point(table, src, p->x, p->y, left, left && !(s->ptr_held & MOY_INPUT_PB_PRIMARY),
-                    true);
     uint8_t held = (uint8_t)((left ? MOY_INPUT_PB_PRIMARY : 0)
                              | ((b & 2) ? MOY_INPUT_PB_SECONDARY : 0)
                              | ((b & 4) ? MOY_INPUT_PB_MIDDLE : 0));
+    if (dx || dy || wheel || pan || held != s->ptr_held) {
+        moy_input_ptr_move(p, dx, dy, now);     // a notch or a button wakes it as a move does
+    }
+    p->hovers = true;
+    moy_input_point(table, src, p->x, p->y, left, left && !(s->ptr_held & MOY_INPUT_PB_PRIMARY),
+                    true);
     if (held != s->ptr_held) {
         moy_input_set_pointer_buttons(table, src, held);
     }
