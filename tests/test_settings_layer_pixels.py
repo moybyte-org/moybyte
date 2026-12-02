@@ -49,7 +49,9 @@ import pixel_goldens
 # The matrix lives in ONE place. pytest puts tests/ on sys.path, so this is a
 # plain module import; an ImportError here is a loud lockstep failure rather
 # than the silent divergence a copied dict would give.
-from test_shell_goldens import CONFIGS as _ALL, REBASELINE_CMD, UPDATE_ENV, _axes, pick_layout
+import shutil
+
+from test_shell_goldens import CONFIGS as _ALL, MESH_APP, REBASELINE_CMD, UPDATE_ENV, _axes, pick_layout
 from tools.board_config import runtime_file
 from ws_helpers import settle_badges  # noqa: E402
 
@@ -141,6 +143,84 @@ class _Updater(object):
 
     def online_available(self):
         return True
+
+
+class _SshServer(object):
+    """The SSH server's face (native/moy_ssh), which the host's image lacks:
+    a board's Services list SSH where its image carries the server."""
+
+    def __init__(self):
+        self.on = False
+
+    def start(self, path):
+        self.on = True
+
+    def stop(self):
+        self.on = False
+
+    def parked(self):
+        return True
+
+    def stats(self):
+        return (0, 0, 0, 0, 0, 0, 0, self.on)
+
+
+def _access(ws, sl, page, out):
+    """Access's pages: the Console password unset, typed with the two
+    differing, set, and its removal asked; Services with SSH (a stand-in
+    server) and an app's service (Moy Mesh on the stand-in radio), with no
+    password and then with one."""
+    import password_ui as pw
+    import ssh_service
+    import uitree as ui
+    from runtime.host import lora_sim
+    real = ssh_service._N
+    ssh_service._N = _SshServer()
+    folder = os.path.join(str(ws.carts_root), "moymesh.moy")
+    shutil.copytree(MESH_APP, folder)
+    ws.carts.rescan()
+    lora_sim.install()
+    eng = sl.password.page
+
+    def put(**v):
+        def fn():
+            for k, x in v.items():
+                setattr(pw.s, k, x)
+        eng.run(fn, action=None)
+        ui.commit(eng)
+    try:
+        sl.open_page("services")
+        out["services_no_password"] = page(sl._sub)
+        sl.close_page()
+        sl.open_page("password")
+        out["password_unset"] = page(sl._sub, "pw")
+        put(pw="hunter22", again="hunter2")
+        eng.run(pw.save, action="save")
+        ui.commit(eng)
+        out["password_differ"] = page(sl._sub, "again")
+        put(again="hunter22")
+        eng.run(pw.save, action="save")
+        ui.commit(eng)
+        out["password_saved"] = page(sl._sub, "save")
+        sl.close_page()
+        sl.open_page("password")
+        out["password_set"] = page(sl._sub, "remove")
+        eng.run(pw.remove, action="remove")
+        ui.commit(eng)
+        out["password_remove"] = page(sl._sub)
+        sl.back()
+        sl.close_page()
+        sl.open_page("services")
+        out["services"] = page(sl._sub)
+        sl.close_page()
+    finally:
+        ssh_service.set_password(ws, None)
+        ssh_service._N = real
+        lora_sim.remove()
+        shutil.rmtree(folder)
+        ws.carts.rescan()
+    sl._read_access()
+    sl._draw_page()
 
 
 class _UsbLever(object):
@@ -311,6 +391,7 @@ def capture(cfg, carts_dir):
     sl.close_page()
     ws.usb_drive = None
     sl._draw_page()
+    _access(ws, sl, page, out)
 
     ws.home.go_home()
     if cfg["windowed"]:

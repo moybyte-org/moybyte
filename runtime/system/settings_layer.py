@@ -14,11 +14,13 @@ scroll; this layer owns what each row shows and does.
 The groups: General (Wi-Fi, the Bluetooth keyboard where a board has one,
 Appearance, Text size, Layout, Volume, Brightness and Name), Play and Developer (the SETTINGS_TOGGLES registry's ON/OFF
 rows), Power (the idle ladder's rungs), Updates (the web console, the OTA
-channel and the update flows) and About (the version and its channel, the
+channel and the update flows), Access (the console password and the
+services) and About (the version and its channel, the
 board, storage, battery, App permissions, Achievements, Licences and the System log). Brightness is the
 panel light's (the idle ladder's top, `IdleLadder.brightness`); Name stores
 a value nothing applies yet. The Wi-Fi panel, the Bluetooth picker, the
-time zones, the paired browsers, the last crash record, the USB drive, App permissions
+time zones, the paired browsers, the last crash record, the USB drive, the Console password
+(runtime/system/password_ui.py), Services (runtime/system/services_ui.py), App permissions
 (runtime/system/perms_ui.py), Achievements (runtime/system/achievements_ui.py),
 Licences (runtime/system/about_ui.py) and the System log
 (runtime/system/log_ui.py, `open_log`) are pages of
@@ -51,6 +53,8 @@ from achievements_ui import AchievementsPage
 from about_ui import LicencesPage, version_words, board_words
 from log_ui import LogPage
 from perms_ui import PermsPage
+from password_ui import PasswordPage
+from services_ui import ServicesPage
 from settings_ui import SettingsPages
 import wifi_ui as _wifi_ui
 from layers import Layer
@@ -183,7 +187,8 @@ _STABLE_BETA = ("Stable", "Beta")
 _HOME_WORDS = ("Theme", "Carousel", "Grid", "Icons")
 
 _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "System log",
-                "permissions": "App permissions"}
+                "permissions": "App permissions", "password": "Console password",
+                "services": "Services"}
 
 # The hints while the Name is typed (the field's own: Done and Cancel).
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
@@ -315,6 +320,7 @@ class SettingsLayer(Layer):
         self._rows_onl = False
         self._rows_web = False
         self._rows_off = False
+        self._rows_pw = True
         self._rows_c6 = False
         self._rows_usb = False
         self._rows_wifi = True
@@ -334,6 +340,11 @@ class SettingsLayer(Layer):
         # counted at each opening of Settings and each close of their page
         self._usb_seen = -1
         self._paired_words = "None"
+        # Access's rows: the password set or not, the services on, read at
+        # each opening of Settings and each close of their pages; `pw_gen`
+        # moves at every save and removal of the password
+        self._pw_word = self._svc_word = ""
+        self.pw_gen = 0
         # About's pages (docs/history/look_2026-10.md step 32): Achievements, and
         # Licences with a licence's text a page under it
         self._rect = (0, 0, 0, 0)     # the layout's content rect, as the page takes it
@@ -344,6 +355,8 @@ class SettingsLayer(Layer):
         self.licences = LicencesPage(ws.app_context("licences", LicencesPage.NEEDS), self._sub)
         self.syslog = LogPage(self._sub, _pctx.damage, ws)
         self.permits = PermsPage(_pctx, self._sub, _pctx.damage)
+        self.password = PasswordPage(ws, self._sub, _pctx.damage, done=self._pw_done)
+        self.services = ServicesPage(self, self._sub, _pctx.damage)
         self.pages = SettingsPages(self, self._sub, _pctx.damage, self._drop)
         self.wifi = _wifi_ui.WifiPage(self, self._sub, _pctx.damage)
         import settings_rows           # it reads this module's tables: imported once they are made
@@ -366,6 +379,7 @@ class SettingsLayer(Layer):
         self._name_bar("Settings")
         self._about = self._read_about()
         self._read_paired()
+        self._read_access()
         self.rows.open()
 
     # -- About's pages: Achievements, Licences, the System log --------------------
@@ -896,6 +910,37 @@ class SettingsLayer(Layer):
                 print("SETTINGS paired browsers:", exc)
         self._paired_words = str(n) if n else "None"
 
+    def _read_access(self):
+        """The Console password and Services rows' words."""
+        import ssh_service
+        import console_services
+        self._pw_word = "Set" if ssh_service.is_set(self.ws) else "Not set"
+        n = console_services.count_on(self.ws)
+        self._svc_word = "%d on" % n if n else "None on"
+
+    def _pw_done(self, _what):
+        self.pw_gen += 1
+        self._read_access()
+
+    def _pw_open(self, _pid=None):
+        self.password.open()
+
+    def _pw_draw(self):
+        ws = self.ws
+        self.password.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                           _lb.metric_class() == _lb.DESK, self._dt)
+
+    def _svc_open(self, _pid=None):
+        self.services.open()
+
+    def _svc_draw(self):
+        ws = self.ws
+        self.services.draw(ws.sys_canvas, ws.theme_colors, self._content(),
+                           _lb.metric_class() == _lb.DESK, self._dt)
+
+    def _access_close(self):
+        self._read_access()
+
     def _paired_open(self, _pid=None):
         self.pages.open("paired")
 
@@ -991,6 +1036,7 @@ class SettingsLayer(Layer):
         web = getattr(ws, "webhost", None) is not None
         c6u = getattr(ws, "c6_updater", None) is not None
         off = getattr(ws, "console_offline", None) is not None
+        own_pw = getattr(ws, "cart_board", None) is None
         usb = self._usb.drive() is not None
         idle = getattr(ws, "idle_ladder", None)
         tog = self._toggle_rows()
@@ -1004,6 +1050,7 @@ class SettingsLayer(Layer):
                 and bt == self._rows_bt
                 and upd == self._rows_upd and onl == self._rows_onl
                 and web == self._rows_web and c6u == self._rows_c6 and off == self._rows_off
+                and own_pw == self._rows_pw
                 and usb == self._rows_usb 
                 and radio == self._rows_wifi and light == self._rows_light
                 and desk == self._rows_desk
@@ -1074,7 +1121,13 @@ class SettingsLayer(Layer):
             # owner's choice, device/zero_offline.py; the page's
             # firmware/web_runner/offline_link.py).
             rows = rows + (("offline", "Works offline", "action"),)
+        if own_pw:
+            # CONSOLE PASSWORD: where this console keeps its own (a page a
+            # console serves asks that console's, `InstallServer.locked`)
+            rows = rows + (("password", "CONSOLE PASSWORD", "page"),)
+        rows = rows + (("services", "SERVICES", "page"),)
         self._rows_off = off
+        self._rows_pw = own_pw
         self._rows_bt = bt
         self._rows_upd = upd
         self._rows_onl = onl
@@ -1170,6 +1223,9 @@ class SettingsLayer(Layer):
             return
         if kind == "paired":                    # PAIRED BROWSERS: their page
             self.open_page("paired")
+            return
+        if kind == "page":                      # CONSOLE PASSWORD / SERVICES: their page
+            self.open_page(key)
             return
         if kind == "idle":                      # the idle ladder's rungs: OFF, 30S .. 30M
             ws.idle_ladder.step(key, d)
@@ -1518,11 +1574,14 @@ _PAGES = {
                  lambda sl: sl.licences.back()),
     "log": ("about", _L._log_open, None, _L._log_draw, "log", None),
     "permissions": ("about", _L._perms_open, None, _L._perms_draw, "permissions", None),
+    "password": ("password", _L._pw_open, _L._access_close, _L._pw_draw, "password",
+                 lambda sl: sl.password.back()),
+    "services": ("services", _L._svc_open, _L._access_close, _L._svc_draw, "services", None),
 }
 del _L
 # The pages over the rows drawn by a uitree engine: name -> the attribute holding it.
 _ENGINES = {"wifi": "wifi", "achievements": "achievements", "licences": "licences", "log": "syslog",
-            "permissions": "permits"}
+            "permissions": "permits", "password": "password", "services": "services"}
 
 
 def board_name():

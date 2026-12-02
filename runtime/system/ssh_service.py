@@ -17,12 +17,20 @@ console's `wifi_hold` is None, its radio and its mDNS name are up while it
 serves its webhost, and the server rides them, holding, dialling and
 announcing nothing (`_leases`).
 
+Settings' Services turns the server off and on (`switch`): the settings
+row SWITCH, False while it is off, which a start reads, so a password set
+while it is off serves nothing until it is on again.
+
 A stop asked from a session's own command (`passwd -d` over SSH) ends the
 server only after that session (moy_ssh.h, THE RUN), so the radio and the
 name stay until the run reports its tasks parked: a shell wake looks every
 PARK_MS. A start before then cancels the wake and keeps both.
 
   boot(ws)                 at the console's first frame: serve if a password is set
+                           and the switch is on
+  available()              whether this image carries the server
+  switched_on(ws)          Settings' switch: on unless turned off
+  switch(ws, on)           the switch kept, and the server started or stopped
   start(ws)                serve now: also when a browser's claim set the
                            password behind the VM (moy_webhost's `on_password`)
   set_password(ws, pw)     store the password's record (None: remove it), sign
@@ -78,6 +86,7 @@ NAME_MAX = 63
 PREFIX = "moybyte"
 HOST_MAC = b"\x02\x00\x00\x00\xbe\xef"
 PARK_MS = 100
+SWITCH = "ssh"                  # system/settings: False while Settings' Services has it off
 
 _state = {"serving": False, "name": None, "default": None, "park": None}
 
@@ -216,10 +225,30 @@ def rename(ws):
         _announce(ws)
 
 
+def available():
+    return _N is not None
+
+
+def switched_on(ws):
+    system = getattr(ws, "system", None)
+    return system is None or system.get(SWITCH, True) is not False
+
+
+def switch(ws, on):
+    """Settings' switch kept in the settings rows, and the server started
+    (where a password is set) or stopped to match."""
+    ws.system.set(SWITCH, bool(on))
+    if on:
+        start(ws)
+    else:
+        stop(ws)
+
+
 def start(ws):
     """Serve: the radio held for "ssh", the server listening, the name on
-    the network. False with no server in the image or no password set."""
-    if _N is None or not is_set(ws):
+    the network. False with no server in the image, no password set or the
+    switch off."""
+    if _N is None or not is_set(ws) or not switched_on(ws):
         return False
     if _state["serving"]:
         return True

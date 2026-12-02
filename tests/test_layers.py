@@ -85,7 +85,7 @@ CROSSINGS = {
                       ("player",)),
     "app_perms": ("the permission table every tier checks a cart against, and the tier a "
                   "cart runs on, which the Player and the wallpaper route alike",
-                  ("elf_run", "player", "player_pace", "achievements", "perms_ui",
+                  ("elf_run", "player", "player_pace", "achievements", "console_services", "perms_ui",
                    "sched_python", "scheduler", "wallpaper")),
     "layers": ("the Layer base every surface subclasses",
                ("cards_layer", "code_layer", "editor_desk", "paint_layer", "settings_layer",
