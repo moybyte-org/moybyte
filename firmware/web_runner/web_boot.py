@@ -64,6 +64,12 @@ import web_vfs
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump
+from chrome import _ticks_ms, _ticks_diff
+
+try:                        # the boot animation and its chime (native/moy_kernel)
+    import moy_boot as _MB
+except ImportError:
+    _MB = None
 
 _S = {}          # the runner singletons: ws / canvas / driver / sink
 # The output's rate: the page's AudioContext's (audio_rate), so the page plays
@@ -135,7 +141,7 @@ class _RunnerPump(PcmPump):
 
     def tick(self, dt):
         na = self._na
-        if na is None or not (na.active() or _media_open()):
+        if na is None or not (na.active() or _media_open() or _boot_sounds()):
             self.idle = True
             return
         if self.played >= 0:
@@ -175,6 +181,86 @@ class _RunnerPump(PcmPump):
         self.starts = self.fresh
         self.fresh = False
         return n
+
+
+class _BootPlay:
+    """THE BOOT ANIMATION in the browser: what a board's kernel plays at its
+    start (native/moy_kernel/moy_boot.h), played when this console turns on
+    -- its first frames after the page's play button, the gesture that lets
+    the page's audio play -- by the same C (the module `moy_boot`), while the
+    console runs unseen beside it: the page is shown its frames (`buf`,
+    fb_addr) until it ends, then the console's. Where Settings' Boot animation
+    is off, none.
+
+    THE CLOCK is the chime's, as on a board: the chime goes into the mix's
+    background stream at the sample the sink will play at CHIME (the pump's
+    depth ahead), and from then the animation's time is where the sink's
+    count of played samples (`played`) stands against that sample. While the
+    sink does not move (no sink, a context the browser keeps suspended) it is
+    the console's own clock from the first frame, and the chime never starts."""
+
+    def __init__(self, cv, pal, swap):
+        self.w, self.h = cv.w, cv.h
+        self.buf = bytearray(self.w * self.h * 2)
+        self.pal = pal
+        self.swap = swap
+        self.t0 = None
+        self.t = 0
+        self.at = None              # the chime's first sample, in the stream
+        self.seen = -1              # the sink's count as last heard, and when
+        self.moved = 0
+        self.sounds = False
+        self.shows = True           # its picture is the page's
+
+    def step(self, cv, pump, played):
+        """Draw this frame's picture into `buf` (`shows`); False once both
+        it and the chime have ended."""
+        if self.sounds and _MB.chime_over():
+            self.sounds = False
+        if not self.shows:
+            return self.sounds
+        now = _ticks_ms()
+        if self.t0 is None:
+            self.t0 = now
+        if cv.w != self.w or cv.h != self.h:
+            self.shows = False
+            return self.sounds
+        t = _ticks_diff(now, self.t0)
+        if played != self.seen:
+            self.seen = played
+            self.moved = now
+        live = (pump is not None and played >= 0 and pump.rate > 0
+                and _ticks_diff(now, self.moved) < 250)
+        if live and self.at is None:
+            ahead = (pump.sent + pump.n - played) * 1000 // pump.rate
+            if t >= _MB.CHIME - ahead and _MB.chime(pump.rate):
+                self.at = pump.sent + pump.n
+                self.sounds = True
+        if live and self.at is not None:
+            t = _MB.CHIME + (played - self.at) * 1000 // pump.rate
+        if t < self.t:
+            t = self.t
+        self.t = t
+        if t >= _MB.DURATION:
+            self.shows = False
+            return self.sounds
+        _MB.frame(self.buf, self.w, self.h, self.swap, t, self.pal)
+        return True
+
+
+def _boot_sounds():
+    """Whether the boot animation's chime is in the mix (_BootPlay)."""
+    b = _S.get("boot")
+    return b is not None and b.sounds
+
+
+def _boot_made(ws, cv):
+    """The start's boot animation where it plays: Settings' Boot animation
+    (`ws.boot_anim`) on and the module here."""
+    if _MB is None or not getattr(ws, "boot_anim", False):
+        return None
+    return _BootPlay(cv, console.splash_pal(ws.theme_colors),
+                     0 if _wire_is_canonical() else 1)
 
 
 _MEDIA = []
@@ -497,6 +583,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # one shared canvas on the handheld tier. Its buffer is what fb_addr()
     # publishes, so this is the single place the two tiers differ downstream.
     _S["canvas"] = sysc
+    _S["boot"] = _boot_made(ws, sysc)
     _S["driver"] = driver
     au = ws.audio_out
     _S["pump"] = au if isinstance(au, _RunnerPump) else None
@@ -722,6 +809,8 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
       ?linkcheck=1 the match's world check armed on the board's radio link
                    (`live_pump`), as the dev channel's `link check on` arms
                    a console's
+      ?dev=1       the moy CLI's reload loop: no boot animation (_BootPlay),
+                   as the page shows no play button
     A single ?cart=<name> still implies handheld: that url is the one-cart
     player (moy export / the gallery), where a desk around one game is chrome
     nobody asked for. The served carts are the bundle's
@@ -751,6 +840,8 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
         w, h = size if q.get("handheld") and size else (320, 240)
         boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme,
              touches=touches)
+    if q.get("dev") or (cart and not desktop):
+        _S["boot"] = None           # a reload loop, or a game that IS the page
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")
@@ -1100,12 +1191,18 @@ def fb_addr():
     this module has no business tracking.
     """
     import uctypes
-    return uctypes.addressof(_S["canvas"]._buf)
+    return uctypes.addressof(_fb())
 
 
 def fb_len():
     """The framebuffer's length in BYTES (w * h * 2)."""
-    return len(_S["canvas"]._buf)
+    return len(_fb())
+
+
+def _fb():
+    """The frame the page is shown: the boot animation's while it plays."""
+    b = _S.get("boot")
+    return b.buf if b is not None and b.shows and b.t0 is not None else _S["canvas"]._buf
 
 
 # The VM heap's allocation, counted on a page that asks (?meter=1) for a
@@ -1166,6 +1263,12 @@ def _step(dt, played):
     _feed_events()
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
+    boot = _S.get("boot")
+    if boot is not None:
+        shown = boot.shows
+        if not boot.step(_S.get("canvas") or ws.sys_canvas, au, int(played)):
+            _S["boot"] = None
+        painted = painted or shown  # its frame, or the console's again
     clip = _clip_out()
     pcm = _PCM
     pcm[0] = 0

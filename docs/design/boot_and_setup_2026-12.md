@@ -88,22 +88,33 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   heap and no Z-buffer: flat-shaded triangles in painter's order over libmoy's
   integer rasterizers.
 - **Each panel's own path.** Every frame is drawn through a band of
-  internal SRAM, so its overdraw never reaches the PSRAM the VM boots in. An
-  S3's frames go out through its banded flush (`native/moy_flush`) from two
-  PSRAM frames of the task's own, the engine lent to it meanwhile
-  (`moy_flush.h`'s THE LEND); a P4's bands are copied by DMA into its DSI
-  scan buffers, switched zero-copy (`native/p4/moy_dsi`).
-- **The boot goes on beside it.** On an S3 the console draws and presents
-  its boot screen as ever and its last frame is kept as the one owed to the
-  glass; on a P4, whose animation plays in the console's own buffers, the
-  console holds its boot screen until the hand-back
-  (`runtime/boot/device_boot.py`). The animation always finishes, ending on
-  the splash to the pixel, and then the console's owed frame or its next boot
-  screen takes the glass with no cut.
+  internal SRAM, so its overdraw never reaches the PSRAM the VM boots in. On
+  an S3 no frame is ever whole in memory: each band goes to the panel as it
+  is drawn, only the run of it that changed since the frame before, under
+  the store's lock so the card the VM reads takes the shared bus between two
+  bands (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent
+  to the task meanwhile (`moy_flush.h`'s THE LEND); a P4's bands are copied
+  by DMA into its DSI scan buffers, switched zero-copy (`native/p4/moy_dsi`).
+- **The boot goes on beside it.** The console draws no boot screen while
+  the animation plays (`runtime/boot/device_boot.py`), a picture nobody
+  would see; a frame it presents is kept as the one owed to the glass. The
+  animation always finishes, ending on the splash to the pixel, and then the
+  console's owed frame or its next boot screen takes the glass with no cut.
 - **The chime starts in C.** The task plays `moy_chime.c` through the mix's
   background stream (`native/moy_audio/moy_aud.h`) so its "da" reaches the
   speaker at 800 ms, at the console's level as kept for the kernel in NVS
-  (`moy_kernel_volume_kept`); no level kept, or 0, is silence.
+  (`moy_kernel_volume_kept`); no level kept, or 0, is silence. While it
+  plays, the animation's clock is the speaker's (`moy_aud_out_clock`), each
+  frame drawn for when it will be seen, so the frame on the glass is the one
+  for the note heard; the figures say how late each note's frame was.
+- **Settings → Boot animation** turns it off (the still logo), kept beside
+  the volume in NVS (`moy_kernel_boot_anim_kept`).
+- **The browser console plays it too**, when it turns on: its first frames
+  after the page's play button, the gesture that lets the page play sound,
+  with the same C (the module `moy_boot`, `native/moy_kernel/modmoy_boot.c`)
+  and the chime through the page's sink, the sink's count of played samples
+  its clock (`firmware/web_runner/web_boot.py`'s `_BootPlay`); the same
+  Settings row turns it off.
 
 ### 1.4 Per-tier rendering, performance budget & hardware reality
 

@@ -12,8 +12,10 @@
 # `moy_evq`), a process's screen slot (moy_screen_slot.c), the bar's
 # status items (moy_status.c), the queue in front of the notifications and
 # the achievements process (moy_notes.c), the items handed to processes
-# (moy_items.c), and the
-# VM-side stages a staged console's frames run through (moy_loop_board.c). The entry,
+# (moy_items.c), the
+# VM-side stages a staged console's frames run through (moy_loop_board.c), and
+# the boot animation and its chime the browser's start plays (the module
+# `moy_boot`: moy_boot_anim.c, moy_chime.c). The entry,
 # the crash record, the floor and the bus are the esp32 port's
 # (micropython.cmake).
 
@@ -21,7 +23,7 @@ MOY_KERNEL_DIR := $(USERMOD_DIR)
 
 SRC_USERMOD_C += $(MOY_KERNEL_DIR)/modmoy_loop.c $(MOY_KERNEL_DIR)/modmoy_log.c \
     $(MOY_KERNEL_DIR)/modmoy_guard.c $(MOY_KERNEL_DIR)/modmoy_lease.c \
-    $(MOY_KERNEL_DIR)/modmoy_evq.c
+    $(MOY_KERNEL_DIR)/modmoy_evq.c $(MOY_KERNEL_DIR)/modmoy_boot.c
 SRC_USERMOD_LIB_C += $(MOY_KERNEL_DIR)/moy_loop.c $(MOY_KERNEL_DIR)/moy_idle.c \
     $(MOY_KERNEL_DIR)/moy_perf.c $(MOY_KERNEL_DIR)/moy_devch.c $(MOY_KERNEL_DIR)/moy_log.c \
     $(MOY_KERNEL_DIR)/moy_loop_host.c $(MOY_KERNEL_DIR)/moy_loop_board.c \
@@ -31,7 +33,8 @@ SRC_USERMOD_LIB_C += $(MOY_KERNEL_DIR)/moy_loop.c $(MOY_KERNEL_DIR)/moy_idle.c \
     $(MOY_KERNEL_DIR)/moy_evq.c $(MOY_KERNEL_DIR)/moy_super.c $(MOY_KERNEL_DIR)/moy_vmq.c \
     $(MOY_KERNEL_DIR)/moy_screen_slot.c $(MOY_KERNEL_DIR)/moy_status.c \
     $(MOY_KERNEL_DIR)/moy_notes.c \
-    $(MOY_KERNEL_DIR)/moy_items.c
+    $(MOY_KERNEL_DIR)/moy_items.c \
+    $(MOY_KERNEL_DIR)/moy_boot_anim.c $(MOY_KERNEL_DIR)/moy_chime.c
 CFLAGS_USERMOD += -I$(MOY_KERNEL_DIR)
 # The float functions every tier computes alike (README.md, THE FLOAT
 # FUNCTIONS): MicroPython's lib/libm in place of the C library's, without

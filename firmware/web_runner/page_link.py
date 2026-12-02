@@ -95,6 +95,11 @@ class PageLink:
         kw["do"] = do
         self._asks.append(kw)
 
+    def boot_anim(self, on):
+        """Where Settings' Boot animation is kept for the next start
+        (console_settings.SettingsToggles.boot_anim_keep): this page's start
+        reads system/settings itself (web_boot's _BootPlay), so nothing more."""
+
     def toggle_fullscreen(self):
         """Full screen, or out of it."""
         self._ask("fullscreen", on=not self.fullscreen)

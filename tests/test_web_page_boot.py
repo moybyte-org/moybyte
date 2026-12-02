@@ -54,3 +54,18 @@ def booted(monkeypatch):
 ], ids=lambda v: json.dumps(v) if isinstance(v, dict) else "")
 def test_the_address_picks_the_tier_and_its_glass(booted, query, want):
     assert booted(query) == want
+
+
+@pytest.mark.parametrize("query,plays", [
+    ({}, True),
+    ({"start": "1"}, True),
+    ({"dev": "1"}, False),
+    ({"cart": "a.moy"}, False),
+])
+def test_the_boot_animation_plays_where_the_console_turns_on(booted, query, plays):
+    """The boot animation (web_boot._BootPlay) plays where a console turns on,
+    and not in the moy CLI's reload loop or the one-cart player."""
+    import web_boot
+    web_boot._S["boot"] = "made"
+    booted(query)
+    assert (web_boot._S["boot"] is not None) == plays

@@ -5,7 +5,8 @@ board's entry and the VM service (`moy_kernel.c`, over `moy_kernel_int.h`), the 
 (`moy_loop.h`), the crash record and the boot decision (`moy_crash.h`), the
 recovery floor (`moy_recovery.h`, its serial words and screen in
 `moy_recovery_floor.c`) and first light with the boot animation and its chime
-(`moy_boot.h`), the task watchdog the
+(`moy_boot.h`; the browser's start plays them through the module `moy_boot`,
+`modmoy_boot.c`), the task watchdog the
 frame feeds (`moy_wd.c`), the idle
 ladder (`moy_idle.h`), the PERF line (`moy_perf.h`), the dev channel
 (`moy_devch.h`), the OS log (`moy_log.h`, the ring every writer shares and
@@ -64,7 +65,7 @@ every lock is empty and nothing blocks.
 | `moy_pake`, the web login's key job | its one job record | atomics, its handle under a critical section, and a task notification (`moy_webauth.c`) |
 | `moy_live`, the live socket's bridge (one a page's socket) | that socket, the radio's link and ring | atomics on the socket it serves, the ring's latch (`moy_live.c`, `moy_link.c`); the VM never |
 | `moy_save`, the saver | the store, a cart's queued pmem | the store's lock and the bus gate around each record it writes (`native/moy_store/moy_save.h`); its slots' mutex; woken by a task notification |
-| `moy_boot`, the boot animation (a START boot's first seconds) | its own frames or the panel's scan buffers, the panel lent to it, the mix's background stream | the flush's or the DSI's lend (`moy_flush.h`, `native/p4/moy_dsi`), the store's lock around each frame's kick, the mixer's lock; the VM never |
+| `moy_boot`, the boot animation (a START boot's first seconds) | its band (on an S3 the panel's bus, a band at a time) or the panel's scan buffers, the panel lent to it, the mix's background stream | the flush's or the DSI's lend (`moy_flush.h`, `native/p4/moy_dsi`), the store's lock around each band or owed frame on the bus, the mixer's lock; the VM never |
 | `moy_sdhop`, an SPI card's hop (the S3s) | one card transfer asked on a PSRAM stack, run on its internal one | its caller's locks (the store's lock or the USB disk's hold); woken by a task notification, its caller by a binary semaphore (`native/moy_sd/moy_sd.c`) |
 
 **The VM is reached from another task through `moy_vmq.h` only**: a hop
