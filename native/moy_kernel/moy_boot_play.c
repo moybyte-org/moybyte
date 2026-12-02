@@ -16,11 +16,16 @@
 #include "moy_kmem.h"
 #include "moy_tasks.h"
 
-// The mix the chime plays through, where the image has it.
+// The mix the chime plays through, where the image has it. Where it has
+// none, its functions resolve NULL (the weak names below) and the chime never
+// starts, so the type and the state only let this file compile.
+#if !__has_include("moy_aud.h")
+typedef void (*moy_aud_bg_fn)(int16_t *out, int n, int console, int duck);
+#define MOY_AUD_OUT_RUNNING 1
+#endif
 #if __has_include("moy_aud.h")
 #include "moy_aud.h"
 #else
-typedef void (*moy_aud_bg_fn)(int16_t *out, int n, int console, int duck);
 void moy_aud_bg(moy_aud_bg_fn fn);
 void moy_aud_bg_end(moy_aud_bg_fn fn);
 void moy_aud_volume(int level);
@@ -30,7 +35,6 @@ int moy_aud_out_channels(void);
 int moy_aud_out_lead_ms(void);
 bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us);
 uint32_t moy_aud_rendered(void);
-#define MOY_AUD_OUT_RUNNING 1
 #endif
 #pragma weak moy_aud_bg
 #pragma weak moy_aud_bg_end
@@ -47,7 +51,6 @@ uint32_t moy_aud_rendered(void);
 #ifndef MOY_BOOT_PLAY_SCAN
 #define MOY_BOOT_PLAY_SCAN 0
 #endif
-#include "esp_heap_caps.h"
 #if MOY_BOOT_PLAY_SCAN
 #include "esp_async_memcpy.h"
 #include "esp_cache.h"
@@ -59,6 +62,7 @@ uint32_t moy_aud_rendered(void);
 // to ship of a band only the run of pieces that changed since the frame
 // before, and nothing of a band that did not.
 #define SPAN 32
+#define BAND_ALIGN 4
 void moy_store_lock(void);
 void moy_store_unlock(void);
 #endif
@@ -75,7 +79,8 @@ static struct {
     moy_rgeom_t g;
     const uint16_t *pal;
     uint16_t *buf[2];               // a scanning panel's two frames
-    uint16_t *band;                 // internal SRAM the DMA reaches
+    void *band;                     // internal SRAM the DMA reaches; the band
+                                    // is its first BAND_ALIGN boundary
     #if MOY_BOOT_PLAY_SCAN
     async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
     #else
@@ -477,12 +482,12 @@ static void bufs_give(void) {
         P.mcp = NULL;
     }
     #endif
-    heap_caps_free(P.band);
+    moy_kfree(P.band);
     P.band = NULL;
     #if !MOY_BOOT_PLAY_SCAN
-    heap_caps_free(P.scratch);
+    moy_kfree(P.scratch);
     P.scratch = NULL;
-    heap_caps_free(P.sum);
+    moy_kfree(P.sum);
     P.sum = NULL;
     #endif
     P.g.band = NULL;
@@ -498,13 +503,9 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
     P.g = *g;
     if (g->band == NULL) {
         size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t);
-        #if MOY_BOOT_PLAY_SCAN
-        P.band = heap_caps_aligned_alloc(BAND_ALIGN, bn, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-        #else
-        P.band = heap_caps_malloc(bn, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-        #endif
+        P.band = moy_kalloc(bn + BAND_ALIGN - 1u, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
         if (P.band != NULL) {
-            P.g.band = P.band;
+            P.g.band = (uint16_t *)(((uintptr_t)P.band + BAND_ALIGN - 1u) & ~(uintptr_t)(BAND_ALIGN - 1u));
             P.g.band_rows = BAND_ROWS;
         }
     }
@@ -512,7 +513,7 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
     P.spans = (g->w + SPAN - 1) / SPAN;
     if (P.band != NULL && P.spans <= 512 / SPAN) {
         size_t sn = (size_t)((g->h + BAND_ROWS - 1) / BAND_ROWS) * (size_t)P.spans * sizeof(uint32_t);
-        P.sum = heap_caps_malloc(sn, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        P.sum = moy_kalloc(sn, MOY_KMEM_INTERNAL);
     }
     if (P.band == NULL || P.sum == NULL) {
         bufs_give();
@@ -520,7 +521,7 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
     }
     // The outline faces' scratch in internal SRAM too: the kernel's is
     // PSRAM, whose cache the S3's two cores share with the booting VM.
-    P.scratch = heap_caps_malloc(g->scratch_n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    P.scratch = moy_kalloc(g->scratch_n, MOY_KMEM_INTERNAL);
     if (P.scratch != NULL) {
         P.g.scratch = P.scratch;
     }
