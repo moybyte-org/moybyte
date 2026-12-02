@@ -73,6 +73,7 @@ typedef struct {
     #if MOY_KVFS_FLASH
     const esp_partition_t *part;
     const uint8_t *map;                 // the partition through the cache, or NULL
+    uint32_t mapped;                    // how much of it, from its start
     #else
     uint8_t *ram;
     #endif
@@ -96,7 +97,7 @@ static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, 
     const kvol_t *k = c->context;
     moy_store_tick();
     uint32_t at = b * c->block_size + off;
-    if (k->map != NULL) {
+    if (at + n <= k->mapped) {
         memcpy(buf, k->map + at, n);
         return 0;
     }
@@ -178,12 +179,18 @@ static kvol_t *kvol_new(void) {
         return NULL;
     }
     k->part = p;
-    // Mapped for its reads (kv_read), and read by esp_partition_read where
-    // the MMU has no room for it.
+    // Mapped for its reads (kv_read), as far as the flash's first 16 MB
+    // reach (a 24-bit mapping's, the bootloader's default); read by
+    // esp_partition_read past that, or where the MMU has no room for it.
+    uint32_t n = p->size;
+    if (p->address + n > 0x1000000u) {
+        n = p->address < 0x1000000u ? 0x1000000u - (uint32_t)p->address : 0u;
+    }
     esp_partition_mmap_handle_t handle;
     const void *map;
-    if (esp_partition_mmap(p, 0, p->size, ESP_PARTITION_MMAP_DATA, &map, &handle) == ESP_OK) {
+    if (n > 0u && esp_partition_mmap(p, 0, n, ESP_PARTITION_MMAP_DATA, &map, &handle) == ESP_OK) {
         k->map = map;
+        k->mapped = n;
     }
     uint32_t blocks = p->size / 4096;
     #else
