@@ -37,7 +37,9 @@ on its page): that level's hint shows first. A level that earns no star
 STARS (§3.11). A level is beaten when the game moves on from it with the hero
 in its right quarter; a beaten level that earns one has a star, kept in the
 console's settings by the cart's path, never in the cart. The last star
-sends the console's Game Maker badge (§8.4).
+sends the console's Game Maker badge (§8.4) and is "you made a game" (§4.5,
+`Junior.made_a_game`); once the last level is beaten the free level pulses
+until a level is made after the ladder (`free`).
 """
 
 import ui_draw as _ui
@@ -52,6 +54,7 @@ FALLS = 3                       # restarts with the hero never standing
 STOOD = 8                       # frames at one height that count as standing
 STARS = "junior_stars"          # the settings row: {cart path: [levels]}
 BADGE = "game_maker"
+MADE_S = 4.0                    # Moy jumps with the stars this long, drawn
 
 IDLE, STILL, RUNAWAY_K, NOHERO, FALLING, LEVEL = (
     "idle", "still", "runaway", "nohero", "falling", "level")
@@ -88,6 +91,8 @@ class Hints:
         self._last_y = None
         self.x = 0                  # the hero's last x and y in the level
         self.won = False
+        self.card = False           # the first open's card shows (§4.5)
+        self.made = 0.0             # seconds left of "you made a game" (§4.5)
 
     # -- the cart's field --------------------------------------------------------------
 
@@ -158,11 +163,37 @@ class Hints:
         self.ws.system.set(STARS, rows)
         if self.finished():
             self.ws.ach.award(BADGE)
+            self.made = MADE_S
+            self.j.made_a_game()
 
     def finished(self):
         want = [n for n in range(len(self.challenges())) if self.earns(n)]
         have = self.stars()
         return bool(want) and all(n in have for n in want)
+
+    def free(self):
+        """Whether the free level pulses (§3.10): the last challenge's level
+        beaten and no level made after the ladder's yet."""
+        ch = self.challenges()
+        if not ch or not self.earns(len(ch) - 1) or len(ch) - 1 not in self.stars():
+            return False
+        import junior_map
+        n = self.j.mapview().count()
+        return n <= len(ch) and n < junior_map.MAX_LEVELS
+
+    def opened(self):
+        """A cart opened in Junior: the first open's card (§4.5) while the
+        copy has challenges and no star yet, until the first tap."""
+        self.card = bool(self.challenges()) and not self.stars()
+
+    def card_tile(self):
+        """The card's picture: the field's `card` sheet tile (Moy's Jump's
+        wrench sign), else the hero's."""
+        t = self.j.field().get("card")
+        if type(t) is int and t >= 0:
+            return t
+        hero = self.j.hero()
+        return self.j.kinds().tile_of(hero) if hero else None
 
     def first_open(self, count):
         """The level a copy opens on: the first that earns a star and has
@@ -291,6 +322,7 @@ class Hints:
         self.kind = kind
         self.stage = stage
         self.mark = False
+        self.card = False           # a hint takes the card's bubble
         self.ws.mark_dirty()
 
     def _go(self):

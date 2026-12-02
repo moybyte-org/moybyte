@@ -454,7 +454,8 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 ### 3.10 The free level, and the spare thing
 
 - **The free level** is the Map's dashed new level page: ground, Moy at the
-  start and the flag. Once Level 7 is beaten it pulses until it is opened.
+  start and the flag. Once Level 7 is beaten it pulses until it is opened:
+  until the cart has a level after the ladder's.
   Its flag works, because the flag's kind has its rule now (L3).
 - **A spare thing, the critter,** waits in the Things drawer with two rules
   of its own ("always → move → ●", "Moy bumps me → level again"). Stamped on
@@ -618,16 +619,26 @@ child is stuck.
 
 - **The first open of a copy:** the frame's game starts on the first
   level that has no star, Level 2 for a fresh copy, so the gap the first
-  play stopped at is in the frame. The bubble shows the game with the wrench
-  sign (§3.12) and six empty stars, until the first tap anywhere. When the
-  copy is #28's first make, H3 takes the bubble instead (§4.6).
+  play stopped at is in the frame. The bubble shows the wrench sign (§3.12),
+  the picture the Junior field names as its `card` (§8.3), and an empty
+  star for each challenge, until the first tap anywhere (that tap also
+  does what it was for) or a hint takes the bubble. A copy opens with the card each time while it has no
+  star, so a child who left at the gap meets it again. When the copy is
+  #28's first make, H3 takes the bubble instead (§4.6).
 - **"You made a game":** when the sixth star lands,
-  - the game shows its YOU WIN;
-  - Moy jumps in the corner with the six stars;
-  - the cart's cover becomes a snapshot of the child's Level 1;
+  - the game shows its YOU WIN where the last level was left (the game's
+    own, so a sixth star earned on an earlier level, the ladder skipped
+    through, meets it when the last level is next played: Junior never
+    writes into the run);
+  - Moy jumps in the corner for four seconds of Junior's frames, beside the
+    card with every star lit;
+  - the cart's cover becomes a snapshot of the child's Level 1: its
+    bottom-left 64-pixel square, where the hero starts on the ground, at
+    twice its size, as the shipped cover frames it;
   - the console's badge **Game Maker** unlocks (a shell badge, §8.4).
 
-  The bubble then shows Play and the pulsing free level.
+  The bubble then shows Play and the pulsing free level; a tap on Play
+  plays, and a tap on the free level opens the Map.
 
 ### 4.6 The first-run hints
 
@@ -849,7 +860,8 @@ after a visit to the full Editor.
 A Moybyte-side field beside `"editor": "junior"` (`junior` in
 `docs/app_api_v1.md`'s table), in Moy's Jump's manifest and so in every copy
 of it. It names the hero (the thing Junior's pages, Map and Paint treat as
-the body) and, for each level, its hint: the page, then the rule it
+the body), the sheet tile of the first open's card (`card`, §4.5; without
+it the card shows the hero) and, for each level, its hint: the page, then the rule it
 suggests (`rule`: a trigger and an action, the Rules tab's own keys), an
 action to add to a strip of that trigger (`add`), or the action whose
 number to raise (`number`); `solid` when the page's solid switch must be
@@ -862,6 +874,7 @@ no star. The action is the target.
   "editor": "junior",
   "junior": {
     "hero": "moy",
+    "card": 15,
     "challenges": [
       {"page": "moy", "rule": ["held:lr", "walk"], "star": false},
       {"page": "moy", "rule": ["press:a", "jump"]},

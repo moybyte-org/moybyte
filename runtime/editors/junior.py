@@ -84,6 +84,8 @@ RESTART_MS = 1500               # the pill says the level restarted
 PILL_H = 34                     # the keys' pill under the game
 PAD_H = 96                      # the touch pad's row in the pill's place (touch_pad.py)
 PLAY_H, PLAY_MIN = 70, 56       # Play under them; under the pad as low as the rect holds it
+COVER_SIDE = 64                 # the square of Level 1 a made game's cover is
+PULSE_MS = 900                  # the free level's pulse: lit, then dim
 
 # The rail: (tab, its glyph, its word).
 TABS = (("rules", "blocks", "Rules"), ("paint", "paint", "Paint"), ("map", "map", "Map"),
@@ -203,6 +205,7 @@ class Junior:
         self.carry = None           # (stamp, x, y): a stamp dragged toward a drawer's tab
         self._akey = None           # (target, when): A down on a stamp, not yet let go
         self._seek = False          # a hint followed: the next draw goes to its spot
+        self._dt = 0.0              # the drawn frame's dt (Moy's jump in "you made a game")
         # Junior's own order of edits across its pages, for Undo and Redo:
         # ("rules",) a Blocks step, junior_map's (kind, level, cx, cy),
         # ("paint", picture), ("music",), a drawer move ("kinds", ..., tab)
@@ -402,6 +405,7 @@ class Junior:
             got = self.ws.with_sd(lambda: moy_carts.junior_of(path)) if path else {}
             self._field = (path, got if isinstance(got, dict) else {})
             self.hints.reset()
+            self.hints.opened()
             self.level = self.hints.first_open(self.mapview().count())
             self._opening = True
         return self._field[1]
@@ -415,6 +419,33 @@ class Junior:
         ns = self.ws.ns
         if ns is not None and ns.get("level") != self.level:
             self.changed()
+
+    def made_a_game(self):
+        """The last star landed (docs/junior_learning_2026-12.md §4.5): the
+        cart's cover becomes Level 1 as the child made it, the bottom-left
+        square of COVER_SIDE pixels (where the hero starts, on the ground)
+        at twice its size, as the shipped cover frames it."""
+        ws = self.ws
+        cart = ws.cart
+        path = cart.get("path") if cart else None
+        m = self.mapview()
+        if not path or m.count() == 0:
+            return
+        k = COVER_SIDE
+        lh = m.size()[1] * 8
+        sq = m.snapshot(0, 0, lh - k, k)
+        grow = 128 // k
+        out = bytearray(128 * 128)
+        for y in range(128):
+            row = (y // grow) * k
+            for x in range(128):
+                out[y * 128 + x] = sq[row + x // grow]
+        import moy_carts
+        try:
+            ws.with_sd(lambda: moy_carts.save_cover(cart, moy_carts.encode_cover(out)))
+        except OSError:
+            return
+        ws.covers.invalidate([path])
 
     def hero(self):
         """The thing the player steers, as the Junior field names it; None
@@ -611,6 +642,11 @@ class Junior:
             self.pick = None
             self.solid(t[1])
             return
+        if kind == "card":
+            return
+        if kind == "free":
+            self.tap(("tab", "map"))
+            return
         if kind in ("moy", "hint"):
             self.follow_hint()
             return
@@ -781,6 +817,7 @@ class Junior:
         down = ws.pointer.down
         if click:
             self.keys = False
+            self.hints.card = False         # the first open's card goes at the first tap
             if ws.wm.input_holder() == "desktop":
                 ws.wm.move_focus("menu")
             t, r = self._at(px, py)
@@ -911,6 +948,7 @@ class Junior:
         back = i.pressed("b") or i.pressed("stop")
         if moved is None and not pick and not back:
             return False
+        self.hints.card = False
         ws = self.ws
         first = not self.keys
         self.keys = True
@@ -956,6 +994,7 @@ class Junior:
         column, under keys the hint strip along the foot, the open picker,
         the focus ring and a held tile's word."""
         self._targets = []
+        self._dt = dt
         rows = self._rows = []
         ws = self.ws
         if not self._run_owed and not ws.editor_app.playing():
@@ -1402,12 +1441,9 @@ class Junior:
 
     def _sprite(self, cv, tag, x, y, s):
         """Kind `tag`'s picture (`Kinds.tile_of`) at scale `s`."""
-        sh = self.ws.sheet
         t = self.kinds().tile_of(tag)
-        if sh is None or t is None:
-            return
-        ox, oy = sh.tile_origin(t)
-        cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
+        if t is not None:
+            self._tile_sprite(cv, t, x, y, s)
 
     def bin_tile(self, cv, th, r, u, row):
         """A picker's bin, a focus stop of `row`."""
@@ -1499,11 +1535,24 @@ class Junior:
         mx, my = right - 84 * u, bottom - 84 * u
         if my < top + 8 * u:
             return
-        _icons.moy(cv, (mx, my, 64 * u, 64 * u), self.ws.icon_spec())
+        hn = self.hints
+        jump = 0
+        if hn.made > 0 and full:
+            hn.made = max(0.0, hn.made - self._dt)
+            ph = (_ticks_ms() // 10) % 50           # a hop every half second
+            jump = (ph * (50 - ph)) * 24 * u // 625
+            self.ws.request_frame()
+        _icons.moy(cv, (mx, my - jump, 64 * u, 64 * u), self.ws.icon_spec())
         self._target((mx, my, 64 * u, 64 * u), ("moy",))
         if not full or my - 30 * u < top + 8 * u:
             return
+        if hn.card or hn.made > 0:
+            self._card(cv, th, mx, my, u)
+            return
         cur = self.hints.current()
+        if cur is None and hn.free():
+            self._free(cv, th, mx, my, u)
+            return
         if cur is not None:
             self._hint(cv, th, cur, mx, my, u)
             return
@@ -1533,11 +1582,7 @@ class Junior:
         pictures only (with Aa, a line of words under them), whose page
         first, its x; a tap on it follows it (`follow_hint`)."""
         kind, n, stage = cur
-        bw, bh = 232 * u, (64 + (18 if self.words else 0)) * u
-        bx, by = mx - bw - 12 * u, my - 30 * u - (18 * u if self.words else 0)
-        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["value"], 2 * u)
-        cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
-               by + 40 * u, th["value"])
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
         T = 44 * u
         r = [bx + 8 * u, by + 10 * u, T, T]
         word = None
@@ -1615,6 +1660,86 @@ class Junior:
         x = (bx + bw - 30 * u, by + 4 * u, 26 * u, 26 * u)
         self.small(cv, "close", x, th["ink_dim"])
         self._target(x, ("hintx",))
+
+    def _bubble(self, cv, th, mx, my, bw, u, edge):
+        """A bubble `bw` wide beside Moy at (`mx`, `my`), its tail at Moy,
+        its line of words' room with Aa on: (x, y, w, h)."""
+        bh = (64 + (18 if self.words else 0)) * u
+        bx, by = mx - bw - 12 * u, my - 30 * u - (18 * u if self.words else 0)
+        cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], edge, 2 * u)
+        cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
+               by + 40 * u, edge)
+        return bx, by, bw, bh
+
+    def _card(self, cv, th, mx, my, u):
+        """The first open's card (docs/junior_learning_2026-12.md §4.5): the
+        cart's own picture of what is to be made (the field's `card`, Moy's
+        Jump's wrench sign) and an empty star for each challenge, until the
+        first tap anywhere; and "you made a game", the same card with every
+        star lit while Moy jumps."""
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        hn = self.hints
+        t = hn.card_tile()
+        if t is not None:
+            self._tile_sprite(cv, t, bx + 10 * u, by + 12 * u, 5 * u)
+        n = len([k for k in range(len(hn.challenges())) if hn.earns(k)])
+        have = hn.stars()
+        sx, S = bx + 60 * u, 26 * u
+        per = max(1, min(n, (bw - 64 * u) // S))
+        rows = (n + per - 1) // per
+        sy = by + (64 * u - rows * S) // 2
+        k = 0
+        for c in range(len(hn.challenges())):
+            if not hn.earns(c):
+                continue
+            r = (sx + (k % per) * S, sy + (k // per) * S, S - 4 * u, S - 4 * u)
+            self.small(cv, "star", r, 10 if c in have else th["ink_dim"])
+            k += 1
+        if self.words:
+            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+                      "You made a game!" if hn.made > 0 else
+                      "Help Moy finish the game: a star for each level", th["ink"], 1)
+        self._target((bx, by, bw, bh), ("card",))
+
+    def _free(self, cv, th, mx, my, u):
+        """After "you made a game" (§4.5): Play, and the free level's page
+        pulsing; a tap on it opens the Map, where that page pulses too."""
+        lit = self.pulse()
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 176 * u, u,
+                                      th["value"] if lit else th["border"])
+        self._target((bx, by, bw, bh), ("free",))
+        r = (bx + 8 * u, by + 8 * u, 72 * u, 48 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th.get("play", th["value"]))
+        self.pic(cv, "play_full", r, th["panel"])
+        self._target(r, ("play",))
+        r = (bx + 90 * u, by + 8 * u, 72 * u, 48 * u)
+        self._dashed(cv, r, th["value"] if lit else th["border"], u)
+        self.small(cv, "plus", (r[0], r[1] + 4 * u, r[2], 22 * u), th["ink"])
+        sh = self.ws.sheet
+        hero = self.hero()
+        t = self.kinds().tile_of(hero) if hero else None
+        if t is not None and sh is not None:
+            self._tile_sprite(cv, t, r[0] + 6 * u, r[1] + 28 * u, 2 * u)
+        t = self.kinds().tile_of("flag")
+        if t is not None and sh is not None:
+            self._tile_sprite(cv, t, r[0] + r[2] - 22 * u, r[1] + 28 * u, 2 * u)
+        if self.words:
+            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+                      "Play it, or make a new level", th["ink"], 1)
+
+    def pulse(self):
+        """The free level's pulse: whether it is lit this frame (a frame is
+        asked for while it pulses)."""
+        self.ws.request_frame()
+        return (_ticks_ms() // PULSE_MS) % 2 == 0
+
+    def _tile_sprite(self, cv, t, x, y, s):
+        """Sheet tile `t` at scale `s`."""
+        sh = self.ws.sheet
+        if sh is None:
+            return
+        ox, oy = sh.tile_origin(t)
+        cv.sspr(sh, ox, oy, 8, 8, x, y, 8 * s, 8 * s, 0)
 
     def _whose(self, cv, page, r, u):
         """Whose page a hint's step is on, at the bubble's `r`: the thing,

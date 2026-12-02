@@ -2091,6 +2091,63 @@ def test_a_level_beaten_earns_its_star_and_all_six_the_badge(junior):
     _shot(ws, "map-stars")
 
 
+def test_the_first_open_shows_the_card_until_the_first_tap(junior):
+    """A copy with no star opens with the card (§4.5): the cart's wrench
+    sign and an empty star for each of the six challenges, until the first
+    tap anywhere; a copy with a star opens without it."""
+    ws, drv = junior
+    j = _j(ws)
+    assert j.hints.card and j.hints.card_tile() == 15
+    _rect(ws, lambda t: t == ("card",))
+    _shot(ws, "card")
+    _tap(ws, drv, lambda t: t == ("tab", "map"))
+    assert not j.hints.card and j.tab == "map"         # the tap did its own thing too
+    assert not [t for _r, t in j._targets if t == ("card",)]
+    j.hints.star(1)
+    j.hints.opened()
+    assert not j.hints.card
+
+
+def test_the_sixth_star_is_you_made_a_game_and_then_the_free_level_pulses(junior):
+    """The last star (§4.5): Moy jumps with every star lit, the cover
+    becomes the child's Level 1, and then the bubble offers Play and the
+    free level, which pulses on the Map until a level is made after the
+    ladder (§3.10)."""
+    ws, drv = junior
+    from runtime import moy_carts
+    j = _j(ws)
+    hn = j.hints
+    path = ws.cart["path"]
+    m = j.mapview()
+    m.stamp = "coin"
+    m.put(0, 3, 12)                         # a coin on Level 1, by Moy's start
+    m.commit()
+    _tap(ws, drv, lambda t: t == ("tab", "rules"))
+    for n in range(1, 7):
+        assert not hn.free()
+        hn.star(n)
+    assert hn.finished() and hn.made > 0 and hn.free()
+    _frames(ws, drv, 2)
+    _rect(ws, lambda t: t == ("card",))
+    _shot(ws, "made")
+    w, h, pix = moy_carts.decode_cover(moy_carts.load_cover(path))
+    sq = m.snapshot(0, 0, 120 - 64, 64)
+    assert bytes(pix[y * 128 + x] for y in range(0, 128, 2) for x in range(0, 128, 2)) \
+        == bytes(sq)
+    sky = j.kinds().sky_ink()
+    assert any(sq[(40 + y) * 64 + 24 + x] != sky for y in range(8) for x in range(8))  # the coin
+    hn.made = 0.0
+    _frames(ws, drv, 2)
+    _shot(ws, "free")
+    _tap(ws, drv, lambda t: t == ("free",))
+    assert j.tab == "map" and hn.free()
+    j.play_level(6)                         # the pages' window at its end
+    _frames(ws, drv, 2)
+    _shot(ws, "free-map")
+    _tap(ws, drv, lambda t: t == ("level", -1))
+    assert m.count() == 8 and not hn.free()
+
+
 def test_play_full_screen_counts_and_a_level_beaten_there_earns_its_star(junior):
     """Junior's Play holds the game full screen, where Junior's frame is not
     drawn: its hints still read the run (§4.1), so a stall there raises the

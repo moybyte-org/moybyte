@@ -163,6 +163,41 @@ class JuniorMap:
         if tm is not None and tm.dirty:
             p.commit_map()
 
+    def snapshot(self, n, x0, y0, side):
+        """The `side`-pixel square of level `n` at (`x0`, `y0`) in the level,
+        as the game draws it: the sky, the map's cells, the scene's things
+        (colour 0 clear, as the starter's `palt`); palette indices, a row
+        after another."""
+        out = bytearray([self.j.kinds().sky_ink()]) * (side * side)
+        p = self._project()
+        tm, sh = p.tilemap, p.sheet
+        if sh is None:
+            return out
+        lx0, ly0 = self.origin(n)
+        ox, oy = lx0 * 8 + x0, ly0 * 8 + y0
+        if tm is not None:
+            for py in range(side):
+                wy = oy + py
+                for px in range(side):
+                    wx = ox + px
+                    t = tm.mget(wx // 8, wy // 8)
+                    if t >= 0:
+                        c = sh.tget(t, wx % 8, wy % 8)
+                        if c:
+                            out[py * side + px] = c
+        for a in self.scene(n).rows:
+            t = a.get("tile", 0)
+            ax, ay = a["x"] - ox, a["y"] - oy
+            flip = a.get("flip")
+            for ty in range(8):
+                for tx in range(8):
+                    px, py = ax + tx, ay + ty
+                    if 0 <= px < side and 0 <= py < side:
+                        c = sh.tget(t, 7 - tx if flip else tx, ty)
+                        if c:
+                            out[py * side + px] = c
+        return out
+
     def actor_tile(self, tag):
         """The sprite kind `tag` wears (`Kinds.tile_of`)."""
         return self.j.kinds().tile_of(tag)
@@ -537,7 +572,8 @@ class JuniorMap:
         """The dashed page a new level comes from: what it comes with, ground
         with Moy at its start and the flag at its end, under a +."""
         x, y, w, h = r
-        self.j._dashed(cv, r, th["border"], u)
+        free = self.j.hints.free()
+        self.j._dashed(cv, r, th["value"] if free and self.j.pulse() else th["border"], u)
         self.j.small(cv, "plus", (x, y + 6 * u, w, 28 * u), th["ink_dim"])
         gy = y + h - 26 * u
         cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else sky)
