@@ -1575,8 +1575,10 @@ class SettingsLayer(Layer):
                 self._sub.reset()
             else:
                 self._host.whole()    # the page drew over the rows' last frame
+                self.rows.due = True  # ...and may have moved what they show
             self._view = view
         host = self._host if view is None else self._sub
+        pressed = view is None and self.rows.pressed()     # (before the frame begun takes it)
         want = self._want if view is None else None
         if want is not None:
             host.focus(want)          # before the frame: its keys act on it
@@ -1589,7 +1591,7 @@ class SettingsLayer(Layer):
             if want is not None:
                 self.rows.focus(want)     # a row not drawn yet: from this frame on
             self.rows.draw(ws.sys_canvas, ws.theme_colors, self._content(),
-                           _lb.metric_class() == _lb.DESK, dt=self._dt)
+                           _lb.metric_class() == _lb.DESK, dt=self._dt, pressed=pressed)
             self._focused = self.rows.focused()
         else:
             self.commit_name()

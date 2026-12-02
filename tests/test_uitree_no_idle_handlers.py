@@ -19,7 +19,8 @@ runs exactly the handlers named.
 Three host feeds run where none is needed, each pinned by a strict xfail
 that passes the day it goes, and stripped (by name, and only that name)
 from the other tests: Settings' rows page reads every value it shows by a
-hook before each painted frame (`settings_rows.rows_poll`); the Editor's
+hook before each painted frame but its own press's (`settings_rows.rows_poll`,
+`test_a_press_on_the_rows_reads_nothing_until_its_answer`); the Editor's
 Config tab feeds the value its card just wrote back into the page a frame
 later (`editor_settings.sync`, from `cards_layer._sync`); and the Editor's
 head row writes the console's values into its state at each pass of its
@@ -37,7 +38,7 @@ _ENGINES = []       # every engine made while the test runs
 
 SIZES = ("tdeck", "p4")
 
-POLL = "rows_poll"      # Settings' rows: a hook before each frame
+POLL = "rows_poll"      # Settings' rows: a hook before each frame but its own press's
 ECHO = "sync"           # the Config tab: the card's own write fed back
 HEAD = "_head_write"    # the Editor's head row: at each pass of its bar zone
 CONFIG = (ECHO, HEAD)
@@ -363,10 +364,78 @@ def test_a_theme_switch_runs_the_handlers_that_read_the_theme(tmp_path, size):
     assert ran == [["use"], ["fill"] + (["put"] if g.desk else []), [], [], [], []], ran
 
 
+# -- Settings' rows: their read ------------------------------------------------------
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_press_on_the_rows_reads_nothing_until_its_answer(tmp_path, size):
+    """A tap on the first toggle Settings' rows show: its press, its hold
+    and its release read none of the rows' values; the frame after its
+    answer reads them."""
+    g = Glass(tmp_path, size)
+    kind = _open(g, "settings")
+    sl = g.ws.settings_layer
+    key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and sl._host.box(k)[3] > 0][0]
+    x, y, w, h = g.at(kind, sl._host.box(key))
+    was = _value(sl.rows.engine, key)
+    g.drv.touch(x + w // 3, y + h // 2)
+    ran = [g.frame(), g.frame()]
+    g.drv.touch_up()
+    ran += [g.frame() for _ in range(3)]
+    assert _value(sl.rows.engine, key) is not was
+    answer = [i for i, n in enumerate(ran) if POLL not in n and n]
+    assert answer and all(POLL not in n for n in ran[:answer[0] + 1]), ran
+    assert POLL in ran[answer[0] + 1], ran
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_level_moved_under_a_press_is_read_on_its_frame(tmp_path, size):
+    """The volume moved by its keys while a finger holds a row: the press's
+    next frame reads it (the settings rows' gen)."""
+    g = Glass(tmp_path, size)
+    kind = _open(g, "settings")
+    sl = g.ws.settings_layer
+    e = sl.rows.engine
+    key = [k for k, t in sl.rows.kinds().items() if t == "toggle" and sl._host.box(k)[3] > 0][0]
+    x, y, w, h = g.at(kind, sl._host.box(key))
+    g.drv.touch(x + w // 3, y + h // 2)
+    assert POLL not in g.frame()
+    v = 3 if _value(e, "volume") != 3 else 4
+    sl.set_level("volume", v)
+    assert POLL in g.frame()
+    assert _value(e, "volume") == v
+    g.drv.touch_up()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_a_zone_picked_shows_on_the_rows_it_returns_to(tmp_path, size):
+    """Time zone's page sets a zone and goes: the frame back on the rows
+    reads it, and the page opened again parses no zone again."""
+    import wallclock
+    g = Glass(tmp_path, size)
+    _open(g, "settings")
+    sl = g.ws.settings_layer
+    e = sl.rows.engine
+    place, tz = [z for z in wallclock.ZONES if z[1] != wallclock.zone()][0]
+    sl.open_page("tz")
+    g.settle(3)
+    g.ws.toggles.set_time_zone(tz)
+    sl.back()
+    assert POLL in g.frame(dirty=True)
+    assert _value(e, "tz_place") == place
+    parse, parsed = wallclock.parse, []
+    wallclock.parse = lambda t: parsed.append(t) or parse(t)
+    try:
+        sl.open_page("tz")
+        g.settle(3)
+    finally:
+        wallclock.parse = parse
+    assert sl.page == "tz" and len(parsed) < len(wallclock.ZONES), parsed
+
+
 # -- the three feeds ---------------------------------------------------------------------
 
 @pytest.mark.xfail(strict=True, reason="#84: Settings' rows page reads every value it shows by "
-                   "a hook before each painted frame (settings_rows.rows_poll)")
+                   "a hook before each painted frame but its own press's (settings_rows.rows_poll)")
 @pytest.mark.parametrize("size", SIZES)
 def test_settings_rows_run_no_handler_on_a_still_frame(tmp_path, size):
     g = Glass(tmp_path, size)
