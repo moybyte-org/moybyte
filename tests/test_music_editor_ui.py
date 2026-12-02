@@ -448,6 +448,37 @@ def test_the_sound_workspace_is_sounds_the_song_and_the_music_pane(desk):
     assert d._status("song") == "Tempo 2 rows a second  ·  4 rows"
 
 
+def _rows_of(view, part, verb):
+    """The tops of `verb`'s hit rects on a part, one a row, top first."""
+    return sorted(set(y for _x, y, _w, _h, v, _a in view.hits.get(part, ()) if v == verb))
+
+
+@pytest.mark.parametrize("h", [540, 496])
+def test_in_a_window_the_song_keeps_four_legible_lanes_over_the_grid(desk, h):
+    """The Editor restored to a window at 1024x600, as tall as it opens
+    (540) and 44 shorter, the room a grown Junior cart's note over the
+    panes leaves (496): the Song pane's four lanes stay SONG_LANE apart at the least,
+    where they were 14 apart (found 2026-12-01 in the browser), and the note grid
+    under them shows as many whole rows as its room holds, an octave at the
+    least, its names beside the rows they name."""
+    from runtime import editor_panes as P, note_grid
+    ws, drv, mu, me = desk
+    win = ws.wm.windows["menu"]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)
+    ws.wm.resize_window(win, 896, h)
+    ws.wm._move_window(win, 64, ws.wm.desk_rect()[1])
+    mu.view.hits.clear()
+    for _ in range(3):
+        drv.frame(DT)
+    tops = _rows_of(mu.view, "lanes:0", "slot")
+    assert len(tops) == 4, "the Song pane drew its lanes in the window"
+    assert min(b - a for a, b in zip(tops, tops[1:])) >= P.SONG_LANE * ws.editor_desk._unit()
+    _lw, rh, _cw, rows, _low = mu.view.grid.at
+    assert rh >= note_grid.ROW_LEAST and rows >= 12
+    assert rows * rh <= mu.sound._grid_wh[1], "every row the grid makes is in its room"
+
+
 def test_a_press_on_a_slot_picks_it_shift_runs_the_selection_again_opens_the_menu(desk):
     ws, drv, mu, me = desk
     snd = mu.sound

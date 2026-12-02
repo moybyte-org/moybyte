@@ -34,6 +34,7 @@ import uitree_editor
 import editor_music      # declared at import, never inside another page's handler
 import editor_sound
 import music_view
+import note_grid
 from music_view import (MusicView, sound_word, page_key, FLASH_MS, FX_WORDS, WAVE_WORDS, CHORDS,
                         chord_word, sound_wave, tempo_word)
 import clip_record
@@ -1533,13 +1534,15 @@ class SoundPane(_Music):
 
     def _grid_rows(self, me, touch):
         """The grid's rows: two octaves across the rows the lanes mark (a
-        sound alone, its steps), under touch an octave and a bit over the
+        sound alone, its steps), as many as the room holds at their least
+        height down to one octave; under touch an octave and a bit over the
         slot's row alone, a finger's cells."""
         w, h = self._grid_room()
         g = self.mu.view.grid
         self._grid_wh = (w, h)
+        n = 14 if touch else max(12, min(24, h // note_grid.ROW_LEAST))
         rows = g.rows(me, w + g.names_w(self._u), h, self._u, self.ws.theme_colors,
-                      rows=14 if touch else 24, page=touch and me.in_song(), least=36 if touch else 18)
+                      rows=n, page=touch and me.in_song(), least=36 if touch else 18)
         return rows, str(g.cursor_row(me)), g.at[1]
 
     def _grid_room(self):

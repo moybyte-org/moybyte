@@ -383,7 +383,8 @@ class EditorDesk(Layer):
         """What the workspace's shape and starting sizes follow, written
         into its page's state: the area (`big`, the 1024 arrangement; the
         right column 660 at 1240x760 units and over, its Run slot 512; the
-        Sprite 330 where the area is 420 units tall, else 320) and the cart
+        Sprite 330 where the area is 420 units tall, else 320; the Song as
+        `editor_panes.song_start` makes it) and the cart
         (its tabs, blocks, the Game while no window holds it)."""
         import editor_ui
         st = editor_ui.s
@@ -396,6 +397,7 @@ class EditorDesk(Layer):
                 ("col_w", col), ("run_h", 512 if col == 660 else 282),
                 ("art_w", 400 if big else 330 if h >= 420 * u else 320),
                 ("set_w", 360 if big else 300),
+                ("song_h", P.song_start(h // u)),
                 ("grown", self._grown_key(page)))
         for nm, v in vals:
             self._put(st, nm, v)
