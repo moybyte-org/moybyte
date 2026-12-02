@@ -9,7 +9,9 @@ and the ones still open. Decisions only. The numbers are elsewhere:
   (`tools/perf_ledger.py`).
 - Issue comments — the story behind a number: a bisect, an A/B, a deep dive.
   #66 for the carts (its moved body sections are indexed in its body), #58 for
-  the P4 desk, #158 for the compiled tier, #67 for the Lua tier.
+  the P4 desk, #158 for the compiled tier, #67 for the Lua tier, #84 for the
+  window manager (its frame split per part, `tools/wm_split.py`, and every
+  control's tap timed on glass, `tools/tap_monkey.py`).
 - `docs/perf_native_gap_v1.md` (#77) — why the boards trail native emulators,
   the per-board frame split, the PPA verdict and the cross-board lever roadmap.
 
