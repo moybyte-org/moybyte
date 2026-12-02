@@ -20,9 +20,9 @@ The journey: boot to the desk with the first-run setup over it
 (runtime/system/setup_ui.py, a new store's, `build_workstation(setup=True)`);
 Hello; a look picked (touch) or kept (keyboard); Wi-Fi joined with a
 password typed on Settings' Wi-Fi page, which comes back to the setup;
-the Name typed; a console password left unset (touch) or set in the
-Terminal beside the setup, which holds nothing back (keyboard: the only
-place one can be set today, #28); the setup's Make a game, which hands
+the Name typed; a console password skipped (touch) or set twice on
+Settings' Console password page, which comes back to the setup
+(keyboard); the setup's Make a game, which hands
 Moy's Jump over to Editor Junior; Level 2's gap fixed by one rule ("A
 pressed -> jump") in three picks; Play, the gap jumped and Level 3
 reached. The T-Deck's 320x240 handheld tier walks the same setup by its
@@ -82,18 +82,19 @@ TAPS = {
         "pick a look": (2, 0),            # the Blocks card, Next
         "join wi-fi": (13, 0),            # Choose a network, the network, 9 letters, Enter; Next
         "name the console": (14, 0),      # Shift, 7 letters, Space, Shift, 3; Enter
-        "skip the password": (0, 0),
+        "skip the password": (1, 0),      # Skip
         "make a game": (1, 0),            # Make a game: Moy's Jump in Junior
         "add a rule": (4, 0),             # + rule, A pressed, its +, jump
         "play it": (7, 0),                # Play; the stick held as A is tapped five times
     },
     "keyboard": {
         "boot": (0, 0),
-        "set a password": (2, 18),        # Terminal; `passwd moonbeam42`, Enter; its X
         "hello": (1, 0),
         "pick a look": (1, 0),            # the look kept: Next
         "join wi-fi": (3, 10),            # Choose a network, the network; 9 letters, Enter; Next
         "name the console": (0, 12),      # the name, Enter
+        "set a password": (3, 23),        # Choose a password, the field; 10 letters, Enter,
+                                          # Enter, 10 letters, Enter; Next
         "make a game": (1, 0),
         "add a rule": (4, 0),
         "play it": (1, 6),                # Play; Right held as Z is pressed five times
@@ -105,6 +106,7 @@ TAPS = {
         "join wi-fi": (0, 14),            # up to Choose a network, Enter; Enter on the network,
                                           # 9 letters, Enter; Enter on Next
         "name the console": (0, 12),      # the name, Enter
+        "skip the password": (0, 1),      # Enter on Skip
         "make a game": (0, 2),            # up to Make a game, Enter
     },
     "pad": {
@@ -113,6 +115,7 @@ TAPS = {
         "pick a look": (0, 1),            # A on Next
         "join wi-fi": (0, 1),             # A on Skip
         "name the console": (0, 1),       # Start, the keyboard's Enter
+        "skip the password": (0, 1),      # A on Skip
         "make a game": (0, 2),            # up to Make a game, A
     },
 }
@@ -387,18 +390,6 @@ def _first_ten_minutes(j):
     assert ws.system.get("setup") is None, "asked once: the row went as it opened"
     j.frame(2)
 
-    if j.hand != "touch":
-        j.step("set a password")
-        j.tap(*j.desk_icon("Terminal"))
-        j.until(lambda: ws.screen == "terminal", "the Terminal")
-        j.frame(4)
-        j.type("passwd " + CONSOLE_PW)
-        j.until(lambda: ssh_service.is_set(ws), "the password set")
-        assert ssh_service.is_password(ws, CONSOLE_PW)
-        j.tap(*j.window_x("terminal"))
-        j.until(lambda: "terminal" not in ws.wm.windows, "the Terminal closed")
-        assert sl.page == "setup", "the setup waited beside it"
-
     j.step("hello")
     j.tap(*j.setup("next", "Start"))
     j.until(lambda: setup_ui.s.step == "look", "the looks")
@@ -432,12 +423,30 @@ def _first_ten_minutes(j):
     j.until(lambda: ws.input_policy.typing(), "the Name field typing")
     j.type(NAME)
     j.until(lambda: ws.system.get("name") == NAME, "the name kept")
-    j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    j.until(lambda: setup_ui.s.step == "password", "the password step")
     j.frame(2)
 
     if j.hand == "touch":
         j.step("skip the password")
-        assert not ssh_service.is_set(ws), "a fresh console has no password"
+        j.tap(*j.setup("next", "Skip"))
+        assert not ssh_service.is_set(ws), "a new console has no password"
+    else:
+        j.step("set a password")
+        j.tap(*j.setup("password_open", "Choose a password"))
+        j.until(lambda: sl.page == "password", "Settings' Console password page")
+        j.frame(2)
+        j.tap(*j.settings_sub("pw", "Password"))
+        j.until(lambda: ws.input_policy.typing(), "the Password field typing")
+        j.type(CONSOLE_PW)
+        j.until(lambda: sl._sub.focused() == "again", "on to Again")
+        j.key(0x0D)                                 # its edit begun
+        j.type(CONSOLE_PW)
+        j.until(lambda: ssh_service.is_set(ws), "the password set")
+        assert ssh_service.is_password(ws, CONSOLE_PW)
+        j.until(lambda: sl.page == "setup" and setup_ui.s.pw_set, "back on the setup, set")
+        j.tap(*j.setup("next", "Next"))
+    j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    j.frame(2)
 
     j.step("make a game")
     j.tap(*j.setup("make", "Make a game"))
@@ -573,7 +582,13 @@ def _handheld(j):
     else:
         j.type(NAME)
         j.until(lambda: ws.system.get("name") == NAME, "the name kept")
+    j.until(lambda: setup_ui.s.step == "password", "the password step")
+
+    j.step("skip the password")
+    j.walk(sub.focused, "next", down, "Skip")
+    press()
     j.until(lambda: setup_ui.s.step == "make", "the Make step")
+    assert not ssh_service.is_set(ws)
 
     j.step("make a game")
     j.walk(sub.focused, "make", up, "Make a game")

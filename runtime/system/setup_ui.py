@@ -11,12 +11,16 @@ at a time:
   there brings the setup back on this step.
 - Name (where something can type): the console's name, Settings' Name, its
   default the hint; Enter keeps it and goes on.
+- Password (where Settings has its Console password row and something can
+  type): whether one is set, and Choose a password, which opens Settings'
+  own page (`password_ui.py`) over this one; a save there brings the setup
+  back on this step.
 - Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump opened
   to change (`Workstation.open_in_editor`: Editor Junior where the glass
   holds it, the Editor else).
 
 Each step's foot is one button, Next, which reads Skip while the step holds
-nothing new (no network joined, no name typed); Back goes a step back, and
+nothing new (no network joined, no name typed, no password set); Back goes a step back, and
 on Hello leaves the setup. Every way out keeps what was given. A console
 asks it once: the `setup` row a new store's boot writes ("due",
 `moy_docs.mark_setup`) goes when the setup opens, so a setup that never
@@ -24,8 +28,8 @@ ends (a power cut, a crash in it) is never asked at every boot. Settings'
 "Set up again" opens it any time.
 
 What each step stores goes through what Settings stores it with: the
-theme the look's (`ws.look.set_theme`), the Wi-Fi Settings' page, the
-name `SettingsLayer.set_name`.
+theme the look's (`ws.look.set_theme`), the Wi-Fi and the password
+Settings' pages, the name `SettingsLayer.set_name`.
 """
 
 import uitree as ui
@@ -35,7 +39,7 @@ import ssh_service as _ssh
 from chrome import theme_modes
 from settings_layer import NAME_MAX
 
-STEPS = ("hello", "look", "wifi", "name", "make")
+STEPS = ("hello", "look", "wifi", "name", "password", "make")
 JUMP = "moybyte.moys_jump.moy"      # the first make's starter (system_carts/)
 MODES = ("light", "dark")
 MODE_WORDS = ("Day", "Night")
@@ -55,6 +59,8 @@ s = ui.state(
     name="",
     name_hint="",
     named=False,
+    pw_set=False,
+    pw_says="",
     jump=False,
     moy=ui.IMAGE,
 )
@@ -72,6 +78,8 @@ def _steps(sl):
         out.append("wifi")
     if ws.text.can_type():
         out.append("name")
+        if sl.row_index("password") is not None:
+            out.append("password")
     if jump_cart(ws) is not None:
         out.append("make")
     return out
@@ -92,6 +100,8 @@ def _go(step):
     s.where = "Step %d of %d" % (order.index(step) + 1, len(order))
     if step == "look":
         _fill_look(sl)
+    elif step == "password":
+        reread()
     if step == "name":
         s.name = str(sl.ws.system.get("name", "") or "")
         s.named = False
@@ -162,9 +172,17 @@ def _moy(sl):
 def opened():
     sl = _sl()
     s.name_hint = _ssh.default_name()
+    import password_ui
+    s.pw_says = password_ui.SAYS
     s.jump = "make" in sl.setup.order
     s.moy = _moy(sl)
     _go(sl.setup.order[0])
+
+
+def reread():
+    """What a page the setup opened may have changed: whether a password
+    is set."""
+    s.pw_set = _ssh.is_set(_sl().ws)
 
 
 def poll(sl):
@@ -221,6 +239,10 @@ def wifi_open():
     _sl().open_page("wifi")
 
 
+def password_open():
+    _sl().open_page("password")
+
+
 def name_typed():
     s.named = bool(s.name) and s.name != str(_sl().ws.system.get("name", "") or "")
 
@@ -246,6 +268,7 @@ ui.action("next", "Next", next_)
 ui.action("skip_all", "Skip setup", skip_all)
 ui.action("use_theme", "Use", use_theme, takes="row")
 ui.action("wifi_open", "Choose a network", wifi_open)
+ui.action("password_open", "Choose a password", password_open)
 ui.action("make", "Make a game", make)
 
 
@@ -290,6 +313,14 @@ def name():
     _foot("{named?Next:Skip}")
 
 
+def password():
+    with ui.group("A password"):
+        ui.label("{pw_says}", wrap="word")
+        ui.info("Password", "{pw_set?Set:Not set}", icon="lock")
+        ui.link("password_open")
+    _foot("{pw_set?Next:Skip}")
+
+
 def make_step():
     with ui.group("Make a game"):
         ui.picture(image="moy", side="{@desk?64:48}")
@@ -301,7 +332,7 @@ def make_step():
 def setup_page():
     with ui.page(""):
         ui.switch("step", {"hello": hello, "look": look, "wifi": wifi, "name": name,
-                           "make": make_step})
+                           "password": password, "make": make_step})
 
 
 class SetupPage:
@@ -335,9 +366,12 @@ class SetupPage:
         ui.commit(self.engine)
         self.engine.paint(dt, cv, th, rect, desk)
 
-    def focus(self, key):
-        """Focus stop `key` from the next frame on."""
-        self.engine.want_focus = key
+    def returned(self):
+        """Back from a page it opened (Wi-Fi, the password) that did its
+        job: what it changed read, focus on Next."""
+        self.engine.run(reread, action="reread")
+        ui.commit(self.engine)
+        self.engine.want_focus = "next"
 
     def keys(self, i):
         self.engine.keys(i, damage=False)

@@ -29,7 +29,7 @@ import wallclock as _wc
 import ssh_service as _ssh
 
 NONE_PAIRED = "None. Scan the code on Web console to pair one."
-NO_HOST_KEY = "Made at SSH's first start (set a password: passwd)"
+NO_HOST_KEY = "Made at SSH's first start, once a Console password is set"
 
 s = ui.state(
     zones=ui.model(key="tz", tz="", place="", off=""),

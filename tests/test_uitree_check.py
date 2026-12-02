@@ -39,6 +39,8 @@ PORTED = (
     "achievements_ui",
     "wifi_ui",
     "setup_ui",
+    "password_ui",
+    "services_ui",
     "uitree_editor_app",
     "code_ui",
     "editor_settings",

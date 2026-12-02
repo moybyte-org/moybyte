@@ -485,7 +485,7 @@ answer is its URL.
 
 - **The password is the board's one** (`/moy/system/password`): the one a
   browser pairs with, set by the setup form or `provision.sh --password`, and
-  changed with `passwd NEW` in the shell. With none set no browser pairs, so
+  changed with `passwd` in the shell (asked twice, unseen). With none set no browser pairs, so
   there is no Terminal, and there is no SSH.
   `ssh-copy-id` keys go to `/etc` (`/moy/system/authorized_keys`).
 - **The C built-ins only**: a WASI command needs the wasm engine, which

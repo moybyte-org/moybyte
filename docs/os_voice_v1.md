@@ -293,7 +293,7 @@ The comparator pool all have a first-boot moment (Mac's handwritten "hello",
 Playdate's waking eye, Wii's channel bloom). Ours is **text-light and
 Moy-led**: a new console opens on Set up (`runtime/system/setup_ui.py`, #28;
 the owner chose the sequence on 2026-12-02): Moy and "Hello!", a look, Wi-Fi,
-the console's name, then Moy's Jump to change. Each step is one line of why
+the console's name, a password, then Moy's Jump to change. Each step is one line of why
 and one button, Skip until it holds something new, and Skip setup ends it on
 the first; the browser has none, its setup done beforehand or from the
 internet.

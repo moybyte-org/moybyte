@@ -72,13 +72,16 @@ the http worker's own wait), never `online()`.
   settings set KEY VALUE...  a JSON value, or the words as a string; applied
   settings unset KEY         at once where the console applies the key live
   settings reload            read the file again (an edit by hand) and apply it
-  passwd PASSWORD            the console's password, 8 characters or more, for
+  passwd                     the console's password, 8 characters or more, for
                              SSH's sign-in and a browser's pairing
-                             (runtime/system/ssh_service.py): set, and the
-                             server serves; `passwd -d` removes it and stops
-                             it. Either signs every browser out; paired
-                             browsers keep their keys and sign in again
-  passwd                     whether one is set, what SSH serves, the host
+                             (runtime/system/ssh_service.py), asked twice and
+                             typed unseen (read from stdin where the session
+                             asks nothing): set, and the server serves where
+                             Settings' Services has it on; `passwd -d`
+                             removes it and stops it. Either signs every
+                             browser out; paired browsers keep their keys and
+                             sign in again. Settings' Console password sets it too
+  passwd -S                  whether one is set, what SSH serves, the host
                              key's fingerprint and how many browsers are paired
   passwd -l                  the paired browsers: id, paired, last seen, name
   passwd -r ID|all           forget one (its open sessions end) or every one

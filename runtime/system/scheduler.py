@@ -5,6 +5,7 @@
 #   -- services              start, stop, kill, exit, pause, reset
 #   -- the poll              the Lua and compiled services' rows and the VM's queue
 #   -- restart policies      policy, set_policy, forgive, the back-off
+#   -- on and off            choice, set_choice: Settings' Services
 #   start_cart               a shelf cart started under its consent
 #   boot                     the autostart services at the first frame
 # Each tier's half is an object `Scheduler` holds, in a module of its own:
@@ -122,6 +123,14 @@ service cart whose manifest asks for `autostart` and whose consent holds it
 (Settings turns it off per app), and every service the resume record says
 was running when the kernel stopped the VM.
 
+ON AND OFF. Settings' Services (runtime/system/console_services.py) keeps a
+person's choice per service, `system/settings`' RUN_KEY {service id: bool},
+which outranks the manifest: on, the service starts at boot whatever its
+manifest asks; off, it does not, and its app's own start
+(`moybyte.service_start`, `own`) is refused and logged. A service with no
+choice kept runs as its manifest asks. A start by hand (`service start`)
+is a person's and is not refused.
+
 RESTART POLICIES. A service's policy says what follows an end nobody asked
 for (an exit, a crash, a kill at its start; a `stop`, the pause before a VM
 stop and `reset` are asked): `never` (the default) leaves it down,
@@ -228,6 +237,7 @@ NOTIFY = "notifications"        # the permission a notification needs
 NEVER, ON_CRASH, ALWAYS = "never", "on-crash", "always"
 POLICIES = (NEVER, ON_CRASH, ALWAYS)
 RESTART_KEY = "service_restart"     # system/settings: {service id: policy}
+RUN_KEY = "service_run"             # system/settings: {service id: on} (ON AND OFF)
 
 ENTRY = "service"                   # the entry `entries` names a service by
 ENTRY_TIERS = {"py": "python", "lua": "lua", "wasm": "wasm", "elf": "elf"}
@@ -477,7 +487,7 @@ class Scheduler:
         answers its pid. Answers its pid, or None when the launch was refused
         or it ended in its start."""
         import app_perms
-        name = _svc_name(cart)
+        name = service_name(cart)
         running = self.find(name)
         if running is not None:
             return running.pid
@@ -808,7 +818,7 @@ class Scheduler:
         app = self._own_cart(pid)
         if app is None:
             return ABSENT
-        name = _svc_name(app)
+        name = service_name(app)
         p = self.find(name)
         if p is not None and p.state == STOPPING:
             p = None
@@ -816,6 +826,9 @@ class Scheduler:
         if verb == "running":
             return p.pid if p is not None else 0
         if verb == "start":
+            if p is None and self.choice(name) is False:
+                _log(INFO, None, "%s: turned off in Settings, not started" % name)
+                return 0
             if p is None or got is not None:
                 self._ask(name, "start", app)
             return p.pid if p is not None else 0
@@ -889,6 +902,22 @@ class Scheduler:
         else:
             rows[name] = policy
         self.store.set(RESTART_KEY, rows)
+
+    # -- on and off (ON AND OFF) ---------------------------------------------
+
+    def choice(self, name):
+        """Whether service `name` was turned on (True) or off (False) in
+        Settings' Services; None where nobody chose."""
+        return _chosen(self.store, name)
+
+    def set_choice(self, name, on):
+        """Service `name` turned on or off, persisted in the settings."""
+        if self.store is None:
+            raise OSError("no settings to keep it in")
+        rows = self.store.get(RUN_KEY)
+        rows = dict(rows) if isinstance(rows, dict) else {}
+        rows[name] = bool(on)
+        self.store.set(RUN_KEY, rows)
 
     def forgive(self, name):
         """A start by hand: service `name`'s ends in a row forgotten and its
@@ -1039,7 +1068,7 @@ class Scheduler:
             if not native and rt is None:
                 _log(ERR, pid, "taken back: a %s service does not run here" % tier)
                 continue
-            p = self.adopt(pid, _svc_name(run), rt, run, native)
+            p = self.adopt(pid, service_name(run), rt, run, native)
             if pid in asked:
                 _log(INFO, pid, "stop")
                 p.state = STOPPING
@@ -1146,7 +1175,14 @@ def _devices():
     return devices
 
 
-def _svc_name(cart):
+def _chosen(store, name):
+    """Service `name`'s choice in settings rows `store` (ON AND OFF)."""
+    rows = store.get(RUN_KEY) if store is not None else None
+    got = rows.get(name) if isinstance(rows, dict) else None
+    return got if got is True or got is False else None
+
+
+def service_name(cart):
     """The name a service row of `cart` runs under: its cart's id."""
     return cart.get("id") or cart.get("title") or "service"
 
@@ -1370,10 +1406,14 @@ def start_cart(ws, cart, sched=None):
 
 
 def wants_autostart(ws, cart):
-    """A service cart, or an app cart declaring its own service, asking for
+    """A service cart, or an app cart declaring its own service, turned on in
+    Settings' Services (ON AND OFF), or with no choice kept asking for
     `autostart`, its consent not turned off."""
     if cart.get("type") != SERVICE and entry_of(cart) is None:
         return False
+    chose = _chosen(getattr(ws, "system", None), service_name(cart))
+    if chose is not None:
+        return chose
     if "autostart" not in (cart.get("permissions") or ()):
         return False
     consent = getattr(ws, "consent", None)

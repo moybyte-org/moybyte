@@ -1045,7 +1045,7 @@ def test_passwd_lists_and_forgets_paired_browsers_and_shows_the_fingerprint(
     monkeypatch.setattr(ssh_service, "fingerprint", lambda ws: "SHA256:abc")
     monkeypatch.setattr(ssh_service, "is_set", lambda ws: False)
     d = Door()
-    assert sh_roles.r_passwd(d, []) == 0
+    assert sh_roles.r_passwd(d, ["-S"]) == 0
     assert "host key SHA256:abc\n" in d.text and "1 browser(s) paired" in d.text
     d = Door()
     assert sh_roles.r_passwd(d, ["-l"]) == 0
@@ -1193,11 +1193,35 @@ def test_a_console_password_is_eight_characters_or_more(tmp_path, monkeypatch):
         def err(self, name, t):
             self.errs.append(t)
     d = Door()
-    assert sh_roles.r_passwd(d, ["1234567"]) == 1 and "8 characters" in d.errs[0]
+    d.io = _Asks(["1234567", "1234567"])
+    for _ in range(2):
+        assert sh_roles.r_passwd(d, []) == ssh_service.NOT_RUN     # each question ends the run
+    assert sh_roles.r_passwd(d, []) == 1 and "8 characters" in d.errs[0]
     assert not (tmp_path / "system" / "password").exists()
     assert not ssh_service.set_password(d.ws, "short")
-    assert sh_roles.r_passwd(d, ["12345678"]) == 0
+    d.io = _Asks(["12345678", "12345678"], asked=2)
+    assert sh_roles.r_passwd(d, []) == 0
     assert (tmp_path / "system" / "password").exists()
+
+
+class _Asks:
+    """A terminal session's questions (moy_sh.h's moy_sh_ask): a question
+    ends the run and the person types `typed`'s next line to it; each run
+    gets the answers typed so far back in order. `asked`: answered already."""
+
+    def __init__(self, typed, asked=0):
+        self.typed, self.given, self.at = typed, asked, 0
+
+    def answer(self):
+        if self.at < self.given:
+            self.at += 1
+            return self.typed[self.at - 1]
+        return None
+
+    def ask(self, prompt, secret=False):
+        assert secret, prompt
+        self.given += 1
+        self.at = 0
 
 
 class _WS:
