@@ -451,7 +451,16 @@ def _tm_where(h):
             return (k, r[0], r[1])
     roots = (getattr(wm, 'root_canvas', None), getattr(ws, 'sys_canvas', None))
     if cv is not None and any(cv is r for r in roots if r is not None):
-        return (None, h._hp[10], h._hp[11])
+        ox, oy = h._hp[10], h._hp[11]
+        for k in (getattr(wm, 'z_order', None) or ()):
+            w = wm.windows.get(k)
+            # a window's page drawn straight into the root (the WM's direct
+            # render), through a viewport at its content rect
+            if w is not None and w.kind != 'desktop' and getattr(w, 'ctx', None) is not None:
+                r = w.content_rect()
+                if (ox | oy) and r[0] == ox and r[1] == oy:
+                    return (k, ox, oy)
+        return (None, ox, oy)
     if cv is not None and getattr(cv, '_ox', 0) | getattr(cv, '_oy', 0):
         return (None, h._hp[10], h._hp[11])
     return None
