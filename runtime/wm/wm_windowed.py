@@ -80,6 +80,8 @@ keys and the pointer). The draw stack's choice of what a frame paints stays
 here, with the window table, the modes and the window verbs.
 """
 
+import gc
+
 from wm import FullscreenStackWM
 from widgets import _ticks_ms, _ticks_diff, _err_text
 from wm_desk import _BackdropLayer
@@ -194,6 +196,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # through: every draw and hit-test walks `z_order`.
         self._kinds = []
         self.z_order = []
+        self._refused = []            # kinds refused a window, until their close takes them off the stack
         self._front = None            # the kind a goto() asked to bring forward
         self._player_under = False    # a window above the game window overlaps it
         # INPUT FOCUS -- decoupled from the back-stack (the owner call that fixed
@@ -855,6 +858,14 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         was popped, create records (buffer + layout context + cascade
         position) for newly-pushed ones."""
         keys = self._kinds if self._slots_same() else self._slots()
+        if self._refused:
+            # a refused kind is forgotten once its close took it off the stack
+            gone = []
+            for g in self._refused:
+                if g not in keys:
+                    gone.append(g)
+            for g in gone:
+                self._refused.remove(g)
         front, self._front = self._front, None
         if keys != self._kinds:
             alive = set(keys)
@@ -875,9 +886,23 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                     order.append(g)
             self.z_order = order
             pushed = keys[-1] if keys and keys[-1] not in self.windows else None
+            refused = None
             for depth, g in enumerate(keys):
                 if g not in self.windows:
-                    self.windows[g] = self._make_window(g, g, depth)
+                    win = self._make_or_refuse(g, depth)
+                    if win is None:
+                        refused = [g] if refused is None else refused + [g]
+                    else:
+                        self.windows[g] = win
+            if refused is not None:
+                kept = []
+                for g in keys:
+                    if g not in refused:
+                        kept.append(g)
+                keys = kept
+                alive = set(keys)
+                if pushed in refused:
+                    pushed = None
             order = list(order)
             for g in keys:
                 if g not in order:
@@ -968,6 +993,27 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         w, h = self._win_size(key, self.root_canvas, fs)
         _dx, _dy, dw, dh = self.desk_rect()
         return min(w, dw - 4 * fs), min(h, dh - 8 * fs)
+
+    def _make_or_refuse(self, kind, depth):
+        """A window for `kind`, or None where its content buffer finds no
+        memory even after a collection: the window is refused, its kind
+        closed at the frame's end and the person told, once, so a full
+        PSRAM never fails every frame after it."""
+        if kind in self._refused:
+            return None
+        for again in (False, True):
+            try:
+                return self._make_window(kind, kind, depth)
+            except MemoryError as exc:
+                if again:
+                    print("Moybyte window refused:", kind, _err_text(exc))
+                    break
+                gc.collect()
+        self._refused.append(kind)
+        ws = self.ws
+        ws.defer(lambda: self.close_window_kind(kind))
+        ws.notices.notice("Not enough memory", "Close a window, then try again", "warn")
+        return None
 
     def _make_window(self, key, kind, depth):
         fs = self._fs()

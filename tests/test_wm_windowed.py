@@ -5241,3 +5241,34 @@ def test_the_wifi_popovers_back_tells_the_wm_and_a_window_tap_lands(tmp_path):
     for _ in range(3):
         ring.frame(drv)
     assert ws.settings_layer.page == "tz", ring.stacks
+
+
+def test_a_window_with_no_memory_for_its_buffer_is_refused_not_retried(tmp_path):
+    """A window whose content buffer finds no memory, even after a
+    collection, is refused: its kind closes, the person is told once, and
+    the frames after it run (a MemoryError raised on every frame left the
+    Guition P4 drawing nothing and taking no tap). With the memory back,
+    it opens."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    drv.frame(1 / 30)
+    root = ws.wm.root_canvas
+    told = []
+    say = ws.notices.notice
+    ws.notices.notice = lambda title, sub="", kind="ok", ms=6000: (told.append(title),
+                                                                  say(title, sub, kind, ms))
+
+    def no_room(w, h):
+        raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+
+    root.new_layer = no_room
+    ws.open_settings()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert "settings" not in ws.wm.windows
+    assert ws.wm.z_order == []
+    assert told == ["Not enough memory"]
+    del root.new_layer
+    ws.open_settings()
+    drv.frame(1 / 30)
+    assert ws.wm.z_order == ["settings"]
