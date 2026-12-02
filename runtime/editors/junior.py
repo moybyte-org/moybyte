@@ -167,6 +167,8 @@ def trigger_word(key):
         return arg + " bumps me"
     if kind == "touch":
         return "touches " + arg
+    if key == "ground":
+        return "bumps the ground"
     return key
 
 

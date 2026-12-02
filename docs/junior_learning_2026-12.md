@@ -705,6 +705,11 @@ them.
   standing on it and pushes one it walks into (§2.1): that is what makes the
   cloud a platform, and a child can make anything one ("I can stand on
   coins").
+- **bumps the ground** fires once as a thing starts touching Ground at any
+  side of it, on every thing's page, the hero's too ("Moy bumps the ground"
+  is a landing). **back to start** puts a thing where its level's scene
+  placed it, and its move goes its rule's way afresh; the hero's start is
+  its body's, so the tile is not on the hero's page.
 - **A sound** never starts again while the same strip's sound still plays, so
   "always → a sound" is a loop, not a buzz.
 - **wait and again** make a strip a little timeline. The actions before the
@@ -822,6 +827,11 @@ helpers emitted only where used:
 - **move direction n:** n half-pixels a frame along the thing's way, kept
   on the thing; it turns round at Ground, at a solid thing of another kind
   and at its level's screen edges, and a solid mover pushes the hero (§2.1);
+- **bumps the ground:** the block `ground_bumps`, the edge of a Ground cell
+  at a side of the thing's 8-pixel box (`_gbump`), kept on the thing;
+- **back to start:** the block `actor_home` (`_home`): the scene's place of
+  each live thing of a kind, noted the first time one of them goes back
+  (the nth of a kind the scene's nth), then the thing put there;
 - **wait and again:** the blocks `tl_wait` (n half-seconds, 1 to 10) and
   `tl_again`. A strip (an `if`, or `always`) that holds one compiles to a
   timeline: its body cut at each wait into parts, the part due this frame

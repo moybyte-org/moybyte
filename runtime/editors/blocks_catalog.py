@@ -588,6 +588,23 @@ CATALOG = {
         "slots": [_slot("tag", SLOT_TEXT, default="")],
         "expr": "_bump({__actor__}, {tag})",
     },
+    # Editor Junior's "bumps the ground" (§5): true on the frame the current
+    # actor starts touching a Ground cell (a map cell whose picture has flag
+    # 0) at any side, once a touch.
+    "ground_bumps": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "bumps the ground?",
+        "slots": [],
+        "expr": "_gbump({__actor__})",
+    },
+    # Editor Junior's "back to start" (§5): the current actor where its
+    # level's scene placed it, its move's way afresh.
+    "actor_home": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "back to start",
+        "slots": [],
+        "emit": "_home({__actor__})",
+    },
     # A body rides the solid thing it stands on (docs/junior_learning_2026-12.md
     # §2.1): "stand" keeps the thing under the current actor and where it was,
     # "ride step" is how far it moved since along x or y (and, along x, how far

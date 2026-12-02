@@ -59,6 +59,7 @@ ACTIONS = {
     "move:left": (MOVE, "actor_move", "move left", True),
     "move:up": (MOVE, "actor_move", "move up", True),
     "move:down": (MOVE, "actor_move", "move down", True),
+    "home": (MOVE, "actor_home", "back to start", True),
     "sfx": (SOUND, "sfx", "a sound", False),
     "music": (SOUND, "music", "music on", False),
     "hide": (LOOK, "hide", "hide", True),
@@ -72,7 +73,7 @@ ACTIONS = {
 }
 # The picker's order: the tiles the starter's levels need first (§5).
 ACTION_ORDER = ("walk", "jump", "fall", "sfx", "again", "next", "move:right", "move:left",
-                "move:up", "move:down", "score", "gone", "music", "hide", "show", "wait",
+                "move:up", "move:down", "home", "score", "gone", "music", "hide", "show", "wait",
                 "repeat")
 MOVES = ("right", "left", "up", "down")
 
@@ -156,6 +157,8 @@ def trigger_of(cond):
         return "held:" + p["dir"]
     if t == "btnp" and p.get("dir") in _PRESS:
         return "press:" + p["dir"]
+    if t == "ground_bumps":
+        return "ground"
     if t in ("actor_bumps", "actor_touching"):
         tag = p.get("tag")
         if isinstance(tag, str) and tag:
@@ -177,6 +180,8 @@ def make_trigger(key):
         return {"t": "actor_bumps", "p": {"tag": arg}}
     if kind == "touch":
         return {"t": "actor_touching", "p": {"tag": arg}}
+    if key == "ground":
+        return {"t": "ground_bumps", "p": {}}
     raise ValueError("no trigger " + key)
 
 
@@ -211,6 +216,8 @@ def action_of(prog, b):
         return "score" if p.get("var") == _SCORE and _num(p.get("value")) else None
     if t == "remove_actor":
         return "gone"
+    if t == "actor_home":
+        return "home"
     if t in ("hide", "show"):
         return t
     if t == "tl_wait":
@@ -242,6 +249,8 @@ def make_action(prog, key, when=None):
         return {"t": "change_var", "p": {"var": _SCORE, "value": 1}}
     if key == "gone":
         return {"t": "remove_actor", "p": {}}
+    if key == "home":
+        return {"t": "actor_home", "p": {}}
     if key == "wait":
         return {"t": "tl_wait", "p": {"n": 2}}
     if key == "repeat":
@@ -384,6 +393,7 @@ def triggers(prog, key, tags=()):
            "press:b", "press:up", "press:down"]
     if key != LEVEL:
         out.extend("bump:" + t for t in tags if t != key)
+        out.append("ground")
     out.append("always")
     out.append("start")
     return out

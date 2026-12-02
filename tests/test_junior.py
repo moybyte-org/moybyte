@@ -421,6 +421,36 @@ def test_wait_and_again_make_a_strip_a_timeline_each_thing_in_its_place(junior):
     _shot(ws, "timeline")
 
 
+def test_bumps_the_ground_and_back_to_start_on_a_things_page(junior):
+    """"Bumps the ground" fires once as a thing starts touching Ground, and
+    "back to start" puts it where its level's scene placed it (§5): a coin
+    that falls to the ground goes back up, again and again."""
+    ws, drv = junior
+    j = _j(ws)
+    prog = j.program()
+    assert "ground" in R.triggers(prog, "coin", ("moy", "coin"))
+    assert "ground" not in R.triggers(prog, R.LEVEL, ("moy", "coin"))
+    assert "home" in R.actions(prog, "coin", "moy") and "home" not in R.actions(prog, "moy", "moy")
+    j.play_level(3)
+    j.edit(R.add_rule, "coin", "always", [R.make_action(prog, "move:down")])
+    j.edit(R.add_rule, "coin", "ground", [R.make_action(j.program(), "home")])
+    assert [s.when for s in R.strips(j.program(), "coin")][-2:] == ["ground", "always"]
+    _frames(ws, drv, 2)
+    world = ws.ns["_moy_scenes"].world()
+    c = world.actors("coin")[0]
+    row = [r for r in ws.ns["scene"]() if r.tag == "coin"][0]
+    ys = []
+    for _ in range(240):
+        drv.frame(DT)
+        ys.append(c.y)
+    assert c.flags["_home"] == (row.x, row.y) and c.x == row.x
+    backs = [k for k in range(1, len(ys)) if ys[k] < ys[k - 1] - 8]
+    assert max(ys) >= row.y + 16 and len(backs) >= 2     # fell, and came back
+    j.tap(("page", "coin"))
+    _frames(ws, drv, 2)
+    _shot(ws, "ground-home")
+
+
 def _apex(ws, drv):
     """How high "jump 3" takes Moy from where it stands, in pixels."""
     _frames(ws, drv, 20)

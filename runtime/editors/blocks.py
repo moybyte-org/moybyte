@@ -811,6 +811,45 @@ _HELPER_TL = (
     "    t[2] = 0\n"
 )
 
+# Editor Junior's "bumps the ground": the edge of a Ground cell at any side
+# of the actor's 8-pixel box, kept on the actor.
+_HELPER_GBUMP = (
+    "def _gbump(a):\n"
+    "    if a is None:\n"
+    "        return False\n"
+    "    x = a.x\n"
+    "    y = a.y\n"
+    "    t = False\n"
+    "    for p in ((x - 1, y + 1), (x - 1, y + 6), (x + 8, y + 1), (x + 8, y + 6),\n"
+    "              (x + 1, y - 1), (x + 6, y - 1), (x + 1, y + 8), (x + 6, y + 8)):\n"
+    "        if fget(mget(int(p[0]) // 8, int(p[1]) // 8), 0):\n"
+    "            t = True\n"
+    "            break\n"
+    "    was = a.flags.get('_gb', False)\n"
+    "    a.flags['_gb'] = t\n"
+    "    return t and not was\n"
+)
+
+# Editor Junior's "back to start": the scene's place of each live actor of a
+# kind, noted the first time one of them goes back (the nth of a kind the
+# scene's nth), then the actor put there, its move's way forgotten.
+_HELPER_HOME = (
+    "def _home(a):\n"
+    "    if a is None:\n"
+    "        return\n"
+    "    if '_home' not in a.flags:\n"
+    "        rows = [r for r in scene() if r.tag == a.tag]\n"
+    "        live = actors(a.tag)\n"
+    "        for k in range(min(len(rows), len(live))):\n"
+    "            if '_home' not in live[k].flags:\n"
+    "                live[k].flags['_home'] = (rows[k].x, rows[k].y)\n"
+    "    h = a.flags.get('_home', (a.x, a.y))\n"
+    "    a.x = h[0]\n"
+    "    a.y = h[1]\n"
+    "    a.flags.pop('_way', None)\n"
+    "    a.flags.pop('_mv', None)\n"
+)
+
 _HELPER_MOVE = (
     "_WAYS = {'right': (1, 0), 'left': (-1, 0), 'up': (0, -1), 'down': (0, 1)}\n"
     "_BACK = {'right': 'left', 'left': 'right', 'up': 'down', 'down': 'up'}\n"
@@ -1553,6 +1592,12 @@ def compile_blocks(program):
     if _uses(use_trees, "actor_move"):
         out.append("")
         out.append(_HELPER_MOVE.rstrip("\n"))
+    if _uses(use_trees, "ground_bumps"):
+        out.append("")
+        out.append(_HELPER_GBUMP.rstrip("\n"))
+    if _uses(use_trees, "actor_home"):
+        out.append("")
+        out.append(_HELPER_HOME.rstrip("\n"))
     if _uses_any(use_trees, _TL):
         out.append("")
         out.append(_HELPER_TL.rstrip("\n"))
