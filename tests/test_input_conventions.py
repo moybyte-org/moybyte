@@ -292,11 +292,14 @@ def test_a_right_click_in_a_desk_window_focuses_it_and_opens_the_cards_menu(tmp_
         drv.frame(1 / 30)
     win = ws.wm.windows["myart"]
     cx, cy, _w, _h = win.content_rect()
-    x, y, w, h = app.page_host().box("rocket/open")
-    assert app.cur == "comet"
+    # the two are saved in the same instant, so either may be listed first:
+    # the click goes to the one not picked
+    assert app.cur in ("comet", "rocket")
+    other = "rocket" if app.cur == "comet" else "comet"
+    x, y, w, h = app.page_host().box(other + "/open")
     _right_click(drv, cx + x + w // 2, cy + y + h // 2, "host")
     drv.frame(1 / 30)
-    assert app.cur == "rocket" and app.menu
+    assert app.cur == other and app.menu
 
 
 # -- Esc: the topmost transient, else a step back, in play the pause --------------------
