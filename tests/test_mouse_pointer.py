@@ -540,6 +540,94 @@ def test_a_mouse_over_the_desk_repaints_it_only_where_its_hover_mark_moves(tmp_p
     assert ws.pointer_shape() is None              # the arrow on the ground
 
 
+def _cards_hover(tmp_path, where):
+    """The desk's column of tiles (`where` "desk") or the Projects window's
+    shelf ("projects") drawn with a mouse resting on its first card, in its
+    page's coordinates: the cards table's host, a function moving the mouse
+    to (x, y) for a frame, one answering whether a hover at (x, y) marks
+    what the resting one did (`api_hover_same`), one answering the card the
+    engine lays out under (x, y) (-1 none), and the first two cards' boxes."""
+    from runtime import host_app
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    d = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        d.frame(DT)
+    if where == "desk":
+        desk = ws.wm._backdrop_layer
+        host, card_at, ox, oy = desk._host, desk._page.cells_at, 0, 0
+        boxes = [r[1] for r in desk._icon_rects()[:2]]
+    else:
+        ws.home.open_projects()
+        for _ in range(6):
+            d.frame(DT)
+        g = ws.projects_grid
+        host = g._band_host()
+        ox, oy = ws.wm.windows["projects"].content_rect()[:2]
+        boxes = [g.tile_rect(0), g.tile_rect(1)]
+
+        def card_at(px, py):
+            i = g.tile_at(px, py)
+            return -1 if i is None else i
+
+    def hover(px, py, frames=1):
+        d.hover(px + ox, py + oy)
+        for _ in range(frames):
+            d.frame(DT)
+
+    def same(px, py):
+        return ui_draw._C.api_hover_same(host.ctx, px, py, 1)
+    x, y, w, h = boxes[0]
+    hover(x + w // 2, y + h // 2, 3)
+    return host, hover, same, card_at, boxes
+
+
+@pytest.mark.parametrize("where", ["desk", "projects"])
+def test_a_hover_over_cards_marks_the_card_under_it(tmp_path, where):
+    """A cards table's hover is the card under the pointer: a move that
+    stays on one card, or on no card, marks what it marked and owes no
+    pass; a move onto another card, or off every card, marks another (the
+    desk's column and the Projects window's shelf, whose every move over a
+    card repainted the page, 44 and 84 ms of chrome on a P4)."""
+    _host, hover, same, card_at, (b0, b1) = _cards_hover(tmp_path, where)
+    x, y, w, h = b0
+    assert card_at(x + w // 2, y + h // 2) == 0
+    assert same(x + w // 2 + 3, y + h // 2 - 2)        # the same card
+    assert same(x + 1, y + 1) and same(x + w - 2, y + h - 2)
+    assert not same(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)     # another card
+    # the ground beside the first card: off every card
+    ground = [p for p in [(x + w + i, y + h // 2) for i in range(60)]
+              + [(x + w // 2, y + h + i) for i in range(60)] if card_at(*p) < 0]
+    assert len(ground) >= 2, "no ground beside the card"
+    assert not same(*ground[0])
+    hover(*ground[0], 3)
+    assert same(*ground[1])                            # still on no card
+    assert not same(x + w // 2, y + h // 2)            # back onto one
+
+
+@pytest.mark.parametrize("where", ["desk", "projects"])
+def test_a_mouse_along_one_card_owes_its_page_no_pass(tmp_path, monkeypatch, where):
+    """A mouse moving within one card draws no pass of its cards' page; one
+    that moves onto the next card draws it."""
+    host, hover, _same, _at, (b0, b1) = _cards_hover(tmp_path, where)
+    passes = [0]
+    run = ui_draw.AppHost.run
+
+    def counted(self, *a, **k):
+        passes[0] += self is host
+        return run(self, *a, **k)
+
+    monkeypatch.setattr(ui_draw.AppHost, "run", counted)
+    x, y, w, h = b0
+    hover(x + w // 2, y + h // 2, 30)                  # the mark's lift settles
+    passes[0] = 0
+    for i in range(1, 8):
+        hover(x + w // 2 + (i % 3) - 1, y + h // 2 + i - 4)
+    assert passes[0] == 0, "a move within one card drew its page"
+    hover(b1[0] + b1[2] // 2, b1[1] + b1[3] // 2)
+    assert passes[0] >= 1, "a move onto another card drew nothing"
+
+
 @pytest.mark.parametrize("app", ["Notes", "Files"])
 def test_a_mouse_over_an_app_window_owes_a_pass_only_where_its_hover_mark_moves(
         tmp_path, monkeypatch, app):

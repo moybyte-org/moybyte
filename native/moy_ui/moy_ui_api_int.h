@@ -181,6 +181,8 @@ int mua_rule_h(const moy_ui_ctx_t *c);
 void mua_rows_note(moy_ui_ctx_t *c, uint32_t id, int row, int top);
 void mua_rows_pitch(moy_ui_ctx_t *c, int i, int kind, int across, int org, int from, int rh, int n);
 void mua_grey_note(moy_ui_ctx_t *c, moy_ui_box_t b);
+int mua_cards_at(int look, const int32_t *g, const int32_t *b, int32_t off, int n, int x, int y);
+void mua_deck_note(moy_ui_ctx_t *c, int i, int32_t off, int n);
 int mua_pmetric(const moy_ui_ctx_t *c, int slot);
 void mua_nest_open(moy_ui_ctx_t *c, int kind, uint32_t id, moy_ui_box_t b, int used,
                    int flags, const moy_ui_over_t *o);
