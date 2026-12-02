@@ -749,7 +749,7 @@ them.
   - the eraser, which clears to show the sky;
   - no mirror.
 - **It paints through Paint's document model** (`PaintDocument` in
-  `runtime/apps/artwork.py`) over the cart's image `backdrop.moyimg`.
+  `runtime/toolkit/paint_doc.py`) over the cart's image `backdrop.moyimg`.
   A stroke is one undo step of Junior's.
 - **In the game** it is drawn after the sky and before the map. A starter
   level is one screen, so it stands still. A level wider than the screen

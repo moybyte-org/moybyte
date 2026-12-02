@@ -25,7 +25,7 @@ the cart's paint image `images/backdrop.moyimg`, game-sized, which the
 game draws over the sky and under the map (the blocks' `draw_image`). It
 is painted at the biggest whole scale the page holds, up to 3, with the
 pencil in three sizes, the bucket and the eraser and no mirror, through
-Paint's document model (`artwork.PaintDocument`): a stroke is one of its
+Paint's document model (`paint_doc.PaintDocument`): a stroke is one of its
 undo steps and one of Junior's. Colour 0 is its clear, as a sprite's is:
 the eraser paints it, and the game's see-through black shows the sky
 there."""
@@ -76,7 +76,7 @@ class JuniorPaint:
         self._geo = None            # (x, y, cell) of the sprite last drawn
         self._q = None              # the sprite's cells as quads (view_host.sprite_cells)
         self.size = SIZES[1]        # the backdrop pencil's (and eraser's) width
-        self._doc = None            # the backdrop picture (artwork.PaintDocument)
+        self._doc = None            # the backdrop picture (paint_doc.PaintDocument)
         self._doc_of = None         # the cart path it was read from
         self._src = None            # the image text it was read from or painted into
         self._was = None            # its last undo step when the press began
@@ -141,7 +141,7 @@ class JuniorPaint:
             return None
         if d is not None:
             d.release()
-        from artwork import PaintDocument
+        from paint_doc import PaintDocument
         got = decode_moyimg(blob) if blob else None
         if got is None:
             w, h = self._game_size()

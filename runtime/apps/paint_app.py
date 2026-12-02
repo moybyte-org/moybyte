@@ -47,7 +47,8 @@ import ui_font as _ui_font
 import uitree as ui
 import uitree_app
 from layout_base import bar_rows, content_of, ground_round, metric_class, window_foot, DESK
-from artwork import PaintDocument, DESK_W, DESK_H, GAME_W, GAME_H, colour_name
+from artwork import colour_name
+from paint_doc import PaintDocument, DESK_W, DESK_H, GAME_W, GAME_H
 from ticks import _ticks_ms, _ticks_diff
 from drawing_pages import GamePage, StoryPage, shown, stories_here, dot as _dot
 

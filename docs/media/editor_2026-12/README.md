@@ -609,7 +609,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   one of its steps. Its drawers are the Map's: a stamp picks the picture
   (a kind's is the one its things wear), and a move or the sky there is
   the same step. The backdrop picture is the cart's paint image
-  `images/backdrop.moyimg`, painted through an `artwork.PaintDocument`
+  `images/backdrop.moyimg`, painted through a `paint_doc.PaintDocument`
   (a stroke or a fill one of its undo steps, and one of Junior's); colour
   0 is its clear, as a sprite's is, so the eraser paints 0 and the game's
   see-through black shows the sky there. Each stroke hands the picture to
