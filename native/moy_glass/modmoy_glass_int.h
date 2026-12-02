@@ -94,6 +94,11 @@ typedef struct {
 typedef struct {
     moy_cursor_t *c;            // off the heap; NULL until the console turns it on
     mp_obj_t ptr;               // the bound Pointer, or MP_OBJ_NULL: off
+    uint16_t *px[MOY_CURSOR_SLOTS];     // each slot's buffer, as its last stamp found it
+    // The compositor's word on its scanned buffer, under the plane's lock:
+    // its slot and angle while FOLLOW may stamp it (no show waits), else false.
+    bool (*front)(void *ctx, int *n, int *angle);
+    void *ctx;
     int8_t scrub_slot;          // a flying copy out of this buffer, scrubbed at its fence
     int scrub_b[6];
     mp_obj_t scrub_dst;
@@ -101,14 +106,22 @@ typedef struct {
     int8_t carry_to, carry_from;    // the rotated engine's copies between scan buffers
     uint8_t ncarry;
     int16_t carry[4 * GLASS_PLANE_CARRY];
-    uint32_t stamps, moves, ticks;
+    uint32_t stamps, moves, ticks, follows;
 } glass_plane_t;
 
-void glass_plane_init(glass_plane_t *p);
+// THE PLANE'S LOCK (moy_cursor.h, FOLLOW): held by the VM around everything
+// that shows, claims, copies out of or scrubs a scan buffer, and by the
+// follower around its stamp. Recursive.
+void glass_plane_lock(void);
+void glass_plane_unlock(void);
+
+void glass_plane_init(glass_plane_t *p, bool (*front)(void *ctx, int *n, int *angle),
+                      void *ctx);
 void glass_plane_free(glass_plane_t *p);
 void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle);
 void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle);
-void glass_plane_tick(glass_plane_t *p, int n, mp_obj_t fb, int angle);
+void glass_plane_tick(glass_plane_t *p);
+mp_obj_t glass_plane_follow_once(void);
 void glass_plane_scrub(glass_plane_t *p, int n, mp_obj_t dst, int stride, const int *b);
 void glass_plane_defer(glass_plane_t *p, int n, mp_obj_t dst, int stride, const int *b);
 void glass_plane_landed(glass_plane_t *p);

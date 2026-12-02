@@ -734,8 +734,12 @@ tap-settle frames on the P4. **On the DSI compositors (the three P4s) the
 cursor is the compositor's plane, not a surface** (`native/moy_glass/moy_cursor.h`):
 the compositor stamps the kernel's pointer into the scan buffer it shows,
 puts the stamp back where a buffer is claimed for the next frame, scrubs
-it from every copy out of a shown buffer, and the kernel's loop stamps the
-scanned buffer again when the pointer moved between shows. It is an
+it from every copy out of a shown buffer, and its follower stamps the
+scanned buffer again when the pointer moved between shows: a task each
+mouse's motion wakes (and the kernel's loop after each frame), under a lock
+the shows, claims and copies hold, at the place the mice have moved the
+pointer to since the frame last took them, so the pointer moves at the
+mouse's rate however long a frame takes. It is an
 overlay outside this model, not a seventh invalidation mechanism: nothing
 the console paints ever holds it, so a move is no change to any surface,
 no frame and no damage, and a run in the kernel's front shows it too. The

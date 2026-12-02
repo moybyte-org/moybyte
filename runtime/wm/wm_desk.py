@@ -773,9 +773,13 @@ class _BackdropLayer(Layer):
 
     def handle_input(self, i):
         """The desk's keys (no window holds them): the column page's, its
-        tiles stepped and opened by its cards."""
+        tiles stepped and opened by its cards. While a window holds the
+        focus the keys its content declines reach here too, and the desk
+        takes none of them: a pass the column still owes (a press's frame
+        left unsettled under the window it opened) is no reason to repaint
+        the frame, every frame, under a window that covers the desk."""
         h = self._host
-        if h is None:
+        if h is None or self.wm.focus_key is not None:
             return True
         if self._ground:
             h.owed = False                # the move's, over the ground (handle_pointer)
