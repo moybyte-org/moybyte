@@ -412,7 +412,13 @@ ring on the step.
   beside it and the Map's three drawers at the foot, whose stamps pick the
   picture painted (docs/junior_learning_2026-12.md §6.2). A drawer's dashed
   **+ new** makes an empty picture of its kind and opens it; four fit
-  (sheet tiles 32 to 35).
+  (sheet tiles 32 to 35). On Paint the Backdrop drawer's second stamp,
+  after the sky, is **the backdrop picture**, a little landscape in a frame
+  until something is painted, then the painting. Open, the page is the
+  pencil in three sizes (a dot beside each shows its width), the bucket
+  and the eraser, no mirror, and the game-sized picture over the sky at the
+  biggest whole scale the page holds, 3× at most (2× on a 1024×600 desk),
+  the swatches beside it.
 - **Map.** Three level pages as thumbnails (each marked with its dots) and
   a dashed fourth whose picture is what a new level comes with: ground, the
   blob at its start and the flag; **show me**, an eye over its switch, at
@@ -602,7 +608,16 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
   one of its steps. Its drawers are the Map's: a stamp picks the picture
   (a kind's is the one its things wear), and a move or the sky there is
-  the same step.
+  the same step. The backdrop picture is the cart's paint image
+  `images/backdrop.moyimg`, painted through an `artwork.PaintDocument`
+  (a stroke or a fill one of its undo steps, and one of Junior's); colour
+  0 is its clear, as a sprite's is, so the eraser paints 0 and the game's
+  see-through black shows the sky there. Each stroke hands the picture to
+  the run's images and restarts the level; the image is written at the
+  page's commit. The starter's drawing code draws it after the sky and
+  before the camera and the map (the block `draw_image`, `_image("backdrop",
+  0, 0)`, which draws nothing where the cart has no such image), so it
+  stands still on a one-screen level; the starter ships none.
 - **Music** (`runtime/editors/junior_music.py`) reads and writes the song
   of "How Junior's music maps onto the engine" through a `MusicEditor` of
   its own over the live bank, each change one of its steps (`change`). The

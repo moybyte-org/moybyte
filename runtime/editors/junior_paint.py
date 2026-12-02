@@ -4,6 +4,7 @@
 #   JuniorPaint.release  the stroke ended: the undo entry it made
 #   JuniorPaint.step  Undo or Redo of an entry: the picture it painted
 #   JuniorPaint.draw  the page in the work area, its taps recorded on the Junior
+#   JuniorPaint.backdrop  the backdrop picture's document, read from the cart's image
 """Editor Junior's Paint page (docs/media/editor_2026-12/README.md, "Paint";
 docs/junior_learning_2026-12.md §6.2): the pencil, the bucket and the
 eraser, the mirror apart as a switch, one sprite at up to 36 px a pixel
@@ -17,12 +18,23 @@ there, as on the Map; the Backdrop drawer's sky stamp changes the sky.
 It paints through the full Editor's core, a `PaintEditor` over the cart's
 sheet of its own (so the Paint tab's commit never clears its undo): a
 stroke or a fill is one step of its history, which Junior's Undo walks in
-the order its pages' edits were made (`Junior.undo`)."""
+the order its pages' edits were made (`Junior.undo`).
+
+**The backdrop picture** (the Backdrop drawer's `PICTURE` stamp, §6.2) is
+the cart's paint image `images/backdrop.moyimg`, game-sized, which the
+game draws over the sky and under the map (the blocks' `draw_image`). It
+is painted at the biggest whole scale the page holds, up to 3, with the
+pencil in three sizes, the bucket and the eraser and no mirror, through
+Paint's document model (`artwork.PaintDocument`): a stroke is one of its
+undo steps and one of Junior's. Colour 0 is its clear, as a sprite's is:
+the eraser paints it, and the game's see-through black shows the sky
+there."""
 
 from editors_paint_map import PaintEditor, _pe_line
 from ticks import _ticks_ms, _ticks_diff
 import junior_kinds as K
 from view_host import sprite_cells as _sprite_cells
+from moyimg import encode_moyimg, decode_moyimg
 
 TOOL, TOOL_PITCH = 80, 92
 GRID = 288                      # the sprite's side: 36 px a pixel of an 8x8 sprite
@@ -33,6 +45,13 @@ FLASH_MS = 900
 
 # The tools: (key, glyph, word); the eraser last, as on the Map.
 TOOLS = (("pen", "pencil", "pencil"), ("fill", "bucket", "bucket"), ("erase", "eraser", "eraser"))
+# The backdrop picture's pencil sizes, a pixel across and more, and their
+# words; its eraser is as wide as the pencil last picked.
+SIZES = (1, 3, 6)
+SIZE_WORDS = ("small pencil", "pencil", "big pencil")
+BTOOLS = tuple(("pen", z) for z in SIZES) + (("fill", 0), ("erase", 0))
+BACKDROP = "backdrop"           # the cart's image the backdrop picture is
+SCALE_MAX = 3                   # the backdrop picture's scale on the page, at most
 # The swatches, MOY64's base colours but 0 (the eraser's clear) and the two
 # the sprites draw least.
 SWATCHES = (11, 3, 12, 1, 10, 9, 8, 14, 4, 7, 6, 5)
@@ -56,6 +75,13 @@ class JuniorPaint:
         self._gen = 0               # the history's gen when the press began
         self._geo = None            # (x, y, cell) of the sprite last drawn
         self._q = None              # the sprite's cells as quads (view_host.sprite_cells)
+        self.size = SIZES[1]        # the backdrop pencil's (and eraser's) width
+        self._doc = None            # the backdrop picture (artwork.PaintDocument)
+        self._doc_of = None         # the cart path it was read from
+        self._src = None            # the image text it was read from or painted into
+        self._top = None            # its last undo step when the press began
+        self._text = None           # its .moyimg text, where unsaved
+        self._blank = True          # it has no pixel painted
 
     def editor(self):
         sh = self.ws.run.project.sheet
@@ -83,10 +109,83 @@ class JuniorPaint:
             self.tool = "pen"
 
     def commit(self):
-        """The sheet written where a stroke moved it (`Junior.commit`)."""
-        sh = self.ws.run.project.sheet
+        """The sheet and the backdrop picture written where a stroke moved
+        them (`Junior.commit`)."""
+        project = self.ws.run.project
+        sh = project.sheet
         if self._pe is not None and sh is not None and sh.dirty:
-            self.ws.run.project.commit_sprites()
+            project.commit_sprites()
+        if self._text is not None and self._doc_of == project.cart.get("path"):
+            if project.commit_image(BACKDROP, self._text):
+                self._text = None
+
+    # -- the backdrop picture ---------------------------------------------------
+
+    def _game_size(self):
+        cv = self.ws.run.project.cart.get("canvas")
+        return (cv[0], cv[1]) if isinstance(cv, (tuple, list)) and len(cv) == 2 else (320, 240)
+
+    def backdrop(self, make=True):
+        """The backdrop picture's document: the cart's image read at first
+        use, or a clear one of the game's size where it has none; None where
+        it has none and `make` is false. Read again where the cart's image
+        is no longer the one it was read from or painted into (another
+        cart, or the image restored by the store)."""
+        project = self.ws.run.project
+        path = project.cart.get("path")
+        d = self._doc
+        blob = (project.images or {}).get(BACKDROP)
+        if d is not None and self._doc_of == path and blob is self._src:
+            return d
+        if blob is None and not make:
+            return None
+        if d is not None:
+            d.release()
+        from artwork import PaintDocument
+        got = decode_moyimg(blob) if blob else None
+        if got is None:
+            w, h = self._game_size()
+            got = (w, h, bytes(w * h))
+        d = self._doc = PaintDocument(got[0], got[1])
+        d.load(got)
+        self._doc_of = path
+        self._src = blob
+        self._text = None
+        self._blank = not max(d.pix)
+        return d
+
+    def _publish(self):
+        """The picture as painted handed to the cart's images, the next run's
+        `image("backdrop")`, and owed to the store (`commit`)."""
+        d = self._doc
+        project = self.ws.run.project
+        text = encode_moyimg(d.W, d.H, d.pix)
+        if project.images is None:
+            project.images = {}
+        project.images[BACKDROP] = text
+        self._src = self._text = text
+        self._blank = not max(d.pix)
+
+    def backdrop_look(self, cv, th, cx, cy, s):
+        """The backdrop picture's stamp, `s` wide and centred on (cx, cy):
+        the picture over the sky in a frame, or a little landscape where
+        nothing is painted."""
+        d = self.backdrop(False)
+        fw = s
+        fh = s * 3 // 4
+        if d is not None:
+            fh = s * d.H // d.W
+        fx, fy = cx - fw // 2, cy - fh // 2
+        u = self.j.u
+        cv.rect(fx - 2 * u, fy - 2 * u, fw + 4 * u, fh + 4 * u, th["border"])
+        cv.rect(fx, fy, fw, fh, self.j.kinds().sky_ink())
+        if d is not None and not self._blank:
+            cv.sspr(d.image, 0, 0, d.W, d.H, fx, fy, fw, fh, 0)
+            return
+        band = fh // 3
+        cv.circ(fx + fw - fw // 4, fy + fh // 4, max(2, fh // 7), 10)
+        cv.circ(fx + fw // 3, fy + fh - band, fh // 4, 11)
+        cv.rect(fx, fy + fh - band, fw, band, 3)
 
     # -- taps and strokes ---------------------------------------------------------
 
@@ -97,6 +196,8 @@ class JuniorPaint:
         kind = t[0]
         if kind == "ptool":
             self.tool = t[1]
+            if len(t) > 2:
+                self.size = t[2]
         elif kind == "mirror":
             pe.mirror = not pe.mirror
         elif kind == "swatch":
@@ -113,6 +214,8 @@ class JuniorPaint:
     def word(self, t):
         kind = t[0]
         if kind == "ptool":
+            if len(t) > 2:
+                return SIZE_WORDS[SIZES.index(t[2])]
             return [w for k, _g, w in TOOLS if k == t[1]][0]
         if kind == "mirror":
             pe = self.editor()
@@ -122,11 +225,16 @@ class JuniorPaint:
         return None
 
     def _cell(self, px, py):
+        """The picture's pixel under (px, py): the sprite's, or the backdrop
+        picture's; None off it."""
         g = self._geo
         if g is None:
             return None
         x, y, cell = g
         lx, ly = (px - x) // cell, (py - y) // cell
+        if self.pic == K.PICTURE:
+            d = self._doc
+            return (lx, ly) if d is not None and 0 <= lx < d.W and 0 <= ly < d.H else None
         return (lx, ly) if 0 <= lx < 8 and 0 <= ly < 8 else None
 
     def press(self, px, py):
@@ -136,6 +244,17 @@ class JuniorPaint:
         c = self._cell(px, py)
         self._last = None
         if pe is None or c is None:
+            return
+        if self.pic == K.PICTURE:
+            d = self._doc
+            self._top = d.history[-1] if d.history else None
+            ink = 0 if self.tool == "erase" else pe.color
+            d.snapshot()
+            if self.tool == "fill":
+                d.flood(c[0], c[1], ink)
+                return
+            d.stamp(c[0], c[1], ink, self.size)
+            self._last = c
             return
         self._gen = pe._hist.gen
         pe.n, pe.size = self.sprite(), 1
@@ -155,6 +274,11 @@ class JuniorPaint:
         if last is None or c is None or c == last:
             return False
         pe = self.editor()
+        if self.pic == K.PICTURE:
+            self._doc.line(last[0], last[1], c[0], c[1],
+                           0 if self.tool == "erase" else pe.color, self.size)
+            self._last = c
+            return True
         for lx, ly in _pe_line(last[0], last[1], c[0], c[1]):
             pe.paint(lx, ly)
         self._last = c
@@ -167,11 +291,26 @@ class JuniorPaint:
         self._last = None
         if pe is None:
             return None
+        if self.pic == K.PICTURE:
+            d = self._doc
+            if d is None or not d.action_live:
+                return None
+            d.finish()
+            if (d.history[-1] if d.history else None) is self._top:
+                return None
+            self._publish()
+            return ("paint", K.PICTURE)
         pe.end_stroke()
         pe.erase = False
         return ("paint", self.pic) if pe._hist.gen != self._gen else None
 
     def step(self, entry, redo=False):
+        if entry[1] == K.PICTURE:
+            d = self.backdrop()
+            if not (d.redo() if redo else d.undo()):
+                return None
+            self._publish()
+            return K.PICTURE
         pe = self.editor()
         if pe is None or not (pe.redo() if redo else pe.undo()):
             return None
@@ -190,6 +329,9 @@ class JuniorPaint:
         j = self.j
         pe = self.editor()
         if pe is None:
+            return
+        if self.pic == K.PICTURE:
+            self._draw_backdrop(cv, th, pe, x, y, w, h, u)
             return
         row = []
         T = TOOL * u
@@ -214,14 +356,7 @@ class JuniorPaint:
         sx, sy = x + 8 * u, y + (TOOL + 16) * u
         cell = max(CELL_MIN * u, min(GRID * u // 8, (y + h - self.tray_h() - 18 * u - sy) // 8))
         self._geo = (sx, sy, cell)
-        f = self.flash
-        lit = f is not None and f[0] == self.pic and _ticks_diff(_ticks_ms(), f[1]) < FLASH_MS
-        if f is not None and not lit:
-            self.flash = None
-        cv.rrect(sx - 6 * u, sy - 6 * u, 8 * cell + 12 * u, 8 * cell + 12 * u, 12 * u,
-                 th["surface"], th["value"] if lit else th["border"], (3 if lit else 1) * u)
-        if lit:
-            self.ws.request_frame()
+        self._frame(cv, th, sx, sy, 8 * cell, 8 * cell, u)
         sh = pe.sheet
         ox, oy = sh.tile_origin(self.sprite())
         greys = self.ws.look.live.fixed
@@ -233,10 +368,25 @@ class JuniorPaint:
         grid = (sx, sy, 8 * cell, 8 * cell)
         j._target(grid, ("grid",))
         j._rows.append([(grid, ("grid",))])
-        # the swatches, three across, their rows as tall as the sprite
+        self._swatches(cv, th, pe, sx + 8 * cell + 24 * u, sy, min(SWATCH_DY * u, 2 * cell), u)
+        self._drawers(cv, th, x, y, w, h, u)
+
+    def _frame(self, cv, th, x, y, w, h, u):
+        """The frame round the picture painted, lit a moment where Undo
+        brought it back."""
+        f = self.flash
+        lit = f is not None and f[0] == self.pic and _ticks_diff(_ticks_ms(), f[1]) < FLASH_MS
+        if f is not None and not lit:
+            self.flash = None
+        cv.rrect(x - 6 * u, y - 6 * u, w + 12 * u, h + 12 * u, 12 * u,
+                 th["surface"], th["value"] if lit else th["border"], (3 if lit else 1) * u)
+        if lit:
+            self.ws.request_frame()
+
+    def _swatches(self, cv, th, pe, bx, sy, dy, u):
+        """The swatches, three across from (bx, sy), a row `dy` tall."""
+        j = self.j
         row = []
-        bx = sx + 8 * cell + 24 * u
-        dy = min(SWATCH_DY * u, 2 * cell)
         R = min(SWATCH * u, dy // 2 - 3 * u)
         for k, c in enumerate(SWATCHES):
             cx = bx + (k % 3) * SWATCH_DX * u + R + 6 * u
@@ -249,12 +399,56 @@ class JuniorPaint:
             if k % 3 == 2:
                 j._rows.append(row)
                 row = []
-        # the drawers
+
+    def _drawers(self, cv, th, x, y, w, h, u):
+        """The drawers along the page's foot."""
+        j = self.j
         th_ = self.tray_h()
         tabs, row, _strip = j.kinds().tray(cv, th, self, "pic", (x, y + h - th_, w, th_),
                                            THING * u, THING_GAP * u)
         j._rows.append(tabs)
         j._rows.append(row)
+
+    def _draw_backdrop(self, cv, th, pe, x, y, w, h, u):
+        """The backdrop picture's page: the pencil in three sizes, the bucket
+        and the eraser in a row, the picture over the sky at the biggest
+        whole scale the page holds (to `SCALE_MAX`) with the swatches beside
+        it, and the drawers."""
+        j = self.j
+        d = self.backdrop()
+        row = []
+        T = TOOL * u
+        for i, (key, z) in enumerate(BTOOLS):
+            r = (x + i * TOOL_PITCH * u, y, T, T)
+            on = key == self.tool and (z == 0 or z == self.size)
+            ink = th["selection_ink"] if on else th["ink"]
+            cv.rrect(r[0], r[1], T, T, 14 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            if z:
+                # the pencil up and left, a dot of its width down and right
+                j.pic(cv, "pencil", (r[0] + 4 * u, r[1] + 4 * u, T - 24 * u, T - 24 * u), ink)
+                cv.circ(r[0] + T - 20 * u, r[1] + T - 20 * u, (2 + 2 * z) * u, ink)
+                t = ("ptool", key, z)
+            else:
+                j.pic(cv, [g for k, g, _w in TOOLS if k == key][0], r, ink)
+                t = ("ptool", key)
+            j._word(cv, th, r, self.word(t), u)
+            j._target(r, t, row)
+        j._rows.append(row)
+        sx, sy = x + 8 * u, y + (TOOL + 16) * u
+        side = 24 * u + 2 * SWATCH_DX * u + 2 * SWATCH * u + 6 * u    # the swatches' column
+        s = max(1, min(SCALE_MAX, (w - 8 * u - side) // d.W,
+                       (y + h - self.tray_h() - 18 * u - sy) // d.H))
+        pw, ph = d.W * s, d.H * s
+        self._geo = (sx, sy, s)
+        self._frame(cv, th, sx, sy, pw, ph, u)
+        cv.rect(sx, sy, pw, ph, j.kinds().sky_ink())
+        cv.blit_indices_scale(d.image, 0, 0, d.W, d.H, sx, sy, s, 0)
+        grid = (sx, sy, pw, ph)
+        j._target(grid, ("grid",))
+        j._rows.append([(grid, ("grid",))])
+        self._swatches(cv, th, pe, sx + pw + 24 * u, sy, min(SWATCH_DY * u, ph // 4), u)
+        self._drawers(cv, th, x, y, w, h, u)
 
     def tray_h(self):
         """The drawers' height: the tabs over a strip of stamps."""

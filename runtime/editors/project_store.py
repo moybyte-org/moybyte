@@ -619,6 +619,18 @@ class ProjectStore:
             lambda: ws.carts_store.save_scene(self.cart, name, text),
             self._scene_history())
 
+    def commit_image(self, name, text):
+        """Persist one paint image to images/<name>.moyimg, the run's
+        `image(name)` reading it from `images` (Editor Junior's backdrop).
+        `text` is the .moyimg blob. Returns True on a persisted commit."""
+        ws = self.ws
+        if not (self.cart and self.cart.get("path") and ws.can_manage):
+            return False
+        store = ws.carts_store
+        return self._commit_asset(
+            "picture", store.IMAGES_DIR + "/" + name + store.IMAGE_EXT, text,
+            lambda: store.save_image(self.cart, name, text), None)
+
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
         edits the LIVE bank (ws.run.audio.bank), so a save just serializes
