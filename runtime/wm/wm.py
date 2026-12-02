@@ -293,7 +293,7 @@ class FullscreenStackWM:
         if self.cache_sig & ~besides:
             return False
         ws = self.ws
-        return not (getattr(ws.pointer, "visible", False)
+        return not (ws.cursor_drawn()
                     or (ws.deferred and ws.toast_owed()))
 
     def keys_to_cart(self):
@@ -506,6 +506,14 @@ class FullscreenStackWM:
             return self._keys_stack
         return self._cache_draw
 
+    def full_stack(self):
+        """The whole draw stack as the last rebuild made it: a frame that
+        `draw_stack` answers with this one draws every layer (each other
+        answer is a part of it). What a measurement tells a full frame by
+        (tools/wm_split.py)."""
+        self._ensure_stack()
+        return self._cache_draw
+
     def _keys_alone(self):
         """Whether this frame's one change is the docked keyboard's face
         (`Osk.keys_frame`): nothing dirty, animating or drawn over the
@@ -513,7 +521,7 @@ class FullscreenStackWM:
         its tick."""
         ws = self.ws
         return (not ws.frame_state.dirty and (self.cache_sig & ~16384) == 0
-                and not getattr(ws.pointer, "visible", False)
+                and not ws.cursor_drawn()
                 and not (ws.deferred and ws.toast_owed())
                 and not self.top_is_player() and not ws.animating(1 / 60))
 

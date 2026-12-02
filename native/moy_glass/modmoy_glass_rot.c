@@ -16,9 +16,25 @@
 // says which it repainted with strip_moved; the deferred window stamp is
 // `_stamp_pending`.
 
+// The pointer's plane goes on at each show, in the desk's pixels through the
+// angle (moy_cursor.h); the show's own msync writes it back with the frame.
 static void rot_show(void *ctx, int n) {
     glass_rot_obj_t *c = ctx;
+    if (c->plane.c != NULL) {
+        glass_plane_show(&c->plane, n, c->bufs[MOY_ROT_FB0 + n], c->r.angle);
+    }
     mp_call_function_1(mp_load_attr(c->dsi, MP_QSTR_show), MP_OBJ_NEW_SMALL_INT(n));
+}
+
+static void rot_claim(void *ctx, int n) {
+    glass_rot_obj_t *c = ctx;
+    if (c->plane.c != NULL) {
+        glass_plane_claim(&c->plane, n, c->bufs[MOY_ROT_FB0 + n], c->r.angle);
+    }
+}
+
+static void rot_carried(void *ctx, int dst, int src, int x, int y, int w, int h) {
+    glass_plane_carry(&((glass_rot_obj_t *)ctx)->plane, dst, src, x, y, w, h);
 }
 
 static int32_t rot_refreshes(void *ctx) {
@@ -147,6 +163,7 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     mp_obj_t dsi = a[ARG_dsi].u_obj, ppa = a[ARG_ppa].u_obj;
     glass_rot_obj_t *c = mp_obj_malloc(glass_rot_obj_t, type);
     c->shift_fly = false;
+    glass_plane_init(&c->plane);
     c->shifts = c->shift_refused = 0;
     c->dsi = dsi;
     c->ppa = ppa;
@@ -212,6 +229,8 @@ static mp_obj_t rot_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     c->ops.quiet = rot_quiet;
     c->ops.scratch = rot_scratch;
     c->ops.ticks_us = glass_dsi_ticks;
+    c->ops.claim = rot_claim;
+    c->ops.carried = rot_carried;
     c->ops.ctx = c;
     moy_rot_init(&c->r, &c->ops, pw, ph, (int)angle, async, c->bounce != mp_const_none);
     return MP_OBJ_FROM_PTR(c);
@@ -299,7 +318,8 @@ static mp_obj_t rot_copy_last_into(size_t n_args, const mp_obj_t *a) {
     if (l < 0) {
         return mp_const_false;
     }
-    glass_copy_into(c->ppa, c->bufs[MOY_ROT_PAINT0 + l], c->r.w, c->r.h, n_args - 1, a + 1);
+    int b[6];
+    glass_copy_into(c->ppa, c->bufs[MOY_ROT_PAINT0 + l], c->r.w, c->r.h, n_args - 1, a + 1, b);
     return mp_const_true;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(rot_copy_last_into_obj, 7, 9, rot_copy_last_into);
@@ -316,6 +336,15 @@ static mp_obj_t rot_set_angle(mp_obj_t self_in, mp_obj_t angle_in) {
         mp_raise_ValueError(MP_ERROR_TEXT("angle 90 or 270"));
     }
     moy_rot_set_angle(&c->r, (int)angle);
+    if (c->plane.c != NULL) {
+        // the stamps are in the old angle's places, which the full rotate
+        // the turn brings writes over
+        for (int i = 0; i < MOY_CURSOR_SLOTS; i++) {
+            c->plane.c->slot[i].w = 0;
+            c->plane.c->slot[i].fresh = false;
+        }
+        c->plane.carry_to = -1;
+    }
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(rot_set_angle_obj, rot_set_angle);
@@ -627,7 +656,39 @@ static void rot_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
     }
 }
 
+// cursor_on(pointer) / cursor_sprite(...) / cursor_state(): the pointer's
+// plane (modmoy_glass_cursor.c), over the landscape desk.
+static mp_obj_t rot_cursor_on(mp_obj_t self_in, mp_obj_t ptr) {
+    glass_rot_obj_t *c = MP_OBJ_TO_PTR(self_in);
+    return glass_plane_on(&c->plane, ptr, c->r.w, c->r.h);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(rot_cursor_on_obj, rot_cursor_on);
+
+static mp_obj_t rot_cursor_sprite(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    return glass_plane_sprite(&((glass_rot_obj_t *)MP_OBJ_TO_PTR(a[0]))->plane, a + 1);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(rot_cursor_sprite_obj, 9, 9, rot_cursor_sprite);
+
+static mp_obj_t rot_cursor_state(mp_obj_t self_in) {
+    glass_rot_obj_t *c = MP_OBJ_TO_PTR(self_in);
+    return glass_plane_state(&c->plane, c->r.front);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(rot_cursor_state_obj, rot_cursor_state);
+
+// The loop's tick: the scanned buffer stamped again where the pointer moved
+// since its show, while no rotated frame waits for its show.
+void glass_rot_cursor_tick(glass_rot_obj_t *c) {
+    if (c->plane.c == NULL || c->r.pending >= 0) {
+        return;
+    }
+    glass_plane_tick(&c->plane, c->r.front, c->bufs[MOY_ROT_FB0 + c->r.front], c->r.angle);
+}
+
 static const mp_rom_map_elem_t rot_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_cursor_on), MP_ROM_PTR(&rot_cursor_on_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cursor_sprite), MP_ROM_PTR(&rot_cursor_sprite_obj) },
+    { MP_ROM_QSTR(MP_QSTR_cursor_state), MP_ROM_PTR(&rot_cursor_state_obj) },
     { MP_ROM_QSTR(MP_QSTR_size), MP_ROM_PTR(&rot_size_obj) },
     { MP_ROM_QSTR(MP_QSTR_framebuffer), MP_ROM_PTR(&rot_paint_buf_obj) },
     { MP_ROM_QSTR(MP_QSTR_back_buffer), MP_ROM_PTR(&rot_paint_buf_obj) },

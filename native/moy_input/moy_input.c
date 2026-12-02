@@ -1796,6 +1796,11 @@ int moy_input_ptr_apply(const moy_input_t *t, moy_input_ptr_t *p, uint32_t now) 
     if (!s->down) {
         return 0;
     }
-    moy_input_ptr_place(p, s->x, s->y, now);
+    // A hovering source (a mouse) presses where its pointer stands: the
+    // press is the pointer's, which stays shown. Any other press places it,
+    // hidden (a finger is its own pointer).
+    if (!(p->hovers && s->x == p->x && s->y == p->y)) {
+        moy_input_ptr_place(p, s->x, s->y, now);
+    }
     return MOY_INPUT_P_HELD | (s->edge ? MOY_INPUT_P_CLICK : 0);
 }

@@ -658,14 +658,27 @@ class WindowChrome:
         """The title-strip buttons as the frame style lays them, left to right:
         [(name, rect, right)]. Close, maximize, and `_win_btns`' minimize and
         back; a full-screen window's on its row (`_row_rect`), and none on a
-        full-screen game's."""
-        if win.saved is not None:
+        full-screen game's. Placed again only where what places them moved:
+        a placement is a layout pass, and the pointer's shape asks for them
+        wherever it stands over a strip."""
+        full = win.saved is not None
+        if full:
             if self._is_game(win):
                 return []
             a = self._row_args(win)
-            return _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [], True)
-        a = self._strip_args(win)
-        return _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], [])
+        else:
+            a = self._strip_args(win)
+        r = a[0]
+        k = win._btn_keys
+        g = self.ws.look.look_gen
+        if (k[0] != r[0] or k[1] != r[1] or k[2] != r[2] or k[3] != r[3] or k[4] != a[1]
+                or k[5] != a[2] or k[6] != a[3] or k[7] != a[4] or k[8] != a[5]
+                or k[9] != a[6] or k[10] != full or k[11] != g):
+            k[0], k[1], k[2], k[3] = r[0], r[1], r[2], r[3]
+            k[4], k[5], k[6], k[7], k[8], k[9], k[10], k[11] = (a[1], a[2], a[3], a[4], a[5],
+                                                                a[6], full, g)
+            _strip.buttons(a[0], a[1], a[2], a[3], a[4], a[5], a[6], win._btns, full)
+        return win._btns
 
     def _win_back(self, win):
         """The window's back -- its chevron, and Esc and B while it holds the
@@ -701,13 +714,13 @@ class WindowChrome:
         plus a small overhang below the strip) resolves to the group's NEAREST
         button center. Per-button padding can't work at this pitch; same fix
         class as _grip_hit_rect."""
-        btns = self._frame_buttons(win)
-        if not btns:
-            return None
         fs = self._fs()
         pad = 6 * fs
         strip = self._row_h() if win.saved is not None else 1 + win.title_h
         if not (win.y <= py < win.y + strip + pad):
+            return None
+        btns = self._frame_buttons(win)
+        if not btns:
             return None
         best = None
         bd = None

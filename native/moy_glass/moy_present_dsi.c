@@ -104,6 +104,9 @@ static void claim_back(moy_dsi_t *d) {
         d->fences++;
         d->fence_us += o->ticks_us(o->ctx) - t0;
     }
+    if (o->claim != NULL) {
+        o->claim(o->ctx, d->back);
+    }
 }
 
 static bool queued_game(const moy_dsi_t *d) {

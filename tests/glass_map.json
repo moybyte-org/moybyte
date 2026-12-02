@@ -721,6 +721,8 @@
   {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
   {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
   {"test": "tests/glass/test_carts.py::test_a_held_stick_keeps_the_front", "board": "elecrow_p4", "target": "glass:tests/glass/test_carts.py::test_a_held_stick_keeps_the_front"},
-  {"test": "tests/glass/test_web.py::test_the_board_s_lora_radio_answers", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_the_board_s_lora_radio_answers"}
+  {"test": "tests/glass/test_web.py::test_the_board_s_lora_radio_answers", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_the_board_s_lora_radio_answers"},
+  {"test": "tests/glass/test_input.py::test_the_pointer_is_the_compositors_plane_through_moves_clicks_and_the_wheel", "board": "p4", "target": "glass:tests/glass/test_input.py::test_the_pointer_is_the_compositors_plane_through_moves_clicks_and_the_wheel"},
+  {"test": "tests/glass/test_input.py::test_the_pointer_is_the_compositors_plane_through_moves_clicks_and_the_wheel", "board": "guition_p4", "target": "glass:tests/glass/test_input.py::test_the_pointer_is_the_compositors_plane_through_moves_clicks_and_the_wheel"}
  ]
 }

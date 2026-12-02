@@ -674,9 +674,10 @@ bool glass_shift(mp_obj_t ppa, mp_obj_t dst, mp_obj_t src, mp_int_t W, mp_int_t 
     return true;
 }
 
-// copy_last_into's body: the rect of `src` (W x H) into the picture a[0].
-void glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
-                     size_t n_args, const mp_obj_t *a) {
+// copy_last_into's body: the rect of `src` (W x H) into the picture a[0],
+// the block it moved in `b` (x, y, sx, sy, w, h); false when nothing moves.
+bool glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
+                     size_t n_args, const mp_obj_t *a, int *b) {
     mp_buffer_info_t db, sb;
     mp_get_buffer_raise(a[0], &db, MP_BUFFER_WRITE);
     mp_get_buffer_raise(src, &sb, MP_BUFFER_READ);
@@ -685,18 +686,21 @@ void glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
         mp_raise_ValueError(MP_ERROR_TEXT("copy_last_into buffers"));
     }
     mp_int_t rows = (mp_int_t)(db.len / 2u / (size_t)stride);
-    int b[6] = { n_args > 6 ? (int)mp_obj_get_int(a[6]) : 0,
-                 n_args > 7 ? (int)mp_obj_get_int(a[7]) : 0,
-                 (int)mp_obj_get_int(a[2]), (int)mp_obj_get_int(a[3]),
-                 (int)mp_obj_get_int(a[4]), (int)mp_obj_get_int(a[5]) };
+    b[0] = n_args > 6 ? (int)mp_obj_get_int(a[6]) : 0;
+    b[1] = n_args > 7 ? (int)mp_obj_get_int(a[7]) : 0;
+    b[2] = (int)mp_obj_get_int(a[2]);
+    b[3] = (int)mp_obj_get_int(a[3]);
+    b[4] = (int)mp_obj_get_int(a[4]);
+    b[5] = (int)mp_obj_get_int(a[5]);
     if (!mg_block_clip((int)stride, (int)rows, (int)W, (int)H, b)) {
-        return;
+        return false;
     }
     if (db.buf != sb.buf && glass_fbcpy(ppa, a[0], stride, rows, src, W, H, b, false)) {
-        return;
+        return true;
     }
     mg_copy_block(db.buf, db.len / 2u, (int)stride, sb.buf, sb.len / 2u, (int)W,
                   b[0], b[1], b[2], b[3], b[4], b[5]);
+    return true;
 }
 
 // The game composite (moy_present_game.c) of the RGB565 picture `src`, sw x
@@ -855,6 +859,22 @@ void moy_glass_loop_fence(void) {
         moy_dsi_fence(&((glass_dsi_obj_t *)MP_OBJ_TO_PTR(c))->d);
     } else if (mp_obj_is_type(c, &glass_rot_type)) {
         moy_rot_fence(&((glass_rot_obj_t *)MP_OBJ_TO_PTR(c))->r);
+    }
+    #endif
+}
+
+// Every loop, after the frame: the pointer's plane follows the pointer into
+// the scanned buffer where nothing was shown since it moved (moy_cursor.h).
+void moy_glass_loop_cursor(void) {
+    #if MOY_GLASS_PRESENT
+    mp_obj_t c = loop_comp();
+    if (c == MP_OBJ_NULL) {
+        return;
+    }
+    if (mp_obj_is_type(c, &glass_dsi_type)) {
+        glass_dsi_cursor_tick(MP_OBJ_TO_PTR(c));
+    } else if (mp_obj_is_type(c, &glass_rot_type)) {
+        glass_rot_cursor_tick(MP_OBJ_TO_PTR(c));
     }
     #endif
 }
