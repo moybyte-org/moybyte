@@ -1542,11 +1542,16 @@ one way out of anything (L0).
 cart's canvas against the largest free block fails (fragmentation is the
 real failure, #66), the WM releases parked stamps oldest-first until the
 check passes, and a released window re-renders once on return, the path a
-resize takes. There is no allocation-retry hook. The home's `_lib_cache`
+resize takes. The home's `_lib_cache`
 lives across switches (the home is console mode's root and hot on return)
 and is released by the same fit-check path after the stamps, and after it
 the layers a modal keeps what lies under it in, kept across modals: a
-dialog's held page and the frame under the pause card (`ui_host.Hold`). The Waveshare
+dialog's held page and the frame under the pause card (`ui_host.Hold`),
+and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
+takes the same caches back, one at a time, where the glass has no room
+for it (`WindowedWM._mint`); a maximise or a resize that still does not
+fit puts the window back at the rect and size it had and says "Not enough
+memory", and a new window that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
 
 **No boot setting** (owner, 2026-10-13: not for now). A P4 boots to the
