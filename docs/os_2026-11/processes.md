@@ -606,7 +606,11 @@ reader is the first holder outside that heap (the media service, P2.4).
 **Services are managed like an init system (owner, 2026-11-03).** The
 process table holds, per service, its **autostart** state (a permission,
 `autostart`, owner 2026-11-03: a service cart holding it starts at the
-console's first drawn frame, and the user can turn that off in Settings), its **restart
+console's first drawn frame, and the user can turn that off in Settings),
+the user's **on or off** from Settings' Services (owner, 2026-12-02;
+`runtime/system/console_services.py`, the settings row `service_run`),
+which outranks the manifest: on, it starts at boot; off, it does not and
+its app's own start is refused), its **restart
 policy** and its log lines under its process id (§9): start, stop, kill,
 exit with its code, each rung, each restart and the cap. The policy says
 what follows an end nobody asked for (an exit, a crash, a start killed at

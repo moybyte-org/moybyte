@@ -96,7 +96,7 @@ def test_every_row_is_reachable_by_keyboard(tmp_path):
             break
         seen.append(sl._focused)
     assert "update_online" in seen, "the update rows below the fold are reached"
-    assert seen[-1] == "log", "About's System log link is the last stop"
+    assert seen[-1] == "setup", "About's Set up again link is the last stop"
     assert _band(ws) != top, "the page scrolled to keep focus in view"
     for _ in range(len(seen) - 1):      # one more goes on to the bar
         drv.press("up")
@@ -261,7 +261,9 @@ def test_the_c6_row_is_capability_gated_and_opens_the_flow(tmp_path):
 
     ws.c6_updater = object()
     keys = [r[0] for r in ws.settings_layer._settings_rows()]
-    assert keys[-1] == "update_c6", "the row joins the update group at the bottom"
+    after = keys[keys.index("update_c6") + 1:]
+    assert set(after) <= {"password", "services"}, \
+        "the row joins the update group at its bottom, only Access's rows after it"
 
     opened = []
     ws.update_ui.open_update_c6 = lambda: opened.append(1)

@@ -1,0 +1,380 @@
+"""Set up: a new console's first-run sequence (#28), a `uitree` page that
+Settings hosts over its rows (`SettingsLayer`, its `setup` page), one step
+at a time:
+
+- Hello: Moy, and what the setup is; Skip setup ends it here.
+- Look: the themes as cards, each picture the theme's own colours as
+  Appearance draws its cards (`appearance_app.theme_card`), and Day or
+  Night where the theme has both. A card puts its theme on at once.
+- Wi-Fi (where the console has a radio): the connection, and Choose a
+  network, which opens Settings' own Wi-Fi page over this one; a join
+  there brings the setup back on this step.
+- Name (where something can type): the console's name, Settings' Name, its
+  default the hint; Enter keeps it and goes on.
+- Password (where Settings has its Console password row and something can
+  type): whether one is set, and Choose a password, which opens Settings'
+  own page (`password_ui.py`) over this one; a save there brings the setup
+  back on this step.
+- Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump opened
+  to change (`Workstation.open_in_editor`: Editor Junior where the glass
+  holds it, the Editor else).
+
+Each step's foot is one button, Next, which reads Skip while the step holds
+nothing new (no network joined, no name typed, no password set); Back goes a step back, and
+on Hello leaves the setup. Every way out keeps what was given. A console
+asks it once: the `setup` row a new store's boot writes ("due",
+`moy_docs.mark_setup`) goes when the setup opens, so a setup that never
+ends (a power cut, a crash in it) is never asked at every boot. Settings'
+"Set up again" opens it any time.
+
+What each step stores goes through what Settings stores it with: the
+theme the look's (`ws.look.set_theme`), the Wi-Fi and the password
+Settings' pages, the name `SettingsLayer.set_name`.
+"""
+
+import uitree as ui
+import uitree_app
+import layout_base as _lb
+import ssh_service as _ssh
+from chrome import theme_modes
+from settings_layer import NAME_MAX
+
+STEPS = ("hello", "look", "wifi", "name", "password", "make")
+JUMP = "moybyte.moys_jump.moy"      # the first make's starter (system_carts/)
+MODES = ("light", "dark")
+MODE_WORDS = ("Day", "Night")
+MODE_ICONS = ("sun", "moon")
+
+s = ui.state(
+    step=ui.enum(*STEPS, init="hello"),
+    where="",                   # "Step 2 of 5"
+    themes=ui.model(key="id", id="", title="", pic=ui.IMAGE),
+    theme=ui.row_of("themes"),  # the theme in use: the current mark
+    card=ui.row_of("themes"),   # the card focus is on
+    modes=ui.model(key="v", v="", word="", icon=""),
+    mode=ui.row_of("modes"),
+    two_modes=False,
+    connected=False,
+    ssid="",
+    name="",
+    name_hint="",
+    named=False,
+    pw_set=False,
+    pw_says="",
+    jump=False,
+    moy=ui.IMAGE,
+)
+
+
+def _sl():
+    return uitree_app.env()
+
+
+def _steps(sl):
+    """The steps this console takes, in order."""
+    ws = sl.ws
+    out = ["hello", "look"]
+    if ws.wifi is not None:
+        out.append("wifi")
+    if ws.text.can_type():
+        out.append("name")
+        if sl.row_index("password") is not None:
+            out.append("password")
+    if jump_cart(ws) is not None:
+        out.append("make")
+    return out
+
+
+def jump_cart(ws):
+    """Moy's Jump on the shelf, or None."""
+    for cart in ws.carts.all:
+        if str(cart.get("path") or "").rsplit("/", 1)[-1] == JUMP:
+            return cart
+    return None
+
+
+def _go(step):
+    sl = _sl()
+    order = sl.setup.order
+    s.step = step
+    s.where = "Step %d of %d" % (order.index(step) + 1, len(order))
+    if step == "look":
+        _fill_look(sl)
+    elif step == "password":
+        reread()
+    if step == "name":
+        s.name = str(sl.ws.system.get("name", "") or "")
+        s.named = False
+        ui.focus("name")
+    else:
+        ui.focus("next")            # Enter, A or the trackball's click goes on
+
+
+def _fill_look(sl):
+    look = sl.ws.look
+    import appearance_app as _app
+    variant = look.theme_variant
+    desk = _lb.metric_class() == _lb.DESK
+    fs = 1 if desk else max(1, sl.ws.layout.fs)
+    rows = []
+    for name in look.theme_names():
+        if name == "custom":
+            continue
+        rows.append({"id": name, "title": _app.theme_title(name), "pic": _pic(sl, name, variant, desk, fs)})
+    s.themes = rows
+    s.theme = look.theme_name if any(r["id"] == look.theme_name for r in rows) else ""
+    s.card = s.theme
+    s.two_modes = len(theme_modes(look.theme_name)) > 1
+    s.modes = [{"v": v, "word": w, "icon": i} for v, w, i in zip(MODES, MODE_WORDS, MODE_ICONS)]
+    s.mode = variant
+
+
+def _pic(sl, name, variant, desk, fs):
+    """Theme `name`'s card picture in `variant`, put where what it is drawn
+    from moved."""
+    import appearance_app as _app
+    key = "theme:" + name
+    made = (variant, desk, fs, sl.ws.look.look_gen)
+    if sl.setup.pics.get(key) != made:
+        sl.setup.pics[key] = made
+        p = _app.theme_card(name, variant)
+        cv0 = sl.ws.sys_canvas
+
+        def render(w, h):
+            cv = cv0.new_layer(w, h)
+            _app.draw_theme_card(cv, w, h, p, desk, fs)
+            return cv
+        ui.pictures.put(key, render=render)
+    return ui.image.own(key)
+
+
+def _moy(sl):
+    """Moy as the bar's system button draws it, at the largest whole scale
+    its picture holds, clear around it."""
+    import iconsets
+    look = sl.ws.look
+    made = look.look_gen
+    if sl.setup.pics.get("moy") != made:
+        sl.setup.pics["moy"] = made
+        cv0, spec = sl.ws.sys_canvas, look.icons
+
+        def render(w, h):
+            cv = cv0.new_layer(w, h)
+            cv.rect(0, 0, w, h, 0)
+            iconsets.moy(cv, (0, 0, w, h), spec)
+            return cv
+        ui.pictures.put("moy", render=render, clear=True)
+    return ui.image.own("moy")
+
+
+# -- the steps' answers -----------------------------------------------------------
+
+def opened():
+    sl = _sl()
+    s.name_hint = _ssh.default_name()
+    import password_ui
+    s.pw_says = password_ui.SAYS
+    s.jump = "make" in sl.setup.order
+    s.moy = _moy(sl)
+    _go(sl.setup.order[0])
+
+
+def reread():
+    """What a page the setup opened may have changed: whether a password
+    is set."""
+    s.pw_set = _ssh.is_set(_sl().ws)
+
+
+def poll(sl):
+    w = sl._wifi.station()
+    c, ssid = False, ""
+    if w is not None:
+        try:
+            c, ssid, _ip = w.status()
+        except Exception:  # noqa: BLE001 -- a radio that cannot say is not connected
+            c = False
+    s.connected = bool(c)
+    s.ssid = str(ssid) if c and ssid else ""
+
+
+def next_():
+    sl = _sl()
+    if s.step == "name":
+        sl.set_name(s.name)
+    order = sl.setup.order
+    k = order.index(s.step) + 1
+    if k < len(order):
+        _go(order[k])
+    else:
+        sl.setup_done()
+
+
+def back():
+    """Back a step: True where there was one."""
+    order = _sl().setup.order
+    k = order.index(s.step)
+    if k == 0:
+        return False
+    _go(order[k - 1])
+    return True
+
+
+def skip_all():
+    _sl().setup_done()
+
+
+def use_theme(row):
+    sl = _sl()
+    sl.ws.look.set_theme(row.id)
+    _fill_look(sl)
+
+
+def mode_set():
+    sl = _sl()
+    sl.ws.look.set_theme_variant(s.mode)
+    _fill_look(sl)
+
+
+def wifi_open():
+    _sl().open_page("wifi")
+
+
+def password_open():
+    _sl().open_page("password")
+
+
+def name_typed():
+    s.named = bool(s.name) and s.name != str(_sl().ws.system.get("name", "") or "")
+
+
+def name_kept():
+    """Enter in the Name: kept, and on to the next step."""
+    next_()
+
+
+def make():
+    sl = _sl()
+    ws = sl.ws
+    cart = jump_cart(ws)
+    sl.setup_done(None if cart is None else lambda: ws.open_in_editor(cart))
+
+
+ui.hook("opened", opened)
+ui.hook("setup_poll", poll, takes="arg")
+ui.hook("mode_set", mode_set)
+ui.hook("name_typed", name_typed)
+ui.hook("name_kept", name_kept)
+ui.action("next", "Next", next_)
+ui.action("skip_all", "Skip setup", skip_all)
+ui.action("use_theme", "Use", use_theme, takes="row")
+ui.action("wifi_open", "Choose a network", wifi_open)
+ui.action("password_open", "Choose a password", password_open)
+ui.action("make", "Make a game", make)
+
+
+def _foot(label):
+    with ui.foot():
+        ui.label("{where}", tone="dim")
+        ui.button("next", label=label)
+
+
+def hello():
+    with ui.group(""):
+        ui.picture(image="moy", side="{@desk?64:48}")
+        ui.label("Hello!", face="title")
+        ui.label("Let's get this console ready. It takes about a minute.", wrap="word")
+        ui.link("skip_all")
+    _foot("Start")
+
+
+def look():
+    with ui.group("Pick a look"):
+        with ui.cards("themes", cur="card", current="theme", w="{@desk?112:66}",
+                      h="{@desk?70:50}", flow=True):
+            ui.card("use_theme", label="{.title}", image=".pic")
+        ui.seg("Mode", "mode", text="{.word}", icons="{.icon}", on="mode_set", shown="two_modes")
+        ui.label("More in Settings, Appearance.", tone="dim", wrap="word")
+    _foot("Next")
+
+
+def wifi():
+    with ui.group("Wi-Fi"):
+        ui.label("For the time, updates, and making games on another computer.", wrap="word")
+        ui.info("{connected?Connected:Not connected}", "{ssid}", icon="{connected?wifi:wifi_off}")
+        ui.link("wifi_open")
+    _foot("{connected?Next:Skip}")
+
+
+def name():
+    with ui.group("Name this console"):
+        ui.label("Other computers find it by this name.", wrap="word")
+        ui.field("Name", "name", NAME_MAX, hint="{name_hint}", edit="open", on="name_kept",
+                 changed="name_typed")
+    _foot("{named?Next:Skip}")
+
+
+def password():
+    with ui.group("A password"):
+        ui.label("{pw_says}", wrap="word")
+        ui.info("Password", "{pw_set?Set:Not set}", icon="lock")
+        ui.link("password_open")
+    _foot("{pw_set?Next:Skip}")
+
+
+def make_step():
+    with ui.group("Make a game"):
+        ui.picture(image="moy", side="{@desk?64:48}")
+        ui.label("Moy's Jump is not finished. Change it, then play it.", wrap="word")
+        ui.button("make")
+    _foot("Not now")
+
+
+def setup_page():
+    with ui.page(""):
+        ui.switch("step", {"hello": hello, "look": look, "wifi": wifi, "name": name,
+                           "password": password, "make": make_step})
+
+
+class SetupPage:
+    """The setup on Settings' sub page's host (`SettingsLayer` draws it,
+    its way back Settings'): the steps this console takes, fixed at each
+    open, and the theme cards' pictures as last put."""
+
+    def __init__(self, sl, host, damage):
+        self.sl = sl
+        self.order = ["hello"]
+        self.pics = {}
+        self.engine = uitree_app.hosted_page(setup_page, host, damage, env=sl)
+
+    def open(self):
+        self.order = _steps(self.sl)
+        self.pics = {}
+        self.engine.open()
+
+    def close(self):
+        self.engine.close()
+
+    def back(self):
+        """Settings' back on this page: a step back, False on the first."""
+        took = []
+        self.engine.run(lambda: took.append(back()), action="back")
+        ui.commit(self.engine)
+        return took[0]
+
+    def draw(self, cv, th, rect, desk, dt):
+        self.engine.run(poll, self.sl, action="setup_poll")
+        ui.commit(self.engine)
+        self.engine.paint(dt, cv, th, rect, desk)
+
+    def returned(self):
+        """Back from a page it opened (Wi-Fi, the password) that did its
+        job: what it changed read, focus on Next."""
+        self.engine.run(reread, action="reread")
+        ui.commit(self.engine)
+        self.engine.want_focus = "next"
+
+    def keys(self, i):
+        self.engine.keys(i, damage=False)
+
+    def point(self, px, py, click):
+        self.engine.point(px, py, click)

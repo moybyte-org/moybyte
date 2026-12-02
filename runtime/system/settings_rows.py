@@ -35,12 +35,12 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 
 # the rows a console adds or lacks, by the row key `_settings_rows()` names them with
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
-        "update_c6", "idle_dim", "idle_blank", "offline")
+        "update_c6", "idle_dim", "idle_blank", "offline", "password")
 
 s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="",
     offline_word="",
-    paired_words="", ach_words="",
+    paired_words="", ach_words="", pw_word="", svc_word="",
     sizes=ui.model(key="v", v="", word=""),
     font_scale=ui.row_of("sizes"),
     has_sizes=False,
@@ -122,6 +122,8 @@ def _words(sl, kept):
     if s.has_offline:
         s.offline_word = ws.console_offline.word()
     s.paired_words = sl._paired_words
+    s.pw_word = sl._pw_word
+    s.svc_word = sl._svc_word
 
 
 _HAS = tuple(("has_" + k, k) for k in CAPS + GATED)     # (the state, the row key it asks for)
@@ -292,10 +294,7 @@ def brightness_set():
 
 def name_set():
     """The Name, stored once an edit (Enter, focus leaving, Settings left)."""
-    ws = uitree_app.env().ws
-    if s.name != str(ws.system.get("name", "") or ""):
-        ws.system.set("name", s.name)
-        _ssh.rename(ws)
+    uitree_app.env().set_name(s.name)
 
 
 def name_done():
@@ -321,6 +320,7 @@ for _key, _label, _does in (
         ("appearance", "APPEARANCE", _act("appearance")), ("tz", "TIME ZONE", _page("tz")),
         ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "WEB CONSOLE", web_toggle),
         ("paired", "PAIRED BROWSERS", _page("paired")), ("update", "UPDATE FW", _act("update")),
+        ("password", "Console password", _page("password")), ("services", "Services", _page("services")),
         ("update_online", "UPDATE ONLINE", _act("update_online")),
         ("update_c6", "UPGRADE C6 RADIO", _act("update_c6")), ("crash", "LAST CRASH", _page("crash")),
         ("permissions", "App permissions", _page("permissions")),
@@ -328,6 +328,13 @@ for _key, _label, _does in (
         ("achievements", "Achievements", ach_open), ("licences", "Licences", _page("licences")),
         ("log", "System log", _page("log"))):
     ui.action(_key, say(_label) if _label.isupper() else _label, _does, hint="Open")
+def setup_again():
+    uitree_app.env().open_setup(False)
+
+
+ui.action("setup", "Set up again", setup_again, hint="Open")
+
+
 def offline_press():
     uitree_app.env().ws.console_offline.press()
 
@@ -398,6 +405,9 @@ def rows_page():
             ui.link("update_c6", shown="has_update_c6")
         with ui.group("Browser console", shown="has_offline"):
             ui.link("offline", "{offline_word}", shown="has_offline")
+        with ui.group("Access"):
+            ui.link("password", "{pw_word}", shown="has_password")
+            ui.link("services", "{svc_word}")
         with ui.group("Developer"):
             for name, label, _verb in TOGGLES:
                 if name not in PLAY:
@@ -412,6 +422,7 @@ def rows_page():
             ui.link("achievements", "{ach_words}")
             ui.link("licences")
             ui.link("log")
+            ui.link("setup")
 
 
 class RowsPage:

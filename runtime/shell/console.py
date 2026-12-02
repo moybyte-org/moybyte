@@ -1940,6 +1940,14 @@ class Workstation:
         self.wm.goto(sid)              # Stage 6e: push Settings onto the back-stack
         self.ach_ui._secret_taps = 0              # fresh secret-door run each visit (#21)
 
+    def setup_if_due(self):
+        """A new console's setup (runtime/system/setup_ui.py), from the
+        frame after its first: where the boot that seeded its new store
+        wrote the `setup` row (`moy_docs.mark_setup`)."""
+        if self.system.get("setup") == "due":
+            self.open_settings()
+            self.settings_layer.open_setup(True)
+
     def open_log(self, pid=None):
         """Settings' System log page (runtime/system/log_ui.py), on one
         process's records where `pid` names it: what a crash's "details"
@@ -3551,6 +3559,7 @@ class Workstation:
         if self._services_due and fs.frames_drawn:
             self._services_due = False
             self.boot_services()
+            self.setup_if_due()
         sched = _scheduler.SCHED
         _NOTES.drain()                # what compiled programs posted on their own tasks
         if _FRONT.due:
@@ -3682,7 +3691,8 @@ class Workstation:
         # A picture a card in view waits for, one a frame, before the frame
         # paints: its damage paints it now, and the page is not quiet until
         # every picture it shows has come (uitree_pics). The Config tab's
-        # pickers are the Editor's one page that shows pictures.
+        # pickers are the Editor's one page that shows pictures, and Set up's
+        # theme cards Settings'.
         try:
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
@@ -3691,6 +3701,8 @@ class Workstation:
             else:
                 if self.cards_layer.view_owed:
                     self.cards_layer.idle_step()
+                elif self.settings_layer.view_owed:
+                    self.settings_layer.idle_step()
         except Exception as exc:  # noqa: BLE001 -- a picture never ends a session
             if not self._idle_warned:
                 self._idle_warned = True

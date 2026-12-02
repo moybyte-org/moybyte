@@ -487,7 +487,8 @@ def build_workstation(args):
     (`layout_base.class_of`): one that declares none lays out as the handheld
     at any size. The windowed tier is the P4's arrangement, so it declares
     the P4's glass at the P4's density, as the browser's desk does
-    (`layout_base.desk_diagonal_in`); `--diagonal` declares another."""
+    (`layout_base.desk_diagonal_in`); `--diagonal` declares another. A new
+    save dir opens on the first-run setup, as a new board does."""
     sys_size = parse_size(args.size)
     diagonal = args.diagonal
     if diagonal is None and args.windowed:
@@ -495,7 +496,7 @@ def build_workstation(args):
     return host_app.build_workstation(args.save_dir, sys_size=sys_size,
                                       font_scale=args.font_scale,
                                       windowed=args.windowed, kernel_input=True,
-                                      panel_diagonal_in=diagonal, pad=True)
+                                      panel_diagonal_in=diagonal, pad=True, setup=True)
 
 
 def main():

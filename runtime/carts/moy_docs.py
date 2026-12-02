@@ -222,6 +222,21 @@ def save_system(settings, root=CARTS_DIR):
     _write_atomic(system_store_path(root), settings_text(settings))
 
 
+def mark_setup(root=CARTS_DIR):
+    """A new store's settings say its console's first-run setup is due (the
+    `setup` row, "due"; runtime/system/setup_ui.py). A board's boot marks a
+    store it found with no cart and seeded (boot_carts.py); the setup takes
+    the row when it opens. A store whose settings will not read or write is
+    left as it is: the console then opens on its desk or home."""
+    try:
+        settings = load_system(root)
+        if "setup" not in settings:
+            settings["setup"] = "due"
+            save_system(settings, root)
+    except OSError:
+        pass
+
+
 def save_system_steps(settings, root=CARTS_DIR):
     """`save_system` as two store ops, a resume each (moy_fs.
     _write_atomic_steps)."""

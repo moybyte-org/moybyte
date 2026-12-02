@@ -30,6 +30,9 @@ thing the store holds across them, so its rows are what take handles.
                                    seed wrote read again; the shelf's record
                                    (installed.json) is held to the shelf
                                    first (moy_seed.keep_record)
+  mark_setup(root)                 a new store's first-run setup due, which
+                                   a boot that seeded a store with no cart
+                                   runs (moy_docs.mark_setup)
   embedded_floor(seed)             the read-only built-ins, for a board with no
                                    writable store: carts with no path and no "h"
   catalogue(root) -> [entry]       the shelf: one entry per cart folder, in
@@ -98,6 +101,7 @@ CARTS_DIR = moy_carts.CARTS_DIR
 ensure_dirs = moy_carts.ensure_dirs
 sweep_store = moy_carts.sweep_store
 bring_addon = moy_carts.bring_addon
+mark_setup = moy_carts.mark_setup
 embedded_floor = moy_carts.embedded_floor
 
 _index = Index()

@@ -1160,3 +1160,32 @@ def test_a_finger_s_drag_scrolls_and_selects_nothing(tmp_path):
         assert app.face.selection() is None
     finally:
         app.close_session()
+
+
+def test_passwd_asks_the_password_twice_unseen_and_the_terminal_never_holds_it(term):
+    """`passwd` alone asks for the password and again, each a secret
+    question, and sets it; neither the grid, its scrollback nor the history
+    holds it. A password on the line is refused and sets nothing."""
+    from runtime import ssh_service
+    ws, app = term
+    f = app.face
+    run(app, "passwd moonbeam42")
+    assert not ssh_service.is_set(ws)
+    assert any("unseen" in ln for ln in plain(app)), plain(app)
+    run(app, "passwd")
+    assert f.prompt() == "New password: ", plain(app)
+    run(app, "moonbeam42")
+    assert f.prompt() == "Again: ", plain(app)
+    run(app, "moonbeam43")
+    assert f.prompt() == "$ " and not ssh_service.is_set(ws)
+    assert any("the two differ" in ln for ln in plain(app)), plain(app)
+    run(app, "passwd")
+    run(app, "moonbeam42")
+    run(app, "moonbeam42")
+    assert ssh_service.is_password(ws, "moonbeam42")
+    got = plain(app)
+    assert "password set" in [ln.rstrip() for ln in got], got
+    assert not any("moonbeam4" in ln and "passwd " not in ln for ln in got), got
+    assert not any("moonbeam4" in ln and "passwd " not in ln for ln in f.history()), f.history()
+    run(app, "passwd -S")
+    assert "password set" in [ln.rstrip() for ln in plain(app)][-3:], plain(app)

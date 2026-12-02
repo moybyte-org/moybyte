@@ -89,8 +89,9 @@ class FakeWs:
 class FakeStore:
     CARTS_DIR = "/sd/moybyte/carts"
 
-    def __init__(self, carts=None, raise_on=None, dead_root=None):
+    def __init__(self, carts=None, raise_on=None, dead_root=None, seeds=None):
         self.carts = carts if carts is not None else [{"title": "a"}]
+        self.seeds = seeds            # the shelf a seed leaves, where it writes carts
         self.raise_on = raise_on
         # A store that is dead at ONE root and fine at another: an empty card
         # slot, which is not "storage is broken" but "storage is elsewhere".
@@ -115,7 +116,10 @@ class FakeStore:
         if progress is not None:
             for i in range(len(seed)):
                 progress(i, len(seed), seed[i].get("title"))
-        return shelf
+        return shelf if self.seeds is None else list(self.seeds)
+
+    def mark_setup(self, root):
+        self.calls.append(("mark_setup", root))
 
     def embedded_floor(self, seed):
         return [dict(c) for c in seed]
@@ -284,6 +288,30 @@ def test_the_carts_load_through_the_boards_storage_session(capsys):
     assert [c[0] for c in store.calls] == ["ensure_dirs", "sweep_store", "catalogue",
                                            "seed_builtins"]
     assert "Moybyte loaded 2 carts from SD" in capsys.readouterr().out
+
+
+def test_a_new_store_seeded_has_its_console_s_setup_due():
+    """A store the boot finds with no cart is a new console's (the core
+    carts cannot be removed): seeded, its first frame opens the setup
+    (moy_docs.mark_setup, runtime/system/setup_ui.py). A store that holds
+    carts, or one the seed could fill with none, is left as it is."""
+    boot, _, _ = _boot()
+    new = FakeStore(carts=[], seeds=[{"title": "a"}])
+    boot.load_carts(new, [{"title": "a"}])
+    assert ("mark_setup", new.CARTS_DIR) in new.calls
+    for store in (FakeStore(), FakeStore(carts=[], seeds=[])):
+        boot.load_carts(store, [{"title": "a"}])
+        assert not [c for c in store.calls if c[0] == "mark_setup"]
+
+
+def test_mark_setup_writes_the_row_once(tmp_path):
+    from runtime import moy_carts
+    root = str(tmp_path / "carts")
+    moy_carts.mark_setup(root)
+    assert moy_carts.load_system(root) == {"setup": "due"}
+    moy_carts.save_system({"setup": "done?", "name": "x"}, root)
+    moy_carts.mark_setup(root)
+    assert moy_carts.load_system(root)["setup"] == "done?", "a row there is kept"
 
 
 def test_the_p4_needs_no_session_and_says_flash(capsys):

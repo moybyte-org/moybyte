@@ -1,0 +1,205 @@
+"""Settings' Access group on the host: the Console password page
+(runtime/system/password_ui.py) and the Services page
+(runtime/system/services_ui.py over runtime/system/console_services.py),
+SSH's switch (ssh_service.SWITCH) and an app service's (the scheduler's
+ON AND OFF), each kept across a reboot."""
+
+import os
+import shutil
+
+import pytest
+
+from runtime import host_app
+from runtime import ssh_service
+from runtime import scheduler as S
+from runtime import console_services as CS
+from test_shell_goldens import MESH_APP
+from test_settings_layer_pixels import _SshServer
+
+DT = 1 / 30
+
+
+@pytest.fixture
+def ssh(monkeypatch):
+    server = _SshServer()
+    monkeypatch.setattr(ssh_service, "_N", server)
+    monkeypatch.setitem(ssh_service._state, "serving", False)
+    return server
+
+
+@pytest.fixture
+def ws(tmp_path):
+    w = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(320, 240))
+    yield w
+    S.SCHED.reset()
+
+
+@pytest.fixture
+def mesh(ws):
+    from runtime.host import lora_sim
+    shutil.copytree(MESH_APP, os.path.join(str(ws.carts_root), "moymesh.moy"))
+    ws.carts.rescan()
+    lora_sim.install()
+    yield [c for c in ws.carts.all if c.get("id") == "moymesh"][0]
+    lora_sim.remove()
+
+
+def frames(ws, n=3):
+    for _ in range(n):
+        ws.frame(DT)
+
+
+def rows(ws):
+    return {r["id"]: r for r in CS.listed(ws)}
+
+
+# -- SSH's switch ---------------------------------------------------------------
+
+def test_ssh_is_listed_only_where_the_image_carries_the_server(ws, monkeypatch):
+    monkeypatch.setattr(ssh_service, "_N", None)
+    assert CS.SSH not in rows(ws)
+
+
+def test_ssh_without_a_password_is_off_and_says_what_turning_it_on_needs(ws, ssh):
+    r = rows(ws)[CS.SSH]
+    assert not r["on"] and r["need"] == CS.SSH_NEEDS
+    CS.turn(ws, CS.SSH, True)
+    assert not ssh.on and ws.system.get(ssh_service.SWITCH) is True
+
+
+def test_the_ssh_switch_is_kept_and_a_password_set_while_off_serves_nothing(ws, ssh):
+    CS.turn(ws, CS.SSH, False)
+    assert ssh_service.set_password(ws, "moonbeam42")
+    assert not ssh.on and not rows(ws)[CS.SSH]["on"]
+    assert not ssh_service.start(ws)
+    CS.turn(ws, CS.SSH, True)
+    assert ssh.on and rows(ws)[CS.SSH]["on"] and rows(ws)[CS.SSH]["need"] == ""
+    CS.turn(ws, CS.SSH, False)
+    assert not ssh.on
+    ws.spine.load_system()                         # the rows as a reboot reads them
+    assert ws.system.get(ssh_service.SWITCH) is False
+
+
+def test_the_switch_never_crosses_to_a_browser():
+    from runtime import moy_sync
+    assert moy_sync.key_class(ssh_service.SWITCH) == moy_sync.BOARD
+    assert moy_sync.key_class(S.RUN_KEY) == moy_sync.BOARD
+
+
+# -- an app's service -----------------------------------------------------------
+
+def test_an_app_service_is_listed_where_the_console_has_what_it_requires(ws, mesh):
+    r = rows(ws)["app:moymesh"]
+    assert r["title"] == "Moy Mesh" and not r["on"]
+    from runtime.host import lora_sim
+    lora_sim.remove()
+    assert "app:moymesh" not in rows(ws)          # no radio: Moy Mesh's lora is required
+
+
+def test_an_app_service_turned_on_starts_and_starts_at_boot(ws, mesh, monkeypatch):
+    started = []
+    monkeypatch.setattr(S, "start_cart", lambda w, c, sched=None: started.append(c["id"]))
+    CS.turn(ws, "app:moymesh", True)
+    assert started == ["moymesh"]
+    assert S.SCHED.choice("moymesh") is True and rows(ws)["app:moymesh"]["on"]
+    assert S.wants_autostart(ws, mesh)            # its manifest asks no autostart: the choice does
+
+
+def test_an_app_service_turned_off_is_refused_its_app_s_start(ws, mesh, monkeypatch):
+    CS.turn(ws, "app:moymesh", False)
+    assert S.SCHED.choice("moymesh") is False and not rows(ws)["app:moymesh"]["on"]
+    assert not S.wants_autostart(ws, mesh)
+    S.attach(ws)
+    monkeypatch.setattr(S.SCHED, "_own_cart", lambda pid: mesh)
+    assert S.SCHED.own(5, "start") == 0
+    assert "moymesh" not in S.SCHED.asked
+    ws.system.set(S.RUN_KEY, {})                  # no choice: as its manifest asks
+    assert S.SCHED.own(5, "start") == 0 and S.SCHED.asked["moymesh"][1] == "start"
+
+
+@pytest.mark.first_run
+def test_an_app_never_opened_says_it_asks_first(ws, mesh):
+    assert rows(ws)["app:moymesh"]["need"] == CS.APP_UNASKED
+
+
+# -- the pages ------------------------------------------------------------------
+
+def _page_state(eng):
+    return eng.s._v
+
+
+def _put(eng, **v):
+    import password_ui as P
+    import uitree as ui
+
+    def fn():
+        for k, x in v.items():
+            setattr(P.s, k, x)
+    eng.run(fn, action=None)
+    ui.commit(eng)
+
+
+def _act(eng, fn, name):
+    import uitree as ui
+    eng.run(fn, action=name)
+    ui.commit(eng)
+
+
+def test_the_password_page_sets_changes_and_removes_it(ws, ssh):
+    import password_ui as P
+    ws.open_settings()
+    sl = ws.settings_layer
+    frames(ws)
+    assert sl._pw_word == "Not set"
+    sl.open_page("password")
+    frames(ws)
+    eng = sl.password.page
+    _put(eng, pw="short", again="short")
+    _act(eng, P.save, "save")
+    assert _page_state(eng)["msg"] == P.SHORT and not ssh_service.is_set(ws)
+    _put(eng, pw="moonbeam42", again="moonbeam43")
+    _act(eng, P.save, "save")
+    assert _page_state(eng)["msg"] == P.DIFFER and not ssh_service.is_set(ws)
+    _put(eng, again="moonbeam42")
+    _act(eng, P.save, "save")
+    assert ssh_service.is_password(ws, "moonbeam42") and ssh.on
+    assert _page_state(eng)["pw"] == "" and _page_state(eng)["again"] == ""
+    assert sl._pw_word == "Set" and sl.pw_gen == 1
+    _act(eng, P.remove, "remove")
+    assert _page_state(eng)["asking"]
+    assert sl.back() and not _page_state(eng)["asking"] and sl.page == "password"
+    _act(eng, P.remove, "remove")
+    _act(eng, P.remove_yes, "remove_yes")
+    assert not ssh_service.is_set(ws) and not ssh.on and sl._pw_word == "Not set"
+
+
+def test_turning_ssh_on_with_no_password_opens_the_password_page(ws, ssh):
+    import services_ui as V
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("services")
+    frames(ws)
+    eng = sl.services.page
+    CS.turn(ws, CS.SSH, False)
+
+    class Row:                                      # the toggle flipped: its row hands its new value
+        id, on = CS.SSH, True
+    eng.run(V.turn, Row(), action="turn")
+    frames(ws)
+    assert sl.page == "password" and sl.showing("services")
+    assert ssh_service.switched_on(ws) and not ssh.on
+    ssh_service.set_password(ws, "moonbeam42")
+    sl._pw_done("set")
+    sl.close_page()
+    frames(ws)
+    assert ssh.on
+    assert [r.on for r in _page_state(eng)["svcs"] if r.id == CS.SSH] == [True]
+
+
+def test_a_console_served_page_keeps_no_password_row(ws):
+    ws.open_settings()
+    sl = ws.settings_layer
+    keys = [r[0] for r in sl._settings_rows()]
+    assert "password" in keys and "services" in keys
+    ws.cart_board = object()
+    assert "password" not in [r[0] for r in sl._settings_rows()]

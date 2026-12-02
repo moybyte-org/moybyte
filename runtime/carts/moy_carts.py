@@ -1191,7 +1191,7 @@ def delete(cart):
 from moy_docs import (_load_store_json, WIFI_STORE_NAME, wifi_store_path,
                       _wifi_networks, load_wifi, save_wifi, remember_wifi, forget_wifi,
                       SYSTEM_DIR, SETTINGS_NAME, system_store_path, parse_settings,
-                      settings_text, load_system, save_system, save_system_steps)
+                      settings_text, load_system, save_system, save_system_steps, mark_setup)
 from moy_pack import (save_package, rename_package, pack_skip, pack, unpack, adopt,
                       import_archive, import_base, import_target, install_staged)
 from moy_seed import (
