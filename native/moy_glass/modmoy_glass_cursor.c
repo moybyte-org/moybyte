@@ -201,6 +201,12 @@ mp_obj_t glass_plane_follow_once(void) {
 }
 
 #ifdef MOY_ON_BOARD
+// portYIELD_FROM_ISR expands this IDF trace hook, whose empty default sits
+// past where a usermod's include order reaches on the S3s (moy_lora.c and
+// moy_flush.h carry the same default).
+#ifndef traceISR_EXIT_TO_SCHEDULER
+#define traceISR_EXIT_TO_SCHEDULER()
+#endif
 // THE FOLLOWER's task: woken by a mouse's motion, it looks; a busy plane is
 // looked at again a tick later, and after a stamp it rests until the panel
 // has had time to scan it (MOY_CURSOR_FOLLOW_MS), the motion meanwhile
