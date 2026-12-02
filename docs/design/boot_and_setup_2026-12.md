@@ -225,3 +225,16 @@ All design assets live under `docs/design/boot_and_setup/`:
   Dawn*, Ebmaj7#11 → Bbmaj9).
 - `docs/design/boot_and_setup/boot_storyboard.jpg` — 4-panel boot storyboard.
 - `docs/design/boot_and_setup/setup_screens.jpg` — P4 & T-Deck setup screens.
+
+## The chosen chime (owner, 2026-12-02)
+
+`boot_and_setup/chime_moy_chosen.wav` replaces the three candidates above:
+an original "da... do-do-do" on Cmaj7, after the chords that open hijaq's
+"just turn it on and make something" (the owner's reference; nothing of the
+recording is used). The C3 root, a breath of 0.36 s, then E3, G3 and B3 at
+0.13 s apart, ringing out on the B. One voice: a sawtooth-like series of
+harmonics (0, -7, -10.5, -12, -14, -16, -18.5, -20.5 dB for harmonics 1 to
+8, then about 1.5 dB less each), the part under 330 Hz thinned, a 25 ms
+attack and a 0.95 s decay, two voices detuned by 0.15% for width, and three
+short room taps. Notes in the boot: the "da" on Moy's landing, the run under
+the ripple.
