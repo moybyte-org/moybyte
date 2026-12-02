@@ -433,9 +433,10 @@ class MusicView:
 
     def draw_head(self, cv, th, me, x, y, w, h, u, playing, touch):
         """Whose slot it is ("Lane 1 · Lead"), how many slots share its
-        sound and Make a copy, the whole sound's wave, Hear row; a sound
-        alone its name, where the song leaves it no channel, Into a slot,
-        the whole sound's wave, its Rate and Hear."""
+        sound and Make a copy, the whole sound's wave; a sound alone its
+        name, where the song leaves it no channel, Into a slot, the whole
+        sound's wave and its Rate; at its end Hear (`play_here`), but for
+        a clip, whose tools hold their own."""
         self.hits["head"] = []
         lab = _ui_draw.label
         fs = 1
@@ -443,12 +444,13 @@ class MusicView:
         by = y + (h - bh) // 2
         tw = _ui_draw.text_width
         right = x + w
-        hear = "Hear row" if me.in_song() else "Hear"
-        hw = tw(hear, fs) + 44 * u
-        right -= hw + 12 * u
-        _ui_draw.button(cv, th, (right, by, hw, bh), "Pause" if playing else hear, on=playing,
-                        glyph="pause" if playing else "play", glyph_draw=self.gd)
-        self._hit("head", right, by, hw, bh, "hear")
+        cur = me.cur_sfx()
+        if getattr(cur, "clip", None) is None or (me.in_song() and me.slot_sound() < 0):
+            hw = tw("Pause", fs) + 44 * u
+            right -= hw + 12 * u
+            _ui_draw.button(cv, th, (right, by, hw, bh), "Pause" if playing else "Hear", on=playing,
+                            glyph="pause" if playing else "play", glyph_draw=self.gd)
+            self._hit("head", right, by, hw, bh, "hear")
         if me.in_song():
             sid = me.slot_sound()
             word = "Lane %d  ·  %s" % (me.lane + 1, sound_word(me, sid) if sid >= 0

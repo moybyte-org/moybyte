@@ -3,7 +3,8 @@
 #   _Music             what both Music pages' hosts share: the edits and the ask, the menus, the presses, the keys
 #   _Music.edit        every edit of a sound, through a shared sound's once-only ask
 #   _Music.open_menu   the slot menu, the step menu, the effects, the waves, the chords, as the shell's menu
-#   _Music.play_from   the song from a row (Space on the desk), its rows started by `tick_song`
+#   _Music.play_here   Hear: the song from the slot's row, a sound alone the sound (the pages' Hear, Space, X, H)
+#   _Music.play_from   the song from a row, its rows started by `tick_song`
 #   _Music.press       a press on a part (the lanes, the chips, the head, the step's row, the strip, the lanes under)
 #   _Music.music_keys  the keys both pages take: the grid's cursor, the slots, the lanes, the loop's handle
 #   MusicEditorUI      the handheld Music tab: hosts its page, the keys, the preview
@@ -176,12 +177,7 @@ PIANO = {"z": 0, "s": 1, "x": 2, "d": 3, "c": 4, "v": 5, "g": 6, "b": 7, "h": 8,
          "y": 21, "7": 22, "u": 23}
 _CTRL, _SHIFT, _ALT = 1, 2, 4
 _ENTERS = (10, 13)
-_NO_CHIPS = ("", [], "", 0, 0, 32)
-# Hear's key on each hint input (`ui_draw.INPUTS`): a keyboard's H, a pad's
-# X (the options action spells a board's own chord for it); a tap on the
-# hint hears too (a phone's page pad has no X), and touch alone, which draws
-# no hints, gets a Hear button in their place (editor_music.py).
-_HEAR_KEYS = {"keys": "H", "tdeck": "H", "pad": "options", "touch": "options"}
+_NO_CHIPS = ("", [], "", 0, 0, 32, 0)
 HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slot opens its menu (the home's long press)
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
@@ -315,10 +311,10 @@ class _Music(_ClipHost):
         self.ws.mark_dirty()
 
     def play_here(self):
-        """Hear, the editor's own play (Space on the desk; X, H or the
-        hint's tap on the handheld): the song from the slot's row in a
-        song, a sound alone the sound; again, stop. The bar's Play runs the
-        game."""
+        """Hear, the editor's own play (the Music page's Hear button on
+        every tier; Space on the desk, X or H on the handheld): the song
+        from the slot's row in a song, a sound alone the sound; again,
+        stop. The bar's Play runs the game."""
         me = self.editor()
         if me is not None and me.in_song() and self.mu.music_preview is None:
             self.play_from(me.slot)
@@ -655,7 +651,7 @@ class _Music(_ClipHost):
         elif verb == "add_row":
             me.add_row()
         elif verb == "hear":
-            self.hear()
+            self.play_here()
         elif verb == "copy":
             me.make_copy()
         elif verb == "into":
@@ -1044,36 +1040,22 @@ class MusicEditorUI(_Music):
 
     def _hints(self, me):
         """The hint strip's rows: the grid's keys, a sound alone's, the
-        loop's; Hear (`play_here`) before the tab keys, its key the input's
-        (`_HEAR_KEYS`), Pause while it plays. A row's `verb` is what a tap
-        on it does; the tab keys keep the strip's end, and where the rows
-        run into them Lane goes first."""
+        loop's. The tab keys keep the strip's end, and where the rows run
+        into them Lane goes first. Hear is the chip row's button."""
         if self.view.loop_focus:
             items = (("change", "Start"), ("confirm", "Loop off"), ("back", "Back"))
         elif me.in_song() and me.slot_sound() < 0:
-            items = (("confirm", "Sound"), ("change", "Slot"), ("scroll", "Lane"))
+            items = (("confirm", "Sound"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
         elif me.in_song():
-            items = (("confirm", "Note"), ("change", "Slot"), ("scroll", "Lane"))
+            items = (("confirm", "Note"), ("change", "Slot"), ("scroll", "Lane"), ("tabs", "Tab"))
         else:
-            items = (("confirm", "Note"), ("change", "Sound"))
-        hear = None if self.view.loop_focus else (_HEAR_KEYS[_ui_draw.hint_kind()],
-                                                  "Pause" if self.music_preview is not None else "Hear")
+            items = (("confirm", "Note"), ("change", "Sound"), ("tabs", "Tab"))
         got = self._parts.get("hints")
-        if got is None or got[0] is not items or got[1] != hear:
-            rows = [dict(k=str(i), keys=k, words=wd, verb="", tail=False, spare=wd == "Lane")
-                    for i, (k, wd) in enumerate(items)]
-            if hear is not None:
-                rows.append(dict(k=str(len(rows)), keys=hear[0], words=hear[1], verb="hear", tail=False,
-                                 spare=False))
-                rows.append(dict(k=str(len(rows)), keys="tabs", words="Tab", verb="", tail=True, spare=False))
-            got = (items, hear, rows)
+        if got is None or got[0] is not items:
+            got = (items, [dict(k=str(i), keys=k, words=wd, tail=k == "tabs", spare=wd == "Lane")
+                           for i, (k, wd) in enumerate(items)])
             self._parts["hints"] = got
-        return got[2]
-
-    def hint(self, verb):
-        """A tap on a hint: Hear's does what its key does."""
-        if verb == "hear":
-            self.play_here()
+        return got[1]
 
     def _sync(self):
         """The core's state the page shows, handed to its `sync` hook where
@@ -1082,7 +1064,7 @@ class MusicEditorUI(_Music):
         fs = max(1, getattr(self.ws.sys_canvas, "font_scale", 1))
         if me is None:
             vals = (True, False, False, False, False, False, "", _NO_CHIPS, 36 * fs, "", 24 * fs, [], "", 12,
-                    [], "", 0, False)
+                    [], "", 0)
         else:
             th = self.ws.theme_colors
             now = _ticks_ms()
@@ -1102,8 +1084,7 @@ class MusicEditorUI(_Music):
             hints = self._hints(me)
             vals = (False, self._empty(me), clip, clip_record.can_record(), self.music_preview is not None,
                     bool(s is not None and s.loop), clip_secs(s) if clip else "", chips, 36 * fs,
-                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid) \
-                + (_ui_draw.hint_kind() == "touch",)
+                    step, 24 * fs, grid, grid_at, rh, hints) + self._names(me, grid)
         if vals != self._shown:
             self._shown = vals
             self.run("sync", vals)
@@ -1112,7 +1093,8 @@ class MusicEditorUI(_Music):
         """The chip row's values: (what its canvases draw, its pages (a key
         and that sig each), the slot's page (a sound alone: the sound's),
         the badge's width, the word's width, a page's height: its view's,
-        so the slot's page shows whole). Its pages are as many as the
+        so the slot's page shows whole, Hear's width: its wider word's, so
+        Pause takes no chip off the page). Its pages are as many as the
         song's slots (a sound alone, the bank's sounds) take at the chips a
         page holds, which the view's width sets."""
         u = fs
@@ -1126,13 +1108,15 @@ class MusicEditorUI(_Music):
         song = me.in_song()
         n = me.slot_count() if song else len(me.bank.sfx)
         at = (me.slot if song else me.sfx_idx) // k
+        # in the page's unit: a labelled button's natural width is its word's in the UI font and 28
+        hw = -(-max(_ui_draw.text_width("Hear", fs, "ui"), _ui_draw.text_width("Pause", fs, "ui")) // fs) + 28
         made = (me.bank.rev, me.view, me.slot, me.lane, me.sel, me.sfx_idx, me.track_idx, n, flash, k, ph,
-                th.get("surface_light", False))
+                th.get("surface_light", False), hw)
         got = self._parts.get("chips")
         if got is None or got[0] != made:
             sig = str(made)
             pages = [dict(k=str(p), sig=sig) for p in range(view.pages(n, k))]
-            got = self._parts["chips"] = (made, (sig, pages, str(min(at, len(pages) - 1)), bw, ww, ph))
+            got = self._parts["chips"] = (made, (sig, pages, str(min(at, len(pages) - 1)), bw, ww, ph, hw))
         self.view.per_page["chips"] = k
         view.unit = u
         return got[1]

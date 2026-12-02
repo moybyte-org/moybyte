@@ -1,13 +1,11 @@
 """The handheld Editor's Music tab as a `uitree` page: the full Music
 editor on one screen at the T-Deck's size (docs/media/editor_2026-12/
 README.md, `music_handheld-*`). One lane of slot chips beside its
-channel's number and "row 5/12" (a sound alone: the sounds as chips in its
-place), the step's row (the slot's sound and its count, the step's note,
+channel's number, "row 5/12" and Hear (a sound alone: the sounds as chips
+in its place), the step's row (the slot's sound and its count, the step's note,
 its wave, volume and effect), one page of the note grid (the slot's steps
-over an octave, the other lanes' notes ghosts) and the hints, Hear among
-them a tap on it hears (under touch alone, which draws no hints, a Hear
-button in their place). Each part is
-a table of one canvas a row, a row's `sig` moving where its pixels do, so
+over an octave, the other lanes' notes ghosts) and the hints. Each part
+is a table of one canvas a row, a row's `sig` moving where its pixels do, so
 a key's step draws as the rows it changed.
 
 A clip (SPEC.md 8.4) has no steps: its waveform takes the grid's room and
@@ -31,13 +29,12 @@ import clip_record
 
 s = ui.state(
     none=False, empty=False, clip=False, mic=False, playing=False, looping=False, clip_len="",
-    chips="", chips_h=36, badge_w=0, word_w=0, cpage_h=32,
+    chips="", chips_h=36, badge_w=0, word_w=0, cpage_h=32, hear_w=0,
     cpages=ui.model(key="k", k="", sig=""), cpage=ui.row_of("cpages"),
     step="", step_h=24,
     grid=ui.model(key="k", k="", sig=""), grid_at=ui.row_of("grid"), grid_rh=12,
     names="", names_w=0,
-    hints=ui.model(key="k", k="", keys="", words="", verb="", tail=False, spare=False),
-    touch=False,
+    hints=ui.model(key="k", k="", keys="", words="", tail=False, spare=False),
     stops=False,
     asking=ui.enum("none", "ask", "value", "name", "rec", "chord", init="none"),
     pop_at="",                  # where a value's, the name's, a chord's or the recorder's popover hangs: "X Y 0 0"
@@ -53,13 +50,13 @@ def sync(vals):
     """The host's values: (no bank, the slot silent, a clip, a microphone, the preview
     playing, the clip loops, the clip's length, the chip row's (its sig,
     its pages, the slot's page, the badge's and the word's widths, a
-    page's height: its view's) and its height, the step's row and its height, the grid's rows, the cursor's
+    page's height: its view's, Hear's width) and its height, the step's row and its height, the grid's rows, the cursor's
     note's row and the rows' height, the hints, the names' column's sig
-    and width, touch alone the input: no keys to hint, Hear a button)."""
+    and width)."""
     (s.none, s.empty, s.clip, s.mic, s.playing, s.looping, s.clip_len, chips, s.chips_h, step, s.step_h,
-     grid, grid_at, s.grid_rh, hints, names, s.names_w, s.touch) = vals
+     grid, grid_at, s.grid_rh, hints, names, s.names_w) = vals
     s.names = names
-    s.chips, pages, cur, s.badge_w, s.word_w, s.cpage_h = chips
+    s.chips, pages, cur, s.badge_w, s.word_w, s.cpage_h, s.hear_w = chips
     s.step = step
     if s.cpages != pages:
         s.cpages = pages
@@ -148,10 +145,6 @@ def _press(part):
     return lambda ev: uitree_app.env().press(part, ev.kind, ev.x, ev.y)
 
 
-def _hint(row):
-    uitree_app.env().hint(row.verb)
-
-
 def chips_press(ev):
     if ev.row is not None:
         uitree_app.env().chips_pointer(int(ev.row.k), ev.kind, ev.x, ev.y)
@@ -183,12 +176,15 @@ ui.action("again", "Record again", lambda: _do("again"))
 ui.action("rename", "Rename", lambda: _do("rename"))
 ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
 ui.action("loop", "Loop", lambda: _do("loop"))
-ui.action("hint", "Do", _hint, takes="row")
 ui.action("play", "{playing?Pause:Hear}", lambda: uitree_app.env().play_here())
 
 
 def _draw_chips(cv, x, y, w, h, row):
     uitree_app.env().draw_part("chips", cv, x, y, w, h, int(row.k))
+
+
+def _draw_none(cv, x, y, w, h):
+    pass
 
 
 def _draw_badge(cv, x, y, w, h):
@@ -230,6 +226,10 @@ def music_page():
                 ui.canvas("chips", _draw_chips, pointer="chips_press", ground="panel", mark=False)
             ui.canvas("word", _draw_word, w="{word_w}", h="{chips_h}", reads=["chips"], ground="panel",
                       mark=False)
+            # Hear, the editor's own play (`play_here`); a clip's tools hold their own
+            ui.button("play", label="{playing?Pause:Hear}", icon="{playing?pause:music}", marked="playing",
+                      w="{hear_w}", shown="!clip")
+            ui.canvas("chip_end", _draw_none, w=4, h="{chips_h}", ground="panel", mark=False)
         ui.canvas("step_row", _draw_step, h="{step_h}", reads=["step"], pointer="step_press", ground="panel",
                   mark=False, shown="!none && !clip && !empty")
         ui.empty("", icon="music", lines=["A silent slot.", "Enter, or a tap on it, gives it a sound."],
@@ -247,9 +247,7 @@ def music_page():
             ui.button("loop", icon="loop", alone=True, marked="looping")
             ui.label("{clip_len}", tone="dim", align="end")
         with ui.row("hint_row", pad=4, shown="!none && !clip"):
-            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare", on="hint")
-            ui.button("play", label="{playing?Pause:Hear}", icon="{playing?pause:music}", marked="playing",
-                      shown="touch")
+            ui.hints("hints", keys="{.keys}", label="{.words}", tail=".tail", drop=".spare")
         with ui.popover("ask_pop", at="12 40 296 0", w=296, close="close", shown="asking=ask"):
             ui.label("{ask_title}")
             ui.label("Change all, or this slot alone?", tone="dim")
