@@ -495,12 +495,31 @@ class EditorApp:
             wm.toggle_max(win)
         win.own = True
         self._junior_full = win
+        ws.run.player.watch = self._junior_watch
         wm.bring_to_front("desktop")
         wm.move_focus("desktop")
         hint = JUNIOR_BACK_HINT.get(_ui_draw.input_kind())
         if hint is not None:
             ws.notices.notice(hint, "", "back", JUNIOR_BACK_HINT_MS)
         ws.mark_dirty()
+
+    def junior_runs(self):
+        """Whether Junior's game runs: the playtest in its frame, or its
+        Play full screen."""
+        if self.playing():
+            return True
+        win = getattr(self.ws.wm, "windows", {}).get("desktop")
+        return win is not None and win is self._junior_full and win.own
+
+    def _junior_watch(self, dt):
+        """Each tick of the game Junior's Play holds full screen: Junior's
+        hints read the run as its frame does (docs/junior_learning_2026-12.md
+        §4.1), so play there counts and a level beaten there earns its star."""
+        desk = self.ws.built_editor_desk
+        if not self.junior or desk is None or not self.junior_runs():
+            self.ws.run.player.watch = None
+            return
+        desk.junior_view().hints.watch(dt)
 
     def junior_full_back(self):
         """Esc over the game Junior's Play put full screen: the game back in
@@ -516,6 +535,7 @@ class EditorApp:
         if not (self.junior and win.own and wm.input_holder() == "desktop"):
             return False
         self._junior_full = None
+        self.ws.run.player.watch = None
         win.own = False
         if win.saved is not None:
             wm.toggle_max(win)

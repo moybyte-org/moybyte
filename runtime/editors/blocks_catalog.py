@@ -182,6 +182,23 @@ CATALOG = {
         "slots": [],
         "emit": "inline",
     },
+    # Editor Junior's timeline (docs/junior_learning_2026-12.md §5): in a
+    # strip (an `if` or an `always`) a wait pauses that strip alone for n
+    # half-seconds, each thing in its own place, and "again" at its end
+    # starts it over; the compiler makes such a strip a timeline. Anywhere
+    # else they do nothing.
+    "tl_wait": {
+        "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
+        "label": "pause this rule {n} half-seconds",
+        "slots": [_slot("n", SLOT_NUMBER, default=2, pick=(1, 10))],
+        "emit": "pass",
+    },
+    "tl_again": {
+        "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
+        "label": "this rule again",
+        "slots": [],
+        "emit": "pass",
+    },
     "wait": {
         "category": CAT_CONTROL, "shape": SHAPE_STATEMENT,
         "label": "wait {secs} seconds",
@@ -431,6 +448,12 @@ CATALOG = {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "not {a}",
         "slots": [_slot("a", SLOT_EXPR)], "expr": "(not {a})",
     },
+    # Editor Junior's dice (docs/junior_learning_2026-12.md §5): true on a
+    # frame by chance, about once in 90 (once a second and a half at 60 fps).
+    "dice": {
+        "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "sometimes?",
+        "slots": [], "expr": "(rnd(90) < 1)",
+    },
     "op_rnd": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "random to {n}",
         # a whole number 0..n-1 (int(rnd) -- a kid expects "random to 10" to give a
@@ -570,6 +593,23 @@ CATALOG = {
         # {tag}: once a touch, as Editor Junior's bump fires.
         "slots": [_slot("tag", SLOT_TEXT, default="")],
         "expr": "_bump({__actor__}, {tag})",
+    },
+    # Editor Junior's "bumps the ground" (§5): true on the frame the current
+    # actor starts touching a Ground cell (a map cell whose picture has flag
+    # 0) at any side, once a touch.
+    "ground_bumps": {
+        "category": CAT_ACTORS, "shape": SHAPE_EXPR,
+        "label": "bumps the ground?",
+        "slots": [],
+        "expr": "_gbump({__actor__})",
+    },
+    # Editor Junior's "back to start" (§5): the current actor where its
+    # level's scene placed it, its move's way afresh.
+    "actor_home": {
+        "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
+        "label": "back to start",
+        "slots": [],
+        "emit": "_home({__actor__})",
     },
     # A body rides the solid thing it stands on (docs/junior_learning_2026-12.md
     # §2.1): "stand" keeps the thing under the current actor and where it was,

@@ -555,6 +555,65 @@ def pic_again(P):
     me(P, 16, 16, 2)
 
 
+def pic_ground(P):
+    P.layer()
+    P.rect(2, 26, 46, 46, 4)
+    P.rect(2, 26, 46, 31, 11)
+    for x in (2, 24):
+        P.rect(x, 36, x + 1, 46, 2)
+    P.rect(2, 36, 46, 37, 2)
+    P.outline(0)
+    P.layer()
+    P.poly([(24, 2), (27, 11), (36, 8), (30, 15), (36, 22), (27, 20), (24, 28), (21, 20),
+            (12, 22), (18, 15), (12, 8), (21, 11)], 10)
+    P.disc(24, 15, 3, 7)
+    P.outline(0, diag=False)
+
+
+def pic_home(P):
+    for k in range(0, 24, 6):
+        P.layer()
+        P.rect(24 + k, 18, 27 + k, 20, "I")
+        P.rect(24 + k, 42, 27 + k, 44, "I")
+        P.rect(24, 18 + k, 26, 21 + k, "I")
+        P.rect(45, 18 + k, 47, 21 + k, "I")
+    me(P, 0, 2, 3)
+    P.layer()
+    P.ring(30, 14, 8, 13, 9, 270, 90)
+    P.poly([(30, 22), (42, 26), (35, 34)], 9)
+    P.outline(0)
+
+
+def pic_dice(P):
+    P.layer()
+    P.rrect(6, 6, 42, 42, 7, 7)
+    P.outline(0)
+    P.layer()
+    for cx, cy in ((15, 15), (33, 15), (24, 24), (15, 33), (33, 33)):
+        P.disc(cx, cy, 3.5, 8)
+
+
+def pic_wait(P):
+    P.layer()
+    P.rect(10, 4, 38, 9, 4)
+    P.rect(10, 39, 38, 44, 4)
+    P.poly([(13, 9), (35, 9), (26, 24), (35, 39), (13, 39), (22, 24)], 12)
+    P.poly([(16, 12), (32, 12), (24, 21)], 15)
+    P.poly([(24, 29), (33, 38), (15, 38)], 15)
+    P.outline(0)
+
+
+def pic_repeat(P):
+    P.layer()
+    P.rrect(2, 34, 18, 46, 3, "I")
+    P.rrect(30, 34, 46, 46, 3, "I")
+    P.outline(0)
+    P.layer()
+    P.ring(24, 26, 9, 15, 9, 180, 360)
+    P.poly([(2, 24), (18, 24), (10, 33)], 9)
+    P.outline(0)
+
+
 def pic_then(P):
     P.layer()
     arrow(P, "right", 24, 24, 40, "I", w=18)
@@ -649,6 +708,8 @@ PLAIN = {
     "walk": pic_walk, "jump": pic_jump, "fall": pic_fall, "sfx": pic_sfx, "music": pic_music,
     "gone": pic_gone, "hide": pic_hide, "show": pic_show, "score": pic_score,
     "next": pic_next, "again": pic_again, "then": pic_then, "plus": pic_plus,
+    "wait": pic_wait, "repeat": pic_repeat, "ground": pic_ground, "home": pic_home,
+    "dice": pic_dice,
     "trash": pic_trash, "rules": pic_rules, "paint": pic_paint, "level": pic_level,
     "undo": pic_undo, "redo": lambda P: pic_undo(P, True), "eye": pic_eye,
 }

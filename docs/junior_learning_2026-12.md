@@ -454,7 +454,8 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 ### 3.10 The free level, and the spare thing
 
 - **The free level** is the Map's dashed new level page: ground, Moy at the
-  start and the flag. Once Level 7 is beaten it pulses until it is opened.
+  start and the flag. Once Level 7 is beaten it pulses until it is opened:
+  until the cart has a level after the ladder's.
   Its flag works, because the flag's kind has its rule now (L3).
 - **A spare thing, the critter,** waits in the Things drawer with two rules
   of its own ("always → move → ●", "Moy bumps me → level again"). Stamped on
@@ -464,7 +465,9 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
 ### 3.11 Beaten, skipped and finished
 
 - **A level is beaten** when the game moves on from it while Moy is in its
-  right quarter. A rule that skips a level from its start ("always → next
+  right quarter; the last level moves on into the game's YOU WIN (its
+  `won`). Junior reads this in its frame and in its Play full screen alike
+  (§4.1). A rule that skips a level from its start ("always → next
   level") moves the game on, but beats nothing.
 - **A beaten level** of the six gets a star on its Map thumbnail; Level 1's
   thumbnail has no star. Each thumbnail also wears its level's new thing
@@ -590,7 +593,11 @@ child is stuck.
   The bubble holds pictures only: the same tile pictures the Rules page shows
   and a miniature of the game where it helps. With **Aa** on, a short line of
   words goes under them, for the grown-up.
-- **The bubble starts with whose page** the hint's step is on: the thing
+- **Hint 1 starts with the problem:** a miniature of the level the frame
+  plays where the hero stopped getting further, six cells square at one
+  pixel a pixel, the hero standing at its furthest point; then whose page,
+  the missing action dashed, and a "?".
+- **The bubble names whose page** the hint's step is on: the thing
   (Moy, the coin, the cloud), or the level's mark.
 - **Hint 2's hand follows the child.** It points at the next target on the
   path (a tab, a page, a +, a tile in the open picker). A step on a page is
@@ -616,16 +623,26 @@ child is stuck.
 
 - **The first open of a copy:** the frame's game starts on the first
   level that has no star, Level 2 for a fresh copy, so the gap the first
-  play stopped at is in the frame. The bubble shows the game with the wrench
-  sign (§3.12) and six empty stars, until the first tap anywhere. When the
-  copy is #28's first make, H3 takes the bubble instead (§4.6).
+  play stopped at is in the frame. The bubble shows the wrench sign (§3.12),
+  the picture the Junior field names as its `card` (§8.3), and an empty
+  star for each challenge, until the first tap anywhere (that tap also
+  does what it was for) or a hint takes the bubble. A copy opens with the card each time while it has no
+  star, so a child who left at the gap meets it again. When the copy is
+  #28's first make, H3 takes the bubble instead (§4.6).
 - **"You made a game":** when the sixth star lands,
-  - the game shows its YOU WIN;
-  - Moy jumps in the corner with the six stars;
-  - the cart's cover becomes a snapshot of the child's Level 1;
+  - the game shows its YOU WIN where the last level was left (the game's
+    own, so a sixth star earned on an earlier level, the ladder skipped
+    through, meets it when the last level is next played: Junior never
+    writes into the run);
+  - Moy jumps in the corner for four seconds of Junior's frames, beside the
+    card with every star lit;
+  - the cart's cover becomes a snapshot of the child's Level 1: its
+    bottom-left 64-pixel square, where the hero starts on the ground, at
+    twice its size, as the shipped cover frames it;
   - the console's badge **Game Maker** unlocks (a shell badge, §8.4).
 
-  The bubble then shows Play and the pulsing free level.
+  The bubble then shows Play and the pulsing free level; a tap on Play
+  plays, and a tap on the free level opens the Map.
 
 ### 4.6 The first-run hints
 
@@ -667,6 +684,7 @@ them.
 | **counter reaches n** (trigger) | when | the counter's picture, an equals sign and the dots | every page | 5 |
 | **bumps the ground** (trigger) | when | a Ground block with the star burst | things' pages | 5 |
 | **back to start** | move | the thing's dashed outline and a curved arrow into it | things' pages | 5 |
+| **dice** (trigger, "sometimes") | when | a die's five face | every page | 5 |
 | **wait n** | time | an hourglass, and the dots (half-seconds) | in any strip | 5 |
 | **again** | time | an arrow curling back to the strip's first tile | a strip's last tile | 5 |
 
@@ -688,6 +706,15 @@ them.
   standing on it and pushes one it walks into (§2.1): that is what makes the
   cloud a platform, and a child can make anything one ("I can stand on
   coins").
+- **bumps the ground** fires once as a thing starts touching Ground at any
+  side of it, on every thing's page, the hero's too ("Moy bumps the ground"
+  is a landing). **back to start** puts a thing where its level's scene
+  placed it, and its move goes its rule's way afresh; the hero's start is
+  its body's, so the tile is not on the hero's page.
+- **The dice** is the random tile: "sometimes", a trigger that fires on a
+  frame by chance, about once in 90 (once a second and a half in a 60 fps
+  game), so "sometimes → move up" makes a thing hop now and then. It has
+  no number, as no trigger has. It is the block `dice`, `rnd(90) < 1`.
 - **A sound** never starts again while the same strip's sound still plays, so
   "always → a sound" is a loop, not a buzz.
 - **wait and again** make a strip a little timeline. The actions before the
@@ -805,8 +832,20 @@ helpers emitted only where used:
 - **move direction n:** n half-pixels a frame along the thing's way, kept
   on the thing; it turns round at Ground, at a solid thing of another kind
   and at its level's screen edges, and a solid mover pushes the hero (§2.1);
-- **wait and again:** a timeline whose place is kept on the thing (or in a
-  variable on the level's page).
+- **bumps the ground:** the block `ground_bumps`, the edge of a Ground cell
+  at a side of the thing's 8-pixel box (`_gbump`), kept on the thing;
+- **back to start:** the block `actor_home` (`_home`): the scene's place of
+  each live thing of a kind, noted the first time one of them goes back
+  (the nth of a kind the scene's nth), then the thing put there;
+- **wait and again:** the blocks `tl_wait` (n half-seconds, 1 to 10) and
+  `tl_again`. A strip (an `if`, or `always`) that holds one compiles to a
+  timeline: its body cut at each wait into parts, the part due this frame
+  run (`_tl`), a wait the next part after its time (`_tl_next`, read from
+  `time()`), the last part the end, or with again the start (`_tl_end`).
+  Its place is kept on the thing's flags, or for the level's page in the
+  cart's `_TLS`, under a key of its own in the program. Outside a strip the
+  two blocks do nothing. Junior adds a tile before a strip's again, so
+  again stays its last.
 
 **Junior's wait is not the Blocks tab's.** The Blocks tab's "wait" makes its
 whole script a thread that waits while the frames pass, and its "forever"
@@ -847,7 +886,8 @@ after a visit to the full Editor.
 A Moybyte-side field beside `"editor": "junior"` (`junior` in
 `docs/app_api_v1.md`'s table), in Moy's Jump's manifest and so in every copy
 of it. It names the hero (the thing Junior's pages, Map and Paint treat as
-the body) and, for each level, its hint: the page, then the rule it
+the body), the sheet tile of the first open's card (`card`, §4.5; without
+it the card shows the hero) and, for each level, its hint: the page, then the rule it
 suggests (`rule`: a trigger and an action, the Rules tab's own keys), an
 action to add to a strip of that trigger (`add`), or the action whose
 number to raise (`number`); `solid` when the page's solid switch must be
@@ -860,6 +900,7 @@ no star. The action is the target.
   "editor": "junior",
   "junior": {
     "hero": "moy",
+    "card": 15,
     "challenges": [
       {"page": "moy", "rule": ["held:lr", "walk"], "star": false},
       {"page": "moy", "rule": ["press:a", "jump"]},

@@ -250,6 +250,9 @@ def _render_number(v):
     return repr(float(v))
 
 
+_TL_KEYS = [0]                  # compile_blocks sets it to 0 for each program
+
+
 class _Ctx:
     """Compile context threaded through the emitters (#48). It carries the declared
     names (so a variable / list slot is validated against them, never code), the
@@ -267,6 +270,7 @@ class _Ctx:
         # the innermost actor-loop var (e.g. "_actor2"), or None outside any such loop.
         # touching?/move/remove render against it; None compiles to a safe no-op verb.
         self.actor_var = None
+        self.tl = _TL_KEYS              # Junior's timelines' next key, program-wide
         # -- custom blocks (#48) ------------------------------------------------
         # `params` are the local parameter names of the proc currently compiling
         # (locals: valid as variable slots INSIDE the body, but never `global`-hoisted).
@@ -462,6 +466,54 @@ def _emit_loop_body(children, ctx, indent, lines):
     ctx.loop_depth -= 1
 
 
+_TL = ("tl_wait", "tl_again")
+
+
+def _timeline(children):
+    """Whether a strip's body is a timeline: it holds Junior's wait or again."""
+    for c in children:
+        if isinstance(c, dict) and c.get("t") in _TL:
+            return True
+    return False
+
+
+def _emit_timeline(cond, children, ctx, indent, lines):
+    """Editor Junior's timeline strip (docs/junior_learning_2026-12.md §5):
+    its body cut at each wait into parts, the part due this frame run
+    (`_tl`), a wait the next part after its half-seconds (`_tl_next`), the
+    last part the end, or with "again" the start (`_tl_end`). Its place is
+    kept on the current actor, or for a strip with none in `_TLS`, under a
+    key of its own in the program (`ctx.tl`)."""
+    pad = _INDENT * indent
+    key = str(ctx.tl[0])
+    ctx.tl[0] += 1
+    a = ctx.actor_var if ctx.actor_var else "None"
+    parts, waits, again = [[]], [], False
+    for c in children:
+        t = c.get("t") if isinstance(c, dict) else None
+        if t == ELSE_MARKER:
+            continue
+        if t == "tl_again":
+            again = True
+            break
+        if t == "tl_wait":
+            waits.append(_render_value((c.get("p") or {}).get("n", 2),
+                                       {"name": "n", "type": SLOT_NUMBER}, ctx))
+            parts.append([])
+            continue
+        parts[-1].append(c)
+    sv = "_s%d" % indent
+    lines.append(pad + sv + " = _tl(" + a + ", " + key + ", " + cond + ")")
+    for i, part in enumerate(parts):
+        lines.append(pad + "if " + sv + " == " + str(i) + ":")
+        _emit_body(part, ctx, indent + 1, lines)
+        if i < len(waits):
+            lines.append(pad + _INDENT + "_tl_next(" + a + ", " + key + ", " + waits[i] + ")")
+        else:
+            lines.append(pad + _INDENT + "_tl_end(" + a + ", " + key + ", "
+                         + ("1" if again else "0") + ")")
+
+
 def _emit_cblock(tid, d, block, ctx, indent, lines):
     pad = _INDENT * indent
     children = block.get("c", []) or []
@@ -470,6 +522,9 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
 
     if emit == "if":
         cond = _render_expr(params.get("cond", 0), ctx)
+        if _timeline(children):
+            _emit_timeline(cond, children, ctx, indent, lines)
+            return
         lines.append(pad + "if " + cond + ":")
         _emit_body(children, ctx, indent + 1, lines)
         return
@@ -507,6 +562,9 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
         return
 
     if emit == "inline":
+        if _timeline(children):
+            _emit_timeline("True", children, ctx, indent, lines)
+            return
         _emit_body(children, ctx, indent, lines)
         return
 
@@ -726,6 +784,72 @@ _HELPER_RIDE = (
 # round where the push would put the body into Ground, a solid thing or past
 # its level's edges; one
 # going down turns round at a body under it.
+# Editor Junior's timelines (_emit_timeline): a strip's place, [running,
+# part, when its wait ends in time()'s milliseconds], on its actor's flags
+# or in _TLS.
+_HELPER_TL = (
+    "_TLS = {}\n"
+    "def _tl(a, k, c):\n"
+    "    d = a.flags if a is not None else _TLS\n"
+    "    t = d.get(k)\n"
+    "    if t is None or not t[0]:\n"
+    "        if not c:\n"
+    "            return -1\n"
+    "        t = d[k] = [1, 0, 0]\n"
+    "    if t[2] and time() < t[2]:\n"
+    "        return -1\n"
+    "    t[2] = 0\n"
+    "    return t[1]\n"
+    "def _tl_next(a, k, n):\n"
+    "    t = (a.flags if a is not None else _TLS)[k]\n"
+    "    t[1] = t[1] + 1\n"
+    "    t[2] = time() + n * 500\n"
+    "def _tl_end(a, k, again):\n"
+    "    t = (a.flags if a is not None else _TLS)[k]\n"
+    "    t[0] = again\n"
+    "    t[1] = 0\n"
+    "    t[2] = 0\n"
+)
+
+# Editor Junior's "bumps the ground": the edge of a Ground cell at any side
+# of the actor's 8-pixel box, kept on the actor.
+_HELPER_GBUMP = (
+    "def _gbump(a):\n"
+    "    if a is None:\n"
+    "        return False\n"
+    "    x = a.x\n"
+    "    y = a.y\n"
+    "    t = False\n"
+    "    for p in ((x - 1, y + 1), (x - 1, y + 6), (x + 8, y + 1), (x + 8, y + 6),\n"
+    "              (x + 1, y - 1), (x + 6, y - 1), (x + 1, y + 8), (x + 6, y + 8)):\n"
+    "        if fget(mget(int(p[0]) // 8, int(p[1]) // 8), 0):\n"
+    "            t = True\n"
+    "            break\n"
+    "    was = a.flags.get('_gb', False)\n"
+    "    a.flags['_gb'] = t\n"
+    "    return t and not was\n"
+)
+
+# Editor Junior's "back to start": the scene's place of each live actor of a
+# kind, noted the first time one of them goes back (the nth of a kind the
+# scene's nth), then the actor put there, its move's way forgotten.
+_HELPER_HOME = (
+    "def _home(a):\n"
+    "    if a is None:\n"
+    "        return\n"
+    "    if '_home' not in a.flags:\n"
+    "        rows = [r for r in scene() if r.tag == a.tag]\n"
+    "        live = actors(a.tag)\n"
+    "        for k in range(min(len(rows), len(live))):\n"
+    "            if '_home' not in live[k].flags:\n"
+    "                live[k].flags['_home'] = (rows[k].x, rows[k].y)\n"
+    "    h = a.flags.get('_home', (a.x, a.y))\n"
+    "    a.x = h[0]\n"
+    "    a.y = h[1]\n"
+    "    a.flags.pop('_way', None)\n"
+    "    a.flags.pop('_mv', None)\n"
+)
+
 _HELPER_MOVE = (
     "_WAYS = {'right': (1, 0), 'left': (-1, 0), 'up': (0, -1), 'down': (0, 1)}\n"
     "_BACK = {'right': 'left', 'left': 'right', 'up': 'down', 'down': 'up'}\n"
@@ -1413,6 +1537,7 @@ def compile_blocks(program):
         raise BlockError("program is not a dict")
     known_vars = collect_vars(program)
     known_lists = collect_lists(program)
+    _TL_KEYS[0] = 0
     procs = collect_procs(program)                 # #48: custom blocks (validated)
     pinfo = _proc_info(procs)
     timed = _timed_procs(procs)
@@ -1467,6 +1592,15 @@ def compile_blocks(program):
     if _uses(use_trees, "actor_move"):
         out.append("")
         out.append(_HELPER_MOVE.rstrip("\n"))
+    if _uses(use_trees, "ground_bumps"):
+        out.append("")
+        out.append(_HELPER_GBUMP.rstrip("\n"))
+    if _uses(use_trees, "actor_home"):
+        out.append("")
+        out.append(_HELPER_HOME.rstrip("\n"))
+    if _uses_any(use_trees, _TL):
+        out.append("")
+        out.append(_HELPER_TL.rstrip("\n"))
     if _uses(use_trees, "list_get"):
         out.append("")
         out.append(_HELPER_LGET.rstrip("\n"))

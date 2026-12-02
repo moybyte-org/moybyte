@@ -391,6 +391,10 @@ class Player(PlayerDiag):
         # the way out so a kid who taps X never loses a note (#154).
         self.editors = []
         self.focus_editor = None     # the handle holding the keyboard, if any
+        # A host's reader of this run, called with each tick's dt before the
+        # cart's: Junior's hints while its Play holds the game full screen,
+        # where Junior's own frame is not drawn (EditorApp.junior_play).
+        self.watch = None
         # Its two parts: the app-cart face and the pacing half with the
         # front hand-off. A frame calls no method through either: the six
         # a frame runs are bound here, once.
@@ -1905,6 +1909,8 @@ class Player(PlayerDiag):
             return
         if self.paused_at:
             return                     # the pause menu holds it: the frame stays
+        if self.watch is not None:
+            self.watch(dt)
         if self._front_want:
             self._front_again()
             if self.front:

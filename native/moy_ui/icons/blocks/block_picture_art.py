@@ -2059,3 +2059,14 @@ PICTURES = {
         "................",
     ),
 }
+
+# Editor Junior's timeline: its wait is an hourglass, its again the loop
+# that comes back.
+PICTURES["tl_wait"] = PICTURES["wait"]
+PICTURES["tl_again"] = PICTURES["repeat"]
+# "bumps the ground" is the thing's bump at Ground; "back to start" the
+# loop that comes back.
+PICTURES["ground_bumps"] = PICTURES["actor_bumps"]
+PICTURES["actor_home"] = PICTURES["repeat"]
+# Junior's dice is the random number's.
+PICTURES["dice"] = PICTURES["op_rnd"]
