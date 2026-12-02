@@ -20,6 +20,7 @@ bool moy_boot_anim_done(uint32_t t_ms) {
 #include <string.h>
 
 #include "moy.h"
+#include "moy_pixel.h"
 
 // MicroPython's qstr pass (NO_QSTR) preprocesses without the module's defines.
 #if !defined(MOY_PIXEL_RGB565) && !defined(NO_QSTR)
@@ -1035,6 +1036,97 @@ static void build_frame(anim_frame_t *f, int w, int h, int swap,
 
 // ---- integer scanline raster pass (invoked per band by moy_scr_draw) -----------
 
+// A shape is raster per band, and a band is 16 rows of a shape hundreds of
+// rows tall: libmoy's moy_circ and moy_tri walk every row of the shape and
+// clip, so each band paid for the whole shape. These walk only the band's
+// rows, starting each edge where moy_tri's stepping would stand on the
+// band's first row, to the same pixels.
+
+// The inclusive span xa..xb of `v` on row `y` of the band, clipped to it.
+static inline void band_span(moy_scr_t *s, int y, int xa, int xb, uint16_t v) {
+    if (xa < 0) xa = 0;
+    if (xb >= s->w) xb = s->w - 1;
+    if (xb >= xa) {
+        moy_fill(s->px + (size_t)(y - s->y0) * (size_t)s->stride + xa, v, (size_t)(xb - xa + 1));
+    }
+}
+
+// floor(a / d) for d > 0.
+static inline int floor_div(int a, int d) {
+    return a >= 0 ? a / d : -((-a + d - 1) / d);
+}
+
+// An edge of `inc` over `d` rows stood at row `k`: x off its start is
+// floor(k * inc / d), as moy_edge_step reaches it one row at a time.
+typedef struct { int q, rem, iq, ir, d; } band_edge_t;
+
+static inline void band_edge_at(band_edge_t *e, int d, int inc, int k) {
+    e->d = d;
+    e->iq = floor_div(inc, d);
+    e->ir = inc - e->iq * d;
+    e->q = floor_div(k * inc, d);
+    e->rem = k * inc - e->q * d;
+}
+
+static inline void band_edge_step(band_edge_t *e) {
+    e->q += e->iq;
+    e->rem += e->ir;
+    if (e->rem >= e->d) {
+        e->rem -= e->d;
+        e->q++;
+    }
+}
+
+// moy_circ's disc, the band's rows of it.
+static void circ_band(moy_scr_t *s, int cx, int cy, int r, uint16_t v) {
+    int ya = cy - r > s->y0 ? cy - r : s->y0;
+    int yb = cy + r < s->y1 - 1 ? cy + r : s->y1 - 1;
+    if (r < 0 || ya > yb) {
+        return;
+    }
+    int span = (int)sqrtf((float)(r * r - (ya - cy) * (ya - cy)));
+    for (int y = ya; y <= yb; y++) {
+        int t = r * r - (y - cy) * (y - cy);
+        while ((span + 1) * (span + 1) <= t) span++;
+        while (span > 0 && span * span > t) span--;
+        band_span(s, y, cx - span, cx + span, v);
+    }
+}
+
+// moy_tri's triangle, the band's rows of it.
+static void tri_band(moy_scr_t *s, int x1, int y1, int x2, int y2, int x3, int y3, uint16_t v) {
+    int t;
+    if (y1 > y2) { t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+    if (y1 > y3) { t = x1; x1 = x3; x3 = t; t = y1; y1 = y3; y3 = t; }
+    if (y2 > y3) { t = x2; x2 = x3; x3 = t; t = y2; y2 = y3; y3 = t; }
+    int ya = y1 > s->y0 ? y1 : s->y0;
+    int yb = y3 < s->y1 - 1 ? y3 : s->y1 - 1;
+    if (ya > yb) {
+        return;
+    }
+    if (y3 == y1) {
+        int lo = x1 < x2 ? x1 : x2, hi = x1 > x2 ? x1 : x2;
+        band_span(s, y1, x3 < lo ? x3 : lo, x3 > hi ? x3 : hi, v);
+        return;
+    }
+    int dy_top = y2 - y1, dy_bot = y3 - y2;
+    band_edge_t ea, etop = {0}, ebot = {0};
+    band_edge_at(&ea, y3 - y1, x3 - x1, ya - y1);
+    if (dy_top) band_edge_at(&etop, dy_top, x2 - x1, ya < y2 ? ya - y1 : dy_top);
+    if (dy_bot) band_edge_at(&ebot, dy_bot, x3 - x2, ya > y2 ? ya - y2 : 0);
+    for (int y = ya; y <= yb; y++) {
+        int xa = x1 + ea.q, xb;
+        if (y < y2)      xb = x1 + etop.q;
+        else if (dy_bot) xb = x2 + ebot.q;
+        else             xb = x3;
+        if (xa > xb) { t = xa; xa = xb; xb = t; }
+        band_span(s, y, xa, xb, v);
+        band_edge_step(&ea);
+        if (y < y2) { if (dy_top) band_edge_step(&etop); }
+        else if (dy_bot) band_edge_step(&ebot);
+    }
+}
+
 static void anim_paint(moy_scr_t *s, const void *ctx) {
     const anim_frame_t *f = (const anim_frame_t *)ctx;
     int rows = s->y1 - s->y0;
@@ -1060,19 +1152,17 @@ static void anim_paint(moy_scr_t *s, const void *ctx) {
     c.store[0] = wire565(f->bg, s->swap);
     moy_rect(&c, 0, s->y0, s->w, rows, 0);
 
-    // 2. Flat pastel backdrop circles via libmoy's integer moy_circ.
+    // 2. Flat pastel backdrop circles, moy_circ's discs.
     if (f->draw_circles) {
         if (f->c1_col != f->bg && f->c1_y + f->c1_r >= s->y0 && f->c1_y - f->c1_r < s->y1) {
-            c.store[0] = wire565(f->c1_col, s->swap);
-            moy_circ(&c, f->c1_x, f->c1_y, f->c1_r, 0);
+            circ_band(s, f->c1_x, f->c1_y, f->c1_r, wire565(f->c1_col, s->swap));
         }
         if (f->c2_col != f->bg && f->c2_y + f->c2_r >= s->y0 && f->c2_y - f->c2_r < s->y1) {
-            c.store[0] = wire565(f->c2_col, s->swap);
-            moy_circ(&c, f->c2_x, f->c2_y, f->c2_r, 0);
+            circ_band(s, f->c2_x, f->c2_y, f->c2_r, wire565(f->c2_col, s->swap));
         }
     }
 
-    // 3. Flat-shaded 3D triangles via libmoy's integer moy_tri.
+    // 3. Flat-shaded 3D triangles, moy_tri's.
     for (int i = 0; i < f->ntris; i++) {
         const anim_tri_t *tr = &f->tris[i];
         int y0 = tr->y0, y1 = tr->y1, y2 = tr->y2;
@@ -1081,8 +1171,7 @@ static void anim_paint(moy_scr_t *s, const void *ctx) {
         if (hi < s->y0 || lo >= s->y1) {
             continue;
         }
-        c.store[0] = tr->wire_col;
-        moy_tri(&c, tr->x0, y0, tr->x1, y1, tr->x2, y2, 0);
+        tri_band(s, tr->x0, y0, tr->x1, y1, tr->x2, y2, tr->wire_col);
     }
 
     // 4. Crisp outline wordmark + accent stripe.
