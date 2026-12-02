@@ -6,10 +6,11 @@ A row a board lacks (the Bluetooth keyboard, the idle ladder's rungs, the
 web console, the update flows, the C6, the USB drive, the last crash, a
 gated toggle, the theme package's Layout) is a condition over a bool the
 `rows_poll` hook keeps from `SettingsLayer._settings_rows()`, which stays
-the one place a capability decides a row. The hook runs before each frame
-and reads every value the rows show, as the page's poll did; a row's
-answer calls into the layer (`uitree_app.env()`): its pages, its level and
-action verbs, the console's setters.
+the one place a capability decides a row. The hook reads every value the
+rows show before each frame drawn, but for the frames of the page's own
+press (`RowsPage`); a row's answer calls into the layer
+(`uitree_app.env()`): its pages, its level and action verbs, the console's
+setters.
 
 The Name is a commit field: typed into a draft, stored by Enter (focus then
 goes to the row above), by focus leaving it and by every way out of
@@ -133,7 +134,7 @@ _IDLE_RUNGS = tuple((key, rung) for key, rung, _text, _d in IDLE_ROWS)
 
 
 def rows_poll():
-    """Every value the rows show, read before each frame. A board pays for
+    """Every value the rows show, read before a frame (`RowsPage.draw`). A board pays for
     each string, tuple and list a frame makes, so what is read from a source
     that has not moved (the rows the layer offers, the settings rows' gen,
     the look, the wifi's answer) is the value kept from the last read."""
@@ -426,30 +427,65 @@ def rows_page():
 
 
 class RowsPage:
-    """The rows page on Settings' rows host: opened at each visit, polled and
-    drawn each frame, its draft Name written on every way out."""
+    """The rows page on Settings' rows host: opened at each visit, drawn on
+    the frames Settings draws, its draft Name written on every way out.
+
+    `rows_poll` reads before a frame drawn for anything but the page's own
+    press, its hold or its release (#84): those move only what the press's
+    answer moves, and the frame after an answer reads (the page's damage,
+    `all`), as does the frame back on the rows from one of their pages
+    (`due`) and one where the console's settings rows, look or text size
+    moved (`_gens_moved`)."""
 
     def __init__(self, layer, host):
         self.engine = uitree_app.hosted_page(rows_page, host, self, gen=True, env=layer)
         self._ws = layer.ws
+        self._host = host
         self.last = {}                  # each model's rows as this page last wrote them
         self.kept = {}                  # what rows_poll read from a source that has not moved since
         self.polled = False             # the open's hook polled: the frame that draws it does not again
+        self.due = False                # a value may have moved: the next frame drawn reads them
+        self._sys_gen = -1              # the settings rows' gen, the look's and the text size
+        self._look_gen = -1             # the last read saw
+        self._scale = -1
 
     def all(self):
-        """The page's damage: Settings draws another frame."""
+        """The page's damage: Settings draws another frame, which reads the
+        values its answer may have moved."""
+        self.due = True
         self._ws.request_frame()
 
     def open(self):
         self.engine.open(hook="rows_opened")
         self.polled = True
+        self._read_gens()
 
-    def draw(self, cv, th, rect, desk, dt):
+    def _read_gens(self):
+        ws = self._ws
+        self._sys_gen = ws.system.gen()
+        self._look_gen = ws.look.look_gen
+        self._scale = ws.look.font_scale
+
+    def _gens_moved(self):
+        ws = self._ws
+        look = ws.look
+        return (ws.system.gen() != self._sys_gen or look.look_gen != self._look_gen
+                or look.font_scale != self._scale)
+
+    def pressed(self):
+        """Whether the frame begun next is the page's own press, its hold
+        or its release."""
+        h = self._host
+        return bool(h.tap or h.hold)
+
+    def draw(self, cv, th, rect, desk, dt, pressed=False):
         if self.polled:
             self.polled = False
-        else:
+        elif self.due or not pressed or self._gens_moved():
             self.engine.run(rows_poll, action="rows_poll")
             ui.commit(self.engine)
+            self.due = False
+            self._read_gens()
         self.engine.paint(dt, cv, th, rect, desk)
 
     def keys(self, i):

@@ -63,8 +63,11 @@ def _day(t):
 # -- Time zone ------------------------------------------------------------------
 
 def tz_opened():
-    s.zones = [{"tz": tz, "place": place, "off": _wc.utc_label(_wc.parse(tz)[1])}
-               for place, tz in _wc.ZONES]
+    if not len(s.zones):
+        # the picker's rows are `wallclock.ZONES`, a constant: made at the first
+        # visit alone, each TZ string parsed for its offset (#84)
+        s.zones = [{"tz": tz, "place": place, "off": _wc.utc_label(_wc.parse(tz)[1])}
+                   for place, tz in _wc.ZONES]
     s.zone = _wc.zone()
     s.sel = s.zone if any(tz == s.zone for _p, tz in _wc.ZONES) else ""
 
