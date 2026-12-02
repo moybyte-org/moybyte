@@ -8,7 +8,8 @@ This boots the desk console as tests/test_frame_alloc.py stages it (the
 T-Deck's image with the windowed tier's modules, frozen, on a 1024x600
 panel), opens Moy's Jump in Junior and walks its verbs: a drawer move, its
 Undo and Redo, a tile turned into things and back, the sky, a solid switch,
-a rule added, undone and redone, the keys' ring and hint strip, every tab,
+a rule added, undone and redone, a stroke on the backdrop picture the game
+draws and its Undo, the keys' ring and hint strip, every tab,
 Grow and the way back, after each of the starter's levels played in the
 frame. Each verb runs between frames, and a frame, a verb or the game that
 raises is kept and fails the test.
@@ -198,6 +199,19 @@ def main():
         info["painted"] = j._done[-1][0]
         verb("undo_paint", lambda: j.tap(("undo", False)))
         verb("new_picture", lambda: j.tap(("new", K.BACKDROP)))
+        # the backdrop picture: a stroke the game draws, and its Undo
+        verb("backdrop_open", lambda: j.tap(("pic", K.PICTURE)) or ws.mark_dirty())
+
+        def backdrop():
+            x, y, s = pv._geo
+            pv.press(x + 10 * s, y + 10 * s)
+            pv.drag(x + 30 * s, y + 10 * s)
+            j.did(pv.release(0, 0))
+        verb("backdrop_paint", backdrop, 30)
+        bd = pv.backdrop()
+        info["backdrop"] = [j._done[-1][1], bd.get(20, 10), "backdrop" in p.images]
+        verb("backdrop_undo", lambda: j.tap(("undo", False)))
+        info["backdrop_undone"] = bd.get(20, 10)
         verb("tab_map", lambda: j.tap(("tab", "map")))
         # the sky, and its Undo
         sky = k.sky()
@@ -275,6 +289,7 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
     assert info["rules_redone"] == info["rules"], info
     assert info["stamped"] == ["tile"] and info["levels_made"] == 1, info
     assert info["painted"] == "paint", info
+    assert info["backdrop"] == [-3, 11, True] and info["backdrop_undone"] == 0, info
     assert info["keys"] and info["grown"] and info["back"], info
     assert info["verbs"][-2:] == ["grow", "back"], info
     assert info["levels"] == list(range(len(info["levels"]))), info

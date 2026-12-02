@@ -742,13 +742,14 @@ them.
 - **The things' tray becomes the same three drawers,** plus the **backdrop
   picture**, a tile of its own in the Backdrop drawer, a little landscape.
 - **The backdrop picture is game-sized** (160×120 for the starter) and drawn
-  at 3× (480×360) in the work area, with the tools in a row above it:
+  at the biggest whole scale the work area holds, 3× (480×360) at most
+  (2× on a 1024×600 desk), with the tools in a row above it:
   - the pencil in three sizes;
   - the bucket;
   - the eraser, which clears to show the sky;
   - no mirror.
 - **It paints through Paint's document model** (`PaintDocument` in
-  `runtime/apps/artwork.py`) over the cart's image `backdrop.moyimg`.
+  `runtime/toolkit/paint_doc.py`) over the cart's image `backdrop.moyimg`.
   A stroke is one undo step of Junior's.
 - **In the game** it is drawn after the sky and before the map. A starter
   level is one screen, so it stands still. A level wider than the screen
