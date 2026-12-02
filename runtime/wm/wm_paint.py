@@ -380,7 +380,7 @@ class WindowPaint:
             return
         if (self.cache_sig & ~66) != 0:
             return                        # the popover (64) is described below
-        if getattr(self.ws.pointer, "visible", False) and self.ws.pointer_box() is None:
+        if self.ws.cursor_drawn() and self.ws.pointer_box() is None:
             return
         cursor = self.ws.pointer_owes()
         pops = False

@@ -293,7 +293,7 @@ class FullscreenStackWM:
         if self.cache_sig & ~besides:
             return False
         ws = self.ws
-        return not (getattr(ws.pointer, "visible", False)
+        return not (ws.cursor_drawn()
                     or (ws.deferred and ws.toast_owed()))
 
     def keys_to_cart(self):
@@ -513,7 +513,7 @@ class FullscreenStackWM:
         its tick."""
         ws = self.ws
         return (not ws.frame_state.dirty and (self.cache_sig & ~16384) == 0
-                and not getattr(ws.pointer, "visible", False)
+                and not ws.cursor_drawn()
                 and not (ws.deferred and ws.toast_owed())
                 and not self.top_is_player() and not ws.animating(1 / 60))
 

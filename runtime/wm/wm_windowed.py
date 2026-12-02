@@ -2285,7 +2285,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 and (ws.cart_error is None or self._pause_rides())
                 and self._drag is None and self._drag_armed is None
                 and self._resize is None
-                and not getattr(ws.pointer, "visible", False))
+                and not ws.cursor_drawn())
 
     def _keys_over_game(self):
         """Whether a shown game window reaches the docked on-screen

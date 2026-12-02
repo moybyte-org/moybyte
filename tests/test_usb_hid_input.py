@@ -449,3 +449,42 @@ def test_the_wait_from_a_report_to_the_frames_take_is_measured(con):
     N.hidin_taken()                               # nothing new: no wait
     frames, total, longest = N.stats()[7:10]
     assert frames == 1 and total == longest and longest >= 5000
+
+
+def test_a_mouse_press_keeps_its_pointer_shown_and_a_notch_wakes_it(con):
+    """A mouse presses where its pointer stands, so the press leaves the
+    pointer shown (a finger's places it, hidden); a wheel notch or a button
+    wakes a pointer the idle timeout hid, as a move does."""
+    table = con
+    _plug(2, (0, MOUSE_KIND, MOUSE))
+    p = mi.Pointer(320, 240)
+    N.sim_hid_in(2, 0, bytes((0x00, 0x05, 0x00, 0x05, 0x00, 0x00, 0x00)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert p.visible and (p.x, p.y) == (165, 125)
+    N.sim_hid_in(2, 0, bytes((0x01, 0, 0, 0, 0, 0, 0)))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert p.down and p.visible and (p.x, p.y) == (165, 125)
+    N.sim_hid_in(2, 0, bytes(7))
+    N.hidin_pointer(p)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert not p.down and p.visible
+    p.visible = False                       # the idle timeout's
+    N.sim_hid_in(2, 0, bytes((0x00, 0, 0, 0, 0, 0xFF, 0)))
+    N.hidin_pointer(p)
+    assert p.visible
+
+
+def test_a_touch_press_still_places_the_pointer_hidden(con):
+    table = con
+    p = mi.Pointer(320, 240)
+    p.hovers = True                         # a mouse was here once
+    src = table.source("touch")
+    src.point(40, 60, True, True, True)
+    table.begin_frame()
+    table.apply_pointer(p)
+    assert (p.x, p.y) == (40, 60) and not p.visible

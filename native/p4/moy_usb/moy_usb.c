@@ -499,31 +499,39 @@ void moy_usb_hidin_taken(void) {
 }
 
 #if defined(MOY_ON_BOARD)
-// The bench's mouse: `n` motions at `hz`, 64 of `dx` then 64 back, each
-// applied as a report is, from a periodic esp_timer (the FreeRTOS tick is 10 ms, too
-// coarse for a mouse's rate). A motion while the last run is live is refused.
+// The bench's mouse: `n` reports at `hz`, 64 moving `dx` then 64 back, the
+// buttons `b` held through them and a wheel of `wheel` notches each, then one
+// report with nothing held, each applied as a report is, from a periodic
+// esp_timer (the FreeRTOS tick is 10 ms, too coarse for a mouse's rate). A
+// run while the last one is live is refused.
 static struct {
     esp_timer_handle_t t;
     uint32_t left, i;
-    int32_t dx;
+    int32_t dx, wheel;
+    uint8_t b;
 } s_bench;
 
 static void bench_tick(void *arg) {
     (void)arg;
     if (C == NULL || s_bench.left == 0) {
         esp_timer_stop(s_bench.t);
+        if (C != NULL && s_bench.b) {
+            moy_hidin_mouse(&C->in, 0, 0, 0, 0, 0);     // the buttons let go
+            arrived();
+        }
         if (C != NULL && C->mice > 0) {
             C->mice--;
         }
         return;
     }
     s_bench.left--;
-    moy_hidin_mouse(&C->in, 0, (s_bench.i++ / 64) & 1 ? -s_bench.dx : s_bench.dx, 0, 0, 0);
+    moy_hidin_mouse(&C->in, s_bench.b, (s_bench.i++ / 64) & 1 ? -s_bench.dx : s_bench.dx, 0,
+                    s_bench.wheel, 0);
     arrived();
     C->stats[1]++;
 }
 
-int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx, uint8_t buttons, int32_t wheel) {
     if (C == NULL || hz == 0 || hz > 1000 || n == 0) {
         return -MOY_USB_EINVAL;
     }
@@ -539,12 +547,14 @@ int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
     s_bench.left = n;
     s_bench.i = 0;
     s_bench.dx = dx;
+    s_bench.b = buttons;
+    s_bench.wheel = wheel;
     C->mice++;                          // a pointer while it runs
     return esp_timer_start_periodic(s_bench.t, 1000000u / hz) == ESP_OK ? 0 : -MOY_USB_ENODEV;
 }
 #else
-int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx) {
-    (void)hz, (void)n, (void)dx;
+int moy_usb_bench(uint32_t hz, uint32_t n, int32_t dx, uint8_t buttons, int32_t wheel) {
+    (void)hz, (void)n, (void)dx, (void)buttons, (void)wheel;
     return -MOY_USB_ENODEV;
 }
 #endif

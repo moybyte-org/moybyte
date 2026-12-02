@@ -449,6 +449,9 @@ static int frame_ops(moy_rot_t *r, bool nb, int fb, int px, int py) {
 void moy_rot_flush(moy_rot_t *r) {
     const moy_rot_ops_t *o = r->ops;
     int back = pick_back(r);
+    if (o->claim != NULL) {
+        o->claim(o->ctx, back);
+    }
     bool game = r->has_game;
     r->has_game = false;
     moy_rect_t damage[MOY_ROT_DAMAGE];
@@ -588,6 +591,9 @@ void moy_rot_flush(moy_rot_t *r) {
             }
             rot(r, nb, false, fb, r->pw, r->ph, s->x, s->y, front, r->pw, r->ph, s->x,
                 s->y, s->w, s->h, 0);
+            if (o->carried != NULL) {
+                o->carried(o->ctx, fb, front, s->x, s->y, s->w, s->h);
+            }
             ops++;
             r->copies++;
         }

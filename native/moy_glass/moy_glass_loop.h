@@ -11,6 +11,7 @@ void moy_glass_loop_present(void);
 void moy_glass_loop_landed(void);
 void moy_glass_loop_fence(void);
 void moy_glass_loop_idle(void);
+void moy_glass_loop_cursor(void);
 bool moy_glass_loop_light(int level);
 // The frame's overlap figures into `v`, and which of them the compositor has.
 bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has);

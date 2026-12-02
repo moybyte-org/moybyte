@@ -85,3 +85,74 @@ def test_the_led_bar_is_a_processs_and_dark_when_it_ends(board):
     assert count == n and filled == 0 and held is True, got
     assert other == -errno.EBUSY, got
     assert after == 0 and shown == bytes(3 * n), got
+
+
+# The kernel's own USB mouse (moy_usb.bench): reports applied as a mouse's
+# are, `n` at `hz`, each moving `dx` (64 one way, 64 back), `b` held, `wheel`
+# notches each, then one with nothing held.
+def _mouse(board, hz, n, dx, b=0, wheel=0):
+    rc = board.pyval("__import__('moy_usb').bench(%d, %d, %d, %d, %d)" % (hz, n, dx, b, wheel),
+                     strict=True)
+    assert rc == 0, rc
+    board.drain(n / hz + 0.4)
+
+
+_FULL = """
+_wm = ws.wm
+_n = [0, 0]
+_pick = _wm.draw_stack
+def _counted():
+    s = _pick()
+    _n[0] += 1
+    if s is _wm._cache_draw:
+        _n[1] += 1
+    return s
+_wm.draw_stack = _counted
+ws._glass_full = (_n, _pick)
+"""
+
+
+@needs("console", "windowed", "dsi", "usb_host")
+def test_the_pointer_is_the_compositors_plane_through_moves_clicks_and_the_wheel(board):
+    """On a DSI compositor the pointer is its plane (native/moy_glass/
+    moy_cursor.h): a USB mouse moving over a desk window shows it at the
+    pointer's place and draws no full-stack frame for it, and a click, a
+    wheel notch and the frames after them leave it shown (a mouse presses
+    where its pointer stands)."""
+    if not board.pyval("__import__('moy_usb').console_on()", strict=True):
+        import pytest
+        pytest.skip("the USB host is lent to the drive")
+    assert board.pyval("ws._plane is ws.comp", strict=True)
+    had = board.pyval("'settings' in ws.wm.windows", strict=True)
+    board.open("settings")
+    board.drain(1.5)
+    try:
+        x, y, w, h, th = board.pyval(
+            "(lambda v: (v.x, v.y, v.w, v.h, v.title_h))(ws.wm.windows['settings'])", strict=True)
+        board.pyexec("ws.pointer.place(%d, %d)" % (x + w // 3, y + h // 2), strict=True)
+        board.pyexec(_FULL, strict=True)
+        try:
+            _mouse(board, 250, 64, 2)                   # 128 px across the window
+            frames, full = board.pyval("ws._glass_full[0]", strict=True)
+        finally:
+            board.pyexec("ws.wm.draw_stack = ws._glass_full[1]\ndel ws._glass_full", strict=True)
+        assert full == 0, "%d of %d frames took the full stack" % (full, frames)
+        bound, shown, px, py, _stamps, moves, _ticks = board.pyval("ws.comp.cursor_state()",
+                                                                  strict=True)
+        at = board.pyval("(ws.pointer.x, ws.pointer.y, ws.pointer.visible)", strict=True)
+        assert bound and shown and (px, py) == tuple(at[:2]) and at[2], (bound, shown, px, py, at)
+        assert moves > 0, "the loop never moved the plane between shows"
+        board.pyexec("ws.pointer.place(%d, %d)" % (x + w // 2, y + th // 2), strict=True)
+        _mouse(board, 100, 2, 1)                        # onto the title strip's middle
+        _mouse(board, 100, 6, 0, b=1)                   # a click held six reports
+        assert board.pyval("ws.pointer.visible", strict=True), "a click hid the pointer"
+        assert board.pyval("ws.comp.cursor_state()[1]", strict=True), "the plane lost it"
+        board.pyexec("ws.pointer.place(%d, %d)" % (x + w // 2, y + h // 2), strict=True)
+        _mouse(board, 100, 2, 1)
+        _mouse(board, 50, 3, 0, wheel=-1)
+        assert board.pyval("ws.pointer.visible", strict=True), "a wheel notch hid the pointer"
+        assert board.pyval("ws.comp.cursor_state()[1]", strict=True)
+    finally:
+        if not had:
+            board.pyexec("ws.wm.close_window_kind('settings')", strict=True)
+            board.drain(1.0)

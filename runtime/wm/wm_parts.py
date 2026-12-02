@@ -141,6 +141,8 @@ class _Win:
         # the row's head cell last placed (`_row_head`) and what placed it:
         # x, y, w, h, unit, title, icon, back, look gen
         self._head_keys = [None] * 9
+        self._btn_keys = [None] * 12     # what its strip buttons were placed for
+        self._btns = []                  # ...and where (`_frame_buttons`)
         self._head = None
 
     def full(self):

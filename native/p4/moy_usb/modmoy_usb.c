@@ -62,10 +62,13 @@ static mp_obj_t usb_stats_clear(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(usb_stats_clear_obj, usb_stats_clear);
 
-static mp_obj_t usb_bench(mp_obj_t hz, mp_obj_t n, mp_obj_t dx) {
-    return rc(moy_usb_bench(u32(hz), u32(n), (int32_t)mp_obj_get_int(dx)));
+// bench(hz, n, dx, buttons=0, wheel=0): moy_usb_bench's mouse.
+static mp_obj_t usb_bench(size_t n_args, const mp_obj_t *a) {
+    return rc(moy_usb_bench(u32(a[0]), u32(a[1]), (int32_t)mp_obj_get_int(a[2]),
+                            (uint8_t)(n_args > 3 ? mp_obj_get_int(a[3]) : 0),
+                            (int32_t)(n_args > 4 ? mp_obj_get_int(a[4]) : 0)));
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(usb_bench_obj, usb_bench);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(usb_bench_obj, 3, 5, usb_bench);
 
 static mp_obj_t usb_port_resume(void) {
     moy_usb_resume();
