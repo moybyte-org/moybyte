@@ -923,6 +923,10 @@ int moy_aud_dump(uint32_t s, int16_t *out, int n) {
     return MOY_AUD_OK;
 }
 
+uint32_t moy_aud_rendered(void) {
+    return A.st.rendered;
+}
+
 void moy_aud_count_out(uint32_t written, uint32_t underruns) {
     moy_aud_lock();
     A.st.written += written;

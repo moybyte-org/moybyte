@@ -28,6 +28,8 @@ int moy_aud_out_start(void);
 int moy_aud_out_rate(void);
 int moy_aud_out_channels(void);
 int moy_aud_out_lead_ms(void);
+bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us);
+uint32_t moy_aud_rendered(void);
 #define MOY_AUD_OUT_RUNNING 1
 #endif
 #pragma weak moy_aud_bg
@@ -37,19 +39,28 @@ int moy_aud_out_lead_ms(void);
 #pragma weak moy_aud_out_rate
 #pragma weak moy_aud_out_channels
 #pragma weak moy_aud_out_lead_ms
+#pragma weak moy_aud_out_clock
+#pragma weak moy_aud_rendered
 
 #if defined(MOY_KERNEL_PANEL) && MOY_KERNEL_BOOT_PLAY
 
 #ifndef MOY_BOOT_PLAY_SCAN
 #define MOY_BOOT_PLAY_SCAN 0
 #endif
+#include "esp_heap_caps.h"
 #if MOY_BOOT_PLAY_SCAN
 #include "esp_async_memcpy.h"
 #include "esp_cache.h"
-#include "esp_heap_caps.h"
 // The band's alignment: a whole number of cache lines, which the DMA's
 // writes into the cached scan buffer need.
 #define BAND_ALIGN 128
+#else
+// A band's columns are summed in pieces of SPAN pixels, each piece's sum kept
+// to ship of a band only the run of pieces that changed since the frame
+// before, and nothing of a band that did not.
+#define SPAN 32
+void moy_store_lock(void);
+void moy_store_unlock(void);
 #endif
 #ifndef MOY_BOOT_PLAY_FPS
 #define MOY_BOOT_PLAY_FPS 30
@@ -63,10 +74,17 @@ int moy_aud_out_lead_ms(void);
 static struct {
     moy_rgeom_t g;
     const uint16_t *pal;
-    uint16_t *buf[2];
-    uint16_t *band;                 // internal SRAM, or NULL: drawn in place
+    uint16_t *buf[2];               // a scanning panel's two frames
+    uint16_t *band;                 // internal SRAM the DMA reaches
     #if MOY_BOOT_PLAY_SCAN
     async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
+    #else
+    void *scratch;                  // the outline faces', internal SRAM
+    uint32_t *sum;                  // each band's pieces' sums, as last shipped
+    int spans;                      // pieces a band row has
+    bool shipped;                   // every band has been, once
+    uint32_t skipped;               // bands that did not change, not shipped
+    uint32_t px_sent;               // pixels shipped
     #endif
     TaskHandle_t task, starter;
     esp_timer_handle_t tick;
@@ -75,9 +93,16 @@ static struct {
     moy_boot_play_stats_t st;
     // The chime, mixed on the speaker's feeder task.
     moy_chime_t chime;
-    int ch;
+    int ch, rate;
     volatile bool chime_on, chime_over;
+    volatile bool at_set;
+    volatile uint32_t at_frame;     // the output frame its first sample is
+    // The picture's lead: how long after its draw starts a frame is seen.
+    uint32_t lead_us;
+    uint32_t last_t;
 } P;
+
+static const uint16_t BEATS[4] = MOY_BOOT_PLAY_BEATS;
 
 bool moy_boot_play_started(void) {
     return P.started;
@@ -119,6 +144,10 @@ static void sleep_until(uint32_t at_us) {
 // feeder adds it at the console's level.
 static void chime_mix(int16_t *out, int n, int console, int duck) {
     (void)duck;
+    if (!P.at_set) {
+        P.at_frame = moy_aud_rendered();
+        P.at_set = true;
+    }
     if (!moy_chime_mix(&P.chime, out, n, P.ch, console)) {
         P.chime_over = true;
     }
@@ -136,14 +165,69 @@ static bool chime_ready(void) {
         return false;
     }
     P.ch = moy_aud_out_channels();
-    moy_chime_start(&P.chime, moy_aud_out_rate());
+    P.rate = moy_aud_out_rate();
+    moy_chime_start(&P.chime, P.rate);
     return true;
 }
 
-// Draw the frame at `t_ms` into `fb` and present it, waited out when `wait`
-// (always where the panel scans: the next frame is drawn into the buffer
-// this one leaves only once it has left the glass).
-static int frame(uint16_t *fb, uint32_t t_ms, bool wait) {
+// When the chime's first sample is heard (moy_now_us's clock), from the
+// speaker's clock (moy_aud.h): false until the mix has rendered it.
+static bool chime_heard_at(int64_t *at) {
+    uint32_t f;
+    int64_t h;
+    if (!P.chime_on || !P.at_set || P.rate <= 0 || moy_aud_out_clock == NULL
+        || moy_aud_rendered == NULL || !moy_aud_out_clock(&f, &h)) {
+        return false;
+    }
+    *at = h + (int64_t)(int32_t)(P.at_frame - f) * 1000000 / P.rate;
+    return true;
+}
+
+// THE ANIMATION'S CLOCK, us: the chime's while it plays -- its first sample
+// heard is MOY_BOOT_ANIM_CHIME_MS, so the frame that lands on it is the one
+// on the glass when the note is heard -- else the task's own from first
+// light; never backwards.
+static uint32_t anim_us(void) {
+    uint32_t t = since_t0_us();
+    int64_t at;
+    if (chime_heard_at(&at)) {
+        int64_t c = (int64_t)MOY_BOOT_ANIM_CHIME_MS * 1000 + (moy_now_us() - at);
+        t = c < 0 ? 0u : (uint32_t)c;
+    }
+    if (t < P.last_t) {
+        t = P.last_t;
+    }
+    P.last_t = t;
+    return t;
+}
+
+// A frame drawn for `t_us` was seen at `seen_us` (moy_now_us), its draw
+// begun at `own_us` on the task's own clock: the first frame for each of the
+// chime's notes, by either clock, against when the note was heard.
+static void sync_note(uint32_t t_us, int64_t seen_us, uint32_t own_us) {
+    int64_t at;
+    if (!chime_heard_at(&at)) {
+        return;
+    }
+    for (int i = 0; i < 4; i++) {
+        uint32_t b = (uint32_t)BEATS[i] * 1000u;
+        int64_t heard = at + (int64_t)b - (int64_t)MOY_BOOT_ANIM_CHIME_MS * 1000;
+        int32_t late = (int32_t)((seen_us - heard) / 1000);
+        late = late > 32767 ? 32767 : (late < -32767 ? -32767 : late);
+        if (P.st.beat_ms[i] == MOY_BOOT_SYNC_NONE && t_us >= b) {
+            P.st.beat_ms[i] = (int16_t)late;
+        }
+        if (P.st.beat_own_ms[i] == MOY_BOOT_SYNC_NONE && own_us >= b) {
+            P.st.beat_own_ms[i] = (int16_t)late;
+        }
+    }
+}
+
+// Draw the frame at `t_ms` and put it on the glass: where the panel scans,
+// into `fb`, shown and waited out (the next frame is drawn into the buffer
+// this one leaves only once it has left the glass); over a bus, band by band
+// as each is drawn (band_send), so no frame of it is ever whole in memory.
+static void frame(uint16_t *fb, uint32_t t_ms) {
     int64_t a = moy_now_us();
     (void)moy_boot_anim_frame(fb, &P.g, P.pal, t_ms);
     uint32_t us = (uint32_t)(moy_now_us() - a);
@@ -151,7 +235,11 @@ static int frame(uint16_t *fb, uint32_t t_ms, bool wait) {
         P.st.draw_us_max = us;
     }
     P.st.draw_us_sum += us;
-    return MOY_KERNEL_PANEL(blit)(fb, wait || MOY_BOOT_PLAY_SCAN);
+    #if MOY_BOOT_PLAY_SCAN
+    (void)MOY_KERNEL_PANEL(blit)(fb, true);
+    #else
+    P.shipped = true;
+    #endif
 }
 
 static void bufs_give(void);
@@ -168,7 +256,7 @@ static bool band_done(async_memcpy_handle_t h, async_memcpy_event_t *e, void *ar
 // cache to the VM: a CPU copy wrote 1.2 MB through it a frame, evicting the
 // booting VM's heap and code (the boot ran a second longer at 22 fps,
 // 2026-12-02). The CPU's copy where the DMA refuses.
-static void band_out(const moy_scr_t *s, void *ctx) {
+static void band_out(moy_scr_t *s, void *ctx) {
     (void)ctx;
     uint16_t *dst = s->fb + (size_t)s->y0 * (size_t)s->fb_w;
     size_t n = (size_t)(s->y1 - s->y0) * (size_t)s->w * sizeof(uint16_t);
@@ -185,6 +273,61 @@ static void band_out(const moy_scr_t *s, void *ctx) {
 }
 #endif
 
+#if !MOY_BOOT_PLAY_SCAN
+// A drawn band onto the glass, straight from the band: the frame never
+// touches PSRAM, which the VM booting beside it lives in. Of a band only the
+// run of SPAN-pixel pieces whose sums moved since the frame before is
+// shipped, packed in place, and nothing of one that did not move, which
+// leaves the bus, shared with the card the VM reads, to the card.
+static void band_send(moy_scr_t *s, void *ctx) {
+    (void)ctx;
+    int rows = s->y1 - s->y0;
+    int w = s->w;
+    uint32_t *was = P.sum + (size_t)(s->y0 / s->band_rows) * (size_t)P.spans;
+    uint32_t now[512 / SPAN];
+    for (int c = 0; c < P.spans; c++) {
+        now[c] = 2166136261u;
+    }
+    for (int r = 0; r < rows; r++) {
+        const uint32_t *row = (const uint32_t *)(s->px + (size_t)r * (size_t)w);
+        for (int c = 0; c < P.spans; c++) {
+            uint32_t h = now[c];
+            int i1 = (c + 1) * SPAN < w ? (c + 1) * SPAN / 2 : w / 2;
+            for (int i = c * SPAN / 2; i < i1; i++) {
+                h = (h ^ row[i]) * 16777619u;
+            }
+            now[c] = h;
+        }
+    }
+    int c0 = 0, c1 = P.spans - 1;
+    if (P.shipped) {
+        while (c0 < P.spans && now[c0] == was[c0]) {
+            c0++;
+        }
+        if (c0 == P.spans) {
+            P.skipped++;
+            return;
+        }
+        while (now[c1] == was[c1]) {
+            c1--;
+        }
+    }
+    int x = c0 * SPAN;
+    int n = ((c1 + 1) * SPAN < w ? (c1 + 1) * SPAN : w) - x;
+    if (n < w) {
+        for (int r = 0; r < rows; r++) {
+            memmove(s->px + (size_t)r * (size_t)n, s->px + (size_t)r * (size_t)w + (size_t)x,
+                    (size_t)n * sizeof(uint16_t));
+        }
+    }
+    bool ok = MOY_KERNEL_PANEL(band)(s->px, x, s->y0, n, rows) == 0;
+    for (int c = c0; c <= c1; c++) {
+        was[c] = ok ? now[c] : ~now[c];
+    }
+    P.px_sent += (uint32_t)(n * rows);
+}
+#endif
+
 static void play_task(void *arg) {
     (void)arg;
     MOY_KERNEL_PANEL(lend)();
@@ -197,13 +340,15 @@ static void play_task(void *arg) {
     } else {
         P.mcp = NULL;
     }
+    #else
+    P.g.band_out = band_send;
     #endif
     esp_timer_create_args_t ta = {.callback = tick_fn, .name = "moy_boot"};
     if (esp_timer_create(&ta, &P.tick) != ESP_OK) {
         P.tick = NULL;
     }
     // First light: the first frame on the glass, then the light.
-    frame(P.buf[0], 0, true);
+    frame(P.buf[0], 0);
     MOY_KERNEL_PANEL(backlight)(255);
     P.t0_us = moy_now_us();
     P.st.lit_ms = (uint32_t)(P.t0_us / 1000);
@@ -212,10 +357,10 @@ static void play_task(void *arg) {
     xTaskNotifyGive(P.starter);
 
     bool chime = chime_ready();
-    uint32_t lead_us = chime && moy_aud_out_lead_ms != NULL
+    uint32_t ring_us = chime && moy_aud_out_lead_ms != NULL
                        ? (uint32_t)moy_aud_out_lead_ms() * 1000u : 0u;
     uint32_t chime_at = MOY_BOOT_ANIM_CHIME_MS * 1000u;
-    chime_at = chime_at > lead_us ? chime_at - lead_us : 0u;
+    chime_at = chime_at > ring_us ? chime_at - ring_us : 0u;
     uint32_t still_us = MOY_BOOT_ANIM_STILL_MS * 1000u;
     uint32_t last_slot = 0, last_us = 0;
     int i = 1;
@@ -225,10 +370,21 @@ static void play_task(void *arg) {
             moy_aud_bg(chime_mix);
             P.chime_on = true;
         }
-        if (t >= still_us) {
+        uint32_t ta = anim_us();
+        if (ta >= still_us) {
             break;
         }
-        frame(P.buf[i], t / 1000u, false);
+        // Drawn for when it will be seen.
+        uint32_t td = ta + P.lead_us;
+        int64_t a = moy_now_us();
+        frame(P.buf[i], td / 1000u);
+        int64_t b = moy_now_us();
+        // Seen: switched in whole where the panel scans; over a bus, band by
+        // band, so half way through on the average.
+        int64_t seen = MOY_BOOT_PLAY_SCAN ? b : a + (b - a) / 2;
+        uint32_t lead = (uint32_t)(seen - a);
+        P.lead_us = P.lead_us == 0u ? lead : (P.lead_us * 3u + lead) / 4u;
+        sync_note(td, seen, t);
         i ^= 1;
         P.st.frames++;
         uint32_t slot = t / PERIOD_US;
@@ -246,9 +402,9 @@ static void play_task(void *arg) {
     // The last frame, the splash to the pixel, held to the end and then
     // given the console's frame owed.
     #if MOY_BOOT_PLAY_SCAN
-    frame(MOY_KERNEL_PANEL(fbn)(0), MOY_BOOT_ANIM_DURATION_MS, true);
+    frame(MOY_KERNEL_PANEL(fbn)(0), MOY_BOOT_ANIM_DURATION_MS);
     #else
-    frame(P.buf[i], MOY_BOOT_ANIM_DURATION_MS, true);
+    frame(NULL, MOY_BOOT_ANIM_DURATION_MS);
     #endif
     sleep_until(MOY_BOOT_ANIM_DURATION_MS * 1000u);
     while (since_t0_us() < MOY_BOOT_ANIM_DURATION_MS * 1000u) {
@@ -256,7 +412,16 @@ static void play_task(void *arg) {
     }
     const uint16_t *owed;
     while ((owed = MOY_KERNEL_PANEL(back)()) != NULL) {
+        #if !MOY_BOOT_PLAY_SCAN
+        // The engine still lent, a card transfer's drain does not wait for
+        // this frame: the store's lock keeps the card off the bus until it
+        // is out.
+        moy_store_lock();
+        #endif
         MOY_KERNEL_PANEL(blit)(owed, true);
+        #if !MOY_BOOT_PLAY_SCAN
+        moy_store_unlock();
+        #endif
         P.st.owed++;
     }
     P.st.played_ms = since_t0_us() / 1000u;
@@ -268,6 +433,12 @@ static void play_task(void *arg) {
                  (unsigned)(P.st.frames * 1000u / MOY_BOOT_ANIM_STILL_MS),
                  (unsigned)P.st.gap_ms_max, (unsigned)P.st.draw_us_max,
                  (unsigned)P.st.owed, (int)P.st.chime, (unsigned)P.st.lit_ms);
+    #if !MOY_BOOT_PLAY_SCAN
+    moy_k_printf("KERNEL boot play bands skipped=%u shipped=%u%% stack_free=%u\r\n",
+                 (unsigned)P.skipped,
+                 (unsigned)(P.px_sent / (P.st.frames * (uint32_t)(P.g.w * P.g.h) / 100u + 1u)),
+                 (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    #endif
     // The chime rings past the picture: the stream is let go once it ends.
     while (P.chime_on && !P.chime_over) {
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -283,9 +454,10 @@ static void play_task(void *arg) {
     moy_task_delete(MOY_TASK_BOOT, NULL);
 }
 
-// The two frames played into: on a board whose panel scans its own buffers
+// The frames played into: on a board whose panel scans its own buffers
 // (MOY_BOOT_PLAY_SCAN: the P4s' DSI), its buffers 1 and 2, buffer 0 the
-// console's first and the last frame's; elsewhere two of the task's own.
+// console's first and the last frame's; over a bus none, each band shipped
+// as it is drawn, which needs the screen unturned.
 static bool bufs_take(const moy_rgeom_t *g) {
     #if MOY_BOOT_PLAY_SCAN
     (void)g;
@@ -293,10 +465,8 @@ static bool bufs_take(const moy_rgeom_t *g) {
     P.buf[1] = MOY_KERNEL_PANEL(fbn)(2);
     return P.buf[0] != NULL && P.buf[1] != NULL;
     #else
-    size_t n = (size_t)g->fb_w * (size_t)g->fb_h * sizeof(uint16_t);
-    P.buf[0] = moy_kalloc(n, MOY_KMEM_PSRAM);
-    P.buf[1] = moy_kalloc(n, MOY_KMEM_PSRAM);
-    return P.buf[0] != NULL && P.buf[1] != NULL;
+    P.buf[0] = P.buf[1] = NULL;
+    return g->rot == 0 && g->band == NULL && g->fb_w == g->w;
     #endif
 }
 
@@ -306,17 +476,17 @@ static void bufs_give(void) {
         esp_async_memcpy_uninstall(P.mcp);
         P.mcp = NULL;
     }
-    heap_caps_free(P.band);
-    #else
-    moy_kfree(P.band);
     #endif
+    heap_caps_free(P.band);
     P.band = NULL;
+    #if !MOY_BOOT_PLAY_SCAN
+    heap_caps_free(P.scratch);
+    P.scratch = NULL;
+    heap_caps_free(P.sum);
+    P.sum = NULL;
+    #endif
     P.g.band = NULL;
     P.g.band_out = NULL;
-    #if !MOY_BOOT_PLAY_SCAN
-    moy_kfree(P.buf[0]);
-    moy_kfree(P.buf[1]);
-    #endif
     P.buf[0] = P.buf[1] = NULL;
 }
 
@@ -331,15 +501,35 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
         #if MOY_BOOT_PLAY_SCAN
         P.band = heap_caps_aligned_alloc(BAND_ALIGN, bn, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
         #else
-        P.band = moy_kalloc(bn, MOY_KMEM_INTERNAL);
+        P.band = heap_caps_malloc(bn, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
         #endif
         if (P.band != NULL) {
             P.g.band = P.band;
             P.g.band_rows = BAND_ROWS;
         }
     }
+    #if !MOY_BOOT_PLAY_SCAN
+    P.spans = (g->w + SPAN - 1) / SPAN;
+    if (P.band != NULL && P.spans <= 512 / SPAN) {
+        size_t sn = (size_t)((g->h + BAND_ROWS - 1) / BAND_ROWS) * (size_t)P.spans * sizeof(uint32_t);
+        P.sum = heap_caps_malloc(sn, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (P.band == NULL || P.sum == NULL) {
+        bufs_give();
+        return false;
+    }
+    // The outline faces' scratch in internal SRAM too: the kernel's is
+    // PSRAM, whose cache the S3's two cores share with the booting VM.
+    P.scratch = heap_caps_malloc(g->scratch_n, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (P.scratch != NULL) {
+        P.g.scratch = P.scratch;
+    }
+    #endif
     P.pal = pal;
     P.st.chime = level;
+    for (int i = 0; i < 4; i++) {
+        P.st.beat_ms[i] = P.st.beat_own_ms[i] = MOY_BOOT_SYNC_NONE;
+    }
     P.starter = xTaskGetCurrentTaskHandle();
     P.started = true;
     if (!moy_task_spawn(MOY_TASK_BOOT, play_task, NULL, &P.task)) {

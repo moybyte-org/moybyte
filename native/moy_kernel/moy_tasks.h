@@ -53,9 +53,15 @@
 // The boot animation's (native/moy_kernel/moy_boot_play.c): a frame's
 // triangle list is 6.5 KB of it. Core 0, the VM's being 1, one above the
 // idle task (at the idle task's own it shares the idle task's ticks: fewer
-// frames, and no faster boot, 2026-12-02); in PSRAM, as it lives for the
-// first seconds only.
+// frames, and no faster boot, 2026-12-02). In internal SRAM on an S3, whose
+// two cores share one cache over PSRAM with the booting VM; in PSRAM on a
+// P4, whose L2 cache holds it.
 #define MOY_BOOT_PLAY_STACK (16u * 1024u)
+#if defined(MOY_BOOT_PLAY_SCAN) && MOY_BOOT_PLAY_SCAN
+#define MOY_BOOT_PLAY_PSRAM 1
+#else
+#define MOY_BOOT_PLAY_PSRAM 0
+#endif
 #ifndef MOY_LIVE_STACK
 #define MOY_LIVE_STACK 4096                 // the live socket's bridge (native/moy_net/moy_live.c)
 #endif
@@ -119,7 +125,7 @@
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
     X(SAVE, "moy_save", 6144, ESP_TASK_PRIO_MIN + 1, 0, 1) \
     X(SDHOP, "moy_sdhop", MOY_SDHOP_STACK, MOY_TASK_CALLER, tskNO_AFFINITY, 0) \
-    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, 1)
+    X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM)
 
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,

@@ -29,6 +29,7 @@ from settings_layer import (SETTINGS_TOGGLES, LEVELS, NAME_MAX, NAME_NO_KEYBOARD
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
 PLAY = ("steady", "crisp_pixels", "show_fps")
+GENERAL = ("boot_anim",)
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
 IDLE = tuple((key, say(text)) for key, _rung, text, _d in IDLE_ROWS)
@@ -387,6 +388,9 @@ def rows_page():
                      changed="name_set", shown="can_type")
             ui.info("Name", "{name_shown}", shown="!can_type")
             ui.link("usb_drive", shown="has_usb_drive")
+            for name, label, _verb in TOGGLES:
+                if name in GENERAL:
+                    _toggle_row(name, label)
         with ui.group(NAME_NO_KEYBOARD, shown="!can_type"):
             pass
         with ui.group("Play"):
@@ -411,7 +415,7 @@ def rows_page():
             ui.link("services", "{svc_word}")
         with ui.group("Developer"):
             for name, label, _verb in TOGGLES:
-                if name not in PLAY:
+                if name not in PLAY and name not in GENERAL:
                     _toggle_row(name, label)
             ui.link("crash", "{crash_word}", shown="has_crash")
         with ui.group("About"):

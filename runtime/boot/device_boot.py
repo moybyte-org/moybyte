@@ -79,8 +79,8 @@ except ImportError:  # pragma: no cover - host lane: no device tier staged
 
 def _held():
     """Whether the console's boot screen waits for the kernel's boot
-    animation (moy_kernel.boot_held: while it plays on a panel that scans its
-    own buffers, the P4s'); False on a tier or image without it."""
+    animation (moy_kernel.boot_held: while it plays, which hides it); False on
+    a tier or image without it."""
     held = getattr(_kernel, "boot_held", None)
     return held is not None and held()
 
@@ -148,10 +148,10 @@ class DeviceBoot(BootCarts):
         if self.quiet:
             return
         if _held():
-            # The kernel's boot animation plays in the panel's own buffers
-            # (moy_boot.h): it lit the panel and ends on this very picture,
-            # less the track, so the splash is drawn again only once it hands
-            # the glass back.
+            # The kernel's boot animation has the glass (moy_boot.h): it lit
+            # the panel and ends on this very picture, less the track, so the
+            # splash is drawn again only once it hands the glass back, and the
+            # VM spends nothing on a picture nobody would see.
             self.lit = True
             return
         try:

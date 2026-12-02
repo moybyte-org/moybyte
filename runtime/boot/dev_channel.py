@@ -1095,7 +1095,8 @@ def kernel_start():
 
 
 BOOT_PLAY_PARTS = ("frames", "dropped", "played_ms", "gap_ms_max", "draw_us_max",
-                   "owed", "chime", "lit_ms", "done", "fps", "draw_us_avg")
+                   "owed", "chime", "lit_ms", "done", "fps", "draw_us_avg",
+                   "beats", "beats_own")
 
 
 def boot_play_parts(t):

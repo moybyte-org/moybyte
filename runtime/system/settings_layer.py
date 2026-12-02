@@ -117,6 +117,12 @@ def _gate_crisp_scale(ws):
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
 
 
+def _gate_boot_anim(ws):
+    """Boot animation exists where a start plays one: an image whose kernel
+    has it, or the browser page (`SettingsToggles.boot_anim_keep`)."""
+    return ws.toggles.boot_anim_keep() is not None
+
+
 SETTINGS_TOGGLES = (
     # STEADY (#217): the tick model's one knob. A GAME's logic always runs at
     # its declared rate; its draw runs on an integer divisor the Player picks
@@ -156,6 +162,11 @@ SETTINGS_TOGGLES = (
     # play-then-read-diag.log workflow. Crash/cart-exit flushes stay
     # unconditional either way (the safety net).
     ("diag_sd", "DIAG SD LOG", False, "set_diag_sd", None, None),
+    # BOOT ANIMATION: the start's animation and its chime (native/moy_kernel/
+    # moy_boot.h's THE BOOT ANIMATION; the browser page's too). Default ON;
+    # OFF, first light draws the still logo. A row of General's, after its
+    # others.
+    ("boot_anim", "BOOT ANIMATION", True, "set_boot_anim", _gate_boot_anim, None),
 )
 
 

@@ -1099,7 +1099,7 @@ static void anim_paint(moy_scr_t *s, const void *ctx) {
 // ---- public entry --------------------------------------------------------------
 
 int moy_boot_anim_frame(uint16_t *fb, const moy_rgeom_t *g, const uint16_t *pal, uint32_t t_ms) {
-    if (fb == NULL || g == NULL || g->w <= 0 || g->h <= 0 || g->fb_w <= 0 || g->fb_h <= 0) {
+    if (g == NULL || (fb == NULL && g->band_out == NULL) || g->w <= 0 || g->h <= 0 || g->fb_w <= 0 || g->fb_h <= 0) {
         return 1;
     }
     int exp_fw = (g->rot == 90 || g->rot == 270) ? g->h : g->w;

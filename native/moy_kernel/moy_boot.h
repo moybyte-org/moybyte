@@ -43,21 +43,31 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 
 // THE BOOT ANIMATION (moy_boot_play.c, on a board whose mpconfigboard.h sets
 // MOY_KERNEL_BOOT_PLAY: its panel module offers MOY_KERNEL_PANEL(blit|lend|
-// back), moy_kernel_int.h). On a START boot -- never the recovery floor, a
-// SAFE or a REPL start, nor a VM's return -- first light spawns the BOOT task
-// on the core the VM is not on (MOY_TASK_BOOT) and waits only until it has
-// lit the glass with the animation's first frame. The VM then boots beside
-// it while the task plays moy_boot_anim.h's 3.8 s at up to
-// MOY_BOOT_PLAY_FPS, each frame drawn through a band of internal SRAM (its
-// overdraw never reaching the PSRAM the VM boots in) and presented through
-// the panel's own path. On a banded panel (the S3s) it plays in two frames
-// of its own in PSRAM and the flush is lent to it (moy_flush.h's THE LEND):
-// the console draws and presents as ever, never waiting, and its last
-// presented frame is kept as the one owed to the glass. On a panel that
-// scans its own buffers (MOY_BOOT_PLAY_SCAN, the P4s' DSI) it plays in the
-// panel's buffers 1 and 2, each band copied in by DMA, and the console holds
-// its boot screen meanwhile (moy_boot_play_wait); a show it makes is kept as
-// the owed frame the same way (native/p4/moy_dsi).
+// back) and band or fbn, moy_kernel_int.h). On a START boot -- never the
+// recovery floor, a SAFE or a REPL start, nor a VM's return -- with the
+// switch kept on (moy_kernel_boot_anim_kept: Settings' Boot animation; off,
+// first light draws the still logo), first light spawns the BOOT task on the
+// core the VM is not on (MOY_TASK_BOOT) and waits only until it has lit the
+// glass with the animation's first frame. The VM then boots beside it while
+// the task plays moy_boot_anim.h's 3.8 s at up to MOY_BOOT_PLAY_FPS, each
+// frame drawn through a band of internal SRAM (its overdraw never reaching
+// the PSRAM the VM boots in) and presented through the panel's own path.
+//
+// On a panel written over a bus (the S3s' SPI) no frame of it is ever whole
+// in memory: each band goes to the glass as it is drawn, as a window of its
+// own (MOY_KERNEL_PANEL(band)), and a band the frame before left the same is
+// not sent, which leaves the bus to the card the VM reads; the store's lock
+// is held across each band, so a card transfer goes between two. Its stack
+// and the outline faces' scratch are internal SRAM too: the S3's two cores
+// share one cache over PSRAM and the flash with the booting VM. The flush is
+// lent to the task meanwhile (moy_flush.h's THE LEND): the console presents
+// as ever, never waiting, and its last presented frame is kept as the one
+// owed to the glass. On a panel that scans its own buffers
+// (MOY_BOOT_PLAY_SCAN, the P4s' DSI) it plays in the panel's buffers 1 and
+// 2, each band copied in by DMA; a show the console makes is kept as the
+// owed frame the same way (native/p4/moy_dsi). On either, the console draws
+// no boot screen while it plays (moy_kernel.boot_held), a picture nobody
+// would see.
 //
 // AN OS READY EARLY: the animation FINISHES. It holds the glass to its last
 // frame, the splash to the pixel, and then ships the console's owed frame --
@@ -75,6 +85,18 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // console's level as kept for the kernel (moy_kernel_volume_kept). No level
 // kept, or 0 (muted), is silence, and the speaker is not even started: the
 // kernel never raises a console's volume.
+//
+// THE CLOCK. While the chime plays, the animation's time is the speaker's:
+// the chime's first sample is heard at MOY_BOOT_ANIM_CHIME_MS, and when that
+// is comes from the frames the mix has rendered and the speaker's clock
+// (moy_aud_out_clock: a write's end plus the DMA ring), read again every
+// frame, so the frame on the glass is the one for the note heard. Silent, it
+// is the task's own clock from first light. Each frame is drawn for when it
+// will be seen, its lead the frames before it measured: on a scanning panel
+// the switch, over a bus half its bands. The figures say, for each of the
+// chime's notes, how late the frame drawn for it was seen after the note was
+// heard (beat_ms), and how late the task's own clock alone would have put it
+// (beat_own_ms).
 //
 // It draws beside the VM, so what it draws through is the task's own: its
 // band and frames, and moy_path's scratch (per task). The one global it
@@ -95,10 +117,19 @@ typedef struct {
     int32_t chime;              // the level it played at, 0 silent; -1 none kept
     uint32_t lit_ms;            // first light, ms after power-on
     bool done;                  // handed back
+    // The chime's four notes (MOY_BOOT_PLAY_BEATS: C3 "da", E3, G3, B3): how
+    // late the first frame drawn for each was seen after the note was heard,
+    // ms (MOY_BOOT_SYNC_NONE: no chime heard), as drawn, and as the task's
+    // own clock alone would have drawn it.
+    int16_t beat_ms[4], beat_own_ms[4];
 } moy_boot_play_stats_t;
+#define MOY_BOOT_SYNC_NONE INT16_MIN
+// The notes' places in the animation, ms (moy_boot_anim.h's timeline).
+#define MOY_BOOT_PLAY_BEATS {800, 1160, 1290, 1420}
 
-// Whether this boot plays it (false: no panel, not a START boot, or no PSRAM
-// for its frames, and first light draws the still logo instead).
+// Whether this boot plays it (false: no panel, not a START boot, switched
+// off, or no memory for its band, and first light draws the still logo
+// instead).
 bool moy_boot_play_started(void);
 // The figures so far; false where no animation played this boot.
 bool moy_boot_play_stats(moy_boot_play_stats_t *out);
@@ -115,6 +146,10 @@ void moy_boot_play_wait(void);
 int moy_kernel_volume_kept(void);
 // Keep `level` (written only when it changes); whether it was written.
 bool moy_kernel_volume_keep(int level);
+// Whether the next START boot plays the animation (Settings' Boot animation,
+// moy_kernel.boot_anim): on until the console keeps it off.
+bool moy_kernel_boot_anim_kept(void);
+bool moy_kernel_boot_anim_keep(bool on);
 
 #ifdef __cplusplus
 }

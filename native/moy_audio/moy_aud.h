@@ -122,6 +122,10 @@ typedef void (*moy_aud_bg_fn)(int16_t *out, int n, int console, int duck);
 void moy_aud_bg(moy_aud_bg_fn fn);
 // The stream let go if it is still `fn` (another may have taken its place).
 void moy_aud_bg_end(moy_aud_bg_fn fn);
+// The output frames the mix has rendered: inside a background stream's call,
+// the place in the output of the call's first frame (moy_aud_out_clock's
+// count).
+uint32_t moy_aud_rendered(void);
 // THE STEREO OUTPUT (a board's MOY_AUDIO_STEREO: the P4s'). The sessions mix
 // at the mix's rate, mono, as on every board; the feeder takes `n` frames (n
 // even) of 16-bit stereo, interleaved, at twice that rate: the sessions'
@@ -215,6 +219,11 @@ int moy_aud_out_state(const char **why);
 // How far ahead of the speaker the mix renders once the output runs, ms: its
 // DMA ring and one block (0 where there is no output).
 int moy_aud_out_lead_ms(void);
+// THE SPEAKER'S CLOCK: output frame `*frame` (moy_aud_rendered's count) is
+// heard at `*heard_us` (moy_now_us's clock), as of the feeder's last write:
+// that write's end plus the DMA ring, which a frame written into a buffer
+// the DMA has just sent waits out whole. False while no output runs.
+bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us);
 // The AUDIORATE line (the speaker's rate against the mix's, the seam, the
 // ring's misses, the lock and the trigger latency, and the render-ahead stream
 // as queued/played/starved/room), written into `buf`, once

@@ -185,6 +185,11 @@ const uint16_t *MOY_KERNEL_PANEL(back)(void);
 // A panel that scans its own buffers (the P4s' DSI): buffer n, which blit
 // makes the one scanned, waited out until it is.
 uint16_t *MOY_KERNEL_PANEL(fbn)(int n);
+#else
+// A panel written over a bus (the S3s' SPI): the `w` x `rows` window at
+// (x, y), its rows packed in internal SRAM, shipped and waited out, the
+// store's lock held across it.
+int MOY_KERNEL_PANEL(band)(const uint16_t *px, int x, int y, int w, int rows);
 #endif
 #endif
 #if !MOY_KERNEL_SCR

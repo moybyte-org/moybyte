@@ -248,12 +248,13 @@ def test_a_board_that_cannot_serve_a_toggle_shows_no_row(tmp_path):
 
 
 def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
-    """Grant both capabilities and the block is the registry, in order,
+    """Grant every capability and the block is the registry, in order,
     directly after NAME. This is the order the Settings goldens rest on:
     2 PLAYERS above STEADY, CRISP PIXELS below it."""
     ws = build_ws(tmp_path)
     ws.sys_canvas.set_crisp_scale = lambda on: None
     ws.ble_keyboard = _FakeSecondKeyboard()
+    ws.toggles.boot_anim_keep = lambda: (lambda on: None)
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1
@@ -412,3 +413,20 @@ class _FakeSecondKeyboard:
 
     def set_player(self, n):
         self.player = n
+
+
+def test_boot_animation_is_kept_where_the_next_start_reads_it(tmp_path):
+    """Boot animation (native/moy_kernel/moy_boot.h): a row only where a start
+    plays one, and a flip goes to where that start reads it before any VM (the
+    kernel's NVS, the browser page's storage), as well as system/settings."""
+    ws = build_ws(tmp_path)
+    assert ws.toggles.boot_anim_keep() is None          # the host plays none
+    assert "boot_anim" not in [r[0] for r in ws.settings_layer._settings_rows()]
+    kept = []
+    ws.toggles.boot_anim_keep = lambda: kept.append
+    assert "boot_anim" in [r[0] for r in ws.settings_layer._settings_rows()]
+    ws.toggles.set_boot_anim(False)
+    assert kept == [False]
+    assert ws.boot_anim is False and ws.system.get("boot_anim") is False
+    ws.toggles.set_boot_anim(True, persist=False)
+    assert kept == [False, True] and ws.system.get("boot_anim") is False

@@ -41,8 +41,9 @@ typedef struct moy_scr {
     uint16_t *band;                 // a turned screen's band: w * band_rows pixels
     int band_rows;
     // Where a drawn band goes, in place of turning it into `fb` (NULL: turned
-    // there): the boot animation's DMA copy on a P4 (native/moy_kernel).
-    void (*out)(const struct moy_scr *s, void *ctx);
+    // there; `fb` is then not needed): the boot animation's, native/moy_kernel.
+    // It may point `band` at another buffer of the same size for the next band.
+    void (*out)(struct moy_scr *s, void *ctx);
     void *out_ctx;
     void *scratch;                  // lent to the outline faces for the draw; NULL: theirs
     size_t scratch_n;

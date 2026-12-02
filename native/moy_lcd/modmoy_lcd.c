@@ -269,6 +269,7 @@ _Static_assert(MOY_LCD_BAND_BYTES <= 32768,
 
 // ST7789 command bytes used directly (the ones esp_lcd's driver does not send).
 #define CMD_NORON     0x13
+#define CMD_NOP       0x00
 #define CMD_CASET     0x2A
 #define CMD_RASET     0x2B
 #define CMD_RAMWR     0x2C
@@ -862,6 +863,42 @@ static void moy_lcd_frame_end(bool ok) {
         MOY_LCD_DC_PAD(true);
     }
     moy_fold_end();
+}
+
+// The boot animation's band, by the task the engine is lent to, its feeder
+// idle: the `w` x `rows` window at (x, y), its rows packed at `px` in
+// internal SRAM the DMA reaches, written as a window of its own and waited
+// out. The store's lock is held from the window's arm to the band's end, so
+// no card transfer shares the bus with it, and each band arms its own
+// window, so the card may take the bus between two of them.
+int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
+    if (s_panel == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    moy_store_lock();
+    MOY_LCD_DC_PAD(false);
+    uint8_t p[4];
+    int x1 = x + w - 1;
+    p[0] = x >> 8; p[1] = x & 0xFF; p[2] = x1 >> 8; p[3] = x1 & 0xFF;
+    esp_err_t e = esp_lcd_panel_io_tx_param(s_io, CMD_CASET, p, 4);
+    if (e == ESP_OK) {
+        int y1 = y + rows - 1;
+        p[0] = y >> 8; p[1] = y & 0xFF; p[2] = y1 >> 8; p[3] = y1 & 0xFF;
+        e = esp_lcd_panel_io_tx_param(s_io, CMD_RASET, p, 4);
+    }
+    if (e == ESP_OK) {
+        e = esp_lcd_panel_io_tx_color(s_io, CMD_RAMWR, px, (size_t)rows * (size_t)w * 2u);
+    }
+    if (e == ESP_OK) {
+        // A command waits out every color transfer in flight (esp_lcd's
+        // tx_param), so the NOP is the band's end.
+        e = esp_lcd_panel_io_tx_param(s_io, CMD_NOP, NULL, 0);
+    }
+    if (s_sd_guard) {
+        MOY_LCD_DC_PAD(true);
+    }
+    moy_store_unlock();
+    return e;
 }
 
 // The board's FULL-frame band count -- what pump_stats() reports. The engine
