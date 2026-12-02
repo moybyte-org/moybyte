@@ -432,11 +432,13 @@ def set_graduated(cart_or_path, value=True):
 # --- the Editor a cart opens in (docs/media/editor_2026-12/README.md) ---------
 #
 # `"moybyte": {"editor": "junior"}` opens the cart in Editor Junior on a
-# big screen; Grow clears it and Back to Junior writes it again. The same
-# read-modify-write as save_manifest_meta: every other field kept, atomic.
+# big screen. Grow writes "grown", which opens the full Editor and keeps
+# its way back to Junior across reboots; Back to Junior writes "junior"
+# again. The same read-modify-write as save_manifest_meta: every other
+# field kept, atomic.
 
 def editor_of(cart_dir):
-    """The manifest's `moybyte.editor` ("junior"), else None."""
+    """The manifest's `moybyte.editor` ("junior", "grown"), else None."""
     try:
         man = json.loads(_read_recover(cart_dir + "/manifest.json"))
     except (OSError, ValueError):

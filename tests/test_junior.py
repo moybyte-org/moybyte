@@ -572,7 +572,7 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     vx, vy, vw, vh = bu._page.rect_of("lines")
     row = bu._cur_at
     assert abs((row[1] + row[3] // 2) - (vy + vh // 2)) <= row[3] // 2
-    assert moy_carts.editor_of(path) is None
+    assert moy_carts.editor_of(path) == "grown"
     assert app.junior_band() == (True, None)
     _frames(ws, drv)
     _shot(ws, "grown-readable")
@@ -588,6 +588,39 @@ def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     ws.history.undo()
     assert app.back_to_junior()
     assert app.junior and moy_carts.editor_of(path) == "junior"
+
+
+def _desk(carts):
+    ws = host_app.build_workstation(carts, sys_size=(1024, 600), panel_diagonal_in=7.0,
+                                    font_scale=1, windowed=True)
+    ws.home.open_desk()
+    return ws, host_app.ConsoleDriver(ws)
+
+
+def test_a_grown_cart_keeps_its_way_back_to_junior_after_a_reboot(junior, tmp_path):
+    from runtime import moy_carts
+    ws, drv = junior
+    path = ws.cart["path"]
+    ws.editor_app.open_zone_tab("grow")
+    assert not ws.editor_app.junior
+    ws, drv = _desk(str(tmp_path / "carts"))        # the console rebooted
+    other = [c for c in ws.carts.all if c.get("path") != path
+             and moy_carts.is_python(c)][0]
+    ws.open_in_editor(other)
+    _frames(ws, drv)
+    app = ws.editor_app
+    assert not app.junior and not app.junior_band_shown()
+    ws.open_in_editor([c for c in ws.carts.all if c.get("path") == path][0])
+    _frames(ws, drv)
+    assert not app.junior and ws.editor_desk.key != P.JUNIOR
+    assert app.junior_band_shown() and app.junior_band() == (True, None)
+    assert ws.editor_desk._band_shown()
+    assert app.back_to_junior() and app.junior
+    assert moy_carts.editor_of(path) == "junior"
+    ws, drv = _desk(str(tmp_path / "carts"))
+    ws.open_in_editor([c for c in ws.carts.all if c.get("path") == path][0])
+    _frames(ws, drv)
+    assert ws.editor_app.junior
 
 
 def test_grow_from_music_opens_the_full_music_tab_on_the_song(junior):

@@ -767,6 +767,9 @@ rules are the cart's blocks (the Blocks tab) and its Python (the Code tab).
   line `fall(5)` in Moy's loop, and a bump is one `if`: the Code tab shows
   them among the starter's own procs.
 - **Back to Junior** stays open while Junior can read every block (§8.1).
+  Grow writes the manifest's `"editor": "grown"` in place of `"junior"`, so
+  a grown cart opens in the full Editor with its band after a reboot too;
+  Back to Junior writes `"junior"` again.
 
 ---
 

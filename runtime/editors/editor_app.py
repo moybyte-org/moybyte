@@ -187,13 +187,14 @@ class EditorApp:
         # A tab the last zone tap opened (the ladder's or the theme mode's):
         # the bar's keys then go down into it (`BarLayer.focus_keys`).
         self.zone_opened = False
-        # Editor Junior (runtime/editors/junior.py): whether it is open, and
-        # the carts this session left it for the full Editor, by path:
-        # through a tab or a grey tile (`_full`, its manifest still asks for
-        # Junior) or Grow (`_grown`, its manifest's field cleared).
+        # Editor Junior (runtime/editors/junior.py): whether it is open; the
+        # carts this session left it for the full Editor through a tab or a
+        # grey tile, by path (`_full`: their manifests still ask for Junior);
+        # and the open cart's manifest `editor` field as (path, field), read
+        # as the cart opens and kept as Grow and Back to Junior write it.
         self.junior = False
         self._full = set()
-        self._grown = set()
+        self._editor = (None, None)
         self._junior_full = None    # the game window Junior's Play put full screen
         self.tab = "cards"            # active view -- ws.menu_view projects onto this:
                                       # "cards" | "code" | "paint" | "map" | "blocks"
@@ -304,19 +305,33 @@ class EditorApp:
 
     def junior_for(self):
         """Whether the open cart opens in Editor Junior: its manifest asks
-        (`"moybyte": {"editor": "junior"}`), the Editor is on a desk (a P4,
-        the browser console; a 320x240 board opens the full Editor), its
-        blocks are Python and have not graduated, and this session has not
-        left Junior for the full Editor on it."""
-        ws = self.ws
-        cart = ws.cart
+        (`"moybyte": {"editor": "junior"}`), Junior can take it
+        (`_junior_takes`), and this session has not left Junior for the full
+        Editor on it."""
         path = self._path()
-        if path is None or self.theme is not None or path in self._full:
+        if path is None or self.theme is not None or not self._junior_takes():
             return False
-        if _lb.metric_class() != _lb.DESK or cart.get("graduated") \
-                or not ws.text.takes_blocks():
-            return False
-        return ws.with_sd(lambda: _carts.editor_of(path)) == "junior"
+        return self._editor_field(path, fresh=True) == "junior" and path not in self._full
+
+    def _junior_takes(self):
+        """Whether Junior can take the open cart: the Editor is on a desk (a
+        P4, the browser console; a 320x240 board opens the full Editor), and
+        the cart's blocks are Python and have not graduated."""
+        ws = self.ws
+        return (_lb.metric_class() == _lb.DESK and not ws.cart.get("graduated")
+                and ws.text.takes_blocks())
+
+    def _editor_field(self, path, fresh=False):
+        """The manifest's `editor` field of the cart at `path` ("junior",
+        "grown" or None): read from the store as the cart opens (`fresh`) or
+        when the path is not the one read last."""
+        if fresh or self._editor[0] != path:
+            self._editor = (path, self.ws.with_sd(lambda: _carts.editor_of(path)))
+        return self._editor[1]
+
+    def _set_editor(self, path, field):
+        self.ws.with_sd(lambda: _carts.set_editor(path, field))
+        self._editor = (path, field)
 
     def enter_junior(self):
         """Editor Junior shown: its workspace in the Editor's window, the
@@ -382,7 +397,7 @@ class EditorApp:
         be._select_block(block)
 
     def grow_junior(self):
-        """Grow: the manifest's `editor` field cleared, the cart open in the
+        """Grow: the manifest's `editor` field "grown", the cart open in the
         full Editor where Junior was (`Junior.grown_at`): on Blocks at the
         rule last touched, or from Music on the Music tab with the song."""
         ws = self.ws
@@ -392,8 +407,7 @@ class EditorApp:
             return
         tab, at = desk.junior_view().grown_at()
         self.save_current()
-        ws.with_sd(lambda: _carts.set_editor(path, None))
-        self._grown.add(path)
+        self._set_editor(path, "grown")
         if tab == "music":
             self.leave_junior(tab="music")
             self.select_song(at)
@@ -413,15 +427,18 @@ class EditorApp:
 
     def junior_band_shown(self):
         """Whether the full Editor shows Junior's band (`junior_band`), the
-        cheap half: no program read."""
+        cheap half: no program read. A cart left this session for the full
+        Editor shows it, and a grown cart (its manifest's `editor` field
+        "grown") in any session Junior can take it."""
         path = self._path()
         return (path is not None and not self.junior and self.theme is None
-                and (path in self._full or path in self._grown))
+                and (path in self._full or (self._junior_takes()
+                                            and self._editor_field(path) == "grown")))
 
     def junior_band(self):
-        """The full Editor's band on a cart Junior was left for this
-        session: (Back to Junior offered, the block Junior has no tile for
-        or None); None where there is no band."""
+        """The full Editor's band on a cart Junior was left for (this
+        session, or by Grow in any): (Back to Junior offered, the block
+        Junior has no tile for or None); None where there is no band."""
         if not self.junior_band_shown():
             return None
         if self._path() in self._full:
@@ -439,12 +456,10 @@ class EditorApp:
         band = self.junior_band()
         if band is None or not band[0]:
             return False
-        ws = self.ws
         path = self._path()
         self.save_current()
-        if path in self._grown:
-            ws.with_sd(lambda: _carts.set_editor(path, "junior"))
-            self._grown.discard(path)
+        if self._editor_field(path) == "grown":
+            self._set_editor(path, "junior")
         self._full.discard(path)
         self.enter_junior()
         return True

@@ -451,7 +451,8 @@ goes back.
     view Grow replaced.)
   - In the full Editor, a band offers **Back to Junior** while Junior can
     still read every line. Once it cannot, the band says why and offers the
-    line (`junior_grown`).
+    line (`junior_grown`). A grown cart keeps the band after a reboot: Grow
+    marks its manifest `"editor": "grown"`.
 
 ### How Junior's music maps onto the engine
 
@@ -614,10 +615,11 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   (`"picks"` on a `proc_def`), which the Blocks tab's picker takes too.
 - **Play** moves the frame's game into a window of its own, full screen,
   as the pause card's Play in a window does.
-- **Grow** clears the manifest's field and lands where Junior was
-  (`Junior.grown_at`). The full Editor's band offers Back
-  to Junior for a cart left this session; a grey tile's way out (or the
-  Music page's, for a song of another form) leaves the field as it is.
+- **Grow** writes the manifest's field `"grown"` and lands where Junior
+  was (`Junior.grown_at`). The full Editor's band offers Back to Junior for
+  a grown cart in any session, and for a cart left this session by a grey
+  tile's way out (or the Music page's, for a song of another form), which
+  leaves the field `"junior"`.
 
 ### What did not survive contact with the theme
 

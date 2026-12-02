@@ -287,8 +287,8 @@ class EditorDesk(Layer):
         return self.key != P.JUNIOR and self.ws.editor_app.junior_band_shown()
 
     def _draw_band(self, cv, th, lay, u):
-        """Over the workspace, on a cart this session took out of Editor
-        Junior: Back to Junior while Junior can read every line, else why
+        """Over the workspace, on a cart taken out of Editor Junior (this
+        session, or by Grow in any): Back to Junior while Junior can read every line, else why
         not and Show line (docs/media/editor_2026-12/README.md)."""
         app = self.ws.editor_app
         band = app.junior_band()
