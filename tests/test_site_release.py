@@ -159,6 +159,35 @@ def test_the_dev_channel_s_index_lists_its_tree_s_official_carts_signed(
         web_pack.dev_index(str(tmp_path / "unsigned"), None, seeds=seeds)
 
 
+def test_a_board_reads_its_own_entry_of_the_index_holding_no_other(tmp_path, monkeypatch):
+    """Every entry of a published index opens with its folder
+    (web_pack.ENTRY_LEAD), so a console reading the index as it streams
+    holds, on the way to the entry it installs, no more of another entry
+    than its first buffer: sorted, every entry's assets came before its
+    folder, and a C3 Zero held Moy's Jump's whole on the way to Calc and
+    ran out of heap."""
+    monkeypatch.setattr(ota_sign, "sign_index", lambda doc, key: _sign(doc))
+    out = tmp_path / "official"
+    web_pack.dev_index(str(out), b"the release key", seeds=str(SEEDS))
+    data = (out / "carts-c3_zero.json").read_bytes()
+    carts = json.loads(data)["carts"]
+    assert all(list(c)[:2] == ["folder", "id"] for c in carts)
+    held = {}
+    for c in carts:
+        tag, want = ci._wants(c["folder"], c["id"])
+        scan = ci._Scan(tag, want, ci.INSTALL_KEEPS)
+        most = 0
+        for at in range(0, len(data), ci.INDEX_READ):
+            scan.feed(data[at:at + ci.INDEX_READ])
+            most = max(most, len(scan.cap))
+        assert [f["id"] for f in scan.found] == [c["id"]]
+        held[c["folder"]] = most - len(json.dumps(
+            dict((n, v) for n, v in c.items() if n.encode() in ci.INSTALL_KEEPS)))
+    assert max(held.values()) <= ci.INDEX_READ, held
+    sizes = [len(json.dumps(c)) for c in carts]
+    assert max(sizes) > min(sizes) + ci.INDEX_READ, "no entry larger than another's buffer"
+
+
 def test_the_dev_site_publishes_its_index_where_a_dev_build_reads_it():
     from urllib.parse import urlsplit
     from device import moy_ota

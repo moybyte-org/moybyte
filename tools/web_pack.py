@@ -117,6 +117,12 @@ INDEX_NAME = "carts-%s.json"
 # under it, a quarter of the limit a console reads an index whole within left
 # for the signature and the official carts a later build adds.
 INDEX_BUDGET = INDEX_LIMIT * 3 // 4
+# The members each entry opens with, the rest after them in key order: a
+# console reading its index as it streams (cart_index._Scan) lets go of an
+# entry naming another folder once it fills its buffer, which it can tell
+# only from a folder it has already read. Sorted, an entry's folder came
+# after its assets, and a C3 held every entry whole on the way to its own.
+ENTRY_LEAD = ("folder", "id")
 LICENCE_NAME = "moybyte_web-licence.md"
 LICENCE_SRC = os.path.join(ROOT, "LICENSES", "FSL-1.1-MIT.md")
 LICENCE = {"spdx": "FSL-1.1-MIT", "name": "Functional Source License, Version 1.1, MIT Future License"}
@@ -583,6 +589,23 @@ def console_online(board, root=ROOT):
     return d is not None and board_config.web_console(d) == "online"
 
 
+def _sorted(v):
+    if isinstance(v, dict):
+        return {k: _sorted(v[k]) for k in sorted(v)}
+    if isinstance(v, list):
+        return [_sorted(x) for x in v]
+    return v
+
+
+def _led(entry):
+    """`entry` with its members in index order: ENTRY_LEAD, then the rest
+    sorted, and every object inside it sorted."""
+    rest = _sorted(entry)
+    led = {k: rest.pop(k) for k in ENTRY_LEAD if k in rest}
+    led.update(rest)
+    return led
+
+
 def index_doc(board, entry, earlier=None, official=(), keep=None):
     """The bytes of `carts-<board>.json`: the `official` entries (this
     build's official carts), the add-on `entry` (None: no add-on entry, this
@@ -600,9 +623,9 @@ def index_doc(board, entry, earlier=None, official=(), keep=None):
                  and (keep is None or keep(c))]
 
     def doc(n):
-        d = {"version": 1, "name": "Moybyte %s" % board,
-             "home": "https://os.moybyte.com/", "carts": head + older[:n]}
-        return json.dumps(d, indent=2, sort_keys=True).encode() + b"\n"
+        d = {"carts": [_led(c) for c in head + older[:n]],
+             "home": "https://os.moybyte.com/", "name": "Moybyte %s" % board, "version": 1}
+        return json.dumps(d, indent=2).encode() + b"\n"
     lo, hi = 0, len(older)          # the most entries that fit: its size grows with n
     while lo < hi:
         mid = (lo + hi + 1) // 2
