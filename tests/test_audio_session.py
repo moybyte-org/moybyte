@@ -195,6 +195,23 @@ def test_a_run_holds_the_focused_cart_session(tmp_path):
         na.sfx(first, 0)
 
 
+def test_a_run_s_end_takes_its_session_from_the_mix_and_keeps_it(tmp_path):
+    """A cart left gives the mix back: the speaker's feeder would render a
+    focused session on the VM's core at every idle frame. The session stays
+    open for the Music editor's bank, and the next run is heard."""
+    from ws_helpers import build_ws, open_cart
+    ws = build_ws(tmp_path)
+    open_cart(ws, "Coin Quest")
+    au = ws.run.audio
+    assert au.h and na.focused() == au.h
+    ws.home.go_home()
+    for _ in range(3):
+        ws.frame(1 / 30)
+    assert ws.run.audio is au and au.h and na.focused() == 0
+    open_cart(ws, "Brick Siege")
+    assert ws.run.audio.h and na.focused() == ws.run.audio.h
+
+
 def test_the_self_dump_renders_an_unfocused_session_alone():
     """The board's digital self-dump: a session's synth rendered straight from
     its state, no speaker, no mix -- equal to what the mix makes of it."""
