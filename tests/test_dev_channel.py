@@ -1819,3 +1819,15 @@ def test_a_part_the_board_lacks_reads_a_dash_and_off_a_board_the_line_is_one(mon
     esp = FakeEsp32({0x800: [(300000, 50000, 15000, 13000)]})
     line = sram_line(esp, FakeKernel([("mp_task", 16384, 16700, True)]), None)
     assert " usb=- audio=- display=- " in line, line
+
+
+def test_boot_play_parts_name_the_kernels_figures():
+    """moy_kernel.boot_play's tuple, named (native/moy_kernel/moy_boot.h's
+    moy_boot_play_stats_t), its frame rate in tenths made a rate; None where
+    no animation played this boot."""
+    from runtime.dev_channel import boot_play_parts
+    assert boot_play_parts(None) is None
+    got = boot_play_parts((107, 2, 3801, 41, 21000, 0, 0, 412, True, 301, 9000))
+    assert got == {"frames": 107, "dropped": 2, "played_ms": 3801, "gap_ms_max": 41,
+                   "draw_us_max": 21000, "owed": 0, "chime": 0, "lit_ms": 412,
+                   "done": True, "fps": 30.1, "draw_us_avg": 9000}

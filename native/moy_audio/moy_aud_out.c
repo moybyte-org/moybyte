@@ -516,6 +516,11 @@ int moy_aud_out_state(const char **why) {
     return s_state;
 }
 
+int moy_aud_out_lead_ms(void) {
+    return (int)(((uint32_t)DMA_DESC * DMA_FRAMES + (uint32_t)BLOCK_FRAMES * OUT_UP) * 1000u
+                 / (uint32_t)MOY_AUDIO_RATE);
+}
+
 #else   // no output in this build: the host, the browser, a board with no pins
 
 static int s_state = MOY_AUD_OUT_ABSENT;
@@ -589,6 +594,10 @@ int moy_aud_out_state(const char **why) {
         *why = "this build has no speaker";
     }
     return s_state;
+}
+
+int moy_aud_out_lead_ms(void) {
+    return 0;
 }
 
 #endif

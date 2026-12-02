@@ -172,6 +172,21 @@ int MOY_KERNEL_PANEL(init)(void);
 uint16_t *MOY_KERNEL_PANEL(fb)(void);
 int MOY_KERNEL_PANEL(present)(void);
 void MOY_KERNEL_PANEL(backlight)(int level);   // moy_light.h: 0 off, 255 full
+#if MOY_KERNEL_BOOT_PLAY
+// ... and the boot animation's three (moy_boot.h's THE BOOT ANIMATION): ship
+// a whole frame of the kernel's own, waited out when `wait`; hold the glass
+// for the calling task, the console's presents kept as the frame owed; and
+// hand back one owed frame at a time, NULL once none is owed and the glass
+// is the console's again.
+int MOY_KERNEL_PANEL(blit)(const uint16_t *src, bool wait);
+void MOY_KERNEL_PANEL(lend)(void);
+const uint16_t *MOY_KERNEL_PANEL(back)(void);
+#if MOY_BOOT_PLAY_SCAN
+// A panel that scans its own buffers (the P4s' DSI): buffer n, which blit
+// makes the one scanned, waited out until it is.
+uint16_t *MOY_KERNEL_PANEL(fbn)(int n);
+#endif
+#endif
 #if !MOY_KERNEL_SCR
 #error "a board with a panel draws its screens through moy_gfx's moy_scr.h"
 #endif
@@ -212,6 +227,11 @@ void moy_k_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void moy_k_scr_reserve(void);
 void moy_k_geom(moy_rgeom_t *g);
 const uint16_t *moy_k_splash_pal(void);
+// The boot animation started (moy_boot_play.c, moy_boot.h's THE BOOT
+// ANIMATION) on geometry `g` and splash palette `pal`, its chime at `level`
+// (0 or -1 silent), and the glass lit with its first frame; false: not
+// started, and first light draws the still logo.
+bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level);
 #endif
 
 // The recovery floor (moy_recovery_floor.c): the floor itself, and the

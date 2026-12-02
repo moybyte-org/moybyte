@@ -608,20 +608,44 @@ uint16_t *moy_lcd_kfb(void) {
     return (uint16_t *)s_fbs[0];
 }
 
-// show(0) without the GIL: kick framebuffer 0 and wait it out.
-int moy_lcd_kpresent(void) {
+// Ship `src`, a whole frame in the panel's wire order, without the GIL: the
+// previous frame waited out first, this one too when `wait` (its own error
+// then, else the previous frame's). The kernel's frames: first light, the
+// floor, the boot animation (moy_boot.h's THE BOOT ANIMATION), which draws
+// into buffers of its own while the console draws into s_fbs.
+int moy_lcd_kblit(const uint16_t *src, bool wait) {
     if (s_panel == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
     moy_flush_kdrain();
-    (void)moy_flush_take_err();
+    esp_err_t e = moy_flush_take_err();
     moy_fold_consume();
     moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick(s_fbs[0], MOY_LCD_H);
+    moy_flush_kick((const uint8_t *)src, MOY_LCD_H);
     moy_store_unlock();
+    if (!wait) {
+        return e;
+    }
     bool ok = moy_flush_kdrain();
-    esp_err_t e = moy_flush_take_err();
+    e = moy_flush_take_err();
     return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
+}
+
+// show(0) without the GIL: kick framebuffer 0 and wait it out.
+int moy_lcd_kpresent(void) {
+    return moy_lcd_kblit((const uint16_t *)s_fbs[0], true);
+}
+
+// The boot animation's hold on the glass (moy_flush.h's THE LEND): lent to
+// the calling task, and handed back a frame the console showed meanwhile at a
+// time (NULL: none, and the console's again).
+void moy_lcd_klend(void) {
+    moy_flush_lend();
+}
+
+const uint16_t *moy_lcd_kback(void) {
+    int rows;
+    return (const uint16_t *)moy_flush_lend_back(&rows);
 }
 
 // The light on GPIO42 is a pulse-stepped LED driver, not a PWM input (the

@@ -39,6 +39,9 @@ extern "C" {
 // Animation duration and chime onset (C3 "da"), in milliseconds.
 #define MOY_BOOT_ANIM_DURATION_MS 3800u
 #define MOY_BOOT_ANIM_CHIME_MS    800u
+// From here on every frame is the last one, the splash: a player draws it
+// once and holds it to MOY_BOOT_ANIM_DURATION_MS.
+#define MOY_BOOT_ANIM_STILL_MS    3550u
 
 // Total duration of the boot animation in milliseconds.
 uint32_t moy_boot_anim_duration_ms(void);

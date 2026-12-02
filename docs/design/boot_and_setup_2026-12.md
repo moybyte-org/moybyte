@@ -72,28 +72,38 @@ black flash between first light, boot, and the shell.
 
 ### 1.3 Zero-latency boot architecture
 
-Today `moy_kernel.c` draws one static logo before `mp_task` starts on Core 1,
-and `DeviceBoot` repaints the static splash between load milestones. Under this
-design:
+The owner chose **Concept 6, Kinetic Block Bridge**
+(`docs/design/boot_concepts/06_kinetic_bridge.html`); §1.1 and §1.2 are the
+first proposal it replaced, kept for the look they set. What runs on the
+boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
 
-- **Core 0 owns the boot animation task** (`native/moy_kernel/moy_boot_anim.c`),
-  started right after `moy_boot_lit()` brings up the panel. Because `mp_task` is
-  pinned to Core 1 on both ESP32-P4 and ESP32-S3 (`native/moy_kernel/README.md`),
-  Core 0 renders 3D frames concurrently while Core 1 boots Python and scans
-  carts.
-- **Portable C renderer:** Concept 6 (Kinetic Block Bridge) lives in
-  `native/moy_kernel/moy_boot_anim.h` / `native/moy_kernel/moy_boot_anim.c`
-  (host tests in `tests/test_boot_anim.py`).
-- **No Python, no allocations, no Z-buffer.** The 3D Moy mesh is a static const
-  table in flash (~4 KB, greedy-meshed from `MOY_ART`). Painter's algorithm
-  (back-to-front radix/insertion sort on face centroid Z) plus backface culling
-  eliminates a full-screen depth buffer (saving 1.2 MB on 1024×600).
-- **Progress updates are lock-free.** `DeviceBoot` writes a single atomic
-  `(permille, stage_id)` pair; Core 0 reads it each frame to advance the thin
-  progress pill and status line without ever stalling Core 1.
-- **Audio starts directly in C.** `moy_aud_out` plays the chime buffer from
-  Core 0 before Python opens an audio session, then hands the I2S feeder cleanly
-  to `moy_aud`.
+- **Its own task, its own core.** On a START boot first light spawns the
+  kernel's BOOT task (`moy_boot_play.c`, `MOY_TASK_BOOT`) on core 0 while the
+  VM (`mp_task`) boots on core 1. The VM waits only for the first frame and
+  the light; the task then plays `moy_boot_anim.c`'s 3.8 s at up to the board's
+  `MOY_BOOT_PLAY_FPS`. The recovery floor, a SAFE or a REPL start and a VM's
+  return never play it.
+- **Portable C renderer:** `native/moy_kernel/moy_boot_anim.h` /
+  `moy_boot_anim.c` (host tests in `tests/test_boot_anim.py`), no Python, no
+  heap and no Z-buffer: flat-shaded triangles in painter's order over libmoy's
+  integer rasterizers.
+- **Each panel's own path.** Every frame is drawn through a band of
+  internal SRAM, so its overdraw never reaches the PSRAM the VM boots in. An
+  S3's frames go out through its banded flush (`native/moy_flush`) from two
+  PSRAM frames of the task's own, the engine lent to it meanwhile
+  (`moy_flush.h`'s THE LEND); a P4's bands are copied by DMA into its DSI
+  scan buffers, switched zero-copy (`native/p4/moy_dsi`).
+- **The boot goes on beside it.** On an S3 the console draws and presents
+  its boot screen as ever and its last frame is kept as the one owed to the
+  glass; on a P4, whose animation plays in the console's own buffers, the
+  console holds its boot screen until the hand-back
+  (`runtime/boot/device_boot.py`). The animation always finishes, ending on
+  the splash to the pixel, and then the console's owed frame or its next boot
+  screen takes the glass with no cut.
+- **The chime starts in C.** The task plays `moy_chime.c` through the mix's
+  background stream (`native/moy_audio/moy_aud.h`) so its "da" reaches the
+  speaker at 800 ms, at the console's level as kept for the kernel in NVS
+  (`moy_kernel_volume_kept`); no level kept, or 0, is silence.
 
 ### 1.4 Per-tier rendering, performance budget & hardware reality
 
@@ -133,18 +143,20 @@ reference; nothing of the recording is used).
   mud, with a **25 ms** attack and **0.95 s** decay.
 - **Space:** Two voices detuned by **0.15%** for stereo width, plus three short
   room taps.
-- **Boot sync:** The "da" (C3) lands on Moy's touchdown (`t = 1.70 s`); the
-  E3 · G3 · B3 run drives the three concentric floor ripples and the `moybyte`
-  wordmark reveal (`2.06 s – 2.32 s`).
+- **Boot sync:** The "da" (C3) lands on Moy's landing on the bridge's
+  keyframe block (`MOY_BOOT_ANIM_CHIME_MS`, 800 ms into the animation); the
+  E3 · G3 · B3 run re-stacks the towers, drops the capstones and lifts Moy
+  into its twirl as `moybyte` enters (`native/moy_kernel/moy_boot_anim.h`).
 
 ### 2.2 Device playback footprint
 
-Moybyte boards drive their speakers via I2S (`native/moy_audio/moy_aud_out.c`,
-22,050 Hz mono on S3 handhelds, 44,100 Hz stereo on P4 desks with ES8311).
-Thinning below 330 Hz lets the chime cut cleanly through a T-Deck speaker while
-sounding warm and wide on a P4 desk. As a single 22.05 kHz IMA-ADPCM mono asset
-it takes **~33 KB** in flash (or ~1.5 KB of fixed-point harmonic-synth C code on
-Core 0).
+The boards play the recording itself: `tools/gen_chime.py` averages its two
+channels, halves it to 22,050 Hz and IMA-ADPCM codes it into
+`native/moy_kernel/moy_chime_data.h` (33 KB of flash, generated, never
+edited; `tests/test_boot_anim.py` fails a header that differs from the
+recording). `moy_chime.c` decodes it as it plays, at the speaker's rate and
+channels (`native/moy_audio/moy_aud_out.c`: 22,050 Hz mono on the S3s,
+44,100 Hz stereo on the P4s).
 
 ---
 

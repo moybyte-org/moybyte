@@ -70,7 +70,8 @@ class Decision(ctypes.Structure):
 class Geom(ctypes.Structure):
     _fields_ = [(n, ctypes.c_int) for n in ("w", "h", "fb_w", "fb_h", "rot", "swap", "touch")] \
         + [("band", ctypes.c_void_p), ("band_rows", ctypes.c_int),
-           ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t)]
+           ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
+           ("band_out", ctypes.c_void_p), ("band_ctx", ctypes.c_void_p)]
 
 
 COLS = 64
@@ -612,6 +613,7 @@ class _Scr(ctypes.Structure):
     _fields_ = [("fb", ctypes.c_void_p), ("fb_w", ctypes.c_int), ("w", ctypes.c_int),
                 ("h", ctypes.c_int), ("rot", ctypes.c_int), ("swap", ctypes.c_int),
                 ("band", ctypes.c_void_p), ("band_rows", ctypes.c_int),
+                ("out", ctypes.c_void_p), ("out_ctx", ctypes.c_void_p),
                 ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
                 ("px", ctypes.c_void_p), ("stride", ctypes.c_int), ("y0", ctypes.c_int),
                 ("y1", ctypes.c_int), ("fails", ctypes.c_int)]

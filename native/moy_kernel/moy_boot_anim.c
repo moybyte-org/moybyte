@@ -21,7 +21,8 @@ bool moy_boot_anim_done(uint32_t t_ms) {
 
 #include "moy.h"
 
-#ifndef MOY_PIXEL_RGB565
+// MicroPython's qstr pass (NO_QSTR) preprocesses without the module's defines.
+#if !defined(MOY_PIXEL_RGB565) && !defined(NO_QSTR)
 #error "moy_boot_anim.c requires libmoy built with MOY_PIXEL_RGB565"
 #endif
 
@@ -35,7 +36,7 @@ bool moy_boot_anim_done(uint32_t t_ms) {
 #define T_E3 (T_DA + 0.36f)
 #define T_G3 (T_DA + 0.49f)
 #define T_B3 (T_DA + 0.62f)
-#define HANDOVER_MS 3550u
+#define HANDOVER_MS MOY_BOOT_ANIM_STILL_MS
 
 #define MOY_PX_SIZE 0.116f
 #define MOY_DEPTH   0.36f
@@ -1115,10 +1116,10 @@ int moy_boot_anim_frame(uint16_t *fb, const moy_rgeom_t *g, const uint16_t *pal,
     s.h = g->h;
     s.rot = g->rot;
     s.swap = g->swap;
-    if (g->rot != 0) {
-        s.band = g->band;
-        s.band_rows = g->band_rows;
-    }
+    s.band = g->band;               // a turned screen's, or a fast one over a slow framebuffer
+    s.band_rows = g->band_rows;
+    s.out = g->band_out;
+    s.out_ctx = g->band_ctx;
     s.scratch = g->scratch;
     s.scratch_n = g->scratch_n;
 

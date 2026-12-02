@@ -42,7 +42,8 @@ MOY_NIGHT = (u16 * 6)(0x0884, 0xEF9F, 0xA539, 0xB55E, 0x31CB, 0x31CB)
 class Geom(ctypes.Structure):
     _fields_ = [(n, ctypes.c_int) for n in ("w", "h", "fb_w", "fb_h", "rot", "swap", "touch")] \
         + [("band", ctypes.c_void_p), ("band_rows", ctypes.c_int),
-           ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t)]
+           ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
+           ("band_out", ctypes.c_void_p), ("band_ctx", ctypes.c_void_p)]
 
 
 def _lib():
@@ -313,3 +314,167 @@ def test_render_key_beats_to_png_and_benchmark(lib):
             lib.moy_boot_anim_frame(fb, ctypes.byref(g), None, 1920)
         ms = (time.perf_counter() - t0) * 1000.0 / iters
         assert ms < 50.0, f"{tag}: unexpected slow host frame ({ms:.2f} ms)"
+
+
+# -- the boot chime (native/moy_kernel/moy_chime.c) --------------------------------
+
+def test_still_frames_are_the_last_frame(lib):
+    """From MOY_BOOT_ANIM_STILL_MS every frame is the last one, so the player
+    draws it once and holds it (moy_boot_play.c)."""
+    w, h, rot, swap = CONSOLES["tdeck"]
+    g = _geom(lib, w, h, rot, swap)
+    n = g.fb_w * g.fb_h
+    still, last = (u16 * n)(), (u16 * n)()
+    assert lib.moy_boot_anim_frame(still, ctypes.byref(g), None, 3550) == 0
+    assert lib.moy_boot_anim_frame(last, ctypes.byref(g), None, 3800) == 0
+    assert bytes(still) == bytes(last)
+
+
+class Chime(ctypes.Structure):
+    _fields_ = [("step", u32), ("frac", u32), ("next", u32), ("pred", ctypes.c_int32),
+                ("idx", ctypes.c_int32), ("a", ctypes.c_int16), ("b", ctypes.c_int16)]
+
+
+@pytest.fixture(scope="module")
+def chime():
+    so = native_build.build(
+        "moy_chime_host",
+        os.path.join(KERNEL, "moy_chime.c"),
+        ["moy_chime.h", "moy_chime_data.h"],
+        os.path.join(ROOT, ".build", "host_chime"),
+        cflags=native_build.BASE_CFLAGS + ["-Wall", "-Wextra", "-Werror"],
+        libmoy_dir=[KERNEL],
+    )
+    if so is None:
+        pytest.skip("no C compiler")
+    c = ctypes.CDLL(so)
+    c.moy_chime_ms.restype = u32
+    c.moy_chime_start.argtypes = [ctypes.POINTER(Chime), ctypes.c_int]
+    c.moy_chime_mix.argtypes = [ctypes.POINTER(Chime), ctypes.c_void_p, ctypes.c_int,
+                                ctypes.c_int, ctypes.c_int]
+    c.moy_chime_mix.restype = ctypes.c_bool
+    return c
+
+
+def _gen_chime():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gen_chime", os.path.join(ROOT, "tools", "gen_chime.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _play(chime, rate, ch, level, block=256, base=None):
+    """Every frame the chime adds at `rate`, `ch` channels, over `base`."""
+    st = Chime()
+    chime.moy_chime_start(ctypes.byref(st), rate)
+    out = []
+    for _ in range(10000):
+        buf = (ctypes.c_int16 * (block * ch))(*([base or 0] * (block * ch)))
+        more = chime.moy_chime_mix(ctypes.byref(st), buf, block, ch, level)
+        out.extend(buf)
+        if not more:
+            return out
+    raise AssertionError("the chime never ends")
+
+
+def test_the_chime_header_is_the_recording():
+    """moy_chime_data.h is GENERATED from chime_moy_chosen.wav: a recording
+    changed without it, or a hand edit, fails here."""
+    gen = _gen_chime()
+    with open(gen.OUT) as f:
+        assert f.read() == gen.render(), "run tools/gen_chime.py"
+
+
+def test_the_chime_decodes_to_the_reference_at_its_own_rate(chime):
+    """At 22,050 Hz mono and the full level the C decoder adds exactly the
+    generator's reference decode, then silence, then ends; it keeps 30 dB of
+    the recording through the coding."""
+    gen = _gen_chime()
+    pcm = gen.mono_22k()
+    with open(gen.OUT) as f:
+        text = f.read()
+    data = bytes(int(x, 16) for x in text.split("{", 1)[1].split("}", 1)[0].replace(",", " ").split())
+    ref = gen.adpcm_decode(data, len(pcm))
+    out = _play(chime, 22050, 1, 7)
+    assert out[:len(ref)] == ref
+    assert not any(out[len(ref):])
+    assert len(out) - len(ref) <= 256 + 2
+    err = sum((a - b) ** 2 for a, b in zip(pcm, ref))
+    sig = sum(a * a for a in pcm)
+    assert 10 * __import__("math").log10(sig / err) > 30
+    assert chime.moy_chime_ms() == 3000
+
+
+def test_the_chime_follows_the_level_rate_and_channels(chime):
+    """Level 0 adds nothing and still plays through; a stereo output twice the
+    rate (the P4s') carries it twice as long, both channels alike, and a mix
+    already loud saturates instead of wrapping."""
+    assert not any(_play(chime, 22050, 1, 0))
+    mono = _play(chime, 22050, 1, 7)
+    st = _play(chime, 44100, 2, 7)
+    left, right = st[0::2], st[1::2]
+    assert left == right
+    assert abs(len(left) - 2 * len(mono)) <= 2 * 256 + 4
+    assert left[::2][1000:1010] == mono[1000:1010]
+    half = _play(chime, 22050, 1, 3)
+    peak = max(abs(x) for x in mono)
+    assert abs(max(abs(x) for x in half) - peak * 3 // 7) <= 1
+    loud = _play(chime, 22050, 1, 7, base=30000)
+    assert max(loud) == 32767 and min(loud) >= -32768
+
+
+@pytest.mark.parametrize("t_ms", (0, 840, 1920, 3500, 3800))
+def test_an_unturned_frame_drawn_through_a_band_is_the_same(lib, t_ms):
+    """The player draws through a band in internal SRAM (moy_boot_play.c) so
+    the overdraw stays out of PSRAM: the picture is the one drawn in place."""
+    w, h, rot, swap = CONSOLES["tdeck"]
+    flat = _geom(lib, w, h, rot, swap)
+    banded = _geom(lib, w, h, rot, swap)
+    band = (u16 * (w * 16))()
+    banded.band, banded.band_rows = ctypes.addressof(band), 16
+    n = flat.fb_w * flat.fb_h
+    a, b = (u16 * n)(), (u16 * n)()
+    assert lib.moy_boot_anim_frame(a, ctypes.byref(flat), None, t_ms) == 0
+    assert lib.moy_boot_anim_frame(b, ctypes.byref(banded), None, t_ms) == 0
+    assert bytes(a) == bytes(b)
+
+
+class _Scr(ctypes.Structure):
+    _fields_ = [("fb", ctypes.c_void_p), ("fb_w", ctypes.c_int), ("w", ctypes.c_int),
+                ("h", ctypes.c_int), ("rot", ctypes.c_int), ("swap", ctypes.c_int),
+                ("band", ctypes.c_void_p), ("band_rows", ctypes.c_int),
+                ("out", ctypes.c_void_p), ("out_ctx", ctypes.c_void_p),
+                ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
+                ("px", ctypes.c_void_p), ("stride", ctypes.c_int), ("y0", ctypes.c_int),
+                ("y1", ctypes.c_int), ("fails", ctypes.c_int)]
+
+
+def test_a_band_out_receives_every_row_once(lib):
+    """Given a band output (moy_scr.h's `out`: a P4 copies each band to its
+    scan buffer by DMA), every band reaches it, rows [y0, y1) in order, and
+    together they are the frame; the framebuffer is not written."""
+    w, h, rot, swap = CONSOLES["p4"]
+    g = _geom(lib, w, h, rot, swap)
+    rows = 16
+    band = (u16 * (w * rows))()
+    g.band, g.band_rows = ctypes.addressof(band), rows
+    got = (u16 * (w * h))()
+    spans = []
+
+    @ctypes.CFUNCTYPE(None, ctypes.POINTER(_Scr), ctypes.c_void_p)
+    def out(s, ctx):
+        s = s.contents
+        spans.append((s.y0, s.y1))
+        n = (s.y1 - s.y0) * w
+        ctypes.memmove(ctypes.addressof(got) + s.y0 * w * 2, s.px, n * 2)
+
+    g.band_out = ctypes.cast(out, ctypes.c_void_p)
+    fb = (u16 * (w * h))()
+    assert lib.moy_boot_anim_frame(fb, ctypes.byref(g), None, 1920) == 0
+    assert not any(fb)
+    assert spans == [(y, min(y + rows, h)) for y in range(0, h, rows)]
+    flat = _geom(lib, w, h, rot, swap)
+    want = (u16 * (w * h))()
+    assert lib.moy_boot_anim_frame(want, ctypes.byref(flat), None, 1920) == 0
+    assert bytes(got) == bytes(want)

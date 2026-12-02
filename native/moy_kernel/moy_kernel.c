@@ -497,6 +497,42 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     #endif
 }
 
+// The console's level for the next boot's chime (moy_boot.h), kept beside
+// the splash: read once, written only when it changes.
+static int8_t s_vol = -2;           // -2: not read yet; -1: none kept
+
+int moy_kernel_volume_kept(void) {
+    if (s_vol == -2) {
+        s_vol = -1;
+        nvs_handle_t h;
+        uint8_t v;
+        if (nvs_open("moy_kernel", NVS_READONLY, &h) == ESP_OK) {
+            if (nvs_get_u8(h, "vol", &v) == ESP_OK && v <= 7) {
+                s_vol = (int8_t)v;
+            }
+            nvs_close(h);
+        }
+    }
+    return s_vol;
+}
+
+bool moy_kernel_volume_keep(int level) {
+    level = level < 0 ? 0 : (level > 7 ? 7 : level);
+    if (moy_kernel_volume_kept() == level) {
+        return false;
+    }
+    nvs_handle_t h;
+    bool ok = false;
+    if (nvs_open("moy_kernel", NVS_READWRITE, &h) == ESP_OK) {
+        ok = nvs_set_u8(h, "vol", (uint8_t)level) == ESP_OK && nvs_commit(h) == ESP_OK;
+        nvs_close(h);
+    }
+    if (ok) {
+        s_vol = (int8_t)level;
+    }
+    return ok;
+}
+
 // ---------------------------------------------------------------------------
 // The entry and the VM service: mp_task, copied (see the header)
 // ---------------------------------------------------------------------------
@@ -617,6 +653,16 @@ static void moy_kernel_first_light(void) {
     }
     moy_rgeom_t g;
     moy_k_geom(&g);
+    #if MOY_KERNEL_BOOT_PLAY
+    // A START boot plays the boot animation, which lights the glass itself.
+    if (s_mode == MOY_BOOT_START && g.scratch != NULL
+        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept())) {
+        s_lit = true;
+        s_lit_ms = (uint32_t)(moy_now_us() / 1000);
+        moy_k_printf("KERNEL first light at %u ms (boot play)\r\n", (unsigned)s_lit_ms);
+        return;
+    }
+    #endif
     int fails = moy_boot_logo_render(fb, &g, moy_k_splash_pal());
     if (fails != 0) {
         moy_k_printf("KERNEL first light: draw fails=%d\r\n", fails);

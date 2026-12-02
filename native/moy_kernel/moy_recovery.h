@@ -57,6 +57,8 @@
 extern "C" {
 #endif
 
+struct moy_scr;
+
 typedef struct {
     int w, h;                        // the logical screen
     int fb_w, fb_h;                  // the framebuffer, panel-native
@@ -67,6 +69,9 @@ typedef struct {
     int band_rows;
     void *scratch;                   // lent to the outline faces (moy_path_lend)
     size_t scratch_n;
+    // where a drawn band goes instead of the framebuffer (moy_scr.h's `out`)
+    void (*band_out)(const struct moy_scr *s, void *ctx);
+    void *band_ctx;
 } moy_rgeom_t;
 
 #define MOY_RV_LINES   8

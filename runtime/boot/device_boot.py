@@ -77,6 +77,14 @@ except ImportError:  # pragma: no cover - host lane: no device tier staged
         """No second region off-board, so nothing to weigh."""
 
 
+def _held():
+    """Whether the console's boot screen waits for the kernel's boot
+    animation (moy_kernel.boot_held: while it plays on a panel that scans its
+    own buffers, the P4s'); False on a tier or image without it."""
+    held = getattr(_kernel, "boot_held", None)
+    return held is not None and held()
+
+
 class DeviceBoot(BootCarts):
     """The boot sequence's shared steps, and the screen that reports them.
 
@@ -138,6 +146,13 @@ class DeviceBoot(BootCarts):
         if frac is None:
             self.say("boot: " + msg)
         if self.quiet:
+            return
+        if _held():
+            # The kernel's boot animation plays in the panel's own buffers
+            # (moy_boot.h): it lit the panel and ends on this very picture,
+            # less the track, so the splash is drawn again only once it hands
+            # the glass back.
+            self.lit = True
             return
         try:
             self.canvas.sync_back()
@@ -202,6 +217,9 @@ class DeviceBoot(BootCarts):
         would otherwise go unseen.
         """
         sram_census("desktop-up")
+        wait = getattr(_kernel, "boot_play_wait", None)
+        if wait is not None:
+            wait()                  # a scanning panel's animation ends first
         self.note("drawing the first frame")
         self._first_at = _ticks_ms()
         if not self.lit:

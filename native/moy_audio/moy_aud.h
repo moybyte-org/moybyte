@@ -120,6 +120,8 @@ void moy_aud_render(int16_t *out, int n);
 // The media service sets it.
 typedef void (*moy_aud_bg_fn)(int16_t *out, int n, int console, int duck);
 void moy_aud_bg(moy_aud_bg_fn fn);
+// The stream let go if it is still `fn` (another may have taken its place).
+void moy_aud_bg_end(moy_aud_bg_fn fn);
 // THE STEREO OUTPUT (a board's MOY_AUDIO_STEREO: the P4s'). The sessions mix
 // at the mix's rate, mono, as on every board; the feeder takes `n` frames (n
 // even) of 16-bit stereo, interleaved, at twice that rate: the sessions'
@@ -210,6 +212,9 @@ int moy_aud_out_start(void);    // idempotent; the state it leaves
 int moy_aud_out_rate(void);
 int moy_aud_out_channels(void);
 int moy_aud_out_state(const char **why);
+// How far ahead of the speaker the mix renders once the output runs, ms: its
+// DMA ring and one block (0 where there is no output).
+int moy_aud_out_lead_ms(void);
 // The AUDIORATE line (the speaker's rate against the mix's, the seam, the
 // ring's misses, the lock and the trigger latency, and the render-ahead stream
 // as queued/played/starved/room), written into `buf`, once

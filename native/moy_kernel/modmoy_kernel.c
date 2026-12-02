@@ -51,6 +51,7 @@
 #include "py/objstr.h"
 #include "py/builtin.h"
 #include "py/mphal.h"
+#include "py/mpthread.h"
 
 #include "esp_heap_caps.h"
 #include "esp_memory_utils.h"
@@ -60,6 +61,7 @@
 #include "freertos/idf_additions.h"
 
 #include "moy_boot.h"
+#include "moy_boot_anim.h"
 #include "moy_crash.h"
 #include "moy_kernel.h"
 #include "moy_kmem.h"
@@ -158,6 +160,53 @@ static mp_obj_t mod_stamps(void) {
     return mp_obj_new_tuple(MOY_STAMPS, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stamps_obj, mod_stamps);
+
+// boot_play() -> (frames, dropped, played_ms, gap_ms_max, draw_us_max, owed,
+// chime, lit_ms, done, fps x 10, draw_us_avg), the boot animation's figures (moy_boot.h), or None
+// where none played this boot.
+static mp_obj_t mod_boot_play(void) {
+    moy_boot_play_stats_t st;
+    if (!moy_boot_play_stats(&st)) {
+        return mp_const_none;
+    }
+    mp_obj_t t[11] = {
+        mp_obj_new_int_from_uint(st.frames), mp_obj_new_int_from_uint(st.dropped),
+        mp_obj_new_int_from_uint(st.played_ms), mp_obj_new_int_from_uint(st.gap_ms_max),
+        mp_obj_new_int_from_uint(st.draw_us_max), mp_obj_new_int_from_uint(st.owed),
+        mp_obj_new_int(st.chime), mp_obj_new_int_from_uint(st.lit_ms), mp_obj_new_bool(st.done),
+        mp_obj_new_int_from_uint(st.frames * 10000u / MOY_BOOT_ANIM_STILL_MS),
+        mp_obj_new_int_from_uint(st.frames ? st.draw_us_sum / st.frames : 0u),
+    };
+    return mp_obj_new_tuple(11, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_play_obj, mod_boot_play);
+
+// boot_held() -> whether the console's boot screen waits for the boot
+// animation now: while it plays on a panel that scans its own buffers
+// (moy_boot.h's moy_boot_play_wait). False elsewhere, where the console's
+// frames meanwhile are kept as the one owed to the glass.
+static mp_obj_t mod_boot_held(void) {
+    moy_boot_play_stats_t st;
+    #if MOY_BOOT_PLAY_SCAN
+    return mp_obj_new_bool(moy_boot_play_stats(&st) && !st.done);
+    #else
+    (void)st;
+    return mp_const_false;
+    #endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_held_obj, mod_boot_held);
+
+// boot_play_wait() -> None once the glass is the console's (moy_boot.h).
+static mp_obj_t mod_boot_play_wait(void) {
+    moy_boot_play_stats_t st;
+    if (moy_boot_play_stats(&st) && !st.done) {
+        MP_THREAD_GIL_EXIT();
+        moy_boot_play_wait();
+        MP_THREAD_GIL_ENTER();
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_play_wait_obj, mod_boot_play_wait);
 
 static mp_obj_t mod_boot_failed(mp_obj_t what) {
     moy_kernel_boot_failed(mp_obj_str_get_str(what));
@@ -383,6 +432,9 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stamp), MP_ROM_PTR(&mod_stamp_obj) },
     { MP_ROM_QSTR(MP_QSTR_stamps), MP_ROM_PTR(&mod_stamps_obj) },
     { MP_ROM_QSTR(MP_QSTR_boot_failed), MP_ROM_PTR(&mod_boot_failed_obj) },
+    { MP_ROM_QSTR(MP_QSTR_boot_play), MP_ROM_PTR(&mod_boot_play_obj) },
+    { MP_ROM_QSTR(MP_QSTR_boot_held), MP_ROM_PTR(&mod_boot_held_obj) },
+    { MP_ROM_QSTR(MP_QSTR_boot_play_wait), MP_ROM_PTR(&mod_boot_play_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },

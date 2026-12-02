@@ -13,7 +13,9 @@
 // framebuffer counter-clockwise, the PPA's convention: 90 maps (x, y) to
 // (y, w-1-x), 270 to (h-1-y, x). A turned screen draws in bands of
 // `band_rows` logical rows into `band` and turns each into the framebuffer;
-// an unturned one draws straight into it. With `scratch` lent, nothing
+// an unturned one draws straight into it, or through a band where one is
+// given (a fast band over a slow framebuffer: the boot animation's, whose
+// overdraw then stays in internal SRAM and each row reaches PSRAM once). With `scratch` lent, nothing
 // allocates (moy_path_lend). Colours are RGB565, high bits red; `swap` says
 // the framebuffer holds them high byte first.
 //
@@ -38,6 +40,10 @@ typedef struct moy_scr {
     int swap;
     uint16_t *band;                 // a turned screen's band: w * band_rows pixels
     int band_rows;
+    // Where a drawn band goes, in place of turning it into `fb` (NULL: turned
+    // there): the boot animation's DMA copy on a P4 (native/moy_kernel).
+    void (*out)(const struct moy_scr *s, void *ctx);
+    void *out_ctx;
     void *scratch;                  // lent to the outline faces for the draw; NULL: theirs
     size_t scratch_n;
     // the pass being drawn: its rows [y0, y1) at `px`, `stride` a row
@@ -49,7 +55,7 @@ typedef struct moy_scr {
 typedef void (*moy_scr_paint_t)(moy_scr_t *s, const void *ctx);
 
 // Draw the screen `paint` paints, once for an unturned screen, once a band
-// for a turned one. The draws that failed (0: none).
+// for a turned one or one given a band. The draws that failed (0: none).
 int moy_scr_draw(moy_scr_t *s, moy_scr_paint_t paint, const void *ctx);
 
 // The faces (moy_path.h's).

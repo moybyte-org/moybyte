@@ -51,6 +51,10 @@
 #define MOY_KERNEL_PANEL_H                  (240)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
+// The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend
+// and kback, at up to this many frames a second.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_FPS                   (30)
 #define MOY_VM_STOP                         (1)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): the board's internal bus

@@ -1088,7 +1088,25 @@ def kernel_start():
     stamps = getattr(moy_kernel, "stamps", None)
     if stamps is None:
         return None
-    return start_parts(moy_kernel.start(), stamps())
+    out = start_parts(moy_kernel.start(), stamps())
+    play = getattr(moy_kernel, "boot_play", None)
+    out["anim"] = boot_play_parts(play() if play is not None else None)
+    return out
+
+
+BOOT_PLAY_PARTS = ("frames", "dropped", "played_ms", "gap_ms_max", "draw_us_max",
+                   "owed", "chime", "lit_ms", "done", "fps", "draw_us_avg")
+
+
+def boot_play_parts(t):
+    """The boot animation's figures (moy_kernel.boot_play's tuple, named by
+    BOOT_PLAY_PARTS; `fps` its frame rate over the moving part, in tenths),
+    or None where none played this boot."""
+    if t is None:
+        return None
+    out = dict(zip(BOOT_PLAY_PARTS, t))
+    out["fps"] = out["fps"] / 10
+    return out
 
 class DevChannel:
     """Line commands over USB-CDC stdin, read one byte at a time.

@@ -60,7 +60,7 @@ primaries bold contrast without feeling sterile or corporate.
 
 ### How to build it on P4 and S3
 
-- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Fixed-point Q16.16
+- **Shared C core (`native/moy_kernel/moy_boot_anim.c`):** Fixed-point Q16.16
   transforms, backface culling, 1 directional dot-product per face quantized to
   a 3-entry RGB565 shade LUT per material, painter's sort on visible face
   centroids, and integer scanline triangle fill (`mg_tri` in
@@ -130,7 +130,7 @@ adults see clean, disciplined industrial graphic design.
 
 ### How to build it on P4 and S3
 
-- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Pure convex box
+- **Shared C core (`native/moy_kernel/moy_boot_anim.c`):** Pure convex box
   primitives! Every piece in the entire animation is a union of axis-aligned
   boxes transformed by 3×3 Q16.16 rotation matrices under **orthographic
   projection** (zero per-vertex division!). Because the 8 hinged diorama pieces
@@ -199,7 +199,7 @@ confident, and unmistakably console-first rather than desktop-corporate.
 
 ### How to build it on P4 and S3
 
-- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Splits the screen
+- **Shared C core (`native/moy_kernel/moy_boot_anim.c`):** Splits the screen
   into two ultra-fast layers:
   1. **Zero-triangle background:** 4 horizontal sky bands, 3 concentric
      octagonal sun polygons with horizontal cutout bars, and a **scanline
@@ -325,7 +325,7 @@ and hands over pixel-for-pixel into the real Moy Day splash.
 
 #### How to build it on P4 and S3
 
-- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Pure **orthographic
+- **Shared C core (`native/moy_kernel/moy_boot_anim.c`):** Pure **orthographic
   projection** (zero per-vertex division, zero frustum clipping edge cases).
   Thin-slab Moy uses a static 2D greedy-merged front/back face table plus an
   extruded perimeter rim (~120 visible tris after backface culling); the
@@ -376,7 +376,7 @@ creations erupt on E3/G3, and pirouettes 360° into the Moy Night splash.
 
 #### How to build it on P4 and S3
 
-- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Fixed-point Q16.16
+- **Shared C core (`native/moy_kernel/moy_boot_anim.c`):** Fixed-point Q16.16
   perspective projection (`fov 32°`, 1 reciprocal per vertex), backface culling,
   3-shade RGB565 Lambert LUT, and per-object layer sorting (`monolith & skyline
   -> workbench -> Moy -> 6 creations`). Because the stair blocks glide on
@@ -422,7 +422,7 @@ on "da", then split and re-stack into cantilevered towers that launch Concept
 
 #### How to build it on P4 and S3
 
-- **Shared C core (`+native/moy_kernel/moy_boot_anim.c`):** Slight-perspective
+- **Shared C core (`native/moy_kernel/moy_boot_anim.c`):** Slight-perspective
   (`fov 28°`) integer rasterizer reusing the exact same 4 bridge boxes as the
   E3 tower bodies — zero extra geometry between wind-up and climax! Fixed
   depth order (`towers & capstones -> keyframe block -> Moy -> halo creations`)
