@@ -110,13 +110,17 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   frame drawn for when it will be seen, so the frame on the glass is the one
   for the note heard; the figures say how late each note's frame was.
 - **Settings → Boot animation** turns it off (the still logo), kept beside
-  the volume in NVS (`moy_kernel_boot_anim_kept`).
+  the volume in NVS (`moy_kernel_boot_anim_kept`). The row is on every
+  console, the host's drawn as a board's, which keeps it in its settings
+  alone.
 - **The browser console plays it too**, when it turns on: its first frames
   after the page's play button, the gesture that lets the page play sound,
   with the same C (the module `moy_boot`, `native/moy_kernel/modmoy_boot.c`)
   and the chime through the page's sink, the sink's count of played samples
   its clock (`firmware/web_runner/web_boot.py`'s `_BootPlay`); the same
-  Settings row turns it off.
+  Settings row turns it off. The page says it turns the console on (the
+  worker's `init` message's `on`); a harness that drives the worker or
+  `web_boot.boot` itself plays none.
 
 ### 1.4 Per-tier rendering, performance budget & hardware reality
 

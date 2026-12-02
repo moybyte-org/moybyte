@@ -254,7 +254,6 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     ws = build_ws(tmp_path)
     ws.sys_canvas.set_crisp_scale = lambda on: None
     ws.ble_keyboard = _FakeSecondKeyboard()
-    ws.toggles.boot_anim_keep = lambda: (lambda on: None)
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1
@@ -416,15 +415,17 @@ class _FakeSecondKeyboard:
 
 
 def test_boot_animation_is_kept_where_the_next_start_reads_it(tmp_path):
-    """Boot animation (native/moy_kernel/moy_boot.h): a row only where a start
-    plays one, and a flip goes to where that start reads it before any VM (the
-    kernel's NVS, the browser page's storage), as well as system/settings."""
+    """Boot animation (native/moy_kernel/moy_boot.h): a row on every console,
+    the host's drawn as a board's, and a flip goes to where the next start
+    reads it before any VM (the kernel's NVS, the browser page's storage), as
+    well as system/settings."""
     ws = build_ws(tmp_path)
     assert ws.toggles.boot_anim_keep() is None          # the host plays none
-    assert "boot_anim" not in [r[0] for r in ws.settings_layer._settings_rows()]
+    assert "boot_anim" in [r[0] for r in ws.settings_layer._settings_rows()]
+    ws.toggles.set_boot_anim(False)                     # ...and keeps it all the same
+    assert ws.system.get("boot_anim") is False
     kept = []
     ws.toggles.boot_anim_keep = lambda: kept.append
-    assert "boot_anim" in [r[0] for r in ws.settings_layer._settings_rows()]
     ws.toggles.set_boot_anim(False)
     assert kept == [False]
     assert ws.boot_anim is False and ws.system.get("boot_anim") is False
