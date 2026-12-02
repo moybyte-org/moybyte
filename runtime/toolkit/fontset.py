@@ -14,7 +14,11 @@ desk's) into its wasm, icon sets included.
   face(name) -> bool       `name` is shaped as a face's NAME.fnt, carried or not
   icon_file(name) -> bytes | None   an icon set's file (tools/make_icons.py):
                            SET[.fill]-SIZE.fnt, system_icons.moygfx, and on
-                           the host set.json; the image's are its tier's
+                           the host set.json; the image's are its tier's,
+                           inflated at each call where the image packs it
+                           (`fonts_data.ICONS_Z`), so a caller keeps what
+                           it reads again
+  inflate(b, wbits=15) -> bytes   raw deflate stream `b` inflated
   role_face(fam, role, desk, steps=None, sizes=None) -> str | None
                            the face NAME.fnt a type role draws in under a
                            theme's `fam` (ROLES, CALC_ROLES), its weight
@@ -131,11 +135,26 @@ def _icon_dir():
     return _ICON_DIR
 
 
+def inflate(b, wbits=15):
+    try:
+        import deflate
+        import io
+        return deflate.DeflateIO(io.BytesIO(b), deflate.RAW, wbits).read()
+    except ImportError:
+        import zlib
+        return zlib.decompress(bytes(b), -wbits)
+
+
 def icon_file(name):
     if type(name) is not str or "/" in name:
         return None
     if _data is not None:
-        return getattr(_data, "ICONS", {}).get(name)
+        got = getattr(_data, "ICONS", {}).get(name)
+        if got is None:
+            packed = getattr(_data, "ICONS_Z", {}).get(name)
+            if packed is not None:
+                got = inflate(packed, _data.ICONS_WBITS)
+        return got
     d = _icon_dir()
     if not d:
         return None
