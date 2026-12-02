@@ -370,7 +370,8 @@ ring on the step.
   - move: blue;
   - sound: pink;
   - look: purple;
-  - world: green (the level, and the score).
+  - world: green (the level, and the score);
+  - time: orange (wait and again, docs/junior_learning_2026-12.md §5).
 
   The blob is never an action tile: a rule on the blob's page acts on the
   blob. A rule belongs to a kind of thing, and a bump rule is on the page
@@ -604,7 +605,11 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   The page is a 24 px grid a drag pans; under the keys a ring is the cell
   ↵ stamps on, which the arrows move (past the level's top or foot the
   focus goes on). A new level is no undo step: it can widen the map, which
-  moves every cell an earlier step names, so the map's steps go.
+  moves every cell an earlier step names, so the map's steps go. Wider
+  and narrower beside the page set the level's width, the cart's setting
+  `screens<n>` (an undo step of Junior's, `JuniorMap.widen`); the first
+  width moves the level to its home under the one-screen levels
+  (`JuniorMap.home`, docs/junior_learning_2026-12.md §6.1).
 - **Paint** (`runtime/editors/junior_paint.py`) paints through a
   `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
   one of its steps. Its drawers are the Map's: a stamp picks the picture
@@ -616,9 +621,10 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   see-through black shows the sky there. Each stroke hands the picture to
   the run's images and restarts the level; the image is written at the
   page's commit. The starter's drawing code draws it after the sky and
-  before the camera and the map (the block `draw_image`, `_image("backdrop",
-  0, 0)`, which draws nothing where the cart has no such image), so it
-  stands still on a one-screen level; the starter ships none.
+  before the camera and the map (the block `draw_image`, at half the
+  camera's x, which draws nothing where the cart has no such image), so it
+  stands still on a one-screen level and scrolls at half speed on a wide
+  one; the starter ships none.
 - **Music** (`runtime/editors/junior_music.py`) reads and writes the song
   of "How Junior's music maps onto the engine" through a `MusicEditor` of
   its own over the live bank, each change one of its steps (`change`). The

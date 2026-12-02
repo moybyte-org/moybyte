@@ -89,6 +89,9 @@ JUNIOR = ("pencil", "bucket", "eraser", "mirror", "arrow_left", "arrow_right", "
           "arrow_down", "run", "retry", "play_full", "mic", "star", "hand")
 JUNIOR_SIZES = (48,)
 JUNIOR_TIER = "desktop"
+# The deflate window of an image's packed icon files (module_lines): 1 KiB to
+# inflate where one is read; a larger window packs the set barely smaller.
+MODULE_WBITS = 10
 DEFAULT_SET = "default"
 FILL_DEFAULT = "#7da7ea"
 # A two-layer set's fill colours, slot by slot (the targets' LUNA_FILL,
@@ -451,9 +454,13 @@ def build_all():
 
 
 def module_lines(tiers):
-    """The `ICONS` dict make_font.py's fonts_data carries: the mask files of
-    the tiers `tiers` names (one tier, or a tuple of them), the pixel set,
-    the blocks' pictures and, in the desk's tier, Junior's, as bytes."""
+    """The icon files make_font.py's fonts_data carries: the mask files of
+    the tiers `tiers` names (one tier, or a tuple of them), the pointers, the
+    pixel set, the blocks' pictures and, in the desk's tier, Junior's. A
+    file a raw deflate stream of window MODULE_WBITS holds in fewer bytes is
+    in `ICONS_Z` as that stream (runtime/toolkit/fontset.py inflates it where
+    it is read); the rest, Junior's already deflated pictures, are in
+    `ICONS` as they are."""
     if isinstance(tiers, str):
         tiers = (tiers,)
     with open(os.path.join(ICONS, "set.json"), "rb") as f:
@@ -461,19 +468,25 @@ def module_lines(tiers):
     meta = json.loads(meta_b)
     names = sorted({n for t in tiers for n in meta["tiers"].get(t, [])})
     ptrs = sorted({n for t in tiers for n in meta["pointers"]["tiers"].get(t, [])})
-    out = ["ICONS = {"]
+    files = []
     for d, group in ((ICONS, names), (POINTERS, ptrs)):
         for n in group:
-            with open(os.path.join(d, n + ".fnt"), "rb") as f:
-                out.append("    %r: %r," % (n + ".fnt", f.read()))
+            files.append((n + ".fnt", os.path.join(d, n + ".fnt")))
     paths = [PIXEL, PICTURES]
     if JUNIOR_TIER in tiers:
         paths.append(os.path.join(ICONS, JUNIOR_PICS))
-    for path in paths:
+    files += [(os.path.basename(p), p) for p in paths]
+    plain, packed = ["ICONS = {"], ["ICONS_Z = {"]
+    for name, path in files:
         with open(path, "rb") as f:
-            out.append("    %r: %r," % (os.path.basename(path), f.read()))
-    out.append("}")
-    return out
+            data = f.read()
+        z = zlib.compressobj(9, zlib.DEFLATED, -MODULE_WBITS, 9)
+        small = z.compress(data) + z.flush()
+        if len(small) < len(data):
+            packed.append("    %r: %r," % (name, small))
+        else:
+            plain.append("    %r: %r," % (name, data))
+    return ["ICONS_WBITS = %d" % MODULE_WBITS] + plain + ["}"] + packed + ["}"]
 
 
 def main(argv):

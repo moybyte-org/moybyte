@@ -21,6 +21,8 @@ door = 0
 gate = 0
 lx = 0
 ly = 0
+lw = 0
+cx = 0
 wx = 0
 wy = 0
 fx = 0
@@ -254,12 +256,19 @@ def sound(n):
 
 
 def restart():
-    global px, py, vx, vy, air, jbuf, gate, lx, ly, fx, fy, push
+    global px, py, vx, vy, air, jbuf, gate, lx, ly, lw, fx, fy, push
     for _actor1 in actors("spikes"):
         if ((abs((_ax(_actor1) - px)) < 8) and (abs((_ay(_actor1) - py)) <= 8)):
             gate = 1
-    lx = ((level % 6) * 160)
-    ly = ((level - (level % 6)) * 20)
+    lw = cfg((str("screens") + str((level + 1))), 0)
+    if (lw > 0):
+        lx = ((level % 2) * 480)
+        ly = (((level - (level % 2)) * 60) + 240)
+    else:
+        lw = 1
+        lx = ((level % 6) * 160)
+        ly = ((level - (level % 6)) * 20)
+    lw = (min(lw, 3) * 160)
     load_scene((str("level") + str((level + 1))))
     for _actor1 in actors("moy"):
         px = _ax(_actor1)
@@ -331,9 +340,9 @@ def body():
     if ((vx > 0) and (_solid((nx + 6), (py + 1)) or _solid((nx + 6), (py + 7)))):
         nx = px
     px = max(lx, nx)
-    if (px > (lx + 152)):
+    if (px > ((lx + lw) - 8)):
         next_level()
-        px = min(px, (lx + 152))
+        px = min(px, ((lx + lw) - 8))
     if (pull == 0):
         air = 0
     if (((jbuf > 0) and (air < 8)) and (push == 0)):
@@ -421,10 +430,14 @@ def _update(dt):
 
 
 def _draw():
+    global cx
     palt(col("black"), True)
     cls(col("blue"))
-    _image("backdrop", 0, 0)
-    camera(lx, ly)
+    cx = round(max(min((px - 76), ((lx + lw) - 160)), lx))
+    _image("backdrop", round(((lx - cx) / 2)), 0)
+    if (lw > 160):
+        _image("backdrop", (round(((lx - cx) / 2)) + 160), 0)
+    camera(cx, ly)
     map()
     draw_scene()
     camera(0, 0)

@@ -1,9 +1,11 @@
 # Map (grep -n a name to jump there):
 #   JuniorMap         Editor Junior's Map page: the level pages, "show me", the page, the drawers
-#   JuniorMap.put     a stamp on a cell: a tile through the MapEditor, a thing through
-#                     the level's SceneEditor; the undo entry it made
-#   JuniorMap.step    Undo or Redo of an entry `put` made: the cell it brought back
+#   JuniorMap.origin  a level's first cell on the map: its screen, or its home once it has a width
+#   JuniorMap.home    where a level wider than a screen lives: a row of `most` screens
+#   JuniorMap.put     a stamp on a cell (a map tile or a scene's thing): the undo entry it made
+#   JuniorMap.step    Undo or Redo of an entry `put` or `widen` made: the cell it brought back
 #   JuniorMap.add_level  a new level: its map region and its scene
+#   JuniorMap.widen   a level a screen wider or narrower: its setting, the undo entry it made
 #   JuniorMap.draw    the page in the work area, its taps recorded on the Junior
 """Editor Junior's Map page (docs/media/editor_2026-12/README.md, "Map";
 docs/junior_learning_2026-12.md §6.1): the cart's levels as pages across
@@ -20,7 +22,11 @@ of the cart's one map (the cart's canvas in 8-pixel cells), as many to a
 row of screens as the map's 128 cells hold (`origin`; SPEC.md 3.3's
 largest map), and the scene `level<n+1>`, whose actors stand at world
 positions in that region: its Moy (the start, one a level), its flag (the goal), its coins
-and spikes. The levels are the scenes `level1`, `level2`, ... the cart
+and spikes. A cart whose Junior field names `screens` lets a level be that
+many screens wide (docs/junior_learning_2026-12.md §6.1): the cart's
+setting `screens<n+1>` is its width, and a level that has the setting
+lives in its home, a row of that many screens below the one-screen levels
+(`home`), where it has room to grow. The levels are the scenes `level1`, `level2`, ... the cart
 has, in order. The starter's program reads them so (Moy's Jump: a restart
 goes to the level's scene again, the next level is there while its scene
 has actors), so a level added here is reachable from the one before it.
@@ -40,12 +46,14 @@ import junior_kinds as K
 LEVEL = "level"                 # level n is the scene LEVEL + str(n + 1)
 MAX_LEVELS = 8                  # the dashed page goes once there are this many
 MAP_MAX = 128                   # the widest and tallest map (SPEC.md 3.3)
+SCREENS = "screens"             # the setting `screens<n+1>`: level n's width in screens
 
 # The page's measures, in desk units (README "Map", "Cells of 24-28 px").
 THUMB_W, THUMB_H, THUMB_GAP, THUMB_CELL, THUMB_MIN = 128, 96, 10, 5, 96
 CELL = 24                       # a map cell: a tile grown 3x
 STAMP, STAMP_GAP, TRAY_PAD = 64, 6, 8
 EYE_W = 72                      # "show me": the eye over its switch
+WIDE_W = 52                     # wider and narrower, in a column beside the level's page
 DRAG = 10                       # a press that moves this far pans the page
 FLASH_MS = 900                  # what Undo brought back, ringed
 
@@ -77,6 +85,7 @@ class JuniorMap:
         self._me = None
         self._se = {}               # scene name -> (SceneEditor, the text it was built on)
         self._owed = set()          # scenes edited and not yet written
+        self._cfg_owed = False      # a width set and not yet written
         self._press = None          # (x, y, cam) of a press on the page
         self.panned = False
         self.cursor = None          # the cell the keys stamp on, in the level
@@ -101,10 +110,55 @@ class JuniorMap:
 
     def origin(self, n):
         """Level `n`'s first cell (column, row) on the map: the starter's
-        `lx` and `ly`, in cells."""
+        `lx` and `ly`, in cells. Its home once it has a width (`home`), else
+        its screen in the rows of one-screen levels."""
+        if self.most() > 1 and self._key(n) in self._config():
+            return self.home(n)
         w, h = self.size()
         k = self.per_row()
         return (n % k) * w, (n // k) * h
+
+    def most(self):
+        """The widest a level can be, in screens: the Junior field's
+        `screens` (1, the cart's program reads no width, without it)."""
+        v = self.j.field().get(SCREENS)
+        return v if type(v) is int and v > 1 and self._homes_fit(v) else 1
+
+    def _homes_fit(self, most):
+        w, h = self.size()
+        k = self.per_row() // most
+        return k > 0 and (self._first_home() + (MAX_LEVELS - 1) // k + 1) * h <= MAP_MAX
+
+    def _first_home(self):
+        """The first row of screens the homes take: the one under the rows
+        MAX_LEVELS one-screen levels fill."""
+        k = self.per_row()
+        return (MAX_LEVELS + k - 1) // k
+
+    def home(self, n):
+        """Level `n`'s home, where it lives once it has a width: as many
+        homes of `most` screens to a row as the map holds, in the rows under
+        the one-screen levels (Moy's Jump: two a row, from row 2; its
+        `restart` reads the same)."""
+        w, h = self.size()
+        most = self.most()
+        k = max(1, self.per_row() // most)
+        return (n % k) * most * w, (self._first_home() + n // k) * h
+
+    def _config(self):
+        return getattr(self._project(), "config", None) or {}
+
+    def _key(self, n):
+        return SCREENS + str(n + 1)
+
+    def screens(self, n):
+        """Level `n`'s width in screens: its setting, 1 without one."""
+        v = self._config().get(self._key(n))
+        return max(1, min(self.most(), v)) if type(v) is int else 1
+
+    def cols(self, n):
+        """Level `n`'s columns: a screen's, times its width."""
+        return self.size()[0] * self.screens(n)
 
     def names(self):
         """The levels' scenes, in order: `level1`, `level2`, ... while the cart
@@ -162,6 +216,44 @@ class JuniorMap:
         tm = p.tilemap
         if tm is not None and tm.dirty:
             p.commit_map()
+        if self._cfg_owed:
+            self._cfg_owed = False
+            p.commit_config()
+
+    def snapshot(self, n, x0, y0, side):
+        """The `side`-pixel square of level `n` at (`x0`, `y0`) in the level,
+        as the game draws it: the sky, the map's cells, the scene's things
+        (colour 0 clear, as the starter's `palt`); palette indices, a row
+        after another."""
+        out = bytearray([self.j.kinds().sky_ink()]) * (side * side)
+        p = self._project()
+        tm, sh = p.tilemap, p.sheet
+        if sh is None:
+            return out
+        lx0, ly0 = self.origin(n)
+        ox, oy = lx0 * 8 + x0, ly0 * 8 + y0
+        if tm is not None:
+            for py in range(side):
+                wy = oy + py
+                for px in range(side):
+                    wx = ox + px
+                    t = tm.mget(wx // 8, wy // 8)
+                    if t >= 0:
+                        c = sh.tget(t, wx % 8, wy % 8)
+                        if c:
+                            out[py * side + px] = c
+        for a in self.scene(n).rows:
+            t = a.get("tile", 0)
+            ax, ay = a["x"] - ox, a["y"] - oy
+            flip = a.get("flip")
+            for ty in range(8):
+                for tx in range(8):
+                    px, py = ax + tx, ay + ty
+                    if 0 <= px < side and 0 <= py < side:
+                        c = sh.tget(t, 7 - tx if flip else tx, ty)
+                        if c:
+                            out[py * side + px] = c
+        return out
 
     def actor_tile(self, tag):
         """The sprite kind `tag` wears (`Kinds.tile_of`)."""
@@ -189,7 +281,7 @@ class JuniorMap:
         """The picked stamp on cell (cx, cy) of level `n`: the undo entry it
         made, (kind, level, cx, cy) with kind "tile" or "actor", or None
         where the cell already is so."""
-        w, h = self.size()
+        w, h = self.cols(n), self.size()[1]
         if not (0 <= cx < w and 0 <= cy < h) or not (0 <= n < self.count()):
             return None
         what = self.stamp
@@ -246,6 +338,9 @@ class JuniorMap:
         """Undo (or Redo) `entry`: the cell it brought back, (level, cx, cy),
         or None where its core had nothing to step."""
         kind, n = entry[0], entry[1]
+        if kind == "wide":
+            self._set_screens(n, entry[3] if redo else entry[2])
+            return (n, self.cols(n) - 1, self.size()[1] - 3)
         if kind == "tile":
             me = self.editor()
             if me is None or not (me.redo() if redo else me.undo()):
@@ -316,6 +411,72 @@ class JuniorMap:
         self._owed.add(name)
         return n
 
+    def widen(self, n, d):
+        """Level `n` a screen wider (`d` 1) or narrower (-1): its setting
+        set, and the undo entry it made, ("wide", n, before, after); None
+        where it is as wide, or as narrow, as it goes. The first width moves
+        the level to its home (`_move_home`). Narrower hides the last screen;
+        what is on it stays, and wider brings it back."""
+        most = self.most()
+        if most < 2 or not (0 <= n < self.count()):
+            return None
+        was = self.screens(n)
+        now = max(1, min(most, was + d))
+        if now == was:
+            return None
+        if self._key(n) not in self._config() and not self._move_home(n):
+            return None
+        self._set_screens(n, now)
+        return ("wide", n, was, now)
+
+    def _set_screens(self, n, v):
+        self._project().config[self._key(n)] = v
+        self._cfg_owed = True
+
+    def _move_home(self, n):
+        """Level `n`'s cells and things moved from its screen to its home,
+        the screen left empty, the home's other screens given the ground
+        across their foot that a new level has. Undo takes a width back and
+        leaves the level home, where one screen plays as its screen did; the
+        map's steps go, as a new level's do, and the level's things' with
+        its scene's history."""
+        p = self._project()
+        tm = p.tilemap
+        me = self.editor()
+        if tm is None or me is None or getattr(p, "config", None) is None:
+            return False
+        w, h = self.size()
+        x0, y0 = self.origin(n)
+        hx, hy = self.home(n)
+        ww = self.most() * w
+        if tm.w < hx + ww or tm.h < hy + h:
+            tm.resize(max(tm.w, hx + ww), max(tm.h, hy + h))
+        for cy in range(h):
+            for cx in range(ww):
+                t = tm.mget(x0 + cx, y0 + cy) if cx < w else (
+                    GRASS if cy == h - 2 else EARTH if cy == h - 1 else -1)
+                tm.mset(hx + cx, hy + cy, t)
+                if cx < w:
+                    tm.mset(x0 + cx, y0 + cy, -1)
+        for t in (GRASS, EARTH):
+            self._solid(t)
+        me.clear_history()
+        mu = getattr(self.ws, "map_ui", None)
+        full = getattr(mu, "mapedit", None) if mu is not None else None
+        if full is not None and full.tilemap is tm:
+            full.clear_history()
+        self.j.dropped("tile")
+        se = self.scene(n)
+        for r in se.rows:
+            r["x"] += (hx - x0) * 8
+            r["y"] += (hy - y0) * 8
+        text = se.serialize()
+        name = scene_name(n)
+        p.scenes.put(name, text)
+        self._se[name] = (SceneEditor(text), text)
+        self._owed.add(name)
+        return True
+
     # -- the pointer ------------------------------------------------------------
 
     def cell_at(self, px, py):
@@ -364,18 +525,19 @@ class JuniorMap:
         middle."""
         if self.cursor is None:
             g = self._geo
-            cols, rows = (g[2], g[3]) if g is not None else self.size()
+            cols, rows = (g[2], g[3]) if g is not None else self._wh()
             self.cursor = (self.cam[0] + cols // 2, self.cam[1] + rows // 2)
         return self.cursor
 
     def nudge(self, d):
         """An arrow on the page: the keys' cell moved by `d` (rows, columns)
         and shown. False where it would leave the level up or down, so the
-        focus moves on (to the level pages, to the stamps)."""
+        focus moves on (to the level pages, to the stamps), and right where
+        wider and narrower stand there."""
         cx, cy = self.cursor_cell()
-        w, h = self.size()
+        w, h = self._wh()
         nx, ny = cx + d[1], cy + d[0]
-        if not 0 <= ny < h:
+        if not 0 <= ny < h or (nx >= w and self.most() > 1):
             return False
         if 0 <= nx < w:
             self.cursor = (nx, ny)
@@ -390,9 +552,13 @@ class JuniorMap:
         cy = max(0, min(rows - 1, cy - self.cam[1]))
         return (x + cx * cell, y + cy * cell, cell, cell)
 
+    def _wh(self):
+        """The open level's (columns, rows)."""
+        return self.cols(self.j.level), self.size()[1]
+
     def _clamp(self, cx, cy):
         g = self._geo
-        w, h = self.size()
+        w, h = self._wh()
         cols, rows = (g[2], g[3]) if g is not None else (w, h)
         return (max(0, min(cx, w - cols)), max(0, min(cy, h - rows)))
 
@@ -459,7 +625,11 @@ class JuniorMap:
         gy = y + (THUMB_H + 14) * u
         cell = CELL * u
         lw, lh = self.size()
-        cols = min(lw, w // cell)
+        if 0 <= level < n:
+            lw = self.cols(level)
+        most = self.most()
+        side = (WIDE_W + 8) * u if most > 1 else 0
+        cols = min(lw, (w - side) // cell)
         rows = min(lh, max(1, (ty - 12 * u - gy) // cell))
         self._geo = (x, gy, cols, rows, cell)
         if self._cam_for != level:      # a level opens on its ground
@@ -470,7 +640,10 @@ class JuniorMap:
             self._page(cv, th, level, x, gy, cols, rows, cell, u, sh, sky)
         page = (x, gy, cols * cell, rows * cell)
         j._target(page, ("grid",))
-        j._rows.append([(page, ("grid",))])
+        row = [(page, ("grid",))]
+        if side and 0 <= level < n:
+            self._wide(cv, th, x + cols * cell + 8 * u, gy, level, most, u, row)
+        j._rows.append(row)
         # the drawers, the eraser at their end; their words under them with Aa on
         gap = STAMP_GAP * u
         tabs, tray, strip = j.kinds().tray(cv, th, self, "stamp", (x, ty, w, y + h - ty), S, gap,
@@ -489,7 +662,41 @@ class JuniorMap:
         """The word of target `t` of this page's own."""
         if t[0] == "eye":
             return "show me: on" if self.show_me else "show me: off"
+        if t[0] == "wide":
+            return "wider" if t[1] > 0 else "narrower"
         return None
+
+    def _wide(self, cv, th, x, y, n, most, u, row):
+        """Beside level `n`'s page, at its top: wider (a dashed key, its +
+        and the arrow out), narrower (its - and the arrow back) and under
+        them the level's screens, one page each, lit as many as it is wide
+        of the `most` it can be. A key that has no further to go is dim and
+        takes no tap; the others are focus stops after the page's, on `row`."""
+        j = self.j
+        S = WIDE_W * u
+        now = self.screens(n)
+        for k, (d, sign, way) in enumerate(((1, "plus", "arrow_right"),
+                                            (-1, "minus", "arrow_left"))):
+            r = (x, y + k * (S + 24 * u), S, S)
+            can = now < most if d > 0 else now > 1
+            ink = th["ink"] if can else th["ink_dim"]
+            cv.rrect(r[0], r[1], S, S, 12 * u, th["surface_alt"],
+                     None if d > 0 else th["border"], 2 * u)
+            if d > 0:
+                j._dashed(cv, r, th["value"] if can else th["border"], u)
+            j.small(cv, sign, (r[0], r[1] + 4 * u, S, 22 * u), ink)
+            j.small(cv, way, (r[0], r[1] + 26 * u, S, 22 * u), ink)
+            j._word(cv, th, r, self.word(("wide", d)), u)
+            if can:
+                j._target(r, ("wide", d), row)
+        pw, gap = 12 * u, 4 * u
+        px = x + (S - most * pw - (most - 1) * gap) // 2
+        py = y + 2 * (S + 24 * u)
+        for k in range(most):
+            if k < now:
+                cv.rect(px + k * (pw + gap), py, pw, 10 * u, th["value"])
+            else:
+                cv.rrect(px + k * (pw + gap), py, pw, 10 * u, 0, None, th["border"], u)
 
     def face(self, cv, th, key, r, ink, u):
         """Stamp `key`'s picture in `r`, in its kind's look: its sprite, the
@@ -504,7 +711,7 @@ class JuniorMap:
         x, y, w, h = r
         cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else th["surface_alt"],
                  th["value"] if on else th["border"], 2 * u)
-        lw, lh = self.size()
+        lw, lh = self.cols(n), self.size()[1]
         lx0, ly0 = self.origin(n)
         c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
         px, py = x + (w - lw * c) // 2, y + 6 * u
@@ -537,7 +744,8 @@ class JuniorMap:
         """The dashed page a new level comes from: what it comes with, ground
         with Moy at its start and the flag at its end, under a +."""
         x, y, w, h = r
-        self.j._dashed(cv, r, th["border"], u)
+        free = self.j.hints.free()
+        self.j._dashed(cv, r, th["value"] if free and self.j.pulse() else th["border"], u)
         self.j.small(cv, "plus", (x, y + 6 * u, w, 28 * u), th["ink_dim"])
         gy = y + h - 26 * u
         cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else sky)

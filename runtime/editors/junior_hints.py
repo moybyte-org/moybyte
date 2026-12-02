@@ -12,9 +12,11 @@
 Junior watches the run it hosts, never the cart (rule L1), and reads the
 program only to pick a hint (rule L2).
 
-WHAT IT READS. The program's `level`, the hero's actor in the run's world
+WHAT IT READS. The program's `level` and `won` (the last level left, its
+YOU WIN), the hero's actor in the run's world
 (a new actor object while the level stays is a restart), the keys the game
-holds, and the time the game has them. Per level it keeps the hero's
+holds, and the time the game has them, in Junior's frame and in its Play
+full screen alike (`EditorApp.junior_runs`). Per level it keeps the hero's
 furthest point to the right and how long it has played since that last grew.
 
 STUCK (§4.2). 15 seconds of play, or three restarts, with no new furthest
@@ -35,7 +37,9 @@ on its page): that level's hint shows first. A level that earns no star
 STARS (§3.11). A level is beaten when the game moves on from it with the hero
 in its right quarter; a beaten level that earns one has a star, kept in the
 console's settings by the cart's path, never in the cart. The last star
-sends the console's Game Maker badge (§8.4).
+sends the console's Game Maker badge (§8.4) and is "you made a game" (§4.5,
+`Junior.made_a_game`); once the last level is beaten the free level pulses
+until a level is made after the ladder (`free`).
 """
 
 import ui_draw as _ui
@@ -50,6 +54,7 @@ FALLS = 3                       # restarts with the hero never standing
 STOOD = 8                       # frames at one height that count as standing
 STARS = "junior_stars"          # the settings row: {cart path: [levels]}
 BADGE = "game_maker"
+MADE_S = 4.0                    # Moy jumps with the stars this long, drawn
 
 IDLE, STILL, RUNAWAY_K, NOHERO, FALLING, LEVEL = (
     "idle", "still", "runaway", "nohero", "falling", "level")
@@ -67,7 +72,9 @@ class Hints:
         """A cart (or a session) begins: nothing seen, nothing shown."""
         self._level = None          # the run's level when last read
         self._actor = None          # the hero's actor when last read
+        self._won = False           # the run's `won` when last read
         self.far = {}               # level -> the hero's furthest x in it
+        self.far_y = {}             # level -> the hero's y there
         self.stall = 0.0            # play since the furthest point last grew
         self.restarts = 0           # restarts since it last grew
         self.stage = 0              # 0 none, 1 hint 1, 2 hint 2
@@ -84,7 +91,10 @@ class Hints:
         self._ever = False          # it stood in this attempt
         self._last_y = None
         self.x = 0                  # the hero's last x and y in the level
+        self.y = 0
         self.won = False
+        self.card = False           # the first open's card shows (§4.5)
+        self.made = 0.0             # seconds left of "you made a game" (§4.5)
 
     # -- the cart's field --------------------------------------------------------------
 
@@ -155,11 +165,37 @@ class Hints:
         self.ws.system.set(STARS, rows)
         if self.finished():
             self.ws.ach.award(BADGE)
+            self.made = MADE_S
+            self.j.made_a_game()
 
     def finished(self):
         want = [n for n in range(len(self.challenges())) if self.earns(n)]
         have = self.stars()
         return bool(want) and all(n in have for n in want)
+
+    def free(self):
+        """Whether the free level pulses (§3.10): the last challenge's level
+        beaten and no level made after the ladder's yet."""
+        ch = self.challenges()
+        if not ch or not self.earns(len(ch) - 1) or len(ch) - 1 not in self.stars():
+            return False
+        import junior_map
+        n = self.j.mapview().count()
+        return n <= len(ch) and n < junior_map.MAX_LEVELS
+
+    def opened(self):
+        """A cart opened in Junior: the first open's card (§4.5) while the
+        copy has challenges and no star yet, until the first tap."""
+        self.card = bool(self.challenges()) and not self.stars()
+
+    def card_tile(self):
+        """The card's picture: the field's `card` sheet tile (Moy's Jump's
+        wrench sign), else the hero's."""
+        t = self.j.field().get("card")
+        if type(t) is int and t >= 0:
+            return t
+        hero = self.j.hero()
+        return self.j.kinds().tile_of(hero) if hero else None
 
     def first_open(self, count):
         """The level a copy opens on: the first that earns a star and has
@@ -185,7 +221,7 @@ class Hints:
         hint raised where the child is stuck."""
         ws = self.ws
         j = self.j
-        if not self.challenges() or not ws.editor_app.playing():
+        if not self.challenges() or not ws.editor_app.junior_runs():
             return
         dt = min(dt, 0.1)
         self.clock += dt
@@ -199,20 +235,26 @@ class Hints:
         else:
             self.idle += dt
         a = self._hero()
+        won = ns.get("won")
         if self._level is not None and level != self._level:
             self._moved_on(self._level, level)
+        elif won and not self._won and level == self._level:
+            self._moved_on(level, level + 1)        # the last level: the game's YOU WIN
         elif a is not None and self._actor is not None and a is not self._actor:
             self._restarted()
         self._level = level
         self._actor = a
+        self._won = bool(won)
         if a is None:
             if self.kind is None and playing:
                 self._show(NOHERO, 1)
             return
         x = a.x - j.mapview().origin(level)[0] * 8
         self.x = x
+        self.y = a.y - j.mapview().origin(level)[1] * 8
         if x > self.far.get(level, -1):
             self.far[level] = x
+            self.far_y[level] = self.y
             self.stall = 0.0
             self.restarts = 0
         elif playing:
@@ -248,7 +290,7 @@ class Hints:
     def _moved_on(self, was, now):
         """The game went from level `was` to `now`: beaten where it went on
         with the hero in the level's right quarter."""
-        lw = self.j.mapview().size()[0] * 8
+        lw = self.j.mapview().cols(was) * 8
         if now == was + 1 and self.x >= lw * 3 // 4:
             self.star(was)
         self.stall = 0.0
@@ -284,6 +326,7 @@ class Hints:
         self.kind = kind
         self.stage = stage
         self.mark = False
+        self.card = False           # a hint takes the card's bubble
         self.ws.mark_dirty()
 
     def _go(self):
@@ -299,6 +342,7 @@ class Hints:
         restart and no level moving on of the game's own."""
         self._level = None
         self._actor = None
+        self._won = False
 
     def edited(self, page=None):
         """An edit: the idle clock starts again, and a hint whose path goes

@@ -33,18 +33,6 @@ BUTTONS = ("a", "b", "left", "right", "up", "down")
 _INPUTS = _ui.INPUTS
 
 
-def _inflate(b):
-    """The raw deflate stream `b` inflated (MicroPython's deflate, CPython's
-    zlib on the host)."""
-    try:
-        import deflate
-        import io
-        return deflate.DeflateIO(io.BytesIO(b), deflate.RAW, 15).read()
-    except ImportError:
-        import zlib
-        return zlib.decompress(bytes(b), -15)
-
-
 class _Sheet:
     """The pictures' cells as blit_indices_scale reads a sheet."""
 
@@ -77,7 +65,7 @@ class Pictures:
             return False
         a = src.index(b"\n")
         tile, cols, rows = [int(v) for v in src[6:a].split()]
-        body = _inflate(memoryview(src)[a + 1:])
+        body = _fontset.inflate(memoryview(src)[a + 1:])
         b = body.index(b"\n")
         meta = json.loads(body[:b].decode())
         w = cols * tile
