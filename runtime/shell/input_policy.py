@@ -158,11 +158,15 @@ class InputPolicy:
     def sound(self, again=False):
         """The front run's session given the mix or taken from it as `heard`
         says, on a change (a new run's session is one) or `again`; a paused
-        run is left to its pause, which holds the mix itself."""
+        run is left to its pause, which holds the mix itself. A run that has
+        ended is not heard: its session stays open for the Music editor's
+        bank, out of the mix, where the speaker's feeder would render it on
+        the VM's core at every frame (native/moy_audio/moy_aud_out.c)."""
         ws = self.ws
         run = ws.run
         au = run.audio
-        on = self.heard()
+        pl = run.player
+        on = self.heard() and (pl.update is not None or pl.draw is not None)
         if not again and self._sound is not None and self._sound[0] == on \
                 and self._sound[1] is au:
             return
@@ -170,7 +174,6 @@ class InputPolicy:
         na = _audio_session.native()
         if na is None or au is None or not au.h:
             return
-        pl = run.player
         if on:
             if not getattr(pl, "paused_at", 0):
                 au.focus()

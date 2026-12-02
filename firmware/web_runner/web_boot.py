@@ -1412,12 +1412,17 @@ def _input_state(ws):
     """Which input the console follows, for a harness that drives it with a
     gamepad: the input in use and the one the hints draw the keys of
     (`ui_draw.INPUTS`), the sources declared, the desk's focused tile, the
-    home's tab and selected card, and the pause card's rows and the one
-    focused while it is up."""
+    home's tab and selected card, the stop the focus rests on in the
+    focused window's page (`stop`: its key, "" none; None where that window
+    is not a page), and the pause card's rows and the one focused while it
+    is up."""
     import ui_draw
     p = ws.pause
-    desk = getattr(ws.wm, "desk_focus", None)
+    wm = ws.wm
+    desk = getattr(wm, "desk_focus", None)
+    page = getattr(ws.layer_of(getattr(wm, "focus_key", None) or wm.stack.top()), "engine", None)
     return {"desk_focus": desk() if desk is not None else None,
+            "stop": getattr(page, "focus_key", None),
             "kind": ui_draw.input_kind(), "hints": ui_draw.hint_kind(),
             "sources": sorted(ws.input_kinds or ()),
             "home_sel": getattr(ws.launcher, "sel", None),
