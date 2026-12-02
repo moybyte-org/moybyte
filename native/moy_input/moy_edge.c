@@ -12,6 +12,7 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "hal/gpio_ll.h"
+#include <stdatomic.h>
 #include "soc/gpio_struct.h"
 
 // Internal RAM: the ISR reads it.
@@ -21,7 +22,8 @@ typedef struct {
     int pin;
     bool loop;
     uint8_t level;                  // what the drive wrote last
-    volatile uint32_t left;         // level changes the drive has to make
+    _Atomic uint32_t left;          // level changes the drive has to make
+    uint32_t period;                // the drive's spacing, microseconds
     esp_timer_handle_t timer;
 } edge_t;
 
@@ -47,15 +49,30 @@ static edge_t *edge_of(uint32_t h) {
     return NULL;
 }
 
+// One level change, the next armed a period after it: a one-shot chain, never
+// a periodic timer, whose late tick is followed at once by its catch-up tick.
+// Two changes microseconds apart are one latched interrupt, which reads one
+// edge at the second level: the drive would lose a tap no source makes.
 static void drive_tick(void *arg) {
     edge_t *e = arg;
-    if (e->left == 0) {
-        esp_timer_stop(e->timer);
-        return;
-    }
+    uint32_t n = atomic_load(&e->left);
+    do {
+        if (n == 0) {
+            return;
+        }
+    } while (!atomic_compare_exchange_weak(&e->left, &n, n - 1u));
     e->level ^= 1u;
     gpio_set_level(e->pin, e->level);
-    if (--e->left == 0) {
+    if (n > 1u) {
+        esp_timer_start_once(e->timer, e->period);
+    }
+}
+
+// The drive stops: a tick already past its count on the timer task may still
+// arm once after the stop, and that one finds `left` 0 and changes nothing.
+static void drive_stop(edge_t *e) {
+    atomic_store(&e->left, 0u);
+    if (e->timer != NULL) {
         esp_timer_stop(e->timer);
     }
 }
@@ -137,12 +154,13 @@ int moy_edge_close(uint32_t h) {
     if (e == NULL) {
         return MOY_INPUT_STALE;
     }
+    drive_stop(e);
     if (e->timer != NULL) {
-        esp_timer_stop(e->timer);
-        esp_timer_delete(e->timer);
+        while (esp_timer_delete(e->timer) == ESP_ERR_INVALID_STATE) {
+            esp_timer_stop(e->timer);       // the one late arm
+        }
         e->timer = NULL;
     }
-    e->left = 0;
     gpio_isr_handler_remove(e->pin);
     pin_safe(e->pin);
     moy_input_isr_detach(&e->w);
@@ -158,6 +176,10 @@ int moy_edge_drive(uint32_t h, uint32_t n, uint32_t period_us) {
     if (!e->loop || period_us < 50u) {
         return MOY_INPUT_BAD;
     }
+    drive_stop(e);
+    if (n == 0) {
+        return MOY_INPUT_OK;
+    }
     if (e->timer == NULL) {
         esp_timer_create_args_t a = {
             .callback = drive_tick,
@@ -169,10 +191,14 @@ int moy_edge_drive(uint32_t h, uint32_t n, uint32_t period_us) {
             return MOY_INPUT_NOMEM;
         }
     }
-    esp_timer_stop(e->timer);
-    e->left = n;
-    if (n != 0 && esp_timer_start_periodic(e->timer, period_us) != ESP_OK) {
-        e->left = 0;
+    e->period = period_us;
+    atomic_store(&e->left, n);
+    esp_err_t rc;
+    while ((rc = esp_timer_start_once(e->timer, period_us)) == ESP_ERR_INVALID_STATE) {
+        esp_timer_stop(e->timer);           // the old drive's one late arm
+    }
+    if (rc != ESP_OK) {
+        drive_stop(e);
         return MOY_INPUT_NOMEM;
     }
     return MOY_INPUT_OK;
@@ -180,7 +206,7 @@ int moy_edge_drive(uint32_t h, uint32_t n, uint32_t period_us) {
 
 uint32_t moy_edge_driving(uint32_t h) {
     edge_t *e = edge_of(h);
-    return e == NULL ? 0 : e->left;
+    return e == NULL ? 0 : atomic_load(&e->left);
 }
 
 #endif // MOY_ON_BOARD

@@ -378,8 +378,8 @@ def a_gpio_lease_loses_no_tap(board, board_dir):
     assert (prov, internal, name, after) == (0, True, "gpio%d" % pin, None), whole
     assert alt and pins, whole
     # Stamped when the pin moved, through the collection: no gap past 1500 us.
-    # The drive is an esp_timer task, so a late tick is followed by a
-    # catch-up tick; the shortest gap measures that task, not the ISR.
+    # The drive is an esp_timer task whose ticks are a period apart at least,
+    # so the shortest gap measures the ISR's latency against that task's.
     assert 0 < lo and hi <= 1500, whole
     assert alloc == 0, whole
     n, lost, drops = shallow[:3]
