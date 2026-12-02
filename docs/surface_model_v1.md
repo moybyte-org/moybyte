@@ -1065,7 +1065,16 @@ one before (`_painted_f`, the ring's entry for it), and nothing reported a
 change since -- the desk settled and calm (§14.1's terms), no popover
 change, no playtest window but a held one (paused, or stopped under its
 card), nothing animating; or, beside a running playtest, nothing changed
-but its game (the quiet frame's terms).
+but its game (the quiet frame's terms). Nothing animating NOW is not
+enough: where the last painted frame showed something moving on its own
+outside the windows (`desk_moves`: an unlock's banner, a notice, a live
+wallpaper) and it is still now, that frame does not hold this one -- the
+banner it showed has gone -- so this frame is a change (`_moved_f`): the
+desk renders whole and is cached again, and its repeats follow it. A
+repeat counts as its frame painted once more for every per-buffer streak
+it stands in for, the desk's, each window's stamp and chrome, and the
+chips' (`_repeat_note`), so a tap after it draws no chrome and restores no
+desk.
 
 **This is not a second invalidation mechanism.** Whether a surface paints
 and what a buffer lacks are still the gate's and the rings'; the copy only

@@ -4725,6 +4725,44 @@ def test_a_tap_after_a_strip_change_and_its_repeats_draws_no_chrome(tmp_path):
     assert list(ring.bufs) == ring.full(drv)
 
 
+def test_a_banner_that_goes_takes_a_whole_frame_and_the_next_tap_no_desk(tmp_path):
+    """A window opens under an unlock's banner (an app's first open on a
+    fresh console): the desk moves under it, so no frame of it caches the
+    desk. The frame after the banner goes is a change -- the desk renders
+    whole and is cached again, never a copy of the banner's last frame --
+    its repeats bring the other buffers to it, and the next tap's frames
+    restore no desk and draw no chrome."""
+    import ui_draw
+    from widgets import _ticks_ms
+    ws, drv, ring = _scrim_desk(tmp_path)
+    wm = ws.wm
+    ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+    ws.open_settings()
+    assert set(ring.settle(drv, 4)) == {"full"}
+    assert not wm._backdrop_valid
+    ws.toast_until = _ticks_ms() - 1          # its time is up
+    assert ring.settle(drv) == ["full", "repeat", "repeat"]
+    assert wm._backdrop_valid and wm._desk_streak == wm.retained_n()
+    assert list(ring.bufs) == ring.full(drv)
+    ring.settle(drv)
+    win = wm.windows["settings"]
+    cx, cy, cw, ch = win.content_rect()
+    drawn = []
+    real_frame, real_restore = ui_draw.frame, wm._blit_backdrop_cache
+    ui_draw.frame = lambda *a: drawn.append("chrome") or real_frame(*a)
+    wm._blit_backdrop_cache = lambda: drawn.append("desk") or real_restore()
+    try:
+        drv.touch(cx + cw // 2, cy + ch - 4)
+        ring.frame(drv)
+        drv.touch_up()
+        ring.settle(drv)
+    finally:
+        ui_draw.frame = real_frame
+        del wm._blit_backdrop_cache
+    assert drawn == []
+    assert list(ring.bufs) == ring.full(drv)
+
+
 def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     """After a change every other buffer is owed it: a calm desk pays them
     at once, each the last painted frame repeated (its buffer copied, §14.6),
