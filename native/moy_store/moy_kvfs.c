@@ -72,6 +72,7 @@
 typedef struct {
     #if MOY_KVFS_FLASH
     const esp_partition_t *part;
+    const uint8_t *map;                 // the partition through the cache, or NULL
     #else
     uint8_t *ram;
     #endif
@@ -84,11 +85,22 @@ typedef struct {
 static kvol_t *s_kv;
 
 #if MOY_KVFS_FLASH
+// A read through the cache where the partition is mapped (kvol_new): an
+// esp_partition_read turns the cache off on both cores and stalls the other
+// core for every call, however few its bytes, and littlefs reads a metadata
+// log in calls of tens of bytes, hundreds of them a lookup. The SPI flash driver
+// invalidates the mapped pages a program or an erase touches, so a read
+// after a write reads what it wrote.
 static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, void *buf,
                    lfs2_size_t n) {
     const kvol_t *k = c->context;
     moy_store_tick();
-    return esp_partition_read(k->part, b * c->block_size + off, buf, n) == ESP_OK ? 0 : LFS2_ERR_IO;
+    uint32_t at = b * c->block_size + off;
+    if (k->map != NULL) {
+        memcpy(buf, k->map + at, n);
+        return 0;
+    }
+    return esp_partition_read(k->part, at, buf, n) == ESP_OK ? 0 : LFS2_ERR_IO;
 }
 
 // THE FEEDER PAUSES FOR A WRITE. An internal-flash program or erase turns the
@@ -166,6 +178,13 @@ static kvol_t *kvol_new(void) {
         return NULL;
     }
     k->part = p;
+    // Mapped for its reads (kv_read), and read by esp_partition_read where
+    // the MMU has no room for it.
+    esp_partition_mmap_handle_t handle;
+    const void *map;
+    if (esp_partition_mmap(p, 0, p->size, ESP_PARTITION_MMAP_DATA, &map, &handle) == ESP_OK) {
+        k->map = map;
+    }
     uint32_t blocks = p->size / 4096;
     #else
     kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
