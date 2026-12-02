@@ -329,6 +329,68 @@ def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
     a_drag_touches_no_storage_and_rebuilds_no_cache(board)
 
 
+_BANNER_OPEN = """
+import time
+ws.ach.toast = ('You found a badge!', 'First Steps', 'trophy', False)
+ws.toast_at = time.ticks_ms()
+ws.toast_until = ws.toast_at + 2600
+ws.spine.open_app(ws.app('calc'))
+"""
+
+_DESK_COUNT = """
+import ui_draw as _ud
+_wm = ws.wm
+_n = [0, 0]
+_restore = _wm._blit_backdrop_cache
+_frame = _ud.frame
+def _r():
+    _n[0] += 1
+    return _restore()
+def _f(*a):
+    _n[1] += 1
+    return _frame(*a)
+_wm._blit_backdrop_cache = _r
+_ud.frame = _f
+ws._glass_desk = (_n, _frame)
+"""
+
+
+@needs("console", "windowed")
+def test_a_window_opened_under_a_banner_leaves_no_banner_and_its_first_tap_no_desk(board):
+    """A window opens under an unlock's banner (an app's first open on a
+    fresh console): once the banner's time is up, every buffer holds the
+    desk without it and the desk's cache, chrome and all (the frame after
+    a desk that moved is a change, never a repeat of it, surface model
+    §14.6), so the first tap on the window's content restores no desk and
+    draws no frame -- its frames are the content's alone."""
+    had = board.pyval("'calc' in ws.wm.windows", strict=True)
+    if had:
+        board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
+        board.drain(1.0)
+    board.pyexec(_BANNER_OPEN, strict=True)
+    board.drain(4.5)                        # its 2.6 s, and the frames after it
+    try:
+        held = board.pyval("(lambda wm: (wm._backdrop_valid, wm._desk_streak >= wm.retained_n(),"
+                           " wm.windows['calc']._chrome_streak >= wm.retained_n()))(ws.wm)",
+                           strict=True)
+        assert list(held) == [True, True, True], "cache, desk streak, chrome streak: %r" % (held,)
+        cx, cy, cw, ch = board.pyval("ws.wm.windows['calc'].content_rect()", strict=True)
+        board.pyexec(_DESK_COUNT, strict=True)
+        try:
+            board.tap(cx + cw // 2, cy + ch - 4, settle=1.2)     # the window's empty foot
+            restores, frames = board.pyval("ws._glass_desk[0]", strict=True)
+        finally:
+            board.pyexec("del ws.wm._blit_backdrop_cache\n"
+                         "__import__('ui_draw').frame = ws._glass_desk[1]\n"
+                         "del ws._glass_desk", strict=True)
+        assert (restores, frames) == (0, 0), \
+            "the tap restored the desk %d times and drew the chrome %d" % (restores, frames)
+    finally:
+        if not had:
+            board.pyexec("ws.wm.close_window_kind('calc')", strict=True)
+            board.drain(1.0)
+
+
 @needs("console")
 @check("backlight")
 def test_idle_screen_blank_and_wake(board):
