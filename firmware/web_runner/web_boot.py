@@ -583,7 +583,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # one shared canvas on the handheld tier. Its buffer is what fb_addr()
     # publishes, so this is the single place the two tiers differ downstream.
     _S["canvas"] = sysc
-    _S["boot"] = _boot_made(ws, sysc)
+    _S["boot"] = None               # the page's turn-on plays it (page_boot)
     _S["driver"] = driver
     au = ws.audio_out
     _S["pump"] = au if isinstance(au, _RunnerPump) else None
@@ -784,11 +784,14 @@ def _watchers():
     return [ws[r.id] for r in moy_sync.SYNC_ROOTS if r.id in ws]
 
 
-def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
+def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0, on=False):
     """`boot` the console a page's address asks for (`query_json`: its query
     string's pairs), on the page's `(pointer: coarse)`, its colour scheme
     ("dark" or "light"; anything else is the default) and the touches it
-    reads at once (`boot`'s `touches`). Call `page_start`
+    reads at once (`boot`'s `touches`). `on`: the page turns the console on
+    (its play button, or an embedding page's click, ?start=1), which plays
+    the boot animation (_BootPlay); a harness that drives the worker or
+    `boot` itself has none. Call `page_start`
     after anything else that needs the live console (`update_enable`).
 
     TIER SELECT (#73/#175). The DESKTOP desk is the default everywhere (owner
@@ -840,8 +843,9 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
         w, h = size if q.get("handheld") and size else (320, 240)
         boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme,
              touches=touches)
-    if q.get("dev") or (cart and not desktop):
-        _S["boot"] = None           # a reload loop, or a game that IS the page
+    if on and not q.get("dev") and not (cart and not desktop):
+        # Not in a reload loop, nor where a game IS the page.
+        _S["boot"] = _boot_made(_S["ws"], _S["canvas"])
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")

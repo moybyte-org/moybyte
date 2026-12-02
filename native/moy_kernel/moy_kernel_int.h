@@ -187,8 +187,10 @@ const uint16_t *MOY_KERNEL_PANEL(back)(void);
 uint16_t *MOY_KERNEL_PANEL(fbn)(int n);
 #else
 // A panel written over a bus (the S3s' SPI): the `w` x `rows` window at
-// (x, y), its rows packed in internal SRAM, shipped and waited out, the
-// store's lock held across it.
+// (x, y), its rows packed in internal SRAM, shipped and waited out; where
+// the card shares the bus (the T-Deck) the store's lock is held across it.
+// Every edge on a multiple of 8: the Guition S3's panel takes no window
+// off its 8-pixel grid.
 int MOY_KERNEL_PANEL(band)(const uint16_t *px, int x, int y, int w, int rows);
 #endif
 #endif

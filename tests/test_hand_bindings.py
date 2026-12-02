@@ -39,6 +39,9 @@ HAND_WRITTEN = {
                   "the toolkit's context and sink from moy_ui's C",
     "moy_ui": "the toolkit's engine rows, buffer-heavy and on the frame path; "
               "its engine verbs are generated (`api`, tools/gen_os/ui.py)",
+    "moy_boot": "the browser tier's boot animation: its frame builds a geometry "
+                "struct per call over the caller's buffer, and its chime installs "
+                "a C mix callback in moy_aud's background stream",
     "moy_guard": "runs a Python callback under the scheduler's slice and stops it "
                  "(nlr), which no generated row can express",
     "moy_loop": "the frame loop calls its registered Python upcalls; its meters "

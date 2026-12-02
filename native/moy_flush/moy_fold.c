@@ -611,3 +611,36 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
 }
 
 #undef MOY_FOLD_ROT_WALK
+
+void moy_fold_turn(uint16_t *dst, const uint16_t *src, int x, int y, int w,
+                   int rows, const moy_fold_rot_t *geom, int rect[4]) {
+    // Outer over the window's logical rows, read sequentially; the writes
+    // walk a physical column, `rows` apart.
+    if (geom->rot == 0) {
+        // px = ly, py = panel_h-1-lx
+        rect[0] = y;
+        rect[1] = geom->panel_h - x - w;
+        for (int r = 0; r < rows; r++) {
+            const uint16_t *s = src + (size_t)r * (size_t)w;
+            uint16_t *d = dst + (size_t)(w - 1) * (size_t)rows + r;
+            for (int c = 0; c < w; c++) {
+                *d = s[c];
+                d -= rows;
+            }
+        }
+    } else {
+        // px = panel_w-1-ly, py = lx
+        rect[0] = geom->panel_w - y - rows;
+        rect[1] = x;
+        for (int r = 0; r < rows; r++) {
+            const uint16_t *s = src + (size_t)r * (size_t)w;
+            uint16_t *d = dst + (rows - 1 - r);
+            for (int c = 0; c < w; c++) {
+                *d = s[c];
+                d += rows;
+            }
+        }
+    }
+    rect[2] = rows;
+    rect[3] = w;
+}

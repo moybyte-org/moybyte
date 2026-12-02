@@ -288,4 +288,12 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows);
 void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
                        int rows);
 
+// The same mapping over a packed LOGICAL window, for a frame that is not the
+// root's (the kernel's band, moy_axs_kband): the `w` x `rows` window at
+// (x, y), its rows packed at `src`, into the PHYSICAL rect it lands on, its
+// rows packed at `dst`, and that rect into `rect` (x, y, w, h). `geom`'s
+// window is not read.
+void moy_fold_turn(uint16_t *dst, const uint16_t *src, int x, int y, int w,
+                   int rows, const moy_fold_rot_t *geom, int rect[4]);
+
 #endif // MOYBYTE_MOY_FOLD_H

@@ -56,7 +56,8 @@ class SettingsToggles:
         VM, as a verb taking the switch: the kernel's NVS on a board whose
         image plays one (moy_kernel.boot_anim, native/moy_kernel/moy_boot.h),
         the page's own storage in a browser (`Workstation.page`'s
-        `boot_anim`); None where nothing plays one, which hides the row."""
+        `boot_anim`); None on the host, which plays none and keeps the
+        switch in its settings alone, drawn as every console draws it."""
         keep = getattr(_kernel, "boot_anim", None)
         if keep is None:
             keep = getattr(getattr(self.ws, "page", None), "boot_anim", None)
