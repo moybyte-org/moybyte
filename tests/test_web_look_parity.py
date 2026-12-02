@@ -140,21 +140,31 @@ def test_the_desk_keeps_the_p4s_density_at_any_size():
         assert chrome.chrome_scale_floor(w, h, layout_base.desk_diagonal_in(w, h)) == 1, (w, h)
 
 
+def _icons(img):
+    """{name: bytes} of an image's icon files, packed ones inflated."""
+    from runtime.toolkit import fontset
+    out = dict(img.ICONS)
+    for name, packed in getattr(img, "ICONS_Z", {}).items():
+        out[name] = fontset.inflate(packed, img.ICONS_WBITS)
+    return out
+
+
 def test_the_browser_carries_what_its_boards_freeze():
     web = _image(WEB)
+    web_icons = _icons(web)
     faces, icons = set(), set()
     for board in CONSOLES:
         if not set(_tiers(board)) <= set(_tiers(WEB)):
             continue
         img = _image(board)
         assert set(img.FACES) <= set(web.FACES), board.name
-        for name, data in img.ICONS.items():
-            assert web.ICONS.get(name) == data, (board.name, name)
+        for name, data in _icons(img).items():
+            assert web_icons.get(name) == data, (board.name, name)
+            icons.add(name)
         faces |= set(img.FACES)
-        icons |= set(img.ICONS)
     assert sorted(web.FACES) == sorted(faces), "the browser carries a face no board does"
-    assert sorted(web.ICONS) == sorted(icons), "the browser carries an icon file no board does"
-    assert "system_icons.moygfx" in web.ICONS
+    assert sorted(web_icons) == sorted(icons), "the browser carries an icon file no board does"
+    assert "system_icons.moygfx" in web_icons
 
 
 @pytest.fixture(scope="module")
