@@ -294,15 +294,19 @@ uint16_t *moy_dsi_kfbn(int n) {
 // `src`, one of the panel's buffers, scanned from the next refresh: its
 // writes pushed out, the zero-copy switch, and when `wait` the refresh that
 // takes it waited out (bounded), after which the buffer it left is off glass.
+// The count is read once the switch is made, as the compositors read it
+// (moy_present_dsi.c's show_fb): a refresh during draw_bitmap restarted the
+// scan on the buffer being left, and taken as the switch it let the next
+// frame be drawn into the buffer still on glass -- a torn band for a frame.
 int moy_dsi_kblit(const uint16_t *src, bool wait) {
     if (s_panel == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t e = esp_cache_msync((void *)src, MOY_DSI_FB_BYTES, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
-    uint32_t r0 = s_refreshes;
     if (e == ESP_OK) {
         e = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, MOY_DSI_H_RES, MOY_DSI_V_RES, src);
     }
+    uint32_t r0 = s_refreshes;
     // Polled: the refresh is under 17 ms away and the tick is 10 ms.
     for (int i = 0; wait && e == ESP_OK && s_refreshes == r0 && i < 250; i++) {
         esp_rom_delay_us(200);
