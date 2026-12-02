@@ -4764,6 +4764,43 @@ def test_a_banner_that_goes_takes_a_whole_frame_and_the_next_tap_no_desk(tmp_pat
     assert list(ring.bufs) == ring.full(drv)
 
 
+def test_a_desk_cache_short_of_memory_is_tried_again_when_a_window_goes(tmp_path):
+    """The desk's cache is a glass-sized buffer; where a board's memory
+    refuses it, the desk renders live -- but only until a window opens or
+    closes, when the capture is tried once more, never on every frame and
+    never given up for the session (a Guition P4's PSRAM in pieces after a
+    relayout dropped the cache cost every later frame its desk, 85 ms)."""
+    ws, drv, ring = _scrim_desk(tmp_path, windows=True)
+    wm = ws.wm
+    rc = ws.sys_canvas
+    real = rc.new_layer
+    asks = []
+
+    def short(w, h, *a, **k):
+        if (w, h) == (rc.w, rc.h):
+            asks.append((w, h))
+            raise MemoryError("memory allocation failed")
+        return real(w, h, *a, **k)
+    rc.new_layer = short
+    try:
+        wm.drop_backdrop()
+        wm._backdrop_valid = False
+        ws.mark_dirty()
+        ring.settle(drv)
+        ws.mark_dirty()
+        ring.settle(drv)
+        assert len(asks) == 1                      # once, not every frame
+        assert not wm._backdrop_valid and not wm._backdrop_unsupported
+    finally:
+        del rc.new_layer
+    wm.close_window_kind("calc")                   # what is free moved
+    ring.settle(drv)
+    assert wm._backdrop_valid
+    ws.mark_dirty()
+    ring.settle(drv)
+    assert list(ring.bufs) == ring.full(drv)
+
+
 def test_a_calm_desk_pays_its_buffers_debt_and_then_rests(tmp_path):
     """After a change every other buffer is owed it: a calm desk pays them
     at once, each the last painted frame repeated (its buffer copied, §14.6),
