@@ -4737,6 +4737,7 @@ def test_a_banner_that_goes_takes_a_whole_frame_and_the_next_tap_no_desk(tmp_pat
     ws, drv, ring = _scrim_desk(tmp_path)
     wm = ws.wm
     ws.notices.achievement_unlocked(("You found a badge!", "First Steps", "trophy", False))
+    ws.toast_until = _ticks_ms() + 60000      # up however slow the frames run
     ws.open_settings()
     assert set(ring.settle(drv, 4)) == {"full"}
     assert not wm._backdrop_valid
