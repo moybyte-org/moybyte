@@ -76,8 +76,8 @@ class Engine(S.Builder):
         self.files = files
         self.covers = getattr(env, "covers", None)   # image.cart's pictures (cover_cache.CoverPictures)
         self.pics = None                # the picture engine, made at the first picture a frame draws
-        self.calls = 0                  # handler runs this frame: actions, hooks, timers, posts, work steps
-        self.frame_calls = []
+        self.calls = 0                  # handler runs since the last paint counted them: actions, hooks, timers,
+        self.frame_calls = []           # posts, work steps, a host's feed before the frame; each paint's count (host)
         self.work_run = {}              # work name -> [first frame, frames, steps, ms, over, wrote]
         self.frame_no = 0
         self.drafts = {}                # a commit field's key -> its text until it is written
@@ -268,7 +268,6 @@ class Engine(S.Builder):
         """The frame's start: its posts and the timers due, before anything
         is placed."""
         self.frame_no += 1
-        self.calls = 0
         self._posts()
         self.clock += int(dt * 1000)
         if self.timers:

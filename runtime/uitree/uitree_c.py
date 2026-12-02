@@ -1076,6 +1076,7 @@ class CEngine(Engine):
             self._works()
         if S.TRACING:
             self.frame_calls.append(self.calls)
+        self.calls = 0
         if q or self.timers or self.work_run or self.decl.posts:
             self._damage.all()
 
