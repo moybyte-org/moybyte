@@ -2525,14 +2525,26 @@ def _browse_logged(z, steps, out, query, peek, wait_ms):
     board's serial is read: (the page's output, scrubbed; the board's lines
     CARTS_LOG keeps; `_carts_heap` read over the REPL with the page still
     open once a board line matches the regex `peek`, within `wait_ms` of
-    the steps' end, else None). The page is left after it."""
+    the steps' end, else None). A step that is a function (`_to_stop`'s) is
+    called with the page and the serial's reader between the batches of
+    the others. The page is left after it."""
     lines = []
 
-    def keep():
+    def keep(_line=None):
         lines.extend(ln for ln in _board_lines(z, 0.2) if CARTS_LOG.search(ln))
 
     page = z.browser()
-    text = page.run(steps, query=query, out=out, check=False, on_line=lambda _l: keep())
+    text, batch, first = "", [], True
+    for step in list(steps) + [None]:
+        if isinstance(step, dict):
+            batch.append(step)
+            continue
+        if batch or first:
+            text += page.run(batch, query=query if first else None, out=out, check=False,
+                             on_line=keep)
+            batch, first = [], False
+        if step is not None:
+            step(page, keep)
     heap, end = None, time.monotonic() + wait_ms / 1000.0
     while not any(re.search(peek, ln) for ln in lines) and time.monotonic() < end:
         keep()
@@ -2549,15 +2561,52 @@ def _browse_logged(z, steps, out, query, peek, wait_ms):
 # would also poll the board's /stamp (the moy CLI's hot reload) twice a
 # second, a load no page a person opens puts on it.
 GET_CARTS = "?handheld=1&start=1&cart=moybyte.get_carts.moy"
-# Get Carts' shelf on the handheld page, three cards a row in the order of
-# their names (the release's carts and moybyte-org/carts'), the focus on the
-# first: Achievements, Appearance, Brick Siege; Bullet Storm (an official
-# cart no store is seeded with), Calc (an app the flash installs, which
-# Remove may take off), Coin Quest; Doom, ESP 88, Files; Get Carts, Harpoon
-# Pop, Jet Teapot; Letter Blitz, Moy Mesh (moybyte-org/carts' Lua cart).
-BULLET_STORM = ["ArrowDown"]
-CALC = ["ArrowDown", "ArrowRight"]
-MOY_MESH = ["ArrowDown"] * 4 + ["ArrowRight"]
+# Get Carts' shelf on the handheld page is a grid of the carts of the
+# board's indexes (its release's and moybyte-org/carts'), whose order is
+# theirs to change: a cart is reached by its card's stop, its folder's
+# `/open`, which `__moyState`'s `input.stop` names wherever the focus rests.
+STOP = "window.__moyState().then(function (s) { return 'STOP ' + JSON.stringify(s.input.stop); })"
+ON_SHELF = ("window.__moyState().then(function (s) { return /\\/open$/.test(s.input.stop "
+            "|| ''); })")
+# The arrows a walk presses before it gives up: a shelf of forty carts.
+WALK_MOST = 60
+
+
+def _to_stop(want, most=WALK_MOST):
+    """A step of `_browse_logged`'s: the page's focus walked by the arrows
+    until it rests on stop `want`, a key at a time as a hand presses them,
+    the page asked after each where its focus is: along a row one way and
+    then the other, then down to the next row, the way back first. Fails
+    naming the stops it passed, so a cart the shelf lacks says what it
+    shows."""
+    def walk(page, keep):
+        def at(keys):
+            text = page.run(keys + [{"js": STOP}], check=False, on_line=keep, quiet=True)
+            return _tagged(text, "STOP")
+
+        here, seen, n = at([]), [], 0
+        ways = ["ArrowRight", "ArrowLeft"]
+        while n < most:
+            seen.append(here)
+            for way in ways:
+                went = {here}
+                while here != want and n < most:
+                    there, n = at(_keys(way)), n + 1
+                    if there in went:
+                        break
+                    here = there
+                    went.add(here)
+                    seen.append(here)
+            if here == want:
+                print("at %s after %d arrows" % (want, n))
+                return
+            there, n = at(_keys("ArrowDown")), n + 1
+            if there == here:
+                break
+            here = there
+            ways.reverse()
+        pytest.fail("the focus never rested on %s; it passed %s" % (want, seen))
+    return walk
 # An install's wait: the page asks, and the board streams the index and
 # fetches the cart over TLS at a few KB/s.
 INSTALL_WAIT_MS = 75000
@@ -2631,19 +2680,20 @@ def test_get_carts_installs_and_reinstalls_on_the_board(zero, mirror, tmp_path):
           "%d largest run" % idle[:5])
     sessions = [        # (name, folder, keys, whether it lands)
         ("bullet_storm", "moybyte.bullet_storm.moy",
-         _keys(*BULLET_STORM) + _keys("Enter", "Enter", wait=1500), True),
+         _keys("Enter", "Enter", wait=1500), True),
         ("calc", "moybyte.calc.moy",
-         _keys(*CALC) + _keys("Enter", wait=1500) + _keys("ArrowLeft", "Enter", "ArrowRight")
+         _keys("Enter", wait=1500) + _keys("ArrowLeft", "Enter", "ArrowRight")
          + _keys("Enter", wait=8000) + [{"shot": "calc_removed"}]
          + _keys("Enter", "Enter", wait=1500), True),
         ("moy_mesh", "moymesh.moy",
-         _keys(*MOY_MESH) + _keys("Enter", "Enter", wait=1500)
+         _keys("Enter", "Enter", wait=1500)
          + ([{"wait": CONSENT_WAIT_MS}] + _keys("ArrowRight", "Enter", wait=1500)
             if _lora(zero) else []), _lora(zero)),
     ]
     try:
         for name, folder, keys, lands in sessions:
-            steps = sign_in(zero) + [{"wait": 15000}] + keys
+            steps = sign_in(zero) + [{"waitFor": ON_SHELF, "timeout": 90000}, {"wait": 2000},
+                                     _to_stop(folder + "/open")] + keys
             _out, lines, page = _browse_logged(zero, steps, tmp_path / name, GET_CARTS,
                                                r"official: install %s " % re.escape(folder),
                                                INSTALL_WAIT_MS)
