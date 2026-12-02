@@ -1,8 +1,8 @@
 """The desk Editor's Music pane as a `uitree` page: the full Music editor's
 notes under the Song pane's lanes (docs/media/editor_2026-12/README.md,
 `music_desk-*`). Its head (whose slot it is and how many slots share its
-sound, Make a copy, the whole sound's wave, Hear row; a sound alone its
-name, where the song leaves it no channel, Into a slot, its wave, its Rate,
+sound, Make a copy, the whole sound's wave, Hear; a sound alone its name,
+where the song leaves it no channel, Into a slot, its wave, its Rate,
 Hear), the step's row (the slot's sound and its count, the wave brush, the
 volume, the effect, the chord), the strip
 over the grid (each row's span named; a looping sound's loop bar and its

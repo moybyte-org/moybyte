@@ -155,7 +155,7 @@ notes are below, and every note is edited where it plays.
   - **On the desk the keyboard's piano rows type notes**, tracker style,
     while the Music pane holds the keys: Z to M the octave of the cursor's
     note, Q to U the one over it, at the cursor's step, which moves on.
-    Space plays the song from the slot's row. The Song pane keeps its
+    Space is Hear (below). The Song pane keeps its
     letters (A D slot, W S lane, M menu, N row, T Tempo); in the Music pane
     PgUp and PgDn step the slot and Ctrl+↑ ↓ the lane.
 - **The step's row, over the grid.** It starts with the slot's sound and how
@@ -171,6 +171,14 @@ notes are below, and every note is edited where it plays.
   carries it across the steps; a press on the FX lane offers the eight
   effects at the pointer, and the lane names the effect where the pointer
   rests on it, or the cursor's step's.
+- **Hear, on every board and input**, is the editor's own play, as Space
+  is PICO-8's and TIC-80's: the song from the slot's row, a sound alone
+  the sound, and again it stops (Pause while it plays). It is a button at
+  the end of the Music editor's head row: the pane's head on the desk, the
+  chip row beside "row 5/12" on a handheld, as wide reading Pause as
+  Hear. Space is its key on the desk, H on a handheld's keyboard and X on
+  a pad. A clip's tools hold its own Hear, so the head shows none over a
+  clip. The bar's Play stays the game.
 - **A shared sound, on every board.**
   - The pane's head names the sound and how many slots play it, and offers
     **Make a copy**, which gives this slot a sound of its own.
@@ -184,7 +192,7 @@ notes are below, and every note is edited where it plays.
 - **A sound alone.** Picking a sound that no slot plays (the game's Jump,
   Coin or Wind) dims the lanes and puts that sound's steps in the grid. Its
   head has the sound's **Rate** (a sound's steps a second; the song's pace is
-  its **Tempo**, rows a second), Hear, and **Into a slot**. A game sound the
+  its **Tempo**, rows a second) and **Into a slot**. A game sound the
   song leaves no channel says where: "No channel at rows 4–7"
   (`music_desk-sound`).
 - **Loops.** A looping sound carries its loop over its steps: an accent
@@ -197,8 +205,8 @@ notes are below, and every note is edited where it plays.
   the focus rings and the hints are not drawn.
 - **The T-Deck (320×240).**
   - The arrangement is one lane of slot chips beside its channel's number,
-    and "row 5/12" says where the slot is in the song. A longer song pages
-    its chips the way the desk pages its lanes.
+    "row 5/12" says where the slot is in the song, and Hear ends the row.
+    A longer song pages its chips the way the desk pages its lanes.
   - The step's row is the sound and its count, its note, its wave, its
     volume and its effect, whose cell offers the eight by name. For a game
     sound alone, the row ends with the rows where the song leaves it no
@@ -207,16 +215,11 @@ notes are below, and every note is edited where it plays.
     the chord and every step's wave. The piano rows are the desk's alone:
     the T-Deck's letters step its slots and lanes.
   - The grid is one page: the slot's 8 steps over an octave.
-  - The hint strip reads "↵ Note, A D Slot, W S Lane, H Hear, Q E Tab":
+  - The hint strip reads "↵ Note, A D Slot, W S Lane, Q E Tab":
     W and S step the lanes, and Q and E step the Editor's tabs as they do on
     every other tab (`music_handheld-song` is on lane 2). Where the strip
     runs short, Lane goes first; the tab keys keep its end.
-  - **Hear** is the editor's own play, as Space is PICO-8's and TIC-80's and
-    the desk's: the song from the slot's row, a sound alone the sound, and
-    again it stops (Pause while it plays). It is H on a keyboard, X on a
-    pad, and a tap on its hint; under touch alone, which draws no hints, a
-    Hear button stands in the strip's place. The bar's Play stays the game.
-    A note put with ↵ (a pad's A) sounds as it lands.
+  - A note put with ↵ (a pad's A) sounds as it lands.
   - The game the Editor starts behind it is not heard while the Editor
     holds the screen, so opening the Editor plays nothing until Play or
     Hear (`InputPolicy.heard`).
