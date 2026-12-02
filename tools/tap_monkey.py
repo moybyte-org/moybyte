@@ -49,9 +49,11 @@ is `dead`. Serial lines carrying a traceback during a tap are its errors.
 **What it leaves.** After each tap that moved something, a setting it
 changed is written back and applied as a board's page sync applies one
 (`apply_system_keys`), the look it moved put back, and the screen set up
-again (a popover or a dialog a page kept is backed out of). Verbs that would end the session or change the
-store are refused while the walk runs (sleep, reboot, the machine's reset,
-cart deletes, installs, the Wi-Fi forget, the USB drive), each refusal
+again (a popover or a dialog a page kept is backed out of). Verbs that
+would end the session or change the store are refused while the walk runs
+(sleep, reboot, the machine's reset, cart deletes, installs, the Wi-Fi
+forget, the USB drive, the look's changes, which write the store's
+`custom` theme), each refusal
 noted on its tap; the console's volume is held at 0 on the T-Deck and the
 CoreS3. The Editor's tabs and Junior are walked on copies of two seed carts
 pushed for the walk and removed after it (`SCRATCH`). Every wrapper comes
@@ -284,7 +286,11 @@ def _tm_install(mute):
     wh = getattr(ws, 'webhost', None)
     if wh is not None:
         _tm_block(wh, 'forget', 'webhost.forget')
-    for o, names in ((getattr(ws, 'home', None), ('new_cart_and_edit',)),
+    # the look's one write path into the store's `custom` theme package
+    # (Appearance's accent, tint, wallpaper, frame and fonts): the package
+    # is the person's, and a change replaces it
+    for o, names in ((getattr(ws, 'look', None), ('change',)),
+                     (getattr(ws, 'home', None), ('new_cart_and_edit',)),
                      (getattr(ws, 'carts', None), ('dup', 'delete')),
                      (getattr(ws, 'link', None), ('beam_send',)),
                      (getattr(ws, 'launcher_layer', None), ('_new',)),
@@ -520,7 +526,9 @@ def _tm_targets():
         except Exception:
             pass
     bl = ws.bar_layer
-    bw = ws.router.bar_where()
+    # on the desk the glass's bar is the desk's (a window's is in its own
+    # content, `_tm_zones`)
+    bw = 'desk' if desk else ws.router.bar_where()
     for b in (bl._packed(bw) if bw else ()):
         bx, by = b[1][0], b[1][1]
         for c in b[3]:
