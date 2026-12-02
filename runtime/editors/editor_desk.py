@@ -442,6 +442,7 @@ class EditorDesk(Layer):
         page.place(area)
         arr = page.arranged[0]
         if arr:
+            self._refocus(key, page, arr)
             # the pane the keys reach: the one a pane alone stands for
             want = arr[min(self._focus.get(key, 0), len(arr) - 1)][0].key
             if page.pane_cur != want:
@@ -451,7 +452,30 @@ class EditorDesk(Layer):
         got = ([(self._contents(page, n), r, p) for n, r, p in page.arranged[0]],
                list(page.arranged[1]))
         page.desk_keys = [n.key for n, _r, _p in page.arranged[0]]
+        page.desk_panes = [pane for pane, _r, _p in got[0]]
         return got
+
+    def _refocus(self, key, page, arr):
+        """The keys kept on the content they reached when the page is
+        placed in another arrangement (`arr`): the focus is an index in
+        reading order, and another area folds panes into one's tabs or
+        unfolds them (un-maximising the Editor's window moves the Code
+        workspace's Blocks pane from second to first). The focus moves to
+        the pane that shows that content, and that pane's tab to it."""
+        was = getattr(page, "desk_panes", None)
+        if not was:
+            return
+        fi = self._focus.get(key, 0)
+        c = self.tab_of(was[min(fi, len(was) - 1)])
+        cs = self._contents(page, arr[min(fi, len(arr) - 1)][0])
+        if c in cs and self.tab_of(cs) == c:
+            return
+        for n, (node, _r, _p) in enumerate(arr):
+            cs = self._contents(page, node)
+            if c in cs:
+                self._focus[key] = n
+                self._tabs[cs] = cs.index(c)
+                return
 
     def _restore(self, page, area, mem):
         """The page's held sizes the board's for `mem`: every one absent,
@@ -568,6 +592,7 @@ class EditorDesk(Layer):
         u = self._unit()
         warm = self._warm.pop(self._warm_sig(key, area, u), None) if self._warm else None
         got = self._placed = warm if warm is not None else self._place(key, area, u)
+        fi = self._focus.get(key, 0)          # `_refocus` may have moved it
         self._placed_for = (lay.cx, lay.cy, lay.cw, lay.ch, fs, key, fi, self.grown,
                             self.shows_game(), _lb.render_scale(), _lb.unit())
         return got
