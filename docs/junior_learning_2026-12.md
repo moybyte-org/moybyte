@@ -200,19 +200,37 @@ Gravity comes out of the body as a rule on Moy's page:
   cell above it when the level starts, and stands on the top row when the
   column is solid to the top.
 
-### 2.4 Counters (later, phase 5)
+### 2.4 Counters
 
 A counter is a number the game keeps, shown as a picture: the coins (the
 starter's score) and the hearts (lives).
-- **On the level's page,** a row of counter tiles: each its picture, its
-  starting number in dots, and how it shows in the game: its picture and a
-  number, or the picture once for each (hearts, up to ten).
-- **In rules,** "counter +n" and "counter −n" actions, and a trigger "when the
-  counter reaches n" (the condition tile of §5).
-- **In the game,** the counters are drawn in the top corner by a part of the
-  hidden drawing code that Junior writes from the counters' row.
+- **On the level's page,** a row of counter tiles above the rules: each its
+  picture and the number it starts the game at in dots, beside it how it
+  shows in the game (its picture and the number, or the picture once for
+  each, ten at most), then a dashed + whose picker offers the pictures a new
+  counter can wear (the things' first, then the sheet's other pictures; a
+  picture is one counter's). A counter's tile opens its starting number (0
+  to 10), whose bin takes the counter away; a tap on its look flips it. Each
+  is one undo step.
+- **In rules,** "counter + n" and "counter − n" (1 to 10) on every page, and
+  the trigger "when the counter reaches n" (0 to 10), the one trigger with a
+  number: a tap on it opens its number, as a number tile's does. A fresh
+  "reaches" waits for 10 on a counter that starts at 0, else for 0.
+- **"Reaches" fires once as the counter becomes n,** and once for the rule
+  (2026-12-02, phase 5): on a page of many things the first thing that runs
+  it sees it. A counter is the game's, not a thing's, so "score reaches 10 →
+  next level" on the star's page moves on one level, not one a star.
+- **Only rules change a counter.** It starts the game at its number, and
+  neither "the level again" nor the next level resets it (2026-12-02): Moy's
+  Jump's score carries across its levels as it always did, and a game with
+  lives says "hearts reach 0 → hearts + 3, the level again".
+- **In the game,** the counters are drawn in the top-left corner, one a row
+  10 pixels apart in the row's order, by the hidden drawing code's counter
+  blocks, which Junior writes from the counters' row (§8.1).
+- **A counter taken away** leaves its variable and the tiles that change it,
+  which keep working and wear the plain score's picture.
 
-Moy's Jump needs only the score it has today, drawn as it is.
+Moy's Jump's score is its one counter, drawn as it always was.
 
 ---
 
@@ -869,6 +887,12 @@ helpers emitted only where used:
 - **back to start:** the block `actor_home` (`_home`): the scene's place of
   each live thing of a kind, noted the first time one of them goes back
   (the nth of a kind the scene's nth), then the thing put there;
+- **counters:** the block `counter` (`_counter`) in the drawing code, one a
+  counter: its variable, its picture, how it shows, where it is drawn and
+  the number the variable starts the game at; "counter ± n" is the
+  variable changed by ±n; "reaches" is the block `counter_reaches`
+  (`_reach`), the counter's last value kept under a key of the rule's own in
+  the program (`_RCH`);
 - **wait and again:** the blocks `tl_wait` (n half-seconds, 1 to 10) and
   `tl_again`. A strip (an `if`, or `always`) that holds one compiles to a
   timeline: its body cut at each wait into parts, the part due this frame

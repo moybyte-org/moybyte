@@ -399,6 +399,7 @@
   },
   "p4_1024x600_cs2_fs1_junior": {
     "junior_bumps": [1, 0],
+    "junior_counters": [1, 0],
     "junior_grown": [0, 0],
     "junior_keys": [1, 0],
     "junior_map": [1, 0],

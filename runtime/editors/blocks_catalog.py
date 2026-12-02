@@ -307,6 +307,19 @@ CATALOG = {
                   _slot("x", SLOT_EXPR, default=0), _slot("y", SLOT_EXPR, default=0)],
         "emit": "_image({name}, {x}, {y})",
     },
+    # Editor Junior's counter (docs/junior_learning_2026-12.md §2.4): variable
+    # {var} drawn with its top-left at (x, y) as sheet tile {pic} with the
+    # number beside it, or as the picture once for each (ten at most). The
+    # variable starts the game at {start}.
+    "counter": {
+        "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
+        "label": "show {var} as picture {pic} {show} at x {x} y {y}, from {start}",
+        "slots": [_slot("var", SLOT_VARIABLE), _slot("pic", SLOT_NUMBER, default=0),
+                  _slot("show", SLOT_DROPDOWN, options="COUNTER_SHOWS", default="number"),
+                  _slot("x", SLOT_NUMBER, default=2), _slot("y", SLOT_NUMBER, default=2),
+                  _slot("start", SLOT_NUMBER, default=0)],
+        "emit": "_counter({var}, {pic}, {x}, {y}, {show})",
+    },
     # A colour sprites and map tiles leave out, so the sky shows through it.
     "see_through": {
         "category": CAT_DRAW, "shape": SHAPE_STATEMENT,
@@ -447,6 +460,14 @@ CATALOG = {
     "op_not": {
         "category": CAT_OPERATORS, "shape": SHAPE_EXPR, "label": "not {a}",
         "slots": [_slot("a", SLOT_EXPR)], "expr": "(not {a})",
+    },
+    # Editor Junior's "counter reaches n" (§2.4): true on the frame variable
+    # {var} becomes {n}, once for the rule wherever it stands (its last
+    # answer kept under a key of its own in the program).
+    "counter_reaches": {
+        "category": CAT_VARIABLES, "shape": SHAPE_EXPR, "label": "{var} reaches {n}?",
+        "slots": [_slot("var", SLOT_VARIABLE), _slot("n", SLOT_NUMBER, default=1)],
+        "expr": "_reach({__key__}, {var}, {n})",
     },
     # Editor Junior's dice (docs/junior_learning_2026-12.md §5): true on a
     # frame by chance, about once in 90 (once a second and a half at 60 fps).
@@ -853,8 +874,11 @@ BUTTONS = ["left", "right", "up", "down", "a", "b"]
 ROTSTYLES = ["all around", "left-right", "don't rotate"]   # #85/#93 Scratch rotation styles
 DIRS = ["right", "left", "up", "down"]                   # Editor Junior's move
 AXES = ["x", "y"]
+# How Editor Junior's counter shows: its picture and the number, or the
+# picture once for each.
+COUNTER_SHOWS = ["number", "each"]
 OPTION_SETS = {"COLORS": COLORS, "BUTTONS": BUTTONS, "ROTSTYLES": ROTSTYLES, "DIRS": DIRS,
-               "AXES": AXES}
+               "AXES": AXES, "COUNTER_SHOWS": COUNTER_SHOWS}
 
 
 # ============================================================================

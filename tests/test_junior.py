@@ -46,7 +46,7 @@ def test_the_starter_projects_to_the_rules_the_readme_draws():
     assert moy[1].kind == R.ALWAYS
     # the bump rules are on the bumped thing's page (§2.2); what each level
     # lacks is missing from its thing's page (§3)
-    for tag, rules in (("coin", [("bump:moy", ["score", "gone"])]), ("flag", []),
+    for tag, rules in (("coin", [("bump:moy", ["plus:score", "gone"])]), ("flag", []),
                        ("spikes", []), ("cloud", []),
                        ("critter", [("bump:moy", ["again"]), ("always", ["move:right"])])):
         assert [(s.when, [R.action_of(prog, a) for a in s.acts])
@@ -85,19 +85,19 @@ def test_always_and_level_starts_stand_on_as_many_rows_as_a_child_makes():
     i = R.add_rule(prog, "coin", "always", [hide])
     j = R.add_rule(prog, "coin", "always", [R.make_action(prog, "move:left")])
     R.add_action(prog, "coin", j, "show")
-    R.add_action(prog, "coin", j, "score")
+    R.add_action(prog, "coin", j, "plus:score")
     ss = R.strips(prog, "coin")
     assert [(s.kind, s.when) for s in ss] == [
         (R.RULE, "bump:moy"), (R.ALWAYS, "always"), (R.ALWAYS, "always")]
     assert (i, j) == (1, 2)
-    assert [R.action_of(prog, a) for a in ss[2].acts] == ["move:left", "show", "score"]
+    assert [R.action_of(prog, a) for a in ss[2].acts] == ["move:left", "show", "plus:score"]
     # two "level starts" on the level's page, each its own on_start
     k = R.add_rule(prog, R.LEVEL, "start")
-    R.add_action(prog, R.LEVEL, k, "score")
-    R.add_action(prog, R.LEVEL, k, "score")
+    R.add_action(prog, R.LEVEL, k, "plus:score")
+    R.add_action(prog, R.LEVEL, k, "plus:score")
     starts = [s for s in R.strips(prog, R.LEVEL) if s.kind == R.START]
     assert len(starts) == 2 and [R.action_of(prog, a) for a in starts[1].acts] == [
-        "score", "score"]
+        "plus:score", "plus:score"]
     # and Moy may have two always strips too, both before its body
     R.add_rule(prog, "moy", "always", [R.make_action(prog, "walk")])
     upd = [s for s in prog["objects"][0]["scripts"] if s["t"] == "on_update"][0]["c"]
@@ -180,8 +180,8 @@ def test_a_strips_plus_offers_actions_and_a_trigger_slot_offers_triggers():
     tags = R.tags_of(prog, _scene())
     acts = R.actions(prog, "moy")
     trig = R.triggers(prog, "moy", tags)
-    assert set(acts) <= set(R.ACTIONS) and not set(acts) & set(trig)
-    assert all(t not in R.ACTIONS for t in trig)
+    assert all(R.action_info(a) for a in acts) and not set(acts) & set(trig)
+    assert all(R.action_info(t) is None for t in trig)
     # a thing is bumped by the others, never itself; the level by nothing
     assert "bump:coin" in trig and "bump:moy" not in trig
     assert "bump:moy" in R.triggers(prog, "coin", tags)
@@ -392,12 +392,12 @@ def test_wait_and_again_make_a_strip_a_timeline_each_thing_in_its_place(junior):
     j = _j(ws)
     prog = j.program()
     assert "wait" in R.actions(prog, "coin") and "repeat" in R.actions(prog, R.LEVEL)
-    j.edit(R.add_rule, R.LEVEL, "always", [R.make_action(prog, "score")])
+    j.edit(R.add_rule, R.LEVEL, "always", [R.make_action(prog, "plus:score")])
     i = len(R.strips(j.program(), R.LEVEL)) - 1
     j.edit(R.add_action, R.LEVEL, i, "wait")
     j.edit(R.add_action, R.LEVEL, i, "repeat")
     j.edit(R.add_action, R.LEVEL, i, "sfx")          # goes before "again"
-    assert _acts(ws, R.LEVEL, i) == ["score", "wait", "sfx", "repeat"]
+    assert _acts(ws, R.LEVEL, i) == ["plus:score", "wait", "sfx", "repeat"]
     clock = [0]
     _frames(ws, drv, 2)
     ws.ns["time"] = lambda: clock[0]
@@ -458,7 +458,7 @@ def test_the_dice_is_a_trigger_that_fires_by_chance(junior):
     j = _j(ws)
     prog = j.program()
     assert all("dice" in R.triggers(prog, k, ("moy", "coin")) for k in (R.LEVEL, "moy", "coin"))
-    j.edit(R.add_rule, R.LEVEL, "dice", [R.make_action(prog, "score")])
+    j.edit(R.add_rule, R.LEVEL, "dice", [R.make_action(prog, "plus:score")])
     assert R.strips(j.program(), R.LEVEL)[-1].when == "dice"
     _frames(ws, drv, 2)
     ws.ns["score"] = 0
@@ -471,6 +471,145 @@ def test_the_dice_is_a_trigger_that_fires_by_chance(junior):
     j.tap(("page", R.LEVEL))
     _frames(ws, drv, 2)
     _shot(ws, "dice")
+
+
+# -- counters as pictures (docs/junior_learning_2026-12.md §2.4) -----------------------
+
+def test_a_counter_is_a_block_of_the_drawing_laid_out_in_the_corner():
+    """The starter's score is its one counter: the coin's picture and the
+    number, at the top-left corner, from 0. A new counter goes under it, a
+    variable of its own; it starts the game at its number and shows as a
+    number or once for each; gone, its variable and its tiles stay."""
+    from runtime import blocks as B
+    prog = _prog()
+    assert [(b["p"]["var"], b["p"]["pic"], b["p"]["show"], b["p"]["start"])
+            for b in R.counters(prog)] == [("score", 5, R.NUMBER, 0)]
+    assert R.counted(prog) == ["score"]
+    var = R.add_counter(prog, 12)
+    assert var == "counter" and var in prog["vars"]
+    R.set_counter(prog, var, start=3, show=R.EACH)
+    assert [(b["p"]["x"], b["p"]["y"]) for b in R.counters(prog)] == [(2, 2), (2, 12)]
+    src = B.compile_blocks(prog)
+    assert "\ncounter = 3\n" in src and "\nscore = 0\n" in src
+    assert '_counter(score, 5, 2, 2, "number")' in src
+    assert '_counter(counter, 12, 2, 12, "each")' in src
+    # its tiles: + and - on every page, "reaches" a trigger with a number
+    assert ["plus:score", "minus:score", "plus:counter", "minus:counter"] == [
+        a for a in R.actions(prog, "coin", "moy") if R.counter_var(a)]
+    assert {"reach:score", "reach:counter"} <= set(R.triggers(prog, R.LEVEL))
+    i = R.add_rule(prog, R.LEVEL, "reach:counter", [R.make_action(prog, "minus:counter")])
+    s = R.strips(prog, R.LEVEL)[i]
+    assert s.when == "reach:counter" and R.when_number(s.stmt) == 0     # it counts down
+    R.set_number(prog, R.LEVEL, i, -1, 1)
+    R.set_number(prog, R.LEVEL, i, 0, 2)
+    s = R.strips(prog, R.LEVEL)[i]
+    assert R.when_number(s.stmt) == 1 and s.acts[0]["p"]["value"] == -2
+    assert R.number_of(s.acts[0]) == 2 and R.action_of(prog, s.acts[0]) == "minus:counter"
+    j = R.add_rule(prog, R.LEVEL, "reach:score")
+    assert R.when_number(R.strips(prog, R.LEVEL)[j].stmt) == 10          # it counts up
+    R.remove_counter(prog, var)
+    assert [b["p"]["var"] for b in R.counters(prog)] == ["score"]
+    assert R.action_of(prog, R.strips(prog, R.LEVEL)[i].acts[0]) == "minus:counter"
+    assert R.unreadable(prog) is None
+    assert "\ncounter = 0\n" in B.compile_blocks(prog)
+
+
+def test_counters_draw_as_a_number_or_once_for_each():
+    """The counter's drawing: the picture and the shadowed number, as the
+    starter's score always drew; or the picture once for each, ten at
+    most."""
+    from runtime import blocks as B
+    ns = {}
+    exec(B._HELPER_COUNTER, ns)
+    got = []
+    ns["spr"] = lambda *a: got.append(("spr",) + a)
+    ns["print"] = lambda *a: got.append(("print",) + a)
+    ns["col"] = lambda c: c
+    ns["_counter"](7, 5, 2, 2, "number")
+    assert got == [("spr", 5, 2, 2), ("print", 7, 13, 4, "dark_blue"),
+                   ("print", 7, 12, 3, "white")]
+    del got[:]
+    ns["_counter"](3, 12, 2, 12, "each")
+    assert got == [("spr", 12, 2, 12), ("spr", 12, 11, 12), ("spr", 12, 20, 12)]
+    del got[:]
+    ns["_counter"](40, 12, 2, 12, "each")
+    ns["_counter"](-1, 12, 2, 12, "each")
+    assert len(got) == 10
+
+
+def test_counter_reaches_fires_once_as_it_becomes_the_number(junior):
+    """"Score reaches 3" fires on the frame the score becomes 3, once for
+    the rule even on a page of many things, and again only after the score
+    left 3 and came back."""
+    ws, drv = junior
+    j = _j(ws)
+    j.edit(R.add_counter, 12)
+    j.edit(R.add_rule, R.LEVEL, "reach:score", [R.make_action(j.program(), "plus:counter")])
+    i = len(R.strips(j.program(), R.LEVEL)) - 1
+    j.edit(R.set_number, R.LEVEL, i, -1, 3)
+    j.edit(R.add_rule, "coin", "reach:score", [R.make_action(j.program(), "minus:counter")])
+    j.play_level(3)                                   # coins on it
+    _frames(ws, drv, 3)
+    assert len(ws.ns["actors"]("coin")) > 1
+    ws.ns["score"] = 0
+    ws.ns["counter"] = 0
+    _frames(ws, drv, 3)
+    assert ws.ns["counter"] == 0
+    ws.ns["score"] = 3
+    _frames(ws, drv, 4)
+    assert ws.ns["counter"] == 1                      # once, on the level's page
+    # the coin's page waits for 10 (the score counts up): it fires once,
+    # however many coins run it
+    ws.ns["score"] = 10
+    _frames(ws, drv, 4)
+    assert ws.ns["counter"] == 0
+    ws.ns["score"] = 3
+    _frames(ws, drv, 2)
+    assert ws.ns["counter"] == 1
+
+
+def test_the_level_page_s_counters_row_is_edited_in_place(junior):
+    """The counters row (§2.4): the + opens the pictures, a picture is a new
+    counter; a counter's tile opens the number it starts at (0 to 10, its
+    bin takes it away); its look flips between the number and one each; a
+    "reaches" tile opens its number. Each is one undo step."""
+    ws, drv = junior
+    j = _j(ws)
+    j.tap(("tab", "rules"))
+    j.tap(("page", R.LEVEL))
+    _frames(ws, drv, 2)
+    assert _rect(ws, lambda t: t == ("counter", "score"))
+    j.tap(("cnew",))
+    _frames(ws, drv, 2)
+    pics = [t[1] for _r, t in j._targets if t[0] == "cpicked"]
+    assert pics and 5 not in pics                     # the coin is the score's already
+    j.tap(("cpicked", pics[0]))
+    var = R.counters(j.program())[-1]["p"]["var"]
+    assert R.counters(j.program())[-1]["p"]["pic"] == pics[0]
+    j.tap(("counter", var))
+    assert (j.pick["kind"], j.pick["lo"], j.pick["hi"]) == ("cnum", 0, 10)
+    _frames(ws, drv, 2)
+    j.tap(("num", 3))
+    j.tap(("chow", var))
+    b = R.counter_of(j.program(), var)
+    assert (b["p"]["start"], b["p"]["show"]) == (3, R.EACH)
+    j.edit(R.add_rule, R.LEVEL, "reach:" + var, [R.make_action(j.program(), "again")])
+    i = len(R.strips(j.program(), R.LEVEL)) - 1
+    _frames(ws, drv, 2)
+    j.tap(("tile", i, -1))
+    assert j.pick["kind"] == "num" and j.pick["cur"] == 0
+    _frames(ws, drv, 2)
+    j.tap(("num", 1))
+    assert R.when_number(R.strips(j.program(), R.LEVEL)[i].stmt) == 1
+    _frames(ws, drv, 2)
+    _shot(ws, "counters")
+    j.undo()
+    assert R.when_number(R.strips(j.program(), R.LEVEL)[i].stmt) == 0
+    j.tap(("counter", var))
+    j.tap(("bin",))
+    assert R.counter_of(j.program(), var) is None
+    j.undo()
+    assert R.counter_of(j.program(), var) is not None
 
 
 def _apex(ws, drv):
@@ -584,13 +723,13 @@ def test_undo_lands_on_the_page_it_changed_and_flashes_the_strip(junior):
     _tap(ws, drv, lambda t: t == ("page", "coin"))
     _tap(ws, drv, lambda t: t == ("tile", 0, 1))
     _tap(ws, drv, lambda t: t == ("bin",))
-    assert _acts(ws, "coin", 0) == ["score"]
+    assert _acts(ws, "coin", 0) == ["plus:score"]
     _tap(ws, drv, lambda t: t == ("page", "moy"))
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert j.page == "coin" and j.flash[:2] == ("coin", 0)
-    assert _acts(ws, "coin", 0) == ["score", "gone"]
+    assert _acts(ws, "coin", 0) == ["plus:score", "gone"]
     _tap(ws, drv, lambda t: t == ("undo", True))
-    assert _acts(ws, "coin", 0) == ["score"]
+    assert _acts(ws, "coin", 0) == ["plus:score"]
 
 
 def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
@@ -1878,7 +2017,7 @@ def _coin_sound(ws, drv):
     _tap(ws, drv, lambda t: t == ("page", "coin"))
     j.edit(lambda p: R.strips(p, "coin")[0].acts.insert(1, R.make_action(p, "sfx")))
     _frames(ws, drv, 2)
-    assert _acts(ws, "coin", 0) == ["score", "sfx", "gone"]
+    assert _acts(ws, "coin", 0) == ["plus:score", "sfx", "gone"]
 
 
 @pytest.fixture
@@ -2383,7 +2522,8 @@ def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):
     pics = j.pics
     for key in R.triggers(prog, "moy", ["coin"]) + ["touch:coin"]:
         kind, _c, _a = key.partition(":")
-        assert pics.has(kind if kind in ("bump", "touch") else key), key
+        if kind != "reach":              # a counter's: its own picture (§2.4)
+            assert pics.has(kind if kind in ("bump", "touch") else key), key
     for name in [a for a in R.ACTIONS if not a.startswith("move:")]:
         assert pics.has(name), name
     for name in list(J._PIC.values()) + list(J._MARK):

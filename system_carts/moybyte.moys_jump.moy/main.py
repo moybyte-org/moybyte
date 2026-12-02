@@ -163,6 +163,15 @@ def _move(a, way, n):
     a.x = x
     a.y = y
 
+def _counter(v, s, x, y, how):
+    if how == 'each':
+        for i in range(int(max(0, min(v, 10)))):
+            spr(s, x + i * 9, y)
+        return
+    spr(s, x, y)
+    print(v, x + 11, y + 2, col('dark_blue'))
+    print(v, x + 10, y + 1, col('white'))
+
 def _ax(a):
     return a.x if a else 0
 
@@ -441,9 +450,7 @@ def _draw():
     map()
     draw_scene()
     camera(0, 0)
-    spr(5, 2, 2)
-    print(score, 13, 4, col("dark_blue"))
-    print(score, 12, 3, col("white"))
+    _counter(score, 5, 2, 2, "number")
     spr(10, 142, 2)
     print((level + 1), 153, 4, col("dark_blue"))
     print((level + 1), 152, 3, col("white"))

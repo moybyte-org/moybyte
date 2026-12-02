@@ -354,6 +354,9 @@ def _render_expr(value, ctx):
     # #109: an actor reporter (actor_touching) references the current for_each_actor
     # loop var via {__actor__}; None (outside a for-each) makes touching() return False.
     filled["__actor__"] = ctx.actor_var if ctx.actor_var else "None"
+    if "{__key__}" in template:         # a key of its own in the program (`_reach`)
+        filled["__key__"] = str(ctx.tl[0])
+        ctx.tl[0] += 1
     return _fill(template, filled)
 
 
@@ -811,6 +814,29 @@ _HELPER_TL = (
     "    t[2] = 0\n"
 )
 
+# Editor Junior's counter (docs/junior_learning_2026-12.md §2.4): sheet tile
+# s and the number beside it, shadowed, or the tile once for each (ten at
+# most, 9 px apart).
+_HELPER_COUNTER = (
+    "def _counter(v, s, x, y, how):\n"
+    "    if how == 'each':\n"
+    "        for i in range(int(max(0, min(v, 10)))):\n"
+    "            spr(s, x + i * 9, y)\n"
+    "        return\n"
+    "    spr(s, x, y)\n"
+    "    print(v, x + 11, y + 2, col('dark_blue'))\n"
+    "    print(v, x + 10, y + 1, col('white'))\n"
+)
+# "counter reaches n": true on the frame the counter becomes n, once for the
+# rule: its last answer is kept under the rule's own key, so the things of a
+# kind running one rule see the edge once between them.
+_HELPER_REACH = (
+    "_RCH = {}\n"
+    "def _reach(k, v, n):\n"
+    "    w = _RCH.get(k)\n"
+    "    _RCH[k] = v\n"
+    "    return v == n and w is not None and w != n\n"
+)
 # Editor Junior's "bumps the ground": the edge of a Ground cell at any side
 # of the actor's 8-pixel box, kept on the actor.
 _HELPER_GBUMP = (
@@ -1142,6 +1168,21 @@ def _uses(trees, needle):
 
     walk_tree(trees, visit)
     return found[0]
+
+
+def _counter_starts(trees):
+    """var -> the start of its first counter block in `trees` (a number)."""
+    out = {}
+
+    def visit(node):
+        if node.get("t") == "counter":
+            p = node.get("p") or {}
+            v, n = p.get("var"), p.get("start", 0)
+            if isinstance(v, str) and v not in out and _is_number(n):
+                out[v] = n
+
+    walk_tree(trees, visit)
+    return out
 
 
 def collect_vars(program):
@@ -1554,11 +1595,13 @@ def compile_blocks(program):
         out.append("")
         out.append("import math")
 
-    # module-level declarations: variables start at 0, lists start empty.
+    # module-level declarations: variables start at 0 (a counter's at its
+    # start), lists start empty.
     if known_vars or known_lists:
         out.append("")
+        starts = _counter_starts(use_trees)
         for v in known_vars:
-            out.append(v + " = 0")
+            out.append(v + " = " + _render_number(starts.get(v, 0)))
         for lst in known_lists:
             out.append(lst + " = []")
 
@@ -1601,6 +1644,12 @@ def compile_blocks(program):
     if _uses_any(use_trees, _TL):
         out.append("")
         out.append(_HELPER_TL.rstrip("\n"))
+    if _uses(use_trees, "counter"):
+        out.append("")
+        out.append(_HELPER_COUNTER.rstrip("\n"))
+    if _uses(use_trees, "counter_reaches"):
+        out.append("")
+        out.append(_HELPER_REACH.rstrip("\n"))
     if _uses(use_trees, "list_get"):
         out.append("")
         out.append(_HELPER_LGET.rstrip("\n"))

@@ -69,6 +69,8 @@ TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
 TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
 SOLID_W, SOLID_H = 72, 64        # a thing's solid switch: its picture, then the switch
+HOW_W = 84                       # a counter's look in the game, beside its tile
+COUNTERS = -2                    # a picker's `strip` while it is the counters row's
 # The narrowest work area a page lays out in (Music's four chords and its
 # Hear tile); the game's column beside it, and the Play column that stands
 # for it where the content rect has no room for the game.
@@ -98,8 +100,9 @@ _PAINT = ("ptool", "mirror", "swatch", "pic")
 _DRAWER = ("drawer", "new", "tray")
 _MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "clip", "rec",
           "rgo", "rhear", "rkeep", "ragain")
-_WORDY = ("solid", "tile", "pick", "ptool", "mirror", "pic", "chord", "inst", "drums", "hear",
-          "ready", "clip", "rec", "stamp", "drawer", "new", "eye", "moveto", "wide")
+_WORDY = ("solid", "counter", "chow", "cnew", "cpicked", "tile", "pick", "ptool", "mirror",
+          "pic", "chord", "inst", "drums", "hear", "ready", "clip", "rec", "stamp", "drawer",
+          "new", "eye", "moveto", "wide")
 # The stamps a drag carries onto a drawer's tab (`Kinds.move`).
 _CARRIED = ("stamp", "pic")
 DRAG = 12                       # a stamp's press moving this far carries it
@@ -171,6 +174,8 @@ def trigger_word(key):
         return "bumps the ground"
     if key == "dice":
         return "sometimes"
+    if kind == "reach":
+        return arg + " reaches"
     return key
 
 
@@ -720,10 +725,19 @@ class Junior:
         if kind == "grey":
             app.leave_junior(block=t[1])
             return
+        if kind in ("counter", "chow", "cnew", "cpicked"):
+            self._counter_tap(t)
+            return
         # a strip's tile, its +, or "+ rule": its picker, a number tile's numbers
         i, j = t[1], t[2]
         if i >= 0:
             self.touched = (self._page(), i, j)
+        if kind == "tile" and j < 0 and i >= 0:
+            n = R.when_number(self.strips()[i].stmt)
+            if n is not None:               # "reaches n": its number (§2.4)
+                lo, hi = R.COUNTER_RANGE
+                self.pick = {"kind": "num", "strip": i, "tile": -1, "lo": lo, "hi": hi, "cur": n}
+                return
         if kind == "tile" and j >= 0:
             s = self.strips()[i]
             b = s.acts[j]
@@ -736,6 +750,46 @@ class Junior:
                              "cur": R.number_of(b)}
                 return
         self.pick = {"kind": kind, "strip": i, "tile": j}
+
+    def _counter_tap(self, t):
+        """A tap on the counters row (§2.4): a counter opens the number it
+        starts at, its look flips between the number and one each, the +
+        opens the pictures a new one can wear, a picture taken is a new
+        counter."""
+        kind = t[0]
+        if kind == "cnew":
+            self.pick = {"kind": "cpic", "strip": COUNTERS, "tile": -1}
+            return
+        self.pick = None
+        if kind == "cpicked":
+            self.edit(R.add_counter, t[1])
+            return
+        b = R.counter_of(self.program(), t[1])
+        if b is None:
+            return
+        if kind == "chow":
+            self.edit(R.set_counter, t[1], None,
+                      R.NUMBER if b["p"].get("show") == R.EACH else R.EACH)
+            return
+        lo, hi = R.COUNTER_RANGE
+        self.pick = {"kind": "cnum", "var": t[1], "strip": COUNTERS, "tile": -1, "lo": lo,
+                     "hi": hi, "cur": b["p"].get("start", 0)}
+
+    def counter_pictures(self):
+        """The pictures a new counter can wear: the things', then the other
+        pictures of the sheet, but those a counter wears already."""
+        k = self.kinds()
+        have = [b["p"].get("pic") for b in R.counters(self.program())]
+        out = []
+        for tag in k.tags():
+            t = k.tile_of(tag)
+            if t is not None and t not in have and t not in out:
+                out.append(t)
+        fl = self.ws.run.project.flags
+        for t in range(len(fl) if fl is not None else 0):
+            if t not in have and t not in out and not k.blank(t):
+                out.append(t)
+        return out
 
     def follow_hint(self):
         """Moy's hint followed (`Hints.follow`): hint 2, and the page its
@@ -785,6 +839,10 @@ class Junior:
     def _number(self, v):
         p = self.pick
         self.pick = None
+        if p is not None and p["kind"] == "cnum":
+            if v != p["cur"]:
+                self.edit(R.set_counter, p["var"], v)
+            return
         if p is not None and v != p["cur"]:
             self.edit(R.set_number, self._page(), p["strip"], p["tile"], v)
 
@@ -796,6 +854,9 @@ class Junior:
         if p is None:
             return
         pg = self._page()
+        if p["kind"] == "cnum":
+            self.edit(R.remove_counter, p["var"])
+            return
         if p["tile"] >= 0 and p["kind"] in ("tile", "num", "snd"):
             self.edit(R.remove_action, pg, p["strip"], p["tile"])
         else:
@@ -905,20 +966,34 @@ class Junior:
             return self.mapview().word(t)
         if t[0] == "solid":
             return "solid: on" if self.kinds().solid(t[1]) else "solid: off"
+        if t[0] in ("counter", "chow"):
+            b = R.counter_of(self.program(), t[1])
+            if b is None:
+                return t[1]
+            if t[0] == "chow":
+                return "shows one each" if b["p"].get("show") == R.EACH else "shows the number"
+            return t[1] + " starts at " + str(b["p"].get("start", 0))
+        if t[0] == "cnew":
+            return "a new counter"
+        if t[0] == "cpicked":
+            return "this picture"
         prog = self.program()
         if t[0] == "pick":
             key = t[1]
-            return R.ACTIONS[key][2] if key in R.ACTIONS else trigger_word(key)
+            ai = R.action_info(key)
+            return ai[2] if ai is not None else trigger_word(key)
         i, j = t[1], t[2]
         s = self.strips()[i]
         if j < 0:
-            return trigger_word(s.when) if s.when else "no tile in Junior"
+            n = R.when_number(s.stmt)
+            w = trigger_word(s.when) if s.when else "no tile in Junior"
+            return w + " " + str(n) if n is not None and type(w) is str else w
         b = s.acts[j]
         a = R.action_of(prog, b)
         return self._action_word(a, b) if a else "no tile in Junior"
 
     def _action_word(self, a, b):
-        w = R.ACTIONS[a][2]
+        w = R.action_info(a)[2]
         n = R.number_of(b)
         return w + " " + str(n) if n is not None and a != "sfx" and a != "music" else w
 
@@ -1243,6 +1318,8 @@ class Junior:
         sy = y + (WHO_H + 10) * u
         if pg != R.LEVEL and pg != self.hero() and self.kinds().tile_of(pg) is not None:
             sy = self._solid_row(cv, th, pg, x, sy, u)
+        if pg == R.LEVEL:
+            sy = self._counters(cv, th, x, sy, w, u)
         ss = R.strips(prog, pg)
         pitch = (STRIP_H + STRIP_GAP) * u
         fits = max(1, (y + h - sy - 48 * u) // pitch)
@@ -1298,6 +1375,65 @@ class Junior:
         self._rows.append(row)
         return y + (SOLID_H + 10) * u
 
+    def _counters(self, cv, th, x, y, w, u):
+        """The level's counters row (§2.4): a tile a counter, its picture
+        and the number it starts at in dots, beside it how it shows in the
+        game (its picture and the number, or the picture once for each),
+        then a dashed + for a new one; the y under it."""
+        H = SOLID_H * u
+        self._crow = (y, H)
+        p = self.pick
+        row = []
+        tx = x
+        for b in R.counters(self.program()):
+            if tx + H + HOW_W * u > x + w - H:      # the rest wait for room
+                break
+            c = b["p"]
+            var = c["var"]
+            on = p is not None and p.get("var") == var
+            r = (tx, y, H, H)
+            cv.rrect(r[0], r[1], H, H, 12 * u, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 * u)
+            self._tile_sprite(cv, c.get("pic", 0), tx + (H - 32 * u) // 2, y + 6 * u, 4 * u)
+            self._dots(cv, c.get("start", 0), tx, y + H - 12 * u, H,
+                       th["selection_ink"] if on else th["ink"], u)
+            self._word(cv, th, r, var, u)
+            self._target(r, ("counter", var), row)
+            hr = (tx + H + 4 * u, y, HOW_W * u, H)
+            self._how(cv, th, c, hr, u)
+            self._target(hr, ("chow", var), row)
+            tx += H + HOW_W * u + 16 * u
+        r = (tx, y, H, H)
+        on = p is not None and p["kind"] == "cpic"
+        self._dashed(cv, r, th["value"] if on else th["border"], u)
+        self.mark(cv, "plus", r, th["value"] if on else th["ink_dim"])
+        self._word(cv, th, r, "new", u)
+        self._target(r, ("cnew",), row)
+        self._rows.append(row)
+        return y + H + (26 if self.words else 10) * u
+
+    def _how(self, cv, th, c, r, u):
+        """How counter `c` shows in the game, in `r`: its picture and its
+        number, or the picture once for each (three of them)."""
+        x, y, w, h = r
+        cv.rrect(x, y, w, h, 12 * u, th["surface"], th["border"], 2 * u)
+        pic = c.get("pic", 0)
+        S = 16 * u
+        cy = y + (h - S) // 2
+        if c.get("show") == R.EACH:
+            for k in range(3):
+                self._tile_sprite(cv, pic, x + 8 * u + k * (S + 6 * u), cy, 2 * u)
+            word = "one each"
+        else:
+            n = str(c.get("start", 0))
+            k = 2 * u
+            tw = S + 6 * u + len(n) * 8 * k
+            sx = x + (w - tw) // 2
+            self._tile_sprite(cv, pic, sx, cy, 2 * u)
+            cv.print(n, sx + S + 6 * u, cy, th["ink"], k)
+            word = "number"
+        self._word(cv, th, r, word, u)
+
     def _strip(self, cv, th, prog, s, i, x, y, w, u, flash):
         """Strip `s` (the page's `i`th): its trigger, an arrow, its actions
         and a dashed + where the next action goes."""
@@ -1316,7 +1452,7 @@ class Junior:
             self._target((tx, ty, T, T), ("grey", s.stmt), row)
             self._rows.append(row)
             return
-        self._when(cv, th, s.when, (tx, ty, T, T), u)
+        self._when(cv, th, s.when, (tx, ty, T, T), u, n=R.when_number(s.stmt))
         self._target((tx, ty, T, T), ("tile", i, -1), row)
         tx += T + 6 * u
         self.mark(cv, "then", (tx, ty, 26 * u, T), th["ink_dim"])
@@ -1372,16 +1508,21 @@ class Junior:
         else:
             _ui.hints(cv, th, r, items, True, answer=False)
 
-    def _when(self, cv, th, key, r, u, words=True):
+    def _when(self, cv, th, key, r, u, words=True, n=None):
         """A trigger's tile: its picture (junior_pics.py), a button's in the
         face of the input in use, a bump's with this page's thing and the
-        other where they meet."""
+        other where they meet; a counter's "reaches" its picture with an
+        equals sign, its number `n` in dots."""
         e = self._tile(cv, th, R.WHEN, r, u)
         f, _e = self.tint(R.WHEN)
         kind, _c, arg = key.partition(":")
         name = kind if kind in ("bump", "touch") else key
         self.pics.roles(th, e, f, th["ink"])
-        if not self.pics.draw(self, cv, name, r[0] + (r[2] - 48 * u) // 2,
+        if kind == "reach":
+            self._count_pic(cv, th, arg, "=", r, e, 5 * u if n is not None else 0, u)
+            if n is not None:
+                self._dots(cv, n, r[0], r[1] + r[3] - 9 * u, r[2], e, u)
+        elif not self.pics.draw(self, cv, name, r[0] + (r[2] - 48 * u) // 2,
                               r[1] + (r[3] - 48 * u) // 2, 48 * u, self._me(), arg):
             # a trigger no page offers (an older program's press of left
             # or right): its arrow, else its word
@@ -1390,7 +1531,30 @@ class Junior:
             else:
                 _ui.label(cv, r, _DIR_WORD.get(arg, "?"), e, 1)
         if words:
-            self._word(cv, th, r, trigger_word(key), u)
+            w = trigger_word(key)
+            self._word(cv, th, r, w + " " + str(n) if n is not None else w, u)
+
+    def _count_pic(self, cv, th, var, sign, r, ink, lift, u):
+        """Counter `var`'s picture centred in tile `r` (raised by `lift`),
+        a plain score's where it has no counter, with a badge in `ink` at
+        its corner: "+", "-" or "=" (§5)."""
+        b = R.counter_of(self.program(), var)
+        x, y, w, h = r
+        if b is not None:
+            S = 32 * u
+            px, py = x + (w - S) // 2 - 4 * u, y + (h - S) // 2 - lift
+            self._tile_sprite(cv, b["p"].get("pic", 0), px, py, 4 * u)
+        else:
+            S = 40 * u
+            px, py = x + (w - S) // 2 - 4 * u, y + (h - S) // 2 - lift
+            self.pics.draw(self, cv, "score", px, py, S, self._me())
+        bx, by, rad = px + S + 2 * u, py + S - 4 * u, 8 * u
+        cv.circ(bx, by, rad, ink)
+        cv.rect(bx - 5 * u, by - u - (2 * u if sign == "=" else 0), 10 * u, 2 * u, 7)
+        if sign == "=":
+            cv.rect(bx - 5 * u, by + u, 10 * u, 2 * u, 7)
+        elif sign == "+":
+            cv.rect(bx - u, by - 5 * u, 2 * u, 10 * u, 7)
 
     def _me(self):
         """The thing whose page is open, which a picture's figure shows."""
@@ -1400,13 +1564,18 @@ class Junior:
     def _act(self, cv, th, a, b, r, u, words=True):
         """An action's tile: its picture in its kind's tint (the page's own
         thing as its figure), a number as its count of pips."""
-        e = self._tile(cv, th, R.ACTIONS[a][0], r, u)
-        f, _e = self.tint(R.ACTIONS[a][0])
+        kind = R.action_info(a)[0]
+        e = self._tile(cv, th, kind, r, u)
+        f, _e = self.tint(kind)
         x, y, w, h = r
         n = R.number_of(b) if b is not None else None
         lift = 5 * u if n is not None else 0
         self.pics.roles(th, e, f, th["ink"])
-        if self.pics.draw(self, cv, a, x + (w - 48 * u) // 2, y + (h - 48 * u) // 2 - lift,
+        var = R.counter_var(a)
+        if var is not None:                # a counter with its + or - badge
+            self._count_pic(cv, th, var, "-" if a.startswith(R.MINUS) else "+", r, e,
+                            lift, u)
+        elif self.pics.draw(self, cv, a, x + (w - 48 * u) // 2, y + (h - 48 * u) // 2 - lift,
                           48 * u, self._me()):
             pass                           # its picture in colour
         elif a.startswith("move:"):        # a thick arrow pointing its way
@@ -1417,7 +1586,8 @@ class Junior:
         if n is not None:
             self._dots(cv, n, x, y + h - 9 * u, w, e, u)
         if words:
-            self._word(cv, th, r, self._action_word(a, b) if b is not None else R.ACTIONS[a][2], u)
+            self._word(cv, th, r, self._action_word(a, b) if b is not None else R.action_info(a)[2],
+                       u)
 
     def _dots(self, cv, n, x, y, w, ink, u):
         """`n` as light pips ringed dark, five a row (0 an empty ring in
@@ -1605,7 +1775,7 @@ class Junior:
             self._whose(cv, page, r, u)
             r[0] += T + 6 * u
             if stage < 2:
-                if act in R.ACTIONS:
+                if R.action_info(act) is not None:
                     self._act(cv, th, act, None, tuple(r), u, words=False)
                     self._dashed(cv, (r[0] - 3 * u, r[1] - 3 * u, T + 6 * u, T + 6 * u),
                                  th["value"], u)
@@ -1617,11 +1787,12 @@ class Junior:
                     r[0] += T + 4 * u
                     self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
                     r[0] += 28 * u
-                if act in R.ACTIONS:
+                if R.action_info(act) is not None:
                     self._act(cv, th, act, None, tuple(r), u, words=False)
             if self.words:
                 tw = trigger_word(when) if when else None
-                aw = R.ACTIONS[act][2] if act in R.ACTIONS else ""
+                ai = R.action_info(act)
+                aw = ai[2] if ai is not None else ""
                 pw = page[:1].upper() + page[1:] + "'s page: "
                 word = (tw[0], pw + tw[1] + ", " + aw) if type(tw) is tuple else \
                     pw + ((tw + ", ") if tw else "") + aw
@@ -1834,7 +2005,9 @@ class Junior:
         p = self.pick
         i = p["strip"]
         x0, sy0, _w, pitch, _f = self._geo
-        if i < 0:
+        if i == COUNTERS:
+            sy, sh = self._crow
+        elif i < 0:
             top = self._targets_rule_y()
             sy, sh = top, 40 * u
         else:
@@ -1863,6 +2036,12 @@ class Junior:
     def _src_x(self):
         """The middle of the tile the open picker came from."""
         p = self.pick
+        if p["strip"] == COUNTERS:
+            want = ("counter", p.get("var")) if p["kind"] == "cnum" else ("cnew",)
+            for (r, t) in self._targets:
+                if t == want:
+                    return r[0] + r[2] // 2
+            return 0
         for (r, t) in self._targets:
             if t[0] in ("tile", "add", "rule") and len(t) > 2 and t[1] == p["strip"] \
                     and (t[0] == "rule" or (t[2] == p["tile"] and t[0] == p["kind"])
@@ -1885,8 +2064,11 @@ class Junior:
             self._move_panel(cv, th, x, y, w, u)
             return
         nx = self._src_x()
-        if p["kind"] == "num":
+        if p["kind"] in ("num", "cnum"):
             self._numbers(cv, th, x, y, w, h, nx, u)
+            return
+        if p["kind"] == "cpic":
+            self._pictures(cv, th, x, y, w, nx, u)
             return
         if p["kind"] == "snd":
             px, py, _pw, _ph = self._panel(cv, th, x, y, w, 296 * u, nx, u)
@@ -1923,6 +2105,30 @@ class Junior:
         if p["kind"] != "rule":
             r = (px + 12 * u + (per - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
             self.bin_tile(cv, th, r, u, row)
+        if row:
+            rows.append(row)
+
+    def _pictures(self, cv, th, x, y, w, nx, u):
+        """A new counter's pictures (`counter_pictures`), three rows at
+        most, each its sheet tile big."""
+        C = CELL * u
+        G = CELL_GAP * u
+        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
+        pics = self.counter_pictures()[:3 * per]
+        nrows = max(1, (len(pics) + per - 1) // per)
+        ph = nrows * (C + G) - G + 24 * u
+        px, py, _pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
+        rows = self._rows
+        row = []
+        for k, t in enumerate(pics):
+            col, rr = k % per, k // per
+            r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
+            cv.rrect(r[0], r[1], C, C, 12 * u, th["surface_alt"], th["border"], 2 * u)
+            self._tile_sprite(cv, t, r[0] + (C - 40 * u) // 2, r[1] + (C - 40 * u) // 2, 5 * u)
+            self._target(r, ("cpicked", t), row)
+            if col == per - 1:
+                rows.append(row)
+                row = []
         if row:
             rows.append(row)
 
@@ -1978,13 +2184,14 @@ class Junior:
         self._rows.append(row)
 
     def _numbers(self, cv, th, x, y, w, h, nx, u):
-        """The number picker: the number big, a cell a value in two rows of
-        five, each up to 64 px as the width holds, its count of dots; the
-        bin."""
+        """The number picker: the number big, a cell a value in rows of
+        five (two at least), each up to 64 px as the width holds, its count
+        of dots; the bin at the last row's end."""
         p = self.pick
         G = NUM_GAP * u
         C = min(NUM_CELL * u, (w - 124 * u - 5 * G) // 6)
-        ph = 2 * (C + G) - G + 32 * u
+        nrows = max(2, (p["hi"] - p["lo"] + 5) // 5)
+        ph = nrows * (C + G) - G + 32 * u
         px, py, pw, _ = self._panel(cv, th, x, y, w, ph, nx, u)
         nb = (px + 16 * u, py + 16 * u, 80 * u, ph - 32 * u)
         cv.rrect(nb[0], nb[1], nb[2], nb[3], 14 * u, th["selection"])
@@ -2010,7 +2217,8 @@ class Junior:
             if col == 4:
                 rows.append(row)
                 row = []
-        self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (C + G), C, C), u, row)
+        self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (nrows - 1) * (C + G), C, C), u,
+                      row)
         rows.append(row)
 
     def _sprout(self, cv, r, s):

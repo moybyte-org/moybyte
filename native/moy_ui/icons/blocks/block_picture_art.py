@@ -2070,3 +2070,6 @@ PICTURES["ground_bumps"] = PICTURES["actor_bumps"]
 PICTURES["actor_home"] = PICTURES["repeat"]
 # Junior's dice is the random number's.
 PICTURES["dice"] = PICTURES["op_rnd"]
+# Junior's counter shows a variable as a picture; "reaches" is the equals.
+PICTURES["counter"] = PICTURES["var"]
+PICTURES["counter_reaches"] = PICTURES["op_eq"]
