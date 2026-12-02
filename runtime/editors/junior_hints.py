@@ -2,6 +2,8 @@
 #   Hints             Moy's hints and the stars: what Junior reads of the run it hosts
 #   Hints.watch       one frame of the run: progress, restarts, the level moving on
 #   Hints.current     the hint showing now: (kind, level or None, stage)
+#   Hints.goal_level  the level whose goal card Moy shows and whose page's tab wears the ring
+#   Hints._contacts   Moy touching a thing that does not work yet: Moy asks about it
 #   Hints.page        the page the showing hint's step is on; Hints.there, whether it is open
 #   Hints.follow      the hint followed: hint 2, its page for Junior to open
 #   Hints.path        the hand's steps through Junior's own targets, in order
@@ -19,9 +21,17 @@ holds, and the time the game has them, in Junior's frame and in its Play
 full screen alike (`EditorApp.junior_runs`). Per level it keeps the hero's
 furthest point to the right and how long it has played since that last grew.
 
-STUCK (§4.2). 15 seconds of play, or three restarts, with no new furthest
-point (in a cart whose field names a `goal` counter, no rise of it): hint 1. Another 15 seconds, two more restarts or the hint followed (a
-tap on Moy or on its bubble, or the more key): hint 2. Following a hint whose
+THE GOAL (§4.4). From a level's start, while it earns a star and has none,
+Moy's resting bubble is its goal card and its page's tab wears a ring
+(`goal_level`). Moy touching a thing of that page, or a solid thing (a
+closed door), while the fix is missing has Moy ask about it for a second
+(its picture and a "?", `asked`), and the touch counts toward the stall as
+a restart does.
+
+STUCK (§4.2). 10 seconds of play, or three restarts or touches, with no new
+furthest point (in a cart whose field names a `goal` counter, no rise of it):
+hint 1. Another 10 seconds, two more restarts or touches, or the hint
+followed (a tap on Moy or on its bubble, or the more key): hint 2. Following a hint whose
 step is on a page opens that page (`follow`, `Junior.follow_hint`), and the
 hand points at the step only there (`path`).
 The general hints: idle (30 seconds with no play and no edit), can't move
@@ -45,8 +55,9 @@ until a level is made after the ladder (`free`).
 import ui_draw as _ui
 import junior_rules as R
 
-STALL_S = 15.0                  # play with no new furthest point: a hint's next tier
-STALL_RESTARTS = (3, 2)         # restarts with no progress: hint 1, then hint 2
+STALL_S = 10.0                  # play with no new furthest point: a hint's next tier
+STALL_RESTARTS = (3, 2)         # restarts or touches with no progress: hint 1, then hint 2
+ASK_S = 1.0                     # Moy asks about a touched thing that does not work yet
 IDLE_S = 30.0                   # no play and no edit on a starter
 STILL_S = 3.0                   # left or right held with the hero still
 RUNAWAY = (3, 2.0)              # restarts within that many seconds of Junior's frames
@@ -78,6 +89,9 @@ class Hints:
         self._gv = None             # the goal counter's value when last read
         self.stall = 0.0            # play since the furthest point last grew
         self.restarts = 0           # restarts since it last grew
+        self.bumps = 0              # touches of a thing that does not work yet, since
+        self.asks = []              # (level, tag, until): Moy asks about a touched thing
+        self._touch = set()         # the things the hero touched last frame (ids)
         self.stage = 0              # 0 none, 1 hint 1, 2 hint 2
         self.kind = None            # the hint showing: LEVEL or a general one
         self.mark = False           # a small "?": a hint went, it may come back
@@ -273,6 +287,7 @@ class Hints:
         if on:
             self.stall = 0.0
             self.restarts = 0
+            self.bumps = 0
         elif playing:
             self.stall += dt
         # standing: one height for a few frames
@@ -291,7 +306,33 @@ class Hints:
         else:
             self.still = 0.0
         self._last_x = a.x
+        self._contacts(level, a, on)
         self._raise()
+
+    def _contacts(self, level, a, on):
+        """Moy touching a thing that does not work yet (§4.4): a thing of
+        the goal level's page, or a solid thing (a closed door), within a
+        pixel, while that level's fix is missing. A touch begun has Moy ask
+        about the thing for ASK_S and, with no progress in the frame, counts
+        toward the stall as a restart does."""
+        self.asks = [q for q in self.asks if q[2] > self.clock]
+        k = self.goal_level()
+        touch = set()
+        sc = self.ws.ns.get("_moy_scenes")
+        if k is not None and sc is not None and not self.target(k):
+            page = self.challenge(k).get("page")
+            kinds = self.j.kinds()
+            for o in sc.world().actors():
+                if o is a or abs(o.x - a.x) > 8 or abs(o.y - a.y) > 8 \
+                        or (o.tag != page and not kinds.solid(o.tag)):
+                    continue
+                touch.add(id(o))
+                if id(o) not in self._touch:
+                    self.asks.append((level, o.tag, self.clock + ASK_S))
+                    if not on:
+                        self.bumps += 1
+                    self.ws.mark_dirty()
+        self._touch = touch
 
     def _restarted(self):
         now = self.clock
@@ -312,8 +353,10 @@ class Hints:
             self.star(was)
         self.stall = 0.0
         self.restarts = 0
+        self.bumps = 0
         self.falls = 0
         self.recent = []
+        self.asks = []
         self._go()
 
     def _raise(self):
@@ -330,9 +373,10 @@ class Hints:
             self._show(IDLE, 1)
             return
         tier = 0
-        if self.stall >= 2 * STALL_S or self.restarts >= sum(STALL_RESTARTS):
+        tries = self.restarts + self.bumps
+        if self.stall >= 2 * STALL_S or tries >= sum(STALL_RESTARTS):
             tier = 2
-        elif self.stall >= STALL_S or self.restarts >= STALL_RESTARTS[0]:
+        elif self.stall >= STALL_S or tries >= STALL_RESTARTS[0]:
             tier = 1
         if tier > (self.stage if self.kind == LEVEL else 0):
             self._show(LEVEL, tier)
@@ -375,6 +419,7 @@ class Hints:
             self._go()
             self.stall = 0.0
             self.restarts = 0
+            self.bumps = 0
 
     def follow(self):
         """The hint followed (a tap on Moy or on its bubble, or the more
@@ -405,6 +450,26 @@ class Hints:
         if self.challenge(n) is None:
             return None
         return self.wanted(n)
+
+    def goal_level(self):
+        """The level whose goal card Moy's resting bubble shows and whose
+        page's tab wears the ring (§4.4): while the frame's level earns a
+        star and has none, its wanted level (§4.3); a level with its star
+        whose needed fix went missing, that level; else None."""
+        n = self.j.level
+        if not self.earns(n):
+            return None
+        k = self.wanted(n)
+        if k == n and n in self.stars():
+            return None
+        return k
+
+    def asked(self):
+        """The tag of the thing Moy asks about now (`_contacts`), or None."""
+        for lv, tag, until in reversed(self.asks):
+            if lv == self._level and until > self.clock:
+                return tag
+        return None
 
     def current(self):
         """(kind, its challenge's level or None, stage), or None."""

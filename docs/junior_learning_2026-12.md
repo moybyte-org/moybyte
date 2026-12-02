@@ -613,10 +613,16 @@ shows when the child comes back.
 Junior keeps, per level, the hero's furthest point to the right and the time
 played since it last grew. Play time is time in which the game has the keys
 and is not paused.
-- **Stalled:** 15 seconds of play without a new furthest point, or three
-  restarts of the level without one. Hint 1 shows.
-- **Still stalled:** another 15 seconds of play, or two more restarts, or
-  the hint followed (§4.4). Hint 2 shows.
+- **Stalled:** 10 seconds of play without a new furthest point, or three
+  restarts of the level or touches of a thing that does not work yet
+  (§4.4) without one. Hint 1 shows.
+- **Still stalled:** another 10 seconds of play, or two more restarts or
+  touches, or the hint followed (§4.4). Hint 2 shows.
+- **The timing (owner, 2026-12-02: "very hard since you don't really know
+  how to pass each level").** It was 15 seconds and restarts alone, and a
+  child saw nothing of what was wrong before it. The goal card (§4.4) now
+  says what from the level's start, so hint 1 is the next step (which tile)
+  and comes sooner, and pushing against the closed door counts as trying.
 
 Watching progress rather than a fixed spot keeps it true when the child has
 moved the gap or the wall: wherever Moy stops making progress is where the
@@ -656,6 +662,28 @@ child is stuck.
 
 ### 4.4 How a hint looks and goes
 
+- **The goal card is Moy's resting bubble** from a level's start, while
+  the level earns a star and has none (or a level it needs lost its fix,
+  §4.3: that level's card), with no wait: what does not work and what
+  winning looks like, in pictures. Whose page (the coin, Moy, the cloud),
+  the trigger its fix wants (Moy bumps me, A pressed, always) or, for a
+  number, the tile whose number it wants, and a "?"; an arrow; then Moy by
+  the flag where a flag stands on the level, by the goal counter's picture
+  in a cart with one (Catch the Stars), else Moy and an arrow out of the
+  open edge. It never shows the missing action: that is hint 1's. A tap on
+  it opens whose page on Rules. With **Aa** on: "The coin's page needs a
+  rule for the end".
+- **The ring:** while the goal card's level is unfixed, its page's tab on
+  Rules wears a ring in the hint ink, so the card's first picture and the
+  tab to tap match.
+- **Moy asks on a touch.** When Moy touches (or stands against, within a
+  pixel) a thing of the goal card's page, or a solid thing (a closed door
+  or gate), while that level's fix is missing, Moy's bubble shows the
+  thing's picture and a big "?" for a second: the silent coin, the closed
+  door, the flag that does nothing, the still cloud. The touch counts
+  toward the stall (§4.2). The "?" is Moy's, beside the game, not drawn
+  over the thing: the playtest is a window docked over the Run slot, and
+  Junior never writes into the run (L1).
 - **Moy is in Junior's corner,** the bubble beside the game, never over it.
   The bubble holds pictures only: the same tile pictures the Rules page shows
   and a miniature of the game where it helps. With **Aa** on, a short line of

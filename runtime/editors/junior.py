@@ -8,6 +8,7 @@
 #   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
 #   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
 #   Junior._counters  the level page's counters row (§2.4); _counter_tap its taps
+#   Junior._goal      the level's goal card, Moy's resting bubble; _asked, Moy asking about a thing
 """Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
 Editor's mode for young children on a big screen, entered per cart through
 its manifest's `"moybyte": {"editor": "junior"}` (`EditorApp.junior_for`).
@@ -27,9 +28,10 @@ JUNIOR), drawn and driven here instead of through panes:
   docked by `_dock`), the keys' pill under it and Play; where the content
   rect has no room for the game beside the narrowest work area (a desk
   window), Play alone in its column, the game held;
-- Moy in the corner with a hint in pictures, or after a key or pad press
-  the focus ring and the hint strip; a hint followed (a tap on Moy or its
-  bubble, or the more key) opens the page its step is on and points there.
+- Moy in the corner with the level's goal card, a hint in pictures, or
+  after a key or pad press the focus ring and the hint strip; a hint
+  followed (a tap on Moy or its bubble, or the more key) opens the page its
+  step is on and points there.
 
 Every frame lays out from the content rect (`draw`); the window stops at
 `minimum()`. The pictures are Junior's own: its tiles', the rail's and the
@@ -58,6 +60,8 @@ import junior_kinds as K
 import junior_hints as Hn
 import junior_pics as _pics
 from ticks import _ticks_ms, _ticks_diff
+
+_ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's "?"
 
 # The design's measures, in desk units (README "Editor Junior"): the rail's
 # tabs (a tab its pitch less 12, as big as the height holds between TAB_MIN
@@ -663,6 +667,10 @@ class Junior:
             return
         if kind in ("moy", "hint"):
             self.follow_hint()
+            return
+        if kind == "goal":
+            self.tap(("tab", "rules"))
+            self.tap(("page", t[1]))
             return
         if kind == "hintx":
             self.hints.dismiss()
@@ -1294,10 +1302,16 @@ class Junior:
         shown = self.shown_pages()
         wide = (230 if self.words else 150) * u
         narrow = max(48 * u, min(64 * u, (w - wide) // max(1, len(shown) - 1) - 10 * u))
+        k = self.hints.goal_level()
+        ringed = self.hints.challenge(k).get("page") if k is not None else None
         for key, tag in shown:
             on = key == pg
             tw = wide if on else narrow
             r = (tx, y, tw, WHO_H * u)
+            if key == ringed:                       # the page whose fix the level wants
+                g = 4 * u
+                cv.rrect(r[0] - g, r[1] - g, r[2] + 2 * g, r[3] + 2 * g, 15 * u, None,
+                         th["value"], 3 * u)
             cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 * u)
             ink = th["selection_ink"] if on else th["ink"]
@@ -1740,6 +1754,14 @@ class Junior:
             return
         if self.hints.mark:
             self._ask(cv, (mx + 44 * u, my - 18 * u, 24 * u, 24 * u), th["value"], 2 * u)
+        k = hn.goal_level()
+        ask = hn.asked()
+        if k is not None and ask is not None:
+            self._asked(cv, th, ask, mx, my, u)
+            return
+        if k is not None:
+            self._goal(cv, th, k, mx, my, u)
+            return
         bx, by = mx - 124 * u, my - 30 * u
         bw, bh = 112 * u, 64 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], th["border"], 2 * u)
@@ -1845,6 +1867,70 @@ class Junior:
         x = (bx + bw - 30 * u, by + 4 * u, 26 * u, 26 * u)
         self.small(cv, "close", x, th["ink_dim"])
         self._target(x, ("hintx",))
+
+    def _goal(self, cv, th, n, mx, my, u):
+        """Level `n`'s goal card, Moy's resting bubble from the level's
+        start (§4.4): what does not work (whose page, the challenge's
+        trigger or the tile whose number it wants, a "?") and what winning
+        looks like (the hero by the flag where one stands on the level, by
+        the goal counter's picture in a cart with one, else at the open
+        edge). A tap opens whose page on Rules."""
+        hn = self.hints
+        c = hn.challenge(n)
+        page = c.get("page")
+        rule = c.get("rule") or c.get("add")
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        T = 44 * u
+        x, y = bx + 8 * u, by + 10 * u
+        self._whose(cv, page, (x, y, T, T), u)
+        x += T + 4 * u
+        if isinstance(rule, list) and len(rule) == 2:
+            self._when(cv, th, rule[0], (x, y, T, T), u, words=False)
+        elif R.action_info(c.get("number")) is not None:
+            self._act(cv, th, c["number"], None, (x, y, T, T), u, words=False)
+        x += T + 4 * u
+        self._ask(cv, (x, y, 28 * u, T), th["value"], 3 * u)
+        x += 30 * u
+        self.mark(cv, "then", (x, y + 10 * u, 24 * u, 24 * u), th["ink_dim"])
+        x += 26 * u
+        hero = self.hero()
+        if hero:
+            self._sprite(cv, hero, x, y + 6 * u, 4 * u)
+        x += 36 * u
+        win = "end"
+        prog = self.program()
+        goal = hn.goal()
+        flag = self.kinds().tile_of("flag")
+        m = self.mapview()
+        if flag is not None and self.level < m.count() and any(
+                a.get("tag") == "flag" for a in m.scene(self.level).rows):
+            self._tile_sprite(cv, flag, x, y + 6 * u, 4 * u)
+            win = "the flag"
+        elif goal is not None and R.counter_of(prog, goal) is not None:
+            self._tile_sprite(cv, R.counter_of(prog, goal)["p"].get("pic", 0), x, y + 6 * u,
+                              4 * u)
+            win = "more " + goal
+        else:
+            self.small(cv, "arrow_right", (x, y, 32 * u, T), th["value"])
+        if self.words:
+            who = "Moy" if page == hero else page[:1].upper() + page[1:]
+            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+                      who + "'s page needs " + ("a bigger number" if c.get("number")
+                                                else "a rule") + " for " + win, th["ink"], 1)
+        self._target((bx, by, bw, bh), ("goal", page))
+
+    def _asked(self, cv, th, tag, mx, my, u):
+        """Moy asking about the thing it touched that does not work yet
+        (`Hints.asks`): its picture and a big "?", for a second, in place of
+        the goal card. The playtest is a window docked over the Run slot and
+        Junior never writes into the run (L1), so the "?" is Moy's, not
+        drawn over the thing."""
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 120 * u, u, th["value"])
+        self._sprite(cv, tag, bx + 10 * u, by + 12 * u, 5 * u)
+        self._ask(cv, (bx + 58 * u, by + 8 * u, 48 * u, 48 * u), th["value"], 5 * u)
+        self._target((bx, by, bw, bh), ("goal", self.hints.challenge(
+            self.hints.goal_level()).get("page")))
+        self.ws.request_frame()
 
     def _bubble(self, cv, th, mx, my, bw, u, edge):
         """A bubble `bw` wide beside Moy at (`mx`, `my`), its tail at Moy,
@@ -1971,8 +2057,13 @@ class Junior:
             self._sprite(cv, page, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
 
     def _ask(self, cv, r, ink, s):
-        """Moy's "?", a pixel glyph `s` px a pixel, centred in `r`."""
-        cv.print("?", r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2, ink, s)
+        """Moy's "?", five pixels by seven at `s` px a pixel, centred in
+        `r` (the font's "?" stays at the font's size)."""
+        x0, y0 = r[0] + (r[2] - 5 * s) // 2, r[1] + (r[3] - 7 * s) // 2
+        for y, row in enumerate(_ASK):
+            for x in range(5):
+                if row >> (4 - x) & 1:
+                    cv.rect(x0 + x * s, y0 + y * s, s, s, ink)
 
     def _hand(self, cv, th, u):
         """Hint 2's hand on the next step of its path (§4.4); a picker's

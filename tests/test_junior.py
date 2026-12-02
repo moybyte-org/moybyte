@@ -2262,6 +2262,57 @@ def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junio
     assert pointed() == ("add", 1, -1)
 
 
+def test_a_level_opens_on_its_goal_and_a_touch_of_what_does_not_work_asks(junior):
+    """From a level's start Moy's resting bubble is its goal card (§4.4):
+    whose page, the trigger its fix wants, a "?", then Moy at the end; that
+    page's tab wears a ring, and a tap on the card opens the page. Moy at
+    Level 4's closed door gets a "?" over it, and three touches with no
+    progress are hint 1, with no stall waited; a level with its star has no
+    card."""
+    ws, drv = junior
+    j = _j(ws)
+    hn = j.hints
+    th = ws.theme_colors
+    _jump(ws, drv)
+    hn.card = False
+    j.play_level(3)
+    _frames(ws, drv, 3)
+    assert hn.current() is None and hn.goal_level() == 3
+    _rect(ws, lambda t: t == ("goal", "coin"))
+    _shot(ws, "goal-card")
+    _tap(ws, drv, lambda t: t == ("goal", "coin"))
+    assert (j.tab, j.page) == ("rules", "coin")
+    from runtime.host_canvas import make_system_canvas
+    ink = make_system_canvas(1, 1)
+    ink.rect(0, 0, 1, 1, th["value"])
+    cv = ws.glass_canvas
+    at = lambda x, y: memoryview(cv._buf).cast("H")[y * cv.w + x]
+    x, y, w, h = _rect(ws, lambda t: t == ("page", "coin"))
+    assert at(x - 3, y + h // 2) == memoryview(ink._buf).cast("H")[0]   # the ring
+    x, y, w, h = _rect(ws, lambda t: t == ("page", "moy"))
+    assert at(x - 3, y + h // 2) != memoryview(ink._buf).cast("H")[0]
+    door = ws.ns["actors"]("door")[0]
+    ws.ns["px"] = door.x - 8                                # against the door
+    _frames(ws, drv, 2)
+    assert hn.asked() == "door" and hn.bumps == 0           # it got further: no stall
+    assert _rect(ws, lambda t: t == ("goal", "coin"))       # Moy asks, beside the game
+    _shot(ws, "goal-ask")
+    _frames(ws, drv, 35)
+    assert hn.asked() is None and _rect(ws, lambda t: t == ("goal", "coin"))
+    for n in range(3):
+        assert hn.current() is None
+        ws.ns["px"] = door.x - 40
+        _frames(ws, drv, 2)
+        ws.ns["px"] = door.x - 8
+        _frames(ws, drv, 2)
+        assert hn.bumps == n + 1
+    assert hn.current() == (Hn.LEVEL, 3, 1)
+    hn.star(3)
+    _frames(ws, drv, 2)
+    assert hn.goal_level() is None
+    assert not [t for _r, t in j._targets if t[0] == "goal"]
+
+
 def test_hint_one_shows_where_moy_stopped_getting_further(junior):
     """Hint 1's first picture is the problem (§4.4): a miniature of the
     level where the hero's furthest point is, the hero there."""
