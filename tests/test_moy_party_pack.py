@@ -201,3 +201,57 @@ def test_a_lua_game_holds_only_the_device_permissions_it_was_granted():
     assert player._game_perms(lua, ()) == ("prefs",)
     py = {"runtime": "python", "permissions": ["multiplayer"]}
     assert player._game_perms(py, ("multiplayer",)) == ("prefs",)
+
+
+def _lobby_glass(tmp_path, monkeypatch, code=None, off=()):
+    """The glass of Moy Party Pack's host lobby once HOST is tapped, the
+    radio's open answering `code` (dev_handles' negated code; None: it
+    opens) and the permissions `off` turned off in Settings first."""
+    import app_perms
+    import dev_handles
+    if code is not None:
+        monkeypatch.setattr(dev_handles, "open", lambda pid, name, cfg=None: code)
+    air, clock = E._Air(), E._Clock()
+    ws, cart, _radio = _make_ws(tmp_path / ("%s%s" % (code, "".join(off))), "host", air,
+                                b"\xaa\x01\x02\x03\x04\x05", clock)
+    for perm in off:
+        ws.consent.turn(app_perms.app_id(cart), perm, False)
+    ws.open(cart)
+    _tick(ws, clock, 3)
+    _tap(ws, clock, 160, 140)
+    _tick(ws, clock, 3)
+    assert ws.run.player.cart_error is None
+    cv = ws.sys_canvas
+    rows = [bytes(cv._buf[y * cv.w * 2:(y + 1) * cv.w * 2]) for y in range(cv.h)]
+    monkeypatch.undo()
+    return rows
+
+
+def _box(rows, x0, y0, x1, y1):
+    return b"".join(r[x0 * 2:x1 * 2] for r in rows[y0:y1])
+
+
+def test_the_lobby_says_why_the_radio_did_not_open(tmp_path, monkeypatch):
+    """Each code the console's radio open answers (dev_handles.open: no
+    radio, the permission off, the port another app's, no room, a radio
+    that would not start) draws its own words over the slots nobody can
+    join, and the lobby's bar keeps no ERR chip; a game whose "Talk to
+    nearby consoles" is off (no dev_open at all) says what the refusal
+    does."""
+    import dev_handles as D
+    ok = _lobby_glass(tmp_path, monkeypatch)
+    words, chip = (0, 94, 320, 166), (200, 2, 240, 22)
+    said = {c: _lobby_glass(tmp_path, monkeypatch, c)
+            for c in (D.ABSENT, D.DENIED, D.BUSY, D.FULL, D.IO, D.NOMEM, D.BAD)}
+    for c, rows in said.items():
+        assert _box(rows, *words) != _box(ok, *words), c
+        assert _box(rows, *chip) == _box(ok, *chip), c
+    groups = ((D.ABSENT,), (D.DENIED,), (D.BUSY,), (D.FULL,), (D.IO, D.NOMEM, D.BAD))
+    seen = []
+    for g in groups:
+        first = _box(said[g[0]], *words)
+        assert all(_box(said[c], *words) == first for c in g), g
+        assert first not in seen, g
+        seen.append(first)
+    off = _lobby_glass(tmp_path, monkeypatch, off=("multiplayer",))
+    assert _box(off, *words) == _box(said[D.DENIED], *words)

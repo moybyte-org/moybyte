@@ -15,6 +15,22 @@ local BCAST_MAC = "\255\255\255\255\255\255"
 local CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_ "
 local CKEY = 13
 
+-- Why the radio did not open, in words a player can act on: the code name
+-- moybyte.dev_open answers (moy_app_err.h), or NO_RADIO / NOT_ALLOWED where
+-- this console has no moybyte table or no dev_open (the "Talk to nearby
+-- consoles" permission turned off). Each is a title and its hint lines.
+local RESTART = {"THE RADIO WOULD NOT START", "RESTART THE CONSOLE,", "THEN TRY AGAIN"}
+local RADIO_WHY = {
+  NO_RADIO = {"THIS CONSOLE HAS NO PARTY RADIO", "PLAY ON ANOTHER CONSOLE"},
+  ABSENT = {"THIS CONSOLE HAS NO PARTY RADIO", "PLAY ON ANOTHER CONSOLE"},
+  NOT_ALLOWED = {"PARTY PACK MAY NOT USE THE RADIO", "TURN ON TALK TO NEARBY CONSOLES", "IN SETTINGS > APP PERMISSIONS"},
+  DENIED = {"PARTY PACK MAY NOT USE THE RADIO", "TURN ON TALK TO NEARBY CONSOLES", "IN SETTINGS > APP PERMISSIONS"},
+  BUSY = {"ANOTHER APP IS USING THE RADIO", "CLOSE IT, THEN TRY AGAIN"},
+  FULL = {"OTHER APPS FILL THE RADIO", "CLOSE ONE, THEN TRY AGAIN"},
+  IO = RESTART,
+  NOMEM = RESTART,
+}
+
 -- Compact 5x7 pixel font: 7 bitmask bytes per glyph in ONE flat string (0 subtables!)
 local BIG_IDX = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!.-+ "
 local BIG_BITS =
@@ -183,10 +199,11 @@ end
 local function open_port()
   if net_h ~= nil then return true end
   if collectgarbage then collectgarbage("collect") end
-  if not moybyte or not moybyte.dev_open then net_err = "NO RADIO"; return false end
+  if not moybyte then net_err = RADIO_WHY.NO_RADIO; return false end
+  if not moybyte.dev_open then net_err = RADIO_WHY.NOT_ALLOWED; return false end
   local h, err = moybyte.dev_open("net", PORT_CFG)
   if h then net_h = h; net_err = nil; return true end
-  net_err = tostring(err or "RADIO OFF")
+  net_err = RADIO_WHY[tostring(err)] or RESTART
   return false
 end
 
@@ -751,7 +768,6 @@ local function draw_lobby()
   local has_loc = (by_mac[LOCAL_MAC] ~= nil)
   local loc_lbl = has_loc and "-HOST" or "+HOST"
   draw_arcade_btn(240, 3, 74, 18, loc_lbl, has_loc and 8 or 3, has_loc and 14 or 11, 0, 7, lobby_sel == 11)
-  if net_err then rrect(204, 4, 32, 15, 8); print("ERR", 208, 8, 7) end
   for i = 1, MAX_PLAYERS do
     local cx = 8 + ((i - 1) % 2) * 154
     local cy = 28 + math.floor((i - 1) / 2) * 34
@@ -779,6 +795,12 @@ local function draw_lobby()
       print("JOIN SLOT " .. i, cx + 22, cy + 12, 13)
       sspr(24, 56, 8, 8, cx + 132, cy + 12, 8, 8, CKEY)
     end
+  end
+  if net_err then
+    -- over the slots of players who cannot join: nobody hears this console
+    rrect(6, 94, 308, 72, 0); rrect(8, 96, 304, 68, 2); rrectb(8, 96, 304, 68, 8)
+    ocprint(net_err[1], 160, 106, 10, 0)
+    for k = 2, #net_err do ocprint(net_err[k], 160, 108 + (k - 1) * 14, 7, 0) end
   end
   draw_arcade_btn(8, 175, 98, 28, "QUIZ", 12, 7, 1, 0, lobby_sel == 12, 16, 40)
   draw_arcade_btn(111, 175, 98, 28, "DRAW", 9, 10, 4, 0, lobby_sel == 13, 32, 40)
@@ -1105,7 +1127,7 @@ local function draw_guest()
   local act = (g_mode == 3) and "JUMP!" or ((g_mode == 2 and g_state == 0) and "WAIT" or "BUZZ!")
   draw_big_text(act, cx, cy - 2 + dy, 3, 7, 6, 0)
   if g_led == 2 then ocprint("YOUR TURN #1!!", 160, 214, strobe and 10 or 7, 0)
-  elseif net_err then ocprint(net_err, 160, 214, 8, 0)
+  elseif net_err then ocprint(net_err[1], 160, 214, 8, 0)
   else
     local mt = (g_mode == 1) and "QUIZ SHOW" or ((g_mode == 2) and "QUICK-DRAW" or ((g_mode == 3) and "HURDLE SPRINT" or "PARTY LOBBY"))
     ocprint(mt .. " * READY!", 160, 214, 11, 0)
