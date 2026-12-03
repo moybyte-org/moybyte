@@ -10,6 +10,10 @@ Open `docs/design/moy_island_look/index.html` (or the self-contained single-file
 
 ---
 
+## Style Reference
+
+**This hand-built parallax scene is the style reference for the cold open and the island (owner, 2026-12-03):** its characters, props and pixel treatment, drawn by `build_assets.py` in `MOY64`. Generated concept images (the A1 stills, a local open model) were tried and set aside: they lose the characters' shapes and the scene's look. New shots are built in this pipeline, staged from `docs/design/moy_island_coldopen_animatic/`.
+
 ## Native Resolution, Shared Framing & Depth Planes
 
 All nine scene layers are authored once on a shared **`384×240`** indexed world canvas, with every primary landmark composed inside the shared safe box (`x=38..348, y=26..214`):
