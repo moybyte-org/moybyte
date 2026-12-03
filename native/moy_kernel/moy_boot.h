@@ -130,7 +130,7 @@ typedef struct {
     uint32_t draw_us_sum;       // every frame's draw, summed (over frames: the mean)
     uint32_t owed;              // console frames shipped at the hand-back (0: none owed)
     int32_t chime;              // the level it played at, 0 silent; -1 none kept
-    uint32_t lit_ms;            // first light, ms after power-on
+    uint32_t lit_ms;            // first light, ms after the app's start
     bool done;                  // handed back
     // The chime's four notes (MOY_BOOT_PLAY_BEATS: C3 "da", E3, G3, B3): how
     // late the first frame drawn for each was seen after the note was heard,

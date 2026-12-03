@@ -100,7 +100,9 @@ the ports are resolved once, up front, and passed to every step, because
 four boards share one usb id.
 
 THE BOARD IS LEFT AT ITS LAUNCHER (`board.py desk` after the suite), the
-every board in QUIET at volume 0 (the dev channel's `vol 0`, before and after the suite).
+every console at volume 0: the dev channel's `vol 0` is sent before the flash, so
+the boot chime of every reset in the pass is silent (the console keeps its
+volume for the kernel's next boot), and again before and after the suite.
 `--all` is the console boards. A headless board is passed by name: build,
 flash, a reset through esptool to its boot line, and the suite, nothing a
 console's dev channel answers (no desk, add-on or shot). Its perf numbers
@@ -143,8 +145,6 @@ BOARD_PY = os.path.join(HERE, "board.py")
 # pass that builds images builds the bundle first.
 WEB_BUILD = os.path.join(ROOT, "firmware", "web_runner", "build.sh")
 WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
-# Boards whose speaker stays silent on this desk.
-QUIET = ("tdeck", "p4", "elecrow_p4", "cores3")
 # What a build that lost the component cache's index.lock prints, CMake's
 # wrap between the two halves included; such a build runs again after a pause
 # drawn from RETRY_PAUSE_S.
@@ -466,6 +466,8 @@ def _run_board(row, a, ctx):
             return row
     if not a.no_flash:
         path = log("flash")
+        if board.is_console(d) and not board.holders(port):
+            run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
         if not os.path.isfile(image_path(d)):
             return stop("no image built", path)
         row.image = image_stamp(d)
@@ -497,7 +499,7 @@ def _run_board(row, a, ctx):
         run(verb("addon"), path)
         run(verb("reboot"), path)
         run(verb("wait"), path)
-    if name in QUIET:
+    if console:
         run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
     xml = os.path.join(logs, "%s.junit.xml" % name)
     cmd = suite_cmd(SUITE, xml, a.k)
@@ -516,8 +518,7 @@ def _run_board(row, a, ctx):
         row.passed, row.skipped, row.failed, row.failing = got
     if console and not board.holders(port):
         run(verb("desk"), path)
-        if name in QUIET:
-            run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
+        run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
         if a.shot:
             run(verb("shot", os.path.join(logs, "%s.png" % name)), path)
     return row

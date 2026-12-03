@@ -1821,6 +1821,22 @@ def test_a_part_the_board_lacks_reads_a_dash_and_off_a_board_the_line_is_one(mon
     assert " usb=- audio=- display=- " in line, line
 
 
+def test_the_start_says_when_the_app_began_and_the_glass_was_lit(monkeypatch):
+    """`state`'s `start` carries the two times before the VM: `app`, when
+    app_main began after a power-on (None after any other reset: the RTC's
+    clock runs on), and `lit`, first light; None on a kernel without them."""
+    from runtime.dev_channel import kernel_start
+    k = types.SimpleNamespace(stamps=lambda: (0, 438, 1497, 3573, 5169, 5499),
+                              start=lambda: "boot", app=lambda: 1165, lit=lambda: 438)
+    monkeypatch.setitem(sys.modules, "moy_kernel", k)
+    got = kernel_start()
+    assert (got["app"], got["lit"], got["total"], got["anim"]) == (1165, 438, 5499, None)
+    monkeypatch.setitem(sys.modules, "moy_kernel", types.SimpleNamespace(
+        stamps=k.stamps, start=k.start))
+    got = kernel_start()
+    assert got["app"] is None and got["lit"] is None
+
+
 def test_boot_play_parts_name_the_kernels_figures():
     """moy_kernel.boot_play's tuple, named (native/moy_kernel/moy_boot.h's
     moy_boot_play_stats_t), its frame rate in tenths made a rate; None where

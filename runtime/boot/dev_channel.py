@@ -1066,10 +1066,11 @@ START_PARTS = ("vm", "imports", "workstation", "wiring", "first_frame")
 
 
 def start_parts(kind, stamps):
-    """The start's parts from the kernel's six stamps (ms after power-on:
+    """The start's parts from the kernel's six stamps (ms after the app's start:
     exit, vm, imports, ws, wired, frame; None where not reached): {"kind",
     "total", and each of START_PARTS} in ms, a part None when either of its
-    ends is missing. `exit` is 0 at power-on, so a boot's total is from it."""
+    ends is missing. `exit` is 0 at a boot, so a boot's total is from the
+    app's start; `kernel_start` adds `app`, the boot before it."""
     out = {"kind": kind}
     for k, name in enumerate(START_PARTS):
         a, b = stamps[k], stamps[k + 1]
@@ -1089,6 +1090,12 @@ def kernel_start():
     if stamps is None:
         return None
     out = start_parts(moy_kernel.start(), stamps())
+    # Before the VM: `app`, when app_main began, ms after a power-on (the
+    # ROM, the bootloader and the IDF's start; None after another reset),
+    # and `lit`, first light on the stamps' clock, which starts with the app.
+    for name in ("app", "lit"):
+        fn = getattr(moy_kernel, name, None)
+        out[name] = fn() if fn is not None else None
     play = getattr(moy_kernel, "boot_play", None)
     out["anim"] = boot_play_parts(play() if play is not None else None)
     return out

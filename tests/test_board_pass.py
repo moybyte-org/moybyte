@@ -243,7 +243,7 @@ def test_each_step_gets_the_resolved_port_and_the_suite_its_variable(bench):
     steps = FakeSteps()
     assert run_pass(bench, steps, "tdeck", "-k", "wasm") == 0
     verbs = [c[3] for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY]]
-    assert verbs[0] == "flash" and "desk" in verbs
+    assert verbs[:2] == ["tail", "flash"] and "desk" in verbs
     for c, _e in steps.cmds:
         if c[1:2] == [board_pass.BOARD_PY]:
             assert c[-2:] == ["--port", "/dev/fake-tdeck"]
@@ -360,11 +360,17 @@ def test_zeros_without_the_tdeck_take_no_pair_stage(bench, monkeypatch):
             assert board_pass.PAIR not in c and "MOYBYTE_GLASS_PEER" not in e
 
 
-def test_the_tdeck_is_put_at_volume_0_around_its_suite(bench):
+def test_every_console_is_put_at_volume_0_before_its_flash_and_around_its_suite(bench):
+    """Before the flash, so no reset of the pass plays the boot chime (the
+    console keeps its volume for the kernel's next boot); and before and
+    after the suite."""
     steps = FakeSteps()
     run_pass(bench, steps, "tdeck", "guition_s3")
-    vols = [c[2] for c, _e in steps.cmds if "vol 0" in c]
-    assert vols == ["tdeck", "tdeck"]
+    for name in ("tdeck", "guition_s3"):
+        mine = [c for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY] and c[2] == name]
+        verbs = [c[3] for c in mine]
+        assert verbs.index("tail") < verbs.index("flash")
+        assert sum("vol 0" in c for c in mine) == 3
 
 
 def test_the_browser_console_is_built_once_before_any_image(bench):

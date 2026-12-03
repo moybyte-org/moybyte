@@ -1028,6 +1028,8 @@ def test_a_sync_names_each_folder_once_and_every_one_past_the_list(tmp_path):
     root = _store(tmp_path)
     hits = []
     h = wh.WebHost(str(root), on_sync=hits.append)
+    h.poll()            # the kernel's list is the process's: drain an earlier test's
+    hits.clear()
     h.handle_http("POST", "/sync", _batch(
         {"p": "a.moy/manifest.json", "t": "{}"},
         {"p": "a.moy/cover.png", "t": "x"}))

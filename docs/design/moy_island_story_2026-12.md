@@ -1,0 +1,214 @@
+# Moy Island: a story draft (2026-12-02)
+
+A first draft of the story behind the learn-to-make-games tree
+(`programming_games_2026-12.md`), written for the owner to react to. It is
+told without reading: animation, faces, sound and Moy's bubble. Words in
+quotes below are what the animation says, not text on screen.
+
+Stage order (owner, 2026-12-02): this story first, then its animated
+scenes, then the games.
+
+## Art decisions (owner, 2026-12-02)
+
+- **Characters are 16x16 in the games and in Junior, the world's tiles 8x8.**
+  Moy and the guardians need the room for faces and outfits, and a child
+  still draws the world in 8x8 tiles. Moy's Jump keeps its 8x8 Moy until
+  its levels are reworked as the island's capstone.
+- **The story's cartoons are vector style, the games pixel art.**
+
+## The pitch
+
+Moy Island is where every game on the console is made. Its games are built
+by the Moys, one in each corner of the island, each the guardian of one
+making skill. One morning the island's Game Machine coughs, sneezes, and
+blows its parts across the island: steps, colours, tunes, sounds and roads.
+Every zone stops working in its own silly way, and its guardian is far too
+proud to say they need help.
+
+Our Moy (lavender, the one in the corner of Junior) is the smallest Moy, and
+the only one who isn't a guardian of anything. That is the point: Moy is
+the helper, and so is the child.
+
+## The guardians
+
+Each is a Moy: same body, same notch, own colour, own thing they wear, own
+way of moving. A child should tell them apart by silhouette alone.
+
+| Moy | Colour | Wears | Personality | Zone and skill |
+|---|---|---|---|---|
+| **Zip** | red | a sweatband and sneakers that smoke | impatient; runs before thinking, finishes your sentences wrong | Brick Valley: maps and levels |
+| **Chill** | blue | sunglasses, always, even asleep | too cool to care, secretly cares a lot | Chord Cove: music |
+| **Doodle** | yellow | a beret and paint on everything, including Doodle | messy, loud with colour, can't draw a straight line | Paint Peak: art |
+| **Boom** | green | giant headphones | makes every sound with their mouth, can't whisper | Foley Theatre: sound effects |
+| **Grim** | black | a hood with tiny spikes | edgy, "I hate fun", lazy: never does anything twice | Maze Meadow: steps and code |
+| **Cog** | orange | goggles and a wrench | overthinks; plans for an hour, builds for a second | Sky Lab: logic (the later games) |
+
+Running gags (one per guardian, the jokes kids repeat):
+
+- **Zip** never waits. Every scene Zip is in, Zip is already gone before it
+  starts, then runs back in from the wrong side.
+- **Chill's** sunglasses never come off, except once at the very end, and
+  behind them are smaller sunglasses.
+- **Doodle** paints the camera. The screen gets a yellow splat that wipes
+  off a moment later.
+- **Boom's** "whisper" shakes the screen.
+- **Grim** hates everything and owns one pink plush bunny, which nobody is
+  allowed to mention. It shows up in the background of every Grim scene,
+  hidden worse each time.
+- **Cog** says "I have a plan" and unrolls a blueprint that keeps unrolling
+  off screen.
+
+## The cold open (about 40 seconds, the first thing a new child sees)
+
+1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
+   left to right, then right to left, for no reason.
+2. The Game Machine on the castle hill hums. Moy, tiny, is polishing it
+   with a cloth. Moy finds a big red button. It says nothing. Moy looks at
+   the camera. Moy looks at the button.
+3. Moy does not press it. Zip runs past, presses it, and is gone.
+4. The machine wobbles, inflates, and sneezes. Five glowing parts fly out
+   in five directions and land in five zones. Each zone goes grey and
+   glitchy in its own way: the meadow's paths shuffle, the cove's music
+   plays backwards, the peak's colours drain out like a bath, the theatre
+   goes silent, the valley's roads curl up like spaghetti.
+5. The five guardians come out of their zones to look, each in character:
+   Zip arrives before the sneeze finishes; Chill doesn't look up; Doodle
+   is now grey and furious about it; Boom says "WHAT" so loud a cloud falls
+   down; Grim says "good" and goes back inside.
+6. Moy picks up the cloth again, looks at the camera, and shrugs: "I'll go."
+   The island map opens. Maze Meadow pulses.
+
+## Each zone: problem, twist, payoff
+
+Each zone has the same shape: the guardian refuses help, Moy helps anyway,
+halfway through the guardian's flaw makes it worse, and at the end the
+guardian learns the thing their game teaches. The skill is the moral, and
+it is never said out loud.
+
+### Maze Meadow, Grim (steps and code)
+
+- **Problem:** the meadow's paths got shuffled, and its guard-bots (Grim
+  wrote them) walk in circles. Grim says it's fine, Grim likes it.
+- **The game:** Moy's Maze. The child lays steps; Moy walks them.
+- **Midpoint gag:** Grim refuses to type the same step twice, so Moy's
+  first long corridor is laid by the child, step by step by step, while
+  Grim sighs at every one.
+- **Twist:** the tile that changes everything is **repeat**. Grim
+  discovers it ("I only have to say it ONCE?") and becomes its biggest
+  fan, looping everything from then on, sighs included. **Wait** arrives
+  as "wait for the guard-bot to pass".
+- **The subversion:** Grim isn't the villain the story keeps hinting at.
+  Grim noticed the Game Machine was sick before it sneezed, and wrote the
+  guard-bots to keep everyone away from it while it was dangerous.
+- **Payoff:** the guard-bots line up and salute. The plush bunny is
+  finally seen, clearly. Everyone politely pretends not to see it. Grim
+  knows.
+
+### Chord Cove, Chill (music)
+
+- **Problem:** the cove's song plays backwards, so the waves go out instead
+  of in and the fish swim backwards.
+- **The game:** Echo Chords. Chill plays a tune; the child plays it back.
+- **Midpoint gag:** Chill claims not to care, but taps a foot. Then a
+  whole leg. Then falls off the rock.
+- **Twist:** Chill isn't too cool to fix it; Chill can't remember the
+  song. It was Chill's grandma Moy's, and Chill never asked her to teach it.
+  The last world rebuilds it from her shell recordings.
+- **Payoff:** the song plays forwards, the tide comes in and soaks Chill.
+  The sunglasses stay on.
+
+### Paint Peak, Doodle (art)
+
+- **Problem:** every colour drained out of the peak. Doodle is grey and
+  doesn't know what colour they used to be.
+- **The game:** Pixel Lab: fill, mirror, finish the picture, make a
+  costume.
+- **Midpoint gag:** Doodle paints themselves every colour at once to be
+  safe, and becomes brown.
+- **Twist:** the last picture to finish is a portrait of Doodle. The child
+  chooses Doodle's colour (yellow is offered first, but any colour works,
+  and the island remembers it).
+- **Payoff:** Doodle sees their portrait and cries paint.
+
+### Foley Theatre, Boom (sound effects)
+
+- **Problem:** the theatre is silent. The cartoons on its screen play with
+  no sound, so nobody laughs, so the actors leave.
+- **The game:** Foley Stage: you are the sound director of a silent
+  cartoon.
+- **Midpoint gag:** Boom does every sound with their mouth, too loud. The
+  cartoon cat's tiny step goes "BOOM".
+- **Twist:** the funniest cartoon in the last world needs one sound:
+  silence, at the exact moment of the joke. Boom has to be quiet. Boom
+  turns purple holding it in.
+- **Payoff:** the audience laughs at the silence. Boom whispers "thank you",
+  and the screen shakes.
+
+### Brick Valley, Zip (maps and levels)
+
+- **Problem:** the valley's roads curled up, and Zip, bored, races through
+  every course in half a second and wrecks the rest out of boredom.
+- **The game:** Trick Zip!: build a maze that Zip (played by the console)
+  can still escape, but only just. Hard enough to be fun, never impossible.
+- **Midpoint gag:** the child's first maze: Zip is through it before it
+  finishes loading, then waits at the exit tapping a foot. Later, Zip
+  escapes through the one wall the child forgot.
+- **Twist:** the child builds a maze with no way out. Zip sits down in
+  the middle, stuck for the first time ever, and has a picnic. "Too hard to
+  be fun" is a thing, and Zip did not know you could stop.
+- **Payoff:** the last course is so good that Zip plays it slowly, on
+  purpose, to make it last. Fireworks. Zip is gone before they finish.
+
+## The castle (the capstone: Moy's Jump in Junior)
+
+All five parts are back, but the Game Machine is still broken: it ran on
+the parts and on games people made, and nobody has made a new game since
+the sneeze.
+
+- The guardians argue about whose job it is. Cog arrives with a plan that
+  unrolls off the screen.
+- Moy pulls the cloth off the Game Machine. Inside is not machinery but
+  an empty game: Moy's Jump, half-built.
+- **The second twist:** nobody fixes the machine. The child makes a game,
+  in Junior, with everything each zone taught, and that is what powers it.
+  Every guardian's skill appears in the game the child makes: Grim's steps
+  and loops, Chill's song, Doodle's colours, Boom's sounds, Zip's level.
+- **Finale:** the machine wakes up and plays the child's game on the
+  castle wall. The whole island watches. Zip watches the whole thing, all
+  the way to the end, without leaving, and everyone turns to look at Zip.
+- **Last shot:** the red button. Moy guards it now. Zip runs past.
+  Moy holds up one hand. Zip stops. Cut to black, "end?", one sneeze.
+
+## After the story
+
+- The island stays as a hub: every zone can be replayed, and its free
+  levels are where children make their own mazes, tunes and pictures.
+- Sky Lab (Cog, the later games for older children) opens after the
+  finale as "the next island over", a sequel hook.
+- Each guardian keeps a small daily request ("Zip lost a sneaker in the
+  meadow") that points at one challenge level, which gives children a
+  reason to come back.
+
+## Why this shape works for four to eight year olds
+
+- **Characters before concepts:** children remember "the impatient red
+  one", and learn that waiting is a step because Zip can't do it.
+- **Physical comedy reads without words** and makes adults laugh at the
+  same time (Pixar shorts, Shaun the Sheep, Pingu).
+- **Each skill is a personality's flaw,** so the lesson is a feeling, not
+  a rule: impatience, then sequencing and waiting; showing off, then
+  practice; too much, then less.
+- **The subversions** (the button Moy doesn't press, Grim the protector,
+  the machine powered by making) reward older siblings and parents, and
+  give the end a real surprise.
+
+## Open questions for the owner
+
+1. Names: Zip, Chill, Doodle, Boom, Grim, Cog are working names.
+2. Is the Game Machine (and the sneeze) the right inciting event, or should
+   it be a character (the static cloud of the earlier draft)?
+3. Grim's twist: a protector, or a guardian who did cause it by accident?
+4. How much story per zone: a 40-second intro and a 20-second ending each,
+   or more scenes inside the games?
+5. One island game with a minimap (zones as areas), or separate games
+   joined by the map?
