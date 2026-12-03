@@ -939,3 +939,66 @@ def test_tab_in_the_desks_projects_window_walks_its_shelf_and_buttons(tmp_path):
         kb.tap(0x09)
         seen.append(_home_part(ws, home))
     assert seen == ["buttons", "shelf", "buttons"], "a window's tabs are its band's: Q and E"
+
+
+# -- the desk with no window focused: its tiles by key, a press opens on release ---------
+
+def test_the_desks_arrows_step_its_tiles_and_enter_opens_one(tmp_path, path):
+    ws, _drv = _desk_ws(tmp_path)
+    kb = Keyboard(ws, path)
+    keys = [t[0] for t in ws.wm._backdrop_layer._icon_rects()]
+    for code in (mi.KEY_DOWN, mi.KEY_DOWN, 13):
+        kb.tap(code)
+    kb.frame(3)
+    assert list(ws.wm.windows) == [keys[2]]
+
+
+def test_a_drag_that_starts_on_a_desk_tile_opens_nothing_and_a_tap_opens_on_release(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    _key, box, *_ = next(t for t in ws.wm._backdrop_layer._icon_rects() if t[0] == "files")
+    x, y = box[0] + box[2] // 2, box[1] + box[3] // 2
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    assert not ws.wm.windows, "the press opens nothing"
+    for k in range(1, 8):
+        drv.touch_drag(x + 30 * k, y + 20 * k)
+        drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert not ws.wm.windows
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert list(ws.wm.windows) == ["files"]
+
+
+# -- Get Carts: the wheel over the licence scrolls it ------------------------------------
+
+def test_the_wheel_over_get_carts_licence_scrolls_it(tmp_path):
+    from runtime import host_app
+    from test_cart_store import _shelves, _long_licence, _app_ws, _open, _lic_open
+    from test_settings_scroll import _band
+    gpl, mit, net = _shelves(tmp_path)
+    _long_licence(gpl, net, "dm", "game.wad")
+    ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
+    _open(ws, app)
+    _lic_open(ws, app)
+    drv = host_app.ConsoleDriver(ws)
+
+    def frames(n=20):
+        for _ in range(n):
+            ws.mark_dirty()
+            drv.frame(1 / 30)
+    x, y, w, h = app.page_host().box("licence")
+    drv.hover(x + w // 2, y + h // 2)
+    frames(2)
+    top = _band(ws)
+    drv.wheel(0, 3)
+    frames()
+    assert _band(ws) != top, "a notch down scrolled the licence"
+    drv.wheel(0, -3)
+    frames()
+    assert _band(ws) == top and app.phase == "licence"
