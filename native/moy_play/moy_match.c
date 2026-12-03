@@ -1346,6 +1346,13 @@ static void on_beacon(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, 
     p->pinned = neg && p->ch != 0;
     p->state = msg[2];
     p->seen = now;
+    if (p->pinned) {
+        memcpy(m->follow_mac, mac, 6);
+        m->follow_ch = p->ch;
+        m->follow_at = now;
+    } else if (memcmp(m->follow_mac, mac, 6) == 0) {
+        m->follow_ch = 0;               // its station let go: it rests where it says
+    }
     // A free console on its cart arriving where this pinned one rests may be
     // probing (THE CHANNEL, moy_match.h): it stays one tick, and follows only
     // a pinned peer it hears in it, so this console's beacon goes now rather
@@ -1661,6 +1668,9 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
     if (n < 2) {
         return;
     }
+    if (m->follow_ch != 0 && memcmp(mac, m->follow_mac, 6) == 0) {
+        m->follow_at = now;             // any frame of a pinned peer says it is still there
+    }
     if (msg[0] == MOY_MATCH_PROTO_OLD && msg[1] == MOY_MATCH_T_BEACON && n <= MOY_MATCH_FRAME) {
         on_beacon(m, mac, msg, n, now, has_rssi, rssi);
         return;
@@ -1789,8 +1799,8 @@ static bool nearby_scans(const moy_match_t *m) {
 
 // The beacon tick's channel (MOY_MATCH_HOME_CH): read where the radio is;
 // a free station follows its joined lobby's host, else goes where a pinned
-// peer was heard, else stays where its beam's peer was last heard, else home,
-// else probes the other channels. A hosting console probes as a free one
+// peer was heard in the last FOLLOW_HOLD_MS, else stays where its beam's
+// peer was last heard, else home, else probes the other channels. A hosting console probes as a free one
 // does until a guest has joined, so it finds a guest pinned elsewhere (a page
 // a Zero serves sits on its router's channel), then holds its channel; a
 // live match never tunes. While Nearby is open (state 1,
@@ -1826,9 +1836,6 @@ static void tune(moy_match_t *m, uint32_t now) {
         if (!p->used || (int32_t)(now - p->seen) > MOY_MATCH_PEER_TTL_MS) {
             continue;
         }
-        if (p->pinned && want == 0) {
-            want = p->ch;
-        }
         if (m->lobby.role == MOY_LOBBY_NONE && p->state == 3 && m->cart[0]
                 && strcmp(p->cart, m->cart) == 0) {
             kin = true;
@@ -1842,6 +1849,10 @@ static void tune(moy_match_t *m, uint32_t now) {
         }
     }
     kin = kin || beam_holds_channel(m);
+    if (want == 0 && m->follow_ch != 0
+            && (int32_t)(now - m->follow_at) <= MOY_MATCH_FOLLOW_HOLD_MS) {
+        want = m->follow_ch;
+    }
     if (want == 0) {
         want = beam_rests(m, now);
     }

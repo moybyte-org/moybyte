@@ -473,6 +473,112 @@ def test_a_pinned_guest_answers_a_probing_host_so_it_stays():
     assert found and found[0].ch == 6, "the guest lists the host on its channel"
 
 
+def _match_header(name):
+    """A number of native/moy_play/moy_match.h, which the C reads."""
+    import re
+    from pathlib import Path
+    head = (Path(__file__).resolve().parents[1] / "native" / "moy_play" / "moy_match.h").read_text()
+    return int(re.search(r"#define MOY_MATCH_%s (\d+)" % name, head).group(1))
+
+
+def _drop_from(air, mac, passes):
+    """Cut the frames `mac` sends but those `passes(n)` lets through, n
+    counting its frames from 0; returns the air's own carry."""
+    real, sent = air.carry, [0]
+
+    def carry(src, dst, payload):
+        if src == mac:
+            n, sent[0] = sent[0], sent[0] + 1
+            if not passes(n):
+                return
+        real(src, dst, payload)
+    air.carry = carry
+    return real
+
+
+def test_a_free_host_holds_a_lossy_pinned_guest_s_channel():
+    """A page a Zero serves is pinned to its router's channel, and across a
+    lossy link a free T-Deck hosting heard 3 to 7 of its ~33 frames in 12 s
+    (2026-12-03): gaps past a peer's lifetime, after which the host went home
+    and the page's channel was lost. A free console follows a pinned peer for
+    FOLLOW_HOLD_MS after its last frame, so the host stays on the guest's
+    channel through the gaps, the guest's JOIN lands again, and the match
+    starts there."""
+    hold, ttl = _match_header("FOLLOW_HOLD_MS"), _match_header("PEER_TTL_MS")
+    air, clock, a, b = _pair(lambda ws, title: True)
+    b.wlan.ch, b.wlan.assoc = 6, True
+    wsa, wsb = _Ws(), _Ws()
+    assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
+    b.looking("Brick Siege")
+    for _ in range(120):
+        clock.advance(160)
+        a.poll(wsa)
+        b.poll(wsb)
+        found = b.sessions_for("moybyte.brick_siege", "Brick Siege")
+        if found and found[0].ch == 6:
+            break
+    assert found and found[0].ch == 6
+    p = found[0]
+    assert b.lobby_join(p.mac, p.lobby_id, p.cart, p.cart_id, p.cart_version, p.ch)
+    every = 12                               # one frame in 12 of the guest's: ~5 s apart
+    clean = _drop_from(air, b"\x02" * 6, lambda n: n % every == 0)
+    gap = longest = 0
+    heard = len(air.radios[b"\x01" * 6].inbox)
+    for _ in range(150):                     # a minute
+        clock.advance(400)
+        a.poll(wsa)
+        b.poll(wsb)
+        assert a.wlan.ch == 6, "the host held the lossy guest's channel"
+        now = len(air.radios[b"\x01" * 6].inbox)
+        gap = 0 if now != heard else gap + 400
+        heard, longest = now, max(longest, gap)
+    assert ttl < longest < hold, "the gaps outlived a peer's lifetime, not the hold"
+    air.carry = clean
+    for _ in range(20):
+        clock.advance(400)
+        a.poll(wsa)
+        b.poll(wsb)
+        if a.lobby_info().has_guest:
+            break
+    assert a.lobby_start(wsa)
+    b.poll(wsb)
+    assert a.session is not None and b.session is not None, "the match formed"
+    assert a.wlan.ch == b.wlan.ch == 6
+
+
+def test_a_free_console_goes_home_once_its_pinned_peer_is_silent_past_the_hold():
+    """A pinned peer that really left (the page closed) is followed no longer
+    than FOLLOW_HOLD_MS after its last frame: the free console then rests at
+    MOY_MATCH_HOME_CH between its probes, where a free console finds it."""
+    hold, beacon = _match_header("FOLLOW_HOLD_MS"), _match_header("BEACON_MS")
+    home = _match_header("HOME_CH")
+    air, clock, a, b = _pair()
+    b.wlan.ch, b.wlan.assoc = 6, True
+    for _ in range(200):
+        clock.advance(beacon)
+        a.poll()
+        b.poll()
+        if a.wlan.ch == 6:
+            break
+    for _ in range(4):                       # followed, and hearing it
+        clock.advance(beacon)
+        a.poll()
+        b.poll()
+        assert a.wlan.ch == 6
+    clock.advance(1)
+    a.poll()                                 # the last frame of it the console takes
+    _drop_from(air, b"\x02" * 6, lambda n: False)
+    gone = clock.t
+    chans = []
+    while clock.t - gone < hold + 3 * beacon:
+        clock.advance(beacon)
+        a.poll()
+        b.poll()
+        chans.append((clock.t - gone, a.wlan.ch))
+    assert all(ch == 6 for t, ch in chans if t <= hold), "held through the hold"
+    assert any(ch == home for t, ch in chans if t > hold), "home once it is past"
+
+
 def test_two_free_consoles_meet_at_home_and_a_match_never_tunes():
     air, clock, a, b = _pair(lambda ws, title: True)
     b.wlan.ch = 9                            # a station's scan left it elsewhere

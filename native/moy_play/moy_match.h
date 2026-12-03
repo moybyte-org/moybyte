@@ -223,7 +223,13 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // is free sits on HOME_CH; with no peer on its cart heard, no beam bound and
 // no guest joined to the lobby it hosts, every PROBE_EVERY-th beacon tick it visits the next channel of the probe
 // list for one tick, and a pinned peer heard there is followed to its
-// channel for as long as it is heard. A pinned console never moves; a live match never tunes.
+// channel until it has been silent FOLLOW_HOLD_MS, then the console goes
+// home. A pinned console never moves; a live match never tunes.
+// The hold is not the peer's lifetime (PEER_TTL_MS): a frame from a pinned
+// peer across a lossy link is a rare thing, and a console that went home
+// hears none of them, so it forgets the channel until a probe returns to it
+// (2026-12-03: a T-Deck heard 3 to 7 of ~33 frames of a Zero's page in each
+// 12 s and fell back home between them, and the page never joined).
 // A console one of whose open ports heard a frame in the last PORT_HOLD_MS
 // has company where it is and probes nothing: a probe's tick deafened a
 // Party Pack host to the Zero buttons pressed on its channel, and a press
@@ -242,6 +248,7 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_BEAM_PROBE_HOME 4
 #define MOY_MATCH_PEER_TTL_MS 2000
 #define MOY_MATCH_PORT_HOLD_MS 5000     // two of a Zero button's keepalives, and some
+#define MOY_MATCH_FOLLOW_HOLD_MS 12000  // three of the gaps between frames heard at 3 of 33
 #define MOY_MATCH_DRAIN_MAX 24
 #define MOY_MATCH_START_TRIES 12
 #define MOY_MATCH_BYE_SENDS 3
@@ -603,6 +610,9 @@ typedef struct {
     uint8_t probe_at;
     uint32_t tuned_at;                  // the last look at the channel
     bool away;                          // ...which left it on a probe channel
+    uint8_t follow_mac[6];              // the pinned peer it follows (THE CHANNEL)...
+    uint8_t follow_ch;                  // ...its channel, 0 none
+    uint32_t follow_at;                 // ...and when a frame of it was last heard
     moy_match_budget_t ports_budget;    // every port's sends together
     struct moy_beam *beam;              // the beam under way, NULL none (BEAMING A FILE)
     uint16_t frame_max;                 // the largest frame the link carries (moy_match_set_frame)
