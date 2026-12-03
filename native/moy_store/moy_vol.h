@@ -143,15 +143,15 @@ void moy_vol_unwind(void);                      // close every file still open
 //     store op that holds the lock does not hold them off between transfers.
 //
 // An op that walks a folder entry by entry (a free name tried after another,
-// a tree copied file by file) calls moy_store_yield between entries: where
-// any task waits for the lock and the caller is not the VM's task, the caller
-// lets its holds and its bus gate go, waits until a waiter has taken the
-// lock, and takes them back at the same depth (the VM's task still first),
-// the bus gate draining whatever frame the VM began. The VM's task lets go for
-// nobody, and a caller holding a working folder (moy_vol_enter) does not let
-// go. So the VM, the T-Deck's next frame and another program each wait for
-// one entry of a program's walk, never for the walk; an entry another op
-// changed meanwhile is read as it now is.
+// a tree copied file by file, the catalogue's cart folders) calls
+// moy_store_yield between entries: where any task waits for the lock, the
+// caller lets its holds and its bus gate go, waits until a waiter has taken
+// the lock, and takes them back at the same depth (the VM's task still
+// first), the bus gate draining whatever frame the VM began. A caller holding
+// a working folder (moy_vol_enter) does not let go. So the VM, the
+// T-Deck's next frame and another program each
+// wait for one entry of a walk, never for the walk, the VM's own walks
+// included; an entry another op changed meanwhile is read as it now is.
 //
 // moy_store_unlock_to drops the calling task's holds down to `depth`, what a
 // raised call's unwind does with the depth it entered at. moy_store_lock_stats

@@ -1557,6 +1557,9 @@ int moy_cat_scan(const char *root, moy_cat_fn fn, moy_cat_note_fn note,
             rc = MOY_ENOMEM;
             break;
         }
+        if (i > 0) {
+            moy_store_yield();
+        }
         int r1 = one(path, &v, vpath, (const names_t *)&d, fn, note, ctx);
         if (r1 != 0 && r1 != MOY_FS_NONE) {
             rc = r1;

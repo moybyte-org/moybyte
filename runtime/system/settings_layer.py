@@ -370,9 +370,17 @@ class SettingsLayer(Layer):
         self.setup = None             # Set up's page, made at its first open (`open_setup`)
         self.setup_alone = False      # the setup was opened over no rows (`open_setup`)
         self._setup_back = False      # the page the setup opened did its job: back to it
-        import settings_rows           # it reads this module's tables: imported once they are made
-        self.rows = settings_rows.RowsPage(self, self._host)
+        self._rows = None             # the rows' page, made at its first use (`rows`)
         self.back_title = "Settings"
+
+    @property
+    def rows(self):
+        """The rows' page (settings_rows.RowsPage), made at its first use: the
+        module is the boot's largest import that the desk does not draw."""
+        if self._rows is None:
+            import settings_rows       # it reads this module's tables: imported once they are made
+            self._rows = settings_rows.RowsPage(self, self._host)
+        return self._rows
 
     def reset(self):
         """A fresh visit (ws.open_settings): focus on the first row, the page
@@ -1326,7 +1334,8 @@ class SettingsLayer(Layer):
         """Store the Name being typed, if it changed: every way out of
         Settings calls this (Enter and focus leaving are the field's own), so
         the store is written once an edit, never a keystroke."""
-        self.rows.leave()
+        if self._rows is not None:
+            self._rows.leave()
 
     def close(self):
         """Leaving Settings, by any route: the Name being typed is stored and
@@ -1335,7 +1344,8 @@ class SettingsLayer(Layer):
         self._drop("wifi")
         self.setup_alone = False      # Settings is going already
         self._drop("setup")
-        self.rows.close()
+        if self._rows is not None:
+            self._rows.close()
         for page in _PAGES:
             self._close_engine(page)
 

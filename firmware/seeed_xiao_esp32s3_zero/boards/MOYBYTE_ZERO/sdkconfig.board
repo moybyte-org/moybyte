@@ -47,6 +47,16 @@ CONFIG_ESP_COREDUMP_ENABLE_TO_NONE=y
 # replaces "something reached the glass".
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# No image check at a power-on: the bootloader reads and hashes the whole app
+# image (megabytes, at the flash's boot-time clock) before every boot, and a
+# power-on boot skips that and loads only the segments the app runs from RAM.
+# Every other reset -- a crash, a watchdog, the restart after an OTA write --
+# still checks it, so an image the flash corrupted is still caught there and
+# rollback still falls back; the OTA write is checked as it is written
+# (esp_ota_end). It is the bootloader's, so a board running an OTA keeps its
+# old one until a cable flash.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_ON_POWER_ON=y
+
 # --- TCP throughput: Espressif's "Iperf rank" set, which is ATOMIC ---------
 # Adopted verbatim from the Guition/T-Deck fragments, and this is the board
 # with the strongest claim on it: serving the wasm bundle IS its job. Measured
