@@ -133,6 +133,10 @@ bool moy_boot_play_started(void) {
     return s_play != NULL && P.started;
 }
 
+bool moy_boot_play_holds(void) {
+    return moy_boot_play_started() && !P.st.done;
+}
+
 bool moy_boot_play_stats(moy_boot_play_stats_t *out) {
     if (!moy_boot_play_started()) {
         return false;
@@ -560,8 +564,9 @@ static void play_task(void *arg) {
     while (since_t0_us() < MOY_BOOT_ANIM_DURATION_MS * 1000u) {
         vTaskDelay(1);
     }
-    const uint16_t *owed;
+    const uint16_t *owed, *shown = NULL;
     while ((owed = MOY_KERNEL_PANEL(back)()) != NULL) {
+        shown = owed;
         #if !MOY_BOOT_PLAY_SCAN
         // The engine still lent, a card transfer's drain does not wait for
         // this frame: the store's lock keeps the card off the bus until it
@@ -574,6 +579,22 @@ static void play_task(void *arg) {
         #endif
         P.st.owed++;
     }
+    #if MOY_BOOT_PLAY_SCAN
+    // The buffers it played in, black as the console made them (but the one
+    // on glass now, a frame the console owed): the console's glass leaves
+    // them alone while the animation holds them (moy_boot_play_holds), whose
+    // frames draw only what moved.
+    for (int k = 0; k < 2; k++) {
+        if (P.buf[k] == shown) {
+            continue;
+        }
+        size_t n = (size_t)P.g.fb_w * (size_t)P.g.fb_h * sizeof(uint16_t);
+        memset(P.buf[k], 0, n);
+        (void)esp_cache_msync(P.buf[k], n, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    }
+    #else
+    (void)shown;
+    #endif
     P.st.played_ms = since_t0_us() / 1000u;
     P.st.done = true;
     bufs_give();
@@ -773,6 +794,10 @@ void moy_boot_play_wait(void) {
 #else
 
 bool moy_boot_play_started(void) {
+    return false;
+}
+
+bool moy_boot_play_holds(void) {
     return false;
 }
 

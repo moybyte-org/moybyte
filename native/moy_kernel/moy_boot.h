@@ -147,6 +147,12 @@ typedef struct {
 // off, or no memory for its band, and first light draws the still logo
 // instead).
 bool moy_boot_play_started(void);
+// Whether it holds the glass now: played, and not yet handed back. On a
+// scanning panel its buffers are the animation's meanwhile, which draws in
+// each only what moved since its last frame there, so the console writes
+// none of them (modmoy_glass_dsi.c's black fill) and the animation leaves
+// them black when it hands back.
+bool moy_boot_play_holds(void);
 // The figures so far; false where no animation played this boot.
 bool moy_boot_play_stats(moy_boot_play_stats_t *out);
 // Until the glass is the console's, on a board whose panel scans its own

@@ -105,6 +105,7 @@ static int32_t dsi_refreshes(void *ctx) {
 // The kernel's first light (native/moy_kernel/moy_boot.h); none off a board.
 #include "moy_boot.h"
 #pragma weak moy_boot_lit
+#pragma weak moy_boot_play_holds
 
 bool glass_kernel_lit(void) {
     return moy_boot_lit != NULL && moy_boot_lit();
@@ -150,7 +151,9 @@ static mp_obj_t dsi_make_new(const mp_obj_type_t *type, size_t n_args,
         mp_obj_t v = n > 1 ? mp_call_function_1(fb, MP_OBJ_NEW_SMALL_INT(i))
                            : mp_call_function_0(fb);
         mp_obj_list_append(c->fbs, v);
-        if (c->gfx != mp_const_none) {
+        // Black, but where the boot animation plays in them, which leaves
+        // them black when it hands the glass back (moy_boot.h).
+        if (c->gfx != mp_const_none && (moy_boot_play_holds == NULL || !moy_boot_play_holds())) {
             mp_obj_t a[3] = { v, MP_OBJ_NEW_SMALL_INT(c->w * c->h), MP_OBJ_NEW_SMALL_INT(0) };
             mp_call_function_n_kw(mp_load_attr(c->gfx, MP_QSTR_fill), 3, 0, a);
         }
