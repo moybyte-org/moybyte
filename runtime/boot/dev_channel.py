@@ -481,7 +481,8 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
             parts[part] = None
     rows = []
     heap_held = 0
-    for name, _stack, internal, in_heap in tasks():
+    for row in tasks():
+        name, internal, in_heap = row[0], row[2], row[3]
         part = _sram_part(name)
         rows.append((name, part, internal))
         if parts[part] is not None:
