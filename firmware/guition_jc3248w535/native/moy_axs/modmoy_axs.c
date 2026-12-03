@@ -718,6 +718,11 @@ const uint16_t *moy_axs_kback(void) {
     return (const uint16_t *)moy_flush_lend_back(&rows);
 }
 
+// The second bounce slot only: kband turns the window into the first.
+uint8_t *moy_axs_kslot(int i, size_t *n) {
+    return i == 0 ? moy_flush_slot(1, n) : NULL;
+}
+
 // The boot animation's band, by the task the engine is lent to, its feeder
 // idle: the LOGICAL `w` x `rows` window at (x, y), its rows packed at `px`,
 // turned onto the portrait glass into a bounce slot (moy_fold_turn) and

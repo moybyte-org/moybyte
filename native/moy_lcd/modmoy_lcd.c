@@ -652,6 +652,11 @@ const uint16_t *moy_lcd_kback(void) {
     return (const uint16_t *)moy_flush_lend_back(&rows);
 }
 
+// Both bounce slots: kband ships the rows it is given as they are.
+uint8_t *moy_lcd_kslot(int i, size_t *n) {
+    return moy_flush_slot(i, n);
+}
+
 // The light on GPIO42 is a pulse-stepped LED driver, not a PWM input (the
 // vendor's UnitTest.ino setBrightness): held low over 2.5 ms it is off; raised
 // from off it comes up at the top of its 16 steps; each low pulse while on

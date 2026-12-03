@@ -89,7 +89,10 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   integer rasterizers.
 - **Each panel's own path.** Every frame is drawn through a band of
   internal SRAM, so its overdraw never reaches the PSRAM the VM boots in. On
-  an S3 no frame is ever whole in memory: each band goes to the panel as it
+  an S3 the band is the flush engine's own bounce slot, idle while the
+  engine is lent, and the task's stack is PSRAM, so the play takes no
+  internal SRAM beside the booting VM; no frame is ever whole in memory:
+  each band goes to the panel as it
   is drawn, only the run of it that changed since the frame before, under
   the store's lock so the card the VM reads takes the shared bus between two
   bands (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent

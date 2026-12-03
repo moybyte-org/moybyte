@@ -192,6 +192,11 @@ uint16_t *MOY_KERNEL_PANEL(fbn)(int n);
 // Every edge on a multiple of 8: the Guition S3's panel takes no window
 // off its 8-pixel grid.
 int MOY_KERNEL_PANEL(band)(const uint16_t *px, int x, int y, int w, int rows);
+// Internal DMA memory the glass's own engine keeps and the lent task may
+// draw into: the engine's bounce slot `i` that band leaves alone, its bytes
+// into *n; NULL past the last. The animation's band and scratch live there,
+// so it takes no internal SRAM of its own beside the booting VM.
+uint8_t *MOY_KERNEL_PANEL(slot)(int i, size_t *n);
 #endif
 #endif
 #if !MOY_KERNEL_SCR
