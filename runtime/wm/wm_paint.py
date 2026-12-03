@@ -563,8 +563,8 @@ class WindowPaint:
 
     def play_viewport(self):
         """The game rect, (ox, oy, scale), a run the kernel drives in front
-        composes (native/moy_play's front): console mode's fullscreen game,
-        or on the desk a game full screen at the top of the windows, once
+        composes (native/moy_play's front): console mode's fullscreen game
+        (FullscreenStackWM's one body, this tier's z-order empty), or on the desk a game full screen at the top of the windows, once
         the console has drawn the glass around it into every buffer it
         scans (the front keeps that glass and draws only the game), the
         touch pad standing in it included once it stands still
@@ -573,12 +573,7 @@ class WindowPaint:
         if self._view_src() is not None:
             return None
         if self.mode != "desktop":
-            if self.z_order:
-                return None
-            vp = FullscreenStackWM.viewport(self)
-            if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
-                return None
-            return vp
+            return None if self.z_order else FullscreenStackWM.play_viewport(self)
         win = self.windows.get("desktop")
         order = self.z_order
         if (win is None or self.ws.run.app_window_canvas or not self.game_full()
