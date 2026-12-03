@@ -137,7 +137,7 @@ paths:
     extras arrive as a handler dict, `py` scope extras via `env`. Assertions
     read console STATE (`state` is one-line JSON), not pixels, and a poll
     asks for the fields it waits on (`state cart,stack`, `P4Board.state(keys=)`:
-    the whole snapshot is most of a P4's round trip); `swipe` goes
+    the whole snapshot's line, kilobytes, is most of its round trip); `swipe` goes
     through the real pointer feed; `py` evals against the live console between
     frames. `tests/test_tools_smoke.py` holds every tool's verbs to that list.
   - **`quit` exits the DESKTOP to the REPL, not the running cart**

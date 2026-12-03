@@ -815,10 +815,10 @@ def _remote_state(ws, keys=None):
 
     `keys` (`state cart,stack,...`): only those fields, and a part of the
     snapshot none of them is in is not read at all -- a harness that polls
-    for a run to start or end asks for the few fields it waits on, and the
-    whole snapshot (the theme's packages, the Settings rows, every app's
-    claim over every cart) is what a P4 takes most of a `state`'s round
-    trip to build. The first part (screen, frames, cart, notice, error,
+    for a run to start or end asks for the few fields it waits on. The
+    whole snapshot is a line of kilobytes, and writing it out through a
+    board's console is most of a `state`'s round trip, where a `py` of a
+    small value is a fraction of it. The first part (screen, frames, cart, notice, error,
     diag, the idle ladder, costs) is read for any request. An error key
     (`*_err`) comes with the fields it stands for.
 

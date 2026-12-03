@@ -632,8 +632,9 @@ class P4Board:
     def state(self, timeout=8.0, keys=None):
         """The `state` snapshot as a dict (see moy_runtime._remote_state),
         or only its fields `keys`: a poll asks for the fields it waits on,
-        which a board builds in a fraction of the whole snapshot's time (a
-        run in the kernel's front answers its own whole state either way).
+        a short line where the whole snapshot is kilobytes through the
+        board's console (a run in the kernel's front answers its own whole
+        state either way).
         A probe, so a missing reply is asked again once, as `cmd` asks."""
         line = self.cmd("state" + (" " + ",".join(keys) if keys else ""),
                         wait_for="STATE ", timeout=timeout)
