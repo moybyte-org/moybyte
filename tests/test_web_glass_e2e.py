@@ -17,8 +17,8 @@ import pathlib
 import pytest
 
 import web_e2e
-from test_web_term_e2e import (_SHELL, _board, _lines, _qr_fragment, _serve, _site, _tagged,
-                               _typed, _until, short, tty_exe)  # noqa: F401 -- fixtures
+from test_web_term_e2e import (_SITE_SHELL, _board, _lines, _qr_fragment, _ran, _serve, _site,
+                               _tagged, short, tty_exe)  # noqa: F401 -- fixtures
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("MOYBYTE_WEB_E2E"),
@@ -65,8 +65,8 @@ def test_the_glass_follows_the_viewport_live(tmp_path):
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
-        steps = ([{"note": "the Terminal on a laptop's desk"}, _until(_SHELL)]
-                 + _typed("echo before") + [{"key": "Enter"}, {"wait": 500}, _glass("LAPTOP"),
+        steps = ([{"note": "the Terminal on a laptop's desk"}, _SITE_SHELL]
+                 + _ran("echo before") + [_glass("LAPTOP"),
                                             {"shot": "laptop"},
                                             {"viewport": PHONE_L}, _moved(h=240), {"wait": 800},
                                             _glass("PHONE"), {"shot": "phone_landscape"},
@@ -74,7 +74,7 @@ def test_the_glass_follows_the_viewport_live(tmp_path):
                                             _glass("PORTRAIT"), {"shot": "phone_portrait"},
                                             {"viewport": LAPTOP}, _moved(1366), {"wait": 1200},
                                             _glass("BACK"), {"shot": "laptop_again"}]
-                 + _typed("echo after") + [{"key": "Enter"}, {"wait": 600}, _lines("TERM")])
+                 + _ran("echo after") + [_lines("TERM")])
         _out, js = _run(tmp_path, "glass_live", base, "?dev=1&desktop=1&cart=Terminal", steps,
                         LAPTOP)
         lap = _tagged(js, "LAPTOP")
