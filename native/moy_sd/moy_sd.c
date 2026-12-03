@@ -94,6 +94,10 @@ static void card_gate(int on) {
 #endif
 
 #define MOY_SD_SECTOR 512
+#if defined(SD_SPI_ATTACH)
+void moy_store_lock(void);              // native/moy_store/moy_vol.h, THE STORE'S LOCK
+void moy_store_unlock(void);
+#endif
 // Sectors per multi-block command, so a transfer holds a shared SPI bus for
 // at most this many sectors at a time; on SDMMC also the bounce's size.
 #define MOY_SD_RUN 32
@@ -361,9 +365,21 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
     *what = "";
     if (s_card == NULL) {
 #if defined(SD_SPI_HOST)
+        #if defined(SD_SPI_ATTACH)
+        // On the panel's bus the bring-up holds the store's lock, as every
+        // transfer after it does inside the volume's calls: the boot
+        // animation's band (moy_lcd_kband) takes the lock, not the gate, and
+        // turns the CoreS3's shared pad to the panel's D/C for its window,
+        // which in the middle of the card's first commands failed the
+        // bring-up and left the console on its internal store.
+        moy_store_lock();
+        #endif
         card_gate(1);
         int err = spi_up(what);
         card_gate(0);
+        #if defined(SD_SPI_ATTACH)
+        moy_store_unlock();
+        #endif
 #elif defined(SD_MMC) && SOC_SDMMC_HOST_SUPPORTED
         int err = mmc_up(what);
 #else
