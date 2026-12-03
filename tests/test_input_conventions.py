@@ -1002,3 +1002,44 @@ def test_the_wheel_over_get_carts_licence_scrolls_it(tmp_path):
     drv.wheel(0, -3)
     frames()
     assert _band(ws) == top and app.phase == "licence"
+
+
+# -- the desk's window keys: Super+Up, Super+Down, Super+W --------------------------------
+
+def test_super_up_down_and_w_full_screen_restore_minimise_and_close_the_window(tmp_path, path):
+    """Super+Up full screen, Super+Down back and then to its chip, Super+W
+    closed: what the strip's buttons do, from every keyboard path. The
+    arrow moves nothing in the window, and Super's tap opens no menu."""
+    ws, _drv = _desk_ws(tmp_path)
+    kb = Keyboard(ws, path)
+    for app in ("files", "calc"):
+        assert ws.spine.open_app(ws.app(app))
+        kb.frame()
+    wm = ws.wm
+    win = wm.windows["calc"]
+    at = (win.x, win.y, win.w, win.h)
+    assert wm.focus_key == "calc"
+    kb.tap(mi.KEY_UP, mi.SUPER)
+    assert win.full() and not ws.sysmenu.open, "Super+Up: full screen, and no menu"
+    kb.tap(mi.KEY_UP, mi.SUPER)
+    assert win.full(), "Super+Up again stays full screen"
+    kb.tap(mi.KEY_DOWN, mi.SUPER)
+    assert not win.full() and (win.x, win.y, win.w, win.h) == at
+    kb.tap(mi.KEY_DOWN, mi.SUPER)
+    assert win.minimized and wm.focus_key is None
+    wm.bring_to_front("files")
+    kb.frame()
+    kb.tap(ord("w"), mi.SUPER)
+    kb.frame(2)
+    assert "files" not in wm.windows and not ws.sysmenu.open
+
+
+def test_super_keys_do_nothing_with_no_window_focused(tmp_path):
+    ws, _drv = _desk_ws(tmp_path)
+    kb = Keyboard(ws, "host")
+    assert ws.spine.open_app(ws.app("files"))
+    kb.frame()
+    ws.wm.move_focus(None)
+    kb.tap(ord("w"), mi.SUPER)
+    kb.tap(mi.KEY_UP, mi.SUPER)
+    assert "files" in ws.wm.windows and not ws.wm.windows["files"].full()

@@ -232,6 +232,11 @@ class FullscreenStackWM:
         presents everything full screen already."""
         return False
 
+    def window_key(self, verb):
+        """Super+Up, Super+Down and Super+W: the focused desk window's
+        (`WindowedWM.window_key`); this WM has no windows."""
+        return False
+
     def band_span(self):
         """Where a full-screen window's band lends its zone; this WM has no
         windows (`WindowedWM.band_span`)."""
