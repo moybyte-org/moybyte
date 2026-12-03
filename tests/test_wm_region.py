@@ -236,3 +236,44 @@ def test_a_desk_with_no_room_for_its_region_mints_as_before(tmp_path, monkeypatc
         assert not win.carved and win.buf is not None
     finally:
         ws.wm.drop_windows()
+
+
+def _desk_held_in_a_run(tmp_path, monkeypatch, region):
+    """The pixel bytes the desk holds while a cart runs full screen, the
+    run's own aside, after a day's windows: open, maximised, closed, two
+    left open when the desk's PLAY parks them."""
+    for b in _region_rows():
+        b.release()
+    g.region(0)
+    monkeypatch.setattr(dc.DeviceCanvas, "REGION_BYTES", region)
+    base = g.live_bytes()
+    ws = build_desktop_ws(tmp_path)
+    drv = host_app.ConsoleDriver(ws)
+    drv.frame(1 / 30)
+    try:
+        _session(ws, drv)
+        for kind in ("settings", "files"):
+            _open(ws, drv, kind)
+        ws.wm.enter_console()
+        _frames(drv, 2)
+        assert select_on_home(ws, "Star Catcher") is not None
+        ws.open()
+        _frames(drv)
+        assert ws.wm.stack.top() == "desktop"
+        return g.live_bytes() - base - g.stats()[8]
+    finally:
+        ws.home.go_home()
+        _frames(drv)
+        ws.wm.drop_windows()
+        for b in _region_rows():
+            b.release()
+        g.region(0)
+
+
+def test_a_full_screen_run_has_what_it_had_with_no_region(tmp_path, monkeypatch):
+    """The owner's bar (2026-12-03): the region costs a program running full
+    screen nothing. While it runs the desk holds no more pixel memory than
+    a desk with no region does after the same day."""
+    without = _desk_held_in_a_run(tmp_path / "a", monkeypatch, 0)
+    held = _desk_held_in_a_run(tmp_path / "b", monkeypatch, REGION)
+    assert held <= without, "the region's desk holds %d bytes more" % (held - without)
