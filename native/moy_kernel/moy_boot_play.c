@@ -440,10 +440,7 @@ static void play_task(void *arg) {
     mc.backlog = 1;
     mc.dma_burst_size = 64;
     if (P.g.rot != 0) {
-        ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
-        ppa_event_callbacks_t cb = {.on_trans_done = turned};
-        if (ppa_register_client(&pc, &P.srm) == ESP_OK
-            && ppa_client_register_event_callbacks(P.srm, &cb) == ESP_OK) {
+        if (P.srm != NULL) {
             P.g.band_out = band_turn;
         }
     } else if (esp_async_memcpy_install_gdma_axi(&mc, &P.mcp) == ESP_OK) {
@@ -660,6 +657,18 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
         }
         P.bands[0] = P.g.band;
         P.bands[1] = BAND_AT(P.band2);
+        // The turn's PPA client, made here on the VM's core: the first
+        // client makes the 2D-DMA pool, whose interrupts stay for the
+        // session on the core that made it, and the console's turns, whose
+        // completions wake the VM, are slower with them on the other.
+        ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
+        ppa_event_callbacks_t cb = {.on_trans_done = turned};
+        if (ppa_register_client(&pc, &P.srm) != ESP_OK) {
+            P.srm = NULL;
+        } else if (ppa_client_register_event_callbacks(P.srm, &cb) != ESP_OK) {
+            ppa_unregister_client(P.srm);
+            P.srm = NULL;
+        }
     }
     #else
     // The band, its sums and the outline faces' scratch in the glass's own
