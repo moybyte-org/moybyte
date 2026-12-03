@@ -170,6 +170,11 @@
     "host": null,
     "c": "modmoy_improv.c"
   },
+  "moy_boot": {
+    "about": "the boot animation and its chime for a tier with no kernel of its own (the browser, the desktop MicroPython)",
+    "host": null,
+    "c": "modmoy_boot.c"
+  },
   "moy_kernel": {
     "about": "the kernel's small bindings: the boot's verdict, the watchdog, the VM's stop",
     "host": null,

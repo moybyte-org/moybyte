@@ -84,12 +84,13 @@ _Static_assert(SPAN % 8 == 0 && BAND_ROWS % 8 == 0
 #endif
 #define BAND_AT(p) ((uint16_t *)(((uintptr_t)(p) + BAND_ALIGN - 1u) & ~(uintptr_t)(BAND_ALIGN - 1u)))
 
-static struct {
+typedef struct {
     moy_rgeom_t g;
     const uint16_t *pal;
     uint16_t *buf[2];               // a scanning panel's two frames
     void *band;                     // internal SRAM the DMA reaches; the band
-                                    // is its first BAND_ALIGN boundary
+                                    // is its first BAND_ALIGN boundary (over
+                                    // a bus, in the glass's slot)
     #if MOY_BOOT_PLAY_SCAN
     async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
     // A turned screen's: two bands, one drawn while the PPA turns the other
@@ -99,7 +100,7 @@ static struct {
     ppa_client_handle_t srm;
     volatile bool turning[2];
     #else
-    void *scratch;                  // the outline faces', internal SRAM
+    int slots, slot_used;           // the glass's slots taken, of the last its bytes
     uint32_t *sum;                  // each band's pieces' sums, as last shipped
     int spans;                      // pieces a band row has
     bool shipped;                   // every band has been, once
@@ -120,16 +121,22 @@ static struct {
     // The picture's lead: how long after its draw starts a frame is seen.
     uint32_t lead_us;
     uint32_t last_t;
-} P;
+} play_t;
+
+// The player's state, a PSRAM block made at the first START boot's first
+// light and kept (its figures are read after the play): a board that never
+// plays keeps a pointer of internal SRAM for it, not the state.
+static play_t *s_play;
+#define P (*s_play)
 
 static const uint16_t BEATS[4] = MOY_BOOT_PLAY_BEATS;
 
 bool moy_boot_play_started(void) {
-    return P.started;
+    return s_play != NULL && P.started;
 }
 
 bool moy_boot_play_stats(moy_boot_play_stats_t *out) {
-    if (!P.started) {
+    if (!moy_boot_play_started()) {
         return false;
     }
     *out = P.st;
@@ -433,10 +440,7 @@ static void play_task(void *arg) {
     mc.backlog = 1;
     mc.dma_burst_size = 64;
     if (P.g.rot != 0) {
-        ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
-        ppa_event_callbacks_t cb = {.on_trans_done = turned};
-        if (ppa_register_client(&pc, &P.srm) == ESP_OK
-            && ppa_client_register_event_callbacks(P.srm, &cb) == ESP_OK) {
+        if (P.srm != NULL) {
             P.g.band_out = band_turn;
         }
     } else if (esp_async_memcpy_install_gdma_axi(&mc, &P.mcp) == ESP_OK) {
@@ -589,26 +593,53 @@ static void bufs_give(void) {
     }
     moy_kfree(P.band2);
     P.band2 = NULL;
-    #endif
     moy_kfree(P.band);
-    P.band = NULL;
-    #if !MOY_BOOT_PLAY_SCAN
-    moy_kfree(P.scratch);
-    P.scratch = NULL;
-    moy_kfree(P.sum);
+    #else
     P.sum = NULL;
+    P.slots = 0;
+    P.slot_used = 0;
     #endif
+    P.band = NULL;
     P.g.band = NULL;
     P.g.band_out = NULL;
     P.buf[0] = P.buf[1] = NULL;
 }
 
+#if !MOY_BOOT_PLAY_SCAN
+// `n` bytes of the glass's slots, word-aligned, after what is taken; NULL
+// where none has room.
+static void *slot_take(size_t n) {
+    n = (n + 3u) & ~(size_t)3u;
+    for (;;) {
+        size_t sz = 0;
+        uint8_t *s = MOY_KERNEL_PANEL(slot)(P.slots, &sz);
+        if (s == NULL) {
+            return NULL;
+        }
+        if ((size_t)P.slot_used + n <= sz) {
+            void *p = s + P.slot_used;
+            P.slot_used += (int)n;
+            return p;
+        }
+        P.slots++;
+        P.slot_used = 0;
+    }
+}
+#endif
+
 bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
+    if (s_play == NULL) {
+        s_play = moy_kalloc(sizeof(play_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+        if (s_play == NULL) {
+            return false;
+        }
+    }
     if (!bufs_take(g)) {
         bufs_give();
         return false;
     }
     P.g = *g;
+    #if MOY_BOOT_PLAY_SCAN
     // The band in internal SRAM, in place of the kernel's in PSRAM; a turned
     // screen's PPA reads internal SRAM four times as fast (modmoy_ppa.c's
     // rotate_bounce has the numbers).
@@ -618,7 +649,6 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
         P.g.band = BAND_AT(P.band);
         P.g.band_rows = BAND_ROWS;
     }
-    #if MOY_BOOT_PLAY_SCAN
     if (g->rot != 0) {
         P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
         if (P.band2 == NULL) {
@@ -627,23 +657,40 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
         }
         P.bands[0] = P.g.band;
         P.bands[1] = BAND_AT(P.band2);
+        // The turn's PPA client, made here on the VM's core: the first
+        // client makes the 2D-DMA pool, whose interrupts stay for the
+        // session on the core that made it, and the console's turns, whose
+        // completions wake the VM, are slower with them on the other.
+        ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
+        ppa_event_callbacks_t cb = {.on_trans_done = turned};
+        if (ppa_register_client(&pc, &P.srm) != ESP_OK) {
+            P.srm = NULL;
+        } else if (ppa_client_register_event_callbacks(P.srm, &cb) != ESP_OK) {
+            ppa_unregister_client(P.srm);
+            P.srm = NULL;
+        }
     }
-    #endif
-    #if !MOY_BOOT_PLAY_SCAN
+    #else
+    // The band, its sums and the outline faces' scratch in the glass's own
+    // internal SRAM (MOY_KERNEL_PANEL(slot)), idle while the engine is lent:
+    // the frame never touches PSRAM, which the VM booting beside it lives
+    // in, and takes no internal SRAM from it. A block taken here would sit
+    // under the VM's lasting ones and split the free heap after the play.
     P.spans = (g->w + SPAN - 1) / SPAN;
-    if (P.band != NULL && P.spans <= 512 / SPAN) {
-        size_t sn = (size_t)((g->h + BAND_ROWS - 1) / BAND_ROWS) * (size_t)P.spans * sizeof(uint32_t);
-        P.sum = moy_kalloc(sn, MOY_KMEM_INTERNAL);
-    }
-    if (P.band == NULL || P.sum == NULL) {
+    size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t);
+    size_t sn = (size_t)((g->h + BAND_ROWS - 1) / BAND_ROWS) * (size_t)P.spans * sizeof(uint32_t);
+    P.band = slot_take(bn);
+    P.sum = slot_take(sn);
+    if (P.band == NULL || P.sum == NULL || P.spans > 512 / SPAN) {
         bufs_give();
         return false;
     }
-    // The outline faces' scratch in internal SRAM too: the kernel's is
-    // PSRAM, whose cache the S3's two cores share with the booting VM.
-    P.scratch = moy_kalloc(g->scratch_n, MOY_KMEM_INTERNAL);
-    if (P.scratch != NULL) {
-        P.g.scratch = P.scratch;
+    P.g.band = P.band;
+    P.g.band_rows = BAND_ROWS;
+    // Where no slot has room, the kernel's scratch, in PSRAM.
+    void *scratch = slot_take(g->scratch_n);
+    if (scratch != NULL) {
+        P.g.scratch = scratch;
     }
     #endif
     P.pal = pal;
@@ -665,7 +712,7 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
 
 void moy_boot_play_wait(void) {
     #if MOY_BOOT_PLAY_SCAN
-    while (P.started && !P.st.done) {
+    while (moy_boot_play_started() && !P.st.done) {
         vTaskDelay(1);
     }
     #endif

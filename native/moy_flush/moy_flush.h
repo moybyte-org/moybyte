@@ -323,6 +323,10 @@ void moy_flush_gate_stats(uint32_t *n, uint32_t *us);
 // verb.
 void moy_flush_lend(void);
 const uint8_t *moy_flush_lend_back(int *rows);
+// Bounce slot `i` (NULL: none) and its bytes into *n. The task the engine is
+// lent to may draw into the slots its own band verb does not write: the
+// feeder, the only other writer, is idle the whole lend.
+uint8_t *moy_flush_slot(int i, size_t *n);
 
 // The (flushes, last_flush_us) and (pump, idle, gaps, feed, bands, blocked,
 // timeouts, errs, stopfails) tuples both boards export verbatim. `bands` is

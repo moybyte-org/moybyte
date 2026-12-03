@@ -52,6 +52,14 @@ const uint8_t *moy_flush_lend_back(int *rows) {
     return src;
 }
 
+uint8_t *moy_flush_slot(int i, size_t *n) {
+    if (s_ops == NULL || i < 0 || i >= s_ops->bounce_slots) {
+        return NULL;
+    }
+    *n = s_ops->band_bytes;
+    return moy_flush.bounce[i];
+}
+
 // A kick while the engine is lent away: the frame owed to the glass.
 static bool lend_keep(const uint8_t *src, int frame_rows) {
     if (s_lend_to == NULL) {

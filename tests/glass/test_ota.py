@@ -97,8 +97,8 @@ def pending_marker_becomes_a_verdict(board):
     """The marker round trip against the real filesystem, without a 3MB install.
 
     What is device-specific here is exactly what a host test cannot reach: the
-    marker lands in the updater's `update_dir` -- the card's /sd/update on a
-    fullscreen tier whose store is the card, the internal volume's /moy/update
+    marker lands in the updater's `update_dir` -- the card's /sd/update where
+    the store is a card mounted per session, the internal volume's /moy/update
     otherwise -- the same path that has to hold a rollback's evidence across a
     reboot, written through the updater's `with_sd` (the card shares the
     panel's bus on the S3 handhelds; a plain call-through elsewhere).
@@ -158,12 +158,16 @@ def test_ota_verification_is_fast_enough(board):
 
 @needs("console")
 def test_the_ota_updater_is_live_on_this_board(board):
-    """The updater's staging directory is the card's on a fullscreen tier
-    whose store is the card, the internal volume's otherwise; a board the
+    """The updater's staging directory is the card's where the store is a
+    card mounted per session (bus_store: the T-Deck's, sharing the panel's
+    bus), the internal volume's otherwise, a mounted card's store included
+    (card_store: the OTA directory belongs to the device); a board the
     session attaches to printed its mark_valid before the session opened."""
+    per_session = board.pyval("getattr(__import__('sys').modules.get('card_store'), "
+                              "'STATUS', None)", strict=True) is None
     on_card = board.pyval("ws.carts_root", strict=True).startswith("/sd/")
     ota_updater_is_live(board, glass.BOARD, saw_boot=glass.has("resettable"),
-                        update_dir="/sd/update" if on_card and glass.has("fullscreen")
+                        update_dir="/sd/update" if on_card and per_session
                         else "/moy/update")
 
 
