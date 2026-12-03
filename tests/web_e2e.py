@@ -333,15 +333,42 @@ PCM_SPY = """(() => {
 AUTOPLAY = {"MOY_CHROME_ARGS": json.dumps(["--autoplay-policy=no-user-gesture-required"])}
 
 
+# How long a step may wait for what it waits on: the browser lane runs ten
+# Chromes beside a preflight's builds, where a console that answers in a
+# second on a quiet machine takes twenty. A ceiling costs nothing when the
+# signal comes; one that runs out fails the scenario (browsershot's strict).
+CEILING_MS = 60000
+
+
+# A step that waits until the page has painted a console frame (the page's
+# frame clock, HUD.last): the canvas is sized and shows the console, which
+# "live" does not yet mean.
+DRAWN = {"waitFor": "typeof HUD !== 'undefined' && HUD.last > 0"}
+
+
+def ceilinged(steps):
+    """`steps` with every waitFor's, tab's and file chooser's ceiling at
+    least CEILING_MS."""
+    out = []
+    for st in steps:
+        if "waitFor" in st or "tab" in st or st.get("choose"):
+            st = dict(st, timeout=max(st.get("timeout") or 0, CEILING_MS))
+        out.append(st)
+    return out
+
+
 def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         device=None, scheme=None, ua=None, init=None):
     """One browsershot scenario against `base` in the Chrome profile
     `profile`: (its stdout, every `js` step's value in order). `device` is
     browsershot's phone/tablet shape ({"width", "height", "dpr", "mobile"});
     `scheme` the browser's prefers-color-scheme ("dark" or "light"); `ua`
-    its user agent; `init` script run before every document it loads."""
+    its user agent; `init` script run before every document it loads. The
+    scenario is strict, its ceilings `ceilinged`: a waitFor that runs out
+    fails the run at that step."""
     path = tmp_path / ("%s.json" % name)
-    scenario = {"query": query, "boot_ms": boot_ms, "steps": steps}
+    scenario = {"query": query, "boot_ms": boot_ms,
+                "steps": ceilinged(steps), "strict": True}
     if device:
         scenario["device"] = device
     if scheme:
@@ -356,8 +383,10 @@ def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         cwd=RUNNER, env=dict(os.environ, MOY_BASE=base, MOY_PROFILE=str(profile),
                              **(env or {})),
         capture_output=True, text=True, timeout=300)
-    assert r.returncode == 0, "browsershot %s failed:\n%s\n%s" % (
-        name, r.stdout[-4000:], r.stderr[-500:])
+    failed = [ln for ln in r.stdout.splitlines() if ln.startswith("STEP FAILED")
+              or "waitFor ran out" in ln]
+    assert r.returncode == 0, "browsershot %s failed:\n%s\n...\n%s\n%s" % (
+        name, "\n".join(failed), r.stdout[-4000:], r.stderr[-500:])
     js = [json.loads(j) for j in re.findall(r"js -> (.*)$", r.stdout, re.M)]
     return r.stdout, js
 
@@ -414,6 +443,28 @@ def get_carts_taps(n=3):
         return {"cards": cards, "verb": verb, "agree": agree}
 
 
+# JS functions for a step that drives the console and must see what it did:
+# `taken()` resolves once the console has drawn a frame after every input
+# sent so far -- the page's queue (`q`, posted to the worker on the page's
+# next animation frame) flushed, then the state's `frames` read behind it,
+# which the next frame that draws passes -- and `press(code)` sends a key's
+# press and release and resolves on `taken()`. A walk that reads the state
+# to choose its next key reads what the last key did, however slow the
+# frames come; input that changes nothing draws nothing, and `taken()`
+# gives up after the lane's ceiling.
+TAKEN_JS = ("function taken() { return new Promise(function (ok) { (function flushed() { "
+            "if (q.length) return requestAnimationFrame(flushed); "
+            "window.__moyState().then(function (s0) { var t0 = Date.now(); "
+            "(function drawn() { window.__moyState().then(function (s1) { "
+            "if (s1.frames > s0.frames || Date.now() - t0 > %d) return ok(); "
+            "setTimeout(drawn, 50); }); })(); }); })(); }); }" % CEILING_MS)
+# The step that holds until the console has drawn every input sent so far.
+TAKEN = {"waitFor": TAKEN_JS + "; taken().then(function () { return true; })"}
+PRESS_JS = TAKEN_JS + ("; function press(c) { send({type: 'kd', code: c, mods: 0}); "
+                       "return new Promise(function (ok) { setTimeout(function () { "
+                       "send({type: 'ku', code: c, mods: 0}); taken().then(ok); }, 120); }); }")
+
+
 def menu_pick(text, enter=True):
     """Steps that open the console's system menu (its key, `super`), walk
     its highlight to the row that reads `text` (a key a few frames apart,
@@ -440,12 +491,11 @@ def settings_row(key, enter=True):
     (the state's `settings.focus`: a row's own key, `update_online`), a key
     a few frames apart, and, with `enter`, choose it. A js step's value is
     "ROW <the focused key>"."""
-    walk = ("(function () { return new Promise(function (ok) { (function step(k) { "
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
             "window.__moyState().then(function (s) { var f = (s.settings || {}).focus; "
             "if (f == %s || k > 40) return ok('ROW ' + JSON.stringify(f)); "
-            "send({type: 'kd', code: 275, mods: 0}); setTimeout(function () { "
-            "send({type: 'ku', code: 275, mods: 0}); setTimeout(function () { step(k + 1); }, 150); "
-            "}, 120); }); })(0); }); })()" % json.dumps(key))
+            "press(275).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (PRESS_JS, json.dumps(key)))
     steps = [{"waitFor": "window.__moyState().then(s => s.stack.includes('settings'))",
               "timeout": 10000}, {"wait": 600}, {"js": walk}, {"wait": 400}]
     if enter:
