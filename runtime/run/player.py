@@ -885,7 +885,6 @@ class Player(PlayerDiag):
                 pass
             self._diag_frag(big)   # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
-        self.ws.wm.take_region()   # the window region a full-screen run was lent
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
 
@@ -1212,9 +1211,6 @@ class Player(PlayerDiag):
         rl = getattr(self.run.canvas, "reclaim_layers", None)
         if rl is not None:
             rl(self.owner)
-        # A run full screen has the desk's window region until it ends
-        # (WindowedWM.lend_region; taken back in release_world).
-        ws.wm.lend_region()
         self._t_reclaim = _ticks_diff(_ticks_ms(), t0)
         self._sram_run = None          # #211: whatever it reported was the LAST
                                        # run's; a Python cart must not inherit it

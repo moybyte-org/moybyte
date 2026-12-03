@@ -100,7 +100,6 @@ class _Win:
                                       # back (x, y, w, h); None while restored
         self._content = None          # content_rect's last answer
         self.built = None             # (x, y, w, h, saved, row, docked) its buffer was made for
-        self.carved = False           # its buffer is the window region's (#96)
         self.docked = None            # the rect it stands in, docked in a host's
                                       # pane (the desk Editor's Run slot): no
                                       # frame and no strip; None: a window

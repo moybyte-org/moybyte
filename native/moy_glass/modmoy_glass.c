@@ -7,7 +7,6 @@
 //   owner(tag, cls=CLASS_CART) -> h       an OWNER row
 //   reclaim(owner, roles=0), owner_end(owner)
 //   row(h), loans(owner), pool(), stats(), set_pool_bound(n), evict()
-//   carve(nbytes, owner=0) -> Buf, region(nbytes), region_stats()
 //   kernel_epoch(), kernel_bump()
 //
 // A Buf holds its row: `view` is a writable memoryview of its bytes, and when
@@ -36,12 +35,6 @@
 
 #ifndef MOY_GLASS_POOL_BYTES
 #define MOY_GLASS_POOL_BYTES (4u * 1024u * 1024u)
-#endif
-
-// The window region the windowed desk reserves (moy_buf.h): 0 where the board
-// has no windowed tier.
-#ifndef MOY_GLASS_REGION_BYTES
-#define MOY_GLASS_REGION_BYTES (0)
 #endif
 
 // A gc-heap fallback this big collects first: the run it needs is contiguous.
@@ -77,63 +70,6 @@ static size_t px_free_total(void) {
 static size_t px_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
-
-// The window region's run. TLSF keeps a free block in the list of its size
-// class and answers a request from a list whose blocks all hold the request
-// rounded UP to its class: a run given back at exactly the size it was asked
-// at sits one list short and cannot be had at that size again (the Guition
-// P4's 6,144,000-byte region came back as a 6,029,312-byte largest block). So
-// the region asks for a whole class step -- 1/16 of its power of two, coarser
-// than the 1/32 the heap's lists split it into -- and with no alignment, which
-// would ask for more again; the glass aligns its base inside the run.
-static size_t px_run(size_t n) {
-    size_t top = 1u;
-    while (top <= n / 2u) {
-        top <<= 1;
-    }
-    size_t step = top >= 16u ? top / 16u : 1u;
-    return (n + step - 1u) / step * step;
-}
-
-// The run is taken from the TOP of the largest free block: a pad below it is
-// taken first and given back after, so the free memory under the region is
-// the rest of that block. TLSF hands out a block's low end and keeps its high
-// end free, so the space against the region stays free while the desk runs,
-// and a region lent to a program (runtime/wm/wm_windowed.py) joins it in one
-// run: the Guition P4's full-screen program had a 6 MB largest block beside
-// a 4 MB one, rather than one of 10 MB.
-//
-// TLSF hands a request out at its size rounded UP to its class's step (1/32
-// of its power of two), so the pad is cut down to a whole step: a pad left to
-// round up took the bytes the run was to come from -- on the Waveshare P4 a
-// 16.6 MB pad became 16 MiB and left 3.6 MB of a 20.4 MB block for a 3.8 MB
-// run, which failed with that block reported free.
-//
-// While the pad and the run are both held the heap has only what lies
-// outside that block, and another task allocating then would find none: the
-// pad leaves PX_PAD_SLACK of the block free above the run, which stays free
-// beside it and joins a lent region as the memory below does.
-#define PX_PAD_SLACK (512u * 1024u)
-
-static size_t px_step(size_t n) {
-    size_t top = 1u;
-    while (top <= n / 2u) {
-        top <<= 1;
-    }
-    return top >= 32u ? top / 32u : 1u;
-}
-
-static void *px_block(size_t n) {
-    size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-    void *pad = NULL;
-    if (big > n + 2u * PX_PAD_SLACK) {
-        size_t want = big - n - PX_PAD_SLACK;
-        pad = heap_caps_malloc(want - want % px_step(want), MALLOC_CAP_SPIRAM);
-    }
-    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-    heap_caps_free(pad);
-    return p;
-}
 #else
 static void *px_alloc(size_t n) {
     return moy_kalloc(n, MOY_KMEM_ZERO);
@@ -149,9 +85,9 @@ static void px_release(void *p, size_t n) {
 static const moy_htab_mem_t glass_mem = { tab_alloc, tab_release };
 #ifdef MOY_ON_BOARD
 static const moy_glass_px_t glass_px = { px_alloc, px_release, px_free_total,
-                                         px_largest, px_run, px_block };
+                                         px_largest };
 #else
-static const moy_glass_px_t glass_px = { px_alloc, px_release, NULL, NULL, NULL, NULL };
+static const moy_glass_px_t glass_px = { px_alloc, px_release, NULL, NULL };
 #endif
 
 static void ready(void) {
@@ -470,66 +406,6 @@ static mp_obj_t glass_evict(void) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(glass_evict_obj, glass_evict);
-
-// carve(nbytes, owner=0) -> Buf: a buffer from the window region, MemoryError
-// where it has no gap that big (never the gc heap).
-static mp_obj_t glass_carve(size_t n_args, const mp_obj_t *a) {
-    ready();
-    mp_int_t n = mp_obj_get_int(a[0]);
-    uint32_t owner = n_args > 1 ? h_arg(a[1]) : 0u;
-    if (n <= 0) {
-        mp_raise_ValueError(MP_ERROR_TEXT("size must be positive"));
-    }
-    uint32_t h;
-    int rc = moy_buf_carve(&h, (size_t)n, owner);
-    if (rc == MOY_GLASS_FULL) {
-        gc_collect();           // a dead Buf's finaliser gives its row back
-        rc = moy_buf_carve(&h, (size_t)n, owner);
-    }
-    if (rc != MOY_GLASS_OK) {
-        raise_rc(rc, "region");
-    }
-    glass_buf_obj_t *b = mp_obj_malloc_with_finaliser(glass_buf_obj_t, &glass_buf_type);
-    b->h = 0u;
-    b->view = MP_OBJ_NULL;
-    b->heap = MP_OBJ_NULL;
-    moy_buf_row_t *r;
-    moy_buf_get(h, &r);
-    buf_hold(b, h);
-    mp_obj_array_t *v = MP_OBJ_TO_PTR(
-        mp_obj_new_memoryview(BYTEARRAY_TYPECODE, (size_t)n, r->px));
-    v->typecode |= 0x80;
-    b->view = MP_OBJ_FROM_PTR(v);
-    return MP_OBJ_FROM_PTR(b);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_carve_obj, 1, 2, glass_carve);
-
-// region(nbytes): the window region made `nbytes`, 0 giving it back.
-static mp_obj_t glass_region(mp_obj_t n) {
-    ready();
-    int rc = moy_region_set((uint32_t)mp_obj_get_int(n));
-    if (rc == MOY_GLASS_BAD) {
-        mp_raise_ValueError(MP_ERROR_TEXT("window region: a buffer lives in it"));
-    }
-    if (rc != MOY_GLASS_OK) {
-        raise_rc(rc, "region");
-    }
-    return mp_const_none;
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(glass_region_obj, glass_region);
-
-// region_stats() -> (size, free, largest gap, live rows).
-static mp_obj_t glass_region_stats(void) {
-    ready();
-    uint32_t out[4];
-    moy_region_stats(out);
-    mp_obj_t t[4];
-    for (int i = 0; i < 4; i++) {
-        t[i] = mp_obj_new_int_from_uint(out[i]);
-    }
-    return mp_obj_new_tuple(4, t);
-}
-static MP_DEFINE_CONST_FUN_OBJ_0(glass_region_stats_obj, glass_region_stats);
 
 // -- Canvas ---------------------------------------------------------------------
 
@@ -1658,10 +1534,6 @@ static const mp_rom_map_elem_t glass_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_stats), MP_ROM_PTR(&glass_stats_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_pool_bound), MP_ROM_PTR(&glass_set_pool_bound_obj) },
     { MP_ROM_QSTR(MP_QSTR_evict), MP_ROM_PTR(&glass_evict_obj) },
-    { MP_ROM_QSTR(MP_QSTR_carve), MP_ROM_PTR(&glass_carve_obj) },
-    { MP_ROM_QSTR(MP_QSTR_region), MP_ROM_PTR(&glass_region_obj) },
-    { MP_ROM_QSTR(MP_QSTR_region_stats), MP_ROM_PTR(&glass_region_stats_obj) },
-    { MP_ROM_QSTR(MP_QSTR_REGION_BYTES), MP_ROM_INT(MOY_GLASS_REGION_BYTES) },
     { MP_ROM_QSTR(MP_QSTR_kernel_epoch), MP_ROM_PTR(&glass_kernel_epoch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kernel_bump), MP_ROM_PTR(&glass_kernel_bump_obj) },
     { MP_ROM_QSTR(MP_QSTR_block), MP_ROM_PTR(&glass_block_obj) },
@@ -1687,7 +1559,6 @@ static const mp_rom_map_elem_t glass_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_ORIGIN_HEAP), MP_ROM_INT(MOY_ORIGIN_HEAP) },
     { MP_ROM_QSTR(MP_QSTR_ORIGIN_POOL), MP_ROM_INT(MOY_ORIGIN_POOL) },
     { MP_ROM_QSTR(MP_QSTR_ORIGIN_ALLOC), MP_ROM_INT(MOY_ORIGIN_ALLOC) },
-    { MP_ROM_QSTR(MP_QSTR_ORIGIN_REGION), MP_ROM_INT(MOY_ORIGIN_REGION) },
     { MP_ROM_QSTR(MP_QSTR_CLASS_KERNEL), MP_ROM_INT(MOY_CLASS_KERNEL) },
     { MP_ROM_QSTR(MP_QSTR_CLASS_CART), MP_ROM_INT(MOY_CLASS_CART) },
     { MP_ROM_QSTR(MP_QSTR_ROWS), MP_ROM_INT(MOY_GLASS_ROWS) },

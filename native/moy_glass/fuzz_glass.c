@@ -59,7 +59,7 @@ static void px_release(void *p, size_t n) {
 }
 
 static const moy_htab_mem_t mem = { tab_alloc, tab_release };
-static const moy_glass_px_t px = { px_alloc, px_release, NULL, NULL, NULL, NULL };
+static const moy_glass_px_t px = { px_alloc, px_release, NULL, NULL };
 
 #define NB 64
 #define NO 8

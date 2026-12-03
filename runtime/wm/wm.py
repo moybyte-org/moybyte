@@ -274,14 +274,6 @@ class FullscreenStackWM:
         """An idle frame's mint of what a WM's first modal frame would
         otherwise mint: nothing on the fullscreen stack."""
 
-    def lend_region(self):
-        """A program starts running full screen: the windowed WM lends it
-        the window region (`WindowedWM.lend_region`); no windows here."""
-
-    def take_region(self):
-        """A run ended: the windowed WM takes the region it lent back
-        (`WindowedWM.take_region`); no windows here."""
-
     def hand_content_damage(self, cv, x, y, w, h):
         """The fullscreen content layer painted only (x, y, w, h) of the root
         this frame (the shelf's drag partial): hand it to a root that presents

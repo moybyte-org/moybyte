@@ -182,14 +182,6 @@
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
 
-// The window region (native/moy_glass/moy_buf.h): the one run of PSRAM every
-// desk window's buffer is carved from, about three 1024x600 desks of RGB565
-// -- five open windows and a maximised one (#96) -- rounded to a whole step
-// of the heap's size classes, so the run the desk lends to a program running
-// full screen (runtime/wm/wm_windowed.py) can be had again (modmoy_glass.c,
-// px_run).
-#define MOY_GLASS_REGION_BYTES              (3712 * 1024)
-
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
 #define MOY_SHARES_BOARD                    "elecrow_p4"

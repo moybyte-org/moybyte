@@ -1,8 +1,6 @@
 // The glass on the host: its allocators over the C library, and the calls the
 // headers keep inline, for the ctypes binding (runtime/host/glass_binding.py) and the
-// fuzz driver. Pixels are 64-byte aligned and zeroed, as a board's.
-
-#define _POSIX_C_SOURCE 200112L        // posix_memalign
+// fuzz driver. Pixels come from calloc.
 
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +9,6 @@
 #include "moy_canvas.h"
 
 static size_t host_live_bytes;
-static size_t host_px_ops;
 
 static void *tab_alloc(size_t n) {
     return calloc(1, n ? n : 1u);
@@ -23,22 +20,15 @@ static void tab_release(void *p, size_t n) {
 }
 
 static void *px_alloc(size_t n) {
-    size_t whole = (n + 63u) & ~(size_t)63u;       // 64-byte aligned, as a board's
-    void *p = NULL;
-    if (posix_memalign(&p, 64u, whole ? whole : 64u) != 0) {
-        p = NULL;
-    }
+    void *p = calloc(1, n);
     if (p != NULL) {
-        memset(p, 0, n);
         host_live_bytes += n;
-        host_px_ops++;
     }
     return p;
 }
 
 static void px_release(void *p, size_t n) {
     host_live_bytes -= n;
-    host_px_ops++;
     free(p);
 }
 
@@ -52,7 +42,7 @@ static size_t px_largest(void) {
 
 static const moy_htab_mem_t host_mem = { tab_alloc, tab_release };
 static const moy_glass_px_t host_px = { px_alloc, px_release, px_free_total,
-                                        px_largest, NULL, NULL };
+                                        px_largest };
 
 int moy_glass_host_init(uint32_t pool_bound) {
     return moy_glass_init(&host_mem, &host_px, pool_bound);
@@ -60,10 +50,6 @@ int moy_glass_host_init(uint32_t pool_bound) {
 
 size_t moy_glass_host_live_bytes(void) {
     return host_live_bytes;
-}
-
-size_t moy_glass_host_px_ops(void) {
-    return host_px_ops;
 }
 
 void *moy_glass_host_px(uint32_t h) {
