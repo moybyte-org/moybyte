@@ -751,3 +751,48 @@ def test_a_gamepad_at_the_simulator_presses_the_boards_buttons_and_types_q_and_e
     assert ws.editor_app.tab == tabs[(at + 1) % len(tabs)], "R types E"
     sim.pad_apply(drv, pads.events(False, set(), set()))
     assert "gamepad" not in (ws.input_kinds or {})
+
+
+# -- a double click on a title strip ----------------------------------------------------
+
+def _click_at(drv, x, y):
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+
+
+def test_a_double_click_on_a_title_strip_toggles_full_screen_and_back(tmp_path):
+    ws, drv = _desk_ws(tmp_path)
+    assert ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    at = (win.x, win.y, win.w, win.h)
+    x, y = win.x + win.w // 3, win.y + win.title_h // 2
+    _click_at(drv, x, y)
+    assert not win.full(), "one click on the strip is a press, not full screen"
+    _click_at(drv, x, y)
+    assert win.full()
+    hx, hy = win.x + 6, win.y + ws.wm._row_h() // 2
+    assert ws.wm._on_row_head(win, hx, hy)
+    _click_at(drv, hx, hy)
+    _click_at(drv, hx, hy)
+    assert not win.full() and (win.x, win.y, win.w, win.h) == at
+
+
+def test_two_slow_clicks_on_a_title_strip_are_two_presses(tmp_path, monkeypatch):
+    from runtime import wm_route, ui_draw
+    clock = [1000]
+    monkeypatch.setattr(wm_route, "_ticks_ms", lambda: clock[0])
+    ws, drv = _desk_ws(tmp_path)
+    assert ws.spine.open_app(ws.app("files"))
+    drv.frame(1 / 30)
+    win = ws.wm.windows["files"]
+    x, y = win.x + win.w // 3, win.y + win.title_h // 2
+    _click_at(drv, x, y)
+    clock[0] += ui_draw.DOUBLE_MS
+    _click_at(drv, x, y)
+    assert not win.full()
+    clock[0] += ui_draw.DOUBLE_MS // 2
+    _click_at(drv, x, y)
+    assert win.full(), "the second press is the first of a double click"
