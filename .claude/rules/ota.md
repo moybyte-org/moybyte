@@ -144,8 +144,9 @@ paths:
     redirect: such a console moves over by one install from the website (or
     a card `ota.json` naming the new manifest).
   - **Two channels, and the channel is a BUILD choice**: STABLE from master
-    (published by `make release`), UNSTABLE/BETA from dev (published nightly
-    by `make publish-beta`, from this machine: the `release` skill), stamped
+    (published by `make release`), UNSTABLE/BETA from dev (published with
+    each deploy of /dev/ by `tools/deploy_dev.py`, from this machine: the
+    `release` skill), stamped
     into a gitignored `modules/_ota_build.py` from
     `MOYBYTE_OTA_CHANNEL` — clean across merges, never a per-branch source edit.
     An install is offered when the manifest's channel DIFFERS from the running one

@@ -97,7 +97,7 @@ VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
     ("beta", "Dev", "firmware-beta",
-     "built nightly from dev -- newer, and not board-tested"),
+     "built from dev with each deploy of this site -- newer, and not board-tested"),
 )
 
 # The sites a channel publishes BESIDE the stable one (tools/site_local.sh
@@ -108,7 +108,7 @@ VARIANTS = (
 # must never touch the stable site's carts.
 CHANNELS = {
     "dev": {"variant": "beta", "label": "Dev build",
-            "note": "the latest dev, rebuilt nightly; it may be broken"},
+            "note": "the latest dev, rebuilt with each deploy; it may be broken"},
 }
 
 # The index the stable player lists official carts from: the stable release
@@ -1208,6 +1208,7 @@ section > .wrap > h2{margin:0;font-size:clamp(22px,3vw,30px)}
 .chbar{background:var(--warn);color:var(--pri-ink);font-size:14px}
 .chbar .wrap{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:space-between;padding:8px 24px}
 .chbar a{color:inherit;font-weight:600}
+.chbar code{background:none;color:inherit;border-color:currentColor}
 .warnbox,.notice{color:var(--warn);border:1px solid var(--warn);padding:10px 14px;margin:12px 0 0}
 .notice{color:var(--ink);border-color:var(--line);background:var(--surface)}
 /* --- card grids ------------------------------------------------------------ */
