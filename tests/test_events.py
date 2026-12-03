@@ -247,8 +247,8 @@ def test_an_isr_ring_is_internal_and_stops_at_its_ceiling():
 
 def test_the_isr_writer_is_iram_only_where_a_board_takes_it():
     """moy_input.h MOY_INPUT_ISR_IRAM: an idle S3 console pays no internal RAM
-    for an ISR it never opens (its wasm idle guard has a 2 KiB budget, and
-    this text cost 256 B of it), and both P4s keep the writer hot."""
+    for an ISR it never opens (the start probe holds its idle internal SRAM
+    to a 2 KiB band of its history, and this text cost 256 B of it), and both P4s keep the writer hot."""
     from pathlib import Path
     from tools import board_config
     root = Path(__file__).resolve().parent.parent / "firmware"
