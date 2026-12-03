@@ -77,20 +77,24 @@ gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
 1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
    left to right, then right to left, for no reason.
 2. The Game Machine on the castle hill: five gems glow in its crown, one
-   per zone (red, blue, yellow, green, black). Moy, tiny, polishes it with
-   a white-and-lavender checkered cloth, slings the cloth over a shoulder,
-   then hops onto a stool to play.
-3. Close-up of the machine's screen: a loading bar, struggling. It crawls,
-   stalls, and coughs a pixel. Moy waits happily. Zip skids in beside Moy,
-   wanting to play too, taps a foot, watches the bar.
-4. Zip can't wait. Zip mashes the A button, many times, faster and
-   faster. The machine burps, steams, rattles, holds a brief fake-out pause,
-   and bursts on Zip's one last tap on A: the five gems pop out of its crown
-   and fly in five directions to their zones. Each zone breaks in its own
-   silly way: the valley's roads curl up like spaghetti, the cove's tide
-   pulls out and music plays backwards, the peak's colours swirl into the
-   yellow gem like a plughole, the theatre goes silent, and the meadow's
-   stone path slides like a sliding puzzle into a broken zigzag.
+   per zone (red, blue, yellow, green, black), with a wooden stool centred
+   in front of it. Moy, tiny, polishes the machine from the side with a
+   white-and-lavender checkered cloth, slings the cloth over a shoulder,
+   walks over, hops onto the middle stool, and taps A to play.
+3. From inside the machine looking out through the screen behind the
+   struggling loading bar, Moy's big face watches it crawl, stall, and
+   cough a pixel. Zip skids in to Moy's right, wanting to play too,
+   tapping a foot as impatient faces build beside serene Moy.
+4. Still behind the bar, Zip can't wait and mashes the A button right
+   below the glass, faster and faster, while the machine burps, steams,
+   and rattles and Moy's giant face grows worried. Cutting back outside,
+   it holds a brief fake-out pause and bursts on Zip's one last short-reach
+   tap on A: the five gems pop out of its crown and fly in five directions
+   to their zones. Each zone breaks in its own silly way: the valley's
+   roads curl up like spaghetti, the cove's tide pulls out and music plays
+   backwards, the peak's colours swirl into the yellow gem like a plughole,
+   the theatre goes silent, and the meadow's stone path slides like a
+   sliding puzzle into a broken zigzag.
 5. Each guardian reacts in character as their zone breaks: Zip overshoots
    past, leaves an empty road beat, skids back in, and holds a wide-eyed
    guilty stare at the tangled road; Chill doesn't look up; Doodle is now

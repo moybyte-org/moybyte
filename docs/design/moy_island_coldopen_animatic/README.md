@@ -10,7 +10,7 @@ pixel art is drawn.
 ## Files
 
 - `index.html` — offline browser player (no CDN, opens directly over `file://`)
-  running the locked `45.75 s` reel (`549 frames` at `12 fps`) on the shared
+  running the current `46.75 s` reel (`561 frames` at `12 fps`) on the shared
   `384×240` world canvas, with Desk (`340×200`) and T-Deck (`320×240`) integer
   crops, a Safe Box guide (`x=38..348, y=26..214`), debug labels **OFF by
   default** (toggleable for inspection), procedural WebAudio SFX and `M1..M6`
@@ -276,57 +276,112 @@ lock the cold open at `45.75 s`.
 
 ---
 
-## Lock
+## Round 4 — Owner Screening Notes (`46.75 s` / `561 fr`)
 
-- **Final runtime:** **`45.75 s`** (`549 frames` on the `12 fps` character grid;
-  Shot 16 holds live on the interactive hub map after `45.75 s`).
-- **Locked references:** canonical island geography, crown gem order, full
-  staging script, and derived asset list live in
-  `docs/design/moy_island_coldopen_script_2026-12.md` (§1, §2, §4); verified
-  wordless contact sheet (`32` panels, labels OFF, `0` non-`MOY64` pixels) is
-  `boards.png`.
+Applied the three notes from the owner's watch of Round 3 (2026-12-03),
+keeping the comedy, energy, flat-block stand-ins, island layout, and
+`build_boards.py` guards intact. Full dated decisions live in
+`docs/design/moy_island_coldopen_script_2026-12.md` §5.
 
-### Locked shot list
+### Notes addressed (1–3)
 
-1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over canonical island layout; Zip double-pass flyby (`0.4 s` gap) & puzzled bird.
-2. **Shot 02** (`3.50 s`, `3.50–7.00 s`) — Moy polishes CRT with white-and-lavender checkered cloth, slings it with flap, hops once onto stool & taps A.
-3. **Shot 03** (`2.75 s`, `7.00–9.75 s`) — CRT insert: loading bar crawls 2 steps, stalls dead `0.7 s`, shudders & coughs a stray pixel.
-4. **Shot 04** (`2.50 s`, `9.75–12.25 s`) — Zip skids in beside Moy (`9.95 s`), taps smoking sneaker faster (`2→4→6 Hz`), twitches & locks onto A.
-5. **Shot 05** (`3.00 s`, `12.25–15.25 s`) — Tight deck insert (`48×48` CU): 3-stage A-button mash to `12 Hz` blur, burp, sparks & worried Moy peek.
-6. **Shot 06** (`3.50 s`, `15.25–18.75 s`) — `1.25 s` fake-out Beat ends on Zip's final dry click (`16.42 s`) + 1-fr bulge → staggered burst (gems → Moy tumble & cloth → bright-red Zip bolts).
-7. **Shot 07** (`1.00 s`, `18.75–19.75 s`) — Bay split: five bright trails leave Castle Hill in crown order toward each canonical island zone.
-8. **Shot 08** (`3.00 s`, `19.75–22.75 s`) — Brick Valley: Zip overshoots, leaves `0.25 s` empty road, skids back; red gem curls road into spaghetti (`20.75 s`); `1.67 s` guilty stare.
-9. **Shot 09** (`2.50 s`, `22.75–25.25 s`) — Chord Cove: `0.5 s` high-tide pre-roll; blue gem pulls tide out & reverses notes + 2× surprised fish; Chill nods unfazed.
-10. **Shot 10** (`3.50 s`, `25.25–28.75 s`) — Paint Peak: yellow gem lands in puddle as plughole swirling colour in; `14%` push-in on dark-outlined grey Doodle glaring at gem + grey lens splat.
-11. **Shot 11** (`3.25 s`, `28.75–32.00 s`) — Foley Theatre: green gem blacks out lit marquee into `1.7 s` total silence through Boom's screen-shaking silent bellow; lone cloud *plop!*
-12. **Shot 12** (`3.00 s`, `32.00–35.00 s`) — Maze Meadow: `1.0 s` straight 5-tile path & patrol; silver-bezel gem triggers zigzag tile slide & dizzy bot; Grim smirks on light grey hedge; right-side bunny ear.
-13. **Shot 13** (`3.00 s`, `35.00–38.00 s`) — `0.75 s` lonely Moy beside checkered cloth; Cog enters, unrolls endless blueprint ending on 5-gem machine schematic & freezes `0.4 s` at empty crown.
-14. **Shot 14** (`1.50 s`, `38.00–39.50 s`) — Crown CU (`48×48`): wrench taps 5 sockets L→R flashing 2-fr coloured gem ghosts; Cog compares wrench to holes, drops it & gives palms-up *"can't"* shrug.
-15. **Shot 15** (`4.00 s`, `39.50–43.50 s`) — Dim crown top-left; `0.25 s` look + Cog exit overlapping Moy's stoop; full-size cloth shake; `0.5 s` sole eye hold; *"Moy → 5 gems"* bubble + shrug/nod; Moy hops out.
-16. **Shot 16** (`2.25 s+`, `43.50–45.75 s+`) — Dedicated centred hub map matching canonical geography; 5 crown-order beacon pings settling onto pulsing Maze Meadow + hopping Moy marker.
+1. **Longer Grim hold in Shot 12 (`3.00 s → 4.00 s`, `+1.00 s`):**
+   Added a full second to Grim's beat before his exit (`33.65–35.45 s`) so kids
+   read him as the bad guy during the intro while `moy_island_story_2026-12.md`
+   keeps his story subversion intact. After stepping onto the cool-grey wall,
+   Grim holds a `1.00 s` stare (narrowing his yellow eyes under an ominous
+   semitone bassoon drop at `34.10 s`), then lingers `0.80 s` on a crooked
+   smirk and slow nod before turning inside (`35.45 s`); the right-side bunny
+   ear still follows his turn (`35.45–36.00 s`). Shots 13–16 shift `+1.00 s`.
+2. **Opening terrace staging fix (Shots 01–06, continuity in 13 & 15):**
+   - Centred the wooden step-stool directly ahead of the cabinet (`x=120..152`
+     on the `x=74..198` cabinet in `drawTerraceMedBG`, plus the matching mini
+     stool in Shot 01 and dimmed stool in Shots 13 and 15).
+   - Shot 02 now begins with Moy at the cabinet's right flank (`x=212`),
+     polishing with the checkered rag, slinging it onto a shoulder, walking
+     left across the terrace (`216→158`), hopping onto the centred stool
+     (`x=136`), and tapping the waist-height deck A button (`x=162..178`) with
+     a short arm.
+   - Shot 06 places Zip just right of Moy (`x=192`), directly beside the deck A
+     button, so the freeze hover, relaxed drop, re-reach, and `16.42 s` dry
+     click all use a plausible short arm with no stretch over Moy.
+3. **Inside-screen POV for waiting and mashing (Shots 03–05; exterior Shot 06):**
+   - Built a shared `drawInsideCRTFrame` camera for Shots 03–05: dark rounded
+     interior tube surround with corner bolts looking out onto the sunlit
+     terrace, with the translucent hollow progress bar, mirrored top-left-notch
+     Moy boot icon, and spinner floating over the characters' chests.
+   - Shot 03 frames Moy huge at centre reacting to the crawl, `0.70 s` stall,
+     and coughed pixel.
+   - Shot 04 brings Zip skidding in on the right, escalating from skeptical
+     side-eye and flat squint to gritted teeth, bounce taps, sweatband steam,
+     and a wild eye twitch next to cheerful Moy.
+   - Shot 05 pushes closer onto Zip's unhinged mashing expression (asymmetric
+     eyes, screaming teeth-and-tongue grin, `12 Hz` short fist blur hammering
+     the bottom-right A button with sparks) alongside Moy's huge worried face
+     (raised cheek hands, trembling mouth, steep brows, sweatdrop) inside a
+     red-hot strobing bezel.
+   - Shot 06 cuts hard back outdoors for the silent freeze, bulge, short-arm
+     trigger click, and staggered burst.
+
+### Retime budget (`45.75 s → 46.75 s`, net `+1.00 s` / `+12 fr`)
+
+| Shot | Round 3 | Round 4 | Delta | Change |
+|---|---:|---:|---:|---|
+| 01–02 (Sunrise, Side Polish & Centred Stool) | `7.00 s` | `7.00 s` | `0.00 s` | Centred stool; Moy polishes at right flank, walks over & hops up |
+| 03–05 (Inside-Screen POV Wait & Mash) | `8.25 s` | `8.25 s` | `0.00 s` | Shared looking-out tube camera behind hollow bar for giant funny faces |
+| 06 (Exterior Cut: Click & Burst) | `3.50 s` | `3.50 s` | `0.00 s` | Back outdoors; Moy on centred stool, Zip on right presses A w/ short arm |
+| 07–11 (Bay Split & First Four Zones) | `13.25 s` | `13.25 s` | `0.00 s` | Unchanged |
+| 12 (Meadow: Gem & Grim) | `3.00 s` | `4.00 s` | `+1.00 s` | `+1.00 s` added to Grim's narrowed stare & lingering smirk before exit |
+| 13–16 (Cog, Sockets, Moy, Map) | `10.75 s` | `10.75 s` | `0.00 s` | Shifted `+1.00 s` (`36.00–46.75 s+`); centred stool continuity in 13 & 15 |
+| **Total** | **`45.75 s`** | **`46.75 s`** | **`+1.00 s`** | **`561 frames` at `12 fps`, `32` wordless panels** |
+
+---
+
+## Current Cut (Round 4)
+
+- **Total runtime:** **`46.75 s`** (`561 frames` at `12 fps`; Shot 16 holds live
+  on the interactive hub map after `46.75 s`).
+- **References:** full staging, layout, and asset tables live in
+  `docs/design/moy_island_coldopen_script_2026-12.md`; wordless contact sheet
+  (`32` panels, labels OFF, `0` off-palette pixels) is `boards.png`.
+
+### Current shot list
+
+1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over island layout (centred mini stool); Zip double-pass flyby (`0.4 s` gap) & puzzled bird.
+2. **Shot 02** (`3.50 s`, `3.50–7.00 s`) — Moy polishes cabinet flank with checkered cloth, slings it on shoulder, walks to centred stool, hops up & taps A.
+3. **Shot 03** (`2.75 s`, `7.00–9.75 s`) — Inside tube POV behind hollow bar: loader crawls 2 steps, stalls `0.7 s`, coughs a pixel tracked by giant Moy.
+4. **Shot 04** (`2.50 s`, `9.75–12.25 s`) — Inside tube two-shot: Zip skids in right (`9.95 s`), bounces faster (`2→4→6 Hz`) gritting teeth beside beaming Moy, eye-twitches & eyes A.
+5. **Shot 05** (`3.00 s`, `12.25–15.25 s`) — Tight inside-tube POV: 3-stage mash at bottom-right A lip to `12 Hz` blur, burp & sparks; feral Zip face beside giant worried Moy.
+6. **Shot 06** (`3.50 s`, `15.25–18.75 s`) — Exterior cut: `1.25 s` Beat (Moy on centred stool, Zip on right w/ short arm) ends on `16.42 s` click + 1-fr bulge → staggered burst.
+7. **Shot 07** (`1.00 s`, `18.75–19.75 s`) — Bay split: five trails leave Castle Hill in crown order toward each island zone.
+8. **Shot 08** (`3.00 s`, `19.75–22.75 s`) — Brick Valley: Zip overshoots, `0.25 s` empty road, skids back; red gem curls road (`20.75 s`); `1.67 s` guilty stare.
+9. **Shot 09** (`2.50 s`, `22.75–25.25 s`) — Chord Cove: `0.5 s` high-tide pre-roll; blue gem drains tide & reverses notes + 2× surprised fish; Chill nods.
+10. **Shot 10** (`3.50 s`, `25.25–28.75 s`) — Paint Peak: yellow gem acts as puddle plughole swirling colour in; `14%` push-in on grey Doodle glaring at gem + grey splat.
+11. **Shot 11** (`3.25 s`, `28.75–32.00 s`) — Foley Theatre: green gem blacks out marquee into `1.7 s` silence through Boom's silent bellow; lone cloud *plop!*
+12. **Shot 12** (`4.00 s`, `32.00–36.00 s`) — Maze Meadow: `1.0 s` straight path & patrol; silver-bezel gem triggers zigzag slide & dizzy bot; Grim holds `1.0 s` glare + `0.8 s` smirk; post-exit bunny ear.
+13. **Shot 13** (`3.00 s`, `36.00–39.00 s`) — `0.75 s` lonely Moy by cloth (centred stool); Cog unrolls endless blueprint ending on 5-gem schematic & freezes `0.4 s` at crown.
+14. **Shot 14** (`1.50 s`, `39.00–40.50 s`) — Crown CU (`48×48`): wrench taps 5 sockets L→R flashing 2-fr gem ghosts; Cog compares, drops wrench & gives palms-up shrug.
+15. **Shot 15** (`4.00 s`, `40.50–44.50 s`) — Dim crown top-left; `0.25 s` look + Cog exit over Moy's stoop; full-size cloth shake; `0.5 s` sole eye hold; *"Moy → 5 gems"* bubble; Moy hops out.
+16. **Shot 16** (`2.25 s+`, `44.50–46.75 s+`) — Centred hub map matching 01 & 07; 5 crown-order beacon pings settling onto pulsing Maze Meadow + Moy pin.
 
 ### Next production steps
 
-Everything below builds directly against the locked `12 fps` timing grid and
-safe box (`x=38..348, y=26..214`), using the derived asset inventory in
-`docs/design/moy_island_coldopen_script_2026-12.md` §4:
+Build directly against the `12 fps` grid and safe box (`x=38..348, y=26..214`),
+using `docs/design/moy_island_coldopen_script_2026-12.md` §4 as the asset list:
 
-- **Backgrounds (11 layered `MOY64` sets):** Rework Castle Hill terrace and
-  deck-A Game Machine on `BG-ISLAND-WIDE` (from `docs/design/moy_island_look/README.md`),
-  paint the 10 new scene backdrops (`BG-TERRACE-MED` through `BG-ISLAND-MAP`),
-  and preserve §1's zone layout across Shots 01, 07, and 16.
-- **Character sprites (`32×32` & `48×48`, `12 fps`):** Author the 23 move sets
-  from `docs/design/moy_island_characters/README.md` (updating Moy's prototype
-  cloth to white-and-lavender check and keeping characters exempt from
-  power-out/overcast sky ramps).
-- **FX & palette lighting ramps:** Author the 14 FX sheets (including Shot 10's
-  puddle swirl, Shot 12's sliding stone tiles, Shot 13's 5-gem blueprint panel,
-  Shot 14's 2-frame socket ghosts, and Shot 15's Moy-face bubble) and bake the
-  authored `MOY64` lighting LUTs.
-- **Audio & music (`M1..M6` + wordless SFX/vocalisations):** Produce the six
-  music cues and SFX stems to exact lock timestamps (preserving the Shot 06
-  `16.42 s` dry click, Shot 08 empty-road silence, and Shot 11 `1.7 s` vacuum
-  silence).
-- **On-device playback:** Wire the runtime sequencer on the `384×240` canvas
-  with Desk (`340×200`) and T-Deck (`320×240`) crops and the immediate `1.0 s`
-  hold-any-button skip ring jumping straight to Shot 16.
+- **Backgrounds (10 `MOY64` sets):** Rework terrace, centred stool, and cabinet
+  on `BG-ISLAND-WIDE` (`docs/design/moy_island_look/README.md`), paint 9 new
+  backdrops (`BG-TERRACE-MED`, shared `BG-CRT-INSIDE` for 03–05, through
+  `BG-ISLAND-MAP`), keeping Shots 01, 07, and 16 geographically aligned.
+- **Character sprites (`32×32` & `48×48`, `12 fps`):** Paint the 24 move sets
+  from `docs/design/moy_island_characters/README.md` (including `48×48`
+  inside-screen busts, checkered cloth, extended Grim glare/smirk, and sky-ramp
+  exemption).
+- **FX & lighting LUTs:** Paint the 14 FX sheets (hollow foreground loading
+  bar, puddle swirl, sliding tiles, 5-gem blueprint panel, 2-frame socket
+  ghosts, Moy-face bubble) and bake `MOY64` ramps.
+- **Audio & music (`M1..M6` + wordless SFX):** Author stems to Round 4
+  timestamps (`16.42 s` dry click, Shot 08 quiet gap, Shot 11 `1.7 s` vacuum,
+  Shot 12 semitone bassoon drop).
+- **On-device playback:** Wire the `384×240` sequencer with Desk (`340×200`) /
+  T-Deck (`320×240`) crops and immediate `1.0 s` hold-to-skip to Shot 16.
