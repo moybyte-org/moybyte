@@ -118,6 +118,9 @@ def test_the_dev_page_says_what_it_is(tmp_path, monkeypatch):
     commit = build.provenance()[1]
     if commit:                         # a checkout with git: the commit is named
         assert "<code>%s</code>" % commit[:7] in bar
+    # the commit chip takes the strip's ink, not the page's code style, which
+    # is white on the strip in Day and dark in Night
+    assert ".chbar code{background:none;color:inherit" in page
 
 
 def test_the_dev_flasher_offers_the_beta_first(tmp_path, monkeypatch):

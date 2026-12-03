@@ -1208,6 +1208,7 @@ section > .wrap > h2{margin:0;font-size:clamp(22px,3vw,30px)}
 .chbar{background:var(--warn);color:var(--pri-ink);font-size:14px}
 .chbar .wrap{display:flex;flex-wrap:wrap;gap:4px 18px;justify-content:space-between;padding:8px 24px}
 .chbar a{color:inherit;font-weight:600}
+.chbar code{background:none;color:inherit;border-color:currentColor}
 .warnbox,.notice{color:var(--warn);border:1px solid var(--warn);padding:10px 14px;margin:12px 0 0}
 .notice{color:var(--ink);border-color:var(--line);background:var(--surface)}
 /* --- card grids ------------------------------------------------------------ */
