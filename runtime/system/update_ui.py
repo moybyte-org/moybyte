@@ -65,6 +65,25 @@ def _dots():
     return "." * (1 + _ticks_ms() // 400 % 3)
 
 
+# The site's install page's build for a channel: its card's picker names an
+# update image `<variant>_update` (site/build.py's `pick`).
+_VARIANTS = {"stable": "stable", "unstable": "beta"}
+
+
+def install_page(site, board, channel):
+    """The address of `site`'s install page with `board`'s update image of
+    `channel` already picked (site/flash.js reads `board` and `build`)."""
+    return "%s?board=%s&build=%s_update#flash" % (
+        site, board, _VARIANTS.get(channel, "stable"))
+
+
+def cable_site(u):
+    """The site an updater sends its board's next image from, by cable
+    (moy_ota's `cable`), or None where it updates over the air."""
+    cable = getattr(u, "cable", None) if u is not None else None
+    return cable() if cable is not None else None
+
+
 class UpdateUI:
     def __init__(self, ws, err_text):
         self.ws = ws
@@ -414,7 +433,9 @@ class UpdateUI:
                 return
             self._online_manifest = manifest
             self.offered = str(manifest.get("label") or manifest.get("version") or "")
-            self._upd_phase = "confirm_online"
+            # A board with no OTA slot (the C3) takes it by cable: the screen
+            # says so and opens the install page, never a download.
+            self._upd_phase = "cable" if cable_site(u) else "confirm_online"
         elif ph == "downloading":
             if u is None:
                 self._upd_phase = "error"
@@ -460,6 +481,28 @@ class UpdateUI:
                     self._upd_phase = "error"
                     self._upd_msg = "reset failed"
 
+    def open_install_page(self):
+        """The site's install page with this board's update image of the
+        channel picked, opened in the browser around the console (its
+        `page`); where there is none the screen's lines name the site."""
+        u = self.ws.updater
+        site = cable_site(u)
+        page = getattr(self.ws, "page", None)
+        if not site or page is None:
+            return
+        m = self._online_manifest or {}
+        ch = m.get("channel") or self.ws.toggles.ota_channel()
+        board = m.get("board") or u.board()
+        page.open_link(install_page(site, board, ch))
+
+    def _cable_lines(self, say):
+        """What a board with no OTA slot is told after every check: its
+        next image goes on by cable, from the site's install page."""
+        site = cable_site(self.ws.updater) or ""
+        say("This board updates by")
+        say("cable, from the install")
+        say("page at %s." % site.split("//")[-1].rstrip("/"))
+
     def _leave_every_surface(self):
         """A reboot is an exit path too (#154): every surface's edit is written
         before it (`Workstation.leave_every_surface`), an Editor window or an
@@ -496,6 +539,9 @@ class UpdateUI:
             say("no %s build for" % ("BETA" if beta else "STABLE"))
             say("this console yet.")
             say("running %s" % vlabel)
+            if cable_site(u):
+                self._cable_lines(say)
+                go = INSTALL_PAGE
             leave = "Back"
         elif phase == "handed":
             # The browser asked a console WITH GLASS to update. It gave the
@@ -510,7 +556,20 @@ class UpdateUI:
         elif phase == "uptodate":
             say("UP TO DATE")
             say("firmware %s" % vlabel)
+            if cable_site(u):
+                self._cable_lines(say)
             leave = "Back"
+        elif phase == "cable" and self._online_manifest:
+            m = self._online_manifest
+            label = str(m.get("label") or ("v%d" % int(m.get("version", 0) or 0)))
+            run_ch = u.channel() if u is not None else "stable"
+            tgt_ch = m.get("channel") or self.ws.toggles.ota_channel()
+            say("SWITCH TO %s" % ("BETA" if tgt_ch == "unstable" else "STABLE")
+                if tgt_ch != run_ch else "UPDATE AVAILABLE")
+            say("%s ->" % vlabel[:20])
+            say(label[:22])
+            self._cable_lines(say)
+            go, leave = INSTALL_PAGE, "Back"
         elif phase == "confirm_online" and self._online_manifest:
             m = self._online_manifest
             newv = int(m.get("version", 0) or 0)
@@ -672,13 +731,15 @@ class _Damage:
 # -- the page -------------------------------------------------------------------
 
 BAR = None                      # in a screen's lines: the progress bar, its fraction next
+INSTALL_PAGE = "Install page"   # A's verb where the next image goes on by cable
 
 s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
              tail=ui.model(key="n", n="", text=""), go_word="", leave_word="")
 
 
-# B leaves these; A leaves the last seven too
-_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate")
+# B leaves these; A leaves those of _LEAVE_ANY too (but where it opens the install page)
+_LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
+              "cable")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
            "c6_checking", "c6_downloading", "c6_flashing") + _LEAVE_ANY
 
@@ -710,6 +771,8 @@ def go():
         u._start_download()
     elif ph == "c6_confirm":
         u._start_c6_download()
+    elif ph in ("cable", "nopublish") and cable_site(u.ws.updater):
+        u.open_install_page()
     elif ph in _LEAVE_ANY:
         u._exit_update()
 

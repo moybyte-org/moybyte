@@ -8,7 +8,8 @@
 #   asset_url          where os.moybyte.com serves a release's file
 #   stage_ota_all      every board's manifest, add-on cart and carts index
 #   run_modules        the native modules each chip's board build made, by cart
-#   stage_addon_only   a board's add-on cart and index with no OTA payload
+#   cable_manifest     a one-slot board's manifest: its channel's latest, no payload
+#   stage_addon_only   a one-slot board's add-on cart, index and cable manifest
 #   addon_keep         which earlier add-on entries a channel's index keeps
 #   stage_ota          one board's signed manifest, add-on and carts index
 #   stage_c6           a P4 manifest's C6 block and its image
@@ -151,8 +152,11 @@ OTA_IMAGES = {
 }
 # Boards whose partition table has ONE app slot, so no OTA payload can install
 # on them: their build is no miss in OTA_IMAGES, and the release publishes
-# only their browser console add-on and its index, which a cable flash
-# installs from (tools/board_flash.py). The C3 Zero (its board.toml).
+# their browser console add-on and its index, which a cable flash installs
+# from (tools/board_flash.py), and a CABLE manifest: the signed version,
+# channel and label of the channel's latest image with no payload
+# (cable_manifest), which the board's update check compares its own with and
+# whose install page it names. The C3 Zero (its board.toml).
 NO_OTA = {"c3_zero": "moybyte_c3_zero_app.bin"}
 OTA_STAMP = "ota_build.json"     # build.sh's baked identity, carried in the artifact
 
@@ -372,7 +376,8 @@ def stage_ota_all(tag, channel, artifacts, workdir, refused=None,
     for board in sorted(NO_OTA):
         try:
             stage_addon_only(artifacts, workdir, board,
-                             earlier(board) if earlier else None, modules, keep)
+                             earlier(board) if earlier else None, modules, keep,
+                             channel=channel)
         except web_pack.PageError as exc:
             print("::error::%s -- its add-on stays as published" % exc)
             if refused is not None:
@@ -430,10 +435,25 @@ def run_modules(artifacts):
     return got
 
 
-def stage_addon_only(artifacts, workdir, board, earlier=None, modules=None, keep=None):
-    """Stage a NO_OTA board's add-on cart and its index, or nothing when this
-    run did not build the board. Raises web_pack.PageError like stage_ota.
-    `modules` is run_modules' answer, `keep` addon_keep's."""
+def cable_manifest(board, version, channel, label=None, addon=None):
+    """A NO_OTA board's manifest: what its channel's latest image is, for
+    the board to compare its own with, signed as an OTA manifest is (board,
+    channel, version) and naming no payload (no url, size 0): the image
+    goes on by cable, from the site's install page (moy_ota's `cable`)."""
+    m = {"board": board, "version": int(version), "channel": channel,
+         "label": label or ("v%d" % int(version)), "size": 0, "sha256": "",
+         "cable": True}
+    if addon:
+        m["cart"] = addon["cart"]
+    return m
+
+
+def stage_addon_only(artifacts, workdir, board, earlier=None, modules=None, keep=None,
+                     channel="stable"):
+    """Stage a NO_OTA board's add-on cart, its index and its cable manifest
+    (cable_manifest), or nothing when this run did not build the board.
+    Raises web_pack.PageError like stage_ota. `modules` is run_modules'
+    answer, `keep` addon_keep's."""
     src = os.path.join(artifacts, "moybyte-firmware-%s" % board, NO_OTA[board])
     if not os.path.exists(src):
         print("%-6s no %s in this run -- add-on unchanged" % (board, NO_OTA[board]))
@@ -449,6 +469,19 @@ def stage_addon_only(artifacts, workdir, board, earlier=None, modules=None, keep
                                    keep=keep)
     print("%-6s staged %s, %d official carts and %s (no OTA)"
           % (board, addon["cart"], addon["official"], addon["index"]))
+    m = cable_manifest(board, version, stamp.get("channel") or channel,
+                       stamp.get("label"), addon)
+    key_pem = ota_sign.read_key()
+    if key_pem:
+        m["sig"] = ota_sign.sign(m, key_pem)
+    else:
+        print("WARNING: no $%s -- publishing an UNSIGNED cable manifest, which "
+              "the board refuses" % ota_sign.ENV_KEY)
+    with open(os.path.join(workdir, manifest_name(board)), "w", encoding="utf-8") as f:
+        json.dump(m, f, indent=2, sort_keys=True)
+        f.write("\n")
+    print("%-6s staged %s (channel=%s version=%s, by cable)"
+          % (board, manifest_name(board), m["channel"], m["version"]))
     return addon
 
 

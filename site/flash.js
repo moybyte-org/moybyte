@@ -336,6 +336,19 @@ class Card {
 
 const cards = [...document.querySelectorAll(".board")].map((el) => new Card(el));
 
+// An address that names a board and a build (`?board=c3_zero&build=beta_update`,
+// a board's update screen sends its owner here) has that build picked on its
+// card; the page's own script picked the card.
+{
+  const q = new URLSearchParams(location.search);
+  const card = cards.find((c) => c.board && c.board.id === q.get("board"));
+  const want = q.get("build");
+  if (card && card.picker && want && card.builds.some((b) => b && b.pick === want)) {
+    card.picker.value = want;
+    card.showBuild();
+  }
+}
+
 if (!SUPPORTED) {
   for (const c of cards) {
     if (c.go) {

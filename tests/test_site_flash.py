@@ -459,3 +459,44 @@ def test_the_heros_play_mark_styles_leave_the_flash_button_alone():
     src = open(os.path.join(ROOT, "site", "build.py")).read()
     bare = re.findall(r"(?m)^\.go\b[^{]*\{", src)
     assert not bare, bare
+
+
+@pytest.mark.skipif(not os.environ.get("MOYBYTE_WEB_E2E"),
+                    reason="MOYBYTE_WEB_E2E not set (spawns headless Chrome)")
+def test_an_address_naming_a_board_and_a_build_picks_them(site):
+    """A board with one app slot sends its owner here from its update
+    screen (runtime/system/update_ui.py's install_page): the page opens on
+    that board's card with that build picked, its line and its download
+    shown."""
+    import functools
+    import http.server
+    import threading
+    from playwright.sync_api import sync_playwright
+    out, _ = site
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=out)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % httpd.server_address[1]
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome", headless=True)
+            page = browser.new_page()
+            page.goto(base + "?board=c3_zero&build=stable_update#flash")
+            page.wait_for_function("document.querySelector('.board[data-board=c3_zero] "
+                                   "select.variant').value === 'stable_update'")
+            got = page.evaluate("""() => {
+              const card = document.querySelector('.board[data-board=c3_zero]');
+              const shown = [...card.querySelectorAll('[data-variant]')]
+                .filter((e) => !e.hidden).map((e) => e.dataset.variant);
+              return {device: document.getElementById('device').value, hidden: card.hidden,
+                      others: [...document.querySelectorAll('.boards .board')]
+                        .filter((c) => !c.hidden).length, shown: shown};
+            }""")
+            page.goto(base + "?board=nope&build=x#flash")
+            none = page.evaluate("document.getElementById('device').value")
+            browser.close()
+    finally:
+        httpd.shutdown()
+    assert got["device"] == "c3_zero" and not got["hidden"] and got["others"] == 1, got
+    assert set(got["shown"]) == {"stable_update"}, got
+    assert none == "", none

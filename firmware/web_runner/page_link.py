@@ -12,11 +12,12 @@ its board has one -- and the console says what happened
 in its own notices and cards. The browser half of each runs in the page.
 
 A console row asks (`toggle_fullscreen`, `add_files`, `save_cart`,
-`play_on_console`); the frame carries the asks to the page (`drain`,
+`play_on_console`, `open_link`); the frame carries the asks to the page (`drain`,
 web_boot.step's `ask`), and the page does them. A browser grants full
 screen and a file chooser only inside a user's gesture, so the page does an
 ask at once while the gesture that chose the row is still active, else arms
-it and does it in its next pointerup or keydown (page_core.html, THE ASKS).
+it and does it in its next pointerup or keydown (page_core.html, THE ASKS);
+a new tab (`open_link`) is one of those.
 
 What the page answers comes back as one event, `page` (web_input), heard
 here: whether it is full screen, the sentence on where it keeps the carts,
@@ -140,6 +141,12 @@ class PageLink:
                 rows.append(("name first: %s can change." % self.host, "dim"))
             rows.append(("The app pairs with it once.", "dim"))
         ws.confirm.tell("Full screen", tuple(rows))
+
+    def open_link(self, url):
+        """`url` opened in a new tab of the browser (an http or https
+        address): a page the console sends its owner to, as the update
+        screen sends a board with no OTA slot to the install page."""
+        self._ask("link", url=url)
 
     def fast_again(self):
         """The board's loader at its http address, which forgets the fast

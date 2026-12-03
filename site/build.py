@@ -1600,7 +1600,9 @@ firmware/web_runner/build.sh &amp;&amp; make site</pre>
 %(scheme_js)s
 %(console_js)s
 // The flash section's device dropdown: one board card at a time. The browser
-// keeps the choice across a reload, so apply whatever it restored.
+// keeps the choice across a reload, so apply whatever it restored; an address
+// that names a board (`?board=c3_zero`, a board's update screen sends its
+// owner here) picks it, and the flasher picks its `build`.
 var device = document.getElementById("device");
 var boardCards = [].slice.call(document.querySelectorAll(".boards .board"));
 var flashHint = document.querySelector("#flash .hint");
@@ -1609,6 +1611,9 @@ function pickDevice() {
   if (flashHint) flashHint.hidden = !device.value;
 }
 device.addEventListener("change", pickDevice);
+var askedBoard = new URLSearchParams(location.search).get("board");
+if (askedBoard && device.querySelector('option[value="' + askedBoard.replace(/[^a-z0-9_]/g, "") + '"]'))
+  device.value = askedBoard;
 pickDevice();
 </script>
 %(flash_js)s

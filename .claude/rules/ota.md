@@ -24,9 +24,14 @@ paths:
   - **Every board but the C3 Zero is dual-OTA** (`otadata + ota_0 + ota_1 +
     vfs`), so the one-time migration is HISTORY. The C3 Zero is one factory
     slot and the store (owner, 2026-11-17: no OTA): its updater's
-    `available()` is False, a new image goes on by cable (the cable flash, or
-    the website's update download, which keeps its carts), and the board
-    installs the browser console add-on that fits it. The slot sizes differ per board and are NOT
+    `available()` is False and its `cable()` the site, and a new image goes
+    on by cable (the cable flash, or the website's update download, which
+    keeps its carts). Its release publishes a CABLE manifest
+    (`publish_firmware_release.cable_manifest`: the channel's latest
+    version, channel and label, signed, no payload), so Update online
+    checks as on every board, and the screen says the image goes on by
+    cable and opens the install page with the board's update image picked
+    (`update_ui.install_page`), whether or not there is a newer one. The slot sizes differ per board and are NOT
     repeated here: each board's partition CSV is the only thing that decides
     whether an image fits, and the build prints the headroom against it (#168).
     **The Zero's is the one authored under a real constraint** — 8MB of flash,

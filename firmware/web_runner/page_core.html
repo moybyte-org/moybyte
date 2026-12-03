@@ -664,8 +664,8 @@ function asApp(){return navigator.standalone===true||!!(window.matchMedia&&
 send({type:"page",fs:false,canfs:fsCan(),ios:IOS,app:asApp(),
 host:location.hostname,fast:window.moyFast?(location.protocol==="https:"?2:1):0});
 // THE ASKS (page_link.py): what the console's rows ask of the browser. A
-// download, Play on the console and going to where the console moved go at once. A browser grants full screen
-// and its file chooser only inside a user's gesture, so those are done at
+// download, Play on the console and going to where the console moved go at once. A browser grants full screen,
+// its file chooser and a new tab (a link) only inside a user's gesture, so those are done at
 // once while the gesture that chose the row is still active
 // (navigator.userActivation), else armed: the console says to tap, and the
 // next pointerup or keydown's handler does it; Esc drops it. An iPhone's or
@@ -723,7 +723,7 @@ else if(a.do==="go"){if(/^https?:\/\//.test(a.url||"")){window.__moyWent=a.url;l
 else if(a.do==="mic"){if(a.on)micOn();else micOff();}
 else if(askLive(a))askDo(a);else askArm(a);}}
 function askArm(a){ASKED=a;window.__moyAsked=a.do;
-send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":"Tap to choose a file",
+send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":a.do==="link"?"Tap to open the page":"Tap to choose a file",
 "Esc: never mind","ok"]});}
 function askDo(a){window.__moyAsked=null;var d=document;
 if(a.do==="fullscreen"){var e=d.documentElement,r;
@@ -732,7 +732,8 @@ if(fsOn()&&x){r=x.call(d);if(r&&r.catch)r.catch(function(){});}return;}
 var rq=e.requestFullscreen||e.webkitRequestFullscreen;if(!rq)return;r=rq.call(e);
 if(r&&r.then)r.then(function(){cv.focus();},function(){askArm(a);});else cv.focus();}
 else if(a.do==="open")pickFile(".moy,.zip,.p8,.png,.mp3",pzImport,null);
-else if(a.do==="pick")pickFile("",pkSend,pkCancel);}
+else if(a.do==="pick")pickFile("",pkSend,pkCancel);
+else if(a.do==="link"&&/^https?:\/\//.test(a.url||"")){window.__moyLinked=a.url;window.open(a.url,"_blank","noopener");}}
 function pickFile(accept,got,none){PICK.accept=accept;PICK.value="";PICKED=[got,none];PICK.click();}
 PICK.addEventListener("change",function(){var p=PICKED;PICKED=null;
 if(p&&PICK.files&&PICK.files[0])p[0](PICK.files[0]);else if(p&&p[1])p[1]();PICK.value="";});
