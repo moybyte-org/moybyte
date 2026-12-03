@@ -7,12 +7,13 @@ runs without the bound, or says it cannot be made."""
 # (tests/glass/conftest.py's FIRST): the comparison is against a fresh boot.
 # The baseline is (free, largest) internal SRAM at the launcher on a fresh
 # boot of a module-free image of the same tree: board.toml's moy_wasm `take`
-# turned to `deny`. Measured 2026-12-03 on dev 0bc075163 with the kept-glass
-# front, three fresh boots, the store on the card and its add-on fitting the
-# image: 85463 free and 45056 largest on each (the image with the engine,
-# 84687 and 43008). A change that adds internal statics, or internal RAM the
-# idle desk holds, re-measures it the same way.
-WASM_IDLE_BASELINE = (85463, 45056)
+# turned to `deny`. Measured 2026-12-03 on dev 76c9c1069 with the SD card's
+# transfers bounced in sdspi (no card hop task), the platform mutexes and the
+# LED frames in PSRAM and the PSRAM retune task at 3 KB, three fresh boots,
+# the store on the card: 91603 free and 51200 largest on each (the image with
+# the engine, 91019 and 49152). A change that adds internal statics, or
+# internal RAM the idle desk holds, re-measures it the same way.
+WASM_IDLE_BASELINE = (91603, 51200)
 
 # Compiled carts from the launcher, WiFi off -- the state a cart plays in, so
 # before the radio guards. The floors are this board's median drawn fps
