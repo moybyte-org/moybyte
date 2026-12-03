@@ -56,8 +56,8 @@ def _target(kind):
 def _tap(kind):
     """Steps that wait for Junior's first target of `kind` (`_junior_state`'s
     names) to be there, then press its centre, wait until the console has
-    drawn the press (web_e2e's `taken`), release, and wait until it has
-    drawn the release: Junior takes a tap from a press and a release in
+    taken the press (web_e2e's `taken`), release, and wait until it has
+    taken the release: Junior takes a tap from a press and a release in
     frames of their own, and the next tap reads the targets this one left."""
     return [{"waitFor": _target(kind)}, {"js": web_e2e.TAKEN_JS + "; " + (
         "window.__moyState().then(function (s) { var j = s.junior; "

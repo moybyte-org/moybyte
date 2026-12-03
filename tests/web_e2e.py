@@ -444,21 +444,21 @@ def get_carts_taps(n=3):
 
 
 # JS functions for a step that drives the console and must see what it did:
-# `taken()` resolves once the console has drawn a frame after every input
-# sent so far -- the page's queue (`q`, posted to the worker on the page's
-# next animation frame) flushed, then the state's `frames` read behind it,
-# which the next frame that draws passes -- and `press(code)` sends a key's
-# press and release and resolves on `taken()`. A walk that reads the state
-# to choose its next key reads what the last key did, however slow the
-# frames come; input that changes nothing draws nothing, and `taken()`
-# gives up after the lane's ceiling.
+# `taken()` resolves once the console has taken every input sent so far --
+# the page's queue (`q`, posted to the worker on the page's next animation
+# frame) flushed, then the state read behind it, and a frame stepped past
+# that state with no input left queued (the state's `steps` and `queued`:
+# a frame takes a gesture's press and release in frames of their own,
+# web_input.frame_cut) -- and `press(code)` sends a key's press and release
+# and resolves on `taken()`. A walk that reads the state to choose its
+# next key reads what the last key did, however slow the frames come.
 TAKEN_JS = ("function taken() { return new Promise(function (ok) { (function flushed() { "
             "if (q.length) return requestAnimationFrame(flushed); "
-            "window.__moyState().then(function (s0) { var t0 = Date.now(); "
-            "(function drawn() { window.__moyState().then(function (s1) { "
-            "if (s1.frames > s0.frames || Date.now() - t0 > %d) return ok(); "
-            "setTimeout(drawn, 50); }); })(); }); })(); }); }" % CEILING_MS)
-# The step that holds until the console has drawn every input sent so far.
+            "window.__moyState().then(function (s0) { (function stepped() { "
+            "window.__moyState().then(function (s1) { "
+            "if (s1.steps > s0.steps && !s1.queued) return ok(); "
+            "setTimeout(stepped, 50); }); })(); }); })(); }); }")
+# The step that holds until the console has taken every input sent so far.
 TAKEN = {"waitFor": TAKEN_JS + "; taken().then(function () { return true; })"}
 PRESS_JS = TAKEN_JS + ("; function press(c) { send({type: 'kd', code: c, mods: 0}); "
                        "return new Promise(function (ok) { setTimeout(function () { "
