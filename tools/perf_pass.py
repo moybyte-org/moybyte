@@ -1033,6 +1033,12 @@ class Stage:
         self.chip = bool(b.pyval("bool(ws.show_fps)", timeout=10, strict=True))
         self.conditions.update(wifi_held=st.get("wifi_held"),
                                windowed=self.windowed)
+        # the boot's network step (runtime/carts/web_addon.py) as the run
+        # found it: [phase, last outcome, still due]; its fetch holds
+        # internal SRAM while it reads, so a heap reading is read beside it
+        self.conditions["addon_step"] = b.pyval(
+            "None if getattr(ws, 'addon', None) is None else "
+            "[ws.addon.phase, ws.addon.error, ws.addon.due is not None]", timeout=10)
         if self.diag_was:
             self.diag(False)
 
