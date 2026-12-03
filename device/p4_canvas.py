@@ -348,16 +348,17 @@ class P4SystemCanvas(SystemCanvas):
 
     def sync_back(self):
         SystemCanvas.sync_back(self)
-        # The frame's gate snapshot (rotated compositors): rect/rectb/print/
-        # pix are the native gates; a play frame that draws nothing but the
-        # game and the (ungated) bar strip leaves them untouched -- measured
-        # on the Guition P4, 34 frames, not one count moved.
-        if getattr(self._comp, "rotated", False):
-            st = self._gate_state
-            if st is not None:
-                self._q_fill = st[_ST_N_FILL]
-                self._q_text = st[_ST_N_TEXT]
-            self._q_clears = self._clears
+        # The frame's gate snapshot, which the rotated compositor's quiet
+        # frame reads (_gates_unchanged): rect/rectb/print/pix are the native
+        # gates; a play frame that draws nothing but the game and the
+        # (ungated) bar strip leaves them untouched -- measured on the
+        # Guition P4, 34 frames, not one count moved. Taken on every P4, so
+        # the one body runs wherever a P4 canvas does.
+        st = self._gate_state
+        if st is not None:
+            self._q_fill = st[_ST_N_FILL]
+            self._q_text = st[_ST_N_TEXT]
+        self._q_clears = self._clears
 
     def _gates_unchanged(self):
         st = self._gate_state
