@@ -177,7 +177,8 @@ class EditorDesk(Layer):
         self._seen = None               # the Editor's tab as the desk last left it
         self._zoomed = None             # the cart the desk zooms were set for
         self._flash = None              # (pane, why): a divider stopped at its minimum
-        self._sheet_page = 0
+        self._sheet_page = 0            # the first page the Sheet shows
+        self._sheet_zoom = 2            # its zoom (editor_parts.SHEET_ZOOMS)
         self._loupe = None              # (tile, x, y): a press held on the Sheet
         self._carry = None              # a sound dragged from Sounds: [sound, x0, y0, carrying, x, y]
         self._still = None
@@ -2015,8 +2016,8 @@ class EditorDesk(Layer):
             return bool(got)
         if tab not in ("map", "scene"):
             if tab is None and self.tab_of(hit[0]) in ("sheet", "sprites", "stamps") and wy:
-                self._sheet_page = max(0, min(3, self._sheet_page + (1 if wy > 0 else -1)))
-                ws.mark_dirty()
+                if self.part(self.tab_of(hit[0])).sheet_wheel(1 if wy > 0 else -1):
+                    ws.mark_dirty()
                 return True
             if tab is None and wy and self.tab_of(hit[0]) == "song":
                 ws.music_ui.sound.turn("lanes", 1 if wy > 0 else -1)    # the lanes' page, the slot along
