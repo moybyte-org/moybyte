@@ -236,17 +236,20 @@ def launched(board, title, most=2.0):
 
 
 def run_gone(board, most=1.5):
-    """`state` once the run a door ended has gone: no cart and no run in the
-    kernel's front, at `most` seconds as it then is. A door's close lands
-    over a few frames, so this is the wait a fixed drain once stood in for,
-    the drain's seconds its ceiling."""
+    """`state` once the run a door ended has gone (no cart and no run in the
+    kernel's front, at `most` seconds as it then is) and the console has
+    stopped drawing, within 0.8 s more. A door's close lands over a few
+    frames, so this is the wait a fixed drain once stood in for, the
+    drain's seconds its ceiling."""
     import time
     end = time.time() + most
     while True:
         st = board.state(keys=GONE_KEYS)
         if (not st.get("cart") and not st.get("front")) or time.time() >= end:
-            return st
+            break
         board.drain(0.1)
+    # and the console still, as a launch after it expects (P4Board._settle)
+    return _steady(board, GONE_KEYS, 0.8)
 
 
 def rest_holders(board):
@@ -648,11 +651,12 @@ def _clear_to_console(board, clear):
     for _ in range(clear):
         was = board.state(keys=CLEAR_KEYS)
         board.cmd("py ws.spine.exit()", wait_for="PY")
-        if _steady(board, CLEAR_KEYS, 0.5) == was:
+        now = _steady(board, CLEAR_KEYS + ("frames",), 0.5)
+        if all(now.get(k) == was.get(k) for k in CLEAR_KEYS):
             break                       # nothing left for an exit to shut
     if clear:
         board.cmd("py ws.home.open_library()", wait_for="PY")
-        _steady(board, CLEAR_KEYS, 0.5)
+        _steady(board, CLEAR_KEYS + ("frames",), 0.5)
 
 
 # What an exit or the Library's open moves (`state`'s keys): the back-stack,
@@ -662,7 +666,8 @@ CLEAR_KEYS = ("stack", "order", "desk", "cart", "front", "screen")
 
 def _steady(board, keys, most):
     """`state`'s `keys` once two reads a beat apart agree, within `most`
-    seconds (then as it is): a close lands over a few frames."""
+    seconds (then as it is): a close lands over a few frames, and with
+    `frames` among the keys the reads agree once the console stops drawing."""
     import time
     end = time.time() + most
     st = board.state(keys=keys)

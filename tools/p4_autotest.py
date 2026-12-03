@@ -379,8 +379,9 @@ def reset_in(lines):
 
 
 # The fields leave_cart reads (`state`'s keys): the run, the kernel's front,
-# the panel a stopped run leaves, the desk.
-LEAVE_KEYS = ("cart", "front", "screen", "desk")
+# the panel a stopped run leaves, the desk, and the frames drawn, which an
+# idle desk leaves where they were.
+LEAVE_KEYS = ("cart", "front", "screen", "desk", "frames")
 
 
 class P4Board:
@@ -685,8 +686,11 @@ class P4Board:
     def _settle(self, done, settle, timeout=6.0):
         """Poll `state` until `done(state)` or `timeout`, then read it again
         a beat later until two reads agree, within `settle`, so the next
-        command lands on a stable desk: a close lands over a few frames, and
-        the desk once went a frame after the cart did."""
+        command lands on a still desk: a close lands over a few frames, the
+        desk once went a frame after the cart did, and a run launched while
+        the desk still draws takes the kernel's front a console frame late.
+        The frames drawn are among the fields read, so two reads agree once
+        the desk has stopped drawing."""
         end = time.time() + timeout
         st = self.state(keys=LEAVE_KEYS)
         while not done(st) and time.time() < end:
