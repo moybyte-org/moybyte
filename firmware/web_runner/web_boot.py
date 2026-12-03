@@ -1245,6 +1245,11 @@ def step_frame_json(dt, played=-1):
     return r
 
 
+# The frames stepped (`state`'s `steps`): a harness that sent input waits
+# for a step past the state it read behind it, with no input left queued.
+_STEPS = [0]
+
+
 def _step(dt, played):
     """Advance the console one frame.
 
@@ -1272,6 +1277,7 @@ def _step(dt, played):
     if au is not None:
         au.played = int(played)
     painted_before = ws.frame_state.frames_drawn
+    _STEPS[0] += 1
     _feed_events()
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
@@ -1560,7 +1566,10 @@ def state_json():
     Settings rows as the console holds them, whether the FPS chip shows and
     the store's sync (`sync`: the batches its far end has taken, and whether
     one is on its way), the Terminal's grid as lines (`term`, None before
-    it first opens), the media stream's `now()` (`media`, None with no run)
+    it first opens), whether a run of its session is parked (`term_busy`:
+    a command still going) and the line typed at its prompt (`term_line`),
+    the frames stepped (`steps`) and the input events queued for the
+    next (`queued`), the media stream's `now()` (`media`, None with no run)
     and how its last run ended (`media_last`, dev_media.last), the heap's
     allocation where the page meters it (`alloc`, step_frame_json's), the
     buttons held (`held`), the page's word (`page`: full screen, where it
@@ -1614,6 +1623,10 @@ def state_json():
                    "floor": ws.wm.floor(), "depth": ws.wm.stack.depth()}
     term = getattr(_S["ws"].app("terminal"), "face", None)
     st["term"] = term.lines() if term is not None else None
+    st["term_busy"] = term.busy() if term is not None else None
+    st["term_line"] = term.line() if term is not None else None
+    st["steps"] = _STEPS[0]
+    st["queued"] = len(_S.get("evq") or ())
     try:
         import moy_audio
         sc = moy_audio.snd_counts()

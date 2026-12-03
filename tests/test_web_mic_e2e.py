@@ -47,28 +47,35 @@ def _chrome(*extra):
                                            "--use-fake-device-for-media-stream"] + list(extra))}
 
 
+def _target(kind):
+    return ("window.__moyState().then(function (s) { var j = s.junior; "
+            "return !!(j && j.targets.some(function (t) { return t[0] === %s; })); })"
+            % json.dumps(kind))
+
+
 def _tap(kind):
-    """A press and a release at the centre of Junior's first target of
-    `kind` (`_junior_state`'s names)."""
-    return {"js": (
+    """Steps that wait for Junior's first target of `kind` (`_junior_state`'s
+    names) to be there, then press its centre, wait until the console has
+    taken the press (web_e2e's `taken`), release, and wait until it has
+    taken the release: Junior takes a tap from a press and a release in
+    frames of their own, and the next tap reads the targets this one left."""
+    return [{"waitFor": _target(kind)}, {"js": web_e2e.TAKEN_JS + "; " + (
         "window.__moyState().then(function (s) { var j = s.junior; "
         "if (!j) return {tap: %(k)s, missing: 'junior'}; "
         "var t = j.targets.filter(function (t) { return t[0] === %(k)s; })[0]; "
         "if (!t) return {tap: %(k)s, missing: j.targets.map(function (t) { return t[0]; })}; "
         "var x = t[1] + (t[3] >> 1), y = t[2] + (t[4] >> 1); "
-        "send({type: 'down', x: x, y: y, mods: 0}); return new Promise(function (ok) { "
-        "setTimeout(function () { send({type: 'up'}); "
-        "setTimeout(function () { ok({tap: %(k)s}); }, 400); }, 80); }); })"
-        % {"k": json.dumps(kind)})}
+        "send({type: 'down', x: x, y: y, mods: 0}); return taken().then(function () { "
+        "send({type: 'up'}); return taken(); }).then(function () { return {tap: %(k)s}; }); })"
+        % {"k": json.dumps(kind)})}]
 
 
 # Level 1 holds no sound tile: one added to Moy's first rule, then tapped
-_SOUND_TILE = [_tap("page:moy"), _tap("add"), _tap("pick:sfx"), _tap("tile:sfx")]
+_SOUND_TILE = _tap("page:moy") + _tap("add") + _tap("pick:sfx") + _tap("tile:sfx")
 _STATE = {"js": ("window.__moyState().then(function (s) { var j = s.junior || {}; "
                  "return {mic: s.mic, rec: j.rec, err: j.rec_error, recording: j.recording, "
                  "clips: j.clips, kinds: (j.targets || []).map(function (t) { return t[0]; })}; })")}
-_JUNIOR = {"waitFor": "window.__moyState().then(s => s.junior && s.mic && s.mic.can !== undefined)",
-           "timeout": 30000}
+_JUNIOR = {"waitFor": "window.__moyState().then(s => s.junior && s.mic && s.mic.can !== undefined)"}
 
 
 def _taps(js):
@@ -94,13 +101,13 @@ def test_juniors_record_tile_keeps_a_clip_from_the_browsers_microphone(tmp_path)
     wav = tmp_path / "tone.wav"
     _tone(wav)
     out, js = _run(tmp_path, "mic", [
-        _JUNIOR, {"wait": 1500},
+        _JUNIOR,
         {"note": "a play-sound tile added to Moy's first rule opens the Sounds picker"},
-        *_SOUND_TILE, _STATE,
-        _tap("rec"), _tap("rgo"),
-        {"waitFor": "window.__moyState().then(s => s.junior.rec[1] && !s.junior.rec[0])",
-         "timeout": 10000},
-        _STATE, _tap("rkeep"), {"wait": 600}, _STATE,
+        *_SOUND_TILE, {"waitFor": _target("rec")}, _STATE,
+        *_tap("rec"), *_tap("rgo"),
+        {"waitFor": "window.__moyState().then(s => s.junior.rec[1] && !s.junior.rec[0])"},
+        _STATE, *_tap("rkeep"),
+        {"waitFor": "window.__moyState().then(s => !s.junior.recording)"}, _STATE,
     ], _chrome("--use-file-for-fake-audio-capture=%s" % wav))
     assert len(js) == 3, "the scenario did not run to its end:\n%s" % out[-4000:]
     picker, taken, kept = js
@@ -122,9 +129,11 @@ def test_a_refusal_at_the_browsers_prompt_takes_the_microphone_away(tmp_path):
     refuse = ("navigator.mediaDevices.getUserMedia = function () { return Promise.reject("
               "new DOMException('refused', 'NotAllowedError')); };")
     out, js = _run(tmp_path, "refused", [
-        _JUNIOR, {"wait": 1500}, *_SOUND_TILE, _STATE, _tap("rec"), _tap("rgo"),
-        {"waitFor": "window.__moyState().then(s => !s.mic.can)", "timeout": 10000},
-        {"wait": 400}, _STATE,
+        _JUNIOR, *_SOUND_TILE, {"waitFor": _target("rec")}, _STATE, *_tap("rec"), *_tap("rgo"),
+        # the refusal landed: the device gone, the take's error said
+        {"waitFor": "window.__moyState().then(s => !s.mic.can && !s.mic.present "
+                    "&& s.junior.rec_error)"},
+        _STATE,
     ], _chrome(), init=refuse)
     assert len(js) == 2, "the scenario did not run to its end:\n%s" % out[-4000:]
     before, after = js

@@ -17,8 +17,8 @@ import pathlib
 import pytest
 
 import web_e2e
-from test_web_term_e2e import (_SHELL, _board, _lines, _qr_fragment, _serve, _site, _tagged,
-                               _typed, _until, short, tty_exe)  # noqa: F401 -- fixtures
+from test_web_term_e2e import (_SITE_SHELL, _board, _lines, _qr_fragment, _ran, _serve, _site,
+                               _tagged, short, tty_exe)  # noqa: F401 -- fixtures
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("MOYBYTE_WEB_E2E"),
@@ -65,8 +65,8 @@ def test_the_glass_follows_the_viewport_live(tmp_path):
     web_e2e.require("site_shell")
     p, base = _site(tmp_path)
     try:
-        steps = ([{"note": "the Terminal on a laptop's desk"}, _until(_SHELL)]
-                 + _typed("echo before") + [{"key": "Enter"}, {"wait": 500}, _glass("LAPTOP"),
+        steps = ([{"note": "the Terminal on a laptop's desk"}, _SITE_SHELL]
+                 + _ran("echo before") + [_glass("LAPTOP"),
                                             {"shot": "laptop"},
                                             {"viewport": PHONE_L}, _moved(h=240), {"wait": 800},
                                             _glass("PHONE"), {"shot": "phone_landscape"},
@@ -74,7 +74,7 @@ def test_the_glass_follows_the_viewport_live(tmp_path):
                                             _glass("PORTRAIT"), {"shot": "phone_portrait"},
                                             {"viewport": LAPTOP}, _moved(1366), {"wait": 1200},
                                             _glass("BACK"), {"shot": "laptop_again"}]
-                 + _typed("echo after") + [{"key": "Enter"}, {"wait": 600}, _lines("TERM")])
+                 + _ran("echo after") + [_lines("TERM")])
         _out, js = _run(tmp_path, "glass_live", base, "?dev=1&desktop=1&cart=Terminal", steps,
                         LAPTOP)
         lap = _tagged(js, "LAPTOP")
@@ -128,15 +128,18 @@ def test_a_game_in_console_mode_takes_a_whole_scale(tmp_path, device):
     try:
         corner = ("(function(){var d=cx.getImageData(0,0,1,1).data;"
                   "return 'CORNER '+JSON.stringify([d[0],d[1],d[2]]);})()")
-        steps = [{"wait": 2500}, {"js": "WORKER.postMessage({t:'open',"
+        steps = [web_e2e.DRAWN, {"js": "WORKER.postMessage({t:'open',"
                                         "cart:'moybyte.star_catcher.moy'}), 'open'"},
-                 {"wait": 3000}, _glass("GAME"), {"js": corner}, {"shot": "star_catcher"},
+                 web_e2e.shown("s.cart"), _glass("GAME"), {"js": corner},
+                 {"shot": "star_catcher"},
                  {"file": str(_P8), "as": "__drop"},
                  {"js": "WORKER.postMessage({t:'import',name:'tiny_dash.p8',buf:window.__drop},"
                         "[window.__drop]), 'import'"},
                  {"note": "the import's card: Open (beside No) plays it"},
-                 {"wait": 5000}, {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"},
-                 {"wait": 300}, {"key": "Enter"}, {"wait": 3000}, {"js": corner.replace("CORNER", "P8CORNER")},
+                 {"waitFor": "window.__moyState().then(s => s.card)"},
+                 {"js": "cv.focus(), 'focused'"}, {"key": "ArrowRight"}, web_e2e.TAKEN,
+                 {"key": "Enter"}, web_e2e.shown("s.cart && /dash/i.test(s.cart)"),
+                 {"js": corner.replace("CORNER", "P8CORNER")},
                  {"shot": "pico8"}]
         _out, js = _run(tmp_path, "game", base, "?dev=1&console=1", steps, device)
         g = _tagged(js, "GAME")
@@ -286,8 +289,9 @@ def test_a_desktop_window_between_the_handheld_and_the_desk(tmp_path, size, n, g
     try:
         steps = [{"wait": 3500}, {"js": _COVER % "HOME"}, {"page": "home"},
                  {"js": "WORKER.postMessage({t:'open',cart:'moybyte.brick_siege.moy'}), 'open'"},
-                 {"wait": 3000}, {"js": "cv.focus(), 'focused'"}, {"key": "Escape"},
-                 {"wait": 1200}, {"js": _COVER % "PAUSED"}, {"js": corner}, {"page": "paused"}]
+                 web_e2e.shown("s.cart"), {"js": "cv.focus(), 'focused'"}, {"key": "Escape"},
+                 web_e2e.shown("s.input.pause"), {"js": _COVER % "PAUSED"}, {"js": corner},
+                 {"page": "paused"}]
         _out, js = _run(tmp_path, "between", base, "?dev=1&console=1", steps, device)
         home, paused = _tagged(js, "HOME"), _tagged(js, "PAUSED")
         for st in (home, paused):
