@@ -191,7 +191,8 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
             {"note": "Rock Run: the plain cart", "click": at["cards"][1]},
             {"wait": 800}, {"shot": "rock"},
             {"click": at["verb"]},
-            {"wait": 5000}, {"shot": "rock_ready"},
+            {"waitFor": "window.__moyInstalled === 'rock.moy'"}, {"wait": 800},
+            {"shot": "rock_ready"},
             {"js": "window.__moyInstalled || ''"},
             {"js": _OPFS % _FOLDERS},
             {"note": "Back to the shelf, then Dungeon", "key": "Escape"},
@@ -199,13 +200,14 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
             {"wait": 800}, {"click": at["verb"]},
             {"note": "its licence first", "wait": 3000}, {"shot": "licence"},
             {"click": at["agree"]},
-            {"note": "the archive's host cannot be read: the page asks", "wait": 4000},
-            {"shot": "your_copy"},
+            {"note": "the archive's host cannot be read: the page asks"},
+            {"waitFor": "window.__moyPick"}, {"wait": 800}, {"shot": "your_copy"},
             {"js": "JSON.stringify(window.__moyPick || null)"},
             {"js": "window.__moyPick ? 'block' : 'none'"},
             {"file": "$MOY_WAD", "as": "__wad"},
             {"js": "pkSend(new File([window.__wad], 'doom1.wad')), 'sent'"},
-            {"wait": 6000}, {"shot": "dm_ready"},
+            {"waitFor": "window.__moyInstalled === 'dm.moy'"}, {"wait": 800},
+            {"shot": "dm_ready"},
             {"js": "window.__moyPick ? 'block' : 'none'"},
             {"js": _OPFS % _FOLDERS},
             {"note": "Zap: its mirror's bytes are wrong", "key": "Escape"},
@@ -248,8 +250,9 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
         # A SECOND LOAD in the same browser: the shelf, the record and the bytes
         # come back out of OPFS -- and the installed cart plays.
         out2, js2 = web_e2e.run(tmp_path, "reload", "?handheld=1&dev=1", [
-            {"wait": 2500},
-            {"js": "pzAsk(), 'asked'"}, {"wait": 600},
+            web_e2e.DRAWN,
+            {"js": "window.__moyCarts = null, pzAsk(), 'asked'"},
+            {"waitFor": "window.__moyCarts"},
             {"js": "(window.__moyCarts || []).join(',')"},
             {"js": "window.__moyPersist ? window.__moyPersist.d : 'none'"},
         ], base, profile)
@@ -261,7 +264,7 @@ def test_a_hosted_console_installs_carts_into_its_own_store(tmp_path):
         assert js2[2].startswith("loaded "), js2[2]
 
         out3, js3 = web_e2e.run(tmp_path, "play", "?handheld=1&dev=1&cart=rock.moy", [
-            {"wait": 3000}, {"js": "assCart"}, {"shot": "rock_plays"},
+            {"waitFor": "assCart"}, {"js": "assCart"}, {"shot": "rock_plays"},
             {"js": "JSON.stringify(window.__moyPersist || null)"},
         ], base, profile)
         assert js3[0] == "Rock Run", "the installed cart did not run:\n%s" % out3[-3000:]
