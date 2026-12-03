@@ -298,6 +298,12 @@ CONFIG_LWIP_PPP_CHAP_SUPPORT=n
 CONFIG_ETH_USE_ESP32_EMAC=n
 CONFIG_ETH_USE_SPI_ETHERNET=n
 
+# No WPA2/3-Enterprise (EAP-TLS/PEAP/TTLS) in the supplicant, here or in the
+# C6's remote one: the console joins a network by passphrase (the Zeros'
+# reason, which they left it out for first).
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_WIFI_RMT_ENTERPRISE_SUPPORT=n
+
 # --- the PMP is the kernel's -------------------------------------------------
 # A native module runs in U-mode under the PMP layout moy_umode.c writes on
 # each core at start (native/moy_elf/README.md, "Isolation"). This option
