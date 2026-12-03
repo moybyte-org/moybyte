@@ -373,7 +373,7 @@ def settings(loop):
     for tag in SETTINGS_RUNS:
         frames, r = _rows_frames(ws, sl, settings_rows, uitree_app, tag)
         _use(tag)
-        sl.rows = settings_rows.RowsPage(sl, sl._host)
+        sl._rows = settings_rows.RowsPage(sl, sl._host)
         _use("c")
         ws.open_settings()
         _steps(loop, 20)

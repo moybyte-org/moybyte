@@ -201,7 +201,7 @@ def test_a_long_walk_lets_another_program_in_between_its_entries(tmp_path, board
 
 CATALOGUE = """
 import time, vfs, moy_store
-vfs.mount(moy_store.card_ram(65536), "/v")
+vfs.mount(moy_store.card_ram(131072), "/v")
 moy_store.mkdir("/v/c")
 moy_store.mkdir("/v/t")
 for i in range(@CARTS@):
@@ -233,7 +233,9 @@ def test_the_vms_catalogue_lets_a_program_in_between_its_cart_folders(tmp_path, 
            else require_unix_mp("moy_store", why="the store from a task that is not the VM's"))
     if exe is None:
         pytest.skip("no 32-bit desktop MicroPython (gcc-multilib)")
-    carts, rounds, scans = 300, 1000, 20
+    # A scan of tens of ms, so a waiter's longest wait (one folder, and the
+    # scheduler's jitter on a loaded machine: a few ms) stays far under it.
+    carts, rounds, scans = 1500, 1000, 20
     script = tmp_path / "catalogue.py"
     script.write_text(CATALOGUE.replace("@CARTS@", str(carts)).replace("@ROUNDS@", str(rounds))
                       .replace("@SCANS@", str(scans)))
