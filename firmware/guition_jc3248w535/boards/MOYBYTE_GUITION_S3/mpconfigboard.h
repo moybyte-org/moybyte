@@ -118,7 +118,7 @@
 // The boot animation (native/moy_kernel/moy_boot.h): moy_axs's kblit, klend,
 // kback, kband and kland, at up to this many frames a second.
 #define MOY_KERNEL_BOOT_PLAY                (1)
-#define MOY_BOOT_PLAY_FPS                   (30)
+#define MOY_BOOT_PLAY_FPS                   (60)
 
 // The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): this board's lever.
 // The kernel stops the VM for a VM-free game whose fit check fails with the VM
