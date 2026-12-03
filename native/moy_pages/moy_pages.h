@@ -1,0 +1,97 @@
+// moy_pages: big PSRAM blocks made of scattered 64 KB pages (#96).
+//
+// THE WINDOW. A board with PSRAM and an MMU registers, at boot, a run of
+// addresses after the PSRAM heap's (MOY_PAGES_WINDOW_KIB in its
+// mpconfigboard.h; moy_pages_boot). A block of MOY_PAGES_MIN bytes or more
+// whose rounding to whole pages wastes at most an eighth of it is pages:
+// runs of 64 KB-aligned memory taken from the ordinary heap, as long as the
+// heap has them and as few as it can give, mapped side by side in the
+// window. The block is contiguous to whoever holds it, the CPU and every DMA
+// engine alike (they reach PSRAM through the same MMU), and a heap cut into
+// pieces gives one as long as the pieces add up. Free gives the runs back to
+// the heap, so nothing is set aside: a block nobody holds is heap again.
+//
+// THE CACHE RULES. The caches are keyed by address, so one page under two
+// addresses has two sets of lines. A run's lines under its heap address are
+// dropped before it is mapped (an earlier owner's dirty line would land on
+// it later), the window's after it is mapped, and the window's again before
+// it is unmapped: a block's contents go with it, never written back.
+//
+// THE TAIL. The heap writes into the last word of a block it handed out now
+// and then (the next block's link), so a run is its pages plus one cache
+// line the window never maps.
+//
+// Everything here but the platform (`moy_pages_ops_t`; the boards' is
+// moy_pages_esp.c) is portable C, tested on the host against a fake page
+// table (tests/test_moy_pages.py).
+
+#ifndef MOY_PAGES_H
+#define MOY_PAGES_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define MOY_PAGE (64u * 1024u)
+#define MOY_PAGES_MIN (256u * 1024u)    // a smaller block stays a heap block
+#define MOY_PAGES_MAX (512u)            // the window's pages at most (32 MB)
+#define MOY_PAGES_RUNS (16u)            // a block of more runs than this is refused
+#define MOY_PAGES_BLOCKS (48u)          // blocks held at once
+
+typedef struct {
+    // A 64 KB-aligned heap block with room for `bytes` and the tail; NULL
+    // where the heap has none.
+    void *(*run_alloc)(size_t bytes);
+    void (*run_free)(void *run);
+    // The heap's largest free block.
+    size_t (*largest)(void);
+    // The physical page numbers of a run's first `n` pages, its lines under
+    // its heap address dropped.
+    void (*take)(void *run, uint32_t n, uint32_t *phys);
+    // Window pages from `va` on mapped to `phys`, the window's lines there
+    // dropped after; and unmapped, its lines dropped before.
+    void (*map)(uintptr_t va, const uint32_t *phys, uint32_t n);
+    void (*unmap)(uintptr_t va, uint32_t n);
+    // A block's record: small, made and freed with the block.
+    void *(*meta_alloc)(size_t bytes);
+    void (*meta_free)(void *p);
+    void (*lock)(void);
+    void (*unlock)(void);
+} moy_pages_ops_t;
+
+typedef struct {
+    uint32_t window;     // the window's pages; 0: this board has none
+    uint32_t used;       // pages mapped now
+    uint32_t longest;    // the longest run of free window pages
+    uint32_t blocks;     // blocks held now
+    uint32_t runs;       // heap runs they are made of
+    uint32_t peak;       // the most pages mapped at once
+    uint32_t made;       // blocks made since boot
+    uint32_t refused;    // blocks the window or the heap had no room for
+} moy_pages_stats_t;
+
+// The window at `base`, `pages` long (at most MOY_PAGES_MAX); 0 on success.
+int moy_pages_init(const moy_pages_ops_t *ops, uintptr_t base, uint32_t pages);
+// Forget the window and every block's record (the host's tests).
+void moy_pages_reset(void);
+
+// True where a block of `n` bytes is made of pages on a board with a window.
+bool moy_pages_wants(size_t n);
+// A block of `n` bytes made of pages, its contents undefined; NULL where it
+// is not wanted (moy_pages_wants) or there is no room.
+void *moy_pages_alloc(size_t n);
+// Frees `p` and returns true if it is a block of pages; false (and nothing
+// done) for any other pointer.
+bool moy_pages_free(void *p);
+// The window's addresses, [lo, hi), both 0 where there is none: read by
+// code that runs with the caches off (the PSRAM pointer check's wrap).
+extern uintptr_t moy_pages_lo, moy_pages_hi;
+// True for an address inside the window.
+bool moy_pages_owns(const void *p);
+void moy_pages_stats(moy_pages_stats_t *out);
+
+// The board's window, registered at boot (moy_pages_esp.c); a build with
+// none leaves it out.
+void moy_pages_boot(void);
+
+#endif

@@ -1,0 +1,166 @@
+"""moy_pages (native/moy_pages/moy_pages.h): big PSRAM blocks of scattered
+64 KB pages mapped side by side, its bookkeeping over a fake PSRAM and page
+table (native/moy_pages/moy_pages_host.c). The fake heap is page-grained: a
+run of k pages takes k + 1, its tail in the page after."""
+
+import ctypes
+import os
+
+import pytest
+
+from runtime.host import native_build
+
+ROOT = native_build.ROOT
+PAGES = os.path.join(ROOT, "native", "moy_pages")
+PAGE = 64 * 1024
+KB = 1024
+
+
+class Stats(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_uint32) for n in
+                ("window", "used", "longest", "blocks", "runs", "peak", "made", "refused")]
+
+
+@pytest.fixture(scope="module")
+def lib():
+    part = native_build.Part("moy_pages", ["moy_pages.h", "moy_pages.c", "moy_pages_host.c"], PAGES)
+    path = native_build.build_parts("moy_pages", [part],
+                                    os.path.join(ROOT, ".build", "moy_pages_c"))
+    if path is None:
+        pytest.skip(native_build.explain_no_cc())
+    U32, P = ctypes.c_uint32, ctypes.c_void_p
+    return native_build.load_cdll(path, (
+        ("moy_pages_host_reset", [U32, U32], ctypes.c_int),
+        ("moy_pages_host_pin", [U32], None),
+        ("moy_pages_host_free_pages", [], U32),
+        ("moy_pages_host_entry", [U32], ctypes.c_int32),
+        ("moy_pages_host_errors", [], U32),
+        ("moy_pages_host_window", [], ctypes.c_size_t),
+        ("moy_pages_wants", [ctypes.c_size_t], ctypes.c_bool),
+        ("moy_pages_alloc", [ctypes.c_size_t], P),
+        ("moy_pages_free", [P], ctypes.c_bool),
+        ("moy_pages_owns", [P], ctypes.c_bool),
+        ("moy_pages_stats", [ctypes.POINTER(Stats)], None),
+    ))
+
+
+def stats(lib):
+    s = Stats()
+    lib.moy_pages_stats(ctypes.byref(s))
+    return s
+
+
+def entries(lib, ptr, n):
+    first = (ptr - lib.moy_pages_host_window()) // PAGE
+    return [lib.moy_pages_host_entry(first + i) for i in range(n)]
+
+
+@pytest.fixture
+def heap(lib):
+    """A 256-page heap (16 MB) and a 128-page window."""
+    assert lib.moy_pages_host_reset(256, 128) == 0
+    yield lib
+    assert lib.moy_pages_host_errors() == 0
+
+
+def test_a_board_with_no_window_makes_no_blocks(lib):
+    lib.moy_pages_host_reset(256, 0)
+    assert not lib.moy_pages_wants(4 * 1024 * KB)
+    assert lib.moy_pages_alloc(4 * 1024 * KB) is None
+    assert stats(lib).window == 0
+
+
+def test_a_block_is_pages_from_256_kb_where_rounding_wastes_an_eighth_at_most(heap):
+    assert not heap.moy_pages_wants(256 * KB - 1)
+    assert heap.moy_pages_wants(256 * KB)
+    assert heap.moy_pages_wants(300 * KB)          # 320 KB: 20 KB over
+    assert not heap.moy_pages_wants(260 * KB)      # 320 KB: 60 KB over, an eighth is 32.5
+    assert heap.moy_pages_wants(1024 * KB + 1)     # 1088 KB: 64 KB over an eighth of 1 MB
+    assert heap.moy_pages_alloc(200 * KB) is None
+    assert stats(heap).refused == 0                # not wanted is not refused
+
+
+def test_a_whole_heap_gives_one_run_and_free_gives_it_back(heap):
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(1024 * KB)
+    assert p and heap.moy_pages_owns(p)
+    s = stats(heap)
+    assert (s.used, s.blocks, s.runs, s.made) == (16, 1, 1, 1)
+    phys = entries(heap, p, 16)
+    assert phys == list(range(phys[0], phys[0] + 16))
+    assert heap.moy_pages_host_free_pages() == free - 17          # its tail page too
+    assert heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
+    assert entries(heap, p, 16) == [-1] * 16
+    assert (stats(heap).used, stats(heap).blocks, stats(heap).peak) == (0, 0, 16)
+
+
+def test_a_cut_up_heap_still_gives_a_block_its_pieces_add_up_to(heap):
+    for page in range(0, 256, 6):                   # no free run longer than 5 pages
+        heap.moy_pages_host_pin(page)
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(1024 * KB)
+    assert p
+    s = stats(heap)
+    assert s.runs > 1 and s.used == 16
+    phys = entries(heap, p, 16)
+    assert len(set(phys)) == 16 and all(x % 6 for x in phys)      # no pinned page
+    heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
+
+
+def test_a_block_in_too_many_pieces_is_refused_and_every_run_goes_back(heap):
+    for page in range(0, 256, 3):                   # runs of one page, then a tail
+        heap.moy_pages_host_pin(page)
+    free = heap.moy_pages_host_free_pages()
+    assert heap.moy_pages_alloc(17 * PAGE) is None
+    assert heap.moy_pages_host_free_pages() == free
+    s = stats(heap)
+    assert (s.used, s.blocks, s.refused) == (0, 0, 1)
+    assert heap.moy_pages_alloc(16 * PAGE)          # sixteen pieces is the most
+
+
+def test_a_heap_with_too_few_pages_refuses_and_keeps_its_own(heap):
+    for page in range(16, 256):
+        heap.moy_pages_host_pin(page)
+    assert heap.moy_pages_alloc(16 * PAGE) is None
+    assert heap.moy_pages_host_free_pages() == 16
+    assert heap.moy_pages_alloc(8 * PAGE)
+
+
+def test_window_addresses_are_first_fit_and_a_gap_too_short_refuses(lib):
+    lib.moy_pages_host_reset(256, 32)
+    a, b, c = (lib.moy_pages_alloc(8 * PAGE) for _ in range(3))
+    assert b - a == c - b == 8 * PAGE
+    lib.moy_pages_free(b)
+    assert stats(lib).longest == 8
+    assert lib.moy_pages_alloc(16 * PAGE) is None   # 16 pages free, 8 and 8 apart
+    assert lib.moy_pages_alloc(8 * PAGE) == b
+    assert lib.moy_pages_host_errors() == 0
+
+
+def test_only_a_block_s_own_address_is_freed(heap):
+    p = heap.moy_pages_alloc(512 * KB)
+    assert not heap.moy_pages_free(0x48000000)      # a heap address: the caller's
+    assert heap.moy_pages_owns(p + PAGE)
+    assert heap.moy_pages_free(p + PAGE)            # inside, not a block's start: nothing
+    assert stats(heap).blocks == 1
+    assert heap.moy_pages_free(p)
+    assert stats(heap).blocks == 0
+
+
+def test_blocks_come_and_go_all_day_and_leave_the_heap_whole(heap):
+    free = heap.moy_pages_host_free_pages()
+    live = []
+    for i in range(400):
+        size = (4 + i % 9) * PAGE
+        p = heap.moy_pages_alloc(size)
+        if p:
+            live.append(p)
+        if len(live) > 5 or not p:
+            heap.moy_pages_free(live.pop(i % len(live)))
+    for p in live:
+        heap.moy_pages_free(p)
+    s = stats(heap)
+    assert (s.used, s.blocks, s.longest) == (0, 0, 128)
+    assert heap.moy_pages_host_free_pages() == free

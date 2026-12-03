@@ -156,6 +156,11 @@
 // scroll cart's 384,000-byte world is freed at exit and allocated again.
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
 
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
+// the one 32 MB table the image's flash mappings and the PSRAM heap share.
+#define MOY_PAGES_WINDOW_KIB                (8 * 1024)
+
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
 #define MOY_SHARES_BOARD                    "guition_s3"
