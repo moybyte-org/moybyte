@@ -2553,7 +2553,11 @@ let liveHeard = 0, liveSaid = 0;
 // up and went (the page says so until it is back).
 let liveClear = false, liveDown = false, liveAuthing = 0;
 const liveQ = [];
-const LIVE = { opens: 0, drops: 0, up: 0, down: 0, reqs: 0, rtt: [] };
+// The socket's counters, in the page's state: `held` the sockets the board's
+// bridge took, each counted at its first sealed frame down once it is up
+// (the sign-in's frames are in the clear, and a socket handed to a bridge
+// still serving another page hears nothing until that page's ends).
+const LIVE = { opens: 0, drops: 0, held: 0, up: 0, down: 0, reqs: 0, rtt: [] };
 function liveSend(ws, pl) {
     if (!liveSealed) { ws.send(pl); return; }
     const n = sw().up(1, swPut(pl));
@@ -2802,6 +2806,7 @@ function liveOpen() {
             const n = sw().down(1, swPut(u8));
             if (n < 0) { liveDrop(ws, "seal"); return; }
             u8 = swGet(n);
+            if (ws.up && !ws.held) { ws.held = true; LIVE.held++; }
         }
         liveHeard = performance.now();
         LIVE.down++;
