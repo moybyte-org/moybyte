@@ -95,8 +95,24 @@ static size_t px_run(size_t n) {
     return (n + step - 1u) / step * step;
 }
 
+// The run is taken from the TOP of the largest free block: a pad below it is
+// taken first and given back after, so the free memory under the region is
+// the rest of that block. TLSF hands out a block's low end and keeps its high
+// end free, so the space against the region stays free while the desk runs,
+// and a region lent to a program (runtime/wm/wm_windowed.py) joins it in one
+// run: the Guition P4's full-screen program had a 6 MB largest block beside
+// a 4 MB one, rather than one of 10 MB.
+#define PX_PAD_SLACK (4096u)
+
 static void *px_block(size_t n) {
-    return heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    void *pad = NULL;
+    if (big > n + 2u * PX_PAD_SLACK) {
+        pad = heap_caps_malloc(big - n - PX_PAD_SLACK, MALLOC_CAP_SPIRAM);
+    }
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+    heap_caps_free(pad);
+    return p;
 }
 #else
 static void *px_alloc(size_t n) {
