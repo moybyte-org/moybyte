@@ -1423,6 +1423,8 @@ def test_open_finishes_what_install_held_a_store_op_a_frame(tmp_path):
 
 
 def test_a_key_during_opens_sweep_lands(tmp_path):
+    """B during open's sweep of install/ leaves the app (a first check has no
+    shelf to stop to); what the sweep left is the next open's to finish."""
     gpl, mit, net = _shelves(tmp_path)
     ws, app = _app_ws(tmp_path, net, [mit.url("index.json")])
     stage = tmp_path / ci.STAGE_DIR
@@ -1434,8 +1436,9 @@ def test_a_key_during_opens_sweep_lands(tmp_path):
     ws.mark_dirty()
     ws.frame(1 / 30)
     assert app._sweep is not None and app.phase == "checking"
-    app.handle_input(_In("b"))                    # the check stopped, mid-sweep
-    assert app.phase == "list" and app.toast[0] == "Stopped"
+    ws.input_policy.back()                        # the first check left, mid-sweep
+    assert ws.surface_of(ws.wm.input_kind()) is not app
+    ws.spine.open_app(app)
     for _ in range(40):
         if app._sweep is None:
             break
@@ -1608,6 +1611,9 @@ def test_buttons_walk_the_screens_without_a_finger(tmp_path):
 
 
 def test_b_stops_a_check_and_lets_the_radio_go(tmp_path):
+    """B on a first check, which has no shelf under it, leaves the app; on a
+    check from the shelf it stops the check and shows the shelf. Either way
+    the radio goes."""
     gpl, mit, net = _shelves(tmp_path)
     ws, app = _app_ws(tmp_path, net, [gpl.url("index.json"), mit.url("index.json")])
     ws.spine.open_app(app)
@@ -1615,8 +1621,18 @@ def test_b_stops_a_check_and_lets_the_radio_go(tmp_path):
         ws.mark_dirty()
         ws.frame(1 / 30)
     assert app.phase == "checking" and "carts" in ws.leases.holders()
+    ws.input_policy.back()
+    assert ws.surface_of(ws.wm.input_kind()) is not app
+    assert "carts" not in ws.leases.holders()
+    _open(ws, app)
+    assert app.phase == "list" and app.rows
+    app._check()
+    for _ in range(2):
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    assert app.phase == "checking" and "carts" in ws.leases.holders()
     app.handle_input(_In("b"))
-    assert app.phase == "list" and app.toast[0] == "Stopped"
+    assert app.phase == "list" and app.toast[0] == "Stopped" and app.rows
     assert "carts" not in ws.leases.holders()
 
 

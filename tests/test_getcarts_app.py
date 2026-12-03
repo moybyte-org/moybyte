@@ -388,3 +388,42 @@ def test_play_on_an_installed_app_opens_the_app_not_its_stub(tmp_path):
     app._press("PLAY")
     _frames(ws)
     assert ws.wm.top_kind() == "calc", "the stub ran: " + str(ws.wm.top_kind())
+
+
+def test_a_first_check_is_the_first_page_and_a_recheck_cancels_to_the_shelf(tmp_path):
+    """The first check of a session has no shelf under it: no Cancel, and
+    back is the host's (the app is left), never an empty shelf. A check from
+    the shelf's Check cancels back to the shelf it had."""
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    app._pump_check = lambda: None                # the indexes never answer
+    ws.spine.open_app(app)
+    _frames(ws, 2)
+    assert app.phase == "checking" and not app.rows
+    assert not app.has_page() and app._current_verbs() == ()
+    assert gc.s.v_cancel is False
+    assert app.back() is False and app.phase == "checking"
+    del app._pump_check
+    _open(ws, app)
+    assert app.phase == "list" and app.rows
+    app._check()
+    app._pump_check = lambda: None
+    _frames(ws, 2)
+    assert app.has_page() and app._current_verbs() == ("CANCEL",)
+    assert app.back() is True and app.phase == "list" and len(app.rows) == 3
+
+
+def test_the_busy_line_steps_its_dots(tmp_path, monkeypatch):
+    """A wait says it is still running: the busy page's line ends in one to
+    three dots, a step each 400 ms."""
+    import ticks
+    repo, net = _shelf()
+    ws, app = _ws(tmp_path, net, [repo.url("index.json")])
+    app._pump_check = lambda: None
+    ws.spine.open_app(app)
+    lines = []
+    for ms in (0, 400, 800, 1200):
+        monkeypatch.setattr(ticks, "_ticks_ms", lambda ms=ms: ms)
+        _frames(ws, 1)
+        lines.append(gc.s.line)
+    assert lines == ["Looking for carts" + "." * n for n in (1, 2, 3, 1)]
