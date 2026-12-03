@@ -318,3 +318,27 @@ CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 # printed.
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=n
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+
+# --- System task stacks -------------------------------------------------------
+# esp_timer's and mDNS's (the responder runs while the SSH server serves),
+# each internal SRAM, sized as on the T-Deck and the CoreS3: more than twice
+# the high-water mark #276's S3 session measured on the T-Deck's glass (desk,
+# radio up, https and LAN fetches, a Lua game, the responder announcing) and
+# at least 1.4 KB over it. The idle tasks', the event loop's, lwIP's and the
+# IPC tasks' already sit within twice theirs and stay ESP-IDF's.
+CONFIG_ESP_TIMER_TASK_STACK_SIZE=2560
+CONFIG_MDNS_TASK_STACK_SIZE=3072
+
+# --- IRAM TO FLASH ------------------------------------------------------------
+# On the S3 IRAM and DRAM split one SRAM at link time, so code kept out of IRAM
+# is internal heap, which a Lua game's allocator takes first (#276 has the bytes).
+# FreeRTOS's and the ring buffer's non-ISR functions and newlib's locks run
+# from flash; ESP-IDF keeps their ISR halves in IRAM, and nothing in this
+# image calls the moved ones from an ISR while the cache is off. The heap's
+# functions stay in IRAM, as on the T-Deck and the CoreS3, whose
+# SPI_MASTER_ISR_IN_IRAM needs them there (Kconfig refuses the pair): the S3
+# consoles keep one IRAM shape. As the T-Deck's and the CoreS3's (#276's A/B
+# on the T-Deck's glass; this board's pass gates its own frames).
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
