@@ -171,7 +171,7 @@
 // Input's touch (native/moy_input/moy_input_task.c): the GSL3680 at 0x40, RST
 // and INT on board.toml's `i2c0` row (INT held low across a reset to pick the
 // address), RAM-loaded with
-// this glass's firmware (gsl_fw_jc8012.c). Calibrated on glass 2026-09-06: it
+// this glass's firmware (gsl_fw_jc8012.c, deflated pages). Calibrated on glass 2026-09-06: it
 // reports LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no
 // flips), its space starting ~10 x ~21 counts in and spanning 1640 x 865 over
 // the 1280x800 glass. At ROTATION 90 both flips go true.
@@ -179,6 +179,7 @@
 #define MOY_INPUT_TOUCH_ADDR                (0x40)
 #define MOY_INPUT_TOUCH_FW                  moy_gsl_fw
 #define MOY_INPUT_TOUCH_FW_LEN              moy_gsl_fw_LEN
+#define MOY_INPUT_TOUCH_FW_PAGES            moy_gsl_fw_PAGES
 #define MOY_INPUT_TOUCH_SWAP                (0)
 #define MOY_INPUT_TOUCH_FLIP_X              (0)
 #define MOY_INPUT_TOUCH_FLIP_Y              (0)
