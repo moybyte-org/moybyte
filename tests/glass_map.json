@@ -657,6 +657,8 @@
   {"test": "tests/test_zero_on_glass.py::test_zy_the_suite_keeps_the_board_s_ram", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_zy_the_suite_keeps_the_board_s_ram"},
   {"test": "tests/test_zero_on_glass.py::test_zz_the_board_is_given_back", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_zz_the_board_is_given_back"},
   {"test": "tests/test_zero_on_glass.py::test_zz_the_board_is_given_back", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_zz_the_board_is_given_back"},
+  {"test": "tests/glass/test_pair.py::test_party_pack_on_the_page_and_on_a_console_meet", "board": "xiao_zero", "target": "glass:tests/glass/test_pair.py::test_party_pack_on_the_page_and_on_a_console_meet"},
+  {"test": "tests/glass/test_pair.py::test_party_pack_on_the_page_and_on_a_console_meet", "board": "c3_zero", "target": "glass:tests/glass/test_pair.py::test_party_pack_on_the_page_and_on_a_console_meet"},
   {"test": "tests/glass/test_carts.py::test_the_console_s_atan2_is_the_wasm_s", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_the_console_s_atan2_is_the_wasm_s"},
   {"test": "tests/glass/test_carts.py::test_the_console_s_atan2_is_the_wasm_s", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_the_console_s_atan2_is_the_wasm_s"},
   {"test": "tests/glass/test_carts.py::test_the_console_s_atan2_is_the_wasm_s", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_the_console_s_atan2_is_the_wasm_s"},
