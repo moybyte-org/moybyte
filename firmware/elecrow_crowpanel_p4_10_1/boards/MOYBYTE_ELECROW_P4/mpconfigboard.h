@@ -120,11 +120,11 @@
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (0)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
-// kback and kfbn, played in the DSI's own scan buffers, at up to this many
-// frames a second.
+// kback, kfbn and kshow, played in the DSI's own scan buffers a frame a
+// refresh, its dropped frames counted against this many a second.
 #define MOY_KERNEL_BOOT_PLAY                (1)
 #define MOY_BOOT_PLAY_SCAN                  (1)
-#define MOY_BOOT_PLAY_FPS                   (30)
+#define MOY_BOOT_PLAY_FPS                   (60)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
 // board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GT911 touch

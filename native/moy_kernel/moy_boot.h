@@ -50,17 +50,21 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // core the VM is not on (MOY_TASK_BOOT) and waits only until it has lit the
 // glass with the animation's first frame. The VM then boots beside it while
 // the task plays moy_boot_anim.h's 3.8 s at up to MOY_BOOT_PLAY_FPS, each
-// frame drawn through a band of internal SRAM (its overdraw never reaching
-// the PSRAM the VM boots in) and presented through the panel's own path.
+// frame drawn through two bands of internal SRAM (its overdraw never
+// reaching the PSRAM the VM boots in), one drawn while the other goes out
+// through the panel's own path. Of each band only the columns where the
+// frame can differ from what its target holds are drawn and sent
+// (moy_boot_anim_frame_kept: what the moving parts cover now and covered in
+// the target's last frame), and nothing of a band where nothing moved.
 //
 // On a panel written over a bus (the S3s' SPI) no frame of it is ever whole
 // in memory: each band goes to the glass as it is drawn, as a window of its
-// own (MOY_KERNEL_PANEL(band)), and a band the frame before left the same is
-// not sent, which leaves the bus to the card the VM reads; where the card
-// shares the panel's bus (the T-Deck) the store's lock is held across each
-// band, so a card transfer goes between two, and on the Guition S3 the
-// panel module turns each band onto its portrait glass (moy_fold_turn). The
-// band, its sums and, where they fit, the outline faces' scratch live in the
+// own (MOY_KERNEL_PANEL(band)), queued while the next is drawn, which
+// leaves the bus to the card the VM reads; where the card shares the
+// panel's bus (the T-Deck) the store's lock is held from a band's arm until
+// it has landed, so a card transfer goes between two, and on the Guition S3
+// the panel module turns each band onto its portrait glass (moy_fold_turn).
+// The bands and, where they fit, the outline faces' scratch live in the
 // flush engine's own bounce slots (MOY_KERNEL_PANEL(slot)), idle the whole
 // lend, and the task's stack in PSRAM: the play takes no internal SRAM
 // beside the booting VM, so it lowers neither the boot's low water nor,
@@ -69,9 +73,12 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // as ever, never waiting, and its last presented frame is kept as the one
 // owed to the glass. On a panel that scans its own buffers
 // (MOY_BOOT_PLAY_SCAN, the P4s' DSI) it plays in the panel's buffers 1 and
-// 2, each band copied in by DMA, or on a turned screen (the Guition P4's)
-// turned in by the PPA from one of two bands while the next is drawn into
-// the other; a show the console makes is kept as the
+// 2, a whole band copied in by the DMA and a block of one by the PPA, or on
+// a turned screen (the Guition P4's) each band turned in whole by the PPA,
+// and paced by the glass: a frame waits for the switch to the one before,
+// so it plays a frame a refresh where one is drawn inside a refresh
+// (MOY_BOOT_PLAY_FPS there only names the slots it counts as dropped); a
+// show the console makes is kept as the
 // owed frame the same way (native/p4/moy_dsi). On either, the console draws
 // no boot screen while it plays (moy_kernel.boot_held), a picture nobody
 // would see.

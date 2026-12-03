@@ -614,9 +614,15 @@ uint16_t *moy_lcd_kfb(void) {
 // then, else the previous frame's). The kernel's frames: first light, the
 // floor, the boot animation (moy_boot.h's THE BOOT ANIMATION), which draws
 // into buffers of its own while the console draws into s_fbs.
+static esp_err_t moy_lcd_kband_land(void);
+
 int moy_lcd_kblit(const uint16_t *src, bool wait) {
     if (s_panel == NULL) {
         return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t landed = moy_lcd_kband_land();
+    if (landed != ESP_OK) {
+        return landed;
     }
     moy_flush_kdrain();
     esp_err_t e = moy_flush_take_err();
@@ -645,6 +651,7 @@ void moy_lcd_klend(void) {
 }
 
 const uint16_t *moy_lcd_kback(void) {
+    (void)moy_lcd_kband_land();
     int rows;
     return (const uint16_t *)moy_flush_lend_back(&rows);
 }
@@ -870,15 +877,44 @@ static void moy_lcd_frame_end(bool ok) {
     moy_fold_end();
 }
 
+// The boot animation's band in flight: queued, the store's lock kept for it.
+static bool s_kband_held;
+
+// Until the band in flight has gone (a command waits out every color
+// transfer before it), and the store's lock let go.
+static esp_err_t moy_lcd_kband_land(void) {
+    if (!s_kband_held) {
+        return ESP_OK;
+    }
+    s_kband_held = false;
+    esp_err_t e = esp_lcd_panel_io_tx_param(s_io, CMD_NOP, NULL, 0);
+    if (s_sd_guard) {
+        MOY_LCD_DC_PAD(true);
+    }
+    moy_store_unlock();
+    return e;
+}
+
+int moy_lcd_kland(void) {
+    return moy_lcd_kband_land();
+}
+
 // The boot animation's band, by the task the engine is lent to, its feeder
 // idle: the `w` x `rows` window at (x, y), its rows packed at `px` in
-// internal SRAM the DMA reaches, written as a window of its own and waited
-// out. The store's lock is held from the window's arm to the band's end, so
-// no card transfer shares the bus with it, and each band arms its own
-// window, so the card may take the bus between two of them.
+// internal SRAM the DMA reaches, written as a window of its own. It returns
+// once the band is queued, its rows read until the next band, kland, kblit
+// or kback has waited it out, so the next band is drawn while this one goes.
+// The store's lock is held from the window's arm to the band's end, so no
+// card transfer shares the bus with it, and each band arms its own window
+// once the one before has landed and the lock been let go, so the card may
+// take the bus between two of them.
 int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (s_panel == NULL) {
         return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t landed = moy_lcd_kband_land();
+    if (landed != ESP_OK) {
+        return landed;
     }
     moy_store_lock();
     MOY_LCD_DC_PAD(false);
@@ -895,9 +931,8 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
         e = esp_lcd_panel_io_tx_color(s_io, CMD_RAMWR, px, (size_t)rows * (size_t)w * 2u);
     }
     if (e == ESP_OK) {
-        // A command waits out every color transfer in flight (esp_lcd's
-        // tx_param), so the NOP is the band's end.
-        e = esp_lcd_panel_io_tx_param(s_io, CMD_NOP, NULL, 0);
+        s_kband_held = true;
+        return ESP_OK;
     }
     if (s_sd_guard) {
         MOY_LCD_DC_PAD(true);

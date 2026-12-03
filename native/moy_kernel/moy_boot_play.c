@@ -61,10 +61,6 @@ uint32_t moy_aud_rendered(void);
 // writes into the cached scan buffer need.
 #define BAND_ALIGN 128
 #else
-// A band's columns are summed in pieces of SPAN pixels, each piece's sum kept
-// to ship of a band only the run of pieces that changed since the frame
-// before, and nothing of a band that did not.
-#define SPAN 32
 #define BAND_ALIGN 4
 void moy_store_lock(void);
 void moy_store_unlock(void);
@@ -78,7 +74,7 @@ void moy_store_unlock(void);
 // lives in; each row is copied out once.
 #define BAND_ROWS 16
 #if !MOY_BOOT_PLAY_SCAN
-_Static_assert(SPAN % 8 == 0 && BAND_ROWS % 8 == 0
+_Static_assert(BAND_ROWS % 8 == 0
                && MOY_KERNEL_PANEL_W % 8 == 0 && MOY_KERNEL_PANEL_H % 8 == 0,
                "a band's every edge on the 8-pixel grid MOY_KERNEL_PANEL(band) takes");
 #endif
@@ -89,24 +85,26 @@ typedef struct {
     const uint16_t *pal;
     uint16_t *buf[2];               // a scanning panel's two frames
     void *band;                     // internal SRAM the DMA reaches; the band
-                                    // is its first BAND_ALIGN boundary (over
-                                    // a bus, in the glass's slot)
-    #if MOY_BOOT_PLAY_SCAN
-    async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
-    // A turned screen's: two bands, one drawn while the PPA turns the other
-    // into the scan buffer.
+                                    // is its first BAND_ALIGN boundary
+    // Two bands, one drawn while the other goes: copied by the DMA (or
+    // turned by the PPA) into the scan buffer, or over the bus, there from
+    // the glass's own slots (one, where its band copies the rows it ships).
     void *band2;
     uint16_t *bands[2];
+    #if MOY_BOOT_PLAY_SCAN
+    async_memcpy_handle_t mcp;      // the band's copy into the scan buffer
     ppa_client_handle_t srm;
     volatile bool turning[2];
     #else
     int slots, slot_used;           // the glass's slots taken, of the last its bytes
-    uint32_t *sum;                  // each band's pieces' sums, as last shipped
-    int spans;                      // pieces a band row has
-    bool shipped;                   // every band has been, once
+    bool sent_all;                  // every band of the frame reached the glass
     uint32_t skipped;               // bands that did not change, not shipped
     uint32_t px_sent;               // pixels shipped
     #endif
+    // What each target holds (moy_boot_anim_keep_t): a scanning panel's
+    // two frames, or the glass of one written over a bus.
+    moy_boot_anim_keep_t keep[2];
+    bool kept;                      // the band's out ships only the columns drawn
     TaskHandle_t task, starter;
     esp_timer_handle_t tick;
     int64_t t0_us;
@@ -251,7 +249,8 @@ static void sync_note(uint32_t t_us, int64_t seen_us, uint32_t own_us) {
 }
 
 #if MOY_BOOT_PLAY_SCAN
-// Until band `k`'s turn has landed; a turn that never does (100 ms) is let go.
+// Until band `k`'s copy or turn has landed; one that never does (100 ms)
+// is let go.
 static void turn_wait(int k) {
     int64_t until = moy_now_us() + 100000;
     while (P.turning[k] && moy_now_us() < until) {
@@ -266,13 +265,23 @@ static void turns_wait(void) {
 }
 #endif
 
-// Draw the frame at `t_ms` and put it on the glass: where the panel scans,
-// into `fb`, shown and waited out (the next frame is drawn into the buffer
-// this one leaves only once it has left the glass); over a bus, band by band
-// as each is drawn (band_send), so no frame of it is ever whole in memory.
-static void frame(uint16_t *fb, uint32_t t_ms) {
+// Draw the frame at `t_ms` and put it on the glass, of each band only what
+// differs from what its target holds (`keep`; NULL: all of it): where the
+// panel scans, into `fb`, shown and waited out (the next frame is drawn into
+// the buffer this one leaves only once it has left the glass); over a bus,
+// band by band as each is drawn (band_send), so no frame of it is ever whole
+// in memory, the last band landed before the next frame.
+static void frame(uint16_t *fb, uint32_t t_ms, moy_boot_anim_keep_t *keep) {
     int64_t a = moy_now_us();
-    P.st.fails += (uint32_t)moy_boot_anim_frame(fb, &P.g, P.pal, t_ms);
+    #if !MOY_BOOT_PLAY_SCAN
+    P.sent_all = true;
+    #endif
+    P.st.fails += (uint32_t)moy_boot_anim_frame_kept(fb, &P.g, P.pal, t_ms, P.kept ? keep : NULL);
+    #if !MOY_BOOT_PLAY_SCAN
+    if (MOY_KERNEL_PANEL(land)() != 0 || !P.sent_all) {
+        keep->held = false;         // a band that did not land: all of the next
+    }
+    #endif
     uint32_t us = (uint32_t)(moy_now_us() - a);
     if (us > P.st.draw_us_max) {
         P.st.draw_us_max = us;
@@ -280,40 +289,89 @@ static void frame(uint16_t *fb, uint32_t t_ms) {
     P.st.draw_us_sum += us;
     #if MOY_BOOT_PLAY_SCAN
     turns_wait();
-    (void)MOY_KERNEL_PANEL(blit)(fb, true);
-    #else
-    P.shipped = true;
+    (void)MOY_KERNEL_PANEL(show)(fb);
     #endif
 }
 
 static void bufs_give(void);
+#if MOY_BOOT_PLAY_SCAN
+static bool buf_clean(uint16_t *fb, const moy_rgeom_t *g);
+#endif
 
 #if MOY_BOOT_PLAY_SCAN
 static bool band_done(async_memcpy_handle_t h, async_memcpy_event_t *e, void *arg) {
-    (void)h; (void)e; (void)arg;
-    BaseType_t woken = pdFALSE;
-    vTaskNotifyGiveFromISR(P.task, &woken);
-    return woken == pdTRUE;
+    (void)h; (void)e;
+    *(volatile bool *)arg = false;
+    return false;
 }
 
-// A drawn band into the scan buffer by the AXI DMA, which leaves the L2
-// cache to the VM: a CPU copy wrote 1.2 MB through it a frame, evicting the
-// booting VM's heap and code (the boot ran a second longer at 22 fps,
-// 2026-12-02). The CPU's copy where the DMA refuses.
+// A drawn band's columns into the scan buffer: a whole band by the AXI DMA,
+// which leaves the L2 cache to the VM (a CPU copy wrote 1.2 MB through it a
+// frame, evicting the booting VM's heap and code: the boot ran a second
+// longer at 22 fps, 2026-12-02), a block of its columns by the PPA, and none
+// of a band where nothing moved. The next band is drawn into the other
+// buffer meanwhile, once the copy before has read it. The CPU's copy where
+// neither engine takes it.
+static bool band_block(moy_scr_t *s, int k) {
+    int rows = s->y1 - s->y0;
+    ppa_srm_oper_config_t op = {
+        .in = {
+            .buffer = s->px,
+            .pic_w = (uint32_t)s->w,
+            .pic_h = (uint32_t)rows,
+            .block_w = (uint32_t)(s->dx1 - s->dx0),
+            .block_h = (uint32_t)rows,
+            .block_offset_x = (uint32_t)s->dx0,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .out = {
+            .buffer = s->fb + (size_t)s->y0 * (size_t)s->fb_w,
+            .buffer_size = (uint32_t)((size_t)rows * (size_t)s->fb_w * sizeof(uint16_t)),
+            .pic_w = (uint32_t)s->fb_w,
+            .pic_h = (uint32_t)rows,
+            .block_offset_x = (uint32_t)s->dx0,
+            .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
+        },
+        .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
+        .scale_x = 1.0f,
+        .scale_y = 1.0f,
+        .alpha_update_mode = PPA_ALPHA_NO_CHANGE,
+        .mode = PPA_TRANS_MODE_NON_BLOCKING,
+        .user_data = (void *)&P.turning[k],
+    };
+    return P.srm != NULL && ppa_do_scale_rotate_mirror(P.srm, &op) == ESP_OK;
+}
+
 static void band_out(moy_scr_t *s, void *ctx) {
     (void)ctx;
-    uint16_t *dst = s->fb + (size_t)s->y0 * (size_t)s->fb_w;
-    size_t n = (size_t)(s->y1 - s->y0) * (size_t)s->w * sizeof(uint16_t);
-    if (P.mcp != NULL
-        && esp_cache_msync(s->px, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M) == ESP_OK
-        && esp_cache_msync(dst, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) == ESP_OK
-        && esp_async_memcpy(P.mcp, dst, s->px, n, band_done, NULL) == ESP_OK) {
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100)) != 0) {
-            return;
-        }
-        P.mcp = NULL;           // a copy that never landed: the CPU's from now on
+    if (s->dx1 <= s->dx0) {
+        return;
     }
-    memcpy(dst, s->px, n);
+    int k = s->band == P.bands[1];
+    int rows = s->y1 - s->y0;
+    uint16_t *dst = s->fb + (size_t)s->y0 * (size_t)s->fb_w;
+    size_t n = (size_t)rows * (size_t)s->w * sizeof(uint16_t);
+    P.turning[k] = true;
+    bool sent;
+    if (s->dx0 == 0 && s->dx1 == s->w) {
+        sent = P.mcp != NULL
+               && esp_cache_msync(s->px, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M) == ESP_OK
+               && esp_async_memcpy(P.mcp, dst, s->px, n, band_done, (void *)&P.turning[k]) == ESP_OK;
+    } else {
+        sent = band_block(s, k);
+    }
+    if (!sent) {
+        P.turning[k] = false;
+        for (int r = 0; r < rows; r++) {
+            memcpy(dst + (size_t)r * (size_t)s->fb_w + (size_t)s->dx0,
+                   s->px + (size_t)r * (size_t)s->w + (size_t)s->dx0,
+                   (size_t)(s->dx1 - s->dx0) * sizeof(uint16_t));
+        }
+        (void)esp_cache_msync(dst, (size_t)rows * (size_t)s->fb_w * sizeof(uint16_t),
+                              ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+    }
+    turn_wait(k ^ 1);
+    s->band = P.bands[k ^ 1];
 }
 
 static bool turned(ppa_client_handle_t c, ppa_event_data_t *e, void *user) {
@@ -380,55 +438,29 @@ static void band_turn(moy_scr_t *s, void *ctx) {
 #if !MOY_BOOT_PLAY_SCAN
 // A drawn band onto the glass, straight from the band: the frame never
 // touches PSRAM, which the VM booting beside it lives in. Of a band only the
-// run of SPAN-pixel pieces whose sums moved since the frame before is
-// shipped, packed in place, and nothing of one that did not move, which
-// leaves the bus, shared with the card the VM reads, to the card.
+// columns drawn (moy_boot_anim_frame_kept's: what moved) are shipped, packed
+// in place, and nothing of one where nothing moved, which leaves the bus,
+// shared with the card the VM reads, to the card.
 static void band_send(moy_scr_t *s, void *ctx) {
     (void)ctx;
     int rows = s->y1 - s->y0;
     int w = s->w;
-    uint32_t *was = P.sum + (size_t)(s->y0 / s->band_rows) * (size_t)P.spans;
-    uint32_t now[512 / SPAN];
-    for (int c = 0; c < P.spans; c++) {
-        now[c] = 2166136261u;
+    int x = s->dx0, n = s->dx1 - s->dx0;
+    if (n <= 0) {
+        P.skipped++;
+        return;
     }
-    for (int r = 0; r < rows; r++) {
-        const uint32_t *row = (const uint32_t *)(s->px + (size_t)r * (size_t)w);
-        for (int c = 0; c < P.spans; c++) {
-            uint32_t h = now[c];
-            int i1 = (c + 1) * SPAN < w ? (c + 1) * SPAN / 2 : w / 2;
-            for (int i = c * SPAN / 2; i < i1; i++) {
-                h = (h ^ row[i]) * 16777619u;
-            }
-            now[c] = h;
-        }
-    }
-    int c0 = 0, c1 = P.spans - 1;
-    if (P.shipped) {
-        while (c0 < P.spans && now[c0] == was[c0]) {
-            c0++;
-        }
-        if (c0 == P.spans) {
-            P.skipped++;
-            return;
-        }
-        while (now[c1] == was[c1]) {
-            c1--;
-        }
-    }
-    int x = c0 * SPAN;
-    int n = ((c1 + 1) * SPAN < w ? (c1 + 1) * SPAN : w) - x;
     if (n < w) {
         for (int r = 0; r < rows; r++) {
             memmove(s->px + (size_t)r * (size_t)n, s->px + (size_t)r * (size_t)w + (size_t)x,
                     (size_t)n * sizeof(uint16_t));
         }
     }
-    bool ok = MOY_KERNEL_PANEL(band)(s->px, x, s->y0, n, rows) == 0;
-    for (int c = c0; c <= c1; c++) {
-        was[c] = ok ? now[c] : ~now[c];
+    if (MOY_KERNEL_PANEL(band)(s->px, x, s->y0, n, rows) != 0) {
+        P.sent_all = false;
     }
     P.px_sent += (uint32_t)(n * rows);
+    s->band = P.bands[s->band == P.bands[0]];
 }
 #endif
 
@@ -437,29 +469,38 @@ static void play_task(void *arg) {
     MOY_KERNEL_PANEL(lend)();
     #if MOY_BOOT_PLAY_SCAN
     async_memcpy_config_t mc = ASYNC_MEMCPY_DEFAULT_CONFIG();
-    mc.backlog = 1;
+    mc.backlog = 2;
     mc.dma_burst_size = 64;
+    ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
+    ppa_event_callbacks_t cb = {.on_trans_done = turned};
+    if (ppa_register_client(&pc, &P.srm) != ESP_OK) {
+        P.srm = NULL;
+    } else if (ppa_client_register_event_callbacks(P.srm, &cb) != ESP_OK) {
+        ppa_unregister_client(P.srm);
+        P.srm = NULL;
+    }
     if (P.g.rot != 0) {
-        ppa_client_config_t pc = {.oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 2};
-        ppa_event_callbacks_t cb = {.on_trans_done = turned};
-        if (ppa_register_client(&pc, &P.srm) == ESP_OK
-            && ppa_client_register_event_callbacks(P.srm, &cb) == ESP_OK) {
+        if (P.srm != NULL) {
             P.g.band_out = band_turn;
         }
-    } else if (esp_async_memcpy_install_gdma_axi(&mc, &P.mcp) == ESP_OK) {
-        P.g.band_out = band_out;
     } else {
-        P.mcp = NULL;
+        if (esp_async_memcpy_install_gdma_axi(&mc, &P.mcp) != ESP_OK) {
+            P.mcp = NULL;
+        }
+        P.g.band_out = band_out;
     }
+    // A turn of the whole band is the PPA's: every column drawn there.
+    P.kept = P.g.band_out != band_turn;
     #else
     P.g.band_out = band_send;
+    P.kept = true;
     #endif
     esp_timer_create_args_t ta = {.callback = tick_fn, .name = "moy_boot"};
     if (esp_timer_create(&ta, &P.tick) != ESP_OK) {
         P.tick = NULL;
     }
     // First light: the first frame on the glass, then the light.
-    frame(P.buf[0], 0);
+    frame(P.buf[0], 0, &P.keep[0]);
     MOY_KERNEL_PANEL(backlight)(255);
     P.t0_us = moy_now_us();
     P.st.lit_ms = (uint32_t)(P.t0_us / 1000);
@@ -488,7 +529,7 @@ static void play_task(void *arg) {
         // Drawn for when it will be seen.
         uint32_t td = ta + P.lead_us;
         int64_t a = moy_now_us();
-        frame(P.buf[i], td / 1000u);
+        frame(P.buf[i], td / 1000u, &P.keep[MOY_BOOT_PLAY_SCAN ? i : 0]);
         int64_t b = moy_now_us();
         // Seen: switched in whole where the panel scans; over a bus, band by
         // band, so half way through on the average.
@@ -509,15 +550,19 @@ static void play_task(void *arg) {
         last_slot = slot;
         last_us = t;
         last_td = td;
+        #if !MOY_BOOT_PLAY_SCAN
         uint32_t next = (slot + 1u) * PERIOD_US;
         sleep_until(next < still_us ? next : still_us);
+        #endif
     }
     // The last frame, the splash to the pixel, held to the end and then
     // given the console's frame owed.
     #if MOY_BOOT_PLAY_SCAN
-    frame(MOY_KERNEL_PANEL(fbn)(0), MOY_BOOT_ANIM_DURATION_MS);
+    uint16_t *last = MOY_KERNEL_PANEL(fbn)(0);
+    (void)buf_clean(last, &P.g);
+    frame(last, MOY_BOOT_ANIM_DURATION_MS, NULL);
     #else
-    frame(NULL, MOY_BOOT_ANIM_DURATION_MS);
+    frame(NULL, MOY_BOOT_ANIM_DURATION_MS, &P.keep[0]);
     #endif
     sleep_until(MOY_BOOT_ANIM_DURATION_MS * 1000u);
     while (since_t0_us() < MOY_BOOT_ANIM_DURATION_MS * 1000u) {
@@ -567,16 +612,28 @@ static void play_task(void *arg) {
     moy_task_delete(MOY_TASK_BOOT, NULL);
 }
 
+#if MOY_BOOT_PLAY_SCAN
+// A scan buffer the engines are to write: nothing of it left in the cache to
+// be written back over what they write (the frame then shown by `show`).
+static bool buf_clean(uint16_t *fb, const moy_rgeom_t *g) {
+    size_t n = (size_t)g->fb_w * (size_t)g->fb_h * sizeof(uint16_t);
+    return fb != NULL
+           && esp_cache_msync(fb, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) == ESP_OK;
+}
+#endif
+
 // The frames played into: on a board whose panel scans its own buffers
 // (MOY_BOOT_PLAY_SCAN: the P4s' DSI), its buffers 1 and 2, buffer 0 the
 // console's first and the last frame's; over a bus none, each band shipped
 // as it is drawn, which needs the screen unturned.
 static bool bufs_take(const moy_rgeom_t *g) {
     #if MOY_BOOT_PLAY_SCAN
-    (void)g;
     P.buf[0] = MOY_KERNEL_PANEL(fbn)(1);
     P.buf[1] = MOY_KERNEL_PANEL(fbn)(2);
-    return P.buf[0] != NULL && P.buf[1] != NULL;
+    if (P.buf[0] == NULL || P.buf[1] == NULL) {
+        return false;
+    }
+    return buf_clean(P.buf[0], g) && buf_clean(P.buf[1], g);
     #else
     P.buf[0] = P.buf[1] = NULL;
     return g->rot == 0 && g->band == NULL && g->fb_w == g->w;
@@ -595,14 +652,12 @@ static void bufs_give(void) {
         P.srm = NULL;
     }
     moy_kfree(P.band2);
-    P.band2 = NULL;
     moy_kfree(P.band);
     #else
-    P.sum = NULL;
     P.slots = 0;
     P.slot_used = 0;
     #endif
-    P.band = NULL;
+    P.band = P.band2 = NULL;
     P.g.band = NULL;
     P.g.band_out = NULL;
     P.buf[0] = P.buf[1] = NULL;
@@ -652,31 +707,33 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
         P.g.band = BAND_AT(P.band);
         P.g.band_rows = BAND_ROWS;
     }
-    if (g->rot != 0) {
-        P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
-        if (P.band2 == NULL) {
-            bufs_give();
-            return false;
-        }
-        P.bands[0] = P.g.band;
-        P.bands[1] = BAND_AT(P.band2);
-    }
-    #else
-    // The band, its sums and the outline faces' scratch in the glass's own
-    // internal SRAM (MOY_KERNEL_PANEL(slot)), idle while the engine is lent:
-    // the frame never touches PSRAM, which the VM booting beside it lives
-    // in, and takes no internal SRAM from it. A block taken here would sit
-    // under the VM's lasting ones and split the free heap after the play.
-    P.spans = (g->w + SPAN - 1) / SPAN;
-    size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t);
-    size_t sn = (size_t)((g->h + BAND_ROWS - 1) / BAND_ROWS) * (size_t)P.spans * sizeof(uint32_t);
-    P.band = slot_take(bn);
-    P.sum = slot_take(sn);
-    if (P.band == NULL || P.sum == NULL || P.spans > 512 / SPAN) {
+    P.band2 = P.band != NULL ? moy_kalloc(bn, MOY_KMEM_INTERNAL | MOY_KMEM_DMA) : NULL;
+    if (P.band2 == NULL) {
         bufs_give();
         return false;
     }
-    P.g.band = P.band;
+    P.bands[0] = P.g.band;
+    P.bands[1] = BAND_AT(P.band2);
+    #else
+    // The bands and the outline faces' scratch in the glass's own internal
+    // SRAM (MOY_KERNEL_PANEL(slot)), idle while the engine is lent: the
+    // frame never touches PSRAM, which the VM booting beside it lives in,
+    // and takes no internal SRAM from it. A block taken here would sit
+    // under the VM's lasting ones and split the free heap after the play.
+    size_t bn = (size_t)g->w * BAND_ROWS * sizeof(uint16_t);
+    P.bands[0] = slot_take(bn);
+    P.bands[1] = slot_take(bn);
+    if (P.bands[0] == NULL) {
+        bufs_give();
+        return false;
+    }
+    if (P.bands[1] == NULL) {
+        // A glass that lends one slot copies the rows band ships before it
+        // returns (MOY_KERNEL_PANEL(slot)): the next band is drawn in place.
+        P.bands[1] = P.bands[0];
+    }
+    P.band = P.bands[0];
+    P.g.band = P.bands[0];
     P.g.band_rows = BAND_ROWS;
     // Where no slot has room, the kernel's scratch, in PSRAM.
     void *scratch = slot_take(g->scratch_n);
