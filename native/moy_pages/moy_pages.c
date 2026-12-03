@@ -5,6 +5,7 @@
 #include <string.h>
 
 typedef struct {
+    uint32_t bytes;              // whole cache lines
     uint16_t first;              // its first window page
     uint16_t pages;
     uint8_t nruns;
@@ -87,18 +88,24 @@ bool moy_pages_wants(size_t n) {
     return P.pages != 0 && n >= MOY_PAGES_MIN;
 }
 
+size_t moy_pages_from(void) {
+    return P.pages != 0 ? MOY_PAGES_MIN : 0u;
+}
+
 bool moy_pages_owns(const void *p) {
     uintptr_t a = (uintptr_t)p;
     return a >= moy_pages_lo && a < moy_pages_hi;
 }
 
-// The heap's runs for `bytes` (whole cache lines) into `b`, their physical
-// pages into `phys`: as few runs as the heap can give, each a whole number
-// of pages but the last, which ends where the block does and shares its last
-// page with the heap. False (and every run given back) where the heap has
-// too few pages or they come in more than MOY_PAGES_RUNS pieces.
+// The heap's runs for `bytes` (whole cache lines) added to `b`, their
+// physical pages into `phys`: as few runs as the heap can give, each a whole
+// number of pages but the last, which ends where the bytes do and shares its
+// last page with the heap. False (and every run this call took given back)
+// where the heap has too few pages or `b` would hold more than
+// MOY_PAGES_RUNS pieces.
 static bool gather(block_t *b, size_t bytes, uint32_t *phys) {
     const moy_pages_ops_t *o = P.ops;
+    uint8_t had = b->nruns;
     size_t left = bytes;
     uint32_t got = 0;
     while (left > 0) {
@@ -132,11 +139,19 @@ static bool gather(block_t *b, size_t bytes, uint32_t *phys) {
     if (left == 0) {
         return true;
     }
-    for (uint32_t i = 0; i < b->nruns; i++) {
+    for (uint32_t i = had; i < b->nruns; i++) {
         o->run_free(b->runs[i]);
     }
-    b->nruns = 0;
+    b->nruns = had;
     return false;
+}
+
+static size_t lines(size_t n) {
+    return (n + MOY_PAGES_LINE - 1u) / MOY_PAGES_LINE * MOY_PAGES_LINE;
+}
+
+static uint32_t pages_of(size_t bytes) {
+    return (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
 }
 
 void *moy_pages_alloc(size_t n) {
@@ -144,8 +159,8 @@ void *moy_pages_alloc(size_t n) {
         return NULL;
     }
     const moy_pages_ops_t *o = P.ops;
-    size_t bytes = (n + MOY_PAGES_LINE - 1u) / MOY_PAGES_LINE * MOY_PAGES_LINE;
-    uint32_t need = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
+    size_t bytes = lines(n);
+    uint32_t need = pages_of(bytes);
     void *out = NULL;
     uint32_t *phys = o->meta_alloc(need * sizeof(uint32_t));
     if (phys == NULL) {
@@ -161,6 +176,7 @@ void *moy_pages_alloc(size_t n) {
     if (b != NULL) {
         memset(b, 0, sizeof(*b));
         if (gather(b, bytes, phys)) {
+            b->bytes = (uint32_t)bytes;
             b->first = (uint16_t)first;
             b->pages = (uint16_t)need;
             mark((uint32_t)first, need, true);
@@ -180,6 +196,60 @@ void *moy_pages_alloc(size_t n) {
     o->unlock();
     o->meta_free(phys);
     return out;
+}
+
+// The record of the block that starts at `p`, under the lock; NULL for any
+// other address.
+static block_t *block_at(const void *p, uint32_t *slot) {
+    uint32_t first = (uint32_t)(((uintptr_t)p - P.base) / MOY_PAGE);
+    if ((uintptr_t)p != P.base + (uintptr_t)first * MOY_PAGE) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < MOY_PAGES_BLOCKS; i++) {
+        if (P.blocks[i] != NULL && P.blocks[i]->first == first) {
+            *slot = i;
+            return P.blocks[i];
+        }
+    }
+    return NULL;
+}
+
+bool moy_pages_grow(void *p, size_t n) {
+    if (!moy_pages_owns(p)) {
+        return false;
+    }
+    const moy_pages_ops_t *o = P.ops;
+    size_t bytes = lines(n);
+    uint32_t need = pages_of(bytes);
+    uint32_t *phys = o->meta_alloc((need > 0 ? need : 1u) * sizeof(uint32_t));
+    if (phys == NULL) {
+        return false;
+    }
+    bool ok = false;
+    uint32_t slot;
+    o->lock();
+    block_t *b = block_at(p, &slot);
+    if (b != NULL && bytes <= b->bytes) {
+        ok = true;
+    } else if (b != NULL && b->bytes % MOY_PAGE == 0 && b->first + need <= P.pages) {
+        uint32_t end = b->first + b->pages, more = need - b->pages;
+        bool room = true;
+        for (uint32_t i = end; i < end + more && room; i++) {
+            room = !used_at(i);
+        }
+        if (room && gather(b, bytes - b->bytes, phys)) {
+            o->map(P.base + (uintptr_t)end * MOY_PAGE, phys, more);
+            mark(end, more, true);
+            b->bytes = (uint32_t)bytes;
+            b->pages = (uint16_t)need;
+            P.nused += more;
+            P.peak = P.nused > P.peak ? P.nused : P.peak;
+            ok = true;
+        }
+    }
+    o->unlock();
+    o->meta_free(phys);
+    return ok;
 }
 
 bool moy_pages_free(void *p) {

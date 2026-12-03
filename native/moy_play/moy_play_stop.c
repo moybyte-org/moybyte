@@ -68,6 +68,7 @@
 #include "moy_json.h"
 #include "moy_lease.h"
 #include "moy_loop.h"
+#include "moy_pages.h"
 #include "moy_play.h"
 #include "moy_pmem.h"
 #include "moy_save.h"
@@ -228,9 +229,9 @@ static bool module_of(const moy_cat_entry_t *e, const char *path, module_t *m) {
 static void footprint(const module_t *m, uint64_t *total, uint64_t *block) {
     uint64_t memory = (uint64_t)m->pages * 65536u;
     if (m->interp) {
-        moy_wasm_interp_footprint(memory, m->size, total, block);
+        moy_wasm_interp_footprint(memory, m->size, moy_pages_from(), total, block);
     } else {
-        moy_wasm_footprint(memory, m->size, total, block);
+        moy_wasm_footprint(memory, m->size, moy_pages_from(), total, block);
     }
 }
 

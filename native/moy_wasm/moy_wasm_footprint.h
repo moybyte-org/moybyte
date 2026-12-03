@@ -98,19 +98,42 @@ static inline uint64_t moy_wasm_file_block(uint64_t memory, uint64_t file_len)
     return b > file_len ? b : file_len;
 }
 
+// A block of `n` bytes as the heap must find it in one piece: none where it
+// is made of PSRAM pages (`pages_from`: native/moy_pages/moy_pages.h's
+// MOY_PAGES_MIN on a board with a page window, 0 where there is none), which
+// a heap in pieces gives while the pieces add up.
+static inline uint64_t moy_wasm_piece(uint64_t n, uint64_t pages_from)
+{
+    return pages_from && n >= pages_from ? 0 : n;
+}
+
+// The block a cart's module file is read into, as the engine sizes it: the
+// file's own where the linear memory will be pages (it takes no block back),
+// else moy_wasm_file_block's.
+static inline uint64_t moy_wasm_file_read(uint64_t memory, uint64_t file_len,
+                                          uint64_t pages_from)
+{
+    return moy_wasm_piece(memory, pages_from) || !memory
+        ? moy_wasm_file_block(memory, file_len) : file_len;
+}
+
 // A load's footprint for a cart declaring `memory` bytes of linear memory
 // whose module file is `module_len` bytes. `*total` is what the load holds at
 // its peak: the file's block (which the linear memory takes back), the pool,
 // the text and data the loader maps (at most the module's own size) and the
 // run stack when it is in PSRAM. `*block` is the largest single free block
-// that peak asks the heap for.
+// that peak asks the heap for: the text always, and the file, the pool and
+// the linear memory where they are not pages (`pages_from`, moy_wasm_piece).
 static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
-                                      uint64_t *total, uint64_t *block)
+                                      uint64_t pages_from, uint64_t *total,
+                                      uint64_t *block)
 {
     uint64_t file = moy_wasm_file_block(memory, module_len);
     uint64_t pool = moy_wasm_pool_bytes(module_len);
-    uint64_t big = file > pool ? file : pool;
     *total = file + pool + module_len + (MOY_WASM_STACK_PSRAM ? MOY_WASM_STACK_BYTES : 0);
+    uint64_t big = moy_wasm_piece(moy_wasm_file_read(memory, module_len, pages_from), pages_from);
+    uint64_t p = moy_wasm_piece(pool, pages_from);
+    big = big > p ? big : p;
     *block = moy_wasm_heap_block(big > module_len ? big : module_len);
 }
 
@@ -122,15 +145,19 @@ static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
 // linear memory are two separate allocations, live together, on top of the
 // interpreter's own (smaller) pool.
 static inline void moy_wasm_interp_footprint(uint64_t memory, uint64_t module_len,
-                                             uint64_t *total, uint64_t *block)
+                                             uint64_t pages_from, uint64_t *total,
+                                             uint64_t *block)
 {
     uint64_t file = moy_wasm_file_block(memory, module_len);
     uint64_t mem = memory ? moy_wasm_heap_block(memory) : 0;
     uint64_t pool = moy_wasm_interp_pool_bytes(module_len);
-    uint64_t big = file > mem ? file : mem;
-    big = big > pool ? big : pool;
     *total = file + mem + pool + (MOY_WASM_STACK_PSRAM ? MOY_WASM_STACK_BYTES : 0);
-    *block = moy_wasm_heap_block(big);
+    uint64_t big = moy_wasm_piece(moy_wasm_file_read(memory, module_len, pages_from), pages_from);
+    uint64_t m = moy_wasm_piece(mem, pages_from);
+    uint64_t p = moy_wasm_piece(pool, pages_from);
+    big = big > m ? big : m;
+    big = big > p ? big : p;
+    *block = big ? moy_wasm_heap_block(big) : 0;
 }
 
 #endif

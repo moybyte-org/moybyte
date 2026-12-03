@@ -82,9 +82,19 @@ void moy_pages_reset(void);
 
 // True where a block of `n` bytes is made of pages on a board with a window.
 bool moy_pages_wants(size_t n);
+// The size from which a block is pages: MOY_PAGES_MIN, or 0 on a board with
+// no window (every block one piece of the heap).
+size_t moy_pages_from(void);
 // A block of `n` bytes made of pages, its contents undefined; NULL where it
 // is not wanted (moy_pages_wants) or there is no room.
 void *moy_pages_alloc(size_t n);
+// Grows the block that starts at `p` to `n` bytes where it stands: more
+// heap runs mapped after its pages, the bytes it held kept (the new ones
+// undefined). True where the block now holds `n` bytes (a smaller `n`
+// included); false, and the block as it was, for any other pointer, a block
+// whose bytes end inside a page (its last page is shared with the heap),
+// window pages after it that are taken, or a heap without the pages.
+bool moy_pages_grow(void *p, size_t n);
 // Frees `p` and returns true if it is a block of pages; false (and nothing
 // done) for any other pointer.
 bool moy_pages_free(void *p);

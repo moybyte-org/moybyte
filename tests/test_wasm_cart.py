@@ -743,6 +743,56 @@ def test_the_footprint_is_the_boards_own_arithmetic():
         assert block == heap(max(file_block, pool, module)), (memory, module)
 
 
+_PAGED_SHIM = r"""
+#include "moy_wasm_footprint.h"
+void fp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_footprint(m, n, from, t, b); }
+void ifp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
+{ moy_wasm_interp_footprint(m, n, from, t, b); }
+"""
+
+
+def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
+    """Where blocks of 256 KB or more are PSRAM pages (moy_pages.h), the
+    module file (read into its own size, the linear memory taking no block
+    back), the pool and the linear memory need no one free block: the fit
+    check's block is the loader's text, the module's size. The total is
+    the same as without pages, and a smaller memory, with the file block it
+    takes back, is still one piece."""
+    import ctypes
+    from runtime.host import native_build
+    (tmp_path / "fp_shim.c").write_text(_PAGED_SHIM)
+    part = native_build.Part("fp", ["fp_shim.c", "moy_wasm_footprint.h"],
+                             [str(tmp_path), os.path.join(ROOT, "native", "moy_wasm")])
+    path = native_build.build_parts("fp", [part], str(tmp_path / "build"))
+    if path is None:
+        pytest.skip(native_build.explain_no_cc())
+    U64, P64 = ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)
+    lib = native_build.load_cdll(path, (("fp", [U64, U64, U64, P64, P64], None),
+                                        ("ifp", [U64, U64, U64, P64, P64], None)))
+
+    def call(fn, memory, module, pages_from):
+        t, b = ctypes.c_uint64(), ctypes.c_uint64()
+        fn(memory, module, pages_from, ctypes.byref(t), ctypes.byref(b))
+        return t.value, b.value
+
+    def heap(n):
+        return n + n // 32 + 1024
+
+    paged = 256 * 1024
+    doom = (30 * 65536, 737565)                   # Doom's memory and P4 module
+    flat = call(lib.fp, *doom, 0)
+    assert flat[1] == heap(heap(30 * 65536))      # the file's block, the memory's size
+    total, block = call(lib.fp, *doom, paged)
+    assert (total, block) == (flat[0], heap(737565))
+    small = (2 * 65536, 4000)                     # a memory under 256 KB is one piece,
+    total, block = call(lib.fp, *small, paged)    # and so is the file it takes back
+    assert (total, block) == (call(lib.fp, *small, 0)[0], heap(heap(2 * 65536)))
+    total, block = call(lib.ifp, *doom, paged)
+    assert total == call(lib.ifp, *doom, 0)[0]
+    assert block == heap(32 * 1024 + 737565 // 6)  # file and memory pages, the pool not
+
+
 def test_the_engine_and_the_host_twin_share_one_statement_of_the_rule():
     """Routing, not arithmetic: the pool and the stack are defined once, in
     the header both tiers compile, and the engine reads its file block from
