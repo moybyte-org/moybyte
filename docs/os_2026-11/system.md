@@ -191,7 +191,8 @@ files), left and right move the caret and up and down walk the history.
 Esc is a key of the shell's and its apps' (vi leaves INSERT on it), never
 the console's back (`ESC_LEAVES` False): the Terminal is left by its
 window's X, the bar's back or the system key. A mouse's drag over the log
-selects its cells (`moy_sh_face_select`); Ctrl+Shift+C, or Ctrl+C over a
+selects its cells (`moy_sh_face_select`), a double click the word under it
+and a triple click its line (`terminal_app.py`); Ctrl+Shift+C, or Ctrl+C over a
 selection, copies them to the console's clipboard, and Ctrl+C with none is
 the interrupt. A paste from outside the console (a browser page's,
 `InputPolicy.paste`) types its text whole, a line break as Enter, and a
