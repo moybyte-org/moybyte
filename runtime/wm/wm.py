@@ -563,8 +563,8 @@ class FullscreenStackWM:
         for a cart-declared view, which the console composes, and while the
         touch pad standing in the bands is not still (`TouchPad.still`): the
         console's frame draws it as it changes. A still pad is glass the
-        front keeps (the fold's kept glass, moy_fold_keep), and a press on it
-        gives the console the frame back."""
+        front keeps (the fold's kept glass, moy_fold_keep), drawing the
+        pad's changes into it, as the desk tier's front does."""
         if self._view_src() is not None:
             return None
         vp = FullscreenStackWM.viewport(self)

@@ -1492,7 +1492,7 @@ static void fold_kept_expect(const char *what, const uint16_t *got, int n) {
 
 static void fold_kept_linear(int vw, int vh, int ox, int oy, int scale) {
     fold_arm_or_fail(vw, vh, ox, oy, scale, FOLD_W, FOLD_H);
-    CHECK(moy_fold_keep(f_keep, FOLD_W));
+    CHECK(moy_fold_keep(f_keep, FOLD_W, false));
     fold_kept_want(FOLD_W, FOLD_H, vw, vh, ox, oy, scale);
     moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
     fold_kept_expect("kept composite", f_ref, FOLD_W * FOLD_H);
@@ -1503,7 +1503,7 @@ static void fold_kept_linear(int vw, int vh, int ox, int oy, int scale) {
 static void fold_kept_rot(int vw, int vh, int ox, int oy, int scale, int rot,
                           int win_x, int win_y, int win_w, int win_h) {
     fold_arm_or_fail(vw, vh, ox, oy, scale, FOLD_LW, FOLD_LH);
-    CHECK(moy_fold_keep(f_keep, FOLD_LW));
+    CHECK(moy_fold_keep(f_keep, FOLD_LW, false));
     fold_kept_want(FOLD_LW, FOLD_LH, vw, vh, ox, oy, scale);
     moy_fold_composite((uint8_t *)f_ref, FOLD_LW, FOLD_LH);
     fold_kept_expect("kept composite", f_ref, FOLD_LW * FOLD_LH);
@@ -1516,10 +1516,10 @@ static void sc_fold_kept_glass_stands_around_the_game(void) {
     }
     // No arm, or a frame narrower than the game's rect: nothing is kept.
     moy_fold_reset();
-    CHECK(!moy_fold_keep(f_keep, FOLD_W));
+    CHECK(!moy_fold_keep(f_keep, FOLD_W, false));
     fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
-    CHECK(!moy_fold_keep(f_keep, 200));
-    CHECK(!moy_fold_keep(NULL, FOLD_W));
+    CHECK(!moy_fold_keep(f_keep, 200, false));
+    CHECK(!moy_fold_keep(NULL, FOLD_W, false));
     // The T-Deck's straight gather: four bezels, and scale 2 beside them.
     fold_kept_linear(128, 128, 96, 56, 1);
     fold_kept_linear(64, 64, 95, 55, 2);
@@ -1530,8 +1530,13 @@ static void sc_fold_kept_glass_stands_around_the_game(void) {
     fold_kept_rot(128, 128, 112, 32, 2, 1, 0, 0, FOLD_PW, FOLD_PH);
     fold_kept_rot(120, 120, 117, 37, 2, 0, 32, 96, 256, 256);
     fold_kept_rot(320, 240, 80, 40, 1, 1, 0, 0, FOLD_PW, FOLD_PH);
+    // A kept frame that changed outside the game says so, for its arm.
+    fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
+    CHECK(moy_fold_keep(f_keep, FOLD_W, true));
+    CHECK_EQ(moy_fold.around_changed, true);
     // The next arm draws black around the game again.
     fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
+    CHECK(moy_fold.around == NULL && !moy_fold.around_changed);
     moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
     CHECK_EQ(f_ref[0], 0);
     CHECK_EQ(f_ref[FOLD_W * FOLD_H - 1], 0);

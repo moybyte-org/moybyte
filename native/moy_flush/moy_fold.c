@@ -144,15 +144,17 @@ static void moy_fold_latch(const uint8_t *src, int vw, int vh, int sx,
     moy_fold.npatch = 0;
     moy_fold.around = NULL;
     moy_fold.around_w = 0;
+    moy_fold.around_changed = false;
     moy_fold.armed = true;
 }
 
-bool moy_fold_keep(const uint16_t *around, int fb_w) {
+bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed) {
     if (!moy_fold.armed || around == NULL || fb_w < moy_fold.ox + moy_fold.vw * moy_fold.scale) {
         return false;
     }
     moy_fold.around = around;
     moy_fold.around_w = fb_w;
+    moy_fold.around_changed = changed;
     return true;
 }
 

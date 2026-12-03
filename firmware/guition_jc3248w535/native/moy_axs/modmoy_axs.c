@@ -1033,13 +1033,17 @@ static void moy_axs_frame_end(bool ok) {
 static void moy_axs_decide_window(void) {
     bool windowed = false;
     if (moy_fold_consume()) {
-        // KEPT GLASS (moy_fold_keep): the glass around the game is the frame
-        // the panel already shows, so the game's rect alone ships from the
-        // first folded flush, and the bezels on the glass are this geometry's.
-        if (moy_fold.around != NULL || (s_bezels_valid && s_bez_rot == s_rot
+        if (moy_fold.around != NULL) {
+            // KEPT GLASS (moy_fold_keep): the glass around the game is the
+            // frame the panel already shows, so the game's rect alone ships
+            // unless that frame changed (the pad's knob), and the glass holds
+            // no black bezels for a later fold to keep.
+            windowed = !moy_fold.around_changed;
+            s_bezels_valid = false;
+        } else if (s_bezels_valid && s_bez_rot == s_rot
                 && s_bez_ox == moy_fold.ox && s_bez_oy == moy_fold.oy
                 && s_bez_vw == moy_fold.vw && s_bez_vh == moy_fold.vh
-                && s_bez_scale == moy_fold.scale)) {
+                && s_bez_scale == moy_fold.scale) {
             windowed = true;
         } else {
             s_bez_rot = s_rot;

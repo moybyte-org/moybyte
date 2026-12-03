@@ -182,9 +182,6 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
     fold = getattr(comp, "snap_scale_fold", None) is not None
-    # the fold's front keeps the touch pad's glass and never draws it: a
-    # finger on the pad gives the console the frame (TouchPad.fronts)
-    ws.front_draws_pad = not fold
     frame_scratch = getattr(sys_canvas, "frame_scratch", None)
 
     def frames():

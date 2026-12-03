@@ -168,6 +168,7 @@ typedef struct {
     int ox, oy;                 // its origin in the LOGICAL frame
     const uint16_t *around;     // KEPT GLASS: the frame around the game, or NULL
     int around_w;               // ...its row, in pixels (the logical frame's width)
+    bool around_changed;        // ...and it changed since the panel showed it
     int scale;                  // integer upscale, >= 1
     uint32_t frames;            // flushes folded since boot (the liveness meter)
     // THE SNAPSHOT. `copying` is the DMA in flight: `src` is being written and
@@ -238,13 +239,15 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
                         size_t *kept_off, bool *async_out);
 
 // VM side, right after an arm that took. KEPT GLASS: the glass around the game
-// is `around`'s -- a `fb_w`-wide wire-order frame the panel already shows, the
+// is `around`'s -- a `fb_w`-wide wire-order frame the panel shows, the
 // console's touch pad standing in it -- so the bands take every pixel outside
-// the game from it instead of black, and a panel that keeps its pixels may
-// ship the game's rect alone (moy_axs). For this arm only: the next arm draws
-// black again unless it is kept too. `around` stays unwritten while the flush
-// can read it. False with no live arm.
-bool moy_fold_keep(const uint16_t *around, int fb_w);
+// the game from it instead of black. A panel that keeps its pixels may ship
+// the game's rect alone unless `changed` says the frame changed outside the
+// game since the panel last showed it (the pad's knob, drawn by the front,
+// moy_tpad_paint). For this arm only: the next arm draws black again unless
+// it is kept too. `around` stays unwritten while the flush can read it.
+// False with no live arm.
+bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed);
 
 // VM side, with the FEEDER IDLE (drain first). Latch the one-shot arm into the
 // frame about to be kicked and count it. True = this flush is folded.
