@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Moy Island — Shot A Live Indexed Pixel-Art Diorama (MOY64)</title>
+<style>
+  :root {
+    --bg: #11131d;
+    --panel: #191c2b;
+    --panel-border: #2b3048;
+    --text: #eef0f7;
+    --muted: #98a0bc;
+    --accent: #ffa300;
+    --accent2: #29adff;
+    --pill: #23283d;
+    --pill-active: #394163;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 0%, #1c2035 0%, var(--bg) 65%);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 16px 28px;
+    gap: 12px;
+  }
+  .header {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+  .title-block h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 163, 0, 0.16);
+    color: #ffec27;
+    border: 1px solid rgba(255, 236, 39, 0.35);
+  }
+  .subtitle {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .meta-pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    color: #c2c8de;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
+  .toolbar {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding: 8px 12px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .ctrl-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--pill);
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding: 0 6px 0 5px;
+    user-select: none;
+  }
+  button {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #d6dcf0;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    white-space: nowrap;
+  }
+  button:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+  }
+  button.active {
+    background: var(--pill-active);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  button.toggle-btn {
+    background: var(--pill);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 7px 11px;
+    border-radius: 8px;
+  }
+  button.toggle-btn.active-warm {
+    background: rgba(255, 163, 0, 0.2);
+    border-color: rgba(255, 163, 0, 0.65);
+    color: #ffec27;
+  }
+  button.toggle-btn.active-cool {
+    background: rgba(41, 173, 255, 0.2);
+    border-color: rgba(41, 173, 255, 0.65);
+    color: #a1e6e6;
+  }
+  button.toggle-btn.active-off {
+    background: rgba(255, 0, 77, 0.2);
+    border-color: rgba(255, 0, 77, 0.65);
+    color: #ff77a8;
+  }
+  .stage-wrap {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 440px;
+    position: relative;
+  }
+  .bezel {
+    position: relative;
+    background: #07080d;
+    border: 2px solid #2e344e;
+    border-radius: 12px;
+    padding: 10px;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .bezel.desk-bezel {
+    border-color: #3a4263;
+  }
+  .bezel.tdeck-bezel {
+    border-color: #5b486b;
+  }
+  canvas#glCanvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #000;
+    border-radius: 0;
+  }
+  .bezel-caption {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--muted);
+    padding: 0 2px;
+  }
+  .bezel-caption strong {
+    color: #e4e8f5;
+    font-weight: 600;
+  }
+  /* Exploded 3D layer inspector */
+  .exploded-stage {
+    display: none;
+    width: 100%;
+    max-width: 1120px;
+    background: radial-gradient(circle at 50% 45%, #1d2238 0%, #101320 75%);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 18px 18px 22px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5);
+  }
+  .exploded-stage.visible {
+    display: block;
+  }
+  .exploded-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .exploded-hint {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .exploded-3d-wrap {
+    perspective: 1350px;
+    height: 490px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: grab;
+    user-select: none;
+    position: relative;
+  }
+  .exploded-3d-wrap:active { cursor: grabbing; }
+  .exploded-stack {
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 80ms linear;
+  }
+  .layer-card {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform-style: preserve-3d;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+    background: rgba(10, 12, 22, 0.22);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    pointer-events: auto;
+  }
+  .layer-card canvas {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .layer-tag {
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    background: rgba(18, 22, 36, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #f3f5fc;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  .layer-tag small {
+    color: #9ba5c9;
+    font-weight: 500;
+    margin-left: 5px;
+    font-family: ui-monospace, monospace;
+  }
+  .layer-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .strip-item {
+    background: #141827;
+    border: 1px solid #282e46;
+    border-radius: 8px;
+    padding: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .strip-item canvas {
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    background: repeating-conic-gradient(#1f2438 0% 25%, #161a2a 0% 50%) 50% / 10px 10px;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .strip-title {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: #e4e8f7;
+  }
+  .strip-title span {
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-weight: 500;
+  }
+  .legend-row {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .palette-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    padding: 2px;
+    background: #0a0b12;
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .swatch {
+    width: 9px;
+    height: 12px;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="title-block">
+      <h1>Moy Island — Shot A: Sunrise at the Game Machine <span class="badge">100% MOY64 · Indexed Pipeline</span></h1>
+      <p class="subtitle">All-pixel diorama with zone-media landmarks, palette-ramp lighting, Bayer 4×4 dither, colour cycling, and live <em>Moy's Jump</em> from <code>system_carts/moybyte.moys_jump.moy</code>.</p>
+    </div>
+    <div class="meta-pill" id="statusPill">Loading indexed layers…</div>
+  </div>
+
+  <div class="toolbar" role="toolbar" aria-label="Scene controls">
+    <button id="btnPlay" class="toggle-btn active-cool" title="Play or pause animation (Space)">⏸ Pause</button>
+
+    <div class="ctrl-group" role="group" aria-label="Integer scale">
+      <span class="ctrl-label">Scale</span>
+      <button id="scale1" data-scale="1">1×</button>
+      <button id="scale2" data-scale="2">2×</button>
+      <button id="scale3" data-scale="3" class="active">3×</button>
+    </div>
+
+    <div class="ctrl-group" role="group" aria-label="Screen framing">
+      <span class="ctrl-label">Framing</span>
+      <button id="frameDesk" data-framing="desk" class="active">Desk 340×200 (P4 3×)</button>
+      <button id="frameTdeck" data-framing="tdeck">T-Deck 320×240 (1×)</button>
+    </div>
+
+    <button id="btnLayers" class="toggle-btn" title="Explode the 9 indexed layers in 3D depth">Layers: Combined</button>
+    <button id="btnLighting" class="toggle-btn active-warm" title="Toggle baked sun ramps, rim light, god rays, colour cycling and local lights">Lighting: ON</button>
+
+    <div class="ctrl-group" role="group" aria-label="Time of day ramp shift">
+      <span class="ctrl-label">Time</span>
+      <button data-tod="sunrise" class="active">Sunrise</button>
+      <button data-tod="midday">Midday</button>
+      <button data-tod="sunset">Sunset</button>
+      <button data-tod="night">Night</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap" id="stageNormal">
+    <div class="bezel desk-bezel" id="bezel">
+      <canvas id="glCanvas" width="340" height="200"></canvas>
+      <div class="bezel-caption">
+        <span id="bezelInfo"><strong>P4 Desk Framing</strong> — 340×200 native → 1020×600 at 3× integer on 1024×600 glass</span>
+        <span id="gameHudInfo">Moy's Jump: live</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="exploded-stage" id="stageExploded">
+    <div class="exploded-bar">
+      <span class="exploded-hint">Drag horizontally/vertically to orbit the 9 indexed layers. Every card is rendered live from its own MOY64 PNG + baked light map.</span>
+      <div class="ctrl-group">
+        <button id="btnShowLightMaps">Show Baked Light Maps: OFF</button>
+        <button id="btnResetOrbit">Reset Angle</button>
+      </div>
+    </div>
+    <div class="exploded-3d-wrap" id="orbitWrap">
+      <div class="exploded-stack" id="explodedStack"></div>
+    </div>
+    <div class="layer-strip" id="layerStrip"></div>
+  </div>
+
+  <div class="legend-row">
+    <div>
+      <strong>Console operations active:</strong>
+      9 indexed PNG layers · 64×5 MOY64 material ramps · baked 3-bit sun rim maps · 4×4 Bayer dither (<code>fillp</code>) god rays · palette rotation (water, sun, gems, red button) · 64-byte local light tint LUTs · real 8×8 <em>Moy's Jump</em> tiles.
+    </div>
+    <div class="palette-strip" id="paletteStrip" title="MOY64 (64 exact console colours)"></div>
+  </div>
+</div>
+
+<script src="layers_bundle.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const BUNDLE = window.MOY_ISLAND_BUNDLE;
+  if (!BUNDLE) {
+    document.getElementById("statusPill").textContent = "Missing layers_bundle.js — run build_assets.py";
+    return;
+  }
+
+  const WORLD_W = BUNDLE.world.w;
+  const WORLD_H = BUNDLE.world.h;
+  const SUN_X = BUNDLE.world.sun[0];
+  const SUN_Y = BUNDLE.world.sun[1];
+  const HORIZON_Y = BUNDLE.world.horizon;
+  const [SCR_X, SCR_Y, SCR_W, SCR_H] = BUNDLE.world.screen;
+  const [MOY_X, MOY_Y] = BUNDLE.world.moyPos;
+  const TRANSP = 64;
+
+  const MOY64 = BUNDLE.moy64; // 64 x [r,g,b]
+  const BAYER4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+  ];
+
+  // Framing definitions (both sample the exact same 384x240 world layers!)
+  const FRAMINGS = {
+    desk:  { w: 340, h: 200, ox: 22, oy: 20, label: "P4 Desk Framing", desc: "340×200 native → 1020×600 at 3× integer on 1024×600 glass" },
+    tdeck: { w: 320, h: 240, ox: 32, oy: 0,  label: "T-Deck / CoreS3 Framing", desc: "320×240 native 1× — same shared 384×240 layers, zero stretching" },
+  };
+
+  // Layer manifest with parallax factors (matching depth back-to-front)
+  const LAYER_DEFS = [
+    { id: "01_sky",          name: "1. Sky & Clouds",        px: 0.05, py: 0.04, lit: false },
+    { id: "02_sun",          name: "2. Sun & God Rays",      px: 0.09, py: 0.06, lit: false },
+    { id: "03_distant_sea",  name: "3. Distant Sea",         px: 0.16, py: 0.10, lit: false },
+    { id: "04_far_island",   name: "4. Paint Peak (Far)",    px: 0.30, py: 0.16, lit: true  },
+    { id: "05_near_island",  name: "5. Island Zones (Media)",px: 0.50, py: 0.25, lit: true  },
+    { id: "06_castle_hill",  name: "6. Castle Hill",         px: 0.84, py: 0.40, lit: true  },
+    { id: "07_game_machine", name: "7. Game Machine + Jump", px: 0.94, py: 0.45, lit: true  },
+    { id: "08_moy",          name: "8. Moy (~32×32)",        px: 0.98, py: 0.47, lit: true  },
+    { id: "09_foreground",   name: "9. Foreground & Dust",   px: 1.24, py: 0.58, lit: true  },
+  ];
+
+  // Light-map visualization palette (strictly MOY64 indices!)
+  const LIGHT_VIS_MOY64 = [1, 51, 34, 18, 10, 0];
+
+  // Populate MOY64 palette strip in footer
+  const palStrip = document.getElementById("paletteStrip");
+  MOY64.forEach(([r, g, b], i) => {
+    const d = document.createElement("div");
+    d.className = "swatch";
+    d.style.background = `rgb(${r},${g},${b})`;
+    d.title = `MOY64[${i}] #${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+    palStrip.appendChild(d);
+  });
+
+  // -------------------------------------------------------------------------
+  // Pure Indexed PNG Decoder (reads exact raw palette index bytes 0..64!)
+  // Uses live fetch('layers/<name>') over HTTP, falling back to layers_bundle.js on file://
+  // -------------------------------------------------------------------------
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function inflateZlib(data) {
+    const ds = new DecompressionStream("deflate");
+    const writer = ds.writable.getWriter();
+    writer.write(data);
+    writer.close();
+    const chunks = [];
+    const reader = ds.readable.getReader();
+    let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+    const out = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) { out.set(c, off); off += c.length; }
+    return out;
+  }
+
+  function paeth(a, b, c) {
+    const p = a + b - c;
+    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+  }
+
+  async function decodeIndexedPng(bytes) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 8; // skip PNG signature
+    let w = 0, h = 0;
+    const idats = [];
+    let idatLen = 0;
+    while (pos < bytes.length) {
+      const len = dv.getUint32(pos);
+      const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+      const dataStart = pos + 8;
+      if (type === "IHDR") {
+        w = dv.getUint32(dataStart);
+        h = dv.getUint32(dataStart + 4);
+      } else if (type === "IDAT") {
+        idats.push(bytes.subarray(dataStart, dataStart + len));
+        idatLen += len;
+      } else if (type === "IEND") {
+        break;
+      }
+      pos = dataStart + len + 4;
+    }
+    const zbuf = new Uint8Array(idatLen);
+    let zoff = 0;
+    for (const part of idats) { zbuf.set(part, zoff); zoff += part.length; }
+    const raw = await inflateZlib(zbuf);
+    const out = new Uint8Array(w * h);
+    const stride = w + 1;
+    for (let y = 0; y < h; y++) {
+      const filter = raw[y * stride];
+      const rowOff = y * w;
+      const prevOff = (y - 1) * w;
+      for (let x = 0; x < w; x++) {
+        let v = raw[y * stride + 1 + x];
+        const a = x > 0 ? out[rowOff + x - 1] : 0;
+        const b = y > 0 ? out[prevOff + x] : 0;
+        const c = (x > 0 && y > 0) ? out[prevOff + x - 1] : 0;
+        if (filter === 1) v = (v + a) & 255;
+        else if (filter === 2) v = (v + b) & 255;
+        else if (filter === 3) v = (v + ((a + b) >> 1)) & 255;
+        else if (filter === 4) v = (v + paeth(a, b, c)) & 255;
+        out[rowOff + x] = v;
+      }
+    }
+    return { w, h, data: out };
+  }
+
+  let loadedFromHttp = false;
+  async function loadIndexedAsset(filename) {
+    if (location.protocol !== "file:") {
+      try {
+        const res = await fetch("layers/" + filename, { cache: "no-store" });
+        if (res.ok) {
+          loadedFromHttp = true;
+          return await decodeIndexedPng(new Uint8Array(await res.arrayBuffer()));
+        }
+      } catch (_) {}
+    }
+    return await decodeIndexedPng(b64ToBytes(BUNDLE.pngs[filename]));
+  }
+
+  // -------------------------------------------------------------------------
+  // Real Moy's Jump Live Mini-Engine (80x60 native 1:1 tiles from system_carts/moybyte.moys_jump.moy!)
+  // -------------------------------------------------------------------------
+  const MINI_DIGITS = {
+    "0": [0b111, 0b101, 0b101, 0b101, 0b111],
+    "1": [0b010, 0b110, 0b010, 0b010, 0b111],
+    "2": [0b111, 0b001, 0b111, 0b100, 0b111],
+    "3": [0b111, 0b001, 0b111, 0b001, 0b111],
+    "4": [0b101, 0b101, 0b111, 0b001, 0b001],
+    "5": [0b111, 0b100, 0b111, 0b001, 0b111],
+    "6": [0b111, 0b100, 0b111, 0b101, 0b111],
+    "7": [0b111, 0b001, 0b010, 0b010, 0b010],
+    "8": [0b111, 0b101, 0b111, 0b101, 0b111],
+    "9": [0b111, 0b101, 0b111, 0b001, 0b111],
+  };
+
+  class MoysJumpSim {
+    constructor(data) {
+      this.tiles = data.tiles;
+      this.levels = data.levels;
+      this.fb = new Uint8Array(SCR_W * SCR_H);
+      this.lvlIdx = 0;
+      this.tick = 0;
+      this.score = 0;
+      this.resetLevel(0);
+    }
+
+    resetLevel(idx) {
+      this.lvlIdx = idx % this.levels.length;
+      const lv = this.levels[this.lvlIdx];
+      this.map = lv.map;
+      this.coins = [];
+      this.flag = null;
+      this.px = 8;
+      this.py = 96;
+      for (const a of lv.actors) {
+        if (a.tag === "moy") { this.px = a.x; this.py = a.y; }
+        else if (a.tag === "coin") this.coins.push({ x: a.x, y: a.y, taken: false });
+        else if (a.tag === "flag") this.flag = { x: a.x, y: a.y };
+      }
+      // For Level 2 (gap jump), place two playful bonus coins over the gap using exact tile 5
+      if (lv.id === 2 && this.coins.length === 0) {
+        this.coins.push({ x: 52, y: 80, taken: false }, { x: 64, y: 78, taken: false });
+        this.flag = { x: 136, y: 96 };
+      }
+      this.vx = 0;
+      this.vy = 0;
+      this.onGround = true;
+      this.jumpTrail = [];
+      this.winTimer = 0;
+      this.pauseTimer = 18;
+      this.justJumped = 0;
+      this.justScored = 0;
+    }
+
+    isSolid(wx, wy) {
+      const tx = Math.floor(wx / 8), ty = Math.floor(wy / 8);
+      if (tx < 0 || tx >= 20 || ty < 0 || ty >= 15) return false;
+      const cell = this.map[ty][tx];
+      return cell === 17 || cell === 18 || cell === 19; // grass, dirt, brick wall
+    }
+
+    step() {
+      this.tick++;
+      if (this.justJumped > 0) this.justJumped--;
+      if (this.justScored > 0) this.justScored--;
+
+      if (this.winTimer > 0) {
+        this.winTimer--;
+        this.vx = 0;
+        if (this.winTimer === 0) {
+          this.resetLevel(this.lvlIdx + 1);
+        }
+        return;
+      }
+
+      if (this.pauseTimer > 0) {
+        this.pauseTimer--;
+        this.vx = 0;
+        return;
+      }
+
+      // Autonomous playful player AI (so Moy visibly plays Moy's Jump!)
+      this.vx = 0.85;
+      // Check for gap ahead or coin overhead -> jump!
+      const aheadEmpty = !this.isSolid(this.px + 10, this.py + 10);
+      let coinJump = false;
+      for (const c of this.coins) {
+        if (!c.taken && c.x > this.px - 2 && c.x < this.px + 14) {
+          coinJump = true;
+          break;
+        }
+      }
+      const wallAhead = this.isSolid(this.px + 9, this.py + 4);
+      const periodicHop = (this.tick % 64 === 12) && this.px > 18 && this.px < 120;
+
+      if (this.onGround && (aheadEmpty || coinJump || periodicHop) && !wallAhead) {
+        this.vy = -2.85;
+        this.onGround = false;
+        this.justJumped = 12;
+        this.jumpTrail = [];
+      }
+
+      // Horizontal move + solid check
+      const nx = this.px + this.vx;
+      if (!this.isSolid(nx + 7, this.py + 2) && !this.isSolid(nx + 7, this.py + 6)) {
+        this.px = nx;
+      }
+
+      // Vertical physics (matching Moy's Jump main.py gravity curve)
+      this.vy = Math.min(3.0, this.vy + (this.vy < 0 ? 0.14 : 0.21));
+      const ny = this.py + this.vy;
+      if (this.vy >= 0 && (this.isSolid(this.px + 1, ny + 8) || this.isSolid(this.px + 6, ny + 8))) {
+        this.py = Math.floor((ny + 8) / 8) * 8 - 8;
+        this.vy = 0;
+        this.onGround = true;
+      } else {
+        this.py = ny;
+        this.onGround = false;
+        if ((this.tick & 3) === 0) {
+          this.jumpTrail.push({ x: Math.round(this.px + 3), y: Math.round(this.py + 6) });
+          if (this.jumpTrail.length > 7) this.jumpTrail.shift();
+        }
+      }
+
+      // Collect coins!
+      for (const c of this.coins) {
+        if (!c.taken && Math.abs(c.x - this.px) < 7 && Math.abs(c.y - this.py) < 8) {
+          c.taken = true;
+          this.score = (this.score + 1) % 10;
+          this.justScored = 26;
+        }
+      }
+
+      // Reach flag -> celebrate & advance!
+      if ((this.flag && Math.abs(this.flag.x - this.px) < 8) || this.px > 142) {
+        this.winTimer = 46;
+        this.justScored = 42;
+      }
+      // Safety reset if fallen
+      if (this.py > 120) this.resetLevel(this.lvlIdx);
+    }
+
+    drawTile(tid, dx, dy, transparent0 = true) {
+      const grid = this.tiles[String(tid)];
+      if (!grid) return;
+      for (let r = 0; r < 8; r++) {
+        const sy = dy + r;
+        if (sy < 0 || sy >= SCR_H) continue;
+        const row = grid[r];
+        for (let c = 0; c < 8; c++) {
+          const sx = dx + c;
+          if (sx < 0 || sx >= SCR_W) continue;
+          const v = row[c];
+          if (transparent0 && v === 0) continue;
+          this.fb[sy * SCR_W + sx] = v;
+        }
+      }
+    }
+
+    drawDigit(ch, x, y, col) {
+      const g = MINI_DIGITS[ch];
+      if (!g) return;
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 3; c++) {
+          if (g[r] & (1 << (2 - c))) {
+            const sx = x + c, sy = y + r;
+            if (sx >= 0 && sx < SCR_W && sy >= 0 && sy < SCR_H) {
+              this.fb[sy * SCR_W + sx] = col;
+            }
+          }
+        }
+      }
+    }
+
+    render() {
+      // Sky fill: MOY64 12 (Moy's Jump exact cls(col("blue")))
+      this.fb.fill(12);
+
+      // Camera tracks Moy smoothly horizontally across the 160px wide level
+      const camX = Math.round(Math.max(0, Math.min(160 - SCR_W, this.px - 28)));
+      const camY = 60; // shows rows 7.5..14 (sky, clouds, coins, brick wall, ground!)
+
+      // Drifting sky clouds (real tiles 19 & 20 placed cleanly in the 80x60 window)
+      const cOff = Math.floor(this.tick / 14) % 96;
+      this.drawTile(19, ((18 - cOff + 96) % 96) - 8, 12);
+      this.drawTile(20, ((26 - cOff + 96) % 96) - 8, 12);
+      this.drawTile(19, ((62 - cOff + 96) % 96) - 8, 18);
+      this.drawTile(20, ((70 - cOff + 96) % 96) - 8, 18);
+
+      // Draw real Moy's Jump tilemap (1-based cell -> tile id = cell - 1)
+      for (let ty = 7; ty < 15; ty++) {
+        for (let tx = 0; tx < 20; tx++) {
+          const cell = this.map[ty][tx];
+          if (!cell) continue;
+          const tid = cell - 1;
+          const sx = tx * 8 - camX;
+          const sy = ty * 8 - camY;
+          if (sx <= -8 || sx >= SCR_W || sy <= -8 || sy >= SCR_H) continue;
+          const opaque = (tid === 16 || tid === 17 || tid === 18);
+          this.drawTile(tid, sx, sy, !opaque);
+        }
+      }
+
+      // Dotted white pixel jump arc trail (matching style2!)
+      for (let i = 0; i < this.jumpTrail.length; i++) {
+        const pt = this.jumpTrail[i];
+        const sx = pt.x - camX, sy = pt.y - camY;
+        if (sx >= 0 && sx < SCR_W && sy >= 0 && sy < SCR_H) {
+          this.fb[sy * SCR_W + sx] = 7;
+        }
+      }
+
+      // Draw real spinning coins (tiles 5..8 cycling every 8 ticks!)
+      const coinTile = 5 + (Math.floor(this.tick / 8) % 4);
+      for (const c of this.coins) {
+        if (!c.taken) this.drawTile(coinTile, Math.round(c.x) - camX, Math.round(c.y) - camY, true);
+      }
+
+      // Draw real waving flag (tiles 10..11 cycling every 16 ticks!)
+      if (this.flag) {
+        const flagTile = 10 + (Math.floor(this.tick / 16) % 2);
+        this.drawTile(flagTile, Math.round(this.flag.x) - camX, Math.round(this.flag.y) - camY, true);
+      }
+
+      // Draw real 8x8 Moy (tile 1 idle, 2..3 walk, 4 jump!)
+      let moyTile = 1;
+      if (!this.onGround) moyTile = 4;
+      else if (this.vx !== 0) moyTile = 2 + (Math.floor(this.tick / 6) % 2);
+      this.drawTile(moyTile, Math.round(this.px) - camX, Math.round(this.py) - camY, true);
+
+      // Real Moy's Jump HUD: coin icon + score (top-left), flag icon + level (top-right)
+      this.drawTile(5, 2, 2, true);
+      const scStr = String(this.score);
+      this.drawDigit(scStr, 12, 4, 1);
+      this.drawDigit(scStr, 11, 3, 7);
+
+      const lvStr = this.levels[this.lvlIdx].label;
+      this.drawTile(10, SCR_W - 15, 2, true);
+      this.drawDigit(lvStr, SCR_W - 5, 4, 1);
+      this.drawDigit(lvStr, SCR_W - 6, 3, 7);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // WebGL2 MOY64 Indexed Framebuffer Presenter (with automatic 2D Canvas fallback)
+  // Guarantees ONLY the 64 RGB triples of MOY64_RGB can EVER reach the screen!
+  // -------------------------------------------------------------------------
+  class Moy64Presenter {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.gl = canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true });
+      this.w = 0;
+      this.h = 0;
+      if (this.gl) {
+        this.initGL();
+      } else {
+        this.ctx2d = canvas.getContext("2d", { alpha: false });
+        this.img2d = null;
+      }
+    }
+
+    initGL() {
+      const gl = this.gl;
+      const vsSrc = `#version 300 es
+        const vec2 P[3] = vec2[](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+        out vec2 vUv;
+        void main() {
+          gl_Position = vec4(P[gl_VertexID], 0.0, 1.0);
+          vUv = vec2((P[gl_VertexID].x + 1.0) * 0.5, 1.0 - (P[gl_VertexID].y + 1.0) * 0.5);
+        }`;
+      const fsSrc = `#version 300 es
+        precision highp float;
+        uniform sampler2D uIndexTex;
+        uniform sampler2D uPalTex;
+        in vec2 vUv;
+        out vec4 fragColor;
+        void main() {
+          float raw = texture(uIndexTex, vUv).r;
+          int idx = clamp(int(floor(raw * 255.0 + 0.5)), 0, 63);
+          fragColor = vec4(texelFetch(uPalTex, ivec2(idx, 0), 0).rgb, 1.0);
+        }`;
+      const compile = (type, src) => {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+        return sh;
+      };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+      this.prog = prog;
+      gl.useProgram(prog);
+
+      // Upload exact 64-entry MOY64 palette texture (64x1 RGBA, NEAREST)
+      const palBytes = new Uint8Array(64 * 4);
+      for (let i = 0; i < 64; i++) {
+        palBytes[i * 4] = MOY64[i][0];
+        palBytes[i * 4 + 1] = MOY64[i][1];
+        palBytes[i * 4 + 2] = MOY64[i][2];
+        palBytes[i * 4 + 3] = 255;
+      }
+      this.palTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.palTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, palBytes);
+
+      this.idxTex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.idxTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+
+      gl.uniform1i(gl.getUniformLocation(prog, "uIndexTex"), 0);
+      gl.uniform1i(gl.getUniformLocation(prog, "uPalTex"), 1);
+      this.vao = gl.createVertexArray();
+    }
+
+    present(indices, w, h) {
+      if (this.w !== w || this.h !== h) {
+        this.w = w;
+        this.h = h;
+        this.canvas.width = w;
+        this.canvas.height = h;
+        if (this.gl) {
+          this.gl.viewport(0, 0, w, h);
+          this.gl.activeTexture(this.gl.TEXTURE0);
+          this.gl.bindTexture(this.gl.TEXTURE_2D, this.idxTex);
+          this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.R8, w, h, 0, this.gl.RED, this.gl.UNSIGNED_BYTE, indices);
+        } else {
+          this.img2d = this.ctx2d.createImageData(w, h);
+        }
+      }
+      if (this.gl) {
+        const gl = this.gl;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.idxTex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RED, gl.UNSIGNED_BYTE, indices);
+        gl.bindVertexArray(this.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      } else {
+        const d = this.img2d.data;
+        for (let i = 0; i < w * h; i++) {
+          const rgb = MOY64[indices[i] & 63];
+          d[i * 4] = rgb[0];
+          d[i * 4 + 1] = rgb[1];
+          d[i * 4 + 2] = rgb[2];
+          d[i * 4 + 3] = 255;
+        }
+        this.ctx2d.putImageData(this.img2d, 0, 0);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Main Scene Engine
+  // -------------------------------------------------------------------------
+  const state = {
+    playing: true,
+    scale: 3,
+    framing: "desk",
+    lighting: true,
+    showLayers: false,
+    showLightMaps: false,
+    tod: "sunrise",
+    time: 0,
+    mouseX: 0,
+    mouseY: 0,
+    orbitYaw: -34,
+    orbitPitch: 14,
+    // Moy blink state machine (eyes shut 100-150ms every 2.5-5s, sometimes double blink!)
+    blinkTimer: 2.8,
+    blinkPhase: 0,      // 0=open, 1=shut1, 2=gap, 3=shut2
+    blinkDouble: false,
+  };
+
+  // Ambient particles (sunlit dust motes, drifting leaves, birds, clouds, grass tufts)
+  const clouds = [
+    { x: 42,  y: 26, speed: 2.2 },
+    { x: 224, y: 32, speed: 1.7 },
+    { x: 130, y: 14, speed: 1.3 },
+  ];
+  const birds = [
+    { x: 215, y: 46, speed: 11.0, phase: 0.0 },
+    { x: 230, y: 52, speed: 10.2, phase: 1.7 },
+    { x: 254, y: 40, speed: 9.4,  phase: 3.1 },
+    { x: 148, y: 30, speed: 12.0, phase: 2.4 },
+  ];
+  const grassTufts = [
+    { x: 46,  y: 170, phase: 0.2 },
+    { x: 184, y: 194, phase: 1.4 },
+    { x: 204, y: 182, phase: 2.6 },
+    { x: 220, y: 196, phase: 0.8 },
+    { x: 116, y: 204, phase: 3.5 },
+    { x: 158, y: 210, phase: 2.1 },
+  ];
+  const particles = [];
+  for (let i = 0; i < 16; i++) {
+    particles.push({
+      x: (i * 29 + 17) % WORLD_W,
+      y: (i * 19 + 24) % (WORLD_H - 20),
+      vx: 4 + (i % 5) * 1.8,
+      vy: (i % 3 === 0 ? 3.5 : -2.2),
+      kind: i % 4 === 0 ? "leaf" : "dust",
+      phase: i * 1.1,
+    });
+  }
+
+  const assets = {};
+  const game = new MoysJumpSim(BUNDLE.moysJump);
+  const glCanvas = document.getElementById("glCanvas");
+  const presenter = new Moy64Presenter(glCanvas);
+  let mainFB = new Uint8Array(340 * 200);
+
+  // Exploded 3D layer canvases (9 live cards + 9 strip thumbnails)
+  const explodedCanvases = [];
+  const stripCanvases = [];
+
+  function initExplodedUI() {
+    const stack = document.getElementById("explodedStack");
+    const strip = document.getElementById("layerStrip");
+    stack.innerHTML = "";
+    strip.innerHTML = "";
+    explodedCanvases.length = 0;
+    stripCanvases.length = 0;
+
+    LAYER_DEFS.forEach((def, idx) => {
+      const card = document.createElement("div");
+      card.className = "layer-card";
+      const z = (idx - 4) * 52;
+      card.style.transform = `translate(-50%, -50%) translateZ(${z}px)`;
+      const c = document.createElement("canvas");
+      c.width = 340;
+      c.height = 200;
+      c.style.width = "340px";
+      c.style.height = "200px";
+      card.appendChild(c);
+
+      const tag = document.createElement("div");
+      tag.className = "layer-tag";
+      tag.style.top = `${14 + idx * 9}%`;
+      tag.innerHTML = `${def.name} <small>${def.px.toFixed(2)}× px</small>`;
+      card.appendChild(tag);
+      stack.appendChild(card);
+      explodedCanvases.push({ def, canvas: c, ctx: c.getContext("2d"), card });
+
+      // Strip thumbnail below
+      const item = document.createElement("div");
+      item.className = "strip-item";
+      const sc = document.createElement("canvas");
+      sc.width = 340;
+      sc.height = 200;
+      const title = document.createElement("div");
+      title.className = "strip-title";
+      title.innerHTML = `${def.name}<span>${def.id}.png</span>`;
+      item.appendChild(sc);
+      item.appendChild(title);
+      strip.appendChild(item);
+      stripCanvases.push({ canvas: sc, ctx: sc.getContext("2d") });
+    });
+
+    updateOrbitTransform();
+  }
+
+  function updateOrbitTransform() {
+    const stack = document.getElementById("explodedStack");
+    stack.style.transform = `rotateX(${state.orbitPitch}deg) rotateY(${state.orbitYaw}deg)`;
+  }
+
+  // Drag to orbit exploded layer stack
+  const orbitWrap = document.getElementById("orbitWrap");
+  let dragging = false, dragX = 0, dragY = 0;
+  orbitWrap.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    dragX = e.clientX;
+    dragY = e.clientY;
+    orbitWrap.setPointerCapture(e.pointerId);
+  });
+  orbitWrap.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    state.orbitYaw = Math.max(-68, Math.min(68, state.orbitYaw + (e.clientX - dragX) * 0.35));
+    state.orbitPitch = Math.max(-35, Math.min(42, state.orbitPitch - (e.clientY - dragY) * 0.35));
+    dragX = e.clientX;
+    dragY = e.clientY;
+    updateOrbitTransform();
+  });
+  orbitWrap.addEventListener("pointerup", () => { dragging = false; });
+
+  // Gentle mouse parallax in normal view
+  glCanvas.addEventListener("pointermove", (e) => {
+    const r = glCanvas.getBoundingClientRect();
+    state.mouseX = ((e.clientX - r.left) / r.width - 0.5) * 2.0;
+    state.mouseY = ((e.clientY - r.top) / r.height - 0.5) * 2.0;
+  });
+  glCanvas.addEventListener("pointerleave", () => {
+    state.mouseX = 0;
+    state.mouseY = 0;
+  });
+
+  // -------------------------------------------------------------------------
+  // Palette-based Lighting, Colour Cycling & God Rays Helpers (100% MOY64)
+  // -------------------------------------------------------------------------
+  const GOD_RAY_UP = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) GOD_RAY_UP[i] = i;
+  // Sunrise god-ray step-up table (one brighter warm MOY64 band)
+  GOD_RAY_UP[1] = 61; GOD_RAY_UP[61] = 13; GOD_RAY_UP[51] = 13;
+  GOD_RAY_UP[13] = 17; GOD_RAY_UP[17] = 37; GOD_RAY_UP[37] = 9;
+  GOD_RAY_UP[9] = 15; GOD_RAY_UP[15] = 18; GOD_RAY_UP[18] = 10;
+  GOD_RAY_UP[10] = 7; GOD_RAY_UP[12] = 21; GOD_RAY_UP[42] = 12;
+
+  const NIGHT_RAY_UP = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) NIGHT_RAY_UP[i] = i;
+  NIGHT_RAY_UP[1] = 60; NIGHT_RAY_UP[60] = 59; NIGHT_RAY_UP[59] = 42;
+  NIGHT_RAY_UP[42] = 21; NIGHT_RAY_UP[54] = 51; NIGHT_RAY_UP[51] = 50;
+
+  // Water shimmer colour-cycling tables (4 phases of classic indexed palette rotation!)
+  const WATER_CYCLE = [
+    { 7: 7,  10: 10, 18: 18, 27: 27 },
+    { 7: 10, 10: 18, 18: 27, 27: 7  },
+    { 7: 18, 10: 27, 18: 7,  27: 10 },
+    { 7: 10, 10: 7,  18: 10, 27: 18 },
+  ];
+  const SUN_CYCLE = [
+    { 10: 10, 18: 18, 15: 15 },
+    { 10: 7,  18: 10, 15: 18 },
+    { 10: 10, 18: 18, 15: 15 },
+    { 10: 18, 18: 15, 15: 9  },
+  ];
+
+  // Gem centers in world space + tint LUT names
+  const GEMS = [
+    { x: 94,  y: 62, tint: "gold",  phase: 0.0 },
+    { x: 106, y: 55, tint: "pink",  phase: 1.2 },
+    { x: 122, y: 52, tint: "cyan",  phase: 2.5 },
+    { x: 138, y: 55, tint: "green", phase: 3.7 },
+    { x: 150, y: 62, tint: "gold",  phase: 4.9 },
+  ];
+
+  function updateBlink(dt) {
+    state.blinkTimer -= dt;
+    if (state.blinkTimer <= 0) {
+      if (state.blinkPhase === 0) {
+        state.blinkPhase = 1;
+        state.blinkTimer = 0.115 + Math.random() * 0.03; // 115-145 ms eyes shut!
+        state.blinkDouble = Math.random() < 0.30;
+      } else if (state.blinkPhase === 1) {
+        if (state.blinkDouble) {
+          state.blinkPhase = 2;
+          state.blinkTimer = 0.11; // short open beat before second blink
+        } else {
+          state.blinkPhase = 0;
+          state.blinkTimer = 2.5 + Math.random() * 2.5; // 2.5-5.0 s wait
+        }
+      } else if (state.blinkPhase === 2) {
+        state.blinkPhase = 3;
+        state.blinkTimer = 0.11;
+      } else {
+        state.blinkPhase = 0;
+        state.blinkTimer = 2.5 + Math.random() * 2.5;
+      }
+    }
+  }
+
+  function currentMoyFrame() {
+    if (game.justScored > 6) return 3; // joyful ^ ^ cheer on coin or flag!
+    if (state.blinkPhase === 1 || state.blinkPhase === 3) return 1; // quick blink!
+    if (game.justJumped > 0) return 2; // little jump-tap bounce!
+    return 0;
+  }
+
+  function blitSprite(dst, dw, dh, sheet, sx0, sy0, sw, sh, dx, dy, tintFn = null) {
+    for (let y = 0; y < sh; y++) {
+      const py = dy + y;
+      if (py < 0 || py >= dh) continue;
+      for (let x = 0; x < sw; x++) {
+        const px = dx + x;
+        if (px < 0 || px >= dw) continue;
+        let c = sheet.data[(sy0 + y) * sheet.w + (sx0 + x)];
+        if (c === TRANSP) continue;
+        if (tintFn) c = tintFn(c, px, py);
+        dst[py * dw + px] = c;
+      }
+    }
+  }
+
+  // Draw Moy's cute short canonical pixel hands (matching moy.svg's rounded paw style!) reacting to the game
+  function drawMoyHands(dst, dw, dh, ox, oy, camDx, camDy, ramps, cyanTint, lit) {
+    const joyTilt = game.vx > 0.1 ? 1 : (game.vx < -0.1 ? -1 : 0);
+    const btnDown = game.justJumped > 4 ? 1 : 0;
+    // Short cute rounded paws right at the control deck edge (just above Moy's top-left and notch!)
+    const lx = Math.round(126 + joyTilt - ox - camDx);
+    const ly = Math.round(154 - oy - camDy);
+    const rx = Math.round(142 - ox - camDx);
+    const ry = Math.round(153 + btnDown - oy - camDy);
+
+    const drawPaw = (cx, cy, litHi) => {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const md = Math.abs(dx) + Math.abs(dy);
+          if (md > 3) continue;
+          const px = cx + dx, py = cy + dy;
+          if (px < 0 || px >= dw || py < 0 || py >= dh) continue;
+          let c = md === 3 ? 0 : (litHi && dy < 0 ? 23 : 13);
+          if (lit && c !== 0) c = ramps[c][litHi ? 3 : 2];
+          dst[py * dw + px] = c;
+        }
+      }
+    };
+    drawPaw(lx, ly, false);
+    drawPaw(rx, ry, btnDown > 0);
+  }
+
+  // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
+  function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
+    const t = state.time;
+    const lit = state.lighting;
+    const tod = state.tod;
+    const ramps = BUNDLE.todRamps[tod];
+    const skyTod = BUNDLE.skyTod[tod];
+    const cyanTint = BUNDLE.tints.cyan;
+    const redTint = BUNDLE.tints.red;
+    const goldTint = BUNDLE.tints.gold;
+    const pinkTint = BUNDLE.tints.pink;
+    const greenTint = BUNDLE.tints.green;
+    const tintMap = { cyan: cyanTint, red: redTint, gold: goldTint, pink: pinkTint, green: greenTint };
+
+    // Smooth camera parallax sway (gentle auto-drift + interactive mouse offset)
+    const swayX = Math.sin(t * 0.42) * 5.0 + state.mouseX * 8.5;
+    const swayY = Math.cos(t * 0.31) * 1.4 + state.mouseY * 2.5;
+
+    if (targetLayerIdx >= 0) {
+      fb.fill(TRANSP);
+    } else {
+      fb.fill(0);
+    }
+
+    const ox = framing.ox;
+    const oy = framing.oy;
+    const waterPhase = Math.floor(t * 4.5) & 3;
+    const waterCycle = WATER_CYCLE[waterPhase];
+    const sunCycle = SUN_CYCLE[Math.floor(t * 2.2) & 3];
+    const screenPulse = 1.0 + (game.justJumped > 0 ? 0.16 : 0) + (game.justScored > 0 ? 0.22 : 0) + Math.sin(t * 7.0) * 0.04;
+    const redPulse = 0.85 + 0.22 * Math.sin(t * 2.6);
+    const isNight = (tod === "night");
+    const lightBoost = isNight ? 1.48 : 1.0;
+
+    for (let li = 0; li < LAYER_DEFS.length; li++) {
+      if (targetLayerIdx >= 0 && li !== targetLayerIdx) continue;
+      const def = LAYER_DEFS[li];
+      const dx = Math.round(swayX * def.px);
+      const dy = Math.round(swayY * def.py);
+
+      // Special dynamic layer 8: Moy animated sprite sheet!
+      if (li === 7) {
+        const moySheet = assets["moy_sheet.png"];
+        const moyLight = assets["moy_sheet_light.png"];
+        const fr = currentMoyFrame();
+        const sx0 = fr * 32;
+        const dstX = MOY_X - ox - dx;
+        const dstY = MOY_Y - oy - dy;
+        for (let y = 0; y < 32; y++) {
+          const py = dstY + y;
+          if (py < 0 || py >= vpH) continue;
+          for (let x = 0; x < 32; x++) {
+            const px = dstX + x;
+            if (px < 0 || px >= vpW) continue;
+            const si = y * moySheet.w + (sx0 + x);
+            let c = moySheet.data[si];
+            if (c === TRANSP) continue;
+            if (targetLayerIdx >= 0 && state.showLightMaps) {
+              fb[py * vpW + px] = LIGHT_VIS_MOY64[moyLight.data[si] & 7];
+              continue;
+            }
+            if (lit) {
+              const lv = moyLight.data[si];
+              // Eyes (white 7) stay crisp white except subtle cyan screen glow at night
+              if (c !== 7 && lv < 5) c = ramps[c][lv];
+              // Screen cyan glow softly kissing Moy's top-left rim (stronger at Night!)
+              const wx = MOY_X + x, wy = MOY_Y + y;
+              const sDist = Math.hypot((wx - 122) * 0.9, wy - 134);
+              const bayer = BAYER4[py & 3][px & 3] / 16.0;
+              const glowRad = isNight ? 58.0 : 34.0;
+              const glow = (1.0 - sDist / glowRad) * screenPulse;
+              if (c !== 0 && c !== 7 && glow > (isNight ? 0.28 : 0.42) + bayer * 0.48 && x < (isNight ? 20 : 12)) {
+                c = cyanTint[c];
+              }
+            }
+            fb[py * vpW + px] = c;
+          }
+        }
+        continue;
+      }
+
+      const layerImg = assets[def.id + ".png"];
+      const lightImg = def.lit ? assets[def.id + "_light.png"] : null;
+      const ldata = layerImg.data;
+      const ltdata = lightImg ? lightImg.data : null;
+
+      // Blit indexed layer pixels with parallax clamp
+      for (let y = 0; y < vpH; y++) {
+        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy + dy));
+        const srcRow = wy * WORLD_W;
+        const dstRow = y * vpW;
+        const byRow = BAYER4[y & 3];
+        for (let x = 0; x < vpW; x++) {
+          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox + dx));
+          let c = ldata[srcRow + wx];
+          if (c === TRANSP) continue;
+
+          if (targetLayerIdx >= 0 && state.showLightMaps && ltdata) {
+            fb[dstRow + x] = LIGHT_VIS_MOY64[ltdata[srcRow + wx] & 7];
+            continue;
+          }
+
+          if (lit) {
+            if (li === 0) {
+              // Sky: time-of-day palette shift + twinkling night stars!
+              c = skyTod[c];
+              if (isNight && wy < HORIZON_Y - 10) {
+                const sh = ((wx * 374761393 + wy * 668265263) ^ (wx >> 2)) & 1023;
+                if (sh === 7) {
+                  const tw = ((Math.floor(t * 3 + wx) & 3) === 0);
+                  c = tw ? 7 : 48;
+                }
+              }
+            } else if (li === 1) {
+              // Sun: colour cycling corona rings!
+              if (isNight) {
+                // Crescent moon at night!
+                const md = Math.hypot(wx - SUN_X, wy - (SUN_Y - 12));
+                const cd = Math.hypot(wx - (SUN_X + 7), wy - (SUN_Y - 16));
+                if (md < 14 && cd > 11) c = 48;
+                else continue;
+              } else {
+                const cyc = sunCycle[c];
+                if (cyc !== undefined) c = cyc;
+                c = skyTod[c];
+              }
+            } else if (li === 2) {
+              // Distant Sea: colour cycling water shimmer!
+              const rowOff = (waterPhase + (wy >> 2)) & 3;
+              const cyc = WATER_CYCLE[rowOff][c];
+              if (cyc !== undefined) c = cyc;
+              if (tod !== "sunrise") c = skyTod[c];
+            } else if (ltdata) {
+              // Emissive Red Button dome & 5 Arch Gems stay self-lit even at Night!
+              const isRedBtnDome = (li === 6 && wx >= 180 && wx <= 200 && wy >= 134 && wy <= 145 && (c === 8 || c === 14 || c === 7));
+              const isGemCore = (li === 6 && wy >= 46 && wy <= 68 && wx >= 88 && wx <= 156 && c !== 0 && c !== 54 && c !== 55);
+              const lv = ltdata[srcRow + wx];
+              if (!isRedBtnDome && !isGemCore && lv < 5) c = ramps[c][lv];
+
+              // Chord Cove musical-staff water shimmer inside Layer 5
+              if (li === 4 && wy > 144 && (c === 12 || c === 21 || c === 27 || c === 42)) {
+                const sh = Math.sin(wx * 0.18 - t * 3.8 + wy * 0.22);
+                if (sh > 0.86 && byRow[x & 3] < 8) c = 27;
+              }
+
+              // Local point lights on Castle Hill (li=5) & Game Machine (li=6)
+              if (li === 5 || li === 6) {
+                const bayer = byRow[x & 3] / 16.0;
+                // 1) Game Machine CRT screen cyan spill onto bezel, brass pipes, control deck & terrace!
+                const allowScreenSpill = (li === 6) || (wy >= 164 && wx >= 72 && wx <= 178);
+                if (allowScreenSpill) {
+                  const sdx = Math.max(0, Math.max(SCR_X - wx, wx - (SCR_X + SCR_W)));
+                  const sdy = Math.max(0, Math.max(SCR_Y - wy, wy - (SCR_Y + SCR_H)));
+                  const sDist = Math.hypot(sdx, sdy);
+                  const baseRad = li === 6 ? (isNight ? 24.0 : 12.5) : (isNight ? 36.0 : 20.0);
+                  if (c !== 0 && sDist > 0 && sDist < baseRad) {
+                    const str = (1.0 - sDist / baseRad) * screenPulse;
+                    if (str > 0.28 + bayer * 0.56) c = cyanTint[c];
+                  }
+                }
+
+                // 2) Big Red Button ruby bounce light onto collar, pedestal & nearby grass!
+                const rDist = Math.hypot(wx - 190, wy - 142);
+                const rRad = (isNight ? 28.0 : 18.0);
+                if (c !== 0 && rDist < rRad && !(wx > 179 && wx < 201 && wy > 134 && wy < 145)) {
+                  const str = (1.0 - rDist / rRad) * redPulse;
+                  if (str > 0.28 + bayer * 0.56) c = redTint[c];
+                }
+
+                // 3) 5 Arch Gems pulsing halos & facet sparkle!
+                if (li === 6 && wy >= 40 && wy <= 76 && wx >= 80 && wx <= 165) {
+                  for (let gi = 0; gi < GEMS.length; gi++) {
+                    const g = GEMS[gi];
+                    const gd = Math.hypot(wx - g.x, wy - g.y);
+                    const gPulse = 0.78 + 0.35 * Math.sin(t * 3.4 + g.phase);
+                    if (gd <= 1.5 && gPulse > 0.92) {
+                      c = 7; // animated sparkling facet!
+                    } else if (c !== 0 && gd > 4.2 && gd < 10.5 * lightBoost) {
+                      const str = (1.0 - (gd - 4.2) / (6.5 * lightBoost)) * gPulse;
+                      if (str > 0.26 + bayer * 0.56) c = tintMap[g.tint][c];
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          fb[dstRow + x] = c;
+        }
+      }
+
+      // Layer-specific dynamic pixel sprites & effects!
+      if (li === 0) {
+        // Drifting pixel clouds behind Paint Peak & castle turret
+        const props = assets["props_sheet.png"];
+        for (const cl of clouds) {
+          const cx = Math.floor(((cl.x + t * cl.speed) % (WORLD_W + 32)) - 24) - ox - dx;
+          const cy = Math.floor(cl.y) - oy - dy;
+          blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+        }
+      } else if (li === 1 && lit) {
+        // Screen-anchored 4x4 Bayer dither GOD RAYS radiating from the rising sun!
+        const rayLut = isNight ? NIGHT_RAY_UP : GOD_RAY_UP;
+        const sx = SUN_X - ox - dx;
+        const sy = SUN_Y - oy - dy;
+        const maxY = Math.min(vpH, HORIZON_Y - oy - dy + 2);
+        const rayStrength = isNight ? 0.42 : (tod === "midday" ? 0.45 : 0.95);
+        for (let y = 0; y < maxY; y++) {
+          const byRow = BAYER4[y & 3];
+          const dstRow = y * vpW;
+          for (let x = 0; x < vpW; x++) {
+            const rx = x - sx, ry = y - sy;
+            const dist = Math.hypot(rx, ry);
+            if (dist < 22) continue;
+            const ang = Math.atan2(ry, rx); // -PI..0 above horizon
+            // 7 wide dramatic sunrise rays rotating very gently!
+            const wave = Math.sin(ang * 11.0 + Math.sin(t * 0.55) * 0.22);
+            const falloff = Math.max(0, 1.0 - dist / 210.0);
+            const inten = (wave * 0.5 + 0.5) * falloff * rayStrength;
+            if (wave > 0.22 && inten > (byRow[x & 3] / 16.0) * 0.88) {
+              const cur = fb[dstRow + x];
+              if (cur !== TRANSP) fb[dstRow + x] = rayLut[cur];
+              else if (targetLayerIdx === 1) fb[dstRow + x] = isNight ? 50 : 18;
+            }
+          }
+        }
+      } else if (li === 3) {
+        // Soaring 2-frame pixel seabirds gliding over the sunrise bay!
+        const props = assets["props_sheet.png"];
+        for (const bd of birds) {
+          const bx = Math.floor(((bd.x - t * bd.speed) % (WORLD_W + 40) + WORLD_W + 40) % (WORLD_W + 40) - 20) - ox - dx;
+          const by = Math.floor(bd.y + Math.sin(t * 2.2 + bd.phase) * 2.5) - oy - dy;
+          const bf = (Math.floor(t * 5.0 + bd.phase) & 1) * 8;
+          blitSprite(fb, vpW, vpH, props, bf, 0, 8, 8, bx, by);
+        }
+      } else if (li === 4) {
+        // Foley Theatre visible expanding pixel SOUND RINGS (Style 6 zone medium!)
+        const fcx = 332 - ox - dx;
+        const fcy = 172 - oy - dy;
+        for (let rIdx = 0; rIdx < 3; rIdx++) {
+          const prog = ((t * 0.48 + rIdx / 3.0) % 1.0);
+          const rad = 8.0 + prog * 28.0;
+          const fade = 1.0 - prog;
+          const col = prog < 0.35 ? 7 : (prog < 0.7 ? 27 : 10);
+          const steps = Math.floor(rad * 4);
+          for (let s = 0; s < steps; s++) {
+            const ang = -Math.PI * 0.92 + (s / steps) * Math.PI * 0.72; // arc rising up-left over theatre
+            const px = Math.round(fcx + Math.cos(ang) * rad);
+            const py = Math.round(fcy + Math.sin(ang) * rad * 0.75);
+            if (px < 0 || px >= vpW || py < 0 || py >= vpH) continue;
+            if (fade > BAYER4[py & 3][px & 3] / 16.0) {
+              fb[py * vpW + px] = col;
+            }
+          }
+        }
+      } else if (li === 5) {
+        // Swaying grass tufts on Castle Hill!
+        const props = assets["props_sheet.png"];
+        for (const g of grassTufts) {
+          const gf = Math.sin(t * 2.6 + g.phase) > 0.1 ? 52 : 44;
+          const gx = g.x - ox - dx;
+          const gy = g.y - oy - dy;
+          blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx, gy, lit ? (c => ramps[c][3]) : null);
+        }
+      } else if (li === 6) {
+        // Blit the LIVE real Moy's Jump 80x60 screen straight into the Game Machine!
+        const dstX = SCR_X - ox - dx;
+        const dstY = SCR_Y - oy - dy;
+        for (let sy = 0; sy < SCR_H; sy++) {
+          const py = dstY + sy;
+          if (py < 0 || py >= vpH) continue;
+          const sRow = sy * SCR_W;
+          const dRow = py * vpW;
+          for (let sx = 0; sx < SCR_W; sx++) {
+            const px = dstX + sx;
+            if (px < 0 || px >= vpW) continue;
+            let c = game.fb[sRow + sx];
+            // Subtle CRT scanline sheen on top-left corner when lighting is ON
+            if (lit && sx + sy < 14 && (sx + sy) % 3 === 0 && c === 12) c = 21;
+            fb[dRow + px] = c;
+          }
+        }
+        // Subtle live Red Button specular pulse
+        if (lit && redPulse > 0.98) {
+          const bx = 191 - ox - dx, by = 136 - oy - dy;
+          if (bx >= 1 && bx < vpW - 1 && by >= 0 && by < vpH) {
+            fb[by * vpW + bx] = 7;
+            fb[by * vpW + bx + 1] = 7;
+          }
+        }
+        // Moy's reactive hands right on the joystick & green button!
+        drawMoyHands(fb, vpW, vpH, ox, oy, dx, dy, ramps, cyanTint, lit);
+      } else if (li === 8) {
+        // Foreground sunlit dust motes & drifting green/gold leaves!
+        for (const p of particles) {
+          const wx = ((p.x + t * p.vx + Math.sin(t * 1.4 + p.phase) * 4) % WORLD_W + WORLD_W) % WORLD_W;
+          const wy = ((p.y + t * p.vy + Math.cos(t * 1.1 + p.phase) * 3) % WORLD_H + WORLD_H) % WORLD_H;
+          const px = Math.floor(wx) - ox - dx;
+          const py = Math.floor(wy) - oy - dy;
+          if (px < 1 || px >= vpW - 1 || py < 1 || py >= vpH - 1) continue;
+          if (p.kind === "leaf") {
+            const c = lit ? ramps[47][3] : 47;
+            fb[py * vpW + px] = c;
+            fb[py * vpW + px + 1] = lit ? ramps[38][4] : 38;
+          } else {
+            // Twinkling sunrise dust mote
+            if (Math.sin(t * 3.0 + p.phase) > -0.25) {
+              fb[py * vpW + px] = isNight ? 27 : (lit ? 18 : 10);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function paintIndexBufTo2D(ctx, buf, w, h) {
+    const img = ctx.createImageData(w, h);
+    const d = img.data;
+    for (let i = 0; i < w * h; i++) {
+      const idx = buf[i];
+      if (idx === TRANSP) {
+        d[i * 4 + 3] = 0;
+      } else {
+        const rgb = MOY64[idx & 63];
+        d[i * 4] = rgb[0];
+        d[i * 4 + 1] = rgb[1];
+        d[i * 4 + 2] = rgb[2];
+        d[i * 4 + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  // -------------------------------------------------------------------------
+  // UI Sync & Controls
+  // -------------------------------------------------------------------------
+  function applyLayout() {
+    const fr = FRAMINGS[state.framing];
+    const cssW = fr.w * state.scale;
+    const cssH = fr.h * state.scale;
+    glCanvas.style.width = cssW + "px";
+    glCanvas.style.height = cssH + "px";
+
+    const bezel = document.getElementById("bezel");
+    bezel.className = "bezel " + (state.framing === "desk" ? "desk-bezel" : "tdeck-bezel");
+    document.getElementById("bezelInfo").innerHTML =
+      `<strong>${fr.label}</strong> — ${fr.desc} (showing ${state.scale}× integer = ${cssW}×${cssH} px)`;
+
+    if (mainFB.length !== fr.w * fr.h) {
+      mainFB = new Uint8Array(fr.w * fr.h);
+    }
+
+    document.getElementById("stageNormal").style.display = state.showLayers ? "none" : "flex";
+    document.getElementById("stageExploded").classList.toggle("visible", state.showLayers);
+
+    // Update exploded canvas sizes to match active framing
+    for (let i = 0; i < explodedCanvases.length; i++) {
+      const ec = explodedCanvases[i];
+      if (ec.canvas.width !== fr.w || ec.canvas.height !== fr.h) {
+        ec.canvas.width = fr.w;
+        ec.canvas.height = fr.h;
+        ec.canvas.style.width = fr.w + "px";
+        ec.canvas.style.height = fr.h + "px";
+        stripCanvases[i].canvas.width = fr.w;
+        stripCanvases[i].canvas.height = fr.h;
+      }
+    }
+  }
+
+  document.getElementById("btnPlay").addEventListener("click", () => {
+    state.playing = !state.playing;
+    const btn = document.getElementById("btnPlay");
+    btn.textContent = state.playing ? "⏸ Pause" : "▶ Play";
+    btn.classList.toggle("active-cool", state.playing);
+  });
+
+  document.querySelectorAll("[data-scale]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.scale = Number(btn.dataset.scale);
+      document.querySelectorAll("[data-scale]").forEach((b) => b.classList.toggle("active", b === btn));
+      applyLayout();
+    });
+  });
+
+  document.querySelectorAll("[data-framing]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.framing = btn.dataset.framing;
+      document.querySelectorAll("[data-framing]").forEach((b) => b.classList.toggle("active", b === btn));
+      applyLayout();
+    });
+  });
+
+  document.getElementById("btnLayers").addEventListener("click", () => {
+    state.showLayers = !state.showLayers;
+    const btn = document.getElementById("btnLayers");
+    btn.textContent = state.showLayers ? "Layers: Exploded (9)" : "Layers: Combined";
+    btn.classList.toggle("active-cool", state.showLayers);
+    applyLayout();
+  });
+
+  document.getElementById("btnLighting").addEventListener("click", () => {
+    state.lighting = !state.lighting;
+    const btn = document.getElementById("btnLighting");
+    btn.textContent = state.lighting ? "Lighting: ON" : "Lighting: OFF";
+    btn.classList.toggle("active-warm", state.lighting);
+    btn.classList.toggle("active-off", !state.lighting);
+  });
+
+  document.querySelectorAll("[data-tod]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.tod = btn.dataset.tod;
+      document.querySelectorAll("[data-tod]").forEach((b) => b.classList.toggle("active", b === btn));
+    });
+  });
+
+  document.getElementById("btnShowLightMaps").addEventListener("click", () => {
+    state.showLightMaps = !state.showLightMaps;
+    const btn = document.getElementById("btnShowLightMaps");
+    btn.textContent = state.showLightMaps ? "Show Baked Light Maps: ON" : "Show Baked Light Maps: OFF";
+    btn.classList.toggle("active", state.showLightMaps);
+  });
+
+  document.getElementById("btnResetOrbit").addEventListener("click", () => {
+    state.orbitYaw = -34;
+    state.orbitPitch = 14;
+    updateOrbitTransform();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && e.target.tagName !== "BUTTON") {
+      e.preventDefault();
+      document.getElementById("btnPlay").click();
+    }
+  });
+
+  // Expose deterministic inspection hook for automated screenshot & MOY64 verification
+  window.MOY_SCENE = {
+    state,
+    applyLayout,
+    renderNow(tSec) {
+      if (typeof tSec === "number") {
+        state.time = tSec;
+        for (let k = 0; k < 48; k++) game.step();
+        game.render();
+      }
+      const fr = FRAMINGS[state.framing];
+      renderFrame(mainFB, fr.w, fr.h, fr, -1);
+      presenter.present(mainFB, fr.w, fr.h);
+      return { w: fr.w, h: fr.h, uniqueIndices: new Set(mainFB).size };
+    },
+  };
+
+  // -------------------------------------------------------------------------
+  // Boot: Load all indexed PNG assets and start 60 fps loop
+  // -------------------------------------------------------------------------
+  async function boot() {
+    const needed = [
+      "01_sky.png", "02_sun.png", "03_distant_sea.png",
+      "04_far_island.png", "04_far_island_light.png",
+      "05_near_island.png", "05_near_island_light.png",
+      "06_castle_hill.png", "06_castle_hill_light.png",
+      "07_game_machine.png", "07_game_machine_light.png",
+      "08_moy.png", "08_moy_light.png",
+      "09_foreground.png", "09_foreground_light.png",
+      "moy_sheet.png", "moy_sheet_light.png",
+      "props_sheet.png",
+    ];
+    await Promise.all(needed.map(async (f) => { assets[f] = await loadIndexedAsset(f); }));
+
+    initExplodedUI();
+    applyLayout();
+
+    // Advance Moy's Jump slightly so Moy is mid-play immediately on first frame!
+    for (let k = 0; k < 38; k++) game.step();
+    game.render();
+
+    const statusPill = document.getElementById("statusPill");
+    const gameHudInfo = document.getElementById("gameHudInfo");
+    const rendererKind = presenter.gl ? "WebGL2" : "Canvas2D";
+    const srcKind = loadedFromHttp ? "layers/*.png" : "embedded PNGs";
+
+    let lastTs = performance.now();
+    let gameAccum = 0;
+    let fpsFrames = 0;
+    let fpsLast = lastTs;
+    let fpsVal = 60;
+    let layerTemp = new Uint8Array(340 * 240);
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+
+      if (state.playing) {
+        state.time += dt;
+        updateBlink(dt);
+        gameAccum += dt;
+        while (gameAccum >= 1 / 30) {
+          game.step();
+          gameAccum -= 1 / 30;
+        }
+        game.render();
+      }
+
+      const fr = FRAMINGS[state.framing];
+      if (!state.showLayers) {
+        renderFrame(mainFB, fr.w, fr.h, fr, -1);
+        presenter.present(mainFB, fr.w, fr.h);
+      } else {
+        if (layerTemp.length < fr.w * fr.h) layerTemp = new Uint8Array(fr.w * fr.h);
+        for (let i = 0; i < LAYER_DEFS.length; i++) {
+          renderFrame(layerTemp, fr.w, fr.h, fr, i);
+          paintIndexBufTo2D(explodedCanvases[i].ctx, layerTemp, fr.w, fr.h);
+          paintIndexBufTo2D(stripCanvases[i].ctx, layerTemp, fr.w, fr.h);
+        }
+      }
+
+      fpsFrames++;
+      if (now - fpsLast >= 500) {
+        fpsVal = Math.round((fpsFrames * 1000) / (now - fpsLast));
+        fpsFrames = 0;
+        fpsLast = now;
+        statusPill.textContent = `${rendererKind} · ${srcKind} · ${fr.w}×${fr.h} · ${fpsVal} fps · MOY64 locked`;
+        gameHudInfo.textContent = `Moy's Jump Lv.${game.levels[game.lvlIdx].label} · Coins: ${game.score} · ${state.lighting ? state.tod : "unlit"}`;
+      }
+      requestAnimationFrame(frame);
+    }
+
+    // Immediate first paint
+    const fr = FRAMINGS[state.framing];
+    renderFrame(mainFB, fr.w, fr.h, fr, -1);
+    presenter.present(mainFB, fr.w, fr.h);
+    statusPill.textContent = `${rendererKind} · ${srcKind} · ${fr.w}×${fr.h} · MOY64 locked`;
+    requestAnimationFrame(frame);
+  }
+
+  boot().catch((err) => {
+    console.error(err);
+    document.getElementById("statusPill").textContent = "Error: " + err.message;
+  });
+})();
+</script>
+</body>
+</html>
