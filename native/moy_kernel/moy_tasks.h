@@ -102,11 +102,13 @@
 // neither task touches flash), and the controller's DMA never reads a stack.
 // The pointer plane's follower (native/moy_glass/moy_cursor.h, FOLLOW) runs
 // on the core of the VM that spawned it, above it, so its stamp goes through
-// the same core's cache as the shows' and lands while a frame paints.
+// the same core's cache as the shows' and lands while a frame paints. Its
+// stack is PSRAM: it touches no flash, and it lives from the desk's first
+// pointer to the reboot, so an internal one is the idle desk's for good.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
     X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
-    X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 0) \
+    X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0) \
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
