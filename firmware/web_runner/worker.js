@@ -18,21 +18,20 @@
 // JS replayer, the wire protocol and the per-surface delta are gone.
 //
 // Protocol -- main -> worker:
-//   {t:"init", search, coarse, touches, channel, scheme, rate, on, assets, base}  boot the
+//   {t:"init", search, coarse, touches, channel, scheme, rate, assets, base}  boot the
 //                        console; `assets` the loader's Blob URLs by name (null
 //                        where none ran) and `base` the page's address; `search` is
 //                        location.search (tier + cart), `coarse` the page's
 //                        (pointer: coarse), `touches` the touches it reads at
 //                        once (web_boot.boot's), `channel` its MOY_CHANNEL, `rate`
-//                        its AudioContext's sample rate (0: none), `on` whether
-//                        the page turns the console on (the boot animation), the output's
+//                        its AudioContext's sample rate, the output's (0: none)
 //   {t:"input", json}    an {"events":[...]} batch, applied before the next step
 //   {t:"sink", port?, rate}  where a frame's samples go: the worklet's MessagePort,
 //                        which reports its counters back on it, or (no port)
 //                        the page, which reports them as {t:"played", s}
 //   {t:"played", s}      the page's sink's counters (page_core.html, THE SINK)
 //   {t:"state"}          the console's `state` (web_boot.state_json), for a harness
-//   {t:"run"}            start stepping (the page's play-button gesture)
+//   {t:"run"}            start stepping (the page has the console's assets)
 //   {t:"fbret", b}       a framebuffer being handed BACK for reuse (see below)
 //   {t:"reload"}         dev hot-reload: re-read carts/files/apps.json, restart
 //   {t:"kept", state}    the page's answer to {t:"keep"}: "granted" | "denied"
@@ -57,6 +56,7 @@
 //                        the one PICO-8 cart it converts, TRANSFERRED
 // worker -> main:
 //   {t:"status", s}      boot progress text
+//   {t:"load", got, n}   the wasm's bytes so far, of n (0: the host compressed them)
 //   {t:"assets", json}   the page's metadata payload (size/title/audio/input)
 //   {t:"frame", s, fb}   frame metadata + the RGB565 framebuffer, TRANSFERRED
 //   {t:"cursor", c, i}   the pointer's shape turned: its name and its family's
@@ -1675,8 +1675,8 @@ function crashMessage(e) {
 }
 
 // The wasm, fetched here where the loader handed none over (its Blob URL),
-// its bytes said to the page's loading card as they arrive: on a slow link
-// that download is most of a boot. A Blob URL of it for the VM; the VM
+// its bytes said to the page as they arrive (its start's bar, `load`): on a
+// slow link that download is most of a boot. A Blob URL of it for the VM; the VM
 // fetches it itself where a body cannot be read here. The total is said
 // where the length is the bytes' (none where the host compressed them).
 async function wasmFetched() {
@@ -1692,12 +1692,13 @@ async function wasmFetched() {
         if (performance.now() - at > 100) {
             at = performance.now();
             say("Loading the console, " + mb(got) + (n >= got ? " of " + mb(n) : "") + " MB");
+            self.postMessage({ t: "load", got: got, n: n });
         }
     }
     return URL.createObjectURL(new Blob(parts, { type: "application/wasm" }));
 }
 
-async function init(search, coarse, touches, channel, scheme, signin, rate, on) {
+async function init(search, coarse, touches, channel, scheme, signin, rate) {
     await loadModules(ASSETS_IN);
     opfsNav = store.channelNav(navigator, channel);
     const qs = new URLSearchParams(search || "");
@@ -1846,7 +1847,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate, on) 
         + "web_boot.page_boot(" + JSON.stringify(VFS.carts) + ", "
         + JSON.stringify(JSON.stringify(Object.fromEntries(qs))) + ", "
         + (coarse ? "True" : "False") + ", " + JSON.stringify(scheme || "") + ", "
-        + touches + ", " + (on ? "True" : "False") + ")\n"
+        + touches + ")\n"
         // AFTER boot(), unlike gpio_enable: this one hangs the updater on the
         // live Workstation, which boot() is what creates.
         + (updateDoc ? "web_boot.update_enable("
@@ -3578,7 +3579,7 @@ self.onmessage = async (ev) => {
             ASSETS_IN = m.assets || null;
             if (m.base) BASE = m.base;
             await init(m.search, !!m.coarse, Math.max(0, Math.min(5, m.touches | 0)),
-                       m.channel || "", m.scheme, m.auth, +m.rate || 0, !!m.on);
+                       m.channel || "", m.scheme, m.auth, +m.rate || 0);
         } else if (m.t === "claim") {
             let a;
             try { a = await claimPassword(String(m.claim || ""), String(m.id || ""), String(m.pw || ""), m.name); }

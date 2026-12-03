@@ -9,7 +9,8 @@ import { resolveObjectURL } from "node:buffer";
 import vm from "node:vm";
 
 const HTML = readFileSync(new URL("./loader.html", import.meta.url), "utf-8");
-const SCRIPT = HTML.slice(HTML.indexOf("<script>") + 8, HTML.indexOf("</script>"));
+const SCRIPT = HTML.slice(HTML.indexOf("<script>") + 8, HTML.indexOf("</script>"))
+    .replace("@BOOT_ANIM@", readFileSync(new URL("./boot_anim.js", import.meta.url), "utf-8"));
 const SITE = "https://os.example/console/", DEV = "http://192.168.1.9:8321/console/";
 
 const sha = (u) => createHash("sha256").update(u).digest("hex");
