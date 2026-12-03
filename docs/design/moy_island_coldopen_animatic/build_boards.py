@@ -17,72 +17,72 @@ DIR = Path(__file__).resolve().parent
 INDEX_HTML = DIR / "index.html"
 OUT_PNG = DIR / "boards.png"
 
-# 32 key frames (4x8 grid): 1-3 per shot covering every Round 2 beat, gem arrival, zone break & Moy arc (labels OFF)
+# 32 key frames (4x8 grid): 1-3 per shot covering every Round 3 Lock beat (45.75 s, labels OFF)
 PANELS = [
     ("01",  1.65, "Shot 01 (0.0-3.5 s) - Sunrise & Zip",
-     "Zip rockets L->R across terrace leaving smoke; 0.4 s peace, then blasts back R->L."),
+     "Canonical island layout; Zip rockets L->R leaving smoke, 0.4 s peace, blasts R->L."),
     ("02a", 4.15, "Shot 02a (3.5-7.0 s) - Moy Polishes CRT",
-     "Moy rubs lower CRT bezel with polishing cloth (squeak-squeak) & beams at glint."),
-    ("02b", 6.22, "Shot 02b (3.5-7.0 s) - One Hop & Tap A",
-     "Cloth draped over shoulder, Moy hops onto stool in 1 hop & politely taps A."),
+     "Moy rubs lower CRT bezel with white-and-lavender checkered cloth & beams at glint."),
+    ("02b", 6.22, "Shot 02b (3.5-7.0 s) - Cloth Flap & Tap A",
+     "Checkered cloth draped visibly over shoulder (with flap); 1 hop & polite tap on A."),
     ("03",  8.78, "Shot 03 (7.0-9.75 s) - Slow Loader CU",
      "Bar stalls dead 0.7 s, shudders & coughs stray pixel; bezel reflection dropped."),
     ("04",  11.10, "Shot 04 (9.75-12.25 s) - Zip Skids & Taps",
-     "Zip skids in before 10 s beside Moy (cloth on shoulder), taps smoking sneaker."),
+     "Zip skids in before 10 s beside Moy (checkered cloth on shoulder), taps sneaker."),
     ("05a", 12.37, "Shot 05a (12.25-15.25 s) - Test Taps CU",
      "Stage 1 (48x48 CU): two deliberate test taps on A while checking stalled CRT."),
     ("05b", 14.60, "Shot 05b (12.25-15.25 s) - Overload Blur CU",
      "Stage 3: 12 Hz smear blur, sparks, red-hot pipes, CRT snow; Moy peeks bottom-left."),
-    ("06a", 16.40, "Shot 06a (15.25-18.75 s) - Beat & Re-Reach",
-     "1.25 s Beat: after freeze, pffft/bolt & relief exhale, Zip reaches back toward A!"),
+    ("06a", 16.44, "Shot 06a (15.25-18.75 s) - Click & Bulge",
+     "After relief beat, Zip's finger lands on A (16.42 s dry click) -> 1-fr bulge -> burst!"),
     ("06b", 17.08, "Shot 06b (15.25-18.75 s) - Gems Pop First",
-     "Staggered burst (1): 5 gems (R-B-Y-G-K) pop cleanly unobscured above low crown puff."),
+     "5 gems pop unobscured; bright-red Zip & lavender Moy stay distinct under power-out dim."),
     ("06c", 17.50, "Shot 06c (15.25-18.75 s) - Tumble & Cloth",
-     "Staggered burst (2): Moy tumbles softly as shoulder cloth lands clearly on terrace."),
+     "Moy tumbles gently as white-and-lavender checkered cloth lands clearly on terrace."),
     ("07",  19.50, "Shot 07 (18.75-19.75 s) - Five Gems Split",
-     "1.0 s bay beat: 5 trails in R-B-Y-G-K stagger fan over bay; zones still intact."),
-    ("08a", 20.72, "Shot 08a (19.75-22.5 s) - Valley Gem Hit",
-     "After Zip's quick overshoot skid-back, red gem slams brick road into spaghetti coils."),
-    ("08b", 21.65, "Shot 08b (19.75-22.5 s) - Zip Guilty Stare",
-     "Coiled spaghetti road & pulsing red gem left; Zip holds guilty stare + sweatdrop."),
-    ("09a", 23.38, "Shot 09a (22.5-25.5 s) - Cove High Tide",
-     "1.0 s intact pre-roll: high tide laps rock, 2x calm fish swims forward R->L, gem arrives."),
-    ("09b", 24.65, "Shot 09b (22.5-25.5 s) - Tide Out & Reversed",
+     "1.0 s bay beat: 5 trails in crown order fan straight to each canonical island zone."),
+    ("08a", 20.12, "Shot 08a (19.75-22.75 s) - Empty Road Beat",
+     "Zip overshoots off right leaving 0.25 s empty still road ('where's Zip?') before skid."),
+    ("08b", 21.75, "Shot 08b (19.75-22.75 s) - Zip Guilty Stare",
+     "Coiled spaghetti road & red gem left; bright-red Zip holds 1.67 s guilty stare."),
+    ("09a", 23.16, "Shot 09a (22.75-25.25 s) - Cove High Tide",
+     "Crisp 0.5 s pre-roll: high tide, 2x calm fish forward R->L, blue gem arriving."),
+    ("09b", 24.40, "Shot 09b (22.75-25.25 s) - Tide Out & Reversed",
      "Tide pulls out baring sand + starfish; 2x surprised fish drifts tail-first; Chill nods."),
-    ("10a", 26.64, "Shot 10a (25.5-29.0 s) - Peak Bath-Drain",
-     "Yellow gem clangs bucket -> top-down bath-drain strips colour down Peak & Doodle."),
-    ("10b", 27.55, "Shot 10b (25.5-29.0 s) - Grey Doodle Gasps",
-     "All-grey Doodle checks grey belly & gasps (beret pops); only yellow gem stays warm."),
-    ("10c", 28.35, "Shot 10c (25.5-29.0 s) - Grey Lens Splat",
-     "Doodle glares dead-centre into camera; grey splat sticks 0.4 s & wipes cleanly off."),
-    ("11a", 29.76, "Shot 11a (29.0-32.25 s) - Theatre Blackout",
+    ("10a", 26.32, "Shot 10a (25.25-28.75 s) - Plughole Swirl",
+     "Yellow gem lands in paint puddle as plughole: colour swirls off peak & Doodle into gem."),
+    ("10b", 27.30, "Shot 10b (25.25-28.75 s) - Grey Doodle Gasps",
+     "14% push-in onto crisp dark-outlined grey Doodle checking belly & gasping at pale peak."),
+    ("10c", 28.10, "Shot 10c (25.25-28.75 s) - Gem Glare & Splat",
+     "Grey Doodle glares at yellow gem & swipes brush toward lens (grey splat sticks 0.4 s)."),
+    ("11a", 29.51, "Shot 11a (28.75-32.0 s) - Theatre Blackout",
      "Green gem slams beside door -> lit marquee snaps dark L->R into 1.7 s total silence."),
-    ("11b", 31.02, "Shot 11b (29.0-32.25 s) - Silent Bellow",
+    ("11b", 30.77, "Shot 11b (28.75-32.0 s) - Silent Bellow",
      "Boom roars with shockwaves, flapping headphones & 4 px shake in TOTAL AUDIO SILENCE."),
-    ("11c", 31.80, "Shot 11c (29.0-32.25 s) - Lone Cloud Plop",
+    ("11c", 31.55, "Shot 11c (28.75-32.0 s) - Lone Cloud Plop",
      "Bewildered cloud drops & PLOPS flat on roof (sole sound); Boom blinks upward."),
-    ("12a", 33.10, "Shot 12a (32.25-35.25 s) - Straight Patrol",
-     "1.0 s quiet pre-roll: neat hedges & guard-bot completes full straight patrol leg L->R."),
-    ("12b", 34.55, "Shot 12b (32.25-35.25 s) - Grim Smirks",
-     "Scrambled hedges & spinning bot; Grim holds 0.5 s deadpan & smirks (ear not out yet)."),
-    ("12c", 34.86, "Shot 12c (32.25-35.25 s) - Exit & Bunny Ear",
-     "After Grim turns right into arch, pink bunny ear peeks on same right side (~0.5 s)."),
-    ("13a", 35.60, "Shot 13a (35.25-38.5 s) - Moy Alone Beat",
-     "0.75 s alone: small drooping Moy sits beside fallen cloth looking up at empty crown."),
-    ("13b", 37.15, "Shot 13b (35.25-38.5 s) - Endless Blueprint",
-     "Cog marches in & flicks blueprint streaming endlessly right for 1.0 s past Moy's feet."),
-    ("13c", 38.15, "Shot 13c (35.25-38.5 s) - Crown Freeze",
-     "Hatch dropped: Cog looks up at empty crown & freezes while paper rolls under cut."),
-    ("14",  38.92, "Shot 14 (38.5-40.0 s) - Five Socket Taps",
-     "Cog's wrench taps all 5 hollow sockets L->R (R..K pitches) as goggles track & slump."),
-    ("15a", 41.22, "Shot 15a (40.0-44.5 s) - Crown & Cloth",
-     "Dimmed empty crown kept top-left; Cog exits left; Moy shakes soot off cloth (no tuck)."),
-    ("15b", 42.30, "Shot 15b (40.0-44.5 s) - Eye Hold & Bubble",
-     "After 0.5 s camera hold, Moy shrugs + 5-gem bubble (R-B-Y-G-K ->) under empty crown."),
-    ("15c", 44.05, "Shot 15c (40.0-44.5 s) - Moy Steps Out",
-     "Wearing caretaker cloth over shoulder, Moy hops briskly right glancing back warmly."),
-    ("16",  46.45, "Shot 16 (44.5-46.75 s+) - Island Hub Map",
-     "Centred map: 5 broken zones, R-B-Y-G-K beacons blink, Maze Meadow pulses + Moy pin."),
+    ("12a", 32.70, "Shot 12a (32.0-35.0 s) - Straight Path",
+     "1.0 s pre-roll: straight 5-tile light-stone path & guard-bot walking straight along it."),
+    ("12b", 34.30, "Shot 12b (32.0-35.0 s) - Zigzag & Grim",
+     "Sliding-puzzle zigzag, dizzy bot, gleaming bezel gem; Grim w/ cool rim on light hedge."),
+    ("12c", 34.62, "Shot 12c (32.0-35.0 s) - Exit & Bunny Ear",
+     "Grim turns right into arch; pink plush bunny ear peeks on same right exit side (~0.5 s)."),
+    ("13a", 35.40, "Shot 13a (35.0-38.0 s) - Moy Alone Beat",
+     "0.75 s alone: lavender Moy droops beside checkered cloth looking up at empty crown."),
+    ("13b", 37.75, "Shot 13b (35.0-38.0 s) - 5-Gem Plan & Freeze",
+     "Blueprint's final panel shows machine with 5 gems while Cog freezes (0.4 s) at crown."),
+    ("14a", 38.39, "Shot 14a (38.0-39.5 s) - Socket Ghosts",
+     "Wrench taps 5 sockets L->R flashing 2-fr coloured gem ghosts (R-B-Y-G-K) back to hollow."),
+    ("14b", 39.25, "Shot 14b (38.0-39.5 s) - Cog Can't Shrug",
+     "Cog lifts wrench, glances at empty sockets, drops wrench & gives clear palms-up shrug."),
+    ("15a", 40.25, "Shot 15a (39.5-43.5 s) - Full Cloth Shake",
+     "Empty crown top-left; after brief look & Cog exit, Moy shakes checkered cloth full size."),
+    ("15b", 41.55, "Shot 15b (39.5-43.5 s) - Moy-Face Bubble",
+     "After 0.5 s sole camera hold: bubble leads with Moy face -> 5 gems + shrug & nod."),
+    ("15c", 43.05, "Shot 15c (39.5-43.5 s) - Moy Steps Out",
+     "Wearing checkered cloth over shoulder, Moy hops right glancing back warmly."),
+    ("16",  45.45, "Shot 16 (43.5-45.75 s+) - Island Hub Map",
+     "Unified map matching 01 & 07; crown-order beacons blink, Maze Meadow pulses + Moy pin."),
 ]
 
 
@@ -143,13 +143,31 @@ for (let i = 0; i < 64; i++) {{
 }}
 const bufs = [];
 let w = 0, h = 0;
-// Guard Finding 8: canonical L->R gem order matches montage & story doc (red, blue, yellow, green, black)
+// Guard canonical L->R crown gem order (red, blue, yellow, green, black) & unified island geography across Shots 01, 07, 16
 const expectedGems = ["VALLEY", "COVE", "PEAK", "THEATRE", "MEADOW"];
 if (GEM_SPECS.map(g => g.name).join(",") !== expectedGems.join(",")) {{
   throw new Error("GEM_SPECS order mismatch: " + GEM_SPECS.map(g => g.name).join(","));
 }}
+if (ISLAND_ZONES.map(z => z.key).join(",") !== expectedGems.join(",")) {{
+  throw new Error("ISLAND_ZONES crown order mismatch");
+}}
+const wideXOrder = [...ISLAND_ZONES].sort((a, b) => a.wide.x - b.wide.x).map(z => z.key).join(",");
+const mapXOrder  = [...ISLAND_ZONES].sort((a, b) => a.map.x  - b.map.x ).map(z => z.key).join(",");
+if (wideXOrder !== mapXOrder) {{
+  throw new Error("Island geography X-order mismatch: wide=" + wideXOrder + " map=" + mapXOrder);
+}}
+const wideYOrder = [...ISLAND_ZONES].sort((a, b) => a.wide.y - b.wide.y).map(z => z.key).join(",");
+const mapYOrder  = [...ISLAND_ZONES].sort((a, b) => a.map.y  - b.map.y ).map(z => z.key).join(",");
+if (wideYOrder !== mapYOrder) {{
+  throw new Error("Island geography Y-order mismatch: wide=" + wideYOrder + " map=" + mapYOrder);
+}}
+for (let i = 1; i < ISLAND_ZONES.length; i++) {{
+  if (ISLAND_ZONES[i].map.pingT <= ISLAND_ZONES[i - 1].map.pingT) {{
+    throw new Error("Shot 16 pingT not strictly increasing in crown order");
+  }}
+}}
 for (const t of times) {{
-  // Render contact sheet strictly with labels OFF (default wordless playback, Finding 9)
+  // Render contact sheet strictly with labels OFF (default wordless playback)
   const res = renderFrame(t, "desk", {{ showLabels: false, showSafeBox: false }});
   renderFrame(t, "tdeck", {{ showLabels: false, showSafeBox: false }});
   w = res.w; h = res.h;
@@ -160,7 +178,8 @@ process.stdout.write(header);
 for (const b of bufs) process.stdout.write(b);
 """
     proc = subprocess.run(
-        ["node", "-e", runner],
+        ["node"],
+        input=runner.encode("utf-8"),
         capture_output=True,
         check=True,
     )
@@ -185,7 +204,7 @@ def main() -> int:
     times = [p[1] for p in PANELS]
     w, h, frames, pal_set = render_panels_via_node(engine_js, times)
 
-    # Verify strict MOY64 compliance across every pixel of all 28 frames!
+    # Verify strict MOY64 compliance across every pixel of all 32 frames!
     off_palette = 0
     for idx, fb in enumerate(frames):
         img1x = Image.frombytes("RGBA", (w, h), fb).convert("RGB")
@@ -228,7 +247,7 @@ def main() -> int:
     )
     draw.text(
         (pad, pad + 34),
-        "32 key frames across 16 shots (46.75 s / 561 fr @ 12 fps, Round 2) - Desk 340x200 at 2x (680x400) - Zero on-frame labels",
+        "32 key frames across 16 shots (45.75 s / 549 fr @ 12 fps, Round 3 Lock) - Desk 340x200 at 2x (680x400) - Zero on-frame labels",
         fill=(152, 162, 189),
         font=f_sub,
     )

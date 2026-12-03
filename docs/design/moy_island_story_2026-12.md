@@ -22,8 +22,9 @@ Moy Island is where every game on the console is made. Its games are built
 by the Moys, one in each corner of the island, each the guardian of one
 making skill. One morning the island's Game Machine is slow to start,
 Zip mashes its A button to hurry it, and it overheats and bursts, flinging
-the five gems that power it across the island: steps, colours, tunes,
-sounds and roads.
+the five gems that power it across the island: roads, tunes, colours,
+sounds and steps (canonical crown order and island geography live in
+`docs/design/moy_island_coldopen_script_2026-12.md`).
 Every zone stops working in its own silly way, and its guardian is far too
 proud to say they need help.
 
@@ -67,38 +68,45 @@ game to load. Every child has mashed a button on a slow screen, so it
 reads without words, and it is the flaw Zip's zone later teaches out of
 Zip. Grim's twist still holds: the machine was already struggling, and
 Zip's mashing is the last straw. Zip's Brick Valley beat (animatic
-revision, 2026-12-03) uses a brief overshoot skid-back into a wide-eyed
-guilty stare instead of a pure already-gone gag, so the child sees that
-Zip knows the burst was Zip's fault.
+revision, 2026-12-03) uses an overshoot across a brief empty-road beat and
+skid-back into a wide-eyed guilty stare instead of a pure already-gone gag, so
+the child sees that Zip knows the burst was Zip's fault. Canonical island
+geography (shared by the opening wide, launch trails and hub map) and crown
+gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
 
 1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
    left to right, then right to left, for no reason.
 2. The Game Machine on the castle hill: five gems glow in its crown, one
    per zone (red, blue, yellow, green, black). Moy, tiny, polishes it with
-   a cloth, slings the cloth over a shoulder, then hops onto a stool to
-   play.
+   a white-and-lavender checkered cloth, slings the cloth over a shoulder,
+   then hops onto a stool to play.
 3. Close-up of the machine's screen: a loading bar, struggling. It crawls,
    stalls, and coughs a pixel. Moy waits happily. Zip skids in beside Moy,
    wanting to play too, taps a foot, watches the bar.
 4. Zip can't wait. Zip mashes the A button, many times, faster and
-   faster. The machine starts burping and whirring, steams, rattles, and
-   bursts: the five gems pop out of its crown and fly in five directions,
-   landing in five zones. Each zone breaks in its own silly way: the
-   valley's roads curl up like spaghetti, the cove's tide pulls out and
-   music plays backwards, the peak's colours drain out like a bath, the
-   theatre goes silent, the meadow's paths shuffle.
+   faster. The machine burps, steams, rattles, holds a brief fake-out pause,
+   and bursts on Zip's one last tap on A: the five gems pop out of its crown
+   and fly in five directions to their zones. Each zone breaks in its own
+   silly way: the valley's roads curl up like spaghetti, the cove's tide
+   pulls out and music plays backwards, the peak's colours swirl into the
+   yellow gem like a plughole, the theatre goes silent, and the meadow's
+   stone path slides like a sliding puzzle into a broken zigzag.
 5. Each guardian reacts in character as their zone breaks: Zip overshoots
-   past, skids back in, and holds a wide-eyed guilty stare at the tangled
-   road; Chill doesn't look up; Doodle is now grey and furious about it;
-   Boom mouths a huge silent "WHAT" so hard a cloud falls down; Grim says
-   "good" and goes back inside.
+   past, leaves an empty road beat, skids back in, and holds a wide-eyed
+   guilty stare at the tangled road; Chill doesn't look up; Doodle is now
+   grey, furious at the gem, and swipes the brush toward the lens; Boom
+   mouths a huge silent "WHAT" so hard a cloud falls down; Grim steps out
+   with a dry "good" and goes back inside.
 6. Moy sits alone by the dim machine. Cog arrives with a wrench and a
-   blueprint that unrolls off the screen, looks up at the crown, and taps
-   all five empty sockets one by one. Cog can fix the machine, but not
-   without the gems.
-7. Moy looks up at the empty crown, picks up the cloth again, looks at the
-   camera, and shrugs: "I'll go." The island map opens, the five gems
-   blinking where they landed. Maze Meadow pulses.
+   blueprint that unrolls off the screen (ending on a plan of the machine
+   drawn with five coloured gems), looks up at the crown, taps all five empty
+   sockets one by one as each missing gem colour flashes, and drops the
+   wrench with a palms-up shrug. Cog can fix the machine, but not without
+   the gems.
+7. Moy looks up at the empty crown, picks up and shakes out the checkered
+   cloth, looks straight at the camera, pops a picture bubble (*Moy → five
+   gems*) and shrugs: "I'll go." The island map opens, the five gems
+   blinking in crown order where they landed. Maze Meadow pulses.
 
 ## Each zone: problem, twist, payoff
 

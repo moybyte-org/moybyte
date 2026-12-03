@@ -10,7 +10,7 @@ pixel art is drawn.
 ## Files
 
 - `index.html` — offline browser player (no CDN, opens directly over `file://`)
-  running the scripted `46.75 s` reel (`561 frames` at `12 fps`) on the shared
+  running the locked `45.75 s` reel (`549 frames` at `12 fps`) on the shared
   `384×240` world canvas, with Desk (`340×200`) and T-Deck (`320×240`) integer
   crops, a Safe Box guide (`x=38..348, y=26..214`), debug labels **OFF by
   default** (toggleable for inspection), procedural WebAudio SFX and `M1..M6`
@@ -20,11 +20,14 @@ pixel art is drawn.
   `4×8` grid across all 16 shots, rendered strictly with labels **OFF**)
   generated directly from `index.html`'s indexed `MOY64` engine so every beat
   can be verified wordless without playback.
-- `build_boards.py` — syntax-checks `index.html`, verifies shot/beat timing
-  invariants on the `0.25 s` grid and canonical gem order, regenerates
-  `boards.png` with labels off, and verifies zero off-palette pixels.
+- `build_boards.py` — syntax-checks `index.html`, guards shot/beat timing on
+  the `0.25 s` grid, canonical crown gem order, and unified island geography
+  across Shots 01, 07, and 16, regenerates `boards.png` with labels off, and
+  verifies zero off-palette pixels.
 - `review_round1.md` — independent Round 1 review (12 findings and retime
   budget) that drove Round 2.
+- `review_round2.md` — independent Round 2 review (10 findings and retime
+  budget) that drove Round 3 Lock.
 
 ## How to Run
 
@@ -196,3 +199,134 @@ transitions while trimming setup drag so Zip enters before the `10 s` mark.
 | 15 (Moy's Resolve) | `2.75 s` | `4.50 s` | `+1.75 s` | Crown top-left, Cog exits, `0.5 s` eye hold, uncrowded CTA |
 | 16 (Island Map Hub) | `2.25 s` | `2.25 s` | `0.00 s` | R-B-Y-G-K pings handing from Grim last to Meadow pulse |
 | **Total** | **`45.00 s`** | **`46.75 s`** | **`+1.75 s`** | **`561 frames` at `12 fps`, `32` wordless panels** |
+
+---
+
+## Round 3 — Causality, Clarity & Pacing Lock (`45.75 s` / `549 fr`)
+
+Acted on all 10 findings and the retime budget in `review_round2.md`
+(2026-12-03), tightening causality, silhouette contrast, and ending momentum to
+lock the cold open at `45.75 s`.
+
+### Findings addressed (1–10)
+
+1. **Shot 06 final press (`16.42 s`):** After the relief exhale, Zip's arm
+   arches cleanly above Moy and lands a finger squarely on A (`16.42 s`, dry
+   *click* + 1-frame overpressure bulge) before the `16.50 s` flash, so the
+   burst comes visibly from Zip's "just one more press" (zero extra time).
+2. **Shot 12 Meadow readability:** Staged a clear 5-tile straight light-stone
+   path that the guard-bot walks along, then slides like a sliding puzzle into
+   a broken zigzag with orbiting dizzy stars on impact. Moved Grim out in front
+   of a lighter cool-grey notched hedge wall (never inside the dark arch mouth)
+   with a cool silver hood rim and bright yellow eyes, and gave the obsidian
+   gem a bright silver-bezel star glint so it is the clearest gem in the cut.
+3. **Shots 13–14 Cog's *"can't without gems"* beat:** Added a final schematic
+   panel on Shot 13's blueprint (unrolling across the terrace floor past Moy's
+   feet without covering Moy) showing the Game Machine drawn with five coloured
+   gems. In Shot 14, each wrench tap flashes a 2-frame coloured gem ghost
+   (R, B, Y, G, K) fading back to hollow, followed by Cog lifting the wrench,
+   glancing between wrench and empty sockets, dropping it, and giving a clear
+   palms-up shrug.
+4. **Unified island geography (Shots 01, 07, 16):** Locked all three shots onto
+   the single canonical layout authored in
+   `docs/design/moy_island_coldopen_script_2026-12.md` §1 (`ISLAND_ZONES`
+   checked for matching X/Y ordering and crown-order pings in
+   `build_boards.py`), and corrected the script's Shot 16 audio cue to
+   crown-order beacon pings.
+5. **Checkered polishing cloth (Shots 02, 04–06, 13, 15):** Recoloured the
+   cloth to bright white with lavender/plum gingham check (`≥ 6×4 px` at
+   `320×240`, zero gem colour) so it never reads as a yellow gem; added a clear
+   whip arc and trailing shoulder flap in 02 and a full-size shake in 15.
+6. **Shot 10 plughole swirl & grey contrast:** Removed the right bucket; the
+   yellow gem lands inside the paint puddle and acts as the plughole, swirling
+   colour ribbons off Peak and Doodle straight into the gem with a *glug*.
+   Added a `14%` reaction push-in at `26.65 s` onto bold dark-outlined grey
+   Doodle against pale stone and a dark slate puddle, and aimed Doodle's glare
+   at the yellow gem (saving direct camera eye contact for Moy in Shot 15).
+7. **Dim-scene character separation (Shots 06, 08, 13):** Protected character
+   colours from the overcast and power-out dim LUTs (only Doodle drains in
+   Shot 10) so Zip remains vivid red beside lavender Moy under dim skies.
+8. **Shot 08 empty-road overshoot (`2.75 s → 3.00 s`, `+0.25 s`):** Zip streaks
+   off right (`19.75–20.00 s`), leaves an empty still road (`20.00–20.25 s`),
+   and skids back in (`20.25–20.50 s`); moved the red gem hit to `20.75 s` and
+   kept the full `1.67 s` guilty stare.
+9. **Pacing retimes (`46.75 s → 45.75 s`, net `-1.00 s`):** Cut Shot 09
+   pre-roll from `1.00 s` to `0.50 s` (`3.00 → 2.50 s`), kept Shot 12's
+   `1.00 s` pre-roll for the sliding-tile before state, cut Cog's Shot 13
+   freeze from `0.65 s` to `0.40 s` (`3.25 → 3.00 s`), and cut Shot 15's
+   opening crown look from `0.75 s` to `0.25 s` overlapping Cog's exit with
+   Moy's stoop (`4.50 → 4.00 s`).
+10. **Shot 15 *"I'll go"* bubble:** Led Moy's picture-only speech bubble with a
+    tiny Moy face (`Moy face → arrow → 5 coloured gem diamonds`), matching
+    Junior's picture grammar alongside Moy's shrug and nod.
+
+### Retime budget (`46.75 s → 45.75 s`, net `-1.00 s` / `-12 fr`)
+
+| Shot | Round 2 | Round 3 (Lock) | Delta | Change |
+|---|---:|---:|---:|---|
+| 01–07 (Setup, Mash, Click-Burst, Bay) | `19.75 s` | `19.75 s` | `0.00 s` | Shot 06 click + 1-fr bulge inside existing `1.25 s` Beat; Shot 07 targets unified |
+| 08 (Valley: Gem & Zip) | `2.75 s` | `3.00 s` | `+0.25 s` | `0.25 s` empty still road beat before skid-back; hit `20.75 s`; `1.67 s` guilty stare |
+| 09 (Cove: Gem & Chill) | `3.00 s` | `2.50 s` | `-0.50 s` | Crisp `0.50 s` pre-roll accelerating zone run |
+| 10–12 (Peak, Theatre, Meadow) | `9.75 s` | `9.75 s` | `0.00 s` | Shifted `-0.25 s`; Shot 12 keeps `1.00 s` straight-path pre-roll |
+| 13 (Moy Alone & Cog's Plan) | `3.25 s` | `3.00 s` | `-0.25 s` | 5-gem blueprint panel; Cog freeze trimmed `0.65 → 0.40 s` |
+| 14 (Five Empty Sockets CU) | `1.50 s` | `1.50 s` | `0.00 s` | 2-fr coloured gem ghosts + wrench drop & palms-up *"can't"* shrug |
+| 15 (Moy's Resolve) | `4.50 s` | `4.00 s` | `-0.50 s` | Opening crown look `0.75 → 0.25 s`; Cog exit overlaps stoop; Moy-face bubble |
+| 16 (Island Map Hub) | `2.25 s` | `2.25 s` | `0.00 s` | Unified island geography + crown-order pings; live hold after `45.75 s` |
+| **Total** | **`46.75 s`** | **`45.75 s`** | **`-1.00 s`** | **`549 frames` at `12 fps`, `32` wordless panels** |
+
+---
+
+## Lock
+
+- **Final runtime:** **`45.75 s`** (`549 frames` on the `12 fps` character grid;
+  Shot 16 holds live on the interactive hub map after `45.75 s`).
+- **Locked references:** canonical island geography, crown gem order, full
+  staging script, and derived asset list live in
+  `docs/design/moy_island_coldopen_script_2026-12.md` (§1, §2, §4); verified
+  wordless contact sheet (`32` panels, labels OFF, `0` non-`MOY64` pixels) is
+  `boards.png`.
+
+### Locked shot list
+
+1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over canonical island layout; Zip double-pass flyby (`0.4 s` gap) & puzzled bird.
+2. **Shot 02** (`3.50 s`, `3.50–7.00 s`) — Moy polishes CRT with white-and-lavender checkered cloth, slings it with flap, hops once onto stool & taps A.
+3. **Shot 03** (`2.75 s`, `7.00–9.75 s`) — CRT insert: loading bar crawls 2 steps, stalls dead `0.7 s`, shudders & coughs a stray pixel.
+4. **Shot 04** (`2.50 s`, `9.75–12.25 s`) — Zip skids in beside Moy (`9.95 s`), taps smoking sneaker faster (`2→4→6 Hz`), twitches & locks onto A.
+5. **Shot 05** (`3.00 s`, `12.25–15.25 s`) — Tight deck insert (`48×48` CU): 3-stage A-button mash to `12 Hz` blur, burp, sparks & worried Moy peek.
+6. **Shot 06** (`3.50 s`, `15.25–18.75 s`) — `1.25 s` fake-out Beat ends on Zip's final dry click (`16.42 s`) + 1-fr bulge → staggered burst (gems → Moy tumble & cloth → bright-red Zip bolts).
+7. **Shot 07** (`1.00 s`, `18.75–19.75 s`) — Bay split: five bright trails leave Castle Hill in crown order toward each canonical island zone.
+8. **Shot 08** (`3.00 s`, `19.75–22.75 s`) — Brick Valley: Zip overshoots, leaves `0.25 s` empty road, skids back; red gem curls road into spaghetti (`20.75 s`); `1.67 s` guilty stare.
+9. **Shot 09** (`2.50 s`, `22.75–25.25 s`) — Chord Cove: `0.5 s` high-tide pre-roll; blue gem pulls tide out & reverses notes + 2× surprised fish; Chill nods unfazed.
+10. **Shot 10** (`3.50 s`, `25.25–28.75 s`) — Paint Peak: yellow gem lands in puddle as plughole swirling colour in; `14%` push-in on dark-outlined grey Doodle glaring at gem + grey lens splat.
+11. **Shot 11** (`3.25 s`, `28.75–32.00 s`) — Foley Theatre: green gem blacks out lit marquee into `1.7 s` total silence through Boom's screen-shaking silent bellow; lone cloud *plop!*
+12. **Shot 12** (`3.00 s`, `32.00–35.00 s`) — Maze Meadow: `1.0 s` straight 5-tile path & patrol; silver-bezel gem triggers zigzag tile slide & dizzy bot; Grim smirks on light grey hedge; right-side bunny ear.
+13. **Shot 13** (`3.00 s`, `35.00–38.00 s`) — `0.75 s` lonely Moy beside checkered cloth; Cog enters, unrolls endless blueprint ending on 5-gem machine schematic & freezes `0.4 s` at empty crown.
+14. **Shot 14** (`1.50 s`, `38.00–39.50 s`) — Crown CU (`48×48`): wrench taps 5 sockets L→R flashing 2-fr coloured gem ghosts; Cog compares wrench to holes, drops it & gives palms-up *"can't"* shrug.
+15. **Shot 15** (`4.00 s`, `39.50–43.50 s`) — Dim crown top-left; `0.25 s` look + Cog exit overlapping Moy's stoop; full-size cloth shake; `0.5 s` sole eye hold; *"Moy → 5 gems"* bubble + shrug/nod; Moy hops out.
+16. **Shot 16** (`2.25 s+`, `43.50–45.75 s+`) — Dedicated centred hub map matching canonical geography; 5 crown-order beacon pings settling onto pulsing Maze Meadow + hopping Moy marker.
+
+### Next production steps
+
+Everything below builds directly against the locked `12 fps` timing grid and
+safe box (`x=38..348, y=26..214`), using the derived asset inventory in
+`docs/design/moy_island_coldopen_script_2026-12.md` §4:
+
+- **Backgrounds (11 layered `MOY64` sets):** Rework Castle Hill terrace and
+  deck-A Game Machine on `BG-ISLAND-WIDE` (from `docs/design/moy_island_look/README.md`),
+  paint the 10 new scene backdrops (`BG-TERRACE-MED` through `BG-ISLAND-MAP`),
+  and preserve §1's zone layout across Shots 01, 07, and 16.
+- **Character sprites (`32×32` & `48×48`, `12 fps`):** Author the 23 move sets
+  from `docs/design/moy_island_characters/README.md` (updating Moy's prototype
+  cloth to white-and-lavender check and keeping characters exempt from
+  power-out/overcast sky ramps).
+- **FX & palette lighting ramps:** Author the 14 FX sheets (including Shot 10's
+  puddle swirl, Shot 12's sliding stone tiles, Shot 13's 5-gem blueprint panel,
+  Shot 14's 2-frame socket ghosts, and Shot 15's Moy-face bubble) and bake the
+  authored `MOY64` lighting LUTs.
+- **Audio & music (`M1..M6` + wordless SFX/vocalisations):** Produce the six
+  music cues and SFX stems to exact lock timestamps (preserving the Shot 06
+  `16.42 s` dry click, Shot 08 empty-road silence, and Shot 11 `1.7 s` vacuum
+  silence).
+- **On-device playback:** Wire the runtime sequencer on the `384×240` canvas
+  with Desk (`340×200`) and T-Deck (`320×240`) crops and the immediate `1.0 s`
+  hold-any-button skip ring jumping straight to Shot 16.

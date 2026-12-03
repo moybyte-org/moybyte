@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Moy Island — Cold Open Animatic (45.0 s)</title>
+<title>Moy Island — Cold Open Animatic (45.75 s)</title>
 <style>
   :root {
     --bg: #11131a;
@@ -324,10 +324,10 @@
   <header>
     <div class="title-group">
       <h1>Moy Island — Cold Open Animatic</h1>
-      <span class="subtitle">Stand-in storyboard player · 16 shots · 46.75 s (561 fr @ 12 fps) · MOY64</span>
+      <span class="subtitle">Stand-in storyboard player · 16 shots · 45.75 s (549 fr @ 12 fps) · MOY64</span>
     </div>
     <div class="telemetry">
-      <span id="timePill" class="pill time">00.00 s / 46.75 s · fr 000</span>
+      <span id="timePill" class="pill time">00.00 s / 45.75 s · fr 000</span>
       <span id="lightPill" class="pill light">Morning Sunrise</span>
       <span id="cuePill" class="pill cue">M1: Sunrise Theme</span>
     </div>
@@ -399,8 +399,8 @@
 
 const WORLD_W = 384;
 const WORLD_H = 240;
-const TOTAL_DURATION = 46.75;
-const SKIP_TARGET_T = 44.50;
+const TOTAL_DURATION = 45.75;
+const SKIP_TARGET_T = 43.50;
 
 const FRAMINGS = {
   desk:  { w: 340, h: 200, ox: 22, oy: 20, label: "Desk 340×200", desc: "P4 3× crop (x=22..362, y=20..220) of 384×240" },
@@ -533,8 +533,8 @@ const BEATS = [
   { name: "1. Setup", start: 0.0, end: 7.0 },
   { name: "2. Escalation", start: 7.0, end: 15.25 },
   { name: "3. Burst", start: 15.25, end: 19.75 },
-  { name: "4. Consequence", start: 19.75, end: 40.0 },
-  { name: "5. CTA", start: 40.0, end: 46.75 },
+  { name: "4. Consequence", start: 19.75, end: 39.50 },
+  { name: "5. CTA", start: 39.50, end: 45.75 },
 ];
 
 const SHOTS = [
@@ -542,14 +542,14 @@ const SHOTS = [
     id: 1, code: "01", name: "Island Sunrise & Zip", start: 0.00, end: 3.50, beat: "1. Setup",
     color: "#e0992d", cue: "M1: Sunrise Theme", lighting: "Morning Sunrise",
     camera: "Wide establishing. 4 px parallax settle R→L (0.0–2.0 s), then lock.",
-    action: "Golden sunrise; Zip blasts L→R (1.5 s) leaving 3 puffs, 0.4 s peace (bird peers down), Zip blasts back R→L faster (2.3 s) spinning grass tuft.",
+    action: "Golden sunrise over canonical island layout; Zip blasts L→R (1.5 s) leaving 3 puffs, 0.4 s peace (bird peers down), Zip blasts back R→L faster (2.3 s) spinning grass tuft.",
     sound: "M1 marimba + flute, surf, birds; doppler ZOOOM, 0.4 s quiet + chirp, higher reverse ZOOOOM.",
   },
   {
     id: 2, code: "02", name: "Moy Polishes & Taps A", start: 3.50, end: 7.00, beat: "1. Setup",
     color: "#83769c", cue: "M1: Sunrise Theme", lighting: "Morning Sunrise + CRT Wake",
     camera: "Medium terrace. 0.5 s gentle push-in, then static.",
-    action: "Moy polishes CRT (squeak-squeak), beams at glint, slings cloth over shoulder, hops onto stool in one eager hop, politely taps A; CRT wakes & sags.",
+    action: "Moy polishes CRT with white-and-lavender checkered cloth (squeak-squeak), beams at glint, slings cloth over shoulder with visible flap, hops onto stool in one eager hop, politely taps A; CRT wakes & sags.",
     sound: "M1 pluck, 2 squeaks, sparkle ding, 1 stool clack, crisp A click, boot ba-ding sagging low.",
   },
   {
@@ -563,7 +563,7 @@ const SHOTS = [
     id: 4, code: "04", name: "Zip Skids In & Taps", start: 9.75, end: 12.25, beat: "2. Escalation",
     color: "#ff004d", cue: "M2: Slow Load + Rimshot", lighting: "Morning + Stuttering CRT",
     camera: "Medium two-shot (Shot 02 plane). 2 px recoil left on Zip's skid.",
-    action: "Moy (cloth over shoulder) nods happily. Zip skids in R→L (9.95 s), eyes bar, glances at Moy, taps smoking sneaker faster (2→4→6 Hz), eye twitches, locks onto A.",
+    action: "Moy (checkered cloth over shoulder) nods happily. Zip skids in R→L (9.95 s), eyes bar, glances at Moy, taps smoking sneaker faster (2→4→6 Hz), eye twitches, locks onto A.",
     sound: "Rubber SKRRRT + curious chirp; accelerating sneaker taps synced to nervous M2 rimshot.",
   },
   {
@@ -577,78 +577,78 @@ const SHOTS = [
     id: 6, code: "06", name: "The Beat & Burst", start: 15.25, end: 18.75, beat: "3. Burst",
     color: "#fff1e8", cue: "TACET (Silence + FX)", lighting: "Overheat → Flash → Power-Out",
     camera: "Medium-wide (framed higher for crown sky). Static on hold, 4 px shake on burst.",
-    action: "1.25 s Beat: 0.5 s freeze, pffft + bolt drop, relief exhale, then Zip's finger starts back toward A right on burst! Staggered: 5 gems pop unobscured first (R-B-Y-G-K) → Moy tumbles as shoulder cloth lands clearly on terrace → Zip gulps & bolts right.",
-    sound: "Music tacet. 0.5 s silence + pffft + bolt tink + quiet exhale → KA-BOING + 5 pitched cork pops → grass thud → Eep! + ZOOOM!",
+    action: "1.25 s Beat: 0.5 s freeze, pffft + bolt drop, relief exhale, then Zip's finger lands on A (16.42 s, tiny dry click) → 1-fr bulge → burst (16.50 s)! Staggered: 5 gems pop unobscured first (R-B-Y-G-K) → Moy tumbles as checkered cloth lands on terrace → bright-red Zip gulps & bolts right.",
+    sound: "Music tacet. 0.5 s silence + pffft + bolt tink + quiet exhale → tiny dry A click (16.42 s) → KA-BOING + 5 pitched cork pops → grass thud → Eep! + ZOOOM!",
   },
   {
     id: 7, code: "07", name: "Five Gems Split", start: 18.75, end: 19.75, beat: "3. Burst",
     color: "#585d6b", cue: "M4: Five Trails", lighting: "Power-Out Dim",
     camera: "Wide connecting beat (Shot 01 framing). Static.",
-    action: "Five bright colour-coded gem trails launch from Castle Hill in canonical order (red, blue, yellow, green, black) and fan apart L→R across the bay toward all 5 intact zones.",
+    action: "Five bright colour-coded gem trails launch from Castle Hill in crown order (R-B-Y-G-K) and fan apart across the bay straight toward each zone's canonical island position.",
     sound: "M4: five staggered bright arching whistles pitched to Shot 06's cork-pop notes.",
   },
   {
-    id: 8, code: "08", name: "Valley: Gem & Zip", start: 19.75, end: 22.50, beat: "4. Consequence",
+    id: 8, code: "08", name: "Valley: Gem & Zip", start: 19.75, end: 22.75, beat: "4. Consequence",
     color: "#ff004d", cue: "M5: Zip", lighting: "Dim Overcast",
-    camera: "Medium Brick Valley (intact road → spaghetti coils). 2 px impact shake (20.50–20.72 s).",
-    action: "Zip overshoots off right & skids back in R→L onto right shoulder; red gem streaks down from upper-left, slams intact brick road & ripples it into bouncy spaghetti coils; Zip flinches & holds wide-eyed guilty stare with sweatdrop.",
-    sound: "Overshoot zip-SKRRT, descending whistle, impact + rubbery BOIOIOING!, light M5 snare flutter, tiny guilty descending squeak.",
+    camera: "Medium Brick Valley (intact road → spaghetti coils). 2 px impact shake (20.75–20.97 s).",
+    action: "Zip streaks off right (19.75–20.00 s), leaving an empty still road beat (20.00–20.25 s), then skids back in R→L onto shoulder (20.25–20.50 s); red gem slams intact brick road (20.75 s) rippling it into bouncy spaghetti coils; bright-red Zip flinches & holds 1.67 s wide-eyed guilty stare with sweatdrop.",
+    sound: "Overshoot ZOOOM, empty quiet beat, return SKRRRT, descending whistle, impact + rubbery BOIOIOING!, light M5 snare flutter, guilty squeak.",
   },
   {
-    id: 9, code: "09", name: "Cove: Gem & Chill", start: 22.50, end: 25.50, beat: "4. Consequence",
+    id: 9, code: "09", name: "Cove: Gem & Chill", start: 22.75, end: 25.25, beat: "4. Consequence",
     color: "#29adff", cue: "M5: Chill", lighting: "Dim Overcast",
-    camera: "Medium Chord Cove (rock centre-left, staff bay right). 2 px impact shake (23.50–23.67 s).",
-    action: "1.0 s intact high-tide pre-roll (waves, notes & 2× fish forward R→L); blue gem splashes bottom-right → tide visibly pulls out baring sand, notes reverse L→R & 2× fish gets surprised face drifting tail-first past Chill. Chill never looks up, locks into backwards groove & nods.",
+    camera: "Medium Chord Cove (rock centre-left, staff bay right). 2 px impact shake (23.25–23.42 s).",
+    action: "Crisp 0.5 s intact high-tide pre-roll (waves, notes & 2× fish forward R→L); blue gem splashes bottom-right (23.25 s) → tide visibly pulls out baring sand, notes reverse L→R & 2× fish gets surprised face drifting tail-first past Chill. Chill never looks up, locks into backwards groove & nods.",
     sound: "Forwards bass + inward wave, descending whistle, splash + vinyl scratch → receding tide slosh, M5 backwards bass & reversed fish bloop.",
   },
   {
-    id: 10, code: "10", name: "Peak: Gem & Doodle", start: 25.50, end: 29.00, beat: "4. Consequence",
-    color: "#828899", cue: "M5: Doodle", lighting: "Colour → Bath-Drain → Mono",
-    camera: "Medium Paint Peak (full colour → drained grey, yellow gem in bucket right). 2 px clang shake (26.15–26.35 s).",
-    action: "Full-colour Peak & bright yellow Doodle; yellow gem clangs into bucket right → top-down bath-drain sweeps all colour out of peak & Doodle into flat grey (only gem stays yellow). Grey Doodle checks belly, gasps, glares into camera & flings grey lens splat (sticks 0.4 s, squeaks clean off).",
-    sound: "Bright pluck, whistle, bucket CLANG + tub-drain glug-slurp!, M5 indignant oboe trill, gasp, brush SWISH, wet SPLAT, rubbery squeeeak wipe.",
+    id: 10, code: "10", name: "Peak: Gem & Doodle", start: 25.25, end: 28.75, beat: "4. Consequence",
+    color: "#828899", cue: "M5: Doodle", lighting: "Colour → Swirl-Drain → Mono",
+    camera: "Medium Paint Peak; 2 px plop shake (25.90 s), then 14% push-in onto Doodle at 26.65 s.",
+    action: "Full-colour Peak & bright yellow Doodle; yellow gem lands in the paint puddle (25.90 s) as the plughole → colour swirls down mountain & Doodle straight into the gem. Push-in onto high-contrast dark-outlined grey Doodle: checks belly, gasps, glares furiously at the gem & swipes brush toward lens (grey splat sticks 0.4 s & wipes off).",
+    sound: "Bright pluck, whistle, wet puddle PLOP + swirling glug-slurp drain!, M5 indignant oboe trill, gasp, brush SWISH, wet SPLAT, rubbery squeeeak wipe.",
   },
   {
-    id: 11, code: "11", name: "Theatre: Gem & Boom", start: 29.00, end: 32.25, beat: "4. Consequence",
+    id: 11, code: "11", name: "Theatre: Gem & Boom", start: 28.75, end: 32.00, beat: "4. Consequence",
     color: "#00e436", cue: "M5: Boom (Silent)", lighting: "Lit → Blackout + Rim Flash",
-    camera: "Medium Foley Theatre. 2 px impact shake (29.65 s), static on blackout, hard 4 px shake on silent bellow (30.75–31.35 s).",
-    action: "Lit lively theatre (chasing marquee, pulsing rings); green gem slams beside door → bulbs snap dark, rings collapse into total silence. Boom pops out, puffs cheeks & bellows shockwaves + 4 px shake in TOTAL AUDIO SILENCE → bewildered cloud drops & PLOPS flat on roof; Boom blinks up.",
+    camera: "Medium Foley Theatre. 2 px impact shake (29.40 s), static on blackout, hard 4 px shake on silent bellow (30.50–31.10 s).",
+    action: "Lit lively theatre (chasing marquee, pulsing rings); green gem slams beside door (29.40 s) → bulbs snap dark, rings collapse into total silence. Boom pops out, puffs cheeks & bellows shockwaves + 4 px shake in TOTAL AUDIO SILENCE → bewildered cloud drops & PLOPS flat on roof (31.40 s); Boom blinks up.",
     sound: "Theatre chime, whistle, power-down bwooop → 1.7 s TOTAL SILENCE through Boom's inhale, roar & cloud drop, broken only by one soft pillowy PLOP!",
   },
   {
-    id: 12, code: "12", name: "Meadow: Gem & Grim", start: 32.25, end: 35.25, beat: "4. Consequence",
+    id: 12, code: "12", name: "Meadow: Gem & Grim", start: 32.00, end: 35.00, beat: "4. Consequence",
     color: "#393d47", cue: "M5: Grim", lighting: "Dim Overcast",
-    camera: "Medium Maze Meadow (orderly → scrambled hedges, obsidian arch right). 1 px impact shake (33.25 s).",
-    action: "1.0 s quiet intact pre-roll (neat hedges & guard-bot one full straight patrol leg); obsidian gem lands bottom-left → hedges clack-shuffle & bot spins dizzy. Grim steps out, holds 0.5 s deadpan, smirks + nods, turns right & exits; pink bunny ear peeks right exit side after Grim turns (~0.5 s) & ducks.",
-    sound: "Quiet patrol ticks, soft whistle, dry tink + hedge clack-clack!, lone dry bassoon note, soft bot whirr, deadpan hmmph, tiny muffled bunny squeak after exit.",
+    camera: "Medium Maze Meadow (straight 5-tile stone path → zigzag puzzle, light grey hedge wall beside arch). 1 px impact shake (33.00 s).",
+    action: "1.0 s quiet pre-roll: straight 5-tile light-stone path with guard-bot walking along it; obsidian gem lands bottom-left gleaming brightest in frame (silver bezel glint) → tiles clack-slide like a sliding puzzle into a broken zigzag & bot spins with dizzy marks. Grim steps out in front of lighter grey hedge with cool hood rim & bright eyes, holds 0.5 s deadpan, smirks + nods, turns right & exits; pink bunny ear peeks right (~0.5 s).",
+    sound: "Quiet patrol ticks, soft whistle, dry tink + tile-puzzle clack-clack!, lone dry bassoon note, soft bot whirr, deadpan hmmph, tiny muffled bunny squeak after exit.",
   },
   {
-    id: 13, code: "13", name: "Moy Alone & Cog's Plan", start: 35.25, end: 38.50, beat: "4. Consequence",
+    id: 13, code: "13", name: "Moy Alone & Cog's Plan", start: 35.00, end: 38.00, beat: "4. Consequence",
     color: "#ffa300", cue: "Quiet → M6: Cog March", lighting: "Power-Out Dim",
     camera: "Medium terrace (Shot 02/06 plane). Static.",
-    action: "0.75 s Moy alone sitting drooping on grass beside fallen cloth looking up at empty crown. Cog strides in L→R, flicks blueprint streaming endlessly off-right for a full 1.0 s (past blinking Moy), turns up to empty crown (no hatch) & freezes rigid.",
-    sound: "0.75 s quiet alone beat; M6 quirky ticking march enters (36.0 s), paper FWIP-rrrrroll! continuing under cut into Shot 14; march stops abruptly on freeze.",
+    action: "0.75 s lavender Moy alone drooping beside fallen checkered cloth looking up at empty crown. Cog strides in L→R, flicks blueprint streaming off-right (1.0 s) whose final visible panel shows the machine drawn with 5 coloured gems; Cog turns up to real empty crown & freezes 0.4 s while paper rolls under cut.",
+    sound: "0.75 s quiet alone beat; M6 quirky ticking march enters (35.75 s), paper FWIP-rrrrroll! continuing under cut into Shot 14; march stops abruptly on freeze (37.60 s).",
   },
   {
-    id: 14, code: "14", name: "Five Empty Sockets CU", start: 38.50, end: 40.00, beat: "4. Consequence",
-    color: "#ab5236", cue: "M6: 5 Tinks & Slump", lighting: "Deep Shadow Insert",
+    id: 14, code: "14", name: "Five Empty Sockets CU", start: 38.00, end: 39.50, beat: "4. Consequence",
+    color: "#ab5236", cue: "M6: 5 Tinks & Can't Shrug", lighting: "Deep Shadow Insert",
     camera: "Close-up insert on crown arch (48×48 CU Cog). Static.",
-    action: "Blueprint paper tail fades under cut; Cog's wrench taps all 5 empty sockets one by one L→R (red→black) while orange goggles track across all five hollow holes, then slumps with a puzzled head-shake.",
-    sound: "Trailing paper roll; five hollow metallic tinks L→R pitched to Shot 06's cork pops (C5-D5-E5-G5-A5), deflated slide & quiet Cog sigh (hmmm…).",
+    action: "Blueprint paper tail fades; Cog's wrench taps all 5 empty sockets L→R (R-B-Y-G-K), each tap flashing a 2-fr ghost of that socket's gem colour fading back to hollow. Cog lifts wrench, glances from wrench to empty sockets, drops wrench & gives a clear palms-up 'can't' shrug.",
+    sound: "Trailing paper roll; five hollow metallic tinks L→R pitched to Shot 06's cork pops (C5-D5-E5-G5-A5), wrench drop + deflated slide & resigned Cog sigh.",
   },
   {
-    id: 15, code: "15", name: "Moy's Resolve", start: 40.00, end: 44.50, beat: "5. CTA",
+    id: 15, code: "15", name: "Moy's Resolve", start: 39.50, end: 43.50, beat: "5. CTA",
     color: "#b7a1e6", cue: "M6: Hero Resolve", lighting: "Hopeful Clearing",
     camera: "Medium-close terrace keeping dimmed empty crown top-left, Moy centre & steps right. Static.",
-    action: "Cog exits left; 0.75 s small Moy looks up at empty crown; picks up cloth with 1 shake & slings over shoulder (no tuck); turns to camera & holds 0.5 s direct eye contact; 5-gem bubble (R-B-Y-G-K →) + shrug & nod; hops right glancing back smiling.",
-    sound: "Quiet crown look, cloth fwoof!, warm M6 bell + square enters on eye contact (41.55 s), bubble pop, cheerful mm-hm!, light stone hops.",
+    action: "Brief 0.25 s crown look while Cog exits left overlapping Moy's stoop; Moy shakes checkered cloth at full size & slings over shoulder; holds 0.5 s sole direct-to-camera eye contact; bubble leads with tiny Moy face → 5 coloured gem dots + shrug & nod; hops right glancing back smiling.",
+    sound: "Brief quiet beat, cloth fwoof!, warm M6 bell + square enters on eye contact (40.55 s), bubble pop, cheerful mm-hm!, light stone hops.",
   },
   {
-    id: 16, code: "16", name: "Island Map Hub", start: 44.50, end: 46.75, beat: "5. CTA",
+    id: 16, code: "16", name: "Island Map Hub", start: 43.50, end: 45.75, beat: "5. CTA",
     color: "#2de08a", cue: "M6: Hub Map Theme", lighting: "Broken Island Hub",
-    camera: "Dedicated centred overhead hub map (BG-ISLAND-MAP). 0.4 s wipe, holds live after 46.75 s.",
-    action: "All 5 broken zones centred in safe box; 5 beacons blink in canonical R-B-Y-G-K order (matching Shot 06 pops & Shot 14 taps), settling from Grim last into Maze Meadow's golden-white pulse + hopping 8×8 Moy marker.",
-    sound: "M6 blooms into looping hub theme; 5 pitched beacon pings (C5-D5-E5-G5-A5) settling straight onto Maze Meadow's gentle chime.",
+    camera: "Dedicated centred overhead hub map (BG-ISLAND-MAP) matching Shots 01 & 07 geography. 0.4 s wipe, holds live after 45.75 s.",
+    action: "All 5 broken zones sit in their canonical island positions; 5 beacons blink in crown order (R-B-Y-G-K), settling from Grim last into Maze Meadow's golden-white pulse + hopping 8×8 Moy marker.",
+    sound: "M6 blooms into looping hub theme; 5 pitched beacon pings in crown order (C5-D5-E5-G5-A5) settling straight onto Maze Meadow's gentle chime.",
   },
 ];
 
@@ -855,8 +855,56 @@ const GEM_SPECS = [
   { name: "MEADOW",  fill: 55 | EM, rim: 6 | EM, hi: 7 | EM },
 ];
 
+// Canonical island geography shared across Shots 01, 07, and 16 (single authority: moy_island_coldopen_script_2026-12.md).
+// West: Castle Hill headland. Across the bay: SW Brick Valley (bridge/gatehouse), W-central Chord Cove (bay),
+// N-central Maze Meadow (plateau), NE Paint Peak (highest summit), SE Foley Theatre (coast).
+// Ordered in canonical crown/montage order (gemIdx 0..4: R, B, Y, G, K).
+const ISLAND_ZONES = [
+  { key: "VALLEY",  gemIdx: 0, wide: { x: 212, y: 184, arch: -4 }, map: { x: 164, y: 180, pingT: 0.50 } },
+  { key: "COVE",    gemIdx: 1, wide: { x: 224, y: 154, arch: 6  }, map: { x: 172, y: 140, pingT: 0.67 } },
+  { key: "PEAK",    gemIdx: 2, wide: { x: 310, y: 68,  arch: 40 }, map: { x: 286, y: 70,  pingT: 0.84 } },
+  { key: "THEATRE", gemIdx: 3, wide: { x: 318, y: 174, arch: 14 }, map: { x: 294, y: 164, pingT: 1.01 } },
+  { key: "MEADOW",  gemIdx: 4, wide: { x: 254, y: 124, arch: 26 }, map: { x: 204, y: 88,  pingT: 1.18 } },
+];
+
+// Caretaker Moy's polishing cloth: bright white with lavender/plum gingham check (non-gem colour, >= 6x4 px at 320x240).
+function drawCloth(x, y, w, h, opts = {}) {
+  const ix = Math.round(x), iy = Math.round(y);
+  const iw = Math.max(6, Math.round(w)), ih = Math.max(4, Math.round(h));
+  const wave = opts.wave || 0;
+  const flapDir = opts.flapDir || 0; // -1 left flap, +1 right flap, 0 none
+  const baseW = 7 | EM;
+  const chk1 = 23 | EM; // pastel lavender
+  const chk2 = 2 | EM;  // deep plum-berry (Moy band tint, never a gem colour)
+  for (let ry = 0; ry < ih; ry++) {
+    for (let rx = 0; rx < iw; rx++) {
+      const wy = wave ? Math.round(Math.sin(rx * 0.55 + wave) * 1.5) : 0;
+      const edge = rx === 0 || rx === iw - 1 || ry === 0 || ry === ih - 1;
+      let col = baseW;
+      if (edge) {
+        col = 0;
+      } else {
+        const cx = ((rx - 1) >> 1) & 1;
+        const cy = ((ry - 1) >> 1) & 1;
+        if (cx === 1 && cy === 1) col = chk2;
+        else if (cx !== cy) col = chk1;
+      }
+      pix(ix + rx, iy + ry + wy, col);
+    }
+  }
+  if (flapDir !== 0) {
+    const fx = flapDir > 0 ? ix + iw - 1 : ix - 3;
+    const fy = iy + Math.max(1, Math.floor(ih * 0.35));
+    box(fx, fy, 4, Math.max(4, Math.floor(ih * 0.65)), chk1, 0);
+    pix(fx + 1, fy + 1, baseW);
+    pix(fx + 2, fy + 2, chk2);
+  }
+}
+
 // === STAND-IN CHARACTER BLOCK RENDERER ===
 // Every character is a flat MOY64 colored block + bottom band + minimal silhouette signifier + two dot eyes showing exact eye-line.
+// Characters default to protected (EM) colours so Zip stays red and Moy stays lavender under power-out/overcast sky ramps;
+// Shot 10 passes subjectToLighting:true during Doodle's live colour drain and greyDrained:true after.
 const CHAR_STYLES = {
   moy:    { body: 13, band: 2,  eyeW: 7,  pupil: 0, w: 14, h: 14, tag: "MOY" },
   zip:    { body: 8,  band: 2,  eyeW: 7,  pupil: 0, w: 16, h: 16, tag: "ZIP" },
@@ -869,6 +917,13 @@ const CHAR_STYLES = {
 
 function drawStandIn(kind, cx, bottomY, opts = {}) {
   const st = CHAR_STYLES[kind];
+  const protect = !opts.subjectToLighting;
+  const greyDrained = !!opts.greyDrained;
+  const P = (c) => (protect && c !== 0 ? (c | EM) : c);
+  const bodyCol = greyDrained ? (49 | EM) : P(st.body);
+  const bandCol = greyDrained ? (54 | EM) : P(st.band);
+  const eyeWCol = greyDrained ? (7 | EM) : P(st.eyeW);
+  const whiteCol = P(7);
   const scale = opts.scale || 1;
   const sw = Math.round((opts.w || st.w) * scale + (opts.squashX || 0));
   const sh = Math.round((opts.h || st.h) * scale + (opts.squashY || 0));
@@ -895,14 +950,14 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
     // Speed trailing lines
     for (let i = 0; i < 3; i++) {
       const lx = dir > 0 ? x0 - 4 - i * 5 : x0 + bw + 2 + i * 5;
-      line(lx, y0 + 2 + i * 3, lx - dir * 7, y0 + 2 + i * 3, 7);
+      line(lx, y0 + 2 + i * 3, lx - dir * 7, y0 + 2 + i * 3, whiteCol);
     }
-    box(x0, y0, bw, bh, st.body, 0);
-    rectfill(x0 + 1, y0 + 2, bw - 2, 2, 7); // white sweatband stripe
+    box(x0, y0, bw, bh, bodyCol, 0);
+    rectfill(x0 + 1, y0 + 2, bw - 2, 2, whiteCol); // white sweatband stripe
     // Two focused dot eyes on leading end
     const ex = dir > 0 ? x0 + bw - 8 : x0 + 3;
-    rectfill(ex, y0 + 4, 2, 2, 7); pix(ex + (dir > 0 ? 1 : 0), y0 + 5, 0);
-    rectfill(ex + 3, y0 + 4, 2, 2, 7); pix(ex + 3 + (dir > 0 ? 1 : 0), y0 + 5, 0);
+    rectfill(ex, y0 + 4, 2, 2, whiteCol); pix(ex + (dir > 0 ? 1 : 0), y0 + 5, 0);
+    rectfill(ex + 3, y0 + 4, 2, 2, whiteCol); pix(ex + 3 + (dir > 0 ? 1 : 0), y0 + 5, 0);
     return;
   }
 
@@ -911,12 +966,12 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
     const bw = sh, bh = sw;
     const x0 = Math.round(cx - bw / 2);
     const y0 = Math.round(bottomY - bh);
-    box(x0, y0, bw, bh, st.body, 0);
-    rectfill(x0 + 1, y0 + 1, 3, bh - 2, st.band);
+    box(x0, y0, bw, bh, bodyCol, 0);
+    rectfill(x0 + 1, y0 + 1, 3, bh - 2, bandCol);
     // Two startled wide dot eyes looking up
-    rectfill(x0 + bw - 7, y0 + 2, 3, 3, 7); pix(x0 + bw - 6, y0 + 2, 0);
-    rectfill(x0 + bw - 7, y0 + 7, 3, 3, 7); pix(x0 + bw - 6, y0 + 7, 0);
-    if (showLabel) text3x5Center(st.tag, cx, bottomY + 3, 7, 0);
+    rectfill(x0 + bw - 7, y0 + 2, 3, 3, whiteCol); pix(x0 + bw - 6, y0 + 2, 0);
+    rectfill(x0 + bw - 7, y0 + 7, 3, 3, whiteCol); pix(x0 + bw - 6, y0 + 7, 0);
+    if (showLabel) text3x5Center(st.tag, cx, bottomY + 3, 7 | EM, 0);
     return;
   }
 
@@ -927,50 +982,60 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
   const fxL = Math.round(cx - sw * 0.28);
   const fxR = Math.round(cx + sw * 0.28 - footH);
   const tapLift = opts.footTap ? -2 : 0;
-  rectfill(fxL, bottomY - footH, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? 8 : st.band);
-  rectfill(fxR, bottomY - footH + tapLift, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? 8 : st.band);
+  rectfill(fxL, bottomY - footH, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? P(8) : bandCol);
+  rectfill(fxR, bottomY - footH + tapLift, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? P(8) : bandCol);
   if (kind === "zip") {
-    pix(fxL, bottomY - 1, 7); pix(fxR, bottomY - 1 + tapLift, 7);
+    pix(fxL, bottomY - 1, whiteCol); pix(fxR, bottomY - 1 + tapLift, whiteCol);
   }
 
   // Draw body rows with optional lean shear
   const bodyH = sh - footH;
+  const thickEdge = greyDrained ? 2 : 1;
   for (let ry = 0; ry < bodyH; ry++) {
     const frac = 1 - ry / Math.max(1, bodyH - 1);
     const sx = Math.round(cx - sw / 2 + lean * frac);
     const isBand = ry >= bodyH - Math.max(2, Math.round(3 * scale));
-    const fill = isBand ? st.band : st.body;
+    const fill = isBand ? bandCol : bodyCol;
     // Moy's canonical tiny top-right notch
     const notch = (kind === "moy" && ry < Math.round(3 * scale)) ? Math.round(3 * scale) : 0;
     const rowW = sw - notch;
     for (let rx = 0; rx < rowW; rx++) {
-      const isEdge = ry === 0 || ry === bodyH - 1 || rx === 0 || rx === rowW - 1;
-      pix(sx + rx, y0 + ry, isEdge ? 0 : fill);
+      const isEdge = ry < thickEdge || ry >= bodyH - thickEdge || rx < thickEdge || rx >= rowW - thickEdge;
+      let col = isEdge ? 0 : fill;
+      // Cool silver rim along Grim's outer hood/robe silhouette so Grim pops cleanly against dim meadow!
+      if (kind === "grim" && !isEdge && (rx === 1 || rx === rowW - 2)) col = 49 | EM;
+      pix(sx + rx, y0 + ry, col);
     }
   }
 
   const headX = Math.round(cx + lean);
   // Minimal geometric silhouette cues (strict stand-in shapes!)
   if (kind === "zip") {
-    rectfill(headX - Math.floor(sw / 2) + 1, y0 + Math.round(2 * scale), sw - 2, Math.max(2, Math.round(2 * scale)), 7);
+    rectfill(headX - Math.floor(sw / 2) + 1, y0 + Math.round(2 * scale), sw - 2, Math.max(2, Math.round(2 * scale)), whiteCol);
   } else if (kind === "doodle") {
-    // Flat tilted beret bar on top
+    // Flat tilted beret bar on top (stays dark-rimmed when drained grey)
     const lift = opts.hatLift || 0;
-    box(headX - Math.floor(sw * 0.45), y0 - 4 - lift, Math.round(sw * 0.9), 4, 14, 0);
+    const beretFill = greyDrained ? (50 | EM) : P(14);
+    box(headX - Math.floor(sw * 0.45), y0 - 4 - lift, Math.round(sw * 0.9), 4, beretFill, 0);
+    if (greyDrained) rect(headX - Math.floor(sw * 0.45) - 1, y0 - 5 - lift, Math.round(sw * 0.9) + 2, 6, 0);
   } else if (kind === "boom") {
     // Giant flat headphone blocks on sides + arch
     const vib = opts.headphoneVib || 0;
-    rect(headX - Math.floor(sw / 2) - 2, y0 - 3, sw + 4, 3, 5);
-    box(headX - Math.floor(sw / 2) - 4 - vib, y0 + 2, 4, Math.round(bodyH * 0.55), 9, 0);
-    box(headX + Math.floor(sw / 2) + vib, y0 + 2, 4, Math.round(bodyH * 0.55), 9, 0);
+    rect(headX - Math.floor(sw / 2) - 2, y0 - 3, sw + 4, 3, P(5));
+    box(headX - Math.floor(sw / 2) - 4 - vib, y0 + 2, 4, Math.round(bodyH * 0.55), P(9), 0);
+    box(headX + Math.floor(sw / 2) + vib, y0 + 2, 4, Math.round(bodyH * 0.55), P(9), 0);
   } else if (kind === "grim") {
-    // Simple pointed hood peak
-    trifill(headX - Math.floor(sw / 2), y0 + 2, headX + Math.floor(sw / 2), y0 + 2, headX, y0 - 7, 55);
-    line(headX - Math.floor(sw / 2), y0 + 2, headX, y0 - 7, 0);
-    line(headX + Math.floor(sw / 2), y0 + 2, headX, y0 - 7, 0);
+    // Pointed hood peak with crisp cool silver-blue rim so Grim reads cleanly in dim light
+    const hw = Math.floor(sw / 2);
+    trifill(headX - hw, y0 + 2, headX + hw, y0 + 2, headX, y0 - 8, 55 | EM);
+    line(headX - hw, y0 + 2, headX, y0 - 8, 48 | EM);
+    line(headX - hw + 1, y0 + 2, headX, y0 - 7, 49 | EM);
+    line(headX + hw, y0 + 2, headX, y0 - 8, 48 | EM);
+    line(headX - hw - 1, y0 + 2, headX, y0 - 9, 0);
+    line(headX + hw + 1, y0 + 2, headX, y0 - 9, 0);
   } else if (kind === "cog") {
     // Simple goggle strap bar
-    rectfill(headX - Math.floor(sw / 2) + 1, y0 + Math.round(4 * scale), sw - 2, Math.max(2, Math.round(2 * scale)), 5);
+    rectfill(headX - Math.floor(sw / 2) + 1, y0 + Math.round(4 * scale), sw - 2, Math.max(2, Math.round(2 * scale)), P(5));
   }
 
   // === EYES (EXACT EYE-LINE SIGNIFIER!) ===
@@ -983,7 +1048,7 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
     const sgW = Math.round(15 * scale), sgH = Math.round(6 * scale);
     const sx = headX - Math.floor(sgW / 2) + Math.round(lookX * 2);
     const sy = eyeCenterY - Math.floor(sgH / 2);
-    box(sx, sy, sgW, sgH, 0, 54);
+    box(sx, sy, sgW, sgH, 0, P(54));
     // Crisp cyan highlight glint across shades
     const glintX = sx + 2 + (opts.shadesGlint || 0);
     if (glintX < sx + sgW - 2) {
@@ -992,20 +1057,21 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
       pix(glintX + 2, sy + 3, 27 | EM);
     }
   } else if (kind === "grim") {
-    // Bright yellow dot eyes under dark hood
+    // Bright gleaming yellow dot eyes under dark hood
     const ey = eyeCenterY;
-    const exL = eyeCenterX - Math.floor(eyeSep / 2) - 1;
+    const exL = eyeCenterX - Math.floor(eyeSep / 2) - 2;
     const exR = eyeCenterX + Math.floor(eyeSep / 2);
     if (!blink) {
-      rectfill(exL, ey, 2, 2, 10 | EM);
-      rectfill(exR, ey, 2, 2, 10 | EM);
+      rectfill(exL, ey, 3, 3, 10 | EM); pix(exL, ey, 7 | EM);
+      rectfill(exR, ey, 3, 3, 10 | EM); pix(exR, ey, 7 | EM);
     } else {
-      line(exL, ey + 1, exL + 1, ey + 1, 10 | EM);
-      line(exR, ey + 1, exR + 1, ey + 1, 10 | EM);
+      line(exL, ey + 1, exL + 2, ey + 1, 10 | EM);
+      line(exR, ey + 1, exR + 2, ey + 1, 10 | EM);
     }
     if (mouth === "smirk") {
-      line(eyeCenterX - 2, ey + 5, eyeCenterX + 1, ey + 5, 7 | EM);
-      pix(eyeCenterX + 2, ey + 4, 7 | EM);
+      line(eyeCenterX - 3, ey + 6, eyeCenterX + 1, ey + 6, 7 | EM);
+      pix(eyeCenterX + 2, ey + 5, 7 | EM);
+      pix(eyeCenterX + 3, ey + 4, 7 | EM);
     }
   } else {
     const ew = Math.max(3, Math.round((wide ? 4 : 3) * scale));
@@ -1029,20 +1095,27 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
         const curH = (ei === 1 && twitchR) ? Math.max(1, eh - 2) : eh;
         const curY = (ei === 1 && twitchR) ? ey + 1 : ey;
         if (kind === "cog") {
-          box(ex - 1, curY - 1, ew + 2, curH + 2, st.eyeW, 5);
+          box(ex - 1, curY - 1, ew + 2, curH + 2, eyeWCol, P(5));
+        } else if (greyDrained) {
+          box(ex - 1, curY - 1, ew + 2, curH + 2, eyeWCol, 0);
         } else {
-          rectfill(ex, curY, ew, curH, st.eyeW);
+          rectfill(ex, curY, ew, curH, eyeWCol);
         }
         // Pupil shifted in exact look direction!
         const px = ex + clamp(Math.floor(ew / 2) + Math.sign(lookX), 0, ew - 1);
         const py = curY + clamp(Math.floor(curH / 2) + Math.sign(lookY), 0, curH - 1);
         pix(px, py, st.pupil);
-        if (wide || scale >= 2) pix(px, Math.min(curY + curH - 1, py + 1), st.pupil);
+        if (wide || scale >= 1.6 || greyDrained) {
+          pix(px, Math.min(curY + curH - 1, py + 1), st.pupil);
+          if (greyDrained) pix(Math.min(ex + ew - 1, px + 1), py, st.pupil);
+        }
       }
       if (glare) {
-        // Angry slanted brow lines
-        line(exL, ey - 1, exL + ew, ey, 0);
-        line(exR + ew - 1, ey - 1, exR - 1, ey, 0);
+        // Bold angry slanted brow lines
+        line(exL - 1, ey - 2, exL + ew, ey, 0);
+        line(exL - 1, ey - 1, exL + ew, ey + 1, 0);
+        line(exR + ew, ey - 2, exR - 1, ey, 0);
+        line(exR + ew, ey - 1, exR - 1, ey + 1, 0);
       } else if (droop) {
         // Gentle sad/worried drooping inner-upward brow ticks
         line(exL, ey, exL + ew - 1, ey - 1, 0);
@@ -1056,7 +1129,8 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
       box(eyeCenterX - 6, my - 2, 12, 8, 0, 7 | EM);
       rectfill(eyeCenterX - 4, my + 2, 8, 3, 8 | EM);
     } else if (mouth === "gasp") {
-      box(eyeCenterX - 2, my - 1, 4, 4, 0, 0);
+      const gm = greyDrained ? 3 : 2;
+      box(eyeCenterX - gm, my - 1, gm * 2 + 1, gm * 2 + 1, 0, 0);
     } else if (mouth === "oh") {
       rectfill(eyeCenterX - 1, my, 2, 2, 0);
     } else if (mouth === "smile") {
@@ -1064,20 +1138,34 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
     }
   }
 
-  // Caretaker polishing cloth draped cleanly over Moy's trailing shoulder (Shots 02, 04, 05, 06, 15)
+  // Caretaker white-and-lavender checkered cloth draped visibly over Moy's trailing shoulder (Shots 02, 04, 05, 06, 15)
   if (shoulderCloth && kind === "moy") {
-    const cw = Math.max(4, Math.round(5 * scale));
-    const ch = Math.max(6, Math.round(7 * scale));
-    const cxCloth = lookX > 0 ? (headX - Math.floor(sw / 2) - 1) : (headX + Math.floor(sw / 2) - cw + 2);
-    const cyCloth = y0 + Math.round(2 * scale);
-    box(cxCloth, cyCloth, cw, ch, 7 | EM, 9);
-    rectfill(cxCloth + 1, cyCloth + Math.floor(ch / 2), Math.max(1, cw - 2), Math.max(1, Math.round(scale)), 10 | EM);
+    const cw = Math.max(6, Math.round(7 * scale));
+    const ch = Math.max(7, Math.round(9 * scale));
+    const onLeft = lookX > 0;
+    const cxCloth = onLeft ? (headX - Math.floor(sw / 2) - 2) : (headX + Math.floor(sw / 2) - cw + 3);
+    const cyCloth = y0 + Math.round(1 * scale);
+    drawCloth(cxCloth, cyCloth, cw, ch, { flapDir: onLeft ? -1 : 1 });
   }
 
-  // Optional tiny shrug arms
-  if (opts.shrug) {
-    box(headX - Math.floor(sw / 2) - 3, y0 + Math.round(bodyH * 0.45), 3, 3, st.body, 0);
-    box(headX + Math.floor(sw / 2), y0 + Math.round(bodyH * 0.45), 3, 3, st.body, 0);
+  // Optional tiny shrug arms OR Cog's clear "can't" hands-out, palms-up shrug!
+  if (opts.palmsUp) {
+    const armY = y0 + Math.round(bodyH * 0.48);
+    const armW = Math.max(8, Math.round(7 * scale));
+    const armH = Math.max(5, Math.round(4 * scale));
+    const lx = headX - Math.floor(sw / 2) - armW - 1;
+    const rx = headX + Math.floor(sw / 2) + 1;
+    // Left arm extended outward + upturned open palm
+    box(lx, armY, armW, armH, bodyCol, 0);
+    box(lx - 4, armY - 4, Math.round(5 * scale), Math.round(3 * scale), bodyCol, 0);
+    line(lx - 3, armY - 4, lx - 4 + Math.round(5 * scale) - 2, armY - 4, 7 | EM);
+    // Right arm extended outward + upturned open palm
+    box(rx, armY, armW, armH, bodyCol, 0);
+    box(rx + armW - Math.round(2 * scale), armY - 4, Math.round(5 * scale), Math.round(3 * scale), bodyCol, 0);
+    line(rx + armW - Math.round(2 * scale) + 1, armY - 4, rx + armW + Math.round(3 * scale) - 2, armY - 4, 7 | EM);
+  } else if (opts.shrug) {
+    box(headX - Math.floor(sw / 2) - 3, y0 + Math.round(bodyH * 0.45), 3, 3, bodyCol, 0);
+    box(headX + Math.floor(sw / 2), y0 + Math.round(bodyH * 0.45), 3, 3, bodyCol, 0);
   }
 
   if (showLabel) {
@@ -1498,28 +1586,32 @@ function renderShot02(t, lt, cf, opts) {
   });
 
   // Moy choreography (lt = 0.0..3.50 s => t = 3.50..7.00 s):
-  // Keeps polishing cloth draped over shoulder after polishing (caretaker prop continuity!)
+  // Keeps white-and-lavender checkered cloth draped visibly over shoulder after polishing!
   // Stool sits at x=172..204, y=160..180 directly beneath the A button!
   let mx = 216, my = 178, lean = 0, lookX = -1, lookY = -1, squashX = 0, squashY = 0, happy = false;
-  let shoulderCloth = lt >= 1.40;
+  let shoulderCloth = lt >= 1.56;
   if (lt < 1.15) {
     // 3.50..4.65 s: standing right of stool, rubbing lower CRT bezel left!
     mx = 212; my = 178;
     const rub = Math.sin(cf * 1.4) * 3;
     lean = -3;
-    // Cloth rubbing lower bezel/deck cleanly
-    box(188, Math.round(142 + rub), 10, 8, 7 | EM, 9);
-    rectfill(190, Math.round(144 + rub), 6, 4, 10 | EM);
+    drawCloth(184, Math.round(140 + rub), 14, 10, { wave: cf * 1.2 });
     if (Math.floor(cf / 2) % 2 === 0) {
-      line(184, 140, 181, 138, 7 | EM);
-      line(184, 148, 181, 150, 7 | EM);
+      line(180, 138, 177, 136, 7 | EM);
+      line(180, 148, 177, 150, 7 | EM);
     }
   } else if (lt < 1.65) {
-    // 4.65..5.15 s: lean back beaming at fresh sparkle glint & sling cloth over shoulder!
+    // 4.65..5.15 s: lean back beaming at fresh sparkle glint & sling cloth over shoulder with visible flap!
     mx = 216; my = 178; lean = 2; happy = true; squashX = 2; squashY = -1;
-    if (!shoulderCloth) {
-      box(208, 162, 9, 6, 7 | EM, 9);
-      rectfill(210, 164, 5, 2, 10 | EM);
+    if (lt < 1.32) {
+      drawCloth(202, 154, 14, 10);
+    } else if (!shoulderCloth) {
+      // Visible whip-over-shoulder arc + trailing flap so the setup registers clearly at 320x240!
+      const su = clamp((lt - 1.32) / 0.24, 0, 1);
+      const sx = lerp(202, 220, su);
+      const sy = lerp(154, 160, su) - Math.sin(su * Math.PI) * 16;
+      drawCloth(sx, sy, 13, 9, { wave: su * 10, flapDir: 1 });
+      line(sx - 5, sy + 2, sx - 2, sy + 4, 7 | EM);
     }
     const gAge = (lt - 1.18) / 0.42;
     if (gAge >= 0 && gAge <= 1) {
@@ -1529,7 +1621,7 @@ function renderShot02(t, lt, cf, opts) {
       circfill(164, 118, 2, 10 | EM);
     }
   } else if (lt < 2.20) {
-    // 5.15..5.70 s: ONE eager hop straight onto stool (x=188), cloth draped over shoulder!
+    // 5.15..5.70 s: ONE eager hop straight onto stool (x=188), checkered cloth draped over shoulder!
     const u = (lt - 1.65) / 0.55;
     mx = lerp(216, 188, u);
     my = lerp(178, 160, u) - Math.sin(u * Math.PI) * 18;
@@ -1540,7 +1632,7 @@ function renderShot02(t, lt, cf, opts) {
     mx = 188; my = 160; lookX = -1; lookY = -1;
     if (lt >= 2.50 && lt <= 2.90) {
       lean = -3; lookY = 0;
-      box(172, 141 + (btnPressed ? 2 : 0), 12, 4, 13, 0);
+      box(172, 141 + (btnPressed ? 2 : 0), 12, 4, 13 | EM, 0);
     }
     if (lt >= 2.90) {
       happy = lt < 3.22;
@@ -1688,7 +1780,7 @@ function renderShot04(t, lt, cf, opts) {
 }
 
 function renderShot05(t, lt, cf, opts) {
-  // Tight Deck Insert (t = 14.0..17.0 s, lt = 0.0..3.0 s)
+  // Tight Deck Insert (t = 12.25..15.25 s, lt = 0.0..3.0 s)
   // Stage 1: 0.0..0.6 s (static, 2 test taps at 0.05 & 0.40)
   // Stage 2: 0.6..1.4 s (1 px shake, 4 brisk hits, burp & steam at 1.05)
   // Stage 3: 1.4..3.0 s (2->3 px shake, 12 Hz manic smear blur, sparks, red-hot pipes, CRT snow, Moy peeks bottom-left)
@@ -1793,8 +1885,8 @@ function renderShot05(t, lt, cf, opts) {
   const armW = Math.max(40, armEnd - armX + 8);
   if (stage < 3) {
     const handY = pressed ? by - 8 : by - 26;
-    box(armX, handY, armW, 16, 8, 0);
-    box(armX - 4, handY + 2, 18, 14, 14, 0); // fist
+    box(armX, handY, armW, 16, 8 | EM, 0);
+    box(armX - 4, handY + 2, 18, 14, 14 | EM, 0); // fist
   } else {
     // Alternating 1-frame double-smear blur!
     const odd = (Math.floor(lt * 24) % 2) === 0;
@@ -1830,12 +1922,14 @@ function renderShot05(t, lt, cf, opts) {
 
 function renderShot06(t, lt, cf, opts) {
   // Terrace Medium-Wide (t = 15.25..18.75 s, lt = 0.0..3.50 s):
-  // 0.00..1.25 s (The Beat): 0.50 freeze -> 0.50 pffft/bolt -> 0.55..1.00 relief -> 1.00..1.25 Zip finger returns to A!
+  // 0.00..1.25 s (The Beat): 0.50 freeze -> 0.50 pffft/bolt -> 0.55..1.00 relief -> 1.00..1.17 Zip reaches back ->
+  // 1.17..1.25 (16.42..16.50 s): Zip's finger LANDS on A (tiny dry click) + 1-frame bulge!
   // 1.25..1.42 s: 2-fr flash. Staggered burst: 1.42..1.92 gems pop unobscured -> 1.92..2.50 Moy tumbles & cloth lands -> 2.50..3.50 Zip gulps & bolts!
   const inBeat = lt < 1.25;
   const inFreeze = lt < 0.50;
   const inRelief = lt >= 0.55 && lt < 1.00;
-  const inReReach = lt >= 1.00 && lt < 1.25;
+  const inReReach = lt >= 1.00 && lt < 1.17;
+  const inClickBulge = lt >= 1.17 && lt < 1.25; // exact 1 frame @ 12 fps: finger lands on A + sudden bulge!
   const inFlash = lt >= 1.25 && lt < 1.42; // 2 frames @ 12 fps white-gold flash!
   const afterBurst = lt >= 1.42;
 
@@ -1852,16 +1946,29 @@ function renderShot06(t, lt, cf, opts) {
   // Gem pop release timestamps (champagne corks L->R: red, blue, yellow, green, black — FIRST and unobscured!)
   const popTimes = [1.42, 1.52, 1.62, 1.72, 1.82];
   const gemsMask = popTimes.map(pt => (lt < pt ? 1 : 0));
+  const curBulge = inClickBulge ? 6 : (lt < 0.55 ? 3 : (inRelief ? 1 : (inReReach ? 2 : 0)));
 
   drawTerraceMedBG(t, {
     shiftY,
     powerOut: afterBurst,
-    bulge: inFreeze ? 3 : (inBeat ? 2 : 0),
+    bulge: curBulge,
+    btnPressed: inClickBulge,
     pipeHot: inBeat,
     gemsMask,
     crtState: afterBurst ? "dead" : "stutter",
     showLabels: opts.showLabels,
   });
+
+  // 1-frame overpressure bulge accent ticks right as Zip's finger clicks A (16.42..16.50 s)!
+  if (inClickBulge) {
+    line(170, 141 + shiftY, 174, 137 + shiftY, 7 | EM);
+    line(192, 141 + shiftY, 188, 137 + shiftY, 10 | EM);
+    line(181, 137 + shiftY, 181, 133 + shiftY, 7 | EM);
+    // Outward pressure lines on swollen machine flanks
+    line(56, 94 + shiftY, 48, 92 + shiftY, 10 | EM);
+    line(56, 118 + shiftY, 48, 120 + shiftY, 7 | EM);
+    line(202, 94 + shiftY, 210, 92 + shiftY, 10 | EM);
+  }
 
   // 0.50 s fake-out during Beat: mouse-sized steam pffft + single falling bolt!
   if (lt >= 0.50 && lt < 0.85) {
@@ -1872,18 +1979,18 @@ function renderShot06(t, lt, cf, opts) {
   }
 
   // Moy (staggered!):
-  // 0.00..1.42: on stool with cloth over shoulder (0.00..0.55 wide-eyed freeze, 0.55..1.00 relief exhale, 1.00..1.42 startled again!)
+  // 0.00..1.42: on stool with checkered cloth over shoulder (0.00..0.55 freeze, 0.55..1.00 relief exhale, 1.00..1.42 startled!)
   // 1.42..1.92: recoils wide-eyed on stool watching the 5 gems pop FIRST (cloth still on shoulder!)
-  // 1.92..2.50: tumbles gently off stool onto grass while shoulder cloth flies off & lands clearly on terrace!
-  // 2.50..3.50: sits up blinking on grass beside landed cloth (exact Shot 13 spot: x=214, y=182+shiftY!)
+  // 1.92..2.50: tumbles gently off stool onto grass while checkered cloth flies off & lands clearly on terrace!
+  // 2.50..3.50: sits up blinking on grass beside landed checkered cloth (exact Shot 13 spot: x=210, y=178+shiftY!)
   if (lt < 1.92) {
     const recoilX = lt >= 1.42 ? 6 : 0;
-    drawStandIn("moy", 188 + recoilX, 160 + shiftY + (inRelief ? 1 : 0), {
+    drawStandIn("moy", 188 + curBulge + recoilX, 160 + shiftY + (inRelief ? 1 : 0), {
       lookX: lt >= 1.42 ? 0 : -1,
       lookY: inRelief ? 0 : -1,
       wide: !inRelief,
       happy: inRelief,
-      mouth: inRelief ? "smile" : "oh",
+      mouth: inRelief ? "smile" : (inClickBulge ? "gasp" : "oh"),
       squashY: inRelief ? -1 : 0,
       shoulderCloth: true,
       showLabel: opts.showLabels,
@@ -1893,26 +2000,25 @@ function renderShot06(t, lt, cf, opts) {
     const mx = lerp(194, 238, u);
     const my = lerp(160 + shiftY, 184 + shiftY, u) - Math.sin(u * Math.PI) * 18;
     drawStandIn("moy", mx, my, { tumble: true, showLabel: opts.showLabels });
-    // Caretaker cloth flies cleanly off Moy's shoulder & settles in clear view on the terrace!
+    // White-and-lavender checkered cloth flies cleanly off Moy's shoulder & settles in clear view on the terrace!
     const cu = clamp((lt - 1.92) / 0.55, 0, 1);
-    const clX = lerp(194, 214, cu) + Math.sin(cu * Math.PI * 2) * 5;
-    const clY = lerp(152 + shiftY, 182 + shiftY, cu) - Math.sin(cu * Math.PI) * 16;
-    box(clX, clY, 12, 5, 7 | EM, 9);
-    rectfill(clX + 2, clY + 2, 8, 2, 10 | EM);
+    const clX = lerp(194, 210, cu) + Math.sin(cu * Math.PI * 2) * 5;
+    const clY = lerp(152 + shiftY, 178 + shiftY, cu) - Math.sin(cu * Math.PI) * 16;
+    drawCloth(clX, clY, 16, 8, { wave: cu * 8, flapDir: 1 });
   } else {
     const blink = lt >= 2.75 && lt <= 2.90;
     drawStandIn("moy", 238, 184 + shiftY, {
       lookX: -1, lookY: -1, blink, squashX: 2, squashY: -2, showLabel: opts.showLabels,
     });
-    // Cloth settled clearly on terrace grass (stays here in Shots 13 & 15!)
-    box(214, 182 + shiftY, 12, 5, 7, 9);
-    rectfill(216, 184 + shiftY, 8, 2, 10);
+    // Checkered cloth settled clearly on terrace grass (stays here in Shots 13 & 15!)
+    drawCloth(210, 178 + shiftY, 16, 8);
   }
 
-  // Zip (staggered!):
+  // Zip (staggered, stays bright RED under power-out dim!):
   // 0.00..0.55: frozen hovering finger over A staring up
   // 0.55..1.00: relief — shoulders drop, relaxed exhale, hand drops away slightly
-  // 1.00..1.25: finger starts moving back toward A AGAIN right on the burst!
+  // 1.00..1.17: finger moves back down toward A button
+  // 1.17..1.25: finger LANDS squarely on A button (dry click + 1-frame bulge!) -> 1.25 flash!
   // 1.42..2.72: knocked back staring up at popping gems / empty crown
   // 2.72..2.95: big gulp -> 2.95..3.40: bolts off screen right in sneaker smoke!
   if (inBeat || inFlash) {
@@ -1920,22 +2026,35 @@ function renderShot06(t, lt, cf, opts) {
       drawStandIn("zip", 238, 178 + shiftY, {
         lean: -1, lookX: -1, lookY: 0, squashY: -2, mouth: "smile", showLabel: opts.showLabels,
       });
-      // Relaxed lowered hand
-      box(204, 156 + shiftY, 22, 4, 8, 0);
+      // Relaxed lowered hand beside Zip (clear of Moy)
+      box(212, 162 + shiftY, 16, 4, 8 | EM, 0);
     } else if (inReReach) {
-      const ru = clamp((lt - 1.00) / 0.25, 0, 1);
+      const ru = clamp((lt - 1.00) / 0.17, 0, 1);
       drawStandIn("zip", lerp(238, 232, ru), 178 + shiftY, {
         lean: Math.round(lerp(-1, -5, ru)), lookX: -1, lookY: 1, showLabel: opts.showLabels,
       });
-      // Finger moving back down toward A button again!
-      const fx = Math.round(lerp(202, 178, ru));
-      const fy = Math.round(lerp(154, 146, ru)) + shiftY;
-      box(fx, fy, 224 - fx, 4, 8, 0);
+      // Arm arching cleanly over Moy's head as finger moves back down toward A button!
+      const fx = Math.round(lerp(204, 180, ru));
+      const fy = Math.round(lerp(150, 138, ru)) + shiftY;
+      box(216, fy, 6, (164 + shiftY) - fy, 8 | EM, 0);
+      box(fx, fy, 222 - fx, 4, 8 | EM, 0);
+      box(fx - 2, fy + 1, 5, 5, 14 | EM, 0);
+    } else if (inClickBulge) {
+      drawStandIn("zip", 230, 178 + shiftY, {
+        lean: -6, lookX: -1, lookY: 1, wide: true, mouth: "oh", showLabel: opts.showLabels,
+      });
+      // Arm reaches cleanly ABOVE Moy's head (y=137+shiftY) & finger LANDS squarely DOWN onto depressed A button!
+      box(216, 138 + shiftY, 5, 28, 8 | EM, 0);
+      box(178, 137 + shiftY, 43, 4, 8 | EM, 0);
+      box(178, 140 + shiftY, 7, 7, 14 | EM, 0);
     } else {
       drawStandIn("zip", 234, 178 + shiftY, {
         lean: -4, lookX: -1, lookY: -1, wide: true, showLabel: opts.showLabels,
       });
-      box(176, 146 + shiftY, 44, 4, 8, 0);
+      // Hovering finger held 2 px above A button, arm routed cleanly above Moy's head!
+      box(216, 136 + shiftY, 5, 28, 8 | EM, 0);
+      box(178, 135 + shiftY, 43, 4, 8 | EM, 0);
+      box(176, 136 + shiftY, 6, 5, 14 | EM, 0);
     }
   } else if (lt < 2.95) {
     const gulp = lt >= 2.72 && lt < 2.92;
@@ -2024,32 +2143,25 @@ function drawGemArrival(gemIdx, lt, streakStart, hitT, x0, y0, tx, ty) {
 
 function renderShot07(t, lt, cf, opts) {
   // Brief bay split beat (t = 18.75..19.75 s, lt = 0.0..1.0 s):
-  // Five colour-coded gem trails leave Castle Hill in canonical R-B-Y-G-K stagger order
-  // and fan apart in five directions over the bay before any zone breaks.
+  // Five colour-coded gem trails leave Castle Hill in canonical crown order (R-B-Y-G-K)
+  // and fan straight toward each zone's canonical island geography (shared with Shots 01 & 16).
   drawWideIslandBG(t, { powerOut: true, gemsMissing: true, broken: {}, showLabels: opts.showLabels });
 
   const srcX = 86, srcY = 82;
-  const trails = [
-    { gemIdx: 0, launchT: 0.00, tx: 218, ty: 188, arch: -4 }, // Red -> Brick Valley (low)
-    { gemIdx: 1, launchT: 0.04, tx: 226, ty: 158, arch: 6  }, // Blue -> Chord Cove (mid-bay)
-    { gemIdx: 2, launchT: 0.08, tx: 312, ty: 56,  arch: 40 }, // Yellow -> Paint Peak (high)
-    { gemIdx: 3, launchT: 0.12, tx: 328, ty: 164, arch: 14 }, // Green -> Foley Theatre (far-right)
-    { gemIdx: 4, launchT: 0.16, tx: 278, ty: 112, arch: 28 }, // Obsidian -> Maze Meadow (upper-mid)
-  ];
-
-  for (const tr of trails) {
-    const gs = GEM_SPECS[tr.gemIdx];
-    const u = clamp((lt - tr.launchT) / 1.15, 0, 0.82);
-    if (lt < tr.launchT) continue;
+  for (const z of ISLAND_ZONES) {
+    const gs = GEM_SPECS[z.gemIdx];
+    const launchT = z.gemIdx * 0.04;
+    if (lt < launchT) continue;
+    const u = clamp((lt - launchT) / 1.15, 0, 0.84);
     for (let k = 0; k < 18; k++) {
       const tu = Math.max(0, u - k * 0.028);
-      const ax = lerp(srcX, tr.tx, tu);
-      const ay = lerp(srcY, tr.ty, tu) - Math.sin(tu * Math.PI) * tr.arch;
+      const ax = lerp(srcX, z.wide.x, tu);
+      const ay = lerp(srcY, z.wide.y, tu) - Math.sin(tu * Math.PI) * z.wide.arch;
       const sz = k < 3 ? 4 : (k < 10 ? 3 : 2);
       rectfill(ax - 1, ay - 1, sz, sz, k === 0 ? gs.hi : gs.fill);
     }
-    const gx = lerp(srcX, tr.tx, u);
-    const gy = lerp(srcY, tr.ty, u) - Math.sin(u * Math.PI) * tr.arch;
+    const gx = lerp(srcX, z.wide.x, u);
+    const gy = lerp(srcY, z.wide.y, u) - Math.sin(u * Math.PI) * z.wide.arch;
     diamond(gx, gy, 5, gs.fill, gs.rim);
     pix(gx - 1, gy - 1, gs.hi);
   }
@@ -2057,9 +2169,9 @@ function renderShot07(t, lt, cf, opts) {
 }
 
 function renderShot08(t, lt, cf, opts) {
-  // Brick Valley: Zip Overshoot Skid, Red Gem Curls Road Into Spaghetti & Zip's Guilty Stare
-  // (t = 19.75..22.50 s, lt = 0.0..2.75 s)
-  const hitT = 0.75;
+  // Brick Valley: Zip Overshoot -> Empty Still Road Beat -> Skid-Back -> Red Gem Curls Road -> 1.67 s Guilty Stare!
+  // (t = 19.75..22.75 s, lt = 0.0..3.00 s)
+  const hitT = 1.00;
   const hitX = 116, hitY = 156;
   const amp = (lt >= hitT && lt < hitT + 0.22) ? 2 : ((lt >= hitT + 0.22 && lt < hitT + 0.38) ? 1 : 0);
   const [sx, sy] = shake(t, amp);
@@ -2096,47 +2208,50 @@ function renderShot08(t, lt, cf, opts) {
   rectfill(0, 184, WORLD_W, 56, 51);
   line(0, 184, WORLD_W, 184, 0);
 
-  // Incoming red gem streak (gemIdx = 0, 0.45..0.75 s) + impact flash/ring -> lodges in a coil left!
-  const landed = drawGemArrival(0, lt, 0.45, hitT, 56, 20, hitX, hitY);
+  // Incoming red gem streak (gemIdx = 0, 0.70..1.00 s) + impact flash/ring -> lodges in a coil left!
+  const landed = drawGemArrival(0, lt, 0.70, hitT, 56, 20, hitX, hitY);
   if (landed) {
     const gPulse = Math.floor(t * 8) % 2 === 0;
     diamond(hitX, 160, 7, 8 | EM, gPulse ? (7 | EM) : 2);
     pix(hitX - 2, 158, 7 | EM);
   }
 
-  // Zip (0.25 s overshoot micro-gag with zero screen-direction break -> wide-eyed guilty stare!):
-  // 0.00..0.14: rockets L->R overshooting straight off frame right
-  // 0.14..0.38: skids back in R->L onto right shoulder (x=258) in sneaker smoke
-  // 0.38..0.52: quick relieved breath facing left over intact road
-  // 0.52..0.75: eyes snap up-left tracking the incoming red gem!
-  // 0.75..1.08: flinches upward on impact watching road curl into spaghetti
-  // 1.08..2.75: wide-eyed guilty stare left at coiled bricks & red gem + sliding sweatdrop!
-  if (lt < 0.14) {
-    const u = lt / 0.14;
-    const zx = lerp(210, 384, u);
+  // Zip overshoot gag with readable empty beat -> full 1.67 s guilty stare:
+  // 0.00..0.25 (19.75..20.00): rockets L->R overshooting straight off frame right
+  // 0.25..0.50 (20.00..20.25): EMPTY STILL ROAD ("where's Zip?")
+  // 0.50..0.75 (20.25..20.50): skids back in R->L onto right shoulder (x=258) in sneaker smoke
+  // 0.75..0.82 (20.50..20.57): quick catch-breath over intact road
+  // 0.82..1.00 (20.57..20.75): eyes snap up-left tracking the incoming red gem!
+  // 1.00..1.33 (20.75..21.08): flinches upward on impact watching road curl into spaghetti
+  // 1.33..3.00 (21.08..22.75): full 1.67 s wide-eyed guilty stare left at coiled bricks & red gem + sweatdrop!
+  if (lt < 0.25) {
+    const u = lt / 0.25;
+    const zx = lerp(120, 396, u);
     drawStandIn("zip", zx, 194, { streak: true, lookX: 1, scale: 1.25 });
-    drawSmokePuff(230, 192, 5, u * 0.6);
-  } else if (lt < 0.38) {
-    const u = (lt - 0.14) / 0.24;
+    if (u < 0.85) drawSmokePuff(180 + u * 80, 192, 5, u);
+  } else if (lt < 0.50) {
+    // Intentionally empty, still road for 0.25 s (3 frames @ 12 fps) so the overshoot gag lands!
+  } else if (lt < 0.75) {
+    const u = (lt - 0.50) / 0.25;
     const ease = 1 - (1 - u) * (1 - u);
-    const zx = lerp(374, 258, ease);
+    const zx = lerp(380, 258, ease);
     drawStandIn("zip", zx, 196, { scale: 1.45, lean: 5, lookX: -1, showLabel: opts.showLabels });
     drawSmokePuff(zx + 18, 192, 6, u * 0.7);
     drawSmokePuff(zx + 30, 188, 4, u * 0.9);
-  } else if (lt < 0.52) {
+  } else if (lt < 0.82) {
     drawStandIn("zip", 258, 196, { scale: 1.45, lean: 0, lookX: -1, happy: true, showLabel: opts.showLabels });
-    drawSmokePuff(276, 190, 4, 0.5 + (lt - 0.38) * 3);
+    drawSmokePuff(276, 190, 4, 0.5 + (lt - 0.75) * 4);
   } else if (lt < hitT) {
     drawStandIn("zip", 258, 196, { scale: 1.45, lean: 1, lookX: -1, lookY: -1, wide: true, mouth: "oh", showLabel: opts.showLabels });
-  } else if (lt < 1.08) {
+  } else if (lt < 1.33) {
     const ju = clamp((lt - hitT) / 0.22, 0, 1);
     const hop = Math.round(Math.sin(ju * Math.PI) * 9);
     drawStandIn("zip", 262, 196 - hop, {
       scale: 1.45, lean: 3, lookX: -1, lookY: 0, wide: true, mouth: "gasp", showLabel: opts.showLabels,
     });
   } else {
-    const sideGlance = lt >= 2.12 && lt <= 2.38;
-    const dartY = Math.floor((lt - 1.08) * 5) % 2 === 0 ? 0 : 1;
+    const sideGlance = lt >= 2.37 && lt <= 2.63;
+    const dartY = Math.floor((lt - 1.33) * 5) % 2 === 0 ? 0 : 1;
     drawStandIn("zip", 262, 196, {
       scale: 1.45,
       lean: 1,
@@ -2147,20 +2262,20 @@ function renderShot08(t, lt, cf, opts) {
       showLabel: opts.showLabels,
     });
     // Nervous sweatdrop sliding down right of Zip's head
-    const sy = 160 + Math.round(((lt - 1.08) * 14) % 10);
+    const sy = 160 + Math.round(((lt - 1.33) * 14) % 10);
     box(282, sy, 4, 6, 12 | EM, 0);
     pix(283, sy + 1, 7 | EM);
     // Faint curling sneaker wisp
-    const wu = ((lt - 1.08) * 1.4) % 1;
+    const wu = ((lt - 1.33) * 1.4) % 1;
     drawSmokePuff(276 + wu * 8, 192 - wu * 10, 3, wu);
   }
   return { lightKey: "DIM_OVERCAST" };
 }
 
 function renderShot09(t, lt, cf, opts) {
-  // Chord Cove: 1.0 s Intact High Tide -> Blue Gem Pulls Tide Out Baring Sand, Reverses Notes & 2x Surprised Fish!
-  // (t = 22.50..25.50 s, lt = 0.0..3.00 s)
-  const hitT = 1.00;
+  // Chord Cove: Crisp 0.5 s Intact High Tide -> Blue Gem Pulls Tide Out Baring Sand, Reverses Notes & 2x Surprised Fish!
+  // (t = 22.75..25.25 s, lt = 0.0..2.50 s)
+  const hitT = 0.50;
   const hitX = 304, hitY = 192;
   const amp = (lt >= hitT && lt < hitT + 0.17) ? 2 : 0;
   const [sx, sy] = shake(t, amp);
@@ -2178,20 +2293,18 @@ function renderShot09(t, lt, cf, opts) {
   if (tideOut > 0.05) {
     rectfill(0, waterBottom, WORLD_W, Math.round(lerp(4, 12, tideOut)), 35);
   }
-  const foamShift = Math.floor(lt * (lt < hitT ? -14 : 18));
+  const foamShift = Math.floor(lt * (lt < hitT ? -18 : 18));
   for (let fx0 = 32; fx0 < 360; fx0 += 18) {
     const fxx = 32 + (((fx0 + foamShift) % 328) + 328) % 328;
     rectfill(fxx, waterBottom - 2, 10, 3, 7);
   }
   // Exposed starfish & shell revealed on the newly bared sand once tide pulls above them!
   if (waterBottom < 176) {
-    // Tiny pink starfish at (246, 178)
     rectfill(244, 178, 5, 1, 14);
     rectfill(246, 176, 1, 5, 14);
     pix(246, 178, 7);
   }
   if (waterBottom < 184) {
-    // Tiny cream spiral shell at (210, 186)
     box(208, 184, 7, 5, 7, 9);
     pix(211, 186, 9);
   }
@@ -2200,11 +2313,11 @@ function renderShot09(t, lt, cf, opts) {
   // Continuous staff-note & wave travel: FORWARDS R->L before hitT, 0.12 s scratch pause, then BACKWARDS L->R!
   let scrollPx = 0;
   if (lt < hitT) {
-    scrollPx = -lt * 68;
+    scrollPx = -lt * 96;
   } else if (lt < hitT + 0.12) {
-    scrollPx = -hitT * 68 + Math.sin((lt - hitT) * 70) * 3; // vinyl scratch stutter!
+    scrollPx = -hitT * 96 + Math.sin((lt - hitT) * 70) * 3; // vinyl scratch stutter!
   } else {
-    scrollPx = -hitT * 68 + (lt - (hitT + 0.12)) * 78;
+    scrollPx = -hitT * 96 + (lt - (hitT + 0.12)) * 78;
   }
 
   // Bay wave ticks moving with current (kept cleanly inside water strip)
@@ -2228,43 +2341,36 @@ function renderShot09(t, lt, cf, opts) {
     line(nx + 4, ny - 13, nx + 9, ny - 10, 0);
   }
 
-  // 2x-SIZE PIXEL FISH (24x14 + tailfin): swims calmly NOSE-FIRST left (0.0..1.0 s),
-  // jerks on scratch (1.0..1.12 s), then drifts TAIL-FIRST backwards right with a WIDE-EYED SURPRISED FACE!
+  // 2x-SIZE PIXEL FISH (24x14 + tailfin): swims calmly NOSE-FIRST left (0.0..0.5 s),
+  // jerks on scratch (0.5..0.62 s), then drifts TAIL-FIRST backwards right with a WIDE-EYED SURPRISED FACE!
   let fx, fy;
   const surprised = lt >= hitT;
   if (lt < hitT) {
-    fx = lerp(286, 180, lt / hitT);
-    fy = 118 + Math.round(Math.sin(lt * 9) * 2);
+    fx = lerp(278, 180, lt / hitT);
+    fy = 118 + Math.round(Math.sin(lt * 12) * 2);
   } else if (lt < hitT + 0.12) {
     fx = 180 + Math.round(Math.sin((lt - hitT) * 90) * 2);
     fy = 118;
   } else {
-    fx = lerp(180, 330, clamp((lt - (hitT + 0.12)) / 1.78, 0, 1));
+    fx = lerp(180, 330, clamp((lt - (hitT + 0.12)) / 1.76, 0, 1));
     fy = 118 + Math.round(Math.sin(lt * 10) * 3);
   }
-  // Fish always faces left (nose & eye left, tail fin right) -> moving left = nose-first, moving right = tail-first!
-  // Dorsal fin
   trifill(fx + 8, fy, fx + 18, fy, fx + 15, fy - 5, 9 | EM);
   line(fx + 8, fy, fx + 15, fy - 5, 0); line(fx + 18, fy, fx + 15, fy - 5, 0);
-  // Big tail fin right
   trifill(fx + 22, fy + 7, fx + 33, fy - 1, fx + 33, fy + 15, 9 | EM);
   line(fx + 22, fy + 7, fx + 33, fy - 1, 0); line(fx + 22, fy + 7, fx + 33, fy + 15, 0); line(fx + 33, fy - 1, fx + 33, fy + 15, 0);
-  // 2x Body block
   box(fx, fy, 24, 14, 15 | EM, 0);
-  rectfill(fx + 2, fy + 2, 20, 3, 14 | EM); // bright top stripe
+  rectfill(fx + 2, fy + 2, 20, 3, 14 | EM);
   if (surprised) {
-    // Wide-eyed surprised face + round open 'O' mouth!
     box(fx + 4, fy + 3, 6, 6, 7 | EM, 0);
     rectfill(fx + 6, fy + 5, 2, 2, 0);
     box(fx + 1, fy + 9, 4, 4, 0, 0);
     pix(fx + 2, fy + 10, 8 | EM);
   } else {
-    // Calm forward-swimming eye & happy mouth
     rectfill(fx + 5, fy + 4, 4, 4, 7 | EM);
     rectfill(fx + 5, fy + 5, 2, 2, 0);
     line(fx + 2, fy + 10, fx + 5, fy + 10, 0);
   }
-  // Crisp comic scratch-halt ticks around fish right on vinyl-scratch reversal!
   if (lt >= hitT && lt < hitT + 0.16) {
     line(fx - 6, fy - 3, fx - 2, fy + 1, 7 | EM);
     line(fx - 6, fy + 15, fx - 2, fy + 11, 7 | EM);
@@ -2272,12 +2378,12 @@ function renderShot09(t, lt, cf, opts) {
     line(fx + 35, fy + 15, fx + 39, fy + 11, 10 | EM);
   }
 
-  // Sandy rock centre-left (high tide laps against its base; low tide bares the sand right around it!)
+  // Sandy rock centre-left
   box(82, 148, 94, 54, 53, 0);
   rectfill(86, 150, 86, 6, 31);
 
-  // Blue gem streaks down from upper-left (gemIdx = 1, 0.70..1.00 s) & splashes bottom-right -> sits on bared sand!
-  const landed = drawGemArrival(1, lt, 0.70, hitT, 56, 20, hitX, hitY);
+  // Blue gem streaks down from upper-left (gemIdx = 1, 0.22..0.50 s) & splashes bottom-right -> sits on bared sand!
+  const landed = drawGemArrival(1, lt, 0.22, hitT, 56, 20, hitX, hitY);
   if (landed) {
     if (lt < hitT + 0.30) {
       const su = (lt - hitT) / 0.30;
@@ -2291,7 +2397,7 @@ function renderShot09(t, lt, cf, opts) {
   // Chill lounging on rock in giant shades, facing coolly DOWN-RIGHT (NEVER looking up or back!)
   const inScratch = lt >= hitT && lt < hitT + 0.14;
   const tap = !inScratch && (Math.floor(lt * 4) % 2 === 1);
-  const nod = (lt >= 2.00 && lt <= 2.40) ? 2 : 0;
+  const nod = (lt >= 1.50 && lt <= 1.90) ? 2 : 0;
   const glint = Math.round(((lt * 18) % 14));
   drawStandIn("chill", 128, 150 + nod, {
     scale: 1.65,
@@ -2307,109 +2413,162 @@ function renderShot09(t, lt, cf, opts) {
 }
 
 function renderShot10(t, lt, cf, opts) {
-  // Paint Peak: Full Colour -> Yellow Gem Clangs Bucket -> Top-Down Bath-Drain -> Grey Doodle Horror & Lens Splat!
-  // (t = 26.50..30.00 s, lt = 0.0..3.50 s)
+  // Paint Peak: Full Colour -> Yellow Gem Lands IN Paint Puddle As Plughole -> Colour Swirls Into Gem ->
+  // 14% Push-In Onto High-Contrast Grey Doodle -> Glare At Gem & Swipe Brush Toward Lens!
+  // (t = 25.25..28.75 s, lt = 0.0..3.50 s)
   const hitT = 0.65;
   const drainEnd = 1.40;
   const amp = (lt >= hitT && lt < hitT + 0.20) ? 2 : 0;
   const [sx, sy] = shake(t, amp);
   CAM_X = sx; CAM_Y = sy;
 
-  // Author Paint Peak & Doodle in FULL VIBRANT COLOUR first; the live bath-drain strips colour top-to-bottom!
-  clearFB(22); // bright sky
-  // Colourful striped paint mountain behind
-  trifill(46, 168, 338, 168, 192, 34, 10);
-  trifill(86, 168, 298, 168, 192, 76, 14);
-  trifill(126, 168, 258, 168, 192, 114, 12);
-  // Decorative vivid paint drips on slope
-  rectfill(186, 56, 4, 16, 14);
-  rectfill(204, 72, 4, 14, 12);
-  rectfill(164, 92, 4, 14, 10);
-  line(46, 168, 192, 34, 0); line(338, 168, 192, 34, 0);
-  // Grassy ground & colourful spilled paint puddle foreground
-  rectfill(0, 168, WORLD_W, 72, 32);
-  ellipfill(192, 194, 96, 16, 10);
-  ellipfill(192, 194, 62, 10, 14);
-  ellip(192, 194, 96, 16, 0);
-  if (opts.showLabels) text3x5Center("PAINT PEAK", 192, 34, 7, 0);
+  const isDrained = lt >= drainEnd;
+  const isDraining = lt >= hitT && lt < drainEnd;
+  const zoomU = !isDrained ? 0 : clamp((lt - drainEnd) / 0.14, 0, 1);
+  const gemX = Math.round(lerp(256, 268, zoomU));
+  const gemY = Math.round(lerp(192, 198, zoomU));
+  const doodleX = Math.round(lerp(182, 172, zoomU));
+  const doodleY = Math.round(lerp(186, 195, zoomU));
+  const doodleScale = lerp(1.50, 1.84, zoomU);
 
-  // Metal bucket right (empty until yellow gem clangs straight into it at 0.65 s!)
-  box(274, 166, 26, 24, 6, 0);
-  rectfill(276, 168, 22, 3, 53);
-
-  // Yellow gem streaks down from upper-left (gemIdx = 2, 0.38..0.65 s) & clangs straight into bucket!
-  const landed = drawGemArrival(2, lt, 0.38, hitT, 52, 18, 287, 164);
-  if (landed) {
-    diamond(287, 164, 7, 10 | EM, 9 | EM);
-    pix(285, 162, 7 | EM);
+  // Backdrop: vivid full colour before/during swirl-drain; high-contrast pale-grey mountain + dark slate puddle after drain
+  // so grey Doodle's dark outline & white sclera stay razor-sharp!
+  if (!isDrained) {
+    clearFB(22);
+    trifill(46, 168, 338, 168, 192, 34, 10);
+    trifill(86, 168, 298, 168, 192, 76, 14);
+    trifill(126, 168, 258, 168, 192, 114, 12);
+    rectfill(186, 56, 4, 16, 14);
+    rectfill(204, 72, 4, 14, 12);
+    rectfill(164, 92, 4, 14, 10);
+    line(46, 168, 192, 34, 0); line(338, 168, 192, 34, 0);
+    rectfill(0, 168, WORLD_W, 72, 32);
+    // Vivid foreground paint puddle spanning under Doodle and the right plughole!
+    ellipfill(204, 194, 106, 18, 10);
+    ellipfill(204, 194, 72, 12, 14);
+    ellipfill(244, 194, 34, 10, 12);
+    ellip(204, 194, 106, 18, 0);
+  } else {
+    // 14% pushed-in drained scene: light pale stone mountain behind Doodle so dark-outlined grey Doodle POPS cleanly!
+    const zPad = Math.round(zoomU * 22);
+    clearFB(52); // pale overcast sky
+    trifill(46 - zPad, 174, 338 + zPad, 174, 192, 22 - Math.round(zoomU * 10), 48);
+    trifill(92 - zPad, 174, 292 + zPad, 174, 192, 66, 52);
+    line(46 - zPad, 174, 192, 22 - Math.round(zoomU * 10), 50);
+    line(338 + zPad, 174, 192, 22 - Math.round(zoomU * 10), 50);
+    rectfill(0, 174, WORLD_W, 66, 51); // mid-slate ground
+    // Drained dark-slate puddle foreground (distinct value from pale mountain AND medium-grey Doodle!)
+    ellipfill(204, 198, 112 + Math.round(zoomU * 12), 20, 54);
+    ellip(204, 198, 112 + Math.round(zoomU * 12), 20, 0);
+    // Subtle concentric dried plughole ring around the yellow gem
+    ellip(gemX, gemY, 16, 6, 51);
   }
+  if (opts.showLabels) text3x5Center("PAINT PEAK", 192, 34, 7 | EM, 0);
 
-  // Doodle centre (full colour -> swept grey top-to-bottom -> generous comic reaction!):
+  // Doodle (glaring AT THE YELLOW GEM, not at the camera, saving the direct camera look for Moy in Shot 15!):
   // 0.00..0.44 s: happy in full colour admiring mountain
   // 0.44..0.65 s: looks up-right at incoming yellow gem
-  // 0.65..1.40 s: startled wide-eyed as colour drains right down beret & body!
-  // 1.40..1.85 s: completely grey — looks down at own grey belly (0.45 s)
+  // 0.65..1.40 s: startled wide-eyed watching colour swirl off mountain & Doodle straight into gem!
+  // 1.40..1.85 s: pushed-in grey Doodle checks own grey belly (0.45 s)
   // 1.85..2.25 s: horror gasp (beret jumps up, wide eyes, mouth gasp, 0.40 s)
-  // 2.25..2.65 s: glares dead-centre into camera & whips brush forward (2.48 s)
-  // 2.65..3.50 s: fumes centre while grey splat sticks 0.40 s (2.65..3.05) & wipes cleanly off (3.05..3.45)!
+  // 2.25..2.65 s: glares furiously down-right AT THE YELLOW GEM & swipes brush angrily toward upper-right lens!
+  // 2.65..3.50 s: fumes glaring at gem while grey splat sticks 0.40 s & wipes cleanly off!
   let lookX = 0, lookY = 0, happy = false, wide = false, glare = false, mouth = null, hatLift = 0, squashX = 0, squashY = 0;
   if (lt < 0.44) {
     happy = true; lookX = 0; lookY = -1;
   } else if (lt < hitT) {
     lookX = 1; lookY = -1; wide = true;
   } else if (lt < drainEnd) {
-    lookX = lt < 1.00 ? 1 : 0; lookY = lt < 1.05 ? 0 : 1; wide = true; mouth = "oh";
+    lookX = 1; lookY = 1; wide = true; mouth = "oh";
   } else if (lt < 1.85) {
-    lookY = 1;
+    lookX = 0; lookY = 1;
   } else if (lt < 2.25) {
-    lookY = 1; wide = true; mouth = "gasp"; hatLift = 5; squashX = -2; squashY = 3;
+    lookX = 0; lookY = 1; wide = true; mouth = "gasp"; hatLift = 6; squashX = -2; squashY = 3;
   } else if (lt < 2.65) {
-    lookX = 0; lookY = 0; glare = true; squashX = 2; squashY = -2;
+    lookX = 1; lookY = 1; glare = true; squashX = 2; squashY = -2;
   } else {
-    lookX = 0; lookY = 0; glare = true;
+    lookX = 1; lookY = 1; glare = true;
     squashX = Math.floor(cf) % 2 === 0 ? 1 : -1;
   }
-  drawStandIn("doodle", 192, 186, {
-    scale: 1.5, lookX, lookY, happy, wide, glare, mouth, hatLift, squashX, squashY, showLabel: opts.showLabels,
+  drawStandIn("doodle", doodleX, doodleY, {
+    scale: doodleScale,
+    lookX, lookY, happy, wide, glare, mouth, hatLift, squashX, squashY,
+    subjectToLighting: !isDrained,
+    greyDrained: isDrained,
+    showLabel: opts.showLabels,
   });
 
-  // Paintbrush prop (colourful yellow paint tip before drain, flat grey after!)
+  // Paintbrush prop (colourful yellow tip before drain; dark-outlined grey brush swiping angrily toward lens!)
   const whip = lt >= 2.45 && lt <= 2.68;
-  const tipCol = lt < drainEnd ? 10 : 50;
+  const tipCol = !isDrained ? 10 : (50 | EM);
   if (whip) {
-    line(208, 168, 256, 118, 0);
-    line(209, 168, 257, 118, 53);
-    circfill(258, 116, 5, 50);
+    line(doodleX + 18, doodleY - 18, 262, 108, 0);
+    line(doodleX + 19, doodleY - 18, 263, 108, 53 | EM);
+    line(doodleX + 20, doodleY - 17, 264, 109, 0);
+    circfill(264, 106, 6, 50 | EM);
+    circ(264, 106, 6, 0);
   } else {
-    line(210, 174, 226, 152, 0);
-    rectfill(224, 148, 5, 6, tipCol);
+    const bx0 = doodleX + Math.round(14 * doodleScale / 1.5);
+    const by0 = doodleY - 12;
+    line(bx0, by0, bx0 + 18, by0 - 22, 0);
+    line(bx0 + 1, by0, bx0 + 19, by0 - 22, isDrained ? (53 | EM) : 4);
+    box(bx0 + 15, by0 - 26, 6, 7, tipCol, 0);
   }
 
-  // LIVE TOP-TO-BOTTOM BATH-DRAIN SWEEP (0.65..1.40 s): drains every non-EM pixel above drainY to DRAINED_MONO!
-  if (lt >= hitT && lt < drainEnd) {
+  // LIVE SWIRL-DRAIN INTO THE YELLOW GEM PLUGHOLE (0.65..1.40 s)!
+  // Drains farthest/highest pixels first toward (gemX, gemY) AND draws converging paint ribbons swirling into the gem!
+  if (isDraining) {
     const drainU = clamp((lt - hitT) / (drainEnd - hitT), 0, 1);
-    const drainY = Math.round(lerp(18, WORLD_H, drainU));
     const monoLut = LIGHTING_LUTS.DRAINED_MONO;
-    const maxRow = clamp(drainY, 0, WORLD_H);
-    for (let y = 0; y < maxRow; y++) {
+    const thresh = drainU * 1.18;
+    for (let y = 0; y < WORLD_H; y++) {
       const row = y * WORLD_W;
+      const yTerm = (1 - y / 215) * 0.52;
       for (let x = 0; x < WORLD_W; x++) {
         const raw = FB[row + x];
-        if ((raw & EM) === 0) FB[row + x] = monoLut[raw & 63];
+        if ((raw & EM) !== 0) continue;
+        const dTerm = Math.min(1, Math.hypot(x - gemX, y - gemY) / 260) * 0.48;
+        if (yTerm + dTerm >= 1.0 - thresh) {
+          FB[row + x] = monoLut[raw & 63];
+        }
       }
     }
-    // Crisp receding drain-tide line + dripping ticks so the bath-drain reads even in a still frame!
-    if (drainY > 20 && drainY < WORLD_H - 4) {
-      for (let x = 36; x < 348; x++) {
-        if ((x + Math.floor(lt * 40)) % 4 !== 0) pix(x, drainY, 48);
-        pix(x, drainY - 1, 50);
-      }
-      for (let d = 0; d < 7; d++) {
-        const dx = 72 + d * 38;
-        rectfill(dx, drainY, 3, 5 + (d % 3) * 3, 50);
+    // Vivid paint ribbons visibly swirling down from mountain peak & Doodle into the gem whirlpool!
+    const ribbonSources = [
+      { x0: 192, y0: 54,  col: 10 | EM, bend: -28 }, // yellow peak ribbon
+      { x0: 146, y0: 112, col: 14 | EM, bend: 18  }, // magenta slope ribbon
+      { x0: 184, y0: 162, col: 10 | EM, bend: -14 }, // Doodle's own colour draining straight out!
+      { x0: 218, y0: 126, col: 12 | EM, bend: 24  }, // cyan ribbon
+    ];
+    for (let r = 0; r < ribbonSources.length; r++) {
+      const rs = ribbonSources[r];
+      const headU = clamp(drainU * 1.35 - r * 0.06, 0, 1);
+      const tailU = clamp(drainU * 1.15 - 0.55, 0, 0.92);
+      for (let s = 0; s <= 18; s++) {
+        const u = lerp(tailU, headU, s / 18);
+        const swirl = Math.sin(u * Math.PI * 2 + lt * 12 + r) * (1 - u) * 14;
+        const rx = lerp(rs.x0, gemX, u) + Math.sin(u * Math.PI) * rs.bend + swirl;
+        const ry = lerp(rs.y0, gemY, u) + Math.sin(u * Math.PI) * 10;
+        const sz = s > 12 ? 4 : 3;
+        rectfill(rx - 1, ry - 1, sz, sz, rs.col);
       }
     }
-    return { lightKey: "MORNING" };
+    // Spinning whirlpool vortex right around the yellow gem plughole!
+    const vRad = Math.round(lerp(24, 9, drainU));
+    ellip(gemX, gemY, vRad, Math.max(4, Math.round(vRad * 0.4)), 10 | EM);
+    ellip(gemX, gemY, Math.max(6, vRad - 6), Math.max(3, Math.round((vRad - 6) * 0.4)), 14 | EM);
+    const spinA = lt * 18;
+    for (let k = 0; k < 4; k++) {
+      const a = spinA + k * Math.PI * 0.5;
+      rectfill(gemX + Math.cos(a) * vRad * 0.7, gemY + Math.sin(a) * vRad * 0.28, 3, 2, 7 | EM);
+    }
+  }
+
+  // Yellow gem streaks down from upper-left (gemIdx = 2, 0.38..0.65 s) & lands IN the paint puddle!
+  const landed = drawGemArrival(2, lt, 0.38, hitT, 52, 18, gemX, gemY);
+  if (landed) {
+    diamond(gemX, gemY, 7, 10 | EM, 9 | EM);
+    pix(gemX - 2, gemY - 2, 7 | EM);
   }
 
   // GREY PAINT SPLAT on upper-right lens corner (2.65..3.05 stick 0.40 s -> 3.05..3.45 squeak cleanly off!)
@@ -2417,26 +2576,26 @@ function renderShot10(t, lt, cf, opts) {
     const slide = lt < 3.05 ? 0 : lerp(0, 175, (lt - 3.05) / 0.40);
     const sxp = 286, syp = Math.round(62 + slide);
     if (slide > 0) {
-      rectfill(sxp - 16, 46, 32, Math.round(slide), 49);
+      rectfill(sxp - 16, 46, 32, Math.round(slide), 49 | EM);
     }
-    circfill(sxp - 24, syp - 14, 4, 50);
-    circfill(sxp + 25, syp - 10, 5, 50);
-    circfill(sxp + 24, syp + 18, 4, 50);
-    circfill(sxp - 16, syp + 24, 5, 50);
-    circfill(sxp, syp, 22, 50);
-    circfill(sxp - 18, syp - 6, 10, 50);
-    circfill(sxp + 16, syp + 12, 12, 50);
-    circfill(sxp - 6, syp + 20, 8, 50);
-    circfill(sxp - 4, syp - 4, 14, 49);
+    circfill(sxp - 24, syp - 14, 4, 50 | EM);
+    circfill(sxp + 25, syp - 10, 5, 50 | EM);
+    circfill(sxp + 24, syp + 18, 4, 50 | EM);
+    circfill(sxp - 16, syp + 24, 5, 50 | EM);
+    circfill(sxp, syp, 22, 50 | EM);
+    circfill(sxp - 18, syp - 6, 10, 50 | EM);
+    circfill(sxp + 16, syp + 12, 12, 50 | EM);
+    circfill(sxp - 6, syp + 20, 8, 50 | EM);
+    circfill(sxp - 4, syp - 4, 14, 49 | EM);
     circ(sxp, syp, 22, 0);
   }
 
-  return { lightKey: lt >= drainEnd ? "DRAINED_MONO" : "MORNING" };
+  return { lightKey: "MORNING" };
 }
 
 function renderShot11(t, lt, cf, opts) {
   // Foley Theatre: Lit Lively Theatre -> Green Gem Blackout & Dead Silence -> Boom Bellows & Cloud Plops!
-  // (t = 30.00..33.25 s, lt = 0.0..3.25 s)
+  // (t = 28.75..32.00 s, lt = 0.0..3.25 s)
   // 0.00..0.65 lit & chasing, 0.38..0.65 green gem streaks in, 0.65..0.95 power-down blackout,
   // 0.95..1.45 dead silence (Boom pops out at 1.18), 1.45..1.75 inhale, 1.75..2.35 BELLOW (4 px shake), 2.35..3.25 cloud plop!
   const hitT = 0.65;
@@ -2546,108 +2705,146 @@ function renderShot11(t, lt, cf, opts) {
 }
 
 function renderShot12(t, lt, cf, opts) {
-  // Maze Meadow: 1.0 s Intact Straight Patrol Leg -> Obsidian Gem Shuffles Maze & Spins Bot -> Grim Deadpan -> Right-Side Bunny Ear!
-  // (t = 32.25..35.25 s, lt = 0.0..3.00 s)
+  // Maze Meadow: 1.0 s Straight 5-Tile Stone Path & Patrol -> Obsidian Gem (Brightest Silver Bezel Glint!)
+  // -> Sliding-Puzzle Broken Zigzag & Dizzy Bot -> Grim In Front Of Lighter Grey Hedge With Cool Rim -> Right Bunny Ear!
+  // (t = 32.00..35.00 s, lt = 0.0..3.00 s)
   const hitT = 1.00;
   const amp = (lt >= hitT && lt < hitT + 0.17) ? 1 : 0;
   const [sx, sy] = shake(t, amp);
   CAM_X = sx; CAM_Y = sy;
 
-  clearFB(54);
-  rectfill(0, 0, WORLD_W, 86, 60);  // cool slate sky
-  rectfill(0, 168, WORLD_W, 72, 51); // stone maze path
+  clearFB(32); // deep meadow lawn so light stone tiles & gleaming gem pop clearly!
+  rectfill(0, 0, WORLD_W, 82, 60);  // cool slate overcast sky
+  rectfill(0, 82, WORLD_W, 56, 3);  // dark hedge treeline backdrop
+  rectfill(0, 138, WORLD_W, 102, 32); // meadow turf foreground
 
-  // Code-block hedges: neat & aligned (0.0..1.00) -> two snappy clack-shuffles into scrambled offsets (1.00..1.38)!
+  // Upper notched code-block hedges left (shift crisply alongside the sliding path tiles!)
   const s1 = clamp((lt - hitT) / 0.16, 0, 1);
-  const s2 = clamp((lt - (hitT + 0.22)) / 0.16, 0, 1);
-  const h1x = Math.round(lerp(46, 34, s1));
-  const h1w = Math.round(lerp(74, 86, s1));
-  const h2x = Math.round(lerp(130, 136, s2));
-  const h2y = Math.round(lerp(78, 88, s2));
-  const h2h = Math.round(lerp(94, 84, s2));
+  const s2 = clamp((lt - (hitT + 0.20)) / 0.16, 0, 1);
+  const h1x = Math.round(lerp(42, 32, s1));
+  const h2x = Math.round(lerp(114, 126, s2));
+  box(h1x, 70, 64, 66, 3, 0);
+  rectfill(h1x + 22, 70, 16, 7, 60);
+  box(h2x, 72, 56, 64, 32, 0);
+  rectfill(h2x + 18, 72, 14, 7, 60);
 
-  box(h1x, 78, h1w, 94, 3, 0);
-  box(h2x, h2y, 64, h2h, 32, 0);
-  // Code-block notches on hedges
-  rectfill(h1x + 24, 78, 18, 8, 60);
-  rectfill(h2x + 20, h2y, 16, 8, 60);
-  // Crisp clack motion ticks on both sides of sliding hedges!
-  if ((s1 > 0 && s1 < 1) || (s2 > 0 && s2 < 1)) {
-    line(122, 92, 132, 92, 7 | EM);
-    line(122, 118, 132, 118, 7 | EM);
-    line(202, 100, 212, 100, 7 | EM);
-    line(202, 124, 212, 124, 7 | EM);
+  // LIGHTER COOL-GREY HEDGE / PARAPET WALL beside arch (x=186..278, y=64..160):
+  // Grim steps out squarely IN FRONT OF this bright cool-grey wall — NEVER inside the black arch mouth!
+  box(186, 64, 94, 96, 49, 0);
+  rectfill(188, 66, 90, 6, 48); // light top bevel
+  rectfill(188, 146, 90, 12, 50); // base plinth
+  rectfill(222, 64, 18, 7, 60); // code-block notch
+
+  // Obsidian-keystoned hedge arch far-right (x=278..342), doorway x=294..326
+  box(278, 58, 64, 104, 3, 0);
+  box(294, 80, 34, 82, 0, 55); // dark doorway interior
+  diamond(311, 70, 7, 55 | EM, 48 | EM); // gleaming obsidian keystone
+  pix(309, 68, 7 | EM);
+
+  // FIVE STRAIGHT LIGHT-STONE PATH TILES (before impact) -> SLIDING-PUZZLE BROKEN ZIGZAG (after impact)!
+  const tileSpec = [
+    { x0: 44,  y0: 164, x1: 42,  y1: 142, stage: 1 },
+    { x0: 78,  y0: 164, x1: 86,  y1: 192, stage: 1 },
+    { x0: 112, y0: 164, x1: 122, y1: 142, stage: 2 },
+    { x0: 146, y0: 164, x1: 148, y1: 192, stage: 2 },
+    { x0: 180, y0: 164, x1: 186, y1: 146, stage: 1 },
+  ];
+  for (let i = 0; i < tileSpec.length; i++) {
+    const ts = tileSpec[i];
+    const u = ts.stage === 1 ? s1 : s2;
+    const tx = Math.round(lerp(ts.x0, ts.x1, u));
+    const ty = Math.round(lerp(ts.y0, ts.y1, u));
+    // Crisp sliding-puzzle pale stone tile with bevel + chevron step mark
+    box(tx, ty, 30, 22, 52 | EM, 0);
+    rectfill(tx + 2, ty + 2, 26, 3, 7 | EM);
+    rectfill(tx + 2, ty + 17, 26, 3, 50);
+    rectfill(tx + 12, ty + 9, 6, 4, 49);
+    // Motion clack lines while sliding!
+    if (u > 0.05 && u < 0.95) {
+      const dir = ts.y1 > ts.y0 ? -1 : 1;
+      line(tx + 8, ty + (dir > 0 ? 24 : -3), tx + 8, ty + (dir > 0 ? 30 : -9), 7 | EM);
+      line(tx + 22, ty + (dir > 0 ? 24 : -3), tx + 22, ty + (dir > 0 ? 30 : -9), 7 | EM);
+    }
   }
-  if (opts.showLabels) text3x5Center("MAZE MEADOW", 116, 66, 7 | EM, 0);
+  if (opts.showLabels) text3x5Center("MAZE MEADOW", 116, 56, 7 | EM, 0);
 
-  // Guard-bot: ONE FULL STRAIGHT HORIZONTAL PATROL LEG (0.0..1.00 s: x=64 -> x=174) -> snaps into tight dizzy circles on impact!
+  // Guard-bot: walks straight L->R along the 5 light-stone tiles (0.0..1.0 s) -> spins dizzy between broken zigzag tiles!
   let bx, by, eyeOff;
   if (lt < hitT) {
-    bx = Math.round(lerp(64, 174, lt / hitT));
-    by = 136 - Math.round(Math.abs(Math.sin(lt * 10)) * 2);
+    bx = Math.round(lerp(56, 194, lt / hitT));
+    by = 166 - Math.round(Math.abs(Math.sin(lt * 10)) * 2);
     eyeOff = 2;
   } else {
     const spinT = lt - hitT;
-    bx = 152 + Math.round(Math.cos(spinT * 15) * 10);
-    by = 136 + Math.round(Math.sin(spinT * 15) * 5);
-    eyeOff = Math.round(Math.cos(spinT * 15) * 3);
+    bx = 136 + Math.round(Math.cos(spinT * 16) * 12);
+    by = 174 + Math.round(Math.sin(spinT * 16) * 7);
+    eyeOff = Math.round(Math.cos(spinT * 16) * 3);
   }
-  box(bx - 7, by - 7, 14, 14, 6, 0);
-  rectfill(bx - 3 + eyeOff, by - 2, 6, 3, 8 | EM);
+  box(bx - 7, by - 7, 14, 14, 6 | EM, 0);
+  rectfill(bx - 5, by - 5, 10, 2, 7 | EM);
+  rectfill(bx - 3 + eyeOff, by - 1, 6, 3, 8 | EM);
   if (lt >= hitT) {
-    // Two dizzy orbiting pixels above spinning guard-bot
-    const ang = (lt - hitT) * 20;
-    rectfill(bx + Math.round(Math.sin(ang) * 7) - 1, by - 12, 2, 2, 10 | EM);
-    rectfill(bx - Math.round(Math.sin(ang) * 7) - 1, by - 10, 2, 2, 7 | EM);
+    // Crisp bright orbiting dizzy stars/marks above spinning guard-bot!
+    const ang = (lt - hitT) * 18;
+    for (let d = 0; d < 3; d++) {
+      const a = ang + d * (Math.PI * 2 / 3);
+      const dx = bx + Math.round(Math.cos(a) * 10);
+      const dy = by - 13 + Math.round(Math.sin(a) * 3);
+      rectfill(dx - 1, dy - 1, 3, 3, (d === 0 ? 7 : 10) | EM);
+    }
   }
 
-  // Obsidian-keystoned hedge arch centre-right
-  box(218, 66, 106, 108, 3, 0);
-  box(238, 86, 66, 88, 0, 55); // dark doorway interior
-  diamond(271, 76, 8, 55, 6);  // obsidian keystone
-
-  // Obsidian gem streaks down from upper-left (gemIdx = 4, 0.72..1.00 s) & lands on stone path bottom-left!
-  const landed = drawGemArrival(4, lt, 0.72, hitT, 48, 18, 96, 192);
+  // Obsidian gem streaks down from upper-left (gemIdx = 4, 0.72..1.00 s) & lands bottom-left foreground
+  // with a GLEAMING SILVER BEZEL GLINT — brightest focal point in frame (this is the gem the map sends Moy to first)!
+  const gemX = 62, gemY = 198;
+  const landed = drawGemArrival(4, lt, 0.72, hitT, 48, 18, gemX, gemY);
   if (landed) {
-    diamond(96, 192, 6, 55 | EM, 6 | EM);
-    pix(94, 190, 7 | EM);
+    // Dark turf halo + gleaming silver-white bezel + animated 4-point star glint!
+    ellipfill(gemX, gemY + 4, 11, 4, 0);
+    diamond(gemX, gemY, 8, 7 | EM, 48 | EM);   // gleaming silver-white bezel rim
+    diamond(gemX, gemY, 5, 55 | EM, 6 | EM);   // deep obsidian gem face
+    pix(gemX - 2, gemY - 2, 7 | EM);
+    pix(gemX + 2, gemY + 1, 48 | EM);
+    const glintR = 4 + Math.round(Math.abs(Math.sin(lt * 10)) * 4);
+    line(gemX - 3 - glintR, gemY - 4, gemX - 3 + glintR, gemY - 4, 7 | EM);
+    line(gemX - 3, gemY - 4 - glintR, gemX - 3, gemY - 4 + glintR, 7 | EM);
+    rectfill(gemX - 4, gemY - 5, 3, 3, 7 | EM);
   }
 
   // Grim (lt = 1.35..2.72 s):
-  // 1.35..1.65 steps calmly out facing left -> 1.65..2.15 DEADPAN HOLD (0.50 s!) ->
-  // 2.15..2.45 tiny satisfied smirk + nod -> 2.45..2.72 turns right & ducks back inside!
+  // Steps ALL THE WAY OUT from arch to gx=232 squarely IN FRONT OF THE LIGHTER COOL-GREY WALL (never inside dark arch mouth!):
+  // 1.35..1.65 steps out -> 1.65..2.15 DEADPAN HOLD (0.50 s!) -> 2.15..2.45 smirk + nod -> 2.45..2.72 turns right & ducks back inside!
   if (lt >= 1.35) {
     const glt = lt - 1.35;
-    let gx = 224, gy = 186, lookX = -1, mouth = null;
+    let gx = 232, gy = 160, lookX = -1, mouth = null;
     if (glt < 0.30) {
-      gx = lerp(262, 224, glt / 0.30);
+      gx = lerp(296, 232, glt / 0.30);
       lookX = -1;
     } else if (glt < 0.80) {
-      gx = 224; lookX = -1;
+      gx = 232; lookX = -1;
     } else if (glt < 1.10) {
-      gx = 224; lookX = -1; mouth = "smirk";
-      if (glt >= 0.88 && glt <= 1.04) gy = 188;
+      gx = 232; lookX = -1; mouth = "smirk";
+      if (glt >= 0.88 && glt <= 1.04) gy = 162;
     } else {
       const u = clamp((glt - 1.10) / 0.27, 0, 1);
-      gx = lerp(224, 268, u);
+      gx = lerp(232, 304, u);
       lookX = 1;
     }
-    if (gx < 264) {
-      drawStandIn("grim", gx, gy, { scale: 1.45, lookX, mouth, showLabel: opts.showLabels });
+    if (gx < 298) {
+      drawStandIn("grim", gx, gy, { scale: 1.5, lookX, mouth, showLabel: opts.showLabels });
     }
   }
 
-  // Right-side low hedge bush beside Grim's exit (gives the pink bunny ear an unmistakable perch on Grim's exit side!)
-  box(322, 152, 24, 22, 32, 0);
+  // Right-side low hedge bush beside Grim's exit (inside safe box x <= 348)
+  box(326, 146, 20, 22, 32, 0);
 
-  // OWNER DECISION #3 (Round 2 timing): Pink plush bunny ear peeks ONLY AFTER Grim turns (2.45 s),
-  // on the SAME right side as Grim's exit, holding ~0.5 s cleanly where the viewer's eye is already travelling!
+  // Pink plush bunny ear peeks ONLY AFTER Grim turns (2.45 s), on the SAME right side as Grim's exit (~0.5 s)!
   if (lt >= 2.45 && lt <= 3.00) {
     let peek = 1;
     if (lt < 2.53) peek = (lt - 2.45) / 0.08;
     else if (lt > 2.93) peek = 1 - (lt - 2.93) / 0.07;
     const earH = Math.max(2, Math.round(15 * clamp(peek, 0, 1)));
-    const ex = 330, ey = 152 - earH;
+    const ex = 332, ey = 146 - earH;
     box(ex, ey, 7, earH + 2, 14 | EM, 0);
     if (earH > 5) rectfill(ex + 2, ey + 2, 3, earH - 3, 7 | EM);
   }
@@ -2656,8 +2853,8 @@ function renderShot12(t, lt, cf, opts) {
 }
 
 function renderShot13(t, lt, cf, opts) {
-  // Moy Alone (0.75 s), Cog Arrives, Endless Blueprint (1.0 s) & Empty Crown Freeze (NO hatch!)
-  // (t = 35.25..38.50 s, lt = 0.0..3.25 s)
+  // Moy Alone (0.75 s), Cog Arrives, Endless Blueprint (1.0 s, final panel shows machine WITH 5 coloured gems!) & 0.40 s Crown Freeze
+  // (t = 35.00..38.00 s, lt = 0.0..3.00 s)
   drawTerraceMedBG(t, {
     powerOut: true,
     gemsMask: [0, 0, 0, 0, 0],
@@ -2665,14 +2862,13 @@ function renderShot13(t, lt, cf, opts) {
     showLabels: opts.showLabels,
   });
 
-  // Fallen polishing cloth lying in EXACT Shot 06 landing spot on terrace (x=214, y=182) — stays visible all shot!
-  box(214, 182, 12, 5, 7, 9);
-  rectfill(216, 184, 8, 2, 10);
+  // Fallen white-and-lavender checkered cloth lying in EXACT Shot 06 landing spot on terrace (x=210, y=178)!
+  drawCloth(210, 178, 16, 8);
 
-  // Moy (x=238, y=184):
+  // Moy (x=238, y=184, protected lavender!):
   // 0.00..0.75 s: ALONE beat — sitting drooping on grass looking sadly up-left at the empty crown!
   // 0.75..1.45 s: lifts head slightly watching Cog stride in
-  // 1.45..3.25 s: glances down blinking as the endless blueprint shoots past Moy's feet!
+  // 1.45..3.00 s: glances down blinking as the endless blueprint shoots past Moy's feet!
   const alonePhase = lt < 0.75;
   const bpPast = lt >= 1.45;
   drawStandIn("moy", 238, 184, {
@@ -2685,24 +2881,43 @@ function renderShot13(t, lt, cf, opts) {
     showLabel: opts.showLabels,
   });
 
-  // Endless Blueprint Strip shooting L->R past Moy's feet & unrolling endlessly off screen right! (1.35..3.25 s)
+  // Endless Blueprint Strip shooting L->R past Moy's feet on terrace floor & unrolling endlessly off right! (1.35..3.00 s)
+  // Blueprint payoff: inside the 1.0 s unroll, the final schematic panel rolling into view near Cog shows
+  // the Game Machine drawn WITH FIVE COLOURED GEMS — that is the plan, and the plan needs the gems!
   if (lt >= 1.35) {
     const u = clamp((lt - 1.35) / 0.35, 0, 1);
-    const bpStart = 178;
-    const bpEnd = Math.round(lerp(186, WORLD_W, u));
-    const bpY = 166;
-    box(bpStart, bpY, bpEnd - bpStart, 12, 12 | EM, 1);
-    // Continuously scrolling white grid lines proving it keeps unrolling endlessly off-right!
-    const scroll = Math.floor((lt - 1.35) * 90) % 16;
-    for (let x = bpStart + scroll; x < bpEnd; x += 16) {
-      line(x, bpY + 1, x, bpY + 10, 7 | EM);
+    const bpStart = 174;
+    const bpEnd = Math.round(lerp(184, WORLD_W, u));
+    const bpY = 188;
+    const bpH = 22;
+    box(bpStart, bpY, bpEnd - bpStart, bpH, 12 | EM, 1);
+    const scroll = Math.floor((lt - 1.35) * 90) % 18;
+    for (let x = bpStart + scroll; x < bpEnd; x += 18) {
+      line(x, bpY + 1, x, bpY + bpH - 2, 27 | EM);
     }
-    line(bpStart, bpY + 6, bpEnd, bpY + 6, 27 | EM);
-    if (u < 1) box(bpEnd - 6, bpY - 2, 8, 16, 7 | EM, 1);
+    line(bpStart + 1, bpY + 11, bpEnd - 1, bpY + 11, 27 | EM);
+    // Final schematic panel rolling into place right beside Cog (1.75..3.00 s): mini machine + 5 coloured gems!
+    if (lt >= 1.75) {
+      const pu = clamp((lt - 1.75) / 0.28, 0, 1);
+      const px = Math.round(lerp(bpStart + 2, 184, pu));
+      const py = bpY + 2;
+      box(px, py, 56, 18, 1 | EM, 7 | EM);
+      // Mini white-line Game Machine body + screen
+      rect(px + 12, py + 7, 32, 9, 7 | EM);
+      rect(px + 17, py + 9, 22, 5, 27 | EM);
+      // FIVE COLOURED GEM DOTS crowning the schematic machine (R-B-Y-G-K — the plan needs gems!)
+      for (let g = 0; g < 5; g++) {
+        const gx = px + 14 + g * 7;
+        const gy = py + 4 - (g === 2 ? 1 : 0);
+        rectfill(gx - 1, gy - 1, 3, 3, GEM_SPECS[g].fill);
+        if (g === 4) rect(gx - 2, gy - 2, 5, 5, 7 | EM);
+      }
+    }
+    if (u < 1) box(bpEnd - 6, bpY - 2, 8, bpH + 4, 7 | EM, 1);
   }
 
   // Cog enters ONLY AFTER Moy's 0.75 s alone beat!
-  // 0.75..1.35: strides briskly L->R -> 1.35..2.35: full 1.0 s blueprint gag -> 2.35..3.25: looks up at empty crown & freezes rigid (NO hatch)!
+  // 0.75..1.35: strides briskly L->R -> 1.35..2.35: full 1.0 s blueprint gag -> 2.35..2.60: looks up -> 2.60..3.00: 0.40 s rigid freeze!
   if (lt >= 0.75) {
     let cx = 166, cy = 180, lean = 0, lookX = 1, lookY = 0, wide = false;
     if (lt < 1.35) {
@@ -2716,7 +2931,7 @@ function renderShot13(t, lt, cf, opts) {
       cx = lerp(166, 158, (lt - 2.35) / 0.25);
       lookX = -1; lookY = -1; lean = -2;
     } else {
-      // FREEZES RIGID staring straight up at the five empty crown sockets!
+      // FREEZES RIGID (0.40 s) staring straight up at the five empty crown sockets!
       cx = 158; lookX = -1; lookY = -1; wide = true;
     }
     drawStandIn("cog", cx, cy, { lean, lookX, lookY, wide, showLabel: opts.showLabels });
@@ -2732,8 +2947,9 @@ function renderShot13(t, lt, cf, opts) {
 }
 
 function renderShot14(t, lt, cf, opts) {
-  // Close-Up Insert: Cog's Realisation — Wrench Taps All 5 Empty Sockets L->R (Red..Black) & Slumps!
-  // (t = 38.50..40.00 s, lt = 0.0..1.50 s)
+  // Close-Up Insert: Cog's Realisation — Wrench Taps All 5 Sockets L->R Flashing 2-Frame Coloured Gem Ghosts,
+  // Then Lifts Wrench, Looks Wrench -> Empty Sockets, Drops Wrench & Gives Clear Palms-Up "Can't" Shrug!
+  // (t = 38.00..39.50 s, lt = 0.0..1.50 s)
   clearFB(55);
   // Curved dark stone crown arch filling frame
   ellipfill(192, 148, 158, 112, 54);
@@ -2745,20 +2961,47 @@ function renderShot14(t, lt, cf, opts) {
   const sockets = [
     [94, 108], [140, 82], [192, 72], [244, 82], [290, 108],
   ];
-  const tapTimes = [0.08, 0.25, 0.42, 0.58, 0.75];
+  const tapTimes = [0.06, 0.21, 0.36, 0.51, 0.66];
 
   let activeTapIdx = -1;
   for (let i = 0; i < 5; i++) {
-    if (Math.abs(lt - tapTimes[i]) <= 0.065) activeTapIdx = i;
+    if (Math.abs(lt - tapTimes[i]) <= 0.055) activeTapIdx = i;
   }
 
   for (let i = 0; i < 5; i++) {
     const [sx, sy] = sockets[i];
+    const gs = GEM_SPECS[i];
     const isTapped = i === activeTapIdx;
+    const ghostAge = lt - tapTimes[i];
+    const ghostFrame1 = ghostAge >= 0 && ghostAge < 0.085;  // Frame 1 (12 fps): bright coloured gem ghost
+    const ghostFrame2 = ghostAge >= 0.085 && ghostAge < 0.17; // Frame 2 (12 fps): fading ghost rim -> back to hollow!
+
     diamond(sx, sy, 17, 0, isTapped ? (7 | EM) : (49 | EM));
     diamond(sx, sy, 14, 0, isTapped ? (48 | EM) : 51);
     rectfill(sx - 5, sy + 14, 10, 3, 55);
-    // Crisp hollow metallic vibration ring ticks on the exact socket being tapped!
+
+    // 2-frame coloured gem ghost tying every hollow socket to its missing gem colour (R, B, Y, G, K)!
+    if (ghostFrame1) {
+      if (i === 4) {
+        // Obsidian gem ghost: bright silver-white bezel + dark obsidian core so it flashes unmistakably!
+        diamond(sx, sy, 12, 48 | EM, 7 | EM);
+        diamond(sx, sy, 8, 55 | EM, 6 | EM);
+        pix(sx - 3, sy - 3, 7 | EM);
+        pix(sx + 3, sy - 3, 7 | EM);
+      } else {
+        diamond(sx, sy, 12, gs.fill, 7 | EM);
+        diamond(sx, sy, 6, 0, gs.hi); // hollow phantom center so it reads as a ghost, not a seated gem!
+        pix(sx - 4, sy - 4, 7 | EM);
+      }
+    } else if (ghostFrame2) {
+      const fadeCol = i === 4 ? (48 | EM) : gs.fill;
+      diamond(sx, sy, 11, 0, fadeCol);
+      pix(sx, sy - 12, fadeCol);
+      pix(sx, sy + 12, fadeCol);
+      pix(sx - 12, sy, fadeCol);
+      pix(sx + 12, sy, fadeCol);
+    }
+
     if (isTapped) {
       line(sx - 22, sy - 6, sx - 18, sy - 2, 7 | EM);
       line(sx + 18, sy - 2, sx + 22, sy - 6, 7 | EM);
@@ -2774,43 +3017,70 @@ function renderShot14(t, lt, cf, opts) {
     circfill(192 + Math.sin(p * 6 + d) * 6, 76 - p * 22, 2, 49);
   }
 
-  // Cog's 48x48 close-up silver wrench sweeps L->R tapping all 5 empty sockets one by one (0.00..0.95 s)!
-  if (lt < 1.02) {
-    let targetX = sockets[0][0], targetY = sockets[0][1];
-    if (lt <= tapTimes[0]) {
-      targetX = sockets[0][0]; targetY = sockets[0][1];
-    } else if (lt >= tapTimes[4]) {
-      targetX = sockets[4][0]; targetY = sockets[4][1];
-    } else {
-      for (let i = 0; i < 4; i++) {
-        if (lt >= tapTimes[i] && lt <= tapTimes[i + 1]) {
-          const u = (lt - tapTimes[i]) / (tapTimes[i + 1] - tapTimes[i]);
-          targetX = lerp(sockets[i][0], sockets[i + 1][0], u);
-          targetY = lerp(sockets[i][1], sockets[i + 1][1], u);
-          break;
+  // Cog's 48x48 close-up silver wrench:
+  // 0.00..0.72: taps all 5 sockets L->R
+  // 0.72..0.92: lifts wrench into clear view as Cog looks from wrench -> empty sockets
+  // 0.92..1.08: drops wrench cleanly downward out of frame!
+  if (lt < 1.08) {
+    let wrenchX = 212, wrenchY = 128;
+    if (lt < 0.72) {
+      let targetX = sockets[0][0], targetY = sockets[0][1];
+      if (lt <= tapTimes[0]) {
+        targetX = sockets[0][0]; targetY = sockets[0][1];
+      } else if (lt >= tapTimes[4]) {
+        targetX = sockets[4][0]; targetY = sockets[4][1];
+      } else {
+        for (let i = 0; i < 4; i++) {
+          if (lt >= tapTimes[i] && lt <= tapTimes[i + 1]) {
+            const u = (lt - tapTimes[i]) / (tapTimes[i + 1] - tapTimes[i]);
+            targetX = lerp(sockets[i][0], sockets[i + 1][0], u);
+            targetY = lerp(sockets[i][1], sockets[i + 1][1], u);
+            break;
+          }
         }
       }
+      const jab = activeTapIdx >= 0 ? -12 : 6;
+      wrenchX = Math.round(targetX - 4);
+      wrenchY = Math.round(targetY + 26 + jab);
+    } else if (lt < 0.92) {
+      const lu = clamp((lt - 0.72) / 0.12, 0, 1);
+      wrenchX = Math.round(lerp(286, 218, lu));
+      wrenchY = Math.round(lerp(134, 126, lu));
+    } else {
+      const du2 = clamp((lt - 0.92) / 0.16, 0, 1);
+      wrenchX = 218;
+      wrenchY = Math.round(lerp(126, 250, du2 * du2));
     }
-    const jab = activeTapIdx >= 0 ? -12 : 6;
-    const dropDown = lt > 0.85 ? lerp(0, 70, (lt - 0.85) / 0.17) : 0;
-    const wrenchX = Math.round(targetX - 4);
-    const wrenchY = Math.round(targetY + 26 + jab + dropDown);
     box(wrenchX, wrenchY, 8, 150, 6 | EM, 0);
     box(wrenchX - 6, wrenchY - 8, 20, 12, 6 | EM, 0);
-    rectfill(wrenchX, wrenchY - 8, 8, 6, 54); // wrench jaw cutout
+    rectfill(wrenchX, wrenchY - 8, 8, 6, 54);
   }
 
-  // Cog's 48x48 orange head & cyan goggles rise lower-left tracking L->R across all 5 sockets, then slump!
-  const rise = clamp(lt / 0.18, 0, 1);
-  const slump = clamp((lt - 0.92) / 0.28, 0, 1);
-  const shakeHead = lt >= 1.08 ? Math.round(Math.sin((lt - 1.08) * 18) * 3) : 0;
-  const cogY = lerp(244, 212, rise) + slump * 10;
-  const scanX = lt < 0.34 ? -1 : (lt < 0.62 ? 0 : (lt < 0.95 ? 1 : 0));
-  drawStandIn("cog", 108 + shakeHead, cogY, {
-    scale: 2.6,
+  // Cog's 48x48 orange head & cyan goggles:
+  // 0.00..0.72: tracks L->R across all 5 sockets
+  // 0.72..0.92: glances right at lifted wrench (0.72..0.82), then up at empty sockets (0.82..0.92)
+  // 0.92..1.06: glances down as wrench drops
+  // 1.06..1.50: clear "can't" shrug — hands out, palms up, shoulders lifted (NO puzzled head-shake!)
+  const rise = clamp(lt / 0.16, 0, 1);
+  const palmsUp = lt >= 1.06;
+  const cogY = lerp(244, 212, rise) + (palmsUp ? 4 : 0);
+  let scanX = 0, scanY = -1;
+  if (lt < 0.28) { scanX = -1; scanY = -1; }
+  else if (lt < 0.50) { scanX = 0; scanY = -1; }
+  else if (lt < 0.72) { scanX = 1; scanY = -1; }
+  else if (lt < 0.83) { scanX = 1; scanY = 0; }    // looks at lifted wrench
+  else if (lt < 0.94) { scanX = 0; scanY = -1; }   // looks back at empty sockets
+  else if (lt < 1.06) { scanX = 1; scanY = 1; }    // watches wrench drop
+  else { scanX = 0; scanY = -1; }                  // palms-up "can't without gems" shrug!
+
+  drawStandIn("cog", 122, cogY, {
+    scale: 2.45,
     lookX: scanX,
-    lookY: slump > 0.4 ? 0 : -1,
-    squashY: slump > 0.3 ? -5 : 0,
+    lookY: scanY,
+    palmsUp,
+    squashX: palmsUp ? 4 : 0,
+    squashY: palmsUp ? -3 : 0,
+    droop: palmsUp,
     showLabel: false,
   });
 
@@ -2818,22 +3088,20 @@ function renderShot14(t, lt, cf, opts) {
 }
 
 function renderShot15(t, lt, cf, opts) {
-  // Medium-Close Terrace (t = 40.00..44.50 s, lt = 0.0..4.50 s):
-  // Keeps dimmed EMPTY CROWN clearly visible top-left; Cog exits left at start!
-  // 0.00..0.75: small, still Moy looks up at empty crown
-  // 0.75..1.50: picks up fallen cloth with ONE brisk shake & slings over shoulder (no tuck!)
-  // 1.50..2.00: turns straight to camera & HOLDS 0.50 s direct eye contact before bubble!
-  // 2.00..3.25: 5-gem picture bubble (R-B-Y-G-K ->) + small shrug & determined nod
-  // 3.25..4.50: hops briskly right toward steps wearing cloth, glancing back warmly!
+  // Medium-Close Terrace (t = 39.50..43.50 s, lt = 0.0..4.00 s):
+  // Keeps dimmed EMPTY CROWN clearly visible top-left; Cog exits left overlapping Moy's stoop!
+  // 0.00..0.25: brief look up at empty crown (trimmed from 0.75 s to prevent ending sag)
+  // 0.25..0.55: Moy stoops for fallen checkered cloth (overlapping Cog's left exit 0.00..0.52)
+  // 0.55..1.00: Moy shakes white-and-lavender checkered cloth at FULL SIZE (20x13 px) + soot puff -> slings over shoulder
+  // 1.00..1.50: turns straight to camera & HOLDS 0.50 s sole direct eye contact!
+  // 1.50..2.75: picture-only bubble (TINY MOY FACE -> 5 coloured gem dots!) + shrug & determined nod
+  // 2.75..4.00: hops briskly right toward steps wearing checkered cloth, glancing back warmly!
   clearFB(22);
-  // Hopeful clearing sky: horizon warms cleanly!
   rectfill(0, 0, WORLD_W, 68, 22);
   rectfill(0, 68, WORLD_W, 38, 17);
   rectfill(0, 106, WORLD_W, 24, 18);
-  // Distant muted bay on right
   rectfill(244, 126, 140, 64, 59);
 
-  // Tighter terrace foreground + descending stone steps right
   rectfill(0, 158, WORLD_W, 82, 28);
   ellipfill(164, 176, 178, 42, 31);
   ellip(164, 176, 178, 42, 0);
@@ -2843,29 +3111,24 @@ function renderShot15(t, lt, cf, opts) {
 
   // Dimmed Game Machine on LEFT with ALL FIVE EMPTY CROWN SOCKETS clearly visible inside safe box top-left!
   const mx = 42, my = 32, mw = 104, mh = 142;
-  // Brass pipe hint left
   box(mx - 8, my + 16, 7, mh - 18, 54, 0);
-  // Arched crown + body (dimmed slate-stone so it stays quiet & power-out!)
   ellipfill(mx + mw / 2, my + 20, mw * 0.46, 18, 54);
   ellip(mx + mw / 2, my + 20, mw * 0.46, 18, 0);
   box(mx, my + 18, mw, mh - 18, 51, 0);
   rectfill(mx + 1, my + 19, 8, mh - 20, 54);
-  // Crown dark recess + 5 unmistakable EMPTY hollow diamond sockets L->R!
   box(mx + 12, my + 10, mw - 24, 16, 55, 0);
   for (let g = 0; g < 5; g++) {
     const gx = mx + 22 + g * ((mw - 44) / 4);
     const gy = my + 18 - (g === 2 ? 3 : (g === 1 || g === 3 ? 2 : 0));
     diamond(gx, gy, 5, 0, 49);
   }
-  // Dead dark CRT + lazy smoke wisp
   box(mx + 14, my + 32, mw - 28, 48, 0, 54);
   const smu = (t * 0.5) % 1;
   circfill(mx + mw / 2 + Math.sin(t * 3) * 3, my + 4 - smu * 16, 3, 50);
-  // Control deck stub
   box(mx - 2, my + 86, mw + 8, 12, 54, 0);
-  box(mx + mw - 18, my + 87, 14, 6, 2, 0); // dimmed A button
+  box(mx + mw - 18, my + 87, 14, 6, 2, 0);
 
-  // Slumped Cog walks quietly OFF FRAME LEFT right at the start (0.00..0.52 s) so nothing competes with Moy!
+  // Slumped Cog walks quietly OFF FRAME LEFT (0.00..0.52 s), overlapping Moy's stoop!
   if (lt < 0.52) {
     const u = lt / 0.52;
     const cx = lerp(96, 2, u);
@@ -2873,50 +3136,48 @@ function renderShot15(t, lt, cf, opts) {
     drawStandIn("cog", cx, cy, {
       scale: 1.3, lean: -1, lookX: -1, lookY: 1, squashY: -3, showLabel: opts.showLabels,
     });
-    box(cx - 12, cy - 10, 10, 4, 6, 0);
+    box(cx - 12, cy - 10, 10, 4, 6 | EM, 0);
   }
 
-  // Fallen polishing cloth sitting beside Moy (same relative spot from Shots 06 & 13) until Moy picks it up at 0.98 s!
-  if (lt < 0.98) {
-    box(168, 178, 14, 6, 7, 9);
-    rectfill(170, 180, 10, 2, 10);
+  // Fallen white-and-lavender checkered cloth sitting beside Moy until Moy picks it up at 0.48 s!
+  if (lt < 0.48) {
+    drawCloth(164, 176, 16, 8);
   }
 
-  // Moy choreography (lt = 0.00..4.50 s):
+  // Moy choreography (lt = 0.00..4.00 s):
   let mxPos = 196, myPos = 182, lookX = -1, lookY = -1, shrug = false, happy = false, squashX = 0, squashY = 0;
-  let shoulderCloth = lt >= 1.42;
-  if (lt < 0.75) {
-    // 0.00..0.75 s: STILL, SMALL Moy looks up-left at the dimmed empty crown!
+  let shoulderCloth = lt >= 0.92;
+  if (lt < 0.25) {
+    // 0.00..0.25 s: brief look up-left at the dimmed empty crown!
     lookX = -1; lookY = -1;
-  } else if (lt < 1.05) {
-    // 0.75..1.05 s: stoops down to pick up fallen polishing cloth
+  } else if (lt < 0.55) {
+    // 0.25..0.55 s: stoops down to pick up fallen checkered cloth (overlapping Cog's exit!)
     lookX = -1; lookY = 1; squashX = 2; squashY = -3;
-  } else if (lt < 1.50) {
-    // 1.05..1.50 s: ONE brisk cloth shake (tiny soot puff!) -> slings cloth over shoulder (NO tuck!)
+  } else if (lt < 1.00) {
+    // 0.55..1.00 s: FULL-SIZE checkered cloth shake (20x13 px!) + tiny soot puff -> slings over shoulder!
     lookX = -1; lookY = 0;
     if (!shoulderCloth) {
-      const sh = Math.sin((lt - 1.05) * 42) * 3;
-      box(170, Math.round(166 + sh), 12, 8, 7 | EM, 9);
-      rectfill(172, Math.round(168 + sh), 8, 4, 10 | EM);
+      const sh = Math.sin((lt - 0.55) * 40) * 3;
+      drawCloth(160, Math.round(160 + sh), 20, 13, { wave: (lt - 0.55) * 24, flapDir: -1 });
     }
-    if (lt >= 1.12 && lt < 1.44) {
-      const pu = (lt - 1.12) / 0.32;
-      drawSmokePuff(162 - pu * 14, 164 - pu * 8, 5, pu);
+    if (lt >= 0.62 && lt < 0.94) {
+      const pu = (lt - 0.62) / 0.32;
+      drawSmokePuff(154 - pu * 16, 162 - pu * 8, 5, pu);
     }
-  } else if (lt < 2.00) {
-    // 1.50..2.00 s: turns STRAIGHT TO CAMERA & HOLDS 0.50 s direct eye contact (BEFORE bubble)!
+  } else if (lt < 1.50) {
+    // 1.00..1.50 s: turns STRAIGHT TO CAMERA & HOLDS 0.50 s sole direct eye contact (BEFORE bubble)!
     lookX = 0; lookY = 0;
-  } else if (lt < 3.25) {
-    // 2.00..3.25 s: picture-only bubble up + small matter-of-fact shrug (2.05..2.55) + determined nod (2.65..2.95)!
+  } else if (lt < 2.75) {
+    // 1.50..2.75 s: picture-only bubble up + small matter-of-fact shrug (1.55..2.05) + determined nod (2.15..2.45)!
     lookX = 0; lookY = 0;
-    shrug = lt >= 2.05 && lt <= 2.55;
-    if (lt >= 2.65 && lt <= 2.95) myPos = 184;
+    shrug = lt >= 1.55 && lt <= 2.05;
+    if (lt >= 2.15 && lt <= 2.45) myPos = 184;
   } else {
-    // 3.25..4.50 s: hops briskly right toward castle steps wearing cloth, glancing back once with warm smile!
-    const hu = (lt - 3.25) / 1.25;
+    // 2.75..4.00 s: hops briskly right toward castle steps wearing checkered cloth, glancing back once smiling!
+    const hu = (lt - 2.75) / 1.25;
     mxPos = lerp(196, 326, hu);
     myPos = 182 - Math.abs(Math.sin(hu * Math.PI * 4)) * 11 + Math.max(0, (hu - 0.65) * 26);
-    const glanceBack = lt >= 3.85 && lt <= 4.25;
+    const glanceBack = lt >= 3.35 && lt <= 3.75;
     lookX = glanceBack ? -1 : 1;
     lookY = 0;
     happy = glanceBack;
@@ -2925,23 +3186,37 @@ function renderShot15(t, lt, cf, opts) {
     scale: 1.4, lookX, lookY, shrug, happy, squashX, squashY, shoulderCloth, showLabel: opts.showLabels,
   });
 
-  // PICTURE-ONLY SPEECH BUBBLE (2.00..3.25 s, ZERO TEXT!): 5 coloured gem dots in canonical R-B-Y-G-K order + arrow right!
-  if (lt >= 2.00 && lt < 3.25) {
-    const pop = clamp((lt - 2.00) / 0.12, 0, 1);
-    const bw = Math.round(98 * pop), bh = Math.round(44 * pop);
-    const bx = 206, by = 68 + Math.round((44 - bh) / 2);
+  // PICTURE-ONLY SPEECH BUBBLE (1.50..2.75 s, ZERO TEXT!):
+  // Leads with tiny Moy face -> arrow -> five coloured gem dots (R-B-Y-G-K): "I'll go get the 5 gems!"
+  if (lt >= 1.50 && lt < 2.75) {
+    const pop = clamp((lt - 1.50) / 0.12, 0, 1);
+    const bw = Math.round(118 * pop), bh = Math.round(42 * pop);
+    const bx = 196, by = 66 + Math.round((42 - bh) / 2);
     box(bx, by, bw, bh, 7 | EM, 0);
     if (pop > 0.7) {
       trifill(bx + 8, by + bh, bx + 20, by + bh, bx + 2, by + bh + 12, 7 | EM);
       line(bx + 8, by + bh, bx + 2, by + bh + 12, 0);
       line(bx + 20, by + bh, bx + 2, by + bh + 12, 0);
-      // 5 coloured gem diamonds L->R matching the 5 empty crown sockets visible top-left!
+      // 1) Tiny Moy face icon ("I") with canonical top-right notch, plum band & dot eyes!
+      const fx = bx + 8, fy = by + 14;
+      box(fx, fy, 14, 14, 13 | EM, 0);
+      rectfill(fx + 10, fy, 4, 4, 7 | EM); // top-right notch cutout
+      line(fx + 10, fy + 4, fx + 13, fy + 4, 0);
+      line(fx + 10, fy, fx + 10, fy + 4, 0);
+      rectfill(fx + 1, fy + 10, 12, 3, 2 | EM);
+      rectfill(fx + 3, fy + 4, 3, 3, 7 | EM); pix(fx + 4, fy + 5, 0);
+      rectfill(fx + 7, fy + 4, 3, 3, 7 | EM); pix(fx + 8, fy + 5, 0);
+      line(fx + 5, fy + 9, fx + 8, fy + 9, 0);
+      // 2) Bold right arrow ("will go get")
+      rectfill(bx + 27, by + 19, 9, 4, 0);
+      trifill(bx + 35, by + 14, bx + 35, by + 27, bx + 42, by + 21, 0);
+      // 3) Five coloured gem diamonds in canonical crown order (R-B-Y-G-K)
       for (let g = 0; g < 5; g++) {
-        diamond(bx + 14 + g * 12, by + 22, 4, GEM_SPECS[g].fill, GEM_SPECS[g].rim);
+        const gx = bx + 52 + g * 13;
+        const gy = by + 21;
+        diamond(gx, gy, 4, GEM_SPECS[g].fill, GEM_SPECS[g].rim);
+        if (g === 4) pix(gx - 1, gy - 1, 7 | EM);
       }
-      // Bold arrow pointing right -> toward the island!
-      rectfill(bx + 72, by + 20, 14, 4, 0);
-      trifill(bx + 84, by + 14, bx + 84, by + 30, bx + 93, by + 22, 0);
     }
   }
 
@@ -2950,8 +3225,11 @@ function renderShot15(t, lt, cf, opts) {
 
 function renderShot16(t, lt, cf, opts) {
   // Dedicated Centred Overhead Island Hub Map (BG-ISLAND-MAP, Owner decision #1!)
-  // t = 44.50..46.75 s (+ holds live after 46.75 s!)
-  clearFB(59); // calm muted sea surrounding centred island
+  // Uses the EXACT canonical island geography shared with Shots 01 and 07 (ISLAND_ZONES):
+  // West: Castle Hill headland. Across the bay: SW Brick Valley (bridge/gatehouse), W-central Chord Cove (bay),
+  // N-central Maze Meadow (plateau), NE Paint Peak (summit), SE Foley Theatre (coast).
+  // t = 43.50..45.75 s (+ holds live after 45.75 s!)
+  clearFB(59); // calm muted sea surrounding island
 
   // Subtle water wave ticks
   const wPhase = Math.floor(t * 4);
@@ -2961,89 +3239,96 @@ function renderShot16(t, lt, cf, opts) {
     rectfill(wx, wy, 8, 2, 60);
   }
 
-  // Full centred Moy Island landmass comfortably inside shared safe box (x=38..348, y=26..214)
-  ellipfill(198, 122, 134, 80, 32);
-  ellip(198, 122, 134, 80, 0);
-  // Sandy crescent cove cutout bottom-centre
-  ellipfill(180, 186, 46, 22, 12);
-  ellip(180, 186, 46, 22, 31);
+  // Western Castle Hill headland + Main Moy Island landmass across the bay channel (all inside safe box x=38..348, y=26..214)
+  const castle = { x: 72, y: 140 };
+  ellipfill(castle.x, castle.y, 28, 26, 32);
+  ellip(castle.x, castle.y, 28, 26, 0);
+  ellipfill(238, 122, 98, 82, 32);
+  ellip(238, 122, 98, 82, 0);
 
-  // Connecting trail paths between Castle Hill and all 5 zones (canonical R-B-Y-G-K ping order!)
-  const castle = { x: 74, y: 124 };
-  const zones = [
-    { key: "MEADOW",  x: 138, y: 112, gemIdx: 4, pingT: 1.18, col: 3 },
-    { key: "PEAK",    x: 232, y: 66,  gemIdx: 2, pingT: 0.84, col: 50 },
-    { key: "COVE",    x: 182, y: 174, gemIdx: 1, pingT: 0.67, col: 12 },
-    { key: "THEATRE", x: 294, y: 162, gemIdx: 3, pingT: 1.01, col: 3 },
-    { key: "VALLEY",  x: 266, y: 114, gemIdx: 0, pingT: 0.50, col: 4 },
-  ];
-  for (const z of zones) line(castle.x, castle.y, z.x, z.y, 31);
-  line(zones[0].x, zones[0].y, zones[1].x, zones[1].y, 31);
-  line(zones[0].x, zones[0].y, zones[2].x, zones[2].y, 31);
-  line(zones[1].x, zones[1].y, zones[4].x, zones[4].y, 31);
-  line(zones[4].x, zones[4].y, zones[3].x, zones[3].y, 31);
+  // Chord Cove turquoise crescent bay indentation along west-central shore (between Castle Hill & main island!)
+  ellipfill(164, 140, 34, 22, 12);
+  ellip(164, 140, 34, 22, 31);
 
-  // Castle Hill mini stand-in block on left edge
+  const zByKey = {};
+  for (const z of ISLAND_ZONES) zByKey[z.key] = z;
+
+  // Connecting trails matching canonical island geography
+  line(castle.x + 16, castle.y + 12, zByKey.VALLEY.map.x, zByKey.VALLEY.map.y, 31); // Castle -> Brick Valley bridge
+  line(castle.x + 12, castle.y - 14, zByKey.MEADOW.map.x, zByKey.MEADOW.map.y, 31); // Castle -> Maze Meadow upper path
+  line(zByKey.VALLEY.map.x, zByKey.VALLEY.map.y, zByKey.THEATRE.map.x, zByKey.THEATRE.map.y, 31); // Valley -> Theatre
+  line(zByKey.VALLEY.map.x, zByKey.VALLEY.map.y, zByKey.MEADOW.map.x, zByKey.MEADOW.map.y, 31);   // Valley -> Meadow
+  line(zByKey.MEADOW.map.x, zByKey.MEADOW.map.y, zByKey.PEAK.map.x, zByKey.PEAK.map.y, 31);       // Meadow -> Peak
+  line(zByKey.PEAK.map.x, zByKey.PEAK.map.y, zByKey.THEATRE.map.x, zByKey.THEATRE.map.y, 31);     // Peak -> Theatre
+
+  // Castle Hill mini stand-in block on west headland
   box(castle.x - 14, castle.y - 16, 28, 26, 50, 0);
   rectfill(castle.x - 10, castle.y - 12, 20, 10, 0); // dead CRT
   if (opts.showLabels) text3x5Center("CASTLE", castle.x, castle.y + 13, 6, 0);
 
-  // Five broken zone landmark stand-ins
-  // 1) Maze Meadow (scrambled hedges)
-  box(116, 98, 44, 28, 54, 0);
-  const ms = Math.round(Math.sin(t * 10) * 2);
-  rectfill(120 + ms, 104, 18, 4, 3);
-  rectfill(138 - ms, 114, 18, 4, 3);
-  // 2) Paint Peak (drained grey cone)
-  trifill(208, 82, 256, 82, 232, 44, 50);
-  line(208, 82, 232, 44, 0); line(256, 82, 232, 44, 0); line(208, 82, 256, 82, 0);
-  // 3) Chord Cove (reversed musical notes)
+  // Five broken zone landmark stand-ins anchored at ISLAND_ZONES[i].map:
+  // 1) Brick Valley (SW bridge & curled spaghetti bricks off Castle Hill)
+  const vz = zByKey.VALLEY.map;
+  box(vz.x + 14, vz.y - 16, 16, 18, 4, 0); // gatehouse block
+  rectfill(vz.x + 19, vz.y - 8, 6, 10, 0);
+  for (let x = vz.x - 42; x < vz.x + 14; x += 4) {
+    box(x, vz.y - 2 + Math.round(Math.sin(x * 0.32 + t * 5) * 4), 4, 5, 36, 0);
+  }
+  // 2) Chord Cove (west-central bay with reversed musical notes)
+  const cz = zByKey.COVE.map;
   for (let n = 0; n < 3; n++) {
-    const nx = 156 + ((n * 18 + Math.floor(t * 18)) % 48);
-    rectfill(nx, 174 + (n % 2) * 5, 3, 3, 0);
+    const nx = cz.x - 22 + ((n * 16 + Math.floor(t * 18)) % 42);
+    rectfill(nx, cz.y - 2 + (n % 2) * 5, 3, 3, 0);
   }
-  // 4) Brick Valley (curled spaghetti bricks)
-  for (let x = 246; x < 288; x += 4) {
-    box(x, 114 + Math.round(Math.sin(x * 0.35 + t * 5) * 4), 4, 5, 36, 0);
-  }
-  // 5) Foley Theatre (unlit dark facade)
-  box(276, 144, 36, 30, 3, 0);
-  rectfill(280, 150, 28, 5, 55);
-  rectfill(288, 158, 12, 16, 8);
+  // 3) Paint Peak (NE drained grey cone)
+  const pz = zByKey.PEAK.map;
+  trifill(pz.x - 24, pz.y + 14, pz.x + 24, pz.y + 14, pz.x, pz.y - 24, 50);
+  line(pz.x - 24, pz.y + 14, pz.x, pz.y - 24, 0);
+  line(pz.x + 24, pz.y + 14, pz.x, pz.y - 24, 0);
+  line(pz.x - 24, pz.y + 14, pz.x + 24, pz.y + 14, 0);
+  // 4) Foley Theatre (SE unlit dark emerald facade)
+  const tz = zByKey.THEATRE.map;
+  box(tz.x - 18, tz.y - 16, 36, 30, 3, 0);
+  rectfill(tz.x - 14, tz.y - 10, 28, 5, 55);
+  rectfill(tz.x - 6, tz.y - 2, 12, 16, 8);
+  // 5) Maze Meadow (N-central scrambled hedges / zigzag tiles)
+  const mz = zByKey.MEADOW.map;
+  box(mz.x - 22, mz.y - 14, 44, 28, 54, 0);
+  const ms = Math.round(Math.sin(t * 10) * 2);
+  rectfill(mz.x - 18 + ms, mz.y - 8, 18, 4, 52 | EM);
+  rectfill(mz.x - 2 - ms, mz.y + 2, 18, 4, 52 | EM);
 
-  // Five bright colour-coded gem beacons blinking rhythmically!
+  // Five bright colour-coded gem beacons blinking in canonical CROWN ORDER (R-B-Y-G-K)!
   const settleMaze = lt >= 1.40;
-  for (const z of zones) {
+  for (const z of ISLAND_ZONES) {
     const gs = GEM_SPECS[z.gemIdx];
     const isMaze = z.key === "MEADOW";
-    if (lt >= z.pingT) {
-      const age = lt - z.pingT;
-      // Expanding arrival ping ring
+    if (lt >= z.map.pingT) {
+      const age = lt - z.map.pingT;
       if (age < 0.45) {
-        circ(z.x, z.y, Math.round(6 + age * 36), gs.fill);
+        circ(z.map.x, z.map.y, Math.round(6 + age * 36), gs.fill);
       }
-      // Steady pulse (four soften slightly once Maze Meadow takes focus!)
       const pulseOn = Math.floor(t * 4 + z.gemIdx) % 2 === 0;
       const rad = isMaze && settleMaze ? 6 : (settleMaze ? 4 : 5);
-      diamond(z.x, z.y - 2, rad, gs.fill, pulseOn ? (7 | EM) : gs.rim);
+      diamond(z.map.x, z.map.y - 2, rad, gs.fill, pulseOn ? (7 | EM) : gs.rim);
+      if (isMaze) pix(z.map.x - 1, z.map.y - 3, 7 | EM);
     }
     if (opts.showLabels) {
-      text3x5Center(z.key, z.x, z.y + 18, isMaze && settleMaze ? (10 | EM) : (7 | EM), 0);
+      text3x5Center(z.key, z.map.x, z.map.y + 18, isMaze && settleMaze ? (10 | EM) : (7 | EM), 0);
     }
   }
 
   // Maze Meadow bright golden-white PULSE + hopping 8x8 Moy marker!
   if (settleMaze) {
     const pr = 12 + Math.round(((t * 18) % 14));
-    circ(138, 112, pr, (pr < 18 ? 7 : 10) | EM);
-    circ(138, 112, 11, 7 | EM);
-    // Hopping 8x8 Moy marker cleanly above Maze Meadow!
+    circ(mz.x, mz.y, pr, (pr < 18 ? 7 : 10) | EM);
+    circ(mz.x, mz.y, 11, 7 | EM);
     const hop = Math.round(Math.abs(Math.sin(t * 7)) * 6);
-    const mx = 134, my = 80 - hop;
-    rectfill(mx + 1, 91, 7, 2, 0); // ground shadow dot
-    box(mx, my, 9, 9, 13 | EM, 7 | EM);
-    rectfill(mx + 6, my, 3, 3, 59); // Moy top-right notch
-    pix(mx + 2, my + 3, 7 | EM); pix(mx + 5, my + 3, 7 | EM);
+    const mmx = mz.x - 4, mmy = mz.y - 32 - hop;
+    rectfill(mmx + 1, mz.y - 21, 7, 2, 0);
+    box(mmx, mmy, 9, 9, 13 | EM, 7 | EM);
+    rectfill(mmx + 6, mmy, 3, 3, 59);
+    pix(mmx + 2, mmy + 3, 7 | EM); pix(mmx + 5, mmy + 3, 7 | EM);
   }
 
   // Brisk 0.40 s iris/dissolve wipe entering Shot 16 (lt = 0.0..0.40 s)
@@ -3350,12 +3635,16 @@ class AnimaticAudio {
       }
     }
 
-    // --- SHOT 06 (15.25..18.75 s): 1.25 s BEAT (freeze + pffft/bolt + relief) -> STAGGERED BURST (5 cork pops -> tumble -> bolt) ---
+    // --- SHOT 06 (15.25..18.75 s): 1.25 s BEAT (freeze + pffft/bolt + relief + dry A click 16.42 s!) -> STAGGERED BURST ---
     add(15.25, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
     add(15.75, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
     add(15.91, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
     add(16.05, () => this.noise(0.20, { vol: 0.06, filterFreq: 720, endFreq: 340, filterType: "lowpass" })); // quiet relief exhale
-    add(16.50, () => { // KA-BOING-PFFWOOOSH! (right as Zip's finger starts back toward A!)
+    add(16.42, () => { // One tiny dry CLICK as Zip's finger lands on A -> 1-frame bulge -> burst!
+      this.tone(940, 0.035, { type: "square", endFreq: 440, vol: 0.24, bus: "sfx" });
+      this.noise(0.025, { vol: 0.16, filterFreq: 2800 });
+    });
+    add(16.50, () => { // KA-BOING-PFFWOOOSH!
       this.tone(140, 0.42, { type: "sawtooth", endFreq: 480, vol: 0.30, bus: "sfx" });
       this.noise(0.45, { vol: 0.34, filterFreq: 950, endFreq: 280, filterType: "lowpass" });
     });
@@ -3376,100 +3665,103 @@ class AnimaticAudio {
       this.noise(0.28, { vol: 0.07, filterFreq: 1400 + i * 260, endFreq: 900 });
     }));
 
-    // --- SHOT 08 (19.75..22.50 s): Brick Valley — Zip Overshoot Skid, Red Gem Curls Road & Guilty Stare ---
-    add(19.77, () => { // brief overshoot zip!
-      this.noise(0.11, { vol: 0.22, filterFreq: 1000, endFreq: 2800, q: 2.0 });
-      this.tone(560, 0.11, { type: "sawtooth", endFreq: 280, vol: 0.12, bus: "sfx" });
+    // --- SHOT 08 (19.75..22.75 s): Brick Valley — Overshoot -> Empty Quiet Beat (20.00..20.25) -> Skid-Back -> Hit 20.75 -> 1.67 s Guilty Stare ---
+    add(19.77, () => { // overshoot ZOOOM off right
+      this.noise(0.20, { vol: 0.22, filterFreq: 1000, endFreq: 2800, q: 2.0 });
+      this.tone(560, 0.18, { type: "sawtooth", endFreq: 280, vol: 0.12, bus: "sfx" });
     });
-    add(19.90, () => this.noise(0.22, { vol: 0.24, filterFreq: 2200, endFreq: 900, q: 3.2 })); // return braking skid
-    add(20.18, () => this.tone(1280, 0.31, { type: "sine", endFreq: 380, vol: 0.14, bus: "sfx" })); // incoming red gem whistle
-    add(20.50, () => { // Impact + rubber spaghetti BOIOIOING!
+    // 20.00..20.25 s: intentional quiet empty road beat ("where's Zip?")
+    add(20.26, () => this.noise(0.23, { vol: 0.24, filterFreq: 2200, endFreq: 900, q: 3.2 })); // return braking skid
+    add(20.43, () => this.tone(1280, 0.31, { type: "sine", endFreq: 380, vol: 0.14, bus: "sfx" })); // incoming red gem whistle
+    add(20.75, () => { // Impact + rubber spaghetti BOIOIOING!
       this.tone(170, 0.12, { type: "triangle", endFreq: 420, vol: 0.30, bus: "sfx" });
       this.tone(420, 0.14, { type: "triangle", endFreq: 220, vol: 0.25, bus: "sfx", delay: 0.11 });
       this.tone(220, 0.20, { type: "triangle", endFreq: 360, vol: 0.22, bus: "sfx", delay: 0.24 });
     });
-    for (let k = 0; k < 7; k++) add(20.65 + k * 0.16, () => this.noise(0.035, { vol: 0.12, filterFreq: 3200 })); // light M5 snare flutter
-    add(21.45, () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
+    for (let k = 0; k < 7; k++) add(20.90 + k * 0.16, () => this.noise(0.035, { vol: 0.12, filterFreq: 3200 })); // light M5 snare flutter
+    add(21.70, () => this.tone(720, 0.20, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
 
-    // --- SHOT 09 (22.50..25.50 s): Chord Cove — 1.0 s Intact High Tide -> Tide Pulls Out, Reverses Notes/Fish & Chill Nods ---
-    add(22.53, () => this.tone(130, 0.30, { type: "triangle", vol: 0.22 })); // forwards bass 1
-    add(22.56, () => this.noise(0.55, { vol: 0.08, filterFreq: 900, endFreq: 480 })); // inward surf
-    add(22.85, () => this.tone(165, 0.28, { type: "triangle", vol: 0.22 })); // forwards bass 2
-    add(23.16, () => this.tone(147, 0.28, { type: "triangle", vol: 0.20 })); // forwards bass 3
-    add(23.18, () => this.tone(1200, 0.31, { type: "sine", endFreq: 360, vol: 0.14, bus: "sfx" })); // incoming blue gem whistle
-    add(23.50, () => { // Splash + vinyl scratch -> reverse!
+    // --- SHOT 09 (22.75..25.25 s): Chord Cove — 0.5 s Intact High Tide -> Tide Pulls Out, Reverses Notes/Fish & Chill Nods ---
+    add(22.77, () => this.tone(130, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 1
+    add(22.78, () => this.noise(0.42, { vol: 0.08, filterFreq: 900, endFreq: 480 })); // inward surf
+    add(23.00, () => this.tone(165, 0.22, { type: "triangle", vol: 0.22 })); // forwards bass 2
+    add(22.97, () => this.tone(1200, 0.27, { type: "sine", endFreq: 360, vol: 0.14, bus: "sfx" })); // incoming blue gem whistle
+    add(23.25, () => { // Splash + vinyl scratch -> reverse!
       this.noise(0.14, { vol: 0.28, filterFreq: 2500, endFreq: 850, q: 4.0 });
       this.tone(440, 0.12, { type: "sawtooth", endFreq: 170, vol: 0.20, bus: "sfx" });
     });
-    add(23.68, () => this.noise(0.68, { vol: 0.13, filterFreq: 550, endFreq: 1550, attack: 0.38 })); // receding tide slosh!
-    add(23.72, () => this.tone(110, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 1
-    add(24.48, () => this.tone(165, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 2
-    add(24.62, () => this.tone(320, 0.12, { type: "sine", endFreq: 700, vol: 0.18, bus: "sfx" })); // reversed fish bloop
+    add(23.43, () => this.noise(0.68, { vol: 0.13, filterFreq: 550, endFreq: 1550, attack: 0.38 })); // receding tide slosh!
+    add(23.47, () => this.tone(110, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 1
+    add(24.23, () => this.tone(165, 0.60, { type: "triangle", vol: 0.26, attack: 0.38 })); // M5 backwards swell bass 2
+    add(24.37, () => this.tone(320, 0.12, { type: "sine", endFreq: 700, vol: 0.18, bus: "sfx" })); // reversed fish bloop
 
-    // --- SHOT 10 (25.50..29.00 s): Paint Peak — Yellow Gem Clang, Bath-Drain, Doodle Fury & Clean Splat Wipe ---
-    add(25.54, () => { this.tone(587, 0.14, { type: "triangle", vol: 0.20 }); this.tone(740, 0.16, { type: "triangle", vol: 0.20, delay: 0.14 }); }); // cheerful colour pluck
-    add(25.86, () => this.tone(1340, 0.28, { type: "sine", endFreq: 420, vol: 0.14, bus: "sfx" })); // incoming yellow gem whistle
-    add(26.15, () => { // Metallic bucket CLANG + tub-drain glug-slurp!
-      this.tone(1180, 0.14, { type: "square", endFreq: 860, vol: 0.22, bus: "sfx" });
-      this.tone(540, 0.66, { type: "triangle", endFreq: 115, vol: 0.26, bus: "sfx", delay: 0.06 });
+    // --- SHOT 10 (25.25..28.75 s): Paint Peak — Puddle Plop + Swirling Glug-Drain, Doodle Glare At Gem & Lens Splat ---
+    add(25.29, () => { this.tone(587, 0.14, { type: "triangle", vol: 0.20 }); this.tone(740, 0.16, { type: "triangle", vol: 0.20, delay: 0.14 }); }); // cheerful colour pluck
+    add(25.61, () => this.tone(1340, 0.28, { type: "sine", endFreq: 420, vol: 0.14, bus: "sfx" })); // incoming yellow gem whistle
+    add(25.90, () => { // Wet paint-puddle PLOP + swirling plughole glug-glug-slurp!
+      this.tone(340, 0.10, { type: "sine", endFreq: 140, vol: 0.28, bus: "sfx" });
+      this.tone(520, 0.66, { type: "triangle", endFreq: 110, vol: 0.26, bus: "sfx", delay: 0.06 });
+      this.tone(380, 0.12, { type: "sine", endFreq: 220, vol: 0.20, bus: "sfx", delay: 0.26 });
+      this.tone(290, 0.14, { type: "sine", endFreq: 150, vol: 0.20, bus: "sfx", delay: 0.44 });
       this.noise(0.64, { vol: 0.18, filterFreq: 820, endFreq: 210, delay: 0.06 });
     });
-    for (let k = 0; k < 5; k++) add(26.95 + k * 0.11, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.09, { type: "sawtooth", vol: 0.14 })); // M5 oboe trill
-    add(27.35, () => this.tone(540, 0.18, { type: "sine", endFreq: 1100, vol: 0.24, bus: "sfx" })); // scandalised gasp
-    add(27.98, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
-    add(28.15, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
-    add(28.55, () => this.tone(1320, 0.34, { type: "sine", endFreq: 580, vol: 0.18, bus: "sfx" })); // rubbery squeeeak wipe
+    for (let k = 0; k < 5; k++) add(26.70 + k * 0.11, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.09, { type: "sawtooth", vol: 0.14 })); // M5 oboe trill
+    add(27.10, () => this.tone(540, 0.18, { type: "sine", endFreq: 1100, vol: 0.24, bus: "sfx" })); // scandalised gasp
+    add(27.73, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // angry brush SWISH
+    add(27.90, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
+    add(28.30, () => this.tone(1320, 0.34, { type: "sine", endFreq: 580, vol: 0.18, bus: "sfx" })); // rubbery squeeeak wipe
 
-    // --- SHOT 11 (29.00..32.25 s): Foley Theatre — Blackout Into TOTAL SILENCE Through Boom's Bellow; Lone Cloud PLOP! ---
-    add(29.02, () => { // lively theatre chime
+    // --- SHOT 11 (28.75..32.00 s): Foley Theatre — Blackout Into TOTAL SILENCE Through Boom's Bellow; Lone Cloud PLOP! ---
+    add(28.77, () => { // lively theatre chime
       this.tone(this.midi(72), 0.16, { type: "triangle", vol: 0.22 });
       this.tone(this.midi(76), 0.16, { type: "triangle", vol: 0.22, delay: 0.15 });
       this.tone(this.midi(79), 0.22, { type: "triangle", vol: 0.22, delay: 0.30 });
     });
-    add(29.36, () => this.tone(1140, 0.28, { type: "sine", endFreq: 340, vol: 0.14, bus: "sfx" })); // incoming green gem whistle
-    add(29.65, () => this.tone(480, 0.26, { type: "sawtooth", endFreq: 55, vol: 0.28, bus: "sfx" })); // power-down bwooop!
-    add(29.95, () => this.stopAll()); // 1.70 s TOTAL SILENCE — Boom puffs, bellows, shakes frame & drops cloud with ZERO audio!
-    add(31.65, () => this.tone(180, 0.14, { type: "sine", endFreq: 72, vol: 0.26, bus: "sfx" })); // lone soft pillowy PLOP!
+    add(29.11, () => this.tone(1140, 0.28, { type: "sine", endFreq: 340, vol: 0.14, bus: "sfx" })); // incoming green gem whistle
+    add(29.40, () => this.tone(480, 0.26, { type: "sawtooth", endFreq: 55, vol: 0.28, bus: "sfx" })); // power-down bwooop!
+    add(29.70, () => this.stopAll()); // 1.70 s TOTAL SILENCE — Boom puffs, bellows, shakes frame & drops cloud with ZERO audio!
+    add(31.40, () => this.tone(180, 0.14, { type: "sine", endFreq: 72, vol: 0.26, bus: "sfx" })); // lone soft pillowy PLOP!
 
-    // --- SHOT 12 (32.25..35.25 s): 1.0 s Quiet Patrol Leg -> Obsidian Gem Shuffles Maze -> Grim Deadpan -> Right-Side Bunny Squeak ---
-    add(32.25, () => this.stopAll()); // quiet handoff from Boom's lone plop!
-    [32.38, 32.68, 32.95].forEach(tt => add(tt, () => this.tone(320, 0.03, { type: "triangle", vol: 0.06, bus: "sfx" }))); // quiet straight patrol ticks
-    add(32.95, () => this.tone(920, 0.27, { type: "sine", endFreq: 340, vol: 0.10, bus: "sfx" })); // soft obsidian whistle
-    add(33.25, () => { // dry stone tink + hedge clack-clack!
+    // --- SHOT 12 (32.00..35.00 s): 1.0 s Straight Stone Path -> Sliding-Puzzle Zigzag -> Grim Deadpan -> Right Bunny Squeak ---
+    add(32.00, () => this.stopAll()); // quiet handoff from Boom's lone plop!
+    [32.13, 32.43, 32.70].forEach(tt => add(tt, () => this.tone(320, 0.03, { type: "triangle", vol: 0.06, bus: "sfx" }))); // quiet straight patrol ticks
+    add(32.70, () => this.tone(920, 0.27, { type: "sine", endFreq: 340, vol: 0.10, bus: "sfx" })); // soft obsidian whistle
+    add(33.00, () => { // dry stone tink + sliding-tile puzzle clack-clack!
       this.tone(1420, 0.06, { type: "sine", vol: 0.16, bus: "sfx" });
       this.tone(420, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.04 });
-      this.tone(360, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.24 });
+      this.tone(360, 0.06, { type: "square", vol: 0.20, bus: "sfx", delay: 0.22 });
     });
-    add(33.63, () => this.tone(98, 0.58, { type: "sawtooth", vol: 0.14 })); // M5: Grim lone dry low bassoon note
-    add(33.68, () => this.tone(360, 0.42, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft spinning bot whirr
-    add(34.43, () => this.tone(148, 0.16, { type: "triangle", endFreq: 120, vol: 0.22, bus: "sfx" })); // dry "hmmph"
-    add(34.77, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak after Grim turns!
+    add(33.38, () => this.tone(98, 0.58, { type: "sawtooth", vol: 0.14 })); // M5: Grim lone dry low bassoon note
+    add(33.43, () => this.tone(360, 0.42, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft spinning bot whirr
+    add(34.18, () => this.tone(148, 0.16, { type: "triangle", endFreq: 120, vol: 0.22, bus: "sfx" })); // dry "hmmph"
+    add(34.52, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak after Grim turns!
 
-    // --- SHOT 13 (35.25..38.50 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Endless Blueprint Continuing Under Cut (NO hatch!) ---
-    // 35.25..36.00 s: quiet lonely beat for Moy alone by the dim machine
-    const cogNotes = [[36.00, 48], [36.26, 55], [36.52, 52], [36.78, 55], [37.04, 48], [37.30, 55], [37.56, 52]];
+    // --- SHOT 13 (35.00..38.00 s): 0.75 s Quiet Moy Alone -> M6 Cog March + Endless Blueprint (5-Gem Plan) -> 0.40 s Freeze ---
+    const cogNotes = [[35.75, 48], [36.01, 55], [36.27, 52], [36.53, 55], [36.79, 48], [37.05, 55], [37.31, 52]];
     for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
-    add(36.60, () => this.noise(1.24, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // endless paper FWIP-rrrrroll!
-    add(37.85, () => {
-      this.stopAll(); // abrupt march stop when Cog freezes staring up at empty crown!
-      // Paper roll keeps quietly streaming off-screen RIGHT UNDER THE CUT into Shot 14!
-      this.noise(0.90, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 });
+    add(36.35, () => this.noise(1.24, { vol: 0.18, filterFreq: 1800, endFreq: 1350, attack: 0.02 })); // endless paper FWIP-rrrrroll!
+    add(37.60, () => {
+      this.stopAll(); // abrupt march stop on 0.40 s freeze!
+      this.noise(0.65, { vol: 0.11, filterFreq: 1350, endFreq: 1050, attack: 0.01 }); // paper rolls under cut into Shot 14!
     });
 
-    // --- SHOT 14 (38.50..40.00 s): Five Hollow Wrench Tinks L->R (matching Shot 06 cork pops!) + Deflated Slide & Sigh ---
-    [38.58, 38.75, 38.92, 39.08, 39.25].forEach((tt, i) => add(tt, () => {
+    // --- SHOT 14 (38.00..39.50 s): Five Hollow Wrench Tinks L->R (2-fr Colour Ghosts) + Wrench Drop & "Can't" Shrug ---
+    [38.06, 38.21, 38.36, 38.51, 38.66].forEach((tt, i) => add(tt, () => {
       const f = this.midi(gemMidi[i]);
       this.tone(f, 0.13, { type: "sine", vol: 0.24, bus: "sfx" });
-      this.tone(f * 2.0, 0.07, { type: "triangle", vol: 0.12, bus: "sfx" }); // crisp hollow metallic rim ping!
+      this.tone(f * 2.0, 0.07, { type: "triangle", vol: 0.12, bus: "sfx" });
     }));
-    add(39.28, () => this.tone(240, 0.65, { type: "sawtooth", endFreq: 98, vol: 0.16 })); // deflated trombone slide
-    add(39.55, () => this.tone(260, 0.35, { type: "triangle", endFreq: 185, vol: 0.16, bus: "sfx" })); // quiet Cog sigh
+    add(38.94, () => { // gentle wrench drop + deflated slide!
+      this.tone(360, 0.08, { type: "triangle", endFreq: 180, vol: 0.18, bus: "sfx" });
+      this.tone(240, 0.50, { type: "sawtooth", endFreq: 98, vol: 0.16 });
+    });
+    add(39.10, () => this.tone(250, 0.30, { type: "triangle", endFreq: 175, vol: 0.16, bus: "sfx" })); // resigned "can't" Cog sigh
 
-    // --- SHOT 15 (40.00..44.50 s): Quiet Crown Look -> Cloth Shake -> M6 Hero Resolve on Eye Contact -> Bubble & Steps ---
-    add(41.15, () => this.noise(0.14, { vol: 0.18, filterFreq: 900, filterType: "lowpass" })); // cloth fwoof!
+    // --- SHOT 15 (39.50..43.50 s): Brief Crown Look + Cog Exit -> Full-Size Cloth Shake -> Sole Eye Hold -> Moy-Face Bubble ---
+    add(40.15, () => this.noise(0.14, { vol: 0.18, filterFreq: 900, filterType: "lowpass" })); // cloth fwoof!
     const heroNotes = [
-      [41.55, 67, 0.36], [41.95, 69, 0.34], [42.32, 72, 0.44],
-      [42.82, 74, 0.36], [43.25, 76, 0.48], [43.80, 79, 0.55],
+      [40.55, 67, 0.36], [40.95, 69, 0.34], [41.32, 72, 0.44],
+      [41.82, 74, 0.36], [42.25, 76, 0.48], [42.80, 79, 0.55],
     ];
     for (const [t, n, d] of heroNotes) {
       add(t, () => {
@@ -3477,17 +3769,17 @@ class AnimaticAudio {
         this.tone(this.midi(n + 12), d * 0.7, { type: "sine", vol: 0.10 });
       });
     }
-    add(42.00, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
-    add(42.65, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
-    add(43.45, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // light step 1
-    add(43.78, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.14, bus: "sfx" })); // light step 2
-    add(44.10, () => this.tone(350, 0.04, { type: "triangle", endFreq: 200, vol: 0.14, bus: "sfx" })); // light step 3
+    add(41.00, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
+    add(41.65, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
+    add(42.45, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // light step 1
+    add(42.78, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.14, bus: "sfx" })); // light step 2
+    add(43.10, () => this.tone(350, 0.04, { type: "triangle", endFreq: 200, vol: 0.14, bus: "sfx" })); // light step 3
 
-    // --- SHOT 16 (44.50..46.75 s+): 5 Pitched Beacon Pings R-B-Y-G-K (exact Shot 06 & 14 pitches!) + Maze Chime ---
-    [45.00, 45.17, 45.34, 45.51, 45.68].forEach((tt, i) => add(tt, () => {
+    // --- SHOT 16 (43.50..45.75 s+): 5 Pitched Beacon Pings in Crown Order (R-B-Y-G-K) + Maze Chime ---
+    [44.00, 44.17, 44.34, 44.51, 44.68].forEach((tt, i) => add(tt, () => {
       this.tone(this.midi(gemMidi[i]), 0.22, { type: "sine", vol: 0.22, bus: "sfx" });
     }));
-    add(45.95, () => { // inviting Maze Meadow chime!
+    add(44.95, () => { // inviting Maze Meadow chime!
       this.tone(this.midi(72), 0.55, { type: "triangle", vol: 0.22 });
       this.tone(this.midi(76), 0.55, { type: "sine", vol: 0.18, delay: 0.08 });
       this.tone(this.midi(79), 0.70, { type: "sine", vol: 0.18, delay: 0.16 });
@@ -3511,7 +3803,7 @@ class AnimaticAudio {
       const e = this.events[i];
       if (e.t >= lo && e.t < currT) e.fn();
     }
-    // Gentle looping hub-map bell motif when holding live after 45.0 s
+    // Gentle looping hub-map bell motif when holding live after 45.75 s
     if (currT >= TOTAL_DURATION) {
       const loopIdx = Math.floor((currT - TOTAL_DURATION) / 2.0);
       if (loopIdx !== this.lastMapLoopIdx) {
