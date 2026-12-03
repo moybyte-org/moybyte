@@ -433,6 +433,14 @@ int32_t moy_os_moy_lobby(void) {
     return moy_os_call(173u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
 }
 
+int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap) {
+    const moy_os_arg_t a[2] = {
+        { kind, 0u, 0, MOY_OS_ARG_STR },
+        { name, 0u, 0, MOY_OS_ARG_STR },
+    };
+    return moy_os_call(37u, MOY_OS_HERE, a, 2, restored, restored_cap);   // files.restore
+}
+
 // Retired 2026-11-08: one service model (docs/os_2026-11/processes.md section 1): a service's timer is the deadline it passes to poll, its events the messages it reads from its event descriptor.
 static int moy_os_retired_moy_timer_every(uint32_t period_us) {
     (void)period_us;
@@ -618,6 +626,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_game_erase,
         (void *)moy_os_moy_game_list,
         (void *)moy_os_moy_lobby,
+        (void *)moy_os_moy_files_restore,
     },
 };
 
@@ -758,4 +767,5 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_game_erase",
     "moy_game_list",
     "moy_lobby",
+    "moy_files_restore",
 };

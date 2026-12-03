@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 99
+#define MOY_APP_WASM_N 100
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -121,6 +121,11 @@ static int32_t w_files_new_name(void *e, const uint8_t *kind, uint32_t kind_n,
                                 uint32_t name_cap) {
     span_t f[2] = { { kind, kind_n }, { title, title_n } };
     return run(e, HERE, MOY_T_FILES_NEW_NAME, f, 2, name, name_cap);
+}
+static int32_t w_files_restore(void *e, const uint8_t *kind, uint32_t kind_n, const uint8_t *name,
+                               uint32_t name_n, uint8_t *restored, uint32_t restored_cap) {
+    span_t f[2] = { { kind, kind_n }, { name, name_n } };
+    return run(e, HERE, MOY_T_FILES_RESTORE, f, 2, restored, restored_cap);
 }
 static int32_t w_nav_open_app(void *e, const uint8_t *id, uint32_t id_n) {
     span_t f[1] = { { id, id_n } };
@@ -397,6 +402,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "files_readable", FN(w_files_readable), "()i", NULL },
     { "files_ready", FN(w_files_ready), "()i", NULL },
     { "files_rename", FN(w_files_rename), "(*~*~*~*~)i", NULL },
+    { "files_restore", FN(w_files_restore), "(*~*~*~)i", NULL },
     { "files_save", FN(w_files_save), "(*~*~*~*~)i", NULL },
     { "moybyte_aes_ccm_open", FN(w_moybyte_aes_ccm_open), "(*~*~i*~)i", NULL },
     { "moybyte_aes_ccm_seal", FN(w_moybyte_aes_ccm_seal), "(*~*~i*~)i", NULL },
@@ -488,7 +494,7 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_CLIPBOARD_KIND, MOY_T_CLIPBOARD_PUT_TEXT, MOY_T_CLIPBOARD_SEQ, MOY_T_CLIPBOARD_TEXT,
     MOY_T_FILES_COUNT, MOY_T_FILES_DELETE, MOY_T_FILES_DUPLICATE, MOY_T_FILES_LIST,
     MOY_T_FILES_LOAD, MOY_T_FILES_NEW_NAME, MOY_T_FILES_READABLE, MOY_T_FILES_READY,
-    MOY_T_FILES_RENAME, MOY_T_FILES_SAVE, MOY_T_MOYBYTE_AES_CCM_OPEN,
+    MOY_T_FILES_RENAME, MOY_T_FILES_RESTORE, MOY_T_FILES_SAVE, MOY_T_MOYBYTE_AES_CCM_OPEN,
     MOY_T_MOYBYTE_AES_CCM_SEAL, MOY_T_MOYBYTE_AES_CTR, MOY_T_MOYBYTE_AES_GCM_OPEN,
     MOY_T_MOYBYTE_AES_GCM_SEAL, MOY_T_MOYBYTE_AFTER, MOY_T_MOYBYTE_AT, MOY_T_MOYBYTE_AWARD,
     MOY_T_MOYBYTE_CANCEL, MOY_T_MOYBYTE_CLOCK, MOY_T_MOYBYTE_DEV_CLOSE, MOY_T_MOYBYTE_DEV_GET,
