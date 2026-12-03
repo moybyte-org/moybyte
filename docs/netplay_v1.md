@@ -238,7 +238,11 @@ by a `net` handle (`runtime/system/dev_handles.py`, under `multiplayer`;
 `T_PORT` (`MOY_MATCH_T_PORT`, 7): the port as two little-endian bytes after
 the type, then at most 240 bytes. A new frame type left `MOY_MATCH_PROTO` at
 3: a console without ports drops a `T_PORT` as an unknown type and still
-plays and talks on port 0. Each open port keeps its own queue
+plays and talks on port 0. Protocol 4 left the port's wire as it was, so a
+`T_PORT` says 3 (`MOY_MATCH_PORT_PROTO`) and one saying 3 or 4 is heard
+(2026-12-03): a Zero's page runs the page its image names, which can be a
+protocol older than the console beside it, and Moy Party Pack between a
+protocol-3 page and a protocol-4 T-Deck heard nothing either way. Each open port keeps its own queue
 (`MOY_MATCH_PORT_DEPTH` deep, the newest dropped and counted while it is
 full), a message for a port nobody opened is dropped, and a read takes whole
 records carrying the sender's MAC. Who a port hears is chosen per port: port

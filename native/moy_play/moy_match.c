@@ -1665,6 +1665,11 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
         on_beacon(m, mac, msg, n, now, has_rssi, rssi);
         return;
     }
+    if ((msg[0] == MOY_MATCH_PORT_PROTO || msg[0] == MOY_MATCH_PROTO)
+            && msg[1] == MOY_MATCH_T_PORT && n <= MOY_MATCH_FRAME) {
+        on_port(m, mac, msg, n, now);   // THE PORT WIRE (moy_match.h)
+        return;
+    }
     if (msg[0] != MOY_MATCH_PROTO
             || (n > MOY_MATCH_FRAME && msg[1] != MOY_MATCH_T_BEAM)) {
         return;                         // only a beam's chunk is longer than a frame
@@ -1682,9 +1687,6 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
             if (m->s.live ? from_partner(m, mac) : from_lobby(m, mac)) {
                 inbox_put(m, msg + 2, n - 2u);
             }
-            return;
-        case MOY_MATCH_T_PORT:
-            on_port(m, mac, msg, n, now);
             return;
         case MOY_MATCH_T_BEAM:
             on_beam(m, mac, msg, n, now);
@@ -2020,7 +2022,7 @@ int moy_match_port_send(moy_match_t *m, uint16_t port, const uint8_t *body, size
         return MOY_MATCH_PORT_AGAIN;
     }
     uint8_t p[MOY_MATCH_PORT_HDR + MOY_MATCH_MSG_MAX];
-    p[0] = MOY_MATCH_PROTO;
+    p[0] = MOY_MATCH_PORT_PROTO;
     p[1] = MOY_MATCH_T_PORT;
     p[2] = (uint8_t)(port & 0xFF);
     p[3] = (uint8_t)(port >> 8);
