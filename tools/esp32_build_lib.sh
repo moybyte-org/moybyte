@@ -607,6 +607,16 @@ moybyte_patch_tinyusb_msc_psram() {
   MOYBYTE_TUSB_MSC_PSRAM=1
 }
 
+# ESP-Hosted's copy of each received network frame in PSRAM, not internal
+# SRAM: lwIP holds it until the socket is read, so a slowly read download
+# queued a TCP window of them in internal SRAM. tools/patch_hosted_rx_psram.py
+# is the patch and why; all-or-nothing, idempotent. Applied, like the mDNS
+# one, by moybyte_submodules after the component manager's fetch.
+moybyte_patch_hosted_rx_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  MOYBYTE_HOSTED_RX_PSRAM=1
+}
+
 # LittleFS's default program size and lookahead, 32 -> 256 each, so a P4's
 # flash store programs 1 KB of a file at a time instead of 128 bytes and walks
 # the filesystem for free blocks an eighth as often. tools/patch_lfs_sizes.py is
@@ -1283,9 +1293,11 @@ moybyte_submodules() {
   local bout="$1"
   local mdns="managed_components/espressif__mdns/mdns.c"
   local msc="managed_components/espressif__tinyusb/src/class/msc/msc_device.c"
+  local hosted="managed_components/espressif__esp_hosted/host/drivers/transport/sdio/sdio_drv.c"
   if [ "$(cat "${bout}/.moybyte-submodules" 2>/dev/null)" != "$(moybyte_submodules_key)" ] \
      || { [ -n "${MOYBYTE_MDNS_PSRAM:-}" ] && [ ! -f "${mdns}" ]; } \
-     || { [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ] && [ ! -f "${msc}" ]; }; then
+     || { [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ] && [ ! -f "${msc}" ]; } \
+     || { [ -n "${MOYBYTE_HOSTED_RX_PSRAM:-}" ] && [ ! -f "${hosted}" ]; }; then
     make submodules BOARD_DIR="${BOARD_DIR}"
     mkdir -p "${bout}"
     moybyte_submodules_key > "${bout}/.moybyte-submodules"
@@ -1297,6 +1309,9 @@ moybyte_submodules() {
   fi
   if [ -n "${MOYBYTE_TUSB_MSC_PSRAM:-}" ]; then
     "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_tinyusb_msc_psram.py" "${MPY_DIR}" || exit 1
+  fi
+  if [ -n "${MOYBYTE_HOSTED_RX_PSRAM:-}" ]; then
+    "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_hosted_rx_psram.py" "${MPY_DIR}" || exit 1
   fi
 }
 
