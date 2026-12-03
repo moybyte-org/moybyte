@@ -1850,9 +1850,21 @@ class CEditorEngine(CEngine, _ed.Engine):
             self._into_doc(ek, ch, bool(getattr(i, "mods", 0) & _SHIFT))
             moved = True
         ev = getattr(i, "key_event", 0) or 0
-        if not self.host_arrows and ev != self._ui.jump_ev:
-            mods = ev >> _MODS_AT
-            if doc.jump(ev & 0xFFFF, bool(mods & _CTRL), True if mods & _SHIFT else None):
+        if ev and ev != self._ui.jump_ev:
+            # a press: Ctrl+Left/Right a word along and Ctrl+Backspace/Delete
+            # a word deleted, whoever moves the caret; Home, End, PgUp and
+            # PgDn, where the arrows are the document's (else the host's nav)
+            mods, code = ev >> _MODS_AT, ev & 0xFFFF
+            shift = True if mods & _SHIFT else None
+            word = mods & (_CTRL | _ALT) == _CTRL
+            if word and code in (_ed._LEFT, _ed._RIGHT):
+                doc.move_word(-1 if code == _ed._LEFT else 1, shift)
+                took = True
+            elif word and code in (0x08, 0x7F):
+                took = doc.delete_word(-1 if code == 0x08 else 1)
+            else:
+                took = not self.host_arrows and doc.jump(code, bool(mods & _CTRL), shift)
+            if took:
                 self._ui.jump_ev = ev   # the press is the document's: the page's keys see none
                 moved = True
         if moved:

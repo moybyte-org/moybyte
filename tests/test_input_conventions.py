@@ -829,3 +829,60 @@ def test_files_keys_act_only_where_the_files_show(tmp_path):
     kb.frame(2)
     assert app.names_shown() == ["alpha", "beta"] and app.dialog is None
 
+
+# -- Ctrl+Left/Right step a word, Ctrl+Backspace and Ctrl+Delete delete one -------------
+
+@pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
+def test_ctrl_backspace_and_ctrl_delete_delete_a_word_in_the_code_tab(tmp_path, path, desk):
+    from test_desk_keys import _code_pane
+    ws, kb, ed = (_code_pane if desk else _code)(tmp_path, path, "foo bar(baz)\nqux")
+    ed.row, ed.col, ed.sel = 0, 7, None
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines[0] == "foo (baz)" and ed.col == 4
+    kb.tap(0x7F, mi.CTRL)
+    assert ed.lines[0] == "foo baz)" and ed.col == 4
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert ed.col == 7
+    ed.row, ed.col = 1, 0
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines == ["foo baz)qux"], "at a line's start it joins the line above, as Backspace"
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.lines == ["foo baz)", "qux"], "the deletes are one undo step"
+
+
+def _note(tmp_path, path, text):
+    from runtime import moy_carts
+    from ws_helpers import build_ws, select_on_home
+    ws = build_ws(tmp_path)
+    moy_carts.save_file("docs", "clip", text, ws.carts_root)
+    assert select_on_home(ws, "Notes") is not None
+    ws.open()
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    ws.run.player.tree.act("open_name", "clip")
+    kb.frame(3)
+    return ws, kb, ws.run.player.ns["ed"].ed
+
+
+def test_ctrl_left_and_right_step_a_notes_caret_a_word(tmp_path, path):
+    ws, kb, ed = _note(tmp_path, path, "one two three\nfour")
+    ed.row, ed.col = 0, 0
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 3)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 7)
+    kb.tap(mi.KEY_RIGHT, mi.CTRL | mi.SHIFT)
+    assert ed.selected_text() == " three", "Shift extends the selection a word"
+    kb.tap(mi.KEY_LEFT, mi.CTRL)
+    assert (ed.row, ed.col) == (0, 8) and not ed.has_selection()
+
+
+def test_ctrl_backspace_and_ctrl_delete_delete_a_word_in_a_note(tmp_path, path):
+    ws, kb, ed = _note(tmp_path, path, "one two three")
+    ed.row, ed.col = 0, 7
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines[0] == "one  three" and ed.col == 4
+    kb.tap(0x7F, mi.CTRL)
+    assert ed.lines[0] == "one " and ed.col == 4
+    kb.tap(ord("z"), mi.CTRL)
+    assert ed.lines[0] == "one two three"

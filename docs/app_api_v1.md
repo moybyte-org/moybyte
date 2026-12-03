@@ -748,7 +748,9 @@ their tallest canvas: `runtime/apps/music_app.py` draws what plays this way.
 A state that holds `ui.doc(text, lang)` (`lang` one of `plain`, `python`,
 `lua`, `json`, `markdown`) is a document the engine owns: its buffer, caret,
 selection, undo and view. `ui.text_editor(name)` shows it and takes typed
-keys into it with no app code. A handler changes it through its verbs
+keys into it with no app code: the arrows, Home, End, PgUp and PgDn move its
+caret, Ctrl+Left and Ctrl+Right a word, Shift selecting, and Ctrl+Backspace
+and Ctrl+Delete delete a word back and on (the T-Deck has no Ctrl). A handler changes it through its verbs
 (`set_text`, `insert`, `go(line, col)`, `place`, `select`, `select_all`,
 `find`, `undo`, `redo`, `copy`, `cut` (the caret's line where nothing is
 selected), `paste`, `duplicate` (the line or the selection's lines again
