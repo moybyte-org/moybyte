@@ -390,7 +390,7 @@ def test_manage_by_cable_moves_its_wifi_renames_it_and_replaces_its_password(tmp
                           "document.getElementById('pinp').textContent, "
                           "document.getElementById('pinb').disabled]"),
             {"tab": site},
-            {"waitFor": "%s.includes('not set')" % card, "timeout": 15000},
+            {"waitFor": "%s.includes('run out')" % card, "timeout": 15000},
             _js("CARDSAID", card),
             {"note": "the fresh claim replaces the password and this browser pairs"},
             {"js": pw},
