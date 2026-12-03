@@ -6,6 +6,8 @@ The host stands in for the Waveshare P4: its 1024x600 desk and its region,
 three desks of RGB565 (MOY_GLASS_REGION_BYTES).
 """
 
+import gc
+
 import pytest
 
 from runtime import glass_binding as g, host_app, host_canvas
@@ -239,14 +241,13 @@ def test_a_desk_with_no_room_for_its_region_mints_as_before(tmp_path, monkeypatc
 
 
 def _desk_held_in_a_run(tmp_path, monkeypatch, region):
-    """The pixel bytes the desk holds while a cart runs full screen, the
-    run's own aside, after a day's windows: open, maximised, closed, two
-    left open when the desk's PLAY parks them."""
+    """The pixel bytes the desk holds while a cart runs full screen (the
+    kernel's buffers, and the region if it is held) after a day's windows:
+    open, maximised, closed, two left open when the desk's PLAY parks them."""
     for b in _region_rows():
         b.release()
     g.region(0)
     monkeypatch.setattr(dc.DeviceCanvas, "REGION_BYTES", region)
-    base = g.live_bytes()
     ws = build_desktop_ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     drv.frame(1 / 30)
@@ -260,7 +261,8 @@ def _desk_held_in_a_run(tmp_path, monkeypatch, region):
         ws.open()
         _frames(drv)
         assert ws.wm.stack.top() == "desktop"
-        return g.live_bytes() - base - g.stats()[8]
+        gc.collect()                    # what earlier consoles left goes first
+        return g.stats()[7] + g.region_stats()[0]
     finally:
         ws.home.go_home()
         _frames(drv)
