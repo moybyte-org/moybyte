@@ -52,12 +52,12 @@
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend,
-// kback and kband, at up to this many frames a second. Off here while the
-// VM's catalogue scan (moy_store.catalogue) holds the store's lock across the
-// whole scan: on this card, which shares the panel's bus and D/C pad, that
-// hold ran to 2.5 s beside the animation and the boot to 2.6-3.5 s longer.
-#define MOY_KERNEL_BOOT_PLAY                (0)
-#define MOY_BOOT_PLAY_FPS                   (30)
+// kback and kband, at up to this many frames a second. The card shares the
+// panel's bus and D/C pad: its transfers and the bands take turns on the bus
+// (modmoy_lcd.c, THE BUS'S TURN), not the store's lock, which the VM's
+// catalogue scan holds across the whole scan.
+#define MOY_KERNEL_BOOT_PLAY                (1)
+#define MOY_BOOT_PLAY_FPS                   (60)
 #define MOY_VM_STOP                         (1)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): the board's internal bus
