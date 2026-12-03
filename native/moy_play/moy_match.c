@@ -1222,7 +1222,7 @@ static void lobby_tick(moy_match_t *m, uint32_t now) {
         return;
     }
     if (m->lobby.role == MOY_LOBBY_HOST) {
-        if (m->lobby.has_guest && (int32_t)(now - m->lobby.heard_at) > MOY_MATCH_PEER_TTL_MS) {
+        if (m->lobby.has_guest && (int32_t)(now - m->lobby.heard_at) > MOY_MATCH_LOBBY_HOLD_MS) {
             snprintf(m->lobby.note, sizeof(m->lobby.note), "Lost %s",
                      m->lobby.guest_name[0] ? m->lobby.guest_name : "guest");
             m->lobby.has_guest = false;
@@ -1234,7 +1234,7 @@ static void lobby_tick(moy_match_t *m, uint32_t now) {
         return;
     }
     if (m->lobby.role == MOY_LOBBY_GUEST && !m->lobby.closed) {
-        if ((int32_t)(now - m->lobby.heard_at) > MOY_MATCH_PEER_TTL_MS) {
+        if ((int32_t)(now - m->lobby.heard_at) > MOY_MATCH_LOBBY_HOLD_MS) {
             snprintf(m->lobby.note, sizeof(m->lobby.note), "Lost %s",
                      m->lobby.host_name[0] ? m->lobby.host_name : "host");
             m->lobby.closed = true;

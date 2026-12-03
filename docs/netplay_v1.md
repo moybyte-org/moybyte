@@ -233,6 +233,18 @@ resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
 
+**A lobby holds a quiet member as long as a channel is followed**
+(2026-12-03). A host keeps its guest, and a guest its host, until no frame of
+it has been heard for `MOY_MATCH_LOBBY_HOLD_MS`, which is
+`MOY_MATCH_FOLLOW_HOLD_MS`. Across the lossy link that hold is sized from
+(§2, two consoles meet on one channel), a host that let its guest go at a
+peer's lifetime showed "Lost" and took the guest back a moment later; past
+the follow hold a free console has gone home and hears a pinned member no
+more, so a longer hold would keep a member it cannot hear. Through the hold
+the Multiplayer screen shows the roster as it was, and "Lost" only once the
+hold ends; a member that leaves says so (LEAVE, CLOSE) and goes at once. A
+live match keeps its own give-up (§3).
+
 **Ports: the link is a device any process opens** (owner, 2026-11-09,
 recorded on #246). Like a socket, the link belongs to no one game: the
 lockstep match stays the game in front's, and messages are delivered to each
