@@ -20,10 +20,10 @@ scenes, then the games.
 
 Moy Island is where every game on the console is made. Its games are built
 by the Moys, one in each corner of the island, each the guardian of one
-making skill. One morning the island's Game Machine coughs, sneezes, and
-blows its parts across the island: steps, colours, tunes, sounds and roads.
-Every zone stops working in its own silly way, and its guardian is far too
-proud to say they need help.
+making skill. One morning Zip runs past and slams the Game Machine's big red
+button, and the machine explodes, blowing its five parts across the island:
+steps, colours, tunes, sounds and roads. Every zone stops working in its own
+silly way, and its guardian is far too proud to say they need help.
 
 Our Moy (lavender, the one in the corner of Junior) is the smallest Moy, and
 the only one who isn't a guardian of anything. That is the point: Moy is
@@ -60,23 +60,29 @@ Running gags (one per guardian, the jokes kids repeat):
 
 ## The cold open (about 40 seconds, the first thing a new child sees)
 
+Storyboard (`320×240` panels + contact sheet) and timed browser animatic:
+`docs/design/moy_island_cold_open/`.
+
 1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
    left to right, then right to left, for no reason.
-2. The Game Machine on the castle hill hums. Moy, tiny, is polishing it
-   with a cloth. Moy finds a big red button. It says nothing. Moy looks at
-   the camera. Moy looks at the button.
-3. Moy does not press it. Zip runs past, presses it, and is gone.
-4. The machine wobbles, inflates, and sneezes. Five glowing parts fly out
-   in five directions and land in five zones. Each zone goes grey and
+2. On the castle terrace, the Game Machine hums. Moy, tiny, is happily
+   playing **Moy's Jump** on the machine's screen (the same game the child
+   builds in the castle at the end, so the story opens and closes with it).
+3. Zip runs in from the wrong side, spots the big red button on the side
+   of the machine, slams it down, and streaks off before it finishes
+   rebounding.
+4. The machine wobbles, inflates, and explodes. Five glowing parts rocket
+   out in five directions and land in five zones. Each zone goes grey and
    glitchy in its own way: the meadow's paths shuffle, the cove's music
    plays backwards, the peak's colours drain out like a bath, the theatre
    goes silent, the valley's roads curl up like spaghetti.
 5. The five guardians come out of their zones to look, each in character:
-   Zip arrives before the sneeze finishes; Chill doesn't look up; Doodle
-   is now grey and furious about it; Boom says "WHAT" so loud a cloud falls
-   down; Grim says "good" and goes back inside.
-6. Moy picks up the cloth again, looks at the camera, and shrugs: "I'll go."
-   The island map opens. Maze Meadow pulses.
+   Zip arrives before the smoke clears; Chill doesn't look up; Doodle is
+   now grey and furious about it; Boom shouts "WHAT?!" so loud a cloud
+   falls down; Grim deadpans "good." and goes back inside past a peeking
+   pink plush bunny.
+6. Moy looks at the smoking Game Machine, looks at the camera, and shrugs:
+   "I'll go." The island map opens. Maze Meadow pulses.
 
 ## Each zone: problem, twist, payoff
 
@@ -173,9 +179,10 @@ the sneeze.
   in Junior, with everything each zone taught, and that is what powers it.
   Every guardian's skill appears in the game the child makes: Grim's steps
   and loops, Chill's song, Doodle's colours, Boom's sounds, Zip's level.
-- **Finale:** the machine wakes up and plays the child's game on the
-  castle wall. The whole island watches. Zip watches the whole thing, all
-  the way to the end, without leaving, and everyone turns to look at Zip.
+- **Finale:** the Game Machine wakes up and plays the child's own **Moy's
+  Jump** on the castle screen, closing the loop from the opening shot. The
+  whole island watches. Zip watches the whole thing, all the way to the end,
+  without leaving, and everyone turns to look at Zip.
 - **Last shot:** the red button. Moy guards it now. Zip runs past.
   Moy holds up one hand. Zip stops. Cut to black, "end?", one sneeze.
 
