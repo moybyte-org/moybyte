@@ -1343,6 +1343,13 @@ class CEngine(Engine):
         if self._canvas_keys and _stirs(i) and self._canvas_took(i):
             return True
         ch = getattr(i, "typed", 0)
+        if 0 < ch <= 26 and getattr(i, "mods", 0) & _CTRL and not self.dialog_shown():
+            was, S._NOW.app = S._NOW.app, self
+            try:
+                if self._chord(ch):
+                    return True         # a Ctrl+letter an action's keys= names
+            finally:
+                S._NOW.app = was
         a = self._x.letter(ch) if ch else -1
         if a >= 0:
             act = self._acts[a]
@@ -1357,6 +1364,31 @@ class CEngine(Engine):
                 self.q.append((a, self.args_for(a), "role confirm"))
         if damage and (took or self.q) or self.q:
             self._damage.all()
+        return True
+
+    def _chord(self, ch):
+        """A typed byte an action's chord names (`uitree_editor.Engine._keys`):
+        the action, ahead of a document; a bare letter is the document's.
+        A chord's byte is a Ctrl+letter's, 1 to 26 (`_chord_byte`), so any
+        other byte reads no action's keys."""
+        if not ch or ch > 26:
+            return False
+        hit = key = None
+        for a in self._acts:
+            for k in a.keys:
+                if S._chord_byte(k) == ch and a.live():
+                    if hit is not None:     # the checker proves this cannot happen; the engine says so if it does
+                        raise S.UIError("U08", "%s and %s answer one key while both are shown" % (hit.name, a.name),
+                                        fix="never show two units that answer one key together")
+                    hit, key = a, k
+                    break
+        if hit is None:
+            return False
+        if hit.can():
+            self.q.append((hit, self.args_for(hit), "key %r (unit %s)" % (key, hit.unit)))
+        else:
+            S._trace("off", hit.name, "key %r: %s" % (key, hit.when_src))
+        self._damage.all()
         return True
 
     def fits(self):
@@ -1790,31 +1822,6 @@ class CEditorEngine(CEngine, _ed.Engine):
         finally:
             S._NOW.app = was
         return CEngine.keys(self, i, damage)
-
-    def _chord(self, ch):
-        """A typed byte an action's chord names (`uitree_editor.Engine._keys`):
-        the action, ahead of the document; a bare letter is the document's.
-        A chord's byte is a Ctrl+letter's, 1 to 26 (`_chord_byte`), so any
-        other byte reads no action's keys."""
-        if not ch or ch > 26:
-            return False
-        hit = key = None
-        for a in self._acts:
-            for k in a.keys:
-                if S._chord_byte(k) == ch and a.live():
-                    if hit is not None:     # the checker proves this cannot happen; the engine says so if it does
-                        raise S.UIError("U08", "%s and %s answer one key while both are shown" % (hit.name, a.name),
-                                        fix="never show two units that answer one key together")
-                    hit, key = a, k
-                    break
-        if hit is None:
-            return False
-        if hit.can():
-            self.q.append((hit, self.args_for(hit), "key %r (unit %s)" % (key, hit.unit)))
-        else:
-            S._trace("off", hit.name, "key %r: %s" % (key, hit.when_src))
-        self._damage.all()
-        return True
 
     def _doc_keys(self, i, ch):
         """The arrows and the typed bytes into the shown text editor's

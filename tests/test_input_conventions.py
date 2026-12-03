@@ -796,3 +796,36 @@ def test_two_slow_clicks_on_a_title_strip_are_two_presses(tmp_path, monkeypatch)
     clock[0] += ui_draw.DOUBLE_MS // 2
     _click_at(drv, x, y)
     assert win.full(), "the second press is the first of a double click"
+
+
+# -- Files: F2 renames and Ctrl+D duplicates the current row -----------------------------
+
+def test_ctrl_d_duplicates_the_current_files_row(tmp_path, path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    kb.tap(ord("d"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "alpha_2", "beta"]
+
+
+def test_f2_asks_the_current_files_rows_new_name(tmp_path, path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    kb.tap(mi.KEY_F1 + 1)
+    kb.frame(2)
+    assert app.dialog == "rename" and app.rename_text == "alpha"
+    kb.tap(ord("d"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"], "the dialog holds the keys: Ctrl+D is no duplicate"
+
+
+def test_files_keys_act_only_where_the_files_show(tmp_path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, "host")
+    app._in(files_app.back)
+    kb.frame(2)
+    kb.tap(ord("d"), mi.CTRL)
+    kb.tap(mi.KEY_F1 + 1)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"] and app.dialog is None
+

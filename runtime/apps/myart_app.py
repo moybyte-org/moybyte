@@ -39,8 +39,8 @@ import intents as _intents
 DRAWINGS = "drawings"
 TOAST_MS = 2000
 NEW = "+"                       # New drawing's card: a key no drawing's name is
-# The verbs' typed keys outside the engine's letters: a page's keys= takes
-# no Del and no Ctrl+D, and these act only on a drawing with no page open.
+# The verbs' typed keys outside the engine's letters, which act only on a
+# drawing with no page open (a page's keys= takes no Del).
 _KEYS = {ord("w"): "wallpaper", ord("g"): "game", ord("r"): "rename", 0x04: "dup",
          0x7F: "trash", 0x08: "trash"}
 
