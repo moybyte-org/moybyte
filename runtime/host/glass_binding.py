@@ -60,11 +60,14 @@ _SOURCES = ("moy_buf.h", "moy_canvas.h", "moy_present.h",
             "moy.h", "moy_pixel.h", "moy_canvas.c", "moy_sprite.c", "moy_data.c")
 
 ROLE_LAYER, ROLE_BAKE, ROLE_SCRATCH, ROLE_CACHE, ROLE_PAINT, ROLE_POOL = range(1, 7)
-ORIGIN_HEAP, ORIGIN_POOL, ORIGIN_ALLOC = 0, 1, 2
+ORIGIN_HEAP, ORIGIN_POOL, ORIGIN_ALLOC, ORIGIN_REGION = 0, 1, 2, 3
 CLASS_KERNEL, CLASS_CART = 0, 1
 ROWS = 256
 ST_LEN = 16
 POOL_BYTES = 4 * 1024 * 1024
+# The window region a board reserves for its desk (MOY_GLASS_REGION_BYTES):
+# the host's is none, and a test standing in for a board sets its own.
+REGION_BYTES = 0
 OK, STALE, FULL, NOMEM, BAD = range(5)
 
 _U32 = ctypes.c_uint32
@@ -77,6 +80,7 @@ _PU32 = ctypes.POINTER(ctypes.c_uint32)
 _SIGS = (
     ("moy_glass_host_init", [_U32], _I),
     ("moy_glass_host_live_bytes", [], _Z),
+    ("moy_glass_host_px_ops", [], _Z),
     ("moy_glass_host_px", [_U32], _P),
     ("moy_glass_host_row", [_U32, _PU32], _I),
     ("moy_glass_host_canvas_row", [_U32], _P),
@@ -87,6 +91,9 @@ _SIGS = (
     ("moy_glass_stats", [ctypes.POINTER(_Stats)], None),
     ("moy_buf_new", [_PU32, _Z, ctypes.c_uint8, _U32], _I),
     ("moy_buf_heap", [_PU32, _Z, ctypes.c_uint8, _U32], _I),
+    ("moy_buf_carve", [_PU32, _Z, _U32], _I),
+    ("moy_region_set", [_U32], _I),
+    ("moy_region_stats", [_PU32], None),
     ("moy_buf_set_holder", [_U32, _U32], _I),
     ("moy_buf_release", [_U32], _I),
     ("moy_buf_slots", [], _U32),
@@ -279,6 +286,46 @@ def buf(nbytes, role, owner=0):
     return Buf(h.value, memoryview(ba), ba)
 
 
+def carve(nbytes, owner=0):
+    """A buffer carved from the window region; MemoryError where the region
+    has no gap that big (never a heap fallback)."""
+    lib = _lib()
+    n = int(nbytes)
+    if n <= 0:
+        raise ValueError("size must be positive")
+    h = ctypes.c_uint32()
+    rc = lib.moy_buf_carve(ctypes.byref(h), n, int(owner))
+    if rc == FULL:
+        _collect()
+        rc = lib.moy_buf_carve(ctypes.byref(h), n, int(owner))
+    if rc == NOMEM:
+        raise MemoryError("window region: no gap of %d bytes" % n)
+    if rc != OK:
+        _raise(rc, "buffer")
+    return Buf(h.value, _view(lib.moy_glass_host_px(h.value), n))
+
+
+def region(nbytes):
+    """Make the window region `nbytes` (0: give it back). MemoryError where
+    the allocator has no such run; ValueError while a buffer lives in it."""
+    if not 0 <= int(nbytes) <= 0x7fffffff:
+        raise ValueError("window region: bad size")
+    rc = _lib().moy_region_set(int(nbytes))
+    if rc == NOMEM:
+        raise MemoryError("window region: no run of %d bytes" % int(nbytes))
+    if rc == BAD:
+        raise ValueError("window region: a buffer lives in it")
+    if rc != OK:
+        _raise(rc, "region")
+
+
+def region_stats():
+    """(size, free, largest gap, live rows) of the window region."""
+    out = (ctypes.c_uint32 * 4)()
+    _lib().moy_region_stats(out)
+    return tuple(out)
+
+
 def owner(tag, cls=CLASS_CART):
     h = ctypes.c_uint32()
     rc = _lib().moy_owner_new(ctypes.byref(h), str(tag).encode(), int(cls))
@@ -349,6 +396,12 @@ def evict():
 def live_bytes():
     """The host's pixel bytes outstanding (tests: every release frees)."""
     return _lib().moy_glass_host_live_bytes()
+
+
+def px_ops():
+    """The host pixel allocator's calls so far, allocations and releases:
+    a span that adds none left the allocator's free blocks as they were."""
+    return _lib().moy_glass_host_px_ops()
 
 
 class Canvas:

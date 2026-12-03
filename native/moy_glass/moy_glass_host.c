@@ -9,6 +9,7 @@
 #include "moy_canvas.h"
 
 static size_t host_live_bytes;
+static size_t host_px_ops;
 
 static void *tab_alloc(size_t n) {
     return calloc(1, n ? n : 1u);
@@ -23,12 +24,14 @@ static void *px_alloc(size_t n) {
     void *p = calloc(1, n);
     if (p != NULL) {
         host_live_bytes += n;
+        host_px_ops++;
     }
     return p;
 }
 
 static void px_release(void *p, size_t n) {
     host_live_bytes -= n;
+    host_px_ops++;
     free(p);
 }
 
@@ -50,6 +53,10 @@ int moy_glass_host_init(uint32_t pool_bound) {
 
 size_t moy_glass_host_live_bytes(void) {
     return host_live_bytes;
+}
+
+size_t moy_glass_host_px_ops(void) {
+    return host_px_ops;
 }
 
 void *moy_glass_host_px(uint32_t h) {

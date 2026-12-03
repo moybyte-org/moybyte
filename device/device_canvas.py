@@ -2682,7 +2682,7 @@ class DeviceCanvas:
         # of the copies drifted (the P4's lost the palette rider).
         return DeviceCanvas(comp)
 
-    def new_layer(self, w, h, owner=None):
+    def new_layer(self, w, h, owner=None, region=False):
         # A blank, wider RGB565 off-screen canvas the cart pre-renders a level into
         # ONCE, then window-copies per frame (draw_layer -> blit_window_from). Built
         # through a tiny _LayerComp so it reuses DeviceCanvas.__init__ verbatim and
@@ -2693,8 +2693,13 @@ class DeviceCanvas:
         #
         # The compact-first collect a big GC-heap layer needs lives in _LayerComp,
         # on the one path that allocates from the gc heap.
+        #
+        # region=True carves it from the glass's window region (`window_region`)
+        # instead: the windowed WM's window buffers, MemoryError where the
+        # region has no gap that big.
         own = 0 if owner is None else _owner_h(owner, self._owners)
-        lay = self._make_layer(_LayerComp(int(w), int(h), self._gfx, own))
+        lay = self._make_layer(_LayerComp(int(w), int(h), self._gfx, own,
+                                          carve=region))
         lay._owners = self._owners
         lay.RETAINED_FRAMES = 1        # #113: a layer is ONE persistent buffer (the class
                                        # default 2 describes the ROOT ping-pong only) -- a
@@ -2719,6 +2724,22 @@ class DeviceCanvas:
         # it to the pool when the program dies. owner=None (console chrome,
         # windows, tests) is the kernel's, freed by release().
         return lay
+
+    # The window region the board reserves for its desk's windows
+    # (MOY_GLASS_REGION_BYTES): 0 where it has none.
+    REGION_BYTES = _glass_mod.REGION_BYTES
+
+    def window_region(self, nbytes):
+        """Make the glass's window region `nbytes`: the one run of pixel
+        memory every window buffer is carved from (`new_layer(region=True)`);
+        0 gives it back to the allocator. MemoryError where the allocator has
+        no run that big, ValueError while a buffer lives in it."""
+        _glass_mod.region(int(nbytes))
+
+    def region_room(self):
+        """The window region's (size, free bytes, largest gap, live
+        buffers)."""
+        return _glass_mod.region_stats()
 
     def release(self):
         """Free this LAYER's pixel buffer now (see _LayerComp.release): the
@@ -3092,12 +3113,13 @@ class _LayerComp:
     its collect cost and its fragmentation -- stays small, and eligible for the
     #54 GDMA async window-copy. A buffer of a dead program's size comes back out
     of the pool; when PSRAM refuses even after the pool is evicted, the glass
-    falls back to the gc heap (compacting first for a big one) and counts it."""
+    falls back to the gc heap (compacting first for a big one) and counts it.
+    A carved one (`carve`) is the window region's, with no fallback."""
 
-    def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER):
+    def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER, carve=False):
         self._w = w
         self._h = h
-        b = _glass_mod.buf(w * h * 2, role, owner)
+        b = _glass_mod.carve(w * h * 2, owner) if carve else _glass_mod.buf(w * h * 2, role, owner)
         self._b = b
         self._buf = b.view
         self._gfx = gfx

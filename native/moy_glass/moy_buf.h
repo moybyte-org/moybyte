@@ -64,6 +64,7 @@ enum {
     MOY_ORIGIN_HEAP = 0,        // the VM's heap: the binding holds the bytes
     MOY_ORIGIN_POOL = 1,        // a pooled buffer, re-lent
     MOY_ORIGIN_ALLOC = 2,       // the pixel allocator, fresh
+    MOY_ORIGIN_REGION = 3,      // carved from the window region
 };
 
 // Whose memory a row is.
@@ -163,5 +164,26 @@ void moy_glass_end_owners(void);
 // The BUF table's walk: live rows in slot order, for the census and the trace.
 uint32_t moy_buf_slots(void);
 uint32_t moy_buf_at(uint32_t slot);
+
+// THE WINDOW REGION: one run of the pixel allocator's memory, reserved by the
+// windowed desk while it stands, that every window buffer is carved from and
+// nothing else, so windows opening, closing and resizing all day never touch
+// the allocator the rest of the console shares. A carve takes the
+// best-fitting gap between the region's live rows, MOY_REGION_ALIGN-aligned;
+// the gaps are read from the rows themselves, so no free list can drift from
+// them. A region row is never pooled: its release leaves a gap.
+#define MOY_REGION_ALIGN 64u
+#define MOY_REGION_ROWS 32u         // the most rows the region holds at once
+// Make the region `nbytes` (rounded up to the alignment): 0 gives its memory
+// back to the allocator. OK at the size it has; BAD while a row lives in it;
+// NOMEM where the allocator has no such run, even with the pool evicted --
+// the region is then 0.
+int moy_region_set(uint32_t nbytes);
+// A buffer of `nbytes` carved from the region, on loan to `owner`, role LAYER,
+// zeroed. OK, NOMEM (no region, or no gap that big), FULL (MOY_REGION_ROWS
+// live) or STALE (a dead owner).
+int moy_buf_carve(uint32_t *h, size_t nbytes, uint32_t owner);
+// out: the region's size, its free bytes, its largest gap, its live rows.
+void moy_region_stats(uint32_t out[4]);
 
 #endif // MOY_BUF_H

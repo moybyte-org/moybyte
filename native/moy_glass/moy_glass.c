@@ -1,5 +1,5 @@
-// The glass's tables: OWNER, BUF and CANVAS rows, the pool and the kernel
-// epoch (moy_buf.h and moy_canvas.h have the contracts).
+// The glass's tables: OWNER, BUF and CANVAS rows, the pool, the window region
+// and the kernel epoch (moy_buf.h and moy_canvas.h have the contracts).
 //
 // One state per image, made by moy_glass_init. The CANVAS table is reserved
 // whole, so a canvas row never moves and the gates and the binding's views may
@@ -22,6 +22,8 @@ typedef struct {
     uint32_t peak;
     uint32_t evictions;
     uint32_t kepoch;            // the kernel's own draws
+    uint8_t *rgn;               // the window region's bytes, NULL with none
+    uint32_t rgn_size;
 } glass_t;
 
 static glass_t G;
@@ -60,7 +62,9 @@ int moy_glass_init(const moy_htab_mem_t *mem, const moy_glass_px_t *px,
 }
 
 static void free_px(moy_buf_row_t *r) {
-    if (r->px != NULL) {
+    if (r->origin == MOY_ORIGIN_REGION) {
+        r->px = NULL;               // its span is a gap again
+    } else if (r->px != NULL) {
         G.px->release(r->px, r->nbytes);
         r->px = NULL;
     }
@@ -74,6 +78,9 @@ void moy_glass_deinit(void) {
         if (moy_htab_live(G.bufs, s)) {
             free_px((moy_buf_row_t *)moy_htab_row(G.bufs, s));
         }
+    }
+    if (G.rgn != NULL) {
+        G.px->release(G.rgn, G.rgn_size);
     }
     moy_htab_free(G.owners);
     moy_htab_free(G.bufs);
@@ -332,6 +339,7 @@ int moy_buf_release(uint32_t h) {
     // A lent layer waits in the pool for the next of its size, while the pool
     // has room; a window, a bake, a scratch and a HEAP row are let go.
     int keep = r->px != NULL && r->owner != 0u && r->role == MOY_ROLE_LAYER
+               && r->origin != MOY_ORIGIN_REGION
                && G.pool_bytes + r->nbytes <= G.pool_bound;
     if (!keep) {
         free_px(r);
@@ -355,6 +363,140 @@ int moy_buf_release(uint32_t h) {
     G.pool_bytes += n;
     G.pool_rows++;
     return MOY_GLASS_OK;
+}
+
+// -- the window region ----------------------------------------------------------
+
+typedef struct {
+    uint32_t off;
+    uint32_t len;
+} span_t;
+
+static uint32_t rgn_round(uint32_t n) {
+    return (n + MOY_REGION_ALIGN - 1u) & ~(MOY_REGION_ALIGN - 1u);
+}
+
+// The region's live rows as spans in address order, into `out`; their count.
+static uint32_t rgn_spans(span_t out[MOY_REGION_ROWS]) {
+    uint32_t n = 0u;
+    for (uint32_t s = 0; G.rgn != NULL && s < moy_htab_slots(G.bufs); s++) {
+        if (!moy_htab_live(G.bufs, s)) {
+            continue;
+        }
+        moy_buf_row_t *r = moy_htab_row(G.bufs, s);
+        if (r->origin != MOY_ORIGIN_REGION || r->px == NULL || n == MOY_REGION_ROWS) {
+            continue;
+        }
+        span_t v = { (uint32_t)(r->px - G.rgn), rgn_round(r->nbytes) };
+        uint32_t i = n++;
+        while (i > 0u && out[i - 1u].off > v.off) {
+            out[i] = out[i - 1u];
+            i--;
+        }
+        out[i] = v;
+    }
+    return n;
+}
+
+// The gaps between `n` spans: the free total, the largest gap, and in `*at`
+// the start of the smallest gap of at least `need` bytes (UINT32_MAX: none).
+static uint32_t rgn_gaps(const span_t *sp, uint32_t n, uint32_t need,
+                         uint32_t *largest, uint32_t *at) {
+    uint32_t free_ = 0u, big = 0u, best = UINT32_MAX, pos = 0u;
+    *at = UINT32_MAX;
+    for (uint32_t i = 0; i <= n; i++) {
+        uint32_t end = i < n ? sp[i].off : G.rgn_size;
+        uint32_t gap = end - pos;
+        free_ += gap;
+        if (gap > big) {
+            big = gap;
+        }
+        if (need != 0u && gap >= need && gap < best) {
+            best = gap;
+            *at = pos;
+        }
+        if (i < n) {
+            pos = sp[i].off + sp[i].len;
+        }
+    }
+    *largest = big;
+    return free_;
+}
+
+int moy_region_set(uint32_t nbytes) {
+    nbytes = rgn_round(nbytes);
+    if (G.bufs == NULL) {
+        return MOY_GLASS_STALE;
+    }
+    if (nbytes == G.rgn_size) {
+        return MOY_GLASS_OK;
+    }
+    span_t sp[MOY_REGION_ROWS];
+    if (rgn_spans(sp) != 0u) {
+        return MOY_GLASS_BAD;
+    }
+    if (G.rgn != NULL) {
+        G.px->release(G.rgn, G.rgn_size);
+        G.rgn = NULL;
+        G.rgn_size = 0u;
+    }
+    if (nbytes == 0u) {
+        return MOY_GLASS_OK;
+    }
+    uint8_t *px = G.px->alloc(nbytes);
+    if (px == NULL && G.pool_rows) {
+        G.evictions++;
+        moy_glass_evict();
+        px = G.px->alloc(nbytes);
+    }
+    if (px == NULL) {
+        return MOY_GLASS_NOMEM;
+    }
+    G.rgn = px;
+    G.rgn_size = nbytes;
+    return MOY_GLASS_OK;
+}
+
+int moy_buf_carve(uint32_t *h, size_t nbytes, uint32_t owner) {
+    uint8_t cls;
+    if (nbytes == 0u || nbytes > 0x7fffffffu) {
+        return MOY_GLASS_BAD;
+    }
+    if (owner_class(owner, &cls) != MOY_GLASS_OK) {
+        return MOY_GLASS_STALE;
+    }
+    span_t sp[MOY_REGION_ROWS];
+    uint32_t n = rgn_spans(sp);
+    if (n == MOY_REGION_ROWS) {
+        return MOY_GLASS_FULL;
+    }
+    uint32_t largest, at;
+    rgn_gaps(sp, n, rgn_round((uint32_t)nbytes), &largest, &at);
+    if (G.rgn == NULL || at == UINT32_MAX) {
+        return MOY_GLASS_NOMEM;
+    }
+    moy_buf_row_t *r;
+    int rc = add_row(h, &r);
+    if (rc != MOY_GLASS_OK) {
+        return rc;
+    }
+    r->px = G.rgn + at;
+    memset(r->px, 0, nbytes);
+    r->nbytes = (uint32_t)nbytes;
+    r->role = MOY_ROLE_LAYER;
+    r->origin = MOY_ORIGIN_REGION;
+    lend(r, owner, cls);
+    return MOY_GLASS_OK;
+}
+
+void moy_region_stats(uint32_t out[4]) {
+    span_t sp[MOY_REGION_ROWS];
+    uint32_t n = G.bufs != NULL ? rgn_spans(sp) : 0u;
+    uint32_t largest, at;
+    out[0] = G.rgn_size;
+    out[1] = G.rgn != NULL ? rgn_gaps(sp, n, 0u, &largest, &at) : 0u;
+    out[2] = G.rgn != NULL ? largest : 0u;
+    out[3] = n;
 }
 
 uint32_t moy_buf_slots(void) {
