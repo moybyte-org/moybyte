@@ -215,6 +215,138 @@ static moy_bank *bank_new(const char *json, size_t n, int *rc) {
     return b;
 }
 
+// -- the play across a bank swap ---------------------------------------------------
+//
+// A swap is an edit of the bank the session plays (the Music editor's, Editor
+// Junior's), so what plays goes on where it is over the new definitions: the
+// voices, the sequencer and the filters' state are libmoy's own fields, kept,
+// with the three pointers into the old bank (the state's bank, its track, a
+// voice's sound) moved to the same index in the new one.
+
+// A length of `secs` in samples as libmoy's sequencers count it: a step or a
+// row ends at the first sample at or past it.
+static int carry_len(float secs, int rate) {
+    float len = secs * (float)rate;
+    int n = (int)len;
+    if ((float)n < len) {
+        n++;
+    }
+    return n > 0 ? n : 1;
+}
+
+// `at` samples into a length of `from`, as far into one of `to`: a tempo
+// change keeps the place in the beat.
+static int carry_scale(int at, int from, int to) {
+    int n = (int)((float)at * (float)to / (float)from);
+    return n < to ? n : to - 1;
+}
+
+static void carry_quiet(moy_voice *v) {
+    v->owner = 0;
+    v->s = NULL;
+}
+
+// The track's lane on channel `chan` taking sound `id` `pos` samples into its
+// row, where it would be had the row begun with it.
+static void carry_start(moy_audio *a, int chan, int id, int pos) {
+    moy_audio_sfx(a, id, chan);
+    moy_voice *v = &a->v[chan];
+    const moy_sfx_def *s = v->s;
+    v->owner = 2;
+    if (s->is_clip) {
+        float at = (float)pos * (float)MOY_A_CLIP_RATE / (float)a->rate;
+        v->cpos = (at < 65535.0f ? (uint32_t)at : 65535u) << 16;
+        return;
+    }
+    if (!s->nsteps || s->speed <= 0.0f) {
+        return;
+    }
+    int n = carry_len(1.0f / s->speed, a->rate);
+    int step = pos / n;
+    if (step >= s->nsteps) {
+        if (!s->loop || s->loop_start >= s->nsteps) {
+            carry_quiet(v);
+            return;
+        }
+        step = s->loop_start + (step - s->loop_start) % (s->nsteps - s->loop_start);
+    }
+    v->step = step;
+    v->samp = pos % n;
+}
+
+// `a`, playing over `old`, carried onto `b`. A sound or a song `b` lacks stops;
+// a step past a shortened sound's end goes on at its loop or stops; a lane of
+// the playing row whose sound changed plays the new one from where the row is.
+static void carry_play(moy_audio *a, const moy_bank *old, const moy_bank *b) {
+    int rate = a->rate;
+    a->bank = b;
+    for (int i = 0; i < MOY_A_CHANNELS; i++) {
+        moy_voice *v = &a->v[i];
+        if (!v->owner || v->s == NULL) {
+            continue;
+        }
+        int k = (int)(v->s - old->sfx);
+        if (k < 0 || k >= b->nsfx) {
+            carry_quiet(v);
+            continue;
+        }
+        const moy_sfx_def *s = &b->sfx[k];
+        if (!s->is_clip && !v->s->is_clip && s->speed != v->s->speed
+                && s->speed > 0.0f && v->s->speed > 0.0f) {
+            v->samp = carry_scale(v->samp, carry_len(1.0f / v->s->speed, rate),
+                                  carry_len(1.0f / s->speed, rate));
+        }
+        v->s = s;
+        if (!s->is_clip && v->step >= s->nsteps) {
+            if (s->loop && s->loop_start < s->nsteps) {
+                v->step = s->loop_start;
+            } else {
+                carry_quiet(v);
+            }
+        }
+    }
+    const moy_music_def *om = a->track;
+    if (om == NULL) {
+        return;
+    }
+    int t = (int)(om - old->music);
+    const moy_music_def *m = t >= 0 && t < b->nmusic ? &b->music[t] : NULL;
+    if (m == NULL || !m->nrows) {
+        moy_audio_music_stop(a);
+        return;
+    }
+    int row = a->mrow;
+    if (row >= m->nrows) {
+        if (a->mloop) {
+            moy_audio_music(a, t, 1);
+        } else {
+            moy_audio_music_stop(a);
+        }
+        return;
+    }
+    float od = om->has_row_secs ? om->row_secs[row] : 1.0f / om->speed;
+    float nd = m->has_row_secs ? m->row_secs[row] : 1.0f / m->speed;
+    if (od > 0.0f && nd > 0.0f && od != nd) {
+        a->msamp = carry_scale(a->msamp, carry_len(od, rate), carry_len(nd, rate));
+    }
+    a->track = m;
+    for (int j = 0; j < MOY_A_CHANNELS; j++) {
+        int was = j < om->width ? om->rows[row][j] : -1;
+        int now = j < m->width ? m->rows[row][j] : -1;
+        was = was < old->nsfx ? was : -1;
+        now = now < b->nsfx ? now : -1;
+        if (was == now) {
+            continue;
+        }
+        int chan = MOY_A_CHANNELS - 1 - j;
+        if (now >= 0) {
+            carry_start(a, chan, now, a->msamp);
+        } else if (a->v[chan].owner == 2) {
+            carry_quiet(&a->v[chan]);
+        }
+    }
+}
+
 // -- sessions ---------------------------------------------------------------------
 
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n) {
@@ -279,7 +411,7 @@ int moy_aud_bank(uint32_t s, const char *bank_json, size_t n) {
     uint64_t t0 = lock_timed();
     moy_bank *old = r->bank;
     r->bank = b;
-    moy_audio_init(r->a, b, A.rate);
+    carry_play(r->a, old, b);
     r->a->master = effective(r);
     unlock_timed(t0);
     aud_release(old, sizeof(moy_bank));
