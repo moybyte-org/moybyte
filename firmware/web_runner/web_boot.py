@@ -1255,7 +1255,8 @@ def _step(dt, played):
     changed the console's clipboard its text (`clip`), and where text mode
     turned its new state (`text`: the page opens and closes the phone's
     keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
-    that did not paint carries too (its `paint` 0). `played` is the
+    that did not paint carries too (its `paint` 0), and `boot` where its
+    picture is the boot animation's (_BootPlay), not the console's. `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
 
@@ -1275,11 +1276,13 @@ def _step(dt, played):
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
     boot = _S.get("boot")
+    booting = False
     if boot is not None:
         shown = boot.shows
         if not boot.step(_S.get("canvas") or ws.sys_canvas, au, int(played)):
             _S["boot"] = None
         painted = painted or shown  # its frame, or the console's again
+        booting = boot.shows
     clip = _clip_out()
     pcm = _PCM
     pcm[0] = 0
@@ -1316,6 +1319,8 @@ def _step(dt, played):
         out["ask"] = asks
     if zoom is not None:
         out["zoom"] = zoom
+    if booting:
+        out["boot"] = 1
     if typed:
         out["text"] = text
     if turned:

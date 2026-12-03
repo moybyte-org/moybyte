@@ -117,6 +117,10 @@ FEATURES = {
                      and b"MicLink" in (DIST / "micropython.wasm").read_bytes()),
             "dist/ predates the browser's microphone (no micProbe in the page, or no "
             "MicLink frozen in the wasm)"),
+    # The page's account of what its canvas shows: the boot animation's
+    # frames or the console's (page_core.html's `__moyShown`).
+    "bootshown": (lambda: "__moyShown" in (DIST / "index.html").read_text(),
+                  "dist/ predates the page's __moyShown"),
     # The site's console runs the shell itself (build.sh --site, dist_site/).
     "site_shell": (lambda: ((DIST_SITE / "micropython.wasm").exists()
                             and b"neofetch" in (DIST_SITE / "micropython.wasm").read_bytes()),
