@@ -66,18 +66,16 @@ def _focus(target=None, ssid=None):
     """Steps that walk the panel's focus with the arrow keys, as a hand
     does: to the stop `target` below the networks (down), or to the row of
     network `ssid` (up from below, down from above)."""
-    walk = ("(function () { return new Promise(function (ok) { (function step(k) { "
+    walk = ("(function () { %s; return new Promise(function (ok) { (function step(k) { "
             "window.__moyState().then(function (s) { var p = s.wifi_panel || {}, f = p.focus; "
             "var want = %s, i = (p.nets || []).indexOf(%s); "
             "if (want == null) want = 'net' + i + '/join'; "
             "if (f == want || k > 30) return ok('FOCUS ' + JSON.stringify([f, want])); "
             "var m = /^net(\\d+)/.exec(f || ''); "
             "var down = %s ? true : (f == null || (m && +m[1] < i)); "
-            "var c = down ? 275 : 274; "
-            "send({type: 'kd', code: c, mods: 0}); setTimeout(function () { "
-            "send({type: 'ku', code: c, mods: 0}); setTimeout(function () { step(k + 1); }, 200); "
-            "}, 120); }); })(0); }); })()"
-            % (json.dumps(target), json.dumps(ssid), "true" if target else "false"))
+            "press(down ? 275 : 274).then(function () { step(k + 1); }); }); })(0); }); })()"
+            % (web_e2e.PRESS_JS, json.dumps(target), json.dumps(ssid),
+               "true" if target else "false"))
     cond = ("p.focus == %s" % json.dumps(target) if target else
             "p.focus == 'net' + p.nets.indexOf(%s) + '/join'" % json.dumps(ssid))
     return [{"js": walk}, _panel(cond, 5000)]
