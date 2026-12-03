@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Moy Island — Shot A Live Indexed Pixel-Art Diorama (MOY64)</title>
+<title>Moy Island — Shot 01 Live Indexed Pixel-Art Diorama (MOY64)</title>
 <style>
   :root {
     --bg: #11131d;
@@ -358,8 +358,8 @@
 <div class="app">
   <div class="header">
     <div class="title-block">
-      <h1>Moy Island — Shot A: Sunrise at the Game Machine <span class="badge">100% MOY64 · Indexed Pipeline</span></h1>
-      <p class="subtitle">All-pixel diorama with zone-media landmarks, palette-ramp lighting, Bayer 4×4 dither, colour cycling, and live <em>Moy's Jump</em> from <code>system_carts/moybyte.moys_jump.moy</code>.</p>
+      <h1>Moy Island — Shot 01: Sunrise &amp; Zip's Island Route <span class="badge">100% MOY64 · Indexed Pipeline</span></h1>
+      <p class="subtitle">Cold open Shot 01 in the indexed pixel pipeline: five spacious zones, grassy terrace with smaller Game Machine &amp; centred stool, Moy polishing beside it, Zip zipping through Maze Meadow, Brick Valley &amp; bridge with sneaker smoke, and live <em>Moy's Jump</em>.</p>
     </div>
     <div class="meta-pill" id="statusPill">Loading indexed layers…</div>
   </div>
@@ -419,7 +419,7 @@
   <div class="legend-row">
     <div>
       <strong>Console operations active:</strong>
-      9 indexed PNG layers · 64×5 MOY64 material ramps · baked 3-bit sun rim maps · 4×4 Bayer dither (<code>fillp</code>) god rays · palette rotation (water, sun, gems, red button) · 64-byte local light tint LUTs · real 8×8 <em>Moy's Jump</em> tiles.
+      9 indexed PNG layers · 64×5 MOY64 material ramps · baked 3-bit sun rim maps · 4×4 Bayer dither (<code>fillp</code>) god rays · palette rotation (water, sun, 5 canonical gems, deck A button) · 64-byte local light tint LUTs · multi-distance Zip &amp; sneaker smoke · real 8×8 <em>Moy's Jump</em> tiles.
     </div>
     <div class="palette-strip" id="paletteStrip" title="MOY64 (64 exact console colours)"></div>
   </div>
@@ -443,8 +443,10 @@
   const HORIZON_Y = BUNDLE.world.horizon;
   const [SCR_X, SCR_Y, SCR_W, SCR_H] = BUNDLE.world.screen;
   const [MOY_X, MOY_Y] = BUNDLE.world.moyPos;
-  const [RED_X, RED_Y] = BUNDLE.world.redButton || [181, 139];
-  const [SOUND_X, SOUND_Y] = BUNDLE.world.theatreSound || [326, 160];
+  const [ABTN_X, ABTN_Y] = BUNDLE.world.aButton || [98, 141];
+  const [SOUND_X, SOUND_Y] = BUNDLE.world.theatreSound || [321, 154];
+  const ZIP_ROUTE = BUNDLE.world.zipRoute || [];
+  const ZIP_SMOKE = BUNDLE.world.zipSmoke || [];
   const TRANSP = 64;
 
   const MOY64 = BUNDLE.moy64; // 64 x [r,g,b]
@@ -471,7 +473,7 @@
     { id: "05_near_island",  name: "5. Island Zones (Media)",px: 0.52, py: 0.22, lit: true  },
     { id: "06_castle_hill",  name: "6. Castle Hill & Walls", px: 0.88, py: 0.34, lit: true  },
     { id: "07_game_machine", name: "7. Game Machine + Jump", px: 0.88, py: 0.34, lit: true  },
-    { id: "08_moy",          name: "8. Moy (~32×32)",        px: 0.88, py: 0.34, lit: true  },
+    { id: "08_moy",          name: "8. Moy & Zip (Terrace)", px: 0.88, py: 0.34, lit: true  },
     { id: "09_foreground",   name: "9. Front Edge & Dust",   px: 1.12, py: 0.44, lit: true  },
   ];
 
@@ -764,19 +766,17 @@
       // Sky fill: MOY64 12 (Moy's Jump exact cls(col("blue")))
       this.fb.fill(12);
 
-      // Camera tracks Moy smoothly horizontally across the 160px wide level
-      const camX = Math.round(Math.max(0, Math.min(160 - SCR_W, this.px - 28)));
-      const camY = 60; // shows rows 7.5..14 (sky, clouds, coins, brick wall, ground!)
+      // Camera tracks Moy smoothly horizontally across the 160px wide level (48x36 = 6x4.5 tiles!)
+      const camX = Math.round(Math.max(0, Math.min(160 - SCR_W, this.px - 16)));
+      const camY = 80; // shows rows 10..14 (sky, clouds, coins, Moy, grass & ground!)
 
-      // Drifting sky clouds (real tiles 19 & 20 placed cleanly in the 80x60 window)
+      // Drifting sky clouds (real tiles 19 & 20 placed cleanly in the 48x36 window)
       const cOff = Math.floor(this.tick / 14) % 96;
-      this.drawTile(19, ((18 - cOff + 96) % 96) - 8, 12);
-      this.drawTile(20, ((26 - cOff + 96) % 96) - 8, 12);
-      this.drawTile(19, ((62 - cOff + 96) % 96) - 8, 18);
-      this.drawTile(20, ((70 - cOff + 96) % 96) - 8, 18);
+      this.drawTile(19, ((14 - cOff + 96) % 96) - 8, 4);
+      this.drawTile(20, ((22 - cOff + 96) % 96) - 8, 4);
 
       // Draw real Moy's Jump tilemap (1-based cell -> tile id = cell - 1)
-      for (let ty = 7; ty < 15; ty++) {
+      for (let ty = 9; ty < 15; ty++) {
         for (let tx = 0; tx < 20; tx++) {
           const cell = this.map[ty][tx];
           if (!cell) continue;
@@ -816,16 +816,16 @@
       else if (this.vx !== 0) moyTile = 2 + (Math.floor(this.tick / 6) % 2);
       this.drawTile(moyTile, Math.round(this.px) - camX, Math.round(this.py) - camY, true);
 
-      // Real Moy's Jump HUD: coin icon + score (top-left), flag icon + level (top-right)
-      this.drawTile(5, 2, 2, true);
+      // Compact real Moy's Jump HUD: coin icon + score (top-left), flag icon + level (top-right)
+      this.drawTile(5, 1, 1, true);
       const scStr = String(this.score);
-      this.drawDigit(scStr, 12, 4, 1);
-      this.drawDigit(scStr, 11, 3, 7);
+      this.drawDigit(scStr, 10, 3, 1);
+      this.drawDigit(scStr, 9, 2, 7);
 
       const lvStr = this.levels[this.lvlIdx].label;
-      this.drawTile(10, SCR_W - 15, 2, true);
-      this.drawDigit(lvStr, SCR_W - 5, 4, 1);
-      this.drawDigit(lvStr, SCR_W - 6, 3, 7);
+      this.drawTile(10, SCR_W - 13, 1, true);
+      this.drawDigit(lvStr, SCR_W - 4, 3, 1);
+      this.drawDigit(lvStr, SCR_W - 5, 2, 7);
     }
   }
 
@@ -978,17 +978,17 @@
     { x: 130, y: 14, speed: 1.3 },
   ];
   const birds = [
-    { x: 215, y: 46, speed: 11.0, phase: 0.0 },
-    { x: 230, y: 52, speed: 10.2, phase: 1.7 },
-    { x: 254, y: 40, speed: 9.4,  phase: 3.1 },
-    { x: 148, y: 30, speed: 12.0, phase: 2.4 },
+    { x: 184, y: 44, speed: 11.0, phase: 0.0 },
+    { x: 206, y: 52, speed: 10.2, phase: 1.7 },
+    { x: 238, y: 38, speed: 9.4,  phase: 3.1 },
+    { x: 132, y: 30, speed: 12.0, phase: 2.4 },
   ];
   const grassTufts = [
-    { x: 96,  y: 204, phase: 0.2 },
-    { x: 112, y: 208, phase: 1.4 },
-    { x: 156, y: 206, phase: 2.6 },
-    { x: 176, y: 196, phase: 0.8 },
-    { x: 192, y: 186, phase: 2.1 },
+    { x: 68,  y: 194, phase: 0.2 },
+    { x: 86,  y: 204, phase: 1.4 },
+    { x: 104, y: 196, phase: 2.6 },
+    { x: 122, y: 206, phase: 0.8 },
+    { x: 130, y: 196, phase: 2.1 },
   ];
   const particles = [];
   for (let i = 0; i < 16; i++) {
@@ -1123,14 +1123,46 @@
     { 10: 18, 18: 15, 15: 9  },
   ];
 
-  // Five guardian gem centers in world space + tint LUT names
+  // Five canonical guardian gem centers in world space (L->R: R-B-Y-G-K) + tint LUT names
   const GEMS = BUNDLE.world.gems || [
-    { x: 88,  y: 60, tint: "gold",     phase: 0.0 },
-    { x: 103, y: 53, tint: "cyan",     phase: 1.2 },
-    { x: 119, y: 50, tint: "green",    phase: 2.4 },
-    { x: 135, y: 53, tint: "red",      phase: 3.6 },
-    { x: 150, y: 60, tint: "obsidian", phase: 4.8 },
+    { x: 64,  y: 89, tint: "red",      phase: 0.0 },
+    { x: 73,  y: 85, tint: "cyan",     phase: 1.2 },
+    { x: 82,  y: 83, tint: "gold",     phase: 2.4 },
+    { x: 91,  y: 85, tint: "green",    phase: 3.6 },
+    { x: 100, y: 89, tint: "obsidian", phase: 4.8 },
   ];
+
+  // Shot 01 Zip island-route cycle (5.4 s loop):
+  // 0.00..0.75 s: sunrise peace -> 0.75..3.00 s: Maze Meadow -> Brick Valley -> Bridge -> Terrace skid ->
+  // 3.00..4.80 s: arrived hyped bounce beside Moy -> 4.80..5.40 s: brief reset beat
+  function getZipCycleState(t) {
+    const loopT = ((t % 5.4) + 5.4) % 5.4;
+    if (loopT < 0.75 || loopT >= 5.05) return { active: false, u: -1, arrived: false, arriveAge: 0 };
+    if (loopT < 3.00) {
+      return { active: true, u: (loopT - 0.75) / 2.25, arrived: false, arriveAge: 0 };
+    }
+    return { active: true, u: 1.0, arrived: true, arriveAge: loopT - 3.00 };
+  }
+
+  function evalZipRoute(u) {
+    const cu = Math.max(0, Math.min(1, u));
+    for (let i = 0; i < ZIP_ROUTE.length - 1; i++) {
+      const a = ZIP_ROUTE[i], b = ZIP_ROUTE[i + 1];
+      if (cu <= b.u || i === ZIP_ROUTE.length - 2) {
+        const span = Math.max(1e-6, b.u - a.u);
+        const f = Math.max(0, Math.min(1, (cu - a.u) / span));
+        return {
+          x: a.x + (b.x - a.x) * f,
+          y: a.y + (b.y - a.y) * f,
+          dir: b.dir,
+          plane: b.plane,
+          size: b.size,
+        };
+      }
+    }
+    const last = ZIP_ROUTE[ZIP_ROUTE.length - 1] || { x: 140, y: 178, dir: -1, plane: "terrace", size: "near" };
+    return { x: last.x, y: last.y, dir: last.dir, plane: last.plane, size: last.size };
+  }
 
   function updateBlink(dt) {
     state.blinkTimer -= dt;
@@ -1142,10 +1174,10 @@
       } else if (state.blinkPhase === 1) {
         if (state.blinkDouble) {
           state.blinkPhase = 2;
-          state.blinkTimer = 0.11; // short open beat before second blink
+          state.blinkTimer = 0.11;
         } else {
           state.blinkPhase = 0;
-          state.blinkTimer = 2.5 + Math.random() * 2.5; // 2.5-5.0 s wait
+          state.blinkTimer = 2.5 + Math.random() * 2.5;
         }
       } else if (state.blinkPhase === 2) {
         state.blinkPhase = 3;
@@ -1157,11 +1189,15 @@
     }
   }
 
-  function currentMoyFrame() {
+  function currentMoyFrame(zipState) {
     if (state.tod === "night") return 4; // Moys sleep at night in the island hub
+    if (zipState && zipState.active && zipState.u >= 0.91) {
+      if (zipState.arrived && zipState.arriveAge > 0.15 && zipState.arriveAge < 0.85) return 3; // happy cheer welcoming Zip!
+      return 5; // friendly glance right toward arriving Zip!
+    }
     if (game.justScored > 6) return 3;   // joyful ^ ^ cheer on coin or flag!
     if (state.blinkPhase === 1 || state.blinkPhase === 3) return 1; // quick blink!
-    if (game.justJumped > 0) return 2;   // gentle polish/jump-tap bob!
+    if (Math.sin(state.time * 5.2) > 0.35 || game.justJumped > 0) return 2; // gentle polishing wipe!
     return 0;
   }
 
@@ -1205,6 +1241,89 @@
     }
   }
 
+  function blitZipAndSmoke(dst, dw, dh, plane, ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t) {
+    if (isNight || !zipState || !zipState.active) return;
+    const props = assets["props_sheet.png"];
+    const zipSheet = assets["zip_sheet.png"];
+    const zipLight = assets["zip_sheet_light.png"];
+    if (!props || !zipSheet) return;
+
+    const puffRects = [
+      [0, 12, 8, 8],
+      [10, 11, 12, 10],
+      [24, 10, 16, 12],
+    ];
+    // Persistent fading sneaker smoke puffs along Zip's route on this depth plane
+    const effectiveU = zipState.arrived ? (1.0 + zipState.arriveAge * 0.45) : zipState.u;
+    for (let i = 0; i < ZIP_SMOKE.length; i++) {
+      const pf = ZIP_SMOKE[i];
+      if (pf.plane !== plane) continue;
+      const age = effectiveU - pf.u;
+      if (age < 0 || age > 0.68) continue;
+      let sz = pf.sz;
+      if (age > 0.42) sz = 0;
+      else if (age > 0.20 && sz === 2) sz = 1;
+      const [rx, ry, rw, rh] = puffRects[sz];
+      const rise = Math.round(age * 11.0);
+      const px = Math.round(pf.x - rw / 2) - ox - dx;
+      const py = Math.round(pf.y - rh / 2) - rise - oy - dy;
+      blitSprite(dst, dw, dh, props, rx, ry, rw, rh, px, py);
+    }
+
+    // Continuous small sneaker wisps while Zip bounces hyped beside Moy on the terrace
+    if (plane === "terrace" && zipState.arrived && zipState.arriveAge < 1.65) {
+      for (let w = 0; w < 2; w++) {
+        const prog = ((t * 1.4 + w * 0.5) % 1.0);
+        const px = Math.round(147 + w * 5 + prog * 4) - ox - dx;
+        const py = Math.round(176 - prog * 11) - oy - dy;
+        blitSprite(dst, dw, dh, props, 0, 12, 8, 8, px, py);
+      }
+    }
+
+    // Draw Zip sprite if on this depth plane
+    const zp = evalZipRoute(zipState.u);
+    if (zp.plane !== plane) return;
+    let zfr = 0;
+    let bounceY = 0;
+    if (zp.size === "small") {
+      zfr = zp.dir > 0 ? 1 : 0;
+    } else if (zp.size === "mid") {
+      zfr = (Math.floor(t * 18) & 1) ? 3 : 2;
+    } else if (zipState.arrived) {
+      zfr = 6;
+      bounceY = Math.round(Math.abs(Math.sin(t * 9.0)) * -2);
+    } else {
+      zfr = zipState.u >= 0.94 ? 5 : 4;
+    }
+    if (zp.size === "mid" && !zipState.arrived) {
+      blitSprite(dst, dw, dh, props, 44, 13, 12, 6, Math.round(zp.x) + 6 - ox - dx, Math.round(zp.y) - 10 - oy - dy);
+    }
+
+    const sx0 = zfr * 32;
+    const dstX = Math.round(zp.x) - 16 - ox - dx;
+    const dstY = Math.round(zp.y) - 26 + bounceY - oy - dy;
+    for (let y = 0; y < 32; y++) {
+      const py = dstY + y;
+      if (py < 0 || py >= dh) continue;
+      for (let x = 0; x < 32; x++) {
+        const px = dstX + x;
+        if (px < 0 || px >= dw) continue;
+        const si = y * zipSheet.w + (sx0 + x);
+        let c = zipSheet.data[si];
+        if (c === TRANSP) continue;
+        if (targetLayerIdx >= 0 && state.showLightMaps && zipLight) {
+          dst[py * dw + px] = LIGHT_VIS_MOY64[zipLight.data[si] & 7];
+          continue;
+        }
+        if (lit && zipLight) {
+          const lv = zipLight.data[si];
+          if (c !== 0 && c !== 7 && c !== 8 && c !== 10 && lv < 5) c = ramps[c][lv];
+        }
+        dst[py * dw + px] = c;
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     const t = state.time;
@@ -1235,9 +1354,10 @@
     const waterCycle = WATER_CYCLE[waterPhase];
     const sunCycle = SUN_CYCLE[Math.floor(t * 2.2) & 3];
     const screenPulse = 1.0 + (game.justJumped > 0 ? 0.16 : 0) + (game.justScored > 0 ? 0.22 : 0) + Math.sin(t * 7.0) * 0.04;
-    const redPulse = 0.85 + 0.22 * Math.sin(t * 2.6);
+    const aPulse = 0.85 + 0.22 * Math.sin(t * 2.6);
     const isNight = (tod === "night");
     const lightBoost = isNight ? 1.48 : 1.0;
+    const zipState = isNight ? { active: false, u: -1, arrived: false, arriveAge: 0 } : getZipCycleState(t);
 
     for (let li = 0; li < LAYER_DEFS.length; li++) {
       if (targetLayerIdx >= 0 && li !== targetLayerIdx) continue;
@@ -1245,11 +1365,11 @@
       const dx = Math.round(swayX * def.px);
       const dy = Math.round(swayY * def.py);
 
-      // Special dynamic layer 8: Moy animated sprite sheet!
+      // Special dynamic layer 8: Moy & Zip (terrace arrival) on Castle Hill's shared depth plane!
       if (li === 7) {
         const moySheet = assets["moy_sheet.png"];
         const moyLight = assets["moy_sheet_light.png"];
-        const fr = currentMoyFrame();
+        const fr = currentMoyFrame(zipState);
         const sx0 = fr * 32;
         const dstX = MOY_X - ox - dx;
         const dstY = MOY_Y - oy - dy;
@@ -1268,15 +1388,13 @@
             }
             if (lit) {
               const lv = moyLight.data[si];
-              // Eyes (white 7) stay crisp white except subtle cyan screen glow at night
               if (c !== 7 && lv < 5) c = ramps[c][lv];
-              // Screen cyan glow softly kissing Moy's top-left rim (stronger at Night!)
               const wx = MOY_X + x, wy = MOY_Y + y;
               const sDist = Math.hypot((wx - (SCR_X + SCR_W * 0.5)) * 0.9, wy - (SCR_Y + SCR_H));
               const bayer = BAYER4[py & 3][px & 3] / 16.0;
-              const glowRad = isNight ? 66.0 : 38.0;
+              const glowRad = isNight ? 54.0 : 30.0;
               const glow = (1.0 - sDist / glowRad) * screenPulse;
-              if (c !== 0 && c !== 7 && glow > (isNight ? 0.26 : 0.44) + bayer * 0.48 && x < (isNight ? 20 : 12)) {
+              if (c !== 0 && c !== 7 && glow > (isNight ? 0.26 : 0.44) + bayer * 0.48 && x < (isNight ? 18 : 11)) {
                 c = cyanTint[c];
               }
             }
@@ -1286,6 +1404,7 @@
         if (isNight && targetLayerIdx < 0) {
           drawSleepZzz(fb, vpW, vpH, ox, oy, dx, dy, t);
         }
+        blitZipAndSmoke(fb, vpW, vpH, "terrace", ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t);
         continue;
       }
 
@@ -1312,7 +1431,6 @@
 
           if (lit) {
             if (li === 0) {
-              // Sky: time-of-day palette shift + twinkling night stars!
               c = skyTod[c];
               if (isNight && wy < HORIZON_Y - 10) {
                 const sh = ((wx * 374761393 + wy * 668265263) ^ (wx >> 2)) & 1023;
@@ -1322,9 +1440,7 @@
                 }
               }
             } else if (li === 1) {
-              // Sun: colour cycling corona rings!
               if (isNight) {
-                // Crescent moon at night!
                 const md = Math.hypot(wx - SUN_X, wy - (SUN_Y - 12));
                 const cd = Math.hypot(wx - (SUN_X + 7), wy - (SUN_Y - 16));
                 if (md < 14 && cd > 11) c = 48;
@@ -1335,36 +1451,35 @@
                 c = skyTod[c];
               }
             } else if (li === 2) {
-              // Distant Sea: colour cycling water shimmer!
               const rowOff = (waterPhase + (wy >> 2)) & 3;
               const cyc = WATER_CYCLE[rowOff][c];
               if (cyc !== undefined) c = cyc;
               if (tod !== "morning") c = skyTod[c];
             } else if (ltdata) {
-              // Emissive Red Button dome, 5 Arch Gems & Night lit windows stay self-lit!
-              const isRedBtnDome = (li === 6 && wx >= RED_X - 10 && wx <= RED_X + 10 && wy >= RED_Y - 5 && wy <= RED_Y + 5 && (c === 8 || c === 36 || c === 7));
-              const isGemCore = (li === 6 && wy >= 45 && wy <= 66 && wx >= 83 && wx <= 156 && c !== 0 && c !== 54 && c !== 55);
+              // Emissive deck A button, 5 canonical crown gems & Night lit windows stay self-lit!
+              const isABtn = (li === 6 && wx >= ABTN_X - 5 && wx <= ABTN_X + 5 && wy >= ABTN_Y - 3 && wy <= ABTN_Y + 3 && (c === 8 || c === 36 || c === 7));
+              const isGemCore = (li === 6 && wy >= 78 && wy <= 95 && wx >= 59 && wx <= 106 && c !== 0 && c !== 54 && c !== 55);
               // Lit windows & theatre marquee glow warmly at Night (owner decision 2026-12-03)
-              const isTheatreGlow = (li === 4 && ((wx >= 307 && wx <= 343 && wy >= 174 && wy <= 180 && (c === 10 || c === 7 || c === 18)) ||
-                                                  (wx >= 320 && wx <= 330 && wy >= 185 && wy <= 200 && (c === 18 || c === 7)) ||
-                                                  (wx === 345 && wy === 184 && c === 10)));
-              const isGateWindow = (li === 4 && wx >= 292 && wx <= 294 && wy >= 159 && wy <= 162 && c === 10);
-              const isTowerWindow = (li === 5 && isNight && wx >= 44 && wx <= 47 && wy >= 63 && wy <= 73 && c === 1);
+              const isTheatreGlow = (li === 4 && ((wx >= 303 && wx <= 339 && wy >= 168 && wy <= 174 && (c === 10 || c === 7 || c === 18)) ||
+                                                  (wx >= 316 && wx <= 326 && wy >= 179 && wy <= 194 && (c === 18 || c === 7)) ||
+                                                  (wx === 341 && wy === 178 && c === 10)));
+              const isGateWindow = (li === 4 && wx >= 220 && wx <= 222 && wy >= 165 && wy <= 168 && c === 10);
+              const isTowerWindow = (li === 5 && isNight && wx >= 38 && wx <= 40 && wy >= 80 && wy <= 89 && c === 1);
               const lv = ltdata[srcRow + wx];
               if (isTowerWindow) {
-                c = (wy <= 68) ? 10 : 9;
-              } else if (!isRedBtnDome && !isGemCore && !(isNight && (isTheatreGlow || isGateWindow)) && lv < 5) {
+                c = (wy <= 84) ? 10 : 9;
+              } else if (!isABtn && !isGemCore && !(isNight && (isTheatreGlow || isGateWindow)) && lv < 5) {
                 c = ramps[c][lv];
               }
 
               // Animated chasing marquee bulbs on Foley Theatre
-              if (li === 4 && (wy === 174 || wy === 180) && wx >= 308 && wx <= 341 && (c === 10 || c === 7)) {
+              if (li === 4 && (wy === 168 || wy === 174) && wx >= 304 && wx <= 337 && (c === 10 || c === 7)) {
                 const bulbPhase = Math.floor(t * 2.4) & 1;
                 c = (((wx >> 1) + bulbPhase) & 1) ? 7 : 10;
               }
 
               // Chord Cove musical-staff water shimmer inside Layer 5
-              if (li === 4 && wy > 140 && (c === 12 || c === 21 || c === 27 || c === 42)) {
+              if (li === 4 && wy > 130 && (c === 12 || c === 21 || c === 27 || c === 42)) {
                 const sh = Math.sin(wx * 0.18 - t * 3.8 + wy * 0.22);
                 if (sh > 0.86 && byRow[x & 3] < 8) c = 27;
               }
@@ -1372,37 +1487,39 @@
               // Local point lights on Castle Hill (li=5) & Game Machine (li=6)
               if (li === 5 || li === 6) {
                 const bayer = byRow[x & 3] / 16.0;
-                // 1) Game Machine CRT screen cyan spill onto bezel, brass pipes, control deck & terrace!
-                const allowScreenSpill = (li === 6) || (wy >= 160 && wx >= 68 && wx <= 170);
+                // 1) Game Machine CRT screen cyan spill onto bezel, pipes, deck & terrace
+                const allowScreenSpill = (li === 6) || (wy >= 156 && wx >= 52 && wx <= 122);
                 if (allowScreenSpill) {
                   const sdx = Math.max(0, Math.max(SCR_X - wx, wx - (SCR_X + SCR_W)));
                   const sdy = Math.max(0, Math.max(SCR_Y - wy, wy - (SCR_Y + SCR_H)));
                   const sDist = Math.hypot(sdx, sdy);
-                  const baseRad = li === 6 ? (isNight ? 24.0 : 12.5) : (isNight ? 36.0 : 20.0);
+                  const baseRad = li === 6 ? (isNight ? 18.0 : 9.5) : (isNight ? 28.0 : 15.0);
                   if (c !== 0 && c !== 8 && c !== 36 && sDist > 0 && sDist < baseRad) {
                     const str = (1.0 - sDist / baseRad) * screenPulse;
                     if (str > 0.28 + bayer * 0.56) c = cyanTint[c];
                   }
                 }
 
-                // 2) Big Red Button ruby bounce light onto pedestal & nearby grass!
-                const rDist = Math.hypot(wx - RED_X, wy - (RED_Y + 2));
-                const rRad = (isNight ? 26.0 : 16.0);
-                if (c !== 0 && rDist > 8.5 && rDist < rRad && !(wx >= RED_X - 10 && wx <= RED_X + 10 && wy >= RED_Y - 5 && wy <= RED_Y + 5)) {
-                  const str = (1.0 - rDist / rRad) * redPulse;
-                  if (str > 0.32 + bayer * 0.56) c = redTint[c];
+                // 2) Subtle local red glint around the deck's chunky A button
+                if (li === 6) {
+                  const rDist = Math.hypot(wx - ABTN_X, wy - ABTN_Y);
+                  const rRad = isNight ? 12.0 : 7.5;
+                  if (c !== 0 && rDist > 4.5 && rDist < rRad && !isABtn) {
+                    const str = (1.0 - rDist / rRad) * aPulse;
+                    if (str > 0.36 + bayer * 0.54) c = redTint[c];
+                  }
                 }
 
                 // 3) 5 Arch Gems pulsing halos & facet sparkle!
-                if (li === 6 && wy >= 40 && wy <= 74 && wx >= 78 && wx <= 162) {
+                if (li === 6 && wy >= 76 && wy <= 98 && wx >= 56 && wx <= 110) {
                   for (let gi = 0; gi < GEMS.length; gi++) {
                     const g = GEMS[gi];
                     const gd = Math.hypot(wx - g.x, wy - g.y);
                     const gPulse = 0.78 + 0.35 * Math.sin(t * 3.4 + g.phase);
-                    if (gd <= 1.5 && gPulse > 0.92) {
-                      c = 7; // animated sparkling facet!
-                    } else if (c !== 0 && gd > 4.2 && gd < 10.5 * lightBoost) {
-                      const str = (1.0 - (gd - 4.2) / (6.5 * lightBoost)) * gPulse;
+                    if (gd <= 1.3 && gPulse > 0.92) {
+                      c = 7;
+                    } else if (c !== 0 && gd > 3.5 && gd < 8.5 * lightBoost) {
+                      const str = (1.0 - (gd - 3.5) / (5.2 * lightBoost)) * gPulse;
                       if (str > 0.26 + bayer * 0.56) c = tintMap[g.tint][c];
                     }
                   }
@@ -1417,7 +1534,6 @@
 
       // Layer-specific dynamic pixel sprites & effects!
       if (li === 0) {
-        // Drifting pixel clouds behind Paint Peak & castle turret
         const props = assets["props_sheet.png"];
         for (const cl of clouds) {
           const cx = Math.floor(((cl.x + t * cl.speed) % (WORLD_W + 32)) - 24) - ox - dx;
@@ -1425,7 +1541,6 @@
           blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
         }
       } else if (li === 1 && lit) {
-        // Screen-anchored 4x4 Bayer dither GOD RAYS radiating from the rising sun!
         const rayLut = isNight ? NIGHT_RAY_UP : GOD_RAY_UP;
         const sx = SUN_X - ox - dx;
         const sy = SUN_Y - oy - dy;
@@ -1438,8 +1553,7 @@
             const rx = x - sx, ry = y - sy;
             const dist = Math.hypot(rx, ry);
             if (dist < 22) continue;
-            const ang = Math.atan2(ry, rx); // -PI..0 above horizon
-            // 7 wide dramatic sunrise rays rotating very gently!
+            const ang = Math.atan2(ry, rx);
             const wave = Math.sin(ang * 11.0 + Math.sin(t * 0.55) * 0.22);
             const falloff = Math.max(0, 1.0 - dist / 210.0);
             const inten = (wave * 0.5 + 0.5) * falloff * rayStrength;
@@ -1451,7 +1565,6 @@
           }
         }
       } else if (li === 3) {
-        // Soaring 2-frame pixel seabirds gliding over the sunrise bay!
         const props = assets["props_sheet.png"];
         for (const bd of birds) {
           const bx = Math.floor(((bd.x - t * bd.speed) % (WORLD_W + 40) + WORLD_W + 40) % (WORLD_W + 40) - 20) - ox - dx;
@@ -1460,12 +1573,12 @@
           blitSprite(fb, vpW, vpH, props, bf, 0, 8, 8, bx, by);
         }
       } else if (li === 4) {
-        // Foley Theatre visible expanding pixel SOUND RINGS rising from Boom's giant headphones!
+        // Foley Theatre expanding pixel SOUND RINGS + island-plane Zip & sneaker smoke!
         const fcx = SOUND_X - ox - dx;
         const fcy = SOUND_Y - oy - dy;
         for (let rIdx = 0; rIdx < 3; rIdx++) {
           const prog = ((t * 0.48 + rIdx / 3.0) % 1.0);
-          const rad = 8.0 + prog * 24.0;
+          const rad = 8.0 + prog * 22.0;
           const fade = 1.0 - prog;
           const col = prog < 0.35 ? 7 : (prog < 0.7 ? 11 : 10);
           const steps = Math.floor(rad * 4);
@@ -1479,8 +1592,8 @@
             }
           }
         }
+        blitZipAndSmoke(fb, vpW, vpH, "island", ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t);
       } else if (li === 5) {
-        // Swaying grass tufts on Castle Hill!
         const props = assets["props_sheet.png"];
         for (const g of grassTufts) {
           const gf = Math.sin(t * 2.6 + g.phase) > 0.1 ? 52 : 44;
@@ -1489,7 +1602,7 @@
           blitSprite(fb, vpW, vpH, props, gf, 0, 8, 8, gx, gy, lit ? (c => ramps[c][3]) : null);
         }
       } else if (li === 6) {
-        // Blit the LIVE real Moy's Jump 80x60 screen straight into the Game Machine!
+        // Blit the LIVE real Moy's Jump 48x36 screen straight into the Game Machine!
         const dstX = SCR_X - ox - dx;
         const dstY = SCR_Y - oy - dy;
         for (let sy = 0; sy < SCR_H; sy++) {
@@ -1501,21 +1614,18 @@
             const px = dstX + sx;
             if (px < 0 || px >= vpW) continue;
             let c = game.fb[sRow + sx];
-            // Subtle CRT scanline sheen on top-left corner when lighting is ON
-            if (lit && sx + sy < 14 && (sx + sy) % 3 === 0 && c === 12) c = 21;
+            if (lit && sx + sy < 10 && (sx + sy) % 3 === 0 && c === 12) c = 21;
             fb[dRow + px] = c;
           }
         }
-        // Subtle live Red Button specular pulse
-        if (lit && redPulse > 0.98) {
-          const bx = (RED_X + 2) - ox - dx, by = (RED_Y - 4) - oy - dy;
+        // Subtle live A button specular glint on the control deck
+        if (lit && aPulse > 0.98) {
+          const bx = (ABTN_X + 1) - ox - dx, by = (ABTN_Y - 2) - oy - dy;
           if (bx >= 1 && bx < vpW - 1 && by >= 0 && by < vpH) {
             fb[by * vpW + bx] = 7;
-            fb[by * vpW + bx + 1] = 7;
           }
         }
       } else if (li === 8) {
-        // Foreground sunlit dust motes & drifting green/gold leaves!
         for (const p of particles) {
           const wx = ((p.x + t * p.vx + Math.sin(t * 1.4 + p.phase) * 4) % WORLD_W + WORLD_W) % WORLD_W;
           const wy = ((p.y + t * p.vy + Math.cos(t * 1.1 + p.phase) * 3) % WORLD_H + WORLD_H) % WORLD_H;
@@ -1527,7 +1637,6 @@
             fb[py * vpW + px] = c;
             fb[py * vpW + px + 1] = lit ? ramps[38][4] : 38;
           } else {
-            // Twinkling sunrise dust mote
             if (Math.sin(t * 3.0 + p.phase) > -0.25) {
               fb[py * vpW + px] = isNight ? 27 : (lit ? 18 : 10);
             }
@@ -1687,6 +1796,7 @@
       "08_moy.png", "08_moy_light.png",
       "09_foreground.png", "09_foreground_light.png",
       "moy_sheet.png", "moy_sheet_light.png",
+      "zip_sheet.png", "zip_sheet_light.png",
       "props_sheet.png",
     ];
     await Promise.all(needed.map(async (f) => { assets[f] = await loadIndexedAsset(f); }));

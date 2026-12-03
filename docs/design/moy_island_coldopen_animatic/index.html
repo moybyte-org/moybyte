@@ -539,11 +539,11 @@ const BEATS = [
 
 const SHOTS = [
   {
-    id: 1, code: "01", name: "Island Sunrise & Zip", start: 0.00, end: 3.50, beat: "1. Setup",
+    id: 1, code: "01", name: "Island Sunrise & Zip's Route", start: 0.00, end: 3.50, beat: "1. Setup",
     color: "#e0992d", cue: "M1: Sunrise Theme", lighting: "Morning Sunrise",
-    camera: "Wide establishing. 4 px parallax settle R→L (0.0–2.0 s), then lock.",
-    action: "Golden sunrise over canonical island layout (stool centred in front of Game Machine); Zip blasts L→R (1.5 s) leaving 3 puffs, 0.4 s peace (bird peers down), Zip blasts back R→L faster (2.3 s) spinning grass tuft.",
-    sound: "M1 marimba + flute, surf, birds; doppler ZOOOM, 0.4 s quiet + chirp, higher reverse ZOOOOM.",
+    camera: "Wide establishing. Grassy Castle Hill terrace foreground-left (smaller Game Machine + centred stool + Moy polishing right side), sun centre, five spacious zones across bay right in §1 canonical geography. Gentle 4 px parallax settle R→L (0.0–1.8 s), then lock.",
+    action: "Golden sunrise: birds glide, sea shimmers, Paint Peak drips, Chord Cove note-waves roll, Foley marquee chases; Moy polishes the right side of the Game Machine with the checkered cloth. At 0.75 s, bright-red Zip zips through Maze Meadow, races down the trail into Brick Valley and through its gatehouse, blasts across the bridge, and bounds up the stone steps to skid onto the grassy terrace beside Moy with billowing sneaker smoke as an overhead bird peers down.",
+    sound: "M1 marimba + flute, surf, birds; rising doppler ZOOOM across Maze Meadow, Brick Valley & bridge, puzzled bird chirp, snappy terrace braking SKRRRT!",
   },
   {
     id: 2, code: "02", name: "Moy Polishes & Middle Stool", start: 3.50, end: 7.00, beat: "1. Setup",
@@ -860,11 +860,11 @@ const GEM_SPECS = [
 // N-central Maze Meadow (plateau), NE Paint Peak (highest summit), SE Foley Theatre (coast).
 // Ordered in canonical crown/montage order (gemIdx 0..4: R, B, Y, G, K).
 const ISLAND_ZONES = [
-  { key: "VALLEY",  gemIdx: 0, wide: { x: 212, y: 184, arch: -4 }, map: { x: 164, y: 180, pingT: 0.50 } },
-  { key: "COVE",    gemIdx: 1, wide: { x: 224, y: 154, arch: 6  }, map: { x: 172, y: 140, pingT: 0.67 } },
-  { key: "PEAK",    gemIdx: 2, wide: { x: 310, y: 68,  arch: 40 }, map: { x: 286, y: 70,  pingT: 0.84 } },
-  { key: "THEATRE", gemIdx: 3, wide: { x: 318, y: 174, arch: 14 }, map: { x: 294, y: 164, pingT: 1.01 } },
-  { key: "MEADOW",  gemIdx: 4, wide: { x: 254, y: 124, arch: 26 }, map: { x: 204, y: 88,  pingT: 1.18 } },
+  { key: "VALLEY",  gemIdx: 0, wide: { x: 202, y: 184, arch: -4 }, map: { x: 164, y: 180, pingT: 0.50 } },
+  { key: "COVE",    gemIdx: 1, wide: { x: 214, y: 150, arch: 6  }, map: { x: 172, y: 140, pingT: 0.67 } },
+  { key: "PEAK",    gemIdx: 2, wide: { x: 314, y: 68,  arch: 40 }, map: { x: 286, y: 70,  pingT: 0.84 } },
+  { key: "THEATRE", gemIdx: 3, wide: { x: 324, y: 174, arch: 14 }, map: { x: 294, y: 164, pingT: 1.01 } },
+  { key: "MEADOW",  gemIdx: 4, wide: { x: 244, y: 114, arch: 26 }, map: { x: 204, y: 88,  pingT: 1.18 } },
 ];
 
 // Caretaker Moy's polishing cloth: bright white with lavender/plum gingham check (non-gem colour, >= 6x4 px at 320x240).
@@ -1281,6 +1281,8 @@ function drawSmokePuff(x, y, r, age) {
 }
 
 // Wide Island & Terrace Backdrop (reused in Shots 01 and 07)
+// Mirrors docs/design/moy_island_look/ Pass 2: grassy terrace, smaller Game Machine + centred stool,
+// and five spacious separate places in §1 canonical island geography.
 function drawWideIslandBG(t, opts) {
   const broken = opts.broken || {}; // { peak: 0..1, maze: 0..1, cove: 0..1, valley: 0..1, theatre: 0..1 }
   const sunrise = !opts.powerOut;
@@ -1293,20 +1295,17 @@ function drawWideIslandBG(t, opts) {
   rectfill(0, 56, WORLD_W, 28, sunrise ? 9 : 51);
   rectfill(0, 84, WORLD_W, 22, sunrise ? 18 : 50);
 
-  // Simple flat god-ray diagonal wedges during sunrise
+  // Simple flat god-ray diagonal wedges during sunrise (centred in open bay channel at x=168)
   if (sunrise) {
-    const sx = 194 + skyShift;
-    trifill(sx, 96, sx - 64, 0, sx - 36, 0, 18);
-    trifill(sx, 96, sx - 8, 0, sx + 18, 0, 18);
-    trifill(sx, 96, sx + 44, 0, sx + 74, 0, 18);
-    // Sun disc
-    circfill(sx, 98, 17, 10);
-    circfill(sx, 98, 11, 7);
-    // Simple cloud bars
-    rectfill(118 + skyShift, 38, 22, 5, 7);
-    rectfill(236 + skyShift, 46, 26, 5, 7);
+    const sx = 168 + skyShift;
+    trifill(sx, 94, sx - 62, 0, sx - 34, 0, 18);
+    trifill(sx, 94, sx - 8, 0, sx + 18, 0, 18);
+    trifill(sx, 94, sx + 44, 0, sx + 74, 0, 18);
+    circfill(sx, 96, 16, 10);
+    circfill(sx, 96, 10, 7);
+    rectfill(96 + skyShift, 34, 22, 5, 7);
+    rectfill(224 + skyShift, 42, 26, 5, 7);
   } else {
-    // Muted overcast flat cloud strips
     rectfill(78 + skyShift, 32, 46, 7, 54);
     rectfill(176 + skyShift, 42, 58, 7, 54);
     rectfill(270 + skyShift, 30, 52, 7, 54);
@@ -1314,30 +1313,27 @@ function drawWideIslandBG(t, opts) {
 
   // Sea band
   rectfill(0, 106, WORLD_W, 134, sunrise ? 12 : 59);
-  // Cycling sea shimmer dashes
   const shimmerPhase = Math.floor(t * 6);
   for (let i = 0; i < 9; i++) {
     const sy = 112 + i * 11;
-    const sx = 160 + ((i * 19 + shimmerPhase * 2) % 44) + Math.round(parX * 0.35);
+    const sx = 148 + ((i * 19 + shimmerPhase * 2) % 38) + Math.round(parX * 0.35);
     const sw = 12 - Math.floor(i * 0.5);
     rectfill(sx, sy, sw, 2, sunrise ? (i < 4 ? 10 : 21) : 50);
   }
 
-  // Midground island landmass across bay right (parX * 0.6)
+  // Midground island landmass across bay right (parX * 0.6) — generous space for all 5 zones!
   const ix = Math.round(parX * 0.6);
-  ellipfill(282 + ix, 168, 92, 58, 32);
-  ellip(282 + ix, 168, 92, 58, 0);
+  ellipfill(282 + ix, 158, 102, 68, 39);
+  ellip(282 + ix, 158, 102, 68, 0);
 
-  // 1) PAINT PEAK (top-right, yellow mountain + bucket)
-  const px0 = 276 + ix, pyBase = 108, pyTop = 40;
+  // 1) PAINT PEAK (NE — highest summit, cleanly separated from Maze Meadow & Foley Theatre)
+  const px0 = 280 + ix, pyBase = 104, pyTop = 38;
   const peakDrain = broken.peak || 0;
-  // Draw triangle in full colour, then drain top-down to flat stone grey!
   trifill(px0, pyBase, px0 + 68, pyBase, px0 + 34, pyTop, 10);
   trifill(px0 + 12, pyBase, px0 + 56, pyBase, px0 + 34, pyTop + 26, 14);
   trifill(px0 + 22, pyBase, px0 + 46, pyBase, px0 + 34, pyTop + 44, 12);
   if (peakDrain > 0) {
     const drainY = Math.round(lerp(pyTop, pyBase + 2, peakDrain));
-    // Overpaint drained zone strictly to flat stone grey
     for (let y = pyTop; y <= drainY; y++) {
       const u = (y - pyTop) / (pyBase - pyTop);
       const half = Math.round(u * 34);
@@ -1347,117 +1343,131 @@ function drawWideIslandBG(t, opts) {
   line(px0, pyBase, px0 + 34, pyTop, 0);
   line(px0 + 68, pyBase, px0 + 34, pyTop, 0);
   line(px0, pyBase, px0 + 68, pyBase, 0);
-  // Bucket at summit
   box(px0 + 30, pyTop - 4, 9, 8, 6, 0);
-  // Subtle drip tick when unbroken
   if (peakDrain === 0) {
     const dripY = pyTop + 12 + (Math.floor(t * 6) % 14);
     rectfill(px0 + 33, dripY, 2, 4, 10);
   }
   if (showLabels) text3x5Center("PEAK", px0 + 34, pyTop + 44, 7 | EM, 0);
 
-  // 2) MAZE MEADOW (mid-right hedge grid)
-  const mx = 216 + ix, my = 112, mw = 86, mh = 32;
-  box(mx, my, mw, mh, 54, 0);
+  // 2) MAZE MEADOW (N-central plateau, x=210..276, y=100..128) + trail curving down to Brick Valley
+  const mx = 210 + ix, my = 100, mw = 66, mh = 28;
+  // Visible sandy trail curving out Maze Meadow front arch along east rim of Chord Cove into Brick Valley
+  line(243 + ix, 128, 255 + ix, 148, 31);
+  line(244 + ix, 128, 256 + ix, 148, 18);
+  line(255 + ix, 148, 242 + ix, 172, 31);
+  line(256 + ix, 148, 243 + ix, 172, 18);
+  line(242 + ix, 172, 224 + ix, 180, 31);
+  line(242 + ix, 173, 224 + ix, 181, 18);
+
+  box(mx, my, mw, mh, 31, 0);
   const mazeShift = broken.maze ? Math.round(Math.sin(t * 14) * 5 * broken.maze) : 0;
-  rectfill(mx + 4, my + 3, mw - 8, 4, 3);
-  rectfill(mx + 6 + mazeShift, my + 12, 28, 4, 11);
-  rectfill(mx + 44 - mazeShift, my + 12, 32, 4, 11);
-  rectfill(mx + 14 - mazeShift, my + 21, 34, 4, 3);
-  rectfill(mx + 56 + mazeShift, my + 21, 20, 4, 3);
-  // Tiny spinning guard-bot dot when broken
+  rectfill(mx + 3, my + 2, mw - 6, 4, 3);
+  rectfill(mx + 5 + mazeShift, my + 10, 22, 4, 11);
+  rectfill(mx + 35 - mazeShift, my + 10, 25, 4, 11);
+  rectfill(mx + 12 - mazeShift, my + 19, 22, 4, 3);
+  rectfill(mx + 44 + mazeShift, my + 19, 17, 4, 3);
+  // Front obsidian arch keystone at (243, 125)
+  box(238 + ix, 123, 10, 5, 54, 0);
+  pix(243 + ix, 124, 6);
   if (broken.maze > 0) {
-    const bx = mx + 42 + Math.round(Math.cos(t * 16) * 5);
-    const by = my + 18 + Math.round(Math.sin(t * 16) * 3);
+    const bx = mx + 32 + Math.round(Math.cos(t * 16) * 5);
+    const by = my + 15 + Math.round(Math.sin(t * 16) * 3);
     box(bx - 2, by - 2, 5, 5, 6 | EM, 0);
   }
   if (showLabels) text3x5Center("MAZE", mx + mw / 2, my + mh - 7, 7 | EM, 0);
 
-  // 3) CHORD COVE (bay water + musical staff notes)
-  const cx0 = 194 + ix, cy0 = 148, cw = 72, ch = 26;
-  box(cx0, cy0, cw, ch, 12, 1);
-  for (let s = 0; s < 3; s++) line(cx0 + 3, cy0 + 6 + s * 6, cx0 + cw - 4, cy0 + 6 + s * 6, 1);
-  const coveDir = broken.cove ? 1 : -1; // normal rolls in (R->L), broken rolls backwards (L->R)!
+  // 3) CHORD COVE (W-central wide crescent bay north of bridge, x=172..246, y=136..166)
+  const cx0 = 174 + ix, cy0 = 138, cw = 72, ch = 28;
+  ellipfill(cx0 + cw / 2, cy0 + ch / 2, cw / 2 + 2, ch / 2 + 2, 18); // golden crescent beach
+  ellipfill(cx0 + cw / 2 - 2, cy0 + ch / 2, cw / 2, ch / 2, 12);     // turquoise cove water
+  for (let s = 0; s < 3; s++) line(cx0 + 6, cy0 + 8 + s * 6, cx0 + cw - 10, cy0 + 8 + s * 6, 1);
+  const coveDir = broken.cove ? 1 : -1;
   for (let n = 0; n < 3; n++) {
-    const raw = (n * 22 + t * 26 * coveDir) % (cw - 10);
-    const nx = cx0 + 4 + (raw < 0 ? raw + (cw - 10) : raw);
-    const ny = cy0 + 7 + (n % 2) * 6;
+    const raw = (n * 20 + t * 24 * coveDir) % (cw - 16);
+    const nx = cx0 + 6 + (raw < 0 ? raw + (cw - 16) : raw);
+    const ny = cy0 + 9 + (n % 2) * 6;
     rectfill(nx, ny, 3, 3, 0);
     line(nx + 2, ny, nx + 2, ny - 5, 0);
   }
   if (showLabels) text3x5Center("COVE", cx0 + cw / 2, cy0 + ch - 7, 7 | EM, 0);
 
-  // 4) BRICK VALLEY (terracotta bridge & road — curls into spaghetti coils when broken!)
-  const vx = 182 + ix, vy = 178, vw = 96;
-  box(vx + 68, vy - 18, 22, 24, 4, 0); // gatehouse block
-  rectfill(vx + 76, vy - 8, 6, 12, 0);  // archway
+  // 4) BRICK VALLEY (SW — terracotta bridge x=160..216 + gatehouse x=214..232 + stepped terraces x=232..258)
+  const vx = 160 + ix, vy = 176, vw = 56;
+  // Road across open green meadow (x=232..300) separating Brick Valley from Foley Theatre!
+  rectfill(230 + ix, 190, 74, 6, 31);
+  line(230 + ix, 192, 304 + ix, 192, 18);
+  // Stepped terracotta terraces east of gatehouse
+  box(232 + ix, 174, 16, 10, 4, 0);
+  box(246 + ix, 180, 14, 8, 4, 0);
+  box(235 + ix, 165, 13, 9, 4, 0);
+  // Gatehouse block with open archway
+  box(213 + ix, 158, 19, 34, 4, 0);
+  rectfill(219 + ix, 176, 7, 15, 0);
+  rectfill(220 + ix, 164, 4, 4, 10 | EM);
   if (!broken.valley) {
-    box(vx, vy, vw, 10, 4, 0);
-    for (let b = 0; b < 8; b++) line(vx + b * 12, vy, vx + b * 12, vy + 9, 33);
+    box(vx, vy, vw, 11, 4, 0);
+    for (let b = 0; b < 5; b++) line(vx + b * 11, vy, vx + b * 11, vy + 10, 33);
+    // Bridge arch over turquoise cove channel
+    ellipfill(vx + 28, vy + 12, 10, 6, sunrise ? 12 : 59);
   } else {
-    // Bouncy spaghetti brick coils!
     const bounce = Math.sin(t * 14) * 3;
     for (let x = 0; x < vw; x += 2) {
       const coilY = vy + Math.round(Math.sin(x * 0.22 + t * 6) * (7 + bounce * 0.3) * broken.valley);
       box(vx + x, coilY - 3, 4, 6, 36, 0);
     }
   }
-  if (showLabels) text3x5Center("VALLEY", vx + 36, vy + 13, 7 | EM, 0);
+  if (showLabels) text3x5Center("VALLEY", vx + 36, vy + 15, 7 | EM, 0);
 
-  // 5) FOLEY THEATRE (emerald Art-Deco block bottom-right)
-  const tx = 294 + ix, ty = 152, tw = 48, th = 50;
+  // 5) FOLEY THEATRE (SE coast — cleanly separated ~40 px east of Brick Valley & below Paint Peak!)
+  const tx = 302 + ix, ty = 154, tw = 42, th = 44;
   box(tx, ty, tw, th, 3, 0);
-  // Crowning headphones outline
-  rect(tx + 12, ty - 7, 24, 7, 11);
-  box(tx + 8, ty - 5, 5, 8, 11, 0);
-  box(tx + 35, ty - 5, 5, 8, 11, 0);
-  // Marquee bar
-  box(tx + 4, ty + 8, tw - 8, 9, 0, 6);
+  rect(tx + 10, ty - 7, 22, 7, 11);
+  box(tx + 7, ty - 5, 5, 8, 11, 0);
+  box(tx + 30, ty - 5, 5, 8, 11, 0);
+  box(tx + 4, ty + 7, tw - 8, 8, 0, 6);
   if (!broken.theatre) {
     const ch = Math.floor(t * 8);
-    for (let b = 0; b < 6; b++) {
+    for (let b = 0; b < 5; b++) {
       const lit = (b + ch) % 2 === 0;
-      rectfill(tx + 7 + b * 6, ty + 11, 3, 3, lit ? (10 | EM) : 9);
+      rectfill(tx + 7 + b * 6, ty + 10, 3, 3, lit ? (10 | EM) : 9);
     }
-    // Expanding sound arcs
-    const r = 6 + (Math.floor(t * 14) % 14);
+    const r = 6 + (Math.floor(t * 14) % 12);
     circ(tx + tw / 2, ty - 2, r, 19);
   } else {
-    // Unlit dead bulbs
-    for (let b = 0; b < 6; b++) rectfill(tx + 7 + b * 6, ty + 11, 3, 3, 54);
+    for (let b = 0; b < 5; b++) rectfill(tx + 7 + b * 6, ty + 10, 3, 3, 54);
   }
-  // Red curtain doorway
-  box(tx + 14, ty + 24, 20, 24, 8, 0);
-  line(tx + 24, ty + 24, tx + 24, ty + 48, 0);
+  box(tx + 12, ty + 21, 18, 21, 8, 0);
+  line(tx + 21, ty + 21, tx + 21, ty + 42, 0);
   if (showLabels) text3x5Center("THEATRE", tx + tw / 2, ty + th + 3, 7 | EM, 0);
 
-  // FOREGROUND LEFT: Castle Hill raised 3/4 round stone terrace (parX * 1.0)
+  // FOREGROUND LEFT: Grassy Castle Hill terrace (parX * 1.0 — smaller footprint so 5 zones shine!)
   const fx = Math.round(parX);
-  // Cliff body
-  rectfill(0, 174, 174 + fx, 66, 28);
-  rectfill(164 + fx, 174, 12, 66, 33);
-  // Raised 3/4 oval stone terrace floor
-  ellipfill(102 + fx, 172, 72, 26, 31);
-  ellip(102 + fx, 172, 72, 26, 0);
-  ellip(102 + fx, 174, 72, 26, 53);
-  // Stone steps going down-right toward bridge
+  // Sandstone cliff body
+  rectfill(0, 178, 156 + fx, 62, 28);
+  rectfill(146 + fx, 178, 12, 62, 33);
+  // Lush grassy terrace top (kept grassy per owner note, 2026-12-03!)
+  ellipfill(90 + fx, 175, 68, 22, 39);
+  if (sunrise) ellipfill(102 + fx, 176, 46, 15, 47);
+  ellip(90 + fx, 175, 68, 22, 0);
+  // Carved stone steps going down-right onto Brick Valley bridge landing
   for (let s = 0; s < 4; s++) {
-    box(156 + fx + s * 7, 176 + s * 5, 10, 5, 6, 0);
+    box(134 + fx + s * 7, 184 - s * 3, 9, 5, 31, 0);
   }
 
-  // Mini Game Machine box on terrace (NO standalone red button pedestal!)
-  const gx = 54 + fx, gy = 74;
-  // Brass pipes left
-  box(gx - 8, gy + 12, 5, 78, 9, 0);
-  // Main box + crown arch
-  ellipfill(gx + 32, gy + 14, 30, 16, 51);
-  ellip(gx + 32, gy + 14, 30, 16, 0);
-  box(gx + 2, gy + 14, 60, 76, 50, 0);
-  // 5 crown gem squares
+  // Smaller 3/4 Game Machine on grassy terrace (control-deck A button + centred stool)
+  const gx = 52 + fx, gy = 78;
+  // Grounded brass pipes left
+  box(gx - 7, gy + 12, 5, 76, 9, 0);
+  // Main stone body + crown arch
+  ellipfill(gx + 27, gy + 12, 26, 14, 51);
+  ellip(gx + 27, gy + 12, 26, 14, 0);
+  box(gx + 2, gy + 12, 50, 74, 50, 0);
+  // 5 canonical crown gems L->R (R-B-Y-G-K)
   const gemsMissing = !!opts.gemsMissing;
   for (let g = 0; g < 5; g++) {
-    const gpx = gx + 10 + g * 11;
-    const gpy = gy + 10 - (g === 2 ? 4 : (g === 1 || g === 3 ? 2 : 0));
+    const gpx = gx + 9 + g * 9;
+    const gpy = gy + 9 - (g === 2 ? 3 : (g === 1 || g === 3 ? 2 : 0));
     if (gemsMissing) {
       diamond(gpx, gpy, 3, 0, 54);
     } else {
@@ -1465,24 +1475,23 @@ function drawWideIslandBG(t, opts) {
       diamond(gpx, gpy, 3, gs.fill, gs.rim);
     }
   }
-  // CRT screen
-  box(gx + 9, gy + 22, 46, 34, opts.powerOut ? 0 : 1, 0);
+  // CRT screen (42x30)
+  box(gx + 6, gy + 20, 42, 30, opts.powerOut ? 0 : 1, 0);
   if (!opts.powerOut) {
-    rectfill(gx + 13, gy + 26, 38, 26, 12);
-    rectfill(gx + 13, gy + 44, 38, 8, 4);
+    rectfill(gx + 9, gy + 23, 36, 24, 12);
+    rectfill(gx + 9, gy + 39, 36, 8, 4);
   }
-  // Control deck with chunky A button
-  box(gx + 5, gy + 58, 54, 12, 53, 0);
-  line(gx + 20, gy + 58, gx + 20, gy + 53, 0); pix(gx + 20, gy + 52, 8); // mini joystick
-  box(gx + 42, gy + 59, 9, 6, 8 | EM, 0); // deck A button
-  // Mini wooden stool centred right in front of the machine (middle, never off to the side!)
-  box(gx + 25, gy + 83, 14, 4, 4, 0);
-  rectfill(gx + 26, gy + 87, 3, 5, 33);
-  rectfill(gx + 35, gy + 87, 3, 5, 33);
-  // Smoke curl if power-out
+  // Control deck with joystick left + chunky A button right-of-centre
+  box(gx + 3, gy + 52, 48, 10, 53, 0);
+  line(gx + 16, gy + 52, gx + 16, gy + 48, 0); pix(gx + 16, gy + 47, 1);
+  box(gx + 36, gy + 53, 8, 5, 8 | EM, 0);
+  // Wooden step-stool centred squarely in front of the machine (middle, Round 4 staging!)
+  box(gx + 20, gy + 79, 14, 4, 4, 0);
+  rectfill(gx + 21, gy + 83, 3, 5, 33);
+  rectfill(gx + 30, gy + 83, 3, 5, 33);
   if (opts.powerOut) {
     const sm = (t * 14) % 18;
-    circfill(gx + 32 + Math.sin(t * 4) * 3, gy - 4 - sm, 3, 50);
+    circfill(gx + 27 + Math.sin(t * 4) * 3, gy - 4 - sm, 3, 50);
   }
 }
 
@@ -1504,14 +1513,15 @@ function drawTerraceMedBG(t, opts = {}) {
   if (!powerOut) {
     circfill(306, 108 + shiftY, 16, hopeful ? 18 : 10);
   }
-  // Distant bay & island strip on right
-  rectfill(210, 114 + shiftY, 174, 70, powerOut ? 59 : 12);
+  // Distant bay & island strip across horizon
+  rectfill(0, 114 + shiftY, WORLD_W, 70, powerOut ? 59 : 12);
   trifill(296, 120 + shiftY, 356, 120 + shiftY, 326, 74 + shiftY, powerOut ? 51 : 10);
   rectfill(244, 122 + shiftY, 120, 26, powerOut ? 54 : 32);
 
-  // Round stone terrace floor foreground
+  // Grassy Castle Hill terrace floor foreground (owner preference, 2026-12-03: keep it grassy!)
   rectfill(0, 166 + shiftY, WORLD_W, 100, 28);
-  ellipfill(164, 178 + shiftY, 156, 36, 31);
+  ellipfill(164, 178 + shiftY, 156, 36, 39);
+  if (!powerOut) ellipfill(176, 180 + shiftY, 118, 24, 47);
   ellip(164, 178 + shiftY, 156, 36, 0);
   // Stone steps right
   for (let s = 0; s < 4; s++) {
@@ -1607,70 +1617,109 @@ function drawTerraceMedBG(t, opts = {}) {
 // === SHOT RENDERERS (01..16) ===
 
 function renderShot01(t, lt, cf, opts) {
-  const settle = lerp(4, 0, lt / 2.0);
+  const settle = lerp(4, 0, lt / 1.8);
   drawWideIslandBG(t, { parX: settle, showLabels: opts.showLabels });
+  const fx = Math.round(settle);
+  const ix = Math.round(settle * 0.6);
 
   // Ambient gliding birds
-  const bird1X = 110 + lt * 14;
+  const bird1X = 104 + lt * 14;
   const bird1Y = 44 + Math.sin(lt * 5) * 2;
   const flap1 = Math.floor(lt * 6) % 2 === 0 ? -3 : 2;
   line(bird1X - 4, bird1Y + flap1, bird1X, bird1Y, 0);
   line(bird1X, bird1Y, bird1X + 4, bird1Y + flap1, 0);
 
-  // Bird 2: halts mid-flap at 1.9..2.3 s to peer down!
-  const haltBird = lt >= 1.85 && lt <= 2.45;
-  const bird2X = haltBird ? 198 : (lt < 1.85 ? 168 + lt * 16 : 198 + (lt - 2.45) * 20);
-  const bird2Y = 56;
+  // Bird 2: halts mid-flap while Zip zips across the bay to peer down curiously!
+  const haltBird = lt >= 1.65 && lt <= 2.55;
+  const bird2X = haltBird ? 196 : (lt < 1.65 ? 168 + lt * 16 : 196 + (lt - 2.55) * 20);
+  const bird2Y = 54;
   const flap2 = haltBird ? -2 : (Math.floor(lt * 6) % 2 === 0 ? -3 : 2);
   line(bird2X - 4, bird2Y + flap2, bird2X, bird2Y, 0);
   line(bird2X, bird2Y, bird2X + 4, bird2Y + flap2, 0);
   if (haltBird) {
-    // Tiny pixel '?' cue above puzzled bird looking down
     pix(bird2X, bird2Y + 2, 0);
     text3x5("?", bird2X - 1, bird2Y - 8, 7 | EM, 0);
   }
 
-  // Foreground grass tuft on terrace (spins after Zip's 2.3 s reverse blast!)
-  const gx = 136, gy = 188;
-  if (lt >= 2.45 && lt <= 3.15) {
-    const spin = Math.floor((lt - 2.45) * 18) % 4;
-    const tilt = [-4, 0, 4, 0][spin];
-    line(gx, gy, gx + tilt, gy - 7, 11);
-    line(gx, gy, gx - tilt, gy - 6, 3);
-  } else {
-    line(gx, gy, gx - 3, gy - 6, 11);
-    line(gx, gy, gx + 1, gy - 7, 3);
-    line(gx, gy, gx + 4, gy - 5, 11);
-  }
+  // Caretaker Moy standing on the grassy terrace beside the right side of the Game Machine
+  // polishing with the white-and-lavender checkered cloth, smiling right when Zip arrives!
+  const zipArriving = lt >= 2.75;
+  const moyX = 114 + fx, moyY = 176;
+  const rub = zipArriving ? 0 : Math.sin(cf * 1.3) * 2;
+  drawCloth(moyX - 14, Math.round(moyY - 14 + rub), 9, 6, { wave: zipArriving ? 0 : cf });
+  drawStandIn("moy", moyX, moyY, {
+    scale: 0.92,
+    lookX: zipArriving ? 1 : -1,
+    lookY: 0,
+    happy: lt >= 3.05,
+    showLabel: opts.showLabels,
+  });
 
-  // Pass 1: Zip rockets L->R across terrace foreground (1.5..1.9 s) leaving 3 smoke puffs
-  if (lt >= 1.50 && lt <= 2.15) {
-    const u = (lt - 1.50) / 0.40;
-    if (u <= 1.0) {
-      const zx = lerp(24, 366, u);
-      drawStandIn("zip", zx, 188, { streak: true, lookX: 1, scale: 0.9 });
-    }
-    for (let p = 0; p < 3; p++) {
-      const pt = 1.55 + p * 0.10;
-      if (lt >= pt && lt < pt + 0.45) {
-        const age = (lt - pt) / 0.45;
-        drawSmokePuff(76 + p * 74, 182 - age * 8, 6, age);
+  // Zip's Shot 01 route across the island (owner, 2026-12-03):
+  // Maze Meadow (0.75..1.50 s) -> trail & Brick Valley (1.50..2.28 s) -> across bridge (2.28..2.68 s) ->
+  // up Castle steps & skid onto grassy terrace beside Moy (2.68..3.00 s) -> hyped bounce beside Moy (3.00..3.50 s)!
+  const route = [
+    { u: 0.00, x: 266 + ix, y: 112, dir: -1, sc: 0.52 },
+    { u: 0.14, x: 224 + ix, y: 113, dir: -1, sc: 0.54 },
+    { u: 0.24, x: 228 + ix, y: 121, dir:  1, sc: 0.56 },
+    { u: 0.34, x: 244 + ix, y: 128, dir: -1, sc: 0.58 },
+    { u: 0.46, x: 255 + ix, y: 148, dir:  1, sc: 0.64 },
+    { u: 0.58, x: 242 + ix, y: 171, dir: -1, sc: 0.70 },
+    { u: 0.68, x: 222 + ix, y: 181, dir: -1, sc: 0.74 },
+    { u: 0.74, x: 210 + ix, y: 176, dir: -1, sc: 0.78 },
+    { u: 0.86, x: 164 + ix, y: 176, dir: -1, sc: 0.84 },
+    { u: 0.94, x: 146 + fx, y: 181, dir: -1, sc: 0.90 },
+    { u: 1.00, x: 136 + fx, y: 177, dir: -1, sc: 0.92 },
+  ];
+  const puffs = [
+    { u: 0.08, x: 250 + ix, y: 110, r: 4 },
+    { u: 0.18, x: 226 + ix, y: 115, r: 4 },
+    { u: 0.34, x: 244 + ix, y: 127, r: 5 },
+    { u: 0.47, x: 254 + ix, y: 147, r: 5 },
+    { u: 0.59, x: 242 + ix, y: 169, r: 5 },
+    { u: 0.66, x: 234 + ix, y: 174, r: 5 },
+    { u: 0.76, x: 202 + ix, y: 174, r: 6 },
+    { u: 0.82, x: 184 + ix, y: 174, r: 6 },
+    { u: 0.89, x: 162 + ix, y: 175, r: 7 },
+    { u: 0.96, x: 148 + fx, y: 178, r: 7 },
+  ];
+
+  if (lt >= 0.75) {
+    const uRaw = (lt - 0.75) / 2.25;
+    const u = clamp(uRaw, 0, 1);
+    for (const pf of puffs) {
+      const age = (uRaw - pf.u) / 0.72;
+      if (age >= 0 && age <= 1) {
+        drawSmokePuff(pf.x, pf.y - age * 8, pf.r, age);
       }
     }
-  }
-  // Pass 2: Zip blasts back R->L faster (2.3..2.65 s)!
-  if (lt >= 2.30 && lt <= 2.95) {
-    const u = (lt - 2.30) / 0.35;
-    if (u <= 1.0) {
-      const zx = lerp(366, 18, u);
-      drawStandIn("zip", zx, 184, { streak: true, lookX: -1, scale: 0.9 });
-    }
-    for (let p = 0; p < 3; p++) {
-      const pt = 2.34 + p * 0.08;
-      if (lt >= pt && lt < pt + 0.40) {
-        const age = (lt - pt) / 0.40;
-        drawSmokePuff(300 - p * 78, 178 - age * 10, 6, age);
+    let zx = route[route.length - 1].x, zy = route[route.length - 1].y, zdir = -1, zsc = 0.92;
+    for (let i = 0; i < route.length - 1; i++) {
+      const a = route[i], b = route[i + 1];
+      if (u <= b.u || i === route.length - 2) {
+        const f = clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1);
+        zx = lerp(a.x, b.x, f);
+        zy = lerp(a.y, b.y, f);
+        zdir = b.dir;
+        zsc = lerp(a.sc, b.sc, f);
+        break;
       }
+    }
+    const arrived = uRaw >= 1.0;
+    const skidding = !arrived && u >= 0.92;
+    const bounce = arrived ? Math.round(Math.abs(Math.sin((lt - 3.0) * 14)) * -3) : 0;
+    drawStandIn("zip", zx, zy + bounce, {
+      streak: !arrived && !skidding,
+      lean: skidding ? 2 : (arrived ? 0 : zdir * 2),
+      lookX: zdir,
+      happy: arrived,
+      scale: zsc,
+      showLabel: opts.showLabels,
+    });
+    if (arrived) {
+      // Curling sneaker smoke wisps beside Zip on the terrace
+      const wAge = ((lt - 3.0) * 1.8) % 1.0;
+      drawSmokePuff(zx + 9, zy - 3 - wAge * 8, 4, wAge);
     }
   }
   return { lightKey: "MORNING" };
@@ -2447,7 +2496,7 @@ function renderShot07(t, lt, cf, opts) {
   // and fan straight toward each zone's canonical island geography (shared with Shots 01 & 16).
   drawWideIslandBG(t, { powerOut: true, gemsMissing: true, broken: {}, showLabels: opts.showLabels });
 
-  const srcX = 86, srcY = 82;
+  const srcX = 79, srcY = 86;
   for (const z of ISLAND_ZONES) {
     const gs = GEM_SPECS[z.gemIdx];
     const launchT = z.gemIdx * 0.04;
@@ -3862,24 +3911,32 @@ class AnimaticAudio {
     const ev = [];
     const add = (t, fn) => ev.push({ t, fn });
 
-    // --- SHOT 01 (0.0..3.5 s): M1 Sunrise Theme + Surf + Birds + Zip Double-Pass ---
+    // --- SHOT 01 (0.0..3.5 s): M1 Sunrise Theme + Surf + Birds + Zip Island Route (Maze -> Valley -> Bridge -> Terrace) ---
     const m1Notes = [
-      [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [0.96, 81, 0.28],
-      [1.26, 79, 0.24], [2.75, 76, 0.30], [3.08, 79, 0.30],
+      [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [1.10, 81, 0.26],
+      [1.75, 79, 0.24], [3.08, 76, 0.28], [3.28, 79, 0.28],
     ];
     for (const [t, n, d] of m1Notes) {
       add(t, () => this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 }));
     }
-    add(0.05, () => this.noise(1.3, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 })); // soft surf
-    add(0.55, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); });
-    add(1.50, () => { // Zip L->R ZOOOM!
-      this.noise(0.36, { vol: 0.26, filterFreq: 600, endFreq: 2400, q: 2.0 });
-      this.tone(420, 0.34, { type: "sawtooth", endFreq: 180, vol: 0.14, bus: "sfx" });
+    add(0.05, () => this.noise(1.1, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 })); // soft surf
+    add(0.45, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); });
+    add(0.78, () => { // Distant playful zip through Maze Meadow
+      this.noise(0.40, { vol: 0.14, filterFreq: 800, endFreq: 1800, q: 2.0 });
+      this.tone(380, 0.36, { type: "sawtooth", endFreq: 240, vol: 0.08, bus: "sfx" });
     });
-    add(2.05, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp in 0.4 s hold
-    add(2.30, () => { // Zip R->L faster reverse ZOOOOM!
-      this.noise(0.30, { vol: 0.30, filterFreq: 900, endFreq: 3400, q: 2.2 });
-      this.tone(620, 0.28, { type: "sawtooth", endFreq: 260, vol: 0.16, bus: "sfx" });
+    add(1.55, () => { // Mid-distance rising doppler ZOOOM through Brick Valley
+      this.noise(0.45, { vol: 0.20, filterFreq: 700, endFreq: 2200, q: 2.0 });
+      this.tone(460, 0.40, { type: "sawtooth", endFreq: 280, vol: 0.11, bus: "sfx" });
+    });
+    add(1.95, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp overhead
+    add(2.28, () => { // Brisk rising ZOOOOM crossing the Brick Valley bridge
+      this.noise(0.38, { vol: 0.28, filterFreq: 950, endFreq: 3200, q: 2.2 });
+      this.tone(580, 0.34, { type: "sawtooth", endFreq: 310, vol: 0.15, bus: "sfx" });
+    });
+    add(2.85, () => { // Snappy terrace braking SKRRRT! beside Moy
+      this.noise(0.24, { vol: 0.26, filterFreq: 2200, endFreq: 1100, q: 3.2 });
+      this.tone(860, 0.20, { type: "sawtooth", endFreq: 380, vol: 0.11, bus: "sfx" });
     });
 
     // --- SHOT 02 (3.50..7.00 s): M1 Pluck + Moy Side Polish + Walk to Middle Stool + Hop + Polite A Tap + Boot Sag ---

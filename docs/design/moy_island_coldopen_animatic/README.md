@@ -347,7 +347,7 @@ keeping the comedy, energy, flat-block stand-ins, island layout, and
 
 ### Current shot list
 
-1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over island layout (centred mini stool); Zip double-pass flyby (`0.4 s` gap) & puzzled bird.
+1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over five spaced canonical zones and Castle Hill's grassy terrace (compact machine, centred stool, Moy polishing side); Zip tears through Maze Meadow, Brick Valley, over the bridge, and up to Moy with sneaker smoke & a puzzled bird overhead.
 2. **Shot 02** (`3.50 s`, `3.50–7.00 s`) — Moy polishes cabinet flank with checkered cloth, slings it on shoulder, walks to centred stool, hops up & taps A.
 3. **Shot 03** (`2.75 s`, `7.00–9.75 s`) — Inside tube POV behind hollow bar: loader crawls 2 steps, stalls `0.7 s`, coughs a pixel tracked by giant Moy.
 4. **Shot 04** (`2.50 s`, `9.75–12.25 s`) — Inside tube two-shot: Zip skids in right (`9.95 s`), bounces faster (`2→4→6 Hz`) gritting teeth beside beaming Moy, eye-twitches & eyes A.
@@ -369,10 +369,11 @@ keeping the comedy, energy, flat-block stand-ins, island layout, and
 Build directly against the `12 fps` grid and safe box (`x=38..348, y=26..214`),
 using `docs/design/moy_island_coldopen_script_2026-12.md` §4 as the asset list:
 
-- **Backgrounds (10 `MOY64` sets):** Rework terrace, centred stool, and cabinet
-  on `BG-ISLAND-WIDE` (`docs/design/moy_island_look/README.md`), paint 9 new
-  backdrops (`BG-TERRACE-MED`, shared `BG-CRT-INSIDE` for 03–05, through
-  `BG-ISLAND-MAP`), keeping Shots 01, 07, and 16 geographically aligned.
+- **Backgrounds (10 `MOY64` sets):** `BG-ISLAND-WIDE` is built in
+  `docs/design/moy_island_look/layers/` (Pass 2: grassy terrace, compact
+  machine, centred stool, five spaced zones); paint the 9 remaining backdrops
+  (`BG-TERRACE-MED`, shared `BG-CRT-INSIDE` for 03–05, through `BG-ISLAND-MAP`),
+  keeping Shots 01, 07, and 16 geographically aligned.
 - **Character sprites (`32×32` & `48×48`, `12 fps`):** Paint the 24 move sets
   from `docs/design/moy_island_characters/README.md` (including `48×48`
   inside-screen busts, checkered cloth, extended Grim glare/smirk, and sky-ramp

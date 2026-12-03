@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate indexed MOY64 pixel-art layers, baked sun light maps, sprite sheets,
-real Moy's Jump assets, offline fallback bundle, and standalone HTML for Moy Island Shot A.
+real Moy's Jump assets, offline fallback bundle, and standalone HTML for Moy Island Shot 01.
 
 All visible pixels are strictly indices 0..63 into MOY64_RGB (device/device_canvas.py).
 Index 64 is used as the PNG tRNS transparent colour key in layer PNGs.
@@ -54,29 +54,64 @@ BAYER4 = (
 )
 
 # Sun position in master 384x240 world space (centred in the open sea channel)
-SUN_X, SUN_Y = 208, 85
-HORIZON_Y = 87
+SUN_X, SUN_Y = 168, 84
+HORIZON_Y = 86
 
-# Live Moy's Jump CRT screen rectangle on the 3/4 Game Machine (exact 80x60 = 10x7.5 tiles)
-SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H = 79, 75, 80, 60
+# Live Moy's Jump CRT screen rectangle on the smaller 3/4 Game Machine (exact 48x36 = 6x4.5 tiles, 4:3)
+SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H = 58, 99, 48, 36
 
-# Moy world anchor on the sunlit green grass terrace in front of the Game Machine
-MOY_WORLD_X, MOY_WORLD_Y = 123, 171
+# Moy world anchor on the sunlit green grass terrace on the right side of the Game Machine
+MOY_WORLD_X, MOY_WORLD_Y = 104, 152
 
-# Big Red Button dome centre (used by index.html for local ruby bounce light & specular pulse)
-RED_BTN_X, RED_BTN_Y = 181, 139
+# Control-deck chunky A button centre (used for local red specular glint)
+A_BTN_X, A_BTN_Y = 98, 141
 
 # Foley Theatre sound-ring origin (Boom's giant headphones crest)
-THEATRE_SOUND_X, THEATRE_SOUND_Y = 326, 160
+THEATRE_SOUND_X, THEATRE_SOUND_Y = 321, 154
 
-# Five arch gems mapped 1-to-1 onto the five zone guardians:
-# Doodle (yellow), Chill (blue), Boom (green), Zip (red), Grim (obsidian black)
+# Five arch gems in canonical L->R crown order (docs/design/moy_island_coldopen_script_2026-12.md):
+# Zip (red), Chill (blue), Doodle (yellow), Boom (green), Grim (obsidian black in silver bezel)
 GEM_SPECS = [
-    {"x": 88,  "y": 60, "tint": "gold",     "phase": 0.0, "guardian": "doodle"},
-    {"x": 103, "y": 53, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
-    {"x": 119, "y": 50, "tint": "green",    "phase": 2.4, "guardian": "boom"},
-    {"x": 135, "y": 53, "tint": "red",      "phase": 3.6, "guardian": "zip"},
-    {"x": 150, "y": 60, "tint": "obsidian", "phase": 4.8, "guardian": "grim"},
+    {"x": 64,  "y": 89, "tint": "red",      "phase": 0.0, "guardian": "zip"},
+    {"x": 73,  "y": 85, "tint": "cyan",     "phase": 1.2, "guardian": "chill"},
+    {"x": 82,  "y": 83, "tint": "gold",     "phase": 2.4, "guardian": "doodle"},
+    {"x": 91,  "y": 85, "tint": "green",    "phase": 3.6, "guardian": "boom"},
+    {"x": 100, "y": 89, "tint": "obsidian", "phase": 4.8, "guardian": "grim"},
+]
+
+# Zip's Shot 01 route across the island (Maze Meadow -> Brick Valley -> Bridge -> Castle steps -> Terrace to Moy).
+# Each leg records normalized progress u (0..1), world (x, y) foot anchor, facing dir (-1 left, +1 right),
+# depth plane ("island" = layer 5 px=0.52, "terrace" = layer 8 px=0.88), and size tier ("small", "mid", "near").
+ZIP_ROUTE = [
+    {"u": 0.00, "x": 266, "y": 110, "dir": -1, "plane": "island",  "size": "small"},
+    {"u": 0.12, "x": 223, "y": 111, "dir": -1, "plane": "island",  "size": "small"},
+    {"u": 0.21, "x": 225, "y": 120, "dir":  1, "plane": "island",  "size": "small"},
+    {"u": 0.29, "x": 255, "y": 120, "dir":  1, "plane": "island",  "size": "small"},
+    {"u": 0.35, "x": 243, "y": 128, "dir": -1, "plane": "island",  "size": "small"},
+    {"u": 0.45, "x": 256, "y": 146, "dir":  1, "plane": "island",  "size": "mid"},
+    {"u": 0.57, "x": 244, "y": 170, "dir": -1, "plane": "island",  "size": "mid"},
+    {"u": 0.66, "x": 222, "y": 180, "dir": -1, "plane": "island",  "size": "mid"},
+    {"u": 0.72, "x": 210, "y": 176, "dir": -1, "plane": "island",  "size": "mid"},
+    {"u": 0.85, "x": 168, "y": 175, "dir": -1, "plane": "island",  "size": "mid"},
+    {"u": 0.91, "x": 156, "y": 179, "dir": -1, "plane": "terrace", "size": "near"},
+    {"u": 0.96, "x": 144, "y": 181, "dir": -1, "plane": "terrace", "size": "near"},
+    {"u": 1.00, "x": 140, "y": 178, "dir": -1, "plane": "terrace", "size": "near"},
+]
+
+# Persistent sneaker smoke bursts spawned along Zip's route so the path reads cleanly across the island
+ZIP_SMOKE_PUFFS = [
+    {"u": 0.06, "x": 250, "y": 107, "plane": "island",  "sz": 0},
+    {"u": 0.14, "x": 224, "y": 110, "plane": "island",  "sz": 0},
+    {"u": 0.25, "x": 242, "y": 118, "plane": "island",  "sz": 0},
+    {"u": 0.35, "x": 244, "y": 127, "plane": "island",  "sz": 1},
+    {"u": 0.46, "x": 256, "y": 145, "plane": "island",  "sz": 1},
+    {"u": 0.57, "x": 246, "y": 166, "plane": "island",  "sz": 1},
+    {"u": 0.65, "x": 233, "y": 175, "plane": "island",  "sz": 1},
+    {"u": 0.75, "x": 204, "y": 172, "plane": "island",  "sz": 1},
+    {"u": 0.81, "x": 186, "y": 172, "plane": "island",  "sz": 1},
+    {"u": 0.87, "x": 168, "y": 172, "plane": "island",  "sz": 2},
+    {"u": 0.94, "x": 155, "y": 178, "plane": "terrace", "sz": 2},
+    {"u": 0.98, "x": 152, "y": 177, "plane": "terrace", "sz": 2},
 ]
 
 
@@ -559,37 +594,37 @@ def make_sea() -> PixelBuf:
 def make_far_island() -> PixelBuf:
     b = PixelBuf(W, H, fill=TRANSP, with_light=True)
 
-    # 1. Soft, low organic misty coastal headland rolling smoothly into the bay (unified sage-green fading to mist)
+    # 1. Soft, low organic misty coastal headland rolling smoothly behind Maze Meadow
     foothill = [
-        (222, 92), (232, 85), (245, 81), (258, 79), (272, 82),
-        (284, 87), (294, 94), (222, 94),
+        (194, 92), (206, 84), (222, 80), (240, 78), (258, 82),
+        (272, 87), (282, 94), (194, 94),
     ]
     b.poly(foothill, 32, 2)
-    for y in range(78, 95):
-        for x in range(222, 295):
+    for y in range(77, 95):
+        for x in range(194, 283):
             if b.get(x, y) == TRANSP:
                 continue
             by = BAYER4[y & 3][x & 3] / 16.0
             n = vnoise(x * 0.16, y * 0.20, seed=17)
-            if y > 87 and (y - 87) / 7.0 > by:
+            if y > 86 and (y - 86) / 7.0 > by:
                 b.set(x, y, 29 if n > 0.0 else 50, 2)
-            elif y < 83:
-                b.set(x, y, 47 if n > -0.1 else 39, 3 if x < 262 else 2)
+            elif y < 82:
+                b.set(x, y, 47 if n > -0.1 else 39, 3 if x < 248 else 2)
             else:
-                b.set(x, y, 39 if n > -0.15 else 32, 2 if x < 268 else 1)
+                b.set(x, y, 39 if n > -0.15 else 32, 2 if x < 256 else 1)
 
-    # 2. PAINT PEAK — Doodle's playful dripping paint mountain inside the shared safe box
-    # Summit centred around x=308, y=38 (bucket perched on top at y=28..42, well inside safe box!)
+    # 2. PAINT PEAK — Doodle's playful dripping paint mountain in the NE (well separated from Maze Meadow)
+    # Summit centred around x=314, y=38 (bucket perched on top at y=27..41, cleanly inside safe box!)
     peak_poly = [
-        (244, 128), (252, 114), (262, 102), (272, 91), (282, 78),
-        (291, 64), (298, 51), (304, 41), (311, 38), (319, 43),
-        (327, 54), (336, 68), (347, 81), (359, 94), (372, 108),
-        (383, 120), (383, 136), (244, 136),
+        (260, 126), (268, 112), (277, 99), (286, 86), (294, 72),
+        (301, 58), (308, 45), (314, 38), (322, 43), (330, 54),
+        (340, 68), (351, 82), (363, 96), (376, 110),
+        (383, 120), (383, 134), (260, 134),
     ]
     b.poly(peak_poly, 32, 2)
 
     def ridge_x(y: int) -> float:
-        return 310.0 + math.sin((y - 38) * 0.06) * 5.0 + (y - 38) * 0.14
+        return 315.0 + math.sin((y - 38) * 0.06) * 5.0 + (y - 38) * 0.14
 
     def slope_light(x: int, y: int) -> int:
         rx = ridge_x(y)
@@ -604,9 +639,9 @@ def make_far_island() -> PixelBuf:
             return 1
         return 0
 
-    # Base lush green lower painted hills (y=96..136) so the peak roots naturally into Maze Meadow's forest
-    for y in range(38, 136):
-        for x in range(244, W):
+    # Base lush green lower painted hills (y=94..134) so the peak roots naturally into the island saddle
+    for y in range(38, 134):
+        for x in range(260, W):
             if b.get(x, y) == TRANSP:
                 continue
             sl = slope_light(x, y)
@@ -625,7 +660,6 @@ def make_far_island() -> PixelBuf:
     ) -> None:
         """Fill a glossy scalloped dripping paint sheet bounded between y_top_fn(x) and y_bot_fn(x),
         with rounded bulbous hanging paint drips and crisp specular gloss highlights."""
-        # Main paint sheet
         for x in range(x0, x1 + 1):
             yt = int(round(y_top_fn(x)))
             yb = int(round(y_bot_fn(x)))
@@ -640,11 +674,9 @@ def make_far_island() -> PixelBuf:
                 else:
                     c = c_base if sl >= 1 else c_sh
                 b.set(x, y, c, max(1, sl))
-            # Soft dark shadow tucked directly beneath the scalloped paint lip
             if b.get(x, yb + 1) != TRANSP:
                 b.set(x, yb + 1, 1, 1)
 
-        # Rounded bulbous hanging paint tongues (3..6 px wide with curved bottom caps and 7 gloss!)
         for dx, dlen, rad in gloss_lobes:
             y_start = int(round(y_bot_fn(dx))) - 1
             for k in range(dlen + 1):
@@ -663,92 +695,84 @@ def make_far_island() -> PixelBuf:
                                 b.set(px, py, c_sh, max(1, sl))
                             else:
                                 b.set(px, py, c_base, max(1, sl))
-            # Crisp glossy white highlight bead on each bulbous drip tip
             gy = y_start + max(1, dlen - 2)
             gx = dx - max(1, int(rad * 0.45))
             if b.get(gx, gy) != TRANSP:
                 b.set(gx, gy, 7, 3)
             if b.get(gx, gy - 1) != TRANSP and dlen >= 5:
                 b.set(gx, gy - 1, c_hi, 3)
-            # Crisp rounded dark undercut directly below the drip tip
             for ox in range(-int(rad), int(rad) + 1):
                 py = y_start + dlen + 2
                 if b.get(dx + ox, py) != TRANSP:
                     b.set(dx + ox, py, 1, 1)
 
-    # Layer A (lowest paint sheet): Vivid cyan-blue paint cascading down the right & lower-center slopes
+    # Layer A (lowest paint sheet): Vivid cyan-blue paint cascading down lower slopes
     paint_cascade(
-        lambda x: 54 + (x - 310) * 0.25,
-        lambda x: 95 + math.sin((x - 270) * 0.16) * 5.0 + (x - 310) * 0.22,
-        276, 372,
+        lambda x: 54 + (x - 315) * 0.24,
+        lambda x: 94 + math.sin((x - 275) * 0.16) * 4.8 + (x - 315) * 0.20,
+        282, 376,
         c_base=12, c_hi=27, c_sh=42,
-        gloss_lobes=[(296, 8, 2.4), (318, 9, 2.6), (336, 7, 2.3), (353, 8, 2.5)],
+        gloss_lobes=[(301, 8, 2.4), (322, 9, 2.5), (340, 7, 2.3), (357, 8, 2.4)],
     )
 
     # Layer B (mid paint sheet): Bold magenta-pink paint pouring across left-center & right shoulder
     paint_cascade(
-        lambda x: 48 + abs(x - 308) * 0.30,
-        lambda x: 82 + math.sin((x - 266) * 0.20) * 4.5 + (x - 305) * 0.16,
-        266, 356,
+        lambda x: 48 + abs(x - 314) * 0.30,
+        lambda x: 81 + math.sin((x - 272) * 0.20) * 4.5 + (x - 311) * 0.16,
+        274, 360,
         c_base=14, c_hi=25, c_sh=45,
-        gloss_lobes=[(278, 8, 2.4), (294, 7, 2.3), (312, 9, 2.6), (330, 8, 2.4), (344, 6, 2.1)],
+        gloss_lobes=[(286, 8, 2.3), (301, 7, 2.2), (318, 9, 2.5), (335, 8, 2.4), (348, 6, 2.1)],
     )
 
     # Layer C (top hero paint sheet): Doodle's signature BRIGHT YELLOW pouring from the tilted bucket!
     paint_cascade(
         lambda x: 38,
-        lambda x: 64 + math.sin((x - 290) * 0.24) * 5.0 + max(0, (304 - x) * 0.55) + max(0, (x - 316) * 0.35),
-        278, 338,
+        lambda x: 64 + math.sin((x - 296) * 0.24) * 5.0 + max(0, (310 - x) * 0.55) + max(0, (x - 322) * 0.35),
+        284, 344,
         c_base=10, c_hi=18, c_sh=9,
-        gloss_lobes=[(286, 12, 2.6), (297, 15, 2.9), (308, 11, 2.5), (320, 12, 2.6), (330, 8, 2.2)],
+        gloss_lobes=[(292, 11, 2.5), (303, 14, 2.8), (314, 11, 2.5), (326, 11, 2.5), (336, 8, 2.2)],
     )
 
-    # Extra sunlit lime-green glossy paint splash hugging the lower-left foothill terrace
+    # Sunlit lime-green glossy paint splash hugging lower-left foothill terrace
     paint_cascade(
-        lambda x: 88 + (280 - x) * 0.22,
-        lambda x: 105 + math.sin(x * 0.25) * 3.5,
-        254, 294,
+        lambda x: 86 + (290 - x) * 0.20,
+        lambda x: 102 + math.sin(x * 0.25) * 3.2,
+        268, 302,
         c_base=11, c_hi=38, c_sh=3,
-        gloss_lobes=[(264, 6, 2.1), (277, 7, 2.3), (288, 5, 2.0)],
+        gloss_lobes=[(276, 6, 2.0), (288, 7, 2.2), (297, 5, 1.9)],
     )
 
-    # 3. GIANT TILTED PAINT BUCKET perched at the summit (x=301..318, y=27..41) pouring yellow paint!
-    # Tilted ~30 deg left so its mouth spills bright yellow paint down the sunlit left flank.
-    bucket_body = [(307, 28), (318, 32), (314, 42), (303, 38)]
+    # 3. GIANT TILTED PAINT BUCKET perched at the summit (x=307..324, y=27..41) pouring yellow paint!
+    bucket_body = [(313, 28), (324, 32), (320, 42), (309, 38)]
     b.poly(bucket_body, 49, 2)
-    # Cylindrical shading on the metal bucket
     for y in range(28, 43):
-        for x in range(303, 319):
+        for x in range(309, 325):
             if b.get(x, y) == 49:
-                if y < 32 or x < 308:
+                if y < 32 or x < 314:
                     b.set(x, y, 48, 3)
-                elif x > 314:
+                elif x > 320:
                     b.set(x, y, 50, 1)
                 else:
                     b.set(x, y, 6, 2)
-    # Dark bucket mouth ellipse on the tilted left face + overflowing bright yellow paint tongue!
-    b.ellipse(305, 33, 3.0, 5.2, 54, 1)
-    b.ellipse(305, 34, 2.4, 4.0, 10, 3)
-    # Pouring yellow stream directly out of the bucket mouth onto the summit
-    b.poly([(301, 34), (307, 34), (305, 46), (297, 45)], 10, 3)
-    b.line(302, 35, 299, 44, 7, 3)
-    b.line(306, 36, 304, 45, 9, 2)
-    # Metal rim & bent wire handle arc over the bucket
-    b.line(308, 28, 318, 32, 0, 1)
-    b.line(318, 32, 314, 42, 0, 1)
-    b.line(314, 42, 304, 39, 0, 1)
-    b.line(307, 28, 303, 34, 0, 1)
-    # Wire bail handle arching above the bucket (stays >= y=26 inside safe box!)
+    b.ellipse(311, 33, 3.0, 5.2, 54, 1)
+    b.ellipse(311, 34, 2.4, 4.0, 10, 3)
+    b.poly([(307, 34), (313, 34), (311, 46), (303, 45)], 10, 3)
+    b.line(308, 35, 305, 44, 7, 3)
+    b.line(312, 36, 310, 45, 9, 2)
+    b.line(314, 28, 324, 32, 0, 1)
+    b.line(324, 32, 320, 42, 0, 1)
+    b.line(320, 42, 310, 39, 0, 1)
+    b.line(313, 28, 309, 34, 0, 1)
     for a in range(200, 360, 10):
         rad = math.radians(a)
-        hx = int(round(313 + math.cos(rad) * 5.5))
+        hx = int(round(319 + math.cos(rad) * 5.5))
         hy = int(round(30 + math.sin(rad) * 3.8))
         b.set(hx, hy, 54, 1)
 
     # Crisp dark indigo silhouette outline around upper Paint Peak
     snap = bytes(b.px)
     for y in range(25, 114):
-        for x in range(244, W):
+        for x in range(260, W):
             if snap[y * W + x] == TRANSP:
                 continue
             for ox, oy in ((0, -1), (-1, 0), (1, 0)):
@@ -763,45 +787,43 @@ def make_far_island() -> PixelBuf:
 
 # ---------------------------------------------------------------------------
 # LAYER 5: NEAR ISLAND ZONES (Maze Meadow, Chord Cove, Brick Valley, Foley Theatre)
+# Five distinct, generously spaced places matching canonical §1 geography!
 # Depth plane: Island & Zones (one unified ground & cove plane)
 # ---------------------------------------------------------------------------
 def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
     b = PixelBuf(W, H, fill=TRANSP, with_light=True)
 
     # ------------------------------------------------------------------
-    # 1. UNIFIED ISLAND LANDMASS + WIDE CRESCENT COVE (ZERO transparent holes!)
+    # 1. UNIFIED ISLAND LANDMASS + WIDE CRESCENT CHORD COVE (ZERO holes!)
     # ------------------------------------------------------------------
-    # First define the continuous Chord Cove water basin (x=192..298, y=138..239)
-    # with a naturally curving western mouth (Bayer-dithered into distant sea, NO horizontal box cut!)
+    # Wide Chord Cove water basin (x=156..252, y=128..239) curving smoothly west into distant sea
     cove_water = bytearray(W * H)
 
     def cove_left_edge(y: int) -> float:
-        # Curves gently out from northern headland around y=140 toward Castle Hill's cliff
-        return 192.0 + math.sin((y - 138) * 0.045) * 9.0 + max(0.0, (y - 172) * 0.24)
+        return 156.0 + math.sin((y - 128) * 0.042) * 7.0 + max(0.0, (y - 178) * 0.22)
 
     def cove_right_beach(y: int) -> float:
-        # Smooth crescent bay curving inward under Maze Meadow and wrapping out around Foley Theatre headland
-        if y < 164:
-            t = (y - 138) / 26.0
-            return 236.0 + t * 52.0 + math.sin(t * math.pi) * 14.0
-        elif y < 204:
-            t = (y - 164) / 40.0
-            return 288.0 - math.sin(t * math.pi) * 10.0 - t * 6.0
+        # Sweeping turquoise crescent bay (y=130..174) curving cleanly around Brick Valley & down to y=239
+        if y < 156:
+            t = (y - 128) / 28.0
+            return 200.0 + t * 44.0 + math.sin(t * math.pi) * 14.0
+        elif y < 182:
+            t = (y - 156) / 26.0
+            return 244.0 - t * 28.0 + math.sin(t * math.pi) * 6.0
         else:
-            t = (y - 204) / 36.0
-            return 282.0 + t * 24.0 + math.sin(t * 2.2) * 5.0
+            t = (y - 182) / 58.0
+            return 216.0 + t * 38.0 + math.sin(t * 2.1) * 5.0
 
-    # Fill the bright turquoise cove basin first (landmasses draw cleanly on top!)
-    for y in range(136, H):
+    # Fill turquoise cove basin first (landmasses draw cleanly on top)
+    for y in range(126, H):
         xl = cove_left_edge(y)
         xr = cove_right_beach(y)
         for x in range(int(xl) - 4, int(xr) + 12):
             if not (0 <= x < W):
                 continue
             by = BAYER4[y & 3][x & 3] / 16.0
-            # Soft curved fade along the western bay mouth so cove blends organically into distant sea
             mouth_dist = x - xl
-            top_dist = y - (136.0 + max(0.0, (226 - x) * 0.28))
+            top_dist = y - (126.0 + max(0.0, (200 - x) * 0.22))
             if mouth_dist < 0 or top_dist < 0:
                 continue
             if mouth_dist < 10 and (mouth_dist / 10.0) < by:
@@ -819,55 +841,55 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
                     n = vnoise(x * 0.16, y * 0.22, seed=31)
                     b.set(x, y, 12 if n > -0.12 else 42, 2)
 
-    # Northern Maze Meadow & Brick Valley peninsula
+    # Northern Maze Meadow plateau (north-central, x=196..294, y=93..134) + eastern wooded saddle
     meadow_land = [
-        (220, 108), (234, 99), (258, 95), (308, 96), (360, 104), (383, 114),
-        (383, 168), (344, 164), (312, 158), (288, 152), (266, 146), (242, 142),
-        (224, 136), (214, 124), (215, 115),
+        (198, 105), (212, 95), (242, 92), (288, 95), (344, 102), (383, 112),
+        (383, 162), (344, 158), (304, 152), (272, 146), (248, 138),
+        (224, 133), (204, 128), (194, 118), (195, 110),
     ]
     shore_poly = [(x - 2, y + 3) for (x, y) in meadow_land]
     b.poly(shore_poly, 18, 2)
     b.poly(meadow_land, 39, 2)
 
-    # Southern Foley Theatre & Brick Valley Headland (solid all the way to y=239 — ZERO gap!)
-    cape_pts: List[Tuple[float, float]] = [(290, 150), (383, 154), (383, 239)]
-    # Follow the exact cove_right_beach curve down to y=239 so beach and water share ONE continuous coastline
-    for cy in range(239, 155, -4):
+    # Eastern & Southern Island Body (connects Maze Meadow east rim -> Brick Valley -> wide meadow -> Foley Theatre!)
+    # Solid all the way down to y=239 — ZERO transparent holes!
+    cape_pts: List[Tuple[float, float]] = [(244, 134), (383, 144), (383, 239)]
+    for cy in range(239, 134, -4):
         cape_pts.append((cove_right_beach(cy) + 5.0, float(cy)))
     cape_beach = [(x - 5.0, y) for (x, y) in cape_pts]
     b.poly(cape_beach, 18, 2)
     b.poly(cape_pts, 3, 2)
 
     # Re-clear cove_water mask wherever land or beach now covers it
-    for y in range(136, H):
-        for x in range(190, W):
+    for y in range(126, H):
+        for x in range(156, W):
             if b.get(x, y) in (39, 3, 18, 31, 4, 33, 32, 58, 47):
                 cove_water[y * W + x] = 0
 
-    # Organic dappled grass texture on both northern meadow & southern headland
-    for y in range(95, H):
-        for x in range(212, W):
+    # Organic dappled grass texture across plateau, meadow & southern headland
+    for y in range(92, H):
+        for x in range(192, W):
             c = b.get(x, y)
             if c in (39, 3):
                 n = vnoise(x * 0.14, y * 0.18, seed=11)
-                if y < 148:
-                    if n > 0.32:
-                        b.set(x, y, 47, 2 if x > 290 else 3)
+                if y < 146:
+                    if n > 0.30:
+                        b.set(x, y, 47, 2 if x > 286 else 3)
                     elif n < -0.35:
                         b.set(x, y, 3, 2 if x < 310 else 1)
                     else:
                         b.set(x, y, 39, 2)
                 else:
-                    if n > 0.25:
+                    if n > 0.22:
                         b.set(x, y, 39, 2)
                     elif n < -0.45:
                         b.set(x, y, 32, 1)
                     else:
                         b.set(x, y, 3, 1 if x > 348 else 2)
 
-    # Continuous sandy crescent beach rim + frothy white pixel surf along northern & eastern shores
-    for x in range(214, 292):
-        for y in range(154, 112, -1):
+    # Continuous sandy crescent beach rim + frothy white surf along northern & eastern shores
+    for x in range(196, 250):
+        for y in range(144, 108, -1):
             if b.get(x, y) in (39, 47, 3):
                 b.set(x, y + 1, 4, 2)
                 b.set(x, y + 2, 18, 2)
@@ -877,8 +899,7 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
                     if y + ky < H:
                         cove_water[(y + ky) * W + x] = 0
                 break
-    # Smooth golden beach shading & surf along the southern headland crescent
-    for y in range(160, H):
+    for y in range(140, H):
         xr = int(round(cove_right_beach(y)))
         for dx, col, lv in [(0, 7, 3), (1, 18, 3), (2, 18, 2), (3, 31, 2), (4, 31, 2)]:
             px = xr + dx
@@ -886,27 +907,40 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
                 b.set(px, y, col, lv)
                 cove_water[y * W + px] = 0
 
+    # Small sunlit sandy rock outcrop on Chord Cove's northern shoreline (subtle nod to Chill's rock!)
+    b.ellipse(202, 132, 6.0, 3.5, 29, 2)
+    b.ellipse(201, 131, 4.5, 2.2, 31, 3)
+    b.line(197, 134, 207, 134, 54, 1)
+
     # ------------------------------------------------------------------
-    # ZONE A: MAZE MEADOW (Grim's finger-traceable winding code-block hedge maze!)
+    # ZONE A: MAZE MEADOW (North-central plateau, x=210..274, y=100..127)
+    # Grim's finger-traceable winding code-block hedge maze + obsidian arch!
     # ------------------------------------------------------------------
-    # Continuous warm tan walkable floor + visible trails out the front arch (south to Brick Valley, east to Paint Peak)
-    b.rect(230, 108, 82, 32, 18, 2)
-    b.rect(234, 111, 74, 26, 31, 2)
-    # Visible dirt/cobble trail from Maze Meadow's front arch south into Brick Valley & east toward Paint Peak
-    b.poly([(270, 136), (284, 136), (294, 152), (282, 154)], 18, 2)
-    b.poly([(273, 138), (281, 138), (291, 152), (285, 153)], 31, 2)
-    b.poly([(284, 136), (324, 132), (336, 128), (336, 134), (322, 138), (284, 141)], 31, 2)
+    b.rect(211, 102, 63, 25, 18, 2)
+    b.rect(214, 104, 57, 21, 31, 2)
+
+    # Sunlit curving island trail from Maze Meadow front arch (243, 128) along Chord Cove's eastern headland -> Brick Valley (230, 178)!
+    trail_pts = [
+        (239, 126), (248, 126), (258, 140), (260, 154), (249, 172), (233, 181),
+        (227, 176), (241, 167), (251, 152), (249, 140), (239, 131),
+    ]
+    b.poly(trail_pts, 29, 2)
+    trail_inner = [
+        (241, 127), (246, 127), (256, 141), (258, 153), (247, 170), (232, 179),
+        (229, 177), (243, 168), (253, 152), (251, 141), (241, 130),
+    ]
+    b.poly(trail_inner, 18, 2)
+    # Secondary dirt trail east from Maze Meadow toward Paint Peak foothills
+    b.poly([(272, 118), (298, 114), (304, 118), (272, 123)], 31, 2)
 
     def draw_code_hedge(x: int, y: int, w: int, h: int, notch_top: bool = True, tab_right: bool = False):
         """Chunky interlocking Junior code-block hedge wall with crisp shadow and puzzle-piece notch."""
-        # Cast shadow on meadow path
-        for sy in range(y + 2, y + h + 3):
+        for sy in range(y + 2, y + h + 2):
             for sx in range(x + 2, x + w + 2):
                 if b.get(sx, sy) != TRANSP:
                     b.set(sx, sy, 58, 1)
-        # Shaded vertical foliage face
-        b.rect(x, y + h - 3, w, 3, 58, 1)
-        for yy in range(y, y + h - 2):
+        b.rect(x, y + h - 2, w, 2, 58, 1)
+        for yy in range(y, y + h - 1):
             for xx in range(x, x + w):
                 n = vnoise(xx * 0.45, yy * 0.45, seed=23)
                 if yy == y:
@@ -915,55 +949,50 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
                     b.set(xx, yy, 47 if n > -0.2 else 39, 2)
                 else:
                     b.set(xx, yy, 39 if n > 0 else 3, 2)
-        # Signature Junior code-block puzzle notch on top & interlocking tab on right
-        if notch_top and w >= 11:
+        if notch_top and w >= 10:
             tx = x + 3
             b.rect(tx, y, 4, 2, 18, 2)
             b.rect(tx + 1, y + 2, 2, 1, 58, 1)
         if tab_right and h >= 5:
-            b.rect(x + w, y + 1, 3, 3, 47, 2)
-            b.set(x + w + 2, y + 3, 58, 1)
-        # Crisp dark base outline
+            b.rect(x + w, y + 1, 2, 3, 47, 2)
+            b.set(x + w + 1, y + 3, 58, 1)
         for xx in range(x, x + w):
             b.set(xx, y + h, 1, 1)
         for yy in range(y, y + h + 1):
             b.set(x, yy, 1, 1)
 
-    # Winding finger-traceable S-maze with bold VERTICAL wall legs & L-turns!
-    # Outer enclosure with open front entrance at x=268..284, y=136 and side exit east at x=306, y=130
-    draw_code_hedge(228, 106, 82, 5, notch_top=True, tab_right=False)     # north outer wall
-    draw_code_hedge(228, 110, 6, 28, notch_top=False, tab_right=False)    # west outer vertical leg
-    draw_code_hedge(228, 134, 40, 6, notch_top=True, tab_right=False)     # south-west wall up to front arch
-    draw_code_hedge(286, 134, 24, 6, notch_top=True, tab_right=False)     # south-east wall beside front arch
-    draw_code_hedge(304, 110, 6, 18, notch_top=False, tab_right=False)    # east outer vertical leg (open bottom exit!)
+    # Outer hedge enclosure (open front arch at x=236..250, y=124; open east trail exit at x=270, y=118)
+    draw_code_hedge(210, 100, 64, 4, notch_top=True, tab_right=False)     # north outer wall
+    draw_code_hedge(210, 103, 5, 22, notch_top=False, tab_right=False)    # west outer leg
+    draw_code_hedge(210, 123, 28, 5, notch_top=True, tab_right=False)     # south-west wall up to front arch
+    draw_code_hedge(250, 123, 24, 5, notch_top=True, tab_right=False)     # south-east wall beside front arch
+    draw_code_hedge(269, 103, 5, 14, notch_top=False, tab_right=False)    # east outer leg
 
-    # Interior vertical legs + horizontal turns forming an unmistakable winding path:
-    # Enter front arch (276, 136) -> up -> left around inner vertical leg -> up -> right -> down to east exit!
-    draw_code_hedge(252, 118, 6, 17, notch_top=False, tab_right=True)     # inner left vertical wall leg
-    draw_code_hedge(241, 115, 17, 5, notch_top=True, tab_right=False)     # inner top-left L-turn
-    draw_code_hedge(268, 111, 6, 15, notch_top=False, tab_right=True)     # inner center vertical wall leg
-    draw_code_hedge(268, 122, 22, 5, notch_top=True, tab_right=False)     # inner center-right L-turn
-    draw_code_hedge(288, 115, 6, 12, notch_top=False, tab_right=False)    # inner right vertical wall leg
+    # Interior vertical legs + L-turns forming a clean, readable winding corridor for Zip!
+    draw_code_hedge(228, 111, 5, 13, notch_top=False, tab_right=True)     # inner left vertical leg
+    draw_code_hedge(220, 108, 13, 4, notch_top=True, tab_right=False)     # inner top-left turn
+    draw_code_hedge(242, 104, 5, 12, notch_top=False, tab_right=True)     # inner centre vertical leg
+    draw_code_hedge(242, 114, 17, 4, notch_top=True, tab_right=False)     # inner centre-right L-turn
+    draw_code_hedge(256, 107, 5, 10, notch_top=False, tab_right=False)    # inner right vertical leg
 
-    # Front rim Hedge Loop Archway (y=131..140, opening cleanly onto the southern trail!)
-    b.rect(271, 132, 12, 9, 18, 2)
-    b.rect(273, 133, 8, 8, 31, 2)
-    for a in range(0, 181, 4):
+    # Front rim Hedge Loop Archway (x=238..249, y=120..129) with Grim's gleaming obsidian keystone!
+    b.rect(238, 121, 11, 8, 18, 2)
+    b.rect(240, 122, 7, 7, 31, 2)
+    for a in range(0, 181, 5):
         rad = math.radians(a)
-        ax = int(round(277 + math.cos(rad) * 8))
-        ay = int(round(138 - math.sin(rad) * 8))
-        b.circle(ax, ay, 2, 39, 2 if ay < 133 else 1)
-    for a in range(15, 166, 8):
+        ax = int(round(243 + math.cos(rad) * 7))
+        ay = int(round(126 - math.sin(rad) * 7))
+        b.circle(ax, ay, 2, 39, 2 if ay < 122 else 1)
+    for a in range(15, 166, 10):
         rad = math.radians(a)
-        ax = int(round(277 + math.cos(rad) * 7))
-        ay = int(round(136 - math.sin(rad) * 7))
+        ax = int(round(243 + math.cos(rad) * 6))
+        ay = int(round(125 - math.sin(rad) * 6))
         b.set(ax, ay, 38, 3)
-    # Grim's tiny dark obsidian notched keystone atop the arch
-    b.rect(275, 128, 5, 3, 54, 1)
-    b.set(277, 127, 1, 0)
-    b.set(276, 129, 49, 2)
+    b.rect(241, 117, 5, 3, 54, 1)
+    b.set(243, 116, 1, 0)
+    b.set(242, 118, 49, 2)
 
-    # Organic clustered forest canopies framing Maze Meadow & Paint Peak foothills
+    # Organic clustered forest canopies framing Maze Meadow, Paint Peak saddle, and the green hillside above Foley Theatre
     def draw_tree_cluster(cx: int, cy: int, scale: int = 5):
         puffs = [
             (0, 1, scale, 58, 1),
@@ -977,22 +1006,26 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
             b.circle(cx + dx, cy + dy, r, c, l)
 
     for tx, ty, tr in [
-        (222, 106, 5), (233, 100, 5), (246, 98, 5), (260, 97, 5),
-        (275, 99, 5), (291, 101, 6), (308, 105, 6), (324, 111, 6),
-        (338, 117, 7), (353, 122, 7), (368, 130, 7), (324, 142, 5),
-        (342, 144, 6), (358, 148, 6), (373, 152, 6),
+        # North shoreline forest rim behind Maze Meadow
+        (202, 102, 4), (213, 96, 5), (226, 94, 5), (240, 93, 5),
+        (255, 95, 5), (270, 97, 5), (284, 101, 5),
+        # Green wooded saddle separating Paint Peak from Maze Meadow & Foley Theatre
+        (298, 107, 6), (314, 114, 6), (330, 118, 6), (346, 124, 6),
+        (362, 130, 7), (375, 136, 6),
+        (288, 128, 5), (304, 132, 5), (324, 136, 5), (344, 140, 6), (362, 146, 6),
+        # Scattered meadow trees breathing in the open green gap between Brick Valley & Foley Theatre!
+        (274, 158, 5), (288, 152, 5), (280, 174, 4), (272, 206, 5), (288, 212, 5),
     ]:
         draw_tree_cluster(tx, ty, tr)
 
     # ------------------------------------------------------------------
-    # ZONE B: CHORD COVE (Curving 5-line musical-staff waves strictly inside cove water!)
+    # ZONE B: CHORD COVE (Wide turquoise crescent bay north of bridge, x=162..246, y=130..174!)
     # ------------------------------------------------------------------
     def is_safe_cove_water(x: int, y: int, margin: int = 3) -> bool:
         if not (0 <= x < W and 0 <= y < H):
             return False
         if not cove_water[y * W + x]:
             return False
-        # Keep away from shoreline beach so staves & notes never touch dry grass or sand
         for ox in (-margin, margin):
             nx = x + ox
             if not (0 <= nx < W) or not cove_water[y * W + nx]:
@@ -1013,8 +1046,7 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
                 if abs(dy) <= max(1, half_band - 1):
                     b.set(x, yy, 21 if abs(dy) <= max(1, half_band - 2) else 12, 2)
                 elif dy == -half_band - 1:
-                    b.set(x, yy, 7, 3)  # white wave crest
-        # Five tapering musical staff lines strictly inside the water mask
+                    b.set(x, yy, 7, 3)
         for line_off in (-4, -2, 0, 2, 4):
             for x in range(x0 + 3, x1 - 3):
                 t_end = min((x - x0 - 2) / 9.0, (x1 - 3 - x) / 9.0, 1.0)
@@ -1024,22 +1056,22 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
                 if is_safe_cove_water(x, yy, margin=3):
                     b.set(x, yy, 1, 2)
 
-    # Graceful S-curving musical staff waves strictly inside cove water (no rainbow-arc symmetry!)
-    draw_staff_wave(156.0, 3.8, 0.088, 1.9, 206, 276)
-    draw_staff_wave(203.0, 4.8, 0.082, 0.7, 222, 279)
+    # Two graceful S-curving musical-staff waves cleanly inside the wide open crescent cove above the bridge
+    # (notes placed clear of Zip's silhouette crossing the bridge!), plus one soft lower staff in the south channel
+    draw_staff_wave(145.0, 3.2, 0.085, 1.6, 170, 240)
+    draw_staff_wave(160.0, 2.8, 0.090, 3.4, 174, 224)
+    draw_staff_wave(206.0, 4.2, 0.085, 0.9, 178, 234)
 
     def draw_bold_note(nx: int, ny: int, stem_up: bool = True, flag: bool = True):
         """Bold 2px-thick eighth note cleanly readable at 1x over bright turquoise water."""
         if not is_safe_cove_water(nx + 1, ny, margin=2):
             return
-        # Chunky 4x3 notehead
         for dy in (0, 1, 2):
             for dx in (0, 1, 2, 3):
                 if (dx == 0 and dy == 0) or (dx == 3 and dy == 2):
                     continue
                 b.set(nx + dx, ny + dy, 0, 1)
         if stem_up:
-            # 2px-thick vertical stem
             for k in range(1, 9):
                 b.set(nx + 2, ny - k, 0, 1)
                 b.set(nx + 3, ny - k, 0, 1)
@@ -1053,15 +1085,14 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
         b.line(nx + 2, ny - 8, nx + dx + 3, ny + dy - 8, 0, 1)
         b.line(nx + 2, ny - 7, nx + dx + 3, ny + dy - 7, 0, 1)
 
-    # Cleanly placed bold notes strictly over bright turquoise cove water (NO 1px treble clef!)
-    draw_bold_beamed_pair(220, 157, 10, -2)
-    draw_bold_note(248, 155, stem_up=True, flag=True)
-    draw_bold_beamed_pair(238, 205, 11, -3)
-    draw_bold_note(261, 202, stem_up=True, flag=True)
+    draw_bold_beamed_pair(186, 146, 10, -2)
+    draw_bold_note(216, 145, stem_up=True, flag=True)
+    draw_bold_note(177, 160, stem_up=True, flag=True)
+    draw_bold_beamed_pair(194, 207, 10, -2)
 
     # ------------------------------------------------------------------
-    # ZONE C: BRICK VALLEY (Terracotta midground-scale bridge, arched gatehouse & stepped terraces!)
-    # Warm terracotta masonry (4/36/56/33) at 4x2px midground scale so Big Red Button owns pure red!
+    # ZONE C: BRICK VALLEY (Southwest: bridge + arched gatehouse + stepped terracotta terraces!)
+    # Generously separated by ~40 px of green meadow from Foley Theatre on the SE coast!
     # ------------------------------------------------------------------
     def terracotta_brick(x: int, y: int, lit_side: bool) -> Tuple[int, int]:
         """4x2 midground terracotta brick course pattern."""
@@ -1076,25 +1107,25 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
             return (36 if bh == 0 else 4, 2)
         return (56 if bh < 2 else 4, 1)
 
-    # 1. Left stone abutment tucked behind Castle Hill's descending steps overlap (x=204..224)
-    for y in range(171, 190):
-        for x in range(204, 224):
+    # 1. Left stone abutment tucked behind Castle Hill's descending steps (x=152..166)
+    for y in range(174, 193):
+        for x in range(152, 167):
             if y % 4 == 0 or ((x + ((y // 4) & 1) * 3) % 6 == 0):
                 b.set(x, y, 54, 1)
             else:
-                b.set(x, y, 29 if x > 214 else 34, 2 if x > 214 else 1)
-    b.rect(204, 169, 20, 3, 31, 3)
+                b.set(x, y, 29 if x > 159 else 34, 2 if x > 159 else 1)
+    b.rect(152, 172, 15, 3, 31, 3)
 
-    # 2. Terracotta Brick Bridge spanning cleanly from abutment (x=220) to Brick Valley gatehouse (x=286)
-    for bx in range(220, 287):
-        top_y = 171 - int(max(0, (bx - 266) * 0.10))
-        arch_dx = (bx - 252) / 11.5
+    # 2. Terracotta Brick Bridge spanning cleanly from Castle Hill (x=163) to Brick Valley gatehouse (x=214)
+    for bx in range(163, 215):
+        top_y = 175 + int(max(0, (bx - 196) * 0.14))
+        arch_dx = (bx - 188) / 11.5
         if abs(arch_dx) < 1.0:
-            bot_y = int(187 - math.sqrt(1.0 - arch_dx * arch_dx) * 9.5)
+            bot_y = int(191 - math.sqrt(1.0 - arch_dx * arch_dx) * 9.5)
         else:
-            bot_y = 189
+            bot_y = 193
         for by in range(top_y, bot_y):
-            c, l = terracotta_brick(bx, by, bx < 268)
+            c, l = terracotta_brick(bx, by, bx < 200)
             b.set(bx, by, c, l)
         # Warm stone deck walkway & parapet coping along top of bridge
         b.set(bx, top_y - 2, 0, 1)
@@ -1106,28 +1137,25 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
         else:
             b.set(bx, bot_y, 1, 0)
 
-    # 3. Brick Valley Stepped Platformer Terraces on land (clearly visible beside & behind the gatehouse!)
-    # Terraced terracotta-brick steps & platformer ramp climbing from the bridge/gatehouse toward Maze Meadow!
-    # Solid grassy embankment anchoring the lower terraces onto the island shore
-    b.poly([(260, 166), (288, 156), (316, 154), (316, 174), (260, 174)], 3, 2)
+    # 3. Brick Valley Stepped Platformer Terraces on sunny green hillside east of gatehouse (x=229..262)
+    b.poly([(222, 168), (264, 164), (266, 194), (222, 196)], 3, 2)
     terraces = [
-        (264, 161, 20, 8),   # lower stepped brick platform on the shore bank
-        (272, 152, 16, 9),   # mid stepped brick terrace rising toward Maze Meadow
-        (304, 154, 16, 9),   # east stepped brick platform beside gatehouse toward Maze/Theatre
+        (230, 174, 18, 9),   # lower brick platform beside gatehouse
+        (246, 180, 16, 8),   # east platformer step
+        (234, 164, 15, 8),   # upper stepped brick terrace rising toward Maze Meadow trail
     ]
     for tx, ty, tw, th in terraces:
         for yy in range(ty, ty + th):
             for xx in range(tx, tx + tw):
                 c, l = terracotta_brick(xx, yy, xx < tx + tw - 4)
                 b.set(xx, yy, c, l)
-        # Warm terracotta/stone top ledge rim
         b.rect(tx, ty - 1, tw, 2, 36, 3)
         b.line(tx, ty - 2, tx + tw - 1, ty - 2, 0, 1)
         b.line(tx, ty + th, tx + tw - 1, ty + th, 0, 1)
         b.line(tx - 1, ty - 1, tx - 1, ty + th, 0, 1)
         b.line(tx + tw, ty - 1, tx + tw, ty + th, 0, 1)
 
-    # Crisp 5x5 midground golden collectible coins hovering cleanly in open air above Brick Valley steps!
+    # Crisp 5x5 midground golden collectible coins hovering cleanly above Brick Valley terraces
     def draw_small_coin(cx: int, cy: int):
         b.rect(cx - 1, cy - 2, 3, 5, 10, 2)
         b.rect(cx - 2, cy - 1, 5, 3, 10, 2)
@@ -1139,157 +1167,137 @@ def make_near_island(moys_jump_tiles: Dict[int, List[List[int]]]) -> PixelBuf:
             if abs(ox) + abs(oy) <= 3:
                 b.set(cx + ox, cy + oy, 0, 1)
 
-    draw_small_coin(270, 153)
-    draw_small_coin(312, 147)
+    draw_small_coin(241, 156)
+    draw_small_coin(255, 172)
 
-    # 4. Brick Valley Gatehouse Tower (x=284..304, y=148..187) WITH OPEN ARCHWAY at deck height!
-    for ty in range(153, 188):
-        for tx in range(285, 303):
-            c, l = terracotta_brick(tx, ty, tx < 296)
+    # 4. Brick Valley Gatehouse Tower (x=212..230, y=154..195) WITH OPEN ARCHWAY at bridge deck height!
+    for ty in range(160, 195):
+        for tx in range(213, 230):
+            c, l = terracotta_brick(tx, ty, tx < 224)
             b.set(tx, ty, c, l)
-    # Steep slate roof on gatehouse
-    b.poly([(282, 154), (294, 145), (306, 154)], 51, 2)
-    b.line(282, 154, 294, 145, 49, 3)
-    b.line(294, 145, 306, 154, 1, 1)
-    # Small warm upper tower window (self-lit at Night!)
-    b.rect(291, 158, 5, 6, 1, 0)
-    b.rect(292, 159, 3, 4, 10, 3)
-    # Open dark gatehouse ARCHWAY right at bridge deck height (y=170..185) so the road passes through!
-    for ay in range(170, 186):
-        for ax in range(289, 299):
-            adx = (ax - 293.5) / 5.0
-            ady = (174.0 - ay) / 4.5
-            if ay >= 174 or (adx * adx + ady * ady <= 1.0):
+    b.poly([(210, 161), (221, 152), (233, 161)], 51, 2)
+    b.line(210, 161, 221, 152, 49, 3)
+    b.line(221, 152, 233, 161, 1, 1)
+    # Warm upper tower window (self-lit at Night!)
+    b.rect(219, 164, 5, 6, 1, 0)
+    b.rect(220, 165, 3, 4, 10, 3)
+    # Open dark gatehouse archway at road height (y=177..193)
+    for ay in range(177, 193):
+        for ax in range(216, 226):
+            adx = (ax - 220.5) / 5.0
+            ady = (181.0 - ay) / 4.5
+            if ay >= 181 or (adx * adx + ady * ady <= 1.0):
                 b.set(ax, ay, 1, 0)
-    # Warm cobbled road surface visible inside the arch bottom & continuing out both sides!
-    b.rect(289, 182, 10, 4, 31, 2)
-    b.rect(290, 183, 8, 2, 18, 2)
-    # Stone arch voussoir trim around the dark gatehouse opening
+    b.rect(216, 189, 10, 4, 31, 2)
+    b.rect(217, 190, 8, 2, 18, 2)
     for a in range(0, 181, 12):
         rad = math.radians(a)
-        vx = int(round(293.5 + math.cos(rad) * 5.2))
-        vy = int(round(174.0 - math.sin(rad) * 4.8))
+        vx = int(round(220.5 + math.cos(rad) * 5.2))
+        vy = int(round(181.0 - math.sin(rad) * 4.8))
         b.set(vx, vy, 29, 3)
-    # Crisp dark outlines on gatehouse tower
-    for ty in range(153, 188):
-        b.set(284, ty, 0, 1)
-        b.set(303, ty, 0, 1)
+    for ty in range(160, 195):
+        b.set(212, ty, 0, 1)
+        b.set(230, ty, 0, 1)
 
-    # 5. Continuous cobbled road exiting the Brick Valley gatehouse arch -> Foley Theatre plaza & north trail!
+    # 5. Winding sunlit cobbled road across the open green meadow from Brick Valley -> Foley Theatre plaza!
     road_to_theatre = [
-        (301, 180), (312, 184), (318, 198), (340, 200),
-        (338, 208), (304, 208), (298, 196), (296, 185),
+        (229, 188), (248, 191), (274, 193), (304, 194), (336, 196),
+        (335, 203), (302, 202), (272, 200), (245, 197), (227, 194),
     ]
     b.poly(road_to_theatre, 29, 2)
     road_inner = [
-        (302, 182), (310, 186), (316, 200), (336, 201),
-        (334, 206), (307, 206), (301, 195), (299, 185),
+        (230, 190), (248, 193), (274, 195), (304, 196), (332, 197),
+        (331, 201), (302, 200), (273, 198), (246, 195), (229, 192),
     ]
     b.poly(road_inner, 18, 2)
-    # Cobble stone accents along the road
-    for rx, ry in [(304, 187), (308, 193), (313, 201), (322, 203), (330, 203)]:
+    for rx, ry in [(238, 193), (256, 195), (274, 196), (292, 198), (314, 199)]:
         b.set(rx, ry, 31, 2)
         b.set(rx + 2, ry + 1, 29, 2)
 
     # ------------------------------------------------------------------
-    # ZONE D: FOLEY THEATRE (Boom's Sound-Effects Theatre — strictly inside x<=348, y<=206!)
-    # Boom's emerald green Art-Deco proscenium parapet, giant headphones emblem, glowing marquee,
-    # crimson-and-gold stage curtains, show posters, and side stage door!
+    # ZONE D: FOLEY THEATRE (Southeast coast — x=304..346, y=147..196, strictly inside safe box!)
+    # Clearly separated by ~40 px of green meadow from Brick Valley & ~30 px wooded hill below Paint Peak!
     # ------------------------------------------------------------------
-    tx0, tx1 = 308, 342   # front facade width = 34 px
-    ty_top, ty_bot = 166, 202  # facade height = 36 px (+ headphones crest to y=156 -> 46 px total)
+    tx0, tx1 = 304, 338       # front facade width = 34 px
+    ty_top, ty_bot = 160, 196  # facade height = 36 px (+ headphones crest to y=147)
 
-    # 3/4 Shadowed right side wall (x=342..349, y=167..200) with Stage Door & warm lamp!
-    b.poly([(342, 169), (349, 165), (349, 198), (342, 202)], 58, 1)
-    # Side wall gold Art-Deco trim line
-    b.line(343, 174, 348, 171, 37, 2)
-    # Side Stage Door + warm glowing door lamp!
-    b.rect(344, 186, 4, 12, 1, 0)
-    b.rect(345, 187, 2, 10, 33, 1)
-    b.set(345, 184, 10, 3)  # warm stage-door lamp (self-lit at night)
+    # 3/4 Shadowed right side wall (x=338..345, y=159..194) with Stage Door & warm lamp!
+    b.poly([(338, 163), (345, 159), (345, 192), (338, 196)], 58, 1)
+    b.line(339, 168, 344, 165, 37, 2)
+    b.rect(340, 180, 4, 12, 1, 0)
+    b.rect(341, 181, 2, 10, 33, 1)
+    b.set(341, 178, 10, 3)  # warm stage-door lamp (self-lit at night)
 
-    # Main Art-Deco Stepped Proscenium Facade in Boom's signature emerald green (3 / 11 / 39 / 58)
+    # Main Art-Deco Stepped Proscenium Facade in Boom's emerald green
     b.rect(tx0, ty_top, tx1 - tx0, ty_bot - ty_top, 3, 2)
-    # Stepped / scalloped Art-Deco parapet crown above the front facade
     b.rect(tx0 + 4, ty_top - 4, 26, 4, 3, 2)
     b.rect(tx0 + 9, ty_top - 7, 16, 4, 11, 2)
-    # Vertical Art-Deco pilasters & gold trim molding
     b.rect(tx0, ty_top, 3, ty_bot - ty_top, 39, 2)
     b.rect(tx1 - 3, ty_top, 3, ty_bot - ty_top, 58, 1)
     b.line(tx0 + 1, ty_top, tx1 - 2, ty_top, 10, 3)
     b.line(tx0 + 5, ty_top - 4, tx1 - 6, ty_top - 4, 10, 3)
     b.line(tx0 + 10, ty_top - 7, tx1 - 11, ty_top - 7, 10, 3)
 
-    # ICONIC BOOM SOUND EMBLEM: Bold Giant Green-and-Gold Headphones crowning the theatre gable!
-    # Thick 2px curved headband arc (x=315..335, y=153..163) clearly readable at 1x T-Deck!
+    # Giant Green-and-Gold Boom Headphones crowning the theatre gable!
     for a in range(180, 361, 8):
         rad = math.radians(a)
-        hx = int(round(325 + math.cos(rad) * 9.0))
-        hy = int(round(163 + math.sin(rad) * 8.0))
+        hx = int(round(321 + math.cos(rad) * 9.0))
+        hy = int(round(157 + math.sin(rad) * 8.0))
         b.set(hx, hy - 2, 0, 1)
         b.set(hx, hy - 1, 10, 3)
         b.set(hx, hy, 11, 3)
         b.set(hx, hy + 1, 0, 1)
-    # Chunky oversized left & right Boom headphone earcups (5x8 px each, emerald green + gold rim!)
-    for ex in (313, 332):
-        b.rect(ex, 160, 5, 9, 0, 1)
-        b.rect(ex + 1, 161, 3, 7, 11, 3)
-        b.rect(ex + 1, 162, 1, 5, 19, 3)
-        b.rect(ex + 3, 162, 1, 5, 10, 3)
-    # Crisp glowing sound-bar equalizer sign between the headphone earcups!
-    b.rect(320, 162, 10, 7, 1, 0)
-    b.line(322, 165, 322, 167, 10, 3)
-    b.line(324, 163, 324, 167, 7, 3)
-    b.line(326, 164, 326, 167, 11, 3)
-    b.line(328, 165, 328, 167, 10, 3)
+    for ex in (309, 328):
+        b.rect(ex, 154, 5, 9, 0, 1)
+        b.rect(ex + 1, 155, 3, 7, 11, 3)
+        b.rect(ex + 1, 156, 1, 5, 19, 3)
+        b.rect(ex + 3, 156, 1, 5, 10, 3)
+    b.rect(316, 156, 10, 7, 1, 0)
+    b.line(318, 159, 318, 161, 10, 3)
+    b.line(320, 157, 320, 161, 7, 3)
+    b.line(322, 158, 322, 161, 11, 3)
+    b.line(324, 159, 324, 161, 10, 3)
 
-    # GLOWING THEATRE MARQUEE (x=306..344, y=173..181)
-    b.rect(306, 173, 38, 9, 0, 1)
-    b.rect(307, 174, 36, 7, 9, 2)
-    b.rect(309, 175, 32, 5, 1, 0)  # dark marquee signboard backing
-    # Crisp glowing marquee bulb rows top & bottom (yellow 10 / white 7)
-    for mx in range(308, 342, 3):
-        b.set(mx, 174, 7 if ((mx // 3) & 1) else 10, 3)
-        b.set(mx, 180, 10 if ((mx // 3) & 1) else 7, 3)
-    # Crisp bright mini lettering / sound-bar cue inside the marquee
-    for mx in range(312, 338, 4):
-        b.rect(mx, 177, 2, 2, 10, 3)
-        b.set(mx, 176, 18, 3)
+    # Glowing Theatre Marquee (x=302..340, y=167..175)
+    b.rect(302, 167, 38, 9, 0, 1)
+    b.rect(303, 168, 36, 7, 9, 2)
+    b.rect(305, 169, 32, 5, 1, 0)
+    for mx in range(304, 338, 3):
+        b.set(mx, 168, 7 if ((mx // 3) & 1) else 10, 3)
+        b.set(mx, 174, 10 if ((mx // 3) & 1) else 7, 3)
+    for mx in range(308, 334, 4):
+        b.rect(mx, 171, 2, 2, 10, 3)
+        b.set(mx, 170, 18, 3)
 
-    # CRIMSON & GOLD STAGE CURTAINS framing a warmly lit stage/cinema doorway (x=316..334, y=183..201)
-    b.rect(316, 183, 18, 19, 1, 0)
-    # Bright warmly lit stage/screen center (self-lit at Night!)
-    b.rect(320, 185, 10, 16, 18, 3)
-    b.rect(322, 187, 6, 12, 7, 3)
-    # Draped crimson velvet stage curtains (left & right swags) + gold tie-backs!
-    b.poly([(316, 183), (323, 183), (320, 193), (322, 201), (316, 201)], 8, 2)
-    b.poly([(334, 183), (327, 183), (330, 193), (328, 201), (334, 201)], 8, 2)
-    b.line(317, 184, 317, 200, 2, 1)
-    b.line(333, 184, 333, 200, 2, 1)
-    # Top crimson valance + gold curtain tassels
-    b.rect(316, 183, 18, 2, 8, 2)
-    b.rect(316, 185, 18, 1, 10, 3)
-    b.rect(318, 193, 3, 1, 10, 3)
-    b.rect(329, 193, 3, 1, 10, 3)
+    # Crimson & Gold Stage Curtains framing warmly lit doorway (x=312..330, y=177..195)
+    b.rect(312, 177, 18, 19, 1, 0)
+    b.rect(316, 179, 10, 16, 18, 3)
+    b.rect(318, 181, 6, 12, 7, 3)
+    b.poly([(312, 177), (319, 177), (316, 187), (318, 195), (312, 195)], 8, 2)
+    b.poly([(330, 177), (323, 177), (326, 187), (324, 195), (330, 195)], 8, 2)
+    b.line(313, 178, 313, 194, 2, 1)
+    b.line(329, 178, 329, 194, 2, 1)
+    b.rect(312, 177, 18, 2, 8, 2)
+    b.rect(312, 179, 18, 1, 10, 3)
+    b.rect(314, 187, 3, 1, 10, 3)
+    b.rect(325, 187, 3, 1, 10, 3)
 
-    # TWO COLOURFUL SHOW POSTERS in framed cases flanking the curtains!
-    # Left poster (gold & cyan)
-    b.rect(309, 185, 6, 9, 0, 1)
-    b.rect(310, 186, 4, 7, 10, 2)
-    b.rect(311, 187, 2, 3, 12, 2)
-    b.set(311, 191, 8, 2)
-    # Right poster (pink & cream)
-    b.rect(335, 185, 6, 9, 0, 1)
-    b.rect(336, 186, 4, 7, 14, 2)
-    b.rect(337, 187, 2, 3, 7, 3)
-    b.set(337, 191, 11, 2)
+    # Framed show posters flanking the curtains
+    b.rect(305, 179, 6, 9, 0, 1)
+    b.rect(306, 180, 4, 7, 10, 2)
+    b.rect(307, 181, 2, 3, 12, 2)
+    b.set(307, 185, 8, 2)
+    b.rect(331, 179, 6, 9, 0, 1)
+    b.rect(332, 180, 4, 7, 14, 2)
+    b.rect(333, 181, 2, 3, 7, 3)
+    b.set(333, 185, 11, 2)
 
     # Crisp dark outlines around Foley Theatre
     b.line(tx0 - 1, ty_top, tx0 - 1, ty_bot, 0, 1)
     b.line(tx1, ty_top, tx1, ty_bot, 0, 1)
-    b.line(349, 165, 349, 198, 0, 1)
+    b.line(345, 159, 345, 192, 0, 1)
     b.line(tx0 - 1, ty_bot, tx1, ty_bot, 0, 1)
-    b.line(tx1, ty_bot, 349, 198, 0, 1)
+    b.line(tx1, ty_bot, 345, 192, 0, 1)
 
     b.bake_sun_rim(SUN_X, SUN_Y, rim_depth=1, shadow_depth=2, preserve_cols=(0, 1, 8, 10, 7))
     return b
@@ -1303,101 +1311,100 @@ def make_castle_hill() -> PixelBuf:
     b = PixelBuf(W, H, fill=TRANSP, with_light=True)
     rng = random.Random(77)
 
-    # 1. Left Castle Watchtower Turret (x=24..58, y=30..162)
-    # Positioned so its arrow-slit (x=44..47) sits cleanly inside BOTH Desk (x>=22) and T-Deck (x>=32)!
-    for y in range(44, 164):
-        for x in range(26, 56):
-            t = (x - 26) / 30.0
-            course = y // 7
-            mortar_y = (y % 7 == 0)
-            mortar_x = ((x + (course & 1) * 5) % 10 == 0)
+    # 1. Left Castle Watchtower Turret (x=24..45, y=54..162) — scaled cleanly to the smaller wide-shot machine!
+    # Arrow-slit sits at x=38..40 (cleanly inside BOTH Desk x>=22 and T-Deck x>=32 safe box x>=38!)
+    for y in range(65, 164):
+        for x in range(25, 45):
+            t = (x - 25) / 20.0
+            course = y // 6
+            mortar_y = (y % 6 == 0)
+            mortar_x = ((x + (course & 1) * 4) % 8 == 0)
             if mortar_y or mortar_x:
-                c, l = (54 if t < 0.78 else 51), 1
+                c, l = (54 if t < 0.76 else 51), 1
             else:
-                v = ((x // 10) * 17 + course * 31) & 3
-                if t < 0.30:
+                v = ((x // 8) * 17 + course * 31) & 3
+                if t < 0.28:
                     c, l = (51 if v else 54), 1
-                elif t < 0.76:
+                elif t < 0.75:
                     c, l = (50 if v < 2 else 34), 2
-                elif t < 0.90:
+                elif t < 0.88:
                     c, l = 29, 3
                 else:
-                    c, l = 31, 4  # crisp sunrise rim facing sun
+                    c, l = 31, 4
             b.set(x, y, c, l)
 
-    # Watchtower upper parapet & merlons (y=30..44, safely >= 26!)
-    b.rect(23, 36, 36, 8, 50, 2)
-    b.rect(23, 36, 12, 8, 51, 1)
-    b.rect(55, 36, 4, 8, 31, 4)
-    for cx in (23, 33, 43, 52):
-        mw = 7 if cx < 52 else 7
-        b.rect(cx, 29, mw, 8, 50, 2 if cx > 28 else 1)
-        b.rect(cx + mw - 2, 29, 2, 8, 31, 4)
-        b.rect(cx, 29, mw, 1, 0, 1)
-        b.line(cx, 29, cx, 36, 0, 1)
-        b.line(cx + mw, 29, cx + mw, 36, 0, 1)
-    b.rect(25, 44, 32, 3, 54, 0)
-    # Clean unclipped arrow-slit at x=44..47 (12 px inside T-Deck left edge!)
-    b.rect(44, 62, 4, 13, 1, 0)
-    b.rect(43, 67, 6, 3, 1, 0)
-    b.line(25, 44, 25, 164, 0, 1)
-    b.line(56, 44, 56, 164, 0, 1)
+    # Watchtower upper parapet & merlons (y=54..65)
+    b.rect(23, 59, 24, 6, 50, 2)
+    b.rect(23, 59, 8, 6, 51, 1)
+    b.rect(44, 59, 3, 6, 31, 4)
+    for cx in (23, 30, 37, 43):
+        mw = 5 if cx < 43 else 4
+        b.rect(cx, 54, mw, 6, 50, 2 if cx > 27 else 1)
+        b.rect(cx + mw - 1, 54, 1, 6, 31, 4)
+        b.rect(cx, 54, mw, 1, 0, 1)
+        b.line(cx, 54, cx, 59, 0, 1)
+        b.line(cx + mw, 54, cx + mw, 59, 0, 1)
+    b.rect(24, 65, 22, 2, 54, 0)
+    # Clean unclipped arrow-slit at x=38..40 (self-lit warm amber at Night!)
+    b.rect(38, 80, 3, 10, 1, 0)
+    b.rect(37, 84, 5, 2, 1, 0)
+    b.line(24, 65, 24, 164, 0, 1)
+    b.line(45, 65, 45, 164, 0, 1)
 
-    # 2. Back Castle Battlement Curtain Wall connecting tower seamlessly behind the Game Machine
-    b.poly([(0, 122), (82, 122), (82, 168), (0, 168)], 51, 1)
-    for cx in range(4, 78, 15):
-        b.rect(cx, 114, 9, 9, 50, 2)
-        b.rect(cx + 7, 114, 2, 9, 31, 3)
-        b.rect(cx, 114, 9, 1, 0, 1)
-        b.line(cx, 114, cx, 122, 0, 1)
-        b.line(cx + 9, 114, cx + 9, 122, 0, 1)
-    for y in range(122, 168):
-        for x in range(0, 82):
-            if y % 8 == 0 or ((x + ((y // 8) & 1) * 6) % 12 == 0):
+    # 2. Back Castle Battlement Curtain Wall connecting tower behind the Game Machine
+    b.poly([(0, 128), (58, 128), (58, 166), (0, 166)], 51, 1)
+    for cx in range(3, 54, 12):
+        b.rect(cx, 121, 7, 7, 50, 2)
+        b.rect(cx + 5, 121, 2, 7, 31, 3)
+        b.rect(cx, 121, 7, 1, 0, 1)
+        b.line(cx, 121, cx, 128, 0, 1)
+        b.line(cx + 7, 121, cx + 7, 128, 0, 1)
+    for y in range(128, 166):
+        for x in range(0, 58):
+            if y % 7 == 0 or ((x + ((y // 7) & 1) * 5) % 10 == 0):
                 b.set(x, y, 54, 0)
-            elif y > 134 and x > 48:
+            elif y > 138 and x > 34:
                 b.set(x, y, 54, 0)
 
-    # 3. Grassy Castle Hilltop Terrace & Overhanging Sandstone Cliff (x=0..234)
-    # Right grassy shoulder wraps smoothly around the carved cobbled steps meeting the Brick Valley bridge!
+    # 3. Grassy Castle Hilltop Terrace & Overhanging Sandstone Cliff (x=0..172)
+    # Kept lush and grassy (owner preference, 2026-12-03), trimmed back so the 5 zones dominate the island vista!
     def hill_top_y(x: int) -> int:
-        if x < 90:
-            return int(162 - (90 - x) * 0.04)
+        if x < 64:
+            return int(160 - (64 - x) * 0.04)
+        if x < 138:
+            return int(159 + (x - 64) * 0.04)
+        if x < 164:
+            return int(162 + ((x - 138) / 26.0) ** 1.35 * 14)
         if x < 176:
-            return int(160 - (x - 90) * 0.04)
-        if x < 224:
-            return int(157 + ((x - 176) / 48.0) ** 1.35 * 14)
-        if x < 236:
-            return int(171 + ((x - 224) / 12.0) ** 1.4 * 32)
+            return int(176 + ((x - 164) / 12.0) ** 1.35 * 30)
         return 240
 
-    hill_pts: List[Tuple[float, float]] = [(0, 158)]
-    for x in range(0, 236, 4):
+    hill_pts: List[Tuple[float, float]] = [(0, 156)]
+    for x in range(0, 176, 4):
         hill_pts.append((x, hill_top_y(x)))
-    hill_pts.extend([(236, 206), (240, 224), (246, 240), (0, 240)])
+    hill_pts.extend([(176, 208), (180, 224), (186, 240), (0, 240)])
     b.poly(hill_pts, 39, 2)
 
     def overhang_y(x: int) -> int:
-        if x < 146:
+        if x < 106:
             return 246
-        if x < 232:
-            t = (x - 146) / 86.0
-            return int(242 - t * 44 + math.sin(x * 0.35) * 3.0)
-        return 198
+        if x < 170:
+            t = (x - 106) / 64.0
+            return int(242 - t * 46 + math.sin(x * 0.35) * 2.5)
+        return 196
 
-    for y in range(152, H):
-        for x in range(0, 248):
+    for y in range(154, H):
+        for x in range(0, 188):
             if b.get(x, y) == TRANSP:
                 continue
             oy = overhang_y(x)
             if y > oy:
-                # Layered terracotta sandstone cliff face
                 ridge = vnoise(x * 0.16, y * 0.09, seed=91)
                 strata = math.sin(y * 0.32 + x * 0.06)
                 if y <= oy + 5:
                     b.set(x, y, 33, 0)
-                elif x > 222 and ridge > -0.1:
-                    b.set(x, y, 37 if ridge > 0.35 else 36, 4 if x > 228 else 3)
+                elif x > 160 and ridge > -0.1:
+                    b.set(x, y, 37 if ridge > 0.35 else 36, 4 if x > 165 else 3)
                 elif ridge > 0.28:
                     b.set(x, y, 4 if strata > 0 else 28, 2)
                 elif ridge < -0.28:
@@ -1405,92 +1412,79 @@ def make_castle_hill() -> PixelBuf:
                 else:
                     b.set(x, y, 57 if strata < -0.2 else 4, 2)
             else:
-                # Organic contour-following cast shadows (NO hard rectangle block!)
                 n = vnoise(x * 0.14, y * 0.18, seed=64)
                 by = BAYER4[y & 3][x & 3] / 16.0 - 0.5
                 rim_dist = oy - y
 
-                # Elliptical organic ground shadow under angled Game Machine (x=62..162, y=172..186)
-                gm_d = ((x - 112.0) / 52.0) ** 2 + ((y - 178.0) / 9.5) ** 2
-                # Ground shadow under wooden step-stool (x=96..122, y=181..190)
-                stool_d = ((x - 109.0) / 15.0) ** 2 + ((y - 186.0) / 4.5) ** 2
-                # Ground shadow under Big Red Button pedestal (x=166..196, y=181..191)
-                btn_d = ((x - 181.0) / 18.0) ** 2 + ((y - 186.0) / 5.5) ** 2
-                # Crisp oval contact shadow directly beneath Moy's feet on bright sunlit grass!
-                moy_d = ((x - (MOY_WORLD_X + 16)) / 14.0) ** 2 + ((y - (MOY_WORLD_Y + 30)) / 4.2) ** 2
+                # Organic ground shadows under smaller Game Machine, centred stool, and Moy (no red button!)
+                gm_d = ((x - 80.0) / 34.0) ** 2 + ((y - 168.0) / 7.5) ** 2
+                stool_d = ((x - 82.0) / 13.0) ** 2 + ((y - 173.0) / 3.8) ** 2
+                moy_d = ((x - (MOY_WORLD_X + 18)) / 10.5) ** 2 + ((y - (MOY_WORLD_Y + 26)) / 3.4) ** 2
 
                 if moy_d < 0.72:
                     b.set(x, y, 1, 0)
-                elif moy_d < 1.05 or gm_d < 0.85 or stool_d < 0.88 or btn_d < 0.88:
+                elif moy_d < 1.05 or gm_d < 0.85 or stool_d < 0.88:
                     c = 58 if (n + by * 0.35) < 0.10 else 32
                     b.set(x, y, c, 1)
                 elif rim_dist < 7:
                     c = 38 if (rim_dist < 3 and n > -0.2) else 47
                     b.set(x, y, c, 4 if rim_dist < 3 else 3)
-                elif x > 116 and y > 180:
-                    # Bright sunlit green grass apron around Moy so lavender silhouette pops cleanly!
+                elif x > 92 and y > 172:
+                    # Bright sunlit green grass apron around Moy & Zip arrival area!
                     c = 47 if (n + by * 0.35) > -0.05 else 39
-                    b.set(x, y, c, 3 if (x > 168 or y < 204) else 2)
-                elif x > 100:
+                    b.set(x, y, c, 3 if (x > 126 or y < 200) else 2)
+                elif x > 74:
                     c = 39 if (n + by * 0.35) > -0.10 else 3
                     b.set(x, y, c, 2)
                 else:
                     c = 3 if (n + by * 0.35) > 0.0 else 32
                     b.set(x, y, c, 1)
 
-    # 4. CARVED COBBLED PATH & STONE STEPS nestled inside Castle Hill's grassy slope to the Bridge!
-    # Curves cleanly from sunlit terrace beside Moy & Red Button (x=166..196, y=192..202)
-    # straight onto the Brick Valley bridge deck landing at (x=214..225, y=170..182)!
+    # 4. CARVED COBBLED PATH & STONE STEPS climbing from the Brick Valley bridge landing (x=166, y=174)
+    # straight up onto the sunlit grassy terrace beside Moy (x=130..146, y=184..190) — Zip's final climb!
     path_poly = [
-        (166, 195), (188, 189), (206, 176), (223, 170),
-        (225, 182), (209, 191), (191, 200), (168, 203),
+        (132, 186), (146, 182), (156, 175), (166, 173),
+        (168, 183), (158, 189), (146, 194), (132, 195),
     ]
     b.poly(path_poly, 29, 2)
     path_center = [
-        (170, 197), (190, 191), (207, 178), (222, 172),
-        (223, 179), (207, 188), (190, 197), (172, 200),
+        (135, 188), (147, 184), (157, 177), (165, 175),
+        (166, 181), (157, 186), (146, 191), (135, 192),
     ]
     b.poly(path_center, 31, 3)
-    # 4 carved stone step risers with warm sunlit treads leading down to the bridge deck
     steps = [
-        (190, 189, 197, 196),
-        (198, 183, 205, 190),
-        (206, 178, 213, 185),
-        (214, 173, 220, 180),
+        (144, 183, 149, 190),
+        (150, 180, 155, 187),
+        (156, 177, 161, 184),
+        (162, 174, 166, 181),
     ]
     for x0, y0, x1, y1 in steps:
         b.line(x0, y0, x1, y1, 54, 1)
         b.line(x0 - 1, y0, x1 - 1, y1, 18, 3)
-    # Low stone curb edging the path against the grass
-    b.line(188, 189, 222, 170, 54, 1)
-    b.line(191, 200, 224, 182, 54, 1)
+    b.line(144, 182, 165, 173, 54, 1)
+    b.line(146, 193, 167, 183, 54, 1)
 
-    # Continuous stone corner bastion joining back curtain wall & tower cleanly down into the left courtyard parapet
-    for fy in range(122, 174):
-        for fx in range(0, 28):
+    # Continuous stone corner bastion joining back curtain wall & tower down into the left courtyard parapet
+    for fy in range(128, 174):
+        for fx in range(0, 26):
             course = fy // 7
             if fy % 7 == 0 or ((fx + (course & 1) * 5) % 10 == 0):
                 b.set(fx, fy, 54, 0)
             else:
-                b.set(fx, fy, 50 if fx > 16 else 51, 2 if fx > 16 else 1)
-    b.line(28, 122, 28, 173, 0, 1)
+                b.set(fx, fy, 50 if fx > 14 else 51, 2 if fx > 14 else 1)
+    b.line(26, 128, 26, 173, 0, 1)
 
     # 5. CONTINUOUS PERSPECTIVE LEFT COURTYARD PARAPET WALL (locked to Castle Hill plane!)
-    # Sweeps forward-right from the castle tower (x=0..28, y=156) down into bottom-left (x=0..86, y=184..240)
-    # with proper 3D walkable stone top capstones & angled perspective merlons!
     parapet_segs = [
-        # (x0, y0, x1, y1, top_depth, wall_h)
-        (0,  160, 32, 174, 9, 48),
-        (16, 174, 56, 192, 10, 52),
-        (42, 192, 86, 212, 10, 34),
+        (0,  164, 28, 178, 8, 46),
+        (14, 178, 48, 195, 9, 48),
+        (36, 195, 74, 214, 9, 32),
     ]
     for x0, y0, x1, y1, td, wh in parapet_segs:
-        # 3D walkable stone top surface (parallelogram angled in perspective!)
         top_poly = [(x0, y0), (x1, y1), (x1 - td, y1 + 4), (x0 - td, y0 + 4)]
         b.poly(top_poly, 29, 3)
         b.line(x0, y0, x1, y1, 31, 4)
         b.line(x0 - td, y0 + 4, x1 - td, y1 + 4, 54, 1)
-        # Front vertical stone wall face with perspective mortar courses
         face_poly = [(x0 - td, y0 + 4), (x1 - td, y1 + 4), (x1 - td, min(H, y1 + wh)), (x0 - td, min(H, y0 + wh))]
         b.poly(face_poly, 50, 2)
         min_fy = y0 + 4
@@ -1509,14 +1503,11 @@ def make_castle_hill() -> PixelBuf:
                 else:
                     l = 3 if fx > x1 - td - 6 else (2 if fx > x0 else 1)
                     b.set(fx, fy, 50 if l >= 2 else 51, l)
-        # Right 3D end-cap thickness face so each stepped merlon has real stone depth
         end_poly = [(x1 - td, y1 + 4), (x1, y1), (x1, min(H, y1 + wh - 4)), (x1 - td, min(H, y1 + wh))]
         b.poly(end_poly, 34, 3)
-        # Outline top & edges
         b.line(x0, y0, x1, y1, 0, 1)
         b.line(x1, y1, x1, min(H - 1, y1 + wh - 4), 0, 1)
         b.line(x1 - td, y1 + 4, x1 - td, min(H - 1, y1 + wh), 0, 1)
-        # Organic moss tufts resting on the stone capstones
         mx = (x0 + x1) // 2 - 2
         my = (y0 + y1) // 2 + 1
         for dy in range(-1, 3):
@@ -1524,8 +1515,8 @@ def make_castle_hill() -> PixelBuf:
                 if abs(dx) + dy <= 3:
                     b.set(mx + dx, my + dy, 47 if dy < 1 else 32, 3 if dy < 1 else 1)
 
-    # 6. Jagged pixel grass blades hanging naturally over the cliff rim
-    for x in range(148, 232, 3):
+    # 6. Jagged pixel grass blades hanging naturally over the sandstone cliff rim
+    for x in range(108, 170, 3):
         oy = overhang_y(x)
         blen = 3 + ((x * 7) % 4)
         for k in range(blen):
@@ -1534,27 +1525,27 @@ def make_castle_hill() -> PixelBuf:
         b.set(x, oy + blen, 0, 1)
         b.set(x + 1, oy + blen, 0, 1)
 
-    # 7. Grounded grass tufts & tiny flowers safely 8+ px inside the terrace (NEVER dangling over cliff!)
-    for tx, ty, th in [(92, 214, 4), (110, 216, 4), (154, 214, 4), (186, 206, 4), (200, 198, 4)]:
+    # 7. Grounded grass tufts & wildflowers safely inside the grassy terrace
+    for tx, ty, th in [(68, 198, 4), (92, 206, 4), (116, 202, 4), (138, 200, 4), (150, 192, 4)]:
         if ty < overhang_y(tx) - 8 and b.get(tx, ty) in (39, 47, 3, 32):
             for dx, h_off in ((-2, 1), (0, 0), (2, 1)):
                 for k in range(th - h_off):
                     b.set(tx + dx, ty - k, 38 if k == th - h_off - 1 else (47 if k >= 2 else 3), 3 if k >= 2 else 2)
             b.set(tx, ty - th, 10 if tx & 1 else 7, 2)
 
-    for _ in range(30):
-        gx = rng.randint(60, 210)
-        gy = rng.randint(176, 222)
+    for _ in range(24):
+        gx = rng.randint(52, 158)
+        gy = rng.randint(172, 214)
         if gy < overhang_y(gx) - 8 and b.get(gx, gy) in (39, 47, 3, 32):
-            b.set(gx, gy - 1, 47 if gx > 130 else 39, 3 if gx > 165 else 2)
+            b.set(gx, gy - 1, 47 if gx > 98 else 39, 3 if gx > 120 else 2)
             b.set(gx - 1, gy, 3, 2)
             if rng.random() < 0.16:
                 b.set(gx, gy - 2, rng.choice((10, 7, 14)), 2)
 
     # Crisp dark silhouette on right cliff edge
     snap = bytes(b.px)
-    for y in range(152, H):
-        for x in range(160, 248):
+    for y in range(154, H):
+        for x in range(114, 188):
             if snap[y * W + x] == TRANSP:
                 continue
             for ox, oy in ((1, 0), (0, -1)):
@@ -1568,43 +1559,38 @@ def make_castle_hill() -> PixelBuf:
 
 
 # ---------------------------------------------------------------------------
-# LAYER 7: 3/4 PERSPECTIVE GAME MACHINE + GROUNDED BRASS PIPES + 5 GUARDIAN GEMS + BIG RED BUTTON
+# LAYER 7: SMALLER 3/4 GAME MACHINE + GROUNDED BRASS PIPES + 5 CANONICAL GEMS + CENTRED STOOL
+# Control-deck chunky A button and centred wooden step-stool on the grassy terrace.
 # Depth plane: Castle Hill (SHARED with 06_castle_hill and 08_moy — zero ground sliding!)
 # ---------------------------------------------------------------------------
 def make_game_machine() -> PixelBuf:
     b = PixelBuf(W, H, fill=TRANSP, with_light=True)
 
-    def draw_vpipe(x: int, y0: int, y1: int, w: int = 7):
+    def draw_vpipe(x: int, y0: int, y1: int, w: int = 5):
         for y in range(y0, y1):
             for dx in range(w):
                 if dx == 0 or dx == w - 1:
                     b.set(x + dx, y, 0, 1)
                 elif dx == 1:
                     b.set(x + dx, y, 30, 1)
-                elif dx == 2:
-                    b.set(x + dx, y, 28, 2)
                 elif dx == w - 2:
-                    b.set(x + dx, y, 9, 3)
-                elif dx == w - 3:
                     b.set(x + dx, y, 10, 3)
                 else:
                     b.set(x + dx, y, 37, 2)
 
-    def draw_hpipe(x0: int, x1: int, y: int, h: int = 7):
+    def draw_hpipe(x0: int, x1: int, y: int, h: int = 5):
         for x in range(x0, x1):
             for dy in range(h):
                 if dy == 0 or dy == h - 1:
                     b.set(x, y + dy, 0, 1)
                 elif dy == 1:
                     b.set(x, y + dy, 10, 3)
-                elif dy == 2:
-                    b.set(x, y + dy, 9, 2)
                 elif dy == h - 2:
                     b.set(x, y + dy, 30, 1)
                 else:
                     b.set(x, y + dy, 37, 2)
 
-    def draw_elbow(cx: int, cy: int, r: int = 4):
+    def draw_elbow(cx: int, cy: int, r: int = 3):
         b.circle(cx, cy, r + 1, 0, 1)
         b.circle(cx, cy, r, 37, 2)
         b.circle(cx - 1, cy - 1, max(1, r - 2), 9, 3)
@@ -1619,90 +1605,70 @@ def make_game_machine() -> PixelBuf:
         b.line(x, y, x, y + h - 1, 0, 1)
         b.line(x + w - 1, y, x + w - 1, y + h - 1, 0, 1)
 
-    # 1. RIVETED BRASS ORGAN PIPES (top caps safely at y>=27 inside Desk safe box; left pipes firmly grounded!)
-    # Top twin organ pipes
-    draw_vpipe(90, 27, 50, 8)
-    draw_flange(88, 27, 12, 4)
-    draw_flange(88, 37, 12, 4)
-    draw_vpipe(75, 34, 58, 7)
-    draw_flange(73, 34, 11, 4)
-    draw_hpipe(77, 88, 52, 7)
-    draw_elbow(78, 55, 4)
+    # 1. RIVETED BRASS ORGAN PIPES (compact scale; top caps at y=66..72, left pipe grounded into terrace collar!)
+    draw_vpipe(64, 66, 84, 6)
+    draw_flange(63, 66, 8, 3)
+    draw_vpipe(55, 72, 88, 5)
+    draw_flange(54, 72, 7, 3)
 
-    # Upper-left exhaust pipe curving directly into the 3/4 left stone flank
-    draw_vpipe(56, 62, 92, 7)
-    draw_flange(54, 62, 11, 4)
-    draw_hpipe(58, 72, 87, 7)
-    draw_elbow(59, 90, 4)
+    # Left exhaust pipe running down the 3/4 flank into a grounded collar on the grassy terrace (y=167)
+    draw_vpipe(44, 92, 114, 5)
+    draw_flange(43, 92, 7, 3)
+    draw_hpipe(45, 54, 110, 5)
+    draw_elbow(46, 112, 3)
 
-    # Mid-left pipe exiting the left stone flank and running STRAIGHT DOWN into a grounded floor collar at y=177!
-    draw_hpipe(58, 72, 108, 7)
-    draw_vpipe(56, 111, 179, 7)
-    draw_elbow(59, 111, 4)
-    draw_flange(54, 134, 11, 4)
-    draw_flange(53, 175, 13, 5)  # firmly grounded base collar on castle terrace!
+    draw_hpipe(45, 54, 126, 5)
+    draw_vpipe(44, 128, 168, 5)
+    draw_elbow(46, 128, 3)
+    draw_flange(43, 146, 7, 3)
+    draw_flange(42, 165, 9, 4)
 
-    # Lower-left secondary pipe curving out of the lower stone flank cleanly into its own grounded collar at y=181!
-    draw_hpipe(64, 76, 149, 7)
-    draw_vpipe(62, 152, 183, 7)
-    draw_elbow(65, 152, 4)
-    draw_flange(60, 179, 11, 4)  # firmly grounded on castle terrace!
-
-    # Right brass conduit routed LOWER behind the pedestal (y=154..166) so the Big Red Button collar is 100% clear!
-    draw_hpipe(160, 172, 156, 7)
-    draw_elbow(169, 159, 3)
-
-    # 2. 3/4 PERSPECTIVE STONE MONUMENT BODY (angled slightly rightward toward Moy Island!)
-    # Shadowed 3D left stone flank (x=64..76, y=50..179) with perspective top arch curve
+    # 2. SMALLER 3/4 PERSPECTIVE STONE MONUMENT BODY (x=49..109, y=74..168, front centre=82!)
     def in_left_flank(x: int, y: int) -> bool:
-        if not (64 <= x < 76 and 46 <= y <= 179):
+        if not (49 <= x < 56 and 79 <= y <= 168):
             return False
-        if y >= 68:
+        if y >= 94:
             return True
-        # Curved 3/4 side roof slanting smoothly up-right into the front arch!
-        t = (x - 64) / 12.0
-        top_y = 67.0 - t * 18.0
+        t = (x - 49) / 7.0
+        top_y = 93.0 - t * 12.0
         return y >= top_y
 
-    for y in range(46, 180):
-        for x in range(64, 76):
+    for y in range(79, 169):
+        for x in range(49, 56):
             if not in_left_flank(x, y):
                 continue
-            # Diagonal perspective mortar courses slanting up-right toward the front edge
-            py_persp = y - int((x - 64) * 0.25)
-            course = py_persp // 8
-            mortar_y = (py_persp % 8 == 0)
-            mortar_x = ((x + (course & 1) * 4) % 8 == 0)
+            py_persp = y - int((x - 49) * 0.25)
+            course = py_persp // 6
+            mortar_y = (py_persp % 6 == 0)
+            mortar_x = ((x + (course & 1) * 3) % 6 == 0)
             if mortar_y or mortar_x:
                 b.set(x, y, 1, 0)
             else:
-                h = ((x // 6) * 11 + course * 19) & 3
+                h = ((x // 5) * 11 + course * 19) & 3
                 b.set(x, y, 54 if h < 2 else 51, 1)
 
-    # Crisp corner highlight/edge separating left 3D flank (x=64..75) from angled front face (x=76..162)
-    # Front monument face (x=76..162, y=38..181) — trimmed width opens the sea vista!
     def in_front_body(x: int, y: int) -> bool:
-        if 76 <= x <= 162 and 66 <= y <= 181:
+        if 56 <= x <= 108 and 94 <= y <= 168:
             return True
-        if 76 <= x <= 162 and 38 <= y < 68:
-            nx = (x - 119.0) / 43.0
-            ny = (y - 68.0) / 29.0
+        if 56 <= x <= 108 and 74 <= y < 95:
+            nx = (x - 82.0) / 26.5
+            ny = (y - 95.0) / 20.5
             return nx * nx + ny * ny <= 1.0
         return False
 
-    for y in range(38, 182):
-        for x in range(76, 163):
+    for y in range(74, 169):
+        for x in range(56, 109):
             if not in_front_body(x, y):
                 continue
-            course = y // 8
-            mortar_y = (y % 8 == 0)
-            mortar_x = ((x + (course & 1) * 6) % 13 == 0)
-            sun_t = (x - 76) / 86.0
-            brick_hash = ((x // 13) * 19 + course * 37) & 7
+            course = y // 6
+            mortar_y = (y % 6 == 0)
+            mortar_x = ((x + (course & 1) * 5) % 10 == 0)
+            sun_t = (x - 56) / 52.0
+            brick_hash = ((x // 10) * 19 + course * 37) & 7
             if mortar_y or mortar_x:
                 c, l = (54 if sun_t < 0.85 else 5), (0 if sun_t < 0.15 else 1)
             else:
-                if sun_t < 0.10:
+                if sun_t < 0.12:
                     c, l = (51 if brick_hash < 4 else 50), 1
                 elif sun_t < 0.86:
                     c = 34 if brick_hash < 3 else (50 if brick_hash < 6 else 5)
@@ -1710,135 +1676,132 @@ def make_game_machine() -> PixelBuf:
                 elif sun_t < 0.94:
                     c, l = 29, 3
                 else:
-                    c, l = 31, 4  # warm golden sunrise rim facing sun
+                    c, l = 31, 4
             b.set(x, y, c, l)
 
     # Dark vertical corner crease between left 3D flank and front stone face
-    for y in range(49, 181):
-        if b.get(75, y) != TRANSP:
-            b.set(75, y, 0, 1)
+    for y in range(81, 168):
+        if b.get(55, y) != TRANSP:
+            b.set(55, y, 0, 1)
 
-    # Recessed dark arch panel holding the 5 GUARDIAN GEMS (x=81..157, y=44..70)
-    for y in range(44, 70):
-        for x in range(81, 158):
-            nx = (x - 119.0) / 38.0
-            ny = (y - 69.0) / 24.0
+    # Recessed dark arch panel holding the 5 GUARDIAN GEMS (x=59..105, y=79..95)
+    for y in range(79, 96):
+        for x in range(59, 106):
+            nx = (x - 82.0) / 23.0
+            ny = (y - 95.0) / 16.0
             d = nx * nx + ny * ny
-            if d <= 1.0 and y <= 69:
-                if d > 0.84 or y >= 68:
+            if d <= 1.0 and y <= 95:
+                if d > 0.82 or y >= 94:
                     b.set(x, y, 54, 1)
                 else:
                     b.set(x, y, 55, 0)
-    b.ellipse(119, 71, 22, 8, 50, 2)
-    b.ellipse(119, 72, 20, 6, 34, 2)
+    b.ellipse(82, 96, 13, 4, 50, 2)
 
-    # 3. FIVE GUARDIAN GEMS — 1-to-1 with Doodle (Yellow), Chill (Blue), Boom (Green), Zip (Red), Grim (Obsidian Black)
+    # 3. FIVE GUARDIAN GEMS IN CANONICAL L->R CROWN ORDER (script §1):
+    # Zip (red), Chill (blue), Doodle (yellow), Boom (green), Grim (obsidian-black in gleaming silver bezel)
     gem_palettes = [
         # (x, y, c_hi, c_mid, c_sh, c_spec, bezel_col)
-        (88,  60, 18, 10, 9,  7, 0),    # Doodle: bright pure yellow
-        (103, 53, 21, 12, 42, 7, 0),    # Chill: vivid blue
-        (119, 50, 19, 11, 3,  7, 0),    # Boom: emerald green
-        (135, 53, 36, 8,  2,  7, 0),    # Zip: true red
-        (150, 60, 50, 54, 55, 7, 49),   # Grim: gleaming obsidian-black in silver bezel so it never reads empty!
+        (64,  89, 36, 8,  2,  7, 0),    # Zip: true red
+        (73,  85, 21, 12, 42, 7, 0),    # Chill: vivid blue
+        (82,  83, 18, 10, 9,  7, 0),    # Doodle: bright yellow
+        (91,  85, 19, 11, 3,  7, 0),    # Boom: emerald green
+        (100, 89, 50, 54, 55, 7, 49),   # Grim: gleaming obsidian-black in silver bezel
     ]
     for gx, gy, c_hi, c_mid, c_sh, c_spec, bezel_col in gem_palettes:
-        for dy in range(-5, 6):
-            for dx in range(-5, 6):
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
                 md = abs(dx) + abs(dy)
-                if md == 5:
+                if md == 4:
                     b.set(gx + dx, gy + dy, bezel_col, 2 if bezel_col else 1)
-                elif md == 4:
+                elif md == 3:
                     b.set(gx + dx, gy + dy, c_sh if dy > 0 else c_mid, 2)
-                elif md <= 3:
+                elif md <= 2:
                     if dx <= 0 and dy <= 0:
-                        b.set(gx + dx, gy + dy, c_spec if md <= 1 else c_hi, 3)
-                    elif dy > 1:
+                        b.set(gx + dx, gy + dy, c_spec if md == 0 else c_hi, 3)
+                    elif dy > 0:
                         b.set(gx + dx, gy + dy, c_sh, 2)
                     else:
                         b.set(gx + dx, gy + dy, c_mid, 2)
         if bezel_col:
-            # Extra crisp white-silver glint cross on Grim's obsidian gem
             b.set(gx - 1, gy - 1, 7, 3)
             b.set(gx, gy - 2, 48, 3)
-            b.set(gx - 2, gy, 48, 3)
 
-    # 4. Recessed CRT Screen Frame around the LIVE 80x60 Moy's Jump opening (79, 75, 80, 60)
-    b.rect(SCREEN_X - 3, SCREEN_Y - 3, SCREEN_W + 6, SCREEN_H + 6, 54, 1)
-    b.rect(SCREEN_X - 2, SCREEN_Y - 2, SCREEN_W + 4, SCREEN_H + 4, 1, 0)
-    b.line(SCREEN_X - 2, SCREEN_Y + SCREEN_H + 2, SCREEN_X + SCREEN_W + 2, SCREEN_Y + SCREEN_H + 2, 50, 2)
-    b.line(SCREEN_X + SCREEN_W + 2, SCREEN_Y - 2, SCREEN_X + SCREEN_W + 2, SCREEN_Y + SCREEN_H + 2, 50, 2)
+    # 4. Recessed CRT Screen Frame around the LIVE 48x36 Moy's Jump opening (58, 99, 48, 36)
+    b.rect(SCREEN_X - 2, SCREEN_Y - 2, SCREEN_W + 4, SCREEN_H + 4, 54, 1)
+    b.rect(SCREEN_X - 1, SCREEN_Y - 1, SCREEN_W + 2, SCREEN_H + 2, 1, 0)
+    b.line(SCREEN_X - 1, SCREEN_Y + SCREEN_H + 1, SCREEN_X + SCREEN_W + 1, SCREEN_Y + SCREEN_H + 1, 50, 2)
+    b.line(SCREEN_X + SCREEN_W + 1, SCREEN_Y - 1, SCREEN_X + SCREEN_W + 1, SCREEN_Y + SCREEN_H + 1, 50, 2)
 
-    # 5. 3/4 Perspective Control Console Deck Ledge (y=137..157)
-    # Left 3D return flank of the protruding deck (in shadow)
-    b.poly([(62, 151), (70, 140), (76, 140), (74, 151)], 51, 1)
-    b.rect(62, 151, 12, 8, 54, 1)
-    b.line(62, 151, 74, 151, 50, 2)
+    # 5. 3/4 Perspective Control Console Deck Shelf (y=137..149)
+    # Left 3D return flank of deck
+    b.poly([(48, 145), (53, 138), (56, 138), (55, 145)], 51, 1)
+    b.rect(48, 145, 7, 5, 54, 1)
+    b.line(48, 145, 55, 145, 50, 2)
     # Angled sunlit front deck surface
-    deck_top = [(74, 151), (76, 140), (160, 140), (166, 151)]
+    deck_top = [(55, 145), (56, 138), (108, 138), (112, 145)]
     b.poly(deck_top, 29, 2)
-    b.poly([(150, 140), (160, 140), (166, 151), (156, 151)], 31, 3)
-    b.rect(74, 151, 92, 8, 34, 2)
-    b.rect(154, 151, 12, 8, 29, 3)
-    b.rect(74, 157, 92, 2, 54, 1)
-    for sx in range(82, 164, 14):
-        b.line(sx, 151, sx, 158, 54, 1)
-    b.line(74, 151, 166, 151, 31, 3)
-    b.line(62, 159, 166, 159, 0, 1)
-    b.line(74, 151, 74, 159, 0, 1)
+    b.poly([(101, 138), (108, 138), (112, 145), (105, 145)], 31, 3)
+    b.rect(55, 145, 57, 5, 34, 2)
+    b.rect(104, 145, 8, 5, 29, 3)
+    b.rect(55, 149, 57, 1, 54, 1)
+    for sx in range(62, 110, 12):
+        b.line(sx, 145, sx, 149, 54, 1)
+    b.line(55, 145, 112, 145, 31, 3)
+    b.line(48, 150, 112, 150, 0, 1)
+    b.line(55, 145, 55, 150, 0, 1)
 
-    # Recessed speaker vent grille on left of deck
-    b.rect(81, 142, 24, 7, 54, 1)
-    b.rect(83, 143, 20, 5, 1, 0)
-    for vy in (144, 146):
-        b.line(84, vy, 101, vy, 55, 1)
+    # Mini speaker grille on far-left of deck
+    b.rect(58, 139, 13, 5, 54, 1)
+    b.rect(59, 140, 11, 3, 1, 0)
+    b.line(60, 141, 68, 141, 55, 1)
 
-    # Crisp Arcade Joystick (true crimson ball top)
-    b.ellipse(116, 148, 4.5, 2, 54, 1)
-    b.line(116, 141, 116, 147, 6, 2)
-    b.circle(116, 139, 3, 8, 2)
-    b.set(115, 138, 36, 2)
-    b.set(115, 137, 7, 3)
+    # Crisp Arcade Joystick left-of-centre (x=78; dark ball top so crimson A button owns red on the deck!)
+    b.ellipse(78, 143, 3.2, 1.5, 54, 1)
+    b.line(78, 138, 78, 142, 0, 1)
+    b.circle(78, 137, 2, 1, 1)
+    b.set(77, 136, 7, 3)
 
-    # Green & Yellow Arcade Action Buttons
-    for bx, by, bc, bhi in [(134, 146, 11, 19), (148, 145, 10, 7)]:
-        b.ellipse(bx, by + 2, 5.5, 2.5, 54, 1)
-        b.ellipse(bx, by, 4.5, 2, bc, 2)
-        b.line(bx - 2, by - 1, bx + 1, by - 1, bhi, 2)
+    # Chunky crimson deck A button right-of-centre (x=93..103, y=139..144)
+    b.ellipse(A_BTN_X, A_BTN_Y + 2, 5.5, 2.2, 54, 1)
+    b.ellipse(A_BTN_X, A_BTN_Y + 1, 4.8, 1.8, 50, 2)
+    b.rect(A_BTN_X - 4, A_BTN_Y - 1, 9, 3, 8, 2)
+    b.ellipse(A_BTN_X, A_BTN_Y - 1, 4.2, 1.8, 8, 2)
+    b.line(A_BTN_X - 2, A_BTN_Y - 2, A_BTN_X + 2, A_BTN_Y - 2, 36, 2)
+    b.set(A_BTN_X + 1, A_BTN_Y - 2, 7, 3)
 
-    # Lower stone base: clean small cartridge slot on the left (COMPLETELY clear of stool & Moy!)
-    b.rect(79, 165, 17, 9, 28, 2)
-    b.rect(81, 167, 13, 5, 1, 0)
-    b.line(79, 165, 95, 165, 37, 2)
-    b.line(79, 174, 95, 174, 0, 1)
+    # Lower stone base: small recessed cartridge slot far-left (completely clear of centred stool!)
+    b.rect(58, 154, 11, 7, 28, 2)
+    b.rect(59, 155, 9, 5, 1, 0)
+    b.line(58, 154, 68, 154, 37, 2)
+    b.line(58, 161, 68, 161, 0, 1)
 
-    # Cozy little wooden step-stool placed cleanly on the grass right beside the cabinet (x=98..120, y=174..186)
-    b.rect(98, 174, 22, 4, 28, 2)      # stool top plank
-    b.line(98, 174, 119, 174, 37, 3)   # sunlit top edge
-    b.rect(100, 178, 4, 8, 57, 1)      # left wooden leg
-    b.rect(114, 178, 4, 8, 57, 2)      # right wooden leg
-    b.rect(104, 180, 10, 2, 33, 1)     # cross brace
+    # ROUND 4 STAGING: Cozy wooden step-stool squarely in the MIDDLE in front of the machine (x=72..92, centre=82)!
+    b.rect(72, 162, 20, 4, 28, 2)      # stool top plank
+    b.line(72, 162, 91, 162, 37, 3)    # sunlit top edge
+    b.rect(74, 166, 3, 7, 57, 1)       # left wooden leg
+    b.rect(87, 166, 3, 7, 57, 2)       # right wooden leg
+    b.rect(77, 168, 10, 2, 33, 1)      # cross brace
 
-    # 6. ORGANIC CREEPING PIXEL MOSS & HANGING VINES
-    for x in range(84, 152):
-        nx = (x - 119.0) / 43.0
-        arch_y = int(round(68.0 - math.sqrt(max(0.0, 1.0 - nx * nx)) * 29.0))
-        drape = int(3 + 4.0 * max(0.0, vnoise(x * 0.16, 1.2, seed=88) + 0.35))
+    # 6. ORGANIC CREEPING PIXEL MOSS & TINY HANGING VINES (preserves style reference look!)
+    for x in range(60, 104):
+        nx = (x - 82.0) / 26.5
+        arch_y = int(round(95.0 - math.sqrt(max(0.0, 1.0 - nx * nx)) * 20.5))
+        drape = int(2 + 3.0 * max(0.0, vnoise(x * 0.18, 1.2, seed=88) + 0.35))
         for k in range(drape):
             py = arch_y + k
-            if in_front_body(x, py) and py < 46:
-                l = 3 if x > 130 else (2 if x > 96 else 1)
+            if in_front_body(x, py) and py < 80:
+                l = 3 if x > 90 else (2 if x > 70 else 1)
                 if k == 0:
-                    b.set(x, py, 47 if x > 106 else 32, l)
+                    b.set(x, py, 47 if x > 76 else 32, l)
                 elif k < drape - 1:
                     b.set(x, py, 32 if ((x + py) & 1) else 3, l)
                 else:
                     b.set(x, py, 58, 1)
 
     moss_zones = [
-        (65, 62, 12, 26, 1),   # left 3D flank shoulder moss
-        (155, 60, 7, 18, 3),   # right upper edge
-        (74, 148, 14, 9, 1),   # deck left corner
-        (146, 147, 16, 9, 3),  # deck right corner
+        (50, 92, 7, 16, 1),    # left 3D flank shoulder moss
+        (103, 90, 5, 11, 3),   # right upper edge
+        (55, 143, 9, 6, 1),    # deck left corner
     ]
     for zx, zy, zw, zh, zl in moss_zones:
         for y in range(zy, zy + zh):
@@ -1849,61 +1812,14 @@ def make_game_machine() -> PixelBuf:
                     continue
                 n = vnoise(x * 0.28, y * 0.28, seed=44)
                 edge_fade = 1.0 - math.hypot((x - (zx + zw / 2)) / (zw * 0.6), (y - (zy + zh / 2)) / (zh * 0.6))
-                if n + edge_fade * 0.9 > 0.35:
-                    c = 47 if (y < zy + 4 and zl >= 2) else (32 if n > 0.0 else 3)
+                if n + edge_fade * 0.9 > 0.38:
+                    c = 47 if (y < zy + 3 and zl >= 2) else (32 if n > 0.0 else 3)
                     b.set(x, y, c, zl if c != 3 else max(1, zl - 1))
 
-    for vx, vy, vlen in [(70, 88, 12), (160, 78, 10), (156, 155, 8)]:
+    for vx, vy, vlen in [(53, 108, 9), (107, 102, 7)]:
         for k in range(vlen):
-            ox = int(round(math.sin(k * 0.55)))
-            b.set(vx + ox, vy + k, 32 if k & 1 else 3, 2 if vx > 120 else 1)
-
-    # 7. BIG RED BUTTON on its Grounded 3/4 Carved Stone Pedestal (x=166..196, y=132..188)
-    # 3/4 left shadowed stone flank (x=166..171) + warm sunlit front face (x=172..196), grounded firmly to y=188!
-    for y in range(152, 188):
-        for x in range(166, 196):
-            course = y // 7
-            if x < 172:
-                # Shadowed 3D left flank of pedestal
-                if y % 7 == 0:
-                    b.set(x, y, 1, 0)
-                else:
-                    b.set(x, y, 54 if x < 169 else 51, 1)
-            else:
-                if y % 7 == 0 or ((x + (course & 1) * 5) % 10 == 0):
-                    b.set(x, y, 54, 1)
-                else:
-                    l = 4 if x > 192 else (3 if x > 186 else 2)
-                    b.set(x, y, 31 if x > 191 else (29 if x > 180 else 34), l)
-    b.line(172, 152, 172, 187, 0, 1)
-    # Wide sturdy bevelled stone cap ledge
-    b.rect(164, 148, 34, 5, 29, 2)
-    b.rect(164, 148, 8, 5, 51, 1)
-    b.rect(188, 148, 10, 5, 31, 3)
-    b.line(164, 148, 197, 148, 31, 3)
-    b.line(164, 153, 197, 153, 54, 1)
-
-    # Chunky bevelled arcade metallic housing collar (clearly wider than the dome!)
-    b.ellipse(RED_BTN_X, 147, 13.5, 4.8, 54, 1)
-    b.ellipse(RED_BTN_X, 145, 12.5, 4.0, 50, 2)
-    b.ellipse(RED_BTN_X, 144, 11.2, 3.0, 6, 2)
-
-    # Gleaming BIG RED BUTTON dome — TRUE SATURATED CRIMSON (8), warm scarlet top rim (36), ZERO pink (14)!
-    b.ellipse(RED_BTN_X, 143, 10.2, 3.8, 2, 1)
-    b.rect(RED_BTN_X - 10, 137, 21, 6, 8, 2)
-    b.ellipse(RED_BTN_X, 137, 10.0, 3.8, 8, 2)
-    # Warm sunlit scarlet highlight curve on top-right (36 = warm orange-red, keeps dome unmistakably RED!)
-    b.ellipse(RED_BTN_X + 1, 136, 6.5, 2.0, 36, 2)
-    b.ellipse(RED_BTN_X - 1, 138, 6.0, 1.8, 8, 2)
-    # Crisp tiny glossy specular highlight dot (pure white 7)
-    b.rect(RED_BTN_X + 2, 135, 3, 2, 7, 3)
-    b.set(RED_BTN_X + 5, 136, 7, 3)
-    for a in range(360):
-        rad = math.radians(a)
-        ox = int(round(RED_BTN_X + math.cos(rad) * 11.0))
-        oy = int(round(139 + math.sin(rad) * 6.0))
-        if oy <= 144 and b.get(ox, oy) not in (8, 36, 7):
-            b.set(ox, oy, 0, 1)
+            ox = int(round(math.sin(k * 0.6)))
+            b.set(vx + ox, vy + k, 32 if k & 1 else 3, 2 if vx > 80 else 1)
 
     b.outline(0, inside=False)
     b.bake_sun_rim(SUN_X, SUN_Y, rim_depth=1, shadow_depth=2, preserve_cols=(0, 8, 36, 10, 7, 48, 49, 55))
@@ -1913,138 +1829,136 @@ def make_game_machine() -> PixelBuf:
 
 
 # ---------------------------------------------------------------------------
-# LAYER 8: CANONICAL MOY (~32x32 sprite sheet — 5 frames: idle, blink, polish-bob, cheer, night-sleep)
-# Stands forward on bright sunlit green grass terrace holding a cream polishing cloth, glancing at Red Button!
+# LAYER 8: CANONICAL MOY (32x32 sprite sheet — 6 frames: idle polish, blink, polish-bob, cheer, night-sleep, glance-right)
+# Round 4 Shot 01/02 staging: stands on sunlit green grass beside the right side of the Game Machine
+# holding the white-and-lavender checkered polishing cloth!
 # Depth plane: Castle Hill (SHARED with 06_castle_hill and 07_game_machine)
 # ---------------------------------------------------------------------------
 def draw_moy_frame(frame: int) -> PixelBuf:
     """Draw one 32x32 canonical Moy sprite matching docs/design/moy_island_characters/moy.svg.
     Frames:
-      0 = idle (holding bright polishing cloth, glancing toward the Big Red Button)
+      0 = idle polishing stance (holding white-and-lavender checkered cloth left against cabinet)
       1 = quick blink
-      2 = gentle polish / jump-tap bob (cloth wipes slightly up-left!)
-      3 = joyful ^ ^ cheer on coin or flag in Moy's Jump
+      2 = gentle polish rub bob (cloth wipes slightly up-left!)
+      3 = joyful ^ ^ cheer on coin/flag or Zip arrival
       4 = night sleeping pose (curved closed eyes, relaxed cloth resting at side)
+      5 = friendly smile glancing right toward Zip arriving on the terrace
     """
     s = PixelBuf(32, 32, fill=TRANSP, with_light=True)
     bob = -1 if frame in (2, 3) else 0
 
     def in_moy_body(x: int, y: int) -> bool:
         yy = y - bob
-        if not (7 <= x <= 30 and 4 <= yy <= 26):
+        if not (10 <= x <= 27 and 7 <= yy <= 23):
             return False
         # Canonical top-right rectangular notch!
-        if x >= 23 and yy <= 11:
+        if x >= 22 and yy <= 12:
             return False
         if (x, yy) in (
-            (7, 4), (8, 4), (7, 5),
-            (21, 4), (22, 4), (22, 5),
-            (29, 12), (30, 12), (30, 13),
-            (7, 25), (7, 26), (8, 26),
-            (30, 25), (30, 26), (29, 26),
+            (10, 7), (21, 7),
+            (27, 13),
+            (10, 23), (27, 23),
         ):
             return False
         return True
 
-    # Two sturdy plum feet grounded on grass
-    for fx0 in (10, 20):
-        fy0 = 26 + (bob if frame == 3 else 0)
-        for y in range(fy0, fy0 + 4):
-            for x in range(fx0, fx0 + 6):
-                if (x == fx0 or x == fx0 + 5) and y == fy0 + 3:
+    # Two sturdy plum feet grounded on grass (bottom at y=26 -> world y=178)
+    for fx0 in (12, 20):
+        fy0 = 24 + (bob if frame == 3 else 0)
+        for y in range(fy0, fy0 + 3):
+            for x in range(fx0, fx0 + 5):
+                if (x == fx0 or x == fx0 + 4) and y == fy0 + 2:
                     continue
-                s.set(x, y, 2, 1 if x < fx0 + 4 else 2)
+                s.set(x, y, 2, 1 if x < fx0 + 3 else 2)
 
-    # Canonical lavender body (13) + plum lower band (2), high-contrast lighting so Moy pops over green grass!
+    # Canonical lavender body (13) + plum lower band (2), high-contrast lighting over green grass
     for y in range(32):
         for x in range(32):
             if not in_moy_body(x, y):
                 continue
             yy = y - bob
-            if yy >= 23:
-                l = 3 if x >= 28 else (2 if x >= 11 else 1)
+            if yy >= 21:
+                l = 3 if x >= 25 else (2 if x >= 13 else 1)
                 s.set(x, y, 2, l)
             else:
-                if x >= 29 or (x >= 21 and yy <= 5) or (x >= 23 and yy == 12):
+                if x >= 26 or (x >= 20 and yy <= 8) or (x >= 22 and yy == 13):
                     l = 4
-                elif x >= 27 or yy == 5:
+                elif x >= 25 or yy == 8:
                     l = 3
-                elif x <= 8:
+                elif x <= 11:
                     l = 1
                 else:
                     l = 2
                 s.set(x, y, 13, l)
 
     # Canonical top-left silver pill shine (index 6)
-    for x in range(10, 15):
-        s.set(x, 6 + bob, 6, 2)
-        if 11 <= x <= 13:
-            s.set(x, 7 + bob, 6, 2)
+    for x in range(12, 16):
+        s.set(x, 9 + bob, 6, 2)
+    s.set(13, 10 + bob, 6, 2)
+    s.set(14, 10 + bob, 6, 2)
 
-    # Bright cream-and-gold POLISHING CLOTH held cleanly out to Moy's left (clear of Moy's head/face!)
+    # WHITE-AND-LAVENDER CHECKERED POLISHING CLOTH held cleanly out left against the Game Machine!
+    # (No gem colour: white 7, pastel lavender 23, deep plum-berry 2; 8x6 px >= 6x4 minimum!)
     cloth_dy = -2 if frame == 2 else (2 if frame == 4 else 0)
-    cx, cy = 1, 16 + bob + cloth_dy
-    cloth_poly = [
-        (cx, cy + 1), (cx + 4, cy), (cx + 6, cy + 3),
-        (cx + 4, cy + 7), (cx + 1, cy + 7), (cx, cy + 4),
-    ]
-    s.poly(cloth_poly, 18, 3)
-    s.rect(cx + 1, cy + 1, 3, 4, 7, 3)
-    s.line(cx + 1, cy + 5, cx + 4, cy + 5, 10, 2)
-    # Cute rounded lavender paw extending cleanly from Moy's left side to grip the cloth
-    s.rect(5, cy + 2, 3, 3, 13, 2)
+    cx, cy = 2, 14 + bob + cloth_dy
+    for ry in range(6):
+        for rx in range(8):
+            if (rx == 0 and ry in (0, 5)) or (rx == 7 and ry in (0, 5)):
+                continue
+            gx, gy = rx // 2, ry // 2
+            if (gx & 1) == 1 and (gy & 1) == 1:
+                col, lv = 2, 2
+            elif (gx & 1) != (gy & 1):
+                col, lv = 23, 3
+            else:
+                col, lv = 7, 3
+            s.set(cx + rx, cy + ry, col, lv)
+    # Cute rounded lavender paw extending left from Moy's body to hold the cloth
+    s.rect(8, cy + 2, 3, 3, 13, 2)
 
-    # Crisp 1px black outline around pure canonical Moy + cloth silhouette
+    # Crisp 1px black outline around pure canonical Moy + checkered cloth silhouette
     s.outline(0, inside=False)
 
     # Canonical Eyes & Expression (drawn after outline so pure white 7 stays crisp!)
     ey = 12 + bob
     if frame == 1:
-        # Quick blink
-        for ex in (12, 18):
-            s.line(ex, ey + 2, ex + 3, ey + 2, 0, 2)
+        for ex in (13, 18):
+            s.line(ex, ey + 2, ex + 2, ey + 2, 0, 2)
     elif frame == 3:
-        # Joyful ^ ^ cheer!
-        for ex in (12, 18):
+        for ex in (13, 18):
             s.set(ex, ey + 2, 0, 2)
             s.set(ex + 1, ey + 1, 0, 2)
-            s.set(ex + 2, ey + 1, 0, 2)
-            s.set(ex + 3, ey + 2, 0, 2)
+            s.set(ex + 2, ey + 2, 0, 2)
     elif frame == 4:
-        # Peaceful sleeping closed eyes (u u) at Night!
-        for ex in (12, 18):
+        for ex in (13, 18):
             s.set(ex, ey + 1, 0, 2)
             s.set(ex + 1, ey + 2, 0, 2)
-            s.set(ex + 2, ey + 2, 0, 2)
-            s.set(ex + 3, ey + 1, 0, 2)
+            s.set(ex + 2, ey + 1, 0, 2)
     else:
-        for ex in (12, 18):
-            s.rect(ex, ey, 4, 5, 7, 2)
-            s.set(ex, ey, 13, 2)
-            s.set(ex + 3, ey, 13, 2)
-            # Pupils glance RIGHT toward the Big Red Button!
-            px = ex + 2
-            py = ey + 1 if frame == 0 else ey + 2
+        for ex in (13, 18):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            # Frame 5 glances RIGHT toward arriving Zip; frames 0 & 2 look LEFT at the Game Machine being polished!
+            px = ex + (1 if frame == 5 else 0)
+            py = ey + 1 if frame in (0, 5) else ey + 2
             s.rect(px, py, 2, 2, 0, 2)
 
-    my = 19 + bob
+    my = 18 + bob
     if frame == 3:
-        s.line(14, my, 19, my, 0, 2)
-        s.rect(15, my + 1, 4, 2, 0, 2)
-        s.set(16, my + 2, 14, 2)
+        s.line(15, my, 19, my, 0, 2)
+        s.rect(16, my + 1, 3, 2, 0, 2)
+        s.set(17, my + 2, 14, 2)
     elif frame == 4:
-        # Tiny peaceful sleeping 'o' mouth
         s.rect(16, my, 2, 2, 0, 2)
     else:
-        s.set(14, my, 0, 2)
-        s.line(15, my + 1, 18, my + 1, 0, 2)
+        s.set(15, my, 0, 2)
+        s.line(16, my + 1, 18, my + 1, 0, 2)
         s.set(19, my, 0, 2)
 
     return s
 
 
 def make_moy_layer_and_sheet() -> Tuple[PixelBuf, PixelBuf, PixelBuf]:
-    num_frames = 5
+    num_frames = 6
     sheet = PixelBuf(32 * num_frames, 32, fill=TRANSP, with_light=True)
     frames = [draw_moy_frame(i) for i in range(num_frames)]
     for fi, fr in enumerate(frames):
@@ -2066,14 +1980,222 @@ def make_moy_layer_and_sheet() -> Tuple[PixelBuf, PixelBuf, PixelBuf]:
 
 
 # ---------------------------------------------------------------------------
+# ZIP MULTI-DISTANCE PIXEL SPRITE SHEET (zip_sheet.png — 7 hand-authored 32x32 frames!)
+# Matches docs/design/moy_island_characters/zip.svg & pixel_sprites.png:
+# crimson body (8), plum lower band (2), pink highlight (14), yellow/white sweatband (10/7)
+# with fluttering tails, red/white sneakers (8/7/10), 1px black outline (0).
+# Ground anchor in every 32x32 slot is (cx=16, feet_y=26).
+# ---------------------------------------------------------------------------
+def draw_zip_frame(frame: int) -> PixelBuf:
+    """Hand-authored pixel Zip frames across 3 distance scales for crisp 1x T-Deck readability:
+      0 = small left sprint  (Maze Meadow)
+      1 = small right sprint (Maze Meadow)
+      2 = mid left sprint A  (Brick Valley & Bridge)
+      3 = mid left sprint B  (Brick Valley & Bridge)
+      4 = near left sprint   (Castle Hill steps — full terrace scale matching Moy)
+      5 = near braking skid  (Terrace arrival — leaned back, wide eyes & O skid mouth)
+      6 = near arrived bounce (Terrace beside Moy — hyped grin facing left toward Moy)
+    """
+    s = PixelBuf(32, 32, fill=TRANSP, with_light=True)
+
+    if frame in (0, 1):
+        # Small (~11x11) crisp island-distance Zip — bright crimson + yellow sweatband + fluttering tail!
+        facing_r = (frame == 1)
+        x0, x1 = 11, 20
+        y0, y1 = 16, 24
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                if facing_r and x >= 18 and y <= 18:
+                    continue
+                if (not facing_r) and x <= 13 and y <= 18:
+                    continue
+                if y >= 23:
+                    s.set(x, y, 2, 2)
+                else:
+                    s.set(x, y, 8, 2)
+        # Bold yellow-and-white sweatband across brow + fluttering ribbon tail
+        sb_x0, sb_x1 = (11, 17) if facing_r else (14, 20)
+        for x in range(sb_x0, sb_x1 + 1):
+            s.set(x, 17, 10, 3)
+            s.set(x, 18, 7, 3)
+        if facing_r:
+            s.rect(7, 17, 4, 2, 10, 3)
+            s.set(8, 19, 7, 3)
+        else:
+            s.rect(21, 17, 4, 2, 10, 3)
+            s.set(23, 19, 7, 3)
+        # Wide-striding red/white sneakers
+        s.rect(11, 25, 4, 2, 7, 3)
+        s.set(12, 25, 8, 2)
+        s.rect(17, 25, 4, 2, 7, 3)
+        s.set(19, 25, 8, 2)
+        s.outline(0, inside=False)
+        # Crisp bright eyes
+        ex1, ex2 = (14, 17) if facing_r else (13, 16)
+        s.rect(ex1, 19, 2, 2, 7, 3)
+        s.rect(ex2, 19, 2, 2, 7, 3)
+        s.set(ex1 + (1 if facing_r else 0), 20, 0, 2)
+        s.set(ex2 + (1 if facing_r else 0), 20, 0, 2)
+        return s
+
+    if frame in (2, 3):
+        # Mid-distance (~14x14) facing-left Zip blasting through Brick Valley & across the Bridge!
+        bob = -1 if frame == 3 else 0
+        for y in range(13 + bob, 24 + bob):
+            for x in range(10, 23):
+                # Left-facing top-left notch
+                if x <= 13 and y <= 16 + bob:
+                    continue
+                if (x, y - bob) in ((14, 13), (22, 13), (10, 17), (10, 23), (22, 23)):
+                    continue
+                if y >= 22 + bob:
+                    s.set(x, y, 2, 2)
+                elif x == 21 and y <= 19 + bob:
+                    s.set(x, y, 14, 3)
+                else:
+                    s.set(x, y, 8, 2)
+        # Bold yellow-and-white sweatband + lively two-prong streaming tail right!
+        for x in range(14, 23):
+            s.set(x, 14 + bob, 10, 3)
+            s.set(x, 15 + bob, 7, 3)
+        tail_dy = 0 if frame == 2 else -1
+        s.line(23, 14 + bob, 27, 13 + bob + tail_dy, 10, 3)
+        s.line(23, 15 + bob, 28, 16 + bob + tail_dy, 7, 3)
+        # Alternating sprinting red-and-white sneakers!
+        if frame == 2:
+            s.rect(9, 24, 5, 2, 8, 2)
+            s.line(9, 26, 13, 26, 7, 3)
+            s.rect(19, 23, 5, 2, 8, 2)
+            s.line(20, 25, 23, 25, 7, 3)
+        else:
+            s.rect(12, 24, 5, 2, 8, 2)
+            s.line(12, 26, 16, 26, 7, 3)
+            s.rect(17, 24, 5, 2, 8, 2)
+            s.line(18, 26, 21, 26, 7, 3)
+        s.outline(0, inside=False)
+        # Fierce determined eyes looking left + excited open grin
+        for ex in (13, 17):
+            s.rect(ex, 17 + bob, 3, 3, 7, 3)
+            s.set(ex, 18 + bob, 0, 2)
+            s.set(ex, 17 + bob, 0, 2)
+        s.line(13, 21 + bob, 17, 21 + bob, 0, 2)
+        s.line(14, 22 + bob, 16, 22 + bob, 7, 3)
+        return s
+
+    # Full terrace scale (~18x19, matching Moy's exact terrace height!)
+    # Frames: 4 = near sprint, 5 = braking skid, 6 = arrived hyped bounce facing left toward Moy
+    bob = -1 if frame == 4 else (0 if frame == 5 else -1)
+    lean = 1 if frame == 5 else 0  # lean slightly back during braking skid!
+    for y in range(7, 24):
+        yy = y - bob
+        if not (7 <= yy <= 23):
+            continue
+        x_shift = lean if yy < 15 else 0
+        for x in range(8, 26):
+            xx = x - x_shift
+            if not (8 <= xx <= 25):
+                continue
+            # Left-facing canonical top-left notch!
+            if xx <= 12 and yy <= 12:
+                continue
+            if (xx, yy) in ((13, 7), (25, 7), (8, 13), (8, 23), (25, 23)):
+                continue
+            if yy >= 21:
+                s.set(x, y, 2, 2 if x >= 14 else 1)
+            elif xx >= 23 and yy <= 19:
+                s.set(x, y, 14, 3)
+            else:
+                s.set(x, y, 8, 3 if xx >= 22 else 2)
+
+    # Bold yellow-and-white sweatband across brow + fluttering two-prong ribbon tails right!
+    sb_y = 9 + bob
+    for x in range(13 + lean, 25 + lean):
+        s.set(x, sb_y, 10, 3)
+        s.set(x, sb_y + 1, 7, 3)
+    if frame == 5:
+        # Skid: ribbon tails whip forward-up
+        s.line(25 + lean, sb_y, 29, sb_y - 2, 10, 3)
+        s.line(25 + lean, sb_y + 1, 30, sb_y, 7, 3)
+    else:
+        s.line(25 + lean, sb_y, 30, sb_y - 1, 10, 3)
+        s.line(25 + lean, sb_y + 1, 29, sb_y + 2, 7, 3)
+
+    # Signature red-and-white sneakers with yellow stripe
+    if frame == 4:
+        # Wide sprint stride up steps
+        s.rect(7, 24, 6, 2, 8, 2)
+        s.line(7, 26, 12, 26, 7, 3)
+        s.set(9, 24, 10, 3)
+        s.rect(20, 23, 6, 2, 8, 2)
+        s.line(21, 25, 25, 25, 7, 3)
+        s.set(22, 23, 10, 3)
+    elif frame == 5:
+        # Braced forward skid sneakers digging into grass!
+        s.rect(7, 24, 6, 2, 8, 2)
+        s.line(7, 26, 12, 26, 7, 3)
+        s.set(8, 24, 10, 3)
+        s.rect(16, 24, 6, 2, 8, 2)
+        s.line(16, 26, 21, 26, 7, 3)
+        s.set(17, 24, 10, 3)
+    else:
+        # Grounded hyped stance facing left toward Moy
+        s.rect(10, 24, 5, 2, 8, 2)
+        s.line(10, 26, 14, 26, 7, 3)
+        s.set(11, 24, 10, 3)
+        s.rect(19, 24, 5, 2, 8, 2)
+        s.line(19, 26, 23, 26, 7, 3)
+        s.set(20, 24, 10, 3)
+
+    s.outline(0, inside=False)
+
+    # Eyes & Expression (drawn crisp after outline!)
+    ey = 12 + bob
+    for ex in (12 + lean, 17 + lean):
+        s.rect(ex, ey, 3, 4, 7, 3)
+        if frame == 5:
+            # Wide surprised skid pupils
+            s.rect(ex, ey + 1, 2, 2, 0, 2)
+        else:
+            # Determined / hyped pupils facing left toward Moy
+            s.rect(ex, ey + 1, 2, 2, 0, 2)
+            if frame == 4:
+                s.line(ex, ey, ex + 2, ey, 0, 2)
+
+    my = 18 + bob
+    if frame == 5:
+        # Panic-skid open 'O' mouth matching zip.svg!
+        s.rect(15 + lean, my - 1, 3, 3, 0, 2)
+        s.set(16 + lean, my, 2, 2)
+    else:
+        # Big hyped white grin matching zip.svg!
+        s.line(13 + lean, my, 18 + lean, my, 0, 2)
+        s.line(14 + lean, my + 1, 17 + lean, my + 1, 7, 3)
+        s.line(14 + lean, my + 2, 17 + lean, my + 2, 0, 2)
+
+    return s
+
+
+def make_zip_sheet() -> PixelBuf:
+    num_frames = 7
+    sheet = PixelBuf(32 * num_frames, 32, fill=TRANSP, with_light=True)
+    for fi in range(num_frames):
+        fr = draw_zip_frame(fi)
+        ox = fi * 32
+        for y in range(32):
+            for x in range(32):
+                c = fr.get(x, y)
+                if c != TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
+# ---------------------------------------------------------------------------
 # LAYER 9: VERY FRONT EDGE (Close foreground framing foliage at extreme bottom corners + drifting dust)
 # Depth plane: Very Front Edge (cleanly detached from castle walls behind — never slides across ground!)
 # ---------------------------------------------------------------------------
 def make_foreground() -> PixelBuf:
     b = PixelBuf(W, H, fill=TRANSP, with_light=True)
 
-    # Dark silhouetted close foreground foliage/ivy framing only the very bottom-left & bottom-right corners
-    # (sits cleanly at y=214..240 in front of the terrace edge, never pretending to touch the courtyard wall!)
     def draw_close_foliage_cluster(cx: int, cy: int, scale: int):
         for dx, dy, r, c, l in [
             (0, 2, scale + 2, 1, 0),
@@ -2084,11 +2206,9 @@ def make_foreground() -> PixelBuf:
         ]:
             b.circle(cx + dx, cy + dy, r, c, l)
 
-    # Extreme bottom-left close framing leaves (peeks 4-6px into Desk bottom-left & frames T-Deck bottom)
     for cx, cy, sc in [(14, 224, 9), (30, 232, 9), (48, 236, 7), (64, 238, 6)]:
         draw_close_foliage_cluster(cx, cy, sc)
 
-    # Extreme bottom-right close framing leaves (clean foreground depth anchor on right corner)
     for cx, cy, sc in [(370, 226, 9), (354, 234, 8), (338, 238, 6)]:
         draw_close_foliage_cluster(cx, cy, sc)
 
@@ -2138,7 +2258,8 @@ def load_moys_jump() -> Tuple[Dict[int, List[List[int]]], PixelBuf, dict]:
 
 
 # ---------------------------------------------------------------------------
-# SMALL ANIMATED PROPS SHEET (Seabirds 2 frames, drifting clouds, grass tuft 2 frames)
+# SMALL ANIMATED PROPS SHEET (Seabirds 2 frames, drifting clouds, grass tuft 2 frames,
+# plus 3 sizes of Zip sneaker smoke puffs + cartoon speed lines!)
 # ---------------------------------------------------------------------------
 def make_props_sheet() -> PixelBuf:
     s = PixelBuf(64, 24, fill=TRANSP, with_light=False)
@@ -2165,6 +2286,39 @@ def make_props_sheet() -> PixelBuf:
             s.set(ox + 4 + (lean if k >= 2 else 0), 7 - k, 47 if k >= 3 else 39)
             if k < 4:
                 s.set(ox + 6 + (lean if k >= 2 else 0), 7 - k, 39 if k >= 2 else 3)
+
+    # Zip Sneaker Smoke Puff 0 (small airy wisp 8x8 at x=0..7, y=12..19)
+    s.circle(3, 16, 2, 6)
+    s.circle(5, 15, 1, 7)
+    s.set(2, 15, 7)
+    s.set(3, 15, 7)
+    s.set(3, 14, 7)
+    s.set(6, 13, 6)
+
+    # Zip Sneaker Smoke Puff 1 (billowy sneaker puff 12x10 at x=10..21, y=11..20)
+    s.circle(13, 16, 2, 50)
+    s.circle(17, 15, 3, 6)
+    s.circle(14, 14, 2, 7)
+    s.circle(18, 14, 2, 7)
+    s.set(16, 12, 7)
+    s.set(11, 18, 6)
+    s.set(20, 17, 50)
+
+    # Zip Sneaker Smoke Puff 2 (energetic skid cloud 16x12 at x=24..39, y=10..21)
+    s.circle(28, 17, 3, 50)
+    s.circle(34, 16, 3, 50)
+    s.circle(31, 14, 3, 6)
+    s.circle(28, 15, 2, 7)
+    s.circle(31, 13, 2, 7)
+    s.circle(35, 14, 2, 7)
+    s.set(25, 18, 6)
+    s.set(38, 13, 7)
+    s.set(37, 18, 50)
+
+    # Zip Speed Streaks (12x6 at x=44..55, y=13..18 — crisp yellow & red motion dashes)
+    s.line(44, 14, 52, 14, 10)
+    s.line(46, 16, 55, 16, 8)
+    s.line(45, 18, 50, 18, 7)
     return s
 
 
@@ -2172,8 +2326,24 @@ def encode_png_b64(path: pathlib.Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+def eval_zip_route(u: float) -> Tuple[float, float, int, str, str]:
+    """Interpolate Zip's position, facing direction, depth plane, and size tier at route u in [0, 1]."""
+    u = max(0.0, min(1.0, u))
+    for i in range(len(ZIP_ROUTE) - 1):
+        a = ZIP_ROUTE[i]
+        b_pt = ZIP_ROUTE[i + 1]
+        if u <= b_pt["u"] or i == len(ZIP_ROUTE) - 2:
+            span = max(1e-6, b_pt["u"] - a["u"])
+            f = max(0.0, min(1.0, (u - a["u"]) / span))
+            x = a["x"] + (b_pt["x"] - a["x"]) * f
+            y = a["y"] + (b_pt["y"] - a["y"]) * f
+            return x, y, int(b_pt["dir"]), str(b_pt["plane"]), str(b_pt["size"])
+    last = ZIP_ROUTE[-1]
+    return float(last["x"]), float(last["y"]), int(last["dir"]), str(last["plane"]), str(last["size"])
+
+
 def render_moys_jump_frame(moys_tiles: Dict[int, List[List[int]]], level: dict, tick: int = 38) -> bytearray:
-    """Render an 80x60 live Moy's Jump frame matching index.html's MoysJumpSim."""
+    """Render a 48x36 live Moy's Jump frame matching index.html's MoysJumpSim."""
     fb = bytearray([12]) * (SCREEN_W * SCREEN_H)
     lvl_map = level["map"]
     actors = level["actors"]
@@ -2214,18 +2384,16 @@ def render_moys_jump_frame(moys_tiles: Dict[int, List[List[int]]], level: dict, 
                     if 0 <= sx < SCREEN_W and 0 <= sy < SCREEN_H:
                         fb[sy * SCREEN_W + sx] = col
 
-    # Pick a lively mid-jump pose on the level
-    px, py = 36, 92
-    cam_x = max(0, min(160 - SCREEN_W, px - 28))
-    cam_y = 60
+    # Pick a lively mid-jump pose on the level framed tightly for 48x36 (6x4.5 tiles!)
+    px, py = 34, 91
+    cam_x = max(0, min(160 - SCREEN_W, px - 16))
+    cam_y = 80
 
     c_off = (tick // 14) % 96
-    draw_tile(19, ((18 - c_off + 96) % 96) - 8, 12)
-    draw_tile(20, ((26 - c_off + 96) % 96) - 8, 12)
-    draw_tile(19, ((62 - c_off + 96) % 96) - 8, 18)
-    draw_tile(20, ((70 - c_off + 96) % 96) - 8, 18)
+    draw_tile(19, ((14 - c_off + 96) % 96) - 8, 4)
+    draw_tile(20, ((22 - c_off + 96) % 96) - 8, 4)
 
-    for ty in range(7, 15):
+    for ty in range(9, 15):
         for tx in range(20):
             cell = lvl_map[ty][tx]
             if not cell:
@@ -2245,23 +2413,23 @@ def render_moys_jump_frame(moys_tiles: Dict[int, List[List[int]]], level: dict, 
         elif a["tag"] == "flag":
             draw_tile(flag_tid, int(round(a["x"])) - cam_x, int(round(a["y"])) - cam_y, True)
 
-    # Moy mid-jump!
     draw_tile(4, px - cam_x, py - cam_y, True)
 
-    # HUD
-    draw_tile(5, 2, 2, True)
-    draw_digit("1", 12, 4, 1)
-    draw_digit("1", 11, 3, 7)
+    # Compact HUD
+    draw_tile(5, 1, 1, True)
+    draw_digit("1", 10, 3, 1)
+    draw_digit("1", 9, 2, 7)
     lv_str = str(level["label"])
-    draw_tile(10, SCREEN_W - 15, 2, True)
-    draw_digit(lv_str, SCREEN_W - 5, 4, 1)
-    draw_digit(lv_str, SCREEN_W - 6, 3, 7)
+    draw_tile(10, SCREEN_W - 13, 1, True)
+    draw_digit(lv_str, SCREEN_W - 4, 3, 1)
+    draw_digit(lv_str, SCREEN_W - 5, 2, 7)
     return fb
 
 
 def render_scene_screenshot(
     layers: Sequence[Tuple[PixelBuf, float, float, bool]],
     moy_sheet: PixelBuf,
+    zip_sheet: PixelBuf,
     props_sheet: PixelBuf,
     game_fb: bytearray,
     tod_ramps: Dict[str, List[List[int]]],
@@ -2275,6 +2443,7 @@ def render_scene_screenshot(
     out_path: pathlib.Path,
     tod: str = "morning",
     t: float = 0.0,
+    zip_u: float | None = 0.80,
 ) -> None:
     """Faithfully composite the indexed MOY64 scene matching index.html's renderFrame and save PNG."""
     ramps = tod_ramps[tod]
@@ -2285,7 +2454,7 @@ def render_scene_screenshot(
     is_night = (tod == "night")
     light_boost = 1.48 if is_night else 1.0
     screen_pulse = 1.04
-    red_pulse = 0.92
+    a_pulse = 0.92
 
     god_ray_up = list(range(64))
     for k, v in [(1, 61), (61, 13), (51, 13), (13, 17), (17, 37), (37, 9), (9, 15), (15, 18), (18, 10), (10, 7), (12, 21), (42, 12)]:
@@ -2312,6 +2481,63 @@ def render_scene_screenshot(
                     c = remap(c)
                 fb[py * vp_w + px] = c
 
+    def blit_zip_and_smoke(plane: str, dx: int, dy: int) -> None:
+        if is_night or zip_u is None:
+            return
+        # Persistent sneaker smoke puffs along the route on this depth plane (shrink into wispy curls as they age!)
+        puff_rects = [(0, 12, 8, 8), (10, 11, 12, 10), (24, 10, 16, 12)]
+        for pf in ZIP_SMOKE_PUFFS:
+            if pf["plane"] != plane:
+                continue
+            age = zip_u - pf["u"]
+            if age < 0.0 or age > 0.65:
+                continue
+            sz = pf["sz"]
+            if age > 0.42:
+                sz = 0
+            elif age > 0.20 and sz == 2:
+                sz = 1
+            rx, ry, rw, rh = puff_rects[sz]
+            rise = int(round(age * 11.0))
+            px = int(round(pf["x"] - rw / 2)) - ox - dx
+            py = int(round(pf["y"] - rh / 2)) - rise - oy - dy
+            blit_spr(props_sheet, rx, ry, rw, rh, px, py)
+
+        # Zip sprite itself if currently on this depth plane
+        zx, zy, zdir, zplane, zsize = eval_zip_route(zip_u)
+        if zplane != plane:
+            return
+        if zsize == "small":
+            zfr = 1 if zdir > 0 else 0
+        elif zsize == "mid":
+            zfr = 2 if (int(zip_u * 40) & 1) == 0 else 3
+        else:
+            zfr = 6 if zip_u >= 0.995 else (5 if zip_u >= 0.94 else 4)
+        # Speed streaks trailing behind Zip during mid/bridge dash
+        if zsize == "mid" and zip_u < 0.94:
+            blit_spr(props_sheet, 44, 13, 12, 6, int(round(zx)) + 6 - ox - dx, int(round(zy)) - 10 - oy - dy)
+        sx0 = zfr * 32
+        dst_x = int(round(zx)) - 16 - ox - dx
+        dst_y = int(round(zy)) - 26 - oy - dy
+        assert zip_sheet.lt is not None
+        for y in range(32):
+            py = dst_y + y
+            if py < 0 or py >= vp_h:
+                continue
+            for x in range(32):
+                px = dst_x + x
+                if px < 0 or px >= vp_w:
+                    continue
+                si = y * zip_sheet.w + (sx0 + x)
+                c = zip_sheet.px[si]
+                if c == TRANSP:
+                    continue
+                # Keep Zip crisp and vivid (bright red 8, yellow 10, white 7 pop clearly at 1x console size!)
+                lv = zip_sheet.lt[si]
+                if c not in (0, 7, 8, 10) and lv < 5:
+                    c = ramps[c][lv]
+                fb[py * vp_w + px] = c
+
     sway_x = math.sin(t * 0.42) * 5.0
     sway_y = math.cos(t * 0.31) * 1.4
 
@@ -2320,7 +2546,7 @@ def render_scene_screenshot(
         dy = int(round(sway_y * pyf))
 
         if li == 7:
-            fr = 4 if is_night else 0
+            fr = 4 if is_night else (5 if (zip_u is not None and zip_u >= 0.92) else 0)
             sx0 = fr * 32
             dst_x = MOY_WORLD_X - ox - dx
             dst_y = MOY_WORLD_Y - oy - dy
@@ -2343,11 +2569,13 @@ def render_scene_screenshot(
                     wx, wy = MOY_WORLD_X + x, MOY_WORLD_Y + y
                     s_dist = math.hypot((wx - (SCREEN_X + SCREEN_W * 0.5)) * 0.9, wy - (SCREEN_Y + SCREEN_H))
                     bayer = BAYER4[py & 3][px & 3] / 16.0
-                    glow_rad = 66.0 if is_night else 38.0
+                    glow_rad = 54.0 if is_night else 30.0
                     glow = (1.0 - s_dist / glow_rad) * screen_pulse
-                    if c != 0 and c != 7 and glow > ((0.26 if is_night else 0.44) + bayer * 0.48) and x < (20 if is_night else 12):
+                    if c != 0 and c != 7 and glow > ((0.26 if is_night else 0.44) + bayer * 0.48) and x < (18 if is_night else 11):
                         c = cyan_tint[c]
                     fb[py * vp_w + px] = c
+            # Draw Zip & terrace sneaker smoke on Castle Hill's shared depth plane!
+            blit_zip_and_smoke("terrace", dx, dy)
             continue
 
         ldata = buf.px
@@ -2382,44 +2610,45 @@ def render_scene_screenshot(
                     if tod != "morning":
                         c = sk_tod[c]
                 elif ltdata is not None:
-                    is_red_dome = (li == 6 and RED_BTN_X - 10 <= wx <= RED_BTN_X + 10 and RED_BTN_Y - 5 <= wy <= RED_BTN_Y + 5 and c in (8, 36, 7))
-                    is_gem = (li == 6 and 45 <= wy <= 66 and 83 <= wx <= 156 and c not in (0, 54, 55))
+                    is_a_btn = (li == 6 and A_BTN_X - 5 <= wx <= A_BTN_X + 5 and A_BTN_Y - 3 <= wy <= A_BTN_Y + 3 and c in (8, 36, 7))
+                    is_gem = (li == 6 and 78 <= wy <= 95 and 59 <= wx <= 106 and c not in (0, 54, 55))
                     is_th_glow = (li == 4 and (
-                        (307 <= wx <= 343 and 174 <= wy <= 180 and c in (10, 7, 18)) or
-                        (320 <= wx <= 330 and 185 <= wy <= 200 and c in (18, 7)) or
-                        (wx == 345 and wy == 184 and c == 10)
+                        (303 <= wx <= 339 and 168 <= wy <= 174 and c in (10, 7, 18)) or
+                        (316 <= wx <= 326 and 179 <= wy <= 194 and c in (18, 7)) or
+                        (wx == 341 and wy == 178 and c == 10)
                     ))
-                    is_gate_win = (li == 4 and 292 <= wx <= 294 and 159 <= wy <= 162 and c == 10)
-                    is_tower_win = (li == 5 and is_night and 44 <= wx <= 47 and 63 <= wy <= 73 and c == 1)
+                    is_gate_win = (li == 4 and 220 <= wx <= 222 and 165 <= wy <= 168 and c == 10)
+                    is_tower_win = (li == 5 and is_night and 38 <= wx <= 40 and 80 <= wy <= 89 and c == 1)
                     lv = ltdata[src_row + wx]
                     if is_tower_win:
-                        c = 10 if wy <= 68 else 9
-                    elif not is_red_dome and not is_gem and not (is_night and (is_th_glow or is_gate_win)) and lv < 5:
+                        c = 10 if wy <= 84 else 9
+                    elif not is_a_btn and not is_gem and not (is_night and (is_th_glow or is_gate_win)) and lv < 5:
                         c = ramps[c][lv]
 
                     if li in (5, 6):
                         bayer = by_row[x & 3] / 16.0
-                        if li == 6 or (wy >= 160 and 68 <= wx <= 170):
+                        if li == 6 or (wy >= 156 and 52 <= wx <= 122):
                             sdx = max(0, max(SCREEN_X - wx, wx - (SCREEN_X + SCREEN_W)))
                             sdy = max(0, max(SCREEN_Y - wy, wy - (SCREEN_Y + SCREEN_H)))
                             s_dist = math.hypot(sdx, sdy)
-                            base_rad = (24.0 if is_night else 12.5) if li == 6 else (36.0 if is_night else 20.0)
+                            base_rad = (18.0 if is_night else 9.5) if li == 6 else (28.0 if is_night else 15.0)
                             if c not in (0, 8, 36) and 0 < s_dist < base_rad:
                                 if (1.0 - s_dist / base_rad) * screen_pulse > 0.28 + bayer * 0.56:
                                     c = cyan_tint[c]
-                        r_dist = math.hypot(wx - RED_BTN_X, wy - (RED_BTN_Y + 2))
-                        r_rad = 26.0 if is_night else 16.0
-                        if c != 0 and 8.5 < r_dist < r_rad and not (RED_BTN_X - 10 <= wx <= RED_BTN_X + 10 and RED_BTN_Y - 5 <= wy <= RED_BTN_Y + 5):
-                            if (1.0 - r_dist / r_rad) * red_pulse > 0.32 + bayer * 0.56:
-                                c = red_tint[c]
-                        if li == 6 and 40 <= wy <= 74 and 78 <= wx <= 162:
+                        if li == 6:
+                            r_dist = math.hypot(wx - A_BTN_X, wy - A_BTN_Y)
+                            r_rad = 12.0 if is_night else 7.5
+                            if c != 0 and 4.5 < r_dist < r_rad and not is_a_btn:
+                                if (1.0 - r_dist / r_rad) * a_pulse > 0.36 + bayer * 0.54:
+                                    c = red_tint[c]
+                        if li == 6 and 76 <= wy <= 98 and 56 <= wx <= 110:
                             for g in GEM_SPECS:
                                 gd = math.hypot(wx - g["x"], wy - g["y"])
                                 g_pulse = 0.78 + 0.35 * math.sin(t * 3.4 + g["phase"])
-                                if gd <= 1.5 and g_pulse > 0.92:
+                                if gd <= 1.3 and g_pulse > 0.92:
                                     c = 7
-                                elif c != 0 and 4.2 < gd < 10.5 * light_boost:
-                                    if (1.0 - (gd - 4.2) / (6.5 * light_boost)) * g_pulse > 0.26 + bayer * 0.56:
+                                elif c != 0 and 3.5 < gd < 8.5 * light_boost:
+                                    if (1.0 - (gd - 3.5) / (5.2 * light_boost)) * g_pulse > 0.26 + bayer * 0.56:
                                         c = tint_map[g["tint"]][c]
                 fb[dst_row + x] = c
 
@@ -2447,13 +2676,14 @@ def render_scene_screenshot(
                     if wave > 0.22 and inten > (by_row[x & 3] / 16.0) * 0.88:
                         fb[dst_row + x] = ray_lut[fb[dst_row + x]]
         elif li == 3:
-            for bdx, bdy, bf in [(215, 46, 0), (230, 52, 8), (254, 40, 0)]:
+            for bdx, bdy, bf in [(184, 44, 0), (206, 52, 8), (238, 38, 0)]:
                 blit_spr(props_sheet, bf, 0, 8, 8, bdx - ox - dx, bdy - oy - dy)
         elif li == 4:
+            # Foley Theatre sound rings + island-plane Zip & sneaker smoke!
             fcx, fcy = THEATRE_SOUND_X - ox - dx, THEATRE_SOUND_Y - oy - dy
             for r_idx in range(3):
                 prog = (0.18 + r_idx / 3.0) % 1.0
-                rad = 8.0 + prog * 24.0
+                rad = 8.0 + prog * 22.0
                 fade = 1.0 - prog
                 col = 7 if prog < 0.35 else (11 if prog < 0.7 else 10)
                 steps = int(rad * 4)
@@ -2463,8 +2693,9 @@ def render_scene_screenshot(
                     py = int(round(fcy + math.sin(ang) * rad * 0.72))
                     if 0 <= px < vp_w and 0 <= py < vp_h and fade > BAYER4[py & 3][px & 3] / 16.0:
                         fb[py * vp_w + px] = col
+            blit_zip_and_smoke("island", dx, dy)
         elif li == 5:
-            for gx, gy in [(96, 204), (112, 208), (156, 206), (176, 196), (192, 186)]:
+            for gx, gy in [(68, 194), (86, 204), (104, 196), (122, 206), (130, 196)]:
                 blit_spr(props_sheet, 44, 0, 8, 8, gx - ox - dx, gy - oy - dy, lambda c: ramps[c][3])
         elif li == 6:
             dst_x, dst_y = SCREEN_X - ox - dx, SCREEN_Y - oy - dy
@@ -2477,7 +2708,7 @@ def render_scene_screenshot(
                     if px < 0 or px >= vp_w:
                         continue
                     c = game_fb[sy * SCREEN_W + sx]
-                    if sx + sy < 14 and (sx + sy) % 3 == 0 and c == 12:
+                    if sx + sy < 10 and (sx + sy) % 3 == 0 and c == 12:
                         c = 21
                     fb[py * vp_w + px] = c
 
@@ -2503,7 +2734,6 @@ def build_standalone_html(bundle_js: str) -> None:
     needle = '<script src="layers_bundle.js"></script>'
     if needle not in html:
         raise RuntimeError(f"Expected {needle!r} in {index_path}")
-    # Escape closing script tags defensively just in case
     safe_js = bundle_js.replace("</script>", "<\\/script>")
     standalone = html.replace(needle, f"<script>\n{safe_js}</script>", 1)
     (HERE / "shotA_standalone.html").write_text(standalone, encoding="utf-8")
@@ -2521,6 +2751,7 @@ def main() -> None:
     castle_hill = make_castle_hill()
     game_machine = make_game_machine()
     moy_world, moy_sheet, _ = make_moy_layer_and_sheet()
+    zip_sheet = make_zip_sheet()
     foreground = make_foreground()
     props_sheet = make_props_sheet()
 
@@ -2542,6 +2773,8 @@ def main() -> None:
 
     save_indexed_png(LAYERS_DIR / "moy_sheet.png", moy_sheet, is_light=False)
     save_indexed_png(LAYERS_DIR / "moy_sheet_light.png", moy_sheet, is_light=True)
+    save_indexed_png(LAYERS_DIR / "zip_sheet.png", zip_sheet, is_light=False)
+    save_indexed_png(LAYERS_DIR / "zip_sheet_light.png", zip_sheet, is_light=True)
     save_indexed_png(LAYERS_DIR / "moys_jump_tiles.png", moys_sheet, is_light=False)
     save_indexed_png(LAYERS_DIR / "props_sheet.png", props_sheet, is_light=False)
 
@@ -2571,7 +2804,6 @@ def main() -> None:
                 erow.append(nearest_moy64(min(255, int(r * 1.15 + 26)), int(g * 0.84 + 4), int(b * 0.68), exclude=(0,)))
             else:
                 erow.append(nearest_moy64(min(255, int(r * 1.08 + 12)), int(g * 0.90), int(b * 0.86), exclude=(0,)))
-            # Night shifts everything cool indigo-blue so lit windows, screen, gems & button glow!
             nrow.append(
                 nearest_moy64(
                     int(r * 0.24 + 8),
@@ -2619,9 +2851,11 @@ def main() -> None:
             "horizon": HORIZON_Y,
             "screen": [SCREEN_X, SCREEN_Y, SCREEN_W, SCREEN_H],
             "moyPos": [MOY_WORLD_X, MOY_WORLD_Y],
-            "redButton": [RED_BTN_X, RED_BTN_Y],
+            "aButton": [A_BTN_X, A_BTN_Y],
             "theatreSound": [THEATRE_SOUND_X, THEATRE_SOUND_Y],
             "gems": GEM_SPECS,
+            "zipRoute": ZIP_ROUTE,
+            "zipSmoke": ZIP_SMOKE_PUFFS,
         },
         "moy64": MOY64_RGB,
         "todRamps": tod_ramps,
@@ -2651,15 +2885,17 @@ def main() -> None:
     ]
     game_lvl6 = render_moys_jump_frame(moys_tiles, moys_data["levels"][0], tick=38)
     game_lvl2 = render_moys_jump_frame(moys_tiles, moys_data["levels"][1], tick=52)
+    # Desk screenshot: Zip blasting across the Brick Valley bridge with sneaker smoke tracing Maze Meadow -> Brick Valley -> Bridge!
     render_scene_screenshot(
-        layer_stack, moy_sheet, props_sheet, game_lvl6,
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
         tod_ramps, sky_tod, tints, 340, 200, 22, 20, 3, HERE / "screenshot_desk.png",
-        tod="morning", t=0.0,
+        tod="morning", t=0.0, zip_u=0.80,
     )
+    # T-Deck screenshot: Zip braking-skidding onto the grassy terrace right beside Moy with sneaker smoke trailing back across the bridge!
     render_scene_screenshot(
-        layer_stack, moy_sheet, props_sheet, game_lvl2,
+        layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
         tod_ramps, sky_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
-        tod="morning", t=0.0,
+        tod="morning", t=0.0, zip_u=0.98,
     )
     print(f"Generated {len(png_files)} indexed MOY64 PNGs, screenshots, and shotA_standalone.html")
 

@@ -74,8 +74,10 @@ the child sees that Zip knows the burst was Zip's fault. Canonical island
 geography (shared by the opening wide, launch trails and hub map) and crown
 gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
 
-1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
-   left to right, then right to left, for no reason.
+1. Sunrise over Moy Island. Birds. Peace. On Castle Hill's grassy terrace,
+   Moy polishes the Game Machine while red Zip tears out of Maze Meadow, races
+   through Brick Valley, streaks over the bridge, and skids up the steps onto
+   the terrace beside Moy in a trail of sneaker smoke.
 2. The Game Machine on the castle hill: five gems glow in its crown, one
    per zone (red, blue, yellow, green, black), with a wooden stool centred
    in front of it. Moy, tiny, polishes the machine from the side with a

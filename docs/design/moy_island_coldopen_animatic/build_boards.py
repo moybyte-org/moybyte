@@ -19,8 +19,8 @@ OUT_PNG = DIR / "boards.png"
 
 # 32 key frames (4x8 grid): 1-3 per shot covering every Round 4 beat (46.75 s, labels OFF)
 PANELS = [
-    ("01",  1.65, "Shot 01 (0.0-3.5 s) - Sunrise & Zip",
-     "Canonical island layout (stool centred in front of machine); Zip double-pass flyby."),
+    ("01",  2.48, "Shot 01 (0.0-3.5 s) - Sunrise & Zip Route",
+     "Grassy terrace, small machine, 5 zones; Zip zips Maze->Valley->bridge->Moy."),
     ("02a", 4.15, "Shot 02a (3.5-7.0 s) - Moy Polishes Side",
      "Stool sits empty in middle; Moy polishes right side with white-and-lavender cloth."),
     ("02b", 6.22, "Shot 02b (3.5-7.0 s) - Middle Stool & Tap A",

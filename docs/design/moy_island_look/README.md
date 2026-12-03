@@ -1,6 +1,6 @@
-# Moy Island Look Prototype — Shot A (All-Pixel Diorama + Zone Media)
+# Moy Island Look Prototype — Shot 01 (All-Pixel Diorama + Zone Media)
 
-Live, animated browser recreation of **Shot A** (*Moy at the Game Machine on the castle hill at sunrise, holding a polishing cloth and eyeing the Big Red Button while the machine plays real Moy's Jump, with Moy Island across the bay*), built strictly from indexed pixel-art operations that the Moybyte console reproduces inside its 64-colour palette `MOY64_RGB` (`device/device_canvas.py`).
+Live, animated browser build of the cold open's **Shot 01** (*sunrise over five well-spaced Moy Island zones, Castle Hill's grassy terrace with the compact Game Machine, centred wooden stool, and Moy polishing its side with a white-and-lavender checkered cloth as live Moy's Jump runs on the CRT and Zip zips through Maze Meadow, Brick Valley, and the bridge up to Moy with sneaker smoke*), built strictly from indexed pixel-art operations inside the 64-colour console palette `MOY64_RGB` (`device/device_canvas.py`).
 
 Open `docs/design/moy_island_look/index.html` (or the self-contained single-file `docs/design/moy_island_look/shotA_standalone.html`) directly in a browser via `file://` or a local HTTP server. Controls include Play/Pause (`Space`), `1×`/`2×`/`3×` integer scale, Desk vs T-Deck framing from the shared layers, **Show Layers** (3D exploded stack + optional baked light-map inspection), **Lighting ON/OFF**, and a **Hub Time** ramp-shift selector (`Morning`, `Day`, `Evening`, `Night`).
 
@@ -24,7 +24,7 @@ All nine scene layers are authored once on a shared **`384×240`** indexed world
   - Aspect ratio is `1.70:1`, matching the P4's `1024:600` (`1.71:1`) widescreen composition.
   - One indexed frame is `68,000 B` (`136,000 B` RGB565), fitting comfortably inside the ESP32-P4's 256 KB L2 cache before hardware `moy_ppa` 3× upscale to the `1024×600` scan-out buffer.
 - **T-Deck / CoreS3 Handheld (`320×240` native 1×):**
-  - Samples `[x=32..352, y=0..240]` from the **exact same `384×240` layers** with zero stretching, zero re-authoring, and zero letterboxing — revealing 40 extra vertical pixels of sky above and cliff/parapet below while keeping every landmark (watchtower arrow-slit, Game Machine, live *Moy's Jump*, Moy, Big Red Button, sun, Paint Peak, Maze Meadow, Chord Cove, Brick Valley, and Foley Theatre) inside frame.
+  - Samples `[x=32..352, y=0..240]` from the **exact same `384×240` layers** with zero stretching, zero re-authoring, and zero letterboxing — revealing 40 extra vertical pixels of sky above and cliff/parapet below while keeping every landmark (watchtower arrow-slit, compact Game Machine with deck A button & centred stool, live *Moy's Jump*, Moy, Zip's route across the bay, sun, Paint Peak, Maze Meadow, Chord Cove, Brick Valley, and Foley Theatre) inside frame.
 
 ### Depth-Plane Parallax Grouping
 
@@ -32,11 +32,11 @@ Gentle camera sway groups the 9 layers into **six real depth planes** so every o
 
 | Depth plane | Layers | Parallax `(px, py)` | Boundary edge |
 |---|---|---|---|
-| **Sky** | `01_sky`, `02_sun` | `(0.05, 0.03)` | Horizon line (`y=87`) |
+| **Sky** | `01_sky`, `02_sun` | `(0.05, 0.03)` | Horizon line (`y=86`) |
 | **Distant Sea** | `03_distant_sea` | `(0.14, 0.06)` | Horizon above; bay & cliff below |
 | **Far Peak** | `04_far_island` | `(0.28, 0.12)` | Base tucks behind Maze Meadow treeline |
-| **Island & Zones** | `05_near_island` | `(0.52, 0.22)` | Water line; bridge abutment tucks behind Castle Hill cliff |
-| **Castle Hill** | `06_castle_hill`, `07_game_machine`, `08_moy` | `(0.88, 0.34)` | Single shared plane: walls, hill, steps, machine, pipes, stool, button & Moy never slide on each other |
+| **Island & Zones** | `05_near_island` (+ Zip & smoke across Maze, Valley & bridge) | `(0.52, 0.22)` | Water line; bridge abutment tucks behind Castle Hill cliff |
+| **Castle Hill** | `06_castle_hill`, `07_game_machine`, `08_moy` (+ Zip & skid smoke on steps/terrace) | `(0.88, 0.34)` | Single shared plane: walls, grassy terrace, steps, machine, pipes, centred stool, Moy & arrived Zip never slide on each other |
 | **Very Front Edge** | `09_foreground` | `(1.12, 0.44)` | Detached close corner foliage & drifting air motes |
 
 ---
@@ -58,14 +58,15 @@ Every visible pixel is strictly an index `0..63` in `MOY64_RGB` (slot `64` is th
 1. **Author separate base layers (`01_sky.png` – `09_foreground.png`)** at `384×240` in `MOY64`:
    - Layers can be drawn programmatically (as in `build_assets.py`), painted by hand in Aseprite/Pixel Lab using the `MOY64` palette, or reduced from single-prop sketches to native resolution and cleaned pixel-by-pixel for consistent outlines and light direction.
    - Each island zone encodes its guardian's medium and colour in pixels: **Paint Peak** (`04_far_island.png`) with a tilted paint bucket pouring glossy dripping Doodle yellow, magenta, and cyan paint; **Maze Meadow** (`05_near_island.png`) as a finger-traceable interlocking code-block hedge maze with Grim's obsidian arch keystone; **Chord Cove** as a curved turquoise crescent bay with water-clipped 5-line musical-staff waves and bold 2 px notes; **Brick Valley** from midground-scale terracotta brickwork (bridge, arched gatehouse, stepped platformer terraces, and 5×5 golden coins); **Foley Theatre** in Boom's emerald green with giant crowning headphones, a glowing marquee, crimson-and-gold stage curtains, show posters, stage door, and expanding dithered sound rings.
-   - The Game Machine's five arch gems map 1-to-1 onto the five guardians: **Doodle** (yellow), **Chill** (blue), **Boom** (green), **Zip** (red), and **Grim** (gleaming obsidian-black in a silver bezel).
+   - The Game Machine's five arch gems follow the canonical L→R crown order (`docs/design/moy_island_coldopen_script_2026-12.md` §1): **Zip** (red), **Chill** (blue), **Doodle** (yellow), **Boom** (green), and **Grim** (gleaming obsidian-black in a silver bezel).
 2. **Bake one 3-bit directional sun light map per solid layer (`*_light.png`):**
    - Stores integer light levels `0..4` (`0` deep shadow, `1` shadow, `2` neutral base, `3` sunlit, `4` hot sunrise rim facing the sun).
    - Generated automatically from surface orientation + silhouette sun-ray probes (`bake_sun_rim`) and editable per pixel as a tiny 6-colour indexed PNG.
 3. **Extract live game assets directly from carts:**
-   - `build_assets.py` reads `system_carts/moybyte.moys_jump.moy/sprites.moygfx`, `map.moymap`, and `scenes/level2.moyscene` + `level6.moyscene` verbatim into `layers/moys_jump_tiles.png` and `layers_bundle.js`. The Game Machine's `80×60` CRT plays real 8×8 *Moy's Jump* tiles at 1:1 pixel scale.
-4. **Canonical character sprite sheet (`layers/moy_sheet.png` + `moy_sheet_light.png`):**
-   - Five `32×32` frames matching `docs/design/moy_island_characters/moy.svg` and `moy_sprites_1x.png` (exact top-right notch, lavender `13`, plum `2`, silver shine `6`, cream eyes `7`, black outline `0`, holding a cream-and-gold polishing cloth while glancing toward the Big Red Button): idle, quick blink (`115–145 ms` every `2.5–5.0 s`, occasional double blink), gentle polish/jump-tap bob, coin/flag cheer, and night sleeping pose.
+   - `build_assets.py` reads `system_carts/moybyte.moys_jump.moy/sprites.moygfx`, `map.moymap`, and `scenes/level2.moyscene` + `level6.moyscene` verbatim into `layers/moys_jump_tiles.png` and `layers_bundle.js`. The compact Game Machine's `48×36` CRT plays real 8×8 *Moy's Jump* tiles at 1:1 pixel scale.
+4. **Canonical character sprite sheets (`layers/moy_sheet.png`, `layers/zip_sheet.png` + baked light maps):**
+   - **Moy (`moy_sheet.png`, 6 × `32×32` frames)** matching `docs/design/moy_island_characters/moy.svg`: stands on the sunny grass right of the Game Machine holding a white-and-lavender checkered polishing cloth against the cabinet (idle polish, quick blink, polish wipe bob, joyful cheer, night sleeping pose, and friendly smile glancing right as Zip arrives).
+   - **Zip (`zip_sheet.png`, 7 × `32×32` frames)** matching `docs/design/moy_island_characters/zip.svg` and `pixel_sprites.png`: hand-authored at three native pixel scales (small Maze Meadow sprint L/R, mid Brick Valley & bridge sprint A/B, and full terrace-scale sprint, braking skid, and hyped arrival bounce matching Moy), paired with 3 sneaker-smoke sizes and speed streaks in `layers/props_sheet.png`.
 5. **Pack offline browser bundle (`layers_bundle.js`), standalone viewer (`shotA_standalone.html`), and verified screenshots:**
    - Over HTTP, `index.html` decodes raw PNG index bytes directly from `layers/*.png` via `DecompressionStream('deflate')` (avoiding browser sRGB/gamma drift). Over `file://`, it decodes the same PNG bytes from `layers_bundle.js`; `shotA_standalone.html` inlines `layers_bundle.js` directly into `index.html`.
    - WebGL2 renders the indexed framebuffer through a 64×1 `NEAREST` `MOY64_RGB` palette texture, guaranteeing zero colours outside `MOY64` reach the screen.
@@ -83,10 +84,10 @@ Every visual effect in `index.html` maps directly to integer indexed operations 
 | **Material colour ramps + baked sun light maps** | Each pixel resolves `ramp[tod][base_idx][light_level]` (64×5 byte table, 320 B in SRAM) | **New C verb** (`blit_lit` in `native/moy_gfx/`): reads `(index, light)` pair and emits `PAL565[ramp[idx][lv]]` — OR **Existing** zero-cost path: pre-bake static lit layers once per Time-of-Day change with `pal()` and draw normally. | Pre-baked per ToD: `0 ms/frame` (`~2 ms` one-time rebake). Live per-pixel `blit_lit`: `~2.0–3.0 ms` across solid layers | Pre-baked per ToD: `0 ms/frame`. Live `blit_lit`: `~0.9–1.4 ms` |
 | **Hub Time of Day (Morning / Day / Evening / Night)** | Swap active 64-byte sky LUT and 320-byte ramp table; zero extra bitmaps | **Existing:** `pal(c0, c1, 1)` (screen palette) for sky/sprites + one-shot rebake of cached RGB565 scroll layers on transition | `~0.01 ms` (`pal()` LUT update; `~2–4 ms` single-frame rebake if transitioning smoothly) | `~0.01 ms` (same; `~1–2 ms` single-frame rebake) |
 | **4×4 Bayer dither god rays & soft light falloff** | Screen-anchored 4×4 threshold matrix (`bayer4[y&3][x&3]`) stepping pixels up one ramp index | **Existing** for flat dithered rays: `fillp(pattern)` + `tri()`/`rect()`. **New C verb** (`shade_tri` / `tint_rect` with 64-byte LUT + 4×4 mask) for additive ramp-step rays over sky without solid fill. | `~0.6–1.2 ms` (upper sky only, `~26,000 px`, integer LUT + mask) | `~0.3–0.6 ms` |
-| **Local point lights (CRT screen, 5 gems, Red Button, Night windows)** | Bounding-box integer distance + 4×4 Bayer mask → 64-byte tint LUT (`TINT_CYAN`, `TINT_RED`, etc.) | **New C verb** (`light_halo(x, y, r, lut64)` operating on a small indexed region before 565 flush) — OR **Existing** fallback: 2-frame pre-baked `spr()` dithered glow overlays for pulsing halos. | `~0.4–0.9 ms` (tiny local rects: ~110×90 px around CRT + 40×40 px around button/gems) | `~0.2–0.4 ms` |
-| **Colour cycling (water shimmer, sun corona, gems, button pulse, marquee bulbs)** | Rotate 3–4 palette entries in a 64-byte LUT every 4–8 frames | **Existing:** `pal(c0, c1)` before drawing indexed sprites/tilemaps (sea shimmer strip as indexed `Image`, gems & button as indexed sprites) | `~0.05 ms` (`pal()` remap costs zero extra bytes per pixel; pal-state variant cache reuses the 4 phase bakes) | `~0.02 ms` |
-| **Live *Moy's Jump* on the Game Machine screen** | Run actual Level 2/6 tilemap (`80×60`, 10×7.5 tiles) with `map()` + `spr()` clipped to CRT rect | **Existing:** `clip(sx, sy, 80, 60)` + `map()` + `spr()` + `print()` | `~0.5–0.8 ms` (only `4,800 px` — 1/16th of screen) | `~0.2–0.4 ms` |
-| **Character animation & ambient motion (Moy blink/polish/sleep, birds, clouds, grass, sound rings, particles)** | ~25 small `spr()` calls + 3 pixel-arc `circb()`/`pix()` sound rings | **Existing:** `spr()` (auto-coalesced into native C batch) + `pix()`/`rect()` | `~0.3–0.6 ms` | `~0.15–0.3 ms` |
+| **Local point lights (CRT screen, 5 gems, deck A button, Night windows)** | Bounding-box integer distance + 4×4 Bayer mask → 64-byte tint LUT (`TINT_CYAN`, `TINT_RED`, etc.) | **New C verb** (`light_halo(x, y, r, lut64)` operating on a small indexed region before 565 flush) — OR **Existing** fallback: 2-frame pre-baked `spr()` dithered glow overlays for pulsing halos. | `~0.3–0.7 ms` (compact local rects around the `48×36` CRT, 5 arch gems & deck A button) | `~0.15–0.3 ms` |
+| **Colour cycling (water shimmer, sun corona, gems, A button glint, marquee bulbs)** | Rotate 3–4 palette entries in a 64-byte LUT every 4–8 frames | **Existing:** `pal(c0, c1)` before drawing indexed sprites/tilemaps (sea shimmer strip as indexed `Image`, gems & A button as indexed sprites) | `~0.05 ms` (`pal()` remap costs zero extra bytes per pixel; pal-state variant cache reuses the 4 phase bakes) | `~0.02 ms` |
+| **Live *Moy's Jump* on the Game Machine screen** | Run actual Level 2/6 tilemap (`48×36`, 6×4.5 tiles) with `map()` + `spr()` clipped to CRT rect | **Existing:** `clip(sx, sy, 48, 36)` + `map()` + `spr()` + `print()` | `~0.3–0.5 ms` (`1,728 px` — 1/44th of screen) | `~0.1–0.2 ms` |
+| **Character animation & ambient motion (Moy, Zip route & smoke, birds, clouds, grass, sound rings, particles)** | ~30 small `spr()` calls + 3 pixel-arc `circb()`/`pix()` sound rings | **Existing:** `spr()` (auto-coalesced into native C batch) + `pix()`/`rect()` | `~0.3–0.6 ms` | `~0.15–0.3 ms` |
 | **Total estimated frame render budget** | All effects active simultaneously (including live *Moy's Jump*) | Existing verbs cover ~80% today; adding 1 small C kernel (`blit_lit` / `tint_region`) unlocks live dynamic lights & ramp rays | **`~6.0–9.5 ms` render** (hits **30–45+ fps** alongside SPI DMA bounce flush) | **`~3.0–5.0 ms` render** (locks **60 fps** with headroom after `moy_ppa` 3× scale) |
 
 ---
@@ -97,13 +98,13 @@ Every visual effect in `index.html` maps directly to integer indexed operations 
 - `shotA_standalone.html` — self-contained single-file viewer (`layers_bundle.js` inlined directly into `index.html`).
 - `build_assets.py` — reproducible generator that builds all indexed MOY64 PNGs, baked light maps, MOY64 material ramps, real *Moy's Jump* level extracts, `layers_bundle.js`, `shotA_standalone.html`, and both screenshots.
 - `layers_bundle.js` — offline fallback bundle (same PNGs + ramp tables + *Moy's Jump* Level 2 & 6 data) so `index.html` works identically over `file://`.
-- `layers/` — 19 real 8-bit indexed PNG assets:
+- `layers/` — 21 real 8-bit indexed PNG assets:
   - `01_sky.png`, `02_sun.png`, `03_distant_sea.png`
   - `04_far_island.png` + `04_far_island_light.png`
   - `05_near_island.png` + `05_near_island_light.png`
   - `06_castle_hill.png` + `06_castle_hill_light.png`
   - `07_game_machine.png` + `07_game_machine_light.png`
-  - `08_moy.png` + `08_moy_light.png`, `moy_sheet.png` + `moy_sheet_light.png`
+  - `08_moy.png` + `08_moy_light.png`, `moy_sheet.png` + `moy_sheet_light.png`, `zip_sheet.png` + `zip_sheet_light.png`
   - `09_foreground.png` + `09_foreground_light.png`
   - `moys_jump_tiles.png`, `props_sheet.png`
 - `screenshot_desk.png` — `1020×600` (exact 3× integer of `340×200`), verified 0 pixels outside `MOY64`.
@@ -134,9 +135,18 @@ Summary of findings from `docs/design/moy_island_look/review_pass1.md` and owner
 
 ---
 
+## Pass 2 (Shot 01)
+
+Reworked the style reference into the cold open's **Shot 01** per owner notes (2026-12-03), preserving the pixel art treatment, `MOY64` palette, shared Desk/T-Deck framing, six depth planes, time-of-day ramps, and grassy Castle Hill terrace:
+
+- **Scale & five separated zones:** Compacted the Game Machine (`53×94 px` front body with a live `48×36` *Moy's Jump* CRT) and trimmed the Castle Hill headland back to `x<=172` with the sun centred over the open sea channel (`x=168`). That opened ~200 px across the bay so **Brick Valley**, **Chord Cove**, **Maze Meadow**, **Paint Peak**, and **Foley Theatre** read as five distinct places (~40 px of open green meadow separating Brick Valley from Foley Theatre, a wide unobstructed crescent Chord Cove north of the bridge, and a wooded saddle below Paint Peak) while preserving §1's exact canonical X/Y island geography shared with Shots 07 and 16 of `docs/design/moy_island_coldopen_animatic/`.
+- **Round 4 story staging on the grassy terrace:** Removed the cut standalone Big Red Button pedestal and right conduit, highlighted the control deck's own chunky crimson **A button** beside a dark-ball joystick, centred the wooden step-stool directly in front of the machine (`x=72..92`), ordered the five crown gems canonically left-to-right (**R-B-Y-G-K**: Zip, Chill, Doodle, Boom, Grim), and positioned Moy on the sunny grass right of the cabinet polishing its flank with the white-and-lavender checkered cloth.
+- **Zip's island-route entrance (`zip_sheet.png`):** Replaced the old foreground left-right-left dash with Zip running across the island — weaving through Maze Meadow, racing down the cove-rim trail into Brick Valley and through the gatehouse arch, blasting across the terracotta bridge, and bounding up the carved stone steps to brake-skid beside Moy on the grassy terrace. Zip uses seven hand-authored `32×32` frames across three native distance scales plus multi-size sneaker smoke puffs and speed streaks (`props_sheet.png`), split cleanly across the Island (`0.52`) and Castle Hill (`0.88`) depth planes for crisp 1× console readability and zero parallax slide.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
-2. **Board on-glass benchmark:** run Shot A as a test cart on T-Deck (`320×240`) and Waveshare P4 (`340×200` → `moy_ppa` 3×) to replace the estimated render costs in the table above with measured `perf_pass` numbers, and verify S3 layer-collapsing stays cleanly within `_MAX_LENT_BAKES = 4`.
-3. **Cold open Shots B–D:** reuse this indexed layer + baked light map + `pal()` ramp pipeline for Shot B (close-up of the struggling loading bar, Zip mashing the A button until the machine bursts and the five gems fly out), Shot C (Paint Peak draining to grey via a live 64-byte `pal()` saturation sweep), and Shot D (Cog opening the machine to five empty gem sockets).
-4. **Pass 2 & 3 art polish:** further micro-detail refinement (texture weathering, guardian cameos, and live browser verification of `index.html` and `shotA_standalone.html`).
+2. **Board on-glass benchmark:** run Shot 01 as a test cart on T-Deck (`320×240`) and Waveshare P4 (`340×200` → `moy_ppa` 3×) to replace the estimated render costs in the table above with measured `perf_pass` numbers, and verify S3 layer-collapsing stays cleanly within `_MAX_LENT_BAKES = 4`.
+3. **Cold open Shots 02–16:** reuse this indexed layer + baked light map + `pal()` ramp pipeline for the remaining shots in `docs/design/moy_island_coldopen_script_2026-12.md` §4 (medium grassy terrace, inside-CRT loading POV, five zone-break vignettes, Cog's socket inspect, and the Shot 16 hub map).
