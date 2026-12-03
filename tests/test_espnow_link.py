@@ -478,7 +478,8 @@ def _match_header(name):
     import re
     from pathlib import Path
     head = (Path(__file__).resolve().parents[1] / "native" / "moy_play" / "moy_match.h").read_text()
-    return int(re.search(r"#define MOY_MATCH_%s (\d+)" % name, head).group(1))
+    value = re.search(r"#define MOY_MATCH_%s (\w+)" % name, head).group(1)
+    return int(value) if value.isdigit() else _match_header(value[len("MOY_MATCH_"):])
 
 
 def _drop_from(air, mac, passes):
@@ -577,6 +578,80 @@ def test_a_free_console_goes_home_once_its_pinned_peer_is_silent_past_the_hold()
         chans.append((clock.t - gone, a.wlan.ch))
     assert all(ch == 6 for t, ch in chans if t <= hold), "held through the hold"
     assert any(ch == home for t, ch in chans if t > hold), "home once it is past"
+
+
+def _lossy_lobby(every):
+    """A lobby on one channel whose guest's frames reach the air one in
+    `every`; returns the air, the clock, both links and their worlds, and the
+    times the guest's frames got through."""
+    air, clock, a, b = _pair(lambda ws, title: True)
+    wsa, wsb = _Ws(), _Ws()
+    _join_lobby(a, b, clock, wsa, wsb)
+    through = []
+
+    def passes(n):
+        if n % every:
+            return False
+        through.append(clock.t)
+        return True
+    _drop_from(air, b"\x02" * 6, passes)
+    return air, clock, a, b, wsa, wsb, through
+
+
+def test_a_lobby_keeps_a_lossy_guest_through_gaps_past_a_peer_s_lifetime():
+    """Across the lossy link of 2026-12-03 (3 to 7 of ~33 frames heard in
+    each 12 s) a host that let its guest go at a peer's lifetime showed
+    "Lost" and took the guest back a moment later. A lobby keeps its member
+    for LOBBY_HOLD_MS after its last frame: through a minute in which the
+    host hears one of the guest's frames in twelve, the roster never changes,
+    no note says Lost, and the guest stays joined."""
+    ttl, hold = _match_header("PEER_TTL_MS"), _match_header("LOBBY_HOLD_MS")
+    air, clock, a, b, wsa, wsb, through = _lossy_lobby(12)
+    start = clock.t
+    for _ in range(150):                     # a minute
+        clock.advance(400)
+        a.poll(wsa)
+        b.poll(wsb)
+        la, lb = a.lobby_info(), b.lobby_info()
+        assert la.has_guest and la.guest_ready and la.guest_name == "Bo", "the roster held"
+        assert la.note == "", "no Lost while the guest is held"
+        assert lb.joined and not lb.closed and lb.note == ""
+    times = [start] + through
+    longest = max(t1 - t0 for t0, t1 in zip(times, times[1:]))
+    assert ttl < longest < hold, "the gaps outlived a peer's lifetime, not the hold"
+    assert a.lobby_start(wsa)
+    b.poll(wsb)
+    assert a.session is not None and b.session is not None, "the held lobby starts"
+
+
+def test_a_lobby_member_that_falls_silent_is_lost_once_the_hold_ends():
+    """A member that left without a word (a page closed, a console switched
+    off) is held LOBBY_HOLD_MS after its last frame and no longer: then the
+    host's slot frees and says Lost, and a guest whose host fell silent
+    closes its lobby the same way."""
+    hold, beacon = _match_header("LOBBY_HOLD_MS"), _match_header("BEACON_MS")
+    air, clock, a, b = _pair(lambda ws, title: True)
+    wsa, wsb = _Ws(), _Ws()
+    _join_lobby(a, b, clock, wsa, wsb)
+    clock.advance(beacon)
+    a.poll(wsa)
+    b.poll(wsb)
+    clock.advance(1)
+    a.poll(wsa)                              # the last frame of the guest the host takes
+    air.deaf = True
+    gone = clock.t
+    seen = []
+    while clock.t - gone < hold + 2 * beacon:
+        clock.advance(beacon)
+        a.poll(wsa)
+        b.poll(wsb)
+        la, lb = a.lobby_info(), b.lobby_info()
+        seen.append((clock.t - gone, la.has_guest, la.note, lb.closed, lb.note))
+    held = [r for r in seen if r[0] < hold]
+    assert all(g and not n and not c for _, g, n, c, _ in held), "held through the hold"
+    t, has_guest, note, closed, guest_note = seen[-1]
+    assert t > hold and not has_guest and note == "Lost Bo", "the host's slot frees"
+    assert closed and guest_note == "Lost Ada", "the guest's lobby closes"
 
 
 def test_two_free_consoles_meet_at_home_and_a_match_never_tunes():
@@ -1734,12 +1809,12 @@ def test_lobby_close_and_silence_end_lobby_cleanly():
     lb = b.lobby_info()
     assert lb is not None and lb.closed is True and "Ada closed" in lb.note
 
-    # Silence past PEER_TTL_MS -> host drops silent guest, guest closes silent host.
+    # Silence past LOBBY_HOLD_MS -> host drops silent guest, guest closes silent host.
     air, clock, a, b = _pair()
     wsa, wsb = _Ws(), _Ws()
     _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     air.deaf = True
-    clock.advance(moy_espnow.PEER_TTL_MS + 100)
+    clock.advance(_match_header("LOBBY_HOLD_MS") + 100)
     a.poll(wsa)
     b.poll(wsb)
     assert a.lobby_info().has_guest is False and "Lost" in a.lobby_info().note

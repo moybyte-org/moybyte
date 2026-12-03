@@ -249,6 +249,14 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_PEER_TTL_MS 2000
 #define MOY_MATCH_PORT_HOLD_MS 5000     // two of a Zero button's keepalives, and some
 #define MOY_MATCH_FOLLOW_HOLD_MS 12000  // three of the gaps between frames heard at 3 of 33
+// A lobby keeps its member (a host its guest, a guest its host) until a frame
+// of it has not been heard for LOBBY_HOLD_MS, the hold a free console follows
+// a pinned peer's channel by: across the lossy link that hold is sized from,
+// a lobby that let its member go at PEER_TTL_MS showed "Lost" and took it back
+// a moment later (2026-12-03), and past the follow hold a free console has
+// gone home and hears the member no more. A live match's give-up is its own
+// (docs/netplay_v1.md section 3).
+#define MOY_MATCH_LOBBY_HOLD_MS MOY_MATCH_FOLLOW_HOLD_MS
 #define MOY_MATCH_DRAIN_MAX 24
 #define MOY_MATCH_START_TRIES 12
 #define MOY_MATCH_BYE_SENDS 3
