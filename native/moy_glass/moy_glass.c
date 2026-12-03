@@ -23,7 +23,10 @@ typedef struct {
     uint32_t evictions;
     uint32_t kepoch;            // the kernel's own draws
     uint8_t *rgn;               // the window region's bytes, NULL with none
-    uint32_t rgn_size;
+    uint32_t rgn_size;          // ...how many, from `rgn` on
+    uint8_t *rgn_raw;           // the run the allocator gave, and its size
+    uint32_t rgn_raw_n;
+    uint32_t rgn_ask;           // the size it was asked at
 } glass_t;
 
 static glass_t G;
@@ -79,8 +82,8 @@ void moy_glass_deinit(void) {
             free_px((moy_buf_row_t *)moy_htab_row(G.bufs, s));
         }
     }
-    if (G.rgn != NULL) {
-        G.px->release(G.rgn, G.rgn_size);
+    if (G.rgn_raw != NULL) {
+        G.px->release(G.rgn_raw, G.rgn_raw_n);
     }
     moy_htab_free(G.owners);
     moy_htab_free(G.bufs);
@@ -428,32 +431,43 @@ int moy_region_set(uint32_t nbytes) {
     if (G.bufs == NULL) {
         return MOY_GLASS_STALE;
     }
-    if (nbytes == G.rgn_size) {
+    if (nbytes == G.rgn_ask) {
         return MOY_GLASS_OK;
     }
     span_t sp[MOY_REGION_ROWS];
     if (rgn_spans(sp) != 0u) {
         return MOY_GLASS_BAD;
     }
-    if (G.rgn != NULL) {
-        G.px->release(G.rgn, G.rgn_size);
-        G.rgn = NULL;
-        G.rgn_size = 0u;
+    if (G.rgn_raw != NULL) {
+        G.px->release(G.rgn_raw, G.rgn_raw_n);
     }
+    G.rgn = G.rgn_raw = NULL;
+    G.rgn_size = G.rgn_raw_n = G.rgn_ask = 0u;
     if (nbytes == 0u) {
         return MOY_GLASS_OK;
     }
-    uint8_t *px = G.px->alloc(nbytes);
-    if (px == NULL && G.pool_rows) {
+    // The allocator's own run for it (moy_glass_px_t.run), its base aligned
+    // inside; a plain allocation where it names none.
+    size_t n = G.px->run != NULL ? G.px->run(nbytes) : nbytes;
+    void *(*get)(size_t) = G.px->block != NULL ? G.px->block : G.px->alloc;
+    uint8_t *raw = get(n);
+    if (raw == NULL && G.pool_rows) {
         G.evictions++;
         moy_glass_evict();
-        px = G.px->alloc(nbytes);
+        raw = get(n);
     }
-    if (px == NULL) {
+    if (raw == NULL) {
         return MOY_GLASS_NOMEM;
     }
-    G.rgn = px;
-    G.rgn_size = nbytes;
+    uintptr_t at = ((uintptr_t)raw + MOY_REGION_ALIGN - 1u) & ~(uintptr_t)(MOY_REGION_ALIGN - 1u);
+    G.rgn_raw = raw;
+    G.rgn_raw_n = (uint32_t)n;
+    G.rgn = (uint8_t *)at;
+    G.rgn_size = ((uint32_t)n - (uint32_t)(at - (uintptr_t)raw)) & ~(MOY_REGION_ALIGN - 1u);
+    G.rgn_ask = nbytes;
+    if (G.px->block != NULL) {
+        memset(G.rgn, 0, G.rgn_size);
+    }
     return MOY_GLASS_OK;
 }
 

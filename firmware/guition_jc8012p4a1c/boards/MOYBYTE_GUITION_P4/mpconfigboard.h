@@ -192,10 +192,12 @@
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
 
 // The window region (native/moy_glass/moy_buf.h): the one run of PSRAM every
-// desk window's buffer is carved from, three 1280x800 desks of RGB565
-// (2000 KiB each) -- five open windows and a maximised one (#96). The desk
-// lends it to a program running full screen (runtime/wm/wm_windowed.py).
-#define MOY_GLASS_REGION_BYTES              (6000 * 1024)
+// desk window's buffer is carved from, about three 1280x800 desks of RGB565
+// -- five open windows and a maximised one (#96) -- rounded to a whole step
+// of the heap's size classes, so the run the desk lends to a program running
+// full screen (runtime/wm/wm_windowed.py) can be had again (modmoy_glass.c,
+// px_run).
+#define MOY_GLASS_REGION_BYTES              (6144 * 1024)
 
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).

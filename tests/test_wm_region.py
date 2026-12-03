@@ -14,7 +14,7 @@ from tests.ws_helpers import build_desktop_ws, select_on_home
 host_canvas.install()
 import device_canvas as dc                                      # noqa: E402
 
-REGION = 3600 * 1024
+REGION = 3712 * 1024
 
 
 def _region_rows():

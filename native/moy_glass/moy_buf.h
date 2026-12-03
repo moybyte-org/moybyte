@@ -83,6 +83,11 @@ typedef struct {
     // The pixel heap's free total and its largest free block, for the census.
     size_t (*free_total)(void);
     size_t (*largest)(void);
+    // The window region's run (NULL: `alloc` at the size asked): `run(n)` the
+    // size to ask for so that the run, once given back, can be had again at
+    // that size, and `block(n)` those bytes, not zeroed, not aligned.
+    size_t (*run)(size_t n);
+    void *(*block)(size_t n);
 } moy_glass_px_t;
 
 typedef struct {

@@ -77,6 +77,27 @@ static size_t px_free_total(void) {
 static size_t px_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
+
+// The window region's run. TLSF keeps a free block in the list of its size
+// class and answers a request from a list whose blocks all hold the request
+// rounded UP to its class: a run given back at exactly the size it was asked
+// at sits one list short and cannot be had at that size again (the Guition
+// P4's 6,144,000-byte region came back as a 6,029,312-byte largest block). So
+// the region asks for a whole class step -- 1/16 of its power of two, coarser
+// than the 1/32 the heap's lists split it into -- and with no alignment, which
+// would ask for more again; the glass aligns its base inside the run.
+static size_t px_run(size_t n) {
+    size_t top = 1u;
+    while (top <= n / 2u) {
+        top <<= 1;
+    }
+    size_t step = top >= 16u ? top / 16u : 1u;
+    return (n + step - 1u) / step * step;
+}
+
+static void *px_block(size_t n) {
+    return heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+}
 #else
 static void *px_alloc(size_t n) {
     return moy_kalloc(n, MOY_KMEM_ZERO);
@@ -92,9 +113,9 @@ static void px_release(void *p, size_t n) {
 static const moy_htab_mem_t glass_mem = { tab_alloc, tab_release };
 #ifdef MOY_ON_BOARD
 static const moy_glass_px_t glass_px = { px_alloc, px_release, px_free_total,
-                                         px_largest };
+                                         px_largest, px_run, px_block };
 #else
-static const moy_glass_px_t glass_px = { px_alloc, px_release, NULL, NULL };
+static const moy_glass_px_t glass_px = { px_alloc, px_release, NULL, NULL, NULL, NULL };
 #endif
 
 static void ready(void) {
