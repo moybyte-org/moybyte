@@ -411,6 +411,9 @@ ALIGN_RIGHT = 2
 # what is under it (the home's card verbs, the Music editor's slot menu), in
 # frame milliseconds.
 LONG_PRESS_MS = 500
+# The console's double click: a second press this soon after the first, in
+# milliseconds.
+DOUBLE_MS = 400
 
 # --- metric slots -------------------------------------------------------------
 # One tuple per kind (`metrics(kind)`); the constants are its indices, and

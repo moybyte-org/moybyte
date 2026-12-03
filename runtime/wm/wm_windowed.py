@@ -249,6 +249,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._installed = None        # the window whose layouts are installed
         self._drawn = None            # ...when its content draws under them
         self._drag_armed = None       # (kind, ox, oy, wx, wy) press-in-strip origin
+        self._strip_press = None      # (kind, ms) the last press on a strip: a double click's first
         self._chip = None             # the taskbar chip a held press went down on
         self._resize = None           # in flight: (kind, press x, press y, start w,
                                       # start h, rubber w, rubber h, edges (RZ_*),

@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   WindowRoute                  the mixin WindowedWM routes input through
 #   WindowRoute._route_key       the keys to the focused window's content
-#   WindowRoute._route_pointer   a press, a drag, a resize, a strip button, the content
+#   WindowRoute._route_pointer   a press, a drag, a double click, a resize, a strip button, the content
 #   WindowRoute._win_at          the topmost window under the pointer
 """The windowed WM's INPUT ROUTING: the keys go to the focused window's
 content (the HOME key and a window's back chevron first), and the pointer
@@ -16,6 +16,8 @@ WM's.
 
 from widgets import rect_in as _in
 from moy_input import PB_MIDDLE as _PB_MIDDLE
+from ticks import _ticks_ms, _ticks_diff
+from ui_draw import DOUBLE_MS as _DOUBLE_MS
 
 _DRAG_MIN = 4                         # px of travel before a press becomes a drag
 
@@ -291,8 +293,15 @@ class WindowRoute:
                 return True
             if (win.saved is None and py < win.y + 1 + win.title_h) \
                     or self._on_row_head(win, px, py):
-                # A strip, or a full-screen row's head, which a drag restores.
+                # A strip, or a full-screen row's head, which a drag restores;
+                # a second press on it within a double click toggles full screen.
                 self._grab = 1
+                now, was = _ticks_ms(), self._strip_press
+                if was is not None and was[0] == key and _ticks_diff(now, was[1]) < _DOUBLE_MS:
+                    self._strip_press = None
+                    self.toggle_max(win)
+                    return True
+                self._strip_press = (key, now)
                 self._drag_armed = (key, px, py, win.x, win.y)
                 return True
         elif not focused:
