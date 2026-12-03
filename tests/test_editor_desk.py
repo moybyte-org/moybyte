@@ -2607,3 +2607,49 @@ def test_the_desk_editor_is_placed_once_while_the_pointer_moves(tmp_path, monkey
         ws.router.handle_input()                # the kernel's input upcall, every loop
         d.frame(DT)
     assert n[0] == 0
+
+
+def _same_frame_tap(drv, x, y):
+    """A tap whose press and release reach the console in one frame, as a
+    slow browser frame delivers a quick one (`web_input.frame_cut`)."""
+    drv.touch(x, y)
+    drv.touch_up()
+    drv.frame(DT)
+    for _ in range(2):
+        drv.frame(DT)
+
+
+def _playing_world(desk):
+    """The World workspace with its game playing, so the frames after a
+    tap that moves nothing walk no layer (`InputRouter._route_taps`)."""
+    ws, drv = desk
+    _tap(drv, ord("4"), 1)
+    _tap(drv, 13, 1)                             # Ctrl+Enter: Play
+    for _ in range(4):
+        drv.frame(DT)
+    assert ws.wm.top_is_player()
+    d = ws.editor_desk
+    return ws, drv, d, next(i for i, p in enumerate(d.panes()) if "scene" in p[0])
+
+
+def test_a_click_on_a_divider_leaves_the_next_tap_to_what_it_lands_on(desk):
+    ws, drv, d, n = _playing_world(desk)
+    (_p, (x, y, w, h), _path) = d.panes()[0]
+    _same_frame_tap(drv, x + w + 3, y + h // 2)
+    zoom = ws.scene_ui.scene_zoom
+    bx, by, bw, bh = d.head(n).rect_of("scene:zoom/tool")
+    _same_frame_tap(drv, bx + bw // 2, by + bh // 2)
+    assert ws.scene_ui.scene_zoom != zoom
+
+
+def test_a_click_on_a_header_leaves_the_next_tap_to_the_panes_body(desk):
+    ws, drv, d, n = _playing_world(desk)
+    zoom = ws.scene_ui.scene_zoom
+    bx, by, bw, bh = d.head(n).rect_of("scene:zoom/tool")
+    _same_frame_tap(drv, bx + bw // 2, by + bh // 2)
+    assert ws.scene_ui.scene_zoom != zoom
+    se = ws.scene_ui.sceneedit
+    rows = len(se.rows)
+    _p, (x, y, w, h), _path = d.panes()[n]
+    _same_frame_tap(drv, x + w - 8, y + h - 8)    # empty world: a tap places an actor
+    assert len(se.rows) == rows + 1

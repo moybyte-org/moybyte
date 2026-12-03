@@ -188,9 +188,14 @@ serving SSH sat on 6 while the P4 sat on 1, and no match formed. Each beacon
 says its sender's channel, negative when pinned. A console whose station is
 free sits on `MOY_MATCH_HOME_CH`; while it hears no peer on its cart it spends
 one beacon tick in `MOY_MATCH_PROBE_EVERY` on the next channel of a probe list
-(6 and 11 first), and a pinned peer heard there is followed to its channel for
-as long as it is heard, so the match forms there with the station still
-associated. A console one of whose open ports heard a frame in the last
+(6 and 11 first), and a pinned peer heard there is followed to its channel
+until it has been silent `MOY_MATCH_FOLLOW_HOLD_MS`, so the match forms there
+with the station still associated, and then the console goes home. The hold
+is longer than a peer's lifetime (`MOY_MATCH_PEER_TTL_MS`) because a console
+that leaves the channel hears nothing more of the peer there (2026-12-03): a
+free T-Deck hosting heard 3 to 7 of ~33 frames in each 12 s of a page a Zero
+relayed, went home in the gaps and lost the page's channel, and the page
+never joined. A console one of whose open ports heard a frame in the last
 `MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
 host was deaf to the Zero buttons on its channel for a probe's tick, and
 every press sent then was lost; while its ports talk it finds no console
@@ -227,6 +232,18 @@ answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
 resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
+
+**A lobby holds a quiet member as long as a channel is followed**
+(2026-12-03). A host keeps its guest, and a guest its host, until no frame of
+it has been heard for `MOY_MATCH_LOBBY_HOLD_MS`, which is
+`MOY_MATCH_FOLLOW_HOLD_MS`. Across the lossy link that hold is sized from
+(§2, two consoles meet on one channel), a host that let its guest go at a
+peer's lifetime showed "Lost" and took the guest back a moment later; past
+the follow hold a free console has gone home and hears a pinned member no
+more, so a longer hold would keep a member it cannot hear. Through the hold
+the Multiplayer screen shows the roster as it was, and "Lost" only once the
+hold ends; a member that leaves says so (LEAVE, CLOSE) and goes at once. A
+live match keeps its own give-up (§3).
 
 **Ports: the link is a device any process opens** (owner, 2026-11-09,
 recorded on #246). Like a socket, the link belongs to no one game: the
