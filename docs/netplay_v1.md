@@ -188,9 +188,14 @@ serving SSH sat on 6 while the P4 sat on 1, and no match formed. Each beacon
 says its sender's channel, negative when pinned. A console whose station is
 free sits on `MOY_MATCH_HOME_CH`; while it hears no peer on its cart it spends
 one beacon tick in `MOY_MATCH_PROBE_EVERY` on the next channel of a probe list
-(6 and 11 first), and a pinned peer heard there is followed to its channel for
-as long as it is heard, so the match forms there with the station still
-associated. A console one of whose open ports heard a frame in the last
+(6 and 11 first), and a pinned peer heard there is followed to its channel
+until it has been silent `MOY_MATCH_FOLLOW_HOLD_MS`, so the match forms there
+with the station still associated, and then the console goes home. The hold
+is longer than a peer's lifetime (`MOY_MATCH_PEER_TTL_MS`) because a console
+that leaves the channel hears nothing more of the peer there (2026-12-03): a
+free T-Deck hosting heard 3 to 7 of ~33 frames in each 12 s of a page a Zero
+relayed, went home in the gaps and lost the page's channel, and the page
+never joined. A console one of whose open ports heard a frame in the last
 `MOY_MATCH_PORT_HOLD_MS` probes nothing (2026-12-02, #85): a Party Pack
 host was deaf to the Zero buttons on its channel for a probe's tick, and
 every press sent then was lost; while its ports talk it finds no console
