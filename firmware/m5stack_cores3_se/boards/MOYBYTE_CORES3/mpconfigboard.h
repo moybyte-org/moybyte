@@ -51,9 +51,12 @@
 #define MOY_KERNEL_PANEL_H                  (240)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
-// The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend
-// and kback, at up to this many frames a second.
-#define MOY_KERNEL_BOOT_PLAY                (1)
+// The boot animation (native/moy_kernel/moy_boot.h): moy_lcd's kblit, klend,
+// kback and kband, at up to this many frames a second. Off here while the
+// VM's catalogue scan (moy_store.catalogue) holds the store's lock across the
+// whole scan: on this card, which shares the panel's bus and D/C pad, that
+// hold ran to 2.5 s beside the animation and the boot to 2.6-3.5 s longer.
+#define MOY_KERNEL_BOOT_PLAY                (0)
 #define MOY_BOOT_PLAY_FPS                   (30)
 #define MOY_VM_STOP                         (1)
 
