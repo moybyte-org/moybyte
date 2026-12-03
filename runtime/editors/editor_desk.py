@@ -2210,7 +2210,7 @@ class EditorDesk(Layer):
             return True
         if click:
             if self.alone() is None and self._host.split_at(px, py):
-                self._on_div = True
+                self._on_div = down         # a click's release came with it
                 self._press = None
                 self._host.point(px, py, click, down)
                 ws.mark_dirty()
@@ -2253,8 +2253,8 @@ class EditorDesk(Layer):
         if click and py < r[1] + head:
             self._head_down = n         # its drag and release are the header's too
         if py < r[1] + head or self._head_down == n:
-            if not down and not click:
-                self._head_down = None
+            if not down:
+                self._head_down = None  # its release, a click's in its press's frame
             if click or down or self._head_down is not None:
                 self._head_due = True   # the header's pass answers it: a whole frame
             self.head(n).handle_pointer(px, py, click)
