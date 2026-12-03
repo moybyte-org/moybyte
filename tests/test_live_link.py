@@ -103,7 +103,9 @@ class Air:
     """ESP-NOW for the twins (UDP, moy_link_host.c's datagrams) and the
     consoles (test_espnow_link's fake radios): every frame to every station
     but its sender, a unicast to its address alone. `cut` drops what the
-    stations it names send; `deaf` drops everything."""
+    stations it names send; `deaf` drops everything. `ch`, where set, is the
+    twins' channel (their MOY_AIR_CH): a console hears a twin, and a twin a
+    console, only while the console's station is on it."""
 
     def __init__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -113,6 +115,7 @@ class Air:
         self.radios = {}
         self.cut = set()
         self.deaf = False
+        self.ch = None
         self.sent = 0
         self.lock = threading.Lock()
         self.alive = True
@@ -142,12 +145,18 @@ class Air:
             self.sent += 1
             if self.deaf or src in self.cut:
                 return
+            r = self.radios.get(src)
             for mac, addr in self.twins.items():
-                if mac != src and dst in (BCAST, mac):
+                if mac != src and dst in (BCAST, mac) and self._hears(r):
                     self.sock.sendto(src + payload, addr)
             for mac, r in self.radios.items():
-                if mac != src and dst in (BCAST, mac):
+                if mac != src and dst in (BCAST, mac) and (
+                        src in self.radios or self._hears(r)):
                     r.inbox.append((src, payload))
+
+    def _hears(self, radio):
+        """Whether `radio` (None: a twin) and the twins share a channel."""
+        return radio is None or self.ch is None or E._ch(radio) == self.ch
 
     def close(self):
         self.alive = False
