@@ -176,6 +176,7 @@
 #include "soc/spi_periph.h"
 #endif
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 // The SHARED banded-flush engine (native/moy_flush, staged per board.toml).
 // It brings the FreeRTOS headers, the traceISR_EXIT_TO_SCHEDULER guard the
@@ -334,6 +335,7 @@ static uint8_t s_madctl;
 // never across a drain that lets the GIL go.
 static volatile int s_sd_guard;
 static void moy_lcd_sd_gate(int on);
+static SemaphoreHandle_t s_turn;    // THE BUS'S TURN, below
 
 // THE BOARD'S HALF of the engine (moy_flush.h): the ST7789/esp_lcd transport,
 // which is the one thing Phase C said the two S3 panels can never share. All
@@ -551,6 +553,10 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     };
     MOY_LCD_TRY(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)MOY_LCD_SPI_HOST,
                                            &io_cfg, &s_io), "panel_io_spi");
+    if (s_turn == NULL) {
+        StaticSemaphore_t *turn = moy_kalloc(sizeof *turn, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+        s_turn = turn != NULL ? xSemaphoreCreateRecursiveMutexStatic(turn) : NULL;
+    }
 
     esp_lcd_panel_dev_config_t panel_cfg = {
         // No panel reset GPIO: the T-Deck wires none and the CoreS3's is its
@@ -880,11 +886,43 @@ static void moy_lcd_frame_end(bool ok) {
     moy_fold_end();
 }
 
-// The boot animation's band in flight: queued, the store's lock kept for it.
+// The boot animation's band in flight: queued, the bus's turn kept for it.
 static bool s_kband_held;
 
+// THE BUS'S TURN. While the engine is lent, the animation's bands and the
+// card's transfers share the host: a band holds the turn from its window's
+// arm to its landing, a card transfer (moy_lcd_card_gate) while it runs, and
+// a transfer that waits goes first, so it waits out one band at most. The
+// store's lock is no part of it: a store op that holds the lock across many
+// transfers (the catalogue's scan) leaves the animation the bus between
+// them. A recursive mutex (a card transfer inside a gate the same task
+// holds), in PSRAM, made with the bus.
+static uint32_t s_turn_card_wants;
+
+static void turn_card(int on) {
+    if (s_turn == NULL) {
+        return;
+    }
+    if (on) {
+        __atomic_add_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
+        xSemaphoreTakeRecursive(s_turn, portMAX_DELAY);
+        __atomic_sub_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
+    } else {
+        xSemaphoreGiveRecursive(s_turn);
+    }
+}
+
+// The band's take: after a card transfer that waits, which a give does not
+// hand the turn to (the giver could take it again first).
+static void turn_band(void) {
+    while (__atomic_load_n(&s_turn_card_wants, __ATOMIC_ACQUIRE) != 0u) {
+        esp_rom_delay_us(20);
+    }
+    xSemaphoreTakeRecursive(s_turn, portMAX_DELAY);
+}
+
 // Until the band in flight has gone (a command waits out every color
-// transfer before it), and the store's lock let go.
+// transfer before it), and the bus's turn let go.
 static esp_err_t moy_lcd_kband_land(void) {
     if (!s_kband_held) {
         return ESP_OK;
@@ -894,7 +932,7 @@ static esp_err_t moy_lcd_kband_land(void) {
     if (s_sd_guard) {
         MOY_LCD_DC_PAD(true);
     }
-    moy_store_unlock();
+    xSemaphoreGiveRecursive(s_turn);
     return e;
 }
 
@@ -907,19 +945,19 @@ int moy_lcd_kland(void) {
 // internal SRAM the DMA reaches, written as a window of its own. It returns
 // once the band is queued, its rows read until the next band, kland, kblit
 // or kback has waited it out, so the next band is drawn while this one goes.
-// The store's lock is held from the window's arm to the band's end, so no
+// The bus's turn is held from the window's arm to the band's end, so no
 // card transfer shares the bus with it, and each band arms its own window
-// once the one before has landed and the lock been let go, so the card may
+// once the one before has landed and the turn been let go, so the card may
 // take the bus between two of them.
 int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
-    if (s_panel == NULL) {
+    if (s_panel == NULL || s_turn == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t landed = moy_lcd_kband_land();
     if (landed != ESP_OK) {
         return landed;
     }
-    moy_store_lock();
+    turn_band();
     MOY_LCD_DC_PAD(false);
     uint8_t p[4];
     int x1 = x + w - 1;
@@ -940,7 +978,7 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (s_sd_guard) {
         MOY_LCD_DC_PAD(true);
     }
-    moy_store_unlock();
+    xSemaphoreGiveRecursive(s_turn);
     return e;
 }
 
@@ -1054,7 +1092,11 @@ static void sd_gate(int on, bool gil) {
             } else {
                 moy_flush_kdrain();
             }
+            #ifdef MOY_LCD_DC_IS_MISO
+            turn_card(1);           // not under a band in flight
             MOY_LCD_DC_PAD(true);
+            turn_card(0);
+            #endif
         }
     } else {
         portENTER_CRITICAL(&s_guard_mux);
@@ -1069,12 +1111,19 @@ static void moy_lcd_sd_gate(int on) {
     sd_gate(on, false);
 }
 
-#ifdef MOY_LCD_DC_IS_MISO
-// native/moy_sd's every card transfer, the card's MISO being the D/C pad.
+// native/moy_sd's every card transfer: the bus's turn, and where the card's
+// MISO is the D/C pad, the pad.
 void moy_lcd_card_gate(int on) {
+    if (on) {
+        turn_card(1);
+    }
+    #ifdef MOY_LCD_DC_IS_MISO
     sd_gate(on, false);
+    #endif
+    if (!on) {
+        turn_card(0);
+    }
 }
-#endif
 
 static mp_obj_t moy_lcd_sd_guard(mp_obj_t on_in) {
     sd_gate(mp_obj_is_true(on_in), true);

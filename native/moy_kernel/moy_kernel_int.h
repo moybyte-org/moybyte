@@ -194,8 +194,9 @@ int MOY_KERNEL_PANEL(show)(const uint16_t *fb);
 // land, blit or back waits it out. `px` is read until then where the glass
 // ships the rows as they are (the T-Deck), and only until band returns
 // where it turns them into a slot of its own first (the Guition S3). Where
-// the card shares the bus (the T-Deck) the store's lock is held from its
-// arm until it has landed. Every edge on a multiple of 8: the Guition S3's
+// the card shares the bus (the T-Deck) the bus's turn is held from its arm
+// until it has landed, and a card transfer waits one band at most
+// (modmoy_lcd.c, THE BUS'S TURN). Every edge on a multiple of 8: the Guition S3's
 // panel takes no window off its 8-pixel grid.
 int MOY_KERNEL_PANEL(band)(const uint16_t *px, int x, int y, int w, int rows);
 int MOY_KERNEL_PANEL(land)(void);

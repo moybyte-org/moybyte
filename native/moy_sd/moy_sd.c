@@ -56,10 +56,11 @@
 
 #define MOY_SD_KHZ 20000
 
-// A card whose MISO is the panel's D/C pad (the CoreS3's) is reached only with
-// the panel's gate held: the feeder drained and the pad turned to the card
-// (native/moy_lcd's moy_lcd_card_gate, counted, so a volume op that holds it
-// already nests). Weak: a board whose card has a pad of its own calls nothing.
+// A card on the SPI panel's host is reached only with the panel's gate held:
+// the bus's turn, and where the card's MISO is the panel's D/C pad (the
+// CoreS3's), the feeder drained and the pad turned to the card
+// (native/moy_lcd's moy_lcd_card_gate, which nests). Weak: a board without
+// that panel calls nothing.
 #if __has_include("moy_lcd.h")
 #include "moy_lcd.h"
 #else

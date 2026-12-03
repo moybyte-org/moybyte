@@ -138,7 +138,9 @@ void moy_vol_unwind(void);                      // close every file still open
 //     littlefs call (moy_kvfs.c), so the VM's Python waits for a program's op
 //     at a library call's edge and never inside one;
 //   * on the T-Deck the panel's kick takes it, so no frame starts while a
-//     task holds the card's bus (modmoy_lcd.c).
+//     task holds the card's bus (modmoy_lcd.c); the boot animation's bands
+//     take the bus's turn instead, which each card transfer takes, so a
+//     store op that holds the lock does not hold them off between transfers.
 //
 // An op that walks a folder entry by entry (a free name tried after another,
 // a tree copied file by file) calls moy_store_yield between entries: where
