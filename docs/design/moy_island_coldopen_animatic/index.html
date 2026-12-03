@@ -1,0 +1,3509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moy Island — Cold Open Animatic (41.5 s)</title>
+<style>
+  :root {
+    --bg: #11131a;
+    --panel: #191d28;
+    --panel2: #212636;
+    --border: #31384d;
+    --text: #e8ebf4;
+    --muted: #98a2bd;
+    --accent: #ffec27;
+    --moy: #83769c;
+    --zip: #ff004d;
+    --chill: #29adff;
+    --doodle: #ffec27;
+    --boom: #00e436;
+    --grim: #585d6b;
+    --cog: #ffa300;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.4;
+    user-select: none;
+  }
+  .app {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+  .title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #fff1e8;
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .telemetry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .pill {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .pill.time { color: #fff1e8; font-weight: 700; }
+  .pill.light { color: #ffccaa; }
+  .pill.cue { color: #a1e6e6; }
+  .pill.live { background: #2e5566; border-color: #29adff; color: #fff1e8; }
+
+  .stage-wrap {
+    background: #090b10;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .canvas-frame {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    border: 2px solid #393d47;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+    touch-action: none;
+  }
+  canvas#screen {
+    display: block;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .frame-caption {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .frame-caption strong { color: #fff1e8; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  .ctrl-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 10px;
+    cursor: pointer;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  button:hover { background: #2c3347; border-color: #4c5678; }
+  button:active { transform: translateY(1px); }
+  button.primary {
+    background: #334066;
+    border-color: #5e78c4;
+    color: #fff1e8;
+    font-weight: 700;
+  }
+  button.active {
+    background: #402e66;
+    border-color: #b7a1e6;
+    color: #fff1e8;
+  }
+  button.warn {
+    background: #552832;
+    border-color: #ff004d;
+    color: #fff1e8;
+  }
+  .divider {
+    width: 1px;
+    height: 20px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+
+  .scrubber-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .beats-row {
+    position: relative;
+    height: 16px;
+    width: 100%;
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .beat-tag {
+    position: absolute;
+    top: 0;
+    height: 16px;
+    border-left: 1px solid #454e6b;
+    padding-left: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scrub-track {
+    position: relative;
+    height: 36px;
+    background: #0d1017;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .shot-seg {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-right: 1px solid #0d1017;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    font-size: 10px;
+    color: rgba(255, 241, 232, 0.85);
+    overflow: hidden;
+    padding: 0 2px;
+    transition: filter 0.1s;
+  }
+  .shot-seg:hover { filter: brightness(1.25); }
+  .shot-seg.current {
+    outline: 2px solid #fff1e8;
+    outline-offset: -2px;
+    z-index: 2;
+  }
+  .shot-seg .snum { font-weight: 700; line-height: 1.1; }
+  .shot-seg .sname { font-size: 8.5px; opacity: 0.82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #ffec27;
+    box-shadow: 0 0 6px #ffec27;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .shot-meta {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 16px;
+    font-size: 12px;
+  }
+  @media (max-width: 720px) {
+    .shot-meta { grid-template-columns: 1fr; }
+  }
+  .meta-head {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 5px;
+    margin-bottom: 2px;
+  }
+  .meta-head .shot-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #fff1e8;
+  }
+  .meta-head .shot-span { color: var(--accent); font-size: 12px; }
+  .meta-label { color: var(--muted); font-weight: 700; margin-right: 4px; }
+
+  .shot-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+    gap: 5px;
+  }
+  .shot-btn {
+    text-align: left;
+    padding: 5px 7px;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    border-left: 3px solid var(--border);
+  }
+  .shot-btn .sb-top {
+    display: flex;
+    justify-content: space-between;
+    color: #fff1e8;
+    font-weight: 700;
+  }
+  .shot-btn .sb-sub {
+    color: var(--muted);
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shot-btn.current {
+    background: #2b324a;
+    border-color: #fff1e8;
+  }
+  .hint-bar {
+    color: var(--muted);
+    font-size: 11px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="title-group">
+      <h1>Moy Island — Cold Open Animatic</h1>
+      <span class="subtitle">Stand-in storyboard player · 16 shots · 41.5 s (498 fr @ 12 fps) · MOY64</span>
+    </div>
+    <div class="telemetry">
+      <span id="timePill" class="pill time">00.00 s / 41.50 s · fr 000</span>
+      <span id="lightPill" class="pill light">Morning Sunrise</span>
+      <span id="cuePill" class="pill cue">M1: Sunrise Theme</span>
+    </div>
+  </header>
+
+  <section class="stage-wrap">
+    <div id="canvasFrame" class="canvas-frame" title="Click to toggle play/pause; hold 1.0 s to skip to map">
+      <canvas id="screen" width="340" height="200"></canvas>
+    </div>
+    <div class="frame-caption">
+      <span id="framingInfo"><strong>Desk 340×200</strong> (P4 3× crop of shared 384×240 world)</span>
+      <span id="audioInfo">Audio: click Play or press Space to unlock WebAudio</span>
+    </div>
+  </section>
+
+  <section class="controls">
+    <div class="ctrl-group">
+      <button id="btnPlay" class="primary">▶ Play</button>
+      <button id="btnPrev" title="Previous shot (Left Arrow)">⏮ Prev</button>
+      <button id="btnNext" title="Next shot (Right Arrow)">Next ⏭</button>
+      <button id="btnRestart" title="Restart from 0.0 s (R)">↺ 0.0 s</button>
+      <button id="btnLoop" title="Loop current shot (L)">Loop Shot: OFF</button>
+      <button id="btnMute" title="Mute / unmute WebAudio (M)">Sound: ON</button>
+    </div>
+    <div class="ctrl-group">
+      <button id="btnDesk" class="active" title="Desk 340×200 framing (F)">Desk 340×200</button>
+      <button id="btnTdeck" title="T-Deck 320×240 framing (F)">T-Deck 320×240</button>
+      <span class="divider"></span>
+      <button id="btnScaleAuto" class="active">Auto</button>
+      <button id="btnScale1">1×</button>
+      <button id="btnScale2">2×</button>
+      <button id="btnScale3">3×</button>
+      <span class="divider"></span>
+      <button id="btnSafe" title="Show shared safe box x=38..348, y=26..214 (S)">Safe Box: OFF</button>
+      <button id="btnLabels" class="active" title="Show minimal stand-in labels">Labels: ON</button>
+    </div>
+  </section>
+
+  <section class="scrubber-panel">
+    <div id="beatsRow" class="beats-row"></div>
+    <div id="scrubTrack" class="scrub-track">
+      <div id="playhead" class="playhead" style="left:0%"></div>
+    </div>
+    <div id="shotGrid" class="shot-grid"></div>
+  </section>
+
+  <section class="shot-meta">
+    <div class="meta-head">
+      <span id="metaTitle" class="shot-title">Shot 01 — Terrace &amp; Bay Establishing</span>
+      <span id="metaSpan" class="shot-span">0.00–3.50 s (3.50 s · 42 fr)</span>
+    </div>
+    <div><span class="meta-label">Action:</span><span id="metaAction"></span></div>
+    <div><span class="meta-label">Camera:</span><span id="metaCamera"></span></div>
+    <div><span class="meta-label">Sound:</span><span id="metaSound"></span></div>
+    <div><span class="meta-label">Lighting:</span><span id="metaLight"></span></div>
+  </section>
+
+  <div class="hint-bar">
+    <span>Keys: <strong>Space</strong> Play/Pause · <strong>←/→</strong> Prev/Next Shot · <strong>L</strong> Loop Shot · <strong>M</strong> Mute · <strong>F</strong> Desk/T-Deck · <strong>S</strong> Safe Box</span>
+    <span><strong>Hold ANY key or hold canvas for 1.0 s</strong> → skip straight to Shot 16 Map (no dead time)</span>
+  </div>
+</div>
+
+<script>
+/* === ENGINE_START === */
+// Pure deterministic indexed MOY64 stand-in renderer (zero DOM dependencies).
+// Shared world canvas: 384x240. Desk crop: 340x200 (ox=22, oy=20). T-Deck crop: 320x240 (ox=32, oy=0).
+// Shared safe box: x=38..348, y=26..214.
+
+const WORLD_W = 384;
+const WORLD_H = 240;
+const TOTAL_DURATION = 41.5;
+const SKIP_TARGET_T = 39.25;
+
+const FRAMINGS = {
+  desk:  { w: 340, h: 200, ox: 22, oy: 20, label: "Desk 340×200", desc: "P4 3× crop (x=22..362, y=20..220) of 384×240" },
+  tdeck: { w: 320, h: 240, ox: 32, oy: 0,  label: "T-Deck 320×240", desc: "1× native crop (x=32..352, y=0..240) of 384×240" },
+};
+
+// Exact MOY64_RGB from device/device_canvas.py
+const MOY64_HEX =
+  "0000001d2b537e2553008751ab52365f574fc2c3c7fff1e8ff004dffa300ffec2700e43629adff83769cff77a8ffccaa" +
+  "e6a1a1e6b9a1e6d2a1aee6a1a1e6d1a1d1e6a1b4e6b7a1e6d8a1e6e6a1cae6a1b1a1e6e68c6b4da88d7966502eccbf9f" +
+  "50734757382b857a6d9e936ae0582de0992dd2e02d30e02d2de08a2de0e02d8ae0512de0a72de0e02dc4e02d7871e02d" +
+  "dae1f2afb6c7828899585d6be6dcd38c857e393d47292929662e2e66492e2e66552e55662e3e66402e66662e60662e45";
+
+const MOY64_RGB = new Uint8Array(64 * 3);
+for (let i = 0; i < 64; i++) {
+  MOY64_RGB[i * 3 + 0] = parseInt(MOY64_HEX.slice(i * 6 + 0, i * 6 + 2), 16);
+  MOY64_RGB[i * 3 + 1] = parseInt(MOY64_HEX.slice(i * 6 + 2, i * 6 + 4), 16);
+  MOY64_RGB[i * 3 + 2] = parseInt(MOY64_HEX.slice(i * 6 + 4, i * 6 + 6), 16);
+}
+
+// High bit 0x40 marks "emissive / protected" pixels (gems, flashes, hold ring) that keep their raw MOY64 index
+// under dim/monochrome lighting shifts (except during the 2-frame white-gold burst flash).
+const EM = 64;
+
+function nearestMoy64(r, g, b, candidates) {
+  let best = 0;
+  let bestD = 1e12;
+  const list = candidates || null;
+  const n = list ? list.length : 64;
+  for (let k = 0; k < n; k++) {
+    const i = list ? list[k] : k;
+    const dr = MOY64_RGB[i * 3] - r;
+    const dg = MOY64_RGB[i * 3 + 1] - g;
+    const db = MOY64_RGB[i * 3 + 2] - b;
+    const d = dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11;
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+
+const GREY_INDICES = [0, 55, 54, 51, 5, 50, 53, 49, 6, 48, 52, 7];
+
+function buildPalTable(fn) {
+  const lut = new Uint8Array(128);
+  for (let i = 0; i < 64; i++) {
+    const r = MOY64_RGB[i * 3], g = MOY64_RGB[i * 3 + 1], b = MOY64_RGB[i * 3 + 2];
+    lut[i] = fn(i, r, g, b, false);
+    lut[i | 64] = fn(i, r, g, b, true);
+  }
+  return lut;
+}
+
+// Whole-palette lighting shift LUTs (every output is an exact MOY64 index 0..63!)
+const LIGHTING_LUTS = {
+  MORNING: buildPalTable((i) => i),
+  CRT_CYAN: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    return nearestMoy64(r * 0.72, g * 0.90 + 10, Math.min(255, b * 1.08 + 20));
+  }),
+  CRT_CYAN_DIP: buildPalTable((i, r, g, b, em) => {
+    if (i === 0) return 0;
+    if (em) return nearestMoy64(r * 0.65, g * 0.72, b * 0.80);
+    return nearestMoy64(r * 0.52, g * 0.68 + 6, Math.min(255, b * 0.88 + 14));
+  }),
+  OVERLOAD_1: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    return nearestMoy64(Math.min(255, r * 1.12 + 16), g * 0.94, b * 0.84);
+  }),
+  OVERLOAD_2: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    return nearestMoy64(Math.min(255, r * 1.24 + 34), g * 0.84 + 6, b * 0.68);
+  }),
+  FLASH: buildPalTable((i, r, g, b) => {
+    const l = 0.30 * r + 0.59 * g + 0.11 * b;
+    if (l < 36) return 15;
+    if (l < 110) return 18;
+    return 7;
+  }),
+  POWER_OUT: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    const l = 0.30 * r + 0.59 * g + 0.11 * b;
+    const sr = r * 0.48 + l * 0.52;
+    const sg = g * 0.48 + l * 0.52;
+    const sb = b * 0.48 + l * 0.52;
+    return nearestMoy64(sr * 0.72, sg * 0.75 + 4, Math.min(255, sb * 0.92 + 16));
+  }),
+  DIM_OVERCAST: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    const l = 0.30 * r + 0.59 * g + 0.11 * b;
+    const sr = r * 0.68 + l * 0.32;
+    const sg = g * 0.68 + l * 0.32;
+    const sb = b * 0.68 + l * 0.32;
+    return nearestMoy64(sr * 0.80, sg * 0.83 + 2, Math.min(255, sb * 0.95 + 10));
+  }),
+  SHOCK_FLASH: buildPalTable((i, r, g, b, em) => {
+    if (em) return i;
+    if (i === 0) return 55;
+    return nearestMoy64(Math.min(255, r * 1.15 + 32), Math.min(255, g * 1.15 + 34), Math.min(255, b * 1.15 + 24));
+  }),
+  DRAINED_MONO: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    const l = 0.30 * r + 0.59 * g + 0.11 * b;
+    const scaled = l * 0.88;
+    return nearestMoy64(scaled, scaled, scaled + 5, GREY_INDICES);
+  }),
+  DEEP_SHADOW: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    return nearestMoy64(r * 0.56, g * 0.59, Math.min(255, b * 0.78 + 12));
+  }),
+  HOPEFUL: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    const l = 0.30 * r + 0.59 * g + 0.11 * b;
+    const sr = r * 0.78 + l * 0.22;
+    const sg = g * 0.78 + l * 0.22;
+    const sb = b * 0.78 + l * 0.22;
+    return nearestMoy64(Math.min(255, sr * 0.96 + 10), Math.min(255, sg * 0.94 + 6), Math.min(255, sb * 0.96 + 4));
+  }),
+  BROKEN_HUB: buildPalTable((i, r, g, b, em) => {
+    if (em || i === 0) return i;
+    const l = 0.30 * r + 0.59 * g + 0.11 * b;
+    const sr = r * 0.52 + l * 0.48;
+    const sg = g * 0.52 + l * 0.48;
+    const sb = b * 0.52 + l * 0.48;
+    return nearestMoy64(sr * 0.72, sg * 0.76 + 4, Math.min(255, sb * 0.92 + 14));
+  }),
+};
+
+// Beat brackets & 16 exact shots from docs/design/moy_island_coldopen_script_2026-12.md
+const BEATS = [
+  { name: "1. Setup", start: 0.0, end: 8.0 },
+  { name: "2. Escalation", start: 8.0, end: 17.0 },
+  { name: "3. Burst", start: 17.0, end: 24.0 },
+  { name: "4. Consequence", start: 24.0, end: 36.5 },
+  { name: "5. CTA", start: 36.5, end: 41.5 },
+];
+
+const SHOTS = [
+  {
+    id: 1, code: "01", name: "Island Sunrise & Zip", start: 0.00, end: 3.50, beat: "1. Setup",
+    color: "#e0992d", cue: "M1: Sunrise Theme", lighting: "Morning Sunrise",
+    camera: "Wide establishing. 4 px parallax settle R→L (0.0–2.0 s), then lock.",
+    action: "Golden sunrise; Zip blasts L→R (1.5 s) leaving 3 puffs, 0.4 s peace (bird peers down), Zip blasts back R→L faster (2.3 s) spinning grass tuft.",
+    sound: "M1 marimba + flute, surf, birds; doppler ZOOOM, 0.4 s quiet + chirp, higher reverse ZOOOOM.",
+  },
+  {
+    id: 2, code: "02", name: "Moy Polishes & Taps A", start: 3.50, end: 8.00, beat: "1. Setup",
+    color: "#83769c", cue: "M1: Sunrise Theme", lighting: "Morning Sunrise + CRT Wake",
+    camera: "Medium terrace. 0.5 s gentle push-in, then static.",
+    action: "Moy polishes CRT (squeak-squeak), beams at glint, sets cloth down, climbs stool in 2 bounces, politely taps A; CRT wakes & sags.",
+    sound: "M1 pluck, 2 squeaks, sparkle ding, 2 stool clacks, crisp A click, boot ba-ding sagging low.",
+  },
+  {
+    id: 3, code: "03", name: "Slow Loading Bar CU", start: 8.00, end: 11.50, beat: "2. Escalation",
+    color: "#29adff", cue: "M2: Slow Load", lighting: "CRT Cyan Focus",
+    camera: "Close-up insert on CRT bezel. Static.",
+    action: "Bar crawls 2 steps, stalls dead 0.7 s, shudders, coughs a pixel off-screen (1-fr dim dip), slips back 1, wheezes right. Moy's eyes blink happily in bezel.",
+    sound: "M2 ticking pizzicato; drive chugs, 0.7 s dead pause, dry khh-bep cough + bloop, weary chug.",
+  },
+  {
+    id: 4, code: "04", name: "Zip Skids In & Taps", start: 11.50, end: 14.00, beat: "2. Escalation",
+    color: "#ff004d", cue: "M2: Slow Load + Rimshot", lighting: "Morning + Stuttering CRT",
+    camera: "Medium two-shot (Shot 02 plane). 2 px recoil left on Zip's skid.",
+    action: "Moy nods happily. Zip skids in R→L (11.7 s), eyes bar, glances at Moy, taps smoking sneaker faster (2→4→6 Hz), eye twitches, locks onto A.",
+    sound: "Rubber SKRRRT + curious chirp; accelerating sneaker taps synced to nervous M2 rimshot.",
+  },
+  {
+    id: 5, code: "05", name: "Zip Mashes A (CU)", start: 14.00, end: 17.00, beat: "2. Escalation",
+    color: "#e0582d", cue: "M3: Overload Build", lighting: "Overload Flicker",
+    camera: "Tight deck insert (48×48 CU). Static Stage 1, shake 1→2→3 px.",
+    action: "Stage 1: 2 test taps. Stage 2: 4 brisk hits → wet burp & pipe steam. Stage 3: 12 Hz smear blur, sparks, red-hot pipes, CRT snow; worried Moy leans in bottom-left.",
+    sound: "Escalating clacks → TAKATAKA!, metallic BURP, rising steam whistle, chromatic M3 → hard cut at 17.0 s.",
+  },
+  {
+    id: 6, code: "06", name: "The Beat & Burst", start: 17.00, end: 20.00, beat: "3. Burst",
+    color: "#fff1e8", cue: "TACET (Silence + FX)", lighting: "Overheat → Flash → Power-Out",
+    camera: "Medium-wide (framed higher for crown sky). Static on hold, 4 px shake on burst.",
+    action: "0.75 s dead freeze (bulged machine, hovering finger; 17.45 s tiny pffft + bolt drop). 2-fr index-7 flash, 5 gems pop upward-right, Moy tumbles softly, Zip bolts right.",
+    sound: "Music tacet. 0.75 s silence + mouse pffft + bolt tink → KA-BOING + 5 pitched cork pops → grass thud → Eep! + ZOOOM!",
+  },
+  {
+    id: 7, code: "07", name: "Five Gems Break Zones", start: 20.00, end: 24.00, beat: "3. Burst",
+    color: "#585d6b", cue: "M4: Five Breaks", lighting: "Power-Out Dim",
+    camera: "Wide panorama (Shot 01 framing). Crisp 1 px micro-shakes on each impact.",
+    action: "5 gem arcs strike L→R every 0.45 s: Peak drains grey, Maze shuffles, Cove reverses, Theatre pops dark, Valley bricks curl into spaghetti.",
+    sound: "5 whistles into 5 zone stingers (drain, clack, scratch-rev, power-down vacuum, rubber boing) → muted bass.",
+  },
+  {
+    id: 8, code: "08", name: "Guardian: Zip", start: 24.00, end: 25.50, beat: "4. Consequence",
+    color: "#ff004d", cue: "M5: Zip", lighting: "Dim Overcast",
+    camera: "Medium Brick Valley (coiled spaghetti road + red gem left). Static.",
+    action: "Zip streaks L→R (24.0–24.35 s), vanishes, skids back R→L (24.5–24.9 s) staring guiltily left at curled bricks & red gem with sweatdrop.",
+    sound: "M5 snare flutter; double WHOOSH-SKRRRT + guilty descending squeak.",
+  },
+  {
+    id: 9, code: "09", name: "Guardian: Chill", start: 25.50, end: 27.00, beat: "4. Consequence",
+    color: "#29adff", cue: "M5: Chill", lighting: "Dim Overcast",
+    camera: "Medium Chord Cove (rock centre-left, staff bay right, blue gem bottom-right). Static.",
+    action: "Notes, waves & tail-first pixel fish scroll backwards behind Chill. Chill lounges in shades facing down-right (never looks back), taps foot, gives 1 cool nod.",
+    sound: "M5 2-note backwards bass groove + reverse water slosh + tiny reversed fish bloop.",
+  },
+  {
+    id: 10, code: "10", name: "Guardian: Doodle", start: 27.00, end: 28.75, beat: "4. Consequence",
+    color: "#828899", cue: "M5: Doodle", lighting: "Drained Monochrome",
+    camera: "Medium Paint Peak (drained grey mountain, bright yellow gem in bucket right). Static.",
+    action: "All-grey Doodle checks grey belly, gasps in horror, glares dead-centre into camera, whips brush → grey paint splat sticks 0.35 s on upper-right lens & squeaks down.",
+    sound: "M5 indignant oboe trill, gasp, brush SWISH, wet SPLAT, rubbery window-wiper squeeeak.",
+  },
+  {
+    id: 11, code: "11", name: "Guardian: Boom", start: 28.75, end: 30.75, beat: "4. Consequence",
+    color: "#00e436", cue: "M5: Boom", lighting: "Dim Overcast + Rim Flash",
+    camera: "Medium Foley Theatre. Static until bellow, then hard 4 px shake (0.6 s).",
+    action: "0.35 s dead silence. Boom pops through curtains, checks dark marquee, inhales huge & bellows shockwaves → bewildered cloud drops & PLOPS flat onto roof; Boom blinks up.",
+    sound: "0.35 s silence, deep inhale, giant BWAAA?! + brass blast, descending whistle, soft pillowy PLOP!",
+  },
+  {
+    id: 12, code: "12", name: "Guardian: Grim", start: 30.75, end: 32.50, beat: "4. Consequence",
+    color: "#393d47", cue: "M5: Grim", lighting: "Dim Overcast",
+    camera: "Medium Maze Meadow (scrambled hedges, obsidian arch right, obsidian gem left). Static.",
+    action: "Grim steps out facing left at dizzy spinning guard-bot, 0.5 s deadpan hold, tiny smirk + nod, ducks back inside. Tiny pink bunny ear peeks behind left hedge & ducks down.",
+    sound: "Instant quiet! Lone dry bassoon note, soft bot whirr, deadpan hmmph, tiny muffled bunny squeak.",
+  },
+  {
+    id: 13, code: "13", name: "Cog & Endless Blueprint", start: 32.50, end: 35.00, beat: "4. Consequence",
+    color: "#ffa300", cue: "M6: Cog March", lighting: "Power-Out Dim",
+    camera: "Medium terrace (Shot 02/06 plane). Static.",
+    action: "Cog marches in L→R with wrench, flicks blueprint shooting past Moy's feet & unrolling endlessly off-right; turns to flip crown hatch open & freezes rigid.",
+    sound: "M6 quirky ticking march, paper FWIP-rrrrroll!, metal hatch CLANK-creak → abrupt musical stop!",
+  },
+  {
+    id: 14, code: "14", name: "Five Empty Sockets CU", start: 35.00, end: 36.50, beat: "4. Consequence",
+    color: "#ab5236", cue: "M6: Deflated Slide", lighting: "Deep Shadow Insert",
+    camera: "Close-up insert on crown arch (48×48 CU Cog). Static.",
+    action: "Dust drifts from centre socket; Cog's wrench taps rim twice (tink-tink!). 1.0 s hold: orange goggles rise bottom-left scanning all 5 hollow sockets, shoulders slump.",
+    sound: "Deflated downward trombone/synth slide, two hollow tink-tink echoes, quiet Cog sigh (hmmm…).",
+  },
+  {
+    id: 15, code: "15", name: "Moy's Resolve", start: 36.50, end: 39.25, beat: "5. CTA",
+    color: "#b7a1e6", cue: "M6: Hero Resolve", lighting: "Hopeful Clearing",
+    camera: "Medium-close lower terrace & steps (Cog slumped far-left, Moy centre). Static.",
+    action: "Moy picks up cloth, shakes soot, tucks it, looks straight at camera with shrug + picture-only bubble (5 gems →), hops briskly right to steps glancing back smiling.",
+    sound: "Cloth fwoof; warm brave M6 bell + square melody enters, bright bubble pop, cheerful mm-hm!, light steps.",
+  },
+  {
+    id: 16, code: "16", name: "Island Map Hub", start: 39.25, end: 41.50, beat: "5. CTA",
+    color: "#2de08a", cue: "M6: Hub Map Theme", lighting: "Broken Island Hub",
+    camera: "Dedicated centred overhead hub map (BG-ISLAND-MAP). 0.4 s wipe, holds live after 41.5 s.",
+    action: "All 5 broken zones centred in safe box; 5 colour-coded beacons blink (matching Shot 06 pitches), 4 soften as Maze Meadow pulses golden-white with hopping 8×8 Moy marker.",
+    sound: "M6 blooms into looping hub theme; 5 pitched beacon pings settling on Maze Meadow's gentle chime.",
+  },
+];
+
+function getShotAt(t) {
+  const ct = Math.max(0, t);
+  for (let i = 0; i < SHOTS.length; i++) {
+    if (ct < SHOTS[i].end || i === SHOTS.length - 1) return SHOTS[i];
+  }
+  return SHOTS[SHOTS.length - 1];
+}
+
+// Tiny crisp 3x5 bitmap font for minimal stand-in labels only (A button, zone names, optional char tags).
+const FONT3X5 = {
+  A: ["010","101","111","101","101"], B: ["110","101","110","101","110"],
+  C: ["011","100","100","100","011"], D: ["110","101","101","101","110"],
+  E: ["111","100","110","100","111"], F: ["111","100","110","100","100"],
+  G: ["011","100","101","101","011"], H: ["101","101","111","101","101"],
+  I: ["111","010","010","010","111"], J: ["001","001","001","101","010"],
+  K: ["101","101","110","101","101"], L: ["100","100","100","100","111"],
+  M: ["101","111","111","101","101"], N: ["110","101","101","101","101"],
+  O: ["010","101","101","101","010"], P: ["110","101","110","100","100"],
+  Q: ["010","101","101","111","011"], R: ["110","101","110","101","101"],
+  S: ["011","100","010","001","110"], T: ["111","010","010","010","010"],
+  U: ["101","101","101","101","111"], V: ["101","101","101","101","010"],
+  W: ["101","101","111","111","101"], X: ["101","101","010","101","101"],
+  Y: ["101","101","010","010","010"], Z: ["111","001","010","100","111"],
+  0: ["111","101","101","101","111"], 1: ["010","110","010","010","111"],
+  2: ["110","001","010","100","111"], 3: ["110","001","010","001","110"],
+  4: ["101","101","111","001","001"], 5: ["111","100","110","001","110"],
+  6: ["011","100","111","101","111"], 7: ["111","001","010","010","010"],
+  8: ["111","101","111","101","111"], 9: ["111","101","111","001","110"],
+  "?": ["110","001","010","000","010"], "!": ["010","010","010","000","010"],
+  ">": ["100","010","001","010","100"], "-": ["000","000","111","000","000"],
+  ".": ["000","000","000","000","010"], " ": ["000","000","000","000","000"],
+  "(": ["010","100","100","100","010"], ")": ["010","001","001","001","010"],
+};
+
+// Pixel buffer primitive helpers on 384x240 world canvas
+const FB = new Uint8Array(WORLD_W * WORLD_H);
+let CAM_X = 0;
+let CAM_Y = 0;
+
+function clearFB(c) { FB.fill(c); }
+
+function pix(x, y, c) {
+  const ix = Math.round(x - CAM_X);
+  const iy = Math.round(y - CAM_Y);
+  if (ix < 0 || ix >= WORLD_W || iy < 0 || iy >= WORLD_H) return;
+  FB[iy * WORLD_W + ix] = c;
+}
+
+function rectfill(x, y, w, h, c) {
+  const x0 = Math.max(0, Math.round(x - CAM_X));
+  const y0 = Math.max(0, Math.round(y - CAM_Y));
+  const x1 = Math.min(WORLD_W, Math.round(x + w - CAM_X));
+  const y1 = Math.min(WORLD_H, Math.round(y + h - CAM_Y));
+  for (let py = y0; py < y1; py++) {
+    const row = py * WORLD_W;
+    for (let px = x0; px < x1; px++) FB[row + px] = c;
+  }
+}
+
+function rect(x, y, w, h, c) {
+  if (w <= 0 || h <= 0) return;
+  rectfill(x, y, w, 1, c);
+  rectfill(x, y + h - 1, w, 1, c);
+  rectfill(x, y, 1, h, c);
+  rectfill(x + w - 1, y, 1, h, c);
+}
+
+function box(x, y, w, h, fill, outline = 0) {
+  rectfill(x, y, w, h, fill);
+  if (outline !== null) rect(x, y, w, h, outline);
+}
+
+function line(x0, y0, x1, y1, c) {
+  let ix0 = Math.round(x0), iy0 = Math.round(y0);
+  const ix1 = Math.round(x1), iy1 = Math.round(y1);
+  const dx = Math.abs(ix1 - ix0), sx = ix0 < ix1 ? 1 : -1;
+  const dy = -Math.abs(iy1 - iy0), sy = iy0 < iy1 ? 1 : -1;
+  let err = dx + dy;
+  for (let step = 0; step < 1200; step++) {
+    pix(ix0, iy0, c);
+    if (ix0 === ix1 && iy0 === iy1) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; ix0 += sx; }
+    if (e2 <= dx) { err += dx; iy0 += sy; }
+  }
+}
+
+function circfill(cx, cy, r, c) {
+  const ir = Math.round(r);
+  const r2 = ir * ir;
+  for (let dy = -ir; dy <= ir; dy++) {
+    for (let dx = -ir; dx <= ir; dx++) {
+      if (dx * dx + dy * dy <= r2) pix(cx + dx, cy + dy, c);
+    }
+  }
+}
+
+function circ(cx, cy, r, c) {
+  const ir = Math.round(r);
+  const r2hi = (ir + 0.5) * (ir + 0.5);
+  const r2lo = Math.max(0, (ir - 0.8) * (ir - 0.8));
+  for (let dy = -ir - 1; dy <= ir + 1; dy++) {
+    for (let dx = -ir - 1; dx <= ir + 1; dx++) {
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= r2hi && d2 >= r2lo) pix(cx + dx, cy + dy, c);
+    }
+  }
+}
+
+function ellipfill(cx, cy, rx, ry, c) {
+  const irx = Math.max(1, Math.round(rx));
+  const iry = Math.max(1, Math.round(ry));
+  for (let dy = -iry; dy <= iry; dy++) {
+    for (let dx = -irx; dx <= irx; dx++) {
+      if ((dx * dx) / (irx * irx) + (dy * dy) / (iry * iry) <= 1.0) {
+        pix(cx + dx, cy + dy, c);
+      }
+    }
+  }
+}
+
+function ellip(cx, cy, rx, ry, c) {
+  const steps = Math.max(24, Math.round((rx + ry) * 4));
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    pix(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, c);
+  }
+}
+
+function trifill(x0, y0, x1, y1, x2, y2, c) {
+  const minX = Math.floor(Math.min(x0, x1, x2));
+  const maxX = Math.ceil(Math.max(x0, x1, x2));
+  const minY = Math.floor(Math.min(y0, y1, y2));
+  const maxY = Math.ceil(Math.max(y0, y1, y2));
+  const edge = (ax, ay, bx, by, px, py) => (px - ax) * (by - ay) - (py - ay) * (bx - ax);
+  const area = edge(x0, y0, x1, y1, x2, y2);
+  if (Math.abs(area) < 0.001) return;
+  const s = area > 0 ? 1 : -1;
+  for (let py = minY; py <= maxY; py++) {
+    for (let px = minX; px <= maxX; px++) {
+      const w0 = edge(x1, y1, x2, y2, px, py) * s;
+      const w1 = edge(x2, y2, x0, y0, px, py) * s;
+      const w2 = edge(x0, y0, x1, y1, px, py) * s;
+      if (w0 >= 0 && w1 >= 0 && w2 >= 0) pix(px, py, c);
+    }
+  }
+}
+
+function diamond(cx, cy, r, fill, rim = 0) {
+  const ir = Math.round(r);
+  for (let dy = -ir; dy <= ir; dy++) {
+    const span = ir - Math.abs(dy);
+    for (let dx = -span; dx <= span; dx++) {
+      const isEdge = Math.abs(dx) === span;
+      pix(cx + dx, cy + dy, isEdge && rim !== null ? rim : fill);
+    }
+  }
+}
+
+function text3x5(str, x, y, c, bg = null) {
+  const s = str.toUpperCase();
+  const w = s.length * 4 - 1;
+  if (bg !== null) rectfill(x - 1, y - 1, w + 2, 7, bg);
+  for (let i = 0; i < s.length; i++) {
+    const glyph = FONT3X5[s[i]] || FONT3X5[" "];
+    for (let gy = 0; gy < 5; gy++) {
+      for (let gx = 0; gx < 3; gx++) {
+        if (glyph[gy][gx] === "1") pix(x + i * 4 + gx, y + gy, c);
+      }
+    }
+  }
+}
+
+function text3x5Center(str, cx, y, c, bg = null) {
+  const w = str.length * 4 - 1;
+  text3x5(str, Math.round(cx - w / 2), y, c, bg);
+}
+
+// Deterministic pseudo-random for static snow & deterministic shake
+function hash1(n) {
+  let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+function shake(t, amp) {
+  if (amp <= 0) return [0, 0];
+  const step = Math.floor(t * 30);
+  const sx = Math.round((hash1(step * 1.37) * 2 - 1) * amp);
+  const sy = Math.round((hash1(step * 2.91 + 17) * 2 - 1) * amp);
+  return [sx, sy];
+}
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function lerp(a, b, u) { return a + (b - a) * clamp(u, 0, 1); }
+
+// Five canonical crown gems L->R: Yellow (Doodle), Blue (Chill), Green (Boom), Red (Zip), Obsidian-black/silver (Grim)
+const GEM_SPECS = [
+  { name: "PEAK",   fill: 10 | EM, rim: 9 | EM,  hi: 7 | EM },
+  { name: "COVE",   fill: 12 | EM, rim: 1,       hi: 27 | EM },
+  { name: "THEATRE",fill: 11 | EM, rim: 3,       hi: 19 | EM },
+  { name: "VALLEY", fill: 8 | EM,  rim: 2,       hi: 14 | EM },
+  { name: "MEADOW", fill: 55 | EM, rim: 6 | EM,  hi: 7 | EM },
+];
+
+// === STAND-IN CHARACTER BLOCK RENDERER ===
+// Every character is a flat MOY64 colored block + bottom band + minimal silhouette signifier + two dot eyes showing exact eye-line.
+const CHAR_STYLES = {
+  moy:    { body: 13, band: 2,  eyeW: 7,  pupil: 0, w: 14, h: 14, tag: "MOY" },
+  zip:    { body: 8,  band: 2,  eyeW: 7,  pupil: 0, w: 16, h: 16, tag: "ZIP" },
+  chill:  { body: 12, band: 1,  eyeW: 0,  pupil: 0, w: 16, h: 16, tag: "CHILL" },
+  doodle: { body: 10, band: 9,  eyeW: 7,  pupil: 0, w: 16, h: 16, tag: "DOODLE" },
+  boom:   { body: 11, band: 3,  eyeW: 7,  pupil: 0, w: 18, h: 18, tag: "BOOM" },
+  grim:   { body: 55, band: 54, eyeW: 10 | EM, pupil: 10 | EM, w: 16, h: 20, tag: "GRIM" },
+  cog:    { body: 9,  band: 4,  eyeW: 27, pupil: 0, w: 17, h: 18, tag: "COG" },
+};
+
+function drawStandIn(kind, cx, bottomY, opts = {}) {
+  const st = CHAR_STYLES[kind];
+  const scale = opts.scale || 1;
+  const sw = Math.round((opts.w || st.w) * scale + (opts.squashX || 0));
+  const sh = Math.round((opts.h || st.h) * scale + (opts.squashY || 0));
+  const lean = Math.round(opts.lean || 0);
+  const lookX = opts.lookX || 0; // -1 left, 0 center, +1 right
+  const lookY = opts.lookY || 0; // -1 up, 0 mid, +1 down
+  const blink = !!opts.blink;
+  const wide = !!opts.wide;
+  const glare = !!opts.glare;
+  const happy = !!opts.happy;
+  const mouth = opts.mouth || null; // 'open', 'roar', 'smirk', 'gasp', 'oh'
+  const tumble = !!opts.tumble;
+  const streak = !!opts.streak;
+  const showLabel = opts.showLabel;
+
+  // Streak pose (Zip horizontal sprint blur)
+  if (streak) {
+    const dir = lookX >= 0 ? 1 : -1;
+    const bw = Math.round(24 * scale), bh = Math.round(10 * scale);
+    const x0 = Math.round(cx - bw / 2);
+    const y0 = Math.round(bottomY - bh - 2);
+    // Speed trailing lines
+    for (let i = 0; i < 3; i++) {
+      const lx = dir > 0 ? x0 - 4 - i * 5 : x0 + bw + 2 + i * 5;
+      line(lx, y0 + 2 + i * 3, lx - dir * 7, y0 + 2 + i * 3, 7);
+    }
+    box(x0, y0, bw, bh, st.body, 0);
+    rectfill(x0 + 1, y0 + 2, bw - 2, 2, 7); // white sweatband stripe
+    // Two focused dot eyes on leading end
+    const ex = dir > 0 ? x0 + bw - 8 : x0 + 3;
+    rectfill(ex, y0 + 4, 2, 2, 7); pix(ex + (dir > 0 ? 1 : 0), y0 + 5, 0);
+    rectfill(ex + 3, y0 + 4, 2, 2, 7); pix(ex + 3 + (dir > 0 ? 1 : 0), y0 + 5, 0);
+    return;
+  }
+
+  // Tumbled-on-side pose (Moy gentle tumble onto grass)
+  if (tumble) {
+    const bw = sh, bh = sw;
+    const x0 = Math.round(cx - bw / 2);
+    const y0 = Math.round(bottomY - bh);
+    box(x0, y0, bw, bh, st.body, 0);
+    rectfill(x0 + 1, y0 + 1, 3, bh - 2, st.band);
+    // Two startled wide dot eyes looking up
+    rectfill(x0 + bw - 7, y0 + 2, 3, 3, 7); pix(x0 + bw - 6, y0 + 2, 0);
+    rectfill(x0 + bw - 7, y0 + 7, 3, 3, 7); pix(x0 + bw - 6, y0 + 7, 0);
+    if (showLabel) text3x5Center(st.tag, cx, bottomY + 3, 7, 0);
+    return;
+  }
+
+  // Main flat stand-in block (sheared subtly if leaning)
+  const y0 = Math.round(bottomY - sh);
+  const footH = Math.max(2, Math.round(2 * scale));
+  // Tiny feet blocks (or sneaker blocks for Zip)
+  const fxL = Math.round(cx - sw * 0.28);
+  const fxR = Math.round(cx + sw * 0.28 - footH);
+  const tapLift = opts.footTap ? -2 : 0;
+  rectfill(fxL, bottomY - footH, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? 8 : st.band);
+  rectfill(fxR, bottomY - footH + tapLift, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? 8 : st.band);
+  if (kind === "zip") {
+    pix(fxL, bottomY - 1, 7); pix(fxR, bottomY - 1 + tapLift, 7);
+  }
+
+  // Draw body rows with optional lean shear
+  const bodyH = sh - footH;
+  for (let ry = 0; ry < bodyH; ry++) {
+    const frac = 1 - ry / Math.max(1, bodyH - 1);
+    const sx = Math.round(cx - sw / 2 + lean * frac);
+    const isBand = ry >= bodyH - Math.max(2, Math.round(3 * scale));
+    const fill = isBand ? st.band : st.body;
+    // Moy's canonical tiny top-right notch
+    const notch = (kind === "moy" && ry < Math.round(3 * scale)) ? Math.round(3 * scale) : 0;
+    const rowW = sw - notch;
+    for (let rx = 0; rx < rowW; rx++) {
+      const isEdge = ry === 0 || ry === bodyH - 1 || rx === 0 || rx === rowW - 1;
+      pix(sx + rx, y0 + ry, isEdge ? 0 : fill);
+    }
+  }
+
+  const headX = Math.round(cx + lean);
+  // Minimal geometric silhouette cues (strict stand-in shapes!)
+  if (kind === "zip") {
+    rectfill(headX - Math.floor(sw / 2) + 1, y0 + Math.round(2 * scale), sw - 2, Math.max(2, Math.round(2 * scale)), 7);
+  } else if (kind === "doodle") {
+    // Flat tilted beret bar on top
+    const lift = opts.hatLift || 0;
+    box(headX - Math.floor(sw * 0.45), y0 - 4 - lift, Math.round(sw * 0.9), 4, 14, 0);
+  } else if (kind === "boom") {
+    // Giant flat headphone blocks on sides + arch
+    const vib = opts.headphoneVib || 0;
+    rect(headX - Math.floor(sw / 2) - 2, y0 - 3, sw + 4, 3, 5);
+    box(headX - Math.floor(sw / 2) - 4 - vib, y0 + 2, 4, Math.round(bodyH * 0.55), 9, 0);
+    box(headX + Math.floor(sw / 2) + vib, y0 + 2, 4, Math.round(bodyH * 0.55), 9, 0);
+  } else if (kind === "grim") {
+    // Simple pointed hood peak
+    trifill(headX - Math.floor(sw / 2), y0 + 2, headX + Math.floor(sw / 2), y0 + 2, headX, y0 - 7, 55);
+    line(headX - Math.floor(sw / 2), y0 + 2, headX, y0 - 7, 0);
+    line(headX + Math.floor(sw / 2), y0 + 2, headX, y0 - 7, 0);
+  } else if (kind === "cog") {
+    // Simple goggle strap bar
+    rectfill(headX - Math.floor(sw / 2) + 1, y0 + Math.round(4 * scale), sw - 2, Math.max(2, Math.round(2 * scale)), 5);
+  }
+
+  // === EYES (EXACT EYE-LINE SIGNIFIER!) ===
+  const eyeCenterX = headX + Math.round(lookX * 2 * scale);
+  const eyeCenterY = y0 + Math.round(bodyH * 0.40) + Math.round(lookY * 1.5 * scale);
+  const eyeSep = Math.max(4, Math.round(5 * scale));
+
+  if (kind === "chill") {
+    // Oversized flat black bar shades facing down-right (never looks up or back!)
+    const sgW = Math.round(15 * scale), sgH = Math.round(6 * scale);
+    const sx = headX - Math.floor(sgW / 2) + Math.round(lookX * 2);
+    const sy = eyeCenterY - Math.floor(sgH / 2);
+    box(sx, sy, sgW, sgH, 0, 54);
+    // Crisp cyan highlight glint across shades
+    const glintX = sx + 2 + (opts.shadesGlint || 0);
+    if (glintX < sx + sgW - 2) {
+      pix(glintX, sy + 1, 27 | EM);
+      pix(glintX + 1, sy + 2, 7 | EM);
+      pix(glintX + 2, sy + 3, 27 | EM);
+    }
+  } else if (kind === "grim") {
+    // Bright yellow dot eyes under dark hood
+    const ey = eyeCenterY;
+    const exL = eyeCenterX - Math.floor(eyeSep / 2) - 1;
+    const exR = eyeCenterX + Math.floor(eyeSep / 2);
+    if (!blink) {
+      rectfill(exL, ey, 2, 2, 10 | EM);
+      rectfill(exR, ey, 2, 2, 10 | EM);
+    } else {
+      line(exL, ey + 1, exL + 1, ey + 1, 10 | EM);
+      line(exR, ey + 1, exR + 1, ey + 1, 10 | EM);
+    }
+    if (mouth === "smirk") {
+      line(eyeCenterX - 2, ey + 5, eyeCenterX + 1, ey + 5, 7 | EM);
+      pix(eyeCenterX + 2, ey + 4, 7 | EM);
+    }
+  } else {
+    const ew = Math.max(3, Math.round((wide ? 4 : 3) * scale));
+    const eh = Math.max(3, Math.round((wide ? 4 : 3) * scale));
+    const exL = eyeCenterX - Math.floor(eyeSep / 2) - Math.floor(ew / 2) - 1;
+    const exR = eyeCenterX + Math.floor(eyeSep / 2) - Math.floor(ew / 2) + 1;
+    const ey = eyeCenterY - Math.floor(eh / 2);
+    const twitchR = !!opts.eyeTwitch;
+
+    if (blink || happy) {
+      for (const ex of [exL, exR]) {
+        if (happy) {
+          pix(ex, ey + 2, 0); pix(ex + 1, ey + 1, 0); pix(ex + 2, ey + 2, 0);
+        } else {
+          rectfill(ex, ey + 1, ew, 1, 0);
+        }
+      }
+    } else {
+      for (let ei = 0; ei < 2; ei++) {
+        const ex = ei === 0 ? exL : exR;
+        const curH = (ei === 1 && twitchR) ? Math.max(1, eh - 2) : eh;
+        const curY = (ei === 1 && twitchR) ? ey + 1 : ey;
+        if (kind === "cog") {
+          box(ex - 1, curY - 1, ew + 2, curH + 2, st.eyeW, 5);
+        } else {
+          rectfill(ex, curY, ew, curH, st.eyeW);
+        }
+        // Pupil shifted in exact look direction!
+        const px = ex + clamp(Math.floor(ew / 2) + Math.sign(lookX), 0, ew - 1);
+        const py = curY + clamp(Math.floor(curH / 2) + Math.sign(lookY), 0, curH - 1);
+        pix(px, py, st.pupil);
+        if (wide || scale >= 2) pix(px, Math.min(curY + curH - 1, py + 1), st.pupil);
+      }
+      if (glare) {
+        // Angry slanted brow lines
+        line(exL, ey - 1, exL + ew, ey, 0);
+        line(exR + ew - 1, ey - 1, exR - 1, ey, 0);
+      }
+    }
+
+    // Simple geometric mouths only when scripted
+    const my = ey + eh + 2;
+    if (mouth === "roar") {
+      box(eyeCenterX - 6, my - 2, 12, 8, 0, 7 | EM);
+      rectfill(eyeCenterX - 4, my + 2, 8, 3, 8 | EM);
+    } else if (mouth === "gasp") {
+      box(eyeCenterX - 2, my - 1, 4, 4, 0, 0);
+    } else if (mouth === "oh") {
+      rectfill(eyeCenterX - 1, my, 2, 2, 0);
+    } else if (mouth === "smile") {
+      line(eyeCenterX - 2, my, eyeCenterX + 2, my, 0);
+    }
+  }
+
+  // Optional tiny shrug arms
+  if (opts.shrug) {
+    box(headX - Math.floor(sw / 2) - 3, y0 + Math.round(bodyH * 0.45), 3, 3, st.body, 0);
+    box(headX + Math.floor(sw / 2), y0 + Math.round(bodyH * 0.45), 3, 3, st.body, 0);
+  }
+
+  if (showLabel) {
+    text3x5Center(st.tag, Math.round(cx), bottomY + 3, 7 | EM, 0);
+  }
+}
+
+// === SHARED BACKDROP & PROP STAND-INS ===
+
+function drawSmokePuff(x, y, r, age) {
+  const rr = Math.max(1, Math.round(r * (1 - age * 0.5)));
+  const c = age < 0.5 ? 7 : 6;
+  circfill(x, y, rr, c);
+  circ(x, y, rr, 50);
+}
+
+// Wide Island & Terrace Backdrop (reused in Shots 01 and 07)
+function drawWideIslandBG(t, opts) {
+  const broken = opts.broken || {}; // { peak: 0..1, maze: 0..1, cove: 0..1, valley: 0..1, theatre: 0..1 }
+  const sunrise = !opts.powerOut;
+  const parX = opts.parX || 0;
+  const showLabels = !!opts.showLabels;
+
+  // Flat sky colour bands (far depth plane)
+  const skyShift = Math.round(parX * 0.25);
+  rectfill(0, 0, WORLD_W, 56, sunrise ? 37 : 60);
+  rectfill(0, 56, WORLD_W, 28, sunrise ? 9 : 51);
+  rectfill(0, 84, WORLD_W, 22, sunrise ? 18 : 50);
+
+  // Simple flat god-ray diagonal wedges during sunrise
+  if (sunrise) {
+    const sx = 194 + skyShift;
+    trifill(sx, 96, sx - 64, 0, sx - 36, 0, 18);
+    trifill(sx, 96, sx - 8, 0, sx + 18, 0, 18);
+    trifill(sx, 96, sx + 44, 0, sx + 74, 0, 18);
+    // Sun disc
+    circfill(sx, 98, 17, 10);
+    circfill(sx, 98, 11, 7);
+    // Simple cloud bars
+    rectfill(118 + skyShift, 38, 22, 5, 7);
+    rectfill(236 + skyShift, 46, 26, 5, 7);
+  } else {
+    // Muted overcast flat cloud strips
+    rectfill(78 + skyShift, 32, 46, 7, 54);
+    rectfill(176 + skyShift, 42, 58, 7, 54);
+    rectfill(270 + skyShift, 30, 52, 7, 54);
+  }
+
+  // Sea band
+  rectfill(0, 106, WORLD_W, 134, sunrise ? 12 : 59);
+  // Cycling sea shimmer dashes
+  const shimmerPhase = Math.floor(t * 6);
+  for (let i = 0; i < 9; i++) {
+    const sy = 112 + i * 11;
+    const sx = 160 + ((i * 19 + shimmerPhase * 2) % 44) + Math.round(parX * 0.35);
+    const sw = 12 - Math.floor(i * 0.5);
+    rectfill(sx, sy, sw, 2, sunrise ? (i < 4 ? 10 : 21) : 50);
+  }
+
+  // Midground island landmass across bay right (parX * 0.6)
+  const ix = Math.round(parX * 0.6);
+  ellipfill(282 + ix, 168, 92, 58, 32);
+  ellip(282 + ix, 168, 92, 58, 0);
+
+  // 1) PAINT PEAK (top-right, yellow mountain + bucket)
+  const px0 = 276 + ix, pyBase = 108, pyTop = 40;
+  const peakDrain = broken.peak || 0;
+  // Draw triangle in full colour, then drain top-down to flat stone grey!
+  trifill(px0, pyBase, px0 + 68, pyBase, px0 + 34, pyTop, 10);
+  trifill(px0 + 12, pyBase, px0 + 56, pyBase, px0 + 34, pyTop + 26, 14);
+  trifill(px0 + 22, pyBase, px0 + 46, pyBase, px0 + 34, pyTop + 44, 12);
+  if (peakDrain > 0) {
+    const drainY = Math.round(lerp(pyTop, pyBase + 2, peakDrain));
+    // Overpaint drained zone strictly to flat stone grey
+    for (let y = pyTop; y <= drainY; y++) {
+      const u = (y - pyTop) / (pyBase - pyTop);
+      const half = Math.round(u * 34);
+      rectfill(px0 + 34 - half, y, half * 2 + 1, 1, y < pyTop + 28 ? 50 : 51);
+    }
+  }
+  line(px0, pyBase, px0 + 34, pyTop, 0);
+  line(px0 + 68, pyBase, px0 + 34, pyTop, 0);
+  line(px0, pyBase, px0 + 68, pyBase, 0);
+  // Bucket at summit
+  box(px0 + 30, pyTop - 4, 9, 8, 6, 0);
+  // Subtle drip tick when unbroken
+  if (peakDrain === 0) {
+    const dripY = pyTop + 12 + (Math.floor(t * 6) % 14);
+    rectfill(px0 + 33, dripY, 2, 4, 10);
+  }
+  if (showLabels) text3x5Center("PEAK", px0 + 34, pyTop + 44, 7 | EM, 0);
+
+  // 2) MAZE MEADOW (mid-right hedge grid)
+  const mx = 216 + ix, my = 112, mw = 86, mh = 32;
+  box(mx, my, mw, mh, 54, 0);
+  const mazeShift = broken.maze ? Math.round(Math.sin(t * 14) * 5 * broken.maze) : 0;
+  rectfill(mx + 4, my + 3, mw - 8, 4, 3);
+  rectfill(mx + 6 + mazeShift, my + 12, 28, 4, 11);
+  rectfill(mx + 44 - mazeShift, my + 12, 32, 4, 11);
+  rectfill(mx + 14 - mazeShift, my + 21, 34, 4, 3);
+  rectfill(mx + 56 + mazeShift, my + 21, 20, 4, 3);
+  // Tiny spinning guard-bot dot when broken
+  if (broken.maze > 0) {
+    const bx = mx + 42 + Math.round(Math.cos(t * 16) * 5);
+    const by = my + 18 + Math.round(Math.sin(t * 16) * 3);
+    box(bx - 2, by - 2, 5, 5, 6 | EM, 0);
+  }
+  if (showLabels) text3x5Center("MAZE", mx + mw / 2, my + mh - 7, 7 | EM, 0);
+
+  // 3) CHORD COVE (bay water + musical staff notes)
+  const cx0 = 194 + ix, cy0 = 148, cw = 72, ch = 26;
+  box(cx0, cy0, cw, ch, 12, 1);
+  for (let s = 0; s < 3; s++) line(cx0 + 3, cy0 + 6 + s * 6, cx0 + cw - 4, cy0 + 6 + s * 6, 1);
+  const coveDir = broken.cove ? 1 : -1; // normal rolls in (R->L), broken rolls backwards (L->R)!
+  for (let n = 0; n < 3; n++) {
+    const raw = (n * 22 + t * 26 * coveDir) % (cw - 10);
+    const nx = cx0 + 4 + (raw < 0 ? raw + (cw - 10) : raw);
+    const ny = cy0 + 7 + (n % 2) * 6;
+    rectfill(nx, ny, 3, 3, 0);
+    line(nx + 2, ny, nx + 2, ny - 5, 0);
+  }
+  if (showLabels) text3x5Center("COVE", cx0 + cw / 2, cy0 + ch - 7, 7 | EM, 0);
+
+  // 4) BRICK VALLEY (terracotta bridge & road — curls into spaghetti coils when broken!)
+  const vx = 182 + ix, vy = 178, vw = 96;
+  box(vx + 68, vy - 18, 22, 24, 4, 0); // gatehouse block
+  rectfill(vx + 76, vy - 8, 6, 12, 0);  // archway
+  if (!broken.valley) {
+    box(vx, vy, vw, 10, 4, 0);
+    for (let b = 0; b < 8; b++) line(vx + b * 12, vy, vx + b * 12, vy + 9, 33);
+  } else {
+    // Bouncy spaghetti brick coils!
+    const bounce = Math.sin(t * 14) * 3;
+    for (let x = 0; x < vw; x += 2) {
+      const coilY = vy + Math.round(Math.sin(x * 0.22 + t * 6) * (7 + bounce * 0.3) * broken.valley);
+      box(vx + x, coilY - 3, 4, 6, 36, 0);
+    }
+  }
+  if (showLabels) text3x5Center("VALLEY", vx + 36, vy + 13, 7 | EM, 0);
+
+  // 5) FOLEY THEATRE (emerald Art-Deco block bottom-right)
+  const tx = 294 + ix, ty = 152, tw = 48, th = 50;
+  box(tx, ty, tw, th, 3, 0);
+  // Crowning headphones outline
+  rect(tx + 12, ty - 7, 24, 7, 11);
+  box(tx + 8, ty - 5, 5, 8, 11, 0);
+  box(tx + 35, ty - 5, 5, 8, 11, 0);
+  // Marquee bar
+  box(tx + 4, ty + 8, tw - 8, 9, 0, 6);
+  if (!broken.theatre) {
+    const ch = Math.floor(t * 8);
+    for (let b = 0; b < 6; b++) {
+      const lit = (b + ch) % 2 === 0;
+      rectfill(tx + 7 + b * 6, ty + 11, 3, 3, lit ? (10 | EM) : 9);
+    }
+    // Expanding sound arcs
+    const r = 6 + (Math.floor(t * 14) % 14);
+    circ(tx + tw / 2, ty - 2, r, 19);
+  } else {
+    // Unlit dead bulbs
+    for (let b = 0; b < 6; b++) rectfill(tx + 7 + b * 6, ty + 11, 3, 3, 54);
+  }
+  // Red curtain doorway
+  box(tx + 14, ty + 24, 20, 24, 8, 0);
+  line(tx + 24, ty + 24, tx + 24, ty + 48, 0);
+  if (showLabels) text3x5Center("THEATRE", tx + tw / 2, ty + th + 3, 7 | EM, 0);
+
+  // FOREGROUND LEFT: Castle Hill raised 3/4 round stone terrace (parX * 1.0)
+  const fx = Math.round(parX);
+  // Cliff body
+  rectfill(0, 174, 174 + fx, 66, 28);
+  rectfill(164 + fx, 174, 12, 66, 33);
+  // Raised 3/4 oval stone terrace floor
+  ellipfill(102 + fx, 172, 72, 26, 31);
+  ellip(102 + fx, 172, 72, 26, 0);
+  ellip(102 + fx, 174, 72, 26, 53);
+  // Stone steps going down-right toward bridge
+  for (let s = 0; s < 4; s++) {
+    box(156 + fx + s * 7, 176 + s * 5, 10, 5, 6, 0);
+  }
+
+  // Mini Game Machine box on terrace (NO standalone red button pedestal!)
+  const gx = 54 + fx, gy = 74;
+  // Brass pipes left
+  box(gx - 8, gy + 12, 5, 78, 9, 0);
+  // Main box + crown arch
+  ellipfill(gx + 32, gy + 14, 30, 16, 51);
+  ellip(gx + 32, gy + 14, 30, 16, 0);
+  box(gx + 2, gy + 14, 60, 76, 50, 0);
+  // 5 crown gem squares
+  const gemsMissing = !!opts.gemsMissing;
+  for (let g = 0; g < 5; g++) {
+    const gpx = gx + 10 + g * 11;
+    const gpy = gy + 10 - (g === 2 ? 4 : (g === 1 || g === 3 ? 2 : 0));
+    if (gemsMissing) {
+      diamond(gpx, gpy, 3, 0, 54);
+    } else {
+      const gs = GEM_SPECS[g];
+      diamond(gpx, gpy, 3, gs.fill, gs.rim);
+    }
+  }
+  // CRT screen
+  box(gx + 9, gy + 22, 46, 34, opts.powerOut ? 0 : 1, 0);
+  if (!opts.powerOut) {
+    rectfill(gx + 13, gy + 26, 38, 26, 12);
+    rectfill(gx + 13, gy + 44, 38, 8, 4);
+  }
+  // Control deck with chunky A button
+  box(gx + 5, gy + 58, 54, 12, 53, 0);
+  line(gx + 20, gy + 58, gx + 20, gy + 53, 0); pix(gx + 20, gy + 52, 8); // mini joystick
+  box(gx + 44, gy + 59, 9, 6, 8 | EM, 0); // deck A button
+  // Mini stool right of machine
+  box(gx + 68, gy + 82, 14, 8, 4, 0);
+  // Smoke curl if power-out
+  if (opts.powerOut) {
+    const sm = (t * 14) % 18;
+    circfill(gx + 32 + Math.sin(t * 4) * 3, gy - 4 - sm, 3, 50);
+  }
+}
+
+// Medium Terrace Backdrop (reused in Shots 02, 04, 06, 13, 15)
+function drawTerraceMedBG(t, opts = {}) {
+  const shiftY = opts.shiftY || 0; // +14 in Shot 06 so crown & launch sky fit safe box
+  const powerOut = !!opts.powerOut;
+  const hopeful = !!opts.hopeful;
+  const bulge = opts.bulge || 0;
+  const hatchOpen = !!opts.hatchOpen;
+  const gemsMask = opts.gemsMask || [1, 1, 1, 1, 1]; // 1 = seated, 0 = empty socket
+  const crtState = opts.crtState || "off"; // 'off', 'wake', 'loading', 'stutter', 'dead'
+  const btnPressed = !!opts.btnPressed;
+  const pipeHot = !!opts.pipeHot;
+  const showLabels = !!opts.showLabels;
+
+  // Sky right / background
+  rectfill(0, 0, WORLD_W, 92 + shiftY, powerOut ? 60 : (hopeful ? 22 : 37));
+  rectfill(0, 92 + shiftY, WORLD_W, 30, powerOut ? 51 : (hopeful ? 17 : 18));
+  if (!powerOut) {
+    circfill(306, 108 + shiftY, 16, hopeful ? 18 : 10);
+  }
+  // Distant bay & island strip on right
+  rectfill(210, 114 + shiftY, 174, 70, powerOut ? 59 : 12);
+  trifill(296, 120 + shiftY, 356, 120 + shiftY, 326, 74 + shiftY, powerOut ? 51 : 10);
+  rectfill(244, 122 + shiftY, 120, 26, powerOut ? 54 : 32);
+
+  // Round stone terrace floor foreground
+  rectfill(0, 166 + shiftY, WORLD_W, 100, 28);
+  ellipfill(164, 178 + shiftY, 156, 36, 31);
+  ellip(164, 178 + shiftY, 156, 36, 0);
+  // Stone steps right
+  for (let s = 0; s < 4; s++) {
+    box(282 + s * 14, 172 + shiftY + s * 8, 18, 8, 6, 0);
+  }
+
+  // Game Machine left-of-centre (angled 3/4 right)
+  const mx = 68 - bulge, my = 46 + shiftY, mw = 122 + bulge * 2, mh = 132;
+
+  // Brass pipes along left edge
+  const pipeCol = pipeHot ? (8 | EM) : 9;
+  box(mx - 16, my + 12, 8, mh - 14, pipeCol, 0);
+  box(mx - 7, my + 24, 7, mh - 26, pipeHot ? (36 | EM) : 37, 0);
+
+  // Machine body + arched crown
+  ellipfill(mx + mw / 2, my + 22, mw * 0.46, 22, 51);
+  ellip(mx + mw / 2, my + 22, mw * 0.46, 22, 0);
+  box(mx, my + 20, mw, mh - 20, 50, 0);
+  // 3/4 shadowed left flank
+  rectfill(mx + 1, my + 21, 10, mh - 22, 54);
+
+  // Crown hatch (open in Shot 13!)
+  if (hatchOpen) {
+    // Hinged lid flipped clearly upward-left
+    trifill(mx + 14, my + 12, mx + 22, my - 16, mx + 104, my - 14, 53);
+    trifill(mx + 14, my + 12, mx + 104, my - 14, mx + 102, my + 6, 51);
+    line(mx + 14, my + 12, mx + 22, my - 16, 7);
+    line(mx + 22, my - 16, mx + 104, my - 14, 7);
+    line(mx + 104, my - 14, mx + 102, my + 6, 0);
+  }
+
+  // Crown dark recess + 5 gem sockets L->R
+  box(mx + 16, my + 10, mw - 32, 18, 55, 0);
+  for (let g = 0; g < 5; g++) {
+    const gx = mx + 28 + g * ((mw - 56) / 4);
+    const gy = my + 19 - (g === 2 ? 3 : (g === 1 || g === 3 ? 2 : 0));
+    if (gemsMask[g]) {
+      const gs = GEM_SPECS[g];
+      diamond(gx, gy, 5, gs.fill, gs.rim);
+      pix(gx - 1, gy - 1, gs.hi);
+    } else {
+      diamond(gx, gy, 5, 0, 51);
+    }
+  }
+
+  // CRT bezel & screen rectangle
+  const sx = mx + 16, sy = my + 34, sw = mw - 32, sh = 56;
+  box(sx - 2, sy - 2, sw + 4, sh + 4, 54, 0);
+  if (crtState === "off" || crtState === "dead") {
+    rectfill(sx, sy, sw, sh, 0);
+    if (crtState === "off") {
+      // Subtle specular glass stripe
+      line(sx + 6, sy + 6, sx + 18, sy + 18, 54);
+    }
+  } else {
+    const stutterOff = crtState === "stutter" && (Math.floor(t * 16) % 7 === 0);
+    rectfill(sx, sy, sw, sh, stutterOff ? 55 : 1);
+    if (!stutterOff) {
+      // Mini loading bar preview on screen
+      const barCol = crtState === "wake" ? (27 | EM) : (41 | EM);
+      rect(sx + 14, sy + 30, sw - 28, 10, barCol);
+      const fillW = crtState === "wake" ? 6 : 16;
+      rectfill(sx + 16, sy + 32, fillW, 6, barCol);
+      // Mini Moy icon above bar
+      rectfill(sx + sw / 2 - 4, sy + 12, 8, 8, 13);
+      pix(sx + sw / 2 - 2, sy + 15, 7); pix(sx + sw / 2 + 1, sy + 15, 7);
+    }
+  }
+
+  // Control deck (angled shelf with joystick + chunky A button)
+  const dy = my + 94;
+  box(mx - 2, dy, mw + 10, 16, 53, 0);
+  // Joystick
+  rectfill(mx + 28, dy + 4, 12, 4, 54);
+  line(mx + 34, dy + 4, mx + 34, dy - 5, 0);
+  circfill(mx + 34, dy - 6, 3, 6);
+  // Hero A button on right side of deck!
+  const aX = mx + mw - 22, aY = dy + (btnPressed ? 4 : 1);
+  box(aX - 2, dy + 6, 20, 6, 54, 0); // button collar
+  box(aX, aY, 16, btnPressed ? 5 : 8, 8 | EM, 0);
+  text3x5("A", aX + 6, aY + (btnPressed ? 0 : 1), 7 | EM);
+
+  // Wooden step-stool tucked right under the A-button side of the deck
+  const stX = mx + mw - 18, stY = my + 114;
+  box(stX, stY, 32, 6, 4, 0);
+  box(stX + 3, stY + 6, 5, 14, 33, 0);
+  box(stX + 24, stY + 6, 5, 14, 33, 0);
+  if (showLabels && opts.labelStool) text3x5Center("STOOL", stX + 16, stY + 21, 7, 0);
+
+  // Lazy smoke curl from dead machine
+  if (crtState === "dead") {
+    for (let i = 0; i < 3; i++) {
+      const u = ((t * 0.6 + i * 0.33) % 1);
+      const smx = mx + mw / 2 + Math.sin(t * 3 + i * 2) * 5;
+      const smy = my + 4 - u * 26;
+      circfill(smx, smy, Math.round(4 - u * 2), 50);
+    }
+  }
+}
+
+// === SHOT RENDERERS (01..16) ===
+
+function renderShot01(t, lt, cf, opts) {
+  const settle = lerp(4, 0, lt / 2.0);
+  drawWideIslandBG(t, { parX: settle, showLabels: opts.showLabels });
+
+  // Ambient gliding birds
+  const bird1X = 110 + lt * 14;
+  const bird1Y = 44 + Math.sin(lt * 5) * 2;
+  const flap1 = Math.floor(lt * 6) % 2 === 0 ? -3 : 2;
+  line(bird1X - 4, bird1Y + flap1, bird1X, bird1Y, 0);
+  line(bird1X, bird1Y, bird1X + 4, bird1Y + flap1, 0);
+
+  // Bird 2: halts mid-flap at 1.9..2.3 s to peer down!
+  const haltBird = lt >= 1.85 && lt <= 2.45;
+  const bird2X = haltBird ? 198 : (lt < 1.85 ? 168 + lt * 16 : 198 + (lt - 2.45) * 20);
+  const bird2Y = 56;
+  const flap2 = haltBird ? -2 : (Math.floor(lt * 6) % 2 === 0 ? -3 : 2);
+  line(bird2X - 4, bird2Y + flap2, bird2X, bird2Y, 0);
+  line(bird2X, bird2Y, bird2X + 4, bird2Y + flap2, 0);
+  if (haltBird) {
+    // Tiny pixel '?' cue above puzzled bird looking down
+    pix(bird2X, bird2Y + 2, 0);
+    text3x5("?", bird2X - 1, bird2Y - 8, 7 | EM, 0);
+  }
+
+  // Foreground grass tuft on terrace (spins after Zip's 2.3 s reverse blast!)
+  const gx = 136, gy = 188;
+  if (lt >= 2.45 && lt <= 3.15) {
+    const spin = Math.floor((lt - 2.45) * 18) % 4;
+    const tilt = [-4, 0, 4, 0][spin];
+    line(gx, gy, gx + tilt, gy - 7, 11);
+    line(gx, gy, gx - tilt, gy - 6, 3);
+  } else {
+    line(gx, gy, gx - 3, gy - 6, 11);
+    line(gx, gy, gx + 1, gy - 7, 3);
+    line(gx, gy, gx + 4, gy - 5, 11);
+  }
+
+  // Pass 1: Zip rockets L->R across terrace foreground (1.5..1.9 s) leaving 3 smoke puffs
+  if (lt >= 1.50 && lt <= 2.15) {
+    const u = (lt - 1.50) / 0.40;
+    if (u <= 1.0) {
+      const zx = lerp(24, 366, u);
+      drawStandIn("zip", zx, 188, { streak: true, lookX: 1, scale: 0.9 });
+    }
+    for (let p = 0; p < 3; p++) {
+      const pt = 1.55 + p * 0.10;
+      if (lt >= pt && lt < pt + 0.45) {
+        const age = (lt - pt) / 0.45;
+        drawSmokePuff(76 + p * 74, 182 - age * 8, 6, age);
+      }
+    }
+  }
+  // Pass 2: Zip blasts back R->L faster (2.3..2.65 s)!
+  if (lt >= 2.30 && lt <= 2.95) {
+    const u = (lt - 2.30) / 0.35;
+    if (u <= 1.0) {
+      const zx = lerp(366, 18, u);
+      drawStandIn("zip", zx, 184, { streak: true, lookX: -1, scale: 0.9 });
+    }
+    for (let p = 0; p < 3; p++) {
+      const pt = 2.34 + p * 0.08;
+      if (lt >= pt && lt < pt + 0.40) {
+        const age = (lt - pt) / 0.40;
+        drawSmokePuff(300 - p * 78, 178 - age * 10, 6, age);
+      }
+    }
+  }
+  return { lightKey: "MORNING" };
+}
+
+function renderShot02(t, lt, cf, opts) {
+  // 0.5 s gentle push-in settle
+  CAM_X = Math.round(lerp(4, 0, lt / 0.5));
+  const crtWake = lt >= 7.35 - 3.50; // t >= 7.35 s
+  const btnPressed = lt >= 3.68 && lt <= 3.88; // t=7.18..7.38 s
+  drawTerraceMedBG(t, {
+    crtState: crtWake ? "wake" : "off",
+    btnPressed,
+    showLabels: opts.showLabels,
+  });
+
+  // Cloth prop position (in Moy's hand until 5.75 s, then neatly beside stool)
+  const clothOnFloor = lt >= 2.25;
+  if (clothOnFloor) {
+    box(212, 174, 12, 6, 7, 9);
+    rectfill(214, 176, 8, 2, 10);
+  }
+
+  // Moy choreography (lt = 0.0..4.5 s => t = 3.5..8.0 s)
+  // Stool sits at x=172..204, y=160..180 directly beneath the A button!
+  let mx = 216, my = 178, lean = 0, lookX = -1, lookY = -1, squashX = 0, squashY = 0, happy = false;
+  if (lt < 1.50) {
+    // 3.5..5.0 s: standing cleanly right of stool, rubbing lower CRT bezel left!
+    mx = 212; my = 178;
+    const rub = Math.sin(cf * 1.4) * 3;
+    lean = -3;
+    // Cloth rubbing lower bezel/deck cleanly
+    box(188, Math.round(142 + rub), 10, 8, 7 | EM, 9);
+    rectfill(190, Math.round(144 + rub), 6, 4, 10 | EM);
+    if (Math.floor(cf / 2) % 2 === 0) {
+      line(184, 140, 181, 138, 7 | EM);
+      line(184, 148, 181, 150, 7 | EM);
+    }
+  } else if (lt < 2.10) {
+    // 5.0..5.6 s: lean back beaming at fresh sparkle glint!
+    mx = 218; my = 178; lean = 2; happy = true; squashX = 2; squashY = -1;
+    box(204, 168, 9, 6, 7, 9);
+    const gAge = (lt - 1.55) / 0.45;
+    if (gAge >= 0 && gAge <= 1) {
+      const r = Math.round(Math.sin(gAge * Math.PI) * 9);
+      line(164 - r, 118, 164 + r, 118, 7 | EM);
+      line(164, 118 - r, 164, 118 + r, 7 | EM);
+      circfill(164, 118, 2, 10 | EM);
+    }
+  } else if (lt < 2.55) {
+    // 5.6..6.05 s: stoop to place cloth beside stool
+    mx = 216; my = 178; lean = 1; lookX = 0; lookY = 1; squashX = 2; squashY = -2;
+  } else if (lt < 3.40) {
+    // 6.05..6.90 s: hop onto stool (x=188) in 2 eager bounces!
+    if (lt < 2.95) {
+      const u = (lt - 2.55) / 0.40;
+      mx = lerp(216, 188, u);
+      my = lerp(178, 160, u) - Math.sin(u * Math.PI) * 16;
+      squashY = u < 0.5 ? 2 : -1;
+    } else {
+      const u = (lt - 2.95) / 0.45;
+      mx = 188;
+      my = 160 - Math.sin(u * Math.PI) * 10;
+      happy = true;
+    }
+    lookX = -1; lookY = -1;
+  } else {
+    // 6.90..8.00 s: settled on stool (x=188), reaches left to politely tap A at 7.20 s!
+    mx = 188; my = 160; lookX = -1; lookY = -1;
+    if (lt >= 3.55 && lt <= 3.95) {
+      lean = -3; lookY = 0;
+      box(172, 141 + (btnPressed ? 2 : 0), 12, 4, 13, 0);
+    }
+    if (lt >= 3.95) {
+      happy = lt < 4.25;
+      lookY = -1;
+    }
+  }
+  drawStandIn("moy", mx, my, { lean, lookX, lookY, squashX, squashY, happy, showLabel: opts.showLabels });
+
+  // Soft cyan CRT wake halo on Moy's face (t >= 7.35 s, slightly dimming at 7.65 s sag)
+  if (crtWake) {
+    const dim = lt >= 4.15;
+    rect(82, 78, 94, 60, dim ? 59 : (27 | EM));
+  }
+  return { lightKey: "MORNING" };
+}
+
+function renderShot03(t, lt, cf, opts) {
+  // Close-up CRT screen insert (t = 8.0..11.5 s, lt = 0.0..3.5 s)
+  clearFB(51); // outer stone bezel
+  // Rounded stone bezel frame inside safe box
+  box(44, 28, 296, 184, 53, 0);
+  box(54, 38, 276, 164, 54, 0);
+
+  // Faint 5 crown-gem reflection glints along top rim
+  for (let g = 0; g < 5; g++) {
+    const gx = 104 + g * 44;
+    rectfill(gx - 8, 32, 16, 4, GEM_SPECS[g].fill);
+  }
+  // Tiny power LED bottom-left
+  box(60, 198, 6, 6, (Math.floor(t * 4) % 2 === 0 ? 11 : 3) | EM, 0);
+
+  // Dark-blue CRT aperture
+  const sx = 64, sy = 46, sw = 256, sh = 144;
+  box(sx, sy, sw, sh, 1, 0);
+  // Subtle scanlines
+  for (let y = sy + 2; y < sy + sh; y += 4) {
+    line(sx + 1, y, sx + sw - 2, y, 60);
+  }
+
+  // Tiny Moy silhouette icon centered above progress bar (ZERO text!)
+  const icx = 192, icy = 78;
+  box(icx - 10, icy - 10, 20, 18, 13 | EM, 0);
+  rectfill(icx + 5, icy - 10, 5, 5, 1); // canonical Moy notch
+  rectfill(icx - 5, icy - 4, 3, 4, 7 | EM);
+  rectfill(icx + 2, icy - 4, 3, 4, 7 | EM);
+
+  // Chunky progress bar choreography:
+  // 0.0..0.8 s: crawls 2 steps right
+  // 0.8..1.5 s: STALLS DEAD (0.7 s hold!)
+  // 1.5..2.5 s: shudders, coughs a stray pixel out & down off-screen, slips 1 step back
+  // 2.5..3.5 s: wheezes 1 step right
+  const bx = 104, by = 112, bw = 176, bh = 22;
+  let shudderX = 0;
+  if (lt >= 1.50 && lt < 1.72) {
+    shudderX = (Math.floor(lt * 32) % 2 === 0 ? -2 : 2);
+  }
+  box(bx + shudderX, by, bw, bh, 55, 27 | EM);
+
+  let fillPx = 28;
+  if (lt < 0.30) fillPx = 28;
+  else if (lt < 0.65) fillPx = 38;
+  else if (lt < 0.80) fillPx = 48;
+  else if (lt < 1.50) fillPx = 48; // DEAD STALL!
+  else if (lt < 2.15) fillPx = 48;
+  else if (lt < 2.85) fillPx = 38; // slipped 1 step back!
+  else fillPx = 48;                // wheezed 1 step right!
+
+  rectfill(bx + 4 + shudderX, by + 4, fillPx, bh - 8, 41 | EM);
+
+  // 4-dot spinner below bar (freezes dead during 0.8..1.5 s stall!)
+  let spinStep = 0;
+  if (lt < 0.80) spinStep = Math.floor(lt * 4);
+  else if (lt < 1.50) spinStep = 3; // FROZEN DEAD
+  else if (lt < 2.50) spinStep = 3;
+  else spinStep = lt < 3.0 ? 3 : 4;
+  const spOffsets = [[0, -6], [6, 0], [0, 6], [-6, 0]];
+  for (let i = 0; i < 4; i++) {
+    const active = i === (spinStep % 4);
+    const [dx, dy] = spOffsets[i];
+    rectfill(191 + dx, 156 + dy, 4, 4, active ? (27 | EM) : 59);
+  }
+
+  // Glitch scanline + COUGHED STRAY PIXEL (1.65..2.40 s)!
+  const coughDip = lt >= 1.62 && lt <= 1.72;
+  if (lt >= 1.55 && lt <= 1.80) {
+    rectfill(sx + 2, by + 8, sw - 4, 2, 7 | EM);
+  }
+  if (lt >= 1.68 && lt <= 2.45) {
+    const u = (lt - 1.68) / 0.72;
+    const px = bx + 4 + 48 + u * 28;
+    const py = by + 10 - Math.sin(Math.min(u * 2.2, 1) * Math.PI) * 14 + u * u * 86;
+    if (py < sy + sh - 4) {
+      box(px, py, 6, 6, 27 | EM, 7 | EM);
+    }
+  }
+
+  // Bottom bezel reflection: Moy's faint happy blinking eyes looking UP at the bar!
+  const eyeBlink = (lt >= 0.55 && lt <= 0.68) || (lt >= 1.12 && lt <= 1.26) || (lt >= 2.75 && lt <= 2.88);
+  const ry = 197;
+  rectfill(172, ry - 4, 40, 12, 51);
+  if (eyeBlink) {
+    rectfill(180, ry + 1, 6, 2, 13);
+    rectfill(198, ry + 1, 6, 2, 13);
+  } else {
+    rectfill(180, ry - 1, 6, 6, 23); pix(182, ry, 0); pix(183, ry, 0);
+    rectfill(198, ry - 1, 6, 6, 23); pix(200, ry, 0); pix(201, ry, 0);
+  }
+  if (opts.showLabels) text3x5Center("MOY REFLECTION", 192, 206, 6, 0);
+
+  return { lightKey: coughDip ? "CRT_CYAN_DIP" : "CRT_CYAN" };
+}
+
+function renderShot04(t, lt, cf, opts) {
+  // Medium two-shot (t = 11.5..14.0 s, lt = 0.0..2.5 s)
+  // Brief 2 px recoil left on Zip's skid at lt = 0.50..0.68 s
+  CAM_X = (lt >= 0.48 && lt <= 0.66) ? 2 : 0;
+  drawTerraceMedBG(t, { crtState: "stutter", showLabels: opts.showLabels });
+
+  // Cloth still neatly beside stool
+  box(212, 174, 12, 6, 7, 9);
+
+  // Moy on stool (x=188) nodding happily left-up at screen
+  const nodY = Math.round(Math.sin(cf * 0.7) * 1.2);
+  drawStandIn("moy", 188, 160 + nodY, {
+    lookX: -1, lookY: -1, happy: (cf % 10 < 2), showLabel: opts.showLabels
+  });
+
+  // Zip skids in from right (lt = 0.20..0.60 s -> t = 11.70..12.10 s)
+  if (lt >= 0.20) {
+    let zx = 244, zy = 178, lean = 0, lookX = -1, lookY = -1, footTap = false, eyeTwitch = false;
+    if (lt < 0.60) {
+      const u = (lt - 0.20) / 0.40;
+      const ease = 1 - (1 - u) * (1 - u);
+      zx = lerp(364, 244, ease);
+      lean = 5; // leaning back hard in skid!
+      // Skid smoke puffs behind sneaker
+      for (let p = 0; p < 3; p++) {
+        drawSmokePuff(zx + 12 + p * 10, 174 - p * 3, 5, u * 0.7);
+      }
+    } else if (lt < 1.00) {
+      // 12.1..12.5 s: looks up-left at screen, glances left at Moy (0.75..0.92), back up-left
+      lean = -2;
+      if (lt >= 0.75 && lt <= 0.92) { lookX = -1; lookY = 0; }
+      else { lookX = -1; lookY = -1; }
+    } else if (lt < 2.00) {
+      // 12.5..13.5 s: accelerating sneaker taps (2 Hz -> 4 Hz -> 6 Hz) + curling smoke!
+      const p = lt - 1.00;
+      const freq = p < 0.45 ? 2 : (p < 0.75 ? 4 : 6);
+      footTap = Math.floor(p * freq * 2) % 2 === 1;
+      lean = -2; lookX = -1; lookY = -1;
+      // Rising sneaker smoke wisps
+      for (let s = 0; s < 3; s++) {
+        const su = (p * 1.4 + s * 0.33) % 1;
+        circfill(zx + 6 + Math.sin(p * 8 + s) * 3, 174 - su * 24, Math.round(3 - su * 2), 6);
+      }
+    } else {
+      // 13.5..14.0 s: eye twitch + locks down-left onto A button!
+      eyeTwitch = lt >= 2.02 && lt <= 2.22;
+      lean = -4; lookX = -1; lookY = 1;
+      // Smoke still curling
+      for (let s = 0; s < 2; s++) {
+        const su = ((lt - 2.0) * 1.8 + s * 0.5) % 1;
+        circfill(zx + 6, 174 - su * 22, 2, 6);
+      }
+    }
+    drawStandIn("zip", zx, zy, {
+      lean, lookX, lookY, footTap, eyeTwitch, showLabel: opts.showLabels
+    });
+  }
+  return { lightKey: "MORNING" };
+}
+
+function renderShot05(t, lt, cf, opts) {
+  // Tight Deck Insert (t = 14.0..17.0 s, lt = 0.0..3.0 s)
+  // Stage 1: 0.0..0.6 s (static, 2 test taps at 0.05 & 0.40)
+  // Stage 2: 0.6..1.4 s (1 px shake, 4 brisk hits, burp & steam at 1.05)
+  // Stage 3: 1.4..3.0 s (2->3 px shake, 12 Hz manic smear blur, sparks, red-hot pipes, CRT snow, Moy peeks bottom-left)
+  let amp = 0;
+  if (lt >= 0.60 && lt < 1.40) amp = 1;
+  else if (lt >= 1.40 && lt < 2.20) amp = 2;
+  else if (lt >= 2.20) amp = 3;
+  const [sx, sy] = shake(t, amp);
+  CAM_X = sx; CAM_Y = sy;
+
+  clearFB(54);
+  // Two vertical brass pipes on far left (glow red-hot in Stage 3!)
+  const pipeCol = lt >= 1.40 ? (lt >= 2.1 ? (10 | EM) : (8 | EM)) : (lt >= 0.9 ? 36 : 9);
+  box(38, 20, 14, 210, pipeCol, 0);
+  box(54, 20, 12, 210, lt >= 1.40 ? (8 | EM) : 37, 0);
+
+  // Lower CRT corner top-left (x=72..204, y=16..96)
+  box(72, 16, 134, 82, 53, 0);
+  box(78, 22, 122, 70, 1, 0);
+  if (lt < 1.40) {
+    // Stalled bar shuddering
+    rect(90, 56, 94, 16, 41 | EM);
+    rectfill(94, 60, 30, 8, 41 | EM);
+  } else {
+    // Manic strobing cyan/magenta CRT snow!
+    const step = Math.floor(t * 24);
+    for (let y = 24; y < 90; y += 4) {
+      for (let x = 80; x < 198; x += 6) {
+        const h = hash1(x * 0.7 + y * 1.3 + step * 11.1);
+        const col = h < 0.35 ? (41 | EM) : (h < 0.65 ? (45 | EM) : (h < 0.85 ? (7 | EM) : 1));
+        rectfill(x, y, 5, 3, col);
+      }
+    }
+  }
+
+  // Heavy stone control deck across lower middle
+  box(64, 114, 300, 120, 50, 0);
+  rectfill(65, 115, 298, 10, 53);
+
+  // Determine exact A-button press state across all 3 stages!
+  let pressed = false;
+  let stage = 1;
+  if (lt < 0.60) {
+    stage = 1;
+    pressed = (lt >= 0.04 && lt < 0.20) || (lt >= 0.38 && lt < 0.54);
+  } else if (lt < 1.40) {
+    stage = 2;
+    const p = lt - 0.60;
+    const hitIdx = Math.floor(p / 0.18);
+    pressed = hitIdx < 4 && (p - hitIdx * 0.18) < 0.09;
+  } else {
+    stage = 3;
+    pressed = (Math.floor(lt * 24) % 2) === 0; // 12 Hz manic mashing!
+  }
+
+  // Chunky Hero A button centre-left!
+  const btnX = 142, btnBaseY = 122;
+  box(btnX - 6, btnBaseY + 12, 68, 16, 54, 0); // collar
+  const by = btnBaseY + (pressed ? 8 : 0);
+  box(btnX, by, 56, pressed ? 14 : 22, 8 | EM, 0);
+  rectfill(btnX + 6, by + 3, 44, 3, 14 | EM);
+  text3x5Center("A", btnX + 28, by + (pressed ? 5 : 8), 7 | EM);
+
+  // Stage 2 wet metallic BURP steam puffs from pipes (1.05..3.0 s)
+  if (lt >= 1.05) {
+    const count = stage === 3 ? 5 : 2;
+    for (let i = 0; i < count; i++) {
+      const su = ((lt - 1.05) * 1.6 + i * 0.22) % 1;
+      drawSmokePuff(62 + su * 36, 108 - su * 54 + Math.sin(i * 3) * 8, 9, su);
+    }
+  }
+
+  // Stage 3 sparks bursting off A button & rattling bolt!
+  if (stage === 3) {
+    const sp = Math.floor(t * 24);
+    for (let i = 0; i < 6; i++) {
+      const a = hash1(sp * 3 + i) * Math.PI * 1.4 - Math.PI * 1.2;
+      const dist = 12 + hash1(sp * 7 + i) * 28;
+      const px = btnX + 28 + Math.cos(a) * dist;
+      const py = btnBaseY + 6 + Math.sin(a) * dist;
+      rectfill(px, py, 4, 4, (i % 2 === 0 ? 10 : 7) | EM);
+    }
+    // Rattling loose bolt near pipe
+    const boltY = 114 - (sp % 2) * 3;
+    box(88, boltY, 8, 6, 6, 0);
+  }
+
+  // Zip close-up (48x48 scale!) reaching from right, eye-line glancing up-left at CRT!
+  const zipX = 282, zipY = 176;
+  drawStandIn("zip", zipX, zipY, {
+    scale: 2.6,
+    lean: stage === 3 ? -6 : -3,
+    lookX: -1,
+    lookY: -1,
+    wide: stage === 3,
+    showLabel: opts.showLabels,
+  });
+
+  // Zip's mashing hand/arm block connected seamlessly from Zip's body onto A button!
+  const armEnd = zipX - 18;
+  const armX = btnX + 16;
+  const armW = Math.max(40, armEnd - armX + 8);
+  if (stage < 3) {
+    const handY = pressed ? by - 8 : by - 26;
+    box(armX, handY, armW, 16, 8, 0);
+    box(armX - 4, handY + 2, 18, 14, 14, 0); // fist
+  } else {
+    // Alternating 1-frame double-smear blur!
+    const odd = (Math.floor(lt * 24) % 2) === 0;
+    const hy1 = btnBaseY - (odd ? 4 : 28);
+    const hy2 = btnBaseY - (odd ? 22 : 10);
+    box(armX - 2, hy2, armW + 4, 14, 14 | EM, 8);
+    box(armX - 2, hy1, armW + 4, 14, 8 | EM, 0);
+    // Motion smear bars
+    for (let m = 0; m < 4; m++) {
+      line(btnX + 16 + m * 12, btnBaseY - 30, btnX + 16 + m * 12, btnBaseY + 2, 7 | EM);
+    }
+  }
+
+  // Moy's 48x48 close-up worried eyes lean in bottom-left staring right-up at Zip's hand (lt >= 1.60 s)!
+  if (lt >= 1.60) {
+    const slide = clamp((lt - 1.60) / 0.25, 0, 1);
+    const moyY = lerp(244, 214, slide);
+    drawStandIn("moy", 96, moyY, {
+      scale: 2.6,
+      lean: 5,
+      lookX: 1,
+      lookY: -1,
+      wide: true,
+      mouth: "oh",
+      showLabel: false,
+    });
+  }
+
+  const lightKey = stage === 3 ? (Math.floor(t * 16) % 2 === 0 ? "OVERLOAD_2" : "OVERLOAD_1") : (stage === 2 ? "OVERLOAD_1" : "MORNING");
+  return { lightKey };
+}
+
+function renderShot06(t, lt, cf, opts) {
+  // Terrace Medium-Wide: The Beat (0.0..0.75 s), The Burst (0.75..1.85 s), Zip Bolts (1.85..3.0 s)
+  const inBeat = lt < 0.75;
+  const inFlash = lt >= 0.75 && lt < 0.92; // 2 frames @ 12 fps white-gold flash!
+  const afterBurst = lt >= 0.92;
+
+  // Decaying 4 px shake on burst (0.75..1.40 s)
+  let amp = 0;
+  if (lt >= 0.75 && lt < 1.40) {
+    amp = Math.round(4 * (1 - (lt - 0.75) / 0.65));
+  }
+  const [sx, sy] = shake(t, amp);
+  CAM_X = sx; CAM_Y = sy;
+
+  // Framed ~14 px higher (shiftY = +14) so crown & upward-right launch sky fit safe box!
+  const shiftY = 14;
+  // Gem pop release timestamps (champagne corks: 0.85, 0.98, 1.11, 1.24, 1.38 s)
+  const popTimes = [0.85, 0.98, 1.11, 1.24, 1.38];
+  const gemsMask = popTimes.map(pt => (lt < pt ? 1 : 0));
+
+  drawTerraceMedBG(t, {
+    shiftY,
+    powerOut: afterBurst,
+    bulge: inBeat ? 3 : 0,
+    pipeHot: inBeat,
+    gemsMask,
+    crtState: afterBurst ? "dead" : "stutter",
+    showLabels: opts.showLabels,
+  });
+
+  // 17.45 s fake-out during Beat: mouse-sized steam pffft + single falling bolt!
+  if (lt >= 0.45 && lt < 0.75) {
+    const pu = (lt - 0.45) / 0.30;
+    circfill(48 - pu * 14, 92 - pu * 4, Math.max(1, Math.round(3 - pu * 2)), 7);
+    const boltY = lerp(112, 186, clamp((lt - 0.50) / 0.16, 0, 1));
+    box(56, boltY, 5, 4, 6 | EM, 0);
+  }
+
+  // Moy: frozen wide-eyed on stool (x=188) staring straight up -> gentle tumble onto grass -> blinking sit-up!
+  if (inBeat || inFlash) {
+    drawStandIn("moy", 188, 160 + shiftY, {
+      lookX: -1, lookY: -1, wide: true, mouth: "oh", showLabel: opts.showLabels,
+    });
+    box(212, 174 + shiftY, 12, 6, 7, 9);
+  } else if (lt < 1.55) {
+    const u = clamp((lt - 0.92) / 0.60, 0, 1);
+    const mx = lerp(188, 232, u);
+    const my = lerp(160 + shiftY, 182 + shiftY, u) - Math.sin(u * Math.PI) * 20;
+    drawStandIn("moy", mx, my, { tumble: true, showLabel: opts.showLabels });
+    const cu = clamp((lt - 1.00) / 0.75, 0, 1);
+    const clX = 216 + Math.sin(cu * Math.PI * 3) * 8;
+    const clY = lerp(142 + shiftY, 178 + shiftY, cu);
+    box(clX, clY, 12, 5, 7, 9);
+  } else {
+    const blink = lt >= 1.95 && lt <= 2.10;
+    drawStandIn("moy", 232, 182 + shiftY, {
+      lookX: 0, lookY: -1, blink, squashX: 2, squashY: -2, showLabel: opts.showLabels,
+    });
+    box(216, 178 + shiftY, 12, 5, 7, 9);
+  }
+
+  // Zip: hovering finger over A staring up -> shock recoil -> gulp -> bolts off right!
+  if (inBeat || inFlash) {
+    drawStandIn("zip", 234, 178 + shiftY, {
+      lean: -4, lookX: -1, lookY: -1, wide: true, showLabel: opts.showLabels,
+    });
+    // Hovering finger 2 px over A button!
+    box(176, 146 + shiftY, 44, 4, 8, 0);
+  } else if (lt < 2.40) {
+    const gulp = lt >= 2.15 && lt < 2.35;
+    drawStandIn("zip", 274, 182 + shiftY, {
+      lean: gulp ? 3 : 1,
+      lookX: -1,
+      lookY: -1,
+      wide: true,
+      squashX: gulp ? -2 : 0,
+      squashY: gulp ? 3 : 0,
+      mouth: gulp ? "gasp" : "oh",
+      showLabel: opts.showLabels,
+    });
+  } else if (lt < 2.85) {
+    const u = (lt - 2.40) / 0.40;
+    if (u <= 1.0) {
+      drawStandIn("zip", lerp(274, 376, u), 182 + shiftY, { streak: true, lookX: 1 });
+    }
+    for (let p = 0; p < 3; p++) {
+      drawSmokePuff(274 + p * 26, 178 + shiftY - p * 4, 6, u * 0.8);
+    }
+  }
+
+  // Fizzy cartoon smoke puff at crown on burst (0.82..1.75 s)
+  if (lt >= 0.82 && lt < 1.75) {
+    const bu = (lt - 0.82) / 0.93;
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2 + bu;
+      const r = 10 + bu * 22;
+      drawSmokePuff(129 + Math.cos(a) * r, 68 + shiftY + Math.sin(a) * r * 0.6 - bu * 12, 10, bu);
+    }
+  }
+
+  // 5 gems popping upward-right like champagne corks!
+  for (let g = 0; g < 5; g++) {
+    const pt = popTimes[g];
+    if (lt >= pt && lt < pt + 0.85) {
+      const u = (lt - pt) / 0.85;
+      const gx0 = 96 + g * 16;
+      const gy0 = 64 + shiftY;
+      const gx = gx0 + u * (195 + g * 14);
+      const gy = gy0 - Math.sin(Math.min(u * 1.4, 1) * Math.PI * 0.65) * (54 + (g % 2) * 10) + u * u * 16;
+      for (let tr = 1; tr <= 4; tr++) {
+        const tu = Math.max(0, u - tr * 0.045);
+        const tx = gx0 + tu * (195 + g * 14);
+        const ty = gy0 - Math.sin(Math.min(tu * 1.4, 1) * Math.PI * 0.65) * (54 + (g % 2) * 10) + tu * tu * 16;
+        rectfill(tx - 1, ty - 1, 3, 3, GEM_SPECS[g].fill);
+      }
+      diamond(gx, gy, 6, GEM_SPECS[g].fill, GEM_SPECS[g].rim);
+      pix(gx - 1, gy - 1, GEM_SPECS[g].hi);
+    }
+  }
+
+  const lightKey = inFlash ? "FLASH" : (inBeat ? "OVERLOAD_2" : "POWER_OUT");
+  return { lightKey };
+}
+
+function renderShot07(t, lt, cf, opts) {
+  // Bay panorama (t = 20.0..24.0 s, lt = 0.0..4.0 s)
+  // 5 impacts staggered every 0.45 s: Peak 0.60, Maze 1.05, Cove 1.50, Theatre 1.95, Valley 2.40!
+  const strikes = [
+    { key: "peak",    gemIdx: 0, hitT: 0.60, tx: 310, ty: 70 },
+    { key: "meadow",  gemIdx: 4, hitT: 1.05, tx: 260, ty: 128 },
+    { key: "cove",    gemIdx: 1, hitT: 1.50, tx: 230, ty: 160 },
+    { key: "theatre", gemIdx: 2, hitT: 1.95, tx: 318, ty: 174 },
+    { key: "valley",  gemIdx: 3, hitT: 2.40, tx: 236, ty: 182 },
+  ];
+
+  // Crisp 1 px micro-shakes synced to each impact
+  let microAmp = 0;
+  for (const s of strikes) {
+    if (lt >= s.hitT && lt < s.hitT + 0.14) microAmp = 1;
+  }
+  const [sx, sy] = shake(t, microAmp);
+  CAM_X = sx; CAM_Y = sy;
+
+  const broken = {
+    peak:    clamp((lt - 0.60) / 0.65, 0, 1),
+    maze:    lt >= 1.05 ? 1 : 0,
+    cove:    lt >= 1.50 ? 1 : 0,
+    theatre: lt >= 1.95 ? 1 : 0,
+    valley:  clamp((lt - 2.40) / 0.35, 0, 1),
+  };
+
+  drawWideIslandBG(t, { powerOut: true, gemsMissing: true, broken, showLabels: opts.showLabels });
+
+  // Draw arcing gem comet trails L->R and local impact flash rings!
+  const srcX = 86, srcY = 82;
+  for (const s of strikes) {
+    const launchT = s.hitT - 0.80;
+    const gs = GEM_SPECS[s.gemIdx];
+    if (lt >= launchT && lt < s.hitT) {
+      const u = (lt - launchT) / 0.80;
+      for (let k = 0; k < 10; k++) {
+        const tu = Math.max(0, u - k * 0.042);
+        const ax = lerp(srcX, s.tx, tu);
+        const ay = lerp(srcY, s.ty, tu) - Math.sin(tu * Math.PI) * (46 + s.gemIdx * 4);
+        rectfill(ax - 1, ay - 1, k < 2 ? 4 : 3, k < 2 ? 4 : 3, k === 0 ? gs.hi : gs.fill);
+      }
+      const gx = lerp(srcX, s.tx, u);
+      const gy = lerp(srcY, s.ty, u) - Math.sin(u * Math.PI) * (46 + s.gemIdx * 4);
+      diamond(gx, gy, 5, gs.fill, gs.rim);
+    } else if (lt >= s.hitT && lt < s.hitT + 0.38) {
+      const iu = (lt - s.hitT) / 0.38;
+      circ(s.tx, s.ty, Math.round(6 + iu * 22), gs.fill);
+      if (iu < 0.35) circfill(s.tx, s.ty, 7, 7 | EM);
+    }
+  }
+  return { lightKey: "POWER_OUT" };
+}
+
+function renderShot08(t, lt, cf, opts) {
+  // Guardian 1: Zip at Brick Valley (t = 24.0..25.5 s, lt = 0.0..1.5 s)
+  clearFB(51);
+  rectfill(0, 0, WORLD_W, 118, 60);  // overcast sky
+  rectfill(0, 118, WORLD_W, 122, 32); // muted valley ground
+
+  // Gatehouse stand-in block left background
+  box(44, 62, 72, 82, 4, 0);
+  box(66, 98, 28, 46, 0, 54);
+  if (opts.showLabels) text3x5Center("BRICK VALLEY", 80, 52, 7 | EM, 0);
+
+  // Curled terracotta spaghetti road curving across mid-foreground!
+  for (let x = 36; x < 348; x += 4) {
+    const cy = 152 + Math.round(Math.sin(x * 0.085) * 16 + Math.cos(x * 0.04) * 5);
+    box(x, cy - 5, 8, 11, 36, 0);
+    line(x + 2, cy - 5, x + 2, cy + 4, 33);
+  }
+  // Flat stone shoulder strip foreground so Zip's silhouette separates cleanly!
+  rectfill(0, 184, WORLD_W, 56, 51);
+  line(0, 184, WORLD_W, 184, 0);
+
+  // Red gem glinting half-buried in a coil at left!
+  const gPulse = Math.floor(t * 8) % 2 === 0;
+  diamond(110, 162, 7, 8 | EM, gPulse ? (7 | EM) : 2);
+  pix(108, 160, 7 | EM);
+
+  // Zip: 0.0..0.35 L->R streak, 0.35..0.50 gone, 0.50..0.90 darts back R->L skid, 0.90..1.50 guilty stare left!
+  if (lt < 0.35) {
+    const u = lt / 0.35;
+    drawStandIn("zip", lerp(24, 370, u), 192, { streak: true, lookX: 1, scale: 1.25 });
+    drawSmokePuff(lerp(24, 370, u) - 24, 188, 7, u * 0.6);
+  } else if (lt < 0.50) {
+    drawSmokePuff(320, 186, 6, (lt - 0.35) / 0.25);
+  } else if (lt < 0.90) {
+    const u = (lt - 0.50) / 0.40;
+    const ease = 1 - (1 - u) * (1 - u);
+    const zx = lerp(370, 254, ease);
+    drawStandIn("zip", zx, 196, { scale: 1.45, lean: 5, lookX: -1, wide: true, showLabel: opts.showLabels });
+    drawSmokePuff(zx + 18, 192, 7, u * 0.7);
+    drawSmokePuff(zx + 30, 186, 5, u * 0.9);
+  } else {
+    const dart = Math.floor((lt - 0.90) * 6) % 2 === 0 ? -1 : 0;
+    drawStandIn("zip", 254, 196, {
+      scale: 1.45, lean: 1, lookX: -1, lookY: dart, wide: true, mouth: "oh", showLabel: opts.showLabels,
+    });
+    const sy = 162 + Math.round(((lt - 0.90) * 14) % 8);
+    box(274, sy, 4, 6, 12 | EM, 0);
+    pix(275, sy + 1, 7 | EM);
+  }
+  return { lightKey: "DIM_OVERCAST" };
+}
+
+function renderShot09(t, lt, cf, opts) {
+  // Guardian 2: Chill at Chord Cove (t = 25.5..27.0 s, lt = 0.0..1.5 s)
+  clearFB(60);
+  // Overcast sky top
+  rectfill(0, 0, WORLD_W, 92, 51);
+  // Musical-staff turquoise bay sweeping right
+  rectfill(0, 92, WORLD_W, 100, 12);
+  // Sandy crescent beach bottom
+  rectfill(0, 184, WORLD_W, 56, 31);
+  if (opts.showLabels) text3x5Center("CHORD COVE", 268, 42, 7 | EM, 0);
+
+  // Backwards-scrolling 5-line musical staff & notes (moving L->R out to sea!)
+  for (let s = 0; s < 5; s++) {
+    line(36, 108 + s * 12, 356, 108 + s * 12, 1);
+  }
+  for (let n = 0; n < 5; n++) {
+    const nx = 44 + ((n * 66 + lt * 72) % 310);
+    const ny = 114 + (n % 3) * 18;
+    circfill(nx, ny, 4, 0);
+    line(nx + 4, ny, nx + 4, ny - 14, 0);
+    line(nx + 4, ny - 14, nx + 9, ny - 11, 0);
+  }
+
+  // Tiny pixel fish swimming TAIL-FIRST (facing left while moving right!) past Chill's head!
+  const fx = lerp(164, 336, clamp((lt - 0.15) / 1.25, 0, 1));
+  const fy = 128 + Math.round(Math.sin(lt * 10) * 3);
+  box(fx, fy, 12, 7, 15 | EM, 0); // fish body
+  trifill(fx + 12, fy + 3, fx + 18, fy - 1, fx + 18, fy + 7, 9 | EM); // tail on RIGHT (leading!)
+  pix(fx + 3, fy + 2, 0); // eye on LEFT (facing backwards!)
+
+  // Sandy rock centre-left
+  box(82, 148, 94, 54, 53, 0);
+  rectfill(86, 150, 86, 6, 31);
+
+  // Blue gem stuck in sand bottom-right
+  diamond(304, 194, 6, 12 | EM, 7 | EM);
+
+  // Chill lounging on rock in giant shades, facing coolly DOWN-RIGHT (NEVER looking up or back!)
+  const tap = Math.floor(lt * 4) % 2 === 1;
+  const nod = (lt >= 0.72 && lt <= 1.05) ? 2 : 0;
+  const glint = Math.round(((lt * 18) % 14));
+  drawStandIn("chill", 128, 150 + nod, {
+    scale: 1.65,
+    lean: -4,
+    lookX: 1,
+    lookY: 1,
+    footTap: tap,
+    shadesGlint: glint,
+    showLabel: opts.showLabels,
+  });
+
+  return { lightKey: "DIM_OVERCAST" };
+}
+
+function renderShot10(t, lt, cf, opts) {
+  // Guardian 3: Doodle at Paint Peak (t = 27.0..28.75 s, lt = 0.0..1.75 s)
+  // Rendered through DRAINED_MONO whole-palette grey swap — ONLY fallen yellow gem stays warm yellow!
+  clearFB(49); // drained grey sky
+  // Drained grey mountain slope behind
+  trifill(46, 168, 338, 168, 192, 34, 50);
+  line(46, 168, 192, 34, 0); line(338, 168, 192, 34, 0);
+  // Ground & flat-grey spilled paint puddle foreground
+  rectfill(0, 168, WORLD_W, 72, 51);
+  ellipfill(192, 194, 96, 16, 6);
+  ellip(192, 194, 96, 16, 0);
+  if (opts.showLabels) text3x5Center("PAINT PEAK", 192, 34, 7, 0);
+
+  // Dry bucket right holding the ONLY bright colour: yellow gem!
+  box(274, 166, 26, 24, 53, 0);
+  diamond(287, 164, 7, 10 | EM, 9 | EM);
+  pix(285, 162, 7 | EM);
+
+  // Doodle centre (completely grey via DRAINED_MONO LUT!)
+  // 0.0..0.45 s: looks down at own grey belly
+  // 0.45..0.75 s: horror gasp (beret lifts, wide eyes, mouth gasp)
+  // 0.75..1.05 s: glares dead-centre into camera & whips brush forward (0.95 s)!
+  // 1.05..1.75 s: fumes centre while grey splat sticks on lens (1.05..1.40) & squeaks down (1.40..1.75)!
+  let lookX = 0, lookY = 1, wide = false, glare = false, mouth = null, hatLift = 0, squashX = 0, squashY = 0;
+  if (lt < 0.45) {
+    lookY = 1;
+  } else if (lt < 0.75) {
+    lookY = 1; wide = true; mouth = "gasp"; hatLift = 4; squashX = -2; squashY = 3;
+  } else if (lt < 1.05) {
+    lookX = 0; lookY = 0; glare = true; squashX = 2; squashY = -2;
+  } else {
+    lookX = 0; lookY = 0; glare = true;
+    squashX = Math.floor(cf) % 2 === 0 ? 1 : -1;
+  }
+  drawStandIn("doodle", 192, 186, {
+    scale: 1.5, lookX, lookY, wide, glare, mouth, hatLift, squashX, squashY, showLabel: opts.showLabels,
+  });
+  // Paintbrush prop
+  const whip = lt >= 0.88 && lt <= 1.12;
+  if (whip) {
+    line(208, 168, 256, 118, 0);
+    line(209, 168, 257, 118, 53);
+    circfill(258, 116, 5, 50);
+  } else {
+    line(210, 174, 226, 152, 0);
+    rectfill(224, 148, 5, 6, 50);
+  }
+
+  // GREY PAINT SPLAT on upper-right lens corner (1.05..1.40 stick -> 1.40..1.75 squeak slide down!)
+  if (lt >= 1.05) {
+    const slide = lt < 1.40 ? 0 : lerp(0, 140, (lt - 1.40) / 0.35);
+    const sx = 286, sy = Math.round(62 + slide);
+    if (slide > 0) {
+      rectfill(sx - 16, 46, 32, Math.round(slide), 49);
+    }
+    // Radiating wet splatter droplets + central splat blob
+    circfill(sx - 24, sy - 14, 4, 50);
+    circfill(sx + 25, sy - 10, 5, 50);
+    circfill(sx + 24, sy + 18, 4, 50);
+    circfill(sx - 16, sy + 24, 5, 50);
+    circfill(sx, sy, 22, 50);
+    circfill(sx - 18, sy - 6, 10, 50);
+    circfill(sx + 16, sy + 12, 12, 50);
+    circfill(sx - 6, sy + 20, 8, 50);
+    circfill(sx - 4, sy - 4, 14, 49);
+    circ(sx, sy, 22, 0);
+  }
+
+  return { lightKey: "DRAINED_MONO" };
+}
+
+function renderShot11(t, lt, cf, opts) {
+  // Guardian 4: Boom at Foley Theatre (t = 28.75..30.75 s, lt = 0.0..2.0 s)
+  // 0.0..0.35 dead silence, 0.35..0.60 inhale, 0.60..1.20 BELLOW + 4 px shake + shockwaves, 1.20..2.00 cloud plops!
+  const roaring = lt >= 0.60 && lt < 1.20;
+  const [sx, sy] = shake(t, roaring ? 4 : 0);
+  CAM_X = sx; CAM_Y = sy;
+
+  clearFB(60); // overcast sky
+  // Emerald Art-Deco theatre facade (unlit dark!)
+  box(66, 52, 252, 154, 3, 0);
+  // Roof parapet
+  box(60, 44, 264, 12, 58, 0);
+  // Unlit marquee bar
+  box(92, 62, 200, 22, 55, 6);
+  for (let b = 0; b < 11; b++) {
+    rectfill(102 + b * 17, 70, 6, 6, 54);
+  }
+  if (opts.showLabels) text3x5Center("FOLEY THEATRE", 192, 87, 7 | EM, 0);
+
+  // Red stage curtains doorway centre
+  box(144, 104, 96, 102, 0, 0);
+  const curtainOpen = lt >= 0.18 ? 22 : 4;
+  box(144, 104, 48 - curtainOpen, 102, 8, 0);
+  box(192 + curtainOpen, 104, 48 - curtainOpen, 102, 8, 0);
+
+  // Ground floor
+  rectfill(0, 204, WORLD_W, 40, 54);
+  // Green gem resting beside doorway left!
+  diamond(106, 192, 6, 11 | EM, 3);
+
+  // Boom pops out at 0.20 s -> looks up -> puffs cheeks huge -> bellows -> blinks up at roof cloud!
+  if (lt >= 0.20) {
+    let squashX = 0, squashY = 0, lookY = 0, mouth = null, headphoneVib = 0, blink = false;
+    if (lt < 0.35) {
+      lookY = -1;
+    } else if (lt < 0.60) {
+      // Deep inhale — cheeks puff HUGE!
+      const inh = (lt - 0.35) / 0.25;
+      squashX = Math.round(inh * 8);
+      squashY = Math.round(-inh * 3);
+      lookY = -1;
+    } else if (roaring) {
+      squashX = 5; squashY = 3;
+      mouth = "roar";
+      headphoneVib = 3 + (Math.floor(t * 24) % 2) * 2;
+    } else {
+      // Blinks straight upward at the plopped cloud on roof!
+      lookY = -1;
+      blink = lt >= 1.68 && lt <= 1.80;
+    }
+    drawStandIn("boom", 192, 196, {
+      scale: 1.45, lookX: 0, lookY, squashX, squashY, mouth, headphoneVib, blink, showLabel: opts.showLabels,
+    });
+  }
+
+  // Concentric pixel shockwave rings during bellow!
+  let rimFlash = false;
+  if (roaring) {
+    const ru = (lt - 0.60) / 0.60;
+    for (let k = 0; k < 3; k++) {
+      const r = 18 + ((ru * 140 + k * 48) % 145);
+      circ(192, 168, r, (k % 2 === 0 ? 7 : 10) | EM);
+      circ(192, 168, r + 1, 19 | EM);
+    }
+    rimFlash = (Math.floor(lt * 16) % 3 === 0);
+  }
+
+  // Bewildered pixel CLOUD drops straight down from top-of-frame (1.20..1.50 s) & PLOPS flat onto roof!
+  if (lt >= 1.20) {
+    const dropU = clamp((lt - 1.20) / 0.30, 0, 1);
+    const landed = dropU >= 1;
+    const cy = landed ? 38 : Math.round(lerp(-12, 38, dropU * dropU));
+    const cw = landed ? 56 : 42;
+    const ch = landed ? 14 : 22;
+    box(192 - cw / 2, cy - ch / 2, cw, ch, 7 | EM, 0);
+    circfill(192 - cw / 4, cy - ch / 2 + 2, landed ? 6 : 9, 7 | EM);
+    circfill(192 + cw / 4, cy - ch / 2 + 2, landed ? 6 : 9, 7 | EM);
+    // Two startled bewildered dot eyes on the cloud!
+    rectfill(184, cy - 2, 3, 3, 0);
+    rectfill(197, cy - 2, 3, 3, 0);
+    if (landed && lt < 1.68) {
+      // Tiny squash puff ticks
+      line(156, 44, 148, 40, 7 | EM);
+      line(228, 44, 236, 40, 7 | EM);
+    }
+  }
+
+  return { lightKey: rimFlash ? "SHOCK_FLASH" : "DIM_OVERCAST" };
+}
+
+function renderShot12(t, lt, cf, opts) {
+  // Guardian 5: Grim at Maze Meadow (t = 30.75..32.50 s, lt = 0.0..1.75 s)
+  clearFB(54);
+  rectfill(0, 0, WORLD_W, 86, 60);  // cool slate sky
+  rectfill(0, 168, WORLD_W, 72, 51); // stone maze path
+
+  // Scrambled code-block hedge walls filling midground
+  box(34, 78, 86, 94, 3, 0);
+  box(134, 86, 64, 86, 32, 0);
+  // Code-block notches on hedges
+  rectfill(58, 78, 18, 8, 60);
+  rectfill(154, 86, 16, 8, 60);
+  if (opts.showLabels) text3x5Center("MAZE MEADOW", 116, 66, 7 | EM, 0);
+
+  // Dizzy guard-bot spinning in tight circles behind left hedge!
+  const bx = 122 + Math.round(Math.cos(t * 14) * 10);
+  const by = 136 + Math.round(Math.sin(t * 14) * 5);
+  box(bx - 7, by - 7, 14, 14, 6, 0);
+  const eyeOff = Math.round(Math.cos(t * 14) * 3);
+  rectfill(bx - 3 + eyeOff, by - 2, 6, 3, 8 | EM);
+
+  // Obsidian-keystoned hedge arch centre-right!
+  box(218, 66, 106, 108, 3, 0);
+  box(238, 86, 66, 88, 0, 55); // dark doorway interior
+  diamond(271, 76, 8, 55, 6);  // obsidian keystone
+
+  // Obsidian gem glinting on stone path bottom-left!
+  diamond(96, 192, 6, 55 | EM, 6 | EM);
+  pix(94, 190, 7 | EM);
+
+  // Grim: 0.0..0.35 steps calmly out facing left -> 0.35..0.85 DEADPAN HOLD (0.5 s!) ->
+  //       0.85..1.25 tiny satisfied smirk + nod -> 1.25..1.75 turns right & ducks back inside!
+  let gx = 224, gy = 186, lookX = -1, mouth = null;
+  if (lt < 0.35) {
+    gx = lerp(262, 224, lt / 0.35);
+    lookX = -1;
+  } else if (lt < 0.85) {
+    // 0.50 s deadpan hold!
+    gx = 224; lookX = -1;
+  } else if (lt < 1.25) {
+    gx = 224; lookX = -1; mouth = "smirk";
+    if (lt >= 0.92 && lt <= 1.12) gy = 188; // brisk approving nod!
+  } else {
+    const u = (lt - 1.25) / 0.50;
+    gx = lerp(224, 268, u);
+    lookX = 1;
+  }
+  if (gx < 264) {
+    drawStandIn("grim", gx, gy, { scale: 1.45, lookX, mouth, showLabel: opts.showLabels });
+  }
+
+  // OWNER DECISION #3: Tiny pink plush bunny ear peeks right behind far-left hedge & hastily ducks down!
+  if (lt >= 0.65 && lt <= 1.55) {
+    let peek = 1;
+    if (lt < 0.82) peek = (lt - 0.65) / 0.17;
+    else if (lt > 1.30) peek = 1 - (lt - 1.30) / 0.25;
+    const earH = Math.max(1, Math.round(13 * peek));
+    const ex = 56, ey = 78 - earH;
+    box(ex, ey, 6, earH + 2, 14 | EM, 0);
+    if (earH > 5) rectfill(ex + 2, ey + 2, 2, earH - 3, 7 | EM);
+  }
+
+  return { lightKey: "DIM_OVERCAST" };
+}
+
+function renderShot13(t, lt, cf, opts) {
+  // Cog Arrives, Endless Blueprint & Hatch Freeze (t = 32.5..35.0 s, lt = 0.0..2.5 s)
+  const hatchOpen = lt >= 1.85;
+  drawTerraceMedBG(t, {
+    powerOut: true,
+    gemsMask: [0, 0, 0, 0, 0],
+    crtState: "dead",
+    hatchOpen,
+    showLabels: opts.showLabels,
+  });
+
+  // Fallen cloth near Moy
+  box(226, 178, 12, 5, 7, 9);
+
+  // Moy centre-right: glances down blinking as blueprint shoots past Moy's feet!
+  const bpPast = lt >= 0.75;
+  drawStandIn("moy", 244, 182, {
+    lookX: bpPast ? -1 : -1,
+    lookY: bpPast ? 1 : 0,
+    blink: lt >= 0.90 && lt <= 1.04,
+    showLabel: opts.showLabels,
+  });
+
+  // Endless Blueprint Strip shooting L->R past Moy's feet & scrolling off right edge! (0.65..2.50 s)
+  if (lt >= 0.65) {
+    const u = clamp((lt - 0.65) / 0.35, 0, 1);
+    const bpStart = 178;
+    const bpEnd = Math.round(lerp(186, WORLD_W, u));
+    const bpY = 170;
+    box(bpStart, bpY, bpEnd - bpStart, 14, 12 | EM, 1);
+    // Continuously scrolling white grid lines proving it keeps unrolling endlessly off-right!
+    const scroll = Math.floor((lt - 0.65) * 90) % 16;
+    for (let x = bpStart + scroll; x < bpEnd; x += 16) {
+      line(x, bpY + 1, x, bpY + 12, 7 | EM);
+    }
+    line(bpStart, bpY + 7, bpEnd, bpY + 7, 27 | EM);
+    // Rolling cylinder end while still on screen
+    if (u < 1) box(bpEnd - 6, bpY - 2, 8, 18, 7 | EM, 1);
+  }
+
+  // Cog: 0.0..0.55 strides briskly L->R -> 0.55..1.60 pauses & flicks blueprint -> 1.60..2.50 opens hatch & freezes rigid!
+  let cx = 166, cy = 180, lean = 0, lookX = 1, lookY = 0, wide = false;
+  if (lt < 0.55) {
+    cx = lerp(26, 166, lt / 0.55);
+    cy = 180 - Math.abs(Math.sin(lt * 16)) * 5;
+    lean = 2; lookX = 1;
+  } else if (lt < 1.60) {
+    cx = 166; lookX = 1; lookY = lt >= 0.65 ? 0 : 1;
+  } else if (lt < 1.85) {
+    cx = lerp(166, 158, (lt - 1.60) / 0.25);
+    lookX = -1; lookY = -1; lean = -2;
+  } else {
+    // FREEZES RIGID staring inside empty crown!
+    cx = 158; lookX = -1; lookY = -1; wide = true;
+  }
+  drawStandIn("cog", cx, cy, { lean, lookX, lookY, wide, showLabel: opts.showLabels });
+
+  // Silver wrench prop over Cog's shoulder / raised on freeze
+  const wx = cx + (lookX >= 0 ? -12 : 10);
+  const wy = cy - (lt >= 1.85 ? 28 : 22);
+  box(wx, wy, 4, 14, 6 | EM, 0);
+  box(wx - 2, wy - 3, 8, 5, 6 | EM, 0);
+
+  return { lightKey: "POWER_OUT" };
+}
+
+function renderShot14(t, lt, cf, opts) {
+  // Close-Up Insert: Five Empty Crown Sockets (t = 35.0..36.5 s, lt = 0.0..1.5 s)
+  clearFB(55);
+  // Curved dark stone crown arch filling frame
+  ellipfill(192, 148, 158, 112, 54);
+  ellip(192, 148, 158, 112, 0);
+  ellipfill(192, 164, 126, 76, 55);
+  ellip(192, 164, 126, 76, 51);
+
+  // FIVE dark hollow sooty diamond sockets L->R (crisp cool rim highlights!)
+  const sockets = [
+    [94, 108], [140, 82], [192, 72], [244, 82], [290, 108],
+  ];
+  for (let i = 0; i < 5; i++) {
+    const [sx, sy] = sockets[i];
+    diamond(sx, sy, 17, 0, 49 | EM);
+    diamond(sx, sy, 14, 0, 51);
+    // Subtle soot smudge at bottom of socket
+    rectfill(sx - 5, sy + 14, 10, 3, 55);
+  }
+  if (opts.showLabels) text3x5Center("5 EMPTY SOCKETS", 192, 42, 49 | EM, 0);
+
+  // Lazy wisp of dust drifting from centre socket (0.0..0.9 s)
+  const du = clamp(lt / 0.9, 0, 1);
+  for (let d = 0; d < 3; d++) {
+    const p = (du + d * 0.25) % 1;
+    circfill(192 + Math.sin(p * 6 + d) * 6, 76 - p * 22, 2, 49);
+  }
+
+  // Cog's 48x48 close-up silver wrench taps empty rim twice (0.15 s & 0.35 s tink-tink!)
+  const tap1 = lt >= 0.13 && lt <= 0.22;
+  const tap2 = lt >= 0.33 && lt <= 0.42;
+  const wrenchX = 112 + (tap1 || tap2 ? 12 : 0);
+  const wrenchY = 140 - (tap1 || tap2 ? 14 : 0);
+  if (lt < 0.70) {
+    box(wrenchX, wrenchY, 8, 44, 6 | EM, 0);
+    box(wrenchX - 6, wrenchY - 8, 20, 12, 6 | EM, 0);
+    rectfill(wrenchX, wrenchY - 8, 8, 6, 54); // wrench jaw cutout
+    if (tap1 || tap2) {
+      // Hollow metallic vibration ticks
+      line(130, 106, 138, 100, 48 | EM);
+      line(132, 114, 140, 114, 48 | EM);
+    }
+  }
+
+  // 0.50..1.50 s (1.0 s hold!): Cog's 48x48 orange head & cyan goggles rise lower-left scanning all 5 sockets, then slump!
+  if (lt >= 0.42) {
+    const rise = clamp((lt - 0.42) / 0.18, 0, 1);
+    const slump = clamp((lt - 1.02) / 0.25, 0, 1);
+    const shakeHead = lt >= 1.10 ? Math.round(Math.sin((lt - 1.10) * 18) * 3) : 0;
+    const cogY = lerp(244, 212, rise) + slump * 8;
+    const scanX = lt < 0.75 ? -1 : (lt < 0.95 ? 1 : 0);
+    drawStandIn("cog", 108 + shakeHead, cogY, {
+      scale: 2.6,
+      lookX: scanX,
+      lookY: slump > 0.4 ? 0 : -1,
+      squashY: slump > 0.3 ? -5 : 0,
+      showLabel: false,
+    });
+  }
+
+  return { lightKey: "DEEP_SHADOW" };
+}
+
+function renderShot15(t, lt, cf, opts) {
+  // Medium-Close Lower Terrace: Moy Picks Up Cloth, Direct Eye Contact + Picture Bubble, Steps Out!
+  // (t = 36.50..39.25 s, lt = 0.0..2.75 s)
+  clearFB(22);
+  // Hopeful clearing sky: horizon warms cleanly!
+  rectfill(0, 0, WORLD_W, 68, 22);
+  rectfill(0, 68, WORLD_W, 38, 17);
+  rectfill(0, 106, WORLD_W, 24, 18);
+  // Distant muted bay on right
+  rectfill(244, 126, 140, 64, 59);
+
+  // Tighter terrace foreground + descending stone steps right
+  rectfill(0, 158, WORLD_W, 82, 28);
+  ellipfill(152, 176, 178, 42, 31);
+  ellip(152, 176, 178, 42, 0);
+  for (let s = 0; s < 5; s++) {
+    box(274 + s * 16, 168 + s * 9, 22, 10, 6, 0);
+  }
+  // Far-left edge of dimmed Game Machine base
+  box(20, 42, 38, 134, 50, 0);
+
+  // Cog stepped back slumped & puzzled far-left (looking at Moy), wrench resting at side
+  drawStandIn("cog", 82, 176, {
+    scale: 1.35, lean: 1, lookX: 1, lookY: 1, squashY: -3, showLabel: opts.showLabels,
+  });
+  box(98, 168, 12, 4, 6, 0);
+
+  // Moy choreography:
+  // 0.00..0.75 s: bends down for cloth (0.20), shakes soot puff (0.45), tucks cloth (0.65)
+  // 0.75..1.95 s: turns STRAIGHT TO CAMERA (direct eye contact!), small shrug + nod, picture-only bubble (5 gems ->)
+  // 1.95..2.75 s: hops briskly right toward steps, glancing back warmly at 2.35 s!
+  let mx = 188, my = 182, lookX = -1, lookY = 1, shrug = false, happy = false, squashX = 0, squashY = 0;
+  const clothPicked = lt >= 0.22;
+  if (!clothPicked) {
+    box(162, 178, 14, 6, 7, 9);
+  }
+
+  if (lt < 0.35) {
+    // Stooping down for cloth
+    lookX = -1; lookY = 1; squashX = 2; squashY = -3;
+  } else if (lt < 0.75) {
+    // Shaking cloth briskly -> tiny soot puff!
+    lookX = -1; lookY = 0;
+    const sh = Math.sin(lt * 40) * 3;
+    box(166, Math.round(166 + sh), 12, 8, 7 | EM, 9);
+    if (lt >= 0.44 && lt < 0.72) {
+      const pu = (lt - 0.44) / 0.28;
+      drawSmokePuff(158 - pu * 14, 164 - pu * 8, 5, pu);
+    }
+  } else if (lt < 1.95) {
+    // DIRECT EYE CONTACT STRAIGHT TO CAMERA!
+    lookX = 0; lookY = 0;
+    shrug = lt >= 1.00 && lt <= 1.45;
+    if (lt >= 1.45 && lt <= 1.68) my = 184; // determined nod!
+    // Tucked cloth corner visible at side
+    box(172, 170, 6, 5, 7, 9);
+  } else {
+    // Hops briskly right toward steps, glancing back once with warm smile (2.35..2.65 s)!
+    const hu = (lt - 1.95) / 0.80;
+    mx = lerp(188, 312, hu);
+    my = 182 - Math.abs(Math.sin(hu * Math.PI * 3)) * 11 + Math.max(0, (hu - 0.65) * 26);
+    const glanceBack = lt >= 2.32 && lt <= 2.62;
+    lookX = glanceBack ? -1 : 1;
+    lookY = 0;
+    happy = glanceBack;
+  }
+  drawStandIn("moy", mx, my, {
+    scale: 1.4, lookX, lookY, shrug, happy, squashX, squashY, showLabel: opts.showLabels,
+  });
+
+  // PICTURE-ONLY SPEECH BUBBLE (0.95..1.95 s, ZERO TEXT!): 5 coloured gem dots + bold arrow right!
+  if (lt >= 0.95 && lt < 1.95) {
+    const pop = clamp((lt - 0.95) / 0.12, 0, 1);
+    const bw = Math.round(98 * pop), bh = Math.round(44 * pop);
+    const bx = 204, by = 78 + Math.round((44 - bh) / 2);
+    box(bx, by, bw, bh, 7 | EM, 0);
+    // Speech bubble pointer tail toward Moy
+    if (pop > 0.7) {
+      trifill(bx + 8, by + bh, bx + 20, by + bh, bx + 2, by + bh + 12, 7 | EM);
+      line(bx + 8, by + bh, bx + 2, by + bh + 12, 0);
+      line(bx + 20, by + bh, bx + 2, by + bh + 12, 0);
+      // 5 tiny coloured gem diamonds inside bubble!
+      for (let g = 0; g < 5; g++) {
+        diamond(bx + 14 + g * 12, by + 22, 4, GEM_SPECS[g].fill, GEM_SPECS[g].rim);
+      }
+      // Bold arrow pointing right -> toward the island!
+      rectfill(bx + 72, by + 20, 14, 4, 0);
+      trifill(bx + 84, by + 14, bx + 84, by + 30, bx + 93, by + 22, 0);
+    }
+  }
+
+  return { lightKey: "HOPEFUL" };
+}
+
+function renderShot16(t, lt, cf, opts) {
+  // Dedicated Centred Overhead Island Hub Map (BG-ISLAND-MAP, Owner decision #1!)
+  // t = 39.25..41.50 s (+ holds live after 41.50 s!)
+  clearFB(59); // calm muted sea surrounding centred island
+
+  // Subtle water wave ticks
+  const wPhase = Math.floor(t * 4);
+  for (let i = 0; i < 10; i++) {
+    const wx = 32 + ((i * 37 + wPhase * 3) % 320);
+    const wy = 28 + (i * 21) % 190;
+    rectfill(wx, wy, 8, 2, 60);
+  }
+
+  // Full centred Moy Island landmass comfortably inside shared safe box (x=38..348, y=26..214)
+  ellipfill(198, 122, 134, 80, 32);
+  ellip(198, 122, 134, 80, 0);
+  // Sandy crescent cove cutout bottom-centre
+  ellipfill(180, 186, 46, 22, 12);
+  ellip(180, 186, 46, 22, 31);
+
+  // Connecting trail paths between Castle Hill and all 5 zones
+  const castle = { x: 74, y: 124 };
+  const zones = [
+    { key: "MEADOW",  x: 138, y: 112, gemIdx: 4, pingT: 1.18, col: 3 },
+    { key: "PEAK",    x: 232, y: 66,  gemIdx: 0, pingT: 0.50, col: 50 },
+    { key: "COVE",    x: 182, y: 174, gemIdx: 1, pingT: 0.67, col: 12 },
+    { key: "THEATRE", x: 294, y: 162, gemIdx: 2, pingT: 0.84, col: 3 },
+    { key: "VALLEY",  x: 266, y: 114, gemIdx: 3, pingT: 1.01, col: 4 },
+  ];
+  for (const z of zones) line(castle.x, castle.y, z.x, z.y, 31);
+  line(zones[0].x, zones[0].y, zones[1].x, zones[1].y, 31);
+  line(zones[0].x, zones[0].y, zones[2].x, zones[2].y, 31);
+  line(zones[1].x, zones[1].y, zones[4].x, zones[4].y, 31);
+  line(zones[4].x, zones[4].y, zones[3].x, zones[3].y, 31);
+
+  // Castle Hill mini stand-in block on left edge
+  box(castle.x - 14, castle.y - 16, 28, 26, 50, 0);
+  rectfill(castle.x - 10, castle.y - 12, 20, 10, 0); // dead CRT
+  if (opts.showLabels) text3x5Center("CASTLE", castle.x, castle.y + 13, 6, 0);
+
+  // Five broken zone landmark stand-ins
+  // 1) Maze Meadow (scrambled hedges)
+  box(116, 98, 44, 28, 54, 0);
+  const ms = Math.round(Math.sin(t * 10) * 2);
+  rectfill(120 + ms, 104, 18, 4, 3);
+  rectfill(138 - ms, 114, 18, 4, 3);
+  // 2) Paint Peak (drained grey cone)
+  trifill(208, 82, 256, 82, 232, 44, 50);
+  line(208, 82, 232, 44, 0); line(256, 82, 232, 44, 0); line(208, 82, 256, 82, 0);
+  // 3) Chord Cove (reversed musical notes)
+  for (let n = 0; n < 3; n++) {
+    const nx = 156 + ((n * 18 + Math.floor(t * 18)) % 48);
+    rectfill(nx, 174 + (n % 2) * 5, 3, 3, 0);
+  }
+  // 4) Brick Valley (curled spaghetti bricks)
+  for (let x = 246; x < 288; x += 4) {
+    box(x, 114 + Math.round(Math.sin(x * 0.35 + t * 5) * 4), 4, 5, 36, 0);
+  }
+  // 5) Foley Theatre (unlit dark facade)
+  box(276, 144, 36, 30, 3, 0);
+  rectfill(280, 150, 28, 5, 55);
+  rectfill(288, 158, 12, 16, 8);
+
+  // Five bright colour-coded gem beacons blinking rhythmically!
+  const settleMaze = lt >= 1.40;
+  for (const z of zones) {
+    const gs = GEM_SPECS[z.gemIdx];
+    const isMaze = z.key === "MEADOW";
+    if (lt >= z.pingT) {
+      const age = lt - z.pingT;
+      // Expanding arrival ping ring
+      if (age < 0.45) {
+        circ(z.x, z.y, Math.round(6 + age * 36), gs.fill);
+      }
+      // Steady pulse (four soften slightly once Maze Meadow takes focus!)
+      const pulseOn = Math.floor(t * 4 + z.gemIdx) % 2 === 0;
+      const rad = isMaze && settleMaze ? 6 : (settleMaze ? 4 : 5);
+      diamond(z.x, z.y - 2, rad, gs.fill, pulseOn ? (7 | EM) : gs.rim);
+    }
+    if (opts.showLabels) {
+      text3x5Center(z.key, z.x, z.y + 18, isMaze && settleMaze ? (10 | EM) : (7 | EM), 0);
+    }
+  }
+
+  // Maze Meadow bright golden-white PULSE + hopping 8x8 Moy marker!
+  if (settleMaze) {
+    const pr = 12 + Math.round(((t * 18) % 14));
+    circ(138, 112, pr, (pr < 18 ? 7 : 10) | EM);
+    circ(138, 112, 11, 7 | EM);
+    // Hopping 8x8 Moy marker cleanly above Maze Meadow!
+    const hop = Math.round(Math.abs(Math.sin(t * 7)) * 6);
+    const mx = 134, my = 80 - hop;
+    rectfill(mx + 1, 91, 7, 2, 0); // ground shadow dot
+    box(mx, my, 9, 9, 13 | EM, 7 | EM);
+    rectfill(mx + 6, my, 3, 3, 59); // Moy top-right notch
+    pix(mx + 2, my + 3, 7 | EM); pix(mx + 5, my + 3, 7 | EM);
+  }
+
+  // Brisk 0.40 s iris/dissolve wipe entering Shot 16 (lt = 0.0..0.40 s)
+  if (lt < 0.40) {
+    const u = lt / 0.40;
+    const rad = Math.round(u * 230);
+    for (let y = 0; y < WORLD_H; y++) {
+      const dy = y - 120;
+      const row = y * WORLD_W;
+      for (let x = 0; x < WORLD_W; x++) {
+        const dx = x - 192;
+        if (dx * dx + dy * dy > rad * rad) FB[row + x] = 0;
+      }
+    }
+  }
+
+  return { lightKey: "BROKEN_HUB" };
+}
+
+// Draw wordless pixel hold-to-skip ring inside safe box (bottom-right: cx=332, cy=198, r=11)
+function drawSkipHoldRing(progress) {
+  if (progress <= 0) return;
+  const cx = 332, cy = 198, r = 10;
+  // Dark badge backdrop
+  circfill(cx, cy, r + 2, 0 | EM);
+  circ(cx, cy, r, 51 | EM);
+  // Filling clockwise arc from top (-pi/2)
+  const steps = Math.max(1, Math.round(progress * 64));
+  for (let i = 0; i <= steps; i++) {
+    const a = -Math.PI / 2 + (i / 64) * Math.PI * 2;
+    const col = progress > 0.85 ? (10 | EM) : (7 | EM);
+    pix(cx + Math.cos(a) * r, cy + Math.sin(a) * r, col);
+    pix(cx + Math.cos(a) * (r - 1), cy + Math.sin(a) * (r - 1), col);
+  }
+  // Tiny wordless ">>" skip arrows in center
+  text3x5(">>", cx - 3, cy - 2, (progress > 0.85 ? 10 : 7) | EM);
+}
+
+// Optional dashed safe-box guide overlay (x=38..348, y=26..214)
+function drawSafeBoxGuide() {
+  const x0 = 38, y0 = 26, x1 = 348, y1 = 214;
+  for (let x = x0; x <= x1; x++) {
+    if ((x & 3) < 2) { pix(x, y0, 10 | EM); pix(x, y1, 10 | EM); }
+  }
+  for (let y = y0; y <= y1; y++) {
+    if ((y & 3) < 2) { pix(x0, y, 10 | EM); pix(x1, y, 10 | EM); }
+  }
+  text3x5("SAFE 310X188", x0 + 4, y0 + 3, 10 | EM, 0 | EM);
+}
+
+const SHOT_FNS = [
+  renderShot01, renderShot02, renderShot03, renderShot04,
+  renderShot05, renderShot06, renderShot07, renderShot08,
+  renderShot09, renderShot10, renderShot11, renderShot12,
+  renderShot13, renderShot14, renderShot15, renderShot16,
+];
+
+function renderFrame(t, framingKey = "desk", opts = {}) {
+  const ct = Math.max(0, t);
+  const shot = getShotAt(ct);
+  const lt = ct - shot.start;
+  const cf = Math.floor(ct * 12); // 12 fps character grid
+
+  CAM_X = 0;
+  CAM_Y = 0;
+  const res = SHOT_FNS[shot.id - 1](ct, lt, cf, {
+    showLabels: opts.showLabels !== false,
+  });
+
+  // Reset camera offset before screen-space overlays
+  CAM_X = 0;
+  CAM_Y = 0;
+  if (opts.showSafeBox) drawSafeBoxGuide();
+  if (opts.skipProgress > 0) drawSkipHoldRing(opts.skipProgress);
+
+  const lut = LIGHTING_LUTS[res.lightKey] || LIGHTING_LUTS.MORNING;
+  const fr = FRAMINGS[framingKey] || FRAMINGS.desk;
+  const rgba = opts.outBuf && opts.outBuf.length === fr.w * fr.h * 4
+    ? opts.outBuf
+    : new Uint8ClampedArray(fr.w * fr.h * 4);
+
+  let di = 0;
+  for (let y = 0; y < fr.h; y++) {
+    const srow = (fr.oy + y) * WORLD_W + fr.ox;
+    for (let x = 0; x < fr.w; x++) {
+      const idx = lut[FB[srow + x] & 127];
+      rgba[di++] = MOY64_RGB[idx * 3 + 0];
+      rgba[di++] = MOY64_RGB[idx * 3 + 1];
+      rgba[di++] = MOY64_RGB[idx * 3 + 2];
+      rgba[di++] = 255;
+    }
+  }
+  return { w: fr.w, h: fr.h, rgba, shot, lightKey: res.lightKey };
+}
+/* === ENGINE_END === */
+
+// === WEBAUDIO ROUGH SOUND & MUSIC CUE ENGINE (M1..M6 + SFX + SILENCE HOLDS) ===
+class AnimaticAudio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.musicBus = null;
+    this.sfxBus = null;
+    this.noiseBuf = null;
+    this.muted = false;
+    this.unlocked = false;
+    this.activeNodes = new Set();
+    this.events = this.buildTimeline();
+    this.lastMapLoopIdx = -1;
+    this.needsStartTrigger = true;
+  }
+
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      this.ctx = new AC();
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -10;
+      comp.ratio.value = 6;
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.72;
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = 0.52;
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = 0.90;
+      this.musicBus.connect(this.master);
+      this.sfxBus.connect(this.master);
+      this.master.connect(comp);
+      comp.connect(this.ctx.destination);
+
+      // Shared 1.5 s white noise buffer
+      const sr = this.ctx.sampleRate;
+      const len = Math.floor(sr * 1.5);
+      this.noiseBuf = this.ctx.createBuffer(1, len, sr);
+      const ch = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume();
+    }
+    this.unlocked = true;
+    return true;
+  }
+
+  setMuted(m) {
+    this.muted = m;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(m ? 0 : 0.72, this.ctx.currentTime, 0.015);
+    }
+    if (m) this.stopAll();
+  }
+
+  track(node) {
+    this.activeNodes.add(node);
+    node.onended = () => this.activeNodes.delete(node);
+  }
+
+  stopAll() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const n of Array.from(this.activeNodes)) {
+      try { n.stop(now + 0.01); } catch (_) {}
+    }
+    this.activeNodes.clear();
+  }
+
+  resetCursor() {
+    this.stopAll();
+    this.lastMapLoopIdx = -1;
+    this.needsStartTrigger = true;
+  }
+
+  midi(n) { return 440 * Math.pow(2, (n - 69) / 12); }
+
+  tone(freq, dur, { type = "triangle", vol = 0.25, endFreq = null, bus = "music", attack = 0.008, delay = 0 } = {}) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(25, endFreq), now + dur);
+    }
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g);
+    g.connect(bus === "sfx" ? this.sfxBus : this.musicBus);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+    this.track(osc);
+  }
+
+  noise(dur, { vol = 0.22, filterFreq = 1200, endFreq = null, q = 1.2, filterType = "bandpass", attack = 0.01, delay = 0 } = {}) {
+    if (!this.ctx || this.muted || !this.noiseBuf) return;
+    const now = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = filterType;
+    flt.frequency.setValueAtTime(filterFreq, now);
+    flt.Q.value = q;
+    if (endFreq !== null) {
+      flt.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), now + dur);
+    }
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(vol, now + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.sfxBus);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+    this.track(src);
+  }
+
+  buildTimeline() {
+    const ev = [];
+    const add = (t, fn) => ev.push({ t, fn });
+
+    // --- SHOT 01 (0.0..3.5 s): M1 Sunrise Theme + Surf + Birds + Zip Double-Pass ---
+    const m1Notes = [
+      [0.02, 72, 0.30], [0.32, 76, 0.28], [0.64, 79, 0.32], [0.96, 81, 0.28],
+      [1.26, 79, 0.24], [2.75, 76, 0.30], [3.08, 79, 0.30],
+    ];
+    for (const [t, n, d] of m1Notes) {
+      add(t, () => this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 }));
+    }
+    add(0.05, () => this.noise(1.3, { vol: 0.07, filterFreq: 420, filterType: "lowpass", attack: 0.25 })); // soft surf
+    add(0.55, () => { this.tone(1800, 0.07, { type: "sine", endFreq: 2500, vol: 0.12, bus: "sfx" }); this.tone(2200, 0.06, { type: "sine", endFreq: 2800, vol: 0.10, bus: "sfx", delay: 0.09 }); });
+    add(1.50, () => { // Zip L->R ZOOOM!
+      this.noise(0.36, { vol: 0.26, filterFreq: 600, endFreq: 2400, q: 2.0 });
+      this.tone(420, 0.34, { type: "sawtooth", endFreq: 180, vol: 0.14, bus: "sfx" });
+    });
+    add(2.05, () => this.tone(1750, 0.09, { type: "sine", endFreq: 2350, vol: 0.14, bus: "sfx" })); // curious bird chirp in 0.4 s hold
+    add(2.30, () => { // Zip R->L faster reverse ZOOOOM!
+      this.noise(0.30, { vol: 0.30, filterFreq: 900, endFreq: 3400, q: 2.2 });
+      this.tone(620, 0.28, { type: "sawtooth", endFreq: 260, vol: 0.16, bus: "sfx" });
+    });
+
+    // --- SHOT 02 (3.5..8.0 s): M1 Pluck + Moy Polish + Stool + Polite A Tap + Boot Sag ---
+    const m1b = [[3.52, 72], [3.85, 76], [4.18, 79], [4.55, 84], [5.40, 79], [5.85, 76], [6.25, 79], [6.65, 81]];
+    for (const [t, n] of m1b) add(t, () => this.tone(this.midi(n), 0.22, { type: "triangle", vol: 0.20 }));
+    add(3.90, () => this.tone(1100, 0.09, { type: "sine", endFreq: 1650, vol: 0.16, bus: "sfx" })); // squeak 1
+    add(4.40, () => this.tone(1200, 0.09, { type: "sine", endFreq: 1800, vol: 0.16, bus: "sfx" })); // squeak 2
+    add(5.05, () => { this.tone(1568, 0.18, { type: "sine", vol: 0.20, bus: "sfx" }); this.tone(2093, 0.24, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.05 }); }); // sparkle ding
+    add(6.05, () => this.tone(240, 0.06, { type: "square", endFreq: 120, vol: 0.18, bus: "sfx" })); // stool clack 1
+    add(6.45, () => this.tone(290, 0.06, { type: "square", endFreq: 150, vol: 0.18, bus: "sfx" })); // stool clack 2
+    add(7.20, () => { this.tone(920, 0.04, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.18, filterFreq: 2600 }); }); // crisp A click
+    add(7.35, () => { // hopeful ba-ding sagging into sluggish low hum!
+      this.tone(523, 0.12, { type: "triangle", vol: 0.24, bus: "sfx" });
+      this.tone(659, 0.55, { type: "triangle", endFreq: 145, vol: 0.24, bus: "sfx", delay: 0.11 });
+    });
+
+    // --- SHOT 03 (8.0..11.5 s): M2 Slow Load + 0.7 s DEAD PAUSE (8.8..9.5 s) + Pixel Cough ---
+    add(8.05, () => this.tone(220, 0.08, { type: "triangle", vol: 0.20 }));
+    add(8.25, () => this.noise(0.09, { vol: 0.14, filterFreq: 380, filterType: "lowpass" })); // drive chug 1
+    add(8.45, () => this.tone(247, 0.08, { type: "triangle", vol: 0.20 }));
+    add(8.60, () => this.noise(0.09, { vol: 0.14, filterFreq: 340, filterType: "lowpass" })); // drive chug 2
+    // 8.80..9.50 s: INTENTIONAL DEAD SILENCE HOLD!
+    add(9.65, () => { // dry glitch cough (khh-bep!)
+      this.noise(0.08, { vol: 0.22, filterFreq: 1600, q: 2.5 });
+      this.tone(420, 0.07, { type: "square", endFreq: 190, vol: 0.22, bus: "sfx", delay: 0.06 });
+    });
+    add(10.20, () => this.tone(580, 0.12, { type: "sine", endFreq: 240, vol: 0.22, bus: "sfx" })); // tiny bloop drop
+    add(10.85, () => {
+      this.noise(0.11, { vol: 0.13, filterFreq: 300, filterType: "lowpass" }); // weary chug
+      this.tone(220, 0.12, { type: "triangle", vol: 0.18 });
+    });
+
+    // --- SHOT 04 (11.5..14.0 s): Zip Skids In + Accelerating Sneaker Taps & M2 Rimshot ---
+    add(11.55, () => this.tone(262, 0.09, { type: "triangle", vol: 0.18 }));
+    add(11.72, () => { // rubber SKRRRT!
+      this.noise(0.32, { vol: 0.28, filterFreq: 2200, endFreq: 1100, q: 3.5 });
+      this.tone(920, 0.28, { type: "sawtooth", endFreq: 360, vol: 0.12, bus: "sfx" });
+    });
+    add(12.05, () => this.tone(520, 0.12, { type: "sine", endFreq: 860, vol: 0.18, bus: "sfx" })); // curious Zip chirp ("Ooh?")
+    // Accelerating sneaker taps + nervous M2 rimshot (2 -> 4 -> 6 Hz)
+    const taps = [12.50, 12.95, 13.18, 13.34, 13.48, 13.62, 13.76, 13.90];
+    taps.forEach((tt, i) => add(tt, () => {
+      this.noise(0.03, { vol: 0.18, filterFreq: 2800 + i * 160, q: 2.5 });
+      this.tone(330 + i * 28, 0.05, { type: "triangle", vol: 0.18 });
+    }));
+
+    // --- SHOT 05 (14.0..17.0 s): 3-Stage A-Button Mashing + M3 Overload Build -> HARD CUT AT 17.00 s ---
+    // Stage 1: 2 deliberate taps
+    add(14.05, () => { this.tone(760, 0.05, { type: "square", endFreq: 360, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.20, filterFreq: 2400 }); });
+    add(14.40, () => { this.tone(790, 0.05, { type: "square", endFreq: 380, vol: 0.26, bus: "sfx" }); this.noise(0.03, { vol: 0.20, filterFreq: 2500 }); });
+    // Stage 2: 4 brisk hits + wet brass BURP!
+    [14.65, 14.83, 15.01, 15.19].forEach((tt, i) => add(tt, () => {
+      this.tone(820 + i * 45, 0.045, { type: "square", endFreq: 420, vol: 0.26, bus: "sfx" });
+    }));
+    add(15.05, () => { // wet metallic BURP!
+      this.tone(160, 0.26, { type: "sawtooth", endFreq: 88, vol: 0.30, bus: "sfx" });
+      this.noise(0.22, { vol: 0.20, filterFreq: 680, endFreq: 320, q: 4.0 });
+    });
+    // Stage 3: 12 Hz TAKATAKA + rising chromatic M3 + rising steam kettle whistle (cuts HARD at 17.00 s!)
+    add(15.40, () => this.tone(680, 1.56, { type: "sine", endFreq: 2150, vol: 0.18, bus: "sfx", attack: 0.08 })); // rising kettle whistle
+    for (let k = 0; k < 18; k++) {
+      const tt = 15.40 + k * 0.085;
+      if (tt < 16.96) {
+        add(tt, () => {
+          this.tone(this.midi(60 + k), 0.07, { type: "square", vol: 0.20 }); // M3 chromatic climb
+          this.noise(0.025, { vol: 0.22, filterFreq: 2600 + k * 80 }); // rapid clack
+        });
+      }
+    }
+
+    // --- SHOT 06 (17.0..20.0 s): HARD CUT TO DEAD SILENCE (0.75 s) -> BURST + 5 PITCHED CORK POPS -> ZIP BOLTS ---
+    add(17.00, () => this.stopAll()); // HARD CUTOFF — MUSIC TACET!
+    add(17.45, () => this.noise(0.11, { vol: 0.14, filterFreq: 3600, q: 3.0 })); // tiny mouse-sized pffft!
+    add(17.62, () => this.tone(2480, 0.08, { type: "sine", endFreq: 2220, vol: 0.15, bus: "sfx" })); // loose bolt tink
+    add(17.75, () => { // KA-BOING-PFFWOOOSH!
+      this.tone(140, 0.42, { type: "sawtooth", endFreq: 480, vol: 0.30, bus: "sfx" });
+      this.noise(0.45, { vol: 0.34, filterFreq: 950, endFreq: 280, filterType: "lowpass" });
+    });
+    // 5 pitched champagne-cork pops (C5, D5, E5, G5, A5 — echoed later in Shot 16!)
+    const gemMidi = [72, 74, 76, 79, 81];
+    [17.85, 17.98, 18.11, 18.24, 18.38].forEach((tt, i) => add(tt, () => {
+      this.tone(this.midi(gemMidi[i]) * 0.5, 0.09, { type: "sine", endFreq: this.midi(gemMidi[i]), vol: 0.30, bus: "sfx" });
+      this.noise(0.03, { vol: 0.20, filterFreq: 1800 + i * 250 });
+    }));
+    add(18.48, () => this.tone(130, 0.09, { type: "sine", endFreq: 68, vol: 0.20, bus: "sfx" })); // soft grass thud
+    add(19.25, () => this.tone(680, 0.12, { type: "triangle", endFreq: 1220, vol: 0.24, bus: "sfx" })); // Zip panicked Eep!
+    add(19.40, () => { this.noise(0.32, { vol: 0.28, filterFreq: 800, endFreq: 3200 }); this.tone(520, 0.28, { type: "sawtooth", endFreq: 210, vol: 0.15, bus: "sfx" }); });
+
+    // --- SHOT 07 (20.0..24.0 s): Five Descending Whistles + M4 Five Zone Stingers ---
+    const hitT = [20.60, 21.05, 21.50, 21.95, 22.40];
+    hitT.forEach((ht, i) => {
+      add(ht - 0.42, () => this.tone(1100 + i * 90, 0.38, { type: "sine", endFreq: 340, vol: 0.12, bus: "sfx" })); // descending whistle
+    });
+    // 1) Paint Peak drain (glug-slurp!)
+    add(20.60, () => { this.tone(540, 0.26, { type: "triangle", endFreq: 130, vol: 0.26, bus: "sfx" }); this.noise(0.24, { vol: 0.18, filterFreq: 750, endFreq: 240 }); });
+    // 2) Maze Meadow shuffle (clack-clack!)
+    add(21.05, () => { this.tone(420, 0.06, { type: "square", vol: 0.22, bus: "sfx" }); this.tone(360, 0.06, { type: "square", vol: 0.22, bus: "sfx", delay: 0.09 }); });
+    // 3) Chord Cove vinyl scratch -> reversed chord!
+    add(21.50, () => {
+      this.noise(0.10, { vol: 0.24, filterFreq: 2400, endFreq: 900, q: 4.0 });
+      this.tone(330, 0.32, { type: "triangle", vol: 0.20, attack: 0.24, delay: 0.08 });
+      this.tone(440, 0.32, { type: "triangle", vol: 0.18, attack: 0.24, delay: 0.08 });
+    });
+    // 4) Foley Theatre power-down bwooop into 0.2 s vacuum!
+    add(21.95, () => this.tone(480, 0.22, { type: "sawtooth", endFreq: 55, vol: 0.26, bus: "sfx" }));
+    // 5) Brick Valley rubber boioioing!
+    add(22.40, () => {
+      this.tone(170, 0.12, { type: "triangle", endFreq: 420, vol: 0.28, bus: "sfx" });
+      this.tone(420, 0.14, { type: "triangle", endFreq: 220, vol: 0.24, bus: "sfx", delay: 0.11 });
+      this.tone(220, 0.18, { type: "triangle", endFreq: 350, vol: 0.20, bus: "sfx", delay: 0.24 });
+    });
+    // Muted bass settle
+    add(23.00, () => this.tone(110, 0.45, { type: "triangle", vol: 0.20 }));
+    add(23.50, () => this.tone(98, 0.45, { type: "triangle", vol: 0.20 }));
+
+    // --- SHOT 08 (24.0..25.5 s): M5 Zip ---
+    for (let k = 0; k < 6; k++) add(24.02 + k * 0.14, () => this.noise(0.04, { vol: 0.14, filterFreq: 3200 })); // snare flutter
+    add(24.05, () => this.noise(0.28, { vol: 0.24, filterFreq: 700, endFreq: 2600 })); // WHOOSH L->R
+    add(24.55, () => this.noise(0.32, { vol: 0.28, filterFreq: 2200, endFreq: 900, q: 3.0 })); // SKRRRT R->L
+    add(25.05, () => this.tone(720, 0.18, { type: "triangle", endFreq: 410, vol: 0.22, bus: "sfx" })); // guilty squeak
+
+    // --- SHOT 09 (25.5..27.0 s): M5 Chill ---
+    add(25.55, () => this.tone(110, 0.55, { type: "triangle", vol: 0.26, attack: 0.36 })); // reversed swell bass 1
+    add(25.70, () => this.noise(0.45, { vol: 0.10, filterFreq: 600, endFreq: 1400, attack: 0.32 })); // reverse water slosh
+    add(26.20, () => this.tone(165, 0.55, { type: "triangle", vol: 0.26, attack: 0.36 })); // reversed swell bass 2
+    add(26.35, () => this.tone(320, 0.10, { type: "sine", endFreq: 680, vol: 0.16, bus: "sfx" })); // reversed fish bloop
+
+    // --- SHOT 10 (27.0..28.75 s): M5 Doodle ---
+    for (let k = 0; k < 5; k++) add(27.05 + k * 0.12, () => this.tone(this.midi(k % 2 === 0 ? 74 : 77), 0.10, { type: "sawtooth", vol: 0.14 })); // oboe trill
+    add(27.45, () => this.tone(540, 0.16, { type: "sine", endFreq: 1080, vol: 0.22, bus: "sfx" })); // gasp
+    add(27.95, () => this.noise(0.10, { vol: 0.24, filterFreq: 1800, endFreq: 900 })); // brush SWISH
+    add(28.05, () => { this.noise(0.14, { vol: 0.30, filterFreq: 520, filterType: "lowpass" }); this.tone(190, 0.12, { type: "triangle", endFreq: 75, vol: 0.26, bus: "sfx" }); }); // wet SPLAT
+    add(28.40, () => this.tone(1320, 0.30, { type: "sine", endFreq: 620, vol: 0.18, bus: "sfx" })); // rubbery squeeeak slide
+
+    // --- SHOT 11 (28.75..30.75 s): 0.35 s DEAD SILENCE -> Boom Roar -> Cloud Plop ---
+    add(28.75, () => this.stopAll()); // 0.35 s DEAD SILENCE!
+    add(29.10, () => this.noise(0.22, { vol: 0.18, filterFreq: 700, endFreq: 1800, attack: 0.16 })); // deep inhale
+    add(29.35, () => { // giant BWAAA?! + brass blast
+      this.tone(110, 0.58, { type: "sawtooth", endFreq: 138, vol: 0.34, bus: "sfx" });
+      this.tone(220, 0.56, { type: "sawtooth", endFreq: 276, vol: 0.26, bus: "sfx" });
+      this.noise(0.55, { vol: 0.26, filterFreq: 900, filterType: "lowpass" });
+    });
+    add(29.95, () => this.tone(1040, 0.28, { type: "sine", endFreq: 380, vol: 0.16, bus: "sfx" })); // descending cloud whistle
+    add(30.25, () => this.tone(180, 0.14, { type: "sine", endFreq: 72, vol: 0.28, bus: "sfx" })); // pillowy PLOP!
+
+    // --- SHOT 12 (30.75..32.50 s): Instant Quiet + M5 Grim ---
+    add(30.75, () => this.stopAll()); // instant quiet!
+    add(30.82, () => this.tone(98, 0.55, { type: "sawtooth", vol: 0.14 })); // lone dry low bassoon note
+    add(31.05, () => this.tone(360, 0.35, { type: "triangle", endFreq: 390, vol: 0.06, bus: "sfx" })); // soft bot whirr
+    add(31.65, () => this.tone(148, 0.16, { type: "triangle", endFreq: 120, vol: 0.22, bus: "sfx" })); // dry "hmmph"
+    add(32.05, () => this.tone(1480, 0.07, { type: "sine", endFreq: 1880, vol: 0.12, bus: "sfx" })); // tiny muffled bunny squeak
+
+    // --- SHOT 13 (32.50..35.00 s): M6 Cog March + Endless Blueprint + Hatch Clank -> Abrupt Stop ---
+    const cogNotes = [[32.52, 48], [32.78, 55], [33.04, 52], [33.30, 55], [33.56, 48], [33.82, 55], [34.08, 52]];
+    for (const [t, n] of cogNotes) add(t, () => this.tone(this.midi(n), 0.16, { type: "triangle", vol: 0.24 }));
+    add(33.15, () => this.noise(1.10, { vol: 0.18, filterFreq: 1800, endFreq: 1200, attack: 0.02 })); // endless paper FWIP-rrrrroll!
+    add(34.35, () => {
+      this.stopAll(); // abrupt musical stop!
+      this.tone(420, 0.10, { type: "square", endFreq: 210, vol: 0.26, bus: "sfx" }); // metal hatch CLANK-creak
+      this.noise(0.08, { vol: 0.22, filterFreq: 1600 });
+    });
+
+    // --- SHOT 14 (35.00..36.50 s): Deflated Slide + Two Hollow Wrench Tinks + Sigh ---
+    add(35.05, () => this.tone(240, 0.85, { type: "sawtooth", endFreq: 98, vol: 0.16 })); // deflated trombone slide
+    add(35.15, () => this.tone(1320, 0.14, { type: "sine", vol: 0.24, bus: "sfx" })); // hollow tink 1
+    add(35.35, () => this.tone(1320, 0.14, { type: "sine", vol: 0.24, bus: "sfx" })); // hollow tink 2
+    add(35.95, () => this.tone(260, 0.35, { type: "triangle", endFreq: 185, vol: 0.16, bus: "sfx" })); // quiet Cog sigh
+
+    // --- SHOT 15 (36.50..39.25 s): Cloth Shake + M6 Hero Resolve + Bubble Pop + Moy Hum + Steps ---
+    add(36.95, () => this.noise(0.14, { vol: 0.18, filterFreq: 900, filterType: "lowpass" })); // cloth fwoof!
+    const heroNotes = [[37.00, 67, 0.30], [37.32, 69, 0.28], [37.64, 72, 0.38], [38.06, 74, 0.30], [38.40, 76, 0.45], [38.88, 79, 0.36]];
+    for (const [t, n, d] of heroNotes) {
+      add(t, () => {
+        this.tone(this.midi(n), d, { type: "triangle", vol: 0.24 });
+        this.tone(this.midi(n + 12), d * 0.7, { type: "sine", vol: 0.10 });
+      });
+    }
+    add(37.45, () => this.tone(540, 0.08, { type: "sine", endFreq: 1120, vol: 0.22, bus: "sfx" })); // bubble pop!
+    add(37.75, () => { this.tone(523, 0.08, { type: "sine", vol: 0.18, bus: "sfx" }); this.tone(659, 0.12, { type: "sine", vol: 0.18, bus: "sfx", delay: 0.09 }); }); // cheerful mm-hm!
+    add(38.55, () => this.tone(310, 0.04, { type: "triangle", endFreq: 180, vol: 0.14, bus: "sfx" })); // light step 1
+    add(38.80, () => this.tone(330, 0.04, { type: "triangle", endFreq: 190, vol: 0.14, bus: "sfx" })); // light step 2
+    add(39.05, () => this.tone(350, 0.04, { type: "triangle", endFreq: 200, vol: 0.14, bus: "sfx" })); // light step 3
+
+    // --- SHOT 16 (39.25..41.50 s+): 5 Pitched Beacon Pings (exact Shot 06 pitches!) + Maze Chime ---
+    [39.75, 39.92, 40.09, 40.26, 40.43].forEach((tt, i) => add(tt, () => {
+      this.tone(this.midi(gemMidi[i]), 0.22, { type: "sine", vol: 0.22, bus: "sfx" });
+    }));
+    add(40.70, () => { // inviting Maze Meadow chime!
+      this.tone(this.midi(72), 0.55, { type: "triangle", vol: 0.22 });
+      this.tone(this.midi(76), 0.55, { type: "sine", vol: 0.18, delay: 0.08 });
+      this.tone(this.midi(79), 0.70, { type: "sine", vol: 0.18, delay: 0.16 });
+    });
+
+    ev.sort((a, b) => a.t - b.t);
+    return ev;
+  }
+
+  playSkipConfirm() {
+    if (!this.ctx || this.muted) return;
+    this.tone(660, 0.07, { type: "triangle", vol: 0.22, bus: "sfx" });
+    this.tone(990, 0.12, { type: "triangle", vol: 0.22, bus: "sfx", delay: 0.06 });
+  }
+
+  step(prevT, currT) {
+    if (!this.unlocked || this.muted) return;
+    const lo = this.needsStartTrigger ? prevT - 0.0001 : prevT;
+    this.needsStartTrigger = false;
+    for (let i = 0; i < this.events.length; i++) {
+      const e = this.events[i];
+      if (e.t >= lo && e.t < currT) e.fn();
+    }
+    // Gentle looping hub-map bell motif when holding live after 41.5 s
+    if (currT >= TOTAL_DURATION) {
+      const loopIdx = Math.floor((currT - TOTAL_DURATION) / 2.0);
+      if (loopIdx !== this.lastMapLoopIdx) {
+        this.lastMapLoopIdx = loopIdx;
+        const notes = [72, 76, 79, 81, 79, 76];
+        notes.forEach((n, idx) => {
+          this.tone(this.midi(n), 0.30, { type: "triangle", vol: 0.14, delay: idx * 0.28 });
+        });
+      }
+    } else {
+      this.lastMapLoopIdx = -1;
+    }
+  }
+}
+
+// === PLAYER CONTROLLER & UI WIRING ===
+const audio = new AnimaticAudio();
+const canvas = document.getElementById("screen");
+const ctx2d = canvas.getContext("2d");
+const canvasFrame = document.getElementById("canvasFrame");
+
+let state = {
+  t: 0.0,
+  playing: false,
+  loopShot: false,
+  framing: "desk",
+  scaleMode: "auto", // 'auto' | 1 | 2 | 3
+  showSafeBox: false,
+  showLabels: true,
+  lastFrameMs: 0,
+  // Hold-ANY-button 1.0 s skip state (no dead time!)
+  holdActive: false,
+  holdStartMs: 0,
+  holdSource: null, // key code or 'pointer'
+  holdProgress: 0,
+  holdSkipped: false,
+};
+
+let imgData = ctx2d.createImageData(340, 200);
+
+function applyCanvasSize() {
+  const fr = FRAMINGS[state.framing];
+  if (canvas.width !== fr.w || canvas.height !== fr.h) {
+    canvas.width = fr.w;
+    canvas.height = fr.h;
+    imgData = ctx2d.createImageData(fr.w, fr.h);
+  }
+  let s = state.scaleMode;
+  if (s === "auto") {
+    const availW = Math.max(320, Math.min(1040, window.innerWidth - 68));
+    s = Math.max(1, Math.min(3, Math.floor(availW / fr.w)));
+  }
+  canvas.style.width = (fr.w * s) + "px";
+  canvas.style.height = (fr.h * s) + "px";
+  document.getElementById("framingInfo").innerHTML =
+    `<strong>${fr.label}</strong> · ${s}× integer (${fr.w * s}×${fr.h * s} px) — ${fr.desc}`;
+}
+
+function buildScrubber() {
+  const beatsRow = document.getElementById("beatsRow");
+  beatsRow.innerHTML = "";
+  for (const b of BEATS) {
+    const el = document.createElement("div");
+    el.className = "beat-tag";
+    el.style.left = (b.start / TOTAL_DURATION * 100) + "%";
+    el.style.width = ((b.end - b.start) / TOTAL_DURATION * 100) + "%";
+    el.textContent = b.name;
+    beatsRow.appendChild(el);
+  }
+
+  const track = document.getElementById("scrubTrack");
+  const grid = document.getElementById("shotGrid");
+  for (const s of SHOTS) {
+    const seg = document.createElement("div");
+    seg.className = "shot-seg";
+    seg.dataset.shotId = s.id;
+    seg.style.left = (s.start / TOTAL_DURATION * 100) + "%";
+    seg.style.width = ((s.end - s.start) / TOTAL_DURATION * 100) + "%";
+    seg.style.background = s.color + "44";
+    seg.title = `Shot ${s.code}: ${s.name} (${s.start.toFixed(2)}–${s.end.toFixed(2)} s)`;
+    seg.innerHTML = `<span class="snum">${s.code}</span><span class="sname">${s.name}</span>`;
+    track.appendChild(seg);
+
+    const btn = document.createElement("button");
+    btn.className = "shot-btn";
+    btn.dataset.shotId = s.id;
+    btn.style.borderLeftColor = s.color;
+    btn.innerHTML = `<span class="sb-top"><span>${s.code}</span><span>${(s.end - s.start).toFixed(2)}s</span></span><span class="sb-sub">${s.name}</span>`;
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      seekTo(s.start);
+      updateAudioHint();
+    });
+    grid.appendChild(btn);
+  }
+}
+
+function updateAudioHint() {
+  const el = document.getElementById("audioInfo");
+  if (!audio.unlocked) {
+    el.textContent = "Audio: click Play or press Space to unlock WebAudio";
+  } else if (audio.muted) {
+    el.textContent = "Audio: Muted (press M to unmute)";
+  } else {
+    el.textContent = "Audio: WebAudio active (SFX + M1..M6 cues)";
+  }
+}
+
+function seekTo(newT, keepPlaying = null) {
+  audio.resetCursor();
+  state.t = Math.max(0, newT);
+  if (keepPlaying !== null) state.playing = keepPlaying;
+  syncUI();
+  drawNow();
+}
+
+function togglePlay() {
+  audio.unlock();
+  state.playing = !state.playing;
+  if (!state.playing) {
+    audio.stopAll();
+  }
+  state.lastFrameMs = performance.now();
+  syncUI();
+  updateAudioHint();
+}
+
+function jumpShot(delta) {
+  audio.unlock();
+  const cur = getShotAt(state.t);
+  const idx = clamp(cur.id - 1 + delta, 0, SHOTS.length - 1);
+  seekTo(SHOTS[idx].start);
+  updateAudioHint();
+}
+
+function performSkipToMap() {
+  audio.unlock();
+  audio.resetCursor();
+  audio.playSkipConfirm();
+  state.loopShot = false;
+  state.t = SKIP_TARGET_T;
+  state.playing = true;
+  state.holdSkipped = true;
+  state.holdProgress = 0;
+  state.lastFrameMs = performance.now();
+  syncUI();
+  updateAudioHint();
+  drawNow();
+}
+
+function syncUI() {
+  const shot = getShotAt(state.t);
+  const displayT = Math.min(state.t, TOTAL_DURATION);
+  const fr12 = Math.floor(displayT * 12);
+  const isLiveHold = state.t >= TOTAL_DURATION;
+
+  const timePill = document.getElementById("timePill");
+  timePill.textContent = isLiveHold
+    ? `41.50 s+ LIVE MAP · fr 498`
+    : `${state.t.toFixed(2).padStart(5, "0")} s / 41.50 s · fr ${String(fr12).padStart(3, "0")}`;
+  timePill.className = "pill time" + (isLiveHold ? " live" : "");
+
+  document.getElementById("lightPill").textContent = shot.lighting;
+  document.getElementById("cuePill").textContent = shot.cue;
+
+  const pct = clamp(state.t / TOTAL_DURATION, 0, 1) * 100;
+  document.getElementById("playhead").style.left = pct + "%";
+
+  document.getElementById("btnPlay").textContent = state.playing ? "⏸ Pause" : "▶ Play";
+  document.getElementById("btnLoop").textContent = "Loop Shot: " + (state.loopShot ? "ON" : "OFF");
+  document.getElementById("btnLoop").classList.toggle("active", state.loopShot);
+  document.getElementById("btnMute").textContent = audio.muted ? "Sound: MUTED" : "Sound: ON";
+  document.getElementById("btnMute").classList.toggle("warn", audio.muted);
+  document.getElementById("btnDesk").classList.toggle("active", state.framing === "desk");
+  document.getElementById("btnTdeck").classList.toggle("active", state.framing === "tdeck");
+  document.getElementById("btnSafe").textContent = "Safe Box: " + (state.showSafeBox ? "ON" : "OFF");
+  document.getElementById("btnSafe").classList.toggle("active", state.showSafeBox);
+  document.getElementById("btnLabels").textContent = "Labels: " + (state.showLabels ? "ON" : "OFF");
+  document.getElementById("btnLabels").classList.toggle("active", state.showLabels);
+
+  for (const m of ["auto", 1, 2, 3]) {
+    const id = m === "auto" ? "btnScaleAuto" : "btnScale" + m;
+    document.getElementById(id).classList.toggle("active", state.scaleMode === m);
+  }
+
+  document.getElementById("metaTitle").textContent = `Shot ${shot.code} / 16 — ${shot.name} (${shot.beat})`;
+  document.getElementById("metaSpan").textContent =
+    `${shot.start.toFixed(2)}–${shot.end.toFixed(2)} s (${(shot.end - shot.start).toFixed(2)} s · ${Math.round((shot.end - shot.start) * 12)} fr)`;
+  document.getElementById("metaAction").textContent = shot.action;
+  document.getElementById("metaCamera").textContent = shot.camera;
+  document.getElementById("metaSound").textContent = shot.sound;
+  document.getElementById("metaLight").textContent = shot.lighting;
+
+  document.querySelectorAll(".shot-seg, .shot-btn").forEach((el) => {
+    el.classList.toggle("current", Number(el.dataset.shotId) === shot.id);
+  });
+}
+
+function drawNow() {
+  renderFrame(state.t, state.framing, {
+    outBuf: imgData.data,
+    showSafeBox: state.showSafeBox,
+    showLabels: state.showLabels,
+    skipProgress: state.holdProgress,
+  });
+  ctx2d.putImageData(imgData, 0, 0);
+}
+
+// Main RAF loop
+function tick(now) {
+  if (!state.lastFrameMs) state.lastFrameMs = now;
+  const dt = Math.min(0.1, (now - state.lastFrameMs) / 1000);
+  state.lastFrameMs = now;
+
+  // Hold-ANY-button 1.0 s skip progress (no dead time at the start!)
+  if (state.holdActive && !state.holdSkipped && state.t < SKIP_TARGET_T) {
+    const elapsed = (now - state.holdStartMs) / 1000;
+    // Display ring once held > 0.05 s so quick taps stay clean, reaching 100% at exact 1.00 s!
+    state.holdProgress = elapsed >= 0.05 ? clamp(elapsed / 1.0, 0, 1) : 0;
+    if (elapsed >= 1.0) {
+      performSkipToMap();
+    }
+  } else if (!state.holdActive) {
+    state.holdProgress = 0;
+  }
+
+  if (state.playing) {
+    const prevT = state.t;
+    const prevShot = getShotAt(prevT);
+    state.t += dt;
+    if (state.loopShot && state.t >= prevShot.end) {
+      audio.resetCursor();
+      state.t = prevShot.start + (state.t - prevShot.end);
+      audio.step(prevShot.start, state.t);
+    } else {
+      audio.step(prevT, state.t);
+    }
+    syncUI();
+  }
+
+  drawNow();
+  requestAnimationFrame(tick);
+}
+
+// Wire controls
+document.getElementById("btnPlay").addEventListener("click", togglePlay);
+document.getElementById("btnPrev").addEventListener("click", () => jumpShot(-1));
+document.getElementById("btnNext").addEventListener("click", () => jumpShot(1));
+document.getElementById("btnRestart").addEventListener("click", () => {
+  audio.unlock();
+  seekTo(0.0, true);
+  updateAudioHint();
+});
+document.getElementById("btnLoop").addEventListener("click", () => {
+  state.loopShot = !state.loopShot;
+  syncUI();
+});
+document.getElementById("btnMute").addEventListener("click", () => {
+  audio.unlock();
+  audio.setMuted(!audio.muted);
+  syncUI();
+  updateAudioHint();
+});
+document.getElementById("btnDesk").addEventListener("click", () => {
+  state.framing = "desk"; applyCanvasSize(); syncUI(); drawNow();
+});
+document.getElementById("btnTdeck").addEventListener("click", () => {
+  state.framing = "tdeck"; applyCanvasSize(); syncUI(); drawNow();
+});
+document.getElementById("btnSafe").addEventListener("click", () => {
+  state.showSafeBox = !state.showSafeBox; syncUI(); drawNow();
+});
+document.getElementById("btnLabels").addEventListener("click", () => {
+  state.showLabels = !state.showLabels; syncUI(); drawNow();
+});
+for (const m of ["auto", 1, 2, 3]) {
+  const id = m === "auto" ? "btnScaleAuto" : "btnScale" + m;
+  document.getElementById(id).addEventListener("click", () => {
+    state.scaleMode = m; applyCanvasSize(); syncUI();
+  });
+}
+
+// Scrubber drag & click
+const scrubTrack = document.getElementById("scrubTrack");
+let scrubbing = false;
+function scrubFromEvent(e) {
+  const rect = scrubTrack.getBoundingClientRect();
+  const u = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+  seekTo(u * TOTAL_DURATION);
+}
+scrubTrack.addEventListener("pointerdown", (e) => {
+  audio.unlock(); updateAudioHint();
+  scrubbing = true;
+  scrubTrack.setPointerCapture(e.pointerId);
+  scrubFromEvent(e);
+});
+scrubTrack.addEventListener("pointermove", (e) => { if (scrubbing) scrubFromEvent(e); });
+scrubTrack.addEventListener("pointerup", () => { scrubbing = false; });
+
+// Canvas pointer: quick click toggles play/pause; hold 1.0 s skips to Shot 16 map!
+canvasFrame.addEventListener("pointerdown", (e) => {
+  audio.unlock(); updateAudioHint();
+  state.holdActive = true;
+  state.holdStartMs = performance.now();
+  state.holdSource = "pointer";
+  state.holdSkipped = false;
+  canvasFrame.setPointerCapture(e.pointerId);
+});
+canvasFrame.addEventListener("pointerup", () => {
+  if (state.holdSource === "pointer") {
+    const dur = (performance.now() - state.holdStartMs) / 1000;
+    const didSkip = state.holdSkipped;
+    state.holdActive = false;
+    state.holdSource = null;
+    state.holdProgress = 0;
+    if (!didSkip && dur < 0.30) togglePlay();
+  }
+});
+canvasFrame.addEventListener("pointercancel", () => {
+  if (state.holdSource === "pointer") {
+    state.holdActive = false; state.holdSource = null; state.holdProgress = 0;
+  }
+});
+
+// Keyboard: Hold ANY non-modifier key 1.0 s -> skip to map! Quick tap (<0.30 s) triggers transport shortcuts.
+const MOD_KEYS = new Set(["ShiftLeft","ShiftRight","ControlLeft","ControlRight","AltLeft","AltRight","MetaLeft","MetaRight"]);
+window.addEventListener("keydown", (e) => {
+  if (MOD_KEYS.has(e.code)) return;
+  if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowLeft" || e.code === "ArrowRight") e.preventDefault();
+  if (e.repeat) return;
+  audio.unlock(); updateAudioHint();
+  state.holdActive = true;
+  state.holdStartMs = performance.now();
+  state.holdSource = e.code;
+  state.holdSkipped = false;
+});
+window.addEventListener("keyup", (e) => {
+  if (state.holdSource !== e.code) return;
+  const dur = (performance.now() - state.holdStartMs) / 1000;
+  const didSkip = state.holdSkipped;
+  state.holdActive = false;
+  state.holdSource = null;
+  state.holdProgress = 0;
+  if (didSkip || dur >= 0.32) return;
+
+  if (e.code === "Space") togglePlay();
+  else if (e.code === "ArrowLeft") jumpShot(-1);
+  else if (e.code === "ArrowRight") jumpShot(1);
+  else if (e.code === "KeyL") { state.loopShot = !state.loopShot; syncUI(); }
+  else if (e.code === "KeyM") { audio.setMuted(!audio.muted); syncUI(); updateAudioHint(); }
+  else if (e.code === "KeyF") { state.framing = state.framing === "desk" ? "tdeck" : "desk"; applyCanvasSize(); syncUI(); drawNow(); }
+  else if (e.code === "KeyS") { state.showSafeBox = !state.showSafeBox; syncUI(); drawNow(); }
+  else if (e.code === "KeyR") { seekTo(0.0, true); }
+});
+
+window.addEventListener("resize", applyCanvasSize);
+
+buildScrubber();
+applyCanvasSize();
+syncUI();
+drawNow();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

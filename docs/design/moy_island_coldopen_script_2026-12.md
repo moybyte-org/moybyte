@@ -10,6 +10,9 @@ Moy Island cold open — the first sequence a new child sees on launch.
 - **Visual pipeline, dual framing, indexed layers, colour cycling, and
   lighting policy:** `docs/design/moy_island_look/README.md` (prototype render
   in `docs/design/moy_island_look/screenshot_desk.png`).
+- **Storyboard & stand-in animatic:** `docs/design/moy_island_coldopen_animatic/README.md`
+  (live player in `docs/design/moy_island_coldopen_animatic/index.html`, contact
+  sheet in `docs/design/moy_island_coldopen_animatic/boards.png`).
 
 ## Settled direction (owner, 2026-12-03)
 
@@ -264,41 +267,22 @@ pixel animation exists only for Moy's base 5 frames
 
 ---
 
-## 5. Open Questions for the Owner
+## 5. Decisions (owner, 2026-12-03)
 
-1. **Shot 16 island map — dedicated centred `BG-ISLAND-MAP` or panned reuse of `BG-ISLAND-WIDE`?**
-   In `docs/design/moy_island_look/screenshot_desk.png`, the five zones occupy
-   the right half of the frame while Castle Hill sits left.
-   - *Recommendation:* Author a dedicated centred `BG-ISLAND-MAP` (reusing the
-     same zone landmarks and `MOY64` ramps) and transition cleanly into it from
-     Shot 15, so every zone has generous touch/cursor room on the 2.8″ T-Deck
-     when the child returns to the hub after each game.
-
-2. **Doodle's grey camera splat in Shot 10 — plant the gag here or save it for Paint Peak?**
-   `docs/design/moy_island_story_2026-12.md` makes Doodle painting the camera
-   yellow a signature running gag.
-   - *Recommendation:* Keep the *grey* splat in Shot 10. It gives four-year-olds
-     a huge tactile laugh during the montage and makes Doodle's triumphant
-     yellow splat in Paint Peak a funnier callback.
-
-3. **Grim's pink plush bunny in Shot 12 — tease one peeking ear now or hold it until Maze Meadow?**
-   The story notes the bunny is hidden worse in each of Grim's scenes.
-   - *Recommendation:* Keep the tiny `12×12` peeking ear ducking behind the left
-     hedge in Shot 12. It takes 4 frames, keeps Grim's faux-villain tone intact
-     on first watch, and delights attentive kids and parents on rewatch.
-
-4. **Close-up sprite scale (`48×48` hand/face sprites in Shots 05 & 14 vs integer-scaled `32×32`)?**
-   Shots 05 (Zip mashing A) and 14 (Cog's wrench and goggles at the empty
-   sockets) read far more crisply at `320×240` with dedicated close-up pixel
-   art (~22 frames total) than with 2× zoomed sprites.
-   - *Recommendation:* Author dedicated `48×48` close-up pixel sprites for Shots
-     05 and 14 so every shot preserves uniform 1:1 native pixel scale across
-     the diorama.
-
-5. **Skip & replay behaviour for the 41.5 s cold open?**
-   First-time kids should watch unhurriedly without accidentally cancelling it
-   by mashing A (like Zip!), while returning players need quick access to the
-   map.
-   - *Recommendation:* Ignore accidental taps for the first `3.0 s` on initial
-     launch, allow hold-B (or a quiet corner tap) to skip straight to Shot 16
-     thereafter, and keep a small replay button on the island hub map.
+1. **Dedicated centred island map for Shot 16:** Shot 16 transitions into a
+   dedicated centred `BG-ISLAND-MAP` (reusing zone landmarks and `MOY64` ramps
+   from `BG-ISLAND-WIDE`) rather than panning the wide terrace scene, giving
+   all five zones generous target room on the 2.8″ T-Deck.
+2. **Doodle's grey splat stays in Shot 10:** Doodle flings a grey paint splat
+   onto the lens in Shot 10; the triumphant yellow camera splat in Paint Peak
+   plays as its callback.
+3. **Grim's bunny ear peeks in Shot 12:** One tiny `12×12` pink plush bunny
+   ear peeks from behind the left hedge and ducks back down in Shot 12.
+4. **Dedicated `48×48` close-up sprites for Shots 05 and 14:** Shots 05 (Zip
+   mashing A, Moy peeking) and 14 (Cog's wrench and goggles at the empty
+   sockets) use dedicated `48×48` close-up sprites rather than 2×-zoomed
+   `32×32` sprites, preserving 1:1 native pixel scale across every shot.
+5. **Skip behaviour (hold any button for 1 s, no dead time):** Holding any
+   button for `1.0 s` fills a short on-screen hold ring and skips straight to
+   the Shot 16 island map. There is no lockout or dead time at the start of
+   the cold open (earlier owner decision, recorded 2026-12-03).
