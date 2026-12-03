@@ -1,16 +1,21 @@
-// moy_wasm_mem: a cart's linear memory made of PSRAM pages
-// (native/moy_pages/moy_pages.h), so a heap cut into pieces still gives a
-// big cart its memory while the pieces add up, and a memory.grow maps more
-// pages after it rather than copying it into one bigger block.
+// moy_wasm_mem: a cart's linear memory where the heap has no one block for
+// it is PSRAM pages (native/moy_pages/moy_pages.h), so a heap cut into
+// pieces still gives a big cart its memory while the pieces add up, and a
+// memory.grow of a memory in pages maps more pages after it rather than
+// copying it into one bigger block.
+//
+// The heap's own block comes first: a cart's frame measured slower with its
+// memory in pages than in one heap block (Doom on the Waveshare P4, #96), so
+// pages are what a cart gets when the heap cannot give it the block, never
+// instead of it.
 //
 // The runtime asks its platform for a linear memory through os_mmap with no
 // access (MMAP_PROT_NONE, wasm_memory.c's wasm_mremap_linear_memory: the one
 // such call this build makes), grows it through os_mremap and frees it
 // through os_munmap. The link wraps the three (micropython.cmake), so the
-// vendored runtime is not edited: a request of MOY_PAGES_MIN or more with no
-// access is pages, everything else, the loader's text and data included, is
-// the platform's own. A board with no window, or a window with no room,
-// gets the platform's block, as before.
+// vendored runtime is not edited: a request with no access that the platform
+// cannot serve is pages where it is MOY_PAGES_MIN or more; everything else,
+// the loader's text and data included, is the platform's own.
 
 #include <string.h>
 
@@ -19,19 +24,18 @@
 #include "moy_pages.h"
 
 void *__real_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file);
-void *__real_os_mremap(void *old_addr, size_t old_size, size_t new_size);
 void __real_os_munmap(void *addr, size_t size);
 
 void *__wrap_os_mmap(void *hint, size_t size, int prot, int flags, os_file_handle file)
 {
-    if (prot == MMAP_PROT_NONE) {
-        void *p = moy_pages_alloc(size);
+    void *p = __real_os_mmap(hint, size, prot, flags, file);
+    if (p == NULL && prot == MMAP_PROT_NONE) {
+        p = moy_pages_alloc(size);
         if (p != NULL) {
             memset(p, 0, size);
-            return p;
         }
     }
-    return __real_os_mmap(hint, size, prot, flags, file);
+    return p;
 }
 
 void __wrap_os_munmap(void *addr, size_t size)
@@ -41,8 +45,9 @@ void __wrap_os_munmap(void *addr, size_t size)
     }
 }
 
-// The new bytes read zero, as the platform's copy into a fresh mapping
-// leaves them.
+// A memory in pages grows where it stands when the window has the pages
+// after it; else the memory moves to a new block, the heap's or pages, as
+// the platform's own grow moves it. The new bytes read zero.
 void *__wrap_os_mremap(void *old_addr, size_t old_size, size_t new_size)
 {
     if (moy_pages_grow(old_addr, new_size)) {
@@ -50,9 +55,6 @@ void *__wrap_os_mremap(void *old_addr, size_t old_size, size_t new_size)
             memset((char *)old_addr + old_size, 0, new_size - old_size);
         }
         return old_addr;
-    }
-    if (!moy_pages_owns(old_addr) && !moy_pages_wants(new_size)) {
-        return __real_os_mremap(old_addr, old_size, new_size);
     }
     void *p = __wrap_os_mmap(NULL, new_size, MMAP_PROT_NONE, MMAP_MAP_NONE,
                              os_get_invalid_handle());

@@ -355,11 +355,11 @@ nothing else; a run's state is PSRAM, taken by the first `start`. During a run:
 
 | what | where |
 |---|---|
-| the module file | PSRAM, read once; a run keeps it for its passes, a cart's session frees it once the module is loaded (below). PSRAM pages where it is 256 KB or more and the linear memory will be pages too |
-| the runtime's pool (module and instance structures, the module's data segments, the loader's relocation tables while it relocates, the exec env) | PSRAM, `MOY_WASM_POOL_BYTES` (256 KB; 320 KB on the P4 boards, whose loader holds more) plus a quarter of the module (`MOY_WASM_POOL_SHARE`), allocated at the run's start and freed at its end; PSRAM pages in a cart's session |
+| the module file | PSRAM, read once; a run keeps it for its passes, a cart's session frees it once the module is loaded (below). PSRAM pages where it is 256 KB or more and the linear memory is (below) |
+| the runtime's pool (module and instance structures, the module's data segments, the loader's relocation tables while it relocates, the exec env) | PSRAM, `MOY_WASM_POOL_BYTES` (256 KB; 320 KB on the P4 boards, whose loader holds more) plus a quarter of the module (`MOY_WASM_POOL_SHARE`), allocated at the run's start and freed at its end; in a cart's session PSRAM pages where the heap has no block for it |
 | the import tables | flash: the WASI, `moybyte.term`, `moybyte.os` and `moybyte.app` rows are const, in their names' strcmp order (`tools/gen_os_table.py` generates the last two that way), and the fork's `wasm_runtime_register_natives_sorted` registers them where they are, refusing a table out of order (`tests/test_wasm_native_tables.py`). Only libmoy's verb table, moy-spec's and not in that order, is copied to PSRAM per cart run for WAMR to sort. Each registration's node (20 bytes) comes from PSRAM's heap, not the session's pool (`moy_wasm_register_rows`) |
 | the AOT text | PSRAM: the S3 fetches it through the instruction-bus alias, the P4's external RAM carries no PMP entry |
-| linear memory | PSRAM pages where it is 256 KB or more (below); else as the next row |
+| linear memory | as the next row; PSRAM pages where the heap has no block for it and it is 256 KB or more (below) |
 | AOT data sections, any runtime allocation of 1 KB or more | PSRAM only (`WASM_ESPIDF_PSRAM_THRESHOLD` in the fork's esp-idf platform) |
 | the run's stack | per board, `MOY_WASM_STACK_BYTES` / `MOY_WASM_STACK_PSRAM` in `mpconfigboard.h`: 16 KB in PSRAM on every board |
 | the thread's control block | internal SRAM, under 1 KB |
@@ -378,21 +378,26 @@ from the launcher with the stack internal or in PSRAM (2026-09-27), each
 using under a third of its 16 KB. The number that pins this is `WASM_RUN_SRAM_MAX` in
 `tests/on_glass.py`.
 
-**A big cart's memory is PSRAM pages** (`native/moy_pages/moy_pages.h`):
-64 KB pages taken from the heap wherever it has them and mapped side by side,
-so a heap cut into pieces still gives a cart its memory while the pieces add
-up, and a cart's end gives every page back. The runtime asks its platform for
-a linear memory through `os_mmap` with no access (`MMAP_PROT_NONE`, the one
-such call this build makes), grows it through `os_mremap` and frees it through
-`os_munmap`; the link wraps the three (`moy_wasm_mem.c`, `micropython.cmake`),
-so the vendored copy is not edited. A request of 256 KB or more with no access
-is pages; the loader's text and data sections stay the platform's own blocks.
-A `memory.grow` maps more pages after the memory where the window has them
-free, so the memory does not move and is not copied; else it is copied into a
-new block, as the platform's own grow does. A board with no window (the C3),
-or a window or heap with no room, gets the platform's block. A session's
-module file and runtime pool are pages the same way (`big_alloc`), so of a
-load only the text needs one free block.
+**A big cart's memory is PSRAM pages where the heap has no block for it**
+(`native/moy_pages/moy_pages.h`): 64 KB pages taken from the heap wherever it
+has them and mapped side by side, so a heap cut into pieces still gives a cart
+its memory while the pieces add up, and a cart's end gives every page back.
+The heap's own block comes first, because a cart's frame measured slower with
+its memory in pages (Doom on the Waveshare P4, #96). The runtime asks its
+platform for a linear memory through `os_mmap` with no access
+(`MMAP_PROT_NONE`, the one such call this build makes), grows it through
+`os_mremap` and frees it through `os_munmap`; the link wraps the three
+(`moy_wasm_mem.c`, `micropython.cmake`), so the vendored copy is not edited.
+A request with no access that the platform cannot serve is pages where it is
+256 KB or more; the loader's text and data sections stay the platform's own
+blocks. A `memory.grow` of a memory in pages maps more pages after it where
+the window has them free, so the memory does not move and is not copied;
+else it is copied into a new block, as the platform's own grow does. A board
+with no window (the C3), or a window or heap with no room, gets the
+platform's answer alone. A session's runtime pool is the heap's block or
+pages the same way (`big_alloc`), and its module file, read once and freed
+after the load, is pages first, so it leaves no hole: of a load only the text
+needs one free block.
 
 **A cart's module file is gone before its memory is allocated.** The
 session loads the file and frees it before instantiating. Where the linear

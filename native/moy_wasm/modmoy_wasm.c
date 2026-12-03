@@ -178,15 +178,16 @@ static const char KEY_TAIL[] = "format " MOY_WASM_FORMAT_VERSION "\n" KEY_TARGET
 // too big for the board gets before it loads (moy_wasm_footprint.h).
 #define OUT_OF_MEMORY "out of memory"
 
-// A cart's big blocks -- its module file, its runtime pool and (through
-// moy_wasm_mem.c) its linear memory -- are PSRAM pages where the board maps
-// them (native/moy_pages/moy_pages.h), so a heap cut into pieces still gives
-// them while the pieces add up; else a heap block, as a small one is. Only
-// the loader's text needs one piece (moy_wasm_footprint.h's `pages_from`).
+// A cart's big blocks -- its runtime pool and (through moy_wasm_mem.c) its
+// linear memory -- are one heap block where the heap has one, else PSRAM
+// pages (native/moy_pages/moy_pages.h), so a heap cut into pieces still gives
+// them while the pieces add up. Its module file, read once and freed after
+// the load, is pages first, so it leaves no hole. Only the loader's text
+// needs one piece (moy_wasm_footprint.h's `pages_from`).
 static void *big_alloc(size_t n)
 {
-    void *p = moy_pages_alloc(n);
-    return p != NULL ? p : moy_kalloc(n, MOY_KMEM_PSRAM);
+    void *p = moy_kalloc(n, MOY_KMEM_PSRAM);
+    return p != NULL ? p : moy_pages_alloc(n);
 }
 
 static void big_free(void *p)
@@ -198,11 +199,12 @@ static void big_free(void *p)
 
 // The block the module file of `size` bytes is read into, for a linear
 // memory of `hold` (moy_wasm_file_read): its own size, pages where it is
-// big, when the memory will be pages; else one the memory takes back.
+// big, when the memory may be pages; else one the memory takes back.
 static uint8_t *file_alloc(uint32_t hold, uint32_t size)
 {
     if (hold != 0 && moy_wasm_piece(hold, moy_pages_from()) == 0) {
-        return big_alloc(size);
+        void *p = moy_pages_alloc(size);
+        return p != NULL ? p : moy_kalloc(size, MOY_KMEM_PSRAM);
     }
     uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, size), MOY_KMEM_PSRAM);
     return buf != NULL ? buf : moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
