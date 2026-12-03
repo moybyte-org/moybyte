@@ -219,6 +219,22 @@ def cart_up(board, title=None, frames=30, most=2.5):
 GONE_KEYS = ("screen", "frames", "cart", "front", "stack", "desk", "order")
 
 
+def launched(board, title, most=2.0):
+    """The wait after a launch whose next read decides whether the run took
+    the kernel's front: on a board whose compositor gives no front
+    (`ws.front_bind` None) the run's own frames (`cart_up`); where one may
+    take it, the whole `most` seconds, as a front comes once the glass
+    around the game is still, frames after the launch."""
+    fronts = getattr(board, "_fronts", None)
+    if fronts is None:
+        fronts = board._fronts = bool(board.pyval(
+            "getattr(ws, 'front_bind', None) is not None", strict=True))
+    if fronts:
+        board.drain(most)
+    else:
+        cart_up(board, title, most=most)
+
+
 def run_gone(board, most=1.5):
     """`state` once the run a door ended has gone: no cart and no run in the
     kernel's front, at `most` seconds as it then is. A door's close lands
@@ -711,7 +727,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
     launch = [0]
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.0)
+    launched(board, title)
     try:
         st = board.state()
         assert st.get("cart") == title, st.get("cart")

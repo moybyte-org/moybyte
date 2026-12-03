@@ -14,7 +14,7 @@ import pytest
 import glass
 from glass import needs
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
-                      _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone,
+                      _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched,
                       a_vm_free_frame_makes_no_crossing, push_fixture)
 
 
@@ -121,14 +121,16 @@ def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
     before = board.state(keys=("upcall_totals",))["upcall_totals"][3:]
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.5 if clear else 2.0)
+    launched(board, title, 2.5 if clear else 2.0)
     st = board.state()
     assert st.get("cart"), "the cart never started: %r" % st
     if title is not None:
         assert st["cart"] == title, st["cart"]
     assert not st.get("cart_error"), st["cart_error"]
     f0 = st["frames"]
-    board.drain(1.0)
+    end = time.time() + 1.0
+    while board.state(keys=("frames",))["frames"] <= f0 and time.time() < end:
+        board.drain(0.1)
     assert board.state(keys=("frames",))["frames"] > f0, "the cart is not ticking"
     if st.get("front"):
         # The kernel drives the run (moy_play's front): the console's frame is
@@ -176,7 +178,7 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
     _clear_to_console(board, clear)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
-    board.drain(2.0)
+    launched(board, title)
     ended = False
     try:
         st = board.state()
