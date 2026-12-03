@@ -60,39 +60,45 @@ Running gags (one per guardian, the jokes kids repeat):
 - **Cog** says "I have a plan" and unrolls a blueprint that keeps unrolling
   off screen.
 
-## The cold open (about 40 seconds, the first thing a new child sees)
+## The cold open (about 45 seconds, the first thing a new child sees)
 
 Why the machine breaks (owner, 2026-12-03): Zip cannot wait for a slow
 game to load. Every child has mashed a button on a slow screen, so it
 reads without words, and it is the flaw Zip's zone later teaches out of
 Zip. Grim's twist still holds: the machine was already struggling, and
-Zip's mashing is the last straw.
+Zip's mashing is the last straw. Zip's Brick Valley beat (animatic
+revision, 2026-12-03) uses a brief overshoot skid-back into a wide-eyed
+guilty stare instead of a pure already-gone gag, so the child sees that
+Zip knows the burst was Zip's fault.
 
 1. Sunrise over Moy Island. Birds. Peace. Zip runs across the screen,
    left to right, then right to left, for no reason.
 2. The Game Machine on the castle hill: five gems glow in its crown, one
    per zone (red, blue, yellow, green, black). Moy, tiny, polishes it with
-   a cloth, then climbs onto a stool to play.
+   a cloth, slings the cloth over a shoulder, then hops onto a stool to
+   play.
 3. Close-up of the machine's screen: a loading bar, struggling. It crawls,
-   stalls, coughs a pixel, crawls again. Moy waits happily. Zip skids in
-   beside Moy, wanting to play too, taps a foot, watches the bar.
+   stalls, and coughs a pixel. Moy waits happily. Zip skids in beside Moy,
+   wanting to play too, taps a foot, watches the bar.
 4. Zip can't wait. Zip mashes the A button, many times, faster and
    faster. The machine starts burping and whirring, steams, rattles, and
    bursts: the five gems pop out of its crown and fly in five directions,
-   landing in five zones. Each zone goes grey and glitchy in its own way:
-   the meadow's paths shuffle, the cove's music plays backwards, the peak's
-   colours drain out like a bath, the theatre goes silent, the valley's
-   roads curl up like spaghetti.
-5. The five guardians come out of their zones to look, each in character:
-   Zip is already gone and back again; Chill doesn't look up; Doodle is now
-   grey and furious about it; Boom says "WHAT" so loud a cloud falls down;
-   Grim says "good" and goes back inside.
-6. Cog arrives with a wrench and a blueprint that unrolls off the screen,
-   opens the machine, and stops: five empty sockets in its crown. Cog can
-   fix the machine, but not without the gems.
-7. Moy picks up the cloth again, looks at the camera, and shrugs: "I'll
-   go." The island map opens, the five gems blinking where they landed.
-   Maze Meadow pulses.
+   landing in five zones. Each zone breaks in its own silly way: the
+   valley's roads curl up like spaghetti, the cove's tide pulls out and
+   music plays backwards, the peak's colours drain out like a bath, the
+   theatre goes silent, the meadow's paths shuffle.
+5. Each guardian reacts in character as their zone breaks: Zip overshoots
+   past, skids back in, and holds a wide-eyed guilty stare at the tangled
+   road; Chill doesn't look up; Doodle is now grey and furious about it;
+   Boom mouths a huge silent "WHAT" so hard a cloud falls down; Grim says
+   "good" and goes back inside.
+6. Moy sits alone by the dim machine. Cog arrives with a wrench and a
+   blueprint that unrolls off the screen, looks up at the crown, and taps
+   all five empty sockets one by one. Cog can fix the machine, but not
+   without the gems.
+7. Moy looks up at the empty crown, picks up the cloth again, looks at the
+   camera, and shrugs: "I'll go." The island map opens, the five gems
+   blinking where they landed. Maze Meadow pulses.
 
 ## Each zone: problem, twist, payoff
 

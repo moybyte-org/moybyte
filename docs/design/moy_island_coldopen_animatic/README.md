@@ -10,18 +10,21 @@ pixel art is drawn.
 ## Files
 
 - `index.html` — offline browser player (no CDN, opens directly over `file://`)
-  running the scripted `45.0 s` reel (`540 frames` at `12 fps`) on the shared
+  running the scripted `46.75 s` reel (`561 frames` at `12 fps`) on the shared
   `384×240` world canvas, with Desk (`340×200`) and T-Deck (`320×240`) integer
-  crops, a Safe Box guide (`x=38..348, y=26..214`), procedural WebAudio SFX and
-  `M1..M6` cue beds, a proportional 16-shot scrubber, per-shot loop, and the
-  1-second hold-any-button skip ring (active immediately from `0.0 s`).
-- `boards.png` — 2× contact sheet (`680×400` per panel, `28` key frames in a
-  `4×7` grid across all 16 shots, covering every gem arrival, live zone break,
-  and guardian beat) rendered directly from `index.html`'s indexed `MOY64`
-  engine for quick review without playback.
+  crops, a Safe Box guide (`x=38..348, y=26..214`), debug labels **OFF by
+  default** (toggleable for inspection), procedural WebAudio SFX and `M1..M6`
+  cue beds, a proportional 16-shot scrubber, per-shot loop, and the 1-second
+  hold-any-button skip ring (active immediately from `0.0 s`).
+- `boards.png` — 2× contact sheet (`680×400` per panel, `32` key frames in a
+  `4×8` grid across all 16 shots, rendered strictly with labels **OFF**)
+  generated directly from `index.html`'s indexed `MOY64` engine so every beat
+  can be verified wordless without playback.
 - `build_boards.py` — syntax-checks `index.html`, verifies shot/beat timing
-  invariants on the `0.25 s` grid, regenerates `boards.png`, and checks zero
-  off-palette pixels.
+  invariants on the `0.25 s` grid and canonical gem order, regenerates
+  `boards.png` with labels off, and verifies zero off-palette pixels.
+- `review_round1.md` — independent Round 1 review (12 findings and retime
+  budget) that drove Round 2.
 
 ## How to Run
 
@@ -35,6 +38,8 @@ press `Space` once to unlock WebAudio.
 - `M`: Mute / unmute WebAudio
 - `F`: Toggle Desk `340×200` and T-Deck `320×240` framing
 - `S`: Toggle shared safe-box outline
+- `T`: Toggle optional debug stand-in labels (default **OFF**)
+- `R`: Restart from `0.0 s`
 - **Hold any key or hold on the canvas for `1.0 s`**: fills the corner skip
   ring and jumps straight to Shot 16 (the hub map), with zero start lockout.
 
@@ -112,26 +117,82 @@ guardian montage.
 
 ---
 
-## Remaining Timing Notes (for Rounds 2–3)
+## Round 2 — Moy Arc, Readable Beats & Zero-Label Cut (`46.75 s` / `561 fr`)
 
-Watching the `45.0 s` cut highlights smaller polish candidates outside the
-Round 1 restructure (all on the `0.25 s` / 3-frame grid):
+Acted on all 12 findings and the retime budget in `review_round1.md`
+(2026-12-03). Every second added goes to Moy and to readable before/after
+transitions while trimming setup drag so Zip enters before the `10 s` mark.
 
-- **Shot 01 tail (`2.65–3.50 s`, `0.85 s` post-gag hold):** After Zip's faster
-  reverse pass finishes at `2.65 s`, holding the wide terrace for nearly a full
-  second softens the cut into Moy polishing; trimming to `3.00 s` (`-0.50 s`)
-  keeps the opening brisk.
-- **Shot 02 boot sag (`7.35–8.00 s`, `0.65 s`):** Tight — the audio droop must
-  begin immediately after the `7.20 s` A-click so the sagging boot registers
-  before cutting to the CRT close-up.
-- **Shot 06 Burst exit (`18.85–20.00 s`, `1.15 s`):** The `0.75 s` Beat
-  (`17.00–17.75 s`) lands cleanly — do not trim it. Starting Zip's shocked
-  double-take slightly earlier (`18.65 s`, overlapping Moy's cloth settling)
-  gives the gulp an extra 2–3 frames before Zip bolts right.
-- **Shot 13 walk-in (`36.00–36.55 s`):** Starting Cog already mid-stride on cut
-  (`-0.25 s`) gets to the endless blueprint gag sooner without touching Shot
-  14's `1.0 s` empty-socket hold.
-- **Shot 15 (`40.00–42.75 s`, `2.75 s`):** Stoop + cloth shake (`0.75 s`),
-  camera turn + picture bubble (`1.20 s`), and step-off (`0.80 s`) is brisk for
-  a four-year-old reading the 5-gem arrow bubble; adding `+0.25 s` (`3.00 s`)
-  would let the emotional turn sit warmer.
+### Findings addressed (1–12)
+
+1. **Shot 15 (`2.75 s → 4.50 s`, `+1.75 s`):** Reframed to keep the dimmed,
+   empty crown (all five sockets) visible in the top-left third so Moy's
+   five-gem bubble points at something on screen. Cog exits left at shot start.
+   Timing breaks into five unhurried beats: crown look (`0.75 s`) → cloth
+   pickup with one soot shake, no tuck (`0.75 s`) → pure camera eye contact
+   (`0.50 s`) → bubble, shrug and nod (`1.25 s`) → hop right with glance back
+   (`1.25 s`).
+2. **Shot 13 opening (`+0.75 s`):** Opens on `0.75 s` of Moy alone sitting on
+   the terrace grass beside the fallen cloth, posture drooping while looking up
+   at the empty crown, before Cog marches in.
+3. **Shot 11 silent bellow:** Boom's inhale, wide mouth, shockwaves, flapping
+   headphones, and `4 px` shake now play in complete audio silence, enforcing
+   Foley Theatre's blackout rule; the cloud's soft roof *plop* is the only
+   sound.
+4. **Shots 09 & 12 pre-rolls (`+0.25 s` each):** Extended both intact pre-rolls
+   to `1.00 s`. Chord Cove now adds a clear tide pull-out that bares golden
+   sand, wet shore, starfish, and shell, plus a 2× fish whose calm face snaps
+   to a wide-eyed surprised `O`-mouth as it drifts tail-first. Maze Meadow
+   gives the guard-bot one full straight patrol leg before switching to dizzy
+   circles.
+5. **Shot 06 fake-out & stagger (`3.00 s → 3.50 s`, `+0.50 s`):** Stretched the
+   Beat to `1.25 s`: `0.50 s` freeze, *pffft* + bolt drop, `0.50 s` relief
+   exhale, and `0.25 s` of Zip's finger starting back toward A right as the
+   machine bursts. Burst events now stagger cleanly: five unobscured gems pop
+   first → Moy tumbles as the cloth lands on the terrace → Zip gulps and bolts.
+6. **Shots 02–03 setup trim (`-1.75 s` combined):** Shot 02 drops to `3.50 s`
+   (cloth slung over shoulder instead of set down; single stool hop). Shot 03
+   drops to `2.75 s` (keeps the `0.70 s` stall and pixel cough; removes the
+   unreadable bezel reflection, slip-back, and wheeze). Zip arrives at `9.95 s`.
+7. **Shots 13–14 hatch dropped & five-socket count:** Removed the crown hatch
+   from Shot 13 so Cog lets the blueprint stream a full `1.00 s` (paper sound
+   continuing under the cut) before freezing at the already-visible empty
+   crown. Shot 14 becomes Cog's realisation: the wrench taps all five sockets
+   left-to-right on Shot 06's five cork-pop pitches before Cog slumps.
+8. **Unified gem order everywhere:** Locked crown, Shot 06 pops, Shot 07 trail
+   stagger, Shots 08–12, Shot 14 wrench taps, Shot 15 bubble dots, and Shot 16
+   map pings to canonical L–R order: **red, blue, yellow, green, black**
+   (guarded in `build_boards.py`).
+9. **Labels OFF by default:** On-frame debug labels default to **OFF** in both
+   `index.html` (`T` toggles them) and `build_boards.py`; `boards.png` renders
+   all `32` panels strictly wordless.
+10. **Cloth prop continuity:** Caretaker Moy slings the cloth over a shoulder
+    after polishing in Shot 02, wears it through Shots 04–06, drops it onto
+    clear terrace grass during Shot 06's tumble, sits beside that same spot in
+    Shot 13, and shakes and slings it back over a shoulder in Shot 15.
+11. **Shot 12 bunny ear timing & side:** Delayed until after Grim turns right
+    to exit (`34.70 s`), moved to the right exit hedge at Grim's eye line, and
+    held `~0.50 s` with its squeak so Grim's deadpan smirk plays clean.
+12. **Zip reaction reconciled with story doc:** Kept Shot 08's guilty stare,
+    added a `0.25 s` overshoot-and-skid-back micro-gag at shot open with zero
+    screen-direction break, and updated `docs/design/moy_island_story_2026-12.md`
+    to match.
+
+### Retime budget (`45.00 s → 46.75 s`, net `+1.75 s` / `+21 fr`)
+
+| Shot | Round 1 | Round 2 | Delta | Change |
+|---|---:|---:|---:|---|
+| 01 (Sunrise & Zip) | `3.50 s` | `3.50 s` | `0.00 s` | Unchanged |
+| 02 (Moy Polishes & Taps A) | `4.50 s` | `3.50 s` | `-1.00 s` | Cloth to shoulder; single stool hop |
+| 03 (Slow Loader CU) | `3.50 s` | `2.75 s` | `-0.75 s` | Keep `0.7 s` stall + cough; drop reflection & wheeze |
+| 04–05 (Zip Skids & Mashes A) | `5.50 s` | `5.50 s` | `0.00 s` | Shifted `-1.75 s`; Zip arrives at `9.95 s` |
+| 06 (The Beat & Burst) | `3.00 s` | `3.50 s` | `+0.50 s` | `1.25 s` fake-out + re-reach; staggered burst |
+| 07–08 (Bay Split & Valley) | `3.75 s` | `3.75 s` | `0.00 s` | R-B-Y-G-K stagger; Zip `0.25 s` overshoot + guilty stare |
+| 09 (Cove: Gem & Chill) | `2.75 s` | `3.00 s` | `+0.25 s` | `1.0 s` intact pre-roll, tide pull-out, 2× surprised fish |
+| 10–11 (Peak & Theatre) | `6.75 s` | `6.75 s` | `0.00 s` | Boom bellow plays silent; cloud *plop* is sole sound |
+| 12 (Meadow: Gem & Grim) | `2.75 s` | `3.00 s` | `+0.25 s` | `1.0 s` straight bot patrol leg; right-side ear post-exit |
+| 13 (Moy Alone & Cog's Plan) | `2.50 s` | `3.25 s` | `+0.75 s` | `0.75 s` Moy alone beat; hatch dropped; `1.0 s` blueprint |
+| 14 (Five Empty Sockets CU) | `1.50 s` | `1.50 s` | `0.00 s` | Wrench taps 5 sockets L→R on Shot 06 pitches |
+| 15 (Moy's Resolve) | `2.75 s` | `4.50 s` | `+1.75 s` | Crown top-left, Cog exits, `0.5 s` eye hold, uncrowded CTA |
+| 16 (Island Map Hub) | `2.25 s` | `2.25 s` | `0.00 s` | R-B-Y-G-K pings handing from Grim last to Meadow pulse |
+| **Total** | **`45.00 s`** | **`46.75 s`** | **`+1.75 s`** | **`561 frames` at `12 fps`, `32` wordless panels** |
