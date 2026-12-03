@@ -84,11 +84,7 @@ void moy_pages_reset(void) {
 }
 
 bool moy_pages_wants(size_t n) {
-    if (P.pages == 0 || n < MOY_PAGES_MIN) {
-        return false;
-    }
-    size_t whole = (n + MOY_PAGE - 1u) / MOY_PAGE * MOY_PAGE;
-    return whole - n <= n / 8u;
+    return P.pages != 0 && n >= MOY_PAGES_MIN;
 }
 
 bool moy_pages_owns(const void *p) {
@@ -96,40 +92,44 @@ bool moy_pages_owns(const void *p) {
     return a >= moy_pages_lo && a < moy_pages_hi;
 }
 
-// The heap's runs for `need` pages into `b`, their physical pages into
-// `phys`: as few runs as the heap can give, the largest it has first. False
-// (and every run given back) where the heap has too few pages or they come
-// in more than MOY_PAGES_RUNS pieces.
-static bool gather(block_t *b, uint32_t need, uint32_t *phys) {
+// The heap's runs for `bytes` (whole cache lines) into `b`, their physical
+// pages into `phys`: as few runs as the heap can give, each a whole number
+// of pages but the last, which ends where the block does and shares its last
+// page with the heap. False (and every run given back) where the heap has
+// too few pages or they come in more than MOY_PAGES_RUNS pieces.
+static bool gather(block_t *b, size_t bytes, uint32_t *phys) {
     const moy_pages_ops_t *o = P.ops;
+    size_t left = bytes;
     uint32_t got = 0;
-    while (got < need) {
+    while (left > 0) {
         if (b->nruns == MOY_PAGES_RUNS) {
             break;
         }
-        uint32_t k = need - got;
-        void *r = o->run_alloc((size_t)k * MOY_PAGE);
+        size_t ask = left;
+        void *r = o->run_alloc(ask);
         if (r == NULL) {
             // An aligned run of k pages needs up to k + 2 pages of block (the
             // alignment in front, the tail behind), so the largest block says
             // where to start; the heap's answer is the one that counts.
             size_t big = o->largest() / MOY_PAGE;
-            uint32_t fit = big > 3u ? (uint32_t)(big - 2u) : 1u;
-            k = fit < k ? fit : k;
-            while (k > 0 && (r = o->run_alloc((size_t)k * MOY_PAGE)) == NULL) {
-                k /= 2u;
+            size_t k = big > 3u ? big - 2u : 1u;
+            ask = k * MOY_PAGE < left ? k * MOY_PAGE : left;
+            while ((r = o->run_alloc(ask)) == NULL && ask > MOY_PAGE) {
+                ask = (ask / MOY_PAGE + 1u) / 2u * MOY_PAGE;
             }
             if (r == NULL) {
                 break;
             }
         }
-        o->take(r, k, phys + got);
+        uint32_t k = (uint32_t)((ask + MOY_PAGE - 1u) / MOY_PAGE);
+        o->take(r, ask, phys + got);
         b->runs[b->nruns] = r;
         b->run_pages[b->nruns] = (uint8_t)k;
         b->nruns++;
         got += k;
+        left -= ask;
     }
-    if (got == need) {
+    if (left == 0) {
         return true;
     }
     for (uint32_t i = 0; i < b->nruns; i++) {
@@ -144,7 +144,8 @@ void *moy_pages_alloc(size_t n) {
         return NULL;
     }
     const moy_pages_ops_t *o = P.ops;
-    uint32_t need = (uint32_t)((n + MOY_PAGE - 1u) / MOY_PAGE);
+    size_t bytes = (n + MOY_PAGES_LINE - 1u) / MOY_PAGES_LINE * MOY_PAGES_LINE;
+    uint32_t need = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
     void *out = NULL;
     uint32_t *phys = o->meta_alloc(need * sizeof(uint32_t));
     if (phys == NULL) {
@@ -159,7 +160,7 @@ void *moy_pages_alloc(size_t n) {
     block_t *b = first < 0 ? NULL : o->meta_alloc(sizeof(block_t));
     if (b != NULL) {
         memset(b, 0, sizeof(*b));
-        if (gather(b, need, phys)) {
+        if (gather(b, bytes, phys)) {
             b->first = (uint16_t)first;
             b->pages = (uint16_t)need;
             mark((uint32_t)first, need, true);

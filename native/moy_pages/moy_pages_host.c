@@ -2,7 +2,8 @@
 // bookkeeping (tests/test_moy_pages.py). The heap is page-grained: a run of
 // k pages takes k + 1, its tail landing in the page after; the heap's
 // mapping is linear (a heap page's physical number is its index); the window
-// is addresses only, never read or written.
+// is addresses only, never read or written. A run whose bytes end inside a
+// page has its tail in that page.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -21,7 +22,8 @@ static int32_t s_table[MOY_PAGES_MAX];  // a window page's physical page, -1 unm
 static uint32_t s_errors, s_taken, s_locked;
 
 static void *h_run_alloc(size_t bytes) {
-    uint32_t k = (uint32_t)(bytes / MOY_PAGE) + 1u;
+    s_errors += bytes % MOY_PAGES_LINE != 0;
+    uint32_t k = (uint32_t)(bytes / MOY_PAGE) + 1u;     // the tail, in the last page or the next
     uint32_t run = 0;
     for (uint32_t i = 0; i < s_npages; i++) {
         run = s_heap[i] == 0 ? run + 1u : 0u;
@@ -54,7 +56,8 @@ static size_t h_largest(void) {
     return (size_t)best * MOY_PAGE;
 }
 
-static void h_take(void *run, uint32_t n, uint32_t *phys) {
+static void h_take(void *run, size_t bytes, uint32_t *phys) {
+    uint32_t n = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
     uint32_t first = (uint32_t)(((uintptr_t)run - HEAP_BASE) / MOY_PAGE);
     for (uint32_t i = 0; i < n; i++) {
         phys[i] = first + i;

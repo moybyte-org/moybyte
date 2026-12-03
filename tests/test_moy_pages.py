@@ -70,14 +70,20 @@ def test_a_board_with_no_window_makes_no_blocks(lib):
     assert stats(lib).window == 0
 
 
-def test_a_block_is_pages_from_256_kb_where_rounding_wastes_an_eighth_at_most(heap):
+def test_a_block_is_pages_from_256_kb(heap):
     assert not heap.moy_pages_wants(256 * KB - 1)
     assert heap.moy_pages_wants(256 * KB)
-    assert heap.moy_pages_wants(300 * KB)          # 320 KB: 20 KB over
-    assert not heap.moy_pages_wants(260 * KB)      # 320 KB: 60 KB over, an eighth is 32.5
-    assert heap.moy_pages_wants(1024 * KB + 1)     # 1088 KB: 64 KB over an eighth of 1 MB
     assert heap.moy_pages_alloc(200 * KB) is None
     assert stats(heap).refused == 0                # not wanted is not refused
+
+
+def test_a_block_s_last_page_is_shared_with_the_heap_so_rounding_costs_nothing(heap):
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(1024 * KB + 100 * KB)   # 17.6 pages
+    assert p and stats(heap).used == 18
+    assert heap.moy_pages_host_free_pages() == free - 18      # the tail in the last page
+    heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
 
 
 def test_a_whole_heap_gives_one_run_and_free_gives_it_back(heap):

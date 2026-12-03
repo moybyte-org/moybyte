@@ -3,10 +3,11 @@
 // THE WINDOW. A board with PSRAM and an MMU registers, at boot, a run of
 // addresses after the PSRAM heap's (MOY_PAGES_WINDOW_KIB in its
 // mpconfigboard.h; moy_pages_boot). A block of MOY_PAGES_MIN bytes or more
-// whose rounding to whole pages wastes at most an eighth of it is pages:
-// runs of 64 KB-aligned memory taken from the ordinary heap, as long as the
-// heap has them and as few as it can give, mapped side by side in the
-// window. The block is contiguous to whoever holds it, the CPU and every DMA
+// is pages: runs of 64 KB-aligned memory taken from the ordinary heap, as
+// long as the heap has them and as few as it can give, mapped side by side
+// in the window. Every run is whole pages but the last, which ends where the
+// block does: its last page is mapped whole and the rest of that page stays
+// the heap's, so a block costs the heap its bytes and no rounding. The block is contiguous to whoever holds it, the CPU and every DMA
 // engine alike (they reach PSRAM through the same MMU), and a heap cut into
 // pieces gives one as long as the pieces add up. Free gives the runs back to
 // the heap, so nothing is set aside: a block nobody holds is heap again.
@@ -18,8 +19,10 @@
 // it is unmapped: a block's contents go with it, never written back.
 //
 // THE TAIL. The heap writes into the last word of a block it handed out now
-// and then (the next block's link), so a run is its pages plus one cache
-// line the window never maps.
+// and then (the next block's link), so a run is its bytes plus one cache
+// line nothing reads through the window. A block's bytes are whole cache
+// lines (MOY_PAGES_LINE), so the window's lines and the heap's never share
+// a line of a shared page.
 //
 // Everything here but the platform (`moy_pages_ops_t`; the boards' is
 // moy_pages_esp.c) is portable C, tested on the host against a fake page
@@ -34,20 +37,22 @@
 
 #define MOY_PAGE (64u * 1024u)
 #define MOY_PAGES_MIN (256u * 1024u)    // a smaller block stays a heap block
+#define MOY_PAGES_LINE (128u)           // the widest cache line (the P4's L2)
 #define MOY_PAGES_MAX (512u)            // the window's pages at most (32 MB)
 #define MOY_PAGES_RUNS (16u)            // a block of more runs than this is refused
 #define MOY_PAGES_BLOCKS (48u)          // blocks held at once
 
 typedef struct {
-    // A 64 KB-aligned heap block with room for `bytes` and the tail; NULL
-    // where the heap has none.
+    // A 64 KB-aligned heap block with room for `bytes` (whole cache lines)
+    // and the tail; NULL where the heap has none.
     void *(*run_alloc)(size_t bytes);
     void (*run_free)(void *run);
     // The heap's largest free block.
     size_t (*largest)(void);
-    // The physical page numbers of a run's first `n` pages, its lines under
-    // its heap address dropped.
-    void (*take)(void *run, uint32_t n, uint32_t *phys);
+    // The physical page numbers of the pages a run's `bytes` touch, the
+    // lines of those bytes under its heap address dropped (no further: the
+    // rest of a last page is the heap's).
+    void (*take)(void *run, size_t bytes, uint32_t *phys);
     // Window pages from `va` on mapped to `phys`, the window's lines there
     // dropped after; and unmapped, its lines dropped before.
     void (*map)(uintptr_t va, const uint32_t *phys, uint32_t n);

@@ -70,8 +70,60 @@ static StaticSemaphore_t s_lock_mem;
 static uint32_t s_entry_flags;
 #endif
 
+// A run is taken from the TOP of the largest free block, or from a smaller
+// block it fits: the heap hands out a block's low end and keeps its high end
+// free, so a run asked for plainly sits at the bottom of the largest block,
+// what the console allocates next lands right above it, and the run's pages
+// given back leave a hole under that rather than joining the free space. So
+// pads first take the largest block's bottom, all but what the heap needs to
+// place the run aligned (pg_fit), and go once the run has its place. The
+// heap rounds a request up to its size class's step (1/32 of its power of
+// two), so a pad is cut down to a whole step, or it would take the bytes the
+// run was to come from; what a step leaves above the run is padded again,
+// until less than PG_PAD_LEAST would be. The pads are held for those few
+// allocations; another task allocating then finds the heap's other blocks.
+#define PG_PAD_LEAST (16u * 1024u)
+#define PG_PADS 6
+
+static size_t pg_step(size_t n) {
+    size_t top = 1u;
+    while (top <= n / 2u) {
+        top <<= 1;
+    }
+    return top >= 32u ? top / 32u : 1u;
+}
+
+// The free block the heap needs for `want` bytes aligned to a page: the
+// request, the alignment and a block header, rounded to the alignment, then
+// up to its size class's step.
+static size_t pg_fit(size_t want) {
+    size_t n = (want + 2u * MOY_PAGE + 32u - 1u) / MOY_PAGE * MOY_PAGE;
+    size_t st = pg_step(n);
+    return (n + st - 1u) / st * st;
+}
+
 static void *pg_run_alloc(size_t bytes) {
-    return heap_caps_aligned_alloc(MOY_PAGE, bytes + PG_TAIL, MALLOC_CAP_SPIRAM);
+    size_t want = bytes + PG_TAIL;
+    void *pad[PG_PADS];
+    int np = 0;
+    while (np < PG_PADS) {
+        size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+        size_t fit = pg_fit(want);
+        if (big < fit + PG_PAD_LEAST) {
+            break;
+        }
+        size_t p = big - fit;
+        p -= p % pg_step(p);
+        if (p < PG_PAD_LEAST || (pad[np] = heap_caps_malloc(p, MALLOC_CAP_SPIRAM)) == NULL) {
+            break;
+        }
+        np++;
+    }
+    void *run = heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM);
+    while (np > 0) {
+        heap_caps_free(pad[--np]);
+    }
+    return run;
 }
 
 static void pg_run_free(void *run) {
@@ -82,7 +134,8 @@ static size_t pg_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
 
-static void pg_take(void *run, uint32_t n, uint32_t *phys) {
+static void pg_take(void *run, size_t bytes, uint32_t *phys) {
+    uint32_t n = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
     uint32_t id = mmu_ll_get_entry_id(PG_MMU, (uint32_t)(uintptr_t)run);
     for (uint32_t i = 0; i < n; i += PG_HOLD) {
         portENTER_CRITICAL(&s_mmu);
@@ -91,7 +144,7 @@ static void pg_take(void *run, uint32_t n, uint32_t *phys) {
         }
         portEXIT_CRITICAL(&s_mmu);
     }
-    esp_cache_msync(run, (size_t)n * MOY_PAGE, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+    esp_cache_msync(run, bytes, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
 }
 
 static void pg_map(uintptr_t va, const uint32_t *phys, uint32_t n) {
