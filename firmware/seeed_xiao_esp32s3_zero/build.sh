@@ -185,6 +185,9 @@ moybyte_patch_lwip_pcb_pool
 # driver's buffer fill from flash. This board is an ESP32-S3, with no USB
 # host.
 #
+# DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
+# P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
+
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 #    component is the P4's radio (a C6 slave over SDIO); this board's WiFi is
 #    on-die and its build pulls esp_hosted in nowhere.
