@@ -264,14 +264,21 @@
   }
   .live-rig .part-eyes {
     transform-box: fill-box;
-    transform-origin: center center;
-    animation: moy-bob 2.2s ease-in-out infinite, moy-blink 4.2s ease-in-out infinite;
+    transform-origin: center bottom;
+    animation: moy-bob 2.2s ease-in-out infinite;
   }
   .live-rig.char-zip .part-eyes {
-    animation: zip-bounce 0.75s ease-in-out infinite, moy-blink 3.1s ease-in-out infinite;
+    animation: zip-bounce 0.75s ease-in-out infinite;
   }
-  .live-rig.char-grim .part-eyes {
-    animation: moy-bob 2.2s ease-in-out infinite, moy-blink 6.0s ease-in-out infinite;
+  .live-rig .part-eye-left,
+  .live-rig .part-eye-right {
+    transform-box: fill-box;
+    transform-origin: center center;
+    transition: transform 28ms ease-in-out;
+  }
+  .live-rig .part-eyes.blinking .part-eye-left,
+  .live-rig .part-eyes.blinking .part-eye-right {
+    transform: scaleY(0.08);
   }
 
   @keyframes moy-bob {
@@ -293,10 +300,6 @@
   @keyframes gentle-sway {
     0%, 100% { transform: translateY(0px) rotate(0deg); }
     50% { transform: translateY(-4px) rotate(6deg); }
-  }
-  @keyframes moy-blink {
-    0%, 91%, 100% { opacity: 1; }
-    94%, 96% { transform: scaleY(0.08); }
   }
 
   /* Toggle states */
@@ -3100,6 +3103,42 @@ function tickWalk() {
 }
 tickWalk();
 setInterval(tickWalk, 340);
+
+// Natural quick idle blink (~110-140ms closed, every 2.5-5.0s, occasional double blink)
+document.querySelectorAll(".live-rig .part-eyes").forEach((eyes) => {
+  function scheduleBlink(initial) {
+    const delay = initial
+      ? 600 + Math.random() * 2600
+      : 2500 + Math.random() * 2500;
+    setTimeout(() => {
+      if (document.body.classList.contains("paused") || document.body.classList.contains("explode")) {
+        scheduleBlink(false);
+        return;
+      }
+      const closeMs = 105 + Math.random() * 40;
+      eyes.classList.add("blinking");
+      setTimeout(() => {
+        eyes.classList.remove("blinking");
+        if (Math.random() < 0.22) {
+          setTimeout(() => {
+            if (document.body.classList.contains("paused") || document.body.classList.contains("explode")) {
+              scheduleBlink(false);
+              return;
+            }
+            eyes.classList.add("blinking");
+            setTimeout(() => {
+              eyes.classList.remove("blinking");
+              scheduleBlink(false);
+            }, 100 + Math.random() * 30);
+          }, 115 + Math.random() * 45);
+        } else {
+          scheduleBlink(false);
+        }
+      }, closeMs);
+    }, delay);
+  }
+  scheduleBlink(true);
+});
 
 // Controls
 const btnAnim = document.getElementById("btn-anim");
