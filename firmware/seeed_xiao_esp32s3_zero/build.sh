@@ -178,6 +178,8 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. This board is an ESP32-S3.
 
+# DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
+
 # DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
 # speed. This board is an ESP32-S3, with no USB host.
 #

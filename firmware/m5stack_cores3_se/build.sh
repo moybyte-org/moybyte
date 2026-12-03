@@ -134,6 +134,10 @@ moybyte_patch_lwip_pcb_pool
 # octal PSRAM's (IDF's Kconfig depends on SPIRAM_MODE_OCT); this board's
 # PSRAM is quad (sdkconfig.board).
 
+# A card transfer asked on a PSRAM stack takes no internal DMA block: sdspi's
+# command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
+moybyte_patch_sdspi_stack_bounce
+
 moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"
 moybyte_stage_uitree_pages
