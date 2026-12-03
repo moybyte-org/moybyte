@@ -542,7 +542,7 @@ const SHOTS = [
     id: 1, code: "01", name: "Island Sunrise & Zip's Route", start: 0.00, end: 3.50, beat: "1. Setup",
     color: "#e0992d", cue: "M1: Sunrise Theme", lighting: "Morning Sunrise",
     camera: "Wide establishing. Grassy Castle Hill terrace foreground-left (smaller Game Machine + centred stool + Moy polishing right side), sun centre, five spacious zones across bay right in §1 canonical geography. Gentle 4 px parallax settle R→L (0.0–1.8 s), then lock.",
-    action: "Golden sunrise: birds glide, sea shimmers, Paint Peak drips, Chord Cove note-waves roll, Foley marquee chases; Moy polishes the right side of the Game Machine with the checkered cloth. At 0.75 s, bright-red Zip zips through Maze Meadow, races down the trail into Brick Valley and through its gatehouse, blasts across the bridge, and bounds up the stone steps to skid onto the grassy terrace beside Moy with billowing sneaker smoke as an overhead bird peers down.",
+    action: "Golden sunrise: birds glide, sea shimmers, Paint Peak drips, Chord Cove note-waves roll, Foley marquee chases; Moy polishes the right side of the Game Machine with the checkered cloth. At 0.75 s, tiny ~8x8 red Zip zips through Maze Meadow, races down the trail into Brick Valley and through its gatehouse, crosses the bridge, and disappears behind Castle Hill — then enters the terrace along the path at full size to skid beside Moy with sneaker smoke as an overhead bird peers down.",
     sound: "M1 marimba + flute, surf, birds; rising doppler ZOOOM across Maze Meadow, Brick Valley & bridge, puzzled bird chirp, snappy terrace braking SKRRRT!",
   },
   {
@@ -981,13 +981,17 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
   const footH = bust ? 0 : Math.max(2, Math.round(2 * scale));
   // Tiny feet blocks (or sneaker blocks for Zip) — skipped in chest-up bust close-ups
   if (!bust) {
+    const tiny = scale <= 0.55;
     const fxL = Math.round(cx - sw * 0.28);
-    const fxR = Math.round(cx + sw * 0.28 - footH);
+    const fxR = Math.round(cx + sw * 0.28 - (tiny ? 2 : footH));
     const tapLift = opts.footTap ? -2 : 0;
-    rectfill(fxL, bottomY - footH, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? P(8) : bandCol);
-    rectfill(fxR, bottomY - footH + tapLift, Math.max(3, Math.round(3 * scale)), footH, kind === "zip" ? P(8) : bandCol);
+    const strideOff = (tiny && opts.runPhase) ? 1 : 0;
+    const fw = tiny ? 2 : Math.max(3, Math.round(3 * scale));
+    const fh = tiny ? 1 : footH;
+    rectfill(fxL + strideOff, bottomY - fh, fw, fh, kind === "zip" ? P(8) : bandCol);
+    rectfill(fxR - strideOff, bottomY - fh + tapLift, fw, fh, kind === "zip" ? P(8) : bandCol);
     if (kind === "zip") {
-      pix(fxL, bottomY - 1, whiteCol); pix(fxR, bottomY - 1 + tapLift, whiteCol);
+      pix(fxL + strideOff, bottomY - 1, whiteCol); pix(fxR - strideOff, bottomY - 1 + tapLift, whiteCol);
     }
   }
 
@@ -1016,9 +1020,16 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
   const headX = Math.round(cx + lean);
   // Minimal geometric silhouette cues (strict stand-in shapes!)
   if (kind === "zip") {
-    const sbH = Math.max(2, Math.round(2 * scale));
-    const sbY = y0 + Math.round(2 * scale);
-    rectfill(headX - Math.floor(sw / 2) + thickEdge, sbY, sw - thickEdge * 2, sbH, whiteCol);
+    const tiny = scale <= 0.55;
+    const sbH = tiny ? 1 : Math.max(2, Math.round(2 * scale));
+    const sbY = y0 + (tiny ? 1 : Math.round(2 * scale));
+    rectfill(headX - Math.floor(sw / 2) + thickEdge, sbY, sw - thickEdge * 2, sbH, tiny ? P(10) : whiteCol);
+    if (tiny) {
+      // Tiny trailing sweatband tail matching full-size Zip silhouette
+      const tx = lookX > 0 ? headX - Math.floor(sw / 2) - 1 : headX + Math.floor(sw / 2);
+      pix(tx, sbY, P(10));
+      pix(tx, sbY + 1, whiteCol);
+    }
     if (scale >= 2.5) {
       line(headX - Math.floor(sw / 2) + thickEdge, sbY + sbH, headX + Math.floor(sw / 2) - thickEdge - 1, sbY + sbH, 0);
     }
@@ -1088,6 +1099,15 @@ function drawStandIn(kind, cx, bottomY, opts = {}) {
       pix(eyeCenterX + 2, ey + 5, 7 | EM);
       pix(eyeCenterX + 3, ey + 4, 7 | EM);
       pix(eyeCenterX + 4, ey + 3, 7 | EM);
+    }
+  } else if (scale <= 0.55) {
+    // Crisp 8x8 tiny stand-in eyes (1px pupil + 1px white sclera looking in lookX)
+    const ey = y0 + Math.max(3, Math.round(bodyH * 0.50));
+    const dir = lookX > 0 ? 1 : -1;
+    const ex1 = headX - 2, ex2 = headX + 1;
+    for (const ex of [ex1, ex2]) {
+      pix(ex, ey, dir < 0 ? st.pupil : eyeWCol);
+      pix(ex + 1, ey, dir < 0 ? eyeWCol : st.pupil);
     }
   } else {
     const bigCU = scale >= 2.5;
@@ -1441,6 +1461,8 @@ function drawWideIslandBG(t, opts) {
   line(tx + 21, ty + 21, tx + 21, ty + 42, 0);
   if (showLabels) text3x5Center("THEATRE", tx + tw / 2, ty + th + 3, 7 | EM, 0);
 
+  if (opts.onBeforeCastleHill) opts.onBeforeCastleHill();
+
   // FOREGROUND LEFT: Grassy Castle Hill terrace (parX * 1.0 — smaller footprint so 5 zones shine!)
   const fx = Math.round(parX);
   // Sandstone cliff body
@@ -1618,9 +1640,95 @@ function drawTerraceMedBG(t, opts = {}) {
 
 function renderShot01(t, lt, cf, opts) {
   const settle = lerp(4, 0, lt / 1.8);
-  drawWideIslandBG(t, { parX: settle, showLabels: opts.showLabels });
   const fx = Math.round(settle);
   const ix = Math.round(settle * 0.6);
+
+  // Zip's Shot 01 route (owner, 2026-12-03):
+  // Exactly TWO sizes of one design — far (0.5 = 8x8) across Maze Meadow, Brick Valley & bridge,
+  // disappearing behind Castle Hill, then emerging along the terrace path at full size (0.92 matching Moy).
+  const route = [
+    { u: 0.00, x: 266 + ix, y: 112, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.10, x: 224 + ix, y: 113, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.17, x: 228 + ix, y: 121, dir:  1, plane: "island",      sc: 0.50 },
+    { u: 0.24, x: 254 + ix, y: 121, dir:  1, plane: "island",      sc: 0.50 },
+    { u: 0.29, x: 244 + ix, y: 128, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.38, x: 255 + ix, y: 148, dir:  1, plane: "island",      sc: 0.50 },
+    { u: 0.48, x: 242 + ix, y: 171, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.56, x: 222 + ix, y: 184, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.60, x: 212 + ix, y: 176, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.72, x: 162 + ix, y: 176, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.76, x: 148 + ix, y: 185, dir: -1, plane: "island",      sc: 0.50 },
+    { u: 0.83, x: 143 + fx, y: 196, dir: -1, plane: "hidden",      sc: 0.50 },
+    { u: 0.88, x: 142 + fx, y: 166, dir: -1, plane: "behind_hill", sc: 0.92 },
+    { u: 0.92, x: 141 + fx, y: 178, dir: -1, plane: "terrace",     sc: 0.92 },
+    { u: 0.96, x: 138 + fx, y: 178, dir: -1, plane: "terrace",     sc: 0.92 },
+    { u: 1.00, x: 136 + fx, y: 177, dir: -1, plane: "terrace",     sc: 0.92 },
+  ];
+  const puffs = [
+    { u: 0.06, x: 250 + ix, y: 110, r: 3, plane: "island" },
+    { u: 0.14, x: 226 + ix, y: 115, r: 3, plane: "island" },
+    { u: 0.29, x: 244 + ix, y: 127, r: 3, plane: "island" },
+    { u: 0.39, x: 254 + ix, y: 147, r: 3, plane: "island" },
+    { u: 0.49, x: 242 + ix, y: 169, r: 3, plane: "island" },
+    { u: 0.57, x: 224 + ix, y: 181, r: 3, plane: "island" },
+    { u: 0.64, x: 198 + ix, y: 174, r: 3, plane: "island" },
+    { u: 0.69, x: 178 + ix, y: 174, r: 3, plane: "island" },
+    { u: 0.73, x: 162 + ix, y: 175, r: 3, plane: "island" },
+    { u: 0.92, x: 147 + fx, y: 179, r: 6, plane: "terrace" },
+    { u: 0.96, x: 144 + fx, y: 178, r: 7, plane: "terrace" },
+  ];
+
+  const zipActive = lt >= 0.75;
+  const uRaw = zipActive ? (lt - 0.75) / 2.25 : -1;
+  const u = clamp(uRaw, 0, 1);
+  let zx = route[route.length - 1].x, zy = route[route.length - 1].y;
+  let zdir = -1, zplane = "terrace", zsc = 0.92;
+  if (zipActive) {
+    for (let i = 0; i < route.length - 1; i++) {
+      const a = route[i], b = route[i + 1];
+      if (u <= b.u || i === route.length - 2) {
+        const f = clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1);
+        zx = lerp(a.x, b.x, f);
+        zy = lerp(a.y, b.y, f);
+        zdir = b.dir;
+        zplane = b.plane;
+        zsc = b.sc;
+        break;
+      }
+    }
+  }
+  const arrived = zipActive && uRaw >= 1.0;
+  const skidding = zipActive && !arrived && u >= 0.955;
+  const runPhase = Math.floor(u * 36) & 1;
+
+  const drawPlanePuffs = (planeName) => {
+    if (!zipActive) return;
+    for (const pf of puffs) {
+      if (pf.plane !== planeName) continue;
+      const age = (uRaw - pf.u) / 0.72;
+      if (age >= 0 && age <= 1) {
+        drawSmokePuff(pf.x, pf.y - age * 8, pf.r, age);
+      }
+    }
+  };
+
+  drawWideIslandBG(t, {
+    parX: settle,
+    showLabels: opts.showLabels,
+    onBeforeCastleHill: () => {
+      drawPlanePuffs("island");
+      if (zipActive && (zplane === "island" || zplane === "behind_hill")) {
+        const bob = runPhase ? -1 : 0;
+        drawStandIn("zip", zx, zy + bob, {
+          lean: 0,
+          lookX: zdir,
+          scale: zsc,
+          runPhase,
+          showLabel: opts.showLabels && zplane !== "island",
+        });
+      }
+    },
+  });
 
   // Ambient gliding birds
   const bird1X = 104 + lt * 14;
@@ -1643,7 +1751,7 @@ function renderShot01(t, lt, cf, opts) {
 
   // Caretaker Moy standing on the grassy terrace beside the right side of the Game Machine
   // polishing with the white-and-lavender checkered cloth, smiling right when Zip arrives!
-  const zipArriving = lt >= 2.75;
+  const zipArriving = zipActive && u >= 0.87;
   const moyX = 114 + fx, moyY = 176;
   const rub = zipArriving ? 0 : Math.sin(cf * 1.3) * 2;
   drawCloth(moyX - 14, Math.round(moyY - 14 + rub), 9, 6, { wave: zipArriving ? 0 : cf });
@@ -1655,71 +1763,24 @@ function renderShot01(t, lt, cf, opts) {
     showLabel: opts.showLabels,
   });
 
-  // Zip's Shot 01 route across the island (owner, 2026-12-03):
-  // Maze Meadow (0.75..1.50 s) -> trail & Brick Valley (1.50..2.28 s) -> across bridge (2.28..2.68 s) ->
-  // up Castle steps & skid onto grassy terrace beside Moy (2.68..3.00 s) -> hyped bounce beside Moy (3.00..3.50 s)!
-  const route = [
-    { u: 0.00, x: 266 + ix, y: 112, dir: -1, sc: 0.52 },
-    { u: 0.14, x: 224 + ix, y: 113, dir: -1, sc: 0.54 },
-    { u: 0.24, x: 228 + ix, y: 121, dir:  1, sc: 0.56 },
-    { u: 0.34, x: 244 + ix, y: 128, dir: -1, sc: 0.58 },
-    { u: 0.46, x: 255 + ix, y: 148, dir:  1, sc: 0.64 },
-    { u: 0.58, x: 242 + ix, y: 171, dir: -1, sc: 0.70 },
-    { u: 0.68, x: 222 + ix, y: 181, dir: -1, sc: 0.74 },
-    { u: 0.74, x: 210 + ix, y: 176, dir: -1, sc: 0.78 },
-    { u: 0.86, x: 164 + ix, y: 176, dir: -1, sc: 0.84 },
-    { u: 0.94, x: 146 + fx, y: 181, dir: -1, sc: 0.90 },
-    { u: 1.00, x: 136 + fx, y: 177, dir: -1, sc: 0.92 },
-  ];
-  const puffs = [
-    { u: 0.08, x: 250 + ix, y: 110, r: 4 },
-    { u: 0.18, x: 226 + ix, y: 115, r: 4 },
-    { u: 0.34, x: 244 + ix, y: 127, r: 5 },
-    { u: 0.47, x: 254 + ix, y: 147, r: 5 },
-    { u: 0.59, x: 242 + ix, y: 169, r: 5 },
-    { u: 0.66, x: 234 + ix, y: 174, r: 5 },
-    { u: 0.76, x: 202 + ix, y: 174, r: 6 },
-    { u: 0.82, x: 184 + ix, y: 174, r: 6 },
-    { u: 0.89, x: 162 + ix, y: 175, r: 7 },
-    { u: 0.96, x: 148 + fx, y: 178, r: 7 },
-  ];
-
-  if (lt >= 0.75) {
-    const uRaw = (lt - 0.75) / 2.25;
-    const u = clamp(uRaw, 0, 1);
-    for (const pf of puffs) {
-      const age = (uRaw - pf.u) / 0.72;
-      if (age >= 0 && age <= 1) {
-        drawSmokePuff(pf.x, pf.y - age * 8, pf.r, age);
+  if (zipActive) {
+    drawPlanePuffs("terrace");
+    if (zplane === "terrace") {
+      const bounce = arrived ? Math.round(Math.abs(Math.sin((lt - 3.0) * 14)) * -3) : (skidding ? 0 : (runPhase ? -1 : 0));
+      drawStandIn("zip", zx, zy + bounce, {
+        lean: skidding ? 2 : 0,
+        lookX: zdir,
+        happy: arrived,
+        mouth: skidding ? "oh" : null,
+        wide: skidding,
+        scale: zsc,
+        showLabel: opts.showLabels,
+      });
+      if (arrived) {
+        // Curling sneaker smoke wisps beside Zip on the terrace
+        const wAge = ((lt - 3.0) * 1.8) % 1.0;
+        drawSmokePuff(zx + 9, zy - 3 - wAge * 8, 4, wAge);
       }
-    }
-    let zx = route[route.length - 1].x, zy = route[route.length - 1].y, zdir = -1, zsc = 0.92;
-    for (let i = 0; i < route.length - 1; i++) {
-      const a = route[i], b = route[i + 1];
-      if (u <= b.u || i === route.length - 2) {
-        const f = clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1);
-        zx = lerp(a.x, b.x, f);
-        zy = lerp(a.y, b.y, f);
-        zdir = b.dir;
-        zsc = lerp(a.sc, b.sc, f);
-        break;
-      }
-    }
-    const arrived = uRaw >= 1.0;
-    const skidding = !arrived && u >= 0.92;
-    const bounce = arrived ? Math.round(Math.abs(Math.sin((lt - 3.0) * 14)) * -3) : 0;
-    drawStandIn("zip", zx, zy + bounce, {
-      streak: !arrived && !skidding,
-      lean: skidding ? 2 : (arrived ? 0 : zdir * 2),
-      lookX: zdir,
-      happy: arrived,
-      scale: zsc,
-      showLabel: opts.showLabels,
-    });
-    if (arrived) {
-      // Curling sneaker smoke wisps beside Zip on the terrace
-      const wAge = ((lt - 3.0) * 1.8) % 1.0;
-      drawSmokePuff(zx + 9, zy - 3 - wAge * 8, 4, wAge);
     }
   }
   return { lightKey: "MORNING" };

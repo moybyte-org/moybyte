@@ -359,7 +359,7 @@
   <div class="header">
     <div class="title-block">
       <h1>Moy Island — Shot 01: Sunrise &amp; Zip's Island Route <span class="badge">100% MOY64 · Indexed Pipeline</span></h1>
-      <p class="subtitle">Cold open Shot 01 in the indexed pixel pipeline: five spacious zones, grassy terrace with smaller Game Machine &amp; centred stool, Moy polishing beside it, Zip zipping through Maze Meadow, Brick Valley &amp; bridge with sneaker smoke, and live <em>Moy's Jump</em>.</p>
+      <p class="subtitle">Cold open Shot 01 in the indexed pixel pipeline: five spacious zones, grassy terrace with smaller Game Machine &amp; centred stool, Moy polishing beside it, tiny 8×8 Zip racing through Maze Meadow, Brick Valley &amp; bridge before disappearing behind Castle Hill and entering the terrace at full size, and live <em>Moy's Jump</em>.</p>
     </div>
     <div class="meta-pill" id="statusPill">Loading indexed layers…</div>
   </div>
@@ -419,7 +419,7 @@
   <div class="legend-row">
     <div>
       <strong>Console operations active:</strong>
-      9 indexed PNG layers · 64×5 MOY64 material ramps · baked 3-bit sun rim maps · 4×4 Bayer dither (<code>fillp</code>) god rays · palette rotation (water, sun, 5 canonical gems, deck A button) · 64-byte local light tint LUTs · multi-distance Zip &amp; sneaker smoke · real 8×8 <em>Moy's Jump</em> tiles.
+      9 indexed PNG layers · 64×5 MOY64 material ramps · baked 3-bit sun rim maps · 4×4 Bayer dither (<code>fillp</code>) god rays · palette rotation (water, sun, 5 canonical gems, deck A button) · 64-byte local light tint LUTs · single-design Zip (8×8 far &amp; full near, behind-hill switch) &amp; sneaker smoke · real 8×8 <em>Moy's Jump</em> tiles.
     </div>
     <div class="palette-strip" id="paletteStrip" title="MOY64 (64 exact console colours)"></div>
   </div>
@@ -1133,8 +1133,9 @@
   ];
 
   // Shot 01 Zip island-route cycle (5.4 s loop):
-  // 0.00..0.75 s: sunrise peace -> 0.75..3.00 s: Maze Meadow -> Brick Valley -> Bridge -> Terrace skid ->
-  // 3.00..4.80 s: arrived hyped bounce beside Moy -> 4.80..5.40 s: brief reset beat
+  // 0.00..0.75 s: sunrise peace -> 0.75..3.00 s: tiny 8x8 Zip across Maze Meadow, Brick Valley & bridge ->
+  // disappears behind Castle Hill -> full-size Zip enters terrace path & brake-skids ->
+  // 3.00..5.05 s: arrived hyped bounce beside Moy -> 5.05..5.40 s: brief reset beat
   function getZipCycleState(t) {
     const loopT = ((t % 5.4) + 5.4) % 5.4;
     if (loopT < 0.75 || loopT >= 5.05) return { active: false, u: -1, arrived: false, arriveAge: 0 };
@@ -1160,7 +1161,7 @@
         };
       }
     }
-    const last = ZIP_ROUTE[ZIP_ROUTE.length - 1] || { x: 140, y: 178, dir: -1, plane: "terrace", size: "near" };
+    const last = ZIP_ROUTE[ZIP_ROUTE.length - 1] || { x: 143, y: 178, dir: -1, plane: "terrace", size: "near" };
     return { x: last.x, y: last.y, dir: last.dir, plane: last.plane, size: last.size };
   }
 
@@ -1191,7 +1192,7 @@
 
   function currentMoyFrame(zipState) {
     if (state.tod === "night") return 4; // Moys sleep at night in the island hub
-    if (zipState && zipState.active && zipState.u >= 0.91) {
+    if (zipState && zipState.active && zipState.u >= 0.87) {
       if (zipState.arrived && zipState.arriveAge > 0.15 && zipState.arriveAge < 0.85) return 3; // happy cheer welcoming Zip!
       return 5; // friendly glance right toward arriving Zip!
     }
@@ -1274,31 +1275,31 @@
     if (plane === "terrace" && zipState.arrived && zipState.arriveAge < 1.65) {
       for (let w = 0; w < 2; w++) {
         const prog = ((t * 1.4 + w * 0.5) % 1.0);
-        const px = Math.round(147 + w * 5 + prog * 4) - ox - dx;
+        const px = Math.round(150 + w * 5 + prog * 4) - ox - dx;
         const py = Math.round(176 - prog * 11) - oy - dy;
         blitSprite(dst, dw, dh, props, 0, 12, 8, 8, px, py);
       }
     }
 
-    // Draw Zip sprite if on this depth plane
+    // Draw Zip sprite if on this depth plane (never drawn while plane === "hidden")
     const zp = evalZipRoute(zipState.u);
-    if (zp.plane !== plane) return;
+    const drawOnExplodedTerrace = (targetLayerIdx === 7 && plane === "terrace" && zp.plane === "behind_hill");
+    if (zp.plane !== plane && !drawOnExplodedTerrace) return;
+    const runPhase = Math.floor(zipState.u * 36) & 1;
     let zfr = 0;
     let bounceY = 0;
-    if (zp.size === "small") {
-      zfr = zp.dir > 0 ? 1 : 0;
-    } else if (zp.size === "mid") {
-      zfr = (Math.floor(t * 18) & 1) ? 3 : 2;
+    if (zp.size === "far") {
+      zfr = runPhase ? 1 : 0;
     } else if (zipState.arrived) {
-      zfr = 6;
+      zfr = 5;
       bounceY = Math.round(Math.abs(Math.sin(t * 9.0)) * -2);
+    } else if (zipState.u >= 0.955) {
+      zfr = 4;
     } else {
-      zfr = zipState.u >= 0.94 ? 5 : 4;
-    }
-    if (zp.size === "mid" && !zipState.arrived) {
-      blitSprite(dst, dw, dh, props, 44, 13, 12, 6, Math.round(zp.x) + 6 - ox - dx, Math.round(zp.y) - 10 - oy - dy);
+      zfr = runPhase ? 3 : 2;
     }
 
+    const flipX = zp.dir > 0;
     const sx0 = zfr * 32;
     const dstX = Math.round(zp.x) - 16 - ox - dx;
     const dstY = Math.round(zp.y) - 26 + bounceY - oy - dy;
@@ -1308,7 +1309,9 @@
       for (let x = 0; x < 32; x++) {
         const px = dstX + x;
         if (px < 0 || px >= dw) continue;
-        const si = y * zipSheet.w + (sx0 + x);
+        const srcX = flipX ? (32 - x) : x;
+        if (srcX < 0 || srcX >= 32) continue;
+        const si = y * zipSheet.w + (sx0 + srcX);
         let c = zipSheet.data[si];
         if (c === TRANSP) continue;
         if (targetLayerIdx >= 0 && state.showLightMaps && zipLight) {
@@ -1364,6 +1367,11 @@
       const def = LAYER_DEFS[li];
       const dx = Math.round(swayX * def.px);
       const dy = Math.round(swayY * def.py);
+
+      // Full-size Zip emerging from behind Castle Hill crest on Castle Hill's exact depth plane
+      if (li === 5 && targetLayerIdx < 0) {
+        blitZipAndSmoke(fb, vpW, vpH, "behind_hill", ox, oy, dx, dy, zipState, ramps, lit, isNight, targetLayerIdx, t);
+      }
 
       // Special dynamic layer 8: Moy & Zip (terrace arrival) on Castle Hill's shared depth plane!
       if (li === 7) {
@@ -1770,6 +1778,7 @@
   window.MOY_SCENE = {
     state,
     applyLayout,
+    ready: null,
     renderNow(tSec) {
       if (typeof tSec === "number") {
         state.time = tSec;
@@ -1779,7 +1788,7 @@
       const fr = FRAMINGS[state.framing];
       renderFrame(mainFB, fr.w, fr.h, fr, -1);
       presenter.present(mainFB, fr.w, fr.h);
-      return { w: fr.w, h: fr.h, uniqueIndices: new Set(mainFB).size };
+      return { w: fr.w, h: fr.h, fb: mainFB, uniqueIndices: new Set(mainFB).size };
     },
   };
 
@@ -1867,9 +1876,10 @@
     requestAnimationFrame(frame);
   }
 
-  boot().catch((err) => {
+  window.MOY_SCENE.ready = boot().catch((err) => {
     console.error(err);
     document.getElementById("statusPill").textContent = "Error: " + err.message;
+    throw err;
   });
 })();
 </script>

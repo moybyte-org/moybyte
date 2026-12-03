@@ -8,14 +8,16 @@ Index 64 is used as the PNG tRNS transparent colour key in layer PNGs.
 
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 import math
 import pathlib
 import random
+import subprocess
 from typing import Dict, List, Sequence, Tuple
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -79,39 +81,47 @@ GEM_SPECS = [
     {"x": 100, "y": 89, "tint": "obsidian", "phase": 4.8, "guardian": "grim"},
 ]
 
-# Zip's Shot 01 route across the island (Maze Meadow -> Brick Valley -> Bridge -> Castle steps -> Terrace to Moy).
+# Zip's Shot 01 route across the island (owner, 2026-12-03):
+#   1) Far (~8x8) runner across Maze Meadow -> Brick Valley -> terracotta bridge -> ducks behind Castle Hill.
+#   2) Brief hidden beat behind Castle Hill hiding the size switch (no intermediate sizes).
+#   3) Near (full cold-open size) emerges over Castle Hill onto the terrace path -> brake-skid -> bounce beside Moy.
 # Each leg records normalized progress u (0..1), world (x, y) foot anchor, facing dir (-1 left, +1 right),
-# depth plane ("island" = layer 5 px=0.52, "terrace" = layer 8 px=0.88), and size tier ("small", "mid", "near").
+# depth plane ("island" = layer 5 px=0.52, "hidden", "behind_hill" = behind layer 6 px=0.88, "terrace" = layer 8 px=0.88),
+# and exact size tier ("far" = ~8x8, "near" = full terrace scale).
 ZIP_ROUTE = [
-    {"u": 0.00, "x": 266, "y": 110, "dir": -1, "plane": "island",  "size": "small"},
-    {"u": 0.12, "x": 223, "y": 111, "dir": -1, "plane": "island",  "size": "small"},
-    {"u": 0.21, "x": 225, "y": 120, "dir":  1, "plane": "island",  "size": "small"},
-    {"u": 0.29, "x": 255, "y": 120, "dir":  1, "plane": "island",  "size": "small"},
-    {"u": 0.35, "x": 243, "y": 128, "dir": -1, "plane": "island",  "size": "small"},
-    {"u": 0.45, "x": 256, "y": 146, "dir":  1, "plane": "island",  "size": "mid"},
-    {"u": 0.57, "x": 244, "y": 170, "dir": -1, "plane": "island",  "size": "mid"},
-    {"u": 0.66, "x": 222, "y": 180, "dir": -1, "plane": "island",  "size": "mid"},
-    {"u": 0.72, "x": 210, "y": 176, "dir": -1, "plane": "island",  "size": "mid"},
-    {"u": 0.85, "x": 168, "y": 175, "dir": -1, "plane": "island",  "size": "mid"},
-    {"u": 0.91, "x": 156, "y": 179, "dir": -1, "plane": "terrace", "size": "near"},
-    {"u": 0.96, "x": 144, "y": 181, "dir": -1, "plane": "terrace", "size": "near"},
-    {"u": 1.00, "x": 140, "y": 178, "dir": -1, "plane": "terrace", "size": "near"},
+    {"u": 0.00, "x": 266, "y": 110, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.10, "x": 223, "y": 111, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.16, "x": 225, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
+    {"u": 0.23, "x": 255, "y": 120, "dir":  1, "plane": "island",      "size": "far"},
+    {"u": 0.28, "x": 243, "y": 128, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.37, "x": 255, "y": 148, "dir":  1, "plane": "island",      "size": "far"},
+    {"u": 0.47, "x": 244, "y": 170, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.55, "x": 223, "y": 184, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.59, "x": 212, "y": 176, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.71, "x": 164, "y": 174, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.76, "x": 150, "y": 182, "dir": -1, "plane": "island",      "size": "far"},
+    {"u": 0.83, "x": 153, "y": 200, "dir": -1, "plane": "hidden",      "size": "far"},
+    {"u": 0.88, "x": 152, "y": 171, "dir": -1, "plane": "behind_hill", "size": "near"},
+    {"u": 0.92, "x": 150, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 0.96, "x": 146, "y": 179, "dir": -1, "plane": "terrace",     "size": "near"},
+    {"u": 1.00, "x": 143, "y": 178, "dir": -1, "plane": "terrace",     "size": "near"},
 ]
 
-# Persistent sneaker smoke bursts spawned along Zip's route so the path reads cleanly across the island
+# Persistent sneaker smoke bursts spawned along Zip's route (small 8x8 wisps on far island; full skid clouds on terrace)
 ZIP_SMOKE_PUFFS = [
-    {"u": 0.06, "x": 250, "y": 107, "plane": "island",  "sz": 0},
-    {"u": 0.14, "x": 224, "y": 110, "plane": "island",  "sz": 0},
-    {"u": 0.25, "x": 242, "y": 118, "plane": "island",  "sz": 0},
-    {"u": 0.35, "x": 244, "y": 127, "plane": "island",  "sz": 1},
-    {"u": 0.46, "x": 256, "y": 145, "plane": "island",  "sz": 1},
-    {"u": 0.57, "x": 246, "y": 166, "plane": "island",  "sz": 1},
-    {"u": 0.65, "x": 233, "y": 175, "plane": "island",  "sz": 1},
-    {"u": 0.75, "x": 204, "y": 172, "plane": "island",  "sz": 1},
-    {"u": 0.81, "x": 186, "y": 172, "plane": "island",  "sz": 1},
-    {"u": 0.87, "x": 168, "y": 172, "plane": "island",  "sz": 2},
-    {"u": 0.94, "x": 155, "y": 178, "plane": "terrace", "sz": 2},
-    {"u": 0.98, "x": 152, "y": 177, "plane": "terrace", "sz": 2},
+    {"u": 0.05, "x": 250, "y": 108, "plane": "island",  "sz": 0},
+    {"u": 0.12, "x": 224, "y": 110, "plane": "island",  "sz": 0},
+    {"u": 0.20, "x": 242, "y": 118, "plane": "island",  "sz": 0},
+    {"u": 0.29, "x": 244, "y": 127, "plane": "island",  "sz": 0},
+    {"u": 0.38, "x": 255, "y": 147, "plane": "island",  "sz": 0},
+    {"u": 0.48, "x": 245, "y": 168, "plane": "island",  "sz": 0},
+    {"u": 0.56, "x": 225, "y": 182, "plane": "island",  "sz": 0},
+    {"u": 0.63, "x": 200, "y": 173, "plane": "island",  "sz": 0},
+    {"u": 0.68, "x": 180, "y": 172, "plane": "island",  "sz": 0},
+    {"u": 0.73, "x": 164, "y": 172, "plane": "island",  "sz": 0},
+    {"u": 0.91, "x": 156, "y": 180, "plane": "terrace", "sz": 1},
+    {"u": 0.95, "x": 152, "y": 179, "plane": "terrace", "sz": 2},
+    {"u": 0.98, "x": 150, "y": 177, "plane": "terrace", "sz": 2},
 ]
 
 
@@ -1980,112 +1990,106 @@ def make_moy_layer_and_sheet() -> Tuple[PixelBuf, PixelBuf, PixelBuf]:
 
 
 # ---------------------------------------------------------------------------
-# ZIP MULTI-DISTANCE PIXEL SPRITE SHEET (zip_sheet.png — 7 hand-authored 32x32 frames!)
-# Matches docs/design/moy_island_characters/zip.svg & pixel_sprites.png:
-# crimson body (8), plum lower band (2), pink highlight (14), yellow/white sweatband (10/7)
-# with fluttering tails, red/white sneakers (8/7/10), 1px black outline (0).
-# Ground anchor in every 32x32 slot is (cx=16, feet_y=26).
+# CANONICAL ZIP PIXEL SPRITE SHEET (zip_sheet.png — 6 x 32x32 frames, ONE design!)
+# Matches docs/design/moy_island_characters/zip.svg & pixel_sprites.png.
+# One shared palette, notched body silhouette, yellow/white sweatband with fluttering
+# two-prong tails, red/white sneakers, crisp eyes, and 1px black outline across
+# exactly two sizes (owner, 2026-12-03):
+#   - far  (~8x8 island runner: Maze Meadow, Brick Valley & bridge)
+#   - near (full cold-open terrace scale matching Moy, 2x of far)
+# Every frame is authored once facing LEFT and mirrored horizontally at blit time
+# whenever Zip runs right. Ground anchor in every 32x32 slot is (cx=16, feet_y=26).
 # ---------------------------------------------------------------------------
-def draw_zip_frame(frame: int) -> PixelBuf:
-    """Hand-authored pixel Zip frames across 3 distance scales for crisp 1x T-Deck readability:
-      0 = small left sprint  (Maze Meadow)
-      1 = small right sprint (Maze Meadow)
-      2 = mid left sprint A  (Brick Valley & Bridge)
-      3 = mid left sprint B  (Brick Valley & Bridge)
-      4 = near left sprint   (Castle Hill steps — full terrace scale matching Moy)
-      5 = near braking skid  (Terrace arrival — leaned back, wide eyes & O skid mouth)
-      6 = near arrived bounce (Terrace beside Moy — hyped grin facing left toward Moy)
+ZIP_PAL = {
+    "body": 8,     # true crimson red (#ff004d)
+    "band": 2,     # deep plum lower band (#7e2553)
+    "shine": 14,   # pink upper-back highlight (#ff77a8)
+    "sb_top": 10,  # bright yellow sweatband upper stripe & upper tail (#ffec27)
+    "sb_bot": 7,   # crisp white sweatband lower stripe & lower tail (#fff1e8)
+    "shoe": 8,     # red sneaker upper
+    "sole": 7,     # white sneaker sole
+    "stripe": 10,  # yellow sneaker accent
+    "eye": 7,      # white sclera / teeth
+    "outline": 0,  # crisp 1px black exterior outline & pupils
+}
+
+ZIP_SHEET_SLOTS: Tuple[Tuple[str, str], ...] = (
+    ("far", "run_a"),     # 0: far (~8x8) sprint stride A (wide stride)
+    ("far", "run_b"),     # 1: far (~8x8) sprint stride B (passing stride, -1px bob)
+    ("near", "run_a"),    # 2: near (full) sprint stride A (wide stride)
+    ("near", "run_b"),    # 3: near (full) sprint stride B (passing stride, -1px bob)
+    ("near", "skid"),     # 4: near (full) braking skid (leaned back, wide eyes & 'O' mouth)
+    ("near", "arrived"),  # 5: near (full) arrived hyped stance facing left toward Moy
+)
+
+
+def draw_zip_frame(size: str, pose: str) -> PixelBuf:
+    """Draw one 32x32 canonical Zip frame from ONE character definition.
+    size: 'far' (~8x8 simplified runner) or 'near' (full cold-open terrace size).
+    pose: 'run_a', 'run_b', 'skid', or 'arrived'. Always authored facing LEFT.
     """
+    assert size in ("far", "near"), f"Unsupported Zip size {size!r}"
+    assert pose in ("run_a", "run_b", "skid", "arrived"), f"Unsupported Zip pose {pose!r}"
     s = PixelBuf(32, 32, fill=TRANSP, with_light=True)
+    pal = ZIP_PAL
+    bob = -1 if pose == "run_b" else 0
+    lean = 1 if (size == "near" and pose == "skid") else 0
 
-    if frame in (0, 1):
-        # Small (~11x11) crisp island-distance Zip — bright crimson + yellow sweatband + fluttering tail!
-        facing_r = (frame == 1)
-        x0, x1 = 11, 20
-        y0, y1 = 16, 24
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                if facing_r and x >= 18 and y <= 18:
+    if size == "far":
+        # 1) Canonical notched body (7x6 interior -> ~9x9 outlined with sneakers; 1:2 of near)
+        for yy in range(20, 26):
+            y = yy + bob
+            for x in range(13, 20):
+                # Canonical top-left notch matching full-size Zip
+                if x <= 14 and yy <= 21:
                     continue
-                if (not facing_r) and x <= 13 and y <= 18:
-                    continue
-                if y >= 23:
-                    s.set(x, y, 2, 2)
+                if yy == 25:
+                    s.set(x, y, pal["band"], 2)
+                elif x == 19 and 22 <= yy <= 23:
+                    s.set(x, y, pal["shine"], 3)
                 else:
-                    s.set(x, y, 8, 2)
-        # Bold yellow-and-white sweatband across brow + fluttering ribbon tail
-        sb_x0, sb_x1 = (11, 17) if facing_r else (14, 20)
-        for x in range(sb_x0, sb_x1 + 1):
-            s.set(x, 17, 10, 3)
-            s.set(x, 18, 7, 3)
-        if facing_r:
-            s.rect(7, 17, 4, 2, 10, 3)
-            s.set(8, 19, 7, 3)
+                    s.set(x, y, pal["body"], 3 if x == 19 else 2)
+
+        # 2) Signature yellow-over-white sweatband + fluttering two-prong tail
+        sb_y = 20 + bob
+        for x in range(15, 20):
+            s.set(x, sb_y, pal["sb_top"], 3)
+            s.set(x, sb_y + 1, pal["sb_bot"], 3)
+        if pose == "run_b":
+            s.set(20, sb_y, pal["sb_top"], 3)
+            s.set(21, sb_y - 1, pal["sb_top"], 3)
+            s.set(20, sb_y + 1, pal["sb_bot"], 3)
+            s.set(21, sb_y + 1, pal["sb_bot"], 3)
         else:
-            s.rect(21, 17, 4, 2, 10, 3)
-            s.set(23, 19, 7, 3)
-        # Wide-striding red/white sneakers
-        s.rect(11, 25, 4, 2, 7, 3)
-        s.set(12, 25, 8, 2)
-        s.rect(17, 25, 4, 2, 7, 3)
-        s.set(19, 25, 8, 2)
-        s.outline(0, inside=False)
-        # Crisp bright eyes
-        ex1, ex2 = (14, 17) if facing_r else (13, 16)
-        s.rect(ex1, 19, 2, 2, 7, 3)
-        s.rect(ex2, 19, 2, 2, 7, 3)
-        s.set(ex1 + (1 if facing_r else 0), 20, 0, 2)
-        s.set(ex2 + (1 if facing_r else 0), 20, 0, 2)
+            s.set(20, sb_y, pal["sb_top"], 3)
+            s.set(21, sb_y, pal["sb_top"], 3)
+            s.set(20, sb_y + 1, pal["sb_bot"], 3)
+            s.set(21, sb_y + 1, pal["sb_bot"], 3)
+
+        # 3) Alternating red-and-white sprinting sneakers grounded on feet_y=26
+        if pose == "run_a":
+            s.set(12, 26, pal["shoe"], 2)
+            s.set(13, 26, pal["sole"], 3)
+            s.set(19, 26, pal["shoe"], 2)
+            s.set(20, 26, pal["sole"], 3)
+        else:
+            s.set(14, 25, pal["shoe"], 2)
+            s.set(15, 25, pal["sole"], 3)
+            s.set(17, 25, pal["shoe"], 2)
+            s.set(18, 25, pal["sole"], 3)
+
+        # 4) Crisp 1px black outline
+        s.outline(pal["outline"], inside=False)
+
+        # 5) Crisp eyes looking left (separated by 1px crimson brow from white sweatband)
+        ey = 23 + bob
+        for ex in (14, 17):
+            s.set(ex, ey, pal["outline"], 2)
+            s.set(ex + 1, ey, pal["eye"], 3)
         return s
 
-    if frame in (2, 3):
-        # Mid-distance (~14x14) facing-left Zip blasting through Brick Valley & across the Bridge!
-        bob = -1 if frame == 3 else 0
-        for y in range(13 + bob, 24 + bob):
-            for x in range(10, 23):
-                # Left-facing top-left notch
-                if x <= 13 and y <= 16 + bob:
-                    continue
-                if (x, y - bob) in ((14, 13), (22, 13), (10, 17), (10, 23), (22, 23)):
-                    continue
-                if y >= 22 + bob:
-                    s.set(x, y, 2, 2)
-                elif x == 21 and y <= 19 + bob:
-                    s.set(x, y, 14, 3)
-                else:
-                    s.set(x, y, 8, 2)
-        # Bold yellow-and-white sweatband + lively two-prong streaming tail right!
-        for x in range(14, 23):
-            s.set(x, 14 + bob, 10, 3)
-            s.set(x, 15 + bob, 7, 3)
-        tail_dy = 0 if frame == 2 else -1
-        s.line(23, 14 + bob, 27, 13 + bob + tail_dy, 10, 3)
-        s.line(23, 15 + bob, 28, 16 + bob + tail_dy, 7, 3)
-        # Alternating sprinting red-and-white sneakers!
-        if frame == 2:
-            s.rect(9, 24, 5, 2, 8, 2)
-            s.line(9, 26, 13, 26, 7, 3)
-            s.rect(19, 23, 5, 2, 8, 2)
-            s.line(20, 25, 23, 25, 7, 3)
-        else:
-            s.rect(12, 24, 5, 2, 8, 2)
-            s.line(12, 26, 16, 26, 7, 3)
-            s.rect(17, 24, 5, 2, 8, 2)
-            s.line(18, 26, 21, 26, 7, 3)
-        s.outline(0, inside=False)
-        # Fierce determined eyes looking left + excited open grin
-        for ex in (13, 17):
-            s.rect(ex, 17 + bob, 3, 3, 7, 3)
-            s.set(ex, 18 + bob, 0, 2)
-            s.set(ex, 17 + bob, 0, 2)
-        s.line(13, 21 + bob, 17, 21 + bob, 0, 2)
-        s.line(14, 22 + bob, 16, 22 + bob, 7, 3)
-        return s
-
-    # Full terrace scale (~18x19, matching Moy's exact terrace height!)
-    # Frames: 4 = near sprint, 5 = braking skid, 6 = arrived hyped bounce facing left toward Moy
-    bob = -1 if frame == 4 else (0 if frame == 5 else -1)
-    lean = 1 if frame == 5 else 0  # lean slightly back during braking skid!
+    # Near (full cold-open terrace scale matching Moy, ~18x20 interior / ~20x22 outlined)
+    # 1) Canonical notched body
     for y in range(7, 24):
         yy = y - bob
         if not (7 <= yy <= 23):
@@ -2095,91 +2099,80 @@ def draw_zip_frame(frame: int) -> PixelBuf:
             xx = x - x_shift
             if not (8 <= xx <= 25):
                 continue
-            # Left-facing canonical top-left notch!
             if xx <= 12 and yy <= 12:
                 continue
             if (xx, yy) in ((13, 7), (25, 7), (8, 13), (8, 23), (25, 23)):
                 continue
             if yy >= 21:
-                s.set(x, y, 2, 2 if x >= 14 else 1)
+                s.set(x, y, pal["band"], 2 if x >= 14 else 1)
             elif xx >= 23 and yy <= 19:
-                s.set(x, y, 14, 3)
+                s.set(x, y, pal["shine"], 3)
             else:
-                s.set(x, y, 8, 3 if xx >= 22 else 2)
+                s.set(x, y, pal["body"], 3 if xx >= 22 else 2)
 
-    # Bold yellow-and-white sweatband across brow + fluttering two-prong ribbon tails right!
+    # 2) Signature yellow-over-white sweatband + fluttering two-prong tail
     sb_y = 9 + bob
     for x in range(13 + lean, 25 + lean):
-        s.set(x, sb_y, 10, 3)
-        s.set(x, sb_y + 1, 7, 3)
-    if frame == 5:
-        # Skid: ribbon tails whip forward-up
-        s.line(25 + lean, sb_y, 29, sb_y - 2, 10, 3)
-        s.line(25 + lean, sb_y + 1, 30, sb_y, 7, 3)
+        s.set(x, sb_y, pal["sb_top"], 3)
+        s.set(x, sb_y + 1, pal["sb_bot"], 3)
+    tx0 = 25 + lean
+    if pose == "skid":
+        s.line(tx0, sb_y, tx0 + 4, sb_y - 2, pal["sb_top"], 3)
+        s.line(tx0, sb_y + 1, tx0 + 4, sb_y, pal["sb_bot"], 3)
+    elif pose == "run_b":
+        s.line(tx0, sb_y, tx0 + 4, sb_y - 2, pal["sb_top"], 3)
+        s.line(tx0, sb_y + 1, tx0 + 4, sb_y + 1, pal["sb_bot"], 3)
     else:
-        s.line(25 + lean, sb_y, 30, sb_y - 1, 10, 3)
-        s.line(25 + lean, sb_y + 1, 29, sb_y + 2, 7, 3)
+        s.line(tx0, sb_y, tx0 + 4, sb_y - 1, pal["sb_top"], 3)
+        s.line(tx0, sb_y + 1, tx0 + 4, sb_y + 2, pal["sb_bot"], 3)
 
-    # Signature red-and-white sneakers with yellow stripe
-    if frame == 4:
-        # Wide sprint stride up steps
-        s.rect(7, 24, 6, 2, 8, 2)
-        s.line(7, 26, 12, 26, 7, 3)
-        s.set(9, 24, 10, 3)
-        s.rect(20, 23, 6, 2, 8, 2)
-        s.line(21, 25, 25, 25, 7, 3)
-        s.set(22, 23, 10, 3)
-    elif frame == 5:
-        # Braced forward skid sneakers digging into grass!
-        s.rect(7, 24, 6, 2, 8, 2)
-        s.line(7, 26, 12, 26, 7, 3)
-        s.set(8, 24, 10, 3)
-        s.rect(16, 24, 6, 2, 8, 2)
-        s.line(16, 26, 21, 26, 7, 3)
-        s.set(17, 24, 10, 3)
+    # 3) Signature red-and-white sneakers with yellow stripe grounded on feet_y=26
+    def draw_near_shoe(sx: int, sy: int, sw: int) -> None:
+        s.rect(sx, sy, sw, 2, pal["shoe"], 2)
+        s.line(sx, sy + 2, sx + sw - 1, sy + 2, pal["sole"], 3)
+        s.set(sx + 1, sy, pal["stripe"], 3)
+
+    if pose == "run_a":
+        draw_near_shoe(6, 24, 6)
+        draw_near_shoe(20, 23, 6)
+    elif pose == "run_b":
+        draw_near_shoe(9, 23, 6)
+        draw_near_shoe(17, 23, 6)
+    elif pose == "skid":
+        draw_near_shoe(7, 24, 6)
+        draw_near_shoe(16, 24, 6)
     else:
-        # Grounded hyped stance facing left toward Moy
-        s.rect(10, 24, 5, 2, 8, 2)
-        s.line(10, 26, 14, 26, 7, 3)
-        s.set(11, 24, 10, 3)
-        s.rect(19, 24, 5, 2, 8, 2)
-        s.line(19, 26, 23, 26, 7, 3)
-        s.set(20, 24, 10, 3)
+        draw_near_shoe(10, 24, 5)
+        draw_near_shoe(19, 24, 5)
 
-    s.outline(0, inside=False)
+    # 4) Crisp 1px black outline
+    s.outline(pal["outline"], inside=False)
 
-    # Eyes & Expression (drawn crisp after outline!)
+    # 5) Eyes & Expression (drawn crisp after outline)
     ey = 12 + bob
     for ex in (12 + lean, 17 + lean):
-        s.rect(ex, ey, 3, 4, 7, 3)
-        if frame == 5:
-            # Wide surprised skid pupils
-            s.rect(ex, ey + 1, 2, 2, 0, 2)
-        else:
-            # Determined / hyped pupils facing left toward Moy
-            s.rect(ex, ey + 1, 2, 2, 0, 2)
-            if frame == 4:
-                s.line(ex, ey, ex + 2, ey, 0, 2)
+        s.rect(ex, ey, 3, 4, pal["eye"], 3)
+        s.rect(ex, ey + 1, 2, 2, pal["outline"], 2)
+        if pose in ("run_a", "run_b"):
+            s.line(ex, ey, ex + 2, ey, pal["outline"], 2)
 
     my = 18 + bob
-    if frame == 5:
-        # Panic-skid open 'O' mouth matching zip.svg!
-        s.rect(15 + lean, my - 1, 3, 3, 0, 2)
-        s.set(16 + lean, my, 2, 2)
+    if pose == "skid":
+        s.rect(15 + lean, my - 1, 3, 3, pal["outline"], 2)
+        s.set(16 + lean, my, pal["band"], 2)
     else:
-        # Big hyped white grin matching zip.svg!
-        s.line(13 + lean, my, 18 + lean, my, 0, 2)
-        s.line(14 + lean, my + 1, 17 + lean, my + 1, 7, 3)
-        s.line(14 + lean, my + 2, 17 + lean, my + 2, 0, 2)
+        s.line(13 + lean, my, 18 + lean, my, pal["outline"], 2)
+        s.line(14 + lean, my + 1, 17 + lean, my + 1, pal["eye"], 3)
+        s.line(14 + lean, my + 2, 17 + lean, my + 2, pal["outline"], 2)
 
     return s
 
 
 def make_zip_sheet() -> PixelBuf:
-    num_frames = 7
+    num_frames = len(ZIP_SHEET_SLOTS)
     sheet = PixelBuf(32 * num_frames, 32, fill=TRANSP, with_light=True)
-    for fi in range(num_frames):
-        fr = draw_zip_frame(fi)
+    for fi, (size, pose) in enumerate(ZIP_SHEET_SLOTS):
+        fr = draw_zip_frame(size, pose)
         ox = fi * 32
         for y in range(32):
             for x in range(32):
@@ -2440,11 +2433,11 @@ def render_scene_screenshot(
     ox: int,
     oy: int,
     scale: int,
-    out_path: pathlib.Path,
+    out_path: pathlib.Path | None,
     tod: str = "morning",
     t: float = 0.0,
     zip_u: float | None = 0.80,
-) -> None:
+) -> Image.Image:
     """Faithfully composite the indexed MOY64 scene matching index.html's renderFrame and save PNG."""
     ramps = tod_ramps[tod]
     sk_tod = sky_tod[tod]
@@ -2503,19 +2496,16 @@ def render_scene_screenshot(
             py = int(round(pf["y"] - rh / 2)) - rise - oy - dy
             blit_spr(props_sheet, rx, ry, rw, rh, px, py)
 
-        # Zip sprite itself if currently on this depth plane
+        # Zip sprite itself if currently on this depth plane (never drawn while plane == "hidden")
         zx, zy, zdir, zplane, zsize = eval_zip_route(zip_u)
         if zplane != plane:
             return
-        if zsize == "small":
-            zfr = 1 if zdir > 0 else 0
-        elif zsize == "mid":
-            zfr = 2 if (int(zip_u * 40) & 1) == 0 else 3
+        run_phase = int(zip_u * 36) & 1
+        if zsize == "far":
+            zfr = 1 if run_phase else 0
         else:
-            zfr = 6 if zip_u >= 0.995 else (5 if zip_u >= 0.94 else 4)
-        # Speed streaks trailing behind Zip during mid/bridge dash
-        if zsize == "mid" and zip_u < 0.94:
-            blit_spr(props_sheet, 44, 13, 12, 6, int(round(zx)) + 6 - ox - dx, int(round(zy)) - 10 - oy - dy)
+            zfr = 5 if zip_u >= 0.995 else (4 if zip_u >= 0.955 else (3 if run_phase else 2))
+        flip_x = zdir > 0
         sx0 = zfr * 32
         dst_x = int(round(zx)) - 16 - ox - dx
         dst_y = int(round(zy)) - 26 - oy - dy
@@ -2528,7 +2518,10 @@ def render_scene_screenshot(
                 px = dst_x + x
                 if px < 0 or px >= vp_w:
                     continue
-                si = y * zip_sheet.w + (sx0 + x)
+                src_x = (32 - x) if flip_x else x
+                if src_x < 0 or src_x >= 32:
+                    continue
+                si = y * zip_sheet.w + (sx0 + src_x)
                 c = zip_sheet.px[si]
                 if c == TRANSP:
                     continue
@@ -2545,8 +2538,12 @@ def render_scene_screenshot(
         dx = int(round(sway_x * pxf))
         dy = int(round(sway_y * pyf))
 
+        # Full-size Zip emerging from behind Castle Hill crest on Castle Hill's exact depth plane
+        if li == 5:
+            blit_zip_and_smoke("behind_hill", dx, dy)
+
         if li == 7:
-            fr = 4 if is_night else (5 if (zip_u is not None and zip_u >= 0.92) else 0)
+            fr = 4 if is_night else (5 if (zip_u is not None and zip_u >= 0.87) else 0)
             sx0 = fr * 32
             dst_x = MOY_WORLD_X - ox - dx
             dst_y = MOY_WORLD_Y - oy - dy
@@ -2722,7 +2719,265 @@ def render_scene_screenshot(
     im = Image.frombytes("RGB", (vp_w, vp_h), bytes(rgb))
     if scale > 1:
         im = im.resize((vp_w * scale, vp_h * scale), Image.NEAREST)
-    im.save(out_path, optimize=True)
+    if out_path is not None:
+        im.save(out_path, optimize=True)
+    return im
+
+
+def render_viewer_frames_via_node(
+    bundle_js: str,
+    requests: Sequence[Tuple[str, float]],
+) -> List[Tuple[int, int, bytes]]:
+    """Run docs/design/moy_island_look/index.html's actual JS viewer engine in Node
+    and return indexed MOY64 framebuffers for each (framing, t_sec) request.
+    """
+    html = (HERE / "index.html").read_text(encoding="utf-8")
+    needle = '<script src="layers_bundle.js"></script>'
+    idx = html.index(needle) + len(needle)
+    s0 = html.index("<script>", idx) + len("<script>")
+    s1 = html.index("</script>", s0)
+    viewer_js = html[s0:s1]
+    subprocess.run(["node", "--check"], input=viewer_js.encode("utf-8"), check=True)
+
+    req_json = json.dumps([{"framing": fr, "t": t} for fr, t in requests])
+    harness = f"""
+const makeEl = () => ({{
+  style: {{}},
+  classList: {{ toggle() {{}}, add() {{}}, remove() {{}} }},
+  className: "",
+  textContent: "",
+  innerHTML: "",
+  width: 340,
+  height: 200,
+  title: "",
+  dataset: {{}},
+  appendChild() {{}},
+  addEventListener() {{}},
+  getBoundingClientRect() {{ return {{ left: 0, top: 0, width: 340, height: 200 }}; }},
+  getContext(kind) {{
+    if (kind === "webgl2") return null;
+    return {{
+      createImageData(w, h) {{ return {{ data: new Uint8ClampedArray(w * h * 4) }}; }},
+      putImageData() {{}},
+      fillRect() {{}},
+      imageSmoothingEnabled: false,
+    }};
+  }},
+}});
+const els = new Map();
+globalThis.window = globalThis;
+globalThis.location = {{ protocol: "file:" }};
+globalThis.requestAnimationFrame = () => 0;
+globalThis.addEventListener = () => {{}};
+globalThis.document = {{
+  getElementById(id) {{
+    if (!els.has(id)) els.set(id, makeEl());
+    return els.get(id);
+  }},
+  createElement() {{ return makeEl(); }},
+  querySelectorAll() {{ return []; }},
+}};
+{bundle_js}
+{viewer_js}
+(async () => {{
+  await window.MOY_SCENE.ready;
+  const reqs = {req_json};
+  const metas = [];
+  const bufs = [];
+  for (const r of reqs) {{
+    window.MOY_SCENE.state.framing = r.framing;
+    window.MOY_SCENE.state.tod = "morning";
+    window.MOY_SCENE.state.lighting = true;
+    window.MOY_SCENE.state.mouseX = 0;
+    window.MOY_SCENE.state.mouseY = 0;
+    window.MOY_SCENE.applyLayout();
+    const res = window.MOY_SCENE.renderNow(r.t);
+    for (let i = 0; i < res.fb.length; i++) {{
+      if (res.fb[i] >= 64) throw new Error("Non-MOY64 index " + res.fb[i] + " at t=" + r.t);
+    }}
+    metas.push({{ w: res.w, h: res.h }});
+    bufs.push(Buffer.from(res.fb.slice()));
+  }}
+  process.stdout.write(Buffer.from(JSON.stringify(metas) + "\\n", "utf8"));
+  for (const b of bufs) process.stdout.write(b);
+}})().catch((err) => {{ console.error(err); process.exit(1); }});
+"""
+    proc = subprocess.run(["node"], input=harness.encode("utf-8"), capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"Node viewer playback failed (rc={proc.returncode}):\n{proc.stderr.decode('utf-8', 'replace')}")
+    raw = proc.stdout
+    nl = raw.index(b"\n")
+    metas = json.loads(raw[:nl].decode("utf-8"))
+    out: List[Tuple[int, int, bytes]] = []
+    off = nl + 1
+    for m in metas:
+        n = m["w"] * m["h"]
+        out.append((m["w"], m["h"], raw[off : off + n]))
+        off += n
+    assert off == len(raw), f"Expected {off} bytes from viewer, got {len(raw)}"
+    return out
+
+
+def fb_to_rgb_image(fb: bytes, w: int, h: int) -> Image.Image:
+    rgb = bytearray(w * h * 3)
+    for i, idx in enumerate(fb):
+        r, g, b_col = MOY64_RGB[idx & 63]
+        rgb[i * 3] = r
+        rgb[i * 3 + 1] = g
+        rgb[i * 3 + 2] = b_col
+    return Image.frombytes("RGB", (w, h), bytes(rgb))
+
+
+def render_zip_route_contact_sheet(
+    zip_sheet: PixelBuf,
+    bundle_js: str,
+    out_path: pathlib.Path,
+) -> None:
+    """Render a side-by-side contact sheet of Zip's sprite strip and every stage along the Shot 01 route
+    directly from index.html's live JS viewer playback (Desk 340x200 with 3x Zip inset crops + T-Deck 320x240).
+    """
+    def load_font(sz: int, bold: bool = False):
+        cands = (
+            ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"]
+            if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
+        )
+        for p in cands:
+            if pathlib.Path(p).exists():
+                return ImageFont.truetype(p, sz)
+        return ImageFont.load_default()
+
+    f_title = load_font(20, bold=True)
+    f_head = load_font(12, bold=True)
+    f_body = load_font(11, bold=False)
+
+    # 16 route frames covering every leg, facing flip, behind-hill vanish, hidden beat, crest rise, path run, skid, arrival
+    desk_samples = [
+        (0.04,  0.75 + 0.04  * 2.25, "01 Maze top (far L)"),
+        (0.21,  0.75 + 0.21  * 2.25, "02 Maze low (far R)"),
+        (0.27,  0.75 + 0.27  * 2.25, "03 Maze arch (far L)"),
+        (0.34,  0.75 + 0.34  * 2.25, "04 Trail east (far R)"),
+        (0.44,  0.75 + 0.44  * 2.25, "05 Trail west (far L)"),
+        (0.54,  0.75 + 0.54  * 2.25, "06 Gatehouse (far L)"),
+        (0.63,  0.75 + 0.63  * 2.25, "07 Bridge E (far L)"),
+        (0.68,  0.75 + 0.68  * 2.25, "08 Bridge W (far L)"),
+        (0.735, 0.75 + 0.735 * 2.25, "09 Ducking behind hill"),
+        (0.765, 0.75 + 0.765 * 2.25, "10 Vanished behind hill"),
+        (0.835, 0.75 + 0.835 * 2.25, "11 Hidden start of rise"),
+        (0.860, 0.75 + 0.860 * 2.25, "12 Crest rise (near)"),
+        (0.878, 0.75 + 0.878 * 2.25, "13 Crest apex (behind)"),
+        (0.920, 0.75 + 0.920 * 2.25, "14 Path sprint (near)"),
+        (0.975, 0.75 + 0.975 * 2.25, "15 Brake skid (near)"),
+        (1.000, 3.18,                "16 Arrived bounce (near)"),
+    ]
+    tdeck_samples = [
+        (0.21,  0.75 + 0.21  * 2.25, "T-Deck 320x240: Maze (far R)"),
+        (0.665, 0.75 + 0.665 * 2.25, "T-Deck 320x240: Bridge (far L)"),
+        (0.860, 0.75 + 0.860 * 2.25, "T-Deck 320x240: Hill rise (near)"),
+        (0.980, 0.75 + 0.980 * 2.25, "T-Deck 320x240: Terrace skid (near)"),
+    ]
+
+    reqs = [("desk", t_play) for _, t_play, _ in desk_samples] + [("tdeck", t_play) for _, t_play, _ in tdeck_samples]
+    rendered = render_viewer_frames_via_node(bundle_js, reqs)
+    desk_imgs = [fb_to_rgb_image(fb, w, h) for w, h, fb in rendered[: len(desk_samples)]]
+    tdeck_imgs = [fb_to_rgb_image(fb, w, h) for w, h, fb in rendered[len(desk_samples) :]]
+
+    pad = 16
+    gap = 12
+    cols = 4
+    cw = 340 + 102
+    ch = 200 + 24
+    strip_h = 162
+    tdeck_h = 240 + 26
+    sheet_w = pad * 2 + cols * cw + (cols - 1) * gap
+    sheet_h = pad * 2 + 54 + strip_h + gap + 4 * ch + 3 * gap + 28 + tdeck_h
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (18, 20, 28))
+    draw = ImageDraw.Draw(sheet)
+
+    draw.text(
+        (pad, pad),
+        "Moy Island Shot 01 — Zip Single-Design Route Contact Sheet (Viewer Playback: index.html)",
+        fill=(255, 241, 232), font=f_title,
+    )
+    draw.text(
+        (pad, pad + 26),
+        "Rendered directly from index.html JS playback (0 non-MOY64 pixels): 6 slots in zip_sheet.png, 2 sizes (far ~8x8 & near full), Castle Hill hides the switch.",
+        fill=(152, 162, 189), font=f_body,
+    )
+
+    # Row 0: Sprite sheet strip at 4x (6 slots + mirrored far_run_a)
+    sy0 = pad + 54
+    draw.rectangle([pad, sy0, sheet_w - pad, sy0 + strip_h], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+    strip_items = [
+        (0, False, "0: far_run_a (L)"),
+        (0, True,  "0m: far_run_a (R)"),
+        (1, False, "1: far_run_b (L)"),
+        (2, False, "2: near_run_a (L)"),
+        (3, False, "3: near_run_b (L)"),
+        (4, False, "4: near_skid (L)"),
+        (5, False, "5: near_arrived (L)"),
+    ]
+    cell_sw = (sheet_w - pad * 2 - 20) // len(strip_items)
+    for idx, (slot, flip_x, label) in enumerate(strip_items):
+        slot_img = Image.new("RGB", (32, 32), (44, 52, 68))
+        px_out = slot_img.load()
+        sx0 = slot * 32
+        for y in range(32):
+            for x in range(32):
+                src_x = (32 - x) if flip_x else x
+                if src_x < 0 or src_x >= 32:
+                    continue
+                c = zip_sheet.px[y * zip_sheet.w + (sx0 + src_x)]
+                if c != TRANSP:
+                    px_out[x, y] = MOY64_RGB[c & 63]
+        zoom = slot_img.resize((128, 128), Image.NEAREST)
+        bx = pad + 10 + idx * cell_sw + (cell_sw - 128) // 2
+        sheet.paste(zoom, (bx, sy0 + 8))
+        draw.rectangle([bx - 1, sy0 + 7, bx + 128, sy0 + 136], outline=(82, 90, 112), width=1)
+        draw.text((bx, sy0 + 140), label, fill=(255, 236, 39), font=f_body)
+
+    # Rows 1..4: 16 Desk frames from viewer playback + 3x zoomed crop around Zip
+    gy0 = sy0 + strip_h + gap
+    for i, ((u_val, t_play, label), im) in enumerate(zip(desk_samples, desk_imgs)):
+        r, c = i // cols, i % cols
+        x0 = pad + c * (cw + gap)
+        y0 = gy0 + r * (ch + gap)
+        draw.rectangle([x0, y0, x0 + cw, y0 + ch], fill=(24, 28, 38), outline=(65, 72, 92), width=1)
+        sheet.paste(im, (x0 + 1, y0 + 1))
+
+        zx, zy, zdir, zplane, zsize = eval_zip_route(u_val)
+        sway_x = math.sin(t_play * 0.42) * 5.0
+        sway_y = math.cos(t_play * 0.31) * 1.4
+        pxf, pyf = (0.52, 0.22) if zplane == "island" else (0.88, 0.34)
+        scx = int(round(zx)) - 22 - int(round(sway_x * pxf))
+        scy = int(round(zy)) - 10 - 20 - int(round(sway_y * pyf))
+        if zplane == "hidden":
+            scx, scy = 154 - 22, 174 - 20
+        cx0 = max(0, min(340 - 34, scx - 17))
+        cy0 = max(0, min(200 - 34, scy - 17))
+        crop = im.crop((cx0, cy0, cx0 + 34, cy0 + 34)).resize((100, 100), Image.NEAREST)
+        sheet.paste(crop, (x0 + 341, y0 + 1))
+        draw.rectangle([x0 + 341, y0 + 1, x0 + 441, y0 + 101], outline=(255, 236, 39), width=1)
+        draw.text((x0 + 344, y0 + 108), f"u={u_val:.3f}", fill=(255, 241, 232), font=f_body)
+        draw.text((x0 + 344, y0 + 124), f"t={t_play:.2f}s", fill=(180, 190, 210), font=f_body)
+        draw.text((x0 + 344, y0 + 140), f"sz={zsize}", fill=(120, 230, 160), font=f_body)
+        draw.text((x0 + 344, y0 + 156), f"pl={zplane}", fill=(120, 200, 255), font=f_body)
+        draw.text((x0 + 344, y0 + 172), f"dir={zdir:+d}", fill=(255, 170, 120), font=f_body)
+        draw.text((x0 + 6, y0 + 205), f"{label}", fill=(255, 236, 39), font=f_head)
+
+    # Bottom row: 4 T-Deck 320x240 native frames from viewer playback
+    ty0 = gy0 + 4 * ch + 3 * gap + 8
+    draw.text((pad, ty0), "T-Deck Framing Check (320x240 1x native rendered directly from index.html viewer):", fill=(255, 241, 232), font=f_head)
+    ty1 = ty0 + 20
+    t_gap = (sheet_w - pad * 2 - 4 * 322) // 3
+    for i, ((u_val, t_play, label), im_td) in enumerate(zip(tdeck_samples, tdeck_imgs)):
+        x0 = pad + i * (322 + t_gap)
+        draw.rectangle([x0, ty1, x0 + 322, ty1 + 264], fill=(24, 28, 38), outline=(65, 72, 92), width=1)
+        sheet.paste(im_td, (x0 + 1, ty1 + 1))
+        draw.text((x0 + 6, ty1 + 245), f"{label} (t={t_play:.2f}s)", fill=(255, 236, 39), font=f_body)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote viewer-playback Zip route contact sheet: {out_path} ({sheet_w}x{sheet_h}, 0 non-MOY64 pixels)")
 
 
 def build_standalone_html(bundle_js: str) -> None:
@@ -2739,7 +2994,15 @@ def build_standalone_html(bundle_js: str) -> None:
     (HERE / "shotA_standalone.html").write_text(standalone, encoding="utf-8")
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Build Moy Island Shot 01 indexed MOY64 assets.")
+    parser.add_argument(
+        "--contact-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for a Zip route contact sheet PNG (Desk + T-Deck + sprite strip).",
+    )
+    args = parser.parse_args(argv)
     LAYERS_DIR.mkdir(parents=True, exist_ok=True)
     moys_tiles, moys_sheet, moys_data = load_moys_jump()
 
@@ -2885,19 +3148,21 @@ def main() -> None:
     ]
     game_lvl6 = render_moys_jump_frame(moys_tiles, moys_data["levels"][0], tick=38)
     game_lvl2 = render_moys_jump_frame(moys_tiles, moys_data["levels"][1], tick=52)
-    # Desk screenshot: Zip blasting across the Brick Valley bridge with sneaker smoke tracing Maze Meadow -> Brick Valley -> Bridge!
+    # Desk screenshot: tiny 8x8 Zip sprinting across the Brick Valley bridge with sneaker smoke tracing Maze Meadow -> Brick Valley -> Bridge!
     render_scene_screenshot(
         layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl6,
         tod_ramps, sky_tod, tints, 340, 200, 22, 20, 3, HERE / "screenshot_desk.png",
-        tod="morning", t=0.0, zip_u=0.80,
+        tod="morning", t=0.0, zip_u=0.665,
     )
-    # T-Deck screenshot: Zip braking-skidding onto the grassy terrace right beside Moy with sneaker smoke trailing back across the bridge!
+    # T-Deck screenshot: full-size Zip braking-skidding onto the grassy terrace right beside Moy after emerging from behind Castle Hill!
     render_scene_screenshot(
         layer_stack, moy_sheet, zip_sheet, props_sheet, game_lvl2,
         tod_ramps, sky_tod, tints, 320, 240, 32, 0, 1, HERE / "screenshot_tdeck.png",
         tod="morning", t=0.0, zip_u=0.98,
     )
     print(f"Generated {len(png_files)} indexed MOY64 PNGs, screenshots, and shotA_standalone.html")
+    if args.contact_sheet is not None:
+        render_zip_route_contact_sheet(zip_sheet, bundle_js, args.contact_sheet)
 
 
 if __name__ == "__main__":

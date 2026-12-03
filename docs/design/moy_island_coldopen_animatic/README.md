@@ -347,7 +347,7 @@ keeping the comedy, energy, flat-block stand-ins, island layout, and
 
 ### Current shot list
 
-1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over five spaced canonical zones and Castle Hill's grassy terrace (compact machine, centred stool, Moy polishing side); Zip tears through Maze Meadow, Brick Valley, over the bridge, and up to Moy with sneaker smoke & a puzzled bird overhead.
+1. **Shot 01** (`3.50 s`, `0.00–3.50 s`) — Sunrise over five spaced canonical zones and Castle Hill's grassy terrace (compact machine, centred stool, Moy polishing side); tiny `8×8` Zip dashes across Maze Meadow, Brick Valley, and the bridge, ducks out of sight behind Castle Hill, then pops onto the terrace path full-sized beside Moy with sneaker smoke & a puzzled bird overhead.
 2. **Shot 02** (`3.50 s`, `3.50–7.00 s`) — Moy polishes cabinet flank with checkered cloth, slings it on shoulder, walks to centred stool, hops up & taps A.
 3. **Shot 03** (`2.75 s`, `7.00–9.75 s`) — Inside tube POV behind hollow bar: loader crawls 2 steps, stalls `0.7 s`, coughs a pixel tracked by giant Moy.
 4. **Shot 04** (`2.50 s`, `9.75–12.25 s`) — Inside tube two-shot: Zip skids in right (`9.95 s`), bounces faster (`2→4→6 Hz`) gritting teeth beside beaming Moy, eye-twitches & eyes A.
