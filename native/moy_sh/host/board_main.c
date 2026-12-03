@@ -16,7 +16,8 @@
 // running session's stdout, `lookup`/`spawn` know `hello`, `kill` refuses
 // pid 1, `read /proc/7/status` and `list /proc` answer, the rest is ABSENT.
 // With -zero the door is the Zero's (device/zero_shell.py): the VM runs, a
-// role command and an installed one are ABSENT, the rest NEEDS_VM.
+// role command and an installed one are ABSENT, `serves` names the role
+// commands it serves, the rest NEEDS_VM.
 //
 // A `%stop` line is the stopped run's (native/moy_play/moy_play_stop.c), on
 // the serial face: what its idle session holds, released, and made again in
@@ -141,6 +142,9 @@ int32_t moy_loop_role(uint32_t grant, uint32_t row, const uint8_t *arg, size_t n
         i += strlen(buf + i) + 1;
     }
     if (zero) {
+        if (!strcmp(f[0], "serves")) {
+            return text(ans, cap, "passwd\nwifi\nsettings\npkg");
+        }
         return !strcmp(f[0], "role") || !strcmp(f[0], "spawn") ? -8 : MOY_LOOP_ROLE_NEEDS_VM;
     }
     if (!strcmp(f[0], "ps")) {

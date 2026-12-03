@@ -115,6 +115,9 @@ typedef struct {
     // the console's service commands, NULL-terminated, and their server
     const char *const *roles;
     int (*role)(void *ctx, moy_sh_t *s, int argc, char **argv);
+    // which of the `n` service commands `names` this host serves: out[i]
+    // set to 0 for each it does not (`help` lists the rest); NULL, every one
+    void (*serves)(void *ctx, int n, const char *const *names, unsigned char *out);
     // memory and storage figures for free and df; reboot (never returns)
     int (*mem)(void *ctx, uint32_t out[6]);  // internal total/free, PSRAM total/free, heap total/free
     int (*df)(void *ctx, const char *path, uint64_t *total, uint64_t *free);

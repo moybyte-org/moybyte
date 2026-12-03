@@ -134,6 +134,11 @@ console: `hostname` (the console's name, Settings' Name, read from
 `/proc/console`), `settings reload` (it applies the file), the other `pkg` verbs,
 `perm`, `notify`, `service`, `lease`, `python`, `wifi`, the device faces, the
 installed commands, `df` and the console's /proc, /dev and /bin rows.
+`help` lists only what this host serves: a core command whose host entry is
+missing (`log` with no log, a text app with no face to show it) is left
+out, and so is a role command the door's `serves` leaves unnamed (the
+Zero's names `passwd`, `wifi`, `settings` and `pkg`, and `service` where
+the board runs apps' services) or whose driver C does not find.
 
 **The text apps** (`native/moy_sh/moy_sh_app.h`): `edit FILE` (#117), `vi`
 (and `vim`, and read-only `view`, `less` and `more`, over the editor's buffer),
