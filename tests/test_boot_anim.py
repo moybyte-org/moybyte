@@ -447,7 +447,66 @@ class _Scr(ctypes.Structure):
                 ("out", ctypes.c_void_p), ("out_ctx", ctypes.c_void_p),
                 ("scratch", ctypes.c_void_p), ("scratch_n", ctypes.c_size_t),
                 ("px", ctypes.c_void_p), ("stride", ctypes.c_int), ("y0", ctypes.c_int),
-                ("y1", ctypes.c_int), ("fails", ctypes.c_int)]
+                ("y1", ctypes.c_int), ("dx0", ctypes.c_int), ("dx1", ctypes.c_int),
+                ("fails", ctypes.c_int)]
+
+
+class _Keep(ctypes.Structure):
+    _fields_ = [("held", ctypes.c_bool), ("c1", u16), ("c2", u16),
+                ("lo", ctypes.c_int16 * 80), ("hi", ctypes.c_int16 * 80)]
+
+
+@pytest.mark.parametrize("board,targets", [("p4", 2), ("tdeck", 1), ("guition_p4", 2),
+                                           ("guition_s3", 1)])
+def test_a_kept_target_drawn_only_where_it_moved_is_every_frame(lib, board, targets):
+    """A player keeps what each target holds (moy_boot_anim_keep_t): a P4's
+    two scan buffers in turn, a bus panel's one glass. Drawn into a kept
+    target, a frame paints of each band only the columns that moved since
+    the target's last frame, and the target is then the frame to the pixel,
+    at 60 a second and at an uneven cadence, through the colour fade and
+    into the splash; most of the columns are never drawn."""
+    w, h, rot, swap = CONSOLES[board]
+    g = _geom(lib, w, h, rot, swap)
+    band = (u16 * (w * 16))()
+    g.band, g.band_rows = ctypes.addressof(band), 16
+    lib.moy_boot_anim_frame_kept.argtypes = [ctypes.c_void_p, ctypes.POINTER(Geom),
+                                             ctypes.c_void_p, u32, ctypes.POINTER(_Keep)]
+    lib.moy_boot_anim_frame_kept.restype = ctypes.c_int
+    n = g.fb_w * g.fb_h
+    fbs = [(u16 * n)() for _ in range(targets)]
+    keeps = [_Keep() for _ in range(targets)]
+    want = (u16 * n)()
+    full = _geom(lib, w, h, rot, swap)
+    times = list(range(0, 3600, 17)) + [3700, 3800]
+    times += [t + (t * 7919) % 23 for t in range(0, 3600, 41)]
+    drawn = []
+
+    @ctypes.CFUNCTYPE(None, ctypes.POINTER(_Scr), ctypes.c_void_p)
+    def out(sp, ctx):
+        s = sp.contents
+        drawn.append(max(0, s.dx1 - s.dx0) * (s.y1 - s.y0))
+        assert s.dx0 % 8 == 0 and (s.dx1 % 8 == 0 or s.dx1 == w)
+        for j in range(s.y0, s.y1):
+            if s.dx1 > s.dx0:
+                ctypes.memmove(s.fb + (j * w + s.dx0) * 2, s.px + ((j - s.y0) * w + s.dx0) * 2,
+                               (s.dx1 - s.dx0) * 2)
+
+    for i, t in enumerate(times):
+        k = i % targets
+        assert lib.moy_boot_anim_frame_kept(fbs[k], ctypes.byref(g), None, t,
+                                            ctypes.byref(keeps[k])) == 0
+        assert lib.moy_boot_anim_frame(want, ctypes.byref(full), None, t) == 0
+        assert bytes(fbs[k]) == bytes(want), (board, t)
+    if rot:
+        return
+    g.band_out = ctypes.cast(out, ctypes.c_void_p)
+    for i, t in enumerate(range(0, 3550, 17)):
+        k = i % targets
+        assert lib.moy_boot_anim_frame_kept(fbs[k], ctypes.byref(g), None, t,
+                                            ctypes.byref(keeps[k])) == 0
+        assert lib.moy_boot_anim_frame(want, ctypes.byref(full), None, t) == 0
+        assert bytes(fbs[k]) == bytes(want), (board, t)
+    assert sum(drawn) < 0.6 * w * h * len(range(0, 3550, 17))
 
 
 def test_a_band_out_receives_every_row_once(lib):
