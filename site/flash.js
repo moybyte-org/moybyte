@@ -365,6 +365,9 @@ class Card {
         await self.moySetup.run(box, port, {
           lines: b.rest,
           wait: 120000,
+          did: ["Flashed " + (b.version || "the build") + (b.kind === "update"
+            ? ": an update, which kept its carts" : ": a fresh install"),
+                "The board restarted into it"],
           done: (c, secret) => {
             self.moyLink.init({ show: (_c, text, cls, link) => {
               said.textContent = text + (link ? " " : "");

@@ -521,7 +521,12 @@ step.
 **Manage by cable** (owner, 2026-11-24: "we should be able to set its
 wifi/password anytime using my console serial"). Each card in My consoles
 has "Manage by cable", and "Set up a board by cable" opens the same panel
-for a board already on a network (`site/os/setup.js`, `manage`). Over the
+for a board already on a network (`site/os/setup.js`, `manage`); so does
+the flasher after a write to a board that comes back on a network (an
+update keeps it). The panel is one form of what the board is now, each
+part "as before" until it is changed, and its one Save applies what
+changed; Done folds it into a list of what happened (the flash first,
+on the flasher) under a Change settings that opens it again. Over the
 port it offers:
 
 - **Wi-Fi**: Improv's join, which a board on a network takes too; the card

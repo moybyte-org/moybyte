@@ -1253,6 +1253,15 @@ div.setup > .btn{margin:12px 12px 0 0;font-size:14px;padding:7px 13px}
 form.setup{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
 form.setup .note{flex:1 0 100%%;margin:0;font-size:14px;color:var(--muted)}
 form.setup .field{flex:1 1 12rem}
+form.manage{display:grid;gap:12px}
+form.manage fieldset{display:flex;flex-wrap:wrap;gap:8px;margin:0;min-width:0;
+  padding:8px 12px 12px;border:1px solid var(--line)}
+form.manage legend{padding:0 4px;font-size:14px;font-weight:600;color:var(--ink)}
+form.manage .help{flex:1 0 100%%;margin:0;font-size:13px;color:var(--muted)}
+form.manage .go{display:flex;flex-wrap:wrap;gap:8px}
+form.manage .go .btn{font-size:14px;padding:7px 13px}
+ul.did{margin:12px 0 0;padding:0 0 0 1.2em;list-style:disc;font-size:14px;color:var(--ink)}
+.cards ul.did li,ul.did li{display:list-item;margin:3px 0;padding:0;border:0;background:none}
 details.boardlog{margin:14px 0 0}
 details.boardlog summary{cursor:pointer;width:max-content;font:12px/1.6 var(--mono);
   letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
