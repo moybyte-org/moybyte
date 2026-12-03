@@ -175,6 +175,23 @@ MAD_K = 3.0
 SRAM_BAND = 1.0
 SRAM_MIN_MOVE = 2.0
 
+# The largest free block is read in TLSF's size classes (ESP-IDF's heap):
+# each power of two splits into TLSF_CLASSES steps, so a 160-168 KiB block
+# moves in 8 KiB steps, and a block a few bytes over a class edge reads one
+# class or the next from one boot to another of the same image. Its floor is
+# one step at its size: two steps are a move.
+TLSF_CLASSES = 16
+
+
+def tlsf_step_kib(kib):
+    """One TLSF size class's width at a block of `kib` KiB, in KiB."""
+    if not kib or kib < 1:
+        return 0.0
+    top = 1
+    while top * 2 <= kib * 1024:
+        top *= 2
+    return top / TLSF_CLASSES / 1024.0
+
 # THE GATE (`verdict`): the baseline is the median of the board's last
 # BASE_N records under the protocol at other commits, after the newest
 # accept of the metric (tools/perf_accept.py); with fewer than WARM of them
@@ -673,6 +690,9 @@ def heap_metrics(line):
            "heap sram largest": kib("sram", 2, True),
            "heap sram low": kib("sram", 3, True),
            "heap psram free": kib("psram", 1)}
+    largest = out["heap sram largest"]
+    if largest["value"] is not None:
+        largest["min_move"] = max(SRAM_MIN_MOVE, tlsf_step_kib(largest["value"]))
     for name, i in (("heap gc held", 0), ("heap gc live", 1)):
         m = kib("gc", i)
         m["better"] = LOWER
