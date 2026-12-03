@@ -655,6 +655,64 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
 
 #undef MOY_FOLD_ROT_WALK
 
+void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
+    const moy_fold_t *f = &moy_fold;
+    // The LOGICAL rect the fold paints (the game at its scale), turned onto
+    // the panel as moy_fold_turn maps it.
+    const int lw = f->vw * f->scale, lh = f->vh * f->scale;
+    int px0, py0;
+    if (geom->rot == 0) {
+        px0 = f->oy;
+        py0 = geom->panel_h - f->ox - lw;
+    } else {
+        px0 = geom->panel_w - f->oy - lh;
+        py0 = f->ox;
+    }
+    const int m = align - 1;
+    int px1 = (px0 + lh + m) & ~m;
+    int py1 = (py0 + lw + m) & ~m;
+    px0 &= ~m;
+    py0 &= ~m;
+    if (px1 > geom->panel_w) {
+        px1 = geom->panel_w;
+    }
+    if (py1 > geom->panel_h) {
+        py1 = geom->panel_h;
+    }
+    win[0] = px0;
+    win[1] = py0;
+    win[2] = px1 - px0;
+    win[3] = py1 - py0;
+}
+
+bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
+                     const moy_fold_rot_t *geom, int align, int win[4]) {
+    const moy_fold_t *f = &moy_fold;
+    bool windowed = false;
+    if (!folded) {
+        glass->valid = false;
+    } else if (f->around != NULL) {
+        windowed = !f->around_changed;
+        glass->valid = false;
+    } else if (glass->valid && glass->rot == geom->rot && glass->ox == f->ox
+            && glass->oy == f->oy && glass->vw == f->vw && glass->vh == f->vh
+            && glass->scale == f->scale) {
+        windowed = true;
+    } else {
+        glass->rot = geom->rot;
+        glass->ox = f->ox;
+        glass->oy = f->oy;
+        glass->vw = f->vw;
+        glass->vh = f->vh;
+        glass->scale = f->scale;
+        glass->valid = true;            // this whole-panel flush lays them
+    }
+    if (windowed) {
+        moy_fold_window_rect(geom, align, win);
+    }
+    return windowed;
+}
+
 void moy_fold_turn(uint16_t *dst, const uint16_t *src, int x, int y, int w,
                    int rows, const moy_fold_rot_t *geom, int rect[4]) {
     // Outer over the window's logical rows, read sequentially; the writes

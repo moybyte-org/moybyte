@@ -110,6 +110,10 @@ class FullscreenStackWM:
         self._pf_for = None           # ...and its present_frame probe
         self._pf_fn = None
         self._bg_fn = None
+        # the frame whose composite last drew the bands, and at what rect
+        # (`_bezel_held`)
+        self._bands_at = -2
+        self._bands_vp = None
         # The view/viewport GEOMETRY is memoized (#66 lever 1, 2026-09-08). A play
         # frame asked for it five times -- letterbox, composite, blit source, and
         # twice for the tap mapping -- and every answer was a fresh tuple. That
@@ -559,18 +563,29 @@ class FullscreenStackWM:
 
     def play_viewport(self):
         """Console mode's fullscreen game rect, (ox, oy, scale): what a run
-        the kernel drives in front composes (native/moy_play's front). None
-        for a cart-declared view, which the console composes, and while the
-        touch pad standing in the bands is not still (`TouchPad.still`): the
-        console's frame draws it as it changes. A still pad is glass the
-        front keeps (the fold's kept glass, moy_fold_keep), drawing the
-        pad's changes into it, as the desk tier's front does."""
+        the kernel drives in front composes (native/moy_play's front), on
+        both tiers (the windowed tier's console mode asks here). None for a
+        cart-declared view, which the console composes, and while the touch
+        pad standing in the bands is not yet glass the front can keep: a pad
+        that is not still (`TouchPad.still`), whose changes the console's
+        frame draws, or a glass that does not hold this play's bands and pad
+        yet (`_bezel_held`), whose launcher a front would keep beside the
+        game. A still pad in this play's bands is kept (the S3 fold's
+        moy_fold_keep, the DSI board's bands), the front drawing the pad's
+        changes into it."""
         if self._view_src() is not None:
             return None
         vp = FullscreenStackWM.viewport(self)
-        if self._pad_takes(vp) and not self.ws.tpad.still():
+        if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
             return None
         return vp
+
+    def _bezel_held(self):
+        """Whether the glass holds this play's bands and what stands in
+        them: this tier's composite fills them every frame (`_pad`), so
+        whether the last frame drawn composited the game at this rect."""
+        return (self.ws.frame_state.frames_drawn - self._bands_at <= 1
+                and self._bands_vp == FullscreenStackWM.viewport(self))
 
     def _pad_takes(self, vp):
         """Whether the touch pad stands beside the full-screen game at
@@ -754,6 +769,8 @@ class FullscreenStackWM:
         """The touch pad in the bands beside the full-screen game
         (touch_pad.py). This tier's composite fills the bands every frame,
         so the pad paints after it every frame it shows."""
+        self._bands_at = self.ws.frame_state.frames_drawn
+        self._bands_vp = (ox, oy, scale)
         tp = self.ws.tpad
         if not tp.on:
             return
