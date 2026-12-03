@@ -1839,19 +1839,179 @@ def make_game_machine() -> PixelBuf:
 
 
 # ---------------------------------------------------------------------------
+# CANONICAL SOFT WHITE-AND-LAVENDER CHECKERED CLOTH (ONE definition, used everywhere!)
+# Strictly MOY64 (zero gem colours). Drawn as soft fabric — irregular draped silhouette,
+# curved fold lines, hanging corner, uneven hem, and check weave following the folds:
+#   - "hand" / "hand_rub": bunched in Moy's left paw against the Game Machine, draping down
+#   - "shoulder": draped squarely over Moy's right shoulder ledge, hanging straight with weight
+# White crest uses index 52 at lv=3 (maps to pure #fff1e8 in Morning/Day, warm cream in Evening,
+# and soft moonlit silver in Night so it never glows unnaturally in the dark).
+# ---------------------------------------------------------------------------
+CLOTH_PAL = {
+    "white_hi": (52, 3),   # #e6dcd3 -> #fff1e8 (Morning/Day), warm cream (Evening), moonlit (Night)
+    "white_mid": (48, 2),  # #dae1f2 soft off-white fold slope
+    "white_sh": (49, 2),   # #afb6c7 shaded white fold crease
+    "lav_hi": (23, 2),     # #b7a1e6 pastel lavender raised fabric
+    "lav_mid": (13, 2),    # #83769c muted lavender fold slope
+    "lav_sh": (61, 2),     # #402e66 deep violet-lavender fold crease
+    "outline": 0,          # #000000 crisp 1px exterior outline / over-body seam
+}
+
+# Drape grids shared by draw_checkered_cloth:
+#   '.'     = transparent
+#   'A/B/C' = raised cloth on pleat 0 (front/left), 1 (mid), 2 (back/right)
+#   'a/b/c' = softly sloped cloth on pleat 0, 1, 2
+#   '1/2'   = curved fold crease lines between pleats (shade=-1; shifts check UV across folds)
+_CLOTH_POSES: Dict[str, Tuple[str, ...]] = {
+    # Bunched in Moy's left paw while polishing (interior 8x12 -> slot x=1..8, clear of body outline at x=9)
+    "hand": (
+        "...aaAA.",  # bunched fabric ruffle peeking just above paw grip
+        ".AAAA1A.",  # soft crumpled upper edge pressing against cabinet stone
+        "AAAA1BB.",  # bunched wiping pad pinched into paw at right
+        ".AAA1BB.",  # narrow gathered waist right at paw grip
+        ".AA1BB2c",  # two curved fold lines fan downward from the pinch
+        "AAA1BB2c",  # fabric billows softly down-left below hand
+        "AAA1BB2c",  # broad pleats keep checks crisp at 1x & 3x
+        "AA1BBB2c",  # check pattern bends along the curved fold creases
+        "AA1BBb2c",  # tucked back fold finishes higher (uneven hem)
+        ".A1bBBc.",  # continuous gently wavy hem across all folds
+        ".AAa.bb.",  # soft secondary hem ripple; front-left corner hangs lower
+        "..Aa....",  # soft hanging corner tip hovering above grass
+    ),
+    # Wiping up-left (frame 2, bob=-1): bunched pad shifts up-left, loose lower corner swings right
+    "hand_rub": (
+        "..aaAA..",  # wiping pad pushed up-left against cabinet
+        "AAAA1A..",
+        "AAAA1BB.",  # paw raised wiping
+        ".AAA1BB.",  # gathered waist
+        ".AA1BB2c",  # folds angle softly rightward behind upward wipe
+        "..AA1B2c",
+        "..AA1B2c",  # hanging lower drape trails with soft inertia
+        "..AA1B2c",
+        "...A1B2c",  # trailing uneven hem
+        "...AAb2c",
+        "....AA..",  # trailing hanging corner
+        ".....a..",
+    ),
+    # Draped with weight over Moy's right shoulder ledge (interior 9x13 -> slot x=22..30, clear of eye x=18..20)
+    "shoulder": (
+        ".aAAAAa..",  # broad soft fold crest sitting squarely across shoulder ledge
+        "AAAA1BBb.",  # curves naturally over rounded outer shoulder corner
+        "AAA1BBBBc",  # drapes down front flank AND off outer right edge
+        "AAA1BBB2C",  # gravity pulls straight down with weight
+        "AAA1BBB2C",  # two vertical drape folds (creases at col 3 & col 7)
+        "AAa1BBB2C",  # soft natural curve on inner front edge
+        ".AA1BBB2C",  # broad pleats keep checks crisp at 1x & 3x
+        ".AA1BBB2C",  # hanging fullness
+        ".AA1BBb2C",  # uneven hem starts curving softly
+        ".AAa1BB2C",  # continuous wavy hem across front & outer drape
+        "..Aa.bB2C",  # soft front corner; heavier outer fold hangs lower
+        "......bCC",  # weighted outer corner hanging past Moy's side
+        ".......Cc",  # hanging lower corner tip
+    ),
+}
+
+
+def _sample_cloth_pixel(u: float, v: float, shade: int) -> Tuple[int, int]:
+    """Sample one pixel of the canonical white-and-lavender checkered cloth with fold shading."""
+    cu = math.floor(u / 2.0) & 1
+    cv = math.floor(v / 2.0) & 1
+    is_lav = (cu ^ cv) == 1
+    if not is_lav:
+        if shade >= 1:
+            return CLOTH_PAL["white_hi"]
+        if shade == 0:
+            return CLOTH_PAL["white_mid"]
+        return CLOTH_PAL["white_sh"]
+    if shade >= 1:
+        return CLOTH_PAL["lav_hi"]
+    if shade == 0:
+        return CLOTH_PAL["lav_mid"]
+    return CLOTH_PAL["lav_sh"]
+
+
+def draw_checkered_cloth(
+    buf: PixelBuf,
+    x0: int,
+    y0: int,
+    pose: str = "hand",
+    outline_over: bool = False,
+) -> None:
+    """Draw Moy's soft white-and-lavender checkered cloth from ONE shared weave & fold model.
+    pose: 'hand' (bunched in paw), 'hand_rub' (wiping motion with trailing hem),
+          or 'shoulder' (draped with weight over Moy's right shoulder ledge).
+    """
+    assert pose in _CLOTH_POSES, f"Unsupported cloth pose {pose!r}"
+    grid = _CLOTH_POSES[pose]
+    filled = {
+        (rx, ry)
+        for ry, row in enumerate(grid)
+        for rx, ch in enumerate(row)
+        if ch != "."
+    }
+
+    if outline_over:
+        # Soft 1px contact shadow on Moy's body just beneath/left of the draped edge
+        for rx, ry in filled:
+            for ddx, ddy in ((-1, 0), (0, 1)):
+                if (rx + ddx, ry + ddy) not in filled:
+                    px, py = x0 + rx + ddx, y0 + ry + ddy
+                    c_bg = buf.get(px, py)
+                    if c_bg != TRANSP and c_bg != 0:
+                        buf.set_light(px, py, max(0, buf.get_light(px, py) - 1))
+        # Crisp 1px seam ONLY where the cloth edge overlaps Moy's solid body
+        for rx, ry in filled:
+            for ddx, ddy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                if (rx + ddx, ry + ddy) not in filled:
+                    px, py = x0 + rx + ddx, y0 + ry + ddy
+                    if buf.get(px, py) != TRANSP:
+                        buf.set(px, py, CLOTH_PAL["outline"], 1)
+
+    for ry, row in enumerate(grid):
+        for rx, ch in enumerate(row):
+            if ch == ".":
+                continue
+            if ch in ("A", "a"):
+                pleat, shade = 0, (1 if ch == "A" else 0)
+            elif ch in ("B", "b"):
+                pleat, shade = 1, (1 if ch == "B" else 0)
+            elif ch in ("C", "c"):
+                pleat, shade = 2, (1 if ch == "C" else 0)
+            elif ch == "1":
+                pleat, shade = 0, -1
+            else:
+                pleat, shade = 1, -1
+
+            if pose == "hand":
+                # Check weave angles gently down-left with the hanging corner & steps across folds
+                u = rx + pleat * 1.15 - (ry - 3) * (0.18 if pleat == 0 else -0.05)
+                v = ry + pleat * 0.95 + (0.24 * max(0, 3 - rx) if ry >= 5 else 0.0)
+            elif pose == "hand_rub":
+                u = rx + pleat * 1.15 - (ry - 2) * 0.24
+                v = ry + pleat * 0.95 + rx * 0.14
+            else:
+                # Foreshortened slightly over the shoulder crest, then straight weighted hang
+                u = rx + pleat * 1.10
+                v = (ry * 1.4 if ry <= 1 else ry + 0.8) + pleat * 0.95
+
+            col, lv = _sample_cloth_pixel(u, v, shade)
+            buf.set(x0 + rx, y0 + ry, col, lv)
+
+
+# ---------------------------------------------------------------------------
 # LAYER 8: CANONICAL MOY (32x32 sprite sheet — 6 frames: idle polish, blink, polish-bob, cheer, night-sleep, glance-right)
 # Round 4 Shot 01/02 staging: stands on sunlit green grass beside the right side of the Game Machine
-# holding the white-and-lavender checkered polishing cloth!
+# holding the soft white-and-lavender checkered polishing cloth!
 # Depth plane: Castle Hill (SHARED with 06_castle_hill and 07_game_machine)
 # ---------------------------------------------------------------------------
 def draw_moy_frame(frame: int) -> PixelBuf:
     """Draw one 32x32 canonical Moy sprite matching docs/design/moy_island_characters/moy.svg.
     Frames:
-      0 = idle polishing stance (holding white-and-lavender checkered cloth left against cabinet)
+      0 = idle polishing stance (soft bunched white-and-lavender checkered cloth held left against cabinet)
       1 = quick blink
-      2 = gentle polish rub bob (cloth wipes slightly up-left!)
+      2 = gentle polish rub bob (bunched cloth wipes up-left, hanging corner trails softly right)
       3 = joyful ^ ^ cheer on coin/flag or Zip arrival
-      4 = night sleeping pose (curved closed eyes, relaxed cloth resting at side)
+      4 = night sleeping pose (curved closed eyes, checkered cloth draped with weight over right shoulder)
       5 = friendly smile glancing right toward Zip arriving on the terrace
     """
     s = PixelBuf(32, 32, fill=TRANSP, with_light=True)
@@ -1907,24 +2067,26 @@ def draw_moy_frame(frame: int) -> PixelBuf:
     s.set(13, 10 + bob, 6, 2)
     s.set(14, 10 + bob, 6, 2)
 
-    # WHITE-AND-LAVENDER CHECKERED POLISHING CLOTH held cleanly out left against the Game Machine!
-    # (No gem colour: white 7, pastel lavender 23, deep plum-berry 2; 8x6 px >= 6x4 minimum!)
-    cloth_dy = -2 if frame == 2 else (2 if frame == 4 else 0)
-    cx, cy = 2, 14 + bob + cloth_dy
-    for ry in range(6):
-        for rx in range(8):
-            if (rx == 0 and ry in (0, 5)) or (rx == 7 and ry in (0, 5)):
-                continue
-            gx, gy = rx // 2, ry // 2
-            if (gx & 1) == 1 and (gy & 1) == 1:
-                col, lv = 2, 2
-            elif (gx & 1) != (gy & 1):
-                col, lv = 23, 3
-            else:
-                col, lv = 7, 3
-            s.set(cx + rx, cy + ry, col, lv)
-    # Cute rounded lavender paw extending left from Moy's body to hold the cloth
-    s.rect(8, cy + 2, 3, 3, 13, 2)
+    # Soft white-and-lavender checkered cloth drawn via the single canonical draw_checkered_cloth()
+    if frame == 4:
+        # Night nap: cloth hangs with weight over Moy's right shoulder ledge
+        draw_checkered_cloth(s, 22, 12 + bob, pose="shoulder", outline_over=True)
+    elif frame == 2:
+        # Upward polish wipe: cloth bunches in raised paw while hanging hem swings softly right
+        draw_checkered_cloth(s, 1, 11 + bob, pose="hand_rub", outline_over=False)
+        s.rect(8, 13 + bob, 3, 3, 13, 2)
+        s.set(8, 13 + bob, 23, 2)   # sunlit paw top
+        s.set(7, 13 + bob, 0, 1)    # grip seam pinching the cloth
+        s.set(7, 14 + bob, 61, 2)   # gather crease under paw
+        s.set(8, 15 + bob, 61, 2)   # paw underside shade
+    else:
+        # Idle polish / blink / cheer / glance-right: bunched in left paw, draping down with corner
+        draw_checkered_cloth(s, 1, 12 + bob, pose="hand", outline_over=False)
+        s.rect(8, 14 + bob, 3, 3, 13, 2)
+        s.set(8, 14 + bob, 23, 2)   # sunlit paw top
+        s.set(7, 14 + bob, 0, 1)    # grip seam pinching the cloth
+        s.set(7, 15 + bob, 61, 2)   # gather crease under paw
+        s.set(8, 16 + bob, 61, 2)   # paw underside shade
 
     # Crisp 1px black outline around pure canonical Moy + checkered cloth silhouette
     s.outline(0, inside=False)
@@ -2980,6 +3142,160 @@ def render_zip_route_contact_sheet(
     print(f"Wrote viewer-playback Zip route contact sheet: {out_path} ({sheet_w}x{sheet_h}, 0 non-MOY64 pixels)")
 
 
+def render_cloth_sheet(
+    moy_sheet: PixelBuf,
+    tod_ramps: Dict[str, List[List[int]]],
+    desk_path: pathlib.Path,
+    tdeck_path: pathlib.Path,
+    out_path: pathlib.Path,
+) -> None:
+    """Render a compact 1x and 3x inspection sheet of Moy's soft white-and-lavender checkered cloth:
+    standalone poses (hand, hand_rub, shoulder), all 6 moy_sheet frames + morning shoulder preview,
+    and Desk 3x + T-Deck 1x native framing crops.
+    """
+    def load_font(sz: int, bold: bool = False):
+        cands = (
+            ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"]
+            if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"]
+        )
+        for p in cands:
+            if pathlib.Path(p).exists():
+                return ImageFont.truetype(p, sz)
+        return ImageFont.load_default()
+
+    f_title = load_font(16, bold=True)
+    f_head = load_font(12, bold=True)
+    f_body = load_font(11, bold=False)
+
+    def render_buf(buf: PixelBuf, bg: Tuple[int, int, int], ramps: List[List[int]] | None) -> Image.Image:
+        im = Image.new("RGB", (buf.w, buf.h), bg)
+        px = im.load()
+        for y in range(buf.h):
+            for x in range(buf.w):
+                c = buf.get(x, y)
+                if c == TRANSP:
+                    continue
+                if ramps is not None and c != 7 and buf.lt is not None:
+                    c = ramps[c][buf.get_light(x, y)]
+                px[x, y] = MOY64_RGB[c & 63]
+        return im
+
+    def standalone_cloth(pose: str) -> PixelBuf:
+        b = PixelBuf(16, 18, fill=TRANSP, with_light=True)
+        draw_checkered_cloth(b, 3, 2, pose=pose, outline_over=False)
+        b.outline(CLOTH_PAL["outline"], inside=False)
+        return b
+
+    def slice_moy_slot(slot: int) -> PixelBuf:
+        b = PixelBuf(32, 32, fill=TRANSP, with_light=True)
+        sx0 = slot * 32
+        assert moy_sheet.lt is not None
+        for y in range(32):
+            for x in range(32):
+                si = y * moy_sheet.w + (sx0 + x)
+                c = moy_sheet.px[si]
+                if c != TRANSP:
+                    b.set(x, y, c, moy_sheet.lt[si])
+        return b
+
+    pad = 14
+    sheet_w = 880
+    sheet_h = 656
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (20, 24, 34))
+    draw = ImageDraw.Draw(sheet)
+
+    draw.text(
+        (pad, pad),
+        "Moy Island Shot 01 — Soft Checkered Cloth Sheet (1x & 3x, 100% MOY64)",
+        fill=(255, 241, 232), font=f_title,
+    )
+    draw.text(
+        (pad, pad + 22),
+        "One canonical draw_checkered_cloth() in build_assets.py: bunched in hand while polishing, draped with weight over shoulder.",
+        fill=(152, 162, 189), font=f_body,
+    )
+
+    # Row 1: Standalone cloth poses at 1x and 3x (Morning lit + Night lit for shoulder)
+    y1 = pad + 44
+    draw.rectangle([pad, y1, sheet_w - pad, y1 + 106], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+    draw.text((pad + 10, y1 + 6), "Standalone Cloth (1x & 3x):", fill=(255, 236, 39), font=f_head)
+    standalone_items = [
+        ("hand (bunched, morning)",  "hand",     tod_ramps["morning"], (42, 48, 62)),
+        ("hand_rub (wipe, morning)", "hand_rub", tod_ramps["morning"], (42, 48, 62)),
+        ("shoulder (weight, morn)",  "shoulder", tod_ramps["morning"], (42, 48, 62)),
+        ("shoulder (weight, night)", "shoulder", tod_ramps["night"],   (22, 34, 52)),
+    ]
+    cw1 = (sheet_w - pad * 2 - 20) // len(standalone_items)
+    for i, (label, pose, ramps, bg) in enumerate(standalone_items):
+        bx = pad + 10 + i * cw1
+        sc = standalone_cloth(pose)
+        im1 = render_buf(sc, bg, ramps)
+        im3 = im1.resize((sc.w * 3, sc.h * 3), Image.NEAREST)
+        sheet.paste(im1, (bx + 6, y1 + 30))
+        draw.rectangle([bx + 5, y1 + 29, bx + 6 + sc.w, y1 + 30 + sc.h], outline=(82, 90, 112), width=1)
+        draw.text((bx + 6, y1 + 52), "1x", fill=(160, 170, 192), font=f_body)
+        sheet.paste(im3, (bx + 36, y1 + 26))
+        draw.rectangle([bx + 35, y1 + 25, bx + 36 + sc.w * 3, y1 + 26 + sc.h * 3], outline=(82, 90, 112), width=1)
+        draw.text((bx + 92, y1 + 48), "3x", fill=(160, 170, 192), font=f_body)
+        draw.text((bx + 4, y1 + 86), label, fill=(220, 228, 245), font=f_body)
+
+    # Row 2: Moy frames on sunlit terrace grass (and moonlit night) at 1x & 3x
+    y2 = y1 + 116
+    draw.rectangle([pad, y2, sheet_w - pad, y2 + 168], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+    draw.text((pad + 10, y2 + 6), "Moy + Cloth Frames (moy_sheet.png at 1x & 3x):", fill=(255, 236, 39), font=f_head)
+    moy_items = [
+        ("0: idle polish", 0, tod_ramps["morning"], (105, 195, 52)),
+        ("2: polish rub",  2, tod_ramps["morning"], (105, 195, 52)),
+        ("3: cheer",       3, tod_ramps["morning"], (105, 195, 52)),
+        ("5: glance (TD)", 5, tod_ramps["morning"], (105, 195, 52)),
+        ("4: shldr (day)", 4, tod_ramps["morning"], (105, 195, 52)),
+        ("4: shldr (nit)", 4, tod_ramps["night"],   (28, 52, 74)),
+    ]
+    cw2 = (sheet_w - pad * 2 - 20) // len(moy_items)
+    for i, (label, slot, ramps, bg) in enumerate(moy_items):
+        bx = pad + 10 + i * cw2
+        mb = slice_moy_slot(slot)
+        im1 = render_buf(mb, bg, ramps)
+        im3 = im1.resize((96, 96), Image.NEAREST)
+        sheet.paste(im1, (bx, y2 + 26))
+        draw.rectangle([bx - 1, y2 + 25, bx + 32, y2 + 58], outline=(82, 90, 112), width=1)
+        draw.text((bx + 38, y2 + 34), "1x", fill=(160, 170, 192), font=f_body)
+        sheet.paste(im3, (bx, y2 + 64))
+        draw.rectangle([bx - 1, y2 + 63, bx + 96, y2 + 160], outline=(82, 90, 112), width=1)
+        draw.text((bx + 100, y2 + 104), "3x", fill=(160, 170, 192), font=f_body)
+        draw.text((bx + 38, y2 + 20), label, fill=(220, 228, 245), font=f_body)
+
+    # Row 3: In-scene verification from actual regenerated Desk (3x) and T-Deck (1x native) screenshots!
+    y3 = y2 + 178
+    draw.rectangle([pad, y3, sheet_w - pad, sheet_h - pad], fill=(28, 32, 44), outline=(65, 72, 92), width=1)
+    draw.text((pad + 10, y3 + 6), "In-Scene Framing Check (Desk 3x crop + T-Deck 320x240 1x native & 3x terrace crop):", fill=(255, 236, 39), font=f_head)
+
+    desk_im = Image.open(desk_path)
+    tdeck_im = Image.open(tdeck_path)
+    # Desk is 1020x600 (3x of 340x200 with ox=22, oy=20); Moy is at (82, 132) -> 3x (246, 396)
+    desk_crop = desk_im.crop((180, 354, 414, 558))  # 234x204 at exact 3x Desk scale!
+    sheet.paste(desk_crop, (pad + 10, y3 + 28))
+    draw.rectangle([pad + 9, y3 + 27, pad + 10 + desk_crop.width, y3 + 28 + desk_crop.height], outline=(82, 90, 112), width=1)
+    draw.text((pad + 10, y3 + 238), "Desk 3x (Game Machine + Moy + cloth)", fill=(220, 228, 245), font=f_body)
+
+    # Full T-Deck 320x240 1x native framing check!
+    td_x = pad + 260
+    sheet.paste(tdeck_im, (td_x, y3 + 28))
+    draw.rectangle([td_x - 1, y3 + 27, td_x + 320, y3 + 268], outline=(255, 236, 39), width=1)
+    draw.text((td_x, y3 + 274), "T-Deck 320x240 (1x native framing)", fill=(255, 236, 39), font=f_body)
+
+    # T-Deck 3x zoomed crop around Moy + cloth + arriving Zip (ox=32, oy=0 -> Moy at x=72, y=152)
+    td_crop = tdeck_im.crop((54, 140, 134, 208)).resize((240, 204), Image.NEAREST)
+    tc_x = td_x + 336
+    sheet.paste(td_crop, (tc_x, y3 + 28))
+    draw.rectangle([tc_x - 1, y3 + 27, tc_x + 240, y3 + 232], outline=(82, 90, 112), width=1)
+    draw.text((tc_x, y3 + 238), "T-Deck 3x crop (Moy + cloth + Zip)", fill=(220, 228, 245), font=f_body)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, optimize=True)
+    print(f"Wrote cloth sheet: {out_path} ({sheet_w}x{sheet_h})")
+
+
 def build_standalone_html(bundle_js: str) -> None:
     """Inline layers_bundle.js into index.html to produce a self-contained single-file viewer."""
     index_path = HERE / "index.html"
@@ -3001,6 +3317,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=pathlib.Path,
         default=None,
         help="Optional output path for a Zip route contact sheet PNG (Desk + T-Deck + sprite strip).",
+    )
+    parser.add_argument(
+        "--cloth-sheet",
+        type=pathlib.Path,
+        default=None,
+        help="Optional output path for a 1x/3x Moy checkered cloth inspection sheet PNG.",
     )
     args = parser.parse_args(argv)
     LAYERS_DIR.mkdir(parents=True, exist_ok=True)
@@ -3163,6 +3485,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(f"Generated {len(png_files)} indexed MOY64 PNGs, screenshots, and shotA_standalone.html")
     if args.contact_sheet is not None:
         render_zip_route_contact_sheet(zip_sheet, bundle_js, args.contact_sheet)
+    if args.cloth_sheet is not None:
+        render_cloth_sheet(
+            moy_sheet, tod_ramps, HERE / "screenshot_desk.png", HERE / "screenshot_tdeck.png", args.cloth_sheet
+        )
 
 
 if __name__ == "__main__":
