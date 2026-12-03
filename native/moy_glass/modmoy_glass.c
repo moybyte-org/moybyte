@@ -108,7 +108,12 @@ static size_t px_run(size_t n) {
 // round up took the bytes the run was to come from -- on the Waveshare P4 a
 // 16.6 MB pad became 16 MiB and left 3.6 MB of a 20.4 MB block for a 3.8 MB
 // run, which failed with that block reported free.
-#define PX_PAD_SLACK (4096u)
+//
+// While the pad and the run are both held the heap has only what lies
+// outside that block, and another task allocating then would find none: the
+// pad leaves PX_PAD_SLACK of the block free above the run, which stays free
+// beside it and joins a lent region as the memory below does.
+#define PX_PAD_SLACK (512u * 1024u)
 
 static size_t px_step(size_t n) {
     size_t top = 1u;
