@@ -124,6 +124,9 @@
 #define MOY_KERNEL_BOOT_PLAY                (1)
 #define MOY_BOOT_PLAY_SCAN                  (1)
 #define MOY_BOOT_PLAY_FPS                   (60)
+// Its bands 12 rows, not 16: two 16-row bands beside the VM's boot took the
+// boot's internal low water below the one it reaches without them.
+#define MOY_BOOT_PLAY_BAND_ROWS             (12)
 
 // The kernel's I2C bus (native/moy_kernel/moy_bus.h): I2C0 (its pins are
 // board.toml's `i2c0` row, MOY_HW_I2C0_SDA/_SCL), the GT911 touch
