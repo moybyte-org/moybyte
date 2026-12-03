@@ -85,19 +85,25 @@ boards is `native/moy_kernel/moy_boot.h`'s THE BOOT ANIMATION, the authority:
   return never play it.
 - **Portable C renderer:** `native/moy_kernel/moy_boot_anim.h` /
   `moy_boot_anim.c` (host tests in `tests/test_boot_anim.py`), no Python, no
-  heap and no Z-buffer: flat-shaded triangles in painter's order over libmoy's
-  integer rasterizers.
-- **Each panel's own path.** Every frame is drawn through a band of
-  internal SRAM, so its overdraw never reaches the PSRAM the VM boots in. On
-  an S3 the band is the flush engine's own bounce slot, idle while the
+  heap and no Z-buffer: flat-shaded triangles in painter's order, rastered
+  per band to libmoy's integer pixels (`moy_circ`'s discs, `moy_tri`'s
+  triangles) but walking only the band's rows of each shape.
+- **Each panel's own path.** Every frame is drawn through two bands of
+  internal SRAM, one drawn while the other goes out, so its overdraw never
+  reaches the PSRAM the VM boots in. Of a band only the columns where the
+  frame can differ from what its target holds are drawn and sent: what the
+  moving parts cover now and covered in the target's last frame
+  (`moy_boot_anim_frame_kept`).
+  On an S3 the bands are the flush engine's own bounce slots, idle while the
   engine is lent, and the task's stack is PSRAM, so the play takes no
   internal SRAM beside the booting VM; no frame is ever whole in memory:
-  each band goes to the panel as it
-  is drawn, only the run of it that changed since the frame before, under
-  the store's lock so the card the VM reads takes the shared bus between two
-  bands (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent
-  to the task meanwhile (`moy_flush.h`'s THE LEND); a P4's bands are copied
-  by DMA into its DSI scan buffers, switched zero-copy (`native/p4/moy_dsi`),
+  each band is queued to the
+  panel as it is drawn, under the store's lock until it has landed so the
+  card the VM reads takes the shared bus between two bands
+  (`MOY_KERNEL_PANEL(band)`, `native/moy_lcd`), the flush engine lent to the
+  task meanwhile (`moy_flush.h`'s THE LEND); a P4's bands are copied into its
+  DSI scan buffers, a whole one by DMA and a block of one by the PPA,
+  switched zero-copy (`native/p4/moy_dsi`) and paced by the glass's refresh,
   and the Guition P4's landscape bands turned onto its portrait glass by the
   PPA as they are copied.
 - **The boot goes on beside it.** The console draws no boot screen while

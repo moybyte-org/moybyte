@@ -152,6 +152,8 @@
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
+#include "esp_rom_sys.h"
+#include "esp_timer.h"
 
 // The SHARED banded-flush engine (native/moy_flush, staged per board.toml).
 // It brings the FreeRTOS headers, the traceISR_EXIT_TO_SCHEDULER guard the
@@ -394,11 +396,19 @@ static void moy_axs_require_idle(void) {
     }
 }
 
+// The boot animation's band in flight (moy_axs_kband): its data queued, the
+// bus held until the ISR has sent it.
+static spi_transaction_t s_kband_t;
+static volatile bool s_kband_busy;
+static bool s_kband_held;
+
 // SPI post-transfer callback, ISR context: count BAND completions only. The
 // command/param/header polling transmits also come through here, so bands mark
 // themselves via trans->user.
 static IRAM_ATTR void moy_axs_post_cb(spi_transaction_t *t) {
-    if (t->user != NULL) {
+    if (t == &s_kband_t) {
+        s_kband_busy = false;
+    } else if (t->user != NULL) {
         // The counting and the feeder wake are the engine's, static inline so
         // this callback keeps its IRAM placement.
         moy_flush_band_done_from_isr();
@@ -684,6 +694,24 @@ int moy_axs_kpresent(void) {
     return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
 }
 
+// Until the band in flight has been sent, and the bus given back. A band
+// the ISR never finishes (a second) leaves its bus held: the panel is gone.
+static esp_err_t moy_axs_kband_land(void) {
+    if (!s_kband_held) {
+        return ESP_OK;
+    }
+    int64_t until = esp_timer_get_time() + 1000000;
+    while (s_kband_busy && esp_timer_get_time() < until) {
+        esp_rom_delay_us(10);
+    }
+    if (s_kband_busy) {
+        return ESP_ERR_TIMEOUT;
+    }
+    s_kband_held = false;
+    spi_device_release_bus(s_dev);
+    return ESP_OK;
+}
+
 // Ship `src`, a whole logical frame in wire order, full-screen without the
 // GIL: the previous frame waited out first, this one too when `wait` (its own
 // error then, else the previous frame's). The kernel's frames: first light,
@@ -691,6 +719,10 @@ int moy_axs_kpresent(void) {
 int moy_axs_kblit(const uint16_t *src, bool wait) {
     if (!s_dev_up) {
         return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t landed = moy_axs_kband_land();
+    if (landed != ESP_OK) {
+        return landed;
     }
     moy_flush_kdrain();
     esp_err_t e = moy_flush_take_err();
@@ -714,11 +746,15 @@ void moy_axs_klend(void) {
 }
 
 const uint16_t *moy_axs_kback(void) {
+    if (moy_axs_kband_land() != ESP_OK) {
+        return NULL;
+    }
     int rows;
     return (const uint16_t *)moy_flush_lend_back(&rows);
 }
 
-// The second bounce slot only: kband turns the window into the first.
+// The second bounce slot only: kband turns the window into the first, a
+// copy, so the player's one band is free again when kband returns.
 uint8_t *moy_axs_kslot(int i, size_t *n) {
     return i == 0 ? moy_flush_slot(1, n) : NULL;
 }
@@ -726,9 +762,11 @@ uint8_t *moy_axs_kslot(int i, size_t *n) {
 // The boot animation's band, by the task the engine is lent to, its feeder
 // idle: the LOGICAL `w` x `rows` window at (x, y), its rows packed at `px`,
 // turned onto the portrait glass into a bounce slot (moy_fold_turn) and
-// written as a window of its own under one CS assertion, waited out. Its
-// corners fall on the 8-pixel grid THE GAME WINDOW rounds to. The card has a
-// bus of its own here, so no store lock.
+// written as a window of its own under one CS assertion, its data by DMA:
+// it returns once the band is queued, `px` free, and the next band is
+// drawn while this one goes out (the next band, kblit and kback wait it
+// out before the slot is written again). Its corners fall on the 8-pixel grid THE GAME
+// WINDOW rounds to. The card has a bus of its own here, so no store lock.
 int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (!s_dev_up) {
         return ESP_ERR_INVALID_STATE;
@@ -742,13 +780,20 @@ int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
         return ESP_ERR_TIMEOUT;
     }
     const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
+    // The first slot, once the band before has left it: the second is the
+    // player's (moy_axs_kslot).
     uint16_t *slot = (uint16_t *)moy_flush.bounce[0];
-    int r[4];
-    moy_fold_turn(slot, px, x, y, w, rows, &geom, r);
-    esp_err_t err = spi_device_acquire_bus(s_dev, portMAX_DELAY);
+    esp_err_t err = moy_axs_kband_land();
     if (err != ESP_OK) {
         return err;
     }
+    int r[4];
+    moy_fold_turn(slot, px, x, y, w, rows, &geom, r);
+    err = spi_device_acquire_bus(s_dev, portMAX_DELAY);
+    if (err != ESP_OK) {
+        return err;
+    }
+    s_bezels_valid = false;
     err = moy_axs_arm_window_acquired(r[0], r[1], r[2], r[3]);
     if (err == ESP_OK) {
         spi_transaction_t hdr = { 0 };
@@ -757,19 +802,26 @@ int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
         hdr.flags = SPI_TRANS_CS_KEEP_ACTIVE;
         err = spi_device_polling_transmit(s_dev, &hdr);
         if (err == ESP_OK) {
-            spi_transaction_t d = { 0 };
-            d.length = (size_t)w * (size_t)rows * 2u * 8u;
-            d.tx_buffer = slot;
-            d.flags = SPI_TRANS_MODE_QIO;
-            err = spi_device_polling_transmit(s_dev, &d);
-            if (err != ESP_OK) {
-                moy_axs_cs_close_acquired();    // the header left CS held
+            memset(&s_kband_t, 0, sizeof(s_kband_t));
+            s_kband_t.length = (size_t)w * (size_t)rows * 2u * 8u;
+            s_kband_t.tx_buffer = slot;
+            s_kband_t.flags = SPI_TRANS_MODE_QIO;
+            s_kband_busy = true;
+            err = spi_device_queue_trans(s_dev, &s_kband_t, portMAX_DELAY);
+            if (err == ESP_OK) {
+                s_kband_held = true;
+                return ESP_OK;
             }
+            s_kband_busy = false;
+            moy_axs_cs_close_acquired();    // the header left CS held
         }
     }
     spi_device_release_bus(s_dev);
-    s_bezels_valid = false;
     return err;
+}
+
+int moy_axs_kland(void) {
+    return moy_axs_kband_land();
 }
 
 // The light at `level` (moy_light.h: 0 off, 255 full; see BACKLIGHT above).

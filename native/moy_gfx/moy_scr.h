@@ -47,9 +47,12 @@ typedef struct moy_scr {
     void *out_ctx;
     void *scratch;                  // lent to the outline faces for the draw; NULL: theirs
     size_t scratch_n;
-    // the pass being drawn: its rows [y0, y1) at `px`, `stride` a row
+    // the pass being drawn: its rows [y0, y1) at `px`, `stride` a row; of
+    // them the columns [dx0, dx1) drawn (a paint that knows the rest is as
+    // the target already holds it narrows them; dx1 <= dx0: none)
     uint16_t *px;
     int stride, y0, y1;
+    int dx0, dx1;
     int fails;                      // draws that could not finish (a scratch too small)
 } moy_scr_t;
 

@@ -21,6 +21,7 @@
 #include "esp_cache.h"
 #include "esp_attr.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -117,12 +118,21 @@ static volatile uint32_t s_underruns;
 // it left is off glass. The rotated compositor picks its paint target by it.
 static volatile uint32_t s_refreshes;
 
+// A task asleep until the next refresh (moy_dsi_kshow), woken by it.
+static TaskHandle_t volatile s_show_waiter;
+
 IRAM_ATTR static bool moy_dsi_on_refresh_done(esp_lcd_panel_handle_t panel,
                                               esp_lcd_dpi_panel_event_data_t *edata,
                                               void *user_ctx) {
     (void)panel; (void)edata; (void)user_ctx;
     s_refreshes++;
-    return false;
+    TaskHandle_t t = s_show_waiter;
+    if (t == NULL) {
+        return false;
+    }
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(t, &woken);
+    return woken == pdTRUE;
 }
 
 // Strong implementation of ESP-IDF's P4-build weak diagnostic hook
@@ -311,6 +321,27 @@ int moy_dsi_kblit(const uint16_t *src, bool wait) {
     for (int i = 0; wait && e == ESP_OK && s_refreshes == r0 && i < 250; i++) {
         esp_rom_delay_us(200);
     }
+    return e;
+}
+
+// `fb`, one of the panel's buffers that only an engine wrote (the DMA, the
+// PPA: nothing of it in the cache), scanned from the next refresh and that
+// refresh waited out (bounded, 50 ms), as kblit does, but asleep: the core
+// is the rest of the system's meanwhile. Without kblit's push of the whole
+// buffer through the cache, which the switch's own draw_bitmap makes again:
+// a band of one row switches as the whole buffer does.
+int moy_dsi_kshow(const uint16_t *fb) {
+    if (s_panel == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_show_waiter = xTaskGetCurrentTaskHandle();
+    esp_err_t e = esp_lcd_panel_draw_bitmap(s_panel, 0, 0, MOY_DSI_H_RES, 1, fb);
+    uint32_t r0 = s_refreshes;
+    int64_t until = esp_timer_get_time() + 50000;
+    while (e == ESP_OK && s_refreshes == r0 && esp_timer_get_time() < until) {
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
+    }
+    s_show_waiter = NULL;
     return e;
 }
 
