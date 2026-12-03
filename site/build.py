@@ -97,7 +97,7 @@ VARIANTS = (
     ("stable", "Latest", "firmware-latest",
      "the tested release, and what the stable OTA channel serves"),
     ("beta", "Dev", "firmware-beta",
-     "built nightly from dev -- newer, and not board-tested"),
+     "built from dev with each deploy of this site -- newer, and not board-tested"),
 )
 
 # The sites a channel publishes BESIDE the stable one (tools/site_local.sh
@@ -108,7 +108,7 @@ VARIANTS = (
 # must never touch the stable site's carts.
 CHANNELS = {
     "dev": {"variant": "beta", "label": "Dev build",
-            "note": "the latest dev, rebuilt nightly; it may be broken"},
+            "note": "the latest dev, rebuilt with each deploy; it may be broken"},
 }
 
 # The index the stable player lists official carts from: the stable release

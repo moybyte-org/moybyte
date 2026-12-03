@@ -4,6 +4,7 @@
 #   stage              copy each board's images into the release's folder
 #   read_stamp         the version and digest a board's build stamped
 #   refuse_dev         a dev build's image is no release's
+#   refuse_commit      an image built from another commit, or with changes on top
 #   asset_url          where os.moybyte.com serves a release's file
 #   stage_ota_all      every board's manifest, add-on cart and carts index
 #   run_modules        the native modules each chip's board build made, by cart
@@ -27,7 +28,8 @@ TWO releases, one per branch/channel, and they never mix (the `release` skill,
 .claude/skills/release/SKILL.md):
 
     master -> `firmware-latest`   stable: the site's flasher + the stable OTA
-    dev    -> `firmware-beta`     beta:   the unstable OTA channel, nightly
+    dev    -> `firmware-beta`     beta:   the unstable OTA channel, by
+                                          each deploy of /dev/ (tools/deploy_dev.py)
 
 The release is ROLLING and per-board: each board's file is replaced when that
 board is rebuilt, so the T-Deck and P4 images can be from different commits,
@@ -115,7 +117,8 @@ CHANNELS = {
     "unstable": {
         "tag": "firmware-beta",
         "branch": "dev",
-        "blurb": "**untested** builds off `dev`, published nightly — "
+        "blurb": "**untested** builds off `dev`, published with each "
+                 "deploy of the dev site — "
                  "opt in from Settings → CHANNEL, and note the bootloader "
                  "rolls a bad image back on its own",
     },
@@ -304,6 +307,35 @@ def refuse_dev(stamp, board):
         raise web_pack.PageError("%s: its image is a dev build (no MOYBYTE_OTA_CHANNEL "
                                  "at build); a release publishes only the images it "
                                  "built for its channel" % board)
+
+
+def refuse_commit(stamp, board, commit):
+    """A PageError unless `stamp` (read_stamp's) says its image was built
+    from `commit` (a full sha) with no tracked file changed on top: build.sh
+    records the commit's first hex digits and a `+` when the tree differed."""
+    got = str(stamp.get("commit") or "")
+    if got.endswith("+"):
+        raise web_pack.PageError("%s: its image was built with tracked changes on top of %s"
+                                 % (board, got[:-1]))
+    if len(got) < 8 or not commit.startswith(got):
+        raise web_pack.PageError("%s: its image was built from %s, not %s"
+                                 % (board, got or "an unrecorded commit", commit[:8]))
+
+
+def check_commit(artifacts, commit):
+    """Every board folder of `artifacts` refused by refuse_commit, as
+    [(board, why)]; a folder with no stamp is one."""
+    prefix = "moybyte-firmware-"
+    out = []
+    for entry in sorted(os.listdir(artifacts)) if os.path.isdir(artifacts) else ():
+        if not entry.startswith(prefix):
+            continue
+        board = entry[len(prefix):]
+        try:
+            refuse_commit(read_stamp(artifacts, board), board, commit)
+        except web_pack.PageError as exc:
+            out.append((board, str(exc)))
+    return out
 
 
 def asset_url(tag, name):
@@ -662,9 +694,21 @@ def main():
     ap.add_argument("--base", default=release_store.BASE, metavar="URL",
                     help="where the manifests name their files: the host that "
                          "serves the bucket's folders (default: %(default)s)")
+    ap.add_argument("--commit", metavar="SHA",
+                    help="refuse the publish, before staging anything, unless every "
+                         "board's image was built from this commit with no tracked "
+                         "change on top (its ota_build.json)")
     args = ap.parse_args()
     global BASE
     BASE = args.base
+    if args.commit:
+        bad = check_commit(os.path.abspath(args.artifacts), args.commit)
+        for _board, why in bad:
+            print("::error::%s" % why)
+        if bad:
+            print("!! nothing published: the images are not all %s's" % args.commit[:8],
+                  file=sys.stderr)
+            return 1
 
     channel = args.channel
     tag = args.tag or CHANNELS[channel]["tag"]

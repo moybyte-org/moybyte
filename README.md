@@ -194,7 +194,7 @@ make firmware-build-c3-zero        && make firmware-flash-c3-zero        PORT=/d
 ```
 
 `master` is the tested branch: its builds go to `firmware-latest` and the stable
-update channel. Work happens on `dev`, whose nightly builds go to `firmware-beta`
+update channel. Work happens on `dev`, whose builds go to `firmware-beta` with each deploy of the dev site
 and to boards that pick the beta channel in Settings → CHANNEL.
 
 Each `firmware/<board>/` directory has a README with that board's hardware
