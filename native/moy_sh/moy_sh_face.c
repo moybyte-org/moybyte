@@ -224,11 +224,14 @@ static void wipe(char *p, size_t n) {
     }
 }
 
-static void fresh_line(moy_sh_face_t *f) {
+// The grid's cursor taken to a line of its own: after the shell's output, a
+// last line with no newline gets the mark (MOY_SH_NO_NEWLINE) first; a line
+// app's lines, a plain newline.
+static void fresh_line(moy_sh_face_t *f, int mark) {
     int c[3];
     moy_term_cursor(moy_sh_screen_term(f->scr), c);
     if (c[1]) {
-        write_s(f, "\n");
+        write_s(f, mark ? MOY_SH_NO_NEWLINE : "\n");
     }
 }
 
@@ -237,7 +240,7 @@ static void fresh_line(moy_sh_face_t *f) {
 static void echo(moy_sh_face_t *f, const char *tail) {
     char p[MOY_SH_FACE_LINE];
     int hide = secret(f);
-    fresh_line(f);
+    fresh_line(f, line_app(f) == NULL);
     prompt_of(f, p, sizeof p);
     write_s(f, ECHO);
     write_s(f, p);
@@ -331,7 +334,7 @@ static int blank(const char *s, int32_t n) {
 // After a run: the prompt's line, PS2 or a new session, and the Ctrl-C that
 // stopped it kept from a second one.
 static void ran(moy_sh_face_t *f, int r) {
-    fresh_line(f);
+    fresh_line(f, 1);
     f->more = r == RUN_MORE;
     if (r == RUN_EXIT) {
         int code = moy_sh_screen_status(f->scr);
@@ -392,7 +395,7 @@ void moy_sh_face_submit(moy_sh_face_t *f) {
         if (moy_sh_app_line(a, text) == MOY_SH_APP_END) {
             end_app(f);
         }
-        fresh_line(f);
+        fresh_line(f, 0);
         f->stale = 1;
         return;
     }

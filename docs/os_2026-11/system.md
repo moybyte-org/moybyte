@@ -182,7 +182,10 @@ Terminal system app (`runtime/apps/terminal_app.py` on its identity cart
 apps) launches it in the console, handing it the host's frame and the
 frame's keys; the recovery console (§2) opens the same face from the kernel.
 There is no new drawing path, and the shell holds no pixels. A typed line is
-echoed into the grid and run; Tab completes a command's name
+echoed into the grid and run, and output that ended without a newline gets
+the mark (a reversed `%`, `MOY_SH_NO_NEWLINE`) and one, as zsh's does, so
+the next line starts its own (SSH's and a page's face, `moy_tty.c`, do the
+same before the prompt); Tab completes a command's name
 (`moy_sh_complete`) or a path (`moy_sh_list`, the shell's own view of the
 files), left and right move the caret and up and down walk the history.
 Esc is a key of the shell's and its apps' (vi leaves INSERT on it), never

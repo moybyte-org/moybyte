@@ -239,6 +239,10 @@ int moy_sh_interrupted(moy_sh_t *s);
 
 // The prompt to show now (PS1, or PS2 after MOY_SH_MORE), expanded, into out.
 size_t moy_sh_prompt(moy_sh_t *s, int more, char *out, size_t cap);
+// What a face writes before the prompt (or the line it echoes) where the
+// output's last line has no newline: a reversed `%` and the newline, as
+// zsh's mark, so the prompt starts its own line (moy_sh_face.c, moy_tty.c).
+#define MOY_SH_NO_NEWLINE "\x1b[0;7m%\x1b[0m\n"
 
 // A spawned program's or a role command's standard streams, while `spawn` or
 // `role` runs: fd 0 reads, 1 and 2 write, through the session's descriptors.

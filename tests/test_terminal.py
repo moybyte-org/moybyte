@@ -64,6 +64,18 @@ def test_a_line_is_echoed_and_run_in_the_session(term):
                                    "echo hello; mkdir /made; cd /made; pwd\x1b[0m")
 
 
+def test_output_without_a_final_newline_ends_with_the_mark(term):
+    """A command whose output has no final newline: the next line starts
+    on a line of its own, the mark (a reversed %) ending the output's, as
+    zsh's does; output that ends its line gets none."""
+    _ws, app = term
+    run(app, "printf no-newline")
+    run(app, "echo next")
+    assert plain(app) == ["$ printf no-newline", "no-newline%", "$ echo next", "next"]
+    assert "\x1b[7m%" in app.face.lines()[1]
+    assert "%" not in "".join(plain(app)[2:])
+
+
 def test_a_command_that_goes_on_takes_the_continuation_prompt(term):
     _ws, app = term
     run(app, "for i in 1 2")
