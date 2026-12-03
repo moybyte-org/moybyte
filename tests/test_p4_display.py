@@ -684,6 +684,25 @@ def test_state_reports_ppa_as_None_on_a_board_with_no_overlap():
     assert "pump_err" not in _remote_state(FakeWS(None))
 
 
+def test_state_with_keys_answers_those_and_reads_no_other_part():
+    """`state cart,ppa`: the fields asked for, and a part of the snapshot
+    no asked key is in is not read at all (a harness's poll costs the board
+    the few fields it waits on), where reading it would have raised."""
+    ws = FakeWS(None)
+    ws.frame_state = types.SimpleNamespace(frames_drawn=7)
+    whole = _remote_state(ws)
+    assert "settings_err" in whole and "theme_err" in whole
+
+    class Loud:
+        def __getattr__(self, name):
+            raise AssertionError("read %s, which no key asked for" % name)
+
+    ws.settings_layer = ws.look = ws.link = ws.leases = Loud()
+    st = _remote_state(ws, ["cart", "ppa"])
+    assert st == {"cart": None, "ppa": None}, st
+    assert _remote_state(ws, ["screen", "frames"]) == {"screen": "home", "frames": 7}
+
+
 # The PERF line's format, its %-count and its `-`-never-0 marker moved to
 # tests/test_device_boot.py with the sampler itself (#206 item 2): the line is
 # frame_loop.PerfSampler now, so those assertions can EXECUTE the emitter
