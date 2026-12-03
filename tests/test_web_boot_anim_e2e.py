@@ -1,0 +1,129 @@
+"""The browser console's boot animation on the pages that start it, in Chrome.
+
+  * The project site's hero (site/build.py's CONSOLE_JS) starts the console
+    in a frame it sizes once the player says what it needs, which resizes the
+    console's glass on its first frames. The animation plays through that, to
+    its end, in a desktop shape with no gesture inside the player (its
+    AudioContext held suspended, as desktop Chrome's autoplay gate holds it,
+    so it plays silent on its own clock) and in a phone's shape (whose
+    context headless Chrome runs, so the chime's clock leads it), on a fresh
+    profile and again on the same profile's second visit.
+  * The hero's stills (site/build.py's capture_stills) are shot once the
+    canvas shows the console again: the page's `__moyShown` says the boot
+    animation drew its frames first and the console drew the last.
+
+    MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_boot_anim_e2e.py
+
+Env-gated like its siblings (`tests/web_e2e.py`).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+import web_e2e
+from web_e2e import DIST, ROOT
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("MOYBYTE_WEB_E2E"),
+    reason="MOYBYTE_WEB_E2E not set (spawns headless Chrome)")
+
+# Desktop Chrome's autoplay gate, which headless Chrome does not keep: the
+# page's AudioContext stays suspended, whatever resumes it, as one does in a
+# frame no gesture reached.
+NO_GESTURE = ("(() => { const A = window.AudioContext; if (!A) return;"
+              " window.AudioContext = class extends A {"
+              " constructor(o) { super(o); super.suspend(); }"
+              " resume() { return Promise.resolve(); } }; })()")
+DESKTOP = {"width": 1400, "height": 1000, "dpr": 1, "mobile": False}
+PHONE = {"width": 390, "height": 844, "dpr": 3, "mobile": True}
+# At 60 frames a second the animation's 3.8 s are about 230 frames; one that
+# ended on a resize drew none or one.
+FULL = 150
+
+FRAME = "document.querySelector('#stage iframe')"
+SHOWN = ("(() => { const f = %s; const w = f && f.contentWindow;"
+         " return 'SHOWN ' + JSON.stringify({shown: w.__moyShown, glass: [w.W, w.H],"
+         " audio: w.actx ? w.actx.state : null}); })()" % FRAME)
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    """The project site's page built from this tree, its player this tree's
+    dist/, served from a port of its own."""
+    web_e2e.require("bootshown")
+    out = tmp_path_factory.mktemp("site")
+    r = subprocess.run([sys.executable, "site/build.py", "--out", str(out), "--no-stills",
+                        "--firmware", str(out / "none")],
+                       cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    shutil.rmtree(out / "player", ignore_errors=True)
+    shutil.copytree(DIST, out / "player")
+    p, base = web_e2e.serve(out, web_e2e.free_port())
+    try:
+        yield base
+    finally:
+        p.terminate()
+        p.wait(timeout=10)
+
+
+def _hero(tmp_path, site, profile, device, tag):
+    """Start the hero's console as a visitor does (a click on its still,
+    which is no gesture here) and read what its canvas showed once it shows
+    the console."""
+    steps = [{"js": "document.getElementById('still').click(); 'started'"},
+             {"waitFor": "(() => { const f = %s; const s = f && f.contentWindow.__moyShown;"
+                         " return !!s && s.last === 'console'; })()" % FRAME,
+              "timeout": 60000},
+             {"js": SHOWN}]
+    out, js = web_e2e.run(tmp_path, tag, "index.html", steps, site, profile,
+                          boot_ms=500, device=device, scheme="dark",
+                          init=NO_GESTURE if device is DESKTOP else None)
+    for j in js:
+        if isinstance(j, str) and j.startswith("SHOWN "):
+            return json.loads(j[6:])
+    pytest.fail("the hero's player never showed the console:\n" + out[-3000:])
+
+
+@pytest.mark.parametrize("device", [DESKTOP, PHONE], ids=["desktop", "phone"])
+def test_the_heros_console_plays_the_boot_animation_on_every_visit(tmp_path, site, device):
+    profile = tmp_path / "chrome"
+    for visit in ("first", "second"):
+        st = _hero(tmp_path, site, profile, device, visit)
+        assert st["shown"]["boot"] >= FULL, (visit, st)
+        assert st["shown"]["console"] > 0, (visit, st)
+        if device is DESKTOP:
+            assert st["audio"] == "suspended", ("the desk's page held no sound", st)
+
+
+def test_the_stills_show_the_console(tmp_path):
+    """The site build's own capture, from this tree's player: it waits for the
+    console's picture and checks it is the one shot (capture_stills exits the
+    build otherwise), and the boot animation drew before it."""
+    web_e2e.require("bootshown")
+    sys.path.insert(0, str(ROOT / "site"))
+    try:
+        import build as site_build
+    finally:
+        sys.path.remove(str(ROOT / "site"))
+    site_build.capture_stills(str(DIST), str(tmp_path / "media"))
+    for name, _scheme in site_build.STILLS:
+        assert (tmp_path / "media" / ("console-%s.png" % name)).stat().st_size > 0
+    # The same capture with what the page drew before the shot read back.
+    shown = ("'SHOWN ' + JSON.stringify(window.__moyShown)")
+    steps = [{"js": site_build.STILL_CLEAN},
+             {"waitFor": site_build.STILL_WAIT, "timeout": 20000},
+             {"shot": "still"}, {"js": shown}]
+    p, base = web_e2e.serve(DIST, web_e2e.free_port())
+    try:
+        _out, js = web_e2e.run(tmp_path, "still", site_build.STILL_QUERY, steps, base,
+                               tmp_path / "chrome", boot_ms=60000, scheme="dark")
+    finally:
+        p.terminate()
+        p.wait(timeout=10)
+    st = json.loads(next(j[6:] for j in js if isinstance(j, str) and j.startswith("SHOWN ")))
+    assert st["last"] == "console" and st["boot"] >= FULL, st

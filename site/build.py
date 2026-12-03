@@ -1634,9 +1634,10 @@ pickDevice();
 # the browser tests use (firmware/web_runner/browsershot.mjs: node 22 and
 # Google Chrome). The console is started the way the hero starts the desk (Star
 # Catcher open in the Editor's window on its Code tab, the game playing in its
-# Game pane), and each capture checks the console itself says it is in that
-# state and that variant, so a still of the wrong thing fails the build rather
-# than shipping.
+# Game pane), and shot once the boot animation that start plays has given the
+# canvas back to the console; each capture checks the page says the canvas
+# shows the console and the console says it is in that state and that
+# variant, so a still of the wrong thing fails the build rather than shipping.
 STILLS = (("night", "dark"), ("day", "light"))
 STILL_QUERY = "?desktop=1&start=1&edit=moybyte.star_catcher.moy&tab=code&play=1"
 # Whether the game's frame (the docked game's rect, `__stillRect`) is a clean
@@ -1654,17 +1655,20 @@ STILL_CLEAN = r"""window.__stillClean = function () {
     if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) white++;
   return white * 4 < r[2] * r[3];
 }; 'ok'"""
-# Polled before the shot: the game plays and its frame is clean.
-STILL_WAIT = ("window.__moyState().then(s => { window.__stillRect = s.wins.desktop;"
-              " return window.__stillClean(); })")
+# Polled before the shot: the canvas shows the console, not the boot
+# animation the start plays over it (the page's `__moyShown`: what it drew
+# last), and the game plays and its frame is clean.
+STILL_WAIT = ("window.__moyShown.last === 'console' && window.__moyState().then(s => {"
+              " window.__stillRect = s.wins.desktop; return window.__stillClean(); })")
 # Asked right after the shot, the frame first (a flash outlasts the gap from the
 # check before to here, so clean on both sides means a clean shot), then what
 # the console reports (`__moyState`): the Editor's tab, the theme and its
-# variant, whether the Editor's window leaves the desk in sight, and whether
-# its game plays.
+# variant, whether the Editor's window leaves the desk in sight, whether its
+# game plays, and whether the canvas still shows the console.
 STILL_STATE = ("(c => window.__moyState().then(s => 'STILL ' + JSON.stringify("
                "[s.edit.tab, s.theme.name, s.theme.variant,"
-               " s.wins.menu[2] < 1024, 'desktop' in s.wins, c])))"
+               " s.wins.menu[2] < 1024, 'desktop' in s.wins, c,"
+               " window.__moyShown.last === 'console'])))"
                "(window.__stillClean())")
 
 
@@ -1695,7 +1699,7 @@ def capture_stills(player, media):
                 env=dict(os.environ, MOY_DIST=player), capture_output=True,
                 text=True, timeout=300)
             m = re.search(r'STILL (\[.*?\])', r.stdout.replace('\\"', '"'))
-            want = ["code", "moy", scheme, True, True, True]
+            want = ["code", "moy", scheme, True, True, True, True]
             if r.returncode != 0 or not m or json.loads(m.group(1)) != want:
                 sys.exit("!! capturing the %s still failed (wanted %s, the console "
                          "said %s):\n%s\n%s" % (name, want, m and m.group(1),

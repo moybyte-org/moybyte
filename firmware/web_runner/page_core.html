@@ -934,6 +934,10 @@ return v;}
 function setCursor(c,ci){var fb=CURSORS[c]||"default";
 if(ci){var cs=curCss(ci,fb);cv.style.cursor=cs[1];cv.style.cursor=cs[0];}
 else cv.style.cursor=fb;}
+// What the canvas shows: the boot animation's frames (a frame's `boot`) or
+// the console's, how many of each it has drawn and which came last, for a
+// harness that waits for the desk (site/build.py's stills).
+window.__moyShown={boot:0,console:0,last:""};
 function df(f,fb){
 if(f.cart!==assCart){assCart=f.cart;getA().catch(function(){});}
 if(f.w&&(f.w!==W||f.h!==H)){W=f.w;H=f.h;alloc();}
@@ -943,7 +947,7 @@ glassFrame(f);
 // back the moment PLAY exits to the Editor.
 var fi=f.input||null;
 if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
-if(fb)blit(fb);
+if(fb){blit(fb);var sh=window.__moyShown,k=f.boot?"boot":"console";sh[k]++;sh.last=k;}
 if(f.pcm)audioWanted();
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}

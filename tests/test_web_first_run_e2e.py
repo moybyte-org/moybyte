@@ -278,9 +278,11 @@ def test_an_embedded_player_fills_its_frame_edge_to_edge(tmp_path, base, scheme)
              {"waitFor": "(() => { const w = document.getElementById('frm').contentWindow;"
                          " return w.GLASS !== undefined && w.document.getElementById('s')"
                          ".textContent === 'live'; })()", "timeout": 30000},
-             # past the boot animation (MOY_BOOT_ANIM_DURATION_MS, 3.8 s), which
-             # ?start=1 plays: the edges and the screenshot read one still frame
-             {"wait": 5000}, {"js": EDGES}, {"page": "embed"}]
+             # past the boot animation, which ?start=1 plays: the edges and
+             # the screenshot read the console's frame (the page's __moyShown)
+             {"waitFor": "document.getElementById('frm').contentWindow.__moyShown.last"
+                         " === 'console'", "timeout": 30000},
+             {"js": EDGES}, {"page": "embed"}]
     _out, js = web_e2e.run(tmp_path, "embed", "?start=1&demo=1", steps, base,
                            tmp_path / "chrome", scheme=scheme, boot_ms=30000,
                            device={"width": 1300, "height": 780, "dpr": 1, "mobile": False})

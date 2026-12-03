@@ -190,14 +190,21 @@ class _BootPlay:
     the page's audio play -- by the same C (the module `moy_boot`), while the
     console runs unseen beside it: the page is shown its frames (`buf`,
     fb_addr) until it ends, then the console's. Where Settings' Boot animation
-    is off, none.
+    is off, none. Its picture follows the glass: a page that resizes the
+    console while it plays (a frame the host page sizes once the player says
+    what it needs, a window dragged) gets the animation at the new size, at
+    the same point of its timeline.
 
     THE CLOCK is the chime's, as on a board: the chime goes into the mix's
     background stream at the sample the sink will play at CHIME (the pump's
     depth ahead), and from then the animation's time is where the sink's
     count of played samples (`played`) stands against that sample. While the
     sink does not move (no sink, a context the browser keeps suspended) it is
-    the console's own clock from the first frame, and the chime never starts."""
+    the console's own clock from the first frame, and the chime never starts.
+    The chime starts only where it can sound at CHIME: a sink that starts
+    later (the page's first tap resumed its context mid-play) leaves the
+    animation on its own clock, silent, rather than hold it until the chime
+    catches up."""
 
     def __init__(self, cv, pal, swap):
         self.w, self.h = cv.w, cv.h
@@ -223,8 +230,8 @@ class _BootPlay:
         if self.t0 is None:
             self.t0 = now
         if cv.w != self.w or cv.h != self.h:
-            self.shows = False
-            return self.sounds
+            self.w, self.h = cv.w, cv.h
+            self.buf = bytearray(self.w * self.h * 2)
         t = _ticks_diff(now, self.t0)
         if played != self.seen:
             self.seen = played
@@ -233,7 +240,7 @@ class _BootPlay:
                 and _ticks_diff(now, self.moved) < 250)
         if live and self.at is None:
             ahead = (pump.sent + pump.n - played) * 1000 // pump.rate
-            if t >= _MB.CHIME - ahead and _MB.chime(pump.rate):
+            if _MB.CHIME - ahead <= t <= _MB.CHIME and _MB.chime(pump.rate):
                 self.at = pump.sent + pump.n
                 self.sounds = True
         if live and self.at is not None:
@@ -1248,7 +1255,8 @@ def _step(dt, played):
     changed the console's clipboard its text (`clip`), and where text mode
     turned its new state (`text`: the page opens and closes the phone's
     keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
-    that did not paint carries too (its `paint` 0). `played` is the
+    that did not paint carries too (its `paint` 0), and `boot` where its
+    picture is the boot animation's (_BootPlay), not the console's. `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
 
@@ -1268,11 +1276,13 @@ def _step(dt, played):
     _S["driver"].frame(dt)
     painted = ws.frame_state.frames_drawn != painted_before
     boot = _S.get("boot")
+    booting = False
     if boot is not None:
         shown = boot.shows
         if not boot.step(_S.get("canvas") or ws.sys_canvas, au, int(played)):
             _S["boot"] = None
         painted = painted or shown  # its frame, or the console's again
+        booting = boot.shows
     clip = _clip_out()
     pcm = _PCM
     pcm[0] = 0
@@ -1309,6 +1319,8 @@ def _step(dt, played):
         out["ask"] = asks
     if zoom is not None:
         out["zoom"] = zoom
+    if booting:
+        out["boot"] = 1
     if typed:
         out["text"] = text
     if turned:

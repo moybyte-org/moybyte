@@ -126,3 +126,43 @@ def test_the_switch_and_the_module_decide_whether_it_plays(web, monkeypatch):
     monkeypatch.setattr(wb, "_MB", None)
     _Ws.boot_anim = True
     assert wb._boot_made(_Ws(), _Cv()) is None
+
+
+def test_it_follows_the_glass_through_a_resize(web):
+    """A page that resizes the console while it plays (the site's hero sizes
+    its frame once the player says what it needs) keeps the animation, at
+    the new size and the same point of its timeline."""
+    wb, mb, now = web
+
+    class _Big:
+        w, h = 40, 30
+
+    play = wb._BootPlay(_Cv(), b"\0" * 12, 1)
+    assert play.step(_Cv(), None, -1)
+    now[0] += 500
+    assert play.step(_Big(), None, -1) and play.shows
+    assert (play.w, play.h) == (40, 30) and len(play.buf) == 40 * 30 * 2
+    assert mb.frames == [0, 500]
+    now[0] += 3300
+    assert not play.step(_Big(), None, -1) and not play.shows
+
+
+def test_a_sink_that_starts_after_the_chime_leaves_it_silent(web):
+    """A context resumed mid-play (the page's first tap) starts no chime past
+    its moment: the animation goes on on its own clock, never held back
+    until a late chime catches up."""
+    wb, mb, now = web
+    pump = _Pump()
+    play = wb._BootPlay(_Cv(), b"\0" * 12, 0)
+    play.step(_Cv(), pump, -1)
+    for _ in range(4):
+        now[0] += 300
+        play.step(_Cv(), pump, -1)
+    played = 0
+    for _ in range(5):
+        now[0] += 100
+        pump.sent += 4800
+        played += 4800
+        play.step(_Cv(), pump, played)
+    assert mb.chimed == [] and not play.sounds
+    assert mb.frames[-5:] == [1300, 1400, 1500, 1600, 1700]

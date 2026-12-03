@@ -84,6 +84,9 @@ name: Web console E2E
 #                                  ?demo, a sized handheld), a saved theme
 #                                  winning over it, and Esc over a handheld
 #                                  playtest.
+#   tests/test_web_boot_anim_e2e.py  the boot animation through the site
+#                                  hero's frame resize, desk and phone, two
+#                                  visits, and the stills shot after it.
 #   tests/test_web_desk_input_e2e.py  the desk's keys and mouse in Chrome: the
 #                                  Sprite tab's keys, Shift+Tab, Super and
 #                                  F11, the wheel, and the Code tab's drag,
@@ -339,6 +342,7 @@ jobs:
             tests/test_web_p8_e2e.py tests/test_web_update_e2e.py \
             tests/test_web_store_e2e.py tests/test_web_wasm_e2e.py \
             tests/test_web_music_e2e.py tests/test_web_first_run_e2e.py \
+            tests/test_web_boot_anim_e2e.py \
             tests/test_web_audio_stream_e2e.py \
             tests/test_web_desk_input_e2e.py tests/test_web_gamepad_e2e.py \
             tests/test_web_loader.py \
