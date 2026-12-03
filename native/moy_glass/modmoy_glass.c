@@ -102,19 +102,31 @@ static size_t px_run(size_t n) {
 // and a region lent to a program (runtime/wm/wm_windowed.py) joins it in one
 // run: the Guition P4's full-screen program had a 6 MB largest block beside
 // a 4 MB one, rather than one of 10 MB.
+//
+// TLSF hands a request out at its size rounded UP to its class's step (1/32
+// of its power of two), so the pad is cut down to a whole step: a pad left to
+// round up took the bytes the run was to come from -- on the Waveshare P4 a
+// 16.6 MB pad became 16 MiB and left 3.6 MB of a 20.4 MB block for a 3.8 MB
+// run, which failed with that block reported free.
 #define PX_PAD_SLACK (4096u)
+
+static size_t px_step(size_t n) {
+    size_t top = 1u;
+    while (top <= n / 2u) {
+        top <<= 1;
+    }
+    return top >= 32u ? top / 32u : 1u;
+}
 
 static void *px_block(size_t n) {
     size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
     void *pad = NULL;
     if (big > n + 2u * PX_PAD_SLACK) {
-        pad = heap_caps_malloc(big - n - PX_PAD_SLACK, MALLOC_CAP_SPIRAM);
+        size_t want = big - n - PX_PAD_SLACK;
+        pad = heap_caps_malloc(want - want % px_step(want), MALLOC_CAP_SPIRAM);
     }
     void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
     heap_caps_free(pad);
-    if (p == NULL && pad != NULL) {
-        p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);     // anywhere, with the pad back
-    }
     return p;
 }
 #else
