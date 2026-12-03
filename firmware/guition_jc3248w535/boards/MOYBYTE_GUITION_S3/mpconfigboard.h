@@ -117,7 +117,9 @@
 #define MOY_KERNEL_PANEL_SWAP               (1)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_axs's kblit, klend,
 // kback and kband, at up to this many frames a second.
-#define MOY_KERNEL_BOOT_PLAY                (1)
+// Off while the boot animation leaves the idle desk ~16 KB of internal SRAM
+// short and the kernel front is never taken (the 2026-12-03 board pass).
+#define MOY_KERNEL_BOOT_PLAY                (0)
 #define MOY_BOOT_PLAY_FPS                   (30)
 
 // The VM stop (docs/history/kernel_cartpath_2026-10.md section 5): this board's lever.
