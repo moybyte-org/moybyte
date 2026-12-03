@@ -56,6 +56,22 @@ static size_t h_largest(void) {
     return (size_t)best * MOY_PAGE;
 }
 
+// A free run of r pages counts r - 2: the core asks for two fewer pages than
+// the largest block holds (an aligned run's front and its tail).
+static size_t h_room(void) {
+    size_t pages = 0;
+    uint32_t run = 0;
+    for (uint32_t i = 0; i <= s_npages; i++) {
+        if (i < s_npages && s_heap[i] == 0) {
+            run++;
+            continue;
+        }
+        pages += run > 2u ? run - 2u : 0u;
+        run = 0;
+    }
+    return pages * MOY_PAGE;
+}
+
 static void h_take(void *run, size_t bytes, uint32_t *phys) {
     uint32_t n = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
     uint32_t first = (uint32_t)(((uintptr_t)run - HEAP_BASE) / MOY_PAGE);
@@ -101,7 +117,7 @@ static void h_unlock(void) {
 }
 
 static const moy_pages_ops_t s_ops = {
-    h_run_alloc, h_run_free, h_largest, h_take, h_map, h_unmap,
+    h_run_alloc, h_run_free, h_largest, h_room, h_take, h_map, h_unmap,
     h_meta_alloc, h_meta_free, h_lock, h_unlock,
 };
 

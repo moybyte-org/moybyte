@@ -66,7 +66,8 @@ PACK_HEAD = 4096
 PACK_MAX = 12
 PACK_NAME = 40
 LOADER = os.path.join(WEB_RUNNER, "loader.html")
-LOADER_BUDGET = 4096               # gzipped (docs/web_console_online_2026-11.md §3)
+BOOT_ANIM = os.path.join(WEB_RUNNER, "boot_anim.js")
+LOADER_BUDGET = 20480              # gzipped (docs/web_console_online_2026-11.md §3)
 SITE_MIRROR = "https://os.moybyte.com/console/"
 DEV_PORT = 8321                    # serve.py's default port
 DEFAULT_OUT = os.path.join(
@@ -221,15 +222,23 @@ def default_mirrors():
     return (["http://%s:%d/console/" % (ip, DEV_PORT)] if ip else []) + [SITE_MIRROR]
 
 
-def loader_page(mirrors):
-    """The loader as the image serves it: loader.html with its mirrors
-    substituted and without its comment lines and indentation."""
-    with open(LOADER, encoding="utf-8") as f:
+def _bare(path):
+    """`path`'s text without its comment lines and indentation."""
+    with open(path, encoding="utf-8") as f:
         lines = [ln.strip() for ln in f.read().splitlines()]
-    text = "\n".join(ln for ln in lines if ln and not ln.startswith("//")) + "\n"
-    if text.count("@MIRRORS@") != 1:
-        raise SystemExit("gen_web_blob: loader.html must name @MIRRORS@ once")
-    return text.replace("@MIRRORS@", json.dumps(list(mirrors)))
+    return "\n".join(ln for ln in lines if ln and not ln.startswith("//")) + "\n"
+
+
+def loader_page(mirrors):
+    """The loader as the image serves it: loader.html with its mirrors and
+    the start's boot animation (boot_anim.js) substituted, both without their
+    comment lines and indentation."""
+    text = _bare(LOADER)
+    for mark in ("@MIRRORS@", "@BOOT_ANIM@"):
+        if text.count(mark) != 1:
+            raise SystemExit("gen_web_blob: loader.html must name %s once" % mark)
+    return (text.replace("@BOOT_ANIM@\n", _bare(BOOT_ANIM))
+            .replace("@MIRRORS@", json.dumps(list(mirrors))))
 
 
 def loader_gz(mirrors):

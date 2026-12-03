@@ -39,6 +39,8 @@ def lib():
         ("moy_pages_wants", [ctypes.c_size_t], ctypes.c_bool),
         ("moy_pages_alloc", [ctypes.c_size_t], P),
         ("moy_pages_free", [P], ctypes.c_bool),
+        ("moy_pages_grow", [P, ctypes.c_size_t], ctypes.c_bool),
+        ("moy_pages_room", [], ctypes.c_size_t),
         ("moy_pages_owns", [P], ctypes.c_bool),
         ("moy_pages_stats", [ctypes.POINTER(Stats)], None),
     ))
@@ -170,3 +172,75 @@ def test_blocks_come_and_go_all_day_and_leave_the_heap_whole(heap):
     s = stats(heap)
     assert (s.used, s.blocks, s.longest) == (0, 0, 128)
     assert heap.moy_pages_host_free_pages() == free
+
+
+def test_a_block_of_whole_pages_grows_where_it_stands(heap):
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(8 * PAGE)
+    before = entries(heap, p, 8)
+    assert heap.moy_pages_grow(p, 20 * PAGE)
+    assert entries(heap, p, 8) == before                  # its bytes stay where they were
+    assert -1 not in entries(heap, p, 20)
+    s = stats(heap)
+    assert (s.used, s.blocks, s.peak) == (20, 1, 20)
+    assert heap.moy_pages_grow(p, 12 * PAGE)              # smaller: it already holds it
+    assert stats(heap).used == 20
+    heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
+    assert entries(heap, p, 20) == [-1] * 20
+
+
+def test_a_cut_up_heap_still_grows_a_block(heap):
+    for page in range(0, 256, 6):
+        heap.moy_pages_host_pin(page)
+    free = heap.moy_pages_host_free_pages()
+    p = heap.moy_pages_alloc(4 * PAGE)
+    assert heap.moy_pages_grow(p, 24 * PAGE)
+    phys = entries(heap, p, 24)
+    assert len(set(phys)) == 24 and all(x % 6 for x in phys)
+    heap.moy_pages_free(p)
+    assert heap.moy_pages_host_free_pages() == free
+
+
+def test_a_grow_that_cannot_stand_where_it_is_leaves_the_block_as_it_was(heap):
+    a = heap.moy_pages_alloc(8 * PAGE)
+    b = heap.moy_pages_alloc(8 * PAGE)                   # right after it in the window
+    free = heap.moy_pages_host_free_pages()
+    assert not heap.moy_pages_grow(a, 9 * PAGE)
+    assert heap.moy_pages_host_free_pages() == free
+    assert stats(heap).used == 16
+    tail = heap.moy_pages_alloc(4 * PAGE + 100 * KB)      # ends inside a page
+    assert not heap.moy_pages_grow(tail, 6 * PAGE)
+    assert not heap.moy_pages_grow(a + PAGE, 9 * PAGE)    # not a block's start
+    for page in range(256):                               # no heap pages left
+        heap.moy_pages_host_pin(page)
+    assert not heap.moy_pages_grow(b, 9 * PAGE)
+    assert stats(heap).used == 16 + 6
+
+
+def test_a_grow_in_too_many_pieces_gives_back_only_what_it_took(heap):
+    for page in range(0, 256, 3):
+        heap.moy_pages_host_pin(page)
+    p = heap.moy_pages_alloc(8 * PAGE)                    # eight runs of one page
+    free = heap.moy_pages_host_free_pages()
+    assert not heap.moy_pages_grow(p, 17 * PAGE)          # nine more would be seventeen
+    assert heap.moy_pages_host_free_pages() == free
+    assert stats(heap).runs == 8
+    assert heap.moy_pages_grow(p, 16 * PAGE)
+
+
+def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s(lib):
+    lib.moy_pages_host_reset(256, 0)
+    assert lib.moy_pages_room() == 0                      # no window, no pages
+    lib.moy_pages_host_reset(256, 128)
+    assert lib.moy_pages_room() == 128 * PAGE             # the window's longest run
+    lib.moy_pages_host_reset(256, 256)
+    for page in range(0, 256, 6):                         # pieces of five pages
+        lib.moy_pages_host_pin(page)
+    room = lib.moy_pages_room()
+    assert room == 42 * 3 * PAGE + 1 * PAGE               # three of each; the last piece is three
+    p = lib.moy_pages_alloc(16 * 3 * PAGE)                # sixteen pieces, as the room counts them
+    assert p
+    assert lib.moy_pages_room() == room - 16 * 3 * PAGE
+    lib.moy_pages_free(p)
+    assert lib.moy_pages_host_errors() == 0

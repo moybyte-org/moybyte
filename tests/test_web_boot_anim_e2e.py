@@ -1,12 +1,12 @@
-"""The browser console's boot animation on the pages that start it, in Chrome.
+"""The browser page's start (page_core.html's THE START) on the pages that
+embed it, in Chrome.
 
   * The project site's hero (site/build.py's CONSOLE_JS) starts the console
     in a frame it sizes once the player says what it needs, which resizes the
-    console's glass on its first frames. The animation plays through that, to
-    its end, in a desktop shape with no gesture inside the player (its
-    AudioContext held suspended, as desktop Chrome's autoplay gate holds it,
-    so it plays silent on its own clock) and in a phone's shape (whose
-    context headless Chrome runs, so the chime's clock leads it), on a fresh
+    page's glass on its first frames. The boot animation plays through that,
+    to its end, from the player's first paint, in a desktop shape with no
+    gesture inside the player (its AudioContext held suspended, as desktop
+    Chrome's autoplay gate holds it) and in a phone's shape, on a fresh
     profile and again on the same profile's second visit.
   * The hero's stills (site/build.py's capture_stills) are shot once the
     canvas shows the console again: the page's `__moyShown` says the boot

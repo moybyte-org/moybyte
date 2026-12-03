@@ -514,17 +514,21 @@ def _kernel_splash():
     return get() if get is not None else None
 
 
-def keep_splash(th):
-    """Keep theme roles `th`'s splash palette for the kernel's next first
-    light, so the next boot lights the glass on the stored theme's ground;
-    whether it wrote (a board keeps it once, in NVS)."""
+def keep_splash(th, page=None):
+    """Keep theme roles `th`'s splash palette for the next start's first
+    light, so it lights the glass on the stored theme's ground: the kernel's
+    on a board (once, in NVS), else the browser page's (`page`, a PageLink:
+    its first paint plays the boot animation on it); whether it wrote."""
     try:
         import moy_kernel
+        keep = getattr(moy_kernel, "splash", None)
     except ImportError:
-        return False
-    keep = getattr(moy_kernel, "splash", None)
+        keep = None
     if keep is None:
-        return False
+        if page is None:
+            return False
+        page.splash(splash_pal(th))
+        return True
     try:
         return bool(keep(splash_pal(th)))
     except Exception:  # noqa: BLE001 -- a lost palette costs one boot's ground

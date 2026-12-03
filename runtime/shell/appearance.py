@@ -208,10 +208,10 @@ def _style_of(f):
     return f.get("style", "classic") if type(f) is dict else "classic"
 
 
-def _keep_splash(th):
-    """The next boot's first light on theme roles `th` (console.keep_splash)."""
+def _keep_splash(th, page):
+    """The next start's first light on theme roles `th` (console.keep_splash)."""
     from console import keep_splash
-    return keep_splash(th)
+    return keep_splash(th, page)
 
 
 class Appearance:
@@ -1596,7 +1596,7 @@ class Appearance:
         if persist:
             ws.system.set("theme", self.theme_name, persist=False)
             ws.system.set("theme_variant", self.theme_variant)
-            _keep_splash(ws.theme_colors)
+            _keep_splash(ws.theme_colors, getattr(ws, "page", None))
         self._layouts = {}
         self._choices = None
         ws.set_render_scale(self.render_scale())
