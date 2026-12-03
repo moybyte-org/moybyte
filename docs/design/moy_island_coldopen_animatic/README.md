@@ -10,16 +10,18 @@ pixel art is drawn.
 ## Files
 
 - `index.html` — offline browser player (no CDN, opens directly over `file://`)
-  running the scripted 41.5 s reel (498 frames at 12 fps) on the shared
+  running the scripted `45.0 s` reel (`540 frames` at `12 fps`) on the shared
   `384×240` world canvas, with Desk (`340×200`) and T-Deck (`320×240`) integer
   crops, a Safe Box guide (`x=38..348, y=26..214`), procedural WebAudio SFX and
   `M1..M6` cue beds, a proportional 16-shot scrubber, per-shot loop, and the
   1-second hold-any-button skip ring (active immediately from `0.0 s`).
-- `boards.png` — 2× contact sheet (`680×400` per panel, 24 key frames across
-  all 16 shots, two frames for major two-beat actions) rendered directly from
-  `index.html`'s indexed `MOY64` engine for quick review without playback.
-- `build_boards.py` — regenerates `boards.png` from `index.html` and verifies
-  zero off-palette pixels.
+- `boards.png` — 2× contact sheet (`680×400` per panel, `28` key frames in a
+  `4×7` grid across all 16 shots, covering every gem arrival, live zone break,
+  and guardian beat) rendered directly from `index.html`'s indexed `MOY64`
+  engine for quick review without playback.
+- `build_boards.py` — syntax-checks `index.html`, verifies shot/beat timing
+  invariants on the `0.25 s` grid, regenerates `boards.png`, and checks zero
+  off-palette pixels.
 
 ## How to Run
 
@@ -44,51 +46,81 @@ python3 docs/design/moy_island_coldopen_animatic/build_boards.py
 
 ---
 
-## Timing Notes
+## Round 1 — Consequence Restructure (`45.0 s` / `540 fr`)
 
-The animatic plays the script's exact 41.5 s timings verbatim. Timing every
-beat at real speed surfaces a few pacing issues — most notably across the
-consequence section (`24.0–36.5 s`):
+Revised Shots 07–12 per owner direction (2026-12-03) to put cause and effect in
+one shot so young children immediately connect *gem → zone → guardian*,
+removing the old two-pass redundancy between the distant wide panorama and the
+guardian montage.
 
-### 1. Does the guardian montage + Cog block (`24.0–36.5 s`) drag?
+### What changed and why
 
-**Yes — structurally, as a 12.5 s plateau right after Shot 07.** Shot 07
-(`20.0–24.0 s`) already shows all five zones breaking one by one across the
-bay. Immediately cutting through all five zones a second time (Shots 08–12,
-`8.5 s`) and then Cog's arrival and empty sockets (Shots 13–14, `4.0 s`) keeps
-Moy passive for **16.5 consecutive seconds** (`20.0–36.5 s`, 40% of the reel).
-For ages 4–8 itching to press a button, this is where fingers reach for
-hold-to-skip.
+- **Shot 07 shortened (`4.00 s → 1.00 s`, `-3.00 s`):** Dropped the long wide
+  panorama of all five distant breakages. Kept a crisp `1.0 s` wide connecting
+  beat of the five bright gem trails leaving Castle Hill and fanning across the
+  bay over the five still-intact zones (*"five gems, five directions"*).
+- **Cause + break + reaction fused in Shots 08–12:** Each guardian shot now
+  opens briefly on the **intact** zone, streaks that guardian's gem into frame,
+  breaks the environment live on impact, and flows straight into the guardian's
+  in-character reaction:
+  - **Shot 08 — Brick Valley (`1.50 s → 2.75 s`, `+1.25 s`):** Removed the
+    repeated double-streak. Zip finishes one braking halt on the right shoulder,
+    watches the red gem hit the straight terracotta road and ripple it outward
+    into bouncy spaghetti coils, flinches, and holds a wide-eyed guilty stare
+    with a sliding sweatdrop.
+  - **Shot 09 — Chord Cove (`1.50 s → 2.75 s`, `+1.25 s`):** Opens with waves,
+    musical notes, and the pixel fish travelling *forwards* R→L. On the blue
+    gem's splash + vinyl scratch, notes and fish halt and reverse L→R tail-first
+    while Chill never looks up or back, resuming the foot-tap and giving one
+    unfazed nod.
+  - **Shot 10 — Paint Peak (`1.75 s → 3.50 s`, `+1.75 s`):** Opens in vivid
+    full colour with happy yellow Doodle. The yellow gem clangs into the bucket
+    and triggers a live top-to-bottom `MOY64` bath-drain sweep pulling colour
+    down the mountain and right down Doodle's beret and body into monochrome
+    grey (leaving only the yellow gem warm). Gives Doodle's look-down, horror
+    gasp, camera glare, and grey lens splat + clean wipe room to breathe before
+    Shot 11.
+  - **Shot 11 — Foley Theatre (`2.00 s → 3.25 s`, `+1.25 s`):** Opens on a lit,
+    chasing marquee with pulsing rooftop sound rings. The green gem knocks the
+    marquee dark L→R and kills audio into a `0.50 s` vacuum silence before
+    preserving Boom's full `2.0 s` pop-out, inhale, screen-shaking roar, and
+    falling cloud plop.
+  - **Shot 12 — Maze Meadow (`1.75 s → 2.75 s`, `+1.00 s`):** Drops instantly
+    into quiet from Boom (preserving the **Boom → Grim** comedic pairing).
+    Orderly hedges clack-shuffle sideways and the patrolling guard-bot spins
+    dizzy on the obsidian gem's landing, then preserves Grim's full `1.75 s`
+    step-out, `0.50 s` deadpan hold, dry *"hmmph"* smirk, exit, and peeking pink
+    bunny ear.
+- **Preserved intact:** Shots 01–06 (`0.00–20.00 s`), Shot 13 (`2.50 s`),
+  Shot 14's full **`1.0 s` empty-socket hold** (`39.00–40.00 s`), Shot 15
+  (`2.75 s`), Shot 16 (`2.25 s+`), the flat-block stand-in rule, and strict
+  `MOY64` compliance (`0` off-palette pixels verified across all `28` panels).
 
-Inside that block, individual shots pull in opposite directions:
+### Where the time went (`41.50 s → 45.00 s`, net `+3.50 s` / `+42 fr`)
 
-- **Shot 08 (Zip at Brick Valley, `1.50 s`) both repeats and rushes.** The
-  audience already saw Zip streak twice in Shot 01, skid in Shot 04, mash in
-  Shot 05, and bolt right in Shot 06. Cramming a third double-pass (`0.35 s`
-  L→R, `0.15 s` gap, `0.40 s` skid R→L) plus a guilty stare (`0.60 s`) into
-  1.5 s feels hectic while adding no new character information.
-- **Shot 09 (Chill, `1.50 s`) has spare frames.** One lounging nod while notes
-  and a backwards fish drift past reads cleanly in `1.25 s` (15 frames).
-- **Shot 10 (Doodle, `1.75 s`) is cramped, not slow.** Four separate beats sit
-  inside 21 frames: look down at grey belly (`0.45 s`) → horror gasp
-  (`0.30 s`) → glare & brush whip (`0.30 s`) → splat stick (`0.35 s`) + wipe
-  down (`0.35 s`). The gasp-to-glare snap barely lands before the brush whips,
-  and the wiping splat collides with the hard silence cut into Shot 11.
-- **Shots 11 & 12 (Boom `2.00 s` → Grim `1.75 s`) are the strongest comedic
-  pair in the whole montage.** Boom's `0.35 s` silence → screen-shaking roar →
-  cloud plop cutting straight to Grim's icy `0.50 s` deadpan hold and peeking
-  pink bunny ear plays at exact comic pitch. Keep both intact.
-- **Shot 13 (Cog, `2.50 s`) + Shot 14 (Empty sockets, `1.50 s`):** Shot 14's
-  full `1.0 s` socket beat is essential for young children. In Shot 13, Cog's
-  `0.55 s` walk-in from screen left can start mid-stride on cut (`-0.25 s`) so
-  the endless blueprint hits sooner.
+| Shot | Before | After | Delta | Where the frames go |
+|---|---:|---:|---:|---|
+| 01–06 (Setup, Escalation, Burst) | `20.00 s` | `20.00 s` | `0.00 s` | Unchanged |
+| 07 (Bay Split) | `4.00 s` | `1.00 s` | `-3.00 s` | Five-trail fan only; distant breakages moved into 08–12 |
+| 08 (Valley: Gem & Zip) | `1.50 s` | `2.75 s` | `+1.25 s` | Intact road + gem hit + spaghetti ripple + guilty stare (no double streak) |
+| 09 (Cove: Gem & Chill) | `1.50 s` | `2.75 s` | `+1.25 s` | Forwards motion + splash scratch + live reversal + tail-first fish & nod |
+| 10 (Peak: Gem & Doodle) | `1.75 s` | `3.50 s` | `+1.75 s` | Full colour + bucket clang + `0.75 s` bath-drain + uncramped gasp & splat wipe |
+| 11 (Theatre: Gem & Boom) | `2.00 s` | `3.25 s` | `+1.25 s` | Lit marquee + blackout drop into `0.50 s` dead silence + full Boom payoff |
+| 12 (Meadow: Gem & Grim) | `1.75 s` | `2.75 s` | `+1.00 s` | Neat maze + obsidian gem + hedge shuffle & spinning bot + full Grim beat |
+| 13–16 (Cog, Sockets, Moy, Map) | `9.00 s` | `9.00 s` | `0.00 s` | Shifted `+3.50 s`; Cog's `1.0 s` socket beat intact |
+| **Total** | **`41.50 s`** | **`45.00 s`** | **`+3.50 s`** | **`540 frames` at `12 fps`** |
 
-### 2. Other beats outside `24.0–36.5 s`
+---
+
+## Remaining Timing Notes (for Rounds 2–3)
+
+Watching the `45.0 s` cut highlights smaller polish candidates outside the
+Round 1 restructure (all on the `0.25 s` / 3-frame grid):
 
 - **Shot 01 tail (`2.65–3.50 s`, `0.85 s` post-gag hold):** After Zip's faster
   reverse pass finishes at `2.65 s`, holding the wide terrace for nearly a full
-  second softens the cut into Moy polishing. Cutting at `3.00 s` (`-0.50 s`)
-  keeps the opening brisk without losing sunrise peace.
+  second softens the cut into Moy polishing; trimming to `3.00 s` (`-0.50 s`)
+  keeps the opening brisk.
 - **Shot 02 boot sag (`7.35–8.00 s`, `0.65 s`):** Tight — the audio droop must
   begin immediately after the `7.20 s` A-click so the sagging boot registers
   before cutting to the CRT close-up.
@@ -96,36 +128,10 @@ Inside that block, individual shots pull in opposite directions:
   (`17.00–17.75 s`) lands cleanly — do not trim it. Starting Zip's shocked
   double-take slightly earlier (`18.65 s`, overlapping Moy's cloth settling)
   gives the gulp an extra 2–3 frames before Zip bolts right.
-- **Shot 07 tail (`22.40–24.00 s`, `1.60 s` after impact #5):** Holding 1.6 s
-  on the wide after Brick Valley's spaghetti-coil bounce drags right before
-  entering the montage. Trimming `0.75 s` (`4.00 s → 3.25 s`) snaps straight
-  from impact #5 into the montage.
-- **Shot 15 (`2.75 s`):** Stoop + cloth shake (`0.75 s`) + camera turn, shrug,
-  and picture bubble (`1.20 s`) + hop away (`0.80 s`) is brisk for a 4-year-old
-  parsing the 5-gem arrow bubble. Giving Shot 15 `+0.25 s` (`3.00 s`) makes the
-  heart of the cold open land warmer.
-
-### 3. Proposed Cuts
-
-Two concrete ways to tighten the reel (preserving the `0.25 s` / 3-frame grid):
-
-- **Option A — Conservative trim (`-2.00 s` → `39.50 s`, keeps all 16 shots):**
-  - Shot 01 `3.50 → 3.00 s` (`-0.50 s`: shorter tail after Zip's second pass).
-  - Shot 07 `4.00 → 3.25 s` (`-0.75 s`: cut sooner after impact #5).
-  - Shot 08 `1.50 → 1.00 s` (`-0.50 s`: drop the L→R streak; open straight on
-    Zip skidding in R→L beside the coiled bricks and guilty-staring at the gem).
-  - Shot 09 `1.50 → 1.25 s` (`-0.25 s`).
-  - Shot 10 `1.75 → 2.00 s` (`+0.25 s`: lets Doodle's horror gasp and splat
-    wipe breathe cleanly before Boom's silent hold).
-  - Shot 13 `2.50 → 2.25 s` (`-0.25 s`: start Cog already entering left).
-  - Shot 15 `2.75 → 3.00 s` (`+0.25 s`: extra breathing room on Moy's picture
-    bubble).
-  - Result: `24.0–36.5 s` drops from `12.50 s` to `11.75 s`, the two cramped
-    beats (Doodle, Moy's bubble) gain air, and total runtime drops to `39.50 s`.
-
-- **Option B — Bolder montage cut (`-3.00 s` → `38.50 s`, 15 shots):**
-  - Everything in Option A, **plus cut Shot 08 entirely** (`-1.00 s` further):
-    Zip has already starred in Shots 01, 04, 05, and 06. Ending Shot 07 on
-    Brick Valley's spaghetti boing and cutting straight to the four unintroduced
-    guardians (**Chill → Doodle → Boom → Grim**) removes the redundant Zip
-    beat and trims Beat 4 from `12.50 s` down to `10.75 s`.
+- **Shot 13 walk-in (`36.00–36.55 s`):** Starting Cog already mid-stride on cut
+  (`-0.25 s`) gets to the endless blueprint gag sooner without touching Shot
+  14's `1.0 s` empty-socket hold.
+- **Shot 15 (`40.00–42.75 s`, `2.75 s`):** Stoop + cloth shake (`0.75 s`),
+  camera turn + picture bubble (`1.20 s`), and step-off (`0.80 s`) is brisk for
+  a four-year-old reading the 5-gem arrow bubble; adding `+0.25 s` (`3.00 s`)
+  would let the emotional turn sit warmer.

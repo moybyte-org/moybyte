@@ -17,7 +17,7 @@ DIR = Path(__file__).resolve().parent
 INDEX_HTML = DIR / "index.html"
 OUT_PNG = DIR / "boards.png"
 
-# 24 key frames (4x6 grid): 1 per shot, 2 for shots with a major two-part action
+# 28 key frames (4x7 grid): 1-3 per shot covering every gem arrival, live zone break & guardian beat
 PANELS = [
     ("01",  1.65, "Shot 01 (0.0-3.5 s) - Sunrise & Zip",
      "Zip rockets L->R across terrace leaving smoke; 0.4 s peace, then blasts back R->L."),
@@ -37,35 +37,43 @@ PANELS = [
      "Total silence: bulged machine, hovering finger, mouse pffft and falling loose bolt."),
     ("06b", 18.28, "Shot 06b (17.0-20.0 s) - The Burst",
      "After 2-fr flash: 5 gems pop upward-right like corks; Moy tumbles, Zip bolts right."),
-    ("07a", 21.12, "Shot 07a (20.0-24.0 s) - Gems Arc L->R",
-     "5 colour-coded comet arcs strike every 0.45 s: Peak drains grey, Maze shuffles."),
-    ("07b", 23.20, "Shot 07b (20.0-24.0 s) - Five Broken Zones",
-     "Peak stone-grey, Maze scrambled, Cove reversed, Theatre dark, Valley spaghetti coils."),
-    ("08",  25.10, "Shot 08 (24.0-25.5 s) - Guardian: Zip",
-     "Zip streaks L->R, skids back R->L staring guiltily left at curled bricks & red gem."),
-    ("09",  26.30, "Shot 09 (25.5-27.0 s) - Guardian: Chill",
-     "Chill lounges down-right unfazed while notes & tail-first fish scroll backwards."),
-    ("10a", 27.55, "Shot 10a (27.0-28.75 s) - Grey Doodle",
-     "Monochrome-grey Doodle checks grey belly and gasps; fallen yellow gem holds glint."),
-    ("10b", 28.22, "Shot 10b (27.0-28.75 s) - Lens Splat",
-     "Doodle glares dead-centre into camera; grey paint splat sticks 0.35 s & squeaks off."),
-    ("11a", 29.62, "Shot 11a (28.75-30.75 s) - Boom Bellows",
-     "After 0.35 s silence, Boom roars outward shaking frame 4 px with shockwave rings."),
-    ("11b", 30.38, "Shot 11b (28.75-30.75 s) - Cloud Plop",
+    ("07",  20.75, "Shot 07 (20.0-21.0 s) - Five Gems Split",
+     "1.0 s bay beat: 5 gem trails leave Castle Hill in 5 directions; zones still intact."),
+    ("08a", 21.92, "Shot 08a (21.0-23.75 s) - Valley Gem Hit",
+     "Red gem slams intact brick road -> bricks ripple into spaghetti coils; Zip flinches."),
+    ("08b", 22.90, "Shot 08b (21.0-23.75 s) - Zip Guilty Stare",
+     "Coiled spaghetti road & pulsing red gem left; Zip stares guiltily with sweatdrop."),
+    ("09a", 24.56, "Shot 09a (23.75-26.5 s) - Cove Gem Splash",
+     "Blue gem splashes bottom-right -> notes & fish halt on scratch and reverse L->R."),
+    ("09b", 25.60, "Shot 09b (23.75-26.5 s) - Chill Unbothered",
+     "Tail-first fish & reversed notes drift past Chill; Chill nods down-right unfazed."),
+    ("10a", 27.64, "Shot 10a (26.5-30.0 s) - Peak Bath-Drain",
+     "Yellow gem clangs bucket -> top-down bath-drain strips colour down Peak & Doodle."),
+    ("10b", 28.55, "Shot 10b (26.5-30.0 s) - Grey Doodle Gasps",
+     "All-grey Doodle checks grey belly & gasps (beret pops); only yellow gem stays warm."),
+    ("10c", 29.35, "Shot 10c (26.5-30.0 s) - Grey Lens Splat",
+     "Doodle glares dead-centre into camera; grey splat sticks 0.4 s & wipes cleanly off."),
+    ("11a", 30.76, "Shot 11a (30.0-33.25 s) - Theatre Blackout",
+     "Green gem slams beside door -> lit marquee snaps dark L->R into 0.5 s dead silence."),
+    ("11b", 32.02, "Shot 11b (30.0-33.25 s) - Boom Bellows",
+     "Boom pops out, inhales huge & roars outward shaking frame 4 px with shockwaves."),
+    ("11c", 32.80, "Shot 11c (30.0-33.25 s) - Cloud Plop",
      "Bewildered cloud drops from top and PLOPS flat on theatre roof; Boom blinks upward."),
-    ("12",  31.72, "Shot 12 (30.75-32.5 s) - Guardian: Grim",
-     "Instant quiet: Grim deadpans 0.5 s, smirks & exits; pink bunny ear peeks left hedge."),
-    ("13a", 33.35, "Shot 13a (32.5-35.0 s) - Endless Blueprint",
+    ("12a", 33.80, "Shot 12a (33.25-36.0 s) - Maze Shuffles",
+     "Instant quiet: obsidian gem lands -> hedges clack-shuffle & guard-bot spins dizzy."),
+    ("12b", 35.22, "Shot 12b (33.25-36.0 s) - Grim & Bunny Ear",
+     "Grim holds 0.5 s deadpan, smirks & ducks back inside; pink bunny ear peeks left."),
+    ("13a", 36.85, "Shot 13a (36.0-38.5 s) - Endless Blueprint",
      "Cog marches in L->R and flicks blueprint streaming endlessly right past Moy's feet."),
-    ("13b", 34.62, "Shot 13b (32.5-35.0 s) - Hatch Freeze",
+    ("13b", 38.12, "Shot 13b (36.0-38.5 s) - Hatch Freeze",
      "Cog flips open the empty crown hatch and freezes rigid; march cuts off abruptly."),
-    ("14",  35.85, "Shot 14 (35.0-36.5 s) - Empty Sockets CU",
+    ("14",  39.35, "Shot 14 (38.5-40.0 s) - Empty Sockets CU",
      "After wrench tink-tink: 1.0 s hold as Cog's goggles scan 5 hollow sockets & slump."),
-    ("15a", 37.70, "Shot 15a (36.5-39.25 s) - Moy's Bubble",
+    ("15a", 41.20, "Shot 15a (40.0-42.75 s) - Moy's Bubble",
      "Moy picks up cloth, faces camera with shrug + picture-only 5-gem arrow bubble."),
-    ("15b", 38.92, "Shot 15b (36.5-39.25 s) - Moy Steps Out",
+    ("15b", 42.42, "Shot 15b (40.0-42.75 s) - Moy Steps Out",
      "Moy hops briskly right toward the castle steps, glancing back once with a warm smile."),
-    ("16",  41.20, "Shot 16 (39.25-41.5 s+) - Island Hub Map",
+    ("16",  44.70, "Shot 16 (42.75-45.0 s+) - Island Hub Map",
      "Centred BG-ISLAND-MAP: 5 broken zones, beacons blink, Maze Meadow pulses + Moy pin."),
 ]
 
@@ -88,18 +96,38 @@ def load_font(size: int, bold: bool = False):
     return ImageFont.load_default()
 
 
-def extract_engine_js() -> str:
+def extract_engine_js() -> tuple[str, str]:
     html = INDEX_HTML.read_text(encoding="utf-8")
+    s0 = html.index("<script>") + len("<script>")
+    s1 = html.index("</script>", s0)
+    full_script = html[s0:s1]
     start_tag = "/* === ENGINE_START === */"
     end_tag = "/* === ENGINE_END === */"
     i0 = html.index(start_tag) + len(start_tag)
     i1 = html.index(end_tag)
-    return html[i0:i1]
+    return html[i0:i1], full_script
 
 
 def render_panels_via_node(engine_js: str, times: list[float]) -> tuple[int, int, list[bytes], set[tuple[int, int, int]]]:
     runner = f"""
 {engine_js}
+// Guard script-to-engine timing invariants (contiguous 0.25 s grid, beats, skip target).
+let prevEnd = 0;
+for (const s of SHOTS) {{
+  if (Math.abs(s.start - prevEnd) > 1e-9) throw new Error("Shot gap before " + s.code);
+  const d = s.end - s.start;
+  if (Math.abs(d * 4 - Math.round(d * 4)) > 1e-9) throw new Error("Non-0.25s shot " + s.code);
+  prevEnd = s.end;
+}}
+if (Math.abs(prevEnd - TOTAL_DURATION) > 1e-9) throw new Error("TOTAL_DURATION mismatch: " + prevEnd);
+if (Math.abs(SKIP_TARGET_T - SHOTS[SHOTS.length - 1].start) > 1e-9) throw new Error("SKIP_TARGET_T mismatch");
+let prevBeat = 0;
+for (const b of BEATS) {{
+  if (Math.abs(b.start - prevBeat) > 1e-9) throw new Error("Beat gap before " + b.name);
+  prevBeat = b.end;
+}}
+if (Math.abs(prevBeat - TOTAL_DURATION) > 1e-9) throw new Error("BEATS end mismatch: " + prevBeat);
+
 const times = {json.dumps(times)};
 const palette = [];
 for (let i = 0; i < 64; i++) {{
@@ -109,6 +137,7 @@ const bufs = [];
 let w = 0, h = 0;
 for (const t of times) {{
   const res = renderFrame(t, "desk", {{ showLabels: true, showSafeBox: false }});
+  renderFrame(t, "tdeck", {{ showLabels: true, showSafeBox: false }});
   w = res.w; h = res.h;
   bufs.push(Buffer.from(res.rgba.buffer, res.rgba.byteOffset, res.rgba.byteLength));
 }}
@@ -137,11 +166,12 @@ for (const b of bufs) process.stdout.write(b);
 
 
 def main() -> int:
-    engine_js = extract_engine_js()
+    engine_js, full_script = extract_engine_js()
+    subprocess.run(["node", "--check"], input=full_script.encode("utf-8"), check=True)
     times = [p[1] for p in PANELS]
     w, h, frames, pal_set = render_panels_via_node(engine_js, times)
 
-    # Verify strict MOY64 compliance across every pixel of all 24 frames!
+    # Verify strict MOY64 compliance across every pixel of all 28 frames!
     off_palette = 0
     for idx, fb in enumerate(frames):
         img1x = Image.frombytes("RGBA", (w, h), fb).convert("RGB")
@@ -156,7 +186,7 @@ def main() -> int:
 
     scale = 2
     pw, ph = w * scale, h * scale  # 680 x 400
-    cols, rows = 4, 6
+    cols, rows = 4, 7
     pad = 20
     gap_x = 18
     gap_y = 18
@@ -184,7 +214,7 @@ def main() -> int:
     )
     draw.text(
         (pad, pad + 34),
-        "24 key frames across 16 shots (41.5 s / 498 fr @ 12 fps) - Desk 340x200 at 2x (680x400) - Rendered directly from index.html",
+        "28 key frames across 16 shots (45.0 s / 540 fr @ 12 fps, Round 1) - Desk 340x200 at 2x (680x400) - Rendered directly from index.html",
         fill=(152, 162, 189),
         font=f_sub,
     )
