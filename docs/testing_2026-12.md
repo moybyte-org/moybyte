@@ -518,13 +518,8 @@ flash and boot.
 
 | board | target |
 |---|---|
-| T-Deck, Guition S3 | 9 min |
-| CoreS3 | 8 min (it grows: it gains the compiled tier and every shared check its board.toml admits) |
-| Guition P4, Waveshare P4 | 10–11 min |
-| Elecrow P4 | 12 min |
-| XIAO Zero | 8 min |
-| C3 Zero | 15 min |
-| **a pass of every board** | **25 min wall**: build, flash, boot, the longest suite (the C3), the pair stage |
+| every board, console or Zero | 15 min (owner, 2026-12-03: the budget a nightly pass of every board can afford; faster where a board can get there; #102) |
+| **a pass of every board** | **35 min wall**: build, flash, boot, the longest suite, the pair stage |
 
 Appendix A1 has today's numbers beside these. How the consoles get there:
 

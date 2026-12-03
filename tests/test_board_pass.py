@@ -559,7 +559,7 @@ def test_a_suite_past_its_target_is_flagged_and_one_within_it_is_not(bench, caps
     out = capsys.readouterr().out
     rows = {ln.split()[0]: ln for ln in out.splitlines() if ln.split()[:1] in (["tdeck"], ["p4"])}
     assert "!" in rows["tdeck"] and "!" not in rows["p4"], out
-    assert "tdeck: its suite ran 16m09s, past its target 9m" in out, out
+    assert "tdeck: its suite ran 16m09s, past its target 15m" in out, out
     assert "p4: its suite ran" not in out
 
 
