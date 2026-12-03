@@ -83,6 +83,10 @@ moybyte_idf_component esp_driver_ppa
 #      THIS board the C6 runs Elecrow's factory slave, which this build never
 #      touches; README records what hosted 2.12 against it reports.
 moybyte_patch_esp_hosted_bump esp32p4
+# Its copy of each received frame in PSRAM: lwIP holds it until the socket is
+# read, and a download read slowly held a TCP window of internal SRAM (the
+# lib and tools/patch_hosted_rx_psram.py say why).
+moybyte_patch_hosted_rx_psram
 
 # 2d) Un-static esp_native_code_free_all (#66) -- shared with the T-Deck.
 #     Mainline's ports/esp32/main.c has the identical grow-only
