@@ -231,9 +231,10 @@ typedef struct {
     // The scan buffer a frame is rotated into, before any op writes it: the
     // pointer's plane puts its stamp back (moy_cursor.h). NULL: none.
     void (*claim)(void *ctx, int fb);
-    // A stale rect of scan buffer `src` copied into `dst` at the same place,
-    // in portrait pixels: what the copy carried of the plane's stamp is
-    // scrubbed at dst's show. NULL: none.
+    // A stale rect of scan buffer `src` about to be copied into `dst` at the
+    // same place, in portrait pixels, said before the copy reads `src`: what
+    // it carries of the plane's stamp is scrubbed at dst's show, and the
+    // plane stamps `src` no more until then. NULL: none.
     void (*carried)(void *ctx, int dst, int src, int x, int y, int w, int h);
     void *ctx;
 } moy_rot_ops_t;

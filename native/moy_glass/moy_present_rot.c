@@ -589,11 +589,11 @@ void moy_rot_flush(moy_rot_t *r) {
                 r->grown++;
                 continue;
             }
-            rot(r, nb, false, fb, r->pw, r->ph, s->x, s->y, front, r->pw, r->ph, s->x,
-                s->y, s->w, s->h, 0);
             if (o->carried != NULL) {
                 o->carried(o->ctx, fb, front, s->x, s->y, s->w, s->h);
             }
+            rot(r, nb, false, fb, r->pw, r->ph, s->x, s->y, front, r->pw, r->ph, s->x,
+                s->y, s->w, s->h, 0);
             ops++;
             r->copies++;
         }

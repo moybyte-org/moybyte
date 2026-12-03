@@ -55,6 +55,7 @@ every lock is empty and nothing blocks.
 | `mp_task`, the VM | the VM's heap and every Python object, which no other task touches; the kernel's tables | the locks below |
 | `moy_loop`, the frame while no VM runs | the frame loop's state, the glass and input stages | the VM's own: it exists only while the VM does not |
 | `moy_input` | the input rings the ISRs fill, the event queue | the ISRs' spinlock (`moy_input.c`'s `ISR_LOCK`); `moy_sync.h`'s lock |
+| `moy_cursor`, the pointer plane's follower (the P4s) | the scanned buffer's stamp, the pointer and the mice's untaken motion, read | the plane's lock, taken only by a trylock (`native/moy_glass/moy_cursor.h`); the input stage's sequence count (`moy_input_pointer_ahead`); woken by a task notification |
 | `moy_audio`, `moy_mic`, `midi` | the mixer, the microphone's ring, a MIDI port's ring | the output's mixer lock (`moy_aud_out.c`), a critical section (`moy_mic.c`), one writer per ring (`moy_midi.c`) |
 | `moy_media` | its stream's state and buffers | the stream's mutex (`moy_media.c`) |
 | `moy_fetch`, `moy_lora`, `usbdisk` | their request rows | a critical section (`moy_fetch.c`), the radio's timed mutex (`moy_lora.c`), a binary semaphore (`moy_usbdisk.c`); each woken by a task notification |

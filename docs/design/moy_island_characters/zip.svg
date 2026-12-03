@@ -1,0 +1,415 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="756" viewBox="0 0 1120 756">
+  <rect width="1120" height="756" fill="#f7ece2"/>
+  <rect x="0" y="0" width="1120" height="74" fill="#fff1e8"/>
+  <line x1="0" y1="74" x2="1120" y2="74" stroke="#c2c3c7" stroke-width="2"/>
+  <rect x="28" y="18" width="12" height="38" rx="6" fill="#ff004d" stroke="#000000" stroke-width="2"/>
+  <text x="52" y="39" font-family="system-ui, sans-serif" font-weight="800" font-size="24" fill="#000000">Zip</text>
+  <text x="52" y="59" font-family="system-ui, sans-serif" font-size="13" fill="#5f574f">Guardian of Maps &amp; Levels · Brick Valley</text>
+  <text x="720" y="38" text-anchor="end" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#5f574f">MOY64 PALETTE</text>
+  <rect x="730" y="22" width="22" height="22" rx="5" fill="#ff004d" stroke="#000000" stroke-width="2"/><text x="741" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#5f574f">8</text><rect x="764" y="22" width="22" height="22" rx="5" fill="#7e2553" stroke="#000000" stroke-width="2"/><text x="775" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#5f574f">2</text><rect x="798" y="22" width="22" height="22" rx="5" fill="#ff77a8" stroke="#000000" stroke-width="2"/><text x="809" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#5f574f">14</text><rect x="832" y="22" width="22" height="22" rx="5" fill="#fff1e8" stroke="#000000" stroke-width="2"/><text x="843" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#5f574f">7</text><rect x="866" y="22" width="22" height="22" rx="5" fill="#ffec27" stroke="#000000" stroke-width="2"/><text x="877" y="58" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" fill="#5f574f">10</text>
+
+  <rect x="28" y="92" width="446" height="278" rx="16" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+  <text x="46" y="116" font-family="system-ui, sans-serif" font-weight="700" font-size="12.5" fill="#5f574f">FRONT VIEW · CUTOUT RIG</text>
+  <g id="char-zip" transform="translate(64,148) scale(1.12)">
+    <g class="moy-rig">
+      <g class="part-back-prop">
+          <circle cx="4" cy="142" r="9" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+          <circle cx="-10" cy="134" r="6" fill="#c2c3c7" stroke="#000000" stroke-width="4"/>
+        </g>
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="39" y="56" width="22" height="24" rx="6" fill="#fff1e8"/><circle cx="53" cy="68" r="5.5" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="71" y="54" width="24" height="26" rx="6" fill="#fff1e8"/><circle cx="86" cy="67" r="6" fill="#000000"/></g>
+          <path d="M 38 52 L 60 56" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M 94 50 L 72 55" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 44 92 Q 66 118 88 92 Z" fill="#fff1e8" stroke="#000000" stroke-width="5.5" stroke-linejoin="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+  </g>
+  <text x="298" y="116" font-family="system-ui, sans-serif" font-weight="700" font-size="11" fill="#5f574f">NAMED SVG GROUPS</text>
+  <circle cx="298" cy="144" r="3.5" fill="#ff004d" stroke="#000000" stroke-width="1.5"/><text x="308" y="148" font-family="ui-monospace, monospace" font-size="11.5" fill="#292929">part-back-prop (smoke)</text><circle cx="298" cy="168" r="3.5" fill="#ff004d" stroke="#000000" stroke-width="1.5"/><text x="308" y="172" font-family="ui-monospace, monospace" font-size="11.5" fill="#292929">part-feet (sneakers)</text><circle cx="298" cy="192" r="3.5" fill="#ff004d" stroke="#000000" stroke-width="1.5"/><text x="308" y="196" font-family="ui-monospace, monospace" font-size="11.5" fill="#292929">part-body</text><circle cx="298" cy="216" r="3.5" fill="#ff004d" stroke="#000000" stroke-width="1.5"/><text x="308" y="220" font-family="ui-monospace, monospace" font-size="11.5" fill="#292929">part-eyes</text><circle cx="298" cy="240" r="3.5" fill="#ff004d" stroke="#000000" stroke-width="1.5"/><text x="308" y="244" font-family="ui-monospace, monospace" font-size="11.5" fill="#292929">part-mouth</text><circle cx="298" cy="264" r="3.5" fill="#ff004d" stroke="#000000" stroke-width="1.5"/><text x="308" y="268" font-family="ui-monospace, monospace" font-size="11.5" fill="#292929">part-outfit (sweatband)</text>
+
+  <rect x="492" y="92" width="212" height="278" rx="16" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+  <text x="598" y="116" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="12.5" fill="#5f574f">3/4 VIEW</text>
+  <g id="char-zip-34" transform="translate(520,154) scale(1.0)">
+    <g class="moy-rig">
+      <g class="part-back-prop">
+          <circle cx="4" cy="142" r="9" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+          <circle cx="-10" cy="134" r="6" fill="#c2c3c7" stroke="#000000" stroke-width="4"/>
+        </g>
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 32 15 L 103 15 Q 113 15 113 25 L 113 49 Q 113 55 119 55 L 136 55 Q 147 55 147 67 L 147 117 Q 147 135 129 135 L 31 135 Q 15 135 15 117 L 15 34 Q 15 15 32 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 147 118 L 147 119 Q 147 135 129 135 L 31 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="34" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 32 15 L 103 15 Q 113 15 113 25 L 113 49 Q 113 55 119 55 L 136 55 Q 147 55 147 67 L 147 117 Q 147 135 129 135 L 31 135 Q 15 135 15 117 L 15 34 Q 15 15 32 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="51" y="56" width="22" height="24" rx="6" fill="#fff1e8"/><circle cx="65" cy="68" r="5.5" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="83" y="54" width="24" height="26" rx="6" fill="#fff1e8"/><circle cx="98" cy="67" r="6" fill="#000000"/></g>
+          <path d="M 50 52 L 72 56" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M 106 50 L 84 55" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 56 92 Q 78 118 100 92 Z" fill="#fff1e8" stroke="#000000" stroke-width="5.5" stroke-linejoin="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="102" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="94" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+  </g>
+
+  <text x="722" y="96" font-family="system-ui, sans-serif" font-weight="700" font-size="12" fill="#5f574f">EXPRESSIONS (4)</text>
+  
+          <rect x="720" y="104" width="176" height="114" rx="12" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(762,114) scale(0.52)">
+            <g class="moy-rig">
+      <g class="part-back-prop">
+          <circle cx="4" cy="142" r="9" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+          <circle cx="-10" cy="134" r="6" fill="#c2c3c7" stroke="#000000" stroke-width="4"/>
+        </g>
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="39" y="56" width="22" height="24" rx="6" fill="#fff1e8"/><circle cx="53" cy="68" r="5.5" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="71" y="54" width="24" height="26" rx="6" fill="#fff1e8"/><circle cx="86" cy="67" r="6" fill="#000000"/></g>
+          <path d="M 38 52 L 60 56" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M 94 50 L 72 55" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 44 92 Q 66 118 88 92 Z" fill="#fff1e8" stroke="#000000" stroke-width="5.5" stroke-linejoin="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+            
+          </g>
+          <text x="808" y="210" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="11.5" fill="#292929">Hyped</text>
+        
+          <rect x="910" y="104" width="176" height="114" rx="12" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(952,114) scale(0.52)">
+            <g class="moy-rig">
+      <g class="part-back-prop">
+          <circle cx="4" cy="142" r="9" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+          <circle cx="-10" cy="134" r="6" fill="#c2c3c7" stroke="#000000" stroke-width="4"/>
+        </g>
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="40" y="62" width="21" height="16" rx="4" fill="#fff1e8"/><rect x="52" y="67" width="8" height="9" rx="2" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="72" y="62" width="21" height="16" rx="4" fill="#fff1e8"/><rect x="84" y="67" width="8" height="9" rx="2" fill="#000000"/></g>
+          <path d="M 38 61 L 62 61" stroke="#000000" stroke-width="5" stroke-linecap="round"/>
+          <path d="M 70 59 L 94 63" stroke="#000000" stroke-width="5" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 51 99 L 81 99" fill="none" stroke="#000000" stroke-width="5.5" stroke-linecap="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+            
+          </g>
+          <text x="998" y="210" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="11.5" fill="#292929">Impatient</text>
+        
+          <rect x="720" y="228" width="176" height="114" rx="12" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(762,238) scale(0.52)">
+            <g class="moy-rig">
+      <g class="part-back-prop">
+          <circle cx="4" cy="142" r="9" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+          <circle cx="-10" cy="134" r="6" fill="#c2c3c7" stroke="#000000" stroke-width="4"/>
+        </g>
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="38" y="55" width="24" height="26" rx="7" fill="#fff1e8"/><circle class="part-pupil-left" cx="52" cy="68" r="5.5" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="71" y="55" width="24" height="26" rx="7" fill="#fff1e8"/><circle class="part-pupil-right" cx="84" cy="68" r="5.5" fill="#000000"/></g>
+        </g>
+      <g class="part-mouth"><ellipse cx="66" cy="100" rx="9" ry="11" fill="#7e2553" stroke="#000000" stroke-width="5"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+            
+          </g>
+          <text x="808" y="334" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="11.5" fill="#292929">Skidding</text>
+        
+          <rect x="910" y="228" width="176" height="114" rx="12" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(952,238) scale(0.52)">
+            <g class="moy-rig">
+      <g class="part-back-prop">
+          <circle cx="4" cy="142" r="9" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+          <circle cx="-10" cy="134" r="6" fill="#c2c3c7" stroke="#000000" stroke-width="4"/>
+        </g>
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <path d="M 41 72 Q 50 59 60 72" fill="none" stroke="#000000" stroke-width="6" stroke-linecap="round"/>
+          <path d="M 73 72 Q 82 59 92 72" fill="none" stroke="#000000" stroke-width="6" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 46 94 Q 66 111 86 94" fill="none" stroke="#000000" stroke-width="6.5" stroke-linecap="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+            
+          </g>
+          <text x="998" y="334" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="11.5" fill="#292929">Picnic Calm</text>
+        
+
+  <text x="30" y="388" font-family="system-ui, sans-serif" font-weight="700" font-size="13" fill="#5f574f">SIGNATURE POSES &amp; RUNNING GAGS — NEVER WAITS — ALREADY GONE BEFORE THE SCENE STARTS.</text>
+  
+          <rect x="28" y="398" width="342" height="330" rx="16" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(110,456) scale(1.0)">
+            <g class="moy-rig">
+      <g class="part-back-prop">
+              <circle cx="-18" cy="142" r="14" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+              <circle cx="-38" cy="134" r="10" fill="#c2c3c7" stroke="#000000" stroke-width="5"/>
+              <circle cx="-54" cy="144" r="7" fill="#fff1e8" stroke="#000000" stroke-width="4"/>
+              <line x1="-22" y1="68" x2="-58" y2="68" stroke="#ffec27" stroke-width="6" stroke-linecap="round"/>
+              <line x1="-14" y1="92" x2="-46" y2="92" stroke="#ff004d" stroke-width="6" stroke-linecap="round"/>
+            </g>
+      <g class="part-feet">
+              <g class="part-foot-left">
+                <polygon points="17.6,127.7 58.4,144.2 50.1,164.6 9.3,148.1" fill="#ff004d" stroke="#000000" stroke-width="7" stroke-linejoin="round"/>
+                <polygon points="15.3,144.0 50.5,158.3 47.9,164.8 12.7,150.5" fill="#fff1e8"/>
+              </g>
+              <g class="part-foot-right">
+                <polygon points="98.8,138.2 140.8,119.5 149.7,139.6 107.7,158.3" fill="#ff004d" stroke="#000000" stroke-width="7" stroke-linejoin="round"/>
+                <polygon points="108.9,151.2 145.5,134.9 148.3,141.3 111.8,157.6" fill="#fff1e8"/>
+              </g>
+            </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="39" y="56" width="22" height="24" rx="6" fill="#fff1e8"/><circle cx="53" cy="68" r="5.5" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="71" y="54" width="24" height="26" rx="6" fill="#fff1e8"/><circle cx="86" cy="67" r="6" fill="#000000"/></g>
+          <path d="M 38 52 L 60 56" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M 94 50 L 72 55" stroke="#000000" stroke-width="4.5" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 44 92 Q 66 118 88 92 Z" fill="#fff1e8" stroke="#000000" stroke-width="5.5" stroke-linejoin="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+          </g>
+          <text x="199" y="690" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="15" fill="#000000">Mid-Sprint</text>
+          <text x="199" y="710" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#5f574f">Smoking sneakers &amp; speed blur</text>
+        
+          <rect x="390" y="398" width="342" height="330" rx="16" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(472,456) scale(1.0)">
+            <g class="moy-rig">
+      <g class="part-back-prop">
+              <circle cx="156" cy="144" r="15" fill="#fff1e8" stroke="#000000" stroke-width="5"/>
+              <circle cx="174" cy="132" r="11" fill="#c2c3c7" stroke="#000000" stroke-width="5"/>
+            </g>
+      <g class="part-feet">
+              <g class="part-foot-left">
+                <polygon points="29.0,138.6 71.3,126.5 77.3,147.7 35.0,159.8" fill="#ff004d" stroke="#000000" stroke-width="7" stroke-linejoin="round"/>
+                <polygon points="37.2,152.9 73.7,142.4 75.7,149.2 39.2,159.6" fill="#fff1e8"/>
+              </g>
+              <g class="part-foot-right">
+                <polygon points="89.1,137.5 132.1,128.3 136.7,149.8 93.7,159.0" fill="#ff004d" stroke="#000000" stroke-width="7" stroke-linejoin="round"/>
+                <polygon points="96.3,152.3 133.5,144.4 135.0,151.2 97.8,159.1" fill="#fff1e8"/>
+              </g>
+            </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="38" y="55" width="24" height="26" rx="7" fill="#fff1e8"/><circle class="part-pupil-left" cx="52" cy="68" r="5.5" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="71" y="55" width="24" height="26" rx="7" fill="#fff1e8"/><circle class="part-pupil-right" cx="84" cy="68" r="5.5" fill="#000000"/></g>
+        </g>
+      <g class="part-mouth"><ellipse cx="66" cy="100" rx="9" ry="11" fill="#7e2553" stroke="#000000" stroke-width="5"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+          </g>
+          <text x="561" y="690" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="15" fill="#000000">Panic Skid</text>
+          <text x="561" y="710" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#5f574f">Runs back in from the wrong side</text>
+        
+          <rect x="752" y="398" width="342" height="330" rx="16" fill="#fff1e8" stroke="#c2c3c7" stroke-width="1.5"/>
+          <g transform="translate(834,456) scale(1.0)">
+            <g class="moy-rig">
+      
+      <g class="part-feet">
+          <g class="part-foot-left">
+            <rect x="16" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="20" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="30" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+          <g class="part-foot-right">
+            <rect x="84" y="130" width="48" height="24" rx="10" fill="#ff004d" stroke="#000000" stroke-width="7"/>
+            <rect x="88" y="146" width="40" height="6" rx="3" fill="#fff1e8"/><rect x="98" y="134" width="14" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      <g class="part-body">
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="#ff004d"/>
+      <path d="M 15 118 L 145 118 L 145 119 Q 145 135 127 135 L 33 135 Q 15 135 15 119 Z" fill="#7e2553"/>
+      <rect x="28" y="28" width="22" height="10" rx="5" fill="#ff77a8"/>
+      
+      <path d="M 34 15 L 95 15 Q 105 15 105 25 L 105 49 Q 105 55 111 55 L 133 55 Q 145 55 145 67 L 145 117 Q 145 135 127 135 L 33 135 Q 15 135 15 117 L 15 34 Q 15 15 34 15 Z" fill="none" stroke="#000000" stroke-width="8" stroke-linejoin="round"/>
+    </g>
+      <g class="part-eyes">
+          <g class="part-eye-left"><rect x="40" y="62" width="21" height="16" rx="4" fill="#fff1e8"/><rect x="52" y="67" width="8" height="9" rx="2" fill="#000000"/></g>
+          <g class="part-eye-right"><rect x="72" y="62" width="21" height="16" rx="4" fill="#fff1e8"/><rect x="84" y="67" width="8" height="9" rx="2" fill="#000000"/></g>
+          <path d="M 38 61 L 62 61" stroke="#000000" stroke-width="5" stroke-linecap="round"/>
+          <path d="M 70 59 L 94 63" stroke="#000000" stroke-width="5" stroke-linecap="round"/>
+        </g>
+      <g class="part-mouth"><path d="M 51 99 L 81 99" fill="none" stroke="#000000" stroke-width="5.5" stroke-linecap="round"/></g>
+      <g class="part-outfit">
+          <g class="part-sweatband">
+            <path d="M 16 38 Q -18 28 -26 42 Q -10 48 16 46 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <path d="M 16 44 Q -16 54 -22 68 Q -4 62 16 52 Z" fill="#fff1e8" stroke="#000000" stroke-width="6" stroke-linejoin="round"/>
+            <rect x="13" y="34" width="94" height="18" rx="6" fill="#fff1e8" stroke="#000000" stroke-width="6"/>
+            <rect x="17" y="40" width="86" height="6" rx="2" fill="#ffec27"/>
+          </g>
+        </g>
+      
+    </g>
+          </g>
+          <text x="923" y="690" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="15" fill="#000000">Foot-Tap Wait</text>
+          <text x="923" y="710" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#5f574f">Already at the exit, impatient</text>
+        
+</svg>

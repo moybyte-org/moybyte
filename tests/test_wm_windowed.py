@@ -5378,3 +5378,113 @@ def test_a_window_with_no_memory_for_its_buffer_is_refused_not_retried(tmp_path)
     ws.open_settings()
     drv.frame(1 / 30)
     assert ws.wm.z_order == ["settings"]
+
+
+def _told(ws):
+    told = []
+    say = ws.notices.notice
+    ws.notices.notice = lambda title, sub="", kind="ok", ms=6000: (told.append(title),
+                                                                  say(title, sub, kind, ms))
+    return told
+
+
+def _settings_window(tmp_path):
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    drv.frame(1 / 30)
+    ws.open_settings()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    return ws, drv, ws.wm.windows["settings"]
+
+
+def test_a_maximise_with_no_room_comes_back_as_it_was_and_keeps_drawing(tmp_path):
+    """A maximise whose full-screen buffer finds no memory, even with the
+    WM's caches given back, puts the window back where it stood at the
+    size it had, its buffer made again at that size: the person is told
+    once, its content draws again, and the frames after it run (on the
+    Guition P4 a refused buffer left Settings with no context and every
+    frame raising)."""
+    ws, drv, win = _settings_window(tmp_path)
+    rect = (win.x, win.y, win.w, win.h)
+    bw, bh = win.buf.w, win.buf.h
+    root = ws.wm.root_canvas
+    told = _told(ws)
+    made = root.new_layer
+
+    def small_only(w, h):
+        if w * h > bw * bh:
+            raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+        return made(w, h)
+
+    root.new_layer = small_only
+    ws.wm.toggle_max(win)
+    assert not win.full() and (win.x, win.y, win.w, win.h) == rect
+    assert win.buf is not None and win.ctx is not None
+    assert (win.buf.w, win.buf.h) == (bw, bh)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    assert told == ["Not enough memory"]
+    assert ws.wm.windows.get("settings") is win and not win.minimized
+    assert not win._buf_stale, "its content was not drawn again"
+    del root.new_layer
+    ws.wm.toggle_max(win)
+    drv.frame(1 / 30)
+    assert win.full() and win.buf.w == root.w
+
+
+def test_a_window_buffer_takes_the_wms_caches_back_before_it_is_refused(tmp_path):
+    """Where the glass has no room for a window's buffer, the caches the WM
+    holds (the overlays' snapshots, the home's retained frame, the drag
+    backdrop) go back one at a time and the buffer is asked again: the
+    maximise lands with nobody told."""
+    ws, drv, win = _settings_window(tmp_path)
+    wm = ws.wm
+    root = wm.root_canvas
+    told = _told(ws)
+    made = root.new_layer
+    freed = []
+    release = wm.release_cache
+
+    def counted():
+        got = release()
+        freed.append(got)
+        return got
+
+    wm.release_cache = counted
+
+    def after_a_release(w, h):
+        if not any(freed):
+            raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+        return made(w, h)
+
+    root.new_layer = after_a_release
+    wm.toggle_max(win)
+    del root.new_layer
+    assert any(freed)
+    assert win.full() and win.buf.w == root.w
+    drv.frame(1 / 30)
+    assert told == []
+
+
+def test_a_window_with_no_room_at_either_size_closes_and_the_frames_run(tmp_path):
+    """A resize whose buffer finds no room at the new size nor at the old
+    one hides the window and closes it at the frame's end, the person told
+    once; no frame raises after it."""
+    ws, drv, win = _settings_window(tmp_path)
+    root = ws.wm.root_canvas
+    told = _told(ws)
+
+    def no_room(w, h):
+        raise MemoryError("memory allocation failed, allocating %d bytes" % (2 * w * h))
+
+    root.new_layer = no_room
+    ws.wm.toggle_max(win)
+    for _ in range(4):
+        drv.frame(1 / 30)
+    del root.new_layer
+    assert "settings" not in ws.wm.windows
+    assert told == ["Not enough memory"]
+    ws.open_settings()
+    drv.frame(1 / 30)
+    assert "settings" in ws.wm.windows

@@ -99,6 +99,7 @@ class _Win:
         self.saved = None             # full screen: the rect a restore puts
                                       # back (x, y, w, h); None while restored
         self._content = None          # content_rect's last answer
+        self.built = None             # (x, y, w, h, saved, row, docked) its buffer was made for
         self.docked = None            # the rect it stands in, docked in a host's
                                       # pane (the desk Editor's Run slot): no
                                       # frame and no strip; None: a window

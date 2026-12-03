@@ -552,12 +552,23 @@ void moy_input_loop_point(int32_t x, int32_t y, bool down, bool edge);
 void moy_input_loop_tail(void);
 void moy_input_vm_fresh(void);
 
+// The one function every mouse's motion calls (moy_hidin_mouse, from the
+// task that wrote it), or NULL for none: the pointer's plane wakes on it
+// (native/moy_glass/moy_cursor.h, FOLLOW).
+void moy_input_watch_motion(void (*moved)(void));
+
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The cursor a Pointer holds, or NULL for another object (modmoy_input.c).
 moy_input_ptr_t *moy_input_pointer_ptr(mp_obj_t o);
 // Where a Pointer stands and whether it shows (visible, once touched); false
 // for another object (modmoy_input.c): a compositor's pointer plane reads it.
 bool moy_input_pointer_at(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
+// THE POINTER AHEAD: where the next frame's pointer stage will put Pointer
+// `o` and whether it will show it (moy_hidin_ahead over the mice the loop
+// takes from: the USB host's, the BLE mouse's). From any task, while the frame
+// runs: false while the loop's pointer stage is moving it, to ask again, and
+// for another object.
+bool moy_input_pointer_ahead(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
 #endif
 
 #endif // MOY_INPUT_H

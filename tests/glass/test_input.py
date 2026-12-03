@@ -87,6 +87,46 @@ def test_the_led_bar_is_a_processs_and_dark_when_it_ends(board):
     assert after == 0 and shown == bytes(3 * n), got
 
 
+# A frame that costs `ms`: the console's input step spins first (a CPU-bound
+# paint, as a slow surface's is), and `ws._slow` puts it back.
+_SLOW = """
+import time
+_r = ws.router
+_h = _r.handle_input
+def _slow():
+    t = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t) < %d:
+        pass
+    _h()
+_r.handle_input = _slow
+ws._slow = lambda: setattr(_r, 'handle_input', _h)
+"""
+
+
+@needs("console", "windowed", "dsi", "usb_host")
+def test_the_pointer_follows_the_mouse_while_a_frame_takes_100_ms(board):
+    """The plane's follower (native/moy_glass/moy_cursor.h, FOLLOW): while
+    every frame takes 100 ms the pointer still moves at the mouse's rate --
+    the follower stamps the scanned buffer many times a frame -- and ends
+    where the frames' pointer is."""
+    if not board.pyval("__import__('moy_usb').console_on()", strict=True):
+        import pytest
+        pytest.skip("the USB host is lent to the drive")
+    board.pyexec("ws.pointer.place(600, 300)", strict=True)
+    s0 = board.pyval("ws.comp.cursor_state()", strict=True)
+    board.pyexec(_SLOW % 100, strict=True)
+    try:
+        _mouse(board, 125, 250, 2)                      # two seconds, 128 px each way
+    finally:
+        board.pyexec("ws._slow()\ndel ws._slow", strict=True)
+    board.drain(0.5)
+    s1 = board.pyval("ws.comp.cursor_state()", strict=True)
+    ticks, follows = s1[6] - s0[6], s1[7] - s0[7]
+    assert follows >= 100, "%d follower stamps over %d loops in two seconds" % (follows, ticks)
+    at = board.pyval("(ws.pointer.x, ws.pointer.y)", strict=True)
+    assert s1[1] and (s1[2], s1[3]) == tuple(at), (s1, at)
+
+
 # The kernel's own USB mouse (moy_usb.bench): reports applied as a mouse's
 # are, `n` at `hz`, each moving `dx` (64 one way, 64 back), `b` held, `wheel`
 # notches each, then one with nothing held.
@@ -137,11 +177,11 @@ def test_the_pointer_is_the_compositors_plane_through_moves_clicks_and_the_wheel
         finally:
             board.pyexec("ws.wm.draw_stack = ws._glass_full[1]\ndel ws._glass_full", strict=True)
         assert full == 0, "%d of %d frames took the full stack" % (full, frames)
-        bound, shown, px, py, _stamps, moves, _ticks = board.pyval("ws.comp.cursor_state()",
-                                                                  strict=True)
+        bound, shown, px, py, _stamps, moves, _ticks, follows = board.pyval(
+            "ws.comp.cursor_state()", strict=True)
         at = board.pyval("(ws.pointer.x, ws.pointer.y, ws.pointer.visible)", strict=True)
         assert bound and shown and (px, py) == tuple(at[:2]) and at[2], (bound, shown, px, py, at)
-        assert moves > 0, "the loop never moved the plane between shows"
+        assert moves + follows > 0, "nothing moved the plane between shows"
         board.pyexec("ws.pointer.place(%d, %d)" % (x + w // 2, y + th // 2), strict=True)
         _mouse(board, 100, 2, 1)                        # onto the title strip's middle
         _mouse(board, 100, 6, 0, b=1)                   # a click held six reports
