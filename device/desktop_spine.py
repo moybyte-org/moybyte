@@ -61,6 +61,7 @@ import wire_links
 import moybyte
 import scheduler
 from mem_census import mark as _census
+from wm import bezel as _wm_bezel
 
 
 class Desktop:
@@ -200,16 +201,19 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
                 return False
             r = getattr(ws, "render_scale", 1)
             ox, oy, scale = g[0] * r, g[1] * r, g[2] * r
+            # the letterbox the console paints around a game (wm.bezel)
+            sys_canvas.bezel = _wm_bezel(ws)
+            bz = sys_canvas.bezel_wire()
             if fold:
                 # the touch pad standing in the bands is the glass the fold keeps
                 scr = sys_canvas.front_scratch(game.w, game.h)
                 took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr,
-                                          ws.tpad.shows()), frames())
+                                          bz, ws.tpad.shows()), frames())
             else:
                 # the touch pad standing in the bands is the console's glass
-                bezel = getattr(ws.wm, "mode", None) != "desktop" and not ws.tpad.shows()
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bezel),
-                                   frames())
+                keep = getattr(ws.wm, "mode", None) == "desktop" or ws.tpad.shows()
+                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bz,
+                                          keep), frames())
         if took:
             ws.perf.perf_push(loop, front=True)
         return took
