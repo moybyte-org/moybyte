@@ -12,6 +12,7 @@
 #ifndef MOY_WASM_FOOTPRINT_H
 #define MOY_WASM_FOOTPRINT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // The run thread's stack: its size, and whether it lives in PSRAM. Each board
@@ -135,6 +136,42 @@ static inline void moy_wasm_footprint(uint64_t memory, uint64_t module_len,
     uint64_t p = moy_wasm_piece(pool, pages_from);
     big = big > p ? big : p;
     *block = moy_wasm_heap_block(big > module_len ? big : module_len);
+}
+
+// The bytes of a load's peak that are pages (moy_wasm_piece): the pool and,
+// for AOT, the file or the linear memory, whichever is more (the file is
+// freed before the memory is made); for the interpreter, the file and the
+// memory both. 0 on a board with no page window.
+static inline uint64_t moy_wasm_paged(uint64_t memory, uint64_t module_len, bool interp,
+                                      uint64_t pages_from)
+{
+    if (!pages_from) {
+        return 0;
+    }
+    uint64_t file = moy_wasm_file_read(memory, module_len, pages_from);
+    uint64_t pool = interp ? moy_wasm_interp_pool_bytes(module_len)
+                           : moy_wasm_pool_bytes(module_len);
+    uint64_t f = moy_wasm_piece(file, pages_from) ? 0 : file;
+    uint64_t m = moy_wasm_piece(memory, pages_from) ? 0 : memory;
+    uint64_t p = moy_wasm_piece(pool, pages_from) ? 0 : pool;
+    return p + (interp ? f + m : (f > m ? f : m));
+}
+
+// The free PSRAM a load can count on for its `total`: all of `free_` where
+// none of it is pages; else no more than the one-piece part and the whole
+// pages the heap's free blocks hold (`room`, moy_pages_room) once its
+// largest one-piece block, the text, has taken its place, which may cost
+// that block and two pages of room. A heap in pieces too small for pages
+// reads as less free than it holds, so the fit sends a load it would fail.
+static inline uint64_t moy_wasm_usable(uint64_t free_, uint64_t room, uint64_t total,
+                                       uint64_t paged, uint64_t block)
+{
+    if (paged == 0) {
+        return free_;
+    }
+    uint64_t placed = block + 2u * 65536u;
+    uint64_t u = (room > placed ? room - placed : 0) + (total > paged ? total - paged : 0);
+    return u < free_ ? u : free_;
 }
 
 // A load's footprint for an INTERPRETED session (main.wasm, no module for

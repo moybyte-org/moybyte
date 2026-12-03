@@ -40,6 +40,7 @@ def lib():
         ("moy_pages_alloc", [ctypes.c_size_t], P),
         ("moy_pages_free", [P], ctypes.c_bool),
         ("moy_pages_grow", [P, ctypes.c_size_t], ctypes.c_bool),
+        ("moy_pages_room", [], ctypes.c_size_t),
         ("moy_pages_owns", [P], ctypes.c_bool),
         ("moy_pages_stats", [ctypes.POINTER(Stats)], None),
     ))
@@ -226,3 +227,20 @@ def test_a_grow_in_too_many_pieces_gives_back_only_what_it_took(heap):
     assert heap.moy_pages_host_free_pages() == free
     assert stats(heap).runs == 8
     assert heap.moy_pages_grow(p, 16 * PAGE)
+
+
+def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s(lib):
+    lib.moy_pages_host_reset(256, 0)
+    assert lib.moy_pages_room() == 0                      # no window, no pages
+    lib.moy_pages_host_reset(256, 128)
+    assert lib.moy_pages_room() == 128 * PAGE             # the window's longest run
+    lib.moy_pages_host_reset(256, 256)
+    for page in range(0, 256, 6):                         # pieces of five pages
+        lib.moy_pages_host_pin(page)
+    room = lib.moy_pages_room()
+    assert room == 42 * 3 * PAGE + 1 * PAGE               # three of each; the last piece is three
+    p = lib.moy_pages_alloc(16 * 3 * PAGE)                # sixteen pieces, as the room counts them
+    assert p
+    assert lib.moy_pages_room() == room - 16 * 3 * PAGE
+    lib.moy_pages_free(p)
+    assert lib.moy_pages_host_errors() == 0

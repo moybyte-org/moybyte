@@ -134,6 +134,25 @@ static size_t pg_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
 
+// A free block's whole pages a run could take: the heap rounds a request
+// up to its size class's step before it looks (pg_step), the run is aligned
+// to a page (up to one lost in front) and carries a tail and a header (one
+// more behind).
+static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *user) {
+    (void)heap;
+    size_t lost = pg_step(b.size) + 2u * MOY_PAGE;
+    if (!b.used && b.size > lost) {
+        *(size_t *)user += (b.size - lost) / MOY_PAGE * MOY_PAGE;
+    }
+    return true;
+}
+
+static size_t pg_room(void) {
+    size_t n = 0;
+    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &n);
+    return n;
+}
+
 static void pg_take(void *run, size_t bytes, uint32_t *phys) {
     uint32_t n = (uint32_t)((bytes + MOY_PAGE - 1u) / MOY_PAGE);
     uint32_t id = mmu_ll_get_entry_id(PG_MMU, (uint32_t)(uintptr_t)run);
@@ -193,7 +212,7 @@ static void pg_unlock(void) {
 }
 
 static const moy_pages_ops_t s_ops = {
-    pg_run_alloc, pg_run_free, pg_largest, pg_take, pg_map, pg_unmap,
+    pg_run_alloc, pg_run_free, pg_largest, pg_room, pg_take, pg_map, pg_unmap,
     pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
 };
 

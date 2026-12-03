@@ -745,6 +745,10 @@ def test_the_footprint_is_the_boards_own_arithmetic():
 
 _PAGED_SHIM = r"""
 #include "moy_wasm_footprint.h"
+uint64_t paged(uint64_t m, uint64_t n, int interp, uint64_t from)
+{ return moy_wasm_paged(m, n, interp != 0, from); }
+uint64_t usable(uint64_t f, uint64_t room, uint64_t t, uint64_t p, uint64_t b)
+{ return moy_wasm_usable(f, room, t, p, b); }
 void fp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
 { moy_wasm_footprint(m, n, from, t, b); }
 void ifp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
@@ -769,7 +773,9 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
         pytest.skip(native_build.explain_no_cc())
     U64, P64 = ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64)
     lib = native_build.load_cdll(path, (("fp", [U64, U64, U64, P64, P64], None),
-                                        ("ifp", [U64, U64, U64, P64, P64], None)))
+                                        ("ifp", [U64, U64, U64, P64, P64], None),
+                                        ("paged", [U64, U64, ctypes.c_int, U64], U64),
+                                        ("usable", [U64] * 5, U64)))
 
     def call(fn, memory, module, pages_from):
         t, b = ctypes.c_uint64(), ctypes.c_uint64()
@@ -791,6 +797,21 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     total, block = call(lib.ifp, *doom, paged)
     assert total == call(lib.ifp, *doom, 0)[0]
     assert block == heap(32 * 1024 + 737565 // 6)  # file and memory pages, the pool not
+
+
+    # What of the peak is pages, and the free a load can count on: a heap
+    # in pieces too small for pages reads as less free than it holds.
+    pool = 256 * 1024 + 737565 // 4
+    assert lib.paged(*doom, 0, paged) == pool + 30 * 65536     # the memory outlasts the file
+    assert lib.paged(*doom, 0, 0) == 0
+    assert lib.paged(*doom, 1, paged) == 737565 + 30 * 65536   # file and memory; pool one piece
+    total, block = call(lib.fp, *doom, paged)
+    p = lib.paged(*doom, 0, paged)
+    mb = 1024 * 1024
+    assert lib.usable(9 * mb, 0, total, 0, block) == 9 * mb    # nothing paged: the free total
+    assert lib.usable(9 * mb, 8 * mb, total, p, block) > total     # room to spare: it fits
+    tight = lib.usable(4 * mb, 2 * mb, total, p, block)
+    assert tight == 2 * mb - block - 2 * 65536 + total - p and tight < total
 
 
 def test_the_engine_and_the_host_twin_share_one_statement_of_the_rule():

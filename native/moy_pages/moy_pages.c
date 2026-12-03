@@ -278,6 +278,17 @@ bool moy_pages_free(void *p) {
     return true;
 }
 
+size_t moy_pages_room(void) {
+    if (P.pages == 0) {
+        return 0;
+    }
+    size_t heap = P.ops->room();
+    P.ops->lock();
+    size_t window = (size_t)longest_free() * MOY_PAGE;
+    P.ops->unlock();
+    return heap < window ? heap : window;
+}
+
 void moy_pages_stats(moy_pages_stats_t *out) {
     memset(out, 0, sizeof(*out));
     if (P.pages == 0) {

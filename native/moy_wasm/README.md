@@ -443,7 +443,11 @@ block (which the linear memory takes back), the pool, the module's own size
 for the text and data the loader maps, and the run stack. The largest block
 it needs is the text's on a board whose big blocks are pages (the file, the
 pool and the memory need none: `moy_wasm_footprint.h`'s `pages_from`), and
-the biggest of the four elsewhere. It over-counts the
+the biggest of the four elsewhere. There the free total the kernel's VM-stop
+verdict counts (`native/moy_play/moy_play_stop.c`) is what the heap's pieces
+give as whole pages once the text has its block (`moy_wasm_usable`,
+`moy_pages_room`), so a heap cut too fine for pages stops the VM for the
+load, as it did when the memory needed one block. It over-counts the
 text by the module's relocations and symbols, so a cart it passes has the
 room. A `par` lane is not in it: a lane whose stack or instance cannot be
 made takes no items, and the session's core runs them all. That shape is

@@ -49,6 +49,9 @@ typedef struct {
     void (*run_free)(void *run);
     // The heap's largest free block.
     size_t (*largest)(void);
+    // The bytes of whole pages its free blocks could give as runs, each
+    // block's alignment, tail and size-class rounding left out.
+    size_t (*room)(void);
     // The physical page numbers of the pages a run's `bytes` touch, the
     // lines of those bytes under its heap address dropped (no further: the
     // rest of a last page is the heap's).
@@ -101,6 +104,11 @@ bool moy_pages_free(void *p);
 // The window's addresses, [lo, hi), both 0 where there is none: read by
 // code that runs with the caches off (the PSRAM pointer check's wrap).
 extern uintptr_t moy_pages_lo, moy_pages_hi;
+// The bytes a block of pages could be made of now: the whole pages the
+// heap's free blocks hold (moy_pages_ops_t's `room`), at most the window's
+// longest free run; 0 where there is no window. A walk of the heap: for a
+// decision about a load, not a frame.
+size_t moy_pages_room(void);
 // True for an address inside the window.
 bool moy_pages_owns(const void *p);
 void moy_pages_stats(moy_pages_stats_t *out);
