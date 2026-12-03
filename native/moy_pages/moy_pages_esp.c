@@ -47,8 +47,9 @@ bool IRAM_ATTR __wrap_esp_psram_check_ptr_addr(const void *p) {
 #include "esp_mmu_map.h"
 #include "esp_psram.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "hal/mmu_ll.h"
+#include "moy_kmem.h"
+#include "moy_platform.h"
 #include "soc/ext_mem_defs.h"
 
 #if CONFIG_IDF_TARGET_ESP32P4
@@ -64,8 +65,7 @@ bool IRAM_ATTR __wrap_esp_psram_check_ptr_addr(const void *p) {
 #define PG_HOLD 16u                     // entries written under one hold of the spinlock
 
 static portMUX_TYPE s_mmu = portMUX_INITIALIZER_UNLOCKED;
-static SemaphoreHandle_t s_lock;
-static StaticSemaphore_t s_lock_mem;
+static moy_mutex_t s_lock = MOY_MUTEX_INIT;
 #if CONFIG_IDF_TARGET_ESP32P4
 static uint32_t s_entry_flags;
 #endif
@@ -177,20 +177,19 @@ static void pg_unmap(uintptr_t va, uint32_t n) {
 }
 
 static void *pg_meta_alloc(size_t n) {
-    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
-    return p != NULL ? p : heap_caps_malloc(n, MALLOC_CAP_8BIT);
+    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
 static void pg_meta_free(void *p) {
-    heap_caps_free(p);
+    moy_kfree(p);
 }
 
 static void pg_lock(void) {
-    xSemaphoreTake(s_lock, portMAX_DELAY);
+    moy_mutex_lock(&s_lock);
 }
 
 static void pg_unlock(void) {
-    xSemaphoreGive(s_lock);
+    moy_mutex_unlock(&s_lock);
 }
 
 static const moy_pages_ops_t s_ops = {
@@ -220,7 +219,6 @@ void moy_pages_boot(void) {
     s_entry_flags = SOC_MMU_PSRAM_VALID | SOC_MMU_ACCESS_PSRAM
                     | (mmu_ll_cache_encryption_enabled() ? SOC_MMU_PSRAM_SENSITIVE : 0u);
 #endif
-    s_lock = xSemaphoreCreateMutexStatic(&s_lock_mem);
     pg_unmap((uintptr_t)base, (uint32_t)(want / MOY_PAGE));
     moy_pages_init(&s_ops, (uintptr_t)base, (uint32_t)(want / MOY_PAGE));
 }
