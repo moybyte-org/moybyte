@@ -71,8 +71,15 @@ void moy_store_unlock(void);
 #define PERIOD_US (1000000u / MOY_BOOT_PLAY_FPS)
 // The band a frame is drawn through (moy_scr.h): internal SRAM, so the
 // frame's overdraw never reaches PSRAM, which the VM booting beside it
-// lives in; each row is copied out once.
+// lives in; each row is copied out once. A scanning panel's two bands are
+// internal SRAM of their own, taken beside the VM's boot: as tall as they
+// can be (a band costs its frame a fixed overhead) with the boot's internal
+// low water still the one it reaches without them.
+#if MOY_BOOT_PLAY_SCAN
+#define BAND_ROWS 12
+#else
 #define BAND_ROWS 16
+#endif
 #if !MOY_BOOT_PLAY_SCAN
 _Static_assert(BAND_ROWS % 8 == 0
                && MOY_KERNEL_PANEL_W % 8 == 0 && MOY_KERNEL_PANEL_H % 8 == 0,
