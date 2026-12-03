@@ -302,6 +302,31 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows);
 void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
                        int rows);
 
+// THE GAME WINDOW: on a panel that keeps its pixels and is larger than the
+// game, which rect of it a flush ships. A folded flush whose geometry is the
+// one whose black bezels the glass holds ships the game's rect alone; the
+// first folded flush, or a geometry or rotation change, ships the whole panel
+// and lays them. A KEPT-GLASS fold (moy_fold_keep) ships the game's rect unless
+// the frame around it changed, and leaves no bezels for a later fold to keep.
+// A flush the fold did not take ships the whole panel, and the bezels are
+// gone; so does anything else the panel shows outside the fold (the caller's
+// `glass->valid = false`).
+typedef struct {
+    bool valid;                 // the glass holds the bezels of this geometry
+    int rot, ox, oy, vw, vh, scale;
+} moy_fold_glass_t;
+
+// VM side, with the feeder idle, after moy_fold_consume (`folded`, its answer).
+// `geom`'s panel and rotation are read, its window is not. True: ship `win`,
+// the physical rect (x, y, w, h) the game's rect lands on, rounded outward to
+// `align` (a power of two; the panel's draw rounding) and clamped to the
+// panel. False: ship the whole panel (`win` untouched).
+bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
+                     const moy_fold_rot_t *geom, int align, int win[4]);
+
+// That rect alone, for the fold's geometry as it stands.
+void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]);
+
 // The same mapping over a packed LOGICAL window, for a frame that is not the
 // root's (the kernel's band, moy_axs_kband): the `w` x `rows` window at
 // (x, y), its rows packed at `src`, into the PHYSICAL rect it lands on, its
