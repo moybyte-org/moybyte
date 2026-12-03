@@ -843,7 +843,7 @@ def kind_choice(c, builds):
         if b["variant"] not in [v for v, _l, _ver in chans]:
             chans.append((b["variant"], b["variant_label"], b["version"]))
     if len(chans) > 1:
-        out.append('<fieldset class="chan"><legend>Channel</legend>%s</fieldset>' % "".join(
+        out.append('<fieldset class="chan flashonly"><legend>Channel</legend>%s</fieldset>' % "".join(
             '<label><input type="radio" name="chan-%s" value="%s"%s> %s%s</label>'
             % (cid, v, " checked" if i == 0 else "", label,
                ' <span class="ver">%s</span>' % ver if ver else "")
@@ -853,10 +853,13 @@ def kind_choice(c, builds):
 
 def choice_css():
     """The CSS that shows a card's lines for the kind and channel picked, and
-    none of a kind until one is (`kind_choice`): `:has`, so with no script."""
+    none of a kind until one is (`kind_choice`), and on a board that updates
+    itself, nothing a cable flash uses while Update is picked: `:has`, so
+    with no script."""
     rules = [".board:not(:has(.kinds input:checked)) [data-kind]{display:none}",
              ".board:has(.kinds input[value=update]:checked) [data-kind=install],"
              ".board:has(.kinds input[value=install]:checked) [data-kind=update]{display:none}"]
+    rules.append(".board.selfup:has(.kinds input[value=update]:checked) .flashonly{display:none}")
     for v in VARIANTS:
         rules.append(".board:has(.chan input[value=%s]:checked) [data-chan]:not([data-chan=%s])"
                      "{display:none}" % (v[0], v[0]))
@@ -896,6 +899,10 @@ def flash_cards(cards):
             li.append('<p class="fwmeta" %s>%s</p>' % (tag(b), " &middot; ".join(bits)))
         cable_update = any(b["kind"] == "update" for b in builds)
         if not cable_update:
+            # Its Update is the board's own, over Wi-Fi: picked, the card is
+            # the choice and the note, and what only a cable flash uses goes
+            # (`flashonly`, choice_css).
+            li[0] = li[0].replace('class="board"', 'class="board selfup"', 1)
             li.append('<p class="fwnote selfup" data-kind="update">%s</p>'
                       % c.get("self_update", SELF_UPDATE))
         li.append("<p%s>%s</p>" % ("" if cable_update else ' data-kind="install"', c["prep"]))
@@ -904,23 +911,23 @@ def flash_cards(cards):
         dls = "".join(
             '<a class="btn dl" %s href="%s" download>Download the .bin</a>' % (tag(b), b["url"])
             for b in builds)
-        li.append('<p class="confirm" hidden></p><p class="act">'
+        li.append('<p class="confirm flashonly" hidden></p><p class="act flashonly">'
                   '<button class="btn pri go" type="button">Flash this board</button>'
                   '<button class="btn quiet nogo" type="button" hidden>Cancel</button>'
                   '%s</p>' % dls)
         # An older VERSION is not baked into the site (CORS -- see VARIANTS), so
         # the way back to one is a file the person has: same offset, same
         # parameters, same flasher.
-        li.append('<details class="older"><summary>Flash a different version'
+        li.append('<details class="older flashonly"><summary>Flash a different version'
                   '</summary><p>Have this board\'s <code>%s-*.bin</code> from '
                   'another version? Choose it here.</p>'
                   '<label class="file"><input type="file" accept=".bin"></label>'
                   '</details>' % c["id"])
         if c["manual"]:
-            li.append('<label class="erase manual"><input type="checkbox">'
+            li.append('<label class="erase manual flashonly"><input type="checkbox">'
                       '<span>%s</span></label>' % c["manual"])
-        li.append('<p class="state"></p><div class="prog" hidden><i></i></div>'
-                  '<pre class="log" hidden></pre>')
+        li.append('<div class="flashonly"><p class="state"></p><div class="prog" hidden><i></i></div>'
+                  '<pre class="log" hidden></pre></div>')
         out.append("\n".join(li) + "</li>")
     return "\n".join("      " + line for line in "\n".join(out).split("\n"))
 

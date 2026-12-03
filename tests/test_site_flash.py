@@ -436,7 +436,7 @@ def test_a_beta_board_says_so_and_why(site):
     betas = [b for b in build.BOARDS if "beta" in b]
     assert betas, "no board is beta any more -- this check has stopped biting"
     for board in build.BOARDS:
-        card = re.search(r'<li class="board" data-board="%s">(.*?)</li>' % board["id"],
+        card = re.search(r'<li class="board[^"]*" data-board="%s">(.*?)</li>' % board["id"],
                          html, re.S).group(1)
         option = re.search(r'<option value="%s">(.*?)</option>' % board["id"],
                            html).group(1)
@@ -485,6 +485,31 @@ def test_the_first_choice_is_update_or_fresh_install(site):
     assert ".board:not(:has(.kinds input:checked)) [data-kind]{display:none}" in html
 
 
+def test_a_board_that_updates_itself_shows_only_the_note_on_update(site):
+    """On a board with no cable update image, Update is the board's own over
+    Wi-Fi: picked, the card is the choice and that note, and everything only a
+    cable flash uses (the channel, the button and its lines, a different
+    version, the reset checkbox, the progress) is `flashonly`, which the CSS
+    hides then, with no script. The C3, whose Update is a cable flash, keeps
+    them."""
+    _, html = site
+    rule = ".board.selfup:has(.kinds input[value=update]:checked) .flashonly{display:none}"
+    assert rule in html
+    for board in build.BOARDS:
+        import re
+        m = re.search(r'<li class="(board[^"]*)" data-board="%s">(.*?)</li>' % board["id"], html, re.S)
+        selfup, card = m.group(1) == "board selfup", m.group(2)
+        assert selfup == (not board.get("update")), board["id"]
+        for part in ('class="act flashonly"', 'class="older flashonly"',
+                     'class="confirm flashonly"', '<div class="flashonly"><p class="state">'):
+            assert part in card, (board["id"], part)
+        if board["manual"]:
+            assert 'class="erase manual flashonly"' in card, board["id"]
+        # What stays is the choice and, on Update, the board's own way.
+        assert "flashonly" not in card[:card.index('class="kinds"') + 400].split("</fieldset>")[0]
+        assert ('class="fwnote selfup" data-kind="update"' in card) == selfup
+
+
 def test_the_channel_is_a_switch_under_the_choice(tmp_path):
     """With both channels published, a card's channel is a small radio
     switch under the kind cards, its first build's channel picked."""
@@ -502,7 +527,7 @@ def test_the_channel_is_a_switch_under_the_choice(tmp_path):
     html = open(os.path.join(out, "index.html"), encoding="utf-8").read()
     card = html[html.index('data-board="c3_zero"'):]
     card = card[:card.index("</li>")]
-    assert card.index('class="kinds"') < card.index('class="chan"')
+    assert card.index('class="kinds"') < card.index('class="chan flashonly"')
     assert 'name="chan-c3_zero" value="stable" checked> Latest' in card
     assert 'name="chan-c3_zero" value="beta"> Dev' in card
 
