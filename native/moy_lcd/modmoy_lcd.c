@@ -335,7 +335,7 @@ static uint8_t s_madctl;
 // never across a drain that lets the GIL go.
 static volatile int s_sd_guard;
 static void moy_lcd_sd_gate(int on);
-static SemaphoreHandle_t s_turn;    // THE BUS'S TURN, below
+static moy_mutex_t *s_turn;         // THE BUS'S TURN, below
 
 // THE BOARD'S HALF of the engine (moy_flush.h): the ST7789/esp_lcd transport,
 // which is the one thing Phase C said the two S3 panels can never share. All
@@ -554,8 +554,11 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     MOY_LCD_TRY(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)MOY_LCD_SPI_HOST,
                                            &io_cfg, &s_io), "panel_io_spi");
     if (s_turn == NULL) {
-        StaticSemaphore_t *turn = moy_kalloc(sizeof *turn, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
-        s_turn = turn != NULL ? xSemaphoreCreateRecursiveMutexStatic(turn) : NULL;
+        moy_mutex_t *turn = moy_kalloc(sizeof *turn, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+        if (turn != NULL) {
+            moy_mutex_init(turn, true);
+            s_turn = turn;
+        }
     }
 
     esp_lcd_panel_dev_config_t panel_cfg = {
@@ -905,10 +908,10 @@ static void turn_card(int on) {
     }
     if (on) {
         __atomic_add_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
-        xSemaphoreTakeRecursive(s_turn, portMAX_DELAY);
+        moy_mutex_lock(s_turn);
         __atomic_sub_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
     } else {
-        xSemaphoreGiveRecursive(s_turn);
+        moy_mutex_unlock(s_turn);
     }
 }
 
@@ -918,7 +921,7 @@ static void turn_band(void) {
     while (__atomic_load_n(&s_turn_card_wants, __ATOMIC_ACQUIRE) != 0u) {
         esp_rom_delay_us(20);
     }
-    xSemaphoreTakeRecursive(s_turn, portMAX_DELAY);
+    moy_mutex_lock(s_turn);
 }
 
 // Until the band in flight has gone (a command waits out every color
@@ -932,7 +935,7 @@ static esp_err_t moy_lcd_kband_land(void) {
     if (s_sd_guard) {
         MOY_LCD_DC_PAD(true);
     }
-    xSemaphoreGiveRecursive(s_turn);
+    moy_mutex_unlock(s_turn);
     return e;
 }
 
@@ -978,7 +981,7 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (s_sd_guard) {
         MOY_LCD_DC_PAD(true);
     }
-    xSemaphoreGiveRecursive(s_turn);
+    moy_mutex_unlock(s_turn);
     return e;
 }
 
