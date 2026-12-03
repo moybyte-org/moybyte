@@ -19,7 +19,7 @@ the wallpaper wears the `wallpaper` badge, and the caption says it. Enter
 Use as wallpaper, Put in a game... (a 320 x 240 drawing), Rename...,
 Duplicate and, set apart in the danger ink, Move to Trash -- and each has
 its key: W, G, R, Ctrl+D, Del. Move to Trash asks nothing: the Trash gives a
-drawing back. On the desk the window's foot carries the focused card's
+drawing back, and Ctrl+Z takes the last one out again. On the desk the window's foot carries the focused card's
 verbs. With nothing drawn yet the page says so and offers New drawing.
 """
 
@@ -301,6 +301,7 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
         self.game = None              # Put in a game, over the page
         self.toast = None             # (text, icon, until ms)
         self._focus = None            # the card focus moves to on the next fill
+        self._trashed = []            # the name in the Trash each Move to Trash put there
         self._sigs = {}               # name -> (length, hash) of the bytes last read
         self._unchecked = []          # the drawings to read against their pictures, one an idle frame
 
@@ -414,6 +415,9 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
             return True
         if self.game is not None:
             return self.game.keys(inp)
+        if k == 0x1A and not self.has_page() and self._trashed:
+            self._undelete()              # Ctrl+Z: the last Move to Trash taken back
+            return True
         if k and not self.has_page() and self.cur is not None:
             verb = _KEYS.get(k + 32 if 65 <= k <= 90 else k)
             if verb is not None:
@@ -489,8 +493,9 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
             else:
                 self._say(str(err), "warn")
         elif verb == "trash":
-            _got, err = files.delete(DRAWINGS, name)
+            got, err = files.delete(DRAWINGS, name)
             if err is None:
+                self._trashed.append(got or name)
                 i = self.drawings.index(name) if name in self.drawings else 0
                 self._refresh()
                 nxt = self.drawings[min(i, len(self.drawings) - 1)] if self.drawings else None
@@ -499,6 +504,18 @@ class MyArtAppLayer(uitree_app.app_layer("myart", "My Art", build)):
                 self._say("Moved " + shown(name) + " to the Trash", "trash")
             else:
                 self._say(str(err), "warn")
+        self._damage.all()
+
+    def _undelete(self):
+        """The last drawing moved to the Trash, back, and focus on it."""
+        got, err = self._files.restore(DRAWINGS, self._trashed.pop())
+        if err is None:
+            self._refresh()
+            self.cur = got
+            self._focus = got
+            self._say("Restored " + shown(got))
+        else:
+            self._say(str(err), "warn")
         self._damage.all()
 
     def _rename(self, name, text):

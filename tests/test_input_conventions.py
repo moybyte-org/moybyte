@@ -1043,3 +1043,90 @@ def test_super_keys_do_nothing_with_no_window_focused(tmp_path):
     kb.tap(ord("w"), mi.SUPER)
     kb.tap(mi.KEY_UP, mi.SUPER)
     assert "files" in ws.wm.windows and not ws.wm.windows["files"].full()
+
+
+# -- Ctrl+Z after Del: the item back out of the Trash ------------------------------------
+
+def test_ctrl_z_after_del_brings_a_files_row_back(tmp_path, path):
+    ws, _drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    app.select("beta")
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha"]
+    app.select("alpha")
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert app.names_shown() == []
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha"] and app.sel_name() == "alpha"
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"] and app.sel_name() == "beta"
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert app.names_shown() == ["alpha", "beta"], "nothing more to take back"
+
+
+def test_ctrl_z_after_del_brings_a_my_art_drawing_back(tmp_path, path):
+    from runtime import host_app, moy_carts
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    for name in ("comet", "rocket"):
+        moy_carts.save_file("drawings", name, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    app = ws.app("myart")
+    assert ws.spine.open_app(app)
+    kb = Keyboard(ws, path)
+    kb.frame(5)
+    app.focus_card("rocket")
+    kb.frame(2)
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert "rocket" not in app.drawings
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert "rocket" in app.drawings and app.cur == "rocket"
+    trash, _err = app._files.trash_list()
+    assert not trash
+
+
+@pytest.mark.parametrize("key", [0x7F, ord("t")], ids=["del", "t"])
+def test_ctrl_z_after_del_brings_a_note_back(tmp_path, key):
+    ws, _drv = _notes_with(tmp_path, "plans", "ideas")
+    kb = Keyboard(ws, "host")
+    s = ws.run.player.tree.engine.s._v
+    names = lambda: [r.name for r in s["notes"]][1:]  # noqa: E731 (New note leads)
+    kb.frame(2)
+    assert sorted(names()) == ["ideas", "plans"]
+    ws.run.player.tree.act("open_name", "plans")
+    kb.frame(2)
+    ws.run.player.tree.act("close")
+    kb.frame(2)
+    s["cur"] = "ideas"
+    kb.frame()
+    kb.tap(key)
+    kb.frame(2)
+    assert names() == ["plans"]
+    kb.tap(ord("z"), mi.CTRL)
+    kb.frame(2)
+    assert sorted(names()) == ["ideas", "plans"] and s["cur"] == "ideas"
+
+
+def test_del_in_an_open_note_on_the_desk_deletes_a_character_and_trashes_nothing(tmp_path):
+    """On the desk the vault stands beside the open note: Del with the
+    note's text holding the keys is the text's, never the list's Trash."""
+    from test_notes_cart import _desk, _box, _tap
+    ws, ns, drv = _desk(tmp_path)
+    _tap(drv, _box(ws, "story/open"))
+    kb = Keyboard(ws, "host")
+    kb.drv = drv
+    ed = ns["ed"].ed
+    text = ed.text()
+    ed.row, ed.col = 0, 0
+    ws.run.player.face.host().focus("note")
+    kb.frame(2)
+    kb.tap(0x7F)
+    kb.frame(2)
+    assert ed.text() == text[1:]
+    assert [r.name for r in ws.run.player.tree.engine.s._v["notes"]][1:] == ["story"]
