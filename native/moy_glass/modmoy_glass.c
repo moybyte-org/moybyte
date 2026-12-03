@@ -29,7 +29,12 @@
 
 #include "moy_glass_loop.h"
 
+#include <string.h>
+
 #include "moy_kmem.h"
+#ifdef MOY_ON_BOARD
+#include "moy_pages.h"
+#endif
 
 #include "modmoy_glass_int.h"
 
@@ -54,13 +59,23 @@ static void tab_release(void *p, size_t n) {
 }
 
 #ifdef MOY_ON_BOARD
+// A big buffer is PSRAM pages mapped side by side (moy_pages.h), which a
+// heap cut into pieces still gives while it has the pages free; the heap's
+// own block where the window has no room or the buffer is small.
 static void *px_alloc(size_t n) {
+    void *p = moy_pages_alloc(n);
+    if (p != NULL) {
+        memset(p, 0, n);
+        return p;
+    }
     return heap_caps_aligned_calloc(64, 1, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
 }
 
 static void px_release(void *p, size_t n) {
     (void)n;
-    heap_caps_free(p);
+    if (!moy_pages_free(p)) {
+        heap_caps_free(p);
+    }
 }
 
 static size_t px_free_total(void) {

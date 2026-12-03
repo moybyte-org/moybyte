@@ -1554,6 +1554,16 @@ fit puts the window back at the rect and size it had and says "Not enough
 memory", and a new window that does not fit is refused (#96). The Waveshare
 P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
 
+**Window buffers are PSRAM pages** (owner, 2026-12-03, #96). A window
+buffer, a game canvas or a frame's scratch of 256 KB or more is 64 KB
+pages taken from the PSRAM heap and mapped side by side through the MMU
+(`native/moy_pages/moy_pages.h`), so a heap cut up by a day of windows
+still gives it while the pages add up, and closing the window gives them
+back. Nothing is set aside for the desk: a run full screen has whatever
+the windows it parks gave back. No region is reserved and nothing is lent
+or repacked: a reserved region held memory a full-screen program could
+not have.
+
 **No boot setting** (owner, 2026-10-13: not for now). A P4 boots to the
 desk; PLAY is the only way into console mode and the bar's back the way out (§12.2).
 
