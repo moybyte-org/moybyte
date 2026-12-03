@@ -1941,6 +1941,31 @@ def test_the_loader_is_the_root_of_a_board_whose_console_is_online(tmp_path, bak
         nb._serve_loader(b"", False)
 
 
+def test_the_real_loader_is_served_whole(tmp_path, baked):
+    """The loader an image carries (gen_web_blob.loader_gz, the build's own
+    bytes) comes back from /loader.html byte for byte: the host stand-in
+    holds it whole, never a short or empty copy."""
+    from tools import gen_web_blob
+    baked({"index.html.gz": b"\x1f\x8bpage"})
+    gz = gen_web_blob.loader_gz(["https://mirror.example/console/"])
+    assert len(gz) > 8192, len(gz)
+    nb._serve_loader(gz, True)
+    try:
+        r = _host(tmp_path).handle_http("GET", "/loader.html", b"")
+        assert b"200" in h_status(r)
+        body = r.split(b"\r\n\r\n", 1)[1]
+        assert body == gz
+        assert gzip.decompress(body).startswith(b"<!doctype html>")
+    finally:
+        nb._serve_loader(b"", False)
+
+
+def test_a_loader_larger_than_the_host_holds_is_refused():
+    """Too large a loader raises rather than serving a cut or empty one."""
+    with pytest.raises(ValueError):
+        nb._serve_loader(b"\0" * (1 << 20), True)
+
+
 def test_the_405_still_names_where_writes_go(tmp_path):
     """Both write endpoints, so a wrong method reads as a wrong verb rather
     than a wrong url."""

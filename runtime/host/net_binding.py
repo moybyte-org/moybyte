@@ -119,7 +119,7 @@ _SIGS = (
     ("moy_net_free", [ctypes.c_void_p], None),
     ("moy_net_host_stamp", [_P], None),
     ("moy_page_name", [ctypes.c_void_p, ctypes.c_void_p], None),
-    ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], None),
+    ("moy_net_host_loader", [ctypes.c_char_p, _Z, _I], _I),
     ("moy_page_forget", [], None),
     ("moy_net_host_use_stored", [_Z, _Z], _I),
     ("moy_net_host_remember", [_I, _P, _Z, _P, _Z], _I),
@@ -886,8 +886,10 @@ def _bake(blobs, stamp="0 0 none", carts=None):
 
 def _serve_loader(gz, online):
     """Carry the loader `gz` (its gzipped bytes) the way an image does, its
-    console online or not (moy_page.h, THE LOADER)."""
-    _lib().moy_net_host_loader(gz, len(gz), 1 if online else 0)
+    console online or not (moy_page.h, THE LOADER). One larger than the
+    host's room for it raises."""
+    if _lib().moy_net_host_loader(gz, len(gz), 1 if online else 0) != 0:
+        raise ValueError("loader of %d B is larger than the host holds" % len(gz))
 
 
 def _drains():
