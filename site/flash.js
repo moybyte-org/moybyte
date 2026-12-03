@@ -47,6 +47,62 @@ class Card {
     if (this.go) this.go.addEventListener("click", () => this.flash());
     if (this.picker) this.picker.addEventListener("change", () => this.showBuild());
     if (this.file) this.file.addEventListener("change", () => this.showBuild());
+    if (this.picker) this.listbox(el.querySelector(".picker"));
+  }
+
+  // The build picker as a listbox over the <select> (site/build.py's
+  // build_picker): a row's channel, kind and note, which an <option> cannot
+  // style. The <select> stays the value; a pick sets it and says "change".
+  listbox(box) {
+    if (!box) return;
+    const sel = this.picker, btn = box.querySelector(".picked"), list = box.querySelector(".picklist");
+    const rows = [...list.children];
+    const key = this.el.dataset.board;
+    rows.forEach((r) => { r.id = key + "-" + r.dataset.pick; });
+    let at = 0;
+    const show = () => {
+      const r = rows.find((x) => x.dataset.pick === sel.value) || rows[0];
+      rows.forEach((x) => x.setAttribute("aria-selected", String(x === r)));
+      btn.replaceChildren(...[...r.childNodes].map((n) => n.cloneNode(true)));
+    };
+    const mark = (i) => {
+      at = (i + rows.length) % rows.length;
+      rows.forEach((x, j) => x.classList.toggle("active", j === at));
+      list.setAttribute("aria-activedescendant", rows[at].id);
+    };
+    const open = (on) => {
+      list.hidden = !on;
+      btn.setAttribute("aria-expanded", String(on));
+      if (on) { mark(Math.max(0, rows.findIndex((x) => x.dataset.pick === sel.value))); list.focus(); }
+    };
+    const pick = (r) => {
+      open(false);
+      btn.focus();
+      if (sel.value === r.dataset.pick) return;
+      sel.value = r.dataset.pick;
+      sel.dispatchEvent(new Event("change"));
+      show();
+    };
+    btn.onclick = () => open(list.hidden);
+    btn.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(true); }
+    };
+    list.onkeydown = (e) => {
+      if (e.key === "ArrowDown") mark(at + 1);
+      else if (e.key === "ArrowUp") mark(at - 1);
+      else if (e.key === "Enter" || e.key === " ") pick(rows[at]);
+      else if (e.key === "Escape" || e.key === "Tab") { open(false); if (e.key === "Escape") btn.focus(); return; }
+      else return;
+      e.preventDefault();
+    };
+    rows.forEach((r, i) => {
+      r.onclick = () => pick(r);
+      r.onmousemove = () => mark(i);
+    });
+    document.addEventListener("click", (e) => { if (!box.contains(e.target)) open(false); });
+    sel.closest(".pick").classList.add("styled");
+    box.hidden = false;
+    show();
   }
 
   // Which build the buttons act on: the picked variant, or a file the visitor

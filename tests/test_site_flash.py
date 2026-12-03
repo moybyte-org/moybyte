@@ -459,3 +459,24 @@ def test_the_heros_play_mark_styles_leave_the_flash_button_alone():
     src = open(os.path.join(ROOT, "site", "build.py")).read()
     bare = re.findall(r"(?m)^\.go\b[^{]*\{", src)
     assert not bare, bare
+
+
+def test_the_build_picker_names_each_builds_channel_kind_and_note():
+    """A card with a choice offers its builds as rows of the channel (a
+    label), the kind (bold) and the channel's note (grey), over the <select>
+    the flasher reads; the hint under the cards is two lines."""
+    builds = [dict(pick=v + ("" if k == "install" else "_update"), variant=v,
+                   variant_label=label, kind=k, version="v1")
+              for v, label in (("stable", "Latest"), ("beta", "Dev"))
+              for k in ("install", "update")]
+    html = build.build_picker(builds)
+    assert html.count('role="option"') == 4 and html.count("<option") == 4
+    assert '<span class="ch ch-stable">Latest</span><span><b>Fresh install</b>' in html
+    assert '<span class="ch ch-beta">Dev</span><span><b>Update, keeps your carts</b>' in html
+    assert "the tested release" in html and " -- " not in html
+    assert 'class="picker" hidden' in html, "without script the <select> is the picker"
+
+
+def test_the_flash_hint_is_two_lines(site):
+    _, html = site
+    assert '<div class="hint lines">' in html

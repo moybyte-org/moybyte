@@ -241,7 +241,7 @@ def palette():
 INSTALL_CONSOLE = ("Installs Moybyte fresh. Erases the board&rsquo;s internal "
                    "storage; an SD card is not touched. To update, use the "
                    "board&rsquo;s own update (Settings).")
-KINDS = {"install": "install fresh", "update": "update, keeps your carts"}
+KINDS = {"install": "Fresh install", "update": "Update, keeps your carts"}
 
 BOARDS = [
     {
@@ -818,6 +818,33 @@ STATUS = [
 SPEC = "https://spec.moybyte.com/"
 
 
+def build_picker(builds):
+    """A card's build picker: each build's channel as a label, its kind in
+    bold and what the channel is in grey. A native <option> takes no markup,
+    so the page shows a listbox of its own (site/flash.js) over the <select>,
+    which stays the value the flasher reads and the picker without script."""
+    notes = dict((v[0], v[3].replace(" -- ", " &mdash; ")) for v in VARIANTS)
+    opts = "".join(
+        '<option value="%s"%s>%s%s &middot; %s</option>'
+        % (b["pick"], " selected" if i == 0 else "", b["variant_label"],
+           " &mdash; %s" % b["version"] if b["version"] else "", KINDS[b["kind"]])
+        for i, b in enumerate(builds))
+    rows = "".join(
+        '<li role="option" data-pick="%s" aria-selected="%s">'
+        '<span class="ch ch-%s">%s</span><span><b>%s</b>%s</span><span class="desc">%s</span></li>'
+        % (b["pick"], "true" if i == 0 else "false", b["variant"],
+           b["variant_label"], KINDS[b["kind"]],
+           ' <span class="ver">%s</span>' % b["version"] if b["version"] else "",
+           notes.get(b["variant"], ""))
+        for i, b in enumerate(builds))
+    return ('<div class="pick"><span>Build</span>'
+            '<select class="variant" aria-label="Build">%s</select>'
+            '<div class="picker" hidden><button class="picked" type="button" '
+            'aria-haspopup="listbox" aria-expanded="false"></button>'
+            '<ul class="picklist" role="listbox" tabindex="-1" hidden>%s</ul></div></div>'
+            % (opts, rows))
+
+
 def flash_cards(cards):
     """The board cards for the flash section -- one per BOARDS entry."""
     out = []
@@ -840,15 +867,7 @@ def flash_cards(cards):
         builds = c["builds"]
         # The picker only earns its space when there is a choice to make.
         if len(builds) > 1:
-            opts = "".join(
-                '<option value="%s"%s>%s%s%s</option>'
-                % (b["pick"], " selected" if i == 0 else "",
-                   b["variant_label"],
-                   " &mdash; %s" % b["version"] if b["version"] else "",
-                   " &middot; %s" % KINDS[b["kind"]] if c.get("update") else "")
-                for i, b in enumerate(builds))
-            li.append('<label class="pick"><span>Build</span>'
-                      '<select class="variant">%s</select></label>' % opts)
+            li.append(build_picker(builds))
         # One meta line and one download link PER build, with the unselected ones
         # hidden. Toggling beats rewriting: the meta carries links, and building
         # those in JS would mean handing innerHTML strings to the page.
@@ -1331,7 +1350,7 @@ def page(pal, has_player, cards, channel=None, stills=False):
     # The hint and the vendored esptool-js only ship when there is something
     # to write.
     flash_hint = "" if not published else (
-        '  <div class="hint">\n'
+        '  <div class="hint lines">\n'
         '    <span>The install starts a board fresh: it erases the carts and saves '
         'kept on the board itself. An SD card is not touched.</span>\n'
         '    <span>The first boot after it takes about half a minute.</span>\n'
@@ -1436,6 +1455,7 @@ body.noscroll{overflow:hidden}
 .stage:not(.big) .shrink{display:none}
 .hint{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;
   color:var(--muted);font-size:13px;margin:10px 0 0}
+.hint.lines{flex-direction:column;gap:2px}
 /* --- feature tiles: one-colour mask sheets, stepped through by CSS ---------- */
 /* Each sheet is drawn at its display size, so nothing is resampled, and its
    colour is the accent, so it follows the theme. A tapped tile shows its text
@@ -1486,11 +1506,33 @@ body.noscroll{overflow:hidden}
 .boards pre{margin:12px 0 0;font-size:12px}
 .fwmeta{margin:0 0 9px;font:11px/1.7 var(--mono);color:var(--muted)}
 .fwmeta a{color:var(--muted)}
-/* The build picker: stable vs dev, when the site was built with both. */
+/* The build picker: stable vs dev, when the site was built with both; with
+   script, a listbox whose rows carry the channel, the kind and its note. */
 .pick{display:flex;gap:8px;align-items:center;margin:0 0 9px;
   font-size:12px;color:var(--muted)}
 .pick select{font:12px var(--mono);color:var(--ink);background:var(--bg);
   border:1px solid var(--field);padding:3px 6px;flex:1 1 auto}
+.pick.styled select{display:none}
+.picker{position:relative;flex:1 1 auto;min-width:0}
+.picked,.picklist li{display:grid;grid-template-columns:5.2em 1fr;gap:2px 8px;
+  align-items:baseline;text-align:left;font:13px var(--sans);color:var(--ink)}
+.picked{width:100%%;appearance:none;cursor:pointer;background:var(--bg);
+  border:1px solid var(--field);padding:6px 30px 6px 8px;position:relative}
+.picked::after{content:"";position:absolute;right:11px;top:50%%;width:6px;height:6px;
+  border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-70%%) rotate(45deg)}
+.picked:focus-visible,.picklist:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.picklist{position:absolute;z-index:5;left:0;right:0;top:calc(100%% + 2px);margin:0;padding:4px 0;
+  list-style:none;background:var(--surface);border:1px solid var(--field);
+  box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.cards .picklist li{padding:7px 10px;cursor:pointer;border:0;background:none}
+.cards .picklist li.active{background:var(--bg)}
+.picklist li[aria-selected="true"]{box-shadow:inset 3px 0 0 var(--accent)}
+.ch{grid-row:1 / span 2;align-self:start;justify-self:start;padding:1px 7px;font:600 11px/1.6 var(--mono);
+  letter-spacing:.06em;text-transform:uppercase;border:1px solid currentColor}
+.ch-stable{color:var(--ok)} .ch-beta{color:var(--wip)}
+.picked b,.picklist b{font-weight:700}
+.picked .ver,.picklist .ver{font:12px var(--mono);color:var(--muted)}
+.picked .desc,.picklist .desc{grid-column:2;font-size:12px;color:var(--muted)}
 /* Flashing a version the site does not carry -- folded away, because it is the
    uncommon path and it asks the visitor to go and fetch a file first. */
 .older{margin:12px 0 0;font-size:12px;color:var(--muted)}
