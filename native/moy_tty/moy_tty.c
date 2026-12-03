@@ -216,6 +216,12 @@ void moy_tty_raw(moy_tty_t *f, const char *p, size_t n) {
     out(f, p, n, 1);
 }
 
+void moy_tty_screen_back(moy_tty_t *f) {
+    static const char back[] = "\x1b[0m\x1b[?25h\x1b[?1049l";
+    out(f, back, sizeof back - 1, 1);
+    f->mid = 0;
+}
+
 int moy_tty_pty(const moy_tty_t *f) {
     return f->pty;
 }
