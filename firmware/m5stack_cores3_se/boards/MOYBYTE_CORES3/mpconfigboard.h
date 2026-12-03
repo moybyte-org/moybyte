@@ -94,6 +94,11 @@
 #define MOY_AUDIO_MCLK_WHOLE                (1)
 
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
+
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, as many as the PSRAM has, from
+// the one 32 MB table the image's flash mappings and the PSRAM heap share.
+#define MOY_PAGES_WINDOW_KIB                (8 * 1024)
 #define MOY_SHARES_BOARD                    "cores3"
 
 // The Gamepad3 has A, B, a d-pad, Select and Start: Select is the shift for

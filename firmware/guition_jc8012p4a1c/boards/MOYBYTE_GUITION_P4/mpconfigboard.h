@@ -192,6 +192,11 @@
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
 
+// The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
+// block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
+// MMU has left beside the heap's.
+#define MOY_PAGES_WINDOW_KIB                (16 * 1024)
+
 // THE SHARES' ROWS (native/moy_play/moy_play.h): this image's line, named by
 // its board.toml OTA id (tests/test_board_toml.py holds the two together).
 #define MOY_SHARES_BOARD                    "guition_p4"
