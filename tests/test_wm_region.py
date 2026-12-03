@@ -184,7 +184,14 @@ def test_a_full_screen_run_is_lent_the_region_and_the_desk_comes_back(desk):
     for kind in ("settings", "calc"):
         _open(ws, drv, kind)
     rects = {k: (w.x, w.y, w.w, w.h) for k, w in wm.windows.items()}
-    live = g.live_bytes()
+    lent = []
+    lend = wm.lend_region
+
+    def counted():
+        was = g.live_bytes()
+        lend()
+        lent.append(was - g.live_bytes())
+    wm.lend_region = counted
     wm.enter_console()
     _frames(drv, 2)
     assert select_on_home(ws, "Star Catcher") is not None
@@ -192,7 +199,7 @@ def test_a_full_screen_run_is_lent_the_region_and_the_desk_comes_back(desk):
     _frames(drv)
     assert wm.mode == "console" and ws.wm.stack.top() == "desktop"
     assert wm._region == 0 and g.region_stats()[0] == 0
-    assert g.live_bytes() <= live - REGION, "the run has the region's bytes"
+    assert lent == [REGION], "the run has the region's bytes"
     ws.home.go_home()
     _frames(drv)
     assert wm._region == REGION and g.region_stats()[0] == REGION

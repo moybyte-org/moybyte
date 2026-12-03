@@ -1562,13 +1562,15 @@ drawn (a repack). Whether a buffer fits is asked before its window's old
 one goes (`_room_for`): a maximise or a resize that does not fit leaves
 the window as it was, buffer and content, and says "Not enough memory",
 and a new window that does not fit is refused. A run full screen (console
-mode) is LENT the region: the parked windows' buffers, the drag backdrop
-and the strips' layers go and the region's memory goes back to the
-allocator for the run (`lend_region`, at `Player._begin_run`); the run's
+mode) is LENT the region: the parked windows' buffers go and the
+region's memory goes back to the allocator for the run (what the desk
+keeps outside it stays put, so its return splits nothing) (`lend_region`, at `Player._begin_run`); the run's
 end takes it back before anything draws (`take_region`, at
 `release_world`), and leaving console mode draws the windows into it.
-Where the allocator has no run that big (at the desk's start or a run's
-end), window buffers are the allocator's until a later take finds the
+The region's size sits on a step of the heap's size classes
+(`px_run` in `modmoy_glass.c`), so a run given back can be had again at
+that size. Where the allocator has no run that big (at the desk's start or
+a run's end), window buffers are the allocator's until a later take finds the
 room (`_mint`, which takes the WM's caches back one at a time where the
 glass has none). The Waveshare P4's off-heap census is
 `tools/mem_census.py p4 offheap`, its numbers in #58.

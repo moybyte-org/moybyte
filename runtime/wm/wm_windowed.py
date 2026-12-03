@@ -773,21 +773,19 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
 
     def lend_region(self):
         """A program starts running full screen: in console mode the desk's
-        windows are parked and not drawn, so their buffers and the drag
-        backdrop go and the window region goes back to the allocator, the
-        program's to use until `take_region`, and so do the title strips'
-        layers. Leaving console mode draws the
-        windows again (`leave_console`). Nothing where the desk is up: the
-        run is in a window there."""
+        windows are parked and not drawn, so their buffers go and the window
+        region goes back to the allocator, the program's to use until
+        `take_region`. Leaving console mode draws the windows again
+        (`leave_console`). What the desk keeps outside the region (the drag
+        backdrop, the title strips' layers) stays where it is: minted again
+        after the run, it would land elsewhere and split what the run gave
+        back. Nothing where the desk is up: the run is in a window there."""
         if self.mode != "console" or not self._region:
             return
         p = self.parked
         if p is not None:
             for win in p.wins.values():
                 self._drop_win(win)
-        self.drop_backdrop()
-        self._backdrop_valid = False
-        _strip.release()
         self._give_region()
 
     def take_region(self):
