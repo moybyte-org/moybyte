@@ -6481,12 +6481,11 @@ static void pane_head(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     KIDS(k, t) {
         if (NODE(t)->kind != UIT_TOOLS || !placed_shown(e, t, model, row))
             continue;
-        int nk = 0;
         KIDS(t, g) {
             if (!placed_shown(e, g, model, row))
                 continue;
             int32_t v = natural(e, g, model, row, hh - 4);
-            tw += (v > 0 ? v : 0) + 4, nk++;
+            tw += (v > 0 ? v : 0) + 4;
         }
         int32_t cell[4] = {x + w - tw - 4, y + 2, tw, hh - 4};
         put_rect(e, t, cell);
