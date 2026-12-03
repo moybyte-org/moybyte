@@ -624,16 +624,38 @@ def web_console_add_on_fits_the_image(board):
 
 
 def _clear_to_console(board, clear):
-    """`clear` ws.spine.exit()s to shut what the tour left open, then -- on the
+    """Up to `clear` ws.spine.exit()s to shut what the tour left open, until
+    one shuts nothing (the state it moves reads as before), then -- on the
     windowed tier, the only one that clears -- the desk's PLAY: a launcher
     run goes fullscreen from console mode's home and exits back to it
     (docs/theme_and_shell_2026-11.md §8.1), whatever windows are left parked."""
     for _ in range(clear):
+        was = board.state(keys=CLEAR_KEYS)
         board.cmd("py ws.spine.exit()", wait_for="PY")
-        board.drain(0.5)
+        if _steady(board, CLEAR_KEYS, 0.5) == was:
+            break                       # nothing left for an exit to shut
     if clear:
         board.cmd("py ws.home.open_library()", wait_for="PY")
-        board.drain(0.5)
+        _steady(board, CLEAR_KEYS, 0.5)
+
+
+# What an exit or the Library's open moves (`state`'s keys): the back-stack,
+# the windows, the desk, the run, the screen.
+CLEAR_KEYS = ("stack", "order", "desk", "cart", "front", "screen")
+
+
+def _steady(board, keys, most):
+    """`state`'s `keys` once two reads a beat apart agree, within `most`
+    seconds (then as it is): a close lands over a few frames."""
+    import time
+    end = time.time() + most
+    st = board.state(keys=keys)
+    while True:
+        board.drain(0.15)
+        again = board.state(keys=keys)
+        if again == st or time.time() >= end:
+            return again
+        st = again
 
 
 def _door():
