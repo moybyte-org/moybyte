@@ -179,7 +179,11 @@ notes are below, and every note is edited where it plays.
   chip row beside "row 5/12" on a handheld, as wide reading Pause as
   Hear. Space is its key on the desk, H on a handheld's keyboard and X on
   a pad. A clip's tools hold its own Hear, so the head shows none over a
-  clip. The bar's Play stays the game.
+  clip. The bar's Play stays the game. An edit, an undo or a redo while it
+  plays is heard in place, here and on Junior's Music page alike (owner,
+  2026-12-03): the song plays on from where it is, a changed step heard
+  when the song reaches it and a tempo change keeping its place in the
+  beat (`moy_aud_bank` carries the play onto the edited bank).
 - **A shared sound, on every board.**
   - The pane's head names the sound and how many slots play it, and offers
     **Make a copy**, which gives this slot a sound of its own.
@@ -440,7 +444,8 @@ ring on the step.
     C, F, G and Am (I, IV, V, vi), with Am picked. A touched chord
     sounds as the song plays it, two beats held.
   - **Hear** beside them plays the song; while it plays, the playhead's
-    mark and ring move along the beats.
+    mark and ring move along the beats, an edit is heard when the song
+    reaches its beat, and a touched chord is only picked.
   - An 8-beat strip, a chord a beat, and a drum row under it: none, boom
     (big dot) or tap (small dot).
   - Three instruments (piano, game, flute) and the drums' switch.

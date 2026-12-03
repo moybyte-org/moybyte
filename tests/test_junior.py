@@ -1996,6 +1996,39 @@ def test_hear_plays_the_song_and_its_playhead_moves(jmusic):
     assert not mv.heard and mv.beat() == -1
 
 
+def test_hear_plays_on_through_an_edit_and_its_undo(jmusic):
+    """While Hear plays, an edit and an undo are heard in place: the song is
+    never started again or stopped (no music verb, no stop on its session),
+    the beat clock runs on, both lanes play on, and the kernel holds the
+    bank as edited (moy_aud_bank carries the song onto it). A chord picked
+    meanwhile is not played over the song."""
+    from runtime import audio_session
+    from runtime import junior_music as M
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv = jmusic
+    j = _j(ws)
+    mv = j.musicview()
+    _tap(ws, drv, lambda t: t == ("hear",))
+    a = mv._aud
+    h, began = a.h, mv.heard
+    _frames(ws, drv, 3)
+    na.trace(True)
+    _tap(ws, drv, lambda t: t == ("chord", 1))
+    _tap(ws, drv, lambda t: t == ("beat", 5))
+    _tap(ws, drv, lambda t: t == ("drums",))
+    assert na.active(h) & 0xF == 0x8                    # the drums' lane let go
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    kinds = {r[1] for r in na.trace() if r[0] == h & 0xFF}
+    na.trace(False)
+    assert 2 in kinds and not kinds & {4, 6, 7, 8}      # BANK; no SFX, MUSIC, MUSIC_STOP, STOP
+    assert mv._aud is a and a.h == h and mv.heard == began and na.focused() == h
+    assert na.active(h) & 0xF == 0xC
+    assert a._rev == a.bank.rev and a.bank.to_dict() == mv.editor().bank.to_dict()
+    assert M.read_song(a.bank, mv.track())["chords"][5] == 1
+
+
 def test_without_its_rule_the_page_offers_level_starts_music_on(jmusic):
     ws, drv = jmusic
     j = _j(ws)
