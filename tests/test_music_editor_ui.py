@@ -386,6 +386,34 @@ def test_hear_plays_the_song_from_the_slots_row_or_the_sound_alone(hh):
     assert ws.editor_app.tab == "music", "Hear plays in the editor, not the game"
 
 
+@pytest.mark.parametrize("play", ["song", "from"])
+def test_an_edit_while_the_song_plays_is_heard_in_place(hh, play):
+    """Edited while it plays (the song, or the song from a row): the song
+    plays on from where it is over the edited bank, through a tempo change
+    and its undo, never started again or stopped (Editor Junior's Hear is
+    the same, moy_aud_bank carrying the play)."""
+    from runtime import audio_session
+    na = audio_session.native()
+    if na is None:
+        pytest.skip("no host audio (no C compiler)")
+    ws, drv, mu, me = hh
+    mu.play_song() if play == "song" else mu.play_from(0)
+    au = ws.run.audio
+    want = mu.music_preview
+    drv.frame(DT)
+    na.trace(True)
+    me.nudge_tempo(1)
+    assert na.active(au.h)
+    drv.frame(DT)
+    me.undo()
+    assert na.active(au.h)
+    kinds = {r[1] for r in na.trace() if r[0] == au.h & 0xFF}
+    na.trace(False)
+    assert 2 in kinds and not kinds & {6, 7, 8}         # BANK; no MUSIC, MUSIC_STOP, STOP
+    drv.frame(DT)
+    assert mu.music_preview == want and na.active(au.h)
+
+
 def test_the_hint_strip_leaves_hear_to_its_button(hh):
     """The strip names the keys, the tab keys at its end; Hear is the
     button's, so the T-Deck's strip has room for Lane again."""
