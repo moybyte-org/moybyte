@@ -1118,7 +1118,7 @@ def test_del_in_an_open_note_on_the_desk_deletes_a_character_and_trashes_nothing
     note's text holding the keys is the text's, never the list's Trash."""
     from test_notes_cart import _desk, _box, _tap
     ws, ns, drv = _desk(tmp_path)
-    _tap(drv, _box(ws, "story/open"))
+    _tap(drv, _box(ws, "story/open"), finger=True)
     kb = Keyboard(ws, "host")
     kb.drv = drv
     ed = ns["ed"].ed
@@ -1130,3 +1130,94 @@ def test_del_in_an_open_note_on_the_desk_deletes_a_character_and_trashes_nothing
     kb.frame(2)
     assert ed.text() == text[1:]
     assert [r.name for r in ws.run.player.tree.engine.s._v["notes"]][1:] == ["story"]
+
+
+# -- one click rule: a click picks, a double click or Enter opens; a tap opens --------------
+
+def _desk_app(tmp_path, app_id):
+    from runtime import moy_carts
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    for n in ("alpha", "beta"):
+        moy_carts.save_file("docs", n, "hi", ws.carts_root)
+    for n in ("comet", "rocket"):
+        moy_carts.save_file("drawings", n, moy_carts.encode_moyimg(8, 8, bytes([8]) * 64),
+                            ws.carts_root)
+    ws.home.open_desk()
+    from runtime import host_app
+    drv = host_app.ConsoleDriver(ws)
+    app = ws.app(app_id)
+    assert ws.spine.open_app(app)
+    _frames(ws, drv)
+    if app_id == "files":
+        app.open_place(files_app.DOCUMENTS, keep="alpha", show=True)
+        _frames(ws, drv)
+    return ws, drv, app
+
+
+def _frames(ws, drv, n=3):
+    for _ in range(n):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+
+
+def _item_at(ws, app_id, app, name):
+    """Where item `name` stands on the glass, and the window it is in."""
+    host = app.page_host()
+    rid = files_app.row_id(app.names_shown().index(name)) + "/open" if app_id == "files" \
+        else name + "/open"
+    x, y, w, h = host.box(rid)
+    cx, cy, _cw, _ch = ws.wm.windows[app_id].content_rect()
+    return cx + x + w // 2, cy + y + h // 2
+
+
+def _opened(ws, app_id):
+    return [k for k in ws.wm.windows if k != app_id]
+
+
+@pytest.mark.parametrize("app_id", ["files", "myart"])
+def test_a_click_picks_an_item_and_a_double_click_opens_it(tmp_path, app_id):
+    from runtime import ui_draw as _ud
+    ws, drv, app = _desk_app(tmp_path, app_id)
+    name = "beta" if app_id == "files" else "rocket"
+    x, y = _item_at(ws, app_id, app, name)
+    _ud.input_kind("keys")
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    cur = app.sel_name() if app_id == "files" else app.cur
+    assert cur == name and _opened(ws, app_id) == [], "one click picks, opens nothing"
+    _frames(ws, drv, _ud.DOUBLE_MS * 30 // 1000 + 1)
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    assert _opened(ws, app_id) == [], "a second click past DOUBLE_MS is a pick again"
+    _frames(ws, drv, _ud.DOUBLE_MS * 30 // 1000 + 1)
+    _click_at(drv, x, y)
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    assert _opened(ws, app_id) != [], "a double click opens it"
+
+
+def test_enter_opens_the_picked_file(tmp_path):
+    ws, drv, app = _desk_app(tmp_path, "files")
+    x, y = _item_at(ws, "files", app, "beta")
+    ui_draw.input_kind("keys")
+    _click_at(drv, x, y)
+    _frames(ws, drv)
+    kb = Keyboard(ws, "host")
+    kb.drv = drv
+    kb.tap(0x0D)
+    _frames(ws, drv)
+    assert _opened(ws, "files") != []
+
+
+@pytest.mark.parametrize("app_id", ["files", "myart"])
+def test_under_touch_a_tap_opens_an_item(tmp_path, app_id):
+    ws, drv, app = _desk_app(tmp_path, app_id)
+    x, y = _item_at(ws, app_id, app, "beta" if app_id == "files" else "rocket")
+    try:
+        ui_draw.input_kind("touch")
+        _click_at(drv, x, y)
+        _frames(ws, drv)
+    finally:
+        ui_draw.input_kind("keys")
+    assert _opened(ws, app_id) != []

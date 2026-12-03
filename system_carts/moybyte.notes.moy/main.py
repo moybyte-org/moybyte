@@ -327,7 +327,7 @@ ui.action("follow", "Open link", follow, keys=("ctrl+o",), when="md", off="hide"
 
 def _vault():
     with ui.scroll("vault"):
-        with ui.rows("notes", cur="cur"):
+        with ui.rows("notes", cur="cur", pick=True):
             ui.link("open", icon="{.icon}", label="{.shown}")
 
 

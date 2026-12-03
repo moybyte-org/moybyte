@@ -311,7 +311,7 @@ def _places():
 
 def _list():
     with ui.scroll("list"):
-        with ui.rows("files", cur="cur"):
+        with ui.rows("files", cur="cur", pick=True):
             ui.link("open", "{.kind}", icon="{.icon}", label="{.name}")
     ui.label("{none_line}", tone="dim", shown="!any")
 

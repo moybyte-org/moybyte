@@ -1038,8 +1038,8 @@ the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
 | `seg` | 2 | state | `label` tpl, `labels` table, `on` action or hook, `focus` cond, `look` `"seg"` `"cycle"` `"swatches"` `"pictures"`, `text` tpl, `icons` tpl |
 | `tabs` | 2 | state | `labels` table, `icons` table, `text` tpl, `on` action or hook, `focus` cond, `offered` conds, `hint` tpl |
 | `cells` | 2 | state | `clear` int, `count` int, `first` int, `cols` int, `side` int, `gap` int, `edge` bool, `on` action or hook, `pick` action or hook, `focus` cond |
-| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"` |
-| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl |
+| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"`, `pick` bool |
+| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl, `pick` bool |
 | `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl |
 | `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int |
 | `col` | 2 | tpl | none |
@@ -1089,6 +1089,16 @@ page lays out above it and its focused field scrolls into view there, a
 numbers (focus moving on to another field opens it as that one's keys
 say), and the keys arrive as any keyboard's: Backspace and the desk's caret
 keys repeat while held, as a held key does. The app does nothing for it.
+
+**A list of things to open picks on a click (`pick=True`).** A `rows` or
+`cards` list whose rows are things the user opens -- files, notes,
+drawings -- declares `pick=True`, and every such list answers one rule:
+a mouse's click makes the row current and opens nothing, a double click
+(its second click within the console's double-click time, near the first)
+or Enter opens it, and under touch a tap opens it. The rule is the
+engine's (the tap count `moy_ui_api_taps`, the input in use): the app
+writes the open action once and never times a click. A list without it
+acts on one click, as a menu or a list of places does.
 
 **A field is edited only after Enter (owner, 2026-11-24).** A focused
 `ui.field` is a stop like any other: the arrows, WASD and the trackball move

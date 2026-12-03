@@ -1247,6 +1247,10 @@ int moy_ui_api_moved(const moy_ui_ctx_t *c) {
     return c->moved;
 }
 
+int moy_ui_api_taps(const moy_ui_ctx_t *c) {
+    return c->act == 0 || c->tap_y == INT16_MIN ? 0 : c->taps;
+}
+
 int moy_ui_api_moving(const moy_ui_ctx_t *c) {
     for (int i = 0; i < MOY_UI_API_KEEP; i++) {
         if (c->keep[i].id && moy_ui_scroll_moving(&c->keep[i].sc)) {

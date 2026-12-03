@@ -1755,6 +1755,12 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         N->lit = (uint8_t)(i + 1);
         return add_prop(e, node, name, src, repr, PK_LIT, i);
     }
+    if (!strcmp(name, "pick") && (kind == UIT_ROWS || kind == UIT_CARDS)) {
+        // pick=True: a mouse's click makes a row current, a double click opens it (`uit_picks`)
+        int bit = kind == UIT_ROWS ? RS_PICK : CD_PICK, on = src[0] == 'T' || src[0] == 't' || src[0] == '1';
+        N->lit = (uint8_t)((N->lit & ~bit) | (on ? bit : 0));
+        return add_prop(e, node, name, src, repr, PK_LIT, on);
+    }
     if (!strcmp(name, "check") && kind == UIT_ROWS) {
         // check=True: each row's link a pick, the current one's checked (RS_CHECK)
         if (!strcmp(src, "True"))

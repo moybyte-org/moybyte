@@ -140,8 +140,8 @@ enum { NL_CYCLE = 1, NL_STEPS = 1, NL_COMMIT = 1, NL_SECRET = 2, NL_SWATCH = 2, 
 // A dialog's lit bits: kind="danger"; look="keys" (no button row on the T-Deck).
 enum { DL_DANGER = 1, DL_KEYS = 2 };
 // A cards list's lit bits: look="carousel" (one row of tiles, its centre's words under it),
-// "shelf", "icons", "column"; flow=True (its grid in the page's flow).
-enum { CD_CAROUSEL = 1, CD_SHELF = 2, CD_ICONS = 4, CD_FLOW = 8, CD_COLUMN = 16 };
+// "shelf", "icons", "column"; flow=True (its grid in the page's flow); pick=True (`uit_picks`).
+enum { CD_CAROUSEL = 1, CD_SHELF = 2, CD_ICONS = 4, CD_FLOW = 8, CD_COLUMN = 16, CD_PICK = 32 };
 // A picture's lit bits: look="tile" (a carousel's tile of its own, its shadow round it).
 enum { PC_TILE = 1 };
 // A toast's lit bits: look="flat" (its pill in flat fills, filling the page's room),
@@ -157,7 +157,8 @@ enum { SC_FOLLOW = 1, SC_SNAP = 2 };
 // A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero"
 // (`btn`).
 enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4 };
-enum { RS_CHECK = 1, RS_COL = 2 };    // a rows list's lit: check=True; dir="col", its cells down the stack
+// a rows list's lit: check=True; dir="col", its cells down the stack; pick=True (`uit_picks`)
+enum { RS_CHECK = 1, RS_COL = 2, RS_PICK = 4 };
 enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the row it is a cell of; a fill of
                                                 // its stack; its cells packed from its start, wrapping
 enum { CV_GROW = 1, CV_KEYS = 2, CV_NOMARK = 4, CV_READS = 8 };  // a canvas's lit: a fill along a row, its w= a
@@ -348,6 +349,7 @@ struct uit {
     char *want;                 // a node to focus next frame
     // a frame
     int flags, fs, input;
+    int taps;                   // how the frame's activation came (moy_ui_api_taps)
     int16_t cx, cy, cw, ch;
     int16_t pw;                 // the page's width, as its page call placed it
     uit_buf_t scratch;

@@ -1388,6 +1388,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     int over_last = c->fl.dirty;
     int moved = 0;
     int dt = in[MOY_UI_IN_DT];
+    c->clock += dt > 0 ? dt : 0;
     // the dialog the last frame drew, for this frame's plan, and the frames
     // it has stood as it is
     int dw = c->dlg.id != 0 && c->dlg.held && !c->fl.top && !c->fl.mute;
@@ -1848,6 +1849,15 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 }
                 c->tap_x = (int16_t)x;
                 c->tap_y = (int16_t)y;
+                int slop = MOY_UI_DOUBLE_SLOP * c->fs;
+                int run = c->tap_id == c->press && c->clock - c->tap_ms <= MOY_UI_DOUBLE_MS
+                          && x - c->tap_lx <= slop && c->tap_lx - x <= slop
+                          && y - c->tap_ly <= slop && c->tap_ly - y <= slop;
+                c->taps = (uint8_t)(run && c->taps < 255 ? c->taps + 1 : 1);
+                c->tap_id = c->press;
+                c->tap_ms = c->clock;
+                c->tap_lx = (int16_t)x;
+                c->tap_ly = (int16_t)y;
             }
         }
         c->gesture = 0;

@@ -203,7 +203,7 @@ def _grid():
     with ui.row("caption", pad=16, shown="!none"):
         ui.label("{count}", tone="dim", face="caption")
         ui.label("{wall}", tone="dim", face="caption", align="end", shown="wall")
-    with ui.cards("art", cur="cur", changed="moved", w="{@desk?152:88}", h="{@desk?114:66}",
+    with ui.cards("art", cur="cur", changed="moved", pick=True, w="{@desk?152:88}", h="{@desk?114:66}",
                   pad="{@desk?11:12}", shown="!none"):
         ui.card("open", label="{.label}", icon="{.icon}", tone="{.tone}", badge="{.badge}",
                 image=".pic")
