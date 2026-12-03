@@ -111,7 +111,7 @@ def mark_pushed(board, dest):
     """Mark the folder `dest` (a path on the board), which a suite's push
     made, so a later session removes it if this one never gives it back."""
     import push_cart as pc
-    assert board.pyexec(pc.HELPERS + pc.STORE), "could not install the store helpers"
+    assert pc.install(board, pc.HELPERS + pc.STORE), "could not install the store helpers"
     board.pyval("ws._g['_mark'](%r)" % (dest.rstrip("/") + "/" + PUSHED), timeout=30,
                 strict=True)
 
@@ -257,10 +257,10 @@ def _home_desk(board):
     """Home, and on a windowed tier the desk again: there home is the
     fullscreen Library, and the next test expects the desk it booted to."""
     board.pyexec("ws.home.go_home()", strict=True)
-    board.drain(1.5)
-    if board.state().get("desk") is False:
+    st = board._settle(lambda s: True, 1.5)
+    if st.get("desk") is False:
         board.pyexec("ws.home.open_desk()", strict=True)
-        board.drain(1.0)
+        board._settle(lambda s: s.get("desk"), 1.0)
 
 
 # The painter (docs/theme_and_shell_2026-11.md §3.4): tests/test_ui_painter.py's
@@ -953,7 +953,7 @@ def wasm_push(board, board_dir):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     dest = root.rstrip("/") + "/" + WASM_DIR
     link = pc.raw_link(board, ser)
-    assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+    assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
     fresh = not board.pyval("ws._g['_ls'](%r)" % dest, timeout=30, strict=True)
     board.pyval("ws._g['_mkdirs'](%r)" % [dest])
     for name, local in sorted(mods.items()):
@@ -1012,7 +1012,7 @@ def _push_folder(board, board_dir, local, dest):
     ser = board_config.load(board_dir)["serial"]
     names = pc.cart_files(local)
     link = pc.raw_link(board, ser)
-    assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+    assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
     fresh = not board.pyval("ws._g['_ls'](%r)" % dest, timeout=30, strict=True)
     pc.push_files(board, {n: os.path.join(local, n) for n in names}, names,
                   dest, link)

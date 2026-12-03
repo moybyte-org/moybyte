@@ -1095,8 +1095,12 @@ def a_stuck_run_is_ended(board, runtime):
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
         assert line is not None and "no cart match" not in line, line
         try:
-            board.drain(STUCK_BUDGET_MS / 1000.0 + 3.0)
-            st = board.state()
+            # the frame's end, within the budget and the poll's 3 s
+            end = time.time() + STUCK_BUDGET_MS / 1000.0 + 3.0
+            st = board.state(keys=("cart", "cart_error"))
+            while "stuck" not in (st.get("cart_error") or "") and time.time() < end:
+                board.drain(0.2)
+                st = board.state(keys=("cart", "cart_error"))
             err = st.get("cart_error") or ""
             assert st.get("cart") == title, st.get("cart")
             assert "stuck: one frame ran over 2 s" in err, st
@@ -1527,7 +1531,7 @@ def big_push_skips_when_current_and_sends_when_changed(board, board_dir):
     file_dest = dest + "/big.bin"
     try:
         link = pc.raw_link(board, ser)
-        assert board.pyexec(pc.HELPERS), "could not install the upload helpers"
+        assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
         board.pyval("ws._g['_mkdirs'](%r)" % [dest])
 
         t0 = time.time()

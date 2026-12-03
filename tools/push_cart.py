@@ -256,6 +256,22 @@ def _drop(p):
     return _gated(lambda: _rm(p))
 """
 
+def install(b, src):
+    """`src` (HELPERS, or HELPERS + STORE) exec'd on the board, once while
+    its console runs: the board keeps the digest of each source it ran
+    (`ws._g['_pc_ran']`), so a later push in the same session sends a
+    question instead of the source, and a console started again has none.
+    True when the functions are there."""
+    import hashlib
+    key = hashlib.sha256(src.encode()).hexdigest()[:12]
+    if b.pyval("%r in ws._g.get('_pc_ran', ())" % key) is True:
+        return True
+    if not b.pyexec(src):
+        return False
+    b.pyval("ws._g.setdefault('_pc_ran', []).append(%r) or 1" % key)
+    return True
+
+
 # A pushed folder taken back off the store, the way the console removes a
 # cart: `pkg.removed` (runtime/shell/pkg.py) over the install role, the steps
 # Get Carts' Remove and `pkg remove` take -- the shelf record's entry, the
@@ -302,7 +318,7 @@ REMOVE_S = 180.0        # one batch's reply, a large cart's files included
 def store_folders(b, mark=None):
     """`[[folder, marked], ...]` of the board's carts folder, `marked` whether
     the folder holds the file `mark`; None when the board did not answer."""
-    if not b.pyexec(HELPERS + STORE):
+    if not install(b, HELPERS + STORE):
         return None
     got = b.pyval("ws._g['_folders'](%r)" % (mark,), timeout=60)
     return got if isinstance(got, list) else None
@@ -315,7 +331,7 @@ def remove_folders(b, folders, batch=REMOVE_BATCH):
     folders = list(folders)
     if not folders:
         return []
-    if not b.pyexec(HELPERS + STORE):
+    if not install(b, HELPERS + STORE):
         return None
     for i in range(0, len(folders), batch):
         b.pyval("ws._g['_remove'](%r)" % (folders[i:i + batch],), timeout=REMOVE_S)
@@ -832,7 +848,7 @@ def push_folder(b, board_dir, local, folder):
     dest = root.rstrip("/") + "/" + folder
     names = cart_files(local)
     link = raw_link(b, board_config.load(board_dir)["serial"])
-    if not b.pyexec(HELPERS):
+    if not install(b, HELPERS):
         raise RuntimeError("could not install the upload helpers")
     with contextlib.redirect_stdout(io.StringIO()):
         push_files(b, {n: os.path.join(local, n) for n in names}, names, dest, link)
@@ -949,7 +965,7 @@ def _push(a, cart, names, local, work):
               % (cart, dest, len(names), "" if len(names) == 1 else "s",
                  a.board, link.window,
                  ", %d baud" % link.rate if link.rate else ""))
-        if not b.pyexec(HELPERS):
+        if not install(b, HELPERS):
             sys.exit("could not install the upload helpers")
         if (module is not None and not module[2] and module[0] in names
                 and not asks_full_access(cart)):
