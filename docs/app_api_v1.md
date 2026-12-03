@@ -1108,7 +1108,13 @@ open the field takes the keyboard as text: every key types at its caret,
 WASD included, and the directions (the arrows, the trackball, a pad's
 d-pad, never WASD) move the caret, left and right a character, up and down
 to the line's start and end (a field is one line; `text_editor` is the many
-lines, with keys of its own). Enter, or the trackball's press, ends the edit
+lines, with keys of its own). A click or a tap in it places the caret there.
+Backspace deletes the character before the caret and Delete the one after
+it. Shift with a direction, Home or End (or with a click) selects from
+where the caret was, Ctrl+A selects the whole text, and a typed key, a
+paste, Backspace or Delete takes the selection's place; an arrow alone ends
+it at its end that way. The T-Deck has no Delete, Shift-arrows or Ctrl: its
+Backspace and the trackball are its edit, and a tap its caret. Enter, or the trackball's press, ends the edit
 and commits it (`on=` runs, a `commit=True` draft is written); Esc, B or
 the T-Deck's Mic end it and give back the text it began from. Focus stays
 on the field either way, and focus leaving it ends the edit too. A field

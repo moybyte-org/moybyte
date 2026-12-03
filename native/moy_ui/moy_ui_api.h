@@ -351,10 +351,11 @@ typedef struct {
     // A field's edit mode: `edit` while its keys type, `begun` once its edit took the text it
     // began from, `opened` once an edit="open" field began one for this focus; `tail` its caret,
     // the bytes of its text after it; cx, cy the caret's steps the frame's keys owe it
-    // (characters across, lines down).
-    uint8_t edit, begun, opened;
+    // (characters across, lines down), `ext` whether they extend its selection (Shift held);
+    // `sel` a selection is open, its other end `mark` bytes from the text's end.
+    uint8_t edit, begun, opened, ext, sel;
     int8_t cx, cy;
-    uint16_t tail;
+    uint16_t tail, mark;
     // A carousel's page (moy_ui_api_carousel): the row its keys and taps carry to the centre,
     // the row it rests on as the app was told, and a fling that came to rest at this frame's
     // begin (its glide to the nearest row starts unticked, as the frame after a fling's). `car`

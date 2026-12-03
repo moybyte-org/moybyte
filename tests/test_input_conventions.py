@@ -1221,3 +1221,107 @@ def test_under_touch_a_tap_opens_an_item(tmp_path, app_id):
     finally:
         ui_draw.input_kind("keys")
     assert _opened(ws, app_id) != []
+
+
+# -- ui.field: Delete forward, a click places the caret, Shift selects, Ctrl+A --------------
+
+def _rename(tmp_path, path):
+    """Files' Rename dialog over "alpha": an edit="open" field, its caret at
+    the end, on keyboard path `path`."""
+    ws, drv, app = _files_with(tmp_path, "alpha", "beta")
+    kb = Keyboard(ws, path)
+    kb.tap(mi.KEY_F1 + 1)
+    kb.frame(2)
+    assert app.dialog == "rename" and app.rename_text == "alpha"
+    return ws, drv, kb, app
+
+
+def test_delete_in_a_field_deletes_the_character_after_the_caret(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(mi.KEY_HOME)
+    kb.tap(0x7F)
+    assert app.rename_text == "lpha"
+    kb.tap(mi.KEY_END)
+    kb.tap(0x7F)
+    assert app.rename_text == "lpha", "Delete at the end deletes nothing"
+    kb.tap(0x08)
+    assert app.rename_text == "lph", "Backspace still deletes the one before"
+
+
+def test_shift_arrows_select_in_a_field_and_a_key_replaces_the_selection(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(mi.KEY_LEFT, mi.SHIFT)
+    kb.tap(mi.KEY_LEFT, mi.SHIFT)
+    kb.tap(ord("x"))
+    assert app.rename_text == "alpx"
+    kb.tap(mi.KEY_HOME, mi.SHIFT)
+    kb.tap(0x7F)
+    assert app.rename_text == "", "Delete takes the selection"
+
+
+def test_an_arrow_ends_a_selection_at_its_end_that_way(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(mi.KEY_HOME, mi.SHIFT)
+    kb.tap(mi.KEY_RIGHT)
+    kb.tap(ord("y"))
+    assert app.rename_text == "alphay"
+    kb.tap(mi.KEY_LEFT, mi.SHIFT)
+    kb.tap(mi.KEY_LEFT)
+    kb.tap(ord("z"))
+    assert app.rename_text == "alphazy"
+
+
+def test_ctrl_a_selects_a_fields_whole_text(tmp_path, path):
+    ws, drv, kb, app = _rename(tmp_path, path)
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(ord("q"))
+    assert app.rename_text == "q"
+    kb.tap(ord("a"), mi.CTRL)
+    kb.tap(0x08)
+    assert app.rename_text == ""
+
+
+def test_a_paste_replaces_a_fields_selection(tmp_path):
+    ws, drv, kb, app = _rename(tmp_path, "host")
+    kb.tap(ord("a"), mi.CTRL)
+    kb.drv.paste("omega")
+    kb.frame(2)
+    assert app.rename_text == "omega"
+
+
+def test_a_click_in_a_field_places_its_caret(tmp_path):
+    """A click at the field's left places the caret before the first
+    letter, at its right after the last; Shift+click selects to it."""
+    ws, drv, kb, app = _rename(tmp_path, "host")
+    x, y, w, h = app.page_host().box("typed")
+    cx = cy = 0
+    drv = kb.drv
+    _click_at(drv, cx + x + 2, cy + y + h - 4)
+    kb.tap(ord("q"))
+    assert app.rename_text == "qalpha"
+    _click_at(drv, cx + x + w - 2, cy + y + h - 4)
+    kb.tap(ord("z"))
+    assert app.rename_text == "qalphaz"
+    drv.set_mods(mi.SHIFT)
+    _click_at(drv, cx + x + 2, cy + y + h - 4)
+    drv.set_mods(0)
+    kb.tap(0x7F)
+    assert app.rename_text == "", "Shift+click selected from the caret to the start"
+
+
+def test_a_fields_selection_draws_on_the_selection_ground(tmp_path):
+    from collections import Counter
+    ws, drv, kb, app = _rename(tmp_path, "host")
+    x, y, w, h = app.page_host().box("typed")
+
+    def ground():
+        ws.mark_dirty()
+        kb.frame(2)
+        rgb, gw = bytes(kb.drv.rgb888()), ws.glass_canvas.w
+        return Counter(rgb[(yy * gw + xx) * 3:(yy * gw + xx) * 3 + 3]
+                       for yy in range(y, y + h) for xx in range(x, x + w))
+    before = ground()
+    kb.tap(ord("a"), mi.CTRL)
+    after = ground()
+    grown = [c for c in after if after[c] > before.get(c, 0) + 20]
+    assert grown, "the selection drew its ground in the field"
