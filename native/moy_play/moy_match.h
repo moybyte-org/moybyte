@@ -69,6 +69,12 @@
 // and a port's frame never reaches the session or the game's inbox. A port
 // sends only while it is open and within its SEND BUDGET (below); port 0 has
 // none, its sends being the game's.
+//   THE PORT WIRE is protocol 3's, which protocol 4 left as it was: a port's
+// frame says PORT_PROTO (3), and one saying 3 or 4 is heard. A port is a
+// datagram socket between programs, not a match, so a console a protocol
+// apart still talks on it: a Zero's page runs the page its image names,
+// which can be a protocol older than the console beside it, and Moy Party
+// Pack between them heard nothing either way (2026-12-03).
 //
 // BEAMING A FILE. A console sends one stream of bytes -- a person's file, or
 // a cart's files behind a head that names them (runtime/run/link_beam.py) --
@@ -141,6 +147,7 @@
 
 #define MOY_MATCH_PROTO 4
 #define MOY_MATCH_PROTO_OLD 3           // beacons parsed to list "needs an update", never answered
+#define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
     MOY_MATCH_T_INPUT = 4, MOY_MATCH_T_MSG = 5, MOY_MATCH_T_BYE = 6,
