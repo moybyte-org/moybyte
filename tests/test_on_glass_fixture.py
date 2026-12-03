@@ -386,7 +386,7 @@ def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
               {"cart": "Hello Wasm", "front": None, "screen": "desk", "desk": True}]
     said = []
     asked = []
-    monkeypatch.setattr(b, "state", lambda timeout=None: asked.append(1) or (
+    monkeypatch.setattr(b, "state", lambda timeout=None, keys=None: asked.append(1) or (
         states[0] if len(states) == 2 else states[-1]))
     monkeypatch.setattr(b, "cmd", lambda text, **kw: said.append(text) or states.pop(0))
     monkeypatch.setattr(b, "pyexec", lambda src, **kw: said.append(src))
@@ -395,4 +395,5 @@ def test_leaving_a_front_run_waits_for_the_front_not_the_cart(monkeypatch):
     monkeypatch.setattr(p4_autotest.time, "time", lambda: next(clock) * 0.01)
     b.leave_cart()
     assert said == ["end"]
-    assert len(asked) == 2, "it waited out its ceiling: %d states" % len(asked)
+    # the read that saw it done, and the one a beat later that agrees
+    assert len(asked) == 3, "it waited out its ceiling: %d states" % len(asked)

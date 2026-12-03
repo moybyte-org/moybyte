@@ -129,7 +129,7 @@ def wasm_load_unload_under_flush_and_wifi(board, paths, loops=200):
 
         r = wasm_run(board, paths["hello"], "step", (20000,), loops=loops,
                      during=_frames)
-        drew = board.state()["frames"] - seen["f0"]
+        drew = board.state(keys=("frames",))["frames"] - seen["f0"]
         board.leave_cart()
         print("\nWASM %d load/unload passes under a live cart + WiFi: %d us, "
               "load %d..%d us, %d frames drawn meanwhile"

@@ -100,7 +100,7 @@ def a_ctrl_c_ends_a_front_run(board, spec="bullet", title="Bullet Storm", clear=
     end = time.time() + 120.0
     while True:                            # the soft reset's VM up to its desk
         try:
-            if board.state()["stack"]:
+            if board.state(keys=("stack",))["stack"]:
                 break
         except RuntimeError:
             pass
@@ -163,7 +163,7 @@ def soft_resets_leave_psram_flat(board, n=6, per_cycle=60.0):
     end = time.time() + 120.0
     while True:                            # the last VM up to its desk
         try:
-            if board.state()["stack"]:
+            if board.state(keys=("stack",))["stack"]:
                 break
         except RuntimeError:
             pass

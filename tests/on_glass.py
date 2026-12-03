@@ -183,6 +183,13 @@ RESCAN = ("len(ws.carts.synced() or ()) + len([ws.consent.made("
           "__import__('app_perms').app_id(c)) for c in ws.carts.all])")
 
 
+# The fields `cart_up` returns (`state`'s keys), what its callers read of a
+# run that just started: the run, its frames (the console's and the kernel
+# Player's), its verdict, the screen and the stack.
+UP_KEYS = ("screen", "frames", "cart", "notice", "cart_error", "front", "play", "run",
+           "tick", "uncap", "stack", "desk", "upcalls")
+
+
 def cart_up(board, title=None, frames=30, most=2.5):
     """`state` once the run `run` started has said how it went: its error or
     its notice, or `frames` frames drawn (its Player's where the kernel runs
@@ -194,7 +201,7 @@ def cart_up(board, title=None, frames=30, most=2.5):
     end = time.time() + most
     f0 = None
     while True:
-        st = board.state()
+        st = board.state(keys=UP_KEYS)
         if st.get("cart_error") or st.get("notice") or time.time() >= end:
             return st
         if st.get("cart") and (title is None or st["cart"] == title):
@@ -204,6 +211,25 @@ def cart_up(board, title=None, frames=30, most=2.5):
                 n = st.get("frames", 0) - f0
             if n >= frames:
                 return st
+        board.drain(0.1)
+
+
+# The fields `run_gone` returns (`state`'s keys): the run, the front, where
+# the door left the console.
+GONE_KEYS = ("screen", "frames", "cart", "front", "stack", "desk", "order")
+
+
+def run_gone(board, most=1.5):
+    """`state` once the run a door ended has gone: no cart and no run in the
+    kernel's front, at `most` seconds as it then is. A door's close lands
+    over a few frames, so this is the wait a fixed drain once stood in for,
+    the drain's seconds its ceiling."""
+    import time
+    end = time.time() + most
+    while True:
+        st = board.state(keys=GONE_KEYS)
+        if (not st.get("cart") and not st.get("front")) or time.time() >= end:
+            return st
         board.drain(0.1)
 
 
@@ -657,7 +683,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
     # Lua cart's _init reading its scene, a compiled cart's reading its own
     # files -- is in them too, and in the run's own books.
     def crossings():
-        t = board.state()["upcall_totals"]
+        t = board.state(keys=("upcall_totals",))["upcall_totals"]
         return [t[1]] + t[3:]
     before = crossings()
     launch = [0]
@@ -678,7 +704,7 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
                                and fit[1] <= fit[3]), st["run"]
         for _ in range(5):
             time.sleep(0.2)
-            ups = board.state()["upcalls"]
+            ups = board.state(keys=("upcalls",))["upcalls"]
             assert ups[1:] == [0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, ups)
         if st.get("front"):
@@ -706,13 +732,13 @@ def a_vm_free_frame_makes_no_crossing(board, spec, title, door="quit", clear=0,
                 "%s's launch or load crossed into Python: APP, SERVICE, REFUSED %r -> %r" % (
                     title, before, after)
     finally:
-        if board.state().get("front"):
+        if board.state(keys=("front",)).get("front"):
             board.cmd("end", wait_for="REMOTE end")
         elif door == "quit":
             board.cmd("py ws.input.cart_quit = True", wait_for="PY")
         else:
             board.cmd("py ws.spine.exit()", wait_for="PY")
-        board.drain(1.5)
+        run_gone(board)
     if launch[0]:
         # the console's frames before the front: the touch pad's, where it stood
         assert board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
@@ -735,7 +761,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
     # a run lays the pad out; its place is read once the console has the frame
     board.cmd("run %s" % spec, wait_for="REMOTE run")
     board.drain(2.0)
-    if board.state().get("front"):
+    if board.state(keys=("front",)).get("front"):
         board.cmd("end", wait_for="REMOTE end")
     board.drain(1.5)
     pad = board.pyval("(ws.tpad.cx, ws.tpad.cy, ws.tpad.ring, ws.tpad.fronts())", strict=True)
@@ -753,7 +779,7 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         f0 = st["play"]["frames"]
         for _ in range(4):
             time.sleep(0.5)
-            st = board.state()
+            st = board.state(keys=("front", "play", "cart", "cart_error"))
             assert st.get("front") and st["play"]["upcalls"] == books, st
         assert st["play"]["frames"] > f0 and st.get("cart_error") is None, st
     finally:
@@ -761,9 +787,9 @@ def a_held_stick_keeps_the_front(board, spec, title, clear=0):
         # the stick's directions on the pad's source into the next run
         if not any("swipe done" in ln for ln in board.lines[n0:]):
             board.wait_line("swipe done", timeout=20.0)
-        if board.state().get("front"):
+        if board.state(keys=("front",)).get("front"):
             board.cmd("end", wait_for="REMOTE end")
-        board.drain(1.5)
+        run_gone(board)
     held = board.pyval("ws.input.held_names()", strict=True)
     assert not held, "the stick's release left %r held" % (held,)
 
@@ -1284,7 +1310,7 @@ def a_cart_error_names_its_line(board, title, words, line):
         assert words in (st.get("cart_error") or ""), st.get("cart_error")
         assert board.pyval("ws.run.player.crash_line", strict=True) == line
         board.drain(1.0)
-        assert board.state().get("cart_error") == st["cart_error"], "the console went"
+        assert board.state(keys=("cart_error",)).get("cart_error") == st["cart_error"], "the console went"
     finally:
         board.leave_cart()
 
