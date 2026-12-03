@@ -59,9 +59,12 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // not sent, which leaves the bus to the card the VM reads; where the card
 // shares the panel's bus (the T-Deck) the store's lock is held across each
 // band, so a card transfer goes between two, and on the Guition S3 the
-// panel module turns each band onto its portrait glass (moy_fold_turn). Its stack
-// and the outline faces' scratch are internal SRAM too: the S3's two cores
-// share one cache over PSRAM and the flash with the booting VM. The flush is
+// panel module turns each band onto its portrait glass (moy_fold_turn). The
+// band, its sums and, where they fit, the outline faces' scratch live in the
+// flush engine's own bounce slots (MOY_KERNEL_PANEL(slot)), idle the whole
+// lend, and the task's stack in PSRAM: the play takes no internal SRAM
+// beside the booting VM, so it lowers neither the boot's low water nor,
+// freed under the VM's lasting blocks, the idle desk's largest. The flush is
 // lent to the task meanwhile (moy_flush.h's THE LEND): the console presents
 // as ever, never waiting, and its last presented frame is kept as the one
 // owed to the glass. On a panel that scans its own buffers

@@ -53,15 +53,11 @@
 // The boot animation's (native/moy_kernel/moy_boot_play.c): a frame's
 // triangle list is 6.5 KB of it. Core 0, the VM's being 1, one above the
 // idle task (at the idle task's own it shares the idle task's ticks: fewer
-// frames, and no faster boot, 2026-12-02). In internal SRAM on an S3, whose
-// two cores share one cache over PSRAM with the booting VM; in PSRAM on a
-// P4, whose L2 cache holds it.
+// frames, and no faster boot, 2026-12-02). In PSRAM: internal SRAM taken
+// beside the booting VM lowers its low water, and a block freed under the
+// VM's lasting ones splits the free heap for good.
 #define MOY_BOOT_PLAY_STACK (16u * 1024u)
-#if defined(MOY_BOOT_PLAY_SCAN) && MOY_BOOT_PLAY_SCAN
 #define MOY_BOOT_PLAY_PSRAM 1
-#else
-#define MOY_BOOT_PLAY_PSRAM 0
-#endif
 #ifndef MOY_LIVE_STACK
 #define MOY_LIVE_STACK 4096                 // the live socket's bridge (native/moy_net/moy_live.c)
 #endif
