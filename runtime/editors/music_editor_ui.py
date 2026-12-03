@@ -183,7 +183,7 @@ HOLD_MS = _ui_draw.LONG_PRESS_MS     # Enter or a finger held this long on a slo
 
 # The slot menu's rows: (key, icon); their words are the host's (`_menu_rows`).
 _MENU_SONG = ("copy", "paste", "copies", "row", "tempo", "rate", "rename", "delete")
-_MENU_ALONE = ("into", "rate", "loop", "rename", "new", "record")
+_MENU_ALONE = ("into", "rate", "loop", "rename", "new", "record", "delsound")
 
 
 class _MenuPick:
@@ -408,9 +408,9 @@ class _Music(_ClipHost):
             s = me.cur_sfx()
             words = {"into": "Into a slot", "rate": "Rate %d" % int(s.speed) if s is not None else "Rate",
                      "loop": "Loop off" if s is not None and s.loop else "Loop", "rename": "Rename",
-                     "new": "New sound", "record": "Record"}
+                     "new": "New sound", "record": "Record", "delsound": "Delete sound"}
             icons = {"into": "plus", "rate": "sliders", "loop": "loop", "rename": "pencil",
-                     "new": "new", "record": "mic"}
+                     "new": "new", "record": "mic", "delsound": "trash"}
             keys = [k for k in _MENU_ALONE if (k != "record" or clip_record.can_record())
                     and (k not in ("rate", "loop") or not is_clip(s))]
         return [dict(k=k, label=words[k], icon=icons[k]) for k in keys]
@@ -533,6 +533,8 @@ class _Music(_ClipHost):
             self.edit(me.loop_sound)
         elif k == "new":
             self.new_sound()
+        elif k == "delsound":
+            self.delete_sound()
         elif k == "record":
             self.take(False)
             self.run("rec_open", self._pop_at(self._menu_at))
@@ -595,6 +597,22 @@ class _Music(_ClipHost):
         if me is not None:
             me.set_name(text)
         self.ws.mark_dirty()
+
+    def delete_sound(self, sure=False):
+        """Delete sound: the open sound emptied and its slots silent
+        (`MusicEditor.delete_sound`), asked first where a song plays it;
+        `sure`: that ask answered Delete."""
+        me = self.editor()
+        if me is None:
+            return
+        n = me.plays(me.sfx_idx)
+        if n and not sure:
+            self.run("del_open", ("Delete %s?" % sound_word(me, me.sfx_idx),
+                                  "Used in %d places" % n if n > 1 else "Used in 1 place",
+                                  self._pop_at(self._menu_at)))
+            return
+        me.delete_sound()
+        self.done()
 
     def new_sound(self):
         """A new sound at the end of the bank, alone."""

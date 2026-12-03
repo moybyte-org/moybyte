@@ -12,8 +12,9 @@ A clip (SPEC.md 8.4) has no steps: its waveform takes the grid's room and
 its tools (Hear, Record again where there is a microphone, Rename, Loop)
 a row under it. The popovers: a shared sound's once-only ask (All or Just
 this one), the Tempo's stepper, the Rate's slider, the name's field, a
-chord's two voices' sliders and the recorder (clip_record), the last five
-hung where the menu or the control that opened them is (`pop_at`). The
+chord's two voices' sliders, the recorder (clip_record) and Delete sound's
+ask (where a song plays the sound: Cancel or Delete), the last six hung
+where the menu or the control that opened them is (`pop_at`). The
 slot menu, the step menu and its effects, chords and waves are the shell's
 menu, hung at the pointer or the slot (`music_editor_ui._Music.open_menu`).
 
@@ -36,10 +37,11 @@ s = ui.state(
     names="", names_w=0,
     hints=ui.model(key="k", k="", keys="", words="", tail=False, spare=False),
     stops=False,
-    asking=ui.enum("none", "ask", "value", "tempo", "name", "rec", "chord", init="none"),
+    asking=ui.enum("none", "ask", "value", "tempo", "name", "rec", "chord", "del", init="none"),
     pop_at="",                  # where a value's, the name's, a chord's or the recorder's popover hangs: "X Y 0 0"
     c_lo=0, c_hi=0,
     ask_title="", all_word="",
+    del_title="", del_line="",
     v_word="", v_val=1,
     t_word="", t_slow=False, t_fast=False,
     f_name="", rec_said="",
@@ -97,6 +99,19 @@ def tempo_open(arg):
 def tempo_sync(arg):
     """The Tempo's word and whether slower and faster go, after a step."""
     s.t_word, s.t_slow, s.t_fast = arg
+
+
+def del_open(arg):
+    """Delete sound's ask, where a song plays the sound: (its title, the
+    places it plays, where it hangs)."""
+    s.del_title, s.del_line, s.pop_at = arg
+    s.asking = "del"
+    ui.focus("del_no")
+
+
+def deleted():
+    s.asking = "none"
+    uitree_app.env().delete_sound(True)
 
 
 def rename_open(arg):
@@ -174,6 +189,7 @@ ui.hook("ask_open", ask_open, takes="arg")
 ui.hook("value_open", value_open, takes="arg")
 ui.hook("tempo_open", tempo_open, takes="arg")
 ui.hook("tempo_sync", tempo_sync, takes="arg")
+ui.hook("del_open", del_open, takes="arg")
 ui.hook("rename_open", rename_open, takes="arg")
 ui.hook("rec_open", rec_open, takes="arg")
 ui.hook("chord_open", chord_open, takes="arg")
@@ -191,6 +207,8 @@ ui.action("faster", "Faster", lambda: uitree_app.env().nudge_tempo(1), when="t_f
 ui.action("named", "Name", named)
 ui.action("ask_all", "{all_word}", lambda: answered(True))
 ui.action("ask_one", "Just this one", lambda: answered(False))
+ui.action("del_no", "Cancel", close)
+ui.action("del_yes", "Delete", deleted)
 ui.action("again", "Record again", lambda: _do("again"))
 ui.action("rename", "Rename", lambda: _do("rename"))
 ui.action("hear", "{playing?Pause:Hear}", lambda: _do("hear"))
@@ -273,6 +291,12 @@ def music_page():
             with ui.row("ask_do", gap=6):
                 ui.button("ask_all", label="{all_word}", kind="primary")
                 ui.button("ask_one", label="Just this one")
+        with ui.popover("del_pop", at="{pop_at}", w=240, close="close", shown="asking=del"):
+            ui.label("{del_title}")
+            ui.label("{del_line}", tone="dim")
+            with ui.row("del_do", gap=6):
+                ui.button("del_no", label="Cancel")
+                ui.button("del_yes", label="Delete", kind="danger")
         with ui.popover("value_pop", at="{pop_at}", w=240, close="close", shown="asking=value"):
             ui.slider("{v_word}", "v_val", 1, 30, on="valued")
         with ui.popover("tempo_pop", at="{pop_at}", w=240, close="close", shown="asking=tempo"):

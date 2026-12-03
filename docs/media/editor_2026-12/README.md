@@ -195,7 +195,13 @@ notes are below, and every note is edited where it plays.
   head has the sound's **Rate** (a sound's steps a second; the song's pace is
   its **Tempo**, rows a second) and **Into a slot**. A game sound the
   song leaves no channel says where: "No channel at rows 4–7"
-  (`music_desk-sound`).
+  (`music_desk-sound`). Its menu ends with **Delete sound** under a rule:
+  the sound is emptied where it stands and every slot that plays it goes
+  silent, while every other sound keeps its number (a cart's code and its
+  songs name sounds by number); the bank's last sound goes instead, with
+  the empty sounds before it that no slot plays. Where a song plays it,
+  it asks first: "Delete Lead?", "Used in 7 places", **Cancel** or
+  **Delete**. One undo brings the sound and its slots back.
 - **Loops.** A looping sound carries its loop over its steps: an accent
   bar from the loop's start to its end, and a handle at the start that is
   a focus stop of its own (← → move it, Enter turns the loop off). After
