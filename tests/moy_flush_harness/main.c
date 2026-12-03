@@ -1463,6 +1463,86 @@ static void sc_fold_rot_bands_match_the_composite(void) {
     fold_check_rot(128, 128, 112, 32, 2, 0, 32, 96, 256, 200);
 }
 
+// KEPT GLASS (moy_fold_keep): the console's touch pad stands in the glass
+// around a game the kernel's front plays, so the bands take every pixel
+// outside the game from the frame the panel shows -- never black -- through
+// both gathers, the composite agreeing; and only for the arm it was given.
+static uint16_t f_keep[FOLD_LW * FOLD_LH];
+static uint16_t f_want[FOLD_LW * FOLD_LH];
+
+static void fold_kept_want(int fb_w, int fb_h, int vw, int vh, int ox, int oy,
+                           int scale) {
+    memcpy(f_want, f_keep, (size_t)fb_w * (size_t)fb_h * 2u);
+    for (int y = 0; y < vh * scale; y++) {
+        for (int x = 0; x < vw * scale; x++) {
+            f_want[(size_t)(oy + y) * (size_t)fb_w + (size_t)(ox + x)] =
+                f_game[(size_t)(y / scale) * (size_t)vw + (size_t)(x / scale)];
+        }
+    }
+}
+
+static void fold_kept_expect(const char *what, const uint16_t *got, int n) {
+    for (int i = 0; i < n; i++) {
+        if (got[i] != f_want[i]) {
+            h_fail("%s: pixel %d is %04x, the kept glass with the game has %04x",
+                   what, i, got[i], f_want[i]);
+        }
+    }
+}
+
+static void fold_kept_linear(int vw, int vh, int ox, int oy, int scale) {
+    fold_arm_or_fail(vw, vh, ox, oy, scale, FOLD_W, FOLD_H);
+    CHECK(moy_fold_keep(f_keep, FOLD_W, false));
+    fold_kept_want(FOLD_W, FOLD_H, vw, vh, ox, oy, scale);
+    moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
+    fold_kept_expect("kept composite", f_ref, FOLD_W * FOLD_H);
+    fold_gather_linear(FOLD_W, FOLD_H, 32);
+    fold_kept_expect("kept linear bands", f_got, FOLD_W * FOLD_H);
+}
+
+static void fold_kept_rot(int vw, int vh, int ox, int oy, int scale, int rot,
+                          int win_x, int win_y, int win_w, int win_h) {
+    fold_arm_or_fail(vw, vh, ox, oy, scale, FOLD_LW, FOLD_LH);
+    CHECK(moy_fold_keep(f_keep, FOLD_LW, false));
+    fold_kept_want(FOLD_LW, FOLD_LH, vw, vh, ox, oy, scale);
+    moy_fold_composite((uint8_t *)f_ref, FOLD_LW, FOLD_LH);
+    fold_kept_expect("kept composite", f_ref, FOLD_LW * FOLD_LH);
+    fold_gather_rot_and_expect("kept", rot, win_x, win_y, win_w, win_h);
+}
+
+static void sc_fold_kept_glass_stands_around_the_game(void) {
+    for (size_t i = 0; i < (size_t)FOLD_LW * FOLD_LH; i++) {
+        f_keep[i] = (uint16_t)(0x8000u | ((i * 40503u) >> 3));
+    }
+    // No arm, or a frame narrower than the game's rect: nothing is kept.
+    moy_fold_reset();
+    CHECK(!moy_fold_keep(f_keep, FOLD_W, false));
+    fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
+    CHECK(!moy_fold_keep(f_keep, 200, false));
+    CHECK(!moy_fold_keep(NULL, FOLD_W, false));
+    // The T-Deck's straight gather: four bezels, and scale 2 beside them.
+    fold_kept_linear(128, 128, 96, 56, 1);
+    fold_kept_linear(64, 64, 95, 55, 2);
+    fold_kept_linear(128, 120, 32, 0, 2);
+    // The Guition's rotated gather: both ways up, the whole panel and the
+    // game's 8-aligned window, whose edge columns are glass.
+    fold_kept_rot(128, 128, 112, 32, 2, 0, 0, 0, FOLD_PW, FOLD_PH);
+    fold_kept_rot(128, 128, 112, 32, 2, 1, 0, 0, FOLD_PW, FOLD_PH);
+    fold_kept_rot(120, 120, 117, 37, 2, 0, 32, 96, 256, 256);
+    fold_kept_rot(320, 240, 80, 40, 1, 1, 0, 0, FOLD_PW, FOLD_PH);
+    // A kept frame that changed outside the game says so, for its arm.
+    fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
+    CHECK(moy_fold_keep(f_keep, FOLD_W, true));
+    CHECK_EQ(moy_fold.around_changed, true);
+    // The next arm draws black around the game again.
+    fold_arm_or_fail(128, 128, 96, 56, 1, FOLD_W, FOLD_H);
+    CHECK(moy_fold.around == NULL && !moy_fold.around_changed);
+    moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
+    CHECK_EQ(f_ref[0], 0);
+    CHECK_EQ(f_ref[FOLD_W * FOLD_H - 1], 0);
+    moy_fold_reset();
+}
+
 // The kernel's band (moy_axs_kband, the boot animation): a packed logical
 // window turned onto the portrait panel lands, pixel for pixel, where the
 // rotated frame has it -- whole bands, a run trimmed out of one, the corners.
@@ -2319,6 +2399,8 @@ static const scenario_t SCENARIOS[] = {
       sc_fold_disarm_performs_the_composite },
     { "fold_bands_match_the_composite", sc_fold_bands_match_the_composite },
     { "fold_turn_is_the_rotated_frame", sc_fold_turn_is_the_rotated_frame },
+    { "fold_kept_glass_stands_around_the_game",
+      sc_fold_kept_glass_stands_around_the_game },
     { "fold_rot_bands_match_the_composite",
       sc_fold_rot_bands_match_the_composite },
     { "fold_fence_waits_for_the_feed", sc_fold_fence_waits_for_the_feed },
