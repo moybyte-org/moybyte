@@ -136,7 +136,11 @@ def serve(exe, out, store="sd/moybyte"):
         (tree / store / sub).mkdir(parents=True)
     port = free_port()
     out.mkdir(parents=True, exist_ok=True)
-    log = open(out / "server.log", "w+")
+    # Appended to: the server writes through this handle's open file, whose
+    # offset the test's seek(0) moves, so a line it wrote between a seek and
+    # the read after it would land over the log's start and be lost.
+    (out / "server.log").write_text("")
+    log = open(out / "server.log", "a+")
     env = dict(os.environ, MOY_SH_ROOT=str(tree), ASAN_OPTIONS="detect_leaks=0")
     server = subprocess.Popen([exe, str(port), str(system)], stdin=subprocess.PIPE, stdout=log,
                               stderr=subprocess.STDOUT, env=env)
@@ -167,8 +171,7 @@ def end(h):
 
 def say(h, line, answer, wait=10.0):
     """`line` to the harness's standard input; its `answer` line, once the
-    log has it. The log is read through a handle of its own: the server
-    writes at the offset of the one it was given."""
+    log has it."""
     def log():
         with open(h["log"].name) as f:
             return f.read()
