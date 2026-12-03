@@ -72,6 +72,8 @@ def test_the_scenarios_cover_the_fold_as_a_whole():
                  "fold_rot_bands_match_the_composite",
                  "fold_fence_waits_for_the_feed",
                  "fold_reset_keeps_the_meter",
+                 # KEPT GLASS: a touch pad beside the kernel's front stays.
+                 "fold_kept_glass_stands_around_the_game",
                  # THE SNAPSHOT (2026-09-08): the DMA copy of the live canvas,
                  # the feeder's wait for it, the VM's fence, the decline to a
                  # memcpy, the one-shot timeout, and the crop geometry.

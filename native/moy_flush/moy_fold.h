@@ -166,6 +166,8 @@ typedef struct {
     int npatch;                 // a frame's patches (0 on every other arm)
     moy_fold_patch_t patch[MOY_FOLD_MAX_PATCHES];
     int ox, oy;                 // its origin in the LOGICAL frame
+    const uint16_t *around;     // KEPT GLASS: the frame around the game, or NULL
+    int around_w;               // ...its row, in pixels (the logical frame's width)
     int scale;                  // integer upscale, >= 1
     uint32_t frames;            // flushes folded since boot (the liveness meter)
     // THE SNAPSHOT. `copying` is the DMA in flight: `src` is being written and
@@ -235,6 +237,15 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
                         const uint8_t *canvas, size_t canvas_len,
                         size_t *kept_off, bool *async_out);
 
+// VM side, right after an arm that took. KEPT GLASS: the glass around the game
+// is `around`'s -- a `fb_w`-wide wire-order frame the panel already shows, the
+// console's touch pad standing in it -- so the bands take every pixel outside
+// the game from it instead of black, and a panel that keeps its pixels may
+// ship the game's rect alone (moy_axs). For this arm only: the next arm draws
+// black again unless it is kept too. `around` stays unwritten while the flush
+// can read it. False with no live arm.
+bool moy_fold_keep(const uint16_t *around, int fb_w);
+
 // VM side, with the FEEDER IDLE (drain first). Latch the one-shot arm into the
 // frame about to be kicked and count it. True = this flush is folded.
 bool moy_fold_consume(void);
@@ -272,7 +283,7 @@ void moy_fold_snap_release(void);
 // since-boot meters and deliberately survive.
 void moy_fold_reset(void);
 
-// The composite the fold SKIPPED: black, plus the game rectangle at scale,
+// The composite the fold SKIPPED: black (a kept arm's `around`), plus the game rectangle at scale,
 // into a `fb_w` x `fb_h` wire-order RGB565 frame, whatever the source's layout. Used by the disarm path on both boards,
 // and it is the reference the band synthesis below must reassemble into.
 void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h);

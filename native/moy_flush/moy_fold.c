@@ -142,7 +142,18 @@ static void moy_fold_latch(const uint8_t *src, int vw, int vh, int sx,
     moy_fold.lut = lut;
     moy_fold.sy = 0;
     moy_fold.npatch = 0;
+    moy_fold.around = NULL;
+    moy_fold.around_w = 0;
     moy_fold.armed = true;
+}
+
+bool moy_fold_keep(const uint16_t *around, int fb_w) {
+    if (!moy_fold.armed || around == NULL || fb_w < moy_fold.ox + moy_fold.vw * moy_fold.scale) {
+        return false;
+    }
+    moy_fold.around = around;
+    moy_fold.around_w = fb_w;
+    return true;
 }
 
 bool moy_fold_arm(const uint8_t *src, size_t len, int vw, int vh,
@@ -353,6 +364,7 @@ void moy_fold_reset(void) {
     moy_fold.armed = false;
     moy_fold.inflight = false;
     moy_fold.src = NULL;
+    moy_fold.around = NULL;
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +486,13 @@ void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h) {
     }
     moy_fold_snap_wait(false);           // reads the snapshot, like a band
     uint16_t *dst = (uint16_t *)fb;
-    memset(dst, 0, (size_t)fb_w * (size_t)fb_h * 2u);
+    if (f->around != NULL && f->around_w == fb_w) {
+        if (f->around != dst) {
+            memcpy(dst, f->around, (size_t)fb_w * (size_t)fb_h * 2u);
+        }
+    } else {
+        memset(dst, 0, (size_t)fb_w * (size_t)fb_h * 2u);
+    }
     for (int gy = 0; gy < f->vh; gy++) {
         uint16_t *first = dst + (size_t)(f->oy + gy * sc) * (size_t)fb_w + f->ox;
         moy_fold_expand(first, f, gy, sc);
@@ -490,31 +508,47 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
     const int sc = f->scale;
     const int rw = f->vw * sc, rh = f->vh * sc;
     const size_t row_bytes = (size_t)dst_w * 2u;
+    // KEPT GLASS: the pixels outside the game are the kept frame's.
+    const uint16_t *kept = (f->around != NULL && f->around_w == dst_w) ? f->around : NULL;
     uint16_t *dst = (uint16_t *)slot;
     moy_fold_snap_wait(true);            // the first band pays the residue
     // At scale > 1 consecutive destination rows share a source row, so the
     // gather runs once and the duplicates are a memcpy inside the slot --
-    // internal SRAM, and it halves the PSRAM reads at scale 2.
+    // internal SRAM, and it halves the PSRAM reads at scale 2. Kept glass
+    // beside the game differs row to row, so there each row gathers.
     int last_gy = -1;
     const uint16_t *last_row = NULL;
     for (int r = 0; r < rows; r++, dst += dst_w) {
         int dy = (y + r) - f->oy;
+        const uint16_t *k = kept != NULL ? kept + (size_t)(y + r) * (size_t)dst_w : NULL;
         if (dy < 0 || dy >= rh) {
-            memset(dst, 0, row_bytes);              // bezel row
+            if (k != NULL) {
+                memcpy(dst, k, row_bytes);          // bezel row, kept
+            } else {
+                memset(dst, 0, row_bytes);          // bezel row
+            }
             continue;
         }
         int gy = dy / sc;
-        if (gy == last_gy) {
+        if (gy == last_gy && (k == NULL || rw == dst_w)) {
             memcpy(dst, last_row, row_bytes);
             continue;
         }
         if (f->ox > 0) {
-            memset(dst, 0, (size_t)f->ox * 2u);
+            if (k != NULL) {
+                memcpy(dst, k, (size_t)f->ox * 2u);
+            } else {
+                memset(dst, 0, (size_t)f->ox * 2u);
+            }
         }
         moy_fold_expand(dst + f->ox, f, gy, sc);
         if (f->ox + rw < dst_w) {
-            memset(dst + f->ox + rw, 0,
-                   (size_t)(dst_w - f->ox - rw) * 2u);
+            size_t n = (size_t)(dst_w - f->ox - rw) * 2u;
+            if (k != NULL) {
+                memcpy(dst + f->ox + rw, k + f->ox + rw, n);
+            } else {
+                memset(dst + f->ox + rw, 0, n);
+            }
         }
         last_gy = gy;
         last_row = dst;
@@ -550,7 +584,7 @@ static uint16_t moy_fold_px_patched(const moy_fold_t *f, const uint8_t *row,
 #define MOY_FOLD_ROT_WALK(FETCH)                                               \
     for (int r = 0; r < rows; r++) {                                           \
         int gx = gxmap[r];                                                     \
-        *d = (gx >= 0) ? (FETCH) : 0;                                          \
+        *d = (gx >= 0) ? (FETCH) : (krow != NULL ? krow[lx0 + r * lxs] : 0);  \
         d += stride;                                                           \
     }
 
@@ -576,6 +610,11 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
         gxmap[r] = (dx >= 0 && dx < rw) ? (int16_t)(dx / sc) : (int16_t)-1;
     }
     const uint16_t *lut = f->lut;
+    // KEPT GLASS: the pixels outside the game are the kept frame's, logical
+    // row `ly` of it (`krow`), column lx0 + r * lxs: a frame as wide as the
+    // logical one, or none.
+    const uint16_t *kept = (f->around != NULL && f->around_w == geom->panel_h) ? f->around : NULL;
+    const size_t kw = (size_t)f->around_w;
     // Outer over px (= one LOGICAL ROW of the source, read sequentially in the
     // inner walk), inner over the band's physical rows: the same loop order the
     // root rotate uses, and for the same reason -- the scatter lands in
@@ -583,10 +622,11 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
     for (int px = geom->win_x; px < geom->win_x + stride; px++) {
         int ly = (geom->rot == 0) ? px : (geom->panel_w - 1 - px);
         uint16_t *d = dst + (px - geom->win_x);
+        const uint16_t *krow = kept != NULL ? kept + (size_t)ly * kw : NULL;
         int dy = ly - f->oy;
         if (dy < 0 || dy >= rh) {
             for (int r = 0; r < rows; r++) {        // bezel row of the panel
-                *d = 0;
+                *d = krow != NULL ? krow[lx0 + r * lxs] : 0;
                 d += stride;
             }
             continue;
@@ -596,7 +636,8 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
         if (f->npatch > 0 && moy_fold_patched(f, gy)) {
             for (int r = 0; r < rows; r++) {
                 int gx = gxmap[r];
-                *d = (gx >= 0) ? moy_fold_px_patched(f, row, gy, gx) : 0;
+                *d = (gx >= 0) ? moy_fold_px_patched(f, row, gy, gx)
+                               : (krow != NULL ? krow[lx0 + r * lxs] : 0);
                 d += stride;
             }
         } else if (f->fmt == MOY_FOLD_WIRE) {

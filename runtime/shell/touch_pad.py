@@ -237,9 +237,11 @@ class TouchPad:
     def fronts(self):
         """Whether the kernel's front can take its fingers and draw it: the
         stick, A and B beside a full-screen game, drawn at the glass's
-        scale."""
+        scale, by a front that draws it (`ws.front_draws_pad`: the S3 fold's
+        keeps the glass around the game as it stands and draws none)."""
         return (self.full and self._key[0] == BESIDE
-                and getattr(self.ws, "render_scale", 1) == 1)
+                and getattr(self.ws, "render_scale", 1) == 1
+                and getattr(self.ws, "front_draws_pad", True))
 
     def holding(self):
         """Whether a finger holds one of its controls."""

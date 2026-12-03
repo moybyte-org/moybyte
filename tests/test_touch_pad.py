@@ -154,20 +154,28 @@ def test_a_console_with_no_touch_input_has_none(tmp_path):
 
 def test_a_handhelds_bands_hold_it_at_a_fingers_size(tmp_path):
     """The Guition's 480x320 (3.5"): the full-screen tier, its game at 1x
-    leaving 80 px at each side."""
+    leaving 80 px at each side. The pad standing still in the bands is glass
+    the fold's front keeps (moy_fold_keep), so the kernel may take the game;
+    that front draws no pad (`front_draws_pad`), so a finger on the stick
+    keeps the console's frame, which moves the knob, to its release."""
     ws = build_ws(tmp_path, sys_size=(480, 320), panel_diagonal_in=3.5)
+    ws.front_draws_pad = False
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
     open_cart(ws, "Moy's Jump")
     _frames(ws, drv, 4)
     tp = ws.tpad
-    assert tp.shows() and ws.wm.play_viewport() is None
+    assert tp.shows() and tp.still() and ws.wm.play_viewport() is not None
+    assert not tp.fronts()
     ns = ws.run.player.ns
     x0 = ns["px"]
     _stick(ws, drv, tp.ring, 0)
     assert ns["px"] > x0
+    assert tp.holding() and ws.wm.play_viewport() is None, \
+        "a hold on a pad the front does not draw is the console's"
     drv.touch_up()
-    _frames(ws, drv)
+    _frames(ws, drv, 4)
+    assert tp.still() and ws.wm.play_viewport() is not None
     _tap(ws, drv, tp.pause)
     assert ws.pause.open
 

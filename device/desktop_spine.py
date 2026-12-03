@@ -169,7 +169,8 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     took. A banded board whose game canvas IS the panel presents it as is; a
     banded panel larger than the game canvas folds it into console mode's
     rect through the flush (the scratch is the system canvas's fold
-    snapshot, blit_game's); a DSI board scales the game canvas into that
+    snapshot, blit_game's), keeping the glass around it while the touch pad
+    stands there; a DSI board scales the game canvas into that
     rect. A compiled run's frame goes from the cart's memory where the run
     has a CartFrame and the system canvas a `frame_scratch` (the scratch its
     present_frame snapshots into, which the front's snapshot shares). The
@@ -181,6 +182,9 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
     fold = getattr(comp, "snap_scale_fold", None) is not None
+    # the fold's front keeps the touch pad's glass and never draws it: a
+    # finger on the pad gives the console the frame (TouchPad.fronts)
+    ws.front_draws_pad = not fold
     frame_scratch = getattr(sys_canvas, "frame_scratch", None)
 
     def frames():
@@ -200,9 +204,10 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
             r = getattr(ws, "render_scale", 1)
             ox, oy, scale = g[0] * r, g[1] * r, g[2] * r
             if fold:
+                # the touch pad standing in the bands is the glass the fold keeps
                 scr = sys_canvas.front_scratch(game.w, game.h)
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr),
-                                   frames())
+                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, scr,
+                                          ws.tpad.shows()), frames())
             else:
                 # the touch pad standing in the bands is the console's glass
                 bezel = getattr(ws.wm, "mode", None) != "desktop" and not ws.tpad.shows()
