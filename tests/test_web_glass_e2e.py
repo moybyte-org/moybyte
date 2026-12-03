@@ -174,7 +174,7 @@ def _where(tag):
                   "desk: s.desk, order: s.order, edit: s.edit}))" % tag}
 
 
-_HERO_DESK = "?desktop=1&start=1&edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"
+_HERO_DESK = "?desktop=1&edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"
 
 
 @pytest.mark.parametrize("device", [PHONE_P, WIDE], ids=["phone", "desktop"])

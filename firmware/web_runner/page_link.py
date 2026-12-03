@@ -96,9 +96,16 @@ class PageLink:
         self._asks.append(kw)
 
     def boot_anim(self, on):
-        """Where Settings' Boot animation is kept for the next start
-        (console_settings.SettingsToggles.boot_anim_keep): this page's start
-        reads system/settings itself (web_boot's _BootPlay), so nothing more."""
+        """Settings' Boot animation kept for this page's next start, in the
+        page's own storage (page_core.html's THE START), as a board keeps it
+        in NVS (console_settings.SettingsToggles.boot_anim_keep)."""
+        self._ask("keep", key="anim", v=bool(on))
+
+    def splash(self, pal):
+        """The splash palette (console.splash_pal's bytes) kept for this
+        page's next start, whose first paint plays the boot animation on it
+        (console.keep_splash)."""
+        self._ask("keep", key="pal", v=[pal[i] | pal[i + 1] << 8 for i in range(0, len(pal), 2)])
 
     def toggle_fullscreen(self):
         """Full screen, or out of it."""

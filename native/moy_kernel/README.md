@@ -5,8 +5,8 @@ board's entry and the VM service (`moy_kernel.c`, over `moy_kernel_int.h`), the 
 (`moy_loop.h`), the crash record and the boot decision (`moy_crash.h`), the
 recovery floor (`moy_recovery.h`, its serial words and screen in
 `moy_recovery_floor.c`) and first light with the boot animation and its chime
-(`moy_boot.h`; the browser's start plays them through the module `moy_boot`,
-`modmoy_boot.c`), the task watchdog the
+(`moy_boot.h`; a browser page plays the animation from its own port,
+`firmware/web_runner/boot_anim.js`), the task watchdog the
 frame feeds (`moy_wd.c`), the idle
 ladder (`moy_idle.h`), the PERF line (`moy_perf.h`), the dev channel
 (`moy_devch.h`), the OS log (`moy_log.h`, the ring every writer shares and

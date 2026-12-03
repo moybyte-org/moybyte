@@ -171,20 +171,11 @@ border:1px solid #c2c3c7}
 margin-right:7px;vertical-align:-1px;border:2px solid #ffa300;border-right-color:transparent;
 border-radius:50%;animation:pinspin .8s linear infinite}
 @keyframes pinspin{to{transform:rotate(360deg)}}
-/* The loading card: what the boot is doing until the console's first frame
-   (ldSay, ldDone), on the console's screen (ldPlace: the canvas's middle in
-   every layout), under the play splash (20), which stands until a tap. */
-#ld{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:19;display:flex;
-align-items:center;gap:10px;font:14px ui-monospace,Menlo,Consolas,monospace;color:#c2c3c7;
-pointer-events:none;white-space:nowrap;overflow:hidden}
-#ld i{width:12px;height:12px;border:2px solid #ffa300;border-right-color:transparent;
-border-radius:50%;animation:pinspin .8s linear infinite}
 /* Debug HUD (#41): toggled with the ` key, or on from the load with ?hud=1. */
 #hud{position:fixed;top:6px;left:6px;z-index:9;display:none;padding:6px 8px;border-radius:5px;
 background:rgba(11,15,26,.82);border:1px solid #1d2b53;color:#00e436;font:12px ui-monospace;
 white-space:pre;pointer-events:none}</style></head><body>
 <div id=hud></div>
-<div id=ld><i></i><span id=ldt>Loading the console</span></div>
 <span id=s hidden>starting...</span>
 <pre id=crash></pre>
 <input id=pick type=file hidden>
@@ -483,25 +474,70 @@ var r=(p>>11)&31,g=(p>>5)&63,b=p&31;
 L[v]=(255<<24)|(((b<<3)|(b>>2))<<16)|(((g<<2)|(g>>4))<<8)|((r<<3)|(r>>2));}
 LUT565=L;LUT_SWAP=swap;}
 /* Framed, the host page is told when the first frame is on the canvas (the
-project site swaps its still for the live console on it). */
+project site swaps its still for the live player on it): the start's. */
 var firstBlit=true;
+function shown(){if(firstBlit){firstBlit=false;if(window.parent!==window)
+try{window.parent.postMessage({moyLive:true},"*");}catch(e){}}}
 function blit(fb){if(!fb||!rgba32||!LUT565)return;var t0=PT();
 var src=new Uint16Array(fb),n=rgba32.length,L=LUT565;
 if(src.length<n)n=src.length;
 for(var i=0;i<n;i++)rgba32[i]=L[src[i]];
 var t1=PT();cx.putImageData(img,0,0);var t2=PT();
 if(t1-t0>PERF.mb)PERF.mb=t1-t0;if(t2-t1>PERF.mu)PERF.mu=t2-t1;
-PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;
-if(firstBlit){firstBlit=false;ldDone();if(window.parent!==window)
-try{window.parent.postMessage({moyLive:true},"*");}catch(e){}}}
-// The loading card's words, and its end: the console live, its first frame
-// or a crash.
-function ldSay(s){var t=document.getElementById("ldt");if(t)t.textContent=s;window.__moyLoading=s;}
-function ldDone(){var l=document.getElementById("ld");if(l)l.remove();}
-function ldPlace(){var l=document.getElementById("ld");if(!l)return;var r=cv.getBoundingClientRect();
-l.style.left=(r.left+r.width/2)+"px";l.style.top=(r.top+r.height/2)+"px";
-l.style.maxWidth=Math.max(120,r.width-16)+"px";requestAnimationFrame(ldPlace);}
-requestAnimationFrame(ldPlace);
+PERF.sb+=t1-t0;PERF.su+=t2-t1;PERF.sn++;shown();}
+// THE START (owner, 2026-12-03, #86): a board's turn-on, the page's from its
+// first paint. The page plays the kernel's boot animation (boot_anim.js,
+// MoyBoot) while the console downloads and boots unseen; the console's frames
+// take the canvas once the animation has played to its end and the console
+// has drawn one (startHold keeps its newest), so nobody sees the console
+// start and the animation never plays twice. A console not ready by then
+// leaves the animation's last picture, the splash, with the splash's
+// progress bar filling under the wordmark (startAt: the wasm's bytes to 750
+// of 1000, then the console starting, reading its carts, its first frame).
+// Settings' Boot animation off, the moy CLI's reload loop (?dev=1) and the
+// one-cart player (?cart=) show the splash and its bar from the first paint.
+// A loader that played the start first (loader.html, self.moyStart) hands
+// over its clock and its bar, and the animation goes on where it was.
+// Its palette and its switch are the console's, kept in this origin's storage
+// when the console says them (page_link.py's keep, as a board keeps them in
+// NVS for its next first light); before any console has, the page's scheme
+// picks Moy Day's splash or Moy Night's (MoyBoot.kept).
+var WASM_BYTES=+"@MOY_WASM_BYTES@"||0,
+START={holds:true,stop:false,anim:true,t0:0,pm:0,drawn:-2,pal:null,fb:null,last:null,raf:0};
+// The glass the console boots on (web_boot.page_boot reads the same query).
+function startGlass(){var q=new URLSearchParams(glassSearch()),z=(q.get("size")||"").split("x"),
+hh=q.get("handheld"),desk=!hh&&(q.get("desktop")||!q.get("cart"));
+if(z.length===2&&+z[0]>0&&+z[1]>0&&(desk||hh))return [+z[0],+z[1]];return desk?[1024,600]:[320,240];}
+function startAt(pm){if(pm>START.pm)START.pm=Math.min(1000,pm);}
+function startLoad(got,n){var all=n||WASM_BYTES;
+startAt(50+Math.floor(700*(all?Math.min(1,got/all):got/(got+4194304))));}
+function startSay(s){window.__moyLoading=s;
+if(/^Starting/.test(s))startAt(800);else if(/^Loading your carts/.test(s))startAt(900);}
+function startBegin(){var q=new URLSearchParams(location.search),h=window.moyStart||null,
+k=MoyBoot.kept(document.documentElement.dataset.scheme!=="light"),g=startGlass();
+W=g[0];H=g[1];alloc();START.pal=k.pal;
+START.anim=k.anim&&!q.get("dev")&&!(q.get("cart")&&!q.get("desktop"));
+START.t0=h&&h.t0>=0?h.t0:PT();if(h&&h.pm)startAt(h.pm);
+startTick();}
+function startShow(){MoyBoot.rgba(START.fb,rgba32);cx.putImageData(img,0,0);
+var sh=window.__moyShown;sh.boot++;sh.last="boot";shown();}
+function startTick(){if(START.stop)return;START.raf=requestAnimationFrame(startTick);
+var B=window.MoyBoot,t=PT()-START.t0;
+if(!START.fb||START.fb.length!==W*H){START.fb=new Uint16Array(W*H);START.drawn=-2;}
+if(START.anim&&t<B.STILL){B.frame(START.fb,W,H,Math.floor(t),START.pal);startShow();return;}
+if(START.anim&&t<B.DURATION){if(START.drawn!==-1){B.frame(START.fb,W,H,B.STILL,START.pal);
+START.drawn=-1;startShow();}return;}
+if(START.last){startEnd();return;}
+if(START.drawn!==START.pm){B.frame(START.fb,W,H,B.STILL,START.pal);B.bar(START.fb,W,H,START.pal,START.pm);
+START.drawn=START.pm;startShow();}}
+// A console frame while the start holds the canvas: kept, the newest, for
+// the hand-over.
+function startHold(fb){var a=new Uint16Array(fb);
+if(!START.last||START.last.length!==a.length)START.last=new Uint16Array(a.length);
+START.last.set(a);startAt(1000);}
+function startEnd(){START.holds=false;START.stop=true;cancelAnimationFrame(START.raf);
+var l=START.last;START.last=START.fb=null;
+if(l){blit(l.buffer);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 var q=[];function send(e){q.push(e);}
 function xy(cX,cY){var r=cv.getBoundingClientRect();var x=Math.floor((cX-r.left)/r.width*W),
 y=Math.floor((cY-r.top)/r.height*H);return{x:Math.max(0,Math.min(W-1,x)),y:Math.max(0,Math.min(H-1,y))};}
@@ -664,7 +700,8 @@ function asApp(){return navigator.standalone===true||!!(window.matchMedia&&
 send({type:"page",fs:false,canfs:fsCan(),ios:IOS,app:asApp(),
 host:location.hostname,fast:window.moyFast?(location.protocol==="https:"?2:1):0});
 // THE ASKS (page_link.py): what the console's rows ask of the browser. A
-// download, Play on the console and going to where the console moved go at once. A browser grants full screen
+// download, Play on the console, going to where the console moved and what
+// the next start keeps (THE START) go at once. A browser grants full screen
 // and its file chooser only inside a user's gesture, so those are done at
 // once while the gesture that chose the row is still active
 // (navigator.userActivation), else armed: the console says to tap, and the
@@ -721,6 +758,7 @@ if(a.do==="save"){if(WORKER)WORKER.postMessage({t:"export",cart:a.cart});}
 else if(a.do==="pod"){if(WORKER)WORKER.postMessage({t:"pod",cart:a.cart});}
 else if(a.do==="go"){if(/^https?:\/\//.test(a.url||"")){window.__moyWent=a.url;location.assign(a.url);}}
 else if(a.do==="mic"){if(a.on)micOn();else micOff();}
+else if(a.do==="keep")MoyBoot.keep(a.key,a.v);
 else if(askLive(a))askDo(a);else askArm(a);}}
 function askArm(a){ASKED=a;window.__moyAsked=a.do;
 send({type:"page",say:[a.do==="fullscreen"?"Tap to go full screen":"Tap to choose a file",
@@ -934,9 +972,9 @@ return v;}
 function setCursor(c,ci){var fb=CURSORS[c]||"default";
 if(ci){var cs=curCss(ci,fb);cv.style.cursor=cs[1];cv.style.cursor=cs[0];}
 else cv.style.cursor=fb;}
-// What the canvas shows: the boot animation's frames (a frame's `boot`) or
-// the console's, how many of each it has drawn and which came last, for a
-// harness that waits for the desk (site/build.py's stills).
+// What the canvas shows: the start's frames (THE START) or the console's,
+// how many of each it has drawn and which came last, for a harness that
+// waits for the desk (site/build.py's stills).
 window.__moyShown={boot:0,console:0,last:""};
 function df(f,fb){
 if(f.cart!==assCart){assCart=f.cart;getA().catch(function(){});}
@@ -947,7 +985,7 @@ glassFrame(f);
 // back the moment PLAY exits to the Editor.
 var fi=f.input||null;
 if(JSON.stringify(fi)!==JSON.stringify(INPUT)){INPUT=fi;applyInputHint();}
-if(fb){blit(fb);var sh=window.__moyShown,k=f.boot?"boot":"console";sh[k]++;sh.last=k;}
+if(fb){if(START.holds)startHold(fb);else{blit(fb);var sh=window.__moyShown;sh.console++;sh.last="console";}}
 if(f.pcm)audioWanted();
 var t=(window.performance&&performance.now)?performance.now():Date.now();if(HUD.last){var inst=1000/Math.max(1,t-HUD.last);
 HUD.fps=HUD.fps?HUD.fps+(inst-HUD.fps)*0.2:inst;}HUD.last=t;if(HUD.on&&t-HUD.drawn>=500){HUD.drawn=t;drawHud();}
