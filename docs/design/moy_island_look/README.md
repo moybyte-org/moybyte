@@ -40,7 +40,7 @@ Gentle camera sway groups the 9 layers into **six real depth planes** so every o
 ## Lighting & Time of Day
 
 - **Time-of-day policy (owner decision, 2026-12-03):**
-  - **Story scenes** use **authored lighting per story beat** (sunrise cold open, flicker at the sneeze, colour draining in broken zones, night finale lit by the child's game and fireworks), never the clock.
+  - **Story scenes** use **authored lighting per story beat** (sunrise cold open, flicker as the machine bursts, colour draining in broken zones, night finale lit by the child's game and fireworks), never the clock.
   - **The island hub** between zones follows the player's **real clock** in **four coarse steps** — **Morning**, **Day**, **Evening**, and **Night** (at night the Moys sleep and windows are lit) — with a **parent setting** to turn clock-driven time of day off.
   - **The games** may follow the same clock.
 - The viewer's **Hub Time** selector defaults to these four hub steps (`Morning`, `Day`, `Evening`, `Night`), implemented as pure `MOY64` 64×5 palette-ramp swaps and 64-byte sky LUTs with zero extra bitmaps. In `Night` mode, Moy switches to the sleeping pose (closed eyes + floating pixel `z Z`), and warm self-lit windows glow on the castle watchtower arrow-slit, Brick Valley gatehouse, and Foley Theatre marquee, curtains, and stage door.
@@ -134,5 +134,5 @@ Summary of findings from `docs/design/moy_island_look/review_pass1.md` and owner
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
 2. **Board on-glass benchmark:** run Shot A as a test cart on T-Deck (`320×240`) and Waveshare P4 (`340×200` → `moy_ppa` 3×) to replace the estimated render costs in the table above with measured `perf_pass` numbers, and verify S3 layer-collapsing stays cleanly within `_MAX_LENT_BAKES = 4`.
-3. **Cold open Shots B–D:** reuse this indexed layer + baked light map + `pal()` ramp pipeline for Shot B (Zip racing past and pressing the Red Button), Shot C (Paint Peak draining to grey via a live 64-byte `pal()` saturation sweep), and Shot D (the Game Machine sneeze scattering the five glowing gems across the island layers).
+3. **Cold open Shots B–D:** reuse this indexed layer + baked light map + `pal()` ramp pipeline for Shot B (close-up of the struggling loading bar, Zip mashing the A button until the machine bursts and the five gems fly out), Shot C (Paint Peak draining to grey via a live 64-byte `pal()` saturation sweep), and Shot D (Cog opening the machine to five empty gem sockets).
 4. **Pass 2 & 3 art polish:** further micro-detail refinement (texture weathering, guardian cameos, and live browser verification of `index.html` and `shotA_standalone.html`).
