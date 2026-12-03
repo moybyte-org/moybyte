@@ -332,10 +332,14 @@ def _rect(ws, want):
     raise AssertionError("no such target: %r" % ([t for _r, t in j._targets],))
 
 
-def _tap(ws, drv, want, hold=False):
+def _tap(ws, drv, want, hold=False, same=False):
+    """A tap on the first target `want` takes: its press and release on
+    their own frames, or with `same` in one frame, as a slow browser frame
+    delivers a quick tap (`web_input.frame_cut`)."""
     x, y, w, h = _rect(ws, want)
     drv.touch(x + w // 2, y + h // 2)
-    drv.frame(DT)
+    if not same:
+        drv.frame(DT)
     if hold:
         from runtime import junior
         j = _j(ws)
@@ -381,6 +385,18 @@ def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     assert j.restarted and ws.editor_app.playing()
     saved = json.loads(open(ws.cart["path"] + "/blocks.json").read())
     assert [R.action_of(saved, a) for a in R.strips(saved, "moy")[0].acts] == ["walk", "jump"]
+
+
+def test_a_tap_whose_press_and_release_share_a_frame_is_a_tap(junior):
+    """The router walks no layer on the frames after it while the game
+    plays, so the release is taken with the press (#85)."""
+    ws, drv = junior
+    j = _j(ws)
+    assert ws.wm.top_is_player()
+    _tap(ws, drv, lambda t: t[0] == "add" and t[1] == 0, same=True)
+    assert j.pick == {"kind": "add", "strip": 0, "tile": -1} and j._press is None
+    _tap(ws, drv, lambda t: t == ("pick", "jump"), same=True)
+    assert j.pick is None and _acts(ws, "moy", 0) == ["walk", "jump"]
 
 
 def test_wait_and_again_make_a_strip_a_timeline_each_thing_in_its_place(junior):
@@ -1027,12 +1043,13 @@ def _pick(ws, drv, key, target="stamp"):
     _tap(ws, drv, lambda t: t == (target, key))
 
 
-def _stamp(ws, drv, key, cx, cy):
+def _stamp(ws, drv, key, cx, cy, same=False):
     _pick(ws, drv, key)
     _j(ws).mapview().show(cx, cy)
     _frames(ws, drv, 1)
     drv.touch(*_cell(ws, cx, cy))
-    drv.frame(DT)
+    if not same:
+        drv.frame(DT)
     drv.touch_up()
     drv.frame(DT)
     _frames(ws, drv, 2)
@@ -1114,6 +1131,14 @@ def test_a_coin_stamp_places_an_actor_in_the_levels_scene_and_plays_it(jmap):
     assert ("coin", want) in [(a["tag"], (a["x"], a["y"])) for a in _scene_file(ws, 2)]
     _frames(ws, drv, 3)
     assert want in _actors(ws, "coin") and ws.ns["level"] == 1
+
+
+def test_a_stamp_whose_press_and_release_share_a_frame_places_its_actor(jmap):
+    ws, drv = jmap
+    _tap(ws, drv, lambda t: t == ("level", 1), same=True)
+    _stamp(ws, drv, "coin", 2, 3, same=True)
+    assert ("coin", (160 + 2 * 8, 24)) in [(a["tag"], (a["x"], a["y"]))
+                                           for a in _scene_file(ws, 2)]
 
 
 def test_terrain_stamps_write_solid_tiles_and_the_eraser_takes_them(jmap):
