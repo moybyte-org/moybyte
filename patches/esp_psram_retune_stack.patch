@@ -1,0 +1,17 @@
+diff --git a/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_by_mspi_delay.c b/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_by_mspi_delay.c
+index b77010e..bdc59d9 100644
+--- a/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_by_mspi_delay.c
++++ b/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_by_mspi_delay.c
+@@ -885,7 +885,11 @@ static esp_err_t psram_adjust_timing_point_via_tsens(void)
+         //temperature, which is an ordinary day for a handheld. Warn and run it.
+         ESP_DRAM_LOGW(TAG, "flash vendor 0x%02x is not on Espressif's verified list for PSRAM temperature retuning -- enabling anyway (Moybyte #169)", vender_id);
+     }
+-    xTaskCreatePinnedToCore(adjust_psram_timing_point_task, "adjust_psram_timing_point_task", 1024 * 5, NULL, configMAX_PRIORITIES - 2, NULL, 0);
++    //Moybyte: the retune task's stack is internal SRAM for the power-on (it
++    //switches the MSPI timing with the cache off). It uses about 0.8 KB of
++    //upstream's 5 KB (measured 2026-12-03 on the Guition S3, moy_kernel.tasks):
++    //3 KB keeps nearly four times that.
++    xTaskCreatePinnedToCore(adjust_psram_timing_point_task, "adjust_psram_timing_point_task", 1024 * 3, NULL, configMAX_PRIORITIES - 2, NULL, 0);
+     return ESP_OK;
+ }
+ 
