@@ -7,6 +7,8 @@
 #   WindowedWM.leave_console      the home's X: the route's restore op, the windows back
 #   WindowedWM.release_cache      the fit check's release: parked stamps, then the home's
 #   WindowedWM.show_desk          the HOME key on the desk: minimise all, or restore all
+#   WindowedWM.lend_region        a run full screen: the window region lent to it
+#   WindowedWM._carve             a window buffer from the region, repacked where no gap fits
 """The WINDOWED window manager -- the big-screen / P4 "One" presentation tier
 (#73 / #58 "Desktop look"; spec docs/shell_ux_v1.md §3's tier table).
 
@@ -100,6 +102,15 @@ import ui_draw as _ui_draw
 import wm_strip as _strip
 
 
+# MOY_REGION_ALIGN (native/moy_glass/moy_buf.h): what a window buffer takes of
+# the region is its bytes rounded up to it.
+_REGION_ALIGN = 64
+
+
+def _span(nbytes):
+    return (nbytes + _REGION_ALIGN - 1) & ~(_REGION_ALIGN - 1)
+
+
 # The desk's default OUTER sizes of the apps the 2026-10 look sizes to their
 # content (DESIGN.md "The sizes"; the `*desktop*` targets), in glass pixels
 # at chrome size 1 and font scale 1 (`_desk_size`). Every other window takes `_win_size`'s formulas.
@@ -181,6 +192,18 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.parked = None
         self._shown_focus = None      # the focus show_desk minimised away
         self.root_canvas = ws.bound_sys_canvas
+        # THE WINDOW REGION (#96): one run of pixel memory every window buffer
+        # is carved from (`_carve`), the board's REGION_BYTES (0: none, and
+        # every buffer is the allocator's), so windows opening, closing and
+        # maximising all day never fragment what the rest of the console
+        # allocates from. `_region` is the bytes held now: 0 while it is lent
+        # to a program running full screen (`lend_region`) or while the
+        # allocator had no run that big (window buffers are then its own).
+        self._region_want = getattr(self.root_canvas, "REGION_BYTES", 0)
+        self._region = 0
+        self._repacked = None         # the windows a repack took the buffers of
+        if self._region_want and not self._take_region():
+            print("Moybyte window region: no run of", self._region_want, "bytes")
         self.root_ctx = _LayoutCtx.capture(ws)
         self._win_layer = _WindowStackLayer(self)
         self.windows = {}               # slot key -> _Win
@@ -709,6 +732,68 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self.parked = None
         self._drop_wins()
         self.drop_backdrop()
+        self._give_region()
+
+    def _take_region(self, hard=False):
+        """Hold the window region at the board's size where it is not held;
+        True while it is. `hard`: where the allocator has no run that big
+        (the glass evicts its layer pool first), the WM's caches go back one
+        at a time and it is asked again, then once more after a collection.
+        Where it still has none, window buffers are the allocator's, as on a
+        board with no region, until a later take finds the room."""
+        want = self._region_want
+        if not want or self._region:
+            return self._region != 0
+        root = self.root_canvas
+        again = hard
+        while True:
+            try:
+                root.window_region(want)
+                self._region = want
+                return True
+            except ValueError:       # another console's windows live in it (a host's tests)
+                return False
+            except MemoryError:
+                if not (hard and self.release_cache()):
+                    if not again:
+                        return False
+                    again = False
+                    gc.collect()
+
+    def _give_region(self):
+        """The region's memory back to the allocator, its windows' buffers
+        gone first (every caller drops them)."""
+        if not self._region:
+            return
+        try:
+            self.root_canvas.window_region(0)
+        except ValueError:
+            return                    # a window buffer still lives in it
+        self._region = 0
+
+    def lend_region(self):
+        """A program starts running full screen: in console mode the desk's
+        windows are parked and not drawn, so their buffers and the drag
+        backdrop go and the window region goes back to the allocator, the
+        program's to use until `take_region`, and so do the title strips'
+        layers. Leaving console mode draws the
+        windows again (`leave_console`). Nothing where the desk is up: the
+        run is in a window there."""
+        if self.mode != "console" or not self._region:
+            return
+        p = self.parked
+        if p is not None:
+            for win in p.wins.values():
+                self._drop_win(win)
+        self.drop_backdrop()
+        self._backdrop_valid = False
+        _strip.release()
+        self._give_region()
+
+    def take_region(self):
+        """A run ended: the region it was lent comes back before anything
+        draws over the memory the run gave back (`_take_region`, hard)."""
+        self._take_region(True)
 
     def leave_console(self, game=False):
         """The home's X: put the parked kinds back above the desk with the
@@ -741,6 +826,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 if p.focus == "menu":
                     p.focus = p.order[-1] if p.order else None
         self.stack.restore(["desk"] + kinds + (["desktop"] if game else []))
+        self._take_region(True)           # where a run was lent it
         self.windows = p.wins
         self._kinds = kinds
         self.z_order = p.order
@@ -883,7 +969,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             for g in list(self.windows):
                 if g not in alive:
                     self._drop_win(self.windows.pop(g))
-                    _strip.release()    # the layers the gone window's strip kept go back
+                    if not self._region:
+                        # the layers the gone window's strip kept go back; with
+                        # the window region they stay, minted once, so windows
+                        # closing all day never touch the allocator (#96)
+                        _strip.release()
                     self.ws.procs.dropped(g)    # a running set's game ends with it
             # The z-order keeps its windows where they were; a new one opens
             # on top. The gone ones leave it before a new window is made,
@@ -1239,13 +1329,16 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         reference, only a live window re-ships) -- and the P4's device system
         canvas (#58) returns an RGB565 layer sharing its native moy_gfx kernel.
 
-        A buffer the glass has no room for, even with the WM's caches given
-        back (`_mint`), puts the window back at the rect its last buffer was
-        made for, at that buffer's size, and tells the person: a maximise or
-        a resize that does not fit leaves the window as it was, never empty.
-        False then. A window that never had a buffer raises MemoryError, and
-        is refused (`_make_or_refuse`); one whose old size finds no room
-        either is closed at the frame's end, hidden until then."""
+        A buffer with no room puts the window back at the rect its last
+        buffer was made for and tells the person: a maximise or a resize
+        that does not fit leaves the window as it was, never empty. False
+        then. With the window region the fit is asked before anything is
+        freed (`_room_for`), so the window keeps its buffer and its content;
+        without it the glass refused after the old buffer went (`_mint`), and
+        a buffer of the old size is made again. A window that never had a
+        buffer raises MemoryError, and is refused (`_make_or_refuse`); one
+        whose old size finds no room either is closed at the frame's end,
+        hidden until then."""
         try:
             self._content_at(win)
             return True
@@ -1255,6 +1348,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 raise
             print("Moybyte window resize refused:", win.kind, _err_text(exc))
         win.x, win.y, win.w, win.h, win.saved, win.row, win.docked = was
+        if win.buf is not None:
+            self._frame_at(win)       # refused up front: its buffer stands
+            self.ws.notices.notice("Not enough memory", "Close a window, then try again", "warn")
+            self.ws.mark_dirty()
+            return False
         try:
             self._content_at(win)
         except MemoryError:
@@ -1266,15 +1364,21 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.ws.mark_dirty()
         return False
 
-    def _content_at(self, win):
-        """`_build_content`'s buffer and layout context for `win`'s rect as
-        it stands; MemoryError where the buffer finds no room."""
+    def _frame_at(self, win):
+        """The frame's measures for `win`'s rect as it stands: its foot, its
+        edge and, full screen, where the corner's controls start."""
         win.foot = self._win_foot(win)
         win.edge = self._win_edge(win)
         if win.saved is not None:
             # where the corner's controls start, and the game stops short of
             right = [r[0] for _n, r, side in self._frame_buttons(win) if side]
             win.corner = (min(right) if right else win.x + win.w) - 8 * self._fs()
+
+    def _content_at(self, win):
+        """`_build_content`'s buffer and layout context for `win`'s rect as
+        it stands; MemoryError where the buffer finds no room -- in the
+        window region, before its old buffer goes."""
+        self._frame_at(win)
         if win.kind == "desktop":
             win.buf = None
             win.ctx = None
@@ -1283,12 +1387,62 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return
         _x, _y, cw, ch = win.content_rect()
         cw, ch = max(64, cw), max(40, ch)
+        carve = self._region != 0 or (self.mode == "desktop" and self._take_region())
+        if carve:
+            self._room_for(win, cw, ch)
         self._drop_win(win)             # a resize's old buffer, freed first
-        win.buf = self._mint(cw, ch)
+        win.buf = self._carve(win, cw, ch) if carve else self._mint(cw, ch)
+        win.carved = carve
         win.ctx = self._make_ctx(win.buf, win.inner_foot())
         win._buf_stale = True         # blank until a live render/_prewarm fills it
         win._lag[4] = 0
         win.built = (win.x, win.y, win.w, win.h, win.saved, win.row, win.docked)
+        again, self._repacked = self._repacked, None
+        for o in again or ():
+            self._recarve(o)
+
+    def _room_for(self, win, cw, ch):
+        """MemoryError unless a `cw` x `ch` buffer fits the window region
+        with `win`'s own buffer given back. The fit is arithmetic -- a repack
+        (`_carve`) puts every buffer back to back -- and asked before
+        anything is freed."""
+        _size, free, _big, _n = self.root_canvas.region_room()
+        buf = win.buf
+        own = _span(buf.w * buf.h * 2) if win.carved and buf is not None else 0
+        need = _span(cw * ch * 2)
+        if need > free + own:
+            raise MemoryError("window region: %d bytes, %d free" % (need, free + own))
+
+    def _carve(self, win, w, h):
+        """`win`'s buffer of `w` by `h` from the window region, which
+        `_room_for` found has the bytes. Where no gap between the buffers in
+        it is that big, every other window's buffer goes, this one is carved
+        and they are carved again after it, back to back, and drawn
+        (`_recarve`): the region's own fragmentation never refuses a window."""
+        new_layer = self.root_canvas.new_layer
+        try:
+            return new_layer(w, h, region=True)
+        except MemoryError:
+            pass
+        others = [o for o in self.windows.values()
+                  if o is not win and o.carved and o.buf is not None]
+        self._repacked = others
+        for o in others:
+            self._drop_win(o)
+        return new_layer(w, h, region=True)
+
+    def _recarve(self, win):
+        """A window a repack took the buffer of: carved again and drawn;
+        hidden and closed at the frame's end where it does not fit."""
+        try:
+            self._content_at(win)
+        except MemoryError:
+            self._drop_win(win)
+            win.minimized = True
+            kind = win.kind
+            self.ws.defer(lambda: self.close_window_kind(kind))
+            return
+        self.prewarm(win)
 
     def _mint(self, w, h):
         """A window buffer of `w` by `h` from the root canvas. Where the

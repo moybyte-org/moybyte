@@ -1547,12 +1547,31 @@ lives across switches (the home is console mode's root and hot on return)
 and is released by the same fit-check path after the stamps, and after it
 the layers a modal keeps what lies under it in, kept across modals: a
 dialog's held page and the frame under the pause card (`ui_host.Hold`),
-and last the drag backdrop (`WindowedWM.release_cache`). A window's buffer
-takes the same caches back, one at a time, where the glass has no room
-for it (`WindowedWM._mint`); a maximise or a resize that still does not
-fit puts the window back at the rect and size it had and says "Not enough
-memory", and a new window that does not fit is refused (#96). The Waveshare
-P4's off-heap census is `tools/mem_census.py p4 offheap`, its numbers in #58.
+and last the drag backdrop (`WindowedWM.release_cache`).
+
+**The window region** (owner, 2026-12-03, #96). A windowed board reserves
+one run of PSRAM when its desk stands, `MOY_GLASS_REGION_BYTES` in its
+mpconfigboard.h (three desks of RGB565), and every window's buffer is
+carved from it (`WindowedWM._carve`, `moy_buf_carve`): windows opening,
+closing and maximising all day never touch the allocator the rest of the
+console shares, so they cannot fragment it; the title strips' layers are
+kept while it is held for the same reason. A buffer takes the
+best-fitting gap; where no gap holds it but the region's free bytes do,
+the other windows' buffers are carved again back to back after it and
+drawn (a repack). Whether a buffer fits is asked before its window's old
+one goes (`_room_for`): a maximise or a resize that does not fit leaves
+the window as it was, buffer and content, and says "Not enough memory",
+and a new window that does not fit is refused. A run full screen (console
+mode) is LENT the region: the parked windows' buffers, the drag backdrop
+and the strips' layers go and the region's memory goes back to the
+allocator for the run (`lend_region`, at `Player._begin_run`); the run's
+end takes it back before anything draws (`take_region`, at
+`release_world`), and leaving console mode draws the windows into it.
+Where the allocator has no run that big (at the desk's start or a run's
+end), window buffers are the allocator's until a later take finds the
+room (`_mint`, which takes the WM's caches back one at a time where the
+glass has none). The Waveshare P4's off-heap census is
+`tools/mem_census.py p4 offheap`, its numbers in #58.
 
 **No boot setting** (owner, 2026-10-13: not for now). A P4 boots to the
 desk; PLAY is the only way into console mode and the bar's back the way out (§12.2).
