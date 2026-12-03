@@ -29,7 +29,7 @@ pulled down beforehand:
     python3 tools/fetch_ci_firmware.py --release firmware-latest \
         --out dist/ci-firmware/stable      # -> stable/<board>/
     python3 tools/fetch_ci_firmware.py --release firmware-beta \
-        --out dist/ci-firmware/beta        # the picker's other option
+        --out dist/ci-firmware/beta        # the channel switch's other option
 
 A single flat dist/ci-firmware/<board>/ is still read, as `stable`. With no
 images present, the flash section simply says there is no current build.
@@ -84,7 +84,7 @@ VENDOR_SRC = os.path.join(HERE, "vendor")
 FIRMWARE_SRC = os.path.join(ROOT, "dist", "ci-firmware")
 sys.path.insert(0, ROOT)
 
-# Which builds the flasher offers, in the order the picker shows them. Each is a
+# Which builds the flasher offers, in the order its channel switch shows them. Each is a
 # separate release that tools/fetch_ci_firmware.py pulls with --release into its
 # own subtree of FIRMWARE_SRC, and every image the page can flash is baked into
 # the site. That is also why this list stays short: each variant costs its own
@@ -239,9 +239,15 @@ def palette():
 # `no_reset` out of it, for a fortnight after that board moved to
 # USB-Serial/JTAG (2026-08-30).
 INSTALL_CONSOLE = ("Installs Moybyte fresh. Erases the board&rsquo;s internal "
-                   "storage; an SD card is not touched. To update, use the "
-                   "board&rsquo;s own update (Settings).")
-KINDS = {"install": "Fresh install", "update": "Update, keeps your carts"}
+                   "storage; an SD card is not touched.")
+# The card's first choice, Update or Fresh install: each kind's title and the
+# one line of what it keeps or erases. A board with no `update` image updates
+# itself over Wi-Fi, and its Update says where (`self_update`).
+KINDS = {"update": ("Update", "Keeps its carts, saves, Wi-Fi and password."),
+         "install": ("Fresh install", "Erases everything on it: carts, saves, Wi-Fi "
+                     "and password.")}
+SELF_UPDATE = ("This board updates itself over Wi-Fi: on the board, open Settings "
+               "and pick Update.")
 
 BOARDS = [
     {
@@ -385,8 +391,9 @@ BOARDS = [
         "prep": "This board has no screen. Plug it into its USB-C port; it "
                 "resets into the loader and back on its own.",
         "install": "Installs Moybyte fresh. Erases the board&rsquo;s internal "
-                   "storage, its carts and saves with it. To update, use the "
-                   "board&rsquo;s update in its browser page.",
+                   "storage, its carts and saves with it.",
+        "self_update": "This board updates itself over Wi-Fi: open its page in a "
+                       "browser and pick Update in its Settings.",
         "cli": "make firmware-flash-zero PORT=/dev/ttyACM0",
     },
     {
@@ -406,8 +413,7 @@ BOARDS = [
         "prep": "This board has no screen. Plug it into its USB-C port; it "
                 "resets into the loader and back on its own.",
         "install": "Installs Moybyte fresh. Erases the board&rsquo;s internal "
-                   "storage, its carts and saves with it. To update later, pick "
-                   "the <b>update</b> build: it keeps them.",
+                   "storage, its carts and saves with it.",
         "update": "Updates Moybyte and keeps the board&rsquo;s carts and saves. "
                   "The board fetches the browser console that fits once it is "
                   "online.",
@@ -677,7 +683,7 @@ def publish_image(board, folder, out, variant, vlabel, shared=None):
     A record is what site/flash.js reads to flash it: where the file is (and
     its gzip, which the page fetches and inflates: an install is mostly
     erased flash), how big it should be, what it should hash to, and the
-    board's own write parameters. `pick` is the picker's key, the variant's
+    board's own write parameters. `pick` is the build's key, the variant's
     name for the install and with "_update" for an update.
     """
     found = [(kind, name) for kind, name in downloads(board)
@@ -748,7 +754,7 @@ def firmware(src, out, prefer=None, shared=None):
         <src>/<board>/...              the older single-channel layout
 
     The flat one is read as `stable`, so a checkout that ran the fetch tool the
-    old way still builds a working page with one choice in the picker.
+    old way still builds a working page with one channel.
 
     A board with nothing anywhere is not an error -- the firmware workflow is
     dispatched by hand, artifacts expire, and the page renders the gap honestly.
@@ -767,7 +773,7 @@ def firmware(src, out, prefer=None, shared=None):
                 continue
             builds += publish_image(board, folder, out, variant, vlabel, shared)
         if not builds:
-            # The pre-picker layout: no variant subtrees, board folders at the top.
+            # The single-channel layout: no variant subtrees, board folders at the top.
             folder = os.path.join(src, board["id"])
             if os.path.isdir(folder):
                 builds += publish_image(board, folder, out, VARIANTS[0][0], VARIANTS[0][1],
@@ -818,31 +824,43 @@ STATUS = [
 SPEC = "https://spec.moybyte.com/"
 
 
-def build_picker(builds):
-    """A card's build picker: each build's channel as a label, its kind in
-    bold and what the channel is in grey. A native <option> takes no markup,
-    so the page shows a listbox of its own (site/flash.js) over the <select>,
-    which stays the value the flasher reads and the picker without script."""
-    notes = dict((v[0], v[3].replace(" -- ", " &mdash; ")) for v in VARIANTS)
-    opts = "".join(
-        '<option value="%s"%s>%s%s &middot; %s</option>'
-        % (b["pick"], " selected" if i == 0 else "", b["variant_label"],
-           " &mdash; %s" % b["version"] if b["version"] else "", KINDS[b["kind"]])
-        for i, b in enumerate(builds))
-    rows = "".join(
-        '<li role="option" data-pick="%s" aria-selected="%s">'
-        '<span class="ch ch-%s">%s</span><span><b>%s</b>%s</span><span class="desc">%s</span></li>'
-        % (b["pick"], "true" if i == 0 else "false", b["variant"],
-           b["variant_label"], KINDS[b["kind"]],
-           ' <span class="ver">%s</span>' % b["version"] if b["version"] else "",
-           notes.get(b["variant"], ""))
-        for i, b in enumerate(builds))
-    return ('<div class="pick"><span>Build</span>'
-            '<select class="variant" aria-label="Build">%s</select>'
-            '<div class="picker" hidden><button class="picked" type="button" '
-            'aria-haspopup="listbox" aria-expanded="false"></button>'
-            '<ul class="picklist" role="listbox" tabindex="-1" hidden>%s</ul></div></div>'
-            % (opts, rows))
+def kind_choice(c, builds):
+    """A card's first choice: two large radio cards, Update and Fresh install,
+    neither picked (a page cannot tell what a board runs before it connects),
+    and under them, where the site carries more than one channel, the channel
+    as a small switch, the card's first build's picked. Radios, so a page with
+    no script, a phone and a keyboard all choose with them."""
+    cid = c["id"]
+    rows = []
+    for kind in ("update", "install"):
+        title, line = KINDS[kind]
+        rows.append('<label class="kind k-%s"><input type="radio" name="kind-%s" value="%s">'
+                    '<span class="kt">%s</span><span class="kl">%s</span></label>'
+                    % (kind, cid, kind, title, line))
+    out = ['<fieldset class="kinds"><legend>What to do</legend>%s</fieldset>' % "".join(rows)]
+    chans = []
+    for b in builds:
+        if b["variant"] not in [v for v, _l, _ver in chans]:
+            chans.append((b["variant"], b["variant_label"], b["version"]))
+    if len(chans) > 1:
+        out.append('<fieldset class="chan"><legend>Channel</legend>%s</fieldset>' % "".join(
+            '<label><input type="radio" name="chan-%s" value="%s"%s> %s%s</label>'
+            % (cid, v, " checked" if i == 0 else "", label,
+               ' <span class="ver">%s</span>' % ver if ver else "")
+            for i, (v, label, ver) in enumerate(chans)))
+    return "".join(out)
+
+
+def choice_css():
+    """The CSS that shows a card's lines for the kind and channel picked, and
+    none of a kind until one is (`kind_choice`): `:has`, so with no script."""
+    rules = [".board:not(:has(.kinds input:checked)) [data-kind]{display:none}",
+             ".board:has(.kinds input[value=update]:checked) [data-kind=install],"
+             ".board:has(.kinds input[value=install]:checked) [data-kind=update]{display:none}"]
+    for v in VARIANTS:
+        rules.append(".board:has(.chan input[value=%s]:checked) [data-chan]:not([data-chan=%s])"
+                     "{display:none}" % (v[0], v[0]))
+    return "\n".join(rules)
 
 
 def flash_cards(cards):
@@ -865,30 +883,30 @@ def flash_cards(cards):
             out.append("\n".join(li) + "</li>")
             continue
         builds = c["builds"]
-        # The picker only earns its space when there is a choice to make.
-        if len(builds) > 1:
-            li.append(build_picker(builds))
-        # One meta line and one download link PER build, with the unselected ones
-        # hidden. Toggling beats rewriting: the meta carries links, and building
-        # those in JS would mean handing innerHTML strings to the page.
-        for i, b in enumerate(builds):
+        li.append(kind_choice(c, builds))
+        # One meta line, note and download link PER build, each tagged with its
+        # kind and channel: the page's CSS shows the ones the choice picked
+        # (`choice_css`), with no script, and hides all of them until a kind is.
+        tag = lambda b: 'data-kind="%s" data-chan="%s"' % (b["kind"], b["variant"])
+        for b in builds:
             bits = ["Built " + when(b["built"])]
             if b["commit"]:
                 bits.append("<code>%s</code>" % b["commit"][:7])
             bits.append("%s &rarr; 0x%x" % (size_mb(b["size"]), b["offset"]))
-            li.append('<p class="fwmeta" data-variant="%s"%s>%s</p>'
-                      % (b["pick"], "" if i == 0 else " hidden",
-                         " &middot; ".join(bits)))
-        li.append("<p>%s</p>" % c["prep"])
-        for i, b in enumerate(builds):
-            li.append('<p class="fwnote" data-variant="%s"%s>%s</p>'
-                      % (b["pick"], "" if i == 0 else " hidden", b["note"]))
+            li.append('<p class="fwmeta" %s>%s</p>' % (tag(b), " &middot; ".join(bits)))
+        cable_update = any(b["kind"] == "update" for b in builds)
+        if not cable_update:
+            li.append('<p class="fwnote selfup" data-kind="update">%s</p>'
+                      % c.get("self_update", SELF_UPDATE))
+        li.append("<p%s>%s</p>" % ("" if cable_update else ' data-kind="install"', c["prep"]))
+        for b in builds:
+            li.append('<p class="fwnote" %s>%s</p>' % (tag(b), b["note"]))
         dls = "".join(
-            '<a class="btn dl" data-variant="%s" href="%s"%s download>'
-            'Download the .bin</a>' % (b["pick"], b["url"], "" if i == 0 else " hidden")
-            for i, b in enumerate(builds))
-        li.append('<p class="act">'
+            '<a class="btn dl" %s href="%s" download>Download the .bin</a>' % (tag(b), b["url"])
+            for b in builds)
+        li.append('<p class="confirm" hidden></p><p class="act">'
                   '<button class="btn pri go" type="button">Flash this board</button>'
+                  '<button class="btn quiet nogo" type="button" hidden>Cancel</button>'
                   '%s</p>' % dls)
         # An older VERSION is not baked into the site (CORS -- see VARIANTS), so
         # the way back to one is a file the person has: same offset, same
@@ -1352,9 +1370,9 @@ def page(pal, has_player, cards, channel=None, stills=False):
     device_options = "\n".join(
         '      <option value="%s">%s%s</option>'
         % (c["id"], c["label"], " (beta)" if c.get("beta") else "") for c in cards)
-    # One manifest entry per BOARD, carrying every build the picker offers.
+    # One manifest entry per BOARD, carrying every build its card offers.
     # The default build's fields stay at the top level so a reader that
-    # predates the picker still finds what it expects.
+    # predates the build list still finds what it expects.
     published = [dict(c["fw"], builds=c["builds"]) for c in cards if c["fw"]]
     # The hint and the vendored esptool-js only ship when there is something
     # to write.
@@ -1515,33 +1533,34 @@ body.noscroll{overflow:hidden}
 .boards pre{margin:12px 0 0;font-size:12px}
 .fwmeta{margin:0 0 9px;font:11px/1.7 var(--mono);color:var(--muted)}
 .fwmeta a{color:var(--muted)}
-/* The build picker: stable vs dev, when the site was built with both; with
-   script, a listbox whose rows carry the channel, the kind and its note. */
-.pick{display:flex;gap:8px;align-items:center;margin:0 0 9px;
-  font-size:12px;color:var(--muted)}
-.pick select{font:12px var(--mono);color:var(--ink);background:var(--bg);
-  border:1px solid var(--field);padding:3px 6px;flex:1 1 auto}
-.pick.styled select{display:none}
-.picker{position:relative;flex:1 1 auto;min-width:0}
-.picked,.picklist li{display:grid;grid-template-columns:5.2em 1fr;gap:2px 8px;
-  align-items:baseline;text-align:left;font:13px var(--sans);color:var(--ink)}
-.picked{width:100%%;appearance:none;cursor:pointer;background:var(--bg);
-  border:1px solid var(--field);padding:6px 30px 6px 8px;position:relative}
-.picked::after{content:"";position:absolute;right:11px;top:50%%;width:6px;height:6px;
-  border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-70%%) rotate(45deg)}
-.picked:focus-visible,.picklist:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.picklist{position:absolute;z-index:5;left:0;right:0;top:calc(100%% + 2px);margin:0;padding:4px 0;
-  list-style:none;background:var(--surface);border:1px solid var(--field);
-  box-shadow:0 6px 18px rgba(0,0,0,.18)}
-.cards .picklist li{padding:7px 10px;cursor:pointer;border:0;background:none}
-.cards .picklist li.active{background:var(--bg)}
-.picklist li[aria-selected="true"]{box-shadow:inset 3px 0 0 var(--accent)}
-.ch{grid-row:1 / span 2;align-self:start;justify-self:start;padding:1px 7px;font:600 11px/1.6 var(--mono);
-  letter-spacing:.06em;text-transform:uppercase;border:1px solid currentColor}
-.ch-stable{color:var(--ok)} .ch-beta{color:var(--wip)}
-.picked b,.picklist b{font-weight:700}
-.picked .ver,.picklist .ver{font:12px var(--mono);color:var(--muted)}
-.picked .desc,.picklist .desc{grid-column:2;font-size:12px;color:var(--muted)}
+/* The card's first choice, Update or Fresh install (kind_choice): two radio
+   cards side by side, one under the other on a phone; Fresh install wears
+   the warning colour. The channel is a small switch under them. */
+.kinds{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:10px;
+  margin:4px 0 10px;padding:0;border:0;min-width:0}
+.kinds legend,.chan legend{padding:0;margin:0 0 6px;font-size:12px;color:var(--muted)}
+.kind{position:relative;display:flex;flex-direction:column;gap:4px;cursor:pointer;
+  padding:12px 14px 12px 40px;border:1px solid var(--field);background:var(--bg)}
+.kind input{position:absolute;left:14px;top:15px;margin:0;accent-color:var(--accent)}
+.kind .kt{font-size:16px;font-weight:700;color:var(--ink)}
+.kind .kl{font-size:13px;color:var(--body)}
+.kind:hover{border-color:var(--accent)}
+.kind:has(input:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.kind:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.k-install .kt{color:var(--warn)}
+.k-install input{accent-color:var(--warn)}
+.k-install:hover,.k-install:has(input:checked){border-color:var(--warn)}
+.k-install:has(input:checked){box-shadow:inset 0 0 0 1px var(--warn)}
+.chan{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:0 0 10px;
+  padding:0;border:0;font-size:12px;color:var(--muted)}
+.chan legend{float:left;margin:0 4px 0 0}
+.chan label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;color:var(--ink)}
+.chan input{margin:0;accent-color:var(--accent)}
+.chan .ver{font:11px var(--mono);color:var(--muted)}
+.board .go.erase-go{background:var(--warn);border-color:var(--warn)}
+.confirm{margin:10px 0 0;padding:8px 12px;font-size:14px;color:var(--warn);
+  border:1px solid var(--warn)}
+%(choice_css)s
 /* Flashing a version the site does not carry -- folded away, because it is the
    uncommon path and it asks the visitor to go and fetch a file first. */
 .older{margin:12px 0 0;font-size:12px;color:var(--muted)}
@@ -1669,7 +1688,7 @@ pickDevice();
         "site_css": site_css(), "nav": site_nav(pal), "footer": SITE_FOOTER,
         "missing": missing, "status": status, "features": features,
         "targets": targets, "boards": boards, "device_options": device_options, "flash_js": flash_js,
-        "flash_hint": flash_hint, "stage": stage,
+        "flash_hint": flash_hint, "stage": stage, "choice_css": choice_css(),
         "console_js": CONSOLE_JS if has_player else "",
         "scheme_head": SCHEME_HEAD, "scheme_js": SCHEME_JS,
         "title_pre": "[dev] " if channel else "",
@@ -1838,9 +1857,9 @@ def main():
     cards = firmware(os.path.abspath(args.firmware), out,
                      prefer=CHANNELS[args.channel]["variant"] if args.channel else None,
                      shared=os.path.abspath(args.share_firmware) if args.share_firmware else None)
-    # One manifest entry per BOARD, carrying every build the picker offers.
+    # One manifest entry per BOARD, carrying every build its card offers.
     # The default build's fields stay at the top level so a reader that
-    # predates the picker still finds what it expects.
+    # predates the build list still finds what it expects.
     published = [dict(c["fw"], builds=c["builds"]) for c in cards if c["fw"]]
     if published:
         os.makedirs(os.path.join(out, "firmware"), exist_ok=True)

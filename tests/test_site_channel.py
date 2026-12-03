@@ -130,8 +130,8 @@ def test_the_dev_flasher_offers_the_beta_first(tmp_path, monkeypatch):
         assert board["variant"] == "beta", board["id"]
         assert [b["variant"] for b in board["builds"] if b["kind"] == "install"] == ["beta", "stable"]
     # Both builds stay flashable from the dev page.
-    assert '<option value="beta" selected>' in page
-    assert '<option value="stable">' in page
+    assert 'name="chan-p4" value="beta" checked> Dev' in page
+    assert 'name="chan-p4" value="stable"> Latest' in page
 
 
 def test_the_stable_flasher_offers_the_release_first(tmp_path, monkeypatch):

@@ -389,10 +389,11 @@ def test_the_zero_is_reset_into_the_loader_and_out_of_it():
     assert zero["manual"] and "BOOT" in zero["manual"]
     # It IS the cart store -- no card slot -- so its install note cannot
     # borrow a console's "an SD card is not touched", and it updates from its
-    # browser page.
+    # page in a browser.
     note = zero["install"].lower()
     assert "internal storage" in note and "sd card" not in note
-    assert "browser page" in note
+    assert "its page in a browser" in zero["self_update"]
+    assert "sd card" not in build.KINDS["install"][1].lower()
 
 
 def test_the_fetcher_and_the_workflow_agree_on_artifact_names():
@@ -461,20 +462,49 @@ def test_the_heros_play_mark_styles_leave_the_flash_button_alone():
     assert not bare, bare
 
 
-def test_the_build_picker_names_each_builds_channel_kind_and_note():
-    """A card with a choice offers its builds as rows of the channel (a
-    label), the kind (bold) and the channel's note (grey), over the <select>
-    the flasher reads; the hint under the cards is two lines."""
-    builds = [dict(pick=v + ("" if k == "install" else "_update"), variant=v,
-                   variant_label=label, kind=k, version="v1")
-              for v, label in (("stable", "Latest"), ("beta", "Dev"))
-              for k in ("install", "update")]
-    html = build.build_picker(builds)
-    assert html.count('role="option"') == 4 and html.count("<option") == 4
-    assert '<span class="ch ch-stable">Latest</span><span><b>Fresh install</b>' in html
-    assert '<span class="ch ch-beta">Dev</span><span><b>Update, keeps your carts</b>' in html
-    assert "the tested release" in html and " -- " not in html
-    assert 'class="picker" hidden' in html, "without script the <select> is the picker"
+def test_the_first_choice_is_update_or_fresh_install(site):
+    """Every card asks first whether to update or to start fresh, as two
+    radio cards with neither picked (a page cannot tell what a board runs
+    before it connects), each saying what it keeps or erases; the channel is
+    a switch under them. Each build's lines are tagged with its kind and
+    channel, which the page's CSS shows for the pick with no script, and a
+    board with no cable update says it updates itself."""
+    out, html = site
+    manifest = json.load(open(os.path.join(out, "firmware", "manifest.json")))
+    for entry in manifest["boards"]:
+        card = html[html.index('data-board="%s"' % entry["id"]):]
+        card = card[:card.index("</li>")]
+        assert card.index('value="update"') < card.index('value="install"') < card.index('class="btn pri go"')
+        assert "checked" not in card[:card.index("</fieldset>")], "a kind is picked for the visitor"
+        assert "Keeps its carts, saves, Wi-Fi and password." in card
+        assert "Erases everything on it" in card
+        kinds = set(b["kind"] for b in entry["builds"])
+        assert ('class="fwnote selfup" data-kind="update"' in card) == ("update" not in kinds), entry["id"]
+        for b in entry["builds"]:
+            assert 'class="btn dl" data-kind="%s" data-chan="%s"' % (b["kind"], b["variant"]) in card
+    assert ".board:not(:has(.kinds input:checked)) [data-kind]{display:none}" in html
+
+
+def test_the_channel_is_a_switch_under_the_choice(tmp_path):
+    """With both channels published, a card's channel is a small radio
+    switch under the kind cards, its first build's channel picked."""
+    src = os.path.join(str(tmp_path), "fw")
+    for variant in ("stable", "beta"):
+        for board in build.BOARDS:
+            folder = os.path.join(src, variant, board["id"])
+            os.makedirs(folder)
+            for _kind, name in build.downloads(board):
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(bytes(range(256)) * 8 + name.encode())
+    out = str(tmp_path / "_site")
+    sys.argv = ["build.py", "--out", out, "--no-player", "--firmware", src]
+    build.main()
+    html = open(os.path.join(out, "index.html"), encoding="utf-8").read()
+    card = html[html.index('data-board="c3_zero"'):]
+    card = card[:card.index("</li>")]
+    assert card.index('class="kinds"') < card.index('class="chan"')
+    assert 'name="chan-c3_zero" value="stable" checked> Latest' in card
+    assert 'name="chan-c3_zero" value="beta"> Dev' in card
 
 
 def test_the_flash_hint_is_two_lines(site):

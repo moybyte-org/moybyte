@@ -36,97 +36,84 @@ class Card {
     this.progress = el.querySelector(".prog");
     this.log = el.querySelector(".log");
     this.state = el.querySelector(".state");
-    // The build picker (site/build.py VARIANTS, and on the C3 the install or
-    // the update of each). A card with one build has no <select>, so `builds`
-    // falls back to the board's own default record and everything below reads
-    // the same shape either way.
-    this.picker = el.querySelector("select.variant");
+    // The card's choice (site/build.py's kind_choice): Update or Fresh
+    // install, none picked until the visitor picks, and the channel where the
+    // site carries more than one. The page's CSS shows the lines of the build
+    // picked; this names the button for it. A card with no build list falls
+    // back to the board's own record, so everything below reads one shape.
+    this.kinds = [...el.querySelectorAll(".kinds input")];
+    this.chans = [...el.querySelectorAll(".chan input")];
+    this.nogo = el.querySelector(".nogo");
+    this.confirm = el.querySelector(".confirm");
     this.file = el.querySelector(".older input[type=file]");
     this.builds = (this.board && this.board.builds && this.board.builds.length)
       ? this.board.builds : [this.board];
-    if (this.go) this.go.addEventListener("click", () => this.flash());
-    if (this.picker) this.picker.addEventListener("change", () => this.showBuild());
+    this.armed = false;
+    if (this.go) this.go.addEventListener("click", () => this.press());
+    if (this.nogo) this.nogo.addEventListener("click", () => this.showBuild());
+    for (const i of this.kinds.concat(this.chans)) i.addEventListener("change", () => this.showBuild());
     if (this.file) this.file.addEventListener("change", () => this.showBuild());
-    if (this.picker) this.listbox(el.querySelector(".picker"));
+    this.showBuild();
   }
 
-  // The build picker as a listbox over the <select> (site/build.py's
-  // build_picker): a row's channel, kind and note, which an <option> cannot
-  // style. The <select> stays the value; a pick sets it and says "change".
-  listbox(box) {
-    if (!box) return;
-    const sel = this.picker, btn = box.querySelector(".picked"), list = box.querySelector(".picklist");
-    const rows = [...list.children];
-    const key = this.el.dataset.board;
-    rows.forEach((r) => { r.id = key + "-" + r.dataset.pick; });
-    let at = 0;
-    const show = () => {
-      const r = rows.find((x) => x.dataset.pick === sel.value) || rows[0];
-      rows.forEach((x) => x.setAttribute("aria-selected", String(x === r)));
-      btn.replaceChildren(...[...r.childNodes].map((n) => n.cloneNode(true)));
-    };
-    const mark = (i) => {
-      at = (i + rows.length) % rows.length;
-      rows.forEach((x, j) => x.classList.toggle("active", j === at));
-      list.setAttribute("aria-activedescendant", rows[at].id);
-    };
-    const open = (on) => {
-      list.hidden = !on;
-      btn.setAttribute("aria-expanded", String(on));
-      if (on) { mark(Math.max(0, rows.findIndex((x) => x.dataset.pick === sel.value))); list.focus(); }
-    };
-    const pick = (r) => {
-      open(false);
-      btn.focus();
-      if (sel.value === r.dataset.pick) return;
-      sel.value = r.dataset.pick;
-      sel.dispatchEvent(new Event("change"));
-      show();
-    };
-    btn.onclick = () => open(list.hidden);
-    btn.onkeydown = (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(true); }
-    };
-    list.onkeydown = (e) => {
-      if (e.key === "ArrowDown") mark(at + 1);
-      else if (e.key === "ArrowUp") mark(at - 1);
-      else if (e.key === "Enter" || e.key === " ") pick(rows[at]);
-      else if (e.key === "Escape" || e.key === "Tab") { open(false); if (e.key === "Escape") btn.focus(); return; }
-      else return;
-      e.preventDefault();
-    };
-    rows.forEach((r, i) => {
-      r.onclick = () => pick(r);
-      r.onmousemove = () => mark(i);
-    });
-    document.addEventListener("click", (e) => { if (!box.contains(e.target)) open(false); });
-    sel.closest(".pick").classList.add("styled");
-    box.hidden = false;
-    show();
+  kind() {
+    const k = this.kinds.find((i) => i.checked);
+    return k ? k.value : null;
   }
 
-  // Which build the buttons act on: the picked variant, or a file the visitor
-  // downloaded from a release tag (older versions are not baked into the site
-  // -- see VARIANTS -- so handing the file back is how they get flashed).
+  // Which build the buttons act on: the kind and channel picked (null for an
+  // Update on a board that updates itself, or before a kind is picked).
   build() {
-    const want = this.picker ? this.picker.value : null;
-    return this.builds.find((b) => b && b.pick === want) || this.builds[0];
+    const kind = this.kind(), c = this.chans.find((i) => i.checked);
+    const chan = c ? c.value : this.builds[0] && this.builds[0].variant;
+    if (!this.kinds.length) return this.builds[0];
+    return this.builds.find((b) => b && b.kind === kind && b.variant === chan) || null;
   }
 
   chosenFile() {
     return this.file && this.file.files && this.file.files[0];
   }
 
-  // Show the selected build's provenance and download link, hide the rest.
-  // Toggling rather than rewriting: those lines carry links, and generating
-  // them here would mean building markup in JS.
+  // The button names what it will do: Update to v..., Erase and install
+  // v..., or what is missing. Any change of choice disarms a Fresh install's
+  // second press.
   showBuild() {
-    const want = this.build().pick;
-    for (const el of this.el.querySelectorAll("[data-variant]"))
-      el.hidden = el.dataset.variant !== want;
-    const file = this.chosenFile();
-    if (this.go)
-      this.go.textContent = file ? "Flash " + file.name : "Flash this board";
+    this.armed = false;
+    if (this.nogo) this.nogo.hidden = true;
+    if (this.confirm) this.confirm.hidden = true;
+    if (!this.go) return;
+    this.go.classList.remove("erase-go");
+    const file = this.chosenFile(), b = this.build(), kind = this.kind();
+    const v = b ? (b.version || b.variant_label || "this build") : "";
+    this.go.disabled = busy || !SUPPORTED || (!file && !b);
+    this.go.hidden = !file && !!kind && !b;
+    this.go.textContent = file ? "Flash " + file.name
+      : !kind && this.kinds.length ? "Pick Update or Fresh install"
+      : !b ? "Updates on the board itself"
+      : b.kind === "update" ? "Update to " + v
+      : "Erase and install " + v;
+    if (b && b.kind === "install" && !file) this.go.classList.add("erase-go");
+  }
+
+  // A Fresh install asks once: the first press says what goes and arms the
+  // button; the second, its own gesture (requestPort needs one), flashes.
+  press() {
+    const b = this.build();
+    if (!this.chosenFile() && b && b.kind === "install" && !this.armed) {
+      this.armed = true;
+      this.go.textContent = "Yes, erase it and install " + (b.version || "this build");
+      if (this.nogo) this.nogo.hidden = false;
+      if (this.confirm) {
+        this.confirm.textContent = "This erases everything on the board: its carts, saves, "
+          + "Wi-Fi and password. Press again to go on, or Cancel.";
+        this.confirm.hidden = false;
+      }
+      return;
+    }
+    this.armed = false;
+    if (this.nogo) this.nogo.hidden = true;
+    if (this.confirm) this.confirm.hidden = true;
+    this.flash();
   }
 
   say(line) {
@@ -200,7 +187,7 @@ class Card {
   // over HTTPS makes corruption unlikely, but a half-cached 4 MB file is
   // exactly the thing you want to catch BEFORE it is on the board.
   async image() {
-    const b = this.build();
+    const b = this.build() || this.builds[0];
     // A file the visitor downloaded from a release tag. There is no expected
     // size or hash for it -- the site was not built with it -- so it is checked
     // the two ways that still work: it must LOOK like an ESP32 app image, and
@@ -240,7 +227,7 @@ class Card {
 
   async flash() {
     if (busy) return;
-    const b = this.build();
+    const b = this.build() || this.builds[0];
     let port, transport, loader, written = false;
     try {
       // Must be the first thing after the click: requestPort() needs the user
@@ -335,7 +322,7 @@ class Card {
       this.status(msg + this.advice(msg), "warn");
     } finally {
       busy = false;
-      document.querySelectorAll(".board .go").forEach((g) => (g.disabled = false));
+      cards.forEach((c) => c.showBuild());
       // The lines go back to the board's resting state before the port
       // closes, on every way out: a port left with them asserted holds the
       // chip in reset or in the loader.
