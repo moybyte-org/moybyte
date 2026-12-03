@@ -346,6 +346,18 @@ CEILING_MS = 60000
 DRAWN = {"waitFor": "typeof HUD !== 'undefined' && HUD.last > 0"}
 
 
+def shown(cond):
+    """A step that holds until the state `s` makes `cond` (a JS expression)
+    true and the console has drawn two frames since, which the page has
+    then had an animation frame to put on its canvas: what a probe of the
+    canvas's pixels reads is the console as `cond` left it."""
+    return {"waitFor": "window.__moyState().then(s => { if (!(%s)) { window.__shownAt = null; "
+                       "return false; } if (window.__shownAt == null) window.__shownAt = s.frames; "
+                       "return s.frames >= window.__shownAt + 2 && new Promise(ok => "
+                       "requestAnimationFrame(() => requestAnimationFrame(() => ok(true)))); })"
+                       % cond}
+
+
 def ceilinged(steps):
     """`steps` with every waitFor's, tab's and file chooser's ceiling at
     least CEILING_MS."""
