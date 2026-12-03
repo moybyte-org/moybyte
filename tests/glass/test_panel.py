@@ -237,6 +237,7 @@ def prefetched(board, most=16.0):
     a surface drawing covers arms it again, so it reads off twice in a row
     only once the open window has stopped asking. At `most` seconds, as it
     then is."""
+    import time
     end = time.time() + most
     off = 0
     while off < 2 and time.time() < end:
