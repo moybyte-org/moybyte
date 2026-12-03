@@ -751,11 +751,15 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 root.window_region(want)
                 self._region = want
                 return True
-            except ValueError:       # another console's windows live in it (a host's tests)
+            except ValueError as exc:   # a buffer lives in it (a host's tests: another console's)
+                if hard:
+                    print("Moybyte window region not taken:", _err_text(exc))
                 return False
-            except MemoryError:
+            except MemoryError as exc:
                 if not (hard and self.release_cache()):
                     if not again:
+                        if hard:
+                            print("Moybyte window region not taken:", want, _err_text(exc))
                         return False
                     again = False
                     gc.collect()

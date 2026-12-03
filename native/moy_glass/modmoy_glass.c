@@ -112,6 +112,9 @@ static void *px_block(size_t n) {
     }
     void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
     heap_caps_free(pad);
+    if (p == NULL && pad != NULL) {
+        p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM);     // anywhere, with the pad back
+    }
     return p;
 }
 #else
