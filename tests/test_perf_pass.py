@@ -464,3 +464,47 @@ def test_the_suite_takes_a_reading_past_its_band_again_and_fails_only_on_two(
         taken.phase("Brick Siege", st.cart)
         assert len(perf.gate(st, taken)) == worse
         assert st.readings == []
+
+
+def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypatch):
+    """tests/glass/perf.py's probe: a desk reading past its band is taken
+    again before the probe's cart runs (a cart leaves its speaker up), and
+    the gate sets the two readings beside the band without a third."""
+    monkeypatch.setenv("MOYBYTE_PERF_DIR", str(tmp_path))
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    from glass import perf
+    monkeypatch.setattr(perf.glass, "BOARD", "tdeck")
+    monkeypatch.setattr(perf, "RUN", perf.Run())
+    for i in range(6):
+        pp.append(pp.record("tdeck", {"heap sram free": pp.metric(
+            240.0, "KiB", pp.HIGHER, n=1, sram=True)}, "c%07d" % i,
+            date="2026-11-%02dT10:00:00" % (i + 1), protocol=pp.protocol(pp.PASS)))
+
+    class St:
+        def __init__(self, readings):
+            self.metrics, self.errors, self.phases, self.conditions = {}, {}, {}, {}
+            self.readings = list(readings)
+            self.order = []
+
+        def _phase(self, label, fn):
+            self.order.append(label)
+            fn()
+
+        def heap(self):
+            self.metrics["heap sram free"] = pp.metric(
+                self.readings.pop(0), "KiB", pp.HIGHER, n=1, sram=True)
+
+        def desk_idle(self): pass
+        def sram(self): pass
+        def desk_loop(self): pass
+        def cart(self, name): pass
+
+    for readings, worse in (([200.0, 239.0], 0), ([200.0, 201.0], 1), ([240.0], 0)):
+        st = St(readings)
+        taken = perf.Taken(st)
+        perf.probe(st, taken, perf.past_band)
+        cart = st.order.index(perf.PROBE_CART)
+        assert st.order.count("heap") == len(readings)
+        assert st.order.index("heap", st.order.index("heap") + 1 if len(readings) > 1 else 0) < cart
+        assert len(perf.gate(st, taken)) == worse
+        assert st.readings == [] and st.order.count("heap") == len(readings)

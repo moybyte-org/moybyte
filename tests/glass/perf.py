@@ -13,7 +13,9 @@ Catcher, the roster's quietest within a run on every board.
 THE GATE. Each metric a check takes is set beside the median of the board's
 last runs under the protocol (`perf_pass.verdict`). One past its band is
 taken once more, in the same run, by the phase that took it; the check fails
-only when both readings are past it. A board with fewer than
+only when both readings are past it. The probe's desk readings are taken
+again before its cart runs (`probe`'s `past`): a cart leaves its speaker up,
+whose internal SRAM a heap read after it counts. A board with fewer than
 perf_pass.WARM earlier runs warms: its numbers are recorded and gate nothing.
 
 THE RECORD. Where the pass names a file (MOYBYTE_PERF_OUT, with
@@ -60,6 +62,7 @@ class Taken:
     def __init__(self, st):
         self.st = st
         self.by = {}
+        self.first = {}
 
     def phase(self, label, fn):
         before = dict(self.st.metrics)
@@ -70,9 +73,19 @@ class Taken:
 
     def again(self, name):
         label, fn = self.by[name]
+        for k, (lb, _) in self.by.items():
+            if lb == label and k in self.st.metrics:
+                self.first.setdefault(k, self.st.metrics[k])
         with lock(label):
             self.st._phase(label, fn)
+        RUN.conditions.setdefault("taken_again", []).append(name)
         return self.st.metrics.get(name)
+
+    def retake(self, names):
+        """Each of `names` taken once more by its phase, a phase once."""
+        for name in names:
+            if name in self.by and name not in self.first:
+                self.again(name)
 
 
 @contextlib.contextmanager
@@ -94,12 +107,16 @@ def lock(cart):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def probe(st, taken):
-    """The probe set into `st.metrics` (THE PROBE)."""
+def probe(st, taken, past=None):
+    """The probe set into `st.metrics` (THE PROBE). `past(metrics)` names
+    the desk's readings past their band, each taken once more before the
+    cart runs, in the state of its first reading (THE GATE)."""
     taken.phase("desk idle", st.desk_idle)
     taken.phase("heap", st.heap)
     taken.phase("sram", st.sram)
     taken.phase("desk idle loop", st.desk_loop)
+    if past is not None:
+        taken.retake(past(st.metrics))
     with lock(PROBE_CART):
         taken.phase(PROBE_CART, lambda: st.cart(PROBE_CART))
 
@@ -118,18 +135,30 @@ def record(metrics=None):
         errors=RUN.errors, protocol=perf_pass.protocol(perf_pass.PASS))
 
 
+def past_band(metrics):
+    """The names of `metrics` past their band of the board's history: the
+    gate's first verdict, for `probe`'s `past`."""
+    records = perf_pass.history(glass.BOARD)
+    accepts = perf_pass.history(glass.BOARD, accepts=True)
+    rec = record(metrics)
+    return [name for name in metrics
+            if perf_pass.verdict(records, rec, name, metrics[name], accepts)["flag"] == "WORSE"]
+
+
 def gate(st, taken):
     """`st`'s metrics into the run's record, each past its band taken once
-    more; [(name, value, baseline, band %)] of those past it twice."""
+    more (one `probe` took again is set beside its first reading instead);
+    [(name, value, baseline, band %)] of those past it twice."""
     records = perf_pass.history(glass.BOARD)
     accepts = perf_pass.history(glass.BOARD, accepts=True)
     rec = record(st.metrics)
     worse = []
     for name in list(st.metrics):
         v = perf_pass.verdict(records, rec, name, st.metrics[name], accepts)
-        if v["flag"] == "WORSE" and name in taken.by:
+        if v["flag"] == "WORSE" and name in taken.first:
+            v = perf_pass.verdict(records, rec, name, taken.first[name], accepts)
+        elif v["flag"] == "WORSE" and name in taken.by:
             m = taken.again(name)
-            RUN.conditions.setdefault("taken_again", []).append(name)
             if m is not None:
                 v = perf_pass.verdict(records, rec, name, m, accepts)
         if v["flag"] == "WORSE":
