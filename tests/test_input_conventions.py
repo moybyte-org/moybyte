@@ -886,3 +886,56 @@ def test_ctrl_backspace_and_ctrl_delete_delete_a_word_in_a_note(tmp_path, path):
     assert ed.lines[0] == "one " and ed.col == 4
     kb.tap(ord("z"), mi.CTRL)
     assert ed.lines[0] == "one two three"
+
+
+# -- the home: Tab walks the shelf, the details' buttons and the tabs --------------------
+
+def _home_part(ws, home):
+    bl = ws.bar_layer
+    if bl.focus is not None and bl.focus_where == "home":
+        return "tabs"
+    return "buttons" if home._button_focus is not None else "shelf"
+
+
+HOMES = {"handheld": ({}, ["tabs", "shelf", "tabs"]),
+         "p4": (dict(sys_size=(1024, 600), panel_diagonal_in=7.0), ["buttons", "tabs", "shelf"])}
+
+
+@pytest.mark.parametrize("home", HOMES)
+def test_tab_walks_the_homes_shelf_buttons_and_tabs_and_shift_tab_walks_back(tmp_path, path, home):
+    """The handheld's home has no buttons beside its cards; a P4's console
+    mode home has the details pane's."""
+    from ws_helpers import build_ws
+    kw, walk = HOMES[home]
+    ws = build_ws(tmp_path, **kw)
+    kb = Keyboard(ws, path)
+    kb.frame(3)
+    layer = ws.launcher_layer
+    assert _home_part(ws, layer) == "shelf"
+    seen = []
+    for _ in range(3):
+        kb.tap(0x09)
+        seen.append(_home_part(ws, layer))
+    assert seen == walk
+    assert ws.launcher.tab == "games", "Tab onto the bar lands on the open tab and opens none"
+    kb.tap(0x09, mi.SHIFT)
+    assert _home_part(ws, layer) == walk[-2]
+    kb.tap(0x09, mi.SHIFT)
+    assert _home_part(ws, layer) == (walk[0] if home == "p4" else "tabs")
+
+
+def test_tab_in_the_desks_projects_window_walks_its_shelf_and_buttons(tmp_path):
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
+    ws.home.open_desk()
+    kb = Keyboard(ws, "host")
+    kb.frame(3)
+    ws.home.open_projects()
+    kb.frame(4)
+    home = ws.projects_layer
+    assert ws.wm.focus_key == "projects"
+    seen = []
+    for _ in range(3):
+        kb.tap(0x09)
+        seen.append(_home_part(ws, home))
+    assert seen == ["buttons", "shelf", "buttons"], "a window's tabs are its band's: Q and E"
