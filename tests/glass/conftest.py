@@ -7,9 +7,10 @@ tier before anything brings a radio up (its guards need an internal heap
 the radios have not spent), the radios, the starts under a grown Lua heap
 (test_sram.py) and the OTA checks after, the VM's stops and resets late, and
 the perf module last. Inside a module, file order. Two checks stand outside
-the order: the perf start probe runs before everything, on the desk as it
-booted, and the drift checks after everything, holding the end to it
-(tests/glass/perf.py).
+the order: the engine's idle cost is read first, on the desk as it booted
+(a read, which the probe's Star Catcher would leave internal RAM behind
+for), the perf start probe next, before everything else, and the drift
+checks after everything, holding the end to it (tests/glass/perf.py).
 """
 
 import contextlib
@@ -24,7 +25,8 @@ from glass import perf
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
          "services", "store", "web", "radio", "sram", "ota", "boards", "memory",
          "perf", "pair")
-FIRST = "test_perf_start_probe"
+FIRST = ("test_the_wasm_engine_costs_the_idle_desk_at_most_a_constant",
+         "test_perf_start_probe")
 LAST = "test_perf_drift_"
 
 
@@ -120,8 +122,8 @@ def pytest_collection_modifyitems(config, items):
     rank = {a: i for i, a in enumerate(ORDER)}
 
     def key(it):
-        if it.name == FIRST:
-            return -1
+        if it.name in FIRST:
+            return FIRST.index(it.name) - len(FIRST)
         if it.name.startswith(LAST):
             return len(ORDER) + 1
         return rank.get(_area(it), len(ORDER))
