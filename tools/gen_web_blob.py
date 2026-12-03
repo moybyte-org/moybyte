@@ -56,6 +56,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import board_config                                              # noqa: E402
+import zopfli_gz                                                 # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
@@ -242,8 +243,10 @@ def loader_page(mirrors):
 
 
 def loader_gz(mirrors):
-    """loader_page gzipped, byte for byte the same for the same mirrors."""
-    return gzip.compress(loader_page(mirrors).encode(), 9, mtime=0)
+    """loader_page gzipped under zopfli (tools/zopfli_gz.py, the console's
+    assets' compressor: every byte is image headroom), byte for byte the same
+    for the same mirrors."""
+    return zopfli_gz.gz(loader_page(mirrors).encode())
 
 
 def _bytes_c(name, data):

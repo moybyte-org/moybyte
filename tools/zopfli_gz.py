@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Write `<file>.gz` beside each file given: zopfli's gzip, byte-reproducible.
 
-`firmware/web_runner/build.sh` runs this over the browser console's assets. The
-boards' webhost serves each `<name>.gz` with `Content-Encoding: gzip` and the
-image bakes it, so every byte here is image headroom (the Zero's is the
-tightest). Zopfli emits a standard gzip stream -- the header carries no mtime
+`firmware/web_runner/build.sh` runs this over the browser console's assets, and
+tools/gen_web_blob.py's `gz` over the loader every image bakes. The boards'
+webhost serves each with `Content-Encoding: gzip`, so every byte here is
+image headroom or store. Zopfli emits a standard gzip stream -- the header carries no mtime
 and no name -- so the same input is the same bytes and nothing on the serving
 side knows the difference. The baked-blob check (tools/gen_web_blob.py) compares
 an asset's gz by what it INFLATES to, never by recompressing, so it agrees with
