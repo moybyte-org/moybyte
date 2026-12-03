@@ -222,3 +222,73 @@ def test_a_game_sound_finds_no_channel_where_the_song_fills_four_lanes():
     me.select_slot(2, 3, extend=True)
     me.assign(2)
     assert me.no_channel() == [[1, 2]]
+
+
+def test_delete_sound_empties_it_in_place_and_silences_its_slots():
+    me, b = _me()
+    b.music.append(audio.MusicTrack([0, 2, 0], speed=2))
+    lead, bass, jump = b.sfx
+    me.pick_sound(0)
+    me.delete_sound()
+    assert b.sfx == [lead, bass, jump], "no sound renumbered"
+    assert lead.steps == [[-1, 0, 6]] and lead.name is None and lead.speed == audio.SFX().speed
+    assert b.music[0].pattern == [[-1, 1], [-1, 1], [-1, -1], [-1, 1]] and b.music[1].pattern == [-1, 2, -1]
+    assert bass.name == "Bass" and len(bass.steps) == 4 and jump.name == "Jump"
+    assert me.plays(0) == 0 and me.plays(1) == 3
+    assert me.undo()
+    assert lead.name == "Lead" and lead.steps[2] == [69, 0, 6, 2] and lead.speed == 16
+    assert b.music[0].pattern == [[0, 1], [0, 1], [0, -1], [-1, 1]] and b.music[1].pattern == [0, 2, 0]
+    assert me.redo() and lead.name is None and b.music[1].pattern == [-1, 2, -1]
+
+
+def test_delete_sound_narrows_the_rows_a_lane_empties():
+    me, b = _me()
+    me.pick_sound(1)
+    me.delete_sound()
+    assert b.music[0].pattern == [0, 0, 0, -1] and len(b.sfx) == 3
+    me.undo()
+    assert b.music[0].pattern == [[0, 1], [0, 1], [0, -1], [-1, 1]]
+
+
+def test_deleting_the_last_sound_drops_it_and_the_empty_ones_before_it():
+    me, b = _me()
+    lead, _bass, jump = b.sfx
+    played = audio.SFX([[-1, 0, 6]])
+    b.sfx[:] = [lead, played, audio.SFX([[-1, 0, 6]]), audio.SFX([[-1, 0, 6]]), jump]
+    b.music[0].pattern = [[0, 1], [0, -1], [0, -1], -1]
+    me.pick_sound(4)
+    me.delete_sound()
+    assert b.sfx == [lead, played], "Jump and the empty sounds no slot plays dropped"
+    assert me.sfx_idx == 1 and b.music[0].pattern == [[0, 1], [0, -1], [0, -1], -1]
+    assert me.undo()
+    assert len(b.sfx) == 5 and b.sfx[4].name == "Jump" and b.sfx[4].steps == [[55, 4, 7], [60, 4, 6]]
+    assert b.sfx[4].speed == 24 and all(s.steps == [[-1, 0, 6]] for s in b.sfx[2:4])
+    assert me.sfx_idx == 4
+
+
+def test_the_only_sound_deleted_stays_empty():
+    lead = audio.SFX([[64, 0, 6]], speed=16, name="Lead", loop=True)
+    me, b = _me(audio.AudioBank([lead], [audio.MusicTrack([0, 0], speed=2)]))
+    me.delete_sound()
+    assert b.sfx == [lead] and lead.steps == [[-1, 0, 6]] and not lead.loop and lead.name is None
+    assert b.music[0].pattern == [-1, -1]
+    me.undo()
+    assert lead.steps == [[64, 0, 6]] and lead.loop and b.music[0].pattern == [0, 0]
+
+
+def test_delete_sound_brings_back_a_recording_and_its_filters_on_undo():
+    me, b = _me()
+    pcm = bytearray(b"\x10\x20" * 64)
+    assert me.add_clip(pcm, name="Hey")
+    b.sfx[2].filters = 9
+    clip = b.sfx[3].clip
+    me.pick_sound(2)
+    me.delete_sound()
+    assert b.sfx[2].filters == 0 and len(b.sfx) == 4
+    me.undo()
+    assert b.sfx[2].filters == 9
+    me.pick_sound(3)
+    me.delete_sound()
+    assert len(b.sfx) == 3, "the bank's last, a recording, dropped"
+    me.undo()
+    assert b.sfx[3].clip == clip and b.sfx[3].pcm is pcm and b.sfx[3].name == "Hey"

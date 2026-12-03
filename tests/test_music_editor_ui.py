@@ -283,6 +283,33 @@ def test_the_step_rows_cells_step_wave_volume_and_effect(hh):
     assert st[1] == (w0 + 1) % 8 and st[2] == (v0 + 1) % 8 and st[3] == 1
 
 
+def test_delete_sound_stands_under_the_rule_and_asks_where_a_song_plays_it(hh):
+    ws, drv, mu, me = hh
+    lead = me.bank.sfx[0]
+    me.pick_sound(0)
+    mu.open_menu()
+    assert _menu(ws)[-1] == "delsound" and ws.sysmenu.items[-2][0] == "sep"
+    _pick(ws, "delsound")
+    assert mu.s.asking == "del" and (mu.s.del_title, mu.s.del_line) == ("Delete Lead?", "Used in 4 places")
+    assert lead.name == "Lead", "asked first, nothing changed"
+    mu.run("del_no")
+    assert mu.s.asking == "none" and lead.name == "Lead" and me.plays(0) == 4
+    mu.menu_pick("delsound")
+    mu.run("del_yes")
+    assert mu.s.asking == "none" and lead.name is None and me.plays(0) == 0
+    assert len(me.bank.sfx) == 4 and me.bank.sfx[0] is lead
+    assert me.undo() and lead.name == "Lead" and me.plays(0) == 4
+
+
+def test_delete_sound_no_song_plays_goes_without_asking(hh):
+    ws, drv, mu, me = hh
+    me.pick_sound(3)
+    mu.menu_pick("delsound")
+    assert mu.s.asking == "none" and len(me.bank.sfx) == 3, "Wind, the bank's last, dropped"
+    drv.frame(DT)
+    assert me.undo() and me.bank.sfx[3].name == "Wind"
+
+
 def test_a_clip_alone_shows_its_waveform_and_its_tools(hh):
     ws, drv, mu, me = hh
     assert me.add_clip(b"\x10\x00" * 4000, "Hi")
@@ -565,6 +592,17 @@ def test_the_heads_make_a_copy_and_into_a_slot(desk):
     assert mu.music_preview == ("from", 1), "Hear: the song from the slot's row"
     snd.press("head", "down", x, y)
     assert mu.music_preview is None
+
+
+def test_delete_sound_on_the_desk_asks_in_its_pane(desk):
+    ws, drv, mu, me = desk
+    snd = mu.sound
+    me.pick_sound(1)
+    snd.menu_pick("delsound")
+    assert snd.s.asking == "del" and snd.s.del_line == "Used in 4 places"
+    snd.run("del_yes")
+    drv.frame(DT)
+    assert me.bank.sfx[1].name is None and me.plays(1) == 0 and len(me.bank.sfx) == 4
 
 
 def test_a_wave_cell_and_the_vol_lane_edit_the_step_after_the_ask(desk):
