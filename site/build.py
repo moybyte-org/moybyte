@@ -1011,8 +1011,7 @@ var PHONE = window.matchMedia("(max-width: 700px)");
 function aspect() {
   return !stage.classList.contains("idle") && PHONE.matches ? "4 / 3" : "1024 / 600";
 }
-// What the console is asked to start as: the player skips its own play-button
-// (the visitor's click was this page's). On the desk it opens Star Catcher's
+// What the console is asked to start as. On the desk it opens Star Catcher's
 // Editor as a window with the game playing in its Game pane, the picture the
 // still shows; in console mode (a frame without the desk's room) a visit
 // lands on the home, so `only=desk` (web_boot.page_start). The page's colour
@@ -1020,7 +1019,7 @@ function aspect() {
 // match this page, and a flip of the page's switch restarts a running console
 // in the new one.
 function startQuery() {
-  return "?start=1&edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"
+  return "?edit=moybyte.star_catcher.moy&tab=code&play=1&only=desk"
     + "&scheme=" + document.documentElement.dataset.scheme;
 }
 // The stage is the console's aspect ratio PLUS the height the player page needs
@@ -1640,7 +1639,7 @@ pickDevice();
 # shows the console and the console says it is in that state and that
 # variant, so a still of the wrong thing fails the build rather than shipping.
 STILLS = (("night", "dark"), ("day", "light"))
-STILL_QUERY = "?desktop=1&start=1&edit=moybyte.star_catcher.moy&tab=code&play=1"
+STILL_QUERY = "?desktop=1&edit=moybyte.star_catcher.moy&tab=code&play=1"
 # Whether the game's frame (the docked game's rect, `__stillRect`) is a clean
 # one: Star Catcher whites out its whole screen for 0.18 s on a catch, and a
 # still of that is a blank pane. Clean is under a quarter of the frame near

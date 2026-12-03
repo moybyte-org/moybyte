@@ -15,7 +15,9 @@
 // being written, the kernel's present shows its canvas -- and, the policy
 // being `need`, its fit check FAILS with the VM up: a compiled cart's
 // footprint (moy_wasm_footprint.h, the module this console would load)
-// against free PSRAM and its largest block, and with what the stop gives
+// against the free PSRAM it can use (on a board whose big blocks are pages,
+// what the heap's pieces give as whole pages: moy_wasm_usable) and its
+// largest block, and with what the stop gives
 // back (the VM's heap and the serial shell's idle session) it must then fit
 // (moy_play_stop_fit). The media service plays on through the stop, so what
 // its run holds is not given back: a cart that would fit only with it too is
@@ -68,6 +70,7 @@
 #include "moy_json.h"
 #include "moy_lease.h"
 #include "moy_loop.h"
+#include "moy_pages.h"
 #include "moy_play.h"
 #include "moy_pmem.h"
 #include "moy_save.h"
@@ -228,10 +231,19 @@ static bool module_of(const moy_cat_entry_t *e, const char *path, module_t *m) {
 static void footprint(const module_t *m, uint64_t *total, uint64_t *block) {
     uint64_t memory = (uint64_t)m->pages * 65536u;
     if (m->interp) {
-        moy_wasm_interp_footprint(memory, m->size, total, block);
+        moy_wasm_interp_footprint(memory, m->size, moy_pages_from(), total, block);
     } else {
-        moy_wasm_footprint(memory, m->size, total, block);
+        moy_wasm_footprint(memory, m->size, moy_pages_from(), total, block);
     }
+}
+
+// The free PSRAM the load can count on (moy_wasm_usable): on a board whose
+// big blocks are pages, what the heap's pieces give as whole pages.
+static size_t usable_free(const module_t *m, uint64_t total, uint64_t block) {
+    size_t free_ = heap_caps_get_free_size(PSRAM_CAPS);
+    uint64_t paged = moy_wasm_paged((uint64_t)m->pages * 65536u, m->size, m->interp,
+                                    moy_pages_from());
+    return (size_t)moy_wasm_usable(free_, paged ? moy_pages_room() : 0u, total, paged, block);
 }
 
 // -- the verdict ------------------------------------------------------------------
@@ -283,7 +295,7 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     }
     uint64_t total, block;
     footprint(&m, &total, &block);
-    size_t free_ = heap_caps_get_free_size(PSRAM_CAPS);
+    size_t free_ = usable_free(&m, total, block);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     uint64_t held = stop_bytes();
     fit[0] = (uint32_t)total;
@@ -712,7 +724,7 @@ static int load(uint32_t run, const char *path, bool *notice) {
     // itself needs.
     uint64_t total, block;
     footprint(&S->m, &total, &block);
-    size_t free_ = heap_caps_get_free_size(PSRAM_CAPS);
+    size_t free_ = usable_free(&S->m, total, block);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     if (total > free_ || block > largest) {
         moy_chrome_fit_text(S->err, sizeof(S->err), S->title, (uint32_t)total, (uint32_t)block,

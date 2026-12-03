@@ -51,8 +51,9 @@ def test_the_loader_in_node():
 
 
 def test_the_loader_stays_under_its_budget():
-    """§3: a few KB in every image, held to 4 KiB gzipped with the longest
-    mirror list a build names (a worktree's: its serve.py, then the site)."""
+    """§3: in every image, the boot animation it plays most of it, held to
+    20 KiB gzipped with the longest mirror list a build names (a worktree's:
+    its serve.py, then the site)."""
     gz = gen_web_blob.loader_gz(["http://192.168.100.200:%d/console/" % gen_web_blob.DEV_PORT,
                                  gen_web_blob.SITE_MIRROR])
     assert len(gz) <= gen_web_blob.LOADER_BUDGET, \

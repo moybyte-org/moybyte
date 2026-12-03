@@ -864,7 +864,7 @@ def test_a_claim_sets_the_password_and_ssh_answers_at_once(zero, mirror, tmp_pat
     ] + _get_carts_steps()
     log = []
     with _fresh_browser(zero, tmp_path / "claim") as b:
-        out = b.run(steps, query="?handheld=1&start=1#" + frag, boot_ms=1000,
+        out = b.run(steps, query="?handheld=1#" + frag, boot_ms=1000,
                     on_line=lambda _l: log.extend(_board_lines(zero)))
     took = [float(v) for v in re.findall(r"waitFor -> (\d+)", out)]
     times = _tagged(out, "TIMES")
@@ -1059,7 +1059,7 @@ def test_a_pin_write_reaches_the_pin_and_comes_back(zero, mirror, tmp_path):
              "timeout": 120000},
             {"wait": 3000}] + _keys(*("z",) * PIN_PRESSES, wait=400) + [{"js": PINS_STATE}]
         out = _browse(zero, zero.url, steps, tmp_path / arm,
-                      query="?handheld=1&dev=1&start=1&cart=%s%s" % (PIN_LIGHT, extra))
+                      query="?handheld=1&dev=1&cart=%s%s" % (PIN_LIGHT, extra))
         got = _tagged(out, "PINS")
         assert got and got["gpio"], out[-2000:]
         rt = got["gpio"]["rt"]
@@ -2557,10 +2557,9 @@ def _browse_logged(z, steps, out, query, peek, wait_ms):
     return text, lines, heap
 
 
-# The page as a person opens it: `start` skips the play button, where `dev`
-# would also poll the board's /stamp (the moy CLI's hot reload) twice a
+# The page as a person opens it: not `dev`, which would also poll the board's /stamp (the moy CLI's hot reload) twice a
 # second, a load no page a person opens puts on it.
-GET_CARTS = "?handheld=1&start=1&cart=moybyte.get_carts.moy"
+GET_CARTS = "?handheld=1&cart=moybyte.get_carts.moy"
 # Get Carts' shelf on the handheld page is a grid of the carts of the
 # board's indexes (its release's and moybyte-org/carts'), whose order is
 # theirs to change: a cart is reached by its card's stop, its folder's

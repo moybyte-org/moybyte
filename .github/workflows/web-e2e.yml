@@ -74,13 +74,15 @@ name: Web console E2E
 #                                  and a successful one.
 #   tests/test_web_live_dev_e2e.py  a board's devices relayed to its page over
 #                                  the live socket (a cart's LoRa on the twin).
-#   tests/test_web_load_progress_e2e.py  the page says how its boot goes, on a
-#                                       throttled link, on the console's screen.
+#   tests/test_web_load_progress_e2e.py  the page's start on a throttled
+#                                       link: the boot animation from its
+#                                       first paint, the splash's bar, the
+#                                       hand-over, the page's and a loader's.
 #   tests/test_web_site_embed_e2e.py  the project site's one embedded
 #                                  console at a phone's width and a desk's,
 #                                  and its compact Expand.
 #   tests/test_web_first_run_e2e.py  what an embedding page asks of a
-#                                  first run (its scheme, ?start, ?edit,
+#                                  first run (its scheme, ?edit,
 #                                  ?demo, a sized handheld), a saved theme
 #                                  winning over it, and Esc over a handheld
 #                                  playtest.

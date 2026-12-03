@@ -53,6 +53,7 @@
 
 #include "wasm_export.h"
 #include "moy_wasm_footprint.h"
+#include "moy_pages.h"
 
 // WAMR's allocator over a block (wamr/core/shared/mem-alloc/mem_alloc.h):
 // a session's pool.
@@ -176,6 +177,38 @@ static const char KEY_TAIL[] = "format " MOY_WASM_FORMAT_VERSION "\n" KEY_TARGET
 // the Player reads it as a cart this board cannot fit, the notice a cart
 // too big for the board gets before it loads (moy_wasm_footprint.h).
 #define OUT_OF_MEMORY "out of memory"
+
+// A cart's big blocks -- its runtime pool and (through moy_wasm_mem.c) its
+// linear memory -- are one heap block where the heap has one, else PSRAM
+// pages (native/moy_pages/moy_pages.h), so a heap cut into pieces still gives
+// them while the pieces add up. Its module file, read once and freed after
+// the load, is pages first, so it leaves no hole. Only the loader's text
+// needs one piece (moy_wasm_footprint.h's `pages_from`).
+static void *big_alloc(size_t n)
+{
+    void *p = moy_kalloc(n, MOY_KMEM_PSRAM);
+    return p != NULL ? p : moy_pages_alloc(n);
+}
+
+static void big_free(void *p)
+{
+    if (!moy_pages_free(p)) {
+        moy_kfree(p);
+    }
+}
+
+// The block the module file of `size` bytes is read into, for a linear
+// memory of `hold` (moy_wasm_file_read): its own size, pages where it is
+// big, when the memory may be pages; else one the memory takes back.
+static uint8_t *file_alloc(uint32_t hold, uint32_t size)
+{
+    if (hold != 0 && moy_wasm_piece(hold, moy_pages_from()) == 0) {
+        void *p = moy_pages_alloc(size);
+        return p != NULL ? p : moy_kalloc(size, MOY_KMEM_PSRAM);
+    }
+    uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, size), MOY_KMEM_PSRAM);
+    return buf != NULL ? buf : moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
+}
 
 // WAMR's text for a load or an instantiation that could not allocate.
 static bool alloc_failed(const char *err)
@@ -441,7 +474,7 @@ static void *run_thread(void *arg)
 static void release(run_t *r)
 {
     if (r->file) {
-        moy_kfree(r->file);
+        big_free(r->file);
         r->file = NULL;
     }
 }
@@ -477,10 +510,7 @@ static int read_module_c(const char *path, uint32_t hold, uint8_t **out, uint32_
         e = MOY_EFBIG;
     }
     if (e == 0) {
-        buf = moy_kalloc((size_t)moy_wasm_file_block(hold, (uint64_t)size), MOY_KMEM_PSRAM);
-        if (!buf) {
-            buf = moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
-        }
+        buf = file_alloc(hold, size);
         e = buf ? 0 : MOY_ENOMEM;
     }
     for (uint32_t at = 0; e == 0 && at < size;) {
@@ -497,7 +527,7 @@ static int read_module_c(const char *path, uint32_t hold, uint8_t **out, uint32_
     }
     moy_vol_gate_leave(gated);
     if (e != 0) {
-        moy_kfree(buf);
+        big_free(buf);
         return e;
     }
     *out = buf;
@@ -518,10 +548,7 @@ static void read_module(mp_obj_t path, uint32_t hold, uint8_t **out, uint32_t *o
         mp_stream_close(f);
         mp_raise_ValueError(MP_ERROR_TEXT("module file is empty, unreadable or too big"));
     }
-    uint8_t *buf = moy_kalloc((size_t)moy_wasm_file_block(hold, (uint64_t)size), MOY_KMEM_PSRAM);
-    if (!buf) {
-        buf = moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
-    }
+    uint8_t *buf = file_alloc(hold, (uint32_t)size);
     if (!buf) {
         mp_stream_close(f);
         mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("no PSRAM for the module file"));
@@ -529,7 +556,7 @@ static void read_module(mp_obj_t path, uint32_t hold, uint8_t **out, uint32_t *o
     mp_uint_t got = mp_stream_rw(f, buf, (mp_uint_t)size, &e, MP_STREAM_RW_READ);
     mp_stream_close(f);
     if (e != 0 || got != (mp_uint_t)size) {
-        moy_kfree(buf);
+        big_free(buf);
         mp_raise_OSError(e ? e : MP_EIO);
     }
     *out = buf;
@@ -1027,7 +1054,7 @@ static void *sess_thread(void *arg)
     // session never builds.
     size_t pool_size = s->interp ? (size_t)moy_wasm_interp_pool_bytes(s->file_len)
                                  : pool_bytes(s->file_len);
-    uint8_t *pool = moy_kalloc(pool_size, MOY_KMEM_PSRAM);
+    uint8_t *pool = big_alloc(pool_size);
     if (!pool) {
         rc = sess_fail(s, OUT_OF_MEMORY, "no PSRAM for the runtime pool");
         goto opened;
@@ -1094,7 +1121,7 @@ static void *sess_thread(void *arg)
     // "Exception: unreachable" on every interpreted run. An interpreted
     // session keeps the file until teardown instead.
     if (!s->interp) {
-        moy_kfree(s->file);
+        big_free(s->file);
         s->file = NULL;
     }
     err[0] = 0;
@@ -1160,7 +1187,7 @@ opened:
         s->alloc = NULL;
     }
     if (pool) {
-        moy_kfree(pool);
+        big_free(pool);
     }
     xSemaphoreGive(s->back);               // closed
     return NULL;
@@ -1182,7 +1209,7 @@ int moy_wasm_session_live(void)
 static void sess_free(sess_t *s)
 {
     if (s->file) {
-        moy_kfree(s->file);
+        big_free(s->file);
     }
     if (s->go) {
         vSemaphoreDelete(s->go);
@@ -1403,7 +1430,7 @@ static mp_obj_t mod_footprint(mp_obj_t memory_in, mp_obj_t module_in)
         mp_raise_ValueError(MP_ERROR_TEXT("sizes must not be negative"));
     }
     uint64_t total, block;
-    moy_wasm_footprint((uint64_t)memory, (uint64_t)module, &total, &block);
+    moy_wasm_footprint((uint64_t)memory, (uint64_t)module, moy_pages_from(), &total, &block);
     mp_obj_t t[2] = { mp_obj_new_int_from_ull(total), mp_obj_new_int_from_ull(block) };
     return mp_obj_new_tuple(2, t);
 }
@@ -1422,7 +1449,8 @@ static mp_obj_t mod_interp_footprint(mp_obj_t memory_in, mp_obj_t module_in)
         mp_raise_ValueError(MP_ERROR_TEXT("sizes must not be negative"));
     }
     uint64_t total, block;
-    moy_wasm_interp_footprint((uint64_t)memory, (uint64_t)module, &total, &block);
+    moy_wasm_interp_footprint((uint64_t)memory, (uint64_t)module, moy_pages_from(), &total,
+                              &block);
     mp_obj_t t[2] = { mp_obj_new_int_from_ull(total), mp_obj_new_int_from_ull(block) };
     return mp_obj_new_tuple(2, t);
 }

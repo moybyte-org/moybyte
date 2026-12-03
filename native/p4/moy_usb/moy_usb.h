@@ -189,7 +189,9 @@ void moy_usb_reset(void);
 
 // ESP-IDF's USB host log (its HUB, USBH, ENUM, HCD, EXT_HUB and EXT_PORT
 // tags, and the class drivers' own "moy_usb") at `level`, an esp_log level:
-// the bench's eye on an enumeration.
+// the bench's eye on an enumeration, in an image built with
+// MOYBYTE_USB_DEBUG=1 (micropython.cmake); the others compile no line over
+// ERROR.
 void moy_usb_trace(int level);
 
 // The host port's stack is up (moy_usb_host.c).
