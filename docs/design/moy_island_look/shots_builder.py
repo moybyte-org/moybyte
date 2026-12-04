@@ -3478,116 +3478,120 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
 # =============================================================================
 
 def make_s16_island_map() -> ba.PixelBuf:
-    """Overhead broken-island hub map (384x240, 100% MOY64) matching §1 canonical geography:
-      - West headland: Castle Hill (72, 140) with stone tower & dim empty-crown Game Machine
-      - SW: Brick Valley (164, 180) gatehouse (wiggling spaghetti bridge drawn live in JS)
-      - W-central bay: Chord Cove (172, 140) turquoise crescent with bared low-tide sand & Chill's rock
-      - N-central plateau: Maze Meadow (204, 88) dark hedges & obsidian arch (zigzag tiles live in JS)
-      - NE summit: Paint Peak (286, 70) drained grey cone + tilted silver paint bucket
-      - SE coast: Foley Theatre (294, 164) unlit emerald facade + tiny roof cloud
+    """Overhead broken-island hub map (384x240, 100% MOY64), traced from Shot 01's view off Castle Hill: what is
+    near in Shot 01 is low on the map, what is far is high, and left stays left.
+      - Castle Hill (66, 172): the headland in the bottom-left corner, tower and dim empty-crown Game Machine
+      - Brick Valley (180, 182): the gatehouse in the island's south-west lowlands at the far end of the brick
+        bridge over the channel from Castle Hill
+      - Chord Cove (184, 140): the bay cut into the west coast just north of the valley, its tide out (sand
+        flats, a shrunken pool, Chill's rock)
+      - Maze Meadow (226, 94): the hedge plateau across the middle of the island
+      - Paint Peak (300, 72): the drained cone in the north-east, bucket on the summit
+      - Foley Theatre (312, 160): the unlit theatre on the south-east coast, the cloud flat on its roof
+    The open sea runs off to the north-west, as Shot 01's horizon does, and both of the script's orderings hold
+    (west to east: valley, cove, meadow, peak, theatre; north to south: peak, meadow, cove, theatre, valley). The JS dims the whole map through the
+    power-out ramp, so only the gem beacons keep full colour.
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=59, with_light=True)
 
-    # Distance field helpers for organic curved Castle Hill headland & Main Moy Island (all inside safe box!)
-    def castle_sdf(x: float, y: float) -> float:
-        dx = (x - 72.0) / 31.0
-        dy = (y - 140.0) / 28.0
+    def headland_sdf(x: float, y: float) -> float:
+        dx = (x - 50.0) / 80.0
+        dy = (y - 222.0) / 66.0
         ang = math.atan2(dy, dx)
-        wob = 0.08 * math.sin(ang * 3.0 + 0.5) + 0.05 * math.cos(ang * 5.0)
+        wob = 0.05 * math.sin(ang * 4.0 + 0.6) + 0.03 * math.cos(ang * 7.0)
         return math.hypot(dx, dy) - (1.0 + wob)
 
-    def main_island_sdf(x: float, y: float) -> float:
-        # Sweeping organic main island enclosing Meadow (204,88), Peak (286,70), Theatre (294,164), Valley (164,180)
-        dx = (x - 240.0) / 104.0
-        dy = (y - 124.0) / 84.0
+    def main_sdf(x: float, y: float) -> float:
+        dx = (x - 254.0) / 94.0
+        dy = (y - 132.0) / 86.0
         ang = math.atan2(dy, dx)
-        wob = 0.06 * math.sin(ang * 3.0 - 0.8) + 0.04 * math.cos(ang * 5.0 + 0.4)
+        wob = 0.05 * math.sin(ang * 3.0 - 0.8) + 0.035 * math.cos(ang * 6.0 + 0.4)
         base = math.hypot(dx, dy) - (1.0 + wob)
-        # Carve out Chord Cove's turquoise crescent bay along west-central shore (cx=166, cy=139)!
-        cdx = (x - 166.0) / 34.0
-        cdy = (y - 139.0) / 22.0
-        cove_cut = 1.0 - math.hypot(cdx, cdy)
-        return max(base, cove_cut * 0.48)
+        # The far green spur reaching north-west (Shot 01's headland beyond the meadow)
+        sdx = (x - 196.0) / 30.0
+        sdy = (y - 58.0) / 18.0
+        spur = math.hypot(sdx, sdy) - 1.0
+        # The valley lowlands reaching south-west toward the bridge
+        lowlands = math.hypot((x - 194.0) / 36.0, (y - 180.0) / 26.0) - 1.0
+        land = min(base, spur, lowlands)
+        # Chord Cove's bay cut into the west coast
+        bay = 1.0 - math.hypot((x - 176.0) / 28.0, (y - 140.0) / 17.0)
+        return max(land, bay * 0.5)
 
-    # 1. Deep overcast sea, turquoise coastal shallows, foamy shoreline, cliff edges & muted green island turf!
+    def in_cove(x: float, y: float) -> bool:
+        return math.hypot((x - 178.0) / 30.0, (y - 140.0) / 19.0) < 1.0
+
+    # 1. Sea, shallows, foam, the dark shore rim and the turf
     for y in range(ba.H):
         for x in range(ba.W):
-            d_c = castle_sdf(x, y)
-            d_m = main_island_sdf(x, y)
-            d = min(d_c, d_m)
+            d = min(headland_sdf(x, y), main_sdf(x, y))
             by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
             n = ba.vnoise(x * 0.08, y * 0.08, seed=161)
-
             if d > 0.14:
-                # Deep muted cool overcast sea
                 b.set(x, y, 59 if (n + by * 0.35 > -0.1) else 60, 1)
             elif d > 0.05:
-                # Shallow bay water hugging coastlines (brighter turquoise inside Chord Cove!)
-                in_cove = (128 <= x <= 206 and 112 <= y <= 166)
-                c = (12 if (by < 0.0) else 42) if in_cove else (42 if (d + by * 0.04 < 0.10) else 59)
-                b.set(x, y, c, 2)
+                b.set(x, y, 42 if (d + by * 0.04 < 0.10) else 59, 2)
             elif d > 0.0:
-                # Crisp white coastal foam & shoreline edge!
                 b.set(x, y, 48 if (d < 0.025 or by < 0.0) else 21, 3)
+            elif d > -0.03:
+                b.set(x, y, 0, 1)
+            elif d > -0.09 and y > 150:
+                b.set(x, y, 54 if by < 0.0 else 51, 1)          # cliff bevel on the southern edges
             else:
-                # Landmass interior: dark shoreline rim, bared golden Chord Cove beach, or muted broken-island meadow!
-                if d > -0.022:
-                    b.set(x, y, 0, 1)
-                else:
-                    # Newly bared golden low-tide sand lining the rim of Chord Cove!
-                    cove_rim = math.hypot((x - 166.0) / 42.0, (y - 139.0) / 29.0)
-                    if cove_rim < 1.04 and x >= 134:
-                        b.set(x, y, 31 if (n + by * 0.3 > 0.0) else 29, 2)
-                    elif d > -0.075 and y > 130:
-                        # Subtle southern rock cliff bevel under island edges
-                        b.set(x, y, 54 if by < 0.0 else 51, 1)
-                    else:
-                        v = n + by * 0.32
-                        b.set(x, y, 32 if v > 0.18 else (3 if v > -0.25 else 32), 2 if v > 0.18 else 1)
+                v = n + by * 0.32
+                b.set(x, y, 32 if v > 0.18 else 3, 2 if v > 0.18 else 1)
 
-    # 2. Warm dirt island connecting paths matching §1 canonical geography!
-    def draw_trail(x0: int, y0: int, x1: int, y1: int) -> None:
+    # 2. The cove with its tide out: rippled wet sand over the channel floor, a shrunken pool
+    for y in range(118, 162):
+        for x in range(144, 212):
+            if not in_cove(x, y) or b.get(x, y) not in (42, 59, 60):
+                continue
+            if math.hypot((x - 188.0) / 11.0, (y - 142.0) / 7.0) < 1.0:
+                b.set(x, y, 12 if (x + y) & 2 else 42, 2)       # the pool left behind
+                continue
+            ripple = (y + int(2 * math.sin(x * 0.4))) % 4
+            b.set(x, y, 28 if ripple == 0 else 35, 2)
+
+    # 3. Trails between the zones
+    def draw_trail(x0: int, y0: int, x1: int, y1: int, bend: float = 5.0) -> None:
         steps = max(abs(x1 - x0), abs(y1 - y0))
         for i in range(steps + 1):
             u = i / max(1, steps)
-            tx = int(round(x0 + (x1 - x0) * u + math.sin(u * math.pi) * 5))
+            tx = int(round(x0 + (x1 - x0) * u + math.sin(u * math.pi) * bend))
             ty = int(round(y0 + (y1 - y0) * u))
             b.ellipse(tx, ty, 3.0, 2.4, 4, 1)
             b.ellipse(tx, ty, 2.0, 1.5, 29, 2)
 
-    draw_trail(164, 180, 294, 164)  # Brick Valley -> Foley Theatre south road
-    draw_trail(164, 180, 204, 88)   # Brick Valley -> Maze Meadow cove-east trail
-    draw_trail(204, 88,  286, 70)   # Maze Meadow -> Paint Peak north saddle trail
-    draw_trail(286, 70,  294, 164)  # Paint Peak -> Foley Theatre east ridge trail
+    draw_trail(196, 190, 286, 172)        # Brick Valley -> Foley Theatre
+    draw_trail(196, 164, 222, 114, 8.0)   # Brick Valley -> Maze Meadow, along the cove's rim
+    draw_trail(248, 92, 282, 90, -4.0)    # Maze Meadow -> Paint Peak
+    draw_trail(306, 100, 312, 136, 5.0)   # Paint Peak -> Foley Theatre
 
-    # 2b. Shot 01's terracotta brick bridge across the channel, Castle Hill -> Brick Valley's gatehouse
-    bx0, by0, bx1, by1 = 92, 154, 168, 176
+    # 4. Shot 01's terracotta brick bridge across the cove, Castle Hill -> the gatehouse
+    bx0, by0, bx1, by1 = 100, 186, 166, 186
     steps = max(abs(bx1 - bx0), abs(by1 - by0))
-    for i in range(steps + 1):
-        u = i / steps
+    for pass_ in (0, 1):
+        for i in range(steps + 1):
+            u = i / steps
+            cx = bx0 + (bx1 - bx0) * u
+            cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 7
+            if pass_ == 0:
+                b.ellipse(cx, cy, 3.6, 3.2, 0, 1)
+            else:
+                b.ellipse(cx, cy, 2.6, 2.2, 4, 2)
+                b.set(int(round(cx)), int(round(cy - 2)), 36, 3)
+                if i % 5 == 0:
+                    b.set(int(round(cx)), int(round(cy)), 33, 1)
+    for u in (0.3, 0.55, 0.8):
         cx = bx0 + (bx1 - bx0) * u
-        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 6
-        b.ellipse(cx, cy, 3.4, 3.0, 0, 1)
-    for i in range(steps + 1):
-        u = i / steps
-        cx = bx0 + (bx1 - bx0) * u
-        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 6
-        b.ellipse(cx, cy, 2.4, 2.0, 4, 2)
-        b.set(int(round(cx)), int(round(cy - 2)), 36, 3)
-        if i % 5 == 0:
-            b.set(int(round(cx)), int(round(cy)), 33, 1)
-    # Two dark arches under the span, over the water
-    for u in (0.32, 0.62):
-        cx = bx0 + (bx1 - bx0) * u
-        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 6
-        b.ellipse(cx, cy + 3, 3.0, 2.0, 0, 0)
+        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 7
+        b.ellipse(cx, cy + 4, 3.0, 2.0, 0, 0)
 
-    # 3. Organic miniature forest tree puffs spacing out the five zones!
+    # 5. Tree puffs spacing out the zones
     forests = [
-        (178, 64, 7), (192, 58, 8), (222, 56, 8), (242, 62, 8),
-        (252, 92, 8), (264, 108, 9), (246, 122, 8), (232, 140, 9),
-        (216, 158, 8), (244, 174, 8), (262, 182, 7), (314, 118, 8), (324, 134, 7),
-        (54, 126, 6), (56, 152, 6),
+        (186, 54, 8), (206, 60, 7), (262, 66, 8), (214, 132, 7),
+        (260, 122, 9), (282, 116, 8), (240, 140, 8), (330, 112, 8), (334, 140, 7),
+        (244, 198, 8), (266, 202, 7), (322, 194, 7), (30, 186, 6), (92, 204, 6),
     ]
     for fx, fy, fr in forests:
         b.ellipse(fx, fy + 2, fr, fr * 0.72, 1, 0)
@@ -3595,110 +3599,102 @@ def make_s16_island_map() -> ba.PixelBuf:
         b.ellipse(fx - 1, fy - 2, fr * 0.75, fr * 0.52, 32, 2)
         b.ellipse(fx - 2, fy - 3, fr * 0.42, fr * 0.28, 35, 2)
 
-    # 4. CASTLE HILL (West headland: 72, 140) — mini watchtower + dim empty-crown Game Machine!
-    b.rect(52, 122, 11, 22, 54, 1)
-    b.rect(53, 123, 9, 20, 50, 2)
-    b.rect(51, 120, 13, 3, 51, 2)
-    b.rect(52, 122, 11, 1, 0, 1)
-    # Miniature dim Game Machine (x=64..86, y=122..148)
-    b.rect(63, 123, 24, 25, 0, 1)
-    b.rect(64, 124, 22, 23, 51, 2)
-    b.rect(66, 121, 18, 6, 54, 1)
-    b.rect(67, 129, 16, 10, 55, 0)  # dead unlit CRT
-    b.rect(67, 129, 16, 10, 0, 0)
-    b.rect(68, 130, 14, 8, 55, 0)
-    # 5 tiny empty dark sockets crowning miniature machine
-    for gx in (68, 71, 75, 79, 82):
-        b.set(gx, 124, 0, 0)
-        b.set(gx, 123, 49, 2)
+    # 6. CASTLE HILL (66, 172): watchtower and the dim empty-crown Game Machine
+    b.rect(40, 140, 16, 34, 0, 1)
+    b.rect(41, 141, 14, 32, 50, 2)
+    b.rect(39, 137, 18, 4, 0, 1)
+    b.rect(40, 138, 16, 2, 51, 2)
+    for k in range(3):
+        b.rect(40 + k * 6, 134, 4, 4, 0, 1)
+        b.rect(41 + k * 6, 135, 2, 2, 51, 2)
+    b.rect(46, 150, 3, 6, 0, 0)
+    b.rect(58, 144, 34, 34, 0, 1)
+    b.rect(59, 145, 32, 32, 51, 2)
+    b.ellipse(75, 146, 16, 7, 0, 1)
+    b.ellipse(75, 146, 15, 6, 54, 1)
+    b.rect(62, 152, 26, 15, 0, 0)          # dead unlit CRT
+    b.rect(63, 153, 24, 13, 55, 0)
+    b.line(65, 155, 70, 155, 60, 0)
+    for gx in (66, 70, 75, 80, 84):         # five empty dark sockets
+        b.set(gx, 143, 0, 0)
+        b.set(gx, 142, 49, 2)
+    b.rect(62, 169, 26, 4, 54, 1)          # deck with the A button
+    b.rect(80, 170, 3, 2, 2, 1)
 
-    # 5. BRICK VALLEY (SW: 164, 180) — miniature terracotta gatehouse tower!
-    vx, vy = 164, 180
-    b.rect(vx + 6, vy - 18, 18, 20, 0, 1)
-    b.rect(vx + 7, vy - 17, 16, 18, 4, 2)
-    b.rect(vx + 7, vy - 17, 16, 3, 33, 3)
-    b.rect(vx + 11, vy - 9, 8, 10, 0, 0)
-    b.rect(vx + 12, vy - 8, 6, 9, 55, 0)
-    # Shot 01's dark slate pyramid roof
-    b.poly([(vx + 5, vy - 17), (vx + 15, vy - 27), (vx + 25, vy - 17)], 0, 1)
-    b.poly([(vx + 7, vy - 18), (vx + 15, vy - 25), (vx + 23, vy - 18)], 54, 1)
-    b.poly([(vx + 7, vy - 18), (vx + 15, vy - 25), (vx + 15, vy - 18)], 51, 2)
+    # 7. BRICK VALLEY (180, 182): the gatehouse with its slate pyramid roof
+    vx, vy = 180, 182
+    b.rect(vx - 13, vy - 22, 26, 28, 0, 1)
+    b.rect(vx - 12, vy - 21, 24, 26, 4, 2)
+    b.rect(vx - 12, vy - 21, 24, 4, 33, 3)
+    for row in range(3):
+        for col in range(3):
+            b.rect(vx - 10 + col * 8 + (row & 1) * 3, vy - 15 + row * 5, 5, 1, 33, 1)
+    b.rect(vx - 6, vy - 8, 12, 14, 0, 0)
+    b.rect(vx - 5, vy - 7, 10, 13, 55, 0)
+    b.poly([(vx - 15, vy - 21), (vx, vy - 36), (vx + 15, vy - 21)], 0, 1)
+    b.poly([(vx - 12, vy - 22), (vx, vy - 33), (vx + 12, vy - 22)], 54, 1)
+    b.poly([(vx - 12, vy - 22), (vx, vy - 33), (vx, vy - 22)], 51, 2)
 
-    # 6. CHORD COVE (W-central bay: 172, 140) — the tide is out: rippled wet sand across the cove floor,
-    # a shrunken pool, and Chill's rock
-    for y in range(112, 168):
-        for x in range(128, 207):
-            if b.get(x, y) not in (12, 42, 59, 60):
-                continue
-            rim = math.hypot((x - 166.0) / 34.0, (y - 139.0) / 22.0)
-            if rim > 1.0:
-                continue
-            pool = math.hypot((x - 176.0) / 16.0, (y - 136.0) / 9.0)
-            if pool < 1.0:
-                continue
-            ripple = (y + int(2 * math.sin(x * 0.4))) % 4
-            b.set(x, y, 28 if ripple == 0 else (29 if rim > 0.75 else 35), 2)
-    # 6b. Chill's rock
-    b.ellipse(158, 146, 9.0, 5.5, 0, 1)
-    b.ellipse(158, 146, 7.5, 4.2, 50, 2)
-    b.ellipse(158, 144, 5.5, 2.2, 31, 3)
+    # 8. CHORD COVE (184, 140): Chill's rock on the bared sand
+    b.ellipse(166, 138, 10.0, 6.5, 0, 1)
+    b.ellipse(166, 138, 8.5, 5.2, 50, 2)
+    b.ellipse(164, 135, 6.0, 2.5, 31, 3)
 
-    # 7. PAINT PEAK (NE: 286, 70) — drained monochrome grey mountain cone + tilted silver paint bucket!
-    px, py = 286, 70
-    b.poly([(px - 28, py + 16), (px, py - 26), (px + 28, py + 16)], 50, 2)
-    b.poly([(px - 28, py + 16), (px, py - 26), (px - 2, py + 16)], 49, 2)
-    b.poly([(px - 12, py - 8), (px, py - 26), (px + 12, py - 8), (px + 4, py - 2), (px - 6, py - 4)], 48, 3)
-    b.line(px - 28, py + 16, px, py - 26, 0, 1)
-    b.line(px + 28, py + 16, px, py - 26, 0, 1)
-    b.line(px - 28, py + 16, px + 28, py + 16, 0, 1)
-    # Tiny tilted silver paint bucket on summit
-    b.rect(px - 3, py - 30, 8, 6, 0, 1)
-    b.rect(px - 2, py - 29, 6, 4, 6, 3)
+    # 9. PAINT PEAK (300, 72): the drained cone and its tilted bucket
+    px, py = 300, 72
+    b.poly([(px - 38, py + 24), (px, py - 32), (px + 38, py + 24)], 50, 2)
+    b.poly([(px - 38, py + 24), (px, py - 32), (px - 3, py + 24)], 49, 2)
+    b.poly([(px - 16, py - 8), (px, py - 32), (px + 16, py - 8), (px + 5, py - 1), (px - 8, py - 4)], 48, 3)
+    for k in range(4):                     # dry drip scallops where the paint ran
+        b.ellipse(px - 22 + k * 14, py + 6 + (k & 1) * 4, 4.0, 5.0, 49, 2)
+    b.line(px - 38, py + 24, px, py - 32, 0, 1)
+    b.line(px + 38, py + 24, px, py - 32, 0, 1)
+    b.line(px - 38, py + 24, px + 38, py + 24, 0, 1)
+    b.poly([(px - 6, py - 42), (px + 6, py - 44), (px + 8, py - 34), (px - 4, py - 32)], 0, 1)
+    b.poly([(px - 4, py - 41), (px + 5, py - 42), (px + 6, py - 35), (px - 3, py - 34)], 6, 3)
 
-    # 8. FOLEY THEATRE (SE: 294, 164) — unlit dark emerald Art-Deco theatre + tiny plopped roof cloud!
-    tx, ty = 294, 164
-    b.rect(tx - 19, ty - 16, 38, 30, 0, 1)
-    b.rect(tx - 18, ty - 15, 36, 28, 3, 1)
-    b.rect(tx - 18, ty - 15, 36, 3, 51, 2)
-    b.rect(tx - 15, ty - 10, 30, 6, 55, 0)  # dead unlit marquee bar
-    for k in range(7):
-        b.set(tx - 12 + k * 4, ty - 8, 53, 1)  # dead bulbs
-    b.rect(tx - 7, ty - 1, 14, 14, 0, 0)
-    b.rect(tx - 6, ty, 5, 13, 2, 1)         # muted crimson curtains
-    b.rect(tx + 1, ty, 5, 13, 2, 1)
-    # Tiny bewildered white cloud plopped flat on theatre roof!
-    b.ellipse(tx, ty - 18, 9.0, 3.5, 0, 1)
-    b.ellipse(tx, ty - 18, 7.5, 2.4, 7, 3)
-    # The headphones crest over the pancaked cloud, cups drooped one pixel (dead)
-    b.line(tx - 11, ty - 19, tx - 8, ty - 25, 0, 1)
-    b.line(tx - 8, ty - 25, tx + 8, ty - 25, 0, 1)
-    b.line(tx + 8, ty - 25, tx + 11, ty - 19, 0, 1)
-    b.rect(tx - 14, ty - 20, 5, 5, 0, 1)
-    b.rect(tx - 13, ty - 19, 3, 3, 3, 1)
-    b.rect(tx + 10, ty - 20, 5, 5, 0, 1)
-    b.rect(tx + 11, ty - 19, 3, 3, 3, 1)
+    # 10. FOLEY THEATRE (312, 160): unlit emerald facade, headphones crest, the cloud flat on the roof
+    tx, ty = 312, 160
+    b.rect(tx - 27, ty - 22, 54, 42, 0, 1)
+    b.rect(tx - 26, ty - 21, 52, 40, 3, 1)
+    for k in range(6):
+        b.rect(tx - 22 + k * 9, ty - 18, 2, 36, 58, 1)   # fluted pilasters
+    b.rect(tx - 26, ty - 21, 52, 3, 51, 2)
+    b.rect(tx - 21, ty - 14, 42, 8, 0, 0)               # dead unlit marquee bar
+    b.rect(tx - 20, ty - 13, 40, 6, 55, 0)
+    for k in range(8):
+        b.set(tx - 17 + k * 5, ty - 10, 53, 1)
+    b.rect(tx - 9, ty - 2, 18, 22, 0, 0)
+    b.rect(tx - 8, ty - 1, 7, 21, 2, 1)                 # muted crimson curtains
+    b.rect(tx + 1, ty - 1, 7, 21, 2, 1)
+    b.ellipse(tx, ty - 25, 13.0, 4.5, 0, 1)             # the cloud, pancaked on the roof
+    b.ellipse(tx, ty - 25, 11.5, 3.4, 7, 3)
+    b.line(tx - 15, ty - 26, tx - 11, ty - 34, 0, 1)    # headphones crest, cups drooped (dead)
+    b.line(tx - 11, ty - 34, tx + 11, ty - 34, 0, 1)
+    b.line(tx + 11, ty - 34, tx + 15, ty - 26, 0, 1)
+    b.rect(tx - 19, ty - 28, 7, 7, 0, 1)
+    b.rect(tx - 18, ty - 27, 5, 5, 3, 1)
+    b.rect(tx + 12, ty - 28, 7, 7, 0, 1)
+    b.rect(tx + 13, ty - 27, 5, 5, 3, 1)
 
-    # 9. MAZE MEADOW (N-central: 204, 88) — dark code-block hedges & miniature obsidian arch!
-    mx, my = 204, 88
-    # Meadow lawn
-    b.rect(mx - 23, my - 15, 46, 30, 0, 1)
-    b.rect(mx - 22, my - 14, 44, 28, 32, 1)
-    # Hedge walls with code-block notches (lit top edge, dark base)
-    walls = [(mx - 20, my - 12, 18, 3), (mx - 20, my - 12, 3, 14), (mx - 12, my - 5, 14, 3),
-             (mx + 6, my + 2, 3, 10), (mx - 20, my + 9, 22, 3), (mx + 12, my - 3, 8, 3)]
+    # 11. MAZE MEADOW (226, 94): the hedge plateau and the obsidian arch
+    mx, my = 226, 94
+    b.rect(mx - 33, my - 21, 66, 42, 0, 1)
+    b.rect(mx - 32, my - 20, 64, 40, 32, 1)
+    walls = [(mx - 29, my - 17, 26, 4), (mx - 29, my - 17, 4, 20), (mx - 17, my - 7, 20, 4),
+             (mx + 9, my + 3, 4, 14), (mx - 29, my + 13, 32, 4), (mx + 17, my - 4, 12, 4)]
     for wx, wy, ww, wh in walls:
         b.rect(wx - 1, wy - 1, ww + 2, wh + 2, 0, 1)
     for wx, wy, ww, wh in walls:
         b.rect(wx, wy, ww, wh, 3, 2)
         b.rect(wx, wy, ww, 1, 11, 3)
         if ww > 6:
-            b.set(wx + ww // 2, wy, 0, 1)  # code-block notch
-    # Obsidian arch with a silver rim and keystone, right side of the meadow
-    b.rect(mx + 10, my - 14, 11, 10, 0, 0)
-    b.rect(mx + 11, my - 13, 9, 9, 55, 0)
-    b.rect(mx + 11, my - 13, 9, 1, 49, 2)
-    b.rect(mx + 13, my - 10, 5, 6, 0, 0)
-    b.set(mx + 15, my - 13, 7, 3)  # keystone glint
+            b.set(wx + ww // 2, wy, 0, 1)
+    b.rect(mx + 14, my - 20, 16, 15, 0, 0)
+    b.rect(mx + 15, my - 19, 14, 14, 55, 0)
+    b.rect(mx + 15, my - 19, 14, 1, 49, 2)
+    b.rect(mx + 18, my - 15, 8, 10, 0, 0)
+    b.set(mx + 21, my - 19, 7, 3)
     return b
 
 
