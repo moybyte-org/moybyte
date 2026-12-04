@@ -325,15 +325,31 @@ def _no_store():
     ui.empty("No storage", icon="notes", lines=["Notes keep to a card;", "put one in to start."])
 
 
+NO_NOTES = ("No notes yet", ["A note can be a list, a story,", "a plan or a little program."])
+
+
 def _no_notes():
-    # the verb under the words, the page's first part: on the desk its words
-    # stand level with the note pane's "Pick a note"
-    with ui.empty("No notes yet", icon="notes", lines=["A note can be a list, a story,", "a plan or a little program."]):
-        ui.button("new", "primary", icon="new", w="{@desk?180:124}", focus=True)
+    # a handheld's: the page's one verb under its words
+    with ui.empty(NO_NOTES[0], icon="notes", lines=NO_NOTES[1]):
+        ui.button("new", "primary", icon="new", w=124, focus=True)
+
+
+def _no_notes_words():
+    ui.empty(NO_NOTES[0], icon="notes", lines=NO_NOTES[1])
 
 
 def _pick():
     ui.empty("Pick a note", icon="notes", lines=["Or make a new one."])
+
+
+def _blank():
+    pass
+
+
+def _no_note():
+    # the desk's note pane with none open: the desk's one empty, whose verbs
+    # are the vault's rows beside it, New note the first
+    ui.switch("view", {"nostore": _no_store, "empty": _no_notes_words, "_": _pick})
 
 
 def build():
@@ -341,9 +357,9 @@ def build():
         # the desk: the vault beside the note
         with ui.panes("row", "desk", shown="@desk"):
             with ui.pane("vault", size="side", start=280, head=False):
-                ui.switch("view", {"nostore": _no_store, "empty": _no_notes, "_": _vault})
+                ui.switch("view", {"nostore": _blank, "_": _vault})
             with ui.pane("doc", grow=True, head=False):
-                ui.switch("editing", {True: _note, False: _pick})
+                ui.switch("editing", {True: _note, False: _no_note})
         # a handheld: one at a time
         ui.switch("view", {"nostore": _no_store, "empty": _no_notes, "list": _vault, "note": _note},
                   shown="!@desk")

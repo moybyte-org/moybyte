@@ -625,12 +625,13 @@ def _ink_runs(drv, x0, x1, y0, y1):
     return [tuple(r) for r in runs]
 
 
-def test_on_the_desk_an_empty_vaults_words_stand_level_with_pick_a_note(tmp_path):
-    """Issue #1: on the desk an empty vault's "No notes yet" stood a row
-    under the note pane's "Pick a note", under its New note link. The verb
-    is the empty's own control, under its words, so both empties are their
-    pane's first part: their discs stand on the same rows, and their
-    titles (other letters) to a pixel."""
+def test_on_the_desk_an_empty_vault_is_the_one_empty_and_new_note_its_first_row(tmp_path):
+    """Issue #1: on the desk an empty vault's "No notes yet" and the note
+    pane's "Pick a note" did not line up; each empty now stands centred down
+    its own pane (#93), so two side by side line up only by luck. The desk
+    shows one: the vault keeps its rows, New note the first and current, as
+    it does with notes, and the note pane says "No notes yet", centred down
+    the pane, where it says "Pick a note" when there are notes."""
     ws = build_desktop_ws(tmp_path, font_scale=1, panel_diagonal_in=7.0)
     ns, drv = _open(ws)
     for n in list(ns["names"]):
@@ -638,14 +639,16 @@ def test_on_the_desk_an_empty_vaults_words_stand_level_with_pick_a_note(tmp_path
     _act(ws, drv, "opened")
     assert _s(ws)["view"] == "empty"
     cx, cy, cw, ch = ws.wm.windows["desktop"].content_rect()
-    new = _box(ws, "new")
-    vault = _ink_runs(drv, cx + 16, cx + 260, cy, cy + ch * 2 // 3)
-    note = _ink_runs(drv, cx + cw - 400, cx + cw - 200, cy, cy + ch * 2 // 3)
-    assert len(vault) >= 2 and len(note) >= 2, (vault, note)
-    assert vault[0] == note[0], (vault, note)                    # the disc
-    assert abs(vault[1][0] - note[1][0]) <= 1, (vault, note)     # the title's caps, to a pixel
-    assert cy + new[1] > vault[1][1], "the verb stands under the words"
-    _tap(drv, new)
+    row = _box(ws, ns["NEW"] + "/open")
+    assert row[1] < ch // 6, "the vault's rows, New note at their top"
+    vault = _ink_runs(drv, cx + 16, cx + 260, cy + row[1] + row[3] + 4, cy + ch)
+    assert len(vault) == 1, ("nothing under the vault's one row but the foot's hints", vault)
+    foot = vault[0][0]
+    note = _ink_runs(drv, cx + cw - 400, cx + cw - 200, cy, foot)
+    assert len(note) >= 3, note                                  # the disc, the title, its lines
+    above, below = note[0][0] - cy, foot - 1 - note[-1][1]
+    assert abs(above - below) <= ch // 10, ("centred down the pane", note, cy, foot)
+    _tap(drv, row)
     assert _s(ws)["asking"] == "new"
 
 
