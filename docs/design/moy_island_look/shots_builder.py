@@ -1011,6 +1011,184 @@ def make_s03_moy_bust_sheet() -> ba.PixelBuf:
     return sheet
 
 
+def draw_s04_zip_bust(slot: int) -> ba.PixelBuf:
+    """Draw one 104x140 giant inside-screen canonical Zip bust matching zip.svg & ZIP_PAL
+    (anchor cx=44, top head ~y=10, torso extends cleanly to y=139 behind the bottom CRT glass lip;
+    fluttering two-prong sweatband tails stream out on the right side x=76..101!).
+    Slots:
+      0 = braking skid in (wide eyes looking left, round 'O' mouth, tails flying right)
+      1 = peering down at stuck bar (raised brows, flat mouth)
+      2 = skeptical side-eye LEFT at serene beaming Moy (half-lidded squint left, deadpan mouth)
+      3 = impatient flat squint down at bar (2 Hz tap bounce)
+      4 = angry V-brows + gritted teeth (4->6 Hz bounce + sweatband steam!)
+      5 = WILD comic eye twitch (one bug-eye + one twitching squint, gritted teeth, comic brow vein!)
+      6 = fierce lock straight DOWN onto A button (steep angry V-brows, gritted teeth)
+    """
+    s = ba.PixelBuf(104, 140, fill=ba.TRANSP, with_light=True)
+    pal = ba.ZIP_PAL
+    # Facing inward-left on Moy's right: canonical top-left notch matching Shot 01 zip_sheet.png!
+    bx0, bx1, by0, by1 = 10, 74, 10, 139
+    notch_x, notch_y = 26, 29
+
+    def in_body(x: int, y: int) -> bool:
+        if not (bx0 <= x <= bx1 and by0 <= y <= by1):
+            return False
+        if x < notch_x and y <= notch_y:
+            return False
+        for cx, cy, r in ((notch_x + 5, by0 + 5, 5), (bx1 - 5, by0 + 5, 5), (bx0 + 5, notch_y + 5, 5)):
+            if (x < notch_x + 5 and y < by0 + 5) or (x > bx1 - 5 and y < by0 + 5) or (x < bx0 + 5 and y < notch_y + 5):
+                if (x - cx) ** 2 + (y - cy) ** 2 > r * r + 2:
+                    return False
+        return True
+
+    for y in range(by0, by1 + 1):
+        for x in range(bx0, bx1 + 1):
+            if not in_body(x, y):
+                continue
+            if y >= 98:
+                lv = 3 if x >= bx1 - 6 else (2 if x >= bx0 + 6 else 1)
+                s.set(x, y, pal["band"], lv)
+            else:
+                if x >= bx1 - 5 and y > by0 + 18:
+                    s.set(x, y, pal["shine"], 3)
+                else:
+                    lv = 3 if x >= bx1 - 10 else (1 if x <= bx0 + 4 else 2)
+                    s.set(x, y, pal["body"], lv)
+
+    # Signature yellow-over-white sweatband across upper head (y=21..30, x=notch_x..bx1) + fluttering two-prong tails right!
+    sb_y = 21
+    for y in range(sb_y, sb_y + 10):
+        for x in range(notch_x, bx1 + 1):
+            if not in_body(x, y):
+                continue
+            if y in (sb_y, sb_y + 9):
+                s.set(x, y, 0, 1)
+            elif y < sb_y + 5:
+                s.set(x, y, pal["sb_top"], 3)
+            else:
+                s.set(x, y, pal["sb_bot"], 3)
+
+    # Fluttering two-prong sweatband tails streaming right (lively wave on skid/bounce!)
+    tail_lift = -4 if slot in (0, 4, 5) else (-2 if slot == 6 else 0)
+    # Upper yellow tail prong
+    s.poly([
+        (bx1, sb_y + 1), (bx1 + 15, sb_y - 3 + tail_lift),
+        (bx1 + 23, sb_y - 1 + tail_lift), (bx1 + 14, sb_y + 5 + tail_lift // 2),
+        (bx1, sb_y + 5),
+    ], pal["sb_top"], 3)
+    # Lower white tail prong
+    s.poly([
+        (bx1, sb_y + 5), (bx1 + 16, sb_y + 7 + tail_lift // 2),
+        (bx1 + 21, sb_y + 13 + tail_lift // 2), (bx1 + 10, sb_y + 12),
+        (bx1, sb_y + 9),
+    ], pal["sb_bot"], 3)
+
+    # Bold 2px cartoon black outline
+    s.outline(0, inside=False)
+    s.outline(0, inside=False)
+    # Crisp inner band separator line
+    s.line(notch_x, sb_y + 5, bx1, sb_y + 5, 0, 1)
+
+    # Giant comic Zip Eyes & Brows (y=36..54)
+    ey = 37
+    ex_l, ex_r = 22, 43  # 15x16 eye boxes!
+    if slot == 0:
+        # Braking skid: wide startled eyes glancing left
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey - 1, 17, 18, 0, 2)
+            s.rect(ex, ey, 15, 16, 7, 2)
+            s.rect(ex + 2, ey + 5, 6, 7, 0, 2)
+            s.rect(ex + 3, ey + 6, 2, 2, 7, 2)
+            s.rect(ex, ey - 5, 14, 2, 0, 2)
+    elif slot == 1:
+        # Peering curiously down at stuck bar
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey, 17, 16, 0, 2)
+            s.rect(ex, ey + 1, 15, 14, 7, 2)
+            s.rect(ex + 4, ey + 7, 6, 6, 0, 2)
+            s.rect(ex + 5, ey + 8, 2, 2, 7, 2)
+            s.rect(ex, ey - 4, 14, 2, 0, 2)
+    elif slot == 2:
+        # Skeptical side-eye LEFT at beaming Moy (flat low brows, pupils pinned far left!)
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey + 3, 17, 12, 0, 2)
+            s.rect(ex, ey + 5, 15, 9, 7, 2)
+            s.rect(ex + 1, ey + 7, 5, 6, 0, 2)
+            s.set(ex + 2, ey + 8, 7, 2)
+            s.rect(ex - 2, ey + 2, 19, 3, 0, 2)
+    elif slot == 3:
+        # Impatient flat squint looking down at stuck bar
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey + 3, 17, 12, 0, 2)
+            s.rect(ex, ey + 5, 15, 9, 7, 2)
+            s.rect(ex + 5, ey + 8, 5, 5, 0, 2)
+            s.set(ex + 6, ey + 9, 7, 2)
+            s.rect(ex - 2, ey + 2, 19, 3, 0, 2)
+    elif slot in (4, 6):
+        # Angry V-furrowed brows! Slot 6 locks pupils hard DOWN onto A button!
+        for ei, ex in enumerate((ex_l, ex_r)):
+            s.rect(ex - 1, ey + 1, 17, 15, 0, 2)
+            s.rect(ex, ey + 2, 15, 13, 7, 2)
+            py = ey + (9 if slot == 6 else 6)
+            s.rect(ex + 5, py, 5, 5, 0, 2)
+            s.set(ex + 6, py + 1, 7, 2)
+            # Steep V-angled angry brow
+            for k in range(3):
+                if ei == 0:
+                    s.line(ex - 2, ey - 2 + k, ex + 16, ey + 4 + k, 0, 2)
+                else:
+                    s.line(ex - 2, ey + 4 + k, ex + 16, ey - 2 + k, 0, 2)
+    else:
+        # Slot 5: WILD COMIC EYE TWITCH! Left eye huge popping bug-eye, right eye tiny tight squint!
+        # Left bug-eye
+        s.rect(ex_l - 3, ey - 4, 21, 22, 0, 2)
+        s.rect(ex_l - 2, ey - 3, 19, 20, 7, 2)
+        s.rect(ex_l + 5, ey + 4, 5, 6, 0, 2)
+        s.rect(ex_l + 6, ey + 5, 2, 2, 7, 2)
+        # Right tiny twitching squint eye
+        s.rect(ex_r, ey + 5, 15, 9, 0, 2)
+        s.rect(ex_r + 1, ey + 7, 13, 5, 7, 2)
+        s.rect(ex_r + 5, ey + 8, 4, 4, 0, 2)
+        for k in range(3):
+            s.line(ex_r - 2, ey + 5 + k, ex_r + 16, ey + 1 + k, 0, 2)
+        # Comic crimson anger cross-vein pulsing on upper-right brow!
+        vx, vy = 62, 33
+        s.line(vx - 3, vy - 3, vx + 3, vy + 3, 0, 2)
+        s.line(vx + 3, vy - 3, vx - 3, vy + 3, 0, 2)
+        s.set(vx, vy, 10, 3)
+
+    # Mouth (y=60..73, cleanly above foreground loading bar!)
+    my = 61
+    if slot == 0:
+        s.ellipse(40, my + 5, 5.5, 6.2, 0, 2)
+        s.ellipse(40, my + 6, 3.0, 3.5, 2, 2)
+    elif slot in (1, 2, 3):
+        # Tight deadpan / annoyed flat mouth
+        s.rect(31, my + 4, 18, 3, 0, 2)
+    else:
+        # Wide gritted white teeth with dark tooth-seam bars!
+        s.rect(25, my, 30, 12, 0, 2)
+        s.rect(27, my + 2, 26, 8, 7, 2)
+        s.line(27, my + 6, 52, my + 6, 0, 2)
+        for tx in (33, 39, 45):
+            s.line(tx, my + 2, tx, my + 9, 0, 2)
+    return s
+
+
+def make_s04_zip_bust_sheet() -> ba.PixelBuf:
+    num_frames = 7
+    sheet = ba.PixelBuf(104 * num_frames, 140, fill=ba.TRANSP, with_light=True)
+    for fi in range(num_frames):
+        fr = draw_s04_zip_bust(fi)
+        ox = fi * 104
+        for y in range(140):
+            for x in range(104):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -1022,6 +1200,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s03_backdrop = make_s03_crt_backdrop()
     s03_bezel = make_s03_crt_bezel()
     s03_moy_bust = make_s03_moy_bust_sheet()
+    s04_zip_bust = make_s04_zip_bust_sheet()
 
     lit_assets = [
         ("s02_far_bay", s02_far_bay),
@@ -1032,6 +1211,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s03_crt_backdrop", s03_backdrop),
         ("s03_crt_bezel", s03_bezel),
         ("s03_moy_bust", s03_moy_bust),
+        ("s04_zip_bust", s04_zip_bust),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -1049,6 +1229,10 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
             "duration": 2.75,
             "aperture": [S03_AX, S03_AY, S03_AW, S03_AH],
         },
+        "shot04": {
+            "duration": 2.5,
+            "aperture": [S03_AX, S03_AY, S03_AW, S03_AH],
+        },
     }
 
 
@@ -1059,10 +1243,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
     specs = [
         ("screenshot_shot02_desk.png",  ("desk",  0.65, "morning", "shot02"), 3),
         ("screenshot_shot02_tdeck.png", ("tdeck", 2.74, "morning", "shot02"), 1),
-        # Shot 03 Desk: lt=1.88 s (8.88 s) — coughed stray pixel arcing off hollow bar while Moy tracks wide-eyed!
         ("screenshot_shot03_desk.png",  ("desk",  1.88, "morning", "shot03"), 3),
-        # Shot 03 T-Deck: lt=1.20 s (8.20 s) — 0.7 s dead stall, Moy leaning closer squinting down at stuck bar!
         ("screenshot_shot03_tdeck.png", ("tdeck", 1.20, "morning", "shot03"), 1),
+        # Shot 04 Desk: lt=1.82 s (11.57 s) — Zip angrily bouncing with gritted teeth & sweatband steam beside beaming Moy!
+        ("screenshot_shot04_desk.png",  ("desk",  1.82, "morning", "shot04"), 3),
+        # Shot 04 T-Deck: lt=2.12 s (11.87 s) — Zip's wild comic eye twitch beside curious Moy!
+        ("screenshot_shot04_tdeck.png", ("tdeck", 2.12, "morning", "shot04"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -1096,6 +1282,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 02 — T-Deck (lt=2.74s · Stool + polite A tap)", "tdeck", 2.74, "morning", "shot02"),
         ("Shot 03 — Desk (lt=1.88s · Coughed pixel track)",    "desk",  1.88, "morning", "shot03"),
         ("Shot 03 — T-Deck (lt=1.20s · Dead stall squint)",    "tdeck", 1.20, "morning", "shot03"),
+        ("Shot 04 — Desk (lt=1.82s · Impatient Zip steam)",    "desk",  1.82, "morning", "shot04"),
+        ("Shot 04 — T-Deck (lt=2.12s · Zip wild eye twitch)",  "tdeck", 2.12, "morning", "shot04"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

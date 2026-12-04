@@ -168,6 +168,16 @@ Inside-screen POV (`BG-CRT-INSIDE`, reusable for Shots 04 and 05) selectable via
 
 ---
 
+## Shot 04 (Inside Machine CRT Looking Out: Impatient Zip — `9.75–12.25 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 04 Desk](screenshot_shot04_desk.png) | ![Shot 04 T-Deck](screenshot_shot04_tdeck.png) |
+
+Reuses `BG-CRT-INSIDE` (`s03_crt_backdrop.png`, `s03_crt_bezel.png`), `s03_moy_bust.png`, and `props_sheet.png` sneaker smoke, selectable via `#shot04`. Adds full-saturation giant Zip bust (`s04_zip_bust.png`, `7 × 104×140` slots matching `ZIP_PAL` and `zip.svg` with fluttering two-prong yellow/white sweatband tails). Plays the `2.5 s` Round 4 two-shot beat: serene Moy scoots left-centre as Zip skids in on Moy's right in billowing smoke (`2 px` camera recoil), gives Moy a skeptical side-eye, bounces faster (`2 → 4 → 6 Hz`) from flat squint to angry V-brows, gritted teeth, temple sweatdrop, and sweatband steam, hits a wild asymmetric eye twitch, and locks eyes down onto the A button.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
