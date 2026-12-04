@@ -658,6 +658,16 @@ moybyte_patch_gc_ptr_bounds() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_ptr_bounds.py" "${MPY_DIR}" || exit 1
 }
 
+# The mark stack in PSRAM. MicroPython keeps the gc mark stack in the MP
+# state, internal SRAM at 8 bytes an entry, and a push past it costs a rescan
+# of the whole heap (#96). tools/patch_gc_stack_psram.py makes it one PSRAM
+# block on a build with PSRAM, 4096 entries deep; a board without PSRAM
+# declines it and keeps the stock arrays at its own depth.
+moybyte_patch_gc_stack_psram() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_stack_psram.py" "${MPY_DIR}" || exit 1
+}
+
 # Split-heap growth reserve. MicroPython's esp32 port grows the Python heap
 # on demand by DOUBLING it, from the same ESP heap the Lua VM, the panel DMA
 # and the layer pool allocate from, and gives an area back only when a sweep

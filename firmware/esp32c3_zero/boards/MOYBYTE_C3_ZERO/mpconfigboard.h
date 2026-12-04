@@ -74,7 +74,9 @@
 // the whole heap, again for as long as one drops, which was most of every
 // collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
 // block and its area).
-// The store host's serving heap is small and its deepest mark measured
+// This board has no PSRAM, so the stack stays in the MP state
+// (tools/patch_gc_stack_psram.py is declined). The store host's
+// serving heap is small and its deepest mark measured
 // shallow, so this depth holds it with room for what a request holds, for
 // little of the internal SRAM everything on this board shares.
 #define MICROPY_ALLOC_GC_STACK_SIZE         (256)
