@@ -42,6 +42,7 @@ sys.path.insert(0, str(ROOT / "runtime"))
 sys.path.insert(0, str(ROOT / "firmware" / "web_runner"))
 
 import moy_webhost                                                # noqa: E402
+import update_ui                                                 # noqa: E402
 import update_link                                               # noqa: E402
 import zero_host                                                 # noqa: E402
 
@@ -455,8 +456,8 @@ def test_the_reboot_is_the_boards_and_the_screen_does_not_pretend(tmp_path):
 # -- an image that installs by cable ----------------------------------------
 
 
-@pytest.mark.parametrize("cable, store", [("fresh", "Its store starts fresh."),
-                                          ("keep", "Its store is kept.")])
+@pytest.mark.parametrize("cable, store", [("fresh", "Your games and files will be erased."),
+                                          ("keep", "Your games and files stay.")])
 def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, cable, store):
     """#86 step 6 (owner, 2026-12-04): a Zero offered an image it cannot take
     over the air -- no OTA slot (the C3), or another partition table -- gets
@@ -471,9 +472,10 @@ def test_a_zero_offered_a_cable_image_says_so_and_downloads_nothing(tmp_path, ca
     assert board.status()["cable"] == cable
     assert ws.update_ui._upd_phase == "cable", ws.update_ui._upd_msg
     cap, lines, go, leave = ws.update_ui._screen()
-    assert lines[0] == "CABLE INSTALL NEEDED" and lines[1] == "0.9"
-    assert "os.moybyte.com" in lines and lines[-1] == store
-    assert go == "" and leave == "Back"
+    assert cap == "Install by cable"
+    assert lines[0] is update_ui.CABLE and lines[1] == "0.9"
+    assert "Wi-Fi" in lines[2] and lines[3] == "os.moybyte.com" and lines[4] == store
+    assert go == "Close" and leave == "Back"
     _tap(ws)                                    # A leaves; it never downloads
     _frames(ws, link, n=8)
     assert ws.update_ui._upd_phase != "downloading"
@@ -514,7 +516,13 @@ def test_a_console_offered_a_cable_image_says_so_on_its_own_screen(tmp_path):
         ws.update_ui._pump_update(0.016)
     assert ws.update_ui._upd_phase == "cable"
     _cap, lines, go, _leave = ws.update_ui._screen()
-    assert "os.moybyte.com/dev" in lines and "Its store starts fresh." in lines
+    assert lines[3] == "os.moybyte.com/dev"
+    assert lines[4] == "Your games and files will be erased."
+    from ui_said import said
+    with said() as got:
+        ws.update_ui._draw_update(0.016)
+    assert ("info", "Address", "os.moybyte.com/dev") in got
+    assert ("label", "Install by cable", "title") in got
     _tap(ws)
     ws.update_ui._pump_update(0.016)
     assert "dl" not in ota.calls
