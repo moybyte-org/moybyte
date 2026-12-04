@@ -8,17 +8,18 @@ import face_ctypes as _f
 
 __all__ = (
     "contact_id", "typed", "pin_clock", "hid_usage", "tpad_geo", "tpad_at", "tpad_stick",
-    "tpad_face", "tpad_hand", "SOURCES", "RING_SOURCES", "PLAYERS", "UNION", "CONTACTS",
-    "C_EDGE", "C_PRIMARY", "C_OUT", "SLOTS", "SLOT_WORDS", "CURSOR_IDLE_MS",
-    "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT", "CTRL", "SHIFT",
-    "ALT", "SUPER", "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY", "KEY_LEFT",
-    "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME", "KEY_END",
-    "EV_VERSION", "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A", "EV_ID", "EV_B",
-    "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN", "EV_TOUCH_MOVE",
-    "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET", "EV_BLE", "EV_LORA",
-    "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH", "EV_PAD", "EV_ALL",
-    "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX", "TPAD_GEO",
-    "TPAD_KEPT",
+    "tpad_face", "tpad_hand", "touch_page_init", "touch_page", "SOURCES", "RING_SOURCES",
+    "PLAYERS", "UNION", "CONTACTS", "C_EDGE", "C_PRIMARY", "C_OUT", "SLOTS", "SLOT_WORDS",
+    "CURSOR_IDLE_MS", "POINTER_LINGER_MS", "P_NONE", "P_LIVE", "P_HELD", "P_CLICK", "MODS_AT",
+    "CTRL", "SHIFT", "ALT", "SUPER", "KEY_F1", "PB_PRIMARY", "PB_MIDDLE", "PB_SECONDARY",
+    "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_PGUP", "KEY_PGDN", "KEY_HOME",
+    "KEY_END", "EV_VERSION", "EV_FIELDS", "EV_T", "EV_SRC", "EV_KIND", "EV_PROV", "EV_A",
+    "EV_ID", "EV_B", "EV_KEY_DOWN", "EV_KEY_UP", "EV_TEXT", "EV_BTN", "EV_TOUCH_DOWN",
+    "EV_TOUCH_MOVE", "EV_TOUCH_UP", "EV_EDGE", "EV_UART", "EV_LINK", "EV_MEDIA", "EV_NET",
+    "EV_BLE", "EV_LORA", "EV_WINCH", "EV_USB", "EV_MIDI", "EV_LOST", "EV_KEYS", "EV_TOUCH",
+    "EV_PAD", "EV_ALL", "PROV_ISR", "PROV_FIFO", "PROV_POLL", "EV_DEPTH", "EV_ISR_DEPTH_MAX",
+    "TPAD_GEO", "TPAD_KEPT", "TOUCH_PAGE_BYTES", "TOUCH_PAGE_ROW", "TOUCH_PAGE_LARGE",
+    "TOUCH_PAGE_NEAR",
 )
 
 SOURCES = 8
@@ -92,6 +93,10 @@ EV_DEPTH = 32
 EV_ISR_DEPTH_MAX = 64
 TPAD_GEO = 20
 TPAD_KEPT = 20
+TOUCH_PAGE_BYTES = 256
+TOUCH_PAGE_ROW = 5
+TOUCH_PAGE_LARGE = 120
+TOUCH_PAGE_NEAR = 32
 
 
 class moy_input_ptr_t(_c.Structure):
@@ -372,6 +377,8 @@ _SIGS = (
     ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_tpad_face", [_c.c_int, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
     ("moy_tpad_hand", [_c.c_int, _c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_touch_page_init", [_c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_touch_page", [_c.c_void_p, _c.c_size_t, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int32], _c.c_int),
 )
 
 
@@ -426,3 +433,17 @@ def tpad_hand(arm, kept):
     """The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h)."""
     kept_b = _f.wbuf(kept)
     return _lib().moy_tpad_hand(int(arm), kept_b, len(kept_b))
+
+
+def touch_page_init(st):
+    """A browser page's contact set, empty, in st (TOUCH_PAGE_BYTES, moy_touch.h's THE PAGE): 0, or -1."""
+    st_b = _f.wbuf(st)
+    return _lib().moy_touch_page_init(st_b, len(st_b))
+
+
+def touch_page(st, rows, count, out, now):
+    """The page's `count` pointers down now (TOUCH_PAGE_ROW int32 words each: id, x, y, CSS px size, pen) through the palm rules at `now` ms: the contacts a reader sees into out (CONTACTS rows of x, y, id, flags), how many, or -1."""
+    st_b = _f.wbuf(st)
+    rows_b = _f.span(rows)
+    out_b = _f.wbuf(out)
+    return _lib().moy_touch_page(st_b, len(st_b), rows_b, len(rows_b), int(count), out_b, len(out_b), int(now))

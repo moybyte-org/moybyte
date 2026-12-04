@@ -21,10 +21,14 @@
 //                  held `hold` ms (80); `hold` 0 sends the lift with the
 //                  press, so it reaches the page before anything the console
 //                  answers to the press, however starved the machine
-//   {"touch":"touchStart"|"touchMove"|"touchEnd"|"touchCancel","points":[[x,y,id],..]}
+//   {"touch":"touchStart"|"touchMove"|"touchEnd"|"touchCancel","points":[[x,y,id,r],..]}
 //                  fingers on the glass at once (Input.dispatchTouchEvent):
 //                  `points` the fingers the event presses, moves or lifts,
-//                  each by its id; the others stay as they are
+//                  each by its id, `r` its radius in CSS px where given (a
+//                  pointer's width and height are twice it); the others
+//                  stay as they are
+//   {"pen":"mousePressed"|"mouseMoved"|"mouseReleased","at":[x,y]}
+//                  a pen on the glass (Input.dispatchMouseEvent's pen)
 //   {"dblclick":[x,y]} (two clicks back to back, the second with Chrome's
 //                       clickCount 2, as a person's double click arrives)
 //   {"wheel":[x,y,dx,dy]} {"middle":[x0,y0,x1,y1,steps]} {"js":"..."} {"note":"..."}
@@ -270,8 +274,9 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // A desktop shape ("mobile": false) keeps the mouse.
 // A device's input: a phone's touch, which the page's controls take
 // (pointer:coarse), or none, as on a desk with no touch screen.
+let TOUCH = false;
 async function viewport(d) {
-    const touch = d.mobile !== false;
+    const touch = TOUCH = d.mobile !== false;
     await cdp("Emulation.setDeviceMetricsOverride", {
         width: d.width, height: d.height, deviceScaleFactor: d.dpr || 2, mobile: touch,
     });
@@ -432,11 +437,24 @@ async function runSteps(steps, env = {}) {
             }
             if (step.touch) {
                 const pts = [];
-                for (const [x, y, id] of step.points || []) {
+                for (const [x, y, id, r] of step.points || []) {
                     const p = await toPage(x, y);
-                    pts.push({ x: p.x, y: p.y, id });
+                    pts.push(r == null ? { x: p.x, y: p.y, id } : { x: p.x, y: p.y, id, radiusX: r, radiusY: r });
                 }
                 await cdp("Input.dispatchTouchEvent", { type: step.touch, touchPoints: pts });
+                await sleep(step.settle ?? 120);
+            }
+            if (step.pen) {
+                // A phone's emulation makes the mouse's events touches; a pen's are its own.
+                const p = await toPage(step.at[0], step.at[1]);
+                if (step.pen === "mousePressed" && TOUCH) {
+                    await cdp("Emulation.setEmitTouchEventsForMouse", { enabled: false });
+                }
+                await cdp("Input.dispatchMouseEvent", { type: step.pen, x: p.x, y: p.y, button: "left",
+                    buttons: step.pen === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen" });
+                if (step.pen === "mouseReleased" && TOUCH) {
+                    await cdp("Emulation.setEmitTouchEventsForMouse", { enabled: true, configuration: "mobile" });
+                }
                 await sleep(step.settle ?? 120);
             }
             if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
