@@ -8,6 +8,14 @@ quotes below are what the animation says, not text on screen.
 Stage order (owner, 2026-12-02): this story first, then its animated
 scenes, then the games.
 
+## Title (owner, 2026-12-04)
+
+The game is **Moybyte Island**; its full title, where there is room, is
+**Moybyte Island: The Five Gems**. "Adventure" is not part of it. Inside the
+story the island is still Moy Island and the hero is still Moy. The title
+leads with the console's own word because "Moy" alone is already the name of
+an established kids' virtual-pet app series (Frojo Apps).
+
 ## Art decisions (owner, 2026-12-02)
 
 - **Characters are 16x16 in the games and in Junior, the world's tiles 8x8.**
