@@ -118,7 +118,7 @@ The rig's parameters, applied the same to every character:
   and `x_bunny` (1..3: the ears up through the crown; `reveal`: the whole plush
   bunny sitting on Grim's head); Cog's `x_goggles` (`up`, `down`) and `x_wrench`
   (`back`, `tilt`, `reach`, `none`); Moy's `x_cloth` and `x_cloth_dy`. A row whose
-  frames set `x_only` draws a detached prop alone: Zip's `puff`, Cog's `wrench`.
+  frames set `x_only` draws a detached prop alone: Zip's `puff`, Moy's `cloth`, Cog's `wrench`.
 
 Every character has the common rows `idle`, `blink`, `hop` (5: anticipation
 squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
@@ -127,21 +127,23 @@ squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
 
 | Character | Signature rows |
 |---|---|
-| Moy | `polish`, `idle_cloth`, `tumble` (6), `dazed_sit`, `eye_contact`, `determined_nod`, `curious`, `droop_sit` |
-| Zip | `skid`, `impatient` (three escalating faces), `feral_mash`, `guilty`, `hyped`, `puff` |
+| Moy | `polish`, `idle_cloth`, `cloth_glance` (a look round with the cloth pinned), `cloth` (the cloth alone, sliding and heaped), `sleep`, `tumble` (6), `dazed_sit`, `eye_contact`, `determined_nod`, `curious`, `track` (wide eyes following something falling), `droop_sit`, `droop_breathe` |
+| Zip | `skid`, `impatient` (three escalating faces), `feral_mash`, `guilty`, `lock_on` (eyes locked down on the button), `hyped`, `puff` |
 | Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
 | Doodle | `paint_dab`, `gasp`, `glare`, `spin`, `grey_idle`, `grey_gasp`, `grey_glare`, `grey_spin`, `starry` |
 | Boom | `inhale`, `bellow`, `look_up_hush`, `whisper` |
-| Grim | `stare`, `glare`, `smirk`, `turn_away`, `bunny_peek` (ears up through the hat), `deep_sigh`, `sulk` (brim over the eyes), `hat_pop`, `bunny` (the hat pops up and perches on the ears of the bunny sitting on Grim's head) |
-| Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `shrug`, `go_on`, `stays_slump`, `goggles_down`, `thinking`, `wrench` |
+| Grim | `stare`, `glare`, `smirk`, `turn_away`, `away_ears` (walking away, back view, the bunny's ears rising through the crown), `bunny_peek` (ears up through the hat), `deep_sigh`, `sulk` (brim over the eyes), `hat_pop`, `bunny` (the hat pops up and perches on the ears of the bunny sitting on Grim's head) |
+| Cog | `march`, `freeze`, `tap_up` (three hop-tilts bringing the wrench up), `tap_back` (a crouch and a hop tilting back, the wrench head up behind it), `shrug`, `watch_fall` (looking down after the dropped wrench), `shrug_bare`, `bare_look_up`, `bare_watch` (the three without the wrench), `go_on`, `stays_slump`, `goggles_down`, `thinking`, `wrench` |
 
 No Moy has arms: a pose acts with the body, and a prop rides on the back and
 moves only with it. One vector signature pose draws an arm (Moy's "One-Hand
 Stop"); the pixel library has no counterpart for it.
 
 Moy's cloth is the white-and-lavender check of the cold-open script
-(`docs/design/moy_island_coldopen_script_2026-12.md`), so the library's
-`polish` frames can replace the film's Moy sprite without changing its story prop.
+(`docs/design/moy_island_coldopen_script_2026-12.md`). The cold-open animatic
+(`docs/design/moy_island_look/`) draws every character from these sheets:
+its `build_assets.py` copies `pixel/` into the look's `layers/` and its
+`index.html` picks frames by row name and places them by anchor.
 
 Regenerate from this folder with `python3 pixel_rig.py` (stdlib and Pillow,
 deterministic). `tests/test_moy_island_pixel_rig.py` rebuilds it in memory and
