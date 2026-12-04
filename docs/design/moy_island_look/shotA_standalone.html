@@ -4615,10 +4615,10 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const lit = state.lighting;
     const SC = 3;
 
-    // Crop of the native terrace: the dome near the top, all five sockets (x=91..181) inside the frame with a
-    // margin on both sides, Cog's first stance just in at the left. The ledge Cog stands and hops on is the top
-    // lip of the CRT bezel, drawn in the close-up at native y=LEDGE under the crown band.
-    const cx0 = vpW >= 340 ? 76 : 79;
+    // Crop of the native terrace: the dome near the top, all five sockets (x=91..181) and Cog whole at every
+    // tap inside the frame with a margin on both sides. The ledge Cog stands and hops on is the top lip of the
+    // CRT bezel, drawn in the close-up at native y=LEDGE under the crown band.
+    const cx0 = vpW >= 340 ? 74 : 77;
     const cy0 = 30;
     const LEDGE = 90;
     const nW = Math.ceil(vpW / SC) + 1, nH = Math.ceil(vpH / SC) + 1;
@@ -4640,18 +4640,47 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const RISE = 0.16, HIT = 0.05, FALL = 0.14;
     const SLIDE0 = 2.55, SLIDE1 = 3.15, SHRUG = 3.30;
 
-    // The crown band runs down to the ledge: rows below it are filled with the band's own dark, then the lip
-    // (lit top edge, stone face, shadow, outline) spans the band where it meets the CRT
+    // Under the crown band the machine goes on, dim: the cabinet's stonework down to the ledge (running-bond
+    // blocks, a shadow under the band), the ledge itself (the CRT bezel's top lip: lit edge, stone face,
+    // shadow, outline), then the bezel frame and the top of the dead glass with two faint reflection streaks.
     {
       const bandCol = nat[58 * WORLD_W + 126];
       for (let x = cx0; x < Math.min(WORLD_W, cx0 + Math.ceil(vpW / SC) + 1); x++) {
         if (nat[60 * WORLD_W + x] !== bandCol) continue;
-        for (let y = 61; y < LEDGE; y++) nat[y * WORLD_W + x] = bandCol;
+        for (let y = 61; y < LEDGE; y++) {
+          const row = y - 61, course = Math.floor(row / 7), inRow = row % 7;
+          const bx = (x + (course & 1) * 6) % 12;
+          let c = 54;
+          if (row < 2) c = row === 0 ? 0 : 55;               // shadow under the band
+          else if (inRow === 0 || bx === 0) c = 55;          // mortar
+          else if (inRow === 1 && bx < 10) c = 51;           // lit top edge of each block
+          else if (((x * 7 + course * 13) % 23) === 0) c = 53; // a worn fleck
+          nat[y * WORLD_W + x] = c;
+        }
         nat[LEDGE * WORLD_W + x] = 48;
         nat[(LEDGE + 1) * WORLD_W + x] = 50;
         nat[(LEDGE + 2) * WORLD_W + x] = 50;
         nat[(LEDGE + 3) * WORLD_W + x] = 54;
         nat[(LEDGE + 4) * WORLD_W + x] = 0;
+        for (let y = LEDGE + 5; y < Math.min(WORLD_H, LEDGE + 30); y++) {
+          const d = y - (LEDGE + 5);
+          let c;
+          if (d < 3) c = d === 2 ? 51 : 54;                  // bezel frame with its inner edge
+          else if (d === 3) c = 0;
+          else {
+            c = 55;                                          // the dead glass
+            const k = x + (d - 4);
+            if (k % 41 < 3 || k % 41 === 6) c = 60;          // faint diagonal reflections
+          }
+          nat[y * WORLD_W + x] = c;
+        }
+      }
+      // Dust motes drifting slowly through the dim air in front of the crown
+      for (let m = 0; m < 7; m++) {
+        const span = Math.ceil(vpW / SC);
+        const mx = cx0 + Math.floor(((m * 37 + t * (2 + (m % 3))) % span + span) % span);
+        const my = 40 + ((m * 23) % 46) + Math.round(Math.sin(t * 0.9 + m * 1.7) * 2);
+        if (my >= 0 && my < WORLD_H && mx < WORLD_W) nat[my * WORLD_W + mx] = (m % 3 === 0) ? 50 : 53;
       }
     }
 
@@ -4693,8 +4722,10 @@ window.MOY_ISLAND_BUNDLE = {"world":{"w":384,"h":240,"sun":[168,84],"horizon":86
     const cogL = assets["s13_cog_moy_light.png"];
     if (!cogS) return;
     const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
-    // Sprite origin that puts the tipped wrench head (sprite x 25..30, y 1..5) on socket i's lower rim
-    const clinkX = (i) => (mGems[i].x - cx0) * SC - 28 * SC;
+    // Sprite origin that puts the tipped wrench head (sprite x 25..30, y 1..5) on socket i's lower rim: the
+    // lower-right rim at the first socket, under the centre at the third, the lower-left rim at the last, so
+    // Cog's body stays whole in frame at both ends
+    const clinkX = (i) => (mGems[i].x - cx0) * SC - (23 + 2 * i) * SC;
     const clinkY = (i) => (mGems[i].y - cy0) * SC + 1 * SC;
     const restY = (LEDGE - cy0) * SC - 30 * SC; // feet (sprite y 29) on the ledge's top edge
     const drawCog = (slot, x, y) => blitLitSpriteScaled(fb, vpW, vpH, cogS, cogL, slot * 32, 0, 32, 32, Math.round(x), Math.round(y), SC, rampsFocus, lit, false, cogExempt);
