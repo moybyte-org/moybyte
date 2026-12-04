@@ -3190,6 +3190,190 @@ def make_s12_grim_bot_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 13: MOY ALONE, COG MARCH, ENDLESS 5-GEM BLUEPRINT & CROWN FREEZE
+# (36.00..39.00 s, 3.00 s) — REUSES BG-TERRACE-MED + s06 landed cloth!
+# =============================================================================
+
+def draw_s13_cog_med(slot: int) -> ba.PixelBuf:
+    """Draw one 48x44 canonical medium-scale Cog matching docs/design/moy_island_characters/cog.png!
+    MOY64 palette: 9 (warm amber-orange body), 4 (rust-brown bottom band & boots), 15 (peach highlight),
+    6 (silver wrench & goggle rims), 27 (bright cyan goggle lenses), 7 (white glints), 0 (2px black outline).
+    Feet sit at y=40 (cx=24). Reused in Shot 13 AND Shot 15!
+    Slots:
+      0 = brisk L->R stride right (wrench tucked in top-right notch, cheerful smile, gleaming cyan goggles)
+      1 = standing facing right flicking open blueprint (confident proud plan smile)
+      2 = turning left-up toward empty crown (facing left, glancing up-left)
+      3 = RIGID FREEZE staring wide-eyed straight up-left at the 5 empty crown sockets!
+      4 = slumped defeated walk LEFT (reused in Shot 15: drooped posture, low wrench, tired eyes!)
+    """
+    s = ba.PixelBuf(48, 44, fill=ba.TRANSP, with_light=True)
+    face_left = slot in (2, 3, 4)
+    slump = 2 if slot == 4 else 0
+    x0, x1 = 11, 35
+    y0, y1 = 14 + slump, 36
+    notch_w = 7
+    notch_y = y0 + 7
+
+    # Giant silver open-end wrench tucked cleanly in canonical notch (or hanging low on slumped exit slot 4!)
+    if slot == 4:
+        # Drooping silver wrench held low on Cog's left side
+        s.rect(4, 29, 10, 4, 6, 2)
+        s.rect(2, 27, 5, 8, 6, 3)
+        s.rect(2, 29, 3, 4, 54, 1)
+    else:
+        wx = (x0 + 1) if face_left else (x1 - 5)
+        wy = y0 - 2
+        # Angled silver wrench shaft & U-jaw emerging from Cog's notch!
+        s.rect(wx, wy + 2, 5, 11, 6, 2)
+        s.ellipse(wx + 2, wy, 4.5, 4.2, 6, 3)
+        s.ellipse(wx + 2, wy - 2, 2.2, 2.5, ba.TRANSP, 2)  # crisp U-jaw cutout!
+        s.set(wx + 1, wy + 2, 7, 3)
+
+    # Stubby rust-brown boots at y=37..40 (animated stride offset on slot 0 & 4!)
+    if slot == 0:
+        s.rect(13, 36, 7, 5, 4, 2)
+        s.rect(27, 35, 7, 5, 4, 2)
+    elif slot == 4:
+        s.rect(13, 36, 7, 4, 4, 2)
+        s.rect(25, 36, 7, 4, 4, 2)
+    else:
+        s.rect(14, 36, 7, 5, 4, 2)
+        s.rect(25, 36, 7, 5, 4, 2)
+
+    # Canonical notched warm-orange Cog body (9 body, 15 highlight, 4 rust bottom band)
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if (not face_left) and (x >= x1 - notch_w and y <= notch_y):
+                continue
+            if face_left and (x < x0 + notch_w and y <= notch_y):
+                continue
+            if y >= y1 - 3:
+                s.set(x, y, 4, 2)
+            else:
+                s.set(x, y, 15 if (y <= y0 + 2 or x == x1 - 1) else 9, 3 if y <= y0 + 2 else 2)
+
+    # Bold cartoon black outline
+    s.outline(0, inside=False)
+
+    # Signature TWIN ROUND CYAN GOGGLES perched across Cog's upper brow (matching cog.png!)
+    gy = y0 + 1
+    gx_l = (x0 + 8) if face_left else (x0 + 2)
+    gx_r = gx_l + 9
+    s.line(gx_l - 2, gy + 1, gx_r + 6, gy + 1, 0, 2)  # dark goggle strap
+    for gx in (gx_l, gx_r):
+        s.ellipse(gx + 2, gy + 1, 4.4, 4.4, 0, 2)
+        s.ellipse(gx + 2, gy + 1, 3.3, 3.3, 6, 3)
+        s.ellipse(gx + 2, gy + 1, 2.2, 2.2, 27, 3)
+        s.set(gx + 1, gy, 7, 3)
+
+    # Eyes & Mouth below goggles!
+    ey = y0 + 8
+    ex_l = (x0 + 8) if face_left else (x0 + 5)
+    ex_r = ex_l + 7
+    if slot == 4:
+        # Slumped tired eyes looking down-left
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 1, 5, 4, 7, 2)
+            s.rect(ex, ey + 3, 2, 2, 0, 2)
+            s.line(ex, ey + 1, ex + 4, ey + 1, 0, 2)
+        s.line(ex_l + 2, ey + 8, ex_r + 2, ey + 8, 0, 2)
+    elif slot == 3:
+        # RIGID FREEZE: huge startled wide eyes looking up-left at empty crown + tiny 'o'!
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey - 1, 5, 6, 7, 2)
+            s.rect(ex, ey, 2, 2, 0, 2)
+        s.rect(ex_l + 4, ey + 7, 3, 3, 0, 2)
+        s.set(ex_l + 5, ey + 8, 2, 2)
+    elif slot == 2:
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex, ey + 1, 2, 2, 0, 2)
+        s.line(ex_l + 3, ey + 7, ex_r + 1, ey + 7, 0, 2)
+    else:
+        # Cheerful confident "I have a plan!" smile (slots 0 & 1)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
+        s.line(ex_l + 2, ey + 7, ex_r + 1, ey + 7, 0, 2)
+        s.set(ex_r + 2, ey + 6, 0, 2)
+    return s
+
+
+def draw_s13_moy_alone(slot: int) -> ba.PixelBuf:
+    """Draw one 40x40 Shot 13 medium Moy sitting on terrace grass (feet at y=36, cx=20).
+    Slots:
+      0 = alone drooping sadly looking up-left at empty crown (0.00..0.75 s)
+      1 = lifting head watching Cog stride in from left (0.75..1.45 s)
+      2 = glancing down-left blinking as endless blueprint shoots past Moy's feet (1.45..3.00 s)
+    """
+    s = ba.PixelBuf(40, 40, fill=ba.TRANSP, with_light=True)
+    droop = 2 if slot == 0 else 0
+    x0, x1 = 10 - (1 if slot == 0 else 0), 31 + (1 if slot == 0 else 0)
+    y0, y1 = 12 + droop, 33
+
+    # Sitting legs forward-left on terrace grass
+    s.rect(8, 32, 7, 4, 1, 1)
+    s.rect(25, 32, 7, 4, 1, 1)
+
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if x >= x1 - 4 and y <= y0 + 5:
+                continue
+            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
+                continue
+            if y >= y1 - 3:
+                s.set(x, y, 2, 2 if x > x0 + 3 else 1)
+            else:
+                lv = 4 if (x >= x1 - 1 or (y == y0 and x < x1 - 5)) else (3 if (x >= x1 - 3 or y <= y0 + 2) else (1 if x <= x0 + 2 else 2))
+                s.set(x, y, 13, lv)
+    s.line(x0 + 3, y0 + 2, x0 + 7, y0 + 2, 6, 2)
+    s.outline(0, inside=False)
+
+    ey = y0 + 7
+    if slot == 0:
+        # Sad drooping eyes with gently angled worried lids looking up-left!
+        for ei, ex in enumerate((13, 21)):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex, ey + 1, 2, 2, 0, 2)
+            if ei == 0:
+                s.line(ex, ey, ex + 4, ey - 1, 0, 2)
+            else:
+                s.line(ex, ey - 1, ex + 4, ey, 0, 2)
+        s.line(18, ey + 8, 21, ey + 8, 0, 2)
+        s.set(17, ey + 9, 0, 2)
+        s.set(22, ey + 9, 0, 2)
+    else:
+        for ex in (13, 21):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            py = ey + (3 if slot == 2 else 2)
+            s.rect(ex, py, 2, 2, 0, 2)
+        s.line(18, ey + 7, 21, ey + 7, 0, 2)
+    return s
+
+
+def make_s13_cog_moy_sheet() -> ba.PixelBuf:
+    """Pack Cog (Row 0: 5 x 48x44, reused in Shots 13 & 15) and Moy Alone (Row 1: 3 x 40x40)."""
+    sheet = ba.PixelBuf(240, 84, fill=ba.TRANSP, with_light=True)
+    for fi in range(5):
+        fr = draw_s13_cog_med(fi)
+        ox = fi * 48
+        for y in range(44):
+            for x in range(48):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    for fi in range(3):
+        fr = draw_s13_moy_alone(fi)
+        ox = fi * 40
+        for y in range(40):
+            for x in range(40):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, 44 + y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -3216,6 +3400,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s11_chars = make_s11_boom_cloud_sheet()
     s12_meadow = make_s12_meadow_bg()
     s12_chars = make_s12_grim_bot_sheet()
+    s13_chars = make_s13_cog_moy_sheet()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -3242,6 +3427,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s11_boom_cloud", s11_chars),
         ("s12_meadow_bg", s12_meadow),
         ("s12_grim_bot", s12_chars),
+        ("s13_cog_moy", s13_chars),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -3291,6 +3477,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot12": {
             "duration": 4.0,
         },
+        "shot13": {
+            "duration": 3.0,
+        },
     }
 
 
@@ -3319,10 +3508,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot10_tdeck.png", ("tdeck", 0.98, "morning", "shot10"), 1),
         ("screenshot_shot11_desk.png",  ("desk",  2.02, "morning", "shot11"), 3),
         ("screenshot_shot11_tdeck.png", ("tdeck", 2.76, "morning", "shot11"), 1),
-        # Shot 12 Desk: lt=2.95 s (34.95 s) — Grim's lingering bad-guy smirk in front of light grey wall + zigzag & silver gem!
         ("screenshot_shot12_desk.png",  ("desk",  2.95, "morning", "shot12"), 3),
-        # Shot 12 T-Deck: lt=3.76 s (35.76 s) — Post-exit right-side pink plush bunny ear peek + gleaming silver-bezel gem!
         ("screenshot_shot12_tdeck.png", ("tdeck", 3.76, "morning", "shot12"), 1),
+        # Shot 13 Desk: lt=2.76 s (38.76 s) — Cog freezes staring at empty crown + 5-gem blueprint roll past Moy!
+        ("screenshot_shot13_desk.png",  ("desk",  2.76, "morning", "shot13"), 3),
+        # Shot 13 T-Deck: lt=0.40 s (36.40 s) — Quiet lonely Moy alone beside fallen soft cloth looking up at empty crown!
+        ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -3374,6 +3565,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 11 — T-Deck (lt=2.76s · Bewildered cloud plop)","tdeck", 2.76, "morning", "shot11"),
         ("Shot 12 — Desk (lt=2.95s · Grim smirk + zigzag)",    "desk",  2.95, "morning", "shot12"),
         ("Shot 12 — T-Deck (lt=3.76s · Right pink bunny ear)", "tdeck", 3.76, "morning", "shot12"),
+        ("Shot 13 — Desk (lt=2.76s · Cog freeze + blueprint)", "desk",  2.76, "morning", "shot13"),
+        ("Shot 13 — T-Deck (lt=0.40s · Lonely Moy + cloth)",   "tdeck", 0.40, "morning", "shot13"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

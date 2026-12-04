@@ -258,6 +258,16 @@ Maze Meadow medium vignette (`BG-MEADOW`, selectable via `#shot12`) under cool o
 
 ---
 
+## Shot 13 (Castle Hill Terrace: Moy Alone, Cog Blueprint & Crown Freeze — `36.00–39.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 13 Desk](screenshot_shot13_desk.png) | ![Shot 13 T-Deck](screenshot_shot13_tdeck.png) |
+
+Reuses `BG-TERRACE-MED` under the cool-overcast `powerOut` `MOY64` ramp (five hollow crown sockets, dead CRT, lingering smoke wisp) and `s06_chars.png`'s landed soft checkered cloth at its exact Shot 06 spot (`x=204`), selectable via `#shot13`. Adds `s13_cog_moy.png` (`5 × 48×44` full-saturation Cog slots matching `docs/design/moy_island_characters/cog.png` with twin cyan goggles and notched silver wrench, also reused in Shot 15 + `3 × 40×40` Moy alone/glance slots). Plays the `3.0 s` Round 4 beat: quiet `0.75 s` beat with drooping Moy alone beside the fallen cloth looking up-left at the empty crown, Cog striding briskly in (`0.75–1.35 s`) and flicking open an endless cyan blueprint past Moy's feet whose final schematic panel (`1.75 s`) displays the Game Machine with five coloured R-B-Y-G-K gem dots, followed by Cog turning up to the real empty crown and freezing rigid for `0.40 s`.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

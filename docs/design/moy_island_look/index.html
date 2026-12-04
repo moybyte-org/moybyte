@@ -381,6 +381,7 @@
       <button data-shot="shot10">10</button>
       <button data-shot="shot11">11</button>
       <button data-shot="shot12">12</button>
+      <button data-shot="shot13">13</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -3769,6 +3770,122 @@
     fbRectFill(fb, vpW, vpH, bx0 + 13, by0 + 11, 4, 2, 35);
   }
 
+  function renderShot13(fb, vpW, vpH, framing) {
+    // Shot 13 (36.00..39.00 s -> lt = 0.0..3.00 s): Moy Alone, Cog Arrives, Endless 5-Gem Blueprint & Crown Freeze!
+    // Reuses BG-TERRACE-MED (dim cool-overcast powerOut, 5 empty crown sockets, dead CRT) + s06 landed soft cloth!
+    const t = state.time;
+    const lt = ((t % 3.00) + 3.00) % 3.00;
+    const lit = state.lighting;
+
+    const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
+      powerOut: true,
+      gemsMask: [0, 0, 0, 0, 0],
+      crtState: "dead",
+    });
+
+    const s06Chars = assets["s06_chars.png"];
+    const s06CharsL = assets["s06_chars_light.png"];
+    const s13Chars = assets["s13_cog_moy.png"];
+    const s13CharsL = assets["s13_cog_moy_light.png"];
+    const props = assets["props_sheet.png"];
+
+    // Faint wisp of lingering smoke curling from empty crown
+    if (props) {
+      const su = (t * 0.45) % 1;
+      blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(132 + Math.sin(t * 3) * 3) - ox, Math.round(42 - su * 14) - oy);
+    }
+
+    // Fallen soft white-and-lavender checkered cloth lying in exact Shot 06 landing spot (x=204, y=180)!
+    if (s06Chars) {
+      blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 0, 80, 32, 24, 204 - 16 - ox, 180 - 12 - oy, rampsFocus, lit);
+    }
+
+    // Focus Moy (EXEMPT from powerOut dim!) sitting on grass beside fallen cloth (x=236, y=184):
+    // 0.00..0.75: ALONE drooping looking sadly up-left at empty crown -> 0.75..1.45: watches Cog stride in ->
+    // 1.45..3.00: glances down blinking as endless blueprint unrolls past Moy's feet!
+    if (s13Chars) {
+      const mSlot = lt < 0.75 ? 0 : (lt < 1.45 ? 1 : 2);
+      const dstX = 236 - 20 - ox;
+      const dstY = 184 - 36 - oy;
+      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, mSlot * 40, 44, 40, 40, dstX, dstY, rampsFocus, lit);
+      if (lt >= 1.60 && lt <= 1.74) {
+        fbRectFill(fb, vpW, vpH, dstX + 13, dstY + 19, 5, 5, 13);
+        fbRectFill(fb, vpW, vpH, dstX + 21, dstY + 19, 5, 5, 13);
+        fbRectFill(fb, vpW, vpH, dstX + 13, dstY + 21, 5, 2, 0);
+        fbRectFill(fb, vpW, vpH, dstX + 21, dstY + 21, 5, 2, 0);
+      }
+    }
+
+    // Endless Cyan-Blue Blueprint Strip shooting L->R past Moy's feet & unrolling off screen right (1.35..3.00 s)!
+    if (lt >= 1.35) {
+      const u = Math.min(1, (lt - 1.35) / 0.35);
+      const bpStart = 180 - ox;
+      const bpEnd = Math.round(192 + (WORLD_W - 192) * u) - ox;
+      const bpY = 186 - oy;
+      const bpH = 24;
+      const bw = Math.max(4, bpEnd - bpStart);
+      fbRect(fb, vpW, vpH, bpStart, bpY, bw, bpH, 0);
+      fbRectFill(fb, vpW, vpH, bpStart + 1, bpY + 1, bw - 2, bpH - 2, 12);
+      // Scrolling cyan blueprint drafting grid lines!
+      const scroll = Math.floor((lt - 1.35) * 90) % 18;
+      for (let gx = bpStart + 2 + scroll; gx < bpEnd - 2; gx += 18) {
+        fbLine(fb, vpW, vpH, gx, bpY + 2, gx, bpY + bpH - 3, 27);
+      }
+      fbLine(fb, vpW, vpH, bpStart + 2, bpY + 12, bpEnd - 2, bpY + 12, 27);
+      // Final schematic panel rolling into view right beside Cog (1.75..3.00 s): mini machine + FIVE COLOURED GEMS!
+      if (lt >= 1.75) {
+        const pu = Math.min(1, (lt - 1.75) / 0.28);
+        const px = Math.round(182 + (188 - 182) * pu) - ox;
+        const py = bpY + 2;
+        fbRect(fb, vpW, vpH, px, py, 60, 20, 7);
+        fbRectFill(fb, vpW, vpH, px + 1, py + 1, 58, 18, 1);
+        // White-line Game Machine schematic + cyan CRT
+        fbRect(fb, vpW, vpH, px + 14, py + 8, 32, 9, 7);
+        fbRect(fb, vpW, vpH, px + 19, py + 10, 22, 5, 27);
+        // FIVE COLOURED GEM DOTS crowning the schematic (R-B-Y-G-K — the repair plan needs all 5 gems!)
+        for (let g = 0; g < 5; g++) {
+          const gcx = px + 16 + g * 7;
+          const gcy = py + 5 - (g === 2 ? 1 : 0);
+          const gs = CANON_GEMS[g];
+          if (g === 4) {
+            fbRect(fb, vpW, vpH, gcx - 2, gcy - 2, 5, 5, 7);
+            fbRectFill(fb, vpW, vpH, gcx - 1, gcy - 1, 3, 3, 55);
+          } else {
+            fbRectFill(fb, vpW, vpH, gcx - 1, gcy - 1, 3, 3, gs.fill);
+            fbRectFill(fb, vpW, vpH, gcx - 1, gcy - 1, 1, 1, 7);
+          }
+        }
+      }
+      // Rolling white paper tube cylinder on the leading edge while unrolling
+      if (u < 1) {
+        fbRect(fb, vpW, vpH, bpEnd - 6, bpY - 2, 9, bpH + 4, 0);
+        fbRectFill(fb, vpW, vpH, bpEnd - 5, bpY - 1, 7, bpH + 2, 7);
+        fbRectFill(fb, vpW, vpH, bpEnd - 4, bpY + 1, 3, bpH - 2, 21);
+      }
+    }
+
+    // Focus Cog (EXEMPT from powerOut dim!) enters AFTER Moy's 0.75 s alone beat, stopping cleanly right of stool!
+    if (lt >= 0.75 && s13Chars) {
+      let cx = 172, cy = 186, cSlot = 1;
+      if (lt < 1.35) {
+        const u = (lt - 0.75) / 0.60;
+        cx = Math.round(24 + (172 - 24) * u);
+        cy = 186 - Math.round(Math.abs(Math.sin(u * Math.PI * 5)) * 5);
+        cSlot = 0;
+      } else if (lt < 2.35) {
+        cx = 172; cy = 186; cSlot = 1;
+      } else if (lt < 2.60) {
+        const u = (lt - 2.35) / 0.25;
+        cx = Math.round(172 + (166 - 172) * u);
+        cy = 186; cSlot = 2;
+      } else {
+        cx = 166; cy = 186; cSlot = 3; // 0.40 s rigid freeze staring up-left at the 5 empty sockets!
+      }
+      const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
+      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, cSlot * 48, 0, 48, 44, cx - 24 - ox, cy - 40 - oy, rampsFocus, lit, false, cogExempt);
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -3813,6 +3930,10 @@
     }
     if (state.shot === "shot12") {
       renderShot12(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot13") {
+      renderShot13(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;
