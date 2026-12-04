@@ -138,8 +138,9 @@ moybyte_patch_thread_state_tls
 # its SYN: in internal .bss, where lwIP's other blocks are.
 moybyte_patch_lwip_pcb_pool
 
-# DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap. A
-# P4's 32 MB keeps the stock doubling; MOYBYTE_GC_GROW_MAX is the S3 boards' alone.
+# The split heap's growth step cap: one growth adds at most the board's
+# MOYBYTE_GC_GROW_MAX (mpconfigboard.h says why its value, #96).
+moybyte_patch_gc_grow_step
 # DECLINED moybyte_patch_gc_split_reserve -- the split-heap growth cap (#66).
 # MOYBYTE_GC_SPLIT_RESERVE is set by the two S3 boards' mpconfigboard.h alone,
 # so a call here reserves 0. Whether a P4 wants a reserve is unmeasured (#58).
