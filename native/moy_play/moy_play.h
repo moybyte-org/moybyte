@@ -150,7 +150,7 @@ enum { MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u };
 //     to whole MiB;
 //   - native code (panel buffers, flush slots, audio, driver buffers, the game
 //     canvas, the layer pool, the kernel's tables) and the Python heap, which
-//     grows by areas of at most 512 KB (MOYBYTE_GC_GROW_MAX), hold the rest;
+//     grows by areas of at most MOYBYTE_GC_GROW_MAX, hold the rest;
 //     a board's MOY_GLASS_POOL_BYTES is cut from it;
 //   - the kernel costs AT MOST 4 KiB of internal SRAM net against sprint 0's
 //     baseline (free, largest block and low-water, all-internal and

@@ -193,6 +193,15 @@
 // never pooled (the desk re-mints at every size); a cart's worlds are.
 #define MOY_GLASS_POOL_BYTES                (2 * 1024 * 1024)
 
+// One growth of the Python heap adds at most this much
+// (tools/patch_gc_grow_step.py); a bigger request still gets its own size.
+// The stock step is the whole heap, bounded only by PSRAM's largest block, so
+// a request of a few KB added an area of up to 2 MB, and a desk of maximised
+// 1280x800 windows fills this board's PSRAM. On its soak (#96) this cap left
+// the heap holding the least of the caps that cost no area and no pause over
+// stock; 512 KB held little less for more areas.
+#define MOYBYTE_GC_GROW_MAX                 (1024 * 1024)
+
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has
 // left beside the heap's (MOY_PAGES_MAX). Half of it was filled by eight
