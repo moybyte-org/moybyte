@@ -3129,11 +3129,6 @@
     const farImg = assets["s08_valley_far.png"];
     const farL = assets["s08_valley_far_light.png"];
     const props = assets["props_sheet.png"];
-    const zipRunS = assets["zip_sheet.png"];
-    const zipRunL = assets["zip_sheet_light.png"];
-    const zipExprS = assets["terrace_zip_expr.png"];
-    const zipExprL = assets["terrace_zip_expr_light.png"];
-    const zipExempt = new Set([0, 7, 8, 10]);
 
     // 1) Overcast sky + 5-plane Brick Valley set (gatehouse, terraces, far Castle Hill/Paint Peak, grass verge)
     for (let y = 0; y < vpH; y++) {
@@ -3278,71 +3273,57 @@
       drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 0);
     }
 
-    // 4) Canonical Terrace Zip (zip_sheet & terrace_zip_expr, no arms): it overshoots along the brick road itself
-    //    (feet at y=176 on the road, x=82..370, y=155..181), then skids back R->L along the road and slides
-    //    down onto the grass shoulder (y=200) where it watches the road break.
-    const zipY = 200, roadZipY = 176;
-    const drawZipShadow = (cx, fy = zipY) => {
-      fbRectFill(fb, vpW, vpH, Math.round(cx) - 9 - ox, fy - 1 - oy, 18, 3, 58);
+    // 4) Zip (32 px, full saturation): the run row along the brick road (ground y 177, x 82..370) overshooting
+    //    off the right edge; the empty road; the skid row back R->L sliding down onto the grass shoulder
+    //    (ground y 201), its settle frames as it stops; a look up-left at the streaking gem; the surprised
+    //    row's flinch with a hop on the strike; the guilty row, its eyes then sliding between the coils and
+    //    the lens with the sneaker wisp curling.
+    const GRASS = 201, ROAD = 177, ZX = 278;
+    const drawZipShadow = (cx, fy = GRASS) => {
+      fbRectFill(fb, vpW, vpH, Math.round(cx) - 13 - ox, fy - 2 - oy, 26, 3, 58);
     };
     if (lt < 0.25) {
-      // 21.75..22.00 s: Zip rockets L->R along the road, overshooting off the right edge
       const u = lt / 0.25;
-      const zx = Math.round(120 + (398 - 120) * u);
-      drawZipShadow(zx, roadZipY);
-      if (zipRunS) {
-        const rf = (Math.floor(lt * 20) & 1) ? 3 : 2;
-        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, rf * 32, 0, 32, 32, zx - 16 - ox, roadZipY - 26 - oy, rampsFocus, lit, true, zipExempt);
-      }
+      const zx = Math.round(120 + (420 - 120) * u);
+      drawZipShadow(zx, ROAD);
+      drawChar(fb, vpW, vpH, "zip", "close", "run", charFrameAt("zip", "close", "run", lt), zx - ox, ROAD - oy);
       if (props && u < 0.85) {
-        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, Math.round(160 + u * 80) - ox, roadZipY - 12 - oy);
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, Math.round(160 + u * 80) - ox, ROAD - 12 - oy);
       }
     } else if (lt < 0.50) {
-      // 22.00..22.25 s: Intentionally EMPTY, STILL intact brick road ("where's Zip?")!
-    } else if (lt < 0.75) {
-      // 22.25..22.50 s: Zip skids back in R->L along the road and slides down onto the grass shoulder in smoke
-      const u = (lt - 0.50) / 0.25;
+      // 22.00..22.25 s: the empty, still intact brick road ("where's Zip?")
+    } else if (lt < 1.00 && lt < hitT) {
+      const u = Math.min(1, (lt - 0.50) / 0.25);
       const ease = 1 - (1 - u) * (1 - u);
-      const zx = Math.round(376 + (278 - 376) * ease);
-      const zy = Math.round(roadZipY + (zipY - roadZipY) * Math.max(0, (ease - 0.35) / 0.65));
+      const zx = Math.round(390 + (ZX - 390) * ease);
+      const zy = Math.round(ROAD + (GRASS - ROAD) * Math.max(0, (ease - 0.35) / 0.65));
       drawZipShadow(zx, zy);
-      if (zipRunS) {
-        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, 4 * 32, 0, 32, 32, zx - 16 - ox, zy - 26 - oy, rampsFocus, lit, false, zipExempt);
+      const sk = charFrameAt("zip", "close", "skid", lt - 0.50, false);
+      if (lt >= 0.82 && sk >= 3) {
+        drawChar(fb, vpW, vpH, "zip", "close", "look_up", 0, zx - ox, zy - oy, { flip: true });
+      } else {
+        drawChar(fb, vpW, vpH, "zip", "close", "skid", sk, zx - ox, zy - oy, { flip: true });
       }
-      if (props) {
-        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 12 - ox, zy - 12 - oy);
-        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 26 - ox, zy - 16 - oy);
-      }
-    } else if (lt < hitT) {
-      drawZipShadow(278);
-      if (zipExprS) {
-        blitLitSprite(fb, vpW, vpH, zipExprS, zipExprL, 0 * 30, 0, 30, 24, 278 - 14 - ox, zipY - 22 - oy, rampsFocus, lit, false, zipExempt);
+      if (props && u < 1) {
+        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 16 - ox, zy - 12 - oy);
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 30 - ox, zy - 16 - oy);
       }
     } else if (lt < 1.33) {
-      // 22.75..23.08 s: Zip flinches upward on red gem strike!
+      // 22.75..23.08 s: the flinch on the red gem's strike, a small hop
       const ju = Math.min(1, (lt - hitT) / 0.22);
-      const hop = Math.round(Math.sin(ju * Math.PI) * 9);
-      drawZipShadow(278);
-      if (zipExprS) {
-        blitLitSprite(fb, vpW, vpH, zipExprS, zipExprL, 12 * 30, 0, 30, 24, 278 - 14 - ox, zipY - hop - 22 - oy, rampsFocus, lit, false, zipExempt);
-      }
+      const hop = Math.round(Math.sin(ju * Math.PI) * 6);
+      drawZipShadow(ZX);
+      drawChar(fb, vpW, vpH, "zip", "close", "surprised", charFrameAt("zip", "close", "surprised", lt - hitT, false),
+               ZX - ox, GRASS - hop - oy, { flip: true });
     } else {
-      // 23.08..24.75 s: 1.67 s guilty stare — eyes slide to coils & back, foot shuffles, sweatdrop slides (NO arms!)
-      drawZipShadow(278);
-      const shuffle = ((Math.floor((lt - 1.33) * 2.4) % 3) === 2);
-      const zSlot = shuffle ? 14 : 13;
-      if (zipExprS) {
-        blitLitSprite(fb, vpW, vpH, zipExprS, zipExprL, zSlot * 30, 0, 30, 24, 278 - 14 - ox, zipY - 22 - oy, rampsFocus, lit, false, zipExempt);
-      }
-      // Nervous cyan sweatdrop sliding down temple
-      const sy = Math.round(181 + (((lt - 1.33) * 10) % 7)) - oy;
-      const sx = 289 - ox;
-      fbRect(fb, vpW, vpH, sx - 1, sy - 1, 4, 6, 0);
-      fbRectFill(fb, vpW, vpH, sx, sy, 2, 4, 27);
-      fbRectFill(fb, vpW, vpH, sx, sy, 1, 1, 7);
+      // 23.08..24.75 s: the guilty stare (no arms)
+      drawZipShadow(ZX);
+      const g = lt - 1.33, gl = charRowSec("zip", "close", "guilty");
+      const fi = g < gl ? charFrameAt("zip", "close", "guilty", g, false) : [3, 1, 3, 2, 3, 3][Math.floor((g - gl) * 3) % 6];
+      drawChar(fb, vpW, vpH, "zip", "close", "guilty", fi, ZX - ox, GRASS - oy, { flip: true });
       if (props) {
         const wu = ((lt - 1.33) * 1.3) % 1;
-        blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(288 + wu * 8) - ox, Math.round(192 - wu * 10) - oy);
+        blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(292 + wu * 8) - ox, Math.round(190 - wu * 10) - oy);
       }
     }
   }
@@ -3638,20 +3619,21 @@
       drawDiamondGem(fb, vpW, vpH, gx, gy + bob, 6, 1);
     }
 
-    // 5) Terrace-scale Chill (~24 px tall) LOUNGING tilted back on the warm sandstone rock top (NO arms!)
-    // Contact shadow on sandstone; one navy foot dangling over the rock's right edge tapping!
-    if (sheet) {
-      const inScratch = (lt >= hitT && lt < hitT + 0.14);
-      const isNod = (lt >= 1.50 && lt <= 1.90);
-      const tap = !inScratch && (Math.floor(lt * 4) % 2 === 1);
-      const cSlot = isNod ? 2 : (inScratch ? 3 : (tap ? 1 : 0));
-      const chillExempt = new Set([0, 1, 7, 12, 21, 27]);
-      // Contact shadow under Chill's lounging rump on sandstone ledge (right foot dangling off rock edge!)
-      fbRectFill(fb, vpW, vpH, 118 - ox, 152 - oy, 22, 3, 28);
-      // The one cool nod reads as a whole-body dip forward and back (down 3 px, forward 2 px) with the lens glint
-      const nu = isNod ? Math.sin((lt - 1.50) / 0.40 * Math.PI) : 0;
-      const nodDX = Math.round(nu * 2), nodDY = Math.round(nu * 3);
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, cSlot * 36, 0, 36, 32, 134 - 18 + nodDX - ox, 154 - 26 + nodDY - oy, rampsFocus, lit, false, chillExempt);
+    // 5) Chill (32 px, full saturation) on the warm sandstone rock top, facing the water: the foot_tap row
+    //    through the calm; unbothered by the splash, a glint off the shades a few frames after it; tapping
+    //    again; the one cool nod as the fish drifts backwards past; then the lounge.
+    {
+      let pose, fi;
+      if (lt < 0.70) { pose = "foot_tap"; fi = charFrameAt("chill", "close", "foot_tap", lt); }
+      else if (lt < 1.50) {
+        const g = lt - 0.70;
+        if (g < charRowSec("chill", "close", "glint")) { pose = "glint"; fi = charFrameAt("chill", "close", "glint", g, false); }
+        else { pose = "foot_tap"; fi = charFrameAt("chill", "close", "foot_tap", g); }
+      } else if (lt < 1.50 + charRowSec("chill", "close", "cool_nod")) {
+        pose = "cool_nod"; fi = charFrameAt("chill", "close", "cool_nod", lt - 1.50, false);
+      } else { pose = "lounge"; fi = charFrameAt("chill", "close", "lounge", lt - 2.33); }
+      fbRectFill(fb, vpW, vpH, 120 - ox, 155 - oy, 30, 3, 28);
+      drawChar(fb, vpW, vpH, "chill", "close", pose, fi, 134 - ox, 157 - oy);
     }
   }
 
@@ -3681,9 +3663,6 @@
     const isDrained = (lt >= drainEnd);
     const isDraining = (lt >= hitT && lt < drainEnd);
     const bgImg = assets["s10_peak_color.png"];
-    const dSheet = assets["s10_doodle.png"];
-    const dLight = assets["s10_doodle_light.png"];
-    const doodleExempt = new Set([0, 7, 8, 9, 10, 11, 12, 14, 15, 18, 4]);
     // The sky is the power-out overcast from the first frame (the burst in Shot 06 already dimmed the
     // island); only the zone itself (the paint, Doodle) is vivid until the gem drains it
     const skyImg = assets["01_sky.png"];
@@ -3713,11 +3692,15 @@
         fb.fill(21);
       }
 
-      // Ground contact shadow + 1x terrace-scale Doodle
-      fbRectFill(fb, vpW, vpH, dWorldX - 10 - ox, dWorldY - 1 - oy, 20, 3, 58);
-      if (dSheet) {
-        const slot = lt < 0.44 ? 0 : (lt < hitT ? 1 : 2);
-        blitLitSprite(fb, vpW, vpH, dSheet, dLight, slot * 34, 0, 34, 34, dWorldX - 16 - ox, dWorldY - 30 - oy, rampsFocus, lit, false, doodleExempt);
+      // Ground contact shadow + Doodle (32 px): dabbing paint in messy joy, looking up as the gem streaks in,
+      // the surprised row on the strike, then worried as its own colour drains (the drain greys it in place)
+      fbRectFill(fb, vpW, vpH, dWorldX - 14 - ox, dWorldY - 1 - oy, 28, 3, 58);
+      {
+        const DB = charBeat("doodle", "close", [
+          ["paint_dab", 0.46, { loop: true }], ["look_up", hitT + 0.08 - 0.46, { loop: false }],
+          ["surprised", 0.42, { loop: false }], ["worried", 1.0],
+        ], lt);
+        drawBeat(fb, vpW, vpH, "doodle", "close", DB, dWorldX - ox, dWorldY + 1 - oy);
       }
 
       // LIVE SWIRL-DRAIN INTO THE YELLOW GEM PLUGHOLE (0.65..1.40 s): top of peak -> trees -> Doodle -> palette puddle!
@@ -3811,41 +3794,23 @@
         }
       }
 
-      // Integer 2x palette-swapped grey Doodle (belly check -> horror beret pop -> glare -> NO-ARMS body spin whip!)
-      let slot = 3, dxJitter = 0, spinFlip = false;
-      if (lt < 1.85) slot = 3;         // belly check (looking down at grey self)
-      else if (lt < 2.05) slot = 4;    // horror gasp + beret popped off head!
-      else if (lt >= 2.20 && lt <= 2.43) {
-        slot = 6;                      // NO-ARMS body spin/hop-twist whipping back-mounted brush!
-        spinFlip = (lt < 2.28);  // the brush swings round to the right and lets go of the paint at 2.28
-      } else {
-        slot = 5;                      // furious glare down-right AT THE YELLOW GEM!
-        if (lt >= 2.65) dxJitter = (Math.floor(t * 12) & 1) ? 2 : -2;
-      }
+      // Doodle's grey rows at a whole-number x2: the drained idle (checking its grey self), the gasp, the
+      // glare down-right at the yellow gem, the body spin whose back-mounted brush lets go of the paint as the
+      // whip comes round (2.28), and the glare again, shaking with fury.
+      const DG = charBeat("doodle", "close", [
+        ["grey_idle", 1.85, { loop: true }], ["grey_gasp", 0.20, { loop: false }], ["grey_glare", 0.07, { loop: false }],
+        ["grey_spin", 0.50, { loop: false }], ["grey_glare", 1.0, { loop: false }],
+      ], lt);
+      const dxJitter = (DG.pose === "grey_glare" && lt >= 2.65) ? ((Math.floor(t * 12) & 1) ? 2 : -2) : 0;
       const dCutX = worldToCutX(dWorldX) + dxJitter;
       const dCutY = worldToCutY(dWorldY);
-      // Contact shadow under 2x Doodle
-      fbRectFill(fb, vpW, vpH, dCutX - 20, dCutY - 2, 40, 5, 54);
-      if (dSheet && monoLut) {
-        // Pure palette swap of the EXACT same terrace Doodle sprite at integer 2x (high-contrast Drained Grey
-        // so medium-grey Doodle & crisp white sclera pop cleanly off the pale drained palette puddle!)
-        const doodleGreyMap = { 10: 50, 18: 49, 9: 54, 14: 49, 15: 6, 12: 51, 4: 54, 11: 54, 8: 55 };
-        const sw = 34, sh = 34, sx0 = slot * 34;
-        const dstX = dCutX - 32, dstY = dCutY - 60;
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            const sx = spinFlip ? (sw - 1 - x) : x;
-            const rawC = dSheet.data[y * dSheet.w + (sx0 + sx)];
-            if (rawC === TRANSP) continue;
-            const c = (rawC === 0 || rawC === 7) ? rawC : (doodleGreyMap[rawC] !== undefined ? doodleGreyMap[rawC] : monoLut[rawC & 63]);
-            fbRectFill(fb, vpW, vpH, dstX + x * 2, dstY + y * 2, 2, 2, c);
-          }
-        }
-        // Crisp white whip-motion arc lines behind back-mounted brush during slot 6 spin!
-        if (slot === 6) {
-          fbLine(fb, vpW, vpH, dCutX + 16, dCutY - 56, dCutX + 34, dCutY - 64, 7);
-          fbLine(fb, vpW, vpH, dCutX + 20, dCutY - 48, dCutX + 38, dCutY - 54, 48);
-        }
+      // Contact shadow under the x2 Doodle
+      fbRectFill(fb, vpW, vpH, dCutX - 28, dCutY - 2, 56, 5, 54);
+      drawBeat(fb, vpW, vpH, "doodle", "close", DG, dCutX, dCutY + 2, { scale: 2 });
+      if (DG.pose === "grey_spin" && DG.fi >= 1 && DG.fi <= 3) {
+        // White whip-motion arcs behind the swinging brush
+        fbLine(fb, vpW, vpH, dCutX + 16, dCutY - 68, dCutX + 34, dCutY - 76, 7);
+        fbLine(fb, vpW, vpH, dCutX + 20, dCutY - 60, dCutX + 38, dCutY - 66, 48);
       }
 
       // Lone glowing WARM YELLOW GEM sitting in the grey palette puddle (ONLY warm colour left!)
@@ -3857,7 +3822,7 @@
       const sxp0 = Math.round(vpW * 0.78), syp0 = 48;
       if (lt >= 2.28 && lt < 2.65) {
         const u = (lt - 2.28) / 0.37;
-        const tipX = dCutX + 36, tipY = dCutY - 60;
+        const tipX = dCutX + 36, tipY = dCutY - 72;
         const at = (v) => [Math.round(tipX + (sxp0 - tipX) * v), Math.round(tipY + (syp0 - tipY) * v - Math.sin(v * Math.PI) * 14)];
         const [bx, by] = at(u);
         const br = Math.round(2 + 9 * u * u);
@@ -4064,27 +4029,22 @@
       drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 3);
     }
 
-    // 6) Terrace-scale Boom (~26 px body, EXEMPT from dim ramp!) stepping forward onto the red carpet!
-    if (lt >= 1.16 && sheet) {
-      const stepU = Math.min(1, (lt - 1.16) / 0.24);
-      const boomY = Math.round(192 + stepU * 14); // steps boldly out onto carpet (y=206)!
-      let bSlot = 0;
-      if (lt < 1.45) bSlot = 0;
-      else if (lt < 1.75) bSlot = 1; // huge puffed-cheek inhale
-      else if (roaring) bSlot = (Math.floor(t * 16) & 1) ? 3 : 2; // silent shockwave bellow!
-      else bSlot = 0;
-      const boomExempt = new Set([0, 3, 5, 7, 9, 10, 11, 14, 18, 19, 2]);
-      // Ground contact shadow on red carpet
-      fbRectFill(fb, vpW, vpH, 192 - 11 - ox, boomY - 1 - oy, 22, 3, 2);
-      const bx = 192 - 22 - ox;
-      const by = boomY - 34 - oy;
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, bSlot * 44, 0, 44, 38, bx, by, rampsFocus, lit, false, boomExempt);
-      if (!roaring && lt >= 2.88 && lt <= 3.00) {
-        fbRectFill(fb, vpW, vpH, bx + 15, by + 16, 4, 5, 11);
-        fbRectFill(fb, vpW, vpH, bx + 23, by + 16, 4, 5, 11);
-        fbRectFill(fb, vpW, vpH, bx + 15, by + 18, 4, 2, 0);
-        fbRectFill(fb, vpW, vpH, bx + 23, by + 18, 4, 2, 0);
-      }
+    // 6) Boom (32 px, full saturation) steps out of the doorway onto the red carpet (the walk row, toward the
+    //    lens), the inhale row's anticipation, the bellow row through the silent roar, a breath, then looks up
+    //    at the cloud as it falls, blinks at the plop and keeps looking up, hushed.
+    if (lt >= 1.16) {
+      const stepU = Math.min(1, (lt - 1.16) / 0.17);
+      const boomY = Math.round(185 + (1 - (1 - stepU) * (1 - stepU)) * 12);
+      let pose, fi;
+      if (lt < 1.33) { pose = "walk"; fi = charFrameAt("boom", "close", "walk", lt - 1.16); }
+      else if (lt < 1.75) { pose = "inhale"; fi = charFrameAt("boom", "close", "inhale", lt - 1.33, false); }
+      else if (roaring) { pose = "bellow"; fi = charFrameAt("boom", "close", "bellow", lt - 1.75); }
+      else if (lt < 2.50) { pose = "idle"; fi = charFrameAt("boom", "close", "idle", lt - 2.35); }
+      else if (lt < 2.70) { pose = "look_up"; fi = charFrameAt("boom", "close", "look_up", lt - 2.50, false); }
+      else if (lt < 2.95) { pose = "blink"; fi = charFrameAt("boom", "close", "blink", lt - 2.70, false); }
+      else { pose = "look_up_hush"; fi = 0; }
+      fbRectFill(fb, vpW, vpH, 192 - 15 - ox, boomY - 2 - oy, 30, 3, 2);
+      drawChar(fb, vpW, vpH, "boom", "close", pose, fi, 192 - ox, boomY - oy);
     }
 
     // 7) Concentric golden/white/lime SHOCKWAVE RINGS + plaza dust kicked outward during Boom's silent bellow!
@@ -4113,11 +4073,12 @@
     //    sound but still has force: each time the outermost shockwave ring reaches it, it jolts (a wobble, a
     //    startled face); the last ring flings it up out of the sky, and it drops and plops onto the roof.
     if (sheet) {
-      const cx0 = 252, restY = 6, plopY = 8, flingY = -6;
+      const cx0 = 252, restY = 6, plopY = 8, flingY = -22;
       const hits = s11CloudHits();
       const firstHit = hits[0], lastHit = hits[hits.length - 1];
-      // The plop lands at 2.65 (its sound); the fall from the top of the fling gets three 12 fps frames
-      const flingEnd = lastHit + 0.06, landT = 2.65;
+      // The plop lands at 2.65 (its sound): the last ring flings it high, it hangs a moment at the top, and
+      // falls in whole 12 fps steps, accelerating, onto the roof
+      const flingEnd = lastHit + 0.10, apexEnd = flingEnd + 0.06, landT = 2.65;
       let cx = cx0, cy = restY + ((Math.floor(t * 1.2) & 1) ? 1 : 0), cSlot = 2;
       if (lt >= firstHit) cSlot = 0;
       if (lt < lastHit) {
@@ -4138,8 +4099,11 @@
         const u = (lt - lastHit) / (flingEnd - lastHit);
         cx = cx0 + 4;
         cy = Math.round(restY + (flingY - restY) * (1 - (1 - u) * (1 - u)));
+      } else if (lt < apexEnd) {
+        cx = cx0 + 4; cy = flingY;
       } else if (lt < landT) {
-        const u = (lt - flingEnd) / (landT - flingEnd);
+        const tq = Math.floor(lt * 12) / 12;
+        const u = Math.max(0, Math.min(1, (tq - apexEnd + 1 / 12) / (landT - apexEnd)));
         cx = cx0 + 4 - Math.round(4 * u);
         cy = Math.round(flingY + (plopY - flingY) * u * u);
       } else {
@@ -4352,87 +4316,37 @@
       fbRectFill(fb, vpW, vpH, gx - 4, gy - 5, 3, 3, 7);
     }
 
-    // A pink plush bunny ear (outline 0, pink 14, white inner 7), base at (ecx, baseY), earH tall
-    const drawBunnyEar = (ecx, baseY, earH) => {
-      const ey0 = baseY - earH;
-      for (let dy = 0; dy <= earH; dy++) {
-        const u = dy / Math.max(1, earH);
-        const halfW = Math.round(2.0 + Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.75) * 3.0);
-        const shift = Math.round((1 - u) * 2.0);
-        fbRectFill(fb, vpW, vpH, ecx + shift - halfW - 1, ey0 + dy, (halfW + 1) * 2 + 1, 1, 0);
-      }
-      fbRectFill(fb, vpW, vpH, ecx + 1 - 2, ey0 - 1, 5, 1, 0);
-      for (let dy = 1; dy <= earH; dy++) {
-        const u = dy / Math.max(1, earH);
-        const halfW = Math.round(1.5 + Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.75) * 2.5);
-        const shift = Math.round((1 - u) * 2.0);
-        fbRectFill(fb, vpW, vpH, ecx + shift - halfW, ey0 + dy, halfW * 2 + 1, 1, 14);
-        if (dy >= 3 && dy <= earH - 2 && halfW >= 2) {
-          fbRectFill(fb, vpW, vpH, ecx + shift - 1, ey0 + dy, 3, 1, 7);
-        }
-      }
-    };
-
-    // 5) Grim steps all the way out in front of the light-grey wall (gx=236) for the 1.8 s bad-guy hold, then
-    //    turns right (3.45) and walks into the obsidian arch (3.50..3.84, mouth x=290..328, floor y=160). As it
-    //    goes, a pink plush bunny ear pokes up from behind its back (3.56): Grim's own secret. In the dark mouth
-    //    Grim sinks down the interior steps as a silhouette (3.84..3.98) with the ear the last thing showing,
-    //    which ducks in after it (3.92..4.00).
-    if (lt >= 1.35 && sheet) {
+    // 5) Grim (32 px, the black-hat hacker) walks out of the arch's side and stops in front of the light-grey
+    //    wall (gx=236) for the bad-guy hold, facing left: the stare row's deadpan, the glare, the smirk row's
+    //    nod. It turns away (3.30, the turn_away row) and walks into the obsidian arch (3.50..3.84, mouth
+    //    x=290..328, floor y=160) seen from behind, the plush bunny's ears rising up through the hat's crown
+    //    (the away_ears row): Grim's own secret. In the dark mouth Grim sinks down the interior steps as a
+    //    silhouette, eyes and ears last (3.84..3.98).
+    if (lt >= 1.35) {
       const glt = lt - 1.35;
-      const archX = 309, floorY = 160;
-      let gx = 236, gy = 160, gSlot = 0, sink = 0, inMouth = false;
+      const archX = 309, floorY = 160, G = 161;
+      let gx = 236, pose = "stare", fi = 0, sink = 0, inMouth = false;
       if (glt < 0.30) {
-        gx = Math.round(294 + (236 - 294) * (glt / 0.30));
-        gSlot = 0;
-      } else if (glt < 0.75) {
-        gx = 236; gSlot = 0;
-      } else if (glt < 1.30) {
-        gx = 236; gSlot = 1;
-      } else if (glt < 2.10) {
-        gx = 236; gSlot = 2;
-        if (glt >= 1.50 && glt <= 1.78) gy = 162;
-      } else if (glt < 2.15) {
-        gx = 236; gSlot = 3; // the turn
-      } else if (lt < 3.84) {
+        const u = glt / 0.30;
+        gx = Math.round(294 + (236 - 294) * (1 - (1 - u) * (1 - u)));
+        pose = "walk"; fi = charFrameAt("grim", "close", "walk", glt);
+      } else if (lt < 2.35) { pose = "stare"; fi = glt < 0.42 ? 1 : 0; }
+      else if (lt < 2.70) { pose = "glare"; fi = 0; }
+      else if (lt < 3.30) { pose = "smirk"; fi = charFrameAt("grim", "close", "smirk", lt - 2.70, false); }
+      else if (lt < 3.50) { pose = "turn_away"; fi = lt < 3.40 ? 1 : 2; }
+      else if (lt < 3.84) {
         const u = (lt - 3.50) / 0.34;
         gx = Math.round(236 + (archX - 236) * u);
-        gy = 160 - ((Math.floor(lt * 12) & 1) ? 1 : 0);
-        gSlot = 3;
+        pose = "away_ears"; fi = charFrameAt("grim", "close", "away_ears", lt - 3.50, false);
       } else {
-        gx = archX; gSlot = 3; inMouth = true;
-        sink = Math.round(Math.min(1, (lt - 3.84) / 0.14) * 12);
+        gx = archX; inMouth = true; pose = "away_ears"; fi = 3;
+        sink = Math.round(Math.min(1, (lt - 3.84) / 0.14) * 14);
       }
-      // The ear rides behind Grim's back (trailing left side as it walks right), drawn first so Grim covers its base
-      if (lt >= 3.56) {
-        let earH = 18;
-        if (lt < 3.62) earH = Math.round(6 + 12 * (lt - 3.56) / 0.06);
-        if (lt >= 3.92) earH = Math.max(0, Math.round(18 * (1 - (lt - 3.92) / 0.08)));
-        if (earH >= 3) {
-          // The plush's pink head peeks past Grim's back edge, its ear standing up beside Grim's crown
-          const hx = gx - 20 - ox, hy = gy - 24 + sink - oy;
-          drawBunnyEar(hx + 3, hy - 3, earH + 4);
-          fbRectFill(fb, vpW, vpH, hx - 4, hy - 4, 10, 8, 0);
-          fbRectFill(fb, vpW, vpH, hx - 3, hy - 3, 8, 6, 14);
-          fbRectFill(fb, vpW, vpH, hx - 2, hy - 2, 1, 1, 0);
-        }
-      }
-      if (!inMouth) fbRectFill(fb, vpW, vpH, gx - 12 - ox, gy - 2 - oy, 24, 3, 0);
+      if (!inMouth) fbRectFill(fb, vpW, vpH, gx - 15 - ox, G - 2 - oy, 30, 3, 0);
       if (lt < 3.98) {
-        const sx0 = gSlot * 52, dx0 = gx - 26 - ox, dy0 = gy - 47 + sink - oy;
-        const clipY = floorY - oy;
-        for (let yy = 0; yy < 52; yy++) {
-          const py = dy0 + yy;
-          if (py < 0 || py >= vpH || (inMouth && py >= clipY)) continue;
-          for (let xx = 0; xx < 52; xx++) {
-            const px = dx0 + xx;
-            if (px < 0 || px >= vpW) continue;
-            let c = sheet.data[yy * sheet.w + sx0 + xx];
-            if (c === TRANSP) continue;
-            if (inMouth) c = (c === 7 || c === 48 || c === 49) ? 51 : (c === 0 ? 0 : 1);
-            fb[py * vpW + px] = c;
-          }
-        }
+        const silhouette = inMouth ? (c) => (c === 0 ? 0 : (c === 14 || c === 15 || c === 10 ? c : 1)) : null;
+        drawChar(fb, vpW, vpH, "grim", "close", pose, fi, gx - ox, G + sink - oy,
+                 { flip: true, map: silhouette, clip: inMouth ? { x0: 0, y0: 0, x1: vpW, y1: floorY - oy } : null });
       }
     }
 
@@ -5161,8 +5075,8 @@
     // As the camera's 8 px creep ends: Zip centred under the last two coils, the guilty stare
     shot08: { len: 3.00, at: (lt) => (lt >= 1.75 ? { cx: 280, cy: 172, dx: 8, dy: 0 } : null) },
     // Grim's stare and smirk (Grim has just stopped; the pre-roll drift has settled at 6 px); x1 again on the turn
-    // so the walk into the arch and the bunny ear read
-    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.45 ? { cx: 236, cy: 136, dx: 6, dy: 0 } : null) },
+    // so the walk into the arch and the bunny's ears read
+    shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.30 ? { cx: 236, cy: 136, dx: 6, dy: 0 } : null) },
     // Moy still looking up, face just below centre and the steps it is about to take on the right; it turns to
     // the lens inside the cut-in; x1 again as the bubble pops (it would not fit at x2)
     shot15: { len: 5.00, at: (lt) => (lt >= 1.45 && lt < 2.30 ? { cx: 212, cy: 170, dx: 18, dy: 0 } : null) },

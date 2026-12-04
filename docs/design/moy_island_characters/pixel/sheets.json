@@ -1745,6 +1745,12 @@
      {"anchor":[28,60],"body":[13,29,28,26],"grounded":true,"hold":2},
      {"anchor":[28,60],"body":[13,30,28,26],"grounded":true,"hold":2}
     ]},
+    {"pose": "away_ears", "frames": [
+     {"anchor":[28,60],"body":[13,30,28,26],"grounded":true,"hold":2},
+     {"anchor":[28,60],"body":[13,29,28,26],"grounded":true,"hold":2},
+     {"anchor":[28,60],"body":[13,30,28,26],"grounded":true,"hold":2},
+     {"anchor":[28,60],"body":[13,29,28,26],"grounded":true,"hold":2}
+    ]},
     {"pose": "bunny_peek", "frames": [
      {"anchor":[28,60],"body":[16,30,28,26],"grounded":true,"hold":3},
      {"anchor":[28,60],"body":[16,30,28,26],"grounded":true,"hold":3},
@@ -1862,6 +1868,12 @@
      {"anchor":[14,30],"body":[7,14,14,14],"grounded":true,"hold":2},
      {"anchor":[14,30],"body":[7,15,14,14],"grounded":true,"hold":2}
     ]},
+    {"pose": "away_ears", "frames": [
+     {"anchor":[14,30],"body":[7,15,14,14],"grounded":true,"hold":2},
+     {"anchor":[14,30],"body":[7,14,14,14],"grounded":true,"hold":2},
+     {"anchor":[14,30],"body":[7,15,14,14],"grounded":true,"hold":2},
+     {"anchor":[14,30],"body":[7,14,14,14],"grounded":true,"hold":2}
+    ]},
     {"pose": "bunny_peek", "frames": [
      {"anchor":[14,30],"body":[8,15,14,14],"grounded":true,"hold":3},
      {"anchor":[14,30],"body":[8,15,14,14],"grounded":true,"hold":3},
@@ -1974,6 +1986,12 @@
     {"pose": "turn_away", "frames": [
      {"anchor":[8,16],"body":[5,8,8,7],"grounded":true,"hold":2},
      {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
+     {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
+     {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
+     {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
+     {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2}
+    ]},
+    {"pose": "away_ears", "frames": [
      {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
      {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
      {"anchor":[8,16],"body":[4,8,8,7],"grounded":true,"hold":2},
