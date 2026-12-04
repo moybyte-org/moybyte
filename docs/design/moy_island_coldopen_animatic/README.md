@@ -7,6 +7,12 @@ character, prop, and location is drawn as a flat `MOY64` colour stand-in
 whole-palette lighting beats, and comedy holds can be verified before final
 pixel art is drawn.
 
+The animatic's stand-ins and the round logs below predate the owner's notes of
+2026-12-04 (`docs/design/moy_island_coldopen_script_2026-12.md`, "Owner's notes
+on the built shots"): they still show arms, a stool, the cloth after Shot 02,
+and dedicated close-up busts. Where they differ, the script and the pixel
+shots in `docs/design/moy_island_look/` are the authority.
+
 ## Files
 
 - `index.html` — offline browser player (no CDN, opens directly over `file://`)
@@ -374,10 +380,10 @@ using `docs/design/moy_island_coldopen_script_2026-12.md` §4 as the asset list:
   machine, centred stool, five spaced zones); paint the 9 remaining backdrops
   (`BG-TERRACE-MED`, shared `BG-CRT-INSIDE` for 03–05, through `BG-ISLAND-MAP`),
   keeping Shots 01, 07, and 16 geographically aligned.
-- **Character sprites (`32×32` & `48×48`, `12 fps`):** Paint the 24 move sets
-  from `docs/design/moy_island_characters/README.md` (including `48×48`
-  inside-screen busts, checkered cloth, extended Grim glare/smirk, and sky-ramp
-  exemption).
+- **Character sprites (terrace grid, `12 fps`):** Paint the 24 move sets
+  from `docs/design/moy_island_characters/README.md` with no arms, close-ups
+  as whole-number upscales of the terrace sprites, the extended Grim
+  glare/smirk, and the sky-ramp exemption.
 - **FX & lighting LUTs:** Paint the 14 FX sheets (hollow foreground loading
   bar, puddle swirl, sliding tiles, 5-gem blueprint panel, 2-frame socket
   ghosts, Moy-face bubble) and bake `MOY64` ramps.
