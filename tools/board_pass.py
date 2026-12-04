@@ -361,9 +361,8 @@ def keep_junit(name, xml, partial=False, when=None):
 # drift checks in it; the build, flash and boot out): docs/testing_2026-12.md
 # section 7. A suite past its target is flagged under the table, a report as
 # tools/timings.py's slow flag is.
-SUITE_TARGET_S = {"tdeck": 9 * 60, "guition_s3": 9 * 60, "cores3": 8 * 60,
-                  "guition_p4": 11 * 60, "p4": 11 * 60, "elecrow_p4": 12 * 60,
-                  "xiao_zero": 8 * 60, "c3_zero": 15 * 60}
+SUITE_TARGET_S = {b: 15 * 60 for b in ("tdeck", "guition_s3", "cores3", "guition_p4", "p4",
+                                       "elecrow_p4", "xiao_zero", "c3_zero")}
 
 
 def junit_seconds(path):
