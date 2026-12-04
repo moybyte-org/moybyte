@@ -3192,8 +3192,9 @@
 
   function renderShot09(fb, vpW, vpH, framing) {
     // Shot 09 (22.75..25.25 s -> lt = 0.0..2.50 s): Chord Cove —
-    // 0.5 s intact high tide -> blue gem splashes bottom-right -> tide pulls OUT baring sand + starfish & shell ->
-    // musical staff notes reverse L->R & 2x wide-eyed surprised fish drifts tail-first past unfazed Chill!
+    // Shot 01's sweeping sandy crescent cove, far green headlands crowned with Maze Meadow hedges & trees,
+    // S-curved 5-line wave-crest staves clipped cleanly to turquoise water with MIRRORED backwards notes,
+    // warm sandstone rock with tide pool/seaweed/shell, lounging terrace Chill, half-submerged surprised fish!
     const t = state.time;
     const lt = ((t % 2.50) + 2.50) % 2.50;
     const lit = state.lighting;
@@ -3213,9 +3214,16 @@
     const ox = framing.ox + camX;
     const oy = framing.oy + camY;
 
-    // Tide state change: high tide laps down to y=198 before impact, then pulls OUT to y=156 baring wide golden sand!
+    // Sweeping crescent shoreline curving naturally around the cove (higher left near rock, curving out right!)
+    // On break, waterline slides smoothly UP toward the horizon uncovering rippled wet sand + starfish + shell!
     const tideOut = lt < hitT + 0.12 ? 0 : Math.min(1, (lt - (hitT + 0.12)) / 0.73);
-    const waterBottom = Math.round(198 + (156 - 198) * tideOut);
+    const shoreYAt = (wx) => {
+      // Sweeping crescent arc: curves gently down toward right bay (x=60..360)
+      const u = Math.max(0, Math.min(1, (wx - 36) / 316));
+      const crescent = 186 + Math.sin(u * Math.PI * 0.72) * 16 - (1 - u) * 14;
+      const pull = tideOut * (36 + Math.sin(u * Math.PI) * 8);
+      return Math.round(crescent - pull + Math.sin(wx * 0.055 + lt * (lt < hitT ? -3.0 : 3.0)) * 1.6);
+    };
 
     const skyImg = assets["01_sky.png"];
     const coveBg = assets["s09_cove_bg.png"];
@@ -3224,9 +3232,8 @@
     const sheetL = assets["s09_chill_fish_light.png"];
     const props = assets["props_sheet.png"];
 
-    // 1) Overcast sky (y<92), dynamic receding turquoise Chord Cove water (92..waterBottom),
-    //    wet-sand strip + warm pale golden beach sand (waterBottom..239)!
-    const wetBand = tideOut > 0.05 ? Math.round(4 + 8 * tideOut) : 3;
+    // 1) Overcast slate-lavender sky (y<90), turquoise Chord Cove water (90..shoreY), rippled wet/dry crescent beach!
+    const wetBand = tideOut > 0.05 ? Math.round(6 + 11 * tideOut) : 4;
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -3234,27 +3241,32 @@
       const byRow = BAYER4[y & 3];
       for (let x = 0; x < vpW; x++) {
         const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        const syShore = shoreYAt(wx);
         let c;
-        if (wy < 92) {
+        if (wy < 90) {
           c = skyImg ? skyImg.data[srcRow + wx] : 51;
           if (lit) c = skyTod[c];
-        } else if (wy < waterBottom) {
-          // Musical-staff muted overcast turquoise bay with subtle depth dither
-          const depthT = (wy - 92) / Math.max(1, waterBottom - 92);
+        } else if (wy < syShore) {
+          // Perspective Chord Cove turquoise bay (cool slate-blue far -> rich 42/12 mid -> pale cyan shallows!)
+          const depthT = (wy - 90) / Math.max(1, syShore - 90);
           const b = byRow[x & 3] / 16.0;
-          if (depthT < 0.25) c = (b < 0.45) ? 42 : 59;
-          else if (depthT < 0.78) c = (b < 0.35) ? 12 : 42;
-          else c = (b < 0.55) ? 21 : 12;
+          if (depthT < 0.20) c = (b < 0.45) ? 42 : 59;
+          else if (depthT < 0.68) c = (b < 0.42) ? 12 : 42;
+          else if (depthT < 0.90) c = (b < 0.35) ? 21 : 12;
+          else c = (b < 0.65) ? 21 : 27;
         } else {
-          // Newly bared sandy beach with damp dark wet-sand ribbon near the receding tide!
-          const dyBeach = wy - waterBottom;
+          // Crescent sandy beach with crisp wave-carved SAND RIPPLES (not flat stipple!) + darker wet sand band
+          const dyBeach = wy - syShore;
           const b = byRow[x & 3] / 16.0;
-          if (dyBeach < wetBand) {
-            c = (dyBeach < wetBand - 2 || b < 0.5) ? 53 : 29;
+          const ripple = Math.sin(dyBeach * 0.62 + Math.sin(wx * 0.045) * 2.2);
+          if (dyBeach < 2) {
+            c = (b < 0.72) ? 7 : 21; // crisp white foam edge hugging the curved shoreline!
+          } else if (dyBeach < wetBand) {
+            // Rippled damp wet sand left behind by receding tide
+            c = (ripple > 0.45) ? 29 : (dyBeach < wetBand - 2 ? 28 : 29);
           } else {
-            const grain = ((wx * 13 + wy * 29) & 15) === 0;
-            c = grain ? 29 : ((b < 0.35 && dyBeach > wetBand + 8) ? 31 : 29);
-            if (dyBeach > wetBand + 4 && b > 0.45) c = 31;
+            // Warm pale sunlit dry crescent sand with subtle wind ripples
+            c = (ripple > 0.58) ? 29 : (b > 0.25 ? 31 : 29);
           }
         }
         fb[dstRow + x] = c;
@@ -3266,17 +3278,17 @@
       for (const cl of clouds) {
         const cx = Math.floor(((cl.x + t * cl.speed * 0.45) % (WORLD_W + 32)) - 24) - ox;
         const cy = Math.floor(cl.y - 8) - oy;
-        if (cy + oy < 84) blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
+        if (cy + oy < 82) blitSprite(fb, vpW, vpH, props, 16, 0, 24, 10, cx, cy, lit ? (c => skyTod[c]) : null);
       }
     }
 
-    // Far misty headland silhouette (above y=93) from s09_cove_bg!
+    // Plane 2 (Far): Shot 01 green headlands + Maze Meadow notched hedges & round trees crowning right cliff!
     if (coveBg) {
       const bdata = coveBg.data;
       const bldata = coveBgL ? coveBgL.data : null;
       for (let y = 0; y < vpH; y++) {
         const wy = y + oy;
-        if (wy < 60 || wy >= 94) continue;
+        if (wy < 40 || wy >= 96) continue;
         const dstRow = y * vpW;
         const srcRow = wy * WORLD_W;
         for (let x = 0; x < vpW; x++) {
@@ -3293,103 +3305,123 @@
       }
     }
 
-    // Continuous staff-note & wave travel: FORWARDS R->L before hitT, 0.12 s vinyl scratch pause, then BACKWARDS L->R!
+    // Scroll phase: FORWARDS R->L before hitT, 0.12 s vinyl scratch stutter, then BACKWARDS L->R!
+    const reversed = (lt >= hitT + 0.12);
     let scrollPx = 0;
-    if (lt < hitT) scrollPx = -lt * 96;
-    else if (lt < hitT + 0.12) scrollPx = -hitT * 96 + Math.sin((lt - hitT) * 70) * 3;
-    else scrollPx = -hitT * 96 + (lt - (hitT + 0.12)) * 78;
+    if (lt < hitT) scrollPx = -lt * 92;
+    else if (!reversed) scrollPx = -hitT * 92 + Math.sin((lt - hitT) * 70) * 3;
+    else scrollPx = -hitT * 92 + (lt - (hitT + 0.12)) * 78;
 
-    // Foamy undulating waterline crest
-    const foamShift = Math.floor(lt * (lt < hitT ? -22 : 22));
-    for (let fx0 = 16; fx0 < 372; fx0 += 16) {
-      const fxx = 16 + (((fx0 + foamShift) % 356) + 356) % 356;
-      const fsy = waterBottom - 2 + ((fx0 & 16) ? 1 : 0);
-      fbRectFill(fb, vpW, vpH, fxx - ox, fsy - oy, 11, 2, 7);
-      fbRectFill(fb, vpW, vpH, fxx + 2 - ox, fsy + 2 - oy, 7, 1, 21);
-    }
-
-    // Exposed starfish & spiral shell revealed on the newly bared sand once tide pulls above them!
-    if (waterBottom < 174) {
-      const sx = 244 - ox, sy = 178 - oy;
+    // Newly bared starfish & scalloped seashell revealed on the rippled wet sand as tide pulls out!
+    if (shoreYAt(246) < 176) {
+      const sx = 246 - ox, sy = 182 - oy;
       fbRectFill(fb, vpW, vpH, sx - 4, sy - 1, 9, 3, 14);
       fbRectFill(fb, vpW, vpH, sx - 1, sy - 4, 3, 9, 14);
       fbRectFill(fb, vpW, vpH, sx - 3, sy + 2, 2, 2, 36);
       fbRectFill(fb, vpW, vpH, sx + 2, sy + 2, 2, 2, 36);
       fbRectFill(fb, vpW, vpH, sx, sy, 1, 1, 7);
     }
-    if (waterBottom < 182) {
-      // Cute rounded scalloped fan seashell on the newly bared sand!
-      const shx = 204 - ox, shy = 186 - oy;
+    if (shoreYAt(204) < 184) {
+      const shx = 204 - ox, shy = 190 - oy;
       fbRectFill(fb, vpW, vpH, shx + 2, shy,     5, 1, 0);
       fbRectFill(fb, vpW, vpH, shx + 1, shy + 1, 7, 3, 18);
       fbRectFill(fb, vpW, vpH, shx + 2, shy + 4, 5, 2, 15);
       fbRectFill(fb, vpW, vpH, shx + 3, shy + 6, 3, 1, 0);
-      fbLine(fb, vpW, vpH, shx, shy + 1, shx + 2, shy + 5, 0);
-      fbLine(fb, vpW, vpH, shx + 8, shy + 1, shx + 6, shy + 5, 0);
       fbRectFill(fb, vpW, vpH, shx + 2, shy + 1, 2, 2, 7);
-      fbLine(fb, vpW, vpH, shx + 4, shy + 1, shx + 4, shy + 5, 9);
-      fbLine(fb, vpW, vpH, shx + 6, shy + 1, shx + 5, shy + 5, 9);
     }
 
-    // Bay wave glints moving with current
-    for (let w = 0; w < 7; w++) {
-      const rawW = (w * 52 + scrollPx * 0.75) % 340;
-      const wx = 24 + (rawW < 0 ? rawW + 340 : rawW);
-      const wy = 96 + (w % 3) * 19;
-      if (wy < waterBottom - 5) {
-        fbRectFill(fb, vpW, vpH, wx - ox, wy - oy, 10, 2, 27);
-        fbRectFill(fb, vpW, vpH, wx + 2 - ox, wy - oy, 4, 1, 7);
+    // Plane 3 (Mid): S-CURVED 5-line musical staves clipped cleanly to the turquoise water (Shot 01 signature!)
+    // + pale foam wave crests + bold 2px eighth-notes that FLIP TO MIRROR IMAGES when reversed!
+    const staffYAt = (wx, bandY, sIdx) => {
+      const wave = Math.sin(wx * 0.032 + scrollPx * 0.035) * 4.5 + Math.cos(wx * 0.017) * 2.5;
+      return Math.round(bandY + wave + sIdx * 5);
+    };
+    const staffBands = [104, 134];
+    for (const bandY of staffBands) {
+      for (let s = 0; s < 5; s++) {
+        for (let wx = 44; wx < 364; wx++) {
+          const wy = staffYAt(wx, bandY, s);
+          if (wy <= 93 || wy >= shoreYAt(wx) - 4) continue;
+          const px = wx - ox, py = wy - oy;
+          if (px < 0 || px >= vpW || py < 0 || py >= vpH) continue;
+          fb[py * vpW + px] = (s === 0 && ((wx + Math.floor(scrollPx)) & 7) < 3) ? 21 : 1;
+        }
+      }
+    }
+    // Bold 2px eighth-notes riding the S-curved staves (MIRRORED horizontally when reversed so kids see "backwards"!)
+    const noteSpecs = [
+      { base: 30, band: 104, sIdx: 2 },
+      { base: 102, band: 104, sIdx: 4 },
+      { base: 174, band: 134, sIdx: 1 },
+      { base: 242, band: 104, sIdx: 3 },
+      { base: 304, band: 134, sIdx: 2 },
+    ];
+    for (const ns of noteSpecs) {
+      const raw = (ns.base + scrollPx) % 316;
+      const wx = Math.round(44 + (raw < 0 ? raw + 316 : raw));
+      const wy = staffYAt(wx, ns.band, ns.sIdx);
+      if (wy <= 96 || wy >= shoreYAt(wx) - 6) continue;
+      const nx = wx - ox, ny = wy - oy;
+      // Bold 2px notehead
+      fbCircleFill(fb, vpW, vpH, nx, ny, 3, 0);
+      fbRectFill(fb, vpW, vpH, nx - 1, ny - 1, 2, 1, 59);
+      if (!reversed) {
+        // Normal forward eighth-note: stem up on RIGHT, bold 2px flag trailing RIGHT
+        fbRectFill(fb, vpW, vpH, nx + 2, ny - 13, 2, 13, 0);
+        fbLine(fb, vpW, vpH, nx + 3, ny - 13, nx + 9, ny - 9, 0);
+        fbLine(fb, vpW, vpH, nx + 3, ny - 12, nx + 9, ny - 8, 0);
+      } else {
+        // MIRRORED backwards eighth-note: stem up on LEFT, bold 2px flag flipped LEFT!
+        fbRectFill(fb, vpW, vpH, nx - 3, ny - 13, 2, 13, 0);
+        fbLine(fb, vpW, vpH, nx - 3, ny - 13, nx - 9, ny - 9, 0);
+        fbLine(fb, vpW, vpH, nx - 3, ny - 12, nx - 9, ny - 8, 0);
       }
     }
 
-    // 5-line musical staff & crisp eighth-notes scrolling across the bay water (fits cleanly even at low tide!)
-    for (let s = 0; s < 5; s++) {
-      fbLine(fb, vpW, vpH, 24 - ox, 102 + s * 10 - oy, 364 - ox, 102 + s * 10 - oy, 1);
-    }
-    for (let n = 0; n < 5; n++) {
-      const raw = (n * 66 + scrollPx) % 320;
-      const nx = Math.round(36 + (raw < 0 ? raw + 320 : raw)) - ox;
-      const ny = 107 + (n % 3) * 14 - oy;
-      // Note head + stem + flag
-      fbCircleFill(fb, vpW, vpH, nx, ny, 4, 0);
-      fbRectFill(fb, vpW, vpH, nx - 1, ny - 2, 2, 1, 59);
-      fbRectFill(fb, vpW, vpH, nx + 3, ny - 14, 2, 14, 0);
-      fbLine(fb, vpW, vpH, nx + 4, ny - 14, nx + 10, ny - 10, 0);
-      fbLine(fb, vpW, vpH, nx + 4, ny - 13, nx + 10, ny - 9, 0);
-    }
-
-    // 2) 2x-SIZE PIXEL FISH (full saturation!) — swims calmly nose-first left, jerks, then drifts TAIL-FIRST backwards!
+    // 2) Reef Fish swimming HALF-SUBMERGED IN a turquoise wave crest (not pasted over flat lines!)
     let fx, fy;
     const surprised = (lt >= hitT);
     if (lt < hitT) {
-      fx = 278 + (182 - 278) * (lt / hitT);
-      fy = 114 + Math.round(Math.sin(lt * 12) * 2);
-    } else if (lt < hitT + 0.12) {
-      fx = 182 + Math.round(Math.sin((lt - hitT) * 90) * 2);
+      fx = 274 + (196 - 274) * (lt / hitT);
+      fy = 114 + Math.round(Math.sin(lt * 11) * 2);
+    } else if (!reversed) {
+      fx = 196 + Math.round(Math.sin((lt - hitT) * 90) * 2);
       fy = 114;
     } else {
-      fx = 182 + (322 - 182) * Math.min(1, (lt - (hitT + 0.12)) / 1.76);
-      fy = 114 + Math.round(Math.sin(lt * 10) * 3);
+      fx = 196 + (318 - 196) * Math.min(1, (lt - (hitT + 0.12)) / 1.76);
+      fy = 114 + Math.round(Math.sin(lt * 9) * 2);
     }
     if (sheet) {
       const fSlot = surprised ? 1 : 0;
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, fSlot * 48, 44, 48, 36, Math.round(fx) - ox, Math.round(fy) - oy, rampsFocus, lit);
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, fSlot * 36, 32, 36, 26, Math.round(fx) - ox, Math.round(fy) - oy, rampsFocus, lit);
+    }
+    // Curved turquoise wave crest & tapered white foam curl lapping seamlessly over the fish's lower belly!
+    const wcx = Math.round(fx) - ox, wcy = Math.round(fy) + 19 - oy;
+    for (let dx = -3; dx <= 37; dx++) {
+      const px = wcx + dx;
+      if (px < 0 || px >= vpW) continue;
+      const arch = Math.sin(((dx + 3) / 40) * Math.PI);
+      const crestY = Math.round(wcy + Math.sin(dx * 0.22 + lt * 6) * 1.4 - arch * 1.5);
+      const depth = Math.max(1, Math.round(arch * 5));
+      for (let dy = 0; dy < depth; dy++) {
+        const py = crestY + dy;
+        if (py < 0 || py >= vpH) continue;
+        fb[py * vpW + px] = (dy === 0 && (dx % 4 < 2)) ? 21 : (dy === 0 ? 7 : (dy <= 1 ? 12 : 42));
+      }
     }
     if (lt >= hitT && lt < hitT + 0.16) {
       const sx = Math.round(fx) - ox, sy = Math.round(fy) - oy;
-      fbLine(fb, vpW, vpH, sx - 5, sy + 2, sx - 1, sy + 6, 7);
-      fbLine(fb, vpW, vpH, sx - 5, sy + 26, sx - 1, sy + 22, 7);
-      fbLine(fb, vpW, vpH, sx + 48, sy + 4, sx + 52, sy + 8, 10);
-      fbLine(fb, vpW, vpH, sx + 48, sy + 24, sx + 52, sy + 20, 10);
+      fbLine(fb, vpW, vpH, sx - 4, sy + 2, sx - 1, sy + 5, 7);
+      fbLine(fb, vpW, vpH, sx + 36, sy + 4, sx + 40, sy + 7, 10);
     }
 
-    // 3) Sculpted sandstone Cove Rock foreground centre-left (from s09_cove_bg, y>=140)
+    // 3) Plane 4 & 5: Warm Sandstone Cove Rock (tide pool, seaweed, shell) + Foreground Dune Grass Corner!
     if (coveBg) {
       const bdata = coveBg.data;
       const bldata = coveBgL ? coveBgL.data : null;
       for (let y = 0; y < vpH; y++) {
         const wy = y + oy;
-        if (wy < 140 || wy >= WORLD_H) continue;
+        if (wy < 138 || wy >= WORLD_H) continue;
         const dstRow = y * vpW;
         const srcRow = wy * WORLD_W;
         for (let x = 0; x < vpW; x++) {
@@ -3406,7 +3438,7 @@
       }
     }
 
-    // 4) Incoming blue diamond gem (0.22..0.50 s) -> splashes bottom-right -> sits gleaming on bared sand!
+    // 4) Incoming blue diamond gem (0.22..0.50 s) -> splashes bottom-right -> gleams on rippled bared sand!
     const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 1, lt, 0.22, hitT, 56, 20, hitX, hitY);
     if (landed) {
       if (lt < hitT + 0.30) {
@@ -3426,15 +3458,17 @@
       drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 1);
     }
 
-    // 5) Canonical Chill lounging on cove rock in giant shades (full saturation — EXEMPT from dim ramp!)
-    // NEVER looks up or back: pauses one tap on vinyl scratch, locks onto backwards groove, gives one cool nod!
+    // 5) Terrace-scale Chill (~24 px tall) LOUNGING tilted back on the warm sandstone rock top (NO arms!)
+    // Contact shadow on sandstone; one navy foot dangling over the rock's right edge tapping!
     if (sheet) {
       const inScratch = (lt >= hitT && lt < hitT + 0.14);
       const isNod = (lt >= 1.50 && lt <= 1.90);
       const tap = !inScratch && (Math.floor(lt * 4) % 2 === 1);
       const cSlot = isNod ? 2 : (inScratch ? 3 : (tap ? 1 : 0));
       const chillExempt = new Set([0, 1, 7, 12, 21, 27]);
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, cSlot * 44, 0, 44, 44, 124 - 22 - ox, 152 - 40 - oy, rampsFocus, lit, false, chillExempt);
+      // Contact shadow under Chill's lounging rump on sandstone ledge (right foot dangling off rock edge!)
+      fbRectFill(fb, vpW, vpH, 118 - ox, 152 - oy, 22, 3, 28);
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, cSlot * 36, 0, 36, 32, 134 - 18 - ox, 154 - 26 - oy, rampsFocus, lit, false, chillExempt);
     }
   }
 
