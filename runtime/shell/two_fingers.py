@@ -22,7 +22,7 @@ reads up, so nothing draws, selects or drags under it.
 WHAT THE FINGERS MAKE, each frame both are down, with the pointer resting
 at their middle (where a wheel acts and a zoom keeps its point):
   - the wheel: their middle's travel in notches added to the frame's
-    (`add_wheel`), one per `NOTCH_FS` font-scale px, the content following
+    (`add_wheel`), one per `NOTCH_CS` chrome-scale px, the content following
     the fingers (up is the wheel down). Every list, page and text view
     scrolls by it as by a mouse's wheel.
   - `inp.fingers`, this object, for the views that zoom (Paint, the sprite
@@ -40,7 +40,7 @@ pointer, or beside a game's touch pad, the fingers stay raw contacts
 from moy_input import CONTACTS as _CONTACTS, C_PRIMARY as _C_PRIMARY
 import ui_draw as _ui_draw
 
-NOTCH_FS = 30           # a wheel notch's travel: the three rows a notch scrolls
+NOTCH_CS = 36           # a wheel notch's travel, chrome-scale px: about the three list rows it scrolls
 STEP_IN, STEP_OF = 25, 16   # a zoom step: the spread grown by a quarter (squared: 25/16)
 NEAR_FS = 12            # the closest spread a step is measured from
 HOLD_MS = 60            # how long a finger's press waits for a second finger
@@ -139,7 +139,7 @@ class TwoFingers:
         dx = mx - self.x
         dy = my - self.y
         self.x, self.y, self.dx, self.dy = mx, my, dx, dy
-        q = NOTCH_FS * ws.layout.fs
+        q = NOTCH_CS * ws.layout.cs
         ax = self._ax + dx
         ay = self._ay + dy
         tx = ax // q if ax >= 0 else -(-ax // q)     # whole notches, toward zero

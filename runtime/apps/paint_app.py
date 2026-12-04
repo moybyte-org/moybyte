@@ -1113,9 +1113,11 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if self._to_doc(p.x, p.y) is None:
             return False
         if f.dx or f.dy:
+            # the drawing's pixels between the middle's two places, so the
+            # frames' steps add up to the fingers' whole travel
             q = self._scale()
-            self.pan[0] -= f.dx * UNIT // q
-            self.pan[1] -= f.dy * UNIT // q
+            self.pan[0] -= f.x * UNIT // q - (f.x - f.dx) * UNIT // q
+            self.pan[1] -= f.y * UNIT // q - (f.y - f.dy) * UNIT // q
             self._damage.all()
         for _ in range(abs(f.zoom)):
             self._wheel_zoom(-1 if f.zoom > 0 else 1)

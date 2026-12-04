@@ -189,7 +189,10 @@ def test_two_fingers_pan_the_drawing_and_draw_nothing(paint, apart):
     h.down(a, b, apart)
     h.glide(a, b, (10, 6), 10)
     h.up()
-    assert app.pan[0] < pan[0] and app.pan[1] < pan[1], "the drawing did not follow the fingers"
+    from runtime.paint_app import UNIT
+    q = app._scale()
+    assert abs((pan[0] - app.pan[0]) - 100 * UNIT // q) <= 1 \
+        and abs((pan[1] - app.pan[1]) - 60 * UNIT // q) <= 1, "the drawing did not follow the fingers"
     assert bytes(d.pix) == before and len(d.history) == marks, "the press drew"
 
 
