@@ -610,7 +610,8 @@ console's first drawn frame, and the user can turn that off in Settings),
 the user's **on or off** from Settings' Services (owner, 2026-12-02;
 `runtime/system/console_services.py`, the settings row `service_run`),
 which outranks the manifest: on, it starts at boot; off, it does not and
-its app's own start is refused), its **restart
+its app's own start is refused; a Zero's are set from the page it serves,
+owner 2026-12-04, `device/zero_svc.py`), its **restart
 policy** and its log lines under its process id (§9): start, stop, kill,
 exit with its code, each rung, each restart and the cap. The policy says
 what follows an end nobody asked for (an exit, a crash, a start killed at
