@@ -11,9 +11,11 @@ plain typed 0x08; the console's key is the `super` event.
 """
 
 import json
+from array import array
 
 import moy_input
 from moy_input import InputTable
+from ticks import _ticks_ms
 
 # The console's button set, as the wire names them: the board's table, all
 # sixteen, since a gamepad held at the page presses X, Y, Select and Start
@@ -55,11 +57,14 @@ def frame_cut(events):
     frame. A press and its release together stay one frame: a click. A held
     button is a level the frame reads, so the frame also stops before a
     button's release whose press it took: the press is seen. A contact
-    (`tdown`) is a level too: the frame stops before the lift of one it saw
-    press, so a quick tap of a second finger is held for a frame."""
+    (`tdown`) is a level too, and may be the pointer (PageContacts): the
+    frame stops before the move of one it saw press, and before the lift
+    of one it saw press or move, so a quick tap of a second finger is held
+    for a frame and a finger's press and last place are each seen."""
     pressed = moved = False
     downs = None
     touched = None
+    slid = None
     i = 0
     for ev in events:
         t = ev.get("type") if isinstance(ev, dict) else None
@@ -81,7 +86,12 @@ def frame_cut(events):
                 return i
         elif t == "tdown":
             touched = [ev.get("id")] if touched is None else touched + [ev.get("id")]
-        elif t == "tup" and touched is not None and ev.get("id") in touched:
+        elif t == "tmove":
+            if touched is not None and ev.get("id") in touched:
+                return i
+            slid = [ev.get("id")] if slid is None else slid + [ev.get("id")]
+        elif t == "tup" and ((touched is not None and ev.get("id") in touched)
+                             or (slid is not None and ev.get("id") in slid)):
             return i
         i += 1
     return i
@@ -91,22 +101,32 @@ class PageContacts:
     """The page's touch and pen pointers on the canvas as the contact set of
     the page's own source (moy_input.h, CONTACTS), and how many the page
     reads at once (`max`, what a cart's `needs` is held to:
-    player_fit.touches). Each pointer the page names by its pointerId holds
-    one contact from its `tdown` to its `tup`, in the glass coordinates the
-    page's `down` speaks, and the browser's primary pointer (`isPrimary`,
-    the event's "p") is marked PRIMARY: it is the pointer, touch(0), and the
-    others are the cart's touch(1)..touch(4), each in the lowest free slot
-    from press to lift (moy_input.h, CART SLOTS). Past the table's cap a
-    pointer is no contact to its lift. The set is written whole on every
-    change; nothing is written for a frame with none."""
+    player_fit.touches). Each pointer the page names by its pointerId is a
+    contact from its `tdown` to its `tup`, in the glass coordinates the
+    page's `down` speaks, with its size ("s", CSS px) and whether it is a
+    pen. Every change is a report to the C set (moy_touch.h, THE PAGE), so
+    palm rejection is a board's rules: a rejected contact is no contact and
+    never the pointer. The set's primary is the pointer, touch(0), as a
+    board's touch driver makes it (`heard`'s answer), and the others are
+    the cart's touch(1)..touch(4), each in the lowest free slot from press
+    to lift (moy_input.h, CART SLOTS). Past the table's cap a pointer is no
+    contact to its lift. The set is written whole on every change; nothing
+    is written for a frame with none."""
 
     def __init__(self, source, max):
         self._src = source
         self.max = max
-        self._held = []         # [pointerId, x, y, contact id, flags], press order
+        self._st = array("i", [0] * (moy_input.TOUCH_PAGE_BYTES // 4))
+        moy_input.touch_page_init(self._st)
+        self._rows = array("i", [0] * (moy_input.CONTACTS * moy_input.TOUCH_PAGE_ROW))
+        self._out = array("i", [0] * (moy_input.CONTACTS * 4))
+        self._held = []         # [pointerId, x, y, size, pen, row id], press order
+        self._ptr = 0           # the contact id the pointer is, 0 none
+        self._at = (0, 0)
 
     def heard(self, ev):
-        """One `tdown`, `tmove` or `tup` from the page."""
+        """One `tdown`, `tmove` or `tup` from the page; what it does to the
+        pointer: None nothing, False a release, else (x, y, press)."""
         t = ev.get("type")
         pid = ev.get("id")
         held = self._held
@@ -117,22 +137,51 @@ class PageContacts:
                 break
         if t == "tdown":
             if at is not None or len(held) >= moy_input.CONTACTS:
-                return
-            flags = moy_input.C_EDGE | (moy_input.C_PRIMARY if ev.get("p") else 0)
-            held.append([pid, int(ev.get("x", 0)), int(ev.get("y", 0)),
-                         moy_input.contact_id(), flags])
+                return None
+            ids = [r[5] for r in held]
+            rid = 0
+            while rid in ids:
+                rid += 1
+            held.append([pid, int(ev.get("x", 0)), int(ev.get("y", 0)), int(ev.get("s", 0)),
+                         1 if ev.get("pen") else 0, rid])
         elif at is None:
-            return
+            return None
         elif t == "tmove":
             at[1] = int(ev.get("x", 0))
             at[2] = int(ev.get("y", 0))
+            at[3] = int(ev.get("s", at[3]))
         elif t == "tup":
             held.remove(at)
         else:
-            return
-        self._src.contacts([(r[1], r[2], r[3], r[4]) for r in held])
-        for r in held:
-            r[4] &= ~moy_input.C_EDGE
+            return None
+        rows = self._rows
+        w = moy_input.TOUCH_PAGE_ROW
+        for i, r in enumerate(held):
+            rows[i * w] = r[5]
+            rows[i * w + 1] = r[1]
+            rows[i * w + 2] = r[2]
+            rows[i * w + 3] = r[3]
+            rows[i * w + 4] = r[4]
+        out = self._out
+        n = moy_input.touch_page(self._st, rows, len(held), out, _ticks_ms() & 0x3FFFFFFF)
+        got = []
+        ptr = None
+        for i in range(max(n, 0)):
+            c = (out[i * 4], out[i * 4 + 1], out[i * 4 + 2], out[i * 4 + 3])
+            got.append(c)
+            if c[3] & moy_input.C_PRIMARY:
+                ptr = c
+        self._src.contacts(got)
+        if ptr is None:
+            was = self._ptr
+            self._ptr = 0
+            return False if was else None
+        press = ptr[2] != self._ptr
+        if not press and self._at == (ptr[0], ptr[1]):
+            return None
+        self._ptr = ptr[2]
+        self._at = (ptr[0], ptr[1])
+        return (ptr[0], ptr[1], press)
 
 
 def apply_events(events, input, pointer, on_press=None, on_pan=None,
@@ -146,12 +195,14 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
       {"type":"down","x":..,"y":..}  -> pointer tap (place + click + down)
       {"type":"move","x":..,"y":..}  -> pointer drag (place, down, no tap)
       {"type":"up"}                  -> release (pointer up)
-      {"type":"tdown","id":..,"x":..,"y":..,"p":0|1} -> a touch or pen
+      {"type":"tdown","id":..,"x":..,"y":..,"s":..,"mods":..} -> a touch
                                         pointer down on the canvas, by its
-                                        pointerId, "p" 1 for the primary
-      {"type":"tmove","id":..,"x":..,"y":..} -> ...moved, and
+                                        pointerId, "s" its size in CSS px
+                                        (0 none), "pen" 1 for a pen's
+      {"type":"tmove","id":..,"x":..,"y":..,"s":..} -> ...moved, and
       {"type":"tup","id":..}         -> ...lifted or cancelled (on_touch:
-                                        PageContacts.heard)
+                                        PageContacts.heard, whose primary
+                                        is the pointer, as down/move/up)
       {"type":"pan","dx":..,"dy":..} -> trackball nudge (on_pan)
       {"type":"press","name":..}     -> one-shot button press (on_press)
       {"type":"hold","name":..,"down":bool} -> held button (on_hold, else input.set_button)
@@ -219,8 +270,17 @@ def apply_events(events, input, pointer, on_press=None, on_pan=None,
             elif t == "up":
                 pointer.down = False
             elif t == "tdown" or t == "tmove" or t == "tup":
-                if on_touch is not None:
-                    on_touch(ev)
+                step = on_touch(ev) if on_touch is not None else None
+                if step is False:
+                    pointer.down = False
+                elif step is not None:
+                    if (step[2] and t == "tdown" and isinstance(ev.get("mods"), int)
+                            and on_mods is not None):
+                        on_mods(ev["mods"] & 0xFF)
+                    pointer.place(step[0], step[1])
+                    pointer.down = True
+                    if step[2]:
+                        pointer.click = True
             elif t == "pan":
                 if on_pan is not None:
                     on_pan(int(ev.get("dx", 0)), int(ev.get("dy", 0)))
