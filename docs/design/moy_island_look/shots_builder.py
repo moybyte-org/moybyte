@@ -3493,6 +3493,28 @@ def make_s16_island_map() -> ba.PixelBuf:
     draw_trail(204, 88,  286, 70)   # Maze Meadow -> Paint Peak north saddle trail
     draw_trail(286, 70,  294, 164)  # Paint Peak -> Foley Theatre east ridge trail
 
+    # 2b. Shot 01's terracotta brick bridge across the channel, Castle Hill -> Brick Valley's gatehouse
+    bx0, by0, bx1, by1 = 92, 154, 168, 176
+    steps = max(abs(bx1 - bx0), abs(by1 - by0))
+    for i in range(steps + 1):
+        u = i / steps
+        cx = bx0 + (bx1 - bx0) * u
+        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 6
+        b.ellipse(cx, cy, 3.4, 3.0, 0, 1)
+    for i in range(steps + 1):
+        u = i / steps
+        cx = bx0 + (bx1 - bx0) * u
+        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 6
+        b.ellipse(cx, cy, 2.4, 2.0, 4, 2)
+        b.set(int(round(cx)), int(round(cy - 2)), 36, 3)
+        if i % 5 == 0:
+            b.set(int(round(cx)), int(round(cy)), 33, 1)
+    # Two dark arches under the span, over the water
+    for u in (0.32, 0.62):
+        cx = bx0 + (bx1 - bx0) * u
+        cy = by0 + (by1 - by0) * u - math.sin(u * math.pi) * 6
+        b.ellipse(cx, cy + 3, 3.0, 2.0, 0, 0)
+
     # 3. Organic miniature forest tree puffs spacing out the five zones!
     forests = [
         (178, 64, 7), (192, 58, 8), (222, 56, 8), (242, 62, 8),
@@ -3530,8 +3552,26 @@ def make_s16_island_map() -> ba.PixelBuf:
     b.rect(vx + 7, vy - 17, 16, 3, 33, 3)
     b.rect(vx + 11, vy - 9, 8, 10, 0, 0)
     b.rect(vx + 12, vy - 8, 6, 9, 55, 0)
+    # Shot 01's dark slate pyramid roof
+    b.poly([(vx + 5, vy - 17), (vx + 15, vy - 27), (vx + 25, vy - 17)], 0, 1)
+    b.poly([(vx + 7, vy - 18), (vx + 15, vy - 25), (vx + 23, vy - 18)], 54, 1)
+    b.poly([(vx + 7, vy - 18), (vx + 15, vy - 25), (vx + 15, vy - 18)], 51, 2)
 
-    # 6. CHORD COVE (W-central bay: 172, 140) — miniature sandy cove rock!
+    # 6. CHORD COVE (W-central bay: 172, 140) — the tide is out: rippled wet sand across the cove floor,
+    # a shrunken pool, and Chill's rock
+    for y in range(112, 168):
+        for x in range(128, 207):
+            if b.get(x, y) not in (12, 42, 59, 60):
+                continue
+            rim = math.hypot((x - 166.0) / 34.0, (y - 139.0) / 22.0)
+            if rim > 1.0:
+                continue
+            pool = math.hypot((x - 176.0) / 16.0, (y - 136.0) / 9.0)
+            if pool < 1.0:
+                continue
+            ripple = (y + int(2 * math.sin(x * 0.4))) % 4
+            b.set(x, y, 28 if ripple == 0 else (29 if rim > 0.75 else 35), 2)
+    # 6b. Chill's rock
     b.ellipse(158, 146, 9.0, 5.5, 0, 1)
     b.ellipse(158, 146, 7.5, 4.2, 50, 2)
     b.ellipse(158, 144, 5.5, 2.2, 31, 3)
@@ -3554,22 +3594,44 @@ def make_s16_island_map() -> ba.PixelBuf:
     b.rect(tx - 18, ty - 15, 36, 28, 3, 1)
     b.rect(tx - 18, ty - 15, 36, 3, 51, 2)
     b.rect(tx - 15, ty - 10, 30, 6, 55, 0)  # dead unlit marquee bar
+    for k in range(7):
+        b.set(tx - 12 + k * 4, ty - 8, 53, 1)  # dead bulbs
     b.rect(tx - 7, ty - 1, 14, 14, 0, 0)
     b.rect(tx - 6, ty, 5, 13, 2, 1)         # muted crimson curtains
     b.rect(tx + 1, ty, 5, 13, 2, 1)
     # Tiny bewildered white cloud plopped flat on theatre roof!
     b.ellipse(tx, ty - 18, 9.0, 3.5, 0, 1)
     b.ellipse(tx, ty - 18, 7.5, 2.4, 7, 3)
+    # The headphones crest over the pancaked cloud, cups drooped one pixel (dead)
+    b.line(tx - 11, ty - 19, tx - 8, ty - 25, 0, 1)
+    b.line(tx - 8, ty - 25, tx + 8, ty - 25, 0, 1)
+    b.line(tx + 8, ty - 25, tx + 11, ty - 19, 0, 1)
+    b.rect(tx - 14, ty - 20, 5, 5, 0, 1)
+    b.rect(tx - 13, ty - 19, 3, 3, 3, 1)
+    b.rect(tx + 10, ty - 20, 5, 5, 0, 1)
+    b.rect(tx + 11, ty - 19, 3, 3, 3, 1)
 
     # 9. MAZE MEADOW (N-central: 204, 88) — dark code-block hedges & miniature obsidian arch!
     mx, my = 204, 88
+    # Meadow lawn
     b.rect(mx - 23, my - 15, 46, 30, 0, 1)
-    b.rect(mx - 22, my - 14, 44, 28, 54, 1)
-    b.rect(mx - 20, my - 12, 40, 24, 3, 1)
-    # Miniature light-grey wall + obsidian arch right side of meadow courtyard
-    b.rect(mx + 2, my - 12, 10, 10, 49, 2)
-    b.rect(mx + 12, my - 13, 10, 12, 0, 0)
-    b.set(mx + 17, my - 11, 7, 3)  # tiny obsidian keystone glint
+    b.rect(mx - 22, my - 14, 44, 28, 32, 1)
+    # Hedge walls with code-block notches (lit top edge, dark base)
+    walls = [(mx - 20, my - 12, 18, 3), (mx - 20, my - 12, 3, 14), (mx - 12, my - 5, 14, 3),
+             (mx + 6, my + 2, 3, 10), (mx - 20, my + 9, 22, 3), (mx + 12, my - 3, 8, 3)]
+    for wx, wy, ww, wh in walls:
+        b.rect(wx - 1, wy - 1, ww + 2, wh + 2, 0, 1)
+    for wx, wy, ww, wh in walls:
+        b.rect(wx, wy, ww, wh, 3, 2)
+        b.rect(wx, wy, ww, 1, 11, 3)
+        if ww > 6:
+            b.set(wx + ww // 2, wy, 0, 1)  # code-block notch
+    # Obsidian arch with a silver rim and keystone, right side of the meadow
+    b.rect(mx + 10, my - 14, 11, 10, 0, 0)
+    b.rect(mx + 11, my - 13, 9, 9, 55, 0)
+    b.rect(mx + 11, my - 13, 9, 1, 49, 2)
+    b.rect(mx + 13, my - 10, 5, 6, 0, 0)
+    b.set(mx + 15, my - 13, 7, 3)  # keystone glint
     return b
 
 

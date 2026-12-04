@@ -4512,7 +4512,7 @@
     // Castle Hill (West), Brick Valley (SW), Chord Cove (W-central bay), Maze Meadow (N-central plateau),
     // Paint Peak (NE drained grey cone), Foley Theatre (SE unlit facade).
     // Five crown-order blinking gem beacons (R-B-Y-G-K) -> Maze Meadow swells into bright golden-white PULSE
-    // with hopping canonical 9x9 Moy marker ready for the child's first press!
+    // with a hopping 8x8 Moy marker ready for the child's first press!
     const t = state.time;
     const lt = Math.min(2.75, Math.max(0, t));
     const ox = framing.ox;
@@ -4545,32 +4545,41 @@
     }
 
     // 2) Live broken-zone ambient animations anchored at exact §1 canonical map positions!
-    // A) Brick Valley (SW: 164, 180) — wiggling curled spaghetti terracotta brick bridge from Castle Hill (88, 152)!
-    for (let i = 0; i <= 14; i++) {
-      const u = i / 14;
-      const bx = Math.round(92 + (170 - 92) * u) - ox;
-      const by = Math.round(154 + (178 - 154) * u + Math.sin(u * Math.PI * 3.5 + t * 5.0) * 5) - oy;
-      fbRect(fb, vpW, vpH, bx - 2, by - 2, 6, 6, 0);
-      fbRectFill(fb, vpW, vpH, bx - 1, by - 1, 4, 4, 33);
-      fbRectFill(fb, vpW, vpH, bx - 1, by - 1, 4, 1, 15);
+    // A) Brick Valley (SW): the road out of the gatehouse is curled up into three springy brick coils that boing.
+    for (let c = 0; c < 3; c++) {
+      const ccx = 198 + c * 9 - ox;
+      const ccy = 181 - c - Math.round(Math.abs(Math.sin(t * 5.0 + c * 0.9)) * 2) - oy;
+      fbCircle(fb, vpW, vpH, ccx, ccy, 5, 0);
+      fbCircle(fb, vpW, vpH, ccx, ccy, 4, 4);
+      fbCircle(fb, vpW, vpH, ccx, ccy, 3, 0);
+      fbRectFill(fb, vpW, vpH, ccx - 2, ccy - 4, 4, 1, 36);
     }
 
-    // B) Chord Cove (W-central bay: 172, 140) — tiny reversed music notes drifting L->R out to sea!
+    // B) Chord Cove (W-central): notes drift BACKWARDS (right to left) and are mirrored, flags on the left.
     for (let n = 0; n < 3; n++) {
-      const nx = Math.round(150 + ((n * 14 + t * 14) % 40)) - ox;
-      const ny = 134 + (n % 2) * 7 - oy;
+      const nx = Math.round(190 - ((n * 14 + t * 14) % 40)) - ox;
+      const ny = 128 + (n % 2) * 6 - oy;
       fbRectFill(fb, vpW, vpH, nx, ny, 3, 3, 0);
-      fbLine(fb, vpW, vpH, nx + 2, ny, nx + 2, ny - 6, 0);
-      fbRectFill(fb, vpW, vpH, nx + 3, ny - 6, 2, 2, 0);
+      fbLine(fb, vpW, vpH, nx, ny, nx, ny - 6, 0);
+      fbRectFill(fb, vpW, vpH, nx - 2, ny - 6, 2, 2, 0);
     }
 
-    // C) Maze Meadow (N-central: 204, 88) — live sliding pale-stone zigzag tiles!
-    const ms = Math.round(Math.sin(t * 8.0) * 3);
-    const mcx = 204 - ox, mcy = 88 - oy;
-    fbRect(fb, vpW, vpH, mcx - 18 + ms, mcy - 8, 15, 5, 0);
-    fbRectFill(fb, vpW, vpH, mcx - 17 + ms, mcy - 7, 13, 3, 52);
-    fbRect(fb, vpW, vpH, mcx - 2 - ms, mcy + 2, 15, 5, 0);
-    fbRectFill(fb, vpW, vpH, mcx - 1 - ms, mcy + 3, 13, 3, 52);
+    // C) Maze Meadow (N-central): five pale path tiles in a zigzag, arrows turned every which way,
+    // one tile sliding at a time like a sliding puzzle.
+    const tiles = [[-16, 3, 0], [-10, -2, 1], [-4, 3, 2], [2, -2, 3], [8, 3, 0]];
+    const slideI = Math.floor(t * 2.5) % 5;
+    const slideU = (t * 2.5) % 1;
+    for (let k = 0; k < 5; k++) {
+      const [tdx, tdy, dir] = tiles[k];
+      const shift = (k === slideI) ? Math.round(Math.sin(slideU * Math.PI) * 2) : 0;
+      const tx = 204 + tdx + shift - ox, ty = 88 + tdy - oy;
+      fbRect(fb, vpW, vpH, tx - 1, ty - 1, 6, 6, 0);
+      fbRectFill(fb, vpW, vpH, tx, ty, 4, 4, 52);
+      // Arrow pointing right / up / left / down
+      const ax = [[3, 1], [1, 0], [0, 1], [1, 3]][dir];
+      fbRectFill(fb, vpW, vpH, tx + 1, ty + 1, 2, 2, 53);
+      fbRectFill(fb, vpW, vpH, tx + ax[0], ty + ax[1], 1, 1, 0);
+    }
 
     // 3) Five bright colour-coded gem beacons blinking in canonical CROWN ORDER (R-B-Y-G-K)!
     const zones = [
@@ -4597,7 +4606,7 @@
       drawDiamondGem(fb, vpW, vpH, zx, zy - 2, rad, z.gemIdx);
     }
 
-    // 4) Maze Meadow bright GOLDEN-WHITE INVITING PULSE + hopping canonical 9x9 Moy marker!
+    // 4) Maze Meadow bright golden-white inviting pulse + hopping 8x8 Moy marker
     if (settleMaze) {
       const mzx = 204 - ox, mzy = 88 - oy;
       const pr = 13 + Math.round(((t * 16) % 14));
@@ -4605,23 +4614,28 @@
       fbCircle(fb, vpW, vpH, mzx, mzy, pr + 1, 10);
       fbCircle(fb, vpW, vpH, mzx, mzy, 12, 7);
 
-      // Hopping canonical 9x9 notched lavender Moy marker above Maze Meadow!
-      const hop = Math.round(Math.abs(Math.sin(t * 6.5)) * 6);
-      const mmx = mzx - 5, mmy = mzy - 26 - hop;
-      // Ground drop shadow
-      fbRectFill(fb, vpW, vpH, mmx + 1, mzy - 15, 9, 2, 0);
-      // White beacon halo + canonical 9x9 notched Moy cube (lavender 13, plum band 2, white eyes!)
-      fbRect(fb, vpW, vpH, mmx - 1, mmy - 1, 13, 13, 7);
-      fbRect(fb, vpW, vpH, mmx, mmy, 11, 11, 0);
-      fbRectFill(fb, vpW, vpH, mmx + 1, mmy + 1, 9, 9, 13);
-      fbRectFill(fb, vpW, vpH, mmx + 7, mmy, 4, 4, 7); // canonical top-right notch cutout!
-      fbLine(fb, vpW, vpH, mmx + 7, mmy, mmx + 7, mmy + 3, 0);
-      fbLine(fb, vpW, vpH, mmx + 7, mmy + 3, mmx + 10, mmy + 3, 0);
-      fbRectFill(fb, vpW, vpH, mmx + 1, mmy + 8, 9, 2, 2);
-      fbRectFill(fb, vpW, vpH, mmx + 2, mmy + 4, 2, 2, 7);
-      fbRectFill(fb, vpW, vpH, mmx + 6, mmy + 4, 2, 2, 7);
-      fbRectFill(fb, vpW, vpH, mmx + 3, mmy + 5, 1, 1, 0);
-      fbRectFill(fb, vpW, vpH, mmx + 7, mmy + 5, 1, 1, 0);
+      // Hopping 8x8 Moy marker (the far-scale Moy, as Zip is 8x8 on the Shot 01 route): outline, lavender body,
+      // top-right notch, plum band, two eyes.
+      const hop = Math.round(Math.abs(Math.sin(t * 6.5)) * 5);
+      const mmx = mzx - 4, mmy = mzy - 22 - hop;
+      fbRectFill(fb, vpW, vpH, mmx + 1, mzy - 13, 6, 1, 0);
+      const M = [
+        "000000..",
+        "0666600.",
+        "0dddd000",
+        "0d7dd7d0",
+        "0d0dd0d0",
+        "0dddddd0",
+        "02222220",
+        "00000000",
+      ];
+      const pal = { "0": 0, "6": 6, "d": 13, "7": 7, "2": 2 };
+      for (let yy = 0; yy < 8; yy++) {
+        for (let xx = 0; xx < 8; xx++) {
+          const ch = M[yy][xx];
+          if (ch !== ".") fbRectFill(fb, vpW, vpH, mmx + xx, mmy + yy, 1, 1, pal[ch]);
+        }
+      }
     }
 
     // 5) Brisk 0.40 s circular iris wipe entering Shot 16!
