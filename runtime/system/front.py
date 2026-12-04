@@ -27,8 +27,11 @@ or its frame would have its run replaced under it. `take` queues `then()`
 and answers `wait`, the request accepted; the console's frame starts with
 `run_due()`, where the asking run is ended as any switch ends it and the
 receiver gets its grant (`intents.Intents.held`). The shell's own requests
-run at once, and so does every request while no console frame drains the
-queue (`bind`'s `frames`).
+queue the same way: a shell app asks from inside its input handler, and a
+run started there is that much deeper on the VM's stack (Files opening a
+note in Notes overflowed the T-Deck's 16 KB; from the frame's start the
+same open peaks near 10 KB). Every request runs at once while no console
+frame drains the queue (`bind`'s `frames`).
 
 What the console supplies: `on_screen()`, the pid of the run the user is
 in (None where they are in the shell), and `bring(pid)`, which brings
@@ -77,7 +80,7 @@ class Front:
         notification whose act runs it: `then()`'s answer where it ran,
         else `wait`."""
         if self.may(pid):
-            if pid == SHELL or self.due is None:
+            if self.due is None:
                 return then()
             self.due.append(then)
             return wait
