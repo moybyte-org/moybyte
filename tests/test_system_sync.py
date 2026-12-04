@@ -81,10 +81,34 @@ BOARD_DOC = {
     ("diag_live", LOCAL), ("diag_sd", LOCAL), ("app_guard", LOCAL),
     ("wallpaper_guard", LOCAL),
     ("ota_channel", BOARD), ("ntp_server", BOARD), ("setup", BOARD), ("consent", LOCAL),
+    ("ssh", BOARD), ("service_run", BOARD),
     ("frameskip", LOCAL), ("never_heard_of_it", LOCAL), ("paint_", LOCAL),
 ])
 def test_every_key_has_its_class_and_an_unknown_one_is_local(key, cls):
     assert moy_sync.key_class(key) == cls
+
+
+def test_a_board_with_no_screen_takes_its_services_switches_from_its_page():
+    """A Zero's page is its only screen (owner, 2026-12-04): which of its
+    services run crosses as a PORTABLE key there, and nowhere else."""
+    assert moy_sync.HEADLESS_KEYS == {"service_run": dict}
+    for key in moy_sync.HEADLESS_KEYS:
+        assert moy_sync.key_class(key) == BOARD
+        assert moy_sync.key_class(key, headless=True) == PORTABLE
+    for key in ("ssh", "ota_channel", "ntp_server", "setup", "consent", "volume"):
+        assert moy_sync.key_class(key, headless=True) == moy_sync.key_class(key)
+    run = {"moymesh": False}
+    rows = _Rows({"theme": "dusk", "service_run": run})
+    assert _doc(moy_sync.system_pull(rows)[SETTINGS]) == {"theme": "dusk"}
+    assert _doc(moy_sync.system_pull(rows, True)[SETTINGS])["service_run"] == run
+    page = {"theme": "dusk", "service_run": {"moymesh": True}}
+    assert moy_sync.merge_system(rows, _text(page), "/c") == []
+    assert rows.get("service_run") == run, "a console keeps its own"
+    assert moy_sync.merge_system(rows, _text(page), "/c", True) == ["service_run"]
+    assert rows.get("service_run") == {"moymesh": True}
+    bad = {"theme": "dusk", "service_run": ["moymesh"]}
+    assert moy_sync.merge_system(rows, _text(bad), "/c", True) == []
+    assert rows.get("service_run") == {"moymesh": True}, "a list is the wrong shape"
 
 
 def test_the_author_key_is_the_stores_own():
@@ -436,6 +460,29 @@ def test_a_zero_keeps_the_pages_settings_in_its_store(tmp_path, monkeypatch):
     h2.handle_http("GET", "/sync", b"")
     st, doc = _paired(h2).json("GET", "/console.json")
     assert _doc(doc[SETTINGS]) == kept
+
+
+def test_a_zeros_page_sets_its_services_switches_and_a_consoles_does_not(tmp_path):
+    """`service_run` crosses from a Zero's page to its store and back, and
+    its host hears the change (`on_keys`, the services' host); a console
+    (`ConsoleSystem`) and a console's twin keep theirs."""
+    carts = _store(tmp_path)
+    heard = []
+    system = wh.StoreSystem(str(carts), on_keys=heard.append)
+    sent = {"theme": "dusk", "service_run": {"moymesh": False}}
+    assert system.apply([{"p": SETTINGS, "t": _text(sent)}]) == (1, [])
+    assert [sorted(k) for k in heard] == [["service_run", "theme"]]
+    assert _doc((tmp_path / SETTINGS).read_text()) == sent
+    assert _doc(system.pull()[SETTINGS]) == sent
+    assert system.apply([{"p": SETTINGS, "t": _text(sent)}]) == (1, [])
+    assert len(heard) == 1, "an unchanged document is no change"
+    twin = wh.StoreSystem(str(carts), headless=False)
+    assert "service_run" not in _doc(twin.pull()[SETTINGS])
+    ws = _Ws({"service_run": {"moymesh": True}})
+    console = wh.ConsoleSystem(ws)
+    assert "service_run" not in _doc(console.pull()[SETTINGS])
+    console.apply([{"p": SETTINGS, "t": _text({"service_run": {"moymesh": False}})}])
+    assert ws.system.get("service_run") == {"moymesh": True}
 
 
 def test_a_carts_batch_still_applies_in_c_beside_the_system_root(tmp_path):

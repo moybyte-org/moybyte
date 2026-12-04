@@ -313,12 +313,21 @@ class StoreSystem:
     islands that split its free RAM. A host that runs app services
     (device/zero_svc.py) hands its `rows` instead, the kernel's, made at its
     start: the services' prefs live in them, and a page's batch and a
-    service's write then have one writer."""
+    service's write then have one writer.
 
-    def __init__(self, carts_root, rows=None):
+    The page is this host's only screen, so it also sets the keys a console
+    sets on its glass (moy_sync.HEADLESS_KEYS: which services run), and
+    `on_keys(changed)` hears the keys a batch changed (the services' host
+    starts and stops the ones switched, zero_svc.Services.keys_changed).
+    `headless` False is a console's twin (firmware/web_runner/serve.py's
+    `--update glass`), which keeps them its own."""
+
+    def __init__(self, carts_root, rows=None, on_keys=None, headless=True):
         self.carts_root = carts_root
-        self._rx = moy_sync.SystemReceiver()
+        self.headless = headless
+        self._rx = moy_sync.SystemReceiver(headless)
         self.rows = rows
+        self.on_keys = on_keys
 
     def _rows(self):
         if self.rows is not None:
@@ -337,7 +346,7 @@ class StoreSystem:
     def pull(self):
         rows = self._rows()
         try:
-            return moy_sync.system_pull(rows)
+            return moy_sync.system_pull(rows, self.headless)
         finally:
             self._done(rows)
 
@@ -345,9 +354,11 @@ class StoreSystem:
         """(applied, [(index, reason)]) of one batch's ops."""
         rows = self._rows()
         try:
-            applied, errors, _changed = self._rx.apply(ops, rows, self.carts_root)
+            applied, errors, changed = self._rx.apply(ops, rows, self.carts_root)
         finally:
             self._done(rows)
+        if changed and self.on_keys is not None:
+            self.on_keys(changed)
         return applied, errors
 
 

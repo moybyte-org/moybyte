@@ -835,7 +835,8 @@ BOARD = "board"         # never sent to a browser, never taken from one
 # server its certificate dates rest on, and which of its services run
 # (Settings' Services: SSH's switch and the apps' services); `setup`, a new
 # board's first-run setup due, is its glass's alone (a browser page shows
-# none). The consent records (`consent`, which admit unsigned code through
+# none). A board with no screen (a Zero) takes HEADLESS_KEYS from its page as
+# PORTABLE ones. The consent records (`consent`, which admit unsigned code through
 # `full_access`) are LOCAL: a page's are ignored.
 SYSTEM_KEYS = {
     "theme": (PORTABLE, str),
@@ -874,6 +875,15 @@ SYSTEM_KEYS = {
     "setup": (BOARD, None),
 }
 
+# The BOARD keys a board with no screen (a Zero) takes from the page it serves
+# and sends it, as PORTABLE keys of the shape named: that page is its only
+# screen, so it is where its person sets them (owner, 2026-12-04, #85). Which
+# of its services run (Settings' Services) is the Zero's (device/zero_svc.py
+# reads them). A console keeps them its own: its glass sets them, and a page
+# it serves runs its own services in the tab, which a switch for the board's
+# would turn on and off.
+HEADLESS_KEYS = {"service_run": dict}
+
 # The app prefs namespaces (native/moy_app's `<ns>_<key>` rows) a page may
 # change: a system app's by its declaration's prefs_ns (tests/test_moy_sync.py holds every
 # app that takes the prefs role to this list), and any cart's, whose namespace
@@ -886,8 +896,11 @@ SYSTEM_PREFS_NS = ("paint", "music")
 CART_PATH_KEYS = ("favorites", "desk_mru", "plays")
 
 
-def key_class(key):
-    """PORTABLE, LOCAL or BOARD for a settings key."""
+def key_class(key, headless=False):
+    """PORTABLE, LOCAL or BOARD for a settings key; `headless`, as a board
+    with no screen classes it (HEADLESS_KEYS)."""
+    if headless and key in HEADLESS_KEYS:
+        return PORTABLE
     got = SYSTEM_KEYS.get(key)
     if got is not None:
         return got[0]
@@ -898,8 +911,10 @@ def key_class(key):
 
 
 def _shape_ok(key, value):
-    got = SYSTEM_KEYS.get(key)
-    want = got[1] if got is not None else None
+    want = HEADLESS_KEYS.get(key)
+    if want is None:
+        got = SYSTEM_KEYS.get(key)
+        want = got[1] if got is not None else None
     return want is None or type(value) is want
 
 
@@ -932,13 +947,14 @@ def rebase_value(key, value, carts_root):
     return value
 
 
-def system_pull(rows):
+def system_pull(rows, headless=False):
     """The /console.json document: `{"system/settings": text}` -- the
     PORTABLE rows of `rows` (a Settings) as the settings file holds them,
-    cart paths as folder names."""
+    cart paths as folder names; `headless`, a board with no screen's
+    (HEADLESS_KEYS among them)."""
     doc = {}
     for key in rows.keys():
-        if key_class(key) == PORTABLE:
+        if key_class(key, headless) == PORTABLE:
             doc[key] = rebase_value(key, rows.get(key), None)
     return {SYSTEM_SETTINGS: _moy_carts().settings_text(doc)}
 
@@ -954,12 +970,13 @@ def rebase_system(text, carts_root):
     return mc.settings_text(doc)
 
 
-def merge_system(rows, text, carts_root):
+def merge_system(rows, text, carts_root, headless=False):
     """Merge a browser's settings file `text` into the Settings `rows`: each
     PORTABLE key whose value differs is set (cart paths re-rooted under
     `carts_root`), and a PORTABLE key the document no longer has is deleted --
     unless the document is empty, which says nothing. LOCAL and BOARD keys,
-    and a value of the wrong shape, are passed over. One write for the lot.
+    and a value of the wrong shape, are passed over; `headless`, a board with
+    no screen takes HEADLESS_KEYS as PORTABLE ones. One write for the lot.
     Returns the keys that changed; TypeError when `text` is not text.
     """
     if not isinstance(text, str):
@@ -967,7 +984,7 @@ def merge_system(rows, text, carts_root):
     doc = _moy_carts().parse_settings(text)
     changed = []
     for key in doc:
-        if key_class(key) != PORTABLE or not _shape_ok(key, doc[key]):
+        if key_class(key, headless) != PORTABLE or not _shape_ok(key, doc[key]):
             continue
         value = rebase_value(key, doc[key], carts_root)
         if rows.get(key) != value:
@@ -975,7 +992,7 @@ def merge_system(rows, text, carts_root):
             changed.append(key)
     if doc:
         for key in [k for k in rows.keys() if k not in doc]:
-            if key_class(key) == PORTABLE:
+            if key_class(key, headless) == PORTABLE:
                 rows.delete(key, persist=False)
                 changed.append(key)
     if changed:
@@ -989,10 +1006,12 @@ class SystemReceiver:
     `pub` (a part 0 starts it again), from one batch to the next and no
     longer: the parts of a document the batch in hand does not go on with
     are dropped, so a page that left mid-document leaves nothing held. A delete, a binary op and any other file
-    are refused: a page cannot take a console's documents away."""
+    are refused: a page cannot take a console's documents away. `headless`:
+    the receiver of a board with no screen (HEADLESS_KEYS)."""
 
-    def __init__(self):
+    def __init__(self, headless=False):
         self._parts = {}
+        self.headless = headless
 
     def apply(self, ops, rows, carts_root):
         """(applied, [(index, reason)], changed keys) of one batch's `ops`."""
@@ -1039,7 +1058,7 @@ class SystemReceiver:
         if type(text) is not str:
             return "not a document"
         try:
-            for key in merge_system(rows, text, carts_root):
+            for key in merge_system(rows, text, carts_root, self.headless):
                 if key not in changed:
                     changed.append(key)
         except (ValueError, TypeError):

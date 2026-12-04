@@ -909,11 +909,14 @@ def host_class():
 def make_system(services=None):
     """The system root a page keeps its Settings and badges in
     (`moy_webhost.StoreSystem`), over the services' rows where this board
-    runs app services, or None where the store cannot be read: the page
-    then keeps them in the tab, and the carts still sync."""
+    runs app services, which hear the services switched there, or None
+    where the store cannot be read: the page then keeps them in the tab,
+    and the carts still sync."""
     try:
         from moy_webhost import StoreSystem
-        return StoreSystem(CARTS_DIR, services.rows if services is not None else None)
+        if services is None:
+            return StoreSystem(CARTS_DIR)
+        return StoreSystem(CARTS_DIR, services.rows, services.keys_changed)
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO settings: unavailable:", exc)
         return None
