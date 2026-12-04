@@ -714,74 +714,6 @@ def make_s02_fx_sheet() -> ba.PixelBuf:
 S03_AX, S03_AY, S03_AW, S03_AH = 46, 30, 292, 180
 
 
-def draw_checkered_cloth_large(
-    buf: ba.PixelBuf,
-    x0: int,
-    y0: int,
-    pose: str = "shoulder",
-    flip_x: bool = True,
-    outline_over: bool = True,
-) -> None:
-    """Draw Moy's canonical soft checkered cloth at 2x close-up bust scale directly from
-    build_assets._CLOTH_POSES and build_assets._sample_cloth_pixel (ONE cloth definition!).
-    """
-    raw_grid = ba._CLOTH_POSES[pose]
-    grid = tuple(row[::-1] for row in raw_grid) if flip_x else raw_grid
-    gh, gw = len(grid), len(grid[0])
-
-    # Upsample drape mask 2x with gentle corner rounding so the 2x close-up outline flows organically
-    cells: Dict[Tuple[int, int], Tuple[int, int, str]] = {}
-    for ry, row in enumerate(grid):
-        for rx, ch in enumerate(row):
-            if ch == ".":
-                continue
-            for sy in (0, 1):
-                for sx in (0, 1):
-                    px, py = rx * 2 + sx, ry * 2 + sy
-                    # Trim hard stairstep outer sub-corners where two orthogonal neighbours are empty
-                    dx_n = -1 if sx == 0 else 1
-                    dy_n = -1 if sy == 0 else 1
-                    h_empty = not (0 <= rx + dx_n < gw and grid[ry][rx + dx_n] != ".")
-                    v_empty = not (0 <= ry + dy_n < gh and grid[ry + dy_n][rx] != ".")
-                    if h_empty and v_empty:
-                        continue
-                    cells[(px, py)] = (rx, ry, ch)
-
-    if outline_over:
-        sh_dx = 1 if flip_x else -1
-        for px, py in cells:
-            for ddx, ddy in ((sh_dx * 2, 0), (sh_dx, 0), (0, 1), (0, 2)):
-                if (px + ddx, py + ddy) not in cells:
-                    bx, by = x0 + px + ddx, y0 + py + ddy
-                    c_bg = buf.get(bx, by)
-                    if c_bg != ba.TRANSP and c_bg != 0:
-                        buf.set_light(bx, by, max(0, buf.get_light(bx, by) - 1))
-        for px, py in cells:
-            for ddx, ddy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                if (px + ddx, py + ddy) not in cells:
-                    bx, by = x0 + px + ddx, y0 + py + ddy
-                    if buf.get(bx, by) != ba.TRANSP:
-                        buf.set(bx, by, ba.CLOTH_PAL["outline"], 1)
-
-    for (px, py), (rx, ry, ch) in cells.items():
-        fx = (gw * 2 - 1 - px) if flip_x else px
-        if ch in ("A", "a"):
-            pleat, shade = 0, (1 if ch == "A" else 0)
-        elif ch in ("B", "b"):
-            pleat, shade = 1, (1 if ch == "B" else 0)
-        elif ch in ("C", "c"):
-            pleat, shade = 2, (1 if ch == "C" else 0)
-        elif ch == "1":
-            pleat, shade = 0, -1
-        else:
-            pleat, shade = 1, -1
-        # Smooth continuous 2x fabric UV warp following the drape folds
-        u = fx * 0.55 + pleat * 1.15
-        v = (py * 0.65 if py <= 3 else py * 0.52 + 0.5) + pleat * 0.95
-        col, lv = ba._sample_cloth_pixel(u, v, shade)
-        buf.set(x0 + px, y0 + py, col, lv)
-
-
 def make_s03_crt_backdrop() -> ba.PixelBuf:
     """Exterior Castle Hill courtyard parapet & grassy terrace rim seen OUT through the CRT glass
     (shared by Shots 03, 04, and 05). Depth plane: mid muted so big faces in front pop cleanly!
@@ -915,11 +847,12 @@ def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
       9  = peak terror gasp (Shot 05 stage 3 climax: shrunk +1px, huge wide eyes with pinpoint pupils, wide wavy 'O')
       10 = dazed sitting (Shots 06/07/13: rump grounded, feet kicked out front, dizzy uneven eyes, dazed mouth)
       11 = sad sitting (Shot 13 alone beat: sitting, downturned brows, looking down, sad frown)
-      12 = look straight UP (Shot 15 longer look up at empty crown)
+      12 = look UP-LEFT (Shot 15: the long look up at the empty crown)
       13 = no-arms body shrug (Shot 15: squashed +2px down, brows up, eyes sideways, wavy flat mouth)
       14 = resolute determined nod (Shot 15: focused brows, confident smile)
       15 = sad sitting, glancing LEFT (Shot 13: Moy hears Cog arrive, lifts sad eyes toward the left)
       16 = sitting, eyes down-right (Shot 13: the blueprint unrolls past Moy's feet, small curious 'o')
+      17 = eye contact (Shot 15: Moy looks straight into the lens, small hopeful smile)
     """
     s = ba.PixelBuf(24, 24, fill=ba.TRANSP, with_light=True)
     # Body bounds: interior 18x16 (x=3..20, y=3..18), top-right notch x>=16, y<=7
@@ -1096,11 +1029,21 @@ def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
             s.rect(ex, ey, 3, 4, 7, 2)
             s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
         s.rect(bx0 + 7, my, 2, 2, 0, 2)
-    elif slot == 12:
-        # Looking straight UP at the empty crown
+    elif slot == 17:
+        # Straight into the lens: narrow centred pupils, small hopeful smile
         for ex in (ex_l, ex_r):
             s.rect(ex, ey, 3, 4, 7, 2)
-            s.rect(ex + 1, ey, 2, 2, 0, 2)
+            s.rect(ex + 1, ey + 1, 1, 2, 0, 2)
+        s.set(bx0 + 6, my, 0, 2)
+        s.line(bx0 + 7, my + 1, bx0 + 8, my + 1, 0, 2)
+        s.set(bx0 + 9, my, 0, 2)
+    elif slot == 12:
+        # Looking up-left at the empty crown, worried brows
+        s.line(ex_l, ey - 1, ex_l + 2, ey - 2, 0, 2)
+        s.line(ex_r, ey - 2, ex_r + 2, ey - 1, 0, 2)
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 3, 4, 7, 2)
+            s.rect(ex, ey, 2, 2, 0, 2)
         s.line(bx0 + 6, my + 1, bx0 + 8, my + 1, 0, 2)
     elif slot == 13:
         # No-arms body shrug (brows up, eyes slid sideways, wavy flat mouth)
@@ -1136,7 +1079,7 @@ def draw_terrace_moy_expr(slot: int) -> ba.PixelBuf:
 
 
 def make_terrace_moy_expr_sheet() -> ba.PixelBuf:
-    num = 17
+    num = 18
     sheet = ba.PixelBuf(24 * num, 24, fill=ba.TRANSP, with_light=True)
     for fi in range(num):
         fr = draw_terrace_moy_expr(fi)
@@ -1539,298 +1482,8 @@ def make_power_out_ramps() -> Dict[str, object]:
 
 # =============================================================================
 # SHOT 06: HARD CUT OUTSIDE — THE BEAT & STAGGERED BURST
-# (15.25..18.75 s, 3.50 s) — reuses BG-TERRACE-MED (s02_far_bay, s02_terrace_hill, s02_game_machine)
+# (15.25..18.75 s, 3.50 s) — drawn in index.html from BG-TERRACE-MED, terrace_moy_expr and terrace_zip_expr
 # =============================================================================
-
-def draw_s06_moy_med(slot: int) -> ba.PixelBuf:
-    """Draw one 40x40 medium-scale canonical Moy for Shot 06 (and Shot 13 reuse!).
-    Feet sit at y=36 (cx=20). Wears soft draped checkered cloth on left shoulder via draw_checkered_cloth.
-    Slots:
-      0 = wide-eyed tense freeze on middle stool (looking right-up at Zip/machine, cloth on left shoulder)
-      1 = relief exhale on middle stool (gentle squash, warm ^ ^ smile, cloth on left shoulder)
-      2 = startled gasp recoil on middle stool (huge wide eyes, round 'O' mouth, cloth lifting slightly)
-      3 = gentle comic mid-air side tumble (tilted tucked lavender cube, flailing little legs, cloth separated!)
-      4 = sitting up on terrace grass beside landed cloth (looking up-left at empty crown, gentle squash)
-      5 = sitting up on terrace grass blinking (gentle blink looking left-up)
-    """
-    s = ba.PixelBuf(40, 40, fill=ba.TRANSP, with_light=True)
-
-    if slot == 3:
-        # Gentle comic side-tumble mid-air (tilted 28 deg tucked lavender cube + flailing little boots!)
-        cx, cy = 20.0, 21.0
-        ca, sa = math.cos(-0.48), math.sin(-0.48)
-        for y in range(4, 36):
-            for x in range(4, 36):
-                lx = (x - cx) * ca - (y - cy) * sa
-                ly = (x - cx) * sa + (y - cy) * ca
-                if -10.5 <= lx <= 10.5 and -10.5 <= ly <= 10.5:
-                    if lx >= 4.5 and ly <= -4.5:
-                        continue  # canonical top-right notch
-                    if ly >= 6.0:
-                        s.set(x, y, 2, 2)
-                    else:
-                        lv = 4 if lx >= 7.0 else (3 if ly <= -6.0 else (1 if lx <= -6.0 else 2))
-                        s.set(x, y, 13, lv)
-        # Flailing little dark feet kicking up-left
-        s.rect(5, 22, 5, 4, 1, 1)
-        s.rect(9, 28, 5, 4, 1, 1)
-        s.outline(0, inside=False)
-        # Surprised wide tumble eyes + tiny 'O' gasp
-        s.rect(14, 15, 5, 6, 7, 2)
-        s.rect(22, 13, 5, 6, 7, 2)
-        s.rect(16, 17, 2, 2, 0, 2)
-        s.rect(24, 15, 2, 2, 0, 2)
-        s.ellipse(21, 22, 2.2, 2.4, 0, 2)
-        return s
-
-    squash = 1 if slot in (1, 4, 5) else 0
-    x0, x1 = 10 - squash, 31 + squash
-    y0, y1 = 12 + squash * 2, 33
-    # Rounded boots sitting/planted cleanly at y=36
-    if slot in (4, 5):
-        # Sitting legs extended gently forward-left on the grass
-        s.rect(8, 32, 7, 4, 1, 1)
-        s.rect(25, 32, 7, 4, 1, 1)
-    else:
-        s.rect(12, 33, 6, 4, 1, 1)
-        s.rect(22, 33, 6, 4, 1, 1)
-
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            if x >= x1 - 4 and y <= y0 + 5:
-                continue  # canonical top-right notch!
-            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
-                continue
-            if y >= y1 - 3:
-                s.set(x, y, 2, 2 if x > x0 + 3 else 1)
-            else:
-                if x >= x1 - 1 or (y == y0 and x < x1 - 5):
-                    lv = 4
-                elif x >= x1 - 3 or y <= y0 + 2:
-                    lv = 3
-                elif x <= x0 + 2:
-                    lv = 1
-                else:
-                    lv = 2
-                s.set(x, y, 13, lv)
-
-    # Top-left silver shine pill
-    s.line(x0 + 3, y0 + 2, x0 + 7, y0 + 2, 6, 2)
-    s.line(x0 + 4, y0 + 3, x0 + 6, y0 + 3, 6, 2)
-
-    # Soft white-and-lavender checkered cloth draped over LEFT shoulder on stool (slots 0..2)
-    if slot in (0, 1, 2):
-        lift = -1 if slot == 2 else 0
-        ba.draw_checkered_cloth(s, x0 - 4, y0 + 4 + lift, pose="shoulder", flip_x=True, outline_over=False)
-
-    s.outline(0, inside=False)
-
-    # Expressive face
-    ey = y0 + 7
-    if slot == 1:
-        # Relief exhale ^ ^ happy smile
-        for ex in (14, 22):
-            s.line(ex, ey + 3, ex + 2, ey + 1, 0, 2)
-            s.line(ex + 2, ey + 1, ex + 4, ey + 3, 0, 2)
-        s.line(18, ey + 7, 22, ey + 7, 0, 2)
-        s.set(17, ey + 6, 0, 2)
-        s.set(23, ey + 6, 0, 2)
-    elif slot == 5:
-        # Blinking sit-up on grass
-        s.line(13, ey + 2, 17, ey + 2, 0, 2)
-        s.line(21, ey + 2, 25, ey + 2, 0, 2)
-        s.line(18, ey + 6, 21, ey + 6, 0, 2)
-    elif slot == 4:
-        # Sitting up looking up-left at empty crown
-        for ex in (13, 21):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex, ey, 2, 3, 0, 2)
-            s.set(ex + 1, ey, 7, 2)
-        s.line(18, ey + 7, 21, ey + 7, 0, 2)
-    else:
-        # Wide-eyed tense freeze (0) or startled gasp recoil (2)
-        eh = 6 if slot == 2 else 5
-        for ex in (14, 22):
-            s.rect(ex, ey - (1 if slot == 2 else 0), 5, eh, 7, 2)
-            px = ex + (2 if slot == 0 else 1)
-            py = ey + (0 if slot == 0 else 1)
-            s.rect(px, py, 2, 3, 0, 2)
-            s.set(px, py, 7, 2)
-        if slot == 2:
-            s.ellipse(20, ey + 7, 2.3, 2.5, 0, 2)
-            s.set(20, ey + 7, 2, 2)
-        else:
-            s.rect(19, ey + 7, 3, 2, 0, 2)
-    return s
-
-
-def draw_s06_zip_med(slot: int) -> ba.PixelBuf:
-    """Draw one 44x40 medium-scale canonical Zip matching ZIP_PAL & zip.svg for Shot 06 (& Shot 08 reuse!).
-    Feet sit at y=37 (cx=22), facing LEFT toward the A button (short normal arm on left, fluttering
-    yellow/white sweatband tails on right!).
-    Slots:
-      0 = tense freeze beside A (short normal arm poised just above A button, wide eyes left-up)
-      1 = relief drop (relaxed smile, gentle squash, short arm hanging at side)
-      2 = short-arm dry CLICK onto A button! (leaning slightly left, short arm squarely pressing A, startled 'O')
-      3 = shock recoil knocked right (wide startled eyes staring up-left at launching gems, round 'O' mouth)
-      4 = comic GULP (tall nervous stretch, huge wide eyes, tiny open gasp mouth)
-      5 = horizontal crimson SPEED-STREAK exit moving right (streamlined blur + yellow/white band streak!)
-    """
-    s = ba.PixelBuf(44, 40, fill=ba.TRANSP, with_light=True)
-    pal = ba.ZIP_PAL
-
-    if slot == 5:
-        # Horizontal crimson speed-streak exit (moving fast RIGHT!)
-        s.poly([(4, 22), (16, 15), (38, 16), (42, 22), (37, 28), (14, 29)], pal["body"], 3)
-        s.line(8, 19, 36, 19, pal["sb_top"], 3)
-        s.line(6, 20, 36, 20, pal["sb_top"], 3)
-        s.line(10, 21, 35, 21, pal["sb_bot"], 3)
-        s.line(2, 17, 15, 17, 14, 3)
-        s.line(1, 25, 14, 25, 14, 3)
-        s.outline(0, inside=False)
-        # Determined tiny white eye glint at leading front
-        s.rect(32, 22, 4, 3, 7, 2)
-        s.set(35, 23, 0, 2)
-        return s
-
-    squash = 1 if slot == 1 else (-1 if slot == 4 else 0)
-    lean = -2 if slot == 2 else (1 if slot == 3 else 0)
-    x0 = 12 + lean - squash
-    x1 = 33 + lean + squash
-    y0 = 10 + squash * 2
-    y1 = 33
-
-    # Zip's chunky red/white/yellow sneakers planted at y=37!
-    for sx in (x0 + 1, x1 - 7):
-        s.rect(sx, 33, 7, 4, 8, 2)
-        s.rect(sx - 1, 35, 8, 2, 7, 2)
-        s.rect(sx + 1, 33, 3, 1, 10, 3)
-
-    # Canonical Zip body (top-LEFT notch facing left!)
-    notch_x = x0 + 5
-    notch_y = y0 + 5
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            if x < notch_x and y <= notch_y:
-                continue
-            if (x == x1 and y in (y0, y1)) or (x == x0 and y == y1):
-                continue
-            if y >= y1 - 3:
-                s.set(x, y, pal["band"], 2 if x > x0 + 3 else 1)
-            else:
-                if x >= x1 - 2 and y > y0 + 5:
-                    s.set(x, y, pal["shine"], 3)
-                else:
-                    s.set(x, y, pal["body"], 3 if x >= x1 - 5 else 2)
-
-    # Signature yellow-over-white sweatband across head + fluttering two-prong tails right!
-    sb_y = y0 + 4
-    for x in range(notch_x, x1 + 1):
-        s.set(x, sb_y, pal["sb_top"], 3)
-        s.set(x, sb_y + 1, pal["sb_top"], 3)
-        s.set(x, sb_y + 2, pal["sb_bot"], 3)
-    tlift = -2 if slot in (0, 2, 3, 4) else 0
-    s.poly([(x1, sb_y), (x1 + 7, sb_y - 1 + tlift), (x1 + 9, sb_y + 1 + tlift), (x1, sb_y + 2)], pal["sb_top"], 3)
-    s.poly([(x1, sb_y + 2), (x1 + 7, sb_y + 3 + tlift // 2), (x1 + 8, sb_y + 5 + tlift // 2), (x1, sb_y + 3)], pal["sb_bot"], 3)
-
-    # Short normal left arm angled cleanly up-left onto the waist-high control deck A button! (NEVER stretched!)
-    if slot == 0:
-        # Poised 3 px just above the A button to Zip's immediate upper-left
-        s.line(x0, y0 + 7, x0 - 7, y0 - 2, pal["body"], 2)
-        s.line(x0, y0 + 8, x0 - 7, y0 - 1, pal["body"], 2)
-        s.line(x0, y0 + 9, x0 - 6, y0, pal["body"], 2)
-        s.rect(x0 - 11, y0 - 5, 5, 4, pal["shine"], 3)
-    elif slot == 1:
-        # Relaxed short arm hanging at side
-        s.rect(x0 - 3, y0 + 11, 4, 8, pal["body"], 2)
-    elif slot == 2:
-        # Short normal arm pressing squarely DOWN onto the top of the depressed crimson A button!
-        s.line(x0, y0 + 8, x0 - 7, y0, pal["body"], 2)
-        s.line(x0, y0 + 9, x0 - 7, y0 + 1, pal["body"], 2)
-        s.line(x0, y0 + 10, x0 - 6, y0 + 2, pal["body"], 2)
-        s.rect(x0 - 11, y0 - 2, 6, 4, pal["shine"], 3)
-    elif slot in (3, 4):
-        # Tiny startled arms tucked against sides
-        s.rect(x0 - 3, y0 + 10, 4, 6, pal["body"], 2)
-        s.rect(x1, y0 + 10, 4, 6, pal["body"], 2)
-
-    s.outline(0, inside=False)
-
-    # Expressive Zip eyes & mouth
-    ey = y0 + 8
-    ex_l, ex_r = x0 + 4, x0 + 12
-    if slot == 1:
-        # Relief smile
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
-        s.line(x0 + 7, ey + 7, x0 + 13, ey + 7, 0, 2)
-        s.set(x0 + 6, ey + 6, 0, 2)
-        s.set(x0 + 14, ey + 6, 0, 2)
-    else:
-        eh = 6 if slot in (2, 3, 4) else 5
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, eh, 7, 2)
-            s.rect(ex + 1, ey + (1 if slot != 4 else 2), 2, 2, 0, 2)
-        if slot == 0:
-            s.line(x0 + 8, ey + 7, x0 + 12, ey + 7, 0, 2)
-        elif slot == 4:
-            s.ellipse(x0 + 10, ey + 8, 2.2, 2.5, 0, 2)
-            s.set(x0 + 10, ey + 8, 2, 2)
-        else:
-            s.ellipse(x0 + 10, ey + 8, 2.5, 2.2, 0, 2)
-            s.set(x0 + 10, ey + 8, 2, 2)
-    return s
-
-
-def make_s06_chars_sheet() -> ba.PixelBuf:
-    """Pack Shot 06 medium Moy (slots 0..5, 40x40), medium Zip (slots 6..11, 44x40),
-    and landed/fluttering soft checkered cloth (slot 12..13, 32x24) into one crisp sheet!
-    Row 0 (y=0..39): 6 x 40x40 Moy frames (x=0..239)
-    Row 1 (y=40..79): 6 x 44x40 Zip frames (x=0..263)
-    Row 2 (y=80..103): landed soft cloth (x=0..31) & mid-air fluttering cloth (x=32..63)
-    """
-    sheet = ba.PixelBuf(264, 104, fill=ba.TRANSP, with_light=True)
-    for fi in range(6):
-        fr = draw_s06_moy_med(fi)
-        ox = fi * 40
-        for y in range(40):
-            for x in range(40):
-                c = fr.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, y, c, fr.get_light(x, y))
-    for fi in range(6):
-        fr = draw_s06_zip_med(fi)
-        ox = fi * 44
-        for y in range(40):
-            for x in range(44):
-                c = fr.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, 40 + y, c, fr.get_light(x, y))
-
-    # Row 2, slot 0 (x=0..31, y=80..103): landed soft draped checkered cloth resting on terrace grass!
-    c_land = ba.PixelBuf(32, 24, fill=ba.TRANSP, with_light=True)
-    # Reuse draw_checkered_cloth with a gentle resting puddle drape (pose="hand_rub" + soft horizontal spread)
-    ba.draw_checkered_cloth(c_land, 6, 4, pose="hand_rub", flip_x=False, outline_over=False)
-    ba.draw_checkered_cloth(c_land, 14, 6, pose="hand", flip_x=True, outline_over=False)
-    c_land.outline(0, inside=False)
-    for y in range(24):
-        for x in range(32):
-            c = c_land.get(x, y)
-            if c != ba.TRANSP:
-                sheet.set(x, 80 + y, c, c_land.get_light(x, y))
-
-    # Row 2, slot 1 (x=32..63, y=80..103): mid-air fluttering soft checkered cloth!
-    c_fly = ba.PixelBuf(32, 24, fill=ba.TRANSP, with_light=True)
-    ba.draw_checkered_cloth(c_fly, 9, 2, pose="shoulder", flip_x=False, outline_over=False)
-    c_fly.outline(0, inside=False)
-    for y in range(24):
-        for x in range(32):
-            c = c_fly.get(x, y)
-            if c != ba.TRANSP:
-                sheet.set(32 + x, 80 + y, c, c_fly.get_light(x, y))
-    return sheet
-
 
 # =============================================================================
 # SHOT 08: BRICK VALLEY — ZIP OVERSHOOT, SPAGHETTI BRICK CURL & GUILTY STARE
@@ -3747,155 +3400,9 @@ def make_s13_cog_moy_sheet() -> ba.PixelBuf:
 
 
 # =============================================================================
-# SHOT 15: TERRACE HERO RESOLVE — CLOTH SHAKE, EYE CONTACT, PICTURE BUBBLE & HOP
-# (40.50..44.50 s, 4.00 s) — REUSES BG-TERRACE-MED + s13 slumped Cog + s06 cloth
+# SHOT 15: MOY DECIDES (40.50..44.50 s, 4.00 s) — drawn in index.html from BG-TERRACE-MED,
+# terrace_moy_expr and the terrace Cog (s13_cog_moy).
 # =============================================================================
-
-def draw_s15_moy_hero(slot: int) -> ba.PixelBuf:
-    """Draw one 44x44 canonical hero Moy for Shot 15 (feet at y=40, cx=22).
-    Reuses canonical draw_checkered_cloth for both the full-size cloth shake (slot 2) and the
-    visibly slung shoulder cloth (slots 3..7, no tuck!).
-    Slots:
-      0 = brief look up-left at dimmed empty crown (0.00..0.25 s)
-      1 = stooping down-left to pick up fallen cloth (0.25..0.55 s)
-      2 = shaking full-size white-and-lavender checkered cloth (0.55..0.92 s)
-      3 = SOLE 0.5 s DIRECT EYE CONTACT straight to camera wearing shoulder cloth (1.00..1.50 s)
-      4 = matter-of-fact hero SHRUG (both little lavender paws upturned) wearing shoulder cloth (1.55..2.05 s)
-      5 = determined brave NOD & warm smile straight at camera wearing shoulder cloth (2.15..2.75 s)
-      6 = brisk heroic HOP RIGHT toward castle steps wearing shoulder cloth (2.75..4.00 s)
-      7 = warm GLANCE-BACK smile while hopping right wearing shoulder cloth (3.35..3.75 s)
-    """
-    s = ba.PixelBuf(44, 44, fill=ba.TRANSP, with_light=True)
-    stoop = 3 if slot == 1 else (1 if slot == 5 else 0)
-    x0 = 11 - (1 if slot == 1 else 0)
-    x1 = 33 + (1 if slot == 1 else 0)
-    y0 = 12 + stoop
-    y1 = 35
-
-    # Stubby dark boots planted at y=40 (mid-hop kick on slots 6 & 7!)
-    if slot in (6, 7):
-        s.rect(12, 35, 6, 4, 1, 1)
-        s.rect(26, 36, 6, 4, 1, 1)
-    else:
-        s.rect(14, 36, 6, 4, 1, 1)
-        s.rect(24, 36, 6, 4, 1, 1)
-
-    # Canonical notched lavender Moy body + plum bottom band
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            if x >= x1 - 5 and y <= y0 + 5:
-                continue  # canonical top-right notch!
-            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
-                continue
-            if y >= y1 - 3:
-                s.set(x, y, 2, 2 if x > x0 + 3 else 1)
-            else:
-                if x >= x1 - 1 or (y == y0 and x < x1 - 5):
-                    lv = 4
-                elif x >= x1 - 3 or y <= y0 + 2:
-                    lv = 3
-                elif x <= x0 + 2:
-                    lv = 1
-                else:
-                    lv = 2
-                s.set(x, y, 13, lv)
-
-    # Top-left silver shine pill
-    s.line(x0 + 3, y0 + 2, x0 + 8, y0 + 2, 6, 2)
-    s.line(x0 + 4, y0 + 3, x0 + 7, y0 + 3, 6, 2)
-
-    # Soft draped checkered cloth slung visibly over Moy's LEFT shoulder (slots 3..7, no tuck!)
-    if slot >= 3:
-        ba.draw_checkered_cloth(s, x0 - 4, y0 + 5, pose="shoulder", flip_x=True, outline_over=False)
-
-    # Matter-of-fact hero shrug upturned little paws (slot 4)!
-    if slot == 4:
-        s.ellipse(x0 - 4, y0 + 13, 3.2, 2.5, 13, 3)
-        s.ellipse(x1 + 4, y0 + 13, 3.2, 2.5, 13, 4)
-
-    s.outline(0, inside=False)
-
-    # Eyes & Mouth!
-    ey = y0 + 7
-    ex_l, ex_r = 15, 23
-    if slot == 0:
-        # Brief look up-left at dimmed empty crown
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex, ey, 2, 3, 0, 2)
-        s.line(19, ey + 7, 22, ey + 7, 0, 2)
-    elif slot == 1:
-        # Stooping looking down-left at fallen cloth
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex, ey + 3, 2, 2, 0, 2)
-        s.line(19, ey + 7, 22, ey + 7, 0, 2)
-    elif slot == 2:
-        # Shaking full-size cloth with focused happy smile
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex, ey + 2, 2, 2, 0, 2)
-        s.line(18, ey + 7, 23, ey + 7, 0, 2)
-    elif slot in (3, 4, 5):
-        # SOLE DIRECT-TO-CAMERA EYE CONTACT! Warm, centered pupils straight at viewer!
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 6, 7, 2)
-            s.rect(ex + 1, ey + 2, 3, 3, 0, 2)
-            s.set(ex + 1, ey + 2, 7, 2)  # warm eye catchlight!
-        if slot == 5:
-            # Determined brave smile on nod!
-            s.line(18, ey + 8, 24, ey + 8, 0, 2)
-            s.set(17, ey + 7, 0, 2)
-            s.set(25, ey + 7, 0, 2)
-        elif slot == 4:
-            # Calm matter-of-fact slight smile during shrug
-            s.line(19, ey + 8, 23, ey + 8, 0, 2)
-            s.set(24, ey + 7, 0, 2)
-        else:
-            # Calm resolute gentle smile on 0.5 s direct eye contact!
-            s.line(19, ey + 8, 23, ey + 8, 0, 2)
-    elif slot == 6:
-        # Hopping briskly RIGHT toward castle steps!
-        for ex in (ex_l + 1, ex_r + 1):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex + 3, ey + 2, 2, 2, 0, 2)
-        s.line(20, ey + 7, 24, ey + 7, 0, 2)
-        s.set(25, ey + 6, 0, 2)
-    else:
-        # Warm GLANCE-BACK smile over shoulder while hopping right!
-        for ex in (ex_l, ex_r):
-            s.line(ex, ey + 3, ex + 2, ey + 1, 0, 2)
-            s.line(ex + 2, ey + 1, ex + 4, ey + 3, 0, 2)
-        s.line(18, ey + 7, 23, ey + 7, 0, 2)
-        s.set(17, ey + 6, 0, 2)
-        s.set(24, ey + 6, 0, 2)
-    return s
-
-
-def make_s15_moy_hero_sheet() -> ba.PixelBuf:
-    """Pack Shot 15 hero Moy (8 x 44x44) + full-size flapping shake cloth (Row 1: 2 x 32x24) via draw_checkered_cloth."""
-    sheet = ba.PixelBuf(44 * 8, 68, fill=ba.TRANSP, with_light=True)
-    for fi in range(8):
-        fr = draw_s15_moy_hero(fi)
-        ox = fi * 44
-        for y in range(44):
-            for x in range(44):
-                c = fr.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, y, c, fr.get_light(x, y))
-    # Row 1: two alternating full-size draped cloth shake poses (drawn via draw_checkered_cloth_large / draw_checkered_cloth!)
-    for fi, (pose, flp) in enumerate((("shoulder", False), ("hand_rub", True))):
-        cf = ba.PixelBuf(32, 24, fill=ba.TRANSP, with_light=True)
-        ba.draw_checkered_cloth(cf, 5, 2, pose=pose, flip_x=flp, outline_over=False)
-        ba.draw_checkered_cloth(cf, 13, 4, pose="hand" if fi == 0 else "shoulder", flip_x=not flp, outline_over=False)
-        cf.outline(0, inside=False)
-        ox = fi * 32
-        for y in range(24):
-            for x in range(32):
-                c = cf.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, 44 + y, c, cf.get_light(x, y))
-    return sheet
 
 
 # =============================================================================
@@ -4078,7 +3585,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s03_bezel = make_s03_crt_bezel()
     terrace_moy_expr = make_terrace_moy_expr_sheet()
     terrace_zip_expr = make_terrace_zip_expr_sheet()
-    s06_chars = make_s06_chars_sheet()
     s08_valley = make_s08_brick_valley()
     s09_cove = make_s09_cove_bg()
     s09_chars = make_s09_chill_fish_sheet()
@@ -4089,7 +3595,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s12_meadow = make_s12_meadow_bg()
     s12_chars = make_s12_grim_bot_sheet()
     s13_chars = make_s13_cog_moy_sheet()
-    s15_hero = make_s15_moy_hero_sheet()
     s16_map = make_s16_island_map()
     power_out = make_power_out_ramps()
 
@@ -4103,7 +3608,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s03_crt_bezel", s03_bezel),
         ("terrace_moy_expr", terrace_moy_expr),
         ("terrace_zip_expr", terrace_zip_expr),
-        ("s06_chars", s06_chars),
         ("s08_brick_valley", s08_valley),
         ("s09_cove_bg", s09_cove),
         ("s09_chill_fish", s09_chars),
@@ -4114,7 +3618,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s12_meadow_bg", s12_meadow),
         ("s12_grim_bot", s12_chars),
         ("s13_cog_moy", s13_chars),
-        ("s15_moy_hero", s15_hero),
         ("s16_island_map", s16_map),
     ]
     for name, buf in lit_assets:
@@ -4211,8 +3714,8 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
         ("screenshot_shot14_desk.png",  ("desk",  0.38, "morning", "shot14"), 3),
         ("screenshot_shot14_tdeck.png", ("tdeck", 1.36, "morning", "shot14"), 1),
-        ("screenshot_shot15_desk.png",  ("desk",  1.80, "morning", "shot15"), 3),
-        ("screenshot_shot15_tdeck.png", ("tdeck", 0.72, "morning", "shot15"), 1),
+        ("screenshot_shot15_desk.png",  ("desk",  2.20, "morning", "shot15"), 3),
+        ("screenshot_shot15_tdeck.png", ("tdeck", 1.00, "morning", "shot15"), 1),
         # Shot 16 Desk: lt=1.95 s (46.45 s) — Dedicated broken-island hub map, 5 beacons + Maze Meadow pulse & Moy!
         ("screenshot_shot16_desk.png",  ("desk",  1.95, "morning", "shot16"), 3),
         # Shot 16 T-Deck: lt=1.95 s (46.45 s) — Same settled live hub map cleanly inside 320x240 native!
