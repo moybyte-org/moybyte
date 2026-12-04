@@ -51,6 +51,7 @@ _decl["sel"] = ui.row_of("cards")        # ...the one it rests on
 _decl["tone"] = ""       # ...and its caption's ink ("" the theme's)
 _decl["side"] = 64       # ...its cards' side (the desk shelf's, in glass pixels)
 _decl["caption"] = ""    # ...and the desk shelf's caption
+_decl["empty"] = ""      # what a tab with no card says (`Launcher.band_put`), "" none
 _decl["hero"] = ui.IMAGE     # the desk hero's picture: the selected card's
 _decl["hero_side"] = 128     # ...and its side, in glass pixels
 s = ui.state(**_decl)
@@ -114,8 +115,10 @@ KIDS_COLS = 3        # the kids desk's tiles: its three apps (console_home.KIDS_
 
 
 def tiles():
-    """The kids desk's home: the icons as big as it holds KIDS_COLS of them."""
+    """The kids desk's home: the icons as big as it holds KIDS_COLS of them,
+    and what a tab with none says."""
     with ui.page(""):
+        ui.empty("{empty}", icon="folder", shown="empty")
         with ui.cards("cards", look="icons", cur="sel", tone="{tone}", cols=KIDS_COLS):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 

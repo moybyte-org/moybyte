@@ -113,6 +113,28 @@ def test_the_tdeck_kids_desk_offers_no_make(tmp_path):
     assert all(c.get("path") for c in mine), "an empty Mine holds no + New"
 
 
+class _Put:
+    """What a home's band page is put (`Launcher.band_put`)."""
+
+
+@pytest.mark.parametrize("board", ["tdeck", "p4"])
+def test_an_empty_mine_without_make_says_where_games_come_from(tmp_path, board):
+    """Owner, 2026-12-04: an empty My Games on a board without Make shows
+    one line, "Games you make show up here"; where Make is, its "+ New"."""
+    ws, drv = _ws(tmp_path, board)
+    ws.toggles.set_kids_desk(True)
+    ws.home.set_home_tab("mine")
+    put = _Put()
+    ws.launcher.band_put(put)
+    if board == "tdeck":
+        assert put.cards == [] and put.empty == "Games you make show up here"
+    else:
+        assert [c["name"] for c in put.cards] == ["New game"] and put.empty == ""
+    ws.home.set_home_tab("games")
+    ws.launcher.band_put(put)
+    assert put.cards and put.empty == ""
+
+
 @pytest.mark.parametrize("board", ["guition_p4", "p4"])
 def test_the_kids_desk_scales_nothing(tmp_path, board):
     """Owner, 2026-12-04: no larger text size on the kids desk; its row is

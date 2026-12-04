@@ -839,6 +839,7 @@ class Launcher:
             keys.append((hash(it.get("title")) ^ (hash(it.get("type")) << 15)) & _KEY_MASK)
             rows.append(dict(id=k, name=name, sub="\t".join(self._meta(it)), pic=pic))
         s.cards = rows
+        s.empty = "" if items else _EMPTY.get(self.tab, "")
         self._pic_ix = ix
         self._fkeys = keys
         self._covs = [None] * len(items)
@@ -1326,6 +1327,10 @@ def _cover_div_for(side):
 
 # The home's tabs (docs/theme_and_shell_2026-11.md §8.10), in tab-row order, and
 # the noun the bar's title counts each in.
+# What a tab with no card says (the kids desk's home, `home_ui.tiles`): Mine
+# where it holds no "+ New", a home that offers no Make (owner, 2026-12-04).
+_EMPTY = {"mine": "Games you make show up here"}
+
 HOME_TABS = (("games", "Games"), ("mine", "Mine"), ("apps", "Apps"),
              ("make", "Make"))
 _TAB_NAME = dict(HOME_TABS)

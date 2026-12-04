@@ -1006,7 +1006,7 @@
   "tdeck_320x240_fs1_kids": {
     "launcher": [0, 0],
     "launcher_apps": [0, 0],
-    "launcher_mine": [1, 0],
+    "launcher_mine": [2, 2],
     "settings": [11, 3]
   },
   "tdeck_320x240_fs1_light": {

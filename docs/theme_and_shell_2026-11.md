@@ -2481,7 +2481,9 @@ ends in a Kids desk row that turns it on. It is every board's.
   Make tab. A board without Junior shows no Make tab and no empty Mine's
   "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
   console and make in the browser, `docs/media/editor_2026-12/README.md`),
-  and its setup ends on the Kids desk step.
+  and its setup ends on the Kids desk step. Its empty Mine says one line,
+  "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
+  `home_ui.tiles`'s `ui.empty`).
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
   "New game" there (`Home.new_card`), makes a new, empty game and opens it in
   Junior (`Home.new_make`, `moy_carts.new_junior`): the blocks' empty program
