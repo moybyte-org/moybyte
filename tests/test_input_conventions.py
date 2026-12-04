@@ -1002,3 +1002,97 @@ def test_the_wheel_over_get_carts_licence_scrolls_it(tmp_path):
     drv.wheel(0, -3)
     frames()
     assert _band(ws) == top and app.phase == "licence"
+
+
+# -- Desk: hover and the wheel reach the window under the pointer ------------------------
+
+def _two_windows(tmp_path):
+    """My Art focused on the left, Files beside it on the right, unfocused,
+    its Documents a list longer than its window."""
+    from runtime import host_app, moy_carts
+    ws, drv = _desk_ws(tmp_path)
+    for n in range(40):
+        moy_carts.save_file("docs", "doc%02d" % n, "hi", ws.carts_root)
+    files = ws.app("files")
+    assert ws.spine.open_app(files)
+    drv.frame(1 / 30)
+    files.open_place(files_app.DOCUMENTS, show=True)
+    assert ws.spine.open_app(ws.app("myart"))
+    drv.frame(1 / 30)
+    wm = ws.wm
+    art, fw = wm.windows["myart"], wm.windows["files"]
+    art.x, fw.x = 0, 500
+    wm.resize_window(art, 480, 500)
+    wm.resize_window(fw, 500, 500)
+    for _ in range(3):
+        ws.mark_dirty()
+        drv.frame(1 / 30)
+    assert wm.focus_key == "myart"
+    return ws, drv, files, fw
+
+
+def _glass_in(ws, rect):
+    """The glass's bytes in rect (x, y, w, h)."""
+    cv = ws.glass_canvas
+    b = bytes(cv._buf)
+    x, y, w, h = rect
+    return b"".join(b[2 * (r * cv.w + x):2 * (r * cv.w + x + w)] for r in range(y, y + h))
+
+
+def _settle(drv, n):
+    for _ in range(n):
+        drv.frame(1 / 30)
+
+
+def test_the_wheel_over_an_unfocused_window_scrolls_it_and_leaves_the_focus(tmp_path):
+    ws, drv, files, fw = _two_windows(tmp_path)
+    cx, cy, cw, _ch = fw.content_rect()
+    x, y, w, h = files.page_host().box(files_app.row_id(2) + "/open")
+    rows = (cx + x, cy + y - 60, w, 300)            # the list's rows, clear of any toast
+    drv.hover(cx + x + 40, cy + y + h // 2)
+    _settle(drv, 3)
+    top = _glass_in(ws, rows)
+    ax, ay, aw, _ah = ws.wm.windows["myart"].content_rect()
+    art = _glass_in(ws, (ax, ay, aw, 300))          # clear of any toast
+    for _ in range(3):
+        drv.wheel(0, 1)
+        drv.frame(1 / 30)
+    _settle(drv, 20)
+    assert _glass_in(ws, rows) != top, "the wheel scrolled the list under the pointer"
+    assert ws.wm.focus_key == "myart" and ws.wm.z_order[-1] == "myart", \
+        "the window under the wheel took no focus and stayed behind"
+    assert _glass_in(ws, (ax, ay, aw, 300)) == art
+    settled = _glass_in(ws, rows)
+    _settle(drv, 5)
+    assert _glass_in(ws, rows) == settled, "the glide drew until it rested"
+    for _ in range(3):
+        drv.wheel(0, -1)
+        drv.frame(1 / 30)
+    _settle(drv, 20)
+    assert _glass_in(ws, rows) == top
+
+
+def test_a_mouse_over_an_unfocused_window_hovers_in_it_and_its_mark_goes_when_it_leaves(tmp_path):
+    ws, drv, files, fw = _two_windows(tmp_path)
+    cx, cy, cw, _ch = fw.content_rect()
+    host = files.page_host()
+    x, y, w, h = host.box(files_app.row_id(2) + "/open")
+    rows = (cx, cy + y, cw, 300)
+    drv.hover(cx + x + 40, cy + y + h // 2)        # rests on a row: no tool's tooltip
+    _settle(drv, 3)
+    rest = _glass_in(ws, rows)
+    tools = (cx, cy + 360, cw, 70)                  # the foot's tools and their tooltips
+    still = _glass_in(ws, tools)
+    bx = by = None
+    for gx in range(cx + cw - 40, cx + cw // 2, -6):       # the foot's tools, right to left
+        drv.hover(gx, cy + 393)
+        _settle(drv, 3)
+        if _glass_in(ws, tools) != still:
+            bx, by = gx, cy + 393
+            break
+    assert bx is not None, "a tool of the unfocused window's foot shows the pointer on it"
+    assert ws.wm.focus_key == "myart"
+    drv.hover(200, 300)                             # into the focused window
+    _settle(drv, 3)
+    assert _glass_in(ws, tools) == still, "the mark went with the pointer"
+    assert _glass_in(ws, rows) == rest

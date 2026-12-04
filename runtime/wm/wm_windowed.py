@@ -223,6 +223,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                                       # is held, 2 once released; no content
                                       # has had it (_content_static)
         self._held_in = None          # the window a held press went down in
+        self._behind = None           # the unfocused window a mouse hovers in
+                                      # (`_hover_behind`)
         self._restored = False        # what the last cache restore covered: a
                                       # rect, None (all of it) or False (nothing)
         self._restored_f = -1         # ...and the frame it was this frame's in
@@ -693,6 +695,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self._rest = None
         self._grab = 0
         self._held_in = None
+        self._behind = None
         self._content_gesture = False
         self._gesture_hist = []
         self.mode = "console"

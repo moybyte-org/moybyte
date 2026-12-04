@@ -1885,6 +1885,12 @@ def moving_take():
     return got
 
 
+def moving_mark():
+    """A page drawn this frame moves on its own: `moving_take` answers True
+    next (a reader that took the answer to learn one page's puts it back)."""
+    _MOVING[0] = True
+
+
 def again_take():
     """Whether a pass drawn since the last call changed what it had drawn
     before the change and owes the next frame (`AppHost.again`): the console
