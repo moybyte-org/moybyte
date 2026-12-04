@@ -497,7 +497,7 @@
     { id: "05_near_island",  name: "5. Island Zones (Media)",px: 0.52, py: 0.22, lit: true,  tier: "mid"   },
     { id: "06_castle_hill",  name: "6. Castle Hill & Walls", px: 0.88, py: 0.34, lit: true,  tier: "mid"   },
     { id: "07_game_machine", name: "7. Game Machine + Jump", px: 0.88, py: 0.34, lit: true,  tier: "mid"   },
-    { id: "08_moy",          name: "8. Moy & Zip (Terrace)", px: 0.88, py: 0.34, lit: true,  tier: "focus" },
+    { id: "08_moy",          name: "8. Moy & Zip (Terrace)", px: 0.88, py: 0.34, lit: true,  tier: "focus", file: "char_moy_close.png, char_zip_*.png" },
     { id: "09_foreground",   name: "9. Front Edge & Dust",   px: 1.12, py: 0.44, lit: true,  tier: "mid"   },
   ];
 
@@ -990,10 +990,6 @@
     mouseY: 0,
     orbitYaw: -34,
     orbitPitch: 14,
-    // Moy blink state machine (eyes shut 100-150ms every 2.5-5s, sometimes double blink!)
-    blinkTimer: 2.8,
-    blinkPhase: 0,      // 0=open, 1=shut1, 2=gap, 3=shut2
-    blinkDouble: false,
   };
 
   // Ambient particles (sunlit dust motes, drifting leaves, birds, clouds, grass tufts)
@@ -1073,7 +1069,7 @@
       sc.height = 200;
       const title = document.createElement("div");
       title.className = "strip-title";
-      title.innerHTML = `${def.name}<span>${def.id}.png</span>`;
+      title.innerHTML = `${def.name}<span>${def.file || def.id + ".png"}</span>`;
       item.appendChild(sc);
       item.appendChild(title);
       strip.appendChild(item);
@@ -1190,43 +1186,6 @@
     }
     const last = ZIP_ROUTE[ZIP_ROUTE.length - 1] || { x: 143, y: 178, dir: -1, plane: "terrace", size: "near" };
     return { x: last.x, y: last.y, dir: last.dir, plane: last.plane, size: last.size };
-  }
-
-  function updateBlink(dt) {
-    state.blinkTimer -= dt;
-    if (state.blinkTimer <= 0) {
-      if (state.blinkPhase === 0) {
-        state.blinkPhase = 1;
-        state.blinkTimer = 0.115 + Math.random() * 0.03; // 115-145 ms eyes shut!
-        state.blinkDouble = Math.random() < 0.30;
-      } else if (state.blinkPhase === 1) {
-        if (state.blinkDouble) {
-          state.blinkPhase = 2;
-          state.blinkTimer = 0.11;
-        } else {
-          state.blinkPhase = 0;
-          state.blinkTimer = 2.5 + Math.random() * 2.5;
-        }
-      } else if (state.blinkPhase === 2) {
-        state.blinkPhase = 3;
-        state.blinkTimer = 0.11;
-      } else {
-        state.blinkPhase = 0;
-        state.blinkTimer = 2.5 + Math.random() * 2.5;
-      }
-    }
-  }
-
-  function currentMoyFrame(zipState) {
-    if (state.tod === "night") return 4; // Moys sleep at night in the island hub
-    if (zipState && zipState.active && zipState.u >= 0.87) {
-      if (zipState.arrived && zipState.arriveAge > 0.15 && zipState.arriveAge < 0.85) return 3; // happy cheer welcoming Zip!
-      return 5; // friendly glance right toward arriving Zip!
-    }
-    if (game.justScored > 6) return 3;   // joyful ^ ^ cheer on coin or flag!
-    if (state.blinkPhase === 1 || state.blinkPhase === 3) return 1; // quick blink!
-    if (Math.sin(state.time * 5.2) > 0.35 || game.justJumped > 0) return 2; // gentle polishing wipe!
-    return 0;
   }
 
   // Draw gentle floating pixel "z Z" above Moy when sleeping at Night
@@ -1366,35 +1325,6 @@
           if (c !== 7 && lv < 5) c = ramps[c][lv];
         }
         dst[py * dw + px] = c;
-      }
-    }
-  }
-
-  // Whole-number nearest-neighbour sprite upscaler (owner rule 2026-12-04: close-ups are the terrace
-  // sprite scaled by whole numbers — 2x, 3x, 4x, 5x — never a separately drawn design!).
-  function blitLitSpriteScaled(dst, dw, dh, sheet, lightSheet, sx0, sy0, sw, sh, dx, dy, scale, ramps, lit, flipX = false, exempt = null) {
-    if (!sheet || scale < 1) return;
-    const sc = Math.round(scale);
-    for (let y = 0; y < sh; y++) {
-      const baseY = dy + y * sc;
-      if (baseY + sc <= 0 || baseY >= dh) continue;
-      for (let x = 0; x < sw; x++) {
-        const baseX = dx + x * sc;
-        if (baseX + sc <= 0 || baseX >= dw) continue;
-        const srcX = flipX ? (sw - 1 - x) : x;
-        const si = (sy0 + y) * sheet.w + (sx0 + srcX);
-        let c = sheet.data[si];
-        if (c === TRANSP) continue;
-        if (lit && lightSheet && (!exempt || !exempt.has(c))) {
-          const lv = lightSheet.data[si];
-          if (c !== 7 && lv < 5) c = ramps[c][lv];
-        }
-        const y0 = Math.max(0, baseY), y1 = Math.min(dh, baseY + sc);
-        const x0 = Math.max(0, baseX), x1 = Math.min(dw, baseX + sc);
-        for (let py = y0; py < y1; py++) {
-          const row = py * dw;
-          for (let px = x0; px < x1; px++) dst[row + px] = c;
-        }
       }
     }
   }
@@ -3098,7 +3028,7 @@
     // Shot 08 (21.75..24.75 s -> lt = 0.0..3.00 s): Brick Valley —
     // Shot 01's terracotta gatehouse (slate pyramid roof, open dark arch), stepped brick terraces on land,
     // far bridge/Castle Hill & Paint Peak, wide perspective brick road peeling into ONE continuous coiled ribbon,
-    // and canonical terrace Zip (zip_sheet / terrace_zip_expr, ZERO arms/nubs)!
+    // and the library's 32 px Zip (no arms)
     const t = state.time;
     const lt = ((t % 3.00) + 3.00) % 3.00;
     const lit = state.lighting;
@@ -3370,8 +3300,8 @@
     const skyImg = assets["01_sky.png"];
     const coveBg = assets["s09_cove_bg.png"];
     const coveBgL = assets["s09_cove_bg_light.png"];
-    const sheet = assets["s09_chill_fish.png"];
-    const sheetL = assets["s09_chill_fish_light.png"];
+    const sheet = assets["s09_fish.png"];
+    const sheetL = assets["s09_fish_light.png"];
     const props = assets["props_sheet.png"];
 
     // 1) Overcast slate-lavender sky (y<90), turquoise Chord Cove water (90..shoreY), rippled wet/dry crescent beach!
@@ -3535,7 +3465,7 @@
     }
     if (sheet) {
       const fSlot = surprised ? 1 : 0;
-      blitLitSprite(fb, vpW, vpH, sheet, sheetL, fSlot * 36, 32, 36, 26, Math.round(fx) - ox, Math.round(fy) - oy, rampsFocus, lit);
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, fSlot * 36, 0, 36, 26, Math.round(fx) - ox, Math.round(fy) - oy, rampsFocus, lit);
     }
     // Curved turquoise wave crest & tapered white foam curl lapping seamlessly over the fish's lower belly!
     const wcx = Math.round(fx) - ox, wcy = Math.round(fy) + 19 - oy;
@@ -3920,8 +3850,8 @@
     const bgL = assets["s11_theatre_bg_light.png"];
     const farImg = assets["s11_theatre_far.png"];
     const farL = assets["s11_theatre_far_light.png"];
-    const sheet = assets["s11_boom_cloud.png"];
-    const sheetL = assets["s11_boom_cloud_light.png"];
+    const sheet = assets["s11_cloud.png"];
+    const sheetL = assets["s11_cloud_light.png"];
     const props = assets["props_sheet.png"];
 
     // 1) Sky + Wooded Hills to Paint Peak + Emerald Art-Deco Foley Theatre Facade & Perspective Plaza
@@ -4109,7 +4039,7 @@
       } else {
         cx = cx0; cy = plopY; cSlot = 1;
       }
-      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 38, 76, 44, cx - ox, cy - oy);
+      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 0, 76, 44, cx - ox, cy - oy);
       if (cSlot === 1 && lt < landT + 0.29) {
         fbLine(fb, vpW, vpH, cx - 2 - ox, cy + 28 - oy, cx - 11 - ox, cy + 23 - oy, 7);
         fbLine(fb, vpW, vpH, cx - ox, cy + 32 - oy, cx - 9 - ox, cy + 32 - oy, 48);
@@ -4164,7 +4094,7 @@
     const bgL = assets["s12_meadow_bg_light.png"];
     const farImg = assets["s12_meadow_far.png"];
     const farL = assets["s12_meadow_far_light.png"];
-    const sheet = assets["s12_grim_bot.png"];
+    const sheet = assets["s12_guard_bot.png"];
 
     // 1) Cool overcast sky + Maze Meadow backdrop (keeping lighter cool-grey wall bright & crisp!)
     const horzCol = skyImg ? (lit ? skyTod[skyImg.data[78 * WORLD_W + 4]] : skyImg.data[78 * WORLD_W + 4]) : 51;
@@ -4273,7 +4203,7 @@
     }
     fbRectFill(fb, vpW, vpH, bx - 9 - ox, by + 6 - oy, 18, 3, 0);
     if (sheet) {
-      blitSprite(fb, vpW, vpH, sheet, isDizzy ? 32 : 0, 52, 32, 32, bx - 16 - ox, by - 22 - oy);
+      blitSprite(fb, vpW, vpH, sheet, isDizzy ? 32 : 0, 0, 32, 32, bx - 16 - ox, by - 22 - oy);
     }
     if (isDizzy) {
       // Three bright orbiting dizzy stars above spinning guard-bot!
@@ -6115,7 +6045,6 @@ class AnimaticAudio {
       if (state.playing) {
         state.time += dt;
         if (state.advancePlayAll) state.advancePlayAll();
-        updateBlink(dt);
         gameAccum += dt;
         while (gameAccum >= 1 / 30) {
           game.step();
