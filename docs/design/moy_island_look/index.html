@@ -3927,11 +3927,10 @@
           const bc = bgImg.data[srcRow + wx];
           if (bc !== TRANSP) {
             c = bc;
-            // Keep light cool-grey wall (x=184..278, y=62..162) & gleaming obsidian keystone un-darkened!
-            const inLightWall = (wx >= 184 && wx <= 278 && wy >= 62 && wy <= 162);
-            const inKeystone = (Math.abs(wx - 310) + Math.abs(wy - 69) <= 7);
-            const isHedgeGreen = (wx >= 278 && wx <= 342 && wy >= 56 && wy <= 162 && (c === 3 || c === 32 || c === 35));
-            if (lit && bgL && !inLightWall && !inKeystone && !isHedgeGreen && c !== 0 && c !== 7 && c !== 48) {
+            // Keep light-grey notched wall (x=184..274, y=68..160) & obsidian arch + silver rim un-darkened!
+            const inLightWall = (wx >= 184 && wx <= 274 && wy >= 68 && wy <= 160);
+            const inObsArch = (wx >= 274 && wx <= 344 && wy >= 54 && wy <= 160);
+            if (lit && bgL && !inLightWall && !inObsArch && c !== 0 && c !== 7 && c !== 48) {
               const lv = bgL.data[srcRow + wx];
               if (lv < 5) c = rampsDim[c][lv];
             }
@@ -3941,57 +3940,54 @@
       }
     }
 
-    // 2) Two upper notched code-block hedges left shifting crisply alongside the sliding path tiles!
-    const s1 = Math.max(0, Math.min(1, (lt - hitT) / 0.16));
-    const s2 = Math.max(0, Math.min(1, (lt - (hitT + 0.20)) / 0.16));
-    const h1x = Math.round(42 + (32 - 42) * s1) - ox;
-    const h2x = Math.round(114 + (126 - 114) * s2) - ox;
-    const drawNotchedHedge = (hx, hy, hw, hh, notchOff, fillC, topC, shC) => {
-      fbRect(fb, vpW, vpH, hx, hy, hw, hh, 0);
-      fbRectFill(fb, vpW, vpH, hx + 1, hy + 1, hw - 2, hh - 2, fillC);
-      fbRectFill(fb, vpW, vpH, hx + 1, hy + 1, hw - 2, 5, topC);
-      fbRectFill(fb, vpW, vpH, hx + 1, hy + hh - 8, hw - 2, 7, shC);
-      // Leafy stipple texture inside trimmed hedge blocks
-      for (let ly = hy + 9; ly < hy + hh - 9; ly += 7) {
-        for (let lx = hx + 6 + ((ly & 1) * 4); lx < hx + hw - 8; lx += 11) {
-          fbRectFill(fb, vpW, vpH, lx, ly, 4, 2, topC);
-          fbRectFill(fb, vpW, vpH, lx + 1, ly + 2, 3, 2, shC);
-        }
+    // 2) FIVE PALE STONE SLIDING-PUZZLE TILES (receding hedges now in s12_meadow_bg.png!):
+    // Slide ONE AT A TIME on impact, with carved step arrows ending up SCRAMBLED in different directions!
+    const drawTileArrow = (cx, cy, dir) => {
+      // dir: 0=right, 1=down, 2=left, 3=up
+      if (dir === 0) {
+        fbLine(fb, vpW, vpH, cx - 5, cy, cx + 4, cy, 49);
+        fbLine(fb, vpW, vpH, cx - 5, cy + 1, cx + 4, cy + 1, 50);
+        fbLine(fb, vpW, vpH, cx + 1, cy - 3, cx + 5, cy, 49);
+        fbLine(fb, vpW, vpH, cx + 1, cy + 3, cx + 5, cy, 49);
+        fbLine(fb, vpW, vpH, cx + 1, cy - 2, cx + 4, cy, 50);
+        fbLine(fb, vpW, vpH, cx + 1, cy + 2, cx + 4, cy, 50);
+      } else if (dir === 1) {
+        fbLine(fb, vpW, vpH, cx, cy - 4, cx, cy + 4, 49);
+        fbLine(fb, vpW, vpH, cx + 1, cy - 4, cx + 1, cy + 4, 50);
+        fbLine(fb, vpW, vpH, cx - 3, cy + 1, cx, cy + 4, 49);
+        fbLine(fb, vpW, vpH, cx + 3, cy + 1, cx, cy + 4, 49);
+      } else if (dir === 2) {
+        fbLine(fb, vpW, vpH, cx - 4, cy, cx + 5, cy, 49);
+        fbLine(fb, vpW, vpH, cx - 4, cy + 1, cx + 5, cy + 1, 50);
+        fbLine(fb, vpW, vpH, cx - 1, cy - 3, cx - 5, cy, 49);
+        fbLine(fb, vpW, vpH, cx - 1, cy + 3, cx - 5, cy, 49);
+      } else {
+        fbLine(fb, vpW, vpH, cx, cy - 4, cx, cy + 4, 49);
+        fbLine(fb, vpW, vpH, cx + 1, cy - 4, cx + 1, cy + 4, 50);
+        fbLine(fb, vpW, vpH, cx - 3, cy - 1, cx, cy - 4, 49);
+        fbLine(fb, vpW, vpH, cx + 3, cy - 1, cx, cy - 4, 49);
       }
-      // Code-block notch cutout at top!
-      fbRectFill(fb, vpW, vpH, hx + notchOff, hy, 16, 7, horzCol);
-      fbLine(fb, vpW, vpH, hx + notchOff, hy, hx + notchOff, hy + 7, 0);
-      fbLine(fb, vpW, vpH, hx + notchOff + 15, hy, hx + notchOff + 15, hy + 7, 0);
-      fbLine(fb, vpW, vpH, hx + notchOff, hy + 7, hx + notchOff + 15, hy + 7, 0);
     };
-    drawNotchedHedge(h1x, 70 - oy, 64, 66, 22, 3, 32, 1);
-    drawNotchedHedge(h2x, 72 - oy, 56, 64, 18, 32, 35, 3);
-
-    // 3) FIVE STRAIGHT LIGHT-STONE PATH TILES -> SLIDING-PUZZLE BROKEN ZIGZAG!
     const tiles = [
-      { x0: 44,  y0: 164, x1: 42,  y1: 142, stage: 1 },
-      { x0: 78,  y0: 164, x1: 86,  y1: 192, stage: 1 },
-      { x0: 112, y0: 164, x1: 122, y1: 142, stage: 2 },
-      { x0: 146, y0: 164, x1: 148, y1: 192, stage: 2 },
-      { x0: 180, y0: 164, x1: 186, y1: 146, stage: 1 },
+      { x0: 44,  y0: 164, x1: 42,  y1: 146, delay: 0.00, endDir: 1 }, // -> ↓
+      { x0: 78,  y0: 164, x1: 84,  y1: 188, delay: 0.08, endDir: 2 }, // -> ←
+      { x0: 112, y0: 164, x1: 120, y1: 146, delay: 0.16, endDir: 3 }, // -> ↑
+      { x0: 146, y0: 164, x1: 148, y1: 188, delay: 0.24, endDir: 2 }, // -> ← (turns bot!)
+      { x0: 180, y0: 164, x1: 186, y1: 150, delay: 0.32, endDir: 1 }, // -> ↓
     ];
     for (let i = 0; i < tiles.length; i++) {
       const ts = tiles[i];
-      const u = ts.stage === 1 ? s1 : s2;
+      const u = Math.max(0, Math.min(1, (lt - (hitT + ts.delay)) / 0.14));
       const tx = Math.round(ts.x0 + (ts.x1 - ts.x0) * u) - ox;
       const ty = Math.round(ts.y0 + (ts.y1 - ts.y0) * u) - oy;
-      // High-contrast pale stone sliding tile with crisp bevel & carved chevron arrow!
+      // High-contrast pale stone sliding tile with crisp bevel & carved directional step arrow!
       fbRectFill(fb, vpW, vpH, tx + 1, ty + 22, 30, 2, 0); // ground shadow
       fbRect(fb, vpW, vpH, tx, ty, 30, 22, 0);
       fbRectFill(fb, vpW, vpH, tx + 1, ty + 1, 28, 20, 52);
       fbRectFill(fb, vpW, vpH, tx + 1, ty + 1, 28, 3, 7);
       fbRectFill(fb, vpW, vpH, tx + 1, ty + 18, 28, 3, 50);
-      // Carved step chevron pointing right
-      fbLine(fb, vpW, vpH, tx + 12, ty + 8, tx + 16, ty + 11, 50);
-      fbLine(fb, vpW, vpH, tx + 16, ty + 11, tx + 12, ty + 14, 50);
-      fbLine(fb, vpW, vpH, tx + 13, ty + 8, tx + 17, ty + 11, 49);
-      fbLine(fb, vpW, vpH, tx + 17, ty + 11, tx + 13, ty + 14, 49);
-      // Motion clack ticks while sliding!
+      drawTileArrow(tx + 15, ty + 11, u > 0.55 ? ts.endDir : 0);
+      // Motion clack ticks while sliding one at a time!
       if (u > 0.05 && u < 0.95) {
         const dir = ts.y1 > ts.y0 ? -1 : 1;
         fbLine(fb, vpW, vpH, tx + 8, ty + (dir > 0 ? 24 : -3), tx + 8, ty + (dir > 0 ? 30 : -9), 7);
@@ -3999,23 +3995,25 @@
       }
     }
 
-    // 4) Guard-Bot patrolling straight L->R along tiles (0..1.0 s) -> spinning DIZZY with orbiting stars!
+    // 3) Guard-Bot patrolling straight L->R -> walks into turned arrow tile #4 -> spins DIZZY with stars!
+    const dizzyT = hitT + 0.24;
     let bx, by;
-    const isDizzy = (lt >= hitT);
+    const isDizzy = (lt >= dizzyT);
     if (!isDizzy) {
-      bx = Math.round(56 + (194 - 56) * (lt / hitT));
+      bx = Math.round(54 + (158 - 54) * (lt / dizzyT));
       by = 166 - Math.round(Math.abs(Math.sin(lt * 10)) * 2);
     } else {
-      const spinT = lt - hitT;
-      bx = 136 + Math.round(Math.cos(spinT * 16) * 12);
-      by = 174 + Math.round(Math.sin(spinT * 16) * 7);
+      const spinT = lt - dizzyT;
+      bx = 160 + Math.round(Math.cos(spinT * 16) * 10);
+      by = 186 + Math.round(Math.sin(spinT * 16) * 6);
     }
+    fbRectFill(fb, vpW, vpH, bx - 9 - ox, by + 6 - oy, 18, 3, 0);
     if (sheet) {
       blitSprite(fb, vpW, vpH, sheet, isDizzy ? 32 : 0, 52, 32, 32, bx - 16 - ox, by - 22 - oy);
     }
     if (isDizzy) {
       // Three bright orbiting dizzy stars above spinning guard-bot!
-      const ang = (lt - hitT) * 18;
+      const ang = (lt - dizzyT) * 18;
       for (let d = 0; d < 3; d++) {
         const a = ang + d * (Math.PI * 2 / 3);
         const dx = bx + Math.round(Math.cos(a) * 11) - ox;
@@ -4025,12 +4023,11 @@
       }
     }
 
-    // 5) Obsidian Gem landing bottom-left (62, 198) with GLEAMING SILVER BEZEL STAR GLINT — brightest in frame!
+    // 4) Obsidian Gem landing bottom-left (62, 198) with GLEAMING SILVER BEZEL STAR GLINT — brightest in frame!
     const gemX = 62, gemY = 198;
     const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 4, lt, 0.72, hitT, 48, 18, gemX, gemY);
     if (landed) {
       const gx = gemX - ox, gy = gemY - oy;
-      // Dark turf ground shadow + thick gleaming silver-white bezel + obsidian gem core + 4-point star glint!
       fbRectFill(fb, vpW, vpH, gx - 10, gy + 4, 21, 5, 0);
       for (let dy = -8; dy <= 8; dy++) {
         for (let dx = -8; dx <= 8; dx++) {
@@ -4049,49 +4046,48 @@
         }
       }
       fbRectFill(fb, vpW, vpH, gx - 2, gy - 2, 2, 2, 7);
-      // Animated gleaming 4-point star sparkle on upper-left silver bezel!
       const glintR = 4 + Math.round(Math.abs(Math.sin(lt * 10)) * 4);
       fbLine(fb, vpW, vpH, gx - 3 - glintR, gy - 4, gx - 3 + glintR, gy - 4, 7);
       fbLine(fb, vpW, vpH, gx - 3, gy - 4 - glintR, gx - 3, gy - 4 + glintR, 7);
       fbRectFill(fb, vpW, vpH, gx - 4, gy - 5, 3, 3, 7);
     }
 
-    // 6) Canonical Grim stepping ALL THE WAY OUT in front of lighter cool-grey wall (gx=240) for extended 1.8 s bad-guy hold!
+    // 5) Canonical Grim stepping ALL THE WAY OUT in front of lighter cool-grey wall (gx=236) for extended 1.8 s bad-guy hold!
     if (lt >= 1.35 && sheet) {
       const glt = lt - 1.35;
-      let gx = 240, gy = 160, gSlot = 0;
+      let gx = 236, gy = 160, gSlot = 0;
       if (glt < 0.30) {
-        gx = Math.round(296 + (240 - 296) * (glt / 0.30));
+        gx = Math.round(294 + (236 - 294) * (glt / 0.30));
         gSlot = 0;
       } else if (glt < 0.75) {
-        gx = 240; gSlot = 0; // cold deadpan stare
+        gx = 236; gSlot = 0;
       } else if (glt < 1.30) {
-        gx = 240; gSlot = 1; // menacing narrowed yellow-eye glare!
+        gx = 236; gSlot = 1;
       } else if (glt < 2.10) {
-        gx = 240; gSlot = 2; // lingering satisfied bad-guy smirk + slow nod!
+        gx = 236; gSlot = 2;
         if (glt >= 1.50 && glt <= 1.78) gy = 162;
       } else {
         const u = Math.min(1, (glt - 2.10) / 0.27);
-        gx = Math.round(240 + (304 - 240) * u);
-        gSlot = 3; // turns right & ducks back inside!
+        gx = Math.round(236 + (302 - 236) * u);
+        gSlot = 3;
       }
-      if (gx < 296) {
+      if (gx < 294) {
+        fbRectFill(fb, vpW, vpH, gx - 12 - ox, gy - 2 - oy, 24, 3, 0);
         blitSprite(fb, vpW, vpH, sheet, gSlot * 52, 0, 52, 52, gx - 26 - ox, gy - 47 - oy);
       }
     }
 
-    // 7) Post-exit right-side PINK PLUSH BUNNY EAR peeking ONLY AFTER Grim turns (3.45..4.00 s) behind right bush!
+    // 6) Post-exit right-side PINK PLUSH BUNNY EAR peeking ONLY AFTER Grim turns (3.45..4.00 s) behind rounded bush!
     if (lt >= 3.45 && lt <= 4.00) {
       let peek = 1;
       if (lt < 3.53) peek = (lt - 3.45) / 0.08;
       else if (lt > 3.93) peek = 1 - (lt - 3.93) / 0.07;
       const earH = Math.max(4, Math.round(17 * Math.max(0, Math.min(1, peek))));
       const ecx = 336 - ox, ey0 = 148 - earH - oy;
-      // Cute tapered oval plush pink bunny ear with soft white inner ear & black outline!
       for (let dy = 0; dy <= earH; dy++) {
         const u = dy / Math.max(1, earH);
         const halfW = Math.round(2.0 + Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.75) * 3.0);
-        const shift = Math.round((1 - u) * 2.0); // gentle cute bunny-ear tilt!
+        const shift = Math.round((1 - u) * 2.0);
         fbRectFill(fb, vpW, vpH, ecx + shift - halfW - 1, ey0 + dy, (halfW + 1) * 2 + 1, 1, 0);
       }
       fbRectFill(fb, vpW, vpH, ecx + 1 - 2, ey0 - 1, 5, 1, 0);
@@ -4106,14 +4102,27 @@
       }
     }
 
-    // Low right-side dark leafy hedge bush beside Grim's exit (cleanly inside safe box x <= 348!)
-    const bx0 = 324 - ox, by0 = 146 - oy;
-    fbRect(fb, vpW, vpH, bx0, by0, 22, 22, 0);
-    fbRectFill(fb, vpW, vpH, bx0 + 1, by0 + 1, 20, 20, 32);
-    fbRectFill(fb, vpW, vpH, bx0 + 2, by0 + 1, 18, 4, 35);
-    fbRectFill(fb, vpW, vpH, bx0 + 1, by0 + 15, 20, 6, 3);
-    fbRectFill(fb, vpW, vpH, bx0 + 5, by0 + 8, 4, 2, 35);
-    fbRectFill(fb, vpW, vpH, bx0 + 13, by0 + 11, 4, 2, 35);
+    // Organic rounded leafy bunny bush beside the obsidian arch (x=322..350, y=144..168)
+    const bcx = 336 - ox, bcy = 158 - oy;
+    const drawBushPuff = (px, py, rx, ry, c, oc) => {
+      for (let dy = -ry - 1; dy <= ry + 1; dy++) {
+        for (let dx = -rx - 1; dx <= rx + 1; dx++) {
+          const d2 = (dx / rx) * (dx / rx) + (dy / ry) * (dy / ry);
+          if (d2 <= 1.22) {
+            const x = px + dx, y = py + dy;
+            if (x >= 0 && x < vpW && y >= 0 && y < vpH) {
+              fb[y * vpW + x] = d2 > 0.92 ? oc : c;
+            }
+          }
+        }
+      }
+    };
+    fbRectFill(fb, vpW, vpH, bcx - 13, bcy + 7, 26, 3, 0);
+    drawBushPuff(bcx - 7, bcy + 1, 8, 8, 58, 0);
+    drawBushPuff(bcx + 7, bcy + 1, 8, 8, 58, 0);
+    drawBushPuff(bcx, bcy - 2, 10, 9, 32, 0);
+    drawBushPuff(bcx - 3, bcy - 5, 6, 4, 35, 32);
+    drawBushPuff(bcx + 4, bcy - 4, 5, 3, 35, 32);
   }
 
   function renderShot13(fb, vpW, vpH, framing) {

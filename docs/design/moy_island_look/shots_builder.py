@@ -3104,89 +3104,230 @@ def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
 # (32.00..36.00 s, 4.00 s) — BG-MEADOW + Grim & Guard-Bot sheet
 # =============================================================================
 
+def _stamp_code_hedge(
+    b: ba.PixelBuf, x0: int, y0: int, w: int, h: int,
+    notch_xs: Sequence[int] = (), tab_xs: Sequence[int] = (),
+    seed: int = 1, depth: int = 0,
+) -> None:
+    """Draw a Shot-01-style Maze Meadow code-block hedge with organic leafy texture,
+    interlocking top notches & protruding tabs, sunlit top rim & dark grounded base!
+    """
+    # Use exact powerOut.mid green tiers so all 3 hedge depths read as lush, textured green hedges!
+    if depth == 2:
+        fill_c, fill_lv = 3, 2      # -> 58 muted deep forest
+        top_c, top_lv = 35, 2       # -> 32 cool sage
+        hi_c, hi_lv = 35, 2         # -> 32 lit far top
+        sh_c, sh_lv = 58, 1         # -> 1 dark base edge
+    elif depth == 1:
+        fill_c, fill_lv = 11, 2     # -> 3 rich deep green
+        top_c, top_lv = 35, 2       # -> 32 mid leafy clusters
+        hi_c, hi_lv = 35, 3         # -> 35 crisp lit top edge
+        sh_c, sh_lv = 3, 2          # -> 58 shaded foliage pockets
+    else:
+        fill_c, fill_lv = 32, 3     # -> 32 vibrant mid green
+        top_c, top_lv = 35, 3       # -> 35 bright leaf tufts
+        hi_c, hi_lv = 35, 4         # -> 35 sunlit top rim
+        sh_c, sh_lv = 11, 2         # -> 3 deep shadow underside
+    notch_set = set()
+    for nx in notch_xs:
+        for dx in range(nx, nx + 12):
+            notch_set.add(dx)
+    tab_set = set()
+    for tx in tab_xs:
+        for dx in range(tx, tx + 11):
+            tab_set.add(dx)
+
+    # Main leafy hedge body (skipping top code-block notch cutouts!)
+    for y in range(y0, y0 + h):
+        for x in range(x0, x0 + w):
+            if (y - y0) < 5 and (x - x0) in notch_set:
+                continue
+            n = ba.vnoise(x * 0.24, y * 0.24, seed=seed)
+            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            v = n + by * 0.25
+            if y - y0 <= 2 or ((x - x0) in notch_set and y - y0 == 5):
+                b.set(x, y, hi_c if v > 0.0 else top_c, hi_lv if v > 0.0 else top_lv)
+            elif y >= y0 + h - 3:
+                b.set(x, y, 58 if depth > 0 else sh_c, 1 if depth > 0 else sh_lv)
+            else:
+                if v > 0.26:
+                    b.set(x, y, top_c, top_lv)
+                elif v < -0.26:
+                    b.set(x, y, sh_c, sh_lv)
+                else:
+                    b.set(x, y, fill_c, fill_lv)
+
+    # Crisp dark top border between notches and tabs
+    for dx in range(w):
+        if dx not in notch_set and dx not in tab_set:
+            b.set(x0 + dx, y0, 0, 1)
+
+    # Protruding interlocking code-block TABS rising above top edge!
+    for tx in tab_xs:
+        for ty in range(y0 - 4, y0 + 1):
+            for x in range(x0 + tx, x0 + tx + 11):
+                b.set(x, ty, top_c if ty < y0 - 1 else fill_c, top_lv if ty < y0 - 1 else fill_lv)
+        b.line(x0 + tx, y0 - 4, x0 + tx + 10, y0 - 4, hi_c, hi_lv)
+        b.line(x0 + tx - 1, y0 - 4, x0 + tx - 1, y0, 0, 1)
+        b.line(x0 + tx + 11, y0 - 4, x0 + tx + 11, y0, 0, 1)
+        b.line(x0 + tx - 1, y0 - 5, x0 + tx + 11, y0 - 5, 0, 1)
+
+    # Crisp dark borders around hedge & code-block notches
+    b.line(x0, y0, x0, y0 + h - 1, 0, 1)
+    b.line(x0 + w - 1, y0, x0 + w - 1, y0 + h - 1, 0, 1)
+    b.line(x0, y0 + h - 1, x0 + w - 1, y0 + h - 1, 0, 1)
+    for nx in notch_xs:
+        b.line(x0 + nx, y0, x0 + nx, y0 + 5, 0, 1)
+        b.line(x0 + nx + 11, y0, x0 + nx + 11, y0 + 5, 0, 1)
+        b.line(x0 + nx, y0 + 5, x0 + nx + 11, y0 + 5, 0, 1)
+
+
 def make_s12_meadow_bg() -> ba.PixelBuf:
-    """Medium Maze Meadow backdrop (384x240, transparent sky above y=82 so muted overcast 01_sky shows).
-    Features dark hedge treeline, deep meadow turf (so 5 pale-stone sliding tiles & gleaming silver-bezel
-    obsidian gem pop brightest in frame!), LIGHTER COOL-GREY NOTCHED WALL centre-right (x=184..278,
-    y=62..162) where dark Grim stands in crystal-clear silhouette, and obsidian-keystoned hedge arch far-right!
+    """Shot 12 Maze Meadow (384x240) built to Shot 01's 5-plane richness:
+      1) Sky (transparent above treeline so cool slate-lavender 01_sky + clouds show)
+      2) Far plane: distant Paint Peak summit peeking above treeline right (already drained grey from Shot 10!)
+      3) Mid plane: receding perspective rows of leafy code-block hedges with interlocking notches & tabs
+         + Shot 01 round pixel trees peeking behind the maze
+      4) Action plane: light-grey notched stone wall capped with trimmed hedge (Grim reads razor-clear!),
+         OBSIDIAN STONE ARCH (black stone 54/55, gleaming silver rim, diamond keystone socket, interior
+         descending stone steps), lush material meadow grass with tufts & tiny white flowers
+      5) Foreground framing: trimmed code-hedge corner bottom-right (bunny's organic bush drawn in JS)!
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
 
-    # 1. Dark hedge treeline silhouette behind the maze (y=76..138)
+    # --- PLANE 2 (FAR): Distant Paint Peak summit (drained monochrome grey since Shot 10!) peeking above treeline right ---
+    px_c, py_t, py_b = 350, 26, 92
+    for y in range(py_t, py_b):
+        p = (y - py_t) / float(py_b - py_t)
+        hw = 5.0 + p * 38.0
+        for x in range(max(0, int(px_c - hw)), min(ba.W, int(px_c + hw) + 1)):
+            dy_d = 49 + int(3 * math.sin((x - px_c) * 0.30))
+            dm_d = 69 + int(3 * math.cos((x - px_c) * 0.25))
+            lit_s = x < px_c + hw * 0.22
+            if y < dy_d:
+                b.set(x, y, 52 if lit_s else 49, 2)
+            elif y < dm_d:
+                b.set(x, y, 49 if lit_s else 50, 2)
+            else:
+                b.set(x, y, 50 if lit_s else 51, 2)
+    b.rect(px_c - 4, py_t - 4, 8, 5, 50, 2)
+    b.line(px_c - 4, py_t - 4, px_c + 3, py_t - 4, 48, 3)
+
+    # Far wooded treeline hill + Shot 01 round pixel trees framing north edge of Maze Meadow
     for x in range(ba.W):
-        crest = int(80 + math.sin(x * 0.045) * 4 + math.cos(x * 0.11) * 3)
-        for y in range(crest, 139):
-            n = ba.vnoise(x * 0.10, y * 0.10, seed=121)
-            c = 32 if (y < crest + 10 and n > 0.05) else (3 if n > -0.25 else 1)
-            b.set(x, y, c, 1)
+        crest = int(78 - math.sin(x * 0.025 + 0.3) * 6 - math.cos(x * 0.06) * 3)
+        for y in range(crest, 138):
+            b.set(x, y, 32 if y < crest + 10 else 58, 1)
+    for tx, ty, tr, sd in (
+        (26, 86, 12, 1), (56, 82, 14, 2), (92, 84, 13, 3), (128, 80, 15, 4),
+        (164, 84, 13, 5), (206, 82, 12, 6), (254, 84, 12, 7), (358, 92, 13, 8),
+    ):
+        _stamp_round_tree(b, tx, ty, tr, sd)
 
-    # 2. Deep meadow lawn foreground (y=138..239) with subtle dark-green grass texture
-    for y in range(138, ba.H):
+    # --- PLANE 3 (MID): Receding perspective rows of Maze Meadow interlocking code-block hedges! ---
+    # Row A (furthest perspective maze hedges, y=82..106)
+    _stamp_code_hedge(b, 18, 84, 72, 22, notch_xs=(14, 46), tab_xs=(30,), seed=121, depth=2)
+    _stamp_code_hedge(b, 102, 82, 78, 24, notch_xs=(24,), tab_xs=(8, 52), seed=122, depth=2)
+    # Row B (mid-distance perspective hedges with narrow sunlit meadow lane between them, y=104..136)
+    for y in range(104, 140):
+        for x in range(0, 188):
+            b.set(x, y, 32 if ((x + y) & 1) else 3, 2 if y < 118 else 1)
+    _stamp_code_hedge(b, 26, 104, 68, 30, notch_xs=(20,), tab_xs=(44,), seed=123, depth=1)
+    _stamp_code_hedge(b, 108, 102, 72, 32, notch_xs=(42,), tab_xs=(14,), seed=124, depth=1)
+
+    # --- PLANE 4 (ACTION): Material lush meadow lawn, light-grey notched stone wall, OBSIDIAN STONE ARCH! ---
+    for y in range(134, ba.H):
         for x in range(ba.W):
-            n = ba.vnoise(x * 0.07, y * 0.09, seed=122)
+            n = ba.vnoise(x * 0.10, y * 0.12, seed=125)
             by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
-            v = n + by * 0.35
-            c = 32 if v > 0.12 else (3 if v > -0.28 else 1)
-            b.set(x, y, c, 2 if v > 0.1 else 1)
-    # Subtle tiny grass blades in meadow lawn
-    for gx, gy in ((52, 214), (104, 218), (176, 216), (228, 206), (296, 202), (344, 194)):
-        b.line(gx, gy, gx - 1, gy - 3, 35, 2)
-        b.line(gx + 2, gy, gx + 3, gy - 4, 32, 2)
+            v = n + by * 0.26
+            c = 35 if v > 0.28 else (32 if v > -0.14 else 3)
+            b.set(x, y, c, 2 if y < 216 else 1)
+    # Crisp meadow grass tufts & scattered tiny white flowers across the lawn (zero camo blobs!)
+    for gx, gy in (
+        (42, 214), (88, 220), (138, 212), (186, 222), (234, 204), (278, 214),
+        (64, 152), (156, 150), (218, 174), (266, 182), (298, 194),
+    ):
+        _stamp_grass_tuft(b, gx, gy, bright=(gy < 190))
+    for fx, fy in ((54, 206), (118, 218), (196, 208), (244, 192), (274, 174), (94, 150)):
+        b.set(fx, fy, 7, 3)
+        b.set(fx + 1, fy, 48, 3)
+        b.set(fx, fy + 1, 35, 2)
 
-    # 3. LIGHTER COOL-GREY NOTCHED PARAPET / WALL beside arch (x=184..278, y=62..162)
-    # Intentionally bright pale cool-grey (49/48/50) so dark obsidian Grim stands out razor-clear!
-    wx0, wx1, wy0, wy1 = 184, 278, 62, 162
+    # Light-grey notched stone wall centre-right (x=184..274, y=68..160) — kept pale cool-grey so Grim reads razor-clear!
+    # Capped with a neatly trimmed code-block hedge strip along top!
+    wx0, wx1, wy0, wy1 = 184, 274, 68, 160
     for y in range(wy0, wy1):
         for x in range(wx0, wx1):
-            # Signature code-block top notch cutout (x=222..240, y=62..69)
-            if 222 <= x <= 240 and y < 70:
+            if 220 <= x <= 238 and y < 76:
                 continue
-            if y < wy0 + 6 or (222 <= x <= 240 and y == 70):
+            if y < wy0 + 6 or (220 <= x <= 238 and y == 76):
                 b.set(x, y, 48, 3)
-            elif y >= wy1 - 12:
+            elif y >= wy1 - 10:
                 b.set(x, y, 50, 2)
             else:
-                course = (y - wy0) // 12
-                mortar = ((y - wy0) % 12 == 0) or (((x - wx0) + (course & 1) * 12) % 24 == 0)
+                course = (y - wy0) // 11
+                mortar = ((y - wy0) % 11 == 0) or (((x - wx0) + (course & 1) * 11) % 22 == 0)
                 b.set(x, y, 50 if mortar else 49, 2 if not mortar else 1)
-    # Crisp dark borders around cool-grey wall & code-block notch
-    b.line(wx0, wy0, 222, wy0, 0, 1)
-    b.line(240, wy0, wx1, wy0, 0, 1)
-    b.line(222, wy0, 222, 70, 0, 1)
-    b.line(240, wy0, 240, 70, 0, 1)
-    b.line(222, 70, 240, 70, 0, 1)
+    # Trimmed leafy hedge cap sitting atop left & right sections of the light-grey stone wall!
+    _stamp_code_hedge(b, wx0 - 1, wy0 - 8, 38, 9, notch_xs=(), tab_xs=(12,), seed=126, depth=0)
+    _stamp_code_hedge(b, 238, wy0 - 8, 37, 9, notch_xs=(), tab_xs=(14,), seed=127, depth=0)
     b.line(wx0, wy0, wx0, wy1, 0, 1)
+    b.line(220, wy0, 220, 76, 0, 1)
+    b.line(238, wy0, 238, 76, 0, 1)
+    b.line(220, 76, 238, 76, 0, 1)
     b.line(wx0, wy1, wx1, wy1, 0, 1)
 
-    # 4. Obsidian-Keystoned Hedge Arch far-right (x=278..342, y=56..162)
-    ax0, ax1, ay0, ay1 = 278, 342, 56, 162
+    # OBSIDIAN STONE ARCH far-right (x=274..344, y=54..160):
+    # Black cut obsidian stone (54/55) + gleaming silver rim (49/48/7) + diamond keystone socket + interior steps!
+    ax0, ax1, ay0, ay1 = 274, 344, 54, 160
     for y in range(ay0, ay1):
         for x in range(ax0, ax1):
-            n = ba.vnoise(x * 0.16, y * 0.16, seed=125)
-            # Dark trimmed leafy hedge arch body
-            if y < ay0 + 4:
-                b.set(x, y, 35 if n > 0 else 32, 2)
+            course = (y - ay0) // 8
+            mortar = ((y - ay0) % 8 == 0) or (((x - ax0) + (course & 1) * 8) % 16 == 0)
+            is_rim = (x in (ax0 + 1, ax0 + 2, ax1 - 2, ax1 - 3) or y in (ay0 + 1, ay0 + 2))
+            if is_rim:
+                b.set(x, y, 48 if (x <= ax0 + 2 or y <= ay0 + 2) else 49, 3)
+            elif mortar:
+                b.set(x, y, 0, 0)
             else:
-                b.set(x, y, 32 if n > 0.15 else 3, 1)
+                h = ((x // 16) * 7 + course * 19) & 3
+                b.set(x, y, 54 if (h == 0 or x < ax0 + 14) else 55, 1)
     b.rect(ax0, ay0, ax1 - ax0, 1, 0, 1)
     b.line(ax0, ay0, ax0, ay1, 0, 1)
-    b.line(ax1, ay0, ax1, ay1, 0, 1)
+    b.line(ax1 - 1, ay0, ax1 - 1, ay1, 0, 1)
+    # Recessed arched dark interior mouth (x=290..328, y=82..160) with subtle silver arch rim & descending steps!
+    acx, acy = 309, 98
+    for y in range(80, 160):
+        for x in range(286, 333):
+            in_arch = (y >= acy and 291 <= x <= 327) or (y < acy and ((x - acx) / 18.0) ** 2 + ((y - acy) / 17.0) ** 2 <= 1.0)
+            in_silver = (not in_arch) and (
+                (y >= acy and 288 <= x <= 330)
+                or (y < acy and ((x - acx) / 21.0) ** 2 + ((y - acy) / 20.0) ** 2 <= 1.0)
+            )
+            if in_arch:
+                # Dark obsidian passage interior with subtle hint of descending stone steps at bottom!
+                if y >= 128 and (y - 128) % 8 in (0, 1) and 294 <= x <= 324:
+                    b.set(x, y, 54 if y >= 144 else 51, 1)
+                else:
+                    b.set(x, y, 0 if y < 120 else 55, 0)
+            elif in_silver:
+                b.set(x, y, 48 if x < acx else 49, 3)
 
-    # Recessed dark archway mouth (x=294..326, y=80..162) with stone frame
-    b.rect(292, 78, 36, 84, 54, 1)
-    b.rect(294, 80, 32, 82, 0, 0)
-    b.rect(296, 82, 28, 80, 55, 0)
-    # Gleaming Obsidian Diamond Keystone centered atop arch (310, 69)
+    # Gleaming Obsidian Diamond Keystone Socket centred atop obsidian arch (309, 68)
     for dy in range(-7, 8):
         for dx in range(-7, 8):
             md = abs(dx) + abs(dy)
             if md == 7:
-                b.set(310 + dx, 69 + dy, 48, 3)
+                b.set(309 + dx, 68 + dy, 48, 3)
             elif md == 6:
-                b.set(310 + dx, 69 + dy, 7 if (dx <= 0 and dy <= 0) else 49, 3)
+                b.set(309 + dx, 68 + dy, 7 if (dx <= 0 and dy <= 0) else 49, 3)
             elif md < 6:
-                b.set(310 + dx, 69 + dy, 50 if (dx < 0 and dy < 0 and md >= 3) else 55, 1)
-    b.set(308, 67, 7, 3)
+                b.set(309 + dx, 68 + dy, 50 if (dx < 0 and dy < 0 and md >= 3) else 55, 1)
+    b.set(307, 66, 7, 3)
+
+    # --- PLANE 5 (FOREGROUND FRAMING): Trimmed code-block hedge corner bottom-right (x=318..383, y=198..239) ---
+    _stamp_code_hedge(b, 318, 200, 66, 40, notch_xs=(14,), tab_xs=(36,), seed=129, depth=0)
     return b
 
 
