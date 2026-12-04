@@ -1,0 +1,185 @@
+"""The kids desk (#86 step 3, owner 2026-11-30): a preset, not a policy.
+
+Offered at the end of the setup (runtime/system/setup_ui.py's `kids` step)
+and turned off by Settings' plain Grown-up desk row: Paint, Music and My Art
+on the home and the desk, Make where Editor Junior is (owner, 2026-12-01: a
+player-style board's kids desk plays, the browser makes), the larger Text
+size that keeps the desk, a new make the kid's own copy of the Junior
+starter, and Settings' harmless rows alone (owner, 2026-12-04). Every test
+drives the console's own verbs on the P4's desk and the T-Deck's 320x240."""
+
+import pytest
+
+from runtime import host_app
+from runtime import setup_ui
+from runtime import uitree as ui
+from ws_helpers import ship_shelf
+
+DT = 1 / 30
+KIDS = ["Paint", "Music", "My Art"]
+
+
+def _ws(tmp_path, board, setup=False):
+    if board == "p4":
+        ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600), font_scale=1,
+                                        windowed=True, panel_diagonal_in=7.0, setup=setup)
+    elif board == "guition_p4":
+        ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(800, 1280), font_scale=1,
+                                        windowed=True, panel_diagonal_in=10.1, setup=setup)
+    else:
+        ws = host_app.build_workstation(str(tmp_path / "carts"), setup=setup)
+    ship_shelf(ws, "device")
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        drv.frame(DT)
+    return ws, drv
+
+
+def _titles(ws, tab):
+    return [c.get("title") for c in ws.home.launcher_items(ws.carts.all, tab) if c.get("path")]
+
+
+@pytest.mark.parametrize("board", ["p4", "tdeck"])
+def test_the_kids_desk_shows_its_apps_and_the_grown_up_desk_gives_back_the_rest(tmp_path, board):
+    ws, _drv = _ws(tmp_path, board)
+    apps, tabs, games = _titles(ws, "apps"), ws.home.home_tabs(), _titles(ws, "games")
+    assert len(apps) > len(KIDS) and "My Art" not in apps
+    ws.toggles.set_kids_desk(True)
+    assert ws.kids_desk and ws.system.get("kids_desk")
+    assert _titles(ws, "apps") == KIDS
+    assert _titles(ws, "games") == games, "Play keeps every game"
+    # Make where Editor Junior is: the desk's; the T-Deck's kids desk plays
+    want = tabs if board == "p4" else tabs[:-1]
+    assert ws.home.home_tabs() == want
+    ws.toggles.set_kids_desk(False)
+    assert not ws.kids_desk and ws.system.get("kids_desk") is None
+    assert _titles(ws, "apps") == apps and ws.home.home_tabs() == tabs
+
+
+def test_the_desk_column_holds_play_projects_and_the_kids_apps(tmp_path):
+    ws, drv = _ws(tmp_path, "p4")
+    ws.home.open_desk()
+    desk = ws.wm._backdrop_layer
+    before = [k for k, _l, _c in desk._icon_catalog()]
+    ws.toggles.set_kids_desk(True)
+    drv.frame(DT)
+    assert [k for k, _l, _c in desk._icon_catalog()] == ["play", "projects", "artwork", "jukebox", "myart"]
+    assert [r[0] for r in desk._icon_rects()][-1] == "myart", "the column was laid out again"
+    ws.toggles.set_kids_desk(False)
+    assert [k for k, _l, _c in desk._icon_catalog()] == before
+
+
+def test_a_new_make_on_the_kids_desk_is_a_junior_copy_of_the_starter(tmp_path):
+    ws, _drv = _ws(tmp_path, "p4")
+    ws.toggles.set_kids_desk(True)
+    starter = ws.home.starter()
+    ws.home.set_home_tab("make")
+    ws.home.new_cart_and_edit()
+    assert ws.cart["path"] != starter["path"] and ws.carts.is_own(ws.cart)
+    assert ws.editor_app.junior_for(), "the copy opens in Editor Junior"
+
+
+def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):
+    ws, _drv = _ws(tmp_path, "p4")
+    made = ws.home.new_make()
+    assert made["title"] == "New Cart"
+
+
+def test_the_tdeck_kids_desk_offers_no_make(tmp_path):
+    """No Make tab, no empty Mine's "+ New", and a home on Make moves to
+    Games as the desk turns on."""
+    ws, _drv = _ws(tmp_path, "tdeck")
+    ws.home.set_home_tab("make")
+    ws.toggles.set_kids_desk(True)
+    assert ws.launcher.tab == "games"
+    ws.home.set_home_tab("make")
+    assert ws.launcher.tab == "games"
+    ws.home.step_home_tab(1)
+    ws.home.step_home_tab(1)
+    ws.home.step_home_tab(1)
+    assert ws.launcher.tab == "apps"
+    mine = ws.home.launcher_items(ws.carts.all, "mine")
+    assert all(c.get("path") for c in mine), "an empty Mine holds no + New"
+
+
+def test_the_kids_desk_takes_the_larger_text_size_that_keeps_the_class(tmp_path):
+    """The Guition P4's 800x1280 lays out as a handheld either way, so it
+    takes Large; the Waveshare's 1024x600 would lose the desk (and Junior)
+    at Large, so it keeps Normal. Grown-up desk puts back what it replaced."""
+    ws, _drv = _ws(tmp_path, "guition_p4")
+    assert ws.look.font_scales() == (1, 2)
+    ws.toggles.set_kids_desk(True)
+    assert ws.look.font_scale == 2 and ws.system.get("font_scale") == 2
+    ws.toggles.set_kids_desk(False)
+    assert ws.look.font_scale == 1 and ws.system.get("font_scale") == 1
+    ws2, _drv2 = _ws(tmp_path / "p4", "p4")
+    ws2.toggles.set_kids_desk(True)
+    assert ws2.look.font_scale == 1 and ws2.metric_class == "desk"
+
+
+def test_the_kids_desk_is_kept_across_a_boot(tmp_path):
+    ws, _drv = _ws(tmp_path, "tdeck")
+    ws.toggles.set_kids_desk(True)
+    again, _drv2 = _ws(tmp_path, "tdeck")
+    assert again.kids_desk and _titles(again, "apps") == KIDS
+
+
+def _stops(ws, drv):
+    ws.mark_dirty()
+    for _ in range(3):
+        drv.frame(DT)
+    return set(ws.settings_layer.rows.engine.stop_kinds())
+
+
+@pytest.mark.parametrize("board", ["p4", "tdeck"])
+def test_settings_on_the_kids_desk_shows_its_harmless_rows_and_the_grown_up_desk(tmp_path, board):
+    """Owner, 2026-12-04: "it still needs non destructive settings eg
+    appearance". One Settings, its rows filtered by the preset."""
+    ws, drv = _ws(tmp_path, board)
+    ws.open_settings()
+    full = _stops(ws, drv)
+    assert "kids_on" in full and "grown_up" not in full and "password" in full
+    ws.toggles.set_kids_desk(True)
+    kids = _stops(ws, drv)
+    assert "grown_up" in kids and "appearance" in kids and "volume" in kids
+    for row in ("wifi", "password", "services", "update_online", "permissions", "log",
+                "setup", "kids_on", "tz", "name"):
+        assert row not in kids, row
+    ws.toggles.set_kids_desk(False)
+    assert _stops(ws, drv) == full
+
+
+def test_setup_offers_the_kids_desk_and_drops_make_where_the_desk_plays(tmp_path):
+    ws, drv = _ws(tmp_path, "tdeck", setup=True)
+    for _ in range(5):
+        drv.frame(DT)
+    sl = ws.settings_layer
+    order = sl.setup.order
+    assert order[-2:] == ["kids", "make"]
+    eng = sl.setup.engine
+
+    def kids(on):
+        def run():
+            setup_ui.s.kids = on
+            setup_ui.kids_set()
+        eng.run(run)
+        ui.commit(eng)
+    kids(True)
+    assert ws.kids_desk and sl.setup.order[-1] == "kids" and setup_ui.s.where == "Step 6 of 6"
+    kids(False)
+    assert not ws.kids_desk and sl.setup.order[-1] == "make"
+
+
+def test_setup_on_the_desk_keeps_make_with_the_kids_desk(tmp_path):
+    ws, drv = _ws(tmp_path, "p4", setup=True)
+    for _ in range(5):
+        drv.frame(DT)
+    sl = ws.settings_layer
+    eng = sl.setup.engine
+
+    def run():
+        setup_ui.s.kids = True
+        setup_ui.kids_set()
+    eng.run(run)
+    ui.commit(eng)
+    assert ws.kids_desk and sl.setup.order[-2:] == ["kids", "make"]

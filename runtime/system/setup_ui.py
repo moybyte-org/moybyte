@@ -15,11 +15,14 @@ at a time:
   type): whether one is set, and Choose a password, which opens Settings'
   own page (`password_ui.py`) over this one; a save there brings the setup
   back on this step.
-- Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump's
-  cover as the home shows it, and Make a game: the kid's own copy of Moy's
-  Jump made (`CartManager.dup`) and opened to change
-  (`Workstation.open_in_editor`: Editor Junior where the glass holds it,
-  the Editor else).
+- Kids desk: the kids desk's switch (`SettingsToggles.set_kids_desk`),
+  applied at once, Settings' Grown-up desk its way back.
+- Make (where Moy's Jump is on the shelf, and not on a kids desk without
+  Editor Junior, which plays and does not make: `Home.makes`): the
+  hand-over, Moy's Jump's cover as the home shows it, and Make a game: the
+  kid's own copy of Moy's Jump made (`CartManager.dup`) and opened to
+  change (`Workstation.open_in_editor`: Editor Junior where the glass holds
+  it, the Editor else).
 
 Each step is set as the home's details pane sets a card: its title in the
 title face, one dim line of why under it, and what it asks on a card of
@@ -45,8 +48,7 @@ import ssh_service as _ssh
 from chrome import theme_modes
 from settings_layer import NAME_MAX
 
-STEPS = ("hello", "look", "wifi", "name", "password", "make")
-JUMP = "moybyte.moys_jump.moy"      # the first make's starter (system_carts/)
+STEPS = ("hello", "look", "wifi", "name", "password", "kids", "make")
 MODES = ("light", "dark")
 MODE_WORDS = ("Day", "Night")
 MODE_ICONS = ("sun", "moon")
@@ -68,7 +70,7 @@ s = ui.state(
     named=False,
     pw_set=False,
     pw_says="",
-    jump=False,
+    kids=False,
     moy=ui.IMAGE,
     jump_pic=ui.IMAGE,
 )
@@ -88,17 +90,10 @@ def _steps(sl):
         out.append("name")
         if sl.row_index("password") is not None:
             out.append("password")
-    if jump_cart(ws) is not None:
+    out.append("kids")
+    if ws.home.starter() is not None and ws.home.makes():
         out.append("make")
     return out
-
-
-def jump_cart(ws):
-    """Moy's Jump on the shelf, or None."""
-    for cart in ws.carts.all:
-        if str(cart.get("path") or "").rsplit("/", 1)[-1] == JUMP:
-            return cart
-    return None
 
 
 def _go(step):
@@ -185,8 +180,8 @@ def opened():
     s.name_hint = _ssh.default_name()
     import password_ui
     s.pw_says = password_ui.SAYS
-    s.jump = "make" in sl.setup.order
-    cart = jump_cart(sl.ws) if s.jump else None
+    s.kids = sl.ws.kids_desk
+    cart = sl.ws.home.starter()
     if cart is not None:
         s.jump_pic = ui.image.cart(cart["path"])
     s.moy = _moy(sl)
@@ -272,9 +267,18 @@ def make():
     what the kid made (moy_seed)."""
     sl = _sl()
     ws = sl.ws
-    cart = jump_cart(ws)
+    cart = ws.home.starter()
     own = None if cart is None else ws.carts.dup(cart)
     sl.setup_done(None if own is None else lambda: ws.open_in_editor(own))
+
+
+def kids_set():
+    """The kids desk's switch: applied at once, and the steps after it
+    those the desk it chose takes (a kids desk without Junior has no Make)."""
+    sl = _sl()
+    sl.ws.toggles.set_kids_desk(s.kids)
+    sl.setup.order = _steps(sl)
+    _go("kids")
 
 
 ui.hook("opened", opened)
@@ -282,6 +286,7 @@ ui.hook("setup_poll", poll, takes="arg")
 ui.hook("mode_set", mode_set)
 ui.hook("name_typed", name_typed)
 ui.hook("name_kept", name_kept)
+ui.hook("kids_set", kids_set)
 ui.action("next", "Next", next_)
 ui.action("skip_all", "Skip setup", skip_all)
 ui.action("use_theme", "Use", use_theme, takes="row")
@@ -349,6 +354,13 @@ def password():
     _foot("{pw_set?Next:Skip}")
 
 
+def kids():
+    _head("A kids desk?", "Only the apps a kid needs. Grown-up desk, in Settings, turns it off.")
+    with ui.group("", look="card"):
+        ui.toggle("Kids desk", "kids", on="kids_set", hint="{kids?Turn off:Turn on}")
+    _foot("{kids?Next:Skip}")
+
+
 def make_step():
     with ui.group("", gap="{@desk?8:6}"):
         ui.picture(image="jump_pic", side="{@desk?120:64}")
@@ -364,7 +376,7 @@ def make_step():
 def setup_page():
     with ui.page(""):
         ui.switch("step", {"hello": hello, "look": look, "wifi": wifi, "name": name,
-                           "password": password, "make": make_step})
+                           "password": password, "kids": kids, "make": make_step})
 
 
 class SetupPage:

@@ -30,6 +30,7 @@ import cron as _cron
 from achievements import is_proc as _is_ach_proc
 from moy_store_base import needs_why as _needs_why
 from player_fit import touches as _touches
+import layout_base as _lb
 
 RESUME_MAX = 512        # the kernel's resume record's bytes (MOY_KERNEL_RESUME_MAX)
 
@@ -53,6 +54,15 @@ def _with_cron(rec, json):
             break
         text = more
     return text
+
+
+# The kids desk (#86, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
+# apps it shows, in this order -- Paint, Music, and My Art, the console's
+# pictures (the spec's "Photos") -- and the starter a new make copies where
+# Editor Junior is, Moy's Jump (docs/junior_learning_2026-12.md).
+KIDS_APPS = ("artwork", "jukebox", "myart")
+STARTER = "moybyte.moys_jump.moy"
+HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
 
 # The home's arrangements by the layout's `home` value
@@ -174,7 +184,7 @@ class Home:
         try:
             rec = json.loads(text)
             tab = rec.get("tab")
-            if tab in [t for t, _l in HOME_TABS]:
+            if tab in self.home_tabs():
                 self.set_home_tab(tab)
             q = rec.get("search") or ""
             if q:
@@ -276,7 +286,7 @@ class Home:
         on a read-only store (a device without SD writes) or a failed write --
         `carts.new()` returns None and the home simply stays up."""
         ws = self.ws
-        new = ws.carts.new()
+        new = self.new_make()
         if new is None:
             return
         # Select the new cart on the home that made it, so backing out of the
@@ -287,6 +297,59 @@ class Home:
                 grid.sel = i
                 break
         ws.open_in_editor(new)
+
+    def new_make(self):
+        """A new make: on the kids desk where Editor Junior is, the kid's own
+        copy of the starter, which opens in Junior; else a fresh game
+        (`CartManager.new`). The cart as the shelf holds it, or None."""
+        ws = self.ws
+        starter = self.starter() if ws.kids_desk and self.junior_here() else None
+        return ws.carts.dup(starter) if starter is not None else ws.carts.new()
+
+    def starter(self):
+        """Moy's Jump on the shelf (`STARTER`), or None."""
+        for cart in self.ws.carts.all:
+            if str(cart.get("path") or "").rsplit("/", 1)[-1] == STARTER:
+                return cart
+        return None
+
+    def junior_here(self):
+        """Whether the Editor opens a cart in Editor Junior here: on the
+        desk's metrics (`EditorApp._junior_takes`)."""
+        return _lb.metric_class() == _lb.DESK
+
+    def makes(self):
+        """Whether the home offers making (the Make tab, an empty Mine's
+        "+ New"): everywhere but the kids desk without Editor Junior, where a
+        kid plays and makes in the browser (owner, 2026-12-01: "Kids are
+        supposed to just play on a player style console, they use browser
+        to make")."""
+        return not self.ws.kids_desk or self.junior_here()
+
+    def home_tabs(self):
+        """The home's tab ids in order: Make only where it `makes`."""
+        return HOME_TAB_IDS if self.makes() else HOME_TAB_IDS[:-1]
+
+    def shown_apps(self, carts):
+        """[(app, cart)]: the registered apps the home's Apps tab and the
+        desk's column show, each with the cart of `carts` it rides on (an
+        app no cart carries is none: open_app could not open it). The kids
+        desk's are KIDS_APPS; else every app but the WM's HIDDEN_APPS."""
+        ws = self.ws
+        apps = getattr(ws, "app_layers", ())
+        if ws.kids_desk:
+            by = dict((a.id, a) for a in apps)
+            apps = [by[k] for k in KIDS_APPS if k in by]
+        else:
+            hidden = getattr(ws.wm, "HIDDEN_APPS", ())
+            apps = [a for a in apps if a.id not in hidden]
+        out = []
+        for app in apps:
+            for c in carts:
+                if app.is_app(c):
+                    out.append((app, c))
+                    break
+        return out
 
     def home_key(self):
         """The HOME key (owner, 2026-10-13: back out one level, everywhere).
@@ -385,8 +448,9 @@ class Home:
                  that are not the kid's own (`CartManager.is_own`), not a
                  registered app's and not app- or tool-typed;
           mine   the kid's own carts (made, or taken to make their own);
-          apps   the registered apps' carts (minus the WM's HIDDEN_APPS),
-                 then the installed app- and tool-typed carts no app claims;
+          apps   the registered apps' carts (`shown_apps`), then, but on the
+                 kids desk, the installed app- and tool-typed carts no app
+                 claims;
           make   "+ New" first, then every editable cart (`_make_items`).
 
         The first three hold only what runs here (`runs_here`): a cart
@@ -408,16 +472,9 @@ class Home:
         carts = self.runs_here(carts)
         own = ws.carts.is_own
         if tab == "apps":
-            hidden = getattr(ws.wm, "HIDDEN_APPS", ())
-            out = []
-            for app in getattr(ws, "app_layers", ()):
-                if app.id in hidden:
-                    continue
-                for c in carts:
-                    if app.is_app(c):
-                        out.append(c)
-                        break
-            out.extend(self.unclaimed_apps(carts))
+            out = [c for _app, c in self.shown_apps(carts)]
+            if not ws.kids_desk:
+                out.extend(self.unclaimed_apps(carts))
             return out
         out = []
         for c in carts:
@@ -428,7 +485,7 @@ class Home:
                     out.append(c)
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
-        if tab == "mine" and not out and manage:
+        if tab == "mine" and not out and manage and self.makes():
             out.append(new_tile())
         return out
 
@@ -538,6 +595,8 @@ class Home:
         the card it last had."""
         ws = self.ws
         lw = grid or ws.launcher
+        if tab not in self.home_tabs():
+            tab = HOME_TAB_IDS[0]
         if tab == lw.tab:
             return
         sel = lw.selected()
@@ -554,12 +613,25 @@ class Home:
         lw._scroll_to_sel()
         ws.frame_state.dirty = True
 
+    def preset_moved(self):
+        """The kids desk turned on or off: the home off a tab it no longer
+        offers, and every card list read again (the Apps tab's apps, an
+        empty Mine's "+ New")."""
+        ws = self.ws
+        lw = ws.launcher
+        if lw.tab not in self.home_tabs():
+            self.set_home_tab(HOME_TAB_IDS[0])
+        lw.set_items(self.launcher_view_items())
+        if ws.projects_grid is not None:
+            ws.projects_grid.set_items(self.launcher_view_items(ws.projects_grid))
+        ws.mark_dirty()
+
     def step_home_tab(self, d, grid=None):
         """The tab `d` steps from the active one, clamped (the keys' tab row)."""
         ws = self.ws
         grid = grid or ws.launcher
-        ids = [t for t, _l in HOME_TABS]
-        i = ids.index(grid.tab) + d
+        ids = self.home_tabs()
+        i = ids.index(grid.tab) + d if grid.tab in ids else 0
         self.set_home_tab(ids[max(0, min(len(ids) - 1, i))], grid)
 
     def select_cart(self, cart):

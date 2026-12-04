@@ -143,7 +143,7 @@
     "open_with": [3, 7],
     "pick": [3, 25],
     "script_console": [8, 6],
-    "settings": [60, 44],
+    "settings": [64, 45],
     "settings_achievements": [61, 62],
     "settings_licence": [33, 53],
     "settings_licences": [38, 68],
@@ -425,6 +425,15 @@
     "junior_win_narrow": [0, 0],
     "junior_win_wide": [1, 0]
   },
+  "p4_1024x600_cs2_fs1_kids": {
+    "desk": [0, 0],
+    "desk_window_projects": [0, 0],
+    "launcher": [0, 0],
+    "launcher_apps": [31, 10],
+    "launcher_make": [0, 0],
+    "launcher_mine": [0, 0],
+    "settings": [40, 25]
+  },
   "p4_1024x600_cs2_fs1_moy_day": {
     "about": [11, 6],
     "app_appearance": [39, 28],
@@ -549,6 +558,15 @@
   "p4_1024x600_cs2_fs1_procs": {
     "desk_close_refusal": [6, 4],
     "desk_two_games": [3, 7]
+  },
+  "p4_1024x600_cs2_fs1_setup": {
+    "setup_hello": [9, 8],
+    "setup_kids": [10, 10],
+    "setup_look": [17, 16],
+    "setup_make": [9, 8],
+    "setup_name": [8, 8],
+    "setup_password": [11, 12],
+    "setup_wifi": [11, 11]
   },
   "p4_1024x600_cs2_fs1_status": {
     "status_desk_bar": [0, 0],
@@ -993,6 +1011,12 @@
     "launcher_make": [0, 0],
     "launcher_mine": [0, 0]
   },
+  "tdeck_320x240_fs1_kids": {
+    "launcher": [0, 0],
+    "launcher_apps": [0, 0],
+    "launcher_mine": [1, 0],
+    "settings": [11, 3]
+  },
   "tdeck_320x240_fs1_light": {
     "about": [11, 6],
     "app_appearance": [12, 3],
@@ -1158,6 +1182,15 @@
     "pad_play_sheet": [9, 11],
     "pad_settings": [10, 4],
     "pad_sysmenu": [3, 12]
+  },
+  "tdeck_320x240_fs1_setup": {
+    "setup_hello": [10, 9],
+    "setup_kids": [15, 10],
+    "setup_look": [19, 16],
+    "setup_make": [10, 8],
+    "setup_name": [13, 8],
+    "setup_password": [16, 12],
+    "setup_wifi": [16, 11]
   },
   "tdeck_320x240_fs1_status": {
     "status_bar_focus": [0, 0],

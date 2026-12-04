@@ -600,6 +600,7 @@ class Workstation:
         self.binding = CanvasBinding(self)
         self.perf = PerfMeters(self)
         self.toggles = SettingsToggles(self)
+        self.kids_desk = False          # the kids desk's preset (`toggles.set_kids_desk`)
         self.saves = Saves(self)
         self.notices = Notices(self)
         self.osk = Osk(self)

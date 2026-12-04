@@ -21,6 +21,7 @@ where no on-screen keyboard came up:
   name         typed, Enter
   password     where none is set: Choose a password, typed twice, back on
                the setup, Next; else Next
+  kids desk    left off: Skip
   make         Make a game: the kid's own copy of Moy's Jump, opened in
                Editor Junior (a windowed board) or the full Editor (the
                fullscreen ones)
@@ -58,7 +59,7 @@ def _jfile(p):
             return f.read()
     except OSError:
         return None
-_jjump = _jsu.jump_cart(ws)
+_jjump = ws.home.starter()
 _jb = {
     'name': ws.system.get('name'), 'setup': ws.system.get('setup'),
     'theme': (ws.look.theme_name, ws.look.theme_variant),
@@ -364,6 +365,8 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
             if not pw_before:
                 _password(w)
             w.sub("next", "Next")
+        w.until("__import__('setup_ui').s.step == 'kids'", "the kids desk step")
+        w.sub("next", "Skip: the full desk")
         assert "make" in order, order
         w.until("__import__('setup_ui').s.step == 'make'", "the Make step")
         w.sub("make", "Make a game")
