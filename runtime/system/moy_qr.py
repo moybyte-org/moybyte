@@ -1,5 +1,8 @@
 """A QR encoder small enough to freeze into every board image (#197).
 
+Its callers: the web console's connection screen (a pairing url) and the stop
+card's Tell its maker (a crash report, `crash_qr.py`).
+
 WHY THIS EXISTS AT ALL. The web console's link is `http://<ip>/#t=TOKEN&b=ID`
 -- an IP, a single-use pairing token and the board's id, some 60 characters a
 kid would otherwise get from a 320x240 panel into a phone. Typed, it is a
@@ -17,13 +20,17 @@ THE SUBSET, and why each bound is where it is:
     not occur here -- and L buys the most payload per module, which is what
     keeps the code small enough to draw at a legible module size on a 320x240
     canvas.
-  * VERSIONS 1..4 (21x21 to 33x33). A paired url on the default port is ~30
-    bytes and lands in version 2 (32 at L); version 3 holds 53 and version 4
-    holds 78, so the range still covers every address this will ever carry --
-    an mDNS hostname, a non-default port, IPv4 with a long name. Above version 4 an EC
-    level's codewords split into multiple BLOCKS that must be interleaved, and
-    that machinery would be code no console reaches. `encode` raises rather
-    than silently truncating.
+  * VERSIONS 1..MAX_VERSION (21x21 up). A paired url on the default port is
+    ~30 bytes and lands in version 2 (32 at L). A crash report wants all the
+    room there is, and the bound is the smallest panel: MAX_VERSION is the
+    largest symbol a 320x240 console's stop card shows at 3 pixels a module
+    with its quiet zone (`crash_qr.MODULE_PX`; tests/test_crash_qr.py measures
+    it on the card): version 9, 53 modules, 183 pixels with the quiet zone.
+    From version 6 an EC level's codewords split into BLOCKS, each with its
+    own check codewords, interleaved codeword by codeword (`_interleave`);
+    from version 7 the symbol carries more alignment patterns and its version
+    in two 18-bit blocks (version 10's 16-bit byte count is past the bound).
+    `encode` raises rather than silently truncating.
   * ONE MASK, pattern 0 (`(row + col) % 2 == 0`), and the format bits say so.
     The spec lets an encoder pick any of the eight; picking the BEST one means
     rendering all eight and scoring each against four penalty rules, which is
@@ -47,16 +54,22 @@ drawing on and how many pixels a module is worth, and the four-module margin
 the spec asks for is a drawing decision, not an encoding one.
 """
 
-# Per version (index = version - 1), error correction level L, ONE block:
-# (total codewords, error-correction codewords, data codewords). The byte-mode
-# payload capacity is data - 2: the header is a 4-bit mode indicator plus an
-# 8-bit character count, and the 4-bit terminator then lands exactly on the
-# byte boundary (see _data_codewords).
-_CAP = ((26, 7, 19), (44, 10, 34), (70, 15, 55), (100, 20, 80))
+# Per version (index = version - 1), error correction level L, ISO/IEC 18004
+# table 9: (check codewords per block, blocks, data codewords each, blocks of
+# one more data codeword). The byte-mode payload capacity is the data less 2:
+# the header (a 4-bit mode indicator and an 8-bit count) and the 4-bit
+# terminator land together on a byte boundary.
+_BLOCKS = ((7, 1, 19, 0), (10, 1, 34, 0), (15, 1, 55, 0), (20, 1, 80, 0),
+           (26, 1, 108, 0), (18, 2, 68, 0), (20, 2, 78, 0), (24, 2, 97, 0),
+           (30, 2, 116, 0))
 
-MAX_VERSION = len(_CAP)
+MAX_VERSION = len(_BLOCKS)
 MASK = 0                       # the one mask pattern, see the module docstring
 QUIET = 4                      # modules of margin the SPEC asks a drawer for
+# The palette's white and black (chrome.NAMES "white" and "black"): a code is
+# drawn in them on every theme.
+LIGHT = 7
+DARK = 0
 
 # GF(256) with the QR primitive polynomial x^8+x^4+x^3+x^2+1 and generator 2.
 # _EXP is doubled to 512 entries so a log sum never needs a modulo.
@@ -122,9 +135,15 @@ def _ec_codewords(data, n):
     return rem
 
 
+def _data_count(version):
+    """Data codewords of `version` at EC level L, every block's."""
+    _ecn, n, d, n2 = _BLOCKS[version - 1]
+    return n * d + n2 * (d + 1)
+
+
 def capacity(version):
     """Byte-mode payload capacity of `version` at EC level L."""
-    return _CAP[version - 1][2] - 2
+    return _data_count(version) - 2
 
 
 def _pick_version(n):
@@ -160,6 +179,53 @@ def _data_codewords(data, dcw):
         out[i] = pad
         pad = 0x11 if pad == 0xEC else 0xEC
         i += 1
+    return out
+
+
+def _interleave(cw, version):
+    """The data codewords `cw` split into the version's blocks, each given its
+    check codewords, and read out a codeword of each block in turn: the data
+    first (a short block sits out the last round), then the checks."""
+    ecn, n, d, n2 = _BLOCKS[version - 1]
+    blocks = []
+    at = 0
+    for i in range(n + n2):
+        size = d if i < n else d + 1
+        blocks.append(cw[at:at + size])
+        at += size
+    checks = [_ec_codewords(b, ecn) for b in blocks]
+    out = bytearray()
+    for i in range(d + 1):
+        for b in blocks:
+            if i < len(b):
+                out.append(b[i])
+    for i in range(ecn):
+        for c in checks:
+            out.append(c[i])
+    return out
+
+
+def version_bits(version):
+    """The 18-bit version word a symbol of version 7 and up carries: the
+    version, then a BCH(18,6) remainder over it (generator 0x1F25)."""
+    rem = version
+    for _ in range(12):
+        rem = (rem << 1) ^ ((rem >> 11) * 0x1F25)
+    return (version << 12) | rem
+
+
+def _align_centres(version, size):
+    """The row (and column) centres of the version's alignment grid, the
+    spec's evenly stepped positions from 6 to size - 7."""
+    if version == 1:
+        return ()
+    n = version // 7 + 2
+    step = (version * 4 + n * 2 + 1) // (n * 2 - 2) * 2
+    out = [6]
+    pos = size - 7
+    for _ in range(n - 1):
+        out.insert(1, pos)
+        pos -= step
     return out
 
 
@@ -204,19 +270,39 @@ def _draw_function(m, res, size, version):
         if not res[i][6]:
             res[i][6] = 1
             m[i][6] = 1 if (i % 2 == 0) else 0
-    if version >= 2:
-        # Versions 2..6 carry exactly ONE alignment pattern, and it sits at
-        # (size-7, size-7): the other two grid centres of those versions fall
-        # inside the finder patterns and are omitted.
-        cr = size - 7
-        for dr in range(-2, 3):
-            for dc in range(-2, 3):
-                res[cr + dr][cr + dc] = 1
-                far = dr if dr >= 0 else -dr
-                d2 = dc if dc >= 0 else -dc
-                if d2 > far:
-                    far = d2
-                m[cr + dr][cr + dc] = 1 if far != 1 else 0
+    # The alignment patterns: one at every pair of grid centres but the three
+    # that fall inside a finder pattern (versions 2..6 keep one, at
+    # (size-7, size-7)). One on the timing row or column overwrites it, and
+    # agrees with it there.
+    centres = _align_centres(version, size)
+    last = len(centres) - 1
+    for i in range(len(centres)):
+        for j in range(len(centres)):
+            if (i == 0 and j == 0) or (i == 0 and j == last) or (i == last and j == 0):
+                continue
+            cr = centres[i]
+            cc = centres[j]
+            for dr in range(-2, 3):
+                for dc in range(-2, 3):
+                    res[cr + dr][cc + dc] = 1
+                    far = dr if dr >= 0 else -dr
+                    d2 = dc if dc >= 0 else -dc
+                    if d2 > far:
+                        far = d2
+                    m[cr + dr][cc + dc] = 1 if far != 1 else 0
+    if version >= 7:
+        # The version word, twice: a 6x3 block above the bottom-left finder
+        # and its transpose left of the top-right one, least significant bit
+        # first.
+        bits = version_bits(version)
+        for i in range(18):
+            bit = (bits >> i) & 1
+            a = size - 11 + i % 3
+            b = i // 3
+            res[a][b] = 1
+            m[a][b] = bit
+            res[b][a] = 1
+            m[b][a] = bit
     for i in range(9):                         # the reserved format strip
         if not res[8][i]:
             res[8][i] = 1
@@ -289,9 +375,7 @@ def encode(text, version=None):
     elif n > capacity(version):
         raise ValueError("qr: %d bytes exceeds version %d (%d)"
                          % (n, version, capacity(version)))
-    _total, ecn, dcw = _CAP[version - 1]
-    cw = _data_codewords(text, dcw)
-    cw += _ec_codewords(cw, ecn)
+    cw = _interleave(_data_codewords(text, _data_count(version)), version)
     size = 17 + 4 * version
     m = []
     res = []
@@ -302,3 +386,42 @@ def encode(text, version=None):
     _draw_data(m, res, size, cw, MASK)
     _draw_format(m, size, MASK)
     return m
+
+
+def draw(cv, rect, m):
+    """The matrix `m` centred in `rect` (x, y, w, h) at the largest whole-pixel
+    module size that fits with the four-module quiet zone, which is drawn as
+    part of the light field rather than left to whatever is behind: dark runs
+    of each row as one rect. The module size drawn, 0 where not even one
+    pixel fits (nothing drawn). BLACK ON WHITE, never the theme's: `ink` is
+    white on every dark theme, and an inverted code is one most scanners
+    refuse."""
+    light = LIGHT
+    dark = DARK
+    n = len(m) + 2 * QUIET
+    scale = rect[2] // n
+    if rect[3] // n < scale:
+        scale = rect[3] // n
+    if scale < 1:
+        return 0
+    side = n * scale
+    ox = rect[0] + (rect[2] - side) // 2
+    oy = rect[1] + (rect[3] - side) // 2
+    cv.rect(ox, oy, side, side, light)
+    ox += QUIET * scale
+    oy += QUIET * scale
+    for r in range(len(m)):
+        row = m[r]
+        y = oy + r * scale
+        c = 0
+        width = len(row)
+        while c < width:
+            if not row[c]:
+                c += 1
+                continue
+            run = c
+            while run < width and row[run]:
+                run += 1
+            cv.rect(ox + c * scale, y, (run - c) * scale, scale, dark)
+            c = run
+    return scale

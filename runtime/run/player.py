@@ -201,7 +201,7 @@ import app_perms as _perms
 # The cart-facing text editor (docs/history/text_editing_2026-09.md step 3),
 # imported here rather than reached through the shell: it is a leaf over the
 # Files role and the cart's canvas.
-from editor_handle import EditorHandle
+from editor_handle import EditorHandle, TooLarge
 # What the Player decides about a cart (player_fit) and its diagnostics
 # (player_diag), imported by name so a call costs what it did in this file.
 from player_fit import (_nativize, _verdict, _exc_cart_line, _hook_where, RUNTIME_NAMES, _compiled,
@@ -418,9 +418,16 @@ class Player(PlayerDiag):
         """Build one editor handle and PIN it to this run.
 
         Handed to `make_system_api` as its `editor` factory, so a cart reaches
-        it only through the `open_editor` its manifest earned."""
-        ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
-                          clip=clip, host=self.ws, frame=self.face)
+        it only through the `open_editor` its manifest earned. A document
+        past what the heap can hold open is refused with a notice, and the
+        cart gets None, as for no document."""
+        try:
+            ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
+                              clip=clip, host=self.ws, frame=self.face)
+        except TooLarge as big:
+            title, line = big.words()
+            self.ws.notices.notice(title, line, "warn")
+            return None
         self.editors.append(ed)
         return ed
 
