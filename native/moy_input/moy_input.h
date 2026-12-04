@@ -439,6 +439,9 @@ bool moy_input_own_repeat(const moy_input_t *t, uint32_t h);
 // (another key's count before it this frame is replaced); a chord and a key
 // that types no byte add none, as they repeat none.
 int moy_input_add_key_repeats(moy_input_t *t, int32_t ev, uint32_t n);
+// Wheel notches added to this frame's, after the merge: the shell's own (two
+// fingers that move together, runtime/shell/two_fingers.py).
+void moy_input_add_wheel(moy_input_t *t, int32_t dx, int32_t dy);
 // The trackball's coast as this build has it (MOY_INPUT_BALL_COAST), and its
 // rate (rate, NULL: not asked).
 int32_t moy_input_ball_coast(int32_t *rate);

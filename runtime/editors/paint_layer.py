@@ -428,7 +428,14 @@ class PaintLayer(Layer):
         return True
 
     def handle_input(self, i):
-        wy = getattr(i, "wheel_y", 0) or 0
+        f = getattr(i, "fingers", None)
+        if f is not None and not self._pop:
+            # two fingers (runtime/shell/two_fingers.py): their spread zooms
+            # the grid about them; their wheel is the page's, never a zoom
+            p = self.ws.pointer
+            for _ in range(abs(f.zoom)):
+                self.wheel_zoom(p.x, p.y, -1 if f.zoom > 0 else 1)
+        wy = 0 if f is not None else getattr(i, "wheel_y", 0) or 0
         if wy and not self._pop:
             p = self.ws.pointer
             if self.wheel_zoom(p.x, p.y, -1 if wy < 0 else 1):

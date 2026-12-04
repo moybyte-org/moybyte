@@ -1990,13 +1990,16 @@ class EditorDesk(Layer):
         """The wheel and the middle button over the Map and the Scene
         (EDITOR_LAYOUT.md's pointing table): the wheel zooms in whole steps
         about the pointer, Shift+wheel and the wheel across pan, a middle
-        drag pans. True where one acted."""
+        drag pans; two fingers (`inp.fingers`, runtime/shell/two_fingers.py)
+        pan by their travel and zoom by their spread, the Sprite's grid
+        too, and their wheel there is no zoom. True where one acted."""
         ws = self.ws
         wy = getattr(i, "wheel_y", 0) or 0
         wx = getattr(i, "wheel_x", 0) or 0
         mid = bool((getattr(i, "pointer_buttons", 0) or 0) & _PB_MIDDLE)
+        f = getattr(i, "fingers", None)
         p = ws.pointer
-        if not (wx or wy or mid or self._mid is not None):
+        if not (wx or wy or mid or self._mid is not None or f is not None):
             return False
         ox, oy = self._origin()
         px, py = p.x - ox, p.y - oy
@@ -2009,6 +2012,19 @@ class EditorDesk(Layer):
         if hit is None:
             return False
         tab = P.CONTENTS[self.tab_of(hit[0])][2]
+        if f is not None and tab in ("paint", "map", "scene"):
+            body = self._body(hit[1], self._unit(), hit[0] if tab == "paint" else None)
+            if tab == "paint":
+                zoom = ws.paint_layer.wheel_zoom
+            else:
+                view = ws.map_ui if tab == "map" else ws.scene_ui
+                zoom = view.wheel_zoom
+                if f.dx or f.dy:
+                    self._in_pane(tab, body, view.drag_pan, f.dx, f.dy)
+            for _ in range(abs(f.zoom)):
+                self._in_pane(tab, body, zoom, px - body[0], py - body[1], -1 if f.zoom > 0 else 1)
+            ws.mark_dirty()
+            return True
         if tab == "paint" and wy:
             body = self._body(hit[1], self._unit(), hit[0])
             got = self._in_pane(tab, body, ws.paint_layer.wheel_zoom, px - body[0], py - body[1],

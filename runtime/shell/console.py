@@ -400,6 +400,7 @@ from console_home import Home
 from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
+from two_fingers import TwoFingers
 from console_canvas import CanvasBinding
 from console_frame import FrameState
 from console_perf import PerfMeters, _ema
@@ -603,6 +604,7 @@ class Workstation:
         self.notices = Notices(self)
         self.osk = Osk(self)
         self.tpad = TouchPad(self)
+        self.fingers = TwoFingers(self)
         self.intents = Intents(self)
         self.spine = Spine(self)
         self._init_canvases(comp, canvas, sys_canvas, font_scale,

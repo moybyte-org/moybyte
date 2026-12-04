@@ -1987,6 +1987,9 @@ POINTER = [None]
 # The host the console's pointer hovered last (`AppHost.point`), or None: its
 # page says the pointer's shape there (`AppHost.cursor`).
 UNDER = [None]
+# The pointer's press was taken this frame by a second finger
+# (runtime/shell/two_fingers.py): its release, this frame, activates nothing.
+TAKEN = [False]
 
 
 def paste_text():

@@ -132,6 +132,7 @@ _SIGS = (
     ("moy_input_get_repeat", [_P, ctypes.POINTER(_I32), ctypes.POINTER(_I32)], None),
     ("moy_input_add_steps", [_P, _U8, _U32], _I),
     ("moy_input_add_key_repeats", [_P, _I32, _U32], _I),
+    ("moy_input_add_wheel", [_P, _I32, _I32], None),
     ("moy_input_set_own_repeat", [_P, _U32, _B], _I),
     ("moy_input_own_repeat", [_P, _U32], _B),
     ("moy_input_repeats", [_P, _U8], _U32),
@@ -421,6 +422,7 @@ class InputTable:
 
     def __init__(self, _table=None):
         self.pointer = None         # the screen-space Pointer, once wired
+        self.fingers = None         # two fingers' reading, while down (two_fingers.py)
         n = len(self.BUTTONS)
         assert self.BUTTONS == NAMES[:n]
         self._n = n
@@ -495,6 +497,11 @@ class InputTable:
         if n > 0:
             _check(_lib().moy_input_add_key_repeats(self._t, int(ev), int(n)),
                    "add_key_repeats")
+
+    def add_wheel(self, dx, dy):
+        """Wheel notches added to this frame's, after the merge: the shell's
+        own (two fingers that move together, runtime/shell/two_fingers.py)."""
+        _lib().moy_input_add_wheel(self._t, int(dx), int(dy))
 
     @property
     def rep_word(self):
