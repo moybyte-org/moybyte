@@ -687,6 +687,330 @@ def make_s02_fx_sheet() -> ba.PixelBuf:
     return s
 
 
+# ---------------------------------------------------------------------------
+# SHOT 03 (7.0-9.75 s) — INSIDE GAME MACHINE CRT LOOKING OUT: SLOW LOAD (BG-CRT-INSIDE)
+# Reused by Shots 03, 04, and 05!
+# Depth order:
+#   1) Shot 01 01_sky + 03_distant_sea (far muted sunrise seen out through CRT glass)
+#   2) s03_crt_backdrop (exterior sunlit Castle Hill terrace parapet & bay rim, mid muted)
+#   3) Giant expressive inside-screen character busts (s03_moy_bust; plus Zip in Shots 04-05) at focus saturation!
+#   4) Foreground CRT glass layer: mirrored mini-Moy boot icon, hollow cyan loading bar, spinner, glitch/coughed pixel
+#   5) s03_crt_bezel (dark rounded inner CRT tube housing, beveled frame, corner mounting bolts & power LED)
+# ---------------------------------------------------------------------------
+S03_AX, S03_AY, S03_AW, S03_AH = 46, 30, 292, 180
+
+
+def draw_checkered_cloth_large(
+    buf: ba.PixelBuf,
+    x0: int,
+    y0: int,
+    pose: str = "shoulder",
+    flip_x: bool = True,
+    outline_over: bool = True,
+) -> None:
+    """Draw Moy's canonical soft checkered cloth at 2x close-up bust scale directly from
+    build_assets._CLOTH_POSES and build_assets._sample_cloth_pixel (ONE cloth definition!).
+    """
+    raw_grid = ba._CLOTH_POSES[pose]
+    grid = tuple(row[::-1] for row in raw_grid) if flip_x else raw_grid
+    gh, gw = len(grid), len(grid[0])
+
+    # Upsample drape mask 2x with gentle corner rounding so the 2x close-up outline flows organically
+    cells: Dict[Tuple[int, int], Tuple[int, int, str]] = {}
+    for ry, row in enumerate(grid):
+        for rx, ch in enumerate(row):
+            if ch == ".":
+                continue
+            for sy in (0, 1):
+                for sx in (0, 1):
+                    px, py = rx * 2 + sx, ry * 2 + sy
+                    # Trim hard stairstep outer sub-corners where two orthogonal neighbours are empty
+                    dx_n = -1 if sx == 0 else 1
+                    dy_n = -1 if sy == 0 else 1
+                    h_empty = not (0 <= rx + dx_n < gw and grid[ry][rx + dx_n] != ".")
+                    v_empty = not (0 <= ry + dy_n < gh and grid[ry + dy_n][rx] != ".")
+                    if h_empty and v_empty:
+                        continue
+                    cells[(px, py)] = (rx, ry, ch)
+
+    if outline_over:
+        sh_dx = 1 if flip_x else -1
+        for px, py in cells:
+            for ddx, ddy in ((sh_dx * 2, 0), (sh_dx, 0), (0, 1), (0, 2)):
+                if (px + ddx, py + ddy) not in cells:
+                    bx, by = x0 + px + ddx, y0 + py + ddy
+                    c_bg = buf.get(bx, by)
+                    if c_bg != ba.TRANSP and c_bg != 0:
+                        buf.set_light(bx, by, max(0, buf.get_light(bx, by) - 1))
+        for px, py in cells:
+            for ddx, ddy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                if (px + ddx, py + ddy) not in cells:
+                    bx, by = x0 + px + ddx, y0 + py + ddy
+                    if buf.get(bx, by) != ba.TRANSP:
+                        buf.set(bx, by, ba.CLOTH_PAL["outline"], 1)
+
+    for (px, py), (rx, ry, ch) in cells.items():
+        fx = (gw * 2 - 1 - px) if flip_x else px
+        if ch in ("A", "a"):
+            pleat, shade = 0, (1 if ch == "A" else 0)
+        elif ch in ("B", "b"):
+            pleat, shade = 1, (1 if ch == "B" else 0)
+        elif ch in ("C", "c"):
+            pleat, shade = 2, (1 if ch == "C" else 0)
+        elif ch == "1":
+            pleat, shade = 0, -1
+        else:
+            pleat, shade = 1, -1
+        # Smooth continuous 2x fabric UV warp following the drape folds
+        u = fx * 0.55 + pleat * 1.15
+        v = (py * 0.65 if py <= 3 else py * 0.52 + 0.5) + pleat * 0.95
+        col, lv = ba._sample_cloth_pixel(u, v, shade)
+        buf.set(x0 + px, y0 + py, col, lv)
+
+
+def make_s03_crt_backdrop() -> ba.PixelBuf:
+    """Exterior Castle Hill courtyard parapet & grassy terrace rim seen OUT through the CRT glass
+    (shared by Shots 03, 04, and 05). Depth plane: mid muted so big faces in front pop cleanly!
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+    # Soft distant green headland along far horizon right (y=118..146)
+    for x in range(190, 344):
+        t = (x - 190) / 154.0
+        crest = int(round(134 - 11 * math.sin(t * math.pi * 0.95) - 2 * ba.vnoise(x * 0.08, 0.5, seed=61)))
+        for y in range(crest, 148):
+            d = y - crest
+            c, lv = (47, 3) if d < 3 else ((39, 2) if d < 10 else (3, 1))
+            b.set(x, y, c, lv)
+
+    # Low stone castle parapet wall behind Moy & Zip (y=144..176 across glass aperture)
+    for y in range(144, 176):
+        for x in range(42, 342):
+            if y < 151:
+                # Sunlit stone coping slabs along top of parapet
+                slab_seam = ((x - 42) % 24 == 0)
+                if y == 144 or y == 150 or slab_seam:
+                    b.set(x, y, 54 if y == 150 else 0, 1)
+                elif y == 145:
+                    b.set(x, y, 31, 3)
+                else:
+                    b.set(x, y, 29 if ((x // 24) & 1) else 31, 2)
+            else:
+                course = (y - 151) // 8
+                mortar = ((y - 151) % 8 == 0) or ((x + (course & 1) * 9) % 18 == 0)
+                if mortar:
+                    b.set(x, y, 54, 1)
+                else:
+                    bh = ((x // 18) * 13 + course * 29) & 3
+                    b.set(x, y, 50 if bh < 2 else 34, 2)
+    # Creeping moss tufts on parapet corners
+    for mx, my in [(66, 145), (154, 145), (294, 145)]:
+        for dy in range(6):
+            for dx in range(-5, 6):
+                if abs(dx) + dy < 6 and ba.vnoise((mx + dx) * 0.4, (my + dy) * 0.4, seed=19) > -0.1:
+                    b.set(mx + dx, my + dy, 32 if dy < 3 else 58, 2 if dy < 3 else 1)
+
+    # Sunny grassy terrace ground behind lower glass (y=176..214)
+    for y in range(176, 214):
+        for x in range(42, 342):
+            n = ba.vnoise(x * 0.14, y * 0.18, seed=27)
+            bayer = ba.BAYER4[y & 3][x & 3] / 16.0
+            v = (1.0 - (y - 176) / 40.0) + n * 0.25 + (bayer - 0.5) * 0.2
+            if v > 0.65:
+                b.set(x, y, 47, 3)
+            elif v > 0.30:
+                b.set(x, y, 39, 2)
+            else:
+                b.set(x, y, 3, 2 if y < 198 else 1)
+    return b
+
+
+def make_s03_crt_bezel() -> ba.PixelBuf:
+    """Dark rounded interior CRT cabinet housing framing the 292x180 glass aperture (x=46..338, y=30..210).
+    Shared by Shots 03, 04, and 05!
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+    ax, ay, aw, ah = S03_AX, S03_AY, S03_AW, S03_AH
+    r_corner = 14
+
+    def inside_glass(x: int, y: int) -> bool:
+        if not (ax <= x < ax + aw and ay <= y < ay + ah):
+            return False
+        # Rounded CRT tube corners
+        cx = ax + r_corner if x < ax + r_corner else (ax + aw - 1 - r_corner if x > ax + aw - 1 - r_corner else x)
+        cy = ay + r_corner if y < ay + r_corner else (ay + ah - 1 - r_corner if y > ay + ah - 1 - r_corner else y)
+        dx, dy = x - cx, y - cy
+        return (dx * dx + dy * dy) <= r_corner * r_corner
+
+    for y in range(ba.H):
+        for x in range(ba.W):
+            if inside_glass(x, y):
+                continue
+            # Distance outside aperture box for layered dark metal housing bevel
+            ox_d = max(0, ax - x, x - (ax + aw - 1))
+            oy_d = max(0, ay - y, y - (ay + ah - 1))
+            # Check rounded corner distance
+            cx = max(ax + r_corner, min(ax + aw - 1 - r_corner, x))
+            cy = max(ay + r_corner, min(ay + ah - 1 - r_corner, y))
+            edge_d = max(0.0, math.hypot(x - cx, y - cy) - r_corner) if (
+                (x < ax + r_corner or x > ax + aw - 1 - r_corner)
+                and (y < ay + r_corner or y > ay + ah - 1 - r_corner)
+            ) else float(max(ox_d, oy_d))
+            if edge_d <= 1.2:
+                b.set(x, y, 0, 1)
+            elif edge_d <= 3.5:
+                b.set(x, y, 54, 1)
+            elif edge_d <= 6.5:
+                # Subtle brushed metal inner bezel rib
+                b.set(x, y, 51 if (y < ay + 12 or x < ax + 12) else 54, 2)
+            else:
+                # Dark riveted inner cabinet wall
+                seam = (x in (24, 360) or y in (12, 226))
+                b.set(x, y, 0 if seam else 55, 1)
+
+    # Subtle internal metal mounting brackets & ventilation louvers in the dark cabinet housing
+    for by in range(44, 196, 12):
+        b.line(12, by, 30, by, 54, 1)
+        b.line(12, by + 1, 30, by + 1, 0, 0)
+        b.line(354, by, 372, by, 54, 1)
+        b.line(354, by + 1, 372, by + 1, 0, 0)
+    return b
+
+
+def draw_s03_moy_bust(slot: int) -> ba.PixelBuf:
+    """Draw one 88x140 giant inside-screen canonical Moy bust (anchor cx=44, top head ~y=10, torso extends to y=139
+    so Moy stands grounded behind the bottom CRT glass lip instead of floating!).
+    Body matches canonical notched Moy (lavender 13, plum band 2, silver shine 6, soft checkered
+    cloth over left shoulder via draw_checkered_cloth_large).
+    Slots:
+      0 = eager beaming watch (looking down-center at loading bar, warm smile)
+      1 = joyful ^ ^ bounce smile (open happy smile)
+      2 = quick blink (curved shut eyes, gentle smile)
+      3 = curious lean-in squint down at stalled bar (half-lidded squint, tiny flat mouth)
+      4 = HUGE wide-eyed shock on bar cough (giant eyes, raised brows, round 'O' mouth)
+      5 = wide-eyed tracking right-down following the coughed stray pixel
+      6 = friendly curious glance RIGHT (reused in Shot 04 when Zip skids in!)
+    """
+    s = ba.PixelBuf(88, 140, fill=ba.TRANSP, with_light=True)
+    # Canonical notched bust body: x=14..77 (w=64), y=10..139 (torso continues down behind loading bar to bezel lip!)
+    bx0, bx1, by0, by1 = 14, 77, 10, 139
+    notch_x, notch_y = 58, 29  # canonical top-right notch!
+
+    def in_body(x: int, y: int) -> bool:
+        if not (bx0 <= x <= bx1 and by0 <= y <= by1):
+            return False
+        if x >= notch_x and y <= notch_y:
+            return False
+        for cx, cy, r in ((bx0 + 5, by0 + 5, 5), (notch_x - 5, by0 + 5, 5), (bx1 - 5, notch_y + 5, 5)):
+            if (x < bx0 + 5 and y < by0 + 5) or (x > notch_x - 5 and y < by0 + 5) or (x > bx1 - 5 and y < notch_y + 5):
+                if (x - cx) ** 2 + (y - cy) ** 2 > r * r + 2:
+                    return False
+        return True
+
+    for y in range(by0, by1 + 1):
+        for x in range(bx0, bx1 + 1):
+            if not in_body(x, y):
+                continue
+            if y >= 98:
+                lv = 3 if x >= bx1 - 6 else (2 if x >= bx0 + 6 else 1)
+                s.set(x, y, 2, lv)
+            else:
+                if x >= bx1 - 3 or (x >= notch_x - 4 and y <= by0 + 3) or (x >= notch_x and y <= notch_y + 3):
+                    lv = 4
+                elif x >= bx1 - 7 or y <= by0 + 4:
+                    lv = 3
+                elif x <= bx0 + 5:
+                    lv = 1
+                else:
+                    lv = 2
+                s.set(x, y, 13, lv)
+
+    # Canonical rounded silver pill shine top-left (index 6)
+    s.ellipse(28, 20, 7.6, 3.0, 6, 2)
+    s.line(23, 18, 33, 18, 48, 2)
+
+    # Soft white-and-lavender checkered cloth draped with weight over Moy's LEFT shoulder (2x bust scale!)
+    draw_checkered_cloth_large(s, 3, 24, pose="shoulder", flip_x=True, outline_over=True)
+
+    # Bold 2px close-up cartoon black outline (skip bottom edge at y=139 so torso exits cleanly behind bezel!)
+    s.outline(0, inside=False)
+    s.outline(0, inside=False)
+
+    # Giant expressive cartoon Eyes & Mouth (drawn cleanly after outline so white 7 stays crisp!)
+    ey = 34
+    ex_l, ex_r = 25, 45  # 14x16 eye boxes!
+    if slot == 1:
+        for ex in (ex_l, ex_r):
+            for k in range(2):
+                s.line(ex, ey + 10 + k, ex + 6, ey + 3 + k, 0, 2)
+                s.line(ex + 6, ey + 3 + k, ex + 13, ey + 10 + k, 0, 2)
+    elif slot == 2:
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey + 7, 14, 3, 0, 2)
+            s.set(ex, ey + 6, 0, 2)
+            s.set(ex + 13, ey + 6, 0, 2)
+    elif slot == 3:
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey + 3, 16, 11, 0, 2)
+            s.rect(ex, ey + 5, 14, 8, 7, 2)
+            s.rect(ex + 4, ey + 8, 6, 5, 0, 2)
+            s.set(ex + 5, ey + 9, 7, 2)
+            s.rect(ex - 2, ey + 2, 18, 3, 0, 2)
+    elif slot in (4, 5):
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 2, ey - 3, 18, 20, 0, 2)
+            s.rect(ex - 1, ey - 2, 16, 18, 7, 2)
+            px = ex + (8 if slot == 5 else 5)
+            py = ey + (9 if slot == 5 else 6)
+            s.rect(px, py, 5, 6, 0, 2)
+            s.rect(px + 1, py + 1, 2, 2, 7, 2)
+            s.line(ex, ey - 7, ex + 13, ey - 7, 0, 2)
+            s.line(ex, ey - 6, ex + 13, ey - 6, 0, 2)
+    else:
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey - 1, 16, 18, 0, 2)
+            s.rect(ex, ey, 14, 16, 7, 2)
+            px = ex + (7 if slot == 6 else 4)
+            py = ey + (6 if slot == 6 else 8)
+            s.rect(px, py, 6, 7, 0, 2)
+            s.rect(px + 1, py + 1, 2, 2, 7, 2)
+
+    # Mouth (y=58..69, cleanly above hollow loading bar!)
+    my = 58
+    if slot == 1:
+        s.line(31, my, 52, my, 0, 2)
+        s.rect(32, my + 1, 20, 8, 0, 2)
+        s.rect(36, my + 6, 12, 3, 14, 2)
+        s.rect(34, my + 1, 16, 2, 7, 2)
+    elif slot == 3:
+        s.rect(37, my + 2, 11, 3, 0, 2)
+    elif slot in (4, 5):
+        s.ellipse(42, my + 5, 5.5, 6.2, 0, 2)
+        s.ellipse(42, my + 6, 3.0, 3.4, 2, 2)
+    elif slot == 6:
+        s.ellipse(43, my + 4, 4.2, 4.4, 0, 2)
+        s.ellipse(43, my + 5, 2.0, 2.2, 2, 2)
+    else:
+        for k in range(2):
+            s.line(33, my + k, 36, my + 4 + k, 0, 2)
+            s.line(36, my + 4 + k, 47, my + 4 + k, 0, 2)
+            s.line(47, my + 4 + k, 50, my + k, 0, 2)
+    return s
+
+
+def make_s03_moy_bust_sheet() -> ba.PixelBuf:
+    num_frames = 7
+    sheet = ba.PixelBuf(88 * num_frames, 140, fill=ba.TRANSP, with_light=True)
+    for fi in range(num_frames):
+        fr = draw_s03_moy_bust(fi)
+        ox = fi * 88
+        for y in range(140):
+            for x in range(88):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -695,12 +1019,19 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s02_moy_sheet = make_s02_moy_sheet()
     s02_fx_sheet = make_s02_fx_sheet()
 
+    s03_backdrop = make_s03_crt_backdrop()
+    s03_bezel = make_s03_crt_bezel()
+    s03_moy_bust = make_s03_moy_bust_sheet()
+
     lit_assets = [
         ("s02_far_bay", s02_far_bay),
         ("s02_terrace_hill", s02_terrace_hill),
         ("s02_game_machine", s02_machine),
         ("s02_moy_sheet", s02_moy_sheet),
         ("s02_fx_sheet", s02_fx_sheet),
+        ("s03_crt_backdrop", s03_backdrop),
+        ("s03_crt_bezel", s03_bezel),
+        ("s03_moy_bust", s03_moy_bust),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -714,6 +1045,10 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
             "stool": [S02_STOOL_CX, S02_STOOL_TOP_Y],
             "gems": S02_GEMS,
         },
+        "shot03": {
+            "duration": 2.75,
+            "aperture": [S03_AX, S03_AY, S03_AW, S03_AH],
+        },
     }
 
 
@@ -721,19 +1056,20 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
     """Render Desk (340x200 @ 3x = 1020x600) and T-Deck (320x240 @ 1x) screenshots for every built
     extra shot directly from index.html's live JS viewer (0 non-MOY64 pixels guaranteed).
     """
-    reqs = [
-        # Shot 02 Desk: lt=0.65 s (4.15 s) — Moy polishing right flank with bunched cloth, stool centred!
-        ("desk",  0.65, "morning", "shot02"),
-        # Shot 02 T-Deck: lt=2.74 s (6.24 s) — Moy on middle stool wearing shoulder cloth, politely tapping A!
-        ("tdeck", 2.74, "morning", "shot02"),
+    specs = [
+        ("screenshot_shot02_desk.png",  ("desk",  0.65, "morning", "shot02"), 3),
+        ("screenshot_shot02_tdeck.png", ("tdeck", 2.74, "morning", "shot02"), 1),
+        # Shot 03 Desk: lt=1.88 s (8.88 s) — coughed stray pixel arcing off hollow bar while Moy tracks wide-eyed!
+        ("screenshot_shot03_desk.png",  ("desk",  1.88, "morning", "shot03"), 3),
+        # Shot 03 T-Deck: lt=1.20 s (8.20 s) — 0.7 s dead stall, Moy leaning closer squinting down at stuck bar!
+        ("screenshot_shot03_tdeck.png", ("tdeck", 1.20, "morning", "shot03"), 1),
     ]
-    frames = ba.render_viewer_frames_via_node(bundle_js, reqs)
-    desk_w, desk_h, desk_fb = frames[0]
-    td_w, td_h, td_fb = frames[1]
-    desk_im = ba.fb_to_rgb_image(desk_fb, desk_w, desk_h).resize((desk_w * 3, desk_h * 3), Image.NEAREST)
-    desk_im.save(out_dir / "screenshot_shot02_desk.png", optimize=True)
-    td_im = ba.fb_to_rgb_image(td_fb, td_w, td_h)
-    td_im.save(out_dir / "screenshot_shot02_tdeck.png", optimize=True)
+    frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
+    for (fname, _, scale), (w, h, fb) in zip(specs, frames):
+        im = ba.fb_to_rgb_image(fb, w, h)
+        if scale > 1:
+            im = im.resize((w * scale, h * scale), Image.NEAREST)
+        im.save(out_dir / fname, optimize=True)
 
 
 def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
@@ -756,10 +1092,10 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
     samples = [
         ("Shot 01 — Desk (t=2.25s · Sunrise + Zip bridge)",    "desk",  2.25, "morning", "shot01"),
         ("Shot 01 — T-Deck (t=2.96s · Zip terrace skid)",      "tdeck", 2.96, "morning", "shot01"),
-        ("Shot 02a — Desk (lt=0.65s · Moy polishes flank)",    "desk",  0.65, "morning", "shot02"),
-        ("Shot 02b — Desk (lt=1.30s · Glint + cloth whip)",    "desk",  1.30, "morning", "shot02"),
-        ("Shot 02c — Desk (lt=2.74s · Stool + polite A tap)",  "desk",  2.74, "morning", "shot02"),
-        ("Shot 02d — T-Deck (lt=2.74s · Stool + A tap 1x)",    "tdeck", 2.74, "morning", "shot02"),
+        ("Shot 02 — Desk (lt=0.65s · Moy polishes flank)",     "desk",  0.65, "morning", "shot02"),
+        ("Shot 02 — T-Deck (lt=2.74s · Stool + polite A tap)", "tdeck", 2.74, "morning", "shot02"),
+        ("Shot 03 — Desk (lt=1.88s · Coughed pixel track)",    "desk",  1.88, "morning", "shot03"),
+        ("Shot 03 — T-Deck (lt=1.20s · Dead stall squint)",    "tdeck", 1.20, "morning", "shot03"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

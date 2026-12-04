@@ -371,6 +371,7 @@
       <span class="ctrl-label">Shot</span>
       <button data-shot="shot01" class="active">01</button>
       <button data-shot="shot02">02</button>
+      <button data-shot="shot03">03</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -1653,10 +1654,246 @@
     }
   }
 
+  // Shared "Inside the Game Machine CRT Looking Out" renderer (reused across Shots 03, 04, and 05!)
+  // Depth order: 1) Muted sunrise sky + distant sea + exterior Castle Hill parapet (far/mid muted)
+  //              2) Full-saturation giant character busts (Moy / Zip / Shot 05 A-button & fist)
+  //              3) Foreground CRT glass UI (mirrored mini-Moy boot icon, hollow cyan loading bar, spinner, glass FX)
+  //              4) Dark rounded interior CRT housing bezel + corner mounting bolts + internal LED!
+  function renderInsideCRTFrame(fb, vpW, vpH, framing, opts, drawChars, drawGlassFX) {
+    const t = state.time;
+    const lit = state.lighting;
+    const tod = state.tod;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus[tod]) || BUNDLE.todRamps[tod] || BUNDLE.todRamps.morning;
+    const rampsMid = (planeRamps && planeRamps.mid && planeRamps.mid[tod]) || rampsFocus;
+    const skyTod = BUNDLE.skyTod[tod] || BUNDLE.skyTod.morning;
+    const seaTod = (BUNDLE.seaTod && BUNDLE.seaTod[tod]) || skyTod;
+    const cyanTint = BUNDLE.tints.cyan;
+    const redTint = BUNDLE.tints.red;
+
+    const camX = opts.camX || 0;
+    const camY = opts.camY || 0;
+    const ox = framing.ox + camX;
+    const oy = framing.oy + camY;
+    const ax = 46, ay = 30, aw = 292, ah = 180;
+    const overload = opts.overload || 0; // 0 = cool cyan, 1 = warm overload, 2 = red-hot flicker
+    const coughDip = !!opts.coughDip;
+    const shudderX = opts.shudderX || 0;
+    const fillPx = opts.fillPx !== undefined ? opts.fillPx : 52;
+    const spinStep = opts.spinStep !== undefined ? opts.spinStep : 3;
+    const barStutter = !!opts.barStutter;
+    const barBurp = !!opts.barBurp;
+    const barSnow = !!opts.barSnow;
+    const boltRattle = !!opts.boltRattle;
+
+    fb.fill(55);
+
+    // 1) Exterior sky, sea & sunlit Castle Hill parapet seen OUT through the CRT glass (far/mid muted!)
+    const skyImg = assets["01_sky.png"];
+    const seaImg = assets["03_distant_sea.png"];
+    const bgImg = assets["s03_crt_backdrop.png"];
+    const bgLight = assets["s03_crt_backdrop_light.png"];
+    const waterPhase = Math.floor(t * 4.5) & 3;
+    const ax0 = Math.max(0, ax - ox), ax1 = Math.min(vpW, ax + aw - ox);
+    const ay0 = Math.max(0, ay - oy), ay1 = Math.min(vpH, ay + ah - oy);
+
+    for (let y = ay0; y < ay1; y++) {
+      const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+      const dstRow = y * vpW;
+      const byRow = BAYER4[y & 3];
+      for (let x = ax0; x < ax1; x++) {
+        const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        let c = 21;
+        if (wy < 118 && skyImg) {
+          // Sample upper sunrise sky scaled gently to frame the exterior terrace
+          const sy = Math.max(0, Math.min(HORIZON_Y, Math.floor((wy - 22) * 0.88)));
+          const sx = Math.max(0, Math.min(WORLD_W - 1, wx));
+          c = skyImg.data[sy * WORLD_W + sx];
+          if (lit) c = skyTod[c];
+        } else if (seaImg) {
+          const sy = Math.max(HORIZON_Y, Math.min(WORLD_H - 1, HORIZON_Y + (wy - 118) * 2));
+          c = seaImg.data[sy * WORLD_W + wx];
+          if (c === TRANSP) c = 21;
+          else if (lit) {
+            const cyc = WATER_CYCLE[(waterPhase + (sy >> 2)) & 3][c];
+            if (cyc !== undefined) c = cyc;
+            c = seaTod[c];
+          }
+        }
+        // Subtle sunlit exterior parapet & terrace behind characters
+        if (bgImg) {
+          const bc = bgImg.data[wy * WORLD_W + wx];
+          if (bc !== TRANSP) {
+            c = bc;
+            if (lit && bgLight) {
+              const lv = bgLight.data[wy * WORLD_W + wx];
+              if (lv < 5) c = rampsMid[c][lv];
+            }
+          }
+        }
+        // Subtle cool CRT cyan glass cast on exterior backdrop (or warm/red overload cast!)
+        if (lit) {
+          const bayer = byRow[x & 3];
+          if (overload >= 2 && bayer < 6) c = redTint[c];
+          else if (coughDip && bayer < 6) c = rampsMid[c][1];
+          else if (overload === 0 && bayer < 2) c = cyanTint[c];
+        }
+        fb[dstRow + x] = c;
+      }
+    }
+
+    // 2) Full-saturation giant character busts right behind the glass!
+    if (drawChars) drawChars(rampsFocus, ox, oy);
+
+    // 3) Foreground CRT glass UI drawn IN FRONT of the characters (looking OUT from inside the screen!)
+    const barCol = barBurp ? 11 : (barSnow ? (Math.floor(t * 24) % 2 === 0 ? 45 : 41) : (barStutter ? 59 : 27));
+    const fillCol = barBurp ? 11 : (barSnow ? 45 : (barStutter ? 59 : 41));
+
+    // Mirrored mini-Moy boot icon centered near top of glass (mirrored top-LEFT notch!)
+    const icx = 192 - ox, icy = 45 - oy;
+    fbRect(fb, vpW, vpH, icx - 10, icy - 8, 20, 16, 0);
+    fbRect(fb, vpW, vpH, icx - 9, icy - 7, 18, 14, barCol);
+    // Clear top-left mirrored notch corner with dark frame line
+    fbLine(fb, vpW, vpH, icx - 4, icy - 7, icx - 4, icy - 2, barCol);
+    fbLine(fb, vpW, vpH, icx - 9, icy - 2, icx - 4, icy - 2, barCol);
+    fbRectFill(fb, vpW, vpH, icx - 4, icy - 1, 3, 3, 7);
+    fbRectFill(fb, vpW, vpH, icx + 2, icy - 1, 3, 3, 7);
+
+    // Hollow glowing cyan loading bar across lower-mid glass (unfilled right half stays transparent!)
+    const bx = 84 + shudderX - ox, by = 158 - oy, bw = 216, bh = 18;
+    fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);
+    fbRect(fb, vpW, vpH, bx, by, bw, bh, barCol);
+    fbRect(fb, vpW, vpH, bx + 1, by + 1, bw - 2, bh - 2, barCol);
+    // Hollow segment ticks inside unfilled bar so Moy & Zip show cleanly THROUGH it!
+    for (let tx = bx + 20; tx < bx + bw - 8; tx += 20) {
+      fbLine(fb, vpW, vpH, tx, by + 4, tx, by + bh - 5, barCol);
+    }
+    if (fillPx > 0) {
+      fbRectFill(fb, vpW, vpH, bx + 4, by + 4, fillPx, bh - 8, fillCol);
+      fbRectFill(fb, vpW, vpH, bx + 4, by + 4, fillPx, 2, 7);
+    }
+
+    // 4-dot spinner centered below the bar
+    if (!opts.hideSpinner) {
+      const spOff = [[0, -6], [6, 0], [0, 6], [-6, 0]];
+      for (let i = 0; i < 4; i++) {
+        const active = (i === (spinStep & 3));
+        const [sdx, sdy] = spOff[i];
+        const sx = 190 + sdx - ox, sy = 188 + sdy - oy;
+        fbRect(fb, vpW, vpH, sx - 1, sy - 1, 6, 6, 0);
+        fbRectFill(fb, vpW, vpH, sx, sy, 4, 4, active ? 27 : 59);
+      }
+    }
+
+    if (drawGlassFX) drawGlassFX(bx, by, bw, bh, ox, oy);
+
+    // Subtle curved glass corner specular reflections + faint peripheral CRT scanlines (never covering faces!)
+    fbLine(fb, vpW, vpH, ax + 12 - ox, ay + 14 - oy, ax + 26 - ox, ay + 6 - oy, 27);
+    fbLine(fb, vpW, vpH, ax + 14 - ox, ay + 18 - oy, ax + 22 - ox, ay + 13 - oy, 7);
+    fbLine(fb, vpW, vpH, ax + aw - 12 - ox, ay + 14 - oy, ax + aw - 26 - ox, ay + 6 - oy, 27);
+    for (let y = ay + 8; y < ay + ah - 6; y += 6) {
+      const sy = y - oy;
+      fbLine(fb, vpW, vpH, ax + 3 - ox, sy, ax + 11 - ox, sy, overload >= 2 ? 8 : 59);
+      fbLine(fb, vpW, vpH, ax + aw - 12 - ox, sy, ax + aw - 4 - ox, sy, overload >= 2 ? 8 : 59);
+    }
+
+    // 4) Dark rounded interior CRT cabinet housing bezel + animated inner rim, mounting bolts & internal LED!
+    const bezelImg = assets["s03_crt_bezel.png"];
+    if (bezelImg) {
+      const bdata = bezelImg.data;
+      for (let y = 0; y < vpH; y++) {
+        const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+        const dstRow = y * vpW;
+        const srcRow = wy * WORLD_W;
+        for (let x = 0; x < vpW; x++) {
+          const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+          const c = bdata[srcRow + wx];
+          if (c !== TRANSP) fb[dstRow + x] = c;
+        }
+      }
+    }
+    const rimCol = overload >= 2 ? (Math.floor(t * 16) % 2 === 0 ? 8 : 10) : (overload === 1 ? 9 : 59);
+    fbRect(fb, vpW, vpH, ax - 1 - ox, ay - 1 - oy, aw + 2, ah + 2, rimCol);
+    // Corner mounting bolts (rattle in overload!)
+    const bj = boltRattle ? (Math.floor(t * 24) % 2) * 2 : 0;
+    const bolts = [[ax - 9, ay - 2], [ax + aw + 4, ay - 2], [ax - 9, ay + ah - 4], [ax + aw + 4, ay + ah - 4]];
+    for (const [btx, bty] of bolts) {
+      const bx0 = btx - ox, by0 = bty - bj - oy;
+      fbRect(fb, vpW, vpH, bx0 - 1, by0 - 1, 7, 7, 0);
+      fbRectFill(fb, vpW, vpH, bx0, by0, 5, 5, 50);
+      fbRectFill(fb, vpW, vpH, bx0 + 1, by0 + 1, 2, 2, 6);
+    }
+    // Internal bottom-left power LED
+    const ledCol = overload >= 2 ? 8 : (Math.floor(t * 4) % 2 === 0 ? 11 : 3);
+    const lx = ax - 11 - ox, ly = ay + ah - 20 - oy;
+    fbRect(fb, vpW, vpH, lx - 1, ly - 1, 8, 8, 0);
+    fbRectFill(fb, vpW, vpH, lx, ly, 6, 6, ledCol);
+    fbRectFill(fb, vpW, vpH, lx + 1, ly + 1, 2, 2, 7);
+  }
+
+  function renderShot03(fb, vpW, vpH, framing) {
+    // Shot 03 (7.00..9.75 s -> lt = 0.0..2.75 s): Inside Machine Looking Out — Slow Load & Coughed Pixel!
+    const t = state.time;
+    const lt = ((t % 2.75) + 2.75) % 2.75;
+    const lit = state.lighting;
+
+    let shudderX = 0;
+    if (lt >= 1.45 && lt < 1.68) shudderX = (Math.floor(lt * 32) % 2 === 0 ? -2 : 2);
+    const fillPx = lt < 0.28 ? 28 : (lt < 0.58 ? 40 : 52);
+    const spinStep = lt < 0.75 ? Math.floor(lt * 4) : 3;
+    const coughDip = (lt >= 1.58 && lt <= 1.68);
+
+    renderInsideCRTFrame(fb, vpW, vpH, framing, {
+      shudderX, fillPx, spinStep, coughDip,
+    }, (rampsFocus, ox, oy) => {
+      const moyS = assets["s03_moy_bust.png"];
+      const moyL = assets["s03_moy_bust_light.png"];
+      let slot = 0, dy = 0;
+      if (lt < 0.75) {
+        dy = -Math.round(Math.abs(Math.sin(lt * 10)) * 3);
+        slot = (lt >= 0.14 && lt <= 0.36) ? 1 : 0;
+      } else if (lt < 1.45) {
+        const leanIn = Math.max(0, Math.min(1, (lt - 0.90) / 0.35));
+        dy = Math.round(leanIn * 4);
+        const blink = (lt >= 0.94 && lt <= 1.04) || (lt >= 1.26 && lt <= 1.34);
+        slot = blink ? 2 : (lt >= 1.08 ? 3 : 0);
+      } else if (lt < 1.75) {
+        dy = -2; slot = 4; // HUGE wide-eyed shock on bar cough!
+      } else if (lt < 2.45) {
+        dy = 1; slot = (lt >= 1.82) ? 5 : 4; // huge eyes track coughed stray pixel down-right!
+      } else {
+        slot = (lt >= 2.48 && lt <= 2.58) ? 2 : 0; // sweet patient blink & smile!
+      }
+      // Position Moy's big bust dead-centre (head/eyes/mouth cleanly above loading bar y=158, torso down behind bottom bezel!)
+      const dstX = 192 - 44 - ox;
+      const dstY = 74 + dy - oy;
+      blitLitSprite(fb, vpW, vpH, moyS, moyL, slot * 88, 0, 88, 140, dstX, dstY, rampsFocus, lit);
+    }, (bx, by, bw, bh, ox, oy) => {
+      // Glitch scanline flash + COUGHED STRAY PIXEL arcing off the hollow loading bar!
+      if (lt >= 1.52 && lt <= 1.76) {
+        fbRectFill(fb, vpW, vpH, 50 - ox, by + 8, 284, 2, 7);
+      }
+      if (lt >= 1.62 && lt <= 2.45) {
+        const u = (lt - 1.62) / 0.78;
+        const px = bx + 4 + 52 + u * 42;
+        const py = by + 10 - Math.sin(Math.min(u * 2.2, 1) * Math.PI) * 18 + u * u * 68;
+        if (py + oy < 206) {
+          fbRect(fb, vpW, vpH, px - 1, py - 1, 9, 9, 0);
+          fbRect(fb, vpW, vpH, px, py, 7, 7, 7);
+          fbRectFill(fb, vpW, vpH, px + 1, py + 1, 5, 5, 27);
+        }
+      }
+    });
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
       renderShot02(fb, vpW, vpH, framing, targetLayerIdx);
+      return;
+    }
+    if (state.shot === "shot03") {
+      renderShot03(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

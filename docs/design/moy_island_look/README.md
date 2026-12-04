@@ -158,6 +158,16 @@ Medium terrace close-up (`BG-TERRACE-MED`, reusable for Shots 06, 13, and 15) bu
 
 ---
 
+## Shot 03 (Inside Machine CRT Looking Out: Slow Load — `7.0–9.75 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 03 Desk](screenshot_shot03_desk.png) | ![Shot 03 T-Deck](screenshot_shot03_tdeck.png) |
+
+Inside-screen POV (`BG-CRT-INSIDE`, reusable for Shots 04 and 05) selectable via the Shot picker (`#shot03`). Looks out through the dark rounded inner CRT housing (`s03_crt_bezel.png` with corner mounting bolts and power LED) past the mirrored mini-Moy boot icon, hollow cyan loading bar, and 4-dot spinner onto the muted sunrise sky (`01_sky.png`), distant sea (`03_distant_sea.png`), and exterior Castle Hill parapet (`s03_crt_backdrop.png`). Full-saturation giant Moy bust (`s03_moy_bust.png`, `7 × 88×140` slots wearing the `2×` draped checkered cloth via `draw_checkered_cloth_large`) plays the `2.75 s` Round 4 beat: eager bounce as the bar crawls two steps, `0.7 s` dead stall with double blink and lean-in squint, bar shudder and coughed stray pixel tracked wide-eyed all the way down, and patient smile.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
