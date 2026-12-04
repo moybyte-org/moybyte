@@ -326,6 +326,68 @@ def remove_folders(b, folders, batch=REMOVE_BATCH):
     return [f for f in folders if f in there]
 
 
+# The consent records (runtime/shell/app_perms.py, `Consent`) as a tool that
+# drives the console takes them and gives them back: Settings' App
+# permissions page writes them, so a tap or a key there is a switch turned.
+# The console keeps its records in RAM over the store's row, so a row
+# written beside it is read again (`Consent.reload`); one left alone is
+# overwritten by whatever the console held at its next write.
+CONSENT_READ = ("(lambda P: (ws.system.text(P.KEY), ws.consent.records(), "
+                "P.Consent(ws.system).records()))(__import__('app_perms'))")
+
+
+def _moved(a, b):
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def consent_take(b):
+    """The consent records now, as `consent_give_back` takes them: (the
+    store row's text, the records it holds); None when the board did not
+    answer. Warns when the console's own records are not its row's."""
+    import warnings
+    got = b.pyval(CONSENT_READ, timeout=20)
+    if not isinstance(got, tuple):
+        warnings.warn("could not read the consent records")
+        return None
+    text, ram, row = got
+    if ram != row:
+        warnings.warn("the console's consent records are not its store's: %r"
+                      % (_moved(row, ram),))
+    return text, row
+
+
+def consent_give_back(b, before):
+    """Put the consent records back as `consent_take` took them `before`:
+    where the console's records or its row moved, the row is written as it
+    was and the console reads it again. Returns the app ids whose record was
+    there then and has moved or gone since (a switch turned); a record added
+    since (a push's) goes unnamed. None when there is nothing to give back
+    to or the board did not answer; RuntimeError when the records did not
+    come back."""
+    if before is None:
+        return None
+    got = b.pyval(CONSENT_READ, timeout=20)
+    if not isinstance(got, tuple):
+        return None
+    text, ram, row = got
+    old = before[1]
+    if ram == old and row == old:
+        return []
+    named = sorted(set(_moved(old, ram) + _moved(old, row)) & set(old))
+    if before[0] is None:
+        put = ("(lambda K: ws.system.text(K) is not None and ws.system.delete(K))"
+               "(__import__('app_perms').KEY)")
+    else:
+        b.pyexec("_consent_back = %r" % (before[0],), strict=True)
+        put = "ws.system.set_text(__import__('app_perms').KEY, ws._g['_consent_back'])"
+    b.pyval("(%s, ws.consent.reload())[1]" % put, timeout=20, strict=True)
+    got = b.pyval(CONSENT_READ, timeout=20, strict=True)
+    if got[1] != old or got[2] != old:
+        raise RuntimeError("the consent records did not come back: %r"
+                           % (_moved(old, got[1]) or _moved(old, got[2]),))
+    return named
+
+
 class StoreFull(RuntimeError):
     """The board's store has no room for the cart."""
 
