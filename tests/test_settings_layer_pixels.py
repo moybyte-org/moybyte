@@ -360,7 +360,7 @@ def capture(cfg, carts_dir):
 
     sl.open_page("bt")
     for sel in range(2):
-        out["bt_%d" % sel] = page(sl._sub, "bt%d/bt_use" % sel)
+        out["bt_%d" % sel] = page(sl._sub, ("bp%d/bt_device", "bt%d/bt_use")[sel] % sel)
     sl.close_page()
 
     ws.toggles.set_time_zone("CET-1CEST,M3.5.0,M10.5.0/3", persist=False)

@@ -9,8 +9,10 @@ in its sub page's frame (`SettingsPages`):
   sessions), and with two or more Remove all forgets every one. Under them
   the SSH host key's fingerprint, for checking a first SSH connection
   reached this console.
-- Bluetooth keyboard: the keyboard input switch and the link's state, the
-  keyboards found (choosing one uses it), Scan and Forget.
+- Bluetooth: the input switch and the central's state, the paired devices
+  (choosing one opens its page: its state, Connect while it has no link,
+  and Forget) and the ones a scan found (choosing one pairs and connects it),
+  and Scan.
 - Last crash: the kernel's record, the core dump's size with a button that
   clears it where one is in flash, and Back.
 - USB drive: off, what it does and Turn on (and why it did not, where it
@@ -43,8 +45,13 @@ s = ui.state(
     bt_state="",
     bt_msg="",
     bt_scanning=False,
+    paired=ui.model(key="id", id="", name="", value=""),
+    bt_psel=ui.row_of("paired"),
     keyboards=ui.model(key="id", id="", name="", value=""),
     bt_sel=ui.row_of("keyboards"),
+    bt_dev="",
+    bt_dev_state="",
+    bt_dev_on=False,
     crash=ui.model(key="id", id="", text=""),
     dump=False,
     usb_on=False,
@@ -139,34 +146,46 @@ def paired_page():
             ui.label("{fp}", wrap="char", shown="fp")
 
 
-# -- Bluetooth keyboard ---------------------------------------------------------
+# -- Bluetooth -------------------------------------------------------------------
 
-_NETS = 24                    # the keyboards the page lists
+_NETS = 24                    # the devices the page lists
 
 
 def _sl():
     return uitree_app.env().settings_layer
 
 
+def _say(dev):
+    """A device row's value: its link, else its signal."""
+    _address, _name, rssi, paired, connected = dev
+    return ("Online" if connected else "Saved" if paired
+            else "%d dBm" % int(rssi) if int(rssi) > -127 else "")
+
+
 def bt_poll(sl):
-    """The keyboard service as the page shows it (`SettingsLayer._bt_refresh`),
-    the keyboards written only where they moved."""
+    """The Bluetooth service as the page shows it (`SettingsLayer._bt_refresh`),
+    the devices written only where they moved: the paired ones (rows "bp<i>")
+    and the rest a scan found (rows "bt<i>"), each <i> its index in
+    `sl.bt_devices`; and the device page's, the selected one's."""
     enabled, state, name, _preferred, _error = sl._bt_refresh()
     s.bt_on = bool(enabled)
-    s.bt_name = name or "No keyboard"
+    s.bt_name = name or "No device"
     s.bt_state = state[:1].upper() + state[1:]
     s.bt_msg = sl.bt_msg
     s.bt_scanning = state == "scanning"
     devs = sl.bt_devices
     if devs != sl.bt_shown:
         sl.bt_shown = devs
-        rows = []
+        paired, found = [], []
         for k in range(min(len(devs), _NETS)):
-            _address, dev_name, rssi, preferred, connected = devs[k]
-            rows.append({"id": "bt%d" % k, "name": str(dev_name),
-                         "value": "Online" if connected else "Saved" if preferred
-                         else "%d dBm" % int(rssi) if int(rssi) > -127 else ""})
-        s.keyboards = rows
+            dev = devs[k]
+            (paired if dev[3] else found).append(
+                {"id": ("bp%d" if dev[3] else "bt%d") % k, "name": str(dev[1]), "value": _say(dev)})
+        s.paired = paired
+        s.keyboards = found
+    if sl.bt_sel < len(devs):
+        dev = devs[sl.bt_sel]
+        s.bt_dev, s.bt_dev_state, s.bt_dev_on = str(dev[1]), _say(dev) or "Saved", bool(dev[4])
 
 
 def bt_picked(row):
@@ -179,6 +198,22 @@ def bt_use(row):
     sl._bt_action("connect", sl.bt_devices[sl.bt_sel][0])
 
 
+def bt_device(row):
+    sl = _sl()
+    sl.bt_sel = int(row.id[2:])
+    bt_poll(sl)
+    ui.push(bt_device_page)
+
+
+def bt_connect():
+    _sl()._bt_action("connect")
+
+
+def bt_forget():
+    _sl()._bt_action("forget")
+    ui.pop()
+
+
 def bt_toggle():
     _sl()._bt_action("toggle")
 
@@ -187,31 +222,40 @@ def bt_scan():
     _sl()._bt_action("scan")
 
 
-def bt_forget():
-    _sl()._bt_action("forget")
-
-
 ui.hook("bt_poll", bt_poll, takes="arg")
 ui.hook("bt_picked", bt_picked, takes="row")
 ui.action("bt_use", "Use", bt_use, takes="row")
-ui.action("bt_toggle", "Keyboard input", bt_toggle)
+ui.action("bt_device", "Open", bt_device, takes="row")
+ui.action("bt_connect", "Connect", bt_connect)
+ui.action("bt_forget", "Forget this device", bt_forget, hint="Forget")
+ui.action("bt_toggle", "Bluetooth input", bt_toggle)
 ui.action("bt_scan", "Scan", bt_scan)
-ui.action("bt_forget", "Forget the saved keyboard", bt_forget)
 
 
 def bt_page():
     with ui.page(""):
-        with ui.group("Bluetooth keyboard"):
-            ui.toggle("Keyboard input", "bt_on", on="bt_toggle")
+        with ui.group("Bluetooth"):
+            ui.toggle("Bluetooth input", "bt_on", on="bt_toggle")
             ui.info("{bt_name}", "{bt_state}")
             ui.label("{bt_msg}", shown="bt_msg")
-        with ui.group("Keyboards"):
-            ui.label("{bt_scanning?Scanning...:No keyboards found.}", shown="!keyboards")
+        with ui.group("Paired"):
+            ui.label("None yet.", shown="!paired")
+            with ui.rows("paired", cur="bt_psel", changed="bt_picked"):
+                ui.link("bt_device", "{.value}", label="{.name}", icon="key")
+        with ui.group("Found"):
+            ui.label("{bt_scanning?Scanning...:Scan to find a device.}", shown="!keyboards")
             with ui.rows("keyboards", cur="bt_sel", changed="bt_picked"):
                 ui.link("bt_use", "{.value}", label="{.name}", icon="key")
         with ui.group("Options"):
             ui.link("bt_scan")
-            ui.link("bt_forget")
+
+
+def bt_device_page():
+    with ui.page(""):
+        with ui.group("Device"):
+            ui.info("{bt_dev}", "{bt_dev_state}")
+            ui.button("bt_connect", shown="!bt_dev_on")
+            ui.button("bt_forget", "danger")
 
 
 # -- Last crash -----------------------------------------------------------------
