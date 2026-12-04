@@ -1568,11 +1568,14 @@ static int gap_px(uit_t *e, int v)
 static int col_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
     int32_t h = 0;
+    int n = 0;
     KIDS(k, g) {
         const uit_node_t *N = NODE(g);
         if (!uit_shown(e, g, model, row) ||
             (N->act >= 0 && !uit_act_can(e, N->act, model, row) && e->acts[N->act].off != 2))
             continue;
+        if (NODE(k)->kind == UIT_GROUP && NODE(k)->t_value >= 0 && n++)
+            h += space_of(e, NODE(k)->t_value, model, row, 0);
         if (N->kind == UIT_LABEL) {
             label_rows(e, c, s, g, model, row, &h);
         } else if (N->kind == UIT_BUTTON) {
@@ -5044,12 +5047,17 @@ static void empty_controls(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
 
 static void walk(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row)
 {
+    // a group's gap=: its flowing children that far apart, as down a row's column
+    int32_t gap = NODE(k)->kind == UIT_GROUP && NODE(k)->t_value >= 0 ? col_gap(e, k, model, row) : -1;
+    int n = 0;
     KIDS(k, c2) {
         const uit_node_t *N = NODE(c2);
         if (!uit_shown(e, c2, model, row))
             continue;
         if (N->act >= 0 && !uit_act_can(e, N->act, model, row) && e->acts[N->act].off != 2)
             continue;
+        if (gap >= 0 && N->kind != UIT_DIALOG && N->kind != UIT_POPOVER && n++)
+            moy_ui_api_gap(c, s, gap);
         draw(e, c, s, c2, model, row);
     }
 }

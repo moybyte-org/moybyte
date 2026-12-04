@@ -1262,7 +1262,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->tp.open = 0;
     c->tp.keep = 0;
     c->scope = 0;
-    c->y = 0;
+    c->y = c->grp_end = 0;
     c->scroll = 0;
     c->has_at = 0;
     c->page_keep = -1;
@@ -2709,6 +2709,7 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     // a desk's card keeps its ring's foot below its last row
     c->y = (int16_t)(c->y + (mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_GAP) + c->grp_card) * c->fs);
     c->grp_card = 0;
+    c->grp_end = c->y;
 }
 
 // Whether a dialog's or a popover's body (or a dialog's buttons) is being
@@ -3353,7 +3354,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
     c->page_new = (uint8_t)(mua_keep_of(c, id) == NULL);
     moy_ui_keep_t *k = mua_keep(c, id, MOY_UI_KEEP_PAGE);
     c->page = ct;
-    c->y = 0;
+    c->y = c->grp_end = 0;
     c->scroll = 0;
     c->page_keep = -1;
     c->snap.on = c->snap.out = c->snap.rows = c->snap.more = 0;
@@ -4056,9 +4057,11 @@ void moy_ui_api_group_card(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     c->grp_open = 1;
     c->ring.due = 0;
     c->grp_n = 0;
-    // on the desk a card is a ring round its rows: its top's room above them
+    // a card under the page's rows keeps the group gap above it, as it keeps it
+    // below; on the desk a card is a ring round its rows: its top's room above them
+    int above = c->y != c->grp_end ? mua_kmetric(MOY_UI_K_GROUP, MOY_UI_M_GROUP_GAP) : 0;
     c->grp_card = (uint8_t)(c->cls != 0);
-    c->y = (int16_t)(c->y + c->grp_card * c->fs);
+    c->y = (int16_t)(c->y + (above + c->grp_card) * c->fs);
     c->grp_top = c->y;
 }
 
@@ -4085,6 +4088,22 @@ int moy_ui_api_group_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
         mua_clip_out(&k);
     }
     return 1;
+}
+
+void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
+    if (c->has_at) {
+        return;
+    }
+    if (c->grp_open && c->grp_n) {
+        moy_ui_box_t b = stack_row(c);
+        b.h = (int16_t)h;
+        clip_t k;
+        EACH_ROW(c, k, s, b, 1, c->page) {
+            moy_ui_group_band(s, mua_card_of(c), b, 1, c->fs, mua_card_flags(c));
+            mua_clip_out(&k);
+        }
+    }
+    moy_ui_api_space(c, h - stack_gap(c));
 }
 
 void moy_ui_api_group(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t caption,
