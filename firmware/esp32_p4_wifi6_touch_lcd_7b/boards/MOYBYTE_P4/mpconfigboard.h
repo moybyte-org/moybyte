@@ -187,12 +187,13 @@
 // the whole heap, again for as long as one drops, which was most of every
 // collection on the stock depth. Each entry is 8 bytes of internal SRAM (a
 // block and its area).
-// This depth holds the deepest mark measured on the Waveshare's and the
-// Guition's desks and grown heaps; a cart's frame on a grown heap can go past
-// it and pay one rescan. A deeper stack moves the boot's internal SRAM: on the
-// Waveshare at 1536 a boot allocation no longer fit the region it had and
-// split the largest internal block.
-#define MICROPY_ALLOC_GC_STACK_SIZE         (1024)
+// This depth is twice the deepest mark measured on the Waveshare's and the
+// Guition's desks and grown heaps: at half of it a cart's frame on a grown
+// heap still paid a rescan. Past stock, the Waveshare's start probe lost a
+// step of its largest internal block and low-water beyond the stack's own
+// bytes, at half this depth as at this one; the radio, USB and audio starts
+// keep far more than their margin.
+#define MICROPY_ALLOC_GC_STACK_SIZE         (2048)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, half of the 32 MB the PSRAM
