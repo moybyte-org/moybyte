@@ -278,6 +278,16 @@ Deep-shadow crown arch close-up insert (`BG-CROWN-CU`, selectable via `#shot14`)
 
 ---
 
+## Shot 15 (Castle Hill Terrace: Cloth Shake, Eye Contact & Hero Resolve — `40.50–44.50 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 15 Desk](screenshot_shot15_desk.png) | ![Shot 15 T-Deck](screenshot_shot15_tdeck.png) |
+
+Reuses `BG-TERRACE-MED` reframed `18 px` right (`shiftX = -18`) so all five dimmed hollow crown sockets stay clearly visible top-left while a subtle warm hopeful horizon break lights the grass and carved steps right, plus `s13_cog_moy.png` (slumped Cog exiting left) and `s06_chars.png` (fallen cloth), selectable via `#shot15`. Adds `s15_moy_hero.png` (`8 × 44×44` hero Moy slots + `2 × 32×24` full-size shaking cloth slots drawn through `draw_checkered_cloth`). Plays the `4.0 s` Round 4 beat: brief `0.25 s` look at the empty crown while slumped Cog walks off left overlapping Moy's stoop, full-size soft checkered cloth shake with tiny soot puff (`0.55–0.92 s`), cloth slung visibly over the shoulder, sole `0.50 s` direct eye contact with the viewer (`1.00–1.50 s`), zero-text picture-only speech bubble (`[Moy] → 5 coloured R-B-Y-G-K gems`, `1.50–2.75 s`) with matter-of-fact shrug and determined nod, and brisk hop off toward the castle steps with a warm glance-back smile.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

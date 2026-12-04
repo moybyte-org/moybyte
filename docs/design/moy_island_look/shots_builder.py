@@ -3556,6 +3556,158 @@ def make_s14_cog_cu_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 15: TERRACE HERO RESOLVE — CLOTH SHAKE, EYE CONTACT, PICTURE BUBBLE & HOP
+# (40.50..44.50 s, 4.00 s) — REUSES BG-TERRACE-MED + s13 slumped Cog + s06 cloth
+# =============================================================================
+
+def draw_s15_moy_hero(slot: int) -> ba.PixelBuf:
+    """Draw one 44x44 canonical hero Moy for Shot 15 (feet at y=40, cx=22).
+    Reuses canonical draw_checkered_cloth for both the full-size cloth shake (slot 2) and the
+    visibly slung shoulder cloth (slots 3..7, no tuck!).
+    Slots:
+      0 = brief look up-left at dimmed empty crown (0.00..0.25 s)
+      1 = stooping down-left to pick up fallen cloth (0.25..0.55 s)
+      2 = shaking full-size white-and-lavender checkered cloth (0.55..0.92 s)
+      3 = SOLE 0.5 s DIRECT EYE CONTACT straight to camera wearing shoulder cloth (1.00..1.50 s)
+      4 = matter-of-fact hero SHRUG (both little lavender paws upturned) wearing shoulder cloth (1.55..2.05 s)
+      5 = determined brave NOD & warm smile straight at camera wearing shoulder cloth (2.15..2.75 s)
+      6 = brisk heroic HOP RIGHT toward castle steps wearing shoulder cloth (2.75..4.00 s)
+      7 = warm GLANCE-BACK smile while hopping right wearing shoulder cloth (3.35..3.75 s)
+    """
+    s = ba.PixelBuf(44, 44, fill=ba.TRANSP, with_light=True)
+    stoop = 3 if slot == 1 else (1 if slot == 5 else 0)
+    x0 = 11 - (1 if slot == 1 else 0)
+    x1 = 33 + (1 if slot == 1 else 0)
+    y0 = 12 + stoop
+    y1 = 35
+
+    # Stubby dark boots planted at y=40 (mid-hop kick on slots 6 & 7!)
+    if slot in (6, 7):
+        s.rect(12, 35, 6, 4, 1, 1)
+        s.rect(26, 36, 6, 4, 1, 1)
+    else:
+        s.rect(14, 36, 6, 4, 1, 1)
+        s.rect(24, 36, 6, 4, 1, 1)
+
+    # Canonical notched lavender Moy body + plum bottom band
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if x >= x1 - 5 and y <= y0 + 5:
+                continue  # canonical top-right notch!
+            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
+                continue
+            if y >= y1 - 3:
+                s.set(x, y, 2, 2 if x > x0 + 3 else 1)
+            else:
+                if x >= x1 - 1 or (y == y0 and x < x1 - 5):
+                    lv = 4
+                elif x >= x1 - 3 or y <= y0 + 2:
+                    lv = 3
+                elif x <= x0 + 2:
+                    lv = 1
+                else:
+                    lv = 2
+                s.set(x, y, 13, lv)
+
+    # Top-left silver shine pill
+    s.line(x0 + 3, y0 + 2, x0 + 8, y0 + 2, 6, 2)
+    s.line(x0 + 4, y0 + 3, x0 + 7, y0 + 3, 6, 2)
+
+    # Soft draped checkered cloth slung visibly over Moy's LEFT shoulder (slots 3..7, no tuck!)
+    if slot >= 3:
+        ba.draw_checkered_cloth(s, x0 - 4, y0 + 5, pose="shoulder", flip_x=True, outline_over=False)
+
+    # Matter-of-fact hero shrug upturned little paws (slot 4)!
+    if slot == 4:
+        s.ellipse(x0 - 4, y0 + 13, 3.2, 2.5, 13, 3)
+        s.ellipse(x1 + 4, y0 + 13, 3.2, 2.5, 13, 4)
+
+    s.outline(0, inside=False)
+
+    # Eyes & Mouth!
+    ey = y0 + 7
+    ex_l, ex_r = 15, 23
+    if slot == 0:
+        # Brief look up-left at dimmed empty crown
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex, ey, 2, 3, 0, 2)
+        s.line(19, ey + 7, 22, ey + 7, 0, 2)
+    elif slot == 1:
+        # Stooping looking down-left at fallen cloth
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex, ey + 3, 2, 2, 0, 2)
+        s.line(19, ey + 7, 22, ey + 7, 0, 2)
+    elif slot == 2:
+        # Shaking full-size cloth with focused happy smile
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex, ey + 2, 2, 2, 0, 2)
+        s.line(18, ey + 7, 23, ey + 7, 0, 2)
+    elif slot in (3, 4, 5):
+        # SOLE DIRECT-TO-CAMERA EYE CONTACT! Warm, centered pupils straight at viewer!
+        for ex in (ex_l, ex_r):
+            s.rect(ex, ey, 5, 6, 7, 2)
+            s.rect(ex + 1, ey + 2, 3, 3, 0, 2)
+            s.set(ex + 1, ey + 2, 7, 2)  # warm eye catchlight!
+        if slot == 5:
+            # Determined brave smile on nod!
+            s.line(18, ey + 8, 24, ey + 8, 0, 2)
+            s.set(17, ey + 7, 0, 2)
+            s.set(25, ey + 7, 0, 2)
+        elif slot == 4:
+            # Calm matter-of-fact slight smile during shrug
+            s.line(19, ey + 8, 23, ey + 8, 0, 2)
+            s.set(24, ey + 7, 0, 2)
+        else:
+            # Calm resolute gentle smile on 0.5 s direct eye contact!
+            s.line(19, ey + 8, 23, ey + 8, 0, 2)
+    elif slot == 6:
+        # Hopping briskly RIGHT toward castle steps!
+        for ex in (ex_l + 1, ex_r + 1):
+            s.rect(ex, ey, 5, 5, 7, 2)
+            s.rect(ex + 3, ey + 2, 2, 2, 0, 2)
+        s.line(20, ey + 7, 24, ey + 7, 0, 2)
+        s.set(25, ey + 6, 0, 2)
+    else:
+        # Warm GLANCE-BACK smile over shoulder while hopping right!
+        for ex in (ex_l, ex_r):
+            s.line(ex, ey + 3, ex + 2, ey + 1, 0, 2)
+            s.line(ex + 2, ey + 1, ex + 4, ey + 3, 0, 2)
+        s.line(18, ey + 7, 23, ey + 7, 0, 2)
+        s.set(17, ey + 6, 0, 2)
+        s.set(24, ey + 6, 0, 2)
+    return s
+
+
+def make_s15_moy_hero_sheet() -> ba.PixelBuf:
+    """Pack Shot 15 hero Moy (8 x 44x44) + full-size flapping shake cloth (Row 1: 2 x 32x24) via draw_checkered_cloth."""
+    sheet = ba.PixelBuf(44 * 8, 68, fill=ba.TRANSP, with_light=True)
+    for fi in range(8):
+        fr = draw_s15_moy_hero(fi)
+        ox = fi * 44
+        for y in range(44):
+            for x in range(44):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    # Row 1: two alternating full-size draped cloth shake poses (drawn via draw_checkered_cloth_large / draw_checkered_cloth!)
+    for fi, (pose, flp) in enumerate((("shoulder", False), ("hand_rub", True))):
+        cf = ba.PixelBuf(32, 24, fill=ba.TRANSP, with_light=True)
+        ba.draw_checkered_cloth(cf, 5, 2, pose=pose, flip_x=flp, outline_over=False)
+        ba.draw_checkered_cloth(cf, 13, 4, pose="hand" if fi == 0 else "shoulder", flip_x=not flp, outline_over=False)
+        cf.outline(0, inside=False)
+        ox = fi * 32
+        for y in range(24):
+            for x in range(32):
+                c = cf.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, 44 + y, c, cf.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -3585,6 +3737,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s13_chars = make_s13_cog_moy_sheet()
     s14_crown = make_s14_crown_cu()
     s14_cog = make_s14_cog_cu_sheet()
+    s15_hero = make_s15_moy_hero_sheet()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -3614,6 +3767,7 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s13_cog_moy", s13_chars),
         ("s14_crown_cu", s14_crown),
         ("s14_cog_cu", s14_cog),
+        ("s15_moy_hero", s15_hero),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -3669,6 +3823,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot14": {
             "duration": 1.5,
         },
+        "shot15": {
+            "duration": 4.0,
+        },
     }
 
 
@@ -3701,10 +3858,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot12_tdeck.png", ("tdeck", 3.76, "morning", "shot12"), 1),
         ("screenshot_shot13_desk.png",  ("desk",  2.76, "morning", "shot13"), 3),
         ("screenshot_shot13_tdeck.png", ("tdeck", 0.40, "morning", "shot13"), 1),
-        # Shot 14 Desk: lt=0.38 s (39.38 s) — Wrench tapping socket #3 flashing hollow yellow gem ghost!
         ("screenshot_shot14_desk.png",  ("desk",  0.38, "morning", "shot14"), 3),
-        # Shot 14 T-Deck: lt=1.28 s (40.28 s) — Wrench dropped & Cog's unmistakable palms-up "can't" shrug!
         ("screenshot_shot14_tdeck.png", ("tdeck", 1.28, "morning", "shot14"), 1),
+        # Shot 15 Desk: lt=1.80 s (42.30 s) — Hero Moy shrug straight at viewer under picture-only [Moy -> 5 gems] bubble!
+        ("screenshot_shot15_desk.png",  ("desk",  1.80, "morning", "shot15"), 3),
+        # Shot 15 T-Deck: lt=0.72 s (41.22 s) — Full-size soft checkered cloth shake + tiny soot puff!
+        ("screenshot_shot15_tdeck.png", ("tdeck", 0.72, "morning", "shot15"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -3760,6 +3919,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 13 — T-Deck (lt=0.40s · Lonely Moy + cloth)",   "tdeck", 0.40, "morning", "shot13"),
         ("Shot 14 — Desk (lt=0.38s · Socket tap + gem ghost)", "desk",  0.38, "morning", "shot14"),
         ("Shot 14 — T-Deck (lt=1.28s · Cog palms-up shrug)",   "tdeck", 1.28, "morning", "shot14"),
+        ("Shot 15 — Desk (lt=1.80s · Moy -> 5 gems bubble)",   "desk",  1.80, "morning", "shot15"),
+        ("Shot 15 — T-Deck (lt=0.72s · Soft cloth shake)",     "tdeck", 0.72, "morning", "shot15"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

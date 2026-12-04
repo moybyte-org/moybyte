@@ -383,6 +383,7 @@
       <button data-shot="shot12">12</button>
       <button data-shot="shot13">13</button>
       <button data-shot="shot14">14</button>
+      <button data-shot="shot15">15</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -4050,6 +4051,152 @@
     }
   }
 
+  function renderShot15(fb, vpW, vpH, framing) {
+    // Shot 15 (40.50..44.50 s -> lt = 0.0..4.00 s): Castle Hill Grassy Terrace Reframe —
+    // Keeps dimmed EMPTY CROWN (5 hollow sockets) visible top-left; slumped Cog exits left overlapping Moy's stoop;
+    // Moy shakes soft checkered cloth at full size (+ soot puff), slings it visibly over shoulder, turns straight to
+    // camera for SOLE 0.5 s direct eye contact, pops picture-only [Moy -> 5 gems] speech bubble, and hops briskly right!
+    const t = state.time;
+    const lt = ((t % 4.00) + 4.00) % 4.00;
+    const lit = state.lighting;
+
+    // Reframe 18 px right (shiftX = -18): keeps all 5 dimmed hollow crown sockets visible top-left,
+    // centres hero Moy, opens carved stone steps right, and enables hopeful warm horizon clearing!
+    const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
+      shiftX: -18,
+      powerOut: true,
+      hopefulClearing: true,
+      gemsMask: [0, 0, 0, 0, 0],
+      crtState: "dead",
+    });
+
+    const s06Chars = assets["s06_chars.png"];
+    const s06CharsL = assets["s06_chars_light.png"];
+    const s13Chars = assets["s13_cog_moy.png"];
+    const s13CharsL = assets["s13_cog_moy_light.png"];
+    const heroS = assets["s15_moy_hero.png"];
+    const heroL = assets["s15_moy_hero_light.png"];
+    const props = assets["props_sheet.png"];
+
+    // Faint lingering smoke wisp from dimmed empty crown top-left
+    if (props) {
+      const su = (t * 0.45) % 1;
+      blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(132 + Math.sin(t * 3) * 3) - ox, Math.round(42 - su * 14) - oy);
+    }
+
+    // 1) Slumped Cog walks quietly OFF FRAME LEFT (0.00..0.52 s), overlapping Moy's stoop!
+    if (lt < 0.52 && s13Chars) {
+      const u = lt / 0.52;
+      const cx = Math.round(158 + (36 - 158) * u);
+      const cy = 186 - Math.round(Math.abs(Math.sin(u * Math.PI * 3)) * 2);
+      const cogExempt = new Set([0, 4, 6, 7, 9, 15, 27, 2]);
+      blitLitSprite(fb, vpW, vpH, s13Chars, s13CharsL, 4 * 48, 0, 48, 44, cx - 24 - ox, cy - 40 - oy, rampsFocus, lit, false, cogExempt);
+    }
+
+    // 2) Fallen soft checkered cloth lying at x=204 until Moy picks it up at 0.48 s!
+    if (lt < 0.48 && s06Chars) {
+      blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 0, 80, 32, 24, 204 - 16 - ox, 180 - 12 - oy, rampsFocus, lit);
+    }
+
+    // 3) Full-saturation Hero Moy choreography!
+    let mx = 236, my = 186, mSlot = 0;
+    if (lt < 0.25) {
+      mSlot = 0; // brief 0.25 s look up-left at dimmed empty crown
+    } else if (lt < 0.55) {
+      mSlot = 1; // stoops down for fallen checkered cloth (overlapping Cog's exit!)
+    } else if (lt < 1.00) {
+      mSlot = lt >= 0.92 ? 3 : 2; // shakes full-size cloth -> slings over shoulder at 0.92 s!
+    } else if (lt < 1.50) {
+      mSlot = 3; // SOLE 0.50 s DIRECT EYE CONTACT straight to camera (BEFORE bubble)!
+    } else if (lt < 2.75) {
+      // Picture-only bubble up: matter-of-fact shrug (1.55..2.05) -> determined nod & smile (2.15..2.75)!
+      if (lt >= 1.55 && lt <= 2.05) mSlot = 4;
+      else if (lt >= 2.15) { mSlot = 5; if (lt <= 2.45) my = 188; }
+      else mSlot = 3;
+    } else {
+      // Hops briskly right toward carved stone castle steps wearing shoulder cloth, glancing back warmly!
+      const hu = (lt - 2.75) / 1.25;
+      mx = Math.round(236 + (366 - 236) * hu);
+      my = 186 - Math.round(Math.abs(Math.sin(hu * Math.PI * 4)) * 11) + Math.round(Math.max(0, (hu - 0.55) * 24));
+      mSlot = (lt >= 3.35 && lt <= 3.75) ? 7 : 6;
+    }
+
+    if (heroS) {
+      blitLitSprite(fb, vpW, vpH, heroS, heroL, mSlot * 44, 0, 44, 44, mx - 22 - ox, my - 40 - oy, rampsFocus, lit);
+
+      // Full-size draped checkered cloth shake (0.55..0.92 s) held right at Moy's side + tiny soot puff!
+      if (lt >= 0.55 && lt < 0.92) {
+        const shY = Math.round(Math.sin((lt - 0.55) * 42) * 3);
+        const cFr = (Math.floor((lt - 0.55) * 14) & 1);
+        blitLitSprite(fb, vpW, vpH, heroS, heroL, cFr * 32, 44, 32, 24, 214 - 16 - ox, 166 + shY - 12 - oy, rampsFocus, lit);
+        // Subtle shake motion arcs beside full-size cloth
+        fbLine(fb, vpW, vpH, 196 - ox, 162 + shY - oy, 192 - ox, 166 + shY - oy, 7);
+        fbLine(fb, vpW, vpH, 196 - ox, 172 + shY - oy, 192 - ox, 169 + shY - oy, 48);
+      }
+      if (lt >= 0.60 && lt < 0.94 && props) {
+        const pu = (lt - 0.60) / 0.34;
+        blitSprite(fb, vpW, vpH, props, pu > 0.5 ? 0 : 10, pu > 0.5 ? 12 : 11, pu > 0.5 ? 8 : 12, pu > 0.5 ? 8 : 10,
+                   Math.round(194 - pu * 16) - ox, Math.round(164 - pu * 10) - oy);
+      }
+    }
+
+    // 4) PICTURE-ONLY SPEECH BUBBLE (1.50..2.75 s, ZERO TEXT — Junior's picture grammar!):
+    // [Tiny canonical Moy face] -> [Bold Arrow] -> [5 Canon Diamond Gems R-B-Y-G-K] = "I'll go get them!"
+    if (lt >= 1.50 && lt < 2.75) {
+      const pop = Math.min(1, (lt - 1.50) / 0.12);
+      const bw = Math.round(126 * pop), bh = Math.round(40 * pop);
+      const bx = 204 - ox, by = 88 + Math.round((40 - bh) / 2) - oy;
+      // Crisp rounded white speech bubble with 2px dark outline & subtle cool bottom shading
+      fbRect(fb, vpW, vpH, bx - 1, by - 1, bw + 2, bh + 2, 0);
+      fbRect(fb, vpW, vpH, bx, by, bw, bh, 0);
+      fbRectFill(fb, vpW, vpH, bx + 1, by + 1, bw - 2, bh - 2, 7);
+      fbRectFill(fb, vpW, vpH, bx + 2, by + bh - 4, bw - 4, 3, 48);
+
+      if (pop > 0.72) {
+        // Bubble pointer tail aiming down-center toward Moy (x=236 -> bx + 32)
+        for (let ty = 0; ty < 11; ty++) {
+          const tw = Math.max(1, 11 - ty);
+          const tx0 = bx + 26 - Math.floor(ty * 0.4);
+          fbRectFill(fb, vpW, vpH, tx0, by + bh - 1 + ty, tw, 1, 7);
+          fbRectFill(fb, vpW, vpH, tx0 - 1, by + bh - 1 + ty, 1, 1, 0);
+          fbRectFill(fb, vpW, vpH, tx0 + tw, by + bh - 1 + ty, 1, 1, 0);
+        }
+
+        // A) Tiny canonical Moy face icon ("I") with top-right notch, lavender body, plum band & bright eyes!
+        const fx = bx + 9, fy = by + 12;
+        fbRect(fb, vpW, vpH, fx, fy, 16, 16, 0);
+        fbRectFill(fb, vpW, vpH, fx + 1, fy + 1, 14, 14, 13);
+        fbRectFill(fb, vpW, vpH, fx + 11, fy, 5, 5, 7); // canonical top-right notch cutout!
+        fbLine(fb, vpW, vpH, fx + 11, fy, fx + 11, fy + 5, 0);
+        fbLine(fb, vpW, vpH, fx + 11, fy + 5, fx + 15, fy + 5, 0);
+        fbRectFill(fb, vpW, vpH, fx + 1, fy + 12, 14, 3, 2);
+        fbRectFill(fb, vpW, vpH, fx + 3, fy + 5, 3, 4, 7); fbRectFill(fb, vpW, vpH, fx + 4, fy + 6, 2, 2, 0);
+        fbRectFill(fb, vpW, vpH, fx + 8, fy + 5, 3, 4, 7); fbRectFill(fb, vpW, vpH, fx + 9, fy + 6, 2, 2, 0);
+        fbLine(fb, vpW, vpH, fx + 5, fy + 10, fx + 9, fy + 10, 0);
+
+        // B) Bold black right arrow ("will go get")
+        const ax = bx + 31, ay = by + 19;
+        fbRectFill(fb, vpW, vpH, ax, ay - 1, 9, 4, 0);
+        for (let k = 0; k < 6; k++) {
+          fbLine(fb, vpW, vpH, ax + 8 + k, ay - 5 + k, ax + 8 + k, ay + 6 - k, 0);
+        }
+
+        // C) Five canonical coloured diamond gems L->R (R-B-Y-G-K — "the five gems!")
+        for (let g = 0; g < 5; g++) {
+          const gcx = bx + 56 + g * 14;
+          const gcy = by + 20;
+          if (g === 4) {
+            // High-contrast silver-bezel obsidian diamond inside white bubble (black rim + silver bezel + obsidian core!)
+            drawDiamondGem(fb, vpW, vpH, gcx, gcy, 5, 4);
+            fbRect(fb, vpW, vpH, gcx - 5, gcy - 5, 1, 1, 7); // clean diamond silhouette
+          } else {
+            drawDiamondGem(fb, vpW, vpH, gcx, gcy, 5, g);
+          }
+        }
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -4102,6 +4249,10 @@
     }
     if (state.shot === "shot14") {
       renderShot14(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot15") {
+      renderShot15(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;
