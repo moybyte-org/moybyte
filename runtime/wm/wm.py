@@ -114,6 +114,13 @@ class FullscreenStackWM:
         # (`_bezel_held`)
         self._bands_at = -2
         self._bands_vp = None
+        # a fold's kept bands (`_pad`): frames in a row that laid or kept
+        # them, -1 while the composite fills them every frame; the
+        # compositor's disarms then; its keep_glass probe
+        self._laid = -1
+        self._disarms = 0
+        self._kg_for = None
+        self._kg_fn = None
         # The view/viewport GEOMETRY is memoized (#66 lever 1, 2026-09-08). A play
         # frame asked for it five times -- letterbox, composite, blit source, and
         # twice for the tap mapping -- and every answer was a fresh tuple. That
@@ -587,10 +594,11 @@ class FullscreenStackWM:
 
     def _bezel_held(self):
         """Whether the glass holds this play's bands and what stands in
-        them: this tier's composite fills them every frame (`_pad`), so
-        whether the last frame drawn composited the game at this rect."""
+        them: the last frame drawn composited the game at this rect, and
+        where the fold keeps the bands, every buffer holds them (`_pad`)."""
         return (self.ws.frame_state.frames_drawn - self._bands_at <= 1
-                and self._bands_vp == FullscreenStackWM.viewport(self))
+                and self._bands_vp == FullscreenStackWM.viewport(self)
+                and (self._laid < 0 or self._laid >= self.retained_n()))
 
     def _pad_takes(self, vp):
         """Whether the touch pad stands beside the full-screen game at
@@ -768,17 +776,27 @@ class FullscreenStackWM:
         took = pf(cf, view, gc, ox, oy, scale,
                   self._vp_view if vp is self._vp_val else self._view_src())
         if took:
-            self._pad(sc, gc, ox, oy, scale)
+            self._pad(sc, gc, ox, oy, scale, True)
         return took
 
-    def _pad(self, sc, gc, ox, oy, scale):
+    def _pad(self, sc, gc, ox, oy, scale, folded):
         """The touch pad in the bands beside the full-screen game
-        (touch_pad.py). This tier's composite fills the bands every frame,
-        so the pad paints after it every frame it shows."""
-        self._bands_at = self.ws.frame_state.frames_drawn
-        self._bands_vp = (ox, oy, scale)
-        tp = self.ws.tpad
+        (touch_pad.py). A frame the composite drew has its bands filled, so
+        the pad paints after it. A frame the fold took (moy_fold.h) draws
+        neither (`folded`): the glass around the game is kept from the buffer
+        drawn into (`keep_glass`), where the bezel and the pad are laid in each buffer
+        once anything else drew there, and the pad again where it changed."""
+        ws = self.ws
+        drawn = ws.frame_state.frames_drawn
+        bv = self._bands_vp
+        same = (drawn - self._bands_at == 1 and bv is not None
+                and bv[0] == ox and bv[1] == oy and bv[2] == scale)
+        if not same:
+            self._bands_vp = (ox, oy, scale)
+        self._bands_at = drawn
+        tp = ws.tpad
         if not tp.on:
+            self._laid = -1
             return
         view = self._view_src()
         if view is not None:
@@ -787,10 +805,43 @@ class FullscreenStackWM:
         else:
             gw = gc.w
             gh = gc.h
-        tp.under_painted()
-        if tp.place(_tpad.BESIDE, bezel(self.ws), 0, 0, sc.w, sc.h, ox, oy,
-                    gw * scale, gh * scale):
+        d = -1
+        if folded:
+            if sc is not self._kg_for:
+                self._kg_for = sc
+                self._kg_fn = getattr(sc, "keep_glass", None)
+            kg = self._kg_fn
+            if kg is not None:
+                d = kg(False)
+        if d < 0:
+            self._laid = -1
+            tp.under_painted()
+            if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                        gw * scale, gh * scale):
+                tp.paint(sc)
+            return
+        # The fold keeps this buffer's bands: laid in the last retained_n
+        # frames in a row at this rect, and no overlay painted one since.
+        if not same or d != self._disarms or self._laid < 0:
+            self._disarms = d
+            self._laid = 0
+        changed = self._laid < self.retained_n()
+        if changed:
+            if self._laid == 0:
+                tp.under_painted()
+            self._laid += 1
+            sc.cls(bezel(ws))
+        if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+                     gw * scale, gh * scale) and tp.owed()):
             tp.paint(sc)
+            changed = True
+        if changed:
+            kg(True)
+
+    def retained_n(self):
+        """How many buffers the glass's canvas rotates through: what is laid
+        into each of that many frames in a row is in all of them."""
+        return getattr(self.ws.sys_canvas, "RETAINED_FRAMES", 1)
 
     def composite_game(self):
         """Blit the fixed 320x240 GAME canvas into the SYSTEM canvas as a
@@ -827,12 +878,12 @@ class FullscreenStackWM:
         bg = self._bg_fn
         if bg is not None:
             sc.bezel = bezel(self.ws)
-            bg(gc, ox, oy, scale,
-               src=self._vp_view if vp is self._vp_val else self._view_src())
-            self._pad(sc, gc, ox, oy, scale)
+            folded = bg(gc, ox, oy, scale,
+                        src=self._vp_view if vp is self._vp_val else self._view_src())
+            self._pad(sc, gc, ox, oy, scale, folded is True)
             return
         sc.cls(bezel(self.ws))                      # letterbox fill
-        self._pad(sc, gc, ox, oy, scale)
+        self._pad(sc, gc, ox, oy, scale, False)
         gbuf = getattr(gc, "buf", None)
         sbuf = getattr(sc, "buf", None)
         if gbuf is None or sbuf is None:
