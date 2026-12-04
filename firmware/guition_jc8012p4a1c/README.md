@@ -135,9 +135,10 @@ as a Home Assistant panel.
   desk** (owner, 2026-09-06: the first build's 90 came up flipped).
 - **The GSL3680 is RAM-LOADED**: it has no flash, so the kernel's driver
   (`native/moy_input/moy_touchdev.c`) streams the vendor firmware
-  (`boards/MOYBYTE_GUITION_P4/gsl_fw_jc8012.c`, 4587 records transcribed by
-  `tools/gen_gsl_fw.py`) into it over I2C after every reset, before it
-  reports anything; the upload's time is in #224.
+  (`boards/MOYBYTE_GUITION_P4/gsl_fw_jc8012.c`, the vendor's 4587 records
+  transcribed by `tools/gen_gsl_fw.py` as 139 pages, deflated in the image and
+  inflated by the image's uzlib for the bring-up) into it over I2C after every
+  reset, before it reports anything; the upload's time is in #224.
   The bring-up sequence is the vendor's factory driver's, cross-checked
   against Linux's `silead.c`; the chip answers `0x5A5A5A5A` at register 0xB0
   once its firmware runs (glass-confirmed). **The shutdown line (RST, GPIO22)

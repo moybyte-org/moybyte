@@ -120,6 +120,7 @@ enum {
 };
 
 #define MOY_TOUCH_SAFETY_MS 250  // a gated GT911 still reads at ~4 Hz
+#define MOY_GSL_PAGE 129         // a GSL3680 firmware page: its number, then its 32 words
 #define MOY_GSL_TRIES 2          // a GSL3680 bring-up whose signature is wrong runs once more
 #define MOY_TOUCH_REPROBE 120    // passes between probes of a controller that was not there
 
@@ -136,10 +137,10 @@ typedef struct {
     bool int_seen;
     bool touching;
     uint32_t last_read_ms;
-    // the GSL3680's firmware, uploaded by the first passes
+    // the GSL3680's firmware, uploaded by moy_gsl_init: MOY_GSL_PAGE-byte pages
     const uint8_t *fw;
     size_t fw_len;
-    uint32_t loaded;
+    uint32_t loaded;            // the writes of the last upload, page selects among them
     int8_t init_state;          // 0 idle, 1 upload wanted, 2 running, -1 failed
     uint32_t gsl_werr;          // the last bring-up's failed writes
     uint32_t gsl_sig;           // what 0xB0 answered (0x5A5A5A5A: running)

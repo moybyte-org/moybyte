@@ -28,6 +28,10 @@
 // (USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM), every transfer's buffer and
 // descriptor list, which the controller's DMA reads in PSRAM.
 
+#ifdef MOY_USB_DEBUG_LOG
+#define LOG_LOCAL_LEVEL 4                   // DEBUG, the bench build's (micropython.cmake)
+#endif
+
 #include "moy_usb.h"
 
 #include <string.h>
