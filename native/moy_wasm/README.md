@@ -887,8 +887,8 @@ console's task until the loop returns.
   own source carries no `main.wasm` to walk to), rebuilds one that has gone
   stale from a known local recipe (`tools/refresh_wasm.py`'s `known_sources`),
   and prunes whatever module the board can no longer use.
-- On glass, every declaring board's suite: the idle cost against a module-free
-  image of the same tree, the hello module and six a board refuses (no key,
+- On glass, every declaring board's suite: the idle desk's internal SRAM,
+  which the perf start probe holds to the board's history, the hello module and six a board refuses (no key,
   another format, other flags, another chip, no signature, one byte of a
   signed module's key changed), the same run with `allow_unsigned` -- the
   unsigned module runs, an unsigned module keyed for another format is

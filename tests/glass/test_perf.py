@@ -77,7 +77,10 @@ def test_perf_line_is_the_one_format(board):
 def test_perf_start_probe(board):
     """The probe set first thing after the session's boot: the record's idle
     desk, heaps, internal SRAM by part and Star Catcher, each within its
-    history band. An idle desk draws nothing and collects nothing."""
+    history band. An idle desk draws nothing and collects nothing. Its
+    internal SRAM free and largest block are the desk's as it booted, so
+    what any part of the image keeps internal at idle, the compiled
+    engine's statics included, is held to the board's history here."""
     st = perf.stage(board)
     taken = perf.Taken(st)
     st.begin()

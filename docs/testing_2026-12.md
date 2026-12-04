@@ -1160,7 +1160,7 @@ the board's toml declares the absence.
 | a_folder_in_the_cart_reads_as_a_missing_file | TSWGE | 4 | – | 8/13 | KEEP |
 | a_compiled_carts_written_files_outlive_its_session | TSWGE | 4 | – | 13/24 | KEEP |
 | a_lua_cart_after_a_wasm_run_keeps_its_sram | TSWGE | 5 | – | 11/23 | KEEP |
-| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | KEEP |
+| the_wasm_engine_costs_the_idle_desk_at_most_a_constant | TSWGE | 5 | – | 1/2 | FOLD → the perf start probe (its internal SRAM free and largest block, the same reading, against the board's history: #101) |
 | a_run_with_wifi_and_ble_up_costs_at_most_a_constant | TSWGE | 3, 5 | – | 4/4 | KEEP |
 | load_unload_loop_under_a_live_cart_and_wifi | TSWGE | 3, 5 | – | 10/9 | KEEP |
 | a_compiled_app_reaches_its_roles_through_imports | TWE | 1 | – | 19/- | KEEP, add S, G |
