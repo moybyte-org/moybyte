@@ -195,7 +195,10 @@ def test_downloads_lists_what_arrived_under_its_whole_name_and_type(tmp_path):
                      "readme": "File"}
     for name in kinds:
         app.select(name)
-        assert app._action_labels() == app.DOWNLOAD_ACTIONS, "no RUN, whatever it is"
+        want = app.DOWNLOAD_ACTIONS
+        if name in ("photo.jpg", "readme"):         # no place keeps its type
+            want = tuple(v for v in want if v != "MOVE")
+        assert app._action_labels() == want, "no RUN, whatever it is"
 
 
 def test_a_download_opens_as_data_in_the_app_its_type_takes(tmp_path):
@@ -224,7 +227,7 @@ def test_a_download_is_sent_on_as_it_arrived(tmp_path, monkeypatch):
     monkeypatch.setattr(intents.INTENTS, "beam", lambda item: sent.append(item) or True)
     app, _drv = _files(ws)
     app.open_place(files_app.DOWNLOADS, keep="Trip Notes.md")
-    assert app._action_labels() == ("OPEN", "WITH", "SEND", "DEL")
+    assert app._action_labels() == ("OPEN", "WITH", "MOVE", "SEND", "DEL")
     app._act("SEND")
     assert sent == ["Downloads/Trip Notes.md"]
 
@@ -245,6 +248,63 @@ def test_a_download_deletes_to_the_trash_and_restores(tmp_path):
     app.open_place(files_app.TRASH)
     app._act("RESTORE", "My Song_2.mp3")
     assert moy_carts.list_files("downloads", carts) == ["My Song_2.mp3"]
+
+
+def test_move_offers_the_places_that_keep_the_files_type(tmp_path):
+    carts = str(tmp_path / "carts")
+    ws = _ws(tmp_path)
+    _arrive(carts, "Trip Notes.md", "# trip")
+    _arrive(carts, "sheet.moygfx", "GFX")
+    _arrive(carts, "tune.moysong", "{}")
+    _arrive(carts, "photo.jpg", b"\xff\xd8\xff")
+    _seed_drawing(carts, "dragon")
+    moy_carts.save_file("docs", "tool.py", "print(1)", carts)
+    app, _drv = _files(ws)
+    places = {n: [d[0] for d in app.move_kinds(k, n)] for k, n in (
+        ("downloads", "Trip Notes.md"), ("downloads", "sheet.moygfx"),
+        ("downloads", "tune.moysong"), ("downloads", "photo.jpg"),
+        ("drawings", "dragon"), ("docs", "tool.py"))}
+    assert places == {"Trip Notes.md": ["Documents"], "sheet.moygfx": ["Pictures"],
+                      "tune.moysong": ["Music"], "photo.jpg": [],
+                      "dragon": ["Downloads"], "tool.py": ["Downloads"]}
+    assert app.move_kinds("recordings", "take") == ()
+
+
+def test_a_download_moves_to_its_place_by_the_dialog(tmp_path):
+    carts = str(tmp_path / "carts")
+    ws = _ws(tmp_path)
+    _arrive(carts, "Trip Notes.md", "# trip")
+    _arrive(carts, "later.txt", "keep")
+    app, drv = _files(ws)
+    app.open_place(files_app.DOWNLOADS, keep="Trip Notes.md")
+    app._act("MOVE")
+    assert app.dialog == "move"
+    _frames(drv)
+    assert _focus(app) == "0/move_it"
+    _press(drv, "a")                       # Enter on the focused place moves it there
+    assert app.dialog is None
+    assert app.status == "Moved to Documents"
+    assert moy_carts.list_files("downloads", carts) == ["later.txt"]
+    assert moy_carts.load_file("docs", "trip_notes", carts) == "# trip"
+    assert app.names_shown() == ["later.txt"] and app.sel_name() == "later.txt"
+    # ...and back out, under the name a download keeps
+    app.open_place(files_app.DOCUMENTS, keep="trip_notes")
+    app._act("MOVE")
+    app._move_commit(0)
+    assert sorted(moy_carts.list_files("downloads", carts)) == ["later.txt", "trip_notes.md"]
+
+
+def test_cancel_leaves_the_file_where_it_was(tmp_path):
+    carts = str(tmp_path / "carts")
+    ws = _ws(tmp_path)
+    _arrive(carts, "Trip Notes.md", "# trip")
+    app, drv = _files(ws)
+    app.open_place(files_app.DOWNLOADS, keep="Trip Notes.md")
+    app._act("MOVE")
+    _frames(drv)
+    _press(drv, "b")
+    assert app.dialog is None
+    assert moy_carts.list_files("downloads", carts) == ["Trip Notes.md"]
 
 
 def test_no_folder_grant_reaches_downloads(tmp_path):

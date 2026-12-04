@@ -120,6 +120,7 @@
     {"name": "files.new_name", "server": "c", "lua": ["files.new_name"], "py": ["files.new_name"], "in": ["kind:str", "title:str?", "name:out"], "ret": "len", "how": "here", "wasm": true, "elf": 90, "wasi": true, "example": ["docs", "Probe"], "lua_ret": "value_err"},
     {"name": "files.trash_list", "server": "c"},
     {"name": "files.restore", "server": "c", "in": ["kind:str", "name:str", "restored:out"], "ret": "len"},
+    {"name": "files.move", "server": "c", "in": ["kind:str", "name:str", "to:str", "moved:out"], "ret": "len"},
     {"name": "files.empty_trash", "server": "c"},
     {"name": "files.history", "server": "c", "in": ["kind:str", "name:str", "json:out"], "ret": "len"},
     {"name": "files.history_ops", "server": "c", "in": ["kind:str", "name:str", "json:out"], "ret": "len"},

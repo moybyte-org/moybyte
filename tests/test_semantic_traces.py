@@ -2249,6 +2249,9 @@ def roles_trace(ws):
     say("restore", _n(f.restore("docs", "renamed")))
     say("empty_trash", _n(f.delete("docs", "renamed")), _n(f.empty_trash()),
         _n(f.trash_list()))
+    say("move", _n(f.save("downloads", "Got It.md", "x")),
+        _n(f.move("downloads", "Got It.md", "docs")), _n(f.move("docs", "got_it", "drawings")),
+        _n(f.move("docs", "got_it", "downloads")), _n(f.delete("downloads", "got_it.md")))
     px = f.encode_image(2, 2, bytes([1, 2, 3, 4]))
     say("image", type(px).__name__, _n(f.decode_image(px)))
     cover = f.encode_cover(bytes(128 * 128))
@@ -2558,6 +2561,7 @@ delete ['renamed',None]
 trash [[['docs','renamed']],None]
 restore ['renamed',None]
 empty_trash ['renamed',None] [None,None] [[],None]
+move ['Got It.md',None] ['got_it',None] [None,'a refused argument'] ['got_it.md',None] ['got_it.md',None]
 image str [2,2,b4]
 cover True 3
 stamp int drawings/src True [None,None]
