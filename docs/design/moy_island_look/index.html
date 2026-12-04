@@ -4357,117 +4357,118 @@
     drawBushPuff(bcx + 4, bcy - 4, 5, 3, 35, 32);
   }
 
-  function drawBlueprintRoll(fb, vpW, vpH, cx, groundY, r, phase) {
-    // A rolled blueprint seen end-on: blue paper wound into a spiral (white grid edges between the turns),
-    // its loose end lying flat on the ground behind it, the spiral turning as it rolls.
-    const cy = groundY - r;
-    fbRectFill(fb, vpW, vpH, cx - r, groundY, 2 * r + 1, 1, 60);
-    fbCircleFill(fb, vpW, vpH, cx, cy, r, 0);
-    fbCircleFill(fb, vpW, vpH, cx, cy, r - 1, 42);
-    const a0 = phase * Math.PI * 2;
-    for (let k = 0; k <= 40; k++) {
-      const u = k / 40;
-      const a = a0 + u * Math.PI * 4;
-      const rr = 0.5 + u * (r - 1.5);
-      fbRectFill(fb, vpW, vpH, Math.round(cx + Math.cos(a) * rr), Math.round(cy + Math.sin(a) * rr), 1, 1, 7);
+  // Shot 13's blueprint is one sheet lying on the terrace in its 3/4 view: its far edge on the ground line
+  // BP_FAR, its near edge on BP_NEAR, laid from BP_X0 to the right as its roll travels. The roll is the same
+  // paper wound on itself: a cylinder lying across the sheet's width, seen from above-front as its far and
+  // near ends (circles of radius r centred r above each edge) and the body between, the near end showing
+  // the spiral. Everything below is in world pixels; ox, oy place it in the viewport.
+  const BP_FAR = 190, BP_NEAR = 212, BP_X0 = 109;
+  function drawBlueprintRoll(fb, vpW, vpH, cx, r, phase, ox, oy) {
+    const X = cx - ox, yf = BP_FAR - r - oy, yn = BP_NEAR - r - oy;
+    fbRectFill(fb, vpW, vpH, X - r, BP_NEAR + 1 - oy, 2 * r + 1, 1, 60);       // its shadow
+    fbCircleFill(fb, vpW, vpH, X, yf, r, 0);
+    fbRectFill(fb, vpW, vpH, X - r, yf, 2 * r + 1, yn - yf, 0);
+    fbCircleFill(fb, vpW, vpH, X, yf, r - 1, 42);
+    fbRectFill(fb, vpW, vpH, X - r + 1, yf, 2 * r - 1, yn - yf, 42);
+    if (r >= 3) fbRectFill(fb, vpW, vpH, X - r + 2, yf - 1, 1, yn - yf + 2, 59);  // lit side
+    fbCircleFill(fb, vpW, vpH, X, yn, r, 0);
+    fbCircleFill(fb, vpW, vpH, X, yn, r - 1, 21);
+    const turns = Math.max(1, r / 3), a0 = phase * Math.PI * 2;
+    for (let k = 0; k <= 12 * r; k++) {
+      const u = k / (12 * r), a = a0 + u * Math.PI * 2 * turns, rr = 0.5 + u * (r - 1.5);
+      fbRectFill(fb, vpW, vpH, Math.round(X + Math.cos(a) * rr), Math.round(yn + Math.sin(a) * rr), 1, 1, 7);
     }
-    fbRectFill(fb, vpW, vpH, cx, cy, 1, 1, 12);
   }
 
-  function drawBlueprintSheet(fb, vpW, vpH, x0, x1, topY, botY, ox, oy) {
-    // Flat blueprint paper on the grass, column by column: it lifts a pixel here and there where the
-    // fresh-off-the-roll paper has not settled; lit far edge, blue face with a white grid, dark near edge.
-    if (x1 - x0 < 2) return;
-    const midY = Math.round((topY + botY) / 2);
-    for (let x = x0; x < x1; x++) {
-      const k = x - x0;
-      const lift = (Math.sin(k * 0.19) > 0.6 ? 1 : 0) + (k < 2 ? 1 : 0);
-      const T = topY - lift - oy, B = botY - lift - oy, X = x - ox;
-      fbRectFill(fb, vpW, vpH, X, botY + 1 - oy, 1, 1, 60);
+  // The laid sheet from BP_X0 to x1 (exclusive): its grid, then its drawing, revealed only where it lies.
+  // lift raises the columns from liftX on by 1 px (the freshly laid paper by the roll, the end's bounce);
+  // corner (0..3) curls its near right corner up.
+  function drawBlueprintSheet(fb, vpW, vpH, x1, ox, oy, liftX = Infinity, corner = 0) {
+    for (let x = BP_X0; x < x1; x++) {
+      const up = x >= liftX ? 1 : 0;
+      const X = x - ox, T = BP_FAR - up - oy, B = BP_NEAR - up - oy;
+      fbRectFill(fb, vpW, vpH, X, BP_NEAR + 1 - oy, 1, 1, 60);
       fbRectFill(fb, vpW, vpH, X, T, 1, B - T + 1, 42);
-      fbRectFill(fb, vpW, vpH, X, T, 1, 1, k < 2 ? 7 : 12);
+      for (let gy = 4; gy < B - T; gy += 4) fbRectFill(fb, vpW, vpH, X, T + gy, 1, 1, 12);
+      if ((x - BP_X0) % 6 === 5) fbRectFill(fb, vpW, vpH, X, T + 1, 1, B - T - 1, 12);
+      fbRectFill(fb, vpW, vpH, X, T, 1, 1, 7);
       fbRectFill(fb, vpW, vpH, X, B, 1, 1, 1);
-      if (k % 5 === 4 || k < 1) fbRectFill(fb, vpW, vpH, X, T + 1, 1, B - T - 1, 12);
-      fbRectFill(fb, vpW, vpH, X, midY - lift - oy, 1, 1, 12);
+      if (x === BP_X0) fbRectFill(fb, vpW, vpH, X, T, 1, B - T + 1, 12);
     }
-    // Further along: the endless plan, gears and wiring marks.
-    for (let mx = x0 + 34; mx < x1 - 16; mx += 23) {
-      const lift = Math.sin((mx - x0) * 0.19) > 0.6 ? 1 : 0;
-      fbRect(fb, vpW, vpH, mx - ox, topY + 2 - lift - oy, 4, 4, 7);
-      fbLine(fb, vpW, vpH, mx + 4 - ox, topY + 4 - lift - oy, mx + 12 - ox, topY + 4 - lift - oy, 27);
-      fbRectFill(fb, vpW, vpH, mx + 13 - ox, topY + 3 - lift - oy, 3, 3, 27);
+    drawBlueprintPlan(fb, vpW, vpH, x1, ox, oy);
+    if (corner > 0 && x1 > BP_X0 + 6) {
+      // The near right corner curling up off the grass: its pale underside in a black outline
+      for (let i = 0; i <= corner; i++) {
+        fbRectFill(fb, vpW, vpH, x1 - 1 - i - ox, BP_NEAR - (corner - i) - oy, 1, corner - i + 1, 12);
+        fbRectFill(fb, vpW, vpH, x1 - 1 - i - ox, BP_NEAR - (corner - i) - 1 - oy, 1, 1, 0);
+      }
+      fbRectFill(fb, vpW, vpH, x1 - ox, BP_NEAR - corner - oy, 1, corner + 1, 0);
     }
   }
 
-  function drawBlueprintMachinePanel(fb, vpW, vpH, px, botY, ox, oy) {
-    // The plan's panel is the start of the sheet, still curled from the roll: it stands up out of the
-    // left-over roll (a side-on roller lying across its foot, its spiral end showing at the left) with its top
-    // edge curling back. The panel (34x30): the Game Machine in white line, its crown arch holding the five
-    // gems R-B-Y-G-K as coloured diamonds (the plan needs all five), its screen and deck with the A button.
-    // It reads at 1x in both framings.
-    const W = 34, H = 30, RH = 7;
-    const X = px - ox, T = botY - RH - H + 1 - oy, RB = botY - oy;
-    // The roller under the panel's foot
-    fbRect(fb, vpW, vpH, X - 3, RB - RH + 1, W + 6, RH, 0);
-    fbRectFill(fb, vpW, vpH, X - 2, RB - RH + 2, W + 4, RH - 2, 21);
-    fbRectFill(fb, vpW, vpH, X - 2, RB - RH + 2, W + 4, 1, 7);
-    fbRectFill(fb, vpW, vpH, X - 2, RB - 2, W + 4, 1, 42);
-    for (let k = 4; k < W + 2; k += 6) fbRectFill(fb, vpW, vpH, X - 2 + k, RB - RH + 3, 1, RH - 4, 42);
-    drawBlueprintRoll(fb, vpW, vpH, X - 3, RB, 3, 0.2);
-    fbRect(fb, vpW, vpH, X - 1, T - 1, W + 2, H + 2, 0);
-    fbRectFill(fb, vpW, vpH, X, T, W, H, 42);
-    for (let gx = 4; gx < W; gx += 5) fbRectFill(fb, vpW, vpH, X + gx, T + 1, 1, H - 2, 59);
-    for (let gy = 4; gy < H; gy += 5) fbRectFill(fb, vpW, vpH, X + 1, T + gy, W - 2, 1, 59);
-    fbRect(fb, vpW, vpH, X, T, W, H, 12);
-    fbRectFill(fb, vpW, vpH, X, T, W, 1, 7);
-    // The top edge curls back: a rolled lip along the top with its end turning at the right
-    fbRect(fb, vpW, vpH, X - 1, T - 4, W + 2, 4, 0);
-    fbRectFill(fb, vpW, vpH, X, T - 3, W, 2, 21);
-    fbRectFill(fb, vpW, vpH, X, T - 3, W, 1, 7);
-    fbRectFill(fb, vpW, vpH, X + W - 3, T - 3, 2, 2, 42);
-    // Machine: crown arch (rows 3..11), body (11..25), screen, deck line, A button
-    const cx = X + 17;
-    for (let x = X + 2; x <= X + 31; x++) {
-      const nx = (x - cx) / 15.0;
-      const ay = Math.round(T + 11 - Math.sqrt(Math.max(0, 1 - nx * nx)) * 8);
-      fbRectFill(fb, vpW, vpH, x, ay, 1, 1, 7);
-      fbRectFill(fb, vpW, vpH, x, ay + 1, 1, T + 11 - ay - 1, 1);
+  // The plan, clipped to the laid paper (x < x1): the Game Machine in white line with its crown arch holding
+  // the five gems R-B-Y-G-K as 7x7 white-rimmed diamonds (the plan needs all five), its screen, deck and A button; then
+  // gears and wiring running on toward the sheet's end.
+  function drawBlueprintPlan(fb, vpW, vpH, x1, ox, oy) {
+    const px = (x, y, c) => { if (x < x1) fbRectFill(fb, vpW, vpH, x - ox, y - oy, 1, 1, c); };
+    const hline = (xa, xb, y, c) => { for (let x = xa; x <= xb; x++) px(x, y, c); };
+    const vline = (x, ya, yb, c) => { for (let y = ya; y <= yb; y++) px(x, y, c); };
+    const L = 111, R = 147, C = 129;
+    // Cabinet, screen, deck line, stick and A button
+    hline(L + 2, R - 2, 199, 7); hline(L + 2, R - 2, 210, 7); vline(L + 2, 199, 210, 7); vline(R - 2, 199, 210, 7);
+    hline(L + 6, R - 6, 201, 27); hline(L + 6, R - 6, 205, 27); vline(L + 6, 201, 205, 27); vline(R - 6, 201, 205, 27);
+    hline(L + 3, R - 3, 207, 7);
+    px(L + 8, 208, 7); px(R - 9, 208, 8); px(R - 8, 208, 8);
+    // Crown arch over it: a white curve from the cabinet's top corners up over the five gems
+    for (let x = L; x <= R; x++) {
+      const nx = (x - C) / 18;
+      px(x, Math.round(199 - Math.sqrt(Math.max(0, 1 - nx * nx)) * 7), 7);
     }
-    fbRect(fb, vpW, vpH, X + 2, T + 11, 30, 15, 7);
-    fbRect(fb, vpW, vpH, X + 7, T + 13, 20, 7, 27);
-    fbLine(fb, vpW, vpH, X + 3, T + 22, X + 30, T + 22, 7);
-    fbRectFill(fb, vpW, vpH, X + 23, T + 23, 3, 2, 8);
-    // Five 7x7 diamonds sitting in the arch, filled with each gem's own colour (outline 0; Grim's in silver)
+    const gy = [197, 195, 194, 195, 197];
     for (let g = 0; g < 5; g++) {
-      const gs = CANON_GEMS[g];
-      const gx = X + 5 + g * 6;
-      const nx = (gx - cx) / 15.0;
-      const gy = Math.min(T + 9, Math.round(T + 15 - Math.sqrt(Math.max(0, 1 - nx * nx)) * 8));
+      const gs = CANON_GEMS[g], cx = L + 4 + g * 7, cy = gy[g];
       for (let dy = -3; dy <= 3; dy++) {
         for (let dx = -3; dx <= 3; dx++) {
           const md = Math.abs(dx) + Math.abs(dy);
           if (md > 3) continue;
-          const col = md === 3 ? (gs.silverBezel ? 49 : 0) : ((dx === -1 && dy === -1) ? gs.hi : gs.fill);
-          fbRectFill(fb, vpW, vpH, gx + dx, gy + dy, 1, 1, col);
+          px(cx + dx, cy + dy, md === 3 ? 7 : ((dx === -1 && dy === -1) ? gs.hi : gs.fill));
         }
       }
     }
+    // Gears and wiring toward the end of the sheet
+    for (const [gx, gy2] of [[160, 200], [180, 204]]) {
+      for (let a = 0; a < 16; a++) {
+        const an = a / 16 * Math.PI * 2, rr = a & 1 ? 3 : 4;
+        px(Math.round(gx + Math.cos(an) * rr), Math.round(gy2 + Math.sin(an) * rr * 0.8), 7);
+      }
+      px(gx, gy2, 7);
+    }
+    hline(R + 1, 155, 200, 27); hline(165, 175, 202, 27); vline(165, 200, 202, 27); hline(185, 198, 204, 27); vline(198, 195, 204, 27);
+  }
+
+  // Shot 13 at 12 fps: frame -> what happens. Moy alone 0..7; Cog marches in pushing the roll 8..12, stops
+  // and rears back 13, leans in 14, bumps the roll at 15 (1.25 s); the roll travels 15..23, fast then
+  // easing, laying the sheet behind it and shrinking as it goes; its last curl flips over and lands 24, the
+  // end bounces with its near corner curled 25, settles 26..27. Cog beams at the plan 18..28, looks up at
+  // the crown 29..30 and freezes from 31 (40.58 s).
+  const S13_BUMP = 15, S13_ROLLED = 23, BP_X1 = 205, BP_R0 = 7, BP_R1 = 2;
+  function s13RollX(f) {
+    const k = Math.max(0, Math.min(1, (f - S13_BUMP) / (S13_ROLLED - S13_BUMP)));
+    return Math.round(BP_X0 + (BP_X1 - BP_X0) * (1 - (1 - k) * (1 - k)));
   }
 
   function renderShot13(fb, vpW, vpH, framing) {
-    // Shot 13 (38.00..41.00 s -> lt = 0.0..3.00 s): Moy alone, Cog rolls in a blueprint and nudges it open,
+    // Shot 13 (38.00..41.00 s -> lt = 0.0..3.00 s): Moy alone, Cog rolls in a blueprint and bumps it open,
     // the plan needs all five gems, Cog looks up at the empty crown and freezes.
     // BG-TERRACE-MED under the power-out grade; no cloth; no arms.
     const t = state.time;
     const lt = ((t % 3.00) + 3.00) % 3.00;
-    const lit = state.lighting;
+    const f = Math.min(35, Math.floor(lt * 12 + 1e-6));
 
-    // The camera pans 10 px right with the blueprint as it unrolls (1.42..3.00 s), the far planes slower
-    const { ox, oy, rampsFocus } = renderTerraceMedBG(fb, vpW, vpH, framing, {
+    const { ox, oy } = renderTerraceMedBG(fb, vpW, vpH, framing, {
       powerOut: true,
       gemsMask: [0, 0, 0, 0, 0],
       crtState: "dead",
-      drift: camDrift(lt, 1.42, 3.00, 10),
     });
 
     const props = assets["props_sheet.png"];
@@ -4478,51 +4479,60 @@
       blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(132 + Math.sin(t * 3) * 3) - ox, Math.round(42 - su * 14) - oy);
     }
 
-    // Blueprint: Cog rolls it in ahead of its feet, nudges it at 1.42 s and it unrolls right past Moy's feet
-    // and on off screen (the endless blueprint); its first panel is the machine with five coloured dots.
     const groundY = 199;
-    const paperTop = 189;
     const stopX = 86;
-    const nudgeT = 1.42;
-    const startX = stopX + 22;
     let cogX = stopX;
-    if (lt >= 0.75 && lt < 1.35) {
-      const u = (lt - 0.75) / 0.60;
-      cogX = Math.round(-20 + (stopX + 20) * (u < 0.8 ? u / 0.8 * 0.9 : 0.9 + (u - 0.8) / 0.2 * 0.1));
+    if (f < 13) {
+      const k = Math.max(0, (f - 8) / 5);
+      cogX = Math.round(-20 + (stopX + 20) * (1 - (1 - k) * (1 - k)));
     }
-    if (lt >= 0.75) {
-      if (lt < nudgeT) {
-        const rx = cogX + 23;
-        drawBlueprintRoll(fb, vpW, vpH, rx - ox, groundY - oy, 6, (rx / (2 * Math.PI * 6)) % 1);
-      } else {
-        const u = Math.min(1, (lt - nudgeT) / 0.50);
-        const lead = Math.round(startX + 4 + (WORLD_W + 40 - startX) * (u * (2 - u) * 0.35 + u * 0.65));
-        drawBlueprintSheet(fb, vpW, vpH, startX, lead, paperTop, groundY - 1, ox, oy);
-        if (lead > startX + 36) drawBlueprintMachinePanel(fb, vpW, vpH, startX - 3, groundY - 1, ox, oy);
-        if (u < 1) drawBlueprintRoll(fb, vpW, vpH, lead - ox, groundY - oy, 6, (lead / (2 * Math.PI * 6)) % 1);
-      }
+
+    // The sheet as laid so far (under everything standing on the terrace)
+    const rollX = f < S13_BUMP ? cogX + 23 : s13RollX(f);
+    if (f >= S13_BUMP) {
+      if (f <= S13_ROLLED) drawBlueprintSheet(fb, vpW, vpH, rollX + 1, ox, oy, rollX - BP_R0 - 2);
+      else drawBlueprintSheet(fb, vpW, vpH, BP_X1 + 1, ox, oy, f === 25 ? BP_X1 - 7 : Infinity,
+                              f === 24 ? 0 : (f === 25 ? 3 : (f === 26 ? 1 : 0)));
     }
 
     // Moy sits on the grass in front of the bench, where Shot 06 left it (160, 189), facing left: drooping and
-    //    breathing, looking up at the empty crown; its eyes follow the roll as it whizzes past its feet, then
-    //    it droops again.
+    // breathing, looking up at the empty crown; it sees the roll coming, lifts as it passes its feet, follows
+    // it on, then looks down at the plan.
     {
       let pose = "droop_breathe", fi = charFrameAt("moy", "close", "droop_breathe", lt);
-      if (lt >= 1.47 && lt < 1.85) { pose = "dazed_sit"; fi = lt < 1.64 ? 1 : 0; }
+      if (f >= 16) {
+        pose = "sit_watch";
+        fi = f < 18 ? 0 : (f < 20 ? 1 : (f < 22 ? 2 : 3));
+      }
       drawChar(fb, vpW, vpH, "moy", "close", pose, fi, 160 - ox, 189 - oy, { flip: true });
     }
 
-    // Cog (32 px, wrench on its back) marches in from the left behind the roll after Moy's alone beat, leans
-    // into the roll and nudges it open with a body bump, beams at the plan as it unrolls, looks up at the
-    // real empty crown and freezes (the freeze row, held to the cut).
-    if (lt >= 0.75) {
+    // The roll: pushed along at Cog's feet, still as Cog rears back, launched by the bump and shrinking as it
+    // lays the sheet; at 24 the last curl flips over past the sheet's end and lands
+    if (f >= 8 && f <= S13_ROLLED) {
+      const laid = (rollX - BP_X0) / (BP_X1 - BP_X0);
+      const r = f < S13_BUMP ? BP_R0 : Math.round(Math.sqrt(BP_R0 * BP_R0 - (BP_R0 * BP_R0 - BP_R1 * BP_R1) * laid));
+      drawBlueprintRoll(fb, vpW, vpH, rollX, r, (rollX / (2 * Math.PI * 5)) % 1, ox, oy);
+    } else if (f === 24) {
+      // The flipping curl: the sheet's last hand-width standing up off its end, its pale back to us
+      const X = BP_X1 + 1 - ox;
+      fbRectFill(fb, vpW, vpH, X, BP_FAR - 6 - oy, 4, BP_NEAR - BP_FAR + 2, 0);
+      fbRectFill(fb, vpW, vpH, X + 1, BP_FAR - 5 - oy, 2, BP_NEAR - BP_FAR, 12);
+      fbRectFill(fb, vpW, vpH, X + 1, BP_FAR - 5 - oy, 2, 1, 7);
+    }
+
+    // Cog (32 px, wrench on its back) marches in from the left pushing the roll, rears back, leans in and
+    // bumps it (the bump row's contact frame at 15), beams at the plan as it unrolls, looks up at the real
+    // empty crown and freezes (the freeze row, held to the cut).
+    if (f >= 8) {
       let pose, fi;
-      if (lt < 1.35) { pose = "march"; fi = charFrameAt("cog", "close", "march", lt - 0.75); }
-      else if (lt < 1.60) { pose = "bump"; fi = Math.min(4, 1 + charFrameAt("cog", "close", "bump", lt - 1.35 + 2 / 12, false) - 1); }
-      else if (lt < 2.25) { pose = "happy"; fi = charFrameAt("cog", "close", "happy", lt - 1.60, false); }
-      else if (lt < 2.55) { pose = "look_up"; fi = charFrameAt("cog", "close", "look_up", lt - 2.25, false); }
-      else { pose = "freeze"; fi = charFrameAt("cog", "close", "freeze", lt - 2.55, false); }
-      drawChar(fb, vpW, vpH, "cog", "close", pose, fi, cogX - ox, groundY - oy);
+      if (f < 13) { pose = "march"; fi = charFrameAt("cog", "close", "march", lt - 8 / 12); }
+      else if (f < 18) { pose = "bump"; fi = f - 13; }
+      else if (f < 29) { pose = "happy"; fi = charFrameAt("cog", "close", "happy", lt - 18 / 12, false); }
+      else if (f < 31) { pose = "look_up"; fi = f - 29; }
+      else { pose = "freeze"; fi = charFrameAt("cog", "close", "freeze", lt - 31 / 12, false); }
+      const c = drawChar(fb, vpW, vpH, "cog", "close", pose, fi, cogX - ox, groundY - oy);
+      if (f === S13_BUMP && c.contact) drawImpactStar(fb, vpW, vpH, c.contact[0], c.contact[1], 1, 3);
     }
   }
 
@@ -5039,9 +5049,9 @@
     // Grim's stare and smirk (Grim has just stopped; the pre-roll drift has settled at 6 px); x1 again on the turn
     // so the walk into the arch and the bunny's ears read
     shot12: { len: 4.00, at: (lt) => (lt >= 1.65 && lt < 3.30 ? { cx: 250, cy: 136, dx: 6, dy: 0 } : null) },
-    // Cut on Cog's nudge: Cog, the unrolling blueprint with its five-gem panel and Moy's glance down; the pan
-    // with the blueprint runs on inside it; x1 again as Cog looks up at the real crown
-    shot13: { len: 3.00, at: (lt) => (lt >= 1.42 && lt < 2.25 ? { cx: 124, cy: 176, dx: 0, dy: 0 } : null) },
+    // Cut on Cog's rear-back before the bump: Cog, the whole unroll, the five-gem plan and Moy watching it
+    // pass; held on the flat plan, x1 again as Cog looks up at the real crown
+    shot13: { len: 3.00, at: (lt) => (lt >= 13 / 12 && lt < 29 / 12 ? { cx: 142, cy: 182, dx: 0, dy: 0 } : null) },
     // Moy still looking up, face just below centre and the steps it is about to take on the right; it turns to
     // the lens inside the cut-in; x1 again as the bubble pops (it would not fit at x2)
     shot15: { len: 5.00, at: (lt) => (lt >= 1.45 && lt < 2.30 ? { cx: 212, cy: 170, dx: 18, dy: 0 } : null) },

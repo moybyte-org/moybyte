@@ -129,7 +129,7 @@ squash, rise stretch, apex, land squash, settle), `walk` (4), `run` (4),
 
 | Character | Signature rows |
 |---|---|
-| Moy | `polish`, `idle_cloth`, `cloth_glance` (a look round with the cloth pinned), `cloth` (the cloth alone, sliding and heaped), `sleep`, `tumble` (6), `dazed_sit`, `eye_contact`, `determined_nod`, `curious`, `track` (wide eyes following something falling), `press` (a button press: ready, rear back, strike, contact held 2, rebound, beam), `droop_sit`, `droop_breathe` |
+| Moy | `polish`, `idle_cloth`, `cloth_glance` (a look round with the cloth pinned), `cloth` (the cloth alone, sliding and heaped), `sleep`, `tumble` (6), `dazed_sit`, `eye_contact`, `determined_nod`, `curious`, `track` (wide eyes following something falling), `press` (a button press: ready, rear back, strike, contact held 2, rebound, beam), `sit_watch` (seated: sees something come, lifts as it passes, follows it, looks down at it), `droop_sit`, `droop_breathe` |
 | Zip | `skid`, `impatient` (three escalating faces), `press` (ready, rear back, strike, contact held 2, rebound, squint), `feral_press` (rear and contact alternating, two crazed faces), `guilty`, `lock_on` (eyes locked down on the button), `hyped`, `puff` |
 | Chill | `lounge`, `foot_tap`, `cool_nod`, `glint`, `moved` |
 | Doodle | `paint_dab`, `gasp`, `glare`, `spin`, `grey_idle`, `grey_gasp`, `grey_glare`, `grey_spin`, `starry` |

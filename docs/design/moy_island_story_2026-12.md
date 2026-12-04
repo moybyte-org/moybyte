@@ -117,7 +117,7 @@ gem order live in `docs/design/moy_island_coldopen_script_2026-12.md`.
    mouths a huge silent "WHAT" so hard a cloud falls down; Grim steps out
    with a dry "good" and goes back inside.
 6. Moy sits alone by the dim machine. Cog arrives with a wrench on its
-   back and nudges open a blueprint that unrolls off the screen (ending on a
+   back and bumps a rolled blueprint that unrolls across the grass (a
    plan of the machine drawn with five coloured gems), looks up at the crown,
    hops along under it so the wrench taps all five empty sockets one by one
    as each missing gem colour flashes, and shrugs as the wrench slides off
