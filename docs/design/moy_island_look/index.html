@@ -2952,7 +2952,9 @@
 
   function renderShot08(fb, vpW, vpH, framing) {
     // Shot 08 (19.75..22.75 s -> lt = 0.0..3.00 s): Brick Valley —
-    // Zip overshoot -> empty still road beat -> skid-back -> red gem curls bricks into spaghetti -> 1.67 s guilty stare!
+    // Shot 01's terracotta gatehouse (slate pyramid roof, open dark arch), stepped brick terraces on land,
+    // far bridge/Castle Hill & Paint Peak, wide perspective brick road peeling into ONE continuous coiled ribbon,
+    // and canonical terrace Zip (zip_sheet / terrace_zip_expr, ZERO arms/nubs)!
     const t = state.time;
     const lt = ((t % 3.00) + 3.00) % 3.00;
     const lit = state.lighting;
@@ -2964,7 +2966,7 @@
     const hash1 = (v) => { const s = Math.sin(v * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
     const hitT = 1.00;
-    const hitX = 116, hitY = 156;
+    const hitX = 148, hitY = 166;
     const amp = (lt >= hitT && lt < hitT + 0.22) ? 2 : ((lt >= hitT + 0.22 && lt < hitT + 0.38) ? 1 : 0);
     const st = Math.floor(t * 30);
     const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
@@ -2976,13 +2978,13 @@
     const bgImg = assets["s08_brick_valley.png"];
     const bgL = assets["s08_brick_valley_light.png"];
     const props = assets["props_sheet.png"];
-    const s06Chars = assets["s06_chars.png"];
-    const s06CharsL = assets["s06_chars_light.png"];
-    const zipS = assets["s08_zip_valley.png"];
-    const zipL = assets["s08_zip_valley_light.png"];
+    const zipRunS = assets["zip_sheet.png"];
+    const zipRunL = assets["zip_sheet_light.png"];
+    const zipExprS = assets["terrace_zip_expr.png"];
+    const zipExprL = assets["terrace_zip_expr_light.png"];
     const zipExempt = new Set([0, 7, 8, 10]);
 
-    // 1) Overcast sky + muted Brick Valley gatehouse, terraces, hills & foreground stone shoulder
+    // 1) Overcast sky + 5-plane Brick Valley set (gatehouse, terraces, far Castle Hill/Paint Peak, grass verge)
     for (let y = 0; y < vpH; y++) {
       const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
       const dstRow = y * vpW;
@@ -2997,7 +2999,6 @@
             c = bc;
             if (lit && bgL) {
               const lv = bgL.data[srcRow + wx];
-              // Keep tiny distant golden coins subtly glowing
               if (c !== 10 && c !== 18 && c !== 7 && lv < 5) c = rampsMid[c][lv];
               else if ((c === 10 || c === 18) && lv < 5) c = rampsMid[c][3];
             }
@@ -3014,58 +3015,128 @@
       }
     }
 
-    // 2) Live articulated terracotta brick road -> ripples outward from hitX into bouncy SPAGHETTI COILS!
-    // Keep muted warm terracotta hues (4 / 33 / 2 / 36) so the road & curling coils read clearly as brick!
-    const brickMain = 4;
-    const brickHi = 33;
-    const brickSh = 2;
-    const coilMain = 33;
-    const coilHi = 15;
-    for (let x = 24; x < 364; x += 6) {
-      let cy = 154;
-      let curled = false;
-      if (lt >= hitT) {
-        const dist = Math.abs(x - hitX);
-        const segStart = hitT + dist * 0.0022;
-        if (lt >= segStart) {
-          curled = true;
-          const age = lt - segStart;
-          const u = Math.min(1, age / 0.22);
-          const targetOff = Math.sin(x * 0.088) * 16 + Math.cos(x * 0.042) * 5;
-          const spring = 1 + Math.sin(u * Math.PI) * 0.35 + Math.sin(age * 18) * Math.exp(-age * 4.0) * 0.22;
-          cy = 154 + Math.round(targetOff * u * spring);
+    // 2) Wide perspective terracotta brick road emerging out of gatehouse arch (x=82..370, y=155..181):
+    //    Peels up left->right into ONE continuous springy coiled ribbon showing brick top face + dark underside!
+    const roadTop = 155, roadBot = 181;
+    const drawFlatRoadSlice = (wx0, wx1) => {
+      for (let wy = roadTop; wy <= roadBot; wy++) {
+        const py = wy - oy;
+        if (py < 0 || py >= vpH) continue;
+        // Perspective courses: slightly taller courses toward the bottom (4, 4, 5, 6, 7 px)!
+        const dy = wy - roadTop;
+        const course = dy < 4 ? 0 : (dy < 8 ? 1 : (dy < 13 ? 2 : (dy < 19 ? 3 : 4)));
+        const mortarY = (dy === 0 || dy === 4 || dy === 8 || dy === 13 || dy === 19 || wy === roadBot);
+        const bw = 10 + course * 2;
+        for (let wx = wx0; wx <= wx1; wx++) {
+          const px = wx - ox;
+          if (px < 0 || px >= vpW) continue;
+          const mortarX = ((wx + (course & 1) * (bw >> 1)) % bw) === 0;
+          let c;
+          if (wy === roadTop) c = 36;         // lit brick top rim
+          else if (wy === roadBot) c = 0;     // crisp dark lower edge
+          else if (mortarY || mortarX) c = 56; // deep terracotta mortar
+          else c = ((wx + course * 7) % 11 === 0) ? 36 : 4; // rich terracotta courses
+          fb[py * vpW + px] = c;
         }
       }
-      const bx = x - ox, by = cy - 6 - oy;
-      // Drop shadow under bouncy elevated coils
-      if (curled) {
-        fbRectFill(fb, vpW, vpH, bx, 161 - oy, 8, 3, 55);
+    };
+
+    if (lt < hitT) {
+      drawFlatRoadSlice(76, 376);
+    } else {
+      const age = lt - hitT;
+      // Peel wavefront advances briskly left->right across the road (76..356 over 0.42 s)
+      const peelX = Math.min(358, 106 + age * 640);
+      // Remaining intact flat road ahead of the peeling wave
+      if (peelX < 358) drawFlatRoadSlice(Math.floor(peelX), 376);
+
+      // ONE continuous springy coiled terracotta ribbon peeling cleanly out of the dark gatehouse arch!
+      const spring = 1 + Math.sin(age * 16) * Math.exp(-age * 3.8) * 0.24;
+      const totalCoils = 3.5;
+      const maxS = Math.min(1.0, (peelX - 106) / 236.0);
+      const numSamples = 180;
+      const helix = [];
+      for (let i = 0; i <= numSamples; i++) {
+        const s = (i / numSamples) * maxS;
+        const ramp = Math.min(1.0, s / 0.14); // smooth peel lift right out of gatehouse arch!
+        const ang = s * Math.PI * 2 * totalCoils;
+        const hx = 86 + s * 246 - Math.sin(ang) * 20 * ramp;
+        const hy = 166 + (Math.cos(ang) * 21 * spring - 8) * ramp;
+        // front half = moving forward/bottom-up (sin(ang) >= 0 -> brick top face visible; < 0 -> dark underside!)
+        const isFront = Math.sin(ang) >= 0 || s < 0.08;
+        helix.push([hx, hy, isFront ? 13 : 10, isFront]);
       }
-      fbRect(fb, vpW, vpH, bx, by, 8, 13, 0);
-      fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 6, 11, curled ? coilMain : brickMain);
-      fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 6, 2, curled ? coilHi : brickHi);
-      fbRectFill(fb, vpW, vpH, bx + 1, by + 9, 6, 3, brickSh);
-      // Brick course mortar seam
-      fbLine(fb, vpW, vpH, bx + 1, by + 5, bx + 6, by + 5, brickSh);
-      fbLine(fb, vpW, vpH, bx + ((x % 12 === 0) ? 3 : 5), by + 1, bx + ((x % 12 === 0) ? 3 : 5), by + 5, brickSh);
+
+      // Ground drop shadows under lifted coils
+      for (let k = 0; k < 4; k++) {
+        const scx = 136 + k * 62;
+        if (scx - 16 > peelX) continue;
+        fbRectFill(fb, vpW, vpH, scx - 16 - ox, 180 - oy, 32, 3, 33);
+      }
+
+      const drawHelixPass = (wantFront) => {
+        for (let i = 0; i < helix.length - 1; i++) {
+          const [x0, y0, w0, f0] = helix[i];
+          const [x1, y1, w1, f1] = helix[i + 1];
+          if (f0 !== wantFront) continue;
+          const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+          for (let s = 0; s <= steps; s++) {
+            const f = s / steps;
+            const cx = Math.round(x0 + (x1 - x0) * f) - ox;
+            const cy = Math.round(y0 + (y1 - y0) * f) - oy;
+            const hh = Math.round((w0 + (w1 - w0) * f) * 0.5);
+            for (let dy = -hh; dy <= hh; dy++) {
+              const py = cy + dy;
+              if (py < 0 || py >= vpH || cx < 0 || cx >= vpW) continue;
+              let c;
+              if (dy === -hh || dy === hh) c = 0;
+              else if (!wantFront) {
+                c = ((i + dy) % 6 === 0) ? 33 : 56; // darker ribbon underside
+              } else {
+                if (dy === -hh + 1) c = 36; // sunlit brick top edge
+                else if (dy === 0 || ((i + (dy > 0 ? 3 : 0)) % 7 === 0)) c = 56; // brick course mortar
+                else c = (dy < 0 && (i % 4 === 0)) ? 36 : 4;
+              }
+              fb[py * vpW + cx] = c;
+            }
+          }
+        }
+      };
+      drawHelixPass(false); // back/underside coils first
+      drawHelixPass(true);  // front brick ribbon face cleanly over underside!
+
+      // Dust puffs rising where the road peeled off the bare dirt trough
+      if (age < 0.95 && props) {
+        for (let p = 0; p < 3; p++) {
+          const pu = Math.min(1, age / 0.85);
+          blitSprite(fb, vpW, vpH, props, pu > 0.5 ? 0 : 10, pu > 0.5 ? 12 : 11, pu > 0.5 ? 8 : 12, pu > 0.5 ? 8 : 10,
+                     Math.round(134 + p * 64) - ox, Math.round(176 - pu * 14 - (p & 1) * 5) - oy);
+        }
+      }
     }
 
-    // 3) Incoming red gem streak (0.70..1.00 s) + impact ring -> lodges pulsing in a coil left!
+    // 3) Incoming red gem streak (0.70..1.00 s) + impact -> glows inside the left coil!
     const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 0, lt, 0.70, hitT, 56, 20, hitX, hitY);
     if (landed) {
       const gPulse = (Math.floor(t * 7) & 1) === 0;
-      const gx = hitX - ox, gy = 160 - oy;
+      const gx = hitX - ox, gy = 163 - oy;
       if (gPulse) fbCircle(fb, vpW, vpH, gx, gy, 8, 36);
       drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 0);
     }
 
-    // 4) Vivid crimson Zip (EXEMPT from dim ramp!) — overshoot -> empty still road -> skid-back -> guilty stare!
+    // 4) Canonical Terrace Zip (zip_sheet & terrace_zip_expr — ZERO arms/nubs!) grounded on grass verge with contact shadow!
+    const zipY = 200;
+    const drawZipShadow = (cx) => {
+      fbRectFill(fb, vpW, vpH, Math.round(cx) - 9 - ox, zipY - 1 - oy, 18, 3, 58);
+    };
     if (lt < 0.25) {
-      // 19.75..20.00 s: Zip rockets L->R overshooting straight off frame right!
+      // 19.75..20.00 s: Zip rockets L->R overshooting off right edge!
       const u = lt / 0.25;
       const zx = Math.round(120 + (398 - 120) * u);
-      if (s06Chars) {
-        blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 5 * 44, 40, 44, 40, zx - 22 - ox, 198 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      drawZipShadow(zx);
+      if (zipRunS) {
+        const rf = (Math.floor(lt * 20) & 1) ? 3 : 2;
+        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, rf * 32, 0, 32, 32, zx - 16 - ox, zipY - 26 - oy, rampsFocus, lit, true, zipExempt);
       }
       if (props && u < 0.85) {
         blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, Math.round(160 + u * 80) - ox, 188 - oy);
@@ -3073,52 +3144,48 @@
     } else if (lt < 0.50) {
       // 20.00..20.25 s: Intentionally EMPTY, STILL intact brick road ("where's Zip?")!
     } else if (lt < 0.75) {
-      // 20.25..20.50 s: Zip skids back in R->L onto the stone shoulder in billowing sneaker smoke!
+      // 20.25..20.50 s: Zip skids back in R->L onto grass verge in billowing sneaker smoke!
       const u = (lt - 0.50) / 0.25;
       const ease = 1 - (1 - u) * (1 - u);
-      const zx = Math.round(376 + (260 - 376) * ease);
-      if (zipS) {
-        blitLitSprite(fb, vpW, vpH, zipS, zipL, 0, 0, 44, 40, zx - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      const zx = Math.round(376 + (278 - 376) * ease);
+      drawZipShadow(zx);
+      if (zipRunS) {
+        blitLitSprite(fb, vpW, vpH, zipRunS, zipRunL, 4 * 32, 0, 32, 32, zx - 16 - ox, zipY - 26 - oy, rampsFocus, lit, false, zipExempt);
       }
       if (props) {
-        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 14 - ox, 186 - oy);
-        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 28 - ox, 182 - oy);
+        blitSprite(fb, vpW, vpH, props, 24, 10, 16, 12, zx + 12 - ox, 188 - oy);
+        blitSprite(fb, vpW, vpH, props, 10, 11, 12, 10, zx + 26 - ox, 184 - oy);
       }
-    } else if (lt < 0.82) {
-      if (zipS) {
-        blitLitSprite(fb, vpW, vpH, zipS, zipL, 1 * 44, 0, 44, 40, 260 - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
-      }
-      if (props) blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, 276 - ox, 186 - oy);
     } else if (lt < hitT) {
-      // 20.57..20.75 s: Zip snaps eyes up-left tracking the incoming red gem!
-      if (s06Chars) {
-        blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 3 * 44, 40, 44, 40, 260 - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      drawZipShadow(278);
+      if (zipExprS) {
+        blitLitSprite(fb, vpW, vpH, zipExprS, zipExprL, 0 * 30, 0, 30, 24, 278 - 14 - ox, zipY - 22 - oy, rampsFocus, lit, false, zipExempt);
       }
     } else if (lt < 1.33) {
       // 20.75..21.08 s: Zip flinches upward on red gem strike!
       const ju = Math.min(1, (lt - hitT) / 0.22);
       const hop = Math.round(Math.sin(ju * Math.PI) * 9);
-      if (s06Chars) {
-        blitLitSprite(fb, vpW, vpH, s06Chars, s06CharsL, 4 * 44, 40, 44, 40, 262 - 22 - ox, 199 - hop - 37 - oy, rampsFocus, lit, false, zipExempt);
+      drawZipShadow(278);
+      if (zipExprS) {
+        blitLitSprite(fb, vpW, vpH, zipExprS, zipExprL, 12 * 30, 0, 30, 24, 278 - 14 - ox, zipY - hop - 22 - oy, rampsFocus, lit, false, zipExempt);
       }
     } else {
-      // 21.08..22.75 s: Full 1.67 s wide-eyed GUILTY STARE darting left at the coiled spaghetti bricks & red gem!
-      const sideGlance = (lt >= 2.37 && lt <= 2.63);
-      const dart = (Math.floor((lt - 1.33) * 4.5) & 1) === 0;
-      const zSlot = sideGlance ? 4 : (dart ? 2 : 3);
-      if (zipS) {
-        blitLitSprite(fb, vpW, vpH, zipS, zipL, zSlot * 44, 0, 44, 40, 262 - 22 - ox, 199 - 37 - oy, rampsFocus, lit, false, zipExempt);
+      // 21.08..22.75 s: 1.67 s guilty stare — eyes slide to coils & back, foot shuffles, sweatdrop slides (NO arms!)
+      drawZipShadow(278);
+      const shuffle = ((Math.floor((lt - 1.33) * 2.4) % 3) === 2);
+      const zSlot = shuffle ? 14 : 13;
+      if (zipExprS) {
+        blitLitSprite(fb, vpW, vpH, zipExprS, zipExprL, zSlot * 30, 0, 30, 24, 278 - 14 - ox, zipY - 22 - oy, rampsFocus, lit, false, zipExempt);
       }
-      // Nervous cyan sweatdrop sliding down right of Zip's head (clear of fluttering sweatband tail)!
-      const sy = Math.round(161 + (((lt - 1.33) * 12) % 9)) - oy;
-      const sx = 286 - ox;
-      fbRect(fb, vpW, vpH, sx - 1, sy - 1, 5, 7, 0);
-      fbRectFill(fb, vpW, vpH, sx, sy, 3, 5, 27);
-      fbRectFill(fb, vpW, vpH, sx + 1, sy + 1, 1, 1, 7);
-      // Faint curling sneaker smoke wisp rising behind Zip
+      // Nervous cyan sweatdrop sliding down temple
+      const sy = Math.round(181 + (((lt - 1.33) * 10) % 7)) - oy;
+      const sx = 289 - ox;
+      fbRect(fb, vpW, vpH, sx - 1, sy - 1, 4, 6, 0);
+      fbRectFill(fb, vpW, vpH, sx, sy, 2, 4, 27);
+      fbRectFill(fb, vpW, vpH, sx, sy, 1, 1, 7);
       if (props) {
         const wu = ((lt - 1.33) * 1.3) % 1;
-        blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(274 + wu * 8) - ox, Math.round(191 - wu * 11) - oy);
+        blitSprite(fb, vpW, vpH, props, 0, 12, 8, 8, Math.round(288 + wu * 8) - ox, Math.round(192 - wu * 10) - oy);
       }
     }
   }

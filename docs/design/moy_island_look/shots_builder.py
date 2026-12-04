@@ -1821,282 +1821,281 @@ def make_s06_chars_sheet() -> ba.PixelBuf:
 # (19.75..22.75 s, 3.00 s) — BG-VALLEY + Zip Valley reaction sheet
 # =============================================================================
 
+def _stamp_round_tree(b: ba.PixelBuf, cx: int, by: int, r: int = 11, seed: int = 1) -> None:
+    """Stamp a Shot-01-style layered round pixel tree with trunk, shadow, lush canopy & upper-left sun rim."""
+    # Ground contact shadow
+    b.ellipse(cx + 1, by, r * 0.9, max(2.0, r * 0.25), 58, 0)
+    # Sturdy bark trunk
+    tw = max(2, r // 4)
+    th = max(4, r // 2)
+    b.rect(cx - tw // 2, by - th, tw, th, 33, 1)
+    b.line(cx - tw // 2, by - th, cx - tw // 2, by - 1, 28, 2)
+    # Layered leafy canopy puffs (upper-left sun direction matching Shot 01!)
+    cy = by - th - int(r * 0.55)
+    b.ellipse(cx, cy + 1, r, r * 0.78, 58, 1)
+    b.ellipse(cx - 1, cy - 1, r * 0.88, r * 0.68, 3, 2)
+    b.ellipse(cx - int(r * 0.22), cy - int(r * 0.26), r * 0.62, r * 0.46, 32, 2)
+    b.ellipse(cx - int(r * 0.30), cy - int(r * 0.36), r * 0.34, r * 0.24, 47, 3)
+    # Leaf texture flecks
+    for dy in range(-int(r * 0.5), int(r * 0.5), 3):
+        for dx in range(-int(r * 0.7), int(r * 0.7), 4):
+            if (dx * dx + dy * dy) < (r * r * 0.55) and ((dx * 7 + dy * 13 + seed) & 3) == 0:
+                b.set(cx + dx, cy + dy, 35 if dx < 0 and dy < 0 else 58, 2 if dx < 0 else 1)
+
+
+def _stamp_grass_tuft(b: ba.PixelBuf, gx: int, gy: int, bright: bool = False) -> None:
+    """Stamp a crisp 3-blade pixel grass tuft (Shot 01 meadow family)."""
+    c1 = 47 if bright else 35
+    c2 = 32 if bright else 3
+    b.line(gx, gy, gx - 1, gy - 3, c1, 3 if bright else 2)
+    b.line(gx + 2, gy, gx + 2, gy - 4, c1, 3 if bright else 2)
+    b.line(gx + 4, gy, gx + 5, gy - 2, c2, 2)
+
+
 def make_s08_brick_valley() -> ba.PixelBuf:
-    """Medium Brick Valley backdrop (384x240, transparent sky above y=82 so muted 01_sky shows behind).
-    Features rolling valley hills, stepped Brick Valley platformer terraces with hovering coins right,
-    detailed terracotta brick Gatehouse tower with crenellations & arched stone tunnel left,
-    grassy valley floor, and clean flat cobbled stone foreground shoulder (y=184..239) for Zip!
+    """Shot 08 Brick Valley (384x240) built to Shot 01's 5-plane richness:
+      1) Sky (transparent above horizon so cool slate-lavender 01_sky + clouds show behind)
+      2) Far plane: small Paint Peak far right + terracotta bridge arch, sea channel & tiny Castle Hill
+         with dark Game Machine on far-left horizon (where Zip just came from!)
+      3) Mid plane: rolling valley hills, Shot 01 round trees, stepped terracotta brick terraces built
+         INTO the land with crisp 5x5 gold coins sitting ON the steps
+      4) Action plane: Shot 01's terracotta brick gatehouse (4/36/56, dark slate pyramid roof, open dark arch)
+         + bare dirt roadbed trough ready for the live curling terracotta brick ribbon road
+      5) Foreground: lush grass verge with tufts, flower dots, stone kerb line & corner kerbstone!
     """
     b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
 
-    # 1. Distant rolling valley ridge & hills (y=86..126) — deep greens that stay lush under powerOut.mid!
-    for x in range(ba.W):
-        far_y = int(102 - math.sin(x * 0.022 + 0.8) * 10 - math.cos(x * 0.048) * 5)
-        for y in range(far_y, 128):
+    # --- PLANE 2 (FAR): Distant channel, tiny Castle Hill + machine far-left, Paint Peak far-right ---
+    # Sea channel behind bridge (left edge x=0..82, y=94..152)
+    for y in range(94, 152):
+        for x in range(0, 82):
             by = ba.BAYER4[y & 3][x & 3]
-            if y < far_y + 2:
-                b.set(x, y, 35, 2)
-            elif y < far_y + 12:
-                b.set(x, y, 32 if by < 8 else 3, 2)
+            c = 42 if y < 112 else (59 if (y < 132 or by < 8) else 60)
+            b.set(x, y, c, 2)
+            if y % 5 == 0 and ((x + y * 3) % 13) < 4:
+                b.set(x, y, 21, 2)
+
+    # Tiny Castle Hill headland + dark Game Machine silhouette on far-left horizon (x=0..46, y=64..116)
+    b.poly([(0, 118), (0, 84), (16, 82), (34, 86), (48, 96), (52, 114), (0, 118)], 58, 1)
+    for y in range(82, 114):
+        for x in range(0, 48):
+            if b.get(x, y) != ba.TRANSP and y < 92:
+                b.set(x, y, 32 if x < 34 else 3, 2)
+    # Tiny distant watchtower & dark machine silhouette on Castle Hill (x=6..36, y=64..86)
+    b.rect(4, 60, 10, 24, 51, 1)
+    b.rect(3, 58, 12, 3, 50, 2)
+    b.rect(17, 68, 16, 17, 54, 1)
+    b.ellipse(25, 69, 8.0, 5.5, 54, 1)
+    b.rect(19, 72, 12, 8, 55, 0)  # dead dark screen silhouette!
+    b.line(16, 68, 16, 84, 0, 1)
+    b.line(33, 68, 33, 84, 0, 1)
+
+    # Terracotta bridge arch spanning the channel straight into the back of the gatehouse (x=10..70, y=104..136)
+    for y in range(104, 134):
+        for x in range(10, 68):
+            arch_d = ((x - 36.0) / 14.0) ** 2 + ((y - 134.0) / 18.0) ** 2
+            if arch_d < 1.0:
+                continue
+            course = y // 4
+            mortar = (y % 4 == 0) or ((x + (course & 1) * 3) % 6 == 0)
+            b.set(x, y, 56 if mortar else (36 if y < 107 else 4), 2 if y < 108 else 1)
+    b.line(10, 104, 67, 104, 0, 1)
+
+    # Far-right distant Paint Peak silhouette (x=312..383, y=38..104) with tilted summit bucket!
+    px_c, py_t, py_b = 348, 40, 104
+    for y in range(py_t, py_b):
+        p = (y - py_t) / float(py_b - py_t)
+        hw = 4.0 + p * 36.0
+        for x in range(int(px_c - hw), min(ba.W, int(px_c + hw) + 1)):
+            if x < 0:
+                continue
+            dy_drip = 64 + int(5 * math.sin((x - px_c) * 0.32))
+            dm_drip = 82 + int(5 * math.cos((x - px_c) * 0.28 + 0.7))
+            lit_side = x < px_c + hw * 0.25
+            if y < dy_drip:
+                b.set(x, y, 10 if lit_side else 31, 2 if lit_side else 1)
+            elif y < dm_drip:
+                b.set(x, y, 14 if lit_side else 25, 2 if lit_side else 1)
             else:
-                b.set(x, y, 3, 1)
+                b.set(x, y, 12 if lit_side else 22, 2 if lit_side else 1)
+    # Tiny tilted bucket on far Paint Peak
+    b.rect(px_c - 4, py_t - 5, 8, 7, 50, 2)
+    b.line(px_c - 4, py_t - 5, px_c + 3, py_t - 5, 6, 3)
 
-    # Distant forest tree puffs along the ridge behind the valley (x=122..370)
-    tree_centers = [(134, 102, 12), (156, 98, 14), (182, 100, 12), (206, 96, 13), (324, 96, 15), (350, 94, 16), (372, 98, 14)]
-    for tx, ty, tr in tree_centers:
-        b.ellipse(tx, ty, tr, tr * 0.72, 3, 1)
-        b.ellipse(tx - 2, ty - 3, tr * 0.82, tr * 0.56, 32, 2)
-        b.ellipse(tx - 4, ty - 5, tr * 0.48, tr * 0.32, 35, 2)
+    # --- PLANE 3 (MID): Rolling Brick Valley meadow hills, round trees & stepped brick terraces ON LAND ---
+    for x in range(62, ba.W):
+        crest = int(85 - math.sin(x * 0.020 + 0.6) * 8 - math.cos(x * 0.044) * 4)
+        for y in range(crest, 152):
+            d = y - crest
+            n = ba.vnoise(x * 0.09, y * 0.11, seed=81)
+            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            v = n + by * 0.28
+            if d <= 2:
+                c, lv = (47 if v > 0.0 else 35), 3
+            elif d <= 14:
+                c, lv = (39 if v > 0.12 else 32), 2
+            else:
+                c, lv = (32 if v > 0.05 else 3), (2 if d < 32 else 1)
+            b.set(x, y, c, lv)
 
-    # 2. Iconic Brick Valley stepped platformer brick ledges + golden collectible coins on right hillside!
+    # Shot 01 round pixel trees nestled along the rolling valley slopes
+    for tx, ty, tr, sd in [
+        (132, 104, 11, 1), (156, 100, 13, 2), (182, 106, 10, 3),
+        (308, 102, 12, 4), (336, 108, 14, 5), (366, 114, 13, 6),
+        (146, 128, 9, 7),  (324, 132, 11, 8),
+    ]:
+        _stamp_round_tree(b, tx, ty, tr, sd)
+
+    # Stepped terracotta brick terraces climbing the hillside ON LAND (grounded with grass banks!)
     terraces = [
-        (232, 94, 44, 14),
-        (268, 76, 38, 14),
-        (192, 108, 36, 12),
+        (206, 122, 48, 22),  # lower wide terrace rooted directly into valley meadow
+        (242, 106, 44, 24),  # mid step climbing up right
+        (274, 92,  36, 22),  # upper hill step (still nestled against the green ridge!)
     ]
     for lx, ly, lw, lh in terraces:
+        # Soft cast shadow onto grass right/below
+        b.rect(lx + 2, ly + 2, lw, lh, 58, 0)
         b.rect(lx - 1, ly - 1, lw + 2, lh + 2, 0, 1)
         for yy in range(ly, ly + lh):
             for xx in range(lx, lx + lw):
                 course = (yy - ly) // 4
                 mortar = ((yy - ly) % 4 == 0) or (((xx - lx) + (course & 1) * 4) % 8 == 0)
                 if yy == ly:
-                    b.set(xx, yy, 33, 3)
+                    b.set(xx, yy, 36, 4)  # lit terracotta top lip
                 elif mortar:
-                    b.set(xx, yy, 2, 1)
+                    b.set(xx, yy, 33, 1)  # crisp dark mortar under powerOut
                 else:
-                    b.set(xx, yy, 4 if (xx + yy) % 5 else 33, 2)
-        # Tiny green grass tuft cap on terrace top edge
-        for gx in range(lx + 3, lx + lw - 4, 9):
-            b.rect(gx, ly - 2, 4, 2, 35, 2)
+                    h = ((xx // 8) * 11 + course * 17) & 3
+                    b.set(xx, yy, 36 if (h == 0 and yy < ly + 7) else 4, 3 if xx < lx + lw - 4 else 2)
+        # Grass tuft bank hugging the base of each step so it is unmistakably ON LAND!
+        for gx in range(lx - 2, lx + lw + 2, 8):
+            _stamp_grass_tuft(b, gx, ly + lh + 1, bright=(gx < lx + lw // 2))
 
-    # Hovering golden collectible coins above the platformer ledges (signature Brick Valley detail!)
-    for cx, cy in ((208, 97), (246, 83), (258, 83), (284, 65)):
-        b.ellipse(cx, cy, 4.0, 4.5, 0, 1)
-        b.ellipse(cx, cy, 2.8, 3.3, 10, 3)
-        b.line(cx, cy - 2, cx, cy + 2, 18, 4)
+    # Crisp 5x5 gold coins sitting ON TOP of the brick terrace steps (matching Shot 01!)
+    for cx, cy in ((222, 118), (236, 118), (258, 102), (290, 88)):
+        b.rect(cx - 2, cy - 2, 5, 5, 0, 1)
+        b.rect(cx - 1, cy - 1, 3, 3, 10, 3)
         b.set(cx - 1, cy - 1, 7, 4)
+        b.set(cx + 1, cy + 1, 37, 2)
+        b.set(cx, cy + 3, 56, 0)  # tiny contact shadow on brick top!
 
-    # 3. Grassy valley floor (y=114..184) — lush muted overcast meadow greens (35/32/3, never frosty grey!)
-    for y in range(114, 185):
+    # --- PLANE 4 (ACTION): Grassy valley floor, bare dirt roadbed trough & Shot 01 Terracotta Gatehouse ---
+    for y in range(138, 190):
         for x in range(ba.W):
-            n = ba.vnoise(x * 0.06, y * 0.08, seed=81)
+            n = ba.vnoise(x * 0.11, y * 0.13, seed=91)
             by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
-            # Slight earth trough where the terracotta brick road sits (y=146..164)
-            if 146 <= y <= 164:
-                c = 4 if (n + by * 0.4) > 0.05 else 3
-                lv = 1
-            elif y < 126:
-                c = 32 if (n + by * 0.3) > 0.0 else 3
-                lv = 2
+            if 152 <= y <= 184 and x >= 76:
+                # Exposed packed-earth roadbed trough visible when the terracotta ribbon road peels up!
+                if y in (152, 184):
+                    b.set(x, y, 54, 1)  # stone kerb outer border
+                elif y in (153, 154, 182, 183):
+                    # Pale cut stone kerb along both road shoulders!
+                    joint = (x % 14 == 0)
+                    b.set(x, y, 54 if joint else (6 if y <= 154 else 50), 3 if y == 153 else 2)
+                else:
+                    v = n + by * 0.30
+                    b.set(x, y, 28 if v > 0.15 else (57 if v > -0.2 else 33), 2 if v > 0.0 else 1)
             else:
-                v = n + by * 0.35
-                c = 35 if v > 0.22 else (32 if v > -0.15 else 3)
-                lv = 2 if v > -0.15 else 1
-            b.set(x, y, c, lv)
+                v = n + by * 0.25
+                c = 35 if v > 0.26 else (32 if v > -0.10 else 3)
+                b.set(x, y, c, 2 if v > -0.10 else 1)
 
-    # Scattered grass blade clusters on valley slope
-    for gx, gy in ((136, 128), (172, 134), (224, 130), (278, 126), (318, 134), (156, 174), (210, 176), (308, 174)):
-        b.line(gx, gy, gx - 1, gy - 3, 35, 2)
-        b.line(gx + 2, gy, gx + 3, gy - 4, 35, 2)
-        b.line(gx + 4, gy, gx + 5, gy - 2, 32, 2)
-
-    # 4. Terracotta Brick Gatehouse Tower (left background, x=40..118, y=54..152)
-    gx0, gx1, gy0, gy1 = 42, 114, 60, 152
-    # Main masonry walls
+    # Shot 01 Terracotta Brick Gatehouse (left action plane, x=54..116, y=66..162)
+    # Exact Shot 01 design: terracotta brick 4/36/56, dark slate pyramid roof, open dark arch!
+    gx0, gx1, gy0, gy1 = 54, 114, 68, 162
     for y in range(gy0, gy1):
         for x in range(gx0, gx1):
-            course = (y - gy0) // 6
-            mortar = ((y - gy0) % 6 == 0) or (((x - gx0) + (course & 1) * 5) % 10 == 0)
+            course = (y - gy0) // 5
+            mortar = ((y - gy0) % 5 == 0) or (((x - gx0) + (course & 1) * 5) % 10 == 0)
             if mortar:
-                b.set(x, y, 2, 1)
+                b.set(x, y, 56, 1)
             else:
                 h = ((x // 10) * 13 + course * 29) & 7
-                if x >= gx1 - 6:
-                    b.set(x, y, 15 if h < 4 else 33, 3)
-                elif x <= gx0 + 7:
-                    b.set(x, y, 2 if h < 3 else 4, 1)
+                if x <= gx0 + 8:
+                    b.set(x, y, 36 if h < 4 else 4, 3)  # upper-left sunlit brick face
+                elif x >= gx1 - 7:
+                    b.set(x, y, 56 if h < 3 else 4, 1)  # right shaded corner
                 else:
-                    b.set(x, y, 4 if h < 4 else (33 if h < 7 else 15), 2)
+                    b.set(x, y, 4 if h < 5 else 36, 2)
+    # Gatehouse crisp outline
+    b.line(gx0 - 1, gy0, gx0 - 1, gy1, 0, 1)
+    b.line(gx1, gy0, gx1, gy1, 0, 1)
 
-    # Crenelated battlement merlons along roof (y=48..60)
-    for mx in range(gx0 - 2, gx1 - 4, 15):
-        b.rect(mx, 48, 10, 12, 4, 2)
-        b.rect(mx, 48, 10, 2, 15, 3)
-        b.line(mx, 59, mx + 9, 59, 2, 1)
-        b.rect(mx - 1, 47, 12, 1, 0, 1)
-        b.line(mx - 1, 47, mx - 1, 59, 0, 1)
-        b.line(mx + 10, 47, mx + 10, 59, 0, 1)
-    # Stone parapet cornice band
-    b.rect(gx0 - 2, 60, gx1 - gx0 + 4, 4, 50, 2)
-    b.line(gx0 - 2, 60, gx1 + 1, 60, 6, 3)
-    b.line(gx0 - 2, 64, gx1 + 1, 64, 0, 1)
-    # Tower crisp black outline
-    b.line(gx0 - 1, 60, gx0 - 1, gy1, 0, 1)
-    b.line(gx1, 60, gx1, gy1, 0, 1)
+    # Dark slate pyramid roof (exact Shot 01 silhouette: eaves x=47..121 at y=68, peak x=84, y=38!)
+    rx_c, ry_t, ry_b = 84, 38, 69
+    for y in range(ry_t, ry_b):
+        p = (y - ry_t) / float(ry_b - ry_t)
+        hw = 2.0 + p * 35.0
+        for x in range(int(rx_c - hw), int(rx_c + hw) + 1):
+            tile_row = (y - ry_t) // 4
+            seam = ((y - ry_t) % 4 == 0) or (((x - rx_c) + (tile_row & 1) * 4) % 8 == 0)
+            if seam:
+                b.set(x, y, 55, 1)
+            else:
+                b.set(x, y, 50 if x < rx_c - 2 else (51 if x < rx_c + 14 else 54), 3 if x < rx_c - 6 else (2 if x < rx_c + 10 else 1))
+    # Crisp roof outline & wooden eave fascia
+    b.line(rx_c, ry_t - 1, 47, ry_b, 0, 1)
+    b.line(rx_c, ry_t - 1, 121, ry_b, 0, 1)
+    b.rect(47, ry_b - 1, 75, 2, 0, 1)
+    b.line(48, ry_b - 2, 120, ry_b - 2, 50, 2)
 
-    # Little upper watch window + waving crimson Brick Valley pennant on left turret
-    b.rect(72, 72, 12, 14, 0, 0)
-    b.rect(74, 74, 8, 10, 55, 0)
-    b.rect(70, 86, 16, 3, 50, 2)
-    # Pennant pole & red banner
-    b.line(106, 32, 106, 48, 50, 2)
-    b.poly([(107, 33), (124, 37), (107, 42)], 8, 3)
-    b.line(107, 37, 118, 37, 10, 3)
+    # Warm framed upper gatehouse window (x=78..90, y=79..91) matching Shot 01!
+    b.rect(78, 79, 13, 13, 0, 1)
+    b.rect(79, 80, 11, 11, 56, 1)
+    b.rect(81, 82, 7, 7, 1, 0)
+    b.line(84, 82, 84, 88, 57, 1)
+    b.line(81, 85, 87, 85, 57, 1)
+    b.rect(77, 92, 15, 2, 50, 2)
 
-    # Arched stone gateway opening (x=62..94, y=98..152) with voussoir keystone ring!
-    acx, acy = 78, 114
-    for y in range(96, 152):
-        for x in range(60, 97):
-            in_arch = (y >= acy and 64 <= x <= 92) or (y < acy and ((x - acx) / 14.0) ** 2 + ((y - acy) / 15.0) ** 2 <= 1.0)
+    # Open dark arched gateway (x=66..102, y=106..162) where the terracotta road emerges!
+    acx, acy = 84, 122
+    for y in range(104, 162):
+        for x in range(64, 105):
+            in_arch = (y >= acy and 69 <= x <= 99) or (y < acy and ((x - acx) / 15.0) ** 2 + ((y - acy) / 16.0) ** 2 <= 1.0)
             in_ring = (not in_arch) and (
-                (y >= acy and 60 <= x <= 96)
-                or (y < acy and ((x - acx) / 18.0) ** 2 + ((y - acy) / 19.0) ** 2 <= 1.0)
+                (y >= acy and 65 <= x <= 103)
+                or (y < acy and ((x - acx) / 19.0) ** 2 + ((y - acy) / 20.0) ** 2 <= 1.0)
             )
             if in_arch:
-                # Deep dark archway tunnel with subtle stepped interior bricks
-                b.set(x, y, 0 if (x < 68 or y < 104) else 55, 0)
+                b.set(x, y, 0 if (x < 75 or y < 112) else 55, 0)
             elif in_ring:
-                # Cut stone arch voussoirs!
                 ang = math.atan2(y - acy, x - acx)
-                joint = (y >= acy and (y % 6 == 0)) or (y < acy and abs((ang * 5.0) - round(ang * 5.0)) < 0.08)
-                b.set(x, y, 54 if joint else (6 if x > acx + 4 else 50), 2 if not joint else 1)
+                joint = (y >= acy and (y % 5 == 0)) or (y < acy and abs((ang * 5.0) - round(ang * 5.0)) < 0.08)
+                b.set(x, y, 0 if joint else (36 if x < acx else 4), 2 if not joint else 1)
 
-    # 5. Foreground flat cobbled stone shoulder strip (y=184..239) so vivid crimson Zip separates cleanly!
-    for y in range(184, ba.H):
+    # --- PLANE 5 (FOREGROUND): Lush grass verge, tufts, clover flowers & corner kerbstone! ---
+    for y in range(186, ba.H):
         for x in range(ba.W):
-            if y == 184:
-                b.set(x, y, 0, 1)
-            elif y <= 187:
-                b.set(x, y, 6 if (x % 16) else 54, 3)
-            elif y == 188:
-                b.set(x, y, 54, 1)
+            n = ba.vnoise(x * 0.12, y * 0.14, seed=103)
+            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            v = n + by * 0.28
+            if y < 194:
+                c = 35 if v > 0.20 else (32 if v > -0.15 else 3)
+                lv = 2
             else:
-                row = (y - 189) // 10
-                mortar = ((y - 189) % 10 == 0) or ((x + (row & 1) * 11) % 22 == 0)
-                if mortar:
-                    b.set(x, y, 54, 1)
-                else:
-                    h = ((x // 22) * 17 + row * 31) & 3
-                    b.set(x, y, 51 if h < 2 else 50, 2 if y < 216 else 1)
+                c = 32 if v > 0.12 else (3 if v > -0.25 else 58)
+                lv = 2 if y < 224 else 1
+            b.set(x, y, c, lv)
+
+    # Material grass tufts & tiny meadow clover dots across foreground verge (zero flat grey paving!)
+    for gx, gy in [
+        (46, 206), (78, 214), (118, 198), (154, 212), (192, 202), (228, 216),
+        (264, 208), (304, 198), (332, 214), (356, 204), (138, 146), (186, 144),
+    ]:
+        _stamp_grass_tuft(b, gx, gy, bright=(gy < 208))
+    for fx, fy in ((88, 206), (168, 202), (216, 210), (314, 208), (144, 144)):
+        b.set(fx, fy, 48, 3)
+        b.set(fx + 1, fy, 18, 3)
+
+    # Foreground framing weathered kerbstone corner bottom-left (x=20..64, y=208..239)
+    b.poly([(18, 239), (18, 214), (56, 222), (66, 239)], 50, 2)
+    b.poly([(18, 214), (56, 222), (56, 227), (18, 219)], 6, 3)
+    b.line(18, 214, 56, 222, 0, 1)
+    b.line(56, 222, 66, 239, 0, 1)
+    b.line(36, 218, 40, 238, 54, 1)
+    _stamp_grass_tuft(b, 54, 221, bright=True)
+    _stamp_grass_tuft(b, 64, 232, bright=False)
     return b
-
-
-def draw_s08_zip_valley(slot: int) -> ba.PixelBuf:
-    """Draw one 44x40 medium-scale Zip for Shot 08 Brick Valley (ZIP_PAL, exempt from dim ramp!).
-    Feet sit at y=37 (cx=22), facing LEFT toward the curled road & red gem.
-    Slots:
-      0 = hard braking R->L skid (leaning back right, boots digging in, wide eyes, tails streaming right)
-      1 = quick catch-breath over intact road (perky smile, upright stance)
-      2 = wide-eyed GUILTY STARE looking left at coiled brick spaghetti & red gem (stiff awkward pose!)
-      3 = wide-eyed GUILTY STARE darting eyes down-left (alternating subtly with slot 2 during 1.67 s hold!)
-      4 = wide-eyed GUILTY STARE brief awkward side-glance straight-ish right-front
-    """
-    s = ba.PixelBuf(44, 40, fill=ba.TRANSP, with_light=True)
-    pal = ba.ZIP_PAL
-    lean = 4 if slot == 0 else (1 if slot >= 2 else 0)
-    x0 = 11 + lean
-    x1 = 32 + lean
-    y0 = 10
-    y1 = 33
-
-    # Sneakers planted at y=37 (angled forward in skid slot 0!)
-    if slot == 0:
-        s.rect(x0 - 4, 33, 8, 4, 8, 2)
-        s.rect(x0 - 5, 35, 9, 2, 7, 2)
-        s.rect(x1 - 7, 33, 7, 4, 8, 2)
-        s.rect(x1 - 8, 35, 8, 2, 7, 2)
-    else:
-        for sx in (x0 + 1, x1 - 7):
-            s.rect(sx, 33, 7, 4, 8, 2)
-            s.rect(sx - 1, 35, 8, 2, 7, 2)
-            s.rect(sx + 1, 33, 3, 1, 10, 3)
-
-    # Canonical Zip body (top-left notch facing left!)
-    notch_x = x0 + 5
-    notch_y = y0 + 5
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            if x < notch_x and y <= notch_y:
-                continue
-            if (x == x1 and y in (y0, y1)) or (x == x0 and y == y1):
-                continue
-            if y >= y1 - 3:
-                s.set(x, y, pal["band"], 2 if x > x0 + 3 else 1)
-            else:
-                if x >= x1 - 2 and y > y0 + 5:
-                    s.set(x, y, pal["shine"], 3)
-                else:
-                    s.set(x, y, pal["body"], 3 if x >= x1 - 5 else 2)
-
-    # Signature yellow-over-white sweatband + fluttering tails
-    sb_y = y0 + 4
-    for x in range(notch_x, x1 + 1):
-        s.set(x, sb_y, pal["sb_top"], 3)
-        s.set(x, sb_y + 1, pal["sb_top"], 3)
-        s.set(x, sb_y + 2, pal["sb_bot"], 3)
-    tlift = -4 if slot == 0 else (-1 if slot == 1 else 1)
-    s.poly([(x1, sb_y), (x1 + 7, sb_y - 1 + tlift), (x1 + 9, sb_y + 1 + tlift), (x1, sb_y + 2)], pal["sb_top"], 3)
-    s.poly([(x1, sb_y + 2), (x1 + 6, sb_y + 3 + tlift // 2), (x1 + 8, sb_y + 5 + tlift // 2), (x1, sb_y + 3)], pal["sb_bot"], 3)
-
-    # Arms: braced back in skid (0), relaxed (1), stiff awkward straight-down guilty arms (2..4)!
-    if slot == 0:
-        s.rect(x0 - 4, y0 + 10, 5, 4, pal["body"], 2)
-        s.rect(x1, y0 + 11, 5, 4, pal["body"], 2)
-    else:
-        s.rect(x0 - 3, y0 + 12, 4, 8, pal["body"], 2)
-        s.rect(x1, y0 + 12, 4, 8, pal["body"], 2)
-
-    s.outline(0, inside=False)
-
-    # Expressive Brick Valley Zip eyes & mouth
-    ey = y0 + 8
-    ex_l, ex_r = x0 + 4, x0 + 12
-    if slot == 1:
-        # Perky catch-breath smile
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, 5, 7, 2)
-            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
-        s.line(x0 + 7, ey + 7, x0 + 13, ey + 7, 0, 2)
-        s.set(x0 + 6, ey + 6, 0, 2)
-        s.set(x0 + 14, ey + 6, 0, 2)
-    else:
-        # Wide guilty/startled eyes!
-        eh = 6 if slot >= 2 else 5
-        for ex in (ex_l, ex_r):
-            s.rect(ex, ey, 5, eh, 7, 2)
-            if slot == 2:
-                px, py = ex, ey + 2        # guilty glance hard LEFT
-            elif slot == 3:
-                px, py = ex, ey + 3        # guilty dart DOWN-LEFT at coiled bricks
-            elif slot == 4:
-                px, py = ex + 2, ey + 2    # awkward side-check front-right
-            else:
-                px, py = ex + 1, ey + 1
-            s.rect(px, py, 2, 2, 0, 2)
-        if slot == 0:
-            s.rect(x0 + 7, ey + 7, 7, 3, 7, 2)  # gritted braking teeth
-            s.line(x0 + 7, ey + 6, x0 + 13, ey + 6, 0, 2)
-            s.line(x0 + 7, ey + 10, x0 + 13, ey + 10, 0, 2)
-        else:
-            # Tiny guilty awkward flat/pursed mouth (clean at 1x T-Deck too!)
-            s.rect(x0 + 8, ey + 8, 5, 2, 0, 2)
-            s.set(x0 + 9, ey + 9, 2, 2)
-    return s
-
-
-def make_s08_zip_valley_sheet() -> ba.PixelBuf:
-    num_frames = 5
-    sheet = ba.PixelBuf(44 * num_frames, 40, fill=ba.TRANSP, with_light=True)
-    for fi in range(num_frames):
-        fr = draw_s08_zip_valley(fi)
-        ox = fi * 44
-        for y in range(40):
-            for x in range(44):
-                c = fr.get(x, y)
-                if c != ba.TRANSP:
-                    sheet.set(ox + x, y, c, fr.get_light(x, y))
-    return sheet
 
 
 # =============================================================================
@@ -3853,7 +3852,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     terrace_zip_expr = make_terrace_zip_expr_sheet()
     s06_chars = make_s06_chars_sheet()
     s08_valley = make_s08_brick_valley()
-    s08_zip = make_s08_zip_valley_sheet()
     s09_cove = make_s09_cove_bg()
     s09_chars = make_s09_chill_fish_sheet()
     s10_peak_col = make_s10_paint_peak(drained=False)
@@ -3882,7 +3880,6 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("terrace_zip_expr", terrace_zip_expr),
         ("s06_chars", s06_chars),
         ("s08_brick_valley", s08_valley),
-        ("s08_zip_valley", s08_zip),
         ("s09_cove_bg", s09_cove),
         ("s09_chill_fish", s09_chars),
         ("s10_peak_color", s10_peak_col),
