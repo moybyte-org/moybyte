@@ -753,6 +753,8 @@ void fp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
 { moy_wasm_footprint(m, n, from, t, b); }
 void ifp(uint64_t m, uint64_t n, uint64_t from, uint64_t *t, uint64_t *b)
 { moy_wasm_interp_footprint(m, n, from, t, b); }
+uint64_t ufree(uint64_t m, uint64_t n, int interp, uint64_t from, uint64_t f, uint64_t room)
+{ return moy_wasm_usable_free(m, n, interp != 0, from, f, room); }
 """
 
 
@@ -775,7 +777,9 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     lib = native_build.load_cdll(path, (("fp", [U64, U64, U64, P64, P64], None),
                                         ("ifp", [U64, U64, U64, P64, P64], None),
                                         ("paged", [U64, U64, ctypes.c_int, U64], U64),
-                                        ("usable", [U64] * 5, U64)))
+                                        ("usable", [U64] * 5, U64),
+                                        ("ufree", [U64, U64, ctypes.c_int, U64, U64, U64],
+                                         U64)))
 
     def call(fn, memory, module, pages_from):
         t, b = ctypes.c_uint64(), ctypes.c_uint64()
@@ -812,6 +816,12 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     assert lib.usable(9 * mb, 8 * mb, total, p, block) > total     # room to spare: it fits
     tight = lib.usable(4 * mb, 2 * mb, total, p, block)
     assert tight == 2 * mb - block - 2 * 65536 + total - p and tight < total
+    # the one answer both fit checks read is that, over the load's own shape
+    assert lib.ufree(*doom, 0, paged, 4 * mb, 2 * mb) == tight
+    assert lib.ufree(*doom, 0, 0, 4 * mb, 2 * mb) == 4 * mb       # no window: the free
+    total, block = call(lib.ifp, *doom, paged)
+    assert lib.ufree(*doom, 1, paged, 4 * mb, 2 * mb) == lib.usable(
+        4 * mb, 2 * mb, total, lib.paged(*doom, 1, paged), block)
 
 
 def test_the_engine_and_the_host_twin_share_one_statement_of_the_rule():
@@ -836,6 +846,13 @@ def test_the_engine_and_the_host_twin_share_one_statement_of_the_rule():
     host = open(os.path.join(ROOT, "runtime", "host", "moyhost_wasm.c"),
                 encoding="utf-8").read()
     assert '#include "moy_wasm_footprint.h"' in host
+    # What a load can count on is one answer too: the kernel's VM-stop
+    # verdict, the engine's usable() the Player reads, and the host twin
+    # each ask moy_wasm_usable_free, and none composes its own.
+    stop = open(os.path.join(native, "moy_play", "moy_play_stop.c"), encoding="utf-8").read()
+    for text in (engine, host, stop):
+        assert "moy_wasm_usable_free(" in text
+        assert "moy_wasm_usable(" not in text and "moy_wasm_paged(" not in text
 
 
 def test_a_cart_bigger_than_the_console_opens_the_notice_not_an_error(tmp_path):
@@ -888,6 +905,44 @@ def test_the_hosts_configured_limit_is_what_it_refuses_by(tmp_path, monkeypatch)
     assert ws.run.player.cart_error is None and ws.run.player.notice is None
 
 
+def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path,
+                                                                       monkeypatch):
+    """On a board whose big blocks are PSRAM pages (#96), the Player's fit
+    check counts the free a load can use as the kernel's VM-stop verdict
+    does (moy_wasm_usable_free): a heap whose pieces hold too few whole
+    pages opens the notice before anything loads, where the plain free
+    total would have passed it and the load then failed for want of pieces.
+    With the pages there, the same cart goes on to its load."""
+    _binding_or_skip()
+    from runtime import wasm_host
+    mb = 1024 * 1024
+    ws = host_app.build_workstation(_store(tmp_path, _huge))
+    monkeypatch.setattr(wasm_host, "MEMORY_LIMIT", 128 * mb)
+    monkeypatch.setattr(wasm_host, "PAGES_FROM", 256 * 1024)
+    loads = []
+
+    class Loads(_Runtime):
+        def __call__(self, ns, src):
+            loads.append(src)
+            raise RuntimeError("refused: the load was reached")
+
+    rt = ws.runtimes["wasm"] = Loads(ws.runtimes["wasm"])
+    monkeypatch.setattr(wasm_host, "PAGES_ROOM", 8 * mb)      # 128 MB free, 8 MB of it pages
+    cart = next(c for c in ws.carts.all if c["title"] == "Huge Wasm")
+    assert rt.footprint(cart)[0] < rt.memory()[0], "the plain free total would pass it"
+    open_cart(ws, "Huge Wasm")
+    p = ws.run.player
+    assert p.notice == ("Huge Wasm needs 82.6 MB of memory to run. This console has "
+                        "50.3 MB free. Restarting the console might free "
+                        "enough."), p.notice
+    assert p.notice_title == "Too big for this console." and loads == []
+    ws.spine.exit_to_caller()
+    monkeypatch.setattr(wasm_host, "PAGES_ROOM", 128 * mb)    # the same free, all pages
+    open_cart(ws, "Huge Wasm")
+    assert ws.run.player.notice is None and len(loads) == 1
+    assert ws.run.player.cart_error.endswith("refused: the load was reached")
+
+
 class _Runtime:
     """The host runtime with its reports kept and its start replaced."""
 
@@ -899,8 +954,8 @@ class _Runtime:
     def footprint(self, cart):
         return self.real.footprint(cart)
 
-    def memory(self):
-        return self.mem if self.mem is not None else self.real.memory()
+    def memory(self, cart=None):
+        return self.mem if self.mem is not None else self.real.memory(cart)
 
     def __call__(self, ns, src):
         if self.start is not None:
@@ -973,7 +1028,7 @@ def test_a_failed_fit_releases_parked_stamps_until_it_passes(tmp_path):
         return sum(1 for w in wins.values() if w.buf is None)
 
     class Growing(_Runtime):
-        def memory(self):
+        def memory(self, cart=None):
             need = self.real.footprint(ws.cart)
             n = freed()
             return (need[0], need[1]) if n >= 2 else (n, n)

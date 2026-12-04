@@ -197,4 +197,25 @@ static inline void moy_wasm_interp_footprint(uint64_t memory, uint64_t module_le
     *block = big ? moy_wasm_heap_block(big) : 0;
 }
 
+// The free PSRAM a cart's load can count on: moy_wasm_usable over the load's
+// own footprint and the part of it that is pages, for a cart declaring
+// `memory` bytes of linear memory whose module file is `module_len` bytes,
+// interpreted or not. `free_` is the heap's free total and `room` the pages
+// its free blocks hold (moy_pages_room). The one answer both fit checks read:
+// the kernel's VM-stop verdict (native/moy_play/moy_play_stop.c) and the
+// Player's (moy_wasm.usable).
+static inline uint64_t moy_wasm_usable_free(uint64_t memory, uint64_t module_len, bool interp,
+                                            uint64_t pages_from, uint64_t free_,
+                                            uint64_t room)
+{
+    uint64_t total, block;
+    if (interp) {
+        moy_wasm_interp_footprint(memory, module_len, pages_from, &total, &block);
+    } else {
+        moy_wasm_footprint(memory, module_len, pages_from, &total, &block);
+    }
+    uint64_t paged = moy_wasm_paged(memory, module_len, interp, pages_from);
+    return moy_wasm_usable(free_, room, total, paged, block);
+}
+
 #endif

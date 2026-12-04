@@ -1536,7 +1536,7 @@ def test_doom_is_refused_where_the_engine_has_too_little_free(tmp_path):
             of = wasm_binding.interp_footprint if interp else wasm_binding.footprint
             return of(int(pages) * 65536, int(module_len))
 
-        def memory(self):
+        def memory_of(self, pages, module_len, interp):
             return 3 * 1048576, 3 * 1048576
     net = MemNet({INDEX_URL: snapshot("index.json")})
     ws, app = _app_ws(tmp_path, net, [INDEX_URL])

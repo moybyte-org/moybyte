@@ -1056,9 +1056,10 @@ HUGE_TITLE = "Huge Wasm"
 
 def wasm_fit(board, title):
     """((total, block), (free, largest)) the Player's fit check reads for
-    the cart `title`: its footprint and this board's free PSRAM."""
+    the cart `title`: its footprint and the free PSRAM its load can count
+    on."""
     return board.pyval(
-        "(lambda c, r: (r.footprint(c), r.memory()))"
+        "(lambda c, r: (r.footprint(c), r.memory(c)))"
         "([c for c in ws.carts.all if c['title'] == %r][0], ws.runtimes['wasm'])"
         % title, timeout=30, strict=True)
 
