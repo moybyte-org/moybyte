@@ -1,6 +1,10 @@
 // The glass on the host: its allocators over the C library, and the calls the
 // headers keep inline, for the ctypes binding (runtime/host/glass_binding.py) and the
-// fuzz driver. Pixels come from calloc.
+// fuzz driver. Pixels are zeroed and 64-byte aligned, as a board's are
+// (modmoy_glass.c): a DMA engine takes no other, so a host engine's model
+// (tests/fold_host.py's snapshot copy) refuses what a board's would.
+
+#define _POSIX_C_SOURCE 200112L       // posix_memalign
 
 #include <stdlib.h>
 #include <string.h>
@@ -20,10 +24,12 @@ static void tab_release(void *p, size_t n) {
 }
 
 static void *px_alloc(size_t n) {
-    void *p = calloc(1, n);
-    if (p != NULL) {
-        host_live_bytes += n;
+    void *p = NULL;
+    if (posix_memalign(&p, 64, n ? n : 1u) != 0) {
+        return NULL;
     }
+    memset(p, 0, n);
+    host_live_bytes += n;
     return p;
 }
 
