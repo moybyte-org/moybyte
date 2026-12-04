@@ -380,6 +380,7 @@
       <button data-shot="shot09">09</button>
       <button data-shot="shot10">10</button>
       <button data-shot="shot11">11</button>
+      <button data-shot="shot12">12</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -3539,6 +3540,235 @@
     }
   }
 
+  function renderShot12(fb, vpW, vpH, framing) {
+    // Shot 12 (32.00..36.00 s -> lt = 0.0..4.00 s): Maze Meadow —
+    // 1.0 s intact straight 5-tile stone path & guard-bot patrol -> obsidian gem lands bottom-left with
+    // gleaming silver bezel star glint -> 5 tiles slide like a sliding puzzle into broken zigzag & bot spins dizzy
+    // -> Grim steps out in front of lighter cool-grey wall for extended 1.8 s bad-guy stare & smirk ->
+    // turns right & exits -> post-exit right-side pink plush bunny ear peeks!
+    const t = state.time;
+    const lt = ((t % 4.00) + 4.00) % 4.00;
+    const lit = state.lighting;
+    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
+    const skyTod = po ? po.sky : BUNDLE.skyTod.morning;
+    const rampsDim = po ? po.mid : BUNDLE.todRamps.morning;
+    const hash1 = (v) => { const s = Math.sin(v * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+    const hitT = 1.00;
+    const amp = (lt >= hitT && lt < hitT + 0.17) ? 1 : 0;
+    const st = Math.floor(t * 30);
+    const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
+    const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
+    const ox = framing.ox + camX;
+    const oy = framing.oy + camY;
+
+    const skyImg = assets["01_sky.png"];
+    const bgImg = assets["s12_meadow_bg.png"];
+    const bgL = assets["s12_meadow_bg_light.png"];
+    const sheet = assets["s12_grim_bot.png"];
+
+    // 1) Cool overcast sky + Maze Meadow backdrop (keeping lighter cool-grey wall bright & crisp!)
+    const horzCol = skyImg ? (lit ? skyTod[skyImg.data[78 * WORLD_W + 4]] : skyImg.data[78 * WORLD_W + 4]) : 51;
+    for (let y = 0; y < vpH; y++) {
+      const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+      const dstRow = y * vpW;
+      const srcRow = wy * WORLD_W;
+      for (let x = 0; x < vpW; x++) {
+        const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        let c = (wy < 84 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wx]] : skyImg.data[srcRow + wx]) : horzCol;
+        if (bgImg) {
+          const bc = bgImg.data[srcRow + wx];
+          if (bc !== TRANSP) {
+            c = bc;
+            // Keep light cool-grey wall (x=184..278, y=62..162) & gleaming obsidian keystone un-darkened!
+            const inLightWall = (wx >= 184 && wx <= 278 && wy >= 62 && wy <= 162);
+            const inKeystone = (Math.abs(wx - 310) + Math.abs(wy - 69) <= 7);
+            const isHedgeGreen = (wx >= 278 && wx <= 342 && wy >= 56 && wy <= 162 && (c === 3 || c === 32 || c === 35));
+            if (lit && bgL && !inLightWall && !inKeystone && !isHedgeGreen && c !== 0 && c !== 7 && c !== 48) {
+              const lv = bgL.data[srcRow + wx];
+              if (lv < 5) c = rampsDim[c][lv];
+            }
+          }
+        }
+        fb[dstRow + x] = c;
+      }
+    }
+
+    // 2) Two upper notched code-block hedges left shifting crisply alongside the sliding path tiles!
+    const s1 = Math.max(0, Math.min(1, (lt - hitT) / 0.16));
+    const s2 = Math.max(0, Math.min(1, (lt - (hitT + 0.20)) / 0.16));
+    const h1x = Math.round(42 + (32 - 42) * s1) - ox;
+    const h2x = Math.round(114 + (126 - 114) * s2) - ox;
+    const drawNotchedHedge = (hx, hy, hw, hh, notchOff, fillC, topC, shC) => {
+      fbRect(fb, vpW, vpH, hx, hy, hw, hh, 0);
+      fbRectFill(fb, vpW, vpH, hx + 1, hy + 1, hw - 2, hh - 2, fillC);
+      fbRectFill(fb, vpW, vpH, hx + 1, hy + 1, hw - 2, 5, topC);
+      fbRectFill(fb, vpW, vpH, hx + 1, hy + hh - 8, hw - 2, 7, shC);
+      // Leafy stipple texture inside trimmed hedge blocks
+      for (let ly = hy + 9; ly < hy + hh - 9; ly += 7) {
+        for (let lx = hx + 6 + ((ly & 1) * 4); lx < hx + hw - 8; lx += 11) {
+          fbRectFill(fb, vpW, vpH, lx, ly, 4, 2, topC);
+          fbRectFill(fb, vpW, vpH, lx + 1, ly + 2, 3, 2, shC);
+        }
+      }
+      // Code-block notch cutout at top!
+      fbRectFill(fb, vpW, vpH, hx + notchOff, hy, 16, 7, horzCol);
+      fbLine(fb, vpW, vpH, hx + notchOff, hy, hx + notchOff, hy + 7, 0);
+      fbLine(fb, vpW, vpH, hx + notchOff + 15, hy, hx + notchOff + 15, hy + 7, 0);
+      fbLine(fb, vpW, vpH, hx + notchOff, hy + 7, hx + notchOff + 15, hy + 7, 0);
+    };
+    drawNotchedHedge(h1x, 70 - oy, 64, 66, 22, 3, 32, 1);
+    drawNotchedHedge(h2x, 72 - oy, 56, 64, 18, 32, 35, 3);
+
+    // 3) FIVE STRAIGHT LIGHT-STONE PATH TILES -> SLIDING-PUZZLE BROKEN ZIGZAG!
+    const tiles = [
+      { x0: 44,  y0: 164, x1: 42,  y1: 142, stage: 1 },
+      { x0: 78,  y0: 164, x1: 86,  y1: 192, stage: 1 },
+      { x0: 112, y0: 164, x1: 122, y1: 142, stage: 2 },
+      { x0: 146, y0: 164, x1: 148, y1: 192, stage: 2 },
+      { x0: 180, y0: 164, x1: 186, y1: 146, stage: 1 },
+    ];
+    for (let i = 0; i < tiles.length; i++) {
+      const ts = tiles[i];
+      const u = ts.stage === 1 ? s1 : s2;
+      const tx = Math.round(ts.x0 + (ts.x1 - ts.x0) * u) - ox;
+      const ty = Math.round(ts.y0 + (ts.y1 - ts.y0) * u) - oy;
+      // High-contrast pale stone sliding tile with crisp bevel & carved chevron arrow!
+      fbRectFill(fb, vpW, vpH, tx + 1, ty + 22, 30, 2, 0); // ground shadow
+      fbRect(fb, vpW, vpH, tx, ty, 30, 22, 0);
+      fbRectFill(fb, vpW, vpH, tx + 1, ty + 1, 28, 20, 52);
+      fbRectFill(fb, vpW, vpH, tx + 1, ty + 1, 28, 3, 7);
+      fbRectFill(fb, vpW, vpH, tx + 1, ty + 18, 28, 3, 50);
+      // Carved step chevron pointing right
+      fbLine(fb, vpW, vpH, tx + 12, ty + 8, tx + 16, ty + 11, 50);
+      fbLine(fb, vpW, vpH, tx + 16, ty + 11, tx + 12, ty + 14, 50);
+      fbLine(fb, vpW, vpH, tx + 13, ty + 8, tx + 17, ty + 11, 49);
+      fbLine(fb, vpW, vpH, tx + 17, ty + 11, tx + 13, ty + 14, 49);
+      // Motion clack ticks while sliding!
+      if (u > 0.05 && u < 0.95) {
+        const dir = ts.y1 > ts.y0 ? -1 : 1;
+        fbLine(fb, vpW, vpH, tx + 8, ty + (dir > 0 ? 24 : -3), tx + 8, ty + (dir > 0 ? 30 : -9), 7);
+        fbLine(fb, vpW, vpH, tx + 22, ty + (dir > 0 ? 24 : -3), tx + 22, ty + (dir > 0 ? 30 : -9), 7);
+      }
+    }
+
+    // 4) Guard-Bot patrolling straight L->R along tiles (0..1.0 s) -> spinning DIZZY with orbiting stars!
+    let bx, by;
+    const isDizzy = (lt >= hitT);
+    if (!isDizzy) {
+      bx = Math.round(56 + (194 - 56) * (lt / hitT));
+      by = 166 - Math.round(Math.abs(Math.sin(lt * 10)) * 2);
+    } else {
+      const spinT = lt - hitT;
+      bx = 136 + Math.round(Math.cos(spinT * 16) * 12);
+      by = 174 + Math.round(Math.sin(spinT * 16) * 7);
+    }
+    if (sheet) {
+      blitSprite(fb, vpW, vpH, sheet, isDizzy ? 32 : 0, 52, 32, 32, bx - 16 - ox, by - 22 - oy);
+    }
+    if (isDizzy) {
+      // Three bright orbiting dizzy stars above spinning guard-bot!
+      const ang = (lt - hitT) * 18;
+      for (let d = 0; d < 3; d++) {
+        const a = ang + d * (Math.PI * 2 / 3);
+        const dx = bx + Math.round(Math.cos(a) * 11) - ox;
+        const dy = by - 22 + Math.round(Math.sin(a) * 3) - oy;
+        fbRect(fb, vpW, vpH, dx - 2, dy - 2, 5, 5, 0);
+        fbRectFill(fb, vpW, vpH, dx - 1, dy - 1, 3, 3, d === 0 ? 7 : 10);
+      }
+    }
+
+    // 5) Obsidian Gem landing bottom-left (62, 198) with GLEAMING SILVER BEZEL STAR GLINT — brightest in frame!
+    const gemX = 62, gemY = 198;
+    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 4, lt, 0.72, hitT, 48, 18, gemX, gemY);
+    if (landed) {
+      const gx = gemX - ox, gy = gemY - oy;
+      // Dark turf ground shadow + thick gleaming silver-white bezel + obsidian gem core + 4-point star glint!
+      fbRectFill(fb, vpW, vpH, gx - 10, gy + 4, 21, 5, 0);
+      for (let dy = -8; dy <= 8; dy++) {
+        for (let dx = -8; dx <= 8; dx++) {
+          const md = Math.abs(dx) + Math.abs(dy);
+          if (md <= 8) {
+            const px = gx + dx, py = gy + dy;
+            if (px >= 0 && px < vpW && py >= 0 && py < vpH) {
+              let col = 55;
+              if (md === 8) col = 0;
+              else if (md >= 6) col = (dx <= 0 || dy <= 0) ? 7 : 48;
+              else if (md === 5) col = 49;
+              else if (dx <= -1 && dy <= -1 && md <= 3) col = 50;
+              fb[py * vpW + px] = col;
+            }
+          }
+        }
+      }
+      fbRectFill(fb, vpW, vpH, gx - 2, gy - 2, 2, 2, 7);
+      // Animated gleaming 4-point star sparkle on upper-left silver bezel!
+      const glintR = 4 + Math.round(Math.abs(Math.sin(lt * 10)) * 4);
+      fbLine(fb, vpW, vpH, gx - 3 - glintR, gy - 4, gx - 3 + glintR, gy - 4, 7);
+      fbLine(fb, vpW, vpH, gx - 3, gy - 4 - glintR, gx - 3, gy - 4 + glintR, 7);
+      fbRectFill(fb, vpW, vpH, gx - 4, gy - 5, 3, 3, 7);
+    }
+
+    // 6) Canonical Grim stepping ALL THE WAY OUT in front of lighter cool-grey wall (gx=240) for extended 1.8 s bad-guy hold!
+    if (lt >= 1.35 && sheet) {
+      const glt = lt - 1.35;
+      let gx = 240, gy = 160, gSlot = 0;
+      if (glt < 0.30) {
+        gx = Math.round(296 + (240 - 296) * (glt / 0.30));
+        gSlot = 0;
+      } else if (glt < 0.75) {
+        gx = 240; gSlot = 0; // cold deadpan stare
+      } else if (glt < 1.30) {
+        gx = 240; gSlot = 1; // menacing narrowed yellow-eye glare!
+      } else if (glt < 2.10) {
+        gx = 240; gSlot = 2; // lingering satisfied bad-guy smirk + slow nod!
+        if (glt >= 1.50 && glt <= 1.78) gy = 162;
+      } else {
+        const u = Math.min(1, (glt - 2.10) / 0.27);
+        gx = Math.round(240 + (304 - 240) * u);
+        gSlot = 3; // turns right & ducks back inside!
+      }
+      if (gx < 296) {
+        blitSprite(fb, vpW, vpH, sheet, gSlot * 52, 0, 52, 52, gx - 26 - ox, gy - 47 - oy);
+      }
+    }
+
+    // 7) Post-exit right-side PINK PLUSH BUNNY EAR peeking ONLY AFTER Grim turns (3.45..4.00 s) behind right bush!
+    if (lt >= 3.45 && lt <= 4.00) {
+      let peek = 1;
+      if (lt < 3.53) peek = (lt - 3.45) / 0.08;
+      else if (lt > 3.93) peek = 1 - (lt - 3.93) / 0.07;
+      const earH = Math.max(4, Math.round(17 * Math.max(0, Math.min(1, peek))));
+      const ecx = 336 - ox, ey0 = 148 - earH - oy;
+      // Cute tapered oval plush pink bunny ear with soft white inner ear & black outline!
+      for (let dy = 0; dy <= earH; dy++) {
+        const u = dy / Math.max(1, earH);
+        const halfW = Math.round(2.0 + Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.75) * 3.0);
+        const shift = Math.round((1 - u) * 2.0); // gentle cute bunny-ear tilt!
+        fbRectFill(fb, vpW, vpH, ecx + shift - halfW - 1, ey0 + dy, (halfW + 1) * 2 + 1, 1, 0);
+      }
+      fbRectFill(fb, vpW, vpH, ecx + 1 - 2, ey0 - 1, 5, 1, 0);
+      for (let dy = 1; dy <= earH; dy++) {
+        const u = dy / Math.max(1, earH);
+        const halfW = Math.round(1.5 + Math.sin(Math.min(1, u * 1.15) * Math.PI * 0.75) * 2.5);
+        const shift = Math.round((1 - u) * 2.0);
+        fbRectFill(fb, vpW, vpH, ecx + shift - halfW, ey0 + dy, halfW * 2 + 1, 1, 14);
+        if (dy >= 3 && dy <= earH - 2 && halfW >= 2) {
+          fbRectFill(fb, vpW, vpH, ecx + shift - 1, ey0 + dy, 3, 1, 7);
+        }
+      }
+    }
+
+    // Low right-side dark leafy hedge bush beside Grim's exit (cleanly inside safe box x <= 348!)
+    const bx0 = 324 - ox, by0 = 146 - oy;
+    fbRect(fb, vpW, vpH, bx0, by0, 22, 22, 0);
+    fbRectFill(fb, vpW, vpH, bx0 + 1, by0 + 1, 20, 20, 32);
+    fbRectFill(fb, vpW, vpH, bx0 + 2, by0 + 1, 18, 4, 35);
+    fbRectFill(fb, vpW, vpH, bx0 + 1, by0 + 15, 20, 6, 3);
+    fbRectFill(fb, vpW, vpH, bx0 + 5, by0 + 8, 4, 2, 35);
+    fbRectFill(fb, vpW, vpH, bx0 + 13, by0 + 11, 4, 2, 35);
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -3579,6 +3809,10 @@
     }
     if (state.shot === "shot11") {
       renderShot11(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot12") {
+      renderShot12(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

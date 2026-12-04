@@ -248,6 +248,16 @@ Foley Theatre medium vignette (`BG-THEATRE`, selectable via `#shot11`) snapping 
 
 ---
 
+## Shot 12 (Maze Meadow: Sliding Zigzag, Grim Bad-Guy Hold & Bunny Ear — `32.00–36.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 12 Desk](screenshot_shot12_desk.png) | ![Shot 12 T-Deck](screenshot_shot12_tdeck.png) |
+
+Maze Meadow medium vignette (`BG-MEADOW`, selectable via `#shot12`) under cool overcast turf so the five pale-stone sliding tiles and gleaming silver-bezel obsidian gem pop brightest in frame, while the lighter cool-grey notched stone wall separates dark obsidian Grim cleanly. Adds `s12_meadow_bg.png` (overcast treeline, deep meadow lawn, light cool-grey notched wall, and obsidian-keystoned hedge arch) and `s12_grim_bot.png` (`4 × 52×52` Grim slots matching `docs/design/moy_island_characters/grim.png` with spiky hood tufts, silver hood rim, bright yellow eyes, and ragged slate hem + `2 × 32×32` patrolling/dizzy guard-bot slots). Plays the `4.0 s` Round 4 beat: `1.0 s` intact straight five-tile path and guard-bot patrol, obsidian gem strike bottom-left (`1.00 s`, `1 px` shake) gleaming with a white star glint as the five pale tiles slide into a broken zigzag and the guard-bot spins dizzy with orbiting stars, Grim stepping out in front of the lighter cool-grey wall for an extended `1.8 s` hold (`1.0 s` deadpan → narrowed yellow-eye glare, `0.8 s` lingering bad-guy smirk and nod) before turning back inside (`3.45 s`), followed by one pink plush bunny ear peeking above the right-side bush (`3.45–4.00 s`).
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.

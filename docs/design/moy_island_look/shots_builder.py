@@ -2950,6 +2950,246 @@ def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 12: MAZE MEADOW — SLIDING-PUZZLE ZIGZAG, GRIM BAD-GUY HOLD & BUNNY EAR
+# (32.00..36.00 s, 4.00 s) — BG-MEADOW + Grim & Guard-Bot sheet
+# =============================================================================
+
+def make_s12_meadow_bg() -> ba.PixelBuf:
+    """Medium Maze Meadow backdrop (384x240, transparent sky above y=82 so muted overcast 01_sky shows).
+    Features dark hedge treeline, deep meadow turf (so 5 pale-stone sliding tiles & gleaming silver-bezel
+    obsidian gem pop brightest in frame!), LIGHTER COOL-GREY NOTCHED WALL centre-right (x=184..278,
+    y=62..162) where dark Grim stands in crystal-clear silhouette, and obsidian-keystoned hedge arch far-right!
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+
+    # 1. Dark hedge treeline silhouette behind the maze (y=76..138)
+    for x in range(ba.W):
+        crest = int(80 + math.sin(x * 0.045) * 4 + math.cos(x * 0.11) * 3)
+        for y in range(crest, 139):
+            n = ba.vnoise(x * 0.10, y * 0.10, seed=121)
+            c = 32 if (y < crest + 10 and n > 0.05) else (3 if n > -0.25 else 1)
+            b.set(x, y, c, 1)
+
+    # 2. Deep meadow lawn foreground (y=138..239) with subtle dark-green grass texture
+    for y in range(138, ba.H):
+        for x in range(ba.W):
+            n = ba.vnoise(x * 0.07, y * 0.09, seed=122)
+            by = ba.BAYER4[y & 3][x & 3] / 16.0 - 0.5
+            v = n + by * 0.35
+            c = 32 if v > 0.12 else (3 if v > -0.28 else 1)
+            b.set(x, y, c, 2 if v > 0.1 else 1)
+    # Subtle tiny grass blades in meadow lawn
+    for gx, gy in ((52, 214), (104, 218), (176, 216), (228, 206), (296, 202), (344, 194)):
+        b.line(gx, gy, gx - 1, gy - 3, 35, 2)
+        b.line(gx + 2, gy, gx + 3, gy - 4, 32, 2)
+
+    # 3. LIGHTER COOL-GREY NOTCHED PARAPET / WALL beside arch (x=184..278, y=62..162)
+    # Intentionally bright pale cool-grey (49/48/50) so dark obsidian Grim stands out razor-clear!
+    wx0, wx1, wy0, wy1 = 184, 278, 62, 162
+    for y in range(wy0, wy1):
+        for x in range(wx0, wx1):
+            # Signature code-block top notch cutout (x=222..240, y=62..69)
+            if 222 <= x <= 240 and y < 70:
+                continue
+            if y < wy0 + 6 or (222 <= x <= 240 and y == 70):
+                b.set(x, y, 48, 3)
+            elif y >= wy1 - 12:
+                b.set(x, y, 50, 2)
+            else:
+                course = (y - wy0) // 12
+                mortar = ((y - wy0) % 12 == 0) or (((x - wx0) + (course & 1) * 12) % 24 == 0)
+                b.set(x, y, 50 if mortar else 49, 2 if not mortar else 1)
+    # Crisp dark borders around cool-grey wall & code-block notch
+    b.line(wx0, wy0, 222, wy0, 0, 1)
+    b.line(240, wy0, wx1, wy0, 0, 1)
+    b.line(222, wy0, 222, 70, 0, 1)
+    b.line(240, wy0, 240, 70, 0, 1)
+    b.line(222, 70, 240, 70, 0, 1)
+    b.line(wx0, wy0, wx0, wy1, 0, 1)
+    b.line(wx0, wy1, wx1, wy1, 0, 1)
+
+    # 4. Obsidian-Keystoned Hedge Arch far-right (x=278..342, y=56..162)
+    ax0, ax1, ay0, ay1 = 278, 342, 56, 162
+    for y in range(ay0, ay1):
+        for x in range(ax0, ax1):
+            n = ba.vnoise(x * 0.16, y * 0.16, seed=125)
+            # Dark trimmed leafy hedge arch body
+            if y < ay0 + 4:
+                b.set(x, y, 35 if n > 0 else 32, 2)
+            else:
+                b.set(x, y, 32 if n > 0.15 else 3, 1)
+    b.rect(ax0, ay0, ax1 - ax0, 1, 0, 1)
+    b.line(ax0, ay0, ax0, ay1, 0, 1)
+    b.line(ax1, ay0, ax1, ay1, 0, 1)
+
+    # Recessed dark archway mouth (x=294..326, y=80..162) with stone frame
+    b.rect(292, 78, 36, 84, 54, 1)
+    b.rect(294, 80, 32, 82, 0, 0)
+    b.rect(296, 82, 28, 80, 55, 0)
+    # Gleaming Obsidian Diamond Keystone centered atop arch (310, 69)
+    for dy in range(-7, 8):
+        for dx in range(-7, 8):
+            md = abs(dx) + abs(dy)
+            if md == 7:
+                b.set(310 + dx, 69 + dy, 48, 3)
+            elif md == 6:
+                b.set(310 + dx, 69 + dy, 7 if (dx <= 0 and dy <= 0) else 49, 3)
+            elif md < 6:
+                b.set(310 + dx, 69 + dy, 50 if (dx < 0 and dy < 0 and md >= 3) else 55, 1)
+    b.set(308, 67, 7, 3)
+    return b
+
+
+def draw_s12_grim(slot: int) -> ba.PixelBuf:
+    """Draw one 52x52 canonical Grim matching docs/design/moy_island_characters/grim.png!
+    MOY64 palette: 55 (matte obsidian body), 54 (dark slate ragged hem & boots), 5 (spiky hood tufts),
+    49/48 (cool silver hood rim highlight for razor-sharp separation!), 10 (blazing bright yellow eyes!),
+    7/48 (crisp pale deadpan / bad-guy smirk mouth!).
+    Feet sit at y=47 (cx=26).
+    Slots:
+      0 = cold deadpan stare LEFT (half-lidded yellow eyes, flat pale mouth)
+      1 = MENACING NARROWED YELLOW-EYE GLARE LEFT (steep angry brows over blazing yellow eyes!)
+      2 = LINGERING SATISFIED BAD-GUY SMIRK LEFT (narrowed gleaming yellow eyes + wicked curved smirk!)
+      3 = turning smoothly RIGHT heading back into the arch (right-facing profile!)
+    """
+    s = ba.PixelBuf(52, 52, fill=ba.TRANSP, with_light=True)
+    face_right = (slot == 3)
+    x0, x1 = 11, 39
+    y0, y1 = 15, 42
+    notch_w = 8
+    notch_y = 23
+
+    # Stubby dark slate boots at y=43..47
+    s.rect(14, 43, 8, 5, 54, 1)
+    s.rect(28, 43, 8, 5, 54, 1)
+
+    # Three signature spiky dark hood tufts atop Grim's head (matching grim.png!)
+    hx0 = x0 + (0 if face_right else notch_w)
+    for k in range(3):
+        tx = hx0 + 3 + k * 6
+        s.poly([(tx - 3, y0 + 1), (tx, y0 - 7), (tx + 3, y0 + 1)], 5, 2)
+        s.line(tx - 1, y0 - 5, tx - 2, y0, 49, 3)  # cool silver hood rim glint on spikes!
+
+    # Canonical notched matte-obsidian Grim body + ragged dark slate hem skirt!
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if face_right and (x >= x1 - notch_w and y <= notch_y):
+                continue
+            if (not face_right) and (x < x0 + notch_w and y <= notch_y):
+                continue
+            if y >= y1 - 4:
+                # Ragged zig-zag cape hem (matching grim.png!)
+                jag = ((x - x0) % 6) < 3
+                s.set(x, y, 54 if (y < y1 or jag) else 0, 1)
+            else:
+                # Cool silver hood rim highlight along outer lit edge so Grim pops razor-clear!
+                is_rim = (y <= y0 + 1) or (x == x0 and not face_right) or (x == x1 and face_right)
+                if is_rim:
+                    s.set(x, y, 49, 3)
+                elif y <= y0 + 4:
+                    s.set(x, y, 54, 1)  # hooded upper cowl crease
+                else:
+                    s.set(x, y, 55, 1)
+
+    # Bold 2px cartoon black outline
+    s.outline(0, inside=False)
+    s.outline(0, inside=False)
+    # Subtle crisp silver outer rim glint on hood crown (cool silver highlight!)
+    s.line(hx0 + 1, y0 + 1, hx0 + 18, y0 + 1, 48, 3)
+
+    # Blazing Bright YELLOW Eyes (index 10) & Mouth!
+    ey = 26
+    ex_l, ex_r = (21, 31) if face_right else (15, 25)
+    if slot == 0:
+        # Cold unimpressed deadpan stare (flat heavy lids over yellow eyes)
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey, 8, 6, 0, 2)
+            s.rect(ex, ey + 1, 6, 4, 10, 3)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+            s.rect(ex - 1, ey - 1, 8, 2, 55, 1)
+        s.rect(19, ey + 10, 10, 2, 48, 3)
+    elif slot in (1, 2):
+        # Menacing narrowed yellow-eye glare (1) + lingering satisfied bad-guy smirk (2)!
+        for ei, ex in enumerate((ex_l, ex_r)):
+            s.rect(ex - 1, ey, 8, 6, 0, 2)
+            s.rect(ex, ey + 1, 6, 4, 10, 3)
+            s.rect(ex + 1, ey + 2, 2, 2, 0, 2)
+            s.set(ex + 4, ey + 1, 18, 4)  # gleaming yellow specular glint!
+            # Steep wicked narrowed brows (\ /)
+            for k in range(2):
+                if ei == 0:
+                    s.line(ex - 1, ey - 2 + k, ex + 7, ey + 1 + k, 0, 2)
+                else:
+                    s.line(ex - 1, ey + 1 + k, ex + 7, ey - 2 + k, 0, 2)
+        if slot == 1:
+            s.rect(19, ey + 10, 10, 2, 48, 3)
+        else:
+            # Satisfied curved bad-guy SMIRK (raised left corner facing maze!)
+            s.line(17, ey + 9, 20, ey + 11, 7, 3)
+            s.line(20, ey + 11, 28, ey + 11, 7, 3)
+            s.line(18, ey + 8, 20, ey + 10, 48, 3)
+            s.line(20, ey + 10, 27, ey + 10, 48, 3)
+    else:
+        # Turning right back inside (calm half-lidded yellow eyes looking right)
+        for ex in (ex_l, ex_r):
+            s.rect(ex - 1, ey + 1, 7, 5, 0, 2)
+            s.rect(ex, ey + 2, 5, 3, 10, 3)
+            s.rect(ex + 2, ey + 2, 2, 2, 0, 2)
+        s.rect(23, ey + 10, 8, 2, 48, 3)
+    return s
+
+
+def draw_s12_guard_bot(dizzy: bool) -> ba.PixelBuf:
+    """Draw one 32x32 Maze Meadow patrolling Guard-Bot (pale steel 49/6/7 + glowing red scanner visor 8)."""
+    s = ba.PixelBuf(32, 32, fill=ba.TRANSP, with_light=True)
+    # Little top radio antenna
+    s.line(16, 4, 16, 9, 54, 1)
+    s.rect(15, 3, 3, 3, 8 if dizzy else 10, 3)
+    # Compact robot treads
+    s.rect(9, 24, 14, 4, 54, 1)
+    for tx in (11, 15, 19):
+        s.rect(tx, 25, 2, 2, 50, 2)
+    # Rounded silver-steel cube chassis
+    s.rect(8, 9, 16, 15, 49, 2)
+    s.rect(9, 10, 14, 3, 7, 3)
+    s.rect(9, 21, 14, 3, 50, 1)
+    s.outline(0, inside=False)
+    # Dark visor strip + glowing red patrol/dizzy scanner eye!
+    s.rect(10, 14, 12, 5, 0, 1)
+    if dizzy:
+        # Spinning crooked dizzy crimson lights
+        s.rect(11, 15, 3, 3, 8, 3)
+        s.rect(18, 16, 3, 2, 36, 3)
+        s.set(12, 15, 7, 3)
+    else:
+        s.rect(16, 15, 5, 3, 8, 3)
+        s.rect(18, 15, 2, 1, 7, 3)
+    return s
+
+
+def make_s12_grim_bot_sheet() -> ba.PixelBuf:
+    """Pack Grim (Row 0: 4 x 52x52) & Guard-Bot (Row 1: 2 x 32x32) into one crisp sheet."""
+    sheet = ba.PixelBuf(208, 84, fill=ba.TRANSP, with_light=True)
+    for fi in range(4):
+        fr = draw_s12_grim(fi)
+        ox = fi * 52
+        for y in range(52):
+            for x in range(52):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    for fi, dz in enumerate((False, True)):
+        fr = draw_s12_guard_bot(dz)
+        ox = fi * 32
+        for y in range(32):
+            for x in range(32):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, 52 + y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -2974,6 +3214,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s10_doodle = make_s10_doodle_sheet()
     s11_theatre = make_s11_theatre_bg()
     s11_chars = make_s11_boom_cloud_sheet()
+    s12_meadow = make_s12_meadow_bg()
+    s12_chars = make_s12_grim_bot_sheet()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -2998,6 +3240,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s10_doodle", s10_doodle),
         ("s11_theatre_bg", s11_theatre),
         ("s11_boom_cloud", s11_chars),
+        ("s12_meadow_bg", s12_meadow),
+        ("s12_grim_bot", s12_chars),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -3044,6 +3288,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot11": {
             "duration": 3.25,
         },
+        "shot12": {
+            "duration": 4.0,
+        },
     }
 
 
@@ -3070,10 +3317,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot09_tdeck.png", ("tdeck", 0.38, "morning", "shot09"), 1),
         ("screenshot_shot10_desk.png",  ("desk",  2.82, "morning", "shot10"), 3),
         ("screenshot_shot10_tdeck.png", ("tdeck", 0.98, "morning", "shot10"), 1),
-        # Shot 11 Desk: lt=2.02 s (30.77 s) — Boom's silent shockwave bellow with flapping headphones & rings!
         ("screenshot_shot11_desk.png",  ("desk",  2.02, "morning", "shot11"), 3),
-        # Shot 11 T-Deck: lt=2.76 s (31.51 s) — Bewildered cloud plopped flat onto Foley Theatre roof!
         ("screenshot_shot11_tdeck.png", ("tdeck", 2.76, "morning", "shot11"), 1),
+        # Shot 12 Desk: lt=2.95 s (34.95 s) — Grim's lingering bad-guy smirk in front of light grey wall + zigzag & silver gem!
+        ("screenshot_shot12_desk.png",  ("desk",  2.95, "morning", "shot12"), 3),
+        # Shot 12 T-Deck: lt=3.76 s (35.76 s) — Post-exit right-side pink plush bunny ear peek + gleaming silver-bezel gem!
+        ("screenshot_shot12_tdeck.png", ("tdeck", 3.76, "morning", "shot12"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -3123,6 +3372,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 10 — T-Deck (lt=0.98s · Plughole swirl-drain)", "tdeck", 0.98, "morning", "shot10"),
         ("Shot 11 — Desk (lt=2.02s · Boom silent shockwaves)", "desk",  2.02, "morning", "shot11"),
         ("Shot 11 — T-Deck (lt=2.76s · Bewildered cloud plop)","tdeck", 2.76, "morning", "shot11"),
+        ("Shot 12 — Desk (lt=2.95s · Grim smirk + zigzag)",    "desk",  2.95, "morning", "shot12"),
+        ("Shot 12 — T-Deck (lt=3.76s · Right pink bunny ear)", "tdeck", 3.76, "morning", "shot12"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]
