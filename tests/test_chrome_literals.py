@@ -33,7 +33,6 @@ PINNED = {
     "home_grid.py": (1, 0),
     "junior.py": (0, 1),
     "map_editor_ui.py": (7, 0),
-    "moy_qr.py": (2, 0),
     "paint_layer.py": (1, 0),
     "perf_hud.py": (0, 0),
     "scene_editor_ui.py": (5, 0),

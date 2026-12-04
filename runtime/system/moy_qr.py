@@ -66,6 +66,10 @@ _BLOCKS = ((7, 1, 19, 0), (10, 1, 34, 0), (15, 1, 55, 0), (20, 1, 80, 0),
 MAX_VERSION = len(_BLOCKS)
 MASK = 0                       # the one mask pattern, see the module docstring
 QUIET = 4                      # modules of margin the SPEC asks a drawer for
+# The palette's white and black (chrome.NAMES "white" and "black"): a code is
+# drawn in them on every theme.
+LIGHT = 7
+DARK = 0
 
 # GF(256) with the QR primitive polynomial x^8+x^4+x^3+x^2+1 and generator 2.
 # _EXP is doubled to 512 entries so a log sum never needs a modulo.
@@ -389,12 +393,11 @@ def draw(cv, rect, m):
     module size that fits with the four-module quiet zone, which is drawn as
     part of the light field rather than left to whatever is behind: dark runs
     of each row as one rect. The module size drawn, 0 where not even one
-    pixel fits (nothing drawn). BLACK ON WHITE from the palette, never from
-    the theme: `ink` is white on every dark theme, and an inverted code is
-    one most scanners refuse."""
-    from chrome import NAMES
-    light = NAMES["white"]
-    dark = NAMES["black"]
+    pixel fits (nothing drawn). BLACK ON WHITE, never the theme's: `ink` is
+    white on every dark theme, and an inverted code is one most scanners
+    refuse."""
+    light = LIGHT
+    dark = DARK
     n = len(m) + 2 * QUIET
     scale = rect[2] // n
     if rect[3] // n < scale:
