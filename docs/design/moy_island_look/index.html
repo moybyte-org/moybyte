@@ -1157,13 +1157,13 @@
     { x: 100, y: 89, tint: "obsidian", phase: 4.8 },
   ];
 
-  // Shot 01 Zip island-route cycle (5.4 s loop):
+  // Shot 01 Zip island-route cycle (5.5 s loop, the shot's length in the script):
   // 0.00..0.75 s: sunrise peace -> 0.75..3.00 s: tiny 8x8 Zip across Maze Meadow, Brick Valley & bridge ->
   // disappears behind Castle Hill -> full-size Zip enters terrace path & brake-skids ->
-  // 3.00..5.05 s: arrived hyped bounce beside Moy -> 5.05..5.40 s: brief reset beat
+  // 3.00..5.50 s: arrived hyped bounce beside Moy, held to the cut
   function getZipCycleState(t) {
-    const loopT = ((t % 5.4) + 5.4) % 5.4;
-    if (loopT < 0.75 || loopT >= 5.05) return { active: false, u: -1, arrived: false, arriveAge: 0 };
+    const loopT = ((t % 5.5) + 5.5) % 5.5;
+    if (loopT < 0.75) return { active: false, u: -1, arrived: false, arriveAge: 0 };
     if (loopT < 3.00) {
       return { active: true, u: (loopT - 0.75) / 2.25, arrived: false, arriveAge: 0 };
     }
