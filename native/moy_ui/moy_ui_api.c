@@ -4062,6 +4062,22 @@ int moy_ui_api_group_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
     return 1;
 }
 
+void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h) {
+    if (c->has_at) {
+        return;
+    }
+    if (c->grp_open && c->grp_n) {
+        moy_ui_box_t b = stack_row(c);
+        b.h = (int16_t)h;
+        clip_t k;
+        EACH_ROW(c, k, s, b, 1, c->page) {
+            moy_ui_group_band(s, mua_card_of(c), b, 1, c->fs, mua_card_flags(c));
+            mua_clip_out(&k);
+        }
+    }
+    moy_ui_api_space(c, h - stack_gap(c));
+}
+
 void moy_ui_api_group(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t caption,
                       const moy_ui_over_t *o) {
     if (said && caption.n) {

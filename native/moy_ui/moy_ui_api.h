@@ -1260,6 +1260,10 @@ void moy_ui_api_group_rules(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
 // draws placed: the page's cursor under it and its rule (on the handheld its
 // card's band) drawn. 0 where none is open, and nothing done.
 int moy_ui_api_group_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h);
+// A group's gap= between two of its children: the next row starts `h` pixels
+// under the last, the stack's own gap counted in; in an open group the gap
+// is its card's, with no rule.
+void moy_ui_api_gap(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int h);
 // A card's plate at ui.at's rect, the rows it holds placed on it by the caller
 // (a split's cell of ui.group's `card`): rounded and filled, on the desk a ring.
 void moy_ui_api_card_at(moy_ui_ctx_t *c, const moy_ui_sink_t *s);
