@@ -379,6 +379,7 @@
       <button data-shot="shot08">08</button>
       <button data-shot="shot09">09</button>
       <button data-shot="shot10">10</button>
+      <button data-shot="shot11">11</button>
     </div>
 
     <div class="ctrl-group" role="group" aria-label="Integer scale">
@@ -3371,6 +3372,173 @@
     }
   }
 
+  function renderShot11(fb, vpW, vpH, framing) {
+    // Shot 11 (28.75..32.00 s -> lt = 0.0..3.25 s): Foley Theatre —
+    // Lit lively Art-Deco theatre -> Green gem blackout & dead silence -> Boom's silent shockwave bellow
+    // (4 px shake, flapping headphones, concentric shockwaves) -> bewildered pixel cloud PLOPS onto roof!
+    const t = state.time;
+    const lt = ((t % 3.25) + 3.25) % 3.25;
+    const lit = state.lighting;
+    const po = (BUNDLE.shots && BUNDLE.shots.powerOut) || null;
+    const planeRamps = BUNDLE.planeRamps || null;
+    const rampsFocus = (planeRamps && planeRamps.focus && planeRamps.focus.morning) || BUNDLE.todRamps.morning;
+    const rampsMorning = (planeRamps && planeRamps.mid && planeRamps.mid.morning) || rampsFocus;
+    const rampsDim = po ? po.mid : rampsMorning;
+    const skyMorning = BUNDLE.skyTod.morning;
+    const skyDim = po ? po.sky : skyMorning;
+    const hash1 = (v) => { const s = Math.sin(v * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+    const hitT = 0.65;
+    const litPhase = (lt < hitT);
+    const roaring = (lt >= 1.75 && lt < 2.35);
+    const impactAmp = (lt >= hitT && lt < hitT + 0.20) ? 2 : 0;
+    const amp = roaring ? 4 : impactAmp;
+    const st = Math.floor(t * 30);
+    const camX = amp ? Math.round((hash1(st * 1.37) * 2 - 1) * amp) : 0;
+    const camY = amp ? Math.round((hash1(st * 2.91 + 7.1) * 2 - 1) * amp) : 0;
+    const ox = framing.ox + camX;
+    const oy = framing.oy + camY;
+
+    const rimFlash = roaring && (Math.floor(lt * 16) % 3 === 0);
+    const skyTod = litPhase ? skyMorning : skyDim;
+    const rampsMid = (litPhase || rimFlash) ? rampsMorning : rampsDim;
+
+    const skyImg = assets["01_sky.png"];
+    const bgImg = assets["s11_theatre_bg.png"];
+    const bgL = assets["s11_theatre_bg_light.png"];
+    const sheet = assets["s11_boom_cloud.png"];
+    const sheetL = assets["s11_boom_cloud_light.png"];
+
+    // 1) Sky + Emerald Art-Deco Foley Theatre Facade
+    const horzCol = skyImg ? (lit ? skyTod[skyImg.data[88 * WORLD_W + 4]] : skyImg.data[88 * WORLD_W + 4]) : 51;
+    for (let y = 0; y < vpH; y++) {
+      const wy = Math.max(0, Math.min(WORLD_H - 1, y + oy));
+      const dstRow = y * vpW;
+      const srcRow = wy * WORLD_W;
+      for (let x = 0; x < vpW; x++) {
+        const wx = Math.max(0, Math.min(WORLD_W - 1, x + ox));
+        let c = (wy < 92 && skyImg) ? (lit ? skyTod[skyImg.data[srcRow + wx]] : skyImg.data[srcRow + wx]) : horzCol;
+        if (bgImg) {
+          const bc = bgImg.data[srcRow + wx];
+          if (bc !== TRANSP) {
+            c = bc;
+            if (lit && bgL) {
+              const lv = bgL.data[srcRow + wx];
+              if (lv < 5) c = rampsMid[c][lv];
+            }
+          }
+        }
+        fb[dstRow + x] = c;
+      }
+    }
+
+    // 2) Cheerful rooftop sound-wave arcs while lit -> collapse inward & die on green gem strike!
+    if (lt < hitT + 0.22) {
+      const chase = Math.floor(t * 14);
+      const shrink = litPhase ? 1 : Math.max(0, 1 - (lt - hitT) / 0.22);
+      for (let k = 0; k < 2; k++) {
+        const r = Math.round((10 + ((chase + k * 9) % 18)) * shrink);
+        if (r > 3) {
+          fbCircle(fb, vpW, vpH, 192 - ox, 44 - oy, r, k === 0 ? 10 : 19);
+        }
+      }
+    }
+
+    // 3) Marquee bulbs: 11 chasing warm golden/white bulbs while lit -> snap dark L->R on impact (0.65..0.95 s)!
+    const bulbChase = Math.floor(t * 10);
+    const offCount = litPhase ? 0 : Math.floor((lt - hitT) / 0.026);
+    for (let b = 0; b < 11; b++) {
+      const stillLit = b >= offCount && (litPhase || lt < hitT + 0.30);
+      const bx = 98 + b * 18 - ox, by = 69 - oy;
+      if (stillLit) {
+        const bright = ((b + bulbChase) % 2 === 0);
+        fbRect(fb, vpW, vpH, bx - 1, by - 1, 9, 9, 0);
+        fbRectFill(fb, vpW, vpH, bx, by, 7, 7, bright ? 10 : 9);
+        fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 3, 3, bright ? 7 : 18);
+      } else {
+        fbRect(fb, vpW, vpH, bx - 1, by - 1, 9, 9, 0);
+        fbRectFill(fb, vpW, vpH, bx, by, 7, 7, 54);
+        fbRectFill(fb, vpW, vpH, bx + 1, by + 1, 2, 2, 51);
+      }
+    }
+
+    // 4) Plush crimson velvet stage curtains parting smoothly (1.12 s) to reveal Boom!
+    const openU = lt < 1.06 ? 0 : Math.min(1, (lt - 1.06) / 0.16);
+    const curtainOpen = Math.round(4 + 24 * openU);
+    const cw = 48 - curtainOpen;
+    const cFill = litPhase ? 8 : (lit ? rampsDim[8][2] : 8);
+    const cFold = litPhase ? 2 : (lit ? rampsDim[2][1] : 2);
+    const cHi = litPhase ? 36 : (lit ? rampsDim[36][3] : 36);
+    for (const side of ([-1, 1])) {
+      const cx0 = (side < 0 ? 144 : (192 + curtainOpen)) - ox;
+      const cy0 = 102 - oy;
+      fbRect(fb, vpW, vpH, cx0, cy0, cw, 102, 0);
+      fbRectFill(fb, vpW, vpH, cx0 + 1, cy0 + 1, cw - 2, 100, cFill);
+      for (let fx = 4; fx < cw - 4; fx += 7) {
+        fbLine(fb, vpW, vpH, cx0 + fx, cy0 + 1, cx0 + fx, cy0 + 100, cFold);
+        fbLine(fb, vpW, vpH, cx0 + fx + 2, cy0 + 1, cx0 + fx + 2, cy0 + 100, cHi);
+      }
+      // Golden curtain tieback sash
+      fbRectFill(fb, vpW, vpH, cx0 + 1, cy0 + 62, cw - 2, 4, litPhase ? 10 : 9);
+    }
+
+    // 5) Incoming green diamond gem (0.38..0.65 s) -> slams beside doorway left (106, 192)!
+    const landed = drawGemArrival(fb, vpW, vpH, ox, oy, 3, lt, 0.38, hitT, 48, 18, 106, 192);
+    if (landed) {
+      const gx = 106 - ox, gy = 192 - oy;
+      if ((Math.floor(t * 6) & 1) === 0) fbCircle(fb, vpW, vpH, gx, gy, 8, 19);
+      drawDiamondGem(fb, vpW, vpH, gx, gy, 6, 3);
+    }
+
+    // 6) Canonical Boom (full saturation — EXEMPT from dim ramp!) stepping out, inhaling & roaring in TOTAL SILENCE!
+    if (lt >= 1.18 && sheet) {
+      let bSlot = 0;
+      if (lt < 1.45) bSlot = 0;
+      else if (lt < 1.75) bSlot = 1; // huge cheek puff inhale
+      else if (roaring) bSlot = (Math.floor(t * 16) & 1) ? 3 : 2; // silent shockwave bellow!
+      else bSlot = 0;
+      const boomExempt = new Set([0, 3, 5, 7, 9, 10, 11, 14, 18, 19, 2]);
+      const bx = 192 - 30 - ox;
+      const by = 200 - 47 - oy;
+      blitLitSprite(fb, vpW, vpH, sheet, sheetL, bSlot * 60, 0, 60, 52, bx, by, rampsFocus, lit, false, boomExempt);
+      // Quick blink straight upward at plopped roof cloud (2.88..3.00 s)
+      if (!roaring && lt >= 2.88 && lt <= 3.00) {
+        fbRectFill(fb, vpW, vpH, bx + 21, by + 23, 6, 7, 11);
+        fbRectFill(fb, vpW, vpH, bx + 31, by + 23, 6, 7, 11);
+        fbRectFill(fb, vpW, vpH, bx + 21, by + 26, 6, 2, 0);
+        fbRectFill(fb, vpW, vpH, bx + 31, by + 26, 6, 2, 0);
+      }
+    }
+
+    // 7) Concentric golden/white/lime pixel SHOCKWAVE RINGS blasting outward during Boom's silent bellow!
+    if (roaring) {
+      const ru = (lt - 1.75) / 0.60;
+      for (let k = 0; k < 3; k++) {
+        const r = Math.round(22 + ((ru * 150 + k * 50) % 150));
+        const rcx = 192 - ox, rcy = 172 - oy;
+        fbCircle(fb, vpW, vpH, rcx, rcy, r, (k % 2 === 0) ? 7 : 10);
+        fbCircle(fb, vpW, vpH, rcx, rcy, r + 1, 19);
+        if (r > 4) fbCircle(fb, vpW, vpH, rcx, rcy, r - 1, 10);
+      }
+    }
+
+    // 8) Bewildered pixel CLOUD dropping straight from top-of-frame (2.35..2.65 s) & PLOPPING flat onto roof!
+    if (lt >= 2.35 && sheet) {
+      const dropU = Math.min(1, (lt - 2.35) / 0.30);
+      const landedCloud = (dropU >= 1);
+      const cy = landedCloud ? 16 : Math.round(-36 + 52 * dropU * dropU);
+      const cSlot = landedCloud ? 1 : 0;
+      blitSprite(fb, vpW, vpH, sheet, cSlot * 76, 52, 76, 44, 192 - 38 - ox, cy - oy);
+      // Soft pillowy PLOP puff accent lines right on roof contact (2.65..2.94 s)!
+      if (landedCloud && lt < 2.94) {
+        fbLine(fb, vpW, vpH, 152 - ox, 45 - oy, 143 - ox, 40 - oy, 7);
+        fbLine(fb, vpW, vpH, 154 - ox, 49 - oy, 145 - ox, 49 - oy, 48);
+        fbLine(fb, vpW, vpH, 232 - ox, 45 - oy, 241 - ox, 40 - oy, 7);
+        fbLine(fb, vpW, vpH, 230 - ox, 49 - oy, 239 - ox, 49 - oy, 48);
+      }
+    }
+  }
+
   // Compose either the full scene (targetLayerIdx = -1) or a single isolated layer (for exploded 3D view!)
   function renderFrame(fb, vpW, vpH, framing, targetLayerIdx = -1) {
     if (state.shot === "shot02") {
@@ -3407,6 +3575,10 @@
     }
     if (state.shot === "shot10") {
       renderShot10(fb, vpW, vpH, framing);
+      return;
+    }
+    if (state.shot === "shot11") {
+      renderShot11(fb, vpW, vpH, framing);
       return;
     }
     const t = state.time;

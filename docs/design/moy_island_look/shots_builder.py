@@ -2680,6 +2680,276 @@ def make_s10_doodle_sheet() -> ba.PixelBuf:
     return sheet
 
 
+# =============================================================================
+# SHOT 11: FOLEY THEATRE — BLACKOUT SILENCE, BOOM BELLOW & CLOUD ROOF PLOP
+# (28.75..32.00 s, 3.25 s) — BG-THEATRE Art-Deco facade + Boom & Cloud sheet
+# =============================================================================
+
+def make_s11_theatre_bg() -> ba.PixelBuf:
+    """Medium Foley Theatre emerald Art-Deco entrance (384x240, transparent sky above roof so
+    01_sky shows warm morning while lit -> cool overcast powerOut on blackout!).
+    Features stepped Art-Deco crown pediment, sculpted rooftop headphones ornament, fluted emerald
+    pilasters, brass trim, recessed marquee lightbox, poster cases, dark doorway cavity, and
+    red-carpeted stone sidewalk plaza foreground.
+    """
+    b = ba.PixelBuf(ba.W, ba.H, fill=ba.TRANSP, with_light=True)
+
+    # Distant muted side trees flanking theatre (x<64 and x>320, y=130..204)
+    for tx, ty, tr in ((28, 166, 28), (50, 178, 22), (336, 176, 24), (360, 164, 30)):
+        b.ellipse(tx, ty, tr, tr * 0.85, 3, 1)
+        b.ellipse(tx - 3, ty - 4, tr * 0.78, tr * 0.62, 32, 2)
+        b.ellipse(tx - 6, ty - 8, tr * 0.44, tr * 0.35, 35, 2)
+
+    # 1. Main Emerald-Green Art-Deco Theatre Facade (x=64..320, y=50..204)
+    fx0, fx1, fy0, fy1 = 64, 320, 50, 204
+    for y in range(fy0, fy1):
+        for x in range(fx0, fx1):
+            # Fluted Art-Deco vertical pilasters along left & right wings
+            in_left_wing = (x < 138)
+            in_right_wing = (x > 246)
+            if in_left_wing or in_right_wing:
+                flute = ((x - fx0) % 10)
+                if flute == 0:
+                    c, lv = 1, 0
+                elif flute <= 2:
+                    c, lv = 35, 3
+                elif flute >= 8:
+                    c, lv = 3, 1
+                else:
+                    c, lv = 32, 2
+            else:
+                # Centre wall above doorway
+                c, lv = (32 if (y % 12) else 3), 2
+            b.set(x, y, c, lv)
+
+    # Stepped Art-Deco golden-brass trim rails & corner piers
+    for tx in (64, 72, 134, 248, 310, 318):
+        b.rect(tx, fy0, 3, fy1 - fy0, 9, 3)
+        b.line(tx, fy0, tx, fy1 - 1, 10, 4)
+
+    # Art-Deco Roof Parapet Cornice (x=58..326, y=42..54) + stepped centre pediment!
+    b.rect(58, 43, 268, 11, 32, 2)
+    b.rect(58, 43, 268, 3, 10, 3)
+    b.rect(58, 52, 268, 2, 9, 2)
+    b.rect(144, 34, 96, 10, 3, 1)
+    b.rect(144, 34, 96, 2, 10, 3)
+    # Sculpted ornamental headphone crest flanking the centre roof pediment (echoes Shot 01!)
+    b.rect(134, 34, 10, 12, 9, 3)
+    b.rect(136, 36, 6, 8, 10, 4)
+    b.rect(240, 34, 10, 12, 9, 3)
+    b.rect(242, 36, 6, 8, 10, 4)
+    # Crisp dark outlines around roof & facade silhouette
+    b.rect(57, 42, 270, 1, 0, 1)
+    b.line(57, 42, 57, 54, 0, 1)
+    b.line(326, 42, 326, 54, 0, 1)
+    b.line(63, 54, 63, 204, 0, 1)
+    b.line(320, 54, 320, 204, 0, 1)
+    b.rect(133, 33, 118, 1, 0, 1)
+    b.line(133, 33, 133, 44, 0, 1)
+    b.line(250, 33, 250, 44, 0, 1)
+
+    # 2. Recessed Marquee Lightbox Canopy (x=88..296, y=60..86) — bulbs animated live in JS!
+    b.rect(87, 59, 210, 28, 0, 1)
+    b.rect(88, 60, 208, 26, 9, 3)
+    b.rect(90, 62, 204, 22, 55, 0)
+    b.line(88, 60, 295, 60, 18, 4)
+    b.line(88, 85, 295, 85, 4, 1)
+
+    # 3. Flanking Glass Poster Display Cases left & right of doorway!
+    for px in (82, 264):
+        b.rect(px - 1, 114, 40, 56, 0, 1)
+        b.rect(px, 115, 38, 54, 9, 3)
+        b.rect(px + 3, 118, 32, 48, 55, 0)
+        # Cute little framed poster graphic inside each case (sound-wave icon!)
+        b.rect(px + 6, 122, 26, 40, 32, 2)
+        b.ellipse(px + 19, 138, 8.0, 8.0, 10, 3)
+        b.ellipse(px + 19, 138, 4.5, 4.5, 3, 1)
+        b.rect(px + 10, 152, 18, 3, 18, 3)
+        b.rect(px + 13, 157, 12, 2, 7, 3)
+
+    # 4. Recessed Stage Entrance Arch / Doorway Cavity (x=142..242, y=102..204)
+    b.rect(140, 98, 104, 106, 9, 3)
+    b.rect(142, 100, 100, 104, 0, 0)
+    b.rect(144, 102, 96, 102, 55, 0)
+    b.line(140, 98, 243, 98, 18, 4)
+
+    # 5. Theatre Stone Sidewalk Plaza + Plush Red Carpet Runner (y=204..239)
+    for y in range(204, ba.H):
+        for x in range(ba.W):
+            if y == 204:
+                b.set(x, y, 0, 1)
+            elif 148 <= x <= 236 and y >= 205:
+                # Subtle velvet red carpet runner with gold border trim!
+                if x in (148, 149, 235, 236):
+                    b.set(x, y, 9, 3)
+                elif x in (150, 234):
+                    b.set(x, y, 10, 3)
+                else:
+                    b.set(x, y, 2 if ((x + y) & 3) == 0 else 8, 2)
+            else:
+                row = (y - 205) // 10
+                mortar = ((y - 205) % 10 == 0) or ((x + (row & 1) * 14) % 28 == 0)
+                if mortar:
+                    b.set(x, y, 54, 1)
+                else:
+                    b.set(x, y, 50 if y < 214 else 51, 2 if y < 222 else 1)
+    return b
+
+
+def draw_s11_boom(slot: int) -> ba.PixelBuf:
+    """Draw one 60x52 canonical Boom matching docs/design/moy_island_characters/boom.png!
+    MOY64 palette: 11 (vivid emerald green body), 3 (deep forest band/boots), 19 (lime-mint shine pill),
+    9/10/18 (chunky golden-orange headphone earcups), 5 (charcoal-taupe headband), 0 (bold 2px black outline).
+    Feet sit at y=47 (cx=30).
+    Slots:
+      0 = curious step-out looking straight UP at the dark marquee / roof cloud
+      1 = HUGE puffed-cheek deep inhale (cheeks bulging wide left & right!)
+      2 = SILENT SHOCKWAVE BELLOW A (boom.png 'BOOM! Shout': > < eyes, giant roaring teeth+tongue mouth,
+          golden headphones flapping outward off ears!)
+      3 = SILENT SHOCKWAVE BELLOW B (alternating frame: headphones flapping wider + huge roar!)
+    """
+    s = ba.PixelBuf(60, 52, fill=ba.TRANSP, with_light=True)
+    puff = 4 if slot == 1 else (2 if slot in (2, 3) else 0)
+    x0, x1 = 16 - puff, 44 + puff
+    y0, y1 = 15, 42
+    notch_x, notch_y = 36 + puff // 2, 23
+
+    # Charcoal-taupe headphone headband arching smoothly over Boom's head (index 5)
+    vib = 0 if slot < 2 else (3 if slot == 2 else 5)
+    for a_i in range(44):
+        a = math.pi + (a_i / 43.0) * math.pi
+        hx = int(round(30 + math.cos(a) * (17 + vib)))
+        hy = int(round(27 + math.sin(a) * (19 + vib // 2)))
+        s.ellipse(hx, hy, 2.2, 2.2, 5, 2)
+
+    # Stubby forest-green boots planted cleanly at y=47
+    s.rect(19, 43, 8, 5, 3, 1)
+    s.rect(33, 43, 8, 5, 3, 1)
+
+    # Canonical notched Boom body (vivid emerald 11, forest band 3, lime-mint shine pill 19)
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if x >= notch_x and y <= notch_y:
+                continue
+            if (x == x0 and y in (y0, y1)) or (x == x1 and y == y1):
+                continue
+            if y >= y1 - 4:
+                s.set(x, y, 3, 1)
+            else:
+                s.set(x, y, 19 if (y <= y0 + 2 or x >= x1 - 2) else 11, 2)
+    # Canonical lime-mint pill shine top-left
+    s.rect(x0 + 4, y0 + 3, 7, 3, 19, 3)
+
+    # Chunky golden-orange headphone earcups flanking ears (flapping outward during bellow!)
+    for side in (-1, 1):
+        ex = (x0 - 4 - vib) if side < 0 else (x1 - 2 + vib)
+        ey = 24 - (vib // 2)
+        s.rect(ex, ey, 7, 13, 9, 3)
+        s.rect(ex + 1, ey + 1, 5, 11, 10, 3)
+        s.rect(ex + (2 if side < 0 else 3), ey + 2, 2, 8, 18, 4)
+
+    # Bold 2px cartoon black outline (matches boom.png!)
+    s.outline(0, inside=False)
+    s.outline(0, inside=False)
+
+    # Expressive Boom Eyes & Mouth!
+    ey = 23
+    if slot == 0:
+        # Looking straight UP at the unlit marquee / roof cloud
+        for ex in (21, 31):
+            s.rect(ex, ey, 6, 7, 7, 2)
+            s.rect(ex + 2, ey, 3, 3, 0, 2)
+        s.rect(27, ey + 11, 6, 2, 0, 2)
+    elif slot == 1:
+        # HUGE puffed-cheek deep inhale!
+        for ex in (21, 31):
+            s.rect(ex, ey, 6, 6, 7, 2)
+            s.rect(ex + 2, ey + 1, 3, 3, 0, 2)
+        # Bulging puffed cheek highlight circles + tight pinched inhale mouth
+        s.ellipse(x0 + 4, ey + 10, 3.5, 3.5, 19, 3)
+        s.ellipse(x1 - 4, ey + 10, 3.5, 3.5, 19, 3)
+        s.line(25, ey + 10, 35, ey + 10, 0, 2)
+        s.line(25, ey + 8, 25, ey + 12, 0, 2)
+        s.line(35, ey + 8, 35, ey + 12, 0, 2)
+    else:
+        # SILENT SHOCKWAVE BELLOW (matches boom.png 'BOOM! Shout'!): squeezed > < eyes + GIANT open mouth!
+        # Left '>' eye
+        for k in range(2):
+            s.line(20, ey + k, 26, ey + 3 + k, 0, 2)
+            s.line(26, ey + 3 + k, 20, ey + 6 + k, 0, 2)
+        # Right '<' eye
+        for k in range(2):
+            s.line(39, ey + k, 33, ey + 3 + k, 0, 2)
+            s.line(33, ey + 3 + k, 39, ey + 6 + k, 0, 2)
+        # Giant wide-open roaring mouth with upper white teeth row & pink tongue!
+        mr = 7.5 if slot == 3 else 6.8
+        s.ellipse(30, ey + 13, mr, 5.8, 0, 2)
+        s.ellipse(30, ey + 13, mr - 2.0, 4.0, 2, 2)
+        s.rect(25, ey + 9, 10, 2, 7, 2)
+        s.ellipse(30, ey + 15, 4.2, 2.4, 14, 3)
+    return s
+
+
+def draw_s11_cloud(plopped: bool) -> ba.PixelBuf:
+    """Draw one 76x44 bewildered pixel cloud (plopped=False: falling startled; plopped=True: pancaked flat on roof!)."""
+    s = ba.PixelBuf(76, 44, fill=ba.TRANSP, with_light=True)
+    if not plopped:
+        # Fluffy startled falling cloud
+        s.ellipse(38, 24, 22, 11, 7, 3)
+        s.ellipse(26, 18, 12, 10, 7, 3)
+        s.ellipse(42, 16, 14, 11, 7, 3)
+        s.ellipse(52, 22, 10, 9, 7, 3)
+        s.ellipse(38, 29, 20, 5, 48, 2)
+        s.outline(0, inside=False)
+        s.outline(0, inside=False)
+        # Startled wide eyes looking down + tiny 'o' mouth
+        s.rect(29, 18, 5, 6, 0, 2)
+        s.rect(30, 19, 3, 4, 7, 2)
+        s.rect(31, 21, 2, 2, 0, 2)
+        s.rect(42, 18, 5, 6, 0, 2)
+        s.rect(43, 19, 3, 4, 7, 2)
+        s.rect(44, 21, 2, 2, 0, 2)
+        s.rect(37, 26, 3, 3, 0, 2)
+    else:
+        # Pancaked bewildered cloud PLOPPED flat across the roof parapet!
+        s.ellipse(38, 30, 32, 7, 7, 3)
+        s.ellipse(22, 25, 12, 7, 7, 3)
+        s.ellipse(38, 23, 15, 8, 7, 3)
+        s.ellipse(54, 25, 12, 7, 7, 3)
+        s.rect(10, 32, 56, 5, 48, 2)
+        s.outline(0, inside=False)
+        s.outline(0, inside=False)
+        # Tiny stunned bewildered dot eyes & flat puzzled mouth!
+        s.rect(29, 25, 4, 4, 0, 2)
+        s.set(30, 26, 7, 2)
+        s.rect(43, 25, 4, 4, 0, 2)
+        s.set(44, 26, 7, 2)
+        s.rect(35, 31, 6, 2, 0, 2)
+    return s
+
+
+def make_s11_boom_cloud_sheet() -> ba.PixelBuf:
+    """Pack Boom (Row 0: 4 x 60x52) and Bewildered Cloud (Row 1: 2 x 76x44) into one crisp sheet."""
+    sheet = ba.PixelBuf(240, 96, fill=ba.TRANSP, with_light=True)
+    for fi in range(4):
+        fr = draw_s11_boom(fi)
+        ox = fi * 60
+        for y in range(52):
+            for x in range(60):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, y, c, fr.get_light(x, y))
+    for fi, plop in enumerate((False, True)):
+        fr = draw_s11_cloud(plop)
+        ox = fi * 76
+        for y in range(44):
+            for x in range(76):
+                c = fr.get(x, y)
+                if c != ba.TRANSP:
+                    sheet.set(ox + x, 52 + y, c, fr.get_light(x, y))
+    return sheet
+
+
 def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     """Generate and save all Shot 02+ indexed layers & sprite sheets, returning metadata for layers_bundle.js."""
     s02_far_bay = make_s02_far_bay()
@@ -2702,6 +2972,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
     s10_peak_col = make_s10_paint_peak(drained=False)
     s10_peak_grey = make_s10_paint_peak(drained=True)
     s10_doodle = make_s10_doodle_sheet()
+    s11_theatre = make_s11_theatre_bg()
+    s11_chars = make_s11_boom_cloud_sheet()
     power_out = make_power_out_ramps()
 
     lit_assets = [
@@ -2724,6 +2996,8 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         ("s10_peak_color", s10_peak_col),
         ("s10_peak_grey", s10_peak_grey),
         ("s10_doodle", s10_doodle),
+        ("s11_theatre_bg", s11_theatre),
+        ("s11_boom_cloud", s11_chars),
     ]
     for name, buf in lit_assets:
         ba.save_indexed_png(layers_dir / f"{name}.png", buf, is_light=False)
@@ -2767,6 +3041,9 @@ def build_all_extra_shots(layers_dir) -> Dict[str, object]:
         "shot10": {
             "duration": 3.5,
         },
+        "shot11": {
+            "duration": 3.25,
+        },
     }
 
 
@@ -2791,10 +3068,12 @@ def render_extra_shot_screenshots(bundle_js: str, out_dir) -> None:
         ("screenshot_shot08_tdeck.png", ("tdeck", 0.88, "morning", "shot08"), 1),
         ("screenshot_shot09_desk.png",  ("desk",  1.65, "morning", "shot09"), 3),
         ("screenshot_shot09_tdeck.png", ("tdeck", 0.38, "morning", "shot09"), 1),
-        # Shot 10 Desk: lt=2.82 s (28.07 s) — 14% pushed-in Grey Fury Doodle glaring at yellow gem + grey lens splat!
         ("screenshot_shot10_desk.png",  ("desk",  2.82, "morning", "shot10"), 3),
-        # Shot 10 T-Deck: lt=0.98 s (26.23 s) — Mid live swirl-drain! Rainbow ribbons spiraling into yellow gem plughole!
         ("screenshot_shot10_tdeck.png", ("tdeck", 0.98, "morning", "shot10"), 1),
+        # Shot 11 Desk: lt=2.02 s (30.77 s) — Boom's silent shockwave bellow with flapping headphones & rings!
+        ("screenshot_shot11_desk.png",  ("desk",  2.02, "morning", "shot11"), 3),
+        # Shot 11 T-Deck: lt=2.76 s (31.51 s) — Bewildered cloud plopped flat onto Foley Theatre roof!
+        ("screenshot_shot11_tdeck.png", ("tdeck", 2.76, "morning", "shot11"), 1),
     ]
     frames = ba.render_viewer_frames_via_node(bundle_js, [r for _, r, _ in specs])
     for (fname, _, scale), (w, h, fb) in zip(specs, frames):
@@ -2842,6 +3121,8 @@ def render_coldopen_contact_sheet(bundle_js: str, out_path) -> None:
         ("Shot 09 — T-Deck (lt=0.38s · High tide + blue gem)", "tdeck", 0.38, "morning", "shot09"),
         ("Shot 10 — Desk (lt=2.82s · Grey fury + lens splat)", "desk",  2.82, "morning", "shot10"),
         ("Shot 10 — T-Deck (lt=0.98s · Plughole swirl-drain)", "tdeck", 0.98, "morning", "shot10"),
+        ("Shot 11 — Desk (lt=2.02s · Boom silent shockwaves)", "desk",  2.02, "morning", "shot11"),
+        ("Shot 11 — T-Deck (lt=2.76s · Bewildered cloud plop)","tdeck", 2.76, "morning", "shot11"),
     ]
     reqs = [(fr, t, tod, sh) for _, fr, t, tod, sh in samples]
     imgs = [ba.fb_to_rgb_image(fb, w, h) for w, h, fb in ba.render_viewer_frames_via_node(bundle_js, reqs)]

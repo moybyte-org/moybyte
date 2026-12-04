@@ -238,6 +238,16 @@ Paint Peak vignette (`BG-PEAK`, selectable via `#shot10`) moving from full vivid
 
 ---
 
+## Shot 11 (Foley Theatre: Blackout Silence, Boom Bellow & Cloud Plop — `28.75–32.00 s`)
+
+| Desk framing (`340×200` at 3× → `1020×600`) | T-Deck framing (`320×240` at 1× native) |
+|---|---|
+| ![Shot 11 Desk](screenshot_shot11_desk.png) | ![Shot 11 T-Deck](screenshot_shot11_tdeck.png) |
+
+Foley Theatre medium vignette (`BG-THEATRE`, selectable via `#shot11`) snapping from warm lit morning into cool overcast blackout with full-saturation Boom (`MOY64` `11/3/19/9/5/0` matching `docs/design/moy_island_characters/boom.png`). Adds `s11_theatre_bg.png` (fluted emerald Art-Deco facade, rooftop headphone crest, brass trim, marquee lightbox, flanking poster cases, and red-carpeted plaza) and `s11_boom_cloud.png` (`4 × 60×52` Boom step-out, puffed-cheek inhale, and silent bellow slots + `2 × 76×44` falling and roof-pancaked bewildered cloud slots). Plays the `3.25 s` Round 4 beat: chasing warm marquee bulbs and rooftop sound arcs snapping dark L→R on the green gem strike (`0.65 s`, `2 px` shake), plush crimson curtains parting (`1.12 s`), Boom puffing cheeks huge (`1.45 s`) and roaring in total blackout silence with flapping golden headphones, concentric pixel shockwaves, and `4 px` screen shake (`1.75–2.35 s`), followed by the bewildered pixel cloud dropping flat onto the theatre roof (`2.65 s`) as Boom blinks straight up at it.
+
+---
+
 ## Next Steps
 
 1. **Console C kernel (`blit_lit` + `tint_region`) in `native/moy_gfx/`:** add one compact indexed-with-light-map blitter and bounded 64-byte LUT tint pass so live local lights and ramp-stepped god rays run on-glass on both ESP32-S3 and ESP32-P4 without pre-baking separate frames per light state.
